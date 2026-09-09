@@ -126,13 +126,13 @@ func _input(event: InputEvent) -> void:
 func _build_ui() -> void:
 	var margin: MarginContainer = MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 32)
-	margin.add_theme_constant_override("margin_right", 32)
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
 	# No top margin and no heading: this screen is reached from a menu entry that already said
 	# "Help", so a 44 px title repeating the word cost a band of vertical space that the hint pages
 	# — which are long and scroll — are better off having. The content starts at the top edge.
-	margin.add_theme_constant_override("margin_top", 12)
-	margin.add_theme_constant_override("margin_bottom", 24)
+	margin.add_theme_constant_override("margin_top", 8)
+	margin.add_theme_constant_override("margin_bottom", 8)
 	add_child(margin)
 
 	var column: VBoxContainer = VBoxContainer.new()
@@ -224,42 +224,33 @@ func _flat_nav_button(text: String) -> Button:
 func _build_footer() -> Control:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_theme_constant_override("separation", 12)
+	row.add_theme_constant_override("separation", 8)
 
-	var back: Button = _footer_button("BACK", 200)
+	var back: Button = _footer_button("BACK", 0)
 	MenuStyle.style_exit_button(back)
+	back.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	back.focus_mode = Control.FOCUS_NONE
 	back.pressed.connect(func() -> void: back_requested.emit())
 	row.add_child(back)
 
-	var left_gap: Control = Control.new()
-	left_gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(left_gap)
-
-	_prev_button = _footer_button("◀  PREV", 190)
+	_prev_button = _footer_button("◀  PREV", 0)
+	_prev_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_prev_button.pressed.connect(_step.bind(-1))
 	row.add_child(_prev_button)
 
 	_position_label = Label.new()
 	_position_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_position_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_position_label.custom_minimum_size = Vector2(140, 0)
+	_position_label.custom_minimum_size = Vector2(72, UITouch.button_height(48))
+	_position_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UITextStandard.attach(_position_label, UITextStandard.Role.CAPTION,
 		{"base_size": UITouch.font_px(18), "color": Color(0.82, 0.82, 0.88)})
 	row.add_child(_position_label)
 
-	_next_button = _footer_button("NEXT  ▶", 190)
+	_next_button = _footer_button("NEXT  ▶", 0)
+	_next_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_next_button.pressed.connect(_step.bind(1))
 	row.add_child(_next_button)
-
-	var right_gap: Control = Control.new()
-	right_gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(right_gap)
-
-	# Balances BACK on the left so the pager sits centred rather than shoved right.
-	var mirror: Control = Control.new()
-	mirror.custom_minimum_size = Vector2(200, 0)
-	row.add_child(mirror)
 	return row
 
 

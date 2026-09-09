@@ -12,16 +12,20 @@ var hex_label: Label
 
 func setup(label_text: String, initial: Color, swatch_size: int = 54) -> void:
 	add_theme_constant_override("separation", 10)
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-	var name_label: Label = Label.new()
-	name_label.text = label_text
-	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	name_label.add_theme_font_size_override("font_size", UITouch.font_px(18))
-	name_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.92))
-	add_child(name_label)
+	if not label_text.is_empty():
+		var name_label: Label = Label.new()
+		name_label.text = label_text
+		name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UITextStandard.attach(name_label, UITextStandard.Role.BODY,
+			{"base_size": 18, "color": UITextStandard.COLOR_SECONDARY})
+		add_child(name_label)
 
 	picker = ColorPickerButton.new()
-	picker.custom_minimum_size = Vector2(swatch_size, swatch_size)
+	var side: float = UITouch.min_target(swatch_size)
+	picker.custom_minimum_size = Vector2(side, side)
 	picker.edit_alpha = false
 	picker.color = initial
 	picker.color_changed.connect(_on_picker_changed)
@@ -30,8 +34,8 @@ func setup(label_text: String, initial: Color, swatch_size: int = 54) -> void:
 	hex_label = Label.new()
 	hex_label.custom_minimum_size = Vector2(92, 0)
 	hex_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	hex_label.add_theme_font_size_override("font_size", UITouch.font_px(16))
-	hex_label.add_theme_color_override("font_color", Color(0.82, 0.82, 0.9))
+	UITextStandard.attach(hex_label, UITextStandard.Role.HEADER,
+		{"base_size": 16, "color": UITextStandard.COLOR_SECONDARY})
 	add_child(hex_label)
 	_refresh_hex()
 

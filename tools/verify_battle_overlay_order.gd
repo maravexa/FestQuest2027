@@ -17,7 +17,7 @@ extends Node
 
 var _failures: int = 0
 
-const REQUIRED_SECTIONS: Array[String] = ["z order", "end button"]
+const REQUIRED_SECTIONS: Array[String] = ["z order", "end button", "peek target"]
 var _completed: Array[String] = []
 
 var _battle: Control = null
@@ -30,6 +30,7 @@ func _ready() -> void:
 	if _battle != null:
 		_check_z_order()
 		await _check_end_button()
+		await _check_peek_target()
 	for section: String in REQUIRED_SECTIONS:
 		if section not in _completed:
 			_failures += 1
@@ -161,3 +162,16 @@ func _check_end_button() -> void:
 		host.queue_free()
 		await get_tree().process_frame
 	_completed.append("end button")
+
+
+func _check_peek_target() -> void:
+	print("\n-- half-raised hand touch target --")
+	_battle.set_hand_expanded(true)
+	_battle._set_hand_peek(true)
+	_ok("peek exposes a panel-sized expand target", _battle._hand_peek_catcher.visible
+		and _battle._hand_peek_catcher.size.is_equal_approx(_battle._hand_panel.size))
+	_battle._hand_peek_catcher.pressed.emit()
+	await get_tree().process_frame
+	_ok("tapping the target fully raises the hand", not _battle._hand_peeking
+		and not _battle._hand_peek_catcher.visible)
+	_completed.append("peek target")

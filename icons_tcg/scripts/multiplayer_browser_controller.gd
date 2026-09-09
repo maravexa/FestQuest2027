@@ -143,9 +143,7 @@ func _build_ui() -> void:
 
 	var deck_aspect := AspectRatioContainer.new()
 	deck_aspect.ratio = 1.0
-	deck_aspect.stretch_mode = AspectRatioContainer.STRETCH_FIT
-	deck_aspect.alignment_horizontal = AspectRatioContainer.ALIGNMENT_BEGIN
-	deck_aspect.custom_minimum_size = Vector2(0, 150)
+	deck_aspect.stretch_mode = AspectRatioContainer.STRETCH_WIDTH_CONTROLS_HEIGHT
 	deck_aspect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	actions.add_child(deck_aspect)
 
@@ -159,8 +157,8 @@ func _build_ui() -> void:
 	_deck_profile_label = Label.new()
 	_deck_profile_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_deck_profile_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_deck_profile_label.add_theme_font_size_override("font_size", UITouch.font_px(16))
-	_deck_profile_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
+	UITextStandard.attach(_deck_profile_label, UITextStandard.Role.HEADER,
+		{"base_size": 18, "color": UITextStandard.COLOR_SECONDARY})
 	actions.add_child(_deck_profile_label)
 	_refresh_deck_profile()
 

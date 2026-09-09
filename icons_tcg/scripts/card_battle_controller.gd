@@ -172,6 +172,7 @@ var _hand_panel: PanelContainer = null
 ## with no hand to show can mount its own strip in the same slot (see mount_hand_panel), which is
 ## how the replay screen gets its playback controls to hide and show like a hand.
 var _hand_occupant: Control = null
+var _hand_peek_catcher: Button = null
 var _hand_expanded: bool = false
 ## True while the hand is dropped to its half position because an Icon is selected.
 var _hand_peeking: bool = false
@@ -444,6 +445,18 @@ func _build_layout() -> void:
 	_hand_panel.add_child(_hand_area)
 	_hand_area.set_collapsed(not _hand_expanded)
 	_hand_occupant = _hand_area
+
+	# While the hand is half-dropped, the whole visible panel is one large touch target. The first
+	# tap restores it; normal card controls become interactive again once it is fully raised.
+	_hand_peek_catcher = Button.new()
+	_hand_peek_catcher.name = "HandPeekExpandTarget"
+	_hand_peek_catcher.text = ""
+	_hand_peek_catcher.flat = true
+	_hand_peek_catcher.focus_mode = Control.FOCUS_NONE
+	_hand_peek_catcher.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hand_peek_catcher.visible = false
+	_hand_peek_catcher.pressed.connect(func() -> void: set_hand_expanded(true))
+	_hand_panel.add_child(_hand_peek_catcher)
 
 	# Post-game overlay (hidden by default). Sits above everything else — the
 	# board's element pips draw at z 1, the hand at 10, arrows (5), combat text
@@ -1341,6 +1354,8 @@ func mount_hand_panel(content: Control) -> void:
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_hand_panel.add_child(content)
 	_hand_occupant = content
+	if _hand_peek_catcher != null:
+		_hand_peek_catcher.visible = false
 	for sig: StringName in [&"expand_requested", &"collapse_requested", &"peek_requested"]:
 		if not content.has_signal(sig):
 			continue
@@ -3628,6 +3643,8 @@ func _close_pause_overlay() -> void:
 func _toggle_hand() -> void:
 	_hand_expanded = not _hand_expanded
 	_hand_peeking = false
+	if _hand_peek_catcher != null:
+		_hand_peek_catcher.visible = false
 	_slide_hand_to(0.0 if _hand_expanded else 1.0)
 
 ## Moves the hand panel to one of its three resting shapes, expressed as `drop_ratio` — the share of
@@ -3684,6 +3701,8 @@ func _set_hand_peek(peeking: bool) -> void:
 	if not _hand_expanded or _hand_peeking == peeking:
 		return
 	_hand_peeking = peeking
+	if _hand_peek_catcher != null:
+		_hand_peek_catcher.visible = peeking and _hand_occupant == _hand_area
 	_slide_hand_to(HAND_ICON_PEEK_RATIO if peeking else 0.0)
 
 

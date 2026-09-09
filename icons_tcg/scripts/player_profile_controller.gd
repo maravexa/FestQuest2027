@@ -833,12 +833,22 @@ func _rebuild_color_preview(_primary: Color, _alt: Color) -> void:
 # ---------------------------------------------------------------------------
 
 func _build_banner_text_subpage() -> Control:
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
 	var margin: MarginContainer = MarginContainer.new()
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	margin.add_theme_constant_override("margin_left", 12)
 	margin.add_theme_constant_override("margin_right", 12)
 	margin.add_theme_constant_override("margin_top", 8)
 
+	scroll.add_child(margin)
+
 	var column: VBoxContainer = VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation", 18)
 	margin.add_child(column)
 
@@ -850,18 +860,26 @@ func _build_banner_text_subpage() -> Control:
 	_banner_text_preview.text = _profile().get_username()
 	_banner_text_preview.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner_text_preview.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_banner_text_preview.add_theme_font_size_override("font_size", 60)
+	_banner_text_preview.clip_text = true
+	UITextStandard.attach(_banner_text_preview, UITextStandard.Role.DISPLAY,
+		{"base_size": 60, "color": UITextStandard.COLOR_PRIMARY})
 	_banner_text_preview_panel.add_child(_banner_text_preview)
 
 	var fields: GridContainer = GridContainer.new()
+	fields.name = "BannerTextFields"
 	fields.columns = 2
 	fields.add_theme_constant_override("h_separation", 20)
 	fields.add_theme_constant_override("v_separation", 14)
+	fields.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_child(fields)
+	margin.resized.connect(func() -> void:
+		fields.columns = 1 if margin.size.x < 700.0 else 2)
 
 	fields.add_child(_banner_text_field_label("Font"))
 	_banner_font_select = OptionButton.new()
 	_banner_font_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_banner_font_select.custom_minimum_size.y = UITouch.button_height(48)
+	UITextStandard.attach(_banner_font_select, UITextStandard.Role.BODY, {"base_size": 18})
 	for option: Dictionary in ProfileBannerTextFormatter.FONT_OPTIONS:
 		_banner_font_select.add_item(str(option["label"]))
 	_banner_font_select.item_selected.connect(_on_banner_font_selected)
@@ -870,6 +888,8 @@ func _build_banner_text_subpage() -> Control:
 	fields.add_child(_banner_text_field_label("Font Weight"))
 	_banner_weight_select = OptionButton.new()
 	_banner_weight_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_banner_weight_select.custom_minimum_size.y = UITouch.button_height(48)
+	UITextStandard.attach(_banner_weight_select, UITextStandard.Role.BODY, {"base_size": 18})
 	for option: Dictionary in ProfileBannerTextFormatter.WEIGHT_OPTIONS:
 		_banner_weight_select.add_item(str(option["label"]))
 	_banner_weight_select.item_selected.connect(_on_banner_weight_selected)
@@ -877,6 +897,7 @@ func _build_banner_text_subpage() -> Control:
 
 	fields.add_child(_banner_text_field_label("Font Color"))
 	_banner_font_color_field = ProfileColorField.new()
+	_banner_font_color_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_banner_font_color_field.setup("", Color.WHITE)
 	_banner_font_color_field.color_changed.connect(_on_banner_font_color_changed)
 	fields.add_child(_banner_font_color_field)
@@ -884,12 +905,16 @@ func _build_banner_text_subpage() -> Control:
 	fields.add_child(_banner_text_field_label("Font Border (Optional)"))
 	_banner_border_toggle = Button.new()
 	_banner_border_toggle.toggle_mode = true
-	MenuStyle.style_menu_button(_banner_border_toggle, 16, 190, 46)
+	MenuStyle.style_menu_button(_banner_border_toggle, 18, 0, 48)
+	_banner_border_toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITextStandard.attach(_banner_border_toggle, UITextStandard.Role.BODY,
+		{"base_size": 18, "keep_color": true})
 	_banner_border_toggle.toggled.connect(_on_banner_border_toggled)
 	fields.add_child(_banner_border_toggle)
 
 	fields.add_child(_banner_text_field_label("Border Color (Optional)"))
 	_banner_border_color_field = ProfileColorField.new()
+	_banner_border_color_field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_banner_border_color_field.setup("", Color.BLACK)
 	_banner_border_color_field.color_changed.connect(_on_banner_border_color_changed)
 	fields.add_child(_banner_border_color_field)
@@ -899,7 +924,10 @@ func _build_banner_text_subpage() -> Control:
 	_banner_border_thickness.min_value = 0
 	_banner_border_thickness.max_value = 32
 	_banner_border_thickness.step = 1
-	_banner_border_thickness.custom_minimum_size = Vector2(150, 46)
+	_banner_border_thickness.custom_minimum_size = Vector2(0, UITouch.button_height(48))
+	_banner_border_thickness.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITextStandard.attach(_banner_border_thickness.get_line_edit(), UITextStandard.Role.BODY,
+		{"base_size": 18})
 	_banner_border_thickness.value_changed.connect(_on_banner_border_thickness_changed)
 	fields.add_child(_banner_border_thickness)
 
@@ -907,14 +935,15 @@ func _build_banner_text_subpage() -> Control:
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(spacer)
 	_refresh_banner_text_controls()
-	return margin
+	return scroll
 
 func _banner_text_field_label(text: String) -> Label:
 	var label: Label = Label.new()
 	label.text = text
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", UITouch.font_px(18))
-	label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.92))
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UITextStandard.attach(label, UITextStandard.Role.BODY,
+		{"base_size": 18, "color": UITextStandard.COLOR_SECONDARY})
 	return label
 
 func _on_banner_font_selected(index: int) -> void:

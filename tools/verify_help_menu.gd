@@ -16,7 +16,7 @@ var _failures: int = 0
 
 ## Sections that must run to completion. A GDScript runtime error aborts the enclosing function
 ## silently, so without this a section that died half-way would report as a clean pass.
-const REQUIRED_SECTIONS: Array[String] = ["pages", "navigation", "paging", "entry points"]
+const REQUIRED_SECTIONS: Array[String] = ["pages", "navigation", "paging", "small screen", "entry points"]
 var _completed: Array[String] = []
 
 var _help: HelpMenu = null
@@ -30,6 +30,7 @@ func _ready() -> void:
 		_check_pages()
 		await _check_navigation()
 		await _check_paging()
+	await _check_small_screen()
 	await _check_entry_points()
 	for section: String in REQUIRED_SECTIONS:
 		if section not in _completed:
@@ -192,6 +193,33 @@ func _check_paging() -> void:
 	await get_tree().process_frame
 	_ok("Escape backs out", backed[0])
 	_completed.append("paging")
+
+
+func _check_small_screen() -> void:
+	print("\n-- small-screen containment --")
+	var host := Control.new()
+	host.size = Vector2(1024, 600)
+	add_child(host)
+	var reader := HelpMenu.new()
+	host.add_child(reader)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var back: Button = null
+	for node: Node in reader.find_children("*", "Button", true, false):
+		if (node as Button).text == "BACK":
+			back = node as Button
+			break
+	_ok("1024x600 keeps BACK reachable", back != null
+		and back.global_position.y + back.size.y <= host.global_position.y + host.size.y + 0.5)
+	_ok("1024x600 keeps PREV reachable", reader._prev_button.global_position.y
+		+ reader._prev_button.size.y <= host.global_position.y + host.size.y + 0.5)
+	_ok("1024x600 keeps NEXT reachable", reader._next_button.global_position.x
+		+ reader._next_button.size.x <= host.global_position.x + host.size.x + 0.5
+		and reader._next_button.global_position.y + reader._next_button.size.y
+		<= host.global_position.y + host.size.y + 0.5)
+	host.queue_free()
+	await get_tree().process_frame
+	_completed.append("small screen")
 
 
 # ---------------------------------------------------------------------------

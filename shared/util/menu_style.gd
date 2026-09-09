@@ -2,6 +2,9 @@
 ## All methods are static so this can be used without instantiation.
 class_name MenuStyle
 
+## Selected tabs use one semantic treatment throughout full-screen menus.
+const ACTIVE_TAB_GOLD: Color = Color("#FFD24A")
+
 
 ## Applies the standard dark-panel button style used across CyberGIRL, TCG Main, and Guild Select.
 static func style_menu_button(button: Button, font_size: int = 22, min_width: int = 350, min_height: int = 50) -> void:
@@ -39,6 +42,16 @@ static func style_menu_button(button: Button, font_size: int = 22, min_width: in
 	button.add_theme_color_override("font_color", Color.WHITE)
 	button.add_theme_color_override("font_hover_color", Color(1.0, 0.95, 0.8))
 	button.add_theme_color_override("font_pressed_color", Color(0.7, 0.7, 0.8))
+
+
+## Keeps sibling tabs visually consistent: inactive text is readable secondary text and the
+## selected tab is gold in every pointer/focus state. Call again whenever selection changes.
+static func style_tab_state(button: Button, active: bool) -> void:
+	var color: Color = ACTIVE_TAB_GOLD if active else UITextStandard.COLOR_SECONDARY
+	button.add_theme_color_override("font_color", color)
+	button.add_theme_color_override("font_hover_color", color.lightened(0.15))
+	button.add_theme_color_override("font_pressed_color", color)
+	button.add_theme_color_override("font_focus_color", color)
 
 
 ## Applies the standard menu-button style, then tints the button's background with the

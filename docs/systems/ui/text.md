@@ -23,6 +23,10 @@ Use `UITextStandard` in `shared/ui/text/` for all player-facing UI text. New UI 
 - The `keep_height` canvas is pinned at 1080 logical pixels. Do not scale text from visible-rect height; use the standard's short-window compensation.
 - Use `AUTOWRAP_WORD_SMART` for identifying names instead of truncating them where layout permits.
 - Use `CardTextMarkup.colorize()` for semantic card-rule colour rather than authored BBCode.
+- Sibling menu tabs divide their row evenly. The active tab uses the standard gold text treatment
+  through `MenuStyle.style_tab_state()`; inactive tabs use secondary text.
+- Player-facing controls must remain reachable at the supported 1024×600 landscape floor. Avoid
+  fixed-width footer rows whose combined minimums exceed the viewport; use equal expanding cells.
 
 ## Usage and verification
 

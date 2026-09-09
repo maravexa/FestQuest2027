@@ -133,7 +133,7 @@ func _ready() -> void:
 	# scale with the expanding buttons and stay uniform across the two panels. The names live in
 	# child labels rather than Button.text now, so this is normalize_label_fonts, not the button
 	# variant — the buttons themselves carry no text.
-	MenuStyle.normalize_label_fonts(_name_labels, 20, 8)
+	MenuStyle.normalize_label_fonts(_name_labels, 20, 12)
 
 ## Esc / pad-B leaves deck select immediately. Driven from this root node so
 ## any overlay opened above (the ProfileBar's profile / shop) gets the press first.
@@ -253,10 +253,11 @@ func _make_selection_label(text: String) -> Label:
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	label.custom_minimum_size = Vector2(190, 52)
-	label.add_theme_font_size_override("font_size", UITouch.font_px(15))
-	label.add_theme_constant_override("outline_size", 3)
-	label.add_theme_color_override("font_outline_color", Color.BLACK)
+	label.custom_minimum_size = Vector2(150, UITouch.button_height(52))
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.clip_text = true
+	UITextStandard.attach(label, UITextStandard.Role.SUBTITLE,
+		{"base_size": 20, "color": UITextStandard.COLOR_PRIMARY})
 	return label
 
 
@@ -314,7 +315,11 @@ func _build_selector_panel(heading: String, is_player: bool) -> Control:
 		tab.text = "SEASON 25" if season == Constants.Season.S25 else "SEASON 26"
 		tab.toggle_mode = true
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		MenuStyle.style_menu_button(tab, 18, 0, 38)
+		tab.size_flags_stretch_ratio = 1.0
+		MenuStyle.style_menu_button(tab, 18, 0, 44)
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UITextStandard.attach(tab, UITextStandard.Role.HEADER,
+			{"base_size": 18, "keep_color": true})
 		var cap_season: int = season
 		var cap_player: bool = is_player
 		tab.pressed.connect(func() -> void: _switch_panel_season(cap_player, cap_season, true))
@@ -434,7 +439,9 @@ func _switch_panel_season(is_player: bool, season: int, animate: bool) -> void:
 		else:
 			_ai_selection = first_on_tab
 	for key: int in (_season_tabs[is_player] as Dictionary):
-		((_season_tabs[is_player] as Dictionary)[key] as Button).button_pressed = key == season
+		var tab: Button = (_season_tabs[is_player] as Dictionary)[key] as Button
+		tab.button_pressed = key == season
+		MenuStyle.style_tab_state(tab, key == season)
 	_layout_season_pages(is_player, animate)
 	_refresh_button_states(_player_buttons if is_player else _ai_buttons,
 		_player_guilds if is_player else _ai_guilds,
