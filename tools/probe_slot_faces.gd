@@ -8,6 +8,7 @@ extends Node
 ## the one outcome that hands over a card. This drives both and reports which is on screen.
 
 const WHITE := Color.WHITE
+var _failures: int = 0
 
 func _ready() -> void:
 	_run.call_deferred()
@@ -72,23 +73,38 @@ func _run() -> void:
 		machine._finalize_reel(i, won)
 	await get_tree().process_frame
 	_report(machine, "card win")
-	get_tree().quit()
+	print("RESULT: %s" % ("PASS" if _failures == 0 else "FAIL"))
+	get_tree().quit(0 if _failures == 0 else 1)
 
 
 func _report(machine: Control, label: String) -> void:
 	var kinds: Array[String] = []
 	var whites: int = 0
 	var captions: int = 0
+	var square_crops: int = 0
 	for reel: Dictionary in machine._reels:
 		var tex: TextureRect = reel["tex"]
 		var style: StyleBoxFlat = reel["style"]
-		var path: String = ""
-		if tex.texture != null and tex.texture.resource_path != "":
-			path = tex.texture.resource_path
+		var path: String = _source_path(tex.texture)
+		if tex.texture is AtlasTexture:
+			var region: Rect2 = (tex.texture as AtlasTexture).region
+			if is_equal_approx(region.size.x, region.size.y):
+				square_crops += 1
 		kinds.append("concept" if path.begins_with("res://assets/concept_art/") else
 			("card" if path != "" else "none"))
 		if style.border_color.is_equal_approx(WHITE):
 			whites += 1
 		if String((reel["name"] as Label).text) != "":
 			captions += 1
-	print("%-16s faces=%s  white-bordered=%d/3  captioned=%d/3" % [label, str(kinds), whites, captions])
+	print("%-16s faces=%s  square-focus=%d/3  white-bordered=%d/3  captioned=%d/3"
+		% [label, str(kinds), square_crops, whites, captions])
+	if square_crops != 3:
+		_failures += 1
+		print("  FAIL every reel face must use a square ArtFocus crop")
+
+
+func _source_path(texture: Texture2D) -> String:
+	if texture is AtlasTexture:
+		var source: Texture2D = (texture as AtlasTexture).atlas
+		return source.resource_path if source != null else ""
+	return texture.resource_path if texture != null else ""

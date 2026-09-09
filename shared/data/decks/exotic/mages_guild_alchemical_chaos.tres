@@ -4,5 +4,5 @@
 
 [resource]
 script = ExtResource("1_deckdef")
-deck_name = "EXOTIC - Alchemical Chaos"
+deck_name = "EXOTIC - Nightspark Chaos"
 card_ids = Array[StringName]([&"mg_alchemist_alicia", &"mg_alchemist_cadence", &"mg_spellweaver_jess", &"mg_conjurer_michael", &"mg_luna_starpaw", &"mg_maras_amulet", &"mg_mishas_amulet", &"mg_storm_staff", &"mg_ring_of_warding", &"mg_ring_of_warding", &"mg_rainbow_corset", &"mg_rainbow_corset", &"mg_special_thunderstorm", &"mg_special_thunderstorm", &"mg_special_thunderstorm", &"mg_special_magic_surge", &"mg_special_arcane_barrier", &"mg_special_arcane_barrier", &"mg_special_arcane_barrier", &"mg_special_recall", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_storm_elemental"])

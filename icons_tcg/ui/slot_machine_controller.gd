@@ -119,7 +119,8 @@ const BLUR_STRENGTH: float = 4.0
 ## Theme context for the machine's own text, so a per-layer UITextStyle can override it.
 const TEXT_CONTEXT: StringName = &"tcg_play"
 
-const REEL_SIZE: Vector2 = Vector2(120, 168)
+## Spoils use the same authored square focus crop as profile pictures and battle-board flashes.
+const REEL_SIZE: Vector2 = Vector2(168, 168)
 ## Ceiling on the reel scale for the full-screen post-game victory screen (see PostGameController,
 ## which fits BOTH axes and clamps to this). Raised from 1.7 when the post-game screen went tabbed:
 ## the machine then owned the whole width instead of a third of it, and a cap tuned for a third left
@@ -167,9 +168,8 @@ const _WIN_BORDER: Color = Color("#FFD24A")
 ## (CampaignMainController.COLLECTABLE_COLOR / JACKPOT_COLOR) — keep the two pairs in step.
 const COLLECTABLE_BORDER: Color = Color.WHITE
 
-## Tile background behind the collectable-win face. Concept art is portrait against a landscape reel
-## and is centre-crop-covered (STRETCH_KEEP_ASPECT_COVERED), so this is only ever seen for the frame
-## or two before the texture resolves.
+## Tile background behind the collectable-win face. Concept art has no authored focus, so it uses
+## the centered identity square crop; this fill is only seen before its texture resolves.
 const CONCEPT_FALLBACK_BG: Color = Color("#1A1A26")
 const JACKPOT_BORDER: Color = Color("#C0392B")
 
@@ -363,7 +363,8 @@ func _build_reel() -> Dictionary:
 	var tex: TextureRect = TextureRect.new()
 	tex.set_anchors_preset(Control.PRESET_FULL_RECT)
 	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	# The texture assigned below is already an exact square AtlasTexture; scale that crop to the reel.
+	tex.stretch_mode = TextureRect.STRETCH_SCALE
 	var mat: ShaderMaterial = ShaderMaterial.new()
 	mat.shader = _blur_shader
 	mat.set_shader_parameter("blur_amount", 0.0)
@@ -592,7 +593,7 @@ func _set_reel_card(index: int, card: CardDefinition, blurred: bool, show_name: 
 	if card != null:
 		texture = CardDatabase.get_card_texture(card.id)
 		bg.color = _fallback_color(card)
-	tex.texture = texture
+	tex.texture = ArtFocus.make_atlas(texture, card.art_focus) if texture != null else null
 	tex.visible = texture != null
 	name_label.text = card.card_name if (card != null and show_name) else ""
 	# A settled reel borders its card in the rarity color (bronze/silver/gold/purple);
@@ -627,7 +628,8 @@ func _set_reel_face(index: int, face: Variant, blurred: bool, caption: bool = fa
 	var texture: Texture2D = null
 	if path != "":
 		texture = load(path) as Texture2D
-	tex.texture = texture
+	# Gallery rewards have no authored focus, so use the identity square crop.
+	tex.texture = ArtFocus.make_atlas(texture, null) if texture != null else null
 	tex.visible = texture != null
 	(reel["bg"] as ColorRect).color = CONCEPT_FALLBACK_BG
 	# Named, the way a card win names the card — this face IS the prize.

@@ -146,7 +146,7 @@ const AOE_MOMENTUM_WEIGHT: float = 1.6
 # AoE volley planning (feature "aoe_combo" — see AIFeatures)
 # ---------------------------------------------------------------------------
 # Specials cost 1 SP flat against a 4-point pool, so a deck can fire three or four whole-board
-# AoEs in ONE turn (Elemental Storm: Blizzard + Firestorm + Thunderstorm). Valued one card at a
+# AoEs in ONE turn (Furious Conflagration: Blizzard + Firestorm + Thunderstorm). Valued one card at a
 # time, that volley never assembles: each individual sweeper reads as "chips 2 damage per body"
 # and loses to a spawn, while two sweepers that DO fire are both priced against the pre-cast
 # board, so the second one lands on corpses. These constants make the scorer read the volley as

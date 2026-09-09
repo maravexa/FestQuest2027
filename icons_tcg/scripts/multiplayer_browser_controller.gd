@@ -109,7 +109,9 @@ func _build_ui() -> void:
 
 	# --- Left 20%: the actions, stacked. ---
 	var actions: VBoxContainer = VBoxContainer.new()
-	actions.add_theme_constant_override("separation", 12)
+	# Slightly tighter gaps reserve a bottom safety band for the full-width square loadout on short
+	# landscape screens; without it the square's last pixels landed below the panel clip.
+	actions.add_theme_constant_override("separation", 8)
 	actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	actions.size_flags_stretch_ratio = ACTION_COLUMN_RATIO
 	actions.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -160,6 +162,10 @@ func _build_ui() -> void:
 	UITextStandard.attach(_deck_profile_label, UITextStandard.Role.HEADER,
 		{"base_size": 18, "color": UITextStandard.COLOR_SECONDARY})
 	actions.add_child(_deck_profile_label)
+	var loadout_bottom_clearance := Control.new()
+	loadout_bottom_clearance.custom_minimum_size.y = 16
+	loadout_bottom_clearance.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	actions.add_child(loadout_bottom_clearance)
 	_refresh_deck_profile()
 
 	# --- Right 80%: the server list and its status line. BACK is the top bar's red ✕. ---

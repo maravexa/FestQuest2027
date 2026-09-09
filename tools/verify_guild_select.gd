@@ -16,6 +16,20 @@ func _ready() -> void:
 		func(key: Variant) -> bool: return String(key).begins_with("s26:"))
 	_ok("S25 tab contains all 18 Exotic decks", s25_keys.size() == 18)
 	_ok("S26 tab contains all seven Exotic decks", s26_keys.size() == 7)
+	var s25_names: Array[String] = []
+	for key: Variant in s25_keys:
+		s25_names.append(String((selector._player_decks[key] as DeckDefinition).deck_name))
+	_ok("Mages pillar decks use their renamed catalogue titles",
+		s25_names.has("EXOTIC - Furious Conflagration")
+		and s25_names.has("EXOTIC - Cold Spell")
+		and s25_names.has("EXOTIC - Nightspark Chaos"))
+	_ok("existing saved pillar names migrate without losing their rarity prefix",
+		DeckMgr._migrated_shipped_deck_name("COMMON - Elemental Storm")
+			== "COMMON - Furious Conflagration"
+		and DeckMgr._migrated_shipped_deck_name("EXOTIC - Arcane Academy")
+			== "EXOTIC - Cold Spell"
+		and DeckMgr._migrated_shipped_deck_name("ODD - Alchemical Chaos")
+			== "ODD - Nightspark Chaos")
 	var first_tile: Button = selector._player_buttons[s25_keys[0]] as Button
 	_ok("deck tiles preserve a square three-column footprint",
 		absf(first_tile.size.x - first_tile.size.y) <= 1.0)
@@ -54,6 +68,7 @@ func _ready() -> void:
 		player_s26.get_theme_color("font_color").is_equal_approx(MenuStyle.ACTIVE_TAB_GOLD))
 
 	await _check_saved_deck_picker()
+	await _check_multiplayer_loadout()
 
 	print("RESULT: %s (%d failures)" % ["PASS" if failures == 0 else "FAIL", failures])
 	get_tree().quit(0 if failures == 0 else 1)
@@ -89,6 +104,22 @@ func _check_saved_deck_picker() -> void:
 		previous_faction = faction
 	_ok("faction sort groups decks in faction order", faction_ordered)
 	host.queue_free()
+	await get_tree().process_frame
+
+
+func _check_multiplayer_loadout() -> void:
+	var browser: MultiplayerBrowserController = load(
+		"res://icons_tcg/scenes/multiplayer_browser.tscn").instantiate()
+	add_child(browser)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var frame: Control = browser._deck_profile_btn.get_parent() as Control
+	_ok("multiplayer deck square fills its control-column width",
+		absf(browser._deck_profile_btn.size.x - frame.size.x) <= 1.0)
+	_ok("multiplayer deck square clears the bottom edge",
+		browser._deck_profile_label.global_position.y + browser._deck_profile_label.size.y
+			+ 15.0 <= browser.global_position.y + browser.size.y)
+	browser.queue_free()
 	await get_tree().process_frame
 
 func _ok(label: String, condition: bool) -> void:

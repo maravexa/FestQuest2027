@@ -2754,7 +2754,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	#
 	# Was ELEMENTAL_PARRY: 1 guaranteed elemental damage PLUS a proc-gated stack. That reflect was
 	# a one-way tax — the decks carrying the keyword are the tier's ranged/spell decks, which never
-	# pay it back, and Elemental Storm (12 carriers, 0% melee damage) sat at #1 for nine rounds on
+	# pay it back, and Furious Conflagration (12 carriers, 0% melee damage) sat at #1 for nine rounds on
 	# the strength of it. See docs/S25_EXOTIC_BALANCE_AUDIT.md §12.5.1. The ward keeps the identity
 	# — touch this creature and its element clings to you — but the payload is now purely the
 	# status effect, applied at 100% rather than rolled, so the keyword reads as a guaranteed

@@ -20,6 +20,13 @@ signal active_deck_changed(deck_name: StringName)
 const DECKS_FILE := "decks.json"
 const DEV_STANDARD_DECK_DIR := "res://shared/data/decks/exotic/"
 const DEV_XL_DECK_DIR := "res://shared/data/decks/xl/"
+## Display-name migration for the three Mages pillar decks. Resource paths remain stable, while
+## existing profiles keep their saved starter/dev deck and active selection under the new names.
+const SHIPPED_DECK_RENAMES: Dictionary = {
+	"Elemental Storm": "Furious Conflagration",
+	"Arcane Academy": "Cold Spell",
+	"Alchemical Chaos": "Nightspark Chaos",
+}
 
 ## All saved decks keyed by deck_name (StringName).
 var _decks: Array[DeckDefinition] = []
@@ -341,11 +348,11 @@ func deserialize(data: Dictionary) -> void:
 	_decks.clear()
 	for deck_data: Dictionary in data.get("player_decks", []):
 		var deck: DeckDefinition = DeckDefinition.new()
-		deck.deck_name = deck_data.get("deck_name", "")
+		deck.deck_name = _migrated_shipped_deck_name(str(deck_data.get("deck_name", "")))
 		for cid: String in deck_data.get("card_ids", []):
 			deck.card_ids.append(StringName(cid))
 		_decks.append(deck)
-	_active_deck_name = StringName(str(data.get("active_deck", "")))
+	_active_deck_name = StringName(_migrated_shipped_deck_name(str(data.get("active_deck", ""))))
 	_xl_decks.clear()
 	for deck_data: Dictionary in data.get("xl_decks", []):
 		var deck: DeckDefinition = DeckDefinition.new()
@@ -360,6 +367,18 @@ func deserialize(data: Dictionary) -> void:
 	if _active_xl_deck_name != &"" and get_xl_deck(_active_xl_deck_name) == null:
 		_active_xl_deck_name = StringName(_xl_decks[0].deck_name) if not _xl_decks.is_empty() else &""
 	_ensure_valid_active()
+
+
+## Rarity prefixes are part of shipped deck display names; preserve them while replacing only the
+## pillar name. An unprefixed value is supported for older development profiles as well.
+static func _migrated_shipped_deck_name(old_name: String) -> String:
+	for previous: String in SHIPPED_DECK_RENAMES:
+		if old_name == previous:
+			return str(SHIPPED_DECK_RENAMES[previous])
+		var suffix := " - " + previous
+		if old_name.ends_with(suffix):
+			return old_name.trim_suffix(previous) + str(SHIPPED_DECK_RENAMES[previous])
+	return old_name
 
 # ---------------------------------------------------------------------------
 # Standalone disk persistence (independent of save slots)

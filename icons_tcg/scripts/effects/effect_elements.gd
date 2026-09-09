@@ -79,7 +79,7 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 	#
 	# A FIRE RESIST reduces the burn tick by its fraction (floored). While burn was a flat 1 this
 	# same expression deleted it — int(1 * 0.5) is 0 — and that accidental immunity was the single
-	# reason Scrumptious Sizzle beat Elemental Storm (docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic
+	# reason Scrumptious Sizzle beat Furious Conflagration (docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic
 	# finding 3). Now that burn scales, halving is a real halving: a 5-stack burns a fire-warded
 	# creature for 2 instead of 0.
 	#

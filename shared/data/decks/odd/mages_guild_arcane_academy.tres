@@ -4,5 +4,5 @@
 
 [resource]
 script = ExtResource("1_deckdef")
-deck_name = "ODD - Arcane Academy"
+deck_name = "ODD - Cold Spell"
 card_ids = Array[StringName]([&"mg_conjurer_michael", &"mg_enchanter_luke", &"mg_magic_potion", &"mg_magic_potion", &"mg_magic_potion", &"mg_magic_potion", &"mg_heal_staff", &"mg_frost_staff", &"mg_ring_of_warding", &"mg_ring_of_warding", &"mg_ring_of_warding", &"mg_flame_staff", &"mg_special_blizzard", &"mg_special_blizzard", &"mg_special_blizzard", &"mg_special_arcane_barrier", &"mg_special_arcane_barrier", &"mg_special_arcane_barrier", &"mg_special_firestorm", &"mg_special_mass_dispel", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_frost_elemental"])

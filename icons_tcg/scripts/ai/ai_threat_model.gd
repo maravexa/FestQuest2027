@@ -2,7 +2,7 @@
 ##
 ## The first (and so far only) threat it models is the multi-AoE burst: specials cost 1 SP flat and
 ## the pool is SPAWN_POINTS_PER_TURN (4), so a deck holding enough sweepers can fire three or four
-## whole-board AoEs in a single turn — Elemental Storm's Blizzard + Firestorm + Thunderstorm is the
+## whole-board AoEs in a single turn — Furious Conflagration's Blizzard + Firestorm + Thunderstorm is the
 ## canonical wipe. The AI used to have no concept of this: it spawned wide into a loaded deck and
 ## ended its combat with every body left in ATTACK stance (no defense-ability shield), which is
 ## exactly the board a saved-up volley erases. Consumers:
