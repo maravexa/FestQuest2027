@@ -174,16 +174,16 @@ cards make; neither half was printed on any card):
 | `RESIST_UNDEAD` | attacks from an **Undead creature source**, any element | Sun Guard / Sun Ward (Vampire Hunter / Slayer) |
 | `RESIST_ALL` | **everything** | Arcane Barrier (both Mishas), Rainbow Corset, The Deep |
 
-The **one** surviving widening is `PHYSICAL`: a physical resist still also covers every MELEE/RANGED
-blow whatever element it carries. `RESIST_MELEE` is narrower and covers only melee attacks of any
-element. Coverage lives in one function, `DamagePipeline.resist_covers()`.
+There is no element-to-attack-type widening: a PHYSICAL resist does not cover a FIRE melee or ranged
+blow, and a MAGIC resist does not cover a non-MAGIC spell. `RESIST_MELEE`, `RESIST_RANGED`, and
+`RESIST_SPELL` provide attack-type coverage independently. Element coverage lives in one function,
+`DamagePipeline.resist_covers()`.
 
 A creature may carry more than one `RESIST` (the Novice Mages ward MAGIC on their defense ability and
 their own element on their passive); `defense_modifiers` applies the **first that covers** the hit,
 never two, so two 50% resists can never compound to 75%. All of the resist family is **stance-gated**
 since 0.6.1 — a resist printed on the defense ability is live only while braced.
 
-- UNDEAD + Physical: 50% damage
 - UNDEAD + Heal: 150% true damage
 - RESIST @ FIRE + Fire: 50% damage, ticks included (fire stacks still apply)
 - UNDEAD + Poison: fully immune (0 damage, no stacks, no procs) — poison only affects the living

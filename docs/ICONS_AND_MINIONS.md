@@ -24,17 +24,19 @@ points are banked indefinitely and the next turn's income and bonuses are added 
 | **Gear** | 0 | 1 | 1 |
 | **Special** | 1 | 1 | 1 |
 
-**SP_GAIN** adds 1 point to that turn's income per friendly carrier alive in the keyword's active
-stance, making a normal 3-SP turn a 4-SP turn with one carrier. Carried as the defense ability of **Empress Rachel** (Imperial Legion) and
-**Bonehunter Squatch** (Shadow Legion). **Conscription** grants +1 SP into the current pool and +1
-at each of the next two owner refreshes. Multiple casts stack; unspent points remain in the bank.
+The two DEF-stance Recruit abilities are narrow turn-start price auras. **Empress Rachel's Recruit
+Imperial** reduces Imperial Legion Minion prices by 1 SP; **Bonehunter Squatch's Recruit Skeleton**
+does the same only for Skeleton Minions. Icons, Gear, Specials and other Minions keep their printed
+price. **Conscription** grants +1 SP into the current pool and +1 at each of the next two owner
+refreshes. Multiple casts stack; unspent points remain in the bank.
 
-**SP_COST_REDUCTION_GEAR** is a class-scoped price aura. At the start of its side's turn the match
-snapshots every live carrier's active stance, sums the reductions by card class, and holds that
-price for the turn. Recycler Julia carries `-1 SP cost for GEAR` in DEFENSE: Gear therefore costs
+Turn-start price auras are registry-scoped. At the start of its side's turn the match snapshots every
+live carrier's active stance, sums matching reductions, and holds that price for the turn. Recycler
+Julia carries `-1 SP cost for GEAR` in DEFENSE: Gear therefore costs
 zero during a turn she began braced, costs normally if she began in ATTACK, and multiple Julias
 stack. All live affordability checks, AI planning, LAN views, hand prices, and deductions read the
-same match-aware price. The registry's `card_class` field lets later class reductions use this path.
+same match-aware price. The registry's `card_class` plus optional `faction` / `subclass` fields keep
+Recruit's Minion discounts narrow without card-id branches in the price path.
 
 **SP_DRAIN** (`Constants.DESPAWN_SP_PENALTY`) is SP_GAIN's mirror image, pointed at the *other* side:
 while an enemy carrier holds it live, your DRAW phase refreshes **one fewer** spawn point. Counted per
@@ -415,9 +417,8 @@ total width recomputes from which are visible. The card column itself is sized t
     absent: it is inert until the creature flips, and showing both would put two contradictory rows
     on a panel whose job is to state this moment.
   - **DEFENSE** — every damage reduction in force, stated with the coverage the ENGINE applies
-    rather than the coverage the card text implies. This is the row that resolves the standing
-    divergence in `resist_covers()`: a Novice Mage printed "Half magic DMG" reads
-    *"50% less MAGIC damage, and of EVERY spell-type attack whatever its element"*.
+    rather than the coverage the card text implies. Elemental `RESIST` rows are exact (for example,
+    *"50% less MAGIC damage"*); dedicated type-resist rows explicitly say melee, ranged, or spell.
   - **STAT** — live values that appear on no face of the card: the accumulated dodge chance from
     `get_dodge_chance()` (printed DODGE + gear + buffs, flagged when it hits the 80% cap), attacks
     left once the creature has committed, and untargetability *with the reason* (summoning /
@@ -797,6 +798,11 @@ piles have no GEAR left. Cancel closes the modal without spending the card. Reso
 every instance and transfers all picks atomically. LAN guests use the same modal; graveyard cards
 carry stable snapshot ids so the authoritative host can validate the submitted list.
 
+**Necromancy** uses the same two-graveyard modal for Common Minions. Picks are staged until the
+caster's open front-rank slots are filled or the eligible cards run out, then the chosen instances
+are raised in selection order as Undead. AI and legacy callers without a pick payload retain the
+strongest-first automatic fill.
+
 Tracer color: ally / self specials read green (HEAL); enemy specials use the card's attack element.
 `SpecialResolver` exposes the UI helpers (`highlights_enemy_creatures` / `highlights_ally_creatures`
 / `targets_self_face` / `targets_enemy_face` / `is_aoe` / `get_targeting_preview`); the AI's own
@@ -935,11 +941,7 @@ silent mismatch would change real damage, untestable here.
 7. POISON: ROTBORN transmutes the hit into healing (heals by the effective damage); other UNDEAD are immune (0 damage). Poison only affects the living.
 8b. HEAL vs living = healing (DOUBLE_HEALING doubles)
 8c. HEAL vs undead = ×1.5 true damage (DOUBLE_HEALING doubles base first)
-8d. RESIST: ×(1−resist_percent) when the hit falls inside the creature's resist. The base rule is an ELEMENT match (e.g. "Resist Storm"). On top of it, two elements also cover an ATTACK TYPE, because that is how players read them — **MAGIC also covers every SPELL-type attack, and PHYSICAL also covers every MELEE or RANGED attack**, whatever element the blow itself carries. So a Mage's "Barrier" blunts a fire *spell*, and a "50% Physical Resistance" blunts an arrow that happens to be on fire. The other eight elements stay strictly elemental (there is no attack type that means "frost"). The coverage rule is `DamagePipeline.resist_covers()`, and damage with no attack behind it — specials, splash previews, the IconsTD reuse — passes `-1` and matches on element alone.
-
-    This is a deliberately wide lever: between them MELEE/RANGED/SPELL cover every creature attack in the game, so the 2 PHYSICAL and 13 MAGIC resist carriers went from situational to always-on against half the board. RESIST_MELEE and RESIST_SPELL stay separate, narrower keywords rather than being folded in, and RESIST_ALL is still the only one that ignores type and element together.
-
-    The width cuts BOTH ways, which is what RESIST_SPELL is for. A MAGIC resist covers every spell — but it also still catches anything carrying the MAGIC *element*, including weapon blows: Baker Julie's MELEE Sweet Roll and Chef Ironhide's RANGED War Bark are both MAGIC-element, so a ward printed "half spell damage" was quietly blunting swords. The three Novice Mages moved to RESIST_SPELL, which covers the attack TYPE and nothing else. Arch Mage Mara's Greater Ward deliberately stays an element-matched RESIST — that is the difference between an apprentice's robes and an arch mage's. **Superseded in 0.6.1:** the Novices now carry TWO element RESISTs and no RESIST_SPELL — the ward resists MAGIC, the passive their own element — and a MAGIC-element weapon blow is halved again. That is not a regression to the bug above: the bug was the card SAYING "half spell damage" while covering weapon blows, and the ward now says "Half MAGIC DMG" and does exactly that. Guarded by `tools/verify_mages_guild.tscn`.
+8d. RESIST: ×(1−resist_percent) only when the hit's ELEMENT matches an authored resist element (for example, `RESIST @ PHYSICAL` covers PHYSICAL damage). Attack type never widens elemental coverage: a FIRE melee/ranged blow bypasses PHYSICAL resistance, and a FIRE spell bypasses MAGIC resistance. `RESIST_MELEE`, `RESIST_RANGED`, and `RESIST_SPELL` are the separate attack-type keywords; `RESIST_ALL` is the only resist that ignores both element and type. Coverage lives in `DamagePipeline.resist_covers()`.
 8d-bis-pre. **Only ONE element RESIST applies per hit** (0.6.1): `DamagePipeline` walks every RESIST ability the creature and its gear carry and uses the FIRST that `resist_covers()` says matches, then stops. A creature may carry more than one (the Novice Mages ward MAGIC and are attuned to their own element); reading only the first would let one shadow the other, and applying both would compound two 50% resists into 75%. A card with a single RESIST behaves exactly as before.
 8d-ter. RESIST_ALL (e.g. Enchanted Earth Corset — "Grants 50% damage resist"): ×(1−resist_percent) on ANY element, regardless of attack type. Unlike the element-gated RESIST, this reduces every incoming hit — melee, ranged, spell, and specials/splash (mirrored in `resolve_incoming_damage`). Works from creature abilities and equipped gear.
 8d-bis. RESIST_MELEE (Tall Stage / DJ Booth — `+50% MELEE RESIST`): ×(1−resist_percent) on **melee** attacks of ANY element only. Distinct from a physical-element RESIST — it never touches ranged/spell hits or specials/splash. (`resolve_incoming_damage` takes an `is_melee` flag so the hover preview matches; specials pass the default `false`.)
@@ -1018,9 +1020,9 @@ toward the board-wide TAUNT this was split out of.
 `AttackType { MELEE, RANGED, SPELL }` (`CardAbility.attack_type`) tags how an ability strikes and
 drives the attack/defense-cell glyph (`Constants.ATTACK_TYPE_ICON` → sword / bow / pentagram, loaded
 via `Constants.get_attack_type_icon`). A creature's live attack type is `get_active_attack_type()`
-(the active stance ability's type). Beyond the glyph and the melee-only pipeline hooks (PARRY /
-PIP_MELEE / RESIST_MELEE), the type feeds **RESIST coverage** (step 8d — MAGIC resists cover
-SPELL attacks, PHYSICAL resists cover MELEE and RANGED ones) and gates **spell-damage potions**:
+(the active stance ability's type). Beyond the glyph, attack type feeds the type-specific pipeline
+hooks (PARRY / PIP_MELEE / RESIST_MELEE / RESIST_RANGED / RESIST_SPELL) and gates
+**spell-damage potions**. Elemental `RESIST` remains element-only regardless of attack type:
 
 - **Magic Potion (Mages Guild)** — a consumable whose gear ability is SPELL-typed with a positive
   `damage_modifier` (+3). Unlike an ordinary potion stat boost (baked into `current_attack` at equip
@@ -1058,7 +1060,7 @@ in-joke that says nothing about the mechanic is not.
 | `AURA`-style broadcasts | paid to every friendly creature | VALOR, INSPIRE, MENDING, BROADCAST, AMPLIFY, AMPLIFY_X2, AMPLIFY_PER_TURN |
 | `BONUS_VS_…` / `…_BANE` | offensive multiplier by target class | UNDEAD_BANE, BEAST_BANE, BOUNTY_HUNTER |
 | `<VERB>_GEAR` | gear economy | DISABLE_GEAR, PICKPOCKET, LOOT |
-| `SP_GAIN` / `SP_DRAIN` / `SP_COST_REDUCTION_<CLASS>` | spawn-point income and class prices | SP_COST_REDUCTION_GEAR |
+| `SP_GAIN` / `SP_DRAIN` / `SP_COST_REDUCTION_<CLASS>` / `RECRUIT_<SCOPE>` | spawn-point income and scoped prices | SP_COST_REDUCTION_GEAR, RECRUIT_IMPERIAL, RECRUIT_SKELETON |
 
 Two engine facts constrain the grammar. **A keyword has exactly one numeric argument**
 (`CardAbility.keyword_value`; the registry's `param` says whether it is a percentage or a count) and
@@ -1161,8 +1163,8 @@ mean the board highlights an action and then refuses the click. Every one of tho
 and can still be sent at a graveyard from either stance.
 
 What this changed for live cards, most visible first: Mage `SPLASH` (attack ability → ATTACK only),
-Empress Rachel's `VALOR` (ATTACK only) and `SP_GAIN` (defense ability → DEFENSE only, same for
-Bonehunter Squatch), the two Bards minstrels' `VALOR` (ATTACK only), and every `PARRY` / `DODGE` /
+Empress Rachel's `VALOR` (ATTACK only) and `RECRUIT_IMPERIAL` (defense ability → DEFENSE only),
+Bonehunter Squatch's defense-only `RECRUIT_SKELETON`, the two Bards minstrels' `VALOR` (ATTACK only), and every `PARRY` / `DODGE` /
 `RESIST` / `PIP_MELEE` / `AMPLIFY_X2` printed on a defense ability (DEFENSE only). Passive-slot
 keywords are untouched: Royal General Daniel's and Royal Captain Tony's `INSPIRE` is on their passive
 ability and is **deliberately** on in both stances, as are the five S26 passive `VALOR` carriers,
@@ -1405,35 +1407,35 @@ attack/defense ability re-activates it (the interception keys on `get_active_abi
   `SpecialResolver` — `final_exam`, `blood_tithe`, `transfusion`, `matriculation`, `clockwork_bulwark`,
   `accelerated_curriculum`, `headmistress_decree`).
 
-## S25 Subclasses (Soldier / Slayer / Bonehunter / Duelist / Beast Tamer)
+## S25 Subclasses (Soldier / Slayer / Bonehunter / Duelist / Beast Tamer / Skeleton)
 
 S25's rank-and-file used to be filed under guild-shaped subclasses ("Legion", "Merc", "Skeleton") that
 said which guild a card belonged to — something `faction` already carries — rather than what it *does*.
-Five subclasses now group the S25 cards by their shared bonus instead, following the
+Six subclasses now group the S25 cards by their shared bonus instead, following the
 one-subclass-one-passive-ability rule: every member carries the same passive ability.
 
 | Subclass | Passive ability | Members | Moved from |
 |---|---|---|---|
-| **Soldier** | "Formation" (`FORMATION`) — +1 DEF per adjacent friendly | Recruit, Royal Guard, Skeleton Warrior | Legion, Legion, Skeleton |
+| **Soldier** | "Formation" (`FORMATION`) — +1 DEF per adjacent friendly | Recruit, Royal Guard | Legion |
 | **Slayer** | "Undead Bane" (`UNDEAD_BANE`) — ×1.5 damage to Undead | Vampire Hunter, Vampire Slayer | Merc |
-| **Bonehunter** | "Bonehunter" (`OVERSHIELD_ON_DEATH`) — +1 SHD per kill, permanent | Bonehunter Squatch, Giant Skeleton | (Squatch already), Skeleton |
+| **Bonehunter** | "Bonehunter" (`OVERSHIELD_ON_DEATH`) — +1 SHD per kill, permanent | Bonehunter Squatch | (already Bonehunter) |
 | **Duelist** | "Duelist" (`DUELIST`) — take 50% less damage when parrying | Blademaster Rio, Mercenary Charlie | Legion, Merc |
 | **Beast Tamer** | "Beast Whisperer" (`RESIST_BEAST`) — take 50% less damage from Beast attacks | Beast Tamer Jason, Beast Tamer Sky | Legion, Merc |
+| **Skeleton** | "Restless Bones" (`HASTE`) — may attack on its spawn turn | Skeleton Warrior, Giant Skeleton | (already Skeleton) |
 
-Three cards changed ability as part of the move, since a subclass carries one passive ability:
+These cards changed ability as part of the move, since a subclass carries one passive ability:
 
-- **Skeleton Warrior** — "Boney" (`DODGE` 10%) → "Formation" (`FORMATION`).
-- **Giant Skeleton** — "Boney" (`DODGE` 10%) → "Bonehunter" (`OVERSHIELD_ON_DEATH`), matching Squatch exactly.
+- **Skeleton Warrior** — "Formation" (`FORMATION`) → "Restless Bones" (`HASTE`).
+- **Giant Skeleton** — "Bonehunter" (`OVERSHIELD_ON_DEATH`) → "Restless Bones" (`HASTE`).
 - **Blademaster Rio / Mercenary Charlie** — "Bounty Hunter" (`BOUNTY_HUNTER`, +1 DMG to Icons) →
   "Duelist" (`DUELIST`). Both keep `PARRY`, which DUELIST requires.
 
-**Soldier and Beast Tamer cross guilds on purpose.** Skeleton Warrior is Shadow Legion and the other two
-Soldiers are Imperial Legion; Beast Tamer Jason is Imperial and Beast Tamer Sky is Shadow. A subclass
+**Beast Tamer crosses guilds on purpose.** Beast Tamer Jason is Imperial and Beast Tamer Sky is Shadow. A subclass
 names a fighting style, not an allegiance (S25 already shared "Merc" across both guilds). Jason and Sky
 share Beast Whisperer: Beast-subclass attackers can choose either Tamer normally, but their attacks
 deal 50% less damage. The mitigation is resolved in `DamagePipeline.offense_modifiers()`, so AI,
-previews, and committed attacks agree; gear, healing, and Specials are unaffected. The "Skeleton" subclass is now empty — the skeletons keep their
-identity in their card names. Leftover **Legion** (Royal Captain Tony, Royal General Daniel) and **Merc**
+previews, and committed attacks agree; gear, healing, and Specials are unaffected. Leftover
+**Legion** (Royal Captain Tony, Royal General Daniel) and **Merc**
 (Huntress, Sellsword) still carry mixed passive abilities and are the next audit's problem.
 
 `DUELIST` is the only new keyword here: appended to `KEYWORD_REGISTRY` (order matters — the editor
@@ -1682,11 +1684,11 @@ playlist stays archetype-appropriate at every tier.
 | Gourmet Guild | **Hearty Chefs** | Chef bulwark — cast-iron shields, PARRY counters, stat buffs | Cheese Artisan Natalie, Chef Morel, Grilldaddy Seth |
 | Gourmet Guild | **Forager's Table** | REGENERATE sustain — DOUBLE_HEALING doubling every heal | Forager Jerren, Baker Julie, Cheese Artisan Natalie |
 | Imperial Legion | **Legion Bulwark** | FORMATION shield wall behind trebuchet siege fire | Royal General Daniel, Imperial Trebuchet, Empress Rachel |
-| Imperial Legion | **Fury of the Empress** | COMPANION beasts around a UNTARGETABLE_UNTIL_LAST Empress whose VALOR aura feeds the board and whose SP_GAIN discounts a minion each turn | Empress Rachel, Gem & Zozo, Lucy Furr |
+| Imperial Legion | **Fury of the Empress** | COMPANION beasts around a UNTARGETABLE_UNTIL_LAST Empress whose VALOR aura feeds the board and whose RECRUIT_IMPERIAL discounts Imperial Legion Minions | Empress Rachel, Gem & Zozo, Lucy Furr |
 | Imperial Legion | **Blades for Hire** | DUELIST parry + BOUNTY_HUNTER / UNDEAD_BANE mercenaries hunting Icons | Royal General Daniel, Lucy Furr, Imperial Trebuchet |
-| Mages Guild | **Elemental Storm** | Fire/frost/storm splash burst — Elementals, staves, mass weather | Arch Mage Mara, Stormy Darkcloud, Spellweaver Jess |
-| Mages Guild | **Alchemical Chaos** | HEX, poison and DISPEL control behind ANTIDOTE and dodge | Spellweaver Jess, Luna Starpaw, Alchemist Cadence |
-| Mages Guild | **Arcane Academy** | Wards, heals and conjuring — ATTACK_PER_MAGE damage off a resilient core | Arch Mage Mara, Alchemist Cadence, Luna Starpaw |
+| Mages Guild | **Furious Conflagration** | Fire/frost/storm splash burst — Elementals, staves, mass weather | Arch Mage Mara, Stormy Darkcloud, Spellweaver Jess |
+| Mages Guild | **Nightspark Chaos** | HEX, poison and DISPEL control behind ANTIDOTE and dodge | Spellweaver Jess, Luna Starpaw, Alchemist Cadence |
+| Mages Guild | **Cold Spell** | Wards, heals and conjuring — ATTACK_PER_MAGE damage off a resilient core | Arch Mage Mara, Alchemist Cadence, Luna Starpaw |
 | Shadow Legion | **Black Sails** | Pirates and thieves — PICKPOCKET, RECYCLE, outright gear theft | Pirate Frankie, Pirate Hudson, Gray Fox Cadi |
 | Shadow Legion | **Shadow Assassins** | Assassins — DIRECT backstabs, poison, and DEF-stance untargetability | Assassin Elite Jenna, Mushroom Spirit Taylor, Gray Fox Cadi |
 | Shadow Legion | **Squatch's Bonehunters** | Undead attrition — skeletons, OVERSHIELD_ON_DEATH stacking, Necromancy | Mushroom Spirit Taylor, Pirate Hudson, Assassin Elite Jenna |

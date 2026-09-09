@@ -2076,15 +2076,21 @@ func _is_aiming_side_click_at(side_is_player: bool) -> bool:
 ## side run the SAME path — including the graveyard pickers, which would otherwise resolve blind
 ## from one entry point and open the chooser from the other.
 func _confirm_face_special() -> void:
-	# Regrowth and Grave Robbing let the caster choose their graveyard cards. Confirming opens the
+	# Regrowth, Necromancy and Grave Robbing let the caster choose their graveyard cards. Confirming opens the
 	# picker instead of resolving blind; the completed pick resolves the cast (see
 	# GraveyardMenusController.open_special_pick_menu), clicking away just closes it — the card is
 	# still selected, nothing spent.
-	if _selected_card.definition.id in [&"tf_special_regrowth", &"sl_special_grave_robbing"]:
+	if _selected_card.definition.id in [
+		&"tf_special_regrowth", &"sl_special_necromancy", &"sl_special_grave_robbing"]:
 		if not _graveyard_menus.open_special_pick_menu(selected_hand_index):
-			var reason: String = "No GEAR in either graveyard to rob" \
-				if _selected_card.definition.id == &"sl_special_grave_robbing" \
-				else "No creature in your graveyard to regrow"
+			var reason: String
+			match _selected_card.definition.id:
+				&"sl_special_grave_robbing":
+					reason = "No GEAR in either graveyard to rob"
+				&"sl_special_necromancy":
+					reason = "No open front-rank slots or Common Minions to raise"
+				_:
+					reason = "No creature in your graveyard to regrow"
 			_combat_log.add_event(reason, "warning", "warn")
 		return
 	if match_manager.request_play_special(selected_hand_index, null):

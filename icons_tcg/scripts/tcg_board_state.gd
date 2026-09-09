@@ -48,6 +48,10 @@ var defense_shield_regen_rate: float = 0.5
 ## Card-class SP discounts earned from the stance each side held at its latest turn start.
 ## `{side -> {CardClass -> reduction}}`; the active side's entry is replaced once per DRAW phase.
 var turn_spawn_cost_reductions: Dictionary = {true: {}, false: {}}
+## Narrow turn-start price auras, stored as `{amount, card_class, faction?, subclass?}` rows. Kept
+## beside the class-wide dictionary so existing broad reductions stay a single O(1) lookup while
+## Recruit Imperial / Recruit Skeleton can filter only their intended Minions.
+var turn_spawn_cost_reduction_scopes: Dictionary = {true: [], false: []}
 ## Human-readable source rows captured beside the numeric snapshot for the identity popup/LAN view.
 var turn_spawn_cost_reduction_effects: Dictionary = {true: [], false: []}
 
@@ -58,6 +62,16 @@ func spawn_cost_for(card: TCGCardInstance, side: bool) -> int:
 		return 0
 	var by_class: Dictionary = turn_spawn_cost_reductions.get(side, {})
 	var reduction: int = int(by_class.get(card.definition.card_class, 0))
+	for raw: Variant in turn_spawn_cost_reduction_scopes.get(side, []):
+		var scope: Dictionary = raw as Dictionary
+		if int(scope.get("card_class", -1)) != card.definition.card_class:
+			continue
+		if scope.has("faction") and int(scope["faction"]) != card.definition.faction:
+			continue
+		if scope.has("subclass") \
+				and str(scope["subclass"]).to_lower() != card.definition.subclass.to_lower():
+			continue
+		reduction += int(scope.get("amount", 0))
 	return maxi(card.get_spawn_cost() - reduction, 0)
 
 # ---------------------------------------------------------------------------
@@ -840,9 +854,9 @@ func build_side_view(is_player: bool, reveal_hand: bool, id_provider: Callable) 
 		back_views.append(_card_view_or_null(card as TCGCardInstance, id_provider))
 	var graveyard_views: Array = []
 	for card: TCGCardInstance in get_graveyard(is_player):
-		# Grave Robbing can select exact cards from either graveyard on a LAN guest. Grave cards
-		# therefore need the same stable match id as hand/board cards rather than the old display-only
-		# zero placeholder.
+		# Grave Robbing and Necromancy can select exact cards from either graveyard on a LAN guest.
+		# Grave cards therefore need the same stable match id as hand/board cards rather than the old
+		# display-only zero placeholder.
 		graveyard_views.append(card.to_net_view(int(id_provider.call(card))))
 	var hand_views: Array = []
 	if reveal_hand:

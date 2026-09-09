@@ -1025,8 +1025,8 @@ func transmutation_ward_conversion(amount: int) -> int:
 ## melee-type RESIST (Tall Stage, see below) reduce it. Specials / splash / ranged attacks pass the
 ## default false, so a melee resist never touches them.
 ## attack_type is the attacker's Constants.AttackType, or -1 when the damage has no attack behind it
-## (a special, the tower-defense reuse). DamagePipeline.resist_covers() uses it to let a MAGIC
-## resist cover spells and a PHYSICAL resist cover melee/ranged; -1 matches on element alone.
+## (a special, the tower-defense reuse). Elemental RESIST coverage is exact; attack_type is used only
+## by the dedicated RESIST_MELEE, RESIST_RANGED, and RESIST_SPELL steps.
 func resolve_incoming_damage(attack_element: Constants.ElementType, raw_damage: int, is_melee: bool = false, attack_type: int = -1) -> Dictionary:
 	if raw_damage <= 0:
 		return {"damage": maxi(0, raw_damage), "immune": false}

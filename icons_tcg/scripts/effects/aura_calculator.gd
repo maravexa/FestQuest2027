@@ -8,8 +8,7 @@
 ##   • stance-aware — a broadcast printed on an ATTACK ability switches off the moment its carrier
 ##     braces into DEFENSE. Reading broadcasters stance-blind is what left VALOR applied
 ##     permanently. Which slot a keyword sits on therefore decides when its aura is live: Empress
-##     Rachel's VALOR (attack ability) only pays out while she is attacking, her SP_GAIN (defense
-##     ability) only while she is guarding, and a passive-slot aura — Royal General Daniel's and
+##     Rachel's VALOR (attack ability) only pays out while she is attacking, and a passive-slot aura — Royal General Daniel's and
 ##     Royal Captain Tony's INSPIRE — is on in both stances by design.
 ##   • aura-blind — a keyword this creature was GRANTED by someone else's aura must never broadcast
 ##     onward, or two BROADCAST Professors would feed each other without bound.
@@ -25,22 +24,13 @@ const TENURE_DOUBLE_TURNS: int = 10
 ## 32 swept +2 against +3 to pick this number — see docs/0.5_BALANCE_AUDIT.md.
 const FERAL_GUARDIAN_SHIELD: int = 2
 
-## How many of `is_player`'s live SP_GAIN carriers are currently paying, which is what feeds the
-## side's SP refresh at the start of its turn (TCGMatchManager._execute_draw_phase, step 6c). A
-## board-wide keyword read like the aura checks below, so it lives here rather than on the manager.
-##
-## COUNTED PER CARRIER, so two carriers pay two points — an XL deck fielding both Empress Rachel and
-## Bonehunter Squatch in DEFENSE collects +2. This mirrors SP_DRAIN, whose penalty is counted the same
-## way on the other side of the same refresh; the two are the credit and debit of one ledger and
-## would read as arbitrary if only one of them stacked.
+## How many of `is_player`'s live legacy/mod SP_GAIN carriers are currently paying. Shipped Recruit
+## cards no longer use this path; their scoped discounts are captured by TCGMatchManager.
 ##
 ## PORTAL creatures count: an Icon still face-down in its portal is on the board and its keywords
 ## are already live (that is how UNTARGETABLE_UNTIL_LAST and the stat auras behave), so SP_GAIN does not make
 ## the player wait a turn for a body they have already committed the points to.
 ##
-## Stance matters, like every other broadcast here. Both shipped carriers print SP_GAIN on their
-## DEFENSE ability, so a point is paid while that carrier is guarding and not while it is swinging —
-## which is the whole of the keyword's cost since 0.5.7.
 static func count_recruit_carriers(board_state: TCGBoardState, is_player: bool) -> int:
 	var carriers: int = 0
 	for ally: TCGCardInstance in board_state.get_all_creatures(is_player):

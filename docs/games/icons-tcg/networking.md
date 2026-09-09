@@ -262,12 +262,12 @@ through the same targeting phase with the same affected-creature hover tracers (
 `docs/ICONS_AND_MINIONS.md` → *Special Targeting*). The client relays the chosen target inst (or
 `-1` for AoE / face specials) and the host resolves it through `apply_remote_special`.
 
-**Grave Robbing over the wire.** Graveyard entries receive stable instance ids in the per-side
-snapshot. The guest opens the same Local/Opponent grave tabs as the host seat and submits
-`grave_rob_insts: [int, ...]` on the normal special action; the host resolves those ids and the
-special resolver revalidates that every selected card is still GEAR in either graveyard before the
-atomic transfer. Regrowth's optional exact graveyard-creature pick is still not exposed on the
-guest relay and falls back to the host's automatic best-creature choice.
+**Graveyard picks over the wire.** Graveyard entries receive stable instance ids in the per-side
+snapshot. The guest opens the same Local/Opponent grave tabs as the host seat and submits either
+`grave_rob_insts: [int, ...]` or `necromancy_insts: [int, ...]` on the normal special action. The
+host resolves those ids, then the special resolver revalidates each selected card's graveyard,
+class, and rarity eligibility before moving it. Regrowth's optional exact graveyard-creature pick is
+still not exposed on the guest relay and falls back to the host's automatic best-creature choice.
 
 ## LAN Tournament
 

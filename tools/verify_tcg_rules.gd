@@ -44,6 +44,7 @@ func _process(_delta: float) -> bool:
 	_test_match_rules()
 	_test_costs()
 	_test_julia_cost_aura()
+	_test_recruit_cost_auras()
 	_test_stance_keywords()
 	_test_despawn()
 	_test_turn_actions()
@@ -201,6 +202,63 @@ func _test_julia_cost_aura() -> void:
 	board.turn_spawn_cost_reductions[true] = manager._turn_start_cost_reductions(true)
 	_ok("next turn beginning in ATK restores normal Gear price", board.spawn_cost_for(gear, true), 1)
 
+
+func _test_recruit_cost_auras() -> void:
+	print("\n=== Scoped Recruit turn-start discounts ===")
+	var board: Object = load("res://icons_tcg/scripts/tcg_board_state.gd").new()
+	var manager: Object = load("res://icons_tcg/scripts/tcg_match_manager.gd").new()
+	manager.board_state = board
+	var rachel: Object = _make("il_empress_rachel")
+	var bonehunter: Object = _make("sl_bonehunter_squatch")
+	var imperial_minion: Object = _make("il_legion_recruit")
+	var imperial_icon: Object = _make("il_empress_rachel")
+	var imperial_gear: Object = _make("il_imperial_armor")
+	var skeleton: Object = _make("sl_skeleton_warrior")
+	var giant_skeleton: Object = _make("sl_giant_skeleton")
+	var other_minion: Object = _make("sl_pirate_grunt")
+
+	rachel.stance = Constants.Stance.DEFENSE
+	bonehunter.stance = Constants.Stance.DEFENSE
+	_ok("Rachel no longer carries generic SP_GAIN", rachel.has_intrinsic_keyword(&"SP_GAIN"), false)
+	_ok("Bonehunter no longer carries generic SP_GAIN", bonehunter.has_intrinsic_keyword(&"SP_GAIN"), false)
+	board.get_back_row(true)[0] = rachel
+	board.get_back_row(true)[1] = bonehunter
+	board.turn_spawn_cost_reductions[true] = manager._turn_start_cost_reductions(true)
+	_ok("scoped Recruit does not create a class-wide Minion discount",
+		board.turn_spawn_cost_reductions[true].get(Constants.CardClass.MINION, 0), 0)
+	_ok("Rachel + Bonehunter capture two narrow scopes",
+		board.turn_spawn_cost_reduction_scopes[true].size(), 2)
+	_ok("Recruit Imperial makes a Common Imperial Minion free",
+		board.spawn_cost_for(imperial_minion, true), 0)
+	_ok("Recruit Imperial does not discount an Imperial Icon",
+		board.spawn_cost_for(imperial_icon, true), imperial_icon.get_spawn_cost())
+	_ok("Recruit Imperial does not discount Imperial Gear",
+		board.spawn_cost_for(imperial_gear, true), imperial_gear.get_spawn_cost())
+	_ok("Recruit Skeleton makes a Common Skeleton Minion free",
+		board.spawn_cost_for(skeleton, true), 0)
+	_ok("Recruit Skeleton reduces a non-Common Skeleton by one",
+		board.spawn_cost_for(giant_skeleton, true), giant_skeleton.get_spawn_cost() - 1)
+	_ok("neither Recruit discounts another faction's non-Skeleton Minion",
+		board.spawn_cost_for(other_minion, true), other_minion.get_spawn_cost())
+	_ok("Recruit discounts are side-local",
+		board.spawn_cost_for(imperial_minion, false), imperial_minion.get_spawn_cost())
+	var effects: Array = manager.get_player_economy_effects(true)
+	_ok("two Recruit effects reach the economy popup", effects.size(), 2)
+
+	# The stance is sampled once at turn start. Moving to ATTACK now leaves this turn's prices alone;
+	# beginning the next turn in ATTACK removes both scopes.
+	rachel.stance = Constants.Stance.ATTACK
+	bonehunter.stance = Constants.Stance.ATTACK
+	_ok("mid-turn stance changes keep Recruit Imperial captured",
+		board.spawn_cost_for(imperial_minion, true), 0)
+	_ok("mid-turn stance changes keep Recruit Skeleton captured",
+		board.spawn_cost_for(skeleton, true), 0)
+	board.turn_spawn_cost_reductions[true] = manager._turn_start_cost_reductions(true)
+	_ok("next turn in ATK restores the Imperial Minion price",
+		board.spawn_cost_for(imperial_minion, true), imperial_minion.get_spawn_cost())
+	_ok("next turn in ATK restores the Skeleton Minion price",
+		board.spawn_cost_for(skeleton, true), skeleton.get_spawn_cost())
+
 # --- 2. Stance-aware keywords ------------------------------------------------
 
 func _make(card_id: String) -> Object:
@@ -224,10 +282,14 @@ func _test_stance_keywords() -> void:
 	# SPLASH on attack_ability + also in the top-level index array -> ATTACK only.
 	_ok("mg_fire_mage_mik SPLASH", _both("mg_fire_mage_mik", &"SPLASH"), [true, false])
 	_ok("mg_ice_mage_ram SPLASH", _both("mg_ice_mage_ram", &"SPLASH"), [true, false])
-	# VALOR (was COMMAND) on the attack ability, SP_GAIN on the defense ability, UNTARGETABLE_UNTIL_LAST passive.
+	# VALOR (was COMMAND) on the attack ability, Recruit Imperial on the defense ability,
+	# UNTARGETABLE_UNTIL_LAST passive.
 	_ok("il_empress_rachel VALOR", _both("il_empress_rachel", &"VALOR"), [true, false])
-	_ok("il_empress_rachel SP_GAIN", _both("il_empress_rachel", &"SP_GAIN"), [false, true])
+	_ok("il_empress_rachel RECRUIT_IMPERIAL",
+		_both("il_empress_rachel", &"RECRUIT_IMPERIAL"), [false, true])
 	_ok("il_empress_rachel UNTARGETABLE_UNTIL_LAST", _both("il_empress_rachel", &"UNTARGETABLE_UNTIL_LAST"), [true, true])
+	_ok("sl_bonehunter_squatch RECRUIT_SKELETON",
+		_both("sl_bonehunter_squatch", &"RECRUIT_SKELETON"), [false, true])
 	# VALOR on an attack ability (minstrels) vs on a passive (S26 blacksmith).
 	_ok("bc_minstrel_austin VALOR", _both("bc_minstrel_austin", &"VALOR"), [true, false])
 	_ok("s26_ra_blacksmith_rio VALOR", _both("s26_ra_blacksmith_rio", &"VALOR"), [true, true])
@@ -320,6 +382,24 @@ func _test_stance_keywords() -> void:
 	_ok("Trashcat DEF is Scatter", litter_def.defense_ability.ability_name, "Scatter")
 	_ok("Trashcat Scatter resists 50%", litter_def.defense_ability.keyword_value, 50)
 	_ok("Trashcat passive is Multiply", litter_def.passive_ability.ability_name, "Multiply")
+	for skeleton_id: StringName in [&"sl_skeleton_warrior", &"sl_giant_skeleton"]:
+		var skeleton_def: Object = db.get_card(skeleton_id)
+		_ok("%s passive is Restless Bones" % skeleton_id,
+			skeleton_def.passive_ability.ability_name, "Restless Bones")
+		_ok("%s passive grants HASTE" % skeleton_id,
+			skeleton_def.passive_ability.keyword, &"HASTE")
+		_ok("%s HASTE remains live in both stances" % skeleton_id,
+			_both(String(skeleton_id), &"HASTE"), [true, true])
+		_ok("%s PHYSICAL RESIST is DEF-stance only" % skeleton_id,
+			_both(String(skeleton_id), &"RESIST"), [false, true])
+		_ok("%s spawns awake through HASTE" % skeleton_id,
+			_make(String(skeleton_id)).creature_state, Constants.CreatureState.AWAKE)
+	_ok("Skeleton Warrior no longer carries FORMATION",
+		_both("sl_skeleton_warrior", &"FORMATION"), [false, false])
+	_ok("Giant Skeleton no longer carries OVERSHIELD_ON_DEATH",
+		_both("sl_giant_skeleton", &"OVERSHIELD_ON_DEATH"), [false, false])
+	_ok("Bonehunter Squatch remains the Bonehunter passive carrier",
+		_both("sl_bonehunter_squatch", &"OVERSHIELD_ON_DEATH"), [true, true])
 
 	# Activated actions stay stance-blind on purpose.
 	var michael: Object = _make("mg_conjurer_michael")
@@ -509,6 +589,30 @@ func _test_turn_actions() -> void:
 	var jason_events: Array[Dictionary] = []
 	_ok("Jason takes half damage from Beasts",
 		pipeline.offense_modifiers(beast_attacker, jason, 6, jason_events), 3)
+
+	# An elemental RESIST matches only the hit element. Heavy Armor covers PHYSICAL damage across
+	# every attack type, but does not widen to non-PHYSICAL melee or ranged attacks.
+	jason.stance = Constants.Stance.DEFENSE
+	var physical_events: Array[Dictionary] = []
+	_ok("PHYSICAL resist halves PHYSICAL melee damage",
+		pipeline.defense_modifiers(jason, Constants.ElementType.PHYSICAL, 10, true,
+			physical_events, Constants.AttackType.MELEE).damage, 5)
+	physical_events.clear()
+	_ok("PHYSICAL resist halves PHYSICAL ranged damage",
+		pipeline.defense_modifiers(jason, Constants.ElementType.PHYSICAL, 10, false,
+			physical_events, Constants.AttackType.RANGED).damage, 5)
+	physical_events.clear()
+	_ok("PHYSICAL resist halves PHYSICAL spell damage",
+		pipeline.defense_modifiers(jason, Constants.ElementType.PHYSICAL, 10, false,
+			physical_events, Constants.AttackType.SPELL).damage, 5)
+	physical_events.clear()
+	_ok("PHYSICAL resist leaves FIRE melee damage unchanged",
+		pipeline.defense_modifiers(jason, Constants.ElementType.FIRE, 10, true,
+			physical_events, Constants.AttackType.MELEE).damage, 10)
+	physical_events.clear()
+	_ok("PHYSICAL resist leaves FIRE ranged damage unchanged",
+		pipeline.defense_modifiers(jason, Constants.ElementType.FIRE, 10, false,
+			physical_events, Constants.AttackType.RANGED).damage, 10)
 
 	# Tall Stage / DJ Booth are literal melee wards. Ranged and spell attacks bypass them even when
 	# they deal PHYSICAL damage.

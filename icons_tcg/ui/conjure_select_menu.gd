@@ -45,6 +45,7 @@ var _grave_source_row: HBoxContainer = null
 var _local_grave_btn: Button = null
 var _opponent_grave_btn: Button = null
 var _grave_rob_mode: bool = false
+var _necromancy_mode: bool = false
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -147,6 +148,7 @@ func open_for_graveyard(defs: Array[CardDefinition], _source_is_player: bool) ->
 	_view_only = false
 	_sandbox_mode_view = false
 	_grave_rob_mode = false
+	_necromancy_mode = false
 	_title_label.text = "Conjure Minion — choose a creature to raise"
 	_empty_label.text = "No minions to raise."
 	_back_btn.text = "← Back (keep attack)"
@@ -159,6 +161,7 @@ func open_for_recycle(defs: Array[CardDefinition], _source_is_player: bool, incl
 	_view_only = false
 	_sandbox_mode_view = false
 	_grave_rob_mode = false
+	_necromancy_mode = false
 	var verb: String = "Re-use" if include_special else "Recycle"
 	_title_label.text = "%s — choose a card to return to hand" % verb
 	_empty_label.text = "No cards to %s." % verb.to_lower()
@@ -171,6 +174,7 @@ func open_for_view(defs: Array[CardDefinition], _source_is_player: bool) -> void
 	_view_only = true
 	_sandbox_mode_view = false
 	_grave_rob_mode = false
+	_necromancy_mode = false
 	_title_label.text = "Graveyard — %d card%s" % [defs.size(), "" if defs.size() == 1 else "s"]
 	_empty_label.text = "Graveyard is empty."
 	_back_btn.text = "← Close"
@@ -182,6 +186,7 @@ func open_for_sandbox(defs: Array[CardDefinition], _source_is_player: bool) -> v
 	_view_only = false
 	_sandbox_mode_view = true
 	_grave_rob_mode = false
+	_necromancy_mode = false
 	_selected_def = null
 	_title_label.text = "Graveyard (Sandbox) — pick a card, then resurrect it"
 	_empty_label.text = "Graveyard is empty."
@@ -201,8 +206,29 @@ func open_for_grave_robbing(
 	_view_only = false
 	_sandbox_mode_view = false
 	_grave_rob_mode = true
+	_necromancy_mode = false
 	_title_label.text = "Grave Robbing — choose GEAR (%d/%d)" % [selected, capacity]
 	_empty_label.text = "No GEAR in this graveyard."
+	_back_btn.text = "← Cancel"
+	_local_grave_btn.disabled = source_is_player
+	_opponent_grave_btn.disabled = not source_is_player
+	_show_with_defs(defs)
+
+## NECROMANCY mode: Common Minions from either graveyard, staged until the caster's open front
+## slots are filled. The same source tabs and card browser as Grave Robbing keep the two-pile
+## interaction consistent while the title communicates exact progress.
+func open_for_necromancy(
+	defs: Array[CardDefinition],
+	source_is_player: bool,
+	selected: int,
+	capacity: int
+) -> void:
+	_view_only = false
+	_sandbox_mode_view = false
+	_grave_rob_mode = false
+	_necromancy_mode = true
+	_title_label.text = "Necromancy — choose Common Minions (%d/%d)" % [selected, capacity]
+	_empty_label.text = "No Common Minions in this graveyard."
 	_back_btn.text = "← Cancel"
 	_local_grave_btn.disabled = source_is_player
 	_opponent_grave_btn.disabled = not source_is_player
@@ -212,7 +238,7 @@ func open_for_grave_robbing(
 func _show_with_defs(defs: Array[CardDefinition]) -> void:
 	_pending_defs = defs
 	_empty_label.visible = defs.is_empty()
-	_grave_source_row.visible = _grave_rob_mode
+	_grave_source_row.visible = _grave_rob_mode or _necromancy_mode
 	# The resurrect action row + its hint label belong to the sandbox viewer only.
 	_button_row.visible = _sandbox_mode_view and not defs.is_empty()
 	_selected_label.visible = _sandbox_mode_view and not defs.is_empty()

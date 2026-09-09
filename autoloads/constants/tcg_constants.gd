@@ -199,15 +199,8 @@ const SPAWN_COST_SPECIAL_RARE: int   = 1
 ## SP_DRAIN shrinks the other side's.
 const DESPAWN_SP_PENALTY: int = 1
 
-## SP_GAIN — spawn points ADDED to the carrier's side at the start of its turn, while a friendly
-## carrier is holding DEFENSE stance. Once per side per turn, not per carrier: two SP_GAIN bodies do
-## not stack.
-##
-## Was a spawn-cost discount on one Common-or-Odd Minion per turn until 0.5.7. The discount was worth
-## a flat point of tempo but only if the side happened to be holding a Minion cheap enough to spend
-## it on, so its value swung on hand contents rather than on board position. Paying the point
-## directly makes it unconditional tempo and puts it on the same book as SP_DRAIN, Conscription and
-## War Drums instead of in the pricing path.
+## SP_GAIN — legacy/mod-compatible spawn-point income. No shipped card carries it now: the former
+## Recruit carriers use faction/subclass-scoped price auras instead.
 const RECRUIT_SP_BONUS: int = 1
 
 ## DEPRECATED — no longer read by anything. Resurrection is priced by TCGDeckMetrics.resurrect_cost,
@@ -478,11 +471,8 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 		"rule": "While live, nothing may target the carrier and it cannot attack (stance-gated by its slot)."},
 	{"id": &"RESIST_BEAST", "family": &"MITIGATION", "param": &"pct", "grantable": true,
 		"rule": "Takes keyword_value% less damage from Beast-subclass creature attacks."},
-	# SP_GAIN — while a friendly carrier holds DEFENSE stance, the side's refresh gains
-	# RECRUIT_SP_BONUS at the start of its turn. Counted PER CARRIER: two carriers guarding pay two
-	# points, so an XL board running both is a real +2 SP engine rather than a flat point of tempo.
-	# Was a Minion spawn-cost discount until 0.5.7. Filed under SPEC rather than a guild because both carriers
-	# (Empress Rachel / Imperial Legion, Bonehunter Squatch / Shadow Legion) sit in different guilds.
+	# SP_GAIN remains registered for legacy saves/mods. Shipped Recruit cards now use the two narrow
+	# price-aura entries below instead of paying generic income.
 	{"id": &"SP_GAIN", "family": &"ECONOMY", "param": &"none", "grantable": true,
 		"rule": "Its side refreshes +1 spawn point per turn per carrier."},
 	# A turn-start pricing aura. The registry carries its card-class scope so the evaluator stays
@@ -490,6 +480,16 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"SP_COST_REDUCTION_GEAR", "family": &"ECONOMY", "param": &"count", "grantable": false,
 		"card_class": CardClass.GEAR,
 		"rule": "At the start of its side's turn, reduce Gear costs by keyword_value SP for that turn."},
+	# Recruit a narrow body type rather than handing its discount to every Minion in hand. The
+	# registry carries every scope predicate so the live price path stays card-id agnostic.
+	{"id": &"RECRUIT_IMPERIAL", "family": &"ECONOMY", "param": &"count", "grantable": false,
+		"card_class": CardClass.MINION, "faction": _Core.GuildFaction.IMPERIAL_LEGION,
+		"scope_label": "Imperial Legion Minion",
+		"rule": "At the start of its side's turn, reduce Imperial Legion Minion costs by keyword_value SP for that turn."},
+	{"id": &"RECRUIT_SKELETON", "family": &"ECONOMY", "param": &"count", "grantable": false,
+		"card_class": CardClass.MINION, "subclass": "Skeleton",
+		"scope_label": "Skeleton Minion",
+		"rule": "At the start of its side's turn, reduce Skeleton Minion costs by keyword_value SP for that turn."},
 	# Imperial Legion
 	{"id": &"COMPANION", "family": &"AURA", "param": &"none", "grantable": true,
 		"rule": "+3 damage while a named partner (companion_partner_ids) is on the board."},
@@ -536,14 +536,11 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 		"rule": "+2 damage per other friendly Mage Icon."},
 	{"id": &"STUN", "family": &"OFFENSE", "param": &"pct", "grantable": false,
 		"rule": "keyword_value% chance the creature it hits loses a turn."},
-	# RESIST @ element E — halves damage whose ELEMENT is E. Strictly elemental since the 0.6.1 ward
-	# split (see RESIST_SPELL below) with ONE exception left standing: a PHYSICAL resist still also
-	# covers every MELEE/RANGED blow whatever element it carries. That is the same shape of over-reach
-	# the MAGIC arm had, but it was not part of the ward split, and retyping it is its own design decision — analysis in
-	# docs/games/icons-tcg/balance/0.6.md. A creature may carry more than one RESIST; defense_modifiers applies
-	# the first that COVERS the hit, never two.
+	# RESIST @ element E halves damage whose ELEMENT is E, regardless of attack type. The dedicated
+	# RESIST_MELEE/RANGED/SPELL entries below provide attack-type coverage. A creature may carry more
+	# than one RESIST; defense_modifiers applies the first that covers the hit, never two.
 	{"id": &"RESIST", "family": &"MITIGATION", "param": &"pct", "grantable": false,
-		"rule": "Takes keyword_value% less damage of the ability's element (or the elements in elemental_resistances), incl. that element's tick damage; PHYSICAL also covers every melee/ranged attack."},
+		"rule": "Takes keyword_value% less damage of the ability's element (or the elements in elemental_resistances), including that element's tick damage."},
 	{"id": &"RESIST_MELEE", "family": &"MITIGATION", "param": &"pct", "grantable": false,
 		"rule": "Takes keyword_value% less damage from melee attacks of any element."},
 	{"id": &"RESIST_RANGED", "family": &"MITIGATION", "param": &"pct", "grantable": false,
@@ -562,8 +559,7 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# "ward" blunt a paintbrush), AND it halved the ~45 non-MAGIC spells (Firebolt, Stormbolt,
 	# Briarnap, the HEX subs) that no card claimed to stop. The MAGIC arm of resist_covers is gone.
 	# The three functions are now separate and each says what it does:
-	#   * RESIST @ element E  — the E element, and nothing else. (PHYSICAL still also covers
-	#     MELEE/RANGED; that arm was left alone deliberately — see the note on RESIST below.)
+	#   * RESIST @ element E  — the E element, and nothing else.
 	#   * RESIST_SPELL        — the SPELL attack type, any element.
 	#   * RESIST_ALL          — everything.
 	#
@@ -999,6 +995,19 @@ static func keyword_rule(kw: StringName) -> String:
 ## This metadata makes the pricing aura extensible without teaching the match manager card ids.
 static func keyword_cost_reduction_class(kw: StringName) -> int:
 	return int(keyword_entry(kw).get("card_class", -1))
+
+## Registry-authored predicates for a cost-reduction keyword. An empty result means the keyword is
+## not a price aura. `card_class` is always present for price auras; optional faction/subclass fields
+## narrow that class without teaching the match runtime individual keyword ids.
+static func keyword_cost_reduction_scope(kw: StringName) -> Dictionary:
+	var entry: Dictionary = keyword_entry(kw)
+	if not entry.has("card_class"):
+		return {}
+	var scope: Dictionary = {"card_class": int(entry["card_class"])}
+	for field: String in ["faction", "subclass", "scope_label"]:
+		if entry.has(field):
+			scope[field] = entry[field]
+	return scope
 
 ## Every registered id whose family is in `families`, in registry order. The deck-metric buckets
 ## are built from this so a new keyword lands in a bucket the moment it is registered.

@@ -708,11 +708,8 @@ func _execute_draw_phase() -> void:
 	if queued_bonus > 0:
 		active_spawn_points += queued_bonus
 		received_this_turn += queued_bonus
-	# 6c. SP_GAIN — every friendly carrier holding DEFENSE stance pays a point into this refresh.
-	# Counted PER CARRIER, matching the SP_DRAIN tax three lines of intent above: an XL board with
-	# both Empress Rachel and Bonehunter Squatch guarding collects +2. Stance is judged HERE, at the
-	# start of the turn, so bracing after the refresh does not pay retroactively and un-bracing later
-	# in the turn does not claw the points back.
+	# 6c. SP_GAIN — retained for legacy/mod cards. Shipped Recruit abilities are scoped turn-start
+	# discounts captured earlier in DRAW rather than generic income.
 	var recruits: int = AuraCalculator.count_recruit_carriers(board_state, is_player_turn)
 	if recruits > 0:
 		var recruit_bonus: int = recruits * Constants.RECRUIT_SP_BONUS
@@ -805,6 +802,7 @@ func hand_spawn_costs(side: bool) -> PackedInt32Array:
 ## DEFENSE later does not claw back a discount that was already earned. Values stack by card class.
 func _turn_start_cost_reductions(side: bool) -> Dictionary:
 	var reductions: Dictionary = {}
+	var scoped_reductions: Array[Dictionary] = []
 	var effects_by_source: Dictionary = {}
 	if board_state == null:
 		return reductions
@@ -816,21 +814,31 @@ func _turn_start_cost_reductions(side: bool) -> Dictionary:
 		for ability: CardAbility in [stance_ability, ally.definition.passive_ability]:
 			if ability == null:
 				continue
-			var card_class: int = Constants.keyword_cost_reduction_class(ability.keyword)
-			if card_class < 0:
+			var scope: Dictionary = Constants.keyword_cost_reduction_scope(ability.keyword)
+			if scope.is_empty():
 				continue
 			var amount: int = maxi(ability.get_keyword_count(1), 0)
-			reductions[card_class] = int(reductions.get(card_class, 0)) + amount
+			var card_class: int = int(scope["card_class"])
+			var is_narrow: bool = scope.has("faction") or scope.has("subclass")
+			if is_narrow:
+				var priced_scope: Dictionary = scope.duplicate()
+				priced_scope.erase("scope_label")
+				priced_scope["amount"] = amount
+				scoped_reductions.append(priced_scope)
+			else:
+				reductions[card_class] = int(reductions.get(card_class, 0)) + amount
 			var source: String = ally.definition.card_name
-			var key: String = "%s\u001f%d" % [source, card_class]
+			var key: String = "%s\u001f%s" % [source, ability.keyword]
 			if not effects_by_source.has(key):
 				effects_by_source[key] = {
 					"source": source,
 					"amount": 0,
-					"scope": "%s cost" % String(Constants.CardClass.find_key(card_class)),
+					"scope": "%s cost" % str(scope.get(
+						"scope_label", String(Constants.CardClass.find_key(card_class)))),
 					"turns_remaining": -1,
 				}
 			effects_by_source[key]["amount"] = int(effects_by_source[key]["amount"]) - amount
+	board_state.turn_spawn_cost_reduction_scopes[side] = scoped_reductions
 	board_state.turn_spawn_cost_reduction_effects[side] = effects_by_source.values()
 	return reductions
 
@@ -1095,7 +1103,7 @@ func _do_equip(
 ## Player request: play a special card.
 ## Pass target=null for untargeted (AoE/buff) specials; pass a TCGCardInstance for targeted ones.
 ## `aux` carries optional graveyard choices: one instance for Regrowth or an instance Array for
-## Grave Robbing. Null keeps the resolver's automatic pick.
+## Necromancy / Grave Robbing. Null keeps the resolver's automatic pick.
 func request_play_special(hand_index: int, target: Variant = null, aux: Variant = null) -> bool:
 	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY:
 		return false
@@ -1694,7 +1702,7 @@ func apply_remote_equip(hand_index: int, target_creature: TCGCardInstance) -> bo
 
 ## Remote opponent plays a special card. `target` may be null for untargeted specials. Mirrors
 ## the AI "special" block for the `false` side.
-## `aux` is an optional graveyard-choice payload (Regrowth instance / Grave Robbing instance Array)
+## `aux` is an optional graveyard-choice payload (Regrowth instance / Necromancy or Grave Robbing Array)
 ## and defaults to null so an older peer still resolves with the automatic pick.
 func apply_remote_special(hand_index: int, target: TCGCardInstance, aux: Variant = null) -> bool:
 	if not _remote_turn_active() or current_phase != Constants.TurnPhase.PLAY or not awaiting_remote_play:
@@ -3499,6 +3507,7 @@ func _execute_end_phase() -> void:
 	# longer play cards at the captured price. Clearing also keeps the player popup honest while the
 	# opponent acts; the next owner DRAW will take a fresh stance snapshot.
 	board_state.turn_spawn_cost_reductions[is_player_turn] = {}
+	board_state.turn_spawn_cost_reduction_scopes[is_player_turn] = []
 	board_state.turn_spawn_cost_reduction_effects[is_player_turn] = []
 
 	# Process ALL creatures on both sides

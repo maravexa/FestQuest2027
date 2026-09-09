@@ -189,16 +189,6 @@ func _audit_ability(def: CardDefinition, slot: String, ab: CardAbility, core: GD
 					"text promises %s but ANTIDOTE also resists %s (and blocks those stacks outright)" % [
 						_elem_list(named), _elem_list(extra)])
 
-	# --- WIDER_THAN_TEXT: RESIST's attack-type widening --------------------------------------
-	# PHYSICAL is the ONE element that still widens to attack types (DamagePipeline.resist_covers).
-	# MAGIC no longer covers spells — that union was removed in the 0.6.1 ward split, and this tool
-	# kept flagging it for a full minor version afterwards: keyword semantics re-encoded by hand
-	# drift, which is why the registry now carries a `rule` per id.
-	if ab.keyword == &"RESIST":
-		var wards: Array = ab.elemental_resistances if not ab.elemental_resistances.is_empty() else [ab.element]
-		if int(core.ElementType.PHYSICAL) in wards:
-			_flag(def, slot, "WIDER_THAN_TEXT",
-				"a PHYSICAL resist also covers EVERY melee and ranged attack whatever its element (DamagePipeline.resist_covers) — the text reads as element-only")
 	# --- PCT_MISMATCH: a percentage in the text vs the keyword's resolved parameter ------------
 	_check_percent(def, slot, ab, upper)
 

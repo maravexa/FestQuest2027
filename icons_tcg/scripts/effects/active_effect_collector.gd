@@ -262,16 +262,10 @@ static func _restates(text: String, stat_parts: Array[String]) -> bool:
 ## Every damage-reduction currently live on the creature, stated with the coverage the ENGINE
 ## actually applies rather than the coverage its card text implies.
 ##
-## Two rules make the panel differ from a naive read of the card face, and both are deliberate:
-##
-##   • Coverage. DamagePipeline.resist_covers() still widens a PHYSICAL resist to every MELEE/RANGED
-##     blow whatever element it carries. (A MAGIC resist no
-##     longer widens to spells — 0.6.1 split the ward functions apart, so "Half MAGIC DMG" now means
-##     exactly that and RESIST_SPELL is the keyword that reads the attack type.)
-##   • Stance. Since 0.6.1 the resist family is read through the STANCE-AWARE finders, matching the
-##     contract in docs/ICONS_AND_MINIONS.md: a resist printed on the defense ability is live only
-##     while braced. This function must use the same finders the pipeline does, or the panel would
-##     promise a reduction the engine has already switched off.
+## Since 0.6.1 the resist family is read through the STANCE-AWARE finders, matching the contract in
+## docs/ICONS_AND_MINIONS.md: a resist printed on the defense ability is live only while braced.
+## This function must use the same finders the pipeline does, or the panel would promise a reduction
+## the engine has already switched off.
 ##
 ## Each row states the real rule, so the panel is the authority even when the card text is not.
 static func _collect_mitigation(creature: TCGCardInstance, out: Array[Dictionary]) -> void:
@@ -283,9 +277,6 @@ static func _collect_mitigation(creature: TCGCardInstance, out: Array[Dictionary
 		for element: Constants.ElementType in DamagePipeline.resist_elements(resist):
 			names.append(Constants.ElementType.keys()[element])
 		var coverage: String = "%d%% less %s damage (ticks too)" % [resist.get_resist_pct(), "/".join(names)]
-		# The one element that still widens to an attack type — see DamagePipeline.resist_covers.
-		if Constants.ElementType.PHYSICAL in DamagePipeline.resist_elements(resist):
-			coverage += ", and of EVERY melee or ranged attack whatever its element"
 		_append_mitigation(creature, &"RESIST", coverage, out, resist)
 
 	var resist_all: CardAbility = creature.find_active_ability_with_keyword(&"RESIST_ALL")

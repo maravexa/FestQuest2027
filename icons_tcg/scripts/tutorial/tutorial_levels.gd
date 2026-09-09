@@ -647,7 +647,7 @@ const LEVELS: Array[Dictionary] = [
 				"id": "t5_undead",
 				"when": {"type": "enemy_spawn", "cards": [&"sl_skeleton_warrior"]},
 				"title": "THE UNDEAD",
-				"body": "That skeleton is UNDEAD, and the dead play by different rules:\n• They take [b]50% less[/b] PHYSICAL damage — {MELEE} blades and {RANGED} arrows glance off bone.\n• POISON does nothing to them at all.\n• HEAL magic [b]damages[/b] them — a healer's touch burns the unliving.\nBring elements and spells, not swords.",
+				"body": "That skeleton is UNDEAD and entered in DEF stance. Its Bone Shield takes [b]50% less[/b] PHYSICAL damage — physical {MELEE} blades and {RANGED} arrows glance off bone, but other damage elements are unaffected.\n• POISON does nothing to the UNDEAD.\n• HEAL magic [b]damages[/b] them — a healer's touch burns the unliving.\nBring non-PHYSICAL elements; attack type alone will not bypass or trigger the shield.",
 				"demo": {
 					"caption": "Steel glances off bone — healing burns it.",
 					"enemy": [{"slot": 2, "card": &"sl_skeleton_warrior", "hp": 4}],

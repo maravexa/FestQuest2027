@@ -208,6 +208,23 @@ func _probe_necromancy_union() -> void:
 		and int(enemy_common.current_living_type) == int(CoreEnums.LivingType.UNDEAD))
 	mm.free()
 
+	# The player-facing picker passes an exact ordered Array. With one slot and one pick, the chosen
+	# enemy-pile body must rise while the other eligible Common Minion remains untouched.
+	mm = _fresh_match()
+	for i: int in 8:
+		_place(mm, _mk(&"sl_pirate_grunt", true), true)
+	own_common = _mk(&"mg_novice_flame_mage", true)
+	enemy_common = _mk(&"sl_minor_vampire", false)
+	mm.board_state.get_graveyard(true).append(own_common)
+	mm.board_state.get_graveyard(false).append(enemy_common)
+	necro = _mk(&"sl_special_necromancy", true)
+	res = _resolver.resolve_special(necro, null, mm.board_state, true, [enemy_common])
+	_ck("necromancy exact picker raises the requested instance only",
+		res.get("targets_hit", []).size() == 1
+		and not mm.board_state.get_graveyard(false).has(enemy_common)
+		and mm.board_state.get_graveyard(true).has(own_common))
+	mm.free()
+
 
 func _probe_steal_and_soul_reaper() -> void:
 	var mm: Node = _fresh_match()

@@ -122,7 +122,7 @@ Current features (all measured in 0.5 audit round 53):
   finishes through its shield — kills, not chip, are what a sweeper is for, and a board left in
   ATTACK stance (no defense-ability shield) previews as exactly the wipe target it is. (2) *The
   joint volley pass* (`_plan_aoe_volley`): specials cost 1 SP against the 4-point pool, so up to
-  four whole-board AoEs can fire in ONE turn (Elemental Storm's Blizzard + Firestorm +
+  four whole-board AoEs can fire in ONE turn (Furious Conflagration's Blizzard + Firestorm +
   Thunderstorm). The pass replays the plan's sweepers against a simulated, dwindling enemy pool:
   members of a volley that jointly kills `AOE_COMBO_MIN_KILLS` (3)+ bodies (or the whole board)
   each gain `AOE_COMBO_BONUS` so they fire together as an alpha strike, and (3) a sweeper whose
@@ -373,7 +373,7 @@ listed at the end; `Constants.canonical_keyword()` maps them at load and they ar
 | `DODGE` | pct | keyword_value% chance an incoming attack misses entirely. | 47 |
 | `RESIST_BEAST` | pct | Takes keyword_value% less damage from Beast-subclass creature attacks. | 2 |
 | `PARRY` | pct | keyword_value% chance (default 100) a melee attacker that connects takes the carrier's effective attack back. | 16 |
-| `RESIST` | pct | Takes keyword_value% less damage of the ability's element (or the elements in elemental_resistances), incl. that element's tick damage; PHYSICAL also covers every melee/ranged attack. | 27 |
+| `RESIST` | pct | Takes keyword_value% less damage of the ability's element (or the elements in elemental_resistances), including that element's tick damage. | 27 |
 | `RESIST_MELEE` | pct | Takes keyword_value% less damage from melee attacks of any element. | 5 |
 | `RESIST_RANGED` | pct | Takes keyword_value% less damage from ranged attacks of any element. | 2 |
 | `RESIST_UNDEAD` | pct | Takes keyword_value% less damage from Undead creature attacks. | 2 |
@@ -487,8 +487,10 @@ listed at the end; `Constants.canonical_keyword()` maps them at load and they ar
 
 | Id | param | Rule | Carriers |
 |---|---|---|---|
-| `SP_GAIN` | none | Its side refreshes +1 spawn point per turn per carrier. | 2 |
+| `SP_GAIN` | none | Its side refreshes +1 spawn point per turn per carrier (legacy/mod compatibility). | 0 |
 | `SP_DRAIN` | none | The enemy side refreshes 1 fewer spawn point per turn per carrier. | 1 |
+| `RECRUIT_IMPERIAL` | count | Reduce Imperial Legion Minion costs by 1 for the captured turn. | 1 |
+| `RECRUIT_SKELETON` | count | Reduce Skeleton Minion costs by 1 for the captured turn. | 1 |
 
 **Action**
 
@@ -554,10 +556,11 @@ listed at the end; `Constants.canonical_keyword()` maps them at load and they ar
 
 Two engine changes the scorers had to absorb:
 
-- **Income and class prices.** SP_GAIN changes turn income per live carrier. Class price auras are
+- **Income and scoped prices.** SP_GAIN changes turn income per live carrier. Price auras are
   snapshotted from the active stance at turn start. `TCGMatchManager.spawn_cost_for()` is the only
   live price anything quotes, so AI affordability, budget fitting, scoring, and the apply loop all
-  see Julia's DEF-earned Gear discount and cannot plan at one price but be charged another.
+  see Julia's DEF-earned Gear discount and Recruit's faction/subclass Minion discounts, and cannot
+  plan at one price but be charged another.
 - **One phase.** `_run_ai_play_phase` now spends its points, then calls `_run_ai_combat` itself, then
   ends the turn. The AI still plans plays and attacks as two separate decisions; they simply resolve
   inside one phase instead of two. The play/attack split is an AI implementation detail now, not a

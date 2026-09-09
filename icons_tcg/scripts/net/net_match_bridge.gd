@@ -110,7 +110,8 @@ var build_snapshot_callable: Callable = Callable()
 #   { "type": "spawn",   "hand_index": int, "slot": int }
 #   { "type": "equip",   "hand_index": int, "target_inst": int }
 #   { "type": "special", "hand_index": int, "target_inst": int (or -1 for untargeted),
-#     "grave_rob_insts": [int, ...] (optional Grave Robbing picks) }
+#     "grave_rob_insts": [int, ...] (optional Grave Robbing picks),
+#     "necromancy_insts": [int, ...] (optional Necromancy Common-Minion picks) }
 #   { "type": "draw" }  # spend the configured SP price to draw the configured card count
 #   { "type": "end_play" }
 #   { "type": "stance",  "attacker_inst": int, "stance": int }  # live planning-stance flip (pre-attack)

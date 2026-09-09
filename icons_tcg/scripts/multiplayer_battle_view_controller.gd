@@ -439,12 +439,15 @@ func _on_remote_action(action: Dictionary, sender_id: int) -> void:
 		"equip":
 			mm.apply_remote_equip(int(action.get("hand_index", -1)), _resolve_inst(int(action.get("target_inst", 0))))
 		"special":
-			var grave_rob_choices: Array[TCGCardInstance] = []
-			for inst_value: Variant in action.get("grave_rob_insts", []):
+			var pick_key: String = "necromancy_insts" if action.has("necromancy_insts") \
+				else "grave_rob_insts"
+			var graveyard_choices: Array[TCGCardInstance] = []
+			for inst_value: Variant in action.get(pick_key, []):
 				var grave_card: TCGCardInstance = _resolve_inst(int(inst_value))
-				if grave_card != null and not grave_rob_choices.has(grave_card):
-					grave_rob_choices.append(grave_card)
-			var special_aux: Variant = grave_rob_choices if action.has("grave_rob_insts") else null
+				if grave_card != null and not graveyard_choices.has(grave_card):
+					graveyard_choices.append(grave_card)
+			var special_aux: Variant = graveyard_choices \
+				if action.has("necromancy_insts") or action.has("grave_rob_insts") else null
 			mm.apply_remote_special(
 				int(action.get("hand_index", -1)),
 				_resolve_inst(int(action.get("target_inst", -1))),

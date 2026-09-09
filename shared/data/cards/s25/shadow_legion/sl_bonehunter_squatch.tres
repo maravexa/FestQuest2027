@@ -13,9 +13,10 @@ keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Recruit"
-description = "+1 SP per turn"
-keyword = &"SP_GAIN"
+ability_name = "Recruit Skeleton"
+description = "-1 SP cost for Skeleton Minions"
+keyword = &"RECRUIT_SKELETON"
+keyword_value = 1
 shield_modifier = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -34,7 +35,7 @@ subclass = "Commander"
 faction = 5
 hp = 9
 attack = 2
-keywords = Array[StringName]([&"STUN", &"SP_GAIN", &"OVERSHIELD_ON_DEATH"])
+keywords = Array[StringName]([&"STUN", &"RECRUIT_SKELETON", &"OVERSHIELD_ON_DEATH"])
 attack_ability = SubResource("Resource_nlm66")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

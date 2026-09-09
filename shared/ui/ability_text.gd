@@ -45,6 +45,8 @@ const PHRASES: Dictionary = {
 	&"OVERHEAL_PER_TURN":            {"text": "+%s HP at the start of every turn"},
 	&"OVERHEAL_PER_UNSPENT_TURN":    {"text": "+%s HP per unspent turn"},
 	&"SP_COST_REDUCTION_GEAR":       {"text": "-%s SP cost for GEAR"},
+	&"RECRUIT_IMPERIAL":             {"text": "-%s SP cost for Imperial Legion Minions"},
+	&"RECRUIT_SKELETON":             {"text": "-%s SP cost for Skeleton Minions"},
 	&"STUN_MELEE":   {"text": "A melee attacker that connects is stunned for %s"},
 	&"CLEANSE":      {"text": "Strips %s element token%s"},
 	# The pip is substituted in the match arm below, not by with_pips: blade keywords add their named

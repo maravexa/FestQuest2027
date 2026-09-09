@@ -395,7 +395,7 @@ func submit_side_click_special(side_is_player: bool) -> void:
 	# A SELF_PLAYER buff takes no board target at all, so it relays with -1 and fires on an empty
 	# friendly board too — mirroring the host's _fire_side_click_special.
 	if side_is_player and SpecialResolver.targets_self_face(stt):
-		if _open_grave_robbing_picker_if_needed():
+		if _open_special_graveyard_picker_if_needed():
 			return
 		submit({"type": "special", "hand_index": _bc._v_hand_index, "target_inst": -1})
 		return
@@ -454,7 +454,7 @@ func on_identity_clicked(p_is_player: bool) -> void:
 		var face_ok: bool = (p_is_player and SpecialResolver.targets_self_face(stt)) \
 			or (not p_is_player and SpecialResolver.targets_enemy_face(stt))
 		if face_ok:
-			if _open_grave_robbing_picker_if_needed():
+			if _open_special_graveyard_picker_if_needed():
 				return
 			submit({"type": "special", "hand_index": _bc._v_hand_index, "target_inst": -1})
 		return
@@ -470,17 +470,20 @@ func on_identity_clicked(p_is_player: bool) -> void:
 		return
 	submit({"type": "direct", "attacker_inst": _bc._v_attacker_inst})
 
-## LAN guests use the same two-graveyard modal as the authoritative local seat. The snapshot now
-## carries stable ids for graveyard cards, and the completed picker relays those ids for the host
-## to revalidate atomically. Returns true for Grave Robbing even when no source exists, preventing
-## the old blind auto-cast fallback.
-func _open_grave_robbing_picker_if_needed() -> bool:
+## LAN guests use the same graveyard modal as the authoritative local seat. The snapshot carries
+## stable ids for graveyard cards, and multi-picks relay those ids for host-side atomic validation.
+## Returning true even with no eligible source prevents a blind automatic cast.
+func _open_special_graveyard_picker_if_needed() -> bool:
 	if _bc._v_hand_index < 0 or _bc._v_hand_index >= _bc._viewer_hand_cards.size():
 		return false
-	if _bc._viewer_hand_cards[_bc._v_hand_index].definition.id != &"sl_special_grave_robbing":
+	var special_id: StringName = _bc._viewer_hand_cards[_bc._v_hand_index].definition.id
+	if special_id not in [&"sl_special_necromancy", &"sl_special_grave_robbing"]:
 		return false
 	if not _bc._graveyard_menus.open_special_pick_menu(_bc._v_hand_index):
-		_bc._combat_log.add_event("No GEAR in either graveyard to rob", "warning", "warn")
+		var reason: String = "No GEAR in either graveyard to rob" \
+			if special_id == &"sl_special_grave_robbing" \
+			else "No open front-rank slots or Common Minions to raise"
+		_bc._combat_log.add_event(reason, "warning", "warn")
 	return true
 
 func on_end_phase_pressed() -> void:

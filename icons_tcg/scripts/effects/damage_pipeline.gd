@@ -25,32 +25,11 @@ extends RefCounted
 
 ## Does a RESIST authored for `resist_element` cover this hit?
 ##
-## Matching the element is the base rule. ONE element also covers an attack TYPE:
-##
-##   • PHYSICAL also covers every MELEE or RANGED attack
-##
-## Every other element — MAGIC included since 0.6.1 — stays strictly elemental. A Frost resist is
-## about frost; a MAGIC resist is about the MAGIC element and nothing else. Damage with no attack
-## type behind it (specials, the splash preview, the tower-defense reuse) passes -1 and matches on
-## element alone.
-##
-## MAGIC used to cover every SPELL-type attack as well, so a ward printed "Half MAGIC DMG" also
-## halved a FIRE spell with nothing on the card to explain it — and, read the other way, a "magic
-## ward" blunted the MAGIC-element WEAPON swings that most Painted Sirens and Crescent Academy cards
-## make. Neither half was printed anywhere. The three ward functions are now separate and each says
-## what it does: RESIST is elemental, RESIST_SPELL is the attack type, RESIST_ALL is everything.
-##
-## PHYSICAL deliberately keeps its widening. It is the same shape of over-reach, but it was not part
-## of the 0.6.1 ward split and retyping it is its own design decision — see the analysis recorded in
-## docs/games/icons-tcg/balance/0.6.md.
-static func resist_covers(resist_element: Constants.ElementType, attack_element: Constants.ElementType, attack_type: int) -> bool:
-	if resist_element == attack_element:
-		return true
-	if attack_type < 0:
-		return false
-	if resist_element == Constants.ElementType.PHYSICAL:
-		return attack_type == Constants.AttackType.MELEE or attack_type == Constants.AttackType.RANGED
-	return false
+## RESIST is strictly elemental: PHYSICAL covers PHYSICAL damage, MAGIC covers MAGIC damage, and so
+## on, regardless of the attack's MELEE/RANGED/SPELL type. The dedicated RESIST_MELEE,
+## RESIST_RANGED, and RESIST_SPELL keywords handle attack-type coverage.
+static func resist_covers(resist_element: Constants.ElementType, attack_element: Constants.ElementType, _attack_type: int) -> bool:
+	return resist_element == attack_element
 
 ## The elements one RESIST ability wards: its `elemental_resistances` when authored, else the
 ## ability's own element. The list is what lets a resist sit on an ability that ATTACKS with a
@@ -168,9 +147,9 @@ static func defense_modifiers(
 	# against PHYSICAL was removed in 0.5.7 because it made the type quietly tanky against the
 	# commonest damage in the game on top of its printed stats.
 
-	# RESIST — reduce incoming damage when the hit falls inside the creature's resist (see
-	# resist_covers: the authored element, plus MELEE/RANGED for a PHYSICAL resist). Works for RESIST
-	# from creature abilities and from equipped gear, and is live only in the stance that prints it.
+	# RESIST — reduce incoming damage when the hit matches the creature's authored resist element.
+	# Attack type never widens this coverage; dedicated RESIST_MELEE/RANGED/SPELL keywords do that.
+	# Works for creature abilities and equipped gear, and is live only in the stance that prints it.
 	#
 	# EXACTLY ONE step, and it is the first RESIST ability that actually COVERS this hit — not simply
 	# the first RESIST ability on the card. A creature may now carry more than one (0.6.1: the Novice

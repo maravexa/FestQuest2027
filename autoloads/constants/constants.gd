@@ -208,6 +208,9 @@ func keyword_rule(kw: StringName) -> String:
 func keyword_cost_reduction_class(kw: StringName) -> int:
 	return _TCG.keyword_cost_reduction_class(kw)
 
+func keyword_cost_reduction_scope(kw: StringName) -> Dictionary:
+	return _TCG.keyword_cost_reduction_scope(kw)
+
 func keywords_in_families(families: Array[StringName]) -> Array[StringName]:
 	return _TCG.keywords_in_families(families)
 

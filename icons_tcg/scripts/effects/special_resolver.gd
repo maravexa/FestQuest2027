@@ -606,8 +606,9 @@ static func resolve_special(
 			results["special_effect"] = "blood_ritual"
 
 		&"sl_special_necromancy":
-			# Fill every open front-rank slot with Common Minions drawn from either graveyard.
-			_fill_front_rank_with_common_minions(is_player, board_state, results)
+			# Fill every open front-rank slot with player-picked Common Minions from either graveyard.
+			# AI and legacy callers pass null and retain the strongest-first automatic policy.
+			_fill_front_rank_with_common_minions(is_player, board_state, results, aux)
 
 		&"sl_special_grave_robbing":
 			# The player chooses from either graveyard until the post-cast hand is full. AI and
@@ -2001,34 +2002,59 @@ static func resurrect_from_graveyard(
 		DebugLog.match_event("[MATCH] resurrect — no empty board slot for '%s'" % best.definition.card_name)
 
 
-## Necromancy fills the caster's front rank with the strongest available Common Minions from
-## either graveyard. Each body routes through the shared resurrection implementation so status
-## reset, ownership transfer, UNDEAD conversion, placement, and telemetry stay consistent.
+## Necromancy fills the caster's front rank with Common Minions from either graveyard. A requested
+## Array is the player's exact staged picker order; every entry is revalidated for class, rarity,
+## graveyard membership and duplicate use before movement. Null preserves AI/legacy strongest-first
+## selection. Each body routes through the shared resurrection implementation so status reset,
+## ownership transfer, UNDEAD conversion, placement, and telemetry stay consistent.
 static func _fill_front_rank_with_common_minions(
 	dest_is_player: bool,
 	board_state: TCGBoardState,
-	results: Dictionary
+	results: Dictionary,
+	requested: Variant = null
 ) -> void:
 	var raised: int = 0
-	while board_state.get_first_empty_slot(dest_is_player, Constants.BoardRow.FRONT) >= 0:
-		var best: TCGCardInstance = null
-		var best_side: bool = dest_is_player
-		var best_value: int = -1
-		for source_side: bool in [not dest_is_player, dest_is_player]:
-			for card: TCGCardInstance in board_state.get_graveyard(source_side):
-				if card.definition.card_class != Constants.CardClass.MINION \
-						or card.definition.rarity != Constants.Rarity.COMMON:
-					continue
-				var value: int = card.definition.attack + card.definition.hp + card.definition.defense
-				if value > best_value:
-					best_value = value
-					best = card
-					best_side = source_side
-		if best == null:
-			break
-		resurrect_from_graveyard(
-			best_side, dest_is_player, true, board_state, results, false, true, best)
-		raised += 1
+	if requested is Array:
+		var consumed: Array[TCGCardInstance] = []
+		for value: Variant in requested:
+			if board_state.get_first_empty_slot(dest_is_player, Constants.BoardRow.FRONT) < 0:
+				break
+			var chosen: TCGCardInstance = value as TCGCardInstance
+			if chosen == null or consumed.has(chosen) \
+					or chosen.definition.card_class != Constants.CardClass.MINION \
+					or chosen.definition.rarity != Constants.Rarity.COMMON:
+				continue
+			var source_side: Variant = null
+			if board_state.get_graveyard(true).has(chosen):
+				source_side = true
+			elif board_state.get_graveyard(false).has(chosen):
+				source_side = false
+			if source_side == null:
+				continue
+			consumed.append(chosen)
+			resurrect_from_graveyard(
+				bool(source_side), dest_is_player, true, board_state, results, false, true, chosen)
+			raised += 1
+	else:
+		while board_state.get_first_empty_slot(dest_is_player, Constants.BoardRow.FRONT) >= 0:
+			var best: TCGCardInstance = null
+			var best_side: bool = dest_is_player
+			var best_value: int = -1
+			for source_side: bool in [not dest_is_player, dest_is_player]:
+				for card: TCGCardInstance in board_state.get_graveyard(source_side):
+					if card.definition.card_class != Constants.CardClass.MINION \
+							or card.definition.rarity != Constants.Rarity.COMMON:
+						continue
+					var value: int = card.definition.attack + card.definition.hp + card.definition.defense
+					if value > best_value:
+						best_value = value
+						best = card
+						best_side = source_side
+			if best == null:
+				break
+			resurrect_from_graveyard(
+				best_side, dest_is_player, true, board_state, results, false, true, best)
+			raised += 1
 	if raised > 0:
 		results["special_effect"] = "resurrect"
 	elif board_state.get_first_empty_slot(dest_is_player, Constants.BoardRow.FRONT) < 0:
