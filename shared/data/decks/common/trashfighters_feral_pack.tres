@@ -1,8 +1,8 @@
-[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="DeckDefinition" format=3]
 
 [ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
 
 [resource]
 script = ExtResource("1_deckdef")
-deck_name = "COMMON - Feral Pack"
-card_ids = Array[StringName]([&"tf_wild_beast_crispy", &"tf_beast_herder_arty", &"tf_recycler_crow", &"tf_stamina_potion", &"tf_stamina_potion", &"tf_stamina_potion", &"tf_jagged_armor", &"tf_jagged_armor", &"tf_rusty_axes", &"tf_rusty_axes", &"tf_broken_sword", &"tf_special_noxmist", &"tf_special_noxmist", &"tf_special_noxmist", &"tf_special_horn_of_fury", &"tf_special_horn_of_fury", &"tf_special_horn_of_fury", &"tf_special_rusted_chains", &"tf_special_rusted_chains", &"tf_stamina_potion", &"tf_deer_herd", &"tf_deer_herd", &"tf_deer_herd", &"tf_deer_herd", &"tf_deer_herd", &"tf_deer_herd", &"tf_deer_herd", &"tf_deer_herd", &"tf_deer_herd", &"tf_deer_herd", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper"])
+deck_name = "COMMON - Pack Revenge"
+card_ids = Array[StringName]([&"tf_wild_beast_crispy", &"tf_beast_herder_arty", &"tf_stamina_potion", &"tf_stamina_potion", &"tf_stamina_potion", &"tf_stamina_potion", &"tf_broken_sword", &"tf_jagged_armor", &"tf_jagged_armor", &"tf_rusty_axes", &"tf_enchanted_earth_corset", &"tf_jagged_armor", &"tf_special_noxmist", &"tf_special_noxmist", &"tf_special_horn_of_fury", &"tf_special_horn_of_fury", &"tf_special_horn_of_fury", &"tf_special_forest_stampede", &"tf_special_noxmist", &"tf_special_forest_stampede", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_deer_herd", &"tf_deer_herd", &"tf_deer_herd", &"tf_deer_herd", &"tf_deer_herd", &"tf_deer_herd", &"tf_deer_herd", &"tf_deer_herd", &"tf_deer_herd", &"tf_deer_herd"])

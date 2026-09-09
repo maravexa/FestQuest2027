@@ -162,6 +162,11 @@ var _editing_card_id: String = ""
 var _loaded_core_path: String = ""
 var _loaded_core_id: StringName = &""
 
+## Programmatic form population changes SpinBox/CheckBox values, which emit the same signals as
+## user edits. Those callbacks must not write each intermediate field into the preview while a new
+## card is only half loaded (or into an ability Resource still associated with the previous card).
+var _populating_form: bool = false
+
 ## Optional: a shipped card id to open focused on (set by a host before add_child; consumed in _ready).
 ## Used by the Empire Icon Faction Editor's "Edit in Card Editor" hand-off.
 var preselect_card_id: StringName = &""
@@ -1946,7 +1951,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.keyword.item_selected.connect(func(_idx: int): _update_keyword_param_row(data); _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Keyword:", data.keyword))
 
-	# Keyword parameter — the percentage a parametric keyword takes (DODGE / STUN / RESIST*). Hidden
+	# Keyword parameter — a percentage or count, as declared by the keyword registry. Hidden
 	# until such a keyword is selected (see _update_keyword_param_row); written to ability.keyword_value.
 	data.kw_value = SpinBox.new()
 	data.kw_value.min_value = 0
@@ -2049,6 +2054,8 @@ func _is_single_ability_class() -> bool:
 	return _preview_definition.card_class in [Constants.CardClass.GEAR, Constants.CardClass.SPECIAL]
 
 func _apply_ability(is_attack: bool, data: Dictionary) -> void:
+	if _populating_form:
+		return
 	# The DEF form never writes to a GEAR / SPECIAL card: it would stamp a junk defense ability onto a
 	# card class that has no defense stance, and _rebuild_keywords_from_abilities would then publish
 	# that ability's keyword on the card.
@@ -2161,7 +2168,7 @@ func _build_passive_ability_section() -> VBoxContainer:
 	_passive_data.keyword.item_selected.connect(func(_idx: int): _update_keyword_param_row(_passive_data); _apply_passive_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Keyword:", _passive_data.keyword))
 
-	# Keyword parameter — the percentage a parametric keyword takes (DODGE / STUN / RESIST*). Hidden
+	# Keyword parameter — a percentage or count, as declared by the keyword registry. Hidden
 	# until such a keyword is selected (see _update_keyword_param_row); written to ability.keyword_value.
 	_passive_data.kw_value = SpinBox.new()
 	_passive_data.kw_value.min_value = 0
@@ -2198,6 +2205,8 @@ func _build_passive_ability_section() -> VBoxContainer:
 	return section
 
 func _apply_passive_ability() -> void:
+	if _populating_form:
+		return
 	# Same rule as the DEF form — a GEAR / SPECIAL card has no passive slot to write into.
 	if _is_single_ability_class():
 		return
@@ -2260,13 +2269,13 @@ func _update_keywords_display() -> void:
 	_keywords_display.text = " · ".join(kws.map(func(k: StringName) -> String: return str(k))) if not kws.is_empty() else "(none)"
 
 # ---------------------------------------------------------------------------
-# Keyword parameter (the percentage a parametric keyword takes — keyword_value)
+# Keyword parameter (percentage or count stored in keyword_value)
 # ---------------------------------------------------------------------------
 
 ## Keywords whose single numeric argument is authored via CardAbility.keyword_value — derived from
 ## the registry's `param` field, so the row appears for every keyword that reads one (percentages
 ## for DODGE / STUN / PARRY / the RESIST family / the on-hit pips, counts for CLEANSE / REGENERATE /
-## STUN_MELEE / OVERHEAL_PER_UNSPENT_TURN) and never for a flag-only keyword.
+## HEAL_ON_KILL / STUN_MELEE / OVERHEAL_PER_UNSPENT_TURN) and never for a flag-only keyword.
 static var PARAMETRIC_KEYWORDS: Array[StringName] = Constants.parametric_keywords()
 
 func _keyword_is_parametric(kw: StringName) -> bool:
@@ -2278,7 +2287,7 @@ func _keyword_param_label(kw: StringName) -> String:
 	return "%s %s:" % [label, "%" if Constants.keyword_param(kw) == &"pct" else "count"]
 
 ## Shows / hides an ability section's keyword-parameter row based on whether the selected keyword takes
-## a percentage, and (re)labels it. `data` is an _atk_data / _def_data / _passive_data dict.
+## a value, and updates both its label and unit. `data` is an ability-section dictionary.
 func _update_keyword_param_row(data: Dictionary) -> void:
 	if not data.has("kw_value_row") or data["kw_value_row"] == null:
 		return
@@ -2288,6 +2297,8 @@ func _update_keyword_param_row(data: Dictionary) -> void:
 	data.kw_value_row.visible = parametric
 	if parametric and data.has("kw_value_label") and data["kw_value_label"] != null:
 		(data["kw_value_label"] as Label).text = _keyword_param_label(kw)
+	if parametric and data.has("kw_value") and data["kw_value"] != null:
+		(data["kw_value"] as SpinBox).suffix = "%" if Constants.keyword_param(kw) == &"pct" else ""
 
 ## The value to seed the keyword-parameter spin when loading an ability (0 when unset).
 func _display_keyword_value(ability: CardAbility) -> int:
@@ -2713,6 +2724,7 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 	# core card was open before.
 	_clear_core_loaded()
 	_editing_card_id = card_data.get("id", "")
+	_populating_form = true
 
 	_name_input.text = card_data.get("name", "")
 
@@ -2761,6 +2773,9 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 	# The class drives which ability the primary form edits, so it must be committed to the preview
 	# definition before that form is loaded (the dropdown selection above fires no signal).
 	_preview_definition.card_class = _type_dropdown.get_selected_id()
+	_preview_definition.attack_ability = CustomCardCodec.ability_from_json(card_data.get("attack_ability", {}))
+	_preview_definition.defense_ability = CustomCardCodec.ability_from_json(card_data.get("defense_ability", {}))
+	_preview_definition.passive_ability = CustomCardCodec.ability_from_json(card_data.get("passive_ability", {}))
 	_preview_definition.gear_ability = CustomCardCodec.ability_from_json(card_data.get("gear_ability", {}))
 	_preview_definition.special_ability = CustomCardCodec.ability_from_json(card_data.get("special_ability", {}))
 
@@ -2806,6 +2821,7 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 		_selected_art_id = &""
 		_selected_art_texture = null
 
+	_populating_form = false
 	_apply_all_fields()
 	_refresh_all_previews()
 	_refresh_focus_editor()
@@ -2928,6 +2944,7 @@ func _on_clear_pressed() -> void:
 	_card_preview.cancel_inline_edit()
 	_clear_core_loaded()
 	_editing_card_id = ""
+	_populating_form = true
 
 	_name_input.text = ""
 	_guild_dropdown.selected = 0
@@ -2956,9 +2973,13 @@ func _on_clear_pressed() -> void:
 	_preview_definition.model_shape = 0
 	_preview_definition.model_character_id = &""
 	# Clear the GEAR / SPECIAL driving abilities (no form widgets back them).
+	_preview_definition.attack_ability = null
+	_preview_definition.defense_ability = null
+	_preview_definition.passive_ability = null
 	_preview_definition.gear_ability = null
 	_preview_definition.special_ability = null
 
+	_populating_form = false
 	_apply_all_fields()
 	_refresh_all_previews()
 	_set_save_status("Cleared the form.", true)
@@ -2971,6 +2992,7 @@ func _on_new_pressed() -> void:
 	_card_preview.cancel_inline_edit()
 	_clear_core_loaded()
 	_editing_card_id = ""
+	_populating_form = true
 	_name_input.text = ""
 	_guild_dropdown.selected = 0
 	_type_dropdown.selected = 0
@@ -3046,9 +3068,13 @@ func _on_new_pressed() -> void:
 	_preview_definition.model_shape = 0
 	_preview_definition.model_character_id = &""
 	# Fresh card → no GEAR / SPECIAL driving ability yet.
+	_preview_definition.attack_ability = null
+	_preview_definition.defense_ability = null
+	_preview_definition.passive_ability = null
 	_preview_definition.gear_ability = null
 	_preview_definition.special_ability = null
 
+	_populating_form = false
 	_apply_all_fields()
 	_refresh_all_previews()
 
@@ -3197,6 +3223,17 @@ func _load_core_card_for_editing(card_def: CardDefinition) -> void:
 	# This is a core card, not a custom mod card — clear the custom-card cursor so Delete (which
 	# targets custom cards) doesn't act on it.
 	_editing_card_id = ""
+	_populating_form = true
+
+	# The editor owns detached working copies. ResourceLoader/CardDatabase cache the source Resource,
+	# so assigning any of its CardAbility children directly would let a later form callback mutate a
+	# previously loaded (or already saved) card in memory.
+	_preview_definition.card_class = card_def.card_class
+	_preview_definition.attack_ability = _duplicate_ability(card_def.attack_ability)
+	_preview_definition.defense_ability = _duplicate_ability(card_def.defense_ability)
+	_preview_definition.passive_ability = _duplicate_ability(card_def.passive_ability)
+	_preview_definition.gear_ability = _duplicate_ability(card_def.gear_ability)
+	_preview_definition.special_ability = _duplicate_ability(card_def.special_ability)
 
 	_name_input.text = card_def.card_name
 	_select_dropdown_by_id(_guild_dropdown, card_def.faction)
@@ -3214,9 +3251,6 @@ func _load_core_card_for_editing(card_def: CardDefinition) -> void:
 
 	# The unedited slots ride along on the preview definition so a save round-trips them untouched;
 	# the one the ATK form drives for this class is loaded into the form below.
-	_preview_definition.gear_ability = card_def.gear_ability
-	_preview_definition.special_ability = card_def.special_ability
-	_preview_definition.card_class = card_def.card_class
 	_load_ability_from_resource(card_def.get(_primary_ability_field()), _atk_data)
 	_load_ability_from_resource(card_def.defense_ability, _def_data)
 	_load_ability_from_resource(card_def.passive_ability, _passive_data)
@@ -3243,6 +3277,7 @@ func _load_core_card_for_editing(card_def: CardDefinition) -> void:
 	_loaded_core_path = card_def.resource_path
 	_loaded_core_id = card_def.id
 
+	_populating_form = false
 	_apply_all_fields()
 	_refresh_all_previews()
 	_refresh_focus_editor()
@@ -3281,6 +3316,11 @@ func _load_ability_from_resource(ability: CardAbility, ui_data: Dictionary) -> v
 	for i: int in range(ui_data.resist_checks.size()):
 		ui_data.resist_checks[i].button_pressed = (Constants.ElementType.values()[i] in ability.elemental_resistances)
 	_load_projectile_controls(ability, ui_data)
+
+## Deep-copy one ability into editor-owned working state. Null stays null so an empty slot remains
+## distinguishable from an authored but zero-valued ability.
+func _duplicate_ability(ability: CardAbility) -> CardAbility:
+	return ability.duplicate(true) as CardAbility if ability != null else null
 
 # ===========================================================================
 # Save to Core — writes the card back to the shipped .tres files
@@ -3343,9 +3383,9 @@ func _on_save_to_core_pressed() -> void:
 	# the driven one is merged out of the form. On a GEAR / SPECIAL card the DEF and PASSIVE forms are
 	# never applied (see _apply_ability), so they are nulled rather than written from stale widgets.
 	var primary: StringName = _primary_ability_field()
-	card.attack_ability = _preview_definition.attack_ability
-	card.gear_ability = _preview_definition.gear_ability
-	card.special_ability = _preview_definition.special_ability
+	card.attack_ability = _duplicate_ability(_preview_definition.attack_ability)
+	card.gear_ability = _duplicate_ability(_preview_definition.gear_ability)
+	card.special_ability = _duplicate_ability(_preview_definition.special_ability)
 	card.set(primary, _merge_ability_from_ui(card.get(primary), _atk_data))
 	if _is_single_ability_class():
 		card.defense_ability = null

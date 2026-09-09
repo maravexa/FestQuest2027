@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Underpainting"
 description = "MAGIC damage — the first coat sets before it can be washed away."
-damage_modifier = 2
+damage_modifier = 3
 attack_type = 1
 element = 4
 
@@ -38,7 +38,7 @@ subclass = "Painter"
 faction = 8
 living_type = 0
 hp = 6
-attack = 2
+attack = 1
 defense = 2
 speed = 2
 attack_ability = SubResource("CardAbility_1")

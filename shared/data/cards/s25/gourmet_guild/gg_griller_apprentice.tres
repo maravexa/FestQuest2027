@@ -14,7 +14,7 @@ elemental_chance = 33
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "High Heat"
-description = "Half FIRE DMG. Burn still applies."
+description = "+50% FIRE RESIST. Burn still applies."
 keyword = &"RESIST"
 keyword_value = 50
 elemental_resistances = Array[int]([0])
@@ -22,6 +22,9 @@ elemental_resistances = Array[int]([0])
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Grill Lid"
+description = "+50% RANGED RESIST"
+keyword = &"RESIST_RANGED"
+keyword_value = 50
 shield_modifier = 1
 
 [resource]
@@ -32,6 +35,7 @@ subclass = "Griller"
 faction = 4
 hp = 4
 defense = 0
+keywords = Array[StringName]([&"RESIST", &"RESIST_RANGED"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

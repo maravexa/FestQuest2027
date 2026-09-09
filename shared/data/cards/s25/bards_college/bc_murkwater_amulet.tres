@@ -9,7 +9,7 @@ script = ExtResource("1_fr03f")
 focal_point = Vector2(0.6444089, 0.5676635)
 zoom = 1.1
 
-[sub_resource type="Resource" id="Resource_dos8d"]
+[sub_resource type="Resource" id="Resource_eltng"]
 script = ExtResource("2_ability")
 ability_name = "Basic Attack"
 description = "A standard attack."
@@ -19,10 +19,6 @@ element = 0
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "AmuletMurkwater"
-keyword = &"STUN"
-description = ""
-damage_modifier = 2
-keyword_value = 50
 
 [resource]
 script = ExtResource("1_carddef")
@@ -33,11 +29,8 @@ card_class = 2
 subclass = "Amulet"
 faction = 3
 hp = 0
-attack = 2
-defense = 0
 speed = 0
-keywords = Array[StringName]([&"STUN"])
-attack_ability = SubResource("Resource_dos8d")
+attack_ability = SubResource("Resource_eltng")
 gear_ability = SubResource("CardAbility_1")
 creature_tag = &"bc_murkwater_amulet"
 art_focus = SubResource("Resource_1e16x")

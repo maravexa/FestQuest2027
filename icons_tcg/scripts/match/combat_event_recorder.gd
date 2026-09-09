@@ -71,6 +71,8 @@ func setup(mm: TCGMatchManager) -> void:
 	mm.gear_disabled.connect(_on_gear_disabled)
 	mm.gear_pickpocketed.connect(_on_gear_pickpocketed)
 	mm.scraphunter_triggered.connect(_on_scraphunter_triggered)
+	mm.feral_vengeance_triggered.connect(_on_feral_vengeance_triggered)
+	mm.stun_keyword_triggered.connect(_on_stun_keyword_triggered)
 
 ## Variant-safe snapshot of the whole stream (e.g. to write to disk or hand to a mod).
 func to_dicts() -> Array:
@@ -300,3 +302,9 @@ func _on_gear_pickpocketed(thief: TCGCardInstance, victim: TCGCardInstance, gear
 
 func _on_scraphunter_triggered(creature: TCGCardInstance) -> void:
 	_record(&"scraphunter", creature, null, &"OVERSHIELD_ON_GEAR_BREAK", 1, -1, {})
+
+func _on_feral_vengeance_triggered(creature: TCGCardInstance) -> void:
+	_record(&"feral_vengeance", creature, null, &"FERAL_VENGEANCE", 1, -1, {})
+
+func _on_stun_keyword_triggered(attacker: TCGCardInstance, target: TCGCardInstance) -> void:
+	_record(&"keyword_stun", attacker, target, &"STUN", 1, -1, {})

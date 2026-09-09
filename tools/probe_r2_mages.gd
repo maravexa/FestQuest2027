@@ -12,7 +12,8 @@
 ##      reaches creatures spawned after the cast, does NOT touch the other side, does not leak into
 ##      other elements, and expires at end of turn.
 ##   5. Novice Mages — RESIST_SPELL 50 on the ward, RESIST 50 attuned to their own element.
-##   6. Ball Lightning — 6 / 4 / 2 across five cells.
+##   6. Ball Lightning — 5 / 3 / 1 across five cells.
+##   7. Magic Surge — +2 DMG for 2 turns, restricted to allied SPELL attackers.
 ##
 ##   godot --headless tools/probe_r2_mages.tscn
 extends Node
@@ -20,6 +21,7 @@ extends Node
 var _failures: int = 0
 const REQUIRED_SECTIONS: Array[String] = [
 	"mass dispel", "dispel chokepoint", "trio pips", "elemental surge", "novice mages", "ball lightning",
+	"magic surge",
 ]
 var _completed: Array[String] = []
 
@@ -32,6 +34,7 @@ func _ready() -> void:
 	_check_elemental_surge()
 	_check_novice_mages()
 	_check_ball_lightning()
+	_check_magic_surge()
 	for section: String in REQUIRED_SECTIONS:
 		if section not in _completed:
 			_failures += 1
@@ -261,7 +264,7 @@ func _check_novice_mages() -> void:
 
 
 func _check_ball_lightning() -> void:
-	print("\n-- Ball Lightning: 6 / 4 / 2 across five cells --")
+	print("\n-- Ball Lightning: 5 / 3 / 1 across five cells --")
 	# Five enemies in a row; aim at the middle one so both bands exist on both sides.
 	var bs: TCGBoardState = _board([&"il_royal_guard", &"il_royal_guard", &"il_royal_guard",
 		&"il_royal_guard", &"il_royal_guard"])
@@ -278,9 +281,46 @@ func _check_ball_lightning() -> void:
 	for i: int in 5:
 		var c: TCGCardInstance = row[i]
 		dealt.append(hp_before[i] - (c.current_hp + c.current_shield))
-	_ok("centre takes 6", dealt[2] == 6, str(dealt))
-	_ok("both neighbours take 4", dealt[1] == 4 and dealt[3] == 4, str(dealt))
-	_ok("both outer cells take 2", dealt[0] == 2 and dealt[4] == 2, str(dealt))
+	_ok("centre takes 5", dealt[2] == 5, str(dealt))
+	_ok("both neighbours take 3", dealt[1] == 3 and dealt[3] == 3, str(dealt))
+	_ok("both outer cells take 1", dealt[0] == 1 and dealt[4] == 1, str(dealt))
 	var mirror: Dictionary = SpecialResolver.SPECIAL_PREVIEW.get(&"mg_special_ball_lightning", {})
-	_ok("preview mirror says 6", int(mirror.get("damage", 0)) == 6, str(mirror.get("damage", 0)))
+	_ok("preview mirror says 5", int(mirror.get("damage", 0)) == 5, str(mirror.get("damage", 0)))
 	_completed.append("ball lightning")
+
+
+func _check_magic_surge() -> void:
+	print("\n-- Magic Surge: +2 DMG to SPELL attackers for 2 turns --")
+	var bs := TCGBoardState.new()
+	var spell_attacker: TCGCardInstance = _spawn(&"mg_novice_frost_mage", true)
+	var melee_attacker: TCGCardInstance = _spawn(&"il_royal_guard", true)
+	bs.player_front_row[0] = spell_attacker
+	bs.player_front_row[1] = melee_attacker
+	var spell_before: int = spell_attacker.current_attack
+	var melee_before: int = melee_attacker.current_attack
+
+	var result: Dictionary = SpecialResolver.resolve_special(
+		_special(&"mg_special_magic_surge"), null, bs, true)
+	_ok("SPELL attacker gains exactly +2 DMG",
+		spell_attacker.current_attack == spell_before + 2, str(spell_attacker.current_attack))
+	_ok("non-SPELL attacker gains no DMG",
+		melee_attacker.current_attack == melee_before, str(melee_attacker.current_attack))
+	_ok("only the eligible SPELL attacker is reported",
+		int((result.get("targets_hit", []) as Array).size()) == 1,
+		str((result.get("targets_hit", []) as Array).size()))
+	var mirror: Dictionary = SpecialResolver.SPECIAL_PREVIEW.get(&"mg_special_magic_surge", {})
+	var mirror_buffs: Array = mirror.get("buffs", [])
+	_ok("preview mirror says +2",
+		mirror_buffs.size() == 1 and int((mirror_buffs[0] as Dictionary).get("amount", 0)) == 2)
+	_ok("preview mirror says 2 turns", int(mirror.get("turns", 0)) == 2)
+	_ok("engine stores a 2-turn buff as four half-turn ticks",
+		spell_attacker.buffs.size() == 1
+			and int(spell_attacker.buffs[0].get("turns_remaining", 0)) == 4)
+	for tick: int in 3:
+		spell_attacker.tick_buffs()
+	_ok("buff remains through the first three half-turn ticks",
+		spell_attacker.current_attack == spell_before + 2)
+	spell_attacker.tick_buffs()
+	_ok("buff expires after the fourth half-turn tick",
+		spell_attacker.current_attack == spell_before and spell_attacker.buffs.is_empty())
+	_completed.append("magic surge")

@@ -138,10 +138,10 @@ def print_flow_report(meta: dict, rows: list, decks: dict) -> dict:
     wv_frac = sum(r["flow"].get("wipe_victim_atk_frac_sum", 0.0) for r in rows)
     wv_n = sum(r["flow"].get("wipe_victim_atk_n", 0) for r in rows)
     if total_flow_n:
-        print(f"\nmean decisive point: {dec_sum / total_flow_n * 100:.1f}% of match length "
-              f"(the winner never trails after this)")
+        print(f"\nmean final lead gained: {dec_sum / total_flow_n * 100:.1f}% of match length "
+              f"(retrospectively, the winner never trails after this)")
         print(f"mean lead changes: {lead_sum / total_flow_n:.2f}   "
-              f"comeback wins (came back from a 2+ body deficit): {cb / total_flow_n * 100:.1f}%")
+              f"comeback wins (recovered from a 25+ threat deficit): {cb / total_flow_n * 100:.1f}%")
         if fb_n:
             print(f"first blood: turn {fb_turn / fb_n:.1f} mean; drawn by the eventual winner "
                   f"{fb_w / fb_n * 100:.1f}% of matches")
@@ -165,8 +165,8 @@ def print_flow_report(meta: dict, rows: list, decks: dict) -> dict:
         occ = e["atk_occ_sum"] / e["flow_n"] * 100 if e["flow_n"] else 0
         print(f"{short(e['deck']):<26}{wr:>5.1f}{decf:>8.0f}%{cbp:>9.1f}{clp:>10.1f}"
               f"{vpg:>9.2f}{wpc:>10.1f}{occ:>8.0f}")
-    print("  decided@ = mean decisive point of this deck's WINS (lower = steamroller)")
-    print("  collapse% = losses where the opponent came back from a 2+ body deficit (thrown leads)")
+    print("  decided@ = mean final-lead point of this deck's WINS (lower = earlier retained lead)")
+    print("  collapse% = losses where the opponent recovered from a 25+ threat deficit")
 
     # Volley usage ↔ strength, and winner-vs-loser volley usage.
     xs = [e["volley_turns_sum"] / e["flow_n"] for e in table if e["flow_n"]]

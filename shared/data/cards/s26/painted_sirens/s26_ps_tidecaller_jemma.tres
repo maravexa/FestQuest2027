@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Undertow Rake"
 description = "SHRED damage and applies 1 shred pip."
-damage_modifier = 2
+damage_modifier = 3
 attack_type = 1
 element = 9
 elemental_chance = 100
@@ -24,7 +24,7 @@ element = 9
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Salt Scale"
-description = "RESIST: takes 50% reduced MAGIC damage. +1 Shield in DEF."
+description = "+1 SHD. +50% MAGIC RESIST"
 keyword = &"RESIST"
 shield_modifier = 1
 element = 4
@@ -40,7 +40,7 @@ card_class = 0
 subclass = "Tidecaller"
 faction = 8
 hp = 2
-attack = 2
+attack = 1
 speed = 2
 keywords = Array[StringName]([&"HASTE", &"RESIST"])
 attack_ability = SubResource("CardAbility_1")

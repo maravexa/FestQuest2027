@@ -4,16 +4,17 @@
 
 3-phase turns: DRAW → PLAY → END
 
-- DRAW: Draw up to 3 cards (respecting 7 hand max). Reset shields. Advance creature states (SLEEPING→AWAKENING→ACTIVE). Trigger per-turn heals (REGENERATE/REGENERATE, MAX_HEAL). Increment turns_on_board.
+- DRAW: Draw the match rule's base amount (standard: 1 card, respecting the 7-card hand max), plus any queued effect draws. Restore the stance-aware share of each creature's HP/SHD (standard: no base HP regen; SHD 0% in ATTACK and 50% in DEFENSE, rounded up). Advance creature states (SLEEPING→AWAKENING→ACTIVE). Trigger per-turn heals (REGENERATE, MAX_HEAL). Increment turns_on_board. `TCGMatchRules` owns these match-scoped values; Quickplay and the LAN host can edit them before play.
 - PLAY: **everything happens here, in any order.** Spawn creatures, attack, equip gear, cast specials — repeatedly, until you end the turn. Multi-attack creatures (speed > 1) attack multiple times; ACROBAT creatures auto-flip to defense after attacking. Hand auto-opens. **No per-turn caps on gear or specials** — spawn points are the only limit.
   - Creatures are made combat-ready at the top of the phase, and a creature spawned mid-phase is prepared on arrival — which is what lets a **HASTE** body attack the turn it lands.
   - Running out of attackers does **not** end the turn; only ending it does. `TurnPhase.COMBAT` still exists in the enum for save/protocol compatibility but is never entered.
-  - **The turn only auto-ends when NOTHING is left** — no attack, and no spawn point that could still pay for a card actually in hand. Both places the controller finishes a volley (`_check_arrow_preview_transition` when the last attacker is spent, and `_resolve_sequential_attacks` after the face-attack volley) route through `_end_turn_or_return_to_idle()`, which asks `_turn_has_actions_left()` — literally the same test the End Turn confirmation prompt asks, so "the game ended my turn for me" and "the game warned me before I ended it" can never disagree. Anything left over drops back to `PLAY_IDLE` instead; the manager keeps its combat gate armed for the whole phase, so a body spawned after the volley can still swing.
-- END: Element stacks proc (fire damage, poison true damage, storm → 1 damage split 50/50 true/shield, sanguine → max HP drain; frost/hex/shred are passive stat debuffs read live, with frost = −1 speed/stack and a freeze at 0 speed) and decay by 1 — but only for the side whose turn is about to begin, so pips resolve once per ROUND (every other game-turn), at the start of the owner's turn. Temp buffs decrement for both sides every game-turn.
+  - **The turn only auto-ends when NOTHING legal is left** — no combat action, and no affordable card in hand with a legal destination (an open class row, compatible gear slot, or valid special target). `TurnActionAvailability` is the shared query used after phase start and every action by Quickplay/Campaign/the LAN host, and after every rebuilt LAN guest snapshot. End Turn confirmations use the same legal-destination rules (the guest omits face swings its relayed END will spend). Anything left over drops back to `PLAY_IDLE`; otherwise the controller enters END immediately, so end-phase triggers cannot be stranded behind an actionless turn.
+- END: Element stacks proc (fire damage, poison true damage, storm → 1 damage split 50/50 true/shield, sanguine → max HP drain; frost/hex/shred are passive stat debuffs read live, with frost = −1 speed/stack plus a 50% one-pip / guaranteed 2+-pip freeze) and decay by 1 — but only for the side whose turn is about to begin, so pips resolve once per ROUND (every other game-turn), at the start of the owner's turn. Temp buffs decrement for both sides every game-turn.
 
 ## Spawn Timing
 
-Spawn points reset to 4 each turn (`Constants.SPAWN_POINTS_PER_TURN`) and do not carry over.
+Each side gains 3 spawn points at the start of its turn (`Constants.SPAWN_POINTS_PER_TURN`). Unspent
+points are banked indefinitely and the next turn's income and bonuses are added to that bank.
 **Every card class spends from that one pool** — bodies and support alike:
 
 | | Common | Odd | Rare / Exotic |
@@ -23,12 +24,17 @@ Spawn points reset to 4 each turn (`Constants.SPAWN_POINTS_PER_TURN`) and do not
 | **Gear** | 0 | 1 | 1 |
 | **Special** | 1 | 1 | 1 |
 
-**SP_GAIN** (`Constants.RECRUIT_DISCOUNT`) knocks 1 point off **one Common-or-Odd Minion per turn,
-per side**, while a friendly carrier is alive — so a Common minion is free and an Odd one costs 1,
-making a SP_GAIN turn play like 5 points. It does **not** stack: two carriers still grant one
-discount. Carried as the defense ability of **Empress Rachel** (Imperial Legion) and **Bonehunter
-Squatch** (Shadow Legion). `TCGMatchManager.spawn_cost_for()` is the only price any caller quotes,
-so a card can never be refused at one price and charged at another.
+**SP_GAIN** adds 1 point to that turn's income per friendly carrier alive in the keyword's active
+stance, making a normal 3-SP turn a 4-SP turn with one carrier. Carried as the defense ability of **Empress Rachel** (Imperial Legion) and
+**Bonehunter Squatch** (Shadow Legion). **Conscription** grants +1 SP into the current pool and +1
+at each of the next two owner refreshes. Multiple casts stack; unspent points remain in the bank.
+
+**SP_COST_REDUCTION_GEAR** is a class-scoped price aura. At the start of its side's turn the match
+snapshots every live carrier's active stance, sums the reductions by card class, and holds that
+price for the turn. Recycler Julia carries `-1 SP cost for GEAR` in DEFENSE: Gear therefore costs
+zero during a turn she began braced, costs normally if she began in ATTACK, and multiple Julias
+stack. All live affordability checks, AI planning, LAN views, hand prices, and deductions read the
+same match-aware price. The registry's `card_class` field lets later class reductions use this path.
 
 **SP_DRAIN** (`Constants.DESPAWN_SP_PENALTY`) is SP_GAIN's mirror image, pointed at the *other* side:
 while an enemy carrier holds it live, your DRAW phase refreshes **one fewer** spawn point. Counted per
@@ -88,6 +94,17 @@ true for any non-`AWAKE` Icon), so an Icon can't be sniped on the turn it lands.
 The `PORTAL` state (face-down card back, untargetable, skipped by upkeep healing and by AI gear
 targeting) is no longer reached by a normal spawn. It stays in `CreatureState` and is still
 produced by anything configuring 2+ turns of sickness, and by the sandbox/debug tools.
+
+## Stance Damage Budget
+
+Creature damage is deliberately concentrated in ATTACK stance. For every shipped Icon and Minion
+with more than 1 base DMG, one point of base DMG is moved into its ATTACK ability's
+`damage_modifier`. This preserves its effective ATTACK-stance damage while making its DEFENSE-stance
+attack one point weaker. The migration never lowers a positive base below 1. Creatures already at
+base 0 or 1 are left
+unchanged, as are creatures whose ATTACK identity replaces a DMG modifier with a non-zero
+`speed_modifier`; changing either group would not preserve its existing ATTACK output. A creature
+with no authored ATTACK ability receives a minimal `Attack` ability carrying the +1 modifier.
 
 ## Turns vs Rounds (special card durations)
 
@@ -172,12 +189,12 @@ a heal potion damages an Undead holder and does nothing to a Mech (Invariant #1)
 the last healing path in the TCG that bypassed the matrix entirely.
 
 `MAX_HEAL` is the subtle one, because it has a branch a plain heal does not.
-`TCGCardInstance.resolve_max_heal(potency)` is the single implementation. Since 0.5.10 the CREATURE
-carriers (the Beasts' Multiply — Deer Herd, Trashcat Litter) also BANK their unspent combat
-sub-turns at the end of their own turn (`TCGUpkeepResolver.bank_multiply_turns`, the OVERHEAL_PER_UNSPENT_TURN
-read) and collect +1 growth per banked turn at the next upkeep on top of the usual payout — a
-Beast that grazes multiplies faster than one that fights. Gear MAX_HEAL (Hearty Mead) neither
-banks nor collects:
+`TCGCardInstance.resolve_max_heal(potency)` is the single implementation. The creature carrier,
+Deer Herd's Multiply, banks exactly one point at the end of a turn in which it made no combat action
+(`TCGUpkeepResolver.bank_multiply_turns`). The next upkeep consumes that point as +1 HP: one missing
+HP is restored, or one overheal is grown while full. Any attack forfeits the entire point even when
+the Herd has speed remaining, and there is no unconditional baseline payout. Equipped MAX_HEAL
+effects retain their ordinary per-turn heal behavior:
 
 | Holder | Result |
 |---|---|
@@ -185,10 +202,10 @@ banks nor collects:
 | Undead | the heal burns — that much TRUE damage. The max-HP branch is a reward for a heal that *landed* and has no negative mirror, so it never applies |
 | Mech | nothing at all |
 
-Two callers share it, each supplying its own potency: the **MAX_HEAL upkeep keyword** heals to full
-(`potency = missing HP`, floored at 1 so a creature already at full still has something to grow its
-cap with), while **gear and potions** heal a fixed amount. `DOUBLE_HEALING` doubling is applied by the
-caller, not inside — the gear/potion variants double, the upkeep keyword never has.
+The **MAX_HEAL upkeep keyword** heals to full (`potency = missing HP`, floored at 1 so a creature
+already at full still has something to grow its cap with). `DOUBLE_HEALING` does not double that
+upkeep payout. Hearty Mead no longer carries MAX_HEAL: it is a normal 1 HP potion whose surplus is
+paid as eroding overheal rather than increasing the printed maximum.
 
 This is a no-op for every card shipping today: all MAX_HEAL carriers are LIVING, whose matrix
 multiplier is 1.0. It only bites when a MAX_HEAL creature is converted by Necromancy,
@@ -213,7 +230,7 @@ Current S25 potions:
 | Magic Potion | — | — (its +3 is a continuous read in `get_effective_attack`, SPELL-gated) |
 | Stamina Potion | +1 SPD | — |
 | Murkwater Wine | +1 ATK, +1 DEF | — |
-| Hearty Mead | +1 DEF | max-heal 1 HP (2 total) |
+| Hearty Mead | +1 DEF | heal 1 HP, surplus overheals (2 total) |
 | Health Poison | — | 1 poison pip (2 total) |
 
 Health Poison is the only gear that may target an **enemy** creature; `PotionEffect.is_offensive_poison()`
@@ -221,20 +238,15 @@ is the single predicate every targeting path uses. It now persists on the victim
 like any other potion (it used to apply both pips and self-graveyard in the same frame), so it occupies
 the victim's potion slot with a visible countdown.
 
-### Per-turn allowances are SEPARATE (DO NOT REGRESS)
+### Gear slots and replacement
 
-A creature gets **one permanent gear AND one consumable per turn**, exactly as
-`gear_equipped_this_turn` and `consumable_used_this_turn` have always claimed. `equip_gear()` spends
-only the allowance matching the card's category, and `can_equip_gear(gear_card)` is the single gate
-that decides — every caller that pre-checks (`_do_equip`'s displacement branch, the player's
-`_highlight_equip_targets`, the gear hover preview, both AI gear scorers) must ask it rather than
-read a flag directly, or the UI will offer equips the engine refuses. `TCGCardInstance.is_consumable_gear()`
-is the one place the stringly-typed `subclass == "potion"` test lives.
-
-Potions previously spent `gear_equipped_this_turn`, so drinking a potion blocked equipping armour
-that turn (and vice versa). The `use_consumable()` / `request_use_consumable()` pair that would have
-implemented the split was dead code and has been removed — `equip_gear()` is now the only writer of
-`consumable_used_this_turn`.
+Spawn points are the only per-turn gear budget. Each creature has one weapon, shield, armor, amulet,
+and potion slot. An equip target with an empty matching slot is highlighted green; an occupied match
+is yellow and opens a confirmation showing the card that will be discarded. Confirming reverses the
+old card's static bonuses, sends it to its owner's graveyard, then equips the replacement through the
+shared `_do_equip` transaction. Local play, AI execution, and relayed multiplayer all use that same
+authoritative path. `TCGCardInstance.get_gear_in_slot_for()` is the shared slot lookup, while
+`is_consumable_gear()` owns the stringly-typed potion test.
 
 ### LAN serialization
 
@@ -425,7 +437,7 @@ total width recomputes from which are visible. The card column itself is sized t
     | FIRE | Burned | `-N DMG/turn` |
     | STORM | Shocked | `-N DMG/turn`, spent against shields first |
     | POISON | Poisoned | `-N HP/turn`, ignores shields |
-    | FROST | Chilled | `-N SPD` (and the freeze when it reaches 0) |
+    | FROST | Chilled | `-N SPD`; 50% freeze at 1 pip, guaranteed freeze at 2+ pips |
     | SANGUINE | Bled | `-1 max HP/turn` — deliberately unscaled; the stack is the countdown |
     | HEX | Hexed | `-N DMG` |
     | SHRED | Shredded | `-N SHD` |
@@ -553,7 +565,7 @@ Every recorded modifier now carries a matching `*_source` / `*_source_kind` pair
 | Stat buffs | each `buffs` entry's `source` / `source_kind` | `apply_buff(..., source_name, source_kind)` |
 | Dodge / damage-resist | `dodge_buff_source*`, `damage_resist_buff_source*` | `apply_dodge_buff` / `apply_damage_resist_buff` |
 | Kill bonuses | `bonus_attack_source*`, `bonus_shield_source*` | `add_kill_bonus()` from the BLOODLUST / OVERSHIELD_ON_DEATH triggers |
-| Stun | `stun_source*` | `apply_stun()` (specials, STUN + physical procs, LAUNCHER recoil), cleared by `clear_stun()` |
+| Stun | `stun_source*` | `apply_stun()` (specials, STUN / STUN_MELEE, LAUNCHER recoil), cleared by `clear_stun()` |
 | Freeze | `frozen_source*` | `apply_freeze()` (FROST stacks → `(Frost : Element)`, freeze procs), cleared by `clear_freeze()` |
 | Auras | `AuraCalculator.get_aura_entries()` | derived live from the board — ally broadcasts name the ally, self-referential auras (FORMATION, VALOR, PACK LEADER…) name the keyword |
 
@@ -615,6 +627,13 @@ Spice Bomb (RANGED). Everything else keeps the MELEE default.
 
 Persistent arrows for end-of-combat preview (no animation, no fade).
 
+**Return preview.** A melee attack hovered over an active PARRY or PIP_MELEE defender also draws a
+parallel reverse tracer from defender to attacker. PARRY previews the defender's effective physical
+counter damage (and prints the proc percentage beside chance-based counters); PIP_MELEE draws a
+zero-damage tracer in the returned pip's element. `preview_attack()` reports these consequences
+without rolling, so inspecting a target never advances combat RNG. Ranged and spell attacks show no
+melee-only return.
+
 **Tracers carry no inline number.** Arrows never draw the small pill number beside the line — every
 damage/heal amount is shown as a large `FloatingCombatText` number *on the target itself*: the
 committed-hit floating number, the hover-preview number on each affected creature, and the
@@ -647,12 +666,26 @@ the player always sees exactly how much they're committing. It clears on preview
 (`_clear_attack_arrows`), and hover-exit is guarded against wiping it (it shares the preview-text
 channel with the per-creature hover numbers, which are inactive in this state).
 
+Pressing **END** in this preview resolves only the attackers still toggled ON and then enters END in
+the same click, regardless of leftover spawn points. A toggled-OFF creature is never silently added
+back; its remaining combat turns reach END intact for `OVERHEAL_PER_UNSPENT_TURN` / Take Root-style
+growth. An entirely empty selection ends the turn without manufacturing a face attack.
+
 ## Combat Selection Highlights & Manual Face Targeting
 
 During the COMBAT phase the player's selectable creatures are painted by `_paint_attacker_highlights`:
 **yellow** (`attackable`) for a plain attacker, **light-blue** (`has_ability`) for one with a
 non-damage combat action — a HEAL ability, RAISE_DEAD conjure/resurrect, or RECYCLE/REUSE
 (`_creature_has_nondamage_ability`).
+
+While an attacker is selected, every opposing creature remains represented in the red targeting
+language. Legal targets use the normal red square; protected targets use a faint `invalid_target`
+red square and are excluded from keyboard/controller target navigation. This covers BURROW and
+spawn protection as well as back-row Icons screened by a living front line. Face screening is
+row-aware through `TCGBoardState.has_face_blocker()`: a creature must be targetable by the opposing
+side to block the player square. Targetable front-row creatures block while spawning or awake, and
+targetable back-row creatures block once awake. UNTARGETABLE, stealth, and spawn protection cannot
+shield the creature and its player at the same time.
 
 **Ability creatures no longer suppress the face-attack preview.** When no enemy creatures remain,
 `_check_arrow_preview_transition` enters the direct-attack arrow preview (`COMBAT_ARROW_PREVIEW`)
@@ -757,6 +790,13 @@ committed special-damage arrows fall back to) and pointing at **every** affected
 - **Face** (`SELF_PLAYER`, `ENEMY_PLAYER`): confirmed by clicking the matching identity square
   (the square is highlighted). Used by the resurrection specials, which have no board target.
 
+**Grave Robbing** is a face-confirmed special with a second modal step. Its card grid contains only
+GEAR and has **Local Grave / Opponent Grave** tabs; each click stages one concrete piece and the
+same cast keeps accepting picks until the post-cast hand reaches `Constants.MAX_HAND_SIZE` or both
+piles have no GEAR left. Cancel closes the modal without spending the card. Resolution revalidates
+every instance and transfers all picks atomically. LAN guests use the same modal; graveyard cards
+carry stable snapshot ids so the authoritative host can validate the submitted list.
+
 Tracer color: ally / self specials read green (HEAL); enemy specials use the card's attack element.
 `SpecialResolver` exposes the UI helpers (`highlights_enemy_creatures` / `highlights_ally_creatures`
 / `targets_self_face` / `targets_enemy_face` / `is_aoe` / `get_targeting_preview`); the AI's own
@@ -803,7 +843,7 @@ healing, incl. ROTBORN transmuting a poison special) or by the damage element; p
 on it. **Buff specials** (Fortify, War Drums, Iron Chef, …) keep the green tracer + green square and add
 one stat-coloured `+N` token per buffed stat (HP green, DMG red, SHD blue, SPD purple, anything else —
 dodge/resist — white); multi-stat buffs draw several tokens side by side. The buff amounts live in
-`SpecialResolver.SPECIAL_PREVIEW`'s `buffs` field (Conscription's `minions_only` skips Icons), surfaced
+`SpecialResolver.SPECIAL_PREVIEW`'s `buffs` field, surfaced
 by `get_special_preview()` as `{is_buff, buffs}` entries and coloured by `_buff_preview_segments()`.
 Faces and non-numbered effects (stuns, dispels, dynamic sacrifices) get no number. The multiplayer
 **client keeps the simpler single-colour tracers** (no live match manager to resolve the square-restore
@@ -814,7 +854,8 @@ a green tracer from the player square plus the gear's stat buffs as stat-coloure
 (`_update_gear_hover_preview` → `_gear_buff_list` off the gear's Stats section + any gear-ability
 `health_modifier`). A MAX_HEAL consumable adds a green `+N` heal; an offensive poison potion thrown at an
 enemy shows a poison `-N`. It reuses the same `FloatingCombatText` segments and clears through
-`_clear_hover_damage_preview`; the resting `gear_valid` highlight is left untouched (no override map).
+`_clear_hover_damage_preview`; the resting `gear_empty` / `gear_replace` highlight is left untouched
+(no override map).
 
 ### Buff-special durations (balance pass)
 
@@ -901,7 +942,9 @@ silent mismatch would change real damage, untestable here.
     The width cuts BOTH ways, which is what RESIST_SPELL is for. A MAGIC resist covers every spell — but it also still catches anything carrying the MAGIC *element*, including weapon blows: Baker Julie's MELEE Sweet Roll and Chef Ironhide's RANGED War Bark are both MAGIC-element, so a ward printed "half spell damage" was quietly blunting swords. The three Novice Mages moved to RESIST_SPELL, which covers the attack TYPE and nothing else. Arch Mage Mara's Greater Ward deliberately stays an element-matched RESIST — that is the difference between an apprentice's robes and an arch mage's. **Superseded in 0.6.1:** the Novices now carry TWO element RESISTs and no RESIST_SPELL — the ward resists MAGIC, the passive their own element — and a MAGIC-element weapon blow is halved again. That is not a regression to the bug above: the bug was the card SAYING "half spell damage" while covering weapon blows, and the ward now says "Half MAGIC DMG" and does exactly that. Guarded by `tools/verify_mages_guild.tscn`.
 8d-bis-pre. **Only ONE element RESIST applies per hit** (0.6.1): `DamagePipeline` walks every RESIST ability the creature and its gear carry and uses the FIRST that `resist_covers()` says matches, then stops. A creature may carry more than one (the Novice Mages ward MAGIC and are attuned to their own element); reading only the first would let one shadow the other, and applying both would compound two 50% resists into 75%. A card with a single RESIST behaves exactly as before.
 8d-ter. RESIST_ALL (e.g. Enchanted Earth Corset — "Grants 50% damage resist"): ×(1−resist_percent) on ANY element, regardless of attack type. Unlike the element-gated RESIST, this reduces every incoming hit — melee, ranged, spell, and specials/splash (mirrored in `resolve_incoming_damage`). Works from creature abilities and equipped gear.
-8d-bis. RESIST_MELEE (Tall Stage / DJ Booth — "Melee DMG halved"): ×(1−resist_percent) on **melee** attacks of ANY element only. Distinct from a physical-element RESIST — it never touches ranged/spell hits or specials/splash. (`resolve_incoming_damage` takes an `is_melee` flag so the hover preview matches; specials pass the default `false`.)
+8d-bis. RESIST_MELEE (Tall Stage / DJ Booth — `+50% MELEE RESIST`): ×(1−resist_percent) on **melee** attacks of ANY element only. Distinct from a physical-element RESIST — it never touches ranged/spell hits or specials/splash. (`resolve_incoming_damage` takes an `is_melee` flag so the hover preview matches; specials pass the default `false`.)
+8d-ter. RESIST_RANGED (Take Cover / Grill Lid — `+50% RANGED RESIST`): the ranged mirror, covering **ranged** attacks of any element only.
+8d-quater. RESIST_UNDEAD (Sun Guard / Sun Ward — `+50% UNDEAD RESIST`): covers attacks from an Undead creature source, using its effective runtime living type.
 8d-quinquies. RESIST_SPELL — no shipped S25 card carries it since 0.6.1 (the Novice Mages moved to a MAGIC-element RESIST). The keyword and its pipeline step remain, and mods may use it: ×(1−resist_percent) on **spell** attacks of ANY element only. The exact mirror of RESIST_MELEE, and NOT the same thing as a MAGIC-element RESIST: it never touches a melee or ranged blow whatever element that blow carries, and untyped damage (specials, splash previews, the IconsTD reuse, which pass `-1`) is not a spell attack and passes through. Guarded by `godot --headless tools/verify_mages_guild.tscn`.
 8d-quater. DUELIST (the Duelist subclass — Blademaster Rio / Mercenary Charlie): ×0.5 on a **melee** hit when the target has **both** DUELIST and PARRY. The reduction is the parry itself, so it never applies to ranged/spell hits or specials, nor to a duelist that has lost its PARRY. The reflect half of the exchange still resolves normally at step 13.
 9. take_damage() — shields absorb first, then HP
@@ -911,7 +954,7 @@ silent mismatch would change real damage, untestable here.
 12. HEAL_ON_DMG: **converts 1 point of every incoming damage source into 1 HP**. Applied inside `TCGCardInstance.take_damage()` / `take_true_damage()` rather than as a step here, because "every damage source" has to include the ones that never reach this pipeline — poison and element ticks, specials, splash, and every hop of a MOMENTUM chain. The converted point goes through `resolve_max_heal()`, so at full HP it raises **max** HP instead of being wasted (the growth mechanic) and it obeys the Living-type matrix — a creature healing cannot help (Mech) or actively harms (Undead) converts nothing. `preview_attack` subtracts it explicitly so the hover number matches the swing.
 13. PARRY/PARRY: reflect creature's effective attack back (melee only, through shields)
 14. PIP_MELEE: 1 stack of the ward ability's element to the attacker (melee only). **No damage is reflected** and the stack is unconditional — `elemental_chance` is not consulted. Fires even if the carrier died to the hit.
-13c. POISON_BLADES: applies 1 poison stack to the target on a hit. The chance is the carrying ability's `keyword_value`, defaulting to **100** when unset — every Shadow Legion / Redfang carrier was authored before the parameter existed and stays guaranteed. The Trashfighters' rusted weapons (Rusted Knives, Rusty Axes) set it to **50**. Rolled as a keyword rather than as an elemental proc precisely so the weapon keeps dealing PHYSICAL damage: an element-based poison weapon would deal literally nothing to an undead target, since poison only harms the living.
+13c. BURN_ON_HIT / POISON_BLADES / SANGUINE_BLADES: applies 1 fire / poison / sanguine stack to the target on a hit. The chance is the carrying ability's `keyword_value`, defaulting to **100** when unset. Rolled as a keyword rather than as an elemental proc so the weapon's hit remains PHYSICAL. The three knives share **+1 DMG, ranged, physical, 100% pip**: Flaming Knives add fire, Poison Knives add poison, and Rusted Knives add sanguine (bleed). Flame Baton is the melee fire counterpart. Rusty Axes and Broken Sword are the melee poison and sanguine counterparts, also at 100%.
 14b. PICKPOCKET: an **attacker** in DEFENSE stance has a 50% chance to lift one random equipped gear off the creature it hit, into its controller's hand. The carrier is the attacker, not the defender — see "PICKPOCKET" below.
 14b-bis. DISABLE_GEAR: an attacker destroys **one** piece of the target's gear, 100%, chosen by the attacker — see "DISABLE_GEAR" below.
 14c. TAUNT_ON_HIT: the **attacker's** reaction, not the defender's. A carrier that lands a hit transfixes that one creature onto itself — see "TAUNT vs TAUNT_ON_HIT" below.
@@ -1005,7 +1048,7 @@ in-joke that says nothing about the mechanic is not.
 | Shape | Meaning | Examples |
 |---|---|---|
 | `<STATE>` | a standing property | UNTARGETABLE, HASTE, DIRECT, TAUNT, RANGED |
-| `RESIST` / `RESIST_<SCOPE>` | parameterised mitigation, `keyword_value` is the percent; RESIST wards its `elemental_resistances` (else the ability's element) and covers that element's ticks | RESIST, RESIST_MELEE, RESIST_SPELL, RESIST_ALL, RESIST_LAST_ELEMENT |
+| `RESIST` / `RESIST_<SCOPE>` | parameterised mitigation, `keyword_value` is the percent; RESIST wards its `elemental_resistances` (else the ability's element) and covers that element's ticks | RESIST, RESIST_MELEE, RESIST_RANGED, RESIST_SPELL, RESIST_UNDEAD, RESIST_ALL, RESIST_LAST_ELEMENT |
 | `<ELEMENT>_IMMUNE` | fixed, parameterless immunity — grantable by id alone | FIRE_IMMUNE, HEAL_IMMUNE |
 | `<EFFECT>_ON_HIT` / `_ON_KILL` / `_ON_DMG` | when the carrier lands a hit / kills / takes damage | BURN_ON_HIT, TAUNT_ON_HIT, COPY_ELEMENT_ON_HIT, HEAL_ON_KILL, HEAL_ON_DMG |
 | `_ON_DEATH` / `_ON_ALLY_DEATH` / `_ON_GEAR_BREAK` | board-wide triggers | OVERSHIELD_ON_DEATH, OVERSHIELD_ON_GEAR_BREAK |
@@ -1015,7 +1058,7 @@ in-joke that says nothing about the mechanic is not.
 | `AURA`-style broadcasts | paid to every friendly creature | VALOR, INSPIRE, MENDING, BROADCAST, AMPLIFY, AMPLIFY_X2, AMPLIFY_PER_TURN |
 | `BONUS_VS_…` / `…_BANE` | offensive multiplier by target class | UNDEAD_BANE, BEAST_BANE, BOUNTY_HUNTER |
 | `<VERB>_GEAR` | gear economy | DISABLE_GEAR, PICKPOCKET, LOOT |
-| `SP_GAIN` / `SP_DRAIN` | the spawn-point ledger | — |
+| `SP_GAIN` / `SP_DRAIN` / `SP_COST_REDUCTION_<CLASS>` | spawn-point income and class prices | SP_COST_REDUCTION_GEAR |
 
 Two engine facts constrain the grammar. **A keyword has exactly one numeric argument**
 (`CardAbility.keyword_value`; the registry's `param` says whether it is a percentage or a count) and
@@ -1046,14 +1089,16 @@ must be named somewhere on the card — `tools/verify_keywords.gd` fails otherwi
 | `defense_ability.keyword` | the creature holds **DEFENSE** stance |
 | `passive_ability.keyword` | always |
 | top-level `keywords` array | always — **but only when no ability slot also carries it** |
-| equipped **gear** | always — gear has no stance |
+| equipped **gear** | always, except `UNTARGETABLE` on Shadow Cloak, which is live only in DEFENSE |
 
-Gear is the one deliberate carve-out. A piece of gear has exactly one ability slot (`gear_ability`),
+Gear is normally the one deliberate carve-out. A piece of gear has exactly one ability slot (`gear_ability`),
 which is its whole printing rather than an ATTACK-stance half, and what sits there is overwhelmingly
 a *worn property*: `FIRE_IMMUNE` on the Emberheart Amulet, `ROTBORN` on the Rotborn Amulet, `RESIST_ALL` on
 the Rainbow Corset, `PIP_MELEE` on the Scrap Shield. Reading that slot as the wearer's attack
 stance would switch every one of them off the moment its holder braced — the opposite of what armour
-is for — so `TCGCardInstance._gear_grants()` scans gear stance-blind.
+is for — so `TCGCardInstance._gear_grants()` scans gear stance-blind. Shadow Cloak is the explicit
+exception: its `UNTARGETABLE` keyword follows Scraphopper's Burrow and activates only while the wearer
+holds DEFENSE stance, then drops immediately when the wearer surfaces into ATTACK.
 
 That last row is the subtle one. The top-level array is authored as an **INDEX**, not a second
 grant: **110 of the 363 shipped cards list their ability's keyword there as well** (Empress Rachel
@@ -1213,7 +1258,7 @@ creature.has_granted_keyword(&"TAUNT")  # granted specifically, ignoring printed
   "printed on the card and its gear", is keyed by stance and is invalidated only by gear mutations;
   grants are OR-ed in at query time instead, so granting or expiring one needs no invalidation and
   cannot corrupt the cache.
-- `clear_all_buffs()` drops grants, so Mass Dispel and Feast of Champions strip them like any other
+- `clear_all_buffs()` drops grants, so dispel/reset effects strip them like any other
   temporary effect. What a card **prints** is never touched — which is why DISABLE_GEAR and DISPEL cannot
   be built on this channel alone.
 - Nothing ships a grant yet. `apply_dodge_buff` / `apply_damage_resist_buff` are the intended first
@@ -1373,7 +1418,7 @@ one-subclass-one-passive-ability rule: every member carries the same passive abi
 | **Slayer** | "Undead Bane" (`UNDEAD_BANE`) — ×1.5 damage to Undead | Vampire Hunter, Vampire Slayer | Merc |
 | **Bonehunter** | "Bonehunter" (`OVERSHIELD_ON_DEATH`) — +1 SHD per kill, permanent | Bonehunter Squatch, Giant Skeleton | (Squatch already), Skeleton |
 | **Duelist** | "Duelist" (`DUELIST`) — take 50% less damage when parrying | Blademaster Rio, Mercenary Charlie | Legion, Merc |
-| **Beast Tamer** | "Beast Whisperer" (`BEAST_BANE`) — ×1.5 damage to Beast-subclass targets | Beast Tamer Jason, Beast Tamer Sky | Legion, Merc |
+| **Beast Tamer** | "Beast Whisperer" (`RESIST_BEAST`) — take 50% less damage from Beast attacks | Beast Tamer Jason, Beast Tamer Sky | Legion, Merc |
 
 Three cards changed ability as part of the move, since a subclass carries one passive ability:
 
@@ -1385,9 +1430,9 @@ Three cards changed ability as part of the move, since a subclass carries one pa
 **Soldier and Beast Tamer cross guilds on purpose.** Skeleton Warrior is Shadow Legion and the other two
 Soldiers are Imperial Legion; Beast Tamer Jason is Imperial and Beast Tamer Sky is Shadow. A subclass
 names a fighting style, not an allegiance (S25 already shared "Merc" across both guilds). Jason and Sky
-were already the same card in two coats of paint — identical 6/2/2 chassis, identical "Beast Whip" /
-"Trained Stance" / "Beast Whisperer" abilities — so the subclass merely names what they already shared;
-neither card's abilities changed. The "Skeleton" subclass is now empty — the skeletons keep their
+share Beast Whisperer: Beast-subclass attackers can choose either Tamer normally, but their attacks
+deal 50% less damage. The mitigation is resolved in `DamagePipeline.offense_modifiers()`, so AI,
+previews, and committed attacks agree; gear, healing, and Specials are unaffected. The "Skeleton" subclass is now empty — the skeletons keep their
 identity in their card names. Leftover **Legion** (Royal Captain Tony, Royal General Daniel) and **Merc**
 (Huntress, Sellsword) still carry mixed passive abilities and are the next audit's problem.
 
@@ -1436,8 +1481,9 @@ buyable in the shop like any other Rare.
 
 **The Sliders (Slippin Cyd / Sliding Christian) ARE their HP now.** "Power Slide" traded its flat
 `damage_modifier = 5` for an HP-conversion keyword, and both cards dropped to **5 HP** (from 6). Every
-upkeep their "Aura Farm" passive ability (`OVERHEAL_PER_TURN`, +1 max HP per turn, healing the new point too)
-grows the body, and therefore the swing — the class ability is the damage engine, not just a
+upkeep their "Aura Farm" DEFENSE ability (`OVERHEAL_PER_TURN`, +2 HP while they begin the turn
+braced) grows the body, and therefore the swing. Their new always-on "Momentum" passive carries
+overkill through the adjacent enemy line — the class abilities are the damage engine, not just a
 survivability perk. Chip damage cuts the swing straight back down, and the bigger hits feed bigger
 overkill into the `MOMENTUM` chain they already carry.
 
@@ -1455,7 +1501,7 @@ to grow, then trample. Its engine path in `_bodyweight_base()` is unchanged.
 
 **Why ADD rather than REPLACE.** The intermediate version of this pass gave the Sliders
 `ATTACK_EQUALS_HALF_HP` (the Bakers' half-rate *replacement*), and that inverted the card: at printed 3, a
-fresh 5 HP Slider swung for **2** in ATTACK against **3** in DEFENSE, so Cannonball out-damaged
+fresh 5 HP Slider swung for **2** in ATTACK against **3** in DEFENSE, so the defensive swing out-damaged
 Power Slide until OVERHEAL_PER_TURN had grown the body to 8 HP. An additive keyword restores the intended
 "DEFENSE stance does less damage" theme at every HP total, which is the whole reason the stance
 choice exists on this card.
@@ -1475,8 +1521,8 @@ value out of a sword. The two adders are applied afterwards and are **skipped en
 replacement is present, so HP is never counted twice; `ATTACK_PLUS_HP` wins over `ATTACK_PLUS_HALF_HP` on a card
 printing both, mirroring `ATTACK_EQUALS_HP` winning over `ATTACK_EQUALS_HALF_HP`.
 
-DEFENSE stance is deliberately untouched, which is what keeps the Sliders' **"Cannonball" swinging for
-3** — the printed attack — alongside its +2 shield. Only ATTACK stance reads the body as a weapon.
+DEFENSE stance is deliberately untouched, which keeps the Sliders swinging for their printed attack
+while Aura Farm grows their HP. Only ATTACK stance reads the body as a weapon.
 
 ### Element proc standard — authoring note
 
@@ -1569,16 +1615,14 @@ spaced, her aura rarely had a neighbour to pay, and a +2-vs-+3 sweep came back i
 
 **On sizing.** +2 is deliberately larger than INSPIRE's +1 because the reach is so much smaller —
 two neighbours rather than the whole side. Round 32 measured +3 at +0.8 guild win rate over +2, which
-pushes Feral Pack out of the band; +2 is the shipped number.
+pushes Pack Revenge out of the band; +2 is the shipped number.
 
-`Trashcat Litter` moved from the one-member `Trashcat` subclass to **Beast** in the r30 pass. That is
-now purely a taxonomy change as far as this aura is concerned — Feral Guardian no longer reads
-subclass at all — but it still matters elsewhere: subclass is read by `BEAST_BANE`
-(`DamagePipeline`), so the Litter is a legal bonus-damage target for that keyword.
+`Trashcat Litter` moved from the one-member `Trashcat` subclass to **Beast** in the r30 pass. Its
+"Scatter" DEFENSE ability now grants 50% `RESIST_ALL`; "Multiply" is the passive and adds +1 HP at
+every upkeep regardless of stance. It no longer carries HASTE or the Deer Herd's MAX_HEAL banking.
 
-`MOMENTUM` moved off the attack ability's single `keyword` slot to make room, and is unaffected: it is
-still on the card's top-level `keywords` array and on the "Cannonball" defense ability, and combat asks
-`attacker.has_keyword(&"MOMENTUM")`, which searches both.
+`MOMENTUM` is the Sliders' passive ability, so every attack can pass lethal overkill into adjacent
+targets in either stance. "Cannonball" has been removed; Aura Farm occupies the DEFENSE slot.
 
 **Wild Beast Crispy and Armored Wolf both attack with "Blood Bite"** — the ability authored for Luna
 Bloodhound, copied verbatim: +2 SANGUINE, `LIFESTEAL`, 50% sanguine proc. It replaces Crispy's
@@ -1624,8 +1668,8 @@ by the *campaign tier* rather than the deck name: Common/Odd posters cycle that 
 **minions**, Rare/Exotic/Tournament posters cycle that rarity's **Icons**. Because each
 deck's playlist is drawn from its own contents, giving a guild three archetype decks turns
 one fixed line-up into three thematically distinct ones — Grillers on the Scrumptious
-Sizzle poster, Chefs on Iron Chef, Foragers on Forager's Table. Every deck is built so its
-playlist is **exactly three** archetype-appropriate faces at every tier.
+Sizzle poster, Chefs on Hearty Chefs, Foragers on Forager's Table. Every deck is built so its
+playlist stays archetype-appropriate at every tier.
 
 ### The 18 archetypes
 
@@ -1635,7 +1679,7 @@ playlist is **exactly three** archetype-appropriate faces at every tier.
 | Bards College | **Showstoppers** | Crowd control — TAUNT, stun-lock, Lullaby | Skydancer Rachel, DJ Ghot, Firedancer Michelena |
 | Bards College | **Magical Music** | Minstrel/DJ support — VALOR + INSPIRE auras behind RESIST_MELEE | DJ Ghot, DJ Trebor, Skydancer Rachel |
 | Gourmet Guild | **Scrumptious Sizzle** | Griller fire aggro — fire-resist bodies, spice bombs, kitchen fires | Grilldaddy Seth, Chef Morel, Forager Jerren |
-| Gourmet Guild | **Iron Chef** | Chef bulwark — cast-iron shields, PARRY counters, stat buffs | Cheese Artisan Natalie, Chef Morel, Grilldaddy Seth |
+| Gourmet Guild | **Hearty Chefs** | Chef bulwark — cast-iron shields, PARRY counters, stat buffs | Cheese Artisan Natalie, Chef Morel, Grilldaddy Seth |
 | Gourmet Guild | **Forager's Table** | REGENERATE sustain — DOUBLE_HEALING doubling every heal | Forager Jerren, Baker Julie, Cheese Artisan Natalie |
 | Imperial Legion | **Legion Bulwark** | FORMATION shield wall behind trebuchet siege fire | Royal General Daniel, Imperial Trebuchet, Empress Rachel |
 | Imperial Legion | **Fury of the Empress** | COMPANION beasts around a UNTARGETABLE_UNTIL_LAST Empress whose VALOR aura feeds the board and whose SP_GAIN discounts a minion each turn | Empress Rachel, Gem & Zozo, Lucy Furr |
@@ -1644,10 +1688,10 @@ playlist is **exactly three** archetype-appropriate faces at every tier.
 | Mages Guild | **Alchemical Chaos** | HEX, poison and DISPEL control behind ANTIDOTE and dodge | Spellweaver Jess, Luna Starpaw, Alchemist Cadence |
 | Mages Guild | **Arcane Academy** | Wards, heals and conjuring — ATTACK_PER_MAGE damage off a resilient core | Arch Mage Mara, Alchemist Cadence, Luna Starpaw |
 | Shadow Legion | **Black Sails** | Pirates and thieves — PICKPOCKET, RECYCLE, outright gear theft | Pirate Frankie, Pirate Hudson, Gray Fox Cadi |
-| Shadow Legion | **Dark Shadows** | Assassins — DIRECT backstabs, POISON_BLADES stacks, 30% dodge | Assassin Elite Jenna, Mushroom Spirit Taylor, Gray Fox Cadi |
-| Shadow Legion | **Death & Taxes** | Undead attrition — skeletons, OVERSHIELD_ON_DEATH stacking, Necromancy | Mushroom Spirit Taylor, Pirate Hudson, Assassin Elite Jenna |
+| Shadow Legion | **Shadow Assassins** | Assassins — DIRECT backstabs, poison, and DEF-stance untargetability | Assassin Elite Jenna, Mushroom Spirit Taylor, Gray Fox Cadi |
+| Shadow Legion | **Squatch's Bonehunters** | Undead attrition — skeletons, OVERSHIELD_ON_DEATH stacking, Necromancy | Mushroom Spirit Taylor, Pirate Hudson, Assassin Elite Jenna |
 | Trashfighters | **Trashfighters Fury** | RECYCLE engine — scrap gear churned back out of both graveyards | Recycler Angie, Recycler Julia, Chef Ironhide |
-| Trashfighters | **Feral Pack** | Beast BLOODLUST — LIFESTEAL bites behind poison PIP_MELEE armour | Chef Ironhide, Recycler Angie, Earth Witch Kat |
+| Trashfighters | **Pack Revenge** | Beast vengeance — Rotborn Possums feed Mama Trash Cat's death-triggered speed | Chef Ironhide, Recycler Angie, Earth Witch Kat |
 | Trashfighters | **Wild Growth** | HP as ammunition — ATTACK_PLUS_HALF_HP sliders, witch ATTACK_PLUS_HP, ATTACK_EQUALS_HP + MAX_HEAL herds | Earth Witch Kat, Oak Witch Hannah, Recycler Julia |
 
 Archetypes inside a guild deliberately **overlap on filler Icons**. Some guilds have only
@@ -1659,18 +1703,27 @@ around and what the poster shows most often.
 
 | Tier | Icons | Minions | Gear | Specials |
 |------|-------|---------|------|----------|
-| Common | 3 (RARE) | 21 | 8 | 8 |
-| Odd | 3 (RARE) | 22 | 7 | 8 |
-| Rare | 4 (3 RARE + 1 EXOTIC) | 21 | 7 | 8 |
-| Exotic / Tournament | 5 (3 EXOTIC + 2 RARE) | 20 | 7 | 8 |
+| Common | 2–4 RARE | 20 | 8–10 | 8 |
+| Odd | 2–4, mostly RARE | 20 | 8–10 | 8 |
+| Rare | 4 (usually 3 RARE + 1 EXOTIC) | 20 | 8 | 8 |
+| Exotic | 5, hand-balanced | 20 | hand-balanced | hand-balanced |
+| Tournament | exact Exotic roster twin | — | — | — |
 
-Minions are always the guild's full six-card roster (3 COMMON + 3 ODD), weighted toward the
-archetype's signature body — Commons at 5/5/4 → 5/4/2 as the tier climbs, Odds at 3/2/2 →
-3/3/3 — so the deck stays legal under `Constants.MAX_COPIES` while the balance of power
-shifts from Commons to Odds to Icons. Gear runs the guild's potion plus three archetype
-Odd pieces, with the guild's Rare/Exotic amulet entering at the Rare/Exotic tiers. Specials
-are three archetype Odd scrolls at up to 3 copies, joined by Rare scrolls from the Odd tier
-up and the guild's Exotic scroll (where one exists) at the Exotic tier.
+The hand-balanced Exotic deck is the archetype source. Its Minions are a pure pillar: 10 copies of
+the pillar's COMMON body and 10 of its paired ODD body. The lower ladder introduces that chassis in
+steps: Common normally runs the signature COMMON plus a secondary COMMON at 10/10; its four weakest
+packages introduce five signature ODD copies early. Odd runs signature COMMON 10, secondary COMMON
+5, signature ODD 5; Rare and Exotic run the pure signature pillar at 10/10. Thus every tier has a
+stable 20-card chassis while the signature pair becomes more prominent.
+
+Support follows explicit power budgets plus measured exceptions. Common is predominantly
+Common/Odd, with one upgraded signature Special in its four weakest packages. Odd normally
+introduces one Rare Special; those packages use two and up to two Exotic template Icons. Rare fields
+four Icons, three Rare Specials and the guild amulet (Rare where authored, otherwise Exotic), with
+all other support still Common/Odd. The lower pools preferentially retain the Exotic deck's
+lower-rarity cards, then use their existing teaching substitutions. Run
+`python3 tools/tcg_sim/sync_s25_campaign_decks.py` to audit the ladder and Exotic/Tournament twins,
+or add `--write` to resync them after an Exotic balance change.
 
 **All 196 S25 cards now appear in at least one Campaign deck.** Twelve were previously
 orphaned — Harlequin Jo, Skydancer Janelle, Mercenary Charlie, Enchanter Luke, Beast Tamer
@@ -2622,17 +2675,18 @@ it is won.
 
 `CreatureState.SLEEPING` is the state a creature is in for the turn it was played. It renders as a
 **SPAWNING** plate (the same one `BURROWED` uses), and for both classes it means the same thing:
-the creature cannot act this turn. What differs is who can reach it.
+the creature cannot act this turn. What differs is who can reach it. Spawning does not reduce
+incoming damage.
 
 | spawning… | enemy — attacks, hostile specials, offensive potions | controller — gear, potions, heals, buffs |
 |---|---|---|
 | **ICON** | **no** | **yes** |
 | **MINION** | yes | yes |
 
-An **Icon** is the deck's centrepiece and costs a turn of tempo to land, so it gets the turn it needs
-to arrive: it is guaranteed to survive to swing at least once. A **minion** is not protected on
-purpose — a fresh front-rank body is still a meat shield, and taking that away would remove the
-cheapest answer in the game to an incoming swing.
+An **Icon** is the deck's centrepiece and costs a turn of tempo to land, so direct enemy targeting
+still cannot reach it. It can take normal damage from board-wide and indirect effects. A **minion**
+remains targetable—a fresh front-rank body is still a meat shield—and takes normal damage while
+waiting for its first opportunity to act.
 
 Either way, **gear goes on the moment the creature lands.** That used to work for minions and not
 for Icons, because the old rule hid a sleeping Icon from everything including its own side — so the
@@ -2650,9 +2704,9 @@ of `is_targetable_by()` and is for display code, not for gating a targeting deci
 `_has_hard_untargetable()` hides a creature from **everyone**, its own side included. Spawning does
 not stack with those — a burrowed creature is unreachable either way.
 
-Verified by `tools/probe_spawning.tscn`, which asserts the table above for both card classes —
-including that a spawning MINION stays hittable — and checks that `can_equip_gear` is satisfied on a
-spawning body of either class.
+Verified by `tools/probe_spawning.tscn`, which asserts the table above for both card classes,
+including that a spawning MINION stays hittable, checks normal damage and the Spawning Active
+Effect, and checks that `can_equip_gear` is satisfied on a spawning body of either class.
 
 ## Concept Art Gallery
 
@@ -2756,15 +2810,16 @@ is not just a folder nobody opens.
 
 `GuildSelectController` (`icons_tcg/scripts/guild_select_controller.gd`, scene
 `icons_tcg/scenes/guild_select.tscn`) is the pre-match screen for **Quickplay and Sandbox**: two
-stacked panels (YOUR DECK over OPPONENT DECK), each holding a row of deck buttons per visible
-season, a full-width Random row, and a saved-deck dropdown. Season rows are narrowed through
-`StatsMgr.filter_unlocked_seasons` — a host's `season_filter` is a ceiling, never a grant.
+side-by-side, independently scrolling panels (YOUR DECK and OPPONENT DECK). Each panel's subtitle
+bar is a pair of **SEASON 25 / SEASON 26** tabs; switching tabs slides between the season grids.
+Quickplay deliberately exposes both shipped seasons as a playtest surface, independently of the
+Campaign season gate.
 
 **The deck buttons are a slimmed campaign bounty poster.** Each is a guild-coloured button carrying
 a framed **picture of the deck** over the **deck's name**, and nothing else — the poster's title
 band, reward lines and status bar are dropped, because this screen shows twenty-odd decks across two
-stacked panels and every row of chrome would cost the picture the height that makes a deck
-recognisable. Specifics:
+panels and every row of chrome would cost the picture the height that makes a deck recognisable.
+Specifics:
 
 - **The picture** is the art of the deck's profile card (`DeckDefinition.get_profile_card_id`) —
   the same face the campaign board previews for a deck, so a deck is recognised identically in both
@@ -2773,22 +2828,25 @@ recognisable. Specifics:
   math. A card with no art (S26 is 22% covered) falls back to a flat guild-coloured square, and a
   guild with no starter deck at all (every S27 guild today) falls back to the guild's display name
   over that square.
+- **Authored decks** are square tiles in a three-column grid. S25 shows all 18 Exotic decks in six
+  complete faction rows: Imperial Legion, Mages Guild, Trashfighters, Bards College, Gourmet Guild,
+  then Shadow Legion. S26 shows every shipped Exotic deck in faction order and keeps the same grid
+  contract as the catalogue grows.
 - **The name** is the deck's own, with resource-name scaffolding stripped for display only
-  (`DECK_NAME_PREFIXES` / `DECK_NAME_SUFFIX`): S25's decks are named for their guild alone
-  ("Bards College") while S26's follow "S26 <guild> Starter", and since every name strip on the
-  screen normalizes to ONE shared font size, the longest name sets the size for all of them —
-  unstripped, "S26 Crescent Academy Starter" pins the whole screen to 13px instead of 20px.
+  (`DECK_NAME_PREFIXES` / `DECK_NAME_SUFFIX`). Every name strip on the screen normalizes to one
+  shared font size.
 - **Random** keeps its rainbow-gradient `StyleBoxTexture` and puts **two giant question marks**
   where the picture goes (there is no one deck to show a face for). Their font is re-fitted on
   resize against *both* axes — `MenuStyle.autoscale_label` fits width only, which on this short,
   wide band picks a size taller than the band and clips.
-- **Selection** stays where it was: a guild button lifts to a brighter fill inside a white frame,
+- **Profile decks** are auto-loaded below Random after the 18-card S25 catalogue as the same
+  picture-backed tiles; there is no custom-deck dropdown. They appear once rather than being
+  duplicated under S26, and shipped decks unlocked into the profile are de-duplicated.
+- **Selection** lifts a deck to a brighter fill inside a white frame,
   Random uses its wrapper `PanelContainer`'s border. Both ride the button's `modulate`, so dimming
   a deselected button dims its whole poster — the picture and name need no per-selection recolour.
-- **Starter decks are cached** per guild (`_starter_deck_for`), null results included. Building both
-  panels now asks every visible guild for its deck to draw a name and picture, so the raw
-  `_get_starter_deck` probe (and its "no starter deck" warning) would otherwise run several times
-  per guild per screen.
+- **Bottom bar:** orange MATCH RULES is left, the live YOU/AI deck names sit in the center in their
+  faction colors, and START MATCH anchors the right.
 
 ## Deck Builder
 
@@ -3093,8 +3151,8 @@ What the gate reaches:
   playable (`available`) nor unlocked is dropped, so the unreleased S27 page — and its Q/E paging
   arrow — do not exist until `/opensesame` reveals them. `_active_page` indexes the visible pages, not
   `SEASONS`.
-- **Quickplay guild select** — only unlocked seasons get a row; the default and random picks draw from
-  the same narrowed list.
+- **Quickplay deck select** — the S25/S26 tabs always expose the shipped playtest catalogue;
+  Campaign progression gates do not narrow this screen.
 - **Tournament brackets** — `BracketSelector.is_bracket_unlocked` reads `GameLayerMgr.get_active_seasons()`,
   now narrowed, so S26/S27 acts stay unlisted.
 - **Shop-unlock popup** — S26 opening announces through the existing `shop_cards_unlocked` signal under
@@ -3114,9 +3172,9 @@ Lazy-load reveal order and the guild filter buttons both follow `Constants.GUILD
 
 ## DeckXL mode (XL decks + the S25 XL board)
 
-DeckXL "simply doubles all deck limits": an XL deck is **80 cards** with every COMMON/ODD copy
-cap doubled (minions 20/10, gear/Specials 10/6) while **RARE and EXOTIC stay at 1 copy per unique
-card** and Icons stay 1 copy each. Rules live in `Constants.DECK_RULES` (`DeckMode.XL`, and
+DeckXL "simply doubles all deck limits": an XL deck is **80 cards** with every copy cap doubled
+(minions 20/20, gear/Specials 10/6, and RARE/EXOTIC cards and Icons 2 each). Thus any two legal
+Standard decks can be combined without a copy-count violation. Rules live in `Constants.DECK_RULES` (`DeckMode.XL`, and
 `DeckMode.RAINBOW` at 80 cards, whose `copy_multiplier` / `copy_multiplier_by_size` entries
 `DeckDefinition.validate()` consumes). The five emergent build styles — PILLARMAX / MONO-DUO /
 MONO-TRIO / DUO / RAINBOW — and their shipped opponent pools are documented in

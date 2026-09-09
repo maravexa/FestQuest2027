@@ -3,34 +3,33 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_islgw"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_fef0x"]
 script = ExtResource("1_islgw")
 focal_point = Vector2(0.5863994, 0.48641902)
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_gibef"]
 script = ExtResource("2_ability")
 ability_name = "Hoop Toss"
-description = ""
 keyword = &"STUN"
-damage_modifier = 2
+damage_modifier = 3
 keyword_value = 50
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Mesmerize"
+description = "target is TAUNTED"
+keyword = &"TAUNT_ON_HIT"
+shield_modifier = 2
+attack_type = 2
+element = 4
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Graceful Transitions"
 description = "Auto-switch to DEF stance each turn"
 keyword = &"AUTO_BRACE"
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Mesmerize"
-description = "TAUNT ON HIT: the last enemy hit can only attack this dancer back"
-keyword = &"TAUNT_ON_HIT"
-shield_modifier = 3
-attack_type = 2
-element = 4
 
 [resource]
 script = ExtResource("1_carddef")
@@ -40,12 +39,12 @@ rarity = 1
 subclass = "Acrobat"
 faction = 3
 hp = 4
-attack = 2
-keywords = Array[StringName]([&"TAUNT_ON_HIT", &"AUTO_BRACE", &"STUN"])
-attack_ability = SubResource("CardAbility_1")
+defense = 0
+keywords = Array[StringName]([&"STUN", &"TAUNT_ON_HIT", &"AUTO_BRACE"])
+attack_ability = SubResource("Resource_gibef")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"bc_flowdancer"
 art_focus = SubResource("Resource_fef0x")
-original_csv_id = "132"
 model_scene = ExtResource("3_superhero_model")
+original_csv_id = "132"

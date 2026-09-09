@@ -1,0 +1,774 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Deck detail · balance audit</title><style>
+:root{color-scheme:dark;--bg:#10151d;--panel:#18212d;--line:#334154;--ink:#eaf0f7;--muted:#a8b4c3;--accent:#77b6ff}*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:58px}body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,sans-serif}.wrap{max-width:1380px;margin:auto;padding:76px 28px 28px}a{color:var(--accent)}.nav{position:fixed;z-index:10;inset:0 0 auto;background:#0b1017ee;border-bottom:1px solid var(--line);display:flex;gap:5px;padding:10px max(14px,calc((100vw - 1380px)/2 + 28px));overflow:auto}.nav a{white-space:nowrap;text-decoration:none;background:#243244;border:1px solid var(--line);border-radius:5px;padding:7px 11px}h1{font-size:34px;margin:8px 0 4px}.deck-title{font-weight:900;-webkit-text-stroke:2px white;paint-order:stroke fill;text-shadow:-1px -1px 0 white,1px -1px 0 white,-1px 1px 0 white,1px 1px 0 white,0 2px 3px #000}.muted{color:var(--muted)}.kpis,.charts,.card-grid{display:grid;gap:12px}.kpis{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:20px 0}.charts{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}.panel,.kpi,.card-details{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px}.kpi b{display:block;font-size:22px;margin-top:4px}.chart-row{display:grid;grid-template-columns:minmax(105px,1fr) 3fr 60px;gap:8px;align-items:center;margin:8px 0}.track{height:18px;background:#0d1219;border-radius:3px;overflow:hidden}.fill{height:100%;min-width:2px}.chart-block{padding:10px 0;border-bottom:1px solid var(--line)}.chart-block:last-child{border:0}.donut-wrap{display:grid;grid-template-columns:130px 1fr;gap:12px;align-items:center}.donut{width:125px;aspect-ratio:1;border-radius:50%;position:relative}.donut:after{content:"";position:absolute;inset:25%;border-radius:50%;background:#111923}.chart-legend{display:grid;gap:4px}.chart-legend i{display:inline-block;width:10px;height:10px;margin-right:5px}.histogram{height:170px;display:flex;align-items:end;gap:5px}.hist-col{flex:1;text-align:center;min-width:26px}.hist-col i{display:block;min-height:2px;border:1px solid #000}.stacked{display:flex;height:28px;border:2px solid #000}.stacked i{min-width:2px;border-right:2px solid #000}.scroll{overflow:auto}table{border-collapse:collapse;width:100%}th,td{padding:8px;border-bottom:1px solid var(--line);text-align:left}.deck-cell{display:block;margin:-8px;padding:8px;text-decoration:none;font-weight:700}.stats-list{display:grid;gap:14px}.stat-pair{display:grid;grid-template-columns:minmax(0,3fr) minmax(280px,2fr);gap:12px;align-items:stretch}.stat-copy,.stat-chart{background:#111923;border:1px solid var(--line);border-radius:7px;padding:14px}.stat-copy h3,.stat-chart h3{margin:0 0 10px}.metric-group{margin-bottom:12px}.metric-group h4{margin:5px 0;text-transform:capitalize;color:var(--accent)}.metric-table td:first-child{color:var(--muted);text-transform:capitalize}.metric-table td:last-child{text-align:right;font-variant-numeric:tabular-nums}.card-details{margin-top:12px}.card-details summary{cursor:pointer;font-size:20px;font-weight:800}.filters{display:flex;gap:7px;flex-wrap:wrap;margin:14px 0}.filters button{background:#243244;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:6px 11px;cursor:pointer}.filters button.on{background:var(--accent);color:#07111d}.card-grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));margin-top:12px}.card-tile{background:#111923;border:2px solid var(--rarity);border-radius:7px;padding:12px;min-height:145px}.card-tile h3{color:var(--rarity);margin:0 0 8px}.base-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:8px 0}.base-stats span{background:#0b1017;border-radius:3px;padding:5px 3px;text-align:center;font-weight:800}.card-art{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#0b1017;border-radius:4px;margin:8px 0}.fallback{aspect-ratio:4/3;display:grid;place-items:center;background:var(--guild);color:var(--contrast);font-weight:800;text-align:center;padding:12px;border-radius:4px}.rules{white-space:pre-line;border-left:3px solid var(--rarity);padding-left:8px}.card-tile dl{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;margin:7px 0}.card-tile dd{margin:0}@media(max-width:760px){.wrap{padding-inline:14px}.stat-pair{grid-template-columns:1fr}.charts{grid-template-columns:1fr}}
+</style><style>/* Shared HTML5 report shell. Inlined by render_balance_report.py for file:// portability. */
+:root {
+  --bg: #091019;
+  --panel: #111c29;
+  --panel-raised: #172536;
+  --panel-soft: #0d1722;
+  --line: #2b4056;
+  --line-strong: #46647f;
+  --ink: #f3f7fb;
+  --muted: #a9bacb;
+  --accent: #68c6e8;
+  --standard: #36bdd0;
+  --standard-soft: #123c49;
+  --xl: #cf83ff;
+  --xl-soft: #42245b;
+  --focus: #ffe066;
+  --radius: 12px;
+  --shadow: 0 14px 36px #02060b59;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 86px; }
+body {
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at 82% -10%, #233c5d55, transparent 34rem),
+    radial-gradient(circle at 10% 20%, #263e4a33, transparent 30rem),
+    var(--bg);
+  color: var(--ink);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.5;
+}
+
+.skip-link {
+  position: fixed;
+  z-index: 100;
+  left: 16px;
+  top: -60px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--focus);
+  color: #10151d;
+  font-weight: 800;
+}
+.skip-link:focus { top: 10px; }
+
+.topbar {
+  position: fixed;
+  z-index: 30;
+  inset: 0 0 auto;
+  min-height: 64px;
+  padding: 8px 20px;
+  border-bottom: 1px solid #3d5368cc;
+  background: #07101aeb;
+  box-shadow: 0 8px 28px #0007;
+  backdrop-filter: blur(18px) saturate(135%);
+}
+.nav {
+  position: static;
+  max-width: 1760px;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+.nav-cluster {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.nav-cluster > span {
+  padding: 0 7px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: .14em;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  opacity: .8;
+}
+.nav-cluster.standard { background: #0b252dcc; border-color: #256271; }
+.nav-cluster.standard > span { color: var(--standard); }
+.nav-cluster.xl { background: #29173acc; border-color: #724a93; }
+.nav-cluster.xl > span { color: var(--xl); }
+.nav a {
+  display: grid;
+  place-items: center;
+  min-height: 38px;
+  padding: 7px 11px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: #dcecf3;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: .055em;
+  line-height: 1.05;
+  text-transform: uppercase;
+  text-decoration: none;
+  transition: transform .16s ease, background-color .16s ease, border-color .16s ease;
+}
+.nav a[data-scope="standard"]:hover,
+.nav a[data-scope="standard"][aria-current="page"] { background: var(--standard-soft); border-color: var(--standard); }
+.nav a[data-scope="xl"]:hover,
+.nav a[data-scope="xl"][aria-current="page"] { background: var(--xl-soft); border-color: var(--xl); }
+.nav a[data-scope="local"] { background: #1d2b3a; border-color: #344b61; }
+.nav a:hover { transform: translateY(-1px); }
+
+.app-shell {
+  width: min(1760px, 100%);
+  margin: 0 auto;
+  padding: 84px 24px 40px;
+  display: grid;
+  grid-template-columns: 238px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.wrap { max-width: none; width: 100%; margin: 0; padding: 0; min-width: 0; }
+.page-sidebar {
+  position: sticky;
+  top: 84px;
+  max-height: calc(100vh - 104px);
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #0d1721e8;
+  box-shadow: var(--shadow);
+  scrollbar-width: thin;
+}
+.page-sidebar h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; }
+.tree-group { margin: 12px 0; }
+.tree-label { color: var(--muted); font-size: 10px; font-weight: 900; letter-spacing: .12em; text-transform: uppercase; }
+.page-tree ul { list-style: none; margin: 5px 0 0; padding: 0; }
+.page-tree li { margin: 2px 0; }
+.page-tree a, .page-tree button {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.page-tree a:hover, .page-tree button:hover, .page-tree .current {
+  border-left-color: var(--accent);
+  background: #1a2a3a;
+  color: var(--ink);
+}
+.tree-children { padding-left: 10px !important; font-size: 12px; }
+.tree-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 12px; }
+.tree-actions button { border: 1px solid var(--line); text-align: center; font-size: 11px; }
+
+h1 { letter-spacing: -.025em; }
+h2, h3, h4 { line-height: 1.25; }
+.card, section, .panel, .kpi, .card-details, .report-section {
+  border-color: var(--line);
+  background: linear-gradient(145deg, #182638, #111c29 62%);
+  box-shadow: 0 8px 24px #03070c3d;
+}
+.summary .card, .kpi { border-top: 2px solid #4a6884; }
+.panel { padding: 18px; }
+.kpis { grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); }
+.charts { align-items: start; }
+.charts > .panel { align-self: start; }
+.chart-grid { align-items: start; }
+.chart-grid > section { align-self: start; }
+.guild-detail .charts > .panel:first-child { grid-column: 1 / -1; max-height: 540px; overflow: auto; }
+
+.report-section {
+  margin: 0 0 14px;
+  overflow: clip;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.report-section > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 13px 16px;
+  background: #172638;
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 17px;
+  font-weight: 850;
+  letter-spacing: -.01em;
+  list-style: none;
+}
+.section-fullscreen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  margin-left: auto;
+  padding: 5px 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: #0c1722;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.section-fullscreen:hover, .section-fullscreen[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: #17334a;
+  color: var(--ink);
+}
+.fullscreen-capable:fullscreen {
+  --fs-font: clamp(16px, calc(.55rem + .55vw), 25px);
+  --fs-space: clamp(18px, 1.35vw, 48px);
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+  overflow: auto;
+  border: 0;
+  border-radius: 0;
+  background: var(--bg);
+  font-size: var(--fs-font);
+}
+.fullscreen-capable:fullscreen > summary {
+  position: sticky;
+  z-index: 20;
+  top: 0;
+  border-bottom: 1px solid var(--line-strong);
+  box-shadow: 0 8px 24px #0008;
+  min-height: clamp(58px, 6.5vh, 92px);
+  padding: clamp(14px, 1.1vw, 30px) var(--fs-space);
+  font-size: clamp(19px, calc(.7rem + .7vw), 31px);
+}
+.fullscreen-capable:fullscreen > .section-body {
+  width: 100%;
+  min-height: calc(100vh - clamp(58px, 6.5vh, 92px));
+  padding: var(--fs-space);
+}
+.fullscreen-capable:fullscreen:not(.report-section) { padding: 0 var(--fs-space) var(--fs-space); }
+.fullscreen-capable:fullscreen:not(.report-section) > summary { margin-inline: calc(0px - var(--fs-space)); }
+.fullscreen-capable:fullscreen h2 { font-size: clamp(22px, calc(.8rem + .8vw), 38px); }
+.fullscreen-capable:fullscreen h3 { font-size: clamp(19px, calc(.75rem + .55vw), 31px); }
+.fullscreen-capable:fullscreen h4 { font-size: clamp(17px, calc(.7rem + .45vw), 26px); }
+.fullscreen-capable:fullscreen p,
+.fullscreen-capable:fullscreen li,
+.fullscreen-capable:fullscreen dt,
+.fullscreen-capable:fullscreen dd { font-size: 1em; }
+.fullscreen-capable:fullscreen .section-fullscreen {
+  min-height: clamp(36px, 4.5vh, 58px);
+  padding: .4em .75em;
+  font-size: clamp(12px, .72em, 18px);
+}
+.fullscreen-capable:fullscreen .charts,
+.fullscreen-capable:fullscreen .chart-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, clamp(360px, 29vw, 680px)), 1fr));
+  gap: clamp(16px, 1.2vw, 34px);
+}
+.fullscreen-capable:fullscreen .charts > .panel,
+.fullscreen-capable:fullscreen .chart-grid > section {
+  width: 100%;
+  min-height: clamp(260px, 32vh, 620px);
+  padding: clamp(18px, 1.25vw, 38px);
+}
+.fullscreen-capable:fullscreen .chart-block { padding: clamp(14px, 1vh, 28px) 0; }
+.fullscreen-capable:fullscreen .chart-row {
+  grid-template-columns: minmax(clamp(130px, 13vw, 320px), 1fr) 3.5fr clamp(66px, 5vw, 120px);
+  gap: clamp(10px, .8vw, 22px);
+  min-height: clamp(34px, 4.4vh, 66px);
+  margin-block: clamp(7px, .55vh, 14px);
+}
+.fullscreen-capable:fullscreen .track { height: clamp(22px, 2.8vh, 42px); }
+.fullscreen-capable:fullscreen .fill { min-width: 3px; }
+.fullscreen-capable:fullscreen .chart-legend {
+  grid-template-columns: repeat(auto-fit, minmax(clamp(180px, 17vw, 340px), 1fr));
+  gap: clamp(7px, .55vw, 15px);
+  margin-top: clamp(12px, 1.2vh, 24px);
+}
+.fullscreen-capable:fullscreen .chart-legend i {
+  width: clamp(13px, 1vw, 23px);
+  height: clamp(13px, 1vw, 23px);
+}
+.fullscreen-capable:fullscreen .donut-wrap {
+  grid-template-columns: clamp(190px, 22vmin, 390px) minmax(220px, 1fr);
+  gap: clamp(18px, 2vw, 52px);
+}
+.fullscreen-capable:fullscreen .donut { width: clamp(190px, 22vmin, 390px); }
+.fullscreen-capable:fullscreen .histogram { height: clamp(280px, 43vh, 660px); }
+.fullscreen-capable:fullscreen .hist-col { min-width: clamp(30px, 2.5vw, 64px); }
+.fullscreen-capable:fullscreen .hist-col i { max-height: calc(43vh - 60px); }
+.fullscreen-capable:fullscreen .hist-col small { font-size: clamp(11px, .72em, 18px); }
+.fullscreen-capable:fullscreen .stacked { height: clamp(38px, 5vh, 76px); }
+.fullscreen-capable:fullscreen .metric-tiles {
+  grid-template-columns: repeat(auto-fit, minmax(clamp(150px, 12vw, 280px), 1fr));
+  gap: clamp(10px, .8vw, 20px);
+}
+.fullscreen-capable:fullscreen .metric-tile { padding: clamp(12px, .85vw, 24px); }
+.fullscreen-capable:fullscreen .metric-tile span { min-height: 2.6em; font-size: .78em; }
+.fullscreen-capable:fullscreen .metric-tile b { font-size: clamp(19px, 1.25em, 32px); }
+.fullscreen-capable:fullscreen .interval-chart { gap: clamp(9px, .65vh, 18px); }
+.fullscreen-capable:fullscreen .interval-row {
+  grid-template-columns: minmax(clamp(150px, 16vw, 380px), 1fr) 4fr clamp(72px, 6vw, 140px);
+  gap: clamp(11px, .9vw, 24px);
+  min-height: clamp(38px, 4.8vh, 72px);
+}
+.fullscreen-capable:fullscreen .interval-track { height: clamp(28px, 3.6vh, 54px); }
+.fullscreen-capable:fullscreen .interval-whisker { top: calc(50% - 3px); height: clamp(5px, .5vh, 8px); }
+.fullscreen-capable:fullscreen .interval-dot {
+  top: calc(50% - clamp(9px, 1vh, 15px));
+  width: clamp(18px, 2vh, 30px);
+  height: clamp(18px, 2vh, 30px);
+  translate: -50% 0;
+}
+.fullscreen-capable:fullscreen .interval-axis {
+  margin-right: clamp(78px, 6.8vw, 160px);
+  margin-left: min(clamp(161px, 16.9vw, 404px), 28%);
+  font-size: .68em;
+}
+.fullscreen-capable:fullscreen .line-chart { min-width: 0; }
+.fullscreen-capable:fullscreen .line-chart svg {
+  width: 100%;
+  min-width: 0;
+  height: clamp(300px, 48vh, 760px);
+}
+.fullscreen-capable:fullscreen .line-series { stroke-width: clamp(4px, .28vw, 8px); }
+.fullscreen-capable:fullscreen .line-labels { gap: clamp(5px, .45vw, 12px); }
+.fullscreen-capable:fullscreen .line-labels span { font-size: clamp(11px, .72em, 18px); }
+.fullscreen-capable:fullscreen .heatmap {
+  width: 100%;
+  grid-template-columns: minmax(clamp(160px, 13vw, 300px), 1.25fr) repeat(var(--heat-cols), minmax(clamp(110px, 10vw, 230px), 1fr));
+  gap: clamp(4px, .35vw, 10px);
+}
+.fullscreen-capable:fullscreen .heatmap > b { padding: clamp(7px, .7vw, 18px); font-size: .72em; }
+.fullscreen-capable:fullscreen .heat-cell {
+  min-height: clamp(58px, 8vh, 130px);
+  border-width: 2px;
+  font-size: clamp(15px, 1em, 26px);
+}
+.fullscreen-capable:fullscreen .fine-distribution-plot {
+  grid-template-columns: repeat(var(--bin-count), minmax(clamp(22px, 1.6vw, 48px), 1fr));
+  gap: clamp(3px, .25vw, 8px);
+  min-width: max(100%, calc(var(--bin-count) * clamp(27px, 1.9vw, 56px)));
+}
+.fullscreen-capable:fullscreen .fine-bin {
+  grid-template-rows: minmax(360px, 64vh) clamp(38px, 5vh, 72px) clamp(24px, 3vh, 46px);
+}
+.fullscreen-capable:fullscreen .fine-cell { flex-basis: clamp(15px, 1.7vh, 28px); border-width: 1.5px; }
+.fullscreen-capable:fullscreen .fine-bin-label { font-size: .66em; }
+.fullscreen-capable:fullscreen .fine-bin-count { font-size: .78em; }
+.fullscreen-capable:fullscreen .stat-pair {
+  grid-template-columns: minmax(0, 3fr) minmax(clamp(420px, 38vw, 900px), 2fr);
+  gap: clamp(16px, 1.2vw, 34px);
+  margin-block: clamp(16px, 1.4vh, 32px);
+}
+.fullscreen-capable:fullscreen .stat-copy,
+.fullscreen-capable:fullscreen .stat-chart { padding: clamp(18px, 1.3vw, 38px); }
+.fullscreen-capable:fullscreen .card-grid {
+  grid-template-columns: repeat(auto-fit, minmax(clamp(280px, 18vw, 440px), 1fr));
+  gap: clamp(16px, 1.2vw, 32px);
+}
+.fullscreen-capable:fullscreen .card-tile { padding: clamp(15px, 1vw, 28px); }
+.fullscreen-capable:fullscreen .filters { gap: clamp(8px, .6vw, 16px); }
+.fullscreen-capable:fullscreen .filters button { padding: .48em .9em; font-size: .86em; }
+.fullscreen-capable:fullscreen table { font-size: .88em; }
+.fullscreen-capable:fullscreen th,
+.fullscreen-capable:fullscreen td { padding: clamp(10px, .8vw, 22px); }
+.report-section > summary::-webkit-details-marker { display: none; }
+.report-section > summary::before {
+  content: "›";
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: #263b50;
+  color: var(--accent);
+  font-size: 22px;
+  transition: transform .16s ease;
+}
+.report-section[open] > summary::before { transform: rotate(90deg); }
+.report-section > summary:hover { background: #1b2c40; }
+.details > details.fullscreen-capable > summary { display: flex; align-items: center; gap: 8px; }
+.section-body { padding: 16px; }
+.section-body > :first-child { margin-top: 0; }
+.section-body > :last-child { margin-bottom: 0; }
+
+input, select, button { font: inherit; }
+input, select {
+  min-height: 40px;
+  padding: 8px 11px;
+  border-color: var(--line-strong);
+  border-radius: 7px;
+  background: #09131e;
+}
+.field { display: grid; gap: 4px; }
+.field > span { color: var(--muted); font-size: 11px; font-weight: 750; text-transform: uppercase; letter-spacing: .05em; }
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.scroll { border: 1px solid var(--line); border-radius: 9px; }
+table { border-collapse: separate; border-spacing: 0; }
+th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #1a2a3c;
+  color: #a9dfff;
+}
+th, td { border: 0; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+th:last-child, td:last-child { border-right: 0; }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:nth-child(even) > td { background-color: #13203199; }
+tbody tr:hover > td { background-color: #203249cc; }
+th button { min-height: 30px; text-align: left; }
+.deck-cell { transition: filter .15s ease, transform .15s ease; }
+.deck-cell:hover { filter: brightness(1.12) saturate(1.08); transform: translateX(2px); }
+.table-status { font-size: 12px; }
+
+.track { border-color: #020509; background: #07101a; }
+.fill { border-radius: 2px; }
+.chart-row { min-height: 27px; }
+.chart-block { padding: 12px 0; }
+.chart-scroll { max-height: 560px; margin-bottom: 16px; overflow: auto; scrollbar-width: thin; }
+.fullscreen-capable:fullscreen .chart-scroll { max-height: none; }
+.chart-legend { margin-top: 9px; }
+.chart-legend span { display: flex; align-items: baseline; gap: 3px; }
+.chart-legend i { flex: 0 0 auto; border: 1px solid #ffffff42; border-radius: 2px; }
+.donut { box-shadow: inset 0 0 0 1px #fff2, 0 8px 22px #0005; }
+.histogram { gap: 1px; }
+.hist-col i { border-width: 1px; }
+.metric-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  gap: 7px;
+}
+.metric-tile {
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--metric-color);
+  border-radius: 7px;
+  background: #0c1722;
+}
+.metric-tile span { display: block; min-height: 2.8em; color: var(--muted); font-size: 11px; }
+.metric-tile b { display: block; overflow-wrap: anywhere; font-size: 16px; }
+.interval-chart { display: grid; gap: 7px; width: 100%; min-width: 0; }
+.interval-row { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(90px, 4fr) 58px; gap: 8px; align-items: center; }
+.interval-track {
+  position: relative;
+  height: 24px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, transparent calc(var(--neutral) - .5px), #f3f7fb99 calc(var(--neutral) - .5px), #f3f7fb99 calc(var(--neutral) + .5px), transparent calc(var(--neutral) + .5px)), #08111a;
+}
+.interval-whisker { position: absolute; top: 10px; height: 4px; border-radius: 4px; }
+.interval-dot { position: absolute; top: 5px; width: 14px; height: 14px; translate: -7px 0; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #000; }
+.interval-axis { display: flex; justify-content: space-between; margin: 0 62px 0 min(118px, 25%); color: var(--muted); font-size: 10px; }
+.line-chart { min-width: 480px; overflow-x: auto; }
+.line-chart svg { display: block; width: 100%; min-width: 480px; height: 220px; overflow: visible; }
+.line-axis { stroke: var(--line-strong); stroke-width: 1; }
+.line-series { fill: none; stroke-width: 4; vector-effect: non-scaling-stroke; }
+.line-chart circle { stroke: #fff; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.turn-series { margin: 12px 0 8px; min-width: 0; overflow-x: auto; }
+.turn-series svg { display: block; width: 100%; min-width: 620px; height: 300px; overflow: visible; }
+.turn-grid line { stroke: #ffffff1b; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.turn-grid text { fill: var(--muted); font: 11px system-ui, sans-serif; }
+.turn-band { opacity: .16; stroke: none; }
+.turn-mean { fill: none; stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.turn-legend { display: flex; gap: 16px; flex-wrap: wrap; margin: 4px 0 10px 58px; color: var(--muted); font-size: 12px; }
+.turn-legend span { display: flex; gap: 6px; align-items: center; }
+.turn-legend i { width: 22px; height: 3px; border-radius: 2px; }
+.turn-values { margin: 8px 0 14px; background: var(--sunk); }
+.turn-values > summary { font-size: 13px; }
+.line-labels { display: grid; grid-template-columns: repeat(var(--line-points, auto-fit), minmax(42px, 1fr)); gap: 3px; text-align: center; }
+.line-labels span { display: grid; font-size: 10px; }
+.line-labels small { color: var(--muted); }
+.heatmap-scroll { overflow: auto; }
+.heatmap { display: grid; grid-template-columns: minmax(130px, 1.25fr) repeat(var(--heat-cols), minmax(92px, 1fr)); gap: 3px; min-width: max-content; align-items: stretch; }
+.heatmap > b { display: grid; place-items: center; padding: 5px; color: var(--muted); font-size: 10px; text-align: center; }
+.heat-cell { display: grid; min-height: 46px; place-items: center; border: 1px solid #ffffff42; border-radius: 4px; font-weight: 850; font-variant-numeric: tabular-nums; }
+.heat-empty { background: #101923; color: var(--muted); }
+.chart-entity-link, .heat-label {
+  display: inline-block;
+  padding: 2px 6px;
+  border: 1px solid #4f7595;
+  border-radius: 5px;
+  background: #17334a;
+  color: #d9f2ff;
+  font-weight: 800;
+  line-height: 1.3;
+  text-decoration: none;
+}
+.chart-entity-link:hover, .heat-label:hover { border-color: var(--accent); background: #214864; }
+.chart-note { margin: 8px 0 0; color: var(--muted); font-size: 11px; }
+
+.fine-distribution { overflow-x: auto; padding: 6px 2px 10px; }
+.fine-distribution-plot {
+  display: grid;
+  grid-template-columns: repeat(var(--bin-count), minmax(18px, 1fr));
+  gap: 3px;
+  align-items: end;
+  min-width: max(680px, calc(var(--bin-count) * 23px));
+}
+.fine-bin { display: grid; grid-template-rows: 228px 34px 20px; align-items: end; text-align: center; }
+.fine-stack { display: flex; flex-direction: column-reverse; justify-content: flex-start; align-self: end; width: 100%; }
+.fine-cell {
+  display: block;
+  flex: 0 0 12px;
+  width: 100%;
+  border: 1px solid #000;
+  box-shadow: inset 0 0 0 .5px #ffffff26;
+  transition: filter .12s ease;
+}
+.fine-cell:hover { filter: brightness(1.2) saturate(1.12); }
+.fine-bin-label { align-self: center; color: var(--muted); font-size: 10px; white-space: nowrap; }
+.fine-bin-count { align-self: start; font-size: 12px; font-weight: 850; }
+.shadow-surface {
+  box-shadow: inset 0 0 0 1px #fff, 0 0 0 1px #ffffff38 !important;
+  color: #fff !important;
+  text-shadow: 0 1px 2px #000 !important;
+}
+.deck-title, .guild-title {
+  display: inline-block;
+  max-width: 100%;
+  padding: .14em .38em;
+  border: 1px solid #ffffff55;
+  border-radius: .28em;
+  color: var(--entity-contrast, #fff) !important;
+  background: var(--entity-background, #243244);
+  font-weight: 950;
+  -webkit-text-stroke: 0 transparent !important;
+  paint-order: normal;
+  text-shadow: 0 1px 2px #000 !important;
+  box-shadow: inset 0 0 0 1px #0003, 0 4px 12px #0005;
+}
+.deck-cell {
+  font-weight: 900;
+  letter-spacing: -.005em;
+  text-shadow: 0 1px 1px #000;
+}
+main a:not(.deck-cell):not(.guild-cell):not(.fine-cell):not(.xl-callout):not(.finding-link):not(.chart-entity-link):not(.heat-label) {
+  display: inline-block;
+  padding: 2px 7px;
+  border: 1px solid #4f7595;
+  border-radius: 6px;
+  background: #17334a;
+  color: #cceeff;
+  font-weight: 780;
+  line-height: 1.35;
+  text-decoration: none;
+  box-shadow: inset 0 0 0 1px #ffffff0d;
+}
+main a:not(.deck-cell):not(.guild-cell):not(.fine-cell):not(.xl-callout):not(.finding-link):not(.chart-entity-link):not(.heat-label):hover {
+  border-color: var(--accent);
+  background: #214864;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+@media (max-width: 1100px) {
+  .app-shell { grid-template-columns: 1fr; padding-top: 94px; }
+  .page-sidebar { position: static; max-height: none; }
+  .page-tree { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 16px; }
+  .page-sidebar h2, .tree-actions { grid-column: 1 / -1; }
+  .nav { overflow-x: auto; scrollbar-width: thin; }
+  .topbar { padding-inline: 10px; }
+}
+
+.variant-cards { grid-template-columns: 1fr; }
+
+@media (max-width: 700px) {
+  html { scroll-padding-top: 76px; }
+  .topbar { min-height: 56px; }
+  .app-shell { padding: 72px 12px 24px; gap: 12px; }
+  .page-sidebar { max-height: 260px; overflow: auto; }
+  .nav-cluster > span { display: none; }
+  .nav a { min-height: 34px; padding: 6px 8px; font-size: 10px; }
+  .panel, .section-body { padding: 12px; }
+  .report-section > summary { padding: 11px 12px; font-size: 15px; }
+  .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chart-row { grid-template-columns: minmax(90px, 1fr) 2fr 58px; }
+  .section-fullscreen .button-label { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+}
+
+@media print {
+  .topbar, .page-sidebar, .skip-link, .toolbar { display: none !important; }
+  .app-shell { display: block; padding: 0; }
+  .panel { display: block !important; }
+  .report-section:not([open]) > .section-body { display: block; }
+  body { background: #fff; color: #111; }
+}
+</style><script>/* Shared report interactions and dependency-free chart primitives. Inlined for file:// use. */
+(() => {
+  const esc = value => String(value).replace(/[&<>"']/g, char => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[char]);
+  const number = value => Number(value).toLocaleString(undefined, {maximumFractionDigits: 2});
+  const label = row => row.label || row.element || '';
+  const paint = row => row.background || row.color || '#718096';
+
+  function barRows(rows) {
+    const max = Math.max(1, ...rows.map(row => Math.abs(row.value)));
+    return rows.map(row => `<div class="chart-row"><span>${esc(label(row))}</span>` +
+      `<div class="track"><div class="fill ${row.shadow ? 'shadow-surface' : ''}" ` +
+      `style="width:${100 * Math.abs(row.value) / max}%;background:${paint(row)}"></div></div>` +
+      `<b>${number(row.value)}</b></div>`).join('');
+  }
+
+  function metricTiles(rows) {
+    return `<div class="metric-tiles">${rows.map(row => `<div class="metric-tile" ` +
+      `style="--metric-color:${paint(row)}"><span>${esc(label(row))}</span><b>${number(row.value)}</b></div>`
+    ).join('')}</div>`;
+  }
+
+  function intervalPlot(rows) {
+    const values = rows.flatMap(row => [row.value, ...(row.ci || [])]).filter(Number.isFinite);
+    const low = Math.max(0, Math.floor((Math.min(50, ...values) - 3) / 5) * 5);
+    const high = Math.min(100, Math.ceil((Math.max(50, ...values) + 3) / 5) * 5);
+    const span = Math.max(1, high - low);
+    const position = value => Math.max(0, Math.min(100, 100 * (value - low) / span));
+    return `<div class="interval-chart" style="--neutral:${position(50)}%">` +
+      rows.map(row => {
+        const ci = row.ci || [row.value, row.value];
+        const name = row.page ? `<a class="chart-entity-link ${row.shadow ? 'shadow-surface' : ''}" href="${esc(row.page)}" ` +
+          `style="background:linear-gradient(#0005,#0005),${paint(row)}">${esc(label(row))}</a>` : esc(label(row));
+        return `<div class="interval-row"><span>${name}</span><div class="interval-track">` +
+          `<i class="interval-whisker" style="left:${position(ci[0])}%;width:${Math.max(.4, position(ci[1]) - position(ci[0]))}%;background:${paint(row)}"></i>` +
+          `<i class="interval-dot ${row.shadow ? 'shadow-surface' : ''}" style="left:${position(row.value)}%;background:${paint(row)}"></i>` +
+          `</div><b>${number(row.value)}%</b></div>`;
+      }).join('') + `<div class="interval-axis"><span>${low}%</span><span>50% neutral</span><span>${high}%</span></div></div>`;
+  }
+
+  function linePlot(rows) {
+    const width = 640, height = 220, padX = 34, padTop = 18, padBottom = 42;
+    const values = rows.map(row => Number(row.value));
+    const dataMin = Math.min(...values), dataMax = Math.max(...values);
+    const padding = Math.max(.1, (dataMax - dataMin) * .1);
+    const min = Math.max(0, dataMin - padding), max = dataMax + padding, range = max - min || 1;
+    const x = index => padX + index * (width - 2 * padX) / Math.max(1, rows.length - 1);
+    const y = value => padTop + (max - value) * (height - padTop - padBottom) / range;
+    const points = rows.map((row, index) => `${x(index)},${y(row.value)}`).join(' ');
+    const color = paint(rows[0]);
+    return `<div class="line-chart"><svg viewBox="0 0 ${width} ${height}" aria-hidden="true" preserveAspectRatio="none">` +
+      `<line class="line-axis" x1="${padX}" y1="${height-padBottom}" x2="${width-padX}" y2="${height-padBottom}"></line>` +
+      `<polyline class="line-series" points="${points}" style="stroke:${color}"></polyline>` +
+      rows.map((row, index) => `<circle cx="${x(index)}" cy="${y(row.value)}" r="4" style="fill:${paint(row)}"></circle>`).join('') +
+      `</svg><div class="line-labels">${rows.map(row => `<span><b>${esc(label(row))}</b><small>${number(row.value)}</small></span>`).join('')}</div></div>`;
+  }
+
+  function heatmap(rows) {
+    const columns = [...new Set(rows.map(row => row.column))];
+    const groups = [...new Set(rows.map(row => row.row))];
+    const lookup = new Map(rows.map(row => [`${row.row}\u0000${row.column}`, row]));
+    const columnPages = new Map(rows.map(row => [row.column, row.columnPage]));
+    const groupPages = new Map(rows.map(row => [row.row, row.rowPage]));
+    const heading = (name, page) => page ? `<a class="heat-label" href="${esc(page)}">${esc(name)}</a>` : esc(name);
+    const cell = row => {
+      if (!row) return '<span class="heat-cell heat-empty">—</span>';
+      const distance = Math.min(1, Math.abs(row.value - 50) / 25);
+      const hue = row.value >= 50 ? 151 : 357;
+      const bg = `hsl(${hue} ${45 + 35 * distance}% ${18 + 25 * distance}%)`;
+      return `<span class="heat-cell" style="background:${bg}" title="${esc(row.row)} vs ${esc(row.column)}: ${number(row.value)}%">${number(row.value)}%</span>`;
+    };
+    return `<div class="heatmap-scroll"><div class="heatmap" style="--heat-cols:${columns.length}">` +
+      `<span></span>${columns.map(name => `<b>${heading(name, columnPages.get(name))}</b>`).join('')}` +
+      groups.map(group => `<b>${heading(group, groupPages.get(group))}</b>${columns.map(column => cell(lookup.get(`${group}\u0000${column}`))).join('')}`).join('') +
+      `</div></div><p class="chart-note">Green is above 50%; red is below 50%. Every cell includes its numeric value, so color is not the sole encoding.</p>`;
+  }
+
+  function renderChart(chart) {
+    const rows = (chart.rows || []).filter(row => Number.isFinite(Number(row.value)));
+    if (!rows.length) return '';
+    const total = rows.reduce((sum, row) => sum + Math.abs(row.value), 0) || 1;
+    const max = Math.max(1, ...rows.map(row => Math.abs(row.value)));
+    const description = rows.map(row => `${label(row)} ${number(row.value)}`).join(', ');
+    const legend = `<div class="chart-legend">${rows.map(row => `<span><i aria-hidden="true" ` +
+      `style="background:${paint(row)}"></i>${esc(label(row))} · ${number(row.value)}</span>`).join('')}</div>`;
+    let body;
+    if (chart.type === 'interval') body = intervalPlot(rows);
+    else if (chart.type === 'line') body = linePlot(rows);
+    else if (chart.type === 'metric') body = metricTiles(rows);
+    else if (chart.type === 'heatmap') body = heatmap(rows);
+    else if (chart.type === 'donut' && rows.length > 1) {
+      let at = 0;
+      const stops = rows.map(row => { const start = at; at += 100 * Math.abs(row.value) / total; return `${paint(row)} ${start}% ${at}%`; }).join(',');
+      body = `<div class="donut-wrap"><div class="donut" aria-hidden="true" style="background:conic-gradient(${stops})"></div>${legend}</div>`;
+    } else if (chart.type === 'histogram') {
+      body = `<div class="histogram" aria-hidden="true">${rows.map(row => `<div class="hist-col"><i ` +
+        `style="height:${150 * Math.abs(row.value) / max}px;background:${paint(row)}"></i><small>${esc(label(row))}</small></div>`).join('')}</div>`;
+    } else if (chart.type === 'stacked' && rows.length > 1) {
+      body = `<div class="stacked" aria-hidden="true">${rows.map(row => `<i title="${esc(label(row))}: ${row.value}" ` +
+        `style="width:${100 * Math.abs(row.value) / total}%;background:${paint(row)}"></i>`).join('')}</div>${legend}`;
+    } else body = barRows(rows);
+    return `<div class="chart-block" role="img" aria-label="${esc(`${chart.title}: ${description}`)}"><h4>${esc(chart.title)}</h4>${body}` +
+      `<span class="visually-hidden">${esc(description)}</span></div>`;
+  }
+
+  function enhanceFullscreen(root = document) {
+    root.querySelectorAll('main details').forEach(section => {
+      const summary = section.querySelector(':scope > summary');
+      if (!summary || summary.querySelector('.section-fullscreen')) return;
+      section.classList.add('fullscreen-capable');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'section-fullscreen';
+      button.setAttribute('aria-label', 'Focus this section fullscreen');
+      button.title = 'Focus this section fullscreen';
+      button.innerHTML = '<span aria-hidden="true">⛶</span><span class="button-label">Fullscreen</span>';
+      button.addEventListener('click', async event => {
+        event.preventDefault();
+        event.stopPropagation();
+        section.open = true;
+        try {
+          if (document.fullscreenElement === section) await document.exitFullscreen();
+          else if (section.requestFullscreen) await section.requestFullscreen();
+        } catch (error) {
+          console.warn('Fullscreen request was unavailable', error);
+        }
+      });
+      summary.append(button);
+    });
+  }
+
+  document.addEventListener('fullscreenchange', () => {
+    document.querySelectorAll('.section-fullscreen').forEach(button => {
+      const active = document.fullscreenElement === button.closest('details');
+      button.setAttribute('aria-pressed', String(active));
+      button.title = active ? 'Exit fullscreen' : 'Focus this section fullscreen';
+      button.querySelector('.button-label').textContent = active ? 'Exit' : 'Fullscreen';
+    });
+  });
+
+  window.ReportUI = {renderChart, enhanceFullscreen};
+  addEventListener('DOMContentLoaded', () => enhanceFullscreen());
+})();
+</script></head><body><a class="skip-link" href="#report-main">Skip to deck report</a><header class="topbar"><nav class="nav" aria-label="Report views"><div class="nav-cluster standard"><span>Standard</span><a data-scope="standard" href="../index.html#overview">Overview</a><a data-scope="standard" href="../index.html#guilds">Guilds</a><a data-scope="standard" href="../index.html#decks">Decks</a><a data-scope="standard" href="../index.html#matchups">Matchups</a><a data-scope="standard" href="../index.html#details">Statistics</a></div><div class="nav-cluster xl"><span>XL</span><a data-scope="xl" href="../index.html#xl">Overview</a><a data-scope="xl" href="../index.html#xl-guilds">Guilds</a><a data-scope="xl" href="../index.html#xl-decks">Decks</a><a data-scope="xl" href="../index.html#xl-matchups">Matchups</a><a data-scope="xl" href="../index.html#xl-statistics">Statistics</a></div><div class="nav-cluster local"><a data-scope="local" href="#cards-section">Cards</a><a data-scope="local" href="#statistics">Page statistics</a></div></nav></header><div class="app-shell"><aside class="page-sidebar"><h2>On this deck page</h2><nav id="page-tree" class="page-tree" aria-label="On this deck page"></nav></aside><main class="wrap" id="report-main" tabindex="-1"><header id="overview"><h1 id="title"></h1><p id="guild" class="muted"></p></header><div id="kpis" class="kpis"></div><details class="report-section" id="charts-section" open><summary>Deck profile charts</summary><div class="section-body"><div id="charts" class="charts"></div></div></details><details class="report-section" id="matchups-section" open><summary>Matchup chart</summary><div class="section-body"><div id="matchups"></div></div></details><details class="card-details report-section" id="cards-section" open><summary>Card detail grid</summary><div class="section-body"><p class="muted">Card art and base statistics are shown directly in each cell.</p><div id="filters" class="filters"></div><div id="cards" class="card-grid"></div></div></details><details class="report-section" id="statistics" open><summary>Verbose analyzed statistics</summary><div class="section-body"><p class="muted">Each analyzed group pairs its complete text-and-table representation with the chart best suited to that data. Both columns share the page scroll.</p><div id="stat-list" class="stats-list"></div></div></details></main></div><span id="deck-counts" hidden data-deck="pack-revenge" data-roster-cards="40" data-matchups="18"></span><script id="deck-data" type="application/json">{"slug":"pack-revenge","deck":{"name":"EXOTIC - Pack Revenge","file":"trashfighters_feral_pack","roster":[{"id":"tf_beast_herder_arty","name":"Beast Herder Arty","rarity":"RARE","cls":"ICON","guild":"Trashfighters","subclass":"Beast","hp":6,"atk":2,"def":2,"speed":1,"keywords":["BEAST_BANE"],"abilities":[{"slot":"ATTACK","name":"Adrenaline","desc":"","keyword":"","damage_modifier":0,"shield_modifier":0,"speed_modifier":2,"health_modifier":0,"element":5},{"slot":"DEFENSE","name":"Hide Armor","desc":"","keyword":"","damage_modifier":0,"shield_modifier":2,"speed_modifier":0,"health_modifier":0,"element":5},{"slot":"PASSIVE","name":"Beast Whisperer","desc":"Deal 50% more damage to Beasts","keyword":"BEAST_BANE","damage_modifier":0,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":5}],"count":1,"decks_using":2,"unique":false,"rarity_color":"#a38a00","art":"../../../../assets/card_art/s25/tf_beast_herder_arty.png","rules_text":"+2 SPD\n+2 SHD\nDeal 50% more damage to Beasts \u00b7 Beast Bane"},{"id":"tf_chef_ironhide","name":"Chef Ironhide","rarity":"EXOTIC","cls":"ICON","guild":"Trashfighters","subclass":"Beast","hp":6,"atk":1,"def":1,"speed":1,"keywords":["COMPANION"],"abilities":[{"slot":"ATTACK","name":"Chef's Kiss","desc":"","keyword":"","damage_modifier":3,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":3},{"slot":"DEFENSE","name":"Iron Armor","desc":"","keyword":"","damage_modifier":0,"shield_modifier":3,"speed_modifier":0,"health_modifier":0,"element":5},{"slot":"PASSIVE","name":"Companion","desc":"+3 DMG with Recycler Angie","keyword":"COMPANION","damage_modifier":0,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":5}],"count":1,"decks_using":2,"unique":false,"rarity_color":"#631ea3","art":"../../../../assets/card_art/s25/tf_chef_ironhide.png","rules_text":"+3 DMG\n+3 SHD\n+3 DMG with Recycler Angie \u00b7 Companion"},{"id":"tf_recycler_angie","name":"Recycler Angie","rarity":"EXOTIC","cls":"ICON","guild":"Trashfighters","subclass":"Recycler","hp":6,"atk":1,"def":1,"speed":1,"keywords":["MOMENTUM","PIP_MELEE","RECYCLE"],"abilities":[{"slot":"ATTACK","name":"Mow Em Down","desc":"MOMENTUM","keyword":"MOMENTUM","damage_modifier":3,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":5},{"slot":"DEFENSE","name":"Flamedancer","desc":"Melee attackers burn x1","keyword":"PIP_MELEE","damage_modifier":0,"shield_modifier":3,"speed_modifier":0,"health_modifier":0,"element":0},{"slot":"PASSIVE","name":"Recycle","desc":"Spend a turn to recycle graveyard gear","keyword":"RECYCLE","damage_modifier":0,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":5}],"count":1,"decks_using":2,"unique":false,"rarity_color":"#631ea3","art":"../../../../assets/card_art/s25/tf_recycler_angie.png","rules_text":"MOMENTUM\nMelee attackers burn x1 \u00b7 Pip Melee\nSpend a turn to recycle graveyard gear \u00b7 Recycle"},{"id":"tf_recycler_crow","name":"Recycler Crow","rarity":"RARE","cls":"ICON","guild":"Trashfighters","subclass":"Recycler","hp":6,"atk":1,"def":2,"speed":1,"keywords":["PIP_MELEE","RECYCLE","STUN"],"abilities":[{"slot":"ATTACK","name":"Zweihander","desc":"","keyword":"STUN","damage_modifier":3,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":5},{"slot":"DEFENSE","name":"Spike Shield","desc":"Melee attackers poisoned x1","keyword":"PIP_MELEE","damage_modifier":0,"shield_modifier":2,"speed_modifier":0,"health_modifier":0,"element":3},{"slot":"PASSIVE","name":"Recycle","desc":"Spend a turn to recycle graveyard gear","keyword":"RECYCLE","damage_modifier":0,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":5}],"count":1,"decks_using":1,"unique":true,"rarity_color":"#a38a00","art":"../../../../assets/card_art/s25/tf_recycler_crow.png","rules_text":"+3 DMG \u00b7 Stun\nMelee attackers poisoned x1 \u00b7 Pip Melee\nSpend a turn to recycle graveyard gear \u00b7 Recycle"},{"id":"tf_wild_beast_crispy","name":"Wild Beast Crispy","rarity":"RARE","cls":"ICON","guild":"Trashfighters","subclass":"Beast","hp":7,"atk":1,"def":1,"speed":1,"keywords":["BLOODLUST","LIFESTEAL","PIP_MELEE"],"abilities":[{"slot":"ATTACK","name":"Blood Bite","desc":"+1 HP on successful attacks","keyword":"LIFESTEAL","damage_modifier":3,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":7},{"slot":"DEFENSE","name":"Jagged Armor","desc":"Melee attackers poisoned x1","keyword":"PIP_MELEE","damage_modifier":0,"shield_modifier":2,"speed_modifier":0,"health_modifier":0,"element":3},{"slot":"PASSIVE","name":"Bloodlust","desc":"+1 DMG per kill","keyword":"BLOODLUST","damage_modifier":0,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":5}],"count":1,"decks_using":1,"unique":true,"rarity_color":"#a38a00","art":"../../../../assets/card_art/s25/tf_wild_beast_crispy.png","rules_text":"+1 HP on successful attacks \u00b7 Lifesteal\nMelee attackers poisoned x1 \u00b7 Pip Melee\n+1 DMG per kill \u00b7 Bloodlust"},{"id":"tf_mama_trash_cat","name":"Mama Trash Cat","rarity":"ODD","cls":"MINION","guild":"Trashfighters","subclass":"Beast","hp":4,"atk":2,"def":0,"speed":1,"keywords":["FERAL_VENGEANCE","RECYCLE"],"abilities":[{"slot":"ATTACK","name":"Frenzy","desc":"","keyword":"","damage_modifier":0,"shield_modifier":0,"speed_modifier":1,"health_modifier":0,"element":5},{"slot":"DEFENSE","name":"Scavenger","desc":"Spend a turn to recycle graveyard gear","keyword":"RECYCLE","damage_modifier":0,"shield_modifier":2,"speed_modifier":0,"health_modifier":0,"element":5},{"slot":"PASSIVE","name":"Feral Vengeance","desc":"+1 SPD next turn per ally slain","keyword":"FERAL_VENGEANCE","damage_modifier":0,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":5}],"count":10,"decks_using":1,"unique":true,"rarity_color":"#7a7a7a","art":"../../../../assets/card_art/s25/tf_mama_trash_cat.png","rules_text":"+1 SPD\nSpend a turn to recycle graveyard gear \u00b7 Recycle\n+1 SPD next turn per ally slain \u00b7 Feral Vengeance"},{"id":"tf_rotborn_possum","name":"Rotborn Possum","rarity":"COMMON","cls":"MINION","guild":"Trashfighters","subclass":"Beast","hp":2,"atk":1,"def":0,"speed":1,"keywords":["DODGE","ROTBORN"],"abilities":[{"slot":"ATTACK","name":"Bite","desc":"","keyword":"","damage_modifier":2,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":3},{"slot":"DEFENSE","name":"Play Dead","desc":"","keyword":"DODGE","damage_modifier":0,"shield_modifier":2,"speed_modifier":0,"health_modifier":0,"element":5},{"slot":"PASSIVE","name":"Rotborn","desc":"Immune to poison \u2014 heals from it instead","keyword":"ROTBORN","damage_modifier":0,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":5}],"count":10,"decks_using":1,"unique":true,"rarity_color":"#835220","art":"../../../../assets/card_art/s25/tf_rotborn_possum.png","rules_text":"+2 DMG\n+2 SHD \u00b7 Dodge\nImmune to poison \u2014 heals from it instead \u00b7 Rotborn"},{"id":"tf_stamina_potion","name":"Stamina Potion","rarity":"COMMON","cls":"GEAR","guild":"Trashfighters","subclass":"Potion","hp":0,"atk":0,"def":0,"speed":1,"keywords":[],"abilities":[{"slot":"ATTACK","name":"Basic Attack","desc":"A standard attack.","keyword":"","damage_modifier":2,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":0},{"slot":"GEAR","name":"PotionStamina","desc":"","keyword":"","damage_modifier":0,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":5}],"count":3,"decks_using":3,"unique":false,"rarity_color":"#835220","art":"../../../../assets/card_art/s25/tf_stamina_potion.png","rules_text":"+1 SPD"},{"id":"tf_jagged_armor","name":"Jagged Armor","rarity":"ODD","cls":"GEAR","guild":"Trashfighters","subclass":"Armor","hp":0,"atk":0,"def":1,"speed":0,"keywords":[],"abilities":[{"slot":"ATTACK","name":"Basic Attack","desc":"A standard attack.","keyword":"","damage_modifier":2,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":0},{"slot":"GEAR","name":"ArmorJagged","desc":"melee attackers poisoned x1","keyword":"","damage_modifier":0,"shield_modifier":1,"speed_modifier":0,"health_modifier":0,"element":3}],"count":2,"decks_using":2,"unique":false,"rarity_color":"#7a7a7a","art":"../../../../assets/card_art/s25/tf_jagged_armor.png","rules_text":"+1 SHD\nmelee attackers poisoned x1"},{"id":"tf_fury_amulet","name":"Fury Amulet","rarity":"EXOTIC","cls":"GEAR","guild":"Trashfighters","subclass":"Amulet","hp":0,"atk":0,"def":0,"speed":1,"keywords":[],"abilities":[{"slot":"ATTACK","name":"Basic Attack","desc":"A standard attack.","keyword":"","damage_modifier":2,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":0},{"slot":"GEAR","name":"AmuletFury","desc":"","keyword":"","damage_modifier":0,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":5}],"count":1,"decks_using":3,"unique":false,"rarity_color":"#631ea3","art":"../../../../assets/card_art/s25/tf_fury_amulet.png","rules_text":"+1 SPD"},{"id":"tf_rusty_axes","name":"Rusty Axes","rarity":"ODD","cls":"GEAR","guild":"Trashfighters","subclass":"Weapon","hp":0,"atk":1,"def":0,"speed":0,"keywords":["POISON_BLADES"],"abilities":[{"slot":"ATTACK","name":"Basic Attack","desc":"A standard attack.","keyword":"","damage_modifier":1,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":5},{"slot":"GEAR","name":"AxesRusty","desc":"Attacks now MELEE, PHYSICAL\n100% chance to poison","keyword":"POISON_BLADES","damage_modifier":1,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":5}],"count":1,"decks_using":2,"unique":false,"rarity_color":"#7a7a7a","art":"../../../../assets/card_art/s25/tf_rusty_axes.png","rules_text":"+1 DMG\nAttacks now MELEE, PHYSICAL\n100% chance to poison \u00b7 Poison Blades"},{"id":"tf_special_horn_of_fury","name":"Horn of Fury","rarity":"ODD","cls":"SPECIAL","guild":"Trashfighters","subclass":"Scroll","hp":0,"atk":0,"def":0,"speed":0,"keywords":[],"abilities":[{"slot":"SPECIAL","name":"","desc":"+1 SPD to all allies for 2 turns","keyword":"","damage_modifier":0,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":5}],"count":3,"decks_using":3,"unique":false,"rarity_color":"#7a7a7a","art":"../../../../assets/card_art/s25/tf_special_horn_of_fury.png","rules_text":"+1 SPD to all allies for 2 turns"},{"id":"tf_special_noxmist","name":"Noxmist","rarity":"ODD","cls":"SPECIAL","guild":"Trashfighters","subclass":"Scroll","hp":0,"atk":0,"def":0,"speed":0,"keywords":[],"abilities":[{"slot":"SPECIAL","name":"","desc":"1 POISON DMG to all enemies. 2 poison.","keyword":"","damage_modifier":0,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":3}],"count":2,"decks_using":2,"unique":false,"rarity_color":"#7a7a7a","art":"../../../../assets/card_art/s25/tf_special_noxmist.png","rules_text":"1 POISON DMG to all enemies. 2 poison."},{"id":"tf_special_feral_rage","name":"Feral Rage","rarity":"RARE","cls":"SPECIAL","guild":"Trashfighters","subclass":"Scroll","hp":0,"atk":0,"def":0,"speed":0,"keywords":[],"abilities":[{"slot":"SPECIAL","name":"","desc":"+2 SPD to all allies for 1 turn","keyword":"","damage_modifier":0,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":5}],"count":1,"decks_using":2,"unique":false,"rarity_color":"#a38a00","art":"../../../../assets/card_art/s25/tf_special_feral_rage.png","rules_text":"+2 SPD to all allies for 1 turn"},{"id":"tf_special_forest_stampede","name":"Forest Stampede","rarity":"ODD","cls":"SPECIAL","guild":"Trashfighters","subclass":"Scroll","hp":0,"atk":0,"def":0,"speed":0,"keywords":[],"abilities":[{"slot":"SPECIAL","name":"","desc":"3 DMG to all enemies, +1 per 4 living allies","keyword":"","damage_modifier":0,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":5}],"count":1,"decks_using":3,"unique":false,"rarity_color":"#7a7a7a","art":"../../../../assets/card_art/s25/tf_special_forest_stampede.png","rules_text":"3 DMG to all enemies, +1 per 4 living allies"},{"id":"tf_special_natures_mending","name":"Nature's Mending","rarity":"EXOTIC","cls":"SPECIAL","guild":"Trashfighters","subclass":"Scroll","hp":0,"atk":0,"def":0,"speed":0,"keywords":[],"abilities":[{"slot":"SPECIAL","name":"","desc":"Fully heal all allies and clear all poison","keyword":"","damage_modifier":0,"shield_modifier":0,"speed_modifier":0,"health_modifier":0,"element":6}],"count":1,"decks_using":2,"unique":false,"rarity_color":"#631ea3","art":"../../../../assets/card_art/s25/tf_special_natures_mending.png","rules_text":"Fully heal all allies and clear all poison"}],"unique_cards":["Mama Trash Cat","Recycler Crow","Rotborn Possum","Wild Beast Crispy"],"size":40,"by_class":{"ICON":5,"MINION":20,"GEAR":7,"SPECIAL":8},"by_rarity":{"RARE":4,"EXOTIC":4,"ODD":19,"COMMON":13},"win":30.4,"games":13557,"ci":[29.6,31.2],"mirror":51.2,"mean_turns":21.1,"best":["EXOTIC - Arcane Academy",54.0],"worst":["EXOTIC - Squatch's Bonehunters",3.3],"guild":"Trashfighters","color":"#66dd66","background":"#66dd66","shadow":false,"contrast":"#10151d","slug":"pack-revenge","page":"decks/pack-revenge.html","guild_page":"guilds/trashfighters.html","guild_links":[{"name":"Trashfighters","page":"guilds/trashfighters.html","color":"#66dd66","background":"#66dd66","contrast":"#10151d","shadow":false}]},"static":{"attack_types":{"histogram":{"0":25},"melee_share":1.0,"physical_share":0.52},"card_count":40,"composition":{"gear":7,"icons":5,"minions":20,"specials":8},"copy_histogram":{"1":10,"10":2,"2":2,"3":2},"deck_name":"EXOTIC - Pack Revenge","defense_profile":{"antidote_bodies":0,"immune_bodies":{"0":0,"1":0,"2":0,"3":10,"4":0,"5":0,"6":25,"7":0,"8":0,"9":0},"mean_dodge":0.08,"resist_all_bodies":0,"resist_element_coverage":{},"resist_melee_bodies":0,"resist_ranged_bodies":0,"resist_undead_bodies":0,"survival_vs_melee":{"0":1.0,"1":1.0,"2":1.0,"3":0.6,"4":1.0,"5":1.0,"6":0.0,"7":1.0,"8":1.0,"9":1.0},"survival_vs_ranged":{"0":1.0,"1":1.0,"2":1.0,"3":0.6,"4":1.0,"5":1.0,"6":0.0,"7":1.0,"8":1.0,"9":1.0}},"elements":{"attack_histogram":{"3":11,"5":13,"7":1},"defense_histogram":{"0":1,"3":2,"5":22},"expected_stacks_per_hit":{"3":6.5,"7":1.5},"special_histogram":{"3":2,"5":5,"6":1},"total_stack_pressure":8.0},"exposure":{"heal_element_attackers":0,"poison_element_attackers":11,"undead_bodies":0},"faction":2,"faction_name":"Trashfighters","file":"trashfighters_feral_pack.tres","gear_package":{"by_subclass":{"amulet":1,"armor":2,"potion":3,"weapon":1},"count":7,"element_granting":{"3":2},"potions":3,"stat_totals":{"attack":1,"defense":2,"hp":0,"speed":4}},"hit_size":{"max":4,"mean":2.72,"median":3.0,"min":2,"two_resist_retention":0.393333333333333},"keyword_tech":{"auras":{"COMPANION":1},"defensive":{"DODGE":10,"PIP_MELEE":3},"hp_scalers":{},"offensive":{"BEAST_BANE":1,"BLOODLUST":1,"FERAL_VENGEANCE":10,"LIFESTEAL":1,"MOMENTUM":1,"POISON_BLADES":1,"STUN":1},"sustain":{"ROTBORN":10}},"keyword_tech_totals":{"auras":1,"defensive":13,"hp_scalers":0,"offensive":16,"sustain":10},"keywords":{"BEAST_BANE":1,"BLOODLUST":1,"COMPANION":1,"DODGE":10,"FERAL_VENGEANCE":10,"LIFESTEAL":1,"MOMENTUM":1,"PIP_MELEE":3,"POISON_BLADES":1,"RECYCLE":12,"ROTBORN":10,"STUN":1},"legality":{"builder_errors":[],"errors":[],"valid":true},"living_vector":{"living":25,"mech":0,"undead":0,"undead_share":0.0},"missing_card_ids":[],"offense_profile":{"damage_by_element":{"3":34.0,"5":30.0,"7":4.0},"damage_share_by_element":{"3":0.5,"5":0.441176470588235,"7":0.0588235294117647},"melee_damage_share":1.0,"total_damage":68},"rarity_mix":{"common":13,"exotic":4,"odd":19,"rare":4},"resolved_count":40,"specials_package":{"authored_damage_modifier_total":0,"by_target_type":{"2":3,"3":5},"count":8,"heal_specials":1,"splash_specials":0},"stats_all":{"attack_mean":1.44,"attack_total":36,"count":25,"damage_per_phase":92,"defense_mean":0.28,"defense_total":7,"eff_damage_mean":2.72,"eff_damage_total":68,"eff_shield_mean":2.36,"eff_shield_total":59,"eff_speed_mean":1.48,"eff_speed_total":37,"hp_mean":3.64,"hp_total":91,"speed_mean":1.0,"speed_total":25},"stats_icons":{"attack_mean":1.2,"attack_total":6,"count":5,"damage_per_phase":22,"defense_mean":1.4,"defense_total":7,"eff_damage_mean":3.6,"eff_damage_total":18,"eff_shield_mean":3.8,"eff_shield_total":19,"eff_speed_mean":1.4,"eff_speed_total":7,"hp_mean":6.2,"hp_total":31,"speed_mean":1.0,"speed_total":5},"stats_minions":{"attack_mean":1.5,"attack_total":30,"count":20,"damage_per_phase":70,"defense_mean":0.0,"defense_total":0,"eff_damage_mean":2.5,"eff_damage_total":50,"eff_shield_mean":2.0,"eff_shield_total":40,"eff_speed_mean":1.5,"eff_speed_total":30,"hp_mean":3.0,"hp_total":60,"speed_mean":1.0,"speed_total":20},"tempo":{"bodies_per_turn":1.66666666666667,"cost_histogram":{"1":10,"2":10,"3":5},"deck_spawn_cost":57,"deck_turns_to_deploy":19.0,"mean_deck_spawn_cost":1.425,"mean_spawn_cost":1.8,"mean_support_spawn_cost":0.8,"support_cost_histogram":{"0":3,"1":12},"support_cost_share":0.210526315789474,"support_spawn_cost":12,"total_spawn_cost":45,"turns_to_deploy":15.0},"unique_cards":16},"simulation":{"ally_resurrected_by_class":{},"ally_resurrected_by_rarity":{},"ally_slain_by_class":{"0":9890.0,"1":55193.0},"ally_slain_by_rarity":{"0":27981.0,"1":27212.0,"2":5999.0,"3":3891.0},"dodges_enemy":6271.0,"dodges_self":8421.0,"elements_inflicted":{"0":2471.0,"3":28044.0,"7":3883.0,"9":29.0,"1":4.0},"elements_taken":{"0":20272.0,"8":4325.0,"2":7433.0,"3":9883.0,"9":7207.0,"7":5821.0,"1":7531.0},"enemy_resurrected_by_class":{"0":200.0,"1":3666.0},"enemy_resurrected_by_rarity":{"0":3107.0,"1":559.0,"2":121.0,"3":79.0},"enemy_slain_by_class":{"0":6069.0,"1":40105.0},"enemy_slain_by_rarity":{"0":21703.0,"1":18402.0,"2":2868.0,"3":3201.0},"gear_destroyed_enemy":11439.0,"gear_destroyed_self":8737.0,"gear_equipped_by_subclass":{},"opponent_creatures_spawned":84945.0,"opponent_damage_by_element":{"0":47379.0,"4":20506.0,"5":109849.0,"8":22912.0,"2":12873.0,"3":10323.0,"9":33743.0,"1":15267.0,"7":24280.0},"opponent_damage_dealt":297132.0,"opponent_keyword_fires":{"BURN_ON_HIT":993.0,"DODGE":6271.0,"MENDING":497.0,"PIP_MELEE":20208.0,"RESIST":26385.0,"SPLASH":1553.0,"STUN":1208.0,"TAUNT_ON_HIT":147.0,"MOMENTUM":1273.0,"PARRY":7850.0,"REGENERATE_ADJACENT":444.0,"DOUBLE_HEALING":1470.0,"FIRE_IMMUNE":5.0,"REGENERATE":4439.0,"RESIST_RANGED":42.0,"SANGUINE_BLADES":461.0,"SHIELD_BREAK":609.0,"BOUNTY_HUNTER":584.0,"RECOIL":811.0,"REPAIR":16.0,"RESIST_BEAST":291.0,"SP_GAIN":633.0,"DUELIST":157.0,"BLOODLUST":1398.0,"DISPEL":188.0,"DOUBLE_ABILITY":51.0,"FERAL_VENGEANCE":1210.0,"PICKPOCKET":23.0,"RAISE_DEAD":2521.0,"RECYCLE":941.0,"ROTBORN":3590.0,"BEAST_BANE":1219.0,"LIFESTEAL":2347.0,"POISON_BLADES":3491.0,"SP_DRAIN":1745.0,"HEAL_ON_KILL":1393.0,"TURN_UNDEAD":2061.0,"OVERSHIELD_ON_DEATH":11972.0,"OVERHEAL_PER_TURN":3266.0,"STUN_MELEE":171.0,"DISABLE_GEAR":39.0,"MAX_HEAL":5.0,"OVERHEAL_PER_UNSPENT_TURN":299.0},"opponent_specials_used":23854.0,"player_creatures_spawned":83614.0,"player_damage_by_element":{"0":1517.0,"3":100425.0,"5":155885.0,"7":20454.0,"1":43.0,"9":11.0},"player_damage_dealt":278335.0,"player_damage_resisted":556.0,"player_healing":1829.0,"player_keyword_fires":{"BLOODLUST":3200.0,"BURN_ON_HIT":12.0,"DODGE":8421.0,"FERAL_VENGEANCE":22460.0,"LIFESTEAL":5275.0,"MOMENTUM":1600.0,"PIP_MELEE":5312.0,"POISON_BLADES":6381.0,"RECYCLE":4753.0,"STUN":1300.0,"ROTBORN":3730.0,"SANGUINE_BLADES":7.0,"SHIELD_BREAK":29.0,"BEAST_BANE":2126.0,"REGENERATE":5.0},"player_specials_used":22234.0,"steals_enemy":166.0,"steals_self":0.0,"stuns_enemy":1300.0,"stuns_self":6431.0,"total_turns":151503.0},"turn_bands":[],"matchups":[{"id":"15:14","deck":"EXOTIC - Pack Revenge","opponent":"EXOTIC - Squatch's Bonehunters","deck_color":"#66dd66","deck_contrast":"#10151d","opponent_color":"#05070a","opponent_contrast":"#ffffff","deck_background":"#66dd66","opponent_background":"#05070a","deck_shadow":false,"opponent_shadow":true,"opponent_page":"decks/squatch-s-bonehunters.html","win":3.3,"ci":[2.2,4.7],"games":800,"decided":799,"timeouts":1,"mean_turns":18.6,"polarized":true,"mirror":false},{"id":"15:12","deck":"EXOTIC - Pack Revenge","opponent":"EXOTIC - Black Sails","deck_color":"#66dd66","deck_contrast":"#10151d","opponent_color":"#05070a","opponent_contrast":"#ffffff","deck_background":"#66dd66","opponent_background":"#05070a","deck_shadow":false,"opponent_shadow":true,"opponent_page":"decks/black-sails.html","win":9.7,"ci":[7.8,11.9],"games":800,"decided":795,"timeouts":5,"mean_turns":21.0,"polarized":true,"mirror":false},{"id":"15:8","deck":"EXOTIC - Pack Revenge","opponent":"EXOTIC - Legion Bulwark","deck_color":"#66dd66","deck_contrast":"#10151d","opponent_color":"#ff6666","opponent_contrast":"#10151d","deck_background":"#66dd66","opponent_background":"#ff6666","deck_shadow":false,"opponent_shadow":false,"opponent_page":"decks/legion-bulwark.html","win":11.4,"ci":[9.4,13.8],"games":800,"decided":797,"timeouts":3,"mean_turns":20.7,"polarized":true,"mirror":false},{"id":"15:6","deck":"EXOTIC - Pack Revenge","opponent":"EXOTIC - Blades for Hire","deck_color":"#66dd66","deck_contrast":"#10151d","opponent_color":"#ff6666","opponent_contrast":"#10151d","deck_background":"#66dd66","opponent_background":"#ff6666","deck_shadow":false,"opponent_shadow":false,"opponent_page":"decks/blades-for-hire.html","win":13.7,"ci":[11.5,16.2],"games":800,"decided":797,"timeouts":3,"mean_turns":21.2,"polarized":true,"mirror":false},{"id":"15:13","deck":"EXOTIC - Pack Revenge","opponent":"EXOTIC - Shadow Assassins","deck_color":"#66dd66","deck_contrast":"#10151d","opponent_color":"#05070a","opponent_contrast":"#ffffff","deck_background":"#66dd66","opponent_background":"#05070a","deck_shadow":false,"opponent_shadow":true,"opponent_page":"decks/shadow-assassins.html","win":21.9,"ci":[19.2,24.9],"games":800,"decided":799,"timeouts":1,"mean_turns":22.3,"polarized":true,"mirror":false},{"id":"15:5","deck":"EXOTIC - Pack Revenge","opponent":"EXOTIC - Scrumptious Sizzle","deck_color":"#66dd66","deck_contrast":"#10151d","opponent_color":"#ffbb44","opponent_contrast":"#10151d","deck_background":"#66dd66","opponent_background":"#ffbb44","deck_shadow":false,"opponent_shadow":false,"opponent_page":"decks/scrumptious-sizzle.html","win":23.4,"ci":[20.6,26.4],"games":800,"decided":796,"timeouts":4,"mean_turns":21.5,"polarized":true,"mirror":false},{"id":"15:0","deck":"EXOTIC - Pack Revenge","opponent":"EXOTIC - Bardic Flames","deck_color":"#66dd66","deck_contrast":"#10151d","opponent_color":"#bb66ff","opponent_contrast":"#10151d","deck_background":"#66dd66","opponent_background":"#bb66ff","deck_shadow":false,"opponent_shadow":false,"opponent_page":"decks/bardic-flames.html","win":29.1,"ci":[26.0,32.3],"games":800,"decided":798,"timeouts":2,"mean_turns":20.5,"polarized":true,"mirror":false},{"id":"15:1","deck":"EXOTIC - Pack Revenge","opponent":"EXOTIC - Magical Music","deck_color":"#66dd66","deck_contrast":"#10151d","opponent_color":"#bb66ff","opponent_contrast":"#10151d","deck_background":"#66dd66","opponent_background":"#bb66ff","deck_shadow":false,"opponent_shadow":false,"opponent_page":"decks/magical-music.html","win":31.6,"ci":[28.4,34.9],"games":800,"decided":798,"timeouts":2,"mean_turns":21.2,"polarized":true,"mirror":false},{"id":"15:4","deck":"EXOTIC - Pack Revenge","opponent":"EXOTIC - Hearty Chefs","deck_color":"#66dd66","deck_contrast":"#10151d","opponent_color":"#ffbb44","opponent_contrast":"#10151d","deck_background":"#66dd66","opponent_background":"#ffbb44","deck_shadow":false,"opponent_shadow":false,"opponent_page":"decks/hearty-chefs.html","win":32.9,"ci":[29.7,36.2],"games":800,"decided":799,"timeouts":1,"mean_turns":21.5,"polarized":true,"mirror":false},{"id":"15:3","deck":"EXOTIC - Pack Revenge","opponent":"EXOTIC - Forager's Table","deck_color":"#66dd66","deck_contrast":"#10151d","opponent_color":"#ffbb44","opponent_contrast":"#10151d","deck_background":"#66dd66","opponent_background":"#ffbb44","deck_shadow":false,"opponent_shadow":false,"opponent_page":"decks/forager-s-table.html","win":33.0,"ci":[29.8,36.3],"games":800,"decided":800,"timeouts":0,"mean_turns":21.1,"polarized":true,"mirror":false},{"id":"15:7","deck":"EXOTIC - Pack Revenge","opponent":"EXOTIC - Fury of the Empress","deck_color":"#66dd66","deck_contrast":"#10151d","opponent_color":"#ff6666","opponent_contrast":"#10151d","deck_background":"#66dd66","opponent_background":"#ff6666","deck_shadow":false,"opponent_shadow":false,"opponent_page":"decks/fury-of-the-empress.html","win":35.0,"ci":[31.8,38.4],"games":800,"decided":800,"timeouts":0,"mean_turns":19.4,"polarized":true,"mirror":false},{"id":"15:9","deck":"EXOTIC - Pack Revenge","opponent":"EXOTIC - Alchemical Chaos","deck_color":"#66dd66","deck_contrast":"#10151d","opponent_color":"#6688ff","opponent_contrast":"#10151d","deck_background":"#66dd66","opponent_background":"#6688ff","deck_shadow":false,"opponent_shadow":false,"opponent_page":"decks/alchemical-chaos.html","win":40.2,"ci":[36.8,43.7],"games":800,"decided":791,"timeouts":9,"mean_turns":23.8,"polarized":true,"mirror":false},{"id":"15:16","deck":"EXOTIC - Pack Revenge","opponent":"EXOTIC - Trashfighters Fury","deck_color":"#66dd66","deck_contrast":"#10151d","opponent_color":"#66dd66","opponent_contrast":"#10151d","deck_background":"#66dd66","opponent_background":"#66dd66","deck_shadow":false,"opponent_shadow":false,"opponent_page":"decks/trashfighters-fury.html","win":40.8,"ci":[37.4,44.2],"games":800,"decided":799,"timeouts":1,"mean_turns":20.3,"polarized":true,"mirror":false},{"id":"15:2","deck":"EXOTIC - Pack Revenge","opponent":"EXOTIC - Showstoppers","deck_color":"#66dd66","deck_contrast":"#10151d","opponent_color":"#bb66ff","opponent_contrast":"#10151d","deck_background":"#66dd66","opponent_background":"#bb66ff","deck_shadow":false,"opponent_shadow":false,"opponent_page":"decks/showstoppers.html","win":42.4,"ci":[39.0,45.9],"games":800,"decided":799,"timeouts":1,"mean_turns":21.4,"polarized":true,"mirror":false},{"id":"15:17","deck":"EXOTIC - Pack Revenge","opponent":"EXOTIC - Wild Growth","deck_color":"#66dd66","deck_contrast":"#10151d","opponent_color":"#66dd66","opponent_contrast":"#10151d","deck_background":"#66dd66","opponent_background":"#66dd66","deck_shadow":false,"opponent_shadow":false,"opponent_page":"decks/wild-growth.html","win":44.8,"ci":[41.4,48.3],"games":800,"decided":796,"timeouts":4,"mean_turns":19.6,"polarized":true,"mirror":false},{"id":"15:10","deck":"EXOTIC - Pack Revenge","opponent":"EXOTIC - Arcane Academy","deck_color":"#66dd66","deck_contrast":"#10151d","opponent_color":"#6688ff","opponent_contrast":"#10151d","deck_background":"#66dd66","opponent_background":"#6688ff","deck_shadow":false,"opponent_shadow":false,"opponent_page":"decks/arcane-academy.html","win":54.0,"ci":[50.5,57.5],"games":800,"decided":796,"timeouts":4,"mean_turns":22.7,"polarized":true,"mirror":false},{"id":"15:15","deck":"EXOTIC - Pack Revenge","opponent":"EXOTIC - Pack Revenge","deck_color":"#66dd66","deck_contrast":"#10151d","opponent_color":"#66dd66","opponent_contrast":"#10151d","deck_background":"#66dd66","opponent_background":"#66dd66","deck_shadow":false,"opponent_shadow":false,"opponent_page":"decks/pack-revenge.html","win":51.2,"ci":[46.4,56.1],"games":400,"decided":400,"timeouts":0,"mean_turns":19.9,"polarized":false,"mirror":true},{"id":"15:11","deck":"EXOTIC - Pack Revenge","opponent":"EXOTIC - Elemental Storm","deck_color":"#66dd66","deck_contrast":"#10151d","opponent_color":"#6688ff","opponent_contrast":"#10151d","deck_background":"#66dd66","opponent_background":"#6688ff","deck_shadow":false,"opponent_shadow":false,"opponent_page":"decks/elemental-storm.html","win":49.5,"ci":[46.0,53.0],"games":800,"decided":798,"timeouts":2,"mean_turns":22.4,"polarized":false,"mirror":false}],"stat_sections":[{"title":"Core creature statistics","data":{"all cards":{"attack_mean":1.44,"attack_total":36,"count":25,"damage_per_phase":92,"defense_mean":0.28,"defense_total":7,"eff_damage_mean":2.72,"eff_damage_total":68,"eff_shield_mean":2.36,"eff_shield_total":59,"eff_speed_mean":1.48,"eff_speed_total":37,"hp_mean":3.64,"hp_total":91,"speed_mean":1.0,"speed_total":25},"icons":{"attack_mean":1.2,"attack_total":6,"count":5,"damage_per_phase":22,"defense_mean":1.4,"defense_total":7,"eff_damage_mean":3.6,"eff_damage_total":18,"eff_shield_mean":3.8,"eff_shield_total":19,"eff_speed_mean":1.4,"eff_speed_total":7,"hp_mean":6.2,"hp_total":31,"speed_mean":1.0,"speed_total":5},"minions":{"attack_mean":1.5,"attack_total":30,"count":20,"damage_per_phase":70,"defense_mean":0.0,"defense_total":0,"eff_damage_mean":2.5,"eff_damage_total":50,"eff_shield_mean":2.0,"eff_shield_total":40,"eff_speed_mean":1.5,"eff_speed_total":30,"hp_mean":3.0,"hp_total":60,"speed_mean":1.0,"speed_total":20}},"charts":[{"title":"All Cards","type":"metric","rows":[{"label":"Attack Mean","value":1.44,"color":"#cc2222"},{"label":"Attack Total","value":36,"color":"#cc2222"},{"label":"Count","value":25,"color":"#6fe051"},{"label":"Damage Per Phase","value":92,"color":"#cc2222"},{"label":"Defense Mean","value":0.28,"color":"#4488ff"},{"label":"Defense Total","value":7,"color":"#4488ff"},{"label":"Eff Damage Mean","value":2.72,"color":"#cc2222"},{"label":"Eff Damage Total","value":68,"color":"#cc2222"},{"label":"Eff Shield Mean","value":2.36,"color":"#4488ff"},{"label":"Eff Shield Total","value":59,"color":"#4488ff"},{"label":"Eff Speed Mean","value":1.48,"color":"#aa44ff"},{"label":"Eff Speed Total","value":37,"color":"#aa44ff"},{"label":"Hp Mean","value":3.64,"color":"#22cc22"},{"label":"Hp Total","value":91,"color":"#22cc22"},{"label":"Speed Mean","value":1.0,"color":"#aa44ff"},{"label":"Speed Total","value":25,"color":"#aa44ff"}]},{"title":"Icons","type":"metric","rows":[{"label":"Attack Mean","value":1.2,"color":"#cc2222"},{"label":"Attack Total","value":6,"color":"#cc2222"},{"label":"Count","value":5,"color":"#6fe051"},{"label":"Damage Per Phase","value":22,"color":"#cc2222"},{"label":"Defense Mean","value":1.4,"color":"#4488ff"},{"label":"Defense Total","value":7,"color":"#4488ff"},{"label":"Eff Damage Mean","value":3.6,"color":"#cc2222"},{"label":"Eff Damage Total","value":18,"color":"#cc2222"},{"label":"Eff Shield Mean","value":3.8,"color":"#4488ff"},{"label":"Eff Shield Total","value":19,"color":"#4488ff"},{"label":"Eff Speed Mean","value":1.4,"color":"#aa44ff"},{"label":"Eff Speed Total","value":7,"color":"#aa44ff"},{"label":"Hp Mean","value":6.2,"color":"#22cc22"},{"label":"Hp Total","value":31,"color":"#22cc22"},{"label":"Speed Mean","value":1.0,"color":"#aa44ff"},{"label":"Speed Total","value":5,"color":"#aa44ff"}]},{"title":"Minions","type":"metric","rows":[{"label":"Attack Mean","value":1.5,"color":"#cc2222"},{"label":"Attack Total","value":30,"color":"#cc2222"},{"label":"Count","value":20,"color":"#6fe051"},{"label":"Damage Per Phase","value":70,"color":"#cc2222"},{"label":"Eff Damage Mean","value":2.5,"color":"#cc2222"},{"label":"Eff Damage Total","value":50,"color":"#cc2222"},{"label":"Eff Shield Mean","value":2.0,"color":"#4488ff"},{"label":"Eff Shield Total","value":40,"color":"#4488ff"},{"label":"Eff Speed Mean","value":1.5,"color":"#aa44ff"},{"label":"Eff Speed Total","value":30,"color":"#aa44ff"},{"label":"Hp Mean","value":3.0,"color":"#22cc22"},{"label":"Hp Total","value":60,"color":"#22cc22"},{"label":"Speed Mean","value":1.0,"color":"#aa44ff"},{"label":"Speed Total","value":20,"color":"#aa44ff"}]}]},{"title":"Composition and rarity","data":{"composition":{"gear":7,"icons":5,"minions":20,"specials":8},"rarity mix":{"common":13,"exotic":4,"odd":19,"rare":4},"copy histogram":{"1":10,"10":2,"2":2,"3":2}},"charts":[{"title":"Composition","type":"donut","rows":[{"label":"Gear","value":7,"color":"#66dd66"},{"label":"Icons","value":5,"color":"#82e597"},{"label":"Minions","value":20,"color":"#6fe051"},{"label":"Specials","value":8,"color":"#97e5b7"}]},{"title":"Rarity Mix","type":"donut","rows":[{"label":"Common","value":13,"color":"#835220"},{"label":"Exotic","value":4,"color":"#631ea3"},{"label":"Odd","value":19,"color":"#7a7a7a"},{"label":"Rare","value":4,"color":"#a38a00"}]},{"title":"Copy Histogram","type":"histogram","rows":[{"label":"1","value":10,"color":"#66dd66"},{"label":"2","value":2,"color":"#6fe051"},{"label":"3","value":2,"color":"#97e5b7"},{"label":"10","value":2,"color":"#82e597"}]}]},{"title":"Tempo and attack types","data":{"tempo":{"bodies_per_turn":1.66666666666667,"cost_histogram":{"1":10,"2":10,"3":5},"deck_spawn_cost":57,"deck_turns_to_deploy":19.0,"mean_deck_spawn_cost":1.425,"mean_spawn_cost":1.8,"mean_support_spawn_cost":0.8,"support_cost_histogram":{"0":3,"1":12},"support_cost_share":0.210526315789474,"support_spawn_cost":12,"total_spawn_cost":45,"turns_to_deploy":15.0},"attack types":{"histogram":{"0":25},"melee_share":1.0,"physical_share":0.52},"hit size":{"max":4,"mean":2.72,"median":3.0,"min":2,"two_resist_retention":0.393333333333333}},"charts":[{"title":"Tempo","type":"metric","rows":[{"label":"Bodies Per Turn","value":1.66666666666667,"color":"#66dd66"},{"label":"Deck Spawn Cost","value":57,"color":"#82e597"},{"label":"Deck Turns To Deploy","value":19.0,"color":"#6fe051"},{"label":"Mean Deck Spawn Cost","value":1.425,"color":"#97e5b7"},{"label":"Mean Spawn Cost","value":1.8,"color":"#80df3c"},{"label":"Mean Support Spawn Cost","value":0.8,"color":"#73e4be"},{"label":"Support Cost Share","value":0.210526315789474,"color":"#66dd66"},{"label":"Support Spawn Cost","value":12,"color":"#82e597"},{"label":"Total Spawn Cost","value":45,"color":"#6fe051"},{"label":"Turns To Deploy","value":15.0,"color":"#97e5b7"}]},{"title":"Tempo \u00b7 Cost Histogram","type":"histogram","rows":[{"label":"1","value":10,"color":"#66dd66"},{"label":"2","value":10,"color":"#82e597"},{"label":"3","value":5,"color":"#6fe051"}]},{"title":"Tempo \u00b7 Support Cost Histogram","type":"histogram","rows":[{"label":"0","value":3,"color":"#66dd66"},{"label":"1","value":12,"color":"#82e597"}]},{"title":"Attack Types","type":"donut","rows":[{"label":"Melee Share","value":1.0,"color":"#66dd66"},{"label":"Physical Share","value":0.52,"color":"#82e597"}]},{"title":"Attack Types \u00b7 Histogram","type":"histogram","rows":[{"label":"0","value":25,"color":"#66dd66"}]},{"title":"Hit Size","type":"metric","rows":[{"label":"Max","value":4,"color":"#66dd66"},{"label":"Mean","value":2.72,"color":"#82e597"},{"label":"Median","value":3.0,"color":"#6fe051"},{"label":"Min","value":2,"color":"#97e5b7"},{"label":"Two Resist Retention","value":0.393333333333333,"color":"#80df3c"}]}]},{"title":"Offense and elements","data":{"offense profile":{"damage_by_element":{"3":34.0,"5":30.0,"7":4.0},"damage_share_by_element":{"3":0.5,"5":0.441176470588235,"7":0.0588235294117647},"melee_damage_share":1.0,"total_damage":68},"elements":{"attack_histogram":{"3":11,"5":13,"7":1},"defense_histogram":{"0":1,"3":2,"5":22},"expected_stacks_per_hit":{"3":6.5,"7":1.5},"special_histogram":{"3":2,"5":5,"6":1},"total_stack_pressure":8.0}},"charts":[{"title":"Offense Profile","type":"metric","rows":[{"label":"Melee Damage Share","value":1.0,"color":"#cc2222"},{"label":"Total Damage","value":68,"color":"#cc2222"}]},{"title":"Offense Profile \u00b7 Damage By Element","type":"bar","rows":[{"label":"3","value":34.0,"color":"#000000"},{"label":"5","value":30.0,"color":"#947a66"},{"label":"7","value":4.0,"color":"#80001a"}]},{"title":"Offense Profile \u00b7 Damage Share By Element","type":"bar","rows":[{"label":"3","value":0.5,"color":"#000000"},{"label":"5","value":0.441176470588235,"color":"#947a66"},{"label":"7","value":0.0588235294117647,"color":"#80001a"}]},{"title":"Elements","type":"bar","rows":[{"label":"Total Stack Pressure","value":8.0,"color":"#66dd66"}]},{"title":"Elements \u00b7 Attack Histogram","type":"bar","rows":[{"label":"5","value":13,"color":"#947a66"},{"label":"3","value":11,"color":"#000000"},{"label":"7","value":1,"color":"#80001a"}]},{"title":"Elements \u00b7 Defense Histogram","type":"bar","rows":[{"label":"5","value":22,"color":"#947a66"},{"label":"3","value":2,"color":"#000000"},{"label":"0","value":1,"color":"#ff4d00"}]},{"title":"Elements \u00b7 Expected Stacks Per Hit","type":"bar","rows":[{"label":"3","value":6.5,"color":"#000000"},{"label":"7","value":1.5,"color":"#80001a"}]},{"title":"Elements \u00b7 Special Histogram","type":"bar","rows":[{"label":"5","value":5,"color":"#947a66"},{"label":"3","value":2,"color":"#000000"},{"label":"6","value":1,"color":"#4de64d"}]}]},{"title":"Defense and exposure","data":{"defense profile":{"antidote_bodies":0,"immune_bodies":{"0":0,"1":0,"2":0,"3":10,"4":0,"5":0,"6":25,"7":0,"8":0,"9":0},"mean_dodge":0.08,"resist_all_bodies":0,"resist_element_coverage":{},"resist_melee_bodies":0,"resist_ranged_bodies":0,"resist_undead_bodies":0,"survival_vs_melee":{"0":1.0,"1":1.0,"2":1.0,"3":0.6,"4":1.0,"5":1.0,"6":0.0,"7":1.0,"8":1.0,"9":1.0},"survival_vs_ranged":{"0":1.0,"1":1.0,"2":1.0,"3":0.6,"4":1.0,"5":1.0,"6":0.0,"7":1.0,"8":1.0,"9":1.0}},"exposure":{"heal_element_attackers":0,"poison_element_attackers":11,"undead_bodies":0},"living vector":{"living":25,"mech":0,"undead":0,"undead_share":0.0}},"charts":[{"title":"Defense Profile","type":"metric","rows":[{"label":"Mean Dodge","value":0.08,"color":"#66dd66"}]},{"title":"Defense Profile \u00b7 Immune Bodies","type":"metric","rows":[{"label":"3","value":10,"color":"#66dd66"},{"label":"6","value":25,"color":"#82e597"}]},{"title":"Defense Profile \u00b7 Survival Vs Melee","type":"line","rows":[{"label":"0","value":1.0,"color":"#66dd66"},{"label":"1","value":1.0,"color":"#82e597"},{"label":"2","value":1.0,"color":"#6fe051"},{"label":"3","value":0.6,"color":"#97e5b7"},{"label":"4","value":1.0,"color":"#80df3c"},{"label":"5","value":1.0,"color":"#73e4be"},{"label":"7","value":1.0,"color":"#66dd66"},{"label":"8","value":1.0,"color":"#82e597"},{"label":"9","value":1.0,"color":"#6fe051"}]},{"title":"Defense Profile \u00b7 Survival Vs Ranged","type":"line","rows":[{"label":"0","value":1.0,"color":"#66dd66"},{"label":"1","value":1.0,"color":"#82e597"},{"label":"2","value":1.0,"color":"#6fe051"},{"label":"3","value":0.6,"color":"#97e5b7"},{"label":"4","value":1.0,"color":"#80df3c"},{"label":"5","value":1.0,"color":"#73e4be"},{"label":"7","value":1.0,"color":"#66dd66"},{"label":"8","value":1.0,"color":"#82e597"},{"label":"9","value":1.0,"color":"#6fe051"}]},{"title":"Exposure","type":"metric","rows":[{"label":"Poison Element Attackers","value":11,"color":"#cc2222"}]},{"title":"Living Vector","type":"bar","rows":[{"label":"Living","value":25,"color":"#66dd66"}]}]},{"title":"Keywords and packages","data":{"keywords":{"BEAST_BANE":1,"BLOODLUST":1,"COMPANION":1,"DODGE":10,"FERAL_VENGEANCE":10,"LIFESTEAL":1,"MOMENTUM":1,"PIP_MELEE":3,"POISON_BLADES":1,"RECYCLE":12,"ROTBORN":10,"STUN":1},"keyword tech":{"auras":{"COMPANION":1},"defensive":{"DODGE":10,"PIP_MELEE":3},"hp_scalers":{},"offensive":{"BEAST_BANE":1,"BLOODLUST":1,"FERAL_VENGEANCE":10,"LIFESTEAL":1,"MOMENTUM":1,"POISON_BLADES":1,"STUN":1},"sustain":{"ROTBORN":10}},"gear":{"by_subclass":{"amulet":1,"armor":2,"potion":3,"weapon":1},"count":7,"element_granting":{"3":2},"potions":3,"stat_totals":{"attack":1,"defense":2,"hp":0,"speed":4}},"specials":{"authored_damage_modifier_total":0,"by_target_type":{"2":3,"3":5},"count":8,"heal_specials":1,"splash_specials":0}},"charts":[{"title":"Keywords","type":"bar","rows":[{"label":"Recycle","value":12,"color":"#97e5b7"},{"label":"Dodge","value":10,"color":"#97e5b7"},{"label":"Feral Vengeance","value":10,"color":"#80df3c"},{"label":"Rotborn","value":10,"color":"#80df3c"},{"label":"Pip Melee","value":3,"color":"#82e597"},{"label":"Beast Bane","value":1,"color":"#66dd66"},{"label":"Bloodlust","value":1,"color":"#82e597"},{"label":"Companion","value":1,"color":"#6fe051"},{"label":"Lifesteal","value":1,"color":"#73e4be"},{"label":"Momentum","value":1,"color":"#66dd66"},{"label":"Poison Blades","value":1,"color":"#6fe051"},{"label":"Stun","value":1,"color":"#73e4be"}]},{"title":"Keyword Tech \u00b7 Auras","type":"bar","rows":[{"label":"Companion","value":1,"color":"#66dd66"}]},{"title":"Keyword Tech \u00b7 Defensive","type":"bar","rows":[{"label":"Dodge","value":10,"color":"#66dd66"},{"label":"Pip Melee","value":3,"color":"#82e597"}]},{"title":"Keyword Tech \u00b7 Offensive","type":"bar","rows":[{"label":"Feral Vengeance","value":10,"color":"#6fe051"},{"label":"Beast Bane","value":1,"color":"#66dd66"},{"label":"Bloodlust","value":1,"color":"#82e597"},{"label":"Lifesteal","value":1,"color":"#97e5b7"},{"label":"Momentum","value":1,"color":"#80df3c"},{"label":"Poison Blades","value":1,"color":"#73e4be"},{"label":"Stun","value":1,"color":"#66dd66"}]},{"title":"Keyword Tech \u00b7 Sustain","type":"bar","rows":[{"label":"Rotborn","value":10,"color":"#66dd66"}]},{"title":"Gear","type":"metric","rows":[{"label":"Count","value":7,"color":"#66dd66"},{"label":"Potions","value":3,"color":"#82e597"}]},{"title":"Gear \u00b7 By Subclass","type":"metric","rows":[{"label":"Amulet","value":1,"color":"#66dd66"},{"label":"Armor","value":2,"color":"#82e597"},{"label":"Potion","value":3,"color":"#6fe051"},{"label":"Weapon","value":1,"color":"#97e5b7"}]},{"title":"Gear \u00b7 Element Granting","type":"bar","rows":[{"label":"3","value":2,"color":"#000000"}]},{"title":"Gear \u00b7 Stat Totals","type":"metric","rows":[{"label":"Attack","value":1,"color":"#cc2222"},{"label":"Defense","value":2,"color":"#4488ff"},{"label":"Speed","value":4,"color":"#aa44ff"}]},{"title":"Specials","type":"metric","rows":[{"label":"Count","value":8,"color":"#66dd66"},{"label":"Heal Specials","value":1,"color":"#22cc22"}]},{"title":"Specials \u00b7 By Target Type","type":"metric","rows":[{"label":"2","value":3,"color":"#66dd66"},{"label":"3","value":5,"color":"#82e597"}]}]},{"title":"Empirical combat telemetry","data":{"ally_resurrected_by_class":{},"ally_resurrected_by_rarity":{},"ally_slain_by_class":{"0":9890.0,"1":55193.0},"ally_slain_by_rarity":{"0":27981.0,"1":27212.0,"2":5999.0,"3":3891.0},"dodges_enemy":6271.0,"dodges_self":8421.0,"elements_inflicted":{"0":2471.0,"3":28044.0,"7":3883.0,"9":29.0,"1":4.0},"elements_taken":{"0":20272.0,"8":4325.0,"2":7433.0,"3":9883.0,"9":7207.0,"7":5821.0,"1":7531.0},"enemy_resurrected_by_class":{"0":200.0,"1":3666.0},"enemy_resurrected_by_rarity":{"0":3107.0,"1":559.0,"2":121.0,"3":79.0},"enemy_slain_by_class":{"0":6069.0,"1":40105.0},"enemy_slain_by_rarity":{"0":21703.0,"1":18402.0,"2":2868.0,"3":3201.0},"gear_destroyed_enemy":11439.0,"gear_destroyed_self":8737.0,"gear_equipped_by_subclass":{},"opponent_creatures_spawned":84945.0,"opponent_damage_by_element":{"0":47379.0,"4":20506.0,"5":109849.0,"8":22912.0,"2":12873.0,"3":10323.0,"9":33743.0,"1":15267.0,"7":24280.0},"opponent_damage_dealt":297132.0,"opponent_keyword_fires":{"BURN_ON_HIT":993.0,"DODGE":6271.0,"MENDING":497.0,"PIP_MELEE":20208.0,"RESIST":26385.0,"SPLASH":1553.0,"STUN":1208.0,"TAUNT_ON_HIT":147.0,"MOMENTUM":1273.0,"PARRY":7850.0,"REGENERATE_ADJACENT":444.0,"DOUBLE_HEALING":1470.0,"FIRE_IMMUNE":5.0,"REGENERATE":4439.0,"RESIST_RANGED":42.0,"SANGUINE_BLADES":461.0,"SHIELD_BREAK":609.0,"BOUNTY_HUNTER":584.0,"RECOIL":811.0,"REPAIR":16.0,"RESIST_BEAST":291.0,"SP_GAIN":633.0,"DUELIST":157.0,"BLOODLUST":1398.0,"DISPEL":188.0,"DOUBLE_ABILITY":51.0,"FERAL_VENGEANCE":1210.0,"PICKPOCKET":23.0,"RAISE_DEAD":2521.0,"RECYCLE":941.0,"ROTBORN":3590.0,"BEAST_BANE":1219.0,"LIFESTEAL":2347.0,"POISON_BLADES":3491.0,"SP_DRAIN":1745.0,"HEAL_ON_KILL":1393.0,"TURN_UNDEAD":2061.0,"OVERSHIELD_ON_DEATH":11972.0,"OVERHEAL_PER_TURN":3266.0,"STUN_MELEE":171.0,"DISABLE_GEAR":39.0,"MAX_HEAL":5.0,"OVERHEAL_PER_UNSPENT_TURN":299.0},"opponent_specials_used":23854.0,"player_creatures_spawned":83614.0,"player_damage_by_element":{"0":1517.0,"3":100425.0,"5":155885.0,"7":20454.0,"1":43.0,"9":11.0},"player_damage_dealt":278335.0,"player_damage_resisted":556.0,"player_healing":1829.0,"player_keyword_fires":{"BLOODLUST":3200.0,"BURN_ON_HIT":12.0,"DODGE":8421.0,"FERAL_VENGEANCE":22460.0,"LIFESTEAL":5275.0,"MOMENTUM":1600.0,"PIP_MELEE":5312.0,"POISON_BLADES":6381.0,"RECYCLE":4753.0,"STUN":1300.0,"ROTBORN":3730.0,"SANGUINE_BLADES":7.0,"SHIELD_BREAK":29.0,"BEAST_BANE":2126.0,"REGENERATE":5.0},"player_specials_used":22234.0,"steals_enemy":166.0,"steals_self":0.0,"stuns_enemy":1300.0,"stuns_self":6431.0,"total_turns":151503.0},"charts":[{"title":"Summary Metrics","type":"metric","rows":[{"label":"Dodges Enemy","value":6271.0,"color":"#66dd66"},{"label":"Dodges Self","value":8421.0,"color":"#82e597"},{"label":"Gear Destroyed Enemy","value":11439.0,"color":"#6fe051"},{"label":"Gear Destroyed Self","value":8737.0,"color":"#97e5b7"},{"label":"Opponent Creatures Spawned","value":84945.0,"color":"#80df3c"},{"label":"Opponent Damage Dealt","value":297132.0,"color":"#cc2222"},{"label":"Opponent Specials Used","value":23854.0,"color":"#66dd66"},{"label":"Player Creatures Spawned","value":83614.0,"color":"#82e597"},{"label":"Player Damage Dealt","value":278335.0,"color":"#cc2222"},{"label":"Player Damage Resisted","value":556.0,"color":"#cc2222"},{"label":"Player Healing","value":1829.0,"color":"#22cc22"},{"label":"Player Specials Used","value":22234.0,"color":"#73e4be"},{"label":"Steals Enemy","value":166.0,"color":"#66dd66"},{"label":"Stuns Enemy","value":1300.0,"color":"#82e597"},{"label":"Stuns Self","value":6431.0,"color":"#6fe051"},{"label":"Total Turns","value":151503.0,"color":"#97e5b7"}]},{"title":"Ally Slain By Class","type":"bar","rows":[{"label":"1","value":55193.0,"color":"#82e597"},{"label":"0","value":9890.0,"color":"#66dd66"}]},{"title":"Ally Slain By Rarity","type":"donut","rows":[{"label":"0","value":27981.0,"color":"#66dd66"},{"label":"1","value":27212.0,"color":"#66dd66"},{"label":"2","value":5999.0,"color":"#66dd66"},{"label":"3","value":3891.0,"color":"#66dd66"}]},{"title":"Elements Inflicted","type":"bar","rows":[{"label":"3","value":28044.0,"color":"#000000"},{"label":"7","value":3883.0,"color":"#80001a"},{"label":"0","value":2471.0,"color":"#ff4d00"},{"label":"9","value":29.0,"color":"#555555"},{"label":"1","value":4.0,"color":"#ffe633"}]},{"title":"Elements Taken","type":"bar","rows":[{"label":"0","value":20272.0,"color":"#ff4d00"},{"label":"3","value":9883.0,"color":"#000000"},{"label":"1","value":7531.0,"color":"#ffe633"},{"label":"2","value":7433.0,"color":"#80e6ff"},{"label":"9","value":7207.0,"color":"#555555"},{"label":"7","value":5821.0,"color":"#80001a"},{"label":"8","value":4325.0,"color":"#331ae6"}]},{"title":"Enemy Resurrected By Class","type":"bar","rows":[{"label":"1","value":3666.0,"color":"#82e597"},{"label":"0","value":200.0,"color":"#66dd66"}]},{"title":"Enemy Resurrected By Rarity","type":"donut","rows":[{"label":"0","value":3107.0,"color":"#66dd66"},{"label":"1","value":559.0,"color":"#66dd66"},{"label":"2","value":121.0,"color":"#66dd66"},{"label":"3","value":79.0,"color":"#66dd66"}]},{"title":"Enemy Slain By Class","type":"bar","rows":[{"label":"1","value":40105.0,"color":"#82e597"},{"label":"0","value":6069.0,"color":"#66dd66"}]},{"title":"Enemy Slain By Rarity","type":"donut","rows":[{"label":"0","value":21703.0,"color":"#66dd66"},{"label":"1","value":18402.0,"color":"#66dd66"},{"label":"2","value":2868.0,"color":"#66dd66"},{"label":"3","value":3201.0,"color":"#66dd66"}]},{"title":"Opponent Damage By Element","type":"bar","rows":[{"label":"5","value":109849.0,"color":"#947a66"},{"label":"0","value":47379.0,"color":"#ff4d00"},{"label":"9","value":33743.0,"color":"#555555"},{"label":"7","value":24280.0,"color":"#80001a"},{"label":"8","value":22912.0,"color":"#331ae6"},{"label":"4","value":20506.0,"color":"#8822cc"},{"label":"1","value":15267.0,"color":"#ffe633"},{"label":"2","value":12873.0,"color":"#80e6ff"},{"label":"3","value":10323.0,"color":"#000000"}]},{"title":"Opponent Keyword Fires","type":"bar","rows":[{"label":"Resist","value":26385.0,"color":"#80df3c"},{"label":"Pip Melee","value":20208.0,"color":"#97e5b7"},{"label":"Overshield On Death","value":11972.0,"color":"#4488ff"},{"label":"Parry","value":7850.0,"color":"#97e5b7"},{"label":"Dodge","value":6271.0,"color":"#82e597"},{"label":"Regenerate","value":4439.0,"color":"#82e597"},{"label":"Rotborn","value":3590.0,"color":"#66dd66"},{"label":"Poison Blades","value":3491.0,"color":"#97e5b7"},{"label":"Overheal Per Turn","value":3266.0,"color":"#22cc22"},{"label":"Raise Dead","value":2521.0,"color":"#80df3c"},{"label":"Lifesteal","value":2347.0,"color":"#6fe051"},{"label":"Turn Undead","value":2061.0,"color":"#66dd66"},{"label":"Sp Drain","value":1745.0,"color":"#80df3c"},{"label":"Splash","value":1553.0,"color":"#73e4be"},{"label":"Double Healing","value":1470.0,"color":"#22cc22"},{"label":"Bloodlust","value":1398.0,"color":"#73e4be"},{"label":"Heal On Kill","value":1393.0,"color":"#22cc22"},{"label":"Momentum","value":1273.0,"color":"#6fe051"},{"label":"Beast Bane","value":1219.0,"color":"#82e597"},{"label":"Feral Vengeance","value":1210.0,"color":"#6fe051"},{"label":"Stun","value":1208.0,"color":"#66dd66"},{"label":"Burn On Hit","value":993.0,"color":"#66dd66"},{"label":"Recycle","value":941.0,"color":"#73e4be"},{"label":"Recoil","value":811.0,"color":"#66dd66"},{"label":"Sp Gain","value":633.0,"color":"#97e5b7"},{"label":"Shield Break","value":609.0,"color":"#4488ff"},{"label":"Bounty Hunter","value":584.0,"color":"#73e4be"},{"label":"Mending","value":497.0,"color":"#6fe051"},{"label":"Sanguine Blades","value":461.0,"color":"#97e5b7"},{"label":"Regenerate Adjacent","value":444.0,"color":"#80df3c"},{"label":"Overheal Per Unspent Turn","value":299.0,"color":"#22cc22"},{"label":"Resist Beast","value":291.0,"color":"#6fe051"},{"label":"Dispel","value":188.0,"color":"#66dd66"},{"label":"Stun Melee","value":171.0,"color":"#97e5b7"},{"label":"Duelist","value":157.0,"color":"#80df3c"},{"label":"Taunt On Hit","value":147.0,"color":"#82e597"},{"label":"Double Ability","value":51.0,"color":"#82e597"},{"label":"Resist Ranged","value":42.0,"color":"#6fe051"},{"label":"Disable Gear","value":39.0,"color":"#80df3c"},{"label":"Pickpocket","value":23.0,"color":"#97e5b7"},{"label":"Repair","value":16.0,"color":"#82e597"},{"label":"Fire Immune","value":5.0,"color":"#66dd66"},{"label":"Max Heal","value":5.0,"color":"#22cc22"}]},{"title":"Player Damage By Element","type":"bar","rows":[{"label":"5","value":155885.0,"color":"#947a66"},{"label":"3","value":100425.0,"color":"#000000"},{"label":"7","value":20454.0,"color":"#80001a"},{"label":"0","value":1517.0,"color":"#ff4d00"},{"label":"1","value":43.0,"color":"#ffe633"},{"label":"9","value":11.0,"color":"#555555"}]},{"title":"Player Keyword Fires","type":"bar","rows":[{"label":"Feral Vengeance","value":22460.0,"color":"#97e5b7"},{"label":"Dodge","value":8421.0,"color":"#6fe051"},{"label":"Poison Blades","value":6381.0,"color":"#82e597"},{"label":"Pip Melee","value":5312.0,"color":"#66dd66"},{"label":"Lifesteal","value":5275.0,"color":"#80df3c"},{"label":"Recycle","value":4753.0,"color":"#6fe051"},{"label":"Rotborn","value":3730.0,"color":"#80df3c"},{"label":"Bloodlust","value":3200.0,"color":"#66dd66"},{"label":"Beast Bane","value":2126.0,"color":"#82e597"},{"label":"Momentum","value":1600.0,"color":"#73e4be"},{"label":"Stun","value":1300.0,"color":"#97e5b7"},{"label":"Shield Break","value":29.0,"color":"#4488ff"},{"label":"Burn On Hit","value":12.0,"color":"#82e597"},{"label":"Sanguine Blades","value":7.0,"color":"#73e4be"},{"label":"Regenerate","value":5.0,"color":"#6fe051"}]}]}],"palettes":{"stats":{"HP":"#22cc22","DMG":"#cc2222","SHD":"#4488ff","SPD":"#aa44ff"},"rarities":{"COMMON":"#835220","ODD":"#7a7a7a","RARE":"#a38a00","EXOTIC":"#631ea3"}},"charts":{"rarity":[{"label":"Common","value":13,"color":"#835220"},{"label":"Odd","value":19,"color":"#7a7a7a"},{"label":"Rare","value":4,"color":"#a38a00"},{"label":"Exotic","value":4,"color":"#631ea3"}],"composition":[{"label":"Gear","value":7,"color":"#66dd66"},{"label":"Icons","value":5,"color":"#82e597"},{"label":"Minions","value":20,"color":"#6fe051"},{"label":"Specials","value":8,"color":"#97e5b7"}],"attack_elements":[{"element":"Poison","color":"#000000","value":11},{"element":"Physical","color":"#947a66","value":13},{"element":"Sanguine","color":"#80001a","value":1}],"defense_elements":[{"element":"Fire","color":"#ff4d00","value":1},{"element":"Poison","color":"#000000","value":2},{"element":"Physical","color":"#947a66","value":22}],"damage_elements":[{"element":"Poison","color":"#000000","value":34.0},{"element":"Physical","color":"#947a66","value":30.0},{"element":"Sanguine","color":"#80001a","value":4.0}]}}</script><script>
+const P=JSON.parse(document.querySelector('#deck-data').textContent),D=P.deck,E=String;
+document.body.classList.add('deck-detail');
+const esc=v=>E(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),rate=v=>`${Number(v).toFixed(1)}%`;
+document.title=D.name+' · deck balance detail';let titleStyle=`--entity-background:${D.background||D.color};--entity-contrast:${D.contrast}`;document.querySelector('#title').innerHTML=`<span class="deck-title ${D.shadow?'shadow-surface':''}" style="${titleStyle}">${esc(D.name)}</span>`;document.querySelector('#guild').innerHTML=`${(D.guild_links||[{name:D.guild,page:D.guild_page}]).map(g=>`<a class="guild-cell ${g.shadow?'shadow-surface':''}" href="../${g.page}" style="background:${g.background||g.color};color:${g.contrast}">${esc(g.name)}</a>`).join(' × ')||'Rainbow'} · verbose deck audit`;
+document.querySelector('#kpis').innerHTML=[['Win rate',rate(D.win)],['95% Wilson CI',`${rate(D.ci[0])}–${rate(D.ci[1])}`],['Decided games',D.games.toLocaleString()],['Mirror',rate(D.mirror)],['Mean turns',D.mean_turns],['Deck size',D.size]].map(([k,v])=>`<div class="kpi"><span class="muted">${k}</span><b>${v}</b></div>`).join('');
+function barRows(rows){let max=Math.max(1,...rows.map(r=>r.value));return rows.map(r=>`<div class="chart-row"><span>${esc(r.label||r.element)}</span><div class="track"><div class="fill ${r.shadow?'shadow-surface':''}" style="width:${100*r.value/max}%;background:${r.background||r.color}"></div></div><b>${Number(r.value).toFixed(2).replace(/\.00$/,'')}</b></div>`).join('')}function barChart(title,rows){return `<section class="panel"><h2>${esc(title)}</h2>${barRows(rows)}</section>`}
+renderChart=ReportUI.renderChart;
+document.querySelector('#charts').innerHTML=[['Win rate and 95% CI','interval',[{label:D.name,value:D.win,ci:D.ci,color:D.color,background:D.background,shadow:D.shadow}]],['Card rarity','donut',P.charts.rarity],['Card composition','donut',P.charts.composition],['Attack elements','bar',P.charts.attack_elements],['Defense elements','bar',P.charts.defense_elements],['Damage share by element','stacked',P.charts.damage_elements]].map(([title,type,rows])=>`<section class="panel">${renderChart({title,type,rows})}</section>`).join('');
+document.querySelector('#matchups').innerHTML=`<div class="chart-scroll">${renderChart({title:'Opponent win rates and 95% CIs',type:'interval',rows:P.matchups.map(m=>({label:m.opponent,value:m.win,ci:m.ci,color:m.opponent_color,background:m.opponent_background,shadow:m.opponent_shadow,page:'../'+m.opponent_page}))})}</div><div class="scroll" tabindex="0"><table><thead><tr><th scope="col">Opponent</th><th scope="col">Win rate</th><th scope="col">Visual</th><th scope="col">95% CI</th><th scope="col">Games</th><th scope="col">Turns</th></tr></thead><tbody>${P.matchups.map(m=>`<tr><td><a class="deck-cell ${m.opponent_shadow?'shadow-surface':''}" href="../${m.opponent_page}" style="background:${m.opponent_background||m.opponent_color};color:${m.opponent_contrast}">${esc(m.opponent)}</a></td><td>${rate(m.win)}</td><td><div class="track" role="img" aria-label="${rate(m.win)} win rate"><div class="fill" style="width:${m.win}%;background:${m.opponent_background||m.opponent_color}"></div></div></td><td>${rate(m.ci[0])}–${rate(m.ci[1])}</td><td>${m.games.toLocaleString()}</td><td>${m.mean_turns}</td></tr>`).join('')}</tbody></table></div>`;
+function renderChart(c){let total=c.rows.reduce((n,r)=>n+Math.abs(r.value),0)||1,max=Math.max(1,...c.rows.map(r=>Math.abs(r.value))),label=r=>r.label||r.element||'',paint=r=>r.background||r.color,legend=`<div class="chart-legend">${c.rows.map(r=>`<span><i style="background:${paint(r)}"></i>${esc(label(r))} · ${Number(r.value).toLocaleString(undefined,{maximumFractionDigits:2})}</span>`).join('')}</div>`;if(c.type==='donut'){let at=0,stops=c.rows.map(r=>{let start=at;at+=100*Math.abs(r.value)/total;return `${r.color} ${start}% ${at}%`}).join(',');return `<div class="chart-block"><h4>${esc(c.title)}</h4><div class="donut-wrap"><div class="donut" style="background:conic-gradient(${stops})"></div>${legend}</div></div>`}if(c.type==='histogram')return `<div class="chart-block"><h4>${esc(c.title)}</h4><div class="histogram">${c.rows.map(r=>`<div class="hist-col"><i style="height:${150*Math.abs(r.value)/max}px;background:${paint(r)}"></i><small>${esc(label(r))}</small></div>`).join('')}</div></div>`;if(c.type==='stacked')return `<div class="chart-block"><h4>${esc(c.title)}</h4><div class="stacked">${c.rows.map(r=>`<i title="${esc(label(r))}: ${r.value}" style="width:${100*Math.abs(r.value)/total}%;background:${paint(r)}"></i>`).join('')}</div>${legend}</div>`;return `<div class="chart-block"><h4>${esc(c.title)}</h4>${barRows(c.rows)}</div>`}function scalar(v){return typeof v==='number'?Number(v).toLocaleString(undefined,{maximumFractionDigits:3}):E(v)}function metricGroups(value){return Object.entries(value).map(([name,data])=>{if(data&&typeof data==='object'&&!Array.isArray(data))return `<div class="metric-group"><h4>${esc(name.replaceAll('_',' '))}</h4>${metricGroups(data)}</div>`;return `<table class="metric-table"><tr><td>${esc(name.replaceAll('_',' '))}</td><td>${esc(Array.isArray(data)?data.join(', '):scalar(data))}</td></tr></table>`}).join('')}document.querySelector('#stat-list').innerHTML=P.stat_sections.map(s=>`<article class="stat-pair"><div class="stat-copy"><h3>${esc(s.title)}</h3>${metricGroups(s.data)}</div><div class="stat-chart">${s.charts.map(renderChart).join('')}</div></article>`).join('');
+const filters=[['all','All'],['unique','Unique to this deck'],...Object.keys(P.palettes.rarities).map(x=>['rarity:'+x,x]),...['ICON','MINION','GEAR','SPECIAL'].map(x=>['type:'+x,x])];let active='all';document.querySelector('#filters').setAttribute('aria-label','Filter card grid');document.querySelector('#filters').innerHTML=filters.map(([k,n])=>`<button type="button" data-filter="${k}" aria-pressed="${k==='all'}" class="${k==='all'?'on':''}">${n}</button>`).join('');function drawCards(){document.querySelector('#cards').innerHTML=D.roster.filter(c=>active==='all'||active==='unique'&&c.unique||active===`rarity:${c.rarity}`||active===`type:${c.cls}`).map(c=>`<article class="card-tile" style="--rarity:${c.rarity_color}"><h3>${c.count}× ${esc(c.name)}</h3><div class="base-stats"><span style="color:${P.palettes.stats.HP}">HP ${c.hp}</span><span style="color:${P.palettes.stats.DMG}">DMG ${c.atk}</span><span style="color:${P.palettes.stats.SHD}">SHD ${c.def}</span><span style="color:${P.palettes.stats.SPD}">SPD ${c.speed}</span></div>${c.art?`<img class="card-art" src="${c.art}" alt="${esc(c.name)} card art" loading="lazy">`:`<div class="fallback" style="--guild:${D.background||D.color};--contrast:${D.contrast}">${esc(c.name)}<br>No local art</div>`}<div>${esc(c.rarity)} · ${esc(c.cls)}${c.subclass?' · '+esc(c.subclass):''}</div><dl><dt>Keywords</dt><dd>${c.keywords.map(esc).join(', ')||'—'}</dd></dl>${c.rules_text?`<p class="rules">${esc(c.rules_text)}</p>`:''}${c.abilities.filter(a=>c.cls!=='GEAR'&&c.cls!=='SPECIAL').map(a=>`<p><b>${esc(a.name||a.slot)}</b> ${esc(a.desc)}</p>`).join('')}</article>`).join('')}drawCards();document.querySelector('#filters').onclick=e=>{let b=e.target.closest('button');if(!b)return;active=b.dataset.filter;document.querySelectorAll('#filters button').forEach(x=>{let selected=x===b;x.classList.toggle('on',selected);x.setAttribute('aria-pressed',selected)});drawCards()};
+const deckTree=[['overview','Overview'],['charts-section','Profile charts'],['matchups-section','Matchups'],['cards-section','Card grid'],['statistics','Verbose statistics']];document.querySelector('#page-tree').innerHTML=`<div class="tree-group"><div class="tree-label">Sections</div><ul>${deckTree.map(([id,label])=>`<li><a href="#${id}">${label}</a></li>`).join('')}</ul></div><div class="tree-actions"><button type="button" data-disclosure="open">Expand all</button><button type="button" data-disclosure="close">Collapse all</button></div>`;document.querySelector('#page-tree').onclick=e=>{let link=e.target.closest('a'),toggle=e.target.closest('[data-disclosure]');if(link){let section=document.querySelector(link.hash);if(section?.tagName==='DETAILS')section.open=true}if(toggle)document.querySelectorAll('main > details.report-section').forEach(section=>section.open=toggle.dataset.disclosure==='open')};let scope=D.page?.startsWith('xl/')?'xl':'standard';document.querySelectorAll(`.nav a[data-scope="${scope}"]`).forEach(link=>{if(link.getAttribute('href').includes(scope==='xl'?'#xl-decks':'#decks'))link.setAttribute('aria-current','page')});if(location.hash){let section=document.querySelector(location.hash);if(section?.tagName==='DETAILS')section.open=true;setTimeout(()=>section?.scrollIntoView(),50)}
+</script></body></html>

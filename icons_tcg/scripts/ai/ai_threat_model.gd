@@ -90,7 +90,7 @@ static func incoming_aoe_burst(board_state: TCGBoardState, own_side: bool) -> Di
 				damages.append(dmg)
 	damages.sort()
 	damages.reverse()
-	var burst_copies: int = mini(damages.size(), Constants.SPAWN_POINTS_PER_TURN)
+	var burst_copies: int = mini(damages.size(), board_state.spawn_points_per_turn)
 	var burst_damage: int = 0
 	for i: int in range(burst_copies):
 		burst_damage += damages[i]

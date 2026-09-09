@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="TCGMatchRules" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/tcg_match_rules.gd" id="1_rules"]
+
+[resource]
+script = ExtResource("1_rules")
+rules_name = "Standard"
+draw_mode = 0
+cards_drawn_per_turn = 1
+cards_per_paid_draw = 1
+paid_draw_sp_cost = 1
+max_hand_size = 7
+opening_hand_size = 7
+starting_player_hp = 100
+starting_player_shield = 0
+spawn_points_per_turn = 3
+deckout_damage = 10
+max_turns = 50
+attack_hp_regen_rate = 0.0
+defense_hp_regen_rate = 0.0
+attack_shield_regen_rate = 0.0
+defense_shield_regen_rate = 0.5

@@ -187,6 +187,10 @@ func _choose_target(
 	if AIBurrowPlanner.is_expendable(attacker, board_state, current_mode):
 		return _find_most_efficient_target(attacker, targets)
 
+	var disable_target: TCGCardInstance = _find_disable_gear_target(attacker, targets, stance)
+	if disable_target != null:
+		return disable_target
+
 	var dispel_target: TCGCardInstance = _find_dispel_target(attacker, targets, stance)
 	if dispel_target != null:
 		return dispel_target
@@ -210,6 +214,38 @@ func _choose_target(
 	if features.mix and targets.size() > 1:
 		return _mix_target_pick(attacker, targets, profile.target_rule, rule_pick)
 	return rule_pick
+
+## DISABLE_GEAR is the scrapper economy's payoff: aim the connecting swing at the opponent whose
+## equipped rig is most valuable instead of letting a generic HP/threat rule hit a naked body.
+## Like DISPEL, the keyword must be active in the stance the AI actually chose.
+func _find_disable_gear_target(
+	attacker: TCGCardInstance,
+	targets: Array[TCGCardInstance],
+	stance: Constants.Stance
+) -> TCGCardInstance:
+	var ability: CardAbility = attacker.get_ability_for_stance(stance)
+	if ability == null or ability.keyword != &"DISABLE_GEAR":
+		return null
+	var best: TCGCardInstance = null
+	var best_value: float = 0.0
+	for target: TCGCardInstance in targets:
+		var value: float = 0.0
+		for gear_value: Variant in [target.equipped_weapon, target.equipped_shield_gear,
+				target.equipped_armor, target.equipped_amulet]:
+			var gear: TCGCardInstance = gear_value as TCGCardInstance
+			if gear == null:
+				continue
+			var gear_ability: CardAbility = gear.definition.get_gear_ability()
+			value += 1.0 + float(gear.get_spawn_cost())
+			if gear_ability != null:
+				value += float(absi(gear_ability.damage_modifier) + absi(gear_ability.health_modifier)
+					+ absi(gear_ability.shield_modifier) + absi(gear_ability.speed_modifier))
+				if gear_ability.keyword != &"":
+					value += 2.0
+		if value > best_value:
+			best_value = value
+			best = target
+	return best
 
 ## Score the rule's near-ties and pick uniformly among them. The per-target scores mirror the
 ## _find_* helpers above EXACTLY — this function must never invent a preference of its own, only

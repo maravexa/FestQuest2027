@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Sharp Bargain"
 description = "Melee PHYSICAL attack. LOOT: steals the defeated creature's gear on a kill."
-damage_modifier = 3
+damage_modifier = 4
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -33,7 +33,7 @@ subclass = "Pirate"
 faction = 12
 living_type = 0
 hp = 6
-attack = 3
+attack = 2
 defense = 1
 speed = 1
 keywords = Array[StringName]([&"LOOT", &"RECYCLE"])

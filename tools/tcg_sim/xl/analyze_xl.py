@@ -14,6 +14,15 @@ def wilson(w, n):
 
 GUILD_OF = {"il":"Imperial Legion","mg":"Mages Guild","tf":"Trashfighters","bc":"Bards College","gg":"Gourmet Guild","sl":"Shadow Legion"}
 
+
+def add_numeric_tree(target, source):
+    """Add every numeric leaf in source into target without flattening its meaning."""
+    for key, value in source.items():
+        if isinstance(value, dict):
+            add_numeric_tree(target.setdefault(key, {}), value)
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            target[key] = target.get(key, 0) + value
+
 def classify(stem):
     """(variant, guilds, label) from a deck file stem (optionally 'folder/stem')."""
     folder = ""
@@ -31,6 +40,11 @@ def classify(stem):
 
 def load(sweep_dir):
     decks = None; agg = collections.defaultdict(lambda: [0,0,0,0.0])  # (i,j) -> [wins_i, decided, timeouts, turns]
+    deck_telemetry = collections.defaultdict(dict)
+    deck_flow = collections.defaultdict(collections.Counter)
+    global_telemetry = {}
+    deck_turn_telemetry = collections.defaultdict(dict)
+    turn_telemetry = {"p1": {}, "p2": {}}
     for f in sorted(glob.glob(os.path.join(sweep_dir, "results_*.json"))):
         d = json.load(open(f))
         if decks is None: decks = d["meta"]["deck_files"]
@@ -39,10 +53,60 @@ def load(sweep_dir):
             decided = p["games"] - p["timeouts"]
             a = agg[(i,j)]
             a[0] += p["player_wins"]; a[1] += decided; a[2] += p["timeouts"]; a[3] += p["mean_turns"]*p["games"]
-    return decks, agg
+            stats = p.get("stats_totals", {})
+            # Every deck plays every opponent in the player seat, so player-seat aggregation gives
+            # each deck the same empirical sample shape without trying to reinterpret side-labelled
+            # telemetry fields after the fact.
+            add_numeric_tree(deck_telemetry[i], stats)
+            add_numeric_tree(global_telemetry, stats)
+            flow = p.get("flow", {})
+            for deck_idx, side in ((i, 1), (j, 2)):
+                out = deck_flow[deck_idx]
+                out["games"] += flow.get("n", 0)
+                out["samples"] += flow.get("samples_sum", 0)
+                out["attack_occupancy_sum"] += flow.get(f"p{side}_atk_occupancy_sum", 0)
+                out["volley_turns_sum"] += flow.get(f"p{side}_volley_turns_sum", 0)
+                out["volley_kills"] += flow.get(f"p{side}_volley_kills", 0)
+                out["wipe_volleys"] += flow.get(f"p{side}_wipe_volleys", 0)
+                out["max_specials_sum"] += flow.get(f"p{side}_max_specials_sum", 0)
+                out["lead_changes_sum"] += flow.get("lead_changes_sum", 0)
+                out["final_lead_turn_sum"] += flow.get("final_lead_turn_sum", flow.get("decisive_idx_sum", 0))
+                if "final_lead_before_turn_10" in flow:
+                    out["final_lead_before_turn_10"] += flow["final_lead_before_turn_10"]
+            turns = p.get("turn_telemetry", {})
+            add_numeric_tree(turn_telemetry["p1"], turns.get("p1", {}))
+            add_numeric_tree(turn_telemetry["p2"], turns.get("p2", {}))
+            add_numeric_tree(deck_turn_telemetry[i], turns.get("p1", {}))
+            add_numeric_tree(deck_turn_telemetry[j], turns.get("p2", {}))
+        shard_turns = d.get("turn_telemetry", {})
+        add_numeric_tree(turn_telemetry["p1"], shard_turns.get("p1", {}))
+        add_numeric_tree(turn_telemetry["p2"], shard_turns.get("p2", {}))
+        for deck_index, turns in d.get("deck_turn_telemetry", {}).items():
+            add_numeric_tree(deck_turn_telemetry[int(deck_index)], turns)
+    return decks, agg, deck_telemetry, deck_flow, global_telemetry, deck_turn_telemetry, turn_telemetry
+
+
+def flow_row(values):
+    games = max(1, values.get("games", 0))
+    row = {
+        "games": values.get("games", 0),
+        "samples": values.get("samples", 0),
+        "attack_occupancy": round(100 * values.get("attack_occupancy_sum", 0) / games, 2),
+        "volley_turns_per_game": round(values.get("volley_turns_sum", 0) / games, 3),
+        "volley_kills_per_game": round(values.get("volley_kills", 0) / games, 3),
+        "wipe_volleys_per_game": round(values.get("wipe_volleys", 0) / games, 4),
+        "max_specials_mean": round(values.get("max_specials_sum", 0) / games, 3),
+        "lead_changes_mean": round(values.get("lead_changes_sum", 0) / games, 3),
+        "final_lead_turn_mean": round(values.get("final_lead_turn_sum", 0) / games, 3),
+    }
+    if "final_lead_before_turn_10" in values:
+        row["final_lead_before_turn_10"] = round(
+            100 * values["final_lead_before_turn_10"] / games, 2)
+    return row
 
 def main(sweep_dir):
-    decks, agg = load(sweep_dir)
+    (decks, agg, deck_telemetry, deck_flow, global_telemetry,
+     deck_turn_telemetry, turn_telemetry) = load(sweep_dir)
     n = len(decks)
     # seat-combined matchup i vs j (i<j): wins_i = wins as player in (i,j) + (games - wins_j-as-player) in (j,i)
     cell = {}
@@ -56,13 +120,52 @@ def main(sweep_dir):
     deck_tot = collections.defaultdict(lambda: [0,0])
     for (i,j),(w,tot) in cell.items():
         deck_tot[i][0] += w; deck_tot[i][1] += tot
+    matchup_rows = []
+    for i in range(n):
+        for j in range(n):
+            a = agg.get((i, j))
+            if a is None:
+                continue
+            if i == j:
+                wins, decided, timeouts = a[0], a[1], a[2]
+                total_turns, games = a[3], decided + timeouts
+            else:
+                b = agg.get((j, i))
+                if b is None:
+                    continue
+                wins, decided = cell[(i, j)]
+                timeouts = a[2] + b[2]
+                total_turns, games = a[3] + b[3], decided + timeouts
+            lo, hi = wilson(wins, decided)
+            matchup_rows.append({
+                "deck": decks[i], "opponent": decks[j], "deck_index": i, "opponent_index": j,
+                "wins": wins, "wr": round(100 * wins / max(1, decided), 2),
+                "lo": round(100 * lo, 1), "hi": round(100 * hi, 1),
+                "games": games, "decided": decided, "timeouts": timeouts,
+                "mean_turns": round(total_turns / max(1, games), 2), "mirror": i == j,
+            })
+
+    by_deck_matchups = collections.defaultdict(list)
+    for matchup in matchup_rows:
+        by_deck_matchups[matchup["deck_index"]].append(matchup)
+
     rows = []
     for i in range(n):
         w, tot = deck_tot[i]
         v, gs, lbl = classify(decks[i])
         lo, hi = wilson(w, tot)
+        non_mirrors = [m for m in by_deck_matchups[i] if not m["mirror"]]
+        mirror = next((m for m in by_deck_matchups[i] if m["mirror"]), None)
+        best = max(non_mirrors, key=lambda m: m["wr"])
+        worst = min(non_mirrors, key=lambda m: m["wr"])
+        turn_games = sum(m["games"] for m in by_deck_matchups[i])
+        mean_turns = sum(m["mean_turns"] * m["games"] for m in by_deck_matchups[i]) / max(1, turn_games)
         rows.append(dict(deck=decks[i], variant=v, guilds=gs, wr=round(100*w/max(1,tot),2),
-                         lo=round(100*lo,1), hi=round(100*hi,1), games=tot))
+                         lo=round(100*lo,1), hi=round(100*hi,1), games=tot,
+                         mirror=mirror["wr"] if mirror else 0,
+                         mean_turns=round(mean_turns, 2),
+                         best=[best["opponent"], best["wr"]],
+                         worst=[worst["opponent"], worst["wr"]]))
     rows.sort(key=lambda r: -r["wr"])
     # variant + guild rollups
     var_tot = collections.defaultdict(lambda:[0,0]); guild_tot = collections.defaultdict(lambda:[0,0])
@@ -70,6 +173,37 @@ def main(sweep_dir):
         v, gs, _ = classify(decks[i]); w, tot = deck_tot[i]
         var_tot[v][0] += w; var_tot[v][1] += tot
         for g in gs: guild_tot[g][0] += w; guild_tot[g][1] += tot
+    variant_rows = []
+    for variant, (wins, total) in sorted(var_tot.items()):
+        lo, hi = wilson(wins, total)
+        variant_rows.append({"name": variant, "win": round(100*wins/max(1,total), 2),
+                             "ci": [round(100*lo, 1), round(100*hi, 1)], "games": total})
+    guild_rows = []
+    for guild, (wins, total) in sorted(guild_tot.items()):
+        lo, hi = wilson(wins, total)
+        guild_rows.append({"name": GUILD_OF.get(guild, guild), "code": guild,
+                           "win": round(100*wins/max(1,total), 2),
+                           "ci": [round(100*lo, 1), round(100*hi, 1)], "games": total})
+
+    # Guild-attributed matchup rows. Mixed decks contribute to each guild they contain, matching
+    # the guild rollup definition above; rainbow exploit decks remain a separate variant rather
+    # than being silently assigned to every guild.
+    guild_matchup_totals = collections.defaultdict(lambda: [0, 0])
+    for matchup in matchup_rows:
+        _, left_guilds, _ = classify(matchup["deck"])
+        _, right_guilds, _ = classify(matchup["opponent"])
+        for left in left_guilds:
+            for right in right_guilds:
+                target = guild_matchup_totals[(left, right)]
+                target[0] += matchup["wins"]
+                target[1] += matchup["decided"]
+    guild_matchups = []
+    for (left, right), (wins, total) in sorted(guild_matchup_totals.items()):
+        lo, hi = wilson(wins, total)
+        guild_matchups.append({"guild": GUILD_OF[left], "opponent": GUILD_OF[right],
+                               "win": round(100*wins/max(1,total), 2),
+                               "ci": [round(100*lo, 1), round(100*hi, 1)], "games": total})
+
     # extreme cells
     cells_list = []
     for (i,j),(w,tot) in cell.items():
@@ -85,6 +219,15 @@ def main(sweep_dir):
         deck_rows=rows,
         variants={v: round(100*w/max(1,t),2) for v,(w,t) in sorted(var_tot.items())},
         guilds={GUILD_OF.get(g,g): round(100*w/max(1,t),2) for g,(w,t) in sorted(guild_tot.items())},
+        variant_rows=variant_rows,
+        guild_rows=guild_rows,
+        matchup_rows=matchup_rows,
+        guild_matchups=guild_matchups,
+        deck_telemetry={decks[i]: values for i, values in deck_telemetry.items()},
+        deck_flow={decks[i]: flow_row(values) for i, values in deck_flow.items()},
+        global_telemetry=global_telemetry,
+        deck_turn_telemetry={decks[i]: values for i, values in deck_turn_telemetry.items()},
+        turn_telemetry=turn_telemetry,
         extreme_cells=cells_list[:15],
         spread=round(rows[0]["wr"]-rows[-1]["wr"],2) if rows else 0,
     )

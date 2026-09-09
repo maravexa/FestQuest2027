@@ -13,7 +13,7 @@
 ##   every hop called take_damage() raw and ignored all of it
 ##   (docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic finding 4).
 ## - Respects: resistance, immunity, dodge, REFLECT, PARRY
-## - Does NOT apply: element stacks, LIFESTEAL, physical stun
+## - Does NOT apply: element stacks or LIFESTEAL
 ## - HEAL_ON_DMG is applied by every hop, because it is a DEFENDER-side conversion
 ##   inside take_damage() rather than something the attacker re-applies: each hop is its own
 ##   damage source, and a ward that only paid out on the first one would be lying about

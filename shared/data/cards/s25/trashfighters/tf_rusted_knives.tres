@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
 
-[sub_resource type="Resource" id="Resource_dos8d"]
+[sub_resource type="Resource" id="Resource_w8xwu"]
 script = ExtResource("2_ability")
 ability_name = "Basic Attack"
 description = "A standard attack."
@@ -13,11 +13,13 @@ element = 0
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "KnivesRusted"
-description = "attacks are ranged
-50% chance to poison"
+description = "Attacks now RANGED, PHYSICAL
+100% chance to bleed"
+keyword = &"SANGUINE_BLADES"
+keyword_value = 100
 damage_modifier = 1
-shield_modifier = 1
 attack_type = 1
+element = 5
 
 [resource]
 script = ExtResource("1_carddef")
@@ -28,9 +30,10 @@ card_class = 2
 subclass = "Weapon"
 faction = 2
 hp = 0
+attack = 1
 defense = 0
 speed = 0
-attack_ability = SubResource("Resource_dos8d")
+attack_ability = SubResource("Resource_w8xwu")
 gear_ability = SubResource("CardAbility_1")
 creature_tag = &"tf_rusted_knives"
 flavor_text = "Calling these scrap shards knives is generous"

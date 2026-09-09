@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Top-Shelf Pour"
 description = "FROST damage. 50% chance to apply 1 Frost."
-damage_modifier = 1
+damage_modifier = 2
 element = 2
 elemental_chance = 50
 
@@ -37,7 +37,7 @@ subclass = "Barkeep"
 faction = 11
 living_type = 0
 hp = 6
-attack = 2
+attack = 1
 defense = 2
 speed = 1
 keywords = Array[StringName]([&"REGENERATE"])

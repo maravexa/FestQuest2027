@@ -7,7 +7,7 @@
 [sub_resource type="Resource" id="Resource_fd8h2"]
 script = ExtResource("2_ability")
 ability_name = "Flaming Fork"
-damage_modifier = 3
+damage_modifier = 4
 element = 0
 elemental_chance = 50
 
@@ -22,7 +22,7 @@ element = 0
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "High Heat"
-description = "Half FIRE DMG"
+description = "+50% FIRE RESIST"
 keyword = &"RESIST"
 keyword_value = 50
 elemental_resistances = Array[int]([0])
@@ -36,7 +36,7 @@ card_class = 0
 subclass = "Griller"
 faction = 4
 hp = 10
-attack = 2
+attack = 1
 keywords = Array[StringName]([&"PIP_MELEE", &"RESIST"])
 attack_ability = SubResource("Resource_fd8h2")
 defense_ability = SubResource("CardAbility_2")

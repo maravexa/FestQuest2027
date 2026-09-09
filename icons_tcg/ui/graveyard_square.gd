@@ -7,11 +7,17 @@ signal graveyard_clicked(is_player: bool)
 var _is_player: bool = true
 var _header_label: Label = null
 var _last_card_label: Label = null
+## Touch taps commit on release so opening the modal cannot replace the control beneath a finger
+## that is still down. The same tracker also rejects a drag or long-press as a short tap.
+var _tap_tracker: UITouch.LongPressTracker = null
 
 func _ready() -> void:
 	_build_ui()
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	gui_input.connect(_on_gui_input)
+	if UITouch.is_touch_device():
+		_tap_tracker = UITouch.LongPressTracker.new()
+		mouse_exited.connect(_tap_tracker.cancel)
 
 func _build_ui() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -79,6 +85,20 @@ func update_display(graveyard: Array[TCGCardInstance]) -> void:
 		_last_card_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 
 func _on_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed:
-		if (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+	if _tap_tracker != null and event is InputEventMouseMotion:
+		_tap_tracker.handle_motion((event as InputEventMouseMotion).global_position)
+		return
+	if event is not InputEventMouseButton:
+		return
+	var mb: InputEventMouseButton = event as InputEventMouseButton
+	if mb.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if _tap_tracker != null:
+		if mb.pressed:
+			_tap_tracker.handle_press(mb.global_position)
+		elif not _tap_tracker.handle_release():
 			graveyard_clicked.emit(_is_player)
+		accept_event()
+	elif mb.pressed:
+		graveyard_clicked.emit(_is_player)
+		accept_event()

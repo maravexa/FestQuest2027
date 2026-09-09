@@ -3,37 +3,36 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_ibj7p"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_ea8x3"]
 script = ExtResource("1_ibj7p")
 focal_point = Vector2(0.5399917, 0.35681474)
 zoom = 1.1
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_igbfr"]
 script = ExtResource("2_ability")
 ability_name = "Mockery"
-description = "HEX damage + 50% chance of a hex pip"
 damage_modifier = 2
 attack_type = 2
 element = 8
 elemental_chance = 50
 
-[sub_resource type="Resource" id="CardAbility_3"]
-script = ExtResource("2_ability")
-ability_name = "Tall Stage"
-description = "Half melee and ranged DMG"
-keyword = &"RESIST_MELEE"
-keyword_value = 50
-
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Pan Handle"
-description = "+1 HP per turn to self and adjacent allies"
+description = "+1 HP / turn (self + neighbors)"
 keyword = &"REGENERATE_ADJACENT"
 shield_modifier = 2
 attack_type = 2
 element = 4
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Tall Stage"
+description = "+50% MELEE RESIST"
+keyword = &"RESIST_MELEE"
+keyword_value = 50
 
 [resource]
 script = ExtResource("1_carddef")
@@ -42,11 +41,12 @@ card_name = "Common Bard"
 subclass = "Minstrel"
 faction = 3
 hp = 2
-keywords = Array[StringName]([&"RESIST_MELEE", &"REGENERATE_ADJACENT"])
-attack_ability = SubResource("CardAbility_1")
+defense = 0
+keywords = Array[StringName]([&"REGENERATE_ADJACENT", &"RESIST_MELEE"])
+attack_ability = SubResource("Resource_igbfr")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"bc_common_bard"
 art_focus = SubResource("Resource_ea8x3")
-original_csv_id = "136"
 model_scene = ExtResource("3_superhero_model")
+original_csv_id = "136"

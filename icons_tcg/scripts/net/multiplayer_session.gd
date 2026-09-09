@@ -90,6 +90,9 @@ var lobby_roster: Array = []
 ## that dropped and reconnects: they re-enter the same running match. Cleared on leave().
 var _match_in_progress: bool = false
 var _active_match_config: Dictionary = {}
+## Host-authored, wire-safe match rules. Empty means the core default; the host lobby is the only
+## writer and _build_match_config sends the same validated dictionary to every peer.
+var match_rules: Dictionary = {}
 var _tournament_in_progress: bool = false
 var _active_tournament_config: Dictionary = {}
 
@@ -226,6 +229,12 @@ func set_local_deck(deck_ids: Array, guild: int) -> void:
 			entry["guild"] = guild
 	elif multiplayer.has_multiplayer_peer():
 		_rpc_update_deck.rpc_id(1, _local_deck_ids, guild)
+
+
+func set_match_rules(data: Dictionary) -> void:
+	if role != Role.HOST:
+		return
+	match_rules = TCGMatchRules.from_dict(data).to_dict()
 
 ## Host-only: begins the match. Validates that the PLAYER slot is filled, builds the shared
 ## match config, broadcasts it to all clients, and emits `match_starting` locally so the host
@@ -502,6 +511,7 @@ func _count_connected() -> int:
 ## sync work can make the shuffle/coin-flip deterministic across peers (see net_match_bridge).
 func _build_match_config() -> Dictionary:
 	var opponent: Dictionary = _find_player_peer()
+	var rules_data: Dictionary = match_rules if not match_rules.is_empty() else TCGMatchRules.standard().to_dict()
 	return {
 		"protocol": PROTOCOL_VERSION,
 		"seed": randi(),
@@ -514,6 +524,7 @@ func _build_match_config() -> Dictionary:
 		"client_deck_ids": (opponent.get("deck_ids", []) as Array).duplicate(),
 		"client_guild": int(opponent.get("guild", 0)),
 		"client_pic": String(opponent.get("pic", "")),
+		"match_rules": rules_data.duplicate(true),
 	}
 
 func _find_player_peer() -> Dictionary:

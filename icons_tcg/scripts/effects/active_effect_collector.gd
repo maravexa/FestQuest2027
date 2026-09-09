@@ -66,7 +66,8 @@ const NO_DURATION: int = -1
 ## row supersedes it, and printing both put "Half magic DMG" directly above the line explaining
 ## that it is not, in fact, only magic.
 const MITIGATION_KEYWORDS: Array[StringName] = [
-	&"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"RESIST_SPELL", &"ANTIDOTE", &"FIRE_IMMUNE",
+	&"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"RESIST_RANGED", &"RESIST_BEAST",
+	&"RESIST_UNDEAD", &"RESIST_SPELL", &"ANTIDOTE", &"FIRE_IMMUNE",
 	&"DUELIST", &"RESIST_LAST_ELEMENT",
 ]
 
@@ -264,7 +265,7 @@ static func _restates(text: String, stat_parts: Array[String]) -> bool:
 ## Two rules make the panel differ from a naive read of the card face, and both are deliberate:
 ##
 ##   • Coverage. DamagePipeline.resist_covers() still widens a PHYSICAL resist to every MELEE/RANGED
-##     blow whatever element it carries, and RESIST_MELEE covers ranged as well. (A MAGIC resist no
+##     blow whatever element it carries. (A MAGIC resist no
 ##     longer widens to spells — 0.6.1 split the ward functions apart, so "Half MAGIC DMG" now means
 ##     exactly that and RESIST_SPELL is the keyword that reads the attack type.)
 ##   • Stance. Since 0.6.1 the resist family is read through the STANCE-AWARE finders, matching the
@@ -295,7 +296,22 @@ static func _collect_mitigation(creature: TCGCardInstance, out: Array[Dictionary
 	var resist_melee: CardAbility = creature.find_active_ability_with_keyword(&"RESIST_MELEE")
 	if resist_melee != null:
 		_append_mitigation(creature, &"RESIST_MELEE",
-			"%d%% less damage from melee AND ranged attacks of any element" % resist_melee.get_resist_pct(), out, resist_melee)
+			"%d%% less damage from melee attacks of any element" % resist_melee.get_resist_pct(), out, resist_melee)
+
+	var resist_ranged: CardAbility = creature.find_active_ability_with_keyword(&"RESIST_RANGED")
+	if resist_ranged != null:
+		_append_mitigation(creature, &"RESIST_RANGED",
+			"%d%% less damage from ranged attacks of any element" % resist_ranged.get_resist_pct(), out, resist_ranged)
+
+	var resist_beast: CardAbility = creature.find_active_ability_with_keyword(&"RESIST_BEAST")
+	if resist_beast != null:
+		_append_mitigation(creature, &"RESIST_BEAST",
+			"%d%% less damage from Beast creature attacks" % resist_beast.get_resist_pct(), out, resist_beast)
+
+	var resist_undead: CardAbility = creature.find_active_ability_with_keyword(&"RESIST_UNDEAD")
+	if resist_undead != null:
+		_append_mitigation(creature, &"RESIST_UNDEAD",
+			"%d%% less damage from Undead creature attacks" % resist_undead.get_resist_pct(), out, resist_undead)
 
 	var resist_spell: CardAbility = creature.find_active_ability_with_keyword(&"RESIST_SPELL")
 	if resist_spell != null:
@@ -303,14 +319,18 @@ static func _collect_mitigation(creature: TCGCardInstance, out: Array[Dictionary
 			"%d%% less damage from spell attacks of any element — and ONLY spells" % resist_spell.get_resist_pct(), out, resist_spell)
 
 	if creature.has_keyword(&"ANTIDOTE"):
-		var covered: Array[String] = []
+		var resisted: Array[String] = []
 		var blocked: Array[String] = []
 		for element: Constants.ElementType in creature.get_antidote_elements():
-			covered.append(Constants.ElementType.keys()[element])
+			if element != Constants.ElementType.POISON:
+				resisted.append(Constants.ElementType.keys()[element])
 			blocked.append(Constants.element_pip_noun(element))
-		_append_mitigation(creature, &"ANTIDOTE", "%d%% less %s damage · blocks %s entirely" % [
-			roundi((1.0 - Constants.RESIST_MULT_ANTIDOTE) * 100.0), "/".join(covered),
-			"/".join(blocked)], out)
+		var parts: Array[String] = ["immune to POISON damage"]
+		if not resisted.is_empty():
+			parts.append("%d%% less %s damage" % [
+				roundi((1.0 - Constants.RESIST_MULT_ANTIDOTE) * 100.0), "/".join(resisted)])
+		parts.append("blocks %s entirely" % "/".join(blocked))
+		_append_mitigation(creature, &"ANTIDOTE", " · ".join(parts), out)
 
 	# DUELIST only pays out while the PARRY half is also live and the blow is melee.
 	if creature.has_keyword(&"DUELIST") and creature.has_keyword(&"PARRY"):
@@ -378,11 +398,11 @@ static func _collect_derived_stats(creature: TCGCardInstance, out: Array[Diction
 	# be hit, which is what makes a fresh front-rank body a meat shield.
 	if creature.is_spawn_protected():
 		out.append(_entry(CAT_STAT, "Spawning",
-			"played this turn: cannot act, and cannot be attacked or targeted by the enemy. Your own gear, potions and specials still reach it.",
+			"cannot act, and cannot be attacked or targeted directly by the enemy. Your own gear, potions and specials still reach it.",
 			NO_DURATION, "", ""))
 	elif creature.is_spawning():
 		out.append(_entry(CAT_STAT, "Spawning",
-			"played this turn: cannot act until your next turn. It can still be attacked — a fresh front-rank minion is a shield.",
+			"cannot act until your next turn. It can still be attacked and takes normal damage.",
 			NO_DURATION, "", ""))
 	elif creature.is_untargetable():
 		out.append(_entry(CAT_STAT, "Untargetable",
@@ -477,6 +497,16 @@ static func _collect_buffs(creature: TCGCardInstance, out: Array[Dictionary]) ->
 			creature.damage_resist_buff_source_kind
 		))
 
+	if creature.feast_heal_turns > 0 and creature.feast_heal_amount > 0:
+		out.append(_entry(
+			CAT_BUFF,
+			_label_or(creature.feast_heal_source, "Feast of Champions"),
+			"%d HEAL at owner upkeep" % creature.feast_heal_amount,
+			creature.feast_heal_turns,
+			creature.feast_heal_source,
+			creature.feast_heal_source_kind
+		))
+
 ## Kill-trigger accumulators (BLOODLUST / OVERSHIELD_ON_DEATH). These never expire and survive both
 ## aura recalculation and Mass Dispel, so they report NO_DURATION. The source names the ability
 ## that granted them (recorded by TCGCardInstance.add_kill_bonus), so a wolf that grew on kills
@@ -553,7 +583,12 @@ static func _pip_detail(creature: TCGCardInstance, element: Constants.ElementTyp
 				"hp", "-1 max HP/turn")
 		Constants.ElementType.FROST:
 			var frost: String = StatDisplay.bbcode("spd", "-%d SPD" % stacks)
-			return "%s — frozen: no combat turns at all" % frost if creature.get_effective_speed() == 0 else frost
+			if creature.is_frozen:
+				return "%s — frozen for this turn" % frost
+			if stacks >= Constants.FROST_GUARANTEED_FREEZE_PIPS:
+				return "%s — freezes for 1 turn at upkeep" % frost
+			return "%s — %d%% chance to freeze for 1 turn at upkeep" % [
+				frost, roundi(Constants.FROST_ONE_PIP_FREEZE_CHANCE * 100.0)]
 		Constants.ElementType.HEX:
 			return StatDisplay.bbcode("dmg", "-%d DMG" % stacks)
 		Constants.ElementType.SHRED:

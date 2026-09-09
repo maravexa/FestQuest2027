@@ -34,17 +34,23 @@ const PHRASES: Dictionary = {
 	&"DODGE":        {"text": "%s%% chance to DODGE"},
 	&"STUN":         {"text": "%s%% chance to STUN"},
 	&"PARRY":        {"text": "%s%% chance to counter melee attackers"},
-	&"RESIST":       {"text": "Takes %s%% less %s damage"},
-	&"RESIST_MELEE": {"text": "Takes %s%% less damage from melee and ranged attacks"},
-	&"RESIST_SPELL": {"text": "Takes %s%% less damage from spells"},
-	&"RESIST_ALL":   {"text": "Takes %s%% less damage from every source"},
+	&"RESIST":        {"text": "+%s%% %s RESIST"},
+	&"RESIST_MELEE":  {"text": "+%s%% MELEE RESIST"},
+	&"RESIST_RANGED": {"text": "+%s%% RANGED RESIST"},
+	&"RESIST_BEAST":  {"text": "+%s%% BEAST RESIST"},
+	&"RESIST_UNDEAD": {"text": "+%s%% UNDEAD RESIST"},
+	&"RESIST_SPELL":  {"text": "+%s%% SPELL RESIST"},
+	&"RESIST_ALL":    {"text": "+%s%% ALL RESIST"},
 	&"REGENERATE":   {"text": "Heals %s HP at the start of every turn"},
+	&"OVERHEAL_PER_TURN":            {"text": "+%s HP at the start of every turn"},
 	&"OVERHEAL_PER_UNSPENT_TURN":    {"text": "+%s HP per unspent turn"},
+	&"SP_COST_REDUCTION_GEAR":       {"text": "-%s SP cost for GEAR"},
 	&"STUN_MELEE":   {"text": "A melee attacker that connects is stunned for %s"},
 	&"CLEANSE":      {"text": "Strips %s element token%s"},
-	# The pip is substituted in the match arm below, not by with_pips: POISON_BLADES always adds a
-	# POISON pip, whatever element the carrying ability itself deals. Prof. Katie's is element 3.
-	&"POISON_BLADES": {"text": "Successful attacks +%s"},
+	# The pip is substituted in the match arm below, not by with_pips: blade keywords add their named
+	# status pip whatever element the carrying ability itself deals.
+	&"POISON_BLADES": {"text": "%s%% chance: successful attacks +%s"},
+	&"SANGUINE_BLADES": {"text": "%s%% chance: successful attacks +%s"},
 }
 
 
@@ -95,14 +101,20 @@ static func auto_description(ability: CardAbility) -> String:
 		# RESIST is element-scoped since the ward split, so its sentence has to name the element it
 		# actually covers — "Takes 50% less MAGIC damage", not a bare "less damage".
 		&"RESIST":
-			return template % [value, Constants.ElementType.keys()[ability.element]]
+			var covered: Array[Constants.ElementType] = ability.elemental_resistances \
+				if not ability.elemental_resistances.is_empty() else [ability.element]
+			var names: Array[String] = []
+			for element: Constants.ElementType in covered:
+				names.append(Constants.ElementType.keys()[element])
+			return template % [value, "/".join(names)]
 		&"CLEANSE":
 			return template % [value, "" if value == 1 else "s"]
-		# The word POISON is replaced by the pip itself — the keyword's whole payload is "one more
-		# poison token per hit", and a dot says that faster than the word does. Always POISON's
-		# colour, never the ability's own element.
-		&"POISON_BLADES":
-			return template % pips(Constants.ElementType.POISON, value)
+		# The status name is replaced by the pip itself — always the keyword's fixed status colour,
+		# never the carrying weapon/ability's own (usually PHYSICAL) element.
+		&"POISON_BLADES", &"SANGUINE_BLADES":
+			var pip_element: Constants.ElementType = Constants.ElementType.POISON \
+				if ability.keyword == &"POISON_BLADES" else Constants.ElementType.SANGUINE
+			return template % [value, pips(pip_element, 1)]
 		&"STUN_MELEE":
 			return template % ("a turn" if value == 1 else "%d turns" % value)
 	return template % value
@@ -138,7 +150,8 @@ static func _parameter(ability: CardAbility, unit: String) -> int:
 			return ability.get_dodge_pct()
 		&"STUN":
 			return ability.get_stun_pct()
-		&"RESIST", &"RESIST_MELEE", &"RESIST_SPELL", &"RESIST_ALL":
+		&"RESIST", &"RESIST_MELEE", &"RESIST_RANGED", &"RESIST_BEAST", \
+			&"RESIST_UNDEAD", &"RESIST_SPELL", &"RESIST_ALL":
 			return ability.get_resist_pct()
 	# PARRY and any future percentage keyword with no legacy float field of its own. The fallback
 	# mirrors the engine's: an unparameterised PARRY counters every melee attacker.

@@ -9,7 +9,7 @@
 script = ExtResource("1_o8yqw")
 focal_point = Vector2(0.60315764, 0.46514067)
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_bw5dl"]
 script = ExtResource("2_ability")
 ability_name = "Fire Fans"
 speed_modifier = 1
@@ -18,9 +18,8 @@ element = 0
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Smokescreen"
-description = ""
 keyword = &"DODGE"
-shield_modifier = 1
+shield_modifier = 2
 keyword_value = 30
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -39,9 +38,8 @@ subclass = "Acrobat"
 faction = 3
 hp = 7
 attack = 3
-defense = 2
 keywords = Array[StringName]([&"DODGE", &"AUTO_BRACE"])
-attack_ability = SubResource("CardAbility_1")
+attack_ability = SubResource("Resource_bw5dl")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 unlock_source = &"bc_firedancer_angie"

@@ -1,15 +1,14 @@
-## TouchScroll — two-finger swipe scrolling for touchscreen environments (the Android builds).
+## TouchScroll — single-finger swipe scrolling for touchscreen environments (the Android builds).
 ##
 ## Godot's ScrollContainer only pans on unconsumed single-finger drags, and nearly every tile /
 ## button in these menus consumes its pointer events (MOUSE_FILTER_STOP), so lists full of
-## interactive tiles cannot be swiped at all on a touchscreen. Rather than fight each tile's
-## event handling, this autoload implements a TWO-finger pan: put two fingers anywhere inside a
-## scrollable region and drag. One finger stays the tap / long-press pointer; two fingers always
-## mean scroll.
+## interactive tiles cannot be swiped at all on a touchscreen. Rather than give every mini-game
+## its own workaround, this autoload pans the nearest scrollable under the first finger. Press and
+## release still flow to the GUI unchanged, so a still gesture remains a tap / long-press and the
+## controls' existing drift cancellation suppresses a tap once that finger moves.
 ##
-## Index-0 touch keeps flowing to the GUI unchanged — the tiles' own drift-cancel then
-## suppresses their tap while the fingers move — but index>=1 touches are consumed here whenever
-## two or more fingers are down, so the second finger never presses a button of its own.
+## Additional fingers are ignored and consumed while the primary gesture is live, so they cannot
+## press a second button or make the scroll run at a different speed.
 ##
 ## Scroll targets are resolved from the control under the pointer, walking up to the nearest
 ## ScrollContainer (or any control exposing get_v_scroll_bar(): RichTextLabel, ItemList, Tree).
@@ -18,8 +17,11 @@ extends Node
 
 const UITouchLib := preload("res://shared/ui/touch_input.gd")
 
-var _touch_points: Dictionary = {}   ## touch index -> last known position (canvas coords)
-var _pan_target: Control = null      ## resolved scrollable under the fingers; null = no pan
+var _active_touch_index: int = -1  ## first finger in the current gesture; -1 = none
+var _pan_target: Control = null     ## scrollable locked when the active finger first drags
+## The GUI hover owner is updated after `_input` sees the initial touch. Resolve on the first drag,
+## when it is guaranteed to describe the active finger, and never retarget during that gesture.
+var _pan_target_resolved: bool = false
 
 func _ready() -> void:
 	if not UITouchLib.is_touch_device():
@@ -29,26 +31,36 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var st: InputEventScreenTouch = event as InputEventScreenTouch
 		if st.pressed:
-			_touch_points[st.index] = st.position
-			# The pan target is locked when the second finger lands, from wherever the GUI's
-			# pointer currently is — both fingers are over the list being scrolled.
-			if _touch_points.size() == 2:
-				_pan_target = _scrollable_under_pointer()
-		else:
-			_touch_points.erase(st.index)
-			if _touch_points.size() < 2:
+			if _active_touch_index < 0:
+				_active_touch_index = st.index
 				_pan_target = null
-		if st.index > 0 and _touch_points.size() >= 1:
+				_pan_target_resolved = false
+			else:
+				get_viewport().set_input_as_handled()
+		elif st.index == _active_touch_index:
+			_active_touch_index = -1
+			_pan_target = null
+			_pan_target_resolved = false
+		else:
+			# A secondary release belongs to the ignored secondary press above.
 			get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag:
 		var sd: InputEventScreenDrag = event as InputEventScreenDrag
-		if _touch_points.has(sd.index):
-			_touch_points[sd.index] = sd.position
-		if _touch_points.size() >= 2 and is_instance_valid(_pan_target):
-			# Each finger's drag contributes half, so the pan follows the gesture's midpoint
-			# and doesn't double-speed when both fingers report the same motion.
-			_apply_scroll(sd.relative * 0.5)
-		if sd.index > 0:
+		if sd.index == _active_touch_index:
+			if not _pan_target_resolved:
+				# By the first drag, touch-to-mouse emulation has updated the GUI hover owner to
+				# the pressed control. Lock once so crossing nested children cannot retarget.
+				_pan_target = _scrollable_under_pointer()
+				_pan_target_resolved = true
+			if is_instance_valid(_pan_target):
+				# One physical finger maps one-for-one to content movement. Leave the event
+				# unhandled so the pressed tile also receives motion and cancels its tap/hold.
+				_apply_scroll(sd.relative)
+			else:
+				_pan_target = null
+		else:
+			# Only the first finger owns this gesture. Consuming later drags keeps multi-touch
+			# from activating unrelated controls while preserving one consistent scroll speed.
 			get_viewport().set_input_as_handled()
 
 ## The nearest scrollable ancestor of the control the GUI pointer is over, or null.
@@ -82,6 +94,11 @@ func _apply_scroll(delta: Vector2) -> void:
 		sc.scroll_vertical -= roundi(delta.y)
 		sc.scroll_horizontal -= roundi(delta.x)
 		return
-	var bar: VScrollBar = _pan_target.call("get_v_scroll_bar") as VScrollBar
-	if bar != null and bar.visible:
-		bar.value -= delta.y
+	if _pan_target.has_method("get_v_scroll_bar"):
+		var vbar: VScrollBar = _pan_target.call("get_v_scroll_bar") as VScrollBar
+		if vbar != null and vbar.visible:
+			vbar.value -= delta.y
+	if _pan_target.has_method("get_h_scroll_bar"):
+		var hbar: HScrollBar = _pan_target.call("get_h_scroll_bar") as HScrollBar
+		if hbar != null and hbar.visible:
+			hbar.value -= delta.x

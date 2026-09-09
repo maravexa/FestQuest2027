@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Power Chord"
 description = "STORM damage and applies 1 storm pip."
-damage_modifier = 3
+damage_modifier = 4
 attack_type = 1
 element = 1
 elemental_chance = 100
@@ -38,7 +38,7 @@ subclass = "Bard"
 faction = 9
 living_type = 0
 hp = 7
-attack = 2
+attack = 1
 defense = 2
 speed = 2
 keywords = Array[StringName]([&"VALOR"])

@@ -175,18 +175,20 @@ func clear_persistent_arrows() -> void:
 ## arrow_data entries must have: from_global, to_global, damage, element.
 ## Optional: attack_type — a Constants.AttackType picking the damage-type silhouette (-1 = classic
 ## arrow), so a hover preview reads as the same melee bar / dart run / spell wave the hit will draw.
+## Optional: offset — a global-space perpendicular displacement for parallel return tracers.
 func set_preview_arrows(arrow_data: Array[Dictionary]) -> void:
 	# Remove existing preview arrows, keep flash and end-of-combat persistent arrows
 	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return not a.get("is_preview", false))
 
 	var inv := get_global_transform().affine_inverse()
 	for data: Dictionary in arrow_data:
+		var local_offset: Vector2 = inv.basis_xform(data.get("offset", Vector2.ZERO))
 		_arrows.append({
-			"from_pos": inv * data.from_global,
-			"to_pos": inv * data.to_global,
+			"from_pos": inv * data.from_global + local_offset,
+			"to_pos": inv * data.to_global + local_offset,
 			"damage": data.damage,
 			"element": data.element,
-			"offset": Vector2.ZERO,
+			"offset": local_offset,
 			"age": 0.0,
 			"total_lifetime": 0.0,
 			"travel_time": 0.0,

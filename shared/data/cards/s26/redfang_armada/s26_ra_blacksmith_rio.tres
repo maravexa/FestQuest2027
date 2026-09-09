@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Boarding Lance"
 description = "Melee PHYSICAL attack."
-damage_modifier = 2
+damage_modifier = 3
 element = 7
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -34,7 +34,7 @@ subclass = "Blacksmith"
 faction = 6
 living_type = 1
 hp = 5
-attack = 2
+attack = 1
 defense = 2
 keywords = Array[StringName]([&"VALOR"])
 attack_ability = SubResource("CardAbility_1")

@@ -6,23 +6,23 @@
 
 [sub_resource type="Resource" id="Resource_swvte"]
 script = ExtResource("2_ability")
-ability_name = "Bone Club"
-description = ""
-keyword = &"STUN"
-damage_modifier = 4
-keyword_value = 50
+ability_name = "Twinshot Flintlock"
+speed_modifier = 1
+attack_type = 1
+element = 9
+elemental_chance = 100
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Cursed Flintlock"
-shield_modifier = 1
-attack_type = 1
-element = 9
-elemental_chance = 50
+ability_name = "Parry"
+description = "Counter Melee attackers"
+keyword = &"PARRY"
+shield_modifier = 3
+keyword_value = 100
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Salvage"
+ability_name = "Loot"
 description = "Spend a turn to recycle graveyard gear"
 keyword = &"RECYCLE"
 
@@ -35,8 +35,7 @@ subclass = "Pirate"
 faction = 5
 hp = 4
 attack = 3
-defense = 2
-keywords = Array[StringName]([&"STUN", &"RECYCLE"])
+keywords = Array[StringName]([&"PARRY", &"RECYCLE"])
 attack_ability = SubResource("Resource_swvte")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

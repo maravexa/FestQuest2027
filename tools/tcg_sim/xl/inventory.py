@@ -42,7 +42,7 @@ for g in sorted(by_g):
     print(g, dict(sorted(by_g[g].items())))
 
 # support pool capacity per guild under XL caps
-XL_CAP_SUPPORT = {"COMMON":10,"ODD":6,"RARE":1,"EXOTIC":1}
+XL_CAP_SUPPORT = {"COMMON":10,"ODD":6,"RARE":2,"EXOTIC":2}
 print("\nXL support capacity (max copies of all gear+specials):")
 for g in sorted(by_g):
     cap = sum(XL_CAP_SUPPORT[c["rarity"]] for c in cards if c["faction"]==g and c["cls"] in ("GEAR","SPECIAL"))

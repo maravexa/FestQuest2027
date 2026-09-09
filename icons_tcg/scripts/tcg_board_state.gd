@@ -36,6 +36,30 @@ var opponent_hp: int = Constants.PLAYER_MAX_HP
 var opponent_max_hp: int = Constants.PLAYER_MAX_HP  ## Identity-square max HP (editable in sandbox)
 var opponent_shield: int = 0
 
+## Match-scoped limits copied from TCGMatchRules during setup. Keeping them on the board lets every
+## card-moving resolver enforce the same hand/deck-out contract without reaching back into a scene
+## Node or falling through to global constants.
+var max_hand_size: int = Constants.MAX_HAND_SIZE
+var deckout_damage: int = Constants.DECKOUT_DAMAGE
+var spawn_points_per_turn: int = Constants.SPAWN_POINTS_PER_TURN
+var attack_shield_regen_rate: float = 0.0
+var defense_shield_regen_rate: float = 0.5
+
+## Card-class SP discounts earned from the stance each side held at its latest turn start.
+## `{side -> {CardClass -> reduction}}`; the active side's entry is replaced once per DRAW phase.
+var turn_spawn_cost_reductions: Dictionary = {true: {}, false: {}}
+## Human-readable source rows captured beside the numeric snapshot for the identity popup/LAN view.
+var turn_spawn_cost_reduction_effects: Dictionary = {true: [], false: []}
+
+## The match-aware price of a card for `side`, floored at zero. Static deck metrics intentionally
+## continue to use the printed price; all live-play consumers use this one turn snapshot.
+func spawn_cost_for(card: TCGCardInstance, side: bool) -> int:
+	if card == null or card.definition == null:
+		return 0
+	var by_class: Dictionary = turn_spawn_cost_reductions.get(side, {})
+	var reduction: int = int(by_class.get(card.definition.card_class, 0))
+	return maxi(card.get_spawn_cost() - reduction, 0)
+
 # ---------------------------------------------------------------------------
 # Elemental surge (the Mages Guild sweep trio)
 # ---------------------------------------------------------------------------
@@ -362,7 +386,7 @@ func reset_creature(target: TCGCardInstance) -> Dictionary:
 			continue
 		# Gear goes to whoever OWNS it — PICKPOCKET / Steal may have flipped that mid-match.
 		var gear_hand: Array[TCGCardInstance] = get_hand(gear_card.owner_is_player)
-		if gear_hand.size() < Constants.MAX_HAND_SIZE:
+		if gear_hand.size() < max_hand_size:
 			gear_hand.append(gear_card)
 			returned.append(gear_card.definition.card_name)
 		else:
@@ -419,6 +443,26 @@ func get_adjacent_creatures(card: TCGCardInstance) -> Array[TCGCardInstance]:
 # Targeting
 # ---------------------------------------------------------------------------
 
+## Whether a creature currently screens `defending_player` from direct face attacks.
+##
+## A creature must be targetable by the opposing side to screen its player: hiding behind
+## UNTARGETABLE, stealth, or another protection cannot also make the identity square unreachable.
+## Row position still matters for targetable bodies: every living FRONT-row creature blocks,
+## including a newly played Minion, while a BACK-row creature only joins the defense once AWAKE.
+func has_face_blocker(defending_player: bool) -> bool:
+	for card: Variant in _front(defending_player):
+		var creature: TCGCardInstance = card as TCGCardInstance
+		if creature != null and creature.is_alive() \
+				and creature.can_be_targeted_by(not defending_player):
+			return true
+	for card: Variant in _back(defending_player):
+		var creature: TCGCardInstance = card as TCGCardInstance
+		if creature != null and creature.is_alive() \
+				and creature.creature_state == Constants.CreatureState.AWAKE \
+				and creature.can_be_targeted_by(not defending_player):
+			return true
+	return false
+
 ## Returns valid attack targets for the given attacker.
 ## Front-row-first rule: back row only targetable if front empty or attacker has DIRECT.
 ## DIRECT attackers can target any creature on the field (bypasses front-row-first rule).
@@ -443,7 +487,7 @@ func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> 
 	# the spell.
 	if attacker.mesmerized_by != null:
 		var mesmerizer: TCGCardInstance = attacker.mesmerized_by
-		if mesmerizer.is_alive() and mesmerizer.can_be_targeted() \
+		if mesmerizer.is_alive() and _can_attacker_target(attacker, mesmerizer) \
 				and _creatures_for(defending_player).has(mesmerizer):
 			var transfixed: Array[TCGCardInstance] = [mesmerizer]
 			return transfixed
@@ -456,12 +500,12 @@ func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> 
 
 	var front_targets: Array[TCGCardInstance] = []
 	for card in front:
-		if card != null and card.can_be_targeted():
+		if card != null and _can_attacker_target(attacker, card):
 			front_targets.append(card)
 
 	var back_targets: Array[TCGCardInstance] = []
 	for card in back:
-		if card != null and card.can_be_targeted():
+		if card != null and _can_attacker_target(attacker, card):
 			back_targets.append(card)
 
 	# DIRECT keyword bypasses the front-row-first rule — the attacker may target any
@@ -479,18 +523,8 @@ func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> 
 		if not taunt_targets.is_empty():
 			return taunt_targets
 		# No TAUNT blockers — DIRECT can hit any targetable creature.
-		# Return empty only when no creatures remain, so the caller routes to direct player HP damage.
-		# Check the raw rows for any alive creature (including SLEEPING Icons) to block HP damage.
-		if all_targets.is_empty():
-			var any_alive: bool = false
-			for card: TCGCardInstance in _creatures_for(defending_player):
-				if card.is_alive():
-					any_alive = true
-					break
-			if any_alive:
-				# Creatures exist but none are currently targetable (e.g. all SLEEPING).
-				# Don't route to player HP — return empty to stall.
-				return []
+		# An empty target array does not itself authorize face damage: callers pair it with the
+		# row-aware has_face_blocker() query. A protected creature cannot also screen the identity.
 		return all_targets
 
 	# Front row first: only target back row if front is empty
@@ -501,6 +535,16 @@ func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> 
 			return taunt_targets  # MUST target a TAUNT creature
 		return front_targets
 	return back_targets
+
+
+## Attacker-specific target restrictions belong here, beside front-rank and DIRECT resolution, so
+## the AI, player highlights, hover previews and authoritative attack request all receive the same
+## legal set. Beast Whisperer is damage mitigation now, not a targeting restriction, and therefore
+## belongs in DamagePipeline rather than here.
+static func _can_attacker_target(attacker: TCGCardInstance, target: TCGCardInstance) -> bool:
+	if target == null or not target.can_be_targeted():
+		return false
+	return true
 
 # ---------------------------------------------------------------------------
 # Aggregate queries
@@ -616,6 +660,10 @@ func refresh_all_auras(force: bool = false) -> void:
 			if compute_display_projections:
 				creature.projected_upkeep_heal = TCGUpkeepResolver.project_upkeep_heal(
 					self, is_player, creature)
+				var shield_rate: float = defense_shield_regen_rate \
+					if creature.stance == Constants.Stance.DEFENSE else attack_shield_regen_rate
+				creature.projected_upkeep_shield = creature.shield_after_regeneration(
+					ceili(float(maxi(creature.get_effective_shield(), 0)) * shield_rate))
 			var new_effective: int = creature.get_effective_shield()
 			if new_effective > old_effective:
 				creature.current_shield += (new_effective - old_effective)
@@ -673,7 +721,7 @@ func draw_cards(is_player: bool, count: int, apply_deckout: bool = true) -> Dict
 	# CLAMPED rather than broken out of mid-loop: the deckout penalty below fires when fewer cards
 	# came back than were asked for, and cutting the loop short would charge a side for a deck that
 	# had plenty left. Undrawn cards stay on top of the deck.
-	count = mini(count, Constants.MAX_HAND_SIZE - hand.size())
+	count = mini(count, max_hand_size - hand.size())
 	if count <= 0:
 		return {"cards_drawn": [] as Array[TCGCardInstance], "deckout_damage_taken": 0}
 
@@ -688,7 +736,7 @@ func draw_cards(is_player: bool, count: int, apply_deckout: bool = true) -> Dict
 
 	var deckout_damage: int = 0
 	if apply_deckout and drawn.size() < count:
-		deckout_damage = damage_player(is_player, Constants.DECKOUT_DAMAGE)
+		deckout_damage = damage_player(is_player, self.deckout_damage)
 
 	return {"cards_drawn": drawn, "deckout_damage_taken": deckout_damage}
 
@@ -708,7 +756,7 @@ func add_to_hand(card: TCGCardInstance, is_player: bool) -> bool:
 	if card == null:
 		return false
 	var hand: Array[TCGCardInstance] = get_hand(is_player)
-	if hand.size() >= Constants.MAX_HAND_SIZE:
+	if hand.size() >= max_hand_size:
 		move_to_graveyard(card)
 		return false
 	hand.append(card)
@@ -792,11 +840,16 @@ func build_side_view(is_player: bool, reveal_hand: bool, id_provider: Callable) 
 		back_views.append(_card_view_or_null(card as TCGCardInstance, id_provider))
 	var graveyard_views: Array = []
 	for card: TCGCardInstance in get_graveyard(is_player):
-		graveyard_views.append(card.to_net_view(0))
+		# Grave Robbing can select exact cards from either graveyard on a LAN guest. Grave cards
+		# therefore need the same stable match id as hand/board cards rather than the old display-only
+		# zero placeholder.
+		graveyard_views.append(card.to_net_view(int(id_provider.call(card))))
 	var hand_views: Array = []
 	if reveal_hand:
 		for card: TCGCardInstance in get_hand(is_player):
-			hand_views.append(card.to_net_view(int(id_provider.call(card))))
+			var view: Dictionary = card.to_net_view(int(id_provider.call(card)))
+			view["spawn_cost"] = spawn_cost_for(card, is_player)
+			hand_views.append(view)
 	return {
 		"hp": get_hp(is_player),
 		"shield": player_shield if is_player else opponent_shield,

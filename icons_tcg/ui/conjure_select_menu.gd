@@ -2,7 +2,7 @@
 ##   • RESURRECT — opened when a RAISE_DEAD attacker (e.g. Conjurer Michael) "attacks" a graveyard;
 ##     lists only the conjurable minions and picking one resurrects it.
 ##   • VIEW — opened by simply clicking a graveyard at any other time; lists every card in it as a
-##     read-only inspection view where clicking a card does nothing.
+##     read-only inspection view where tapping a card opens detail without changing the match.
 ## Reuses CardBrowserController for the card grid, seeded via set_card_source — so it never
 ## instantiates the full 400+ card catalogue. A Back button closes the menu (in RESURRECT mode
 ## without spending the attack, letting Michael switch and attack normally instead).
@@ -11,10 +11,16 @@ extends PanelContainer
 
 signal creature_chosen(card_def: CardDefinition)
 signal back_pressed
+## Grave Robbing is the one picker that reads both piles. The controller owns the concrete
+## instances; this menu only asks it to refresh from the selected local/opponent source.
+signal graveyard_source_changed(source_is_player: bool)
 ## Re-emitted from the embedded browser so the parent controller can drive a full-viewport
 ## preview overlay (positioned in viewport space, never clipped) instead of one nested here.
 signal card_hovered(card_instance: TCGCardInstance, hand_card: HandCard)
 signal card_hover_exited
+## A deliberate tap/click on a card in read-only VIEW mode requests a pinned detail panel. Desktop
+## hover already exposes detail, but touch needs this explicit short-press path.
+signal card_preview_requested(card_def: CardDefinition)
 ## Sandbox enriched-viewer resurrection of the selected card: as_undead=true → Necromancy,
 ## false → Regrowth (Living).
 signal resurrect_requested(card_def: CardDefinition, as_undead: bool)
@@ -25,7 +31,7 @@ var _back_btn: Button = null
 var _empty_label: Label = null
 var _title_label: Label = null
 var _pending_defs: Array[CardDefinition] = []
-## When true the popup is a read-only graveyard view: clicking a card does nothing.
+## When true the popup is a read-only graveyard view: a card tap previews but performs no action.
 var _view_only: bool = false
 ## Sandbox enriched viewer: clicking a card selects it (rather than resolving) and the
 ## Necromancy / Regrowth buttons resurrect that selection.
@@ -35,6 +41,10 @@ var _button_row: HBoxContainer = null
 var _necro_btn: Button = null
 var _regrow_btn: Button = null
 var _selected_label: Label = null
+var _grave_source_row: HBoxContainer = null
+var _local_grave_btn: Button = null
+var _opponent_grave_btn: Button = null
+var _grave_rob_mode: bool = false
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -61,6 +71,23 @@ func _build_layout() -> void:
 	_title_label.add_theme_font_size_override("font_size", UITouch.font_px(15))
 	_title_label.add_theme_color_override("font_color", Color(0.78, 0.55, 0.95))
 	_vbox.add_child(_title_label)
+
+	# Grave Robbing source tabs. Hidden for Conjure, Recycle, ordinary grave views and Sandbox.
+	_grave_source_row = HBoxContainer.new()
+	_grave_source_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_grave_source_row.add_theme_constant_override("separation", 8)
+	_grave_source_row.visible = false
+	_vbox.add_child(_grave_source_row)
+	_local_grave_btn = Button.new()
+	_local_grave_btn.text = "Local Grave"
+	MenuStyle.style_menu_button(_local_grave_btn, 14, 0, 34)
+	_local_grave_btn.pressed.connect(func() -> void: graveyard_source_changed.emit(true))
+	_grave_source_row.add_child(_local_grave_btn)
+	_opponent_grave_btn = Button.new()
+	_opponent_grave_btn.text = "Opponent Grave"
+	MenuStyle.style_menu_button(_opponent_grave_btn, 14, 0, 34)
+	_opponent_grave_btn.pressed.connect(func() -> void: graveyard_source_changed.emit(false))
+	_grave_source_row.add_child(_opponent_grave_btn)
 
 	# Sandbox enriched-viewer action row: resurrect the selected card as Undead or Living.
 	# Hidden in every non-sandbox mode (RESURRECT / RECYCLE / VIEW).
@@ -119,6 +146,7 @@ func _build_layout() -> void:
 func open_for_graveyard(defs: Array[CardDefinition], _source_is_player: bool) -> void:
 	_view_only = false
 	_sandbox_mode_view = false
+	_grave_rob_mode = false
 	_title_label.text = "Conjure Minion — choose a creature to raise"
 	_empty_label.text = "No minions to raise."
 	_back_btn.text = "← Back (keep attack)"
@@ -130,6 +158,7 @@ func open_for_graveyard(defs: Array[CardDefinition], _source_is_player: bool) ->
 func open_for_recycle(defs: Array[CardDefinition], _source_is_player: bool, include_special: bool = false) -> void:
 	_view_only = false
 	_sandbox_mode_view = false
+	_grave_rob_mode = false
 	var verb: String = "Re-use" if include_special else "Recycle"
 	_title_label.text = "%s — choose a card to return to hand" % verb
 	_empty_label.text = "No cards to %s." % verb.to_lower()
@@ -137,10 +166,11 @@ func open_for_recycle(defs: Array[CardDefinition], _source_is_player: bool, incl
 	_show_with_defs(defs)
 
 ## VIEW mode: (re)builds the browser with every card in the graveyard for read-only inspection,
-## then shows the menu centered. Clicking a card does nothing in this mode.
+## then shows the menu centered. A card tap requests detail but never changes match state.
 func open_for_view(defs: Array[CardDefinition], _source_is_player: bool) -> void:
 	_view_only = true
 	_sandbox_mode_view = false
+	_grave_rob_mode = false
 	_title_label.text = "Graveyard — %d card%s" % [defs.size(), "" if defs.size() == 1 else "s"]
 	_empty_label.text = "Graveyard is empty."
 	_back_btn.text = "← Close"
@@ -151,6 +181,7 @@ func open_for_view(defs: Array[CardDefinition], _source_is_player: bool) -> void
 func open_for_sandbox(defs: Array[CardDefinition], _source_is_player: bool) -> void:
 	_view_only = false
 	_sandbox_mode_view = true
+	_grave_rob_mode = false
 	_selected_def = null
 	_title_label.text = "Graveyard (Sandbox) — pick a card, then resurrect it"
 	_empty_label.text = "Graveyard is empty."
@@ -158,10 +189,30 @@ func open_for_sandbox(defs: Array[CardDefinition], _source_is_player: bool) -> v
 	_update_sandbox_buttons()
 	_show_with_defs(defs)
 
+## GRAVE ROBBING mode: shows GEAR from one pile at a time while retaining both source tabs.
+## selected/capacity describe the staged cast, so the very small mobile header communicates how
+## many more picks are required without adding another text row.
+func open_for_grave_robbing(
+	defs: Array[CardDefinition],
+	source_is_player: bool,
+	selected: int,
+	capacity: int
+) -> void:
+	_view_only = false
+	_sandbox_mode_view = false
+	_grave_rob_mode = true
+	_title_label.text = "Grave Robbing — choose GEAR (%d/%d)" % [selected, capacity]
+	_empty_label.text = "No GEAR in this graveyard."
+	_back_btn.text = "← Cancel"
+	_local_grave_btn.disabled = source_is_player
+	_opponent_grave_btn.disabled = not source_is_player
+	_show_with_defs(defs)
+
 ## Shared open path: seeds the browser with defs and centers the menu over the viewport.
 func _show_with_defs(defs: Array[CardDefinition]) -> void:
 	_pending_defs = defs
 	_empty_label.visible = defs.is_empty()
+	_grave_source_row.visible = _grave_rob_mode
 	# The resurrect action row + its hint label belong to the sandbox viewer only.
 	_button_row.visible = _sandbox_mode_view and not defs.is_empty()
 	_selected_label.visible = _sandbox_mode_view and not defs.is_empty()
@@ -213,7 +264,8 @@ func _on_browser_card_selected(card_def: CardDefinition) -> void:
 		_update_sandbox_buttons()
 		return
 	if _view_only:
-		return  # read-only inspection view — clicking a card does nothing
+		card_preview_requested.emit(card_def)
+		return  # read-only inspection view — preview only, never resolve an action
 	creature_chosen.emit(card_def)
 
 ## Sandbox viewer: enable / disable the resurrect buttons and refresh the selection hint to match

@@ -6,9 +6,9 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "StaffGarden"
-description = ""
+description = "100% chance to stun"
 keyword = &"STUN"
-keyword_value = 50
+keyword_value = 100
 damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0

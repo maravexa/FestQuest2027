@@ -3,29 +3,18 @@
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_7uovf"]
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_v2b1m"]
 script = ExtResource("1_7uovf")
 focal_point = Vector2(0.36338484, 0.47287834)
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_oxq5j"]
 script = ExtResource("2_ability")
 ability_name = "Firebolt"
-keyword = &"STUN"
-keyword_value = 50
 damage_modifier = 4
 attack_type = 2
 element = 0
-
-[sub_resource type="Resource" id="CardAbility_3"]
-script = ExtResource("2_ability")
-ability_name = "Elemental Attunement"
-description = "Half FIRE DMG"
-keyword = &"RESIST"
-keyword_value = 50
-element = 0
-elemental_resistances = Array[int]([0])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -37,6 +26,15 @@ attack_type = 2
 element = 0
 elemental_chance = 50
 
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Elemental Attunement"
+description = "+50% FIRE RESIST"
+keyword = &"RESIST"
+element = 0
+elemental_resistances = Array[int]([0])
+keyword_value = 50
+
 [resource]
 script = ExtResource("1_carddef")
 id = &"mg_flame_elemental"
@@ -45,12 +43,12 @@ rarity = 1
 subclass = "Elemental"
 faction = 1
 hp = 4
-attack = 2
-keywords = Array[StringName]([&"STUN", &"PIP_MELEE", &"RESIST"])
-attack_ability = SubResource("CardAbility_1")
+defense = 0
+keywords = Array[StringName]([&"PIP_MELEE", &"RESIST"])
+attack_ability = SubResource("Resource_oxq5j")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"mg_flame_elemental"
 art_focus = SubResource("Resource_v2b1m")
-original_csv_id = "41"
 model_scene = ExtResource("3_superhero_model")
+original_csv_id = "41"

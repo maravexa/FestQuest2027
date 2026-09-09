@@ -67,7 +67,7 @@ static func describe_per_turn(gear_def: CardDefinition) -> String:
 			# Constants.ELEMENT_PIP_NAMES for why no player-facing string says "pip".
 			return "%s per turn" % Constants.element_pip_label(Constants.ElementType.POISON, amount)
 		KIND_HEAL:
-			return "%d HP healed per turn" % amount
+			return "%d HP/turn\nOverheals" % amount
 		KIND_MAX_HEAL:
 			return "%d HP max-healed per turn" % amount
 	return ""

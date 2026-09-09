@@ -7,7 +7,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Cutlass Slash"
-damage_modifier = 3
+damage_modifier = 4
 element = 7
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -34,7 +34,7 @@ subclass = "Admiral"
 faction = 6
 living_type = 1
 hp = 5
-attack = 2
+attack = 1
 defense = 2
 speed = 2
 keywords = Array[StringName]([&"PARRY", &"VALOR"])

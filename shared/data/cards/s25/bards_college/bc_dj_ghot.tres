@@ -10,10 +10,10 @@ script = ExtResource("1_md2fh")
 focal_point = Vector2(0.60702497, 0.56959784)
 zoom = 1.1
 
-[sub_resource type="Resource" id="Resource_l8fbt"]
+[sub_resource type="Resource" id="Resource_im07h"]
 script = ExtResource("2_ability")
 ability_name = "Cursed Sub"
-damage_modifier = 3
+damage_modifier = 4
 attack_type = 2
 element = 8
 elemental_chance = 100
@@ -28,7 +28,7 @@ element = 4
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "DJ Booth"
-description = "Half melee and ranged DMG"
+description = "+50% MELEE RESIST"
 keyword = &"RESIST_MELEE"
 keyword_value = 50
 
@@ -41,10 +41,9 @@ card_class = 0
 subclass = "DJ"
 faction = 3
 hp = 7
-attack = 3
-defense = 2
+attack = 2
 keywords = Array[StringName]([&"RESIST_MELEE"])
-attack_ability = SubResource("Resource_l8fbt")
+attack_ability = SubResource("Resource_im07h")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 unlock_source = &"bc_dj_ghot"

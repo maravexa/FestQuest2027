@@ -3,19 +3,27 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_w65af"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_jnlyi"]
 script = ExtResource("1_w65af")
 focal_point = Vector2(0.5219442, 0.21173535)
 zoom = 1.35
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_vvluf"]
 script = ExtResource("2_ability")
 ability_name = "Fairy Bolt"
-damage_modifier = 4
+damage_modifier = 5
 attack_type = 2
 element = 4
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Pixie Dust"
+keyword = &"DODGE"
+shield_modifier = 2
+attack_type = 2
+keyword_value = 30
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -23,29 +31,20 @@ ability_name = "Royal Blessing"
 description = "+1 SHD to all allies"
 keyword = &"INSPIRE"
 
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Pixie Dust"
-description = ""
-keyword = &"DODGE"
-keyword_value = 30
-attack_type = 2
-
 [resource]
 script = ExtResource("1_carddef")
 id = &"il_fairy_princess_crissi"
 card_name = "Fairy Princess Crissi"
 rarity = 2
 card_class = 0
-subclass = "Fairy"
+subclass = "Royal"
 hp = 7
-attack = 3
-defense = 3
+attack = 2
 keywords = Array[StringName]([&"DODGE", &"INSPIRE"])
-attack_ability = SubResource("CardAbility_1")
+attack_ability = SubResource("Resource_vvluf")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"il_fairy_princess_crissi"
 art_focus = SubResource("Resource_jnlyi")
-flavor_text = "Tiny wings carry the empire's smallest blessings."
 model_scene = ExtResource("3_superhero_model")
+flavor_text = "Tiny wings carry the empire's smallest blessings."

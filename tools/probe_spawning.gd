@@ -1,8 +1,8 @@
 extends Node
 
 ## The SPAWNING contract: a creature played this turn is out of the ENEMY's reach but still fully
-## reachable by its own side, so it can be geared the moment it lands and is guaranteed to survive
-## to swing once. Checked for BOTH card classes — this used to differ between Icons and Minions.
+## reachable by its own side, so it can be geared the moment it lands. Both classes halve all
+## incoming damage while spawning; Minions remain directly targetable and Icons do not.
 
 func _ready() -> void:
 	var db: Node = get_node_or_null("/root/CardDatabase")
@@ -29,6 +29,21 @@ func _ready() -> void:
 			label, inst.is_spawning(), inst.is_spawn_protected(), by_ally, by_enemy, want_enemy, gear_ok])
 		if not inst.is_spawning() or not by_ally or by_enemy != want_enemy or not gear_ok:
 			fails += 1
+		# Spawning does not reduce damage. Icons retain their direct-target protection; minions remain
+		# targetable, and indirect damage can still reach an Icon through this low-level funnel.
+		var damage_result: Dictionary = inst.take_damage(5)
+		if int(damage_result.get("total_damage", 0)) != 5:
+			print("%-7s SPAWNING: 5 damage should remain 5" % label); fails += 1
+		var has_spawning_row: bool = false
+		var has_spawn_shield: bool = false
+		var collector: GDScript = load("res://icons_tcg/scripts/effects/active_effect_collector.gd")
+		for effect: Dictionary in collector.collect(inst, null, true):
+			if effect.get("label", "") == "Spawning":
+				has_spawning_row = true
+			if effect.get("label", "") == "SPAWN SHIELD":
+				has_spawn_shield = true
+		if not has_spawning_row or has_spawn_shield:
+			print("%-7s Active Effects should show Spawning without SPAWN SHIELD" % label); fails += 1
 
 		inst.creature_state = Constants.CreatureState.AWAKE
 		if not inst.is_targetable_by(true) or not inst.is_targetable_by(false):

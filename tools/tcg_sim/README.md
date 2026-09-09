@@ -6,10 +6,12 @@ balanced, and if not, which lever moves it" with numbers instead of impressions.
 | File | What it does |
 |------|--------------|
 | `deck_stats.gd` | Static analysis. Resolves a folder of `DeckDefinition` decks through the real `CardDatabase` and emits every extractable per-deck metric plus cross-deck ranks and z-scores. The per-deck formulas (and the keyword-tech bucket lists) live in the shared in-game engine `icons_tcg/scripts/stats/tcg_deck_metrics.gd` (`TCGDeckMetrics`) — the same class the deck builder's pillar strip, Deck Stats tab, and card summary compute from — so edit formulas THERE, and the audit + live UI stay in lockstep. |
-| `sim_matches.gd` | Empirical analysis. Plays real AI-vs-AI matches through the shipped `TCGMatchManager` and records outcomes plus full `TCGMatchStats` telemetry — and, per pair, a `flow` block of game-flow aggregates (decisive turn, lead changes, comebacks, AoE volley/wipe counters, ATTACK-stance occupancy) derived from the per-turn board timeline. Seats are configurable independently: `--tier-p1/--tier-p2` and `--features-p1/--features-p2` (AIFeatures — `all`, `none`, or a comma list), which is what makes asymmetric AI A/B sweeps possible. `--match-log=` writes a per-match JSONL corpus (flow + compact timelines); `--events-out= --events-sample=K` dumps full structured `CombatEvent` streams for the first K games of each pair (the deep-mining dataset). |
+| `sim_matches.gd` | Empirical analysis. Plays real AI-vs-AI matches through the shipped `TCGMatchManager` and records outcomes plus full `TCGMatchStats` telemetry — and, per pair, a `flow` block of game-flow aggregates (final lead gained, lead changes, comebacks, AoE volley/wipe counters, ATTACK-stance occupancy) derived from the per-turn board timeline. Seats are configurable independently: `--tier-p1/--tier-p2` and `--features-p1/--features-p2` (AIFeatures — `all`, `none`, or a comma list), which is what makes asymmetric AI A/B sweeps possible. `--match-log=` writes a per-match JSONL corpus (flow + compact timelines); `--events-out= --events-sample=K` dumps full structured `CombatEvent` streams for the first K games of each pair (the deep-mining dataset). |
 | `../bench_tcg_phase_timing.gd` | CPU timing probe. Replays one deterministic TCG matchup headlessly and reports setup, full-match, and DRAW / PLAY / END wall-clock timings through the manager's existing `phase_changed` signal. PLAY intentionally remains combined: splitting AI scoring, action application, and combat requires production instrumentation or a script-profiler capture. |
 | `merge_results.py` | Folds the sharded sim output into seat-combined matchups, per-deck and per-faction win rates with Wilson intervals. |
 | `analyze_flow.py` | The game-flow report over a sweep's `flow` blocks: per-deck steamroll/comeback/collapse profiles, volley usage, stance occupancy, matchup texture (earliest-decided and grindiest cells), wipe-victim stance. `--ab` reads an asymmetric sweep as a candidate-vs-baseline AI comparison (P1 = candidate): overall + mirror head-to-head strength with CIs, per-deck deltas, and behavioral deltas (did the candidate actually volley/brace more). |
+| `analyze_progression.py` | Streams a sweep's `--match-log` corpus plus turn-telemetry shards to measure the retrospective final-lead turn, live leader accuracy by absolute turn and threat-margin band, comeback rates at several deficit depths, lead-change frequency, and survivor-conditioned average board/economy progression. |
+| `analyze_keywords.py` | Streams the turn-stamped `kf` timeline into global and per-deck keyword-fire summaries: first-fire turn, winner/loser distribution, pre/post-final-lead timing, and win rate after cumulative fire thresholds. These are experiment leads, not causal estimates. |
 | `run_experiment.py` | Hypothesis runner: sweeps a baseline plus N variants in one session. Each variant is a set of guarded find/replace patches (constants, keyword code, card `.tres`, deck lists) applied to the tree, swept at the shared seed, and ALWAYS restored. `experiments/example_experiment.json` is the spec template. |
 | `compare_experiments.py` | The per-variant delta report: exact moved-cell attribution (unmoved cells are bit-identical), per-deck deltas with two-proportion z-tests, guild rollups, band/spread/SD headlines, largest cell swings. |
 | `composition_audit.py` | Classifies every S25 gear and Special into a category (multi-target / splash / tempo / friendly-buff; offense / defense / utility gear) by reading `SpecialResolver` and the card `.tres` files, then counts them per deck. This is the *what is in the decks* half of a balance question. |
@@ -19,6 +21,115 @@ balanced, and if not, which lever moves it" with numbers instead of impressions.
 | `report_template.html` | The tune-report page — guild table, then a diverging deck-win-rate chart against the pre-change ghost, then the authored changes-and-suggestions section. Carries no hand-typed numbers: `build_report_html.py --raw --narrative <prose>.json` injects the measured blob at `__DATA__`, so re-running the pipeline re-sources the whole document. |
 
 Output lands in `tools/tcg_sim/out/` (git-ignored).
+
+### Turn telemetry and the “final lead” marker
+
+Every ordinary sweep now stores compact per-turn distributions in each shard's `turn_telemetry`.
+For both seats and every absolute game turn, numeric leaves retain their sample count, sum, squared
+sum, and exact integer histogram. Lighter `deck_turn_telemetry` keeps the moments without duplicating
+histograms for every XL deck. This is enough to derive global means, standard deviations, medians,
+and arbitrary percentile bands without enabling the much larger per-match log. The measured state is:
+
+- instantaneous face HP/max HP; cumulative board HP/max HP, DMG, SHD, SPD, bodies and ATTACK stance;
+- deck, hand, and graveyard sizes plus banked and active-side available spawn points;
+- cumulative cards, creatures, and Specials played; damage dealt; and spawn points received; and
+- cumulative pips given/received plus current board pips, split by element;
+- cumulative resolved fires for every registered keyword, split by side and keyword; and
+- live stance-aware carrier counts for every registered keyword, including gear, grants, and auras.
+
+Samples are taken at the start of every game turn. The active side's spawn-point budget is annotated
+at PLAY after upkeep, drains, queued bonuses, and `SP_GAIN` resolve. Element-gain counters measure
+new stacks after DRAW-phase decay and attribute emitted hostile stack applications to the opposite
+side. Per-match `--match-log` timelines and sampled `--events-out` streams remain the tools for
+investigating individual causal sequences.
+
+When `--match-log` is enabled, every row also carries `k1` / `k2` per-match keyword-fire counts and
+the compact `kf` fire timeline. Each `kf` entry is
+`[turn, side, keyword, source_card_id, target_card_id, occurrence_kind, amount]`, with side `1` for
+P1 and `0` for P2. A fire means a mechanic actually resolved; it never counts the engine or AI merely
+querying `has_keyword()`. Continuous mechanics have no honest single fire, so their per-turn exposure
+is represented separately by `keyword_carriers_active`. This permits outcome analysis by first-fire
+turn, cumulative fire threshold, active carrier count, and pre/post-lead-window usage without
+inflating counts from AI search.
+
+The old report label **decisive turn** overstated its calculation. The value is the first turn in the
+eventual winner's final uninterrupted positive run on the heuristic threat score
+`2×DMG + HP + SHD + 3×bodies + 0.5×face HP`. It says “the winner never gave this estimated lead
+back”; it does **not** prove that the game was mathematically or strategically decided. Reports call
+it **final lead gained**, show the share occurring before turn 10, and use the same definition for
+Standard and XL.
+
+For the stronger live question—“if one side leads now, how often do they actually win?”—run:
+
+```bash
+python3 tools/tcg_sim/analyze_progression.py \
+    'tools/tcg_sim/out/<round>/matches.s*.jsonl' \
+    --results 'tools/tcg_sim/out/<round>/results_*.json' \
+    --out tools/tcg_sim/out/<round>/progression_analysis.json
+```
+
+Pass `--rules=res://path/to/preset.tres` to run the same grid under any `TCGMatchRules` resource.
+The output metadata embeds both the preset path and its full dictionary, so two balance reports
+cannot silently compare different draw, economy, deck-out, HP, or stance-regeneration rules.
+
+Leader accuracy is conditional on games still alive at that turn. Late-turn rates therefore describe
+the increasingly unusual long games that survived, rather than the original sweep population.
+
+## Repo-local balance report
+
+The current interactive audit is a versioned repository artifact, not a cloud upload:
+
+```bash
+# Analysis first: use an existing seat-combined sweep.  This writes structured data before HTML.
+python3 tools/tcg_sim/build_balance_report.py \
+    --merged tools/tcg_sim/out/<round>/merged.json \
+    --flow-dir tools/tcg_sim/out/<round>
+
+# Opens reports/deck-balance/latest/index.html on Linux.
+./tools/report open balance
+```
+
+To include an already-analyzed XL sweep, first produce its enriched `summary.json` with
+`xl/analyze_xl.py` and generate static metrics for the same comma-separated XL deck-folder union
+with `deck_stats.gd`. Pass those artifacts as `--xl-summary .../summary.json --xl-stats
+.../deck_stats.json`. The report builder only consumes completed analysis and never starts the
+long XL sweep itself.
+
+The canonical outputs are `reports/deck-balance/latest/data.json` and
+`reports/deck-balance/latest/index.html`. `data.json` is the complete analyzed result; the HTML
+embeds that exact structured data solely so it also works when opened directly with `file://`.
+The page does presentation, filtering, sorting, and disclosure only — it does not recalculate the
+audit. Per-turn state and economy metrics render as turn-indexed mean lines with shaded p10–p90
+bands; expandable tables retain the exact mean, SD, median, sample count, and band values. Standard
+verbose pages are generated under `reports/deck-balance/latest/decks/` and
+`guilds/`. XL has a parallel Overview, Guilds, Decks, Matchups, and Statistics navigation set,
+with verbose pages under `reports/deck-balance/latest/xl/decks/` and `xl/guilds/`. Duo deck cells
+and charts use smoothly blended faction colors; Rainbow decks use the full faction gradient.
+Every generated document uses the shared HTML5 shell in `report_ui.css`: labeled global and
+on-page navigation landmarks, a responsive sticky page tree, native collapsible `details`
+sections with fullscreen focus controls, keyboard focus treatments, reduced-motion and print
+modes, and distinct Standard/XL navigation themes. Fullscreen sections scale their typography,
+spacing, charts, tables, statistical columns, and card grids with the available viewport while
+using bounded sizes to preserve readable line lengths. Shared interaction and chart primitives live
+in `report_ui.js` and are inlined alongside the CSS for local viewing. Entity links use high-
+contrast badge backgrounds rather than outlined text. Chart palettes retain faction identity while offsetting repeated categorical
+colors for legibility. Deck win-rate distributions are serialized in one-percentage-point bins;
+keyword-heavy breakdowns use vertically stacked horizontal bars so long labels cannot widen the
+page. Shadow Legion uses its black-and-white identity with explicit white edge contrast on dark
+cells and charts. Confidence estimates use interval plots around the 50% reference; matchup
+overview pages use complete guild heatmaps and equal-width histograms; continuous survival curves
+use line charts; small part-to-whole sets use donuts; nominal categories use ranked horizontal
+bars; and heterogeneous scalar summaries use metric tiles. Sankey and windrose charts are not used
+because the audit does not currently serialize conserved node-to-node flows or angular variables.
+The renderer inlines the shared assets, so card grids and every other page remain
+repository-local and require no network. The builder runs
+`validate_balance_report.py` after rendering and checks standard and XL deck, guild,
+matchup-record, variant, detail-page, 80-card roster, chart, and local-art counts against the
+analyzed data.
+
+When producing a balance report, follow this order: complete analysis, write structured data,
+render HTML, validate report completeness, then return the exact `index.html` path in the final
+handoff. Keep the generated `reports/deck-balance/latest/` pair committed when reporting a result.
 
 The `xl/` subfolder holds the DeckXL generation + analysis tooling (the 183 XL decks and the
 XL sweeps of `docs/XL_SWEEP_0.5.0.md`) — see `xl/README.md`.
@@ -172,6 +283,10 @@ python3 tools/tcg_sim/outlier_cards.py out/round20/merged_r20.json --matchups
 # per-card swing, restricted to same-guild pairs (the mode that actually isolates)
 python3 tools/tcg_sim/outlier_cards.py out/round20/merged_r20.json --within-guild --min-n 2
 
+# analyze a non-Exotic sweep against the matching deck resources
+python3 tools/tcg_sim/outlier_cards.py out/common/merged.json \
+    --decks 'shared/data/decks/common/*.tres' --within-guild --min-n 2
+
 # what MOVED between two sweeps
 python3 tools/tcg_sim/outlier_cards.py out/round20/merged_r20.json --vs out/round19/merged_r19.json
 ```
@@ -271,8 +386,9 @@ it is 6 minutes).
 ## Game-flow telemetry and the match corpus
 
 Every sweep now records per pair a `flow` block (aggregated over the pair's decided games):
-decisive point (when the winner stopped trailing, as a fraction of match length), lead changes,
-comebacks (won from a 2+ body deficit), first blood, multi-special volley turns, wipe turns
+final lead gained (when the winner stopped trailing, as a fraction of match length), lead changes,
+comebacks (won after trailing by 25+ heuristic threat, roughly two modest bodies' worth), first
+blood, multi-special volley turns, wipe turns
 (2+ specials cast and 3+ enemy deaths in one turn — follow-up combat included), the wipe victims'
 ATTACK-stance fraction (were they overextended?), and mean ATTACK-stance occupancy.
 `analyze_flow.py` renders the report; the raw sums live in the shard JSONs for anything deeper.

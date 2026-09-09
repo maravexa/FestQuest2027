@@ -19,9 +19,13 @@ element = 0
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "BatonFlame"
-description = "attacks deal FIRE"
+description = "Attacks now MELEE, PHYSICAL
+100% chance to burn"
+keyword = &"BURN_ON_HIT"
+keyword_value = 100
 damage_modifier = 1
-element = 0
+attack_type = 0
+element = 5
 
 [resource]
 script = ExtResource("1_carddef")
@@ -32,6 +36,7 @@ card_class = 2
 subclass = "Weapon"
 faction = 3
 hp = 0
+attack = 1
 defense = 0
 speed = 0
 attack_ability = SubResource("Resource_dos8d")

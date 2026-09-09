@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Brine Hex"
 description = "HEX damage — the curse comes off the tide, not the wand."
-damage_modifier = 2
+damage_modifier = 3
 attack_type = 2
 element = 8
 elemental_chance = 50
@@ -40,7 +40,7 @@ subclass = "Witch"
 faction = 12
 living_type = 0
 hp = 6
-attack = 2
+attack = 1
 defense = 2
 speed = 2
 keywords = Array[StringName]([&"DODGE", &"HEAL_ON_DMG"])

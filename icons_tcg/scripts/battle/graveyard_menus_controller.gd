@@ -1,7 +1,8 @@
 ## GraveyardMenusController — the conjure / recycle / graveyard-view menu layer of
 ## CardBattleController. Owns the modal card-pick overlay (a ConjureSelectMenu plus its
-## click-catcher) that serves four roles: Conjure Minion (RAISE_DEAD → board), Recycle / Re-use
-## (RECYCLE / REUSE → hand), the read-only graveyard inspector, and the sandbox resurrect viewer.
+## click-catcher) that serves five roles: Conjure Minion (RAISE_DEAD → board), Recycle / Re-use
+## (RECYCLE / REUSE → hand), Grave Robbing's two-pile multi-pick, the read-only graveyard
+## inspector, and the sandbox resurrect viewer.
 ## The menu nodes are Controls living in CardBattleController's tree; this class only builds and
 ## manages them.
 class_name GraveyardMenusController
@@ -16,9 +17,17 @@ var _conjure_bg_catcher: ColorRect = null
 var _conjure_source_is_player: bool = true  # which graveyard the pending conjure/recycle draws from
 var _graveyard_action_is_recycle: bool = false  # true while the open menu is a RECYCLE / REUSE pick
 var _recycle_include_special: bool = false  # REUSE pulls SPECIAL too; plain RECYCLE is GEAR-only
-## >= 0 while the open menu is a SPECIAL's own graveyard pick (Regrowth): the hand index of the
-## special being cast; the chosen creature resolves the cast as its aux choice. -1 otherwise.
+## >= 0 while the open menu is a SPECIAL's own graveyard pick (Regrowth or Grave Robbing): the
+## hand index of the special being cast. -1 otherwise.
 var _special_pick_hand_index: int = -1
+var _special_pick_card_id: StringName = &""
+## Grave Robbing stages concrete instances without moving them. The cast resolves atomically once
+## the post-cast hand capacity is filled or no unselected GEAR remains in either pile.
+var _grave_rob_choices: Array[TCGCardInstance] = []
+var _grave_rob_capacity: int = 0
+## A deliberate VIEW-mode card tap owns the detail panel until the menu closes or another card is
+## tapped. Touch releases can emit mouse_exited immediately, so hover cleanup must not erase it.
+var _graveyard_preview_pinned: bool = false
 
 ## Draw order for the modal graveyard / conjure viewer. Above the hand panel (10) and the Deck /
 ## Player info popups (BattleInfoPopups.POPUP_Z_INDEX, 20), below the hover card preview (100) —
@@ -48,12 +57,14 @@ func setup_conjure_menu() -> void:
 	_conjure_menu.visible = false
 	_conjure_menu.creature_chosen.connect(_on_conjure_card_chosen)
 	_conjure_menu.back_pressed.connect(close_conjure_menu)
+	_conjure_menu.graveyard_source_changed.connect(_on_grave_rob_source_changed)
 	_conjure_menu.resurrect_requested.connect(_bc._sandbox.on_sandbox_resurrect)
 	# Route the menu's card hovers through the battle's full-viewport _card_preview (the same
 	# proven overlay the board uses) instead of a preview nested inside the centered menu, so the
 	# floating detail panel is positioned in viewport space and never clipped off-screen.
 	_conjure_menu.card_hovered.connect(_on_conjure_card_hovered)
 	_conjure_menu.card_hover_exited.connect(_on_conjure_card_hover_exited)
+	_conjure_menu.card_preview_requested.connect(_on_graveyard_card_preview_requested)
 	_conjure_menu.z_index = MENU_Z_INDEX + 1
 	_bc.add_child(_conjure_menu)
 
@@ -70,8 +81,26 @@ func _on_conjure_card_hovered(card_instance: TCGCardInstance, hand_card: HandCar
 		_bc._card_preview.queue_preview(card_instance, hand_card.global_position, true)
 
 func _on_conjure_card_hover_exited() -> void:
-	if _bc._card_preview != null:
+	if not _graveyard_preview_pinned and _bc._card_preview != null:
 		_bc._card_preview.hide_preview()
+
+## Touch has no durable hover, so a short press in the read-only graveyard view pins the same full-
+## viewport detail panel immediately. Use the live graveyard instance when possible so its final
+## combat state and attached gear are preserved; the definition fallback is defensive.
+func _on_graveyard_card_preview_requested(card_def: CardDefinition) -> void:
+	if _bc._card_preview == null or card_def == null:
+		return
+	var preview_card: TCGCardInstance = null
+	var board: TCGBoardState = _active_board()
+	if board != null:
+		for card: TCGCardInstance in board.get_graveyard(_conjure_source_is_player):
+			if card.definition.id == card_def.id:
+				preview_card = card
+				break
+	if preview_card == null:
+		preview_card = TCGCardInstance.create_from_definition(card_def, _conjure_source_is_player)
+	_graveyard_preview_pinned = true
+	_bc._card_preview.show_card_floating(preview_card, _bc.get_global_mouse_position())
 
 ## Graveyard click. If a RAISE_DEAD attacker is selected in combat, "attacking" either graveyard
 ## (the player's own or the opponent's) opens the Conjure Minion select menu for whichever
@@ -130,13 +159,33 @@ func _open_conjure_select_menu(source_is_player: bool) -> void:
 	_conjure_bg_catcher.visible = true
 	_conjure_menu.open_for_graveyard(minion_defs, source_is_player)
 
-## Opens the graveyard picker for a SPECIAL that chooses its own graveyard creature (Regrowth,
-## 0.5.10): lists every creature in the PLAYER's graveyard; the pick casts the selected hand card
-## with that exact instance as the resolver's aux choice. Returns false (nothing opens) on an
-## empty-of-creatures graveyard so the caller can tell the player instead of showing a bare menu.
+## Opens the graveyard picker for a SPECIAL. Regrowth lists creatures in the local graveyard and
+## resolves after one choice. Grave Robbing lists GEAR from either pile behind source tabs and
+## stages choices until the special's post-cast hand would be full (or both piles are exhausted).
 func open_special_pick_menu(hand_index: int) -> bool:
+	var board: TCGBoardState = _active_board()
+	var hand: Array[TCGCardInstance] = _active_hand()
+	if board == null or hand_index < 0 or hand_index >= hand.size():
+		return false
+	var special: TCGCardInstance = hand[hand_index]
+	if special.definition.id == &"sl_special_grave_robbing":
+		var gear_total: int = _grave_rob_remaining_count(board)
+		if gear_total <= 0:
+			return false
+		_grave_rob_capacity = board.max_hand_size - (hand.size() - 1)
+		if _grave_rob_capacity <= 0:
+			return false
+		_grave_rob_choices.clear()
+		_special_pick_hand_index = hand_index
+		_special_pick_card_id = special.definition.id
+		_conjure_source_is_player = _grave_rob_defs(board, true).size() > 0
+		_graveyard_action_is_recycle = false
+		_conjure_bg_catcher.visible = true
+		_refresh_grave_rob_menu()
+		return true
+
 	var creature_defs: Array[CardDefinition] = []
-	for card: TCGCardInstance in _bc.match_manager.board_state.get_graveyard(true):
+	for card: TCGCardInstance in board.get_graveyard(true):
 		var cc: Constants.CardClass = card.definition.card_class
 		if cc == Constants.CardClass.MINION or cc == Constants.CardClass.ICON:
 			creature_defs.append(card.definition)
@@ -145,9 +194,57 @@ func open_special_pick_menu(hand_index: int) -> bool:
 	_conjure_source_is_player = true
 	_graveyard_action_is_recycle = false
 	_special_pick_hand_index = hand_index
+	_special_pick_card_id = special.definition.id
 	_conjure_bg_catcher.visible = true
 	_conjure_menu.open_for_graveyard(creature_defs, true)
 	return true
+
+func _active_board() -> TCGBoardState:
+	if _bc.match_manager != null:
+		return _bc.match_manager.board_state
+	if _bc.is_viewer and _bc._game_board != null:
+		return _bc._game_board.board_state
+	return null
+
+func _active_hand() -> Array[TCGCardInstance]:
+	if _bc.match_manager != null and _bc.match_manager.board_state != null:
+		return _bc.match_manager.board_state.get_hand(true)
+	if _bc.is_viewer:
+		return _bc._viewer_hand_cards
+	return [] as Array[TCGCardInstance]
+
+func _grave_rob_defs(board: TCGBoardState, source_is_player: bool) -> Array[CardDefinition]:
+	var defs: Array[CardDefinition] = []
+	for card: TCGCardInstance in board.get_graveyard(source_is_player):
+		if card.definition.card_class == Constants.CardClass.GEAR and not _grave_rob_choices.has(card):
+			defs.append(card.definition)
+	return defs
+
+func _grave_rob_remaining_count(board: TCGBoardState) -> int:
+	return _grave_rob_defs(board, true).size() + _grave_rob_defs(board, false).size()
+
+func _refresh_grave_rob_menu() -> void:
+	var board: TCGBoardState = _active_board()
+	if board == null:
+		close_conjure_menu()
+		return
+	# When the active pile runs dry, carry the player to the other one automatically. The tabs stay
+	# available throughout, so mixed picks can be made in either order.
+	if _grave_rob_defs(board, _conjure_source_is_player).is_empty() \
+			and not _grave_rob_defs(board, not _conjure_source_is_player).is_empty():
+		_conjure_source_is_player = not _conjure_source_is_player
+	_conjure_menu.open_for_grave_robbing(
+		_grave_rob_defs(board, _conjure_source_is_player),
+		_conjure_source_is_player,
+		_grave_rob_choices.size(),
+		mini(_grave_rob_capacity, _grave_rob_choices.size() + _grave_rob_remaining_count(board))
+	)
+
+func _on_grave_rob_source_changed(source_is_player: bool) -> void:
+	if _special_pick_card_id != &"sl_special_grave_robbing":
+		return
+	_conjure_source_is_player = source_is_player
+	_refresh_grave_rob_menu()
 
 ## Opens the modal graveyard menu in RECYCLE mode, populated with only the recyclable cards in the
 ## clicked graveyard (GEAR for RECYCLE; GEAR + SPECIAL for the stronger REUSE).
@@ -164,7 +261,7 @@ func _open_recycle_select_menu(source_is_player: bool) -> void:
 	_conjure_menu.open_for_recycle(card_defs, source_is_player, _recycle_include_special)
 
 ## Opens the graveyard popup in read-only VIEW mode, showing every card in the clicked graveyard.
-## Clicking a card does nothing here — it's purely an inspection view. Does nothing if the
+## Tapping a card opens its detail preview but never changes match state. Does nothing if the
 ## graveyard is empty.
 func _open_graveyard_view_menu(is_player: bool) -> void:
 	if _bc.match_manager == null or _bc.match_manager.board_state == null:
@@ -191,6 +288,10 @@ func open_sandbox_menu(card_defs: Array[CardDefinition], is_player: bool) -> voi
 func close_conjure_menu() -> void:
 	_conjure_bg_catcher.visible = false
 	_special_pick_hand_index = -1
+	_special_pick_card_id = &""
+	_grave_rob_choices.clear()
+	_grave_rob_capacity = 0
+	_graveyard_preview_pinned = false
 	if _bc._card_preview != null:
 		_bc._card_preview.hide_preview()
 	if _conjure_menu != null:
@@ -206,6 +307,21 @@ func _on_conjure_bg_catcher_input(event: InputEvent) -> void:
 ## The player picked a graveyard card. Resolve a conjure (raise a minion) or a recycle (return a
 ## card to hand) with that exact instance, depending on which mode the menu was opened in.
 func _on_conjure_card_chosen(card_def: CardDefinition) -> void:
+	if _special_pick_card_id == &"sl_special_grave_robbing":
+		var board: TCGBoardState = _active_board()
+		if board == null:
+			return
+		var gear: TCGCardInstance = _find_graveyard_gear_instance(
+			board, _conjure_source_is_player, card_def, _grave_rob_choices)
+		if gear == null:
+			_refresh_grave_rob_menu()
+			return
+		_grave_rob_choices.append(gear)
+		if _grave_rob_choices.size() >= _grave_rob_capacity or _grave_rob_remaining_count(board) <= 0:
+			_finish_grave_robbing()
+		else:
+			_refresh_grave_rob_menu()
+		return
 	# A special's own graveyard pick (Regrowth): the chosen creature resolves the pending cast.
 	# Captured before close_conjure_menu() resets the index.
 	var special_hand_index: int = _special_pick_hand_index
@@ -231,6 +347,28 @@ func _on_conjure_card_chosen(card_def: CardDefinition) -> void:
 	if chosen == null:
 		return  # graveyard changed out from under us — keep selection, no turn spent
 	_execute_player_conjure(_conjure_source_is_player, chosen)
+
+func _finish_grave_robbing() -> void:
+	var hand_index: int = _special_pick_hand_index
+	var choices: Array[TCGCardInstance] = _grave_rob_choices.duplicate()
+	close_conjure_menu()
+	if choices.is_empty():
+		return
+	if _bc.is_viewer:
+		var ids: Array[int] = []
+		for choice: TCGCardInstance in choices:
+			ids.append(choice.net_id)
+		_bc._viewer.submit({
+			"type": "special", "hand_index": hand_index, "target_inst": -1,
+			"grave_rob_insts": ids,
+		})
+		return
+	if _bc.match_manager.request_play_special(hand_index, null, choices):
+		_bc._cancel_current_selection()
+		_bc._refresh_after_action()
+	else:
+		_bc._combat_log.add_event("Cannot play that special", "warning", "warn")
+		_bc._cancel_current_selection()
 
 ## Maps a chosen CardDefinition back to a concrete CREATURE instance (Minion or Icon) still in the
 ## graveyard — the wider eligibility Regrowth's pick uses (a raise can bring back an Icon; the
@@ -259,6 +397,19 @@ func _find_graveyard_card_instance(source_is_player: bool, card_def: CardDefinit
 			continue
 		var cc: Constants.CardClass = card.definition.card_class
 		if cc == Constants.CardClass.GEAR or (include_special and cc == Constants.CardClass.SPECIAL):
+			return card
+	return null
+
+static func _find_graveyard_gear_instance(
+	board: TCGBoardState,
+	source_is_player: bool,
+	card_def: CardDefinition,
+	excluded: Array[TCGCardInstance]
+) -> TCGCardInstance:
+	for card: TCGCardInstance in board.get_graveyard(source_is_player):
+		if card.definition.id == card_def.id \
+				and card.definition.card_class == Constants.CardClass.GEAR \
+				and not excluded.has(card):
 			return card
 	return null
 

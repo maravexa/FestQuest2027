@@ -565,7 +565,7 @@ func on_bonehunter_triggered(creature: TCGCardInstance) -> void:
 		"keywords", "keyword")
 	_bc._refresh_all()
 
-## HEAL_ON_KILL: the reaper restored half its own max HP after a kill.
+## HEAL_ON_KILL: the reaper restored its authored HP amount after a kill.
 func on_soul_reaper_triggered(creature: TCGCardInstance, healed: int) -> void:
 	_bc._combat_log.add_event("HEAL_ON_KILL: %s reaps the soul for +%d HP" % [_bc._cref(creature), healed],
 		"keywords", "keyword")

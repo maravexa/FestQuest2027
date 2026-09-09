@@ -710,6 +710,19 @@ func highlight_valid_targets(targets: Array[TCGCardInstance], highlight_type: St
 			slots[idx].set_highlight(highlight_type)
 			_mark_highlighted(slots[idx])
 
+## Paints creatures that are visible in the targeting context but cannot currently be selected.
+## Unlike highlight_valid_targets(), these controls are intentionally NOT added to `_highlighted`:
+## keyboard/controller navigation and click routing must continue to visit legal targets only.
+func highlight_invalid_targets(targets: Array[TCGCardInstance]) -> void:
+	for target: TCGCardInstance in targets:
+		var slot_info: Dictionary = get_slot_for_card(target)
+		if slot_info.is_empty():
+			continue
+		var slots: Array[CardSlot] = slot_info["slots"]
+		var idx: int = slot_info["index"]
+		if idx >= 0 and idx < slots.size():
+			slots[idx].set_highlight("invalid_target")
+
 ## Records that `control` is currently painted as a live target. The highlight itself is a StyleBox
 ## override, which cannot be read back reliably (clear_all_highlights repaints via a different path
 ## than set_highlight, so a slot's own `_highlight_type` goes stale). The keyboard cursor needs an

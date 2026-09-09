@@ -3,34 +3,33 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_svy1k"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_0wcjp"]
 script = ExtResource("1_svy1k")
 focal_point = Vector2(0.50260776, 0.29878303)
 zoom = 1.35
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_i6oaj"]
 script = ExtResource("2_ability")
 ability_name = "Gold Bite"
-damage_modifier = 3
+damage_modifier = 4
 element = 9
 elemental_chance = 100
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Leather Armor"
+description = "+50% PHYSICAL RESIST"
+keyword = &"RESIST"
+shield_modifier = 3
+keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Loyal Hound"
 description = "+3 DMG with Beast Tamer Jason"
 keyword = &"COMPANION"
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Leather Armor"
-description = "+3 SHD, half physical DMG"
-keyword = &"RESIST"
-shield_modifier = 3
-element = 5
-keyword_value = 50
 
 [resource]
 script = ExtResource("1_carddef")
@@ -40,14 +39,13 @@ rarity = 2
 card_class = 0
 subclass = "Beast"
 hp = 8
-attack = 3
-defense = 2
-keywords = Array[StringName]([&"COMPANION", &"RESIST"])
+attack = 2
+keywords = Array[StringName]([&"RESIST", &"COMPANION"])
 companion_partner_ids = Array[StringName]([&"il_beast_tamer_jason"])
-attack_ability = SubResource("CardAbility_1")
+attack_ability = SubResource("Resource_i6oaj")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"il_appa_goldfang"
 art_focus = SubResource("Resource_0wcjp")
-flavor_text = "Loyal to Jason. Ruthless to all else."
 model_scene = ExtResource("3_superhero_model")
+flavor_text = "Loyal to Jason. Ruthless to all else."

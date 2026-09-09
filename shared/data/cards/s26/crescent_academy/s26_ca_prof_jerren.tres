@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Fire Bomb"
 description = "FIRE damage."
-damage_modifier = 2
+damage_modifier = 3
 element = 0
 elemental_chance = 100
 
@@ -36,7 +36,7 @@ subclass = "Professor"
 faction = 7
 living_type = 1
 hp = 6
-attack = 2
+attack = 1
 defense = 2
 keywords = Array[StringName]([&"BROADCAST"])
 attack_ability = SubResource("CardAbility_1")

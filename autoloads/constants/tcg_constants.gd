@@ -141,14 +141,13 @@ const BACK_ROW_SIZE: int  = 4
 # Player HP and hand limits
 # ---------------------------------------------------------------------------
 const PLAYER_MAX_HP: int        = 100
-## Raised 3 -> 4 when Gear/Specials began spending from this pool. At 3 the tier lost roughly a
-## third of its per-turn capacity (mean deck cost rose 44 -> 63) and the guild band blew open —
-## see docs/S25_EXOTIC_BALANCE_AUDIT.md §22.
-const SPAWN_POINTS_PER_TURN: int = 4
-## The hand is a REFILL, not a per-turn draw allowance: every DRAW phase tops the active side back
-## up to MAX_HAND_SIZE, so a hand is only ever short when the deck cannot supply the difference.
-## There is deliberately no CARDS_DRAWN_PER_TURN — emptying your hand is never rewarded with extra
-## cards later, and hoarding it is never punished with dead draws.
+## Base income added to each side's persistent spawn-point bank at the start of its turn. Unspent
+## points never expire. Lowered 4 -> 3 for the banked-economy experiment: a side can no longer flood
+## four fresh points every turn, but can deliberately save several turns for a recovery sequence.
+const SPAWN_POINTS_PER_TURN: int = 3
+## Legacy/default fallback for systems operating without a match. Live limits and draw behavior are
+## owned by TCGMatchRules; the core preset currently uses this seven-card cap and a fixed one-card
+## draw. Keeping the constant lets deck-analysis and editor surfaces describe the standard format.
 const MAX_HAND_SIZE: int         = 7
 ## Charged ONCE per DRAW phase that could not refill the hand, not once per missing card — the
 ## penalty is a flat clock on an exhausted deck, so it cannot spike with how empty the hand happens
@@ -254,13 +253,11 @@ const SUMMON_SICKNESS: Dictionary = {
 # ---------------------------------------------------------------------------
 # Deck building rules
 #
-# "copy_multiplier" scales the COMMON and ODD copy caps (MAX_COPIES /
-# MAX_COPIES_MINION) for the mode — the DeckXL rule is "double all deck
-# limits". RARE and EXOTIC stay at 1 copy per unique card in every mode, and
-# Icons stay 1 copy each regardless of rarity, so the multiplier deliberately
-# never touches them. "copy_multiplier_by_size" is the RAINBOW variant of the
-# same dial: a 40-card rainbow deck plays at standard caps, an 80-card one at
-# XL caps.
+# "copy_multiplier" scales every per-card and per-Icon cap for the mode. DeckXL
+# is therefore a true doubling: any two legal Standard decks can be combined
+# without a copy-count violation. "copy_multiplier_by_size" is the RAINBOW
+# variant of the same dial: a 40-card rainbow deck plays at Standard caps, an
+# 80-card one at XL caps.
 #
 # XL does NOT cap guilds below RAINBOW's six. A rainbow build is one of DeckXL's five deck styles
 # (PILLARMAX / MONO-DUO / MONO-TRIO / DUO / RAINBOW), so an XL deck spanning every guild is legal
@@ -308,8 +305,6 @@ const SPLASH_STACK_CHANCE: float = 0.5
 const PICKPOCKET_STEAL_CHANCE: float = 0.5
 ## LOOT — per-gear chance to steal each equipped gear on kill.
 const LOOT_STEAL_CHANCE: float = 0.5
-## Stun chance for PHYSICAL element hits (percentage 0–100).
-const PHYSICAL_STUN_CHANCE_PCT: int = 10
 ## DODGE — the hard ceiling on a creature's TOTAL dodge chance (percentage 0–100), after every
 ## printed ability, every DODGE-granting gear and every temporary buff have been summed.
 ## DODGE is fully additive (see TCGCardInstance.get_dodge_chance) and the pool now carries enough
@@ -377,6 +372,10 @@ const STORM_TICK_DAMAGE: float = 1.0
 const BURN_TICK_DAMAGE: float = 1.0
 ## POISON — true-damage tick per stack per END phase (ROTBORN transmutes the tick into healing).
 const POISON_TICK_DAMAGE: float = 1.0
+## FROST — one pip has this chance to freeze its carrier for the upcoming turn. Two or more
+## pips freeze unconditionally; the stack then decays normally after the upkeep roll.
+const FROST_ONE_PIP_FREEZE_CHANCE: float = 0.5
+const FROST_GUARANTEED_FREEZE_PIPS: int = 2
 
 ## ---------------------------------------------------------------------------
 ## Multi-attack proc scaling
@@ -406,8 +405,7 @@ const MULTI_ATTACK_PROC_MULT: float = 0.5
 ## Attacks per turn at or below which a creature keeps its full printed proc chance.
 const MULTI_ATTACK_PROC_THRESHOLD: int = 1
 
-## Opening hand size dealt at match start. Tied to MAX_HAND_SIZE so the "hand is always full"
-## rule holds from turn 1 rather than starting short and catching up on the first refill.
+## Legacy/default fallbacks. Live match values come from TCGMatchRules.
 const TCG_OPENING_HAND_SIZE: int = MAX_HAND_SIZE
 ## Maximum turns before the match is force-ended.
 const TCG_MAX_TURNS: int = 50
@@ -478,6 +476,8 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# BURROW was the Trashfighter spelling of exactly this and was folded in (2026-09 audit).
 	{"id": &"UNTARGETABLE", "family": &"TARGETING", "param": &"none", "grantable": true,
 		"rule": "While live, nothing may target the carrier and it cannot attack (stance-gated by its slot)."},
+	{"id": &"RESIST_BEAST", "family": &"MITIGATION", "param": &"pct", "grantable": true,
+		"rule": "Takes keyword_value% less damage from Beast-subclass creature attacks."},
 	# SP_GAIN — while a friendly carrier holds DEFENSE stance, the side's refresh gains
 	# RECRUIT_SP_BONUS at the start of its turn. Counted PER CARRIER: two carriers guarding pay two
 	# points, so an XL board running both is a real +2 SP engine rather than a flat point of tempo.
@@ -485,6 +485,11 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# (Empress Rachel / Imperial Legion, Bonehunter Squatch / Shadow Legion) sit in different guilds.
 	{"id": &"SP_GAIN", "family": &"ECONOMY", "param": &"none", "grantable": true,
 		"rule": "Its side refreshes +1 spawn point per turn per carrier."},
+	# A turn-start pricing aura. The registry carries its card-class scope so the evaluator stays
+	# generic: future class discounts add a carried registry entry instead of another pricing path.
+	{"id": &"SP_COST_REDUCTION_GEAR", "family": &"ECONOMY", "param": &"count", "grantable": false,
+		"card_class": CardClass.GEAR,
+		"rule": "At the start of its side's turn, reduce Gear costs by keyword_value SP for that turn."},
 	# Imperial Legion
 	{"id": &"COMPANION", "family": &"AURA", "param": &"none", "grantable": true,
 		"rule": "+3 damage while a named partner (companion_partner_ids) is on the board."},
@@ -526,24 +531,27 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 		"rule": "keyword_value% chance (default 100) a melee attacker that connects takes the carrier's effective attack back."},
 	# Mages Guild
 	{"id": &"ATTACK_PER_CASTER", "family": &"AURA", "param": &"none", "grantable": true,
-		"rule": "+1 damage per casting Icon on the field (either side), +0.5 per casting Minion, rounded down."},
+		"rule": "+1 damage per living creature on either side whose current stance ability is SPELL-typed (including self)."},
 	{"id": &"ATTACK_PER_MAGE", "family": &"AURA", "param": &"none", "grantable": true,
-		"rule": "+2 damage per other friendly Mage Icon and +1 per Mage Minion."},
+		"rule": "+2 damage per other friendly Mage Icon."},
 	{"id": &"STUN", "family": &"OFFENSE", "param": &"pct", "grantable": false,
 		"rule": "keyword_value% chance the creature it hits loses a turn."},
 	# RESIST @ element E — halves damage whose ELEMENT is E. Strictly elemental since the 0.6.1 ward
 	# split (see RESIST_SPELL below) with ONE exception left standing: a PHYSICAL resist still also
 	# covers every MELEE/RANGED blow whatever element it carries. That is the same shape of over-reach
-	# the MAGIC arm had, but it was not part of the ward split, it is what RESIST_MELEE's ranged
-	# coverage is balanced against, and retyping it is its own design decision — analysis in
+	# the MAGIC arm had, but it was not part of the ward split, and retyping it is its own design decision — analysis in
 	# docs/games/icons-tcg/balance/0.6.md. A creature may carry more than one RESIST; defense_modifiers applies
 	# the first that COVERS the hit, never two.
 	{"id": &"RESIST", "family": &"MITIGATION", "param": &"pct", "grantable": false,
 		"rule": "Takes keyword_value% less damage of the ability's element (or the elements in elemental_resistances), incl. that element's tick damage; PHYSICAL also covers every melee/ranged attack."},
 	{"id": &"RESIST_MELEE", "family": &"MITIGATION", "param": &"pct", "grantable": false,
-		"rule": "Takes keyword_value% less damage from melee and ranged attacks of any element."},
+		"rule": "Takes keyword_value% less damage from melee attacks of any element."},
+	{"id": &"RESIST_RANGED", "family": &"MITIGATION", "param": &"pct", "grantable": false,
+		"rule": "Takes keyword_value% less damage from ranged attacks of any element."},
+	{"id": &"RESIST_UNDEAD", "family": &"MITIGATION", "param": &"pct", "grantable": false,
+		"rule": "Takes keyword_value% less damage from Undead creature attacks."},
 	# RESIST_SPELL — halves SPELL-type attacks of ANY element, and ONLY spells. The mirror of
-	# RESIST_MELEE (which halves melee and ranged), and since 0.6.1 the ONLY keyword that reads the
+	# RESIST_MELEE, and since 0.6.1 the ONLY keyword that reads the
 	# attack type as "spell".
 	#
 	# 0.6.1 THE WARD SPLIT. The three ward functions used to overlap: resist_covers made a MAGIC
@@ -571,7 +579,7 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"SPLASH", "family": &"OFFENSE", "param": &"none", "grantable": true,
 		"rule": "Half the damage (or heal) also lands on the target's neighbours."},
 	{"id": &"ANTIDOTE", "family": &"MITIGATION", "param": &"none", "grantable": true,
-		"rule": "Takes 50% less fire/poison/frost damage (elemental_resistances narrows the set) and never accrues their pips."},
+		"rule": "Immune to poison damage; takes 50% less damage from its other covered elements and never accrues covered pips."},
 	{"id": &"CLEANSE", "family": &"SUPPORT", "param": &"count", "grantable": false,
 		"rule": "Instead of damage, strips keyword_value element pips (default 1) from the target, friend or foe."},
 	# DOUBLE_ABILITY (Spellweaver Jess) — once per turn, at the start of her controller's DRAW phase,
@@ -589,8 +597,8 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# Trashfighters
 	{"id": &"HEAL_ON_DMG", "family": &"SUSTAIN", "param": &"none", "grantable": true,
 		"rule": "One point of every damage instance becomes +1 HP, or +1 max HP when already full."},
-	{"id": &"OVERHEAL_PER_TURN", "family": &"SUSTAIN", "param": &"none", "grantable": true,
-		"rule": "+1 overheal at the start of every turn."},
+	{"id": &"OVERHEAL_PER_TURN", "family": &"SUSTAIN", "param": &"count", "grantable": true,
+		"rule": "+keyword_value overheal (default 1) at the start of every turn."},
 	{"id": &"BLOODLUST", "family": &"TRIGGER", "param": &"none", "grantable": true,
 		"rule": "+1 permanent attack each time it kills."},
 	{"id": &"HERDSTRIKE", "family": &"SCALING", "param": &"none", "grantable": true,
@@ -600,7 +608,7 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"ROTBORN", "family": &"SUSTAIN", "param": &"none", "grantable": true,
 		"rule": "Immune to poison damage; poison pips heal it instead."},
 	{"id": &"MAX_HEAL", "family": &"SUSTAIN", "param": &"none", "grantable": true,
-		"rule": "Heals to full at the start of every turn; +1 max HP when already full, plus one more per unspent combat turn."},
+		"rule": "Ordinarily heals to full each turn and grows 1 HP while full. Deer Herd's Multiply instead grants exactly +1 HP after a turn in which it did not attack."},
 	{"id": &"PIP_MELEE", "family": &"MITIGATION", "param": &"none", "grantable": true,
 		"rule": "A melee attacker that connects takes 1 pip of the ability's element."},
 	{"id": &"ATTACK_PLUS_HP", "family": &"SCALING", "param": &"none", "grantable": true,
@@ -635,12 +643,16 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# Shadow Legion
 	{"id": &"POISON_BLADES", "family": &"OFFENSE", "param": &"pct", "grantable": false,
 		"rule": "keyword_value% chance (default 100) each hit adds 1 POISON pip."},
-	# HEAL_ON_KILL — on killing a creature, the attacker restores half its own MAX HP (rounded up).
+	{"id": &"SANGUINE_BLADES", "family": &"OFFENSE", "param": &"pct", "grantable": false,
+		"rule": "keyword_value% chance (default 100) each hit adds 1 SANGUINE pip."},
+	{"id": &"TURN_UNDEAD", "family": &"TRIGGER", "param": &"none", "grantable": true,
+		"rule": "A successful attack converts its living enemy target to Undead."},
+	# HEAL_ON_KILL — on killing a creature, the attacker restores keyword_value HP (default 3).
 	# Scoped to the attacker's own attack kill, exactly like BLOODLUST and OVERSHIELD_ON_DEATH beside it, and
 	# like LIFESTEAL it bypasses the undead heal restriction: this is the reaper taking the soul, not
 	# a heal being cast on it.
-	{"id": &"HEAL_ON_KILL", "family": &"TRIGGER", "param": &"none", "grantable": true,
-		"rule": "Restores half its max HP each time it kills (surplus becomes overheal)."},
+	{"id": &"HEAL_ON_KILL", "family": &"TRIGGER", "param": &"count", "grantable": true,
+		"rule": "Restores keyword_value HP (default 3) each time it kills; surplus becomes overheal."},
 	# OVERSHIELD_ON_DEATH — +1 permanent shield to the carrier every time ANY creature on the board dies,
 	# friendly or foe, whatever killed it. Resolved in TCGMatchManager._handle_creature_death, the
 	# single chokepoint every death routes through, so splash / momentum / specials / ticks all feed
@@ -679,7 +691,7 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 		"rule": "Spend a combat turn to raise the strongest creature from a graveyard under your control, as Undead."},
 	# Graveyard recycle — like RAISE_DEAD but returns a GEAR card from either graveyard to hand instead
 	# of raising a creature. (REUSE, the GEAR + SPECIAL variant, lost its last carrier when Recycler
-	# Julia moved to OVERSHIELD_ON_GEAR_BREAK and was retired in the 2026-09 audit; it aliases to RECYCLE.)
+	# Julia left that mechanic and was retired in the 2026-09 audit; it aliases to RECYCLE.)
 	{"id": &"RECYCLE", "family": &"ACTION", "param": &"none", "grantable": true,
 		"rule": "Spend a combat turn to return a GEAR card from either graveyard to hand."},
 	# EMPOWER_ICON — the "Tutelage" attack: attacking a FRIENDLY Icon permanently adds this ability's
@@ -693,12 +705,12 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# started authoring them — the Salvaged Harpoon (RANGED), the Trick Mirror (REFLECT_MELEE) and
 	# the Grill Fork (SHIELD_BREAK) all print one — so the status was wrong and the editor hid them.
 	# RANGED makes the wearer's attacks ranged. SHIELD_BREAK is BURN_ON_HIT's shape with the
-	# shield-eating element: every hit the carrier lands puts one SHRED pip on the target. (It used
+	# shield-eating element: a successful roll puts one SHRED pip on the target. (It used
 	# to double the SHRED penalty on the CARRIER's own shield, the inverse of its printed rule.)
 	{"id": &"RANGED", "family": &"ATTACK_TYPE", "param": &"none", "grantable": true,
 		"rule": "The wearer's attacks become ranged."},
-	{"id": &"SHIELD_BREAK", "family": &"OFFENSE", "param": &"none", "grantable": true,
-		"rule": "Every hit adds 1 SHRED pip to the target (-1 shield per pip)."},
+	{"id": &"SHIELD_BREAK", "family": &"OFFENSE", "param": &"pct", "grantable": true,
+		"rule": "keyword_value% chance (default 100) each hit adds 1 SHRED pip to the target."},
 	# S26 — Redfang Armada. HASTE is the only implemented keyword (read in TCGCardInstance and used
 	# by live cards); the BLOODLUST_*/RAID_* siblings were never wired into the engine and were
 	# removed in the keyword audit cleanup.
@@ -891,6 +903,7 @@ const KEYWORD_ALIASES: Dictionary = {
 	&"RECRUIT": &"SP_GAIN",
 	&"DESPAWN": &"SP_DRAIN",
 	&"BEAST_WHISPERER": &"BEAST_BANE",
+	&"UNTARGETABLE_TO_BEASTS": &"RESIST_BEAST",
 	&"COMMAND": &"VALOR",
 	&"ENERGY_SIPHON": &"ATTACK_PER_CASTER",
 	&"MAGIC_CIRCLE": &"ATTACK_PER_MAGE",
@@ -981,6 +994,11 @@ static func is_keyword_grantable(kw: StringName) -> bool:
 ## The one-sentence rule the registry records for the keyword ("" when unknown).
 static func keyword_rule(kw: StringName) -> String:
 	return str(keyword_entry(kw).get("rule", ""))
+
+## Card class affected by a registered cost-reduction keyword, or -1 for every other keyword.
+## This metadata makes the pricing aura extensible without teaching the match manager card ids.
+static func keyword_cost_reduction_class(kw: StringName) -> int:
+	return int(keyword_entry(kw).get("card_class", -1))
 
 ## Every registered id whose family is in `families`, in registry order. The deck-metric buckets
 ## are built from this so a new keyword lands in a bucket the moment it is registered.

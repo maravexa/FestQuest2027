@@ -4,11 +4,12 @@
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
 [ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_cj2n3"]
 script = ExtResource("2_ability")
-ability_name = "Cursed Flintlock"
-description = "Deals SHRED damage"
-damage_modifier = 3
+ability_name = "Blunderbus"
+description = "Deals SPLASH DMG"
+keyword = &"SPLASH"
+damage_modifier = 4
 attack_type = 1
 element = 9
 elemental_chance = 100
@@ -16,15 +17,15 @@ elemental_chance = 100
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Scurvy Rations"
-description = "Heals 1 HP at the start of every turn"
+description = "+1 HP/turn"
 keyword = &"REGENERATE"
-shield_modifier = 1
+shield_modifier = 2
 element = 6
 keyword_value = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Salvage"
+ability_name = "Loot"
 description = "Spend a turn to recycle graveyard gear"
 keyword = &"RECYCLE"
 
@@ -37,10 +38,9 @@ card_class = 0
 subclass = "Pirate"
 faction = 5
 hp = 8
-attack = 3
-defense = 3
-keywords = Array[StringName]([&"RECYCLE", &"REGENERATE"])
-attack_ability = SubResource("CardAbility_1")
+attack = 2
+keywords = Array[StringName]([&"SPLASH", &"REGENERATE", &"RECYCLE"])
+attack_ability = SubResource("Resource_cj2n3")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 unlock_source = &"sl_pirate_frankie"

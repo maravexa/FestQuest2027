@@ -3,29 +3,31 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_sw3nv"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_0pyqn"]
 script = ExtResource("1_sw3nv")
 focal_point = Vector2(0.6534326, 0.46514067)
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_cd2qa"]
 script = ExtResource("2_ability")
 ability_name = "Bite"
 damage_modifier = 2
 element = 3
 elemental_chance = 100
 
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Play Dead"
+keyword = &"DODGE"
+shield_modifier = 2
+keyword_value = 20
+
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Rotborn"
 description = "Immune to poison — heals from it instead"
 keyword = &"ROTBORN"
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Play Dead"
-shield_modifier = 1
 
 [resource]
 script = ExtResource("1_carddef")
@@ -34,12 +36,13 @@ card_name = "Rotborn Possum"
 subclass = "Beast"
 faction = 2
 hp = 2
-keywords = Array[StringName]([&"ROTBORN"])
-attack_ability = SubResource("CardAbility_1")
+defense = 0
+keywords = Array[StringName]([&"DODGE", &"ROTBORN"])
+attack_ability = SubResource("Resource_cd2qa")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"tf_rotborn_possum"
 art_focus = SubResource("Resource_0pyqn")
+model_scene = ExtResource("3_superhero_model")
 flavor_text = "So toxic that even poison itself runs scared"
 original_csv_id = "74"
-model_scene = ExtResource("3_superhero_model")

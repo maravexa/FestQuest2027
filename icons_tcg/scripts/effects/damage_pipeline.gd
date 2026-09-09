@@ -42,8 +42,7 @@ extends RefCounted
 ##
 ## PHYSICAL deliberately keeps its widening. It is the same shape of over-reach, but it was not part
 ## of the 0.6.1 ward split and retyping it is its own design decision — see the analysis recorded in
-## docs/games/icons-tcg/balance/0.6.md. It is also what RESIST_MELEE's ranged coverage below is balanced
-## against: at equal percentages a melee-only resist would otherwise be strictly dominated.
+## docs/games/icons-tcg/balance/0.6.md.
 static func resist_covers(resist_element: Constants.ElementType, attack_element: Constants.ElementType, attack_type: int) -> bool:
 	if resist_element == attack_element:
 		return true
@@ -96,8 +95,8 @@ static func heal_vs_undead_damage(attacker: TCGCardInstance, base: int) -> int:
 	return int(ceil(float(heal_amount(attacker, base)) * Constants.HEAL_VS_UNDEAD_MULT))
 
 
-## Attacker-side offensive modifiers, applied in pipeline order
-## (UNDEAD_BANE → BEAST_BANE → BOUNTY_HUNTER). Appends the commit
+## Creature-vs-creature damage modifiers, applied in pipeline order
+## (UNDEAD_BANE → BEAST_BANE → BOUNTY_HUNTER → source-scoped resists). Appends the commit
 ## path's keyword event strings to `events`.
 static func offense_modifiers(
 	attacker: TCGCardInstance,
@@ -122,13 +121,34 @@ static func offense_modifiers(
 		dmg += Constants.DMG_BONUS_BOUNTY_HUNTER
 		events.append({"keyword": "BOUNTY_HUNTER", "text": "BOUNTY_HUNTER: %s deals +1 to Icon!" % attacker.definition.card_name})
 
+	# Beast Whisperer no longer makes the carrier untargetable. Beast attacks land normally, then
+	# this passive halves their damage. It intentionally composes with the carrier's stance resist:
+	# Jason bracing against a PHYSICAL Beast has invested in two independently authored defenses.
+	var beast_resist: CardAbility = target.find_active_ability_with_keyword(&"RESIST_BEAST")
+	if attacker.definition.subclass.to_lower() == "beast" and beast_resist != null and dmg > 0:
+		var reduced: int = _reduce(dmg, 1.0 - beast_resist.get_resist_fraction())
+		events.append({"keyword": "RESIST_BEAST", "text": "BEAST WHISPERER: %s resists %d%% of Beast damage (%d → %d)!" % [
+			target.definition.card_name, beast_resist.get_resist_pct(), dmg, reduced,
+		]})
+		dmg = reduced
+
+	# RESIST_UNDEAD is the source-type mirror of RESIST_BEAST. Runtime living-type overrides count:
+	# a creature raised as Undead is an Undead source even when its printed card began Living.
+	var undead_resist: CardAbility = target.find_active_ability_with_keyword(&"RESIST_UNDEAD")
+	if attacker.is_undead() and undead_resist != null and dmg > 0:
+		var undead_reduced: int = _reduce(dmg, 1.0 - undead_resist.get_resist_fraction())
+		events.append({"keyword": "RESIST_UNDEAD", "text": "RESIST_UNDEAD: %s resists %d%% of Undead damage (%d → %d)!" % [
+			target.definition.card_name, undead_resist.get_resist_pct(), dmg, undead_reduced,
+		]})
+		dmg = undead_reduced
+
 	return dmg
 
 
 ## Target-side resistance chain, applied in pipeline order with step-wise
 ## int truncation: RESIST (element-matched) →
-## RESIST_ALL → RESIST_MELEE (melee + ranged) → RESIST_SPELL → ANTIDOTE → temporary resist
-## buff. Full immunities (poison vs ROTBORN/undead, FIRE_IMMUNE) must be
+## RESIST_ALL → RESIST_MELEE → RESIST_RANGED → RESIST_SPELL → ANTIDOTE → temporary resist
+## buff. Full immunities (poison vs ROTBORN/undead/ANTIDOTE, FIRE_IMMUNE) must be
 ## handled by the caller BEFORE this — they pre-empt the pipeline entirely.
 ## Appends the commit path's keyword event strings to `events` and returns
 ## {"damage": int, "resisted": int} (resisted = total damage prevented here).
@@ -190,28 +210,32 @@ static func defense_modifiers(
 		resisted_total += dmg - ra_reduced
 		dmg = ra_reduced
 
-	# RESIST_MELEE (Tall Stage / DJ Booth / Sound Dampener) — halve WEAPON attacks of any element:
-	# melee and ranged. Spells and specials pass through.
-	#
-	# Ranged was added when PHYSICAL RESIST grew to cover attack types (see resist_covers). At equal
-	# percentages — and every carrier of either is authored at 50% — a melee-only resist became
-	# strictly dominated by a physical one: same reduction against a melee blow, nothing against the
-	# arrow or the physical spell the other stops. Since every RESIST_MELEE carrier is Bards College
-	# and every PHYSICAL RESIST carrier is another guild, that made one guild's signature keyword a
-	# worse copy of another's. Covering both weapon types restores the trade: RESIST_MELEE takes any
-	# element off a weapon, a PHYSICAL RESIST takes the physical element off anything including
-	# spells.
-	if (is_melee or attack_type == Constants.AttackType.RANGED) and dmg > 0:
+	# RESIST_MELEE (Tall Stage / DJ Booth) halves MELEE attacks of any element. RANGED, SPELL,
+	# Specials and splash pass through unaffected.
+	if is_melee and dmg > 0:
 		var melee_resist_ability: CardAbility = target.find_active_ability_with_keyword(&"RESIST_MELEE")
 		if melee_resist_ability != null:
 			var mr_reduced: int = _reduce(dmg, 1.0 - melee_resist_ability.get_resist_fraction())
-			events.append({"keyword": "RESIST", "text": "RESIST: %s resists the weapon blow (%d%% reduction, %d → %d)!" % [
+			events.append({"keyword": "RESIST", "text": "RESIST: %s resists the melee blow (%d%% reduction, %d → %d)!" % [
 				target.definition.card_name,
 				melee_resist_ability.get_resist_pct(),
 				dmg, mr_reduced,
 			]})
 			resisted_total += dmg - mr_reduced
 			dmg = mr_reduced
+
+	# RESIST_RANGED — ranged attacks of any element, and only ranged attacks.
+	if attack_type == Constants.AttackType.RANGED and dmg > 0:
+		var ranged_resist_ability: CardAbility = target.find_active_ability_with_keyword(&"RESIST_RANGED")
+		if ranged_resist_ability != null:
+			var rr_reduced: int = _reduce(dmg, 1.0 - ranged_resist_ability.get_resist_fraction())
+			events.append({"keyword": "RESIST_RANGED", "text": "RESIST_RANGED: %s resists the ranged attack (%d%% reduction, %d → %d)!" % [
+				target.definition.card_name,
+				ranged_resist_ability.get_resist_pct(),
+				dmg, rr_reduced,
+			]})
+			resisted_total += dmg - rr_reduced
+			dmg = rr_reduced
 
 	# RESIST_SPELL — the mirror of RESIST_MELEE: halve SPELL attacks of any element, and ONLY spells.
 	# Since 0.6.1 this is the only keyword that reads the attack type as "spell": a MAGIC RESIST is
@@ -244,10 +268,9 @@ static func defense_modifiers(
 		resisted_total += dmg - duel_reduced
 		dmg = duel_reduced
 
-	# ANTIDOTE — 50% damage reduction (floored) on every element the creature's ANTIDOTE covers.
-	# That set defaults to Fire / Poison / Frost but a card may narrow it (the Mages Guild
-	# alchemists resist Poison only) — TCGCardInstance.get_antidote_elements owns the scope.
-	# Stack immunity for the same elements is enforced separately in apply_element_stack().
+	# ANTIDOTE — 50% damage reduction (floored) on every covered non-Poison element. Poison's full
+	# immunity is handled by the caller before this chain. The covered set defaults to Fire / Poison /
+	# Frost but may be narrowed; stack immunity is enforced separately in apply_element_stack().
 	if target.resists_element_via_antidote(attack_element) and dmg > 0:
 		var antidote_reduced: int = _reduce(dmg, Constants.RESIST_MULT_ANTIDOTE)
 		events.append({"keyword": "ANTIDOTE", "text": "ANTIDOTE: %s resists %s damage (50%% reduction, %d → %d)!" % [

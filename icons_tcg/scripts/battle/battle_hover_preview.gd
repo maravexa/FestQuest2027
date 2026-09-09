@@ -95,10 +95,11 @@ func on_identity_hovered_preview(p_is_player: bool) -> void:
 		return
 	if _bc.match_manager == null or _bc.match_manager.board_state == null:
 		return
-	# Only the OPPONENT face can be struck directly, and only while no enemy creature stands guard.
+	# Only the OPPONENT face can be struck directly, and only while no creature screens it. A
+	# spawning back-row creature is protected from targeting but does not count as that screen.
 	if p_is_player:
 		return
-	if not _bc.match_manager.board_state.get_valid_targets(_bc.selected_attacker, true).is_empty():
+	if _bc.match_manager.board_state.has_face_blocker(false):
 		return
 	_update_face_hover_damage_preview()
 
@@ -260,6 +261,31 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 		hits.append({"creature": hop_target, "pos": hop_to, "amount": hop_damage, "is_heal": false, "element": element})
 		hop_from = hop_to
 
+	# PARRY/counterattack and PIP_MELEE are the reverse half of the same exchange. Draw them before
+	# commit so the player can see that this target can hurt or mark the attacker in return. They run
+	# beside the outgoing tracer rather than directly over it, matching the resolved parry animation.
+	var return_direction: Vector2 = (attacker_pos - target_pos).normalized()
+	var return_perpendicular: Vector2 = Vector2(-return_direction.y, return_direction.x)
+	if preview.return_damage > 0:
+		arrows.append({
+			"from_global": target_pos, "to_global": attacker_pos,
+			"damage": preview.return_damage, "element": preview.return_element,
+			"attack_type": preview.return_attack_type,
+			"offset": return_perpendicular * 20.0,
+		})
+		hits.append({
+			"creature": attacker, "pos": attacker_pos, "amount": preview.return_damage,
+			"is_heal": false, "element": preview.return_element,
+			"chance": preview.return_damage_chance,
+		})
+	if preview.return_pip_count > 0 and preview.return_pip_element >= 0:
+		arrows.append({
+			"from_global": target_pos, "to_global": attacker_pos,
+			"damage": 0, "element": preview.return_pip_element,
+			"attack_type": preview.return_attack_type,
+			"offset": return_perpendicular * (36.0 if preview.return_damage > 0 else 20.0),
+		})
+
 	_apply_hover_preview(arrows, hits)
 
 ## Pushes the computed hover preview to the overlays: translucent tracers, plus a red (damage) or
@@ -294,7 +320,11 @@ func _apply_hover_preview(arrows: Array[Dictionary], hits: Array[Dictionary], wa
 				number_entries.append({"global_pos": hit["pos"], "text": "+%d" % amount, "color": Color("#44FF44")})
 			else:
 				var hit_element: Constants.ElementType = hit["element"]
-				number_entries.append({"global_pos": hit["pos"], "text": "-%d" % amount,
+				var chance: int = int(hit.get("chance", 100))
+				var damage_text: String = "-%d" % amount
+				if chance > 0 and chance < 100:
+					damage_text += " (%d%%)" % chance
+				number_entries.append({"global_pos": hit["pos"], "text": damage_text,
 					"color": CombatTextPalette.floating_text_color(hit_element)})
 	if warning != "":
 		number_entries.append({
@@ -340,7 +370,11 @@ func _restore_hover_highlight_overrides() -> void:
 	for creature: TCGCardInstance in _hover_highlight_overrides:
 		if creature == null:
 			continue
-		_bc._game_board.highlight_valid_targets([creature], String(base_map.get(creature, "none")))
+		var base_highlight: String = String(base_map.get(creature, "none"))
+		if base_highlight == "invalid_target":
+			_bc._game_board.highlight_invalid_targets([creature])
+		else:
+			_bc._game_board.highlight_valid_targets([creature], base_highlight)
 		_set_segment_preview(creature, 0)
 	_hover_highlight_overrides.clear()
 
@@ -387,7 +421,11 @@ func _base_attack_highlight_map(attacker: TCGCardInstance) -> Dictionary:
 	var map: Dictionary = {}
 	map[attacker] = "selected"
 	var atk_element: Constants.ElementType = attacker.get_active_element()
-	for target: TCGCardInstance in _bc.match_manager.board_state.get_valid_targets(attacker, true):
+	var valid_targets: Array[TCGCardInstance] = _bc.match_manager.board_state.get_valid_targets(attacker, true)
+	for enemy: TCGCardInstance in _bc.match_manager.board_state.get_all_creatures(false):
+		if enemy not in valid_targets:
+			map[enemy] = "invalid_target"
+	for target: TCGCardInstance in valid_targets:
 		if atk_element == Constants.ElementType.HEAL and not target.is_undead():
 			map[target] = "heal_living"
 		else:
@@ -528,7 +566,7 @@ func _special_preview_attack_type(card: TCGCardInstance) -> int:
 ## Previews what equipping the selected gear onto the hovered creature would grant: a tracer from the
 ## player's identity square plus stat-coloured "+N" tokens (HP green, DMG red, SHD blue, SPD purple,
 ## anything else white) for every stat the gear boosts — several tokens at once for multi-stat gear.
-## A MAX_HEAL consumable (e.g. Hearty Mead) shows a green "+N" heal; an offensive poison potion shows
+## A healing consumable (e.g. Hearty Mead) shows a green "+N" heal; an offensive poison potion shows
 ## a poison "-N" on the enemy it's thrown at; REGENERATE gear shows a green per-turn "+N/turn" (it
 ## never expires, so there is no total to promise). No-op (and clears) when the hovered square isn't a
 ## legal equip target. Host / single-player only (the hover dispatch already excludes viewers).
@@ -536,7 +574,7 @@ func _update_gear_hover_preview(creature: TCGCardInstance) -> void:
 	clear_hover_damage_preview()
 	if _bc._attack_arrows_overlay == null or _bc._selected_card == null or creature == null:
 		return
-	# can_equip_gear is per-category (permanent gear vs potion) — mirrors _highlight_equip_targets.
+	# can_equip_gear validates the authored slot — mirrors _highlight_equip_targets.
 	if not creature.is_alive() or not creature.can_equip_gear(_bc._selected_card) \
 			or not creature.is_targetable_by(true):
 		return

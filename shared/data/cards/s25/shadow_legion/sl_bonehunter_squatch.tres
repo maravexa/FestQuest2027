@@ -4,17 +4,19 @@
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
 [ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
-[sub_resource type="Resource" id="Resource_qo4he"]
+[sub_resource type="Resource" id="Resource_nlm66"]
 script = ExtResource("2_ability")
 ability_name = "Club Bash"
-damage_modifier = 4
+keyword = &"STUN"
+damage_modifier = 5
+keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Recruit"
 description = "+1 SP per turn"
 keyword = &"SP_GAIN"
-attack_type = 1
+shield_modifier = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -28,13 +30,12 @@ id = &"sl_bonehunter_squatch"
 card_name = "Bonehunter Squatch"
 rarity = 2
 card_class = 0
-subclass = "Bonehunter"
+subclass = "Commander"
 faction = 5
 hp = 9
-attack = 3
-defense = 3
-keywords = Array[StringName]([&"SP_GAIN", &"OVERSHIELD_ON_DEATH"])
-attack_ability = SubResource("Resource_qo4he")
+attack = 2
+keywords = Array[StringName]([&"STUN", &"SP_GAIN", &"OVERSHIELD_ON_DEATH"])
+attack_ability = SubResource("Resource_nlm66")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"sl_bonehunter_squatch"

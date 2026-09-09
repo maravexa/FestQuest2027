@@ -41,8 +41,13 @@ func _initialize() -> void:
 			_deck_dir = arg.trim_prefix("--decks=")
 		elif arg.begins_with("--out="):
 			_out_path = arg.trim_prefix("--out=")
-	if not _deck_dir.ends_with("/"):
-		_deck_dir += "/"
+	var normalized: PackedStringArray = []
+	for raw_dir: String in _deck_dir.split(",", false):
+		var dir_path: String = raw_dir.strip_edges()
+		if not dir_path.ends_with("/"):
+			dir_path += "/"
+		normalized.append(dir_path)
+	_deck_dir = ",".join(normalized)
 
 
 func _process(_delta: float) -> bool:
@@ -91,15 +96,20 @@ func _run() -> void:
 ## Returns [{file: String, deck: DeckDefinition}], sorted by filename for stable output.
 func _load_decks(dir_path: String) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	if DirAccess.open(dir_path) == null:
-		printerr("deck_stats: cannot open %s" % dir_path)
-		return out
-	for entry: String in Metrics.list_deck_files(dir_path):
-		var res: Resource = load(dir_path + entry)
-		if res is DeckDefinition:
-			out.append({"file": entry, "deck": res})
-		else:
-			push_warning("deck_stats: %s is not a DeckDefinition" % entry)
+	var source_dirs: PackedStringArray = dir_path.split(",", false)
+	var is_union: bool = source_dirs.size() > 1
+	for source_dir: String in source_dirs:
+		if DirAccess.open(source_dir) == null:
+			printerr("deck_stats: cannot open %s" % source_dir)
+			continue
+		var family: String = source_dir.trim_suffix("/").get_file()
+		for entry: String in Metrics.list_deck_files(source_dir):
+			var res: Resource = load(source_dir + entry)
+			if res is DeckDefinition:
+				out.append({"file": family + "/" + entry if is_union else entry, "deck": res})
+			else:
+				push_warning("deck_stats: %s is not a DeckDefinition" % (source_dir + entry))
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["file"] < b["file"])
 	return out
 
 

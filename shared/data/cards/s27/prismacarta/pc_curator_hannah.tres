@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Art Appreciates"
 description = "At start of your turn, draw 1 card"
-damage_modifier = 0
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -53,7 +53,7 @@ subclass = "Curator"
 faction = 18
 living_type = 0
 hp = 11
-attack = 3
+attack = 2
 defense = 1
 speed = 1
 keywords = Array[StringName]([])

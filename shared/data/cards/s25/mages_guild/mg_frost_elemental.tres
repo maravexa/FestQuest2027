@@ -3,30 +3,19 @@
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_61v8r"]
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_qoykg"]
 script = ExtResource("1_61v8r")
 focal_point = Vector2(0.5412808, 0.4922222)
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_jhg7k"]
 script = ExtResource("2_ability")
 ability_name = "Ice Spike"
-keyword = &"STUN"
-keyword_value = 50
 damage_modifier = 4
 attack_type = 2
 element = 2
 elemental_chance = 50
-
-[sub_resource type="Resource" id="CardAbility_3"]
-script = ExtResource("2_ability")
-ability_name = "Elemental Attunement"
-description = "Half FROST DMG"
-keyword = &"RESIST"
-keyword_value = 50
-element = 2
-elemental_resistances = Array[int]([2])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -38,6 +27,15 @@ attack_type = 2
 element = 2
 elemental_chance = 50
 
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Elemental Attunement"
+description = "+50% FROST RESIST"
+keyword = &"RESIST"
+element = 2
+elemental_resistances = Array[int]([2])
+keyword_value = 50
+
 [resource]
 script = ExtResource("1_carddef")
 id = &"mg_frost_elemental"
@@ -46,12 +44,12 @@ rarity = 1
 subclass = "Elemental"
 faction = 1
 hp = 4
-attack = 2
-keywords = Array[StringName]([&"STUN", &"PIP_MELEE", &"RESIST"])
-attack_ability = SubResource("CardAbility_1")
+defense = 0
+keywords = Array[StringName]([&"PIP_MELEE", &"RESIST"])
+attack_ability = SubResource("Resource_jhg7k")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"mg_frost_elemental"
 art_focus = SubResource("Resource_qoykg")
-original_csv_id = "42"
 model_scene = ExtResource("3_superhero_model")
+original_csv_id = "42"

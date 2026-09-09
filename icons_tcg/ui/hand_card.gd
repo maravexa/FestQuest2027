@@ -121,6 +121,7 @@ var _stat_dot: Array[Label] = []
 var _type_row_panel: PanelContainer = null
 var _type_label: Label = null
 var _spawn_cost_label: Label = null
+var _display_spawn_cost: int = -1
 var _stance_row: HBoxContainer = null
 var _name_panel: PanelContainer = null
 var _name_panel_style: StyleBoxFlat = null
@@ -518,9 +519,10 @@ func _make_stat_label() -> Label:
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return lbl
 
-func setup(card: TCGCardInstance, index: int) -> void:
+func setup(card: TCGCardInstance, index: int, display_spawn_cost: int = -1) -> void:
 	_card = card
 	hand_index = index
+	_display_spawn_cost = display_spawn_cost
 	if card == null:
 		return
 
@@ -649,7 +651,7 @@ func _update_type_row(card: TCGCardInstance) -> void:
 
 	# Every class costs spawn points now, so every card shows its price — except a free (Common
 	# Gear/Special) one, where a "0" badge would read as a stat rather than as "costs nothing".
-	var cost := card.get_spawn_cost()
+	var cost: int = _display_spawn_cost if _display_spawn_cost >= 0 else card.get_spawn_cost()
 	_spawn_cost_label.text = str(cost)
 	_spawn_cost_label.visible = cost > 0
 

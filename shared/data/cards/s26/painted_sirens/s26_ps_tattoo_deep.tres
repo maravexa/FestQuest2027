@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "The Deep"
-description = "+1 SHD. RESIST ALL: every element deals half damage to the bearer."
+description = "+1 SHD. +50% ALL RESIST"
 keyword = &"RESIST_ALL"
 damage_modifier = 0
 shield_modifier = 1

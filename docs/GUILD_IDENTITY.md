@@ -71,7 +71,7 @@ HP is only one axis. A guild that is low on HP must be paid back somewhere speci
 |---|---|---|---|
 | **Gourmet** | Low damage, low mobility, no elemental defence beyond fire | Highest HP, RESIST @ FIRE, REGENERATE sustain, DOUBLE_HEALING heal scaling | Burst. Gourmet wins long, not fast. |
 | **Imperial** | Almost no elemental interaction; nothing tricky | Highest SHD, FORMATION / VALOR / INSPIRE auras, PARRY + DUELIST melee exchange, UNDEAD_BANE | Splash / AoE. Imperial's answer to a board is a better board. |
-| **Bards** | No extreme in any single stat | RESIST_MELEE (halves any weapon blow, melee **and** ranged), AUTO_BRACE stance freedom, STUN + TAUNT tempo, fire-flavoured utility | Being best-in-class at anything. Their edge is flexibility. |
+| **Bards** | No extreme in any single stat | RESIST_MELEE (halves melee blows), AUTO_BRACE stance freedom, STUN + TAUNT tempo, fire-flavoured utility | Being best-in-class at anything. Their edge is flexibility. |
 | **Shadow** | Zero elemental defence; frail commons | DIRECT (reaches back-row Icons), poison + SHRED true damage, gear theft, SP_DRAIN / tempo denial, DODGE, RECYCLE | Damage on their sweepers. **Shadow's sweepers deal ZERO damage on purpose** — they are denial cards. |
 | **Trashfighters** | Below-average HP, no premium Icon body, and a hard **4 printed DMG ceiling** in ATTACK stance | TURNS. Speed and the things that spend it: element stacking off many small swings, HP→damage growth (ATTACK_PLUS_HALF_HP, ATTACK_PLUS_HP, ATTACK_EQUALS_HP), STUN_MELEE / PIP_MELEE retaliation, OVERHEAL_PER_UNSPENT_TURN, HASTE, HERDSTRIKE swarm, RECYCLE / REGENERATE_ADJACENT | Static tanking, and **hitting hard**. A Trash body should be *becoming* strong, not starting strong — and it should win by swinging more often, never by swinging harder. |
 | **Mages** | Lowest HP in the game | Highest raw spell damage, the only real AoE (SPLASH / banded splash), element stacking, STUN, RESIST (element-gated), ATTACK_PER_MAGE, ANTIDOTE / CLEANSE | Durable printed bodies. Their survivability must be **conditional** (shields, resists, stance abilities), never printed HP. |
@@ -81,12 +81,12 @@ HP is only one axis. A guild that is low on HP must be paid back somewhere speci
 The guild's currency is **combat sub-turns**, in both directions, and two engine rules exist to make
 that a real identity rather than a flavour note:
 
-- **Speed = turns, and every turn tax is counted in turns.** FROST has always spent one sub-turn per
-  pip. **Stun now does the same** (`TCGCardInstance.get_effective_speed`): a 1-turn stun on a 2-speed
-  body costs it one swing of two, not its whole combat. Stun used to be an on/off flag in
-  `_is_combat_ready()`, which meant the *faster* a creature was the *more* a single stun was worth —
-  precisely backwards for a guild that buys speed to outrun control. `is_stunned` / `is_frozen` are
-  now display signals; `combat_turns_remaining` is the only gate.
+- **Speed = turns, and every turn tax is counted in turns.** FROST spends one sub-turn per pip and
+  **Stun does the same** (`TCGCardInstance.get_effective_speed`): a 1-turn stun on a 2-speed body
+  costs it one swing of two, not its whole combat. Frost also has its own stack-depth payoff at
+  upkeep: 1 pip has a 50% chance to freeze the upcoming turn, while 2+ pips guarantee that freeze.
+  `is_stunned` is a display signal for the stun tax; `is_frozen` is the hard gate for Frost's
+  successful one-turn freeze roll.
 - **Printed damage is capped at 4 in ATTACK stance.** Base + the ATTACK ability's `damage_modifier`
   must not exceed 4 on any Trashfighter creature. Scaling comes from stacking speed and from the
   HP→damage family, never from a bigger printed number.
@@ -125,7 +125,7 @@ Named counters (design intent):
 - **Mages splash/AoE counters Imperial formation and aura decks.** Legion Bulwark and Fury of the
   Empress win by assembling a wide, mutually-buffing board; banded splash is the answer to a wide
   board, and Imperial has no elemental defence to blunt it.
-- **Bards RESIST_MELEE counters weapon-damage decks** (Imperial, Gourmet cleavers, Shadow cutlasses).
+- **Bards RESIST_MELEE counters melee-damage decks** (Imperial blades, Gourmet cleavers, Shadow cutlasses), while ranged weapons and spells bypass it.
 - **Shadow tempo denial counters Trashfighters' growth curve** — SP_DRAIN and gear theft punish a
   deck whose bodies need time to become threats.
 - **Trashfighters' swarm + PIP_MELEE counters Mages** — 2 HP mage bodies die to chip damage,

@@ -11,7 +11,7 @@ zoom = 1.1
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "+3 DMG to all allied SPELL attackers for 2 turns"
+description = "+2 SPELL DMG to all allied SPELL attackers for 2 turns"
 attack_type = 2
 element = 4
 

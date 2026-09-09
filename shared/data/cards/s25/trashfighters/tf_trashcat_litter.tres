@@ -9,7 +9,7 @@
 script = ExtResource("1_3xeko")
 focal_point = Vector2(0.6921056, 0.7514308)
 
-[sub_resource type="Resource" id="Resource_n2gbj"]
+[sub_resource type="Resource" id="Resource_1x13u"]
 script = ExtResource("2_ability")
 ability_name = "Herdstrike"
 description = "+1 SPD for each point of current HP"
@@ -17,16 +17,18 @@ keyword = &"HERDSTRIKE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Multiply"
-description = "+1 HP per turn, +1 more per unspent attack"
-keyword = &"MAX_HEAL"
-shield_modifier = 1
+ability_name = "Scatter"
+description = "+50% ALL RESIST"
+keyword = &"RESIST_ALL"
+shield_modifier = 2
+keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Haste"
-description = "Can attack the turn it spawns"
-keyword = &"HASTE"
+ability_name = "Multiply"
+description = "+1 HP at the start of every turn"
+keyword = &"OVERHEAL_PER_TURN"
+keyword_value = 1
 
 [resource]
 script = ExtResource("1_carddef")
@@ -36,8 +38,10 @@ rarity = 1
 subclass = "Beast"
 faction = 2
 hp = 4
-keywords = Array[StringName]([&"HERDSTRIKE", &"MAX_HEAL", &"HASTE"])
-attack_ability = SubResource("Resource_n2gbj")
+defense = 0
+speed = 0
+keywords = Array[StringName]([&"HERDSTRIKE", &"RESIST_ALL", &"OVERHEAL_PER_TURN"])
+attack_ability = SubResource("Resource_1x13u")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"tf_trashcat_litter"

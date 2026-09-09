@@ -15,14 +15,14 @@ script = ExtResource("2_ability")
 ability_name = "Grand Healing"
 description = "Splash Heal/DMG"
 keyword = &"SPLASH"
-damage_modifier = 2
+damage_modifier = 3
 attack_type = 2
 element = 6
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Arcane Barrier"
-description = "Resist 50% DMG"
+description = "+2 SHD. +50% ALL RESIST"
 keyword = &"RESIST_ALL"
 shield_modifier = 2
 attack_type = 2
@@ -32,7 +32,7 @@ keyword_value = 50
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Magic Circle"
-description = "+2 DMG per ally Mage Icon, +1 per Minion"
+description = "+2 DMG per ally Mage ICON"
 keyword = &"ATTACK_PER_MAGE"
 
 [resource]
@@ -44,7 +44,7 @@ card_class = 0
 subclass = "Mage"
 faction = 1
 hp = 6
-attack = 3
+attack = 2
 defense = 2
 keywords = Array[StringName]([&"SPLASH", &"RESIST_ALL", &"ATTACK_PER_MAGE"])
 attack_ability = SubResource("Resource_qo4he")

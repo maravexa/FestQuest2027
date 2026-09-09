@@ -1,10 +1,9 @@
 ## verify_freeze_lock.gd — headless checks that a FROZEN creature cannot attack.
 ##
-## The bug under test: FROST is a passive speed tax, and `is_frozen` is raised at upkeep when the
-## tax has driven effective speed to 0. But the very next step of the same END phase decays a frost
-## pip off every creature the flag was just raised on, and one pip is exactly what locks a 1-speed
-## body — so by the time prepare_for_combat() derived the sub-turn count, effective speed had climbed
-## back to 1 and the creature swung a full turn with FROZEN painted across it.
+## FROST is a passive speed tax plus an upkeep freeze roll: one pip freezes for the upcoming turn
+## 50% of the time, while two or more pips freeze unconditionally. The very next END-phase step
+## decays a pip, so the FROZEN flag must remain the hard gate for a successful one-pip roll even
+## after effective speed climbs back up before combat begins.
 ##
 ##   godot --headless tools/verify_freeze_lock.tscn
 extends Node
@@ -13,15 +12,19 @@ var _failures: int = 0
 
 ## Sections that must run to completion. A GDScript runtime error aborts the enclosing function
 ## silently, so without this a section that died half-way would report as a clean pass.
-const REQUIRED_SECTIONS: Array[String] = ["upkeep order", "burrow", "clear"]
+const REQUIRED_SECTIONS: Array[String] = [
+	"frost thresholds", "upkeep order", "burrow", "clear", "network view",
+]
 var _completed: Array[String] = []
 
 
 func _ready() -> void:
 	await get_tree().process_frame
+	_check_frost_thresholds()
 	_check_upkeep_order()
 	_check_burrow_surface()
 	_check_clear()
+	_check_network_view()
 	for section: String in REQUIRED_SECTIONS:
 		if section not in _completed:
 			_failures += 1
@@ -51,6 +54,39 @@ func _make_creature() -> TCGCardInstance:
 	return null
 
 
+## Exercises the live resolver rather than duplicating its formula: a lone pip should converge on
+## 50%, while a deep stack must freeze even a creature whose remaining effective speed is positive.
+func _check_frost_thresholds() -> void:
+	print("\n-- frost freeze thresholds --")
+	var c: TCGCardInstance = _make_creature()
+	if c == null:
+		_failures += 1
+		print("  FAIL no S25 minion to test frost thresholds")
+		return
+	seed(20260905)
+	const ROLLS: int = 2000
+	var freezes: int = 0
+	c.element_stacks[Constants.ElementType.FROST] = 1
+	for i: int in range(ROLLS):
+		c.clear_freeze()
+		var result: Dictionary = EffectElements.resolve_element_ticks(c)
+		if result.get("frost", {}).get("frozen", false):
+			freezes += 1
+	var rate: float = float(freezes) / float(ROLLS)
+	_ok("one frost pip freezes about half the time", rate >= 0.45 and rate <= 0.55,
+		"%d/%d (%.1f%%)" % [freezes, ROLLS, rate * 100.0])
+
+	# The threshold is stack-based, not another effective-speed-zero check.
+	c.clear_freeze()
+	c.current_speed = 5
+	c.element_stacks[Constants.ElementType.FROST] = 2
+	var deep_result: Dictionary = EffectElements.resolve_element_ticks(c)
+	_ok("two frost pips always freeze", deep_result.get("frost", {}).get("frozen", false))
+	_ok("two pips freeze even above zero effective speed", c.get_effective_speed() > 0 and c.is_frozen,
+		"speed %d" % c.get_effective_speed())
+	_completed.append("frost thresholds")
+
+
 ## Reproduces the END phase's real ordering for the side that is about to act: element ticks raise
 ## the freeze, THEN stacks decay, THEN the creature's turn begins and derives its sub-turns.
 func _check_upkeep_order() -> void:
@@ -66,9 +102,17 @@ func _check_upkeep_order() -> void:
 	_ok("one frost pip zeroes a 1-speed creature", c.get_effective_speed() == 0,
 		"speed %d" % c.get_effective_speed())
 
-	# Step 1 of TCGMatchManager._execute_end_phase.
-	var ticks: Dictionary = EffectElements.resolve_element_ticks(c)
-	_ok("upkeep reports the freeze", ticks.get("frost", {}).get("frozen", false))
+	# Step 1 of TCGMatchManager._execute_end_phase. Seek the successful half of the one-pip roll;
+	# the threshold distribution itself is checked separately above.
+	seed(20260905)
+	var ticks: Dictionary = {}
+	for attempt: int in range(64):
+		c.clear_freeze()
+		ticks = EffectElements.resolve_element_ticks(c)
+		if ticks.get("frost", {}).get("frozen", false):
+			break
+	_ok("a successful one-pip upkeep roll reports the freeze",
+		ticks.get("frost", {}).get("frozen", false))
 	_ok("the creature is flagged frozen", c.is_frozen)
 
 	# Step 3 of the same END phase — the pip that did the locking is decayed away.
@@ -138,3 +182,30 @@ func _stunned_2_speed_still_swings() -> bool:
 		return inst.can_attack()
 	# No 2-speed body in the pool is not a failure of this fix.
 	return true
+
+
+## LAN guests and spectators rebuild cards from this compact view instead of running the match
+## engine. The effective speed was already serialized, but the status flags that drive CardSlot's
+## overlays used to be dropped, making the campaign/host show STUNNED while every viewer did not.
+func _check_network_view() -> void:
+	print("\n-- status survives the multiplayer card view --")
+	var original: TCGCardInstance = _make_creature()
+	if original == null:
+		_failures += 1
+		print("  FAIL no S25 minion to test the network view")
+		return
+	original.apply_stun("Lullaby", EffectSource.SPECIAL, 2)
+	original.apply_freeze("Frost", EffectSource.ELEMENT)
+	var restored: TCGCardInstance = TCGCardInstance.from_net_view(original.to_net_view(42), false)
+	_ok("network view rebuilds the card", restored != null)
+	if restored == null:
+		return
+	_ok("stun flag reaches viewers", restored.is_stunned)
+	_ok("stun duration reaches viewers", restored.lost_turn_count == 2,
+		"turns %d" % restored.lost_turn_count)
+	_ok("stun attribution reaches viewers",
+		restored.stun_source == "Lullaby" and restored.stun_source_kind == EffectSource.SPECIAL)
+	_ok("freeze flag reaches viewers", restored.is_frozen)
+	_ok("freeze attribution reaches viewers",
+		restored.frozen_source == "Frost" and restored.frozen_source_kind == EffectSource.ELEMENT)
+	_completed.append("network view")

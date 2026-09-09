@@ -8,6 +8,35 @@ Player Profile → Settings → About.
 
 ## Unreleased
 
+## 0.6.3-Alpha — tactical pacing and counterplay
+
+- Mushroom Spirit Taylor's DEF ability now uses the same graveyard resurrection action as
+  Conjurer Michael.
+- Beast Whisperer carriers are targetable by Beasts and take 50% less damage from their attacks.
+- Tall Stage and DJ Booth now resist melee damage only; ranged and spell attacks bypass them.
+- Turns gain 3 SP, bank unused SP indefinitely, and Conscription grants +2 SP for one turn.
+- PHYSICAL damage has no innate stun proc, and End Turn warnings concern unused attacks rather
+  than bankable SP or playable cards.
+
+## 0.6.2-Alpha — balance convergence and rules pass
+
+- **Gourmet sustain and control are stronger.** Soothing Broth heals every ally for **3 HP** (was
+  2) while retaining its full element-stack cleanse. Garden Shovel now has a **100% stun chance**
+  (was 50%).
+- **Magic Surge is now a smaller spell-only boost.** It grants allied SPELL attackers **+2 DMG for
+  2 turns** (was +3), with its card text and targeting preview updated to match the resolver.
+- **Five-cell splash specials deal one less damage at every band.** Ball Lightning and Spice Bomb
+  now deal **5 / 3 / 1** across their center, adjacent, and outer cells; the pip chances are
+  unchanged. Siege Volley now deals **6 / 4 / 2** and remains pip-free.
+
+## 0.6.1-Alpha — touchscreen interaction pass
+
+- **Touch scrolling is now one-finger and shared.** Every mini-game scroll surface uses the
+  `TouchScroll` autoload, so interactive lists no longer require a two-finger gesture and no
+  product carries a divergent drag rule.
+- **Graveyard inspection works on Android.** A short press opens the graveyard, and a short press
+  on a card in its read-only list opens a pinned detail preview without changing the match.
+
 ## 0.6.0-Alpha — keyword pass, Mages Guild overhaul, and optimization audit
 
 ### Mages Guild wave — Mass Dispel returns, elemental surge, Novice overhaul

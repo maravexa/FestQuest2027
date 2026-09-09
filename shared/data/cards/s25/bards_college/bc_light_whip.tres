@@ -19,7 +19,7 @@ element = 0
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "WhipLight"
-description = ""
+description = "50% chance to stun"
 keyword = &"STUN"
 damage_modifier = 1
 keyword_value = 50

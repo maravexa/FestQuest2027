@@ -7,14 +7,19 @@
 script = ExtResource("2_ability")
 ability_name = "Basic Attack"
 description = "A standard attack."
-damage_modifier = 2
-element = 0
+damage_modifier = 1
+element = 5
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "SwordBroken"
-description = "attacks are melee"
+description = "Attacks now MELEE, PHYSICAL
+100% chance to bleed"
+keyword = &"SANGUINE_BLADES"
+keyword_value = 100
 damage_modifier = 1
+attack_type = 0
+element = 5
 
 [resource]
 script = ExtResource("1_carddef")
@@ -25,6 +30,7 @@ card_class = 2
 subclass = "Weapon"
 faction = 2
 hp = 0
+attack = 1
 defense = 0
 speed = 0
 attack_ability = SubResource("Resource_sjpnd")

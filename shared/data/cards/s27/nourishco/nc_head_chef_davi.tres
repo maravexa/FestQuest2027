@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Catering Contract"
 description = "Heal target ally for 3 HP"
-damage_modifier = 0
+damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -27,7 +27,7 @@ subclass = "Chef"
 faction = 16
 living_type = 0
 hp = 8
-attack = 3
+attack = 2
 defense = 1
 speed = 1
 keywords = Array[StringName]([])

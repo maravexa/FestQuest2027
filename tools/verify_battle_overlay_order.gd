@@ -135,7 +135,7 @@ func _check_end_button() -> void:
 		host.add_child(area)
 		await get_tree().process_frame
 		area.set_collapsed(false)
-		area.update_hand(hand, Constants.TurnPhase.PLAY, 8)
+		area.update_hand(hand, Constants.TurnPhase.PLAY, 8, true, true, 2)
 		await area.hand_rebuilt
 		await get_tree().process_frame
 		await get_tree().process_frame
@@ -151,6 +151,11 @@ func _check_end_button() -> void:
 		_ok("%dx%d: the card row fits the strip (%.0f <= %.0f)"
 				% [window.x, window.y, row_min, area._hand_container.size.x],
 			row_min <= area._hand_container.size.x + 0.5)
+		_ok("%dx%d: DRAW matches the hand-card outline (%.0fx%.0f)" % [
+			window.x, window.y, area._draw_card.size.x, area._draw_card.size.y],
+			area._draw_card.custom_minimum_size == card)
+		_ok("%dx%d: DRAW sits directly right of SP/HIDE" % [window.x, window.y],
+			area._draw_card.position.x > area._collapse_button.get_parent().get_parent().position.x)
 		_ok("%dx%d: the cards are still a legible size (%.0f wide)" % [window.x, window.y, card.x],
 			card.x > 20.0)
 		host.queue_free()

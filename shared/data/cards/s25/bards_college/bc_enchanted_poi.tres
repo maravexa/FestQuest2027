@@ -18,8 +18,8 @@ element = 0
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "ShieldEnchantedPoi"
-description = ""
+ability_name = "WeaponEnchantedPoi"
+description = "50% chance to stun"
 keyword = &"STUN"
 keyword_value = 50
 damage_modifier = 1
@@ -30,7 +30,7 @@ id = &"bc_enchanted_poi"
 card_name = "Enchanted Poi"
 rarity = 1
 card_class = 2
-subclass = "Shield"
+subclass = "Weapon"
 faction = 3
 hp = 0
 speed = 0

@@ -244,7 +244,7 @@ static func score_play_actions(
 							+ _overextension_adjust(card, board_state, side, burst)
 					actions.append(action)
 			Constants.CardClass.GEAR:
-				if card.get_spawn_cost() <= spawn_points:
+				if board_state.spawn_cost_for(card, side) <= spawn_points:
 					var gear_actions: Array[Dictionary] = _score_gear(card, i, board_state, mode)
 					actions.append_array(gear_actions)
 			Constants.CardClass.SPECIAL:
@@ -252,7 +252,7 @@ static func score_play_actions(
 				# Gear above. The scorer used to refuse a second Special via `specials_played`, which
 				# survived the cap's removal from the engine and left the AI playing to a rule the
 				# player is no longer bound by.
-				if card.get_spawn_cost() <= spawn_points:
+				if board_state.spawn_cost_for(card, side) <= spawn_points:
 					var action: Dictionary = _score_special(card, i, board_state, mode, tier, f)
 					if not action.is_empty():
 						actions.append(action)
@@ -294,7 +294,23 @@ static func score_play_actions(
 			actions[0] = actions[swap_idx]
 			actions[swap_idx] = temp
 
-	return _fit_to_budget(actions, spawn_points)
+	var fitted: Array[Dictionary] = _fit_to_budget(actions, spawn_points, board_state, side)
+	# Grave Robbing resolves against the LIVE hand and graveyards. Reserve its budget at its scored
+	# priority, but execute it after every other selected play so spawned/equipped cards have vacated
+	# the maximum number of hand slots and replacement gear has reached a graveyard.
+	return _move_grave_robbing_last(fitted)
+
+static func _move_grave_robbing_last(actions: Array[Dictionary]) -> Array[Dictionary]:
+	var ordinary: Array[Dictionary] = []
+	var robberies: Array[Dictionary] = []
+	for action: Dictionary in actions:
+		var card: TCGCardInstance = action.get("card") as TCGCardInstance
+		if card != null and card.definition.id == &"sl_special_grave_robbing":
+			robberies.append(action)
+		else:
+			ordinary.append(action)
+	ordinary.append_array(robberies)
+	return ordinary
 
 ## Trims a scored, ordered plan to what the turn's spawn points can actually pay for.
 ##
@@ -312,7 +328,9 @@ static func score_play_actions(
 ## looks it up by identity in the hand, and after it resolves it is gone.
 static func _fit_to_budget(
 	actions: Array[Dictionary],
-	spawn_points: int
+	spawn_points: int,
+	board_state: TCGBoardState,
+	side: bool
 ) -> Array[Dictionary]:
 	var affordable: Array[Dictionary] = []
 	var budget: int = spawn_points
@@ -324,7 +342,7 @@ static func _fit_to_budget(
 		if charged.has(card):
 			affordable.append(action)  # A fallback target for a card already paid for.
 			continue
-		var cost: int = card.get_spawn_cost()
+		var cost: int = board_state.spawn_cost_for(card, side)
 		if cost > budget:
 			continue
 		budget -= cost
@@ -340,7 +358,7 @@ static func _score_spawn(
 	spawn_points: int,
 	mode: Constants.AIPersonalityMode
 ) -> Dictionary:
-	var cost: int = card.get_spawn_cost()
+	var cost: int = board_state.spawn_cost_for(card, card.controller_is_player)
 	# One price now. SP_GAIN stopped discounting cards in 0.5.7 and pays into the refresh instead,
 	# so `spawn_points` already carries its point and the gate is a plain comparison again.
 	if cost > spawn_points:
@@ -407,19 +425,16 @@ static func _score_gear(
 	var creatures: Array[TCGCardInstance] = board_state.get_all_creatures(gear_card.controller_is_player)
 	# Non-Common gear costs a point — a Common minion's worth of tempo. Charged once here rather
 	# than per candidate target, since every action below is the same card at the same price.
-	var cost_penalty: float = float(gear_card.get_spawn_cost()) * SUPPORT_COST_WEIGHT
+	var cost_penalty: float = float(board_state.spawn_cost_for(
+		gear_card, gear_card.controller_is_player)) * SUPPORT_COST_WEIGHT
 	# HEAL-element weapons are scored against the far side's LIVING TYPES — the one element whose
 	# sign depends on what it hits. A property of the board, not of the receiver, so it is computed
 	# once here rather than per candidate.
 	var heal_weapon_adjust: float = _heal_weapon_adjust(gear_card, board_state)
+	var has_recovery: bool = _has_gear_recovery_engine(board_state, gear_card.controller_is_player)
 
 	for creature: TCGCardInstance in creatures:
 		if not creature.can_equip_gear(gear_card):
-			continue
-		# Slot occupancy — the gate equip_gear actually refuses on. can_equip_gear stopped being
-		# the engine's gate when the per-turn allowances were removed; without this check the plan
-		# paid a spawn point for an equip the engine bounced (docs/0.5_BALANCE_AUDIT.md §6 A7).
-		if not _gear_slot_free(creature, gear_card):
 			continue
 		if creature.creature_state == Constants.CreatureState.PORTAL:
 			continue  # Don't gear portal creatures
@@ -427,6 +442,17 @@ static func _score_gear(
 			continue  # UNTARGETABLE (e.g. Burrow) — gear can't be equipped on it
 
 		var score: float = 3.0  # Base gear value
+		var displaced: TCGCardInstance = creature.get_gear_in_slot_for(gear_card)
+		if displaced != null:
+			var value_delta: float = _gear_value(gear_card) - _gear_value(displaced)
+			# Replacements are real plays now, but don't churn a stronger item into the grave without
+			# a recovery engine. Grave Robbing in hand or RECYCLE on board turns that displaced card
+			# into future material, making a near-sidegrade strategically worthwhile.
+			if value_delta < 0.0 and not has_recovery:
+				continue
+			score += value_delta - 1.0
+			if has_recovery:
+				score += 1.5
 		# Awake creatures benefit more from gear
 		if creature.creature_state == Constants.CreatureState.AWAKE:
 			score += 2.0
@@ -440,13 +466,18 @@ static func _score_gear(
 		var speed_grant: int = speed_grant_of(gear_card.definition)
 		if speed_grant > 0:
 			score += float(speed_grant) * swing_value(creature) * SPEED_GRANT_WEIGHT
+		# Bonehunters and Scraphunters are scaling anchors. Keeping gear on them preserves the
+		# permanent overshield they accumulate and concentrates support on the field's engine.
+		if creature.has_keyword(&"OVERSHIELD_ON_DEATH") \
+				or creature.has_keyword(&"OVERSHIELD_ON_GEAR_BREAK"):
+			score += 2.5
 
 		# Personality adjustment (ALL_IN skips gear, DEFENSIVE prioritizes it)
 		score += AIPersonalityProfile.for_mode(mode).gear_flat_adjust
 		score -= cost_penalty
 		score += heal_weapon_adjust
 
-		results.append({
+		var action: Dictionary = {
 			"type": "equip",
 			"card": gear_card,
 			"card_index": hand_index,
@@ -454,9 +485,35 @@ static func _score_gear(
 			"row": Constants.BoardRow.FRONT,
 			"slot": 0,
 			"score": score,
-		})
+			"expected_slot_gear": displaced,
+		}
+		if displaced != null:
+			action["replaces"] = displaced
+		results.append(action)
 
 	return results
+
+static func _gear_value(gear: TCGCardInstance) -> float:
+	if gear == null or gear.definition == null:
+		return 0.0
+	var def: CardDefinition = gear.definition
+	var value: float = float(def.attack + def.hp + def.defense + def.speed)
+	var ability: CardAbility = def.get_gear_ability()
+	if ability != null:
+		value += float(absi(ability.damage_modifier) + absi(ability.health_modifier)
+			+ absi(ability.shield_modifier) + absi(ability.speed_modifier))
+		if ability.keyword != &"":
+			value += 2.0
+	return value
+
+static func _has_gear_recovery_engine(board_state: TCGBoardState, side: bool) -> bool:
+	for card: TCGCardInstance in board_state.get_hand(side):
+		if card.definition.id == &"sl_special_grave_robbing":
+			return true
+	for creature: TCGCardInstance in board_state.get_all_creatures(side):
+		if creature.has_intrinsic_keyword(&"RECYCLE"):
+			return true
+	return false
 
 ## True when equipping `gear_def` would make its wearer ATTACK with the HEAL element. Mirrors the
 ## weapon override in TCGCardInstance.get_element_for_stance exactly: only the WEAPON slot overrides
@@ -496,25 +553,6 @@ static func _heal_weapon_adjust(gear_card: TCGCardInstance, board_state: TCGBoar
 	return float(undead_targets) * HEAL_WEAPON_PER_UNDEAD
 
 
-## True when `creature` has an open slot for this gear, mirroring equip_gear's slot dispatch: the
-## four permanent slots refuse a second occupant, while a potion always fits (TCGMatchManager's
-## _do_equip displaces the old potion first). An unrecognized subclass matches no slot and the
-## engine would refuse it — mirror that too.
-static func _gear_slot_free(creature: TCGCardInstance, gear_card: TCGCardInstance) -> bool:
-	if TCGCardInstance.is_consumable_gear(gear_card.definition):
-		return true
-	match gear_card.definition.subclass.to_lower():
-		"weapon":
-			return creature.equipped_weapon == null
-		"shield":
-			return creature.equipped_shield_gear == null
-		"armor":
-			return creature.equipped_armor == null
-		"amulet":
-			return creature.equipped_amulet == null
-		_:
-			return false
-
 ## True if this gear is an offensive POISON-element potion (Health Poison): a debuff the AI
 ## should attach to enemy creatures, not its own. Delegates to PotionEffect so the AI, the player
 ## UI, the hover preview and the equip path can never disagree about what counts as one.
@@ -535,7 +573,8 @@ static func _score_offensive_potion(
 	var results: Array[Dictionary] = []
 	var ga: CardAbility = gear_card.definition.get_gear_ability()
 	var stacks: int = ga.damage_modifier if ga != null else 1
-	var cost_penalty: float = float(gear_card.get_spawn_cost()) * SUPPORT_COST_WEIGHT
+	var cost_penalty: float = float(board_state.spawn_cost_for(
+		gear_card, gear_card.controller_is_player)) * SUPPORT_COST_WEIGHT
 
 	for enemy: TCGCardInstance in board_state.get_all_creatures(not gear_card.controller_is_player):
 		if not enemy.can_equip_gear(gear_card):
@@ -592,7 +631,7 @@ static func _score_special(
 	# A Rare/Exotic special costs a point on top of the one-special-per-turn cap; the rest are free
 	# and this is a no-op for them. Applied before the early `return {}` arms so it can never make
 	# an unplayable special look playable — those return regardless.
-	score -= float(card.get_spawn_cost()) * SUPPORT_COST_WEIGHT
+	score -= float(board_state.spawn_cost_for(card, own_side)) * SUPPORT_COST_WEIGHT
 
 	# Personality adjustment — Control and Countersteal value specials highly;
 	# the swarm bonus lets Countersteal hold steal specials until the opponent
@@ -606,11 +645,11 @@ static func _score_special(
 
 	# Spawn-point economy specials (0.5.10): the SP they grant is priced at the same 1.5-per-point
 	# slope every other SP in this file trades at (SUPPORT_COST_WEIGHT), summed over the effect's
-	# turns — Conscription is 4 points of tempo, War Drums adds 2 on top of its buffs. Id-keyed like
+	# turns — Conscription is 3 gross points of tempo, War Drums adds 2 on top of its buffs. Id-keyed like
 	# the Mass Dispel arm below, because the value lives in the manager's SP books, not in any
 	# preview the generic paths can read.
 	if card.definition.id == &"il_special_conscription":
-		score += 4.0 * SUPPORT_COST_WEIGHT
+		score += 3.0 * SUPPORT_COST_WEIGHT
 	elif card.definition.id == &"bc_special_war_drums":
 		score += 2.0 * SUPPORT_COST_WEIGHT
 
@@ -620,6 +659,19 @@ static func _score_special(
 	# a big enough special bonus (COUNTERSTEAL's flat +4 plus its +3 swarm bonus) simply outbid it.
 	if not SpecialResolver.graveyard_has_valid_source(card.definition, board_state, own_side):
 		return {}
+	if card.definition.id == &"sl_special_grave_robbing":
+		var effective_hand_size: int = board_state.get_hand(own_side).size() - 1
+		var open_slots: int = board_state.max_hand_size - effective_hand_size
+		if open_slots <= 0:
+			return {}
+		var available_gear: int = 0
+		for grave_side: bool in [true, false]:
+			for grave_card: TCGCardInstance in board_state.get_graveyard(grave_side):
+				if grave_card.definition.card_class == Constants.CardClass.GEAR:
+					available_gear += 1
+		# More recovered cards make the special more valuable, while final execution ordering below
+		# still waits until the other chosen plays have opened every possible hand slot.
+		score += float(mini(open_slots, available_gear)) * 1.5
 
 	# Resurrection specials are ALSO unplayable when the body the resolver would raise has no board
 	# slot to land in: resurrect_from_graveyard() has no cross-row fallback, so a full destination
@@ -657,10 +709,9 @@ static func _score_special(
 	# Determine best target for targeted specials
 	var target_type: Constants.SpecialTarget = SpecialResolver.get_target_type(card.definition)
 	var best_target: TCGCardInstance = null
-	# The optional SECOND pick the resolver still accepts, threaded to the plan as "aux_target" and
-	# passed through by the apply loop. No shipped special sets one: Blood Ritual took an enemy here
-	# until its payload became spawn points, and Regrowth leaves it null to take the resolver's own
-	# automatic pick. Kept because the resolver's aux contract is unchanged.
+	# The optional single-instance graveyard pick is threaded to the plan as "aux_target" and passed
+	# through by the apply loop. No shipped AI special sets one: Regrowth leaves it null to take the
+	# resolver's automatic best creature, and Grave Robbing's null path fills with best gear.
 	var aux_target: TCGCardInstance = null
 
 	# Board-awareness for NON-targeted specials (ALL_ALLIES / ALL_ENEMIES). Without this every
@@ -1070,10 +1121,12 @@ static func _resurrect_would_no_op(
 	board_state: TCGBoardState,
 	own_side: bool
 ) -> bool:
-	var source_sides: Array[bool]
+	# Necromancy only fills the front rank with Common Minions. Source eligibility is checked before
+	# this function, so an open front slot is enough to guarantee at least one successful raise.
 	if card_def.id == &"sl_special_necromancy":
-		source_sides = [not own_side, own_side]  # either graveyard since 0.5.10
-	elif card_def.id == &"tf_special_regrowth":
+		return board_state.get_first_empty_slot(own_side, Constants.BoardRow.FRONT) < 0
+	var source_sides: Array[bool]
+	if card_def.id == &"tf_special_regrowth":
 		source_sides = [own_side]
 	else:
 		# Grave Robbing left this list in 0.5.10 — it steals GEAR to hand now, no board row needed.
@@ -1137,6 +1190,7 @@ static func _board_value_bonus(
 	# AI paying a spawn point to hand the opponent +2/+2 and calling it value.
 	var buffed_allies: int = 0
 	var buffed_foes: int = 0
+	var repeat_count: int = maxi(1, int(SpecialResolver.SPECIAL_PREVIEW.get(card_def.id, {}).get("repeat_count", 1)))
 	for entry: Dictionary in preview:
 		if entry.get("face", false):
 			continue
@@ -1155,7 +1209,7 @@ static func _board_value_bonus(
 		# an entire poison AoE onto the heal scale — docs/0.5_BALANCE_AUDIT.md §6 A2.
 		var creature: TCGCardInstance = entry.get("creature")
 		var to_ally: bool = creature != null and creature.controller_is_player == own_side
-		var amount: float = float(int(entry.get("amount", 0)))
+		var amount: float = float(int(entry.get("amount", 0)) * repeat_count)
 		if entry.get("is_heal", false):
 			benefit += amount * HEAL_PER_POINT * (1.0 if to_ally else -1.0)
 		else:
@@ -1172,7 +1226,18 @@ static func _board_value_bonus(
 		# payload, so without this the card sums to zero benefit and reads as unplayable.
 		benefit += float(int(entry.get("stacks", 0))) * STACK_PIP_VALUE * (-1.0 if to_ally else 1.0)
 
-	if affected == 0:
+	# Feast's HEAL pulse has a second, independent payload: every enemy loses three combat turns.
+	# Price it even when all living bodies are already at full HP, otherwise the numeric preview
+	# would make the AI ignore the card's defining food-coma half.
+	var enemy_stun_turns: int = int(SpecialResolver.SPECIAL_PREVIEW.get(card_def.id, {}).get("enemy_stun_turns", 0))
+	var enemy_bodies: int = 0
+	if enemy_stun_turns > 0:
+		for foe: TCGCardInstance in board_state.get_all_creatures(not own_side):
+			if foe != null and foe.is_alive():
+				enemy_bodies += 1
+		benefit += float(enemy_bodies * enemy_stun_turns) * UNPREVIEWABLE_PER_BODY
+
+	if affected == 0 and enemy_bodies == 0:
 		return NO_TARGET_PENALTY
 
 	if is_buff:
@@ -1291,7 +1356,7 @@ static func score_all_actions(
 	tier: int
 ) -> Array[Dictionary]:
 	var play_actions: Array[Dictionary] = score_play_actions(
-		board_state, hand, Constants.SPAWN_POINTS_PER_TURN, 0, mode, tier
+		board_state, hand, board_state.spawn_points_per_turn, 0, mode, tier
 	)
 	# Convert to legacy format
 	var result: Array[Dictionary] = []

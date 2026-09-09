@@ -3,15 +3,17 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
 
-[sub_resource type="Resource" id="Resource_qo4he"]
+[sub_resource type="Resource" id="Resource_drk4i"]
 script = ExtResource("2_ability")
-ability_name = "Club Bash"
-damage_modifier = 4
+ability_name = "Basic Attack"
+description = "A standard attack."
+damage_modifier = 2
+element = 0
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "25% dodge 
-+1 SHD to all allies 
+description = "+25% dodge
++2 SHD to all allies
 Lasts for 2 turns"
 attack_type = 2
 
@@ -27,7 +29,7 @@ hp = 0
 attack = 0
 defense = 0
 speed = 0
-attack_ability = SubResource("Resource_qo4he")
+attack_ability = SubResource("Resource_drk4i")
 special_ability = SubResource("CardAbility_1")
 creature_tag = &"sl_special_fog_of_war"
 special_target_type = 3

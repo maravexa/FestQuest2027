@@ -26,6 +26,12 @@ def _field(section, name, default=None):
     return m.group(1) if m else default
 
 
+def _text_field(section, name, default=""):
+    """Read a quoted Godot string, including authored descriptions spanning several lines."""
+    m = re.search(r'^%s = "(.*?)"$' % re.escape(name), section, re.M | re.S)
+    return m.group(1).replace('\\n', '\n') if m else default
+
+
 def parse_card(path):
     txt = open(path, encoding="utf-8").read()
     res = txt.split("\n[resource]\n", 1)[1] if "\n[resource]\n" in txt else txt
@@ -40,24 +46,39 @@ def parse_card(path):
     printed = re.findall(r'&"([A-Z_!0-9]+)"', kw.group(1)) if kw else []
     ability_kw = sorted(set(re.findall(r'keyword = &"([A-Z_!0-9]+)"', txt)))
 
-    # Ability blocks live in the sub_resources above [resource].
-    abilities = []
+    # Ability blocks live in the sub_resources above [resource]. Follow the named slot references
+    # instead of requiring ability_name: Specials commonly leave the name blank but carry their
+    # entire rules text in description, and Gear splits its printed effect from its base stat block.
+    ability_blocks = {}
     head = txt.split("\n[resource]\n", 1)[0]
-    for blk in head.split("[sub_resource")[1:]:
-        an = _field(blk, "ability_name", None)
-        if an is None:
+    for match in re.finditer(r'\[sub_resource type="Resource" id="([^"]+)"\]\n(.*?)(?=\n+\[)', head + "\n[resource]", re.S):
+        rid, blk = match.groups()
+        if 'shared/types/card_ability.gd' not in blk and _field(blk, "ability_name", None) is None \
+                and _field(blk, "description", None) is None:
             continue
-        abilities.append({
-            "name": an.strip('"'),
-            "desc": (_field(blk, "description", '""') or '""').strip('"'),
+        ability_blocks[rid] = {
+            "name": _text_field(blk, "ability_name"),
+            "desc": _text_field(blk, "description"),
             "keyword": (_field(blk, "keyword", '&""') or '&""').strip('&"'),
-        })
+            "damage_modifier": int(_field(blk, "damage_modifier", "0")),
+            "shield_modifier": int(_field(blk, "shield_modifier", "0")),
+            "speed_modifier": int(_field(blk, "speed_modifier", "0")),
+            "health_modifier": int(_field(blk, "health_modifier", "0")),
+            "element": int(_field(blk, "element", "5")),
+        }
+    abilities = []
+    for slot in ("attack", "defense", "passive", "gear", "special"):
+        ref = re.search(rf'^{slot}_ability = SubResource\("([^"]+)"\)$', res, re.M)
+        if ref and ref.group(1) in ability_blocks:
+            abilities.append({"slot": slot.upper(), **ability_blocks[ref.group(1)]})
     return {
         "id": cid, "name": name, "rarity": RARITY.get(rarity, str(rarity)),
         "cls": CLASS.get(cclass, str(cclass)), "guild": FACTION.get(faction, str(faction)),
         "subclass": subclass,
-        "hp": int(_field(res, "hp", "0")), "atk": int(_field(res, "attack", "0")),
-        "def": int(_field(res, "defense", "0")),
+        # CardDefinition's authored defaults are 1; non-creature cards explicitly serialize 0.
+        "hp": int(_field(res, "hp", "1")), "atk": int(_field(res, "attack", "1")),
+        "def": int(_field(res, "defense", "1")),
+        "speed": int(_field(res, "speed", "1")),
         "keywords": sorted(set(printed + ability_kw)),
         "abilities": abilities,
     }
@@ -83,6 +104,15 @@ def wilson(wins, n):
     c = (p + z * z / (2 * n)) / d
     h = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / d
     return (100 * (c - h), 100 * (c + h))
+
+
+def add_numeric_tree(target, source):
+    """Merge nested simulator accumulators; every leaf is an additive count or moment."""
+    for key, value in source.items():
+        if isinstance(value, dict):
+            add_numeric_tree(target.setdefault(key, {}), value)
+        elif isinstance(value, (int, float)) and not isinstance(value, bool):
+            target[key] = target.get(key, 0) + value
 
 
 def main():
@@ -149,6 +179,7 @@ def main():
         for cid, n in counts.items():
             c = cards.get(cid, {"id": cid, "name": cid, "rarity": "?", "cls": "?",
                                 "guild": "?", "subclass": "", "hp": 0, "atk": 0, "def": 0,
+                                "speed": 0,
                                 "keywords": [], "abilities": []})
             roster.append({**c, "count": n, "decks_using": usage[cid],
                            "unique": usage[cid] == 1})
@@ -175,13 +206,14 @@ def main():
                   for f in merged["factions"]}
 
     # ---- flow + destroyed-gear/steal telemetry ------------------------------
-    flow, stats_tot = {}, collections.Counter()
+    flow, stats_tot = {}, {}
+    turn_telemetry = {"p1": {}, "p2": {}}
+    deck_turn_telemetry = collections.defaultdict(dict)
     if args.flow_dir:
         for p in glob.glob(os.path.join(args.flow_dir, "results_*.json")):
-            for row in json.load(open(p, encoding="utf-8")).get("pairs", []):
-                for k, v in row.get("stats_totals", {}).items():
-                    if isinstance(v, (int, float)):
-                        stats_tot[k] += v
+            shard = json.load(open(p, encoding="utf-8"))
+            for row in shard.get("pairs", []):
+                add_numeric_tree(stats_tot, row.get("stats_totals", {}))
                 f = row.get("flow", {})
                 for side, deck in ((1, row.get("player_deck")), (2, row.get("opponent_deck"))):
                     e = flow.setdefault(deck, collections.Counter())
@@ -189,6 +221,25 @@ def main():
                     e["atk_occ"] += f.get(f"p{side}_atk_occupancy_sum", 0)
                     e["volley"] += f.get(f"p{side}_volley_turns_sum", 0)
                     e["samples"] += f.get("samples_sum", 0)
+                    e["volley_kills"] += f.get(f"p{side}_volley_kills", 0)
+                    e["wipe_volleys"] += f.get(f"p{side}_wipe_volleys", 0)
+                    e["max_specials"] += f.get(f"p{side}_max_specials_sum", 0)
+                    e["lead_changes"] += f.get("lead_changes_sum", 0)
+                    e["final_lead_turn"] += f.get("final_lead_turn_sum", f.get("decisive_idx_sum", 0))
+                    if "final_lead_before_turn_10" in f:
+                        e["final_lead_before_turn_10"] += f["final_lead_before_turn_10"]
+                turns = row.get("turn_telemetry", {})
+                add_numeric_tree(turn_telemetry["p1"], turns.get("p1", {}))
+                add_numeric_tree(turn_telemetry["p2"], turns.get("p2", {}))
+                add_numeric_tree(deck_turn_telemetry[row.get("player_deck")], turns.get("p1", {}))
+                add_numeric_tree(deck_turn_telemetry[row.get("opponent_deck")], turns.get("p2", {}))
+            # Current schema aggregates full histograms once per shard, and lighter moments by deck.
+            # The row fallback above keeps pre-release probe files readable.
+            shard_turns = shard.get("turn_telemetry", {})
+            add_numeric_tree(turn_telemetry["p1"], shard_turns.get("p1", {}))
+            add_numeric_tree(turn_telemetry["p2"], shard_turns.get("p2", {}))
+            for deck_index, turns in shard.get("deck_turn_telemetry", {}).items():
+                add_numeric_tree(deck_turn_telemetry[idx_name[int(deck_index)]], turns)
 
     # ---- attribution against a same-seed prior run ---------------------------
     # Determinism (README "Determinism & subsets") means an UNCHANGED cell is bit-identical
@@ -227,14 +278,21 @@ def main():
     json.dump({
         "vs": vs,
         "meta": {"merged": os.path.relpath(args.merged, ROOT),
-                 "games": sum(r["games"] for r in merged["matchups"].values()) // 2,
+                 # `matchups` stores each seat-combined off-diagonal result under both
+                 # directed keys, while mirrors appear once. Re-summing it cannot recover
+                 # the corpus size correctly; the merger already records the authoritative
+                 # total before that presentation duplication.
+                 "games": merged["meta"].get("total_games",
+                                           sum(r["games"] for r in merged["matchups"].values()) // 2),
                  "seed": merged["meta"].get("base_seed"),
                  "tier": merged["meta"].get("difficulty_tier"),
                  "decks": len(deck_out)},
         "matrix": matrix, "decks": deck_out, "guilds": guilds_out,
         "cards": cards,
-        "stats_totals": dict(stats_tot),
+        "stats_totals": stats_tot,
         "flow": {k: dict(v) for k, v in flow.items()},
+        "turn_telemetry": turn_telemetry,
+        "deck_turn_telemetry": dict(deck_turn_telemetry),
     }, open(args.out, "w", encoding="utf-8"), indent=1)
     print(f"wrote {args.out}: {len(deck_out)} decks, {len(cards)} S25 cards, "
           f"{len(matrix)}x{len(matrix)} matrix")

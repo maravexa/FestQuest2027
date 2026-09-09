@@ -3,31 +3,35 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_y0gcq"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_oqexy"]
 script = ExtResource("1_y0gcq")
 focal_point = Vector2(0.53870255, 0.5347788)
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_w7o5d"]
 script = ExtResource("2_ability")
 ability_name = "Firebreath"
 damage_modifier = 2
 attack_type = 1
 element = 0
 
-[sub_resource type="Resource" id="CardAbility_3"]
-script = ExtResource("2_ability")
-ability_name = "Firebreather"
-description = "Melee attackers burn x1"
-keyword = &"PIP_MELEE"
-damage_modifier = 1
-element = 0
-
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Stop Drop N Roll"
+description = "+50% FIRE RESIST"
+keyword = &"RESIST"
 shield_modifier = 2
+elemental_resistances = Array[int]([0])
+keyword_value = 50
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Firebreather"
+description = "Melee attackers burned x1"
+keyword = &"PIP_MELEE"
+damage_modifier = 1
+element = 0
 
 [resource]
 script = ExtResource("1_carddef")
@@ -36,12 +40,12 @@ card_name = "Firebreather"
 subclass = "Firebreather"
 faction = 3
 hp = 2
-attack = 2
-keywords = Array[StringName]([&"PIP_MELEE"])
-attack_ability = SubResource("CardAbility_1")
+defense = 0
+keywords = Array[StringName]([&"RESIST", &"PIP_MELEE"])
+attack_ability = SubResource("Resource_w7o5d")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"bc_firebreather"
 art_focus = SubResource("Resource_oqexy")
-original_csv_id = "137"
 model_scene = ExtResource("3_superhero_model")
+original_csv_id = "137"

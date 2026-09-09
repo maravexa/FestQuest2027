@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Venom Song"
 description = "POISON damage + apply 1 poison pip + target's next ability costs +1."
-damage_modifier = 2
+damage_modifier = 3
 attack_type = 1
 element = 3
 elemental_chance = 100
@@ -38,7 +38,7 @@ rarity = 1
 subclass = "Bloodfin"
 faction = 8
 hp = 3
-attack = 3
+attack = 2
 speed = 3
 keywords = Array[StringName]([&"LIFESTEAL"])
 attack_ability = SubResource("CardAbility_1")

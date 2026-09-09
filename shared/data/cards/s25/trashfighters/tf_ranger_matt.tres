@@ -10,10 +10,10 @@ script = ExtResource("1_x75qi")
 focal_point = Vector2(0.56964105, 0.08599993)
 zoom = 1.7
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_1f57v"]
 script = ExtResource("2_ability")
 ability_name = "Dawnbreaker"
-damage_modifier = 2
+damage_modifier = 3
 element = 0
 elemental_chance = 100
 
@@ -22,16 +22,16 @@ script = ExtResource("2_ability")
 ability_name = "Beacon"
 description = "Melee attackers stunned 1 turn"
 keyword = &"STUN_MELEE"
-shield_modifier = 2
+shield_modifier = 3
 keyword_value = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Forage"
-description = "+1 HP per turn, overhealing"
+description = "+2 HP / turn"
 keyword = &"REGENERATE"
-keyword_value = 1
 overheals = true
+keyword_value = 2
 
 [resource]
 script = ExtResource("1_carddef")
@@ -41,11 +41,9 @@ rarity = 2
 card_class = 0
 subclass = "Ranger"
 faction = 2
-hp = 6
-attack = 2
-defense = 2
-keywords = Array[StringName]([&"REGENERATE", &"STUN_MELEE"])
-attack_ability = SubResource("CardAbility_1")
+hp = 7
+keywords = Array[StringName]([&"STUN_MELEE", &"REGENERATE"])
+attack_ability = SubResource("Resource_1f57v")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"tf_ranger_matt"

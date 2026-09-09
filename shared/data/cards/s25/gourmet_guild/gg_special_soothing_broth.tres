@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "Heal all allies 2 HP. Clears their element stacks."
+description = "Heal all allies 3 HP. Clears their element stacks."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0

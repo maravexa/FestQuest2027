@@ -6,14 +6,15 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "4 FIRE DMG to all enemies. 2 burn."
+description = "2 FIRE DMG to ALL enemies
++2 BURN"
 keyword = &""
-damage_modifier = 0
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 2
 element = 0
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [resource]
@@ -21,7 +22,7 @@ script = ExtResource("1_carddef")
 id = &"gg_special_kitchen_fire"
 card_name = "Kitchen Fire"
 season = 0
-rarity = 2
+rarity = 1
 card_class = 3
 subclass = "Scroll"
 faction = 4

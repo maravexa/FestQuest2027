@@ -6,7 +6,8 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "+2 DMG to all allies for 2 turns"
+description = "+50% ALL RESIST
+ALL allies · 2 turns"
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0

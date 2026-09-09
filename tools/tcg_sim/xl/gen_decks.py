@@ -11,11 +11,11 @@ NICE = {"imperial_legion":"Imperial Legion","mages_guild":"Mages Guild","trashfi
 
 # MINION_PILLARS from autoloads/constants/core_enums.gd (designer-set, do not "correct")
 PILLARS = {
- "imperial_legion": {"Merc":["il_huntress","il_sellsword"],"Soldier":["il_recruit","il_royal_guard"],"Slayer":["il_vampire_hunter","il_vampire_slayer"]},
+ "imperial_legion": {"Merc":["il_huntress","il_sellsword"],"Soldier":["il_legion_recruit","il_royal_guard"],"Slayer":["il_vampire_hunter","il_vampire_slayer"]},
  "mages_guild": {"Flame":["mg_novice_flame_mage","mg_flame_elemental"],"Frost":["mg_novice_frost_mage","mg_frost_elemental"],"Storm":["mg_novice_storm_mage","mg_storm_elemental"]},
  "trashfighters": {"Herd":["tf_deer_herd","tf_trashcat_litter"],"Vengeance":["tf_rotborn_possum","tf_mama_trash_cat"],"Bruiser":["tf_scraphopper","tf_armored_wolf"]},
  "bards_college": {"Fire":["bc_firebreather","bc_firedancer"],"Acrobat":["bc_jester","bc_flowdancer"],"Minstrel":["bc_common_bard","bc_skydancer"]},
- "gourmet_guild": {"Griller":["gg_griller","gg_pit_boss"],"Chef":["gg_line_cook","gg_sous_chef"],"Forager":["gg_forager","gg_barista"]},
+ "gourmet_guild": {"Griller":["gg_griller_apprentice","gg_pit_boss"],"Chef":["gg_line_cook","gg_sous_chef"],"Forager":["gg_gourmet_forager","gg_barkeep"]},
  "shadow_legion": {"Assassin":["sl_minor_vampire","sl_shadow_assassin"],"Pirate":["sl_pirate_grunt","sl_pirate_corsair"],"Undead":["sl_skeleton_warrior","sl_giant_skeleton"]},
 }
 
@@ -39,7 +39,7 @@ def icons_for(g, n_exotic, n_rare):
     ra = [c["id"] for c in guild_cards(g,"ICON","RARE")][:n_rare]
     return ex + ra
 
-XL_SUPPORT_CAP = {"COMMON":10,"ODD":6,"RARE":1,"EXOTIC":1}
+XL_SUPPORT_CAP = {"COMMON":10,"ODD":6,"RARE":2,"EXOTIC":2}
 
 def support_fill(g, quota):
     """Deterministic support package: all RARE/EXOTIC singles first, then round-robin
@@ -81,8 +81,8 @@ def make_deck(name, counters):
     # cap sanity
     for cid, cnt in total.items():
         c = cards[cid]
-        if c["cls"]=="ICON": cap = 1
-        elif c["cls"]=="MINION": cap = {"COMMON":20,"ODD":10,"RARE":1,"EXOTIC":1}[c["rarity"]]
+        if c["cls"]=="ICON": cap = 2
+        elif c["cls"]=="MINION": cap = {"COMMON":20,"ODD":20,"RARE":2,"EXOTIC":2}[c["rarity"]]
         else: cap = XL_SUPPORT_CAP[c["rarity"]]
         assert cnt <= cap, f"{name}: {cid} x{cnt} > cap {cap}"
     return total

@@ -13,7 +13,7 @@ zoom = 1.95
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Sunwalker's Blend"
-description = "SANGUINE strike. RESIST aura: while she is in ATTACK stance, all friendly creatures take 50% less FIRE damage."
+description = "SANGUINE strike. RESIST aura: +50% FIRE RESIST to all friendly creatures while she is in ATTACK stance."
 keyword = &"RESIST"
 keyword_value = 50
 elemental_resistances = Array[int]([0])

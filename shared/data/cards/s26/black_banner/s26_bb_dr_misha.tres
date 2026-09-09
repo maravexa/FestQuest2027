@@ -8,14 +8,14 @@
 script = ExtResource("2_ability")
 ability_name = "Grand Healing"
 description = "HEAL: restores 2 HP to a Living ally — a heal, so it burns Undead instead of mending them."
-damage_modifier = 2
+damage_modifier = 3
 attack_type = 2
 element = 6
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Arcane Barrier"
-description = "+2 Shield to self. RESIST ALL: takes 50% less damage from every element and every source."
+description = "+2 SHD. +50% ALL RESIST"
 keyword = &"RESIST_ALL"
 keyword_value = 50
 shield_modifier = 2
@@ -40,7 +40,7 @@ subclass = "Surgeon"
 faction = 12
 living_type = 0
 hp = 6
-attack = 2
+attack = 1
 defense = 2
 speed = 1
 keywords = Array[StringName]([&"RESIST_ALL", &"REGENERATE", &"BOUNTY_HUNTER"])

@@ -539,8 +539,19 @@ static func survival_fraction(card: CardDefinition, element: int, is_melee: bool
 			f *= 1.0 - resist_melee.get_resist_fraction()
 		if has_keyword(card, &"DUELIST") and has_keyword(card, &"PARRY"):
 			f *= 0.5
+	else:
+		# The static profile's non-melee lane represents ordinary ranged pressure. Source-subclass
+		# resists such as RESIST_UNDEAD cannot be priced without an opposing roster and stay in the
+		# defensive-keyword/card counts instead.
+		var resist_ranged: CardAbility = find_ability(card, &"RESIST_RANGED")
+		if resist_ranged != null:
+			f *= 1.0 - resist_ranged.get_resist_fraction()
 	var antidote: CardAbility = find_ability(card, &"ANTIDOTE")
 	if antidote != null:
+		# ANTIDOTE always grants full Poison immunity; elemental_resistances scopes its other
+		# 50% resistance and stack-blocking coverage.
+		if element == Constants.ElementType.POISON:
+			return 0.0
 		var covered: Array = antidote.elemental_resistances
 		var elements: Array = ANTIDOTE_DEFAULT if covered.is_empty() else covered
 		if element in elements:
@@ -694,8 +705,8 @@ static func _damage_per_phase(list: Array) -> int:
 		total += dmg * spd
 	return total
 
-## Spawn-point economics. Every class now spends from the same pool of points a turn
-## (SPAWN_POINTS_PER_TURN), and unspent points do not carry.
+## Spawn-point economics. Every class now spends from the same persistent bank. Each active turn
+## adds SPAWN_POINTS_PER_TURN, and unspent points carry indefinitely.
 ##
 ## The creature-only figures (total/mean/histogram/turns_to_deploy/bodies_per_turn) keep their
 ## original meaning so they stay comparable with earlier audit runs — they answer "how long to get
@@ -969,6 +980,8 @@ static func _defense_profile(creatures: Array[CardDefinition]) -> Dictionary:
 			"resist_element_coverage": resist_coverage,
 			"resist_all_bodies": creatures.filter(func(c: CardDefinition) -> bool: return find_ability(c, &"RESIST_ALL") != null).size(),
 			"resist_melee_bodies": creatures.filter(func(c: CardDefinition) -> bool: return find_ability(c, &"RESIST_MELEE") != null).size(),
+			"resist_ranged_bodies": creatures.filter(func(c: CardDefinition) -> bool: return find_ability(c, &"RESIST_RANGED") != null).size(),
+			"resist_undead_bodies": creatures.filter(func(c: CardDefinition) -> bool: return find_ability(c, &"RESIST_UNDEAD") != null).size(),
 			"antidote_bodies": creatures.filter(func(c: CardDefinition) -> bool: return find_ability(c, &"ANTIDOTE") != null).size(),
 			"mean_dodge": _mean_dodge(creatures),
 		}

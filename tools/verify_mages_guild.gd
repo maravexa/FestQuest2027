@@ -25,7 +25,9 @@ extends Node
 
 var _failures: int = 0
 
-const REQUIRED_SECTIONS: Array[String] = ["mara splash", "novice ward"]
+const REQUIRED_SECTIONS: Array[String] = [
+	"mara splash", "energy siphon", "magic circle", "antidote", "novice ward",
+]
 var _completed: Array[String] = []
 
 ## Which element each Novice Mage's 0.6.1 Elemental Attunement passive resists — its OWN, matching
@@ -40,6 +42,9 @@ const ATTUNEMENT: Dictionary = {
 func _ready() -> void:
 	await get_tree().process_frame
 	_check_mara_splash()
+	_check_energy_siphon()
+	_check_magic_circle()
+	_check_antidote()
 	_check_novice_ward()
 	for section: String in REQUIRED_SECTIONS:
 		if section not in _completed:
@@ -83,6 +88,99 @@ func _check_mara_splash() -> void:
 	_ok("...and off in DEFENSE, where Greater Ward is the active ability",
 		not mara.has_keyword(&"SPLASH"))
 	_completed.append("mara splash")
+
+
+func _check_energy_siphon() -> void:
+	print("\n-- Arch Mage Mara: Energy Siphon follows active SPELL stances --")
+	var board: TCGBoardState = TCGBoardState.new()
+	var mara: TCGCardInstance = _spawn(&"mg_arch_mage_mara", true)
+	var ally: TCGCardInstance = _spawn(&"bc_flowdancer_alexis", true)
+	var enemy: TCGCardInstance = _spawn(&"bc_harlequin_jo", false)
+	_ok("Energy Siphon test creatures resolve", mara != null and ally != null and enemy != null)
+	if mara == null or ally == null or enemy == null:
+		return
+	board.get_back_row(true)[0] = mara
+	board.get_front_row(true)[0] = ally
+	board.get_front_row(false)[0] = enemy
+	mara.stance = Constants.Stance.ATTACK  # Stormbolt is SPELL, so Mara counts herself.
+	ally.stance = Constants.Stance.ATTACK  # Snake Arms is MELEE.
+	enemy.stance = Constants.Stance.ATTACK  # Split Kick is MELEE.
+	_ok("Mara's own active SPELL contributes +1", _aura_damage(mara, board) == 1,
+		"bonus %d" % _aura_damage(mara, board))
+	ally.stance = Constants.Stance.DEFENSE  # Mesmerize is SPELL.
+	_ok("a friendly active SPELL contributes +1", _aura_damage(mara, board) == 2,
+		"bonus %d" % _aura_damage(mara, board))
+	enemy.stance = Constants.Stance.DEFENSE  # Mesmerize is SPELL.
+	_ok("an enemy active SPELL contributes +1", _aura_damage(mara, board) == 3,
+		"bonus %d" % _aura_damage(mara, board))
+	ally.stance = Constants.Stance.ATTACK
+	_ok("switching that ally back to MELEE removes its point", _aura_damage(mara, board) == 2,
+		"bonus %d" % _aura_damage(mara, board))
+	enemy.current_hp = 0
+	_ok("dead SPELL creatures do not contribute", _aura_damage(mara, board) == 1,
+		"bonus %d" % _aura_damage(mara, board))
+	_completed.append("energy siphon")
+
+
+func _aura_damage(creature: TCGCardInstance, board: TCGBoardState) -> int:
+	return int(AuraCalculator.get_aura_bonuses(creature, board, creature.controller_is_player)["damage"])
+
+
+func _check_magic_circle() -> void:
+	print("\n-- Magic Circle: only allied Mage Icons contribute --")
+	var board: TCGBoardState = TCGBoardState.new()
+	var carrier: TCGCardInstance = _spawn(&"mg_fire_mage_mik", true)
+	var mage_icon: TCGCardInstance = _spawn(&"mg_ice_mage_ram", true)
+	var mage_minion: TCGCardInstance = _spawn(&"mg_novice_flame_mage", true)
+	var other_icon: TCGCardInstance = _spawn(&"bc_flowdancer_alexis", true)
+	_ok("Magic Circle test creatures resolve",
+		carrier != null and mage_icon != null and mage_minion != null and other_icon != null)
+	if carrier == null or mage_icon == null or mage_minion == null or other_icon == null:
+		return
+	for mage_id: StringName in [&"mg_fire_mage_mik", &"mg_ice_mage_ram", &"mg_heal_mage_misha"]:
+		var mage_def: CardDefinition = CardDatabase.get_card(mage_id)
+		_ok("%s prints the Icon-only rule" % mage_id,
+			mage_def != null and mage_def.passive_ability.description == "+2 DMG per ally Mage ICON")
+	board.get_back_row(true)[0] = carrier
+	board.get_back_row(true)[1] = mage_icon
+	_ok("one allied Mage Icon contributes +2", _aura_damage(carrier, board) == 2,
+		"bonus %d" % _aura_damage(carrier, board))
+	board.get_front_row(true)[0] = mage_minion
+	_ok("an allied Mage Minion contributes nothing", _aura_damage(carrier, board) == 2,
+		"bonus %d" % _aura_damage(carrier, board))
+	board.get_back_row(true)[2] = other_icon
+	_ok("a non-Mage Icon contributes nothing", _aura_damage(carrier, board) == 2,
+		"bonus %d" % _aura_damage(carrier, board))
+	mage_icon.current_hp = 0
+	_ok("a dead Mage Icon contributes nothing", _aura_damage(carrier, board) == 0,
+		"bonus %d" % _aura_damage(carrier, board))
+	_completed.append("magic circle")
+
+
+func _check_antidote() -> void:
+	print("\n-- Alchemists: Antidote grants Poison immunity --")
+	for card_id: StringName in [&"mg_alchemist_alicia", &"mg_alchemist_cadence"]:
+		var alchemist: TCGCardInstance = _spawn(card_id)
+		_ok("%s resolves" % card_id, alchemist != null)
+		if alchemist == null:
+			continue
+		var antidote: CardAbility = alchemist.definition.passive_ability
+		_ok("%s Antidote text promises immunity" % card_id,
+			antidote != null and antidote.description == "Immune to POISON DMG")
+		var poison_hit: Dictionary = alchemist.resolve_incoming_damage(
+			Constants.ElementType.POISON, 10, false, Constants.AttackType.SPELL)
+		_ok("%s takes zero Poison damage" % card_id,
+			poison_hit.get("immune", false) and int(poison_hit.get("damage", -1)) == 0,
+			str(poison_hit))
+		alchemist.apply_element_stack(Constants.ElementType.POISON, 2)
+		_ok("%s also blocks Poison pips" % card_id,
+			int(alchemist.element_stacks.get(Constants.ElementType.POISON, 0)) == 0)
+		var fire_hit: Dictionary = alchemist.resolve_incoming_damage(
+			Constants.ElementType.FIRE, 10, false, Constants.AttackType.SPELL)
+		_ok("%s remains narrowly Poison-only" % card_id,
+			not fire_hit.get("immune", false) and int(fire_hit.get("damage", -1)) == 10,
+			str(fire_hit))
+	_completed.append("antidote")
 
 
 func _check_novice_ward() -> void:

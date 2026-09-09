@@ -3,16 +3,26 @@
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_0j0n1"]
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_ca8jt"]
 script = ExtResource("1_0j0n1")
 focal_point = Vector2(0.5154988, 0.5154349)
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_d4tob"]
 script = ExtResource("2_ability")
 ability_name = "Silver Slash"
-damage_modifier = 1
+damage_modifier = 2
+element = 4
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Sun Guard"
+description = "+50% UNDEAD RESIST"
+keyword = &"RESIST_UNDEAD"
+shield_modifier = 1
+element = 4
+keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -20,22 +30,17 @@ ability_name = "Undead Bane"
 description = "+50% DMG to UNDEAD"
 keyword = &"UNDEAD_BANE"
 
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Sun Guard"
-shield_modifier = 1
-
 [resource]
 script = ExtResource("1_carddef")
 id = &"il_vampire_hunter"
 card_name = "Vampire Hunter"
 subclass = "Slayer"
-hp = 4
-keywords = Array[StringName]([&"UNDEAD_BANE"])
-attack_ability = SubResource("CardAbility_1")
+hp = 3
+keywords = Array[StringName]([&"RESIST_UNDEAD", &"UNDEAD_BANE"])
+attack_ability = SubResource("Resource_d4tob")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"il_vampire_hunter"
 art_focus = SubResource("Resource_ca8jt")
-flavor_text = "An apprentice to the Slayers. Every legend starts somewhere."
 model_scene = ExtResource("3_superhero_model")
+flavor_text = "An apprentice to the Slayers. Every legend starts somewhere."

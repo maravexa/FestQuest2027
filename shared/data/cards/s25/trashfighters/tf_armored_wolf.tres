@@ -10,10 +10,10 @@ script = ExtResource("1_81p8c")
 focal_point = Vector2(0.50131863, 0.32199568)
 zoom = 1.05
 
-[sub_resource type="Resource" id="Resource_n2gbj"]
+[sub_resource type="Resource" id="Resource_yci7t"]
 script = ExtResource("2_ability")
 ability_name = "Blood Bite"
-description = "LIFESTEAL 1 HP. 50% for 1 sanguine."
+description = "LIFESTEAL 1 HP"
 keyword = &"LIFESTEAL"
 damage_modifier = 2
 element = 7
@@ -24,7 +24,7 @@ script = ExtResource("2_ability")
 ability_name = "Jagged Armor"
 description = "Melee attackers poisoned x1"
 keyword = &"PIP_MELEE"
-shield_modifier = 1
+shield_modifier = 2
 element = 3
 elemental_chance = 50
 
@@ -42,10 +42,9 @@ rarity = 1
 subclass = "Beast"
 faction = 2
 hp = 5
-attack = 2
-defense = 2
+attack = 1
 keywords = Array[StringName]([&"LIFESTEAL", &"PIP_MELEE", &"BLOODLUST"])
-attack_ability = SubResource("Resource_n2gbj")
+attack_ability = SubResource("Resource_yci7t")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"tf_armored_wolf"

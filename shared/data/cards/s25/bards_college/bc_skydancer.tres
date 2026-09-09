@@ -9,12 +9,12 @@
 script = ExtResource("1_8ancv")
 focal_point = Vector2(0.4458873, 0.49802536)
 
-[sub_resource type="Resource" id="Resource_l8fbt"]
+[sub_resource type="Resource" id="Resource_oj1pg"]
 script = ExtResource("2_ability")
 ability_name = "Spin Kick"
 description = "MOMENTUM"
 keyword = &"MOMENTUM"
-damage_modifier = 2
+damage_modifier = 3
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -38,9 +38,10 @@ rarity = 1
 subclass = "Acrobat"
 faction = 3
 hp = 4
-attack = 2
+attack = 1
+defense = 0
 keywords = Array[StringName]([&"MOMENTUM", &"DODGE", &"AUTO_BRACE"])
-attack_ability = SubResource("Resource_l8fbt")
+attack_ability = SubResource("Resource_oj1pg")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"bc_skydancer"

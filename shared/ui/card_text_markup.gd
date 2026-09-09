@@ -9,7 +9,7 @@
 ##
 ## Two token families are recognised, both case-insensitively and both on word boundaries:
 ##
-##   STAT MODIFIERS  `+1 SHD`, `-2 DMG`, `3 HP`, `+1 max HP`  → `Constants.STAT_COLORS`
+##   STAT MODIFIERS  `+1 SHD`, `-2 DMG`, `3 HP`, `-1 SP`      → `Constants.STAT_COLORS`
 ##   ELEMENTS        `FIRE`, `Poison`, `Heal`, `Sanguine`, …  → `Constants.ELEMENT_COLORS`,
 ##                                                              plus a contrasting outline
 ##
@@ -36,6 +36,7 @@ const STAT_KEYS: Dictionary = {
 	"DMG": "dmg",
 	"SHD": "shd",
 	"SPD": "spd",
+	"SP": "sp",
 }
 
 ## Luminance below which an element's text needs a LIGHT border rather than a dark one. Sits at the
@@ -67,7 +68,7 @@ static var _token_re: RegEx = null
 ## `\b` guards the element list so `Heal` matches but `heals`, `hexed` and `Physicality` do not, and
 ## guards the stat words so `SPD` matches but `SPDX` does not. There is deliberately no `\b` in
 ## front of the sign: `+` is not a word character, so a leading boundary there would never match.
-const TOKEN_PATTERN: String = "(?i)([+\\-]?\\d+)\\s*(max\\s+)?\\b(HP|DMG|SHD|SPD)\\b" \
+const TOKEN_PATTERN: String = "(?i)([+\\-]?\\d+)\\s*(max\\s+)?\\b(HP|DMG|SHD|SPD|SP)\\b" \
 	+ "|\\b(FIRE|FROST|POISON|STORM|MAGIC|PHYSICAL|HEAL|SANGUINE|HEX|SHRED)\\b"
 
 

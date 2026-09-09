@@ -3,33 +3,32 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_gqw66"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_rcwtc"]
 script = ExtResource("1_gqw66")
 focal_point = Vector2(0.4394418, 0.58700746)
 zoom = 1.05
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_oj1pg"]
 script = ExtResource("2_ability")
 ability_name = "Flaming Staff"
-damage_modifier = 3
+damage_modifier = 4
 element = 0
 elemental_chance = 50
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Smokescreen"
+keyword = &"DODGE"
+shield_modifier = 2
+keyword_value = 30
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Graceful Transitions"
 description = "Auto-switch to DEF stance each turn"
 keyword = &"AUTO_BRACE"
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Smokescreen"
-description = ""
-keyword = &"DODGE"
-keyword_value = 30
-shield_modifier = 2
 
 [resource]
 script = ExtResource("1_carddef")
@@ -39,12 +38,13 @@ rarity = 1
 subclass = "Acrobat"
 faction = 3
 hp = 4
-attack = 2
+attack = 1
+defense = 0
 keywords = Array[StringName]([&"DODGE", &"AUTO_BRACE"])
-attack_ability = SubResource("CardAbility_1")
+attack_ability = SubResource("Resource_oj1pg")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"bc_firedancer"
 art_focus = SubResource("Resource_rcwtc")
-original_csv_id = "134"
 model_scene = ExtResource("3_superhero_model")
+original_csv_id = "134"

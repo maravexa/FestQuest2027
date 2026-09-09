@@ -172,6 +172,14 @@ var stun_source_kind: String = ""
 var frozen_source: String = ""
 var frozen_source_kind: String = ""
 
+## Feast of Champions' remaining owner-upkeep HEAL pulses. Unlike a stat buff this has an active
+## payload: Living creatures heal, Mechs ignore it, and Undead take 150% true damage. The cast
+## resolves pulse one immediately and stores the remaining two here.
+var feast_heal_amount: int = 0
+var feast_heal_turns: int = 0
+var feast_heal_source: String = ""
+var feast_heal_source_kind: String = ""
+
 ## Runtime living-type override (used by Necromancy / Grave Robbing to convert a
 ## creature to UNDEAD without touching the immutable CardDefinition).
 var _living_type_overridden: bool = false
@@ -246,10 +254,10 @@ var overshield_source_kind: String = ""
 ## needs (see dispel_to_spawn_state).
 var overheal: int = 0
 
-## Multiply banking (the Beasts' MAX_HEAL growth): combat sub-turns left unspent at the end of the
-## carrier's own turn, banked by TCGUpkeepResolver.bank_multiply_turns and paid out (then zeroed) as
-## extra growth at the next upkeep. Transient accrual, never serialized — a corpse or recalled card
-## does not carry it (see clear_combat_status).
+## Multiply banking (the Deer Herd's MAX_HEAL growth): 1 when the carrier spent none of its combat
+## actions during its own turn, otherwise 0. Banked by TCGUpkeepResolver.bank_multiply_turns and paid
+## out (then zeroed) at the next upkeep. Transient accrual, never serialized — a corpse or recalled
+## card does not carry it (see clear_combat_status).
 var multiply_banked: int = 0
 ## Display name + EffectSource kind of what granted the overheal. Display-only.
 var overheal_source: String = ""
@@ -286,6 +294,8 @@ var heal_suppression_remaining: int = 0
 ## read (a CardSlot sees one instance and cannot ask about the MENDING singer three squares away).
 ## The authority is TCGUpkeepResolver.project_upkeep_heal; nothing in the engine reads this back.
 var projected_upkeep_heal: int = 0
+## Display-only SHD total expected after the next owner upkeep under this match's stance rate.
+var projected_upkeep_shield: int = 0
 
 ## DOUBLE_ABILITY — true while this creature's active-stance ability numbers are doubled for the
 ## current round. Rolled ONCE per turn by roll_spellweave(), called from the DRAW phase before
@@ -319,6 +329,7 @@ var net_shield: int = 0      ## Authoritative effective shield (display mode)
 var net_speed: int = 0       ## Authoritative effective speed (display mode)
 var net_can_attack: bool = false  ## Authoritative can_attack() (display mode)
 var net_can_surface: bool = false  ## Authoritative can_surface_to_attack() (display mode)
+var net_spawn_cost: int = -1      ## Authoritative turn price for a revealed hand card
 
 # ---------------------------------------------------------------------------
 # Factory
@@ -401,6 +412,23 @@ func reset_shields() -> void:
 	current_shield = projected_shield()
 
 
+## Restores part of the ordinary shield pool without recreating spent overshield. STORM keeps its
+## existing identity by lowering the reachable recharge target. Returns the amount actually gained.
+func regenerate_shields(amount: int) -> int:
+	if amount <= 0:
+		return 0
+	var target: int = maxi(0, get_effective_shield() + overshield \
+		- element_stacks.get(Constants.ElementType.STORM, 0))
+	var gained: int = mini(amount, maxi(target - current_shield, 0))
+	current_shield += gained
+	return gained
+
+func shield_after_regeneration(amount: int) -> int:
+	var target: int = maxi(0, get_effective_shield() + overshield \
+		- element_stacks.get(Constants.ElementType.STORM, 0))
+	return current_shield + mini(maxi(amount, 0), maxi(target - current_shield, 0))
+
+
 ## The shield this creature will hold after its next upkeep reset: the effective maximum, PLUS
 ## whatever OVERSHIELD_ON_DEATH overshield has not been chewed through yet, MINUS one point per STORM pip —
 ## and never less than the buffer it already has.
@@ -471,10 +499,9 @@ func recommit_combat_turns_for_stance() -> void:
 ## its full effective speed before that. Attacking spends a sub-turn, and the player needs to see
 ## that count come down — a 3-speed body that has swung twice should read "1", not "3".
 ##
-## Deliberately a DISPLAY value rather than a change to get_effective_speed(): that getter feeds the
-## frost-freeze check (`get_effective_speed() == 0` means frozen in EffectElements), so draining the
-## real stat as a creature attacks would make any 1-speed attacker read as frozen the moment it
-## swung. The stat is untouched; only the number on the card follows the attacks.
+## Deliberately a DISPLAY value rather than a change to get_effective_speed(): the effective stat
+## feeds control taxes and AI decisions, while this value counts attacks already spent in the live
+## combat phase. The stat is untouched; only the number on the card follows the attacks.
 func get_display_speed() -> int:
 	return combat_turns_remaining if _combat_turns_set else get_effective_speed()
 
@@ -585,7 +612,7 @@ func get_effective_attack() -> int:
 ## since it is the strictly larger term.
 ##
 ## DEFENSE stance is untouched: a Slider or a Baker in DEFENSE swings for its printed attack as
-## always (the Sliders' "Cannonball" relies on that). Contrast ATTACK_PLUS_HP, which ADDS current HP to the
+## always. Contrast ATTACK_PLUS_HP, which ADDS current HP to the
 ## base rather than replacing it, and therefore stacks with neither.
 func _bodyweight_base() -> int:
 	if stance != Constants.Stance.ATTACK:
@@ -853,8 +880,8 @@ func get_active_attack_type() -> Constants.AttackType:
 ## FROST is a passive per-stack SPEED debuff — each frost pip removes one combat sub-turn,
 ## mirroring how HEX reduces effective attack and SHRED reduces effective shield. Only frost can
 ## push a creature to 0 (the non-frost floor stays at 1, so negative speed modifiers behave as
-## before); a creature frosted to 0 takes no combat turns and is flagged frozen — the gradual
-## successor to the old binary freeze (see EffectElements.resolve_element_ticks).
+## before). Separately, EffectElements rolls the one-turn freeze at upkeep from stack depth: 50%
+## with one pip and guaranteed with two or more.
 func get_effective_speed() -> int:
 	if net_display:
 		return net_speed
@@ -1003,12 +1030,12 @@ func transmutation_ward_conversion(amount: int) -> int:
 func resolve_incoming_damage(attack_element: Constants.ElementType, raw_damage: int, is_melee: bool = false, attack_type: int = -1) -> Dictionary:
 	if raw_damage <= 0:
 		return {"damage": maxi(0, raw_damage), "immune": false}
-	# Poison: ROTBORN transmutes it into healing (the "heal" field tells damage callers how
-	# much HP to restore instead); other UNDEAD are wholly immune (poison only harms the living).
+	# Poison: ROTBORN transmutes it into healing (the "heal" field tells damage callers how much HP
+	# to restore instead); other UNDEAD and creatures with a poison-covering ANTIDOTE are immune.
 	if attack_element == Constants.ElementType.POISON:
 		if transmutes_poison():
 			return {"damage": 0, "immune": true, "heal": raw_damage}
-		if is_undead():
+		if is_immune_to_poison():
 			return {"damage": 0, "immune": true, "heal": 0}
 	# Full immunities
 	if has_keyword(&"FIRE_IMMUNE") and attack_element == Constants.ElementType.FIRE:
@@ -1023,9 +1050,9 @@ func resolve_incoming_damage(attack_element: Constants.ElementType, raw_damage: 
 # ANTIDOTE scope
 # ---------------------------------------------------------------------------
 
-## The elements this creature's ANTIDOTE keyword actually resists — the single source of truth for
-## both the 50% damage reduction (DamagePipeline.defense_modifiers) and the full stack immunity
-## (apply_element_stack below). Empty when the creature has no ANTIDOTE at all.
+## The elements this creature's ANTIDOTE keyword covers for 50% non-Poison damage reduction and
+## full stack immunity (apply_element_stack below). Poison damage itself is always fully immune
+## while ANTIDOTE is live. Empty when the creature has no ANTIDOTE at all.
 ##
 ## The default is the classic trio (Constants.ANTIDOTE_ELEMENTS: Fire / Poison / Frost). A card may
 ## NARROW that set by listing the elements it resists on the ANTIDOTE ability's `elemental_resistances`
@@ -1046,7 +1073,8 @@ func get_antidote_elements() -> Array[Constants.ElementType]:
 		return ability.elemental_resistances
 	return Constants.ANTIDOTE_ELEMENTS
 
-## True when ANTIDOTE on this creature covers `element` (50% damage reduction + stack immunity).
+## True when ANTIDOTE on this creature covers `element` (full Poison immunity, otherwise 50%
+## damage reduction, plus stack immunity).
 func resists_element_via_antidote(element: Constants.ElementType) -> bool:
 	return element in get_antidote_elements()
 
@@ -1320,7 +1348,7 @@ func get_damage_resist_pct() -> float:
 	return damage_resist_buff_pct if damage_resist_buff_active else 0.0
 
 ## Removes all active temporary buffs and reverses their stat effects.
-## Also clears the dodge buff. Used by Mass Dispel and Feast of Champions.
+## Also clears dodge, resistance, and recurring Feast effects. Used by dispel/reset effects.
 func clear_all_buffs() -> void:
 	for buff: Dictionary in buffs:
 		_remove_stat_modifier(buff["stat"], buff["amount"])
@@ -1335,6 +1363,10 @@ func clear_all_buffs() -> void:
 	damage_resist_buff_turns = 0
 	damage_resist_buff_source = ""
 	damage_resist_buff_source_kind = ""
+	feast_heal_amount = 0
+	feast_heal_turns = 0
+	feast_heal_source = ""
+	feast_heal_source_kind = ""
 	# Run-time keyword grants are temporary effects too, so a Mass Dispel strips them with the rest.
 	# What the card PRINTS is untouched, here as everywhere.
 	temp_keywords.clear()
@@ -1606,6 +1638,49 @@ func add_overheal(amount: int, source_name: String = "", source_kind: String = "
 	overheal_source = source_name
 	overheal_source_kind = source_kind
 
+
+## Arms a recurring HEAL pulse for this creature's next `turns` owner upkeeps. Reapplication keeps
+## the stronger heal and longer duration, matching the strongest-wins rule used by resistance buffs.
+func apply_feast_heal(amount: int, turns: int, source_name: String = "", source_kind: String = "") -> void:
+	if amount <= 0 or turns <= 0:
+		return
+	feast_heal_amount = maxi(feast_heal_amount, amount)
+	feast_heal_turns = maxi(feast_heal_turns, turns)
+	if source_name != "":
+		feast_heal_source = source_name
+		feast_heal_source_kind = source_kind
+
+
+## Resolves one Feast HEAL pulse through the Living-type contract. Returns a uniform event shape so
+## the immediate special hit and later upkeep ticks use the same arithmetic.
+func resolve_feast_heal(amount: int = -1) -> Dictionary:
+	var pulse: int = feast_heal_amount if amount < 0 else amount
+	var out: Dictionary = {"healed": 0, "damaged": 0, "result": {}}
+	if pulse <= 0 or not is_alive():
+		return out
+	if is_undead():
+		var damage: int = int(ceil(float(pulse) * Constants.HEAL_VS_UNDEAD_MULT))
+		var damage_result: Dictionary = take_true_damage(damage)
+		damage_result["total_damage"] = damage
+		damage_result["element"] = Constants.ElementType.HEAL
+		out["damaged"] = damage
+		out["result"] = damage_result
+	elif can_heal():
+		out["healed"] = heal_up_to_max(pulse)
+	return out
+
+
+## Spends one stored owner-upkeep pulse and clears its attribution when the third pulse is done.
+func tick_feast_heal() -> Dictionary:
+	var out: Dictionary = resolve_feast_heal()
+	if feast_heal_turns > 0:
+		feast_heal_turns -= 1
+	if feast_heal_turns <= 0:
+		feast_heal_amount = 0
+		feast_heal_source = ""
+		feast_heal_source_kind = ""
+	return out
+
 ## The ceiling current_hp may sit at right now — the printed maximum plus surviving overheal.
 ## Every site that used to clamp current_hp down to max_hp must clamp to this instead, or it will
 ## shave overheal that only damage is allowed to remove.
@@ -1780,13 +1855,10 @@ func _is_combat_ready() -> bool:
 	# driven to zero already answers false on the count alone. Testing the flag as well is what made
 	# every stun an all-or-nothing lock regardless of speed.
 	#
-	# is_frozen IS tested, because freeze is not a partial tax — it is only ever set when frost has
-	# driven effective speed to 0 (EffectElements.resolve_element_ticks), i.e. it MEANS "cannot act".
-	# Leaving it to the sub-turn count alone did not hold: the flag is raised at upkeep, and the very
-	# next step of the same END phase decays a frost pip off every creature it was just raised on.
-	# One pip is exactly what locks a 1-speed body, so by the time prepare_for_combat() derived the
-	# count, effective speed had climbed back to 1 and the creature swung a full turn with FROZEN
-	# painted across it. The flag is the authority on a total lock; the count cannot contradict it.
+	# is_frozen IS tested because a successful Frost upkeep roll is a total, one-turn lock, not a
+	# partial tax. The flag is raised before stacks decay; at one pip that decay removes the speed tax
+	# entirely, so leaving it to the post-decay sub-turn count would erase the successful 50% roll.
+	# The flag is the authority on a total lock; the count cannot contradict it.
 	if is_frozen:
 		return false
 	return (creature_state == Constants.CreatureState.AWAKE
@@ -1924,11 +1996,12 @@ func can_heal() -> bool:
 func transmutes_poison() -> bool:
 	return has_keyword(&"ROTBORN")
 
-## UNDEAD creatures are wholly immune to poison (it only harms the living). ROTBORN is
-## excluded here because it heals from poison rather than ignoring it, so it must still
-## accrue poison stacks (which heal on each tick).
+## UNDEAD creatures and creatures with live ANTIDOTE are wholly immune to poison. ROTBORN is
+## excluded from the undead arm because it heals from poison rather than ignoring it; an
+## independently granted ANTIDOTE still blocks poison before a stack can accrue.
 func is_immune_to_poison() -> bool:
-	return is_undead() and not has_keyword(&"ROTBORN")
+	return (is_undead() and not has_keyword(&"ROTBORN")) \
+		or has_keyword(&"ANTIDOTE")
 
 ## THE keyword read. True when this keyword is LIVE on the card right now — printed on a slot whose
 ## stance the creature is currently holding, or granted by a friendly BROADCAST aura.
@@ -1963,6 +2036,23 @@ func has_keyword(keyword: StringName) -> bool:
 	if not temp_keywords.is_empty() and temp_keywords.has(keyword):
 		return true
 	return keyword in _cached_aura_keywords
+
+
+## Snapshot of every keyword currently live on this creature: stance-gated printed/gear keywords,
+## run-time grants, and received aura keywords. Intended for telemetry and UI inspection; gameplay
+## should keep using has_keyword() for a single hot-path lookup.
+func get_active_keywords() -> Array[StringName]:
+	var keyword_set: Dictionary = (_build_printed_kw_set(stance) as Dictionary).duplicate()
+	for keyword: StringName in temp_keywords:
+		keyword_set[keyword] = true
+	for keyword: StringName in _cached_aura_keywords:
+		keyword_set[keyword] = true
+	var out: Array[StringName] = []
+	for keyword: Variant in keyword_set:
+		if StringName(keyword) != &"":
+			out.append(StringName(keyword))
+	out.sort()
+	return out
 
 
 ## Grants `keyword` at run time for `turns` of this creature's turns, or permanently when `turns`
@@ -2002,10 +2092,16 @@ func has_granted_keyword(keyword: StringName) -> bool:
 ## a damage aura printed on an attack ability actually switches off when its carrier braces. Reading
 ## broadcasters stance-blind is what left VALOR permanently on.
 func has_printed_stance_keyword(keyword: StringName) -> bool:
-	var kw_set: Variant = _printed_kw_cache[stance]
+	return has_printed_keyword_in_stance(keyword, stance)
+
+
+## The printed-keyword query for an explicit stance without mutating the creature. Used by planners
+## that must ask whether a stance flip would release a keyword before committing that flip.
+func has_printed_keyword_in_stance(keyword: StringName, p_stance: Constants.Stance) -> bool:
+	var kw_set: Variant = _printed_kw_cache[p_stance]
 	if kw_set == null:
-		kw_set = _build_printed_kw_set(stance)
-		_printed_kw_cache[stance] = kw_set
+		kw_set = _build_printed_kw_set(p_stance)
+		_printed_kw_cache[p_stance] = kw_set
 	return kw_set.has(keyword)
 
 
@@ -2031,8 +2127,8 @@ func invalidate_printed_keywords() -> void:
 ##   • a keyword printed on either combat slot is CLAIMED by the slots — granted only in the slot's
 ##     stance, and the top-level index copy is never consulted for it;
 ##   • unclaimed passive-slot and index keywords are granted in both stances;
-##   • equipped gear's keywords are granted in both stances (gear is never stance-gated, and
-##     has_printed_stance_keyword ORs the gear scan over the slot verdict).
+##   • equipped gear's keywords are granted in both stances, except UNTARGETABLE: Shadow Cloak
+##     deliberately follows Scraphopper's Burrow and hides its wearer only in DEFENSE stance.
 func _build_printed_kw_set(p_stance: Constants.Stance) -> Dictionary:
 	var out: Dictionary = {}
 	if definition != null:
@@ -2055,13 +2151,19 @@ func _build_printed_kw_set(p_stance: Constants.Stance) -> Dictionary:
 			continue
 		var gear_def: CardDefinition = gear_card.definition
 		for kw: StringName in gear_def.keywords:
-			out[kw] = true
+			if kw != &"UNTARGETABLE" or p_stance == Constants.Stance.DEFENSE:
+				out[kw] = true
 		var ga: CardAbility = gear_def.get_gear_ability()
-		if ga != null and ga.keyword != &"":
+		if ga != null and ga.keyword != &"" \
+				and (ga.keyword != &"UNTARGETABLE" or p_stance == Constants.Stance.DEFENSE):
 			out[ga.keyword] = true
-		if gear_def.defense_ability != null and gear_def.defense_ability.keyword != &"":
+		if gear_def.defense_ability != null and gear_def.defense_ability.keyword != &"" \
+				and (gear_def.defense_ability.keyword != &"UNTARGETABLE" \
+				or p_stance == Constants.Stance.DEFENSE):
 			out[gear_def.defense_ability.keyword] = true
-		if gear_def.passive_ability != null and gear_def.passive_ability.keyword != &"":
+		if gear_def.passive_ability != null and gear_def.passive_ability.keyword != &"" \
+				and (gear_def.passive_ability.keyword != &"UNTARGETABLE" \
+				or p_stance == Constants.Stance.DEFENSE):
 			out[gear_def.passive_ability.keyword] = true
 	return out
 
@@ -2081,8 +2183,9 @@ func has_intrinsic_keyword(keyword: StringName) -> bool:
 		return true
 	if definition.passive_ability and definition.passive_ability.keyword == keyword:
 		return true
-	# Gear is never stance-gated anyway, so the stance-aware path's gear scan is the same scan.
-	return _gear_grants(keyword)
+	# This remains stance-blind even for Shadow Cloak: it answers what the card prints, not whether
+	# the gear's Burrow-like protection is active in the wearer's current stance.
+	return _gear_grants(keyword, false)
 
 ## Kept as the name the per-turn upkeep keywords (MAX_HEAL / REGENERATE / REGENERATE_ADJACENT / OVERHEAL_PER_TURN /
 ## MENDING) and the UNTARGETABLE / UNTARGETABLE checks call. It used to be the ONLY stance-aware read while
@@ -2106,13 +2209,17 @@ func _stance_slots_grant(def: CardDefinition, keyword: StringName) -> bool:
 		return true
 	return keyword in def.keywords
 
-## Keywords from equipped gear. Deliberately NOT stance-gated: a piece of gear has exactly one
+## Keywords from equipped gear. Normally NOT stance-gated: a piece of gear has exactly one
 ## ability slot (`gear_ability`), which is its whole printing rather than an ATTACK-stance half, and
 ## what sits there is overwhelmingly a worn property — FIRE_IMMUNE on Seth's Amulet, ROTBORN on the
 ## Rotborn Amulet, RESIST_ALL on the Rainbow Corset, PIP_MELEE on the Scrap Shield. Treating
 ## that slot as the wearer's attack stance would switch every one of them off the moment its holder
-## braced, which is the opposite of what armour is for.
-func _gear_grants(keyword: StringName) -> bool:
+## braced, which is the opposite of what armour is for. UNTARGETABLE is the one explicit exception:
+## Shadow Cloak uses Scraphopper's Burrow contract and protects its wearer only while in DEFENSE.
+## `stance_aware=false` preserves has_intrinsic_keyword()'s printed-anywhere query.
+func _gear_grants(keyword: StringName, stance_aware: bool = true) -> bool:
+	if stance_aware and keyword == &"UNTARGETABLE" and stance != Constants.Stance.DEFENSE:
+		return false
 	for gear: Variant in [equipped_weapon, equipped_shield_gear, equipped_armor, equipped_amulet]:
 		var gear_card: TCGCardInstance = gear as TCGCardInstance
 		if gear_card == null:
@@ -2163,6 +2270,8 @@ func update_board_awareness(board_state: TCGBoardState, is_player: bool) -> void
 func get_spawn_cost() -> int:
 	if definition == null:
 		return 0
+	if net_display and net_spawn_cost >= 0:
+		return net_spawn_cost
 	return TCGDeckMetrics.spawn_cost(definition)
 
 # ---------------------------------------------------------------------------
@@ -2182,11 +2291,32 @@ static func is_consumable_gear(gear_def: CardDefinition) -> bool:
 ## turn — the UI and the AI read them to show "already geared this turn" — but they no longer
 ## refuse an equip.
 ##
-## What remains is a validity check, not a budget: a null card is never equippable. Callers that
-## mutate state *before* equip_gear (e.g. displacing an already-worn potion) still gate on this so
-## a refused equip never destroys what was already there.
+## What remains is a validity check, not a budget: a null card and an unknown gear subclass are
+## never equippable. Slot OCCUPANCY is deliberately not a rejection — equipping into an occupied
+## slot replaces its old card through TCGMatchManager's discard transaction.
 func can_equip_gear(gear_card: TCGCardInstance) -> bool:
-	return gear_card != null and gear_card.definition != null
+	if gear_card == null or gear_card.definition == null:
+		return false
+	return gear_card.definition.subclass.to_lower() in ["weapon", "shield", "armor", "amulet", "potion"]
+
+## The card currently occupying the slot `gear_card` would use, or null when that slot is empty.
+## This is the shared answer used by the manager transaction, both battle UIs, and the AI — keeping
+## replacement prompts and authoritative equip behavior on the same stringly-authored subclass map.
+func get_gear_in_slot_for(gear_card: TCGCardInstance) -> TCGCardInstance:
+	if not can_equip_gear(gear_card):
+		return null
+	match gear_card.definition.subclass.to_lower():
+		"weapon":
+			return equipped_weapon
+		"shield":
+			return equipped_shield_gear
+		"armor":
+			return equipped_armor
+		"amulet":
+			return equipped_amulet
+		"potion":
+			return equipped_consumable
+	return null
 
 ## Equips a gear card to the appropriate slot. Returns true on success.
 func equip_gear(gear_card: TCGCardInstance) -> bool:
@@ -2393,9 +2523,22 @@ func to_net_view(inst_id: int) -> Dictionary:
 		"state": int(creature_state),
 		"can_act": can_attack(),
 		"can_surface": can_surface_to_attack(),
+		# Status flags are presentation state as well as rules state. Viewers receive the already
+		# reduced effective speed above, but CardSlot needs these fields to paint the same STUNNED /
+		# FROZEN plate and CardPreviewController needs the attribution shown by the campaign UI.
+		"stunned": is_stunned,
+		"stun_turns": lost_turn_count,
+		"stun_source": stun_source,
+		"stun_source_kind": stun_source_kind,
+		"frozen": is_frozen,
+		"frozen_source": frozen_source,
+		"frozen_source_kind": frozen_source_kind,
 		"elements": elements,
 		"gear": gear_ids,
 		"potion_turns": consumable_turns_remaining,
+		"feast_heal": feast_heal_amount,
+		"feast_turns": feast_heal_turns,
+		"feast_source": feast_heal_source,
 	}
 
 ## Rebuilds a DISPLAY-ONLY instance from a `card_view` dictionary on a viewer. The result is not
@@ -2425,6 +2568,14 @@ static func from_net_view(view: Dictionary, owner_is_player_side: bool) -> TCGCa
 	inst.creature_state = view.get("state", Constants.CreatureState.AWAKE)
 	inst.net_can_attack = bool(view.get("can_act", false))
 	inst.net_can_surface = bool(view.get("can_surface", false))
+	inst.net_spawn_cost = int(view.get("spawn_cost", -1))
+	inst.is_stunned = bool(view.get("stunned", false))
+	inst.lost_turn_count = int(view.get("stun_turns", 0))
+	inst.stun_source = String(view.get("stun_source", ""))
+	inst.stun_source_kind = String(view.get("stun_source_kind", ""))
+	inst.is_frozen = bool(view.get("frozen", false))
+	inst.frozen_source = String(view.get("frozen_source", ""))
+	inst.frozen_source_kind = String(view.get("frozen_source_kind", ""))
 	inst.owner_is_player = owner_is_player_side
 	inst.controller_is_player = owner_is_player_side
 	inst.current_living_type = card_def.living_type
@@ -2455,4 +2606,8 @@ static func from_net_view(view: Dictionary, owner_is_player_side: bool) -> TCGCa
 	# does. Display only: the viewer never runs the end phase, so this is never ticked locally —
 	# each snapshot restamps it. Defaults to 0 for pre-potion_turns snapshots.
 	inst.consumable_turns_remaining = int(view.get("potion_turns", 0))
+	inst.feast_heal_amount = int(view.get("feast_heal", 0))
+	inst.feast_heal_turns = int(view.get("feast_turns", 0))
+	inst.feast_heal_source = String(view.get("feast_source", ""))
+	inst.feast_heal_source_kind = EffectSource.SPECIAL if inst.feast_heal_source != "" else ""
 	return inst

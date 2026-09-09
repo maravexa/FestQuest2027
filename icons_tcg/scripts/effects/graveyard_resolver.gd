@@ -146,7 +146,7 @@ static func can_recycle_from_graveyard(board_state: TCGBoardState, include_speci
 ## Returns true if the recycling side has room in hand to receive a recycled card. A full hand means
 ## the recycle can't land, so the action must gracefully abort rather than be wasted.
 static func can_receive_recycled_card(board_state: TCGBoardState, dest_is_player: bool) -> bool:
-	return board_state.get_hand(dest_is_player).size() < Constants.MAX_HAND_SIZE
+	return board_state.get_hand(dest_is_player).size() < board_state.max_hand_size
 
 
 ## Pull a card out of a graveyard and return it to a player's hand (the RECYCLE / REUSE effect).
@@ -177,7 +177,7 @@ static func _recycle_from_graveyard(
 		return
 
 	# Hand-space guard: a full hand can't receive the card, so don't consume it from the graveyard.
-	if board_state.get_hand(dest_is_player).size() >= Constants.MAX_HAND_SIZE:
+	if board_state.get_hand(dest_is_player).size() >= board_state.max_hand_size:
 		results["special_effect"] = "no_space"
 		DebugLog.match_event("[MATCH] recycle — destination hand is full")
 		return

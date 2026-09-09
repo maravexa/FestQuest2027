@@ -167,14 +167,14 @@ const MAX_COPIES: Dictionary = {
 ## A deck's twenty minion slots are its CHASSIS — the repeated bodies that define what the deck
 ## does turn to turn — while gear and specials are the tools it reaches for. Capping both on the
 ## same table forced every deck to spread its chassis across five or six different bodies, which
-## blurred exactly the identity the tier ladder is supposed to teach. At 10 / 5 a deck can commit
-## ten copies of a single COMMON body and read as one clear pillar.
+## blurred exactly the identity the tier ladder is supposed to teach. At 10 / 10 a deck can commit
+## all twenty slots to one COMMON/ODD pillar and read as one clear identity.
 ##
 ## RARE and EXOTIC stay at 1: there are no RARE or EXOTIC minions in S25, and if any are ever
 ## authored they should behave like the singleton cards they are.
 const MAX_COPIES_MINION: Dictionary = {
 	Rarity.COMMON: 10,
-	Rarity.ODD:    5,
+	Rarity.ODD:    10,
 	Rarity.RARE:   1,
 	Rarity.EXOTIC: 1,
 }
@@ -250,8 +250,8 @@ static func element_pip_noun(element: ElementType) -> String:
 	return str(ELEMENT_PIP_NAMES.get(element, ElementType.keys()[element].to_lower()))
 
 # ---------------------------------------------------------------------------
-# Elements the ANTIDOTE keyword resists: 50% damage reduction on a direct hit
-# and full immunity to the corresponding stacks (no DoT / freeze accrues).
+# Elements ANTIDOTE covers by default: Poison damage is fully immune; other covered elements get
+# 50% direct-damage reduction. Corresponding stacks are always blocked (no DoT / freeze accrues).
 # ---------------------------------------------------------------------------
 const ANTIDOTE_ELEMENTS: Array[ElementType] = [
 	ElementType.FIRE, ElementType.POISON, ElementType.FROST,
@@ -266,7 +266,7 @@ const ELEMENT_EFFECTS: Dictionary = {
 	ElementType.FROST:    "Reduces speed by 1 per stack (frozen at 0 speed)",
 	ElementType.POISON:   "True damage per stack each turn (bypasses shields)",
 	ElementType.MAGIC:    "No stacks, no procs",
-	ElementType.PHYSICAL: "No stacks, on-hit stun chance",
+	ElementType.PHYSICAL: "Flat damage; no stacks or innate procs",
 	ElementType.HEAL:     "Restores creature HP",
 	ElementType.SANGUINE: "Drains max HP",
 	ElementType.HEX:      "Reduces effective attack per stack",
@@ -285,7 +285,7 @@ const RARITY_COLORS: Dictionary = {
 
 # ---------------------------------------------------------------------------
 # Stat color map — the canonical per-stat colors (HP green, DMG red, SHD blue,
-# SPD purple) used by the board/preview stat readouts and the deck builder's
+# SPD purple, SP gold) used by the board/preview stat readouts and the deck builder's
 # stat-sort buttons so every surface that names a stat tints it identically.
 # ---------------------------------------------------------------------------
 const STAT_COLORS: Dictionary = {
@@ -293,6 +293,7 @@ const STAT_COLORS: Dictionary = {
 	"dmg": Color("#CC2222"),
 	"shd": Color("#4488FF"),
 	"spd": Color("#AA44FF"),
+	"sp":  Color("#FFC23B"),
 }
 
 # ---------------------------------------------------------------------------
@@ -301,8 +302,11 @@ const STAT_COLORS: Dictionary = {
 
 ## Each guild prints exactly three COMMON and three ODD minions, and they pair into three PILLARS:
 ## one COMMON body and its ODD counterpart. A deck's identity is which pillar it leans on, and the
-## tier ladder teaches them in order — a COMMON-tier deck is two pure pillars, an EXOTIC deck blends
-## all three (see docs/0.5_BALANCE_AUDIT.md round 52 for the per-tier minion patterns).
+## tier ladder teaches them in order. The shipped EXOTIC and TOURNAMENT archetypes each commit to
+## one pure pillar at 10 COMMON + 10 ODD copies. Lower Campaign tiers normally introduce it as 10
+## signature COMMON + 10 secondary COMMON (with measured early-ODD exceptions in the deck sync),
+## then 10 signature COMMON + 5 secondary COMMON + 5 signature ODD, then the same pure 10/10
+## signature pillar at Rare with a lower-power Icon/support package.
 ##
 ## Format: GuildFaction -> { pillar_name: [COMMON id, ODD id] }.
 ##

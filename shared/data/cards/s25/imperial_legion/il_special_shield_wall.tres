@@ -10,7 +10,7 @@ focal_point = Vector2(0.6830819, 0.5367133)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "+3 SHD to all allies for 2 turns"
+description = "+2 SHD to all allies for 2 turns"
 
 [resource]
 script = ExtResource("1_carddef")

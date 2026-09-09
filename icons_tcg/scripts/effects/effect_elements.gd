@@ -64,9 +64,9 @@ static func _multi_attack_proc_chance(attacker: TCGCardInstance, proc_chance: in
 
 ## Resolves all element tick effects on a creature during END phase.
 ## Returns {fire: Dictionary, sanguine: Dictionary, storm: Dictionary, frost: Dictionary}.
-## Fire/Sanguine/Storm tick here; FROST is a passive speed debuff (see get_effective_speed) and
-## only reports a "frost" entry on the turn it locks the creature to 0 speed (for the FROZEN
-## overlay/log). HEX/SHRED are likewise passive and never appear here.
+## Fire/Sanguine/Storm tick here; FROST is a passive speed debuff (see get_effective_speed) whose
+## upkeep roll freezes for the upcoming turn at 50% with one pip and 100% with two or more.
+## HEX/SHRED are likewise passive and never appear here.
 static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 	var results: Dictionary = {}
 
@@ -128,13 +128,16 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 			"max_hp_drained": old_max - creature.max_hp,
 		}
 
-	# FROST: passive SPEED debuff (-1 per stack, applied in get_effective_speed, like HEX/SHRED).
-	# No damage tick. When frost has driven effective speed to 0 the creature is fully locked, so
-	# flag it frozen for the board's FROZEN overlay and the combat log. The 0-speed floor already
-	# prevents it acting; is_frozen is just the player-facing signal, cleared each turn in the
-	# match manager's END phase (re-applied next upkeep if frost still holds speed at 0).
+	# FROST: passive SPEED debuff (-1 per stack, applied in get_effective_speed, like HEX/SHRED),
+	# plus a one-turn freeze roll at upkeep. One pip freezes half the time; two or more freeze
+	# unconditionally. The roll happens before normal stack decay, so a deep stack sustains the lock
+	# until it falls back to one pip. is_frozen is cleared after the carrier's turn by the match
+	# manager (and on each IconsTD real-time tick before the next roll).
 	var frost_stacks: int = creature.element_stacks.get(Constants.ElementType.FROST, 0)
-	if frost_stacks > 0 and creature.get_effective_speed() == 0:
+	var frost_freezes: bool = frost_stacks >= Constants.FROST_GUARANTEED_FREEZE_PIPS
+	if frost_stacks == 1:
+		frost_freezes = randf() < Constants.FROST_ONE_PIP_FREEZE_CHANCE
+	if frost_freezes:
 		# Attributed to the element itself rather than to whoever landed the last frost pip — the
 		# lock comes from the accumulated stacks, which may have several different sources.
 		creature.apply_freeze("Frost", EffectSource.ELEMENT)

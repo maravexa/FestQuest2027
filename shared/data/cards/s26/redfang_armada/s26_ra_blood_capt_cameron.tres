@@ -7,7 +7,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Bloodstrike"
-damage_modifier = 3
+damage_modifier = 4
 element = 7
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -35,7 +35,7 @@ subclass = "Blood Captain"
 faction = 6
 living_type = 1
 hp = 5
-attack = 2
+attack = 1
 keywords = Array[StringName]([&"STUN", &"HASTE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")

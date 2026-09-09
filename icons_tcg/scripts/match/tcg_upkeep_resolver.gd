@@ -41,9 +41,14 @@ static func project_upkeep_heal(board_state: TCGBoardState, is_player: bool,
 
 	var raw: int = 0
 	# MAX_HEAL short-circuits its own card's other heals exactly as the payout loop's `continue`
-	# does — but not the two board-wide sources below, which are paid in separate passes.
+	# does — but not the two board-wide sources below, which are paid in separate passes. A creature
+	# that prints MAX_HEAL itself is Deer Herd's Multiply: it projects only the single point banked by
+	# a completely unspent previous combat turn.
 	if card.has_active_stance_keyword(&"MAX_HEAL"):
-		raw += maxi(card.max_hp - card.current_hp, 0)
+		if &"MAX_HEAL" in card.definition.keywords:
+			raw += mini(card.multiply_banked, 1)
+		else:
+			raw += maxi(card.max_hp - card.current_hp, 0)
 	else:
 		var regen_ability: CardAbility = find_active_regenerate_ability(card)
 		var has_regen: bool = regen_ability != null or (&"REGENERATE" in card.definition.keywords)
@@ -110,7 +115,7 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 		# damage source becomes 1 HP, growing max HP when the creature is already full. The ward
 		# only pays out when the witch is actually being hit, which is what "ward" should mean.
 
-		# MAX_HEAL: if at full HP → increase max_hp. If below → heal to max.
+		# MAX_HEAL: if at full HP → increase max_hp. If below → heal toward max.
 		# Routed through TCGCardInstance.resolve_max_heal so it obeys the shared Living-type matrix
 		# (Invariant #1) like every other heal — an undead carrier is burned by its own max-heal
 		# rather than topped up. Potency is the HP it would restore, floored at 1 so a creature
@@ -118,22 +123,22 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 		# today: all MAX_HEAL carriers are LIVING, for whom the matrix multiplier is 1.0.
 		# DOUBLE_HEALING is deliberately NOT applied here — the keyword has never doubled.
 		if card.has_active_stance_keyword(&"MAX_HEAL"):
-			# The Multiply bank (0.5.10): every combat sub-turn the carrier did NOT spend last turn
-			# (banked at that turn's end — see bank_multiply_turns) grows the herd by one more,
-			# landing as overheal on top of the ordinary payout. Consumed here whatever happens, so
-			# a bank can never roll over; withheld from an undead carrier the max-heal just burned.
-			var banked: int = card.multiply_banked
+			# Deer Herd's Multiply is the only creature-authored MAX_HEAL. It banks exactly one point
+			# when its entire previous combat turn went unspent and zero after any attack. Consume the
+			# bank even when empty so it can never roll over. Equipped MAX_HEAL potions retain their
+			# ordinary heal-to-full behaviour and never participate in this creature bank.
+			var is_multiply: bool = &"MAX_HEAL" in card.definition.keywords
+			var banked: int = mini(card.multiply_banked, 1) if is_multiply else 0
 			card.multiply_banked = 0
-			var max_heal: Dictionary = card.resolve_max_heal(maxi(card.max_hp - card.current_hp, 1))
-			var banked_over: int = 0
-			if banked > 0 and int(max_heal["damaged"]) == 0:
-				card.add_overheal(banked, "Multiply", EffectSource.SELF)
-				banked_over = banked
+			if is_multiply and banked <= 0:
+				continue
+			var potency: int = 1 if is_multiply else maxi(card.max_hp - card.current_hp, 1)
+			var max_heal: Dictionary = card.resolve_max_heal(potency)
 			if int(max_heal["healed"]) > 0:
 				stats.record_healing(card, int(max_heal["healed"]))
 			_log_event(events, card, &"MAX_HEAL",
 				int(max_heal["healed"]), int(max_heal["damaged"]),
-				int(max_heal["max_hp_gained"]) + banked_over)
+				int(max_heal["max_hp_gained"]))
 			# An undead carrier is burned by its own max-heal, and that burn can finish it.
 			if int(max_heal["damaged"]) > 0 and not card.is_alive():
 				killed_any = true
@@ -183,12 +188,16 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 					continue
 				killed_any = _apply_upkeep_heal(neighbour, 1, stats, false, &"REGENERATE_ADJACENT", events) or killed_any
 
-		# OVERHEAL_PER_TURN: +1 HP of cap growth per turn. Granted as OVERHEAL rather than a bigger printed
-		# maximum (see TCGCardInstance.overheal) — it still adds a point of body every upkeep, but
+		# OVERHEAL_PER_TURN: +N HP of cap growth per turn. Granted as OVERHEAL rather than a bigger printed
+		# maximum (see TCGCardInstance.overheal) — it still adds body every upkeep, but
 		# damage erodes it and healing does not put it back.
 		if card.has_active_stance_keyword(&"OVERHEAL_PER_TURN"):
-			card.add_overheal(1, "Aura Farm", "SELF")
-			_log_event(events, card, &"OVERHEAL_PER_TURN", 0, 0, 1)
+			var growth_ability: CardAbility = find_active_keyword_ability(card, &"OVERHEAL_PER_TURN")
+			var growth: int = maxi(1, growth_ability.get_keyword_count(1)) \
+				if growth_ability != null else 1
+			card.add_overheal(growth,
+				growth_ability.ability_name if growth_ability != null else "Aura Farm", EffectSource.SELF)
+			_log_event(events, card, &"OVERHEAL_PER_TURN", 0, 0, growth)
 
 		# REPAIR: +1 HP per turn, restored up to the printed maximum. Routed through the SHARED
 		# matrix's `repair` row (Architecture Invariant #1) rather than its `heal` row, which is the
@@ -319,26 +328,24 @@ static func run_take_root(board_state: TCGBoardState, is_player: bool, events: A
 		_log_event(events, card, &"OVERHEAL_PER_UNSPENT_TURN", 0, 0, per_turn * unspent)
 
 
-## Multiply banking (0.5.10) — the Beasts' MAX_HEAL growth rewards a turn spent grazing: at the END
-## of the carrier's own turn, every combat sub-turn it did not spend is banked, and the next upkeep
-## pays the bank out as extra growth on top of the ordinary +1 (see the MAX_HEAL arm above). A Deer
-## Herd at 3 speed that never swung banks 3 (+4 total next upkeep); one that swung twice banks its
-## leftover 1 (+2); one that spent everything banks 0 (+1, the historical rate).
+## Multiply banking — the Deer Herd's MAX_HEAL growth rewards a whole turn spent grazing. At the END
+## of its own turn it banks exactly 1 when it made no combat action, regardless of its speed; making
+## even one attack banks 0. The next upkeep consumes that point as exactly +1 HP (healing one missing
+## HP, or growing one overheal while full). There is no unconditional baseline payout.
 ##
-## Same end-of-turn `combat_turns_remaining` read as OVERHEAL_PER_UNSPENT_TURN — a never-activated creature still
-## holds its full derived count — and the same stance gate: the growth ability must be ACTIVE when
-## the turn ends (both shipped carriers print Multiply on the defense slot, so a Beast left in
-## ATTACK stance banks nothing). Scoped to creatures whose own DEFINITION carries MAX_HEAL: gear
-## with the keyword (Hearty Mead is a consumable with its own tick) neither banks nor collects.
+## `has_acted_this_combat()` is the authoritative action flag: remaining speed is deliberately not
+## used, because a fast Herd that attacks once must receive no partial growth. The same stance gate
+## remains: Multiply must be active when the turn ends. Scoped to creatures whose own DEFINITION
+## carries MAX_HEAL; gear with the keyword neither banks nor collects.
 static func bank_multiply_turns(board_state: TCGBoardState, is_player: bool) -> void:
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player):
 		if card.creature_state == Constants.CreatureState.PORTAL or not card.is_alive():
 			continue
 		if card.definition == null or not (&"MAX_HEAL" in card.definition.keywords):
 			continue
-		if not card.has_active_stance_keyword(&"MAX_HEAL"):
-			continue
-		card.multiply_banked = maxi(card.combat_turns_remaining, 0)
+		card.multiply_banked = 0
+		if card.has_active_stance_keyword(&"MAX_HEAL") and not card.has_acted_this_combat():
+			card.multiply_banked = 1
 
 
 ## Finds the active REGENERATE ability for a creature, so its heal amount can be read.

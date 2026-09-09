@@ -105,6 +105,12 @@ demote them, since their own presence already fills the seat). The payload deriv
 a deck picked mid-lobby produces exactly the payload joining with it would. Adding the RPC bumped
 `PROTOCOL_VERSION` to **2** — a v1 peer is refused at register rather than erroring on first use.
 
+**MATCH RULES.** The host can edit the shared `TCGMatchRules` preset from the lobby. The session
+validates it, serializes it as plain data in the match config, and the authoritative host engine
+reconstructs the resource before setup. Guests and spectators do not simulate those rules; the
+resulting board state continues to reach them through the ordinary snapshots. The control is
+host-only so there is exactly one rules authority.
+
 ### Same-machine limitation
 
 Only one browser can bind the discovery port per machine, so two browsers on one box can't both
@@ -193,9 +199,12 @@ that controller:
   (`apply_remote_skip_combat`) first spends remaining attacks on an UNDEFENDED face — the same
   auto-swing the local End Turn performs — then ends the turn. Before relaying, the guest gets the
   identical "You still have …" confirmation the host gets (`_confirm_end_turn` with a viewer
-  commit), with face-spendable attackers excluded from the warning since the relayed end spends
-  rather than wastes them. After a final attack that leaves nothing to spend, the viewer auto-ends
-  the turn once (mirroring the host's `_end_turn_or_return_to_idle`), never off a mere card play.
+  commit). It warns only about combat attacks that would be forfeited: banked SP and playable cards
+  are valid resources/options to preserve for later, while face-spendable attackers are excluded
+  because the relayed end spends rather than wastes them. After every own-turn PLAY snapshot, the viewer rebuilds both the board
+  and the newest hand before running the shared legal-action query. If no attack or card with a
+  legal destination remains, it relays one automatic hand-off. This covers actionless turn starts
+  and final card plays as well as final attacks, without testing a stale previous-snapshot hand.
 
 **Viewer audio.** No engine (and thus no `BattleAudioPresenter`) runs on a viewer, so the viewer
 seam makes its own noise from what it already receives: `setup_viewer` starts the battle music
@@ -241,7 +250,7 @@ smooth countdown. Single-player leaves `turn_time_limit` at 0 (untimed).
 
 **Combat-phase timeout auto-attack (MP only).** When the clock expires during COMBAT,
 `force_end_turn` first runs `_auto_attack_undefended_player(attacking_is_player)` before skipping:
-if there are **no** opposing creatures on the field, every still-able creature on the timing-out
+if there are **no face blockers** on the opposing field, every still-able creature on the timing-out
 side spends its remaining attacks on the opponent's face (HEAL-element creatures abstain, mirroring
 the End-Phase forfeit rule); if **any** defenders remain, the unused attacks are forfeited and
 nothing is auto-targeted. Each hit flows through `_resolve_direct_player_damage`, so the existing
@@ -253,12 +262,12 @@ through the same targeting phase with the same affected-creature hover tracers (
 `docs/ICONS_AND_MINIONS.md` → *Special Targeting*). The client relays the chosen target inst (or
 `-1` for AoE / face specials) and the host resolves it through `apply_remote_special`.
 
-**Known seam (0.5.10): the two-pick specials degrade gracefully over the wire.** Blood Ritual's
-chosen damage target and Regrowth's chosen graveyard creature travel as an OPTIONAL third
-argument to `apply_remote_special`; the guest relay does not send it yet, so a guest casting
-either card gets the host's automatic pick (Blood Ritual: strongest enemy; Regrowth: most
-valuable creature) — exactly the pre-0.5.10 behaviour, never a desync. Wiring the aux pick into
-the relay (and the viewer's targeting flow) is follow-up work.
+**Grave Robbing over the wire.** Graveyard entries receive stable instance ids in the per-side
+snapshot. The guest opens the same Local/Opponent grave tabs as the host seat and submits
+`grave_rob_insts: [int, ...]` on the normal special action; the host resolves those ids and the
+special resolver revalidates that every selected card is still GEAR in either graveyard before the
+atomic transfer. Regrowth's optional exact graveyard-creature pick is still not exposed on the
+guest relay and falls back to the host's automatic best-creature choice.
 
 ## LAN Tournament
 
@@ -343,6 +352,10 @@ snapshot. (Reconnection of an *active player* mid-match is still out of scope �
 ### Known limitations / next steps
 
 - Remote interaction covers spawn / equip / special / stance / end-turn / attack / direct / heal-ally.
+  Equip targeting mirrors local play: empty matching slots are green, occupied matching slots are
+  yellow, and the guest confirms replacement against a full detail preview of the discarded card
+  before relaying the ordinary `equip` action. The host's `_do_equip` remains authoritative and
+  discards the prior piece, so no extra trust-bearing network field is required.
   Niche combat verbs (LAUNCHER launch, RAISE_DEAD conjure, RECYCLE/REUSE, AMPLIFY ally-empower) and
   an interactive mulligan are **not** wired for the remote client yet (human seats auto-keep their
   opening hand in MP; a bot seat still AI-mulligans). A guest's creature with one of those verbs can

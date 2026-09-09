@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "Raise a creature from either graveyard under your control as UNDEAD"
+description = "Fill your front rank with Common Minions from either graveyard as UNDEAD."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0

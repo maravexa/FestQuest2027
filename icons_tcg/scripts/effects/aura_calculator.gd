@@ -200,12 +200,11 @@ static func get_aura_bonuses_batched(
 		var adjacent_count: int = _count_adjacent(creature, board_state, is_player)
 		bonuses["shield"] += adjacent_count
 
-	# ATTACK_PER_MAGE — self-buff: +2 damage per OTHER friendly MAGE ICON, +1 per MAGE MINION.
+	# ATTACK_PER_MAGE — self-buff: +2 damage per OTHER friendly MAGE ICON.
 	# The circle is a circle of MAGES, not of allies: counting every ICON made it the strongest
 	# damage aura in the game on any board rather than a reward for building the Mages Guild deck
-	# it belongs to. Weighting Icons over Minions keeps the named mages the ones worth protecting
-	# while still letting the Novice mages — which is what a Mages Guild board is mostly made of —
-	# contribute to the circle they are standing in.
+	# it belongs to. Mage Minions no longer contribute: this keeps the named mages as the pieces worth
+	# protecting and prevents the deck's wide Novice boards from turning the passive into free damage.
 	if creature.has_printed_stance_keyword(&"ATTACK_PER_MAGE"):
 		for ally: TCGCardInstance in allies:
 			if ally == creature:
@@ -213,27 +212,15 @@ static func get_aura_bonuses_batched(
 			if ally.is_alive():
 				bonuses["damage"] += _magic_circle_value(ally)
 
-	# ATTACK_PER_CASTER — self-buff: +1 damage per casting ICON and +0.5 per casting MINION ON THE FIELD,
-	# either side, rounded DOWN over the whole board. A "caster" is a creature that fights with magic
-	# (a SPELL-typed ability or one whose element resolves to MAGIC). Excludes self.
-	#
-	# Both sides is the point of the name: the siphon drains the ambient magic of the battlefield,
-	# so an enemy caster feeds it exactly as a friendly one does — and it makes the keyword scale
-	# with the matchup rather than only with your own board. It was previously +1 per FRIENDLY
-	# creature of any kind, which rewarded going wide with anything at all rather than rewarding a
-	# magical field.
-	#
-	# The Icon/Minion split (round 14) is the balance pass on the flat +1: a wide magical board is
-	# mostly Novice-tier Minions, and paying full rate for each of them made Mara the single largest
-	# damage swing in the game on any caster-heavy table. Half-rate Minions keep the named casters
-	# the ones that matter while a swarm still feeds the siphon — mirroring the same Icon-over-Minion
-	# weighting ATTACK_PER_MAGE uses.
+	# ATTACK_PER_CASTER / Energy Siphon — Mara gets +1 damage for EVERY living creature on either
+	# side whose CURRENT stance ability is SPELL-typed, including Mara herself. This is intentionally
+	# live: changing a creature from a SPELL stance to a melee/ranged stance removes its contribution
+	# immediately. Element alone and equipped weapons do not qualify; the rule asks what ability the
+	# creature currently has active.
 	if creature.has_printed_stance_keyword(&"ATTACK_PER_CASTER"):
-		var siphon_halves: int = 0
 		for other: TCGCardInstance in _field(board_state, is_player):
-			if other != creature and other.is_alive():
-				siphon_halves += _siphon_half_points(other)
-		bonuses["damage"] += siphon_halves / 2  # integer division = round down
+			if other.is_alive() and _has_active_spell_ability(other):
+				bonuses["damage"] += 1
 
 	return bonuses
 
@@ -413,21 +400,13 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 				"from %d friendly mages" % mage_count, &"ATTACK_PER_MAGE"))
 
 	if creature.has_printed_stance_keyword(&"ATTACK_PER_CASTER"):
-		var siphon_halves: int = 0
-		var caster_count: int = 0
+		var spell_count: int = 0
 		for other: TCGCardInstance in _field(board_state, is_player):
-			if other == creature or not other.is_alive():
-				continue
-			var halves: int = _siphon_half_points(other)
-			if halves > 0:
-				siphon_halves += halves
-				caster_count += 1
-		# Reported only when it actually rounds up to damage: a lone casting Minion is +0.5, which
-		# floors to nothing, and an entry claiming "+0 DMG" would read as a bug rather than as the
-		# rounding it is.
-		if siphon_halves / 2 > 0:
-			entries.append(_self_entry("ATTACK_PER_CASTER", "+%d DMG" % (siphon_halves / 2),
-				"from %d casters on the field" % caster_count, &"ATTACK_PER_CASTER"))
+			if other.is_alive() and _has_active_spell_ability(other):
+				spell_count += 1
+		if spell_count > 0:
+			entries.append(_self_entry("ATTACK_PER_CASTER", "+%d DMG" % spell_count,
+				"from %d active SPELL abilities on the field" % spell_count, &"ATTACK_PER_CASTER"))
 
 	return entries
 
@@ -523,38 +502,15 @@ static func _field(board_state: TCGBoardState, is_player: bool) -> Array[TCGCard
 	return everyone
 
 
-## True if a creature fights with magic in EITHER stance: a SPELL-typed ability, or one whose
-## element resolves to MAGIC.
-##
-## Both stances are checked rather than only the live one because the question ATTACK_PER_CASTER asks is
-## what a creature IS, not which way it happens to be facing this frame — a caster that flipped to
-## defense has not stopped being a caster, and a siphon that flickered every time an opponent
-## changed stance would be unreadable. The element goes through get_element_for_stance so a weapon
-## or a COPY_ELEMENT_ON_HIT-stolen affinity counts exactly as the card's own would.
-static func _is_arcane(creature: TCGCardInstance) -> bool:
-	for stance: int in [Constants.Stance.ATTACK, Constants.Stance.DEFENSE]:
-		var ability: CardAbility = creature.get_ability_for_stance(stance)
-		if ability != null and ability.attack_type == Constants.AttackType.SPELL:
-			return true
-		if creature.get_element_for_stance(stance) == Constants.ElementType.MAGIC:
-			return true
-	return false
+## Whether this creature contributes one point to Energy Siphon right now. Deliberately asks for
+## the stance ability, not get_active_attack_type(): a SPELL weapon does not turn a melee stance
+## into an active SPELL ability, and a MAGIC element does not imply the SPELL attack type.
+static func _has_active_spell_ability(creature: TCGCardInstance) -> bool:
+	var ability: CardAbility = creature.get_active_ability()
+	return ability != null and ability.attack_type == Constants.AttackType.SPELL
 
 
-## What one creature contributes to an ATTACK_PER_CASTER, in HALF-points: 2 (= +1 DMG) for a casting
-## ICON, 1 (= +0.5 DMG) for a casting MINION, 0 for anything that does not fight with magic.
-##
-## Half-points rather than floats so the rounding is defined once and unambiguously: the caller sums
-## these over the whole field and integer-divides by 2, which floors the TOTAL. Flooring per-creature
-## instead would round every Minion to zero and delete the half-rate rule entirely.
-static func _siphon_half_points(other: TCGCardInstance) -> int:
-	if not _is_arcane(other):
-		return 0
-	return 2 if other.definition.card_class == Constants.CardClass.ICON else 1
-
-
-## What one ally contributes to a ATTACK_PER_MAGE: 2 for a MAGE ICON, 1 for a MAGE MINION, 0 for
-## anything else.
+## What one ally contributes to ATTACK_PER_MAGE: 2 for a MAGE ICON, 0 for anything else.
 ##
 ## "Mage" is matched as a subclass SUFFIX (lower-cased, as everywhere else that tests a subclass),
 ## so both "Mage" and "Arch Mage" count and any future "Battle Mage" joins the circle without a
@@ -563,4 +519,4 @@ static func _siphon_half_points(other: TCGCardInstance) -> int:
 static func _magic_circle_value(ally: TCGCardInstance) -> int:
 	if not ally.definition.subclass.to_lower().ends_with("mage"):
 		return 0
-	return 2 if ally.definition.card_class == Constants.CardClass.ICON else 1
+	return 2 if ally.definition.card_class == Constants.CardClass.ICON else 0

@@ -18,6 +18,8 @@ signal active_deck_changed(deck_name: StringName)
 ## immediately so they survive restarts independent of save slots. SaveManager still
 ## serializes decks into save slots via serialize()/deserialize().
 const DECKS_FILE := "decks.json"
+const DEV_STANDARD_DECK_DIR := "res://shared/data/decks/exotic/"
+const DEV_XL_DECK_DIR := "res://shared/data/decks/xl/"
 
 ## All saved decks keyed by deck_name (StringName).
 var _decks: Array[DeckDefinition] = []
@@ -42,8 +44,12 @@ var _active_xl_deck_name: StringName = &""
 var _has_saved_xl_deck: bool = false
 
 func _ready() -> void:
+	DevTools.button_visible_changed.connect(_on_dev_tool_flag_changed)
+	DevTools.deck_editor_enabled_changed.connect(_on_dev_tool_flag_changed)
+	DevTools.card_editor_enabled_changed.connect(_on_dev_tool_flag_changed)
 	if _profile().has_profile():
 		_load_from_disk()
+		_ensure_dev_decks()
 
 ## Reaches ProfileMgr through the scene tree rather than its global autoload identifier.
 ## Referencing the global here would make this autoload statically depend on ProfileMgr,
@@ -64,6 +70,59 @@ func reload_for_profile() -> void:
 	_has_saved_xl_deck = false
 	if _profile().has_profile():
 		_load_from_disk()
+		_ensure_dev_decks()
+
+## The Mods screen flips three granular flags in sequence. Defer until all three setters have run,
+## then seed every shipped Exotic Standard deck and every Exotic-pool XL test deck into this
+## profile's two rosters. Existing decks are never replaced, so a developer's edits survive.
+func _on_dev_tool_flag_changed(_enabled: bool) -> void:
+	_ensure_dev_decks.call_deferred()
+
+func _ensure_dev_decks() -> void:
+	# Headless balance/verification runs deliberately pass --no-mods so they cannot mutate or read
+	# the developer's real profile as an input. Honor that isolation for dev-roster seeding too.
+	if "--no-mods" in OS.get_cmdline_user_args():
+		return
+	if not _profile().has_profile() or not DevTools.is_dev_tools_enabled():
+		return
+	var added_standard: Array[DeckDefinition] = _append_missing_resource_decks(
+		DEV_STANDARD_DECK_DIR, _decks, false)
+	var added_xl: Array[DeckDefinition] = _append_missing_resource_decks(
+		DEV_XL_DECK_DIR, _xl_decks, true)
+	if added_standard.is_empty() and added_xl.is_empty():
+		return
+	var active_changed: bool = false
+	if _active_deck_name == &"" and not _decks.is_empty():
+		_active_deck_name = StringName(_decks[0].deck_name)
+		active_changed = true
+	if _active_xl_deck_name == &"" and not _xl_decks.is_empty():
+		_active_xl_deck_name = StringName(_xl_decks[0].deck_name)
+		active_changed = true
+	_save_to_disk()
+	for deck: DeckDefinition in added_standard:
+		deck_saved.emit(deck)
+	for deck: DeckDefinition in added_xl:
+		deck_saved.emit(deck)
+	if active_changed:
+		active_deck_changed.emit(_active_deck_name)
+
+func _append_missing_resource_decks(dir_path: String, destination: Array[DeckDefinition],
+		recursive: bool) -> Array[DeckDefinition]:
+	var added: Array[DeckDefinition] = []
+	var known: Dictionary = {}
+	for existing: DeckDefinition in destination:
+		known[StringName(existing.deck_name)] = true
+	for path: String in ResourceLibrary.list_resource_paths(dir_path, recursive):
+		var source: DeckDefinition = load(path) as DeckDefinition
+		if source == null or known.has(StringName(source.deck_name)):
+			continue
+		var copy := DeckDefinition.new()
+		copy.deck_name = source.deck_name
+		copy.card_ids = source.card_ids.duplicate()
+		destination.append(copy)
+		added.append(copy)
+		known[StringName(copy.deck_name)] = true
+	return added
 
 # ---------------------------------------------------------------------------
 # Deck mutations

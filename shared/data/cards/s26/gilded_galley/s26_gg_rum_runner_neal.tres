@@ -10,7 +10,7 @@ ability_name = "Belaying Pin"
 description = "Melee PHYSICAL attack. STUN: 40% chance on hit to stun the target for a turn."
 keyword = &"STUN"
 keyword_value = 40
-damage_modifier = 2
+damage_modifier = 3
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -35,7 +35,7 @@ subclass = "Rum Runner"
 faction = 11
 living_type = 0
 hp = 6
-attack = 2
+attack = 1
 defense = 2
 speed = 1
 keywords = Array[StringName]([&"STUN", &"HASTE"])

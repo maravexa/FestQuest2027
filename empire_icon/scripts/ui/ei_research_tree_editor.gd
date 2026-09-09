@@ -34,7 +34,7 @@ var _save_btn: Button = null
 var _status: Label = null
 
 # Confirm before the (destructive to CC + barracks) auto-populate; created lazily.
-var _confirm_dialog: ConfirmationDialog = null
+var _confirm_dialog: StyledConfirmDialog = null
 
 # Left pane.
 var _building_opt: OptionButton = null
@@ -423,12 +423,11 @@ func _new_item_id_for(building_id: StringName, level: int) -> StringName:
 
 func _on_auto_populate_pressed() -> void:
 	if _confirm_dialog == null:
-		_confirm_dialog = ConfirmationDialog.new()
-		_confirm_dialog.title = "Auto-populate research"
+		_confirm_dialog = StyledConfirmDialog.new()
 		_confirm_dialog.confirmed.connect(_do_auto_populate)
 		add_child(_confirm_dialog)
-	_confirm_dialog.dialog_text = "Auto-fill %s's Command Center (potions + god-ability specials) and Barracks (weapon / armor / shield) research, matched to levels by rarity?\n\nThis REPLACES those two buildings' existing research items. Other buildings are untouched. Save to Core to persist." % EILibrary.faction_def(_faction).display_name
-	_confirm_dialog.popup_centered(Vector2i(480, 200))
+	_confirm_dialog.setup("Auto-populate research", "Auto-fill %s's Command Center (potions + god-ability specials) and Barracks (weapon / armor / shield) research, matched to levels by rarity?\n\nThis REPLACES those two buildings' existing research items. Other buildings are untouched. Save to Core to persist." % EILibrary.faction_def(_faction).display_name, "REPLACE", "CANCEL")
+	_confirm_dialog.popup()
 
 
 ## Replace the Command Center + Barracks research arrays with items seeded from this faction's cards:

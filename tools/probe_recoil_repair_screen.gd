@@ -91,6 +91,23 @@ func _run_aura_parry_slots() -> void:
 		_check(parry_def and parry_atk,
 			"%s: PARRY holds in BOTH stances" % card_id,
 			"def=%s atk=%s" % [parry_def, parry_atk])
+		for stance: Constants.Stance in [Constants.Stance.ATTACK, Constants.Stance.DEFENSE]:
+			var mgr: TCGMatchManager = _bare_manager()
+			var attacker: TCGCardInstance = _spawn(
+				"il_legion_recruit", true, mgr.board_state, Constants.BoardRow.FRONT, 0)
+			var defender: TCGCardInstance = _spawn(
+				card_id, false, mgr.board_state, Constants.BoardRow.FRONT, 0)
+			defender.switch_stance(stance)
+			attacker.max_hp = 100
+			attacker.current_hp = 100
+			attacker.current_shield = 0
+			var expected_counter: int = defender.get_effective_attack()
+			mgr._resolve_attack(attacker, defender)
+			_check(attacker.current_hp == 100 - expected_counter,
+				"%s: committed PARRY counters in %s stance" % [
+					card_id, "ATTACK" if stance == Constants.Stance.ATTACK else "DEFENSE"],
+				"counter=%d expected=%d" % [100 - attacker.current_hp, expected_counter])
+			mgr.free()
 
 
 # ---------------------------------------------------------------------------
@@ -210,11 +227,11 @@ func _run_surfaced_speed() -> void:
 
 
 # ---------------------------------------------------------------------------
-# 5 · screening (the meat-shield flip)
+# 5 · row-aware face screening
 # ---------------------------------------------------------------------------
 
 func _run_screening() -> void:
-	print("\n--- 5 · screening a threatened face ---")
+	print("\n--- 5 · row-aware face screening ---")
 	var board: TCGBoardState = TCGBoardState.new()
 	# AI side: three burrowed Scraphoppers and nothing else.
 	var hoppers: Array[TCGCardInstance] = []
@@ -230,27 +247,37 @@ func _run_screening() -> void:
 
 	_check(AIBurrowPlanner.is_burrowed(hoppers[0]), "the hoppers are underground")
 	_check(AIBurrowPlanner.screen_targets(board, false).is_empty(),
-		"so the AI side presents NO legal target and every swing goes to its face")
+		"the AI side presents no legal creature target")
+	_check(not board.has_face_blocker(false),
+		"an untargetable front line does not block face attacks")
 
 	# Healthy face: hiding is still correct.
 	board.set_hp(false, board.get_max_hp(false))
 	_check(not AIBurrowPlanner.should_surface_to_screen(hoppers[0], board),
 		"at full face HP they stay hidden")
 
-	# Threatened face: stand up and block.
+	# Threatened face: one hidden body must surface, because hiding no longer screens the player.
 	board.set_hp(false, int(float(board.get_max_hp(false)) * 0.3))
 	_check(AIBurrowPlanner.should_surface_to_screen(hoppers[0], board),
-		"below the health floor they surface to screen",
+		"below the health floor one surfaces to screen",
 		"hp=%d/%d incoming=%d" % [board.get_hp(false), board.get_max_hp(false),
 			AIBurrowPlanner.incoming_face_damage(board, false)])
-	_check(AIBurrowPlanner.should_surface(hoppers[0], board,
-			Constants.AIPersonalityMode.DEFENSIVE, 2, RandomNumberGenerator.new()),
-		"...and the full surface decision agrees")
-
 	# Once one is up, the others may stay down — one screen is enough.
 	hoppers[0].switch_stance(Constants.Stance.ATTACK)
 	_check(not AIBurrowPlanner.should_surface_to_screen(hoppers[1], board),
 		"a second body is not spent once one is already screening")
-	# ...but the one that IS screening must not immediately dive back under.
+	# ...and that surfaced screen must remain exposed while the face is in danger.
 	_check(not AIBurrowPlanner.should_reburrow(hoppers[0], board, Constants.AIPersonalityMode.DEFENSIVE),
-		"and the screening body does not re-burrow on the same turn")
+		"the surfaced body stays up while re-burrowing would expose the face")
+
+	# Shadow Assassin uses the same generic release rule as Scraphopper; the planner has no card-id
+	# special case. On an empty enemy board its DIRECT strike is guaranteed free face damage.
+	var assassin_board: TCGBoardState = TCGBoardState.new()
+	var assassin: TCGCardInstance = _spawn("sl_shadow_assassin", false, assassin_board)
+	if assassin != null:
+		assassin.switch_stance(Constants.Stance.DEFENSE)
+		_check(AIBurrowPlanner.can_release_burrow(assassin),
+			"Shadow Assassin is recognized as a releasable untargetable")
+		_check(AIBurrowPlanner.should_surface(assassin, assassin_board,
+			Constants.AIPersonalityMode.DEFENSIVE, 3),
+			"Shadow Assassin surfaces for a free face attack")

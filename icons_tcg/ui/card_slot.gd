@@ -721,7 +721,7 @@ func _compute_display_sig(card: TCGCardInstance) -> Dictionary:
 		# moves it) — so neither is covered by any other key here, and without them a bar would keep
 		# showing last turn's forecast.
 		"regen_hp": card.projected_upkeep_heal,
-		"regen_shd": card.projected_shield(),
+		"regen_shd": card.projected_upkeep_shield,
 		# Not a property of the card at all — but the signature is what decides whether this slot
 		# repaints, and flipping Classic/Simple has to repaint every square that is otherwise
 		# unchanged. Cheaper than invalidating all 18 slots from the settings signal.
@@ -786,9 +786,25 @@ func set_highlight(highlight_type: String) -> void:
 			style.bg_color = Color(0.8, 0.1, 0.1, 0.25)
 			style.border_color = Color(0.8, 0.1, 0.1, 0.6)
 			style.set_border_width_all(2)
+		"invalid_target":
+			# A protected enemy is still part of the targeting picture, just not a legal click yet.
+			# Keep the same red vocabulary at a deliberately quiet opacity so BURROW and screened
+			# back-row Icons read as unavailable rather than as absent targets.
+			style.bg_color = Color(0.8, 0.1, 0.1, 0.07)
+			style.border_color = Color(0.8, 0.1, 0.1, 0.22)
+			style.set_border_width_all(1)
 		"gear_valid":
+			# Legacy/tutorial gear marker. Live equip targeting uses gear_empty / gear_replace below.
 			style.bg_color = Color(0.9, 0.8, 0.0, 0.25)
 			style.border_color = Color(0.9, 0.8, 0.0, 0.6)
+			style.set_border_width_all(2)
+		"gear_empty":
+			style.bg_color = Color(0.1, 0.8, 0.1, 0.25)
+			style.border_color = Color(0.1, 0.8, 0.1, 0.7)
+			style.set_border_width_all(2)
+		"gear_replace":
+			style.bg_color = Color(0.95, 0.75, 0.05, 0.25)
+			style.border_color = Color(0.95, 0.75, 0.05, 0.75)
 			style.set_border_width_all(2)
 		"heal_living":
 			style.bg_color = Color(0.1, 0.8, 0.1, 0.25)
@@ -938,7 +954,7 @@ func _update_simple_stats(card_instance: TCGCardInstance) -> void:
 		_simple_shd_bar.px_scale = _content_scale
 		_simple_shd_bar.set_scale_total(span)
 		_simple_shd_bar.set_values(card_instance.current_shield, shd_max,
-			card_instance.projected_shield() - card_instance.current_shield)
+		card_instance.projected_upkeep_shield - card_instance.current_shield)
 		_simple_shd_bar.set_preview(_preview_shield_loss)
 
 

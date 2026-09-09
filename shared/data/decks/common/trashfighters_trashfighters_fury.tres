@@ -1,8 +1,8 @@
-[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="DeckDefinition" format=3]
 
 [ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
 
 [resource]
 script = ExtResource("1_deckdef")
 deck_name = "COMMON - Trashfighters Fury"
-card_ids = Array[StringName]([&"tf_recycler_crow", &"tf_ranger_matt", &"tf_oak_witch_hannah", &"tf_stamina_potion", &"tf_stamina_potion", &"tf_stamina_potion", &"tf_rusty_axes", &"tf_rusty_axes", &"tf_scrap_shield", &"tf_scrap_shield", &"tf_rusted_knives", &"tf_special_noxmist", &"tf_special_noxmist", &"tf_special_noxmist", &"tf_special_rusted_chains", &"tf_special_rusted_chains", &"tf_special_rusted_chains", &"tf_special_horn_of_fury", &"tf_special_horn_of_fury", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_stamina_potion"])
+card_ids = Array[StringName]([&"tf_ranger_matt", &"tf_sliding_christian", &"tf_stamina_potion", &"tf_stamina_potion", &"tf_stamina_potion", &"tf_stamina_potion", &"tf_rusted_knives", &"tf_rusty_axes", &"tf_scrap_shield", &"tf_jagged_armor", &"tf_broken_sword", &"tf_rusty_axes", &"tf_special_noxmist", &"tf_special_noxmist", &"tf_special_horn_of_fury", &"tf_special_horn_of_fury", &"tf_special_horn_of_fury", &"tf_special_forest_stampede", &"tf_special_rusted_chains", &"tf_special_noxmist", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_scraphopper", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum"])

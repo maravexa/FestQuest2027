@@ -1083,8 +1083,8 @@ func _show_guild_select() -> void:
 		_restore_after_submenu()
 		return
 
-	# Quickplay (the only flow that reaches guild select) shows only Season 25.
-	var select_filter: Array = [Constants.Season.S25]
+	# Quickplay is the shipped-deck playtest surface: both authored seasons are selectable tabs.
+	var select_filter: Array = [Constants.Season.S25, Constants.Season.S26]
 
 	_guild_select_instance = gs_scene.instantiate()
 	# Set season_filter BEFORE add_child() so _build_ui() in _ready() uses the correct value.
@@ -1139,6 +1139,8 @@ func _start_battle(config: Dictionary) -> void:
 	var opponent_guild: Constants.GuildFaction = config["opponent_guild"]
 	var sf: Array = config.get("season_filter", _build_season_filter())
 	var opponent_profile_card_id: StringName = config.get("opponent_profile_card_id", &"")
+	var match_rules: TCGMatchRules = TCGMatchRules.from_dict(config.get("match_rules", {})) \
+		if config.has("match_rules") else TCGMatchRules.standard()
 	var board_theme: String = context.get("board_theme", "")
 	if board_theme.is_empty():
 		board_theme = "cyber" if Constants.Season.S27 in sf else "parchment"
@@ -1149,7 +1151,8 @@ func _start_battle(config: Dictionary) -> void:
 
 	_battle_instance.setup_match(
 		player_deck, opponent_deck, ai_personality, sf,
-		player_guild, opponent_guild, board_theme, opponent_profile_card_id
+		player_guild, opponent_guild, board_theme, opponent_profile_card_id,
+		false, 0, false, match_rules
 	)
 	_battle_instance.match_finished.connect(_on_battle_finished)
 

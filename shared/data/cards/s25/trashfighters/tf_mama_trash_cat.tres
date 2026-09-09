@@ -3,30 +3,30 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_f8ln2"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_7l3bp"]
 script = ExtResource("1_f8ln2")
 focal_point = Vector2(0.50260776, 0.44386244)
 zoom = 1.2
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_l01dl"]
 script = ExtResource("2_ability")
 ability_name = "Frenzy"
 speed_modifier = 1
-
-[sub_resource type="Resource" id="CardAbility_3"]
-script = ExtResource("2_ability")
-ability_name = "Feral Vengeance"
-description = "+1 SPD next turn per ally slain"
-keyword = &"FERAL_VENGEANCE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Scavenger"
 description = "Spend a turn to recycle graveyard gear"
 keyword = &"RECYCLE"
-shield_modifier = 1
+shield_modifier = 2
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Feral Vengeance"
+description = "+1 SPD next turn per ally slain"
+keyword = &"FERAL_VENGEANCE"
 
 [resource]
 script = ExtResource("1_carddef")
@@ -37,12 +37,12 @@ subclass = "Beast"
 faction = 2
 hp = 4
 attack = 2
-defense = 2
-keywords = Array[StringName]([&"FERAL_VENGEANCE", &"RECYCLE"])
-attack_ability = SubResource("CardAbility_1")
+defense = 0
+keywords = Array[StringName]([&"RECYCLE", &"FERAL_VENGEANCE"])
+attack_ability = SubResource("Resource_l01dl")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"tf_mama_trash_cat"
 art_focus = SubResource("Resource_7l3bp")
-original_csv_id = "71"
 model_scene = ExtResource("3_superhero_model")
+original_csv_id = "71"

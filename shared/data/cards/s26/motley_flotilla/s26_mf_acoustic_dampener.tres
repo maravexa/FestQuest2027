@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Acoustic Dampener"
-description = "RESIST: storm damage against the bearer is halved."
+description = "+50% STORM RESIST"
 keyword = &"RESIST"
 damage_modifier = 0
 shield_modifier = 0

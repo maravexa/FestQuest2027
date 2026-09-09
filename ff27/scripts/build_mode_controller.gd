@@ -3053,30 +3053,14 @@ func _open_structure_name_dialog() -> void:
 	if placements.is_empty():
 		_flash_message("Place objects first, then press M to save them as a structure")
 		return
-	var dialog: AcceptDialog = AcceptDialog.new()
-	dialog.title = "Save Structure"
-	dialog.ok_button_text = "Save"
-	dialog.unresizable = false
-	var vbox: VBoxContainer = VBoxContainer.new()
-	var label: Label = Label.new()
-	label.text = "Structure name:"
-	var edit: LineEdit = LineEdit.new()
-	edit.text = "My Structure"
-	edit.custom_minimum_size = Vector2(300, 0)
-	vbox.add_child(label)
-	vbox.add_child(edit)
-	dialog.add_child(vbox)
-	dialog.register_text_enter(edit)   # Enter in the field confirms
+	var dialog := StyledPromptDialog.new()
+	dialog.setup("Save Structure", "Structure name:", "SAVE", "Name", "My Structure")
 	add_child(dialog)
-	dialog.confirmed.connect(func() -> void: _save_structure_named(edit.text, placements))
-	# Free the dialog whenever it closes (Save, Esc or the window X), so nothing lingers.
-	dialog.visibility_changed.connect(func() -> void:
-		if not dialog.visible:
-			dialog.queue_free()
-	)
-	dialog.popup_centered(Vector2i(360, 150))
-	edit.grab_focus()
-	edit.select_all()
+	dialog.submitted.connect(func(name: String) -> void:
+		_save_structure_named(name, placements)
+		dialog.queue_free())
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup()
 
 
 ## Saves `placements` as a reusable BuildingDefinition named `structure_name` (→ BuildingLibrary), so the

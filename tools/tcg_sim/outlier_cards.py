@@ -35,14 +35,14 @@ import re
 import statistics
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DECK_GLOB = os.path.join(ROOT, "shared/data/decks/exotic/*.tres")
+DEFAULT_DECK_GLOB = os.path.join(ROOT, "shared/data/decks/exotic/*.tres")
 CARD_GLOB = os.path.join(ROOT, "shared/data/cards/s25/**/*.tres")
 
 
-def load_decks():
+def load_decks(deck_glob):
     """deck_name -> Counter(card_id -> copies), and deck_name -> guild."""
     decks, guilds = {}, {}
-    for path in sorted(glob.glob(DECK_GLOB)):
+    for path in sorted(glob.glob(deck_glob)):
         src = open(path).read()
         name = re.search(r'deck_name = "(.+?)"', src).group(1)
         ids = re.findall(r'&"([a-z0-9_]+)"', re.search(r"card_ids = .+", src).group(0))
@@ -121,6 +121,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("merged", nargs="?",
                     default=os.path.join(ROOT, "tools/tcg_sim/out/round19/merged_r19.json"))
+    ap.add_argument("--decks", default=DEFAULT_DECK_GLOB,
+                    help="deck resource glob matching the sweep (default: S25 Exotic)")
     ap.add_argument("--vs", help="second merged.json; report the CHANGE in swing between the two")
     ap.add_argument("--threshold", type=float, default=0.15,
                     help="matchup counts as an outlier past 50%%±threshold (default 0.15)")
@@ -132,7 +134,7 @@ def main():
                     help="drop cards with fewer than this many distinguishing matchups")
     args = ap.parse_args()
 
-    decks, guilds = load_decks()
+    decks, guilds = load_decks(args.decks)
     names = load_card_names()
     merged = json.load(open(args.merged))
     rows = matchup_rows(merged, decks)

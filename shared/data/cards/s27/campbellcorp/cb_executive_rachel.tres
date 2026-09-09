@@ -12,6 +12,7 @@ zoom = 1.25
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
+damage_modifier = 1
 ability_name = "Imperial Decree"
 description = "All allies gain +1 defense for the remainder of the turn"
 keyword = &"INSPIRE"
@@ -41,7 +42,7 @@ card_class = 0
 subclass = "Executive"
 faction = 13
 hp = 14
-attack = 4
+attack = 3
 keywords = Array[StringName]([&"INSPIRE", &"UNTARGETABLE_UNTIL_LAST"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")

@@ -237,6 +237,34 @@ func _probe_card_editor() -> void:
 	var clear_bg: StyleBoxFlat = editor._clear_button.get_theme_stylebox("normal") as StyleBoxFlat
 	_check(clear_bg != null and clear_bg.bg_color.r > clear_bg.bg_color.g * 1.5,
 		"Clear All keeps its destructive red")
+
+	# Loading a cached core Resource must create editor-owned ability copies. Before this gate, GEAR
+	# and SPECIAL abilities were assigned into the preview by reference; editing or merely loading the
+	# next card could therefore rewrite a previously loaded card for the rest of the session.
+	var source_gear: CardDefinition = CardDatabase.get_card(&"bc_flaming_knives")
+	var source_ability: CardAbility = source_gear.gear_ability
+	var source_name: String = source_ability.ability_name
+	editor.select_core_card(source_gear.id)
+	await get_tree().process_frame
+	_check(editor._preview_definition.gear_ability != source_ability,
+		"core-card abilities are detached from the CardDatabase resource")
+	editor._atk_data.ability_name_input.text = "EDITOR_ALIAS_SENTINEL"
+	await get_tree().process_frame
+	_check(source_ability.ability_name == source_name,
+		"editing the preview cannot mutate a previously loaded core card",
+		"source became '%s'" % source_ability.ability_name)
+
+	var adrenaline_cards: Array[StringName] = []
+	for card: CardDefinition in CardDatabase.get_all_cards():
+		# Include common misspellings too: the stale editor session that exposed the aliasing bug
+		# rewrote Scraphopper as "Adenaline", which an exact-name inventory silently missed.
+		if card.attack_ability != null \
+				and card.attack_ability.ability_name.to_lower().contains("drenaline"):
+			adrenaline_cards.append(card.id)
+	adrenaline_cards.sort()
+	_check(adrenaline_cards == [&"tf_beast_herder_arty", &"tf_scraphopper"],
+		"only Beast Herder Arty and Scraphopper carry authored Adrenaline attacks",
+		str(adrenaline_cards))
 	editor.queue_free()
 	await get_tree().process_frame
 

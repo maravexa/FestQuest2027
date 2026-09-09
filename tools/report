@@ -1,0 +1,10 @@
+#!/usr/bin/env sh
+# Repo-local report entry point.  Add report types here as they gain canonical locations.
+set -eu
+if [ "${1:-}" = "open" ] && [ "${2:-}" = "balance" ]; then
+  report_path="reports/deck-balance/latest/index.html"
+  [ -f "$report_path" ] || { echo "Missing $report_path; build it with tools/tcg_sim/build_balance_report.py first." >&2; exit 1; }
+  exec xdg-open "$report_path"
+fi
+echo "Usage: ./tools/report open balance" >&2
+exit 2

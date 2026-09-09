@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "Steal a piece of GEAR from either graveyard into your hand"
+description = "Steal GEAR until hand is full\nEither graveyard"
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0

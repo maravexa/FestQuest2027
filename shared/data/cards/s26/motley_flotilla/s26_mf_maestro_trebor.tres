@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Drop the Flame"
 description = "FIRE damage. BURN_ON_HIT: every hit applies 1 burn pip."
-damage_modifier = 3
+damage_modifier = 4
 attack_type = 1
 element = 0
 elemental_chance = 100
@@ -36,7 +36,7 @@ card_class = 0
 subclass = "Maestro"
 faction = 9
 hp = 7
-attack = 2
+attack = 1
 defense = 2
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")

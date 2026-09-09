@@ -10,7 +10,7 @@ script = ExtResource("1_4uccl")
 focal_point = Vector2(0.48456034, 0.3452084)
 zoom = 1.3
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_5ds6d"]
 script = ExtResource("2_ability")
 ability_name = "Split Kick"
 speed_modifier = 1
@@ -40,9 +40,8 @@ subclass = "Acrobat"
 faction = 3
 hp = 7
 attack = 3
-defense = 2
-keywords = Array[StringName]([&"AUTO_BRACE", &"TAUNT_ON_HIT"])
-attack_ability = SubResource("CardAbility_1")
+keywords = Array[StringName]([&"TAUNT_ON_HIT", &"AUTO_BRACE"])
+attack_ability = SubResource("Resource_5ds6d")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"bc_harlequin_jo"

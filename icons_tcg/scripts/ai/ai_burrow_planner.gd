@@ -39,9 +39,9 @@ const EXPENDABLE_MARGIN: float = 0.9
 ## Surfacing to SCREEN — the defensive half of the decision (see should_surface_to_screen).
 ##
 ## Untargetability protects the creature; it does not protect the side. A board where every body is
-## burrowed presents the enemy with no legal creature targets at all, so the front-row-first rule
-## sends every enemy swing straight at the face. Below a health fraction this bad, a burrowed body is
-## worth more standing in the way than it is worth alive.
+## burrowed presents the enemy with no legal creature targets at all, so every enemy swing can reach
+## the face. Below a health fraction this bad, a burrowed body is worth more standing in the way than
+## it is worth alive.
 const SCREEN_HP_FRACTION: float = 0.45
 ## …or, regardless of fraction, once the face would not survive this many more turns of the incoming
 ## board. Two, so the AI stands up on the turn BEFORE lethal rather than the turn of it.
@@ -60,13 +60,9 @@ static func is_burrowed(creature: TCGCardInstance) -> bool:
 
 ## True when switching to ATTACK stance would actually lift this creature's UNTARGETABLE.
 ##
-## MIRRORS TCGCardInstance._stance_slots_grant EXACTLY, and must keep doing so. That resolver's rule
-## is: if the ATTACK or DEFENSE slot claims a keyword, the STANCE decides and the top-level
-## `keywords` array is not consulted at all; only when neither slot claims it do the passive slot and
-## the printed array answer, and both of those are stance-blind.
-##
-## So UNTARGETABLE is releasable in exactly one shape — claimed by the defense slot and not by the attack
-## slot. Everything else is either always-on (nothing to shed) or unaffected by standing up.
+## Uses TCGCardInstance's explicit-stance printed query rather than reimplementing the slot rules.
+## That includes the one gear exception: Shadow Cloak's UNTARGETABLE is active for its wearer in
+## DEFENSE and inactive in ATTACK, just like Scraphopper's printed Burrow.
 ##
 ## The earlier version of this function tested the printed `keywords` array FIRST and bailed out if
 ## UNTARGETABLE appeared there. That reads as a reasonable safety check and is wrong, because the engine
@@ -78,13 +74,10 @@ static func is_burrowed(creature: TCGCardInstance) -> bool:
 ## nothing. That is the whole of the 30-point Trashfighters Fury collapse in the r061 sweep — one
 ## keyword added to a printed list, and a planner that read the list before the slots.
 static func can_release_burrow(creature: TCGCardInstance) -> bool:
-	var def: CardDefinition = creature.definition
-	if def == null:
+	if creature == null or creature.definition == null:
 		return false
-	# Active in ATTACK stance too, so surfacing sheds nothing — never ask it to.
-	if def.attack_ability != null and def.attack_ability.keyword == &"UNTARGETABLE":
-		return false
-	return def.defense_ability != null and def.defense_ability.keyword == &"UNTARGETABLE"
+	return creature.has_printed_keyword_in_stance(&"UNTARGETABLE", Constants.Stance.DEFENSE) \
+		and not creature.has_printed_keyword_in_stance(&"UNTARGETABLE", Constants.Stance.ATTACK)
 
 # ---------------------------------------------------------------------------
 # Surfacing
@@ -126,6 +119,11 @@ static func should_surface(
 	var swings: int = maxi(1, surfaced_speed(attacker))
 
 	if targets.is_empty():
+		# Protected targets can leave this list empty without exposing the identity. Do not surface
+		# for a face swing the authoritative resolver will refuse. A spawning back-row Icon is not a
+		# blocker, so it still earns the free-face bonus.
+		if board_state.has_face_blocker(not attacker.controller_is_player):
+			return false
 		# Undefended player: surfacing converts a stall body into face damage.
 		score += FREE_FACE_BONUS
 	else:
@@ -158,16 +156,8 @@ static func should_surface(
 		return false
 	return (rng.randf() if rng != null else randf()) < SURFACE_MAYBE_CHANCE
 
-## True when this burrowed creature should stand up purely to BE HIT — a meat shield in front of the
-## face and the Icons behind it.
-##
-## The mechanic this exists to answer: UNTARGETABLE makes a creature untargetable, and the front-row-first
-## targeting rule sends an attacker at the face only when it has NO legal creature target. A side
-## whose whole board is underground has therefore made itself an empty board as far as the enemy is
-## concerned — it takes the full incoming swing total to the face every turn while its creatures
-## watch, untouched and untouchable. That is a losing use of untargetability, and it is exactly the
-## behaviour reported from live play: a full row of Scraphoppers hiding while the player is chipped
-## out from under them.
+## True when this burrowed creature should stand up purely to BE HIT. Protected creatures do not
+## block the face, so this is the shared emergency-screen rule for every stance-gated UNTARGETABLE.
 ##
 ## Two triggers, either sufficient:
 ##   • the face is already below SCREEN_HP_FRACTION of its maximum;
@@ -257,7 +247,7 @@ static func should_reburrow(
 	# asleep, so there is little to hide from next turn anyway.
 	var targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, attacker.controller_is_player)
 	if targets.is_empty():
-		return false
+		return board_state.has_face_blocker(not attacker.controller_is_player)
 	# The creature is already in ATTACK stance here, so effective attack needs no adjustment.
 	var damage: int = attacker.get_effective_attack()
 	for target: TCGCardInstance in targets:

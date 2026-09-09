@@ -146,7 +146,7 @@ func _audit_ability(def: CardDefinition, slot: String, ab: CardAbility, core: GD
 
 	# --- ELEM_MISMATCH -------------------------------------------------------------------------
 	# Only claims the `element` field actually answers are checked: "<ELEM> DMG/damage" and
-	# "deals <ELEM>". A passive that merely uses the WORD (Soul Reaper's "Heal half of max HP",
+	# "deals <ELEM>". A passive that merely uses the WORD (Soul Reaper's "+3 HP per kill",
 	# High Heat's hard-coded fire) is not making a claim about this ability's element, and flagging
 	# those buried the real hits in noise.
 	var named: Array[int] = _elements_named_in(upper)
@@ -199,10 +199,6 @@ func _audit_ability(def: CardDefinition, slot: String, ab: CardAbility, core: GD
 		if int(core.ElementType.PHYSICAL) in wards:
 			_flag(def, slot, "WIDER_THAN_TEXT",
 				"a PHYSICAL resist also covers EVERY melee and ranged attack whatever its element (DamagePipeline.resist_covers) — the text reads as element-only")
-	if ab.keyword == &"RESIST_MELEE" and upper.find("RANGED") < 0:
-		_flag(def, slot, "WIDER_THAN_TEXT",
-			"RESIST_MELEE halves RANGED attacks as well as melee ones — the text mentions only melee")
-
 	# --- PCT_MISMATCH: a percentage in the text vs the keyword's resolved parameter ------------
 	_check_percent(def, slot, ab, upper)
 
@@ -221,7 +217,8 @@ func _audit_ability(def: CardDefinition, slot: String, ab: CardAbility, core: GD
 		or upper.find("EVERY") >= 0 or upper.find("/TURN") >= 0 or upper.find("ALLIES") >= 0 \
 		or upper.find("ALLY") >= 0 or upper.find("FRIENDLY") >= 0 or upper.find("TO ICONS") >= 0 \
 		or upper.find("WITH ") >= 0 or upper.find("WHILE ") >= 0 or upper.find("WHENEVER") >= 0 \
-		or upper.find("ON PLAY") >= 0 or upper.find("ON KILL") >= 0
+		or upper.find("ON PLAY") >= 0 or upper.find("ON KILL") >= 0 \
+		or ab.keyword in [&"MAX_HEAL", &"OVERHEAL_PER_TURN", &"OVERHEAL_PER_UNSPENT_TURN"]
 	if not is_rate_or_broadcast:
 		_check_stat(def, slot, ab, upper, "SHD", ab.shield_modifier)
 		_check_stat(def, slot, ab, upper, "DEF", ab.shield_modifier)
@@ -246,7 +243,8 @@ func _check_percent(def: CardDefinition, slot: String, ab: CardAbility, upper: S
 	var actual: int = -1
 	var label: String = ""
 	match ab.keyword:
-		&"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"RESIST_SPELL":
+		&"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"RESIST_RANGED", &"RESIST_BEAST", \
+			&"RESIST_UNDEAD", &"RESIST_SPELL":
 			actual = ab.get_resist_pct()
 			label = "resist"
 		&"DODGE":

@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Chromaphore Wake"
 description = "FIRE damage. BURN_ON_HIT: every hit applies 1 burn pip."
-damage_modifier = 2
+damage_modifier = 3
 element = 0
 elemental_chance = 100
 
@@ -37,7 +37,7 @@ subclass = "Acrobat"
 faction = 9
 living_type = 1
 hp = 5
-attack = 2
+attack = 1
 defense = 2
 keywords = Array[StringName]([&"AUTO_BRACE"])
 attack_ability = SubResource("CardAbility_1")

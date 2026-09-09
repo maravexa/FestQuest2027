@@ -31,8 +31,8 @@ extends Resource
 ## Elements this ability resists, used to NARROW a resist keyword's default element set. Today only
 ## ANTIDOTE reads it: left empty the keyword resists its default trio (Constants.ANTIDOTE_ELEMENTS —
 ## Fire / Poison / Frost); listing elements here restricts it to exactly those (the Mages Guild
-## alchemists list POISON only). Resolved through TCGCardInstance.get_antidote_elements(), which both
-## the damage reduction and the stack immunity read, so the two can never disagree.
+## alchemists list POISON only). ANTIDOTE always grants Poison-damage immunity; this list scopes its
+## other damage resistances and the covered stack immunities.
 @export var elemental_resistances: Array[Constants.ElementType] = []
 
 @export_group("VFX")
@@ -45,8 +45,11 @@ extends Resource
 
 @export_group("Keyword Parameter")
 ## The keyword's single numeric argument — a whole-number percentage 0-100 for the chance / resist
-## keywords (DODGE, STUN, PARRY, RESIST, RESIST_ALL, RESIST_MELEE, RESIST_SPELL, POISON_BLADES) and a
-## COUNT for the rest (CLEANSE tokens, REGENERATE / REGENERATE HP, STUN_MELEE turns, OVERHEAL_PER_UNSPENT_TURN overheal).
+## keywords (DODGE, STUN, PARRY, RESIST, RESIST_ALL, RESIST_MELEE, RESIST_RANGED,
+## RESIST_SPELL, RESIST_UNDEAD, POISON_BLADES,
+## SANGUINE_BLADES, SHIELD_BREAK) and a
+## COUNT for the rest (CLEANSE tokens, REGENERATE HP, HEAL_ON_KILL HP, STUN_MELEE turns,
+## OVERHEAL_PER_UNSPENT_TURN overheal).
 ## -1 means "unset", which every accessor below resolves to that keyword's own default. Read it
 ## through the accessors, never inline, so the unit lives in exactly one place.
 ##
@@ -73,8 +76,8 @@ func get_resist_pct() -> int:
 	return maxi(keyword_value, 0)
 
 ## The keyword parameter as a percentage for a keyword with NO legacy float field of its own —
-## `fallback` is what an unset keyword_value means for that keyword. Used by POISON_BLADES, whose
-## carriers were all authored before the parameter existed and must keep reading as 100%.
+## `fallback` is what an unset keyword_value means for that keyword. Used by the on-hit blade
+## keywords, whose older carriers were authored before the parameter existed and read as 100%.
 func get_keyword_pct(fallback: int) -> int:
 	return keyword_value if keyword_value >= 0 else fallback
 

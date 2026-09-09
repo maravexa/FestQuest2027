@@ -93,9 +93,13 @@ var build_snapshot_callable: Callable = Callable()
 #     "inst": int, "card_id": String, "hp": int, "max_hp": int, "atk": int, "shield": int,
 #     "speed": int, "stance": int, "state": int(Constants.CreatureState),
 #     "can_act": bool, "can_surface": bool,
+#     "stunned": bool, "stun_turns": int, "stun_source": String, "stun_source_kind": String,
+#     "frozen": bool, "frozen_source": String, "frozen_source_kind": String,
 #     "elements": { element_int: stacks, ... },
 #     "gear": [ card_id, ... ],   # all FIVE slots; the viewer re-slots them by subclass
 #     "potion_turns": int,        # rounds left on the equipped potion, 0 when none
+#     "feast_heal": int, "feast_turns": int, "feast_source": String,
+#                                 # recurring Feast of Champions owner-upkeep pulse
 #   }
 #   Built by TCGCardInstance.to_net_view() and consumed by from_net_view() — keep all three in
 #   sync. Unknown/missing keys default on the viewer, so adding a field is backward compatible
@@ -105,7 +109,9 @@ var build_snapshot_callable: Callable = Callable()
 #
 #   { "type": "spawn",   "hand_index": int, "slot": int }
 #   { "type": "equip",   "hand_index": int, "target_inst": int }
-#   { "type": "special", "hand_index": int, "target_inst": int (or -1 for untargeted) }
+#   { "type": "special", "hand_index": int, "target_inst": int (or -1 for untargeted),
+#     "grave_rob_insts": [int, ...] (optional Grave Robbing picks) }
+#   { "type": "draw" }  # spend the configured SP price to draw the configured card count
 #   { "type": "end_play" }
 #   { "type": "stance",  "attacker_inst": int, "stance": int }  # live planning-stance flip (pre-attack)
 #   { "type": "attack",  "attacker_inst": int, "stance": int, "target_inst": int }

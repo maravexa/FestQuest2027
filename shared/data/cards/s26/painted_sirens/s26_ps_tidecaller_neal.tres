@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Deep Pull"
 description = "SANGUINE damage from the water below the light."
-damage_modifier = 2
+damage_modifier = 3
 attack_type = 1
 element = 7
 
@@ -23,7 +23,7 @@ element = 7
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Salt Scale"
-description = "RESIST: takes 50% reduced MAGIC damage. +1 Shield in DEF."
+description = "+1 SHD. +50% MAGIC RESIST"
 keyword = &"RESIST"
 shield_modifier = 1
 element = 4
@@ -39,7 +39,7 @@ card_class = 0
 subclass = "Tidecaller"
 faction = 8
 hp = 2
-attack = 2
+attack = 1
 speed = 2
 keywords = Array[StringName]([&"HASTE", &"RESIST"])
 attack_ability = SubResource("CardAbility_1")

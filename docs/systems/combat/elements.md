@@ -27,7 +27,7 @@ of them.
 |---------|-------------|------------|-------|
 | **Fire** | `stacks` damage per upkeep, plain — the shield absorbs it like anything else. AND each stack **blocks one HP of HEALING** for the turn (`TCGCardInstance.heal_suppression_remaining`) — flame is the element that eats health, and it says so by stopping the health coming back. a FIRE RESIST halves the tick (floored) | Damage over time + heal denial | -1/turn |
 | **Poison** | `stacks` TRUE damage per upkeep (a full point per stack), bypasses shields. UNDEAD immune; ROTBORN heals for the same amount instead | Damage over time | -1/turn |
-| **Frost** | −1 effective SPEED per stack (passive, in `get_effective_speed`, exactly like Hex/Shred). A creature frosted to 0 speed is flagged frozen and skips combat | Passive debuff | -1/turn |
+| **Frost** | −1 effective SPEED per stack (passive, in `get_effective_speed`, exactly like Hex/Shred). At upkeep, 1 pip has a 50% chance to freeze for the upcoming turn; 2+ pips freeze unconditionally | Passive debuff + one-turn freeze | -1/turn |
 | **Storm** | `stacks` damage per upkeep, plain — absorbed by the shield like anything else. AND each stack **blocks one point of shield RECHARGE** at the next upkeep (`TCGCardInstance.projected_shield`) — storm is the element that eats shields, and it says so by stopping the shield coming back | Damage over time + regen denial | -1/turn |
 | **Sanguine** | −1 max HP per upkeep while stacked, permanently. **Deliberately NOT scaled** with the stack: this is permanent max-HP loss with no way back, so a 5-stack draining 5/turn would delete a creature rather than bleed it. The count stays a countdown here | Permanent drain over time | -1/turn |
 | **Hex** | Each stack reduces effective damage by 1 | Passive debuff | -1/turn |
@@ -91,7 +91,7 @@ a sweep can tell you a guild moved three points but not whether five burn pips d
 
 | Element | Effect |
 |---------|--------|
-| **Physical** | Default melee. 10% on-hit stun when shields depleted. UNDEAD resist 50%. |
+| **Physical** | Flat damage with no stacks or innate proc. UNDEAD resist 50%. |
 | **Magic** | Universal damage, no bonus effects. NOT resisted by undead. |
 | **Heal** | Heals living creatures. Deals ceil(value × 1.5) TRUE damage to undead. |
 
@@ -170,12 +170,13 @@ cards make; neither half was printed on any card):
 |---|---|---|
 | `RESIST` @ element E | damage whose **element** is E — and nothing else | Novice Ward (MAGIC), Elemental Attunement (FROST/FIRE/STORM) |
 | `RESIST_SPELL` | the **SPELL attack type**, any element | Greater Ward (Arch Mage Mara) |
+| `RESIST_RANGED` | the **RANGED attack type**, any element | Take Cover (Huntress), Grill Lid (Griller Apprentice) |
+| `RESIST_UNDEAD` | attacks from an **Undead creature source**, any element | Sun Guard / Sun Ward (Vampire Hunter / Slayer) |
 | `RESIST_ALL` | **everything** | Arcane Barrier (both Mishas), Rainbow Corset, The Deep |
 
 The **one** surviving widening is `PHYSICAL`: a physical resist still also covers every MELEE/RANGED
-blow whatever element it carries. That is the same shape of over-reach the MAGIC arm had, kept
-deliberately — it is what `RESIST_MELEE`'s ranged coverage is balanced against. `RESIST_MELEE` covers
-melee **and** ranged of any element. Coverage lives in one function, `DamagePipeline.resist_covers()`.
+blow whatever element it carries. `RESIST_MELEE` is narrower and covers only melee attacks of any
+element. Coverage lives in one function, `DamagePipeline.resist_covers()`.
 
 A creature may carry more than one `RESIST` (the Novice Mages ward MAGIC on their defense ability and
 their own element on their passive); `defense_modifiers` applies the **first that covers** the hit,
@@ -190,8 +191,8 @@ since 0.6.1 — a resist printed on the defense ability is live only while brace
   poison-element hit heals by the attack's effective damage; poison stacks DO accrue and heal
   the holder +1 HP per tick (stacks decay normally). Overrides the undead immunity, so an undead
   ROTBORN heals rather than ignoring poison.
-- ANTIDOTE + Fire/Poison/Frost: 50% damage reduction AND no stacks (enforced in `apply_element_stack`, so every source — procs, BURN_ON_HIT, POISON_BLADES, PIP_MELEE, SPLASH, specials — is blocked). Storm/Hex/Shred/Sanguine are unaffected.
-  - **Per-card scoping.** Fire/Poison/Frost is the *default* set (`Constants.ANTIDOTE_ELEMENTS`). A card may NARROW it by listing the elements on its ANTIDOTE ability's `elemental_resistances` — e.g. the Mages Guild alchemists (`mg_alchemist_alicia`, `mg_alchemist_cadence`) resist **Poison only**. `TCGCardInstance.get_antidote_elements()` / `resists_element_via_antidote()` own the scope and are read by BOTH the damage reduction (`DamagePipeline.defense_modifiers`) and the stack immunity, so the two can never disagree. Never test `has_keyword(&"ANTIDOTE")` against `ANTIDOTE_ELEMENTS` inline.
+- ANTIDOTE grants full immunity to Poison damage. It also blocks the stacks of every element it covers (enforced in `apply_element_stack`, so every source — procs, BURN_ON_HIT, POISON_BLADES, PIP_MELEE, SPLASH, specials — is blocked); covered non-Poison damage is reduced by 50%.
+  - **Per-card scoping.** Fire/Poison/Frost is the default covered set (`Constants.ANTIDOTE_ELEMENTS`). A card may narrow that set through `elemental_resistances`; the Mages Guild alchemists (`mg_alchemist_alicia`, `mg_alchemist_cadence`) list Poison only, so their Antidote is Poison damage-and-pip immunity without Fire/Frost resistance. Poison damage immunity itself is inherent to a live ANTIDOTE keyword.
 
 ## Interaction with Keywords
 
@@ -319,9 +320,11 @@ Implementation: `TCGBoardState.dispel_creature()` does the gear-to-graveyard hal
 > sides for the AI, flipping the sign of every term by whose board it is; without it the generic
 > threat ranking would always pick the biggest enemy, i.e. always the worse half of the card.
 
-## Physical Stun Check
+## Physical and Magic are stateless
 
-When a physical attack depletes the target's remaining shields (shields go to 0 from this hit): 10% chance to stun for 1 turn. Higher for heavy hitters (exact formula TBD).
+Physical and Magic attacks deal their resolved damage and do not intrinsically add pips, stun, or
+trigger another elemental effect. A card can still author an explicit on-hit keyword such as
+`STUN`, `POISON_BLADES`, or `SANGUINE_BLADES`; that rider belongs to the card, not to Physical.
 
 ## Stun is a SUB-TURN TAX, not a lock
 
@@ -342,19 +345,18 @@ worth *more* the faster the target was, the exact opposite of what a speed guild
 `docs/GUILD_IDENTITY.md` §3a). `is_stunned` is now a display signal only; `combat_turns_remaining` is
 the gate for a stun.
 
-**`is_frozen` is NOT** — it is a hard gate in `_is_combat_ready()`, and the reason is the upkeep
-ordering. The flag is raised in step 5 below, and step 6 then decays a frost pip off the very
-creatures it was raised on. One pip is exactly what locks a 1-speed body, so leaving the freeze to
-the sub-turn count meant `prepare_for_combat()` re-derived a speed of 1 and the creature swung a full
-turn with FROZEN painted across it. Freeze is not a partial tax like a stun: it is only ever set when
-frost has taken *all* of a creature's speed, so the flag means "cannot act" and the count is not
-allowed to contradict it. Guarded by `godot --headless tools/verify_freeze_lock.tscn`.
+**`is_frozen` is NOT** — it is a hard gate in `_is_combat_ready()`. At upkeep, one Frost pip has a
+50% chance to set that flag for the upcoming turn and two or more pips set it unconditionally. The
+pip then decays before combat; retaining the flag is what makes a successful one-pip roll actually
+cost the turn after the speed penalty itself has disappeared. A deep stack therefore holds a
+creature frozen while it remains at 2+, then gets one final 50% roll at 1 pip. Guarded by
+`godot --headless tools/verify_freeze_lock.tscn`.
 
 Consequences worth knowing when authoring:
 
 - **Every stun carries turns.** `apply_stun()` defaults to `turns = 1` — a zero-turn stun would be a
-  no-op under this model. The STUN keyword proc, the physical stun chance and STUN_MELEE are all
-  1-turn stuns; stun specials author 1–3.
+  no-op under this model. The STUN keyword proc and STUN_MELEE are 1-turn stuns; stun specials
+  author 1–3.
 - **A stun landing mid-turn bites immediately.** `apply_stun()` also deducts from
   `combat_turns_remaining`, because the count for the current turn was committed before the stun
   existed. It cannot double-dip: on any other turn `prepare_for_combat()` re-derives the count from
@@ -401,9 +403,9 @@ the same round. The `-1/turn` decay column therefore means "-1 per round" in pra
 2. Poison procs (1 true damage while stacked; UNDEAD immune & stacks cleared, ROTBORN heals +1)
 3. Sanguine procs (1 max HP drained while stacked)
 4. Storm procs (1 damage while stacked; 50% true damage / 50% normal damage absorbed by shields)
-5. Hex, Shred, and Frost: passive, no proc — they reduce effective attack / shield / speed in the
-   `get_effective_*` getters. (Frost additionally flags a creature frozen on the turn its speed hits
-   0 — and that flag, not the sub-turn count, is what stops it acting. See the note above.)
+5. Hex, Shred, and Frost reduce effective attack / shield / speed in the `get_effective_*` getters.
+   Frost also makes its one-turn freeze roll here: 50% at 1 pip, guaranteed at 2+ pips. That flag,
+   not the post-decay sub-turn count, is what enforces the freeze. See the note above.
 6. All stacks decay by 1
 7. Remove dead creatures
 8. ACROBAT/AUTO_BRACE: auto-switch to defense stance

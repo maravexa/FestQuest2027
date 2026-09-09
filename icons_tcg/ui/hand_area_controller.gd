@@ -25,6 +25,8 @@ signal hand_card_hover_exited()
 signal hand_rebuilt()
 ## The END button, in either mode. The host runs the actual end-of-phase flow.
 signal end_phase_pressed()
+## The card-shaped DRAW control beside the SP/HIDE plate.
+signal paid_draw_pressed()
 ## Drop to the half-height peek (SP box top half).
 signal peek_requested()
 ## Collapse to the bar (SP box bottom half).
@@ -68,6 +70,9 @@ var _sp_caption_label: Label = null
 var _peek_button: Button = null
 var _collapse_button: Button = null
 var _end_button: Button = null
+var _draw_card: PanelContainer = null
+var _draw_button: Button = null
+var _draw_cost_label: Label = null
 
 ## COLLAPSED subtree.
 var _collapsed_root: HBoxContainer = null
@@ -133,6 +138,7 @@ func _build_expanded(parent: Control) -> void:
 	parent.add_child(_expanded_root)
 
 	_expanded_root.add_child(_build_sp_box())
+	_expanded_root.add_child(_build_draw_card())
 
 	_hand_container = HBoxContainer.new()
 	_hand_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -143,6 +149,55 @@ func _build_expanded(parent: Control) -> void:
 	_expanded_root.add_child(_hand_container)
 
 	_expanded_root.add_child(_build_end_box())
+
+
+## Neutral card-shaped paid-draw action. It occupies the first card slot immediately beside the
+## SP/HIDE plate, uses no art or card detail, and disappears with the expanded hand panel.
+func _build_draw_card() -> Control:
+	_draw_card = PanelContainer.new()
+	_draw_card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_draw_card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.18, 0.18, 0.21, 0.96)
+	style.border_color = Color(0.48, 0.48, 0.54)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(3)
+	style.set_content_margin_all(2)
+	_draw_card.add_theme_stylebox_override("panel", style)
+
+	_draw_button = _flat_button()
+	_draw_button.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_draw_button.disabled = true
+	_draw_button.tooltip_text = "Spend SP to draw another card"
+	_draw_button.pressed.connect(func() -> void: paid_draw_pressed.emit())
+	_draw_card.add_child(_draw_button)
+
+	var title := Label.new()
+	title.set_anchors_preset(Control.PRESET_FULL_RECT)
+	title.text = "DRAW"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", UITouch.font_px(24))
+	title.add_theme_color_override("font_color", Color(0.88, 0.88, 0.91))
+	title.add_theme_color_override("font_outline_color", Color.BLACK)
+	title.add_theme_constant_override("outline_size", 4)
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_draw_button.add_child(title)
+
+	_draw_cost_label = Label.new()
+	_draw_cost_label.anchor_left = 0.45
+	_draw_cost_label.anchor_top = 0.78
+	_draw_cost_label.anchor_right = 0.94
+	_draw_cost_label.anchor_bottom = 0.96
+	_draw_cost_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_draw_cost_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_draw_cost_label.add_theme_font_size_override("font_size", UITouch.font_px(18))
+	_draw_cost_label.add_theme_color_override("font_color", SP_COLOR)
+	_draw_cost_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_draw_cost_label.add_theme_constant_override("outline_size", 3)
+	_draw_cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_draw_button.add_child(_draw_cost_label)
+	return _draw_card
 
 
 ## The far-left spawn-point box: a bordered plate split into two pressable halves.
@@ -388,8 +443,17 @@ func set_spawn_points(spawn_points: int) -> void:
 		_bar_sp_label.add_theme_color_override("font_color", tint)
 
 
-func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhase, spawn_points: int) -> void:
+func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhase, spawn_points: int,
+		paid_draw_visible: bool = false, paid_draw_enabled: bool = false,
+		paid_draw_cost: int = 0, card_costs: PackedInt32Array = PackedInt32Array()) -> void:
 	set_spawn_points(spawn_points)
+	if _draw_card != null:
+		_draw_card.visible = paid_draw_visible
+		_draw_card.modulate = Color.WHITE if paid_draw_enabled else Color(0.55, 0.55, 0.58, 0.85)
+	if _draw_button != null:
+		_draw_button.disabled = not paid_draw_enabled
+	if _draw_cost_label != null:
+		_draw_cost_label.text = "%d SP" % paid_draw_cost
 	_rebuild_ticket += 1
 	var ticket: int = _rebuild_ticket
 	# Clear existing hand cards — remove_child first so the container is empty
@@ -400,7 +464,7 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 	_hand_cards.clear()
 	_selected_index = -1
 
-	if hand.is_empty():
+	if hand.is_empty() and not paid_draw_visible:
 		hand_rebuilt.emit()
 		return
 
@@ -447,15 +511,20 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 	var panel_width: float = size.x
 	if panel_width <= 0.0:
 		panel_width = get_viewport_rect().size.x
-	var strip_width: float = panel_width - 2.0 * SIDE_BOX_WIDTH - 2.0 * ROOT_SEPARATION
+	var visual_count: int = hand.size() + (1 if paid_draw_visible else 0)
+	var root_gaps: int = 3 if paid_draw_visible else 2
+	var strip_width: float = panel_width - 2.0 * SIDE_BOX_WIDTH \
+		- float(root_gaps) * ROOT_SEPARATION
 	# FLOORED, not just clamped: a Control's minimum size is reported as an integer, so a fractional
 	# tile width is rounded UP once per card. Seven cards at x.7 px each are 7px wider than the strip
 	# they were measured against, which is enough to put the END box back over the edge.
 	var per_card: float = floorf(
-		(strip_width - CARD_SEPARATION * float(hand.size() - 1)) / float(hand.size()))
+		(strip_width - CARD_SEPARATION * float(maxi(hand.size() - 1, 0))) / float(visual_count))
 	if per_card > 0.0 and per_card < card_width:
 		card_width = per_card
 		card_height = card_width / CARD_ASPECT_RATIO
+	if _draw_card != null and paid_draw_visible:
+		_draw_card.custom_minimum_size = Vector2(card_width, card_height)
 
 	for i: int in range(hand.size()):
 		var card: TCGCardInstance = hand[i]
@@ -465,7 +534,8 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 		hand_card.custom_minimum_size = Vector2(card_width, card_height)
 		hand_card.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		hand_card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		hand_card.setup(card, i)
+		var display_cost: int = card_costs[i] if i < card_costs.size() else card.get_spawn_cost()
+		hand_card.setup(card, i, display_cost)
 		hand_card.hand_card_clicked.connect(_on_card_clicked)
 		hand_card.hand_card_right_clicked.connect(_on_card_right_clicked)
 		hand_card.hand_card_hovered.connect(_on_card_hovered)
@@ -474,7 +544,7 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 		# Dim logic. PLAY is the only phase a card is ever playable in — COMBAT no longer exists as
 		# a separate phase, so anything that is not PLAY dims wholesale.
 		var should_dim: bool = current_phase != Constants.TurnPhase.PLAY
-		if not should_dim and card.get_spawn_cost() > spawn_points:
+		if not should_dim and display_cost > spawn_points:
 			# Gear and Specials spend from the same pool as bodies, so the unaffordable dim applies
 			# to every class rather than only to creatures.
 			should_dim = true

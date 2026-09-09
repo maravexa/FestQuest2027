@@ -277,7 +277,7 @@ const LEVELS: Array[Dictionary] = [
 				"id": "t2_frost",
 				"when": {"type": "element_applied", "element": Constants.ElementType.FROST},
 				"title": "CHILLED",
-				"body": "A FROST stack just landed. Chilled creatures lose [b]-1 SPD[/b] per frost pip — fewer attacks each turn.\nAt [b]0 SPD[/b] the creature FREEZES solid and cannot act at all.\nBlizzard deals 2 {SPELL} spell damage to your whole board and chills everyone twice.",
+				"body": "A FROST stack just landed. Chilled creatures lose [b]-1 SPD[/b] per frost pip — fewer attacks each turn.\nAt upkeep, [b]1 frost pip has a 50% chance to FREEZE[/b] the creature for that turn; [b]2 or more pips always freeze[/b].\nBlizzard deals 2 {SPELL} spell damage to your whole board and chills everyone twice.",
 				"demo": {
 					"caption": "Frost slows, then freezes.",
 					"enemy": [{"slot": 2, "card": &"mg_frost_elemental"}],
@@ -468,7 +468,7 @@ const LEVELS: Array[Dictionary] = [
 				"id": "t3_momentum",
 				"when": {"type": "momentum"},
 				"title": "MOMENTUM",
-				"body": "A kill just [b]rolled over[/b]: when a MOMENTUM creature destroys its target, the overkill damage slides into the next creature in the row — one swing, a whole line.\nThe Sliders feed it deliberately: Aura Farm grows their HP every turn, and Power Slide swings harder the bigger they are. Every +HP special makes the next slide bloodier.",
+				"body": "A kill just [b]rolled over[/b]: when a MOMENTUM creature destroys its target, the overkill damage slides into the next creature in the row — one swing, a whole line.\nThe Sliders feed it deliberately: Aura Farm grows their HP by 2 when they start a turn in DEF stance, and Power Slide swings harder the bigger they are. Every +HP special makes the next slide bloodier.",
 				"demo": {
 					"caption": "Overkill damage slides into the neighbour.",
 					"enemy": [{"slot": 2, "card": &"tf_sliding_christian", "stance": Constants.Stance.ATTACK, "hp": 9}],
@@ -719,7 +719,7 @@ const LEVELS: Array[Dictionary] = [
 				"id": "t5_assassinate",
 				"when": {"type": "special_played", "cards": [&"sl_special_assassinate"]},
 				"title": "ASSASSINATE",
-				"body": "Assassinate deals [b]6 TRUE damage[/b] — it ignores shields entirely and hits HP directly.\nNo brace, no armour, no PARRY answers it. Only staying out of reach — or spending the assassins first — keeps your best creature alive.",
+				"body": "Assassinate deals [b]7 TRUE damage[/b] — it ignores shields entirely and hits HP directly.\nNo brace, no armour, no PARRY answers it. Only staying out of reach — or spending the assassins first — keeps your best creature alive.",
 				"demo": {
 					"caption": "True damage does not knock — it walks straight in.",
 					"enemy": [{"slot": 2, "card": &"sl_shadow_assassin"}],

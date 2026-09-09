@@ -9,24 +9,25 @@
 script = ExtResource("1_ujhaj")
 focal_point = Vector2(0.40592518, 0.72434926)
 
-[sub_resource type="Resource" id="Resource_4cecb"]
+[sub_resource type="Resource" id="Resource_vmg84"]
 script = ExtResource("2_ability")
+damage_modifier = 1
 ability_name = "Power Slide"
-description = "+DMG equal to half current HP. MOMENTUM."
+description = "+DMG equal to half current HP"
 keyword = &"ATTACK_PLUS_HALF_HP"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Cannonball"
-description = "MOMENTUM"
-keyword = &"MOMENTUM"
-shield_modifier = 2
+ability_name = "Aura Farm"
+description = "+2 HP at the start of the turn while in DEF stance"
+keyword = &"OVERHEAL_PER_TURN"
+keyword_value = 2
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Aura Farm"
-description = "+1 max HP per turn"
-keyword = &"OVERHEAL_PER_TURN"
+ability_name = "Momentum"
+description = "Overkill damage passes through to the next creature"
+keyword = &"MOMENTUM"
 
 [resource]
 script = ExtResource("1_carddef")
@@ -37,10 +38,10 @@ card_class = 0
 subclass = "Slider"
 faction = 2
 hp = 5
-attack = 2
+attack = 1
 defense = 2
-keywords = Array[StringName]([&"ATTACK_PLUS_HALF_HP", &"MOMENTUM", &"OVERHEAL_PER_TURN"])
-attack_ability = SubResource("Resource_4cecb")
+keywords = Array[StringName]([&"ATTACK_PLUS_HALF_HP", &"OVERHEAL_PER_TURN", &"MOMENTUM"])
+attack_ability = SubResource("Resource_vmg84")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"tf_sliding_christian"

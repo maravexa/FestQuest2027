@@ -51,10 +51,30 @@ func _check_deck_rules() -> void:
 		not _has_error(xl_errors, "copies"), str(xl_errors))
 	_ok("Standard rejects 20 copies of a Common minion", _has_error(std_errors, "copies"))
 
-	# RARE/EXOTIC stay singleton in XL — the one limit the mode does NOT double.
+	# Pure Standard pillars use ten ODD copies; XL truly doubles that cap so any two legal
+	# Standard decks can be combined without a copy-count violation.
+	var ten_odd: DeckDefinition = _deck([["mg_flame_elemental", 10]])
+	var eleven_odd: DeckDefinition = _deck([["mg_flame_elemental", 11]])
+	var twenty_odd: DeckDefinition = _deck([["mg_flame_elemental", 20]])
+	var twenty_one_odd: DeckDefinition = _deck([["mg_flame_elemental", 21]])
+	_ok("Standard allows 10 copies of an Odd minion",
+		not _has_error(ten_odd.validate(Constants.DeckMode.STANDARD, db)["errors"], "copies"))
+	_ok("Standard rejects 11 copies of an Odd minion",
+		_has_error(eleven_odd.validate(Constants.DeckMode.STANDARD, db)["errors"], "copies"))
+	_ok("XL allows 20 copies of an Odd minion",
+		not _has_error(twenty_odd.validate(Constants.DeckMode.XL, db)["errors"], "copies"))
+	_ok("XL rejects 21 copies of an Odd minion",
+		_has_error(twenty_one_odd.validate(Constants.DeckMode.XL, db)["errors"], "copies"))
+
+	# The singleton Standard Icon cap doubles too: combining a deck with itself is legal XL.
 	var two_icons: DeckDefinition = _deck([["mg_arch_mage_mara", 2]])
-	_ok("XL still caps an Icon at 1 copy",
-		_has_error(two_icons.validate(Constants.DeckMode.XL, db)["errors"], "limited to 1 copy"))
+	var three_icons: DeckDefinition = _deck([["mg_arch_mage_mara", 3]])
+	_ok("Standard rejects 2 copies of an Icon",
+		_has_error(two_icons.validate(Constants.DeckMode.STANDARD, db)["errors"], "copies"))
+	_ok("XL allows 2 copies of an Icon",
+		not _has_error(two_icons.validate(Constants.DeckMode.XL, db)["errors"], "copies"))
+	_ok("XL rejects 3 copies of an Icon",
+		_has_error(three_icons.validate(Constants.DeckMode.XL, db)["errors"], "copies"))
 
 	# Six guilds is legal XL — a rainbow build is one of DeckXL's five styles.
 	var rainbow: DeckDefinition = _deck([
@@ -189,10 +209,10 @@ func _check_deck_builder() -> void:
 	print("\n-- Deck Builder (XL) --")
 	var deck_mgr: Node = get_node("/root/DeckMgr")
 	var mono: Array = []
-	for entry: Array in [["mg_novice_flame_mage", 20], ["mg_flame_elemental", 10],
-			["mg_alchemist_alicia", 1], ["mg_potion_of_focus", 9]]:
-		for _i: int in range(int(entry[1])):
-			mono.append(String(entry[0]))
+	var standard_source: DeckDefinition = load(
+		"res://shared/data/decks/exotic/mages_guild_elemental_storm.tres") as DeckDefinition
+	for card_id: StringName in standard_source.card_ids:
+		mono.append(String(card_id))
 	deck_mgr.deserialize({
 		"player_decks": [
 			{"deck_name": "Flame Forty", "card_ids": mono},
@@ -230,17 +250,20 @@ func _check_deck_builder() -> void:
 	builder._on_saved_deck_chosen(first_add)
 	_ok("adding one standard deck gives 40 cards", builder._deck_card_ids.size() == 40,
 		str(builder._deck_card_ids.size()))
-	_ok("save is gated at 40 cards in XL mode", builder._save_button.disabled)
+	_ok("save is gated at 40 cards in XL mode",
+		_has_error(builder._deck_save_blockers(), "exactly 80")
+			and builder._save_button.modulate != Color.WHITE
+			and builder._save_button.tooltip_text.begins_with("Cannot save yet"))
 	builder._on_saved_deck_chosen(first_add)
 	_ok("adding the SAME deck again gives 80 (a PILLARMAX)",
 		builder._deck_card_ids.size() == 80, str(builder._deck_card_ids.size()))
 	_ok("dropdown reset to the placeholder so a repeat add fires", dropdown.selected == 0)
 
-	# 80 cards, but two copies of a 1-copy RARE Icon and 18 Odd minions over the doubled cap: the
-	# gate must name those rather than pass an illegal deck.
+	# Every limit is a true double, so combining the same legal Standard deck twice is legal XL.
 	var blockers: Array[String] = builder._deck_save_blockers()
-	_ok("gate rejects the doubled Icon", _has_error(blockers, "Icon"), str(blockers))
-	_ok("save button stays disabled while illegal", builder._save_button.disabled)
+	_ok("the doubled Standard deck has no XL blockers", blockers.is_empty(), str(blockers))
+	_ok("save button opens for the doubled Standard deck",
+		builder._save_button.modulate == Color.WHITE, builder._save_button.tooltip_text)
 
 	# Overfill: adding a third deck must be allowed, and must say the deck is over.
 	builder._on_saved_deck_chosen(first_add)

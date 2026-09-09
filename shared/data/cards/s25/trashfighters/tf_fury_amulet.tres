@@ -9,10 +9,16 @@ script = ExtResource("1_0llmt")
 focal_point = Vector2(0.5348353, 0.44192806)
 zoom = 1.05
 
+[sub_resource type="Resource" id="Resource_0llmt"]
+script = ExtResource("2_ability")
+ability_name = "Basic Attack"
+description = "A standard attack."
+damage_modifier = 2
+element = 0
+
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "AmuletFury"
-description = ""
 
 [resource]
 script = ExtResource("1_carddef")
@@ -25,7 +31,7 @@ faction = 2
 hp = 0
 attack = 0
 defense = 0
-speed = 2
+attack_ability = SubResource("Resource_0llmt")
 gear_ability = SubResource("CardAbility_1")
 creature_tag = &"tf_fury_amulet"
 art_focus = SubResource("Resource_vu4np")

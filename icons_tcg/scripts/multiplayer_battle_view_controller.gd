@@ -178,6 +178,7 @@ func _setup_host() -> void:
 	var opponent_deck: DeckDefinition = _build_deck(config.get("client_deck_ids", []), String(config.get("client_name", "Opponent")))
 	var board_theme: String = String(config.get("board_theme", "parchment"))
 	var seed_value: int = int(config.get("seed", 0))
+	var match_rules: TCGMatchRules = TCGMatchRules.from_dict(config.get("match_rules", {}))
 
 	_host_battle = CardBattleController.new()
 	_host_battle.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -198,7 +199,7 @@ func _setup_host() -> void:
 	_host_battle.setup_match(
 		player_deck, opponent_deck, ai_personality, [],
 		_guild("host_guild"), _guild("client_guild"),
-		board_theme, &"", remote_opp, seed_value, referee
+		board_theme, &"", remote_opp, seed_value, referee, match_rules
 	)
 
 	# Both identity squares show the two accounts' usernames + avatars (not faction names).
@@ -217,7 +218,7 @@ func _setup_host() -> void:
 			&"turn_started", &"phase_changed", &"creature_spawned", &"creature_killed",
 			&"attack_resolved", &"special_played", &"gear_equipped", &"direct_damage_dealt",
 			&"element_stack_applied", &"conjure_resolved", &"creature_state_changed",
-			&"creature_stance_changed",
+			&"creature_stance_changed", &"cards_drawn",
 		]:
 			mm.connect(sig, Callable(self, "_on_host_state_changed"))
 		# Capture the played card for the viewers' flash preview (both sides for spectators).
@@ -343,6 +344,7 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 		"phase": int(mm.current_phase),
 		"turn_seconds_left": mm.get_turn_time_left(),
 		"log": [],
+		"match_rules": mm.rules.to_dict(),
 	}
 	if seat == 1:
 		# Seat A (player one) is "you": own hand revealed, opponent (the `false` side) hidden. Their
@@ -351,6 +353,10 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 		snapshot["your_turn"] = mm.is_player_turn
 		snapshot["active_is_player"] = mm.is_player_turn
 		snapshot["spawn_points"] = mm.active_spawn_points
+		snapshot["can_purchase_draw"] = mm.can_purchase_draw(true)
+		snapshot["paid_draw_cost"] = mm.current_paid_draw_cost()
+		snapshot["you_economy_effects"] = mm.get_player_economy_effects(true)
+		snapshot["their_economy_effects"] = mm.get_player_economy_effects(false)
 		snapshot["you"] = bs.build_side_view(true, true, idp)
 		snapshot["them"] = bs.build_side_view(false, false, idp)
 	elif seat == 0:
@@ -360,6 +366,10 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 		snapshot["your_turn"] = (not mm.is_player_turn)
 		snapshot["active_is_player"] = (not mm.is_player_turn)
 		snapshot["spawn_points"] = mm.active_spawn_points
+		snapshot["can_purchase_draw"] = mm.can_purchase_draw(false)
+		snapshot["paid_draw_cost"] = mm.current_paid_draw_cost()
+		snapshot["you_economy_effects"] = mm.get_player_economy_effects(false)
+		snapshot["their_economy_effects"] = mm.get_player_economy_effects(true)
 		snapshot["you"] = bs.build_side_view(false, true, idp)
 		snapshot["them"] = bs.build_side_view(true, false, idp)
 	else:
@@ -367,6 +377,8 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 		# — the `true` side (seat A) on the bottom ("you"), the `false` side (seat B) on top.
 		snapshot["your_turn"] = false
 		snapshot["active_is_player"] = mm.is_player_turn
+		snapshot["you_economy_effects"] = mm.get_player_economy_effects(true)
+		snapshot["their_economy_effects"] = mm.get_player_economy_effects(false)
 		snapshot["you"] = bs.build_side_view(true, false, idp)
 		snapshot["them"] = bs.build_side_view(false, false, idp)
 
@@ -420,12 +432,24 @@ func _on_remote_action(action: Dictionary, sender_id: int) -> void:
 		if (seat == 1) != mm.is_player_turn:
 			return
 	match String(action.get("type", "")):
+		"draw":
+			mm.apply_remote_purchase_draw()
 		"spawn":
 			mm.apply_remote_spawn(int(action.get("hand_index", -1)), int(action.get("slot", -1)))
 		"equip":
 			mm.apply_remote_equip(int(action.get("hand_index", -1)), _resolve_inst(int(action.get("target_inst", 0))))
 		"special":
-			mm.apply_remote_special(int(action.get("hand_index", -1)), _resolve_inst(int(action.get("target_inst", -1))))
+			var grave_rob_choices: Array[TCGCardInstance] = []
+			for inst_value: Variant in action.get("grave_rob_insts", []):
+				var grave_card: TCGCardInstance = _resolve_inst(int(inst_value))
+				if grave_card != null and not grave_rob_choices.has(grave_card):
+					grave_rob_choices.append(grave_card)
+			var special_aux: Variant = grave_rob_choices if action.has("grave_rob_insts") else null
+			mm.apply_remote_special(
+				int(action.get("hand_index", -1)),
+				_resolve_inst(int(action.get("target_inst", -1))),
+				special_aux
+			)
 		"end_play":
 			mm.apply_remote_end_play()
 		"stance":
@@ -461,6 +485,7 @@ func _on_remote_action(action: Dictionary, sender_id: int) -> void:
 
 func _setup_viewer() -> void:
 	var board_theme: String = String(config.get("board_theme", "parchment"))
+	var match_rules: TCGMatchRules = TCGMatchRules.from_dict(config.get("match_rules", {}))
 
 	# Which seat the local viewer occupies decides which account it labels as "you" (the bottom
 	# square). 1v1 uses the role (the single PLAYER is always seat B — the client; everyone else,
@@ -512,7 +537,7 @@ func _setup_viewer() -> void:
 	add_child(_viewer_battle)
 	_viewer_battle.setup_viewer(
 		player_guild, opp_guild, board_theme, spectator,
-		player_name, StringName(player_pic), opp_name, StringName(opp_pic)
+		player_name, StringName(player_pic), opp_name, StringName(opp_pic), match_rules
 	)
 
 ## A fresh authoritative snapshot arrived — render it on the reused battle scene.

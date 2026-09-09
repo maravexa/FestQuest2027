@@ -6,13 +6,12 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "PotionMead"
-description = "Heals 1 HP (grows max HP if already full)"
-keyword = &"MAX_HEAL"
+description = ""
 damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 5
+element = 6
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 

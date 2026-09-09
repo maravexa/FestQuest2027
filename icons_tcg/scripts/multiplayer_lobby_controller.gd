@@ -30,6 +30,8 @@ var _ready_btn: Button = null
 var _start_btn: Button = null
 var _tournament_btn: Button = null
 var _deck_btn: Button = null
+var _rules_btn: Button = null
+var _rules_dialog: TCGMatchSettingsDialog = null
 ## Small caption under DECK SELECT naming the deck currently registered for this session.
 var _deck_caption: Label = null
 ## The DECK SELECT popup (built per open, freed on close). Null while closed.
@@ -140,6 +142,10 @@ func _build_ui() -> void:
 	_tournament_btn.pressed.connect(_on_tournament_pressed)
 	actions.add_child(_tournament_btn)
 
+	_rules_btn = _make_action_button("MATCH RULES")
+	_rules_btn.pressed.connect(_open_match_rules)
+	actions.add_child(_rules_btn)
+
 	# Pins DECK SELECT to the very bottom of the action column, visually separating the loadout
 	# control from the session verbs above it.
 	var action_spacer: Control = Control.new()
@@ -245,6 +251,7 @@ func _apply_role() -> void:
 	# Host drives the start; everyone else readies up.
 	_start_btn.visible = is_host
 	_tournament_btn.visible = is_host
+	_rules_btn.visible = is_host
 	# A tournament can start with any contestant present; gate it on the roster having >1 peer.
 	_tournament_btn.disabled = session.lobby_roster.size() < 2
 	_ready_btn.visible = not is_host
@@ -252,6 +259,30 @@ func _apply_role() -> void:
 		_status.text = "Waiting for an opponent to join…"
 	else:
 		_status.text = "Connected. Ready up when you are set."
+
+
+func _open_match_rules() -> void:
+	if session == null or session.role != MultiplayerSession.Role.HOST:
+		return
+	if _rules_dialog != null and is_instance_valid(_rules_dialog):
+		return
+	var current: TCGMatchRules = TCGMatchRules.from_dict(session.match_rules) \
+		if not session.match_rules.is_empty() else TCGMatchRules.standard()
+	_rules_dialog = TCGMatchSettingsDialog.new()
+	add_child(_rules_dialog)
+	_rules_dialog.rules_applied.connect(func(edited: TCGMatchRules) -> void:
+		session.set_match_rules(edited.to_dict())
+		_rules_dialog = null
+		_status.text = "Custom match rules ready; they will be sent to every player.")
+	_rules_dialog.canceled.connect(func() -> void:
+		if _rules_dialog != null:
+			_rules_dialog.queue_free()
+		_rules_dialog = null)
+	_rules_dialog.close_requested.connect(func() -> void:
+		if _rules_dialog != null:
+			_rules_dialog.queue_free()
+		_rules_dialog = null)
+	_rules_dialog.setup(current, DevTools.is_dev_tools_enabled() and BuildProfile.allow_save_to_core())
 
 # ---------------------------------------------------------------------------
 # Roster

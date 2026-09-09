@@ -29,3 +29,16 @@ var resisted: int = 0
 var kills: bool = false
 ## Leftover damage past the target's shield+HP (for momentum).
 var overkill: int = 0
+
+## Potential damage the defender sends back after this melee hit (PARRY/counterattack). The preview
+## is RNG-free, so a chance-based parry reports its full possible damage plus the percentage below.
+var return_damage: int = 0
+## Chance that return_damage occurs, 0 when there is no counterattack (normally 100).
+var return_damage_chance: int = 0
+## Element and damage type used by the reverse tracer.
+var return_element: Constants.ElementType = Constants.ElementType.PHYSICAL
+var return_attack_type: int = -1
+## PIP_MELEE's guaranteed elemental rider. -1 means no returned pip; otherwise the reverse tracer
+## uses this element with zero damage to preview the status the attacker will receive.
+var return_pip_element: int = -1
+var return_pip_count: int = 0

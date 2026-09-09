@@ -6,14 +6,16 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "2 FIRE DMG to all enemies. 2 burn."
+description = "FIRE DMG across 5 cells
+5 / 3 / 1
++1 BURN · 100% core / 50% outer"
 keyword = &""
-damage_modifier = 0
+damage_modifier = 5
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 1
 element = 0
-elemental_chance = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([])
 
 [resource]
@@ -21,7 +23,7 @@ script = ExtResource("1_carddef")
 id = &"gg_special_spice_bomb"
 card_name = "Spice Bomb"
 season = 0
-rarity = 1
+rarity = 2
 card_class = 3
 subclass = "Scroll"
 faction = 4
@@ -36,6 +38,8 @@ defense_ability = null
 passive_ability = null
 unlock_source = &""
 creature_tag = &"gg_special_spice_bomb"
+special_target_type = 4
+splash_radius = 2
 art_battle = null
 art_thumbnail = null
 flavor_text = "Chef Morel's ghost pepper reserve. Weapons-grade seasoning."

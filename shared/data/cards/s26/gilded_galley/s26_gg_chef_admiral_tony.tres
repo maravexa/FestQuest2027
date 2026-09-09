@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Admiral's Banquet"
 description = "HEAL a friendly creature (heals Living, burns Undead). Chef Mastery doubles it."
-damage_modifier = 3
+damage_modifier = 4
 attack_type = 1
 element = 6
 
@@ -35,7 +35,7 @@ card_class = 0
 subclass = "Chef"
 faction = 11
 hp = 10
-attack = 2
+attack = 1
 defense = 3
 keywords = Array[StringName]([&"DOUBLE_HEALING"])
 attack_ability = SubResource("CardAbility_1")

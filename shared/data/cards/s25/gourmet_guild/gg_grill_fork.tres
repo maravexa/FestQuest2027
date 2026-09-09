@@ -6,8 +6,9 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "ForkGrill"
-description = "hits strip 1 SHD"
+description = "100% chance to shred"
 keyword = &"SHIELD_BREAK"
+keyword_value = 100
 damage_modifier = 1
 
 [resource]

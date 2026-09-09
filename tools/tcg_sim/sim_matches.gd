@@ -37,6 +37,7 @@
 ##                        sweep at the same --seed — which is what makes a cheap targeted variant
 ##                        run comparable against a full baseline.
 ##   --progress           print a line per completed pair
+##   --rules=PATH         TCGMatchRules .tres used by every simulated match (default: core rules)
 ##
 ## Determinism: every pair derives its own RandomNumberGenerator from hash([--seed, pair_index])
 ## to pick each match's AI personality modes, then setup_match() seeds the global RNG that drives
@@ -94,6 +95,8 @@ var _mirror_only: bool = false
 var _selftest: bool = false
 var _progress: bool = false
 var _filter_decks: PackedStringArray = PackedStringArray()
+var _rules_path: String = "res://icons_tcg/data/match_rules/default.tres"
+var _match_rules: Resource = null
 
 var _match_log_file: FileAccess = null
 var _events_file: FileAccess = null
@@ -150,6 +153,8 @@ func _initialize() -> void:
 			_filter_decks = arg.trim_prefix("--filter-decks=").split(",", false)
 		elif arg == "--progress":
 			_progress = true
+		elif arg.begins_with("--rules="):
+			_rules_path = arg.trim_prefix("--rules=")
 	# _deck_dir may be a comma-separated list of folders; normalize each entry.
 	var dirs: PackedStringArray = _deck_dir.split(",", false)
 	for i: int in range(dirs.size()):
@@ -176,6 +181,11 @@ func _run() -> void:
 	_match_manager_script = load(MATCH_MANAGER_PATH)
 	_ai_controller_script = load(AI_CONTROLLER_PATH)
 	_ai_personality_script = load(AI_PERSONALITY_PATH)
+	_match_rules = load(_rules_path)
+	if _match_rules == null:
+		printerr("sim_matches: match rules not found: %s" % _rules_path)
+		quit(1)
+		return
 	_warn_if_mods_loaded()
 
 	var decks: Array[DeckDefinition] = _load_decks(_deck_dir)
@@ -197,11 +207,27 @@ func _run() -> void:
 
 	var started_ms: int = Time.get_ticks_msec()
 	var rows: Array[Dictionary] = []
+	var shard_turn_telemetry: Dictionary = {"p1": {}, "p2": {}}
+	var deck_turn_telemetry: Dictionary = {}
 	for list_pos: int in range(pairs.size()):
 		if list_pos % _shards != _shard:
 			continue
 		var pair: Vector3i = pairs[list_pos]
-		rows.append(_run_pair(decks[pair.x], decks[pair.y], Vector2i(pair.x, pair.y), pair.z))
+		var pair_result: Dictionary = _run_pair(
+			decks[pair.x], decks[pair.y], Vector2i(pair.x, pair.y), pair.z)
+		var pair_turns: Dictionary = pair_result.get("turn_telemetry", {})
+		_accumulate(shard_turn_telemetry["p1"], pair_turns.get("p1", {}))
+		_accumulate(shard_turn_telemetry["p2"], pair_turns.get("p2", {}))
+		var p1_key: String = str(pair.x)
+		var p2_key: String = str(pair.y)
+		if not deck_turn_telemetry.has(p1_key):
+			deck_turn_telemetry[p1_key] = {}
+		if not deck_turn_telemetry.has(p2_key):
+			deck_turn_telemetry[p2_key] = {}
+		_accumulate_turn_moments(deck_turn_telemetry[p1_key], pair_turns.get("p1", {}))
+		_accumulate_turn_moments(deck_turn_telemetry[p2_key], pair_turns.get("p2", {}))
+		pair_result.erase("turn_telemetry")
+		rows.append(pair_result)
 		if _progress:
 			var last: Dictionary = rows[rows.size() - 1]
 			print("  [%d/%d] %s vs %s -> %d-%d (%d timeouts)" % [
@@ -221,6 +247,8 @@ func _run() -> void:
 			"tier_p2": _tier_p2 if _tier_p2 > 0 else _tier,
 			"features_p1": _features_p1,
 			"features_p2": _features_p2,
+			"rules_path": _rules_path,
+			"match_rules": _match_rules.to_dict(),
 			"shard": _shard,
 			"shards": _shards,
 			"mirror_only": _mirror_only,
@@ -232,6 +260,8 @@ func _run() -> void:
 		},
 		"legality": legality,
 		"pairs": rows,
+		"turn_telemetry": shard_turn_telemetry,
+		"deck_turn_telemetry": deck_turn_telemetry,
 	}
 	if _match_log_file != null:
 		_match_log_file.close()
@@ -352,6 +382,8 @@ func _run_pair(
 	var stats_total: Dictionary = {}
 	var mode_pairs: Dictionary = {}
 	var flow_agg: Dictionary = _new_flow_agg()
+	var turn_telemetry: Dictionary = {"p1": {}, "p2": {}}
+	var keyword_fires_total: Dictionary = {"p1": {}, "p2": {}}
 
 	for game: int in range(_games):
 		var player_mode: int = modes[rng.randi() % modes.size()]
@@ -372,6 +404,9 @@ func _run_pair(
 		player_hp_total += int(outcome["player_hp"])
 		opponent_hp_total += int(outcome["opponent_hp"])
 		_accumulate(stats_total, outcome["stats"])
+		_accumulate(keyword_fires_total["p1"], outcome["keyword_fires_p1"])
+		_accumulate(keyword_fires_total["p2"], outcome["keyword_fires_p2"])
+		_fold_turn_telemetry(turn_telemetry, outcome["turn_metrics"])
 		if not outcome["timeout"]:
 			_fold_flow(flow_agg, outcome["flow"], outcome["player_won"])
 		var mode_key: String = "%d_%d" % [player_mode, opponent_mode]
@@ -388,6 +423,8 @@ func _run_pair(
 				"flow": outcome["flow"],
 				"tl1": outcome["timeline_p1"], "tl2": outcome["timeline_p2"],
 				"c1": outcome["cards_p1"], "c2": outcome["cards_p2"],
+				"k1": outcome["keyword_fires_p1"], "k2": outcome["keyword_fires_p2"],
+				"kf": outcome["keyword_fire_timeline"],
 			}))
 		if dump_events:
 			_events_file.store_line(JSON.stringify({
@@ -416,7 +453,9 @@ func _run_pair(
 		"mean_player_hp": float(player_hp_total) / float(_games),
 		"mean_opponent_hp": float(opponent_hp_total) / float(_games),
 		"stats_totals": stats_total,
+		"keyword_fires": keyword_fires_total,
 		"flow": flow_agg,
+		"turn_telemetry": turn_telemetry,
 	}
 
 
@@ -441,7 +480,7 @@ func _play_match(
 	mm.setup_match(
 		player_deck, opponent_deck,
 		_personality(opponent_mode, &"sim_opponent", _tier_p2 if _tier_p2 > 0 else _tier, _features_p2),
-		[CoreEnums.Season.S25], false, match_seed, false)
+		[CoreEnums.Season.S25], false, match_seed, false, _match_rules)
 
 	# board_state only exists after setup_match, so these are set here.
 	mm.board_state.compute_display_projections = false
@@ -457,10 +496,61 @@ func _play_match(
 	# header warns about.
 	var turn_specials: Dictionary = {true: {}, false: {}}
 	var turn_kills: Dictionary = {true: {}, false: {}}
+	var turn_metrics: Array = []
+	var pip_events_received: Dictionary = {true: {}, false: {}}
+	var pip_events_given: Dictionary = {true: {}, false: {}}
+	var known_pips: Dictionary = {}
 	# Cards actually PLAYED per side, by id — the within-matchup mining signal: across one cell's
 	# hundreds of games the deck lists are constant and only the draws vary, so "win rate when this
 	# card was played vs when it was not" isolates per-card impact in a way list diffing cannot.
 	var cards_played: Dictionary = {true: {}, false: {}}
+	# Keyword telemetry has two levels: compact per-side totals for distribution/correlation work,
+	# and an ordered per-match fire timeline for turn/count thresholds. A "fire" is a resolved
+	# mechanical occurrence, never a has_keyword() read made while the AI considers an action.
+	var keyword_fires: Dictionary = {true: {}, false: {}}
+	var keyword_fire_timeline: Array = []
+	var record_keyword: Callable = func(
+		side: bool, keyword_value: Variant, source: Variant, target: Variant, kind: String, amount: int
+	) -> void:
+		var keyword: StringName = StringName(str(keyword_value))
+		if keyword == &"" or TCGConst.keyword_entry(keyword).is_empty():
+			return
+		var per_side: Dictionary = keyword_fires[side]
+		var keyword_text: String = String(keyword)
+		per_side[keyword_text] = int(per_side.get(keyword_text, 0)) + 1
+		var source_id: String = ""
+		if source != null and source.get("definition") != null:
+			source_id = String(source.definition.id)
+		var target_id: String = ""
+		if target != null and target.get("definition") != null:
+			target_id = String(target.definition.id)
+		# [turn, side (1=P1), keyword, source card id, target card id, occurrence kind, amount]
+		keyword_fire_timeline.append([
+			int(mm.current_turn), 1 if side else 0, keyword_text,
+			source_id, target_id, kind, amount,
+		])
+	var defensive_keywords: Dictionary = {
+		"DODGE": true, "PARRY": true, "PIP_MELEE": true, "STUN_MELEE": true,
+		"RESIST": true, "RESIST_RANGED": true, "RESIST_UNDEAD": true,
+		"RESIST_LAST_ELEMENT": true, "DUELIST": true,
+		"ANTIDOTE": true, "FIRE_IMMUNE": true, "HEAL_IMMUNE": true, "ROTBORN": true,
+	}
+	var record_result_keywords: Callable = func(
+		attacker: Variant, target: Variant, result: Dictionary, kind: String
+	) -> void:
+		for event: Variant in result.get("keyword_events", []):
+			if not event is Dictionary:
+				continue
+			var keyword: StringName = StringName(str(event.get("keyword", "")))
+			if keyword == &"" or TCGConst.keyword_entry(keyword).is_empty():
+				continue
+			var source: Variant = attacker
+			if target != null and (target.has_keyword(keyword) or defensive_keywords.has(String(keyword))):
+				source = target
+			elif attacker != null and attacker.has_keyword(keyword):
+				source = attacker
+			var source_side: bool = bool(source.controller_is_player) if source != null else bool(attacker.controller_is_player)
+			record_keyword.call(source_side, keyword, source, target, kind, 1)
 	var count_play: Callable = func(side: bool, card: Variant) -> void:
 		if card == null or card.get("definition") == null:
 			return
@@ -479,23 +569,107 @@ func _play_match(
 	mm.creature_killed.connect(func(card: Variant) -> void:
 		var per: Dictionary = turn_kills[bool(card.controller_is_player)]
 		per[mm.current_turn] = int(per.get(mm.current_turn, 0)) + 1)
+	mm.attack_resolved.connect(func(attacker: Variant, target: Variant, result: Dictionary) -> void:
+		record_result_keywords.call(attacker, target, result, "attack")
+		if attacker != null and attacker.has_keyword(&"RECOIL"):
+			record_keyword.call(bool(attacker.controller_is_player), &"RECOIL", attacker, attacker, "attack_cost", 1))
+	mm.splash_resolved.connect(func(attacker: Variant, _primary: Variant, target: Variant, result: Dictionary) -> void:
+		record_keyword.call(bool(attacker.controller_is_player), &"SPLASH", attacker, target, "splash", int(result.get("total_damage", 0)))
+		record_result_keywords.call(attacker, target, result, "splash_result"))
+	mm.splash_heal_resolved.connect(func(attacker: Variant, _primary: Variant, target: Variant, healed: int) -> void:
+		record_keyword.call(bool(attacker.controller_is_player), &"SPLASH", attacker, target, "splash_heal", healed))
+	mm.direct_damage_dealt.connect(func(attacker: Variant, _target_is_player: bool, _damage: int, _element: int) -> void:
+		if attacker != null and attacker.has_keyword(&"RECOIL"):
+			record_keyword.call(bool(attacker.controller_is_player), &"RECOIL", attacker, attacker, "direct_attack_cost", 1))
+	mm.upkeep_resolved.connect(func(creature: Variant, keyword: StringName, healed: int, damaged: int, overheal: int) -> void:
+		record_keyword.call(bool(creature.controller_is_player), keyword, creature, creature, "upkeep", healed + damaged + overheal))
+	mm.take_root_banked.connect(func(creature: Variant, amount: int) -> void:
+		record_keyword.call(bool(creature.controller_is_player), &"OVERHEAL_PER_UNSPENT_TURN", creature, creature, "bank", amount))
+	mm.despawn_applied.connect(func(affected_side: bool, amount: int, _remaining: int) -> void:
+		record_keyword.call(not affected_side, &"SP_DRAIN", null, null, "income_drain", amount))
+	mm.conjure_resolved.connect(func(attacker: Variant, result: Dictionary) -> void:
+		record_keyword.call(bool(attacker.controller_is_player), &"RAISE_DEAD", attacker, null, "conjure", int(result.get("targets_hit", []).size())))
+	mm.recycle_resolved.connect(func(attacker: Variant, result: Dictionary) -> void:
+		record_keyword.call(bool(attacker.controller_is_player), &"RECYCLE", attacker, null, "recycle", int(result.get("targets_hit", []).size())))
+	mm.momentum_chain.connect(func(attacker: Variant, target: Variant, _pos: Dictionary, chain: Array) -> void:
+		record_keyword.call(bool(attacker.controller_is_player), &"MOMENTUM", attacker, target, "chain", chain.size()))
+	mm.bloodlust_triggered.connect(func(creature: Variant) -> void:
+		record_keyword.call(bool(creature.controller_is_player), &"BLOODLUST", creature, null, "kill", 1))
+	mm.bonehunter_triggered.connect(func(creature: Variant) -> void:
+		record_keyword.call(bool(creature.controller_is_player), &"OVERSHIELD_ON_DEATH", creature, null, "death", 1))
+	mm.soul_reaper_triggered.connect(func(creature: Variant, healed: int) -> void:
+		record_keyword.call(bool(creature.controller_is_player), &"HEAL_ON_KILL", creature, null, "kill", healed))
+	mm.scraphunter_triggered.connect(func(creature: Variant) -> void:
+		record_keyword.call(bool(creature.controller_is_player), &"OVERSHIELD_ON_GEAR_BREAK", creature, null, "gear_break", 1))
+	mm.feral_vengeance_triggered.connect(func(creature: Variant) -> void:
+		record_keyword.call(bool(creature.controller_is_player), &"FERAL_VENGEANCE", creature, null, "ally_death", 1))
+	mm.stun_keyword_triggered.connect(func(attacker: Variant, target: Variant) -> void:
+		record_keyword.call(bool(attacker.controller_is_player), &"STUN", attacker, target, "stun", 1))
+	# Start-of-turn state is the stable comparison point: before draw/upkeep/play can mutate it.
+	# PLAY-phase annotation adds the actual refreshed SP budget after drains and bonuses resolve.
+	mm.turn_started.connect(func(turn: int, active_side: bool) -> void:
+		turn_metrics.append({
+			"turn": turn, "active_side": "p1" if active_side else "p2",
+			"p1": _turn_side_sample(mm, true, cards_played, pip_events_received, pip_events_given, keyword_fires),
+			"p2": _turn_side_sample(mm, false, cards_played, pip_events_received, pip_events_given, keyword_fires),
+		}))
+	mm.phase_changed.connect(func(phase: int) -> void:
+		if phase != TCGConst.TurnPhase.PLAY or turn_metrics.is_empty():
+			return
+		var side: bool = bool(mm.is_player_turn)
+		var prefix: String = "p1" if side else "p2"
+		var sample: Dictionary = turn_metrics[-1]
+		(sample[prefix] as Dictionary)["sp_available"] = int(mm.active_spawn_points)
+		(sample[prefix] as Dictionary)["sp_received_cumulative"] = \
+			int(mm.spawn_points_received_total.get(side, 0))
+		# SP_GAIN is a non-stacking once-per-refresh activation. Attribute the fire to one live
+		# carrier while the turn sample separately retains the full active-carrier count.
+		for creature: Variant in mm.board_state.get_all_creatures(side):
+			if creature != null and creature.is_alive() and creature.has_keyword(&"SP_GAIN"):
+				record_keyword.call(side, &"SP_GAIN", creature, null, "income_gain", 1)
+				break
+		# Element decay happens during DRAW. Seed the tracker here so later stack signals can measure
+		# the number of newly applied pips rather than confusing a decay with a smaller application.
+		known_pips.clear()
+		for tracked_side: bool in [true, false]:
+			for creature: Variant in mm.board_state.get_all_creatures(tracked_side):
+				known_pips[creature] = (creature.element_stacks as Dictionary).duplicate())
+	mm.element_stack_applied.connect(func(target: Variant, element: int, new_count: int) -> void:
+		var previous: Dictionary = known_pips.get(target, {})
+		var added: int = maxi(new_count - int(previous.get(element, 0)), 0)
+		previous[element] = new_count
+		known_pips[target] = previous
+		if added <= 0:
+			return
+		var receiving_side: bool = bool(target.controller_is_player)
+		var received: Dictionary = pip_events_received[receiving_side]
+		var given: Dictionary = pip_events_given[not receiving_side]
+		received[str(element)] = int(received.get(str(element), 0)) + added
+		given[str(element)] = int(given.get(str(element), 0)) + added)
 
 	var result: Array[String] = [""]
 	mm.match_ended.connect(func(r: String) -> void: result[0] = r)
 	mm.start_match()
 
-	# The engine ends a match that passes TCG_MAX_TURNS as "defeat"; current_turn is the only way
+	# The engine ends a match that passes the rules' max_turns as "defeat"; current_turn is the only way
 	# to tell that apart from a real HP loss.
-	var timeout: bool = mm.current_turn > TCGConst.TCG_MAX_TURNS
+	var timeout: bool = mm.current_turn > int(_match_rules.max_turns)
 	var player_won: bool = result[0] == "victory"
+	var match_stats: Dictionary = mm.get_match_stats()
+	match_stats["player_keyword_fires"] = keyword_fires[true].duplicate()
+	match_stats["opponent_keyword_fires"] = keyword_fires[false].duplicate()
 	var outcome: Dictionary = {
 		"player_won": player_won,
 		"timeout": timeout,
 		"turns": mm.current_turn,
 		"player_hp": mm.board_state.get_hp(true),
 		"opponent_hp": mm.board_state.get_hp(false),
-		"stats": mm.get_match_stats(),
+		"stats": match_stats,
 		"flow": _extract_flow(mm, player_won, turn_specials, turn_kills),
+		"turn_metrics": turn_metrics,
+		"keyword_fires_p1": keyword_fires[true],
+		"keyword_fires_p2": keyword_fires[false],
+		"keyword_fire_timeline": keyword_fire_timeline,
 	}
 	if _match_log_file != null:
 		outcome["timeline_p1"] = _compact_timeline(mm.stats.player_board_timeline)
@@ -530,7 +704,124 @@ func _features_list(spec: String) -> PackedStringArray:
 
 
 # ---------------------------------------------------------------------------
-# Flow telemetry — when was the match actually decided, and what decided it
+# Turn telemetry — complete state/economy trajectories for offline analysis
+# ---------------------------------------------------------------------------
+
+## One side's state at the start of a game turn. Counters are cumulative through the prior turn;
+## current_pips and zone/board values are instantaneous. Numeric element keys remain enum ints as
+## strings in JSON so downstream analysis can join them to CoreEnums.ElementType without guessing.
+func _turn_side_sample(
+	mm: Node,
+	side: bool,
+	cards_played: Dictionary,
+	pips_received: Dictionary,
+	pips_given: Dictionary,
+	keyword_fires: Dictionary
+) -> Dictionary:
+	var board_dmg: int = 0
+	var board_hp: int = 0
+	var board_max_hp: int = 0
+	var board_shd: int = 0
+	var board_spd: int = 0
+	var bodies: int = 0
+	var attack_stance: int = 0
+	var current_pips: Dictionary = {}
+	var keyword_carriers_active: Dictionary = {}
+	var keywords_fired_cumulative: Dictionary = (keyword_fires[side] as Dictionary).duplicate()
+	var received_pips: Dictionary = {}
+	var given_pips: Dictionary = {}
+	for element: Variant in CoreEnums.STACKING_ELEMENTS:
+		var element_key: String = str(int(element))
+		current_pips[element_key] = 0
+		received_pips[element_key] = int((pips_received[side] as Dictionary).get(element_key, 0))
+		given_pips[element_key] = int((pips_given[side] as Dictionary).get(element_key, 0))
+	for creature: Variant in mm.board_state.get_all_creatures(side):
+		if creature == null or not creature.is_alive():
+			continue
+		board_dmg += int(creature.get_effective_attack())
+		board_hp += int(creature.current_hp)
+		board_max_hp += int(creature.get_effective_max_hp())
+		board_shd += int(creature.current_shield)
+		board_spd += int(creature.get_effective_speed())
+		bodies += 1
+		if int(creature.stance) == TCGConst.Stance.ATTACK:
+			attack_stance += 1
+		for element: Variant in creature.element_stacks:
+			var key: String = str(int(element))
+			current_pips[key] = int(current_pips.get(key, 0)) \
+				+ int(creature.element_stacks[element])
+		for keyword: StringName in creature.get_active_keywords():
+			if not TCGConst.keyword_entry(keyword).is_empty():
+				var keyword_text: String = String(keyword)
+				keyword_carriers_active[keyword_text] = int(keyword_carriers_active.get(keyword_text, 0)) + 1
+	var played: int = 0
+	for count: Variant in (cards_played[side] as Dictionary).values():
+		played += int(count)
+	return {
+		"face_hp": int(mm.board_state.get_hp(side)),
+		"face_max_hp": int(mm.board_state.get_max_hp(side)),
+		"board_dmg": board_dmg,
+		"board_hp": board_hp,
+		"board_max_hp": board_max_hp,
+		"board_shd": board_shd,
+		"board_spd": board_spd,
+		"bodies": bodies,
+		"attack_stance": attack_stance,
+		"deck_size": int(mm.board_state.get_deck(side).size()),
+		"hand_size": int(mm.board_state.get_hand(side).size()),
+		"graveyard_size": int(mm.board_state.get_graveyard(side).size()),
+		"sp_banked": int(mm.spawn_point_banks.get(side, 0)),
+		"cards_played_cumulative": played,
+		"damage_dealt_cumulative": int(mm.stats.player_damage_dealt if side else mm.stats.opponent_damage_dealt),
+		"specials_played_cumulative": int(mm.stats.player_specials_used if side else mm.stats.opponent_specials_used),
+		"creatures_played_cumulative": int(mm.stats.player_creatures_spawned if side else mm.stats.opponent_creatures_spawned),
+		"sp_received_cumulative": int(mm.spawn_points_received_total.get(side, 0)),
+		"keyword_carriers_active": keyword_carriers_active,
+		"keywords_fired_cumulative": keywords_fired_cumulative,
+		"pips_received": received_pips,
+		"pips_given": given_pips,
+		"current_pips": current_pips,
+	}
+
+
+## Fold per-match samples into a compact distribution at every absolute game turn. Each numeric
+## leaf keeps n/sum/sum_sq plus an exact integer histogram, enough for mean, SD and arbitrary
+## percentile bands without retaining every match row in the ordinary sweep artifact.
+func _fold_turn_telemetry(aggregate: Dictionary, samples: Array) -> void:
+	for sample: Dictionary in samples:
+		var turn_key: String = str(int(sample["turn"]))
+		for side: String in ["p1", "p2"]:
+			var by_turn: Dictionary = aggregate[side]
+			if not by_turn.has(turn_key):
+				by_turn[turn_key] = {"survivors": 0}
+			var target: Dictionary = by_turn[turn_key]
+			target["survivors"] = int(target["survivors"]) + 1
+			_fold_metric_tree(target, sample[side])
+
+
+func _fold_metric_tree(target: Dictionary, source: Dictionary) -> void:
+	for key: Variant in source:
+		var value: Variant = source[key]
+		var skey: String = str(key)
+		if typeof(value) == TYPE_DICTIONARY:
+			if not target.has(skey):
+				target[skey] = {}
+			_fold_metric_tree(target[skey], value)
+		elif typeof(value) == TYPE_INT or typeof(value) == TYPE_FLOAT:
+			if not target.has(skey):
+				target[skey] = {"n": 0, "sum": 0.0, "sum_sq": 0.0, "hist": {}}
+			var leaf: Dictionary = target[skey]
+			var number: float = float(value)
+			leaf["n"] = int(leaf["n"]) + 1
+			leaf["sum"] = float(leaf["sum"]) + number
+			leaf["sum_sq"] = float(leaf["sum_sq"]) + number * number
+			var histogram: Dictionary = leaf["hist"]
+			var bin: String = str(value)
+			histogram[bin] = int(histogram.get(bin, 0)) + 1
+
+
+# ---------------------------------------------------------------------------
+# Flow telemetry — lead retention, reversals, and high-impact turns
 # ---------------------------------------------------------------------------
 
 ## Board-sample value on the shared threat scale (AIEvaluator's weights): attack double, bodies
@@ -569,8 +860,8 @@ func _extract_flow(mm: Node, player_won: bool, turn_specials: Dictionary, turn_k
 				lead_changes += 1
 			last_sign = s
 
-	# Decisive sample: the start of the winner's FINAL uninterrupted positive run — "from here the
-	# winner never gave the lead back", i.e. where the steamroll began.
+	# Final-lead sample: the start of the winner's FINAL uninterrupted positive run. This is a
+	# descriptive lead-retention marker, not proof that the match was mathematically decided.
 	var decisive_idx: int = maxi(n - 1, 0)
 	for j: int in range(n - 1, -1, -1):
 		if wadv[j] > 0.0:
@@ -604,6 +895,7 @@ func _extract_flow(mm: Node, player_won: bool, turn_specials: Dictionary, turn_k
 	# what tells a punished overextension from an ordinary trade.
 	var out: Dictionary = {
 		"n_samples": n,
+		"final_lead_turn": int(tl_p[decisive_idx].get("turn", decisive_idx)) if n > 0 else 0,
 		"decisive_idx": decisive_idx,
 		"decisive_frac": (float(decisive_idx) / float(n - 1)) if n > 1 else 0.0,
 		"lead_changes": lead_changes,
@@ -666,7 +958,8 @@ func _new_flow_agg() -> Dictionary:
 	curve_sum.fill(0.0)
 	return {
 		"n": 0, "p1_wins": 0,
-		"decisive_frac_sum": 0.0, "decisive_idx_sum": 0.0, "samples_sum": 0.0,
+		"decisive_frac_sum": 0.0, "decisive_idx_sum": 0.0, "final_lead_turn_sum": 0.0,
+		"final_lead_before_turn_10": 0, "samples_sum": 0.0,
 		# Winner-oriented sums split by WHICH seat won, so per-deck "how do I win" profiles can be
 		# derived from pair aggregates alone (no match log needed).
 		"decisive_frac_w1_sum": 0.0, "decisive_frac_w2_sum": 0.0,
@@ -692,6 +985,9 @@ func _fold_flow(agg: Dictionary, flow: Dictionary, player_won: bool) -> void:
 		agg["p1_wins"] = int(agg["p1_wins"]) + 1
 	agg["decisive_frac_sum"] = float(agg["decisive_frac_sum"]) + float(flow["decisive_frac"])
 	agg["decisive_idx_sum"] = float(agg["decisive_idx_sum"]) + float(flow["decisive_idx"])
+	agg["final_lead_turn_sum"] = float(agg["final_lead_turn_sum"]) + float(flow["final_lead_turn"])
+	if int(flow["final_lead_turn"]) < 10:
+		agg["final_lead_before_turn_10"] = int(agg["final_lead_before_turn_10"]) + 1
 	agg["samples_sum"] = float(agg["samples_sum"]) + float(flow["n_samples"])
 	agg["lead_changes_sum"] = float(agg["lead_changes_sum"]) + float(flow["lead_changes"])
 	var w: String = "w1" if player_won else "w2"
@@ -791,6 +1087,23 @@ func _accumulate(dst: Dictionary, src: Dictionary) -> void:
 				_accumulate(dst[skey], value)
 
 
+## Per-deck trajectories keep moments but omit exact histograms. Full percentile histograms live
+## once per seat at shard scope; duplicating them for every deck would dominate XL sweep output.
+func _accumulate_turn_moments(dst: Dictionary, src: Dictionary) -> void:
+	for key: Variant in src:
+		var skey: String = str(key)
+		if skey == "hist":
+			continue
+		var value: Variant = src[key]
+		match typeof(value):
+			TYPE_INT, TYPE_FLOAT:
+				dst[skey] = float(dst.get(skey, 0.0)) + float(value)
+			TYPE_DICTIONARY:
+				if not dst.has(skey):
+					dst[skey] = {}
+				_accumulate_turn_moments(dst[skey], value)
+
+
 # ---------------------------------------------------------------------------
 # Self-test
 # ---------------------------------------------------------------------------
@@ -851,7 +1164,7 @@ func _check_no_player_ai_regression(decks: Array[DeckDefinition]) -> bool:
 	mm.turn_time_limit = 0.0
 	mm.setup_match(decks[0], decks[0],
 		_personality(0, &"sim_regression", _tier, _features_p2),
-		[CoreEnums.Season.S25], false, 12345, false)
+		[CoreEnums.Season.S25], false, 12345, false, _match_rules)
 	# player_ai deliberately left null — this is the shipped single-player configuration.
 	var ended: Array[bool] = [false]
 	mm.match_ended.connect(func(_r: String) -> void: ended[0] = true)

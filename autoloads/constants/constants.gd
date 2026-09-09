@@ -17,7 +17,7 @@ extends Node
 # ─────────────────────────────────────────────────────────────────────────────
 
 ## Single source of truth for the build number.
-const BUILD_VERSION: String = "0.6.0-Alpha"
+const BUILD_VERSION: String = "0.6.3-Alpha"
 
 ## Season 26 release switch — the one line that decides whether S26 is a shipped season.
 ##
@@ -205,6 +205,9 @@ func is_keyword_grantable(kw: StringName) -> bool:
 func keyword_rule(kw: StringName) -> String:
 	return _TCG.keyword_rule(kw)
 
+func keyword_cost_reduction_class(kw: StringName) -> int:
+	return _TCG.keyword_cost_reduction_class(kw)
+
 func keywords_in_families(families: Array[StringName]) -> Array[StringName]:
 	return _TCG.keywords_in_families(families)
 
@@ -262,7 +265,6 @@ const SPLASH_FRACTION           = _TCG.SPLASH_FRACTION
 const SPLASH_STACK_CHANCE       = _TCG.SPLASH_STACK_CHANCE
 const PICKPOCKET_STEAL_CHANCE   = _TCG.PICKPOCKET_STEAL_CHANCE
 const LOOT_STEAL_CHANCE         = _TCG.LOOT_STEAL_CHANCE
-const PHYSICAL_STUN_CHANCE_PCT  = _TCG.PHYSICAL_STUN_CHANCE_PCT
 const MAX_DODGE_CHANCE_PCT      = _TCG.MAX_DODGE_CHANCE_PCT
 const SPELLWEAVE_DOUBLE_CHANCE_PCT = _TCG.SPELLWEAVE_DOUBLE_CHANCE_PCT
 const GEAR_STEAL_CHANCES        = _TCG.GEAR_STEAL_CHANCES
@@ -270,6 +272,8 @@ const DISABLE_PIECES_PER_HIT    = _TCG.DISABLE_PIECES_PER_HIT
 const STORM_TICK_DAMAGE         = _TCG.STORM_TICK_DAMAGE
 const BURN_TICK_DAMAGE          = _TCG.BURN_TICK_DAMAGE
 const POISON_TICK_DAMAGE        = _TCG.POISON_TICK_DAMAGE
+const FROST_ONE_PIP_FREEZE_CHANCE = _TCG.FROST_ONE_PIP_FREEZE_CHANCE
+const FROST_GUARANTEED_FREEZE_PIPS = _TCG.FROST_GUARANTEED_FREEZE_PIPS
 const MULTI_ATTACK_PROC_MULT     = _TCG.MULTI_ATTACK_PROC_MULT
 const MULTI_ATTACK_PROC_THRESHOLD = _TCG.MULTI_ATTACK_PROC_THRESHOLD
 const TCG_OPENING_HAND_SIZE     = _TCG.TCG_OPENING_HAND_SIZE

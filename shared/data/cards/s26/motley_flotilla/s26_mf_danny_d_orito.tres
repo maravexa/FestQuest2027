@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Cheese Snack"
 description = "HEAL: restores 2 HP to a Living ally — a heal, so it burns Undead instead of mending them."
-damage_modifier = 2
+damage_modifier = 3
 attack_type = 1
 element = 6
 
@@ -35,7 +35,7 @@ subclass = "Bard"
 faction = 9
 living_type = 0
 hp = 7
-attack = 2
+attack = 1
 defense = 3
 speed = 1
 keywords = Array[StringName]([])

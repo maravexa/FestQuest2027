@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Poisoned Arrow"
 description = "Ranged POISON shot with a chance to envenom."
-damage_modifier = 1
+damage_modifier = 2
 attack_type = 1
 element = 3
 elemental_chance = 50
@@ -37,7 +37,7 @@ subclass = "Scholar"
 faction = 7
 living_type = 1
 hp = 2
-attack = 2
+attack = 1
 defense = 1
 speed = 1
 keywords = Array[StringName]([&"AMPLIFY_X2", &"AMPLIFY"])

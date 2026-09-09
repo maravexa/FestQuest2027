@@ -10,11 +10,12 @@ focal_point = Vector2(0.32857913, 0.58507305)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "5 FIRE DMG + burn to 1 enemy and its neighbours. Half to the 2 beyond."
-damage_modifier = 5
+description = "PHYSICAL DMG across 5 cells
+6 / 4 / 2"
+damage_modifier = 6
 attack_type = 1
-element = 0
-elemental_chance = 100
+element = 5
+elemental_chance = 0
 
 [resource]
 script = ExtResource("1_carddef")

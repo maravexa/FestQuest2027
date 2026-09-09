@@ -1,6 +1,6 @@
 ## StyledConfirmDialog — a framed confirmation popup that matches the sandbox Ctrl+Click menus:
 ## a gold-bordered, translucent-black panel centred over a dimmed full-screen catcher, with a
-## title, a message, and Cancel / OK buttons. A drop-in replacement for the native
+## title, a message, optional caller content, and Cancel / OK buttons. A drop-in replacement for the native
 ## ConfirmationDialog used across Icons & Minions, so every confirmation reads with the same chrome.
 ##
 ## Emits `confirmed` when the OK button is pressed and `canceled` when the Cancel button or the
@@ -18,6 +18,9 @@ signal alt_chosen
 var _panel: PanelContainer = null
 var _title_label: Label = null
 var _message_label: Label = null
+## Optional caller-owned content between the message and buttons. Hidden for ordinary confirms;
+## gear replacement uses it for the full card detail of the piece about to be discarded.
+var _content_host: CenterContainer = null
 var _ok_button: Button = null
 var _cancel_button: Button = null
 ## The optional middle button. Hidden unless setup_alt() gave it a label — a question with three
@@ -72,6 +75,11 @@ func _build_ui() -> void:
 	_message_label.add_theme_color_override("font_color", Color(0.9, 0.9, 0.92))
 	vbox.add_child(_message_label)
 
+	_content_host = CenterContainer.new()
+	_content_host.visible = false
+	_content_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(_content_host)
+
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	btn_row.add_theme_constant_override("separation", 16)
@@ -104,6 +112,25 @@ func setup(title_text: String, message_text: String, ok_text: String = "OK", can
 	_message_label.text = message_text
 	_ok_button.text = ok_text
 	_cancel_button.text = cancel_text
+
+## Confirmation is red by default because most callers delete or quit. Constructive dialogs such
+## as Match Rules can opt into the shared green action treatment without reimplementing the shell.
+func set_confirm_destructive(destructive: bool) -> void:
+	MenuStyle.style_menu_button(_ok_button, 18, 160, 44)
+	if destructive:
+		MenuStyle.style_exit_button(_ok_button)
+	else:
+		MenuStyle.style_start_button(_ok_button)
+
+## Installs optional custom content between the message and action row. The dialog owns the node
+## after this call. Supplying null clears and hides the area again.
+func set_custom_content(content: Control) -> void:
+	for child: Node in _content_host.get_children():
+		_content_host.remove_child(child)
+		child.queue_free()
+	if content != null:
+		_content_host.add_child(content)
+	_content_host.visible = content != null
 
 ## Adds (or, with an empty string, removes) the optional third choice between Cancel and OK. Call
 ## after setup(). Pressing it emits `alt_chosen` and hides the dialog, exactly like the other two.

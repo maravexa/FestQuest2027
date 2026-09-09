@@ -1,4 +1,4 @@
-## BattleInfoPopups — the read-only INFORMATION popups of CardBattleController: the Deck panel
+## BattleInfoPopups — the information popups of CardBattleController: the Deck panel
 ## (opened by clicking either deck square) and the Player panel (opened by clicking either identity
 ## square while nothing is selected).
 ##
@@ -56,13 +56,13 @@ func close() -> void:
 ## Deck square popup: how much of that side's deck is left, plus the two draw rules the whole match
 ## runs on (they are engine constants, so they are read from Constants rather than restated here).
 func open_deck_panel(is_player: bool) -> void:
-	if _bc.match_manager == null or _bc.match_manager.board_state == null:
+	if _bc._game_board == null or _bc._game_board.board_state == null:
 		return
 	_ensure_built()
 	_reset_body(is_player, DECK_PANEL_WIDTH)
 	_title.text = "Your Deck" if is_player else "Opponent's Deck"
 
-	var remaining: int = _bc.match_manager.board_state.get_deck(is_player).size()
+	var remaining: int = _bc.displayed_deck_remaining(is_player)
 	var total: int = _bc.starting_deck_size(is_player)
 	# Falls back to the live count so the row still reads sensibly if the match was stood up by a
 	# path that never recorded a starting size.
@@ -70,14 +70,41 @@ func open_deck_panel(is_player: bool) -> void:
 		total = remaining
 	_body.add_child(_make_stat_row("Cards Left", "%d / %d" % [remaining, total],
 		"Cards still in the draw pile, out of the deck this match started with."))
-	_body.add_child(_make_stat_row("Max Hand Size", str(Constants.MAX_HAND_SIZE),
+	var rules: TCGMatchRules = _bc.displayed_match_rules()
+	_body.add_child(_make_stat_row("Max Hand Size", str(rules.max_hand_size),
 		"Draws that would take the hand past this are skipped."))
-	_body.add_child(_make_stat_row("Draw Per Turn", "refill to %d" % Constants.MAX_HAND_SIZE,
-		"The hand refills to full at the start of each of this side's turns."))
-	_body.add_child(_make_stat_row("Deck-Out Damage", str(Constants.DECKOUT_DAMAGE),
-		"HP lost each turn the deck can no longer refill the hand."))
+	var draw_text: String = ("%d card(s)" % rules.cards_drawn_per_turn) \
+		if rules.draw_mode == TCGMatchRules.DrawMode.FIXED_PER_TURN \
+		else ("refill to %d" % rules.max_hand_size)
+	_body.add_child(_make_stat_row("Draw Per Turn", draw_text,
+		"The base draw at the start of each side's turn; effects may grant more."))
+	_body.add_child(_make_stat_row("Deck-Out Damage", str(rules.deckout_damage),
+		"HP lost when the deck cannot satisfy a requested draw."))
+
+	# Only a player's own deck offers the action. The button remains visible while unavailable so
+	# its SP price is discoverable and its disabled state communicates that the current turn, hand
+	# cap, deck contents, or SP bank does not permit the purchase.
+	if is_player and not _bc.is_spectator and rules.cards_per_paid_draw > 0:
+		var separator := HSeparator.new()
+		_body.add_child(separator)
+		var draw_button := Button.new()
+		var draw_cost: int = _bc.displayed_paid_draw_cost()
+		draw_button.text = "DRAW [%d SP]" % draw_cost \
+			if rules.cards_per_paid_draw == 1 \
+			else "DRAW %d [%d SP]" % [rules.cards_per_paid_draw, draw_cost]
+		draw_button.tooltip_text = "Spend SP to draw %d card%s." % [rules.cards_per_paid_draw,
+			"" if rules.cards_per_paid_draw == 1 else "s"]
+		draw_button.disabled = not _bc.can_purchase_draw_from_deck_popup()
+		draw_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		MenuStyle.style_menu_button(draw_button, int(16 * UI_SCALE), 0, int(42 * UI_SCALE))
+		draw_button.pressed.connect(_on_paid_draw_pressed)
+		_body.add_child(draw_button)
 
 	_show()
+
+func _on_paid_draw_pressed() -> void:
+	close()
+	_bc.purchase_draw_from_deck_popup()
 
 # ---------------------------------------------------------------------------
 # Player panel
@@ -101,6 +128,23 @@ func open_player_panel(is_player: bool) -> void:
 	if deck_name.is_empty():
 		deck_name = "Unnamed Deck"
 	_body.add_child(_make_stat_row("Deck", deck_name, ""))
+
+	var rules: TCGMatchRules = _bc.displayed_match_rules()
+	_body.add_child(_make_stat_row("SP / Turn", str(rules.spawn_points_per_turn),
+		"Base spawn points added to this side's bank each turn, before active modifiers."))
+	var economy_effects: Array = _bc.displayed_player_economy_effects(is_player)
+	if not economy_effects.is_empty():
+		_body.add_child(_make_section_label("Active Effects"))
+		for raw: Variant in economy_effects:
+			var effect: Dictionary = raw as Dictionary
+			var amount: int = int(effect.get("amount", 0))
+			var turns: int = int(effect.get("turns_remaining", 0))
+			var duration: String = "active" if turns < 0 else "%d turn%s left" % [
+				turns, "" if turns == 1 else "s"]
+			var scope: String = String(effect.get("scope", ""))
+			var modifier: String = "%+d SP%s / %s" % [
+				amount, " " + scope if not scope.is_empty() else "", duration]
+			_body.add_child(_make_stat_row(String(effect.get("source", "Effect")), modifier, ""))
 
 	if _deck_is_secret(is_player):
 		# A LAN opponent's list is theirs, not the host's to read off the board mid-match. The name
@@ -252,6 +296,14 @@ func _make_stat_row(label_text: String, value_text: String, hint: String) -> Con
 	value_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(value_label)
 	return row
+
+func _make_section_label(text: String) -> Control:
+	var label := Label.new()
+	label.text = text
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", int(15 * UI_SCALE))
+	label.add_theme_color_override("font_color", TITLE_GOLD)
+	return label
 
 func _make_note(text: String) -> Control:
 	var note := Label.new()

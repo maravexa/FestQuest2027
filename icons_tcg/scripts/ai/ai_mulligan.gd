@@ -24,12 +24,10 @@ static func evaluate_hand(
 	# opening hand harder is the stronger play. Tier 1 therefore plays what it was dealt and tier 4
 	# re-rolls three cards through its personality's mull_* weights.
 	#
-	# The count must be expressed against the OPENING HAND, not a literal: it is the DISCARD side of
-	# the ladder (0/1/2/3 across tiers 1-4) that is tuned, so it is derived from
-	# Constants.TCG_OPENING_HAND_SIZE and follows that constant when it moves. A hard-coded keep
-	# count above the opening hand size makes the upper tiers keep everything and kills all 20
-	# mull_* weights in AIPersonalityProfile, which is exactly what the previous 3 + tier did.
-	var keep_count: int = mini(hand.size(), maxi(1, Constants.TCG_OPENING_HAND_SIZE - (tier - 1)))
+	# Express the ladder against the hand actually dealt: TCGMatchRules can change the opening size,
+	# while the difficulty contract remains "return 0/1/2/3 cards across tiers 1-4". A one-card
+	# opening keeps its one playable card at every tier rather than trying to return an empty hand.
+	var keep_count: int = maxi(1, hand.size() - (tier - 1))
 
 	var kept: Array[int] = []
 	for i: int in range(keep_count):

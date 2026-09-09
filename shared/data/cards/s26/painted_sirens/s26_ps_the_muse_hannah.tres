@@ -9,7 +9,7 @@ script = ExtResource("2_ability")
 ability_name = "Mesmerize"
 description = "TAUNT ON HIT: the last enemy this Siren hits can only attack her back."
 keyword = &"TAUNT_ON_HIT"
-damage_modifier = 1
+damage_modifier = 2
 attack_type = 2
 element = 4
 
@@ -25,7 +25,7 @@ element = 4
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Colorshift"
-description = "RESIST LAST ELEMENT: 50% resistance to the last element that struck this Siren."
+description = "+50% LAST ELEMENT RESIST"
 keyword = &"RESIST_LAST_ELEMENT"
 element = 4
 
@@ -40,7 +40,7 @@ subclass = "Colorshifter"
 faction = 8
 living_type = 0
 hp = 9
-attack = 3
+attack = 2
 defense = 2
 speed = 3
 keywords = Array[StringName]([&"TAUNT_ON_HIT", &"COPY_ELEMENT_ON_HIT", &"RESIST_LAST_ELEMENT"])

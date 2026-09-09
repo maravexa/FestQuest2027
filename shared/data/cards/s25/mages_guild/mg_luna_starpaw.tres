@@ -3,37 +3,37 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_jm717"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_70dt3"]
 script = ExtResource("1_jm717")
 focal_point = Vector2(0.5167879, 0.5076974)
 zoom = 1.1
 
-[sub_resource type="Resource" id="CardAbility_2"]
+[sub_resource type="Resource" id="Resource_6u5qu"]
 script = ExtResource("2_ability")
-attack_type = 2
 ability_name = "Hex Bite"
 description = "2 hex per attack"
-damage_modifier = 2
+damage_modifier = 3
+attack_type = 2
 element = 8
 elemental_chance = 100
 stack_count = 2
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Fetch"
+description = "Attacking while braced: 50% to fetch a gear off the creature you hit."
+keyword = &"PICKPOCKET"
+shield_modifier = 3
+attack_type = 2
+element = 4
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Companion"
 description = "+3 DMG with Spellweaver Jess or Grilldaddy Seth"
 keyword = &"COMPANION"
-
-[sub_resource type="Resource" id="CardAbility_1"]
-script = ExtResource("2_ability")
-attack_type = 2
-ability_name = "Fetch"
-description = "Attacking while braced: 50% to fetch a gear off the creature you hit."
-keyword = &"PICKPOCKET"
-shield_modifier = 2
-element = 4
 
 [resource]
 script = ExtResource("1_carddef")
@@ -44,16 +44,15 @@ card_class = 0
 subclass = "Beast"
 faction = 1
 hp = 6
-attack = 4
-defense = 2
+attack = 3
 keywords = Array[StringName]([&"PICKPOCKET", &"COMPANION"])
 companion_partner_ids = Array[StringName]([&"mg_spellweaver_jess", &"gg_grilldaddy_seth"])
-attack_ability = SubResource("CardAbility_2")
+attack_ability = SubResource("Resource_6u5qu")
 defense_ability = SubResource("CardAbility_1")
 passive_ability = SubResource("CardAbility_3")
 unlock_source = &"mg_luna_starpaw"
 creature_tag = &"mg_luna_starpaw"
 art_focus = SubResource("Resource_70dt3")
+model_scene = ExtResource("3_superhero_model")
 flavor_text = "Loyal & loving companion to Spellweaver Jess and Grilldaddy Seth"
 original_csv_id = "34"
-model_scene = ExtResource("3_superhero_model")

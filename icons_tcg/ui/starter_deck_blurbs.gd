@@ -63,7 +63,7 @@ const BLURBS: Dictionary = {
 	"trashfighters_trashfighters_fury": {
 		"tagline": "More swings",
 		"pro": "Speed is your currency — your bodies act more often than anyone else's and stack elements fast.",
-		"con": "A single stun or frost pip costs you a whole attack, so control decks hurt you more than most.",
+		"con": "A stun costs an attack, and even one frost pip can freeze your turn, so control decks hurt you more than most.",
 	},
 	# ── Bards College — flexibility, stance freedom, best-in-class at nothing ────
 	"bards_college_bardic_flames": {
@@ -87,7 +87,7 @@ const BLURBS: Dictionary = {
 		"pro": "Grillers shrug off fire and hit back hard, which makes the whole fire-damage archetype a favourable matchup.",
 		"con": "You are slow, and a deck that wins before turn ten never gives your kitchen time to work.",
 	},
-	# Display name is "Garden Grill"; the key stays the old stem (see the Jolly Bones note below).
+	# Display name is "Hearty Chefs"; the key stays the legacy stem for save compatibility.
 	"gourmet_guild_iron_chef": {
 		"tagline": "Grown and grilled",
 		"pro": "Fire barely scratches your grillers and your foragers regrow what does — almost nothing sticks to this board.",
@@ -109,9 +109,8 @@ const BLURBS: Dictionary = {
 		"pro": "You steal the opponent's equipment and use it yourself, which swings a game by two cards at once.",
 		"con": "Against a deck carrying little gear you have stolen nothing, and your pirates are frail on their own.",
 	},
-	# Key is the FILE STEM, which is deliberately unchanged: the deck's display name became
-	# "Jolly Bones" but renaming the .tres would break every saved deck and audit reference keyed
-	# to the old stem for no gain.
+	# Key is the FILE STEM, which is deliberately unchanged: the display name is
+	# "Squatch's Bonehunters", but renaming the .tres would break saved deck references.
 	"shadow_legion_death_and_taxes": {
 		"tagline": "The crew that came back",
 		"pro": "Every body that falls makes your skeletons harder to kill, so a long, bloody game is the one you want.",
