@@ -40,6 +40,29 @@ func _run() -> void:
 	print("  using '%s' (defense shield_modifier %+d)" % [def.card_name, def.defense_ability.shield_modifier])
 
 	_inst = TCGCardInstance.create_from_definition(def, true)
+
+	# A stance flip preserves the depleted percentage instead of adding the stance modifier as free
+	# recharge. Keep this synthetic and exact so the canonical 2/5 -> 3/7 case cannot depend on which
+	# shipped card the database happened to return above.
+	var ratio_def: CardDefinition = CardDefinition.new()
+	ratio_def.hp = 5
+	ratio_def.defense = 5
+	ratio_def.defense_ability = CardAbility.new()
+	ratio_def.defense_ability.shield_modifier = 2
+	var ratio_inst: TCGCardInstance = TCGCardInstance.create_from_definition(ratio_def, true)
+	ratio_inst.switch_stance(Constants.Stance.ATTACK)
+	ratio_inst.current_shield = 2
+	ratio_inst.switch_stance(Constants.Stance.DEFENSE)
+	_expect(ratio_inst.current_shield == 3 and ratio_inst.get_effective_shield() == 7,
+		"stance SHD preserves 40%%, rounded up (2/5 -> %d/7)" % ratio_inst.current_shield)
+	ratio_inst.switch_stance(Constants.Stance.ATTACK)
+	_expect(ratio_inst.current_shield == 2,
+		"rounding does not ratchet SHD through repeated flips (%d/5)" % ratio_inst.current_shield)
+	ratio_inst.current_shield = 0
+	ratio_inst.switch_stance(Constants.Stance.DEFENSE)
+	_expect(ratio_inst.current_shield == 0,
+		"switching an empty SHD pool to DEFENSE does not regenerate it")
+
 	var host := Control.new()
 	host.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(host)
@@ -88,6 +111,9 @@ func _run() -> void:
 	_inst.reset_shields()
 	var full_shield: int = _inst.current_shield
 	_inst.current_shield = 0
+	# In a live match the manager caches this forecast during aura/upkeep reconciliation. This
+	# isolated widget probe supplies the same engine projection explicitly.
+	_inst.projected_upkeep_shield = _inst.projected_shield()
 	await _repaint()
 	_expect(_shd()._regen == full_shield,
 		"an empty shield marks all %d cells as coming back" % full_shield)
@@ -96,10 +122,12 @@ func _run() -> void:
 
 	# One storm pip blocks one point of recharge — the whole reason the dash exists.
 	_inst.apply_element_stack(Constants.ElementType.STORM, 1)
+	_inst.projected_upkeep_shield = _inst.projected_shield()
 	await _repaint()
 	_expect(_shd()._regen == maxi(full_shield - 1, 0),
 		"1 storm pip blocks 1 cell (%d marked)" % _shd()._regen)
 	_inst.apply_element_stack(Constants.ElementType.STORM, 2)
+	_inst.projected_upkeep_shield = _inst.projected_shield()
 	await _repaint()
 	_expect(_shd()._regen == maxi(full_shield - 3, 0),
 		"3 storm pips block 3 (%d marked of %d)" % [_shd()._regen, full_shield])
@@ -129,7 +157,9 @@ func _run() -> void:
 	_expect(_hp()._regen == 0, "a creature with no upkeep healing marks nothing")
 	_inst.projected_upkeep_heal = 2
 	await _repaint()
-	_expect(_hp()._regen == 2, "a projected 2 HP heal marks 2 cells (%d)" % _hp()._regen)
+	var expected_hp_regen: int = mini(2, _hp()._total - _hp()._filled)
+	_expect(_hp()._regen == expected_hp_regen,
+		"a projected 2 HP heal marks the available %d cells (%d)" % [expected_hp_regen, _hp()._regen])
 	# The mark is an annotation on EMPTY cells, so it can never exceed the hole it fills.
 	_inst.projected_upkeep_heal = 99
 	await _repaint()
@@ -161,6 +191,30 @@ func _run() -> void:
 	_expect(_hp()._preview == 1, "hp bar flashes the hp share of a hit")
 	_slot.clear_damage_preview()
 	_expect(_shd()._preview == 0 and _hp()._preview == 0, "clearing the preview stops both flashes")
+
+	# --- equipped gear rows spend their expanded lower space on landscape card art ---
+	print("-- gear preview art --")
+	var gear_def: CardDefinition = null
+	for candidate: CardDefinition in CardDatabase.get_all_cards():
+		if candidate.card_class == Constants.CardClass.GEAR \
+				and CardDatabase.get_active_card_texture(candidate.id) != null:
+			gear_def = candidate
+			break
+	if gear_def == null:
+		_expect(false, "an authored gear card with art exists for the preview test")
+	else:
+		var gear_slot: GearSlotDisplay = GearSlotDisplay.new()
+		gear_slot.position = Vector2(300, 20)
+		gear_slot.size = Vector2(220, 150)
+		host.add_child(gear_slot)
+		await get_tree().process_frame
+		gear_slot.update_slot(TCGCardInstance.create_from_definition(gear_def, true), "Weapon", "")
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_expect(gear_slot._art_rect.visible and gear_slot._art_rect.texture != null,
+			"equipped gear shows its card art beneath the label and modifiers")
+		_expect(gear_slot._art_rect.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_COVERED,
+			"gear art fills its landscape strip without changing the slot width")
 
 	print("---")
 	if _fail == 0:

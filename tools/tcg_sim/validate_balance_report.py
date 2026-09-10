@@ -77,6 +77,8 @@ def main():
     report = data["report"]
     if report.get("schema_version", 0) < 3:
         raise SystemExit("validate_balance_report: report schema predates turn telemetry")
+    if data.get("turn_telemetry") and not report.get("turn_bands"):
+        raise SystemExit("validate_balance_report: populated global turn telemetry rendered no series")
     validate_one_point_distribution(report["summary"]["deck_distribution"], report["deck_rows"], "standard")
     if report["palettes"]["factions"].get("Shadow Legion") != "#05070a":
         raise SystemExit("validate_balance_report: Shadow Legion palette is not the black inverted scheme")
@@ -138,6 +140,11 @@ def main():
     for slug, page_data in data["report"]["deck_pages"].items():
         page = deck_dir / f"{slug}.html"
         detail = page.read_text(encoding="utf-8") if page.exists() else ""
+        deck_name = page_data["deck"]["name"]
+        if data.get("deck_turn_telemetry", {}).get(deck_name) and not page_data.get("turn_bands"):
+            raise SystemExit(
+                f"validate_balance_report: populated turn telemetry rendered no series in {page}"
+            )
         roster_count = sum(card["count"] for card in page_data["deck"]["roster"])
         marker = f'data-deck="{slug}" data-roster-cards="{roster_count}" data-matchups="{len(page_data["matchups"])}"'
         if marker not in detail:

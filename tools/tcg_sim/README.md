@@ -1,14 +1,15 @@
 # `tools/tcg_sim` — Icons TCG balance tooling
 
-Two headless Godot tools and three Python scripts. Together they answer "is this set of decks
-balanced, and if not, which lever moves it" with numbers instead of impressions.
+Headless Godot tools plus Python orchestration and analysis scripts. Together they answer "is this
+set of decks balanced, and if not, which lever moves it" with numbers instead of impressions.
 
 | File | What it does |
 |------|--------------|
 | `deck_stats.gd` | Static analysis. Resolves a folder of `DeckDefinition` decks through the real `CardDatabase` and emits every extractable per-deck metric plus cross-deck ranks and z-scores. The per-deck formulas (and the keyword-tech bucket lists) live in the shared in-game engine `icons_tcg/scripts/stats/tcg_deck_metrics.gd` (`TCGDeckMetrics`) — the same class the deck builder's pillar strip, Deck Stats tab, and card summary compute from — so edit formulas THERE, and the audit + live UI stay in lockstep. |
-| `sim_matches.gd` | Empirical analysis. Plays real AI-vs-AI matches through the shipped `TCGMatchManager` and records outcomes plus full `TCGMatchStats` telemetry — and, per pair, a `flow` block of game-flow aggregates (final lead gained, lead changes, comebacks, AoE volley/wipe counters, ATTACK-stance occupancy) derived from the per-turn board timeline. Seats are configurable independently: `--tier-p1/--tier-p2` and `--features-p1/--features-p2` (AIFeatures — `all`, `none`, or a comma list), which is what makes asymmetric AI A/B sweeps possible. `--match-log=` writes a per-match JSONL corpus (flow + compact timelines); `--events-out= --events-sample=K` dumps full structured `CombatEvent` streams for the first K games of each pair (the deep-mining dataset). |
+| `sim_matches.gd` | Empirical analysis. Plays real AI-vs-AI matches through the shipped `TCGMatchManager`. Telemetry profiles range from outcome-only hypothesis sweeps to full per-turn audit/event collection. Seats are configurable independently with `--tier-p1/--tier-p2` and `--features-p1/--features-p2`. `--progress-json` emits machine-readable start/progress/done/failure events including rate and ETA. `--match-log=` writes per-match JSONL; `--events-out= --events-sample=K` samples complete `CombatEvent` streams. |
+| `tcg_sweep.py` | Primary sweep coordinator. Creates immutable manifests, schedules bounded local or SSH tasks, streams durable progress/ETA, retries and resumes incomplete work, compresses and checksums artifacts, verifies provenance and pair coverage, then invokes the strict merger. |
 | `../bench_tcg_phase_timing.gd` | CPU timing probe. Replays one deterministic TCG matchup headlessly and reports setup, full-match, and DRAW / PLAY / END wall-clock timings through the manager's existing `phase_changed` signal. PLAY intentionally remains combined: splitting AI scoring, action application, and combat requires production instrumentation or a script-profiler capture. |
-| `merge_results.py` | Folds the sharded sim output into seat-combined matchups, per-deck and per-faction win rates with Wilson intervals. |
+| `merge_results.py` | Strictly validates and folds sharded sim output into seat-combined matchups, per-deck and per-faction win rates with Wilson intervals. Legacy pre-manifest shards require `--allow-legacy`. |
 | `analyze_flow.py` | The game-flow report over a sweep's `flow` blocks: per-deck steamroll/comeback/collapse profiles, volley usage, stance occupancy, matchup texture (earliest-decided and grindiest cells), wipe-victim stance. `--ab` reads an asymmetric sweep as a candidate-vs-baseline AI comparison (P1 = candidate): overall + mirror head-to-head strength with CIs, per-deck deltas, and behavioral deltas (did the candidate actually volley/brace more). |
 | `analyze_progression.py` | Streams a sweep's `--match-log` corpus plus turn-telemetry shards to measure the retrospective final-lead turn, live leader accuracy by absolute turn and threat-margin band, comeback rates at several deficit depths, lead-change frequency, and survivor-conditioned average board/economy progression. |
 | `analyze_keywords.py` | Streams the turn-stamped `kf` timeline into global and per-deck keyword-fire summaries: first-fire turn, winner/loser distribution, pre/post-final-lead timing, and win rate after cumulative fire thresholds. These are experiment leads, not causal estimates. |
@@ -32,7 +33,10 @@ and arbitrary percentile bands without enabling the much larger per-match log. T
 
 - instantaneous face HP/max HP; cumulative board HP/max HP, DMG, SHD, SPD, bodies and ATTACK stance;
 - deck, hand, and graveyard sizes plus banked and active-side available spawn points;
-- cumulative cards, creatures, and Specials played; damage dealt; and spawn points received; and
+- cumulative cards, creatures, and Specials played; damage dealt; and spawn points received;
+- match-level SP spent, SP banked at completed turn ends, paid draws, terminal cause, first-mover
+  outcome, final face damage, deck-out damage, healing, resistance prevention, and gear equips for
+  both seats;
 - cumulative pips given/received plus current board pips, split by element;
 - cumulative resolved fires for every registered keyword, split by side and keyword; and
 - live stance-aware carrier counts for every registered keyword, including gear, grants, and auras.
@@ -63,8 +67,8 @@ For the stronger live question—“if one side leads now, how often do they act
 
 ```bash
 python3 tools/tcg_sim/analyze_progression.py \
-    'tools/tcg_sim/out/<round>/matches.s*.jsonl' \
-    --results 'tools/tcg_sim/out/<round>/results_*.json' \
+    'tools/tcg_sim/out/sweeps/<round>/results/*.matches.jsonl.gz' \
+    --results 'tools/tcg_sim/out/sweeps/<round>/results/shard-*.json.gz' \
     --out tools/tcg_sim/out/<round>/progression_analysis.json
 ```
 
@@ -134,30 +138,73 @@ handoff. Keep the generated `reports/deck-balance/latest/` pair committed when r
 The `xl/` subfolder holds the DeckXL generation + analysis tooling (the 183 XL decks and the
 XL sweeps of `docs/XL_SWEEP_0.5.0.md`) — see `xl/README.md`.
 
+## Telemetry profiles
+
+Choose the least expensive profile that answers the question. The selected profile and all run
+arguments are part of the immutable config identity, so unlike profiles cannot be mixed.
+
+| Profile | Contents | Intended use |
+|---------|----------|--------------|
+| `outcomes` | Wins, timeouts, turns, final HP, AI personality matchup counts | Fast baseline/variant attribution and win-rate sweeps |
+| `balance` | Outcomes plus `TCGMatchStats` totals and flow aggregates | Routine balance diagnosis without per-turn distributions |
+| `audit` | Balance plus global and per-deck turn telemetry and keyword fires | Full report generation; default for direct simulator compatibility |
+| `events` | Audit plus required sampled event corpora | Deep causal/event-sequence investigations |
+
+In a representative 100-match local probe, `outcomes` and `balance` each took about 1.5 seconds
+while `audit` took 2.3 seconds. The match loop remains the dominant cost and no further obvious safe
+engine hot-path optimization was found; profile selection is the useful speed lever in this pass.
+
 ## Running
 
 ```bash
 # 1. Static metrics for the S25 Exotic tier
 godot --headless --script tools/tcg_sim/deck_stats.gd
 
-# 2. Validate the simulator BEFORE trusting any sweep (see "Validation" below)
-godot --headless --script tools/tcg_sim/sim_matches.gd -- \
-    --selftest --games=400 --out=res://tools/tcg_sim/out/selftest.json
+# 2. Validate the simulator BEFORE trusting any sweep (see "Validation" below).
+python3 tools/tcg_sim/tcg_sweep.py plan tools/tcg_sim/out/sweeps/selftest \
+    --tasks 1 --selftest --games 400 --telemetry-profile outcomes
+python3 tools/tcg_sim/tcg_sweep.py run tools/tcg_sim/out/sweeps/selftest --workers 1
+python3 tools/tcg_sim/tcg_sweep.py verify tools/tcg_sim/out/sweeps/selftest
 
 # Optional: CPU phase attribution for one repeatable representative matchup.
 godot --headless --script tools/bench_tcg_phase_timing.gd -- \
     --no-mods --games=10 --seed=20250 --out=user://profiling/tcg_phase_timing.json
 
-# 3. Full 18x18 sweep, 16 parallel shards (write each round into its own out/ subdirectory)
-for i in $(seq 0 15); do
-  godot --headless --script tools/tcg_sim/sim_matches.gd -- \
-      --no-mods --games=400 --seed=20250 --shard=$i --shards=16 \
-      --out=res://tools/tcg_sim/out/results_$i.json &
-done; wait
+# 3. Plan once. Tasks are deterministic units; workers are concurrent Godot processes.
+python3 tools/tcg_sim/tcg_sweep.py plan tools/tcg_sim/out/sweeps/round-1 \
+    --tasks 64 --games 400 --seed 20250 --telemetry-profile audit
 
-# 4. Merge and summarise
-python3 tools/tcg_sim/merge_results.py
+# 4. Run locally, inspect from another shell or agent, and resume after interruption if needed.
+python3 tools/tcg_sim/tcg_sweep.py run tools/tcg_sim/out/sweeps/round-1 --workers 16
+python3 tools/tcg_sim/tcg_sweep.py status tools/tcg_sim/out/sweeps/round-1
+python3 tools/tcg_sim/tcg_sweep.py resume tools/tcg_sim/out/sweeps/round-1 --workers 16
+
+# 5. Verify checksums/provenance/coverage, then merge.
+python3 tools/tcg_sim/tcg_sweep.py verify tools/tcg_sim/out/sweeps/round-1
+python3 tools/tcg_sim/tcg_sweep.py merge tools/tcg_sim/out/sweeps/round-1
 ```
+
+The coordinator writes `manifest.json` once, updates `status.json` atomically, and stores gzip
+artifacts plus SHA-256 sidecars under `results/`. Each Godot process also has its own log. Progress
+events report completed/total matches, EWMA matches per second, current pair, elapsed time, and ETA;
+the coordinator folds those into a run-wide status without scraping human log prose.
+
+For several synchronized SSH nodes, copy `hosts.example.json`, edit the paths/slot counts, and pass
+it to both run and preflight verification:
+
+```bash
+python3 tools/tcg_sim/tcg_sweep.py run tools/tcg_sim/out/sweeps/round-1 \
+    --inventory tools/tcg_sim/hosts.json --workers 32
+python3 tools/tcg_sim/tcg_sweep.py verify tools/tcg_sim/out/sweeps/round-1 \
+    --inventory tools/tcg_sim/hosts.json
+```
+
+Every participating checkout must remain unchanged for the run and match the manifest's Git
+revision, relevant-content fingerprint, Godot version, and Godot executable checksum. Configure
+non-default SSH ports in SSH config or use the inventory's separate `ssh_args` and `scp_args` lists.
+Remote workers execute the same manifest/task protocol as local workers; only transport differs.
+Temporary source-patch experiments remain local because applying a variant to independent live
+remote checkouts is deliberately unsupported.
 
 ### The tune report (before/after HTML)
 
@@ -171,7 +218,7 @@ sweep again:
 # `git diff` comes back byte-identical after you restore them)
 ... sweep into out/<round>_base/ ... && python3 tools/tcg_sim/merge_results.py \
     --glob 'tools/tcg_sim/out/<round>_base/results_*.json' \
-    --out tools/tcg_sim/out/<round>_base/merged.json
+    --out tools/tcg_sim/out/<round>_base/merged.json --allow-legacy
 
 # AFTER — same seed, same tier, change reapplied → out/<round>/merged.json
 
@@ -198,11 +245,11 @@ discount anything smaller.
 `narrative.json` carries the authored prose only (`sub`, `notes`, `changes`, `findings`); every
 figure on the page comes from the measured blob, so re-running the pipeline re-sources the document.
 
-A match costs roughly **39 ms** sweep-average (measured 2026-08-16 after two optimization
-passes — it was ~197 ms at round 24), so the full 324-ordered-pair × 400-game sweep
-(129,600 matches) is about 5–6 minutes across 16 shards. If sweeps creep slower again,
-profile before shrinking them: the cost history is `refresh_all_auras()` and the
-printed-keyword scans dominating the combat loop (see `docs/0.5_BALANCE_AUDIT.md` §4).
+The earlier full-audit sweep measurement was roughly **39 ms per match** (2026-08-16, after two
+optimization passes; it was ~197 ms at round 24). Hardware and matchup mix matter, so use the live
+coordinator velocity and ETA for operational estimates. If sweeps regress, profile before shrinking
+them: the historical hot paths are `refresh_all_auras()` and printed-keyword scans in the combat
+loop (see `docs/0.5_BALANCE_AUDIT.md` §4).
 
 ### The parse verifier does NOT gate this
 
@@ -231,7 +278,7 @@ rather than reaching through the autoload — see the note at the top of `shared
 `ModLoader` loads `res://mods/`, `user://mods/` **and the active profile's Card Editor cards** at
 startup, and a headless run shares the developer's real `user://` profile — so an unflagged sweep
 measures whatever that machine happens to have installed. `--no-mods` disables the loader for the
-session; `run_experiment.py` passes it on every shard automatically.
+session; both `tcg_sweep.py` and `run_experiment.py` pass it on every task automatically.
 
 **A seeded diff cannot catch this.** Baseline and variant load the same wrong catalogue, so the
 contamination cancels out of the comparison and every cell still looks bit-identical. The sim now
@@ -251,8 +298,10 @@ Consequences you can lean on:
   targeted variant run is directly comparable against a full baseline.
 - After any change, cells that differ from baseline were moved by the change, exactly.
 
-(Sweeps from before 2026-08-16 used run-wide RNG whose stream depended on the shard layout;
-they are not cell-comparable with new runs. Re-run baselines rather than mixing.)
+(Sweeps from before 2026-08-16 used run-wide RNG whose stream depended on the shard layout. The
+2026-09-09 toolchain also began explicitly seeding the P1 AI controller instead of letting it draw
+from ambient global RNG. Both changes invalidate comparisons to older result baselines; re-run the
+baseline with the same manifest-era simulator.)
 
 ## Hypothesis testing (`run_experiment.py`)
 
@@ -266,8 +315,10 @@ python3 tools/tcg_sim/compare_experiments.py tools/tcg_sim/out/r1
 Patches are exact find/replace with `expect_count` guards — a stale patch (the constant moved,
 the card was reseeded) aborts BEFORE anything runs instead of silently testing the wrong thing.
 The tree is restored unconditionally afterwards and the runner verifies `git diff` is unchanged.
-Full-grid variants cost one sweep each (~5–6 min); a `filter_decks` variant touching 2 of 18
-decks costs ~20% of that. Sequential variants cannot contaminate each other.
+Full-grid variants cost one sweep each; a `filter_decks` variant touching 2 of 18 decks costs about
+20% of that. The runner defaults experiments to the `outcomes` profile, exposes coordinator
+progress/ETA, and verifies every completed artifact. Sequential variants cannot contaminate each
+other. Set `telemetry_profile` in the experiment JSON only when the hypothesis needs richer data.
 
 ## Attributing a matchup to cards (`outlier_cards.py`)
 

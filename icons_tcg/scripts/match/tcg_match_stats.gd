@@ -35,9 +35,34 @@ var ally_resurrected_by_class: Dictionary = {}
 # Total HP healed onto the player's own creatures, and total HP damage the
 # player's own creatures prevented through resistances/immunities.
 var player_healing: int = 0
+var opponent_healing: int = 0
 var player_damage_resisted: int = 0
+var opponent_damage_resisted: int = 0
 # Gear the player equipped, keyed by gear subclass (lower-case string → count).
 var gear_equipped_by_subclass: Dictionary = {}
+## Opponent-side twin used by symmetric simulation telemetry. The legacy unprefixed bucket remains
+## player-only for StatsMgr compatibility.
+var opponent_gear_equipped_by_subclass: Dictionary = {}
+## Identity-square damage is separate from the historical creature-damage counters above.
+var player_face_damage_dealt: int = 0
+var opponent_face_damage_dealt: int = 0
+var player_deckout_damage_taken: int = 0
+var opponent_deckout_damage_taken: int = 0
+## Economy ledger. Banked-at-end is sampled only for turns that reach END; a lethal PLAY phase has
+## no completed turn-end sample.
+var player_sp_spent: int = 0
+var opponent_sp_spent: int = 0
+var player_sp_banked_at_turn_end: int = 0
+var opponent_sp_banked_at_turn_end: int = 0
+var player_turn_ends_recorded: int = 0
+var opponent_turn_ends_recorded: int = 0
+var player_paid_draws: int = 0
+var opponent_paid_draws: int = 0
+## Low-cardinality terminal telemetry; numeric leaves fold through the simulator's generic merger.
+var end_causes: Dictionary = {}
+var first_move_outcomes: Dictionary = {
+	"games": 0, "first_mover_wins": 0, "second_mover_wins": 0, "timeouts": 0,
+}
 # Dodges, stuns (in turns lost), and gear steals, split into the player's
 # side (self) and the opponent's side (enemy).
 var dodges_self: int = 0
@@ -193,25 +218,99 @@ func record_element_effect(target: TCGCardInstance, element: Constants.ElementTy
 		_bump(elements_inflicted, int(element))
 
 
-## Records HP healed onto the player's own creatures (positive amounts only)
-## toward lifetime healing. No-op for the opponent's creatures.
+## Records positive HP restored to either side's creatures. The legacy player_healing field keeps
+## its original player-only meaning; opponent_healing is its simulation-facing twin.
 func record_healing(card: TCGCardInstance, amount: int) -> void:
-	if amount > 0 and card.controller_is_player:
+	if card != null:
+		record_healing_for_side(card.controller_is_player, amount)
+
+
+func record_healing_for_side(side: bool, amount: int) -> void:
+	if amount <= 0:
+		return
+	if side:
 		player_healing += amount
+	else:
+		opponent_healing += amount
 
 
-## Records HP damage prevented by the player's own creatures' resistances /
-## immunities (positive amounts only). No-op for the opponent's creatures.
+## Records positive HP damage prevented by either side's resistances/immunities. The legacy
+## player_damage_resisted field keeps its original player-only meaning.
 func record_resisted(card: TCGCardInstance, amount: int) -> void:
-	if amount > 0 and card.controller_is_player:
+	if card != null:
+		record_resisted_for_side(card.controller_is_player, amount)
+
+
+func record_resisted_for_side(side: bool, amount: int) -> void:
+	if amount <= 0:
+		return
+	if side:
 		player_damage_resisted += amount
+	else:
+		opponent_damage_resisted += amount
 
 
-## Tallies a player gear equip by subclass for the Stats screen (player only).
-func record_gear_equipped(gear_subclass: String) -> void:
+## Tallies a successful gear equip by side. The unprefixed legacy bucket remains player-only.
+func record_gear_equipped(gear_subclass: String, side: bool = true) -> void:
 	if gear_subclass == "":
 		return
-	gear_equipped_by_subclass[gear_subclass] = int(gear_equipped_by_subclass.get(gear_subclass, 0)) + 1
+	var bucket: Dictionary = gear_equipped_by_subclass if side else opponent_gear_equipped_by_subclass
+	bucket[gear_subclass] = int(bucket.get(gear_subclass, 0)) + 1
+
+
+func record_face_damage(attacker_is_player: bool, amount: int) -> void:
+	if amount <= 0:
+		return
+	if attacker_is_player:
+		player_face_damage_dealt += amount
+	else:
+		opponent_face_damage_dealt += amount
+
+
+func record_deckout_damage(victim_is_player: bool, amount: int) -> void:
+	if amount <= 0:
+		return
+	if victim_is_player:
+		player_deckout_damage_taken += amount
+	else:
+		opponent_deckout_damage_taken += amount
+
+
+func record_sp_spent(side: bool, amount: int) -> void:
+	if amount <= 0:
+		return
+	if side:
+		player_sp_spent += amount
+	else:
+		opponent_sp_spent += amount
+
+
+func record_turn_end_economy(side: bool, banked: int) -> void:
+	if side:
+		player_sp_banked_at_turn_end += maxi(banked, 0)
+		player_turn_ends_recorded += 1
+	else:
+		opponent_sp_banked_at_turn_end += maxi(banked, 0)
+		opponent_turn_ends_recorded += 1
+
+
+func record_paid_draw(side: bool) -> void:
+	if side:
+		player_paid_draws += 1
+	else:
+		opponent_paid_draws += 1
+
+
+func record_match_outcome(cause: String, player_won: bool, player_went_first: bool) -> void:
+	var cause_key: String = cause if not cause.is_empty() else "unknown"
+	end_causes[cause_key] = int(end_causes.get(cause_key, 0)) + 1
+	first_move_outcomes["games"] = int(first_move_outcomes["games"]) + 1
+	if cause_key == "turn_limit":
+		first_move_outcomes["timeouts"] = int(first_move_outcomes["timeouts"]) + 1
+	elif player_won == player_went_first:
+		first_move_outcomes["first_mover_wins"] = int(first_move_outcomes["first_mover_wins"]) + 1
+	else:
+		first_move_outcomes["second_mover_wins"] = int(first_move_outcomes["second_mover_wins"]) + 1
 
 
 ## Records a dodge. A player-controlled dodger counts as "self".
@@ -291,8 +390,25 @@ func to_dict() -> Dictionary:
 		"ally_resurrected_by_rarity": ally_resurrected_by_rarity,
 		"ally_resurrected_by_class": ally_resurrected_by_class,
 		"player_healing": player_healing,
+		"opponent_healing": opponent_healing,
 		"player_damage_resisted": player_damage_resisted,
+		"opponent_damage_resisted": opponent_damage_resisted,
 		"gear_equipped_by_subclass": gear_equipped_by_subclass,
+		"opponent_gear_equipped_by_subclass": opponent_gear_equipped_by_subclass,
+		"player_face_damage_dealt": player_face_damage_dealt,
+		"opponent_face_damage_dealt": opponent_face_damage_dealt,
+		"player_deckout_damage_taken": player_deckout_damage_taken,
+		"opponent_deckout_damage_taken": opponent_deckout_damage_taken,
+		"player_sp_spent": player_sp_spent,
+		"opponent_sp_spent": opponent_sp_spent,
+		"player_sp_banked_at_turn_end": player_sp_banked_at_turn_end,
+		"opponent_sp_banked_at_turn_end": opponent_sp_banked_at_turn_end,
+		"player_turn_ends_recorded": player_turn_ends_recorded,
+		"opponent_turn_ends_recorded": opponent_turn_ends_recorded,
+		"player_paid_draws": player_paid_draws,
+		"opponent_paid_draws": opponent_paid_draws,
+		"end_causes": end_causes,
+		"first_move_outcomes": first_move_outcomes,
 		"dodges_self": dodges_self,
 		"dodges_enemy": dodges_enemy,
 		"stuns_self": stuns_self,

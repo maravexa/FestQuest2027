@@ -22,6 +22,7 @@ Timeout matches are excluded from flow aggregates by the simulator.
 
 import argparse
 import glob
+import gzip
 import json
 import math
 import os
@@ -56,10 +57,14 @@ def pearson(xs: list, ys: list) -> float:
 def load_shards(dir_path: str) -> tuple:
     files = sorted(glob.glob(os.path.join(dir_path, "results_*.json")))
     if not files:
-        raise SystemExit(f"analyze_flow: no results_*.json in {dir_path}")
+        files = sorted(glob.glob(os.path.join(dir_path, "results", "shard-*.json.gz")))
+    if not files:
+        raise SystemExit(f"analyze_flow: no result shards in {dir_path}")
     meta, rows = None, []
     for path in files:
-        blob = json.load(open(path))
+        opener = gzip.open if path.endswith(".gz") else open
+        with opener(path, "rt", encoding="utf-8") as handle:
+            blob = json.load(handle)
         if meta is None:
             meta = blob["meta"]
         rows.extend(blob["pairs"])

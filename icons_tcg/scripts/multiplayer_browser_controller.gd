@@ -35,9 +35,11 @@ var _host_btn: Button = null
 var _join_btn: Button = null
 var _spectate_btn: Button = null
 var _refresh_btn: Button = null
-## Bottom-left loadout control: an art-first square plus the active saved deck's name.
+## Bottom-left loadout control: an art-first square with the active saved deck's name overlaid.
 var _deck_profile_btn: Button = null
 var _deck_profile_label: Label = null
+var _deck_caption_bar: PanelContainer = null
+var _deck_action_spacer: Control = null
 var _deck_popup: Control = null
 
 ## Esc-to-back confirmation, driven from _unhandled_input.
@@ -138,15 +140,22 @@ func _build_ui() -> void:
 	# Loadout lives at the foot of the control rail instead of competing with the session verbs.
 	# Its square art treatment mirrors the deck tiles in Quickplay; opening it uses an in-game
 	# framed popup, never an OS/system dialog.
-	var action_spacer := Control.new()
-	action_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	action_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	actions.add_child(action_spacer)
+	_deck_action_spacer = Control.new()
+	# A small deliberate break groups the deck apart from REFRESH without pinning it to the bottom
+	# of the rail. The old expanding spacer consumed every spare pixel and pushed the square (plus
+	# its caption) through the bottom edge on short landscape windows.
+	_deck_action_spacer.custom_minimum_size.y = 24.0
+	_deck_action_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	actions.add_child(_deck_action_spacer)
 
 	var deck_aspect := AspectRatioContainer.new()
 	deck_aspect.ratio = 1.0
 	deck_aspect.stretch_mode = AspectRatioContainer.STRETCH_WIDTH_CONTROLS_HEIGHT
 	deck_aspect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# The aspect container needs the rail's remaining HEIGHT as its allocation. Without EXPAND the
+	# VBox handed it a 6px row; WIDTH_CONTROLS_HEIGHT still drew a 360px child centred on that sliver,
+	# so the square overlapped SPECTATE and REFRESH and hid both buttons.
+	deck_aspect.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	actions.add_child(deck_aspect)
 
 	_deck_profile_btn = Button.new()
@@ -156,16 +165,6 @@ func _build_ui() -> void:
 	_deck_profile_btn.pressed.connect(_open_deck_popup)
 	deck_aspect.add_child(_deck_profile_btn)
 
-	_deck_profile_label = Label.new()
-	_deck_profile_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_deck_profile_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	UITextStandard.attach(_deck_profile_label, UITextStandard.Role.HEADER,
-		{"base_size": 18, "color": UITextStandard.COLOR_SECONDARY})
-	actions.add_child(_deck_profile_label)
-	var loadout_bottom_clearance := Control.new()
-	loadout_bottom_clearance.custom_minimum_size.y = 16
-	loadout_bottom_clearance.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	actions.add_child(loadout_bottom_clearance)
 	_refresh_deck_profile()
 
 	# --- Right 80%: the server list and its status line. BACK is the top bar's red ✕. ---
@@ -346,7 +345,7 @@ func _on_active_deck_changed(_deck_name: StringName) -> void:
 
 
 func _refresh_deck_profile() -> void:
-	if _deck_profile_btn == null or _deck_profile_label == null:
+	if _deck_profile_btn == null:
 		return
 	for child: Node in _deck_profile_btn.get_children():
 		child.queue_free()
@@ -356,10 +355,10 @@ func _refresh_deck_profile() -> void:
 	if deck != null and DeckMgr.get_active_deck_name() != StringName(deck.deck_name):
 		DeckMgr.set_active_deck(StringName(deck.deck_name))
 		return
-	_deck_profile_label.text = "EQUIPPED\n%s" % (String(deck.deck_name) if deck != null else "No saved deck")
 	_deck_profile_btn.disabled = _available_decks().is_empty()
 	if deck == null:
 		_deck_profile_btn.add_theme_stylebox_override("normal", _deck_profile_style(Color(0.08, 0.08, 0.1), Color(0.35, 0.35, 0.4), 2))
+		_build_deck_caption_overlay("No saved deck")
 		return
 	var guild: int = MultiplayerSession.deck_guild_of(deck)
 	var fill: Color = Constants.GUILD_COLORS.get(guild, Color(0.1, 0.1, 0.1))
@@ -379,6 +378,35 @@ func _refresh_deck_profile() -> void:
 	var card_id: StringName = deck.get_profile_card_id(CardDatabase)
 	art.texture = CardDatabase.get_card_texture(card_id) if card_id != &"" else null
 	_deck_profile_btn.add_child(art)
+	_build_deck_caption_overlay(String(deck.deck_name))
+
+
+## The deck identity lives inside the square instead of costing another row beneath it. A black
+## translucent plate keeps white text readable over every faction/card palette and also guarantees
+## the caption can never be the part that extends past the action rail's bottom.
+func _build_deck_caption_overlay(deck_name: String) -> void:
+	_deck_caption_bar = PanelContainer.new()
+	_deck_caption_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_deck_caption_bar.offset_top = -58.0
+	_deck_caption_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bar_style: StyleBoxFlat = StyleBoxFlat.new()
+	bar_style.bg_color = Color(0.0, 0.0, 0.0, 0.72)
+	bar_style.content_margin_left = 8.0
+	bar_style.content_margin_right = 8.0
+	bar_style.content_margin_top = 5.0
+	bar_style.content_margin_bottom = 5.0
+	_deck_caption_bar.add_theme_stylebox_override("panel", bar_style)
+	_deck_profile_btn.add_child(_deck_caption_bar)
+
+	_deck_profile_label = Label.new()
+	_deck_profile_label.text = "EQUIPPED\n%s" % deck_name
+	_deck_profile_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_deck_profile_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_deck_profile_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_deck_profile_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITextStandard.attach(_deck_profile_label, UITextStandard.Role.HEADER,
+		{"base_size": 18, "color": Color.WHITE, "outlined": true})
+	_deck_caption_bar.add_child(_deck_profile_label)
 
 
 func _deck_profile_style(fill: Color, border: Color, width: int) -> StyleBoxFlat:

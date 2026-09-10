@@ -19,13 +19,17 @@ numerator would quietly credit them to the opponent seat. They are reported sepa
 """
 
 import argparse
+import copy
 import glob
+import gzip
 import json
 import math
+import sys
 from collections import defaultdict
 from pathlib import Path
 
 Z = 1.959964  # 95%
+ARTIFACT_SCHEMA_VERSION = 1
 
 
 def wilson(successes: int, n: int) -> tuple:
@@ -40,16 +44,128 @@ def wilson(successes: int, n: int) -> tuple:
     return (max(0.0, centre - margin), min(1.0, centre + margin))
 
 
-def load_shards(pattern: str) -> tuple:
+CONFIG_KEYS = (
+    "schema_version", "run_id", "manifest_id", "config_id", "source_revision", "content_fingerprint",
+    "deck_dir", "deck_count", "games_per_pair", "base_seed", "difficulty_tier",
+    "tier_p1", "tier_p2", "features_p1", "features_p2", "rules_path", "match_rules",
+    "mirror_only", "deck_files", "filter_decks", "telemetry_profile", "shards",
+)
+ORCHESTRATED_KEYS = (
+    "run_id", "manifest_id", "config_id", "task_id", "worker_id", "source_revision",
+    "content_fingerprint",
+)
+
+
+def _read_json(path: str) -> dict:
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def _config_projection(meta: dict) -> dict:
+    return {key: meta.get(key) for key in CONFIG_KEYS if key in meta}
+
+
+def _normalized_meta(blob: dict) -> dict:
+    """Flatten v1 artifact envelopes for comparison while preserving old bare-meta inputs."""
+    meta = copy.deepcopy(blob.get("meta", {}))
+    run = blob.get("run")
+    task = blob.get("task")
+    if isinstance(run, dict) and isinstance(task, dict):
+        meta.update({
+            "schema_version": blob.get("schema_version"),
+            "run_id": run.get("id"),
+            "manifest_id": run.get("manifest_id"),
+            "config_id": run.get("config_id"),
+            "source_revision": run.get("source_revision"),
+            "content_fingerprint": run.get("content_fingerprint"),
+            "task_id": task.get("id"),
+            "task_attempt": task.get("attempt"),
+            "worker_id": task.get("host"),
+            "shard": task.get("shard"),
+            "shards": task.get("shards"),
+        })
+    return meta
+
+
+def _validate_shards(shards: list[tuple[str, dict]], allow_legacy: bool) -> None:
+    orchestrated = [all(meta.get(key) for key in ORCHESTRATED_KEYS) for _, meta in shards]
+    if any(orchestrated) and not all(orchestrated):
+        raise SystemExit("merge_results: cannot mix orchestrated and legacy shard artifacts")
+    if not all(orchestrated):
+        if not allow_legacy:
+            raise SystemExit(
+                "merge_results: legacy shards have no run/config provenance; "
+                "pass --allow-legacy to merge them explicitly"
+            )
+        print(
+            "merge_results: WARNING: legacy compatibility mode cannot verify source/content identity",
+            file=sys.stderr,
+        )
+    else:
+        unsupported = [path for path, meta in shards
+                       if meta.get("schema_version") != ARTIFACT_SCHEMA_VERSION]
+        if unsupported:
+            raise SystemExit(
+                f"merge_results: unsupported artifact schema in {unsupported[0]} "
+                f"(expected {ARTIFACT_SCHEMA_VERSION})"
+            )
+
+    first_path, first_meta = shards[0]
+    expected = _config_projection(first_meta)
+    for path, meta in shards[1:]:
+        actual = _config_projection(meta)
+        if actual != expected:
+            different = sorted(set(expected) | set(actual))
+            different = [key for key in different if expected.get(key) != actual.get(key)]
+            raise SystemExit(
+                f"merge_results: shard metadata mismatch in {path} versus {first_path}: "
+                f"{', '.join(different)}"
+            )
+
+    declared = first_meta.get("shards")
+    indices = [meta.get("shard") for _, meta in shards]
+    if not isinstance(declared, int) or declared < 1:
+        raise SystemExit("merge_results: invalid or missing meta.shards")
+    if any(not isinstance(index, int) for index in indices):
+        raise SystemExit("merge_results: invalid or missing meta.shard")
+    if len(set(indices)) != len(indices):
+        raise SystemExit("merge_results: duplicate shard index across artifacts")
+    if all(orchestrated):
+        task_ids = [meta["task_id"] for _, meta in shards]
+        if len(set(task_ids)) != len(task_ids):
+            raise SystemExit("merge_results: duplicate task id across artifacts")
+    expected_indices = set(range(declared))
+    actual_indices = set(indices)
+    if actual_indices != expected_indices:
+        missing = sorted(expected_indices - actual_indices)
+        extra = sorted(actual_indices - expected_indices)
+        raise SystemExit(
+            f"merge_results: incomplete shard set (missing={missing[:10]}, extra={extra[:10]})"
+        )
+
+
+def load_shards(pattern: str, allow_legacy: bool = False) -> tuple:
     files = sorted(glob.glob(pattern))
     if not files:
         raise SystemExit(f"merge_results: no shard files matched {pattern}")
-    meta, rows = None, []
+    loaded, rows = [], []
     for path in files:
-        blob = json.load(open(path))
-        if meta is None:
-            meta = blob["meta"]
-        rows.extend(blob["pairs"])
+        try:
+            blob = _read_json(path)
+            meta = _normalized_meta(blob)
+            pairs = blob["pairs"]
+        except (OSError, json.JSONDecodeError, KeyError, TypeError) as exc:
+            raise SystemExit(f"merge_results: invalid shard {path}: {exc}") from exc
+        if not isinstance(meta, dict) or not isinstance(pairs, list):
+            raise SystemExit(f"merge_results: invalid shard shape in {path}")
+        loaded.append((path, meta))
+        rows.extend(pairs)
+    _validate_shards(loaded, allow_legacy)
+    meta = copy.deepcopy(loaded[0][1])
+    # Per-task identity and placement are not properties of the merged result.
+    for key in ("task_id", "task_attempt", "worker_id", "shard"):
+        meta.pop(key, None)
     seen = {r["pair_index"] for r in rows}
     if len(seen) != len(rows):
         raise SystemExit("merge_results: duplicate pair_index across shards — shards overlap")
@@ -72,9 +188,13 @@ def main() -> None:
     ap.add_argument("--glob", default="tools/tcg_sim/out/results_*.json")
     ap.add_argument("--out", default="tools/tcg_sim/out/merged.json")
     ap.add_argument("--stats", default="tools/tcg_sim/out/deck_stats.json")
+    ap.add_argument(
+        "--allow-legacy", action="store_true",
+        help="explicitly accept pre-provenance shard files (source identity cannot be verified)",
+    )
     args = ap.parse_args()
 
-    meta, rows = load_shards(args.glob)
+    meta, rows = load_shards(args.glob, allow_legacy=args.allow_legacy)
 
     names, faction_of = {}, {}
     if Path(args.stats).exists():
@@ -100,6 +220,8 @@ def main() -> None:
                 a = by_pair[(i, i)]
                 wins, decided = a["player_wins"], a["player_wins"] + a["opponent_wins"]
                 timeouts, games, turns = a["timeouts"], a["games"], a["mean_turns"] * a["games"]
+                deck_hp = opponent_hp = (
+                    float(a.get("mean_player_hp", 0)) + float(a.get("mean_opponent_hp", 0))) / 2
             else:
                 a, b = by_pair[(i, j)], by_pair[(j, i)]
                 wins = a["player_wins"] + b["opponent_wins"]
@@ -108,6 +230,10 @@ def main() -> None:
                 timeouts = a["timeouts"] + b["timeouts"]
                 games = a["games"] + b["games"]
                 turns = a["mean_turns"] * a["games"] + b["mean_turns"] * b["games"]
+                deck_hp = (float(a.get("mean_player_hp", 0)) * a["games"]
+                           + float(b.get("mean_opponent_hp", 0)) * b["games"]) / games
+                opponent_hp = (float(a.get("mean_opponent_hp", 0)) * a["games"]
+                               + float(b.get("mean_player_hp", 0)) * b["games"]) / games
             lo, hi = wilson(wins, decided)
             matchups[f"{i}:{j}"] = {
                 "deck": names[i], "opponent": names[j],
@@ -115,6 +241,9 @@ def main() -> None:
                 "win_rate": (wins / decided) if decided else 0.0,
                 "ci_low": lo, "ci_high": hi,
                 "mean_turns": turns / games if games else 0.0,
+                "mean_deck_hp": deck_hp,
+                "mean_opponent_hp": opponent_hp,
+                "mean_hp_margin": deck_hp - opponent_hp,
                 # A matchup is only called polarized when the whole interval sits off 50%.
                 "polarized": decided > 0 and (lo > 0.5 or hi < 0.5),
             }
@@ -134,7 +263,8 @@ def main() -> None:
         lo, hi = wilson(wins, decided)
         totals: dict = {}
         for j in range(n_decks):
-            accumulate(totals, by_pair[(i, j)]["stats_totals"])
+            # The outcomes telemetry profile intentionally omits all observation aggregates.
+            accumulate(totals, by_pair[(i, j)].get("stats_totals", {}))
         decks_out.append({
             "index": i, "deck": names[i], "faction": faction_of.get(names[i], "?"),
             "wins": wins, "decided": decided,
@@ -185,6 +315,12 @@ def main() -> None:
 
     total_games = sum(r["games"] for r in rows)
     total_timeouts = sum(r["timeouts"] for r in rows)
+    ai_mode_pairs: dict = {}
+    for row in rows:
+        accumulate(ai_mode_pairs, row.get("mode_pairs", {}))
+    for mode in ai_mode_pairs.values():
+        decided = int(mode.get("decided", 0))
+        mode["player_win_rate"] = mode.get("player_wins", 0) / decided if decided else 0.0
     merged = {
         "meta": {**meta, "total_games": total_games, "total_timeouts": total_timeouts,
                  "timeout_rate": total_timeouts / total_games if total_games else 0.0,
@@ -195,6 +331,7 @@ def main() -> None:
         "factions": factions_out,
         "faction_matrix": fac_matrix,
         "matchups": matchups,
+        "ai_mode_pairs": ai_mode_pairs,
     }
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     json.dump(merged, open(args.out, "w"), indent=2)

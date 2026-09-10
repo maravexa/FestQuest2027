@@ -26,6 +26,7 @@ blind spot suppresses a card's lift the same way weakness does (the §6 B-list a
 
 import argparse
 import glob
+import gzip
 import json
 from collections import defaultdict
 
@@ -51,30 +52,32 @@ def main() -> None:
     cell_games: dict = defaultdict(list)  # (pair, seat) -> [(played_set, won)] for --pairs
     matches = 0
     for path in files:
-        for line in open(path):
-            m = json.loads(line)
-            if m.get("timeout"):
-                continue
-            matches += 1
-            for seat, ckey, won in (("p1", "c1", m["won"]), ("p2", "c2", not m["won"])):
-                deck = m[seat]
-                if args.deck and args.deck.lower() not in deck.lower():
+        opener = gzip.open if path.endswith(".gz") else open
+        with opener(path, "rt", encoding="utf-8") as handle:
+            for line in handle:
+                m = json.loads(line)
+                if m.get("timeout"):
                     continue
-                key = (m["pair"], seat)
-                cell_deck[key] = deck
-                played = set(m.get(ckey, {}))
-                if args.pairs:
-                    cell_games[key].append((played, won))
-                # Absent counts need the card universe of the cell; collect lazily below by
-                # tracking every id ever seen in this cell and rescanning at the end. To stay
-                # single-pass, count per card here and per cell totals; absent = total - played.
-                cell = cells[key]
-                cell["__totals__"][1] += 1
-                cell["__totals__"][0] += 1 if won else 0
-                for cid in played:
-                    rec = cell[cid]
-                    rec[1] += 1
-                    rec[0] += 1 if won else 0
+                matches += 1
+                for seat, ckey, won in (("p1", "c1", m["won"]), ("p2", "c2", not m["won"])):
+                    deck = m[seat]
+                    if args.deck and args.deck.lower() not in deck.lower():
+                        continue
+                    key = (m["pair"], seat)
+                    cell_deck[key] = deck
+                    played = set(m.get(ckey, {}))
+                    if args.pairs:
+                        cell_games[key].append((played, won))
+                    # Absent counts need the card universe of the cell; collect lazily below by
+                    # tracking every id ever seen in this cell and rescanning at the end. To stay
+                    # single-pass, count per card here and per cell totals; absent = total - played.
+                    cell = cells[key]
+                    cell["__totals__"][1] += 1
+                    cell["__totals__"][0] += 1 if won else 0
+                    for cid in played:
+                        rec = cell[cid]
+                        rec[1] += 1
+                        rec[0] += 1 if won else 0
 
     # Per-card pooled lift across cells.
     pooled: dict = defaultdict(lambda: [0.0, 0.0, 0, 0])  # id -> [w*lift sum, w sum, cells, games]

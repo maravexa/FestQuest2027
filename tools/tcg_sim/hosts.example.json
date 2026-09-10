@@ -1,0 +1,22 @@
+{
+  "hosts": [
+    {
+      "name": "local",
+      "transport": "local",
+      "repo": "/home/mara/git/FestQuest2027",
+      "godot": "godot",
+      "slots": 8
+    },
+    {
+      "name": "sim-node-1",
+      "transport": "ssh",
+      "ssh": "sim-node-1",
+      "repo": "/srv/FestQuest2027",
+      "godot": "godot",
+      "python": "python3",
+      "slots": 8,
+      "ssh_args": [],
+      "scp_args": []
+    }
+  ]
+}

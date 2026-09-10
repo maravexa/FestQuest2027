@@ -15,15 +15,18 @@ Usage:
 """
 
 import glob
+import gzip
 import json
 import math
 import os
+import subprocess
 import sys
 
 GUILDS = [
     "bards_college", "gourmet_guild", "imperial_legion",
     "mages_guild", "shadow_legion", "trashfighters",
 ]
+COORDINATOR = os.path.join(os.path.dirname(__file__), "tcg_sweep.py")
 
 
 def guild_of(deck_file: str) -> str:
@@ -35,16 +38,41 @@ def guild_of(deck_file: str) -> str:
 
 def load_run(run_dir: str) -> dict:
     """{(player_file, opponent_file): pair_row} plus deck_files; merged across shards."""
+    manifest = None
+    manifest_path = os.path.join(run_dir, "manifest.json")
+    if os.path.isfile(manifest_path):
+        checked = subprocess.run(
+            [sys.executable, COORDINATOR, "verify", run_dir],
+            text=True, capture_output=True,
+        )
+        if checked.returncode:
+            raise SystemExit(
+                f"experiment artifact verification failed for {run_dir}: "
+                f"{checked.stderr.strip() or checked.stdout.strip()}"
+            )
+        with open(manifest_path, encoding="utf-8") as handle:
+            manifest = json.load(handle)
     cells: dict = {}
     deck_files: list = []
-    for path in sorted(glob.glob(os.path.join(run_dir, "results_*.json"))):
-        with open(path, encoding="utf-8") as f:
+    paths = sorted(glob.glob(os.path.join(run_dir, "results", "shard-*.json.gz")))
+    if not paths:
+        paths = sorted(glob.glob(os.path.join(run_dir, "results_*.json")))
+    for path in paths:
+        opener = gzip.open if path.endswith(".gz") else open
+        with opener(path, "rt", encoding="utf-8") as f:
             data = json.load(f)
-        deck_files = data["meta"]["deck_files"]
+        current_decks = data["meta"]["deck_files"]
+        if deck_files and current_decks != deck_files:
+            raise SystemExit(f"experiment shards disagree on deck order in {run_dir}")
+        deck_files = current_decks
         for row in data["pairs"]:
             key = (deck_files[row["player_index"]], deck_files[row["opponent_index"]])
+            if key in cells:
+                raise SystemExit(f"duplicate experiment cell {key} in {run_dir}")
             cells[key] = row
-    return {"cells": cells, "deck_files": deck_files}
+    if not cells:
+        raise SystemExit(f"no experiment result cells found in {run_dir}")
+    return {"cells": cells, "deck_files": deck_files, "manifest": manifest}
 
 
 def deck_rates(cells: dict, deck_files: list, restrict_to: set | None = None) -> dict:
@@ -101,6 +129,14 @@ def headline(rates: dict) -> dict:
 
 
 def report_variant(name: str, base: dict, var: dict) -> dict:
+    if base.get("manifest") and var.get("manifest"):
+        ignored = {"filter_decks"}
+        base_sim = {key: value for key, value in base["manifest"]["simulation"].items()
+                    if key not in ignored}
+        variant_sim = {key: value for key, value in var["manifest"]["simulation"].items()
+                       if key not in ignored}
+        if base_sim != variant_sim:
+            raise SystemExit(f"variant {name} does not share the baseline simulation settings")
     bcells, vcells = base["cells"], var["cells"]
     shared = set(bcells) & set(vcells)
     moved = [k for k in shared if
@@ -187,7 +223,9 @@ def main() -> None:
         full = os.path.join(exp_dir, vdir)
         if vdir in ("baseline",) or not os.path.isdir(full):
             continue
-        if not glob.glob(os.path.join(full, "results_*.json")):
+        has_results = (glob.glob(os.path.join(full, "results", "shard-*.json.gz"))
+                       or glob.glob(os.path.join(full, "results_*.json")))
+        if not has_results:
             continue
         results.append(report_variant(vdir, base, load_run(full)))
 

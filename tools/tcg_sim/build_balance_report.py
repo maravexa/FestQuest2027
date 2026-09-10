@@ -178,11 +178,11 @@ def _percentile(histogram, fraction):
 
 
 def turn_band_series(side_telemetry):
-    """Turn-indexed mean/SD/p10/p50/p90 series from simulator moment+histogram leaves."""
+    """Turn-indexed series from simulator moment leaves, with bands when histograms exist."""
     metrics = collections.defaultdict(dict)
 
     def visit(value, path, turn, side, survivors):
-        if isinstance(value, dict) and {"n", "sum", "sum_sq", "hist"} <= set(value):
+        if isinstance(value, dict) and {"n", "sum", "sum_sq"} <= set(value):
             observed_n = int(value["n"])
             sparse_keyword = bool(path and path[0] in
                                   ("keyword_carriers_active", "keywords_fired_cumulative"))
@@ -191,14 +191,17 @@ def turn_band_series(side_telemetry):
                 return
             mean = value["sum"] / n
             variance = max(0, value["sum_sq"] / n - mean * mean)
-            histogram = dict(value["hist"])
-            if sparse_keyword and observed_n < n:
+            histogram = dict(value.get("hist", {}))
+            has_percentiles = bool(histogram)
+            if has_percentiles and sparse_keyword and observed_n < n:
                 histogram["0"] = histogram.get("0", 0) + n - observed_n
+            p10 = _percentile(histogram, .10) if has_percentiles else round(mean, 2)
+            p50 = _percentile(histogram, .50) if has_percentiles else round(mean, 2)
+            p90 = _percentile(histogram, .90) if has_percentiles else round(mean, 2)
             metrics[".".join(path)][side, turn] = {
                 "turn": turn, "n": n, "mean": round(mean, 2), "sd": round(variance ** .5, 2),
-                "p10": _percentile(histogram, .10),
-                "p50": _percentile(histogram, .50),
-                "p90": _percentile(histogram, .90),
+                "p10": p10, "p50": p50, "p90": p90,
+                "has_percentiles": has_percentiles,
             }
             return
         if isinstance(value, dict):
@@ -444,6 +447,7 @@ def main():
                              "win": pct(row["win_rate"]), "ci": [pct(row["ci_low"]), pct(row["ci_high"])],
                              "games": row["games"], "decided": row["decided"],
                              "timeouts": row["timeouts"], "mean_turns": round(row["mean_turns"], 1),
+                             "mean_hp_margin": round(row.get("mean_hp_margin", 0), 1),
                              "polarized": row["polarized"], "mirror": row["deck"] == row["opponent"]})
     matchup_rows.sort(key=lambda row: abs(row["win"] - 50), reverse=True)
     unusual_decks = [row for row in deck_rows if row["ci"][0] > 50 or row["ci"][1] < 50]

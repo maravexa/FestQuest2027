@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fold one XL sweep's sharded sim output into seat-combined matchups + rollups.
 Usage: analyze_xl.py <sweep_dir> -> writes <sweep_dir>/summary.json and prints a report."""
-import glob, json, math, sys, os, collections
+import glob, gzip, json, math, sys, os, collections
 
 Z = 1.959964
 def wilson(w, n):
@@ -45,8 +45,13 @@ def load(sweep_dir):
     global_telemetry = {}
     deck_turn_telemetry = collections.defaultdict(dict)
     turn_telemetry = {"p1": {}, "p2": {}}
-    for f in sorted(glob.glob(os.path.join(sweep_dir, "results_*.json"))):
-        d = json.load(open(f))
+    shard_paths = sorted(glob.glob(os.path.join(sweep_dir, "results_*.json")))
+    if not shard_paths:
+        shard_paths = sorted(glob.glob(os.path.join(sweep_dir, "results", "shard-*.json.gz")))
+    for f in shard_paths:
+        opener = gzip.open if f.endswith(".gz") else open
+        with opener(f, "rt", encoding="utf-8") as handle:
+            d = json.load(handle)
         if decks is None: decks = d["meta"]["deck_files"]
         for p in d["pairs"]:
             i, j = p["player_index"], p["opponent_index"]

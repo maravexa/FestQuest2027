@@ -3,6 +3,7 @@
 import argparse
 import collections
 import glob
+import gzip
 import json
 import math
 import statistics
@@ -97,7 +98,8 @@ def main():
         return "21+"
 
     for path in log_paths:
-        with open(path, encoding="utf-8") as handle:
+        opener = gzip.open if path.endswith(".gz") else open
+        with opener(path, "rt", encoding="utf-8") as handle:
             for line in handle:
                 row = json.loads(line)
                 total += 1
@@ -167,7 +169,9 @@ def main():
 
     turn_telemetry = {"p1": {}, "p2": {}}
     for path in result_paths:
-        shard = json.load(open(path, encoding="utf-8"))
+        opener = gzip.open if path.endswith(".gz") else open
+        with opener(path, "rt", encoding="utf-8") as handle:
+            shard = json.load(handle)
         for side in ("p1", "p2"):
             merge_tree(turn_telemetry[side], shard.get("turn_telemetry", {}).get(side, {}))
     progression = []

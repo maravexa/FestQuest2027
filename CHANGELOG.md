@@ -8,6 +8,13 @@ Player Profile → Settings → About.
 
 ## Unreleased
 
+## 0.6.4-Alpha — interface and balance pass
+
+- Rotborn Possum's DEF ability is now Burrow: it is untargetable in DEF stance and cannot attack.
+- Card-detail gear slots show their landscape card art, and Spoils of War uses larger reel squares.
+- Stance changes preserve the percentage of remaining SHD instead of refilling a newly enlarged pool.
+- Multiplayer's equipped-deck square stays inside its action rail with a legible overlaid caption.
+
 ## 0.6.3-Alpha — tactical pacing and counterplay
 
 - Mushroom Spirit Taylor's DEF ability now uses the same graveyard resurrection action as

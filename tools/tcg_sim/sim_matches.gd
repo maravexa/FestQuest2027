@@ -37,6 +37,10 @@
 ##                        sweep at the same --seed — which is what makes a cheap targeted variant
 ##                        run comparable against a full baseline.
 ##   --progress           print a line per completed pair
+##   --progress-json      emit machine-readable start/progress/done/failure NDJSON to stdout
+##   --progress-interval-ms=N  minimum progress heartbeat interval (default 2000)
+##   --telemetry-profile=P     outcomes, balance, audit (default), or events
+##   --worker-id=NAME     coordinator inventory identity embedded in progress and artifacts
 ##   --rules=PATH         TCGMatchRules .tres used by every simulated match (default: core rules)
 ##
 ## Determinism: every pair derives its own RandomNumberGenerator from hash([--seed, pair_index])
@@ -59,6 +63,8 @@ const TCGConst := preload("res://autoloads/constants/tcg_constants.gd")
 
 const DEFAULT_DECK_DIR: String = "res://shared/data/decks/exotic/"
 const DEFAULT_OUT: String = "res://tools/tcg_sim/out/results.json"
+const ARTIFACT_SCHEMA_VERSION: int = 1
+const TELEMETRY_PROFILES: PackedStringArray = ["outcomes", "balance", "audit", "events"]
 
 ## Engine classes are loaded at RUN time, never named as compile-time identifiers. Naming
 ## TCGMatchManager directly would make the analyzer compile it while this script is being compiled
@@ -94,9 +100,35 @@ var _deck_mode: int = TCGConst.DeckMode.STANDARD
 var _mirror_only: bool = false
 var _selftest: bool = false
 var _progress: bool = false
+var _progress_json: bool = false
+var _progress_interval_ms: int = 2000
+var _telemetry_profile: String = "audit"
 var _filter_decks: PackedStringArray = PackedStringArray()
 var _rules_path: String = "res://icons_tcg/data/match_rules/default.tres"
 var _match_rules: Resource = null
+
+## Coordinator-supplied provenance. Empty values are valid for direct/manual runs.
+var _run_id: String = ""
+var _manifest_id: String = ""
+var _config_id: String = ""
+var _task_id: String = ""
+var _task_attempt: int = 0
+var _worker_id: String = ""
+var _source_revision: String = ""
+var _content_fingerprint: String = ""
+
+var _cli_errors: Array[String] = []
+var _cli_valid: bool = true
+var _started_ms: int = 0
+var _pairs_total: int = 0
+var _pairs_completed: int = 0
+var _matches_completed: int = 0
+var _last_progress_ms: int = 0
+var _rate_sample_ms: int = 0
+var _rate_sample_matches: int = 0
+var _rate_ewma: float = 0.0
+var _current_pair: Dictionary = {}
+var _deck_load_errors: Array[String] = []
 
 var _match_log_file: FileAccess = null
 var _events_file: FileAccess = null
@@ -113,19 +145,19 @@ func _initialize() -> void:
 		elif arg.begins_with("--out="):
 			_out_path = arg.trim_prefix("--out=")
 		elif arg.begins_with("--games="):
-			_games = maxi(1, int(arg.trim_prefix("--games=")))
+			_games = _parse_int(arg, "--games", 1)
 		elif arg.begins_with("--seed="):
-			_base_seed = int(arg.trim_prefix("--seed="))
+			_base_seed = _parse_int(arg, "--seed")
 		elif arg.begins_with("--shard="):
-			_shard = int(arg.trim_prefix("--shard="))
+			_shard = _parse_int(arg, "--shard", 0)
 		elif arg.begins_with("--shards="):
-			_shards = maxi(1, int(arg.trim_prefix("--shards=")))
+			_shards = _parse_int(arg, "--shards", 1)
 		elif arg.begins_with("--tier="):
-			_tier = clampi(int(arg.trim_prefix("--tier=")), 1, 4)
+			_tier = _parse_int(arg, "--tier", 1, 4)
 		elif arg.begins_with("--tier-p1="):
-			_tier_p1 = clampi(int(arg.trim_prefix("--tier-p1=")), 1, 4)
+			_tier_p1 = _parse_int(arg, "--tier-p1", 1, 4)
 		elif arg.begins_with("--tier-p2="):
-			_tier_p2 = clampi(int(arg.trim_prefix("--tier-p2=")), 1, 4)
+			_tier_p2 = _parse_int(arg, "--tier-p2", 1, 4)
 		elif arg.begins_with("--features-p1="):
 			_features_p1 = arg.trim_prefix("--features-p1=")
 		elif arg.begins_with("--features-p2="):
@@ -135,15 +167,17 @@ func _initialize() -> void:
 		elif arg.begins_with("--events-out="):
 			_events_out_path = arg.trim_prefix("--events-out=")
 		elif arg.begins_with("--events-sample="):
-			_events_sample = maxi(0, int(arg.trim_prefix("--events-sample=")))
+			_events_sample = _parse_int(arg, "--events-sample", 0)
 		elif arg.begins_with("--deck-mode="):
 			match arg.trim_prefix("--deck-mode="):
+				"standard":
+					_deck_mode = TCGConst.DeckMode.STANDARD
 				"xl":
 					_deck_mode = TCGConst.DeckMode.XL
 				"rainbow":
 					_deck_mode = TCGConst.DeckMode.RAINBOW
 				_:
-					_deck_mode = TCGConst.DeckMode.STANDARD
+					_cli_errors.append("--deck-mode must be standard, xl, or rainbow")
 		elif arg == "--mirror":
 			_mirror_only = true
 		elif arg == "--selftest":
@@ -153,8 +187,43 @@ func _initialize() -> void:
 			_filter_decks = arg.trim_prefix("--filter-decks=").split(",", false)
 		elif arg == "--progress":
 			_progress = true
+		elif arg == "--progress-json":
+			_progress_json = true
+		elif arg.begins_with("--progress-interval-ms="):
+			_progress_interval_ms = _parse_int(arg, "--progress-interval-ms", 100)
+		elif arg.begins_with("--telemetry-profile="):
+			_telemetry_profile = arg.trim_prefix("--telemetry-profile=")
 		elif arg.begins_with("--rules="):
 			_rules_path = arg.trim_prefix("--rules=")
+		elif arg.begins_with("--run-id="):
+			_run_id = arg.trim_prefix("--run-id=")
+		elif arg.begins_with("--manifest-id="):
+			_manifest_id = arg.trim_prefix("--manifest-id=")
+		elif arg.begins_with("--config-id="):
+			_config_id = arg.trim_prefix("--config-id=")
+		elif arg.begins_with("--task-id="):
+			_task_id = arg.trim_prefix("--task-id=")
+		elif arg.begins_with("--task-attempt="):
+			_task_attempt = _parse_int(arg, "--task-attempt", 0)
+		elif arg.begins_with("--worker-id="):
+			_worker_id = arg.trim_prefix("--worker-id=")
+		elif arg.begins_with("--source-revision="):
+			_source_revision = arg.trim_prefix("--source-revision=")
+		elif arg.begins_with("--content-fingerprint="):
+			_content_fingerprint = arg.trim_prefix("--content-fingerprint=")
+		elif arg == "--no-mods":
+			# Consumed by ModLoader; explicitly accepted here so unknown options remain errors.
+			pass
+		else:
+			_cli_errors.append("unknown option: %s" % arg)
+	_validate_cli()
+	if not _cli_errors.is_empty():
+		_cli_valid = false
+		for message: String in _cli_errors:
+			printerr("sim_matches: %s" % message)
+		_emit_event("failure", {"message": "; ".join(_cli_errors), "exit_code": 2})
+		quit(2)
+		return
 	# _deck_dir may be a comma-separated list of folders; normalize each entry.
 	var dirs: PackedStringArray = _deck_dir.split(",", false)
 	for i: int in range(dirs.size()):
@@ -163,7 +232,48 @@ func _initialize() -> void:
 	_deck_dir = ",".join(dirs)
 
 
+func _parse_int(arg: String, name: String, minimum: int = -9223372036854775807, maximum: int = 9223372036854775807) -> int:
+	var raw: String = arg.substr(arg.find("=") + 1)
+	if not raw.is_valid_int():
+		_cli_errors.append("%s requires an integer, got %s" % [name, raw])
+		return minimum if minimum > -9223372036854775807 else 0
+	var value: int = int(raw)
+	if value < minimum or value > maximum:
+		_cli_errors.append("%s must be in [%d, %d], got %d" % [name, minimum, maximum, value])
+	return value
+
+
+func _validate_cli() -> void:
+	if _deck_dir.is_empty():
+		_cli_errors.append("--decks cannot be empty")
+	if _out_path.is_empty():
+		_cli_errors.append("--out cannot be empty")
+	if _rules_path.is_empty():
+		_cli_errors.append("--rules cannot be empty")
+	if _shard >= _shards:
+		_cli_errors.append("--shard must be less than --shards")
+	if _telemetry_profile not in TELEMETRY_PROFILES:
+		_cli_errors.append("--telemetry-profile must be outcomes, balance, audit, or events")
+	if _events_sample > 0 and _events_out_path.is_empty():
+		_cli_errors.append("--events-sample requires --events-out")
+	if not _events_out_path.is_empty() and _events_sample <= 0:
+		_cli_errors.append("--events-out requires --events-sample greater than zero")
+	if _telemetry_profile == "events" and (_events_out_path.is_empty() or _events_sample <= 0):
+		_cli_errors.append("events telemetry requires --events-out and --events-sample greater than zero")
+	for spec: String in [_features_p1, _features_p2]:
+		if spec.is_empty():
+			continue
+		for feature: String in spec.split(",", false):
+			if feature != "all" and feature != "none" and feature not in ["aoe_combo", "aoe_threat", "mix", "preview_targeting"]:
+				_cli_errors.append("unknown AI feature: %s" % feature)
+	for value: String in [_run_id, _manifest_id, _config_id, _task_id, _worker_id, _source_revision, _content_fingerprint]:
+		if "\n" in value or "\r" in value:
+			_cli_errors.append("metadata values cannot contain newlines")
+
+
 func _process(_delta: float) -> bool:
+	if not _cli_valid:
+		return true
 	# Autoload _ready() has not run on frame 0 — CardDatabase would still be empty.
 	_frames += 1
 	if _frames < 2:
@@ -172,27 +282,106 @@ func _process(_delta: float) -> bool:
 	return true
 
 
+func _collect_balance() -> bool:
+	return _telemetry_profile != "outcomes" or not _match_log_path.is_empty()
+
+
+func _collect_audit() -> bool:
+	return _telemetry_profile in ["audit", "events"] or not _match_log_path.is_empty()
+
+
+func _emit_progress(force: bool) -> void:
+	if not _progress_json:
+		return
+	var now_ms: int = Time.get_ticks_msec()
+	if not force and now_ms - _last_progress_ms < _progress_interval_ms:
+		return
+	var sample_elapsed_ms: int = now_ms - _rate_sample_ms
+	if sample_elapsed_ms > 0:
+		var instant_rate: float = float(_matches_completed - _rate_sample_matches) * 1000.0 / float(sample_elapsed_ms)
+		if instant_rate > 0.0:
+			_rate_ewma = instant_rate if _rate_ewma <= 0.0 else 0.3 * instant_rate + 0.7 * _rate_ewma
+		_rate_sample_ms = now_ms
+		_rate_sample_matches = _matches_completed
+	_last_progress_ms = now_ms
+	var matches_total: int = _pairs_total * _games
+	var remaining: int = maxi(matches_total - _matches_completed, 0)
+	_emit_event("progress", {
+		"pairs_completed": _pairs_completed,
+		"pairs_total": _pairs_total,
+		"matches_completed": _matches_completed,
+		"matches_total": matches_total,
+		"elapsed_ms": maxi(now_ms - _started_ms, 0),
+		"rate_matches_per_sec": _rate_ewma,
+		"eta_seconds": (float(remaining) / _rate_ewma) if _rate_ewma > 0.0 else null,
+		"current_pair": _current_pair,
+	})
+
+
+func _emit_event(event: String, fields: Dictionary = {}) -> void:
+	if not _progress_json:
+		return
+	var payload: Dictionary = {
+		"type": "tcg_sim",
+		"protocol_version": 1,
+		"event": event,
+		"timestamp_unix_ms": int(Time.get_unix_time_from_system() * 1000.0),
+		"run_id": _run_id,
+		"manifest_id": _manifest_id,
+		"config_id": _config_id,
+		"task_id": _task_id,
+		"task_attempt": _task_attempt,
+		"host": _worker_id,
+		"shard": _shard,
+		"shards": _shards,
+		"telemetry_profile": _telemetry_profile,
+	}
+	for key: Variant in fields:
+		payload[key] = fields[key]
+	print(JSON.stringify(payload))
+
+
+func _fail(message: String, exit_code: int = 1) -> void:
+	if _match_log_file != null:
+		_match_log_file.close()
+	if _events_file != null:
+		_events_file.close()
+	_emit_event("failure", {
+		"message": message,
+		"exit_code": exit_code,
+		"pairs_completed": _pairs_completed,
+		"matches_completed": _matches_completed,
+		"elapsed_ms": maxi(Time.get_ticks_msec() - _started_ms, 0) if _started_ms > 0 else 0,
+	})
+	printerr("sim_matches: %s" % message)
+	quit(exit_code)
+
+
 func _run() -> void:
 	_card_db = root.get_node_or_null("CardDatabase")
 	if _card_db == null:
-		printerr("sim_matches: CardDatabase autoload not found")
-		quit(1)
+		_fail("CardDatabase autoload not found")
 		return
 	_match_manager_script = load(MATCH_MANAGER_PATH)
 	_ai_controller_script = load(AI_CONTROLLER_PATH)
 	_ai_personality_script = load(AI_PERSONALITY_PATH)
 	_match_rules = load(_rules_path)
 	if _match_rules == null:
-		printerr("sim_matches: match rules not found: %s" % _rules_path)
-		quit(1)
+		_fail("match rules not found: %s" % _rules_path)
 		return
 	_warn_if_mods_loaded()
 
 	var decks: Array[DeckDefinition] = _load_decks(_deck_dir)
-	if decks.is_empty():
-		printerr("sim_matches: no decks in %s" % _deck_dir)
-		quit(1)
+	if not _deck_load_errors.is_empty():
+		_fail("; ".join(_deck_load_errors))
 		return
+	if decks.is_empty():
+		_fail("no decks in %s" % _deck_dir)
+		return
+	for filter_name: String in _filter_decks:
+		if filter_name not in _deck_files:
+			_fail("--filter-decks names unknown deck: %s" % filter_name, 2)
+			return
 
 	var legality: Array[Dictionary] = _check_legality(decks)
 	# Each pair is (deck_i, deck_j, full_grid_index). The full-grid index seeds the pair's matches,
@@ -202,10 +391,27 @@ func _run() -> void:
 	# Optional per-match corpora, one file per shard so parallel processes never clobber each other.
 	if not _match_log_path.is_empty():
 		_match_log_file = _open_shard_log(_match_log_path)
+		if _match_log_file == null:
+			_fail("cannot open match log: %s" % _match_log_path)
+			return
 	if not _events_out_path.is_empty() and _events_sample > 0:
 		_events_file = _open_shard_log(_events_out_path)
+		if _events_file == null:
+			_fail("cannot open events log: %s" % _events_out_path)
+			return
 
-	var started_ms: int = Time.get_ticks_msec()
+	_started_ms = Time.get_ticks_msec()
+	_last_progress_ms = _started_ms
+	_rate_sample_ms = _started_ms
+	_pairs_total = 0
+	for list_pos: int in range(pairs.size()):
+		if list_pos % _shards == _shard:
+			_pairs_total += 1
+	_emit_event("start", {
+		"pairs_total": _pairs_total,
+		"matches_total": _pairs_total * _games,
+		"output": _out_path,
+	})
 	var rows: Array[Dictionary] = []
 	var shard_turn_telemetry: Dictionary = {"p1": {}, "p2": {}}
 	var deck_turn_telemetry: Dictionary = {}
@@ -213,30 +419,60 @@ func _run() -> void:
 		if list_pos % _shards != _shard:
 			continue
 		var pair: Vector3i = pairs[list_pos]
+		_current_pair = {
+			"pair_index": pair.z,
+			"player_index": pair.x,
+			"opponent_index": pair.y,
+			"player_deck": decks[pair.x].deck_name,
+			"opponent_deck": decks[pair.y].deck_name,
+		}
+		var pair_started_ms: int = Time.get_ticks_msec()
 		var pair_result: Dictionary = _run_pair(
 			decks[pair.x], decks[pair.y], Vector2i(pair.x, pair.y), pair.z)
-		var pair_turns: Dictionary = pair_result.get("turn_telemetry", {})
-		_accumulate(shard_turn_telemetry["p1"], pair_turns.get("p1", {}))
-		_accumulate(shard_turn_telemetry["p2"], pair_turns.get("p2", {}))
-		var p1_key: String = str(pair.x)
-		var p2_key: String = str(pair.y)
-		if not deck_turn_telemetry.has(p1_key):
-			deck_turn_telemetry[p1_key] = {}
-		if not deck_turn_telemetry.has(p2_key):
-			deck_turn_telemetry[p2_key] = {}
-		_accumulate_turn_moments(deck_turn_telemetry[p1_key], pair_turns.get("p1", {}))
-		_accumulate_turn_moments(deck_turn_telemetry[p2_key], pair_turns.get("p2", {}))
-		pair_result.erase("turn_telemetry")
+		pair_result["elapsed_ms"] = Time.get_ticks_msec() - pair_started_ms
+		_current_pair["elapsed_ms"] = pair_result["elapsed_ms"]
+		_current_pair["games_completed"] = _games
+		if _collect_audit():
+			var pair_turns: Dictionary = pair_result.get("turn_telemetry", {})
+			_accumulate(shard_turn_telemetry["p1"], pair_turns.get("p1", {}))
+			_accumulate(shard_turn_telemetry["p2"], pair_turns.get("p2", {}))
+			var p1_key: String = str(pair.x)
+			var p2_key: String = str(pair.y)
+			if not deck_turn_telemetry.has(p1_key):
+				deck_turn_telemetry[p1_key] = {}
+			if not deck_turn_telemetry.has(p2_key):
+				deck_turn_telemetry[p2_key] = {}
+			_accumulate_turn_moments(deck_turn_telemetry[p1_key], pair_turns.get("p1", {}))
+			_accumulate_turn_moments(deck_turn_telemetry[p2_key], pair_turns.get("p2", {}))
+			pair_result.erase("turn_telemetry")
 		rows.append(pair_result)
+		_pairs_completed += 1
+		_emit_progress(false)
 		if _progress:
 			var last: Dictionary = rows[rows.size() - 1]
 			print("  [%d/%d] %s vs %s -> %d-%d (%d timeouts)" % [
 				rows.size(), (pairs.size() + _shards - 1 - _shard) / _shards,
 				last["player_deck"], last["opponent_deck"],
 				last["player_wins"], last["opponent_wins"], last["timeouts"]])
-	var elapsed_ms: int = Time.get_ticks_msec() - started_ms
+	_current_pair = {}
+	var elapsed_ms: int = Time.get_ticks_msec() - _started_ms
 
 	var payload: Dictionary = {
+		"schema_version": ARTIFACT_SCHEMA_VERSION,
+		"run": {
+			"id": _run_id,
+			"manifest_id": _manifest_id,
+			"config_id": _config_id,
+			"source_revision": _source_revision,
+			"content_fingerprint": _content_fingerprint,
+		},
+		"task": {
+			"id": _task_id,
+			"attempt": _task_attempt,
+			"host": _worker_id,
+			"shard": _shard,
+			"shards": _shards,
+		},
 		"meta": {
 			"deck_dir": _deck_dir,
 			"deck_count": decks.size(),
@@ -254,26 +490,45 @@ func _run() -> void:
 			"mirror_only": _mirror_only,
 			"deck_files": _deck_files,
 			"filter_decks": Array(_filter_decks),
+			"telemetry_profile": _telemetry_profile,
 			"pairs_played": rows.size(),
 			"elapsed_ms": elapsed_ms,
 			"engine": Engine.get_version_info()["string"],
 		},
 		"legality": legality,
 		"pairs": rows,
-		"turn_telemetry": shard_turn_telemetry,
-		"deck_turn_telemetry": deck_turn_telemetry,
 	}
+	if _collect_audit():
+		payload["turn_telemetry"] = shard_turn_telemetry
+		payload["deck_turn_telemetry"] = deck_turn_telemetry
 	if _match_log_file != null:
 		_match_log_file.close()
 	if _events_file != null:
 		_events_file.close()
-	_write_json(_out_path, payload)
+	if not _write_json(_out_path, payload):
+		_fail("cannot atomically write result: %s" % _out_path)
+		return
+	if _selftest and not _report_selftest(rows, legality, decks):
+		_emit_event("failure", {
+			"message": "self-test failed",
+			"exit_code": 1,
+			"pairs_completed": _pairs_completed,
+			"matches_completed": _matches_completed,
+			"elapsed_ms": elapsed_ms,
+		})
+		quit(1)
+		return
+	_emit_event("done", {
+		"pairs_completed": _pairs_completed,
+		"pairs_total": _pairs_total,
+		"matches_completed": _matches_completed,
+		"matches_total": _pairs_total * _games,
+		"elapsed_ms": elapsed_ms,
+		"output": _out_path,
+	})
 	print("sim_matches: %d pairs x %d games in %.1fs -> %s" % [
 		rows.size(), _games, elapsed_ms / 1000.0, _out_path])
 
-	if _selftest:
-		quit(0 if _report_selftest(rows, legality, decks) else 1)
-		return
 	quit(0)
 
 
@@ -297,11 +552,12 @@ func _warn_if_mods_loaded() -> void:
 func _load_decks(dir_list: String) -> Array[DeckDefinition]:
 	var out: Array[DeckDefinition] = []
 	_deck_files.clear()
+	_deck_load_errors.clear()
 	var dirs: PackedStringArray = dir_list.split(",", false)
 	for dir_path: String in dirs:
 		var dir: DirAccess = DirAccess.open(dir_path)
 		if dir == null:
-			printerr("sim_matches: cannot open %s" % dir_path)
+			_deck_load_errors.append("cannot open deck directory: %s" % dir_path)
 			continue
 		var names: Array[String] = []
 		for entry: String in dir.get_files():
@@ -319,6 +575,8 @@ func _load_decks(dir_list: String) -> Array[DeckDefinition]:
 				if dirs.size() > 1:
 					stem = dir_path.trim_suffix("/").get_file() + "/" + stem
 				_deck_files.append(stem)
+			else:
+				_deck_load_errors.append("deck resource is not a DeckDefinition: %s" % (dir_path + entry))
 	return out
 
 
@@ -403,14 +661,30 @@ func _run_pair(
 		turns_total += int(outcome["turns"])
 		player_hp_total += int(outcome["player_hp"])
 		opponent_hp_total += int(outcome["opponent_hp"])
-		_accumulate(stats_total, outcome["stats"])
-		_accumulate(keyword_fires_total["p1"], outcome["keyword_fires_p1"])
-		_accumulate(keyword_fires_total["p2"], outcome["keyword_fires_p2"])
-		_fold_turn_telemetry(turn_telemetry, outcome["turn_metrics"])
-		if not outcome["timeout"]:
+		if _collect_balance():
+			_accumulate(stats_total, outcome["stats"])
+		if _collect_audit():
+			_accumulate(keyword_fires_total["p1"], outcome["keyword_fires_p1"])
+			_accumulate(keyword_fires_total["p2"], outcome["keyword_fires_p2"])
+			_fold_turn_telemetry(turn_telemetry, outcome["turn_metrics"])
+		if _collect_balance() and not outcome["timeout"]:
 			_fold_flow(flow_agg, outcome["flow"], outcome["player_won"])
 		var mode_key: String = "%d_%d" % [player_mode, opponent_mode]
-		mode_pairs[mode_key] = int(mode_pairs.get(mode_key, 0)) + (1 if outcome["player_won"] else 0)
+		if not mode_pairs.has(mode_key):
+			mode_pairs[mode_key] = {
+				"games": 0,
+				"decided": 0,
+				"player_wins": 0,
+				"timeouts": 0,
+			}
+		var mode_result: Dictionary = mode_pairs[mode_key]
+		mode_result["games"] = int(mode_result["games"]) + 1
+		if outcome["timeout"]:
+			mode_result["timeouts"] = int(mode_result["timeouts"]) + 1
+		else:
+			mode_result["decided"] = int(mode_result["decided"]) + 1
+			if outcome["player_won"]:
+				mode_result["player_wins"] = int(mode_result["player_wins"]) + 1
 
 		if _match_log_file != null:
 			_match_log_file.store_line(JSON.stringify({
@@ -433,9 +707,11 @@ func _run_pair(
 				"won": outcome["player_won"],
 				"events": outcome["events"],
 			}))
+		_matches_completed += 1
+		_emit_progress(false)
 
 	var decided: int = player_wins + opponent_wins
-	return {
+	var pair_result: Dictionary = {
 		"pair_index": pair_index,
 		"player_index": pair.x,
 		"opponent_index": pair.y,
@@ -452,11 +728,15 @@ func _run_pair(
 		"mean_turns": float(turns_total) / float(_games),
 		"mean_player_hp": float(player_hp_total) / float(_games),
 		"mean_opponent_hp": float(opponent_hp_total) / float(_games),
-		"stats_totals": stats_total,
-		"keyword_fires": keyword_fires_total,
-		"flow": flow_agg,
-		"turn_telemetry": turn_telemetry,
+		"mode_pairs": mode_pairs,
 	}
+	if _collect_balance():
+		pair_result["stats_totals"] = stats_total
+		pair_result["flow"] = flow_agg
+	if _collect_audit():
+		pair_result["keyword_fires"] = keyword_fires_total
+		pair_result["turn_telemetry"] = turn_telemetry
+	return pair_result
 
 
 ## Plays one match to completion and returns its outcome. The manager is deliberately NOT added to
@@ -487,7 +767,7 @@ func _play_match(
 	mm.player_ai = _ai_controller_script.new()
 	mm.player_ai.setup(
 		_personality(player_mode, &"sim_player", _tier_p1 if _tier_p1 > 0 else _tier, _features_p1),
-		mm.board_state, true)
+		mm.board_state, true, match_seed)
 
 	# Per-(turn, side) special casts and per-(turn, victim side) deaths — the raw material of the
 	# volley/wipe flow features. Signal observation only; consumes no RNG and never mutates.
@@ -557,95 +837,94 @@ func _play_match(
 		var per: Dictionary = cards_played[side]
 		var id: String = String(card.definition.id)
 		per[id] = int(per.get(id, 0)) + 1
-	mm.special_played.connect(func(card: Variant, _r: Dictionary) -> void:
-		var side: bool = bool(card.controller_is_player)
-		var per: Dictionary = turn_specials[side]
-		per[mm.current_turn] = int(per.get(mm.current_turn, 0)) + 1
-		count_play.call(side, card))
-	mm.creature_spawned.connect(func(card: Variant, _row: Variant, _slot: Variant) -> void:
-		count_play.call(bool(card.controller_is_player), card))
-	mm.gear_equipped.connect(func(creature: Variant, gear: Variant) -> void:
-		count_play.call(bool(creature.controller_is_player), gear))
-	mm.creature_killed.connect(func(card: Variant) -> void:
-		var per: Dictionary = turn_kills[bool(card.controller_is_player)]
-		per[mm.current_turn] = int(per.get(mm.current_turn, 0)) + 1)
-	mm.attack_resolved.connect(func(attacker: Variant, target: Variant, result: Dictionary) -> void:
-		record_result_keywords.call(attacker, target, result, "attack")
-		if attacker != null and attacker.has_keyword(&"RECOIL"):
-			record_keyword.call(bool(attacker.controller_is_player), &"RECOIL", attacker, attacker, "attack_cost", 1))
-	mm.splash_resolved.connect(func(attacker: Variant, _primary: Variant, target: Variant, result: Dictionary) -> void:
-		record_keyword.call(bool(attacker.controller_is_player), &"SPLASH", attacker, target, "splash", int(result.get("total_damage", 0)))
-		record_result_keywords.call(attacker, target, result, "splash_result"))
-	mm.splash_heal_resolved.connect(func(attacker: Variant, _primary: Variant, target: Variant, healed: int) -> void:
-		record_keyword.call(bool(attacker.controller_is_player), &"SPLASH", attacker, target, "splash_heal", healed))
-	mm.direct_damage_dealt.connect(func(attacker: Variant, _target_is_player: bool, _damage: int, _element: int) -> void:
-		if attacker != null and attacker.has_keyword(&"RECOIL"):
-			record_keyword.call(bool(attacker.controller_is_player), &"RECOIL", attacker, attacker, "direct_attack_cost", 1))
-	mm.upkeep_resolved.connect(func(creature: Variant, keyword: StringName, healed: int, damaged: int, overheal: int) -> void:
-		record_keyword.call(bool(creature.controller_is_player), keyword, creature, creature, "upkeep", healed + damaged + overheal))
-	mm.take_root_banked.connect(func(creature: Variant, amount: int) -> void:
-		record_keyword.call(bool(creature.controller_is_player), &"OVERHEAL_PER_UNSPENT_TURN", creature, creature, "bank", amount))
-	mm.despawn_applied.connect(func(affected_side: bool, amount: int, _remaining: int) -> void:
-		record_keyword.call(not affected_side, &"SP_DRAIN", null, null, "income_drain", amount))
-	mm.conjure_resolved.connect(func(attacker: Variant, result: Dictionary) -> void:
-		record_keyword.call(bool(attacker.controller_is_player), &"RAISE_DEAD", attacker, null, "conjure", int(result.get("targets_hit", []).size())))
-	mm.recycle_resolved.connect(func(attacker: Variant, result: Dictionary) -> void:
-		record_keyword.call(bool(attacker.controller_is_player), &"RECYCLE", attacker, null, "recycle", int(result.get("targets_hit", []).size())))
-	mm.momentum_chain.connect(func(attacker: Variant, target: Variant, _pos: Dictionary, chain: Array) -> void:
-		record_keyword.call(bool(attacker.controller_is_player), &"MOMENTUM", attacker, target, "chain", chain.size()))
-	mm.bloodlust_triggered.connect(func(creature: Variant) -> void:
-		record_keyword.call(bool(creature.controller_is_player), &"BLOODLUST", creature, null, "kill", 1))
-	mm.bonehunter_triggered.connect(func(creature: Variant) -> void:
-		record_keyword.call(bool(creature.controller_is_player), &"OVERSHIELD_ON_DEATH", creature, null, "death", 1))
-	mm.soul_reaper_triggered.connect(func(creature: Variant, healed: int) -> void:
-		record_keyword.call(bool(creature.controller_is_player), &"HEAL_ON_KILL", creature, null, "kill", healed))
-	mm.scraphunter_triggered.connect(func(creature: Variant) -> void:
-		record_keyword.call(bool(creature.controller_is_player), &"OVERSHIELD_ON_GEAR_BREAK", creature, null, "gear_break", 1))
-	mm.feral_vengeance_triggered.connect(func(creature: Variant) -> void:
-		record_keyword.call(bool(creature.controller_is_player), &"FERAL_VENGEANCE", creature, null, "ally_death", 1))
-	mm.stun_keyword_triggered.connect(func(attacker: Variant, target: Variant) -> void:
-		record_keyword.call(bool(attacker.controller_is_player), &"STUN", attacker, target, "stun", 1))
-	# Start-of-turn state is the stable comparison point: before draw/upkeep/play can mutate it.
-	# PLAY-phase annotation adds the actual refreshed SP budget after drains and bonuses resolve.
-	mm.turn_started.connect(func(turn: int, active_side: bool) -> void:
-		turn_metrics.append({
-			"turn": turn, "active_side": "p1" if active_side else "p2",
-			"p1": _turn_side_sample(mm, true, cards_played, pip_events_received, pip_events_given, keyword_fires),
-			"p2": _turn_side_sample(mm, false, cards_played, pip_events_received, pip_events_given, keyword_fires),
-		}))
-	mm.phase_changed.connect(func(phase: int) -> void:
-		if phase != TCGConst.TurnPhase.PLAY or turn_metrics.is_empty():
-			return
-		var side: bool = bool(mm.is_player_turn)
-		var prefix: String = "p1" if side else "p2"
-		var sample: Dictionary = turn_metrics[-1]
-		(sample[prefix] as Dictionary)["sp_available"] = int(mm.active_spawn_points)
-		(sample[prefix] as Dictionary)["sp_received_cumulative"] = \
-			int(mm.spawn_points_received_total.get(side, 0))
-		# SP_GAIN is a non-stacking once-per-refresh activation. Attribute the fire to one live
-		# carrier while the turn sample separately retains the full active-carrier count.
-		for creature: Variant in mm.board_state.get_all_creatures(side):
-			if creature != null and creature.is_alive() and creature.has_keyword(&"SP_GAIN"):
-				record_keyword.call(side, &"SP_GAIN", creature, null, "income_gain", 1)
-				break
-		# Element decay happens during DRAW. Seed the tracker here so later stack signals can measure
-		# the number of newly applied pips rather than confusing a decay with a smaller application.
-		known_pips.clear()
-		for tracked_side: bool in [true, false]:
-			for creature: Variant in mm.board_state.get_all_creatures(tracked_side):
-				known_pips[creature] = (creature.element_stacks as Dictionary).duplicate())
-	mm.element_stack_applied.connect(func(target: Variant, element: int, new_count: int) -> void:
-		var previous: Dictionary = known_pips.get(target, {})
-		var added: int = maxi(new_count - int(previous.get(element, 0)), 0)
-		previous[element] = new_count
-		known_pips[target] = previous
-		if added <= 0:
-			return
-		var receiving_side: bool = bool(target.controller_is_player)
-		var received: Dictionary = pip_events_received[receiving_side]
-		var given: Dictionary = pip_events_given[not receiving_side]
-		received[str(element)] = int(received.get(str(element), 0)) + added
-		given[str(element)] = int(given.get(str(element), 0)) + added)
+	if _collect_balance():
+		mm.special_played.connect(func(card: Variant, _r: Dictionary) -> void:
+			var side: bool = bool(card.controller_is_player)
+			var per: Dictionary = turn_specials[side]
+			per[mm.current_turn] = int(per.get(mm.current_turn, 0)) + 1)
+		mm.creature_killed.connect(func(card: Variant) -> void:
+			var per: Dictionary = turn_kills[bool(card.controller_is_player)]
+			per[mm.current_turn] = int(per.get(mm.current_turn, 0)) + 1)
+	if _collect_audit():
+		mm.special_played.connect(func(card: Variant, _r: Dictionary) -> void:
+			count_play.call(bool(card.controller_is_player), card))
+		mm.creature_spawned.connect(func(card: Variant, _row: Variant, _slot: Variant) -> void:
+			count_play.call(bool(card.controller_is_player), card))
+		mm.gear_equipped.connect(func(creature: Variant, gear: Variant) -> void:
+			count_play.call(bool(creature.controller_is_player), gear))
+		mm.attack_resolved.connect(func(attacker: Variant, target: Variant, result: Dictionary) -> void:
+			record_result_keywords.call(attacker, target, result, "attack")
+			if attacker != null and attacker.has_keyword(&"RECOIL"):
+				record_keyword.call(bool(attacker.controller_is_player), &"RECOIL", attacker, attacker, "attack_cost", 1))
+		mm.splash_resolved.connect(func(attacker: Variant, _primary: Variant, target: Variant, result: Dictionary) -> void:
+			record_keyword.call(bool(attacker.controller_is_player), &"SPLASH", attacker, target, "splash", int(result.get("total_damage", 0)))
+			record_result_keywords.call(attacker, target, result, "splash_result"))
+		mm.splash_heal_resolved.connect(func(attacker: Variant, _primary: Variant, target: Variant, healed: int) -> void:
+			record_keyword.call(bool(attacker.controller_is_player), &"SPLASH", attacker, target, "splash_heal", healed))
+		mm.direct_damage_dealt.connect(func(attacker: Variant, _target_is_player: bool, _damage: int, _element: int) -> void:
+			if attacker != null and attacker.has_keyword(&"RECOIL"):
+				record_keyword.call(bool(attacker.controller_is_player), &"RECOIL", attacker, attacker, "direct_attack_cost", 1))
+		mm.upkeep_resolved.connect(func(creature: Variant, keyword: StringName, healed: int, damaged: int, overheal: int) -> void:
+			record_keyword.call(bool(creature.controller_is_player), keyword, creature, creature, "upkeep", healed + damaged + overheal))
+		mm.take_root_banked.connect(func(creature: Variant, amount: int) -> void:
+			record_keyword.call(bool(creature.controller_is_player), &"OVERHEAL_PER_UNSPENT_TURN", creature, creature, "bank", amount))
+		mm.despawn_applied.connect(func(affected_side: bool, amount: int, _remaining: int) -> void:
+			record_keyword.call(not affected_side, &"SP_DRAIN", null, null, "income_drain", amount))
+		mm.conjure_resolved.connect(func(attacker: Variant, result: Dictionary) -> void:
+			record_keyword.call(bool(attacker.controller_is_player), &"RAISE_DEAD", attacker, null, "conjure", int(result.get("targets_hit", []).size())))
+		mm.recycle_resolved.connect(func(attacker: Variant, result: Dictionary) -> void:
+			record_keyword.call(bool(attacker.controller_is_player), &"RECYCLE", attacker, null, "recycle", int(result.get("targets_hit", []).size())))
+		mm.momentum_chain.connect(func(attacker: Variant, target: Variant, _pos: Dictionary, chain: Array) -> void:
+			record_keyword.call(bool(attacker.controller_is_player), &"MOMENTUM", attacker, target, "chain", chain.size()))
+		mm.bloodlust_triggered.connect(func(creature: Variant) -> void:
+			record_keyword.call(bool(creature.controller_is_player), &"BLOODLUST", creature, null, "kill", 1))
+		mm.bonehunter_triggered.connect(func(creature: Variant) -> void:
+			record_keyword.call(bool(creature.controller_is_player), &"OVERSHIELD_ON_DEATH", creature, null, "death", 1))
+		mm.soul_reaper_triggered.connect(func(creature: Variant, healed: int) -> void:
+			record_keyword.call(bool(creature.controller_is_player), &"HEAL_ON_KILL", creature, null, "kill", healed))
+		mm.scraphunter_triggered.connect(func(creature: Variant) -> void:
+			record_keyword.call(bool(creature.controller_is_player), &"OVERSHIELD_ON_GEAR_BREAK", creature, null, "gear_break", 1))
+		mm.feral_vengeance_triggered.connect(func(creature: Variant) -> void:
+			record_keyword.call(bool(creature.controller_is_player), &"FERAL_VENGEANCE", creature, null, "ally_death", 1))
+		mm.stun_keyword_triggered.connect(func(attacker: Variant, target: Variant) -> void:
+			record_keyword.call(bool(attacker.controller_is_player), &"STUN", attacker, target, "stun", 1))
+		# Start-of-turn state is the stable comparison point: before draw/upkeep/play can mutate it.
+		# PLAY-phase annotation adds the actual refreshed SP budget after drains and bonuses resolve.
+		mm.turn_started.connect(func(turn: int, active_side: bool) -> void:
+			turn_metrics.append({
+				"turn": turn, "active_side": "p1" if active_side else "p2",
+				"p1": _turn_side_sample(mm, true, cards_played, pip_events_received, pip_events_given, keyword_fires),
+				"p2": _turn_side_sample(mm, false, cards_played, pip_events_received, pip_events_given, keyword_fires),
+			}))
+		mm.phase_changed.connect(func(phase: int) -> void:
+			if phase != TCGConst.TurnPhase.PLAY or turn_metrics.is_empty():
+				return
+			var side: bool = bool(mm.is_player_turn)
+			var prefix: String = "p1" if side else "p2"
+			var sample: Dictionary = turn_metrics[-1]
+			(sample[prefix] as Dictionary)["sp_available"] = int(mm.active_spawn_points)
+			(sample[prefix] as Dictionary)["sp_received_cumulative"] = \
+				int(mm.spawn_points_received_total.get(side, 0))
+			for creature: Variant in mm.board_state.get_all_creatures(side):
+				if creature != null and creature.is_alive() and creature.has_keyword(&"SP_GAIN"):
+					record_keyword.call(side, &"SP_GAIN", creature, null, "income_gain", 1)
+					break
+			known_pips.clear()
+			for tracked_side: bool in [true, false]:
+				for creature: Variant in mm.board_state.get_all_creatures(tracked_side):
+					known_pips[creature] = (creature.element_stacks as Dictionary).duplicate())
+		mm.element_stack_applied.connect(func(target: Variant, element: int, new_count: int) -> void:
+			var previous: Dictionary = known_pips.get(target, {})
+			var added: int = maxi(new_count - int(previous.get(element, 0)), 0)
+			previous[element] = new_count
+			known_pips[target] = previous
+			if added <= 0:
+				return
+			var receiving_side: bool = bool(target.controller_is_player)
+			var received: Dictionary = pip_events_received[receiving_side]
+			var given: Dictionary = pip_events_given[not receiving_side]
+			received[str(element)] = int(received.get(str(element), 0)) + added
+			given[str(element)] = int(given.get(str(element), 0)) + added)
 
 	var result: Array[String] = [""]
 	mm.match_ended.connect(func(r: String) -> void: result[0] = r)
@@ -655,22 +934,25 @@ func _play_match(
 	# to tell that apart from a real HP loss.
 	var timeout: bool = mm.current_turn > int(_match_rules.max_turns)
 	var player_won: bool = result[0] == "victory"
-	var match_stats: Dictionary = mm.get_match_stats()
-	match_stats["player_keyword_fires"] = keyword_fires[true].duplicate()
-	match_stats["opponent_keyword_fires"] = keyword_fires[false].duplicate()
 	var outcome: Dictionary = {
 		"player_won": player_won,
 		"timeout": timeout,
 		"turns": mm.current_turn,
 		"player_hp": mm.board_state.get_hp(true),
 		"opponent_hp": mm.board_state.get_hp(false),
-		"stats": match_stats,
-		"flow": _extract_flow(mm, player_won, turn_specials, turn_kills),
-		"turn_metrics": turn_metrics,
-		"keyword_fires_p1": keyword_fires[true],
-		"keyword_fires_p2": keyword_fires[false],
-		"keyword_fire_timeline": keyword_fire_timeline,
 	}
+	if _collect_balance():
+		var match_stats: Dictionary = mm.get_match_stats()
+		if _collect_audit():
+			match_stats["player_keyword_fires"] = keyword_fires[true].duplicate()
+			match_stats["opponent_keyword_fires"] = keyword_fires[false].duplicate()
+		outcome["stats"] = match_stats
+		outcome["flow"] = _extract_flow(mm, player_won, turn_specials, turn_kills)
+	if _collect_audit():
+		outcome["turn_metrics"] = turn_metrics
+		outcome["keyword_fires_p1"] = keyword_fires[true]
+		outcome["keyword_fires_p2"] = keyword_fires[false]
+		outcome["keyword_fire_timeline"] = keyword_fire_timeline
 	if _match_log_file != null:
 		outcome["timeline_p1"] = _compact_timeline(mm.stats.player_board_timeline)
 		outcome["timeline_p2"] = _compact_timeline(mm.stats.opponent_board_timeline)
@@ -1192,12 +1474,25 @@ func _wilson(successes: int, n: int) -> Array:
 	return [maxf(0.0, centre - margin), minf(1.0, centre + margin)]
 
 
-func _write_json(path: String, payload: Dictionary) -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path.get_base_dir()))
-	var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+func _write_json(path: String, payload: Dictionary) -> bool:
+	var final_path: String = ProjectSettings.globalize_path(path)
+	var output_dir: String = final_path.get_base_dir()
+	if DirAccess.make_dir_recursive_absolute(output_dir) != OK:
+		return false
+	var temporary_path: String = "%s.%d.tmp" % [final_path, OS.get_process_id()]
+	var f: FileAccess = FileAccess.open(temporary_path, FileAccess.WRITE)
 	if f == null:
-		printerr("sim_matches: cannot write %s" % path)
-		quit(1)
-		return
-	f.store_string(JSON.stringify(payload, "  "))
+		return false
+	# Compact JSON cuts ordinary shard size by more than half. The sibling temp file is promoted only
+	# after it is completely closed, so a killed worker can never leave a plausible partial artifact.
+	f.store_string(JSON.stringify(payload))
+	var write_error: Error = f.get_error()
 	f.close()
+	if write_error != OK:
+		DirAccess.remove_absolute(temporary_path)
+		return false
+	var rename_error: Error = DirAccess.rename_absolute(temporary_path, final_path)
+	if rename_error != OK:
+		DirAccess.remove_absolute(temporary_path)
+		return false
+	return true

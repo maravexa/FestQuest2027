@@ -19,6 +19,15 @@ var current_speed: int = 0
 var current_shield: int = 0  ## Shield buffer, absorbs damage before HP
 var base_shield: int = 0     ## Resets to this each draw phase
 
+## Exact pre-rounding SHD ratio carried across consecutive stance flips. A visible 2/5 becomes
+## ceil(40% of 7) = 3/7 in DEFENSE, then returns to 2/5 instead of ratcheting upward from the rounded
+## 3/7. Any damage, regeneration, aura-cap change, or other shield mutation makes the expected
+## current/cap pair stop matching and the next flip takes a fresh ratio from the live values.
+var _stance_shield_ratio_num: int = -1
+var _stance_shield_ratio_den: int = 1
+var _stance_shield_expected_current: int = -1
+var _stance_shield_expected_capacity: int = -1
+
 # ---------------------------------------------------------------------------
 # Creature state
 # ---------------------------------------------------------------------------
@@ -513,17 +522,30 @@ func has_acted_this_combat() -> bool:
 	return _combat_turns_set
 
 ## Switches stance to the given value.
-## Adjusts current_shield by the delta in effective shield so the buffer stays
-## in sync with the new maximum (e.g. switching to DEFENSE adds the defense
-## ability's shield_modifier to the current buffer; switching away removes it).
+## Normalizes current_shield to the same percentage of the new stance's capacity, rounded up.
+## Stance changes therefore never act as shield regeneration: an empty pool stays empty, while
+## 2/5 SHD switching to a +2 SHD defense stance becomes ceil(40% of 7) = 3/7.
 func switch_stance(new_stance: Constants.Stance) -> void:
+	if stance == new_stance:
+		return
 	var old_effective: int = get_effective_shield()
+	var old_capacity: int = old_effective + overshield
+	var ratio_num: int = clampi(current_shield, 0, old_capacity)
+	var ratio_den: int = maxi(old_capacity, 1)
+	if current_shield == _stance_shield_expected_current \
+			and old_capacity == _stance_shield_expected_capacity \
+			and _stance_shield_ratio_num >= 0:
+		ratio_num = _stance_shield_ratio_num
+		ratio_den = _stance_shield_ratio_den
 	stance = new_stance
 	var new_effective: int = get_effective_shield()
-	var delta: int = new_effective - old_effective
-	# Upper bound includes the overshield: a stance flip must not shave off bone armour that only
-	# damage is allowed to remove.
-	current_shield = clampi(current_shield + delta, 0, new_effective + overshield)
+	var new_capacity: int = new_effective + overshield
+	current_shield = clampi(ceili(float(ratio_num) * float(new_capacity) / float(ratio_den)),
+		0, new_capacity)
+	_stance_shield_ratio_num = ratio_num
+	_stance_shield_ratio_den = ratio_den
+	_stance_shield_expected_current = current_shield
+	_stance_shield_expected_capacity = new_capacity
 	# NOTE: switch_stance emits NO signals. It is a plain property assignment only.
 
 # ---------------------------------------------------------------------------

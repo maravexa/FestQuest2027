@@ -581,9 +581,11 @@ self-referential aura keeps it, because there the clause carries the count the b
 Sources are display-only and are never read by combat logic — an unrecorded source (`""`) simply
 renders no attribution line, so direct `is_stunned = true` style assignments (IconsTD, the sandbox
 creature editor) keep working.
-- **Right — gear column**: ELEMENTAL PIPS row + the five gear slots (`GearSlotDisplay`). Visible when
-  any slot is filled *or* the creature carries element stacks. The POTION slot additionally shows a
-  centered `TurnCounterBadge` counting down the rounds until the potion expires (see "Potions" below).
+- **Right — gear column**: ELEMENTAL PIPS row + the five gear slots (`GearSlotDisplay`). Each filled
+  slot uses its expanded lower space for the gear card's full-width landscape art beneath the name
+  and stat modifiers. Visible when any slot is filled *or* the creature carries element stacks. The
+  POTION slot additionally shows a centered `TurnCounterBadge` counting down the rounds until the
+  potion expires (see "Potions" below).
 
 Card layout: Stats → sub-labels → Full Art → Card Name row (name centered; a name-line badge docked at the far right, on the same light-grey background as the ATK/DEF attack-type icons — heart glyph for Living, skull glyph for Undead; GEAR shows a subclass glyph instead (Weapon → sword, Amulet → necklace, Shield/Armor → shield, Potion → bottle) and a SPECIAL with the `Scroll` subclass shows a scroll glyph; hidden for Mech and any unmapped subclass; resolved by `Constants.get_card_detail_badge_icon`) → ATK cell (left) + DEF cell (right) with element-colored darkened backgrounds → PASSIVE cell (full width, muted guild bg, vibrant guild border) → Flavor text (italic, dimmed, in quotes) → footer row: guild name (left, guild accent) · Type label (centered, rarity-colored) · subclass (right, off-white). Three equal-width columns keep the type centered; each `clip_text`s so a long flank never shoves it off-axis.
 
@@ -3799,27 +3801,29 @@ resize by `_refresh_layout_scale()`:
   the whole width (so it rose from 1.7 to 3.2), and `natural_height()` counted a spin button this
   screen suppresses — overstating the machine's height by a whole touch-floored button and
   under-scaling the reels to match. It now takes `with_spin_button`, which must mirror the host's
-  `show_spin_button`. The machine fills ~97% of its tab's height at every window size the probe
-  covers. `natural_height()` also does **not** count the spins caption, because the caption no
-  longer sits under the reels — see "The spins caption" below;
+  `show_spin_button`. The caption was then moved out of two scaled side gutters into a fixed row
+  above the reels, freeing the full tab width for the squares; the probe requires a reel to fill at
+  least 65% of the tab body's height. `natural_height()` includes that fixed caption row, so the
+  two-axis fit remains exact;
 - the reward tiles, sized by solving for the column count rather than deriving it from a target
   width — see "The rewards grid never scrolls" below.
 
 #### The spins caption
 
-`(SPINS: N)` rides in a **fixed-width gutter to the LEFT of the reels** (`STATUS_COLUMN_W`), with an
-equal empty spacer on the right so the reels stay centred on the machine. Every reading is the same
-short parenthesised token: `(SPINS: 3)`, `(SPINS: 0)`, `(SPINS: —)` before the machine is
-configured, `(NO SPOILS)` when the defeated deck had nothing to pay.
+`(SPINS: N)` rides in a **fixed-height row ABOVE the reels** (`STATUS_ROW_H`). Moving it out of the
+old pair of scaled side gutters lets the three squares consume the machine's full width and much
+more of the tab's height. Every reading is the same short parenthesised token: `(SPINS: 3)`,
+`(SPINS: 0)`, `(SPINS: —)` before the machine is configured, `(NO SPOILS)` when the defeated deck
+had nothing to pay.
 
 Both of those — the position and the fixed vocabulary — exist for one reason. The caption used to be
 a **sentence under the reels** whose length changed as its state changed ("Spins remaining: 3" →
 "Out of spins." → "The defeated deck left no spoils to spin for."). A label whose wrapped height can
 change re-reports the machine's minimum height; the host re-fits the machine to that new height; and
-so the machine visibly resized *while the player was watching it spin*. Beside the reels the caption
-is shorter than they are tall, so nothing it ever says can move anything — which is what makes
-`natural_height()` a constant for the life of a match. `natural_width()` is its counterpart and is
-what the host fits against, since the two gutters are now part of the machine's footprint.
+so the machine visibly resized *while the player was watching it spin*. The replacement row has a
+fixed scaled height and never wraps, so nothing it ever says can move anything — which is what makes
+`natural_height()` a constant for the life of a match. `natural_width()` is its counterpart and now
+contains only the three reels and their gaps, which is what lets their squares grow.
 
 #### The rewards grid never scrolls
 

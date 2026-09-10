@@ -341,6 +341,10 @@ func _test_stance_keywords() -> void:
 		burrow_planner.can_release_burrow(cloak_wearer), true)
 	_ok("Shadow Assassin UNTARGETABLE stance gate",
 		_both("sl_shadow_assassin", &"UNTARGETABLE"), [false, true])
+	_ok("Scraphopper Burrow UNTARGETABLE stance gate",
+		_both("tf_scraphopper", &"UNTARGETABLE"), [false, true])
+	_ok("Rotborn Possum Burrow matches Scraphopper",
+		_both("tf_rotborn_possum", &"UNTARGETABLE"), [false, true])
 	var assassin: Object = _make("sl_shadow_assassin")
 	assassin.stance = Constants.Stance.ATTACK
 	_ok("Shadow Assassin keeps 5 ATK-stance DMG", assassin.get_effective_attack(), 5)

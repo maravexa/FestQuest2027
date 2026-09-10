@@ -20,6 +20,8 @@ const _DEBUG: bool = false
 signal phase_changed(phase: Constants.TurnPhase)
 signal match_started
 signal match_ended(result: String)
+## Additive telemetry seam carrying the terminal mechanism without changing the legacy result API.
+signal match_ended_detailed(result: String, cause: String)
 signal turn_started(turn_num: int, is_player: bool)
 ## Emitted once at match start after the opening coin flip decides who takes turn 1.
 signal coin_flip_resolved(player_goes_first: bool)
@@ -131,6 +133,8 @@ var is_player_turn: bool = true
 ## Result of the opening coin flip. Decides which turn parity belongs to the player,
 ## so either side can take the very first turn. Set in setup_match().
 var player_goes_first: bool = true
+## Terminal mechanism from the latest match. Set before either match-ended signal fires.
+var last_end_cause: String = ""
 var current_phase: Constants.TurnPhase = Constants.TurnPhase.DRAW
 
 ## Board state tracking all card positions, decks, HP.
@@ -310,6 +314,7 @@ func setup_match(
 	if p_seed != 0:
 		seed(p_seed)
 	current_turn = 0
+	last_end_cause = ""
 	# Coin flip: randomly decide whether the player or the opponent takes the first turn.
 	player_goes_first = (randi() % 2 == 0)
 	is_player_turn = player_goes_first
@@ -476,7 +481,7 @@ func _begin_turn() -> void:
 	if board_state != null:
 		board_state.mark_auras_dirty()
 	if current_turn > rules.max_turns:
-		_end_match("defeat")
+		_end_match("defeat", "turn_limit")
 		return
 
 	# The coin flip (player_goes_first) decides which parity is the player's turn so that
@@ -678,8 +683,9 @@ func _execute_draw_phase() -> void:
 			if drawn_count > 0:
 				cards_drawn.emit(is_player_turn, drawn_count, board_state.get_deck(is_player_turn).size())
 			if draw_result["deckout_damage_taken"] > 0:
+				stats.record_deckout_damage(is_player_turn, int(draw_result["deckout_damage_taken"]))
 				deckout_damage.emit(is_player_turn, draw_result["deckout_damage_taken"])
-				if _check_hp_death():
+				if _check_hp_death("deckout"):
 					return
 
 	# 6. Add this turn's income to the persistent bank, less any SP_DRAIN tax the OTHER side is
@@ -861,15 +867,19 @@ func can_purchase_draw(side: bool) -> bool:
 func _purchase_draw(side: bool) -> bool:
 	if not can_purchase_draw(side):
 		return false
-	active_spawn_points -= current_paid_draw_cost()
+	var paid_draw_cost: int = current_paid_draw_cost()
+	active_spawn_points -= paid_draw_cost
+	stats.record_sp_spent(side, paid_draw_cost)
+	stats.record_paid_draw(side)
 	paid_draws_this_turn += 1
 	var draw_result: Dictionary = board_state.draw_cards(side, rules.cards_per_paid_draw)
 	var drawn_count: int = (draw_result["cards_drawn"] as Array).size()
 	if drawn_count > 0:
 		cards_drawn.emit(side, drawn_count, board_state.get_deck(side).size())
 	if int(draw_result["deckout_damage_taken"]) > 0:
+		stats.record_deckout_damage(side, int(draw_result["deckout_damage_taken"]))
 		deckout_damage.emit(side, int(draw_result["deckout_damage_taken"]))
-		_check_hp_death()
+		_check_hp_death("deckout")
 	return drawn_count > 0
 
 ## Price of the next optional draw this turn. Standard starts at 1 SP, then 2, 3, and so on.
@@ -978,9 +988,6 @@ func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bo
 	if not _do_equip(gear_card, hand, hand_index, target_creature):
 		return false
 
-	# Tally the equip by gear subclass for the Special section of the Stats screen (player only).
-	stats.record_gear_equipped(gear_card.definition.subclass.to_lower())
-
 	return true
 
 ## Fires an equipped potion's per-turn effect on `creature` and surfaces it to the UI.
@@ -1025,7 +1032,9 @@ func _do_spawn(
 	hand.remove_at(hand_index)
 	# Priced and charged through the one helper, in the shared tail every spawn path funnels through,
 	# so a card can never be quoted one price and charged another.
-	active_spawn_points -= spawn_cost_for(card, side)
+	var cost: int = spawn_cost_for(card, side)
+	active_spawn_points -= cost
+	stats.record_sp_spent(side, cost)
 	# The turn's combat window is already open (see _execute_play_phase), so a body arriving mid
 	# phase has to be made combat-ready on arrival or it could never act. Summoning sickness still
 	# applies — prepare_for_combat only grants turns to a creature that is actually AWAKE — so this
@@ -1042,9 +1051,8 @@ func _do_spawn(
 ## is an explicit replacement: strip the old piece, reverse its static bonuses, and discard it to
 ## its owner's graveyard before equipping the new one. This applies to all five gear slots, not only
 ## potions, so local, AI, and relayed multiplayer actions share one authoritative transaction.
-## Then remove from `hand`, emit gear_equipped, and consume offensive potions. The
-## gear_equipped_by_subclass tally is player-only and stays in
-## request_equip_gear.
+## Then remove from `hand`, emit gear_equipped, record its side-keyed subclass, and consume
+## offensive potions.
 func _do_equip(
 	gear_card: TCGCardInstance,
 	hand: Array[TCGCardInstance],
@@ -1076,6 +1084,7 @@ func _do_equip(
 		board_state.move_to_graveyard(displaced)
 	hand.remove_at(hand_index)
 	active_spawn_points -= cost
+	stats.record_sp_spent(gear_card.controller_is_player, cost)
 	# Gear changes the wearer's stats, and a stat change can cross an aura's threshold (and gear
 	# can carry a keyword an aura keys off).
 	board_state.mark_auras_dirty()
@@ -1090,6 +1099,7 @@ func _do_equip(
 			and target_creature.has_acted_this_combat():
 		target_creature.recommit_combat_turns_for_stance()
 	gear_equipped.emit(target_creature, gear_card)
+	stats.record_gear_equipped(gear_card.definition.subclass.to_lower(), gear_card.controller_is_player)
 	# The equip-turn proc of a potion's per-turn effect. Fired here rather than inside equip_gear
 	# because only the manager can emit the resulting signals.
 	_proc_consumable_upkeep(target_creature)
@@ -1147,8 +1157,8 @@ func request_play_special(hand_index: int, target: Variant = null, aux: Variant 
 ## processes hits and deaths, removes the card from `hand`, and finishes with
 ## graveyard + special_played. Callers perform their own guards (phase, card
 ## class, untargetable target, specials-per-turn cap).
-## emit_element_stacks: only the local player path surfaces element-stack
-## pips on hit targets — the AI and remote paths historically do not.
+## emit_element_stacks: every production path passes true so element-stack mutations remain
+## observable to UI, replay, and simulator telemetry regardless of who played the Special.
 ## `aux` carries the optional graveyard choice payload described by SpecialResolver.resolve_special.
 func _resolve_special_play(
 	special_card: TCGCardInstance,
@@ -1248,7 +1258,7 @@ func _resolve_special_play(
 		# Emit attack_resolved for damage hits so UI/logging picks them up
 		if hit.has("damage"):
 			attack_resolved.emit(special_card, creature, hit_result)
-		# Emit element stacks if applied (local player path only)
+		# Emit element stacks if applied.
 		if emit_element_stacks and hit.has("damage"):
 			var element: Constants.ElementType = Constants.ElementType.MAGIC
 			var special_ability: CardAbility = special_card.definition.get_special_ability()
@@ -1264,7 +1274,9 @@ func _resolve_special_play(
 			_handle_creature_death(splash_target)
 
 	hand.remove_at(hand_index)
-	active_spawn_points -= spawn_cost_for(special_card, side)
+	var cost: int = spawn_cost_for(special_card, side)
+	active_spawn_points -= cost
+	stats.record_sp_spent(side, cost)
 	active_specials_played += 1
 	stats.record_special_used(side)
 	board_state.move_to_graveyard(special_card)
@@ -1370,7 +1382,7 @@ func _run_ai_play_phase(side: bool = false) -> void:
 				if special_aux != null and not board_state.find_card_position(special_aux).is_empty() \
 						and not special_aux.is_targetable_by(false):
 					special_aux = null
-				_resolve_special_play(card, special_target, side, false, ai_hand, idx, special_aux)
+				_resolve_special_play(card, special_target, side, true, ai_hand, idx, special_aux)
 
 	# Paid drawing is available to both seats. The AI buys once when no legal card play remains at
 	# its current SP, improving its next decision without automatically draining its entire bank.
@@ -1562,7 +1574,9 @@ func _resolve_conjure_minion(attacker: TCGCardInstance, is_player: bool, source_
 	# never take the pool negative, and a failed raise (no_target / no_space) costs nothing.
 	var results: Dictionary = GraveyardResolver.resolve_graveyard_attack(
 		board_state, is_player, source_is_player, chosen, active_spawn_points)
-	active_spawn_points -= int(results.get("resurrect_cost", 0))
+	var cost: int = int(results.get("resurrect_cost", 0))
+	active_spawn_points -= cost
+	stats.record_sp_spent(is_player, cost)
 	_count_resurrections(results)
 	conjure_resolved.emit(attacker, results)
 	for hit: Dictionary in results.get("targets_hit", []):
@@ -1635,6 +1649,7 @@ func _resolve_restless_bones(creature: TCGCardInstance, side: bool) -> bool:
 		return false
 	var cost: int = int(results.get("resurrect_cost", 0))
 	active_spawn_points -= cost
+	stats.record_sp_spent(side, cost)
 	_count_resurrections(results)
 	var pos: Dictionary = board_state.find_card_position(creature)
 	if not pos.is_empty():
@@ -1779,7 +1794,7 @@ func apply_remote_special(hand_index: int, target: TCGCardInstance, aux: Variant
 	if spawn_cost_for(special_card, side) > active_spawn_points:
 		return false
 
-	_resolve_special_play(special_card, target, side, false, hand, hand_index, aux)
+	_resolve_special_play(special_card, target, side, true, hand, hand_index, aux)
 	return true
 
 ## Remote opponent ends its one-phase turn outright — no undefended-face auto-swing (that is
@@ -1909,7 +1924,7 @@ func referee_end_phase() -> void:
 func referee_force_win(player_one_wins: bool) -> void:
 	if match_state != MatchState.IN_PROGRESS:
 		return
-	_end_match("victory" if player_one_wins else "defeat")
+	_end_match("victory" if player_one_wins else "defeat", "referee")
 
 # ---------------------------------------------------------------------------
 # Local combat flow + AI combat — the LOCAL player's free-order re-prompt and the AI's whole combat
@@ -3136,7 +3151,8 @@ func _resolve_splash_heal(attacker: TCGCardInstance, primary_target: TCGCardInst
 func _resolve_direct_player_damage(attacker: TCGCardInstance, target_is_player: bool) -> int:
 	var effective_attack: int = attacker.get_effective_attack()
 	var element: Constants.ElementType = attacker.get_active_element()
-	board_state.damage_player(target_is_player, effective_attack)
+	var face_damage: int = board_state.damage_player(target_is_player, effective_attack)
+	stats.record_face_damage(attacker.controller_is_player, face_damage)
 	direct_damage_dealt.emit(attacker, target_is_player, effective_attack, element)
 	# A swing at an undefended face is still a swing, so it costs the same recoil as one at a
 	# creature. Hooked here as well as in _resolve_attack because the face path never goes through
@@ -3646,6 +3662,7 @@ func _execute_end_phase() -> void:
 	# Bank exactly what the active side did not spend. There is deliberately no ceiling or expiry;
 	# its next DRAW adds new base/bonus income to this remainder.
 	spawn_point_banks[is_player_turn] = active_spawn_points
+	stats.record_turn_end_economy(is_player_turn, active_spawn_points)
 	# AUTO_BRACE: auto-switch to DEFENSE after the current player's
 	# combat phase ends. Happens before END phase effects so the creature is in DEFENSE
 	# stance when the opponent's combat phase begins next turn.
@@ -3936,19 +3953,19 @@ func _cleanup_dead_creatures() -> void:
 # ---------------------------------------------------------------------------
 
 ## Checks if either player's HP <= 0. Returns true if match ended.
-func _check_hp_death() -> bool:
+func _check_hp_death(cause: String = "face_lethal") -> bool:
 	if board_state.player_hp <= 0 and board_state.opponent_hp <= 0:
-		_end_match("defeat")
+		_end_match("defeat", cause)
 		return true
 	elif board_state.opponent_hp <= 0:
-		_end_match("victory")
+		_end_match("victory", cause)
 		return true
 	elif board_state.player_hp <= 0:
-		_end_match("defeat")
+		_end_match("defeat", cause)
 		return true
 	return false
 
-func _end_match(result: String) -> void:
+func _end_match(result: String, cause: String = "face_lethal") -> void:
 	match result:
 		"victory":
 			match_state = MatchState.VICTORY
@@ -3957,5 +3974,8 @@ func _end_match(result: String) -> void:
 	# Closing board sample, so the review's timeline ends on the state that decided the match rather
 	# than on the last turn boundary before it. Emitted BEFORE match_ended: the post-game screen is
 	# built from that signal and reads the finished timeline.
+	last_end_cause = cause
+	stats.record_match_outcome(cause, result == "victory", player_goes_first)
 	stats.record_board_sample(current_turn, board_state)
 	match_ended.emit(result)
+	match_ended_detailed.emit(result, cause)

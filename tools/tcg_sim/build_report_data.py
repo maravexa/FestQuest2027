@@ -9,7 +9,7 @@ report and the numbers in the audit doc cannot drift: regenerate this, and both 
       --flow-dir tools/tcg_sim/out/r060_std \
       --out tools/tcg_sim/out/r060_std/report_data.json
 """
-import argparse, collections, glob, json, os, re
+import argparse, collections, glob, gzip, json, os, re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CARD_DIRS = [os.path.join(ROOT, "shared/data/cards/s25")]
@@ -210,8 +210,13 @@ def main():
     turn_telemetry = {"p1": {}, "p2": {}}
     deck_turn_telemetry = collections.defaultdict(dict)
     if args.flow_dir:
-        for p in glob.glob(os.path.join(args.flow_dir, "results_*.json")):
-            shard = json.load(open(p, encoding="utf-8"))
+        shard_paths = glob.glob(os.path.join(args.flow_dir, "results_*.json"))
+        if not shard_paths:
+            shard_paths = glob.glob(os.path.join(args.flow_dir, "results", "shard-*.json.gz"))
+        for p in shard_paths:
+            opener = gzip.open if p.endswith(".gz") else open
+            with opener(p, "rt", encoding="utf-8") as handle:
+                shard = json.load(handle)
             for row in shard.get("pairs", []):
                 add_numeric_tree(stats_tot, row.get("stats_totals", {}))
                 f = row.get("flow", {})

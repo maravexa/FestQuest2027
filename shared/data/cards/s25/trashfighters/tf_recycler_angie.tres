@@ -18,7 +18,7 @@ damage_modifier = 3
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Flamedancer"
+ability_name = "Flameshot"
 description = "Melee attackers burn x1"
 keyword = &"PIP_MELEE"
 shield_modifier = 3
@@ -41,6 +41,7 @@ card_class = 0
 subclass = "Recycler"
 faction = 2
 hp = 6
+attack = 2
 keywords = Array[StringName]([&"MOMENTUM", &"PIP_MELEE", &"RECYCLE"])
 attack_ability = SubResource("Resource_882ph")
 defense_ability = SubResource("CardAbility_2")

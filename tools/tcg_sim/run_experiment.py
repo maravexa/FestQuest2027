@@ -16,6 +16,8 @@ Spec file (JSON):
   "seed": 20250,
   "games": 400,
   "shards": 16,
+  "workers": 16,
+  "telemetry_profile": "outcomes", # fastest profile; use balance/audit/events when needed
   "decks": "res://shared/data/decks/exotic/",
   "run_baseline": true,           # false to reuse an existing out/<name>/baseline/
   "variants": [
@@ -47,7 +49,7 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT_ROOT = os.path.join(REPO, "tools", "tcg_sim", "out")
-SIM = "tools/tcg_sim/sim_matches.gd"
+COORDINATOR = os.path.join(REPO, "tools", "tcg_sim", "tcg_sweep.py")
 
 
 def fail(msg: str) -> None:
@@ -89,36 +91,70 @@ class PatchSet:
         self.backups.clear()
 
 
+def expected_simulation(spec: dict, filter_decks: list) -> dict:
+    decks = ",".join(part if part.endswith("/") else part + "/"
+                     for part in spec.get("decks", "res://shared/data/decks/exotic/").split(",")
+                     if part)
+    return {
+        "decks": decks,
+        "games": int(spec.get("games", 400)),
+        "seed": int(spec.get("seed", 20250)),
+        "tier": int(spec.get("tier", 2)),
+        "tier_p1": spec.get("tier_p1"),
+        "tier_p2": spec.get("tier_p2"),
+        "features_p1": spec.get("features_p1", "all"),
+        "features_p2": spec.get("features_p2", "all"),
+        "deck_mode": spec.get("deck_mode", "standard"),
+        "rules": spec.get("rules", "res://icons_tcg/data/match_rules/default.tres"),
+        "filter_decks": filter_decks,
+        "mirror": False,
+        "selftest": False,
+        "telemetry_profile": spec.get("telemetry_profile", "outcomes"),
+        "progress_interval_ms": int(spec.get("progress_interval_ms", 2000)),
+        "match_log": bool(spec.get("match_log", False)),
+        "events_sample": int(spec.get("events_sample", 0)),
+        "extra_args": [],
+    }
+
+
 def run_sweep(out_dir: str, spec: dict, filter_decks: list, log_prefix: str) -> None:
-    os.makedirs(out_dir, exist_ok=True)
     shards = int(spec.get("shards", 16))
-    procs = []
-    for i in range(shards):
-        args = [
-            "godot", "--headless", "--script", SIM, "--",
-            # A sweep must measure the shipped catalogue, never whatever mods and Card Editor
-            # cards happen to be installed on this machine (headless shares the real user://
-            # profile). A seeded diff cannot catch that: both runs load the same wrong cards.
-            "--no-mods",
-            f"--decks={spec.get('decks', 'res://shared/data/decks/exotic/')}",
-            f"--games={spec.get('games', 400)}",
-            f"--seed={spec.get('seed', 20250)}",
-            f"--shard={i}", f"--shards={shards}",
-            f"--out=res://tools/tcg_sim/out/{os.path.relpath(out_dir, OUT_ROOT)}/results_{i}.json",
-        ]
-        if filter_decks:
-            args.append("--filter-decks=" + ",".join(filter_decks))
-        log = open(os.path.join(out_dir, f"shard_{i}.log"), "w")
-        procs.append((subprocess.Popen(args, cwd=REPO, stdout=log, stderr=log), log, i))
-    bad = []
-    for proc, log, i in procs:
-        proc.wait()
-        log.close()
-        if proc.returncode != 0:
-            bad.append(i)
-    if bad:
-        fail(f"{log_prefix}: shards {bad} exited non-zero — see shard_N.log")
-    print(f"  {log_prefix}: {shards} shards done -> {os.path.relpath(out_dir, REPO)}")
+    if os.path.exists(out_dir):
+        fail(f"{log_prefix}: {out_dir} already exists; sweep plans are immutable")
+    run_id = f"{spec['name']}.{log_prefix}"
+    plan = [
+        sys.executable, COORDINATOR, "plan", out_dir,
+        "--run-id", run_id,
+        "--tasks", str(shards),
+        "--decks", spec.get("decks", "res://shared/data/decks/exotic/"),
+        "--games", str(spec.get("games", 400)),
+        "--seed", str(spec.get("seed", 20250)),
+        "--tier", str(spec.get("tier", 2)),
+        "--deck-mode", spec.get("deck_mode", "standard"),
+        "--rules", spec.get("rules", "res://icons_tcg/data/match_rules/default.tres"),
+        "--telemetry-profile", spec.get("telemetry_profile", "outcomes"),
+        "--progress-interval-ms", str(spec.get("progress_interval_ms", 2000)),
+    ]
+    for key in ("tier_p1", "tier_p2", "features_p1", "features_p2"):
+        if key in spec:
+            plan.extend(["--" + key.replace("_", "-"), str(spec[key])])
+    if filter_decks:
+        plan.extend(["--filter-decks", ",".join(filter_decks)])
+    if spec.get("match_log", False):
+        plan.append("--match-log")
+    if int(spec.get("events_sample", 0)) > 0:
+        plan.extend(["--events-sample", str(spec["events_sample"])])
+    try:
+        subprocess.run(plan, cwd=REPO, check=True)
+        run = [sys.executable, COORDINATOR, "run", out_dir,
+               "--workers", str(spec.get("workers", shards)),
+               "--retries", str(spec.get("retries", 1))]
+        subprocess.run(run, cwd=REPO, check=True)
+        subprocess.run([sys.executable, COORDINATOR, "verify", out_dir],
+                       cwd=REPO, check=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        fail(f"{log_prefix}: coordinated sweep failed: {exc}")
+    print(f"  {log_prefix}: {shards} tasks done -> {os.path.relpath(out_dir, REPO)}")
 
 
 def main() -> None:
@@ -138,8 +174,21 @@ def main() -> None:
     if spec.get("run_baseline", True):
         print(f"[{name}] baseline sweep")
         run_sweep(baseline_dir, spec, [], "baseline")
-    elif not os.path.isdir(baseline_dir):
+    elif not os.path.isfile(os.path.join(baseline_dir, "manifest.json")):
         fail(f"run_baseline is false but {baseline_dir} does not exist")
+    else:
+        try:
+            subprocess.run([sys.executable, COORDINATOR, "verify", baseline_dir],
+                           cwd=REPO, check=True)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            fail(f"existing baseline did not verify: {exc}")
+        with open(os.path.join(baseline_dir, "manifest.json"), encoding="utf-8") as f:
+            baseline_manifest = json.load(f)
+        expected = expected_simulation(spec, [])
+        if baseline_manifest.get("simulation") != expected:
+            fail("run_baseline is false but the existing baseline simulation does not match this spec")
+        if baseline_manifest.get("task_count") != int(spec.get("shards", 16)):
+            fail("run_baseline is false but the existing baseline task count does not match shards")
 
     dirty = subprocess.run(
         ["git", "diff", "--stat"], cwd=REPO, capture_output=True, text=True

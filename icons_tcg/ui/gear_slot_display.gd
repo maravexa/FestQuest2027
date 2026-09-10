@@ -1,5 +1,6 @@
 ## GearSlotDisplay — a single gear slot row for the card preview panel.
-## Shows the slot icon, gear name (or "Empty"), and stat modifier text.
+## Shows the slot icon, gear name (or "Empty"), stat modifier text, and the equipped card's
+## full-width landscape art in the remaining space.
 ## Used by CardPreviewController for the five gear slots: Amulet, Armor, Weapon, Shield, Potion.
 class_name GearSlotDisplay
 extends PanelContainer
@@ -10,6 +11,8 @@ const TEXT_CONTEXT: StringName = &"tcg_play"
 var _slot_icon_label: Label = null
 var _gear_name_label: Label = null
 var _modifier_text: RichTextLabel = null  # BBCode for per-stat color (DMG red, SHD blue, HP green)
+var _art_rect: TextureRect = null
+var _art_fallback: ColorRect = null
 var _turn_badge: CenterContainer = null   # Potion slot only — rounds until the potion expires
 var _equipped_style: StyleBoxFlat = null
 var _empty_style: StyleBoxFlat = null
@@ -21,6 +24,7 @@ func _ready() -> void:
 func _build_ui() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	clip_contents = true
 
 	_empty_style = StyleBoxFlat.new()
 	_empty_style.bg_color = Color(0.0, 0.0, 0.0, 0.0)
@@ -80,6 +84,27 @@ func _build_ui() -> void:
 	UITextStandard.attach(_modifier_text, UITextStandard.Role.CAPTION, {"context": TEXT_CONTEXT, "keep_color": true})
 	content.add_child(_modifier_text)
 
+	# Equipped gear art fills the otherwise-empty lower half of each expanded slot row. Keep the
+	# original source texture (rather than the square portrait crop used on the board/reels): these
+	# authored images are landscape and this strip is where their full-screen composition belongs.
+	_art_fallback = ColorRect.new()
+	_art_fallback.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_art_fallback.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_art_fallback.custom_minimum_size.y = 24.0
+	_art_fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_art_fallback.visible = false
+	content.add_child(_art_fallback)
+
+	_art_rect = TextureRect.new()
+	_art_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_art_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_art_rect.custom_minimum_size.y = 24.0
+	_art_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_art_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_art_rect.visible = false
+	content.add_child(_art_rect)
+
 	# Centered duration badge. Only the potion slot ever drives it; every other slot leaves it
 	# hidden, so the row's layout is unchanged for permanent gear.
 	_turn_badge = TurnCounterBadge.build()
@@ -107,6 +132,9 @@ func update_slot(gear_card: TCGCardInstance, slot_label: String, _slot_icon: Str
 		# Muted, not invisible: the old #444444 was indistinguishable from the panel behind it.
 		_gear_name_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 		_modifier_text.visible = false
+		_art_rect.texture = null
+		_art_rect.visible = false
+		_art_fallback.visible = false
 		_turn_badge.visible = false
 		add_theme_stylebox_override("panel", _empty_style)
 	else:
@@ -118,6 +146,18 @@ func update_slot(gear_card: TCGCardInstance, slot_label: String, _slot_icon: Str
 			_modifier_text.visible = true
 		else:
 			_modifier_text.visible = false
+		var texture: Texture2D = CardDatabase.get_active_card_texture(gear_card.definition.id)
+		if texture != null:
+			_art_rect.texture = texture
+			_art_rect.visible = true
+			_art_fallback.visible = false
+		else:
+			_art_rect.texture = null
+			_art_rect.visible = false
+			var guild_fill: Color = Constants.GUILD_FILL_COLORS.get(
+				gear_card.definition.faction, Color("#222233"))
+			_art_fallback.color = guild_fill.darkened(0.45)
+			_art_fallback.visible = true
 		add_theme_stylebox_override("panel", _equipped_style)
 
 ## Show a centered "N TURNS LEFT" badge below the gear name. Potion slot only — permanent gear

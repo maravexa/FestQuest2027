@@ -22,7 +22,9 @@ The standard preset draws one card per turn (up to the seven-card hand limit). E
 additional draws through `TCGMatchManager.grant_additional_draws`; no shipped keyword calls it yet.
 Creature SHD restores incrementally at owner upkeep: none in ATTACK stance and 50% of effective
 maximum in DEFENSE, rounded up and capped without recreating spent overshield. Base HP regeneration
-is zero in both stances. All four stance/pool rates are independent match settings.
+is zero in both stances. All four stance/pool rates are independent match settings. Mid-turn stance
+changes never recharge SHD; they preserve the pool's percentage against the new stance maximum,
+rounded up (2/5 becomes 3/7), while retaining the exact pre-rounding ratio across consecutive flips.
 
 At DRAW, the active side adds the match rule's base spawn points (3 in the core preset) plus bonuses to its indefinitely persistent bank;
 SP_DRAIN reduces that turn's new base income rather than deleting previously banked points.

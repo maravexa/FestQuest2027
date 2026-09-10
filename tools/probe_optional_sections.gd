@@ -33,6 +33,26 @@ func _run() -> void:
 	elif String(session.name) != "MultiplayerSession" and session.name == StringName():
 		fails += 1
 	print("MP session node name=%s" % (String(session.name) if session else "-"))
+	if browser != null:
+		var deck_btn: Button = browser._deck_profile_btn
+		var caption_bar: PanelContainer = browser._deck_caption_bar
+		var spacer: Control = browser._deck_action_spacer
+		var caption_ok: bool = caption_bar != null and caption_bar.get_parent() == deck_btn \
+			and (caption_bar.get_theme_stylebox("panel") as StyleBoxFlat).bg_color.a >= 0.5
+		var placement_ok: bool = spacer != null \
+			and not bool(spacer.size_flags_vertical & Control.SIZE_EXPAND) \
+			and spacer.custom_minimum_size.y <= 32.0
+		var deck_rect: Rect2 = deck_btn.get_global_rect()
+		var refresh_rect: Rect2 = browser._refresh_btn.get_global_rect()
+		var actions_rect: Rect2 = (browser._host_btn.get_parent() as Control).get_global_rect()
+		var geometry_ok: bool = deck_rect.position.y >= refresh_rect.end.y \
+			and not deck_rect.intersects(refresh_rect) and actions_rect.encloses(deck_rect)
+		print("MP deck square caption plate=%s  upward spacer=%s  geometry=%s (%s after %s)" % [
+			caption_ok, placement_ok, geometry_ok, str(deck_rect), str(refresh_rect)])
+		if not caption_ok or not placement_ok:
+			fails += 1
+		if not geometry_ok:
+			fails += 1
 
 	# The tournament bridge is built from a second path constant; make sure that one resolves too.
 	main._ensure_mp_tournament_bridge()

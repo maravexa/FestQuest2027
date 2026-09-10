@@ -8,8 +8,8 @@
 ##
 ## Plus the three 0.6.2 fixes to the same screen:
 ##
-##   4. The spins caption is a short token in a fixed gutter LEFT of the reels, so spending a spin
-##      cannot resize the machine mid-spin.
+##   4. The spins caption is a short token in a fixed row ABOVE the reels, so spending a spin
+##      cannot resize the machine mid-spin and the reels can use the full width.
 ##   5. The rewards grid shows every prize at once and never scrolls, at any prize count.
 ##   6. A prize preview fits inside the window instead of growing to the detail panel's own
 ##      (screen-and-a-half tall) minimum size.
@@ -199,9 +199,12 @@ func _check_machine_geometry_is_stable(pg: PostGameController) -> void:
 	_check(moved == "", "the machine does not resize as spins are spent", moved)
 	_check(slot._status_label.text.begins_with("(SPINS:"),
 		"and the caption is the short parenthesised token", "'%s'" % slot._status_label.text)
-	_check(slot._status_label.global_position.x < reel_before.position.x,
-		"which sits to the LEFT of the reels",
-		"caption x=%.0f reels x=%.0f" % [slot._status_label.global_position.x, reel_before.position.x])
+	_check(slot._status_label.global_position.y < reel_before.position.y,
+		"which sits ABOVE the reels",
+		"caption y=%.0f reels y=%.0f" % [slot._status_label.global_position.y, reel_before.position.y])
+	_check(reel_before.size.y >= pg.column_content_height() * 0.65,
+		"the squares use most of the Spoils tab's vertical space",
+		"reel=%.0f body=%.0f" % [reel_before.size.y, pg.column_content_height()])
 
 
 func _run_defeat() -> void:

@@ -129,14 +129,8 @@ const REEL_SIZE: Vector2 = Vector2(168, 168)
 ## point where the art holds up.
 const REEL_SCALE_FULL: float = 3.2
 
-## The machine's full height at reel_scale 1.0, in canvas px: the reel row, the VBox gap under it,
-## and — unless `with_spin_button` says otherwise — the spin button.
-##
-## The spins caption is NOT counted: it rides in the reel row's left gutter (see STATUS_COLUMN_W),
-## not under the reels. That is what makes this height CONSTANT for the life of a match — with the
-## caption below the reels, every spin rewrote a line whose wrapped height could change, the machine
-## re-reported a new minimum size, and the host re-fitted it mid-spin. The machine visibly resized
-## while the player watched it spin.
+## The machine's full height at reel_scale 1.0, in canvas px: the fixed-height spins caption, the
+## reel row, their VBox gap, and — unless `with_spin_button` says otherwise — the spin button.
 ##
 ## Mirrors exactly what _apply_reel_scale() sizes, and exists so a host can fit the machine to a
 ## known height budget INSTEAD OF discovering after layout that it did not fit. The post-game
@@ -148,17 +142,17 @@ const REEL_SCALE_FULL: float = 3.2
 ## exactly the band of empty felt the caller was trying to fill.
 static func natural_height(with_spin_button: bool = true) -> float:
 	var spin_h: float = float(UITouch.button_height(40)) + 10.0 if with_spin_button else 0.0
-	return REEL_SIZE.y + 10.0 + spin_h
+	return STATUS_ROW_H + 10.0 + REEL_SIZE.y + spin_h
 
-## The machine's full width at reel_scale 1.0: three reels, the gaps between them, and the status
-## gutter mirrored on BOTH sides (the caption on the left, an equal spacer on the right) so the
-## reels stay centred on the machine rather than being shoved right by their own caption.
+## The machine's full width at reel_scale 1.0: three reels and the gaps between them. The fixed
+## caption now sits above them, freeing the old pair of side gutters for substantially larger
+## squares while keeping the reels centred.
 static func natural_width() -> float:
-	return REEL_SIZE.x * 3.0 + 24.0 + (STATUS_COLUMN_W + 12.0) * 2.0
+	return REEL_SIZE.x * 3.0 + 24.0
 
-## Width of the spins-caption gutter beside the reels at scale 1.0. Fixed, so the caption's text
-## changing length cannot move the reels.
-const STATUS_COLUMN_W: float = 110.0
+## Fixed caption height at scale 1.0. Its short, unwrapped token cannot alter machine geometry as
+## the count changes, so the host's fit remains stable throughout a spin sequence.
+const STATUS_ROW_H: float = 30.0
 const _NEUTRAL_BORDER: Color = Color("#444466")
 const _WIN_BORDER: Color = Color("#FFD24A")
 
@@ -221,11 +215,8 @@ var reel_scale: float = 1.0
 var _status_label: Label = null
 var _header_label: Label = null
 var _reel_row: HBoxContainer = null
-## Holds the status gutter, the reel row and the mirroring spacer on one line.
+## Holds and centres the reel row.
 var _machine_row: HBoxContainer = null
-## Right-hand counterweight to the status gutter — same width, nothing in it. Without it the reels
-## sit off-centre by half the caption's width.
-var _status_spacer: Control = null
 var _cycle_timer: Timer = null
 var _blur_shader: Shader = null
 
@@ -248,20 +239,17 @@ func _build_ui() -> void:
 		_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		add_child(_header_label)
 
-	# Reel row, with the spins caption in a fixed-width gutter to its LEFT and an equal spacer to
-	# its right. The caption used to sit UNDER the reels, where every rewrite of it could change the
-	# machine's minimum height and make the host re-fit the whole thing mid-spin (see
-	# natural_height). Beside the reels it is shorter than they are tall, so nothing it says can
-	# move anything.
+	# A fixed-height, unwrapped caption above the reels. Moving it out of the reel row frees both
+	# 110px side gutters, letting the square art consume much more of the Spoils tab vertically.
+	_status_label = Label.new()
+	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_status_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	add_child(_status_label)
+
 	_machine_row = HBoxContainer.new()
 	_machine_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(_machine_row)
-
-	_status_label = Label.new()
-	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_machine_row.add_child(_status_label)
 
 	_reel_row = HBoxContainer.new()
 	_reel_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -271,10 +259,6 @@ func _build_ui() -> void:
 		var reel: Dictionary = _build_reel()
 		_reel_row.add_child(reel["panel"])
 		_reels.append(reel)
-
-	_status_spacer = Control.new()
-	_status_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_machine_row.add_child(_status_spacer)
 
 	# Spin button. Built even when hidden: _apply_reel_scale, configure() and the spin loop all
 	# style/label it, and letting them run against a null would fork every one of those paths.
@@ -314,9 +298,6 @@ func _apply_reel_scale() -> void:
 		_reel_row.add_theme_constant_override("separation", roundi(12.0 * reel_scale))
 	if _machine_row != null:
 		_machine_row.add_theme_constant_override("separation", roundi(12.0 * reel_scale))
-	var gutter_w: float = STATUS_COLUMN_W * reel_scale
-	if _status_spacer != null:
-		_status_spacer.custom_minimum_size = Vector2(gutter_w, 0.0)
 	if _header_label != null:
 		UITextStandard.attach(_header_label, UITextStandard.Role.HEADER,
 			{"context": TEXT_CONTEXT, "color": Color("#FFD24A"), "scale": reel_scale})
@@ -332,9 +313,7 @@ func _apply_reel_scale() -> void:
 		UITextStandard.attach(_spin_button, UITextStandard.Role.HEADER,
 			{"context": TEXT_CONTEXT, "keep_color": true, "scale": reel_scale})
 	if _status_label != null:
-		# Fixed width, so the caption wraps inside its gutter instead of widening it. Height is left
-		# free: it is bounded by the reels beside it either way.
-		_status_label.custom_minimum_size = Vector2(gutter_w, 0.0)
+		_status_label.custom_minimum_size = Vector2(0.0, STATUS_ROW_H * reel_scale)
 		UITextStandard.attach(_status_label, UITextStandard.Role.HEADER,
 			{"context": TEXT_CONTEXT, "color": Color("#FFD24A"), "scale": reel_scale})
 
@@ -793,13 +772,13 @@ func _fallback_color(card: CardDefinition) -> Color:
 # Helpers
 # ---------------------------------------------------------------------------
 
-## Repaints the caption in the gutter left of the reels. Safe before the UI exists — _build_ui()
+## Repaints the caption in the fixed row above the reels. Safe before the UI exists — _build_ui()
 ## calls it again the moment the label does, so a configure() that lands early is picked up rather
 ## than lost.
 ##
 ## Every state prints the same short parenthesised token. The caption used to be a sentence that
 ## changed length as it changed state ("Spins remaining: 3" → "Out of spins."), which is what let it
-## resize the machine; keeping every reading to one narrow token means the gutter never has to move.
+## resize the machine; keeping every reading to one short token means the row never has to move.
 func _update_status() -> void:
 	if _status_label == null:
 		return
