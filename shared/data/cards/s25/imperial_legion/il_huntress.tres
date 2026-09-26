@@ -21,24 +21,25 @@ script = ExtResource("2_ability")
 ability_name = "Take Cover"
 description = "+50% RANGED RESIST"
 keyword = &"RESIST_RANGED"
-keyword_value = 50
 shield_modifier = 2
 attack_type = 1
+keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Bounty Hunter"
 description = "+1 DMG to Icons"
 keyword = &"BOUNTY_HUNTER"
+keyword_value = 1
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"il_huntress"
 card_name = "Huntress"
 subclass = "Merc"
-hp = 3
+hp = 2
 defense = 0
-keywords = Array[StringName]([&"BOUNTY_HUNTER", &"RESIST_RANGED"])
+keywords = Array[StringName]([&"RESIST_RANGED", &"BOUNTY_HUNTER"])
 attack_ability = SubResource("Resource_5oucd")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

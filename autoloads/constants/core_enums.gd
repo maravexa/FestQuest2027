@@ -64,6 +64,9 @@ enum ElementType {
 	SANGUINE  = 7,
 	HEX       = 8,
 	SHRED     = 9,
+	## Deliberately no damage/healing affinity. Utility GEAR and SPECIAL abilities use this so their
+	## description cells inherit the card's faction colour instead of pretending to be PHYSICAL.
+	NONE      = 10,
 }
 
 enum AttackType {

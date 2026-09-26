@@ -41,7 +41,6 @@ card_class = 0
 subclass = "Mage"
 faction = 1
 hp = 6
-attack = 2
 keywords = Array[StringName]([&"RAISE_DEAD", &"BLOODLUST"])
 attack_ability = SubResource("Resource_htinr")
 defense_ability = SubResource("CardAbility_defense")

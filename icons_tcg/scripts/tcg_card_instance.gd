@@ -171,6 +171,11 @@ const PERMANENT_KEYWORD_GRANT: int = -1
 ## the card that applied it and `source_kind` an EffectSource kind constant, or "" — both are
 ## display-only, never read by combat logic.
 var buffs: Array[Dictionary] = []
+## Side-wide timed Special effects currently covering this creature. Unlike `buffs`, these belong
+## to the BOARD: dispel cannot permanently remove them, leaving the board removes them, and a newly
+## placed creature receives every still-live effect for its side. Each entry is one aura and owns
+## an `effects` array of `{stat, amount}` rows plus the board aura's exact half-turn countdown.
+var board_aura_effects: Array[Dictionary] = []
 var is_stunned: bool = false
 ## Display name + EffectSource kind of whatever inflicted the current stun (a special card, an
 ## on-hit STUN proc, a LAUNCHER's own recoil). Cleared with the stun. Display-only.
@@ -189,6 +194,10 @@ var feast_heal_turns: int = 0
 var feast_heal_source: String = ""
 var feast_heal_source_kind: String = ""
 
+## Recurring damage applied by Specials, stored per source so overlapping casts stack independently.
+## Entries count owner upkeeps rather than doubled game-turns. Noxmist is the first carrier.
+var damage_over_time_effects: Array[Dictionary] = []
+
 ## Runtime living-type override (used by Necromancy / Grave Robbing to convert a
 ## creature to UNDEAD without touching the immutable CardDefinition).
 var _living_type_overridden: bool = false
@@ -201,13 +210,13 @@ var lost_turn_count: int = 0
 ## FERAL_VENGEANCE (Mama Trash Cat's "Feral Vengeance"). Two counters rather than one, because the
 ## keyword pays out on the turn AFTER the deaths that earned it:
 ##   vengeance_pending — allies slain since the last payout, banked and not yet spendable.
-##   vengeance_speed   — the bonus currently live, added to effective speed and spent this turn.
+##   vengeance_attack  — the bonus currently live, added to effective attack and spent this turn.
 ## arm_vengeance() moves pending → live at the top of the carrier's turn; clear_vengeance() zeroes
 ## the live half at the end of it. A single counter would either pay out mid-turn (after
 ## commit_combat_turns had already fixed the count, so the turns would be unspendable) or carry
 ## indefinitely — neither is "for the next turn".
 var vengeance_pending: int = 0
-var vengeance_speed: int = 0
+var vengeance_attack: int = 0
 ## Display name + EffectSource kind of the ability banking the vengeance, for the Active Effects row.
 var vengeance_source: String = ""
 var vengeance_source_kind: String = ""
@@ -412,7 +421,7 @@ func roll_spellweave() -> void:
 	if not has_keyword(&"DOUBLE_ABILITY"):
 		spellweave_active = false
 		return
-	spellweave_active = randi() % 100 < Constants.SPELLWEAVE_DOUBLE_CHANCE_PCT
+	spellweave_active = randi() % 100 < get_keyword_pct(&"DOUBLE_ABILITY")
 
 ## Resets current_shield at the start of each turn — to whatever projected_shield() says the buffer
 ## comes back to. Split into the two so the board's SHIELD bar can mark the cells that are about to
@@ -599,6 +608,8 @@ func get_effective_attack() -> int:
 	total += _cached_aura_bonuses.get("damage", 0)
 	# Permanent kill-trigger bonus (BLOODLUST)
 	total += bonus_attack
+	# FERAL_VENGEANCE: temporary damage for the next turn, earned when friendly creatures die.
+	total += vengeance_attack
 	# The ADDITIVE half of the HP→damage family (ATTACK stance only; see _bodyweight_base for the
 	# replacing half and the full 2x2):
 	#   ATTACK_PLUS_HP      — +1 damage per current HP.
@@ -755,7 +766,9 @@ func get_element_source_ability(p_stance: Constants.Stance) -> CardAbility:
 		var weapon_def: CardDefinition = equipped_weapon.definition
 		if weapon_def != null:
 			var weapon_ability: CardAbility = weapon_def.get_gear_ability()
-			if weapon_ability != null and weapon_ability.element != Constants.ElementType.PHYSICAL:
+			if weapon_ability != null \
+					and weapon_ability.element != Constants.ElementType.PHYSICAL \
+					and weapon_ability.element != Constants.ElementType.NONE:
 				return weapon_ability
 	return get_ability_for_stance(p_stance)
 
@@ -847,7 +860,9 @@ func get_element_for_stance(p_stance: Constants.Stance) -> Constants.ElementType
 		var weapon_def: CardDefinition = equipped_weapon.definition
 		if weapon_def != null:
 			var weapon_ability: CardAbility = weapon_def.get_gear_ability()
-			if weapon_ability != null and weapon_ability.element != Constants.ElementType.PHYSICAL:
+			if weapon_ability != null \
+					and weapon_ability.element != Constants.ElementType.PHYSICAL \
+					and weapon_ability.element != Constants.ElementType.NONE:
 				return weapon_ability.element
 	var ability: CardAbility = get_ability_for_stance(p_stance)
 	if ability != null:
@@ -907,7 +922,10 @@ func get_active_attack_type() -> Constants.AttackType:
 func get_effective_speed() -> int:
 	if net_display:
 		return net_speed
-	var total: int = current_speed
+	# A printed 0 uses the game's one-action baseline. Start from that baseline before adding positive
+	# modifiers so a real +1 SPD buff raises a default creature from one action to two instead of
+	# disappearing into the final floor.
+	var total: int = maxi(current_speed, 1)
 	if stance == Constants.Stance.ATTACK:
 		if definition != null and definition.attack_ability != null:
 			total += definition.attack_ability.speed_modifier
@@ -916,13 +934,9 @@ func get_effective_speed() -> int:
 			total += definition.defense_ability.speed_modifier
 	# Aura bonuses (speed auras from future keywords)
 	total += _cached_aura_bonuses.get("speed", 0)
-	# HERDSTRIKE: +1 combat turn per current HP (evaluated at first-attack time)
+	# HERDSTRIKE: authored combat turns per current HP (evaluated at first-attack time)
 	if has_keyword(&"HERDSTRIKE"):
-		total += current_hp
-	# FERAL_VENGEANCE: one combat turn per ally slain since this creature's last turn. Added as a
-	# plain modifier above the floor rather than below it with the taxes — it is a bonus, and a
-	# creature holding vengeance should never end up slower than one that is not.
-	total += vengeance_speed
+		total += current_hp * get_keyword_count(&"HERDSTRIKE")
 	# Modifier speed never drops a creature below one combat turn — preserves the historical floor
 	# for negative stance/gear speed modifiers (e.g. the Undertow tattoo's -2 SPD).
 	total = maxi(total, 1)
@@ -1028,9 +1042,10 @@ func _apply_transmutation_ward(amount: int) -> int:
 func transmutation_ward_conversion(amount: int) -> int:
 	if amount <= 0 or not has_keyword(&"HEAL_ON_DMG"):
 		return 0
-	if HealResolver.resolve_heal(1, get_effective_living_type()) <= 0:
+	var conversion: int = mini(amount, get_keyword_count(&"HEAL_ON_DMG"))
+	if HealResolver.resolve_heal(conversion, get_effective_living_type()) <= 0:
 		return 0
-	return 1
+	return conversion
 
 
 ## Applies this creature's elemental resistances/immunities to an incoming raw
@@ -1159,6 +1174,101 @@ func apply_buff(stat: String, amount: int, turns: int, source_name: String = "",
 	buffs.append(buff)
 	_apply_stat_modifier(stat, amount)
 
+## Applies one board-owned aura snapshot. The board supplies a stable id and removes the same entry
+## when the aura expires or this creature leaves its side; storing exact ticks prevents a late spawn
+## from receiving a freshly rounded/full duration.
+func apply_board_aura(aura: Dictionary) -> void:
+	var aura_id: String = str(aura.get("id", ""))
+	if aura_id.is_empty():
+		return
+	remove_board_aura(aura_id)
+	var copy: Dictionary = aura.duplicate(true)
+	board_aura_effects.append(copy)
+	for raw: Variant in copy.get("effects", []):
+		var effect: Dictionary = raw as Dictionary
+		var stat: String = str(effect.get("stat", ""))
+		if stat in ["attack", "defense", "speed", "hp", "shield"]:
+			_apply_stat_modifier(stat, int(effect.get("amount", 0)))
+
+## Converts the resolver's just-applied creature-local buff into a board-owned contribution without
+## changing the numeric stat a second time. This keeps cast-time targets and late arrivals on the
+## same dispel/expiry contract while preserving the resolver's target telemetry.
+func adopt_board_aura(aura: Dictionary) -> void:
+	var aura_id: String = str(aura.get("id", ""))
+	if aura_id.is_empty():
+		return
+	var has_persistent_effect: bool = false
+	for raw: Variant in aura.get("effects", []):
+		var effect: Dictionary = raw as Dictionary
+		var stat: String = str(effect.get("stat", ""))
+		var amount: int = int(effect.get("amount", 0))
+		if stat in ["attack", "defense", "speed", "hp", "shield"]:
+			has_persistent_effect = true
+			for i: int in range(buffs.size() - 1, -1, -1):
+				if str(buffs[i].get("source", "")) == str(aura.get("source", "")) \
+						and str(buffs[i].get("stat", "")) == stat \
+						and int(buffs[i].get("amount", 0)) == amount:
+					buffs.remove_at(i) # modifier stays applied; the board aura owns its reversal now
+					break
+		elif stat == "dodge":
+			has_persistent_effect = true
+			dodge_buff_chance = maxf(0.0, dodge_buff_chance - float(amount) / 100.0)
+			if is_zero_approx(dodge_buff_chance):
+				dodge_buff_active = false
+				dodge_buff_turns = 0
+				dodge_buff_source = ""
+				dodge_buff_source_kind = ""
+		elif stat == "resist":
+			has_persistent_effect = true
+			if damage_resist_buff_source == str(aura.get("source", "")):
+				damage_resist_buff_active = false
+				damage_resist_buff_pct = 0.0
+				damage_resist_buff_turns = 0
+				damage_resist_buff_source = ""
+				damage_resist_buff_source_kind = ""
+	if has_persistent_effect:
+		board_aura_effects.append(aura.duplicate(true))
+
+func remove_board_aura(aura_id: String) -> void:
+	for i: int in range(board_aura_effects.size() - 1, -1, -1):
+		var aura: Dictionary = board_aura_effects[i]
+		if str(aura.get("id", "")) != aura_id:
+			continue
+		for raw: Variant in aura.get("effects", []):
+			var effect: Dictionary = raw as Dictionary
+			var stat: String = str(effect.get("stat", ""))
+			if stat in ["attack", "defense", "speed", "hp", "shield"]:
+				_remove_stat_modifier(stat, int(effect.get("amount", 0)))
+		board_aura_effects.remove_at(i)
+
+func set_board_aura_ticks(aura_id: String, ticks_remaining: int) -> void:
+	for i: int in range(board_aura_effects.size()):
+		if str(board_aura_effects[i].get("id", "")) == aura_id:
+			board_aura_effects[i]["ticks_remaining"] = ticks_remaining
+			return
+
+func clear_board_auras() -> void:
+	for i: int in range(board_aura_effects.size() - 1, -1, -1):
+		remove_board_aura(str(board_aura_effects[i].get("id", "")))
+
+func get_board_aura_dodge_chance() -> float:
+	var chance: float = 0.0
+	for aura: Dictionary in board_aura_effects:
+		for raw: Variant in aura.get("effects", []):
+			var effect: Dictionary = raw as Dictionary
+			if str(effect.get("stat", "")) == "dodge":
+				chance += float(effect.get("amount", 0)) / 100.0
+	return chance
+
+func get_board_aura_damage_resist_pct() -> float:
+	var pct: float = 0.0
+	for aura: Dictionary in board_aura_effects:
+		for raw: Variant in aura.get("effects", []):
+			var effect: Dictionary = raw as Dictionary
+			if str(effect.get("stat", "")) == "resist":
+				pct = maxf(pct, float(effect.get("amount", 0)) / 100.0)
+	return pct
+
 ## Applies a PERMANENT stat buff (AMPLIFY / Tutelage). Unlike apply_buff this is never tracked in
 ## `buffs` and never ticked down — the increase persists for the rest of the match and ACCUMULATES as
 ## Scholars keep empowering the creature (the deck's "weak early, overpowered late" arc). It reuses
@@ -1233,6 +1343,7 @@ func get_dodge_chance() -> float:
 		chance += float(dodge_ability.get_dodge_pct()) / 100.0
 	if dodge_buff_active:
 		chance += dodge_buff_chance
+	chance += get_board_aura_dodge_chance()
 	return minf(float(Constants.MAX_DODGE_CHANCE_PCT) / 100.0, chance)
 
 ## Total chance (0.0–1.0) that this creature's attack STUNS its target. Like DODGE above, STUN is
@@ -1303,6 +1414,19 @@ func find_active_ability_with_keyword(keyword: StringName) -> CardAbility:
 			return granted
 	return null
 
+## The authored whole-number magnitude of a live keyword. Registry defaults preserve old cards whose
+## ability predates keyword_value; a bare/top-level grant also resolves to that same default.
+func get_keyword_count(keyword: StringName) -> int:
+	var ability: CardAbility = find_active_ability_with_keyword(keyword)
+	return ability.get_keyword_count(Constants.keyword_default(keyword)) \
+		if ability != null else Constants.keyword_default(keyword)
+
+## Percentage twin of get_keyword_count(), in whole 0-100 authoring units.
+func get_keyword_pct(keyword: StringName) -> int:
+	var ability: CardAbility = find_active_ability_with_keyword(keyword)
+	return ability.get_keyword_pct(Constants.keyword_default(keyword)) \
+		if ability != null else Constants.keyword_default(keyword)
+
 ## EVERY live match, for the additive parameters (DODGE, STUN) and for RESIST's first-that-covers
 ## scan. Same slot rules as the single-match finder above, plus the abilities friendly BROADCAST
 ## carriers are granting this creature (see _cached_aura_abilities) — which is what lets a
@@ -1367,7 +1491,8 @@ func apply_damage_resist_buff(pct: float, turns: int, source_name: String = "", 
 
 ## The active temporary damage-resistance fraction (0.0–1.0); 0.0 when no buff is active.
 func get_damage_resist_pct() -> float:
-	return damage_resist_buff_pct if damage_resist_buff_active else 0.0
+	var temporary: float = damage_resist_buff_pct if damage_resist_buff_active else 0.0
+	return maxf(temporary, get_board_aura_damage_resist_pct())
 
 ## Removes all active temporary buffs and reverses their stat effects.
 ## Also clears dodge, resistance, and recurring Feast effects. Used by dispel/reset effects.
@@ -1389,6 +1514,7 @@ func clear_all_buffs() -> void:
 	feast_heal_turns = 0
 	feast_heal_source = ""
 	feast_heal_source_kind = ""
+	damage_over_time_effects.clear()
 	# Run-time keyword grants are temporary effects too, so a Mass Dispel strips them with the rest.
 	# What the card PRINTS is untouched, here as everywhere.
 	temp_keywords.clear()
@@ -1442,11 +1568,11 @@ func clear_freeze() -> void:
 	frozen_source = ""
 	frozen_source_kind = ""
 
-## FERAL_VENGEANCE — banks one combat turn for the death of a friendly creature. Called by
+## FERAL_VENGEANCE — banks attack for the next turn when a friendly creature dies. Called by
 ## TCGMatchManager._handle_creature_death for every living carrier on the dead creature's OWN side.
 ## Banked, not granted: see the vengeance_pending declaration for why the payout is deferred a turn.
-func record_ally_slain(source_name: String = "", source_kind: String = "") -> void:
-	vengeance_pending += 1
+func record_ally_slain(source_name: String = "", source_kind: String = "", amount: int = 1) -> void:
+	vengeance_pending += amount
 	vengeance_source = source_name
 	vengeance_source_kind = source_kind
 
@@ -1456,13 +1582,13 @@ func record_ally_slain(source_name: String = "", source_kind: String = "") -> vo
 func arm_vengeance() -> void:
 	if vengeance_pending <= 0:
 		return
-	vengeance_speed += vengeance_pending
+	vengeance_attack += vengeance_pending
 	vengeance_pending = 0
 
 ## Spends the live vengeance at the end of the carrier's turn. The bonus is a single turn's fury, not
 ## a permanent stat — a cat that banks eight deaths gets eight extra swings ONCE.
 func clear_vengeance() -> void:
-	vengeance_speed = 0
+	vengeance_attack = 0
 	if vengeance_pending <= 0:
 		vengeance_source = ""
 		vengeance_source_kind = ""
@@ -1535,6 +1661,8 @@ func clear_combat_status() -> void:
 ## would simply reappear on the next one; a dispel removes what was DONE to the creature, not who
 ## is standing next to it.
 func dispel_to_spawn_state() -> void:
+	var hp_before_dispel: int = current_hp
+	var shield_before_dispel: int = current_shield
 	# element_stacks deliberately untouched — that is CLEANSE's effect, see the note above.
 	clear_all_buffs()
 	clear_stun()
@@ -1559,11 +1687,19 @@ func dispel_to_spawn_state() -> void:
 		current_defense = definition.defense
 		base_shield = definition.defense
 		max_hp = definition.hp
+	# Board auras are side conditions, so a dispel cannot switch them off. Rebuild their stat layer
+	# over the printed baseline without treating the rebuild as healing or shield regeneration.
+	for aura: Dictionary in board_aura_effects:
+		for raw: Variant in aura.get("effects", []):
+			var effect: Dictionary = raw as Dictionary
+			var stat: String = str(effect.get("stat", ""))
+			if stat in ["attack", "defense", "speed", "hp", "shield"]:
+				_apply_stat_modifier(stat, int(effect.get("amount", 0)))
 	invalidate_printed_keywords()
 	# Clamp DOWN only — never restore. The buffers above are already zero, so the caps are the
 	# printed ones.
-	current_hp = mini(current_hp, max_hp)
-	current_shield = mini(current_shield, get_effective_shield())
+	current_hp = mini(hp_before_dispel, max_hp)
+	current_shield = mini(shield_before_dispel, get_effective_shield())
 
 ## MASS RESET — respawns this creature in place: everything a DISPEL takes, plus the element stacks,
 ## plus a full restore, plus summoning sickness. The card's contract is "as if we recalled it and
@@ -1701,6 +1837,60 @@ func tick_feast_heal() -> Dictionary:
 		feast_heal_amount = 0
 		feast_heal_source = ""
 		feast_heal_source_kind = ""
+	return out
+
+
+func apply_damage_over_time(
+	element: Constants.ElementType,
+	amount: int,
+	turns: int,
+	source_name: String = "",
+	source_kind: String = "",
+	attack_type: Constants.AttackType = Constants.AttackType.SPELL
+) -> void:
+	if amount <= 0 or turns <= 0:
+		return
+	damage_over_time_effects.append({
+		"element": int(element), "amount": amount, "turns_remaining": turns,
+		"attack_type": int(attack_type), "source": source_name, "source_kind": source_kind,
+	})
+
+
+## Resolves every stored Special-damage pulse at owner upkeep. Poison is true damage after its
+## element/type resistance chain, so it bypasses shields while retaining immunity/transmutation.
+func tick_damage_over_time() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var expired: Array[int] = []
+	for i: int in range(damage_over_time_effects.size()):
+		var effect: Dictionary = damage_over_time_effects[i]
+		var element: Constants.ElementType = int(effect.get("element", Constants.ElementType.PHYSICAL))
+		var amount: int = int(effect.get("amount", 0))
+		var attack_type: Constants.AttackType = int(effect.get("attack_type", Constants.AttackType.SPELL))
+		var event: Dictionary = {
+			"element": element, "healed": 0, "damaged": 0, "result": {},
+			"source": str(effect.get("source", "")),
+			"source_kind": str(effect.get("source_kind", "")),
+		}
+		if is_alive() and amount > 0:
+			var resolved: Dictionary = resolve_incoming_damage(
+				element, amount, attack_type == Constants.AttackType.MELEE, attack_type)
+			if resolved.get("heal", 0) > 0:
+				event["healed"] = heal_up_to_max(int(resolved["heal"]))
+			elif not resolved.get("immune", false):
+				var resolved_amount: int = int(resolved.get("damage", 0))
+				var damage_result: Dictionary = take_true_damage(resolved_amount) \
+					if element == Constants.ElementType.POISON else take_damage(resolved_amount)
+				damage_result["element"] = element
+				event["damaged"] = int(damage_result.get("hp_lost", 0))
+				event["result"] = damage_result
+		out.append(event)
+		effect["turns_remaining"] = int(effect.get("turns_remaining", 0)) - 1
+		damage_over_time_effects[i] = effect
+		if int(effect["turns_remaining"]) <= 0:
+			expired.append(i)
+	expired.reverse()
+	for idx: int in expired:
+		damage_over_time_effects.remove_at(idx)
 	return out
 
 ## The ceiling current_hp may sit at right now — the printed maximum plus surviving overheal.
@@ -2393,7 +2583,9 @@ func _apply_stat_modifier(stat: String, amount: int) -> void:
 			base_shield += amount
 			current_shield += amount
 		"speed":
-			current_speed += amount
+			# Most cards author speed=0 and receive the rules-level one-action floor. Normalize that
+			# implicit baseline before a positive modifier so +1 SPD actually means one extra action.
+			current_speed = maxi(current_speed, 1) + amount if amount > 0 else current_speed + amount
 		"hp":
 			current_hp += amount
 			max_hp += amount
@@ -2561,6 +2753,8 @@ func to_net_view(inst_id: int) -> Dictionary:
 		"feast_heal": feast_heal_amount,
 		"feast_turns": feast_heal_turns,
 		"feast_source": feast_heal_source,
+		"damage_over_time": damage_over_time_effects.duplicate(true),
+		"board_auras": board_aura_effects.duplicate(true),
 	}
 
 ## Rebuilds a DISPLAY-ONLY instance from a `card_view` dictionary on a viewer. The result is not
@@ -2632,4 +2826,6 @@ static func from_net_view(view: Dictionary, owner_is_player_side: bool) -> TCGCa
 	inst.feast_heal_turns = int(view.get("feast_turns", 0))
 	inst.feast_heal_source = String(view.get("feast_source", ""))
 	inst.feast_heal_source_kind = EffectSource.SPECIAL if inst.feast_heal_source != "" else ""
+	inst.damage_over_time_effects = (view.get("damage_over_time", []) as Array).duplicate(true)
+	inst.board_aura_effects = (view.get("board_auras", []) as Array).duplicate(true)
 	return inst

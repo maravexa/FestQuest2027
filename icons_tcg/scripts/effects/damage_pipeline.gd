@@ -87,18 +87,21 @@ static func offense_modifiers(
 
 	# UNDEAD_BANE — +50% damage to undead
 	if attacker.has_keyword(&"UNDEAD_BANE") and target.is_undead():
-		dmg = int(ceil(float(dmg) * Constants.DMG_MULT_UNDEAD_BANE))
-		events.append({"keyword": "UNDEAD_BANE", "text": "UNDEAD_BANE: %s deals 150%% damage to undead!" % attacker.definition.card_name})
+		var bane_pct: int = attacker.get_keyword_pct(&"UNDEAD_BANE")
+		dmg = int(ceil(float(dmg) * (1.0 + float(bane_pct) / 100.0)))
+		events.append({"keyword": "UNDEAD_BANE", "text": "UNDEAD_BANE: %s deals +%d%% damage to undead!" % [attacker.definition.card_name, bane_pct]})
 
 	# BEAST_BANE — +50% damage to Beasts
 	if attacker.has_keyword(&"BEAST_BANE") and target.definition.subclass.to_lower() == "beast":
-		dmg = int(ceil(float(dmg) * Constants.DMG_MULT_BEAST_WHISPERER))
-		events.append({"keyword": "BEAST_BANE", "text": "BEAST_BANE: %s deals 150%% damage to Beasts!" % attacker.definition.card_name})
+		var bane_pct: int = attacker.get_keyword_pct(&"BEAST_BANE")
+		dmg = int(ceil(float(dmg) * (1.0 + float(bane_pct) / 100.0)))
+		events.append({"keyword": "BEAST_BANE", "text": "BEAST_BANE: %s deals +%d%% damage to Beasts!" % [attacker.definition.card_name, bane_pct]})
 
-	# BOUNTY_HUNTER — +1 damage to Icons
+	# BOUNTY_HUNTER — authored flat damage to Icons.
 	if attacker.has_keyword(&"BOUNTY_HUNTER") and target.definition.card_class == Constants.CardClass.ICON:
-		dmg += Constants.DMG_BONUS_BOUNTY_HUNTER
-		events.append({"keyword": "BOUNTY_HUNTER", "text": "BOUNTY_HUNTER: %s deals +1 to Icon!" % attacker.definition.card_name})
+		var bounty: int = attacker.get_keyword_count(&"BOUNTY_HUNTER")
+		dmg += bounty
+		events.append({"keyword": "BOUNTY_HUNTER", "text": "BOUNTY_HUNTER: %s deals +%d to Icon!" % [attacker.definition.card_name, bounty]})
 
 	# Beast Whisperer no longer makes the carrier untargetable. Beast attacks land normally, then
 	# this passive halves their damage. It intentionally composes with the carrier's stance resist:
@@ -238,10 +241,11 @@ static func defense_modifiers(
 	# at rather than closed on — gets nothing. The reflect half of the exchange is unchanged and
 	# still resolves in TCGMatchManager step 13.
 	if is_melee and dmg > 0 and target.has_keyword(&"DUELIST") and target.has_keyword(&"PARRY"):
-		var duel_reduced: int = _reduce(dmg, Constants.RESIST_MULT_DUELIST)
+		var duel_pct: int = target.get_keyword_pct(&"DUELIST")
+		var duel_reduced: int = _reduce(dmg, 1.0 - float(duel_pct) / 100.0)
 		events.append({"keyword": "DUELIST", "text": "DUELIST: %s parries the blow (%d%% reduction, %d → %d)!" % [
 			target.definition.card_name,
-			roundi((1.0 - Constants.RESIST_MULT_DUELIST) * 100.0),
+			duel_pct,
 			dmg, duel_reduced,
 		]})
 		resisted_total += dmg - duel_reduced
@@ -251,11 +255,12 @@ static func defense_modifiers(
 	# immunity is handled by the caller before this chain. The covered set defaults to Fire / Poison /
 	# Frost but may be narrowed; stack immunity is enforced separately in apply_element_stack().
 	if target.resists_element_via_antidote(attack_element) and dmg > 0:
-		var antidote_reduced: int = _reduce(dmg, Constants.RESIST_MULT_ANTIDOTE)
-		events.append({"keyword": "ANTIDOTE", "text": "ANTIDOTE: %s resists %s damage (50%% reduction, %d → %d)!" % [
+		var antidote_pct: int = target.get_keyword_pct(&"ANTIDOTE")
+		var antidote_reduced: int = _reduce(dmg, 1.0 - float(antidote_pct) / 100.0)
+		events.append({"keyword": "ANTIDOTE", "text": "ANTIDOTE: %s resists %s damage (%d%% reduction, %d → %d)!" % [
 			target.definition.card_name,
 			Constants.ElementType.keys()[attack_element],
-			dmg, antidote_reduced,
+			antidote_pct, dmg, antidote_reduced,
 		]})
 		resisted_total += dmg - antidote_reduced
 		dmg = antidote_reduced
@@ -265,7 +270,8 @@ static func defense_modifiers(
 	# this runs, so the first hit of a new element lands full and only repeats are resisted). Read-
 	# only here, so the side-effect-free preview path shows the same reduction it will take.
 	if target.has_keyword(&"RESIST_LAST_ELEMENT") and target.colorshift_last_hit_element == int(attack_element) and dmg > 0:
-		var cs_reduced: int = _reduce(dmg, Constants.RESIST_MULT_COLORSHIFT)
+		var cs_pct: int = target.get_keyword_pct(&"RESIST_LAST_ELEMENT")
+		var cs_reduced: int = _reduce(dmg, 1.0 - float(cs_pct) / 100.0)
 		events.append({"keyword": "RESIST_LAST_ELEMENT", "text": "RESIST_LAST_ELEMENT: %s resists repeated %s damage (%d → %d)!" % [
 			target.definition.card_name,
 			Constants.ElementType.keys()[attack_element],
@@ -275,11 +281,12 @@ static func defense_modifiers(
 		dmg = cs_reduced
 
 	# Temporary all-damage resistance buff (e.g. Arcane Barrier) — reduces any element.
-	if target.damage_resist_buff_active and target.damage_resist_buff_pct > 0.0 and dmg > 0:
-		var resist_reduced: int = _reduce(dmg, 1.0 - target.damage_resist_buff_pct)
+	var temporary_resist: float = target.get_damage_resist_pct()
+	if temporary_resist > 0.0 and dmg > 0:
+		var resist_reduced: int = _reduce(dmg, 1.0 - temporary_resist)
 		events.append({"keyword": "RESIST", "text": "RESIST: %s resists %.0f%% of all damage (%d → %d)!" % [
 			target.definition.card_name,
-			target.damage_resist_buff_pct * 100.0,
+			temporary_resist * 100.0,
 			dmg, resist_reduced,
 		]})
 		resisted_total += dmg - resist_reduced

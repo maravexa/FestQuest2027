@@ -1950,7 +1950,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.keyword = ThemedDropdown.new()
 	_populate_keyword_dropdown(data.keyword)
 	_field(data.keyword)
-	data.keyword.item_selected.connect(func(_idx: int): _update_keyword_param_row(data); _apply_ability(is_attack, data); _refresh_all_previews())
+	data.keyword.item_selected.connect(func(_idx: int): _reset_keyword_param_to_default(data); _update_keyword_param_row(data); _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Keyword:", data.keyword))
 
 	# Keyword parameter — a percentage or count, as declared by the keyword registry. Hidden
@@ -1978,6 +1978,8 @@ func _build_ability_section(is_attack: bool) -> Control:
 	resist_flow.add_theme_constant_override("v_separation", 2)
 	data.resist_checks = []
 	for elem: int in Constants.ElementType.values():
+		if elem == Constants.ElementType.NONE:
+			continue
 		var cb := CheckBox.new()
 		cb.text = Constants.ElementType.keys()[elem].capitalize()
 		# Element-coloured label with a white outline so dark element colours (POISON = black, …) read.
@@ -2171,7 +2173,7 @@ func _build_passive_ability_section() -> VBoxContainer:
 	_passive_data.keyword = ThemedDropdown.new()
 	_populate_keyword_dropdown(_passive_data.keyword)
 	_field(_passive_data.keyword)
-	_passive_data.keyword.item_selected.connect(func(_idx: int): _update_keyword_param_row(_passive_data); _apply_passive_ability(); _refresh_all_previews())
+	_passive_data.keyword.item_selected.connect(func(_idx: int): _reset_keyword_param_to_default(_passive_data); _update_keyword_param_row(_passive_data); _apply_passive_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Keyword:", _passive_data.keyword))
 
 	# Keyword parameter — a percentage or count, as declared by the keyword registry. Hidden
@@ -2199,6 +2201,8 @@ func _build_passive_ability_section() -> VBoxContainer:
 	resist_flow.add_theme_constant_override("v_separation", 2)
 	_passive_data.resist_checks = []
 	for elem: int in Constants.ElementType.values():
+		if elem == Constants.ElementType.NONE:
+			continue
 		var cb := CheckBox.new()
 		cb.text = Constants.ElementType.keys()[elem].capitalize()
 		# Element-coloured label with a white outline so dark element colours (POISON = black, …) read.
@@ -2291,8 +2295,19 @@ func _keyword_is_parametric(kw: StringName) -> bool:
 
 ## Names what the parameter controls, for the row's label.
 func _keyword_param_label(kw: StringName) -> String:
-	var label: String = str(kw).capitalize()
-	return "%s %s:" % [label, "%" if Constants.keyword_param(kw) == &"pct" else "count"]
+	var label: String = Constants.keyword_param_label(kw)
+	if label != "":
+		return label + ":"
+	return "%s %s:" % [str(kw).capitalize(), "%" if Constants.keyword_param(kw) == &"pct" else "count"]
+
+## A newly selected keyword starts at its own runtime default instead of inheriting the number from
+## the keyword that previously occupied this ability slot.
+func _reset_keyword_param_to_default(data: Dictionary) -> void:
+	if not data.has("kw_value") or data["kw_value"] == null:
+		return
+	var kw_idx: int = data.keyword.get_selected_id()
+	var kw: StringName = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
+	(data["kw_value"] as SpinBox).value = Constants.keyword_default(kw)
 
 ## Adds the PIP_MELEE-specific pip-count authoring field. Element already belongs to every ability;
 ## selecting this keyword relabels that existing field and reveals this row, avoiding a second source
@@ -2328,11 +2343,12 @@ func _update_keyword_param_row(data: Dictionary) -> void:
 	if data.has("element_label") and data["element_label"] != null:
 		(data["element_label"] as Label).text = "Pip Element:" if pip_melee else "Element:"
 
-## The value to seed the keyword-parameter spin when loading an ability (0 when unset).
+## The value to seed the keyword-parameter spin when loading an ability. Unset values show the same
+## registry default the runtime uses, so opening and saving an old card cannot silently retune it.
 func _display_keyword_value(ability: CardAbility) -> int:
 	if ability == null:
 		return 0
-	return maxi(0, ability.keyword_value)
+	return ability.keyword_value if ability.keyword_value >= 0 else Constants.keyword_default(ability.keyword)
 
 # ===========================================================================
 # Art selector
@@ -2915,7 +2931,8 @@ func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
 			if ability_data.has(legacy_key):
 				kwv = int(round(float(ability_data[legacy_key]) * 100.0))
 				break
-	ui_data.kw_value.value = maxi(0, kwv)
+	var loaded_kw: StringName = StringName(str(ability_data.get("keyword", "")))
+	ui_data.kw_value.value = kwv if kwv >= 0 else Constants.keyword_default(loaded_kw)
 	_update_keyword_param_row(ui_data)
 
 	# Elemental resistances

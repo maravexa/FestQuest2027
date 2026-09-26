@@ -129,6 +129,18 @@ const DECK_DIRS: Array = [
 	{"path": "res://shared/data/decks/xl/rainbow/", "label": "XL RAINBOW", "season": Constants.Season.S25},
 ]
 
+## S25's campaign ladder has one authored source per archetype. The sync tool derives these four
+## sibling pools from exotic/, so writing them directly is temporary at best: the next sync removes
+## out-of-budget Icons and fills the vacated tier buckets again. Keep this list path-specific so S26
+## and XL decks (which have different authoring contracts) are not accidentally made read-only.
+const S25_GENERATED_DECK_DIRS: Array[String] = [
+	"res://shared/data/decks/common/",
+	"res://shared/data/decks/odd/",
+	"res://shared/data/decks/rare/",
+	"res://shared/data/decks/tournament/",
+]
+const S25_EXOTIC_DECK_DIR: String = "res://shared/data/decks/exotic/"
+
 
 ## DECK_DIRS narrowed to the seasons this BINARY ships. The BUILD axis only, deliberately not the
 ## profile's unlock state: the Deck Editor is an authoring tool and has always shown every shipped
@@ -2985,11 +2997,15 @@ func _add_card_to_editor_deck(card_def: CardDefinition) -> void:
 	if _editor_deck_path.is_empty():
 		_show_editor_status("Pick a deck to edit first.", false)
 		return
+	if _reject_generated_s25_edit():
+		return
 	_editor_deck_card_ids.append(card_def.id)
 	_refresh_editor_deck_grid()
 
 ## Double-clicking a card in the editor's deck grid removes one copy of it.
 func _on_editor_deck_card_double_clicked(card_def: CardDefinition) -> void:
+	if _reject_generated_s25_edit():
+		return
 	var index: int = _editor_deck_card_ids.find(card_def.id)
 	if index < 0:
 		return
@@ -2997,6 +3013,8 @@ func _on_editor_deck_card_double_clicked(card_def: CardDefinition) -> void:
 	_refresh_editor_deck_grid()
 
 func _on_editor_clear_pressed() -> void:
+	if _reject_generated_s25_edit():
+		return
 	if _editor_deck_card_ids.is_empty():
 		return
 	_editor_deck_card_ids.clear()
@@ -3065,7 +3083,8 @@ func _refresh_editor_deck_picker(select_path: String = "") -> void:
 			var full: String = dir_path + fname
 			var deck: DeckDefinition = load(full) as DeckDefinition
 			var dname: String = deck.deck_name if deck != null and not deck.deck_name.is_empty() else fname
-			_deck_picker.add_item("   %s" % dname)
+			var generated: bool = _s25_exotic_source_path(full) != ""
+			_deck_picker.add_item("   %s%s" % ["[GENERATED]  " if generated else "", dname])
 			_editor_picker_entries.append({"path": full})
 			if full == select_path:
 				select_index = _deck_picker.item_count - 1
@@ -3113,11 +3132,19 @@ func _load_editor_deck_from_path(path: String, force_disk: bool = false) -> void
 	_editor_deck_name_edit.text = deck.deck_name
 	_hide_detail_preview()
 	_refresh_editor_deck_grid()
-	_show_editor_status("Editing '%s' (%s)." % [deck.deck_name, path.get_file()], true)
+	var source_path: String = _s25_exotic_source_path(path)
+	if source_path != "":
+		_show_editor_status(
+			"Generated deck (read-only). Edit %s in the EXOTIC group; campaign sync derives this tier from it."
+			% source_path.get_file(), false)
+	else:
+		_show_editor_status("Editing '%s' (%s)." % [deck.deck_name, path.get_file()], true)
 
 func _on_editor_save_pressed() -> void:
 	if _editor_deck_path.is_empty():
 		_show_editor_status("Pick a deck to edit before saving.", false)
+		return
+	if _reject_generated_s25_edit():
 		return
 	var deck_name: String = _editor_deck_name_edit.text.strip_edges()
 	if deck_name.is_empty():
@@ -3138,6 +3165,28 @@ func _on_editor_save_pressed() -> void:
 		deck_name, deck.card_ids.size(), _editor_deck_path.get_file()], true)
 	# Re-list so a renamed deck shows its new name in the picker, keeping it selected.
 	_refresh_editor_deck_picker(_editor_deck_path)
+
+
+## Returns the authored Exotic source for a generated S25 campaign deck, or an empty string for a
+## directly-authored deck. The basename is shared across the tier folders by contract.
+static func _s25_exotic_source_path(path: String) -> String:
+	for generated_dir: String in S25_GENERATED_DECK_DIRS:
+		if path.begins_with(generated_dir):
+			return S25_EXOTIC_DECK_DIR + path.get_file()
+	return ""
+
+
+## Stops a Deck Editor mutation that the campaign sync would overwrite, with an actionable path to
+## the real source. The Save button remains pressable so keyboard/mouse users receive this reason
+## instead of a disabled control with no explanation.
+func _reject_generated_s25_edit() -> bool:
+	var source_path: String = _s25_exotic_source_path(_editor_deck_path)
+	if source_path == "":
+		return false
+	_show_editor_status(
+		"This S25 deck is generated and cannot be edited directly. Edit %s under EXOTIC instead."
+		% source_path.get_file(), false)
+	return true
 
 func _on_editor_reload_pressed() -> void:
 	if _editor_deck_path.is_empty():

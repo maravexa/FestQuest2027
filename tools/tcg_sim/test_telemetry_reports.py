@@ -10,7 +10,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from analyze_keywords import carrier_exposure_from_shards, fresh, summarize
-from build_balance_report import turn_band_series
+from build_balance_report import (_rebucket_histogram_rows, adaptive_win_distribution,
+                                  binned_matchup_distribution, deck_guild_counterplay,
+                                  decorate_card, turn_band_series)
 
 
 class TurnBandSeriesTests(unittest.TestCase):
@@ -44,6 +46,90 @@ class TurnBandSeriesTests(unittest.TestCase):
 
         self.assertTrue(point["has_percentiles"])
         self.assertEqual((point["p10"], point["p50"], point["p90"]), (10, 20, 20))
+
+
+class AdaptiveDistributionTests(unittest.TestCase):
+    def test_deck_bins_focus_on_observed_range_and_keep_members(self):
+        rows = [{"name": f"Deck {index}", "page": f"{index}.html", "win": win}
+                for index, win in enumerate((47.2, 48.1, 49.9, 52.4, 53.8))]
+
+        bins = adaptive_win_distribution(rows)
+
+        self.assertLess(len(bins), 10)
+        self.assertGreaterEqual(bins[0]["start"], 40)
+        self.assertEqual(sum(bucket["count"] for bucket in bins), len(rows))
+        self.assertCountEqual([deck["name"] for bucket in bins for deck in bucket["decks"]],
+                              [row["name"] for row in rows])
+
+    def test_matchup_bins_exclude_empty_extremes_and_keep_every_record(self):
+        rows = [{"win": win, "mean_turns": turns}
+                for win, turns in ((42.0, 20), (48.0, 18), (51.0, 17), (58.0, 16))]
+
+        bins = binned_matchup_distribution(rows)
+
+        self.assertGreaterEqual(float(bins[0]["label"].split("–")[0]), 40)
+        self.assertEqual(sum(bucket["value"] for bucket in bins), len(rows))
+
+    def test_dense_numeric_histogram_rebins_without_losing_observations(self):
+        rows = [{"label": str(value), "value": value + 1, "color": "#fff"}
+                for value in range(50)]
+
+        bins = _rebucket_histogram_rows(rows)
+
+        self.assertLess(len(bins), len(rows))
+        self.assertEqual(sum(bucket["value"] for bucket in bins),
+                         sum(row["value"] for row in rows))
+
+
+class CounterplayMatrixTests(unittest.TestCase):
+    def test_decks_are_clustered_by_guild_and_weighted_against_opponent_guilds(self):
+        guilds = [
+            {"name": "Imperial Legion", "color": "#f00", "contrast": "#000",
+             "shadow": False, "page": "guilds/il.html"},
+            {"name": "Mages Guild", "color": "#00f", "contrast": "#fff",
+             "shadow": False, "page": "guilds/mg.html"},
+        ]
+        decks = [
+            {"name": "A", "guild": "Imperial Legion", "page": "decks/a.html"},
+            {"name": "B", "guild": "Mages Guild", "page": "decks/b.html"},
+            {"name": "C", "guild": "Mages Guild", "page": "decks/c.html"},
+        ]
+        matchups = [
+            {"deck": "A", "opponent": "A", "wins": 5, "decided": 10, "win": 50},
+            {"deck": "A", "opponent": "B", "wins": 8, "decided": 10, "win": 80},
+            {"deck": "A", "opponent": "C", "wins": 10, "decided": 20, "win": 50},
+        ]
+
+        rows = deck_guild_counterplay(matchups, decks, guilds)
+        mage = next(row for row in rows if row["opponent_guild"] == "Mages Guild")
+
+        self.assertEqual(mage["group"], "Imperial Legion")
+        self.assertEqual(mage["games"], 30)
+        self.assertEqual(mage["value"], 60)
+        self.assertEqual(mage["opponent_color"], "#00f")
+
+
+class CardPresentationTests(unittest.TestCase):
+    def test_ability_sections_include_elements_and_colored_modifiers(self):
+        card = {"id": "missing-art", "cls": "ICON", "abilities": [
+            {"slot": "ATTACK", "name": "Strike", "desc": "+2 DMG", "keyword": "",
+             "damage_modifier": 2, "shield_modifier": 0, "speed_modifier": 0,
+             "health_modifier": 0, "element": 0},
+            {"slot": "DEFENSE", "name": "Brace", "desc": "+1 SHD", "keyword": "",
+             "damage_modifier": 0, "shield_modifier": 1, "speed_modifier": 0,
+             "health_modifier": 0, "element": 2},
+            {"slot": "PASSIVE", "name": "Ready", "desc": "+1 SP", "keyword": "",
+             "damage_modifier": 0, "shield_modifier": 0, "speed_modifier": 0,
+             "health_modifier": 0, "element": 5},
+        ]}
+
+        abilities = decorate_card(card, "../../")["display_abilities"]
+
+        self.assertEqual((abilities[0]["element_name"], abilities[0]["element_color"]),
+                         ("Fire", "#ff4d00"))
+        self.assertEqual(abilities[0]["modifiers"][0]["label"], "DMG")
+        self.assertEqual(abilities[1]["modifiers"][0]["color"], "#4488ff")
+        self.assertEqual(abilities[2]["slot"], "PASSIVE")
 
 
 class KeywordCarrierTests(unittest.TestCase):

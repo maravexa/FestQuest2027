@@ -872,7 +872,8 @@ static func _gear_package(gear: Array[CardDefinition]) -> Dictionary:
 		if sub == "potion":
 			potions += 1
 		var ab: CardAbility = card.get_gear_ability()
-		if ab != null and ab.element != CoreEnums.ElementType.PHYSICAL:
+		if ab != null and ab.element != CoreEnums.ElementType.PHYSICAL \
+				and ab.element != CoreEnums.ElementType.NONE:
 			elements[str(ab.element)] = int(elements.get(str(ab.element), 0)) + 1
 	return {
 		"gear_package": {

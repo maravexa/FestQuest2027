@@ -9,10 +9,11 @@ script = ExtResource("2_ability")
 ability_name = "Blunderbus"
 description = "Deals SPLASH DMG"
 keyword = &"SPLASH"
-damage_modifier = 4
+damage_modifier = 3
 attack_type = 1
 element = 9
 elemental_chance = 100
+keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -20,6 +21,7 @@ ability_name = "Scurvy Rations"
 description = "+1 HP/turn"
 keyword = &"REGENERATE"
 shield_modifier = 2
+attack_type = 2
 element = 6
 keyword_value = 1
 
@@ -37,7 +39,7 @@ rarity = 3
 card_class = 0
 subclass = "Pirate"
 faction = 5
-hp = 8
+hp = 7
 attack = 2
 keywords = Array[StringName]([&"SPLASH", &"REGENERATE", &"RECYCLE"])
 attack_ability = SubResource("Resource_cj2n3")

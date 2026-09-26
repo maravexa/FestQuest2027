@@ -8,13 +8,13 @@
 script = ExtResource("1_jj1wo")
 focal_point = Vector2(0.66245633, 0.46707517)
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_t53lg"]
 script = ExtResource("2_ability")
-description = "1 POISON DMG to all enemies. 2 poison."
+description = "All enemies take 1 POISON DMG per turn
+All allies gain +30% DODGE
+Lasts for 2 turns"
 attack_type = 2
 element = 3
-elemental_chance = 100
-stack_count = 3
 
 [resource]
 script = ExtResource("1_carddef")
@@ -28,7 +28,8 @@ hp = 0
 attack = 0
 defense = 0
 speed = 0
-special_ability = SubResource("CardAbility_1")
+special_ability = SubResource("Resource_t53lg")
 creature_tag = &"tf_special_noxmist"
+special_target_type = 2
 art_focus = SubResource("Resource_4vyen")
 flavor_text = "The Rotborn Possum's parting gift. Breathe deep."

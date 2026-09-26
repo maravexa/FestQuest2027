@@ -9,7 +9,7 @@
 script = ExtResource("1_xk4hb")
 focal_point = Vector2(0.5631955, 0.44579682)
 
-[sub_resource type="Resource" id="Resource_fd8h2"]
+[sub_resource type="Resource" id="Resource_6uccn"]
 script = ExtResource("2_ability")
 ability_name = "Flaming Fork"
 damage_modifier = 4
@@ -27,8 +27,8 @@ script = ExtResource("2_ability")
 ability_name = "High Heat"
 description = "+50% FIRE RESIST"
 keyword = &"RESIST"
-keyword_value = 50
 elemental_resistances = Array[int]([0])
+keyword_value = 50
 
 [resource]
 script = ExtResource("1_carddef")
@@ -39,9 +39,9 @@ card_class = 0
 subclass = "Griller"
 faction = 4
 hp = 10
-attack = 1
+defense = 0
 keywords = Array[StringName]([&"RESIST"])
-attack_ability = SubResource("Resource_fd8h2")
+attack_ability = SubResource("Resource_6uccn")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 unlock_source = &"gg_grilldaddy_seth"

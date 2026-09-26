@@ -91,6 +91,7 @@ const ELEMENT_MAP := {
 	"SANGUINE": Constants.ElementType.SANGUINE,
 	"HEX": Constants.ElementType.HEX,
 	"SHRED": Constants.ElementType.SHRED,
+	"NONE": Constants.ElementType.NONE,
 	"SPELL": Constants.ElementType.MAGIC,
 }
 

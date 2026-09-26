@@ -31,7 +31,8 @@ ELEMENT_NAMES = {0: "Fire", 1: "Storm", 2: "Frost", 3: "Poison", 4: "Magic",
                  5: "Physical", 6: "Heal", 7: "Sanguine", 8: "Hex", 9: "Shred"}
 ELEMENT_COLORS = {0: "#ff4d00", 1: "#ffe633", 2: "#80e6ff", 3: "#000000", 4: "#8822cc",
                   5: "#947a66", 6: "#4de64d", 7: "#80001a", 8: "#331ae6", 9: "#555555"}
-STAT_COLORS = {"HP": "#22cc22", "DMG": "#cc2222", "SHD": "#4488ff", "SPD": "#aa44ff"}
+STAT_COLORS = {"HP": "#22cc22", "DMG": "#e34848", "SHD": "#4488ff", "SPD": "#b05cff",
+               "SP": "#e6b94a"}
 GUILD_CODE_TO_NAME = {"il": "Imperial Legion", "mg": "Mages Guild", "tf": "Trashfighters",
                       "bc": "Bards College", "gg": "Gourmet Guild", "sl": "Shadow Legion"}
 VARIANT_COLORS = {"pillarmax": "#47a3ff", "mono_duo": "#7f73e6", "mono_trio": "#ba67d5",
@@ -113,32 +114,20 @@ def decorate_card(card, art_prefix):
     relevant = [ability for ability in card.get("abilities", [])
                 if card.get("cls") not in ("GEAR", "SPECIAL")
                 or ability.get("slot") == card.get("cls")]
-    stat_mods = []
-    if card.get("cls") == "GEAR":
-        for label, card_key, ability_key in (("HP", "hp", "health_modifier"),
-                ("DMG", "atk", "damage_modifier"), ("SHD", "def", "shield_modifier"),
-                ("SPD", "speed", "speed_modifier")):
-            ability_value = sum(ability.get(ability_key, 0) for ability in relevant)
-            value = card.get(card_key, 0) or ability_value
-            if value:
-                stat_mods.append(f"{value:+d} {label}")
-    rules = [" · ".join(stat_mods)] if stat_mods else []
+    display_abilities = []
     for ability in relevant:
         modifier_bits = []
-        if card.get("cls") != "GEAR":
-            for label, key in (("HP", "health_modifier"), ("DMG", "damage_modifier"),
-                               ("SHD", "shield_modifier"), ("SPD", "speed_modifier")):
-                if ability.get(key):
-                    modifier_bits.append(f"{ability[key]:+d} {label}")
-        line = ability.get("desc", "").strip()
-        if modifier_bits and not line:
-            line = " · ".join(modifier_bits)
-        keyword = ability.get("keyword", "")
-        if keyword and keyword not in line:
-            line = (line + " · " if line else "") + keyword.replace("_", " ").title()
-        if line:
-            rules.append(line)
-    card["rules_text"] = "\n".join(dict.fromkeys(rules))
+        for label, key in (("HP", "health_modifier"), ("DMG", "damage_modifier"),
+                           ("SHD", "shield_modifier"), ("SPD", "speed_modifier")):
+            if ability.get(key):
+                modifier_bits.append({"label": label, "value": ability[key],
+                                      "color": STAT_COLORS[label]})
+        decorated = copy.deepcopy(ability)
+        decorated["modifiers"] = modifier_bits
+        decorated["element_name"] = ELEMENT_NAMES.get(ability.get("element"), "Unknown")
+        decorated["element_color"] = ELEMENT_COLORS.get(ability.get("element"), "#ffffff")
+        display_abilities.append(decorated)
+    card["display_abilities"] = display_abilities
     return card
 
 
@@ -291,7 +280,9 @@ def subsection_charts(data, faction_color):
                          STAT_COLORS["SHD"] if "shield" in lowered or "defense" in lowered else
                          STAT_COLORS["SPD"] if "speed" in lowered else palette[index])
             rows.append({"label": label.replace("_", " ").title(), "value": value, "color": color})
-        if kind in ("histogram", "line"):
+        if kind == "histogram":
+            rows = _rebucket_histogram_rows(rows)
+        if kind == "line":
             rows.sort(key=lambda row: float(row["label"]) if row["label"].replace(".", "", 1).isdigit() else row["label"])
         elif kind == "bar":
             rows.sort(key=lambda row: row["value"], reverse=True)
@@ -338,35 +329,136 @@ def detail_charts(static, faction_color, faction_colors=None):
     }
 
 
-def one_point_distribution(rows):
-    """Serialize one-percentage-point bins; the UI only draws these analyzed memberships."""
+def _adaptive_bin_bounds(values, target_bins=None):
+    """Choose human-friendly bounds that focus a chart on its observed numeric range."""
+    if not values:
+        return 0, 1, 1
+    span = max(values) - min(values)
+    target_bins = target_bins or min(14, max(5, round(math.sqrt(len(values)) * 1.5)))
+    raw_width = max(span / target_bins, 0.1)
+    magnitude = 10 ** math.floor(math.log10(raw_width))
+    width = next(step * magnitude for step in (1, 2, 5, 10)
+                 if step * magnitude >= raw_width)
+    # Win rates are reported to tenths, but sub-point bins make labels noisy and fragile.
+    width = max(1, width)
+    lower = math.floor(min(values) / width) * width
+    upper = math.ceil(max(values) / width) * width
+    if upper <= lower:
+        upper = lower + width
+    return lower, upper, width
+
+
+def _range_label(value):
+    return f"{value:g}"
+
+
+def _rebucket_histogram_rows(rows):
+    """Combine dense numeric histogram points into adaptive, equal-width ranges."""
+    try:
+        points = [(float(row["label"]), row) for row in rows]
+    except (TypeError, ValueError):
+        return rows
+    points.sort(key=lambda item: item[0])
+    lower, upper, width = _adaptive_bin_bounds([point for point, _ in points])
+    if width <= 1:
+        return [row for _, row in points]
+    count = max(1, round((upper - lower) / width))
+    rebinned = []
+    for index in range(count):
+        start = lower + index * width
+        end = start + width
+        members = [row for point, row in points if start <= point < end
+                   or index == count - 1 and point == end]
+        rebinned.append({"label": f"{_range_label(start)}–{_range_label(end)}",
+                         "value": sum(row["value"] for row in members),
+                         "color": members[0]["color"] if members else rows[0]["color"]})
+    return rebinned
+
+
+def adaptive_win_distribution(rows):
+    """Serialize readable, range-aware bins while retaining exact deck memberships."""
     if not rows:
         return []
-    lower = math.floor(min(row["win"] for row in rows))
-    upper = max(lower + 1, math.floor(min(99.999999, max(row["win"] for row in rows))) + 1)
+    lower, upper, width = _adaptive_bin_bounds([row["win"] for row in rows])
+    count = max(1, round((upper - lower) / width))
     bins = []
-    for start in range(lower, upper):
+    for index in range(count):
+        start = lower + index * width
+        end = start + width
         decks = [{"name": row["name"], "page": row["page"], "guild": row.get("guild", row.get("guild_label", "")),
                   "background": row.get("background", row.get("color", "#888888")),
                   "shadow": row.get("shadow", False)}
-                 for row in rows if start <= row["win"] < start + 1
-                 or start == 99 and row["win"] == 100]
-        bins.append({"label": f"{start}–{start + 1}", "start": start,
+                 for row in rows if start <= row["win"] < end
+                 or index == count - 1 and row["win"] == end]
+        bins.append({"label": f"{_range_label(start)}–{_range_label(end)}", "start": start,
+                     "end": end, "width": width,
                      "count": len(decks), "decks": decks})
     return bins
 
 
-def binned_matchup_distribution(rows, width=5):
-    """Analyze matchup frequency and duration over equal-width win-rate intervals."""
+def binned_matchup_distribution(rows):
+    """Analyze matchups in readable equal-width intervals over the observed range."""
+    if not rows:
+        return []
+    lower, upper, width = _adaptive_bin_bounds([row["win"] for row in rows], target_bins=12)
+    count = max(1, round((upper - lower) / width))
     bins = []
-    for low in range(0, 100, width):
-        bucket = [row for row in rows if low <= row["win"] < low + width
-                  or low + width == 100 and row["win"] == 100]
-        bins.append({"label": f"{low}–{low + width}%", "value": len(bucket),
+    for index in range(count):
+        low = lower + index * width
+        high = low + width
+        bucket = [row for row in rows if low <= row["win"] < high
+                  or index == count - 1 and row["win"] == high]
+        bins.append({"label": f"{_range_label(low)}–{_range_label(high)}%", "value": len(bucket),
                      "mean_turns": round(sum(row["mean_turns"] for row in bucket)
                                          / max(1, len(bucket)), 2),
-                     "color": "#ef7c83" if low + width <= 40 or low >= 60 else "#58c59a"})
+                     "color": "#ef7c83" if high <= 50 else "#58c59a"})
     return bins
+
+
+def deck_guild_counterplay(matchups, decks, guilds):
+    """Aggregate each deck's results by opponent guild for a clustered counterplay matrix."""
+    deck_by_name = {deck["name"]: deck for deck in decks}
+    guild_by_name = {guild["name"]: guild for guild in guilds}
+    totals = collections.defaultdict(lambda: [0.0, 0])
+    for matchup in matchups:
+        deck = deck_by_name[matchup["deck"]]
+        opponent = deck_by_name[matchup["opponent"]]
+        deck_guilds = deck.get("guild_names") or [deck.get("guild")]
+        opponent_guilds = opponent.get("guild_names") or [opponent.get("guild")]
+        decided = matchup.get("decided", matchup.get("games", 0))
+        wins = matchup.get("wins", matchup["win"] * decided / 100)
+        for deck_guild in filter(None, deck_guilds):
+            for opponent_guild in filter(None, opponent_guilds):
+                target = totals[(deck_guild, deck["name"], opponent_guild)]
+                target[0] += wins
+                target[1] += decided
+
+    rows = []
+    guild_order = [name for name in FACTION_COLORS if name in guild_by_name]
+    decks_by_guild = collections.defaultdict(list)
+    for deck in decks:
+        for guild_name in deck.get("guild_names") or [deck.get("guild")]:
+            if guild_name:
+                decks_by_guild[guild_name].append(deck)
+    for guild_name in guild_order:
+        guild = guild_by_name[guild_name]
+        for deck in sorted(decks_by_guild[guild_name], key=lambda item: item["name"]):
+            for opponent_name in guild_order:
+                wins, decided = totals[(guild_name, deck["name"], opponent_name)]
+                if not decided:
+                    continue
+                opponent_guild = guild_by_name[opponent_name]
+                rows.append({"group": guild_name, "group_color": guild["color"],
+                             "group_contrast": guild["contrast"], "group_shadow": guild["shadow"],
+                             "deck": deck["name"], "deck_page": deck["page"],
+                             "opponent_guild": opponent_name,
+                             "opponent_page": opponent_guild["page"],
+                             "opponent_color": opponent_guild["color"],
+                             "opponent_contrast": opponent_guild["contrast"],
+                             "opponent_shadow": opponent_guild["shadow"],
+                             "value": round(100 * wins / decided, 1), "games": decided,
+                             "label": f"{deck['name']} vs {opponent_name}"})
+    return rows
 
 
 def main():
@@ -445,6 +537,7 @@ def main():
                              "deck_shadow": deck["shadow"], "opponent_shadow": opponent["shadow"],
                              "opponent_page": opponent["page"],
                              "win": pct(row["win_rate"]), "ci": [pct(row["ci_low"]), pct(row["ci_high"])],
+                             "wins": row["wins"],
                              "games": row["games"], "decided": row["decided"],
                              "timeouts": row["timeouts"], "mean_turns": round(row["mean_turns"], 1),
                              "mean_hp_margin": round(row.get("mean_hp_margin", 0), 1),
@@ -458,7 +551,7 @@ def main():
                                 "text": f"Audit {row['name']} ({row['win']:.1f}%, 95% CI {row['ci'][0]:.1f}–{row['ci'][1]:.1f}); its interval is wholly {direction} 50%. Start with its unique-card roster and polarized matchups."})
     if not recommendations:
         recommendations.append({"priority": "monitor", "text": "No deck interval excludes 50%; retain the current set and increase the sample only if a specific matchup remains concerning."})
-    bins = one_point_distribution(deck_rows)
+    bins = adaptive_win_distribution(deck_rows)
     flow_rows = []
     for row in deck_rows:
         flow = data.get("flow", {}).get(row["name"], {})
@@ -654,12 +747,12 @@ def main():
                           else VARIANT_COLORS.get(key, "#888888"))
             variants.append({**source, "key": key, "name": variant_labels[key], "color": VARIANT_COLORS[key],
                 "background": background, "deck_count": len(variant_decks),
-                "win_distribution": one_point_distribution(variant_decks),
+                "win_distribution": adaptive_win_distribution(variant_decks),
                 "decks": [{"label": deck["name"], "value": deck["win"],
                             "color": deck["color"], "background": deck["background"],
                             "shadow": deck["shadow"]}
                            for deck in variant_decks]})
-        distribution = one_point_distribution(xl_decks)
+        distribution = adaptive_win_distribution(xl_decks)
         flow_rows_xl = []
         for deck in xl_decks:
             values = dict(raw_xl.get("deck_flow", {}).get(deck["key"], {}))
@@ -680,6 +773,7 @@ def main():
               "turn_bands": turn_band_series(raw_xl.get("turn_telemetry", {})),
               "stat_sections": global_sections, "distribution": distribution,
               "matchup_distribution": matchup_distribution,
+              "deck_guild_counterplay": deck_guild_counterplay(xl_matchups, xl_decks, xl_guilds),
               "extreme_cells": [{**cell, "a_name": xl_identity[cell["a"]]["name"],
                                   "b_name": xl_identity[cell["b"]]["name"],
                                   "a_page": xl_identity[cell["a"]]["page"],
@@ -695,6 +789,7 @@ def main():
                     "deck_distribution": bins},
         "guild_bands": guild_rows, "deck_rows": deck_rows, "matchup_rows": matchup_rows,
         "guild_matchup_rows": faction_matchup_rows,
+        "deck_guild_counterplay": deck_guild_counterplay(matchup_rows, deck_rows, guild_rows),
         "matchup_distribution": binned_matchup_distribution(matchup_rows),
         "flow_rows": flow_rows, "telemetry_totals": data.get("stats_totals", {}),
         "keyword_rows": keyword_analysis.get("global_keywords", []),

@@ -49,7 +49,7 @@ extends Resource
 ## RESIST_SPELL, RESIST_UNDEAD, POISON_BLADES,
 ## SANGUINE_BLADES, SHIELD_BREAK) and a
 ## COUNT for the rest (CLEANSE tokens, REGENERATE HP, HEAL_ON_KILL HP, STUN_MELEE turns,
-## OVERHEAL_PER_UNSPENT_TURN overheal).
+## OVERHEAL_PER_UNSPENT_TURN overheal, and authored aura stat points).
 ## -1 means "unset", which every accessor below resolves to that keyword's own default. Read it
 ## through the accessors, never inline, so the unit lives in exactly one place.
 ##

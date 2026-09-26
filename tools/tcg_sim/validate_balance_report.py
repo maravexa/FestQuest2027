@@ -14,10 +14,11 @@ def chartable_subsections(value):
                              if isinstance(item, dict))
 
 
-def validate_one_point_distribution(bins, decks, label):
-    if not bins or any(right["start"] - left["start"] != 1
-                       for left, right in zip(bins, bins[1:])):
-        raise SystemExit(f"validate_balance_report: {label} distribution is not contiguous 1-point bins")
+def validate_deck_distribution(bins, decks, label):
+    if not bins or any(right["start"] != left["end"]
+                       for left, right in zip(bins, bins[1:])) \
+            or any(bucket["end"] <= bucket["start"] for bucket in bins):
+        raise SystemExit(f"validate_balance_report: {label} distribution has invalid adaptive bins")
     members = [deck["name"] for bucket in bins for deck in bucket["decks"]]
     expected = [deck["name"] for deck in decks]
     if sorted(members) != sorted(expected) or sum(bucket["count"] for bucket in bins) != len(decks):
@@ -36,6 +37,17 @@ def validate_chart_orientations(sections, label):
                 raise SystemExit(f"validate_balance_report: {label} nominal elements are misrepresented as a histogram")
             if chart.get("type") == "donut" and len(chart.get("rows", [])) < 2:
                 raise SystemExit(f"validate_balance_report: {label} contains a meaningless one-slice donut")
+
+
+def validate_counterplay(rows, decks, guilds, label):
+    if not rows or any(not 0 <= row.get("value", -1) <= 100 or row.get("games", 0) <= 0
+                       for row in rows):
+        raise SystemExit(f"validate_balance_report: {label} counterplay matrix has invalid cells")
+    known_decks = {deck["name"] for deck in decks}
+    known_guilds = {guild["name"] for guild in guilds}
+    if any(row.get("deck") not in known_decks or row.get("group") not in known_guilds
+           or row.get("opponent_guild") not in known_guilds for row in rows):
+        raise SystemExit(f"validate_balance_report: {label} counterplay matrix has unknown entities")
 
 
 def main():
@@ -79,30 +91,34 @@ def main():
         raise SystemExit("validate_balance_report: report schema predates turn telemetry")
     if data.get("turn_telemetry") and not report.get("turn_bands"):
         raise SystemExit("validate_balance_report: populated global turn telemetry rendered no series")
-    validate_one_point_distribution(report["summary"]["deck_distribution"], report["deck_rows"], "standard")
+    validate_deck_distribution(report["summary"]["deck_distribution"], report["deck_rows"], "standard")
     if report["palettes"]["factions"].get("Shadow Legion") != "#05070a":
         raise SystemExit("validate_balance_report: Shadow Legion palette is not the black inverted scheme")
     if any(not row.get("shadow") for row in report["deck_rows"] if row.get("guild") == "Shadow Legion"):
         raise SystemExit("validate_balance_report: a Shadow Legion deck lacks the contrast marker")
     if len(report.get("guild_matchup_rows", [])) != expected["guilds"] ** 2:
         raise SystemExit("validate_balance_report: incomplete standard guild heatmap data")
+    validate_counterplay(report.get("deck_guild_counterplay", []), report["deck_rows"],
+                         report["guild_bands"], "standard")
     if sum(row["value"] for row in report.get("matchup_distribution", [])) != expected["matchup_records"]:
         raise SystemExit("validate_balance_report: standard matchup histogram does not include every record")
     for binding in ("R.guild_bands", "R.deck_rows", "R.matchup_rows", "R.flow_rows",
+                    "R.deck_guild_counterplay", "type:'counterplay'", "counterplay-matrix",
                     "R.turn_bands", "R.stat_sections", "R.anomalies", "R.recommendations",
                     "Final lead gained", "final_lead_before_turn_10"):
         if binding not in html:
             raise SystemExit(f"validate_balance_report: report is missing its {binding} renderer")
     xl = data["report"].get("xl")
     if xl:
-        validate_one_point_distribution(xl["distribution"], xl["decks"], "XL")
+        validate_deck_distribution(xl["distribution"], xl["decks"], "XL")
         for variant in xl["variants"]:
             members = [deck for deck in xl["decks"] if deck["variant"] == variant["key"]]
-            validate_one_point_distribution(variant["win_distribution"], members,
-                                            f"XL {variant['name']}")
+            validate_deck_distribution(variant["win_distribution"], members,
+                                       f"XL {variant['name']}")
         validate_chart_orientations(xl.get("stat_sections", []), "XL global statistics")
         if len(xl.get("guild_matchups", [])) != xl["entity_counts"]["guilds"] ** 2:
             raise SystemExit("validate_balance_report: incomplete XL guild heatmap data")
+        validate_counterplay(xl.get("deck_guild_counterplay", []), xl["decks"], xl["guilds"], "XL")
         if sum(row["value"] for row in xl.get("matchup_distribution", [])) != xl["entity_counts"]["matchup_records"]:
             raise SystemExit("validate_balance_report: XL matchup histogram does not include every record")
         if xl["meta"]["decks"] != len(xl["decks"]):
@@ -165,10 +181,16 @@ def main():
                    for chart in section["charts"]) for section in page_data["stat_sections"]):
             raise SystemExit(f"validate_balance_report: invalid chart declaration in {page}")
         for card in page_data["deck"]["roster"]:
-            if card["cls"] in ("GEAR", "SPECIAL") and not card.get("rules_text"):
-                raise SystemExit(f"validate_balance_report: missing {card['cls']} rules text for {card['name']}")
+            abilities = card.get("display_abilities", [])
+            if card["cls"] in ("GEAR", "SPECIAL") and not abilities:
+                raise SystemExit(f"validate_balance_report: missing {card['cls']} ability section for {card['name']}")
+            for ability in abilities:
+                if ability.get("slot") in ("ATTACK", "DEFENSE") \
+                        and (not ability.get("element_name") or not ability.get("element_color")):
+                    raise SystemExit(f"validate_balance_report: missing element presentation for {card['name']}")
         for required in ('class="nav"', 'class="topbar"', 'id="page-tree"', 'class="report-section"',
-                         'id="statistics"', 'id="cards-section"', 'id="filters"'):
+                         'id="statistics"', 'id="cards-section"', 'id="filters"',
+                         'ability-section', 'element-chip', 'modifier-chip'):
             if required not in detail:
                 raise SystemExit(f"validate_balance_report: missing deck navigation/filter hook {required}")
         if detail.find('id="cards-section"') > detail.find('id="statistics"') \

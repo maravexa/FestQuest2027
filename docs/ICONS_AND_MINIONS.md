@@ -112,6 +112,14 @@ with no authored ATTACK ability receives a minimal `Attack` ability carrying the
 
 A round = two game-turns (one per player). Temp stat/dodge buffs tick once per game-turn (both sides, in END phase), so card-facing durations are DOUBLED inside `apply_buff`/`apply_dodge_buff`: a special that reads "for 1 turn" stores 2 game-turns and persists through the caster's turn and the opponent's following turn. Card text and result strings stay in card-facing turns ("1 turn"); the engine doubles the stored count. Stuns (`lost_turn_count`) are NOT doubled — they decrement once per round (only on the owner's turn END) and already mean "skip N of your turns".
 
+Timed whole-side Special buffs are board auras, not snapshots of the bodies present at cast time.
+`TCGBoardState.board_auras` owns their doubled countdown and `place_creature()` applies every live,
+eligible aura to a new summon, resurrection, or transferred creature with exactly the time remaining.
+Leaving the side removes those contributions; expiry reverses them for every current recipient.
+Conditional team buffs retain their filters (Magic Surge covers SPELL attackers; Eclipse covers
+Shadow Legion/Undead), and Noxmist's enemy-side record gives late arrivals only its future poison
+upkeep pulses. The identity popup lists each affected side's active board auras at the bottom.
+
 **Potions are also NOT doubled.** `consumable_turns_remaining` is counted in rounds and ticked on the same once-per-round upkeep pass as element-stack decay — see "Potions (consumable slot)" below.
 
 ## Potions (consumable slot)
@@ -192,9 +200,9 @@ the last healing path in the TCG that bypassed the matrix entirely.
 
 `MAX_HEAL` is the subtle one, because it has a branch a plain heal does not.
 `TCGCardInstance.resolve_max_heal(potency)` is the single implementation. The creature carrier,
-Deer Herd's Multiply, banks exactly one point at the end of a turn in which it made no combat action
-(`TCGUpkeepResolver.bank_multiply_turns`). The next upkeep consumes that point as +1 HP: one missing
-HP is restored, or one overheal is grown while full. Any attack forfeits the entire point even when
+Deer Herd's Multiply, banks its authored `keyword_value` at the end of a turn in which it made no
+combat action (`TCGUpkeepResolver.bank_multiply_turns`). The next upkeep consumes that amount as HP:
+missing HP is restored first, or max HP is grown while full. Any attack forfeits the entire amount even when
 the Herd has speed remaining, and there is no unconditional baseline payout. Equipped MAX_HEAL
 effects retain their ordinary per-turn heal behavior:
 
@@ -204,8 +212,8 @@ effects retain their ordinary per-turn heal behavior:
 | Undead | the heal burns — that much TRUE damage. The max-HP branch is a reward for a heal that *landed* and has no negative mirror, so it never applies |
 | Mech | nothing at all |
 
-The **MAX_HEAL upkeep keyword** heals to full (`potency = missing HP`, floored at 1 so a creature
-already at full still has something to grow its cap with). `DOUBLE_HEALING` does not double that
+The **MAX_HEAL upkeep keyword** heals to full (`potency = missing HP`, floored at its authored
+`keyword_value` so a creature already at full has that much to grow its cap with). `DOUBLE_HEALING` does not double that
 upkeep payout. Hearty Mead no longer carries MAX_HEAL: it is a normal 1 HP potion whose surplus is
 paid as eroding overheal rather than increasing the printed maximum.
 
@@ -587,7 +595,7 @@ creature editor) keep working.
   POTION slot additionally shows a centered `TurnCounterBadge` counting down the rounds until the
   potion expires (see "Potions" below).
 
-Card layout: Stats → sub-labels → Full Art → Card Name row (name centered; a name-line badge docked at the far right, on the same light-grey background as the ATK/DEF attack-type icons — heart glyph for Living, skull glyph for Undead; GEAR shows a subclass glyph instead (Weapon → sword, Amulet → necklace, Shield/Armor → shield, Potion → bottle) and a SPECIAL with the `Scroll` subclass shows a scroll glyph; hidden for Mech and any unmapped subclass; resolved by `Constants.get_card_detail_badge_icon`) → ATK cell (left) + DEF cell (right) with element-colored darkened backgrounds → PASSIVE cell (full width, muted guild bg, vibrant guild border) → Flavor text (italic, dimmed, in quotes) → footer row: guild name (left, guild accent) · Type label (centered, rarity-colored) · subclass (right, off-white). Three equal-width columns keep the type centered; each `clip_text`s so a long flank never shoves it off-axis.
+Card layout: Stats → sub-labels → Full Art → Card Name row (name centered; a name-line badge docked at the far right, on the same light-grey background as the ATK/DEF attack-type icons — heart glyph for Living, skull glyph for Undead; GEAR shows a subclass glyph instead (Weapon → sword, Amulet → necklace, Shield/Armor → shield, Potion → bottle) and a SPECIAL with the `Scroll` subclass shows a scroll glyph; hidden for Mech and any unmapped subclass; resolved by `Constants.get_card_detail_badge_icon`) → ATK cell (left) + DEF cell (right) with element-colored darkened backgrounds, or a faction-colored background with no element label when the ability authors `ElementType.NONE` → PASSIVE cell (full width, muted guild bg, vibrant guild border) → Flavor text (italic, dimmed, in quotes) → footer row: guild name (left, guild accent) · Type label (centered, rarity-colored) · subclass (right, off-white). Three equal-width columns keep the type centered; each `clip_text`s so a long flank never shoves it off-axis.
 
 ## Attack Arrows
 
@@ -617,10 +625,12 @@ has no `attack_ability`, so `get_active_attack_type()` would report MELEE and dr
 Marching darts and the slithering wave share one overlay-level clock, so live tracers animate in sync;
 static hover previews (which don't redraw per frame) simply hold a still frame. Cosmetic only.
 
-**A special's `attack_type` is presentation only** — the tracer silhouette and the attack-type icon on
-the card. `SpecialResolver` never passes it into the damage pipeline (special damage resolves with
-`attack_type = -1` and matches on element alone; see "RESIST" in the damage pipeline below), so
-retyping a special cannot move a resist matchup. As authored today: every **Mages Guild** special is
+**A damaging special's `attack_type` is gameplay data** as well as the tracer silhouette and the
+attack-type icon on the card. `SpecialResolver` passes both the authored type and element into the
+shared damage pipeline, so `RESIST_MELEE`, `RESIST_RANGED`, and `RESIST_SPELL` apply to matching
+Special hits. Each affected creature also makes its ordinary DODGE roll before damage, stacks, or
+secondary procs land. True-damage Specials still bypass shields and resistance, but not DODGE. As
+authored today: every **Mages Guild** special is
 SPELL; **Bards College** is SPELL except Ring Toss / Tangled Silks; **Shadow Legion** is SPELL except
 Assassinate / Grave Robbing / Steal; **Trashfighters** has six spells (Horn of Fury, Feral Rage,
 Nature's Mending, Overgrowth, Regrowth, Noxmist); **Gourmet Guild** has Kitchen Fire (SPELL) and
@@ -656,7 +666,8 @@ NOT derive its element from the caster. Instead `SpecialResolver._apply_resisted
 attack `element` into each hit's result dict; `_on_attack_resolved` / `_on_splash_resolved` read
 `result.get("element", attacker.get_active_element())` so specials colour by their real element (e.g.
 Blizzard = Frost) while creature attacks fall back to the attacker's element. This keeps the committed
-tracer colour in sync with the hover-preview tracer (which already reads `SPECIAL_PREVIEW.element`).
+tracer colour in sync with the hover-preview tracer. The hover preview uses the card's authored
+`special_ability.element`; `SPECIAL_PREVIEW` supplies effect magnitudes and affected-target shape.
 
 ## End-of-Combat Direct-Attack Preview
 
@@ -882,11 +893,10 @@ see `TCGCardInstance.apply_buff`). Three were retuned:
 |---|---|---|
 | Shield Wall (IL) | +2 SHD, 1 turn | +2 SHD, **2 turns** |
 | Arcane Barrier (MG) | 50% all-damage resist, 1 turn | 50% resist, **2 turns** |
-| Fog of War (SL) | **70%** dodge, 1 turn | **25%** dodge, **2 turns** |
+| Fog of War (SL) | **70%** dodge, 1 turn | **50%** dodge, **2 turns** |
 
-Fog of War is now the outlier among the dodge specials — `s26_mf_special_drift_away` and
-`s26_bb_special_smoke_and_mirrors` still grant 70% for 1 turn. That is deliberate: the fog lingers
-instead of blanking a single swing. Each change needs three edits kept in step — the resolver arm, the
+Fog of War trades the 70% one-turn spike used by `s26_mf_special_drift_away` and
+`s26_bb_special_smoke_and_mirrors` for 50% across two turns. Each change needs three edits kept in step — the resolver arm, the
 card's `.tres` description text, and (for a changed magnitude) the `SPECIAL_PREVIEW` mirror below.
 
 ### Special Number Migration (status + plan)
@@ -953,10 +963,10 @@ silent mismatch would change real damage, untestable here.
 8d. RESIST: ×(1−resist_percent) only when the hit's ELEMENT matches an authored resist element (for example, `RESIST @ PHYSICAL` covers PHYSICAL damage). Attack type never widens elemental coverage: a FIRE melee/ranged blow bypasses PHYSICAL resistance, and a FIRE spell bypasses MAGIC resistance. `RESIST_MELEE`, `RESIST_RANGED`, and `RESIST_SPELL` are the separate attack-type keywords; `RESIST_ALL` is the only resist that ignores both element and type. Coverage lives in `DamagePipeline.resist_covers()`.
 8d-bis-pre. **Only ONE element RESIST applies per hit** (0.6.1): `DamagePipeline` walks every RESIST ability the creature and its gear carry and uses the FIRST that `resist_covers()` says matches, then stops. A creature may carry more than one (the Novice Mages ward MAGIC and are attuned to their own element); reading only the first would let one shadow the other, and applying both would compound two 50% resists into 75%. A card with a single RESIST behaves exactly as before.
 8d-ter. RESIST_ALL (e.g. Enchanted Earth Corset — "Grants 50% damage resist"): ×(1−resist_percent) on ANY element, regardless of attack type. Unlike the element-gated RESIST, this reduces every incoming hit — melee, ranged, spell, and specials/splash (mirrored in `resolve_incoming_damage`). Works from creature abilities and equipped gear.
-8d-bis. RESIST_MELEE (Tall Stage / DJ Booth — `+50% MELEE RESIST`): ×(1−resist_percent) on **melee** attacks of ANY element only. Distinct from a physical-element RESIST — it never touches ranged/spell hits or specials/splash. (`resolve_incoming_damage` takes an `is_melee` flag so the hover preview matches; specials pass the default `false`.)
+8d-bis. RESIST_MELEE (Tall Stage / DJ Booth — `+50% MELEE RESIST`): ×(1−resist_percent) on **melee** attacks of ANY element only. Distinct from a physical-element RESIST — it never touches ranged/spell hits. Damaging Specials and their splash hits pass their authored attack type, so a MELEE Special is covered.
 8d-ter. RESIST_RANGED (Take Cover / Grill Lid — `+50% RANGED RESIST`): the ranged mirror, covering **ranged** attacks of any element only.
 8d-quater. RESIST_UNDEAD (Sun Guard / Sun Ward — `+50% UNDEAD RESIST`): covers attacks from an Undead creature source, using its effective runtime living type.
-8d-quinquies. RESIST_SPELL — no shipped S25 card carries it since 0.6.1 (the Novice Mages moved to a MAGIC-element RESIST). The keyword and its pipeline step remain, and mods may use it: ×(1−resist_percent) on **spell** attacks of ANY element only. The exact mirror of RESIST_MELEE, and NOT the same thing as a MAGIC-element RESIST: it never touches a melee or ranged blow whatever element that blow carries, and untyped damage (specials, splash previews, the IconsTD reuse, which pass `-1`) is not a spell attack and passes through. Guarded by `godot --headless tools/verify_mages_guild.tscn`.
+8d-quinquies. RESIST_SPELL — no shipped S25 card carries it since 0.6.1 (the Novice Mages moved to a MAGIC-element RESIST). The keyword and its pipeline step remain, and mods may use it: ×(1−resist_percent) on **spell** attacks of ANY element only. The exact mirror of RESIST_MELEE, and NOT the same thing as a MAGIC-element RESIST: it never touches a melee or ranged blow whatever element that blow carries. Damaging Specials use their authored type; genuinely untyped callers such as IconsTD pass `-1` and are not spell attacks. Guarded by `godot --headless tools/verify_mages_guild.tscn`.
 8d-quater. DUELIST (the Duelist subclass — Blademaster Rio / Mercenary Charlie): ×0.5 on a **melee** hit when the target has **both** DUELIST and PARRY. The reduction is the parry itself, so it never applies to ranged/spell hits or specials, nor to a duelist that has lost its PARRY. The reflect half of the exchange still resolves normally at step 13.
 9. take_damage() — shields absorb first, then HP
 10. Element stack application. The chance and pip count come from `TCGCardInstance.get_active_proc()`, which takes the HIGHER of the active-stance ability's `elemental_chance` / `stack_count` and those of the ability that SUPPLIED the attack element — i.e. the equipped weapon, when its non-PHYSICAL element is overriding in ATTACK stance. Both rules have to hold at once: a Mages Guild staff supplies FIRE and leaves the roll to the mage holding it (no shipped staff authors a chance at all), while a weapon that does author one must be able to proc in the hands of a fighter who has none — Resonance Grenade's "100%" storm proc had never fired before this, because the engine rolled the *wielder's* chance against the *weapon's* element. Taking the max also means equipping gear can never make a creature's own proc worse than it was bare-handed.
@@ -1238,14 +1248,14 @@ REPAIR restores and never exceeds `max_hp`; growth is a different keyword. Both 
 
 ### Keyword Parameters (standardized argument)
 
-A keyword's single numeric argument lives in `CardAbility.keyword_value` — a **whole-number percentage
-0-100** for the chance/resist keywords (DODGE, STUN, RESIST, RESIST_ALL, RESIST_MELEE, RESIST_SPELL). It is the
-canonical authoring field; `-1` means "unset", in which case the engine falls back to the legacy float
-fields (`dodge_chance` / `stun_chance` / `resist_percent`, 0.0-1.0) that older cards still use. Always
-read the value through the `CardAbility` accessors — `get_dodge_pct()` / `get_stun_pct()` /
-`get_resist_pct()` (0-100) and `get_resist_fraction()` (0.0-1.0 for damage-multiplier math) — so the
-unit conversion lives in exactly one place. Mods can author either `keyword_value` or the legacy floats
-(`ModLoader._convert_ability` reads both).
+A keyword's single numeric argument lives in `CardAbility.keyword_value`: a **whole-number percentage
+0-100** for chance/resist keywords, or a whole count for turns, HP, tokens, and aura stat points. The
+registry's `param` declares the unit and its optional `default` declares what `-1` (unset) means. Runtime,
+generated rules, and the Card Editor all read that metadata, so selecting or loading a keyword shows the
+same default the engine will apply. The editor exposes the value row for every registry-parametric keyword
+and resets it to the newly selected keyword's own default instead of retaining the previous keyword's
+number. Legacy mod floats (`dodge_chance` / `stun_chance` / `resist_percent`, 0.0-1.0) are accepted only at
+the JSON load boundary and folded into `keyword_value`.
 
 ### Runtime keyword grants (`temp_keywords`)
 
@@ -1314,13 +1324,13 @@ Reading broadcasters stance-blind is what left VALOR permanently applied.
   **passive** ability and is deliberately live in both stances; on Executive Rachel it is an attack
   ability and follows her stance.
 - RALLY: front-row minions +1 damage
-- COMPANION: specific pairs +2 damage
-- FORMATION: +1 shield per adjacent creature (max +2)
+- COMPANION: specific pairs add the carrying ability's authored damage value (default +3)
+- FORMATION: adds the authored shield value per adjacent creature (default +1; max two neighbours)
 - **BROADCAST** (Crescent Academy Professors' passive ability): a stance-aware, field-wide broadcast. A
   tenured Professor projects its **active-stance ability's** stat modifiers (`damage`/`shield`/`speed`)
   AND that ability's keyword onto **every** friendly creature — attack modifiers while the Prof is in
   ATTACK stance, shield while in DEFENSE. The **stat** half doubles once the Prof has held the board
-  `AuraCalculator.TENURE_DOUBLE_TURNS` (10) turns (`turns_on_board`). The **keyword** half is the one
+  BROADCAST ability's authored turn threshold (default 10) (`turns_on_board`). The **keyword** half is the one
   case where the aura system grants a *keyword* to allies, not just stats:
   `AuraCalculator.get_aura_keywords()` returns them, cached as `_cached_aura_keywords`. `has_keyword()`
   reports printed **or** granted keywords (so combat honours the grant), while
@@ -1335,11 +1345,11 @@ Reading broadcasters stance-blind is what left VALOR permanently applied.
 The S26 **Crescent Academy** engine pairs **Professors** (Icons, the BROADCAST broadcasters — see Aura
 System) with **Scholars** (Minions, the amplifiers). Each Scholar's three slots:
 - **Passive ability `Research` (`AMPLIFY`)** — a passive that boosts friendly Professors' BROADCAST aura
-  stats by **+25%** each. Computed in `AuraCalculator._research_multiplier` and applied multiplicatively
-  in the BROADCAST branch of `get_aura_bonuses` (stacks with the Professor's own 10-turn ×2).
+  stats by the AMPLIFY ability's authored percentage (default **+25%**) each. Computed in
+  `AuraCalculator._research_multiplier` and applied multiplicatively in the BROADCAST branch.
 - **Defense ability `Study` (`AMPLIFY_X2`)** — while the Scholar holds **DEFENSE** stance (studying), it
-  **doubles** that Scholar's own AMPLIFY share to **+50%**. So two studying Scholars = +100% (a ×2
-  aura on every Professor). `_research_multiplier` checks `stance == DEFENSE and has AMPLIFY_X2`.
+  multiplies that Scholar's own AMPLIFY share by its authored count (default **×2**).
+  `_research_multiplier` checks `stance == DEFENSE and has AMPLIFY_X2`.
 - **Attack ability** — a weak (dmg 1) elemental strike mapped to an existing Icons TCG move matching
   the Scholar's element (e.g. Fire → *Fired Ceramic Shot*, Hex → *Compound Interest*). Chip damage when
   a Scholar has nothing better to do; the real value is the passive AMPLIFY aura.
@@ -1370,7 +1380,7 @@ because the aura has no max-HP channel.
 
 **Headmistress Mara** is the capstone. Her three slots:
 - **Passive ability `Magnum Opus` (`BROADCAST`)** — like AMPLIFY it feeds `_research_multiplier`, but
-  by **+10% per turn** she has held the board (`turns_on_board`, stacking — turn 10 ≈ +100%). It also
+  by AMPLIFY_PER_TURN's authored percentage per turn (default **+10%**) she has held the board. It also
   marks her as a keyword **broadcaster** (same `get_aura_keywords` path as BROADCAST): her active-stance
   ability keyword is granted to all friendly creatures.
 - **Attack ability `Sunwalker's Blend` (`RESIST` @ FIRE, 50)** — so in ATTACK stance she grants a **50% FIRE
@@ -1595,14 +1605,14 @@ ability is unchanged, so a bracing witch still reads 4 SHD.
 
 ### Feral Guardian — an adjacency aura (implemented, currently uncarried)
 
-`FERAL_GUARDIAN` gives every friendly creature **standing next to its carrier** **+2 SHD**
-(`AuraCalculator.FERAL_GUARDIAN_SHIELD`).
+`FERAL_GUARDIAN` gives every friendly creature **standing next to its carrier** `keyword_value` SHD
+(default **+2**).
 
 **No shipped card carries it today.** It was Mama Trash Cat's DEFENSE ability — replacing her older
 "Nightmist" 30% DODGE, and pairing the aura with `shield_modifier = 1` so she kept +1 SHD herself
 while guarding — until the **Trashfighter speed-identity pass** (commit `7cd67123`) rebuilt her
 around turns rather than static tanking: she now runs "Frenzy" on attack, a `FERAL_VENGEANCE`
-passive, and "Scavenger" (`RECYCLE`) on defense.
+passive that banks +1 DMG for her next turn per ally slain, and "Scavenger" (`RECYCLE`) on defense.
 
 The keyword, its aura maths and its `wants_adjacent_placement()` AI clustering hook are all still in
 the engine and reachable by mods — nothing was ripped out — so this section describes a live
@@ -1635,9 +1645,10 @@ spaced, her aura rarely had a neighbour to pay, and a +2-vs-+3 sweep came back i
 (Trashfighters +0.1, no z above 0.3). Adding her moved the guild **+2.3** on its own and made the
 +2/+3 difference legible at +0.8. See `docs/0.5_BALANCE_AUDIT.md` round 32.
 
-**On sizing.** +2 is deliberately larger than INSPIRE's +1 because the reach is so much smaller —
+**On sizing.** The default +2 is deliberately larger than INSPIRE's default +1 because the reach is so much smaller —
 two neighbours rather than the whole side. Round 32 measured +3 at +0.8 guild win rate over +2, which
-pushes Pack Revenge out of the band; +2 is the shipped number.
+pushes Pack Revenge out of the band; +2 is the shipped default. Both values are authored through
+`keyword_value` and can be tuned in the Card Editor.
 
 `Trashcat Litter` moved from the one-member `Trashcat` subclass to **Beast** in the r30 pass. Its
 "Scatter" DEFENSE ability now grants 50% `RESIST_ALL`; "Multiply" is the passive and adds +1 HP at
@@ -1713,7 +1724,7 @@ playlist stays archetype-appropriate at every tier.
 | Shadow Legion | **Shadow Assassins** | Assassins — DIRECT backstabs, poison, and DEF-stance untargetability | Assassin Elite Jenna, Mushroom Spirit Taylor, Gray Fox Cadi |
 | Shadow Legion | **Squatch's Bonehunters** | Undead attrition — skeletons, OVERSHIELD_ON_DEATH stacking, Necromancy | Mushroom Spirit Taylor, Pirate Hudson, Assassin Elite Jenna |
 | Trashfighters | **Trashfighters Fury** | RECYCLE engine — scrap gear churned back out of both graveyards | Recycler Angie, Recycler Julia, Chef Ironhide |
-| Trashfighters | **Pack Revenge** | Beast vengeance — Rotborn Possums feed Mama Trash Cat's death-triggered speed | Chef Ironhide, Recycler Angie, Earth Witch Kat |
+| Trashfighters | **Pack Revenge** | Beast vengeance — Rotborn Possums feed Mama Trash Cat's next-turn damage | Chef Ironhide, Recycler Angie, Earth Witch Kat |
 | Trashfighters | **Wild Growth** | HP as ammunition — ATTACK_PLUS_HALF_HP sliders, witch ATTACK_PLUS_HP, ATTACK_EQUALS_HP + MAX_HEAL herds | Earth Witch Kat, Oak Witch Hannah, Recycler Julia |
 
 Archetypes inside a guild deliberately **overlap on filler Icons**. Some guilds have only
@@ -2016,8 +2027,8 @@ her **passive**, and the Lockpick Set grants it as **gear** — both live in eit
 
 **Changed in 0.6.0.** `DISABLE_GEAR` is `LOOT`'s demolition twin in destination — where LOOT moves a
 victim's gear into the killer's HAND, DISABLE_GEAR moves it into the victim's GRAVEYARD — but no longer
-in trigger. It fires **on every connecting hit**, destroys **exactly one** piece
-(`Constants.DISABLE_PIECES_PER_HIT`), at **100%**, and the **attacker chooses which**.
+in trigger. It fires **on every connecting hit**, destroys up to its authored `keyword_value` pieces
+(default one), at **100%**, and the **attacker's explicit choice is destroyed first**.
 
 That is deliberately not LOOT's shape. LOOT is a per-piece roll on a KILL, which makes it a bonus on
 an exchange you already won; DISABLE_GEAR is the whole reason to swing, so it had to be something the
@@ -2025,7 +2036,7 @@ attacker can plan a turn around. `DISABLE_DESTROY_CHANCE` is retired.
 
 - **Creature keyword** — `TCGMatchManager._resolve_disable`, at step 14b-bis of `_resolve_attack`.
   Running on the hit rather than the kill is also what keeps "DISABLE_GEAR before LOOT" true: the piece is
-  still equipped when a lethal hit reaches step 15, so the scrapper wrecks its one piece and a looter
+  still equipped when a lethal hit reaches step 15, so the scrapper wrecks its authored count and a looter
   on the same body pockets whatever survived.
 - **Whose choice** — `TCGCardInstance.disable_gear_choice` is honoured when a human sets it before
   committing the swing. Everything that does not choose (the AI, the simulator, a relayed
@@ -2582,7 +2593,8 @@ nothing.
 
 Attack sounds are keyed by **element**, resolved with `attacker.get_active_element()` — the same call
 `TCGMatchManager._resolve_attack` uses — so the sound always matches the element actually rolled,
-gear and stance included. All ten `Constants.ElementType` values have their own sound.
+gear and stance included. All ten combat `Constants.ElementType` values have their own sound;
+`NONE` is the silent, colourless authoring sentinel for utility Gear and Specials.
 
 Deliberate silences: a **dodge** and an **immune** hit make no sound (the results presenter already
 pops a "DODGE" label, and an attack that connected with nothing must not sound like one that did).
@@ -3244,7 +3256,7 @@ Reached from the deck builder's shared EditorNavBar **DECK EDITOR** button — s
 Differences from the Deck Builder tab:
 - **No buy/sell.** The Deck Editor tab is the full-screen editor; unlike the Shop tab it carries no Buy-Sell panel — just the catalogue and the editor's deck grid.
 - **Full catalogue, ungated.** The card grid shows every card (`set_owned_only(false)`, `set_season_filter(-1)`) regardless of ownership or campaign unlocks, so any card can be dropped into any deck. No composition caps (size / copies / Icon / Minion) — a developer may build whatever a deck needs; the header shows live `(N cards · XI YM)` counts.
-- **Deck picker.** A dropdown grouped by source directory (`DECK_DIRS`: `starter_decks/`, `default_decks/`, `icon_decks/`, each behind an `OptionButton` separator) lists every shipped deck by `deck_name`. `_picker_entries` is kept index-parallel to the popup items (placeholder + separators carry an empty path) so selecting a real entry loads its `.tres`.
+- **Deck picker.** A dropdown grouped by source directory (`DECK_DIRS`) lists every shipped deck by `deck_name`. `_editor_picker_entries` is kept index-parallel to the popup items (placeholder + separators carry an empty path) so selecting a real entry loads its `.tres`. S25 `common/`, `odd/`, `rare/`, and `tournament/` entries are marked **[GENERATED]** and are read-only here: `sync_s25_campaign_decks.py` derives them from the same-basename deck under `exotic/`, so accepting direct edits would make them appear to save and then lose Icons/support cards at the next sync. The status line points to that Exotic source; S25 Exotic, S26, starter, and XL decks remain directly editable.
 - **Writes back to disk.** Save mutates the loaded `DeckDefinition` in place (so the cached copy the rest of the game reads stays in sync — no project reload) and `ResourceSaver.save`s it back to its source `.tres`. Reload re-reads past the resource cache (`CACHE_MODE_REPLACE`) to drop unsaved edits. The deck-name field is editable and persisted; the filename is unchanged.
 - **Preserves unknown card IDs.** Card IDs not present in `CardDatabase` (e.g. the stale `icon_decks/` test decks) can't render in the grid but stay in the working list and survive a save; the header flags them as `+N unknown` so they aren't silently dropped.
 

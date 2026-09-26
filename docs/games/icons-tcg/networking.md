@@ -154,6 +154,8 @@ The four pieces, as built:
    host coalesces a single `broadcast_snapshots()`; each PLAYER gets their own hand revealed and
    the opponent's hidden; SPECTATORS get neither hand. Instances are referenced by a stable
    per-match `inst` id the host assigns lazily, plus `card_id` resolved through `CardDatabase`.
+   The per-side `you_board_aura_effects` / `their_board_aura_effects` summaries travel beside the
+   economy-effect summaries so every identity popup shows the authoritative aura countdown.
 3. **Read-only viewers.** Clients/spectators rebuild a display-only `TCGBoardState` from each
    snapshot and feed `GameBoardController.refresh_full_board()`. Display-only instances carry a
    `net_display` flag so the effective-stat getters short-circuit to the authoritative values the

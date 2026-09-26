@@ -45,15 +45,6 @@ static func estimated_aoe_damage(
 	var profile: Dictionary = SpecialResolver.SPECIAL_PREVIEW.get(card_def.id, {})
 	if profile.has("damage"):
 		return int(profile["damage"])
-	# Dynamic damage: Forest Stampede scales with the caster's own live board (see its resolver
-	# arm — 3 + herd/4, counted before any damage resolves).
-	if card_def.id == &"tf_special_forest_stampede":
-		var herd: int = 0
-		for ally: TCGCardInstance in board_state.get_all_creatures(caster_side):
-			if ally != null and ally.is_alive():
-				herd += 1
-		@warning_ignore("integer_division")
-		return 3 + herd / 4
 	# Heals, buffs, and the stun/dispel family have no damage entry and deal none.
 	if profile.has("heal") or profile.get("heal_to_full", false) or profile.has("buffs"):
 		return 0

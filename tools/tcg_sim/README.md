@@ -117,11 +117,13 @@ spacing, charts, tables, statistical columns, and card grids with the available 
 using bounded sizes to preserve readable line lengths. Shared interaction and chart primitives live
 in `report_ui.js` and are inlined alongside the CSS for local viewing. Entity links use high-
 contrast badge backgrounds rather than outlined text. Chart palettes retain faction identity while offsetting repeated categorical
-colors for legibility. Deck win-rate distributions are serialized in one-percentage-point bins;
+colors for legibility. Distribution charts choose readable equal-width bins from their observed
+range and scale their marks to the largest populated bucket;
 keyword-heavy breakdowns use vertically stacked horizontal bars so long labels cannot widen the
 page. Shadow Legion uses its black-and-white identity with explicit white edge contrast on dark
 cells and charts. Confidence estimates use interval plots around the 50% reference; matchup
-overview pages use complete guild heatmaps and equal-width histograms; continuous survival curves
+overview pages use complete guild heatmaps, faction-clustered deck-versus-guild counterplay
+matrices, and equal-width histograms; continuous survival curves
 use line charts; small part-to-whole sets use donuts; nominal categories use ranked horizontal
 bars; and heterogeneous scalar summaries use metric tiles. Sankey and windrose charts are not used
 because the audit does not currently serialize conserved node-to-node flows or angular variables.

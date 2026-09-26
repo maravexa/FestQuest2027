@@ -18,13 +18,16 @@ speed_modifier = 2
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Hide Armor"
+keyword = &"RESIST_MELEE"
 shield_modifier = 2
+keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Beast Whisperer"
 description = "Deal 50% more damage to Beasts"
 keyword = &"BEAST_BANE"
+keyword_value = 50
 
 [resource]
 script = ExtResource("1_carddef")
@@ -37,7 +40,7 @@ faction = 2
 hp = 6
 attack = 2
 defense = 2
-keywords = Array[StringName]([&"BEAST_BANE"])
+keywords = Array[StringName]([&"RESIST_MELEE", &"BEAST_BANE"])
 attack_ability = SubResource("Resource_pkoew")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

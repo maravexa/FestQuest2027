@@ -146,7 +146,7 @@ static func _parameter(ability: CardAbility, unit: String) -> int:
 	if unit == "count":
 		if ability.keyword == &"CLEANSE":
 			return ability.get_cleanse_count()
-		return ability.get_keyword_count(1)
+		return ability.get_keyword_count(Constants.keyword_default(ability.keyword))
 	match ability.keyword:
 		&"DODGE":
 			return ability.get_dodge_pct()
@@ -155,6 +155,6 @@ static func _parameter(ability: CardAbility, unit: String) -> int:
 		&"RESIST", &"RESIST_MELEE", &"RESIST_RANGED", &"RESIST_BEAST", \
 			&"RESIST_UNDEAD", &"RESIST_SPELL", &"RESIST_ALL":
 			return ability.get_resist_pct()
-	# PARRY and any future percentage keyword with no legacy float field of its own. The fallback
-	# mirrors the engine's: an unparameterised PARRY counters every melee attacker.
-	return ability.get_keyword_pct(100)
+	# PARRY and percentage keywords with no legacy float field of their own use the registry's
+	# editor/runtime default. This keeps generated text on the same value as gameplay.
+	return ability.get_keyword_pct(Constants.keyword_default(ability.keyword))

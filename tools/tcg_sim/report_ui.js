@@ -49,7 +49,7 @@
     const y = value => padTop + (max - value) * (height - padTop - padBottom) / range;
     const points = rows.map((row, index) => `${x(index)},${y(row.value)}`).join(' ');
     const color = paint(rows[0]);
-    return `<div class="line-chart"><svg viewBox="0 0 ${width} ${height}" aria-hidden="true" preserveAspectRatio="none">` +
+    return `<div class="line-chart" style="--line-points:${rows.length};--chart-min-width:max(100%,${Math.max(320, rows.length * 54)}px)"><svg viewBox="0 0 ${width} ${height}" aria-hidden="true" preserveAspectRatio="none">` +
       `<line class="line-axis" x1="${padX}" y1="${height-padBottom}" x2="${width-padX}" y2="${height-padBottom}"></line>` +
       `<polyline class="line-series" points="${points}" style="stroke:${color}"></polyline>` +
       rows.map((row, index) => `<circle cx="${x(index)}" cy="${y(row.value)}" r="4" style="fill:${paint(row)}"></circle>`).join('') +
@@ -76,6 +76,39 @@
       `</div></div><p class="chart-note">Green is above 50%; red is below 50%. Every cell includes its numeric value, so color is not the sole encoding.</p>`;
   }
 
+  function counterplayMatrix(rows) {
+    const columns = [...new Set(rows.map(row => row.opponent_guild))];
+    const groups = [...new Set(rows.map(row => row.group))];
+    const lookup = new Map(rows.map(row => [`${row.deck}\u0000${row.opponent_guild}`, row]));
+    const columnMeta = name => rows.find(row => row.opponent_guild === name);
+    const badge = (name, row, prefix) => `<a class="counterplay-badge ${row[`${prefix}_shadow`] ? 'shadow-surface' : ''}" ` +
+      `href="${esc(row[`${prefix}_page`])}" style="background:${esc(row[`${prefix}_color`])};` +
+      `color:${esc(row[`${prefix}_contrast`])}">${esc(name)}</a>`;
+    const cell = row => {
+      if (!row) return '<span class="counterplay-cell counterplay-empty">—</span>';
+      const distance = Math.min(1, Math.abs(row.value - 50) / 30);
+      const hue = row.value >= 50 ? 151 : 357;
+      const background = `hsl(${hue} ${48 + 32 * distance}% ${18 + 24 * distance}%)`;
+      const direction = row.value > 50 ? '▲' : row.value < 50 ? '▼' : '◆';
+      return `<span class="counterplay-cell" style="background:${background};--faction:${esc(row.opponent_color)}" ` +
+        `title="${esc(`${row.deck} vs ${row.opponent_guild}: ${number(row.value)}% across ${number(row.games)} games`)}">` +
+        `<b>${direction} ${number(row.value)}%</b><small>${number(row.games)} games</small></span>`;
+    };
+    return `<div class="counterplay-scroll"><div class="counterplay-matrix" role="table" ` +
+      `aria-label="Deck win rates grouped by guild and split by opponent guild" style="--counterplay-cols:${columns.length}">` +
+      `<span class="counterplay-corner">Deck / opponent guild</span>` +
+      columns.map(column => badge(column, columnMeta(column), 'opponent')).join('') +
+      groups.map(group => {
+        const groupRows = rows.filter(row => row.group === group);
+        const decks = [...new Set(groupRows.map(row => row.deck))];
+        const sample = groupRows[0];
+        return `<div class="counterplay-group" style="--faction:${esc(sample.group_color)}">${esc(group)} decks</div>` +
+          decks.map(deck => `<a class="counterplay-deck ${sample.group_shadow ? 'shadow-surface' : ''}" ` +
+            `href="${esc(groupRows.find(row => row.deck === deck).deck_page)}" style="--faction:${esc(sample.group_color)}">` +
+            `${esc(deck.replace(/^EXOTIC - /, ''))}</a>${columns.map(column => cell(lookup.get(`${deck}\u0000${column}`))).join('')}`).join('');
+      }).join('') + `</div></div><p class="chart-note">Rows are individual decks clustered by their guild. Columns and cell borders use opponent-guild colors; ▲ green is strong, ▼ red is weak, and every cell shows its win rate and sample size.</p>`;
+  }
+
   function renderChart(chart) {
     const rows = (chart.rows || []).filter(row => Number.isFinite(Number(row.value)));
     if (!rows.length) return '';
@@ -89,13 +122,14 @@
     else if (chart.type === 'line') body = linePlot(rows);
     else if (chart.type === 'metric') body = metricTiles(rows);
     else if (chart.type === 'heatmap') body = heatmap(rows);
+    else if (chart.type === 'counterplay') body = counterplayMatrix(rows);
     else if (chart.type === 'donut' && rows.length > 1) {
       let at = 0;
       const stops = rows.map(row => { const start = at; at += 100 * Math.abs(row.value) / total; return `${paint(row)} ${start}% ${at}%`; }).join(',');
       body = `<div class="donut-wrap"><div class="donut" aria-hidden="true" style="background:conic-gradient(${stops})"></div>${legend}</div>`;
     } else if (chart.type === 'histogram') {
       body = `<div class="histogram" aria-hidden="true">${rows.map(row => `<div class="hist-col"><i ` +
-        `style="height:${150 * Math.abs(row.value) / max}px;background:${paint(row)}"></i><small>${esc(label(row))}</small></div>`).join('')}</div>`;
+        `style="--bar-ratio:${100 * Math.abs(row.value) / max}%;background:${paint(row)}"></i><small>${esc(label(row))}</small></div>`).join('')}</div>`;
     } else if (chart.type === 'stacked' && rows.length > 1) {
       body = `<div class="stacked" aria-hidden="true">${rows.map(row => `<i title="${esc(label(row))}: ${row.value}" ` +
         `style="width:${100 * Math.abs(row.value) / total}%;background:${paint(row)}"></i>`).join('')}</div>${legend}`;

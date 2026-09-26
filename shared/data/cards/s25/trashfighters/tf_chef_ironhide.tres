@@ -20,14 +20,17 @@ elemental_chance = 100
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Iron Armor"
+keyword = &"RESIST"
 shield_modifier = 3
-attack_type = 1
+elemental_resistances = Array[int]([5])
+keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Companion"
 description = "+3 DMG with Recycler Angie"
 keyword = &"COMPANION"
+keyword_value = 3
 
 [resource]
 script = ExtResource("1_carddef")
@@ -38,7 +41,7 @@ card_class = 0
 subclass = "Beast"
 faction = 2
 hp = 6
-keywords = Array[StringName]([&"COMPANION"])
+keywords = Array[StringName]([&"RESIST", &"COMPANION"])
 companion_partner_ids = Array[StringName]([&"tf_recycler_angie"])
 attack_ability = SubResource("Resource_npt8t")
 defense_ability = SubResource("CardAbility_2")

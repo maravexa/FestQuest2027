@@ -228,7 +228,7 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 	# actually take (0 when it is outright immune).
 	var full_dmg: int = preview.damage
 	if attacker.has_keyword(&"SPLASH") and full_dmg > 0:
-		var splash_damage: int = int(full_dmg * Constants.SPLASH_FRACTION)
+		var splash_damage: int = int(full_dmg * float(attacker.get_keyword_pct(&"SPLASH")) / 100.0)
 		if splash_damage > 0:
 			var splash_melee: bool = attacker.get_active_attack_type() == Constants.AttackType.MELEE
 			for adj: TCGCardInstance in _bc.match_manager.board_state.get_adjacent_creatures(target):

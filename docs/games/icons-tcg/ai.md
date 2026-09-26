@@ -235,6 +235,18 @@ overwrite a replacement that already resolved. `OVERSHIELD_ON_DEATH` Bonehunters
 anchors. A connecting `DISABLE_GEAR` attacker likewise overrides the personality target rule and
 aims at the legal target carrying the most valuable equipment.
 
+Otherwise-equal friendly equip targets receive an `ICON_GEAR_PRIORITY_BONUS` (2.5) when the target
+is an Icon. Explicit card/keyword synergies may still outweigh it, but durable Icons win ordinary
+ties over disposable Minions. After the complete play plan is assembled,
+`_avoid_investing_in_planned_sacrifices` removes any equip action aimed at the same creature chosen
+for Blood Ritual; fallback targets for that Gear remain available. This cross-action pass runs
+before the spawn-point budget is fitted, so a discarded self-cancelling equip does not reserve SP.
+
+Forest Stampede receives `FOREST_STAMPEDE_DEFENDER_VALUE` (1.5) per enemy currently in DEFENSE
+stance. That setup value lets its 3-damage sweep clear the normal small-board AoE hold threshold and
+puts it ahead of the ensuing attack wave; the play phase always resolves before AI combat. Its
+stance-flip value is deliberately separate from its ordinary damage, kill, and AoE-combo scores.
+
 Grave Robbing's value scales with the number of hand slots it can fill and the amount of GEAR in
 both graveyards. `_fit_to_budget` still reserves its cost at the normal scored priority, but the
 fitted action is moved to the end of the play sequence. The AI therefore spawns and equips every
@@ -378,13 +390,13 @@ listed at the end; `Constants.canonical_keyword()` maps them at load and they ar
 | `RESIST_RANGED` | pct | Takes keyword_value% less damage from ranged attacks of any element. | 2 |
 | `RESIST_UNDEAD` | pct | Takes keyword_value% less damage from Undead creature attacks. | 2 |
 | `RESIST_SPELL` | pct | Takes keyword_value% less damage from spell attacks of any element. | 1 |
-| `ANTIDOTE` | none | Immune to Poison damage; takes 50% less damage from other covered elements and never accrues covered pips. | 6 |
+| `ANTIDOTE` | pct | Immune to poison damage; takes keyword_value% less damage (default 50) from its other covered elements and never accrues covered pips. | 6 |
 | `PIP_MELEE` | none | A melee attacker that connects takes stack_count pips of the ability's element (default 1). | 25 |
 | `RESIST_ALL` | pct | Takes keyword_value% less damage from every source. | 5 |
 | `FIRE_IMMUNE` | none | Takes no FIRE damage and no burn pips. | 1 |
 | `HEAL_IMMUNE` | none | An Undead carrier takes no damage from healing (it still cannot be healed). | 1 |
-| `RESIST_LAST_ELEMENT` | none | Takes 50% less damage from the last element that struck it. | 2 |
-| `DUELIST` | none | Takes 50% less damage from a melee blow it PARRIES; needs PARRY. | 2 |
+| `RESIST_LAST_ELEMENT` | pct | Takes keyword_value% less damage (default 50) from the last element that struck it. | 2 |
+| `DUELIST` | pct | Takes keyword_value% less damage (default 50) from a melee blow it PARRIES; needs PARRY. | 2 |
 | `STUN_MELEE` | count | A melee attacker that connects is stunned for keyword_value turns (default 1). | 2 |
 
 **Targeting**
@@ -408,19 +420,19 @@ listed at the end; `Constants.canonical_keyword()` maps them at load and they ar
 | `DIRECT` | none | May attack any enemy creature, bypassing the front rank (TAUNT still binds). | 6 |
 | `BURN_ON_HIT` | pct | keyword_value% chance (default 100) each hit adds 1 FIRE pip. | 3 |
 | `MOMENTUM` | none | Overkill damage from a kill chains into the next creature along the row. | 4 |
-| `BOUNTY_HUNTER` | none | Deals +1 damage to Icons. | 10 |
-| `LAUNCHER` | none | May fire a friendly creature as a projectile, adding its HP as damage (two-turn cost); the projectile dies unless LAUNCHABLE. | 1 |
+| `BOUNTY_HUNTER` | count | Deals +keyword_value damage (default 1) to Icons. | 10 |
+| `LAUNCHER` | count | May fire a friendly creature as a projectile, adding its HP as damage; loses keyword_value turns (default 2), and the projectile dies unless LAUNCHABLE. | 1 |
 | `LAUNCHABLE` | none | Survives being fired by a LAUNCHER. | 0 |
-| `RECOIL` | none | The carrier stuns itself for one turn after attacking. | 1 |
-| `UNDEAD_BANE` | none | Deals +50% damage to Undead. | 3 |
-| `BEAST_BANE` | none | Deals +50% damage to the Beast subclass. | 3 |
+| `RECOIL` | count | The carrier stuns itself for keyword_value turns (default 1) after attacking. | 1 |
+| `UNDEAD_BANE` | pct | Deals +keyword_value% damage (default 50) to Undead. | 3 |
+| `BEAST_BANE` | pct | Deals +keyword_value% damage (default 50) to the Beast subclass. | 3 |
 | `STUN` | pct | keyword_value% chance the creature it hits loses a turn. | 24 |
-| `SPLASH` | none | Half the damage (or heal) also lands on the target's neighbours. | 5 |
-| `DOUBLE_ABILITY` | none | 50% each turn that the active ability's numbers are doubled for the round. | 1 |
+| `SPLASH` | pct | keyword_value% of the damage or heal (default 50) also lands on the target's neighbours; the same percentage is the pip chance. | 5 |
+| `DOUBLE_ABILITY` | pct | keyword_value% chance each turn (default 50) that the active ability's numbers are doubled for the round. | 1 |
 | `DISPEL` | none | A hit resets the target to its spawn conditions: gear destroyed, buffs, pips and overheal cleared. | 2 |
 | `POISON_BLADES` | pct | keyword_value% chance (default 100) each hit adds 1 POISON pip. | 10 |
 | `SANGUINE_BLADES` | pct | keyword_value% chance (default 100) each hit adds 1 SANGUINE pip. | 2 |
-| `LIFESTEAL` | none | Restores 1 HP whenever it deals HP damage (works on Undead carriers). | 15 |
+| `LIFESTEAL` | count | Restores keyword_value HP (default 1) whenever it deals HP damage (works on Undead carriers). | 15 |
 | `SHIELD_BREAK` | none | Every hit adds 1 SHRED pip to the target (-1 shield per pip). | 1 |
 | `COPY_ELEMENT_ON_HIT` | none | A successful DEFENSE-stance hit copies the target's active element onto both of the carrier's stances. | 3 |
 
@@ -428,32 +440,32 @@ listed at the end; `Constants.canonical_keyword()` maps them at load and they ar
 
 | Id | param | Rule | Carriers |
 |---|---|---|---|
-| `BLOODLUST` | none | +1 permanent attack each time it kills. | 5 |
+| `BLOODLUST` | count | +keyword_value permanent attack (default 1) each time it kills. | 5 |
 | `HEAL_ON_KILL` | count | Restores keyword_value HP (default 3) each time it kills; surplus becomes overheal. | 2 |
-| `OVERSHIELD_ON_DEATH` | none | +1 overshield whenever any creature dies. | 2 |
-| `FERAL_VENGEANCE` | none | +1 speed next turn for every friendly creature slain. | 1 |
-| `OVERSHIELD_ON_GEAR_BREAK` | none | +1 overshield whenever any gear on the board is destroyed. | 2 |
+| `OVERSHIELD_ON_DEATH` | count | +keyword_value overshield (default 1) whenever any creature dies. | 2 |
+| `FERAL_VENGEANCE` | count | +keyword_value damage next turn (default 1) for every friendly creature slain. | 1 |
+| `OVERSHIELD_ON_GEAR_BREAK` | count | +keyword_value overshield (default 1) whenever any gear on the board is destroyed. | 2 |
 
 **Sustain**
 
 | Id | param | Rule | Carriers |
 |---|---|---|---|
-| `REPAIR` | none | Restores 1 HP at the start of every turn through the repair row (Mech only). | 1 |
-| `HEAL_ON_DMG` | none | One point of every damage instance becomes +1 HP, or +1 max HP when already full. | 7 |
+| `REPAIR` | count | Restores keyword_value HP (default 1) at the start of every turn through the repair row (Mech only). | 1 |
+| `HEAL_ON_DMG` | count | Up to keyword_value points (default 1) of every damage instance become HP or max HP when already full. | 7 |
 | `OVERHEAL_PER_TURN` | none | +1 overheal at the start of every turn. | 2 |
-| `REGENERATE_ADJACENT` | none | Heals 1 HP at the start of every turn, to itself and each adjacent ally. | 1 |
+| `REGENERATE_ADJACENT` | count | Heals keyword_value HP (default 1) at the start of every turn, to itself and each adjacent ally. | 1 |
 | `ROTBORN` | none | Immune to poison damage; poison pips heal it instead. | 3 |
-| `MAX_HEAL` | none | Heals to full at the start of every turn; +1 max HP when already full, plus one more per unspent combat turn. | 4 |
+| `MAX_HEAL` | count | Ordinarily heals to full each turn and grows keyword_value HP (default 1) while full. Deer Herd's Multiply grants that amount after a turn in which it did not attack. | 4 |
 | `REGENERATE` | count | Heals keyword_value HP (default 1) at the start of every turn; overheals if the ability says so. | 18 |
 | `DOUBLE_HEALING` | none | All healing this creature deals and receives is doubled. | 15 |
-| `MENDING` | none | Every friendly creature heals 1 HP at the start of the turn, per carrier. | 2 |
+| `MENDING` | count | Every friendly creature heals keyword_value HP (default 1) at the start of the turn, per carrier. | 2 |
 | `OVERHEAL_PER_UNSPENT_TURN` | count | At the end of its turn while braced, +keyword_value overheal (default 1) per unspent combat turn. | 2 |
 
 **Scaling**
 
 | Id | param | Rule | Carriers |
 |---|---|---|---|
-| `HERDSTRIKE` | none | +1 speed per point of current HP. | 3 |
+| `HERDSTRIKE` | count | +keyword_value speed (default 1) per point of current HP. | 3 |
 | `ATTACK_PLUS_HP` | none | ATTACK stance: adds its current HP to its attack. | 2 |
 | `ATTACK_EQUALS_HALF_HP` | none | ATTACK stance: its printed attack becomes half its current HP (rounded down). | 5 |
 | `ATTACK_EQUALS_HP` | none | ATTACK stance: its printed attack becomes its current HP. | 0 |
@@ -463,32 +475,32 @@ listed at the end; `Constants.canonical_keyword()` maps them at load and they ar
 
 | Id | param | Rule | Carriers |
 |---|---|---|---|
-| `COMPANION` | none | +3 damage while a named partner (companion_partner_ids) is on the board. | 14 |
-| `FORMATION` | none | +1 shield per adjacent friendly creature (max +2). | 3 |
-| `INSPIRE` | none | Every friendly creature gets +1 shield while the carrier is live. | 8 |
-| `VALOR` | none | Every friendly creature gets +1 damage while the carrier is live. | 12 |
-| `ATTACK_PER_CASTER` | none | +1 damage per living creature on either side (including self) whose current stance ability is SPELL-typed. | 1 |
-| `ATTACK_PER_MAGE` | none | +2 damage per other friendly Mage Icon and +1 per Mage Minion. | 3 |
-| `AMPLIFY` | none | Friendly BROADCAST auras are +25% stronger per carrier. | 10 |
-| `BROADCAST` | none | Grants the carrier's active-stance stat modifiers and keyword to every friendly creature; the stats double after 10 turns on the board. | 9 |
-| `AMPLIFY_X2` | none | While braced, this creature's AMPLIFY counts double. | 10 |
-| `AMPLIFY_PER_TURN` | none | Friendly BROADCAST auras are +10% stronger for every turn the carrier has held the board. | 1 |
-| `FERAL_GUARDIAN` | none | Each adjacent friendly creature gets +2 shield. | 0 |
+| `COMPANION` | count | +keyword_value damage (default 3) while a named partner (companion_partner_ids) is on the board. | 14 |
+| `FORMATION` | count | +keyword_value shield (default 1) per adjacent friendly creature (max two creatures). | 3 |
+| `INSPIRE` | count | Every friendly creature gets +keyword_value shield (default 1) while the carrier is live. | 8 |
+| `VALOR` | count | Every friendly creature gets +keyword_value damage (default 1) while the carrier is live. | 12 |
+| `ATTACK_PER_CASTER` | count | +keyword_value damage (default 1) per living creature on either side whose current stance ability is SPELL-typed (including self). | 1 |
+| `ATTACK_PER_MAGE` | count | +keyword_value damage (default 1) per other friendly Mage Icon. | 3 |
+| `AMPLIFY` | pct | Friendly BROADCAST auras are +keyword_value% stronger (default 25) per carrier. | 10 |
+| `BROADCAST` | count | Grants the carrier's active-stance stat modifiers and keyword to every friendly creature; the stats double after keyword_value turns (default 10) on the board. | 9 |
+| `AMPLIFY_X2` | count | While braced, this creature's AMPLIFY is multiplied by keyword_value (default 2). | 10 |
+| `AMPLIFY_PER_TURN` | pct | Friendly BROADCAST auras are +keyword_value% stronger (default 10) for every turn the carrier has held the board. | 1 |
+| `FERAL_GUARDIAN` | count | Each adjacent friendly creature gets +keyword_value shield (default 2). | 0 |
 
 **Gear**
 
 | Id | param | Rule | Carriers |
 |---|---|---|---|
-| `LOOT` | none | On a kill, 50% per equipped piece to take the victim's gear into hand. | 9 |
-| `PICKPOCKET` | none | Attacking while braced: 50% to steal one gear from the creature it hits into hand. | 10 |
-| `DISABLE_GEAR` | none | Every hit destroys one piece of the target's gear, the attacker's choice. | 6 |
+| `LOOT` | pct | On a kill, keyword_value% chance (default 50) per equipped piece to take the victim's gear into hand. | 9 |
+| `PICKPOCKET` | pct | Attacking while braced: keyword_value% chance (default 50) to steal one gear from the creature it hits into hand. | 10 |
+| `DISABLE_GEAR` | count | Every hit destroys up to keyword_value pieces (default 1) of the target's gear; the attacker's choice is destroyed first. | 6 |
 
 **Economy**
 
 | Id | param | Rule | Carriers |
 |---|---|---|---|
-| `SP_GAIN` | none | Its side refreshes +1 spawn point per turn per carrier (legacy/mod compatibility). | 0 |
-| `SP_DRAIN` | none | The enemy side refreshes 1 fewer spawn point per turn per carrier. | 1 |
+| `SP_GAIN` | count | Its side refreshes +keyword_value spawn points (default 1) per turn per carrier. | 0 |
+| `SP_DRAIN` | count | The enemy side refreshes keyword_value fewer spawn points (default 1) per turn per carrier. | 1 |
 | `RECRUIT_IMPERIAL` | count | Reduce Imperial Legion Minion costs by 1 for the captured turn. | 1 |
 | `RECRUIT_SKELETON` | count | Reduce Skeleton Minion costs by 1 for the captured turn. | 1 |
 
@@ -532,9 +544,9 @@ listed at the end; `Constants.canonical_keyword()` maps them at load and they ar
 - **ATTACK_EQUALS_HP** — while in ATTACK stance the carrier's **current HP replaces its printed attack** (`TCGCardInstance._bodyweight_base`), with gear/buff deltas still added on top; DEFENSE stance swings for the printed attack as normal. Distinct from ATTACK_PLUS_HP, which *adds* current HP — `get_effective_attack` skips the ATTACK_PLUS_HP term when both are present so HP is never counted twice. **Carried by the Trashfighter Deer Herd** (printed 1 attack / 2 HP): its MAX_HEAL defense ability banks exactly +1 HP after a wholly unspent combat turn and nothing if it attacked at all, regardless of remaining speed.
 - **ATTACK_EQUALS_HALF_HP** — the same replacement at **half rate**: current HP / 2, rounded down, in ATTACK stance only. Carried by the Gourmet Bakers (Baker Elle, Baker Julie, Cheese Artisan Natalie).
 - **ATTACK_PLUS_HALF_HP** — the ADDITIVE half-rate form: **+ current HP / 2**, rounded down, on top of the printed attack, ATTACK stance only. Carried by the Trashfighter Sliders (Slippin Cyd / Sliding Christian) since the half-rate pass. Pairs with OVERHEAL_PER_TURN (+1 max HP per turn), so two upkeeps grow the swing by 1. Skipped whenever the card also carries a replacement keyword, so HP is never counted twice; ATTACK_PLUS_HP wins over it on a card printing both.
-- **FERAL_GUARDIAN** — an ADJACENCY aura giving **+2 SHD to each friendly creature in a neighbouring slot of the same row** (`AuraCalculator.FERAL_GUARDIAN_SHIELD`), regardless of subclass or card class — at most two receivers. Stance-aware (live only while the carrier guards); self-exclusion is structural, since nothing is adjacent to itself. Unlike every other aura it is NOT precomputed side-wide — adjacency is pairwise, so it is resolved per receiver. **It is also registered in `wants_adjacent_placement()`**, which makes the AI cluster it on spawn instead of applying the default spaced anti-splash rule; without that the aura mostly never fires (round 32). **Carried by no shipped card since the Trashfighter speed pass** (commit `7cd67123`) moved Mama Trash Cat to Scavenger/RECYCLE + a FERAL_VENGEANCE passive; the implementation and the placement hook are intentionally retained for mods and a future carrier.
+- **FERAL_GUARDIAN** — an ADJACENCY aura giving `keyword_value` SHD (default 2) to each friendly creature in a neighbouring slot of the same row, regardless of subclass or card class — at most two receivers. Stance-aware (live only while the carrier guards); self-exclusion is structural, since nothing is adjacent to itself. Unlike every other aura it is NOT precomputed side-wide — adjacency is pairwise, so it is resolved per receiver. **It is also registered in `wants_adjacent_placement()`**, which makes the AI cluster it on spawn instead of applying the default spaced anti-splash rule; without that the aura mostly never fires (round 32). **Carried by no shipped card since the Trashfighter speed pass** (commit `7cd67123`) moved Mama Trash Cat to Scavenger/RECYCLE + a FERAL_VENGEANCE passive; the implementation and the placement hook are intentionally retained for mods and a future carrier.
 - **DUELIST** — the Imperial Legion's Duelist subclass (Blademaster Rio / Mercenary Charlie): the carrier takes **50% less damage from the melee attack it parries**. Requires `PARRY` alongside it — the reduction is the duel itself, so a duelist stripped of its parry, or hit by a ranged/spell attack or a special, takes full damage. Combat pipeline step 8d-quater (`DamagePipeline.defense_modifiers`, so the hover preview matches), and the PARRY reflect at step 13 is unchanged.
-- **RESIST_MELEE** — Tall Stage / DJ Booth ("Melee DMG halved"): reduces **melee** attacks of ANY element by `resist_percent`, and only melee — ranged/spell hits and specials/splash are unaffected. Kept separate from a physical-element RESIST so a melee-halve never wrongly reduces ranged physical damage. Combat pipeline step 8d-bis; `resolve_incoming_damage` honours it under its `is_melee` flag so the hover preview matches.
+- **RESIST_MELEE** — Tall Stage / DJ Booth ("Melee DMG halved"): reduces **melee** attacks of ANY element by `resist_percent`, and only melee — ranged/spell hits are unaffected. Damaging Specials and splash hits use their authored attack type, so MELEE Specials are covered too. Kept separate from a physical-element RESIST so a melee-halve never wrongly reduces ranged physical damage. Combat pipeline step 8d-bis; `resolve_incoming_damage` honours it under its `is_melee` flag so the hover preview matches.
 - **RESIST_RANGED** — Take Cover / Grill Lid: reduces **ranged** creature attacks of ANY element by `keyword_value`, and only ranged attacks. It is stance-aware when printed on DEFENSE.
 - **RESIST_UNDEAD** — Sun Guard / Sun Ward: reduces attacks from creatures whose effective living type is Undead by `keyword_value`, including creatures turned Undead at runtime. It does not reduce unrelated specials with no creature source.
 - **Element `stack_count`** (CardAbility field, default 1) — number of stacks an on-hit proc applies, and the number of return pips applied by `PIP_MELEE`. The card editor reveals a Pip count spinner (and relabels Element to Pip Element) when that keyword is selected. Arch Mage Mara / Fire Mage Mik / Ice Mage Ram set their ordinary on-hit proc count to 2; Sous Chef and Barkeep each author one FROST return pip on DEF.

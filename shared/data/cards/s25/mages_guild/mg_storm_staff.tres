@@ -9,20 +9,19 @@ script = ExtResource("1_15esl")
 focal_point = Vector2(0.36338484, 0.28330785)
 zoom = 1.15
 
-[sub_resource type="Resource" id="Resource_sjpnd"]
+[sub_resource type="Resource" id="Resource_15esl"]
 script = ExtResource("2_ability")
 ability_name = "Basic Attack"
 description = "A standard attack."
 damage_modifier = 2
 element = 0
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_fjtvv"]
 script = ExtResource("2_ability")
 ability_name = "StaffStorm"
 description = "attacks deal STORM"
 damage_modifier = 3
 element = 1
-stack_count = 1
 
 [resource]
 script = ExtResource("1_carddef")
@@ -36,8 +35,8 @@ hp = 0
 attack = 3
 defense = 0
 speed = 0
-attack_ability = SubResource("Resource_sjpnd")
-gear_ability = SubResource("CardAbility_1")
+attack_ability = SubResource("Resource_15esl")
+gear_ability = SubResource("Resource_fjtvv")
 creature_tag = &"mg_storm_staff"
 art_focus = SubResource("Resource_ae455")
 original_csv_id = "54"

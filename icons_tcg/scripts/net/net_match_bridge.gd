@@ -75,6 +75,8 @@ var build_snapshot_callable: Callable = Callable()
 #     "turn_seconds_left": float,   # turn clock; -1 when untimed
 #     "active_is_player": bool,     # is the recipient's bottom (player) side the one acting now
 #                                   # (drives the on-board turn-clock square's side)
+#     "you_board_aura_effects": [ effect_dict, ... ],
+#     "their_board_aura_effects": [ effect_dict, ... ], # identity-popup side auras
 #     "you":  side_dict,     # the recipient's side (full hand for a PLAYER; empty for spectators)
 #     "them": side_dict,     # the opponent's side (hand_count only — cards face-down)
 #     "log": [ event_dict, ... ],   # public events since the last snapshot (attacks, deaths…)
@@ -100,6 +102,7 @@ var build_snapshot_callable: Callable = Callable()
 #     "potion_turns": int,        # rounds left on the equipped potion, 0 when none
 #     "feast_heal": int, "feast_turns": int, "feast_source": String,
 #                                 # recurring Feast of Champions owner-upkeep pulse
+#     "board_auras": [ aura_dict, ... ], # contributions shown in this creature's Active Effects
 #   }
 #   Built by TCGCardInstance.to_net_view() and consumed by from_net_view() — keep all three in
 #   sync. Unknown/missing keys default on the viewer, so adding a field is backward compatible

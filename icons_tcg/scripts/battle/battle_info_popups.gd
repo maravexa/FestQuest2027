@@ -166,6 +166,18 @@ func open_player_panel(is_player: bool) -> void:
 		# After add_child: the cells are built in DeckPillarStrip._ready().
 		strip.update_from_ids(deck.card_ids)
 
+	# Board auras belong to the player SIDE, not to whichever creatures happened to be present at
+	# cast time. Keep them at the bottom as requested, after the stable deck/profile information.
+	var board_auras: Array = _bc.displayed_player_board_aura_effects(is_player)
+	if not board_auras.is_empty():
+		_body.add_child(_make_section_label("Board Auras"))
+		for raw: Variant in board_auras:
+			var aura: Dictionary = raw as Dictionary
+			var turns: int = int(aura.get("turns_remaining", 0))
+			var detail: String = "%s / %d turn%s left" % [
+				str(aura.get("detail", "Active")), turns, "" if turns == 1 else "s"]
+			_body.add_child(_make_stat_row(str(aura.get("source", "Board Aura")), detail, ""))
+
 	_show()
 
 ## True when this side's deck list must not be shown: it belongs to a REMOTE human. The AI's deck is

@@ -32,7 +32,7 @@ keyword_value = 50
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Magic Circle"
-description = "+2 DMG per ally Mage ICON"
+description = "+1 DMG per ally Mage ICON"
 keyword = &"ATTACK_PER_MAGE"
 
 [resource]

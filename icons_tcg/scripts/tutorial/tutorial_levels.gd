@@ -417,7 +417,7 @@ const LEVELS: Array[Dictionary] = [
 				"id": "t3_speed",
 				"when": {"type": "multi_attack"},
 				"title": "SPEED = ATTACKS",
-				"body": "That creature just struck [b]twice in one turn[/b]. A creature's SPD is how many attacks it takes each turn — the Trashfighters' whole identity is stacking it.\nMama Trash Cat's Feral Vengeance banks +1 SPD for every ally that died since her last turn.\nFROST stacks and STUNs eat those extra attacks — slow the pack down to survive it.",
+				"body": "That creature just struck [b]twice in one turn[/b]. A creature's SPD is how many attacks it takes each turn — the Trashfighters' whole identity is stacking it.\nMama Trash Cat's Feral Vengeance banks +1 DMG for her next turn for every ally that died since her last turn.\nFROST stacks and STUNs still reduce how often the pack can attack.",
 				"demo": {
 					"caption": "2 SPD = two swings every turn.",
 					"enemy": [{"slot": 2, "card": &"tf_mama_trash_cat", "stance": Constants.Stance.ATTACK}],

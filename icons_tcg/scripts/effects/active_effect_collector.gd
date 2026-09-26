@@ -200,7 +200,8 @@ static func _append_ability(creature: TCGCardInstance, ability: CardAbility, con
 	var proc_pct: int = creature.definition.proc_chance_for(ability) if creature.definition != null else ability.elemental_chance
 	var proc_double_pct: int = creature.definition.proc_double_chance_for(ability) if creature.definition != null else 0
 	if (ability.damage_modifier > 0 or proc_pct > 0) \
-			and ability.element != Constants.ElementType.PHYSICAL and not heals \
+			and ability.element != Constants.ElementType.PHYSICAL \
+			and ability.element != Constants.ElementType.NONE and not heals \
 			and not upper_text.contains(elem_name):
 		parts.append(elem_name.capitalize())
 	if proc_pct > 0:
@@ -319,21 +320,21 @@ static func _collect_mitigation(creature: TCGCardInstance, out: Array[Dictionary
 		var parts: Array[String] = ["immune to POISON damage"]
 		if not resisted.is_empty():
 			parts.append("%d%% less %s damage" % [
-				roundi((1.0 - Constants.RESIST_MULT_ANTIDOTE) * 100.0), "/".join(resisted)])
+				creature.get_keyword_pct(&"ANTIDOTE"), "/".join(resisted)])
 		parts.append("blocks %s entirely" % "/".join(blocked))
 		_append_mitigation(creature, &"ANTIDOTE", " · ".join(parts), out)
 
 	# DUELIST only pays out while the PARRY half is also live and the blow is melee.
 	if creature.has_keyword(&"DUELIST") and creature.has_keyword(&"PARRY"):
 		_append_mitigation(creature, &"DUELIST", "%d%% less damage from a melee blow it parries" % [
-			roundi((1.0 - Constants.RESIST_MULT_DUELIST) * 100.0)], out)
+			creature.get_keyword_pct(&"DUELIST")], out)
 
 	if creature.has_keyword(&"RESIST_LAST_ELEMENT"):
 		var last: String = "the last element that struck it"
 		if creature.colorshift_last_hit_element >= 0:
 			last = Constants.ElementType.keys()[creature.colorshift_last_hit_element]
 		_append_mitigation(creature, &"RESIST_LAST_ELEMENT", "%d%% less repeated damage — currently %s" % [
-			roundi((1.0 - Constants.RESIST_MULT_COLORSHIFT) * 100.0), last], out)
+			creature.get_keyword_pct(&"RESIST_LAST_ELEMENT"), last], out)
 
 	if creature.has_keyword(&"FIRE_IMMUNE"):
 		_append_mitigation(creature, &"FIRE_IMMUNE", "takes no FIRE damage at all", out)
@@ -468,6 +469,27 @@ static func _collect_buffs(creature: TCGCardInstance, out: Array[Dictionary]) ->
 			str(buff.get("source_kind", ""))
 		))
 
+	for aura: Dictionary in creature.board_aura_effects:
+		for raw: Variant in aura.get("effects", []):
+			var effect: Dictionary = raw as Dictionary
+			var stat: String = str(effect.get("stat", ""))
+			var amount: int = int(effect.get("amount", 0))
+			if amount == 0:
+				continue
+			var detail: String
+			if stat == "dodge":
+				detail = "+%d%% DODGE" % amount
+			elif stat == "resist":
+				detail = "%d%% resist to all damage" % amount
+			else:
+				var pair: Array = STAT_LABELS.get(stat, [stat.to_upper(), ""])
+				var text: String = "%+d %s" % [amount, str(pair[0])]
+				detail = StatDisplay.bbcode(str(pair[1]), text) if str(pair[1]) != "" else text
+			out.append(_entry(
+				CAT_BUFF, str(aura.get("source", "Board Aura")), detail,
+				_to_card_turns(int(aura.get("ticks_remaining", 0))),
+				str(aura.get("source", "")), EffectSource.SPECIAL))
+
 	if creature.dodge_buff_active and creature.dodge_buff_chance > 0.0:
 		out.append(_entry(
 			CAT_BUFF,
@@ -496,6 +518,17 @@ static func _collect_buffs(creature: TCGCardInstance, out: Array[Dictionary]) ->
 			creature.feast_heal_turns,
 			creature.feast_heal_source,
 			creature.feast_heal_source_kind
+		))
+
+	for dot: Dictionary in creature.damage_over_time_effects:
+		var element: Constants.ElementType = int(dot.get("element", Constants.ElementType.PHYSICAL))
+		var amount: int = int(dot.get("amount", 0))
+		var source: String = str(dot.get("source", ""))
+		out.append(_entry(
+			CAT_STATUS,
+			_label_or(source, "Damage over time"),
+			"%d %s DMG at owner upkeep" % [amount, Constants.ElementType.keys()[element]],
+			int(dot.get("turns_remaining", 0)), source, str(dot.get("source_kind", ""))
 		))
 
 ## Kill-trigger accumulators (BLOODLUST / OVERSHIELD_ON_DEATH). These never expire and survive both

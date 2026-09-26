@@ -15,16 +15,7 @@
 class_name AuraCalculator
 
 ## Turns a BROADCAST Professor must have held the board before its broadcast aura doubles.
-const TENURE_DOUBLE_TURNS: int = 10
-
-## SHD each FERAL_GUARDIAN carrier grants to each friendly creature STANDING NEXT TO IT.
-##
-## Deliberately larger than INSPIRE's +1 because the reach is so much smaller: INSPIRE pays the whole
-## side, while this pays at most the two same-row neighbours the carrier is actually shielding. Round
-## 32 swept +2 against +3 to pick this number — see docs/0.5_BALANCE_AUDIT.md.
-const FERAL_GUARDIAN_SHIELD: int = 2
-
-## How many of `is_player`'s live legacy/mod SP_GAIN carriers are currently paying. Shipped Recruit
+## Total SP supplied by `is_player`'s live legacy/mod SP_GAIN carriers. Shipped Recruit
 ## cards no longer use this path; their scoped discounts are captured by TCGMatchManager.
 ##
 ## PORTAL creatures count: an Icon still face-down in its portal is on the board and its keywords
@@ -35,7 +26,7 @@ static func count_recruit_carriers(board_state: TCGBoardState, is_player: bool) 
 	var carriers: int = 0
 	for ally: TCGCardInstance in board_state.get_all_creatures(is_player):
 		if ally.has_printed_stance_keyword(&"SP_GAIN"):
-			carriers += 1
+			carriers += ally.get_keyword_count(&"SP_GAIN")
 	return carriers
 
 ## Returns total aura stat bonuses for a creature from all friendly sources on the board.
@@ -77,13 +68,16 @@ static func compute_broadcasts(board_state: TCGBoardState, is_player: bool) -> D
 		if not ally.is_alive():
 			continue
 
-		# VALOR — all friendly creatures get +1 damage. (Empress Rachel's old COMMAND was the same +1
+		# VALOR — all friendly creatures get the carrying ability's damage value.
+		# (Empress Rachel's old COMMAND was the same mechanic
 		# under a second id; it was folded into VALOR in the 2026-09 audit and loads as VALOR.)
-		var valor: int = 1 if ally.has_printed_stance_keyword(&"VALOR") else 0
+		var valor: int = _keyword_count(ally, &"VALOR") \
+			if ally.has_printed_stance_keyword(&"VALOR") else 0
 
-		# INSPIRE — all friendly creatures get +1 shield. (INSPIRATION, the spelling one shipped card
+		# INSPIRE — all friendly creatures get the carrying ability's shield value. (INSPIRATION, the spelling one shipped card
 		# still used, is a retired alias mapped to INSPIRE at load.)
-		var inspire: int = 1 if ally.has_printed_stance_keyword(&"INSPIRE") else 0
+		var inspire: int = _keyword_count(ally, &"INSPIRE") \
+			if ally.has_printed_stance_keyword(&"INSPIRE") else 0
 
 		# NOTE: FERAL_GUARDIAN is deliberately NOT precomputed here. Every aura in this dict is
 		# side-wide — the same total for every receiver bar its own share — but Feral Guardian is
@@ -96,7 +90,7 @@ static func compute_broadcasts(board_state: TCGBoardState, is_player: bool) -> D
 		# BROADCAST (Crescent Academy) — a tenured Professor broadcasts its ACTIVE-STANCE ability's stat
 		# modifiers to EVERY friendly creature (stance-aware: attack modifiers in ATTACK stance,
 		# shield in DEFENSE). The stat portion doubles once the Professor has held the board
-		# TENURE_DOUBLE_TURNS+ turns (turns_on_board), then scales by research_mult (friendly Scholars).
+		# its authored BROADCAST threshold, then scales by research_mult (friendly Scholars).
 		# The keyword half is granted via the kw_entries list below. Rounding stays PER BROADCASTER,
 		# exactly as the per-receiver walk rounded each ally's contribution.
 		var td: int = 0
@@ -106,7 +100,8 @@ static func compute_broadcasts(board_state: TCGBoardState, is_player: bool) -> D
 		if is_tenure:
 			var tab: CardAbility = ally.get_active_ability()
 			if tab != null:
-				var scale: float = (2.0 if ally.turns_on_board >= TENURE_DOUBLE_TURNS else 1.0) * research_mult
+				var tenure_turns: int = _keyword_count(ally, &"BROADCAST")
+				var scale: float = (2.0 if ally.turns_on_board >= tenure_turns else 1.0) * research_mult
 				td = roundi(tab.damage_modifier * scale)
 				ts = roundi(tab.shield_modifier * scale)
 				tsp = roundi(tab.speed_modifier * scale)
@@ -158,7 +153,7 @@ static func get_aura_bonuses_batched(
 	bonuses["damage"] += int(pre["valor_total"]) - int(own.get("valor", 0))
 	bonuses["shield"] += int(pre["inspire_total"]) - int(own.get("inspire", 0))
 
-	# FERAL_GUARDIAN — every friendly creature STANDING NEXT TO a carrier gets FERAL_GUARDIAN_SHIELD.
+	# FERAL_GUARDIAN — every friendly creature STANDING NEXT TO a carrier gets that ability's SHD value.
 	# No subclass or card-class test: the guardian shields whoever is beside her. Self-exclusion is
 	# structural rather than bookkeeping — a creature is never adjacent to itself — so unlike the
 	# broadcast auras there is no `own` share to subtract. Two carriers side by side guard each other.
@@ -166,13 +161,13 @@ static func get_aura_bonuses_batched(
 		if ally == creature or not ally.is_alive():
 			continue
 		if ally.has_printed_stance_keyword(&"FERAL_GUARDIAN") and _are_adjacent(creature, ally, board_state, is_player):
-			bonuses["shield"] += FERAL_GUARDIAN_SHIELD
+			bonuses["shield"] += _keyword_count(ally, &"FERAL_GUARDIAN")
 
 	bonuses["damage"] += int(pre["tenure_damage"]) - int(own.get("td", 0))
 	bonuses["shield"] += int(pre["tenure_shield"]) - int(own.get("ts", 0))
 	bonuses["speed"] += int(pre["tenure_speed"]) - int(own.get("tsp", 0))
 
-	# COMPANION — the creature with COMPANION gets +3 damage when its partner is on the board.
+	# COMPANION — the creature with COMPANION gets the authored damage value when its partner is present.
 	# Check if THIS creature has COMPANION, then look for its partner among allies.
 	#
 	# Raised from +2 in round 10: the bonus needs BOTH named bodies alive simultaneously, and in a
@@ -182,35 +177,37 @@ static func get_aura_bonuses_batched(
 			if ally == creature:
 				continue
 			if _is_companion_target(creature, ally):
-				bonuses["damage"] += 3
+				bonuses["damage"] += _keyword_count(creature, &"COMPANION")
 				break  # only one partner needed
 
-	# FORMATION — self-referential: +1 shield per adjacent ally, max +2
+	# FORMATION — self-referential: authored shield per adjacent ally, max two allies.
 	if creature.has_printed_stance_keyword(&"FORMATION"):
 		var adjacent_count: int = _count_adjacent(creature, board_state, is_player)
-		bonuses["shield"] += adjacent_count
+		bonuses["shield"] += adjacent_count * _keyword_count(creature, &"FORMATION")
 
-	# ATTACK_PER_MAGE — self-buff: +2 damage per OTHER friendly MAGE ICON.
+	# ATTACK_PER_MAGE — self-buff: authored damage per OTHER friendly MAGE ICON.
 	# The circle is a circle of MAGES, not of allies: counting every ICON made it the strongest
 	# damage aura in the game on any board rather than a reward for building the Mages Guild deck
 	# it belongs to. Mage Minions no longer contribute: this keeps the named mages as the pieces worth
 	# protecting and prevents the deck's wide Novice boards from turning the passive into free damage.
 	if creature.has_printed_stance_keyword(&"ATTACK_PER_MAGE"):
+		var damage_per_mage: int = _keyword_count(creature, &"ATTACK_PER_MAGE")
 		for ally: TCGCardInstance in allies:
 			if ally == creature:
 				continue
 			if ally.is_alive():
-				bonuses["damage"] += _magic_circle_value(ally)
+				bonuses["damage"] += _magic_circle_value(ally, damage_per_mage)
 
-	# ATTACK_PER_CASTER / Energy Siphon — Mara gets +1 damage for EVERY living creature on either
+	# ATTACK_PER_CASTER / Energy Siphon — the carrier gets its authored damage for EVERY living creature on either
 	# side whose CURRENT stance ability is SPELL-typed, including Mara herself. This is intentionally
 	# live: changing a creature from a SPELL stance to a melee/ranged stance removes its contribution
 	# immediately. Element alone and equipped weapons do not qualify; the rule asks what ability the
 	# creature currently has active.
 	if creature.has_printed_stance_keyword(&"ATTACK_PER_CASTER"):
+		var damage_per_caster: int = _keyword_count(creature, &"ATTACK_PER_CASTER")
 		for other: TCGCardInstance in _field(board_state, is_player):
 			if other.is_alive() and _has_active_spell_ability(other):
-				bonuses["damage"] += 1
+				bonuses["damage"] += damage_per_caster
 
 	return bonuses
 
@@ -287,10 +284,9 @@ static func get_aura_keyword_entries(creature: TCGCardInstance, board_state: TCG
 	return entries
 
 ## Multiplier applied to Professor BROADCAST aura stats from friendly amplifiers (Crescent Academy):
-## - each living AMPLIFY Scholar adds +25%; a Scholar STUDYING (DEFENSE stance + AMPLIFY_X2 defense
-##   ability) doubles its own share to +50% (two studying Scholars = +100%, a x2 aura);
-## - Headmistress Mara's AMPLIFY_PER_TURN adds +10% PER TURN she has held the board (turns_on_board),
-##   stacking (turn 10 ≈ +100%).
+## - each living AMPLIFY Scholar adds its authored percentage; a Scholar STUDYING (DEFENSE stance +
+##   AMPLIFY_X2 defense ability) multiplies its own share by that keyword's authored count;
+## - Headmistress Mara's AMPLIFY_PER_TURN adds its authored percentage PER TURN on the board.
 ## Returns 1.0 with no amplifiers. Uses intrinsic keyword checks (never aura-granted ones).
 static func _research_multiplier(allies: Array[TCGCardInstance]) -> float:
 	var frac: float = 0.0
@@ -299,9 +295,10 @@ static func _research_multiplier(allies: Array[TCGCardInstance]) -> float:
 			continue
 		if a.has_printed_stance_keyword(&"AMPLIFY"):
 			var studying: bool = a.stance == Constants.Stance.DEFENSE and a.has_printed_stance_keyword(&"AMPLIFY_X2")
-			frac += 0.25 * (2.0 if studying else 1.0)
+			var study_mult: int = a.get_keyword_count(&"AMPLIFY_X2") if studying else 1
+			frac += float(a.get_keyword_pct(&"AMPLIFY")) / 100.0 * study_mult
 		if a.has_printed_stance_keyword(&"AMPLIFY_PER_TURN"):
-			frac += 0.10 * a.turns_on_board
+			frac += float(a.get_keyword_pct(&"AMPLIFY_PER_TURN")) / 100.0 * a.turns_on_board
 	return 1.0 + frac
 
 ## Returns human-readable descriptions of active aura effects on a creature.
@@ -334,15 +331,15 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 			continue  # mirrors the corpse guard in get_aura_bonuses()
 		var ally_name: String = ally.definition.card_name
 		if ally.has_printed_stance_keyword(&"VALOR"):
-			entries.append(_ally_entry("VALOR", "+1 DMG", ally_name))
+			entries.append(_ally_entry("VALOR", "+%d DMG" % _keyword_count(ally, &"VALOR"), ally_name))
 		if ally.has_printed_stance_keyword(&"INSPIRE"):
-			entries.append(_ally_entry("INSPIRE", "+1 SHD", ally_name))
+			entries.append(_ally_entry("INSPIRE", "+%d SHD" % _keyword_count(ally, &"INSPIRE"), ally_name))
 		if ally.has_printed_stance_keyword(&"FERAL_GUARDIAN") and _are_adjacent(creature, ally, board_state, is_player):
-			entries.append(_ally_entry("FERAL GUARDIAN", "+%d SHD" % FERAL_GUARDIAN_SHIELD, ally_name))
+			entries.append(_ally_entry("FERAL GUARDIAN", "+%d SHD" % _keyword_count(ally, &"FERAL_GUARDIAN"), ally_name))
 		if ally.has_printed_stance_keyword(&"BROADCAST"):
 			var tab: CardAbility = ally.get_active_ability()
 			if tab != null:
-				var doubled: bool = ally.turns_on_board >= TENURE_DOUBLE_TURNS
+				var doubled: bool = ally.turns_on_board >= _keyword_count(ally, &"BROADCAST")
 				var scale: float = (2.0 if doubled else 1.0) * research_mult
 				var parts: Array[String] = []
 				if tab.damage_modifier != 0: parts.append("+%d DMG" % roundi(tab.damage_modifier * scale))
@@ -363,7 +360,7 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 			if _is_companion_target(creature, ally):
 				# Sourced to the PARTNER rather than to the keyword: the bonus exists because that
 				# specific ally is on the board, so naming it is what tells the player why.
-				entries.append(_entry("COMPANION", "+3 DMG",
+				entries.append(_entry("COMPANION", "+%d DMG" % _keyword_count(creature, &"COMPANION"),
 					"(partner %s is present)" % ally.definition.card_name,
 					ally.definition.card_name, EffectSource.ALLY))
 				break
@@ -371,17 +368,18 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 	if creature.has_printed_stance_keyword(&"FORMATION"):
 		var adj: int = _count_adjacent(creature, board_state, is_player)
 		if adj > 0:
-			entries.append(_self_entry("FORMATION", "+%d SHD" % adj, "from %d adjacent allies" % adj, &"FORMATION"))
+			entries.append(_self_entry("FORMATION", "+%d SHD" % (adj * _keyword_count(creature, &"FORMATION")), "from %d adjacent allies" % adj, &"FORMATION"))
 
 	if creature.has_printed_stance_keyword(&"ATTACK_PER_MAGE"):
 		var circle_damage: int = 0
 		var mage_count: int = 0
+		var damage_per_mage: int = _keyword_count(creature, &"ATTACK_PER_MAGE")
 		for ally: TCGCardInstance in allies:
 			if ally == creature:
 				continue
 			if not ally.is_alive():
 				continue
-			var value: int = _magic_circle_value(ally)
+			var value: int = _magic_circle_value(ally, damage_per_mage)
 			if value > 0:
 				circle_damage += value
 				mage_count += 1
@@ -395,7 +393,7 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 			if other.is_alive() and _has_active_spell_ability(other):
 				spell_count += 1
 		if spell_count > 0:
-			entries.append(_self_entry("ATTACK_PER_CASTER", "+%d DMG" % spell_count,
+			entries.append(_self_entry("ATTACK_PER_CASTER", "+%d DMG" % (spell_count * _keyword_count(creature, &"ATTACK_PER_CASTER")),
 				"from %d active SPELL abilities on the field" % spell_count, &"ATTACK_PER_CASTER"))
 
 	return entries
@@ -500,13 +498,18 @@ static func _has_active_spell_ability(creature: TCGCardInstance) -> bool:
 	return ability != null and ability.attack_type == Constants.AttackType.SPELL
 
 
-## What one ally contributes to ATTACK_PER_MAGE: 2 for a MAGE ICON, 0 for anything else.
+## Whether one ally qualifies for ATTACK_PER_MAGE; the carrying ability owns the amount.
 ##
 ## "Mage" is matched as a subclass SUFFIX (lower-cased, as everywhere else that tests a subclass),
 ## so both "Mage" and "Arch Mage" count and any future "Battle Mage" joins the circle without a
 ## code change. A card-id list would have to be maintained forever; the subclass is already the
 ## archetype tag the rest of the engine keys off.
-static func _magic_circle_value(ally: TCGCardInstance) -> int:
+static func _magic_circle_value(ally: TCGCardInstance, damage_per_mage: int) -> int:
 	if not ally.definition.subclass.to_lower().ends_with("mage"):
 		return 0
-	return 2 if ally.definition.card_class == Constants.CardClass.ICON else 0
+	return damage_per_mage if ally.definition.card_class == Constants.CardClass.ICON else 0
+
+## Resolves a live aura's card-authored magnitude, falling back to the registry default for old
+## cards and top-level-only grants that predate keyword_value.
+static func _keyword_count(card: TCGCardInstance, keyword: StringName) -> int:
+	return card.get_keyword_count(keyword)

@@ -1,12 +1,16 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://dp1yjrd8btlot"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://curg8w1le7gak" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://r3onabi8eb3n" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_16seb"]
 script = ExtResource("2_ability")
-description = "+3 max HP to all allies, permanently"
+description = "+1 HP
++1 SPD
++1 SP
+For 3 Turns"
 attack_type = 2
+element = 10
 
 [resource]
 script = ExtResource("1_carddef")
@@ -20,7 +24,7 @@ hp = 0
 attack = 0
 defense = 0
 speed = 0
-special_ability = SubResource("CardAbility_1")
+special_ability = SubResource("Resource_16seb")
 creature_tag = &"tf_special_overgrowth"
 special_target_type = 3
 flavor_text = "The forest spreads. Everything grows."

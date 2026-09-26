@@ -166,7 +166,6 @@ const SPAWN_COST_GEAR_RARE      = _TCG.SPAWN_COST_GEAR_RARE
 const SPAWN_COST_SPECIAL_COMMON = _TCG.SPAWN_COST_SPECIAL_COMMON
 const SPAWN_COST_SPECIAL_ODD    = _TCG.SPAWN_COST_SPECIAL_ODD
 const SPAWN_COST_SPECIAL_RARE   = _TCG.SPAWN_COST_SPECIAL_RARE
-const RECRUIT_SP_BONUS          = _TCG.RECRUIT_SP_BONUS
 const DESPAWN_SP_PENALTY        = _TCG.DESPAWN_SP_PENALTY
 const RESURRECT_COST_ICON       = _TCG.RESURRECT_COST_ICON
 const EXOTIC_ICON_UNLOCK_COST   = _TCG.EXOTIC_ICON_UNLOCK_COST
@@ -195,6 +194,12 @@ func keyword_family(kw: StringName) -> StringName:
 
 func keyword_param(kw: StringName) -> StringName:
 	return _TCG.keyword_param(kw)
+
+func keyword_default(kw: StringName) -> int:
+	return _TCG.keyword_default(kw)
+
+func keyword_param_label(kw: StringName) -> String:
+	return _TCG.keyword_param_label(kw)
 
 func keyword_is_parametric(kw: StringName) -> bool:
 	return _TCG.keyword_is_parametric(kw)
@@ -256,22 +261,11 @@ func element_proc_double_pct(card_class: int) -> int:
 
 # Combat tuning (re-exported from tcg_constants.gd) — balance values for the
 # TCG damage pipeline. See tcg_constants.gd for per-constant documentation.
-const DMG_MULT_UNDEAD_BANE      = _TCG.DMG_MULT_UNDEAD_BANE
-const DMG_MULT_BEAST_WHISPERER  = _TCG.DMG_MULT_BEAST_WHISPERER
-const DMG_BONUS_BOUNTY_HUNTER   = _TCG.DMG_BONUS_BOUNTY_HUNTER
 const HEAL_VS_UNDEAD_MULT       = _TCG.HEAL_VS_UNDEAD_MULT
 const CHEF_MASTERY_HEAL_MULT    = _TCG.CHEF_MASTERY_HEAL_MULT
-const RESIST_MULT_ANTIDOTE      = _TCG.RESIST_MULT_ANTIDOTE
-const RESIST_MULT_COLORSHIFT    = _TCG.RESIST_MULT_COLORSHIFT
-const RESIST_MULT_DUELIST       = _TCG.RESIST_MULT_DUELIST
 const SPLASH_FRACTION           = _TCG.SPLASH_FRACTION
-const SPLASH_STACK_CHANCE       = _TCG.SPLASH_STACK_CHANCE
-const PICKPOCKET_STEAL_CHANCE   = _TCG.PICKPOCKET_STEAL_CHANCE
-const LOOT_STEAL_CHANCE         = _TCG.LOOT_STEAL_CHANCE
 const MAX_DODGE_CHANCE_PCT      = _TCG.MAX_DODGE_CHANCE_PCT
-const SPELLWEAVE_DOUBLE_CHANCE_PCT = _TCG.SPELLWEAVE_DOUBLE_CHANCE_PCT
 const GEAR_STEAL_CHANCES        = _TCG.GEAR_STEAL_CHANCES
-const DISABLE_PIECES_PER_HIT    = _TCG.DISABLE_PIECES_PER_HIT
 const STORM_TICK_DAMAGE         = _TCG.STORM_TICK_DAMAGE
 const BURN_TICK_DAMAGE          = _TCG.BURN_TICK_DAMAGE
 const POISON_TICK_DAMAGE        = _TCG.POISON_TICK_DAMAGE

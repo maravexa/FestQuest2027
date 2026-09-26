@@ -91,6 +91,8 @@ var _v_can_purchase_draw: bool = false
 var _v_paid_draw_cost: int = 1
 var _v_your_economy_effects: Array = []
 var _v_their_economy_effects: Array = []
+var _v_your_board_aura_effects: Array = []
+var _v_their_board_aura_effects: Array = []
 ## True while the guest's most recent relayed action was an attack ("attack" / "direct"). Used to
 ## preserve an attacker selection while its authoritative response is in flight.
 var _v_last_action_combat: bool = false
@@ -721,6 +723,8 @@ func apply_snapshot(snapshot: Dictionary) -> void:
 	_v_paid_draw_cost = int(snapshot.get("paid_draw_cost", _v_match_rules.paid_draw_sp_cost))
 	_v_your_economy_effects = snapshot.get("you_economy_effects", [])
 	_v_their_economy_effects = snapshot.get("their_economy_effects", [])
+	_v_your_board_aura_effects = snapshot.get("you_board_aura_effects", [])
+	_v_their_board_aura_effects = snapshot.get("their_board_aura_effects", [])
 	var turn_boundary: bool = _v_turn != prev_turn or _v_phase != prev_phase
 	# A new turn or phase clears the once-per-turn auto-end guard and the attack-recency latch.
 	if turn_boundary:
@@ -3424,6 +3428,11 @@ func displayed_player_economy_effects(is_player: bool) -> Array:
 	if match_manager != null:
 		return match_manager.get_player_economy_effects(is_player)
 	return _v_your_economy_effects if is_player else _v_their_economy_effects
+
+func displayed_player_board_aura_effects(is_player: bool) -> Array:
+	if match_manager != null:
+		return match_manager.get_player_board_aura_effects(is_player)
+	return _v_your_board_aura_effects if is_player else _v_their_board_aura_effects
 
 func displayed_deck_remaining(is_player: bool) -> int:
 	if _game_board == null or _game_board.board_state == null:

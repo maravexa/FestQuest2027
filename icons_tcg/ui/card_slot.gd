@@ -1044,7 +1044,9 @@ func _update_stance_cells(card_instance: TCGCardInstance) -> void:
 		var weapon_def: CardDefinition = card_instance.equipped_weapon.definition
 		if weapon_def != null:
 			var weapon_ability: CardAbility = weapon_def.get_gear_ability()
-			if weapon_ability != null and weapon_ability.element != Constants.ElementType.PHYSICAL:
+			if weapon_ability != null \
+					and weapon_ability.element != Constants.ElementType.PHYSICAL \
+					and weapon_ability.element != Constants.ElementType.NONE:
 				atk_element = weapon_ability.element
 
 	var def_element: Constants.ElementType = Constants.ElementType.PHYSICAL

@@ -413,6 +413,8 @@ func _build_panel_title_row(text: String, total: int, accent: Color, font_size: 
 func _element_segments(data: Dictionary) -> Array:
 	var segments: Array = []
 	for element: int in Constants.ElementType.values():
+		if element == Constants.ElementType.NONE:
+			continue
 		segments.append({
 			"value": float(int(data.get(element, 0))),
 			"color": _readable_on_dark(Constants.ELEMENT_COLORS.get(element, Color.WHITE)),
@@ -448,6 +450,8 @@ func _build_element_table(left_header: String, right_header: String, left_data: 
 	# the very first match (a fresh profile no longer shows a half-empty list).
 	var element_names: Array = Constants.ElementType.keys()
 	for element: int in Constants.ElementType.values():
+		if element == Constants.ElementType.NONE:
+			continue
 		var color: Color = _readable_on_dark(Constants.ELEMENT_COLORS.get(element, Color.WHITE))
 		_add_table_cell(grid, str(element_names[element]).capitalize(), color, HORIZONTAL_ALIGNMENT_LEFT, 24)
 		_add_table_cell(grid, str(int(left_data.get(element, 0))), color, HORIZONTAL_ALIGNMENT_RIGHT, 24)

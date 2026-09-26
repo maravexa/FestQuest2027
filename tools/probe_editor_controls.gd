@@ -276,6 +276,77 @@ func _probe_card_editor() -> void:
 	var decoded_pip: CardAbility = CustomCardCodec.ability_from_json(pip_json)
 	_check(int(pip_json.get("stack_count", -1)) == 2 and decoded_pip.stack_count == 2,
 		"custom-card JSON round-trips the authored pip count")
+	var none_index: int = -1
+	for i: int in range(editor._atk_data.element.get_item_count()):
+		if editor._atk_data.element.get_item_id(i) == Constants.ElementType.NONE:
+			none_index = i
+			break
+	_check(none_index >= 0, "ability Element picker includes NONE")
+	var no_element := CardAbility.new()
+	no_element.element = Constants.ElementType.NONE
+	var no_element_json: Dictionary = CustomCardCodec.ability_to_json(no_element)
+	var decoded_no_element: CardAbility = CustomCardCodec.ability_from_json(no_element_json)
+	_check(no_element_json.get("element") == "NONE" \
+			and decoded_no_element.element == Constants.ElementType.NONE,
+		"custom-card JSON round-trips the NONE element")
+
+	# Keyword magnitudes are registry-driven. Magic Circle used to be a hard-coded +2 with no row
+	# in this panel; it now loads at +1, can be changed here, and reaches the serialized ability.
+	editor.select_core_card(&"mg_heal_mage_misha")
+	await get_tree().process_frame
+	var magic_data: Dictionary = editor._passive_data
+	_check(editor._preview_definition.passive_ability.keyword == &"ATTACK_PER_MAGE",
+		"Magic Circle loads ATTACK_PER_MAGE into the passive editor")
+	_check(magic_data.kw_value_row.visible and int(magic_data.kw_value.value) == 1,
+		"ATTACK_PER_MAGE exposes its value control at the +1 runtime default")
+	_check(magic_data.kw_value_label.text == "DMG per Mage Icon:",
+		"ATTACK_PER_MAGE uses a designer-facing value label", magic_data.kw_value_label.text)
+	magic_data.kw_value.value = 4
+	editor._apply_passive_ability()
+	var tuned_magic: CardAbility = editor._preview_definition.passive_ability
+	_check(tuned_magic.keyword_value == 4,
+		"the Magic Circle value control writes CardAbility.keyword_value")
+	var magic_json: Dictionary = CustomCardCodec.ability_to_json(tuned_magic)
+	_check(int(magic_json.get("keyword_value", -1)) == 4,
+		"custom-card JSON preserves the tuned Magic Circle value")
+
+	# Changing keywords must seed the new keyword's own default instead of leaking the old number.
+	editor._select_keyword_in_dropdown(magic_data.keyword, "PARRY")
+	editor._reset_keyword_param_to_default(magic_data)
+	_check(int(magic_data.kw_value.value) == 100,
+		"switching to PARRY seeds its 100% default")
+	editor._select_keyword_in_dropdown(magic_data.keyword, "ATTACK_PER_MAGE")
+	editor._reset_keyword_param_to_default(magic_data)
+	_check(int(magic_data.kw_value.value) == 1,
+		"switching back to ATTACK_PER_MAGE seeds +1 instead of retaining 100")
+
+	for keyword: StringName in [&"SP_GAIN", &"BOUNTY_HUNTER", &"RECOIL", &"REPAIR",
+			&"COMPANION", &"FORMATION", &"INSPIRE", &"VALOR", &"ATTACK_PER_CASTER",
+			&"ATTACK_PER_MAGE", &"HEAL_ON_DMG", &"BLOODLUST", &"HERDSTRIKE",
+			&"REGENERATE_ADJACENT", &"MENDING", &"OVERSHIELD_ON_DEATH", &"LIFESTEAL",
+			&"SP_DRAIN", &"FERAL_GUARDIAN", &"FERAL_VENGEANCE", &"OVERSHIELD_ON_GEAR_BREAK",
+			&"LOOT", &"UNDEAD_BANE", &"BEAST_BANE", &"SPLASH", &"ANTIDOTE",
+			&"DOUBLE_ABILITY", &"PICKPOCKET", &"AMPLIFY", &"AMPLIFY_PER_TURN",
+			&"RESIST_LAST_ELEMENT", &"DUELIST", &"LAUNCHER", &"MAX_HEAL", &"BROADCAST",
+			&"AMPLIFY_X2", &"DISABLE_GEAR"]:
+		_check(Constants.keyword_is_parametric(keyword),
+			"%s is value-tunable in every ability editor" % keyword)
+
+	# The panel is registry-driven, so exercise every parameterized keyword rather than maintaining
+	# a second UI allow-list that can drift when a keyword is added or audited later.
+	var broken_param_rows: Array[String] = []
+	for keyword: StringName in Constants.parametric_keywords():
+		editor._select_keyword_in_dropdown(magic_data.keyword, str(keyword))
+		editor._reset_keyword_param_to_default(magic_data)
+		editor._update_keyword_param_row(magic_data)
+		var expected_suffix: String = "%" if Constants.keyword_param(keyword) == &"pct" else ""
+		if not magic_data.kw_value_row.visible \
+				or int(magic_data.kw_value.value) != Constants.keyword_default(keyword) \
+				or magic_data.kw_value.suffix != expected_suffix:
+			broken_param_rows.append(str(keyword))
+	_check(broken_param_rows.is_empty(),
+		"every parameterized keyword exposes its default and unit in the dynamic editor",
+		str(broken_param_rows))
 
 	var adrenaline_cards: Array[StringName] = []
 	for card: CardDefinition in CardDatabase.get_all_cards():
@@ -339,6 +410,52 @@ func _probe_deck_builder() -> void:
 			chips_shown += 1
 	_check(chips_shown == 2, "both DECK EDITOR and CARD EDITOR chips are shown",
 		"shown %d of %d" % [chips_shown, chips.size()])
+
+	# Every visual picker row must point at the DeckDefinition whose name it displays. The picker
+	# interleaves OptionButton separator rows with real decks, so maintaining a hand-built parallel
+	# array is vulnerable to an index shift that saves edits into a neighbouring rarity folder.
+	var mismatched_picker_rows: Array[String] = []
+	for index: int in range(builder._deck_picker.item_count):
+		if index >= builder._editor_picker_entries.size():
+			mismatched_picker_rows.append("%d: missing path entry" % index)
+			continue
+		var path: String = builder._editor_picker_entries[index].get("path", "")
+		if path.is_empty():
+			continue
+		var deck: DeckDefinition = load(path) as DeckDefinition
+		var shown: String = builder._deck_picker.get_item_text(index).strip_edges() \
+			.trim_prefix("[GENERATED]  ")
+		if deck == null or shown != deck.deck_name:
+			mismatched_picker_rows.append("%d: '%s' -> %s" % [index, shown, path])
+	_check(mismatched_picker_rows.is_empty(),
+		"every Deck Editor picker row maps to the deck name it displays",
+		str(mismatched_picker_rows))
+	_check(builder._deck_picker.item_count == builder._editor_picker_entries.size(),
+		"Deck Editor picker rows and save paths stay index-parallel",
+		"%d rows / %d paths" % [builder._deck_picker.item_count,
+			builder._editor_picker_entries.size()])
+
+	# The S25 campaign synchronizer owns every lower tier plus Tournament. Direct edits there used
+	# to appear to work, then lose Icons as the next sync restored the tier budget. The editor must
+	# reject the mutation and point at the matching Exotic source, while Exotic remains editable.
+	var generated_path: String = "res://shared/data/decks/common/mages_guild_arcane_academy.tres"
+	builder._load_editor_deck_from_path(generated_path)
+	var generated_before: Array[StringName] = builder._editor_deck_card_ids.duplicate()
+	builder._add_card_to_editor_deck(CardDatabase.get_card(&"mg_arch_mage_mara"))
+	_check(builder._editor_deck_card_ids == generated_before,
+		"generated S25 campaign decks reject direct composition edits")
+	_check(builder._editor_status_label.text.contains("EXOTIC"),
+		"generated-deck guard points to the authored Exotic source",
+		builder._editor_status_label.text)
+	var exotic_path: String = "res://shared/data/decks/exotic/mages_guild_arcane_academy.tres"
+	builder._load_editor_deck_from_path(exotic_path)
+	var exotic_before: int = builder._editor_deck_card_ids.size()
+	builder._add_card_to_editor_deck(CardDatabase.get_card(&"mg_arch_mage_mara"))
+	_check(builder._editor_deck_card_ids.size() == exotic_before + 1,
+		"authored Exotic decks remain composition-editable")
+	# Undo the in-memory probe only; no save handler is called and no resource is mutated.
+	builder._editor_deck_card_ids.resize(exotic_before)
+	builder._refresh_editor_deck_grid()
 
 	# And back on the Deck Builder tab the builder's own row returns.
 	builder._set_active_tab(builder.Tab.DECK_BUILDER)

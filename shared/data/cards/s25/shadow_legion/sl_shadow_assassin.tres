@@ -17,12 +17,14 @@ script = ExtResource("2_ability")
 ability_name = "Shadow Cloak"
 description = "Untargetable in DEF stance. Cannot attack."
 keyword = &"UNTARGETABLE"
+attack_type = 2
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Poison Blades"
 description = "All attacks stack 1 poison"
 keyword = &"POISON_BLADES"
+keyword_value = 100
 
 [resource]
 script = ExtResource("1_carddef")
@@ -32,7 +34,6 @@ rarity = 1
 subclass = "Assassin"
 faction = 5
 hp = 4
-attack = 1
 keywords = Array[StringName]([&"DIRECT", &"UNTARGETABLE", &"POISON_BLADES"])
 attack_ability = SubResource("Resource_th3mq")
 defense_ability = SubResource("CardAbility_2")

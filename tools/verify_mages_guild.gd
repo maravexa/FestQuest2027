@@ -105,7 +105,7 @@ func _check_energy_siphon() -> void:
 	mara.stance = Constants.Stance.ATTACK  # Stormbolt is SPELL, so Mara counts herself.
 	ally.stance = Constants.Stance.ATTACK  # Snake Arms is MELEE.
 	enemy.stance = Constants.Stance.ATTACK  # Split Kick is MELEE.
-	_ok("Mara's own active SPELL contributes +1", _aura_damage(mara, board) == 1,
+	_ok("Mara's own active SPELL contributes the default +1", _aura_damage(mara, board) == 1,
 		"bonus %d" % _aura_damage(mara, board))
 	ally.stance = Constants.Stance.DEFENSE  # Mesmerize is SPELL.
 	_ok("a friendly active SPELL contributes +1", _aura_damage(mara, board) == 2,
@@ -119,6 +119,14 @@ func _check_energy_siphon() -> void:
 	enemy.current_hp = 0
 	_ok("dead SPELL creatures do not contribute", _aura_damage(mara, board) == 1,
 		"bonus %d" % _aura_damage(mara, board))
+	# A card-authored value overrides the registry fallback, proving the editor's keyword_value field
+	# reaches runtime rather than merely changing serialized data.
+	var siphon: CardAbility = mara.definition.passive_ability
+	var old_value: int = siphon.keyword_value
+	siphon.keyword_value = 2
+	_ok("an authored Energy Siphon value tunes each caster contribution", _aura_damage(mara, board) == 2,
+		"bonus %d" % _aura_damage(mara, board))
+	siphon.keyword_value = old_value
 	_completed.append("energy siphon")
 
 
@@ -140,17 +148,23 @@ func _check_magic_circle() -> void:
 	for mage_id: StringName in [&"mg_fire_mage_mik", &"mg_ice_mage_ram", &"mg_heal_mage_misha"]:
 		var mage_def: CardDefinition = CardDatabase.get_card(mage_id)
 		_ok("%s prints the Icon-only rule" % mage_id,
-			mage_def != null and mage_def.passive_ability.description == "+2 DMG per ally Mage ICON")
+			mage_def != null and mage_def.passive_ability.description == "+1 DMG per ally Mage ICON")
 	board.get_back_row(true)[0] = carrier
 	board.get_back_row(true)[1] = mage_icon
-	_ok("one allied Mage Icon contributes +2", _aura_damage(carrier, board) == 2,
+	_ok("one allied Mage Icon contributes the new default +1", _aura_damage(carrier, board) == 1,
 		"bonus %d" % _aura_damage(carrier, board))
 	board.get_front_row(true)[0] = mage_minion
-	_ok("an allied Mage Minion contributes nothing", _aura_damage(carrier, board) == 2,
+	_ok("an allied Mage Minion contributes nothing", _aura_damage(carrier, board) == 1,
 		"bonus %d" % _aura_damage(carrier, board))
 	board.get_back_row(true)[2] = other_icon
-	_ok("a non-Mage Icon contributes nothing", _aura_damage(carrier, board) == 2,
+	_ok("a non-Mage Icon contributes nothing", _aura_damage(carrier, board) == 1,
 		"bonus %d" % _aura_damage(carrier, board))
+	var circle: CardAbility = carrier.definition.passive_ability
+	var old_value: int = circle.keyword_value
+	circle.keyword_value = 3
+	_ok("an authored Magic Circle value tunes each Mage contribution", _aura_damage(carrier, board) == 3,
+		"bonus %d" % _aura_damage(carrier, board))
+	circle.keyword_value = old_value
 	mage_icon.current_hp = 0
 	_ok("a dead Mage Icon contributes nothing", _aura_damage(carrier, board) == 0,
 		"bonus %d" % _aura_damage(carrier, board))

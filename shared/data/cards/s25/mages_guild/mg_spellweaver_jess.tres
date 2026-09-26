@@ -3,37 +3,37 @@
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_0gxxb"]
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_hhq57"]
 script = ExtResource("1_0gxxb")
 focal_point = Vector2(0.49100584, 0.4612719)
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_8udiv"]
 script = ExtResource("2_ability")
 ability_name = "Unweave"
-description = "DISPEL 1 enemy: gear destroyed, buffs and overheal reset. Free. 1 hex."
+description = "reset buffs & destroy 1 gear"
 keyword = &"DISPEL"
 damage_modifier = 4
 attack_type = 2
 element = 8
 elemental_chance = 100
 
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Cleanse"
+description = "-2 pips on target"
+keyword = &"CLEANSE"
+shield_modifier = 3
+attack_type = 2
+element = 6
+keyword_value = 2
+
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Spellweave"
 description = "50% each turn to double her spells"
 keyword = &"DOUBLE_ABILITY"
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-attack_type = 2
-ability_name = "Cleanse"
-description = "Strip 2 element tokens from an ally (4 with Spellweave)"
-keyword = &"CLEANSE"
-shield_modifier = 3
-element = 6
-keyword_value = 2
 
 [resource]
 script = ExtResource("1_carddef")
@@ -46,12 +46,12 @@ faction = 1
 hp = 6
 attack = 2
 keywords = Array[StringName]([&"DISPEL", &"CLEANSE", &"DOUBLE_ABILITY"])
-attack_ability = SubResource("CardAbility_1")
+attack_ability = SubResource("Resource_8udiv")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 unlock_source = &"mg_spellweaver_jess"
 creature_tag = &"mg_spellweaver_jess"
 art_focus = SubResource("Resource_hhq57")
+model_scene = ExtResource("3_superhero_model")
 flavor_text = "With her enchanted threads she weaves powerful magic"
 original_csv_id = "33"
-model_scene = ExtResource("3_superhero_model")

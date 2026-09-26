@@ -658,7 +658,25 @@ func _execute_draw_phase() -> void:
 		upkeep_resolved.emit(feast_target, &"FEAST_OF_CHAMPIONS", feast_healed,
 			feast_damaged, 0)
 
-	# 4b. Sweep anything the upkeep just killed. Healing DAMAGES undead through the shared
+	# 4b. Recurring Special damage (Noxmist) pulses at the affected creature's owner upkeep. The
+	# application made its dodge roll when cast; stored pulses retain element/type resistance and
+	# poison's shield-bypassing damage identity without rolling dodge again.
+	for dot_target: TCGCardInstance in board_state.get_all_creatures(is_player_turn):
+		if dot_target.damage_over_time_effects.is_empty() or not dot_target.is_alive():
+			continue
+		for pulse: Dictionary in dot_target.tick_damage_over_time():
+			var dot_healed: int = int(pulse.get("healed", 0))
+			var dot_damaged: int = int(pulse.get("damaged", 0))
+			if dot_healed > 0:
+				_record_healing(dot_target, dot_healed)
+			if dot_damaged > 0:
+				stats.record_damage_dealt(not dot_target.controller_is_player,
+					int(pulse.get("element", Constants.ElementType.POISON)), dot_damaged)
+			if not dot_target.is_alive():
+				upkeep_killed = true
+			upkeep_resolved.emit(dot_target, &"NOXMIST", dot_healed, dot_damaged, 0)
+
+	# 4c. Sweep anything the upkeep just killed. Healing DAMAGES undead through the shared
 	# Living-type matrix, so a friendly MENDING or REGENERATE_ADJACENT aura can drop an undead ally to 0 right
 	# here — and DRAW is the one phase with no death sweep of its own. Without this the corpse sits
 	# in its slot until the first swing of PLAY: it holds a spawn slot, answers can_be_targeted_by()
@@ -717,9 +735,8 @@ func _execute_draw_phase() -> void:
 		received_this_turn += queued_bonus
 	# 6c. SP_GAIN — retained for legacy/mod cards. Shipped Recruit abilities are scoped turn-start
 	# discounts captured earlier in DRAW rather than generic income.
-	var recruits: int = AuraCalculator.count_recruit_carriers(board_state, is_player_turn)
-	if recruits > 0:
-		var recruit_bonus: int = recruits * Constants.RECRUIT_SP_BONUS
+	var recruit_bonus: int = AuraCalculator.count_recruit_carriers(board_state, is_player_turn)
+	if recruit_bonus > 0:
 		active_spawn_points += recruit_bonus
 		received_this_turn += recruit_bonus
 	spawn_points_received_total[is_player_turn] = \
@@ -740,7 +757,7 @@ func _despawn_penalty_against(side: bool) -> int:
 	var penalty: int = 0
 	for enemy: TCGCardInstance in board_state.get_all_creatures(not side):
 		if enemy.is_alive() and enemy.has_keyword(&"SP_DRAIN"):
-			penalty += Constants.DESPAWN_SP_PENALTY
+			penalty += enemy.get_keyword_count(&"SP_DRAIN")
 	return penalty
 
 # ---------------------------------------------------------------------------
@@ -910,12 +927,43 @@ func get_player_economy_effects(side: bool) -> Array[Dictionary]:
 	for key: String in grouped:
 		out.append(grouped[key])
 	var recruit_bonus: int = AuraCalculator.count_recruit_carriers(board_state, side) \
-		* Constants.RECRUIT_SP_BONUS if board_state != null else 0
+		if board_state != null else 0
 	if recruit_bonus > 0:
 		out.append({"source": "Recruit", "amount": recruit_bonus, "turns_remaining": -1})
 	if board_state != null:
 		for raw: Variant in board_state.turn_spawn_cost_reduction_effects.get(side, []):
 			out.append((raw as Dictionary).duplicate())
+	return out
+
+## Side-owned timed Specials shown at the bottom of the identity popup. The board record is the
+## source of truth, so local play and every LAN perspective quote the same remaining duration.
+func get_player_board_aura_effects(side: bool) -> Array[Dictionary]:
+	if board_state == null:
+		return []
+	var out: Array[Dictionary] = []
+	for aura: Dictionary in board_state.get_board_auras(side):
+		var parts: PackedStringArray = []
+		for raw: Variant in aura.get("effects", []):
+			var effect: Dictionary = raw as Dictionary
+			var stat: String = str(effect.get("stat", ""))
+			var amount: int = int(effect.get("amount", 0))
+			match stat:
+				"attack": parts.append("%+d DMG" % amount)
+				"defense", "shield": parts.append("%+d SHD" % amount)
+				"hp": parts.append("%+d HP" % amount)
+				"speed": parts.append("%+d SPD" % amount)
+				"dodge": parts.append("+%d%% DODGE" % amount)
+				"resist": parts.append("%d%% damage resist" % amount)
+				"damage_over_time":
+					var element: int = int(effect.get("element", Constants.ElementType.POISON))
+					parts.append("%d %s damage / turn" % [amount, Constants.ElementType.keys()[element]])
+		if parts.is_empty():
+			continue
+		out.append({
+			"source": str(aura.get("source", "Board Aura")),
+			"detail": ", ".join(parts),
+			"turns_remaining": ceili(float(aura.get("ticks_remaining", 0)) / 2.0),
+		})
 	return out
 
 ## Local player request from the Deck popup.
@@ -1243,6 +1291,8 @@ func _resolve_special_play(
 		var splash_target: TCGCardInstance = splash.get("splash_target")
 		if splash_target == null:
 			continue
+		if splash.get("result", {}).get("dodged", false):
+			_record_dodge(splash_target)
 		splash_resolved.emit(special_card, splash.get("primary_target"), splash_target, splash.get("result", {}))
 
 	# Handle deaths from special damage
@@ -1251,6 +1301,8 @@ func _resolve_special_play(
 		if creature == null:
 			continue
 		var hit_result: Dictionary = hit.get("result", {})
+		if hit_result.get("dodged", false):
+			_record_dodge(creature)
 		if hit_result.get("killed", false):
 			# Capture board position BEFORE death removes the creature — same pattern as momentum.
 			hit_result["pre_death_pos"] = board_state.find_card_position(creature)
@@ -2832,13 +2884,14 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			keyword_events.append({"keyword": "DISPEL", "text": "DISPEL: %s resets %s to its spawn state!%s" % [
 				attacker.definition.card_name, target.definition.card_name, gear_note]})
 
-	# Step 11: LIFESTEAL — heal 1 HP when dealing HP damage (bypasses undead heal restriction)
+	# Step 11: LIFESTEAL — heal the authored amount when dealing HP damage.
 	if attacker.has_keyword(&"LIFESTEAL") and damage_result["hp_lost"] > 0:
-		_record_healing(attacker, attacker.heal_up_to_max(1))
-		keyword_events.append({"keyword": "LIFESTEAL", "text": "LIFESTEAL: %s drains 1 HP!" % attacker.definition.card_name})
+		var drained: int = attacker.get_keyword_count(&"LIFESTEAL")
+		_record_healing(attacker, attacker.heal_up_to_max(drained))
+		keyword_events.append({"keyword": "LIFESTEAL", "text": "LIFESTEAL: %s drains %d HP!" % [attacker.definition.card_name, drained]})
 
 	# Step 12b: SPLASH — deal floor(effective_damage/2) to creatures adjacent to the target.
-	# DODGE applies normally. 50% chance to apply 1 element stack to each adjacent target.
+	# DODGE applies normally. SPLASH's authored percentage is also the pip chance for each neighbour.
 	if attacker.has_keyword(&"SPLASH") and effective_damage > 0:
 		_resolve_splash_damage(attacker, target, effective_damage, attack_element)
 
@@ -2920,10 +2973,10 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		_resolve_pickpocket(attacker, target, keyword_events)
 
 	# Step 14b-bis: DISABLE_GEAR — the wreck twin of the lift above, and the ScrapHauler/Trashfighter
-	# scrapper identity. Every successful hit by a DISABLE_GEAR carrier destroys exactly ONE piece of the
+	# scrapper identity. Every successful hit by a DISABLE_GEAR carrier destroys its authored count of
 	# target's gear, no roll. Runs here rather than on the kill check so it fires on every connecting
 	# swing, and so the piece is still equipped when a lethal hit reaches step 15 — which is also
-	# what keeps "DISABLE_GEAR before LOOT" true: the scrapper wrecks its one piece, then a looter on the
+	# what keeps "DISABLE_GEAR before LOOT" true: the scrapper wrecks its authored pieces, then a looter on the
 	# same body pockets whatever survived.
 	if hostile and attacker.has_keyword(&"DISABLE_GEAR"):
 		_resolve_disable(attacker, target, keyword_events)
@@ -2978,10 +3031,10 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 					_handle_creature_death(cr["target"])
 			momentum_chain.emit(attacker, target, pre_death_pos, chain_results)
 
-		# BLOODLUST: +1 permanent attack on kill (survives aura recalculation)
+		# BLOODLUST: authored permanent attack on kill (survives aura recalculation)
 		if attacker.is_alive() and attacker.has_keyword(&"BLOODLUST"):
 			var bloodlust_src: Dictionary = EffectSource.describe_keyword_source(attacker, &"BLOODLUST")
-			attacker.add_kill_bonus("attack", 1, str(bloodlust_src["name"]), str(bloodlust_src["kind"]))
+			attacker.add_kill_bonus("attack", attacker.get_keyword_count(&"BLOODLUST"), str(bloodlust_src["name"]), str(bloodlust_src["kind"]))
 			bloodlust_triggered.emit(attacker)
 
 		# OVERSHIELD_ON_DEATH is NOT here — it is no longer an attack-kill trigger. It fires on EVERY
@@ -3034,10 +3087,11 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 ## every one of those was bypassed (docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic finding 4).
 ## The splash carries the primary swing's melee-ness: it is the same blow spattering sideways, so a
 ## melee RESIST / DUELIST parries it too.
-## DODGE checks apply normally. 50% chance to apply 1 element stack to each adjacent target.
+## DODGE checks apply normally. SPLASH's authored percentage is the pip chance for each neighbour.
 func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardInstance, effective_damage: int, attack_element: Constants.ElementType) -> void:
 	# int(x * 0.5) == int(x / 2.0) for the non-negative damage values used here.
-	var splash_damage: int = int(effective_damage * Constants.SPLASH_FRACTION)
+	var splash_pct: int = attacker.get_keyword_pct(&"SPLASH")
+	var splash_damage: int = int(effective_damage * float(splash_pct) / 100.0)
 	if splash_damage <= 0:
 		return
 	var adjacents: Array[TCGCardInstance] = board_state.get_adjacent_creatures(primary_target)
@@ -3101,8 +3155,8 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 		var dealt: int = splash_result.get("hp_lost", 0) + splash_result.get("shield_absorbed", 0)
 		stats.record_damage_dealt(attacker.controller_is_player, attack_element, dealt)
 
-		# 50% chance to apply 1 element stack to adjacent target
-		if attack_element in Constants.STACKING_ELEMENTS and randf() < Constants.SPLASH_STACK_CHANCE:
+		# The authored SPLASH percentage is the chance to apply 1 element stack to this neighbour.
+		if attack_element in Constants.STACKING_ELEMENTS and randf() < float(splash_pct) / 100.0:
 			adj.apply_element_stack(attack_element, 1)
 			var stack_count: int = adj.element_stacks.get(attack_element, 0)
 			_emit_element_stack(adj, attack_element, stack_count)
@@ -3116,7 +3170,7 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 ## Resolves SPLASH healing to creatures adjacent to the primary heal target.
 ## Deals floor(heal_amount/2) healing to each alive adjacent ally (Living only, Mech immune).
 func _resolve_splash_heal(attacker: TCGCardInstance, primary_target: TCGCardInstance, heal_amount: int) -> void:
-	var splash_heal: int = int(heal_amount * Constants.SPLASH_FRACTION)
+	var splash_heal: int = int(heal_amount * float(attacker.get_keyword_pct(&"SPLASH")) / 100.0)
 	if splash_heal <= 0:
 		return
 	var adjacents: Array[TCGCardInstance] = board_state.get_adjacent_creatures(primary_target)
@@ -3182,7 +3236,7 @@ func _apply_recoil(attacker: TCGCardInstance) -> void:
 	if not attacker.has_keyword(&"RECOIL"):
 		return
 	var source: Dictionary = EffectSource.describe_keyword_source(attacker, &"RECOIL")
-	attacker.apply_stun(str(source["name"]), str(source["kind"]), 1)
+	attacker.apply_stun(str(source["name"]), str(source["kind"]), attacker.get_keyword_count(&"RECOIL"))
 	creature_stunned.emit(attacker)
 
 ## Returns true if the attacker's attack is melee (not RANGED or SPELL).
@@ -3233,7 +3287,7 @@ func _execute_launch_attack(launcher: TCGCardInstance, sacrifice: TCGCardInstanc
 	launcher.combat_turns_remaining -= 1
 	_cleanup_dead_creatures()
 
-## The LAUNCHER's own recoil after firing: two lost turns, attributed to its own ability so the
+## The LAUNCHER's own authored recoil after firing, attributed to its own ability so the
 ## preview's Active Effects column shows "(Launcher : Self)" rather than an unexplained stun.
 ## Shared by the player and AI launch paths so the two can never disagree on the cost.
 func _apply_launch_recoil(launcher: TCGCardInstance) -> void:
@@ -3242,7 +3296,8 @@ func _apply_launch_recoil(launcher: TCGCardInstance) -> void:
 	# Trebuchet carries both) has already paid one of them inside the attack it just resolved, so
 	# only the difference is charged here — otherwise the two costs stacked to three turns on the one
 	# card in the game that has both, which is neither keyword's printed rule.
-	var owed: int = 2 - (1 if launcher.has_keyword(&"RECOIL") else 0)
+	var recoil_paid: int = launcher.get_keyword_count(&"RECOIL") if launcher.has_keyword(&"RECOIL") else 0
+	var owed: int = launcher.get_keyword_count(&"LAUNCHER") - recoil_paid
 	if owed <= 0:
 		return
 	# Routed through apply_stun rather than poking lost_turn_count directly, so the recoil spends the
@@ -3336,7 +3391,7 @@ func _get_reflect_value(creature: TCGCardInstance) -> int:
 	return creature.get_effective_attack()
 
 ## Resolves PICKPOCKET — a DEFENSE-stance ATTACK trigger. A thief that swings while braced has a
-## 50% chance to lift one random equipped gear off the creature it hit, into its controller's hand.
+## its authored chance to lift one random equipped gear off the creature it hit, into its controller's hand.
 ## strip_gear() reverses the gear's stat bonuses on the victim before the card moves to hand.
 ##
 ## `thief` is the ATTACKER and `victim` the creature being attacked. This inverts what the keyword
@@ -3347,7 +3402,7 @@ func _get_reflect_value(creature: TCGCardInstance) -> int:
 ## thief spends its own turn and picks its own mark, which is what a thief is; the DEFENSE-stance
 ## gate keeps the cost real, since the swing lands at the (lower) defensive ability's numbers.
 func _resolve_pickpocket(thief: TCGCardInstance, victim: TCGCardInstance, keyword_events: Array[Dictionary]) -> void:
-	if randf() >= Constants.PICKPOCKET_STEAL_CHANCE:
+	if randf() >= float(thief.get_keyword_pct(&"PICKPOCKET")) / 100.0:
 		return
 	var gear_slots: Array[TCGCardInstance] = _equipped_gear_of(victim)
 	if gear_slots.is_empty():
@@ -3362,10 +3417,10 @@ func _resolve_pickpocket(thief: TCGCardInstance, victim: TCGCardInstance, keywor
 		var fate: String = "" if kept else " — no room in hand, it is discarded"
 		keyword_events.append({"keyword": "PICKPOCKET", "text": "PICKPOCKET: %s steals %s from %s!%s" % [thief.definition.card_name, stolen.definition.card_name, victim.definition.card_name, fate]})
 
-## Resolves LOOT keyword on kill — 50% chance to steal each equipped gear to hand.
+## Resolves LOOT keyword on kill — its authored chance applies independently to each equipped piece.
 func _resolve_loot(attacker: TCGCardInstance, target: TCGCardInstance) -> void:
 	for gear_card: TCGCardInstance in _equipped_gear_of(target):
-		if randf() < Constants.LOOT_STEAL_CHANCE:
+		if randf() < float(attacker.get_keyword_pct(&"LOOT")) / 100.0:
 			# The biggest overflow source there was: a kill on a fully-kitted creature rolls FOUR
 			# separate steals, each of which used to append to the hand unconditionally.
 			board_state.add_to_hand(gear_card, attacker.controller_is_player)
@@ -3378,7 +3433,7 @@ func _resolve_loot(attacker: TCGCardInstance, target: TCGCardInstance) -> void:
 	target.equipped_amulet = null
 	target.invalidate_printed_keywords()
 
-## Resolves DISABLE_GEAR on a HIT — the target loses exactly ONE piece of equipped gear, destroyed into
+## Resolves DISABLE_GEAR on a HIT — the target loses up to the authored number of equipped pieces, destroyed into
 ## its owner's graveyard. No roll: a scrapper that connects always takes something apart. The
 ## demolition twin of _resolve_pickpocket above, and the opposite destination to _resolve_loot's:
 ## nothing reaches the attacker's hand.
@@ -3397,11 +3452,14 @@ func _resolve_disable(attacker: TCGCardInstance, target: TCGCardInstance, keywor
 	attacker.disable_gear_choice = null
 	if gear_slots.is_empty():
 		return
-	if chosen == null or chosen not in gear_slots:
-		chosen = _pick_disable_gear(gear_slots)
-	if destroy_gear(chosen, target, attacker):
-		keyword_events.append({"keyword": "DISABLE_GEAR", "text": "DISABLE_GEAR: %s wrecks %s's %s!" % [
-			attacker.definition.card_name, target.definition.card_name, chosen.definition.card_name]})
+	var pieces: int = mini(attacker.get_keyword_count(&"DISABLE_GEAR"), gear_slots.size())
+	for index: int in range(pieces):
+		if index > 0 or chosen == null or chosen not in gear_slots:
+			chosen = _pick_disable_gear(gear_slots)
+		gear_slots.erase(chosen)
+		if destroy_gear(chosen, target, attacker):
+			keyword_events.append({"keyword": "DISABLE_GEAR", "text": "DISABLE_GEAR: %s wrecks %s's %s!" % [
+				attacker.definition.card_name, target.definition.card_name, chosen.definition.card_name]})
 
 
 ## The four permanent gear slots of `creature`, in slot order, skipping the empty ones. The single
@@ -3474,7 +3532,7 @@ func _resolve_scraphunter() -> void:
 			if not creature.is_alive() or not creature.has_keyword(&"OVERSHIELD_ON_GEAR_BREAK"):
 				continue
 			var src: Dictionary = EffectSource.describe_keyword_source(creature, &"OVERSHIELD_ON_GEAR_BREAK")
-			creature.add_overshield(1, str(src["name"]), str(src["kind"]))
+			creature.add_overshield(creature.get_keyword_count(&"OVERSHIELD_ON_GEAR_BREAK"), str(src["name"]), str(src["kind"]))
 			scraphunter_triggered.emit(creature)
 
 ## Resolves a HEAL element attack against a non-undead target.
@@ -3749,6 +3807,9 @@ func _execute_end_phase() -> void:
 	# 4. Tick buffs
 	for card: TCGCardInstance in all_creatures:
 		card.tick_buffs()
+	# Board-owned Special auras share the same doubled game-turn clock. They tick after creature
+	# buffs so cast-time recipients and later arrivals expire on the same END boundary.
+	board_state.tick_board_auras()
 
 	# 4b. OVERHEAL_PER_UNSPENT_TURN — the Trashfighter Witches bank whatever combat sub-turns they did not spend as
 	# overheal. Runs HERE, at the end of the turn, because "unspent" is only knowable once combat is
@@ -3759,7 +3820,7 @@ func _execute_end_phase() -> void:
 	for root_ev: Dictionary in root_events:
 		take_root_banked.emit(root_ev["creature"], int(root_ev["overheal"]))
 
-	# 4c. Multiply (the Deer Herd's MAX_HEAL growth) banks one point only when its carrier made no
+	# 4c. Multiply (the Deer Herd's MAX_HEAL growth) banks its authored amount only when its carrier made no
 	# combat action this turn, to be collected at the next upkeep. Remaining speed is irrelevant: one
 	# attack forfeits the whole bonus, and "unspent" is only knowable once combat is over.
 	TCGUpkeepResolver.bank_multiply_turns(board_state, is_player_turn)
@@ -3840,7 +3901,7 @@ func _handle_creature_death(card: TCGCardInstance) -> void:
 		if ally == card or not ally.is_alive() or not ally.has_keyword(&"FERAL_VENGEANCE"):
 			continue
 		var vsrc: Dictionary = EffectSource.describe_keyword_source(ally, &"FERAL_VENGEANCE")
-		ally.record_ally_slain(str(vsrc["name"]), str(vsrc["kind"]))
+		ally.record_ally_slain(str(vsrc["name"]), str(vsrc["kind"]), ally.get_keyword_count(&"FERAL_VENGEANCE"))
 		feral_vengeance_triggered.emit(ally)
 	# Gear still worn by the corpse is destroyed with it — the third source of the destroyed-gear
 	# stat, and by far the largest. Counted HERE rather than at the graveyard, because a piece can
@@ -3898,7 +3959,7 @@ func _resolve_bonehunter(dead_card: TCGCardInstance) -> void:
 			var src: Dictionary = EffectSource.describe_keyword_source(creature, &"OVERSHIELD_ON_DEATH")
 			# add_overshield raises the buffer AND its cap together, so the point is live for the
 			# rest of the current combat without a separate current_shield bump.
-			creature.add_overshield(1, str(src["name"]), str(src["kind"]))
+			creature.add_overshield(creature.get_keyword_count(&"OVERSHIELD_ON_DEATH"), str(src["name"]), str(src["kind"]))
 			bonehunter_triggered.emit(creature)
 
 ## Board positions of dead creatures, captured in _handle_creature_death just before the corpse

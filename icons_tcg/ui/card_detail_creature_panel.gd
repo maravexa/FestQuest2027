@@ -1219,7 +1219,9 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack
 		return
 	cell.visible = true
 
-	var element_color: Color = Constants.ELEMENT_COLORS.get(ability.element, Color("#947A66"))
+	var element_color: Color = Constants.GUILD_FILL_COLORS.get(card_def.faction, _current_guild_accent) \
+		if ability.element == Constants.ElementType.NONE and card_def != null \
+		else Constants.ELEMENT_COLORS.get(ability.element, Color("#947A66"))
 	var style := StyleBoxFlat.new()
 	style.bg_color = element_color.lerp(Color.BLACK, 0.6)
 	style.border_color = _current_guild_accent
@@ -1231,7 +1233,8 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack
 	style.content_margin_right = 6
 	cell.add_theme_stylebox_override("panel", style)
 
-	var elem_name: String = Constants.ElementType.keys()[ability.element]
+	var has_element: bool = ability.element != Constants.ElementType.NONE
+	var elem_line: String = Constants.ElementType.keys()[ability.element] if has_element else ""
 	if attack_icon != null:
 		var tex: Texture2D = Constants.get_attack_type_icon(ability.attack_type)
 		attack_icon.texture = tex
@@ -1249,13 +1252,13 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack
 	# ORDER: name, then ELEMENT + pip chance, then the stat modifiers, then the description. The
 	# element leads because it is what the pips qualify — reading "HEX ●100% ●●50%" as one phrase
 	# only works if the element name is next to it rather than parked after a run of stat tokens.
-	lines += "%s" % elem_name
+	lines += elem_line
 	# The ELEMENT PROC STANDARD number, not the authored one — this is what the engine will roll.
 	# Shown as PIPS rather than "[100%] [50% x2]": a stack is a dot everywhere else in the game, so
 	# the card face states the outcome in the same currency the board does. The base proc applies
 	# stack_count stacks and the double applies twice that, matching "one pip per stack".
 	var proc_pct: int = card_def.proc_chance_for(ability) if card_def != null else ability.elemental_chance
-	if proc_pct > 0:
+	if has_element and proc_pct > 0:
 		var stacks: int = maxi(1, ability.stack_count)
 		lines += " %s %d%%" % [AbilityText.pips(ability.element, stacks), proc_pct]
 		var dbl_pct: int = card_def.proc_double_chance_for(ability) if card_def != null else 0
@@ -1269,10 +1272,13 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack
 	# on the modifier line a bare "for 2 turns" reads as a fragment.
 	if card_def != null and card_def.card_class == Constants.CardClass.SPECIAL:
 		var buff_turns: int = SpecialResolver.buff_duration(card_def)
-		if buff_turns == 0:
-			lines += " (permanent)"
-		elif buff_turns > 0:
-			lines += " for %d turn%s" % [buff_turns, "" if buff_turns == 1 else "s"]
+		var lower_description: String = ability.description.to_lower()
+		var duration_is_authored: bool = (buff_turns == 0 and lower_description.contains("permanent")) \
+			or (buff_turns > 0 and lower_description.contains("for %d turn" % buff_turns))
+		if buff_turns == 0 and not duration_is_authored:
+			lines += " (permanent)" if has_element else "Permanent"
+		elif buff_turns > 0 and not duration_is_authored:
+			lines += (" for" if has_element else "For") + " %d turn%s" % [buff_turns, "" if buff_turns == 1 else "s"]
 	# The stat modifiers take their own line, but ONLY when the ability has any. An unconditional
 	# newline here left a blank row under every ability that carries none — which is most of them,
 	# Silk Climb included.
@@ -1290,12 +1296,13 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack
 	# its own) and rewrites any " xN" stack shorthand into pips. Authored text always wins, so this
 	# adds a sentence where there was none rather than overriding anyone's wording.
 	var described: String = AbilityText.describe(ability)
+	var description_separator: String = "" if lines.ends_with("\n") else "\n"
 	if editable_slot:
 		# The editor still distinguishes "nothing to say" from "nothing authored": a derived sentence
 		# shows as the real text, and only a slot with neither keeps the click-to-edit placeholder.
-		lines += "\n%s" % (described if described != "" else "(add description…)")
+		lines += description_separator + (described if described != "" else "(add description…)")
 	elif described != "" and described != ability.ability_name:
-		lines += "\n%s" % described
+		lines += description_separator + described
 	# One colouring pass over the WHOLE assembled cell, so the authored description gets exactly the
 	# same palette the derived stat tokens above already use. This is what fixed the inconsistency
 	# the panel used to show: the DEF stance line drew a blue "+1 SHD" from shield_modifier while a
@@ -1320,7 +1327,9 @@ func _style_gear_cell(cell: PanelContainer, text_label: RichTextLabel, attack_ic
 	var ability: CardAbility = card_def.get_gear_ability()
 	var element: Constants.ElementType = ability.element if ability != null else Constants.ElementType.PHYSICAL
 
-	var element_color: Color = Constants.ELEMENT_COLORS.get(element, Color("#947A66"))
+	var element_color: Color = Constants.GUILD_FILL_COLORS.get(card_def.faction, _current_guild_accent) \
+		if element == Constants.ElementType.NONE \
+		else Constants.ELEMENT_COLORS.get(element, Color("#947A66"))
 	var style := StyleBoxFlat.new()
 	style.bg_color = element_color.lerp(Color.BLACK, 0.6)
 	style.border_color = _current_guild_accent
@@ -1367,7 +1376,7 @@ func _style_gear_cell(cell: PanelContainer, text_label: RichTextLabel, attack_ic
 		# Left PLAIN for CardTextMarkup to paint. It used to carry a bespoke pale-blue that made a
 		# potion's "+2 HP per turn" a different colour from every other HP figure on the card.
 		lines += "%s\n" % per_turn
-	if element != Constants.ElementType.PHYSICAL:
+	if element != Constants.ElementType.PHYSICAL and element != Constants.ElementType.NONE:
 		var elem_line: String = Constants.ElementType.keys()[element]
 		var gear_proc_pct: int = card_def.proc_chance_for(ability) if (card_def != null and ability != null) else 0
 		if gear_proc_pct > 0:

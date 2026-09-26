@@ -343,8 +343,8 @@ func _test_stance_keywords() -> void:
 		_both("sl_shadow_assassin", &"UNTARGETABLE"), [false, true])
 	_ok("Scraphopper Burrow UNTARGETABLE stance gate",
 		_both("tf_scraphopper", &"UNTARGETABLE"), [false, true])
-	_ok("Rotborn Possum Burrow matches Scraphopper",
-		_both("tf_rotborn_possum", &"UNTARGETABLE"), [false, true])
+	_ok("Rotborn Possum Play Dead grants DEF-stance dodge",
+		_both("tf_rotborn_possum", &"DODGE"), [false, true])
 	var assassin: Object = _make("sl_shadow_assassin")
 	assassin.stance = Constants.Stance.ATTACK
 	_ok("Shadow Assassin keeps 5 ATK-stance DMG", assassin.get_effective_attack(), 5)
@@ -386,6 +386,16 @@ func _test_stance_keywords() -> void:
 	_ok("Trashcat DEF is Scatter", litter_def.defense_ability.ability_name, "Scatter")
 	_ok("Trashcat Scatter resists 50%", litter_def.defense_ability.keyword_value, 50)
 	_ok("Trashcat passive is Multiply", litter_def.passive_ability.ability_name, "Multiply")
+	var mama: Object = _make("tf_mama_trash_cat")
+	mama.stance = Constants.Stance.ATTACK
+	var mama_attack: int = mama.get_effective_attack()
+	var mama_speed: int = mama.get_effective_speed()
+	mama.record_ally_slain("Feral Vengeance", "self", 2)
+	mama.arm_vengeance()
+	_ok("Feral Vengeance grants damage per ally slain", mama.get_effective_attack(), mama_attack + 2)
+	_ok("Feral Vengeance no longer grants speed", mama.get_effective_speed(), mama_speed)
+	mama.clear_vengeance()
+	_ok("Feral Vengeance damage expires after the next turn", mama.get_effective_attack(), mama_attack)
 	for skeleton_id: StringName in [&"sl_skeleton_warrior", &"sl_giant_skeleton"]:
 		var skeleton_def: Object = db.get_card(skeleton_id)
 		_ok("%s passive is Restless Bones" % skeleton_id,
@@ -818,10 +828,208 @@ func _test_trashfighter_weapons_and_return_preview() -> void:
 	wall_target.creature_state = Constants.CreatureState.AWAKE
 	wall_board.get_front_row(true)[0] = wall_target
 	special_resolver.resolve_special(_make("il_special_shield_wall"), null, wall_board, true)
-	_ok("Shield Wall applies one defense buff", wall_target.buffs.size(), 1)
-	if not wall_target.buffs.is_empty():
-		_ok("Shield Wall grants exactly +2 SHD", wall_target.buffs[0].get("amount"), 2)
-		_ok("Shield Wall stores two card turns", wall_target.buffs[0].get("turns_remaining"), 4)
+	_ok("Shield Wall adopts one board aura", wall_target.board_aura_effects.size(), 1)
+	if not wall_target.board_aura_effects.is_empty():
+		_ok("Shield Wall grants exactly +2 SHD",
+			wall_target.board_aura_effects[0].effects[0].get("amount"), 2)
+		_ok("Shield Wall stores two card turns",
+			wall_target.board_aura_effects[0].get("ticks_remaining"), 4)
+	_ok("Shield Wall creates one friendly board aura", wall_board.get_board_auras(true).size(), 1)
+	wall_board.tick_board_auras()
+	wall_board.tick_board_auras()
+	var late_wall_target: Object = _make("il_legion_recruit")
+	late_wall_target.creature_state = Constants.CreatureState.AWAKE
+	var late_wall_defense: int = late_wall_target.current_defense
+	wall_board.place_creature(late_wall_target, Constants.BoardRow.FRONT, 1, true)
+	_ok("late ally inherits Shield Wall", late_wall_target.current_defense, late_wall_defense + 2)
+	_ok("late ally inherits only Shield Wall time left",
+		late_wall_target.board_aura_effects[0].get("ticks_remaining"), 2)
+	wall_board.tick_board_auras()
+	wall_board.tick_board_auras()
+	_ok("late Shield Wall contribution expires with board aura",
+		late_wall_target.current_defense, late_wall_defense)
+	_ok("expired Shield Wall leaves no board record", wall_board.get_board_auras(true).is_empty(), true)
+	var overgrowth_def: Object = db.get_card(&"tf_special_overgrowth")
+	_ok("Overgrowth has no element", overgrowth_def.special_ability.element, Constants.ElementType.NONE)
+	_ok("Overgrowth preview lasts three turns",
+		special_resolver.SPECIAL_PREVIEW[&"tf_special_overgrowth"].get("turns"), 3)
+	var overgrowth_board: Object = load("res://icons_tcg/scripts/tcg_board_state.gd").new()
+	var overgrowth_target: Object = _make("tf_deer_herd")
+	overgrowth_target.creature_state = Constants.CreatureState.AWAKE
+	overgrowth_board.get_front_row(true)[0] = overgrowth_target
+	var overgrowth_attack: int = overgrowth_target.get_effective_attack()
+	var overgrowth_speed: int = overgrowth_target.get_effective_speed()
+	var overgrowth_hp: int = overgrowth_target.current_hp
+	var overgrowth_result: Dictionary = special_resolver.resolve_special(
+		_make("tf_special_overgrowth"), null, overgrowth_board, true)
+	_ok("Overgrowth grants +1 HP", overgrowth_target.current_hp, overgrowth_hp + 1)
+	_ok("Overgrowth normalizes default SPD then adds one", overgrowth_target.current_speed, 2)
+	_ok("Overgrowth grants +1 SPD", overgrowth_target.get_effective_speed(), overgrowth_speed + 1)
+	_ok("Overgrowth does not grant DMG", overgrowth_target.get_effective_attack(), overgrowth_attack)
+	_ok("Overgrowth queues +1 SP", overgrowth_result.get("ally_sp_bonus"), 1)
+	_ok("Overgrowth SP lasts three turns", overgrowth_result.get("ally_sp_bonus_turns"), 3)
+	_ok("Overgrowth adopts one board aura", overgrowth_target.board_aura_effects.size(), 1)
+	if not overgrowth_target.board_aura_effects.is_empty():
+		_ok("Overgrowth stores three card turns",
+			overgrowth_target.board_aura_effects[0].get("ticks_remaining"), 6)
+	for _tick: int in range(6):
+		overgrowth_board.tick_board_auras()
+	_ok("Overgrowth HP expires after three turns", overgrowth_target.current_hp, overgrowth_hp)
+	_ok("Overgrowth SPD expires after three turns", overgrowth_target.get_effective_speed(), overgrowth_speed)
+
+	# Forest Stampede is authored PHYSICAL/MELEE and uses both halves at runtime: Tall Stage reduces
+	# the hit, then the surviving defender is forced out of DEF stance before the attack wave.
+	var stampede_def: Object = db.get_card(&"tf_special_forest_stampede")
+	_ok("Forest Stampede is authored PHYSICAL", stampede_def.special_ability.element,
+		Constants.ElementType.PHYSICAL)
+	_ok("Forest Stampede is authored MELEE", stampede_def.special_ability.attack_type,
+		Constants.AttackType.MELEE)
+	var stampede_board: Object = load("res://icons_tcg/scripts/tcg_board_state.gd").new()
+	var melee_resister: Object = _make_for_side("bc_common_bard", false)
+	melee_resister.creature_state = Constants.CreatureState.AWAKE
+	melee_resister.stance = Constants.Stance.DEFENSE
+	melee_resister.max_hp = 20
+	melee_resister.current_hp = 20
+	melee_resister.current_shield = 0
+	stampede_board.get_front_row(false)[0] = melee_resister
+	var stampede_preview: Array = special_resolver.get_special_preview(
+		stampede_def, null, stampede_board, true)
+	_ok("Forest Stampede preview applies MELEE resist", stampede_preview[0].get("amount"), 2)
+	var stampede_result: Dictionary = special_resolver.resolve_special(
+		_make("tf_special_forest_stampede"), null, stampede_board, true)
+	_ok("Forest Stampede applies MELEE resist at commit", stampede_result.get("total_damage"), 2)
+	_ok("Forest Stampede forces surviving DEF target to ATTACK", melee_resister.stance,
+		Constants.Stance.ATTACK)
+
+	# A Special rolls DODGE per target before damage/stacks/procs. Find a deterministic seed whose
+	# first roll lands inside the global 80% cap, then replay that same roll through the resolver.
+	var dodge_board: Object = load("res://icons_tcg/scripts/tcg_board_state.gd").new()
+	var dodger: Object = _make_for_side("bc_common_bard", false)
+	dodger.creature_state = Constants.CreatureState.AWAKE
+	dodger.stance = Constants.Stance.ATTACK
+	dodger.max_hp = 20
+	dodger.current_hp = 20
+	dodger.current_shield = 0
+	dodger.apply_dodge_buff(0.80, 2, "test", "test")
+	dodge_board.get_front_row(false)[0] = dodger
+	var dodge_seed: int = 0
+	while true:
+		seed(dodge_seed)
+		if randf() < dodger.get_dodge_chance():
+			break
+		dodge_seed += 1
+	seed(dodge_seed)
+	var dodge_result: Dictionary = special_resolver.resolve_special(
+		_make("tf_special_forest_stampede"), null, dodge_board, true)
+	_ok("damaging Special can be dodged", dodge_result.targets_hit[0].result.get("dodged"), true)
+	_ok("dodged Special deals no damage", dodger.current_hp, 20)
+
+	# A SPELL special does not accidentally trigger MELEE resistance, and the committed tracer keeps
+	# the Special ability's authored FIRE element.
+	var spell_board: Object = load("res://icons_tcg/scripts/tcg_board_state.gd").new()
+	var spell_target: Object = _make_for_side("bc_common_bard", false)
+	spell_target.creature_state = Constants.CreatureState.AWAKE
+	spell_target.stance = Constants.Stance.ATTACK
+	spell_target.max_hp = 20
+	spell_target.current_hp = 20
+	spell_target.current_shield = 0
+	spell_board.get_front_row(false)[0] = spell_target
+	var fire_dance_result: Dictionary = special_resolver.resolve_special(
+		_make("bc_special_fire_dance"), null, spell_board, true)
+	_ok("SPELL Special bypasses MELEE-only resist", fire_dance_result.total_damage, 3)
+	_ok("Special result carries authored FIRE element",
+		fire_dance_result.targets_hit[0].result.get("element"), Constants.ElementType.FIRE)
+
+	var fog_def: Object = db.get_card(&"sl_special_fog_of_war")
+	_ok("Fog of War has no element", fog_def.special_ability.element, Constants.ElementType.NONE)
+	var fog_board: Object = load("res://icons_tcg/scripts/tcg_board_state.gd").new()
+	var fog_target: Object = _make("sl_pirate_grunt")
+	fog_target.creature_state = Constants.CreatureState.AWAKE
+	fog_board.get_front_row(true)[0] = fog_target
+	var fog_shield: int = fog_target.current_shield
+	special_resolver.resolve_special(_make("sl_special_fog_of_war"), null, fog_board, true)
+	_ok("Fog of War grants +50% dodge", fog_target.get_dodge_chance(), 0.50)
+	_ok("Fog of War lasts two turns", fog_target.board_aura_effects[0].ticks_remaining, 4)
+	_ok("Fog of War no longer modifies SHD", fog_target.current_shield, fog_shield)
+
+	var noxmist_board: Object = load("res://icons_tcg/scripts/tcg_board_state.gd").new()
+	var noxmist_ally: Object = _make("tf_deer_herd")
+	var noxmist_enemy: Object = _make_for_side("bc_common_bard", false)
+	for body: Object in [noxmist_ally, noxmist_enemy]:
+		body.creature_state = Constants.CreatureState.AWAKE
+	noxmist_enemy.max_hp = 10
+	noxmist_enemy.current_hp = 10
+	noxmist_enemy.stance = Constants.Stance.ATTACK
+	noxmist_board.get_front_row(true)[0] = noxmist_ally
+	noxmist_board.get_front_row(false)[0] = noxmist_enemy
+	special_resolver.resolve_special(_make("tf_special_noxmist"), null, noxmist_board, true)
+	_ok("Noxmist grants allies +30% dodge", noxmist_ally.get_dodge_chance(), 0.30)
+	_ok("Noxmist arms two poison pulses", noxmist_enemy.damage_over_time_effects[0].turns_remaining, 2)
+	_ok("Noxmist deals no immediate damage", noxmist_enemy.current_hp, 10)
+	noxmist_enemy.tick_damage_over_time()
+	noxmist_enemy.tick_damage_over_time()
+	_ok("Noxmist deals exactly 1 poison per turn for two turns", noxmist_enemy.current_hp, 8)
+	_ok("Noxmist expires after two poison pulses", noxmist_enemy.damage_over_time_effects.is_empty(), true)
+	_ok("Noxmist records ally and enemy board auras",
+		noxmist_board.get_board_auras(true).size() + noxmist_board.get_board_auras(false).size(), 2)
+	# End the cast turn. An enemy spawned in the following PLAY phase has missed the first eligible
+	# upkeep and therefore inherits one future poison pulse, not a refreshed two-pulse effect.
+	noxmist_board.tick_board_auras()
+	var late_noxmist_enemy: Object = _make_for_side("il_legion_recruit", false)
+	late_noxmist_enemy.creature_state = Constants.CreatureState.AWAKE
+	noxmist_board.place_creature(late_noxmist_enemy, Constants.BoardRow.FRONT, 1, false)
+	_ok("late enemy inherits Noxmist poison", late_noxmist_enemy.damage_over_time_effects.size(), 1)
+	if not late_noxmist_enemy.damage_over_time_effects.is_empty():
+		_ok("late enemy inherits only future Noxmist pulse",
+			late_noxmist_enemy.damage_over_time_effects[0].get("turns_remaining"), 1)
+	var noxmist_manager: Object = load("res://icons_tcg/scripts/tcg_match_manager.gd").new()
+	noxmist_manager.board_state = noxmist_board
+	_ok("profile lists friendly Noxmist aura", noxmist_manager.get_player_board_aura_effects(true).size(), 1)
+	_ok("profile lists hostile Noxmist aura", noxmist_manager.get_player_board_aura_effects(false).size(), 1)
+	noxmist_manager.free()
+
+	var play_scorer: GDScript = load("res://icons_tcg/scripts/ai/ai_play_scorer.gd")
+	var gear_board: Object = load("res://icons_tcg/scripts/tcg_board_state.gd").new()
+	var gear_icon: Object = _make_for_side("tf_earth_witch_kat", false)
+	var gear_minion: Object = _make_for_side("tf_deer_herd", false)
+	for receiver: Object in [gear_icon, gear_minion]:
+		receiver.creature_state = Constants.CreatureState.AWAKE
+	gear_board.get_back_row(false)[0] = gear_icon
+	gear_board.get_front_row(false)[0] = gear_minion
+	var gear_card: Object = _make_for_side("tf_jagged_armor", false)
+	var gear_actions: Array = play_scorer._score_gear(
+		gear_card, 0, gear_board, Constants.AIPersonalityMode.DEFENSIVE)
+	var icon_gear_score: float = -INF
+	var minion_gear_score: float = -INF
+	for action: Dictionary in gear_actions:
+		if action.target == gear_icon:
+			icon_gear_score = action.score
+		elif action.target == gear_minion:
+			minion_gear_score = action.score
+	_ok("AI prioritizes an Icon for otherwise-equal Gear", icon_gear_score > minion_gear_score, true)
+
+	var ritual: Object = _make_for_side("sl_special_blood_ritual", false)
+	var conflict_plan: Array[Dictionary] = [
+		{"type": "equip", "card": gear_card, "target": gear_minion, "score": 9.0},
+		{"type": "equip", "card": gear_card, "target": gear_icon, "score": 8.0},
+		{"type": "special", "card": ritual, "target": gear_minion, "score": 7.0},
+	]
+	var guarded_plan: Array = play_scorer._avoid_investing_in_planned_sacrifices(conflict_plan)
+	var equips_sacrifice: bool = false
+	var keeps_icon_fallback: bool = false
+	for action: Dictionary in guarded_plan:
+		if action.type == "equip" and action.target == gear_minion:
+			equips_sacrifice = true
+		if action.type == "equip" and action.target == gear_icon:
+			keeps_icon_fallback = true
+	_ok("AI drops Gear aimed at its planned sacrifice", equips_sacrifice, false)
+	_ok("AI keeps a safe Gear fallback target", keeps_icon_fallback, true)
+
+	var stampede_action: Dictionary = play_scorer._score_special(
+		_make_for_side("tf_special_forest_stampede", true), 0, stampede_board,
+		Constants.AIPersonalityMode.CONTROL, 4)
+	_ok("AI will lead with Forest Stampede into a braced defender",
+		not stampede_action.is_empty() and float(stampede_action.score) >= 0.0, true)
 	var cases: Array = [
 		["bc_flaming_knives", Constants.AttackType.RANGED, &"BURN_ON_HIT", "burn"],
 		["sl_poison_knives", Constants.AttackType.RANGED, &"POISON_BLADES", "poison"],

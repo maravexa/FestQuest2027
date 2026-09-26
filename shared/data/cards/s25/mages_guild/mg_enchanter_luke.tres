@@ -7,7 +7,7 @@
 [sub_resource type="Resource" id="Resource_evxdh"]
 script = ExtResource("2_ability")
 ability_name = "Dispel"
-description = "DISPEL 1 enemy: gear destroyed, buffs and overheal reset. Free. 1 hex."
+description = "Reset buffs & destroy 1 gear"
 keyword = &"DISPEL"
 damage_modifier = 4
 attack_type = 2
@@ -17,7 +17,7 @@ elemental_chance = 100
 [sub_resource type="Resource" id="CardAbility_defense"]
 script = ExtResource("2_ability")
 ability_name = "Recharge"
-description = "Recycle graveyard gear to your hand"
+description = "Recycle grave gear to hand"
 keyword = &"RECYCLE"
 shield_modifier = 3
 attack_type = 2

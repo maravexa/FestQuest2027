@@ -73,6 +73,16 @@ const SPEED_GRANT_WEIGHT: float = 0.55
 ## it pays out across whatever is on the board, big hitters and 1-damage chaff alike.
 const SPEED_BUFF_PER_SWING: float = 0.35
 
+## Gear is persistent investment, so an Icon gets the default edge over a Minion when both are
+## legal receivers. Explicit synergies (speed on a much stronger hitter, Scraphunter engines) can
+## still outbid this rather than being flattened into a hard rule.
+const ICON_GEAR_PRIORITY_BONUS: float = 2.5
+
+## Forest Stampede turns each surviving defender's stance bonus off before the following combat
+## wave. Price that setup separately from its three damage so the AI leads with it when defenders
+## are actually braced, including a single high-value defender below the generic AoE hold floor.
+const FOREST_STAMPEDE_DEFENDER_VALUE: float = 1.5
+
 ## Weight on the candidate's threat score when comparing otherwise-equal targets. Deliberately small
 ## against DAMAGE_PER_POINT so a lethal or high-damage hit still outranks "the scariest body".
 const THREAT_TIEBREAK_WEIGHT: float = 0.15
@@ -294,11 +304,35 @@ static func score_play_actions(
 			actions[0] = actions[swap_idx]
 			actions[swap_idx] = temp
 
+	# A plan is scored against one board snapshot. Without a cross-action guard it can choose Gear
+	# for a body and then choose that same body as Blood Ritual fuel later in the plan. Drop only that
+	# self-cancelling investment before fitting the budget, so the wasted play cannot reserve SP.
+	actions = _avoid_investing_in_planned_sacrifices(actions)
 	var fitted: Array[Dictionary] = _fit_to_budget(actions, spawn_points, board_state, side)
 	# Grave Robbing resolves against the LIVE hand and graveyards. Reserve its budget at its scored
 	# priority, but execute it after every other selected play so spawned/equipped cards have vacated
 	# the maximum number of hand slots and replacement gear has reached a graveyard.
 	return _move_grave_robbing_last(fitted)
+
+
+static func _avoid_investing_in_planned_sacrifices(actions: Array[Dictionary]) -> Array[Dictionary]:
+	var sacrificed: Array[TCGCardInstance] = []
+	for action: Dictionary in actions:
+		var card: TCGCardInstance = action.get("card") as TCGCardInstance
+		if String(action.get("type", "")) == "special" and card != null \
+				and card.definition != null and _is_sacrifice_special(card.definition):
+			var target: TCGCardInstance = action.get("target") as TCGCardInstance
+			if target != null:
+				sacrificed.append(target)
+	if sacrificed.is_empty():
+		return actions
+	var kept: Array[Dictionary] = []
+	for action: Dictionary in actions:
+		if String(action.get("type", "")) == "equip" \
+				and sacrificed.has(action.get("target") as TCGCardInstance):
+			continue
+		kept.append(action)
+	return kept
 
 static func _move_grave_robbing_last(actions: Array[Dictionary]) -> Array[Dictionary]:
 	var ordinary: Array[Dictionary] = []
@@ -456,6 +490,8 @@ static func _score_gear(
 		# Awake creatures benefit more from gear
 		if creature.creature_state == Constants.CreatureState.AWAKE:
 			score += 2.0
+		if creature.definition.card_class == Constants.CardClass.ICON:
+			score += ICON_GEAR_PRIORITY_BONUS
 
 		# SPEED grants are the one gear category whose value depends almost entirely on WHO wears it:
 		# +1 SPD on a 4-damage poison-stacking Icon is a whole extra swing plus a whole extra pip,
@@ -730,6 +766,14 @@ static func _score_special(
 		if board_bonus <= NO_TARGET_PENALTY:
 			return {}  # Affects nothing on this board — unplayable, not merely unattractive.
 		score += board_bonus
+
+	if card.definition.id == &"tf_special_forest_stampede":
+		var braced_enemies: int = 0
+		for enemy: TCGCardInstance in board_state.get_all_creatures(enemy_side):
+			if enemy != null and enemy.is_alive() and enemy.can_be_targeted_by(own_side) \
+					and enemy.stance == Constants.Stance.DEFENSE:
+				braced_enemies += 1
+		score += float(braced_enemies) * FOREST_STAMPEDE_DEFENDER_VALUE
 
 	# Board-clearing sweepers are the momentum answer, not a damage filler — hold them until the
 	# board is actually getting away from this side. Applied to every whole-enemy-side special

@@ -29,6 +29,7 @@ script = ExtResource("2_ability")
 ability_name = "Undead Bane"
 description = "+50% DMG to UNDEAD"
 keyword = &"UNDEAD_BANE"
+keyword_value = 50
 
 [resource]
 script = ExtResource("1_carddef")
@@ -36,6 +37,7 @@ id = &"il_vampire_hunter"
 card_name = "Vampire Hunter"
 subclass = "Slayer"
 hp = 3
+defense = 0
 keywords = Array[StringName]([&"RESIST_UNDEAD", &"UNDEAD_BANE"])
 attack_ability = SubResource("Resource_d4tob")
 defense_ability = SubResource("CardAbility_2")

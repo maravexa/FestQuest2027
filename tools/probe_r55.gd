@@ -273,16 +273,16 @@ func _probe_turn_undead_and_fog() -> void:
 	var defense_before: int = ally.get_effective_shield()
 	var fog: Variant = _mk(&"sl_special_fog_of_war", true)
 	_resolver.resolve_special(fog, null, mm.board_state, true)
-	_ck("Fog of War grants every ally +2 SHD",
-		ally.get_effective_shield() == defense_before + 2,
+	_ck("Fog of War no longer modifies SHD",
+		ally.get_effective_shield() == defense_before,
 		"got %+d" % (ally.get_effective_shield() - defense_before))
 	var fog_preview: Dictionary = _resolver.SPECIAL_PREVIEW.get(&"sl_special_fog_of_war", {})
-	var preview_shield: int = 0
+	var preview_dodge: int = 0
 	for buff: Dictionary in fog_preview.get("buffs", []):
-		if String(buff.get("stat", "")) == "defense":
-			preview_shield = int(buff.get("amount", 0))
-	_ck("Fog of War preview reports +2 SHD for 2 turns",
-		preview_shield == 2 and int(fog_preview.get("turns", 0)) == 2)
+		if String(buff.get("stat", "")) == "dodge":
+			preview_dodge = int(buff.get("amount", 0))
+	_ck("Fog of War preview reports +50% DODGE for 2 turns",
+		preview_dodge == 50 and int(fog_preview.get("turns", 0)) == 2)
 	mm.free()
 
 func _probe_grave_robbing() -> void:
@@ -486,8 +486,9 @@ func _probe_gourmet_special_tune() -> void:
 
 	_resolver.resolve_special(_mk(&"gg_special_liquid_courage", true), null, mm.board_state, true)
 	_ck("Liquid Courage grants 50% all-damage resist for 2 turns",
-		is_equal_approx(royal_target.damage_resist_buff_pct, 0.5)
-		and royal_target.damage_resist_buff_turns == 4)
+		is_equal_approx(royal_target.get_damage_resist_pct(), 0.5)
+		and royal_target.board_aura_effects.size() == 2
+		and royal_target.board_aura_effects[-1].ticks_remaining == 4)
 	mm.free()
 
 	# Kitchen Fire is the ODD two-damage sweep with two guaranteed burn pips.

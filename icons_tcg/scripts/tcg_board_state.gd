@@ -55,6 +55,12 @@ var turn_spawn_cost_reduction_scopes: Dictionary = {true: [], false: []}
 ## Human-readable source rows captured beside the numeric snapshot for the identity popup/LAN view.
 var turn_spawn_cost_reduction_effects: Dictionary = {true: [], false: []}
 
+## Timed Special effects owned by a SIDE rather than by the creatures present when the card was
+## cast. Entries are stored under the side they affect and use doubled game-turns, matching ordinary
+## temporary buffs. `place_creature()` is the universal inheritance seam.
+var board_auras: Dictionary = {true: [], false: []}
+var _next_board_aura_id: int = 1
+
 ## The match-aware price of a card for `side`, floored at zero. Static deck metrics intentionally
 ## continue to use the printed price; all live-play consumers use this one turn snapshot.
 func spawn_cost_for(card: TCGCardInstance, side: bool) -> int:
@@ -309,6 +315,7 @@ func place_creature(card: TCGCardInstance, row: Constants.BoardRow, slot: int, i
 		push_warning("TCGBoardState.place_creature: slot %d already occupied" % slot)
 		return false
 	slots[slot] = card
+	_sync_board_auras(card, is_player)
 	invalidate_creature_cache()
 	return true
 
@@ -318,8 +325,107 @@ func remove_from_board(card: TCGCardInstance) -> void:
 		for i: int in range(row.size()):
 			if row[i] == card:
 				row[i] = null
+				card.clear_board_auras()
 				invalidate_creature_cache()
 				return
+
+## Registers a side-wide timed Special. When `apply_existing` is true, existing occupants adopt the
+## resolver's immediate payload into this board-owned record without applying its numbers twice;
+## every later placement receives the exact time left.
+func add_board_aura(
+	affected_side: bool,
+	casting_side: bool,
+	source_name: String,
+	effects: Array,
+	turns: int,
+	filter: String = "all",
+	apply_existing: bool = false
+) -> Dictionary:
+	if turns <= 0 or effects.is_empty():
+		return {}
+	var aura: Dictionary = {
+		"id": "board_aura_%d" % _next_board_aura_id,
+		"source": source_name,
+		"source_kind": EffectSource.SPECIAL,
+		"affected_side": affected_side,
+		"casting_side": casting_side,
+		"effects": effects.duplicate(true),
+		"ticks_remaining": turns * 2,
+		"filter": filter,
+	}
+	_next_board_aura_id += 1
+	(board_auras[affected_side] as Array).append(aura)
+	if apply_existing:
+		for creature: TCGCardInstance in get_all_creatures(affected_side):
+			if creature.is_alive() and _matches_board_aura_filter(creature, filter) \
+					and creature.is_targetable_by(casting_side):
+				creature.adopt_board_aura(aura)
+	return aura
+
+## One END-phase tick for every board aura. Expiry removes its contribution from every body still
+## on that side; bodies already removed were cleaned by remove_from_board().
+func tick_board_auras() -> void:
+	for side: bool in [true, false]:
+		var auras: Array = board_auras[side]
+		for i: int in range(auras.size() - 1, -1, -1):
+			var aura: Dictionary = auras[i]
+			aura["ticks_remaining"] = int(aura.get("ticks_remaining", 0)) - 1
+			if int(aura["ticks_remaining"]) <= 0:
+				for creature: TCGCardInstance in get_all_creatures(side):
+					creature.remove_board_aura(str(aura.get("id", "")))
+				auras.remove_at(i)
+			else:
+				auras[i] = aura
+				for creature: TCGCardInstance in get_all_creatures(side):
+					creature.set_board_aura_ticks(
+						str(aura.get("id", "")), int(aura.get("ticks_remaining", 0)))
+
+func get_board_auras(side: bool) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for raw: Variant in board_auras.get(side, []):
+		out.append((raw as Dictionary).duplicate(true))
+	return out
+
+func _sync_board_auras(card: TCGCardInstance, side: bool) -> void:
+	card.clear_board_auras()
+	for raw: Variant in board_auras.get(side, []):
+		_apply_board_aura_to(card, raw as Dictionary)
+
+func _apply_board_aura_to(card: TCGCardInstance, aura: Dictionary) -> void:
+	if card == null or not card.is_alive() or not _matches_board_aura_filter(card, str(aura.get("filter", "all"))):
+		return
+	# Whole-side Specials retain their ordinary targeting contract when a body arrives later.
+	if not card.is_targetable_by(bool(aura.get("casting_side", true))):
+		return
+	var persistent_effects: Array = []
+	for raw: Variant in aura.get("effects", []):
+		var effect: Dictionary = raw as Dictionary
+		if str(effect.get("stat", "")) == "damage_over_time":
+			# DOT counters tick only at owner upkeep. Floor is intentional: after this side has already
+			# taken one upkeep, a creature spawned during that turn inherits only the future pulse(s).
+			var pulses: int = floori(float(aura.get("ticks_remaining", 0)) / 2.0)
+			if pulses > 0 and (card.get_dodge_chance() <= 0.0 or randf() >= card.get_dodge_chance()):
+				card.apply_damage_over_time(
+					int(effect.get("element", Constants.ElementType.POISON)),
+					int(effect.get("amount", 0)), pulses, str(aura.get("source", "")),
+					EffectSource.SPECIAL,
+					int(effect.get("attack_type", Constants.AttackType.SPELL)))
+		else:
+			persistent_effects.append(effect.duplicate(true))
+	if not persistent_effects.is_empty():
+		var creature_aura: Dictionary = aura.duplicate(true)
+		creature_aura["effects"] = persistent_effects
+		card.apply_board_aura(creature_aura)
+
+static func _matches_board_aura_filter(card: TCGCardInstance, filter: String) -> bool:
+	match filter:
+		"spell_attackers":
+			return card.definition != null and card.definition.attack_ability != null \
+				and card.definition.attack_ability.attack_type == Constants.AttackType.SPELL
+		"shadow_or_undead":
+			return card.definition != null \
+				and (card.definition.faction == Constants.GuildFaction.SHADOW_LEGION or card.is_undead())
+	return true
 
 ## Removes from board and adds to the card's owner's graveyard.
 func move_to_graveyard(card: TCGCardInstance) -> void:

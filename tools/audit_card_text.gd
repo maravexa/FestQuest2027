@@ -266,15 +266,16 @@ func _check_stat(def: CardDefinition, slot: String, ab: CardAbility, upper: Stri
 		_flag(def, slot, "STAT_MISMATCH",
 			"text claims %+d %s but the field is %+d" % [claimed, token, actual])
 
-## The flat payout AuraCalculator hard-codes for each broadcast/self keyword, as {stat: amount}.
-## These numbers live in code, not on the ability, so a card that prints a different one is simply
-## wrong — this is what caught COMPANION being raised to +3 without the S26 cards being reprinted.
+## Flat aura payouts whose descriptions can be checked against their authored keyword_value.
+## The fallback comes from the registry, matching AuraCalculator and the Card Editor.
 const KEYWORD_CONSTANTS: Dictionary = {
-	&"COMPANION":   {"stat": "DMG", "amount": 3},
-	&"VALOR":       {"stat": "DMG", "amount": 1},
-	&"INSPIRE":     {"stat": "SHD", "amount": 1},
-	# Mirrors AuraCalculator.FERAL_GUARDIAN_SHIELD — keep the two in step.
-	&"FERAL_GUARDIAN": {"stat": "SHD", "amount": 2},
+	&"COMPANION":        {"stat": "DMG"},
+	&"VALOR":            {"stat": "DMG"},
+	&"INSPIRE":          {"stat": "SHD"},
+	&"FORMATION":        {"stat": "SHD"},
+	&"ATTACK_PER_CASTER": {"stat": "DMG"},
+	&"ATTACK_PER_MAGE":  {"stat": "DMG"},
+	&"FERAL_GUARDIAN":   {"stat": "SHD"},
 }
 
 ## A number the text puts against a keyword whose payout the ENGINE fixes, vs that fixed value.
@@ -290,10 +291,15 @@ func _check_keyword_constant(def: CardDefinition, slot: String, ab: CardAbility,
 	if m == null:
 		return
 	var claimed: int = int(m.get_string(1))
-	var actual: int = int(spec["amount"])
+	var registry_entry: Dictionary = {}
+	for entry: Dictionary in _registry:
+		if entry.get("id", &"") == ab.keyword:
+			registry_entry = entry
+			break
+	var actual: int = ab.get_keyword_count(int(registry_entry.get("default", 0)))
 	if claimed != actual:
 		_flag(def, slot, "KEYWORD_CONSTANT",
-			"text says %s grants +%d %s but AuraCalculator hard-codes +%d" % [
+			"text says %s grants +%d %s but keyword_value resolves to +%d" % [
 				ab.keyword, claimed, stat, actual])
 
 ## Intrinsic Living-type rules the engine applies to EVERY card of that type, which no card text

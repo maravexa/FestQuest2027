@@ -357,6 +357,8 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 		snapshot["paid_draw_cost"] = mm.current_paid_draw_cost()
 		snapshot["you_economy_effects"] = mm.get_player_economy_effects(true)
 		snapshot["their_economy_effects"] = mm.get_player_economy_effects(false)
+		snapshot["you_board_aura_effects"] = mm.get_player_board_aura_effects(true)
+		snapshot["their_board_aura_effects"] = mm.get_player_board_aura_effects(false)
 		snapshot["you"] = bs.build_side_view(true, true, idp)
 		snapshot["them"] = bs.build_side_view(false, false, idp)
 	elif seat == 0:
@@ -370,6 +372,8 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 		snapshot["paid_draw_cost"] = mm.current_paid_draw_cost()
 		snapshot["you_economy_effects"] = mm.get_player_economy_effects(false)
 		snapshot["their_economy_effects"] = mm.get_player_economy_effects(true)
+		snapshot["you_board_aura_effects"] = mm.get_player_board_aura_effects(false)
+		snapshot["their_board_aura_effects"] = mm.get_player_board_aura_effects(true)
 		snapshot["you"] = bs.build_side_view(false, true, idp)
 		snapshot["them"] = bs.build_side_view(true, false, idp)
 	else:
@@ -379,6 +383,8 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 		snapshot["active_is_player"] = mm.is_player_turn
 		snapshot["you_economy_effects"] = mm.get_player_economy_effects(true)
 		snapshot["their_economy_effects"] = mm.get_player_economy_effects(false)
+		snapshot["you_board_aura_effects"] = mm.get_player_board_aura_effects(true)
+		snapshot["their_board_aura_effects"] = mm.get_player_board_aura_effects(false)
 		snapshot["you"] = bs.build_side_view(true, false, idp)
 		snapshot["them"] = bs.build_side_view(false, false, idp)
 

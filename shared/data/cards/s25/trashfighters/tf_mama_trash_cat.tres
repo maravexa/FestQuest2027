@@ -17,16 +17,17 @@ speed_modifier = 1
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Scavenger"
-description = "Spend a turn to recycle graveyard gear"
-keyword = &"RECYCLE"
+ability_name = "Night Mist"
+keyword = &"RESIST_RANGED"
 shield_modifier = 2
+keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Feral Vengeance"
 description = "+1 SPD next turn per ally slain"
 keyword = &"FERAL_VENGEANCE"
+keyword_value = 1
 
 [resource]
 script = ExtResource("1_carddef")
@@ -38,7 +39,7 @@ faction = 2
 hp = 4
 attack = 2
 defense = 0
-keywords = Array[StringName]([&"RECYCLE", &"FERAL_VENGEANCE"])
+keywords = Array[StringName]([&"RESIST_RANGED", &"FERAL_VENGEANCE"])
 attack_ability = SubResource("Resource_l01dl")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

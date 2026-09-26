@@ -12,20 +12,21 @@ keyword = &"LIFESTEAL"
 damage_modifier = 4
 element = 7
 elemental_chance = 50
+keyword_value = 1
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Night Mist"
-description = "30% chance to DODGE"
-keyword = &"DODGE"
+keyword = &"RESIST_RANGED"
 shield_modifier = 2
-keyword_value = 30
+keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Companion"
 description = "+3 DMG with Beast Tamer Sky"
 keyword = &"COMPANION"
+keyword_value = 3
 
 [resource]
 script = ExtResource("1_carddef")
@@ -37,7 +38,7 @@ subclass = "Beast"
 faction = 5
 hp = 7
 attack = 2
-keywords = Array[StringName]([&"LIFESTEAL", &"DODGE", &"COMPANION"])
+keywords = Array[StringName]([&"LIFESTEAL", &"RESIST_RANGED", &"COMPANION"])
 companion_partner_ids = Array[StringName]([&"sl_beast_tamer_sky"])
 attack_ability = SubResource("Resource_akmqa")
 defense_ability = SubResource("CardAbility_2")
