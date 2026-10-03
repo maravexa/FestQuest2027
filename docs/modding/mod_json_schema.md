@@ -121,8 +121,11 @@ Card art: drop a PNG/JPG in the pack's `art/` folder named `<id>.png` (see `art/
 | `damage_modifier` / `shield_modifier` / `speed_modifier` / `health_modifier` | int | `0` | Stat modifiers. |
 | `attack_type` | String | `"MELEE"` | `MELEE` / `RANGED` / `SPELL`. |
 | `element` | String | `"PHYSICAL"` | `FIRE` `STORM` `FROST` `POISON` `MAGIC` `PHYSICAL` `HEAL` `SANGUINE` `HEX` `SHRED` (`SPELL` aliases `MAGIC`). |
-| `elemental_chance` | int | `0` | Proc chance. |
-| `stack_count` | int | `1` | |
+| `elemental_chance` | int | `0` | Cumulative percentage: each 100 guarantees one pip application; the remainder rolls an extra. |
+| `use_proc_standard` | bool | `true` | Use creature class/rarity chance (50/100/150%); false uses authored chance. Gear always uses authored chance. |
+| `elemental_stack_immunity` | bool | `false` | Blocks new elemental stacks from all sources; does not negate direct damage or clear existing stacks. |
+| `elemental_chance_bonus` | int | `0` | Weapon bonus added to the wielder's elemental chance in attack stance; elemental surge specials grant matching-element chance for the rest of the turn. |
+| `stack_count` | int | `1` | Pips per application; editable independently of keyword. |
 | `projectile_shape` | String or int | `0`/`AUTO` | `AUTO` `BALL` `BOLT` `CONE` `BEAM` `BURST` `NONE`, or a raw int 0–6. Cosmetic. |
 | `vfx_scale` | float | `1.0` | |
 | `keyword_value` | int | `-1` | Standardized 0–100 keyword param; `-1` = unset (engine uses legacy floats). |

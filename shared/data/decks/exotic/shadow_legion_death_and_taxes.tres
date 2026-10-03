@@ -4,5 +4,5 @@
 
 [resource]
 script = ExtResource("1_deckdef")
-deck_name = "EXOTIC - Squatch's Bonehunters"
+deck_name = "Squatch's Bonehunters"
 card_ids = Array[StringName]([&"sl_mushroom_spirit_taylor", &"sl_bonehunter_squatch", &"sl_beast_tamer_sky", &"sl_rotborn_amulet", &"sl_bone_shield", &"sl_pirate_cutlass", &"sl_pirate_cutlass", &"sl_health_poison", &"sl_special_blight_spores", &"sl_special_blight_spores", &"sl_special_blight_spores", &"sl_special_necromancy", &"sl_special_grave_robbing", &"sl_special_blood_ritual", &"sl_special_assassinate", &"sl_special_eclipse", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_giant_skeleton", &"sl_giant_skeleton", &"sl_giant_skeleton", &"sl_giant_skeleton", &"sl_giant_skeleton", &"sl_giant_skeleton", &"sl_giant_skeleton", &"sl_giant_skeleton", &"sl_giant_skeleton", &"sl_giant_skeleton", &"sl_luna_bloodhound", &"sl_bandit_chris", &"sl_shadow_cloak", &"sl_ring_of_shadows"])

@@ -40,6 +40,7 @@ subclass = "Acrobat"
 faction = 3
 hp = 7
 attack = 2
+defense = 2
 keywords = Array[StringName]([&"STUN", &"PARRY", &"AUTO_BRACE"])
 attack_ability = SubResource("Resource_62nq4")
 defense_ability = SubResource("CardAbility_2")

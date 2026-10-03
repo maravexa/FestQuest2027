@@ -13,17 +13,22 @@ zoom = 1.1
 [sub_resource type="Resource" id="Resource_im07h"]
 script = ExtResource("2_ability")
 ability_name = "Cursed Sub"
+description = "Deals SPLASH damage"
+keyword = &"SPLASH"
 damage_modifier = 4
 attack_type = 2
 element = 8
-elemental_chance = 100
+elemental_chance = 150
+keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Magic Mist"
+keyword = &"DODGE"
 shield_modifier = 3
 attack_type = 2
 element = 4
+keyword_value = 30
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -42,7 +47,7 @@ subclass = "DJ"
 faction = 3
 hp = 7
 attack = 2
-keywords = Array[StringName]([&"RESIST_MELEE"])
+keywords = Array[StringName]([&"SPLASH", &"DODGE", &"RESIST_MELEE"])
 attack_ability = SubResource("Resource_im07h")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

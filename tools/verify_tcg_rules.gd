@@ -7,7 +7,7 @@
 ##
 ##   1. SPAWN COSTS — support is flat at one point except Common Gear (the potion tier), which is
 ##      free. Asserted against the real CardDatabase, class by class and rarity by rarity.
-##   2. STANCE-AWARE KEYWORDS — the contract in docs/ICONS_AND_MINIONS.md -> "Stance decides when a
+##   2. STANCE-AWARE KEYWORDS — the contract in docs/games/icons-tcg/turns-and-combat.md -> "Stance decides when a
 ##      keyword is live": the ability slot a keyword is printed on decides when it is live, a slot
 ##      assignment beats the top-level index array, passives are always on, and equipped GEAR is
 ##      never stance-gated. This is the invariant that broke and let Mages splash in DEFENSE stance.
@@ -76,31 +76,82 @@ func _test_match_rules() -> void:
 		"max_hand_size": 4,
 		"opening_hand_size": 99,
 		"deckout_damage": 17,
+		"max_turns": 2,
 		"spawn_points_per_turn": 6,
 		"cards_per_paid_draw": 3,
 		"paid_draw_sp_cost": 2,
 	})
 	_ok("custom refill draw uses available hand space", custom.draw_count(1), 3)
 	_ok("opening hand validates against hand limit", custom.opening_hand_size, 4)
-	_ok("rules dictionary round-trips deck-out", rules_script.from_dict(custom.to_dict()).deckout_damage, 17)
+	_ok("legacy deck-out override normalizes to fixed five", custom.deckout_damage, 5)
+	_ok("legacy turn limit normalizes to unlimited", custom.max_turns, 0)
+	_ok("legacy public turn-cap constant denotes unlimited", Constants.TCG_MAX_TURNS, 0)
+	_ok("rules dictionary round-trips fixed fatigue", rules_script.from_dict(custom.to_dict()).deckout_damage, 5)
+	_ok("rules dictionary round-trips unlimited turns", rules_script.from_dict(custom.to_dict()).max_turns, 0)
+	custom.deckout_damage = 99
+	custom.max_turns = 1
+	_ok("direct property writes cannot change fatigue", custom.deckout_damage, 5)
+	_ok("direct property writes cannot impose a turn limit", custom.max_turns, 0)
 	_ok("rules dictionary round-trips paid draw count", rules_script.from_dict(custom.to_dict()).cards_per_paid_draw, 3)
 	_ok("rules dictionary round-trips paid draw price", rules_script.from_dict(custom.to_dict()).paid_draw_sp_cost, 2)
+	var legacy_path: String = "user://legacy_match_rules_fixture.tres"
+	var legacy_file := FileAccess.open(legacy_path, FileAccess.WRITE)
+	legacy_file.store_string('[gd_resource type="Resource" script_class="TCGMatchRules" load_steps=2 format=3]\n\n[ext_resource type="Script" path="res://shared/types/tcg_match_rules.gd" id="1"]\n\n[resource]\nscript = ExtResource("1")\ndeckout_damage = 17\nmax_turns = 2\n')
+	legacy_file.close()
+	var legacy_rules: Resource = ResourceLoader.load(legacy_path, "", ResourceLoader.CACHE_MODE_IGNORE)
+	_ok("legacy resource file loads with fixed fatigue", legacy_rules.deckout_damage, 5)
+	_ok("legacy resource file cannot restore a turn limit", legacy_rules.max_turns, 0)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(legacy_path))
 
 	var board: Object = load("res://icons_tcg/scripts/tcg_board_state.gd").new()
+	var mulligan_script: GDScript = load("res://icons_tcg/scripts/ai/ai_mulligan.gd")
+	for tier: int in range(1, 5):
+		_ok("tier %d mulligan accepts an empty opening hand" % tier,
+			mulligan_script.evaluate_hand(board.player_hand, 0, tier).is_empty(), true)
+	board.player_hand.append(_make("tf_scraphopper"))
+	for tier: int in range(1, 5):
+		_ok("tier %d mulligan keeps the only opening card" % tier,
+			mulligan_script.evaluate_hand(board.player_hand, 0, tier), [0])
+	board.player_hand.clear()
 	board.max_hand_size = custom.max_hand_size
 	board.deckout_damage = custom.deckout_damage
+	var opening_hp: int = board.player_hp
+	var empty_opening: Dictionary = board.draw_cards(true, 7, false)
+	_ok("empty opening deal is exempt from fatigue", empty_opening.deckout_damage_taken, 0)
+	_ok("empty opening deal preserves player HP", board.player_hp, opening_hp)
 	for card_id: String in ["tf_scraphopper", "tf_deer_herd", "tf_rotborn_possum", "tf_armored_wolf", "tf_wild_beast_crispy"]:
 		board.player_deck.append(_make(card_id))
 	var draw_result: Dictionary = board.draw_cards(true, 5, false)
 	_ok("board enforces custom hand limit", draw_result.cards_drawn.size(), 4)
-	board.player_deck.clear()
-	var hp_before: int = board.player_hp
+	_ok("opening deal suppresses fatigue", draw_result.deckout_damage_taken, 0)
 	var deckout: Dictionary = board.draw_cards(true, 1)
-	_ok("full custom hand does not falsely deck out", deckout.deckout_damage_taken, 0)
+	_ok("nonempty deck with a full hand skips draw without fatigue", deckout.deckout_damage_taken, 0)
+	_ok("skipped full-hand draw leaves the last card in deck", board.player_deck.size(), 1)
+	board.player_deck.clear()
+	board.player_hp = 20
+	board.player_shield = 17
+	deckout = board.draw_cards(true, 0)
+	_ok("an explicit zero-card request is not a draw attempt", deckout.deckout_damage_taken, 0)
+	deckout = board.draw_cards(true, 1)
+	_ok("empty deck causes fatigue even with a full hand", deckout.deckout_damage_taken, 5)
+	_ok("fatigue subtracts player HP directly", board.player_hp, 15)
+	_ok("fatigue leaves identity shield intact", board.player_shield, 17)
 	board.player_hand.clear()
 	deckout = board.draw_cards(true, 1)
-	_ok("board applies custom deck-out damage", deckout.deckout_damage_taken, 17)
-	_ok("custom deck-out reaches identity HP", board.player_hp, hp_before - 17)
+	_ok("subsequent failed draw repeats fixed fatigue", deckout.deckout_damage_taken, 5)
+	_ok("repeated fatigue reaches identity HP", board.player_hp, 10)
+	board.opponent_hp = 20
+	board.opponent_shield = 23
+	board.opponent_deck.append(_make("tf_scraphopper"))
+	deckout = board.draw_cards(false, 3)
+	_ok("partial multi-draw takes the available card", deckout.cards_drawn.size(), 1)
+	_ok("partial multi-draw charges fatigue once, not per missing card", deckout.deckout_damage_taken, 5)
+	_ok("seat two fatigue bypasses shield", board.opponent_hp, 15)
+	_ok("seat two shield survives fatigue", board.opponent_shield, 23)
+	board.opponent_deck.append(_make("tf_scraphopper"))
+	deckout = board.draw_cards(false, 1)
+	_ok("successfully drawing the final card does not cause fatigue", deckout.deckout_damage_taken, 0)
+	_ok("final successful draw preserves player HP", board.opponent_hp, 15)
 
 	var paid_rules: Resource = rules_script.from_dict({
 		"cards_per_paid_draw": 1,
@@ -128,6 +179,7 @@ func _test_match_rules() -> void:
 	_ok("third paid draw price rises to three", paid_manager.current_paid_draw_cost(), 3)
 	_ok("third paid draw succeeds", paid_manager.request_purchase_draw(), true)
 	_ok("progressive paid draws spend 1+2+3 SP", paid_manager.active_spawn_points, 0)
+	paid_manager.free()
 
 	var shielded: Object = _make("il_royal_guard")
 	shielded.stance = Constants.Stance.DEFENSE
@@ -201,6 +253,7 @@ func _test_julia_cost_aura() -> void:
 	_ok("switching to ATK mid-turn keeps the earned discount", board.spawn_cost_for(gear, true), 0)
 	board.turn_spawn_cost_reductions[true] = manager._turn_start_cost_reductions(true)
 	_ok("next turn beginning in ATK restores normal Gear price", board.spawn_cost_for(gear, true), 1)
+	manager.free()
 
 
 func _test_recruit_cost_auras() -> void:
@@ -258,6 +311,7 @@ func _test_recruit_cost_auras() -> void:
 		board.spawn_cost_for(imperial_minion, true), imperial_minion.get_spawn_cost())
 	_ok("next turn in ATK restores the Skeleton Minion price",
 		board.spawn_cost_for(skeleton, true), skeleton.get_spawn_cost())
+	manager.free()
 
 # --- 2. Stance-aware keywords ------------------------------------------------
 
@@ -292,7 +346,7 @@ func _test_stance_keywords() -> void:
 		_both("sl_bonehunter_squatch", &"RECRUIT_SKELETON"), [false, true])
 	# VALOR on an attack ability (minstrels) vs on a passive (S26 blacksmith).
 	_ok("bc_minstrel_austin VALOR", _both("bc_minstrel_austin", &"VALOR"), [true, false])
-	_ok("s26_ra_blacksmith_rio VALOR", _both("s26_ra_blacksmith_rio", &"VALOR"), [true, true])
+	_ok("s26_ra_blacksmith_rio uses RECYCLE and gear cost reduction", _both("s26_ra_blacksmith_rio", &"RECYCLE"), [false, true])
 	# PARRY on a defense ability + top-level index -> DEFENSE only.
 	_ok("il_royal_guard PARRY", _both("il_royal_guard", &"PARRY"), [false, true])
 	# The Royal General / Royal Captain slot swap: PARRY moved to the PASSIVE slot (always on),
@@ -371,8 +425,8 @@ func _test_stance_keywords() -> void:
 		_both("tf_slippin_cyd", &"MOMENTUM"), [true, true])
 	_ok("Trashcat Multiply passive",
 		_both("tf_trashcat_litter", &"OVERHEAL_PER_TURN"), [true, true])
-	_ok("Trashcat Scatter stance gate",
-		_both("tf_trashcat_litter", &"RESIST_ALL"), [false, true])
+	_ok("Trashcat Scatter is DEF-stance only",
+		_both("tf_trashcat_litter", &"RESIST_RANGED"), [false, true])
 	var db: Node = root.get_node("CardDatabase")
 	for slider_id: StringName in [&"tf_slippin_cyd", &"tf_sliding_christian"]:
 		var slider_def: Object = db.get_card(slider_id)
@@ -384,18 +438,20 @@ func _test_stance_keywords() -> void:
 			slider_def.passive_ability.keyword, &"MOMENTUM")
 	var litter_def: Object = db.get_card(&"tf_trashcat_litter")
 	_ok("Trashcat DEF is Scatter", litter_def.defense_ability.ability_name, "Scatter")
-	_ok("Trashcat Scatter resists 50%", litter_def.defense_ability.keyword_value, 50)
+	_ok("Trashcat Scatter resists 33%", litter_def.defense_ability.keyword_value, 33)
+	_ok("Trashcat Scatter resists ranged only", litter_def.defense_ability.keyword, &"RESIST_RANGED")
 	_ok("Trashcat passive is Multiply", litter_def.passive_ability.ability_name, "Multiply")
 	var mama: Object = _make("tf_mama_trash_cat")
 	mama.stance = Constants.Stance.ATTACK
 	var mama_attack: int = mama.get_effective_attack()
 	var mama_speed: int = mama.get_effective_speed()
 	mama.record_ally_slain("Feral Vengeance", "self", 2)
-	mama.arm_vengeance()
-	_ok("Feral Vengeance grants damage per ally slain", mama.get_effective_attack(), mama_attack + 2)
-	_ok("Feral Vengeance no longer grants speed", mama.get_effective_speed(), mama_speed)
-	mama.clear_vengeance()
-	_ok("Feral Vengeance damage expires after the next turn", mama.get_effective_attack(), mama_attack)
+	_ok("Feral Vengeance leaves damage unchanged", mama.get_effective_attack(), mama_attack)
+	_ok("Feral Vengeance grants speed per ally slain", mama.get_effective_speed(), mama_speed + 2)
+	mama.prepare_for_combat()
+	mama.tick_buffs()
+	mama.tick_buffs()
+	_ok("Feral Vengeance speed expires after one turn", mama.get_effective_speed(), mama_speed)
 	for skeleton_id: StringName in [&"sl_skeleton_warrior", &"sl_giant_skeleton"]:
 		var skeleton_def: Object = db.get_card(skeleton_id)
 		_ok("%s passive is Restless Bones" % skeleton_id,
@@ -413,9 +469,9 @@ func _test_stance_keywords() -> void:
 	_ok("Giant Skeleton no longer carries OVERSHIELD_ON_DEATH",
 		_both("sl_giant_skeleton", &"OVERSHIELD_ON_DEATH"), [false, false])
 	var giant_def: Object = db.get_card(&"sl_giant_skeleton")
-	_ok("Giant Skeleton DEF is Cannabilize", giant_def.defense_ability.ability_name, "Cannabilize")
-	_ok("Giant Skeleton Cannabilize is DEF-only",
-		_both("sl_giant_skeleton", &"CANNIBALIZE"), [false, true])
+	_ok("Giant Skeleton DEF is Boney Frame", giant_def.defense_ability.ability_name, "Boney Frame")
+	_ok("Giant Skeleton Boney Frame resists ranged damage",
+		_both("sl_giant_skeleton", &"RESIST_RANGED"), [false, true])
 	_ok("Giant Skeleton no longer carries RESIST",
 		_both("sl_giant_skeleton", &"RESIST"), [false, false])
 	_ok("Bonehunter Squatch remains the Bonehunter passive carrier",
@@ -902,7 +958,7 @@ func _test_trashfighter_weapons_and_return_preview() -> void:
 		Constants.Stance.ATTACK)
 
 	# A Special rolls DODGE per target before damage/stacks/procs. Find a deterministic seed whose
-	# first roll lands inside the global 80% cap, then replay that same roll through the resolver.
+	# first match-stream roll lands inside the 80% cap, then replay it through the resolver.
 	var dodge_board: Object = load("res://icons_tcg/scripts/tcg_board_state.gd").new()
 	var dodger: Object = _make_for_side("bc_common_bard", false)
 	dodger.creature_state = Constants.CreatureState.AWAKE
@@ -911,14 +967,14 @@ func _test_trashfighter_weapons_and_return_preview() -> void:
 	dodger.current_hp = 20
 	dodger.current_shield = 0
 	dodger.apply_dodge_buff(0.80, 2, "test", "test")
-	dodge_board.get_front_row(false)[0] = dodger
+	dodge_board.place_creature(dodger, Constants.BoardRow.FRONT, 0, false)
 	var dodge_seed: int = 0
 	while true:
-		seed(dodge_seed)
-		if randf() < dodger.get_dodge_chance():
+		dodge_board.match_rng.seed = dodge_seed
+		if dodge_board.match_rng.randf() < dodger.get_dodge_chance():
 			break
 		dodge_seed += 1
-	seed(dodge_seed)
+	dodge_board.match_rng.seed = dodge_seed
 	var dodge_result: Dictionary = special_resolver.resolve_special(
 		_make("tf_special_forest_stampede"), null, dodge_board, true)
 	_ok("damaging Special can be dodged", dodge_result.targets_hit[0].result.get("dodged"), true)
@@ -1195,7 +1251,7 @@ func _test_trashfighter_weapons_and_return_preview() -> void:
 	physical_target.max_hp = 10000
 	physical_target.current_hp = 10000
 	physical_target.current_shield = 0
-	seed(12345)
+	mm.board_state.match_rng.seed = 12345
 	for _hit: int in range(64):
 		mm._resolve_attack(physical_attacker, physical_target)
 	_ok("plain PHYSICAL hits never stun", physical_target.lost_turn_count, 0)

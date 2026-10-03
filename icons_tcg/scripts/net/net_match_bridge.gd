@@ -6,20 +6,9 @@
 ## tournament refereed mode (both seats remote — the relayed action carries its `sender_id` so the
 ## host can gate it by seat). See docs/games/icons-tcg/networking.md.
 ##
-## WHY A SEPARATE BRIDGE: the existing match engine (tcg_match_manager.gd) is hardwired so the
-## LOCAL player drives one side via UI `request_*` calls while the opponent side is driven
-## synchronously by the AI (`_run_ai_play_phase`, `_run_ai_combat`). There is no symmetric
-## "human opponent" seam. Rather than thread network code through 2000 lines of engine, the
-## chosen architecture keeps the host authoritative and replicates STATE to viewers:
-##
-##   HOST (authority)                         CLIENT (player)              SPECTATOR
-##   ───────────────────────────              ──────────────────          ─────────────
-##   runs the real TCGMatchManager            renders host snapshots       renders host snapshots
-##   player 1 = local UI                      sends its actions up         (no input)
-##   player 2 = remote actions applied        own hand visible             both hands HIDDEN
-##   after each engine signal:                opponent hand hidden
-##     serialize a per-recipient snapshot
-##     and push it to each viewer
+## The host drives local seats through request_* and remote seats through apply_remote_*.
+## Viewers render authoritative snapshots and submit supported actions without simulating combat.
+## Tournament matches may have two remote seats or one remote human and one AI.
 ##
 ## Per-recipient snapshots are how hidden information is enforced: each player sees only their
 ## own hand; spectators see neither hand. Only the board (creatures, HP, graveyards, deck
@@ -67,7 +56,7 @@ var build_snapshot_callable: Callable = Callable()
 # A snapshot is a plain Dictionary (JSON/Variant-safe — no object refs) describing the public
 # board from ONE recipient's perspective. Card instances are referenced by a stable per-match
 # `inst` id (assigned by the host) plus their `card_id` (resolved through CardDatabase, which
-# every peer already has). Suggested shape — finalized in the follow-up:
+# every peer already has). Current core shape (additional display fields are built by the snapshot provider):
 #
 #   {
 #     "v": SNAPSHOT_VERSION,
@@ -105,8 +94,8 @@ var build_snapshot_callable: Callable = Callable()
 #     "board_auras": [ aura_dict, ... ], # contributions shown in this creature's Active Effects
 #   }
 #   Built by TCGCardInstance.to_net_view() and consumed by from_net_view() — keep all three in
-#   sync. Unknown/missing keys default on the viewer, so adding a field is backward compatible
-#   and does not by itself require a SNAPSHOT_VERSION bump.
+#   sync. Missing additive fields default on the viewer. Review old readers and stored replays when
+#   changing semantics; defaults alone do not prove compatibility.
 #
 # ACTION SCHEMA (player -> authoritative host). Mirrors the match manager's request_* API:
 #
@@ -122,7 +111,7 @@ var build_snapshot_callable: Callable = Callable()
 #   { "type": "attack",  "attacker_inst": int, "stance": int, "target_inst": int }
 #   { "type": "direct",  "attacker_inst": int }
 #   { "type": "skip_combat" }
-#   { "type": "mulligan", "kept": [int, ...] }
+# Human seats keep their opening hand; the dispatcher has no mulligan action.
 #
 # ===========================================================================
 

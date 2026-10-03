@@ -45,6 +45,9 @@ var _roster_set: Callable = Callable()
 var _roster_limit: int = 4
 var _roster_title: String = "ROSTER"
 var _roster_seasons: Array = [Constants.Season.S25]
+var _roster_class_limits: Dictionary = {}
+var _roster_eligibility: Callable = Callable()
+var _roster_deck_library: Node = null
 var _roster_configured: bool = false
 
 ## Which mini-game hosts this Mods screen — forwarded to its top bar so the Dev Console it opens
@@ -56,12 +59,16 @@ var game_context: int = DevCheats.Game.ICONS_MINIONS
 var game_id: StringName = &""
 
 ## Configures the top bar (SHOP / DECK) for the host mini-game's roster. Call before add_child().
-func configure_roster(get_cb: Callable, set_cb: Callable, limit: int, title: String, seasons: Array) -> void:
+func configure_roster(get_cb: Callable, set_cb: Callable, limit: int, title: String, seasons: Array,
+		class_limits: Dictionary = {}, eligibility: Callable = Callable(), deck_library: Node = null) -> void:
 	_roster_get = get_cb
 	_roster_set = set_cb
 	_roster_limit = limit
 	_roster_title = title
 	_roster_seasons = seasons
+	_roster_class_limits = class_limits.duplicate()
+	_roster_eligibility = eligibility
+	_roster_deck_library = deck_library
 	_roster_configured = true
 
 
@@ -153,7 +160,8 @@ func _build_ui() -> void:
 
 	var bar := ProfileBar.new()
 	if _roster_configured:
-		bar.configure_roster(_roster_get, _roster_set, _roster_limit, _roster_title, _roster_seasons)
+		bar.configure_roster(_roster_get, _roster_set, _roster_limit, _roster_title, _roster_seasons,
+			_roster_class_limits, _roster_eligibility, _roster_deck_library)
 	bar.game_context = game_context
 	# The bar's red ✕ is this screen's back control (the full-width bottom BACK it replaced was
 	# the last of the list buttons) — see ExitButton.

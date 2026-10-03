@@ -657,3 +657,5 @@ main a:not(.deck-cell):not(.guild-cell):not(.fine-cell):not(.xl-callout):not(.fi
   .report-section:not([open]) > .section-body { display: block; }
   body { background: #fff; color: #111; }
 }
+
+.element-chance{display:flex;align-items:center;gap:.25em;flex-wrap:wrap}.element-chance-pip{display:inline-block;width:.75em;height:.75em;border-radius:50%;background:linear-gradient(to right,currentColor 0 var(--pip-fill),transparent var(--pip-fill) 100%);box-shadow:0 0 0 1px currentColor}

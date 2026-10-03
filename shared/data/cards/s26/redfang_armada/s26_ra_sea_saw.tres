@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_42672"]
+script = ExtResource("2_ability")
+ability_name = "Sea Saw"
+description = "Attacks Deal SHRED & Disable 1 GEAR"
+keyword = &"DISABLE_GEAR"
+damage_modifier = 2
+element = 9
+keyword_value = 1
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_ra_sea_saw"
+card_name = "Sea Saw"
+season = 1
+rarity = 2
+card_class = 2
+subclass = "Weapon"
+faction = 6
+hp = 0
+attack = 2
+defense = 0
+speed = 0
+keywords = Array[StringName]([&"DISABLE_GEAR"])
+gear_ability = SubResource("Resource_42672")
+creature_tag = &"s26_ra_sea_saw"
+flavor_text = "Raised over a hundred sacked ports. Soon a hundred and one."

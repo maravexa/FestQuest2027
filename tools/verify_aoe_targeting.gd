@@ -29,7 +29,7 @@ func _ready() -> void:
 			print("  FAIL section '%s' did not run to completion" % section)
 	print("\n%d checks failed" % _failures)
 	print("RESULT: %s" % ("FAIL" if _failures > 0 else "PASS"))
-	get_tree().quit(1 if _failures > 0 else 0)
+	AudioMgr.request_quit(1 if _failures > 0 else 0)
 
 func _ok(label: String, condition: bool, detail: String = "") -> void:
 	if condition:
@@ -52,12 +52,20 @@ func _check_predicates() -> void:
 	_ok("ALL_EITHER_SIDE accepts both halves",
 		SpecialResolver.accepts_side_click(T.ALL_EITHER_SIDE, true)
 			and SpecialResolver.accepts_side_click(T.ALL_EITHER_SIDE, false))
-	# Everything narrower still needs a real creature.
+	# These are not whole-side effects. The controller separately permits SELF_PLAYER
+	# confirmation on the friendly background, while ENEMY_PLAYER needs its identity square.
 	for narrow: int in [T.SINGLE_ENEMY, T.SINGLE_ALLY, T.SINGLE_ANY, T.SPLASH_ENEMY,
 			T.SPLASH_ALLY, T.SELF_PLAYER, T.ENEMY_PLAYER]:
-		_ok("%s still needs a real target" % T.keys()[narrow],
+		_ok("%s is not a whole-side effect" % T.keys()[narrow],
 			not SpecialResolver.accepts_side_click(narrow, true)
 				and not SpecialResolver.accepts_side_click(narrow, false))
+	_ok("controller accepts SELF_PLAYER on the friendly side",
+		CardBattleController.side_click_fires_special(T.SELF_PLAYER, true))
+	_ok("controller rejects SELF_PLAYER on the enemy side",
+		not CardBattleController.side_click_fires_special(T.SELF_PLAYER, false))
+	_ok("controller requires the identity square for ENEMY_PLAYER",
+		not CardBattleController.side_click_fires_special(T.ENEMY_PLAYER, true)
+			and not CardBattleController.side_click_fires_special(T.ENEMY_PLAYER, false))
 	_completed.append("predicates")
 
 func _check_card_data() -> void:
@@ -102,7 +110,12 @@ func _check_live_match() -> void:
 	var deck: DeckDefinition = load("res://shared/data/decks/exotic/imperial_legion_legion_bulwark.tres")
 	var foe: DeckDefinition = load("res://shared/data/decks/exotic/shadow_legion_dark_shadows.tres")
 	var personality: AIPersonality = AIPersonality.new()
-	battle.setup_match(deck, foe, personality, [Constants.Season.S25])
+	# This controller-input fixture does not run an AI turn: keep the opponent remote and
+	# choose the local first turn before the deferred start, avoiding a racing AI plan.
+	battle.setup_match(deck, foe, personality, [Constants.Season.S25],
+		Constants.GuildFaction.IMPERIAL_LEGION, Constants.GuildFaction.SHADOW_LEGION,
+		"cyber", &"", true, 271828)
+	battle.match_manager.player_goes_first = true
 	await get_tree().process_frame
 	await get_tree().process_frame
 
@@ -131,8 +144,8 @@ func _check_live_match() -> void:
 	battle._special_target_type = SpecialResolver.get_target_type(volley)
 	battle.interaction_state = battle.InteractionState.PLAY_CHOOSING_TARGET
 	_ok("aiming a whole-side special at the enemy half is recognised",
-		battle._is_aiming_whole_side_at(false))
-	_ok("the player's own half is not", not battle._is_aiming_whole_side_at(true))
+		battle._is_aiming_side_click_at(false))
+	_ok("the player's own half is not", not battle._is_aiming_side_click_at(true))
 
 	# THE BUG: a click on the bare enemy board used to cancel the aim outright.
 	battle._on_board_background_clicked(false)
@@ -142,6 +155,7 @@ func _check_live_match() -> void:
 			battle.InteractionState.keys()[battle.interaction_state]])
 	_ok("the cast ended the aim", battle.interaction_state == battle.InteractionState.PLAY_IDLE,
 		battle.InteractionState.keys()[battle.interaction_state])
+	_ok("a successful side cast consumes the card and one SP", hand.is_empty() and mm.active_spawn_points == 3)
 
 	# An EMPTY enemy square must fire it too (slot 3 is empty; only slot 0 is occupied).
 	foe_inst.current_hp = foe_inst.max_hp
@@ -157,7 +171,35 @@ func _check_live_match() -> void:
 	_ok("an empty enemy square fires it", foe_inst.current_hp < hp_before_empty,
 		"hp %d -> %d" % [hp_before_empty, foe_inst.current_hp])
 
-	# Clicking your OWN side with an enemy-side special must still be ignored (not fire, not cancel).
+	# The clicked square confirms the side, while the resolver still excludes protected bodies.
+	# A second, targetable creature must take the damage even though its square was not clicked.
+	mm.board_state.remove_from_board(foe_inst)
+	var protected_definition: CardDefinition = minion.duplicate(true)
+	protected_definition.hp = 20
+	protected_definition.passive_ability = CardAbility.new()
+	protected_definition.passive_ability.keyword = &"UNTARGETABLE"
+	foe_inst = TCGCardInstance.create_from_definition(protected_definition, false)
+	mm.board_state.place_creature(foe_inst, Constants.BoardRow.FRONT, 0, false)
+	var visible_foe := TCGCardInstance.create_from_definition(minion, false)
+	mm.board_state.place_creature(visible_foe, Constants.BoardRow.FRONT, 1, false)
+	var visible_hp_before: int = visible_foe.current_hp
+	_ok("protected occupant rejects individual enemy targeting", not foe_inst.is_targetable_by(true))
+	hand.clear()
+	hand.append(TCGCardInstance.create_from_definition(volley, true))
+	mm.active_spawn_points = 4
+	battle.selected_hand_index = 0
+	battle._selected_card = hand[0]
+	battle._special_target_type = SpecialResolver.get_target_type(volley)
+	battle.interaction_state = battle.InteractionState.PLAY_CHOOSING_TARGET
+	battle._handle_play_target_click(0, true, false)
+	_ok("clicking an untargetable occupant fires the whole-side cast",
+		hand.is_empty() and mm.active_spawn_points == 3
+			and visible_foe.current_hp < visible_hp_before)
+	_ok("whole-side cast still respects the clicked occupant's protection",
+		foe_inst.current_hp == foe_inst.max_hp)
+	mm.board_state.remove_from_board(visible_foe)
+
+	# A wrong-side background click cancels selection without spending the card or its SP.
 	foe_inst.current_hp = foe_inst.max_hp
 	hand.clear()
 	hand.append(TCGCardInstance.create_from_definition(volley, true))
@@ -169,7 +211,8 @@ func _check_live_match() -> void:
 	battle._on_board_background_clicked(true)
 	_ok("a click on the wrong side still cancels, as any miss does",
 		battle.interaction_state == battle.InteractionState.PLAY_IDLE
-			and foe_inst.current_hp == foe_inst.max_hp,
+			and foe_inst.current_hp == foe_inst.max_hp and hand.size() == 1
+			and mm.active_spawn_points == 4,
 		battle.InteractionState.keys()[battle.interaction_state])
 
 	# An EMPTY side must not burn the card: the aim stays up.
@@ -184,7 +227,8 @@ func _check_live_match() -> void:
 	battle._on_board_background_clicked(false)
 	_ok("an empty enemy side leaves the aim up rather than wasting the card",
 		battle.interaction_state == battle.InteractionState.PLAY_CHOOSING_TARGET
-			and hand.size() == 1,
+			and hand.size() == 1 and mm.active_spawn_points == 4,
 		"%s, hand %d" % [battle.InteractionState.keys()[battle.interaction_state], hand.size()])
 	_completed.append("live match")
 	battle.queue_free()
+	await get_tree().process_frame

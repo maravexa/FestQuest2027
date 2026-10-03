@@ -1,30 +1,5 @@
-## DeckStatsPanel — the Deck Builder's "Deck Stats" tab: the balance-audit deck metrics
-## (docs/S25_EXOTIC_BALANCE_AUDIT.md §7, computed live by TCGDeckMetrics) charted for one deck,
-## with an optional second deck overlaid everywhere for a head-to-head comparison. Deck A defaults
-## to the working deck being built, so the tab is a live magnifier on the builder — every metric
-## recomputes from current game data on every refresh (host calls refresh() when the working deck
-## changes while this panel is visible).
-##
-## Reading order, most-important first:
-##   1. Pillar profile — the nine-axis identity windrose + value table, then the same pillars as
-##      bars (the windrose carries the deck's SHAPE, the bars let one pillar be read and ranked)
-##   2. Headline KPIs — damage/phase, turns to deploy, median hit, resist retention, each a small
-##      horizontal bar chart scaled against the shipped Exotic cohort
-##   3. Composition — class / rarity / living-type share bars
-##   4. Offense — attack damage by element as a donut per deck (+ melee share)
-##   5. Tempo — spawn-cost curve
-##   6. Keyword tech — the five bucket counts
-##   7. Survivability — mean survival % per incoming element (melee)
-##
-## Deck sources: the live working deck, the player's saved decks (DeckMgr), and the shipped
-## DeckDefinition .tres groups the host passes in (the Deck Editor's DECK_DIRS).
-##
-## Series colours are each deck's OWN GUILD colour, so a chart reads as "Mages Guild vs Imperial
-## Legion" rather than as an arbitrary gold/cyan pair. Because two decks can share a faction (or
-## wear near-identical guild colours), TCGDeckMetrics.deck_series_colors falls back down a chain —
-## faction colour → that faction's ALT → the furthest fixed contrast colour — until the two clear a
-## perceptual-distance floor. Every chart still pairs them with a legend, so colour is never the
-## only identity channel.
+## Deck Builder charts for TCGDeckMetrics, with optional comparison against a second deck.
+
 class_name DeckStatsPanel
 extends VBoxContainer
 

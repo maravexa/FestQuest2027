@@ -1,20 +1,15 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_xhorl"]
 script = ExtResource("2_ability")
 ability_name = "Flintlock Shot"
-description = "+1 ATK. DIRECT: the bearer may fire on any enemy, bypassing the front row."
-keyword = &"DIRECT"
+description = "Attacks are now RANGED"
 damage_modifier = 1
-shield_modifier = 0
-speed_modifier = 0
 attack_type = 1
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+element = 9
 
 [resource]
 script = ExtResource("1_carddef")
@@ -25,12 +20,9 @@ rarity = 1
 card_class = 2
 subclass = "Weapon"
 faction = 6
-living_type = 0
 hp = 0
-attack = 1
 defense = 0
 speed = 0
-keywords = Array[StringName]([])
-gear_ability = SubResource("CardAbility_1")
+gear_ability = SubResource("Resource_xhorl")
 creature_tag = &"s26_ra_crimson_flintlock"
 flavor_text = "Officers first."

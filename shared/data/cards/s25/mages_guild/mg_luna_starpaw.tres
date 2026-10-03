@@ -12,28 +12,28 @@ zoom = 1.1
 
 [sub_resource type="Resource" id="Resource_6u5qu"]
 script = ExtResource("2_ability")
-ability_name = "Hex Bite"
-description = "2 hex per attack"
+ability_name = "Hex Bark"
 damage_modifier = 3
 attack_type = 2
 element = 8
-elemental_chance = 100
-stack_count = 2
+elemental_chance = 150
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Fetch"
-description = "Attacking while braced: 50% to fetch a gear off the creature you hit."
+description = "100% chance to pickpocket"
 keyword = &"PICKPOCKET"
-shield_modifier = 3
+shield_modifier = 4
 attack_type = 2
 element = 4
+keyword_value = 100
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Companion"
 description = "+3 DMG with Spellweaver Jess or Grilldaddy Seth"
 keyword = &"COMPANION"
+keyword_value = 3
 
 [resource]
 script = ExtResource("1_carddef")

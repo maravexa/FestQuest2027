@@ -55,6 +55,8 @@ var _status_value: Label = null
 var _atk_heading: Label = null
 var _def_heading: Label = null
 var _kills_value: Label = null
+var _lifetime_value: Label = null
+var _shown_tower_stats: Array = []
 ## The shared rarity-coloured level + XP bar for a shown tower, and the level it was built at (a change
 ## triggers a full rebuild so the per-stance damage columns pick up the new level multiplier).
 var _xp_widget: RarityXPBar = null
@@ -104,10 +106,11 @@ func display_tower(t: TDTower) -> void:
 	_kills_value = null
 	_xp_widget = null
 	_shown_level = t.level
+	_shown_tower_stats = _tower_stats(t)
 	var def: CardDefinition = t.definition
 	if def == null:
 		return
-	_set_header(def.card_name, def.rarity, def.living_type, "Tower")
+	_set_header(def.card_name, def.rarity, t.get_living_type(), "Support" if t.is_support else "Tower")
 	_clear_rows()
 
 	# Shared, stance-independent weapon facts (attack type · range · splash) above the columns. The
@@ -141,6 +144,8 @@ func display_tower(t: TDTower) -> void:
 	_rows.add_child(foot_sep)
 	_add_row("Cost", "%d ⬡" % t.get_cost(), Color("#9CE0FF"))
 	_kills_value = _add_row("Kills", str(t.kills), Color("#FFE08A"))
+	if t.is_support:
+		_lifetime_value = _add_row("Lifetime", "%.1f s" % t.remaining_lifetime, MUTED_COLOR)
 
 	# Per-tower progression: the shared rarity-coloured level + XP bar (earned by dealing damage and
 	# landing killing blows). Its level / XP captions live inside the component.
@@ -156,20 +161,30 @@ func display_tower(t: TDTower) -> void:
 
 ## Refreshes only the live fields of an already-shown tower: the active-stance highlight (it moves
 ## when the player right-clicks to toggle) and the running kill count. The per-stance stat columns are
-## static for a tower, so they don't need rebuilding each frame.
+## rebuilt when effective stats change, including timed Special buffs and their expiry.
 func update_tower_dynamic(t: TDTower) -> void:
 	if t == null:
 		return
-	# A level-up changes the per-stance damage columns (level multiplier folds into damage_for_stance),
-	# so rebuild the whole tower view when the level moves; otherwise just refresh the live fields.
-	if t.level != _shown_level:
+	# Effective stats can change on level-up or when a timed Special buff starts/expires.
+	if t.level != _shown_level or _tower_stats(t) != _shown_tower_stats:
 		display_tower(t)
 		return
 	if _kills_value != null:
 		_kills_value.text = str(t.kills)
+	if is_instance_valid(_lifetime_value):
+		_lifetime_value.text = "%.1f s" % maxf(0.0, t.remaining_lifetime)
 	if _xp_widget != null and is_instance_valid(_xp_widget):
 		_xp_widget.set_progress(t.level, t.xp, t.xp_to_next(), t.is_max_level())
 	_update_tower_active(t)
+
+func _tower_stats(t: TDTower) -> Array:
+	var values: Array = []
+	for stance: Constants.Stance in [Constants.Stance.ATTACK, Constants.Stance.DEFENSE]:
+		values.append_array([t.damage_for_stance(stance), t.shield_for_stance(stance),
+			t.cooldown_for_stance(stance), t.element_for_stance(stance), t.range_cells_for_stance(stance),
+			t.stun_chance_for_stance(stance), t.crit_chance_for_stance(stance)])
+	return values
+
 
 ## Builds one stance column (a bordered PanelContainer) for stance `s` and returns its heading Label
 ## so the caller can move the active-stance highlight without a full rebuild.
@@ -263,6 +278,31 @@ func _column_stylebox(border: Color) -> StyleBoxFlat:
 # Creep
 # ---------------------------------------------------------------------------
 
+func display_special(card: CardDefinition, info: Dictionary, preview: Dictionary) -> void:
+	shown_ref = null
+	_atk_heading = null
+	_def_heading = null
+	_xp_widget = null
+	_set_header(card.card_name, card.rarity, card.living_type, "Special")
+	_clear_rows()
+	_add_row("Special", "Unlocked" if bool(info.get("unlocked", false)) else "Unlock: %d Essence" % int(info.get("cost", 0)), Color("#9CE0FF"))
+	_add_row("Cooldown", "%.1f / %.0fs" % [float(info.get("cooldown_remaining", 0.0)), float(info.get("cooldown_seconds", 0.0))], Color.WHITE)
+	_add_row("Radius", "%.1f cells" % float(info.get("radius_cells", 0)), Color.WHITE)
+	_add_row("Targets", "%d creeps · %d towers%s" % [preview.get("enemies", []).size(),
+		preview.get("towers", []).size(), " · base" if bool(preview.get("base", false)) else ""], Color.WHITE)
+	var text := Label.new()
+	text.text = String(info.get("description", ""))
+	if bool(preview.get("needs_destination", false)):
+		text.text += "\nSelect a tower, then a buildable destination."
+	elif not bool(preview.get("valid", false)):
+		text.text += "\n" + String(preview.get("reason", "No eligible target."))
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text.custom_minimum_size.x = 280
+	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITextStandard.attach(text, SUB_ROLE, {"context": TEXT_CONTEXT, "outlined": true})
+	_rows.add_child(text)
+
+
 func display_creep(e: TDEnemy) -> void:
 	shown_ref = e
 	_atk_heading = null
@@ -315,9 +355,10 @@ func _set_header(card_name: String, rarity: Constants.Rarity, living: Constants.
 	# Lift the rarity tint toward white so the darker rarities (common brown) stay legible on black.
 	var rc: Color = Constants.RARITY_COLORS.get(rarity, Color.WHITE)
 	_title.add_theme_color_override("font_color", rc.lerp(Color.WHITE, 0.4))
-	_subtitle.text = "%s · %s · %s" % [RarityBadge.get_rarity_display_name(rarity), TDFormat.living_name(living), role]
+	_subtitle.text = "%s · Special" % RarityBadge.get_rarity_display_name(rarity) if role == "Special" else "%s · %s · %s" % [RarityBadge.get_rarity_display_name(rarity), TDFormat.living_name(living), role]
 
 func _clear_rows() -> void:
+	_lifetime_value = null
 	# Detach immediately (then free deferred) so a rebuild frame doesn't briefly stack the old rows
 	# under the new ones and double the panel's size.
 	for child: Node in _rows.get_children():

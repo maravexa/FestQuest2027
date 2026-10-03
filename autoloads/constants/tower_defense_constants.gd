@@ -13,9 +13,10 @@ const _Core = preload("res://autoloads/constants/core_enums.gd")
 
 # --- Tower range (grid cells), by the attack ability's AttackType --------------------------
 ## Melee towers reach short, ranged towers reach far, spell towers reach the farthest.
-const RANGE_MELEE_CELLS: float = 2.0
-const RANGE_RANGED_CELLS: float = 3.5
-const RANGE_SPELL_CELLS: float = 5.0
+const RANGE_MULTIPLIER: float = 1.05
+const RANGE_MELEE_CELLS: float = 2.0 * RANGE_MULTIPLIER
+const RANGE_RANGED_CELLS: float = 3.5 * RANGE_MULTIPLIER
+const RANGE_SPELL_CELLS: float = 5.0 * RANGE_MULTIPLIER
 ## DEFENSE stance trades reach for control: a defending tower covers only HALF its attack-type range
 ## (the range ring + the engine's targeting both honour this, so flipping a tower live shrinks its ring).
 const DEFENSE_RANGE_MULT: float = 0.5
@@ -46,14 +47,15 @@ const BASE_COOLDOWN: float = 1.3
 const COOLDOWN_MULT: Dictionary = {
 	_Core.AttackType.MELEE: 0.8,
 	_Core.AttackType.RANGED: 1.0,
-	_Core.AttackType.SPELL: 1.3,
+	_Core.AttackType.SPELL: 1.55,
 }
 
 # --- Splash --------------------------------------------------------------------------------
 ## Secondary splash targets take this fraction of the primary hit's damage.
 const SPLASH_FRACTION: float = 0.5
-## SPELL-type attacks gain this inherent AoE radius (cells) when the card defines no splash_radius.
-const SPELL_INHERENT_SPLASH_CELLS: int = 1
+## SPELL attacks have at least this radius, including cards with smaller authored splash.
+## Two cells reaches adjacent wave-one creeps (1.87-cell centre spacing).
+const SPELL_INHERENT_SPLASH_CELLS: int = 2
 
 # --- Economy -------------------------------------------------------------------------------
 ## Essence (the in-match currency) a match starts with — equals TOWER_COST_BASE, so the opener is
@@ -67,6 +69,14 @@ const START_ESSENCE: int = 100
 ## the sell refund + the info popup's Cost row.
 const TOWER_COST_BASE: int = 100
 const TOWER_COST_STEP: int = 50
+## Specials unlock once per match on a separate cost ladder, then cast on cooldown.
+const SPECIAL_UNLOCK_BASE: int = 100
+const SPECIAL_UNLOCK_STEP: int = 50
+const SPECIAL_COOLDOWN_SECONDS: Dictionary = {
+	_Core.Rarity.ODD: 20.0, _Core.Rarity.RARE: 25.0, _Core.Rarity.EXOTIC: 30.0,
+}
+const EARLY_WAVE_BONUS_PER_CREEP: int = 2
+const EARLY_WAVE_BONUS_CAP: int = 50
 ## Essence granted per creep KILLED, split by creep kind and scaling every KILL_ESSENCE_BLOCK_WAVES
 ## (10) waves (wave-completion bonuses come separately from the wave's reward — see TDLevelLibrary).
 ## A minion starts at MINION_KILL_ESSENCE_BASE (1) and an icon (boss creep) at ICON_KILL_ESSENCE_BASE

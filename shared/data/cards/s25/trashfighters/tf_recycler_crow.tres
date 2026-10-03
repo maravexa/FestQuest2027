@@ -21,8 +21,10 @@ script = ExtResource("2_ability")
 ability_name = "Spike Shield"
 description = "Melee attackers poisoned x1"
 keyword = &"PIP_MELEE"
-shield_modifier = 2
+shield_modifier = 3
 element = 3
+elemental_chance = 150
+keyword_value = 0
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")

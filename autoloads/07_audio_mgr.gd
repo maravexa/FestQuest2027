@@ -1,6 +1,6 @@
 ## AudioMgr — the game's single sound-effect and music playback manager.
 ##
-## It owns four things, and nothing else in the project duplicates any of them:
+## It owns the shared registry, playback, mixer, click hook, and audio shutdown lifecycle:
 ##
 ##   1. THE SOUND REGISTRY (SOUNDS / MUSIC) — every clip the game can play, addressed by a
 ##      StringName id rather than a path. Call sites say `AudioMgr.play_sfx(&"ui_click")`, so
@@ -22,8 +22,7 @@
 ## elements stay in lockstep with the enum: a new element that forgets its row falls back to the
 ## generic hit rather than going silent, and pushes a warning once.
 ##
-## Scope note: Icons TCG is the only layer that plays match audio today (see
-## icons_tcg/scripts/battle/battle_audio_presenter.gd). The manager itself is layer-agnostic —
+## Icons TCG and Icons TD route match audio through their battle presenters. The manager is layer-agnostic —
 ## the overworld and the other mini-games get button clicks from the global hook and can adopt
 ## music/SFX by calling in. See docs/systems/audio.md.
 extends Node
@@ -191,6 +190,15 @@ var _fade_tween: Tween = null
 ## True while a debounced settings write is pending. See _queue_save().
 var _save_queued: bool = false
 
+## AudioServer retires stopped stream playbacks on its mixer thread, then releases them on a
+## later main frame. Keep weak observations, never ownership, of each playback we start.
+var _playback_refs: Array[WeakRef] = []
+var _player_refs: Array[WeakRef] = []
+var _quit_requested: bool = false
+var _quit_code: int = 0
+const AUDIO_DRAIN_TIMEOUT_MS: int = 2000
+
+
 
 func _ready() -> void:
 	# Audio must keep running while a parent layer's tree is paused (CyberGIRL, pause menus).
@@ -202,6 +210,78 @@ func _ready() -> void:
 	# One hook for every button in the game, present and future.
 	get_tree().node_added.connect(_on_node_added)
 	_hook_existing_buttons(get_tree().root)
+	get_tree().auto_accept_quit = false
+
+
+## Called by application Quit actions and native window close. Deferring lets other close
+## notifications finish their synchronous saves before the tree is dismantled.
+func request_quit(exit_code: int = 0) -> void:
+	_quit_code = maxi(_quit_code, exit_code)
+	if _quit_requested:
+		return
+	_quit_requested = true
+	_finish_quit.call_deferred()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		request_quit()
+
+func _finish_quit() -> void:
+	_stop_all_players()
+	if _save_queued:
+		_flush_save()
+	var deadline: int = Time.get_ticks_msec() + AUDIO_DRAIN_TIMEOUT_MS
+	while _pending_playbacks() > 0:
+		if Time.get_ticks_msec() >= deadline:
+			push_error("AudioMgr: mixer did not retire %d playback(s) before shutdown." % _pending_playbacks())
+			_quit_code = maxi(_quit_code, 1)
+			break
+		await get_tree().process_frame
+	get_tree().quit(_quit_code)
+
+## Scene-owned audition/cutscene players use this entry point too, so interrupted or replaced
+## streams remain observable until the audio server releases their playback handles.
+func play_stream(player: AudioStreamPlayer, from_position: float = 0.0) -> void:
+	if _quit_requested or not is_instance_valid(player):
+		return
+	_prune_player_refs()
+	var tracked: bool = false
+	for ref: WeakRef in _player_refs:
+		if ref.get_ref() == player:
+			tracked = true
+			break
+	if not tracked:
+		_player_refs.append(weakref(player))
+	_pending_playbacks()
+	player.play(from_position)
+	if player.has_stream_playback():
+		_playback_refs.append(weakref(player.get_stream_playback()))
+
+func _pending_playbacks() -> int:
+	for index: int in range(_playback_refs.size() - 1, -1, -1):
+		if _playback_refs[index].get_ref() == null:
+			_playback_refs.remove_at(index)
+	return _playback_refs.size()
+
+func _prune_player_refs() -> void:
+	for index: int in range(_player_refs.size() - 1, -1, -1):
+		if _player_refs[index].get_ref() == null:
+			_player_refs.remove_at(index)
+
+func _stop_all_players() -> void:
+	if _fade_tween != null and _fade_tween.is_valid():
+		_fade_tween.kill()
+	_fade_tween = null
+	for ref: WeakRef in _player_refs:
+		var player: AudioStreamPlayer = ref.get_ref() as AudioStreamPlayer
+		if player != null:
+			player.stop()
+			player.stream = null
+	_stream_cache.clear()
+	_current_track = &""
+
+func _exit_tree() -> void:
+	_stop_all_players()
 
 
 # ---------------------------------------------------------------------------
@@ -244,7 +324,7 @@ func _build_players() -> void:
 ## fires repeatedly — a splash chain, a row of card plays — from sounding machine-gunned. Pass 0.0
 ## for anything that must sound identical every time (UI chrome).
 func play_sfx(sfx_id: StringName, pitch_variation: float = 0.0) -> void:
-	if sfx_id == &"":
+	if _quit_requested or sfx_id == &"":
 		return
 	var stream: AudioStream = _load_stream(sfx_id)
 	if stream == null:
@@ -261,7 +341,7 @@ func play_sfx(sfx_id: StringName, pitch_variation: float = 0.0) -> void:
 	voice.volume_db = float((SOUNDS[sfx_id] as Dictionary).get("db", 0.0))
 	voice.pitch_scale = 1.0 if pitch_variation <= 0.0 else randf_range(
 		maxf(0.01, 1.0 - pitch_variation), 1.0 + pitch_variation)
-	voice.play()
+	play_stream(voice)
 
 
 ## Plays the attack sound for an element (Constants.ElementType). Falls back to the physical hit
@@ -298,7 +378,7 @@ func _next_voice() -> AudioStreamPlayer:
 ## screen can call this unconditionally in _ready() and menu music rides across screen changes
 ## without restarting from the top.
 func play_music(track_id: StringName, fade_in: float = 0.5) -> void:
-	if track_id == _current_track:
+	if _quit_requested or track_id == _current_track:
 		return
 	if not MUSIC.has(track_id):
 		push_warning("AudioMgr: unknown music track '%s'" % track_id)
@@ -307,16 +387,15 @@ func play_music(track_id: StringName, fade_in: float = 0.5) -> void:
 	if stream == null:
 		return
 
-	var outgoing: AudioStreamPlayer = _music_players[_music_active]
 	_music_active = 1 - _music_active
 	var incoming: AudioStreamPlayer = _music_players[_music_active]
 
 	incoming.stream = stream
 	incoming.volume_db = MUSIC_SILENT_DB
-	incoming.play()
+	play_stream(incoming)
 	_current_track = track_id
 
-	_start_fade(incoming, outgoing, fade_in)
+	_start_fade(incoming, fade_in)
 	music_changed.emit(track_id)
 
 
@@ -325,7 +404,7 @@ func stop_music(fade_out: float = 0.5) -> void:
 	if _current_track == &"":
 		return
 	_current_track = &""
-	_start_fade(null, _music_players[_music_active], fade_out)
+	_start_fade(null, fade_out)
 	music_changed.emit(&"")
 
 
@@ -334,32 +413,41 @@ func current_music() -> StringName:
 	return _current_track
 
 
-## Runs one crossfade: `incoming` (may be null) rises to unity while `outgoing` (may be null) falls
-## to silence and stops. Killing the previous tween first is what keeps two rapid track changes from
-## leaving a player stuck at a partial volume.
-func _start_fade(incoming: AudioStreamPlayer, outgoing: AudioStreamPlayer, duration: float) -> void:
+## Replacing a fade cancels its callbacks. Fade every non-incoming music voice, including the
+## previous outgoing voice, so stopping during a crossfade cannot leave a background track alive.
+func _start_fade(incoming: AudioStreamPlayer, duration: float) -> void:
 	if _fade_tween != null and _fade_tween.is_valid():
 		_fade_tween.kill()
+	_fade_tween = null
 	duration = maxf(duration, 0.0)
-
-	# An instant change still has to land, and a zero-duration tween is a needless frame of delay.
+	var outgoing: Array[AudioStreamPlayer] = []
+	for player: AudioStreamPlayer in _music_players:
+		if player != incoming:
+			outgoing.append(player)
 	if duration <= 0.0:
-		if outgoing != null:
-			outgoing.stop()
-			outgoing.volume_db = MUSIC_SILENT_DB
+		for player: AudioStreamPlayer in outgoing:
+			_release_music_voice(player)
 		if incoming != null:
 			incoming.volume_db = 0.0
 		return
 
-	_fade_tween = create_tween()
-	_fade_tween.set_parallel(true)
+	_fade_tween = create_tween().set_parallel(true)
 	if incoming != null:
 		_fade_tween.tween_property(incoming, "volume_db", 0.0, duration).from(MUSIC_SILENT_DB)
-	if outgoing != null and outgoing.playing:
-		_fade_tween.tween_property(outgoing, "volume_db", MUSIC_SILENT_DB, duration)
-		# Stopping the outgoing player is chained, so it lands after BOTH fades finish rather
-		# than racing the incoming one.
-		_fade_tween.chain().tween_callback(outgoing.stop)
+	for player: AudioStreamPlayer in outgoing:
+		if player.playing:
+			_fade_tween.tween_property(player, "volume_db", MUSIC_SILENT_DB, duration)
+	# A single chained step releases every outgoing stream only after the parallel fades settle.
+	_fade_tween.chain().tween_callback(_release_music_voices.bind(outgoing))
+
+func _release_music_voices(players: Array[AudioStreamPlayer]) -> void:
+	for player: AudioStreamPlayer in players:
+		_release_music_voice(player)
+
+func _release_music_voice(player: AudioStreamPlayer) -> void:
+	player.stop()
+	player.stream = null
+	player.volume_db = MUSIC_SILENT_DB
 
 
 # ---------------------------------------------------------------------------

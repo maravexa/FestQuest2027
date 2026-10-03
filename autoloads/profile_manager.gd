@@ -518,6 +518,7 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 	# per-card themes would be inherited and then written into the new profile's variants file.
 	_sibling("CardSkinMgr").reset_for_new_profile()
 	_sibling("MatchHistoryMgr").reset_for_new_profile()
+	_sibling("IconsTDSaveManager").reset_for_new_profile()
 
 	# The collection now holds the starter deck, so give the new profile a portrait straight away
 	# (a random owned card) rather than an empty slot, then persist it. Seed the banner announcer
@@ -689,6 +690,7 @@ func delete_profile(profile_id: String) -> bool:
 	_sibling("CardCollectionMgr").reset_for_new_profile("")
 	_sibling("CardSkinMgr").reset_for_new_profile()
 	_sibling("MatchHistoryMgr").reset_for_new_profile()
+	_sibling("IconsTDSaveManager").reset_for_new_profile()
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
 	if mod_loader != null and mod_loader.has_method("reload_profile_mod_prefs"):
 		mod_loader.reload_profile_mod_prefs()
@@ -750,6 +752,7 @@ func _resync_managers() -> void:
 	if mod_loader != null and mod_loader.has_method("reload_profile_custom_cards"):
 		mod_loader.reload_profile_custom_cards()
 	_reload_dev_tools_for_profile()
+	_sibling("IconsTDSaveManager").reload_from_disk()
 	# Re-broadcast the marker-derived visuals so any open profile UI re-syncs its picture/banner/colors.
 	profile_picture_changed.emit(_profile_picture)
 	banner_changed.emit(_banner)

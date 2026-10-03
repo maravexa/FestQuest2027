@@ -21,14 +21,14 @@ const _Core = preload("res://autoloads/constants/core_enums.gd")
 #   |-----------------------|--------------------------|
 #   | COMMON Minion         | 50%                      |
 #   | ODD (or better) Minion| 100%                     |
-#   | ICON (any rarity)     | 100%, +50% to DOUBLE it  |
+#   | ICON (any rarity)     | 150%                      |
 #
 # An Icon therefore always lands at least one pip and lands two half the time — the rarity ladder
 # reads as "more reliable, then more of it" rather than as an arbitrary percentage per card.
 #
 # It is resolved in ENGINE, not baked into the .tres files, in TCGCardInstance.get_active_proc().
 # That is the whole point: every existing card, every S26 and S27 card still to be authored, and
-# every modded card inherits the rule for free, and no card can drift off it. New content sets
+# every modded card inherits the rule for free, unless use_proc_standard is disabled. New content sets
 # `element` and leaves `elemental_chance` alone.
 #
 # Two deliberate exemptions, both because the field means something else there:
@@ -51,10 +51,7 @@ const PROC_STANDARD_EXEMPT_KEYWORDS: Array[StringName] = [&"STUN"]
 
 const PROC_CHANCE_MINION_COMMON: int = 50
 const PROC_CHANCE_MINION_ODD: int = 100
-const PROC_CHANCE_ICON: int = 100
-## Chance an ICON's landed proc applies TWICE the pips. Stacks multiplicatively with DOUBLE_ABILITY,
-## which doubles pips by its own separate roll.
-const PROC_DOUBLE_CHANCE_ICON: int = 50
+const PROC_CHANCE_ICON: int = 150
 
 ## True when the standard governs this ability's proc, i.e. it carries a status element and is not
 ## one of the exempt keywords. Takes raw fields rather than a CardAbility so this file stays free of
@@ -62,7 +59,7 @@ const PROC_DOUBLE_CHANCE_ICON: int = 50
 static func element_proc_is_standardized(element: int, keyword: StringName) -> bool:
 	return element in PROC_STANDARD_ELEMENTS and not (keyword in PROC_STANDARD_EXEMPT_KEYWORDS)
 
-## The standardized proc chance (0-100) for a creature of this class and rarity.
+## The standardized proc chance (each 100 guarantees one application) for a creature of this class and rarity.
 ## GEAR and SPECIAL are not creatures and return -1, meaning "not governed — use the authored value".
 static func element_proc_chance_pct(card_class: int, rarity: int) -> int:
 	match card_class:
@@ -73,9 +70,6 @@ static func element_proc_chance_pct(card_class: int, rarity: int) -> int:
 		_:
 			return -1
 
-## Chance (0-100) that a landed proc applies double pips. Icons only; 0 for everything else.
-static func element_proc_double_pct(card_class: int) -> int:
-	return PROC_DOUBLE_CHANCE_ICON if card_class == CardClass.ICON else 0
 
 # ---------------------------------------------------------------------------
 # TCG Enums
@@ -149,10 +143,9 @@ const SPAWN_POINTS_PER_TURN: int = 3
 ## owned by TCGMatchRules; the core preset currently uses this seven-card cap and a fixed one-card
 ## draw. Keeping the constant lets deck-analysis and editor surfaces describe the standard format.
 const MAX_HAND_SIZE: int         = 7
-## Charged ONCE per DRAW phase that could not refill the hand, not once per missing card — the
-## penalty is a flat clock on an exhausted deck, so it cannot spike with how empty the hand happens
-## to be that turn. At PLAYER_MAX_HP 100 an exhausted deck kills in 10 turns.
-const DECKOUT_DAMAGE: int        = 10
+## Fixed direct player HP loss per failed draw request, bypassing shield. A multi-card request
+## charges once if the deck cannot satisfy it; opening deals suppress the penalty.
+const DECKOUT_DAMAGE: int        = 5
 
 # ---------------------------------------------------------------------------
 # Spawn costs
@@ -284,49 +277,11 @@ const MAX_DODGE_CHANCE_PCT: int = 80
 ## ("Scrap the Rig") rides this same ladder: destroying a piece is priced identically to taking it,
 ## since the victim loses it either way and only the destination differs.
 const GEAR_STEAL_CHANCES: Array[float] = [1.0, 0.5, 0.1]
-## ---------------------------------------------------------------------------
-## Element ticks
-##
-## THE TICKING ELEMENTS SCALE WITH THEIR STACK COUNT. A tick deals
-## `ceil(stacks * <ELEMENT>_TICK_DAMAGE)`, and then exactly one stack decays.
-##
-## They used to deal a FLAT 1 per tick regardless of the stack, with the count acting purely as a
-## countdown of remaining turns. That made the damage elements the odd ones out: HEX, SHRED and
-## FROST have always scaled with the stack (they are read per-stack in the get_effective_* getters),
-## so stacking them is worth doing while stacking burn was worth nothing — five burn pips and one
-## burn pip dealt the same damage on the turn you applied them, and against any shield at all the
-## single point was absorbed and vanished. Scaling puts every element on the same rule.
-## ---------------------------------------------------------------------------
-## EVERY TICKING ELEMENT IS ONE POINT PER STACK. A pip is a pip: five burn pips deal five.
-##
-## HISTORY — this was tried before and reverted, so the revert is worth stating plainly rather than
-## rediscovering. On the OLD pre-0.5 ruleset (docs/S25_EXOTIC_BALANCE_AUDIT.md §29, rounds 20-22) a
-## full point per stack widened the guild band 16.5 -> 25.5 and the deck spread 21.3 -> 33.9: shield
-## decks collapsed (Legion Bulwark 36.4) while resistance decks soared (Gourmet +6.0). Fire and Storm
-## were then dropped to half a point because they ALSO carried a pool DAMAGE affinity and so
-## compounded twice. Those affinities are gone entirely now — each element states its pool by
-## SUPPRESSING it (storm blocks shield recharge, fire blocks healing), not by hitting it harder — so
-## there is nothing left for the per-stack price to compound with.
-##
-## That measurement was taken against a ruleset the 0.5 reset has since replaced wholesale — one-phase
-## turns, 4 spawn points, flat support costs, refill-to-7 hands. The half-point price is being retired
-## on the grounds that "a pip is worth a point" is the readable rule and the old number no longer
-## describes this game. It stays retired only if the sweep agrees; see docs/0.5_BALANCE_AUDIT.md.
-##
-## The float type is KEPT even though all three values are now whole: the per-stack price is a tuning
-## lever that has already been fractional once and may be again, and ceil() at the point of use
-## depends on it.
-##
-## They are ceil()ed at the point of use, never floored: floor would make a single pip deal ZERO,
-## which would make a lone elemental proc completely wasted.
-## ---------------------------------------------------------------------------
-## STORM — per-stack tick, absorbed by the shield like any other damage. Storm is the shield
-## depleter and flame the health burner, but neither says so with a DAMAGE multiplier any more:
-## each says it by SUPPRESSING the pool it owns (TCGCardInstance.projected_shield for storm,
-## heal_suppression_remaining for fire). It used to flip a coin each tick between TRUE damage
-## (bypassing shields, poison-style) and normal damage, which left it a hybrid of FIRE and POISON
-## with no job of its own. (FROST is a passive -1 speed/stack debuff with no tick — see
-## get_effective_speed.)
+
+## Element ticks use ceil(stacks * per_stack_damage), followed by stack decay.
+## The coefficients stay float-valued so fractional tuning is represented before rounding.
+## STORM deals ordinary shield-absorbed damage and suppresses shield recharge; FIRE suppresses healing.
+
 const STORM_TICK_DAMAGE: float = 1.0
 ## FIRE — burn tick damage per stack per END phase (HIGH_HEAT halves it again, floored — see EffectElements).
 const BURN_TICK_DAMAGE: float = 1.0
@@ -337,38 +292,17 @@ const POISON_TICK_DAMAGE: float = 1.0
 const FROST_ONE_PIP_FREEZE_CHANCE: float = 0.5
 const FROST_GUARANTEED_FREEZE_PIPS: int = 2
 
-## ---------------------------------------------------------------------------
-## Multi-attack proc scaling
-##
-## A creature takes one combat sub-turn per point of effective SPEED, and EVERY swing rolls its
-## elemental proc independently — so a 3-speed body accrues three times the stacks of a 1-speed body
-## from the identical printed chance. Once element ticks began SCALING with the stack (see above),
-## that stopped being a linear advantage and became a compounding one: more swings means more stacks,
-## and each stack now deals more damage every turn it survives.
-##
-## Measured in docs/S25_EXOTIC_BALANCE_AUDIT.md §30: the decks that gained most from scaled ticks are
-## the repeat-attackers (Feral Pack +14.9, Trashfighters Fury +10.0), while the guilds whose damage
-## comes from Specials rather than from swinging LOST ground — Mages Guild went down when fire and
-## storm got stronger.
-##
-## So a creature that attacks more than once has its proc chance multiplied by
-## MULTI_ATTACK_PROC_MULT. It still procs more often per TURN than a single-attacker; it just no
-## longer scales one-for-one with its swing count. Single-attack creatures are untouched, which
-## leaves their proc chance relatively higher — the point of the change.
-##
-## NOTE this does NOT cover BURN_ON_HIT, which applies its stack unconditionally rather than on a
-## roll. That keyword is a second, smaller compounding vector; making it probabilistic would change
-## what the keyword IS, so it is left alone deliberately rather than by oversight.
-##
-## Rounded UP, so halving never deletes a small printed chance outright.
+## Creatures with effective speed above one multiply each elemental proc chance by this factor.
+## The multiplier applies consistently to every swing in their action budget.
+
 const MULTI_ATTACK_PROC_MULT: float = 0.5
 ## Attacks per turn at or below which a creature keeps its full printed proc chance.
 const MULTI_ATTACK_PROC_THRESHOLD: int = 1
 
 ## Legacy/default fallbacks. Live match values come from TCGMatchRules.
 const TCG_OPENING_HAND_SIZE: int = MAX_HAND_SIZE
-## Maximum turns before the match is force-ended.
-const TCG_MAX_TURNS: int = 50
+## Retired turn-cap compatibility value: zero denotes unlimited match turns.
+const TCG_MAX_TURNS: int = 0
 
 # ---------------------------------------------------------------------------
 # Keyword Registry — the single source of truth for every keyword the game knows.
@@ -398,7 +332,7 @@ const TCG_MAX_TURNS: int = 50
 #             (see TCGCardInstance._cached_aura_abilities).
 # rule:       the mechanic in one sentence, as the engine actually resolves it.
 #
-# Naming grammar (docs/ICONS_AND_MINIONS.md → "Keyword Reference"): the id names the ENGINE
+# Naming grammar (docs/games/icons-tcg/turns-and-combat.md → "Keyword Reference"): the id names the ENGINE
 # MANIPULATION; flavour lives in ability_name. <EFFECT>_ON_HIT / _ON_KILL / _ON_DMG / _ON_DEATH
 # for triggers, <EFFECT>_MELEE for melee-attacker reactions, RESIST_<SCOPE> and <ELEMENT>_IMMUNE
 # for mitigation, AURA-style <STAT>_PER_<THING> for board scaling, <VERB>_GEAR for gear economy.
@@ -502,7 +436,7 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 		"param_label": "DMG per ally", "grantable": false,
 		"rule": "Every friendly creature gets +keyword_value damage (default 1) while the carrier is live."},
 	{"id": &"PARRY", "family": &"MITIGATION", "param": &"pct", "default": 100, "grantable": false,
-		"rule": "keyword_value% chance (default 100) a melee attacker that connects takes the carrier's effective attack back."},
+		"rule": "keyword_value% chance (default 100) to make a normal counterattack after surviving a melee hit. Counters respect dodge, resistances and shields, and cannot trigger another Parry."},
 	# Mages Guild
 	{"id": &"ATTACK_PER_CASTER", "family": &"AURA", "param": &"count", "default": 1,
 		"param_label": "DMG per caster", "grantable": false,
@@ -571,8 +505,15 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 		"rule": "Up to keyword_value points (default 1) of every damage instance become HP or max HP when already full."},
 	{"id": &"OVERHEAL_PER_TURN", "family": &"SUSTAIN", "param": &"count", "default": 1, "grantable": false,
 		"rule": "+keyword_value overheal (default 1) at the start of every turn."},
+	{"id": &"OVERSHIELD_ON_KILL", "family": &"TRIGGER", "param": &"count", "default": 2, "grantable": false,
+		"rule": "+keyword_value overshield (default 2) for each creature killed by its attack, splash, or momentum."},
 	{"id": &"BLOODLUST", "family": &"TRIGGER", "param": &"count", "default": 1, "grantable": false,
-		"rule": "+keyword_value permanent attack (default 1) each time it kills."},
+		"rule": "+keyword_value permanent damage (default 1) each time it kills. Active Bloodlust sources stack."},
+	# SOUL_TRAP — an attack-kill economy trigger used by the Mages Guild passive.  It pays the
+	# defeated creature's spawn cost into the killer's current SP pool, so the points are usable
+	# immediately and naturally bank at END if they remain unspent.
+	{"id": &"SOUL_TRAP", "family": &"TRIGGER", "param": &"none", "grantable": false,
+		"rule": "Each creature killed by its attack grants its controller SP equal to that creature's spawn cost."},
 	{"id": &"HERDSTRIKE", "family": &"SCALING", "param": &"count", "default": 1, "grantable": false,
 		"rule": "+keyword_value speed (default 1) per point of current HP."},
 	{"id": &"REGENERATE_ADJACENT", "family": &"SUSTAIN", "param": &"count", "default": 1, "grantable": false,
@@ -582,12 +523,13 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"MAX_HEAL", "family": &"SUSTAIN", "param": &"count", "default": 1,
 		"param_label": "HP growth", "grantable": false,
 		"rule": "Ordinarily heals to full each turn and grows keyword_value HP (default 1) while full. Deer Herd's Multiply grants that amount after a turn in which it did not attack."},
-	{"id": &"PIP_MELEE", "family": &"MITIGATION", "param": &"none", "grantable": true,
-		"rule": "A melee attacker that connects takes stack_count pips of the ability's element (default 1)."},
+	{"id": &"PIP_MELEE", "family": &"MITIGATION", "param": &"count", "default": 0,
+		"param_label": "Retaliation damage", "grantable": true,
+		"rule": "A melee attacker that connects takes keyword_value damage (default 0) and stack_count pips (default 1) of the ability's element. Retaliation damage respects elemental and attack-type resistance."},
 	{"id": &"ATTACK_PLUS_HP", "family": &"SCALING", "param": &"none", "grantable": true,
 		"rule": "ATTACK stance: adds its current HP to its attack."},
 	# RESIST_ALL — halves damage of every element from every source; the widest of the three ward
-	# functions. Carriers: mg_rainbow_corset "Armor" and s26_ps_tattoo_deep "The Deep" (gear/tattoo),
+	# functions. Carriers: mg_rainbow_corset "Armor" and s26_ps_tattoo_the_deep "The Deep" (gear/tattoo),
 	# plus the two "Arcane Barrier" healers retyped in 0.6.1 — mg_heal_mage_misha and s26_bb_dr_misha,
 	# both previously RESIST @ MAGIC named "Barrier".
 	{"id": &"RESIST_ALL", "family": &"MITIGATION", "param": &"pct", "grantable": false,
@@ -633,7 +575,7 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"OVERSHIELD_ON_DEATH", "family": &"TRIGGER", "param": &"count", "default": 1, "grantable": false,
 		"rule": "+keyword_value overshield (default 1) whenever any creature dies."},
 	{"id": &"LIFESTEAL", "family": &"OFFENSE", "param": &"count", "default": 1, "grantable": false,
-		"rule": "Restores keyword_value HP (default 1) whenever it deals HP damage (works on Undead carriers)."},
+		"rule": "Restores keyword_value HP (default 1) whenever its attack deals SHD or HP damage; surplus becomes overheal (works on Undead carriers)."},
 	# PICKPOCKET — an ATTACK trigger gated on DEFENSE stance. A thief that swings while braced has a
 	# authored PICKPOCKET percentage shot at lifting one random equipped gear off the creature it hit,
 	# into its controller's hand. Resolved in TCGMatchManager._resolve_pickpocket.
@@ -688,9 +630,9 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 		"rule": "The wearer's attacks become ranged."},
 	{"id": &"SHIELD_BREAK", "family": &"OFFENSE", "param": &"pct", "default": 100, "grantable": false,
 		"rule": "keyword_value% chance (default 100) each hit adds 1 SHRED pip to the target."},
-	# S26 — Redfang Armada. HASTE is the only implemented keyword (read in TCGCardInstance and used
-	# by live cards); the BLOODLUST_*/RAID_* siblings were never wired into the engine and were
-	# removed in the keyword audit cleanup.
+	# S26 — Redfang Armada. Target-dependent damage is shared by preview and combat.
+	{"id": &"BLOOD_IN_THE_WATER", "family": &"OFFENSE", "param": &"count", "default": 1, "grantable": true,
+		"rule": "+keyword_value damage against enemies below full HP."},
 	{"id": &"HASTE", "family": &"TEMPO", "param": &"none", "grantable": true,
 		"rule": "May attack the turn it is spawned."},
 	# S26 — Crescent Academy
@@ -739,10 +681,8 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# The dead HEAL / FORAGER aliases (no engine path read them; healing is driven by the HEAL
 	# element, not a keyword) were removed in the keyword audit cleanup; INSPIRATION followed in the
 	# 2026-09 audit (KEYWORD_ALIASES maps it to INSPIRE).
-	# S25 — Imperial Legion's Duelist subclass (Blademaster Rio / Mercenary Charlie). A duelist
-	# takes 50% less damage from the melee attack it parries; engine-implemented in
-	# DamagePipeline.defense_modifiers, which requires PARRY alongside it. Appended last because
-	# the editor dropdowns are index-parallel over the derived arrays (see the header note).
+	# Legacy parry-gated mitigation retained for custom cards. Imperial Legion's Duelist
+	# passives now use RESIST_MELEE at 50%, matching Redfang's unconditional melee resistance.
 	{"id": &"DUELIST", "family": &"MITIGATION", "param": &"pct", "default": 50, "grantable": false,
 		"rule": "Takes keyword_value% less damage (default 50) from a melee blow it PARRIES; needs PARRY."},
 	# S25 — ATTACK_EQUALS_HP replaces the carrier's PRINTED attack with its current HP while in ATTACK
@@ -809,18 +749,10 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"OVERHEAL_PER_UNSPENT_TURN", "family": &"SUSTAIN", "param": &"count", "default": 1, "grantable": false,
 		"rule": "At the end of its turn while braced, +keyword_value overheal (default 1) per unspent combat turn."},
 	# S25 — Mama Trash Cat's "Feral Vengeance" passive. Each time a friendly creature dies, every
-	# living carrier on THAT side banks attack, paid out at the top of its next turn and spent at the
-	# end of it. Eight minions swept off the board hand a surviving cat +8 DMG for one turn.
-	#
-	# Its own side only: the keyword is grief, not opportunism. Banked rather than granted because
-	# "for the next turn" is the whole design; banking keeps the payout from changing mid-turn.
-	# Two counters, see TCGCardInstance.vengeance_pending. Resolved in
-	# TCGMatchManager._handle_creature_death / _execute_play_phase / the END phase.
-	#
-	# This is the guild's answer to a board wipe, and the reason the Trashfighter damage ceiling is
-	# survivable: a control deck that clears the field pays for it in the one body it left standing.
+	# living carrier on THAT side immediately gains permanent attack. Uses the same bonus pool as
+	# BLOODLUST: survives resurrection, removed by Dispel. Resolved in _handle_creature_death.
 	{"id": &"FERAL_VENGEANCE", "family": &"TRIGGER", "param": &"count", "default": 1, "grantable": false,
-		"rule": "+keyword_value damage next turn (default 1) for every friendly creature slain."},
+		"rule": "Immediately gains +keyword_value permanent damage (default 1) for every other friendly creature slain. Persists through resurrection; Dispel removes it."},
 	# S26 ScrapHaulers + S25 Trashfighters (Recycler Julia). DISABLE_GEAR is LOOT's demolition twin: where
 	# LOOT moves a victim's gear into the killer's HAND, DISABLE_GEAR moves it into the victim's
 	# GRAVEYARD. The scrapper is not a thief — it wrecks the rig.

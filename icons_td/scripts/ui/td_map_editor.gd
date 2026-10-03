@@ -18,6 +18,13 @@ signal closed
 ## the chrome) and fills its tab. Set by the host before add_child() so _ready() / _build_ui() see it.
 var embedded: bool = false
 
+const MapValidation = preload("res://icons_td/scripts/util/td_map_validation.gd")
+
+var _saved_snapshot: Dictionary = {}
+var _discard_dialog: StyledConfirmDialog = null
+var _sidebars: Array[CollapsiblePanel] = []
+var _compact_layout: bool = false
+
 var _host: Node = null
 var _def: TDMapDef = null
 
@@ -61,6 +68,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build_ui()
+	resized.connect(_adapt_layout)
+	_adapt_layout.call_deferred()
 	_populate_maps()
 	var levels: Array[TDMapDef] = TDLevelLibrary.get_levels()
 	if not levels.is_empty():
@@ -108,8 +117,7 @@ func _build_ui() -> void:
 
 	# Both sidebars fold to slim slices (see CollapsiblePanel) — together they pin 620 px of
 	# width, and the grid is what an editor session actually needs room for.
-	CollapsiblePanel.wrap(_tools, true)
-	CollapsiblePanel.wrap(_wave_editor, false)
+	_sidebars.assign([CollapsiblePanel.wrap(_tools, true), CollapsiblePanel.wrap(_wave_editor, false)])
 
 
 ## Builds the editor's outer container and returns the node the content VBox should be parented to.
@@ -149,13 +157,11 @@ func _build_chrome() -> Control:
 
 
 func _build_top_bar() -> Control:
-	var bar := HBoxContainer.new()
-	bar.add_theme_constant_override("separation", 10)
+	var bar := HFlowContainer.new()
+	bar.add_theme_constant_override("h_separation", 10)
+	bar.add_theme_constant_override("v_separation", 8)
 
-	var title := Label.new()
-	title.text = "ICONS TD — MAP EDITOR"
-	title.add_theme_font_size_override("font_size", UITouch.font_px(20))
-	title.add_theme_color_override("font_color", Color("#3FE0B0"))
+	var title := EditorWidgets.title_label("MAP EDITOR", Color("#3FE0B0"))
 	bar.add_child(title)
 
 	bar.add_child(_mini_label("Map:"))
@@ -168,8 +174,9 @@ func _build_top_bar() -> Control:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(spacer)
 
-	_status = Label.new()
-	_status.add_theme_color_override("font_color", Color(0.6, 0.7, 0.6))
+	_status = EditorWidgets.status_label()
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status.custom_minimum_size.x = 200
 	bar.add_child(_status)
 
 	var save := Button.new()
@@ -199,18 +206,71 @@ func _on_name_changed(text: String) -> void:
 func _populate_maps() -> void:
 	_map_opt.clear()
 	for lvl: TDMapDef in TDLevelLibrary.get_levels():
+		if not TDLevelLibrary.mod_id_for(lvl.id).is_empty():
+			continue  # This editor writes core overrides; mod packages own their source maps.
 		_map_opt.add_item(lvl.display_name)
 		_map_opt.set_item_metadata(_map_opt.item_count - 1, lvl.id)
 
 
 func _on_map_selected(idx: int) -> void:
-	_load_map(_map_opt.get_item_metadata(idx))
+	var next_id: StringName = _map_opt.get_item_metadata(idx)
+	if _def != null:
+		for i: int in _map_opt.item_count:
+			if StringName(_map_opt.get_item_metadata(i)) == _def.id:
+				_map_opt.select(i)
+	request_document_change(func() -> void: _load_map(next_id))
+
+
+func request_document_change(action: Callable) -> void:
+	if not is_dirty():
+		action.call()
+		return
+	if is_instance_valid(_discard_dialog):
+		return
+	_discard_dialog = StyledConfirmDialog.new()
+	_discard_dialog.setup("Discard map changes?", "This map has unsaved edits.", "Discard", "Keep Editing")
+	var dialog := _discard_dialog
+	dialog.confirmed.connect(func() -> void:
+		_discard_dialog = null
+		dialog.queue_free()
+		action.call())
+	dialog.canceled.connect(func() -> void:
+		_discard_dialog = null
+		dialog.queue_free())
+	get_viewport().add_child(dialog)
+	dialog.popup()
+
+
+func is_dirty() -> bool:
+	return _def != null and _document_snapshot() != _saved_snapshot
+
+
+func _document_snapshot() -> Dictionary:
+	var state: Dictionary = MapValidation.snapshot(_def)
+	state["painted_path"] = _path_set.duplicate()
+	return state
+
+
+func _adapt_layout() -> void:
+	var compact: bool = size.x < 1050.0
+	if compact == _compact_layout:
+		return
+	_compact_layout = compact
+	for sidebar: CollapsiblePanel in _sidebars:
+		sidebar.set_collapsed(compact)
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(_discard_dialog):
+		_discard_dialog.queue_free()
 
 
 func _load_map(level_id: StringName) -> void:
-	_def = TDLevelLibrary.get_map_def(level_id)
-	if _def == null:
+	var loaded: TDMapDef = TDLevelLibrary.get_map_def(level_id)
+	if loaded == null:
+		_set_status("Could not load map. Your current edits are still open.", false)
 		return
+	_def = loaded
 	# Select the dropdown entry for this id.
 	for i: int in _map_opt.item_count:
 		if StringName(_map_opt.get_item_metadata(i)) == level_id:
@@ -244,6 +304,7 @@ func _load_map(level_id: StringName) -> void:
 	_refresh_path_markers()
 	_set_status("")
 	_grid.queue_redraw()
+	_saved_snapshot = _document_snapshot()
 
 
 # ---------------------------------------------------------------------------
@@ -299,6 +360,16 @@ func _refresh_path_markers() -> void:
 ## Traces the painted path cells into an ordered chain (entry → exit) via the pure TDPathTracer,
 ## recording _path_warn when the cells don't form a single connected lane.
 func _order_path() -> Array[Vector2i]:
+	# Repainting an unchanged lane must preserve its authored spawn-to-base direction.
+	if _orig_path.size() == _path_set.size():
+		var unchanged: bool = true
+		for cell: Vector2i in _orig_path:
+			if not _path_set.has(_key(cell)):
+				unchanged = false
+				break
+		if unchanged:
+			_path_warn = false
+			return _orig_path.duplicate()
 	var cells: Array[Vector2i] = []
 	for k: Variant in _path_set:
 		cells.append(_parse_key(String(k)))
@@ -342,19 +413,45 @@ func _prune_out_of_bounds(d: Dictionary, c: int, r: int) -> void:
 func _on_save_pressed() -> void:
 	if _def == null:
 		return
-	_def.path = _order_path() if _path_dirty else _orig_path.duplicate()
-	var path: String = TDLevelLibrary.map_def_path(_def.id)
-	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
-	var err: int = ResourceSaver.save(_def, path)
+	var result: Dictionary = save_to_path(TDLevelLibrary.map_def_path(_def.id))
+	_set_status(String(result.message), bool(result.ok))
+	if bool(result.ok):
+		TDLevelLibrary.reload()
+		_populate_maps()
+		for i: int in _map_opt.item_count:
+			if StringName(_map_opt.get_item_metadata(i)) == _def.id:
+				_map_opt.select(i)
+
+
+## Validate a copy and replace the destination only after its temporary resource is complete.
+## Public so checks and alternate document destinations use the same write boundary.
+func save_to_path(path: String) -> Dictionary:
+	if _def == null:
+		return {"ok": false, "message": "No map is loaded."}
+	var candidate := _def.duplicate(true) as TDMapDef
+	candidate.path = _order_path() if _path_dirty else _orig_path.duplicate()
+	var errors: Array[String] = MapValidation.errors(candidate)
+	if _path_dirty and _path_warn:
+		errors.push_front("Paint one connected lane without branches or loops.")
+	if not errors.is_empty():
+		return {"ok": false, "message": "\n".join(errors)}
+	if path.get_extension() != "tres":
+		return {"ok": false, "message": "Map destination must be a .tres resource."}
+	var err: int = DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	if err != OK or not DirAccess.dir_exists_absolute(path.get_base_dir()):
+		return {"ok": false, "message": "Could not open the destination folder (error %d)." % err}
+	var temporary: String = path.get_basename() + ".saving.tres"
+	err = ResourceSaver.save(candidate, temporary)
+	if err == OK:
+		err = DirAccess.rename_absolute(temporary, path)
 	if err != OK:
-		_set_status("Save failed (error %d). Project files may be read-only." % err, false)
-		return
-	_orig_path = _def.path.duplicate()
+		DirAccess.remove_absolute(temporary)
+		return {"ok": false, "message": "Save failed (error %d). Your edits are still open." % err}
+	_def.path = candidate.path.duplicate()
+	_orig_path = candidate.path.duplicate()
 	_path_dirty = false
-	TDLevelLibrary.reload()
-	_populate_maps()
-	_load_map(_def.id)
-	_set_status("Saved to core ✓", true)
+	_saved_snapshot = _document_snapshot()
+	return {"ok": true, "message": "Saved map ✓"}
 
 
 # ---------------------------------------------------------------------------
@@ -434,6 +531,10 @@ func _input(event: InputEvent) -> void:
 
 
 func _on_close_pressed() -> void:
+	request_document_change(_close_document)
+
+
+func _close_document() -> void:
 	closed.emit()
 	var parent: Node = get_parent()
 	if parent is CanvasLayer:

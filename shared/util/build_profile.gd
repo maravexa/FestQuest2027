@@ -158,6 +158,16 @@ static func shipped_seasons() -> PackedStringArray:
 	return _shipped_seasons
 
 
+## Export plugins run in the editor, so resolve the target's feature list rather
+## than the editor process's OS features. No season tag preserves the full catalogue.
+static func seasons_for_export_features(features: PackedStringArray) -> PackedStringArray:
+	var seasons := PackedStringArray()
+	for slug: String in SEASON_SLUGS:
+		if features.has(SEASON_FEATURE_PREFIX + slug):
+			seasons.append(slug)
+	return seasons if not seasons.is_empty() else SEASON_SLUGS.duplicate()
+
+
 ## Whether this build ships the season folder [slug] ("s25"/"s26"/"s27"). Unknown slugs are false.
 static func ships_season_slug(slug: String) -> bool:
 	return shipped_seasons().has(slug)

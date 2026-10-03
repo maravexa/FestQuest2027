@@ -1,26 +1,6 @@
-## TDTower — a placed Icon acting as a tower.
-##
-## This is the translation layer between the shared Icons & Minions card model and
-## tower-defense mechanics. It derives ALL of its behaviour from the card's existing
-## CardDefinition / CardAbility data so IconsTD reuses the card design wholesale.
-##
-## A tower FIRES in BOTH stances (the card game's ATTACK ⇄ DEFENSE split); the active stance
-## reshapes its combat profile exactly like a card-game creature's effective stats:
-##
-##   * Attack TYPE is fixed from the ATTACK ability (the tower's "weapon") and never changes with
-##     stance — it sets the range tier (MELEE short, RANGED long, SPELL longest), the fire cadence,
-##     and which damage-triangle special the tower rolls on each connecting hit:
-##       - MELEE  → STUN chance   (50% ATTACK, 100% DEFENSE) — halts the creep
-##       - RANGED → CRIT chance   (25% ATTACK,  50% DEFENSE) — a crit deals +50% damage
-##       - SPELL  → no special    (trades the control for the longest range + inherent splash)
-##   * Per-stance stats mirror TCGCardInstance's effective-stat model:
-##       - damage ← base attack (+ attack_ability.damage_modifier in ATTACK stance only)
-##       - shield ← base defense (+ defense_ability.shield_modifier in DEFENSE stance only)
-##       - speed  ← base speed (+ the active stance ability's speed_modifier) → fire rate
-##     so ATTACK trades control for raw damage, DEFENSE trades damage for control.
-##   * Element / proc / stacks come from the ATTACK ability (the weapon), in both stances.
-##
-## Pure data + helpers (no scene-tree dependency); the engine owns targeting and firing.
+## TD tower stats derive from shared card definitions, with TD range, cadence,
+## leveling and temporary buffs. Both stances fire; a non-Physical defense ability
+## replaces the attack element while defending. Towers are not attacked.
 class_name TDTower
 extends RefCounted
 
@@ -38,6 +18,10 @@ var kills: int = 0
 ## towers are already on the field — see TDEngine.next_tower_cost), so the sell refund + the info
 ## popup's Cost row reflect what THIS tower cost rather than a flat number. 0 until placed.
 var paid_cost: int = 0
+## Temporary support is separate from the permanent Icon roster.
+var is_support: bool = false
+var remaining_lifetime: float = -1.0
+var timed_buffs: Array[Dictionary] = []
 
 ## Per-tower progression (1→4 on the rarity ladder), mirroring Empire Icon's unit levels. A tower
 ## EARNS XP in the field — dealing damage + landing killing blows — and each level above 1 multiplies
@@ -68,6 +52,9 @@ func toggle_stance() -> void:
 ## True when the tower is in ATTACK stance. (Both stances fire — this is just the stance query.)
 func is_attacking() -> bool:
 	return stance == Constants.Stance.ATTACK
+
+func get_living_type() -> Constants.LivingType:
+	return Constants.LivingType.UNDEAD if is_support else definition.living_type
 
 # ---------------------------------------------------------------------------
 # Abilities
@@ -152,10 +139,10 @@ func element_for_stance(s: Constants.Stance) -> Constants.ElementType:
 	var ab: CardAbility = _firing_ability_for_stance(s)
 	return ab.element if ab != null else Constants.ElementType.PHYSICAL
 
-## Element proc chance (0–100) for a stance.
+## Element proc percentage for a stance; values above 100% can apply multiple stacks.
 func proc_chance_for_stance(s: Constants.Stance) -> int:
 	var ab: CardAbility = _firing_ability_for_stance(s)
-	return ab.elemental_chance if ab != null else 0
+	return (definition.proc_chance_for(ab) if ab != null else 0) + _buff_total("proc", element_for_stance(s))
 
 ## Element stacks applied per proc (≥1) for a stance.
 func stack_count_for_stance(s: Constants.Stance) -> int:
@@ -188,14 +175,12 @@ func get_vfx_scale() -> float:
 	var ability: CardAbility = _firing_ability_for_stance(stance)
 	return ability.vfx_scale if ability != null else 1.0
 
-## Splash radius in cells. Uses the card's authored splash_radius; spell attacks that
-## define none still gain an inherent small AoE (design: spell Icons hit an area).
+## Splash radius in cells. SPELL has a TD minimum; larger authored splash is preserved.
 func get_splash_radius_cells() -> int:
-	if definition != null and definition.splash_radius > 0:
-		return definition.splash_radius
+	var authored: int = definition.splash_radius if definition != null else 0
 	if get_attack_type() == Constants.AttackType.SPELL:
-		return Constants.TD_SPELL_INHERENT_SPLASH_CELLS
-	return 0
+		return maxi(authored, Constants.TD_SPELL_INHERENT_SPLASH_CELLS)
+	return authored
 
 func has_splash() -> bool:
 	return get_splash_radius_cells() > 0
@@ -211,7 +196,7 @@ func get_splash_radius_px(cell_size: float) -> float:
 ## bonus is attack-stance-only, like the card game); DEFENSE fires for base attack only. The tower's
 ## level multiplier is folded in last (so leveling scales whichever stance is active), floored at 1.
 func damage_for_stance(s: Constants.Stance) -> int:
-	var base: int = CardStatProfile.attack_for_stance(definition, s)
+	var base: int = CardStatProfile.attack_for_stance(definition, s) + _buff_total("attack", element_for_stance(s))
 	return maxi(1, int(round(float(base) * level_damage_mult())))
 
 ## Per-hit damage in the tower's current stance.
@@ -230,7 +215,7 @@ func get_shield() -> int:
 ## Effective speed for a given stance = base speed + the active stance ability's speed_modifier
 ## (floored at 1). Drives the fire cadence and the popup's per-stance fire-rate readout.
 func speed_for_stance(s: Constants.Stance) -> int:
-	return CardStatProfile.speed_for_stance(definition, s)
+	return maxi(1, CardStatProfile.speed_for_stance(definition, s) + _buff_total("speed"))
 
 ## Effective speed in the tower's current stance.
 func get_effective_speed() -> int:
@@ -293,7 +278,7 @@ func tick_cooldown(delta: float) -> void:
 		cooldown_remaining -= delta
 
 func reset_cooldown() -> void:
-	cooldown_remaining = get_cooldown()
+	cooldown_remaining += get_cooldown()
 
 # ---------------------------------------------------------------------------
 # Leveling (per-tower XP progression; the engine credits XP, the popup reads it)
@@ -344,3 +329,31 @@ func _gain_xp(amount: int) -> int:
 		xp = 0
 		_xp_accum = 0.0
 	return gained
+
+
+func add_timed_buff(values: Dictionary, duration: float) -> void:
+	var entry: Dictionary = values.duplicate(true)
+	entry["remaining"] = duration
+	timed_buffs.append(entry)
+
+func tick_effects(delta: float) -> void:
+	for index: int in range(timed_buffs.size() - 1, -1, -1):
+		timed_buffs[index]["remaining"] -= delta
+		if float(timed_buffs[index]["remaining"]) <= 0.000001:
+			timed_buffs.remove_at(index)
+	if is_support:
+		remaining_lifetime -= delta
+
+func _buff_total(stat: String, element: int = -1) -> int:
+	var total: int = 0
+	for entry: Dictionary in timed_buffs:
+		if entry.has("element") and int(entry.element) != element:
+			continue
+		total += int(entry.get(stat, 0))
+	return total
+
+func heal_power() -> int:
+	var power: int = get_damage()
+	if definition.passive_ability != null and definition.passive_ability.keyword == &"DOUBLE_HEALING":
+		power *= Constants.CHEF_MASTERY_HEAL_MULT
+	return power

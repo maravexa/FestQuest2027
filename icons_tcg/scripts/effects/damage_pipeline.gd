@@ -1,24 +1,7 @@
-## DamagePipeline — single source of truth for attack damage modifiers.
-##
-## Offense: the attacker-side multipliers (UNDEAD_BANE / BEAST_BANE /
-## BOUNTY_HUNTER) that were previously duplicated between preview_attack and
-## _resolve_attack.
-## Defense: the target-side resistance chain that was previously implemented
-## twice — in TCGCardInstance.resolve_incoming_damage (preview / specials,
-## silent) and inline in _resolve_attack (commit path, collecting keyword
-## events and the resisted total).
-##
-## Rounding: BOTH sides of the pipeline round UP. Offensive multipliers always
-## did; the defensive chain used to truncate with int(), which meant a stack of
-## two 50% resists annihilated any hit of 3 or less and made small-and-wide decks
-## pay a systematic tax (see docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic finding 2). Every
-## reduction below now goes through _reduce(), so a hit that starts at 1 or more
-## always lands for at least 1 — a resist shaves damage, it never deletes it.
-## True immunities are unaffected: they are early-returns in the caller, and a
-## resist authored at 100% still multiplies to a clean 0.
-##
-## The tuning values live in the Constants combat-tuning section. Preview
-## contexts pass a scratch `events` array and discard it.
+## Pure offense and defense calculations shared by committed attacks and previews.
+## Fractional reductions use _reduce() so nonimmune positive hits retain at least one damage;
+## explicit immunities and conversions are handled separately.
+
 class_name DamagePipeline
 extends RefCounted
 
@@ -67,7 +50,8 @@ static func heal_amount(attacker: TCGCardInstance, base: int) -> int:
 		return base * Constants.CHEF_MASTERY_HEAL_MULT
 	return base
 
-## HEAL element vs an UNDEAD target: a heal reverses into 150% true damage. DOUBLE_HEALING doubles
+## HEAL element vs an UNDEAD target: a heal reverses into 150% damage.
+## The direct-attack path still applies resistance and spends shields before HP. DOUBLE_HEALING doubles
 ## the base FIRST, then the 1.5x is applied and rounded up — the operation order matters, so the
 ## formula lives in exactly one place. Shared by the live and preview paths.
 static func heal_vs_undead_damage(attacker: TCGCardInstance, base: int) -> int:
@@ -102,6 +86,15 @@ static func offense_modifiers(
 		var bounty: int = attacker.get_keyword_count(&"BOUNTY_HUNTER")
 		dmg += bounty
 		events.append({"keyword": "BOUNTY_HUNTER", "text": "BOUNTY_HUNTER: %s deals +%d to Icon!" % [attacker.definition.card_name, bounty]})
+
+	# Blood in the Water checks HP before this hit; shield loss and lost overheal do not count.
+	if attacker.has_keyword(&"BLOOD_IN_THE_WATER") \
+			and attacker.controller_is_player != target.controller_is_player \
+			and target.current_hp < target.max_hp \
+			and (attacker.get_active_element() != Constants.ElementType.HEAL or target.is_undead()):
+		var blood_bonus: int = attacker.get_keyword_count(&"BLOOD_IN_THE_WATER")
+		dmg += blood_bonus
+		events.append({"keyword": "BLOOD_IN_THE_WATER", "text": "Blood in the Water: %s deals +%d damage to a wounded enemy!" % [attacker.definition.card_name, blood_bonus]})
 
 	# Beast Whisperer no longer makes the carrier untargetable. Beast attacks land normally, then
 	# this passive halves their damage. It intentionally composes with the carrier's stance resist:
@@ -145,10 +138,12 @@ static func defense_modifiers(
 	var dmg: int = damage
 	var resisted_total: int = 0
 
-	# UNDEAD carries no innate physical resistance. Being undead means exactly one thing — the HEAL
-	# interaction inverts (see HEAL_VS_UNDEAD_MULT above) — and nothing else. The blanket 50% cut
-	# against PHYSICAL was removed in 0.5.7 because it made the type quietly tanky against the
-	# commonest damage in the game on top of its printed stats.
+	# Undead resists direct Poison/Sanguine damage, separately from pip immunity.
+	if target.is_undead() and attack_element in [Constants.ElementType.POISON, Constants.ElementType.SANGUINE]:
+		var reduced: int = _reduce(dmg, 0.5)
+		resisted_total += dmg - reduced
+		events.append({"keyword": "UNDEAD", "text": "UNDEAD: %s resists 50%% %s damage (%d → %d)!" % [target.definition.card_name, Constants.ElementType.keys()[attack_element], dmg, reduced]})
+		dmg = reduced
 
 	# RESIST — reduce incoming damage when the hit matches the creature's authored resist element.
 	# Attack type never widens this coverage; dedicated RESIST_MELEE/RANGED/SPELL keywords do that.

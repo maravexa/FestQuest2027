@@ -9,7 +9,7 @@
 script = ExtResource("1_8ancv")
 focal_point = Vector2(0.4458873, 0.49802536)
 
-[sub_resource type="Resource" id="Resource_oj1pg"]
+[sub_resource type="Resource" id="Resource_pgbge"]
 script = ExtResource("2_ability")
 ability_name = "Spin Kick"
 description = "MOMENTUM"
@@ -19,10 +19,9 @@ damage_modifier = 3
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Silk Climb"
-description = "Dodge +20%"
-keyword = &"DODGE"
+keyword = &"RESIST_MELEE"
 shield_modifier = 2
-keyword_value = 20
+keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -38,10 +37,9 @@ rarity = 1
 subclass = "Acrobat"
 faction = 3
 hp = 4
-attack = 1
 defense = 0
-keywords = Array[StringName]([&"MOMENTUM", &"DODGE", &"AUTO_BRACE"])
-attack_ability = SubResource("Resource_oj1pg")
+keywords = Array[StringName]([&"MOMENTUM", &"RESIST_MELEE", &"AUTO_BRACE"])
+attack_ability = SubResource("Resource_pgbge")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"bc_skydancer"

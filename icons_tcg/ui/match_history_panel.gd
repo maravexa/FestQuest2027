@@ -17,20 +17,10 @@ const HIGHLIGHT_GOLD: Color = Color("#FFD24A")
 const MUTED: Color = Color(0.82, 0.82, 0.9)
 const HEADER_GREY: Color = Color(0.7, 0.7, 0.78)
 
-## Matches per page. The list is the first thing on the Stats tab now, so it must not push the rest
-## of the tab a screen down — it shows a page at a time and steps through the rest.
-const PAGE_SIZE: int = 10
-
+## Display only the five newest matches; older records and replays remain stored.
+const PAGE_SIZE: int = 5
 var _list: VBoxContainer = null
-## The pager row under the list (‹ PREV · "Page 1 / 4 · 37 matches" · NEXT ›), hidden on a single
-## page. Rebuilt with the list.
-var _pager: HBoxContainer = null
-var _page_label: Label = null
-var _prev_btn: Button = null
-var _next_btn: Button = null
-## 0-based page currently shown. Clamped on every rebuild, so recording a match (or switching
-## profile) can never strand the view past the end of a shorter list.
-var _page: int = 0
+var _legacy_portraits: Dictionary = {}
 ## id of the entry whose summary is expanded ("" = none). One at a time — an accordion.
 var _expanded_id: String = ""
 
@@ -66,58 +56,18 @@ func _ready() -> void:
 	_list.add_theme_constant_override("separation", 8)
 	content.add_child(_list)
 
-	content.add_child(_build_pager())
 
 	# Auto-refresh when a match is recorded / the profile switches. The connection is cleaned up
 	# automatically when this panel is freed.
 	_history().history_changed.connect(_rebuild)
 	_rebuild()
 
-## The pager under the list. Built once and shown/hidden per rebuild, so paging cannot make the
-## panel jump height between pages.
-func _build_pager() -> HBoxContainer:
-	_pager = HBoxContainer.new()
-	_pager.alignment = BoxContainer.ALIGNMENT_CENTER
-	_pager.add_theme_constant_override("separation", 16)
-
-	_prev_btn = Button.new()
-	_prev_btn.text = "‹ PREV"
-	MenuStyle.style_menu_button(_prev_btn, 20, 140, 44)
-	_prev_btn.pressed.connect(func() -> void: _go_to_page(_page - 1))
-	_pager.add_child(_prev_btn)
-
-	_page_label = Label.new()
-	_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_page_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_page_label.custom_minimum_size = Vector2(280, 0)
-	_page_label.add_theme_font_size_override("font_size", 22)
-	_page_label.add_theme_color_override("font_color", MUTED)
-	_pager.add_child(_page_label)
-
-	_next_btn = Button.new()
-	_next_btn.text = "NEXT ›"
-	MenuStyle.style_menu_button(_next_btn, 20, 140, 44)
-	_next_btn.pressed.connect(func() -> void: _go_to_page(_page + 1))
-	_pager.add_child(_next_btn)
-	return _pager
-
-
-## Steps to another page. Collapses any expanded row first: the expansion belongs to a row that is
-## about to be replaced, and leaving it set would silently re-open a different match's detail.
-func _go_to_page(page: int) -> void:
-	if page == _page:
-		return
-	_page = page
-	_expanded_id = ""
-	_rebuild()
-
-
 func _rebuild() -> void:
 	for child: Node in _list.get_children():
 		_list.remove_child(child)
 		child.queue_free()
 
-	var entries: Array[Dictionary] = _history().list_matches()
+	var entries: Array[Dictionary] = _history().list_matches().slice(0, PAGE_SIZE)
 	if entries.is_empty():
 		var empty: Label = Label.new()
 		empty.text = "No matches recorded yet — finish a match and it will appear here."
@@ -125,26 +75,10 @@ func _rebuild() -> void:
 		empty.add_theme_color_override("font_color", MUTED)
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_list.add_child(empty)
-		if _pager != null:
-			_pager.visible = false
 		return
 
-	# Clamp: a page can fall off the end when the list shrinks (a profile switch) or when a new
-	# match shifts the paging. Recomputed rather than remembered, so the view is always in range.
-	var page_count: int = int(ceilf(float(entries.size()) / float(PAGE_SIZE)))
-	_page = clampi(_page, 0, page_count - 1)
-	var first: int = _page * PAGE_SIZE
-	var last: int = mini(first + PAGE_SIZE, entries.size())
-	for i: int in range(first, last):
-		_list.add_child(_build_row(entries[i]))
-
-	if _pager != null:
-		# A single page needs no pager at all — the controls would be three dead widgets.
-		_pager.visible = page_count > 1
-		_page_label.text = "Page %d / %d  ·  %d match%s" % [
-			_page + 1, page_count, entries.size(), "" if entries.size() == 1 else "es"]
-		_prev_btn.disabled = _page <= 0
-		_next_btn.disabled = _page >= page_count - 1
+	for entry: Dictionary in entries:
+		_list.add_child(_build_row(entry))
 
 # ---------------------------------------------------------------------------
 # Rows
@@ -185,44 +119,99 @@ func _build_row(entry: Dictionary) -> Control:
 	line.add_theme_constant_override("separation", 18)
 	row.add_child(line)
 
-	# Result chip — win green / loss red (the tab's established pairing).
 	var result: String = str(entry.get("result", ""))
-	var won: bool = result == "victory"
-	var result_color: Color = Constants.GUILD_FILL_COLORS[Constants.GuildFaction.TRASHFIGHTERS] if won \
-		else Constants.GUILD_FILL_COLORS[Constants.GuildFaction.IMPERIAL_LEGION]
-	var result_label: Label = Label.new()
-	result_label.text = _result_text(result)
-	result_label.custom_minimum_size = Vector2(110, 0)
-	result_label.add_theme_font_size_override("font_size", 26)
-	result_label.add_theme_color_override("font_color", _readable_on_dark(result_color))
-	line.add_child(result_label)
-
-	# Opponent, in their guild's colour.
-	var opp_guild: int = int(entry.get("opponent_guild", 0))
-	var opp: Label = Label.new()
-	opp.text = "vs %s" % str(entry.get("opponent_name", "Opponent"))
-	opp.add_theme_font_size_override("font_size", 26)
-	opp.add_theme_color_override("font_color",
-		_readable_on_dark(Constants.GUILD_FILL_COLORS.get(opp_guild, Color.WHITE)))
-	opp.clip_text = true
-	opp.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	opp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	line.add_child(opp)
-
-	line.add_child(_muted_cell(_mode_text(entry), 22))
-	line.add_child(_muted_cell("%d turns" % int(entry.get("turns", 0)), 22))
-	line.add_child(_muted_cell("HP %d–%d" % [int(entry.get("player_hp", 0)), int(entry.get("opponent_hp", 0))], 22))
-	line.add_child(_muted_cell(_date_text(int(entry.get("started_unix", 0))), 22))
-
-	var caret: Label = Label.new()
-	caret.text = "▲" if _expanded_id == id else "▼"
-	caret.add_theme_font_size_override("font_size", 20)
-	caret.add_theme_color_override("font_color", HEADER_GREY)
-	line.add_child(caret)
+	var result_color: Color = Color("#4CAF50") if result == "victory" else Color("#E24B4B")
+	row_style.border_color = result_color
+	row_style.set_border_width_all(2)
+	line.add_child(_build_deck_identity(entry, true))
+	var middle := VBoxContainer.new()
+	middle.alignment = BoxContainer.ALIGNMENT_CENTER
+	middle.custom_minimum_size.x = 180
+	line.add_child(middle)
+	var versus := Label.new()
+	versus.text = "vs"
+	versus.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	versus.add_theme_font_size_override("font_size", 30)
+	versus.add_theme_color_override("font_color", Color.WHITE)
+	middle.add_child(versus)
+	var result_label := _muted_cell(_result_text(result), 18)
+	result_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	result_label.add_theme_color_override("font_color", result_color)
+	middle.add_child(result_label)
+	var mode := _muted_cell(_mode_text(entry), 18)
+	mode.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var tier: int = int(entry.get("campaign_tier", -1))
+	if tier >= 0:
+		mode.add_theme_color_override("font_color", Constants.RARITY_COLORS.get(tier, Color.WHITE))
+	middle.add_child(mode)
+	var date := _muted_cell(_date_text(int(entry.get("started_unix", 0))), 14)
+	date.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	middle.add_child(date)
+	line.add_child(_build_deck_identity(entry, false))
 
 	if _expanded_id == id:
 		box.add_child(_build_detail(entry))
 	return box
+
+
+## New records snapshot the deck portrait at match time; older records resolve their named deck.
+func _history_portrait(entry: Dictionary, side: String) -> Texture2D:
+	var card_id: StringName = StringName(str(entry.get(side + "_deck_pic", "")))
+	if card_id == &"":
+		var cache_key: String = str(entry.get(side + "_deck", ""))
+		if _legacy_portraits.has(cache_key):
+			return _legacy_portraits[cache_key]
+		var deck_name: StringName = StringName(str(entry.get(side + "_deck", "")))
+		var deck: DeckDefinition = DeckMgr.get_deck(deck_name)
+		if deck == null:
+			deck = DeckMgr.get_xl_deck(deck_name)
+		if deck == null:
+			for path: String in ResourceLibrary.list_resource_paths("res://shared/data/decks/", true):
+				var candidate: DeckDefinition = load(path) as DeckDefinition
+				if candidate != null and candidate.deck_name == str(deck_name):
+					deck = candidate
+					break
+		if deck != null:
+			card_id = DeckMgr.resolve_profile_card_id(deck, deck.card_ids.size() > 40)
+		_legacy_portraits[cache_key] = CardDatabase.get_card_texture(card_id) if card_id != &"" else null
+	return CardDatabase.get_card_texture(card_id) if card_id != &"" else null
+
+func _build_deck_identity(entry: Dictionary, player: bool) -> Control:
+	var side: String = "player" if player else "opponent"
+	var group := HBoxContainer.new()
+	group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	group.size_flags_stretch_ratio = 1
+	group.add_theme_constant_override("separation", 14)
+	group.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var portrait := PanelContainer.new()
+	portrait.custom_minimum_size = Vector2(96, 96)
+	portrait.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var guild: int = int(entry.get(side + "_guild", 0))
+	var background := StyleBoxFlat.new()
+	background.bg_color = Constants.GUILD_COLORS.get(guild, Color.DIM_GRAY)
+	portrait.add_theme_stylebox_override("panel", background)
+	var picture := TextureRect.new()
+	picture.texture = _history_portrait(entry, side)
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	picture.clip_contents = true
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	portrait.add_child(picture)
+	var captions := VBoxContainer.new()
+	captions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	captions.alignment = BoxContainer.ALIGNMENT_CENTER
+	captions.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for value: String in [str(entry.get(side + "_name", "You" if player else "Opponent")), str(entry.get(side + "_deck", ""))]:
+		var label := _muted_cell(value, 22)
+		label.clip_text = true
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if player else HORIZONTAL_ALIGNMENT_RIGHT
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		captions.add_child(label)
+	group.add_child(portrait if player else captions)
+	group.add_child(captions if player else portrait)
+	return group
 
 ## The expanded summary pane under a selected row: the match's headline numbers side by side,
 ## then the WATCH REPLAY action.
@@ -315,8 +304,7 @@ func _mode_text(entry: Dictionary) -> String:
 			return "Campaign" if tier_text.is_empty() else "Campaign · %s" % tier_text
 		"tournament":
 			var m: int = int(entry.get("tournament_match", 0))
-			var t: int = int(entry.get("tournament_total", 0))
-			return "Tournament %d/%d" % [m, t] if t > 0 else "Tournament"
+			return "Tournament · Match %d" % m if m > 0 else "Tournament"
 		"lan":
 			return "LAN"
 	return "Quickplay"

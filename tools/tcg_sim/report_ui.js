@@ -173,6 +173,14 @@
     });
   });
 
-  window.ReportUI = {renderChart, enhanceFullscreen};
+  function elementPips(ability) {
+    const pips = ability.proc_pips || [];
+    const chance = ability.proc_chance || 0;
+    const bonus = ability.elemental_chance_bonus || 0;
+    if (!pips.length && !bonus) return '';
+    const dots = pips.map(fill => `<span class="element-chance-pip" aria-hidden="true" style="--pip-fill:${Number(fill)}%"></span>`).join('');
+    return `<p class="element-chance" style="color:${esc(ability.element_color || '#fff')}">${dots}${chance ? ` ${number(chance)}% elemental chance` : ''}${bonus ? ` +${number(bonus)}% elemental chance` : ''}</p>`;
+  }
+  window.ReportUI = {renderChart, enhanceFullscreen, elementPips};
   addEventListener('DOMContentLoaded', () => enhanceFullscreen());
 })();

@@ -33,33 +33,29 @@
 ##       count  : int             — number of creeps in the group
 ##       boss   : bool (optional) — draw ICONs instead of MINIONs (the icon creeps)
 ##
-## Every campaign map shares one generated 40-wave shape (_standard_waves): 9 minion waves then an icon
-## wave, ×4. Minion counts climb +5% per wave and the spawn interval tightens 5% per wave; creep
-## durability (HP + defense shield) grows +50% every 5 waves; and the icon waves carry one icon per
-## completed block (wave 10 = 1 icon, 20 = 2, 30 = 3, 40 = 4) atop their minions.
 class_name TDLevelLibrary
 extends RefCounted
 
-# --- Standard 40-wave generation knobs -----------------------------------------------------
+# --- Default wave generation knobs -----------------------------------------------------
 const WAVE_COUNT: int = 40
+const MAX_MINIONS_PER_WAVE: int = 200
 ## Minions in wave 1. The count then climbs COUNT_GROWTH_PER_WAVE (compounding) EVERY wave, so the
 ## creeps get steadily more numerous: wave N spawns round(MINION_BASE × 1.05^(N-1)).
 const MINION_BASE: int = 6
 const COUNT_GROWTH_PER_WAVE: float = 0.05
 ## Spawn cadence: wave 1's gap, tightening INTERVAL_SPEEDUP_PER_WAVE (compounding) EVERY wave so later
 ## waves spawn faster — wave N's gap is WAVE_INTERVAL_BASE × 0.95^(N-1), floored at MIN (a small safety
-## floor only; across the 40 waves the compounding never actually reaches it).
+## floor; Endless retains this limit while durability and movement speed continue growing).
 const WAVE_INTERVAL_BASE: float = 1.1
 const INTERVAL_SPEEDUP_PER_WAVE: float = 0.05
 const WAVE_INTERVAL_MIN: float = 0.1
-## Creep durability (HP *and* defense shield) grows +50% every 5-wave block, compounding: block 0 =
-## waves 1–5 ×1.0, block 1 = waves 6–10 ×1.5, block 2 ×2.25, … so the creeps get markedly tankier as
-## the match runs. Applied per creep at spawn via the wave's hp_mult (TDEnemy scales HP + shield by it).
-const DURABILITY_GROWTH_PER_BLOCK: float = 1.5
-const DURABILITY_BLOCK_WAVES: int = 5
+## First five waves retain authored durability. Finite tiers add 0.15 per later wave;
+## beyond wave 60, Endless adds quadratic durability and faster movement.
+const DURABILITY_GRACE_WAVES: int = 5
+const DURABILITY_ADD_PER_WAVE: float = 0.15
 ## Wave-clear reward multiplier: the base reward curve (30 + block×10, +40 on icon waves) is scaled by
 ## this. Tuned to 0.25 so wave clears are a modest top-up rather than the dominant income, now that
-## per-kill essence is small (minions pay 1–5, icons 10–50 across the 40 waves). Lower to tighten further.
+## per-kill rewards also increase every ten waves.
 const WAVE_REWARD_MULT: float = 0.25
 
 ## Where the Map Editor writes authored map overrides (loaded over the code defaults below).
@@ -177,6 +173,7 @@ static func _level_to_def(d: Dictionary) -> TDMapDef:
 	def.id = d["id"]
 	def.display_name = String(d.get("display_name", ""))
 	def.tier = int(d.get("tier", 0))
+	def.endless = bool(d.get("endless", false))
 	def.cols = int(d.get("cols", 14))
 	def.rows = int(d.get("rows", 9))
 	def.path.assign(d.get("path", []))
@@ -222,47 +219,29 @@ static func _serpentine(cols: int, lane_rows: Array[int]) -> Array[Vector2i]:
 		left_to_right = not left_to_right
 	return path
 
-# ---------------------------------------------------------------------------
-# Standard 40-wave generation (shared by every campaign map)
-# ---------------------------------------------------------------------------
-
-## Builds the shared 40-wave table: 9 minion waves then an icon wave, repeated to wave 40. Minion
-## counts climb +5% per wave (compounding) and the spawn interval tightens 5% per wave; creep
-## durability (HP + shield) grows +50% every 5-wave block; the minion rarity steps up a tier each
-## 10-wave block (Common → Odd → Rare → Exotic); and each icon wave (10/20/30/40) appends one icon per
-## completed block (1, 2, 3, 4) after its minions. The faction is applied per map via creep_faction —
-## rarity/counts are the only knobs here, so the same shape fields whichever guild the map locks to.
-static func _standard_waves() -> Array[Dictionary]:
+## Finite Campaign tables share a continuous curve; Endless requests one wave at a time.
+static func _standard_waves(count: int = WAVE_COUNT) -> Array[Dictionary]:
 	var waves: Array[Dictionary] = []
-	for w: int in range(1, WAVE_COUNT + 1):
-		var block: int = (w - 1) / 10   # 0..3 across the four 10-wave blocks → minion rarity tier
-		# Durability (HP + defense shield) climbs +50% every 5 waves, compounding per 5-wave block.
-		var durability_block: int = (w - 1) / DURABILITY_BLOCK_WAVES
-		var hp_mult: float = pow(DURABILITY_GROWTH_PER_BLOCK, durability_block)
-		var rarity: int = clampi(block, Constants.Rarity.COMMON, Constants.Rarity.EXOTIC)
-		# Count climbs +5% per wave (compounding) — the creeps get more numerous each wave.
-		var minion_count: int = maxi(1, int(round(float(MINION_BASE) * pow(1.0 + COUNT_GROWTH_PER_WAVE, w - 1))))
-		# Interval tightens 5% per wave (compounding) — the creeps spawn faster each wave.
-		var interval: float = maxf(WAVE_INTERVAL_MIN, WAVE_INTERVAL_BASE * pow(1.0 - INTERVAL_SPEEDUP_PER_WAVE, w - 1))
-		var groups: Array = [{"rarity": rarity, "count": minion_count, "boss": false}]
-		var is_icon_wave: bool = (w % 10) == 0
-		if is_icon_wave:
-			# wave 10 → 1 icon, 20 → 2, 30 → 3, 40 → 4 (one per completed 10-wave block).
-			groups.append({"rarity": rarity, "count": w / 10, "boss": true})
-		# Wave-clear reward: a base curve (30 + block×10, +40 on icon waves) scaled by WAVE_REWARD_MULT
-		# (0.25) so it's a modest top-up, not the main income, now that per-kill essence is small.
-		var reward: int = int(round(float(30 + block * 10 + (40 if is_icon_wave else 0)) * WAVE_REWARD_MULT))
-		waves.append({
-			"hp_mult": hp_mult,
-			"interval": interval,
-			"reward": reward,
-			"groups": groups,
-		})
+	for number: int in range(1, count + 1):
+		waves.append(generated_wave(number))
 	return waves
 
-# ---------------------------------------------------------------------------
-# Levels — each locks to a single guild (creep_faction); all share _standard_waves().
-# ---------------------------------------------------------------------------
+static func generated_wave(number: int) -> Dictionary:
+	var w: int = maxi(1, number)
+	var block: int = (w - 1) / 10
+	var beyond_campaign: float = float(maxi(0, w - 60))
+	var hp_mult: float = 1.0 + DURABILITY_ADD_PER_WAVE * float(maxi(0, w - DURABILITY_GRACE_WAVES)) + 0.02 * beyond_campaign * beyond_campaign
+	var rarity: int = clampi(block, Constants.Rarity.COMMON, Constants.Rarity.EXOTIC)
+	# Bound each spawn queue; Endless difficulty continues through durability and speed.
+	var minion_count: int = mini(MAX_MINIONS_PER_WAVE, roundi(float(MINION_BASE) * pow(1.0 + COUNT_GROWTH_PER_WAVE, mini(w - 1, 80))))
+	var interval: float = maxf(WAVE_INTERVAL_MIN, WAVE_INTERVAL_BASE * pow(1.0 - INTERVAL_SPEEDUP_PER_WAVE, mini(w - 1, 80)))
+	var groups: Array = [{"rarity": rarity, "count": minion_count, "boss": false}]
+	var is_icon_wave: bool = w % 10 == 0
+	if is_icon_wave:
+		groups.append({"rarity": rarity, "count": mini(12, w / 10), "boss": true})
+	var reward: int = roundi(float(30 + block * 10 + (40 if is_icon_wave else 0)) * WAVE_REWARD_MULT)
+	return {"hp_mult": hp_mult, "interval": interval, "reward": reward, "groups": groups,
+		"speed_mult": 1.0 + minf(2.0, beyond_campaign * 0.025)}
 
 static func _level_one() -> Dictionary:
 	return {
@@ -275,7 +254,7 @@ static func _level_one() -> Dictionary:
 		"base_hp": 20,
 		"start_essence": Constants.TD_START_ESSENCE,
 		"creep_faction": Constants.GuildFaction.IMPERIAL_LEGION,
-		"waves": _standard_waves(),
+		"waves": _standard_waves(30),
 	}
 
 static func _level_two() -> Dictionary:
@@ -289,7 +268,7 @@ static func _level_two() -> Dictionary:
 		"base_hp": 20,
 		"start_essence": Constants.TD_START_ESSENCE,
 		"creep_faction": Constants.GuildFaction.MAGES_GUILD,
-		"waves": _standard_waves(),
+		"waves": _standard_waves(40),
 	}
 
 static func _level_three() -> Dictionary:
@@ -303,7 +282,7 @@ static func _level_three() -> Dictionary:
 		"base_hp": 18,
 		"start_essence": Constants.TD_START_ESSENCE,
 		"creep_faction": Constants.GuildFaction.TRASHFIGHTERS,
-		"waves": _standard_waves(),
+		"waves": _standard_waves(50),
 	}
 
 static func _level_four() -> Dictionary:
@@ -317,13 +296,14 @@ static func _level_four() -> Dictionary:
 		"base_hp": 16,
 		"start_essence": Constants.TD_START_ESSENCE,
 		"creep_faction": Constants.GuildFaction.BARDS_COLLEGE,
-		"waves": _standard_waves(),
+		"waves": _standard_waves(60),
 	}
 
 static func _level_five() -> Dictionary:
 	return {
 		"id": &"td_l5_throne_siege",
-		"display_name": "Throne Siege",
+		"display_name": "Endless Mode",
+		"endless": true,
 		"tier": Constants.Rarity.EXOTIC,
 		"cols": 18,
 		"rows": 11,
@@ -331,5 +311,5 @@ static func _level_five() -> Dictionary:
 		"base_hp": 15,
 		"start_essence": Constants.TD_START_ESSENCE,
 		"creep_faction": Constants.GuildFaction.GOURMET_GUILD,
-		"waves": _standard_waves(),
+		"waves": [],
 	}

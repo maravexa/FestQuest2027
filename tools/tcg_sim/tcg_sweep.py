@@ -52,6 +52,19 @@ PROCESS_LOCK = threading.Lock()
 ACTIVE_PROCESSES: set[subprocess.Popen] = set()
 
 
+SWEEP_PRESETS = {
+    "Standard": ("standard", "res://shared/data/decks/exotic/"),
+    # The XL pool includes duo and rainbow decks, which require the permissive mixed-pool mode.
+    "XL": ("rainbow", ",".join("res://shared/data/decks/xl/" + family + "/"
+                                for family in ("pillarmax", "mono_duo", "mono_trio", "duo", "rainbow"))),
+    "XL_AllSeasons": ("rainbow", ",".join("res://shared/data/decks/xl/" + family + "/"
+                                           for family in ("pillarmax", "mono_duo", "mono_trio", "duo", "rainbow"))
+                      + ",res://shared/data/decks/s26/exotic/redfang_armada/"),
+    "Standard_AllSeasons": ("standard", "res://shared/data/decks/exotic/,"
+                            "res://shared/data/decks/s26/exotic/redfang_armada/"),
+}
+
+
 class SweepError(RuntimeError):
     pass
 
@@ -301,6 +314,9 @@ def save_status(run_dir: Path, status: dict[str, Any], manifest: dict[str, Any])
 
 
 def simulation_from_args(args: argparse.Namespace) -> dict[str, Any]:
+    preset = getattr(args, "preset", None)
+    if preset:
+        args.deck_mode, args.decks = SWEEP_PRESETS[preset]
     deck_dirs = [part if part.endswith("/") else part + "/"
                  for part in args.decks.split(",") if part]
     return {
@@ -1024,6 +1040,7 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument("--run-id")
     plan.add_argument("--tasks", type=int, default=64)
     plan.add_argument("--godot", default="godot")
+    plan.add_argument("--preset", choices=tuple(SWEEP_PRESETS), help="curated season-scoped deck pool")
     plan.add_argument("--decks", default="res://shared/data/decks/exotic/")
     plan.add_argument("--games", type=int, default=400)
     plan.add_argument("--seed", type=int, default=20250)

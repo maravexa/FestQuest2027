@@ -4,5 +4,5 @@
 
 [resource]
 script = ExtResource("1_deckdef")
-deck_name = "EXOTIC - Fury of the Empress"
+deck_name = "Fury of the Empress"
 card_ids = Array[StringName]([&"il_empress_rachel", &"il_gem_and_zozo", &"il_lucy_furr", &"il_royal_general_daniel", &"il_royal_captain_tony", &"il_amulet_of_the_empress", &"il_imperial_bow", &"il_imperial_sword", &"il_imperial_armor", &"il_imperial_bow", &"il_imperial_shield", &"il_health_potion", &"il_special_arrow_volley", &"il_special_arrow_volley", &"il_special_arrow_volley", &"il_special_rally_the_banner", &"il_special_fortify", &"il_special_bombard", &"il_special_conscription", &"il_special_conscription", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_slayer", &"il_vampire_slayer", &"il_vampire_slayer", &"il_vampire_slayer", &"il_vampire_slayer", &"il_vampire_slayer", &"il_vampire_slayer", &"il_vampire_slayer", &"il_vampire_slayer", &"il_vampire_slayer"])

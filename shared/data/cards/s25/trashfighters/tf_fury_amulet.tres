@@ -16,9 +16,12 @@ description = "A standard attack."
 damage_modifier = 2
 element = 0
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_mmj7u"]
 script = ExtResource("2_ability")
 ability_name = "AmuletFury"
+description = "+30% dodge chance"
+keyword = &"DODGE"
+keyword_value = 30
 
 [resource]
 script = ExtResource("1_carddef")
@@ -31,8 +34,9 @@ faction = 2
 hp = 0
 attack = 0
 defense = 0
+keywords = Array[StringName]([&"DODGE"])
 attack_ability = SubResource("Resource_0llmt")
-gear_ability = SubResource("CardAbility_1")
+gear_ability = SubResource("Resource_mmj7u")
 creature_tag = &"tf_fury_amulet"
 art_focus = SubResource("Resource_vu4np")
 flavor_text = "Made with 100% winds of fury"

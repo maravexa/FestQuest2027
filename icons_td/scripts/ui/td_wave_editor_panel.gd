@@ -40,6 +40,8 @@ func bind(def: TDMapDef) -> void:
 		return
 	_normalize_waves()
 	_reflect_faction()
+	_count_spin.min_value = 0 if _def.endless else MIN_WAVES
+	_count_spin.tooltip_text = "Authored opening waves; generated waves continue indefinitely." if _def.endless else "Total waves to clear."
 	_count_spin.set_value_no_signal(_def.waves.size())
 	_rebuild_list()
 
@@ -56,7 +58,7 @@ func _build() -> Control:
 
 	var help := Label.new()
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	help.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
+	UITextStandard.attach(help, UITextStandard.Role.CAPTION, {"context": &"td_menu"})
 	help.text = "Per wave, add creep groups: a rarity tier + how many. Tick Icon for an icon (boss) group. Creeps are drawn from the chosen faction's S25 roster."
 	box.add_child(help)
 
@@ -109,7 +111,7 @@ func _reflect_faction() -> void:
 func _set_wave_count(count: int) -> void:
 	if _def == null:
 		return
-	count = clampi(count, MIN_WAVES, MAX_WAVES)
+	count = clampi(count, 0 if _def.endless else MIN_WAVES, MAX_WAVES)
 	while _def.waves.size() > count:
 		_def.waves.remove_at(_def.waves.size() - 1)
 	while _def.waves.size() < count:
@@ -141,8 +143,7 @@ func _build_wave_entry(index: int) -> Control:
 
 	var head := Label.new()
 	head.text = "Wave %d" % (index + 1)
-	head.add_theme_font_size_override("font_size", UITouch.font_px(15))
-	head.add_theme_color_override("font_color", Color("#E0C341"))
+	UITextStandard.attach(head, UITextStandard.Role.SECTION, {"context": &"td_menu", "color": Color("#E0C341")})
 	col.add_child(head)
 
 	var hp_spin := _float_spin(float(wave.get("hp_mult", 1.0)), 0.1, 50.0, 0.05,
@@ -228,6 +229,7 @@ func _normalize_wave(w: Dictionary) -> Dictionary:
 		}]
 	return {
 		"hp_mult": float(w.get("hp_mult", 1.0)),
+		"speed_mult": float(w.get("speed_mult", 1.0)),
 		"interval": float(w.get("interval", 0.9)),
 		"reward": int(w.get("reward", 3)),
 		"groups": groups,
@@ -250,15 +252,7 @@ func _section(text: String) -> Label:
 
 
 func _labeled(text: String, control: Control) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	var l := Label.new()
-	l.text = text
-	l.custom_minimum_size = Vector2(110, 0)
-	row.add_child(l)
-	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(control)
-	return row
+	return EditorWidgets.labeled_row(text, control, 110)
 
 func _float_spin(value: float, lo: float, hi: float, step: float, setter: Callable) -> SpinBox:
 	var s := SpinBox.new()

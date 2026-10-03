@@ -78,6 +78,10 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	tree_exiting.connect(_close_owned_popup)
+	visibility_changed.connect(func() -> void:
+		if not is_visible_in_tree():
+			_close_owned_popup())
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	tooltip_text = "Audio settings"
@@ -137,6 +141,12 @@ func open_popup() -> void:
 	_popup.closed.connect(func() -> void: _popup = null)
 	popup_opened.emit(_popup)
 
+
+func _close_owned_popup() -> void:
+	# Root-parented mixers must not outlive the screen that opened them.
+	if is_instance_valid(_popup):
+		_popup._close()
+	_popup = null
 
 ## Only the master channel's state changes the glyph, so the other two rows' traffic is ignored.
 func _on_mix_changed(channel: StringName) -> void:

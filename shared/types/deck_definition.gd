@@ -4,6 +4,8 @@ extends Resource
 
 @export_group("Identity")
 @export var deck_name: String = ""
+## Optional player-selected Icon portrait. Missing/removed/non-Icon choices use the derived portrait.
+@export var profile_card_id: StringName = &""
 
 @export_group("Contents")
 ## Ordered list of card IDs in this deck.
@@ -67,6 +69,10 @@ func is_legal(min_cards: int, max_cards: int) -> bool:
 ## first card in the list, so a profile picture is never a Special or Gear card.
 ## Requires access to the CardDatabase autoload.
 func get_profile_card_id(card_db: Node) -> StringName:
+	if profile_card_id != &"" and profile_card_id in card_ids:
+		var chosen: CardDefinition = card_db.get_card(profile_card_id)
+		if chosen != null and chosen.card_class == Constants.CardClass.ICON:
+			return profile_card_id
 	if card_ids.is_empty():
 		return &""
 

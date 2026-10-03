@@ -19,13 +19,14 @@ damage_modifier = 5
 attack_type = 2
 element = 2
 elemental_chance = 100
+keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Frost Ward"
 description = "melee attackers frozen x1"
 keyword = &"PIP_MELEE"
-shield_modifier = 4
+shield_modifier = 5
 attack_type = 2
 element = 2
 
@@ -34,6 +35,7 @@ script = ExtResource("2_ability")
 ability_name = "Magic Circle"
 description = "+1 DMG per ally Mage ICON"
 keyword = &"ATTACK_PER_MAGE"
+keyword_value = 1
 
 [resource]
 script = ExtResource("1_carddef")

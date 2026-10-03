@@ -1,15 +1,11 @@
-## TDBattleController — hosts one IconsTD match: the TDField play surface beside a right-side
-## column (wave progress, Essence / Base HP, the game-speed button, the card-art tower palette,
-## and a double-height Start Wave), under the shared combat-log top bar, plus the end-of-match
-## overlay. The right column is laid out so it pushes the field aside rather than overlapping it,
-## responsive to the screen size. Drives nothing itself — TDField ticks the TDEngine; this
-## controller wires the engine's signals to the HUD, routes the roster into placement, handles the
-## SPACEBAR Start-Wave hotkey, and freezes the sim (0x) while the pause menu / quit-confirm / end
-## overlay is up.
-##
-## Reports the result to its host (TDMainController) via match_finished(level_id, won, stars).
+## Wires the TD engine, field, palette and shared match UI.
+## The field advances simulation; blocking overlays freeze it. A run settles before
+## results are shown, and Continue/Retry handle navigation after that settlement.
 class_name TDBattleController
 extends PanelContainer
+
+const ResultOverlay = preload("res://icons_td/scripts/ui/td_result_overlay.gd")
+const BattleCheats = preload("res://icons_td/scripts/dev/td_battle_cheats.gd")
 
 ## Theme context for this screen's text roles (Unified Theme Editor → "Icons TD — In-Match").
 const TEXT_CONTEXT: StringName = &"td_play"
@@ -44,6 +40,7 @@ var _speed_btn: Button = null
 ## The right-side column hosting the wave/essence/health readouts, the tower palette, and the
 ## speed / start-wave controls — the old top status strip + bottom bar, consolidated.
 var _right_column: PanelContainer = null
+var _right_content: VBoxContainer = null
 var _palette: TDTowerPalette = null
 ## Player-chosen play speed (1x / 2x / 3x). The pause menu freezes the sim to 0x without changing it.
 var _selected_speed: float = 1.0
@@ -58,12 +55,25 @@ var _quit_confirm: StyledConfirmDialog = null
 ## The shared pause overlay (Resume / Theme / Quit), shown on Escape during a live level. While it
 ## (or the quit-confirm / end overlay) is up, _apply_time_scale() freezes the sim to 0x.
 var _pause_overlay: PauseOverlay = null
+var _run_session: TDRunSession = null
+var _settlement: Dictionary = {}
+var _tower_actions: HBoxContainer = null
+var _base_effects_label: Label = null
+var _navigation_requested: bool = false
+var _unsaved_confirm: StyledConfirmDialog = null
 
-func setup(def: TDMapDef, deck: Array[CardDefinition]) -> void:
+func setup(def: TDMapDef, deck: Array[CardDefinition], run_session: TDRunSession = null) -> void:
 	_def = def
 	_deck = deck
+	_run_session = run_session
+	_settlement = {}
+	_navigation_requested = false
+	_unsaved_confirm = null
 	# Re-entrant (used by Retry): tear down any prior run first.
 	for child: Node in get_children():
+		child.process_mode = Node.PROCESS_MODE_DISABLED
+		if child is CanvasItem:
+			(child as CanvasItem).hide()
 		child.queue_free()
 	_selected_speed = 1.0
 	_overlay = null
@@ -77,11 +87,17 @@ func setup(def: TDMapDef, deck: Array[CardDefinition]) -> void:
 	MenuStyle.apply_black_background(self)
 
 	_engine = TDEngine.new()
-	_engine.setup(_def)
+	_engine.setup(_def, _deck)
 
 	# Build the layout first; it creates the TDField inside the content row (left of the right column).
 	_build_hud()
 	_field.attach(_engine)
+	_field.selection_changed.connect(_palette.set_selected_card)
+	_field.selected_tower_changed.connect(func(tower: TDTower) -> void:
+		_tower_actions.visible = tower != null
+		var sell: Button = _tower_actions.get_child(1) as Button
+		sell.disabled = tower == null or tower.is_support
+		sell.tooltip_text = "Temporary support cannot be sold." if tower != null and tower.is_support else "")
 	_field.tower_placed.connect(_on_board_changed)
 	_field.tower_sold.connect(_on_board_changed)
 	# Board actions the player takes with the MOUSE ON THE FIELD — placing, selling, flipping a
@@ -124,6 +140,7 @@ func _build_hud() -> void:
 	_combat_log = CombatLogController.new()
 	_combat_log.time_mode = CombatLogController.TimeMode.ELAPSED
 	_combat_log.game_context = DevCheats.Game.ICONS_TD
+	_combat_log.extra_command_help = BattleCheats.HELP
 	_combat_log.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_combat_log.exit_requested.connect(_on_exit_requested)
 	_combat_log.command_submitted.connect(_on_combat_log_command)
@@ -177,17 +194,13 @@ func _build_right_column() -> PanelContainer:
 	panel.add_child(margin)
 
 	var col: VBoxContainer = VBoxContainer.new()
+	_right_content = col
 	col.add_theme_constant_override("separation", 10)
 	margin.add_child(col)
 
 	# 1. Wave progress.
-	_wave_label = Label.new()
-	_wave_label.text = "WAVE - / -"
+	_wave_label = _stat_label("WAVE - / -", Color.WHITE, 26)
 	_wave_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_wave_label.add_theme_font_size_override("font_size", UITouch.font_px(26))
-	_wave_label.add_theme_color_override("font_color", Color.WHITE)
-	_wave_label.add_theme_constant_override("outline_size", 5)
-	_wave_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	col.add_child(_wave_label)
 
 	# 2. Essence + Health.
@@ -199,6 +212,18 @@ func _build_right_column() -> PanelContainer:
 	stats.add_child(_essence_label)
 	_base_label = _stat_label("♥ 0", TDPalette.VIBRANT_RED, 26)
 	stats.add_child(_base_label)
+	_base_effects_label = Label.new()
+	_base_effects_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_base_effects_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITextStandard.attach(_base_effects_label, UITextStandard.Role.CAPTION, {"context": TEXT_CONTEXT})
+	var effect_area := Control.new()
+	effect_area.name = "BaseEffectsArea"
+	effect_area.custom_minimum_size.y = 48
+	effect_area.clip_contents = true
+	col.add_child(effect_area)
+	effect_area.add_child(_base_effects_label)
+	_base_effects_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_base_effects_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 	# 3. Game speed — above the tower spawn buttons, below the essence/health line.
 	_speed_btn = Button.new()
@@ -214,6 +239,19 @@ func _build_right_column() -> PanelContainer:
 	_palette.setup(_deck)
 	_palette.icon_armed.connect(func(card: CardDefinition) -> void: _field.set_selected_card(card))
 	col.add_child(_palette)
+	_tower_actions = HBoxContainer.new()
+	_tower_actions.visible = false
+	col.add_child(_tower_actions)
+	for action: String in ["Switch Stance", "Sell Tower"]:
+		var button := Button.new()
+		button.text = action
+		MenuStyle.style_menu_button(button, 14, 0, 44)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_tower_actions.add_child(button)
+		if action == "Switch Stance":
+			button.pressed.connect(func() -> void: _field.toggle_selected_tower_stance())
+		else:
+			button.pressed.connect(func() -> void: _field.sell_selected_tower())
 
 	# 5. Start Wave — a double-height button. SPACEBAR is a hotkey for it (see _input), so the button
 	# stacks "START WAVE" over a translucent-grey "SPACEBAR" hint. The labels are mouse-transparent
@@ -244,11 +282,10 @@ func _start_line_label(text: String, font_size: int, color: Color, outline: int)
 	var l: Label = Label.new()
 	l.text = text
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.add_theme_font_size_override("font_size", UITouch.font_px(font_size))
-	l.add_theme_color_override("font_color", color)
-	if outline > 0:
-		l.add_theme_constant_override("outline_size", outline)
-		l.add_theme_color_override("font_outline_color", Color.BLACK)
+	UITextStandard.attach(l, UITextStandard.Role.CAPTION, {
+		"context": TEXT_CONTEXT, "base_size": font_size, "color": color,
+	})
+	l.add_theme_constant_override("outline_size", outline)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
 
@@ -256,6 +293,10 @@ func _start_line_label(text: String, font_size: int, color: Color, outline: int)
 func _update_right_column_width() -> void:
 	if _right_column != null:
 		_right_column.custom_minimum_size.x = clampf(size.x * RIGHT_COL_FRAC, RIGHT_COL_MIN, RIGHT_COL_MAX)
+	if _start_btn != null:
+		_start_btn.custom_minimum_size.y = 64.0 if size.y < 720.0 else 104.0
+	if _right_content != null:
+		_right_content.add_theme_constant_override("separation", 6 if size.y < 720.0 else 10)
 
 # ---------------------------------------------------------------------------
 # Engine wiring
@@ -266,6 +307,10 @@ func _connect_engine() -> void:
 	_engine.base_hp_changed.connect(func(_v: int) -> void: _refresh_labels())
 	_engine.wave_changed.connect(func(_i: int, _t: int) -> void: _refresh_labels())
 	_engine.towers_changed.connect(_refresh_labels)
+	_engine.specials_changed.connect(_refresh_labels)
+	_engine.special_cast.connect(func(info: Dictionary) -> void:
+		_refresh_labels()
+		_on_status(str(info.get("description", "Special cast"))))
 	_engine.status_message.connect(_on_status)
 	_engine.level_won.connect(_on_level_won)
 	_engine.level_lost.connect(_on_level_lost)
@@ -280,7 +325,11 @@ func _connect_engine() -> void:
 func _process(_delta: float) -> void:
 	if _engine == null or _start_btn == null:
 		return
-	_start_btn.disabled = not _engine.can_start_wave()
+	_start_btn.disabled = not _engine.can_start_wave() or _is_blocked()
+	_palette.update_state(_engine.essence, _engine.placed_card_ids(), _engine.next_tower_cost(), _engine)
+	var bonus: int = _engine.early_wave_bonus()
+	(_start_label_box.get_child(0) as Label).text = "SEND NEXT WAVE" if bonus > 0 else "START WAVE"
+	(_start_label_box.get_child(1) as Label).text = "SPACE · +%d ESSENCE" % bonus if bonus > 0 else "SPACEBAR"
 	# A Button doesn't dim its child controls, so dim the overlaid label stack to match the disabled
 	# (no-wave-available) state.
 	if _start_label_box != null:
@@ -302,46 +351,44 @@ func _is_blocked() -> bool:
 		or (_pause_overlay != null and is_instance_valid(_pause_overlay)) \
 		or (_quit_confirm != null and is_instance_valid(_quit_confirm) and _quit_confirm.visible)
 
-## Keyboard hotkeys, handled in _input (ahead of focus traversal) so they fire no matter which widget
-## holds focus:
-##   * TAB always toggles the combat log and NEVER cycles UI focus — it is consumed unconditionally so
-##     focus traversal never sees it, and only toggles when the player isn't typing in the chat box.
-##   * SPACE is the Start Wave hotkey — suppressed while typing in the chat, while a blocking overlay
-##     is up, or when no wave can currently be started.
+## Space starts a wave during live play. Text fields and modal overlays keep their input;
+## Tab remains keyboard focus traversal for palette, tower actions and dialog buttons.
 func _input(event: InputEvent) -> void:
-	if not (event is InputEventKey and event.pressed and not event.echo):
-		return
-	var keycode: int = (event as InputEventKey).keycode
+	if not (event is InputEventKey and event.pressed and not event.echo): return
+	var key: InputEventKey = event as InputEventKey
+	if key.ctrl_pressed or key.alt_pressed or key.meta_pressed: return
 	var focus_owner: Control = get_viewport().gui_get_focus_owner()
-	var typing: bool = focus_owner is LineEdit or focus_owner is TextEdit
-	if keycode == KEY_TAB:
-		# Swallow TAB always (so it can't tab through the HUD); toggle the log unless typing.
+	if focus_owner is LineEdit or focus_owner is TextEdit or _is_blocked(): return
+	if _engine == null or _engine.game_over: return
+	if key.keycode == KEY_SPACE:
 		get_viewport().set_input_as_handled()
-		if not typing and _combat_log != null:
-			_combat_log.toggle_expanded()
-		return
-	if keycode != KEY_SPACE:
-		return
-	if typing:
-		return  # let the combat-log chat type a space
-	if _is_blocked():
-		return  # let the pause / quit / end overlay own its own input
-	# Reserve the space bar for the hotkey during live play so it never leaks to a focused palette
-	# toggle; only actually launch when a wave can currently be started.
-	get_viewport().set_input_as_handled()
-	if _engine != null and _engine.can_start_wave():
-		_on_start_wave()
+		if _engine.can_start_wave(): _on_start_wave()
+	elif key.keycode >= KEY_1 and key.keycode <= KEY_4:
+		get_viewport().set_input_as_handled()
+		_palette.arm_special(key.keycode - KEY_1)
 
 func _refresh_labels() -> void:
 	if _engine == null:
 		return
 	_essence_label.text = "⬡ %d" % _engine.essence
 	_base_label.text = "♥ %d" % _engine.base_hp
-	var total: int = _engine.total_waves()
-	var shown: int = clampi(_engine.wave_index + 1, 0, total)
-	_wave_label.text = "WAVE %d / %d" % [shown, total]
+	var base: Dictionary = _engine.get_base_status()
+	var effects: PackedStringArray = []
+	if int(base.get("shield", 0)) > 0:
+		effects.append("Shield %d" % int(base.shield))
+	if int(base.get("overheal", 0)) > 0:
+		effects.append("Overheal %d" % int(base.overheal))
+	if float(base.get("collection_multiplier", 1.0)) > 1.0:
+		effects.append("Essence +%d%%" % roundi((float(base.collection_multiplier) - 1.0) * 100.0))
+	if float(base.get("resist", 0.0)) > 0.0:
+		effects.append("Leak resistance active")
+	if float(base.get("dodge", 0.0)) > 0.0:
+		effects.append("Leak dodge active")
+	_base_effects_label.text = " · ".join(effects)
+	_base_effects_label.tooltip_text = _base_effects_label.text
+	_wave_label.text = _engine.wave_label()
 	if _palette != null:
-		_palette.update_state(_engine.essence, _engine.placed_card_ids(), _engine.next_tower_cost())
+		_palette.update_state(_engine.essence, _engine.placed_card_ids(), _engine.next_tower_cost(), _engine)
 
 func _on_status(text: String) -> void:
 	# Mirror every engine status line into the combat log so the match has a timestamped event trail.
@@ -353,11 +400,7 @@ func _on_board_changed() -> void:
 	_refresh_labels()
 
 func _on_start_wave() -> void:
-	_engine.start_next_wave()
-	if _combat_log != null:
-		var total: int = _engine.total_waves()
-		var shown: int = clampi(_engine.wave_index + 1, 0, total)
-		_combat_log.add_event("Wave %d / %d sent" % [shown, total], "combat", "wave")
+	if not _is_blocked(): _engine.start_next_wave()
 
 ## Cycles the play speed 1x → 2x → 3x → 1x. _apply_time_scale() (run each frame) pushes the chosen
 ## speed onto the field unless the game is paused, so this only records the choice + updates the label.
@@ -379,6 +422,8 @@ func _on_toggle_speed() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	# ui_cancel rather than a raw KEY_ESCAPE, so a gamepad's B pauses exactly like Esc does.
 	if not event.is_action_pressed(&"ui_cancel"):
+		return
+	if _overlay != null or (_quit_confirm != null and _quit_confirm.visible):
 		return
 	if _pause_overlay != null and is_instance_valid(_pause_overlay):
 		return
@@ -404,8 +449,7 @@ func _show_pause_overlay() -> void:
 ## leaves straight away with the decided result; otherwise it asks before abandoning the level.
 func _on_exit_requested() -> void:
 	if _overlay != null:
-		var won: bool = _engine != null and _engine.won
-		match_finished.emit(_def.id, won, _engine.compute_stars() if won else 0)
+		_leave_result()
 		return
 	_confirm_quit()
 
@@ -415,15 +459,16 @@ func _confirm_quit() -> void:
 		_quit_confirm = StyledConfirmDialog.new()
 		_quit_confirm.setup("Forfeit Level", "Are you sure you want to leave?\nYou'll forfeit this level.", "Forfeit", "Keep Playing")
 		_quit_confirm.process_mode = Node.PROCESS_MODE_ALWAYS
-		_quit_confirm.confirmed.connect(func() -> void: match_finished.emit(_def.id, false, 0))
+		_quit_confirm.confirmed.connect(func() -> void:
+			_engine.forfeit()
+			_leave_result())
 		add_child(_quit_confirm)
 	_quit_confirm.popup()
 
-## The combat log already ran any shared DevCheats cheat and /clear itself; IconsTD has no extra
-## commands, so anything emitted here is an unknown command.
+## Shared profile commands run in DevCheats; battle mutations use the TD test adapter.
 func _on_combat_log_command(command: String) -> void:
-	if _combat_log != null:
-		_combat_log.add_event("unknown command \"/%s\". Type /help for the list." % command, "warning", "dev")
+	for entry: Dictionary in BattleCheats.run(command, self):
+		_combat_log.add_event(str(entry.text), "warning" if entry.level == "error" else "keywords", "dev")
 
 # ---------------------------------------------------------------------------
 # End of match
@@ -442,30 +487,80 @@ func _on_level_lost() -> void:
 	_show_overlay(false, 0)
 
 func _show_overlay(won: bool, stars: int) -> void:
-	if _overlay != null:
+	if _overlay != null or not _engine.game_over:
 		return
+	_settle_result(won, stars)
 	if _field != null:
 		_field.set_selected_card(null)
-	var overlay := MatchResultOverlay.new()
+	var overlay := ResultOverlay.new()
 	add_child(overlay)
 	overlay.setup(won, _result_opts(won, stars))
+	if won and not _def.endless and bool(_settlement.get("saved", false)) and bool(_settlement.get("qualified", false)):
+		overlay.configure_spoils(_run_session.get_provenance(), _def.tier)
 	overlay.retry_requested.connect(_on_retry)
-	overlay.continue_requested.connect(func() -> void: match_finished.emit(_def.id, won, stars))
+	overlay.continue_requested.connect(_leave_result)
+	if _has_unsaved_result():
+		overlay.add_action("Retry Save", false).pressed.connect(_retry_result_save)
 	_overlay = overlay
+	_apply_time_scale()
+
+func _settle_result(won: bool, stars: int) -> void:
+	_settlement = _run_session.settle(won, stars, _engine.get_run_summary()) if _run_session != null \
+		else {"saved": false, "qualified": false, "reason": "Practice run — no Campaign progress."}
+
+func _has_unsaved_result() -> bool:
+	return bool(_settlement.get("qualified", false)) and not bool(_settlement.get("saved", false))
+
+func _retry_result_save() -> void:
+	if _overlay != null:
+		_overlay.hide()
+		_overlay.process_mode = Node.PROCESS_MODE_DISABLED
+		_overlay.queue_free()
+		_overlay = null
+	_show_overlay(_engine.won, _engine.compute_stars())
+
+func _leave_result() -> void:
+	if _navigation_requested:
+		return
+	_navigate_after_result(_emit_result_once)
+
+func _emit_result_once() -> void:
+	if _navigation_requested:
+		return
+	_navigation_requested = true
+	match_finished.emit(_def.id, _engine.won, _engine.compute_stars())
+
+func _navigate_after_result(action: Callable) -> void:
+	if not _has_unsaved_result():
+		action.call()
+		return
+	if is_instance_valid(_unsaved_confirm) and _unsaved_confirm.visible:
+		return
+	var confirm := StyledConfirmDialog.new()
+	_unsaved_confirm = confirm
+	confirm.setup("Result not saved", "Your Campaign progress could not be saved. Leave without saving?", "Leave Unsaved", "Keep Result")
+	confirm.confirmed.connect(action)
+	confirm.confirmed.connect(confirm.queue_free, CONNECT_ONE_SHOT)
+	confirm.canceled.connect(confirm.queue_free, CONNECT_ONE_SHOT)
+	add_child(confirm)
+	confirm.popup()
 
 ## This level's numbers, laid into the shared end-of-match screen's three columns: what happened
 ## (review), what was at stake (spoils), and what the run banked (rewards). See
 ## `shared/ui/match_result_overlay.gd`.
 func _result_opts(won: bool, stars: int) -> Dictionary:
 	var total: int = _engine.total_waves()
-	var reached: int = clampi(_engine.wave_index + 1, 0, total)
+	var reached: int = maxi(0, _engine.wave_index + 1)
+	var progress: String = "Wave %d · Endless" % reached if _def.endless else "%d / %d waves" % [reached, total]
 	var opts: Dictionary = {
 		"context": TEXT_CONTEXT,
-		"subtitle": "%s — %d / %d waves" % [_level_name(), reached, total],
+		"tabbed": true,
+		"subtitle": "%s — %s" % [_level_name(), progress],
 		"stars_text": TDFormat.stars_text(stars),
 		"review_headings": ["STAT", "RESULT"],
 		"review_rows": [
-			["Waves Survived", "%d / %d" % [reached, total]],
+			["Waves Cleared", str(_engine.get_run_summary().cleared_waves)],
+			["Wave Reached", str(reached)],
 			["Enemies Killed", str(_engine.kills)],
 			["Base HP Left", str(maxi(_engine.base_hp, 0))],
 			["Towers Standing", str(_engine.towers.size())],
@@ -474,18 +569,25 @@ func _result_opts(won: bool, stars: int) -> Dictionary:
 		# The star row is this layer's trophy, so it is the one display-sized thing on the screen
 		# besides the result word.
 		"spoils_lines": [{
-			"text": TDFormat.stars_text(stars) if won else "The base fell before the last wave.",
+			"text": TDFormat.stars_text(stars) if won else ("Endless run finished." if _def.endless else "The base fell before the last wave."),
 			"color": MatchResultOverlay.STAR_COLOR if won else MatchResultOverlay.LOSE_COLOR,
 			"base_px": 96 if won else MatchResultOverlay.SUBTITLE_PX,
 		}],
 	}
-	if won:
+	if _has_unsaved_result():
+		opts["reward_lines"] = ["Progress not saved", str(_settlement.get("reason", "Please try saving again."))]
+	elif not bool(_settlement.get("qualified", false)):
+		opts["rewards_empty"] = str(_settlement.get("reason", "This run does not grant Campaign progress."))
+	elif _def.endless:
+		opts["reward_lines"] = ["Endless record saved", "Best wave: %d" % IconsTDSaveManager.get_stat("endless_best_wave")]
+	elif won:
 		opts["reward_lines"] = [
 			{"text": "Level cleared", "color": MatchResultOverlay.WIN_COLOR},
 			"%d of 3 stars banked" % stars,
+			"%d %s wins" % [IconsTDSaveManager.get_campaign_wins(_def.id), RarityBadge.get_rarity_display_name(_def.tier)],
 		]
 	else:
-		opts["rewards_empty"] = "Clear the level to bank its stars."
+		opts["rewards_empty"] = "Campaign attempt saved. Clear the level to earn stars."
 	return opts
 
 ## The level's display name for the result subtitle, falling back to its id.
@@ -495,11 +597,10 @@ func _level_name() -> String:
 	return _def.display_name if _def.display_name != "" else String(_def.id)
 
 func _on_retry() -> void:
-	# Persist a win before retrying so progress isn't lost, then rebuild the match.
-	if _engine != null and _engine.won:
-		match_finished.emit(_def.id, true, _engine.compute_stars())
+	if _engine == null or not _engine.game_over or _navigation_requested:
 		return
-	setup(_def, _deck)
+	_navigate_after_result(func() -> void:
+		setup(_def, _deck, _run_session.retry() if _run_session != null else null))
 
 # ---------------------------------------------------------------------------
 # Styling helpers

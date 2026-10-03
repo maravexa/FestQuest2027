@@ -87,6 +87,10 @@ var _build_generation: int = 0
 
 
 func _ready() -> void:
+	for changed: Signal in [DevTools.button_visible_changed, DevTools.deck_editor_enabled_changed, DevTools.card_editor_enabled_changed]:
+		changed.connect(func(_enabled: bool) -> void:
+			_close_viewer()
+			_rebuild_content.call_deferred())
 	_entries_by_season = ConceptArtLibrary.list_entries_by_season()
 	_season = _default_season()
 	_build_ui()
@@ -304,7 +308,7 @@ func _build_empty_state() -> Control:
 func _is_unlocked(index: int) -> bool:
 	if index < 0 or index >= _entries.size():
 		return false
-	return StatsMgr.is_collectable_unlocked(str(_entries[index].get("path", "")))
+	return DevTools.is_dev_tools_enabled() or StatsMgr.is_collectable_unlocked(str(_entries[index].get("path", "")))
 
 
 func _build_tile(index: int) -> Control:

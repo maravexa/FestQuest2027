@@ -8,6 +8,7 @@ signal deck_saved(deck: DeckDefinition)
 ## behavior do not have to infer which of the two independent deck stores changed.
 signal xl_deck_saved(deck: DeckDefinition)
 signal deck_deleted(deck_id: StringName)
+signal deck_profile_changed(deck_name: StringName, xl: bool)
 ## Emitted whenever the active deck changes (set explicitly, auto-adopted, or
 ## reassigned after the active deck is deleted). Carries the new active deck name
 ## (&"" when no decks remain).
@@ -80,12 +81,17 @@ func reload_for_profile() -> void:
 		_ensure_dev_decks()
 
 ## The Mods screen flips three granular flags in sequence. Defer until all three setters have run,
-## then seed every shipped Exotic Standard deck and every Exotic-pool XL test deck into this
+## then seed every shipped Standard deck and every XL test deck into this
 ## profile's two rosters. Existing decks are never replaced, so a developer's edits survive.
+var _dev_seed_pending: bool = false
+
 func _on_dev_tool_flag_changed(_enabled: bool) -> void:
-	_ensure_dev_decks.call_deferred()
+	if not _dev_seed_pending:
+		_dev_seed_pending = true
+		_ensure_dev_decks.call_deferred()
 
 func _ensure_dev_decks() -> void:
+	_dev_seed_pending = false
 	# Headless balance/verification runs deliberately pass --no-mods so they cannot mutate or read
 	# the developer's real profile as an input. Honor that isolation for dev-roster seeding too.
 	if "--no-mods" in OS.get_cmdline_user_args():
@@ -93,7 +99,7 @@ func _ensure_dev_decks() -> void:
 	if not _profile().has_profile() or not DevTools.is_dev_tools_enabled():
 		return
 	var added_standard: Array[DeckDefinition] = _append_missing_resource_decks(
-		DEV_STANDARD_DECK_DIR, _decks, false)
+		"res://shared/data/decks/", _decks, true)
 	var added_xl: Array[DeckDefinition] = _append_missing_resource_decks(
 		DEV_XL_DECK_DIR, _xl_decks, true)
 	if added_standard.is_empty() and added_xl.is_empty():
@@ -109,7 +115,7 @@ func _ensure_dev_decks() -> void:
 	for deck: DeckDefinition in added_standard:
 		deck_saved.emit(deck)
 	for deck: DeckDefinition in added_xl:
-		deck_saved.emit(deck)
+		xl_deck_saved.emit(deck)
 	if active_changed:
 		active_deck_changed.emit(_active_deck_name)
 
@@ -119,13 +125,30 @@ func _append_missing_resource_decks(dir_path: String, destination: Array[DeckDef
 	var known: Dictionary = {}
 	for existing: DeckDefinition in destination:
 		known[StringName(existing.deck_name)] = true
+		if existing.has_meta("dev_source"):
+			known[str(existing.get_meta("dev_source"))] = true
 	for path: String in ResourceLibrary.list_resource_paths(dir_path, recursive):
 		var source: DeckDefinition = load(path) as DeckDefinition
-		if source == null or known.has(StringName(source.deck_name)):
+		if source == null or known.has(path):
+			continue
+		if (dir_path == DEV_XL_DECK_DIR) != (source.card_ids.size() > 40):
+			continue
+		var seasons: Array = source.get_season_set(CardDatabase)
+		if seasons.any(func(season: int) -> bool: return not BuildProfile.ships_season(season)):
+			continue
+		if destination.any(func(saved: DeckDefinition) -> bool:
+			return saved.deck_name == source.deck_name and saved.card_ids == source.card_ids):
 			continue
 		var copy := DeckDefinition.new()
 		copy.deck_name = source.deck_name
+		var suffix: int = 2
+		while known.has(StringName(copy.deck_name)):
+			copy.deck_name = "%s (DEV %d)" % [source.deck_name, suffix]
+			suffix += 1
+		copy.set_meta("dev_source", path)
+		known[path] = true
 		copy.card_ids = source.card_ids.duplicate()
+		copy.profile_card_id = source.profile_card_id
 		destination.append(copy)
 		added.append(copy)
 		known[StringName(copy.deck_name)] = true
@@ -331,13 +354,13 @@ func serialize() -> Dictionary:
 		var ids: Array = []
 		for cid: StringName in deck.card_ids:
 			ids.append(str(cid))
-		decks_data.append({"deck_name": deck.deck_name, "card_ids": ids})
+		decks_data.append({"deck_name": deck.deck_name, "card_ids": ids, "profile_card_id": str(deck.profile_card_id), "dev_source": str(deck.get_meta("dev_source", ""))})
 	var xl_data: Array = []
 	for deck: DeckDefinition in _xl_decks:
 		var ids: Array = []
 		for cid: StringName in deck.card_ids:
 			ids.append(str(cid))
-		xl_data.append({"deck_name": deck.deck_name, "card_ids": ids})
+		xl_data.append({"deck_name": deck.deck_name, "card_ids": ids, "profile_card_id": str(deck.profile_card_id), "dev_source": str(deck.get_meta("dev_source", ""))})
 	return {
 		"player_decks": decks_data, "active_deck": str(_active_deck_name),
 		"xl_decks": xl_data, "active_xl_deck": str(_active_xl_deck_name),
@@ -346,16 +369,35 @@ func serialize() -> Dictionary:
 
 func deserialize(data: Dictionary) -> void:
 	_decks.clear()
+	var used_names: Dictionary = {}
+	var migrated_names: Dictionary = {}
 	for deck_data: Dictionary in data.get("player_decks", []):
 		var deck: DeckDefinition = DeckDefinition.new()
-		deck.deck_name = _migrated_shipped_deck_name(str(deck_data.get("deck_name", "")))
+		deck.profile_card_id = StringName(str(deck_data.get("profile_card_id", "")))
+		if not str(deck_data.get("dev_source", "")).is_empty():
+			deck.set_meta("dev_source", str(deck_data["dev_source"]))
+		var old_name: String = str(deck_data.get("deck_name", ""))
+		var base_name: String = _migrated_shipped_deck_name(old_name)
+		deck.deck_name = base_name
+		# Players may have saved multiple rarity variants of the same shipped archetype.
+		# Keep every list addressable after dropping their former distinguishing prefixes.
+		var suffix: int = 2
+		while used_names.has(deck.deck_name):
+			deck.deck_name = "%s (%d)" % [base_name, suffix]
+			suffix += 1
+		used_names[deck.deck_name] = true
+		migrated_names[old_name] = deck.deck_name
 		for cid: String in deck_data.get("card_ids", []):
 			deck.card_ids.append(StringName(cid))
 		_decks.append(deck)
-	_active_deck_name = StringName(_migrated_shipped_deck_name(str(data.get("active_deck", ""))))
+	var old_active: String = str(data.get("active_deck", ""))
+	_active_deck_name = StringName(migrated_names.get(old_active, _migrated_shipped_deck_name(old_active)))
 	_xl_decks.clear()
 	for deck_data: Dictionary in data.get("xl_decks", []):
 		var deck: DeckDefinition = DeckDefinition.new()
+		deck.profile_card_id = StringName(str(deck_data.get("profile_card_id", "")))
+		if not str(deck_data.get("dev_source", "")).is_empty():
+			deck.set_meta("dev_source", str(deck_data["dev_source"]))
 		deck.deck_name = deck_data.get("deck_name", "")
 		for cid: String in deck_data.get("card_ids", []):
 			deck.card_ids.append(StringName(cid))
@@ -369,31 +411,30 @@ func deserialize(data: Dictionary) -> void:
 	_ensure_valid_active()
 
 
-## Rarity prefixes are part of shipped deck display names; preserve them while replacing only the
-## pillar name. An unprefixed value is supported for older development profiles as well.
+## Migrate old archetype names and remove redundant rarity labels from saved deck names.
 static func _migrated_shipped_deck_name(old_name: String) -> String:
-	for previous: String in SHIPPED_DECK_RENAMES:
-		if old_name == previous:
-			return str(SHIPPED_DECK_RENAMES[previous])
-		var suffix := " - " + previous
-		if old_name.ends_with(suffix):
-			return old_name.trim_suffix(previous) + str(SHIPPED_DECK_RENAMES[previous])
-	return old_name
+	var name: String = old_name
+	for rarity: String in ["COMMON", "ODD", "RARE", "EXOTIC"]:
+		for separator: String in [" - ", " -- ", " – ", " — "]:
+			name = name.trim_prefix(rarity + separator)
+	return str(SHIPPED_DECK_RENAMES.get(name, name))
 
 # ---------------------------------------------------------------------------
 # Standalone disk persistence (independent of save slots)
 # ---------------------------------------------------------------------------
 
-func _save_to_disk() -> void:
+func _save_to_disk() -> bool:
 	if not _profile().has_profile():
-		return
+		return false
 	var path: String = _profile().get_profile_path(DECKS_FILE)
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
 		push_warning("DeckMgr: cannot write decks to '%s'" % path)
-		return
+		return false
 	file.store_string(JSON.stringify(serialize(), "\t"))
+	var ok: bool = file.get_error() == OK
 	file.close()
+	return ok
 
 func _load_from_disk() -> void:
 	var path: String = _profile().get_profile_path(DECKS_FILE)
@@ -408,3 +449,33 @@ func _load_from_disk() -> void:
 	var parsed: Variant = JSON.parse_string(text)
 	if parsed is Dictionary:
 		deserialize(parsed)
+
+
+## A cosmetic edit persists immediately without committing working card changes or awarding
+## XL-save progression. Failure restores the previous choice and emits no success signal.
+func set_deck_profile_card(deck_name: StringName, card_id: StringName, xl: bool = false,
+		working_ids: Array[StringName] = []) -> Error:
+	var deck: DeckDefinition = get_xl_deck(deck_name) if xl else get_deck(deck_name)
+	var card: CardDefinition = CardDatabase.get_card(card_id)
+	var allowed_ids: Array[StringName] = working_ids if not working_ids.is_empty() else (deck.card_ids if deck != null else [])
+	if deck == null or card == null or card_id not in allowed_ids or card.card_class != Constants.CardClass.ICON:
+		return ERR_INVALID_PARAMETER
+	var previous: StringName = deck.profile_card_id
+	deck.profile_card_id = card_id
+	if not _save_to_disk():
+		deck.profile_card_id = previous
+		return ERR_CANT_CREATE
+	deck_profile_changed.emit(deck_name, xl)
+	return OK
+
+
+## Apply a player's saved portrait preference to a shipped deck without replacing its composition.
+func resolve_profile_card_id(deck: DeckDefinition, xl: bool = false) -> StringName:
+	if deck == null:
+		return &""
+	var saved: DeckDefinition = get_xl_deck(StringName(deck.deck_name)) if xl else get_deck(StringName(deck.deck_name))
+	if saved != null and saved.profile_card_id != &"" and saved.profile_card_id in deck.card_ids:
+		var card: CardDefinition = CardDatabase.get_card(saved.profile_card_id)
+		if card != null and card.card_class == Constants.CardClass.ICON:
+			return saved.profile_card_id
+	return deck.get_profile_card_id(CardDatabase)

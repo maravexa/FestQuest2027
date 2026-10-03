@@ -1253,19 +1253,11 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack
 	# element leads because it is what the pips qualify — reading "HEX ●100% ●●50%" as one phrase
 	# only works if the element name is next to it rather than parked after a run of stat tokens.
 	lines += elem_line
-	# The ELEMENT PROC STANDARD number, not the authored one — this is what the engine will roll.
-	# Shown as PIPS rather than "[100%] [50% x2]": a stack is a dot everywhere else in the game, so
-	# the card face states the outcome in the same currency the board does. The base proc applies
-	# stack_count stacks and the double applies twice that, matching "one pip per stack".
 	var proc_pct: int = card_def.proc_chance_for(ability) if card_def != null else ability.elemental_chance
 	if has_element and proc_pct > 0:
-		var stacks: int = maxi(1, ability.stack_count)
-		lines += " %s %d%%" % [AbilityText.pips(ability.element, stacks), proc_pct]
-		var dbl_pct: int = card_def.proc_double_chance_for(ability) if card_def != null else 0
-		if dbl_pct > 0:
-			lines += " %s %d%%" % [AbilityText.pips(ability.element, stacks * 2), dbl_pct]
+		lines += " %s %d%%" % [AbilityText.proc_pips(ability.element, proc_pct, ability.stack_count), proc_pct]
 	# A SPECIAL's buff has a lifetime, and without it the card reads as a permanent grant. Sourced
-	# from SpecialResolver.SPECIAL_PREVIEW, the same mirror the hover tracers price the card from,
+	# from SpecialResolver.buff_duration(), shared with resolution and hover previews,
 	# so the number on the card and the number in the preview cannot drift apart. -1 means the card
 	# grants no timed buff (a damage or heal special) and says nothing; 0 means the effect is
 	# permanent and says so. It stays on the ELEMENT line because that is what it qualifies — alone
@@ -1380,7 +1372,9 @@ func _style_gear_cell(cell: PanelContainer, text_label: RichTextLabel, attack_ic
 		var elem_line: String = Constants.ElementType.keys()[element]
 		var gear_proc_pct: int = card_def.proc_chance_for(ability) if (card_def != null and ability != null) else 0
 		if gear_proc_pct > 0:
-			elem_line += " [%d%%]" % gear_proc_pct
+			elem_line += " %s %d%%" % [AbilityText.proc_pips(ability.element, gear_proc_pct, ability.stack_count), gear_proc_pct]
+		if ability != null and ability.elemental_chance_bonus != 0:
+			elem_line += " +%d%% elemental chance" % ability.elemental_chance_bonus
 		lines += "%s\n" % elem_line
 	if editable_slot:
 		var gear_desc: String = ability.description if (ability != null and ability.description != "") else "(add description…)"

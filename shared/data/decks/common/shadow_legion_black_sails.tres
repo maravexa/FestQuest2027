@@ -4,5 +4,5 @@
 
 [resource]
 script = ExtResource("1_deckdef")
-deck_name = "COMMON - Black Sails"
+deck_name = "Black Sails"
 card_ids = Array[StringName]([&"sl_bandit_chris", &"sl_bandit_morel", &"sl_bandit_neal", &"sl_health_poison", &"sl_health_poison", &"sl_health_poison", &"sl_health_poison", &"sl_pirate_cutlass", &"sl_shadow_cloak", &"sl_ring_of_shadows", &"sl_poison_knives", &"sl_pirate_cutlass", &"sl_special_blight_spores", &"sl_special_blight_spores", &"sl_special_blight_spores", &"sl_special_steal", &"sl_special_fog_of_war", &"sl_special_eclipse", &"sl_special_steal", &"sl_special_steal", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire"])

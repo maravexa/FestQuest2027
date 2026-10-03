@@ -1,82 +1,114 @@
-name: Build & Release
+name: Icons TCG release candidate
 
 on:
+  workflow_dispatch:
   push:
     tags:
       - "v*"
 
-env:
-  GODOT_VERSION: "4.6"
-  EXPORT_NAME: "FestQuest2027"
+# This workflow produces review artifacts. Publishing is a separate action.
+permissions:
+  contents: read
+
+concurrency:
+  group: tcg-release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  export:
-    name: Export ${{ matrix.platform }}
-    runs-on: ubuntu-latest
-    container:
-      image: barichello/godot-ci:4.6
-
-    permissions:
-      contents: write
-
-    strategy:
-      matrix:
-        include:
-          - platform: windows
-            preset: "Windows Desktop"
-            extension: ".exe"
-          - platform: linux
-            preset: "Linux"
-            extension: ".x86_64"
-          - platform: macos
-            preset: "macOS"
-            extension: ".zip"
-
+  validate-and-export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      # Official Godot 4.7.2 Linux editor release asset; update with .godot-version.
+      GODOT_EDITOR_SHA256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
     steps:
-      - name: Checkout repo
-        uses: actions/checkout@v4
+      - name: Check out source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           lfs: true
 
-      - name: Setup export directories
-        run: mkdir -p build/${{ matrix.platform }}
-
-      - name: Install export templates
+      - name: Install build dependencies
         run: |
-          # The barichello/godot-ci image ships the export templates under
-          # /root/.local/share/godot, but in a GitHub Actions container $HOME
-          # is /github/home, so Godot can't find them. Relocate them to $HOME.
-          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
-          mkdir -p "$(dirname "$TEMPLATE_DIR")"
-          if [ ! -d "$TEMPLATE_DIR" ]; then
-            SRC="/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
-            if [ -d "$SRC" ]; then
-              cp -r "$SRC" "$TEMPLATE_DIR"
-            else
-              echo "Export templates not found at $SRC" >&2
-              ls -la /root/.local/share/godot/export_templates/ || true
-              exit 1
-            fi
-          fi
-          ls -la "$TEMPLATE_DIR"
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            build-essential g++-mingw-w64-x86-64 python3-venv pkg-config \
+            libx11-dev libxcursor-dev libxinerama-dev libxrandr-dev libxi-dev \
+            libgl1-mesa-dev libasound2-dev libudev-dev libwayland-dev libwayland-bin \
+            libxkbcommon-dev libfontconfig1 libgl1-mesa-dri xvfb unzip zip bc
 
-      - name: Import project assets
+      - name: Install the pinned editor
+        shell: bash
         run: |
-          godot --headless --import 2>&1 || true
-          godot --headless --import 2>&1 || true
+          set -euo pipefail
+          version="$(cat .godot-version)"
+          asset="Godot_v${version}-stable_linux.x86_64.zip"
+          mkdir -p "$RUNNER_TEMP/godot-editor"
+          curl --fail --location --retry 3 \
+            "https://github.com/godotengine/godot-builds/releases/download/${version}-stable/$asset" \
+            --output "$RUNNER_TEMP/godot-editor/$asset"
+          printf '%s  %s\n' "$GODOT_EDITOR_SHA256" "$RUNNER_TEMP/godot-editor/$asset" | sha256sum --check --strict
+          unzip -q "$RUNNER_TEMP/godot-editor/$asset" -d "$RUNNER_TEMP/godot-editor"
+          mv "$RUNNER_TEMP/godot-editor/Godot_v${version}-stable_linux.x86_64" "$RUNNER_TEMP/godot-editor/godot"
+          chmod +x "$RUNNER_TEMP/godot-editor/godot"
+          echo "$RUNNER_TEMP/godot-editor" >> "$GITHUB_PATH"
 
-      - name: Export ${{ matrix.platform }}
-        run: |
-          godot --headless --export-release \
-            "${{ matrix.preset }}" \
-            build/${{ matrix.platform }}/${EXPORT_NAME}${{ matrix.extension }}
-
-      - name: Package build
-        run: |
-          cd build/${{ matrix.platform }}
-          zip -r ../../${EXPORT_NAME}-${{ matrix.platform }}.zip .
-
-      - name: Upload to Release
-        uses: softprops/action-gh-release@v2
+      - name: Restore matching custom templates
+        id: templates
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          files: ${{ env.EXPORT_NAME }}-${{ matrix.platform }}.zip
+          path: build/templates
+          key: tcg-no3d-${{ runner.os }}-${{ hashFiles('.godot-version', 'tools/build_no3d_templates.sh', 'tools/build_web_template.sh', 'tools/write_tcg_template_manifest.py') }}
+
+      - name: Build native and Web templates from the pinned engine
+        if: steps.templates.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/template-logs
+          tools/build_no3d_templates.sh 2>&1 | tee build/template-logs/native.log
+          tools/build_web_template.sh 2>&1 | tee build/template-logs/web.log
+
+      - name: Prepare a clean TCG source snapshot
+        run: python3 tools/prepare_tcg_release_source.py --output "$RUNNER_TEMP/tcg-source"
+
+      - name: Import, run every focused contract, and export TCG review artifacts
+        run: |
+          python3 tools/validate_tcg_release.py \
+            --project "$RUNNER_TEMP/tcg-source" \
+            --godot godot --output "$GITHUB_WORKSPACE/build/tcg-release" \
+            --exports linux windows web
+
+      - name: Smoke test packaged Linux startup and native window close
+        run: |
+          python3 tools/smoke_tcg_export.py \
+            --executable "$GITHUB_WORKSPACE/build/tcg-release/artifacts/linux/IconsTCG.x86_64" \
+            --output "$GITHUB_WORKSPACE/build/tcg-release/linux-boot"
+
+      - name: Upload validation and template evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: IconsTCG-validation-${{ github.run_id }}
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            build/template-logs/
+            build/templates/*-manifest.json
+            build/tcg-release/results.json
+            build/tcg-release/source-sha256.json
+            build/tcg-release/logs/
+            build/tcg-release/linux-boot/results.json
+            build/tcg-release/linux-boot/*.log
+            build/tcg-release/contracts/results.json
+            build/tcg-release/contracts/source-sha256.json
+            build/tcg-release/contracts/git-status.txt
+            build/tcg-release/contracts/*/output.log
+            ${{ runner.temp }}/tcg-source/build/preparation-manifest.json
+
+      - name: Upload Linux, Windows, and Web packages for review
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: IconsTCG-packages-${{ github.run_id }}
+          if-no-files-found: error
+          retention-days: 30
+          path: build/tcg-release/artifacts/IconsTCG-*.zip

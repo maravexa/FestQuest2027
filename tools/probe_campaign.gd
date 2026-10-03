@@ -75,8 +75,8 @@ func _report_poster_fill(c: CampaignMainController) -> void:
 				continue
 			if ctl is TextureRect and art == null:
 				art = ctl
-			if ctl is VBoxContainer and ctl.size_flags_vertical == Control.SIZE_EXPAND_FILL \
-					and ctl.get_child_count() == 3:
+			if ctl is VBoxContainer and ctl.get_child_count() == 3 \
+					and ctl.get_child(1) is RichTextLabel:
 				rewards = ctl
 		if art == null or rewards == null:
 			print("POSTER %s: art=%s rewards=%s" % [poster.name, art != null, rewards != null])

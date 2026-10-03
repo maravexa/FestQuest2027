@@ -53,7 +53,7 @@ const _REWARD_TILE_MIN_W: float = 48.0
 ## 420 is about a third of a 1080p column — big enough to read the art as art, short of a tile so
 ## tall it needs scrolling on its own.
 const _REWARD_TILE_MAX_W: float = 420.0
-## Prize preview: standard MTG portrait card aspect (2.5" × 3.5"), matching CardPreviewController.
+## Prize preview: 5:7 portrait card aspect, matching CardPreviewController.
 const _PREVIEW_CARD_ASPECT: float = 5.0 / 7.0
 ## Share of the window a previewed prize fills, so the dimmed ground still frames it.
 const _PREVIEW_SCREEN_RATIO: float = 0.86
@@ -420,8 +420,7 @@ func show_results(
 	set_subtitle_rich("[center]%s  [color=#8A8FA3]vs[/color]  %s[/center]" % [
 		_faction_bbcode(player_guild), _faction_bbcode(opponent_guild)])
 
-	# Tournament progress: how many of the gauntlet's matches have been won so far. A win counts
-	# the match just played; an elimination counts only the matches won before this loss.
+	# Tournament status is supplied by the settled bracket.
 	_refresh_tournament_progress(tournament_info)
 
 	_build_review(turn_count, board_state, p_match_stats)
@@ -868,10 +867,7 @@ func _on_action_pressed() -> void:
 	back_requested.emit()
 
 
-## Populates the Tournament progress line from the host's tournament_info, or hides it entirely for
-## a non-Tournament match. `match_number` is the 1-based match just played and `total` the gauntlet
-## length; a win counts that match toward the tally, a loss counts only the matches won before it.
-## The final win reads as "Complete", a loss as "Eliminated".
+## Shows the host's settled bracket status; neither path has a fixed win-count target.
 func _refresh_tournament_progress(tournament_info: Dictionary) -> void:
 	if not tournament_info.get("active", false):
 		set_note("")
@@ -882,17 +878,7 @@ func _refresh_tournament_progress(tournament_info: Dictionary) -> void:
 	if not status_text.is_empty():
 		set_note(status_text, tournament_info.get("status_color", Color("#FFD24A")))
 		return
-	var match_number: int = int(tournament_info.get("match_number", 0))
-	var total: int = int(tournament_info.get("total", 0))
-	var won: bool = tournament_info.get("won", false)
-	var is_final: bool = tournament_info.get("is_final", false)
-	var won_count: int = match_number if won else maxi(match_number - 1, 0)
-	if won and is_final:
-		set_note("TOURNAMENT COMPLETE — %d / %d matches won!" % [won_count, total], WIN_COLOR)
-	elif won:
-		set_note("Tournament Progress: %d / %d matches won" % [won_count, total], Color("#FFD24A"))
-	else:
-		set_note("ELIMINATED — %d / %d matches won. No rewards." % [won_count, total], LOSE_COLOR)
+	set_note("")
 
 
 func _add_stat_row(label_text: String, player_val: String, opponent_val: String) -> void:
@@ -1191,8 +1177,8 @@ func _on_reward_tile_pressed(index: int) -> void:
 		centre.add_child(art)
 
 
-## The rect a card prize is previewed at: standard MTG portrait aspect (the same 5:7 the in-match
-## CardPreviewController uses), as tall as the window allows with a margin left for the dimmed
+## The rect a card prize is previewed at: the same 5:7 portrait aspect the in-match
+## CardPreviewController uses, as tall as the window allows with a margin left for the dimmed
 ## ground, and narrowed if a very short/wide window would push it off the sides.
 func _preview_card_size(viewport: Vector2) -> Vector2:
 	var height: float = maxf(viewport.y * _PREVIEW_SCREEN_RATIO, 200.0)

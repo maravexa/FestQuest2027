@@ -26,7 +26,6 @@ func _profile() -> Node:
 ## in-scene tabs — Shop, Deck Builder, and Deck Editor — so switching between them never reloads
 ## the card catalogue. The Card Editor is the only other view, and it lives in its own scene.
 const DECK_BUILDER_PATH: String = "res://icons_tcg/scenes/deck_builder.tscn"
-const CARD_EDITOR_PATH: String = "res://icons_tcg/scenes/card_editor.tscn"
 
 ## The Dev Console scene the ">_" dev button opens (a full-screen overlay above the menu).
 const DEV_CONSOLE_PATH: String = "res://icons_tcg/scenes/dev_console.tscn"
@@ -60,6 +59,7 @@ const BAR_BORDER_COLOR: Color = Color(0.4, 0.4, 0.5, 0.9)
 ## Y extent of the bar (offset_top + custom height) — the bottom border rule is drawn
 ## across the full screen width at this height to underline the bar.
 const BAR_BOTTOM: float = 134.0
+const PORTRAIT_SIZE: float = 120.0
 
 ## Font size of the Shop button's "SHOP" title. The centered doubloon coin and count read at
 ## this same size so the counter matches the Shop button's title weight.
@@ -67,6 +67,13 @@ const SHOP_FONT_SIZE: int = 48
 
 ## Top-bar widgets (built in code).
 var _profile_row: HBoxContainer = null
+var _bar_row: HBoxContainer = null
+var _compact_top: HBoxContainer = null
+var _counter_panel: PanelContainer = null
+var _counter_center: CenterContainer = null
+var _counter_coin: Control = null
+var _compact_header: bool = false
+var _header_update_pending: bool = false
 ## The profile banner: a button-style frame (thick coloured border + tinted fill) that fills the
 ## left 40% of the bar, sitting behind the profile picture + username. Its colours come from the
 ## active profile's selected banner (ProfileMgr.get_banner).
@@ -190,17 +197,24 @@ var roster_set: Callable = Callable()
 var roster_limit: int = 4
 var roster_title: String = "ROSTER"
 var roster_seasons: Array = [Constants.Season.S25]
+var roster_class_limits: Dictionary = {}
+var roster_eligibility: Callable = Callable()
+var roster_deck_library: Node = null
 
 ## Configures this bar for a mini-game's Icon roster: shows the DECK button and routes both SHOP and
 ## DECK through the shared deck builder in roster mode. Call before add_child() (the bar reads these
 ## in _ready()/_build_bar()).
-func configure_roster(get_cb: Callable, set_cb: Callable, limit: int, title: String, seasons: Array) -> void:
+func configure_roster(get_cb: Callable, set_cb: Callable, limit: int, title: String, seasons: Array,
+		class_limits: Dictionary = {}, eligibility: Callable = Callable(), deck_library: Node = null) -> void:
 	roster_mode = true
 	roster_get = get_cb
 	roster_set = set_cb
 	roster_limit = limit
 	roster_title = title
 	roster_seasons = seasons
+	roster_class_limits = class_limits.duplicate()
+	roster_eligibility = eligibility
+	roster_deck_library = deck_library
 	show_deck_button = true
 
 ## Modal overlays (built on demand).
@@ -240,6 +254,8 @@ func _ready() -> void:
 
 	UIThemeMgr.theme_changed.connect(_on_theme_changed)
 	_apply_theme()
+	resized.connect(_queue_header_layout)
+	_queue_header_layout()
 
 
 ## Maps the bar's game_context to its Theme Editor context. The profile bar has no direct Theme
@@ -269,6 +285,7 @@ func _apply_theme() -> void:
 	_deck_style = UIThemeMgr.get_text_style(ctx, &"deck_button")
 	_apply_branded_button(_shop_button, _shop_label, _shop_style)
 	_apply_branded_button(_deck_button, _deck_label, _deck_style)
+	_queue_header_layout()
 
 
 ## Restyles a branded PanelContainer "button" (SHOP / DECK) and its outlined title label from a
@@ -294,8 +311,8 @@ func _branded_button_style(style: UITextStyle, border: Color) -> StyleBoxFlat:
 	s.border_color = border
 	s.set_border_width_all(style.border_width)
 	s.set_corner_radius_all(style.corner_radius)
-	s.content_margin_left = 22
-	s.content_margin_right = 22
+	s.content_margin_left = 12 if _compact_header else 22
+	s.content_margin_right = 12 if _compact_header else 22
 	s.content_margin_top = 8
 	s.content_margin_bottom = 8
 	return s
@@ -347,6 +364,7 @@ func _build_bar() -> void:
 	add_child(_banner_panel)
 
 	var bar: HBoxContainer = HBoxContainer.new()
+	_bar_row = bar
 	bar.anchor_left = 0.0
 	bar.anchor_right = 1.0
 	bar.anchor_top = 0.0
@@ -374,7 +392,7 @@ func _build_bar() -> void:
 	# Square avatar.
 	_profile_pic_frame = PanelContainer.new()
 	_profile_pic_frame.add_theme_stylebox_override("panel", _pic_frame_style(PIC_FRAME_BORDER))
-	_profile_pic_frame.custom_minimum_size = Vector2(120, 120)
+	_profile_pic_frame.custom_minimum_size = Vector2.ONE * PORTRAIT_SIZE
 	_profile_pic_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_profile_pic_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_profile_row.add_child(_profile_pic_frame)
@@ -395,6 +413,9 @@ func _build_bar() -> void:
 	_profile_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	_profile_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_profile_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_profile_name_label.clip_text = true
+	_profile_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_profile_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_profile_row.add_child(_profile_name_label)
 
 	# --- Spacer pushes the Shop button to the right edge ---
@@ -527,6 +548,93 @@ func _build_bar() -> void:
 	# --- Center: the doubloon counter in its own gold-bordered grey panel, centered across the
 	# bar independent of the profile-row / Shop-button widths. ---
 	_build_doubloon_counter()
+	_compact_top = HBoxContainer.new()
+	_compact_top.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_compact_top.offset_left = 16
+	_compact_top.offset_right = -16
+	_compact_top.offset_top = 8
+	_compact_top.offset_bottom = 64
+	_compact_top.add_theme_constant_override("separation", 16)
+	_compact_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_compact_top.visible = false
+	add_child(_compact_top)
+	bar.sort_children.connect(_sync_banner_bounds)
+	_compact_top.sort_children.connect(_sync_banner_bounds)
+
+## Compact headers use two rows within the same reserved height, retaining every action and
+## its focusable control. Name clipping prevents long profile names from pushing actions away.
+func _queue_header_layout() -> void:
+	if _header_update_pending:
+		return
+	_header_update_pending = true
+	_layout_header.call_deferred()
+
+
+func _layout_header() -> void:
+	_header_update_pending = false
+	if _compact_top == null:
+		return
+	var focused: Control = get_viewport().gui_get_focus_owner()
+	var compact: bool = size.x < 1400.0
+	_compact_header = compact
+	var profile_parent: Node = _compact_top if compact else _bar_row
+	if _profile_row.get_parent() != profile_parent:
+		_profile_row.reparent(profile_parent, false)
+		profile_parent.move_child(_profile_row, 0)
+	var counter_parent: Node = _compact_top if compact else _counter_center
+	if _counter_panel.get_parent() != counter_parent:
+		_counter_panel.reparent(counter_parent, false)
+	_compact_top.visible = compact
+	_profile_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL if compact else Control.SIZE_FILL
+	_profile_row.custom_minimum_size.x = 0.0 if compact else maxf(140.0, size.x * 0.33 - 16.0)
+	_profile_row.add_theme_constant_override("separation", 12 if compact else 20)
+	_profile_pic_frame.custom_minimum_size = Vector2.ONE * (56.0 if compact else PORTRAIT_SIZE)
+	_profile_pic.custom_minimum_size = Vector2.ONE * (48.0 if compact else 108.0)
+	ProfileBannerTextFormatter.apply_to(_profile_name_label, _profile().get_banner_text_style())
+	if compact:
+		_profile_name_label.add_theme_font_size_override("font_size", mini(32, _profile_name_label.get_theme_font_size("font_size")))
+		_profile_name_label.add_theme_constant_override("outline_size", 4)
+	_profile_row.tooltip_text = _profile_name_label.text + " · Profile options"
+	_bar_row.offset_top = 68.0 if compact else 14.0
+	_bar_row.offset_bottom = BAR_BOTTOM
+	_bar_row.custom_minimum_size.y = 64.0 if compact else 120.0
+	_bar_row.add_theme_constant_override("separation", 12 if compact else 24)
+	for pair: Array in [[_shop_button, _shop_label, _shop_style], [_deck_button, _deck_label, _deck_style]]:
+		var button: PanelContainer = pair[0]
+		var label: Label = pair[1]
+		var style: UITextStyle = pair[2]
+		_apply_branded_button(button, label, style)
+		if compact:
+			label.add_theme_font_size_override("font_size", mini(32, label.get_theme_font_size("font_size")))
+			label.add_theme_constant_override("outline_size", 4)
+		button.custom_minimum_size = Vector2.ZERO
+	_dev_console_label.add_theme_font_size_override("font_size", 32 if compact else SHOP_FONT_SIZE)
+	_dev_console_button.add_theme_stylebox_override("panel", _dev_console_button_style(DEV_CONSOLE_GREEN))
+	_doubloon_count_label.add_theme_font_size_override("font_size", 32 if compact else SHOP_FONT_SIZE)
+	_doubloon_count_label.add_theme_constant_override("outline_size", 4 if compact else 12)
+	_counter_coin.custom_minimum_size = Vector2.ONE * (32.0 if compact else SHOP_FONT_SIZE)
+	_counter_panel.add_theme_stylebox_override("panel", _shop_button_style(HIGHLIGHT_GOLD))
+	_counter_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	for chip: Control in [_dev_console_button, _sound_button, _exit_button]:
+		if chip != null:
+			chip.custom_minimum_size = Vector2.ONE * 64.0 if compact else Vector2.ZERO
+	if not compact:
+		_unify_chip_sizes()
+	_sync_banner_bounds.call_deferred()
+	if is_instance_valid(focused) and is_ancestor_of(focused):
+		focused.grab_focus()
+
+
+func _sync_banner_bounds() -> void:
+	if _banner_click == null or _profile_row == null:
+		return
+	var local_origin: Vector2 = get_global_transform().affine_inverse() * _profile_row.global_position
+	var rect := Rect2(local_origin, _profile_row.size)
+	for control: Control in [_banner_panel, _banner_click]:
+		control.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		control.position = rect.position
+		control.size = rect.size
+
 
 ## Builds the doubloon counter: a gold coin to the LEFT of the count, both at the full SHOP text
 ## size, inside a grey-fill / gold-border panel matching the Shop button. The panel is centered
@@ -544,6 +652,7 @@ func _build_doubloon_counter() -> void:
 	add_child(center_layer)
 
 	var center: CenterContainer = CenterContainer.new()
+	_counter_center = center
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center_layer.add_child(center)
@@ -551,6 +660,7 @@ func _build_doubloon_counter() -> void:
 	# The counter panel reuses the Shop button's black-fill / gold-border styling, so the doubloon
 	# count reads against the same solid background as every other chip on the bar.
 	var panel: PanelContainer = PanelContainer.new()
+	_counter_panel = panel
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_theme_stylebox_override("panel", _shop_button_style(HIGHLIGHT_GOLD))
 	center.add_child(panel)
@@ -564,6 +674,7 @@ func _build_doubloon_counter() -> void:
 	# A gold coin with a black border twice the normal thickness, sized to the full SHOP text
 	# height and placed to the LEFT of the count.
 	var coin: Panel = MenuStyle.make_coin(SHOP_FONT_SIZE, Color.BLACK, 2.0)
+	_counter_coin = coin
 	coin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(coin)
 
@@ -583,6 +694,7 @@ func _on_doubloons_changed(_new_amount: int) -> void:
 func _refresh_doubloon_display() -> void:
 	if _doubloon_count_label != null:
 		_doubloon_count_label.text = str(CurrencyMgr.get_doubloons_raw())
+		_queue_header_layout()
 
 ## An outlined label used for the Shop button's "SHOP" text and doubloon count. The fill
 ## and outline colours, font size, and outline thickness are passed in so the title (gold
@@ -634,8 +746,8 @@ func _shop_button_style(border: Color) -> StyleBoxFlat:
 	style.border_color = border
 	style.set_border_width_all(3)
 	style.set_corner_radius_all(10)
-	style.content_margin_left = 22
-	style.content_margin_right = 22
+	style.content_margin_left = 12 if _compact_header else 22
+	style.content_margin_right = 12 if _compact_header else 22
 	style.content_margin_top = 8
 	style.content_margin_bottom = 8
 	return style
@@ -648,8 +760,8 @@ func _dev_console_button_style(border: Color) -> StyleBoxFlat:
 	style.border_color = border
 	style.set_border_width_all(3)
 	style.set_corner_radius_all(10)
-	style.content_margin_left = 22
-	style.content_margin_right = 22
+	style.content_margin_left = 12 if _compact_header else 22
+	style.content_margin_right = 12 if _compact_header else 22
 	style.content_margin_top = 8
 	style.content_margin_bottom = 8
 	return style
@@ -748,6 +860,7 @@ func _open_dev_console() -> void:
 	# (set before add_child so the console reads it in _ready).
 	if console is DevConsoleController:
 		(console as DevConsoleController).game_context = game_context
+	console.z_index = 100
 	add_child(console)
 	_dev_console_overlay = console
 	console.back_requested.connect(_close_dev_console)
@@ -843,6 +956,9 @@ func open_editor(view: int, preselect_card_id: StringName = &"") -> void:
 	if screen is DeckBuilderController:
 		var builder: DeckBuilderController = screen as DeckBuilderController
 		builder.start_tab = _view_to_builder_tab(view)
+		builder.start_card_editor = view == EditorNavBar.View.CARD_EDITOR
+		builder.preselect_editor_card_id = preselect_card_id
+		builder.game_context = game_context
 		# On a mini-game bar, run the builder in roster mode against this game's saved Icon roster.
 		if roster_mode:
 			builder.roster_mode = true
@@ -851,26 +967,25 @@ func open_editor(view: int, preselect_card_id: StringName = &"") -> void:
 			builder.roster_limit = roster_limit
 			builder.roster_title = roster_title
 			builder.roster_seasons = roster_seasons
+			builder.roster_class_limits = roster_class_limits.duplicate()
+			builder.roster_eligibility = roster_eligibility
+			builder.roster_deck_library = roster_deck_library
+	screen.z_index = 100
 	add_child(screen)
 	_editor_overlay = screen
 	# The view's nav bar bubbles navigation up through the controller; BACK closes the whole flow.
 	screen.nav_requested.connect(open_editor)
 	screen.back_requested.connect(_close_editor)
 
-## Maps an EditorNavBar view to the scene that hosts it. Shop, Deck Builder, and Deck Editor are
-## all tabs of the one deck builder scene; only the Card Editor is a scene of its own.
-func _editor_scene_path(view: int) -> String:
-	match view:
-		EditorNavBar.View.CARD_EDITOR:
-			return CARD_EDITOR_PATH
-		_:
-			return DECK_BUILDER_PATH
+## All editor shortcuts share the Shop/Deck host, including its embedded Card Editor.
+func _editor_scene_path(_view: int) -> String:
+	return DECK_BUILDER_PATH
 
 ## Maps an EditorNavBar view to the DeckBuilderController tab it opens on (Shop / Deck Builder /
 ## Deck Editor all live in that one scene).
 func _view_to_builder_tab(view: int) -> int:
 	match view:
-		EditorNavBar.View.SHOP:
+		EditorNavBar.View.SHOP, EditorNavBar.View.CARD_EDITOR:
 			return DeckBuilderController.Tab.SHOP
 		EditorNavBar.View.DECK_EDITOR:
 			return DeckBuilderController.Tab.DECK_EDITOR
@@ -922,6 +1037,7 @@ func _on_banner_text_style_changed(_style: Dictionary) -> void:
 func _apply_banner_text_style() -> void:
 	if _profile_name_label != null:
 		ProfileBannerTextFormatter.apply_to(_profile_name_label, _profile().get_banner_text_style())
+		_queue_header_layout()
 
 ## Repaints the banner panel from the active profile's selected banner, mirroring the Campaign
 ## bounty poster (tinted fill + thick tier-coloured border). Hidden until a profile exists.
@@ -970,6 +1086,7 @@ func _show_first_run() -> void:
 	var overlay := ProfileCreatorOverlay.new()
 	overlay.allow_cancel = false
 	overlay.created.connect(_on_first_run_created)
+	overlay.z_index = 100
 	add_child(overlay)
 	_first_run_overlay = overlay
 
@@ -1027,6 +1144,7 @@ func _finish_open_player_profile() -> void:
 	# Hand the profile screen this bar's layer identity, so its Settings → About overlay names the
 	# mini-game the player is actually in rather than always the card game.
 	screen.game_context = game_context
+	screen.z_index = 100
 	add_child(screen)
 	_player_profile_overlay = screen
 	screen.back_requested.connect(_close_player_profile)

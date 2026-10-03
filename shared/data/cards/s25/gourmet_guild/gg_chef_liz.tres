@@ -9,11 +9,13 @@ script = ExtResource("2_ability")
 ability_name = "Chop Chop"
 damage_modifier = 3
 element = 9
+elemental_chance = 150
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Tasty Lasagna"
 shield_modifier = 3
+attack_type = 2
 element = 6
 
 [sub_resource type="Resource" id="CardAbility_3"]

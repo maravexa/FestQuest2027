@@ -4,22 +4,29 @@
 class_name TDLevelSelectController
 extends PanelContainer
 
+const Opponents = preload("res://icons_td/scripts/data/td_opponent_catalog.gd")
+const LevelCard = preload("res://icons_td/scripts/ui/td_level_card.gd")
+
+const Roster = preload("res://icons_td/scripts/data/td_roster_policy.gd")
+
 signal level_selected(level_id: StringName)
 signal back_requested
 
 var _list: VBoxContainer = null
 var _profile_bar: ProfileBar = null
+var _opponents: Dictionary = {}
 
 func _ready() -> void:
-	MenuStyle.apply_black_background(self)
 	_build_ui()
+	UIThemeMgr.theme_changed.connect(_on_theme_changed)
+	_apply_theme()
 	_profile_bar = ProfileBar.new()
 	_profile_bar.configure_roster(
 		Callable(IconsTDSaveManager, "get_deck"),
 		Callable(IconsTDSaveManager, "set_deck"),
 		IconsTDSaveManager.DECK_SIZE,
 		"TOWER ROSTER",
-		[Constants.Season.S25])
+		[Constants.Season.S25], {Constants.CardClass.ICON: Roster.ICON_LIMIT, Constants.CardClass.SPECIAL: Roster.SPECIAL_LIMIT}, Roster.is_eligible, IconsTDSaveManager)
 	_profile_bar.game_context = DevCheats.Game.ICONS_TD
 	# The bar's red ✕ is this screen's back control (the bottom BACK it replaced is gone) —
 	# see ExitButton.
@@ -29,19 +36,14 @@ func _ready() -> void:
 func _build_ui() -> void:
 	var frame: MarginContainer = MarginContainer.new()
 	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
-	frame.add_theme_constant_override("margin_left", 48)
-	frame.add_theme_constant_override("margin_right", 48)
+	frame.add_theme_constant_override("margin_left", 24)
+	frame.add_theme_constant_override("margin_right", 24)
 	frame.add_theme_constant_override("margin_top", 150)
-	frame.add_theme_constant_override("margin_bottom", 48)
+	frame.add_theme_constant_override("margin_bottom", 24)
 	add_child(frame)
 
 	var row: HBoxContainer = HBoxContainer.new()
 	frame.add_child(row)
-
-	var left: Control = Control.new()
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left.size_flags_stretch_ratio = 1.0
-	row.add_child(left)
 
 	var column: VBoxContainer = VBoxContainer.new()
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -50,19 +52,16 @@ func _build_ui() -> void:
 	column.add_theme_constant_override("separation", 18)
 	row.add_child(column)
 
-	var right: Control = Control.new()
-	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right.size_flags_stretch_ratio = 1.0
-	row.add_child(right)
-
 	var title: Label = Label.new()
-	MenuStyle.style_heading(title, "QUICK PLAY", 84)
+	title.text = "QUICK PLAY"
+	UITextStandard.attach(title, UITextStandard.Role.TITLE, {"context": &"td_menu", "base_size": 48})
 	column.add_child(title)
 
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
 	column.add_child(scroll)
 
 	_list = VBoxContainer.new()
@@ -74,7 +73,17 @@ func _build_ui() -> void:
 	_populate()
 
 func refresh() -> void:
+	_opponents.clear()
 	_populate()
+
+func get_level(level_id: StringName) -> TDMapDef:
+	var map: TDMapDef = TDLevelLibrary.get_level(level_id)
+	if map == null: return null
+	if level_id not in IconsTDSaveManager.BUILT_IN_IDS: return map
+	if not _opponents.has(level_id):
+		var ids: Array[StringName] = Opponents.ids()
+		_opponents[level_id] = ids.pick_random()
+	return Opponents.apply_to_map(map, _opponents[level_id])
 
 func _populate() -> void:
 	if _list == null:
@@ -82,13 +91,22 @@ func _populate() -> void:
 	ListBuilder.clear_children(_list)
 	for lvl: TDMapDef in TDLevelLibrary.get_levels():
 		var level_id: StringName = lvl.id
-		var stars: int = IconsTDSaveManager.get_stars(level_id)
-		var star_str: String = TDFormat.stars_text(stars) if stars > 0 else ""
-		var label: String = "%s   %s" % [lvl.display_name, star_str]
-		var btn: Button = Button.new()
-		btn.text = label
-		MenuStyle.style_menu_button(btn, 28, 400, 72)
-		btn.size_flags_horizontal = Control.SIZE_FILL
-		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var btn: Button = LevelCard.new()
+		btn.name = "Level_" + str(level_id)
+		btn.map = get_level(level_id)
 		btn.pressed.connect(func() -> void: level_selected.emit(level_id))
 		_list.add_child(btn)
+
+
+func _on_theme_changed(context_id: StringName) -> void:
+	if context_id == &"td_menu":
+		_apply_theme()
+
+
+func _apply_theme() -> void:
+	var theme: UITheme = UIThemeMgr.get_theme(&"td_menu")
+	MenuStyle.apply_themed_background(self, theme)
+	if _list != null:
+		for child: Node in _list.get_children():
+			if child is Button:
+				MenuStyle.apply_button_theme(child, theme)

@@ -2,30 +2,25 @@
 
 ## Start here
 
-Read this file, then open only the documentation and code relevant to the task. The repository is the source of truth:
+The repository is the source of truth: code/configuration define executable behavior, tests define checked behavior, and `docs/` explains current contracts and design decisions. A disagreement between intended and implemented behavior is a finding to investigate, not permission to silently change either.
 
-1. Code and project configuration define executable behavior.
-2. Tests, verification scenes, and probes define checked behavior.
-3. `docs/` holds durable project knowledge; begin at [`docs/README.md`](docs/README.md) and its [architecture overview](docs/architecture/overview.md).
-4. Architecture decisions live in `docs/architecture/decisions/`.
-5. Active work plans live in `docs/plans/` and are deleted when complete.
-6. Git records history; do not preserve conversational history as project documentation.
-
-`CLAUDE.md` remains a temporary compatibility reference during this migration. Do not add new knowledge or instructions there. Prefer the model-neutral documentation paths above.
+For **Icons & Minions TCG**, read [icons_tcg/AGENTS.md](icons_tcg/AGENTS.md), then the smallest relevant page under [docs/games/icons-tcg/](docs/games/icons-tcg/README.md). For other work, begin with [docs/README.md](docs/README.md) and the [architecture overview](docs/architecture/overview.md).
 
 ## Navigation
 
-- Project-wide configuration and autoload registration: `project.godot`
-- Cross-game systems, data, and reusable UI: `shared/`, `autoloads/`, `core/`
-- FestQuest overworld and meta-layer: `ff27/`, `cyber_girl/`
+- Project boot and autoload registration: `project.godot`
+- Shared systems, data, and reusable UI: `shared/`, `autoloads/`, `core/`
+- Overworld and meta-layer: `ff27/`, `cyber_girl/`
 - Mini-games: `icons_tcg/`, `icons_td/`, `empire_icon/`, `icon_arena/`, `icon_brawl/`, `icons_mini/`
-- Build, export, deployment, and editor extensions: `export_presets.cfg`, `addons/`, `tools/`, `deploy/`, `.github/`
-- Public extension contracts and examples: `plugin_api/`, `mods/`
+- Build/export: `export_presets.cfg`, `addons/`, `tools/`, `deploy/`, `.github/`
+- Public extension contracts: `plugin_api/`, `mods/`
 
 ## Working rules
 
-- Keep tasks scoped. Do not refactor unrelated systems or create speculative documentation.
-- Prefer local context: read the nearest relevant document and implementation before broader material.
-- Preserve established cross-domain contracts; document a durable, cross-domain decision before relying on it.
-- Verify changes with the smallest relevant existing check. For broad GDScript changes, see the verification guidance in `docs/README.md`.
-- Keep instructions concise and tool-neutral. Tool-specific local configuration does not belong in this knowledge system.
+- Keep work scoped; preserve unrelated changes and cross-game consumers.
+- Read the nearest relevant implementation and documentation before broader context.
+- Keep instructions concise and tool-neutral. Link to a contract's owner instead of copying it.
+- Record durable cross-domain decisions in `docs/architecture/decisions/` before relying on them. Supersede accepted decisions rather than rewriting them.
+- Use the smallest relevant existing check. For broad GDScript changes, follow [verification guidance](docs/systems/verification.md).
+- `docs/plans/` holds active work; remove completed plans after preserving durable outcomes. Git records development history.
+- `docs/archive/` contains other-domain history, not current TCG instructions. Exclude it from routine context searches. Dated reports and release history do not establish current behavior.

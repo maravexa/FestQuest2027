@@ -566,7 +566,7 @@ func _start_overworld() -> void:
 
 
 func _on_quit_pressed() -> void:
-	get_tree().quit()
+	AudioMgr.request_quit()
 
 
 func _on_theme_changed(context_id: StringName) -> void:

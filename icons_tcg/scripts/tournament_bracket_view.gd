@@ -33,7 +33,7 @@
 ## once the player has reached a later round, so the bracket isn't spoiled to the final standings
 ## the moment it opens. Earlier rounds fill in as the player advances.
 ##
-## Reuse contract (Campaign now, Multiplayer later): pure component — it never references its
+## Reuse contract (Campaign and LAN): pure component — it never references its
 ## host. It exposes two signals and is driven entirely through setup(run):
 ##   - next_match_requested — the player pressed "Next Match" (host launches the next battle).
 ##   - back_requested        — the player pressed Back/Done (host leaves the tournament). While the
@@ -224,7 +224,8 @@ func _build_chrome() -> void:
 	var title: Label = Label.new()
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	title.text = "TOURNAMENT — Double Elimination"
+	title.text = "TOURNAMENT — One Grand Final"
+	title.tooltip_text = "Winners and Losers brackets feed one final. The final's loser is eliminated, even without an earlier loss."
 	# The chrome sits OUTSIDE the scaled canvas, so these are literal on-screen pixels — unlike the
 	# node fonts, which are in the canvas's natural units.
 	title.add_theme_font_size_override("font_size", 32)
@@ -1003,7 +1004,7 @@ func _refresh_status() -> void:
 				_status_label.text = "Losers Bracket — win to survive."
 				_status_label.add_theme_color_override("font_color", COLOR_LOSER)
 			"GF":
-				_status_label.text = "Grand Final — win it all."
+				_status_label.text = "Grand Final — winner takes the tournament; no reset."
 				_status_label.add_theme_color_override("font_color", COLOR_GF)
 			_:
 				_status_label.text = "Winners Bracket — keep advancing."

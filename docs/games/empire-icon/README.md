@@ -59,7 +59,7 @@ Models are cached per `card_id`; instances `duplicate()` the cached template.
 **Authoring a unit's 3D object.** The primitive is only the *default*. Each card can override it with a
 real model via `CardDefinition.model_shape` / `model_scene` — fields that live on the **Icons & Minions**
 card (not this layer), so the association is shared. Edit them in the **Card Editor's Card3D panel** (see
-`docs/ICONS_AND_MINIONS.md` → "Card3D"): a 3D turntable preview + a Select Object picker that maps any
+`docs/games/icons-tcg/presentation-and-input.md` → "Card3D"): a 3D turntable preview + a Select Object picker that maps any
 project GLB onto `model_scene` and saves it to the card's `.tres`. `UnitModelFactory.build()` instantiates
 that `model_scene` when present (and `ei_unit.gd` then drives its baked clips through `HumanoidAnimator`),
 otherwise falls back to the primitive. The editor previews with `UnitModelFactory.build_fresh()` (the

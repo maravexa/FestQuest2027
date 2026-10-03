@@ -410,7 +410,7 @@ card's 3D model in the **Card Editor → Card3D** box, whose grid lists **only**
 + loadout, and seats the feet at y=0 — exposed to the shared `UnitModelFactory` through its
 `register_character_builder` seam (wired in the `PlayerCharacter` autoload, so `UnitModelFactory`/`GlbLibrary`
 stay ff27-free). Empire Icon then renders that card as the animated character (it already
-`HumanoidAnimator.attach`es whatever `UnitModelFactory.build` returns). See `docs/ICONS_AND_MINIONS.md` →
+`HumanoidAnimator.attach`es whatever `UnitModelFactory.build` returns). See `docs/games/icons-tcg/presentation-and-input.md` →
 "Card3D".
 
 | Script | Role |

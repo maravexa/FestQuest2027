@@ -678,7 +678,7 @@ func play_entry(id: StringName) -> void:
 	_player.bus = &"Music" if is_music else &"SFX"
 	_player.volume_db = 0.0 if is_music else AudioMgr.sound_db(id)
 	_player.stream = stream
-	_player.play()
+	AudioMgr.play_stream(_player)
 	_playing_id = id
 	_refresh_entry_highlight()
 	_refresh_now_playing()
@@ -1061,7 +1061,7 @@ func _refresh_duration_labels() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Preferences — visualiser, palette and the cycle settings, kept per profile
+# Preferences — visualiser, palette and cycle settings in the Icons plugin save payload
 # ---------------------------------------------------------------------------
 
 ## Restores what the player last had up. Both selections are stored and matched by ID rather than by
@@ -1096,7 +1096,7 @@ func _select_by_id(visualizer_id: StringName, palette_id: StringName) -> void:
 			break
 
 
-## Writes the current settings back to the profile's save state. This does NOT touch the disk: the
+## Writes the current settings back to the Icons plugin save payload. This does NOT touch the disk: the
 ## manager's payload is collected by the plugin save pipeline whenever the game saves, so keeping it
 ## current costs one dictionary write per button press.
 func _save_prefs() -> void:

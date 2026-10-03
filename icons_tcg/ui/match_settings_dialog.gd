@@ -49,7 +49,7 @@ func _build_ui() -> void:
 	scroll.add_child(column)
 
 	var note := Label.new()
-	note.text = "These rules apply equally to both seats. Percentages restore that share of a creature's maximum at its owner's upkeep; amounts round up."
+	note.text = "These rules apply equally to both seats. Matches have no turn limit. Failed draws cost %d player HP directly, bypassing shield. Percentages restore that share of a creature's maximum at its owner's upkeep; amounts round up." % Constants.DECKOUT_DAMAGE
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(note)
 
@@ -61,7 +61,7 @@ func _build_ui() -> void:
 	column.add_child(grid)
 
 	_add_label(grid, "Draw rule")
-	_draw_mode = OptionButton.new()
+	_draw_mode = ThemedDropdown.make(&"tcg_menu")
 	_draw_mode.add_item("Fixed cards per turn", TCGMatchRules.DrawMode.FIXED_PER_TURN)
 	_draw_mode.add_item("Refill to hand limit", TCGMatchRules.DrawMode.REFILL_TO_HAND_LIMIT)
 	_draw_mode.select(int(_rules.draw_mode))
@@ -76,8 +76,6 @@ func _build_ui() -> void:
 	_add_int_field(grid, &"starting_player_hp", "Starting player HP", _rules.starting_player_hp, 1, 999)
 	_add_int_field(grid, &"starting_player_shield", "Starting player SHD", _rules.starting_player_shield, 0, 999)
 	_add_int_field(grid, &"spawn_points_per_turn", "SP gained per turn", _rules.spawn_points_per_turn, 0, 99)
-	_add_int_field(grid, &"deckout_damage", "Deck-out HP damage", _rules.deckout_damage, 0, 999)
-	_add_int_field(grid, &"max_turns", "Maximum game turns", _rules.max_turns, 1, 9999)
 
 	_add_percent_field(grid, &"attack_hp_regen_rate", "ATK stance HP regen", _rules.attack_hp_regen_rate)
 	_add_percent_field(grid, &"defense_hp_regen_rate", "DEF stance HP regen", _rules.defense_hp_regen_rate)

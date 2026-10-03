@@ -28,7 +28,9 @@ Output lands in `tools/tcg_sim/out/` (git-ignored).
 Every ordinary sweep now stores compact per-turn distributions in each shard's `turn_telemetry`.
 For both seats and every absolute game turn, numeric leaves retain their sample count, sum, squared
 sum, and exact integer histogram. Lighter `deck_turn_telemetry` keeps the moments without duplicating
-histograms for every XL deck. This is enough to derive global means, standard deviations, medians,
+histograms for every XL deck. Audit/events profiles also retain `pair_turn_telemetry` inside each
+ordered pair, with separate P1/P2 moments and survivor counts (no histograms). This distinct key
+avoids double-counting pair samples in the existing shard/deck aggregation paths. This is enough to derive global means, standard deviations, medians,
 and arbitrary percentile bands without enabling the much larger per-match log. The measured state is:
 
 - instantaneous face HP/max HP; cumulative board HP/max HP, DMG, SHD, SPD, bodies and ATTACK stance;
@@ -74,10 +76,36 @@ python3 tools/tcg_sim/analyze_progression.py \
 
 Pass `--rules=res://path/to/preset.tres` to run the same grid under any `TCGMatchRules` resource.
 The output metadata embeds both the preset path and its full dictionary, so two balance reports
-cannot silently compare different draw, economy, deck-out, HP, or stance-regeneration rules.
+cannot silently compare different draw, economy, HP, or stance-regeneration rules.
+Matches have no turn cap. Failed draws always cost 5 player HP directly, bypassing shields;
+legacy `max_turns` and `deckout_damage` overrides cannot change those rules.
 
 Leader accuracy is conditional on games still alive at that turn. Late-turn rates therefore describe
 the increasingly unusual long games that survived, rather than the original sweep population.
+
+## Curated season sweep pools
+
+`tcg_sweep.py plan --preset Standard` uses only the 18 S25 Exotic decks.
+`--preset XL` uses only the 183 S25 XL decks (including Rainbow).
+`--preset XL_AllSeasons` adds the three ready S26 Redfang Armada archetypes to that full XL pool.
+`--preset Standard_AllSeasons` uses those 18 Standard decks plus the three ready S26
+Redfang Armada archetypes: Blood Frenzy, Gnashing Fangs and Redfang Raiders. Other S26
+factions stay excluded until their decks are ready; extend the preset's directory union then.
+
+```bash
+python tools/tcg_sim/tcg_sweep.py plan tools/tcg_sim/out/sweeps/<run> \
+    --preset Standard_AllSeasons --games 400 --seed 20250 --tier 2
+python tools/tcg_sim/tcg_sweep.py run tools/tcg_sim/out/sweeps/<run> --workers 10
+```
+
+Generate `deck_stats.json` using the same folder union recorded in `manifest.json`, then
+merge and build the report. Keep this report at `reports/deck-balance/standard-allseasons/`
+using `build_balance_report.py --out-dir`; the existing `latest/` report retains the S25
+Standard and XL datasets. Both report entry pages link to each other. Season selection is
+saved in the URL (`?season=S26#decks`) and filters deck/guild rows, rosters, flow and focal
+matchup rows. Opponents and win-rate denominators remain the full sweep pool, so S26 can
+be compared against S25. Overview totals, aggregate distributions, turn telemetry and XL
+retain their original sweep scope, explicitly labeled in the page.
 
 ## Repo-local balance report
 
@@ -133,6 +161,61 @@ repository-local and require no network. The builder runs
 matchup-record, variant, detail-page, 80-card roster, chart, and local-art counts against the
 analyzed data.
 
+Standard matchup tables, deck best/worst entries, verbose deck matchup rows, and Overview's
+Major findings link to `matchup.html`. Two guild-grouped deck selectors and a swap control update
+the comparison; the URL fragment preserves both selections for sharing, reload, and Back/Forward.
+The page embeds `report.matchup_detail` from canonical `data.json` and works through `file://`.
+It combines matching ordered-pair shards into outcomes, seat splits, combat/economy rates, flow,
+ending causes, and keyword counts. Raw totals and denominators remain visible. Historical timeouts are
+excluded from win/flow rates but included in combat averages; mirrors count one population with
+A=P1 and B=P2. First-mover outcomes are separate from seating. Missing fields show unavailable.
+Pair-level turn trajectories and individual histories are not reconstructed from deck-wide data.
+XL enrichment is not currently included.
+
+The matchup observatory leads with adjacent A/B charts sharing a zero baseline, then six
+synchronized per-turn scaling plots (board DMG/SHD/HP, bodies, face HP, cumulative damage) and an
+explorer for resources, elemental pips, keyword fires/carriers, and sample coverage. Changing the
+turn range or shared cursor updates both sides together. Solid A and dashed/hatched B distinguish
+decks while colors encode the relevant stat or element; dark elements retain a visible outline.
+Both deck rosters include local art, colored base stats, keywords, and complete displayed ability
+text. Keyword charts and descriptive tuning leads can filter both rosters to the relevant rules.
+Exact values, population SDs, and denominators remain available in collapsed tables.
+
+`matchup_report.py` pools pair moments across seating orders before deriving means and SDs,
+including zero exposure for sparse keyword leaves. Schema v2 stores each unordered pair's
+trajectories once and marks reversed views, with compact `[turn, mean, sd, n]` points. Mirror
+trajectories retain distinct seats and are not doubled. Samples are conditional on games still
+running; the UI shades the tail once either side falls below 10% of its initial sample count.
+SD is not a confidence interval, and no pair percentile band is fabricated from moments. Older
+sweeps without pair moments may show explicitly labeled deck-wide context instead. Tuning leads
+highlight selected combat/economy metrics with at least a 15% relative gap between sides; these
+are descriptive prompts for controlled tests, not causal or significance claims.
+
+To enrich a historical report while preserving its existing roster/card analysis, use its original
+merged sweep and matching provenance-bearing shards, then render and validate normally:
+
+```bash
+python3 tools/tcg_sim/matchup_report.py \
+    --data reports/deck-balance/latest/data.json \
+    --merged tools/tcg_sim/out/sweeps/<round>/merged.json \
+    --flow-dir tools/tcg_sim/out/sweeps/<round>
+python3 tools/tcg_sim/render_balance_report.py \
+    --data reports/deck-balance/latest/data.json \
+    --template tools/tcg_sim/balance_report_template.html \
+    --deck-template tools/tcg_sim/deck_balance_detail_template.html \
+    --guild-template tools/tcg_sim/guild_balance_detail_template.html \
+    --out reports/deck-balance/latest/index.html
+python3 tools/tcg_sim/validate_balance_report.py \
+    --data reports/deck-balance/latest/data.json \
+    --html reports/deck-balance/latest/index.html
+```
+
+Omit `--flow-dir` for outcome-only details when rich shards are unavailable. Supplied shards must
+pass the strict loader and match the merged sweep's configuration/provenance; legacy unverified
+shards are not silently accepted for rich comparisons. The ordinary report builder adds the
+same comparison data automatically. Narrow regression coverage lives in
+`tests/test_matchup_report.py` alongside the existing merger and telemetry/report tests.
+
 When producing a balance report, follow this order: complete analysis, write structured data,
 render HTML, validate report completeness, then return the exact `index.html` path in the final
 handoff. Keep the generated `reports/deck-balance/latest/` pair committed when reporting a result.
@@ -147,9 +230,9 @@ arguments are part of the immutable config identity, so unlike profiles cannot b
 
 | Profile | Contents | Intended use |
 |---------|----------|--------------|
-| `outcomes` | Wins, timeouts, turns, final HP, AI personality matchup counts | Fast baseline/variant attribution and win-rate sweeps |
+| `outcomes` | Wins, turns, final HP, AI personality matchup counts, legacy timeout fields | Fast baseline/variant attribution and win-rate sweeps |
 | `balance` | Outcomes plus `TCGMatchStats` totals and flow aggregates | Routine balance diagnosis without per-turn distributions |
-| `audit` | Balance plus global and per-deck turn telemetry and keyword fires | Full report generation; default for direct simulator compatibility |
+| `audit` | Balance plus global, per-deck, and per-pair turn telemetry and keyword fires | Full report generation; default for direct simulator compatibility |
 | `events` | Audit plus required sampled event corpora | Deep causal/event-sequence investigations |
 
 In a representative 100-match local probe, `outcomes` and `balance` each took about 1.5 seconds
@@ -185,6 +268,13 @@ python3 tools/tcg_sim/tcg_sweep.py resume tools/tcg_sim/out/sweeps/round-1 --wor
 python3 tools/tcg_sim/tcg_sweep.py verify tools/tcg_sim/out/sweeps/round-1
 python3 tools/tcg_sim/tcg_sweep.py merge tools/tcg_sim/out/sweeps/round-1
 ```
+
+The summary merger discards unused per-pair turn distributions as each shard is read, so full
+XL grids do not retain all detailed telemetry in memory. Original artifacts remain intact;
+the matchup observatory still loads their full telemetry. A failed merge can be retried with
+`tcg_sweep.py merge <run-dir>` without rerunning games.
+Deck indices and names come from simulation rows, never the static-stat array order; XL folder
+unions and static analysis may sort decks differently. Static stats supply faction lookup by name.
 
 The coordinator writes `manifest.json` once, updates `status.json` atomically, and stores gzip
 artifacts plus SHA-256 sidecars under `results/`. Each Godot process also has its own log. Progress
@@ -247,11 +337,7 @@ discount anything smaller.
 `narrative.json` carries the authored prose only (`sub`, `notes`, `changes`, `findings`); every
 figure on the page comes from the measured blob, so re-running the pipeline re-sources the document.
 
-The earlier full-audit sweep measurement was roughly **39 ms per match** (2026-08-16, after two
-optimization passes; it was ~197 ms at round 24). Hardware and matchup mix matter, so use the live
-coordinator velocity and ETA for operational estimates. If sweeps regress, profile before shrinking
-them: the historical hot paths are `refresh_all_auras()` and printed-keyword scans in the combat
-loop (see `docs/0.5_BALANCE_AUDIT.md` §4).
+Use the live coordinator velocity and ETA for operational estimates. If sweep throughput regresses, profile the current implementation before reducing the workload.
 
 ### The parse verifier does NOT gate this
 
@@ -304,6 +390,11 @@ Consequences you can lean on:
 2026-09-09 toolchain also began explicitly seeding the P1 AI controller instead of letting it draw
 from ambient global RNG. Both changes invalidate comparisons to older result baselines; re-run the
 baseline with the same manifest-era simulator.)
+
+The 2026-10-01 remediation moves engine setup, shuffles and effects to a board-owned RNG and
+shares corrected ward prediction between UI and AI. Regenerate balance baselines with this source
+version; an old seed/result pair is not a cross-version contract. AI seat streams remain separate
+from the engine stream. See [ADR 0011](../../docs/architecture/decisions/0011-tcg-match-randomness-and-prediction.md).
 
 ## Hypothesis testing (`run_experiment.py`)
 
@@ -370,7 +461,7 @@ Point `--decks=` at any deck folder to audit a different tier or season, e.g.
    half the time — each deck's 95% Wilson interval has to contain 0.5. This is the load-bearing
    check on the side-aware AI: a biased player seat shows up here and nowhere else.
 3. **Deck legality.** Every deck passes `DeckDefinition.validate(STANDARD, CardDatabase)`.
-4. **Timeout floor.** Under 10% of matches may hit `TCG_MAX_TURNS`.
+4. **Completed outcomes.** Every simulated match must finish with an explicit victory or defeat.
 
 **Use `--games=400` or more.** At n=60 a mirror's interval is ±0.12 and, with 18 decks tested at
 95% confidence, a false failure is more likely than not. At n=400 all 18 pass.
@@ -401,9 +492,10 @@ combines (i, j) and (j, i) into one matchup, so first-player and seat asymmetry 
 being assumed to be zero. The merge also reports the overall player-seat win rate as a direct
 measurement of that asymmetry.
 
-**Timeouts are a third outcome.** The engine ends a match past `TCG_MAX_TURNS` as `"defeat"` —
-an automatic loss for the player seat. Folding that into win rates would silently credit stalled
-matches to the opponent seat, so timeouts are excluded from the numerator and reported separately.
+**Only completed HP-zero results count.** The simulator accepts explicit victory or defeat from
+the engine. An incomplete match fails the run instead of awarding a win or writing a completed
+results file. Timeout fields remain in the output for compatibility with historical reports;
+new matches set them to `false` or zero. Historical timeout rows remain separately reported.
 
 **AI configuration matches the bounty board.** Both seats roll a random personality per match at
 `difficulty_tier = 2`, the same as `TCGMainController._build_campaign_config()`, so results
@@ -412,7 +504,7 @@ describe the opponents players actually face.
 ## Measuring the AI itself (asymmetric sweeps)
 
 A symmetric AI improvement is invisible to the standard sweep — both seats get smarter at once and
-every deck delta cancels (docs/0.5_BALANCE_AUDIT.md round 5). The per-seat switches close that gap:
+matchup results may conceal the improvement. Compare candidates with different per-seat configurations:
 
 ```bash
 # New AI (all features) vs the pre-feature baseline, full grid. The P1 seat win rate IS the new

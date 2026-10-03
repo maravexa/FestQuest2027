@@ -1,0 +1,32 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_5h4p4"]
+script = ExtResource("2_ability")
+description = "6 SHRED damage and 2 SHRED pips to 1 target
+Half damage and pips to adjacent creatures"
+element = 9
+
+damage_modifier = 6
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_ra_special_chainball_cannon"
+card_name = "Chainball Cannon"
+season = 1
+rarity = 2
+card_class = 3
+subclass = "Scroll"
+faction = 6
+hp = 0
+attack = 0
+defense = 0
+speed = 0
+special_ability = SubResource("Resource_5h4p4")
+creature_tag = &"s26_ra_special_chainball_cannon"
+special_target_type = 4
+flavor_text = "Rolled below decks with the fuse already short."
+splash_radius = 1
+splash_decay = 3

@@ -13,10 +13,12 @@ zoom = 1.15
 [sub_resource type="Resource" id="Resource_8ywls"]
 script = ExtResource("2_ability")
 ability_name = "Thunder Yowl"
+keyword = &"STUN"
 damage_modifier = 5
 attack_type = 2
 element = 1
-elemental_chance = 100
+elemental_chance = 150
+keyword_value = 100
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -26,12 +28,14 @@ keyword = &"PIP_MELEE"
 shield_modifier = 4
 attack_type = 2
 element = 1
+elemental_chance = 150
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Companion"
 description = "+3 DMG with Arch Mage Mara"
 keyword = &"COMPANION"
+keyword_value = 3
 
 [resource]
 script = ExtResource("1_carddef")
@@ -42,7 +46,7 @@ card_class = 0
 subclass = "Beast"
 faction = 1
 hp = 5
-keywords = Array[StringName]([&"PIP_MELEE", &"COMPANION"])
+keywords = Array[StringName]([&"STUN", &"PIP_MELEE", &"COMPANION"])
 companion_partner_ids = Array[StringName]([&"mg_arch_mage_mara"])
 attack_ability = SubResource("Resource_8ywls")
 defense_ability = SubResource("CardAbility_2")

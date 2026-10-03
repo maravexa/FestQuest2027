@@ -1,28 +1,30 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://dvu0uby04y5iy"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://curg8w1le7gak" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://r3onabi8eb3n" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_hsjhk"]
 script = ExtResource("2_ability")
 ability_name = "Sweet Roll"
 description = "DMG equals half current HP"
 keyword = &"ATTACK_EQUALS_HALF_HP"
 damage_modifier = 2
+attack_type = 2
 element = 4
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Sugar Glaze"
+shield_modifier = 3
+attack_type = 2
+element = 6
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Chef Mastery"
 description = "Healing effects are doubled"
 keyword = &"DOUBLE_HEALING"
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Sugar Glaze"
-shield_modifier = 3
-element = 6
 
 [resource]
 script = ExtResource("1_carddef")
@@ -34,12 +36,11 @@ subclass = "Baker"
 faction = 4
 hp = 10
 keywords = Array[StringName]([&"ATTACK_EQUALS_HALF_HP", &"DOUBLE_HEALING"])
-attack = 1
-attack_ability = SubResource("CardAbility_1")
+attack_ability = SubResource("Resource_hsjhk")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 unlock_source = &"gg_baker_julie"
 creature_tag = &"gg_baker_julie"
+model_scene = ExtResource("3_superhero_model")
 flavor_text = "Her pastries are to die for. Literally, if you're undead."
 original_csv_id = "92"
-model_scene = ExtResource("3_superhero_model")

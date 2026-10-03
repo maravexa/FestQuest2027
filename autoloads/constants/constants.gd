@@ -17,7 +17,7 @@ extends Node
 # ─────────────────────────────────────────────────────────────────────────────
 
 ## Single source of truth for the build number.
-const BUILD_VERSION: String = "0.6.4-Alpha"
+const BUILD_VERSION: String = "0.6.6-Alpha"
 
 ## Season 26 release switch — the one line that decides whether S26 is a shipped season.
 ##
@@ -107,6 +107,11 @@ const TD_SPELL_INHERENT_SPLASH_CELLS = _TD.SPELL_INHERENT_SPLASH_CELLS
 const TD_START_ESSENCE           = _TD.START_ESSENCE
 const TD_TOWER_COST_BASE         = _TD.TOWER_COST_BASE
 const TD_TOWER_COST_STEP         = _TD.TOWER_COST_STEP
+const TD_SPECIAL_UNLOCK_BASE     = _TD.SPECIAL_UNLOCK_BASE
+const TD_SPECIAL_UNLOCK_STEP     = _TD.SPECIAL_UNLOCK_STEP
+const TD_SPECIAL_COOLDOWN_SECONDS = _TD.SPECIAL_COOLDOWN_SECONDS
+const TD_EARLY_WAVE_BONUS_PER_CREEP = _TD.EARLY_WAVE_BONUS_PER_CREEP
+const TD_EARLY_WAVE_BONUS_CAP      = _TD.EARLY_WAVE_BONUS_CAP
 const TD_MINION_KILL_ESSENCE_BASE      = _TD.MINION_KILL_ESSENCE_BASE
 const TD_MINION_KILL_ESSENCE_PER_BLOCK = _TD.MINION_KILL_ESSENCE_PER_BLOCK
 const TD_ICON_KILL_ESSENCE_BASE        = _TD.ICON_KILL_ESSENCE_BASE
@@ -248,7 +253,6 @@ const PROC_STANDARD_EXEMPT_KEYWORDS = _TCG.PROC_STANDARD_EXEMPT_KEYWORDS
 const PROC_CHANCE_MINION_COMMON     = _TCG.PROC_CHANCE_MINION_COMMON
 const PROC_CHANCE_MINION_ODD        = _TCG.PROC_CHANCE_MINION_ODD
 const PROC_CHANCE_ICON              = _TCG.PROC_CHANCE_ICON
-const PROC_DOUBLE_CHANCE_ICON       = _TCG.PROC_DOUBLE_CHANCE_ICON
 
 func element_proc_is_standardized(element: int, keyword: StringName) -> bool:
 	return _TCG.element_proc_is_standardized(element, keyword)
@@ -256,8 +260,6 @@ func element_proc_is_standardized(element: int, keyword: StringName) -> bool:
 func element_proc_chance_pct(card_class: int, rarity: int) -> int:
 	return _TCG.element_proc_chance_pct(card_class, rarity)
 
-func element_proc_double_pct(card_class: int) -> int:
-	return _TCG.element_proc_double_pct(card_class)
 
 # Combat tuning (re-exported from tcg_constants.gd) — balance values for the
 # TCG damage pipeline. See tcg_constants.gd for per-constant documentation.

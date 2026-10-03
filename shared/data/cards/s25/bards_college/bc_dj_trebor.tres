@@ -12,11 +12,10 @@ focal_point = Vector2(0.55675, 0.53091)
 [sub_resource type="Resource" id="Resource_fdafc"]
 script = ExtResource("2_ability")
 ability_name = "Cursed Sub"
-description = "HEX damage + 1 hex pip."
 damage_modifier = 4
 attack_type = 2
 element = 8
-elemental_chance = 100
+elemental_chance = 150
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -24,6 +23,7 @@ ability_name = "Ampli-Fire"
 shield_modifier = 3
 attack_type = 2
 element = 0
+elemental_chance = 150
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")

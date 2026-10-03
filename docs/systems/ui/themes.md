@@ -4,6 +4,15 @@ CSS-like, in-game theming for every menu/HUD surface, saveable as committable `.
 One editor scene, context-aware, reachable from the title screen, the CyberGIRL Settings
 menu, and every mini-game's pause screen.
 
+## Menu chrome lifetime
+
+Collapse/expand arrows stay in their owning screen's canvas and sibling draw order, not an
+elevated Z layer. Expanded deck content remains under its wrapper and returns to the dock when
+hidden. Full-screen ProfileBar overlays use the existing overlay Z convention (100) so older
+screen chrome cannot draw through them. Owner-hidden or owner-freed popups must retire their
+separate root/canvas-layer surfaces. `tools/verify_menu_layout_refresh.tscn` checks these transitions
+and can render coverage checks with `-- --no-mods --capture` and isolated test data.
+
 ## Goal
 
 Author UI themes at runtime (colors, fonts/weight, borders, spacing, and even button
@@ -208,3 +217,18 @@ A full-screen overlay (`process_mode = ALWAYS`, so it works over a paused game).
   must run as a **scene** (`godot --headless some_test.tscn`); see `tools/verify_text_standard.tscn`.
 - On the primary dev machine `/usr/bin/godot` is Godot 4.7.1 and headless works — prefer a real
   compile (`--headless --editor --quit`) over hand-review. Hand-review only where no binary exists.
+
+## Shared dropdown selectors
+
+Use `ThemedDropdown.make(context)` for runtime selectors. The default custom popup
+filters live from the selector line, supports Up/Down/Enter/Escape, and preserves
+OptionButton IDs, metadata and selection indices. Use `set_item_text_color(index,
+color)` for semantic text colors and `add_icon_item` / `set_item_icon` for thumbnail
+art. Non-square icons are padded to a bounded square; deck portraits use
+`DropdownBadgeFactory.square_thumbnail()` for a cropped profile image. Disabled
+entries and group separators remain non-selectable when filtering.
+
+Face and list use the same font metrics by default. Taller faces can grow their
+text; hosts with responsive font ownership call `refresh_face_metrics()` after
+resizing. Custom popup lifecycle signals are `popup_opened` / `popup_closed`.
+See [the shared selector decision](../../architecture/decisions/0007-shared-searchable-dropdown.md).

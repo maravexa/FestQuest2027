@@ -58,12 +58,6 @@ const SINGLE_TARGET_KILL_BONUS: float = 4.0
 ## receiver N extra swings, so it is priced as N x that creature's own swing_value() — which is why
 ## the AI concentrates every speed source it holds on ONE body instead of spreading them.
 ##
-## This is the whole reason the Trashfighter speed identity has a route through the AI. Their damage
-## ceiling is 4 printed (docs/GUILD_IDENTITY.md §3a) and their scaling is supposed to come from
-## stacking speed on a big hitter — a Stamina Potion, a Fury Amulet and a Horn of Fury in one turn is
-## +3 SPD on a single creature. Scored flat (the old `base 3 + 2 if awake`), the AI hung them on
-## whichever body it happened to walk past first and the combo never assembled.
-##
 ## Deliberately below 1.0: a speed grant is worth its swings only if the creature survives to take
 ## them, and it does nothing at all on a turn the receiver has no target.
 const SPEED_GRANT_WEIGHT: float = 0.55
@@ -560,21 +554,9 @@ static func _grants_heal_attack(gear_def: CardDefinition) -> bool:
 	var ability: CardAbility = gear_def.get_gear_ability()
 	return ability != null and ability.element == Constants.ElementType.HEAL
 
+## Reject a HEAL weapon when it leaves no useful Undead attack target.
+## This is a hard rejection so personality bonuses cannot turn harmful enemy healing into a preferred equip.
 
-## Score adjustment for a weapon that would turn its wearer's swings into HEALS.
-##
-## HEAL is the one element whose SIGN depends on the target. TCGMatchManager._resolve_attack step 8b
-## HEALS a non-undead target for the swing's damage instead of hurting it, and step 8c reverses it
-## into 150% damage against undead (Constants.HealEffMatrix). This scorer read no element at all, so
-## a Heal Staff scored exactly what a Flame Staff scored: the AI equipped it into a board of Living
-## enemies and every swing handed the opponent HP. Across the S25 Exotic tier there are 427 Living
-## bodies and 18 undead ones, so "nothing undead to point it at" is the ordinary case rather than an
-## edge case (docs/0.5_BALANCE_AUDIT.md round 46).
-##
-## Refuses the equip outright rather than merely disliking it: DEFENSIVE's +3.0 gear_flat_adjust
-## would outbid a soft penalty the same way CONTROL and COUNTERSTEAL outbid NO_TARGET_PENALTY. An
-## empty enemy board counts as nothing to point it at too — the combat loop's no-enemies arm does
-## retarget a heal onto the most-injured ally, but that fallback is worth less than the card.
 static func _heal_weapon_adjust(gear_card: TCGCardInstance, board_state: TCGBoardState) -> float:
 	if not _grants_heal_attack(gear_card.definition):
 		return 0.0
@@ -619,7 +601,7 @@ static func _score_offensive_potion(
 			continue
 		if not enemy.is_targetable_by(false):
 			continue  # UNTARGETABLE (e.g. Burrow) — the potion can't be attached to it
-		if enemy.has_keyword(&"ROTBORN") or enemy.is_immune_to_poison() \
+		if enemy.transmutes_poison() or enemy.is_immune_to_element_stacks(Constants.ElementType.POISON) \
 				or enemy.resists_element_via_antidote(Constants.ElementType.POISON):
 			continue  # ROTBORN heals from poison, undead are immune, ANTIDOTE blocks it — no value
 
@@ -684,10 +666,12 @@ static func _score_special(
 	# turns — Conscription is 3 gross points of tempo, War Drums adds 2 on top of its buffs. Id-keyed like
 	# the Mass Dispel arm below, because the value lives in the manager's SP books, not in any
 	# preview the generic paths can read.
-	if card.definition.id == &"il_special_conscription":
+	if card.definition.id == &"s26_ra_special_blood_empress_reserve":
+		score += 3.0 * SUPPORT_COST_WEIGHT
+	elif card.definition.id == &"il_special_conscription":
 		score += 3.0 * SUPPORT_COST_WEIGHT
 	elif card.definition.id == &"bc_special_war_drums":
-		score += 2.0 * SUPPORT_COST_WEIGHT
+		score += 3.0 * SUPPORT_COST_WEIGHT
 
 	# Graveyard-source specials are unplayable if no valid creature exists in the source graveyard:
 	# the resolver would raise nothing and the card would be burned for a guaranteed no-op. This is
@@ -709,9 +693,8 @@ static func _score_special(
 		# still waits until the other chosen plays have opened every possible hand slot.
 		score += float(mini(open_slots, available_gear)) * 1.5
 
-	# Resurrection specials are ALSO unplayable when the body the resolver would raise has no board
-	# slot to land in: resurrect_from_graveyard() has no cross-row fallback, so a full destination
-	# row re-buries the card for a guaranteed no-op (docs/0.5_BALANCE_AUDIT.md §6 A6).
+	# Resurrection requires space in the destination row; the resolver has no cross-row fallback.
+
 	if _resurrect_would_no_op(card.definition, board_state, own_side):
 		return {}
 
@@ -750,17 +733,9 @@ static func _score_special(
 	# resolver's automatic best creature, and Grave Robbing's null path fills with best gear.
 	var aux_target: TCGCardInstance = null
 
-	# Board-awareness for NON-targeted specials (ALL_ALLIES / ALL_ENEMIES). Without this every
-	# whole-side special scored a flat 5.0 + personality adjust no matter what was on the board, so
-	# the AI would fire a board-wide buff into an empty field or an AoE into no enemies as readily as
-	# into a full one. That capped the measured value of every buff and AoE special in the game and
-	# is why three successive rewrites of Fortify produced no measurable movement — the card was
-	# never the problem, the caller was. See docs/S25_EXOTIC_BALANCE_AUDIT.md §12, R6-3.
-	# Gated to ALL_ALLIES / ALL_ENEMIES specifically, NOT to `not is_targeted()`: the face-target
-	# types (SELF_PLAYER / ENEMY_PLAYER) are also "not targeted" but their affected set is an
-	# identity square with no creatures, so they would score as "affects nothing" and be suppressed.
-	# The three SELF_PLAYER cards in S25 are the graveyard specials, which already have their own
-	# playability gate above (graveyard_has_valid_source).
+	# Score ALL_ALLIES and ALL_ENEMIES against affected creatures.
+	# Player-identity targets need separate scoring because they have no affected creature set.
+
 	if target_type in [Constants.SpecialTarget.ALL_ALLIES, Constants.SpecialTarget.ALL_ENEMIES]:
 		var board_bonus: float = _board_value_bonus(card.definition, board_state, own_side, f)
 		if board_bonus <= NO_TARGET_PENALTY:
@@ -833,10 +808,9 @@ static func _score_special(
 					if threat > best_threat:
 						best_threat = threat
 						best_target = candidate
-			# Sacrifice specials (Blood Ritual): the "target" is the AI's OWN body being traded away
-			# for spawn points, so the pick runs at EVERY tier — a low tier is allowed to misplay its
-			# priorities, but feeding its best creature to its own card is self-harm, not an execution
-			# tell (docs/0.5_BALANCE_AUDIT.md §6 A3). The tier gate below stays for ordinary targeting.
+
+			# Sacrifice target selection runs at every tier to account for the value of the creature surrendered.
+
 			elif _is_sacrifice_special(card.definition):
 				var sac: Dictionary = _pick_sacrifice_target(candidates)
 				best_target = sac["target"]
@@ -932,10 +906,9 @@ static func _pick_single_target(
 			if entry.get("is_buff", false):
 				bonus += BUFF_PER_BODY
 				continue
-			# Benefit is judged relative to the CASTER: damage to an enemy and healing on an ally
-			# are wins; healing an enemy (a ROTBORN transmuting the caster's poison) or damaging an
-			# ally are losses and score NEGATIVE. The old single-sign read scored an enemy heal as
-			# if it were the caster's gain — docs/0.5_BALANCE_AUDIT.md §6 A2.
+
+			# Score damage and healing from the caster's perspective, including Living-type conversions.
+
 			var to_ally: bool = candidate.controller_is_player == own_side
 			var amount: int = int(entry.get("amount", 0))
 			if entry.get("is_heal", false):
@@ -946,7 +919,7 @@ static func _pick_single_target(
 				bonus += float(amount) * DAMAGE_PER_POINT
 				if amount >= candidate.current_hp + candidate.current_shield:
 					bonus += SINGLE_TARGET_KILL_BONUS
-			bonus += float(int(entry.get("stacks", 0))) * STACK_PIP_VALUE * (-1.0 if to_ally else 1.0)
+			bonus += float(entry.get("expected_stacks", entry.get("stacks", 0))) * STACK_PIP_VALUE * (-1.0 if to_ally else 1.0)
 
 		# Ranking is the payoff plus a small board-reading tie-break, so two targets a card treats
 		# identically are separated by what removing (or saving) them is worth.
@@ -1046,7 +1019,7 @@ static func _plan_aoe_volley(
 				continue  # Already dead in the simulation — this hit is pure overkill.
 			var amount: int = int(entry.get("amount", 0))
 			marginal += float(mini(amount, remaining)) * DAMAGE_PER_POINT
-			marginal += float(int(entry.get("stacks", 0))) * STACK_PIP_VALUE
+			marginal += float(entry.get("expected_stacks", entry.get("stacks", 0))) * STACK_PIP_VALUE
 			if amount >= remaining:
 				kills += 1
 				marginal += AOE_KILL_BONUS
@@ -1208,7 +1181,7 @@ static func _resurrect_would_no_op(
 ##                                   hit for, so a damage-resistance special is worth something
 ##                                   against a loaded board and near-nothing against an empty one
 ##
-## SPECIAL_PREVIEW is a UI mirror of the resolver's numbers, and whole families are deliberately
+## Numeric profiles supply resolver and preview values. Whole effect families remain
 ## absent from it because they have no number to show: board-wide stuns (Showstopper, Mass Yawn),
 ## dispels (Mass Dispel) and the steal/resurrect specials. Valuing those off the same table read
 ## them as "affects nothing" and handed them NO_TARGET_PENALTY against a full enemy board, so the AI
@@ -1234,7 +1207,7 @@ static func _board_value_bonus(
 	# AI paying a spawn point to hand the opponent +2/+2 and calling it value.
 	var buffed_allies: int = 0
 	var buffed_foes: int = 0
-	var repeat_count: int = maxi(1, int(SpecialResolver.SPECIAL_PREVIEW.get(card_def.id, {}).get("repeat_count", 1)))
+	var repeat_count: int = maxi(1, int(SpecialResolver.effect_profile(card_def).get("repeat_count", 1)))
 	for entry: Dictionary in preview:
 		if entry.get("face", false):
 			continue
@@ -1247,10 +1220,9 @@ static func _board_value_bonus(
 			else:
 				buffed_allies += 1
 			continue
-		# Per-entry, side-aware accounting: damage to enemies and heals on allies count FOR the
-		# caster; heals on enemies (a ROTBORN transmuting the caster's poison AoE) and damage on
-		# allies count AGAINST it. A single whole-special sign used to let one enemy ROTBORN flip
-		# an entire poison AoE onto the heal scale — docs/0.5_BALANCE_AUDIT.md §6 A2.
+
+		# Evaluate each AoE recipient separately: healing enemies and damaging allies count against the caster.
+
 		var creature: TCGCardInstance = entry.get("creature")
 		var to_ally: bool = creature != null and creature.controller_is_player == own_side
 		var amount: float = float(int(entry.get("amount", 0)) * repeat_count)
@@ -1268,12 +1240,29 @@ static func _board_value_bonus(
 				benefit += AOE_KILL_BONUS
 		# Element pips carry their own value — for a stacks-only special they are the ENTIRE
 		# payload, so without this the card sums to zero benefit and reads as unplayable.
-		benefit += float(int(entry.get("stacks", 0))) * STACK_PIP_VALUE * (-1.0 if to_ally else 1.0)
+		benefit += float(entry.get("expected_stacks", entry.get("stacks", 0))) * STACK_PIP_VALUE * (-1.0 if to_ally else 1.0)
+		benefit += float(int(entry.get("cleansed", 0))) * STACK_PIP_VALUE * (1.0 if to_ally else -1.0)
+
+	# Specials resolve before combat. Value an AoE that opens wounded targets for this
+	# turn's ready Blood in the Water bodies, not sleeping creatures or shield-only chip.
+	if f.aoe_combo:
+		benefit += blood_in_water_setup_bonus(card_def, board_state, own_side)
+
+	# Elemental surges also reward matching attacks still available this turn.
+	if card_def.id in [&"mg_special_blizzard", &"mg_special_firestorm", &"mg_special_thunderstorm"]:
+		var surge: CardAbility = card_def.get_special_ability()
+		for ally: TCGCardInstance in board_state.get_all_creatures(own_side):
+			if not ally.is_alive() or not ally.can_attack() or ally.get_active_element() != surge.element:
+				continue
+			var scale: float = 0.5 if ally.get_effective_speed() > 1 else 1.0
+			var extra_pips: float = float(surge.elemental_chance_bonus) / 100.0 * scale * int(ally.get_active_proc(board_state).stacks)
+			benefit += ally.combat_turns_remaining * (SpecialResolver.SURGE_BONUS * DAMAGE_PER_POINT + extra_pips * STACK_PIP_VALUE)
+			affected += 1
 
 	# Feast's HEAL pulse has a second, independent payload: every enemy loses three combat turns.
 	# Price it even when all living bodies are already at full HP, otherwise the numeric preview
 	# would make the AI ignore the card's defining food-coma half.
-	var enemy_stun_turns: int = int(SpecialResolver.SPECIAL_PREVIEW.get(card_def.id, {}).get("enemy_stun_turns", 0))
+	var enemy_stun_turns: int = int(SpecialResolver.effect_profile(card_def).get("enemy_stun_turns", 0))
 	var enemy_bodies: int = 0
 	if enemy_stun_turns > 0:
 		for foe: TCGCardInstance in board_state.get_all_creatures(not own_side):
@@ -1377,16 +1366,37 @@ static func speed_grant_of(gear_def: CardDefinition) -> int:
 ## SPD a side-wide buff special hands each body it touches, read from the resolver's own preview
 ## table so the scorer and the tracers can never disagree about the number.
 static func _speed_buff_of(card_def: CardDefinition) -> int:
-	var profile: Dictionary = SpecialResolver.SPECIAL_PREVIEW.get(card_def.id, {})
+	var profile: Dictionary = SpecialResolver.effect_profile(card_def)
 	for b: Dictionary in profile.get("buffs", []) as Array:
 		if String(b.get("stat", "")) == "speed":
 			return int(b.get("amount", 0))
 	return 0
 
-## True when this special's SPECIAL_PREVIEW buff list is a damage-resistance percentage rather than
+static func blood_in_water_setup_bonus(card_def: CardDefinition, board_state: TCGBoardState, own_side: bool) -> float:
+	if card_def.special_target_type != Constants.SpecialTarget.ALL_ENEMIES:
+		return 0.0
+	var wounded: int = 0
+	for entry: Dictionary in SpecialResolver.get_special_preview(card_def, null, board_state, own_side):
+		var target: TCGCardInstance = entry.get("creature")
+		if target == null or target.controller_is_player == own_side or entry.get("is_heal", false):
+			continue
+		var damage: int = int(entry.get("amount", 0))
+		if target.current_hp >= target.max_hp and damage > target.current_shield \
+				and damage < target.current_hp + target.current_shield:
+			wounded += 1
+	if wounded == 0:
+		return 0.0
+	var followup: int = 0
+	for ally: TCGCardInstance in board_state.get_all_creatures(own_side):
+		if ally.can_attack() and ally.has_keyword(&"BLOOD_IN_THE_WATER"):
+			followup += ally.combat_turns_remaining * ally.get_keyword_count(&"BLOOD_IN_THE_WATER")
+	return float(mini(followup, wounded * 2)) * DAMAGE_PER_POINT
+
+
+## True when this special's shared buff list is a damage-resistance percentage rather than
 ## a flat stat — the family whose value depends on incoming damage, not on board size.
 static func _is_resist_buff(card_def: CardDefinition) -> bool:
-	var profile: Dictionary = SpecialResolver.SPECIAL_PREVIEW.get(card_def.id, {})
+	var profile: Dictionary = SpecialResolver.effect_profile(card_def)
 	for b: Dictionary in profile.get("buffs", []) as Array:
 		if String(b.get("stat", "")) == "resist":
 			return true

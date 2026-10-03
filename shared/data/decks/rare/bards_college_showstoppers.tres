@@ -4,5 +4,5 @@
 
 [resource]
 script = ExtResource("1_deckdef")
-deck_name = "RARE - Showstoppers"
+deck_name = "Showstoppers"
 card_ids = Array[StringName]([&"bc_minstrel_austin", &"bc_flowdancer_alexis", &"bc_skydancer_rachel", &"bc_dj_ghot", &"bc_murkwater_wine", &"bc_murkwater_wine", &"bc_light_whip", &"bc_light_whip", &"bc_enchanted_poi", &"bc_enchanted_poi", &"bc_light_whip", &"bc_murkwater_amulet", &"bc_special_fire_dance", &"bc_special_fire_dance", &"bc_special_fire_dance", &"bc_special_showstopper", &"bc_special_ring_toss", &"bc_special_encore", &"bc_special_war_drums", &"bc_special_lullaby", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_flowdancer", &"bc_flowdancer", &"bc_flowdancer", &"bc_flowdancer", &"bc_flowdancer", &"bc_flowdancer", &"bc_flowdancer", &"bc_flowdancer", &"bc_flowdancer", &"bc_flowdancer"])

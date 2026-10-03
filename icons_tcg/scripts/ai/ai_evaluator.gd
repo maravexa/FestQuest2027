@@ -3,6 +3,8 @@
 class_name AIEvaluator
 extends RefCounted
 
+const AttackOutcome = preload("res://icons_tcg/scripts/effects/attack_outcome.gd")
+
 ## Threat score shared by target selection, board evaluation, and special
 ## targeting: attack weighted double relative to remaining HP. Single source
 ## of truth — this formula was previously copy-pasted in three places.
@@ -19,68 +21,62 @@ static func calculate_threat_score(
 		+ float(creature.current_hp + creature.current_shield) * hp_weight
 
 
-## What `attacker` swinging at `target` would ACTUALLY land, for target scoring behind the
-## `preview_targeting` feature. Returns {"damage": int, "kills": bool, "dodge": float, "heals": bool}.
-##
-## ⚠ MIRROR of TCGMatchManager.preview_attack()'s deterministic chain — keep the two in step. The AI
-## cannot call that method (it holds a board_state, not a match manager, and the manager does not
-## hand itself to the seat), so this assembles the SAME shared primitives in the same order:
-## DamagePipeline.offense_modifiers → the HEAL branches → resolve_incoming_damage (which is itself
-## DamagePipeline.defense_modifiers) → transmutation_ward_conversion → pool math. The modifier TABLES
-## are never restated here — only the order of the calls — so a rule change inside DamagePipeline
-## reaches this automatically; what would drift is a new BRANCH added to preview_attack.
-##
-## Every call is verified side-effect-free: DamagePipeline is pure static maths,
-## resolve_incoming_damage returns a Dictionary without touching the instance, and
-## transmutation_ward_conversion only reports what a ward WOULD eat. No RNG is drawn — DODGE is
-## returned as a probability for the caller to weight, never rolled.
+## Direct-hit damage for combat scoring, conditional on landing. Useful healing is
+## handled by the AI's separate heal targeting and contributes no combat damage.
 static func expected_damage(
 	attacker: TCGCardInstance,
 	target: TCGCardInstance,
 	board_state: TCGBoardState
 ) -> Dictionary:
-	var element: Constants.ElementType = attacker.get_active_element()
-	var raw: int = attacker.get_effective_attack() \
-		+ board_state.get_element_attack_bonus(attacker.controller_is_player, int(element))
-
-	var scratch_events: Array[Dictionary] = []
-	raw = DamagePipeline.offense_modifiers(attacker, target, raw, scratch_events)
-
-	var miss: Dictionary = {"damage": 0, "kills": false, "dodge": 0.0, "heals": false}
-
-	# A CLEANSE rides the HEAL element to borrow its targeting but strips stacks instead of hitting.
-	var ability: CardAbility = attacker.get_active_ability()
-	if ability != null and ability.keyword == &"CLEANSE":
-		return miss
-
-	# HEAL into a living body is not an attack at all; the AI steers those with its own heal
-	# targeting, so as a COMBAT target this scores as landing nothing.
-	if element == Constants.ElementType.HEAL and not target.is_undead():
-		var healed: Dictionary = miss.duplicate()
-		healed["heals"] = true
-		return healed
-
-	# HEAL vs undead is 150% true damage, unless HEAL_IMMUNE makes them immune to it.
-	if element == Constants.ElementType.HEAL and target.is_undead():
-		raw = 0 if target.has_keyword(&"HEAL_IMMUNE") else DamagePipeline.heal_vs_undead_damage(attacker, raw)
-
-	var attack_type: int = attacker.get_active_attack_type()
-	var is_melee: bool = attack_type == Constants.AttackType.MELEE
-	var resolved: Dictionary = target.resolve_incoming_damage(element, raw, is_melee, attack_type)
-
-	# ROTBORN transmuting poison into healing, and outright immunities, both land nothing.
-	if int(resolved.get("heal", 0)) > 0 or bool(resolved.get("immune", false)):
-		return miss
-
-	var final_dmg: int = int(resolved.get("damage", 0))
-	final_dmg = maxi(0, final_dmg - target.transmutation_ward_conversion(final_dmg))
-	var pool: int = target.current_shield + target.current_hp
+	var outcome: Dictionary = AttackOutcome.predict(attacker, target, board_state)
 	return {
-		"damage": final_dmg,
-		"kills": pool > 0 and final_dmg >= pool,
-		"dodge": target.get_dodge_chance(),
-		"heals": false,
+		"damage": 0 if outcome["is_heal"] else outcome["damage"],
+		"kills": outcome["kills"],
+		"dodge": outcome["dodge"] if outcome["allows_returns"] else 0.0,
+		"heals": outcome["is_heal"] and outcome["element"] == Constants.ElementType.HEAL,
 	}
+
+
+## A local counterattack trade in the committed stance, without RNG or state mutation.
+## A living parrier uses normal damage and dodge rules. Elemental wards retain their
+## independent reaction on lethal hits. Shields absorb both before HP is threatened.
+static func acceptable_counter_trade(
+	attacker: TCGCardInstance, target: TCGCardInstance, board_state: TCGBoardState
+) -> bool:
+	if attacker.get_active_attack_type() != Constants.AttackType.MELEE \
+			or attacker.get_active_element() == Constants.ElementType.HEAL:
+		return true
+	var parry: CardAbility = target.find_active_ability_with_keyword(&"PARRY")
+	var ward: CardAbility = target.find_active_ability_with_keyword(&"PIP_MELEE")
+	if parry == null and (ward == null or ward.get_keyword_count(0) <= 0):
+		return true
+	var hit: Dictionary = expected_damage(attacker, target, board_state)
+	var chance: float = 0.0
+	var counter_damage: int = 0
+	if parry != null and not bool(hit["kills"]):
+		var counter: Dictionary = expected_damage(target, attacker, board_state)
+		if not bool(counter["heals"]):
+			counter_damage = int(counter["damage"])
+			chance = clampf(float(parry.get_keyword_pct(100)) / 100.0, 0.0, 1.0) * (1.0 - float(counter["dodge"]))
+	var ward_damage: int = 0
+	if ward != null and ward.get_keyword_count(0) > 0:
+		var resolved: Dictionary = attacker.resolve_incoming_damage(ward.element, ward.get_keyword_count(0),
+			ward.attack_type == Constants.AttackType.MELEE, ward.attack_type)
+		ward_damage = int(resolved.get("damage", 0))
+		ward_damage = maxi(0, ward_damage - attacker.transmutation_ward_conversion(ward_damage))
+	if ward_damage == 0 and (counter_damage == 0 or chance == 0.0):
+		return true
+	if bool(hit["heals"]) or int(hit["damage"]) <= 0:
+		return false
+	var returned: int = counter_damage + ward_damage
+	var hp_loss: int = mini(attacker.current_hp, maxi(0, returned - attacker.current_shield))
+	var ward_hp_loss: int = mini(attacker.current_hp, maxi(0, ward_damage - attacker.current_shield))
+	var expected_hp_loss: float = hp_loss * chance + ward_hp_loss * (1.0 - chance)
+	var pool: int = attacker.current_hp + attacker.current_shield
+	var death_chance: float = (chance if returned >= pool else 0.0) + ((1.0 - chance) if ward_damage >= pool else 0.0)
+	if bool(hit["kills"]):
+		return death_chance == 0.0 or calculate_threat_score(target) >= calculate_threat_score(attacker)
+	return death_chance < 0.5 and expected_hp_loss < float(attacker.current_hp) * 0.5
 
 
 ## Per gear card a dispel would destroy. The heaviest term by design: gear is a CARD, drawn and paid
@@ -108,11 +104,9 @@ const DISPEL_MIN_VALUE: float = 3.0
 ## Net value of dispelling `target`, from the DISPELLER's point of view.
 ##
 ## DISPEL is the one effect whose value is not monotone in "how much state is on the target".
-## Everything the enemy BUILT UP is profit when it comes off — gear, stat accruals, overheal,
-## overshield, timed buffs. But the same reset also clears every element stack, stun and freeze that
-## WE put there (TCGCardInstance.dispel_to_spawn_state clears both halves), and round 38 measured
-## that giving-back half as a genuine loss rather than a rounding error. So the two halves are
-## summed with opposite signs and a target can score NEGATIVE — meaning "do not aim the dispel here".
+## Gear, stat accruals, overheal, overshield, and timed buffs are gains when removed.
+## Clearing stun and freeze can benefit the enemy, so those terms subtract value.
+## Element stacks survive dispel and contribute nothing to this score.
 ##
 ## Mirrors what the reset actually touches; `TCGBoardState.has_dispellable_state()` is the boolean
 ## twin of this function and the two must move together.
@@ -165,15 +159,14 @@ static func _evaluate_side(board_state: TCGBoardState, is_player: bool) -> float
 				card_score *= 1.0
 
 		# Element stack awareness — a creature carrying DAMAGING stacks is partly dead already.
-		# Only the stack types that actually deal tick damage count (fire, storm, sanguine, and
+		# Only the stack types that actually deal tick damage count (fire, storm, and
 		# poison on a target it can hurt): poison on an immune Undead or a ROTBORN was being
 		# penalized despite doing nothing (or healing), and the control stacks (frost/hex/shred)
 		# already show up through the stats this score reads — hex lowers get_effective_attack,
 		# a frozen creature takes the ×0.5 below — so counting them here double-charged them.
 		var damaging_stacks: int = card.element_stacks.get(Constants.ElementType.FIRE, 0) \
-			+ card.element_stacks.get(Constants.ElementType.STORM, 0) \
-			+ card.element_stacks.get(Constants.ElementType.SANGUINE, 0)
-		if not card.is_immune_to_poison() and not card.transmutes_poison():
+			+ card.element_stacks.get(Constants.ElementType.STORM, 0)
+		if not card.is_immune_to_element_stacks(Constants.ElementType.POISON) and not card.transmutes_poison():
 			damaging_stacks += card.element_stacks.get(Constants.ElementType.POISON, 0)
 		if damaging_stacks > 0:
 			card_score -= float(damaging_stacks) * 1.5
@@ -224,19 +217,13 @@ static func evaluate_heal_value(
 	var enemy_value: float = -TypeVectorMath.heal_effectiveness(heal_row, opponent_board_vec)
 	return ally_value + enemy_value * 1.5
 
-## Evaluates priority of targeting a creature with high element stacks.
-## Creatures whose damaging stacks will kill them by themselves are a wasted target — the ticks
-## finish the job for free. Tick math mirrors EffectElements.resolve_element_ticks /
-## resolve_poison_tick exactly: burn and storm deal ceil(stacks × 0.5) each per round
-## (BURN_TICK_DAMAGE / STORM_TICK_DAMAGE), poison deals a full point per pip
-## (POISON_TICK_DAMAGE) — and deals NOTHING to a poison-immune Undead, while a ROTBORN is
-## HEALED by it. The old read counted burn at double its real rate, ignored storm entirely,
-## and called immune poison lethal (docs/0.5_BALANCE_AUDIT.md §6 A5).
+## Evaluate imminent elemental damage using current tick amounts, resistances and living-type rules.
+
 static func evaluate_element_target_priority(target: TCGCardInstance) -> float:
 	var burn: int = target.element_stacks.get(Constants.ElementType.FIRE, 0)
 	var storm: int = target.element_stacks.get(Constants.ElementType.STORM, 0)
 	var poison: int = target.element_stacks.get(Constants.ElementType.POISON, 0)
-	if target.transmutes_poison() or target.is_immune_to_poison():
+	if target.transmutes_poison() or target.is_immune_to_element_stacks(Constants.ElementType.POISON):
 		poison = 0
 	var tick_damage: int = ceili(float(burn) * Constants.BURN_TICK_DAMAGE) \
 		+ ceili(float(storm) * Constants.STORM_TICK_DAMAGE) \

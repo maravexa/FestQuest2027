@@ -876,7 +876,7 @@ func _build_banner_text_subpage() -> Control:
 		fields.columns = 1 if margin.size.x < 700.0 else 2)
 
 	fields.add_child(_banner_text_field_label("Font"))
-	_banner_font_select = OptionButton.new()
+	_banner_font_select = ThemedDropdown.make(&"tcg_menu")
 	_banner_font_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_banner_font_select.custom_minimum_size.y = UITouch.button_height(48)
 	UITextStandard.attach(_banner_font_select, UITextStandard.Role.BODY, {"base_size": 18})
@@ -886,7 +886,7 @@ func _build_banner_text_subpage() -> Control:
 	fields.add_child(_banner_font_select)
 
 	fields.add_child(_banner_text_field_label("Font Weight"))
-	_banner_weight_select = OptionButton.new()
+	_banner_weight_select = ThemedDropdown.make(&"tcg_menu")
 	_banner_weight_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_banner_weight_select.custom_minimum_size.y = UITouch.button_height(48)
 	UITextStandard.attach(_banner_weight_select, UITextStandard.Role.BODY, {"base_size": 18})

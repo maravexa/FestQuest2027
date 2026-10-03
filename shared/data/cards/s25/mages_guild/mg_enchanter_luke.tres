@@ -19,15 +19,15 @@ script = ExtResource("2_ability")
 ability_name = "Recharge"
 description = "Recycle grave gear to hand"
 keyword = &"RECYCLE"
-shield_modifier = 3
+shield_modifier = 4
 attack_type = 2
 element = 4
 
 [sub_resource type="Resource" id="CardAbility_class"]
 script = ExtResource("2_ability")
 ability_name = "Soul Trap"
-description = "+1 DMG per kill"
-keyword = &"BLOODLUST"
+description = "On kill: gain SP equal to target's SP cost"
+keyword = &"SOUL_TRAP"
 element = 4
 
 [resource]
@@ -40,7 +40,7 @@ subclass = "Mage"
 faction = 1
 hp = 6
 attack = 2
-keywords = Array[StringName]([&"DISPEL", &"RECYCLE", &"BLOODLUST"])
+keywords = Array[StringName]([&"DISPEL", &"RECYCLE", &"SOUL_TRAP"])
 attack_ability = SubResource("Resource_evxdh")
 defense_ability = SubResource("CardAbility_defense")
 passive_ability = SubResource("CardAbility_class")

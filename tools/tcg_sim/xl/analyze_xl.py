@@ -12,7 +12,7 @@ def wilson(w, n):
     m = Z * math.sqrt(p*(1-p)/n + Z*Z/(4*n*n)) / d
     return (max(0, c-m), min(1, c+m))
 
-GUILD_OF = {"il":"Imperial Legion","mg":"Mages Guild","tf":"Trashfighters","bc":"Bards College","gg":"Gourmet Guild","sl":"Shadow Legion"}
+GUILD_OF = {"il":"Imperial Legion","mg":"Mages Guild","tf":"Trashfighters","bc":"Bards College","gg":"Gourmet Guild","sl":"Shadow Legion","ra":"Redfang Armada"}
 
 
 def add_numeric_tree(target, source):
@@ -27,6 +27,8 @@ def classify(stem):
     """(variant, guilds, label) from a deck file stem (optionally 'folder/stem')."""
     folder = ""
     if "/" in stem: folder, stem = stem.split("/", 1)
+    if folder == "redfang_armada":
+        return ("redfang_armada", ["ra"], stem)
     if folder in ("rainbow",) or stem in ("aura_stampede","mead_engine","phantom_court","venom_cavalry","permafrost_lock","infinite_encore"):
         return ("rainbow", [], stem)
     if "__" in stem:  # duo: il_merc__mg_flame

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fold a merged sweep + the S25 card/deck sources into ONE json the HTML balance report reads.
+"""Fold a merged sweep + its season-aware card/deck sources into ONE json the HTML balance report reads.
 
 Everything the report shows is derived here rather than in the page, so the numbers in the
 report and the numbers in the audit doc cannot drift: regenerate this, and both are re-sourced.
@@ -10,15 +10,40 @@ report and the numbers in the audit doc cannot drift: regenerate this, and both 
       --out tools/tcg_sim/out/r060_std/report_data.json
 """
 import argparse, collections, glob, gzip, json, os, re
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-CARD_DIRS = [os.path.join(ROOT, "shared/data/cards/s25")]
+CARD_DIRS = [os.path.join(ROOT, "shared/data/cards", season) for season in ("s25", "s26")]
 DECK_DIR = os.path.join(ROOT, "shared/data/decks/exotic")
 
 RARITY = {0: "COMMON", 1: "ODD", 2: "RARE", 3: "EXOTIC"}
 CLASS = {0: "ICON", 1: "MINION", 2: "GEAR", 3: "SPECIAL"}
 FACTION = {0: "Imperial Legion", 1: "Mages Guild", 2: "Trashfighters",
-           3: "Bards College", 4: "Gourmet Guild", 5: "Shadow Legion"}
+           3: "Bards College", 4: "Gourmet Guild", 5: "Shadow Legion", 6: "Redfang Armada", 7: "Crescent Academy",
+           8: "Painted Sirens", 9: "Motley Flotilla", 10: "ScrapHaulers",
+           11: "Gilded Galley", 12: "Black Banner"}
+
+
+# Read the standard's values and element list from the runtime source used by this sweep.
+_TCG_SOURCE = Path(ROOT, "autoloads/constants/tcg_constants.gd").read_text()
+_CORE_SOURCE = Path(ROOT, "autoloads/constants/core_enums.gd").read_text()
+_PROC_CHANCES = {name: int(value) for name, value in re.findall(
+    r"const (PROC_CHANCE_\w+): int = (\d+)", _TCG_SOURCE)}
+_ELEMENT_IDS = {name: int(value) for name, value in re.findall(
+    r"(\w+)\s*=\s*(\d+)", _CORE_SOURCE.split("enum ElementType {", 1)[1].split("}", 1)[0])}
+_PROC_ELEMENTS = {_ELEMENT_IDS[name] for name in re.findall(
+    r"_Core\.ElementType\.(\w+)", re.search(r"const PROC_STANDARD_ELEMENTS:.*?= \[(.*?)\]", _TCG_SOURCE, re.S).group(1))}
+_PROC_EXEMPT = set(re.findall(r'&"(\w+)"', re.search(
+    r"const PROC_STANDARD_EXEMPT_KEYWORDS:.*?= \[(.*?)\]", _TCG_SOURCE, re.S).group(1)))
+
+
+def _proc_chance(ability, card_class, rarity):
+    if (ability["use_proc_standard"] and ability["element"] in _PROC_ELEMENTS
+            and ability["keyword"] not in _PROC_EXEMPT and card_class in (0, 1)):
+        name = "PROC_CHANCE_ICON" if card_class == 0 else (
+            "PROC_CHANCE_MINION_COMMON" if rarity == 0 else "PROC_CHANCE_MINION_ODD")
+        return _PROC_CHANCES[name]
+    return ability["elemental_chance"]
 
 
 def _field(section, name, default=None):
@@ -60,12 +85,23 @@ def parse_card(path):
             "name": _text_field(blk, "ability_name"),
             "desc": _text_field(blk, "description"),
             "keyword": (_field(blk, "keyword", '&""') or '&""').strip('&"'),
+            "keyword_value": int(_field(blk, "keyword_value", "-1")),
             "damage_modifier": int(_field(blk, "damage_modifier", "0")),
             "shield_modifier": int(_field(blk, "shield_modifier", "0")),
             "speed_modifier": int(_field(blk, "speed_modifier", "0")),
             "health_modifier": int(_field(blk, "health_modifier", "0")),
             "element": int(_field(blk, "element", "5")),
+            "elemental_chance": int(_field(blk, "elemental_chance", "0")),
+            "use_proc_standard": _field(blk, "use_proc_standard", "true") == "true",
+            "elemental_chance_bonus": int(_field(blk, "elemental_chance_bonus", "0")),
+            "elemental_stack_immunity": _field(blk, "elemental_stack_immunity", "false") == "true",
+            "stack_count": max(1, int(_field(blk, "stack_count", "1"))),
         }
+    for ability in ability_blocks.values():
+        if not ability["desc"] and ability["keyword"] == "OVERSHIELD_ON_KILL":
+            value = ability["keyword_value"] if ability["keyword_value"] >= 0 else 2
+            ability["desc"] = f"+{value} OverSHD per kill"
+        ability["proc_chance"] = _proc_chance(ability, cclass, rarity)
     abilities = []
     for slot in ("attack", "defense", "passive", "gear", "special"):
         ref = re.search(rf'^{slot}_ability = SubResource\("([^"]+)"\)$', res, re.M)
@@ -131,12 +167,16 @@ def main():
             c = parse_card(p)
             cards[c["id"]] = c
 
-    decks = {}
-    for p in sorted(glob.glob(DECK_DIR + "/*.tres")):
-        d = parse_deck(p)
-        decks[d["file"]] = d
-
     merged = json.load(open(args.merged, encoding="utf-8"))
+    source_dirs = merged["meta"].get("deck_dir", "res://shared/data/decks/exotic/").split(",")
+    decks = {}
+    for directory in source_dirs:
+        folder = Path(ROOT) / directory.removeprefix("res://")
+        for path in sorted(folder.glob("*.tres")):
+            deck = parse_deck(path)
+            key = (folder.name + "/" if len(source_dirs) > 1 else "") + deck["file"]
+            deck["file"] = key
+            decks[key] = deck
 
     # merge_results has already folded both seat orders, so read its records rather than
     # re-deriving them: the report must agree with merge_results.py cell for cell.
@@ -188,6 +228,7 @@ def main():
                                    -r["count"], r["name"]))
         deck_out[key] = {
             "name": d["name"] or key, "file": key,
+            "seasons": sorted({"S26" if cid.startswith("s26_") else "S25" for cid in d["cards"]}),
             "roster": roster,
             "unique_cards": sorted([r["name"] for r in roster if r["unique"]]),
             "size": sum(counts.values()),
@@ -299,7 +340,7 @@ def main():
         "turn_telemetry": turn_telemetry,
         "deck_turn_telemetry": dict(deck_turn_telemetry),
     }, open(args.out, "w", encoding="utf-8"), indent=1)
-    print(f"wrote {args.out}: {len(deck_out)} decks, {len(cards)} S25 cards, "
+    print(f"wrote {args.out}: {len(deck_out)} decks, {len(cards)} catalog cards, "
           f"{len(matrix)}x{len(matrix)} matrix")
 
 

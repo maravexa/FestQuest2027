@@ -1,64 +1,71 @@
-# Icons TCG Turns and Combat
+# Turns and combat
 
-## Turn contract
+Icons & Minions is a turn-based card game in which creatures, equipment, and Specials help reduce the opposing player's HP to zero. This page describes the production engine; values below are the current core preset, not immutable game-wide constants. See [verification](verification.md) for checked scenarios and outstanding gaps.
 
-Turns follow DRAW → PLAY → END. PLAY permits spawning, attacking, equipping, specials, and paid draws in any legal order until the player ends the turn. A turn auto-ends whenever no legal combat action, affordable hand card with a legal destination, or legal paid draw remains. The same shared availability query drives Quickplay, Campaign, LAN host, and LAN guest behavior.
+## Setup and the core preset
 
-Every match owns a validated `TCGMatchRules` snapshot. The core preset lives at
-`icons_tcg/data/match_rules/default.tres`; Campaign and new matches read that preset, Quickplay and
-the LAN host can edit a copy before starting, and the simulator accepts `--rules=PATH`. LAN sends a
-plain dictionary form in the host's match config, then the authoritative engine reconstructs it.
-Developer Tools exposes **Save as Core Default** in the editor; ordinary players only change the
-current match.
+[`TCGMatchManager.setup_match()`](../../../icons_tcg/scripts/tcg_match_manager.gd) creates a fresh board and card instances, shuffles decks, chooses the starting side, and takes a separate rules resource. Human seats keep their opening hands; AI seats use `AIMulligan`. Tutorial opponents retain authored draw order and keep their opening hand.
 
-During PLAY, the hand panel offers a neutral card-shaped DRAW action immediately beside its SP/HIDE
-plate (the Deck popup mirrors it). The core rule buys one card: the first extra draw each turn costs
-1 SP, then 2, 3, and so on, resetting at the next turn. `cards_per_paid_draw` and
-`paid_draw_sp_cost` set the card count and starting price; a zero card count disables the action. A
-purchase is legal only on that side's turn while its hand has room and its deck contains a card.
-LAN hosts validate both the purchase and its current progressive price authoritatively.
+[`default.tres`](../../../icons_tcg/data/match_rules/default.tres) owns these defaults:
 
-The standard preset draws one card per turn (up to the seven-card hand limit). Effects can queue
-additional draws through `TCGMatchManager.grant_additional_draws`; no shipped keyword calls it yet.
-Creature SHD restores incrementally at owner upkeep: none in ATTACK stance and 50% of effective
-maximum in DEFENSE, rounded up and capped without recreating spent overshield. Base HP regeneration
-is zero in both stances. All four stance/pool rates are independent match settings. Mid-turn stance
-changes never recharge SHD; they preserve the pool's percentage against the new stance maximum,
-rounded up (2/5 becomes 3/7), while retaining the exact pre-rounding ratio across consecutive flips.
+| Setting | Core value |
+| --- | --- |
+| Player HP / shield | 100 / 0 |
+| Opening hand / hand limit | 7 / 7 |
+| Automatic draw | 1 card on each DRAW after the first game turn |
+| Base spawn-point income | +3 per owner turn |
+| Optional draw | 1 card; costs 1, then 2, then 3 SP within that turn |
+| Creature HP regeneration | 0% in either stance |
+| Creature shield regeneration | 0% ATTACK; 50% DEFENSE |
+| Failed draw penalty | 5 direct player HP, bypassing shield |
+| Match turn limit | None |
 
-At DRAW, the active side adds the match rule's base spawn points (3 in the core preset) plus bonuses to its indefinitely persistent bank;
-SP_DRAIN reduces that turn's new base income rather than deleting previously banked points.
-Spawning creatures take normal damage. The targeting rule still makes spawning Icons directly
-untargetable and spawning Minions targetable.
+Quickplay and LAN hosts can edit a copy using [`TCGMatchSettingsDialog`](../../../icons_tcg/ui/match_settings_dialog.gd); Campaign uses the core preset. `TCGMatchRules` also supports refill-to-limit draws and independent regeneration rates. These resources are mutable: setup copying isolates a match from its input, but does not make `manager.rules` read-only. Changes after setup must account for settings copied onto the board. Developer **Save as Core Default** writes the preset used by subsequent matches.
 
-The production match manager owns these rules in every local, AI, and host-authoritative match;
-the simulator invokes that same manager without alternate economy flags. Conscription grants +1 SP
-immediately and +1 at each of the caster's next two refreshes; overlapping casts stack.
+## A turn
 
-Card-class price auras are also snapshotted at the owner turn boundary. Recycler Julia's DEFENSE
-ability reduces Gear costs by 1 SP for that whole turn, so current 0/1-SP Gear is free; beginning
-the turn in ATTACK grants no reduction. Mid-turn stance changes do not rewrite the snapshot, and
-multiple carriers stack. The authoritative match-aware price is shared by UI, AI, and LAN actions.
+The phase sequence is **DRAW → PLAY → END**. Combat happens inside PLAY. The `TurnPhase.COMBAT` enum value remains for compatibility with stored values, not as a live phase.
 
-When the undefended-player preview is open, END resolves only the attackers still toggled on and then enters END immediately, even when spawn points or deliberately banked attacks remain. Toggling a creature off is authoritative; END never adds it back to the volley.
+1. **DRAW:** advance the active side's creature readiness, resolve upkeep and regeneration, draw subject to the hand limit, and add income to its bank. The first game turn skips automatic drawing. Shield regeneration rounds up against the effective maximum and cannot rebuild spent overshield. Price reductions are captured from qualifying turn-start abilities and remain fixed during that turn.
+2. **PLAY:** spawn, equip, cast, attack, change stance, and buy draws in any legal order. Every action still has its own target, readiness, and resource requirements. The UI uses [`TurnActionAvailability`](../../../icons_tcg/scripts/battle/turn_action_availability.gd) to detect remaining actions; AI follows its own planning sequence. A paid draw requires the active side, hand space, at least one deck card, and the current progressive price. Its purchase count resets at DRAW.
+3. **END:** preserve unspent SP without a ceiling or expiry, apply ending transitions, and expire/tick effects. Element stacks tick and decay for the side whose turn is about to begin, once per full round. Some timed buffs use alternating game turns; do not substitute a round count without tracing the resolver.
 
-Combat readiness, stance behavior, hand limits, direct attacks, targeting, and preview behavior are owned by the match engine and board-state contracts in `icons_tcg/`.
+`SP_DRAIN` reduces new base income, floored at zero; it does not remove banked SP. Card effects may add income or future draws. Conscription currently grants +1 immediately and +1 at each of the next two owner refreshes; overlapping casts stack. Live prices come from `TCGMatchManager.spawn_cost_for()` / `TCGBoardState.spawn_cost_for()`, including captured class or faction/subclass discounts, rather than printed cost alone.
 
-Direct face screening is row-aware and targetability-aware: a targetable front-row creature blocks
-while spawning or awake, and a targetable back-row creature blocks only once awake. A creature
-protected by UNTARGETABLE, stealth, or spawn protection cannot also protect its player square.
-`TCGBoardState.has_face_blocker()` is the shared predicate for local play, AI, and multiplayer
-validation/presentation.
+## Board, readiness, and targets
 
-## Combat contract
+Each side has nine front slots and four back slots. Normal Minion placement uses the front; Icon placement uses the back. Both normally enter DEFENSE, sleep for one owner-turn interval, then wake. Intrinsic/passive HASTE bypasses this delay. Sleeping Minions can be targeted by enemies; spawning Icons have enemy target protection. Spawning is not general damage immunity.
 
-Use the shared combat documents for durable resolution rules:
+[`TCGBoardState.get_valid_targets()`](../../../icons_tcg/scripts/tcg_board_state.gd) owns row access, DIRECT, taunt, and target protections. `has_face_blocker()` is the separate face-screening predicate: a living, enemy-targetable front creature blocks immediately; a back creature must also be awake. An untargetable creature does not screen its player. DIRECT bypasses the front-row creature order, not this face predicate.
 
-- [damage matrix](../../systems/combat/damage.md)
-- [elemental matrix](../../systems/combat/elements.md)
+[`TCGCardInstance`](../../../icons_tcg/scripts/tcg_card_instance.gd) owns effective speed, stance abilities, gear, status, and attack allowance. Attacks spend the current allowance; changing stance recalculates remaining speed without restoring attacks already spent. Frozen creatures cannot act; stun taxes speed rather than necessarily disabling every action. A stance flip preserves shield proportion with rounding, retaining the exact underlying ratio across consecutive flips; it does not recharge an empty shield pool. Passive, active-stance, gear, temporary, and aura-granted keywords have different activation sources: use `has_keyword()` and the appropriate ability lookup, not an inspection of printed keywords alone.
 
-Changes to attack order, targeting, damage resolution, effects, or keyword activation require tracing the relevant match-manager and resolver code paths, then using the narrowest matching verification tool.
+When the face-attack preview is open, END commits only the attackers still selected, then ends the turn. Turning an attacker off preserves that choice even if it has attacks remaining.
 
-## Legacy bridge
+## Resolution ownership
 
-The detailed current reference remains [../../ICONS_AND_MINIONS.md](../../ICONS_AND_MINIONS.md), especially its Turn Structure, Targeting, Combat Damage Pipeline, and Keyword Reference sections.
+[`TCGMatchManager._resolve_attack()`](../../../icons_tcg/scripts/tcg_match_manager.gd) owns attack ordering and signals. [`DamagePipeline`](../../../icons_tcg/scripts/effects/damage_pipeline.gd) supplies shared offensive/defensive calculations; [`SpecialResolver`](../../../icons_tcg/scripts/effects/special_resolver.gd) owns Special effects; [`HealResolver`](../../../shared/util/heal_resolver.gd) supplies living-type healing behavior. These are the TCG damage sources. Overworld armor/poise damage documentation is a different domain.
+
+Shield normally absorbs damage before HP, but explicit bypass effects must retain their own path. HEAL restores Living HP, harms Undead, and is ineffective on Mech; direct HP/overheal grants are a separate operation. Elemental-stack immunity prevents new stacks without clearing existing stacks or implying direct-damage immunity. PHYSICAL, MAGIC, and HEAL are not stack-proc elements. Detailed element calculations belong to [the elemental contract](../../systems/combat/elements.md) and [`EffectElements`](../../../icons_tcg/scripts/effects/effect_elements.gd), while canonical keyword IDs/aliases live in [`TCGConstants`](../../../autoloads/constants/tcg_constants.gd).
+
+`preview_attack()` shows deterministic damage/healing and possible returns without committing the attack. It is not a guarantee that a random dodge, parry, or stack proc will occur. AI expected-damage output is narrower; see [AI](ai.md). Preserve pool state and RNG state when changing either preview.
+
+Ward prediction includes HP gained before remaining damage lands: with `HEAL_ON_DMG = 1`, a Living target at 2/3 HP and no shield survives an incoming 3-damage hit at 1 HP. Both UI and AI use the shared outcome calculation; [`verify_tcg_preview_ward_contract.tscn`](../../../tools/verify_tcg_preview_ward_contract.tscn) covers this regression and type/cap/shield variations. Parry and ward retaliation retain separate damage values and chances. These deterministic cases do not establish agreement for every multi-effect sequence or random outcome.
+
+## Authored creature actions
+
+A committed attack spends one action, including HEAL and Cleanse utility actions. Resolver internals do not spend a second action; counterattacks do not consume the defender's normal attack allowance.
+
+Luminous Medic's Light Mend heals both adjacent friendly Painted Sirens in the same row by 1 HP in ATTACK; Radiant Mend heals them by 2 HP in DEFENSE. Choose one eligible neighbour to commit the whole action. It excludes the Medic, other factions, gaps and the other row; each recipient keeps the ordinary Living-type, Fire-suppression and healing-cap rules. An elemental weapon overriding its ATTACK element restores ordinary enemy-attack targeting for that stance. UI eligibility and area preview, AI healing choices, and authoritative requests use the shared [authored-action helper](../../../icons_tcg/scripts/effects/authored_creature_actions.gd).
+
+Executive Rachel reveals the opposing deck's top card on successful play, regardless of stance. Only her controller receives that knowledge; see [networking](networking.md). Imperial Decree's current trigger follows its ATTACK-slot ownership: each committed ATTACK action grants +1 defense to other allies already in play, before dodge, through the current turn's END. This includes alive Living, Undead and Mech allies and excludes Rachel herself, matching INSPIRE's existing self-exclusion. The grant remains after she changes stance or leaves play; later arrivals do not receive it. It is a temporary grant, not a continuous INSPIRE aura. The trigger is the adopted interpretation of the authored text's otherwise unstated activation timing; her card text and stat modifiers are preserved.
+
+[`verify_card_canon.tscn`](../../../tools/verify_card_canon.tscn) commits these authored actions and checks scope, preview agreement, attack budgets, trigger and expiry boundaries. These focused checks do not claim every card description has been exhaustively verified.
+
+## Match endings and exhausted decks
+
+Matches have no turn limit and never end in a draw. Play continues until one player's HP reaches zero; that player loses. The first lethal player-HP change decides the result in effect-resolution order. Later effects cannot replace that result, and match-end signals emit once. `_check_hp_death()` reports victory or defeat from seat one's perspective.
+
+Emptying a deck is not an immediate loss. An unsuccessful draw attempt costs **5 player HP directly**, leaving shield unchanged. The penalty occurs once per failed draw call, including a multi-card request the deck can satisfy only partly. Drawing the last available card successfully causes no penalty by itself. Automatic DRAW checks an exhausted deck on every turn after the opening game turn, even with a full hand or a refill rule that would otherwise request zero cards. Hand limits still prevent taking cards from a nonempty deck into a full hand. Opening deals suppress fatigue.
+
+The fatigue amount is fixed, and legacy serialized turn-limit or deck-out-damage settings cannot change these rules. A turn-clock timeout ends the active PLAY turn; it does not itself decide the match. Forfeit and referee paths reduce the losing player's HP to zero and use the same terminal result handling.

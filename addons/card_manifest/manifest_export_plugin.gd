@@ -23,21 +23,6 @@ var _seasons := PackedStringArray()
 func _get_name() -> String:
 	return "CardManifestExporter"
 
-# The seasons a set of export features declares, mirroring BuildProfile.shipped_seasons() — INCLUDING
-# its "no season tag at all means every season" default, which is what keeps the full FestQuest
-# presets shipping the whole catalogue without declaring anything.
-#
-# The rule is re-derived from `features` rather than read from BuildProfile because an export plugin
-# runs inside the EDITOR: BuildProfile's own predicates would answer for the editor process, not for
-# the preset being exported. The constants are still shared, so the slugs and the tag spelling cannot
-# drift between the two.
-func _shipped_seasons(features: PackedStringArray) -> PackedStringArray:
-	var out := PackedStringArray()
-	for slug: String in BuildProfile.SEASON_SLUGS:
-		if features.has(BuildProfile.SEASON_FEATURE_PREFIX + slug):
-			out.append(slug)
-	return out if not out.is_empty() else BuildProfile.SEASON_SLUGS.duplicate()
-
 # True when `dir_name`, sitting directly under a season-partitioned root, is a season this export
 # does not ship. Folders that are not season slugs at all (a guild folder, a theme folder) always
 # pass — only the season level is filtered.
@@ -49,7 +34,7 @@ func _export_begin(features: PackedStringArray, is_debug: bool, path: String, fl
 	# apart from "add_file landed". Absence here (with the load heartbeat present)
 	# means the export virtual itself isn't being called.
 	print("[CardManifest] _export_begin fired — features=%s debug=%s" % [str(features), is_debug])
-	_seasons = _shipped_seasons(features)
+	_seasons = BuildProfile.seasons_for_export_features(features)
 	print("[CardManifest] Shipping seasons: %s" % ", ".join(_seasons))
 	var paths := PackedStringArray()
 	_scan_card_paths(CARD_DIR, paths)

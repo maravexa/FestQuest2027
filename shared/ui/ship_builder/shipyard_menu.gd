@@ -359,7 +359,7 @@ func _build_upgrade_row(bp: ShipBlueprint, hull: ShipHull, socket_id: String) ->
 	lbl.add_theme_font_size_override("font_size", 13)
 	row.add_child(lbl)
 
-	var opt := OptionButton.new()
+	var opt := ThemedDropdown.make()
 	var ids: Array[String] = []
 	opt.add_item("None")
 	ids.append(NONE_ID)

@@ -21,5 +21,7 @@ Verification artifacts live primarily in `tools/`: Godot verification scenes, pr
 ## Related knowledge
 
 - [build and export](build-and-export.md)
+- [Icons TCG contract verification](../games/icons-tcg/verification.md) — isolated runner, observed results, and gaps
 - [Icons TCG landing page](../games/icons-tcg/README.md)
+- [IconsTD contract verification](../games/icons-td/verification.md) — isolated TD runner, restart checks and coverage limits
 - [FestQuest overworld landing page](../games/festquest-overworld/README.md)

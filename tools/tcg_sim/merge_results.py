@@ -145,7 +145,13 @@ def _validate_shards(shards: list[tuple[str, dict]], allow_legacy: bool) -> None
         )
 
 
-def load_shards(pattern: str, allow_legacy: bool = False) -> tuple:
+def load_shards(pattern: str, allow_legacy: bool = False, *,
+                include_turn_telemetry: bool = True) -> tuple:
+    """Load validated pairs, optionally omitting turn trees unused by summary merging.
+
+    The default remains lossless for the matchup observatory. Omitting these trees bounds
+    XL summary memory without modifying artifacts or discarding stats, flow, or outcomes.
+    """
     files = sorted(glob.glob(pattern))
     if not files:
         raise SystemExit(f"merge_results: no shard files matched {pattern}")
@@ -160,7 +166,13 @@ def load_shards(pattern: str, allow_legacy: bool = False) -> tuple:
         if not isinstance(meta, dict) or not isinstance(pairs, list):
             raise SystemExit(f"merge_results: invalid shard shape in {path}")
         loaded.append((path, meta))
+        if not include_turn_telemetry:
+            for pair in pairs:
+                pair.pop("pair_turn_telemetry", None)
+                pair.pop("turn_telemetry", None)
         rows.extend(pairs)
+        # Release shard-level distributions before decoding the next artifact.
+        del blob, pairs
     _validate_shards(loaded, allow_legacy)
     meta = copy.deepcopy(loaded[0][1])
     # Per-task identity and placement are not properties of the merged result.
@@ -183,6 +195,19 @@ def accumulate(dst: dict, src: dict) -> None:
             dst[key] = dst.get(key, 0) + value
 
 
+def deck_identities(rows: list[dict], stats_blob: dict) -> tuple[dict, dict]:
+    """Simulation indices follow folder-union order, not static-stat display order."""
+    names = {}
+    faction_of = {deck["deck_name"]: deck["faction_name"]
+                  for deck in stats_blob.get("decks", [])}
+    for row in rows:
+        index, name = row["player_index"], row["player_deck"]
+        if index in names and names[index] != name:
+            raise SystemExit(f"merge_results: inconsistent deck identity for index {index}")
+        names[index] = name
+    return names, faction_of
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--glob", default="tools/tcg_sim/out/results_*.json")
@@ -194,16 +219,13 @@ def main() -> None:
     )
     args = ap.parse_args()
 
-    meta, rows = load_shards(args.glob, allow_legacy=args.allow_legacy)
+    meta, rows = load_shards(args.glob, allow_legacy=args.allow_legacy,
+                             include_turn_telemetry=False)
 
-    names, faction_of = {}, {}
+    stats_blob = {}
     if Path(args.stats).exists():
         stats_blob = json.load(open(args.stats))
-        for idx, deck in enumerate(stats_blob["decks"]):
-            names[idx] = deck["deck_name"]
-            faction_of[deck["deck_name"]] = deck["faction_name"]
-    for row in rows:
-        names.setdefault(row["player_index"], row["player_deck"])
+    names, faction_of = deck_identities(rows, stats_blob)
 
     n_decks = max(names) + 1
     by_pair = {(r["player_index"], r["opponent_index"]): r for r in rows}

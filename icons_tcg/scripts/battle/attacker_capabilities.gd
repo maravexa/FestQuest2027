@@ -135,7 +135,7 @@ static func attacker_has_ally_or_graveyard_action(attacker: TCGCardInstance, boa
 		return true
 	# Heal — the caster is a legal target too, so a lone injured healer still has a useful action.
 	if creature_has_heal_ability(attacker):
-		for ally: TCGCardInstance in board_state.get_all_creatures(true):
+		for ally: TCGCardInstance in preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").friendly_heal_targets(attacker, board_state):
 			if not ally.is_alive():
 				continue
 			if Constants.resolve_heal_multiplier("heal", ally.get_effective_living_type()) <= 0.0:

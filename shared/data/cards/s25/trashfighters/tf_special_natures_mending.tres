@@ -10,7 +10,8 @@ focal_point = Vector2(0.4201053, 0.50382864)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "Fully heal all allies and clear all poison"
+description = "Cleanse all elemental stacks from all allies and grant +1 overheal HP."
+health_modifier = 1
 attack_type = 2
 element = 6
 

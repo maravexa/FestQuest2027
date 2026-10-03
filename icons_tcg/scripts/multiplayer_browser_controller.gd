@@ -1,6 +1,5 @@
-## MultiplayerBrowserController — the Counter-Strike-style LAN server browser for Icons &
-## Minions. A scrollable server list fills the centre; the action row (Host / Join / Join as
-## Spectator / Refresh / Back) sits beneath it.
+## MultiplayerBrowserController — the LAN server browser for Icons & Minions.
+## A scrollable server list sits beside the host, join, spectate and refresh actions.
 ##
 ## It owns a LISTENING LanDiscovery that scans the LAN and keeps the list live. Hosting and
 ## joining are delegated to the shared MultiplayerSession (assigned by the TCG main controller
@@ -30,17 +29,19 @@ var _discovery: LanDiscovery = null
 var _servers: Array = []
 
 var _server_list: ItemList = null
+var _actions: VBoxContainer = null
+var _heading: Label = null
 var _status: Label = null
+var _client_identity: Label = null
 var _host_btn: Button = null
 var _join_btn: Button = null
 var _spectate_btn: Button = null
 var _refresh_btn: Button = null
 ## Bottom-left loadout control: an art-first square with the active saved deck's name overlaid.
 var _deck_profile_btn: Button = null
-var _deck_profile_label: Label = null
-var _deck_caption_bar: PanelContainer = null
 var _deck_action_spacer: Control = null
 var _deck_popup: Control = null
+var _picked_deck: DeckDefinition
 
 ## Esc-to-back confirmation, driven from _unhandled_input.
 
@@ -55,6 +56,8 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	MenuStyle.apply_black_background(self)
 	_build_ui()
+	resized.connect(_layout_controls)
+	_layout_controls.call_deferred()
 
 	_discovery = LanDiscovery.new()
 	_discovery.name = "BrowserDiscovery"
@@ -83,6 +86,17 @@ func _exit_tree() -> void:
 ## buttons vertically — on a phone the button row alone ate the bottom of the screen and the list
 ## it was meant to act on had nothing left. A column also lets each button be finger-sized without
 ## competing for width with four others.
+func _layout_controls() -> void:
+	var compact: bool = size.y < 720
+	if _actions == null:
+		return
+	_actions.add_theme_constant_override("separation", 6 if compact else 12)
+	_heading.add_theme_font_size_override("font_size", UITouch.font_px(32 if compact else 56))
+	for button: Button in [_host_btn, _join_btn, _spectate_btn, _refresh_btn]:
+		button.custom_minimum_size.y = UITouch.button_height(40 if compact else ACTION_BUTTON_HEIGHT)
+		button.add_theme_font_size_override("font_size", UITouch.font_px(18 if compact else 24))
+
+
 func _build_ui() -> void:
 	var margin: MarginContainer = MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 48)
@@ -102,6 +116,7 @@ func _build_ui() -> void:
 	var title: Label = Label.new()
 	MenuStyle.style_heading(title, "MULTIPLAYER — LAN", 56)
 	column.add_child(title)
+	_heading = title
 
 	var body: HBoxContainer = HBoxContainer.new()
 	body.add_theme_constant_override("separation", 20)
@@ -111,6 +126,7 @@ func _build_ui() -> void:
 
 	# --- Left 20%: the actions, stacked. ---
 	var actions: VBoxContainer = VBoxContainer.new()
+	_actions = actions
 	# Slightly tighter gaps reserve a bottom safety band for the full-width square loadout on short
 	# landscape screens; without it the square's last pixels landed below the panel clip.
 	actions.add_theme_constant_override("separation", 8)
@@ -150,7 +166,7 @@ func _build_ui() -> void:
 
 	var deck_aspect := AspectRatioContainer.new()
 	deck_aspect.ratio = 1.0
-	deck_aspect.stretch_mode = AspectRatioContainer.STRETCH_WIDTH_CONTROLS_HEIGHT
+	deck_aspect.stretch_mode = AspectRatioContainer.STRETCH_FIT
 	deck_aspect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	# The aspect container needs the rail's remaining HEIGHT as its allocation. Without EXPAND the
 	# VBox handed it a 6px row; WIDTH_CONTROLS_HEIGHT still drew a 360px child centred on that sliver,
@@ -177,7 +193,7 @@ func _build_ui() -> void:
 
 	# Column headers above the list, so the server rows read like a table.
 	var header: Label = Label.new()
-	header.text = "  SERVER" + " ".repeat(40) + "PLAYERS    STATUS"
+	header.text = "SERVERS · PLAYERS · STATUS"
 	header.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	header.add_theme_font_size_override("font_size", UITouch.font_px(16))
 	content.add_child(header)
@@ -186,6 +202,11 @@ func _build_ui() -> void:
 	_server_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_server_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_server_list.allow_reselect = true
+	_server_list.max_text_lines = 2
+	_server_list.icon_mode = ItemList.ICON_MODE_TOP
+	_server_list.max_columns = 1
+	_server_list.resized.connect(func() -> void:
+		_server_list.fixed_column_width = maxi(1, int(_server_list.size.x) - 20))
 	_server_list.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	# Finger-sized rows: an ItemList row is otherwise just the font's line height.
 	_server_list.fixed_icon_size = Vector2i.ZERO
@@ -204,7 +225,18 @@ func _build_ui() -> void:
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status.add_theme_color_override("font_color", Color(0.8, 0.78, 0.5))
 	_status.add_theme_font_size_override("font_size", UITouch.font_px(18))
+	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(_status)
+	_client_identity = Label.new()
+	_client_identity.text = "Client: %s · %s" % [Constants.BUILD_VERSION,
+		MultiplayerSession.BuildIdentity.label(MultiplayerSession.BuildIdentity.local_info())]
+	_client_identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_client_identity.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UITextStandard.attach(_client_identity, UITextStandard.Role.CAPTION, {"context": &"tcg_menu"})
+	content.add_child(_client_identity)
+
 
 	# The same top bar every other menu carries — this screen never had one. Its red ✕ is the
 	# BACK button that used to sit in the action row.
@@ -253,12 +285,12 @@ func _start_scan() -> void:
 		_status.text = "Scanning the local network…"
 
 func _on_servers_updated(servers: Array) -> void:
-	_servers = servers
 	var selected: int = _server_list.get_selected_items()[0] if not _server_list.get_selected_items().is_empty() else -1
 	var selected_addr: String = ""
 	if selected >= 0 and selected < _servers.size():
 		selected_addr = String((_servers[selected] as Dictionary).get("address", ""))
 
+	_servers = servers
 	_server_list.clear()
 	for s: Dictionary in _servers:
 		_server_list.add_item(_format_row(s))
@@ -280,10 +312,10 @@ func _format_row(s: Dictionary) -> String:
 	var players: int = int(s.get("players", 1))
 	var max_players: int = int(s.get("max_players", 2))
 	var status: String = "In Progress" if bool(s.get("in_progress", false)) else "In Lobby"
-	# Pad the name column so the players/status columns line up under the header.
-	var name_col: String = disp_name.left(44)
-	name_col = name_col + " ".repeat(maxi(0, 46 - name_col.length()))
-	return "%s%d / %d      %s" % [name_col, players, max_players, status]
+	var build: String = str(s.get("build_version", ""))
+	return "%s · %d / %d · %s\nBuild: %s%s · %s" % [disp_name.left(44), players, max_players, status,
+		MultiplayerSession.build_label(build), " — MISMATCH" if build != Constants.BUILD_VERSION else "",
+		MultiplayerSession.BuildIdentity.label(s)]
 
 # ---------------------------------------------------------------------------
 # Actions
@@ -315,7 +347,22 @@ func _attempt_join(as_spectator: bool) -> void:
 	var idx: int = sel[0]
 	if idx < 0 or idx >= _servers.size():
 		return
-	var server: Dictionary = _servers[idx]
+	var server: Dictionary = (_servers[idx] as Dictionary).duplicate()
+	var build: String = str(server.get("build_version", ""))
+	if build != Constants.BUILD_VERSION:
+		var dialog := StyledConfirmDialog.new()
+		add_child(dialog)
+		dialog.setup("VERSION MISMATCH", MultiplayerSession.compatibility_warning(
+			build, Constants.BUILD_VERSION), "Join Anyway", "Cancel")
+		dialog.confirmed.connect(func() -> void:
+			dialog.queue_free()
+			_connect_to_server(server, as_spectator))
+		dialog.canceled.connect(dialog.queue_free)
+		dialog.popup()
+		return
+	_connect_to_server(server, as_spectator)
+
+func _connect_to_server(server: Dictionary, as_spectator: bool) -> void:
 	var deck: DeckDefinition = _active_deck()
 	# Spectators don't play, so they don't strictly need a deck — pass an empty one if missing.
 	var deck_ids: Array = _deck_ids(deck) if deck != null else []
@@ -325,7 +372,8 @@ func _attempt_join(as_spectator: bool) -> void:
 	var address: String = String(server.get("address", ""))
 	_status.text = "Connecting to %s…" % String(server.get("name", address))
 	_set_actions_enabled(false)
-	var err: int = session.join_game(address, as_spectator, _player_name(), deck_ids, guild, _player_pic())
+	var err: int = session.join_game(address, as_spectator, _player_name(), deck_ids, guild, _player_pic(),
+		str(server.get("build_version", "")), bool(server.get("build_info", false)))
 	if err != OK:
 		_status.text = "Could not connect to %s." % address
 		_set_actions_enabled(true)
@@ -347,81 +395,20 @@ func _on_active_deck_changed(_deck_name: StringName) -> void:
 func _refresh_deck_profile() -> void:
 	if _deck_profile_btn == null:
 		return
-	for child: Node in _deck_profile_btn.get_children():
-		child.queue_free()
 	var deck: DeckDefinition = _active_deck()
-	# If dev tools were turned off while a seeded Exotic deck was active, move the persisted active
-	# marker to the first player deck this picker is allowed to expose.
-	if deck != null and DeckMgr.get_active_deck_name() != StringName(deck.deck_name):
+	if deck != null and deck.card_ids.size() <= 40 and DeckMgr.get_active_deck_name() != StringName(deck.deck_name):
 		DeckMgr.set_active_deck(StringName(deck.deck_name))
 		return
 	_deck_profile_btn.disabled = _available_decks().is_empty()
-	if deck == null:
-		_deck_profile_btn.add_theme_stylebox_override("normal", _deck_profile_style(Color(0.08, 0.08, 0.1), Color(0.35, 0.35, 0.4), 2))
-		_build_deck_caption_overlay("No saved deck")
-		return
-	var guild: int = MultiplayerSession.deck_guild_of(deck)
-	var fill: Color = Constants.GUILD_COLORS.get(guild, Color(0.1, 0.1, 0.1))
-	var alt: Color = Constants.GUILD_ALT_COLORS.get(guild, Color.WHITE)
-	_deck_profile_btn.add_theme_stylebox_override("normal", _deck_profile_style(fill, alt, 3))
-	_deck_profile_btn.add_theme_stylebox_override("hover", _deck_profile_style(fill.lightened(0.1), Color.WHITE, 5))
-	_deck_profile_btn.add_theme_stylebox_override("focus", _deck_profile_style(fill.lightened(0.08), Color.WHITE, 6))
-	var art := TextureRect.new()
-	art.set_anchors_preset(Control.PRESET_FULL_RECT)
-	art.offset_left = 4
-	art.offset_top = 4
-	art.offset_right = -4
-	art.offset_bottom = -4
-	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var card_id: StringName = deck.get_profile_card_id(CardDatabase)
-	art.texture = CardDatabase.get_card_texture(card_id) if card_id != &"" else null
-	_deck_profile_btn.add_child(art)
-	_build_deck_caption_overlay(String(deck.deck_name))
-
-
-## The deck identity lives inside the square instead of costing another row beneath it. A black
-## translucent plate keeps white text readable over every faction/card palette and also guarantees
-## the caption can never be the part that extends past the action rail's bottom.
-func _build_deck_caption_overlay(deck_name: String) -> void:
-	_deck_caption_bar = PanelContainer.new()
-	_deck_caption_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_deck_caption_bar.offset_top = -58.0
-	_deck_caption_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var bar_style: StyleBoxFlat = StyleBoxFlat.new()
-	bar_style.bg_color = Color(0.0, 0.0, 0.0, 0.72)
-	bar_style.content_margin_left = 8.0
-	bar_style.content_margin_right = 8.0
-	bar_style.content_margin_top = 5.0
-	bar_style.content_margin_bottom = 5.0
-	_deck_caption_bar.add_theme_stylebox_override("panel", bar_style)
-	_deck_profile_btn.add_child(_deck_caption_bar)
-
-	_deck_profile_label = Label.new()
-	_deck_profile_label.text = "EQUIPPED\n%s" % deck_name
-	_deck_profile_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_deck_profile_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_deck_profile_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_deck_profile_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UITextStandard.attach(_deck_profile_label, UITextStandard.Role.HEADER,
-		{"base_size": 18, "color": Color.WHITE, "outlined": true})
-	_deck_caption_bar.add_child(_deck_profile_label)
-
-
-func _deck_profile_style(fill: Color, border: Color, width: int) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = fill
-	style.border_color = border
-	style.set_border_width_all(width)
-	style.set_corner_radius_all(6)
-	return style
+	preload("res://icons_tcg/ui/multiplayer_deck_portrait.gd").populate(_deck_profile_btn, deck)
 
 
 func _open_deck_popup() -> void:
 	_close_deck_popup()
 	_deck_popup = SAVED_DECK_PICKER_SCRIPT.new()
-	_deck_popup.current_deck_name = DeckMgr.get_active_deck_name()
+	var active: DeckDefinition = _active_deck()
+	if active != null:
+		_deck_popup.current_key = SavedDeckPickerPopup.deck_key(active, active.card_ids.size() > 40)
 	_deck_popup.deck_picked.connect(_on_deck_picked)
 	_deck_popup.dismissed.connect(_close_deck_popup)
 	add_child(_deck_popup)
@@ -430,7 +417,13 @@ func _open_deck_popup() -> void:
 func _on_deck_picked(deck: DeckDefinition) -> void:
 	if deck == null:
 		return
-	DeckMgr.set_active_deck(deck.deck_name)
+	_picked_deck = deck
+	if deck.card_ids.size() > 40:
+		DeckMgr.set_active_xl_deck(deck.deck_name)
+	else:
+		DeckMgr.set_active_deck(deck.deck_name)
+	_refresh_deck_profile()
+	_refresh_action_state()
 	_close_deck_popup()
 
 
@@ -487,15 +480,17 @@ func _set_actions_enabled(enabled: bool) -> void:
 
 func _active_deck() -> DeckDefinition:
 	var allowed: Array[DeckDefinition] = _available_decks()
-	var deck: DeckDefinition = DeckMgr.get_active_deck()
+	var deck: DeckDefinition = _picked_deck if _picked_deck != null else DeckMgr.get_active_deck()
 	if deck != null and allowed.any(func(candidate: DeckDefinition) -> bool:
-		return candidate.deck_name == deck.deck_name):
+		return candidate == deck):
 		return deck
 	return allowed[0] if not allowed.is_empty() else null
 
 
 func _available_decks() -> Array[DeckDefinition]:
-	return SAVED_DECK_PICKER_SCRIPT.available_decks()
+	var decks: Array[DeckDefinition] = SAVED_DECK_PICKER_SCRIPT.available_decks()
+	decks.append_array(SAVED_DECK_PICKER_SCRIPT.available_decks(true))
+	return decks
 
 ## Wire payload derivations live on MultiplayerSession now, shared with the lobby's DECK SELECT
 ## popup so a deck picked mid-lobby produces exactly the payload hosting/joining with it would.

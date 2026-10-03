@@ -2,26 +2,9 @@
 ##     godot --headless --script tools/test_element_ticks.gd
 ## Exits non-zero on any failure.
 ##
-## It exists because the element rules are ARITHMETIC that the AI-vs-AI sweep cannot isolate: a
-## sweep tells you a guild moved 3 points, not whether 5 burn pips dealt 5 damage or 1. Every rule
-## asserted here is one a balance change could silently break.
-##
-## Several assertions are load-bearing DESIGN decisions, not implementation details:
-##   * SANGUINE stays UNSCALED while fire/storm/poison scale — it is permanent max-HP loss.
-##   * Decay stays exactly 1 per element per turn no matter how the damage scales.
-##   * STORM never bypasses a shield — the old 50/50 true-damage branch is gone for good.
-##   * FIRE, STORM and POISON are each priced at a full point per stack (BURN/STORM/POISON_TICK_DAMAGE).
-##   * Every tick is ceil()ed, never floored — a single pip must never deal zero.
-##   * a FIRE RESIST halves the burn tick again with a FLOOR, so a single pip still does nothing to it.
-##
-## TWO harness traps this file has already fallen into, both documented in tools/tcg_sim/README.md:
-##
-##   1. `class_name` globals (TCGCardInstance, EffectElements, Constants) are NOT available inside a
-##      `--script` tool — the tool IS the main loop, so it compiles before the class registry is
-##      applied. Every engine class here is fetched with load() and used through that reference.
-##   2. Instances are built with TCGCardInstance.create_from_definition(), NOT `.new()`. The class
-##      has no _init, so `.new(def)` silently yields an instance whose `definition` is null and every
-##      keyword-dependent assertion then passes VACUOUSLY.
+## Tick arithmetic, resistance, decay, proc probabilities, and behavior of current authored
+## elemental cards. Sanguine locks HP cells; it does not permanently reduce maximum HP.
+## Engine classes are loaded explicitly because this file runs as the main loop.
 extends SceneTree
 
 var _f: int = 0
@@ -70,13 +53,122 @@ func _process(_d: float) -> bool:
 	EE = load("res://icons_tcg/scripts/effects/effect_elements.gd")
 	C = load("res://autoloads/constants/constants.gd")
 
-	print("--- FIRE: half a point per stack, then +50% vs HP ---")
+	print("--- Cumulative elemental chance and authored gear bonuses ---")
+	var luna: Object = _mk(db, &"mg_luna_starpaw", 30, 0, C.Stance.ATTACK)
+	_check("Luna uses the normal Icon chance", luna.get_active_proc().chance, 150)
+	_check("Hex Bite has one base pip", luna.get_active_proc().stacks, 1)
+	for pct: int in [0, 50, 100, 150, 200, 250]:
+		var total: int = 0
+		var valid: bool = true
+		seed(20250)
+		for roll: int in range(1000):
+			var target: Object = _plain(db, 30, 0)
+			EE.apply_element_on_hit(null, target, C.ElementType.HEX, pct)
+			var count: int = target.element_stacks.get(C.ElementType.HEX, 0)
+			valid = valid and count >= pct / 100 and count <= ceili(pct / 100.0)
+			total += count
+		_check("%d%% guarantees whole pips and rolls only the remainder" % pct, valid, true)
+		_check("%d%% has the expected mean" % pct, absf(total / 1000.0 - pct / 100.0) < 0.06, true)
+	for staff_id: StringName in [&"mg_flame_staff", &"mg_frost_staff", &"mg_storm_staff"]:
+		luna.equipped_weapon = CI.create_from_definition(db.get_card(staff_id), true)
+		_check("%s adds 150 percentage points" % staff_id, luna.get_active_proc().chance, 300)
+		_check("%s does not multiply base pips" % staff_id, luna.get_active_proc().stacks, 1)
+		var target: Object = _plain(db, 30, 0)
+		EE.apply_element_on_hit(null, target, luna.get_active_element(), luna.get_active_proc().chance, luna.get_active_proc().stacks)
+		_check("%s guarantees three pips" % staff_id, target.element_stacks.get(luna.get_active_element(), 0) == 3, true)
+	var mik: Object = _mk(db, &"mg_fire_mage_mik", 30, 0, C.Stance.ATTACK)
+	mik.equipped_weapon = CI.create_from_definition(db.get_card(&"mg_flame_staff"), true)
+	_check("matching staff also has one base pip", mik.get_active_proc().stacks, 1)
+	_check("matching staff reaches 300%", mik.get_active_proc().chance, 300)
+	mik.stance = C.Stance.DEFENSE
+	_check("weapon chance bonus is attack-stance only", mik.get_active_proc().chance, mik.definition.proc_chance_for(mik.get_active_ability()))
+	var custom: Resource = luna.definition.duplicate(true)
+	custom.attack_ability.use_proc_standard = false
+	custom.attack_ability.elemental_chance = 250
+	_check("authored chance overrides standard when opted out", custom.proc_chance_for(custom.attack_ability), 250)
+	var mesmer_count: int = 0
+	var match_script: GDScript = load("res://icons_tcg/scripts/tcg_match_manager.gd")
+	var match_board: GDScript = load("res://icons_tcg/scripts/tcg_board_state.gd")
+	for card: Resource in db.get_all_cards():
+		for slot: String in ["attack_ability", "defense_ability", "passive_ability"]:
+			var ability: Resource = card.get(slot)
+			if ability == null or ability.ability_name != "Mesmerize":
+				continue
+			mesmer_count += 1
+			_check("%s authors guaranteed one-turn Mesmerize" % card.id,
+				ability.keyword == &"STUN" and ability.get_stun_pct() == 100
+				and ability.description == "100% chance to stun for 1 turn on hit", true)
+			var caster: Object = CI.create_from_definition(card, true)
+			caster.stance = C.Stance.DEFENSE if slot == "defense_ability" else C.Stance.ATTACK
+			caster.creature_state = C.CreatureState.AWAKE
+			var victim: Object = _plain(db, 30, 20)
+			victim.controller_is_player = false
+			victim.owner_is_player = false
+			var match_manager: Node = match_script.new()
+			match_manager.board_state = match_board.new()
+			match_manager.board_state.match_rng.seed = 51241
+			match_manager.board_state.place_creature(caster, C.BoardRow.FRONT, 0, true)
+			match_manager.board_state.place_creature(victim, C.BoardRow.FRONT, 0, false)
+			match_manager._resolve_attack(caster, victim)
+			_check("%s actual Mesmerize hit stuns once" % card.id,
+				victim.is_alive() and victim.is_stunned and victim.lost_turn_count == 1, true)
+			match_manager.free()
+	_check("current corpus contains exercised Mesmerize moves", mesmer_count > 0, true)
+	print("Mesmerize behavior checked on %d authored moves; roster size is not a rule." % mesmer_count)
+
+	print("--- Mage gear and matching-element turn surges ---")
+	var board_script: GDScript = load("res://icons_tcg/scripts/tcg_board_state.gd")
+	var resolver: GDScript = load("res://icons_tcg/scripts/effects/special_resolver.gd")
+	for spell_id: StringName in [&"mg_special_blizzard", &"mg_special_firestorm", &"mg_special_thunderstorm"]:
+		var board: Object = board_script.new()
+		var spell: Object = CI.create_from_definition(db.get_card(spell_id), true)
+		var element: int = spell.definition.get_special_ability().element
+		var ally: Object = _plain(db, 30, 0)
+		var own_def: Resource = ally.definition.duplicate(true)
+		own_def.attack_ability.element = element
+		ally.definition = own_def
+		var baseline: int = ally.get_active_proc(board).chance
+		var victim: Object = _plain(db, 30, 0)
+		victim.controller_is_player = false
+		victim.equipped_armor = CI.create_from_definition(db.get_card(&"mg_rainbow_corset"), false)
+		board.place_creature(victim, C.BoardRow.FRONT, 0, false)
+		resolver.resolve_special(spell, null, board, true)
+		_check("%s grants matching chance" % spell_id, ally.get_active_proc(board).chance, baseline + 100)
+		_check("%s retains +1 damage" % spell_id, board.get_element_attack_bonus(true, element), 1)
+		_check("%s respects Corset stack immunity" % spell_id, victim.element_stacks.is_empty(), true)
+		_check("%s still deals direct damage through Corset" % spell_id, victim.current_hp < 30, true)
+		_check("%s leaves opponent chance unchanged" % spell_id, board.get_element_chance_bonus(false, element), 0)
+		own_def.attack_ability.element = C.ElementType.HEX
+		_check("surge excludes nonmatching elements", ally.get_active_proc(board).chance, ally.get_active_proc().chance)
+		own_def.attack_ability.element = element
+		resolver.resolve_special(spell, null, board, true)
+		_check("two matching surges add", ally.get_active_proc(board).chance, baseline + 200)
+		board.clear_element_attack_bonus(true)
+		_check("turn cleanup expires chance", ally.get_active_proc(board).chance, baseline)
+	var wearer: Object = _plain(db, 30, 0)
+	_check("Corset equips", wearer.equip_gear(CI.create_from_definition(db.get_card(&"mg_rainbow_corset"), true)), true)
+	_check("Corset grants +1 SHD", wearer.current_shield, 1)
+	_check("Corset grants no direct damage resistance", wearer.resolve_incoming_damage(C.ElementType.FIRE, 10, false, C.AttackType.SPELL).damage, 10)
+	for element: int in C.STACKING_ELEMENTS:
+		EE.apply_element_on_hit(null, wearer, element, 300, 2)
+		wearer.apply_element_stack(element, 3)
+	_check("Corset blocks all proc and guaranteed stacks", wearer.element_stacks.is_empty(), true)
+	wearer.equipped_armor = null
+	wearer.apply_element_stack(C.ElementType.FIRE, 1)
+	_check("immunity disappears when Corset is removed", wearer.element_stacks.get(C.ElementType.FIRE, 0), 1)
+	var ring_wearer: Object = _plain(db, 30, 0)
+	_check("Ring equips", ring_wearer.equip_gear(CI.create_from_definition(db.get_card(&"mg_ring_of_warding"), true)), true)
+	_check("Ring retains +2 SHD", ring_wearer.current_shield, 2)
+	_check("Ring halves spell damage", ring_wearer.resolve_incoming_damage(C.ElementType.FIRE, 10, false, C.AttackType.SPELL).damage, 5)
+	_check("Ring does not reduce ranged damage", ring_wearer.resolve_incoming_damage(C.ElementType.FIRE, 10, false, C.AttackType.RANGED).damage, 10)
+
+	print("--- FIRE: one damage per stack through shields before HP ---")
 	var c1: Object = _plain(db, 30, 0)
 	_check("test body has a real definition", c1.definition != null, true)
 	_check("test body does NOT resist FIRE", c1.element_resist_fraction(C.ElementType.FIRE), 0.0)
 	c1.element_stacks[C.ElementType.FIRE] = 5
 	var r1: Dictionary = EE.resolve_element_ticks(c1)
-	# ceil(5 * 0.5) = 3 raw, then the HP affinity: ceil(3 * 1.5) = 5.
+	# Five pips deal five damage before resistance, with no HP affinity multiplier.
 	_check("5 burn, no shield -> hp lost", r1["fire"]["hp_lost"], 5)
 	_check("stacks reported", r1["fire"]["stacks"], 5)
 
@@ -87,7 +179,7 @@ func _process(_d: float) -> bool:
 	# ceil(1 * 1.0) = 1. A floor here would make a lone proc worthless.
 	_check("1 burn -> hp lost (not zero)", r1b["fire"]["hp_lost"], 1)
 
-	print("--- FIRE: shield eats face value, only the HP portion is amplified ---")
+	print("--- FIRE: shield absorbs first; remaining damage reaches HP ---")
 	var c2: Object = _plain(db, 30, 1)
 	c2.element_stacks[C.ElementType.FIRE] = 6
 	var r2: Dictionary = EE.resolve_element_ticks(c2)
@@ -95,7 +187,7 @@ func _process(_d: float) -> bool:
 	_check("6 burn vs 1 shield -> shield absorbed", r2["fire"]["shield_absorbed"], 1)
 	_check("6 burn vs 1 shield -> hp lost", r2["fire"]["hp_lost"], 5)
 
-	print("--- STORM: always through the shield, +50% vs SHIELD ---")
+	print("--- STORM: shields absorb ordinary damage first ---")
 	# Deterministic now that the true-damage coin flip is gone. Looped anyway: if a random bypass
 	# branch ever returns, this fails every run instead of half of them.
 	var storm_ok: bool = true
@@ -118,14 +210,14 @@ func _process(_d: float) -> bool:
 	_check("6 storm vs 1 shield -> shield absorbed", r3["storm"]["shield_absorbed"], 1)
 	_check("6 storm vs 1 shield -> hp lost (no HP affinity)", r3["storm"]["hp_lost"], 5)
 
-	print("--- RESIST @ FIRE (was a FIRE RESIST): halves the burn tick, floored ---")
+	print("--- FIRE resistance halves tick damage, rounded down ---")
 	# gg_griller_apprentice prints High Heat on its PASSIVE ability, so it is live in both stances by design.
 	var hh: Object = _mk(db, &"gg_griller_apprentice", 40, 0, C.Stance.DEFENSE)
 	_check("griller resists FIRE at 50%", hh.element_resist_fraction(C.ElementType.FIRE), 0.5)
 	hh.element_stacks[C.ElementType.FIRE] = 5
 	var rhh: Dictionary = EE.resolve_element_ticks(hh)
-	# ceil(5 * 0.5) = 3 raw, a FIRE RESIST halves to int(1.5) = 1, then affinity ceil(1 * 1.5) = 2.
-	_check("5 burn on a FIRE RESIST -> hp lost (halved, then affinity)", rhh["fire"]["hp_lost"], 2)
+	# Five raw damage at 50% resistance rounds down to two.
+	_check("5 burn on FIRE resistance -> hp lost (half, rounded down)", rhh["fire"]["hp_lost"], 2)
 
 	var hh_atk: Object = _mk(db, &"gg_griller_apprentice", 40, 0, C.Stance.ATTACK)
 	_check("passive FIRE resist stays on in attack stance", hh_atk.element_resist_fraction(C.ElementType.FIRE), 0.5)
@@ -151,11 +243,12 @@ func _process(_d: float) -> bool:
 	_check("fire 5 -> 4", c5.element_stacks.get(C.ElementType.FIRE, 0), 4)
 	_check("poison 2 -> 1", c5.element_stacks.get(C.ElementType.POISON, 0), 1)
 
-	print("--- SANGUINE still drains 1 (deliberately unscaled) ---")
+	print("--- SANGUINE locks HP cells without changing max HP ---")
 	var c6: Object = _plain(db, 30, 0)
 	c6.element_stacks[C.ElementType.SANGUINE] = 5
 	var r6: Dictionary = EE.resolve_element_ticks(c6)
-	_check("5 sanguine -> max hp drained", r6["sanguine"]["max_hp_drained"], 1)
+	_check("5 sanguine -> five cells blocked", r6["sanguine"]["hp_lost"], 5)
+	_check("Sanguine preserves max HP", c6.max_hp, 30)
 
 	print("--- MULTI-ATTACK proc scaling: >1 swing per turn halves the printed chance ---")
 	# A creature rolls its proc once PER SWING, so effective SPEED is the attack budget. Verified

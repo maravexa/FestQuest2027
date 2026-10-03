@@ -25,6 +25,11 @@ signal tower_sold
 signal tower_stance_toggled
 signal tower_selected(tower: TDTower)
 signal placement_rejected(reason: String)
+signal selection_changed(card: CardDefinition)
+signal selected_tower_changed(tower: TDTower)
+
+var _recall_source: Dictionary = {}
+var _special_cursor: Vector2 = Vector2.ZERO
 
 # In-world colors are defined once in TDPalette (shared with the Map Editor's TDMapGrid) and aliased
 # here so the dynamic _draw routines keep their familiar names while the literals live in a single
@@ -91,7 +96,7 @@ func _ready() -> void:
 	resized.connect(_on_resized)
 	# Touchscreens have no right button, so press-and-hold stands in for it: hold a tower to flip
 	# its stance, hold with a card armed to disarm it. The tap itself commits on release. Selling
-	# (Shift+right-click) still has no touch path — flagged in docs/ANDROID_TOUCH_AUDIT.md.
+	# is also available through the selected-tower HUD action.
 	if UITouch.is_touch_device():
 		_long_press = UITouch.LongPressTracker.new()
 		_long_press.on_long_press = func() -> void:
@@ -208,16 +213,12 @@ func _relayout() -> void:
 func _process(delta: float) -> void:
 	if engine == null:
 		return
-	# Only tick + repaint when something is actually moving: time isn't paused (time_scale > 0) AND a
-	# wave is in progress or creeps are still on the field. When paused or idle between waves nothing
-	# animates, so we skip the sim tick and the full-board redraw entirely — input handlers
-	# (_gui_input / set_selected_card / placement) queue their own redraw when the cursor or board
-	# state changes, so hover/selection stay responsive. The static grid/path lives on _board_layer
-	# (drawn once per relayout), so this per-frame redraw only re-rasterizes towers/creeps/preview.
-	if time_scale <= 0.0 or not (engine.is_wave_active() or not engine.enemies.is_empty()):
-		return
+	# Cooldowns and timed effects also advance between waves; pause freezes all simulation time.
+	if time_scale <= 0.0: return
 	engine.update(delta * time_scale)
-	_preview.refresh(self, engine, selected_card != null)
+	if _selected_tower != null and _selected_tower not in engine.towers:
+		_set_selected_tower(null)
+	_refresh_preview()
 	queue_redraw()
 
 # ---------------------------------------------------------------------------
@@ -228,12 +229,13 @@ func _gui_input(event: InputEvent) -> void:
 	if engine == null:
 		return
 	if event is InputEventMouseMotion:
+		_special_cursor = event.position
 		_hover_cell = engine.world_to_cell(event.position)
 		if _long_press != null:
 			_long_press.handle_motion((event as InputEventMouseMotion).global_position)
 		# refresh() (also called each frame) recomputes the hover target from the cursor; calling it
 		# here too makes the placement preview / popup respond immediately to the move.
-		_preview.refresh(self, engine, selected_card != null)
+		_refresh_preview()
 		queue_redraw()
 	elif event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
@@ -255,6 +257,20 @@ func _gui_input(event: InputEvent) -> void:
 			_handle_right_click(cell, mb.shift_pressed)
 
 func _handle_left_click(cell: Vector2i, pos: Vector2) -> void:
+	if engine == null or engine.game_over or time_scale <= 0.0:
+		return
+	_special_cursor = pos
+	if selected_card != null and selected_card.card_class == Constants.CardClass.SPECIAL:
+		var preview: Dictionary = engine.preview_special(selected_card, pos, _recall_source)
+		if bool(preview.get("valid", false)) and bool(preview.get("needs_destination", false)):
+			_recall_source = {"source_cell": preview.source_cell}
+		elif engine.try_cast_special(selected_card, pos, _recall_source):
+			set_selected_card(null)
+		else:
+			placement_rejected.emit(String(preview.get("reason", "No valid targets.")))
+		_refresh_preview()
+		queue_redraw()
+		return
 	if selected_card != null:
 		if engine.try_place_tower(cell, selected_card):
 			tower_placed.emit()
@@ -269,44 +285,94 @@ func _handle_left_click(cell: Vector2i, pos: Vector2) -> void:
 	# tower to show its range ring. Clicking empty ground clears the pin.
 	var ent: Object = _preview.entity_at(engine, pos)
 	_preview.pin(ent)
-	_selected_tower = ent as TDTower
+	_set_selected_tower(ent as TDTower)
 	if _selected_tower != null:
 		tower_selected.emit(_selected_tower)
-	_preview.refresh(self, engine, selected_card != null)
+	_refresh_preview()
 	queue_redraw()
 
 func _handle_right_click(cell: Vector2i, shift: bool) -> void:
+	if engine == null or engine.game_over or time_scale <= 0.0:
+		return
 	# Right click clears an armed card; otherwise it switches the stance of the tower under the
 	# cursor (ATTACK ⇄ DEFENSE). Shift+right-click sells the tower instead (refunding Essence).
 	if selected_card != null:
-		selected_card = null
-		queue_redraw()
+		set_selected_card(null)
 		return
 	if shift:
 		if engine.sell_tower(cell):
-			_selected_tower = null
+			_set_selected_tower(null)
 			tower_sold.emit()  # the sold tower is gone; refresh() drops any popup pinned to it
-		_preview.refresh(self, engine, selected_card != null)
+		_refresh_preview()
 		queue_redraw()
 		return
 	if engine.toggle_tower_stance(cell):
 		tower_stance_toggled.emit()
 		# Keep the toggled tower selected so its range ring reflects the new stance immediately.
-		_selected_tower = engine.get_tower_at(cell)
+		_set_selected_tower(engine.get_tower_at(cell))
 		if _selected_tower != null:
 			tower_selected.emit(_selected_tower)
 		# Force the popup to rebuild so the flipped stance / ward readout shows.
 		_preview.invalidate()
-	_preview.refresh(self, engine, selected_card != null)
+	_refresh_preview()
 	queue_redraw()
 
 func set_selected_card(card: CardDefinition) -> void:
 	selected_card = card
-	_selected_tower = null
-	# Arming a card (or clearing on match end) takes over the cursor — drop any info popup.
-	_preview.clear()
-	_preview.refresh(self, engine, selected_card != null)
+	_recall_source.clear()
+	_set_selected_tower(null)
+	if _preview != null:
+		_preview.clear()
+		_refresh_preview()
+	selection_changed.emit(card)
 	queue_redraw()
+
+
+func _refresh_preview() -> void:
+	if _preview == null or engine == null:
+		return
+	if selected_card != null and selected_card.card_class == Constants.CardClass.SPECIAL:
+		_preview.show_special(self, selected_card, engine.get_special_info(selected_card),
+			engine.preview_special(selected_card, _special_cursor, _recall_source), _special_cursor)
+	else:
+		_preview.refresh(self, engine, selected_card != null)
+
+
+func _set_selected_tower(tower: TDTower) -> void:
+	_selected_tower = tower
+	selected_tower_changed.emit(tower)
+
+
+func get_selected_tower() -> TDTower:
+	return _selected_tower
+
+
+func sell_selected_tower() -> bool:
+	if engine == null or engine.game_over or time_scale <= 0.0 or _selected_tower == null:
+		return false
+	var cell: Vector2i = engine.world_to_cell(_selected_tower.world_pos)
+	if not engine.sell_tower(cell):
+		return false
+	_set_selected_tower(null)
+	tower_sold.emit()
+	_preview.refresh(self, engine, false)
+	queue_redraw()
+	return true
+
+
+func toggle_selected_tower_stance() -> bool:
+	if engine == null or engine.game_over or time_scale <= 0.0 or _selected_tower == null:
+		return false
+	var cell: Vector2i = engine.world_to_cell(_selected_tower.world_pos)
+	if not engine.toggle_tower_stance(cell):
+		return false
+	tower_stance_toggled.emit()
+	selected_tower_changed.emit(_selected_tower)
+	_preview.invalidate()
+	_preview.refresh(self, engine, false)
+	queue_redraw()
+	return true
+
 
 # ---------------------------------------------------------------------------
 # Rendering
@@ -371,7 +437,7 @@ func _draw_towers(cs: float) -> void:
 		draw_arc(_selected_tower.world_pos, _selected_tower.get_range_px(cs), 0.0, TAU, 48, COLOR_RANGE, 2.0)
 
 func _draw_enemies(cs: float) -> void:
-	var radius: float = cs * 0.32
+	var radius: float = TDEnemy.body_radius_px(cs)
 	# Match the tower portrait border so creeps and towers read as the same family of framed photos.
 	var border_w: float = PORTRAIT_BORDER_WIDTH
 	for e: TDEnemy in engine.enemies:
@@ -430,6 +496,19 @@ func _draw_stat_bar(top: Vector2, w: float, h: float, frac: float, fill: Color, 
 	draw_rect(bar, border, false, border_w)
 
 func _draw_placement_preview(cs: float) -> void:
+	if selected_card != null and selected_card.card_class == Constants.CardClass.SPECIAL:
+		var preview: Dictionary = engine.preview_special(selected_card, _special_cursor, _recall_source)
+		var tint: Color = COLOR_VALID if bool(preview.get("valid", false)) else COLOR_INVALID
+		var radius: float = float(preview.get("radius_cells", 0.0)) * cs
+		draw_circle(_special_cursor, radius, Color(tint, 0.14))
+		draw_arc(_special_cursor, radius, 0.0, TAU, 64, tint, 2.0)
+		for enemy: TDEnemy in preview.get("enemies", []):
+			draw_arc(enemy.world_pos, TDEnemy.body_radius_px(cs) + 3.0, 0.0, TAU, 32, tint, 2.0)
+		for tower: TDTower in preview.get("towers", []):
+			draw_rect(Rect2(tower.world_pos - Vector2.ONE * cs * 0.45, Vector2.ONE * cs * 0.9), tint, false, 2.0)
+		if bool(preview.get("base", false)) and not engine.get_path_points().is_empty():
+			draw_circle(engine.get_path_points()[-1], cs * 0.4, Color(tint, 0.3))
+		return
 	if selected_card == null or not engine.in_bounds(_hover_cell):
 		return
 	var center: Vector2 = engine.cell_to_world(_hover_cell)

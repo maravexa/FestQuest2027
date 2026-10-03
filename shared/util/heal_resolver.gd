@@ -13,4 +13,5 @@ static func resolve_heal(
 ) -> int:
 	var effect_type: String = "repair" if is_repair else "heal"
 	var multiplier: float = Constants.resolve_heal_multiplier(effect_type, target_living_type)
-	return int(float(base_amount) * multiplier)
+	var amount: float = float(base_amount) * multiplier
+	return -ceili(-amount) if amount < 0.0 else int(amount)

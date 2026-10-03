@@ -44,6 +44,15 @@ def main():
     output = output.replace("__REPORT_UI_CSS__", ui_css)
     output = output.replace("</head>", f"<script>{ui_js}</script></head>", 1)
     open(args.out, "w", encoding="utf-8").write(output)
+    if data["report"].get("matchup_detail"):
+        matchup_template = Path(__file__).with_name("matchup_balance_detail_template.html").read_text(encoding="utf-8")
+        matchup_blob = json.dumps(data["report"]["matchup_detail"], separators=(",", ":")).replace("</", "<\\/")
+        detail = matchup_template.replace("__MATCHUP_DATA__", matchup_blob)
+        detail = detail.replace("__MATCHUP_CSS__", Path(__file__).with_name("matchup_report_ui.css").read_text(encoding="utf-8"))
+        detail = detail.replace("__MATCHUP_JS__", Path(__file__).with_name("matchup_report_ui.js").read_text(encoding="utf-8"))
+        detail = detail.replace("__REPORT_UI_CSS__", ui_css)
+        detail = detail.replace("</head>", f"<script>{ui_js}</script></head>", 1)
+        Path(args.out).with_name("matchup.html").write_text(detail, encoding="utf-8")
     deck_template = open(args.deck_template, encoding="utf-8").read()
     deck_dir = Path(args.out).parent / "decks"
     deck_dir.mkdir(parents=True, exist_ok=True)

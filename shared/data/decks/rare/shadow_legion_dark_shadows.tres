@@ -4,5 +4,5 @@
 
 [resource]
 script = ExtResource("1_deckdef")
-deck_name = "RARE - Shadow Assassins"
+deck_name = "Shadow Assassins"
 card_ids = Array[StringName]([&"sl_assassin_elite_zia", &"sl_luna_bloodhound", &"sl_assassin_elite_jenna", &"sl_mushroom_spirit_taylor", &"sl_health_poison", &"sl_health_poison", &"sl_poison_knives", &"sl_poison_knives", &"sl_ring_of_shadows", &"sl_shadow_cloak", &"sl_pirate_cutlass", &"sl_rotborn_amulet", &"sl_special_blight_spores", &"sl_special_blight_spores", &"sl_special_blight_spores", &"sl_special_eclipse", &"sl_special_fog_of_war", &"sl_special_assassinate", &"sl_special_blood_ritual", &"sl_special_grave_robbing", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_shadow_assassin", &"sl_shadow_assassin", &"sl_shadow_assassin", &"sl_shadow_assassin", &"sl_shadow_assassin", &"sl_shadow_assassin", &"sl_shadow_assassin", &"sl_shadow_assassin", &"sl_shadow_assassin", &"sl_shadow_assassin"])

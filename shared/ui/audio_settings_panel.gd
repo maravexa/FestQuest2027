@@ -1,6 +1,6 @@
 ## AudioSettingsPanel — the Master / Music / Sound Effects mixer rows, as one reusable control.
 ##
-## Three rows, one per AudioMgr channel, each a label + volume slider + live readout + Mute toggle.
+## Three equal-height rows, each with a label/readout/mute header and a full-width volume slider.
 ## It is a pure view over AudioMgr: it never stores a level of its own, writes every change straight
 ## through, and repaints from the `mix_changed` signal — so two copies open at once (a pause menu
 ## behind a mini-game settings popup) can never disagree, and a change made anywhere shows up here.
@@ -15,10 +15,6 @@
 ## Runs on PROCESS_MODE_ALWAYS: every one of those hosts appears over a paused tree.
 class_name AudioSettingsPanel
 extends VBoxContainer
-
-## Fraction of the row width given to the slider (the label takes the rest, before the fixed-width
-## readout and mute button).
-const SLIDER_MIN_WIDTH: int = 260
 
 ## Width reserved for the "100%" / "Muted" readout, wide enough for the longest string so the mute
 ## button doesn't shift sideways as the value changes.
@@ -74,8 +70,12 @@ func _build() -> void:
 		_refresh_row(channel)
 
 
-func _build_row(channel: StringName) -> HBoxContainer:
-	var row := HBoxContainer.new()
+func _build_row(channel: StringName) -> VBoxContainer:
+	var row := VBoxContainer.new()
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 12)
+	row.add_child(header)
 	row.add_theme_constant_override("separation", 12)
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
@@ -83,17 +83,17 @@ func _build_row(channel: StringName) -> HBoxContainer:
 	name_label.text = AudioMgr.channel_label(channel)
 	name_label.add_theme_font_size_override("font_size", _px(16))
 	name_label.add_theme_color_override("font_color", Color.WHITE)
-	name_label.custom_minimum_size = Vector2(roundi(160.0 * ui_scale), 0)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(name_label)
+	header.add_child(name_label)
 
 	var slider := HSlider.new()
 	slider.min_value = 0.0
 	slider.max_value = 1.0
 	slider.step = 0.01
-	slider.custom_minimum_size = Vector2(roundi(float(SLIDER_MIN_WIDTH) * ui_scale), UITouch.button_height(roundi(32.0 * ui_scale)))
+	slider.custom_minimum_size = Vector2(120, 28)
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	slider.value_changed.connect(_on_slider_changed.bind(channel))
 	# The slider is the preview: releasing it on a non-music channel ticks a sound so the player
 	# hears the level they just picked. Music needs no preview — it is already audible.
@@ -106,7 +106,7 @@ func _build_row(channel: StringName) -> HBoxContainer:
 	readout.custom_minimum_size = Vector2(roundi(float(READOUT_WIDTH) * ui_scale), 0)
 	readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	readout.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(readout)
+	header.add_child(readout)
 
 	var mute := Button.new()
 	mute.toggle_mode = true
@@ -117,11 +117,40 @@ func _build_row(channel: StringName) -> HBoxContainer:
 	# informative, and playing it on unmute (when sound has just come back) is the useful half.
 	mute.set_meta(AudioMgr.NO_CLICK_META, true)
 	mute.pressed.connect(_on_mute_pressed.bind(channel))
-	row.add_child(mute)
+	header.add_child(mute)
 
-	_rows[channel] = {"slider": slider, "readout": readout, "mute": mute}
+	_rows[channel] = {"slider": slider, "readout": readout, "mute": mute, "label": name_label}
+	slider.resized.connect(_fit_slider.bind(channel))
+	_fit_slider.call_deferred(channel)
 	return row
 
+
+## Track and handle scale with the allocated row height, not just its invisible hit area.
+func _fit_slider(channel: StringName) -> void:
+	var widgets: Dictionary = _rows[channel]
+	var slider: HSlider = widgets["slider"]
+	var thickness: int = clampi(roundi(slider.size.y * 0.55), 10, 80)
+	if int(slider.get_meta("track_thickness", -1)) == thickness:
+		return
+	slider.set_meta("track_thickness", thickness)
+	for kind: String in ["slider", "grabber_area", "grabber_area_highlight"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.16, 0.17, 0.22) if kind == "slider" else MenuStyle.POPUP_BORDER_GOLD.darkened(0.2 if kind == "grabber_area" else 0)
+		style.set_corner_radius_all(mini(thickness / 2, 12))
+		style.content_margin_top = thickness / 2.0
+		style.content_margin_bottom = thickness / 2.0
+		slider.add_theme_stylebox_override(kind, style)
+	var handle := GradientTexture2D.new()
+	var gradient := Gradient.new()
+	gradient.colors = PackedColorArray([Color.WHITE, Color(0.85, 0.85, 0.9)])
+	handle.gradient = gradient
+	handle.width = clampi(thickness / 2, 14, 28)
+	handle.height = thickness + 10
+	slider.add_theme_icon_override("grabber", handle)
+	slider.add_theme_icon_override("grabber_highlight", handle)
+	var font_size: int = clampi(roundi(slider.get_parent().size.y / 6), 18, 28)
+	(widgets["label"] as Label).add_theme_font_size_override("font_size", font_size)
+	(widgets["readout"] as Label).add_theme_font_size_override("font_size", font_size)
 
 # ---------------------------------------------------------------------------
 # UI → AudioMgr

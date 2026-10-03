@@ -63,6 +63,7 @@ var _visibility_predicate: Callable = Callable()
 # When > 0, cards are sized so this many fit across the grid's current width (recomputed on
 # resize) instead of using the fixed _card_size. Lets the deck builder fit N cards per panel.
 var _target_columns: int = 0
+var _grid_width_scale: float = 1.0
 ## False until _recompute_card_size has measured against a real (laid-out) grid width. While it is
 ## false _process keeps retrying, so the tile size cannot be left at its authored default by a
 ## viewport that settles after the synchronous build (the Android shop-scale bug).
@@ -396,9 +397,11 @@ func set_compact_mode(enabled: bool) -> void:
 
 ## Size cards so exactly `columns` fit across the grid's current width, recomputed whenever the
 ## grid resizes. Pass 0 to revert to the fixed _card_size (set_compact_mode). Used by the deck
-## builder to keep 4 cards per 40%-wide panel regardless of resolution.
-func set_target_columns(columns: int) -> void:
+## builder to keep 4 cards per panel regardless of resolution. An expanded overlay uses
+## width_scale=2 with eight columns to retain the original card dimensions.
+func set_target_columns(columns: int, width_scale: float = 1.0) -> void:
 	_target_columns = columns
+	_grid_width_scale = maxf(1.0, width_scale)
 	if _card_grid_scroll != null and not _card_grid_scroll.resized.is_connected(_recompute_card_size):
 		_card_grid_scroll.resized.connect(_recompute_card_size)
 	# Unsettled until a measurement against a REAL width lands — see _recompute_card_size.
@@ -422,15 +425,16 @@ func set_target_columns(columns: int) -> void:
 func _recompute_card_size() -> void:
 	if _target_columns <= 0 or _card_grid_scroll == null or _card_grid == null:
 		return
-	var avail: float = _card_grid_scroll.size.x
+	var avail: float = _card_grid_scroll.size.x / _grid_width_scale
 	if avail < MIN_LAYOUT_WIDTH:
 		return  # not laid out yet — the resized signal and the _process retry will call us again
 	# A real width: whatever it produces is the settled answer, including "the size is already
 	# right" below. Set BEFORE the early return so an unchanged size still ends the retry loop.
 	_card_size_settled = true
 	var scrollbar: float = 16.0  # leave room for the vertical scrollbar
-	var usable: float = avail - scrollbar - TILE_H_SEPARATION * float(_target_columns - 1)
-	var card_w: float = floorf(usable / float(_target_columns))
+	var sizing_columns: int = maxi(1, roundi(float(_target_columns) / _grid_width_scale))
+	var usable: float = avail - scrollbar - TILE_H_SEPARATION * float(sizing_columns - 1)
+	var card_w: float = floorf(usable / float(sizing_columns))
 	card_w = maxf(card_w, 60.0)
 	# Keep the standard 240:340 card proportions.
 	var new_size: Vector2 = Vector2(card_w, card_w * 340.0 / 240.0)
@@ -1193,42 +1197,11 @@ func _add_guild_filter_section(parent: VBoxContainer, season_label: String, seas
 ## the button is pressed so an S26/S27 guild click isn't silently rejected by a
 ## still-active S25 season filter. Pass -1 to leave the season filter alone.
 func _add_guild_button(row: Container, text: String, guild: int, guild_color: Color, season: int = -1) -> void:
-	var guild_alt: Color = Constants.GUILD_ALT_COLORS.get(guild, guild_color)
-	var button: Button = Button.new()
-	button.text = text.to_upper()
-	button.add_theme_font_size_override("font_size", UITouch.font_px(12))
-	# Equal width across the 3-column grid; clip long faction names rather than stretch the column.
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.clip_text = true
-	button.custom_minimum_size = Vector2(0, UITouch.button_height(30))
-	# Stashed so _highlight_guild_row can rebuild the style without re-deriving the
-	# faction colors, keeping the primary fill / alt border intact across highlights.
-	button.set_meta("fill_color", guild_color)
-	button.set_meta("alt_color", guild_alt)
+	var button: Button = preload("res://icons_tcg/ui/faction_filter_button.gd").create(guild)
 	button.pressed.connect(func():
 		if season >= 0:
 			_set_season_filter(season)
-		_set_guild_filter(guild)
-	)
-
-	# Background = faction primary (fill) color; border + text = faction alt color.
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = guild_color
-	style.border_color = guild_alt
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(4)
-	# Tight horizontal margins so faction names fit the narrow 1/3-width cells.
-	style.content_margin_left = 4
-	style.content_margin_right = 4
-	style.content_margin_top = 4
-	style.content_margin_bottom = 4
-	button.add_theme_stylebox_override("normal", style)
-
-	var hover: StyleBoxFlat = style.duplicate()
-	hover.bg_color = guild_color.lerp(Color.WHITE, 0.15)
-	button.add_theme_stylebox_override("hover", hover)
-
-	button.add_theme_color_override("font_color", guild_alt)
+		_set_guild_filter(guild))
 	row.add_child(button)
 
 ## Adds a sort button to the sort grid. `accent` tints it: the stat fields (HP/DMG/SHD/SPD) pass
@@ -1821,4 +1794,3 @@ func _emit_selection(card_def: CardDefinition) -> void:
 		return
 	_last_emitted_selection_id = card_def.id
 	card_selected.emit(card_def)
-

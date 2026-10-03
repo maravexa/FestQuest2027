@@ -17,7 +17,7 @@ keyword_value = 100
 script = ExtResource("2_ability")
 ability_name = "Boney Frame"
 keyword = &"RESIST_RANGED"
-shield_modifier = 1
+shield_modifier = 2
 keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -34,7 +34,7 @@ rarity = 1
 subclass = "Skeleton"
 faction = 5
 living_type = 1
-hp = 6
+hp = 4
 defense = 0
 keywords = Array[StringName]([&"STUN", &"RESIST_RANGED", &"RESTLESS_BONES"])
 attack_ability = SubResource("Resource_l8fbt")

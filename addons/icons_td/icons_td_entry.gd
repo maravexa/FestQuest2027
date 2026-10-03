@@ -8,7 +8,7 @@ extends IMiniGame
 ## Deps: plugin_api/i_mini_game, plugin_api/game_context
 
 const GAME_ID: StringName = &"icons_td"
-const SAVE_VERSION: int = 1
+const SAVE_VERSION: int = 2
 const MAIN_SCENE: String = "res://icons_td/scenes/td_main.tscn"
 
 ## IconsTD is scoped to Season 25 for now (S26/S27 ignored per design).

@@ -87,25 +87,20 @@ var _campaign_tier_id: String = ""
 var _campaign_season: int = Constants.Season.S25
 
 ## The tutorial lesson in progress ("tutorial_1" … "tutorial_5"), or "" for every other match.
-## A tutorial match runs OUTSIDE the campaign economy: no doubloons won or lost, no bounty-track
-## advance, no post-game slot machine — its reward is StatsMgr.record_tutorial_completed (which
-## the Icons 101 achievement counts) and its post-game Continue returns to the bounty board.
+## A tutorial win pays TutorialLevels.COMPLETION_DOUBLOONS and records lesson completion.
+## Lessons have no bounty-track advance, defeat penalty, or post-game slot machine; Continue
+## returns to the bounty board.
 var _tutorial_level_id: String = ""
-
-## The Tournament gauntlet: the "Tournament" Campaign tier runs five Exotic matches back to
-## back. Rewards (doubloons + the post-game slot machine) are all-or-nothing — withheld until
-## the fifth match is won — and losing any match eliminates the player with no reward. _tournament_round
-## is the 1-based index of the match currently in progress (0 outside a gauntlet).
-const TOURNAMENT_MATCH_COUNT: int = 5
 
 ## The Exotic Icon the Tournament bounty poster advertised for the run in progress — guaranteed to
 ## the champion (outright from the Winners bracket, on a coin flip from the Losers bracket).
 var _tournament_bounty_card_id: StringName = &""
 var _tournament_active: bool = false
+## One-based index of the player's current match, or zero outside a tournament.
 var _tournament_round: int = 0
 
 ## Double-elimination tournament run (the "Tournament" Campaign tier). The run is an 8-entrant
-## bracket: the player plays their own matches as real battles while every other match is
+## bracket with a single grand final and no reset: the player plays their own matches as real battles while every other match is
 ## auto-resolved. The bracket view is shown between matches; the run reports each player result
 ## back through the reward provider. Null outside a tournament.
 var _tournament_run: TournamentRun = null
@@ -358,7 +353,7 @@ func _confirm_exit_game() -> void:
 
 func _on_back_pressed() -> void:
 	if BuildProfile.is_tcg_only():
-		get_tree().quit()
+		AudioMgr.request_quit()
 		return
 	GameLayerMgr.pop_layer()
 
@@ -475,9 +470,27 @@ func _ensure_mp_session() -> void:
 	# Handle match/tournament start at the SESSION level (not just from the lobby) so a peer that
 	# connects mid-match — a live-joining or reconnecting spectator — is routed straight into the
 	# battle/tournament screen by the host's targeted start RPC, whatever screen they are on.
+	_mp_session.version_confirmation_required.connect(_on_mp_version_confirmation)
 	_mp_session.match_starting.connect(_on_mp_match_starting)
 	# Fires on every peer when the host starts a tournament (parallel to match_starting for 1v1).
 	_mp_session.tournament_starting.connect(_on_mp_tournament_starting)
+
+func _on_mp_version_confirmation(peer_id: int, player_name: String, build_version: String) -> void:
+	# CanvasLayer keeps late-join prompts visible over the lobby, battle and tournament alike.
+	var source: Node = _mp_session
+	var layer := CanvasLayer.new()
+	layer.layer = 100
+	source.add_child(layer)
+	var dialog := StyledConfirmDialog.new()
+	layer.add_child(dialog)
+	dialog.setup("VERSION MISMATCH — %s" % player_name,
+		source.compatibility_warning(Constants.BUILD_VERSION, build_version), "Allow Join", "Decline")
+	dialog.confirmed.connect(func() -> void: source.resolve_version_check(peer_id, true))
+	dialog.canceled.connect(func() -> void: source.resolve_version_check(peer_id, false))
+	source.version_check_finished.connect(func(id: int) -> void:
+		if id == peer_id and is_instance_valid(layer):
+			layer.queue_free())
+	dialog.popup()
 
 func _teardown_mp_session() -> void:
 	if _mp_session != null and is_instance_valid(_mp_session):
@@ -970,10 +983,11 @@ func _tournament_postgame_info(result: String) -> Dictionary:
 		"active": true,
 		"won": won,
 		"match_number": _tournament_round,
-		"total": 8,
+		"entrants": _tournament_run.entrants.size() if _tournament_run != null else 0,
+		"is_final": false,
+		"champion": false,
 	}
 	if _tournament_run == null:
-		info["is_final"] = true
 		return info
 
 	var champion: bool = _tournament_run.player_won_tournament()
@@ -1171,24 +1185,17 @@ func _start_battle(config: Dictionary) -> void:
 	# Tournament context drives the post-game progress line, the "Proceed to Next Match"
 	# button, and the all-or-nothing reward gate (see _award_match_doubloons).
 	battle.tournament_active = _tournament_active
-	battle.tournament_match_number = _tournament_round
-	battle.tournament_total = TOURNAMENT_MATCH_COUNT
 	# The double-elim run, not a linear count, decides when the player is finished — supply the
 	# provider so the post-game screen reads champion / elimination / "dropped to losers".
 	if _tournament_active and _tournament_run != null:
 		battle.tournament_info_provider = _tournament_postgame_info
 
 func _on_battle_finished(result: String, action: String) -> void:
-	# Doubloons for a won match are awarded at match-end via the battle's
-	# reward_provider (see _award_match_doubloons), so the win is paid out and shown
-	# on the post-game screen the moment the match concludes.
-	#
-	# Forfeiting an in-progress Campaign match (quitting before it resolves) never reaches the
-	# reward provider, so score it as a loss here against the bounty's faction. A natural defeat
-	# is already recorded by the reward provider; exiting the post-game screen ("exit") is not a
-	# new loss, so only "forfeit" counts.
+	# Ordinary results settle through reward_provider at match end. Confirmed Leave first
+	# concedes the engine to HP zero, but bypasses that provider so this established forfeit
+	# policy owns its one settlement (including tutorial mercy and tournament abandonment).
 	if result == "forfeit":
-		# A forfeit never reaches the reward provider, so its loss is recorded here. It breaks
+		# A local leave bypasses the reward provider, so its loss is recorded here. It breaks
 		# the win streak (Quickplay and Campaign) and, in Campaign, counts against the bounty.
 		# A tutorial forfeit is the one free walk-away: quitting a lesson mid-read must not
 		# punish the streak of a player who only came to learn.
@@ -1340,7 +1347,7 @@ func _award_match_doubloons(_result: String, match_manager: TCGMatchManager) -> 
 		CurrencyMgr.add_doubloons(TutorialLevels.COMPLETION_DOUBLOONS)
 		return TutorialLevels.COMPLETION_DOUBLOONS
 
-	# The Tournament gauntlet pays all-or-nothing, on its own track — handle it first.
+	# Tournament rewards depend on the completed bracket, on their own track — handle it first.
 	if _tournament_active:
 		return _award_tournament_match(match_manager)
 
@@ -1365,7 +1372,7 @@ func _award_match_doubloons(_result: String, match_manager: TCGMatchManager) -> 
 	var base: int = _compute_base_reward(match_manager)
 	if base <= 0:
 		# Not a win. A Campaign defeat is charged a loss penalty (40% of the win range); every
-		# other non-win (Quickplay loss, draw, sandbox) costs nothing. The penalty is clamped to
+		# other non-win (Quickplay loss or sandbox) costs nothing. The penalty is clamped to
 		# the player's current balance so it can never push doubloons negative, and the signed,
 		# negative amount actually deducted is returned so the defeat screen can display it.
 		if _campaign_mode and match_manager != null \
@@ -1383,15 +1390,18 @@ func _award_match_doubloons(_result: String, match_manager: TCGMatchManager) -> 
 ## result into the bracket. Every match feeds the lifetime detail stats and the win streak (the
 ## matches really happened), but doubloons are paid out ONLY when the player wins the whole
 ## tournament (the grand final) — never on an intermediate win or a loss. A loss isn't always the
-## end: a Winners-bracket loss just drops the player to the Losers side; only a second loss
-## eliminates them, recorded as a Tournament loss with no doubloon penalty (the cost of losing is
-## forfeiting the reward). Winning it all records the Tournament-tier Campaign win, advances the
+## end: a Winners-bracket loss drops the player to the Losers side. A loss in the Losers bracket
+## OR the single grand final eliminates them, even for a previously undefeated finalist. There
+## is no final reset. Elimination records a Tournament loss with no doubloon penalty. Winning it all records the Tournament-tier Campaign win, advances the
 ## tournaments-won tally, and pays the full HP-scaled reward at the Tournament multiplier.
 ##
 ## Runs BEFORE the post-game screen reads tournament_info_provider, so the bracket is up to date
 ## by the time champion / elimination is reported.
 func _award_tournament_match(match_manager: TCGMatchManager) -> int:
-	if match_manager == null:
+	if match_manager == null or _tournament_run == null or _tournament_reported:
+		return 0
+	var match_entry: Dictionary = _tournament_run.matches.get(_tournament_current_match_id, {})
+	if match_entry.is_empty() or bool(match_entry.get("played", false)):
 		return 0
 	var won: bool = match_manager.match_state == TCGMatchManager.MatchState.VICTORY
 	_stats().record_match_stats(match_manager.get_match_stats())

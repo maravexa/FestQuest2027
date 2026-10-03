@@ -1221,7 +1221,7 @@ func _build_fit_panel() -> Control:
 	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	box.add_child(hint)
 
-	_fit_target_option = OptionButton.new()
+	_fit_target_option = ThemedDropdown.make()
 	_fit_target_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_fit_target_option.item_selected.connect(_on_fit_target_selected)
 	box.add_child(_fit_target_option)

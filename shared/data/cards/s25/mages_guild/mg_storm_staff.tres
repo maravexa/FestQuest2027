@@ -19,7 +19,8 @@ element = 0
 [sub_resource type="Resource" id="Resource_fjtvv"]
 script = ExtResource("2_ability")
 ability_name = "StaffStorm"
-description = "attacks deal STORM"
+elemental_chance_bonus = 150
+description = "Attacks deal STORM; +150% elemental chance."
 damage_modifier = 3
 element = 1
 

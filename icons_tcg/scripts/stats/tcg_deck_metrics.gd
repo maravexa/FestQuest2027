@@ -1,24 +1,6 @@
-## TCGDeckMetrics — the shared static card/deck balance-metrics engine: the ONE implementation of
-## the formulas behind docs/S25_EXOTIC_BALANCE_AUDIT.md §7 ("Static attribute breakdown"), callable
-## live from game UI (deck builder pillar strip, Deck Stats tab, card summary) and delegated to by
-## the headless audit tool (tools/tcg_sim/deck_stats.gd), so the in-game numbers and the audit
-## report can never drift apart.
-##
-## Everything is COPY-WEIGHTED (a 5-of contributes 5×) and "creatures" means Icons + Minions, both
-## matching the audit. All metrics are static functions of card data only — no board state, no gear
-## resolution, no auras — exactly the audit's scope.
-##
-## The PILLARS table is the deck-identity model distilled from the audit's cross-deck metric
-## families: the four stat pools (ATK / SHD / SPD / HP), spawn tempo, and the four keyword-tech
-## buckets (Burst / Guard / Aura / Sustain). Pillar COLORS are identity marks only and are never
-## the sole channel — every surface that paints a pillar also prints its label (the stat hues the
-## game is committed to, red/blue/purple/green, are not fully CVD-separable, so direct labels are
-## mandatory wherever these colors appear).
-##
-## Autoload names are not compile-time globals inside a `--script` main loop (see
-## tools/tcg_sim/README.md), and this class must stay loadable from that tool — so it preloads the
-## constants scripts directly and takes the card database as a parameter instead of naming the
-## CardDatabase autoload.
+## Static card/deck metrics shared by the deck UI and tools/tcg_sim/deck_stats.gd.
+## These describe authored attributes, not measured matchup strength.
+
 class_name TCGDeckMetrics
 extends RefCounted
 
@@ -473,13 +455,8 @@ static func keyword_buckets_for_card(card: CardDefinition) -> Dictionary:
 			out[bucket] = matched
 	return out
 
-## Expected element stacks applied per landed attack-stance hit: chance × stacks × the Icon
-## double-proc term (0.0 when the attack ability applies no element stacks).
-##
-## Reads the ELEMENT PROC STANDARD through card.proc_chance_for() rather than the authored
-## `elemental_chance`, so this metric matches what the engine rolls. It has to include the double
-## term or every Icon under-reports by 50%: an Icon procs 100% for 1 pip and doubles half the time,
-## i.e. 1.5 expected pips, not 1.
+## Expected stacks per landed hit before the multi-attack speed adjustment: percentage × base pips.
+## Reads the same standard or authored override as combat.
 static func expected_stacks_per_hit(card: CardDefinition) -> float:
 	var ab: CardAbility = card.attack_ability
 	if ab == null:
@@ -488,8 +465,7 @@ static func expected_stacks_per_hit(card: CardDefinition) -> float:
 	if chance <= 0:
 		return 0.0
 	var stacks: float = float(maxi(1, ab.stack_count))
-	var double_mult: float = 1.0 + float(card.proc_double_chance_for(ab)) / 100.0
-	return (float(chance) / 100.0) * stacks * double_mult
+	return (float(chance) / 100.0) * stacks
 
 ## Share of a hit of size `h` retained behind two stacked 50% resists. Defense reductions are
 ## per-step ROUNDED UP (DamagePipeline._reduce), so a hit never rounds to nothing: 100% at h=1,
@@ -508,10 +484,8 @@ static func survival_fraction(card: CardDefinition, element: int, is_melee: bool
 
 	# Full immunities and reversals pre-empt the chain (TCGMatchManager steps 7-8c).
 	if element == CoreEnums.ElementType.POISON:
-		if has_keyword(card, &"ROTBORN"):
+		if not undead and has_keyword(card, &"ROTBORN"):
 			return -1.0  # transmuted into healing
-		if undead:
-			return 0.0
 	if element == CoreEnums.ElementType.FIRE and has_keyword(card, &"FIRE_IMMUNE"):
 		return 0.0
 	if element == CoreEnums.ElementType.HEAL:
@@ -521,7 +495,7 @@ static func survival_fraction(card: CardDefinition, element: int, is_melee: bool
 		return 0.0  # heals or no-ops; never damage
 
 	var f: float = 1.0
-	if undead and element == CoreEnums.ElementType.PHYSICAL:
+	if undead and element in [CoreEnums.ElementType.POISON, CoreEnums.ElementType.SANGUINE]:
 		f *= 0.5
 	var resist: CardAbility = find_ability(card, &"RESIST")
 	# Element-matched: a RESIST naming MAGIC does nothing at all against a PHYSICAL hit. The wards

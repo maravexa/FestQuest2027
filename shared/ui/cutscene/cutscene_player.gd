@@ -182,7 +182,7 @@ func play(def: CutsceneDefinition) -> void:
 
 	if def.music != null:
 		_music.stream = def.music
-		_music.play()
+		AudioMgr.play_stream(_music)
 
 	_next_btn.visible = def.advance_mode == CutsceneDefinition.AdvanceMode.MANUAL
 	_skip_btn.visible = def.allow_skip

@@ -135,7 +135,7 @@ static func _has_nondamage_action(creature: TCGCardInstance, board_state: TCGBoa
 			and GraveyardResolver.can_recycle_from_graveyard(board_state, false):
 		return true
 	if creature.can_heal_in_any_stance():
-		for ally: TCGCardInstance in board_state.get_all_creatures(side):
+		for ally: TCGCardInstance in preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").friendly_heal_targets(creature, board_state):
 			if ally.is_alive() \
 					and Constants.resolve_heal_multiplier("heal", ally.get_effective_living_type()) > 0.0 \
 					and ally.current_hp < ally.max_hp:

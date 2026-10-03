@@ -90,7 +90,8 @@ func on_attack_resolved(attacker: TCGCardInstance, _target: TCGCardInstance, res
 		return
 	if bool(result.get("dodged", false)) or bool(result.get("immune", false)):
 		return
-	AudioMgr.play_element_sfx(int(attacker.get_active_element()), HIT_PITCH_VARIATION)
+	if not result.get("counterattack", false):
+		AudioMgr.play_element_sfx(int(attacker.get_active_element()), HIT_PITCH_VARIATION)
 	_play_shield_break(result)
 
 

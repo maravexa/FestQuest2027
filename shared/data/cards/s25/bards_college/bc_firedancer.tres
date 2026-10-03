@@ -10,10 +10,10 @@ script = ExtResource("1_gqw66")
 focal_point = Vector2(0.4394418, 0.58700746)
 zoom = 1.05
 
-[sub_resource type="Resource" id="Resource_oj1pg"]
+[sub_resource type="Resource" id="Resource_axqoq"]
 script = ExtResource("2_ability")
-ability_name = "Flaming Staff"
-damage_modifier = 4
+ability_name = "Flame Dance"
+damage_modifier = 3
 element = 0
 elemental_chance = 50
 
@@ -38,10 +38,9 @@ rarity = 1
 subclass = "Acrobat"
 faction = 3
 hp = 4
-attack = 1
 defense = 0
 keywords = Array[StringName]([&"DODGE", &"AUTO_BRACE"])
-attack_ability = SubResource("Resource_oj1pg")
+attack_ability = SubResource("Resource_axqoq")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"bc_firedancer"

@@ -184,7 +184,7 @@ func _wrap_slot_in_arc(slot: CardSlot) -> AspectRatioContainer:
 	# Height floor (DO NOT REMOVE): STRETCH_WIDTH_CONTROLS_HEIGHT does not contribute a
 	# width-driven minimum height, so without this the wrapper collapses to ~0 px on exported
 	# builds (the Linux x86_64 regression). _apply_slot_square_heights() raises it to the real
-	# square side once the board is laid out. See docs/ICONS_AND_MINIONS.md → "Board sizing invariant".
+	# square side once the board is laid out. See docs/games/icons-tcg/presentation-and-input.md → "Board sizing invariant".
 	arc.custom_minimum_size.y = CardSlot.MIN_SLOT_PX
 	arc.add_child(slot)
 	return arc
@@ -447,6 +447,8 @@ func refresh_full_board() -> void:
 	# Deck counts
 	_player_deck.update_count(board_state.player_deck.size())
 	_opp_deck.update_count(board_state.opponent_deck.size())
+	# Live local boards and recipient-filtered viewer boards use the same bottom-seat perspective.
+	_opp_deck.update_revealed_card(board_state.get_revealed_enemy_deck_top(true))
 
 	# Graveyards
 	_player_graveyard.update_display(board_state.player_graveyard)
@@ -1014,7 +1016,7 @@ func _on_board_resized() -> void:
 
 ## Dev-only safety net: after the board has a real size and the squaring pass has run, warn loudly
 ## if any creature slot still resolved below half the minimum square. Catches a re-introduced sizing
-## regression in QA/dev runs instead of letting it ship. See docs/ICONS_AND_MINIONS.md.
+## regression in QA/dev runs instead of letting it ship. See docs/games/icons-tcg/presentation-and-input.md.
 func _check_slot_collapse() -> void:
 	if not OS.is_debug_build() or size.x <= 0.0:
 		return
@@ -1035,7 +1037,7 @@ func _check_slot_collapse() -> void:
 ##
 ## Pinning creature slots is safe now that the card frame is layout-driven (CardSlot._frame_arc) and
 ## no longer reads custom_minimum_size.y — befc199's reason for removing the pin no longer applies.
-## See docs/ICONS_AND_MINIONS.md → "Board sizing invariant".
+## See docs/games/icons-tcg/presentation-and-input.md → "Board sizing invariant".
 ##
 ## Synchronous and idempotent — safe to call from the `resized` signal. Falls back to CardSlot.MIN_SLOT_PX
 ## while the board has no real size yet, so a premature call is a harmless (still non-collapsing) no-op.

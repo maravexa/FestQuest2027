@@ -42,7 +42,7 @@ static func estimated_aoe_damage(
 		return 0
 	if card_def.special_target_type != Constants.SpecialTarget.ALL_ENEMIES:
 		return 0
-	var profile: Dictionary = SpecialResolver.SPECIAL_PREVIEW.get(card_def.id, {})
+	var profile: Dictionary = SpecialResolver.effect_profile(card_def)
 	if profile.has("damage"):
 		return int(profile["damage"])
 	# Heals, buffs, and the stun/dispel family have no damage entry and deal none.

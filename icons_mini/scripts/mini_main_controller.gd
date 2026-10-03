@@ -247,6 +247,6 @@ func _on_mods_back() -> void:
 func _confirm_exit_game() -> void:
 	var dialog: StyledConfirmDialog = StyledConfirmDialog.new()
 	dialog.setup("Exit Icons Mini?", "Your progress is already saved.", "Exit", "Stay")
-	dialog.confirmed.connect(func() -> void: get_tree().quit())
+	dialog.confirmed.connect(func() -> void: AudioMgr.request_quit())
 	add_child(dialog)
 	dialog.popup()

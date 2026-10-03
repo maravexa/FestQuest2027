@@ -21,7 +21,7 @@ element = 6
 script = ExtResource("2_ability")
 ability_name = "Landstrider"
 keyword = &"DODGE"
-shield_modifier = 3
+shield_modifier = 4
 attack_type = 2
 element = 4
 keyword_value = 30
@@ -32,6 +32,7 @@ ability_name = "Antidote"
 description = "Immune to POISON DMG"
 keyword = &"ANTIDOTE"
 elemental_resistances = Array[int]([3])
+keyword_value = 50
 
 [resource]
 script = ExtResource("1_carddef")

@@ -1,0 +1,50 @@
+## Side-explicit validation shared by local and remote hand actions.
+## Returns a candidate without mutating state; the manager owns commit and event order.
+extends RefCounted
+
+static func _hand_card(board: TCGBoardState, side: bool, index: int,
+		points: int, classes: Array) -> TCGCardInstance:
+	if board == null:
+		return null
+	var hand: Array[TCGCardInstance] = board.get_hand(side)
+	if index < 0 or index >= hand.size():
+		return null
+	var card: TCGCardInstance = hand[index]
+	if card == null or card.definition == null or card.definition.card_class not in classes:
+		return null
+	return card if board.spawn_cost_for(card, side) <= points else null
+
+
+static func spawn(board: TCGBoardState, side: bool, index: int, points: int) -> Dictionary:
+	var card: TCGCardInstance = _hand_card(board, side, index, points,
+		[Constants.CardClass.ICON, Constants.CardClass.MINION])
+	if card == null:
+		return {}
+	return {"card": card, "row": Constants.BoardRow.BACK
+		if card.definition.card_class == Constants.CardClass.ICON else Constants.BoardRow.FRONT}
+
+
+static func equip(board: TCGBoardState, side: bool, index: int, points: int,
+		target: TCGCardInstance) -> TCGCardInstance:
+	var card: TCGCardInstance = _hand_card(board, side, index, points, [Constants.CardClass.GEAR])
+	if card == null or target == null:
+		return null
+	var position: Dictionary = board.find_card_position(target)
+	if position.is_empty() or not target.is_targetable_by(side):
+		return null
+	# Health Poison is the authored exception allowing gear on an opposing creature.
+	if bool(position["is_player"]) != side and not PotionEffect.is_offensive_poison(card.definition):
+		return null
+	return card
+
+
+static func special(board: TCGBoardState, side: bool, index: int, points: int,
+		target: TCGCardInstance, auxiliary: Variant) -> TCGCardInstance:
+	var card: TCGCardInstance = _hand_card(board, side, index, points, [Constants.CardClass.SPECIAL])
+	if card == null or (target != null and not target.is_targetable_by(side)):
+		return null
+	# Graveyard choices have no live targeting restriction; board auxiliary targets do.
+	var aux: TCGCardInstance = auxiliary if auxiliary is TCGCardInstance else null
+	if aux != null and not board.find_card_position(aux).is_empty() and not aux.is_targetable_by(side):
+		return null
+	return card

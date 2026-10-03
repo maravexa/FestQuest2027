@@ -1,13 +1,4 @@
-## TDPreviewController — owns the IconsTD hover/click info popup for the play field.
-##
-## TDField used to carry all of this inline: the TDPreviewPopup node, the hover/pinned target
-## bookkeeping, hit-testing a tower/creep under the cursor, and parking the popup beside it. That
-## is a self-contained concern (what the player is inspecting, not how the board is drawn), so it
-## lives here and TDField just forwards cursor + state to it.
-##
-## Hovering a tower/creep (when no Icon is armed) shows a transient popup; left-clicking one pins it
-## until the player clicks elsewhere. The pinned target wins when both are set. The controller never
-## captures input — the popup itself is mouse-IGNORE — so placement keeps flowing to the field.
+## Owns field inspection and bounds the non-interactive popup to the available play area.
 class_name TDPreviewController
 extends RefCounted
 
@@ -18,12 +9,18 @@ var _popup: TDPreviewPopup = null
 var _hover_target: Object = null
 var _pinned_target: Object = null
 var _popup_shown: Object = null
+var _special_key: String = ""
+var _placement_host: WeakRef = null
+var _placement_anchor: Vector2 = Vector2.ZERO
+var _placement_gap: float = 0.0
+var _reflow_pending: bool = false
 
 ## Creates the popup (hidden) and parents it under `host` (the TDField). Call once from _ready().
 func attach(host: Control) -> void:
 	_popup = TDPreviewPopup.new()
 	_popup.visible = false
 	host.add_child(_popup)
+	_popup.minimum_size_changed.connect(_queue_reflow)
 
 ## Pins `entity` (a TDTower / TDEnemy, or null to clear) so its popup stays up until the next click.
 func pin(entity: Object) -> void:
@@ -31,6 +28,7 @@ func pin(entity: Object) -> void:
 
 ## Drops both hover + pin (e.g. when an Icon is armed for placement, or the match ends).
 func clear() -> void:
+	_special_key = ""
 	_hover_target = null
 	_pinned_target = null
 
@@ -111,15 +109,52 @@ func _position(host: Control, engine: TDEngine, target: Object) -> void:
 		anchor = (target as TDTower).world_pos
 	elif target is TDEnemy:
 		anchor = (target as TDEnemy).world_pos
+	_place_bounded(host, anchor, engine.cell_size * 0.5 + 10.0)
+
+
+func show_special(host: Control, card: CardDefinition, info: Dictionary, preview: Dictionary, pos: Vector2) -> void:
+	if _popup == null:
+		return
+	var key: String = str([card.id, info, preview.get("valid"), preview.get("reason"),
+		preview.get("needs_destination"), preview.get("enemies", []).size(), preview.get("towers", []).size(), preview.get("base")])
+	if key != _special_key:
+		_popup.display_special(card, info, preview)
+		_special_key = key
+	_popup_shown = null
+	_popup.visible = true
+	_place_bounded(host, pos, 18.0)
+
+
+func _place_bounded(host: Control, anchor: Vector2, gap: float) -> void:
+	_placement_host = weakref(host)
+	_placement_anchor = anchor
+	_placement_gap = gap
 	var sz: Vector2 = _popup.get_combined_minimum_size()
-	var gap: float = engine.cell_size * 0.5 + 10.0
-	var top_margin: float = 8.0
-	var bottom_margin: float = host.size.y - 8.0
-	# Prefer the right of the target; flip left if it would run off the right edge.
+	var available: Vector2 = (host.size - Vector2(16, 16)).max(Vector2.ONE)
+	var fit: float = minf(1.0, minf(available.x / maxf(sz.x, 1), available.y / maxf(sz.y, 1)))
+	_popup.scale = Vector2.ONE * fit
+	var footprint: Vector2 = sz * fit
 	var px: float = anchor.x + gap
-	if px + sz.x > host.size.x - 8.0:
-		px = anchor.x - gap - sz.x
-	px = clampf(px, 8.0, maxf(8.0, host.size.x - sz.x - 8.0))
-	var py: float = clampf(anchor.y - sz.y * 0.5, top_margin, maxf(top_margin, bottom_margin - sz.y))
+	if px + footprint.x > host.size.x - 8.0:
+		px = anchor.x - gap - footprint.x
+	px = clampf(px, 8.0, maxf(8.0, host.size.x - footprint.x - 8.0))
+	var py: float = clampf(anchor.y - footprint.y * 0.5, 8.0, maxf(8.0, host.size.y - footprint.y - 8.0))
 	_popup.position = Vector2(px, py)
 	_popup.size = sz
+
+
+## Wrapped text settles after container layout; fit again when that changes the minimum.
+func _queue_reflow() -> void:
+	if _reflow_pending:
+		return
+	_reflow_pending = true
+	_reflow.call_deferred()
+
+
+func _reflow() -> void:
+	_reflow_pending = false
+	if _placement_host == null or not is_instance_valid(_popup):
+		return
+	var host := _placement_host.get_ref() as Control
+	if is_instance_valid(host) and _popup.visible:
+		_place_bounded(host, _placement_anchor, _placement_gap)

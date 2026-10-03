@@ -145,15 +145,17 @@ func _fill_grid() -> void:
 		if _apply_special_thumbnail(entry, btn):
 			continue
 		# Lazy thumbnail via the shared AssetEntry contract: `produce` is PURE (decode / pass-through, safe
-		# off-thread on a JobSystem worker); `texture_from_result` runs on the MAIN thread. Both closures
-		# capture only locals (entry / btn), so they stay safe if this picker is freed mid-load — the apply
-		# no-ops on the now-freed button.
+		# off-thread on a JobSystem worker); `texture_from_result` runs on the MAIN thread.
+		# Keep a weak button reference so switching/closing the embedded editor mid-load does not
+		# leave a freed Node captured in a queued thumbnail callback.
 		var produce: Callable = entry.thumbnail_produce()
+		var button_ref: WeakRef = weakref(btn)
 		var apply := func(result: Variant) -> void:
-			if is_instance_valid(btn):
+			var target: Button = button_ref.get_ref() as Button
+			if target != null:
 				var tex: Texture2D = entry.texture_from_result(result)
 				if tex != null:
-					btn.icon = tex
+					target.icon = tex
 		_loader.enqueue(produce, apply)
 	_highlight()
 

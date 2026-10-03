@@ -18,7 +18,8 @@ element = 0
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "StaffFire"
-description = "attacks deal FIRE"
+elemental_chance_bonus = 150
+description = "Attacks deal FIRE; +150% elemental chance."
 damage_modifier = 3
 element = 0
 stack_count = 1

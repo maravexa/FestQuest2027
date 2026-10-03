@@ -11,14 +11,15 @@ description = "Turn target UNDEAD"
 keyword = &"TURN_UNDEAD"
 damage_modifier = 2
 element = 7
+elemental_chance = 50
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Invisibility"
 keyword = &"DODGE"
-shield_modifier = 1
+shield_modifier = 2
 attack_type = 2
-keyword_value = 20
+keyword_value = 30
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")

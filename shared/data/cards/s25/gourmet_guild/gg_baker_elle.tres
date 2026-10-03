@@ -10,13 +10,15 @@ ability_name = "Frozen Candy"
 description = "DMG equals half current HP, 50% frost"
 keyword = &"ATTACK_EQUALS_HALF_HP"
 damage_modifier = 3
+attack_type = 2
 element = 2
-elemental_chance = 50
+elemental_chance = 150
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Comfort Food"
 shield_modifier = 3
+attack_type = 2
 element = 6
 
 [sub_resource type="Resource" id="CardAbility_3"]

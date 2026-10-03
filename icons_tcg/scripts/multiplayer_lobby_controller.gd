@@ -13,6 +13,8 @@
 class_name MultiplayerLobbyController
 extends PanelContainer
 
+const SAVED_DECK_PICKER_SCRIPT: GDScript = preload("res://icons_tcg/ui/saved_deck_picker_popup.gd")
+
 ## Leave the lobby (disconnect) and return to the browser.
 signal back_requested
 
@@ -25,6 +27,8 @@ var session: MultiplayerSession = null
 var _title: Label = null
 var _role_label: Label = null
 var _roster_box: VBoxContainer = null
+var _actions: VBoxContainer = null
+var _heading: Label = null
 var _status: Label = null
 var _ready_btn: Button = null
 var _start_btn: Button = null
@@ -32,14 +36,13 @@ var _tournament_btn: Button = null
 var _deck_btn: Button = null
 var _rules_btn: Button = null
 var _rules_dialog: TCGMatchSettingsDialog = null
-## Small caption under DECK SELECT naming the deck currently registered for this session.
-var _deck_caption: Label = null
 ## The DECK SELECT popup (built per open, freed on close). Null while closed.
 var _deck_popup: Control = null
 ## The saved deck this session is registered to play with. Seeded from the active deck (the same
 ## active-or-first fallback the browser used to build the handshake), then follows the popup picks.
 ## Lobby-scoped on purpose: picking here retargets THIS session, not DeckMgr's global active deck.
 var _selected_deck_name: StringName = &""
+var _picked_deck: DeckDefinition
 
 ## Esc-to-back confirmation, driven from _unhandled_input.
 
@@ -52,6 +55,8 @@ func _ready() -> void:
 	if current != null:
 		_selected_deck_name = current.deck_name
 	_build_ui()
+	resized.connect(_layout_controls)
+	_layout_controls.call_deferred()
 
 	if session != null:
 		session.lobby_changed.connect(_on_lobby_changed)
@@ -86,12 +91,23 @@ func _make_action_button(text: String) -> Button:
 	btn.clip_text = true
 	return btn
 
+func _layout_controls() -> void:
+	var compact: bool = size.y < 720
+	if _actions == null:
+		return
+	_actions.add_theme_constant_override("separation", 6 if compact else 12)
+	_heading.add_theme_font_size_override("font_size", UITouch.font_px(32 if compact else 56))
+	for button: Button in [_ready_btn, _start_btn, _tournament_btn, _rules_btn]:
+		button.custom_minimum_size.y = UITouch.button_height(40 if compact else ACTION_BUTTON_HEIGHT)
+		button.add_theme_font_size_override("font_size", UITouch.font_px(18 if compact else 24))
+
+
 func _build_ui() -> void:
 	var margin: MarginContainer = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 64)
+	margin.add_theme_constant_override("margin_left", 48)
 	# Clears the ProfileBar this screen now carries (ProfileBar.BAR_BOTTOM = 134).
 	margin.add_theme_constant_override("margin_top", TOP_BAR_CLEARANCE)
-	margin.add_theme_constant_override("margin_right", 64)
+	margin.add_theme_constant_override("margin_right", 48)
 	margin.add_theme_constant_override("margin_bottom", 40)
 	add_child(margin)
 
@@ -100,8 +116,9 @@ func _build_ui() -> void:
 	margin.add_child(column)
 
 	_title = Label.new()
-	MenuStyle.style_heading(_title, "LOBBY", 52)
+	MenuStyle.style_heading(_title, "LOBBY", 56)
 	column.add_child(_title)
+	_heading = _title
 
 	var body: HBoxContainer = HBoxContainer.new()
 	body.add_theme_constant_override("separation", 20)
@@ -111,6 +128,7 @@ func _build_ui() -> void:
 
 	# --- Left 20%: role, then the actions. LEAVE is the top bar's red ✕. ---
 	var actions: VBoxContainer = VBoxContainer.new()
+	_actions = actions
 	actions.add_theme_constant_override("separation", 12)
 	actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	actions.size_flags_stretch_ratio = ACTION_COLUMN_RATIO
@@ -146,26 +164,20 @@ func _build_ui() -> void:
 	_rules_btn.pressed.connect(_open_match_rules)
 	actions.add_child(_rules_btn)
 
-	# Pins DECK SELECT to the very bottom of the action column, visually separating the loadout
-	# control from the session verbs above it.
-	var action_spacer: Control = Control.new()
-	action_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	action_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var action_spacer := Control.new()
+	action_spacer.custom_minimum_size.y = 24
 	actions.add_child(action_spacer)
-
-	# Every peer gets it — not only the 1v1 seats. A tournament contestant sits in the lobby with
-	# the SPECTATOR role, yet the deck they registered is what the leader seats them with, so
-	# hiding the picker by role would strand exactly the players who most need it.
-	_deck_btn = _make_action_button("DECK SELECT")
+	var deck_aspect := AspectRatioContainer.new()
+	deck_aspect.ratio = 1.0
+	deck_aspect.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	deck_aspect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	deck_aspect.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	actions.add_child(deck_aspect)
+	_deck_btn = Button.new()
+	_deck_btn.clip_contents = true
+	_deck_btn.tooltip_text = "Choose session deck"
 	_deck_btn.pressed.connect(_open_deck_popup)
-	actions.add_child(_deck_btn)
-
-	_deck_caption = Label.new()
-	_deck_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_deck_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_deck_caption.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
-	_deck_caption.add_theme_font_size_override("font_size", UITouch.font_px(16))
-	actions.add_child(_deck_caption)
+	deck_aspect.add_child(_deck_btn)
 	_update_deck_caption()
 
 	# --- Right 80%: the roster and its status line. ---
@@ -290,6 +302,7 @@ func _open_match_rules() -> void:
 
 func _on_lobby_changed(roster: Array) -> void:
 	for child: Node in _roster_box.get_children():
+		_roster_box.remove_child(child)
 		child.queue_free()
 	for entry: Dictionary in roster:
 		_roster_box.add_child(_make_roster_row(entry))
@@ -298,37 +311,37 @@ func _on_lobby_changed(roster: Array) -> void:
 		_tournament_btn.disabled = roster.size() < 2
 
 func _make_roster_row(entry: Dictionary) -> Control:
-	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-
-	var name_label: Label = Label.new()
+	var row := VBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	var summary := HBoxContainer.new()
+	summary.add_theme_constant_override("separation", 12)
+	row.add_child(summary)
+	var name_label := Label.new()
 	var suffix: String = "  (you)" if bool(entry.get("is_local", false)) else ""
 	name_label.text = String(entry.get("name", "Player")) + suffix
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name_label.add_theme_font_size_override("font_size", UITouch.font_px(22))
-	name_label.add_theme_color_override("font_color", Color.WHITE)
-	row.add_child(name_label)
-
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UITextStandard.attach(name_label, UITextStandard.Role.SUBTITLE, {"context": &"tcg_menu"})
+	summary.add_child(name_label)
 	var role_int: int = int(entry.get("role", MultiplayerSession.Role.SPECTATOR))
-	var role_label: Label = Label.new()
+	var role_label := Label.new()
 	role_label.text = MultiplayerSession.role_label(role_int)
-	role_label.custom_minimum_size = Vector2(140, 0)
-	role_label.add_theme_font_size_override("font_size", UITouch.font_px(20))
-	role_label.add_theme_color_override("font_color", _role_color(role_int))
-	row.add_child(role_label)
-
-	var ready_label: Label = Label.new()
-	# The host has no ready state; spectators don't gate the start either.
-	if role_int == MultiplayerSession.Role.HOST:
-		ready_label.text = "—"
-	else:
-		ready_label.text = "Ready" if bool(entry.get("ready", false)) else "Not Ready"
-	ready_label.custom_minimum_size = Vector2(120, 0)
-	ready_label.add_theme_font_size_override("font_size", UITouch.font_px(20))
-	ready_label.add_theme_color_override("font_color",
-		Color(0.4, 0.85, 0.4) if bool(entry.get("ready", false)) else Color(0.7, 0.7, 0.75))
-	row.add_child(ready_label)
-
+	UITextStandard.attach(role_label, UITextStandard.Role.BODY, {"context": &"tcg_menu", "color": _role_color(role_int)})
+	summary.add_child(role_label)
+	var ready_label := Label.new()
+	ready_label.text = "—" if role_int == MultiplayerSession.Role.HOST else ("Ready" if bool(entry.get("ready", false)) else "Not Ready")
+	UITextStandard.attach(ready_label, UITextStandard.Role.BODY, {"context": &"tcg_menu", "color": Color(0.4, 0.85, 0.4) if bool(entry.get("ready", false)) else UITextStandard.COLOR_MUTED})
+	summary.add_child(ready_label)
+	var version_label := Label.new()
+	version_label.name = "BuildIdentity"
+	var build: String = str(entry.get("build_version", ""))
+	version_label.text = "Build: %s · %s" % [MultiplayerSession.build_label(build), MultiplayerSession.BuildIdentity.label(entry)]
+	version_label.tooltip_text = "Game version, operating system and binary architecture"
+	version_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	version_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UITextStandard.attach(version_label, UITextStandard.Role.CAPTION, {"context": &"tcg_menu", "color": Color.WHITE if build == Constants.BUILD_VERSION else Color(1.0, 0.65, 0.25)})
+	row.add_child(version_label)
+	row.add_child(HSeparator.new())
 	return row
 
 func _role_color(role_int: int) -> Color:
@@ -344,147 +357,35 @@ func _role_color(role_int: int) -> Color:
 # DECK SELECT — pick which saved deck this session plays with
 # ---------------------------------------------------------------------------
 
-## Width of the popup panel; rows and the message label size themselves against it.
-const DECK_POPUP_WIDTH: float = 460.0
-## The deck list scrolls once it outgrows this height (a collection can hold many saved decks).
-const DECK_POPUP_LIST_MAX_HEIGHT: float = 400.0
-## One deck row's height; also the basis for sizing the scroll area to its content below the cap.
-const DECK_ROW_HEIGHT: int = 48
-
 ## The deck this session is currently registered with: the popup pick if one was made, else the
 ## same active-or-first fallback the browser derived the handshake payload from.
 func _session_deck() -> DeckDefinition:
-	if _selected_deck_name != &"":
-		var picked: DeckDefinition = DeckMgr.get_deck(_selected_deck_name)
-		if picked != null:
-			return picked
-	var deck: DeckDefinition = DeckMgr.get_active_deck()
-	if deck != null:
-		return deck
-	var all_decks: Array[DeckDefinition] = DeckMgr.get_all_decks()
-	return all_decks[0] if not all_decks.is_empty() else null
+	if _picked_deck != null:
+		return _picked_deck
+	var decks: Array[DeckDefinition] = SavedDeckPickerPopup.available_decks()
+	decks.append_array(SavedDeckPickerPopup.available_decks(true))
+	if session != null:
+		var ids: Array = session.local_deck_ids()
+		for deck: DeckDefinition in decks:
+			if MultiplayerSession.deck_ids_of(deck) == ids:
+				_picked_deck = deck
+				return deck
+	var active: DeckDefinition = DeckMgr.get_active_deck()
+	return active if active in decks else (decks[0] if not decks.is_empty() else null)
 
 func _update_deck_caption() -> void:
-	if _deck_caption == null:
-		return
-	var deck: DeckDefinition = _session_deck()
-	if deck != null:
-		_deck_caption.text = "Deck: %s" % String(deck.deck_name)
-	else:
-		_deck_caption.text = "Deck: —"
+	if _deck_btn != null:
+		preload("res://icons_tcg/ui/multiplayer_deck_portrait.gd").populate(_deck_btn, _session_deck())
 
-## Builds and shows the small framed picker: the StyledConfirmDialog chrome (dim catcher +
-## gold-bordered centred panel) around a scrollable list of the profile's saved decks. Unlike the
-## confirm dialogs the backdrop click CLOSES it — nothing here is destructive.
 func _open_deck_popup() -> void:
 	_close_deck_popup()
-	_deck_popup = Control.new()
-	_deck_popup.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_deck_popup.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_deck_popup = SAVED_DECK_PICKER_SCRIPT.new()
+	var active: DeckDefinition = _session_deck()
+	if active != null:
+		_deck_popup.current_key = SavedDeckPickerPopup.deck_key(active, active.card_ids.size() > 40)
+	_deck_popup.deck_picked.connect(_pick_deck)
+	_deck_popup.dismissed.connect(_close_deck_popup)
 	add_child(_deck_popup)
-
-	var catcher: ColorRect = ColorRect.new()
-	catcher.color = Color(0, 0, 0, 0.55)
-	catcher.set_anchors_preset(Control.PRESET_FULL_RECT)
-	catcher.mouse_filter = Control.MOUSE_FILTER_STOP
-	catcher.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.pressed:
-			_close_deck_popup()
-	)
-	_deck_popup.add_child(catcher)
-
-	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_deck_popup.add_child(center)
-
-	var panel: PanelContainer = PanelContainer.new()
-	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.custom_minimum_size = Vector2(DECK_POPUP_WIDTH, 0)
-	MenuStyle.apply_popup_panel(panel)
-	center.add_child(panel)
-
-	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 14)
-	panel.add_child(vbox)
-
-	var title: Label = Label.new()
-	title.text = "DECK SELECT"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 22)
-	title.add_theme_color_override("font_color", MenuStyle.POPUP_BORDER_GOLD)
-	vbox.add_child(title)
-
-	var subtitle: Label = Label.new()
-	subtitle.text = "Pick the saved deck you'll play this match with."
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	subtitle.custom_minimum_size = Vector2(DECK_POPUP_WIDTH - 40.0, 0)
-	subtitle.add_theme_font_size_override("font_size", UITouch.font_px(16))
-	subtitle.add_theme_color_override("font_color", Color(0.9, 0.9, 0.92))
-	vbox.add_child(subtitle)
-
-	var decks: Array[DeckDefinition] = DeckMgr.get_all_decks()
-	if decks.is_empty():
-		var empty_label: Label = Label.new()
-		empty_label.text = "No saved decks — build one in the Deck Builder first."
-		empty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		empty_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		empty_label.custom_minimum_size = Vector2(DECK_POPUP_WIDTH - 40.0, 0)
-		empty_label.add_theme_font_size_override("font_size", UITouch.font_px(16))
-		empty_label.add_theme_color_override("font_color", Color(0.8, 0.78, 0.5))
-		vbox.add_child(empty_label)
-	else:
-		var scroll: ScrollContainer = ScrollContainer.new()
-		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-		# Sized to the rows it holds, capped so a big collection scrolls instead of towering.
-		var sep: int = 8
-		var content_height: float = float(decks.size() * (DECK_ROW_HEIGHT + sep) - sep)
-		scroll.custom_minimum_size = Vector2(0, minf(content_height, DECK_POPUP_LIST_MAX_HEIGHT))
-		vbox.add_child(scroll)
-
-		var list: VBoxContainer = VBoxContainer.new()
-		list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		list.add_theme_constant_override("separation", sep)
-		scroll.add_child(list)
-
-		var current: DeckDefinition = _session_deck()
-		var focus_row: Button = null
-		for deck: DeckDefinition in decks:
-			var row: Button = _make_deck_row(deck, current != null and deck.deck_name == current.deck_name)
-			list.add_child(row)
-			if focus_row == null or (current != null and deck.deck_name == current.deck_name):
-				focus_row = row
-		if focus_row != null:
-			focus_row.grab_focus.call_deferred()
-
-	var close_btn: Button = Button.new()
-	MenuStyle.style_menu_button(close_btn, 18, 160, 44)
-	close_btn.text = "Close"
-	close_btn.pressed.connect(_close_deck_popup)
-	var btn_row: HBoxContainer = HBoxContainer.new()
-	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	btn_row.add_child(close_btn)
-	vbox.add_child(btn_row)
-
-## One pressable deck row: name, representative guild, and card count, with the current session
-## deck marked. Pressing it registers the deck with the session and closes the popup.
-func _make_deck_row(deck: DeckDefinition, is_current: bool) -> Button:
-	var row: Button = Button.new()
-	var guild_name: String = String(Constants.GUILD_DISPLAY_NAMES.get(
-		MultiplayerSession.deck_guild_of(deck), ""))
-	var text: String = "%s   ·   %s   ·   %d cards" % [String(deck.deck_name), guild_name, deck.card_ids.size()]
-	if is_current:
-		text = "✓  " + text
-	MenuStyle.style_menu_button(row, 18, 0, DECK_ROW_HEIGHT)
-	row.text = text
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.clip_text = true
-	if is_current:
-		row.add_theme_color_override("font_color", MenuStyle.POPUP_BORDER_GOLD)
-	row.pressed.connect(func() -> void: _pick_deck(deck))
-	return row
 
 ## Registers `deck` as this session's deck: the session updates its handshake payload (and, for a
 ## client, relays the change so the host's authoritative roster entry follows). Lobby-scoped —
@@ -493,6 +394,7 @@ func _pick_deck(deck: DeckDefinition) -> void:
 	if deck == null or session == null:
 		return
 	_selected_deck_name = deck.deck_name
+	_picked_deck = deck
 	session.set_local_deck(MultiplayerSession.deck_ids_of(deck), MultiplayerSession.deck_guild_of(deck))
 	_update_deck_caption()
 	_close_deck_popup()

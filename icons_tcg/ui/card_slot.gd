@@ -45,7 +45,7 @@ const LANDSCAPE_RATIO := 7.0 / 5.0  # DEFENSE stance (wide)
 # repeatedly on Linux x86_64: empty slots become un-droppable, occupied ones go tiny/squished.
 # This floor guarantees a usable square even before the first squaring pass runs; the proper
 # per-layout square height is then pinned by GameBoardController._apply_slot_square_heights().
-# See docs/ICONS_AND_MINIONS.md → "Board sizing invariant".
+# See docs/games/icons-tcg/presentation-and-input.md → "Board sizing invariant".
 const MIN_SLOT_PX: float = 48.0
 
 # Card-frame width (px) the hard-coded font / icon sizes below were authored against. When a board
@@ -868,6 +868,7 @@ func _build_simple_stats_row() -> void:
 	# stacked in the order they are actually consumed.
 	_simple_shd_bar = StatSegmentBar.new()
 	_simple_shd_bar.fill_color = Constants.STAT_COLORS.shd
+	_simple_shd_bar.blocked_color = Constants.ELEMENT_COLORS[Constants.ElementType.STORM]
 	_simple_shd_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_simple_shd_bar.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	bars.add_child(_simple_shd_bar)
@@ -939,8 +940,8 @@ func _update_simple_stats(card_instance: TCGCardInstance) -> void:
 	_set_stat_label(_simple_d_label, card_instance.get_effective_attack(), 0, Constants.STAT_COLORS.dmg)
 	_set_stat_label(_simple_t_label, StatDisplay.speed_display_value(
 		card_instance.definition.card_class, card_instance.get_display_speed()), 0, Constants.STAT_COLORS.spd)
-	var hp_max: int = card_instance.get_effective_max_hp()
-	var shd_max: int = card_instance.get_effective_shield()
+	var hp_max: int = card_instance.get_effective_max_hp() + card_instance.overheal
+	var shd_max: int = card_instance.get_effective_shield() + card_instance.overshield
 	var span: int = maxi(
 		StatSegmentBar.segment_count(card_instance.current_hp, hp_max),
 		StatSegmentBar.segment_count(card_instance.current_shield, shd_max))
@@ -948,13 +949,14 @@ func _update_simple_stats(card_instance: TCGCardInstance) -> void:
 		_simple_hp_bar.px_scale = _content_scale
 		_simple_hp_bar.set_scale_total(span)
 		_simple_hp_bar.set_values(card_instance.current_hp, hp_max,
-			card_instance.projected_upkeep_heal)
+			card_instance.projected_upkeep_heal, card_instance.get_sanguine_blocked_hp())
 		_simple_hp_bar.set_preview(_preview_hp_loss)
 	if _simple_shd_bar != null:
 		_simple_shd_bar.px_scale = _content_scale
 		_simple_shd_bar.set_scale_total(span)
 		_simple_shd_bar.set_values(card_instance.current_shield, shd_max,
-		card_instance.projected_upkeep_shield - card_instance.current_shield)
+			card_instance.projected_upkeep_shield - card_instance.current_shield,
+			maxi(0, shd_max - card_instance.projected_shield()))
 		_simple_shd_bar.set_preview(_preview_shield_loss)
 
 

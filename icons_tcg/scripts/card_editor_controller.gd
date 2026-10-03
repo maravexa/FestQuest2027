@@ -13,6 +13,8 @@
 class_name CardEditorController
 extends PanelContainer
 
+const CardSaveWorkflow = preload("res://icons_tcg/scripts/editor/card_save_workflow.gd")
+
 signal back_requested
 ## Requests navigation to another EditorNavBar view; bubbled up to the host ProfileBar, which
 ## frees this editor and loads the target screen.
@@ -702,6 +704,7 @@ func _setup_editor_panel(parent: HBoxContainer) -> void:
 	_edit_host.clip_contents = true
 	# Re-fit every registered form font whenever the container's width changes (responsive text).
 	_edit_host.resized.connect(_apply_responsive_fonts)
+	get_window().size_changed.connect(_apply_responsive_fonts)
 	_editor_panel.add_child(_edit_host)
 
 	# panel_only: the controls column is hidden, so its actions need a home here or they are gone.
@@ -1432,6 +1435,18 @@ func _rebuild_preview_instance() -> void:
 
 func _refresh_all_previews() -> void:
 	_rebuild_preview_instance()
+	for data: Dictionary in [_atk_data, _def_data, _passive_data]:
+		if not data.has("use_proc_standard"):
+			continue
+		var governed: bool = not _is_single_ability_class() and Constants.element_proc_is_standardized(data.element.get_selected_id(), _selected_ability_keyword(data))
+		data.use_proc_standard.visible = governed
+		data.ele_chance.editable = not (governed and data.use_proc_standard.button_pressed)
+		if governed:
+			var standard: int = Constants.element_proc_chance_pct(_preview_definition.card_class, _preview_definition.rarity)
+			data.use_proc_standard.text = "Use class standard (%d%%)" % standard
+			if data.use_proc_standard.button_pressed:
+				data.ele_chance.set_value_no_signal(standard)
+		data.elemental_chance_bonus_row.visible = _preview_definition.card_class in [Constants.CardClass.GEAR, Constants.CardClass.SPECIAL]
 
 	if _selected_art_texture:
 		CardDatabase._texture_cache[_preview_definition.id] = _selected_art_texture
@@ -1453,6 +1468,10 @@ func _refresh_all_previews() -> void:
 
 	# A host that suppressed the centre preview (panel_only) renders the card itself.
 	preview_card_changed.emit(_preview_definition)
+
+func _selected_ability_keyword(data: Dictionary) -> StringName:
+	var idx: int = data.keyword.get_selected_id()
+	return Constants.ALL_KEYWORDS[idx - 1] if idx > 0 else &""
 
 func _update_detail_preview() -> void:
 	if _card_preview == null:
@@ -1534,7 +1553,7 @@ func _make_scroll_mode() -> VBoxContainer:
 
 ## The card-name row for the IDENTITY panel (the name field used to live in the old top strip). Edits
 ## flow straight into the live preview, like every other identity field.
-func _build_name_row() -> HBoxContainer:
+func _build_name_row() -> BoxContainer:
 	_name_input = LineEdit.new()
 	_name_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name_input.placeholder_text = "Card name"
@@ -1636,7 +1655,8 @@ func _build_identity_section() -> VBoxContainer:
 
 	# Two columns to use the space to the right of a single column: Guild / Type / Rarity / Living on
 	# the left, Season / Subclass / Tag on the right.
-	var cols := HBoxContainer.new()
+	var cols := BoxContainer.new()
+	cols.resized.connect(func() -> void: cols.vertical = cols.size.x < 660.0)
 	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cols.add_theme_constant_override("separation", 16)
 	section.add_child(cols)
@@ -1897,6 +1917,8 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.element = ThemedDropdown.new()
 	for element: int in Constants.ElementType.values():
 		data.element.add_item(Constants.ElementType.keys()[element], element)
+		data.element.set_item_text_color(data.element.item_count - 1,
+			ColorUtil.readable_on_dark(Constants.ELEMENT_COLORS.get(element, Color.WHITE)))
 	_field(data.element)
 	data.element.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
 	data.element_row = _make_labeled_row("Element:", data.element)
@@ -1906,7 +1928,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	# Elemental chance — sits directly below the element line.
 	data.ele_chance = SpinBox.new()
 	data.ele_chance.min_value = 0
-	data.ele_chance.max_value = 100
+	data.ele_chance.max_value = 1000
 	data.ele_chance.suffix = "%"
 	data.ele_chance.custom_minimum_size.x = 78
 	_field(data.ele_chance)
@@ -1937,13 +1959,15 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.dmg_mod = _make_small_spin("DMG", Constants.STAT_COLORS.dmg, -5, 10, 2 if is_attack else 0)
 	data.shd_mod = _make_small_spin("SHD", Constants.STAT_COLORS.shd, -5, 10, 0 if is_attack else 1)
 	data.spd_mod = _make_small_spin("SPD", Constants.STAT_COLORS.spd, -3, 3, 0)
+	data.hp_mod = _make_small_spin("HP", Constants.STAT_COLORS.hp, -20, 20, 0)
 
 	mod_row.add_child(data.dmg_mod.container)
 	mod_row.add_child(data.shd_mod.container)
 	mod_row.add_child(data.spd_mod.container)
+	mod_row.add_child(data.hp_mod.container)
 	section.add_child(mod_row)
 
-	for spin_data: Dictionary in [data.dmg_mod, data.shd_mod, data.spd_mod]:
+	for spin_data: Dictionary in [data.dmg_mod, data.shd_mod, data.spd_mod, data.hp_mod]:
 		spin_data.spin.value_changed.connect(func(_val: float): _apply_ability(is_attack, data); _refresh_all_previews())
 
 	# Keyword
@@ -1966,7 +1990,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.kw_value_label = data.kw_value_row.get_child(0) as Label
 	data.kw_value_row.visible = false
 	section.add_child(data.kw_value_row)
-	_add_pip_melee_controls(section, data, func(): _apply_ability(is_attack, data); _refresh_all_previews())
+	_add_element_proc_controls(section, data, func(): _apply_ability(is_attack, data); _refresh_all_previews())
 
 	# Elemental resistances — one CheckBox per ElementType, each labelled in its element's color.
 	# A field name like any other, so it matches the labelled rows above it. Full width rather than the
@@ -2076,7 +2100,11 @@ func _apply_ability(is_attack: bool, data: Dictionary) -> void:
 	ability.damage_modifier = int(data.dmg_mod.spin.value)
 	ability.shield_modifier = int(data.shd_mod.spin.value)
 	ability.speed_modifier = int(data.spd_mod.spin.value)
+	ability.health_modifier = int(data.hp_mod.spin.value)
 	ability.elemental_chance = int(data.ele_chance.value)
+	ability.use_proc_standard = data.use_proc_standard.button_pressed
+	ability.elemental_chance_bonus = int(data.elemental_chance_bonus.value)
+	ability.elemental_stack_immunity = data.elemental_stack_immunity.button_pressed
 	ability.stack_count = maxi(1, int(data.stack_count.value)) if data.has("stack_count") else 1
 	var kw_idx: int = data.keyword.get_selected_id()
 	ability.keyword = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
@@ -2124,6 +2152,8 @@ func _build_passive_ability_section() -> VBoxContainer:
 	_passive_data.element = ThemedDropdown.new()
 	for element: int in Constants.ElementType.values():
 		_passive_data.element.add_item(Constants.ElementType.keys()[element], element)
+		_passive_data.element.set_item_text_color(_passive_data.element.item_count - 1,
+			ColorUtil.readable_on_dark(Constants.ELEMENT_COLORS.get(element, Color.WHITE)))
 	_field(_passive_data.element)
 	_passive_data.element.item_selected.connect(func(_idx: int): _apply_passive_ability(); _refresh_all_previews())
 	_passive_data.element_row = _make_labeled_row("Element:", _passive_data.element)
@@ -2133,7 +2163,7 @@ func _build_passive_ability_section() -> VBoxContainer:
 	# Elemental chance — sits directly below the element line.
 	_passive_data.ele_chance = SpinBox.new()
 	_passive_data.ele_chance.min_value = 0
-	_passive_data.ele_chance.max_value = 100
+	_passive_data.ele_chance.max_value = 1000
 	_passive_data.ele_chance.suffix = "%"
 	_passive_data.ele_chance.custom_minimum_size.x = 78
 	_field(_passive_data.ele_chance)
@@ -2162,11 +2192,13 @@ func _build_passive_ability_section() -> VBoxContainer:
 	_passive_data.dmg_mod = _make_small_spin("DMG", Constants.STAT_COLORS.dmg, -5, 10, 0)
 	_passive_data.shd_mod = _make_small_spin("SHD", Constants.STAT_COLORS.shd, -5, 10, 0)
 	_passive_data.spd_mod = _make_small_spin("SPD", Constants.STAT_COLORS.spd, -3, 3, 0)
+	_passive_data.hp_mod = _make_small_spin("HP", Constants.STAT_COLORS.hp, -20, 20, 0)
 	mod_row.add_child(_passive_data.dmg_mod.container)
 	mod_row.add_child(_passive_data.shd_mod.container)
 	mod_row.add_child(_passive_data.spd_mod.container)
+	mod_row.add_child(_passive_data.hp_mod.container)
 	section.add_child(mod_row)
-	for spin_data: Dictionary in [_passive_data.dmg_mod, _passive_data.shd_mod, _passive_data.spd_mod]:
+	for spin_data: Dictionary in [_passive_data.dmg_mod, _passive_data.shd_mod, _passive_data.spd_mod, _passive_data.hp_mod]:
 		spin_data.spin.value_changed.connect(func(_v: float): _apply_passive_ability(); _refresh_all_previews())
 
 	# Keyword
@@ -2189,7 +2221,7 @@ func _build_passive_ability_section() -> VBoxContainer:
 	_passive_data.kw_value_label = _passive_data.kw_value_row.get_child(0) as Label
 	_passive_data.kw_value_row.visible = false
 	section.add_child(_passive_data.kw_value_row)
-	_add_pip_melee_controls(section, _passive_data, func(): _apply_passive_ability(); _refresh_all_previews())
+	_add_element_proc_controls(section, _passive_data, func(): _apply_passive_ability(); _refresh_all_previews())
 
 	# Elemental resistances — each CheckBox labelled in its element's color.
 	# A field name like any other, so it matches the labelled rows above it. Full width rather than the
@@ -2232,7 +2264,11 @@ func _apply_passive_ability() -> void:
 	ability.damage_modifier = int(_passive_data.dmg_mod.spin.value)
 	ability.shield_modifier = int(_passive_data.shd_mod.spin.value)
 	ability.speed_modifier = int(_passive_data.spd_mod.spin.value)
+	ability.health_modifier = int(_passive_data.hp_mod.spin.value)
 	ability.elemental_chance = int(_passive_data.ele_chance.value)
+	ability.use_proc_standard = _passive_data.use_proc_standard.button_pressed
+	ability.elemental_chance_bonus = int(_passive_data.elemental_chance_bonus.value)
+	ability.elemental_stack_immunity = _passive_data.elemental_stack_immunity.button_pressed
 	ability.stack_count = maxi(1, int(_passive_data.stack_count.value)) if _passive_data.has("stack_count") else 1
 	var kw_idx: int = _passive_data.keyword.get_selected_id()
 	ability.keyword = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
@@ -2309,10 +2345,8 @@ func _reset_keyword_param_to_default(data: Dictionary) -> void:
 	var kw: StringName = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
 	(data["kw_value"] as SpinBox).value = Constants.keyword_default(kw)
 
-## Adds the PIP_MELEE-specific pip-count authoring field. Element already belongs to every ability;
-## selecting this keyword relabels that existing field and reveals this row, avoiding a second source
-## of truth for the returned element.
-func _add_pip_melee_controls(section: VBoxContainer, data: Dictionary, on_change: Callable) -> void:
+## Elemental proc authoring applies to every ability, independently of its keyword.
+func _add_element_proc_controls(section: VBoxContainer, data: Dictionary, on_change: Callable) -> void:
 	data.stack_count = SpinBox.new()
 	data.stack_count.min_value = 1
 	data.stack_count.max_value = 10
@@ -2321,8 +2355,26 @@ func _add_pip_melee_controls(section: VBoxContainer, data: Dictionary, on_change
 	_field(data.stack_count)
 	data.stack_count.value_changed.connect(func(_v: float): on_change.call())
 	data.stack_count_row = _make_labeled_row("Pip count:", data.stack_count)
-	data.stack_count_row.visible = false
 	section.add_child(data.stack_count_row)
+	data.use_proc_standard = CheckBox.new()
+	data.use_proc_standard.text = "Use class standard (Minion 50/100%, Icon 150%)"
+	data.use_proc_standard.button_pressed = true
+	data.use_proc_standard.toggled.connect(func(_enabled: bool): on_change.call())
+	section.add_child(data.use_proc_standard)
+	data.ele_chance.tooltip_text = "Each 100% guarantees one application; the remainder rolls one extra. Disable the class standard to override a creature's chance. Gear always uses its authored chance."
+	data.elemental_chance_bonus = SpinBox.new()
+	data.elemental_chance_bonus.min_value = 0
+	data.elemental_chance_bonus.max_value = 1000
+	data.elemental_chance_bonus.suffix = "%"
+	_field(data.elemental_chance_bonus)
+	data.elemental_chance_bonus.value_changed.connect(func(_v: float): on_change.call())
+	data.elemental_chance_bonus_row = _make_labeled_row("Ele chance bonus:", data.elemental_chance_bonus)
+	section.add_child(data.elemental_chance_bonus_row)
+	data.elemental_stack_immunity = CheckBox.new()
+	data.elemental_stack_immunity.text = "Immune to elemental stacks"
+	data.elemental_stack_immunity.tooltip_text = "Blocks new stacks from all elements and sources. Does not prevent direct damage or clear existing stacks."
+	data.elemental_stack_immunity.toggled.connect(func(_enabled: bool): on_change.call())
+	section.add_child(data.elemental_stack_immunity)
 
 ## Shows / hides an ability section's keyword-parameter row based on whether the selected keyword takes
 ## a value, and updates both its label and unit. `data` is an ability-section dictionary.
@@ -2339,7 +2391,7 @@ func _update_keyword_param_row(data: Dictionary) -> void:
 		(data["kw_value"] as SpinBox).suffix = "%" if Constants.keyword_param(kw) == &"pct" else ""
 	var pip_melee: bool = kw == &"PIP_MELEE"
 	if data.has("stack_count_row") and data["stack_count_row"] != null:
-		(data["stack_count_row"] as Control).visible = pip_melee
+		(data["stack_count_row"] as Control).visible = true
 	if data.has("element_label") and data["element_label"] != null:
 		(data["element_label"] as Label).text = "Pip Element:" if pip_melee else "Element:"
 
@@ -2507,27 +2559,22 @@ func _configure_option_field(ob: OptionButton) -> void:
 	ob.custom_minimum_size.x = 0
 	# The form dropdowns are ThemedDropdowns: bind them to the Icons TCG menu theme, but let the card
 	# editor's own responsive font system (_reg_font / _apply_responsive_fonts) own the FACE font size.
-	# list_scale = 2 makes the popup LINES twice as tall with twice-as-large text + thumbnails.
+	# Face and popup rows share the same font metrics.
 	if ob is ThemedDropdown:
 		var td := ob as ThemedDropdown
 		td.manage_font_size = false
 		td.theme_context = &"tcg_menu"
-		td.list_scale = 2.0
+		td.list_scale = 1.0
 		if not _form_dropdowns.has(td):
 			_form_dropdowns.append(td)
-		# Park the golden region highlight while this dropdown's popup is open, so the popup (which can
-		# otherwise sit under the top_level highlight) always draws on top. has_signal guards keep this
-		# from hard-failing if a signal name ever changes.
-		var pop: PopupMenu = ob.get_popup()
-		if pop != null:
-			if pop.has_signal("about_to_popup") and not pop.about_to_popup.is_connected(_push_highlight_suppress):
-				pop.about_to_popup.connect(_push_highlight_suppress)
-			if pop.has_signal("popup_hide") and not pop.popup_hide.is_connected(_pop_highlight_suppress):
-				pop.popup_hide.connect(_pop_highlight_suppress)
+		# Custom popup lifecycle also suppresses the editor's selection highlight.
+		if not td.popup_opened.is_connected(_push_highlight_suppress):
+			td.popup_opened.connect(_push_highlight_suppress)
+		if not td.popup_closed.is_connected(_pop_highlight_suppress):
+			td.popup_closed.connect(_pop_highlight_suppress)
 
 ## Re-scales every registered control's font to the live edit container's current width, so all form
-## text stays proportional as the window resizes. Guarded on the scale so the relayout it triggers
-## (taller text → resized) settles instead of looping.
+## text stays proportional as the window resizes and respects the shared physical text floor.
 func _apply_responsive_fonts() -> void:
 	if _edit_host == null:
 		return
@@ -2536,7 +2583,7 @@ func _apply_responsive_fonts() -> void:
 	# size, so they have to be re-derived here or the faces keep the previous size's metrics and end up
 	# at different heights from each other. Both re-derivations below are deterministic from the font,
 	# so once the size settles they produce identical metrics, no further resize, and the chain stops —
-	# the same way the scale guard above lets the taller-text relayout settle.
+	# repeated applications therefore settle on the same geometry.
 	for dropdown: ThemedDropdown in _form_dropdowns:
 		if is_instance_valid(dropdown) and dropdown.is_inside_tree():
 			dropdown.refresh_face_metrics()
@@ -2561,8 +2608,7 @@ func _apply_element_text_style(node: Control, element: int) -> void:
 	node.add_theme_color_override("font_outline_color", Color.WHITE)
 
 ## Re-paints the color-coded dropdowns to their value's signature color: guild → primary faction
-## fill, rarity → rarity color, each stance/passive element → its element color (with a white outline so
-## dark element colours stay legible). Called from _refresh_all_previews so it tracks both live edits
+## fill, rarity → rarity color, each stance/passive element → its legibility-lifted element color. Called from _refresh_all_previews so it tracks both live edits
 ## and programmatic loads.
 func _refresh_dynamic_colors() -> void:
 	# Guild / rarity faces use the same legibility-lifted colour as their custom-popup rows, so the face
@@ -2576,7 +2622,7 @@ func _refresh_dynamic_colors() -> void:
 	for d: Dictionary in [_atk_data, _def_data, _passive_data]:
 		if d.has("element") and d["element"] != null:
 			var ob: OptionButton = d["element"]
-			_apply_element_text_style(ob, ob.get_selected_id())
+			(ob as ThemedDropdown).refresh_face_metrics()
 
 ## A field name, at the one label size. `min_width` is the labelled-row column by default; the stat and
 ## modifier spinners pass 0 because their label sits tight against the value rather than in a column.
@@ -2585,25 +2631,30 @@ func _field_label(text: String, color: Color = FIELD_LABEL_COLOR, min_width: flo
 	label.text = text
 	label.add_theme_color_override("font_color", color)
 	label.custom_minimum_size.x = min_width
-	# Wrap ONLY inside a real name column. A wrapping Label reports a near-zero horizontal minimum, so
-	# the tight labels (min_width 0 — the stat and modifier spinners, whose name sits against the value
-	# inside a FlowContainer) collapsed to roughly one word per line and dragged their whole row several
-	# times taller: the "quadruple tall, illegible" stat modifiers. With no column to wrap into they
-	# size to their text instead, which is what a tight label wants anyway.
-	if min_width > 0.0:
-		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Keep labels on one line; _layout_field_row stacks constrained fields below the label.
+	label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	label.clip_text = min_width > 0.0
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_reg_font(label, FIELD_FONT_SIZE)
 	return label
 
 ## A labelled field row — the shape most of the form is built from. Both halves go through the shared
 ## path, so the label and the control it names are always the same size as every other row.
-func _make_labeled_row(label_text: String, control: Control) -> HBoxContainer:
-	var row := HBoxContainer.new()
+func _make_labeled_row(label_text: String, control: Control) -> BoxContainer:
+	var row := BoxContainer.new()
 	row.add_theme_constant_override("separation", FIELD_ROW_SEPARATION)
 	row.add_child(_field_label(label_text))
 	row.add_child(_field(control))
+	row.resized.connect(_layout_field_row.bind(row))
 	return row
+
+func _layout_field_row(row: BoxContainer) -> void:
+	var label: Label = row.get_child(0) as Label
+	var natural_width: float = label.get_theme_font("font").get_string_size(
+		label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.get_theme_font_size("font_size")).x
+	row.vertical = row.size.x < natural_width + 160.0
+	label.custom_minimum_size.x = FIELD_LABEL_WIDTH if row.vertical else maxf(FIELD_LABEL_WIDTH, natural_width)
+
 
 func _make_small_spin(label_text: String, color: Color, min_val: int, max_val: int, default_val: int) -> Dictionary:
 	var container := HBoxContainer.new()
@@ -2670,32 +2721,13 @@ func _on_save_pressed() -> void:
 
 ## Writes the working card into `dir` (a modpack directory) and hot-reloads that pack.
 func _save_mod_card_to(mod_id: String, dir: String) -> void:
-	DirAccess.make_dir_recursive_absolute(dir)
-	DirAccess.make_dir_recursive_absolute(dir + "art/")
-
-	# Generate card ID from name
-	var raw_id: String = _name_input.text.strip_edges().to_lower().replace(" ", "_")
-	var clean_id := ""
-	for c: String in raw_id:
-		if c.is_valid_identifier() or c == "_":
-			clean_id += c
-	var card_id: String = clean_id if clean_id != "" else "custom_%d" % Time.get_ticks_msec()
-
-	# Save art if selected
-	if _selected_art_texture:
-		var image: Image = _selected_art_texture.get_image()
-		if image:
-			image.save_png(dir + "art/" + card_id + ".png")
-
-	# Build card JSON and upsert into cards.json
+	_apply_all_fields()
 	_normalize_art_focus()
-	var card_json := CustomCardCodec.definition_to_json(_preview_definition, card_id)
-	var all_cards: Array = _load_existing_custom_cards(dir)
-	all_cards = all_cards.filter(func(c: Dictionary) -> bool: return c.get("id", "") != card_id)
-	all_cards.append(card_json)
-	_save_json_file(dir + "cards.json", all_cards)
-
-	_ensure_mod_manifest(dir, mod_id)
+	var saved: Dictionary = CardSaveWorkflow.save_mod(_preview_definition, _selected_art_texture, mod_id, dir)
+	if saved.error != OK:
+		_set_save_status("%s (error %d)" % [saved.get("message", "Save failed."), saved.error], false)
+		return
+	var card_id: String = saved.card_id
 
 	# Reload the pack so the card is live in CardDatabase
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
@@ -2716,38 +2748,9 @@ func _save_mod_card_to(mod_id: String, dir: String) -> void:
 # File I/O helpers
 # ===========================================================================
 
-## Writes a mod.json only when the pack has none — a pack created from the Mods menu already has a
-## correct manifest, and stamping "My Custom Cards" over it would rename someone's pack on first
-## save. The keys written are exactly ModLoader.KNOWN_MANIFEST_KEYS: the old manifest here carried
-## `description` / `card_count` / `season`, which are not in the schema and logged an "Unknown
-## mod.json key" warning on every load.
-func _ensure_mod_manifest(dir: String, mod_id: String) -> void:
-	if FileAccess.file_exists(dir + "mod.json"):
-		return
-	_save_json_file(dir + "mod.json", {
-		"mod_id": mod_id,
-		"name": "My Custom Cards" if mod_id == CUSTOM_MOD_ID else mod_id,
-		"author": "Player",
-		"version": "1.0.0",
-		"games": [],
-	})
-
-
 func _load_existing_custom_cards(dir: String = "") -> Array:
-	var path := (dir if dir != "" else _mod_dir()) + "cards.json"
-	if not FileAccess.file_exists(path):
-		return []
-	var file := FileAccess.open(path, FileAccess.READ)
-	if file == null:
-		return []
-	var text := file.get_as_text()
-	file.close()
-	var json := JSON.new()
-	if json.parse(text) != OK:
-		return []
-	if json.data is Array:
-		return json.data
-	return []
+	var loaded: Dictionary = CardSaveWorkflow.load_mod_cards(dir if dir != "" else _mod_dir())
+	return loaded.get("cards", [])
 
 
 func _save_json_file(path: String, data: Variant) -> void:
@@ -2880,6 +2883,10 @@ func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
 		ui_data.dmg_mod.spin.value = 0
 		ui_data.shd_mod.spin.value = 0
 		ui_data.spd_mod.spin.value = 0
+		ui_data.hp_mod.spin.value = 0
+		ui_data.use_proc_standard.button_pressed = true
+		ui_data.elemental_chance_bonus.value = 0
+		ui_data.elemental_stack_immunity.button_pressed = false
 		ui_data.ele_chance.value = 0
 		if ui_data.has("stack_count"):
 			ui_data.stack_count.value = 1
@@ -2918,6 +2925,10 @@ func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
 	ui_data.dmg_mod.spin.value = ability_data.get("damage_modifier", 0)
 	ui_data.shd_mod.spin.value = ability_data.get("shield_modifier", 0)
 	ui_data.spd_mod.spin.value = ability_data.get("speed_modifier", 0)
+	ui_data.hp_mod.spin.value = ability_data.get("health_modifier", 0)
+	ui_data.use_proc_standard.button_pressed = ability_data.get("use_proc_standard", true)
+	ui_data.elemental_chance_bonus.value = ability_data.get("elemental_chance_bonus", 0)
+	ui_data.elemental_stack_immunity.button_pressed = ability_data.get("elemental_stack_immunity", false)
 	ui_data.ele_chance.value = ability_data.get("elemental_chance", 0)
 	if ui_data.has("stack_count"):
 		ui_data.stack_count.value = maxi(1, int(ability_data.get("stack_count", 1)))
@@ -3061,6 +3072,11 @@ func _on_new_pressed() -> void:
 	_atk_data.dmg_mod.spin.value = 1
 	_atk_data.shd_mod.spin.value = 0
 	_atk_data.spd_mod.spin.value = 0
+	_atk_data.hp_mod.spin.value = 0
+	_atk_data.use_proc_standard.button_pressed = true
+	_atk_data.elemental_chance_bonus.value = 0
+	_atk_data.elemental_stack_immunity.button_pressed = false
+	_atk_data.stack_count.value = 1
 	_atk_data.ele_chance.value = 0
 	_atk_data.keyword.selected = 0
 	_atk_data.kw_value.value = 0
@@ -3077,6 +3093,11 @@ func _on_new_pressed() -> void:
 	_def_data.dmg_mod.spin.value = 0
 	_def_data.shd_mod.spin.value = 1
 	_def_data.spd_mod.spin.value = 0
+	_def_data.hp_mod.spin.value = 0
+	_def_data.use_proc_standard.button_pressed = true
+	_def_data.elemental_chance_bonus.value = 0
+	_def_data.elemental_stack_immunity.button_pressed = false
+	_def_data.stack_count.value = 1
 	_def_data.ele_chance.value = 0
 	_def_data.keyword.selected = 0
 	_def_data.kw_value.value = 0
@@ -3093,6 +3114,11 @@ func _on_new_pressed() -> void:
 	_passive_data.dmg_mod.spin.value = 0
 	_passive_data.shd_mod.spin.value = 0
 	_passive_data.spd_mod.spin.value = 0
+	_passive_data.hp_mod.spin.value = 0
+	_passive_data.use_proc_standard.button_pressed = true
+	_passive_data.elemental_chance_bonus.value = 0
+	_passive_data.elemental_stack_immunity.button_pressed = false
+	_passive_data.stack_count.value = 1
 	_passive_data.ele_chance.value = 0
 	_passive_data.keyword.selected = 0
 	_passive_data.kw_value.value = 0
@@ -3342,6 +3368,10 @@ func _load_ability_from_resource(ability: CardAbility, ui_data: Dictionary) -> v
 		ui_data.dmg_mod.spin.value = 0
 		ui_data.shd_mod.spin.value = 0
 		ui_data.spd_mod.spin.value = 0
+		ui_data.hp_mod.spin.value = 0
+		ui_data.use_proc_standard.button_pressed = true
+		ui_data.elemental_chance_bonus.value = 0
+		ui_data.elemental_stack_immunity.button_pressed = false
 		ui_data.ele_chance.value = 0
 		if ui_data.has("stack_count"):
 			ui_data.stack_count.value = 1
@@ -3360,6 +3390,10 @@ func _load_ability_from_resource(ability: CardAbility, ui_data: Dictionary) -> v
 	ui_data.dmg_mod.spin.value = ability.damage_modifier
 	ui_data.shd_mod.spin.value = ability.shield_modifier
 	ui_data.spd_mod.spin.value = ability.speed_modifier
+	ui_data.hp_mod.spin.value = ability.health_modifier
+	ui_data.use_proc_standard.button_pressed = ability.use_proc_standard
+	ui_data.elemental_chance_bonus.value = ability.elemental_chance_bonus
+	ui_data.elemental_stack_immunity.button_pressed = ability.elemental_stack_immunity
 	ui_data.ele_chance.value = ability.elemental_chance
 	if ui_data.has("stack_count"):
 		ui_data.stack_count.value = maxi(1, ability.stack_count)
@@ -3397,65 +3431,13 @@ func _on_save_to_core_pressed() -> void:
 	var path: String = _loaded_core_path if editing_existing \
 		else _core_card_path_for(card_id, season_id, _preview_definition.faction)
 
-	# When editing an existing core card, start from its on-disk resource so fields the editor
-	# doesn't expose (gear/special abilities, companion ids, doubloon cost, targeting, splash) are
-	# preserved. A brand-new core card starts blank.
-	var card: CardDefinition = null
-	if editing_existing and ResourceLoader.exists(path):
-		card = load(path) as CardDefinition
-	if card == null:
-		card = CardDefinition.new()
-	card.id = StringName(card_id)
-
-	# Scalar identity / stats (read from the synced preview definition).
-	card.card_name = _preview_definition.card_name
-	card.season = _preview_definition.season
-	card.rarity = _preview_definition.rarity
-	card.card_class = _preview_definition.card_class
-	card.subclass = _preview_definition.subclass
-	card.faction = _preview_definition.faction
-	card.living_type = _preview_definition.living_type
-	card.hp = _preview_definition.hp
-	card.attack = _preview_definition.attack
-	card.defense = _preview_definition.defense
-	card.speed = _preview_definition.speed
-	card.flavor_text = _preview_definition.flavor_text
-	card.creature_tag = _preview_definition.creature_tag
-	# Authored crop framing (null == centered identity; ResourceSaver inlines the sub-resource).
-	card.art_focus = _preview_definition.art_focus
-	# 3D object mapping (Card3D editor): the primitive shape + an optional GLB scene OR a saved-
-	# character id. ResourceSaver writes model_scene as an ExtResource pointing at the GLB, and the
-	# character id as a plain StringName, so Empire Icon / the editor pick them up on reload.
-	card.model_shape = _preview_definition.model_shape
-	card.model_scene = _preview_definition.model_scene
-	card.model_character_id = _preview_definition.model_character_id
-
-	# Abilities: merge the editor-managed fields onto the existing ability resources (keeping
-	# editor-omitted fields), or null them out when the editor left the section blank.
-	# Slots the ATK form does not drive for this class carry straight over from the preview definition;
-	# the driven one is merged out of the form. On a GEAR / SPECIAL card the DEF and PASSIVE forms are
-	# never applied (see _apply_ability), so they are nulled rather than written from stale widgets.
-	var primary: StringName = _primary_ability_field()
-	card.attack_ability = _duplicate_ability(_preview_definition.attack_ability)
-	card.gear_ability = _duplicate_ability(_preview_definition.gear_ability)
-	card.special_ability = _duplicate_ability(_preview_definition.special_ability)
-	card.set(primary, _merge_ability_from_ui(card.get(primary), _atk_data))
-	if _is_single_ability_class():
-		card.defense_ability = null
-		card.passive_ability = null
-	else:
-		card.defense_ability = _merge_ability_from_ui(card.defense_ability, _def_data)
-		card.passive_ability = _merge_ability_from_ui(card.passive_ability, _passive_data)
-
-	# Recompute keywords from whatever abilities survived the merge.
-	var kws: Array[StringName] = []
-	for a: CardAbility in [card.get(primary), card.defense_ability, card.passive_ability]:
-		if a != null and a.keyword != &"" and a.keyword not in kws:
-			kws.append(a.keyword)
-	card.keywords = kws
-
-	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
-	var err: int = ResourceSaver.save(card, path)
+	var existing: CardDefinition = load(path) as CardDefinition if editing_existing and ResourceLoader.exists(path) else null
+	var empty_slots: Array[StringName] = []
+	for pair: Array in [[_primary_ability_field(), _atk_data], [&"defense_ability", _def_data], [&"passive_ability", _passive_data]]:
+		if _ui_ability_is_empty(pair[1]):
+			empty_slots.append(pair[0])
+	var card: CardDefinition = CardSaveWorkflow.prepare_core_card(_preview_definition, existing, card_id, empty_slots)
+	var err: Error = CardSaveWorkflow.save_core(card, path)
 	if err != OK:
 		_set_save_status("Save to core failed (error %d). Project files may be read-only." % err, false)
 		push_warning("Card Editor: save to core failed (error %d) for %s" % [err, path])
@@ -3476,44 +3458,10 @@ func _on_save_to_core_pressed() -> void:
 
 ## Derives a filesystem-safe card id from the current name (mirrors the mod-save id generator).
 func _generate_card_id_from_name() -> String:
-	var raw_id: String = _name_input.text.strip_edges().to_lower().replace(" ", "_")
-	var clean_id: String = ""
-	for c: String in raw_id:
-		if c.is_valid_identifier() or c == "_":
-			clean_id += c
-	return clean_id if clean_id != "" else "custom_%d" % Time.get_ticks_msec()
+	return CardSaveWorkflow.card_id_from_name(_name_input.text)
 
-## Builds the canonical core-card .tres path for a new card from its season and guild — the
-## GuildFaction / Season enum keys lowercase exactly to the shipped folder names.
 func _core_card_path_for(card_id: String, season_id: int, faction_id: int) -> String:
-	var season_folder: String = Constants.Season.keys()[season_id].to_lower()
-	var guild_folder: String = Constants.GuildFaction.keys()[faction_id].to_lower()
-	return "res://shared/data/cards/%s/%s/%s.tres" % [season_folder, guild_folder, card_id]
-
-## Merges the editor-managed fields of an ability UI block onto an existing CardAbility resource
-## (preserving fields the editor doesn't expose), or returns null when the block is left blank.
-func _merge_ability_from_ui(existing: CardAbility, ui_data: Dictionary) -> CardAbility:
-	if _ui_ability_is_empty(ui_data):
-		return null
-	var a: CardAbility = existing if existing != null else CardAbility.new()
-	a.ability_name = ui_data.ability_name_input.text.strip_edges()
-	a.description = ui_data.description_input.text.strip_edges()
-	a.element = ui_data.element.get_selected_id()
-	a.attack_type = ui_data.atk_type.get_selected_id()
-	a.damage_modifier = int(ui_data.dmg_mod.spin.value)
-	a.shield_modifier = int(ui_data.shd_mod.spin.value)
-	a.speed_modifier = int(ui_data.spd_mod.spin.value)
-	a.elemental_chance = int(ui_data.ele_chance.value)
-	a.stack_count = maxi(1, int(ui_data.stack_count.value)) if ui_data.has("stack_count") else 1
-	var kw_idx: int = ui_data.keyword.get_selected_id()
-	a.keyword = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
-	a.keyword_value = int(ui_data.kw_value.value) if (_keyword_is_parametric(a.keyword) and ui_data.has("kw_value")) else -1
-	a.elemental_resistances.clear()
-	for i: int in range(ui_data.resist_checks.size()):
-		if ui_data.resist_checks[i].button_pressed:
-			a.elemental_resistances.append(Constants.ElementType.values()[i])
-	_apply_projectile_controls(a, ui_data)
-	return a
+	return CardSaveWorkflow.core_path(card_id, season_id, faction_id)
 
 ## True when an ability UI block carries no authored content (blank name + description, all
 ## modifiers zero, no keyword, no resistances) — treated as "no ability" on save.
@@ -3524,7 +3472,9 @@ func _ui_ability_is_empty(ui_data: Dictionary) -> bool:
 		return false
 	if int(ui_data.dmg_mod.spin.value) != 0 or int(ui_data.shd_mod.spin.value) != 0:
 		return false
-	if int(ui_data.spd_mod.spin.value) != 0 or int(ui_data.ele_chance.value) != 0:
+	if int(ui_data.hp_mod.spin.value) != 0 or int(ui_data.spd_mod.spin.value) != 0 or int(ui_data.ele_chance.value) != 0:
+		return false
+	if ui_data.elemental_stack_immunity.button_pressed or int(ui_data.stack_count.value) != 1 or int(ui_data.elemental_chance_bonus.value) != 0 or not ui_data.use_proc_standard.button_pressed:
 		return false
 	if ui_data.keyword.get_selected_id() != 0:
 		return false

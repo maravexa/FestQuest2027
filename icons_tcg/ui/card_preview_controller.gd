@@ -7,7 +7,7 @@
 ##   Left:   Guild-styled Active Effects panel — auras, temporary buffs, kill bonuses and
 ##           status, each with its remaining duration. BOARD PREVIEWS ONLY: hidden entirely for
 ##           hand cards and the static/embedded detail view, and for a board creature with none.
-##   Centre: CardDetailCreaturePanel at fixed MTG card aspect ratio (5:7 portrait)
+##   Centre: CardDetailCreaturePanel at a fixed 5:7 portrait aspect ratio
 ##   Right:  Guild-styled gear panel with 5 slots — hidden when no gear is equipped
 ##
 ## The two flanking columns share their guild styling and row-widget shape, but not their width:
@@ -24,8 +24,8 @@ extends Control
 const TEXT_CONTEXT: StringName = &"tcg_play"
 
 const HOVER_DELAY: float = 0.3
-## Standard MTG portrait card aspect ratio: 2.5" wide × 3.5" tall.
-const MTG_ASPECT: float = 5.0 / 7.0
+## Portrait card width-to-height ratio.
+const CARD_ASPECT: float = 5.0 / 7.0
 ## Minimum width reserved for the gear column when it is visible. Both flank widths are authored
 ## at the 1080p reference and multiplied by UITextStandard.growth_for_role in _apply_flank_widths,
 ## tracking the responsive fonts the flank rows now use.
@@ -286,7 +286,7 @@ func _build_preview_panel() -> void:
 	_aura_side = _build_aura_panel()
 	_aura_panel_container.add_child(_aura_side)
 
-	# Centre column: creature detail at fixed MTG aspect ratio (5:7 portrait).
+	# Centre column: creature detail at a fixed 5:7 portrait aspect ratio.
 	# Width is set in _update_preview_size; does not expand to fill spare space.
 	_creature_panel = CardDetailCreaturePanel.new()
 	_creature_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -464,8 +464,8 @@ func _update_preview_size() -> void:
 	var target_height: float = min(viewport.y * 0.825, 750.0)
 	target_height = min(target_height, viewport.y - min_padding * 2)
 
-	# Card detail column: fixed MTG portrait ratio (5:7), never expands beyond this width.
-	var creature_width: float = target_height * MTG_ASPECT
+	# Card detail column: fixed 5:7 portrait ratio, never expands beyond this width.
+	var creature_width: float = target_height * CARD_ASPECT
 
 	# Already applied by _apply_flank_widths() before the columns were filled; re-derived here only
 	# to add them up.

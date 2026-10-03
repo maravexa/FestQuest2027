@@ -4,5 +4,5 @@
 
 [resource]
 script = ExtResource("1_deckdef")
-deck_name = "RARE - Pack Revenge"
+deck_name = "Pack Revenge"
 card_ids = Array[StringName]([&"tf_wild_beast_crispy", &"tf_beast_herder_arty", &"tf_recycler_crow", &"tf_chef_ironhide", &"tf_stamina_potion", &"tf_stamina_potion", &"tf_jagged_armor", &"tf_jagged_armor", &"tf_rusty_axes", &"tf_broken_sword", &"tf_enchanted_earth_corset", &"tf_fury_amulet", &"tf_special_noxmist", &"tf_special_noxmist", &"tf_special_horn_of_fury", &"tf_special_horn_of_fury", &"tf_special_horn_of_fury", &"tf_special_feral_rage", &"tf_special_overgrowth", &"tf_special_regrowth", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_rotborn_possum", &"tf_mama_trash_cat", &"tf_mama_trash_cat", &"tf_mama_trash_cat", &"tf_mama_trash_cat", &"tf_mama_trash_cat", &"tf_mama_trash_cat", &"tf_mama_trash_cat", &"tf_mama_trash_cat", &"tf_mama_trash_cat", &"tf_mama_trash_cat"])

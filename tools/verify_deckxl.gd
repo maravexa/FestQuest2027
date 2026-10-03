@@ -213,6 +213,11 @@ func _check_deck_builder() -> void:
 		"res://shared/data/decks/exotic/mages_guild_elemental_storm.tres") as DeckDefinition
 	for card_id: StringName in standard_source.card_ids:
 		mono.append(String(card_id))
+	# Make ownership explicit; this probe must not depend on a developer's real collection.
+	var collection: Node = get_node("/root/CardCollectionMgr")
+	var old_owned: Dictionary = collection.owned_cards.duplicate()
+	for card_id: StringName in standard_source.card_ids:
+		collection.owned_cards[card_id] = {"count": 80, "source": "verify", "date_acquired": ""}
 	deck_mgr.deserialize({
 		"player_decks": [
 			{"deck_name": "Flame Forty", "card_ids": mono},
@@ -228,7 +233,7 @@ func _check_deck_builder() -> void:
 	builder._set_xl_mode(true)
 
 	# Section 2 exists and every dropdown item lines up with its (name, kind) bookkeeping.
-	var dropdown: OptionButton = builder._saved_decks_dropdown
+	var dropdown: DeckPickerButton = builder._saved_decks_dropdown
 	_ok("dropdown items match the parallel arrays",
 		dropdown.item_count == builder._saved_deck_names.size() + 1
 			and dropdown.item_count == builder._saved_deck_kinds.size() + 1,
@@ -281,7 +286,6 @@ func _check_deck_builder() -> void:
 	# is made with autosave SUSPENDED — the same flag CardCollectionMgr's own bulk grants use — so
 	# running this suite on a machine with a live profile can never write 80 cards into the player's
 	# real collection. The mutation lives and dies with this process.
-	var collection: Node = get_node("/root/CardCollectionMgr")
 	var was_suspended: bool = collection._suspend_autosave
 	collection._suspend_autosave = true
 	for cid: StringName in builder._deck_card_ids:
@@ -290,6 +294,7 @@ func _check_deck_builder() -> void:
 	builder._refresh_deck_grid()
 	_ok("a legal, owned 80-card XL deck opens the gate", not builder._save_button.disabled,
 		str(builder._deck_save_blockers()))
+	collection.owned_cards = old_owned
 	builder.queue_free()
 
 ## The catalogue filter bar's SYNC toggle: where it appears, the 4-column toggle row, and whether

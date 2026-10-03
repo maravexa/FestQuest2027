@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_suku2"]
+script = ExtResource("2_ability")
+ability_name = "Flamespitter"
+description = "+1 ATK. The bearer's attacks deal FIRE and apply a burn pip (BURN_ON_HIT)."
+keyword = &"BURN_ON_HIT"
+damage_modifier = 1
+attack_type = 1
+element = 0
+keyword_value = 100
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_sh_flamespitter"
+card_name = "Flamespitter"
+season = 1
+rarity = 2
+card_class = 2
+subclass = "Weapon"
+faction = 10
+hp = 0
+defense = 0
+speed = 0
+keywords = Array[StringName]([&"BURN_ON_HIT"])
+gear_ability = SubResource("Resource_suku2")
+creature_tag = &"s26_sh_flamespitter"
+flavor_text = "Point it at the deck and pull. The screaming starts shortly after."

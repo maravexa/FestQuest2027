@@ -20,7 +20,7 @@
 ## second, and RARE Icons only, no EXOTICs. That is deliberate teaching. A common-tier deck is very
 ## nearly a pure expression of one or two pillars, so a new player's first deck reads as ONE idea
 ## rather than a blend, and the same deck name reappears later at odd, rare and exotic tiers with
-## more of the guild's toolkit folded in. See docs/0.5_BALANCE_AUDIT.md round 52 for the tier ladder.
+## more of the guild's toolkit folded in.
 ##
 ## The screen is a TRIPTYCH carousel: one faction per page, wrapping at both ends, with a 20/80 split
 ## between the pillar picker and the detail panel, and the chosen deck's cards laid out underneath.
@@ -39,16 +39,15 @@ const STARTER_DECK_DIR: String = "res://shared/data/decks/common/"
 ## Three columns: pillar picker | deck detail | card preview.
 ##
 ## The picker is portrait art plus a name, so it needs little width. The detail column carries the
-## blurb, both pillar readouts and the card grid. The preview column holds ONE card at the MTG
+## blurb, both pillar readouts and the card grid. The preview column holds one card at a 5:7
 ## portrait aspect, which is a fixed shape rather than a share of the width — so it is given the
 ## smallest stretch and an AspectRatioContainer decides its real size from the height available.
 const PICKER_RATIO: float = 0.20
 const DETAIL_RATIO: float = 0.50
 const PREVIEW_RATIO: float = 0.30
 
-## Standard MTG portrait card aspect: 2.5in wide x 3.5in tall. Same constant CardPreviewController
-## holds its card column at, so a card reads identically here and at the table.
-const MTG_ASPECT: float = 5.0 / 7.0
+## Portrait card width-to-height ratio, matching CardPreviewController.
+const CARD_ASPECT: float = 5.0 / 7.0
 
 ## The detail column reads at double the base size. It is the panel a new player spends the most
 ## time on — the blurb is the only prose on the screen that explains what a deck DOES — and the
@@ -276,7 +275,7 @@ func _build_ui() -> void:
 	# height, which a stretch ratio alone cannot promise.
 	_preview_aspect = AspectRatioContainer.new()
 	var aspect := _preview_aspect
-	aspect.ratio = MTG_ASPECT
+	aspect.ratio = CARD_ASPECT
 	aspect.stretch_mode = AspectRatioContainer.STRETCH_FIT
 	aspect.alignment_horizontal = AspectRatioContainer.ALIGNMENT_CENTER
 	aspect.alignment_vertical = AspectRatioContainer.ALIGNMENT_BEGIN

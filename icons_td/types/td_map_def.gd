@@ -1,11 +1,4 @@
-## TDMapDef — an authored, editable IconsTD map/level.
-##
-## The runtime currency for a level is still a plain Dictionary (TDEngine/TDField/TDLevelLibrary speak
-## that), but to make maps editable + Save-to-Core-able the TD Map Editor edits a TDMapDef and writes it
-## to icons_td/data/maps/<id>.tres. TDLevelLibrary loads that override when present, else the code
-## default, and converts it to the level Dictionary the engine consumes (see TDLevelLibrary._def_to_level).
-##
-## Per-cell styling is keyed by an "x,y" String so it round-trips cleanly through a .tres Dictionary.
+## Authored IconsTD grid, appearance, economy and finite/endless wave policy.
 class_name TDMapDef
 extends Resource
 
@@ -13,6 +6,10 @@ extends Resource
 @export var display_name: String = ""
 ## Constants.Rarity — bounty-poster color + campaign gating order.
 @export var tier: int = 0
+## Endless maps generate further waves after their optional opening table.
+@export var endless: bool = false
+## Campaign commander; empty uses the map's ordinary faction pool.
+@export var opponent_id: StringName = &""
 
 @export_group("Grid")
 @export var cols: int = 14

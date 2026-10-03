@@ -1,0 +1,51 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="Resource_4et4s"]
+script = ExtResource("2_ability")
+ability_name = "Clear the Deck"
+description = "Deals SPLASH damage"
+keyword = &"SPLASH"
+damage_modifier = 3
+element = 9
+elemental_chance = 100
+keyword_value = 50
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Bloodsucker"
+description = "LIFESTEAL (+1 HP on hit)"
+keyword = &"SPLASH"
+shield_modifier = 2
+element = 7
+elemental_chance = 100
+keyword_value = 50
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Boarding Party"
+description = "HASTE: can attack the same turn it is spawned."
+keyword = &"HASTE"
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_ra_redfang_lancer"
+card_name = "Redfang Lancer"
+season = 1
+rarity = 1
+subclass = "Raider"
+faction = 6
+living_type = 1
+hp = 4
+attack = 2
+defense = 0
+keywords = Array[StringName]([&"SPLASH", &"HASTE"])
+attack_ability = SubResource("Resource_4et4s")
+defense_ability = SubResource("CardAbility_2")
+passive_ability = SubResource("CardAbility_3")
+creature_tag = &"s26_ra_redfang_lancer"
+model_scene = ExtResource("3_superhero_model")
+flavor_text = "She doesn't dodge. She doesn't need to."

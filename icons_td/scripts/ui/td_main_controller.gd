@@ -1,11 +1,9 @@
-## TDMainController — entry-point menu for IconsTD, launched through the CyberGIRL.
-## Attached to icons_td/scenes/td_main.tscn. Mirrors TCGMainController's structure and
-## back-navigation contract (setup(context), GameLayerMgr.pop_layer() to leave, never
-## queue_free()s itself), trimmed to IconsTD's four options: Campaign, Quick Play, Mods,
-## Exit. The top bar (doubloons + profile + SHOP + DECK + dev console) and the Mods screen are
-## now the shared Icons & Minions ProfileBar / UnifiedMods, so IconsTD looks identical to Empire Icon.
+## IconsTD menu, qualified run launch, roster and editor navigation.
 class_name TDMainController
 extends PanelContainer
+
+const RunSession = preload("res://icons_td/scripts/data/td_run_session.gd")
+const Roster = preload("res://icons_td/scripts/data/td_roster_policy.gd")
 
 const CAMPAIGN_PATH: String = "res://icons_td/scenes/td_campaign.tscn"
 const LEVEL_SELECT_PATH: String = "res://icons_td/scenes/td_level_select.tscn"
@@ -33,6 +31,7 @@ var _mods_instance: Control = null
 var _battle_instance: Control = null
 ## The tabbed Map Editor / Card Editor screen (EditorTabHost), shown as a full-screen sub-screen.
 var _editor_instance: Control = null
+var _map_editor_button: Button = null
 
 func _ready() -> void:
 	# Menu music, matching TCGMainController: this is the IconsTD root, the one screen every route
@@ -48,21 +47,26 @@ func _ready() -> void:
 	_mods_btn.pressed.connect(_on_mods_pressed)
 	_exit_btn.pressed.connect(_on_back_pressed)
 	_add_map_editor_button()
+	DevTools.button_visible_changed.connect(_on_devtools_changed)
+	DevTools.deck_editor_enabled_changed.connect(_on_devtools_changed)
+	DevTools.card_editor_enabled_changed.connect(_on_devtools_changed)
+	IconsTDSaveManager.persistence_failed.connect(_on_persistence_failed)
 
 	UIThemeMgr.theme_changed.connect(_on_theme_changed)
 	_apply_theme()
 
 
-## Builds the shared Icons & Minions top bar, wired so its SHOP and DECK buttons open the SAME deck
-## builder/shop the TCG uses — here in roster mode against IconsTD's 8-Icon tower roster.
+## Shared roster UI receives the same class limits and eligibility as persistence and launch.
 func _make_profile_bar() -> ProfileBar:
 	var bar := ProfileBar.new()
 	bar.configure_roster(
 		Callable(IconsTDSaveManager, "get_deck"),
 		Callable(IconsTDSaveManager, "set_deck"),
 		IconsTDSaveManager.DECK_SIZE,
-		"TOWER ROSTER",
-		season_filter)
+		"TD LOADOUT",
+		season_filter,
+		{Constants.CardClass.ICON: Roster.ICON_LIMIT, Constants.CardClass.SPECIAL: Roster.SPECIAL_LIMIT},
+		Roster.is_eligible, IconsTDSaveManager)
 	bar.game_context = DevCheats.Game.ICONS_TD
 	# The red ✕ — same action as the menu's EXIT item: leave Icons TD, behind a confirmation.
 	# Leaving the whole mini-game is one of the three exits that prompt (game / match / editor);
@@ -90,14 +94,16 @@ func _setup_styling() -> void:
 	# developer tool is green. Theme-proof (MenuStyle.SEMANTIC_COLOR_META), so it stays in the themed
 	# button list without being repainted.
 	MenuStyle.style_mod_button(_mods_btn)
-	MenuStyle.normalize_button_fonts(buttons, 120, 16, 0.85)
 
 
 ## Adds the dev-tool MAP EDITOR button into the menu column (just above EXIT), styled like the rest.
 func _add_map_editor_button() -> void:
 	var btn := Button.new()
 	btn.text = "MAP EDITOR"
+	_map_editor_button = btn
 	MenuStyle.style_menu_button(btn)
+	MenuStyle.style_dev_tool_button(btn)
+	btn.visible = DevTools.is_dev_tools_enabled()
 	btn.size_flags_horizontal = Control.SIZE_FILL
 	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	btn.custom_minimum_size = Vector2.ZERO
@@ -110,15 +116,29 @@ func _add_map_editor_button() -> void:
 	MenuStyle.normalize_button_fonts([_campaign_btn, _quickplay_btn, _mods_btn, btn, _exit_btn], 120, 16, 0.85)
 
 
+func _on_devtools_changed(_enabled: bool) -> void:
+	if _map_editor_button != null:
+		_map_editor_button.visible = DevTools.is_dev_tools_enabled()
+
+func _on_persistence_failed(reason: String) -> void:
+	if _battle_instance != null:
+		return  # The battle owns retry-save and leave-unsaved decisions.
+	var dialog := StyledConfirmDialog.new()
+	dialog.setup("TD progress not saved", reason, "Close", "Close")
+	add_child(dialog)
+	dialog.popup()
+
+
 ## Opens the Map Editor as a full-screen sub-screen with two tabs (Map Editor + the shared Card
 ## Editor), mirroring how Campaign / Quick Play replace the menu rather than floating over it.
 func _open_map_editor() -> void:
-	if _editor_instance != null:
+	if not DevTools.is_dev_tools_enabled() or _editor_instance != null:
 		return
 	_menu_container.visible = false
 	if _profile_bar != null:
 		_profile_bar.visible = false
 	var host := EditorTabHost.new()
+	host.content_scale = 1.0
 	host.primary_editor = TDMapEditor.new()
 	host.primary_label = "MAP EDITOR"
 	# The unified top bar rides on the editor too (its ✕ = close); the host builds it
@@ -178,7 +198,10 @@ func _on_mods_pressed() -> void:
 ## EXIT menu item — one action, one behaviour.
 func _confirm_exit_game() -> void:
 	var dialog: StyledConfirmDialog = StyledConfirmDialog.new()
-	dialog.setup("Leave Icons TD?", "Your roster and progress are already saved.", "Leave", "Stay")
+	var detail: String = "Your committed roster and Campaign progress are saved."
+	if not IconsTDSaveManager.get_last_error().is_empty():
+		detail = IconsTDSaveManager.get_last_error()
+	dialog.setup("Leave Icons TD?", detail, "Leave", "Stay")
 	dialog.confirmed.connect(_on_back_pressed)
 	add_child(dialog)
 	dialog.popup()
@@ -223,7 +246,7 @@ func _show_campaign() -> void:
 	_campaign_instance = scene.instantiate()
 	add_child(_campaign_instance)
 	_campaign_instance.back_requested.connect(_on_campaign_back)
-	_campaign_instance.level_selected.connect(_on_level_selected)
+	_campaign_instance.level_selected.connect(_on_level_selected.bind("campaign"))
 
 func _on_campaign_back() -> void:
 	if _campaign_instance:
@@ -245,7 +268,7 @@ func _show_level_select() -> void:
 	_level_select_instance = scene.instantiate()
 	add_child(_level_select_instance)
 	_level_select_instance.back_requested.connect(_on_level_select_back)
-	_level_select_instance.level_selected.connect(_on_level_selected)
+	_level_select_instance.level_selected.connect(_on_level_selected.bind("quickplay"))
 
 func _on_level_select_back() -> void:
 	if _level_select_instance:
@@ -266,8 +289,10 @@ func _show_mods() -> void:
 		Callable(IconsTDSaveManager, "get_deck"),
 		Callable(IconsTDSaveManager, "set_deck"),
 		IconsTDSaveManager.DECK_SIZE,
-		"TOWER ROSTER",
-		season_filter)
+		"TD LOADOUT",
+		season_filter,
+		{Constants.CardClass.ICON: Roster.ICON_LIMIT, Constants.CardClass.SPECIAL: Roster.SPECIAL_LIMIT},
+		Roster.is_eligible, IconsTDSaveManager)
 	mods.game_context = DevCheats.Game.ICONS_TD
 	mods.game_id = &"icons_td"
 	_mods_instance = mods
@@ -286,14 +311,30 @@ func _on_mods_back() -> void:
 # Battle
 # ---------------------------------------------------------------------------
 
-func _on_level_selected(level_id: StringName) -> void:
-	var def: TDMapDef = TDLevelLibrary.get_level(level_id)
+func _on_level_selected(level_id: StringName, mode: String = "quickplay") -> void:
+	var def: TDMapDef = _campaign_instance.get_bounty(level_id) if mode == "campaign" and _campaign_instance != null else TDLevelLibrary.get_level(level_id)
+	if mode == "quickplay" and _level_select_instance != null:
+		def = _level_select_instance.get_level(level_id)
 	if def == null:
 		push_warning("TDMainController: unknown level '%s'" % level_id)
 		return
-	_start_battle(def)
+	_start_battle(def, mode)
 
-func _start_battle(def: TDMapDef) -> void:
+func _start_battle(def: TDMapDef, mode: String = "quickplay") -> void:
+	if _battle_instance != null:
+		return
+	var loadout: Array[CardDefinition] = _resolve_tower_deck()
+	var has_icon: bool = false
+	for card: CardDefinition in loadout:
+		if card.card_class == Constants.CardClass.ICON:
+			has_icon = true
+			break
+	if not has_icon:
+		var dialog := StyledConfirmDialog.new()
+		dialog.setup("Choose an Icon", "Your TD loadout needs at least one owned Season 25 Icon. Open DECK to choose a tower before starting.", "Close", "Close")
+		add_child(dialog)
+		dialog.popup()
+		return
 	# Hide whichever menu is open and the top bar for the duration of the match.
 	if _campaign_instance != null:
 		_campaign_instance.visible = false
@@ -310,41 +351,20 @@ func _start_battle(def: TDMapDef) -> void:
 		return
 	_battle_instance = scene.instantiate()
 	add_child(_battle_instance)
-	_battle_instance.setup(def, _resolve_tower_deck())
+	var session := RunSession.new()
+	session.begin(def.id, mode, false, RunSession.has_td_mods(), def.opponent_id)
+	_battle_instance.setup(def, loadout, session)
 	_battle_instance.match_finished.connect(_on_battle_finished)
 
-## The Icons the player fields as towers: their saved IconsTD deck, falling back to all
-## unlocked S25 Icons (and finally to every S25 Icon in the database) so the game is always
-## playable even before a deck has been built.
+## Launch only owned eligible cards. An empty roster can use owned starter Icons.
 func _resolve_tower_deck() -> Array[CardDefinition]:
-	var result: Array[CardDefinition] = []
-	for id: StringName in IconsTDSaveManager.get_deck():
-		var card: CardDefinition = CardDatabase.get_card(id)
-		if card != null:
-			result.append(card)
-	if not result.is_empty():
-		return result
-	# Fallback 1: unlocked S25 Icons.
-	for card: CardDefinition in CardCollectionMgr.get_available_cards(season_filter):
-		if card != null and card.card_class == Constants.CardClass.ICON:
-			result.append(card)
-		if result.size() >= IconsTDSaveManager.DECK_SIZE:
-			break
-	if not result.is_empty():
-		return result
-	# Fallback 2: any S25 Icon (dev convenience on a fresh profile with nothing unlocked).
-	for card: CardDefinition in CardDatabase.query([Constants.Season.S25], [], &""):
-		if card != null and card.card_class == Constants.CardClass.ICON:
-			result.append(card)
-		if result.size() >= IconsTDSaveManager.DECK_SIZE:
-			break
-	return result
+	var ids: Array[StringName] = IconsTDSaveManager.get_deck()
+	if ids.is_empty():
+		ids = Roster.starter_ids()
+	return Roster.resolve(ids)
 
-func _on_battle_finished(level_id: StringName, won: bool, stars: int) -> void:
-	if won:
-		IconsTDSaveManager.record_clear(level_id, stars)
-		# Re-evaluate achievements so a first campaign win pops its unlock immediately.
-		get_node("/root/AchievementMgr").check_all()
+func _on_battle_finished(_level_id: StringName, _won: bool, _stars: int) -> void:
+	# The battle's session commits before presenting results; this callback only navigates.
 	if _battle_instance:
 		_battle_instance.queue_free()
 		_battle_instance = null
@@ -356,8 +376,8 @@ func _restore_after_battle() -> void:
 	# Return to whichever screen launched the battle.
 	if _campaign_instance != null:
 		_campaign_instance.visible = true
-		if _campaign_instance.has_method("refresh"):
-			_campaign_instance.refresh()
+		if _campaign_instance.has_method("reroll_bounties"):
+			_campaign_instance.reroll_bounties()
 	elif _level_select_instance != null:
 		_level_select_instance.visible = true
 		if _level_select_instance.has_method("refresh"):

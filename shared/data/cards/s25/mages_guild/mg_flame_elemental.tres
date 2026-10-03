@@ -15,16 +15,18 @@ ability_name = "Firebolt"
 damage_modifier = 4
 attack_type = 2
 element = 0
+elemental_chance = 100
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Flames"
-description = "Melee attackers burn x1"
+description = "Melee attackers take 1 FIRE DMG and FIRE x1"
 keyword = &"PIP_MELEE"
+keyword_value = 1
 shield_modifier = 3
 attack_type = 2
 element = 0
-elemental_chance = 50
+elemental_chance = 100
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -32,6 +34,7 @@ ability_name = "Elemental Attunement"
 description = "+50% FIRE RESIST"
 keyword = &"RESIST"
 element = 0
+elemental_chance = 100
 elemental_resistances = Array[int]([0])
 keyword_value = 50
 
@@ -42,8 +45,7 @@ card_name = "Flame Elemental"
 rarity = 1
 subclass = "Elemental"
 faction = 1
-hp = 4
-defense = 0
+hp = 3
 keywords = Array[StringName]([&"PIP_MELEE", &"RESIST"])
 attack_ability = SubResource("Resource_oxq5j")
 defense_ability = SubResource("CardAbility_2")

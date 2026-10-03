@@ -1,28 +1,7 @@
-## EffectMomentum — chain overkill resolution for MOMENTUM keyword.
-## Separated from combat resolver to keep it clean.
-##
-## Chain order:
-## 1. Front row — slots to the RIGHT of killed target's slot (left→right)
-## 2. Back row (Icon rank) — only when NO minions remain in play
-##
-## Chain rules:
-## - Each hop: normal damage pipeline — the carried damage goes through the hop target's own
-##   resistance chain (TCGCardInstance.resolve_incoming_damage: RESIST,
-##   RESIST_ALL, ANTIDOTE, RESIST_LAST_ELEMENT, the full immunities) before shields absorb it, and the
-##   overkill that travels onward is what SURVIVED that chain. Before the S25 Exotic balance pass
-##   every hop called take_damage() raw and ignored all of it
-##   (docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic finding 4).
-## - Respects: resistance, immunity, dodge, REFLECT, PARRY
-## - Does NOT apply: element stacks or LIFESTEAL
-## - HEAL_ON_DMG is applied by every hop, because it is a DEFENDER-side conversion
-##   inside take_damage() rather than something the attacker re-applies: each hop is its own
-##   damage source, and a ward that only paid out on the first one would be lying about
-##   "every damage source".
-## - If target dodges: chain ends entirely
-## - Momentum only travels to ADJACENT squares: a blank square stops the chain.
-## - Momentum NEVER passes from minion rank (front) to icon rank (back) while any
-##   minion is still in play.
-## - If no creature remains to chain to: momentum is lost (never passes to player HP)
+## Resolves momentum follow-through using each recipient's defensive chain.
+## Remaining overkill continues after resistance, immunity, dodge and return effects.
+## Secondary hits do not apply element stacks or Lifesteal.
+
 class_name EffectMomentum
 extends RefCounted
 
@@ -283,7 +262,7 @@ static func _row_has_alive(row: Array) -> bool:
 ## Checks the target's combined dodge chance (DODGE ability + buff). Returns true if dodged.
 static func _check_dodge(target: TCGCardInstance) -> bool:
 	var chance: float = target.get_dodge_chance()
-	return chance > 0.0 and randf() < chance
+	return chance > 0.0 and target.random_float() < chance
 
 ## Checks PARRY keyword. Returns amount parried (0 if no parry).
 static func _check_parry(target: TCGCardInstance, _damage: int) -> int:

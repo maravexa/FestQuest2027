@@ -240,7 +240,7 @@ func _build_preview_panel() -> Control:
 	anim_lbl.text = "Animation"
 	anim_lbl.add_theme_font_size_override("font_size", 12)
 	mann_row.add_child(anim_lbl)
-	_anim_dropdown = OptionButton.new()
+	_anim_dropdown = ThemedDropdown.make()
 	_anim_dropdown.custom_minimum_size = Vector2(180, 0)
 	_anim_dropdown.disabled = true
 	_anim_dropdown.item_selected.connect(_on_mannequin_anim_selected)
@@ -1102,7 +1102,7 @@ func _build_nudge_panel(col: VBoxContainer) -> void:
 	var lbl := Label.new()
 	lbl.text = "Adjust component (nudge)"
 	col.add_child(lbl)
-	_nudge_target = OptionButton.new()
+	_nudge_target = ThemedDropdown.make()
 	_nudge_target.item_selected.connect(func(_i: int) -> void:
 		_load_nudge())
 	col.add_child(_nudge_target)

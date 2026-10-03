@@ -31,11 +31,11 @@ See [../systems/build-and-export.md](../systems/build-and-export.md) for the nav
 
 ## Context boundaries
 
-Start work in the smallest matching folder and document. Read `shared/`, `autoloads/`, `core/`, and `project.godot` when a change crosses a local game boundary. Use a game landing page before opening its large legacy reference.
+Start work in the smallest matching folder and document. Read `shared/`, `autoloads/`, `core/`, and `project.godot` when a change crosses a local game boundary. Use the matching game landing page. Icons TCG contracts no longer require a legacy reference.
 
 ## Current detailed references
 
 - [../CORE_DATA_SPINE.md](../CORE_DATA_SPINE.md)
 - [../FESTQUEST_2027.md](../FESTQUEST_2027.md)
-- [../ICONS_AND_MINIONS.md](../ICONS_AND_MINIONS.md)
-- [../STANDALONE_TCG_BUILD.md](../STANDALONE_TCG_BUILD.md)
+- [Icons TCG](../games/icons-tcg/README.md)
+- [TCG build contract](../systems/build/icons-tcg.md)

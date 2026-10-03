@@ -1,40 +1,17 @@
-## TutorialDemoBoard — the looping mini board embedded in a TutorialPopup.
-##
-## Ranks of five REAL CardSlots loaded with real TCGCardInstances and driven through a scripted
-## step list that replays one mechanic over and over — an animated-gif demonstration rendered by
-## the live game widgets, so a burn pip, a stance flip or a tracer looks exactly like it will on
-## the real board. Attack tracers reuse AttackArrowsOverlay (shape AUTO, so melee/ranged/spell draw
-## their real silhouettes) and numbers reuse FloatingCombatText.
-##
-## TWO SHAPES, chosen by whether the scenario sets `enemy_face`:
-##
-##   two ranks   — enemy row over ally row. The default, and all a mechanic between two creatures
-##                 needs.
-##   three ranks — enemy BACK row over enemy FRONT row over ally row, mirroring the real board read
-##                 outward from the player: your line, their line, and behind it the backline you
-##                 are trying to reach. The enemy identity square sits in the CENTRE cell of that
-##                 back rank, exactly where the real board puts it, and is a real IdentitySquare
-##                 carrying the trainer's own profile picture — not a stand-in tile. This is what
-##                 "attack the player" is actually asking the player to look at, so it has to look
-##                 like the thing.
-##
-## The scenario/step vocabulary is documented on TutorialLevels (the only author of these
-## dictionaries). Slot addresses: "e0".."e4" (enemy front rank), "a0".."a4" (ally rank),
-## "b0","b1","b3","b4" (enemy back rank, three-rank shape only — "b2" is the identity square and
-## is addressed as "eface" instead).
-##
-## Purely presentational: instances here belong to no match, no board state, and no manager —
-## mutating their HP/stacks/stance only repaints the demo. When the step list runs out the
-## scenario is rebuilt from scratch and the loop restarts.
+## Tutorial popup board: real CardSlots backed by a private production match.
+## Scenario data supplies a starting position and actions. The manager supplies every outcome.
 class_name TutorialDemoBoard
 extends Control
+
+const DemoMatch = preload("res://icons_tcg/scripts/tutorial/tutorial_demo_match.gd")
+var simulation = DemoMatch.new()
 
 ## Seconds a step holds when it carries no "t" of its own, and the hold between loops.
 const DEFAULT_STEP_SECONDS: float = 1.0
 const LOOP_PAUSE_SECONDS: float = 1.6
 
 ## Square side bounds for the demo slots (the real board floors at CardSlot.MIN_SLOT_PX).
-const MIN_SQUARE: float = 64.0
+const MIN_SQUARE: float = CardSlot.MIN_SLOT_PX
 const MAX_SQUARE: float = 170.0
 
 ## Gap between slots inside a rank, and between ranks.
@@ -59,8 +36,9 @@ var _cards: Dictionary = {}
 var _enemy_back_rank: HBoxContainer = null
 var _enemy_rank: HBoxContainer = null
 var _ally_rank: HBoxContainer = null
-## The trainer's identity square (three-rank shape only), addressed in steps as "eface".
+## Identity squares sit between Icon slots whenever that side's back row is shown.
 var _face: IdentitySquare = null
+var _ally_face: IdentitySquare = null
 var _face_hp: int = 20
 var _face_max_hp: int = 20
 var _caption: Label = null
@@ -106,9 +84,7 @@ func _build_ui() -> void:
 	column.add_theme_constant_override("separation", RANK_SEPARATION)
 	frame.add_child(column)
 
-	# Top to bottom: the enemy BACK rank (only in the three-rank shape), the enemy front rank, then
-	# yours — the real board's reading order, so a demo of "reach past their line" points the way
-	# the player will actually be looking.
+	# Preserve match-board row order; include back rows only when the scenario needs them.
 	if _has_back_rank():
 		_enemy_back_rank = _build_enemy_back_rank()
 		column.add_child(_enemy_back_rank)
@@ -116,6 +92,16 @@ func _build_ui() -> void:
 	column.add_child(_enemy_rank)
 	_ally_rank = _build_rank(true)
 	column.add_child(_ally_rank)
+	if not _demo.get("ally_back", []).is_empty():
+		var back := _empty_rank()
+		for i: int in SLOTS_PER_RANK:
+			if i == FACE_CELL:
+				_ally_face = IdentitySquare.new()
+				_ally_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				back.add_child(_ally_face)
+			else:
+				back.add_child(_make_slot(i, true, "c%d" % i))
+		column.add_child(back)
 
 	# Caption under the board: what this beat of the loop is showing. Restated by "caption" steps.
 	_caption = Label.new()
@@ -142,8 +128,7 @@ func _build_ui() -> void:
 	resized.connect(_apply_square_sizes)
 	_apply_square_sizes.call_deferred()
 
-## Whether this scenario uses the three-rank shape. Driven off `enemy_face` because the identity
-## square is the only reason to draw the enemy's back rank at all.
+## The scenario registry enables this for enemy Icons or a direct-player attack example.
 func _has_back_rank() -> bool:
 	return bool(_demo.get("enemy_face", false))
 
@@ -182,7 +167,7 @@ func _make_slot(index: int, is_ally: bool, addr: String) -> CardSlot:
 	# content must not resize when the stance flips — see CardSlot.stance_locked_scale.
 	slot.stance_locked_scale = true
 	slot.slot_index = index
-	slot.is_front_row = not addr.begins_with("b")
+	slot.is_front_row = addr.begins_with("a") or addr.begins_with("e")
 	slot.is_player = is_ally
 	# Display-only: the demo never routes clicks/hovers, so the slot must not eat the
 	# popup's mouse events (its signals are unconnected anyway).
@@ -210,6 +195,9 @@ func _build_face_square() -> IdentitySquare:
 ## Guild colours, profile picture, name strip and HP bar. Safe to re-run — _populate() calls it on
 ## every loop of the demo, which is also what resets the HP bar between passes.
 func _configure_face() -> void:
+	if _ally_face != null:
+		_ally_face.setup(Constants.GuildFaction.IMPERIAL_LEGION, simulation.manager.board_state.player_max_hp, true)
+		_ally_face.set_bottom_label("YOU")
 	if _face == null or not _face.is_inside_tree():
 		return
 	_face.setup(int(_demo.get("face_guild", Constants.GuildFaction.IMPERIAL_LEGION)) as Constants.GuildFaction,
@@ -227,97 +215,60 @@ func _update_face_hp() -> void:
 
 ## Pins every slot (and the identity square) to one shared square side derived from the rank width,
 ## mirroring the real board's square-height pass — a CardSlot's height is not self-supporting.
-## Every rank is SLOTS_PER_RANK cells wide in both shapes: the identity square is one of the five,
+## Every rank is SLOTS_PER_RANK cells wide: the identity square is one of the five,
 ## not a sixth tacked on the end, so the ranks stay aligned column for column.
 func _apply_square_sizes() -> void:
 	if _enemy_rank == null:
 		return
 	var usable: float = size.x - 20.0 - SLOT_SEPARATION * (SLOTS_PER_RANK - 1)
-	var side: float = clampf(usable / SLOTS_PER_RANK, MIN_SQUARE, MAX_SQUARE)
+	var ranks: int = 2 + int(_has_back_rank()) + int(not _demo.get("ally_back", []).is_empty())
+	var height_limit: float = (get_viewport_rect().size.y * 0.46 - 52.0) / float(ranks)
+	var side: float = clampf(minf(usable / SLOTS_PER_RANK, height_limit), MIN_SQUARE, MAX_SQUARE)
 	for addr: String in _slots:
 		(_slots[addr] as CardSlot).custom_minimum_size = Vector2(side, side)
 	if _face != null:
 		_face.custom_minimum_size = Vector2(side, side)
+	if _ally_face != null:
+		_ally_face.custom_minimum_size = Vector2(side, side)
 	# The demo's own height follows: every rank, the gaps between them, the caption band and the
 	# frame margins.
-	var ranks: int = 3 if _has_back_rank() else 2
 	custom_minimum_size.y = side * float(ranks) + RANK_SEPARATION * float(ranks - 1) + 52.0
 
-# ---------------------------------------------------------------------------
-# Scenario
-# ---------------------------------------------------------------------------
-
-## (Re)builds the opening scenario: clears every slot and instantiates the authored creatures
-## fresh, so each loop of the steps starts from the same board.
 func _populate() -> void:
 	_arrows.clear_all()
-	for addr: String in _slots:
-		var slot: CardSlot = _slots[addr]
+	for slot: CardSlot in _slots.values():
 		slot.clear_display()
 		slot.set_attackable(false)
 		slot.set_highlight("none")
-	_cards.clear()
-	_face_hp = int(_demo.get("face_hp", _face_max_hp))
+	simulation.setup(_demo)
+	_cards = simulation.cards
+	_face_hp = simulation.manager.board_state.opponent_hp
 	_configure_face()
-	_caption.text = TutorialLevels.resolve_input_verbs(str(_demo.get("caption", "")))
-	for entry: Dictionary in _demo.get("enemy", []):
-		_place_entry(entry, "e%d")
-	for entry: Dictionary in _demo.get("enemy_back", []):
-		_place_entry(entry, "b%d")
-	for entry: Dictionary in _demo.get("ally", []):
-		_place_entry(entry, "a%d")
+	_caption.text = _caption_text(str(_demo.get("caption", "")))
+	_refresh_all()
 
-## `addr_format` picks the rank ("a%d" ally, "e%d" enemy front, "b%d" enemy back).
-func _place_entry(entry: Dictionary, addr_format: String) -> void:
-	var addr: String = addr_format % int(entry.get("slot", 0))
-	if not _slots.has(addr):
-		push_warning("TutorialDemoBoard: no slot '%s' in this scenario's shape" % addr)
-		return
-	var inst: TCGCardInstance = _make_instance(entry, addr_format == "a%d")
-	if inst == null:
-		return
-	_cards[addr] = inst
-	_refresh(addr)
+func _exit_tree() -> void:
+	simulation.close()
 
-## A display-only card instance for the demo: awake, in the entry's stance (ATTACK by default —
-## the upright portrait reads best in a five-wide rank), with optional HP override.
-func _make_instance(entry: Dictionary, is_ally: bool) -> TCGCardInstance:
-	var def: CardDefinition = CardDatabase.get_card(entry.get("card", &""))
-	if def == null:
-		push_warning("TutorialDemoBoard: unknown demo card '%s'" % [entry.get("card", &"")])
-		return null
-	var inst: TCGCardInstance = TCGCardInstance.create_from_definition(def, is_ally)
-	inst.creature_state = Constants.CreatureState.AWAKE
-	inst.stance = int(entry.get("stance", Constants.Stance.ATTACK)) as Constants.Stance
-	if entry.has("hp"):
-		inst.max_hp = int(entry["hp"])
-		inst.current_hp = inst.max_hp
-	if bool(entry.get("undead", false)):
-		inst.current_living_type = Constants.LivingType.UNDEAD
-	return inst
+func _caption_text(text: String) -> String:
+	return TutorialLevels.resolve_input_verbs(text).replace("{SP}", str(simulation.manager.active_spawn_points))
 
-func _refresh(addr: String) -> void:
-	var slot: CardSlot = _slots.get(addr, null)
-	if slot == null:
-		return
-	var inst: TCGCardInstance = _cards.get(addr, null)
-	if inst == null:
-		slot.clear_display()
-	else:
-		slot.update_display(inst)
+func _refresh_all() -> void:
+	for address: String in _slots:
+		var slot: CardSlot = _slots[address]
+		if _cards.has(address):
+			slot.update_display(_cards[address])
+		else:
+			slot.clear_display()
+	_face_hp = simulation.manager.board_state.opponent_hp
+	_update_face_hp()
 
-## Screen-space centre of a slot address (or the identity square) for tracers and floating numbers.
-func _center_of(addr: String) -> Vector2:
-	if addr == "eface" and _face != null:
+func _center_of(address: String) -> Vector2:
+	if address == "eface" and _face != null:
 		return _face.get_global_rect().get_center()
-	var slot: CardSlot = _slots.get(addr, null)
-	if slot != null:
-		return slot.get_global_rect().get_center()
+	if _slots.has(address):
+		return (_slots[address] as CardSlot).get_global_rect().get_center()
 	return get_global_rect().get_center()
-
-# ---------------------------------------------------------------------------
-# Step loop
-# ---------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
 	if _steps.is_empty() or not is_visible_in_tree():
@@ -326,7 +277,6 @@ func _process(delta: float) -> void:
 	if _step_timer > 0.0:
 		return
 	if _step_index >= _steps.size():
-		# Loop: rebuild the opening scenario and run the beats again.
 		_populate()
 		_step_index = 0
 		_step_timer = DEFAULT_STEP_SECONDS
@@ -335,194 +285,61 @@ func _process(delta: float) -> void:
 	_step_index += 1
 	_execute_step(step)
 	_step_timer = float(step.get("t", DEFAULT_STEP_SECONDS))
-	# The last beat holds a little longer so the pay-off is readable before the reset.
 	if _step_index >= _steps.size():
 		_step_timer += LOOP_PAUSE_SECONDS
 
-func _execute_step(step: Dictionary) -> void:
-	var at: String = str(step.get("at", ""))
-	match str(step.get("do", "")):
-		"attack":
-			_step_attack(step)
-		"heal":
-			var inst: TCGCardInstance = _cards.get(at, null)
-			var amount: int = int(step.get("amount", 1))
-			if inst != null:
-				inst.current_hp = mini(inst.current_hp + amount, inst.max_hp)
-				_refresh(at)
-			_float_at(at, "+%d" % amount, Constants.ELEMENT_COLORS.get(Constants.ElementType.HEAL, Color.GREEN))
-		"stacks":
-			_step_stacks(step, at)
-		"hp":
-			_step_hp(step, at)
-		"shield":
-			var inst: TCGCardInstance = _cards.get(at, null)
-			if inst != null:
-				inst.current_shield = maxi(inst.current_shield + int(step.get("delta", 0)), 0)
-				_refresh(at)
-			_float_step_text(step, at)
-		"buff":
-			var inst: TCGCardInstance = _cards.get(at, null)
-			if inst != null:
-				match str(step.get("stat", "attack")):
-					"attack":
-						inst.current_attack = maxi(inst.current_attack + int(step.get("delta", 0)), 0)
-					"speed":
-						inst.current_speed = maxi(inst.current_speed + int(step.get("delta", 0)), 0)
-					"defense":
-						inst.current_defense = maxi(inst.current_defense + int(step.get("delta", 0)), 0)
-				_refresh(at)
-			_float_step_text(step, at)
-		"stance":
-			var inst: TCGCardInstance = _cards.get(at, null)
-			if inst != null:
-				inst.stance = int(step.get("stance", Constants.Stance.ATTACK)) as Constants.Stance
-				_refresh(at)
-		"stun":
-			var inst: TCGCardInstance = _cards.get(at, null)
-			if inst != null:
-				inst.is_stunned = true
-				_refresh(at)
-			_float_step_text(step, at, "STUNNED", Color("#E8B923"))
-		"unstun":
-			var inst: TCGCardInstance = _cards.get(at, null)
-			if inst != null:
-				inst.is_stunned = false
-				_refresh(at)
-		"wake":
-			var inst: TCGCardInstance = _cards.get(at, null)
-			if inst != null:
-				inst.creature_state = Constants.CreatureState.AWAKE
-				_refresh(at)
-		"spawn":
-			var is_ally: bool = at.begins_with("a")
-			var inst: TCGCardInstance = _make_instance(step, is_ally)
-			if inst != null:
-				# Spawns land asleep like the real thing unless the step wakes them itself.
-				if not bool(step.get("awake", false)) and not step.has("stance"):
-					inst.creature_state = Constants.CreatureState.SLEEPING
-				_cards[at] = inst
-				_refresh(at)
-		"kill":
-			_cards.erase(at)
-			_refresh(at)
-			_float_at(at, "DESTROYED", Color("#FF6B6B"))
-		"float":
-			_float_step_text(step, at)
-		"caption":
-			_caption.text = TutorialLevels.resolve_input_verbs(str(step.get("text", "")))
-		"highlight":
-			_step_highlight(step, at)
-		"wait":
-			pass
+## Only captions and selection highlights are authored presentation. Gameplay is delegated.
+func _execute_step(step: Dictionary) -> bool:
+	var op: String = str(step.get("do", ""))
+	if op == "caption":
+		_caption.text = _caption_text(str(step.get("text", "")))
+		return true
+	if op == "highlight":
+		var at: String = str(step.get("at", ""))
+		if at.is_empty():
+			for slot: CardSlot in _slots.values():
+				slot.set_highlight("none")
+		else:
+			(_slots[at] as CardSlot).set_highlight(str(step.get("kind", "none")))
+		return true
+	var before: Dictionary = {}
+	for address: String in _cards:
+		var card: TCGCardInstance = _cards[address]
+		before[address] = {"hp": card.current_hp, "shield": card.current_shield,
+			"attack": card.get_effective_attack(), "speed": card.get_effective_speed()}
+	var ok: bool = simulation.execute(step)
+	_cards = simulation.cards
+	_refresh_all()
+	var hit_addresses: Array[String] = []
+	for event: Dictionary in simulation.events:
+		var to: String = str(event["to"])
+		hit_addresses.append(to)
+		_arrows.add_flash_arrow(_center_of(str(event["from"])), _center_of(to),
+			int(event["damage"]), int(event["element"]) as Constants.ElementType,
+			Vector2.ZERO, 1.0, ProjectileShape.Kind.AUTO, 1.0, int(event["attack_type"]))
+		_float_at(to, str(event["text"]), Constants.ELEMENT_COLORS.get(event["element"], Color.WHITE))
+	# Equip, upkeep and aura changes use before/after state, including exact caps and decay.
+	for address: String in before:
+		if not _cards.has(address):
+			if address not in hit_addresses:
+				_float_at(address, "DEFEATED", Color("#FF6B6B"))
+			continue
+		if address in hit_addresses:
+			continue
+		var card: TCGCardInstance = _cards[address]
+		var changes: Array[String] = []
+		for field: String in ["hp", "shield", "attack", "speed"]:
+			var value: int = card.current_hp if field == "hp" else card.current_shield if field == "shield" else card.get_effective_attack() if field == "attack" else card.get_effective_speed()
+			var difference: int = value - int(before[address][field])
+			if difference != 0:
+				var label: String = {"hp": "HP", "shield": "SHD", "attack": "DMG", "speed": "SPD"}[field]
+				changes.append("%+d %s" % [difference, label])
+		if not changes.is_empty():
+			_float_at(address, " / ".join(changes), Color.WHITE)
+	if op in ["cast", "equip", "spawn"]:
+		var definition: CardDefinition = CardDatabase.get_card(StringName(step["card"]))
+		_caption.text = definition.card_name
+	return ok
 
-## A "highlight" beat. `kind` names a CardSlot highlight ("selected" is the pale-yellow ring a
-## clicked attacker wears, "valid_target" the red ring its legal targets wear) or "attackable" for
-## the slot's own attack indicator. "none" clears both, and an EMPTY `at` clears every slot on the
-## board — which is what lets a round-robin script hand the selection from one attacker to the next
-## without listing every square it has to un-light.
-func _step_highlight(step: Dictionary, at: String) -> void:
-	var kind: String = str(step.get("kind", "valid_target"))
-	if at.is_empty():
-		for addr: String in _slots:
-			_apply_highlight(_slots[addr], "none")
-		return
-	var slot: CardSlot = _slots.get(at, null)
-	if slot != null:
-		_apply_highlight(slot, kind)
-
-
-func _apply_highlight(slot: CardSlot, kind: String) -> void:
-	slot.set_attackable(kind == "attackable")
-	# "attackable" is drawn by the indicator above, not by the panel ring — keep the ring clear so
-	# the two never stack into a double outline.
-	slot.set_highlight("none" if kind == "attackable" else kind)
-
-
-## An "attack" beat: real tracer (AUTO shape, so the attack type draws its own silhouette),
-## an element-coloured damage number on the target, and the HP/shield mutation behind it.
-func _step_attack(step: Dictionary) -> void:
-	var from: String = str(step.get("from", "a0"))
-	var to: String = str(step.get("to", "e0"))
-	var dmg: int = int(step.get("dmg", 1))
-	var element: Constants.ElementType = int(step.get("element", Constants.ElementType.PHYSICAL)) as Constants.ElementType
-	var attack_type: int = int(step.get("attack_type", -1))
-	_arrows.add_flash_arrow(_center_of(from), _center_of(to), dmg, element,
-		Vector2.ZERO, 1.0, ProjectileShape.Kind.AUTO, 1.0, attack_type)
-	var color: Color = Constants.ELEMENT_COLORS.get(element, Color.WHITE)
-	var is_heal_hit: bool = element == Constants.ElementType.HEAL
-
-	if to == "eface":
-		_face_hp = maxi(_face_hp - dmg, 0)
-		_update_face_hp()
-		_float_at(to, "-%d" % dmg, Color.WHITE)
-		return
-
-	var inst: TCGCardInstance = _cards.get(to, null)
-	if inst != null and dmg > 0:
-		# HEAL beats resolve through the shared matrix (Key Invariant #1) rather than a local
-		# "not undead" test, so the lesson demonstrates the same rule the live engine applies:
-		# Living is healed, Undead is damaged, and Mech is untouched. Read `current_living_type`
-		# directly — the demo overrides that field without setting the instance's override flag,
-		# so get_effective_living_type() would report the definition's type and miss the undead beat.
-		var resolved: int = HealResolver.resolve_heal(dmg, inst.current_living_type) if is_heal_hit else -dmg
-		if resolved > 0:
-			inst.current_hp = mini(inst.current_hp + resolved, inst.max_hp)
-			_float_at(to, "+%d" % resolved, color)
-		elif resolved < 0:
-			var incoming: int = -resolved
-			var absorbed: int = mini(inst.current_shield, incoming)
-			# True-damage-style beats (poison, assassinate) are authored against unshielded or
-			# already-shredded targets, so the plain shield-first order reads correctly here.
-			inst.current_shield -= absorbed
-			inst.current_hp = maxi(inst.current_hp - (incoming - absorbed), 0)
-			_float_at(to, "-%d" % incoming, color)
-		_refresh(to)
-	elif dmg > 0:
-		_float_at(to, "-%d" % dmg, color)
-
-func _step_stacks(step: Dictionary, at: String) -> void:
-	var inst: TCGCardInstance = _cards.get(at, null)
-	if inst == null:
-		return
-	var element: Constants.ElementType = int(step.get("element", Constants.ElementType.FIRE)) as Constants.ElementType
-	var delta: int = int(step.get("count", 1))
-	var next: int = maxi(int(inst.element_stacks.get(element, 0)) + delta, 0)
-	if next == 0:
-		inst.element_stacks.erase(element)
-	else:
-		inst.element_stacks[element] = next
-	_refresh(at)
-	if delta > 0:
-		_float_at(at, "+%s" % Constants.element_pip_label(element, delta),
-			Constants.ELEMENT_COLORS.get(element, Color.WHITE))
-
-func _step_hp(step: Dictionary, at: String) -> void:
-	var inst: TCGCardInstance = _cards.get(at, null)
-	if inst != null:
-		var delta: int = int(step.get("delta", 0))
-		if bool(step.get("max", false)):
-			inst.max_hp = maxi(inst.max_hp + delta, 1)
-		inst.current_hp = clampi(inst.current_hp + delta, 0, inst.max_hp)
-		_refresh(at)
-	_float_step_text(step, at)
-
-## Spawns the step's "float" text (with its "color" hex or "color_element") at an address.
-## `fallback_text` covers steps whose float text is implicit (stun).
-func _float_step_text(step: Dictionary, at: String, fallback_text: String = "", fallback_color: Color = Color.WHITE) -> void:
-	var text: String = str(step.get("float", fallback_text))
-	if text.is_empty():
-		return
-	var color: Color = fallback_color
-	if step.has("color_element"):
-		color = Constants.ELEMENT_COLORS.get(int(step["color_element"]), Color.WHITE)
-	elif step.has("color"):
-		color = Color(str(step["color"]))
-	elif text.begins_with("-"):
-		color = Color("#FF6B6B")
-	elif text.begins_with("+"):
-		color = Color("#22CC22")
-	_float_at(at, text, color)
-
-func _float_at(addr: String, text: String, color: Color) -> void:
-	_floats.spawn_text(_center_of(addr), text, color, 1.25)
+func _float_at(address: String, text: String, color: Color) -> void:
+	_floats.spawn_text(_center_of(address), text, color, 1.25)

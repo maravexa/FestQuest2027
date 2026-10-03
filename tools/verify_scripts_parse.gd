@@ -19,16 +19,7 @@ extends Node
 ## Directories that are not part of the game build.
 const SKIP_DIRS: PackedStringArray = ["res://.godot", "res://build", "res://shared/migrate"]
 
-## Scripts already broken when this check was written (2026-08), all by API drift the editor import
-## pass never surfaced. They are reported but do not fail the run, so the gate is usable today while
-## the debt stays visible. Fix one -> delete its line; the check then guards it like everything else.
-##   bracket_selector.gd        BracketProgress.get_progress() / .create_for() no longer exist
-##   character_phase0_demo.gd   assemble() arg 2 is Node3D, a SubViewport is passed
-##   veg_promotion_test.gd      API drift in the vegetation promotion test
-const KNOWN_BROKEN: PackedStringArray = [
-	"res://plugin_api/character/demo/character_phase0_demo.gd",
-	"res://ff27/dev/veg_promotion_test.gd",
-]
+const KNOWN_BROKEN: PackedStringArray = []
 
 var _checked: int = 0
 var _failed: Array[String] = []
@@ -49,6 +40,12 @@ func _ready() -> void:
 
 
 func _walk(dir_path: String) -> void:
+	# Archived simulation snapshots can contain full copies of every global class. Match
+	# Godot's import boundary instead of loading those copies as live project scripts.
+	if FileAccess.file_exists(dir_path.path_join(".gdignore")):
+		return
+	if dir_path != "res://" and FileAccess.file_exists(dir_path.path_join("project.godot")):
+		return
 	for skip: String in SKIP_DIRS:
 		if dir_path.begins_with(skip):
 			return

@@ -46,6 +46,12 @@ func _process(_delta: float) -> bool:
 		quit(1)
 		return false
 
+	var isolated_root: String = OS.get_environment("TCG_CONTRACT_USER_ROOT")
+	if isolated_root.is_empty() or not OS.get_user_data_dir().begins_with(isolated_root + "/"):
+		printerr("FAIL  run through tools/run_tcg_contract_checks.py for an isolated profile")
+		audio.request_quit(1)
+		return false
+
 	_check_buses()
 	_check_sfx_registry(audio)
 	_check_element_coverage(audio)
@@ -98,7 +104,8 @@ func _check_sfx_registry(audio: Node) -> void:
 		_ok(str(sfx_id), res is AudioStream, path.get_file())
 
 
-## ELEMENT_SFX must cover the whole ElementType enum, and every value must name a registered sound.
+## ELEMENT_SFX must cover every damage/healing element with a registered sound; NONE is a
+## utility-only sentinel, explicitly not an attack affinity (see core_enums.gd).
 ## A gap is survivable at run time (play_element_sfx falls back to the physical hit) but means an
 ## element silently shares another's voice, which is a content bug, not a design choice.
 func _check_element_coverage(audio: Node) -> void:
@@ -110,6 +117,9 @@ func _check_element_coverage(audio: Node) -> void:
 	print("- element coverage (%d elements)" % elements.size())
 	for element_name: Variant in elements:
 		var value: int = int(elements[element_name])
+		if str(element_name) == "NONE":
+			_ok("NONE utility sentinel has no attack sound", not (audio.ELEMENT_SFX as Dictionary).has(value))
+			continue
 		var sfx_id: Variant = (audio.ELEMENT_SFX as Dictionary).get(value, &"")
 		if str(sfx_id) == "":
 			_ok(str(element_name), false, "no ELEMENT_SFX row")
@@ -165,7 +175,7 @@ func _check_mix_roundtrip(audio: Node) -> void:
 		_ok("volume persisted", is_equal_approx(float(volumes.get("music", -1.0)), 0.25))
 		_ok("mute persisted", bool(mutes.get("sfx", false)))
 
-	# Leave the developer's own settings as they were.
+	# Restore the isolated fixture settings for the remaining checks.
 	audio.set_volume(&"music", restore_volume)
 	audio.set_muted(&"sfx", restore_muted)
 	audio._save_settings()
@@ -209,6 +219,15 @@ func _check_playback(audio: Node) -> void:
 
 	audio.stop_music(0.0)
 	_ok("stop_music clears the track", str(audio.current_music()) == "")
+	# Both players are live during a crossfade; cancelling it must retire both, not just its front.
+	audio.play_music(&"menu", 0.0)
+	audio.play_music(&"battle", FADE)
+	audio.stop_music(0.0)
+	var all_stopped: bool = true
+	for voice: AudioStreamPlayer in audio._music_players:
+		all_stopped = all_stopped and not voice.playing and voice.stream == null
+	_ok("interrupted crossfade stops and detaches both tracks", all_stopped)
+
 
 	# Awaited, so its results are counted before the verdict is printed. Calling it bare would let
 	# the summary run first and report PASSED for checks that had not happened yet.
@@ -217,7 +236,7 @@ func _check_playback(audio: Node) -> void:
 	await _check_jukebox(audio)
 
 	print("=== %s ===" % ("PASSED" if _failures == 0 else "%d FAILURE(S)" % _failures))
-	quit(1 if _failures > 0 else 0)
+	audio.request_quit(1 if _failures > 0 else 0)
 
 
 ## Builds the settings UI for real and drives it, because the panels are constructed entirely in

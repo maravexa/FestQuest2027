@@ -36,7 +36,7 @@ func _initialize() -> void:
 
 	var tree: VegetationSpecies = _species(&"test_tree", 0, 2, DOUBLE)  # TREE, promotable (active_scene)
 	tree.growth_stage_thresholds = PackedInt32Array([5])               # stage 0 (<5), stage 1 (>=5)
-	tree.stage_meshes = Array[String](["res://__none_a.glb", "res://__none_b.glb"])  # dummy → baker fallback
+	tree.stage_meshes.assign(["res://__none_a.glb", "res://__none_b.glb"])  # dummy → baker fallback
 	var clump: VegetationSpecies = _species(&"test_clump", 6, 0, "")   # CLUMP, decorative (never promotes)
 	clump.clump_count_by_level = PackedInt32Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])  # count == level
 	adapter.species_by_id[tree.id] = tree

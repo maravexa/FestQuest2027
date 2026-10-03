@@ -1,18 +1,5 @@
-## StarterDeckBlurbs — the pros/cons copy shown beside every starter deck.
-##
-## Eighteen decks: three PILLAR decks per S25 guild, each the COMMON-tier build of that guild's
-## pillar (see Constants.MINION_PILLARS and docs/0.5_BALANCE_AUDIT.md round 52). A starter deck is
-## the first thing a new player reads about this game's factions, so the copy has two jobs and they
-## pull against each other: it has to say what the deck DOES mechanically, and it has to sound like
-## the guild it belongs to.
-##
-## Rules the copy follows, so a later author can extend it consistently:
-##   • The PRO names the deck's actual engine — the keyword or body it wins with — never a mood.
-##   • The CON is a real, exploitable weakness a player will meet in their first ten matches, not a
-##     softened non-cost. A starter deck the blurb refuses to criticise teaches nothing.
-##   • Both are one sentence. This panel sits beside a card grid; it is a signpost, not a manual.
-##
-## Keyed by the deck's file stem, so the table survives deck renames in the display name.
+## Starter-deck descriptions keyed by the S25 minion pillars in Constants.MINION_PILLARS.
+
 class_name StarterDeckBlurbs
 extends RefCounted
 

@@ -1,0 +1,44 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="Resource_dky22"]
+script = ExtResource("2_ability")
+ability_name = "Iron Cutlass"
+damage_modifier = 2
+element = 9
+elemental_chance = 50
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Parry"
+keyword = &"PARRY"
+shield_modifier = 2
+keyword_value = 50
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Duelist"
+description = "+50% MELEE RESIST"
+keyword = &"RESIST_MELEE"
+keyword_value = 50
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_ra_redfang_initiate"
+card_name = "Redfang Initiate"
+season = 1
+subclass = "Swashbuckler"
+faction = 6
+living_type = 1
+hp = 3
+defense = 0
+keywords = Array[StringName]([&"PARRY", &"RESIST_MELEE"])
+attack_ability = SubResource("Resource_dky22")
+defense_ability = SubResource("CardAbility_2")
+passive_ability = SubResource("CardAbility_3")
+creature_tag = &"s26_ra_redfang_initiate"
+model_scene = ExtResource("3_superhero_model")
+flavor_text = "The first through the boarding plank. The last thing you see."

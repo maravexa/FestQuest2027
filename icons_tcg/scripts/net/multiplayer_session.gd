@@ -21,6 +21,8 @@
 class_name MultiplayerSession
 extends Node
 
+const BuildIdentity = preload("res://icons_tcg/scripts/net/build_identity.gd")
+
 enum Role { NONE, HOST, PLAYER, SPECTATOR }
 
 ## ENet game port (distinct from LanDiscovery.DISCOVERY_PORT).
@@ -47,6 +49,12 @@ const SESSION_NODE_NAME: StringName = &"MpSession"
 ## The canonical lobby roster changed. Carries an Array of peer Dictionaries:
 ##   { "id": int, "name": String, "role": int(Role), "ready": bool, "is_local": bool }
 signal lobby_changed(roster: Array)
+signal version_confirmation_required(peer_id: int, player_name: String, build_version: String)
+signal version_check_finished(peer_id: int)
+
+var _pending_peers: Dictionary = {}
+var _host_supports_build_info: bool = false
+var _accepted_host_version: String = ""
 
 ## A join attempt (PLAYER/SPECTATOR) succeeded in connecting to the host.
 signal connection_succeeded()
@@ -153,6 +161,8 @@ func host_game(p_server_name: String, p_player_name: String, deck_ids: Array, gu
 	_peers = {
 		1: _make_peer_entry(1, local_player_name, Role.HOST, _local_deck_ids, guild, _local_pic),
 	}
+	_peers[1]["build_version"] = Constants.BUILD_VERSION
+	_peers[1].merge(BuildIdentity.local_info())
 	_start_advertising()
 	_broadcast_lobby()
 	_emit_player_slot()
@@ -161,8 +171,10 @@ func host_game(p_server_name: String, p_player_name: String, deck_ids: Array, gu
 ## Joins an advertised host as either PLAYER or SPECTATOR. Connection is asynchronous —
 ## `connection_succeeded` / `connection_failed` report the outcome. Returns OK if the client
 ## peer was created, else a non-OK Error.
-func join_game(address: String, as_spectator: bool, p_player_name: String, deck_ids: Array, guild: int, p_pic: String = "") -> int:
+func join_game(address: String, as_spectator: bool, p_player_name: String, deck_ids: Array, guild: int, p_pic: String = "", host_build: String = "", supports_build_info: bool = false) -> int:
 	leave()
+	_host_supports_build_info = supports_build_info
+	_accepted_host_version = host_build
 	role = Role.SPECTATOR if as_spectator else Role.PLAYER
 	local_player_name = p_player_name
 	_local_deck_ids = deck_ids.duplicate()
@@ -189,6 +201,11 @@ func leave() -> void:
 	# Only clear the global peer if it is still ours (avoid stomping a re-created session).
 	if multiplayer.has_multiplayer_peer():
 		multiplayer.multiplayer_peer = null
+	for id: int in _pending_peers.keys():
+		version_check_finished.emit(id)
+	_pending_peers.clear()
+	_host_supports_build_info = false
+	_accepted_host_version = ""
 	_peers.clear()
 	lobby_roster.clear()
 	role = Role.NONE
@@ -253,7 +270,8 @@ func start_match() -> void:
 	_match_in_progress = true
 	_active_match_config = config
 	_start_advertising(true)
-	_rpc_start_match.rpc(config)
+	for id: int in get_viewer_peer_ids():
+		_rpc_start_match.rpc_id(id, config)
 	match_starting.emit(config)
 
 ## Host-only: begins a LAN TOURNAMENT. Unlike start_match (which needs a single PLAYER seated),
@@ -275,7 +293,8 @@ func start_tournament() -> void:
 	_tournament_in_progress = true
 	_active_tournament_config = config
 	_start_advertising(true)
-	_rpc_start_tournament.rpc(config)
+	for id: int in get_viewer_peer_ids():
+		_rpc_start_tournament.rpc_id(id, config)
 	tournament_starting.emit(config)
 
 ## Host -> Clients. A tournament is starting; everyone transitions to the tournament screen.
@@ -323,6 +342,8 @@ func _on_peer_connected(_id: int) -> void:
 func _on_peer_disconnected(id: int) -> void:
 	if role != Role.HOST:
 		return
+	if _pending_peers.erase(id):
+		version_check_finished.emit(id)
 	if _peers.erase(id):
 		_broadcast_lobby()
 		_emit_player_slot()
@@ -330,7 +351,14 @@ func _on_peer_disconnected(id: int) -> void:
 ## Client side: TCP/ENet handshake to the host completed — send our REGISTER payload.
 func _on_connected_to_server() -> void:
 	connection_succeeded.emit()
-	_rpc_register.rpc_id(1, PROTOCOL_VERSION, local_player_name, role, _local_deck_ids, _local_guild, _local_pic)
+	# Keep the v2 RPC method set and signatures intact. Older hosts still receive a plain avatar.
+	var identity: String = _local_pic
+	if _host_supports_build_info:
+		var details: Dictionary = BuildIdentity.local_info()
+		details.merge({"pic": _local_pic, "build_version": Constants.BUILD_VERSION,
+			"accepted_host_version": _accepted_host_version})
+		identity = JSON.stringify(details)
+	_rpc_register.rpc_id(1, PROTOCOL_VERSION, local_player_name, role, _local_deck_ids, _local_guild, identity)
 
 func _on_connection_failed() -> void:
 	connection_failed.emit("Could not reach host")
@@ -356,23 +384,64 @@ func _rpc_register(version: int, player_name: String, requested_role: int, deck_
 		_rpc_join_rejected.rpc_id(sender, "Protocol version mismatch (host v%d)" % PROTOCOL_VERSION)
 		_peer.disconnect_peer(sender)
 		return
+	if _peers.has(sender) or _pending_peers.has(sender):
+		return
+	var identity: Dictionary = decode_identity(pic)
+	var build: String = str(identity.get("build_version", ""))
+	# A stale beacon must not silently authorize a different host build.
+	if not build.is_empty() and str(identity.get("accepted_host_version", "")) != Constants.BUILD_VERSION:
+		_rpc_join_rejected.rpc_id(sender, "Host build is %s. Refresh the server list and join again to review compatibility." % Constants.BUILD_VERSION)
+		return
+	var entry: Dictionary = _make_peer_entry(sender, player_name,
+		Role.PLAYER if requested_role == Role.PLAYER else Role.SPECTATOR,
+		deck_ids, guild, str(identity.get("pic", "")))
+	entry["build_version"] = build
+	entry.merge(BuildIdentity.normalize(identity))
+	_pending_peers[sender] = entry
+	if build != Constants.BUILD_VERSION:
+		version_confirmation_required.emit(sender, player_name, build)
+	else:
+		resolve_version_check(sender, true)
+
+## Called only by the local host's compatibility prompt. Pending peers cannot occupy a seat,
+## send gameplay actions, or enter a live match until the host accepts.
+func resolve_version_check(sender: int, allow: bool) -> void:
+	if role != Role.HOST or not _pending_peers.has(sender):
+		return
+	var entry: Dictionary = _pending_peers[sender]
+	_pending_peers.erase(sender)
+	version_check_finished.emit(sender)
+	if not allow:
+		_rpc_join_rejected.rpc_id(sender, "The host declined the build-version mismatch.")
+		return
+	var requested_role: int = int(entry["role"])
 	var final_role: int = requested_role
-	if requested_role == Role.PLAYER and has_player_slot_filled():
-		final_role = Role.SPECTATOR  # opponent seat taken — watch instead
-	_peers[sender] = _make_peer_entry(sender, player_name, final_role, deck_ids, guild, pic)
+	if requested_role == Role.PLAYER and (has_player_slot_filled() or _match_in_progress):
+		final_role = Role.SPECTATOR
+	entry["role"] = final_role
+	_peers[sender] = entry
 	if final_role != requested_role:
 		_rpc_role_assigned.rpc_id(sender, final_role)
 	_broadcast_lobby()
 	_emit_player_slot()
-	# Live-join / rejoin: if a game is already running, send this peer straight into it instead of
-	# leaving them in the lobby. A 1v1 match in progress only ever admits spectators (the PLAYER seat
-	# is full, so they were demoted above); a tournament admits them as a spectator who will be seated
-	# by the leader if/when it is their turn to play. Targeted RPC so only the new peer transitions;
-	# everyone already in the game is unaffected.
 	if _tournament_in_progress:
 		_rpc_start_tournament.rpc_id(sender, _active_tournament_config)
 	elif _match_in_progress:
 		_rpc_start_match.rpc_id(sender, _active_match_config)
+
+static func decode_identity(payload: String) -> Dictionary:
+	if payload.begins_with("{"):
+		var parsed: Variant = JSON.parse_string(payload)
+		if parsed is Dictionary:
+			return parsed
+	return {"pic": payload, "build_version": ""}
+
+static func build_label(version: String) -> String:
+	return version if not version.is_empty() else "Unknown (older build)"
+
+static func compatibility_warning(host_build: String, client_build: String) -> String:
+	return "Server build: %s\nClient build: %s\n\nDifferent or unknown game versions may use different engine and keyword rules, causing unintended gameplay effects or disconnects. Continue anyway?" % [
+		build_label(host_build), build_label(client_build)]
 
 ## Client -> Host. Updates a peer's ready flag.
 @rpc("any_peer", "call_remote", "reliable")
@@ -438,7 +507,8 @@ func _broadcast_lobby() -> void:
 	var roster: Array = _build_roster()
 	lobby_roster = _localize_roster(roster)
 	if role == Role.HOST and multiplayer.has_multiplayer_peer():
-		_rpc_lobby.rpc(roster)
+		for id: int in get_viewer_peer_ids():
+			_rpc_lobby.rpc_id(id, roster)
 	lobby_changed.emit(lobby_roster)
 
 ## Builds the wire roster (no per-recipient `is_local` flag — that's added on receipt).
@@ -454,6 +524,9 @@ func _build_roster() -> Array:
 			"name": String(p.get("name", "Player")),
 			"role": int(p.get("role", Role.SPECTATOR)),
 			"ready": bool(p.get("ready", false)),
+			"build_version": str(p.get("build_version", "")),
+			"build_os": str(p.get("build_os", "")),
+			"build_arch": str(p.get("build_arch", "")),
 		})
 	return roster
 
@@ -554,6 +627,9 @@ func get_contestant_ids() -> Array:
 ## configs). Empty/defaults when unknown.
 func peer_name(id: int) -> String:
 	return String((_peers.get(id, {}) as Dictionary).get("name", "Contestant"))
+
+func local_deck_ids() -> Array:
+	return _local_deck_ids.duplicate()
 
 func peer_deck_ids(id: int) -> Array:
 	return ((_peers.get(id, {}) as Dictionary).get("deck_ids", []) as Array).duplicate()

@@ -240,6 +240,27 @@ func _register_card(res: Resource, source_path: String) -> bool:
 ##
 ## Add an entry whenever a shipped card id changes, and never remove one.
 const LEGACY_CARD_IDS: Dictionary = {
+	&"s26_ra_special_wrath_of_rachel": &"s26_ra_special_crimson_wrath",
+	&"s26_ra_special_powder_keg": &"s26_ra_special_chainball_cannon",
+	&"s26_ra_special_red_thirst": &"s26_ra_special_blood_empress_reserve",
+
+	# S26 display-name, faction and Boarding Hook replacements.
+	&"s26_ra_corsair_initiate": &"s26_ra_redfang_initiate",
+	&"s26_ra_ironhull_sentinel": &"s26_ra_redfang_lancer",
+	&"s26_ra_special_bloodlust": &"s26_ra_special_blood_empress_reserve",
+	&"s26_ra_flamespitter": &"s26_sh_flamespitter",
+	&"s26_ra_barbed_jack": &"s26_ra_boarding_jacket",
+	&"s26_ra_crimson_fang": &"s26_ra_redfang_corsair",
+	&"s26_ra_night_raider": &"s26_ra_blood_ravager",
+	&"s26_ra_fangguard_buckler": &"s26_ra_crimson_plunger",
+	&"s26_ra_warlords_standard": &"s26_ra_sea_saw",
+	&"s26_ra_silver_edge_blade": &"s26_bb_silver_sword",
+	&"s26_ra_storm_raider": &"s26_bb_storm_raider",
+	&"s26_ps_tattoo_deep": &"s26_ps_tattoo_the_deep",
+	&"s26_bb_slayer_jenna": &"s26_bb_blade_jenna",
+	&"s26_ra_boarding_hook": &"s26_ra_special_boarding_hook",
+	&"s26_ra_special_no_survivors": &"s26_ra_special_boarding_hook",
+
 	# This id has been renamed TWICE. It shipped as Mass Dispel, became Mass Reset, and in 0.6.0
 	# went back to Mass Dispel with a new effect (DISABLE_GEAR every enemy's gear). Both historical
 	# spellings therefore have to resolve to the live card, so a save written under EITHER name keeps

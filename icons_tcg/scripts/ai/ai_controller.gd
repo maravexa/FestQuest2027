@@ -58,11 +58,9 @@ func setup(
 	features = AIFeatures.parse(personality.ai_features)
 	opponent_estimator = AIOpponentEstimator.new()
 	rng = RandomNumberGenerator.new()
-	# A seeded match derives one stream per seat, so the two seats never share draws and an
-	# AI-vs-AI replay is reproducible. Unseeded, the seat still draws its seed from the global
-	# stream rather than randomizing: that keeps a caller which seeded the global RNG itself
-	# (tools/tcg_sim wires its player seat up after setup_match) reproducible for free.
-	rng.seed = (p_match_seed * 2 + int(p_side)) if p_match_seed != 0 else randi()
+	# Derive a stream per seat without consuming engine or process-global randomness.
+	var match_seed: int = p_match_seed if p_match_seed != 0 else board_state.match_rng.seed
+	rng.seed = match_seed * 2 + int(p_side)
 
 # ---------------------------------------------------------------------------
 # Mulligan
@@ -136,10 +134,111 @@ func decide_combat_action(
 	if valid_targets.is_empty():
 		return {"stance": Constants.Stance.ATTACK, "target": null}
 
+	var conversion: Dictionary = _turn_undead_action(attacker, valid_targets)
+	if not conversion.is_empty():
+		return conversion
 	var stance: Constants.Stance = _choose_stance(attacker)
 	var target: TCGCardInstance = _choose_target(attacker, valid_targets, stance)
 
 	return {"stance": stance, "target": target}
+
+## Compare conversion against a normal attack without committing a stance or consuming RNG.
+## Deck + hand are pooled, as in AIThreatModel: this reads the unspent deck list, not draw order.
+func _turn_undead_action(attacker: TCGCardInstance,
+		targets: Array[TCGCardInstance]) -> Dictionary:
+	if not features.turn_undead or board_state == null:
+		return {}
+	var conversion_stance: int = -1
+	for candidate: int in [Constants.Stance.ATTACK, Constants.Stance.DEFENSE]:
+		if attacker.has_printed_keyword_in_stance(&"TURN_UNDEAD", candidate):
+			conversion_stance = candidate
+	if conversion_stance < 0:
+		return {}
+	if AIBurrowPlanner.is_expendable(attacker, board_state, current_mode) \
+			or (AIBurrowPlanner.can_release_burrow(attacker) and attacker.stance == Constants.Stance.ATTACK):
+		return {}
+	var original: Constants.Stance = attacker.stance
+	attacker.stance = Constants.Stance.ATTACK
+	var best_attack: float = 0.0
+	for target: TCGCardInstance in targets:
+		var hit: Dictionary = AIEvaluator.expected_damage(attacker, target, board_state)
+		var value: float = float(mini(int(hit.damage), target.current_hp + target.current_shield))
+		if hit.kills:
+			value += 6.0
+		if not target.is_undead() and int(hit.damage) > 0:
+			value += float(attacker.get_lifesteal_amount())
+		best_attack = maxf(best_attack, value * (1.0 - float(hit.dodge)))
+	attacker.stance = conversion_stance
+	var pick: TCGCardInstance = null
+	var best_value: float = best_attack
+	for target: TCGCardInstance in targets:
+		if target.get_effective_living_type() != Constants.LivingType.LIVING:
+			continue
+		var hit: Dictionary = AIEvaluator.expected_damage(attacker, target, board_state)
+		if hit.kills or int(hit.damage) <= 0:
+			continue
+		var value: float = float(hit.damage)
+		# A dangerous converted source does less damage to resistance carriers, including Rachel.
+		var resist: CardAbility = attacker.find_active_ability_with_keyword(&"RESIST_UNDEAD")
+		if resist != null:
+			value += float(target.get_attack_in_stance(Constants.Stance.ATTACK)) * resist.get_resist_fraction()
+		value += _conversion_healing_value(target)
+		# Conversion also benefits the enemy: remove damaging pips and deny future draining.
+		value -= 0.5 * float(target.element_stacks.get(Constants.ElementType.POISON, 0)
+			+ target.element_stacks.get(Constants.ElementType.SANGUINE, 0))
+		value -= 1.0
+		if conversion_stance == Constants.Stance.DEFENSE:
+			value += float(maxi(0, attacker.get_shield_in_stance(Constants.Stance.DEFENSE)
+				- attacker.get_shield_in_stance(Constants.Stance.ATTACK)))
+		value *= 1.0 - float(hit.dodge)
+		if value > best_value:
+			best_value = value
+			pick = target
+	attacker.stance = original
+	if pick == null:
+		return {}
+	return {"stance": conversion_stance, "target": pick}
+
+
+## Heal-all spells become harmful to a converted ally. Use the strongest unspent heal rather
+## than adding every copy together; opponents may hold the spell or use a different healer.
+func _conversion_healing_value(target: TCGCardInstance) -> float:
+	if target.has_keyword(&"HEAL_IMMUNE"):
+		return 0.0
+	var heal: float = 0.0
+	for pile: Array in [board_state.get_deck(target.controller_is_player),
+			board_state.get_hand(target.controller_is_player)]:
+		for card: TCGCardInstance in pile:
+			var profile: Dictionary = SpecialResolver.effect_profile(card.definition)
+			if card.definition.special_target_type != Constants.SpecialTarget.ALL_ALLIES \
+					and not profile.get("both_sides", false):
+				continue
+			var amount: float = float(target.max_hp) if profile.get("heal_to_full", false) \
+				else float(profile.get("heal", 0))
+			heal = maxf(heal, amount)
+	for healer: TCGCardInstance in board_state.get_all_creatures(target.controller_is_player):
+		for candidate: int in [Constants.Stance.ATTACK, Constants.Stance.DEFENSE]:
+			if healer.get_element_for_stance(candidate) == Constants.ElementType.HEAL:
+				heal = maxf(heal, 0.5 * float(healer.get_attack_in_stance(candidate)))
+	# Denied healing plus 150% damage, discounted for the opponent's ability to avoid the cast.
+	return heal * 2.5 * 0.5
+
+
+## Called after the manager applies the chosen stance, before EACH swing. Null means HOLD,
+## never attack face. Keep the personality's preferred target whenever its trade is acceptable;
+## run the same targeting policy on safe alternatives so mixing cannot reintroduce a bad trade.
+func counterplay_target(attacker: TCGCardInstance, targets: Array[TCGCardInstance],
+		preferred: TCGCardInstance) -> TCGCardInstance:
+	if not features.counterplay or AIEvaluator.acceptable_counter_trade(attacker, preferred, board_state):
+		return preferred
+	var safe: Array[TCGCardInstance] = []
+	for candidate: TCGCardInstance in targets:
+		if AIEvaluator.acceptable_counter_trade(attacker, candidate, board_state):
+			safe.append(candidate)
+	if safe.is_empty():
+		return null
+	return _choose_target(attacker, safe, attacker.stance)
+
 
 ## Chooses stance based on the active personality profile's stance rule.
 ##

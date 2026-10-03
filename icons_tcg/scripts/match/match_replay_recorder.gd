@@ -88,8 +88,8 @@ func setup(bc: CardBattleController) -> void:
 		&"element_stack_applied", &"shield_reset", &"consumable_expired", &"consumable_healed",
 		&"sanguine_drain", &"deckout_damage", &"despawn_applied", &"upkeep_resolved",
 		&"take_root_banked", &"turn_time_expired",
-		&"bloodlust_triggered", &"bonehunter_triggered", &"soul_reaper_triggered", &"gear_looted",
-		&"gear_disabled", &"scraphunter_triggered",
+		&"bloodlust_triggered", &"soul_trap_triggered", &"bonehunter_triggered", &"soul_reaper_triggered", &"gear_looted",
+		&"gear_disabled", &"scraphunter_triggered", &"overshield_on_kill_triggered",
 	]:
 		_mm.connect(sig, Callable(self, "_on_secondary"))
 

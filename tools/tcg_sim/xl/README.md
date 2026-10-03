@@ -22,3 +22,7 @@ Run order (all deterministic):
 
 Paths in these scripts are absolute to the repo root (`ROOT`) or script-relative; run them with
 `python3` from anywhere.
+
+`tcg_sweep.py --preset XL_AllSeasons` is the full mixed-pool XL run: it includes the 183 S25 XL
+decks plus the three ready S26 Redfang Armada decks. Its report labels those three decks as the
+separate Redfang Armada variant; the generated S25 XL folders remain S25-only.

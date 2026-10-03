@@ -65,6 +65,8 @@ func setup(mm: TCGMatchManager) -> void:
 	mm.take_root_banked.connect(_on_take_root_banked)
 	mm.turn_time_expired.connect(_on_turn_time_expired)
 	mm.bloodlust_triggered.connect(_on_bloodlust_triggered)
+	mm.soul_trap_triggered.connect(_on_soul_trap_triggered)
+	mm.overshield_on_kill_triggered.connect(_on_overshield_on_kill_triggered)
 	mm.bonehunter_triggered.connect(_on_bonehunter_triggered)
 	mm.soul_reaper_triggered.connect(_on_soul_reaper_triggered)
 	mm.gear_looted.connect(_on_gear_looted)
@@ -282,8 +284,14 @@ func _on_despawn_applied(is_player: bool, amount: int, remaining: int) -> void:
 
 # --- Previously-silent stat mutations (new signals) ---
 
+func _on_overshield_on_kill_triggered(creature: TCGCardInstance, amount: int) -> void:
+	_record(&"overshield_on_kill", creature, null, &"OVERSHIELD_ON_KILL", amount, -1, {})
+
 func _on_bloodlust_triggered(creature: TCGCardInstance) -> void:
-	_record(&"bloodlust", creature, null, &"BLOODLUST", 1, -1, {})
+	_record(&"bloodlust", creature, null, &"BLOODLUST", creature.get_keyword_count(&"BLOODLUST"), -1, {})
+
+func _on_soul_trap_triggered(creature: TCGCardInstance, spawn_points: int) -> void:
+	_record(&"soul_trap", creature, null, &"SOUL_TRAP", spawn_points, -1, {})
 
 func _on_bonehunter_triggered(creature: TCGCardInstance) -> void:
 	_record(&"bonehunter", creature, null, &"OVERSHIELD_ON_DEATH", 1, -1, {})

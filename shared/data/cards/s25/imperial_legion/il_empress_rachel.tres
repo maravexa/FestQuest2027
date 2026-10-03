@@ -16,19 +16,20 @@ ability_name = "Command"
 description = "+1 DMG to all allies"
 keyword = &"VALOR"
 damage_modifier = 3
+keyword_value = 1
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Recruit Imperial"
 description = "-1 SP cost for Imperial Legion Minions"
 keyword = &"RECRUIT_IMPERIAL"
-keyword_value = 1
 shield_modifier = 4
+keyword_value = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Body Double"
-description = "Unattackable until she is last in play"
+description = "Untargetable until she is last in play"
 keyword = &"UNTARGETABLE_UNTIL_LAST"
 
 [resource]
@@ -39,7 +40,6 @@ rarity = 3
 card_class = 0
 subclass = "Royal"
 hp = 6
-attack = 1
 keywords = Array[StringName]([&"VALOR", &"RECRUIT_IMPERIAL", &"UNTARGETABLE_UNTIL_LAST"])
 attack_ability = SubResource("Resource_qo4he")
 defense_ability = SubResource("CardAbility_2")

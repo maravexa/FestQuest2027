@@ -7,6 +7,34 @@ extends RefCounted
 const FRONT_ROW_SIZE: int = Constants.FRONT_ROW_SIZE
 const BACK_ROW_SIZE: int = Constants.BACK_ROW_SIZE
 
+## Each authoritative board owns one engine RNG; AI planning owns separate streams.
+var match_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+
+## Authoritative HP changes resolve in order. Once a player reaches zero, later effects cannot
+## defeat the other player or revive the loser. Display/replay snapshots are read-only history.
+var _defeated_side: int = -1
+var _is_display_board: bool = false
+
+func bind_card(card: TCGCardInstance) -> void:
+	if card == null:
+		return
+	card.match_rng = match_rng
+	for gear: TCGCardInstance in [card.equipped_weapon, card.equipped_shield_gear,
+			card.equipped_armor, card.equipped_amulet, card.equipped_consumable]:
+		if gear != null:
+			gear.match_rng = match_rng
+
+
+func shuffle_cards(cards: Array) -> void:
+	for side: bool in [true, false]:
+		if is_same(cards, get_deck(side)):
+			clear_deck_reveal(side)
+	for index: int in range(cards.size() - 1, 0, -1):
+		var other: int = match_rng.randi_range(0, index)
+		var card: Variant = cards[index]
+		cards[index] = cards[other]
+		cards[other] = card
+
 # ---------------------------------------------------------------------------
 # Player side
 #
@@ -20,7 +48,9 @@ var player_back_row: Array = []   ## Size BACK_ROW_SIZE, entries are TCGCardInst
 var player_hand: Array[TCGCardInstance] = []
 var player_graveyard: Array[TCGCardInstance] = []
 var player_deck: Array[TCGCardInstance] = []  ## Shuffled draw pile
-var player_hp: int = Constants.PLAYER_MAX_HP
+var player_hp: int = Constants.PLAYER_MAX_HP:
+	set(value):
+		player_hp = _accepted_hp(true, value)
 var player_max_hp: int = Constants.PLAYER_MAX_HP  ## Identity-square max HP (editable in sandbox)
 var player_shield: int = 0  ## Player-level shield from gear/specials
 
@@ -32,15 +62,40 @@ var opponent_back_row: Array = []
 var opponent_hand: Array[TCGCardInstance] = []
 var opponent_graveyard: Array[TCGCardInstance] = []
 var opponent_deck: Array[TCGCardInstance] = []
-var opponent_hp: int = Constants.PLAYER_MAX_HP
+var opponent_hp: int = Constants.PLAYER_MAX_HP:
+	set(value):
+		opponent_hp = _accepted_hp(false, value)
 var opponent_max_hp: int = Constants.PLAYER_MAX_HP  ## Identity-square max HP (editable in sandbox)
 var opponent_shield: int = 0
 
-## Match-scoped limits copied from TCGMatchRules during setup. Keeping them on the board lets every
-## card-moving resolver enforce the same hand/deck-out contract without reaching back into a scene
-## Node or falling through to global constants.
+## Private card knowledge, indexed by the side that earned the reveal.
+var _revealed_enemy_top: Dictionary = {}
+
+
+func reveal_enemy_deck_top(viewer_is_player: bool) -> TCGCardInstance:
+	var deck: Array[TCGCardInstance] = get_deck(not viewer_is_player)
+	var card: TCGCardInstance = deck.back() if not deck.is_empty() else null
+	_revealed_enemy_top[viewer_is_player] = card
+	return card
+
+
+func get_revealed_enemy_deck_top(viewer_is_player: bool) -> TCGCardInstance:
+	var card: TCGCardInstance = _revealed_enemy_top.get(viewer_is_player)
+	if _is_display_board:
+		return card
+	var deck: Array[TCGCardInstance] = get_deck(not viewer_is_player)
+	return card if card != null and not deck.is_empty() and deck.back() == card else null
+
+
+func clear_deck_reveal(deck_is_player: bool) -> void:
+	_revealed_enemy_top.erase(not deck_is_player)
+
+## Match-scoped hand, income and regeneration settings copied from TCGMatchRules during setup.
 var max_hand_size: int = Constants.MAX_HAND_SIZE
-var deckout_damage: int = Constants.DECKOUT_DAMAGE
+## Compatibility property for older tools; exhaustion is always five direct HP.
+var deckout_damage: int = Constants.DECKOUT_DAMAGE:
+	set(_value):
+		deckout_damage = Constants.DECKOUT_DAMAGE
 var spawn_points_per_turn: int = Constants.SPAWN_POINTS_PER_TURN
 var attack_shield_regen_rate: float = 0.0
 var defense_shield_regen_rate: float = 0.5
@@ -99,6 +154,15 @@ func spawn_cost_for(card: TCGCardInstance, side: bool) -> int:
 ##
 ## Cleared for a side at the end of that side's own turn (TCGMatchManager._execute_end_phase).
 var element_attack_bonus: Dictionary = {true: {}, false: {}}
+var element_chance_bonus: Dictionary = {true: {}, false: {}}
+
+func add_element_chance_bonus(side: bool, element: int, amount: int) -> void:
+	var by_element: Dictionary = element_chance_bonus[side]
+	by_element[element] = int(by_element.get(element, 0)) + amount
+
+func get_element_chance_bonus(side: bool, element: int) -> int:
+	return int((element_chance_bonus[side] as Dictionary).get(element, 0))
+
 
 
 ## Adds `amount` to `side`'s bonus for `element` this turn. Stacks — two Blizzards in one turn are
@@ -116,12 +180,14 @@ func get_element_attack_bonus(side: bool, element: int) -> int:
 ## Drops every surge `side` is holding — called when that side's turn ends.
 func clear_element_attack_bonus(side: bool) -> void:
 	(element_attack_bonus[side] as Dictionary).clear()
+	(element_chance_bonus[side] as Dictionary).clear()
 
 # ---------------------------------------------------------------------------
 # Initialization
 # ---------------------------------------------------------------------------
 
 func _init() -> void:
+	match_rng.randomize()
 	player_front_row.resize(FRONT_ROW_SIZE)
 	player_front_row.fill(null)
 	player_back_row.resize(BACK_ROW_SIZE)
@@ -169,6 +235,18 @@ func get_graveyard(is_player: bool) -> Array[TCGCardInstance]:
 # HP management
 # ---------------------------------------------------------------------------
 
+## -1 while both players are alive; otherwise 1 for the player side or 0 for its opponent.
+func get_defeated_side() -> int:
+	return _defeated_side
+
+func _accepted_hp(is_player: bool, value: int) -> int:
+	if not _is_display_board:
+		if _defeated_side != -1:
+			return get_hp(is_player)
+		if value <= 0:
+			_defeated_side = int(is_player)
+	return maxi(value, 0)
+
 func get_hp(is_player: bool) -> int:
 	return player_hp if is_player else opponent_hp
 
@@ -187,19 +265,19 @@ func set_hp(is_player: bool, value: int) -> void:
 	else:
 		opponent_hp = value
 
-## Applies damage to player HP (after shield). Returns actual damage dealt.
-func damage_player(is_player: bool, amount: int) -> int:
-	if amount <= 0:
+## Returns unshielded damage, including overkill for the existing combat/stat contract.
+## Exhaustion bypasses shield; after the first lethal HP change, no further face damage lands.
+func damage_player(is_player: bool, amount: int, bypass_shield: bool = false) -> int:
+	if amount <= 0 or _defeated_side != -1:
 		return 0
 	var shield: int = player_shield if is_player else opponent_shield
-	var absorbed: int = mini(shield, amount)
+	var absorbed: int = 0 if bypass_shield else mini(shield, amount)
 	var remaining: int = amount - absorbed
 	if is_player:
 		player_shield -= absorbed
-		player_hp -= remaining
 	else:
 		opponent_shield -= absorbed
-		opponent_hp -= remaining
+	set_hp(is_player, get_hp(is_player) - remaining)
 	return remaining
 
 # ---------------------------------------------------------------------------
@@ -314,6 +392,7 @@ func place_creature(card: TCGCardInstance, row: Constants.BoardRow, slot: int, i
 	if slots[slot] != null:
 		push_warning("TCGBoardState.place_creature: slot %d already occupied" % slot)
 		return false
+	bind_card(card)
 	slots[slot] = card
 	_sync_board_auras(card, is_player)
 	invalidate_creature_cache()
@@ -404,7 +483,7 @@ func _apply_board_aura_to(card: TCGCardInstance, aura: Dictionary) -> void:
 			# DOT counters tick only at owner upkeep. Floor is intentional: after this side has already
 			# taken one upkeep, a creature spawned during that turn inherits only the future pulse(s).
 			var pulses: int = floori(float(aura.get("ticks_remaining", 0)) / 2.0)
-			if pulses > 0 and (card.get_dodge_chance() <= 0.0 or randf() >= card.get_dodge_chance()):
+			if pulses > 0 and (card.get_dodge_chance() <= 0.0 or match_rng.randf() >= card.get_dodge_chance()):
 				card.apply_damage_over_time(
 					int(effect.get("element", Constants.ElementType.POISON)),
 					int(effect.get("amount", 0)), pulses, str(aura.get("source", "")),
@@ -591,6 +670,13 @@ func has_face_blocker(defending_player: bool) -> bool:
 ## TAUNT creatures must be targeted first if present.
 ## Board awareness (UNTARGETABLE_UNTIL_LAST etc.) is refreshed here so game logic and AI see correct state.
 func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> Array[TCGCardInstance]:
+	if preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").has_adjacent_heal(attacker):
+		return preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").adjacent_heal_targets(attacker, self)
+	return get_ordinary_attack_targets(attacker, is_player_attacking)
+
+
+## Enemy creature targets for a normal attack, before authored friendly-action overrides.
+func get_ordinary_attack_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> Array[TCGCardInstance]:
 	var defending_player: bool = not is_player_attacking
 
 	# Refresh board awareness for all defending creatures so UNTARGETABLE_UNTIL_LAST and similar
@@ -741,28 +827,10 @@ func _build_creature_list(is_player: bool) -> Array[TCGCardInstance]:
 func mark_auras_dirty() -> void:
 	_auras_dirty = true
 
+## Recompute both sides' aura bonuses and reconcile current shields after board, gear or stance changes.
+## This is engine state shared by live and headless matches. Dirty tracking avoids repeated work;
+## force=true refreshes display boards reconstructed from snapshots.
 
-## Recomputes every creature's cached aura bonuses and board awareness on BOTH sides, and
-## reconciles current shields against the resulting change in effective shield.
-##
-## No-ops when nothing has been marked dirty since the last call, so read paths can call it
-## freely. Pass force=true to recompute regardless (used by the UI snapshot path, where the
-## mutations happened in another process and nothing marked this board dirty locally).
-##
-## This is GAME STATE, not presentation. It used to live only in
-## GameBoardController.reconcile_aura_shields(), i.e. in UI code — so a headless match never ran
-## it and every aura was inert: PACK_LEADER, ATTACK_PER_MAGE, VALOR, FORMATION, INSPIRE, VALOR,
-## COMPANION, BROADCAST, AMPLIFY_X2 and BROADCAST all silently did nothing in simulation, and the
-## 129,600-match balance sweep behind docs/S25_EXOTIC_BALANCE_AUDIT.md measured a different game
-## from the one players play. It also meant a repaint mutated state.
-##
-## Call it from TCGMatchManager after ANY change to board composition, gear, or stance. It is
-## idempotent and cheap (a bounded walk of at most 12 creatures), so over-calling is safe and
-## under-calling is the only real failure mode.
-##
-## Shield reconciliation semantics are preserved exactly from the UI original: a creature whose
-## effective shield GREW gains the difference on its current shield (the aura grants real armour);
-## one whose effective shield SHRANK has its current shield clamped down to the new maximum.
 func refresh_all_auras(force: bool = false) -> void:
 	if not _auras_dirty and not force:
 		return
@@ -819,46 +887,32 @@ func get_creature_count(is_player: bool) -> int:
 # Drawing
 # ---------------------------------------------------------------------------
 
-## Draws cards from the deck into the hand.
+## Draws up to the hand cap. An empty deck or a draw that runs dry deals five HP damage once
+## per attempt, bypassing shield. A full hand cannot prevent exhaustion of an already empty deck.
+## Taking the last available card is successful; the next failed attempt causes exhaustion.
+## Opening deals use apply_deckout=false. A request for zero cards is a no-op.
 ## Returns {cards_drawn: Array[TCGCardInstance], deckout_damage_taken: int}.
-##
-## If the deck runs dry part-way and apply_deckout is true, DECKOUT_DAMAGE is charged ONCE for the
-## whole call, however many cards went unfilled — the penalty is a per-turn clock on an exhausted
-## deck, not a per-card tax. Scaling it per missing card would make it swing with how empty the
-## hand happened to be that turn, so a side that had just dumped its hand would be punished hardest
-## for a deck state it shares with the side that hoarded.
-##
-## Pass apply_deckout=false for opening hand deals to avoid punishing empty/small decks.
 func draw_cards(is_player: bool, count: int, apply_deckout: bool = true) -> Dictionary:
+	var drawn: Array[TCGCardInstance] = []
+	if count <= 0 or _defeated_side != -1:
+		return {"cards_drawn": drawn, "deckout_damage_taken": 0}
 	var deck: Array[TCGCardInstance] = get_deck(is_player)
 	var hand: Array[TCGCardInstance] = get_hand(is_player)
-
-	# Never draw past the cap. Today's callers each compute a safe count of their own (the refill
-	# asks for MAX_HAND_SIZE - hand.size(), the opening deal fills an empty hand), so this changes
-	# nothing for them — it makes "a hand is never larger than MAX_HAND_SIZE" true at the one place
-	# cards come out of a deck, rather than depending on every caller's arithmetic staying right.
-	#
-	# CLAMPED rather than broken out of mid-loop: the deckout penalty below fires when fewer cards
-	# came back than were asked for, and cutting the loop short would charge a side for a deck that
-	# had plenty left. Undrawn cards stay on top of the deck.
-	count = mini(count, max_hand_size - hand.size())
-	if count <= 0:
-		return {"cards_drawn": [] as Array[TCGCardInstance], "deckout_damage_taken": 0}
-
-	var drawn: Array[TCGCardInstance] = []
-
+	var exhausted: bool = deck.is_empty()
+	count = mini(count, maxi(max_hand_size - hand.size(), 0))
 	for i: int in range(count):
 		if deck.is_empty():
+			exhausted = true
 			break
 		var card: TCGCardInstance = deck.pop_back()
+		clear_deck_reveal(is_player)
+		bind_card(card)
 		hand.append(card)
 		drawn.append(card)
-
-	var deckout_damage: int = 0
-	if apply_deckout and drawn.size() < count:
-		deckout_damage = damage_player(is_player, self.deckout_damage)
-
-	return {"cards_drawn": drawn, "deckout_damage_taken": deckout_damage}
+	var fatigue: int = 0
+	if apply_deckout and exhausted:
+		fatigue = damage_player(is_player, Constants.DECKOUT_DAMAGE, true)
+	return {"cards_drawn": drawn, "deckout_damage_taken": fatigue}
 
 ## Puts `card` into `is_player`'s hand, or into its owner's graveyard when that hand is already at
 ## Constants.MAX_HAND_SIZE. Returns true when it landed in hand.
@@ -875,6 +929,7 @@ func draw_cards(is_player: bool, count: int, apply_deckout: bool = true) -> Dict
 func add_to_hand(card: TCGCardInstance, is_player: bool) -> bool:
 	if card == null:
 		return false
+	bind_card(card)
 	var hand: Array[TCGCardInstance] = get_hand(is_player)
 	if hand.size() >= max_hand_size:
 		move_to_graveyard(card)
@@ -970,6 +1025,7 @@ func build_side_view(is_player: bool, reveal_hand: bool, id_provider: Callable) 
 			var view: Dictionary = card.to_net_view(int(id_provider.call(card)))
 			view["spawn_cost"] = spawn_cost_for(card, is_player)
 			hand_views.append(view)
+	var revealed: TCGCardInstance = get_revealed_enemy_deck_top(is_player) if reveal_hand else null
 	return {
 		"hp": get_hp(is_player),
 		"shield": player_shield if is_player else opponent_shield,
@@ -979,6 +1035,7 @@ func build_side_view(is_player: bool, reveal_hand: bool, id_provider: Callable) 
 		"graveyard": graveyard_views,
 		"hand": hand_views,
 		"hand_count": get_hand(is_player).size(),
+		"revealed_enemy_top": revealed.to_net_view(0) if revealed != null else null,
 	}
 
 func _card_view_or_null(card: TCGCardInstance, id_provider: Callable) -> Variant:
@@ -991,6 +1048,10 @@ func _card_view_or_null(card: TCGCardInstance, id_provider: Callable) -> Variant
 ## its reported size purely so the deck-count square reads correctly. The hand is NOT applied here
 ## (it is a separate UI strip on the viewer, not part of the board render).
 func apply_display_side(is_player: bool, side: Dictionary) -> void:
+	_is_display_board = true
+	var revealed: Variant = side.get("revealed_enemy_top")
+	_revealed_enemy_top[is_player] = TCGCardInstance.from_net_view(revealed, not is_player) \
+		if revealed is Dictionary else null
 	set_hp(is_player, int(side.get("hp", Constants.PLAYER_MAX_HP)))
 	if is_player:
 		player_shield = int(side.get("shield", 0))

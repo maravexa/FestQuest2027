@@ -20,7 +20,6 @@ keyword_value = 50
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Heavy Armor"
-description = "+50% PHYSICAL RESIST"
 keyword = &"RESIST"
 shield_modifier = 3
 keyword_value = 50
@@ -41,7 +40,7 @@ card_class = 0
 subclass = "Beast Tamer"
 hp = 7
 attack = 2
-keywords = Array[StringName]([&"STUN", &"RESIST", &"RESIST_BEAST"])
+keywords = Array[StringName]([&"STUN", &"RESIST_MELEE", &"RESIST_BEAST"])
 attack_ability = SubResource("Resource_qmifl")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

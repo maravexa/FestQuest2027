@@ -23,6 +23,7 @@ Changing export presets, `BuildProfile`, build feature tags, asset stripping/man
 
 ## Current detailed references
 
-- [../STANDALONE_TCG_BUILD.md](../STANDALONE_TCG_BUILD.md)
-- [../WEB_BUILD.md](../WEB_BUILD.md)
-- [../TCG_MICRO_BUILD_AUDIT.md](../TCG_MICRO_BUILD_AUDIT.md) — historical measured evidence, not a current contract
+- [retroarch.md](retroarch.md) — Icons Mini 2D Linux x86-64 RetroArch core and Steam Deck packaging.
+
+- [Icons TCG native builds](build/icons-tcg.md)
+- [Icons TCG web build](build/web.md)

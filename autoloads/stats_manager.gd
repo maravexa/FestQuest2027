@@ -613,8 +613,8 @@ func get_completed_tutorial_count() -> int:
 # ---------------------------------------------------------------------------
 
 ## True when a Campaign tier's win prerequisite is met. Tiers with no prereq entry
-## (Common) are always unlocked. Tournament unlocks at 10 Exotic wins like any other
-## wins-gated tier.
+## (Common) are always unlocked. TIER_PREREQS owns each threshold: Tournament requires 25
+## Exotic wins and XL Tournament requires 50 XL Exotic wins, tracked per season.
 func is_tier_unlocked(tier_id: String, season: int = Constants.Season.S25) -> bool:
 	if not TIER_PREREQS.has(tier_id):
 		return true
@@ -642,8 +642,8 @@ func is_s26_campaign_unlocked() -> bool:
 		return false
 	return is_tier_unlocked("tournament")
 
-## Dev/cheat: unlocks the entire Season 26 bounty board (all five tiers at once) without playing the
-## Season 25 track to the Tournament tier. Invoked by the Dev Console's `vampirates26` and
+## Dev/cheat: reveals the Season 26 bounty board without playing the Season 25 track to the
+## Tournament tier. Each S26 tier still checks its own win prerequisites. Invoked by the Dev Console's `vampirates26` and
 ## `opensesame` commands. While Constants.S26_RELEASED is false this is the ONLY way to reach S26.
 ## Idempotent: persists and emits stats_changed only when the flag actually flips, so a repeat call
 ## is a no-op.

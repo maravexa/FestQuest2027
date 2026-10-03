@@ -9,7 +9,7 @@ This directory is the model-neutral, version-controlled source of project knowle
 - **Game domains:** `games/` as they are extracted from existing references
 - **Indexes:** `indexes/` for curated maps, not duplicated technical truth
 - **Active work:** `plans/`
-- **Frozen history:** `archive/` (to be populated only during later migration phases)
+- **Other-domain historical evidence:** `docs/archive/`; completed TCG review copies have been removed
 - **Mod authoring:** `modding/`
 - **Historic audits and findings:** `audit/`, `findings/`; treat their evidence as time-bound unless a current document adopts it
 
@@ -22,7 +22,7 @@ This directory is the model-neutral, version-controlled source of project knowle
 | Shared data and global services | [systems/data-spine.md](systems/data-spine.md) |
 | Build/export and verification | [systems/build-and-export.md](systems/build-and-export.md), [systems/verification.md](systems/verification.md) |
 | Core data, autoloads, saves, mods | [CORE_DATA_SPINE.md](CORE_DATA_SPINE.md) and `project.godot` |
-| Icons TCG | [games/icons-tcg/](games/icons-tcg/) then [ICONS_AND_MINIONS.md](ICONS_AND_MINIONS.md) |
+| Icons TCG | [games/icons-tcg/README.md](games/icons-tcg/README.md); current TCG contracts and checks |
 | Overworld and FestQuest layers | [games/festquest-overworld/](games/festquest-overworld/) then [FESTQUEST_2027.md](FESTQUEST_2027.md) |
 | Shared character systems | [systems/character/](systems/character/), [systems/character/animation.md](systems/character/animation.md) |
 | FestQuest skills and Script Forge | [games/festquest-overworld/skills.md](games/festquest-overworld/skills.md), [games/festquest-overworld/script-forge.md](games/festquest-overworld/script-forge.md) |
@@ -44,6 +44,7 @@ This directory is the model-neutral, version-controlled source of project knowle
 - **Current architecture/system/game documentation** explains durable behavior, constraints, and navigation.
 - **ADRs** record durable, cross-domain decisions and are never rewritten; later ADRs supersede earlier ones.
 - **Plans** describe current work only. Delete a plan when its work is complete; record lasting reasoning in an ADR or architecture document first.
+- **TCG documentation** is maintained only at its canonical paths; completed review material was retired under [ADR 0014](architecture/decisions/0014-tcg-review-retirement.md).
 - **Audits, findings, and measurements** are historical evidence. Keep their dates/baselines visible and do not treat them as current contracts by default.
 - **Guides** explain repeatable contributor or mod-author workflows.
 

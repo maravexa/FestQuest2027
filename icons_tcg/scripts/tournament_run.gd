@@ -1,8 +1,8 @@
-## TournamentRun — an 8-entrant, single-grand-final DOUBLE-ELIMINATION bracket model.
+## TournamentRun — an 8/16/32-entrant bracket with Winners, Losers and one grand final.
 ##
-## Pure data + routing (RefCounted, no scene/UI dependencies) so it can be reused by the
-## Campaign tournament tier and, later, a Multiplayer tournament mode. The host plays the
-## human player's matches as real TCG battles and reports each result; every other match on
+## Pure data + routing (RefCounted, no scene/UI dependencies), shared by Campaign and LAN.
+## The grand final is played once: its loser is eliminated even if previously undefeated.
+## The Campaign host plays the human player's matches as real TCG battles and reports each result; every other match on
 ## the bracket (AI vs AI) is auto-resolved by a per-run seeded RNG, so the bracket fills in
 ## around the player and a save/redisplay never re-rolls a settled match.
 ##
@@ -238,8 +238,7 @@ static func bracket_size_for(count: int, floor_size: int = 16) -> int:
 # Seeding
 # ---------------------------------------------------------------------------
 
-## Seeds the bracket with exactly 8 entrants (index 0 is conventionally the human player).
-## The host is responsible for padding to 8 before calling. After seeding, the opening round
+## Seeds the configured field (8, 16, or 32 entrants). The host pads the field before calling. After seeding, the opening round
 ## of AI-vs-AI matches is auto-resolved up to the player's first match.
 func seed(p_entrants: Array) -> void:
 	entrants = p_entrants
@@ -388,8 +387,8 @@ func player_won_tournament() -> bool:
 	var gf: Dictionary = matches.get(&"GF", {})
 	return gf.get("played", false) and _slot_is_player(int(gf.get("winner", -1)))
 
-## True when the player has lost their second match (a loss anywhere in the losers bracket or
-## the grand final) — i.e. they are out of the tournament without the title.
+## True after a loss in the Losers bracket or the single grand final. A previously undefeated
+## grand-final loser is eliminated on that first loss; there is no bracket reset.
 func player_eliminated() -> bool:
 	var p: int = player_index()
 	if p < 0:

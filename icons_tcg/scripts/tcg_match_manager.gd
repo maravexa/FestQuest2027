@@ -10,6 +10,8 @@ extends Node
 ## panel. Same convention as CardDatabase._DEBUG — these are not error conditions, so they stay
 ## off in committed code rather than spamming a push_warning on every single match start.
 const _DEBUG: bool = false
+const AuthoredActions = preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd")
+const PlayValidation = preload("res://icons_tcg/scripts/match/tcg_play_validation.gd")
 
 
 
@@ -79,6 +81,9 @@ signal despawn_applied(is_player: bool, amount: int, remaining: int)
 ## Previously-silent permanent stat mutations and gear theft, surfaced so the structured combat
 ## event recorder (and any mod debugger) can observe WHY a creature's numbers changed.
 signal bloodlust_triggered(creature: TCGCardInstance)
+## SOUL_TRAP paid the defeated creature's spawn cost into the killer's immediately spendable SP pool.
+signal soul_trap_triggered(creature: TCGCardInstance, spawn_points: int)
+signal overshield_on_kill_triggered(creature: TCGCardInstance, amount: int)
 signal bonehunter_triggered(creature: TCGCardInstance)
 ## HEAL_ON_KILL restored `healed` HP to `creature` after it killed something.
 signal soul_reaper_triggered(creature: TCGCardInstance, healed: int)
@@ -297,26 +302,15 @@ func setup_match(
 	remote_player_one = p_remote_player_one
 	awaiting_remote_play = false
 	awaiting_remote_combat = false
-	# Determinism (LAN multiplayer): seed the global RNG before the coin flip and shuffles so the
-	# host's authoritative match is reproducible from the shared config seed. Only the host runs
-	# the engine, so this is the single source of truth — clients never simulate. p_seed == 0 (the
-	# single-player default) leaves the RNG untouched, so existing matches are byte-for-byte equal.
-	#
-	# CONSTRAINT — the whole match rides this ONE global stream. Every in-match roll (dodge, procs,
-	# stun, pickpocket/loot, resolver picks, shuffles, this coin flip) draws from it in a fixed
-	# order, and that order IS the reproduction. Anything else calling randf()/randi() while a
-	# LAN-host or headless-sim match is in flight silently shifts every later draw: the host and the
-	# balance baselines diverge with no error raised. The AI seats deliberately derive their OWN
-	# streams (AIController.setup) precisely so a worker thread never touches this one. If you need
-	# randomness during a match, take it from a stream you own, not from here. A match-owned
-	# RandomNumberGenerator would fence this permanently but moves every stream and invalidates every
-	# recorded baseline, so it is deliberately deferred (audit ENG-C5).
+	# Host simulation owns a stream independent of UI, rewards, and other matches.
+	# A nonzero seed reproduces this engine version; pre-isolation seed baselines differ.
+	board_state = TCGBoardState.new()
 	if p_seed != 0:
-		seed(p_seed)
+		board_state.match_rng.seed = p_seed
 	current_turn = 0
 	last_end_cause = ""
 	# Coin flip: randomly decide whether the player or the opponent takes the first turn.
-	player_goes_first = (randi() % 2 == 0)
+	player_goes_first = (board_state.match_rng.randi() % 2 == 0)
 	is_player_turn = player_goes_first
 	active_spawn_points = 0
 	paid_draws_this_turn = 0
@@ -332,7 +326,6 @@ func setup_match(
 	rules = (p_rules.validated_copy() if p_rules != null else TCGMatchRules.standard())
 	additional_draws_pending = {true: 0, false: 0}
 
-	board_state = TCGBoardState.new()
 	board_state.max_hand_size = rules.max_hand_size
 	board_state.deckout_damage = rules.deckout_damage
 	board_state.spawn_points_per_turn = rules.spawn_points_per_turn
@@ -349,13 +342,13 @@ func setup_match(
 	var player_cards: Array[TCGCardInstance] = _create_card_instances(player_deck, true)
 	var opponent_cards: Array[TCGCardInstance] = _create_card_instances(opponent_deck, false)
 
-	player_cards.shuffle()
+	board_state.shuffle_cards(player_cards)
 	if scripted_opponent_deck:
 		# Tutorial waves: keep the authored order. Reversed because draw_cards() pops from the
 		# BACK of the deck array — after this, DeckDefinition.card_ids[0] is the first card drawn.
 		opponent_cards.reverse()
 	else:
-		opponent_cards.shuffle()
+		board_state.shuffle_cards(opponent_cards)
 
 	for card: TCGCardInstance in player_cards:
 		board_state.player_deck.append(card)
@@ -364,7 +357,7 @@ func setup_match(
 
 	# The seat gets the match seed so its own RNG is a derived, reproducible stream rather than a
 	# draw from the engine global (which the play-phase scorer reads from a worker thread).
-	ai_controller.setup(opponent_ai, board_state, false, p_seed)
+	ai_controller.setup(opponent_ai, board_state, false, board_state.match_rng.seed)
 
 	# Structured combat-event stream (UI-free; for mod debugging / headless replay). Additive —
 	# it only observes the signals already emitted below, never altering the match.
@@ -394,7 +387,9 @@ func _create_card_instances(deck: DeckDefinition, is_player: bool) -> Array[TCGC
 		if card_def == null:
 			push_warning("TCGMatchManager: card id '%s' not found in CardDatabase" % card_id)
 			continue
-		instances.append(TCGCardInstance.create_from_definition(card_def, is_player))
+		var card: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, is_player)
+		board_state.bind_card(card)
+		instances.append(card)
 	return instances
 
 # ---------------------------------------------------------------------------
@@ -461,7 +456,7 @@ func _apply_mulligan(is_player: bool, hand: Array[TCGCardInstance], kept_indices
 			target_hand.remove_at(idx)
 		deck.append(card)
 
-	deck.shuffle()
+	board_state.shuffle_cards(deck)
 	board_state.draw_cards(is_player, to_return.size())
 
 # ---------------------------------------------------------------------------
@@ -480,9 +475,6 @@ func _begin_turn() -> void:
 	# changes at a turn boundary with no board mutation to hang a refresh off.
 	if board_state != null:
 		board_state.mark_auras_dirty()
-	if current_turn > rules.max_turns:
-		_end_match("defeat", "turn_limit")
-		return
 
 	# The coin flip (player_goes_first) decides which parity is the player's turn so that
 	# whoever won the toss takes turn 1. Odd turns go to the toss winner.
@@ -612,8 +604,8 @@ func _execute_draw_phase() -> void:
 		card.roll_spellweave()
 
 	# 2. Regenerate HP/SHD at the stance-aware match rates, and arm this turn's FIRE
-	# heal-suppression budget. SHD is incremental rather than a full reset: the standard rules restore
-	# half the maximum in ATTACK and the full maximum in DEFENSE, rounded up.
+	# heal-suppression budget. SHD regeneration is incremental: the standard rules restore none
+	# in ATTACK and half the maximum in DEFENSE, rounded up. TCGMatchRules owns these rates.
 	# Armed BEFORE step 4's healing keywords, which is what they are mostly there to tax.
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player_turn):
 		card.regenerate_shields(
@@ -694,6 +686,9 @@ func _execute_draw_phase() -> void:
 		var bonus_draws: int = int(additional_draws_pending.get(is_player_turn, 0))
 		additional_draws_pending[is_player_turn] = 0
 		var cards_to_draw: int = rules.draw_count(hand_size) + bonus_draws
+		# Exhaustion remains an owner-turn clock even with a full hand or a custom zero/refill draw.
+		if board_state.get_deck(is_player_turn).is_empty():
+			cards_to_draw = maxi(cards_to_draw, 1)
 
 		if cards_to_draw > 0:
 			var draw_result: Dictionary = board_state.draw_cards(is_player_turn, cards_to_draw)
@@ -774,10 +769,6 @@ func _execute_play_phase() -> void:
 	# than at a phase boundary that no longer exists. Creatures spawned later in the same phase are
 	# prepared individually in _do_spawn, which is what lets a HASTE body attack the turn it lands.
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player_turn):
-		# FERAL_VENGEANCE pays out HERE, one line before the count is derived from effective speed —
-		# bank the deaths since this creature's last turn, then read the speed they bought. Arming it
-		# after prepare_for_combat() would make the bonus a turn late every time.
-		card.arm_vengeance()
 		card.prepare_for_combat()
 
 	if is_player_turn and player_ai != null:
@@ -879,7 +870,7 @@ func can_purchase_draw(side: bool) -> bool:
 		and not board_state.get_deck(side).is_empty()
 
 ## Shared mutation behind local and relayed purchases. SP is charged once, then the ordinary draw
-## primitive enforces the hand cap and applies the configured deck-out penalty if a multi-card
+## primitive enforces the hand cap and applies five HP exhaustion damage if a multi-card
 ## purchase exhausts the deck part-way through.
 func _purchase_draw(side: bool) -> bool:
 	if not can_purchase_draw(side):
@@ -954,6 +945,7 @@ func get_player_board_aura_effects(side: bool) -> Array[Dictionary]:
 				"speed": parts.append("%+d SPD" % amount)
 				"dodge": parts.append("+%d%% DODGE" % amount)
 				"resist": parts.append("%d%% damage resist" % amount)
+				"lifesteal_multiplier": parts.append("LIFESTEAL ×%d" % amount)
 				"damage_over_time":
 					var element: int = int(effect.get("element", Constants.ElementType.POISON))
 					parts.append("%d %s damage / turn" % [amount, Constants.ElementType.keys()[element]])
@@ -974,69 +966,24 @@ func request_purchase_draw() -> bool:
 
 ## Player request: spawn a creature from hand.
 func request_spawn(hand_index: int, row: Constants.BoardRow, slot: int) -> bool:
-	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY:
+	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY or match_state != MatchState.IN_PROGRESS:
 		return false
-	if match_state != MatchState.IN_PROGRESS:
+	var candidate: Dictionary = PlayValidation.spawn(board_state, true, hand_index, active_spawn_points)
+	if candidate.is_empty():
 		return false
-
-	var hand: Array[TCGCardInstance] = board_state.get_hand(true)
-	if hand_index < 0 or hand_index >= hand.size():
-		return false
-
-	var card: TCGCardInstance = hand[hand_index]
-	var cost: int = spawn_cost_for(card, true)
-	if cost > active_spawn_points:
-		return false
-
-	# Validate card class is spawnable
-	if card.definition.card_class != Constants.CardClass.ICON and card.definition.card_class != Constants.CardClass.MINION:
-		return false
-
-	# Icons → back row, Minions → front row (enforce default placement)
-	var target_row: Constants.BoardRow = row
-	if card.definition.card_class == Constants.CardClass.ICON:
-		target_row = Constants.BoardRow.BACK
-	elif card.definition.card_class == Constants.CardClass.MINION:
-		target_row = Constants.BoardRow.FRONT
-
-	if not _do_spawn(card, hand, hand_index, target_row, slot, true):
+	var card: TCGCardInstance = candidate["card"]
+	row = candidate["row"]
+	if not _do_spawn(card, board_state.get_hand(true), hand_index, row, slot, true):
 		return false
 	ai_controller.record_opponent_play(card)
 	return true
 
 ## Player request: equip gear from hand onto a creature.
 func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bool:
-	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY:
+	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY or match_state != MatchState.IN_PROGRESS:
 		return false
-	if match_state != MatchState.IN_PROGRESS:
-		return false
-
-	var hand: Array[TCGCardInstance] = board_state.get_hand(true)
-	if hand_index < 0 or hand_index >= hand.size():
-		return false
-
-	var gear_card: TCGCardInstance = hand[hand_index]
-	if gear_card.definition.card_class != Constants.CardClass.GEAR:
-		return false
-	if target_creature == null:
-		return false
-	var target_pos: Dictionary = board_state.find_card_position(target_creature)
-	if target_pos.is_empty():
-		return false
-	# Ordinary gear belongs on allies. Health Poison is the sole hostile gear card and may also be
-	# attached to an enemy; enforce this at the engine boundary, not only in target highlights.
-	if not bool(target_pos["is_player"]) and not PotionEffect.is_offensive_poison(gear_card.definition):
-		return false
-
-	# UNTARGETABLE (e.g. Scraphopper's Burrow): no gear may be equipped onto an untargetable
-	# creature, friend or foe, while the keyword is active.
-	if not target_creature.is_targetable_by(true):
-		return false
-
-	if not _do_equip(gear_card, hand, hand_index, target_creature):
-		return false
-
-	return true
+	var card: TCGCardInstance = PlayValidation.equip(board_state, true, hand_index, active_spawn_points, target_creature)
+	return card != null and _do_equip(card, board_state.get_hand(true), hand_index, target_creature)
 
 ## Fires an equipped potion's per-turn effect on `creature` and surfaces it to the UI.
 ## TCGCardInstance.apply_consumable_upkeep() does the mutation and emits nothing, so this is the
@@ -1089,6 +1036,8 @@ func _do_spawn(
 	# hands an immediate attack to HASTE creatures and to nobody else.
 	card.prepare_for_combat()
 	stats.record_spawn(side)
+	if card.definition.id == &"cb_executive_rachel":
+		board_state.reveal_enemy_deck_top(side)
 	# A new body changes every adjacency-, count- and companion-driven aura on its side, and the
 	# newcomer itself arrives with no aura bonuses cached.
 	board_state.mark_auras_dirty()
@@ -1164,38 +1113,15 @@ func _do_equip(
 ## `aux` carries optional graveyard choices: one instance for Regrowth or an instance Array for
 ## Necromancy / Grave Robbing. Null keeps the resolver's automatic pick.
 func request_play_special(hand_index: int, target: Variant = null, aux: Variant = null) -> bool:
-	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY:
+	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY or match_state != MatchState.IN_PROGRESS:
 		return false
-	if match_state != MatchState.IN_PROGRESS:
+	if target != null and not target is TCGCardInstance:
 		return false
-
-	var hand: Array[TCGCardInstance] = board_state.get_hand(true)
-	if hand_index < 0 or hand_index >= hand.size():
+	var creature: TCGCardInstance = target as TCGCardInstance
+	var card: TCGCardInstance = PlayValidation.special(board_state, true, hand_index, active_spawn_points, creature, aux)
+	if card == null:
 		return false
-
-	var special_card: TCGCardInstance = hand[hand_index]
-	if special_card.definition.card_class != Constants.CardClass.SPECIAL:
-		return false
-
-	# Specials cost spawn points (Rare/Exotic 1, otherwise free) on top of the one-per-turn cap.
-	if spawn_cost_for(special_card, true) > active_spawn_points:
-		return false
-
-	# UNTARGETABLE (e.g. Scraphopper's Burrow): a single-target special cannot be aimed at an
-	# untargetable creature. AoE / face specials pass target=null and are unaffected. The aux pick
-	# obeys the same rule when it names a BOARD creature (Blood Ritual's damage target); Regrowth's
-	# aux is a graveyard card, which no targetability rule governs — is_targetable_by only ever
-	# refuses live board state (stealth/burrow/sleep), none of which a graveyard card holds.
-	var special_inst: TCGCardInstance = target as TCGCardInstance
-	if special_inst != null and not special_inst.is_targetable_by(true):
-		return false
-	var aux_inst: TCGCardInstance = aux as TCGCardInstance
-	if aux_inst != null and not board_state.find_card_position(aux_inst).is_empty() \
-			and not aux_inst.is_targetable_by(true):
-		return false
-
-	# Resolve through the shared tail (player path surfaces element-stack pips).
-	_resolve_special_play(special_card, special_inst, true, true, hand, hand_index, aux)
+	_resolve_special_play(card, creature, true, true, board_state.get_hand(true), hand_index, aux)
 	return true
 
 ## Shared resolution tail for playing a special card — used by the player
@@ -1204,7 +1130,7 @@ func request_play_special(hand_index: int, target: Variant = null, aux: Variant 
 ## emits splash visuals BEFORE deaths so the UI captures arrow positions,
 ## processes hits and deaths, removes the card from `hand`, and finishes with
 ## graveyard + special_played. Callers perform their own guards (phase, card
-## class, untargetable target, specials-per-turn cap).
+## class, affordability, and targetability).
 ## emit_element_stacks: every production path passes true so element-stack mutations remain
 ## observable to UI, replay, and simulator telemetry regardless of who played the Special.
 ## `aux` carries the optional graveyard choice payload described by SpecialResolver.resolve_special.
@@ -1561,6 +1487,9 @@ func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, 
 		if board_state.has_face_blocker(false):
 			return
 
+	if AuthoredActions.has_adjacent_heal(attacker, chosen_stance) and target not in AuthoredActions.adjacent_heal_targets(attacker, board_state):
+		return
+
 	_waiting_for_player_combat = false
 	_current_combat_creature = null
 
@@ -1715,7 +1644,7 @@ func _resolve_restless_bones(creature: TCGCardInstance, side: bool) -> bool:
 func request_resolve_single_direct_attack(attacker: TCGCardInstance) -> Dictionary:
 	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY:
 		return {"damage": 0, "dead": false}
-	if board_state.has_face_blocker(false):
+	if AuthoredActions.has_adjacent_heal(attacker) or board_state.has_face_blocker(false):
 		return {"damage": 0, "dead": false}
 	_waiting_for_player_combat = false
 	_current_combat_creature = null
@@ -1776,20 +1705,10 @@ func apply_remote_spawn(hand_index: int, slot: int) -> bool:
 	if not _remote_turn_active() or current_phase != Constants.TurnPhase.PLAY or not awaiting_remote_play:
 		return false
 	var side: bool = is_player_turn
-	var hand: Array[TCGCardInstance] = board_state.get_hand(side)
-	if hand_index < 0 or hand_index >= hand.size():
+	var candidate: Dictionary = PlayValidation.spawn(board_state, side, hand_index, active_spawn_points)
+	if candidate.is_empty():
 		return false
-	var card: TCGCardInstance = hand[hand_index]
-	var cost: int = spawn_cost_for(card, side)
-	if cost > active_spawn_points:
-		return false
-	if card.definition.card_class != Constants.CardClass.ICON and card.definition.card_class != Constants.CardClass.MINION:
-		return false
-	# Icons → back row, Minions → front row (enforce default placement, as request_spawn does).
-	var target_row: Constants.BoardRow = Constants.BoardRow.FRONT
-	if card.definition.card_class == Constants.CardClass.ICON:
-		target_row = Constants.BoardRow.BACK
-	return _do_spawn(card, hand, hand_index, target_row, slot, side)
+	return _do_spawn(candidate["card"], board_state.get_hand(side), hand_index, candidate["row"], slot, side)
 
 ## Remote Restless Bones purchase. The stable instance id resolves to the actual graveyard card on
 ## the host; _resolve_restless_bones then performs the same ownership, keyword, space, and live-SP
@@ -1810,23 +1729,9 @@ func apply_remote_purchase_draw() -> bool:
 func apply_remote_equip(hand_index: int, target_creature: TCGCardInstance) -> bool:
 	if not _remote_turn_active() or current_phase != Constants.TurnPhase.PLAY or not awaiting_remote_play:
 		return false
-	if target_creature == null:
-		return false
 	var side: bool = is_player_turn
-	var target_pos: Dictionary = board_state.find_card_position(target_creature)
-	if target_pos.is_empty():
-		return false
-	var hand: Array[TCGCardInstance] = board_state.get_hand(side)
-	if hand_index < 0 or hand_index >= hand.size():
-		return false
-	var gear_card: TCGCardInstance = hand[hand_index]
-	if gear_card.definition.card_class != Constants.CardClass.GEAR:
-		return false
-	if bool(target_pos["is_player"]) != side and not PotionEffect.is_offensive_poison(gear_card.definition):
-		return false
-	if not target_creature.is_targetable_by(side):
-		return false
-	return _do_equip(gear_card, hand, hand_index, target_creature)
+	var card: TCGCardInstance = PlayValidation.equip(board_state, side, hand_index, active_spawn_points, target_creature)
+	return card != null and _do_equip(card, board_state.get_hand(side), hand_index, target_creature)
 
 ## Remote opponent plays a special card. `target` may be null for untargeted specials. Mirrors
 ## the AI "special" block for the `false` side.
@@ -1836,17 +1741,10 @@ func apply_remote_special(hand_index: int, target: TCGCardInstance, aux: Variant
 	if not _remote_turn_active() or current_phase != Constants.TurnPhase.PLAY or not awaiting_remote_play:
 		return false
 	var side: bool = is_player_turn
-	var hand: Array[TCGCardInstance] = board_state.get_hand(side)
-	if hand_index < 0 or hand_index >= hand.size():
+	var card: TCGCardInstance = PlayValidation.special(board_state, side, hand_index, active_spawn_points, target, aux)
+	if card == null:
 		return false
-	var special_card: TCGCardInstance = hand[hand_index]
-	if special_card.definition.card_class != Constants.CardClass.SPECIAL:
-		return false
-	# Mirror request_play_special: a remote client cannot cast past its spawn-point budget either.
-	if spawn_cost_for(special_card, side) > active_spawn_points:
-		return false
-
-	_resolve_special_play(special_card, target, side, true, hand, hand_index, aux)
+	_resolve_special_play(card, target, side, true, board_state.get_hand(side), hand_index, aux)
 	return true
 
 ## Remote opponent ends its one-phase turn outright — no undefended-face auto-swing (that is
@@ -1870,7 +1768,10 @@ func apply_remote_attack(attacker: TCGCardInstance, chosen_stance: Constants.Sta
 		return false
 	if target == null:
 		return false
-	var valid_targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, side)
+	if AuthoredActions.has_adjacent_heal(attacker, chosen_stance) and target not in AuthoredActions.adjacent_heal_targets(attacker, board_state):
+		return false
+	var valid_targets: Array[TCGCardInstance] = AuthoredActions.adjacent_heal_targets(attacker, board_state) \
+		if AuthoredActions.has_adjacent_heal(attacker, chosen_stance) else board_state.get_ordinary_attack_targets(attacker, side)
 	if not valid_targets.has(target):
 		# Mirror the local UI's one sanctioned off-list target: a HEAL-element attacker directing
 		# its heal at a living ally (CardBattleController._handle_combat_attacker_click's HEAL
@@ -1932,7 +1833,7 @@ func apply_remote_direct_attack(attacker: TCGCardInstance) -> Dictionary:
 	var side: bool = is_player_turn
 	if attacker == null or not attacker.can_attack() or not board_state.get_all_creatures(side).has(attacker):
 		return {"damage": 0, "dead": false}
-	if board_state.has_face_blocker(not side):
+	if AuthoredActions.has_adjacent_heal(attacker) or board_state.has_face_blocker(not side):
 		return {"damage": 0, "dead": false}
 	attacker.commit_combat_turns()
 	# The attacking side strikes the OTHER side's face.
@@ -1959,24 +1860,26 @@ func apply_remote_skip_combat() -> bool:
 	_execute_end_phase()
 	return true
 
-## LAN TOURNAMENT referee: the leader's "End Phase" admin button. Ends just the CURRENT phase of the
-## active (remote) side — PLAY advances to COMBAT, COMBAT ends the turn — without auto-attacking, so
-## the referee can step a stalled match forward. Only valid in a both-remote refereed match; in PLAY
-## it forfeits the rest of the side's plays, in COMBAT it forfeits unused attacks. "End Turn" is
-## force_end_turn(), which from PLAY runs all the way through to the end of the turn.
+## LAN TOURNAMENT referee: the leader's "End Phase" admin button ends the remote side's PLAY
+## phase and turn without auto-attacking. apply_remote_end_play() validates that a remote turn is
+## pending. The separate force_end_turn() path spends available undefended-face attacks first.
 func referee_end_phase() -> void:
 	if match_state != MatchState.IN_PROGRESS:
 		return
 	if current_phase == Constants.TurnPhase.PLAY:
 		apply_remote_end_play()
 
-## LAN TOURNAMENT referee: end the match immediately with a declared winner (the leader's "End Match"
-## with a winner pick, e.g. to resolve an abandoned match). `player_one_wins` true → the `true` side
-## (seat A) wins. Routes through _end_match so the normal match_ended → conclude path fires.
-func referee_force_win(player_one_wins: bool) -> void:
+## Concessions resolve through the same HP-loss rule as combat. First lethal resolution wins,
+## including when a disconnect or referee request arrives after the match has already concluded.
+func concede(losing_side: bool, cause: String = "forfeit") -> void:
 	if match_state != MatchState.IN_PROGRESS:
 		return
-	_end_match("victory" if player_one_wins else "defeat", "referee")
+	board_state.set_hp(losing_side, 0)
+	_check_hp_death(cause)
+
+## The referee records a concession for the losing seat, preserving the HP-based end state.
+func referee_force_win(player_one_wins: bool) -> void:
+	concede(not player_one_wins, "referee")
 
 # ---------------------------------------------------------------------------
 # Local combat flow + AI combat — the LOCAL player's free-order re-prompt and the AI's whole combat
@@ -2144,6 +2047,14 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 						return
 					continue
 
+			# The Medic's weapon can change a friendly area heal into an enemy attack.
+			# Select its planned stance before collecting that action's legal target scope.
+			if AuthoredActions.is_adjacent_healer(attacker):
+				var planned_stance: Constants.Stance = controller._choose_stance(attacker)
+				if attacker.stance != planned_stance:
+					attacker.switch_stance(planned_stance)
+					board_state.mark_auras_dirty()
+
 			var targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, side)
 			if targets.is_empty():
 				# HEAL element: with no enemies to hit, heal the most-injured Living ally
@@ -2161,6 +2072,9 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 						if ai_action_delay > 0.0 and is_inside_tree():
 							await get_tree().create_timer(ai_action_delay).timeout
 						continue
+
+				if AuthoredActions.has_adjacent_heal(attacker):
+					break  # No adjacent beneficiary: do not turn an area heal into face damage.
 
 				# RECYCLE / REUSE: with no enemies to hit, return a card from a graveyard to hand (a
 				# recycler's utility action) instead of poking the player's face. Prefer the player's
@@ -2189,12 +2103,8 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 				if board_state.has_face_blocker(not side):
 					break
 
-				# Face swing at an undefended opponent: swing in ATTACK stance — the closing move —
-				# unless flipping would turn the swing into a heal (a HEAL attack ability never
-				# auto-targets the face). Flipped BEFORE commit_combat_turns() so the swing count
-				# comes from ATTACK-stance speed; a DEFENSE-stance face swing was losing both the
-				# attack ability's damage AND its extra swings on exactly the turns that decide
-				# the match (docs/0.5_BALANCE_AUDIT.md §6 A1).
+				# Face attacks use ATTACK stance when that stance is available, including its speed budget.
+
 				if attacker.stance != Constants.Stance.ATTACK \
 						and attacker.get_element_for_stance(Constants.Stance.ATTACK) != Constants.ElementType.HEAL:
 					attacker.switch_stance(Constants.Stance.ATTACK)
@@ -2230,7 +2140,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 
 			attacker.commit_combat_turns()
 
-			# HEAL element: a heal "attack" heals Living, deals true damage to Undead, and
+			# HEAL element: a heal "attack" heals Living, damages Undead through shields, and
 			# no-ops on Mech (per HealEffMatrix). Redirect to a constructive target — an injured
 			# Living ally or an enemy Undead — and never heal the player's creatures.
 			if attacker.get_active_element() == Constants.ElementType.HEAL:
@@ -2254,6 +2164,27 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 							return
 						continue  # re-check can_attack() — will be false due to lost_turn_count
 
+			# Counterplay is checked in the real stance, after heal/launcher alternatives. Returning
+			# null is an explicit hold: do not fall back to targets[0] or turn it into a face hit.
+			if controller.features.counterplay:
+				board_state.refresh_all_auras()
+				target = controller.counterplay_target(attacker, targets, target)
+				if target == null:
+					# Try fighting while braced before giving up. Use the real stance/shield-ratio
+					# transition and reprice remaining speed, never conjure shields or extra swings.
+					if attacker.stance != Constants.Stance.DEFENSE:
+						attacker.switch_stance(Constants.Stance.DEFENSE)
+						attacker.recommit_combat_turns_for_stance()
+						board_state.mark_auras_dirty()
+						creature_stance_changed.emit(attacker, attacker.stance)
+						board_state.refresh_all_auras()
+						if attacker.can_attack() and attacker.get_active_element() != Constants.ElementType.HEAL:
+							targets = board_state.get_valid_targets(attacker, side)
+							if not targets.is_empty():
+								target = controller.counterplay_target(attacker, targets,
+									controller._choose_target(attacker, targets, attacker.stance))
+					if target == null:
+						break
 			_resolve_attack(attacker, target)
 			attacker.combat_turns_remaining -= 1
 			_cleanup_dead_creatures()
@@ -2323,10 +2254,10 @@ func _brace_against_aoe(side: bool, controller: AIController) -> void:
 func _best_heal_ally(attacker: TCGCardInstance) -> TCGCardInstance:
 	var best: TCGCardInstance = null
 	var most_missing: int = 0
-	for ally: TCGCardInstance in board_state.get_all_creatures(attacker.controller_is_player):
+	for ally: TCGCardInstance in AuthoredActions.friendly_heal_targets(attacker, board_state):
 		if not ally.is_alive():
 			continue
-		if ally != attacker and not ally.is_targetable_by(false):
+		if ally != attacker and not ally.is_targetable_by(attacker.controller_is_player):
 			continue  # sleeping Icons / UNTARGETABLE allies can't receive a heal-attack
 		if Constants.resolve_heal_multiplier("heal", ally.get_effective_living_type()) <= 0.0:
 			continue
@@ -2379,6 +2310,9 @@ func _choose_heal_element_target(
 	#   • among allies it should pick the most STACKED body, not the most WOUNDED one. A healthy
 	#     ally drowning in burn is exactly the target a cleanse exists for, and it is invisible to
 	#     the missing-HP comparison below.
+	if AuthoredActions.has_adjacent_heal(attacker):
+		return _best_heal_ally(attacker)
+
 	var cleanse_ability: CardAbility = attacker.get_active_ability()
 	if cleanse_ability != null and cleanse_ability.keyword == &"CLEANSE":
 		var stacked: TCGCardInstance = _best_cleanse_ally(attacker)
@@ -2440,101 +2374,65 @@ func _best_research_target(attacker: TCGCardInstance) -> TCGCardInstance:
 # Attack resolution
 # ---------------------------------------------------------------------------
 
-## Non-destructively predicts the outcome of attacker hitting target, for the hover
-## damage preview. Mirrors the DETERMINISTIC resistance steps of _resolve_attack
-## (steps 3-8f) without applying anything and without RNG (DODGE and stun are not
-## predicted). Field semantics are documented on AttackPreview.
-func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> AttackPreview:
-	var element: Constants.ElementType = attacker.get_active_element()
-	# The ELEMENTAL SURGE is added here as well as on the commit path, so the hover number matches
-	# the swing while a Blizzard is up — the same rule HEAL_ON_DMG follows below.
-	var raw: int = attacker.get_effective_attack() \
-		+ board_state.get_element_attack_bonus(attacker.controller_is_player, int(element))
-
-	# Steps 4-5: attacker offensive modifiers — shared with the commit path
-	# via DamagePipeline; this preview context discards the keyword events.
-	var scratch_events: Array[Dictionary] = []
-	raw = DamagePipeline.offense_modifiers(attacker, target, raw, scratch_events)
-
-	# Step 8a-CLEANSE: mirrors the identically-numbered interception in _resolve_attack, which runs
-	# BEFORE the HEAL branches. A CLEANSE ability carries the HEAL element to borrow heal targeting
-	# (it may aim at a friendly OR an enemy), but it strips element-stack tokens instead of healing.
-	# Without this branch the preview fell through to step 8b and promised Spellweaver Jess's target
-	# a heal she never delivers. A cleanse has no damage or heal number, so the preview shows none.
-	var preview_ability: CardAbility = attacker.get_active_ability()
-	if preview_ability != null and preview_ability.keyword == &"CLEANSE":
-		return _make_preview(element, false, false, 0, 0, 0, false, 0)
-
-	# Step 8b: HEAL vs non-undead heals the target (MECH is immune to heal). The shown
-	# amount is capped at the target's missing HP to match _resolve_heal_attack.
-	if element == Constants.ElementType.HEAL and not target.is_undead():
-		var heal_amount: int = DamagePipeline.heal_amount(attacker, raw)
-		var mech_immune: bool = target.definition.living_type == Constants.LivingType.MECH
-		var capped_heal: int = 0 if mech_immune else mini(heal_amount, maxi(0, target.max_hp - target.current_hp))
-		var heal_preview: AttackPreview = _make_preview(element, true, mech_immune, capped_heal, capped_heal, 0, false, 0)
-		# Swinging a heal into a FOE: no damage is dealt and the opponent gets the HP. Flagged so the
-		# hover preview can warn the player before they commit — the AI has _choose_heal_element_target
-		# steering it away from this, a human clicking the square does not.
-		heal_preview.heals_enemy = target.controller_is_player != attacker.controller_is_player
-		return heal_preview
-
-	# Step 8c: HEAL vs undead deals 150% true damage — unless HEAL_IMMUNE makes the Undead immune.
-	if element == Constants.ElementType.HEAL and target.is_undead():
-		raw = 0 if target.has_keyword(&"HEAL_IMMUNE") else DamagePipeline.heal_vs_undead_damage(attacker, raw)
-
-	# Steps 6-8f: target resistances/immunities (RESIST,
-	# ANTIDOTE, resist buff) plus full immunities (ROTBORN/FIRE_IMMUNE) — shared helper.
-	# Pass the attacker's melee-ness so a melee-type RESIST (Tall Stage) previews exactly as it lands.
-	var is_melee: bool = attacker.get_active_attack_type() == Constants.AttackType.MELEE
-	var resolved: Dictionary = target.resolve_incoming_damage(element, raw, is_melee, attacker.get_active_attack_type())
-
-	# ROTBORN transmutes incoming poison into healing instead of taking damage. Report it as a
-	# heal (capped to missing HP, matching _resolve_attack's step 7) so the hover preview paints
-	# the square/tracer green and shows a "+N" number rather than a red "no effect" hit.
-	if resolved.get("heal", 0) > 0:
-		var transmuted_heal: int = mini(int(resolved["heal"]), maxi(0, target.max_hp - target.current_hp))
-		return _make_preview(element, true, false, transmuted_heal, transmuted_heal, 0, false, 0)
-
-	if resolved.get("immune", false):
-		return _make_preview(element, false, true, 0, 0, raw, false, 0)
-
-	var final_dmg: int = resolved.get("damage", 0)
-	# HEAL_ON_DMG eats one point of the blow on the way in. It is applied inside
-	# take_damage() rather than in the resistance chain (it has to catch damage sources that never
-	# touch that chain), so the preview has to ask for it explicitly or it would promise one more
-	# point of damage than the swing actually lands.
-	final_dmg = maxi(0, final_dmg - target.transmutation_ward_conversion(final_dmg))
-	var resisted: int = maxi(0, raw - final_dmg)
-	var pool: int = target.current_shield + target.current_hp
-	var dealt: int = mini(final_dmg, pool)
-	var kills: bool = pool > 0 and final_dmg >= pool
-	var overkill: int = maxi(0, final_dmg - pool)
-	var preview: AttackPreview = _make_preview(
-		element, false, false, final_dmg, dealt, resisted, kills, overkill)
-	_add_return_attack_preview(preview, attacker, target)
+## RNG-free direct-hit prediction; random dodge/procs are not committed here.
+## The AI uses the same deterministic outcome through its combat-scoring adapter.
+func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance, include_returns: bool = true) -> AttackPreview:
+	var outcome: Dictionary = preload("res://icons_tcg/scripts/effects/attack_outcome.gd").predict(attacker, target, board_state)
+	var preview: AttackPreview = _make_preview(outcome["element"], outcome["is_heal"],
+		outcome["immune"], outcome["damage"], outcome["dealt"], outcome["resisted"],
+		outcome["kills"], outcome["overkill"])
+	preview.heals_enemy = outcome["heals_enemy"]
+	if include_returns and outcome["allows_returns"]:
+		_add_return_attack_preview(preview, attacker, target)
 	return preview
 
-## Adds the deterministic/potential reverse half of a melee exchange without rolling RNG. The live
-## path resolves PARRY and then PIP_MELEE after damage lands; hover needs to warn about both before
-## the click. Chance-based parries expose their chance separately rather than consuming the match RNG.
-static func _add_return_attack_preview(preview: AttackPreview, attacker: TCGCardInstance,
+## Return components keep their own damage identity and probability. Chances include
+## the outgoing hit landing; PARRY also requires a surviving defender and counter hit.
+## On-hit stat/proc changes are outside this deterministic direct-hit preview.
+func _add_return_attack_preview(preview: AttackPreview, attacker: TCGCardInstance,
 		target: TCGCardInstance) -> void:
 	if preview == null or attacker == null or target == null \
 			or attacker.get_active_attack_type() != Constants.AttackType.MELEE:
 		return
-	preview.return_attack_type = int(target.get_active_attack_type())
+	var hit_chance: float = 1.0 - target.get_dodge_chance()
+	var parry_chance: float = 0.0
+	var lethal_counter: bool = false
+	var counter_pools: Dictionary = preload("res://icons_tcg/scripts/effects/attack_outcome.gd").pools(attacker)
 	var parry: CardAbility = target.find_active_ability_with_keyword(&"PARRY")
-	if parry != null:
-		var counter_damage: int = target.get_effective_attack()
-		var counter_chance: int = parry.get_keyword_pct(100)
-		if counter_damage > 0 and counter_chance > 0:
-			preview.return_damage = counter_damage
-			preview.return_damage_chance = counter_chance
-			preview.return_element = Constants.ElementType.PHYSICAL
+	if parry != null and not preview.kills:
+		var counter: Dictionary = preload("res://icons_tcg/scripts/effects/attack_outcome.gd").predict(target, attacker, board_state)
+		counter_pools = counter["pools"]
+		parry_chance = clampf(float(parry.get_keyword_pct(100)) / 100.0, 0.0, 1.0) \
+			* (1.0 - attacker.get_dodge_chance())
+		lethal_counter = counter.kills
+		if not counter.is_heal:
+			preview.add_return_component("parry", counter.damage, roundi(100.0 * hit_chance * parry_chance),
+				counter.element, int(target.get_active_attack_type()))
 	var ward: CardAbility = target.find_active_ability_with_keyword(&"PIP_MELEE")
-	if ward != null and ward.element in Constants.STACKING_ELEMENTS:
+	if ward == null:
+		return
+	# The ward runs after PARRY and only while its attacker is still alive.
+	var ward_pip_survival: float = 1.0 - parry_chance if lethal_counter else 1.0
+	var ward_chance: int = roundi(100.0 * hit_chance * (1.0 - parry_chance if lethal_counter else 1.0))
+	if ward.get_keyword_count(0) > 0:
+		var returned: Dictionary = attacker.resolve_incoming_damage(ward.element, ward.get_keyword_count(0),
+			ward.attack_type == Constants.AttackType.MELEE, ward.attack_type)
+		var ward_damage: int = int(returned.get("damage", 0))
+		var projection = preload("res://icons_tcg/scripts/effects/attack_outcome.gd")
+		var without_counter: Dictionary = projection.project_heal(attacker, int(returned.get("heal", 0)))
+		var with_counter: Dictionary = projection.project_heal(attacker, int(returned.get("heal", 0)), counter_pools)
+		without_counter = projection.project_damage(attacker, ward_damage, without_counter)
+		with_counter = projection.project_damage(attacker, ward_damage, with_counter)
+		ward_pip_survival = (1.0 - parry_chance) * (1.0 if int(without_counter["pools"]["hp"]) > 0 else 0.0)
+		if not lethal_counter:
+			ward_pip_survival += parry_chance * (1.0 if int(with_counter["pools"]["hp"]) > 0 else 0.0)
+		ward_damage = int(without_counter["damage"])
+		preview.add_return_component("ward", ward_damage, ward_chance, ward.element, int(ward.attack_type))
+	if ward.element in Constants.STACKING_ELEMENTS and not attacker.is_immune_to_element_stacks(ward.element):
 		preview.return_pip_element = int(ward.element)
 		preview.return_pip_count = maxi(1, ward.stack_count)
+		preview.return_pip_chance = roundi(100.0 * hit_chance * ward_pip_survival)
+		preview.return_pip_attack_type = int(ward.attack_type)
 
 ## Builds an AttackPreview (positional field assignment helper for preview_attack).
 static func _make_preview(
@@ -2559,11 +2457,13 @@ static func _make_preview(
 	return preview
 
 ## Resolves a single attack from attacker to target following the keyword pipeline.
-## Pipeline: DODGE → base damage → UNDEAD_BANE → BOUNTY_HUNTER →
+## Pipeline: committed-attack effects → DODGE → base damage → UNDEAD_BANE → BOUNTY_HUNTER →
 ##   ROTBORN → undead phys resist → take_damage → elements → LIFESTEAL →
 ##   PARRY → PIP_MELEE → kill/LOOT/momentum
 ## bonus_damage is added at step 3 for LAUNCHER launch attacks (sacrifice HP contribution).
-func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_damage: int = 0) -> void:
+func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_damage: int = 0, is_counter: bool = false) -> void:
+	board_state.bind_card(attacker)
+	board_state.bind_card(target)
 	# Every damage number below is computed from effective stats, so the aura caches must be current
 	# before the first read. This is also the single point that covers the stance flips made
 	# immediately before an attack (11 switch_stance call sites feed this function), since a
@@ -2572,6 +2472,10 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 
 	var attack_element: Constants.ElementType = attacker.get_active_element()
 	var action_ability: CardAbility = attacker.get_active_ability()
+	_grant_attack_turn_buffs(attacker)
+	if AuthoredActions.has_adjacent_heal(attacker):
+		_resolve_adjacent_siren_heal(attacker)
+		return
 
 	# Cannabilize is Giant Skeleton's DEF action: the friendly Skeleton is deliberately sacrificed,
 	# paying every ordinary death trigger (especially Bonehunter), then its CURRENT HP becomes an
@@ -2606,14 +2510,14 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# Constants.MAX_DODGE_CHANCE_PCT inside get_dodge_chance().
 	var dodge_chance: float = target.get_dodge_chance()
 
-	if dodge_chance > 0.0 and randf() < dodge_chance:
+	if dodge_chance > 0.0 and board_state.match_rng.randf() < dodge_chance:
 		_record_dodge(target)
 		var dodge_result: Dictionary = {
 			"dodged": true, "shield_absorbed": 0, "hp_lost": 0,
 			"killed": false, "overkill": 0, "total_damage": 0,
 			"keyword_events": [{"keyword": "DODGE", "text": "DODGE: %s evaded the attack!" % target.definition.card_name}],
 		}
-		attack_resolved.emit(attacker, target, dodge_result)
+		_emit_resolved_attack(attacker, target, dodge_result, is_counter)
 		return
 
 	# Step 3: Calculate base damage (bonus_damage added here for LAUNCHER launch attacks, and the
@@ -2632,8 +2536,8 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# BOUNTY_HUNTER) — shared with preview_attack via DamagePipeline.
 	effective_damage = DamagePipeline.offense_modifiers(attacker, target, effective_damage, keyword_events)
 
-	# Step 7: POISON — ROTBORN transmutes the hit into healing; other UNDEAD are immune (zero
-	# damage, no stacks). Poison only affects the living.
+	# Step 7: living ROTBORN transmutes Poison; ANTIDOTE grants damage immunity.
+	# Undead instead takes half Poison damage through the resistance pipeline below.
 	if attack_element == Constants.ElementType.POISON and (target.transmutes_poison() or target.is_immune_to_poison()):
 		if target.transmutes_poison():
 			var heal_amount: int = target.heal_up_to_max(effective_damage)
@@ -2649,15 +2553,15 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 				"killed": false, "overkill": 0, "total_damage": 0, "immune": true, "healed": heal_amount,
 				"keyword_events": [{"keyword": "ROTBORN", "text": heal_text}],
 			}
-			attack_resolved.emit(attacker, target, heal_result)
+			_emit_resolved_attack(attacker, target, heal_result, is_counter)
 			return
 		_record_resisted(target, effective_damage)
 		var immune_result: Dictionary = {
 			"dodged": false, "shield_absorbed": 0, "hp_lost": 0,
 			"killed": false, "overkill": 0, "total_damage": 0, "immune": true,
-			"keyword_events": [{"keyword": "UNDEAD", "text": "%s is undead — immune to poison!" % target.definition.card_name}],
+			"keyword_events": [{"keyword": "ANTIDOTE", "text": "%s is immune to poison!" % target.definition.card_name}],
 		}
-		attack_resolved.emit(attacker, target, immune_result)
+		_emit_resolved_attack(attacker, target, immune_result, is_counter)
 		return
 
 	# Step 7b: FIRE_IMMUNE — target immune to fire (zero damage, no stacks)
@@ -2668,7 +2572,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			"killed": false, "overkill": 0, "total_damage": 0, "immune": true,
 			"keyword_events": [{"keyword": "FIRE_IMMUNE", "text": "FIRE_IMMUNE: %s is immune to fire!" % target.definition.card_name}],
 		}
-		attack_resolved.emit(attacker, target, immune_result)
+		_emit_resolved_attack(attacker, target, immune_result, is_counter)
 		return
 
 	# Step 8a-CLEANSE: Spellweaver Jess's Cleanse uses the heal targeting mechanic (may target
@@ -2682,7 +2586,6 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			cleanse_count *= 2
 			keyword_events.append({"keyword": "DOUBLE_ABILITY", "text": "DOUBLE_ABILITY: %s's Cleanse strips double!" % attacker.definition.card_name})
 		_resolve_cleanse(attacker, target, cleanse_count, keyword_events)
-		attacker.combat_turns_remaining -= 1
 		return
 
 	# Step 8b: HEAL vs non-undead — heals the target instead of dealing damage.
@@ -2692,7 +2595,6 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		if attacker.has_keyword(&"DOUBLE_HEALING"):
 			keyword_events.append({"keyword": "DOUBLE_HEALING", "text": "DOUBLE_HEALING: %s doubles heal amount!" % attacker.definition.card_name})
 		_resolve_heal_attack(attacker, target, heal_amount, keyword_events)
-		attacker.combat_turns_remaining -= 1
 		return
 
 	# Step 8c: HEAL vs undead — 150% damage (heal reverses against undead).
@@ -2761,20 +2663,12 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		var skip_element: bool = (target.is_immune_to_poison() and attack_element == Constants.ElementType.POISON) \
 			or (target.has_keyword(&"FIRE_IMMUNE") and attack_element == Constants.ElementType.FIRE)
 		if not skip_element:
-			var proc: Dictionary = attacker.get_active_proc()
+			var proc: Dictionary = attacker.get_active_proc(board_state)
 			var proc_chance: int = int(proc["chance"])
 			# DOUBLE_ABILITY doubles the pips a landed proc applies (the damage half already doubled
 			# via get_effective_attack()). The proc CHANCE is untouched — the keyword doubles what
 			# lands, it does not make it land more often.
 			var stacks_applied: int = maxi(1, int(proc["stacks"]))
-			# ELEMENT PROC STANDARD — an Icon's proc lands double pips half the time. Rolled here
-			# rather than in get_active_proc() so that getter stays a pure read of stored state,
-			# exactly as DOUBLE_ABILITY's doubling is rolled at cast time and read back as a flag.
-			# The two are independent and multiply: a spellweaving Icon that wins both rolls
-			# applies four pips.
-			var double_pct: int = int(proc.get("double_chance", 0))
-			if double_pct > 0 and randi() % 100 < double_pct:
-				stacks_applied *= 2
 			if attacker.spellweave_active:
 				stacks_applied *= 2
 			var elem_result: Dictionary = EffectElements.apply_element_on_hit(
@@ -2789,7 +2683,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# shape, so the two on-hit pips read alike).
 	var burn_on_hit: CardAbility = attacker.find_active_ability_with_keyword(&"BURN_ON_HIT")
 	var burn_pct: int = burn_on_hit.get_keyword_pct(100) if burn_on_hit != null else 100
-	if attacker.has_keyword(&"BURN_ON_HIT") and (burn_pct >= 100 or randi() % 100 < burn_pct):
+	if attacker.has_keyword(&"BURN_ON_HIT") and (burn_pct >= 100 or board_state.match_rng.randi() % 100 < burn_pct):
 		target.apply_element_stack(Constants.ElementType.FIRE, 1)
 		var fire_count: int = target.element_stacks.get(Constants.ElementType.FIRE, 0)
 		_emit_element_stack(target, Constants.ElementType.FIRE, fire_count)
@@ -2803,7 +2697,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# own wearer lost double shield and its victims lost nothing.
 	var shield_break: CardAbility = attacker.find_active_ability_with_keyword(&"SHIELD_BREAK")
 	if shield_break != null and (shield_break.get_keyword_pct(100) >= 100 \
-			or randi() % 100 < shield_break.get_keyword_pct(100)):
+			or board_state.match_rng.randi() % 100 < shield_break.get_keyword_pct(100)):
 		target.apply_element_stack(Constants.ElementType.SHRED, 1)
 		var shred_count: int = target.element_stacks.get(Constants.ElementType.SHRED, 0)
 		_emit_element_stack(target, Constants.ElementType.SHRED, shred_count)
@@ -2821,7 +2715,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# and only the pip is poison — an elemental proc would have to make the whole hit poison, which
 	# would leave the weapon dealing literally nothing to an undead target.
 	var poison_blades: CardAbility = attacker.find_active_ability_with_keyword(&"POISON_BLADES")
-	if poison_blades != null and randi() % 100 < poison_blades.get_keyword_pct(100):
+	if poison_blades != null and board_state.match_rng.randi() % 100 < poison_blades.get_keyword_pct(100):
 		var poison_before: int = target.element_stacks.get(Constants.ElementType.POISON, 0)
 		target.apply_element_stack(Constants.ElementType.POISON, 1)
 		var poison_count: int = target.element_stacks.get(Constants.ElementType.POISON, 0)
@@ -2833,7 +2727,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# SANGUINE_BLADES is the bleed mirror of POISON_BLADES: the hit remains PHYSICAL and only its
 	# on-hit rider is elemental.
 	var sanguine_blades: CardAbility = attacker.find_active_ability_with_keyword(&"SANGUINE_BLADES")
-	if sanguine_blades != null and randi() % 100 < sanguine_blades.get_keyword_pct(100):
+	if sanguine_blades != null and board_state.match_rng.randi() % 100 < sanguine_blades.get_keyword_pct(100):
 		var sanguine_before: int = target.element_stacks.get(Constants.ElementType.SANGUINE, 0)
 		target.apply_element_stack(Constants.ElementType.SANGUINE, 1)
 		var sanguine_count: int = target.element_stacks.get(Constants.ElementType.SANGUINE, 0)
@@ -2857,16 +2751,9 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# nothing while a fully shielded hit still does — landing the attack is what counts, not getting
 	# damage through.
 	if _active_ability != null and _active_ability.keyword == &"DISPEL":
-		# COSTS NOTHING. It was priced at the TARGET's spawn cost (1 Common / 2 Odd / 3 Icon) from
-		# round 38 until round 47. Round 38 isolated that price and measured it at **+0.1** on the
-		# only deck that runs Luke without a Mass Dispel — i.e. the cost bought nothing at the
-		# balance level while capping how often the effect could be reached at all.
-		#
-		# The pacing brake is the CARRIER, not the price. DISPEL rides an ATTACK ability, so it can
-		# only fire on a combat sub-turn the carrier actually spends swinging, at the one target it
-		# chose. A 1-speed Icon therefore dispels at most once a turn no matter how much is stacked
-		# across the board, which is the control tempo the Mages Guild is meant to have against
-		# overheal and buff stacking (docs/0.5_BALANCE_AUDIT.md round 47).
+
+		# A dispel consumes one combat action and clears only the chosen target.
+
 		if TCGBoardState.has_dispellable_state(target):
 			# The four permanent slots go through destroy_gear() — the ONE gear-destruction path, so a
 			# DISPEL pays OVERSHIELD_ON_GEAR_BREAK, emits gear_disabled and records the stat exactly as the
@@ -2884,59 +2771,63 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			keyword_events.append({"keyword": "DISPEL", "text": "DISPEL: %s resets %s to its spawn state!%s" % [
 				attacker.definition.card_name, target.definition.card_name, gear_note]})
 
-	# Step 11: LIFESTEAL — heal the authored amount when dealing HP damage.
-	if attacker.has_keyword(&"LIFESTEAL") and damage_result["hp_lost"] > 0:
-		var drained: int = attacker.get_keyword_count(&"LIFESTEAL")
-		_record_healing(attacker, attacker.heal_up_to_max(drained))
-		keyword_events.append({"keyword": "LIFESTEAL", "text": "LIFESTEAL: %s drains %d HP!" % [attacker.definition.card_name, drained]})
+	# LIFESTEAL triggers once on actual shield or HP damage; only the surplus over missing HP
+	# becomes overheal. Healing blocked by FIRE must not be converted into surplus.
+	if attacker.has_keyword(&"LIFESTEAL") and not target.is_undead() and int(damage_result["hp_lost"]) + int(damage_result["shield_absorbed"]) > 0:
+		var drained: int = attacker.get_lifesteal_amount()
+		var overflow: int = maxi(0, drained - maxi(0, attacker.max_hp - attacker.current_hp))
+		var restored: int = attacker.heal_up_to_max(drained)
+		if overflow > 0:
+			var drain_src: Dictionary = EffectSource.describe_keyword_source(attacker, &"LIFESTEAL")
+			overflow = attacker.add_overheal(overflow, str(drain_src["name"]), str(drain_src["kind"]))
+		_record_healing(attacker, restored + overflow)
+		keyword_events.append({"keyword": "LIFESTEAL", "text": "LIFESTEAL: %s gains %d HP (including %d overheal)!" % [attacker.definition.card_name, restored + overflow, overflow]})
 
 	# Step 12b: SPLASH — deal floor(effective_damage/2) to creatures adjacent to the target.
 	# DODGE applies normally. SPLASH's authored percentage is also the pip chance for each neighbour.
 	if attacker.has_keyword(&"SPLASH") and effective_damage > 0:
 		_resolve_splash_damage(attacker, target, effective_damage, attack_element)
 
-	var reflect_value: int = _get_reflect_value(target)
+	# A surviving defender takes one free normal attack in return. Counterattacks do not
+	# trigger another PARRY, but otherwise use the same damage, dodge, proc and kill paths.
+	if not is_counter and _is_melee_attack(attacker) and attacker.is_alive() and target.is_alive():
+		if _roll_parry(target):
+			keyword_events.append({"keyword": "PARRY", "text": "PARRY: %s counterattacks %s!" % [target.definition.card_name, attacker.definition.card_name]})
+			_resolve_attack(target, attacker, 0, true)
 
-	# Step 13: PARRY — triggers even if target died (simultaneous reaction to being hit)
-	# NOTE: target.is_alive() intentionally NOT checked here — the reflect is a reaction to
-	# the blow landing, not to the target surviving. attacker.is_alive() checked to handle
-	# edge cases where the attacker was killed earlier in a multi-hit scenario.
-	# Damage goes through shields first via take_damage().
-	if _is_melee_attack(attacker) and attacker.is_alive():
-		if reflect_value > 0:
-			var reflect_result: Dictionary = attacker.take_damage(reflect_value)
-			var shield_note: String = " (%d blocked by shield)" % reflect_result["shield_absorbed"] if reflect_result["shield_absorbed"] > 0 else ""
-			keyword_events.append({"keyword": "PARRY", "text": "PARRY: %s reflects %d damage to %s!%s" % [target.definition.card_name, reflect_value, attacker.definition.card_name, shield_note]})
-			parry_resolved.emit(target, attacker, reflect_value, Constants.ElementType.PHYSICAL)
-			if reflect_result["killed"]:
-				_handle_creature_death(attacker)
-
-	# Step 14: PIP_MELEE — applies the authored element-stack count to a melee attacker. NO damage
-	# is reflected. Legacy/unset counts retain the original one-stack behavior.
-	# Triggers even if the target died (simultaneous reaction to being hit).
-	# attacker.is_alive() checked here — step 13 (PARRY/REFLECT) may have killed the attacker.
-	# A creature with both PARRY and PIP_MELEE triggers step 13 first (full reflect damage),
-	# then step 14 adds the stack on top if the attacker survived.
-	#
-	# Was ELEMENTAL_PARRY: 1 guaranteed elemental damage PLUS a proc-gated stack. That reflect was
-	# a one-way tax — the decks carrying the keyword are the tier's ranged/spell decks, which never
-	# pay it back, and Furious Conflagration (12 carriers, 0% melee damage) sat at #1 for nine rounds on
-	# the strength of it. See docs/S25_EXOTIC_BALANCE_AUDIT.md §12.5.1. The ward keeps the identity
-	# — touch this creature and its element clings to you — but the payload is now purely the
-	# status effect, applied at 100% rather than rolled, so the keyword reads as a guaranteed
-	# debuff instead of chip damage. `elemental_chance` is no longer consulted here.
+	# Step 14: the elemental ward retaliates with editable damage (legacy default 0) and
+	# guaranteed stacks, even on a lethal hit. PARRY resolves first if both are present.
 	if _is_melee_attack(attacker) and attacker.is_alive() and target.has_keyword(&"PIP_MELEE"):
 		var ward_ability: CardAbility = target.find_active_ability_with_keyword(&"PIP_MELEE")
 		if ward_ability:
 			var ward_element: Constants.ElementType = ward_ability.element
+			var ward_raw: int = ward_ability.get_keyword_count(0)
+			var ward_damage: int = 0
+			var ward_killed: bool = false
+			if ward_raw > 0:
+				var resolved: Dictionary = attacker.resolve_incoming_damage(ward_element, ward_raw,
+					ward_ability.attack_type == Constants.AttackType.MELEE, ward_ability.attack_type)
+				ward_damage = int(resolved.get("damage", 0))
+				_record_resisted(attacker, maxi(0, ward_raw - ward_damage))
+				var restored: int = attacker.heal_up_to_max(int(resolved.get("heal", 0)))
+				if restored > 0:
+					_record_healing(attacker, restored)
+				var retaliation: Dictionary = attacker.take_damage(ward_damage)
+				ward_damage = int(retaliation["shield_absorbed"]) + int(retaliation["hp_lost"])
+				ward_killed = bool(retaliation["killed"])
 			var ward_pips: int = maxi(1, ward_ability.stack_count)
 			var elem_name: String = Constants.ElementType.keys()[ward_element]
-			if ward_element in Constants.STACKING_ELEMENTS:
+			var applied_pips: int = 0
+			if attacker.is_alive() and ward_element in Constants.STACKING_ELEMENTS:
+				var before_pips: int = attacker.element_stacks.get(ward_element, 0)
 				attacker.apply_element_stack(ward_element, ward_pips)
 				var ward_count: int = attacker.element_stacks.get(ward_element, 0)
 				_emit_element_stack(attacker, ward_element, ward_count)
-				parry_resolved.emit(target, attacker, 0, ward_element)
-				keyword_events.append({"keyword": "PIP_MELEE", "text": "PIP_MELEE: %s applies %d %s %s to %s (now %d)" % [target.definition.card_name, ward_pips, elem_name, "stack" if ward_pips == 1 else "stacks", attacker.definition.card_name, ward_count]})
+				applied_pips = ward_count - before_pips
+			parry_resolved.emit(target, attacker, ward_damage, ward_element)
+			keyword_events.append({"keyword": "PIP_MELEE", "text": "%s retaliates against %s: %d %s damage, %d stacks." % [target.definition.card_name, attacker.definition.card_name, ward_damage, elem_name, applied_pips]})
+			if ward_killed:
+				_handle_creature_death(attacker)
 
 	# Step 14a-bis: STUN_MELEE (Ranger Matt's "Beacon") — the STUN twin of the ward above. A melee
 	# attacker that connects is stunned outright, no roll: the payload is turns, not damage. Placed
@@ -2989,6 +2880,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			and target.get_effective_living_type() == Constants.LivingType.LIVING:
 		target._living_type_overridden = true
 		target.current_living_type = Constants.LivingType.UNDEAD
+		target.clear_undead_immune_pips()
 		keyword_events.append({"keyword": "TURN_UNDEAD", "text": "TURN_UNDEAD: %s turns %s Undead!" % [
 			attacker.definition.card_name, target.definition.card_name]})
 
@@ -3000,7 +2892,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			and target.controller_is_player != attacker.controller_is_player:
 		_apply_mesmerize(attacker, target, keyword_events)
 
-	attack_resolved.emit(attacker, target, damage_result)
+	_emit_resolved_attack(attacker, target, damage_result, is_counter)
 
 	# Step 15: Kill check
 	if damage_result["killed"]:
@@ -3019,7 +2911,12 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		if attacker.is_alive() and attacker.has_keyword(&"MOMENTUM") and damage_result["overkill"] > 0:
 			pre_death_pos = board_state.find_card_position(target)
 
+		# Soul Trap is priced from the defeated body, before its death removes it from the board.
+		# This is the same visible card cost a player paid (common minion 1, odd 2, Icon 3), not
+		# an arbitrary reward scale and not a delayed next-turn bonus.
+		var defeated_spawn_cost: int = target.get_spawn_cost()
 		_handle_creature_death(target)
+		_grant_kill_overshield(attacker)
 
 		# MOMENTUM chain
 		if attacker.is_alive() and attacker.has_keyword(&"MOMENTUM") and damage_result["overkill"] > 0:
@@ -3029,6 +2926,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			for cr: Dictionary in chain_results:
 				if cr.get("killed", false) and cr["target"] != null:
 					_handle_creature_death(cr["target"])
+					_grant_kill_overshield(attacker)
 			momentum_chain.emit(attacker, target, pre_death_pos, chain_results)
 
 		# BLOODLUST: authored permanent attack on kill (survives aura recalculation)
@@ -3036,6 +2934,13 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			var bloodlust_src: Dictionary = EffectSource.describe_keyword_source(attacker, &"BLOODLUST")
 			attacker.add_kill_bonus("attack", attacker.get_keyword_count(&"BLOODLUST"), str(bloodlust_src["name"]), str(bloodlust_src["kind"]))
 			bloodlust_triggered.emit(attacker)
+
+		# SOUL_TRAP: credit the current pool, rather than queuing next turn's income, so a kill can
+		# immediately fund another spawn, draw, or Special.  END persists any remainder normally.
+		if attacker.is_alive() and attacker.has_keyword(&"SOUL_TRAP") and defeated_spawn_cost > 0:
+			active_spawn_points += defeated_spawn_cost
+			spawn_points_received_total[attacker.controller_is_player] = int(spawn_points_received_total.get(attacker.controller_is_player, 0)) + defeated_spawn_cost
+			soul_trap_triggered.emit(attacker, defeated_spawn_cost)
 
 		# OVERSHIELD_ON_DEATH is NOT here — it is no longer an attack-kill trigger. It fires on EVERY
 		# creature death on the board, friendly or foe, and so lives in _handle_creature_death().
@@ -3070,7 +2975,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		# TCGCardInstance.get_stun_chance. Reading the first matching ability instead meant a
 		# stunning weapon was inert on a creature that already stunned.
 		var stun_chance: float = attacker.get_stun_chance()
-		if stun_chance > 0.0 and randf() < stun_chance:
+		if stun_chance > 0.0 and board_state.match_rng.randf() < stun_chance:
 			# Attributed to the creature that landed it — the attacker's
 			# card name is what lets the player find the thing that stunned them on the board.
 			target.apply_stun(EffectSource.card_name(attacker), EffectSource.relation(attacker, target))
@@ -3078,16 +2983,29 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			creature_stunned.emit(target)
 			stun_keyword_triggered.emit(attacker, target)
 
-## Resolves SPLASH damage to creatures adjacent to the primary target.
-## Deals floor(effective_damage/2) to each alive adjacent creature in the same row, THEN puts that
-## through the adjacent creature's own resistance chain (resolve_incoming_damage) — the splash is a
-## real hit of the attack's element, so RESIST, ANTIDOTE, RESIST_LAST_ELEMENT and
-## the full immunities (poison vs undead, ROTBORN's transmute, FIRE_IMMUNE) all answer it exactly as
-## they answer the primary blow. Before the S25 Exotic balance pass this called take_damage() raw and
-## every one of those was bypassed (docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic finding 4).
-## The splash carries the primary swing's melee-ness: it is the same blow spattering sideways, so a
-## melee RESIST / DUELIST parries it too.
-## DODGE checks apply normally. SPLASH's authored percentage is the pip chance for each neighbour.
+## Counter results retain the ordinary attack event for logs, telemetry and replay, with
+## the existing Parry signal supplying the reverse tracer and tutorial notification.
+func _emit_resolved_attack(attacker: TCGCardInstance, target: TCGCardInstance,
+		result: Dictionary, is_counter: bool) -> void:
+	if is_counter:
+		result["counterattack"] = true
+	attack_resolved.emit(attacker, target, result)
+	if is_counter:
+		var damage: int = int(result.get("total_damage", 0))
+		parry_resolved.emit(attacker, target, damage, attacker.get_active_element())
+
+## Pays only the living attacker credited with this kill.
+func _grant_kill_overshield(attacker: TCGCardInstance) -> void:
+	if not attacker.is_alive() or not attacker.has_keyword(&"OVERSHIELD_ON_KILL"):
+		return
+	var amount: int = attacker.get_keyword_count(&"OVERSHIELD_ON_KILL")
+	var src: Dictionary = EffectSource.describe_keyword_source(attacker, &"OVERSHIELD_ON_KILL")
+	attacker.add_overshield(amount, str(src["name"]), str(src["kind"]))
+	overshield_on_kill_triggered.emit(attacker, amount)
+
+## SPLASH starts with half the primary effective damage, floored. Each adjacent target then
+## resolves its own resistance, immunity and dodge. The attack retains its original melee type.
+
 func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardInstance, effective_damage: int, attack_element: Constants.ElementType) -> void:
 	# int(x * 0.5) == int(x / 2.0) for the non-negative damage values used here.
 	var splash_pct: int = attacker.get_keyword_pct(&"SPLASH")
@@ -3102,7 +3020,7 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 			continue
 		# DODGE check for each adjacent target
 		var dodge_chance: float = adj.get_dodge_chance()
-		if dodge_chance > 0.0 and randf() < dodge_chance:
+		if dodge_chance > 0.0 and board_state.match_rng.randf() < dodge_chance:
 			_record_dodge(adj)
 			var dodge_result: Dictionary = {
 				"dodged": true, "shield_absorbed": 0, "hp_lost": 0,
@@ -3156,7 +3074,7 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 		stats.record_damage_dealt(attacker.controller_is_player, attack_element, dealt)
 
 		# The authored SPLASH percentage is the chance to apply 1 element stack to this neighbour.
-		if attack_element in Constants.STACKING_ELEMENTS and randf() < float(splash_pct) / 100.0:
+		if attack_element in Constants.STACKING_ELEMENTS and board_state.match_rng.randf() < float(splash_pct) / 100.0:
 			adj.apply_element_stack(attack_element, 1)
 			var stack_count: int = adj.element_stacks.get(attack_element, 0)
 			_emit_element_stack(adj, attack_element, stack_count)
@@ -3166,6 +3084,7 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 		# Kill check for adjacent target
 		if splash_result["killed"]:
 			_handle_creature_death(adj)
+			_grant_kill_overshield(attacker)
 
 ## Resolves SPLASH healing to creatures adjacent to the primary heal target.
 ## Deals floor(heal_amount/2) healing to each alive adjacent ally (Living only, Mech immune).
@@ -3194,6 +3113,7 @@ func _resolve_splash_heal(attacker: TCGCardInstance, primary_target: TCGCardInst
 			splash_resolved.emit(attacker, primary_target, adj, splash_result)
 			if dmg_result["killed"]:
 				_handle_creature_death(adj)
+			_grant_kill_overshield(attacker)
 			continue
 		# Living — heal (capped at max HP)
 		var actual_splash_heal: int = adj.heal_up_to_max(splash_heal)
@@ -3203,6 +3123,7 @@ func _resolve_splash_heal(attacker: TCGCardInstance, primary_target: TCGCardInst
 
 ## Resolves direct damage to player HP when no creatures to target.
 func _resolve_direct_player_damage(attacker: TCGCardInstance, target_is_player: bool) -> int:
+	_grant_attack_turn_buffs(attacker)
 	var effective_attack: int = attacker.get_effective_attack()
 	var element: Constants.ElementType = attacker.get_active_element()
 	var face_damage: int = board_state.damage_player(target_is_player, effective_attack)
@@ -3373,22 +3294,14 @@ static func _ai_select_launch_target(candidates: Dictionary) -> TCGCardInstance:
 			worst = c
 	return worst
 
-## The damage a PARRY sends back at a melee attacker: the parrier's current effective attack
-## (stance + gear aware), or 0 when it has no live PARRY or its parry roll failed.
-##
-## The percentage is the carrying ability's keyword_value, defaulting to 100 — every shipped
-## parry counters every blow except Lucy Furr's "Underpaw" (25%), which printed its chance for two
-## minor versions while nothing rolled it. The roll only touches the RNG when a parry is actually
-## parameterised below 100, so the deterministic sweep stream is unchanged for every other card.
-## (PARRY, the gear spelling of an unparameterised PARRY, was folded in — 2026-09 audit.)
-func _get_reflect_value(creature: TCGCardInstance) -> int:
+## Rolls the authored PARRY chance; the counter's damage is resolved as a normal attack.
+func _roll_parry(creature: TCGCardInstance) -> bool:
 	if not creature.has_keyword(&"PARRY"):
-		return 0
+		return false
 	var parry: CardAbility = creature.find_active_ability_with_keyword(&"PARRY")
 	var pct: int = parry.get_keyword_pct(100) if parry != null else 100
-	if pct < 100 and randi() % 100 >= pct:
-		return 0
-	return creature.get_effective_attack()
+	return pct >= 100 or (pct > 0 and board_state.match_rng.randi() % 100 < pct)
+
 
 ## Resolves PICKPOCKET — a DEFENSE-stance ATTACK trigger. A thief that swings while braced has a
 ## its authored chance to lift one random equipped gear off the creature it hit, into its controller's hand.
@@ -3402,12 +3315,12 @@ func _get_reflect_value(creature: TCGCardInstance) -> int:
 ## thief spends its own turn and picks its own mark, which is what a thief is; the DEFENSE-stance
 ## gate keeps the cost real, since the swing lands at the (lower) defensive ability's numbers.
 func _resolve_pickpocket(thief: TCGCardInstance, victim: TCGCardInstance, keyword_events: Array[Dictionary]) -> void:
-	if randf() >= float(thief.get_keyword_pct(&"PICKPOCKET")) / 100.0:
+	if board_state.match_rng.randf() >= float(thief.get_keyword_pct(&"PICKPOCKET")) / 100.0:
 		return
 	var gear_slots: Array[TCGCardInstance] = _equipped_gear_of(victim)
 	if gear_slots.is_empty():
 		return
-	var stolen: TCGCardInstance = gear_slots[randi() % gear_slots.size()]
+	var stolen: TCGCardInstance = gear_slots[board_state.match_rng.randi() % gear_slots.size()]
 	if victim.strip_gear(stolen):
 		# Through the hand cap: a thief with a full hand still takes the gear off its victim, but
 		# the piece is discarded rather than making an eighth card (TCGBoardState.add_to_hand).
@@ -3420,7 +3333,7 @@ func _resolve_pickpocket(thief: TCGCardInstance, victim: TCGCardInstance, keywor
 ## Resolves LOOT keyword on kill — its authored chance applies independently to each equipped piece.
 func _resolve_loot(attacker: TCGCardInstance, target: TCGCardInstance) -> void:
 	for gear_card: TCGCardInstance in _equipped_gear_of(target):
-		if randf() < float(attacker.get_keyword_pct(&"LOOT")) / 100.0:
+		if board_state.match_rng.randf() < float(attacker.get_keyword_pct(&"LOOT")) / 100.0:
 			# The biggest overflow source there was: a kill on a fully-kitted creature rolls FOUR
 			# separate steals, each of which used to append to the hand unconditionally.
 			board_state.add_to_hand(gear_card, attacker.controller_is_player)
@@ -3535,8 +3448,39 @@ func _resolve_scraphunter() -> void:
 			creature.add_overshield(creature.get_keyword_count(&"OVERSHIELD_ON_GEAR_BREAK"), str(src["name"]), str(src["kind"]))
 			scraphunter_triggered.emit(creature)
 
-## Resolves a HEAL element attack against a non-undead target.
-## Living targets are healed; Mech targets are unaffected (HealEffMatrix[heal][MECH] = 0).
+## Executive Rachel grants current allies a creature-local defense buff on each
+## committed ATTACK action, including a miss. INSPIRE excludes its own carrier.
+func _grant_attack_turn_buffs(attacker: TCGCardInstance) -> void:
+	if not AuthoredActions.grants_attack_turn_defense(attacker):
+		return
+	for ally: TCGCardInstance in board_state.get_all_creatures(attacker.controller_is_player):
+		if ally != attacker and ally.is_alive():
+			board_state.bind_card(ally)
+			ally.apply_buff_until_end_of_turn("defense", 1, "Imperial Decree", EffectSource.ALLY)
+
+
+## Luminous Medic heals all adjacent Sirens once per action. Each recipient keeps
+## the ordinary HEAL Living-type and suppression contracts, without an enemy hit.
+func _resolve_adjacent_siren_heal(attacker: TCGCardInstance) -> void:
+	var amount: int = AuthoredActions.adjacent_heal_amount(attacker)
+	for recipient: TCGCardInstance in AuthoredActions.adjacent_heal_targets(attacker, board_state):
+		var result: Dictionary = {"healed": 0, "hp_lost": 0, "shield_absorbed": 0,
+			"killed": false, "overkill": 0, "total_damage": 0}
+		var effective: int = HealResolver.resolve_heal(amount, recipient.get_effective_living_type())
+		if effective > 0:
+			result["healed"] = recipient.heal_up_to_max(effective)
+			_record_healing(recipient, result["healed"])
+		elif effective < 0 and not recipient.has_keyword(&"HEAL_IMMUNE"):
+			var defense: Dictionary = recipient.resolve_incoming_damage(Constants.ElementType.HEAL,
+				-effective, attacker.get_active_attack_type() == Constants.AttackType.MELEE,
+				attacker.get_active_attack_type())
+			result = recipient.take_damage(int(defense["damage"]))
+			stats.record_damage_dealt(attacker.controller_is_player, Constants.ElementType.HEAL,
+				int(result["hp_lost"]) + int(result["shield_absorbed"]))
+		attack_resolved.emit(attacker, recipient, result)
+
+
+## Resolves ordinary capped healing against Living targets; Mech is unaffected.
 func _resolve_heal_attack(attacker: TCGCardInstance, target: TCGCardInstance, heal_amount: int, keyword_events: Array[Dictionary]) -> void:
 	if target.definition.living_type == Constants.LivingType.MECH:
 		# HEAL has no effect on Mech — emit a no-effect result
@@ -3762,7 +3706,7 @@ func _execute_end_phase() -> void:
 		if tick_results.has("fire"):
 			burn_tick.emit(card, tick_results["fire"]["stacks"], tick_results["fire"])
 		if tick_results.has("sanguine"):
-			sanguine_drain.emit(card, tick_results["sanguine"]["max_hp_drained"])
+			sanguine_drain.emit(card, tick_results["sanguine"]["hp_lost"])
 		if tick_results.has("frost") and tick_results["frost"].get("frozen", false):
 			creature_frozen.emit(card)
 		if tick_results.has("storm"):
@@ -3845,10 +3789,6 @@ func _execute_end_phase() -> void:
 		var stun_cleared: bool = was_stunned and not card.is_stunned
 		if stun_cleared or was_frozen:
 			creature_status_cleared.emit(card, stun_cleared, was_frozen)
-		# FERAL_VENGEANCE is one turn's fury, spent whether or not the extra swings were used.
-		# Deaths that happened DURING this turn sit in the pending half and are untouched here, so
-		# they arm at the top of the next one.
-		card.clear_vengeance()
 
 	# Cleanup dead
 	_cleanup_dead_creatures()
@@ -3894,9 +3834,8 @@ func _handle_creature_death(card: TCGCardInstance) -> void:
 	if not death_pos.is_empty():
 		_last_death_positions[card] = death_pos
 	_record_creature_slain(card)
-	# FERAL_VENGEANCE — every living carrier on the DEAD creature's OWN side banks a combat turn.
-	# Its own side only: the keyword is grief, not opportunism, and a cat does not get faster because
-	# the enemy lost something. Self-excluded structurally — the corpse is the creature we are burying.
+	# FERAL_VENGEANCE — each living carrier on the dead creature's own side gains speed for one turn.
+	# Enemy deaths do not trigger it. The corpse itself is excluded.
 	for ally: TCGCardInstance in board_state.get_all_creatures(card.owner_is_player):
 		if ally == card or not ally.is_alive() or not ally.has_keyword(&"FERAL_VENGEANCE"):
 			continue
@@ -4013,20 +3952,24 @@ func _cleanup_dead_creatures() -> void:
 # Win/loss checks
 # ---------------------------------------------------------------------------
 
-## Checks if either player's HP <= 0. Returns true if match ended.
+## The first player to reach zero loses. HP setters preserve that result through a compound
+## effect, so no seat-priority tie rule is needed and repeated checks cannot emit another result.
 func _check_hp_death(cause: String = "face_lethal") -> bool:
-	if board_state.player_hp <= 0 and board_state.opponent_hp <= 0:
-		_end_match("defeat", cause)
-		return true
-	elif board_state.opponent_hp <= 0:
-		_end_match("victory", cause)
-		return true
-	elif board_state.player_hp <= 0:
-		_end_match("defeat", cause)
-		return true
-	return false
+	if match_state != MatchState.IN_PROGRESS:
+		return match_state in [MatchState.VICTORY, MatchState.DEFEAT]
+	var defeated: int = board_state.get_defeated_side()
+	if defeated == -1:
+		return false
+	_end_match("defeat" if defeated == 1 else "victory", cause)
+	return true
 
 func _end_match(result: String, cause: String = "face_lethal") -> void:
+	if match_state != MatchState.IN_PROGRESS or board_state.get_defeated_side() == -1:
+		return
+	# Close all input/clock waits before notifying listeners; the result is final.
+	_turn_timing_active = false
+	awaiting_remote_play = false
+	awaiting_remote_combat = false
 	match result:
 		"victory":
 			match_state = MatchState.VICTORY

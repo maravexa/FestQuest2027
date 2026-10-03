@@ -1,7 +1,7 @@
 ## probe_victory — headless gate for the Icons TCG post-game screen (PostGameController).
 ##
 ## Run: `godot --headless tools/probe_victory.tscn` (a SCENE, not --script: autoloads must be live
-## and Godot 4.7 cannot dispatch GDScript statics under --script — see docs/ICONS_AND_MINIONS.md).
+## and Godot 4.7 cannot dispatch GDScript statics under --script — see docs/games/icons-tcg/verification.md).
 ##
 ## Covers the tabbed rework: the three tabs and their default, Q / E cycling, the unified
 ## SPIN ALL → CONTINUE action button, the faction-coloured rich subtitle, and the review tab's

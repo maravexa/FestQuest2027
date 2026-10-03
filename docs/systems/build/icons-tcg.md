@@ -1,0 +1,71 @@
+# Icons TCG builds
+
+## Sources and product selection
+
+[`project.godot`](../../../project.godot) selects `icons_tcg/scenes/tcg_main.tscn` for `tcg_only`. [`export_presets.cfg`](../../../export_presets.cfg) defines Linux, Windows, Android, and Web TCG presets. The existence of a preset does not establish current download availability or platform testing.
+
+[`BuildProfile`](../../../shared/util/build_profile.gd) owns runtime product/capability checks. `--tcg-only` selects standalone behavior from source; the full-project menu redirects to the TCG scene. Exported products use the feature-specific boot setting. `--seasons=s25` narrows a source run's content ceiling.
+
+```sh
+godot --headless --editor --path . --quit
+godot --path . -- --tcg-only --seasons=s25
+```
+
+Use the editor version in [`.godot-version`](../../../.godot-version) and matching custom export templates. The validator checks the editor's version and source revision against template manifests; a successful local run with a different cached template is not equivalent.
+
+## Content and dependency boundaries
+
+TCG presets currently declare `tcg_only,season_s25`; Web also declares `lowres_art`. Availability combines build inclusion, release gates, and profile progression. [`BuildProfile.shipped_seasons()`](../../../shared/util/build_profile.gd) uses explicit tags or CLI overrides; an untagged source/tool run defaults to all season slugs. A source-only season test does not verify export stripping.
+
+The presets exclude assets and content by path, and export plugins prepare resources/manifests. Keep these mechanisms aligned:
+
+- [`TCGOnlyStripExportPlugin`](../../../addons/tcg_only_strip/tcg_only_strip_export_plugin.gd) duplicates card definitions and clears `model_scene` for TCG and Icons Mini 2D exports. Source `.tres` files remain unchanged. Excluding referenced models without clearing the resource references can break card loads.
+- [`addons/card_manifest/`](../../../addons/card_manifest/) supplies exported discovery information. Runtime discovery cannot assume a source-directory scan behaves the same in an exported pack.
+- [`addons/asset_manifest/`](../../../addons/asset_manifest/) filters the generic image/model catalogue for TCG using the target season features and the active preset's exclusion globs. Card/concept manifests share the same feature-to-season resolver. Only the generated export payload changes; source assets remain untouched. The `asset_manifest` contract checks actual preset filtering; inspect the packed manifest and its referenced resources after exporting.
+- The full autoload registration remains shared. Product gates do not imply that `ff27/` or sibling-game source can simply be deleted.
+- Custom no-3D templates require guards **before** loading scripts that name unavailable engine classes. See `BuildProfile.has_3d()` and the dynamic-load seams in shared services.
+
+Build rules may hide unavailable content, but must not discard unrelated saved state. See [cards and season boundaries](../data-spine/cards-seasons-and-mods.md).
+
+## Native exports
+
+Linux and Windows release presets reference custom templates under `build/templates/`. [`tools/build_no3d_templates.sh`](../../../tools/build_no3d_templates.sh) builds them; inspect its toolchain/version parameters before running it. Android uses its own preset and SDK/template requirements. Read the actual preset's permissions and output path rather than copying historical instructions.
+
+The native and Web builders default to `.godot-version` and write template manifests with engine revision and binary/build-script hashes. Rebuild after changing either the pin or the builder. Web additionally requires the engine release's Emscripten version and the matching thread configuration.
+
+Once the required templates and imports exist:
+
+```sh
+mkdir -p build/iconstcg
+godot --headless --path . --export-release "Icons TCG — Linux"
+godot --headless --path . --export-release "Icons TCG — Windows"
+```
+
+The output names and paths are owned by the presets; the runtime version is `Constants.BUILD_VERSION`. Reconcile those fields when releasing. Generated build output stays outside source control and should have `.gdignore` protection against project import.
+
+## Clean TCG validation
+
+The reproducible path uses a separate tree, not the existing editor import cache:
+
+```sh
+tools/build_no3d_templates.sh
+tools/build_web_template.sh
+python3 tools/prepare_tcg_release_source.py --output /absolute/new/tcg-source
+python3 tools/validate_tcg_release.py \
+  --project /absolute/new/tcg-source --godot godot \
+  --output /absolute/new/tcg-evidence --exports linux windows web
+```
+
+[`prepare_tcg_release_source.py`](../../../tools/prepare_tcg_release_source.py) copies Git-visible source and built templates. It omits only the five 3D asset roots explicitly excluded by every TCG preset and clears model references only in copied card resources. Original card data is unchanged. The preparation manifest identifies the exact original/staged bytes. This avoids importing unused 3D assets whose textures are absent from the full-project checkout; it does not suppress import errors. See [ADR 0015](../../architecture/decisions/0015-tcg-release-validation.md).
+
+[`validate_tcg_release.py`](../../../tools/validate_tcg_release.py) requires an empty import cache by default, isolates user profiles, checks every focused contract and canonical documentation, then exports and packages the selected targets. It fails on engine/script errors, missing completion markers, mismatched templates or source changes. Evidence includes commands, logs and artifact hashes. `--allow-existing-import-cache` explicitly labels a diagnostic incremental run; omit `--exports` for validation without packaging.
+
+## Release boundary
+
+Before distributing a target, check its actual boot scene, included card seasons, card/model/art resolution, profile persistence, relevant menu capability gates, and in-game licenses/notices. Native LAN needs real host/guest testing on the target network/platform. Browser behavior has [separate constraints](web.md).
+
+[`release.yml`](../../../.github/workflows/release.yml) runs this TCG path on manual dispatch or version tags. It downloads the pinned editor with a checksum, builds/caches matching templates, and uploads Linux, Windows and Web candidate packages plus evidence with read-only repository permissions. It does not publish a release or deploy a website. Android remains a separate SDK/device workflow; the presence of a platform label in multiplayer does not establish a release target.
+
+CI also runs [`smoke_tcg_export.py`](../../../tools/smoke_tcg_export.py) against the packaged Linux executable with a fresh home/profile, Xvfb and software OpenGL. It observes TCG scene/menu-audio loading, sends `WM_DELETE_WINDOW` to that process's window, and checks the complete exit/error log. This covers graphical startup and production window-close shutdown, not visual quality or packaged gameplay/persistence. It requires Xvfb, libX11 and Mesa. Shipping templates retain Godot's disabled external-script/path overrides; source gameplay and persistence fixtures do not establish those same behaviors in an exported artifact.
+
+Use [TCG verification](../../games/icons-tcg/verification.md) for engine checks. Record exported-artifact results separately: parser/headless source checks do not validate custom templates, export filters, notices in the pack, or graphics/platform behavior. Build sizes and minimum-hardware claims require dated measurements of the actual target.

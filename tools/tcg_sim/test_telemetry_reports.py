@@ -15,6 +15,28 @@ from build_balance_report import (_rebucket_histogram_rows, adaptive_win_distrib
                                   decorate_card, turn_band_series)
 
 
+class ElementalCardReportTests(unittest.TestCase):
+    def test_wolf_report_uses_authored_scraphunter_amount(self):
+        from build_report_data import parse_card
+        path = Path(__file__).resolve().parents[2] / "shared/data/cards/s25/trashfighters/tf_armored_wolf.tres"
+        wolf = decorate_card(parse_card(path), "")
+        passive = next(a for a in wolf["display_abilities"] if a["name"] == "Scraphunter")
+        self.assertEqual(passive["keyword"], "OVERSHIELD_ON_KILL")
+        self.assertEqual(passive["keyword_value"], 2)
+        self.assertEqual(passive["desc"], "+2 OverSHD per kill")
+
+    def test_luna_and_staff_report_the_runtime_percentages(self):
+        from build_report_data import parse_card
+        root = Path(__file__).resolve().parents[2] / "shared/data/cards/s25/mages_guild"
+        luna = decorate_card(parse_card(root / "mg_luna_starpaw.tres"), "")
+        bite = next(a for a in luna["display_abilities"] if a["name"] == "Hex Bite")
+        self.assertEqual(bite["proc_chance"], 150)
+        self.assertEqual(bite["proc_pips"], [100, 50])
+        for name in ("flame", "frost", "storm"):
+            staff = decorate_card(parse_card(root / f"mg_{name}_staff.tres"), "")
+            self.assertEqual(staff["display_abilities"][0]["elemental_chance_bonus"], 150)
+
+
 class TurnBandSeriesTests(unittest.TestCase):
     def test_moment_only_deck_series_is_retained_without_claiming_percentiles(self):
         telemetry = {"deck": {"4": {

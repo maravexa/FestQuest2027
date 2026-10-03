@@ -17,14 +17,14 @@ keyword = &"DISPEL"
 damage_modifier = 4
 attack_type = 2
 element = 8
-elemental_chance = 100
+elemental_chance = 150
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Cleanse"
 description = "-2 pips on target"
 keyword = &"CLEANSE"
-shield_modifier = 3
+shield_modifier = 4
 attack_type = 2
 element = 6
 keyword_value = 2
@@ -34,6 +34,7 @@ script = ExtResource("2_ability")
 ability_name = "Spellweave"
 description = "50% each turn to double her spells"
 keyword = &"DOUBLE_ABILITY"
+keyword_value = 50
 
 [resource]
 script = ExtResource("1_carddef")

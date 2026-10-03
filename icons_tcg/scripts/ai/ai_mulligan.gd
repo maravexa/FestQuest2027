@@ -11,6 +11,8 @@ static func evaluate_hand(
 	mode: Constants.AIPersonalityMode,
 	tier: int
 ) -> Array[int]:
+	if hand.is_empty():
+		return []
 	var scored: Array[Dictionary] = []
 	for i: int in range(hand.size()):
 		var score: float = _score_card_for_mulligan(hand[i], mode)

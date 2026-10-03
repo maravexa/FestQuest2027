@@ -135,7 +135,8 @@ func _build_horizontal(panel: Control) -> void:
 		_toggle.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	else:
 		_toggle.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	_toggle.z_index = 5
+	# Last sibling draws above its content without escaping into later menus/modals.
+	_toggle.z_index = 0
 	add_child(_toggle)
 
 

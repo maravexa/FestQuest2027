@@ -349,7 +349,7 @@ func _rebuild_page() -> void:
 	body.text = TutorialPopup.render_body(str(hint.get("body", "")))
 	column.add_child(body)
 
-	var demo_config: Dictionary = hint.get("demo", {})
+	var demo_config: Dictionary = TutorialLevels.demo_for_hint(hint)
 	if not demo_config.is_empty():
 		var demo: TutorialDemoBoard = TutorialDemoBoard.new()
 		demo.size_flags_horizontal = Control.SIZE_EXPAND_FILL

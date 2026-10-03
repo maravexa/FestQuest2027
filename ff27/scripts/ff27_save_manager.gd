@@ -91,7 +91,7 @@ func _process(delta: float) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		save_game(AUTO_SAVE_SLOT)
-		get_tree().quit()
+		AudioMgr.request_quit()
 
 
 # DEBUG — remove before release

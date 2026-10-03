@@ -8,7 +8,8 @@ The data spine is the project-wide set of autoload services, shared resource sch
 
 - `project.godot` `[autoload]` is the complete registration order and path list.
 - `autoloads/`, `core/`, and `shared/types/` contain the implementation and schemas.
-- [../CORE_DATA_SPINE.md](../CORE_DATA_SPINE.md) is the current detailed reference.
+- [Autoloads and saves](data-spine/autoloads-and-save.md) and [cards, seasons, mods](data-spine/cards-seasons-and-mods.md) describe the shared boundaries.
+- [Legacy cross-game inventory](../CORE_DATA_SPINE.md) remains for other domains; TCG changes use the current TCG pages and implementation.
 - [../modding/mod_json_schema.md](../modding/mod_json_schema.md) is the current public mod-data contract.
 
 ## Durable constraints

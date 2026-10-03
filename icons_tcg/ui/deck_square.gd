@@ -41,7 +41,7 @@ func _build_ui() -> void:
 	_deck_label.size_flags_stretch_ratio = 1.0  # 20% (1/5)
 	# 12, not 9: `keep_height` pins the logical canvas at 1080 tall, so any shorter window scales
 	# every glyph by height/1080 — 9 became 6.4 physical px on the 1366x768 panels this ships to.
-	# 12 is the floor that survives that downscale (8.5 px) and the string is a fixed 4 characters.
+	# 12 is the floor that survives that downscale (8.5 px); keep both status labels compact.
 	_deck_label.add_theme_font_size_override("font_size", UITouch.font_px(12))
 	_deck_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	vbox.add_child(_deck_label)
@@ -81,6 +81,13 @@ func update_count(remaining: int) -> void:
 		_count_label.text = str(remaining)
 		_count_label.add_theme_font_size_override("font_size", 36)
 		_count_label.add_theme_color_override("font_color", Color.WHITE)
+
+
+func update_revealed_card(card: TCGCardInstance) -> void:
+	var known: bool = card != null and card.definition != null
+	_deck_label.text = "SEEN" if known else "DECK"
+	tooltip_text = "Revealed top card: %s\nOpen deck details to inspect it." % card.definition.card_name \
+		if known else ""
 
 func _on_gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:

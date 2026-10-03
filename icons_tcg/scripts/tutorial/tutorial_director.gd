@@ -113,12 +113,16 @@ func _on_match_started() -> void:
 	_fire_matching("match_start")
 
 func _on_match_ended(_result: String) -> void:
-	# The post-game screen owns the ending — stop firing and drop anything still queued. An open
-	# popup is left alone (the post-game overlay draws above it; dismissing it costs nothing).
 	_match_over = true
 	_queue.clear()
-	# A parked AI loop must never dangle across the end of the match.
+	if _popup != null:
+		_popup.dismiss()
 	_mm.action_gate_released.emit()
+
+func _exit_tree() -> void:
+	if is_instance_valid(_mm) and _mm.action_gate == Callable(self, "_gate_held"):
+		_mm.action_gate = Callable()
+		_mm.action_gate_released.emit()
 
 func _on_turn_started(_turn_num: int, _is_player: bool) -> void:
 	_ai_attack_counts.clear()
@@ -132,11 +136,12 @@ func _on_turn_started(_turn_num: int, _is_player: bool) -> void:
 func _eval_player_turn_conditions() -> void:
 	if _match_over or _mm == null or _mm.board_state == null:
 		return
-	if _mm.match_state != TCGMatchManager.MatchState.IN_PROGRESS or not _mm.is_player_turn:
+	if _mm.match_state != TCGMatchManager.MatchState.IN_PROGRESS or not _mm.is_player_turn \
+			or _mm.current_phase != Constants.TurnPhase.PLAY:
 		return
 	var has_ready_attacker: bool = false
 	for creature: TCGCardInstance in _mm.board_state.get_all_creatures(true):
-		if creature.is_alive() and creature.creature_state == Constants.CreatureState.AWAKE:
+		if creature.can_attack():
 			has_ready_attacker = true
 			break
 	if not has_ready_attacker:
@@ -152,13 +157,15 @@ func _eval_player_turn_conditions() -> void:
 		_fire_matching("enemy_board_empty")
 
 func _on_creature_spawned(card: TCGCardInstance, _row: Constants.BoardRow, _slot: int) -> void:
-	if card.owner_is_player:
+	if card.controller_is_player:
 		return
 	var card_id: StringName = card.definition.id
 	_fire_matching("enemy_spawn", func(when: Dictionary) -> bool:
 		return _when_lists_card(when, card_id))
 
-func _on_element_stack_applied(_target: TCGCardInstance, element: Constants.ElementType, _new_count: int) -> void:
+func _on_element_stack_applied(_target: TCGCardInstance, element: Constants.ElementType, new_count: int) -> void:
+	if new_count <= 0:
+		return
 	_fire_matching("element_applied", func(when: Dictionary) -> bool:
 		return int(when.get("element", -1)) == element)
 
@@ -170,10 +177,6 @@ func _on_special_played(card: TCGCardInstance, result: Dictionary) -> void:
 	# only place a board-wide mend (Nature's Mending, Soothing Broth) can raise the heal trigger.
 	if int(result.get("total_healed", 0)) > 0:
 		_fire_matching("heal")
-	# The stun trigger also accepts its listed stun SPECIALS: Lullaby's stun happens inside the
-	# resolver without a creature_stunned emission, so the cast itself is the reliable moment.
-	_fire_matching("stun", func(when: Dictionary) -> bool:
-		return card_id in (when.get("cards", []) as Array))
 
 func _on_stance_changed(card: TCGCardInstance, stance: Constants.Stance) -> void:
 	var card_id: StringName = card.definition.id
@@ -184,6 +187,7 @@ func _on_stance_changed(card: TCGCardInstance, stance: Constants.Stance) -> void
 		if not _when_accepts_side(when, is_player):
 			return false
 		return not when.has("stance") or int(when["stance"]) == stance)
+	_eval_player_turn_conditions.call_deferred()
 
 func _on_parry_resolved(defender: TCGCardInstance, _attacker: TCGCardInstance, _damage: int, _element: Constants.ElementType) -> void:
 	# Only when the AI's defender punished the PLAYER's attacker — the counterdamage hint reads
@@ -192,8 +196,9 @@ func _on_parry_resolved(defender: TCGCardInstance, _attacker: TCGCardInstance, _
 	if defender != null and not defender.controller_is_player:
 		_fire_matching("parry")
 
-func _on_creature_stunned(_card: TCGCardInstance) -> void:
-	_fire_matching("stun")
+func _on_creature_stunned(card: TCGCardInstance) -> void:
+	if card.lost_turn_count > 0:
+		_fire_matching("stun")
 
 func _on_momentum_chain(_attacker: TCGCardInstance, _killed: TCGCardInstance, _pos: Dictionary, _chain: Array[Dictionary]) -> void:
 	_fire_matching("momentum")
@@ -202,7 +207,8 @@ func _on_momentum_chain(_attacker: TCGCardInstance, _killed: TCGCardInstance, _p
 ## pipeline hands back rather than off separate signals — the pipeline is where "was this dodged /
 ## resisted / healed" is actually decided, and it reports all three in the same dictionary.
 func _on_attack_resolved(attacker: TCGCardInstance, _target: TCGCardInstance, result: Dictionary) -> void:
-	_track_ai_attack(attacker)
+	if not bool(result.get("counterattack", false)):
+		_track_ai_attack(attacker)
 	if bool(result.get("dodged", false)):
 		_fire_matching("dodge")
 	# IMMUNE is the total case of the same thing, so one hint covers both — the copy names the
@@ -248,7 +254,7 @@ func _on_direct_damage(attacker: TCGCardInstance, _target_is_player: bool, _dama
 ## multi_attack: an AI CREATURE's second strike inside one turn. attack_resolved is also emitted
 ## for special-card "hits", so gear/special classes are filtered out.
 func _track_ai_attack(attacker: TCGCardInstance) -> void:
-	if attacker == null or attacker.controller_is_player:
+	if attacker == null or attacker.controller_is_player or _mm.is_player_turn:
 		return
 	var cls: int = attacker.definition.card_class
 	if cls != Constants.CardClass.MINION and cls != Constants.CardClass.ICON:

@@ -7,11 +7,12 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Mesmerize"
-description = "TAUNT ON HIT: the last enemy this Siren hits can only attack her back."
-keyword = &"TAUNT_ON_HIT"
+description = "100% chance to stun for 1 turn on hit"
+keyword = &"STUN"
 damage_modifier = 2
 attack_type = 2
 element = 4
+keyword_value = 100
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -42,8 +43,8 @@ living_type = 0
 hp = 9
 attack = 2
 defense = 2
-speed = 3
-keywords = Array[StringName]([&"TAUNT_ON_HIT", &"COPY_ELEMENT_ON_HIT", &"RESIST_LAST_ELEMENT"])
+speed = 1
+keywords = Array[StringName]([&"STUN", &"COPY_ELEMENT_ON_HIT", &"RESIST_LAST_ELEMENT"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

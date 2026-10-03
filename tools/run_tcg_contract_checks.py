@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Run focused TCG checks on Linux with disposable profiles and fail-closed logs."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+
+ROOT = Path(__file__).resolve().parents[1]
+# Each enabled check still receives empty, disposable user directories.
+BUNDLED_MOD_CHECKS: set[str] = set()
+# A zero exit alone cannot distinguish a complete GDScript check from an aborted section.
+CHECKS = {
+    "menu_layout": (["tools/verify_tcg_menu_layout.tscn"], r"^TCG MENU LAYOUT: PASS \(0 failures\)$"),
+    "asset_manifest": (["tools/verify_tcg_asset_manifest.tscn"], r"^TCG ASSET MANIFEST: PASS \(0 failures\)$"),
+    "audio": (["--script", "tools/verify_audio.gd"], r"^=== PASSED ===$"),
+    "audio_lifecycle": (["tools/verify_audio_lifecycle.tscn"], r"^AUDIO LIFECYCLE: PASS \(0 failures\)$"),
+    "reveal": (["tools/verify_tcg_private_reveal.tscn"], r"^TCG PRIVATE REVEAL: PASS \(0 failures\)$"),
+    "outcomes": (["tools/verify_tcg_attack_outcomes.tscn"], r"^TCG ATTACK OUTCOMES: PASS \(0 failures\)$"),
+    "specials": (["tools/verify_tcg_special_effects.tscn"], r"^TCG SPECIAL EFFECTS: PASS \(0 failures\)$"),
+    "lessons": (["tools/verify_tcg_tutorial_contracts.tscn"], r"^TCG TUTORIAL CONTRACTS: PASS \(0 failures; 5/5 sections\)$"),
+    "tournament": (["tools/verify_tcg_tournament_contracts.tscn"], r"^TCG TOURNAMENT CONTRACTS: PASS \(0 failures; 3/3 sections\)$"),
+    "actions_rng": (["tools/verify_tcg_action_rng_contracts.tscn"], r"^TCG ACTION/RNG CONTRACTS: PASS \(0 failures; 2/2 sections\)$"),
+    "presentation": (["tools/verify_tcg_presentation_persistence.tscn"], r"^TCG PRESENTATION/PERSISTENCE: PASS \(0 failures\)$"),
+    "docs": (["tools/verify_tcg_doc_contracts.tscn"], r"^TCG DOC CONTRACTS: PASS \(0 failures; 6/6 sections\)$"),
+    "ward": (["tools/verify_tcg_preview_ward_contract.tscn"], r"^TCG WARD PREVIEW CONTRACT: PASS \(0 failures\)$"),
+    "rules": (["--script", "tools/verify_tcg_rules.gd"], r"^FAILURES: none$"),
+    "canon": (["tools/verify_card_canon.tscn"], r"^RESULT: PASS$"),
+    "undead": (["tools/verify_undead_rules.tscn"], r"^Undead failures: 0$"),
+    "mending": (["tools/verify_mending_lifesteal.tscn"], r"^Mending/Lifesteal failures: 0$"),
+    "parry": (["tools/verify_parry_counterattack.tscn"], r"^Parry counterattack verification: 0 failures$"),
+    "sanguine": (["tools/verify_sanguine_cap.tscn"], r"^Sanguine/AI/UI failures: 0$"),
+    "elements": (["--script", "tools/test_element_ticks.gd"], r"^ALL PASS \(failures=0\)$"),
+    "bars": (["tools/verify_card_slot_bars.tscn"], r"^RESULT: PASS \([0-9]+ checks\)$"),
+    "aoe": (["tools/verify_aoe_targeting.tscn"], r"^RESULT: PASS$"),
+    "lan": (["tools/verify_multiplayer_versions.tscn"], r"^MULTIPLAYER VERSIONS: PASS \(0 failures\)$"),
+    "tutorial": (["tools/verify_tutorial.tscn"], r"^RESULT: PASS$"),
+    "help": (["tools/verify_help_menu.tscn"], r"^RESULT: PASS$"),
+}
+ERROR_LINE = re.compile(r"(?:SCRIPT ERROR:|(?:^|\s)ERROR:|^\s*FAIL\b|^RESULT: FAIL)", re.MULTILINE)
+
+
+def digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def source_manifest() -> dict[str, str]:
+    """Record executable sources/configuration, excluding caches and audit artifacts."""
+    extensions = {".gd", ".tres", ".tscn", ".godot", ".cfg", ".json", ".py"}
+    excluded = {".git", ".godot", "archive", "proposed_docs", "scratchpad", "node_modules", ".venv"}
+    result = {}
+    for directory, children, names in os.walk(ROOT):
+        children[:] = sorted(name for name in children if name not in excluded
+                             and not (Path(directory) == ROOT and name == "build"))
+        for name in sorted(names):
+            path = Path(directory) / name
+            if path.suffix in extensions and not path.is_symlink():
+                result[path.relative_to(ROOT).as_posix()] = digest(path)
+    return result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--godot", default="godot", help="Godot executable (project requires 4.7)")
+    parser.add_argument("--checks", nargs="+", choices=CHECKS, default=list(CHECKS))
+    parser.add_argument("--timeout", type=float, default=180, help="Maximum seconds per scene")
+    parser.add_argument("--output", type=Path, help="New evidence directory; defaults to /tmp")
+    args = parser.parse_args()
+    if not sys.platform.startswith("linux"):
+        parser.error("Profile isolation currently supports Linux XDG directories only")
+    if args.timeout <= 0:
+        parser.error("--timeout must be positive")
+    executable = shutil.which(args.godot)
+    if executable is None:
+        parser.error(f"Godot executable not found: {args.godot}")
+    # An absolute custom user path could bypass XDG isolation before any test code executes.
+    project_text = (ROOT / "project.godot").read_text()
+    if re.search(r"^config/use_custom_user_dir\s*=\s*true\s*$", project_text, re.MULTILINE):
+        parser.error("Review custom project user-directory configuration before running this isolator")
+    if args.output:
+        output = args.output.resolve()
+        output.mkdir(parents=True, exist_ok=False)
+    else:
+        output = Path(tempfile.mkdtemp(prefix="festquest-tcg-contracts-"))
+    version = subprocess.check_output([executable, "--version"], text=True, timeout=15).strip()
+    baseline = source_manifest()
+    (output / "source-sha256.json").write_text(json.dumps(baseline, indent=2) + "\n")
+    git_root = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=ROOT,
+                              capture_output=True, text=True, check=False)
+    has_git = git_root.returncode == 0 and Path(git_root.stdout.strip()).resolve() == ROOT
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip() if has_git else None
+    status = subprocess.check_output(["git", "status", "--short"], cwd=ROOT, text=True) if has_git else \
+        "Unavailable: source snapshot has no Git metadata; see source-sha256.json.\n"
+    (output / "git-status.txt").write_text(status)
+    report = {"engine": version, "head": head, "git_metadata_available": has_git,
+              "project": str(ROOT), "mods": "bundled packs enabled only for: " + ", ".join(sorted(BUNDLED_MOD_CHECKS)) if BUNDLED_MOD_CHECKS else "disabled (--no-mods)",
+              "profile": "new XDG directories per check; no real profile copied", "checks": []}
+    print(f"Evidence: {output}\nEngine: {version}", flush=True)
+    for name in args.checks:
+        command_args, marker = CHECKS[name]
+        work = output / name
+        work.mkdir()
+        env = os.environ.copy()
+        for key, dirname in (("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache")):
+            directory = work / dirname
+            directory.mkdir()
+            env[key] = str(directory)
+        env["TCG_CONTRACT_USER_ROOT"] = str(work / "data")
+        # A restart contract runs multiple processes against this one disposable profile.
+        stages = command_args if command_args and isinstance(command_args[0], list) else [command_args]
+        commands = [[executable, "--headless", "--path", str(ROOT), *stage, *([] if name in BUNDLED_MOD_CHECKS else ["--", "--no-mods"])]
+                    for stage in stages]
+        log = work / "output.log"
+        start = time.monotonic()
+        timed_out = False
+        returncodes = []
+        with log.open("w") as stream:
+            for command in commands:
+                try:
+                    completed = subprocess.run(command, cwd=ROOT, env=env, stdout=stream,
+                                               stderr=subprocess.STDOUT, timeout=args.timeout, check=False)
+                    returncode = completed.returncode
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+                    returncode = None
+                returncodes.append(returncode)
+                if returncode != 0:
+                    break
+        text = log.read_text(errors="replace")
+        errors = [line for line in text.splitlines() if ERROR_LINE.search(line)]
+        marker_seen = re.search(marker, text, re.MULTILINE) is not None
+        passed = returncode == 0 and marker_seen and not errors and not timed_out
+        result = {"name": name, "pass": passed, "returncode": returncode, "timed_out": timed_out,
+                  "completion_marker": marker_seen, "errors": errors, "seconds": round(time.monotonic() - start, 2),
+                  "command": commands[0], "log": str(log.relative_to(output)), "sha256": digest(log)}
+        if len(commands) > 1:
+            result.update(commands=commands, stage_returncodes=returncodes)
+        report["checks"].append(result)
+        (output / "results.json").write_text(json.dumps(report, indent=2) + "\n")
+        print(f"{'PASS' if passed else 'FAIL'} {name}: exit={returncode}, completion={marker_seen}, "
+              f"errors={len(errors)}, timeout={timed_out} ({result['seconds']}s)", flush=True)
+    after = source_manifest()
+    changed = sorted(path for path in baseline.keys() | after.keys() if baseline.get(path) != after.get(path))
+    report["sources_changed_during_run"] = changed
+    report["pass"] = all(check["pass"] for check in report["checks"]) and not changed
+    (output / "results.json").write_text(json.dumps(report, indent=2) + "\n")
+    if changed:
+        print(f"FAIL: {len(changed)} source files changed while checks ran; rerun on a stable tree", flush=True)
+    return 0 if report["pass"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -15,12 +15,12 @@ script = ExtResource("2_ability")
 ability_name = "Chef's Kiss"
 damage_modifier = 3
 element = 3
-elemental_chance = 100
+elemental_chance = 150
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Iron Armor"
-keyword = &"RESIST"
+keyword = &"RESIST_MELEE"
 shield_modifier = 3
 elemental_resistances = Array[int]([5])
 keyword_value = 50
@@ -40,8 +40,8 @@ rarity = 3
 card_class = 0
 subclass = "Beast"
 faction = 2
-hp = 6
-keywords = Array[StringName]([&"RESIST", &"COMPANION"])
+hp = 7
+keywords = Array[StringName]([&"RESIST_MELEE", &"COMPANION"])
 companion_partner_ids = Array[StringName]([&"tf_recycler_angie"])
 attack_ability = SubResource("Resource_npt8t")
 defense_ability = SubResource("CardAbility_2")

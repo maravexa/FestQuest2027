@@ -334,7 +334,7 @@ func _build_controls_panel() -> Control:
 	_mode_toggle.toggled.connect(_on_mode_toggled)
 	col.add_child(_mode_toggle)
 
-	_char_option = OptionButton.new()
+	_char_option = ThemedDropdown.make()
 	_char_option.item_selected.connect(_on_character_selected)
 	col.add_child(_char_option)
 
@@ -352,7 +352,7 @@ func _build_controls_panel() -> Control:
 	# Texture tint — recolour regions WITHIN a surface (so a black trim / a stripe takes a DIFFERENT role
 	# colour than the base cloth), instead of one flat multiply.
 	col.add_child(_section_label("Texture Tint"))
-	_tint_mode_option = OptionButton.new()
+	_tint_mode_option = ThemedDropdown.make()
 	_tint_mode_option.add_item("Off — flat tint", 0)
 	_tint_mode_option.add_item("Luminance (auto: light=Main, dark=Alt)", 1)
 	_tint_mode_option.add_item("Mask (RGB → Main/Alt/Accent)", 2)
@@ -955,7 +955,7 @@ func _rebuild_surface_rows() -> void:
 		lbl.custom_minimum_size = Vector2(150, 0)
 		lbl.clip_text = true
 		row.add_child(lbl)
-		var opt := OptionButton.new()
+		var opt := ThemedDropdown.make()
 		opt.add_item("None", ClothingDyer.Role.NONE)
 		opt.add_item("Main", ClothingDyer.Role.MAIN)
 		opt.add_item("Alt", ClothingDyer.Role.ALT)

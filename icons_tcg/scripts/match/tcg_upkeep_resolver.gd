@@ -48,7 +48,7 @@ static func project_upkeep_heal(board_state: TCGBoardState, is_player: bool,
 		if &"MAX_HEAL" in card.definition.keywords:
 			raw += mini(card.multiply_banked, card.get_keyword_count(&"MAX_HEAL"))
 		else:
-			raw += maxi(card.max_hp - card.current_hp, 0)
+			raw += card.get_healable_missing_hp()
 	else:
 		var regen_ability: CardAbility = find_active_regenerate_ability(card)
 		var has_regen: bool = regen_ability != null or (&"REGENERATE" in card.definition.keywords)
@@ -74,13 +74,13 @@ static func project_upkeep_heal(board_state: TCGBoardState, is_player: bool,
 	if raw <= 0:
 		return 0
 	# definition.living_type, not the effective one — matching what the payout loop reads.
-	var effective: int = HealResolver.resolve_heal(raw, card.definition.living_type)
+	var effective: int = HealResolver.resolve_heal(raw, card.get_effective_living_type())
 	if effective <= 0:
 		return 0
 	# Cap at the room left FIRST, then take FIRE's suppression off what would actually have landed —
 	# the same order heal_up_to_max applies them in, which is what keeps this exact rather than
 	# approximately right (subtracting the pips before the cap over-reports on a nearly-full body).
-	var capped: int = mini(effective, maxi(card.max_hp - card.current_hp, 0))
+	var capped: int = mini(effective, card.get_healable_missing_hp())
 	return maxi(capped - card.element_stacks.get(Constants.ElementType.FIRE, 0), 0)
 
 
@@ -159,10 +159,10 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 			# off, a regenerator still tops up to full and stops, exactly as Misha's Amulet always has.
 			if regen_ability != null and regen_ability.overheals and regen_heal < regen_amount:
 				regen_over = regen_amount - regen_heal
-				card.add_overheal(regen_over,
+				regen_over = card.add_overheal(regen_over,
 					regen_ability.ability_name if regen_ability.ability_name != "" else "Regenerate",
 					EffectSource.GEAR)
-				regen_heal = regen_amount
+				regen_heal += regen_over
 			if regen_heal > 0:
 				stats.record_healing(card, regen_heal)
 			_log_event(events, card, &"REGENERATE", regen_heal - regen_over, 0, regen_over)
@@ -197,7 +197,7 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 			var growth_ability: CardAbility = find_active_keyword_ability(card, &"OVERHEAL_PER_TURN")
 			var growth: int = maxi(1, growth_ability.get_keyword_count(1)) \
 				if growth_ability != null else 1
-			card.add_overheal(growth,
+			growth = card.add_overheal(growth,
 				growth_ability.ability_name if growth_ability != null else "Aura Farm", EffectSource.SELF)
 			_log_event(events, card, &"OVERHEAL_PER_TURN", 0, 0, growth)
 
@@ -210,7 +210,7 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 		# Unlike OVERHEAL_PER_TURN above this is a RESTORE, not growth: it never puts a body above its
 		# maximum, so a full-HP Trebuchet's tick is simply worth nothing rather than banking overheal.
 		if card.has_active_stance_keyword(&"REPAIR"):
-			var repaired: int = HealResolver.resolve_heal(card.get_keyword_count(&"REPAIR"), card.definition.living_type, true)
+			var repaired: int = HealResolver.resolve_heal(card.get_keyword_count(&"REPAIR"), card.get_effective_living_type(), true)
 			if repaired > 0:
 				var restored: int = card.heal_up_to_max(repaired)
 				if restored > 0:
@@ -232,7 +232,7 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 		for card: TCGCardInstance in board_state.get_all_creatures(is_player):
 			if card.creature_state == Constants.CreatureState.PORTAL:
 				continue
-			var mend_effective: int = HealResolver.resolve_heal(mending_sources, card.definition.living_type)
+			var mend_effective: int = HealResolver.resolve_heal(mending_sources, card.get_effective_living_type())
 			if mend_effective > 0:
 				var mended: int = card.heal_up_to_max(mend_effective)
 				stats.record_healing(card, mended)
@@ -257,7 +257,7 @@ static func _apply_upkeep_heal(card: TCGCardInstance, amount: int, stats: TCGMat
 		overheals: bool = false, keyword: StringName = &"", events: Array = []) -> bool:
 	if amount <= 0:
 		return false
-	var effective: int = HealResolver.resolve_heal(amount, card.definition.living_type)
+	var effective: int = HealResolver.resolve_heal(amount, card.get_effective_living_type())
 	if effective > 0:
 		var restored: int = card.heal_up_to_max(effective)
 		var over: int = 0
@@ -266,7 +266,7 @@ static func _apply_upkeep_heal(card: TCGCardInstance, amount: int, stats: TCGMat
 		# add_overheal so it is the same eroding, un-healable body OVERHEAL_PER_TURN pays in.
 		if overheals and restored < effective:
 			over = effective - restored
-			card.add_overheal(over, "Forage", EffectSource.SELF)
+			over = card.add_overheal(over, "Forage", EffectSource.SELF)
 			restored = effective
 		stats.record_healing(card, restored)
 		_log_event(events, card, keyword, restored - over, 0, over)

@@ -25,8 +25,14 @@ const CORE_DEFAULT_PATH: String = "res://icons_tcg/data/match_rules/default.tres
 @export_range(1, 999, 1) var starting_player_hp: int = 100
 @export_range(0, 999, 1) var starting_player_shield: int = 0
 @export_range(0, 99, 1) var spawn_points_per_turn: int = 3
-@export_range(0, 999, 1) var deckout_damage: int = 10
-@export_range(1, 9999, 1) var max_turns: int = 50
+## Serialized compatibility fields: legacy presets and network payloads cannot change fatigue or
+## impose a turn limit. Zero is the canonical unlimited value for the retired max_turns field.
+@export_storage var deckout_damage: int = Constants.DECKOUT_DAMAGE:
+	set(_value):
+		deckout_damage = Constants.DECKOUT_DAMAGE
+@export_storage var max_turns: int = 0:
+	set(_value):
+		max_turns = 0
 
 ## Fractions of a creature's effective maximum restored at its owner upkeep. Rates are independent
 ## so experiments can make DEFENSE twice as restorative, turn a pool off in one stance, or allow HP
@@ -58,8 +64,6 @@ func validated_copy() -> TCGMatchRules:
 	copy.starting_player_hp = maxi(copy.starting_player_hp, 1)
 	copy.starting_player_shield = maxi(copy.starting_player_shield, 0)
 	copy.spawn_points_per_turn = maxi(copy.spawn_points_per_turn, 0)
-	copy.deckout_damage = maxi(copy.deckout_damage, 0)
-	copy.max_turns = maxi(copy.max_turns, 1)
 	copy.attack_hp_regen_rate = maxf(copy.attack_hp_regen_rate, 0.0)
 	copy.defense_hp_regen_rate = maxf(copy.defense_hp_regen_rate, 0.0)
 	copy.attack_shield_regen_rate = maxf(copy.attack_shield_regen_rate, 0.0)
@@ -116,8 +120,7 @@ static func from_dict(data: Dictionary) -> TCGMatchRules:
 	rules.starting_player_hp = int(data.get("starting_player_hp", rules.starting_player_hp))
 	rules.starting_player_shield = int(data.get("starting_player_shield", rules.starting_player_shield))
 	rules.spawn_points_per_turn = int(data.get("spawn_points_per_turn", rules.spawn_points_per_turn))
-	rules.deckout_damage = int(data.get("deckout_damage", rules.deckout_damage))
-	rules.max_turns = int(data.get("max_turns", rules.max_turns))
+	# Legacy deckout_damage/max_turns values are ignored, including malformed overrides.
 	rules.attack_hp_regen_rate = float(data.get("attack_hp_regen_rate", rules.attack_hp_regen_rate))
 	rules.defense_hp_regen_rate = float(data.get("defense_hp_regen_rate", rules.defense_hp_regen_rate))
 	rules.attack_shield_regen_rate = float(data.get("attack_shield_regen_rate", rules.attack_shield_regen_rate))

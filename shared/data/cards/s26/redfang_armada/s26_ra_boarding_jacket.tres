@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_vioj0"]
+script = ExtResource("2_ability")
+ability_name = "Boarding Jacket"
+description = "RESIST 50% MELEE"
+keyword = &"RESIST_MELEE"
+shield_modifier = 1
+element = 7
+keyword_value = 50
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_ra_boarding_jacket"
+card_name = "Boarding Jacket"
+season = 1
+rarity = 1
+card_class = 2
+subclass = "Armor"
+faction = 6
+hp = 0
+attack = 0
+speed = 0
+keywords = Array[StringName]([&"RESIST_MELEE"])
+gear_ability = SubResource("Resource_vioj0")
+creature_tag = &"s26_ra_boarding_jacket"
+flavor_text = "Closing with the Armada has always been the mistake."

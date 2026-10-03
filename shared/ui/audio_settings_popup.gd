@@ -18,11 +18,15 @@ var _panel: AudioSettingsPanel
 
 
 func _init() -> void:
+	z_index = 100
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build()
 
+
+func _ready() -> void:
+	(_panel._rows[&"master"]["slider"] as HSlider).grab_focus.call_deferred()
 
 ## Convenience constructor: builds the popup, parents it to `host` and returns it.
 static func open_over(host: Node) -> AudioSettingsPopup:
@@ -31,10 +35,8 @@ static func open_over(host: Node) -> AudioSettingsPopup:
 	return popup
 
 
-## Size multiplier for everything inside the popup. The frame fills most of the screen (see the
-## anchors in _build), so the content scales up to match — a 700 px dialog's 15 px rows floating
-## in a full-screen frame would just be small text with a big border.
-const POPUP_UI_SCALE: float = 1.5
+## Baseline sizes fit short screens; the mixer expands its rows, tracks, and text with its body.
+const POPUP_UI_SCALE: float = 1.0
 ## How much of the screen the frame takes: anchor insets per side (0.06 = 88% of the width,
 ## 0.07 = 86% of the height).
 const FRAME_INSET_H: float = 0.06
@@ -60,13 +62,13 @@ func _build() -> void:
 
 	var margin := MarginContainer.new()
 	for side: String in ["left", "right"]:
-		margin.add_theme_constant_override("margin_" + side, 48)
+		margin.add_theme_constant_override("margin_" + side, 24)
 	for side: String in ["top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 32)
+		margin.add_theme_constant_override("margin_" + side, 16)
 	panel.add_child(margin)
 
 	var outer := VBoxContainer.new()
-	outer.add_theme_constant_override("separation", 24)
+	outer.add_theme_constant_override("separation", 12)
 	margin.add_child(outer)
 
 	var title := Label.new()
@@ -76,19 +78,16 @@ func _build() -> void:
 	title.add_theme_color_override("font_color", MenuStyle.POPUP_BORDER_GOLD)
 	outer.add_child(title)
 
-	# The mixer rows sit centred in the leftover height rather than pinned under the title, so the
-	# tall frame reads as a deliberate layout instead of a dialog with empty bottom half.
-	var body := CenterContainer.new()
+	# Equal-height mixer rows consume the full body, including their slider tracks.
+	var body := VBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	outer.add_child(body)
 
 	_panel = AudioSettingsPanel.new()
 	_panel.ui_scale = POPUP_UI_SCALE
 	_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(_panel)
-	# CenterContainer sizes children to their minimum; give the rows the frame's full width.
-	_panel.custom_minimum_size.x = 0.0
-	body.resized.connect(func() -> void: _panel.custom_minimum_size.x = body.size.x)
 
 	var footer := HBoxContainer.new()
 	footer.alignment = BoxContainer.ALIGNMENT_CENTER

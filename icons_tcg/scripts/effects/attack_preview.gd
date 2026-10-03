@@ -8,11 +8,9 @@ extends RefCounted
 var element: Constants.ElementType = Constants.ElementType.PHYSICAL
 ## True when this attack would heal the target instead of damaging it.
 var is_heal: bool = false
-## True when this attack would heal an ENEMY creature — a HEAL-element attacker (usually one holding
-## a heal staff, which overrides its element in ATTACK stance) swinging into a living or mech foe.
-## The swing deals no damage and hands the opponent HP. The AI is protected from this by
-## TCGMatchManager._choose_heal_element_target(); a human clicking the attack is not, so the hover
-## preview warns on it. See docs/S25_EXOTIC_BALANCE_AUDIT.md §2 (lever 1).
+
+## True when a HEAL-element attack would restore an enemy's HP. The UI warns before commitment.
+
 var heals_enemy: bool = false
 ## True when fully negated (ROTBORN / FIRE_IMMUNE / MECH heal).
 var immune: bool = false
@@ -30,15 +28,35 @@ var kills: bool = false
 ## Leftover damage past the target's shield+HP (for momentum).
 var overkill: int = 0
 
-## Potential damage the defender sends back after this melee hit (PARRY/counterattack). The preview
-## is RNG-free, so a chance-based parry reports its full possible damage plus the percentage below.
+## Independent retaliation components: source, damage, chance (percent), element,
+## attack_type. A possible parry and a guaranteed ward must never share one chance.
+var return_components: Array[Dictionary] = []
+## Legacy single-component summary. Mixed components have no single damage identity
+## or chance: consumers must read return_components instead (these remain zero).
 var return_damage: int = 0
-## Chance that return_damage occurs, 0 when there is no counterattack (normally 100).
 var return_damage_chance: int = 0
-## Element and damage type used by the reverse tracer.
 var return_element: Constants.ElementType = Constants.ElementType.PHYSICAL
 var return_attack_type: int = -1
-## PIP_MELEE's guaranteed elemental rider. -1 means no returned pip; otherwise the reverse tracer
-## uses this element with zero damage to preview the status the attacker will receive.
+## A ward's status rider is separate from its damage component.
 var return_pip_element: int = -1
 var return_pip_count: int = 0
+var return_pip_chance: int = 0
+var return_pip_attack_type: int = -1
+
+
+func add_return_component(source: String, amount: int, chance: int,
+		component_element: Constants.ElementType, attack_type: int) -> void:
+	if amount <= 0 or chance <= 0:
+		return
+	return_components.append({"source": source, "damage": amount, "chance": chance,
+		"element": component_element, "attack_type": attack_type})
+	if return_components.size() == 1:
+		return_damage = amount
+		return_damage_chance = chance
+		return_element = component_element
+		return_attack_type = attack_type
+	else:
+		return_damage = 0
+		return_damage_chance = 0
+		return_element = Constants.ElementType.PHYSICAL
+		return_attack_type = -1

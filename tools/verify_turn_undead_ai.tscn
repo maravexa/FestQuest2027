@@ -1,0 +1,4 @@
+[gd_scene load_steps=2 format=3]
+[ext_resource type="Script" path="res://tools/verify_turn_undead_ai.gd" id="1"]
+[node name="VerifyTurnUndeadAI" type="Node"]
+script = ExtResource("1")

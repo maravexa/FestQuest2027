@@ -8,9 +8,9 @@
 script = ExtResource("2_ability")
 ability_name = "Piping Hot"
 damage_modifier = 3
-attack_type = 1
+attack_type = 2
 element = 0
-elemental_chance = 50
+elemental_chance = 100
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -18,9 +18,10 @@ ability_name = "Over Ice"
 description = "Melee attackers freeze x1"
 keyword = &"PIP_MELEE"
 shield_modifier = 1
-attack_type = 1
+attack_type = 2
 element = 2
-elemental_chance = 50
+elemental_chance = 100
+keyword_value = 0
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")

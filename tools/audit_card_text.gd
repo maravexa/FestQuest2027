@@ -89,7 +89,7 @@ func _audit_card(def: CardDefinition, core: GDScript) -> void:
 	_audit_living_type(def, core)
 
 ## Keywords in the top-level `keywords` array that no ability slot claims are always-on grants
-## (docs/ICONS_AND_MINIONS.md → "Stance decides when a keyword is live"). S26 uses the array as a
+## (docs/games/icons-tcg/turns-and-combat.md → "Stance decides when a keyword is live"). S26 uses the array as a
 ## second passive slot on purpose; the convention is that such a grant must be PRINTED somewhere on
 ## the card, or the player has no way to learn the creature carries it.
 func _audit_index_only(def: CardDefinition) -> void:

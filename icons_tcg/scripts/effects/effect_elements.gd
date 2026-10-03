@@ -14,7 +14,7 @@ static func apply_element_on_hit(
 	proc_chance: int,
 	stacks: int = 1
 ) -> Dictionary:
-	if element not in Constants.STACKING_ELEMENTS:
+	if element not in Constants.STACKING_ELEMENTS or target.is_immune_to_element_stacks(element):
 		return {"applied": false, "element": element, "new_count": 0}
 
 	# A multi-swing attacker rolls this proc once per swing, so its printed chance is scaled down —
@@ -23,37 +23,29 @@ static func apply_element_on_hit(
 	# and must be unaffected, and a second call site could otherwise miss the rule.
 	proc_chance = _multi_attack_proc_chance(attacker, proc_chance)
 
-	# UNDEAD are immune to poison stacks (poison only affects the living). ROTBORN is NOT
-	# blocked here — it accrues the stack and heals from it on each poison tick.
+	# Living ROTBORN carriers accrue poison stacks and heal from their ticks.
+	# Undead Poison/Sanguine pip immunity was checked above.
 	if element == Constants.ElementType.POISON and target.is_immune_to_poison():
 		return {"applied": false, "element": element, "new_count": 0}
 
 	if stacks <= 0 or proc_chance <= 0:
 		return {"applied": false, "element": element, "new_count": 0}
 
-	if randi() % 100 >= proc_chance:
+	var applications: int = proc_chance / 100
+	if target.random_int() % 100 < proc_chance % 100:
+		applications += 1
+	if applications == 0:
 		return {"applied": false, "element": element, "new_count": 0}
 
 	var before: int = target.element_stacks.get(element, 0)
-	target.apply_element_stack(element, stacks)
+	target.apply_element_stack(element, stacks * applications)
 	var new_count: int = target.element_stacks.get(element, 0)
 	# ANTIDOTE (or other guards) may have blocked the stack — report accurately.
 	return {"applied": new_count > before, "element": element, "new_count": new_count}
 
-## The proc chance an attacker actually rolls, after scaling for how many times it swings per turn.
-##
-## Effective SPEED is the attack budget: a 3-speed creature takes three combat sub-turns and rolls
-## this proc three times, accruing three times the stacks of a 1-speed creature from the identical
-## printed chance. That was merely a linear edge while ticks were flat; once ticks scale with the
-## stack it compounds, and it is the leading explanation for why the repeat-attack decks ran away
-## with rounds 21-23 (docs/S25_EXOTIC_BALANCE_AUDIT.md §30).
-##
-## Speed is read through get_effective_speed() rather than the live combat_turns_remaining counter,
-## which is mid-decrement during an attack — the question is "how many times does this creature swing
-## in a turn", not "how many swings are left".
-##
-## A null attacker (IconsTD's reuse of this function) and anything at or below the threshold keep
-## their full printed chance.
+## Scale each elemental proc by MULTI_ATTACK_PROC_MULT when effective speed exceeds one.
+## Use effective speed, not remaining actions, so the last swing has the same proc rule.
+
 static func _multi_attack_proc_chance(attacker: TCGCardInstance, proc_chance: int) -> int:
 	if attacker == null or proc_chance <= 0:
 		return proc_chance
@@ -69,26 +61,11 @@ static func _multi_attack_proc_chance(attacker: TCGCardInstance, proc_chance: in
 ## HEX/SHRED are likewise passive and never appear here.
 static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 	var results: Dictionary = {}
+	creature.clear_undead_immune_pips()
 
-	# FIRE: burn damage SCALES WITH THE STACK — 5 pips deal 5, then one pip decays. Plain damage:
-	# the shield absorbs it like anything else. Flame is the element that eats HEALTH, but it says so
-	# by SUPPRESSING healing (one HP per pip per turn — see TCGCardInstance.heal_suppression_remaining)
-	# rather than by an old +50% multiplier against the HP pool. A damage affinity made a burn tick
-	# hit harder; heal suppression stops the burn being undone, which is what "eats health" should
-	# mean and what makes stacking fire against a healer worth doing.
-	#
-	# A FIRE RESIST reduces the burn tick by its fraction (floored). While burn was a flat 1 this
-	# same expression deleted it — int(1 * 0.5) is 0 — and that accidental immunity was the single
-	# reason Scrumptious Sizzle beat Furious Conflagration (docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic
-	# finding 3). Now that burn scales, halving is a real halving: a 5-stack burns a fire-warded
-	# creature for 2 instead of 0.
-	#
-	# The FLOOR is kept deliberately — it is the one exception to the round-up rule the rest of the
-	# damage math follows (DamagePipeline._reduce), and it is what preserves the flavour at the
-	# bottom of the curve: a single pip still does nothing to a creature that lives in the fire,
-	# while a real stack now gets through. The same rule covers every element a RESIST can name
-	# (storm and poison below): "takes 50% less FIRE damage" includes the burn. This used to be the
-	# retired HIGH_HEAT keyword's private rule; HIGH_HEAT is a RESIST @ FIRE now.
+	# FIRE, STORM and POISON ticks scale with their stacks. FIRE resistance reduces burn damage;
+	# POISON uses true damage and the target's living-type conversion rules.
+
 	var fire_stacks: int = creature.element_stacks.get(Constants.ElementType.FIRE, 0)
 	if fire_stacks > 0:
 		var burn_damage: int = ceili(fire_stacks * Constants.BURN_TICK_DAMAGE)
@@ -113,20 +90,11 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 				"resist_reduced": true,
 			}
 
-	# SANGUINE: drains max_hp by 1 per tick. Deliberately NOT scaled with the stack like the three
-	# damage elements: this is permanent max-HP loss with no way back, so a 5-stack draining 5 max HP
-	# a turn would end a creature outright rather than bleed it. The stack remains a countdown here.
+	# Sanguine is a passive healing cap, like Shred's shield cap. Reconcile loaded/directly
+	# assigned stacks here, but never drain max HP or repeatedly damage an already capped body.
 	var sang_stacks: int = creature.element_stacks.get(Constants.ElementType.SANGUINE, 0)
 	if sang_stacks > 0:
-		var old_max: int = creature.max_hp
-		creature.max_hp = maxi(1, creature.max_hp - 1)
-		# Clamp to the HP CAP, not to max_hp: SANGUINE drains the printed maximum, and overheal
-		# sitting above it is only damage's to remove.
-		creature.current_hp = mini(creature.current_hp, creature.get_hp_cap())
-		results["sanguine"] = {
-			"stacks": sang_stacks,
-			"max_hp_drained": old_max - creature.max_hp,
-		}
+		results["sanguine"] = {"stacks": sang_stacks, "hp_lost": creature.apply_sanguine_cap()}
 
 	# FROST: passive SPEED debuff (-1 per stack, applied in get_effective_speed, like HEX/SHRED),
 	# plus a one-turn freeze roll at upkeep. One pip freezes half the time; two or more freeze
@@ -136,7 +104,7 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 	var frost_stacks: int = creature.element_stacks.get(Constants.ElementType.FROST, 0)
 	var frost_freezes: bool = frost_stacks >= Constants.FROST_GUARANTEED_FREEZE_PIPS
 	if frost_stacks == 1:
-		frost_freezes = randf() < Constants.FROST_ONE_PIP_FREEZE_CHANCE
+		frost_freezes = creature.random_float() < Constants.FROST_ONE_PIP_FREEZE_CHANCE
 	if frost_freezes:
 		# Attributed to the element itself rather than to whoever landed the last frost pip — the
 		# lock comes from the accumulated stacks, which may have several different sources.
@@ -197,7 +165,7 @@ static func resolve_poison_tick(creature: TCGCardInstance) -> Dictionary:
 		return {"stacks": poison_stacks, "hp_lost": 0, "killed": false, "healed": healed}
 
 	# UNDEAD: immune to poison ticks — clear any lingering stacks, take no damage.
-	if creature.is_immune_to_poison():
+	if creature.is_undead() or creature.is_immune_to_poison():
 		creature.element_stacks.erase(Constants.ElementType.POISON)
 		return {"stacks": 0, "hp_lost": 0, "killed": false, "healed": 0}
 

@@ -20,9 +20,8 @@
 ##   - Permanent buffs (AMPLIFY / Tutelage) and Overgrowth — these are baked straight into the
 ##     base stats with no record kept, so they are unrecoverable by design.
 ##
-## Turn units: `buffs`, the dodge buff and the resist buff all store DOUBLED game-turns (see
-## TCGCardInstance.apply_buff), so they are converted back to card-facing turns here. Anything
-## already counted in rounds is passed through untouched.
+## Timed buffs count END boundaries. A stat buff with one boundary remaining expires
+## this turn; ordinary multi-boundary durations are converted back to card-facing rounds.
 class_name ActiveEffectCollector
 
 ## Categories, in the order they are emitted.
@@ -101,6 +100,13 @@ static func collect(creature: TCGCardInstance, board_state: TCGBoardState, is_pl
 	_collect_element_stacks(creature, effects)
 	_collect_auras(creature, board_state, is_player, effects)
 	_collect_buffs(creature, effects)
+	if creature.is_immune_to_elemental_stacks():
+		effects.append(_entry(CAT_DEFENSE, "Stack immunity", "Ignores new elemental stacks", NO_DURATION))
+	if board_state != null:
+		var element: int = int(creature.get_active_element())
+		var chance: int = board_state.get_element_chance_bonus(is_player, element)
+		if chance != 0:
+			effects.append(_entry(CAT_BUFF, "Elemental surge", "+%d%% elemental chance for the rest of this turn" % chance, NO_DURATION))
 	_collect_permanent_bonuses(creature, effects)
 	return effects
 
@@ -196,9 +202,8 @@ static func _append_ability(creature: TCGCardInstance, ability: CardAbility, con
 	var elem_name: String = Constants.ElementType.keys()[ability.element]
 	# The ELEMENT PROC STANDARD number, not the authored one — the panel must show what the engine
 	# will actually roll. A Common Minion authoring no chance still procs at 50%, and an Icon says so
-	# twice: the guaranteed pip and the roll to double it.
+	# as a cumulative percentage, including guaranteed pips.
 	var proc_pct: int = creature.definition.proc_chance_for(ability) if creature.definition != null else ability.elemental_chance
-	var proc_double_pct: int = creature.definition.proc_double_chance_for(ability) if creature.definition != null else 0
 	if (ability.damage_modifier > 0 or proc_pct > 0) \
 			and ability.element != Constants.ElementType.PHYSICAL \
 			and ability.element != Constants.ElementType.NONE and not heals \
@@ -208,11 +213,12 @@ static func _append_ability(creature: TCGCardInstance, ability: CardAbility, con
 		# Named, not "1 pip": "pip" is the coloured dot the board draws, and reads identically for a
 		# burn and a shred. Constants.element_pip_label supplies the element's own noun and its
 		# plural, so this line follows the ability's element with nothing to keep in sync.
-		parts.append("%d%% to apply %s" % [
-			proc_pct, Constants.element_pip_label(ability.element, ability.stack_count)])
-		if proc_double_pct > 0:
-			parts.append("%d%% to double the %s" % [
-				proc_double_pct, Constants.element_pip_noun(ability.element)])
+		parts.append("%d%% elemental chance: %s" % [
+			proc_pct, AbilityText.proc_pips(ability.element, proc_pct, ability.stack_count)])
+	if ability.elemental_stack_immunity:
+		parts.append("Immune to elemental stacks")
+	if ability.elemental_chance_bonus != 0:
+		parts.append("+%d%% elemental chance" % ability.elemental_chance_bonus)
 	# Printed text last, unless a DEFENSE row is about to say it better (MITIGATION_KEYWORDS) or it
 	# only restates a stat token this row already shows ("Bone Shield: +2 SHD").
 	if text != "" and ability.keyword not in MITIGATION_KEYWORDS and not _restates(text, stat_parts):
@@ -264,7 +270,7 @@ static func _restates(text: String, stat_parts: Array[String]) -> bool:
 ## actually applies rather than the coverage its card text implies.
 ##
 ## Since 0.6.1 the resist family is read through the STANCE-AWARE finders, matching the contract in
-## docs/ICONS_AND_MINIONS.md: a resist printed on the defense ability is live only while braced.
+## docs/games/icons-tcg/turns-and-combat.md: a resist printed on the defense ability is live only while braced.
 ## This function must use the same finders the pipeline does, or the panel would promise a reduction
 ## the engine has already switched off.
 ##
@@ -450,7 +456,8 @@ static func _collect_auras(creature: TCGCardInstance, board_state: TCGBoardState
 			str(granted["source"]), EffectSource.ALLY))
 
 ## Temporary buffs: the stat-modifier array plus the dodge and damage-resist scalars.
-## All three store doubled game-turns, so all three are converted with _to_card_turns().
+## Stat buffs count END boundaries; a single remaining boundary means this turn.
+## Longer durations and dodge/resist use the usual card-facing round conversion.
 static func _collect_buffs(creature: TCGCardInstance, out: Array[Dictionary]) -> void:
 	for buff: Dictionary in creature.buffs:
 		var stat: String = str(buff.get("stat", ""))
@@ -460,11 +467,14 @@ static func _collect_buffs(creature: TCGCardInstance, out: Array[Dictionary]) ->
 		var pair: Array = STAT_LABELS.get(stat, [stat.to_upper(), ""])
 		var text: String = "%+d %s" % [amount, str(pair[0])]
 		var detail: String = StatDisplay.bbcode(str(pair[1]), text) if str(pair[1]) != "" else text
+		var ticks: int = int(buff.get("turns_remaining", 0))
+		if ticks == 1:
+			detail += " until end of turn"
 		out.append(_entry(
 			CAT_BUFF,
 			_label_or(str(buff.get("source", "")), "Temporary buff"),
 			detail,
-			_to_card_turns(int(buff.get("turns_remaining", 0))),
+			NO_DURATION if ticks == 1 else _to_card_turns(ticks),
 			str(buff.get("source", "")),
 			str(buff.get("source_kind", ""))
 		))
@@ -477,7 +487,9 @@ static func _collect_buffs(creature: TCGCardInstance, out: Array[Dictionary]) ->
 			if amount == 0:
 				continue
 			var detail: String
-			if stat == "dodge":
+			if stat == "lifesteal_multiplier":
+				detail = "LIFESTEAL ×%d" % amount
+			elif stat == "dodge":
 				detail = "+%d%% DODGE" % amount
 			elif stat == "resist":
 				detail = "%d%% resist to all damage" % amount
@@ -559,7 +571,7 @@ static func _collect_permanent_bonuses(creature: TCGCardInstance, out: Array[Dic
 ## What each stack of each element is actually doing to this creature, in words.
 ##
 ## The pip ROW on the gear side shows the coloured dots and the count; it cannot say that two fire
-## pips are two damage a turn while two sanguine pips are still only one max HP a turn, or that a
+## pips are tick damage while Sanguine pips block HP cells, or that a
 ## ROTBORN creature is being HEALED by the poison on it. Every number here is recomputed with the
 ## same expression the tick uses (EffectElements.resolve_element_ticks / resolve_poison_tick and the
 ## get_effective_* getters), so the row cannot drift from what the END phase will actually do.
@@ -602,9 +614,7 @@ static func _pip_detail(creature: TCGCardInstance, element: Constants.ElementTyp
 					"hp", "+%d HP/turn" % poison)
 			return "%s, ignores shields" % StatDisplay.bbcode("hp", "-%d HP/turn" % poison)
 		Constants.ElementType.SANGUINE:
-			# Deliberately NOT scaled with the stack — see EffectElements. The stack is a countdown.
-			return "%s, permanently — the stack is how many turns it keeps draining" % StatDisplay.bbcode(
-				"hp", "-1 max HP/turn")
+			return "%d HP cells cannot heal; cells unlock as pips decay" % creature.get_sanguine_blocked_hp()
 		Constants.ElementType.FROST:
 			var frost: String = StatDisplay.bbcode("spd", "-%d SPD" % stacks)
 			if creature.is_frozen:

@@ -1,6 +1,6 @@
 ## bench_icons_td_engine.gd — deterministic, headless CPU benchmark for the real IconsTD engine.
 ##
-## Runs the final campaign-wave payload from the real Throne Siege TDMapDef, with a fixed eight-Icon
+## Runs generated wave 40 on the real Endless TDMapDef, with a fixed four-Icon
 ## layout resolved from the live CardDatabase. It deliberately owns no scene, renderer, audio, saves,
 ## or production gameplay code: this measures the RefCounted TDEngine's update path only.
 ##
@@ -15,12 +15,11 @@ extends SceneTree
 const LEVEL_LIBRARY_PATH := "res://icons_td/scripts/data/td_level_library.gd"
 const ENGINE_PATH := "res://icons_td/scripts/sim/td_engine.gd"
 const CASE_ID := &"td_l5_throne_siege"
-const TARGET_WAVE_INDEX := 39 # Wave 40, the campaign's heaviest authored wave shape.
+const TARGET_WAVE_INDEX := 39 # Stable wave-40 workload for comparison across tuning changes.
 const FIXED_SEED := 27012027
 const MAX_TICKS := 12000
 const LAYOUT_SIZE := Vector2(1800, 1100)
 const TOWER_CELLS: Array[Vector2i] = [
-	Vector2i(2, 0), Vector2i(6, 0), Vector2i(10, 0), Vector2i(14, 0),
 	Vector2i(2, 2), Vector2i(6, 2), Vector2i(10, 2), Vector2i(14, 2),
 ]
 
@@ -57,8 +56,8 @@ func _run_benchmark() -> void:
 		_fail("required IconsTD scripts did not load")
 		return
 	var source_def: Resource = level_library.get_level(CASE_ID)
-	if source_def == null or source_def.waves.size() <= TARGET_WAVE_INDEX:
-		_fail("campaign TDMapDef or wave 40 payload is unavailable")
+	if source_def == null:
+		_fail("Endless TDMapDef is unavailable")
 		return
 	var tower_cards := _fixed_tower_cards(card_db)
 	if tower_cards.size() != TOWER_CELLS.size():
@@ -71,6 +70,12 @@ func _run_benchmark() -> void:
 		seed(FIXED_SEED)
 		var started_us := Time.get_ticks_usec()
 		var result := _run_case(source_def, engine_script, tower_cards)
+		if result.has("error"):
+			_fail(str(result.error))
+			return
+		if not bool(result.target_wave_resolved):
+			_fail("target wave did not resolve within the benchmark tick limit")
+			return
 		result["elapsed_us"] = Time.get_ticks_usec() - started_us
 		result["usec_per_tick"] = float(result["elapsed_us"]) / float(maxi(1, result["ticks"]))
 		result["ticks_per_second"] = float(result["ticks"]) * 1000000.0 / float(maxi(1, result["elapsed_us"]))
@@ -131,15 +136,18 @@ func _run_case(source_def: Resource, engine_script: GDScript, tower_cards: Array
 	var def: Resource = source_def.duplicate(true)
 	var waves: Array[Dictionary] = []
 	for _i: int in range(TARGET_WAVE_INDEX):
-		waves.append({"groups": [], "interval": 0.0, "reward": 0, "hp_mult": 1.0})
-	waves.append((source_def.waves[TARGET_WAVE_INDEX] as Dictionary).duplicate(true))
+		waves.append({"groups": [], "count": 0, "interval": 0.0, "reward": 0, "hp_mult": 1.0})
+	waves.append(load(LEVEL_LIBRARY_PATH).generated_wave(TARGET_WAVE_INDEX + 1))
+	def.endless = false
 	def.waves = waves
 	# Benchmark-only capacity prevents an early loss from shortening the final-wave work.
 	def.base_hp = 999999
 	def.start_essence = 100000
 
 	var engine: RefCounted = engine_script.new()
-	engine.setup(def)
+	var loadout: Array[CardDefinition] = []
+	loadout.assign(tower_cards)
+	engine.setup(def, loadout, FIXED_SEED)
 	engine.set_layout(LAYOUT_SIZE)
 	for i: int in range(TOWER_CELLS.size()):
 		if not engine.try_place_tower(TOWER_CELLS[i], tower_cards[i]):
@@ -152,7 +160,7 @@ func _run_case(source_def: Resource, engine_script: GDScript, tower_cards: Array
 		ticks += 1
 		# The real UI leaves a clear wave idle for the player. This harness advances only the empty
 		# precursors automatically, then lets the real target wave run to completion.
-		if engine.can_start_wave():
+		if engine.can_start_wave() and not engine.is_wave_active():
 			engine.start_next_wave()
 		if engine.wave_index == TARGET_WAVE_INDEX and not engine.is_wave_active() and engine.enemies.is_empty():
 			break

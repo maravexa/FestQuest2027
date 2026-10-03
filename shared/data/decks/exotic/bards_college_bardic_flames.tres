@@ -1,8 +1,8 @@
-[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="DeckDefinition" format=3]
 
 [ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
 
 [resource]
 script = ExtResource("1_deckdef")
-deck_name = "EXOTIC - Bardic Flames"
-card_ids = Array[StringName]([&"bc_skydancer_janelle", &"bc_firedancer_michelena", &"bc_dj_trebor", &"bc_minstrel_libby", &"bc_harlequin_jo", &"bc_murkwater_amulet", &"bc_flame_baton", &"bc_flame_baton", &"bc_enchanted_poi", &"bc_flaming_knives", &"bc_flaming_knives", &"bc_murkwater_wine", &"bc_murkwater_wine", &"bc_special_fire_dance", &"bc_special_fire_dance", &"bc_special_fire_dance", &"bc_special_pyrotechnics", &"bc_special_war_drums", &"bc_special_encore", &"bc_special_showstopper", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firedancer", &"bc_firedancer", &"bc_firedancer", &"bc_firedancer", &"bc_firedancer", &"bc_firedancer", &"bc_firedancer", &"bc_firedancer", &"bc_firedancer", &"bc_firedancer"])
+deck_name = "Bardic Flames"
+card_ids = Array[StringName]([&"bc_skydancer_janelle", &"bc_firedancer_michelena", &"bc_dj_trebor", &"bc_minstrel_libby", &"bc_murkwater_amulet", &"bc_flame_baton", &"bc_flame_baton", &"bc_enchanted_poi", &"bc_flaming_knives", &"bc_flaming_knives", &"bc_murkwater_wine", &"bc_murkwater_wine", &"bc_special_fire_dance", &"bc_special_fire_dance", &"bc_special_fire_dance", &"bc_special_pyrotechnics", &"bc_special_war_drums", &"bc_special_encore", &"bc_special_showstopper", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firedancer", &"bc_firedancer", &"bc_firedancer", &"bc_firedancer", &"bc_firedancer", &"bc_firedancer", &"bc_firedancer", &"bc_firedancer", &"bc_firedancer", &"bc_firedancer", &"bc_firedancer_angie"])

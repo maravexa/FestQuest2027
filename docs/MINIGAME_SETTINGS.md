@@ -19,7 +19,7 @@ The popup's third tab, **Audio**, is the exception: it is global, owned by `Audi
 The pause menu's rows are **Resume → (host extras) → Settings → Help → Dev Settings → Quit**.
 **Help** opens that mini-game's rules reader (`PauseOverlay.HELP_MENU_PATHS` maps game id → script
 path; only the card game has one, and a context with no entry hides the button rather than opening
-an empty screen — see `docs/ICONS_AND_MINIONS.md` → "The Help reader"). `Dev Settings`
+an empty screen — see `docs/games/icons-tcg/presentation-and-input.md` → "The Help reader"). `Dev Settings`
 swaps the same panel for a submenu holding the two developer tools (Theme, 3D Objects) plus Back, and
 appears only while `DevTools.is_dev_tools_enabled()` — the Mods menu's DEV TOOLS toggle. Escape unwinds
 one level at a time: out of the submenu first, then out of the pause menu.
@@ -82,7 +82,7 @@ pad mapping and letting the battle drift from every other menu in the game; the 
 movement is not rebindable from the Controls tab, which is the right trade for a direction key.
 
 `tcg_select` **took SPACE over from a `tcg_toggle_hand` row that no longer exists.** ↑/↓ now raise
-and lower the hand directly (see `docs/ICONS_AND_MINIONS.md` → "Keyboard & controller"), so a
+and lower the hand directly (see `docs/games/icons-tcg/presentation-and-input.md` → "Keyboard & controller"), so a
 dedicated toggle key was a third way to do the same thing — and it was sitting on the key confirm
 needed. A stale `tcg_toggle_hand` in a player's saved overrides is ignored: `_load_overrides` only
 applies keys the spec still declares.

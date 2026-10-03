@@ -1,21 +1,5 @@
-## DeckSelectController — pre-match deck selection screen for Quickplay and Sandbox.
-## Shows shipped and profile decks in two side-by-side, independently scrollable panels. Each
-## panel has S25/S26 tabs; switching tabs slides between their three-column deck grids.
-## Season visibility is driven by season_filter — set it BEFORE add_child() for correct results.
-##
-## Shares the Campaign/Mods design language: PanelContainer root with the black background,
-## the 48/150/48/48 outer margin frame (top clears the ProfileBar), campaign-board-bordered content
-## panels, orange MATCH RULES at bottom-left + green START MATCH at bottom-right, and its own
-## ProfileBar overlay. It carries
-## NO screen heading of its own — the two panels are titled, and the height goes to the art instead.
-##
-## The deck buttons themselves are a SLIMMED campaign bounty poster: the deck's picture (the art of
-## its profile card, the same face the campaign board previews) IS the button, edge to edge, with
-## the deck's name on a translucent black band over the bottom of it — and nothing else. The
-## poster's title band, reward lines and status bar are dropped: this screen shows a dozen-plus
-## decks across two side-by-side panels, so every row of chrome would cost the art the height that
-## makes a deck recognisable.
-## Random keeps its rainbow gradient and puts two giant question marks where the picture goes.
+## Quick Play/Sandbox deck selection. Each seat owns an independent filtered catalogue.
+## Selection keys and Random resolution remain separate from catalogue presentation.
 class_name GuildSelectController
 extends PanelContainer
 
@@ -54,7 +38,9 @@ const DECK_BUTTON_MIN_SIZE: Vector2 = Vector2(120, 120)
 ## panel's width divided by this and its height divided by the rows: at two columns a button was a
 ## ~2.5:1 letterbox that cropped most of the 3:2 card art away, and at three it lands near enough to
 ## the art's own shape that the crop is slight.
-const GUILD_COLUMN_COUNT: int = 3
+const GUILD_COLUMN_COUNT: int = 4
+var _pickers: Dictionary = {}
+var _catalog_refresh_pending: bool = false
 
 ## Fixed height of the name band floating over the bottom of every picture, so the names on a row
 ## all sit on the same line however long the deck names are.
@@ -98,6 +84,7 @@ var _name_labels: Array[Label] = []
 ## _guild_exotic_icon). Resolved by a walk of the whole catalogue, so it is done once per guild
 ## rather than once per button — the player and AI panels each build a button for every guild.
 var _guild_exotic_cache: Dictionary = {}
+var _deck_portraits: Array[Dictionary] = []
 
 var _start_btn: Button = null
 var _warning_label: Label = null
@@ -106,12 +93,6 @@ var _rules_btn: Button = null
 var _rules_dialog: TCGMatchSettingsDialog = null
 var _player_selection_label: Label = null
 var _ai_selection_label: Label = null
-var _season_pages: Dictionary = {true: {}, false: {}}
-var _season_tabs: Dictionary = {true: {}, false: {}}
-var _active_panel_season: Dictionary = {
-	true: Constants.Season.S25,
-	false: Constants.Season.S25,
-}
 
 ## Esc-to-back confirmation, driven from _unhandled_input.
 
@@ -119,6 +100,10 @@ func _ready() -> void:
 	MenuStyle.apply_black_background(self)
 	_match_rules = TCGMatchRules.standard()
 	_build_ui()
+	DeckMgr.deck_profile_changed.connect(_on_deck_profile_changed)
+	DeckMgr.deck_saved.connect(_on_deck_saved)
+	for changed: Signal in [DevTools.button_visible_changed, DevTools.deck_editor_enabled_changed, DevTools.card_editor_enabled_changed]:
+		changed.connect(func(_enabled: bool) -> void: _queue_catalog_refresh())
 	var first: String = _first_available_deck_key(true)
 	_set_player_selection(first)
 	_set_ai_selection(_random_key(Constants.Season.S25))
@@ -165,14 +150,14 @@ func _build_ui() -> void:
 	# (Same 48/150/48/48 frame as the Campaign and Mods menus.)
 	var frame := MarginContainer.new()
 	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
-	frame.add_theme_constant_override("margin_left", 48)
-	frame.add_theme_constant_override("margin_right", 48)
+	frame.add_theme_constant_override("margin_left", 24)
+	frame.add_theme_constant_override("margin_right", 24)
 	frame.add_theme_constant_override("margin_top", 150)
-	frame.add_theme_constant_override("margin_bottom", 48)
+	frame.add_theme_constant_override("margin_bottom", 24)
 	add_child(frame)
 
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 20)
+	column.add_theme_constant_override("separation", 8)
 	frame.add_child(column)
 
 	# No screen heading here, deliberately: the two panels carry "YOUR DECK" / "OPPONENT DECK"
@@ -213,7 +198,7 @@ func _build_ui() -> void:
 	_rules_btn = Button.new()
 	_rules_btn.text = "MATCH RULES"
 	_rules_btn.clip_text = true
-	MenuStyle.style_menu_button(_rules_btn, 24, 220, 52)
+	MenuStyle.style_menu_button(_rules_btn, 24, 150, 44)
 	MenuStyle.style_mod_button(_rules_btn)
 	_rules_btn.pressed.connect(_open_match_rules)
 	btn_row.add_child(_rules_btn)
@@ -231,7 +216,7 @@ func _build_ui() -> void:
 	_start_btn = Button.new()
 	_start_btn.text = "START MATCH"
 	_start_btn.clip_text = true
-	MenuStyle.style_menu_button(_start_btn, 28, 240, 52)
+	MenuStyle.style_menu_button(_start_btn, 28, 160, 44)
 	MenuStyle.style_start_button(_start_btn)
 	_start_btn.pressed.connect(_on_start_pressed)
 	btn_row.add_child(_start_btn)
@@ -253,7 +238,7 @@ func _make_selection_label(text: String) -> Label:
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	label.custom_minimum_size = Vector2(150, UITouch.button_height(52))
+	label.custom_minimum_size = Vector2(0, UITouch.button_height(44))
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.clip_text = true
 	UITextStandard.attach(label, UITextStandard.Role.SUBTITLE,
@@ -304,169 +289,80 @@ func _build_selector_panel(heading: String, is_player: bool) -> Control:
 	heading_lbl.custom_minimum_size.y = 28
 	vbox.add_child(heading_lbl)
 
-	# One shared subtitle bar becomes the two season tabs. Both remain visible so each panel can
-	# slide independently between S25 and S26 without changing its footprint.
-	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 4)
-	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vbox.add_child(tabs)
-	for season: int in [Constants.Season.S25, Constants.Season.S26]:
-		var tab := Button.new()
-		tab.text = "SEASON 25" if season == Constants.Season.S25 else "SEASON 26"
-		tab.toggle_mode = true
-		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tab.size_flags_stretch_ratio = 1.0
-		MenuStyle.style_menu_button(tab, 18, 0, 44)
-		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UITextStandard.attach(tab, UITextStandard.Role.HEADER,
-			{"base_size": 18, "keep_color": true})
-		var cap_season: int = season
-		var cap_player: bool = is_player
-		tab.pressed.connect(func() -> void: _switch_panel_season(cap_player, cap_season, true))
-		tabs.add_child(tab)
-		(_season_tabs[is_player] as Dictionary)[season] = tab
-
-	var page_view := Control.new()
-	page_view.clip_contents = true
-	page_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	page_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_child(page_view)
-	for season: int in [Constants.Season.S25, Constants.Season.S26]:
-		var page: ScrollContainer = _build_season_page(is_player, season)
-		page_view.add_child(page)
-		(_season_pages[is_player] as Dictionary)[season] = page
-	page_view.resized.connect(func() -> void: _layout_season_pages(is_player, false))
-	_switch_panel_season.call_deferred(is_player, Constants.Season.S25, false)
+	var picker: VBoxContainer = preload("res://icons_tcg/ui/deck_picker_grid.gd").new()
+	picker.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_pickers[is_player] = picker
+	_populate_picker(is_player, picker)
+	picker.entry_picked.connect(func(entry: Dictionary) -> void:
+		if is_player:
+			_set_player_selection(str(entry["key"]))
+		else:
+			_set_ai_selection(str(entry["key"])))
+	picker.tiles_rebuilt.connect(_register_picker_tiles.bind(is_player, picker))
+	vbox.add_child(picker)
+	var random_button: Button = _build_random_button(is_player, _random_key(Constants.Season.S25))
+	picker.ready.connect(func() -> void: picker.footer.add_child(random_button))
+	_register_button(_random_key(Constants.Season.S25), null, -1, random_button, is_player)
 
 	return outer
 
 
-func _build_season_page(is_player: bool, season: int) -> ScrollContainer:
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	scroll.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 8)
-	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(content)
 
-	var shipped: Array[Dictionary] = _shipped_decks_for_season(season)
-	if season == Constants.Season.S25:
-		# Exactly one faction per row and three square Exotic decks per row, in enum faction order.
-		for guild: int in _guilds_for_season(season):
-			var faction_decks: Array[Dictionary] = []
-			for entry: Dictionary in shipped:
-				if int(entry["guild"]) == guild:
-					faction_decks.append(entry)
-			if not faction_decks.is_empty():
-				content.add_child(_build_deck_grid(faction_decks, is_player, "s25"))
-	else:
-		# S26 currently ships one Exotic deck per faction; keep them in faction order in the same
-		# three-column square grid so adding more decks does not require a layout change.
-		content.add_child(_build_deck_grid(shipped, is_player, "s26"))
+func _populate_picker(is_player: bool, picker: VBoxContainer) -> void:
+	var entries: Array = []
+	var decks: Dictionary = _player_decks if is_player else _ai_decks
+	var guilds: Dictionary = _player_guilds if is_player else _ai_guilds
+	decks.clear()
+	guilds.clear()
+	for season: int in season_filter:
+		if not BuildProfile.ships_season(season):
+			continue
+		var shipped: Array[Dictionary] = _shipped_decks_for_season(season)
+		for i: int in shipped.size():
+			var entry: Dictionary = shipped[i].duplicate()
+			entry["key"] = "s%d:%d:%s" % [25 + season, i, entry["deck"].deck_name]
+			entries.append(entry)
+	var custom: Array[Dictionary] = _custom_deck_entries()
+	for entry: Dictionary in custom:
+		entry["key"] = "custom:%s:%s" % ["xl" if entry["deck"].card_ids.size() > 40 else "standard", entry["deck"].deck_name]
+		entries.append(entry)
+	for entry: Dictionary in entries:
+		decks[str(entry["key"])] = entry["deck"]
+		guilds[str(entry["key"])] = entry["guild"]
+	picker.set_entries(entries)
 
-	# Random separates the 18-card S25 authored pool above from actual profile-created decks below.
-	# S26 is its authored season grid only; profile decks are season-neutral and appear once.
-	if season == Constants.Season.S25:
-		var random_grid := GridContainer.new()
-		random_grid.columns = GUILD_COLUMN_COUNT
-		random_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		random_grid.add_theme_constant_override("h_separation", 8)
-		content.add_child(random_grid)
-		var random_wrapper := PanelContainer.new()
-		_apply_wrapper_border(random_wrapper, false)
-		var random_key: String = _random_key(season)
-		var random_btn := _build_random_button(is_player, random_key)
-		random_wrapper.add_child(random_btn)
-		random_grid.add_child(random_wrapper)
-		random_btn.set_meta("selection_wrapper", random_wrapper)
-		_register_button(random_key, null, -1, random_btn, is_player)
-		_square_grid_tiles(random_grid, [random_wrapper])
+func _queue_catalog_refresh() -> void:
+	if not _catalog_refresh_pending:
+		_catalog_refresh_pending = true
+		_refresh_picker_catalogs.call_deferred()
 
-		var custom: Array[Dictionary] = _custom_deck_entries()
-		if not custom.is_empty():
-			var custom_label := Label.new()
-			custom_label.text = "CUSTOM DECKS"
-			UITextStandard.attach(custom_label, UITextStandard.Role.SECTION)
-			content.add_child(custom_label)
-			content.add_child(_build_deck_grid(custom, is_player, "custom"))
-	return scroll
+func _refresh_picker_catalogs() -> void:
+	_catalog_refresh_pending = false
+	for is_player: bool in _pickers:
+		_populate_picker(is_player, _pickers[is_player])
+	if not _is_random_key(_player_selection) and not _player_decks.has(_player_selection):
+		_set_player_selection(_first_available_deck_key(true))
+	if not _is_random_key(_ai_selection) and not _ai_decks.has(_ai_selection):
+		_set_ai_selection(_random_key(Constants.Season.S25))
 
-
-func _build_deck_grid(entries: Array[Dictionary], is_player: bool, key_namespace: String) -> GridContainer:
-	var grid := GridContainer.new()
-	grid.columns = GUILD_COLUMN_COUNT
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
-	var tiles: Array[Control] = []
-	for i: int in range(entries.size()):
-		var entry: Dictionary = entries[i]
+func _register_picker_tiles(is_player: bool, picker: VBoxContainer) -> void:
+	var buttons: Dictionary = _player_buttons if is_player else _ai_buttons
+	for key: String in buttons.keys():
+		if not _is_random_key(key):
+			buttons.erase(key)
+	_deck_portraits = _deck_portraits.filter(func(entry: Dictionary) -> bool:
+		return bool(entry["player"]) != is_player and is_instance_valid(entry["picture"]))
+	for tile: Button in picker._deck_tiles:
+		var entry: Dictionary = tile.get_meta("entry")
 		var deck: DeckDefinition = entry["deck"]
-		var guild: int = int(entry["guild"])
-		var key := "%s:%d:%s" % [key_namespace, i, deck.deck_name]
-		var btn: Button = _build_deck_button(deck, guild as Constants.GuildFaction, is_player, key)
-		grid.add_child(btn)
-		tiles.append(btn)
-	_square_grid_tiles(grid, tiles)
-	return grid
-
-
-func _square_grid_tiles(grid: GridContainer, tiles: Array[Control]) -> void:
-	var resize: Callable = func() -> void:
-		if not is_instance_valid(grid):
-			return
-		var side: float = maxf(DECK_BUTTON_MIN_SIZE.x,
-			floorf((grid.size.x - 8.0 * float(GUILD_COLUMN_COUNT - 1)) / GUILD_COLUMN_COUNT))
-		for tile: Control in tiles:
-			if is_instance_valid(tile):
-				tile.custom_minimum_size = Vector2(side, side)
-	grid.resized.connect(resize)
-	resize.call_deferred()
-
-
-func _switch_panel_season(is_player: bool, season: int, animate: bool) -> void:
-	_active_panel_season[is_player] = season
-	var selection: String = _player_selection if is_player else _ai_selection
-	var season_prefix: String = "s25:" if season == Constants.Season.S25 else "s26:"
-	var is_shipped_from_other_tab: bool = (selection.begins_with("s25:") \
-		or selection.begins_with("s26:")) and not selection.begins_with(season_prefix)
-	if animate and (_is_random_key(selection) or is_shipped_from_other_tab):
-		var first_on_tab: String = _first_deck_key_for_season(is_player, season)
-		if is_player:
-			_player_selection = first_on_tab
-		else:
-			_ai_selection = first_on_tab
-	for key: int in (_season_tabs[is_player] as Dictionary):
-		var tab: Button = (_season_tabs[is_player] as Dictionary)[key] as Button
-		tab.button_pressed = key == season
-		MenuStyle.style_tab_state(tab, key == season)
-	_layout_season_pages(is_player, animate)
-	_refresh_button_states(_player_buttons if is_player else _ai_buttons,
-		_player_guilds if is_player else _ai_guilds,
+		var guild: int = entry["guild"]
+		var key: String = str(entry["key"])
+		_register_button(key, deck, guild, tile, is_player)
+		var picture: TextureRect = tile.get_child(0)
+		picture.texture = _portrait_texture(_deck_face_card_id(deck, guild), Constants.GUILD_COLORS.get(guild, Color.GRAY))
+		_deck_portraits.append({"deck": deck, "guild": guild, "picture": picture, "key": key, "player": is_player})
+	_refresh_button_states(buttons, _player_guilds if is_player else _ai_guilds,
 		_player_selection if is_player else _ai_selection)
-	_update_selection_labels()
-
-
-func _layout_season_pages(is_player: bool, animate: bool) -> void:
-	var pages: Dictionary = _season_pages[is_player]
-	if pages.is_empty():
-		return
-	var active: int = int(_active_panel_season[is_player])
-	var active_page: Control = pages.get(active)
-	if active_page == null or active_page.get_parent() == null:
-		return
-	var width: float = active_page.get_parent().size.x
-	for season: int in pages:
-		var page: Control = pages[season]
-		page.size = active_page.get_parent().size
-		var target_x: float = 0.0 if season == active else (-width if season < active else width)
-		if animate and is_inside_tree():
-			create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT).tween_property(
-				page, "position:x", target_x, 0.22)
-		else:
-			page.position.x = target_x
 
 
 func _guilds_for_season(season: int) -> Array[int]:
@@ -480,7 +376,7 @@ func _guilds_for_season(season: int) -> Array[int]:
 func _shipped_decks_for_season(season: int) -> Array[Dictionary]:
 	var path: String = S25_EXOTIC_DECK_DIR if season == Constants.Season.S25 else S26_EXOTIC_DECK_DIR
 	var entries: Array[Dictionary] = []
-	for resource_path: String in ResourceLibrary.list_resource_paths(path):
+	for resource_path: String in ResourceLibrary.list_resource_paths(path, true):
 		var deck: DeckDefinition = load(resource_path) as DeckDefinition
 		if deck == null:
 			continue
@@ -499,8 +395,10 @@ func _custom_deck_entries() -> Array[Dictionary]:
 		for entry: Dictionary in _shipped_decks_for_season(season):
 			shipped_names[String((entry["deck"] as DeckDefinition).deck_name)] = true
 	var entries: Array[Dictionary] = []
-	for deck: DeckDefinition in DeckMgr.get_all_decks():
-		if shipped_names.has(deck.deck_name):
+	var saved: Array[DeckDefinition] = SavedDeckPickerPopup.available_decks()
+	saved.append_array(SavedDeckPickerPopup.available_decks(true))
+	for deck: DeckDefinition in saved:
+		if deck.card_ids.size() <= 40 and shipped_names.has(deck.deck_name):
 			continue
 		entries.append({"deck": deck, "guild": _deck_representative_guild(deck)})
 	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -508,20 +406,14 @@ func _custom_deck_entries() -> Array[Dictionary]:
 	return entries
 
 
-## The card whose art fronts a deck's button. The guild's hand-picked face (GUILD_FACE_CARDS) wins;
-## everything below it is the derivation for a guild that has no entry.
-##
-## That derivation is the deck's first EXOTIC Icon — a guild's headline face, rather than whichever
-## lesser Icon happens to sit earliest in the list. The shipped starter decks are built out of
-## commons through rares, though: not one of the six S25 starter decks runs an Exotic Icon, and only
-## four of the seven S26 decks do — so a deck-only rule would leave most buttons showing the Rare
-## Icon they always did. When the deck holds no exotic, this falls back to the GUILD's first Exotic
-## Icon from the catalogue: a guild's exotics are its recognisable faces whether or not its starter
-## list happens to include one. Only a guild with no exotic Icon at all falls through to the deck's
-## own profile-card pick (first Icon, then first minion) — the campaign bounty poster's rule.
+## Saved portrait choices take precedence on shipped and custom tiles. Without a preference,
+## use the deck's derived profile, then the guild's established fallback for missing artwork.
 func _deck_face_card_id(deck: DeckDefinition, guild: Constants.GuildFaction) -> StringName:
 	if deck != null:
-		var profile: StringName = deck.get_profile_card_id(CardDatabase)
+		var profile: StringName = DeckMgr.resolve_profile_card_id(deck)
+		var saved: DeckDefinition = DeckMgr.get_deck(StringName(deck.deck_name))
+		if profile != &"" and (profile == deck.profile_card_id or (saved != null and profile == saved.profile_card_id)):
+			return profile
 		if profile != &"" and CardDatabase.has_card_art(profile):
 			return profile
 	var pinned: StringName = GUILD_FACE_CARDS.get(guild, &"")
@@ -595,9 +487,10 @@ func _build_deck_button(deck: DeckDefinition, guild: Constants.GuildFaction,
 	btn.add_theme_stylebox_override("hover",   _guild_stylebox(fill.lerp(Color.BLACK, 0.5), alt, 2))
 	btn.add_theme_stylebox_override("pressed", _guild_stylebox(fill.lerp(Color.BLACK, 0.3), alt, 2))
 
-	_dress_deck_button(btn,
-		_build_deck_picture(_deck_face_card_id(deck, guild), dark),
-		_make_name_label(_deck_display_name(deck, guild), alt))
+	var picture: TextureRect = _build_deck_picture(_deck_face_card_id(deck, guild), dark)
+	_deck_portraits.append({"deck": deck, "guild": guild, "picture": picture, "key": selection_key, "player": is_player})
+	_dress_deck_button(btn, picture,
+		_make_name_label(_deck_display_name(deck, guild), _deck_label_color(guild)))
 
 	var cap_key: String = selection_key
 	var cap_player: bool = is_player
@@ -622,18 +515,14 @@ func _register_button(key: String, deck: DeckDefinition, guild: int,
 		guilds[key] = guild
 
 
-## Returns the rainbow-gradient Random button — the same slim poster shape as a guild's, with two
-## giant question marks standing in for the picture (there is no one deck to show a face for).
+## Random is a normal footer action, independent of the art grid's expanding layout.
 func _build_random_button(is_player: bool, selection_key: String) -> Button:
-	var btn := _make_deck_button()
-	var style := _rainbow_stylebox()
-	btn.add_theme_stylebox_override("normal",  style)
-	btn.add_theme_stylebox_override("hover",   style)
-	btn.add_theme_stylebox_override("pressed", style)
-
-	# White over the band: the name no longer lands on the raw gradient — it sits on the same
-	# translucent black strip every other button wears — so it takes the same ink they do.
-	_dress_deck_button(btn, _build_question_marks(), _make_name_label("Random", Color.WHITE))
+	var btn := Button.new()
+	btn.text = "RANDOM"
+	btn.toggle_mode = true
+	MenuStyle.style_menu_button(btn, 18, 110, 40)
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	btn.tooltip_text = "Choose a random deck when the match starts."
 
 	var cap_player := is_player
 	var cap_key: String = selection_key
@@ -727,21 +616,43 @@ func _make_button_overlay(content: Control) -> MarginContainer:
 ## The deck's picture: the profile card's art, centre-cropped to the button it fills.
 ## KEEP_ASPECT_COVERED does the cropping, so the same 756×512 art reads as a portrait on a tall
 ## button and a banner on a wide one with no region math.
-func _build_deck_picture(card_id: StringName, fallback_fill: Color) -> Control:
-	var tex: Texture2D = CardDatabase.get_card_texture(card_id) if card_id != &"" else null
-	if tex != null:
-		var art := TextureRect.new()
-		art.texture = tex
-		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		art.clip_contents = true
-		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		return art
+func _build_deck_picture(card_id: StringName, fallback_fill: Color) -> TextureRect:
+	var art := TextureRect.new()
+	art.texture = _portrait_texture(card_id, fallback_fill)
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.clip_contents = true
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return art
 
-	var fallback := ColorRect.new()
-	fallback.color = fallback_fill
-	fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return fallback
+func _portrait_texture(card_id: StringName, fallback_fill: Color) -> Texture2D:
+	var texture: Texture2D = CardDatabase.get_card_texture(card_id) if card_id != &"" else null
+	return texture if texture != null else DropdownBadgeFactory.color_swatch(fallback_fill)
+
+func _on_deck_profile_changed(deck_name: StringName, xl: bool) -> void:
+	if xl:
+		return
+	_refresh_saved_portraits(deck_name)
+
+func _on_deck_saved(deck: DeckDefinition) -> void:
+	_queue_catalog_refresh()
+	_refresh_saved_portraits(StringName(deck.deck_name))
+
+func _refresh_saved_portraits(deck_name: StringName) -> void:
+	for entry: Dictionary in _deck_portraits:
+		var deck: DeckDefinition = entry.deck
+		if StringName(deck.deck_name) != deck_name:
+			continue
+		if String(entry.key).begins_with("custom:"):
+			var saved: DeckDefinition = DeckMgr.get_xl_deck(deck_name) if deck.card_ids.size() > 40 else DeckMgr.get_deck(deck_name)
+			if saved != null:
+				deck = saved
+				entry.deck = saved
+				var decks: Dictionary = _player_decks if entry.player else _ai_decks
+				decks[entry.key] = saved
+		var guild: int = entry.guild
+		var picture: TextureRect = entry.picture
+		picture.texture = _portrait_texture(_deck_face_card_id(deck, guild), Constants.GUILD_COLORS.get(guild, Color.GRAY))
 
 
 ## The Random button's picture stand-in: two question marks sized to the button they fill. The font
@@ -803,6 +714,10 @@ func _deck_display_name(deck: DeckDefinition, guild: Constants.GuildFaction) -> 
 ## One deck button's name: a fixed-height label filling the translucent band over the bottom of the
 ## picture. Registered in _name_labels so every button on the screen ends up at one shared font size
 ## (see _ready).
+static func _deck_label_color(guild: int) -> Color:
+	return Color("#DC143C") if guild == Constants.GuildFaction.REDFANG_ARMADA else Constants.GUILD_ALT_COLORS.get(guild, Color.WHITE)
+
+
 func _make_name_label(text: String, color: Color, outline: Color = Color(0, 0, 0, 0.85)) -> Label:
 	var label := Label.new()
 	label.text = text
@@ -886,12 +801,16 @@ func _first_deck_key_for_season(is_player: bool, season: int) -> String:
 
 func _set_player_selection(value: String) -> void:
 	_player_selection = value
+	if _pickers.has(true):
+		_pickers[true].set_selection(value)
 	_refresh_button_states(_player_buttons, _player_guilds, value)
 	_update_selection_labels()
 
 
 func _set_ai_selection(value: String) -> void:
 	_ai_selection = value
+	if _pickers.has(false):
+		_pickers[false].set_selection(value)
 	_refresh_button_states(_ai_buttons, _ai_guilds, value)
 	_update_selection_labels()
 
@@ -901,8 +820,9 @@ func _refresh_button_states(buttons: Dictionary, guilds: Dictionary, selected: S
 		var btn: Button = buttons[key]
 		var is_selected: bool = key == selected
 		if _is_random_key(key):
-			btn.modulate = Color.WHITE if is_selected else Color(0.65, 0.65, 0.65, 0.75)
-			var wrapper: PanelContainer = btn.get_meta("selection_wrapper", null) as PanelContainer
+			btn.set_pressed_no_signal(is_selected)
+			btn.modulate = Color.WHITE
+			var wrapper: PanelContainer = btn.get_meta("selection_wrapper") as PanelContainer if btn.has_meta("selection_wrapper") else null
 			if wrapper != null:
 				_apply_wrapper_border(wrapper, is_selected)
 		elif is_selected:
@@ -930,16 +850,16 @@ func _paint_selection_label(label: Label, prefix: String, key: String, is_player
 		int(guilds.get(key, 0)) as Constants.GuildFaction)]
 	var guild: int = int(guilds.get(key, 0))
 	label.add_theme_color_override("font_color",
-		Constants.GUILD_ALT_COLORS.get(guild, Color.WHITE))
+		_deck_label_color(guild))
 
 
-## The selected guild lifts to a brighter fill inside a white frame at full opacity. The button's
-## picture and name strip ride its `modulate`, so dimming the button dims its whole poster — which
-## is why neither needs re-colouring per selection.
+## Selection brightens the portrait/frame while captions stay readable in both states.
 func _apply_guild_selected(btn: Button, guild: Constants.GuildFaction) -> void:
 	var fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
 	btn.add_theme_stylebox_override("normal", _guild_stylebox(fill.lerp(Color.BLACK, 0.3), Color.WHITE, 3))
 	btn.modulate = Color.WHITE
+	if btn.get_child_count() > 0 and btn.get_child(0) is CanvasItem:
+		(btn.get_child(0) as CanvasItem).modulate = Color.WHITE
 
 
 func _apply_guild_deselected(btn: Button, guild: Constants.GuildFaction) -> void:
@@ -947,7 +867,9 @@ func _apply_guild_deselected(btn: Button, guild: Constants.GuildFaction) -> void
 	var alt: Color  = Constants.GUILD_ALT_COLORS.get(guild, fill)
 	var dark: Color = Constants.GUILD_COLORS.get(guild, Color(0.1, 0.1, 0.1))
 	btn.add_theme_stylebox_override("normal", _guild_stylebox(dark, alt, 2))
-	btn.modulate = Color(0.65, 0.65, 0.65, 0.75)
+	btn.modulate = Color.WHITE
+	if btn.get_child_count() > 0 and btn.get_child(0) is CanvasItem:
+		(btn.get_child(0) as CanvasItem).modulate = Color(0.65, 0.65, 0.65, 0.85)
 
 # ---------------------------------------------------------------------------
 # Start match

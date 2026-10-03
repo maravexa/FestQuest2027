@@ -122,7 +122,6 @@ func _check_upkeep_order() -> void:
 		"speed %d" % c.get_effective_speed())
 
 	# The creature's own turn now begins.
-	c.arm_vengeance()
 	c.prepare_for_combat()
 	_ok("prepare_for_combat still hands it a sub-turn", c.combat_turns_remaining == 1,
 		"turns %d" % c.combat_turns_remaining)

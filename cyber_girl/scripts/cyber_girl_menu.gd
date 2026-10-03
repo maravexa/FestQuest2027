@@ -343,7 +343,7 @@ func _show_exit_confirmation() -> void:
 	var dialog := StyledConfirmDialog.new()
 	dialog.setup("Power Off", "SHUT DOWN CYBERGIRL?\nAll unsaved progress will be lost.", "POWER OFF", "CANCEL")
 	dialog.process_mode = Node.PROCESS_MODE_ALWAYS
-	dialog.confirmed.connect(func() -> void: get_tree().quit())
+	dialog.confirmed.connect(func() -> void: AudioMgr.request_quit())
 	dialog.canceled.connect(dialog.queue_free)
 	add_child(dialog)
 	dialog.popup()

@@ -1131,6 +1131,9 @@ func _convert_ability(json_ability: Dictionary) -> CardAbility:
 	ability.health_modifier = json_ability.get("health_modifier", 0)
 	ability.attack_type = ATTACK_TYPE_MAP.get(json_ability.get("attack_type", "MELEE"), Constants.AttackType.MELEE)
 	ability.element = ELEMENT_MAP.get(json_ability.get("element", "PHYSICAL"), Constants.ElementType.PHYSICAL)
+	ability.use_proc_standard = bool(json_ability.get("use_proc_standard", true))
+	ability.elemental_chance_bonus = int(json_ability.get("elemental_chance_bonus", 0))
+	ability.elemental_stack_immunity = bool(json_ability.get("elemental_stack_immunity", false))
 	ability.elemental_chance = json_ability.get("elemental_chance", 0)
 	ability.stack_count = json_ability.get("stack_count", 1)
 	# Unified projectile VFX (cosmetic). Shape may be a name ("BALL") or a raw int; default Auto (0).

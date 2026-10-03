@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_e0uv8"]
+script = ExtResource("2_ability")
+description = "+3 SP for this turn (stacks)"
+element = 7
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_ra_special_blood_empress_reserve"
+card_name = "Blood Empress Reserve"
+season = 1
+rarity = 1
+card_class = 3
+subclass = "Scroll"
+faction = 6
+hp = 0
+attack = 0
+defense = 0
+speed = 0
+special_ability = SubResource("Resource_e0uv8")
+creature_tag = &"s26_ra_special_blood_empress_reserve"
+special_target_type = 6
+flavor_text = "Nobody on this deck has eaten in three days."

@@ -225,6 +225,7 @@ func _on_player_edited(new_name: String, current_hp: int, max_hp: int) -> void:
 	_bc._game_board.refresh_full_board()
 	_bc._combat_log.add_event("DEBUG: Player square updated (%d/%d HP)" % [current_hp, max_hp], "warning", "debug")
 	close_debug_menus()
+	_bc.match_manager._check_hp_death()
 
 ## Sandbox player editor: a profile-picture card was picked — apply its art to the player square
 ## immediately, leaving the editor open for further tweaks.

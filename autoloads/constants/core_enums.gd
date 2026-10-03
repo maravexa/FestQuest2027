@@ -135,11 +135,11 @@ enum WikiArticleType {
 # Indexed by effect type ("heal" / "repair") → Vector3(Living, Undead, Mech)
 #
 #              Living   Undead   Mech
-# Heal    [  +1.0,   -1.0,    0.0  ]
+# Heal    [  +1.0,   -1.5,    0.0  ]
 # Repair  [   0.0,    0.0,   +1.0  ]
 # ---------------------------------------------------------------------------
 const HealEffMatrix: Dictionary = {
-	"heal":   Vector3( 1.0, -1.0,  0.0),
+	"heal":   Vector3( 1.0, -1.5,  0.0),
 	"repair": Vector3( 0.0,  0.0,  1.0),
 }
 
@@ -155,9 +155,8 @@ const GOLD:   int = 100
 # ---------------------------------------------------------------------------
 ## Copy caps for GEAR and SPECIAL cards, and the fallback for anything unclassified.
 ##
-## Rarity is the copy cap, which makes this table a deck-building constraint rather than a
-## rarity flavour note — see docs/GUILD_IDENTITY.md §4b, where the 4 ODD / 3 RARE / 1 EXOTIC
-## Special standard is built on exactly these numbers.
+## These caps constrain copies of each support card; they do not prescribe how many
+## different support cards a deck must include. Minion limits use the separate table below.
 const MAX_COPIES: Dictionary = {
 	Rarity.COMMON: 5,
 	Rarity.ODD:    3,
@@ -271,7 +270,7 @@ const ELEMENT_EFFECTS: Dictionary = {
 	ElementType.MAGIC:    "No stacks, no procs",
 	ElementType.PHYSICAL: "Flat damage; no stacks or innate procs",
 	ElementType.HEAL:     "Restores creature HP",
-	ElementType.SANGUINE: "Drains max HP",
+	ElementType.SANGUINE: "Blocks healing in 1 HP cell per pip",
 	ElementType.HEX:      "Reduces effective attack per stack",
 	ElementType.SHRED:    "Reduces effective shield per stack",
 }
@@ -356,11 +355,10 @@ const MINION_PILLARS: Dictionary = {
 	# cost nothing — and the ORDER inside a pillar is rarity-descending-agnostic, since both widgets
 	# sort by rarity themselves.
 	GuildFaction.REDFANG_ARMADA: {
-		"Bleeder":   [&"s26_ra_bloodletter", &"s26_ra_veinseeker"],
-		"Blitzer":   [&"s26_ra_corsair_initiate", &"s26_ra_boarding_lancer",
-			&"s26_ra_storm_raider", &"s26_ra_venom_blade"],
-		"Parasite":  [&"s26_ra_night_raider", &"s26_ra_ironhull_sentinel",
-			&"s26_ra_crimson_fang", &"s26_ra_war_priestess"],
+		"Bleeder":   [&"s26_ra_veinseeker"],
+		"Blitzer":   [&"s26_ra_redfang_initiate", &"s26_ra_boarding_lancer"],
+		"Parasite":  [&"s26_ra_blood_ravager", &"s26_ra_redfang_lancer",
+			&"s26_ra_redfang_corsair"],
 	},
 	GuildFaction.CRESCENT_ACADEMY: {
 		"Offense":   [&"s26_ca_fire_scholar", &"s26_ca_frost_scholar", &"s26_ca_storm_scholar"],

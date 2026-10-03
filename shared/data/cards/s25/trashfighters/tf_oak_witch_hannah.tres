@@ -13,8 +13,8 @@ zoom = 1.4
 [sub_resource type="Resource" id="Resource_bsqw8"]
 script = ExtResource("2_ability")
 ability_name = "Acorns!"
-description = "+1 DMG per current HP"
-keyword = &"ATTACK_PLUS_HP"
+description = "DMG equals current HP"
+keyword = &"ATTACK_EQUALS_HP"
 attack_type = 2
 element = 4
 
@@ -42,7 +42,7 @@ card_class = 0
 subclass = "Witch"
 faction = 2
 hp = 5
-keywords = Array[StringName]([&"ATTACK_PLUS_HP", &"OVERHEAL_PER_UNSPENT_TURN", &"HEAL_ON_DMG"])
+keywords = Array[StringName]([&"ATTACK_EQUALS_HP", &"OVERHEAL_PER_UNSPENT_TURN", &"HEAL_ON_DMG"])
 attack_ability = SubResource("Resource_bsqw8")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

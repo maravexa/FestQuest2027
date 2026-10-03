@@ -4,24 +4,26 @@
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
 [ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_d7o0s"]
 script = ExtResource("2_ability")
-ability_name = "Boarding Lance"
-description = "Melee PHYSICAL attack."
+ability_name = "Sea Saw"
 damage_modifier = 3
-element = 7
-
-[sub_resource type="Resource" id="CardAbility_3"]
-script = ExtResource("2_ability")
-ability_name = "Valor"
-description = "Ally cards gain +1 DMG"
-keyword = &"VALOR"
+element = 9
+elemental_chance = 150
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Sea Saw"
-shield_modifier = 2
-element = 3
+ability_name = "Scrap Smelter"
+description = "Can recycle GEAR from GRAVE"
+keyword = &"RECYCLE"
+shield_modifier = 3
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Bloodforge"
+description = "- 1 SP cost for GEAR"
+keyword = &"SP_COST_REDUCTION_GEAR"
+keyword_value = 1
 
 [resource]
 script = ExtResource("1_carddef")
@@ -33,11 +35,10 @@ card_class = 0
 subclass = "Blacksmith"
 faction = 6
 living_type = 1
-hp = 5
-attack = 1
-defense = 2
-keywords = Array[StringName]([&"VALOR"])
-attack_ability = SubResource("CardAbility_1")
+hp = 6
+attack = 2
+keywords = Array[StringName]([&"RECYCLE", &"SP_COST_REDUCTION_GEAR"])
+attack_ability = SubResource("Resource_d7o0s")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"s26_ra_blacksmith_rio"

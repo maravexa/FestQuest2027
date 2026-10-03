@@ -1,36 +1,6 @@
-## TDBattleAudioPresenter — the audio layer of TDBattleController.
-##
-## The IconsTD twin of the card game's BattleAudioPresenter, and deliberately built the same way: it
-## owns no game state, makes no gameplay decisions, and every method is a signal handler that reads a
-## result TDEngine already computed. Deleting it silences the match and changes nothing else.
-##
-## It exists as a SEPARATE presenter rather than AudioMgr.play_sfx() calls sprinkled through the
-## controller for the same two reasons the card game's does:
-##   • The engine is chatty. A single tower volley emits one hit_landed per target (primary + every
-##     splash neighbour), and eight towers firing at 3x speed multiply that. Every rule about which
-##     of those bursts becomes one audible sound lives here, in one file.
-##   • The signal set is the contract. When a TDEngine signal is added, "does this make a noise?" has
-##     exactly one place to be answered.
-##
-## The sound VOCABULARY is shared with the card game rather than re-invented, so the two layers are
-## audibly the same game — the mapping below is the IconsTD reading of the same beats:
-##
-##   card game                          IconsTD
-##   ---------------------------------  ---------------------------------------------------------
-##   match_started    → battle music     the level starting
-##   turn_started     → soft bell        a wave being sent
-##   creature_spawned → card on table    a tower being deployed
-##   attack_resolved  → element hit      a tower shot landing (hit_landed)
-##   shield break     → glass tink       same, derived the same way
-##   creature_killed  → death            a creep dying, however it died
-##   direct_damage    → element hit      a creep leaking into the base
-##   match_ended      → victory/defeat   the level won / the base falling
-##
-## Hits are keyed by the shot's ELEMENT — the element TDEngine._fire actually rolled the hit with, off
-## the same hit_landed payload the tracer's colour comes from, so what you hear and what you see are
-## the one resolution. AudioMgr's SFX_REPEAT_GUARD then collapses the same element firing several
-## times in one instant into a single impact, which is why a four-creep splash reads as one hit
-## rather than four phasing copies of it.
+## Presents resolved TD outcomes through shared music, element hits and UI sounds.
+## The engine owns results; AudioMgr coalesces repeated simultaneous element sounds.
+## TDBattleController restores menu music when this match leaves the scene tree.
 class_name TDBattleAudioPresenter
 extends RefCounted
 

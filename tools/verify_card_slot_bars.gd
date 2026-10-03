@@ -132,6 +132,9 @@ func _run() -> void:
 	_expect(_shd()._regen == maxi(full_shield - 3, 0),
 		"3 storm pips block 3 (%d marked of %d)" % [_shd()._regen, full_shield])
 
+	_expect(_shd()._blocked == mini(3, full_shield), "Storm marks blocked cells separately from blue regen dashes")
+	_expect(_shd().blocked_color == Constants.ELEMENT_COLORS[Constants.ElementType.STORM], "Storm blocked cells use yellow")
+
 	# ...and the ENGINE agrees: the reset lands exactly where the bar promised.
 	var promised: int = _shd()._regen
 	_inst.reset_shields()
@@ -145,6 +148,8 @@ func _run() -> void:
 	_inst.current_shield = full_shield
 	_inst.reset_shields()
 	_expect(_inst.current_shield == full_shield, "storm never REDUCES a shield it did not damage")
+	await _repaint()
+	_expect(_shd()._blocked == 0, "Storm never draws blocked dashes over filled shield cells")
 	for _i: int in 4:
 		_inst.decay_element_stacks()
 	await _repaint()

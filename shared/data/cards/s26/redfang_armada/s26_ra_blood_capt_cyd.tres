@@ -4,24 +4,29 @@
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
 [ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_jyyxr"]
 script = ExtResource("2_ability")
 ability_name = "Boarding Axe"
+keyword = &"LIFESTEAL"
 damage_modifier = 4
 element = 7
+elemental_chance = 150
+keyword_value = 1
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Pirate Plunger"
+description = "PICKPOCKET: 50% chance"
+keyword = &"PICKPOCKET"
+shield_modifier = 3
+keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Blood in the Water"
-description = "HASTE: can attack the same turn they are spawned."
-keyword = &"HASTE"
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Boarding Hook"
-description = "PICKPOCKET: attacking while braced, 50% to rip a gear off the creature you hit."
-keyword = &"PICKPOCKET"
-shield_modifier = 2
+description = "+1 DMG against enemies below full HP."
+keyword = &"BLOOD_IN_THE_WATER"
+keyword_value = 1
 
 [resource]
 script = ExtResource("1_carddef")
@@ -34,9 +39,8 @@ subclass = "Blood Captain"
 faction = 6
 living_type = 1
 hp = 5
-attack = 1
-keywords = Array[StringName]([&"PICKPOCKET", &"HASTE"])
-attack_ability = SubResource("CardAbility_1")
+keywords = Array[StringName]([&"LIFESTEAL", &"PICKPOCKET", &"BLOOD_IN_THE_WATER"])
+attack_ability = SubResource("Resource_jyyxr")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"s26_ra_blood_capt_cyd"

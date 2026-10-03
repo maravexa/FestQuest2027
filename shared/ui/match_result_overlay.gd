@@ -66,6 +66,7 @@ func text_context() -> StringName:
 
 ## Builds the overlay for a finished match. opts (all optional):
 ##   context: StringName        — this layer's UIThemeMgr text context (&"td_play", …).
+##   tabbed: bool               — use one tabbed body instead of side-by-side columns.
 ##   columns: PackedStringArray — column titles; defaults to DEFAULT_COLUMNS.
 ##   subtitle: String           — the line under the result word.
 ##   note / stars_text: String  — the third title-band line. `stars_text` is the older name Icons TD
@@ -88,7 +89,7 @@ func setup(won: bool, opts: Dictionary = {}) -> void:
 	_context = StringName(opts.get("context", &""))
 
 	var columns: PackedStringArray = opts.get("columns", DEFAULT_COLUMNS)
-	build_frame(columns)
+	build_frame(columns, [], bool(opts.get("tabbed", false)))
 	_centred_lines.clear()
 	_title_label = title_label
 	_subtitle_label = subtitle_label

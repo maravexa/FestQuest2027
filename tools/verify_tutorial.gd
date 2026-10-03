@@ -18,11 +18,15 @@
 ##   godot --headless tools/verify_tutorial.tscn
 extends Node
 
+class QueueDirector extends TutorialDirector:
+	func _show_next_if_idle() -> void:
+		pass
+
 var _failures: int = 0
 
 ## Sections that must run to completion. A GDScript runtime error aborts the enclosing function
 ## silently, so without this a section that died half-way would report as a clean pass.
-const REQUIRED_SECTIONS: Array[String] = ["registry", "popups + demos", "campaign board", "live match", "economy"]
+const REQUIRED_SECTIONS: Array[String] = ["registry", "popups + demos", "campaign board", "live match", "economy", "director", "popup containment"]
 var _completed: Array[String] = []
 
 ## Trigger vocabulary TutorialDirector interprets — a typo'd `when.type` would otherwise just
@@ -40,8 +44,8 @@ const KNOWN_GEAR_SLOTS: Array[String] = ["weapon", "shield", "armor", "amulet", 
 
 ## Step vocabulary TutorialDemoBoard executes.
 const KNOWN_STEPS: Array[String] = [
-	"attack", "heal", "stacks", "hp", "shield", "buff", "stance", "stun", "unstun",
-	"wake", "spawn", "kill", "float", "caption", "highlight", "wait",
+	"attack", "direct", "stance", "spawn", "equip", "cast", "end_turn", "round", "recycle",
+	"caption", "highlight",
 ]
 
 func _ready() -> void:
@@ -51,13 +55,15 @@ func _ready() -> void:
 	await _check_campaign_board()
 	await _check_live_match()
 	await _check_economy()
+	_check_director_contracts()
+	await _check_popup_containment()
 	for section: String in REQUIRED_SECTIONS:
 		if section not in _completed:
 			_failures += 1
 			print("  FAIL section '%s' did not run to completion" % section)
 	print("\n%d checks failed" % _failures)
 	print("RESULT: %s" % ("FAIL" if _failures > 0 else "PASS"))
-	get_tree().quit(1 if _failures > 0 else 0)
+	AudioMgr.request_quit(1 if _failures > 0 else 0)
 
 func _ok(label: String, condition: bool, detail: String = "") -> void:
 	if condition:
@@ -116,8 +122,8 @@ func _check_registry() -> void:
 				var gap: String = _trigger_gap(when, deck)
 				_ok("%s: this lesson's trainer deck can raise '%s'" % [hint_id, when.get("type", "")],
 					gap == "", gap)
-			var demo: Dictionary = hint.get("demo", {})
-			for side_key: String in ["enemy", "enemy_back", "ally"]:
+			var demo: Dictionary = TutorialLevels.demo_for_hint(hint)
+			for side_key: String in ["enemy", "enemy_back", "ally", "ally_back"]:
 				for entry: Dictionary in demo.get(side_key, []):
 					_ok("%s: demo card '%s' exists" % [hint_id, entry.get("card", &"")],
 						CardDatabase.get_card(entry.get("card", &"")) != null)
@@ -157,6 +163,10 @@ func _valid_addresses(demo: Dictionary) -> Array[String]:
 		for i: int in 5:
 			if i != TutorialDemoBoard.FACE_CELL:
 				out.append("b%d" % i)
+	if not demo.get("ally_back", []).is_empty():
+		for i: int in 5:
+			if i != TutorialDemoBoard.FACE_CELL:
+				out.append("c%d" % i)
 	return out
 
 
@@ -238,6 +248,8 @@ func _heals(inst: TCGCardInstance) -> bool:
 ## address, element or card id dies here instead of mid-lesson.
 func _check_popups_and_demos() -> void:
 	print("\n-- popups + demos --")
+	var purse_before: int = CurrencyMgr.get_doubloons_raw()
+	var campaign_before: int = StatsMgr.get_total_campaign_wins()
 	for level: Dictionary in TutorialLevels.LEVELS:
 		for hint: Dictionary in level.get("hints", []):
 			var hint_id: String = str(hint.get("id", ""))
@@ -245,11 +257,12 @@ func _check_popups_and_demos() -> void:
 			add_child(popup)
 			popup.setup(hint)
 			await get_tree().process_frame
-			var demo_config: Dictionary = hint.get("demo", {})
+			var demo_config: Dictionary = TutorialLevels.demo_for_hint(hint)
 			var demo: TutorialDemoBoard = popup._demo
 			_ok("%s: popup built (demo %s)" % [hint_id, "yes" if not demo_config.is_empty() else "no"],
 				demo_config.is_empty() == (demo == null))
 			if demo != null:
+				demo.set_process(false)
 				# The three-rank shape's identity square is a REAL IdentitySquare, which assembles
 				# its children in `_ready` — so its guild/picture/HP have to be applied AFTER it is
 				# parented. Asserting the rendered HP bar catches the ordering slip that a bare
@@ -264,12 +277,24 @@ func _check_popups_and_demos() -> void:
 							face._current_hp == want, "shows %d" % face._current_hp)
 						_ok("%s: identity square carries a profile picture" % hint_id,
 							not demo_config.has("face_profile") or face._profile_source != null)
+				var frames: Array[Dictionary] = []
+				var hits: Array[Dictionary] = []
 				for step: Dictionary in demo_config.get("steps", []):
-					demo._execute_step(step)
+					var before_shield: int = (demo._cards["a2"] as TCGCardInstance).current_shield if hint_id == "t5_assassinate" and step.get("do") == "cast" else 0
+					_ok("%s: manager accepts %s" % [hint_id, step.get("do", "")], demo._execute_step(step))
+					if step.get("do") not in ["caption", "highlight"]:
+						frames.append(_demo_snapshot(demo))
+						hits.append_array(demo.simulation.events.duplicate(true))
+					if hint_id == "t5_assassinate" and step.get("do") == "cast":
+						var hit: Dictionary = demo.simulation.events[0].get("result", {})
+						_ok("Assassinate demo bypasses a positive shield", before_shield > 0 and int(hit.get("shield_absorbed", -1)) == 0 and not demo._cards.has("a2"))
+				_ok("%s: scenario completed without rejected gameplay" % hint_id, demo.simulation.errors.is_empty(), str(demo.simulation.errors))
+				_check_demo_outcome(hint_id, demo, frames, hits)
 				await get_tree().process_frame
 			popup.dismiss()
 			await get_tree().process_frame
 	_ok("all popups and demo steps executed", true)
+	_ok("private demo matches do not award currency or Campaign progress", CurrencyMgr.get_doubloons_raw() == purse_before and StatsMgr.get_total_campaign_wins() == campaign_before)
 	_completed.append("popups + demos")
 
 # ---------------------------------------------------------------------------
@@ -477,3 +502,178 @@ func _check_economy() -> void:
 	battle.queue_free()
 	await get_tree().process_frame
 	_completed.append("economy")
+
+## Numerical expectations are independent of the scenario action lists. Changing a named card's
+## kit can invalidate a lesson even if all its inputs remain legal and the popup still renders.
+func _demo_snapshot(demo: TutorialDemoBoard) -> Dictionary:
+	var snapshot: Dictionary = {}
+	for address: String in demo._cards:
+		var card: TCGCardInstance = demo._cards[address]
+		snapshot[address] = {"hp": card.current_hp, "max_hp": card.max_hp,
+			"shield": card.current_shield, "damage": card.get_effective_attack(),
+			"speed": card.get_effective_speed(), "frozen": card.is_frozen,
+			"stacks": card.element_stacks.duplicate(), "actions": card.combat_turns_remaining}
+	return snapshot
+
+func _check_demo_outcome(id: String, demo: TutorialDemoBoard, frames: Array[Dictionary], hits: Array[Dictionary]) -> void:
+	var cards: Dictionary = demo._cards
+	var board: TCGBoardState = demo.simulation.manager.board_state
+	var ok: bool = false
+	match id:
+		"t1_welcome":
+			ok = cards["a1"].can_attack() and cards["a3"].can_attack() and demo.simulation.manager.active_spawn_points == 4
+		"t1_attack":
+			ok = cards["a1"].combat_turns_remaining == 0 and cards["a3"].combat_turns_remaining == 0 and not cards.has("e2")
+		"t1_face":
+			ok = board.opponent_hp == 0 and demo.simulation.manager.match_state == TCGMatchManager.MatchState.VICTORY
+		"t1_stance":
+			ok = frames[0]["a2"].shield == 0 and frames[1]["a2"].shield == 0 and cards["a2"].current_shield == 1
+		"t1_gear":
+			ok = cards["a2"].equipped_armor != null and cards["a2"].equipped_amulet != null and cards["a2"].max_hp == 4
+		"t1_potion":
+			ok = frames[0]["a2"].hp == 3 and cards["a2"].current_hp == 5 and cards["a2"].max_hp == 4 and cards["a2"].equipped_consumable == null
+		"t2_fire":
+			ok = frames[0]["a2"].hp == 3 and frames[1]["a2"].hp == 3 and cards["a2"].current_hp == 5 and cards["a2"].heal_suppression_remaining == 0
+		"t2_frost":
+			ok = frames[0]["a2"].frozen and not cards["a2"].is_frozen
+		"t2_storm":
+			ok = cards["a2"].current_hp == 2 and cards["a2"].current_shield == 1
+		"t2_resist":
+			ok = int(hits[0].result.get("resisted", 0)) == 1 and int(hits[1].result.get("resisted", 0)) == 0
+		"t2_heal":
+			ok = cards["a3"].current_hp == 4 and cards["a3"].max_hp == 4 and cards["a1"].current_hp == 4 and cards["a1"].max_hp == 3
+		"t3_poison":
+			ok = cards["a2"].current_hp == 2 and cards["a2"].current_shield == 2
+		"t3_burrow":
+			ok = cards["e2"].stance == Constants.Stance.DEFENSE and not cards["e2"].can_attack() and cards["a2"].current_hp == 2
+		"t3_herd":
+			ok = cards["e2"].current_hp == 4 and cards["e2"].get_effective_speed() == 5 and cards["a2"].current_hp == 2
+		"t3_speed":
+			ok = cards["e2"].combat_turns_remaining == 0 and cards["a1"].current_hp == 2 and cards["a3"].current_hp == 2
+		"t3_counter":
+			ok = frames[0]["a2"].hp == 3 and frames[0]["a2"].stacks.get(Constants.ElementType.POISON, 0) == 1 and cards["a2"].current_hp == 2
+		"t3_weapon":
+			ok = cards["a2"].get_active_attack_type() == Constants.AttackType.RANGED and cards["a2"].element_stacks.get(Constants.ElementType.POISON, 0) == 0
+		"t3_momentum":
+			ok = not cards.has("a1") and not cards.has("a2")
+		"t3_spacing":
+			ok = not cards.has("a0") and cards["a2"].current_hp == 2
+		"t4_specials":
+			ok = board.get_all_creatures(false).size() == 1 and cards["e2"].current_hp == 1 and cards["a2"].get_effective_attack() == 4 and cards["a2"].get_effective_shield() == 1
+		"t4_hex":
+			ok = cards["a2"].get_effective_attack() == 5 and cards["a2"].element_stacks.get(Constants.ElementType.HEX, 0) == 1
+		"t4_stun":
+			ok = frames[0]["a2"].speed == 1 and cards["a2"].combat_turns_remaining == 0 and cards["e2"].current_hp == 1
+		"t4_aura":
+			ok = frames[0]["e1"].damage == 4 and not cards.has("b0") and cards["e1"]._cached_aura_bonuses.get("damage", 0) == 0
+		"t5_sanguine":
+			ok = cards["a2"].current_hp == 4 and cards["a2"].max_hp == 5 and cards["a2"].get_healing_ceiling() == 4 and cards["e2"].current_hp == 4
+		"t5_undead":
+			ok = int(hits[0].result.get("resisted", 0)) == 1 and not cards.has("e2")
+		"t5_loot":
+			ok = cards["e2"].equipped_weapon == null and cards["e2"].lost_turn_count == 1 and board.player_hand.size() == 2 and cards["a2"].combat_turns_remaining == 0
+		"t5_shred":
+			ok = cards["a2"].element_stacks.get(Constants.ElementType.SHRED, 0) == 1 and cards["a2"].get_effective_shield() == 1
+		"t5_direct":
+			ok = cards["a0"].current_hp == 4 and cards["c0"].current_shield == 2 and cards["c0"].element_stacks.get(Constants.ElementType.POISON, 0) == 1 and board.player_hp == 100
+		"t5_assassinate":
+			ok = not cards.has("a2") and int(hits[0].result.get("shield_absorbed", -1)) == 0
+		"t5_blight":
+			ok = demo.simulation.manager.active_spawn_points == 6 and cards["a1"].current_hp == 3 and cards["a3"].current_hp == 3
+		"t5_necromancy":
+			ok = cards["a0"].is_undead() and cards["a0"].controller_is_player and board.opponent_graveyard.size() == 1 and board.opponent_graveyard[0].definition.id == &"il_royal_guard"
+		"t5_dodge":
+			var dodges: int = 0
+			for hit: Dictionary in hits:
+				if hit.result.get("dodged", false):
+					dodges += 1
+			ok = dodges == 1 and hits.size() == 2 and cards["a1"].combat_turns_remaining == 0 and cards["a3"].combat_turns_remaining == 0
+		_:
+			_ok("scenario has an independent contract: " + id, false)
+			return
+	_ok(id + ": demonstrated outcome matches the lesson", ok, str(frames.back()))
+
+func _check_director_contracts() -> void:
+	var model = preload("res://icons_tcg/scripts/tutorial/tutorial_demo_match.gd").new()
+	model.setup(TutorialLevels.demo_for_hint(TutorialLevels.get_level("tutorial_1")["hints"][1]))
+	var host := CardBattleController.new()
+	host.match_manager = model.manager
+	var director := QueueDirector.new()
+	add_child(director)
+	director.setup(host, {"hints": [
+		{"id": "first", "when": {"type": "momentum"}},
+		{"id": "second", "when": {"type": "momentum"}},
+		{"id": "ready", "when": {"type": "player_ready_attack"}},
+		{"id": "enemy", "when": {"type": "enemy_spawn", "cards": [&"il_huntress"]}},
+		{"id": "speed", "when": {"type": "multi_attack"}},
+		{"id": "stun", "when": {"type": "stun"}},
+		{"id": "fire", "when": {"type": "element_applied", "element": Constants.ElementType.FIRE}},
+	]})
+	var card: TCGCardInstance = model.cards["a1"]
+	var victim: TCGCardInstance = model.cards["e2"]
+	var chain: Array[Dictionary] = []
+	model.manager.momentum_chain.emit(card, victim, {}, chain)
+	model.manager.momentum_chain.emit(card, victim, {}, chain)
+	_ok("director queues shared triggers once in authored order", director._queue.size() == 2 and director._queue[0].id == "first" and director._queue[1].id == "second" and director._gate_held())
+	director._queue.clear()
+	for creature: TCGCardInstance in model.manager.board_state.get_all_creatures(true):
+		creature.apply_freeze()
+	director._eval_player_turn_conditions()
+	_ok("awake but frozen creatures do not trigger ready-to-attack advice", not director._fired.has("ready"))
+	card.clear_freeze()
+	director._eval_player_turn_conditions()
+	_ok("legal available attacks do trigger readiness advice", director._fired.has("ready"))
+	card.controller_is_player = false
+	model.manager.creature_spawned.emit(card, Constants.BoardRow.FRONT, 0)
+	_ok("spawn hints follow controller rather than original owner", director._fired.has("enemy"))
+	model.manager.is_player_turn = false
+	model.manager.attack_resolved.emit(card, victim, {"counterattack": true})
+	model.manager.attack_resolved.emit(card, victim, {"counterattack": true})
+	_ok("counterattacks do not pretend the AI spent two combat actions", not director._fired.has("speed"))
+	model.manager.attack_resolved.emit(card, victim, {})
+	_ok("one ordinary attack does not trigger multi-attack advice", not director._fired.has("speed"))
+	model.manager.attack_resolved.emit(card, victim, {})
+	_ok("two ordinary attacks trigger multi-attack advice", director._fired.has("speed"))
+	var lullaby := TCGCardInstance.create_from_definition(CardDatabase.get_card(&"bc_special_lullaby"), false)
+	model.manager.special_played.emit(lullaby, {})
+	_ok("an ineffective Special does not fabricate a stun lesson event", not director._fired.has("stun"))
+	victim.apply_stun()
+	model.manager.creature_stunned.emit(victim)
+	_ok("actual stun event triggers its lesson", director._fired.has("stun"))
+	model.manager.element_stack_applied.emit(victim, Constants.ElementType.FIRE, 0)
+	_ok("zero remaining pips do not claim an element was applied", not director._fired.has("fire"))
+	model.manager.element_stack_applied.emit(victim, Constants.ElementType.FIRE, 1)
+	_ok("positive applied pips trigger the lesson", director._fired.has("fire"))
+	director._on_match_ended("defeat")
+	_ok("match end clears the queue and releases the action gate", director._queue.is_empty() and not director._gate_held())
+	director.free()
+	_ok("director teardown releases its installed gate", not model.manager.action_gate.is_valid())
+	host.free()
+	model.close()
+	_completed.append("director")
+
+func _check_popup_containment() -> void:
+	var old_size: Vector2i = get_viewport().size
+	var old_scale: Vector2i = get_window().content_scale_size
+	for viewport_size: Vector2i in [Vector2i(390, 844), Vector2i(1024, 600)]:
+		get_viewport().size = viewport_size
+		get_window().content_scale_size = viewport_size
+		var popup := TutorialPopup.new()
+		add_child(popup)
+		popup.setup(TutorialLevels.get_level("tutorial_5")["hints"][1])
+		popup._demo.set_process(false)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var button: Button = null
+		for node: Node in popup.find_children("*", "Button", true, false):
+			if node.text == "CONTINUE":
+				button = node
+		_ok("%s keeps Continue inside the viewport" % viewport_size, button != null and button.global_position.y >= 0 and button.global_position.y + button.size.y <= viewport_size.y, "button=%s panel=%s viewport=%s" % [button.get_global_rect(), popup._panel.get_global_rect(), popup.get_viewport_rect()])
+		_ok("%s bounds the popup width" % viewport_size, popup._panel.size.x <= viewport_size.x, str(popup._panel.size))
+		_ok("%s scrolls long content without hiding the button" % viewport_size, popup._scroll != null and popup._scroll.size.y > 0)
+		popup.dismiss()
+		popup.dismiss()
+		await get_tree().process_frame
+	get_viewport().size = old_size
+	get_window().content_scale_size = old_scale
+	_completed.append("popup containment")

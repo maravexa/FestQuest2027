@@ -10,11 +10,13 @@ ability_name = "Poison Arrows"
 damage_modifier = 3
 attack_type = 1
 element = 3
+elemental_chance = 150
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Wild Remedy"
 shield_modifier = 3
+attack_type = 2
 element = 6
 
 [sub_resource type="Resource" id="CardAbility_3"]

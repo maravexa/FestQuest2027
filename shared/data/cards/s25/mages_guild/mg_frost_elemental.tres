@@ -15,17 +15,18 @@ ability_name = "Ice Spike"
 damage_modifier = 4
 attack_type = 2
 element = 2
-elemental_chance = 50
+elemental_chance = 100
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Frost"
-description = "Melee attackers frozen x1"
+description = "Melee attackers take 1 FROST DMG and FROST x1"
 keyword = &"PIP_MELEE"
+keyword_value = 1
 shield_modifier = 3
 attack_type = 2
 element = 2
-elemental_chance = 50
+elemental_chance = 100
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -33,6 +34,7 @@ ability_name = "Elemental Attunement"
 description = "+50% FROST RESIST"
 keyword = &"RESIST"
 element = 2
+elemental_chance = 100
 elemental_resistances = Array[int]([2])
 keyword_value = 50
 
@@ -43,8 +45,7 @@ card_name = "Frost Elemental"
 rarity = 1
 subclass = "Elemental"
 faction = 1
-hp = 4
-defense = 0
+hp = 3
 keywords = Array[StringName]([&"PIP_MELEE", &"RESIST"])
 attack_ability = SubResource("Resource_jhg7k")
 defense_ability = SubResource("CardAbility_2")

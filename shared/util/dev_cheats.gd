@@ -1,24 +1,8 @@
-## DevCheats — the shared, slash-command cheat processor used by every mini-game's in-match
-## combat-log console AND by the title-screen Dev Console (the ">_" overlay). It owns the cheat
-## registry, runs each cheat against the live autoloads, and — crucially — filters which cheats are
-## available by which mini-game is asking.
-##
-## Availability:
-##   - `/help` and `/ilovemoney` work in ALL three mini-games (Icons & Minions, IconsTD, Empire Icon).
-##   - The rest (`/cardcollector`, `/unlock`, `/achieve`, `/opensesame`, `/curator`, `/deckmaxxing`)
-##     are Icons & Minions only —
-##     they manipulate TCG-only progression (Campaign bounty tiers, the card collection, achievements,
-##     profile banners) that the other two mini-games don't have.
-##   - `/help` lists ONLY the commands available under the asking game.
-##
-## Slash convention: every cheat starts with a leading "/" so a console (the combat log) can tell a
-## chat message apart from a dev command. `run()` tolerates the slash being present or absent so the
-## dedicated Dev Console can pass input through unchanged.
-##
-## Reusable, stateless helper (all commands act on autoloads): call the static API directly,
-## `DevCheats.run("/ilovemoney 500", DevCheats.Game.ICONS_TD)`.
+## Shared console commands route through game-specific handlers; TCG and TD progress stay separate.
 class_name DevCheats
 extends RefCounted
+
+const TDProfileCheats = preload("res://icons_td/scripts/dev/td_profile_cheats.gd")
 
 ## Which mini-game a console is running under. Drives command filtering.
 ## New games are appended at the END so existing serialized int values never shift.
@@ -62,6 +46,7 @@ const DEFAULT_DECKS_DIR: String = "res://shared/data/decks/exotic/"
 static func is_available(command: String, game: int) -> bool:
 	if command in UNIVERSAL_COMMANDS:
 		return true
+	if game == Game.ICONS_TD and (command in TDProfileCheats.COMMANDS or command == "curator"): return true
 	if command in ICONS_MINIONS_COMMANDS:
 		return game == Game.ICONS_MINIONS
 	return false
@@ -84,12 +69,16 @@ static func run(raw: String, game: int, extra_help: Array = []) -> Array:
 	var command: String = parts[0].to_lower()
 	var args: PackedStringArray = parts.slice(1)
 
+	if game == Game.ICONS_TD and command != "help" and not DevTools.is_button_visible():
+		return [_err("Enable Dev Tools first.")]
 	if not is_available(command, game):
 		# A known Icons & Minions cheat asked for from the wrong mini-game gets a specific message.
 		if command in ICONS_MINIONS_COMMANDS:
 			return [_err("/%s is only available in %s." % [command, GAME_NAMES[Game.ICONS_MINIONS]])]
 		return [_err("unknown command '/%s'. Type /help for the command list." % command)]
 
+	if game == Game.ICONS_TD and command in TDProfileCheats.COMMANDS:
+		return TDProfileCheats.run(command, args)
 	match command:
 		"help":
 			return _cmd_help(game, extra_help)
@@ -133,6 +122,9 @@ static func _cmd_help(game: int, extra_help: Array) -> Array:
 		lines.append(_info("  /deckmaxxing           unlock all S25 cards and save every Exotic deck to the deck editor"))
 		if not Constants.S26_RELEASED:
 			lines.append(_info("  /vampirates26          reveal the unreleased Season 26 (Vampirates) and nothing else"))
+	if game == Game.ICONS_TD:
+		for entry: String in TDProfileCheats.help(): lines.append(_info(entry))
+		lines.append(_info("  /curator                   unlock shared concept art and card skins"))
 	for entry: Variant in extra_help:
 		lines.append(_info(str(entry)))
 	return lines

@@ -7,11 +7,11 @@
 ##
 ##   bracket  — the drawn double-elim bracket + admin bar (only "Next" active)
 ##   match    — the live match board + admin bar (End Phase / End Turn / Sandbox / End Match)
-##   postmatch— the match result + referee winner call + admin bar ("Next")
+##   postmatch— the engine's completed result + admin bar ("Next")
 ##
 ## Admin actions (the AdminControlBar, mounted where a player's hand would sit):
 ##   End Phase / End Turn / Sandbox  -> drive the in-match engine (see _match seam below)
-##   End Match                       -> conclude the match -> post-match popup
+##   End Match                       -> choose a conceding seat -> HP-zero result
 ##   Next                            -> advance the screen (postmatch -> bracket -> next match)
 ##
 ## LIVE MATCH: the match screen mounts a refereed `MultiplayerBattleViewController` (referee = true)
@@ -328,7 +328,7 @@ func _teardown_match_view() -> void:
 	_match_view = null
 
 ## The engine declared a winner. Map seat A/B → the bracket entrant that won, pre-fill it, and move
-## to the post-match screen (the referee can still override with the declare buttons before Next).
+## to the post-match screen. A completed HP-zero result cannot be overwritten by a later choice.
 func _on_referee_concluded(winner_is_a: bool) -> void:
 	if _phase != NetTournamentBridge.PHASE_MATCH:
 		return
@@ -396,20 +396,22 @@ func _make_bot_ai() -> AIPersonality:
 
 func _show_post(m: Dictionary) -> void:
 	_phase = NetTournamentBridge.PHASE_POSTMATCH
-	# The live match is over (engine verdict) or abandoned (manual End Match); tear the board down.
+	# Only the engine HP-zero verdict reaches this screen and tears down the live board.
 	_teardown_match_view()
 	var a: int = int(m["a"])
 	var b: int = int(m["b"])
 	_bracket_view.visible = false
 	_match_screen.visible = false
 	_post_screen.visible = true
-	_post_label.text = "Match over — declare the winner"
+	_post_label.text = "Match over — press Next"
 	_post_a_btn.text = _entrant_name(a)
 	_post_b_btn.text = _entrant_name(b)
+	_post_a_btn.disabled = true
+	_post_b_btn.disabled = true
 	_admin_bar.set_match_controls_enabled(false)
-	# Next stays disabled until the referee picks a winner (the live engine will pick it for them).
+	# The engine has supplied the winner; Next settles it into the bracket.
 	_admin_bar.set_next_enabled(_declared_winner_idx >= 0)
-	_status_label.text = "Post-match — declare the winner, then Next."
+	_status_label.text = "Post-match — result final, press Next."
 	_broadcast()
 
 func _finish() -> void:
@@ -432,11 +434,8 @@ func _on_admin_action(action: StringName) -> void:
 				_match_view.referee_end_turn()
 				_status_label.text = "End Turn — passed the turn to the other seat."
 		&"end_match":
-			# Manual override: abandon the live match and let the referee declare the winner on the
-			# post-match screen (the engine normally calls it automatically via _on_referee_concluded).
 			if _phase == NetTournamentBridge.PHASE_MATCH and _active_match_id != &"":
-				_declared_winner_idx = -1
-				_show_post(_run.matches[_active_match_id])
+				_show_concession_choice()
 		&"next":
 			_on_next()
 
@@ -461,16 +460,32 @@ func _on_next() -> void:
 			pass
 
 func _on_declare_a() -> void:
-	_declare_winner(int(_run.matches[_active_match_id]["a"]))
+	_declare_winner(_seat_a_idx)
 
 func _on_declare_b() -> void:
-	_declare_winner(int(_run.matches[_active_match_id]["b"]))
+	_declare_winner(_seat_b_idx)
+
+## Keep the authoritative match alive until the referee chooses which side concedes.
+## Remote peers retain the live match until its resulting HP-zero conclusion is broadcast.
+func _show_concession_choice() -> void:
+	if _match_view == null or not is_instance_valid(_match_view):
+		return
+	_match_screen.visible = false
+	_post_screen.visible = true
+	_post_label.text = "Choose the winning seat. The other player concedes at 0 HP."
+	_post_a_btn.text = _entrant_name(_seat_a_idx)
+	_post_b_btn.text = _entrant_name(_seat_b_idx)
+	_post_a_btn.disabled = false
+	_post_b_btn.disabled = false
+	_admin_bar.set_next_enabled(false)
+	_status_label.text = "Referee concession — the engine will record the result."
 
 func _declare_winner(idx: int) -> void:
-	_declared_winner_idx = idx
-	_post_label.text = "Winner: %s — press Next" % _entrant_name(idx)
-	_admin_bar.set_next_enabled(true)
-	_broadcast()
+	if _phase != NetTournamentBridge.PHASE_MATCH or _match_view == null or not is_instance_valid(_match_view):
+		return
+	if idx != _seat_a_idx and idx != _seat_b_idx:
+		return
+	_match_view.referee_force_win(idx == _seat_a_idx)
 
 # ---------------------------------------------------------------------------
 # Broadcast + helpers

@@ -50,6 +50,64 @@ def validate_counterplay(rows, decks, guilds, label):
         raise SystemExit(f"validate_balance_report: {label} counterplay matrix has unknown entities")
 
 
+def validate_matchup_detail(report, directory):
+    detail = report.get("matchup_detail")
+    if detail is None:
+        return  # Older generated reports remain readable.
+    from urllib.parse import parse_qs, urlsplit
+    page = (directory / "matchup.html").read_text(encoding="utf-8")
+    embedded = re.search(r'<script id="matchup-data" type="application/json">(.*?)</script>', page, re.S)
+    if not embedded or json.loads(embedded.group(1)) != detail:
+        raise SystemExit("validate_balance_report: matchup page does not embed canonical comparison data")
+    for hook in ('id="deck-a"', 'id="deck-b"', 'id="swap"', "hashchange", 'aria-live="polite"', "enhanceFullscreen"):
+        if hook not in page:
+            raise SystemExit(f"validate_balance_report: matchup page missing {hook}")
+    if detail.get('schema_version', 1) >= 2:
+        for hook in ('paired-bars', 'scaling-plot', 'turn-cursor', 'card-grid', 'data-card=', 'card-search'):
+            if hook not in page:
+                raise SystemExit(f"validate_balance_report: missing matchup chart/roster hook {hook}")
+        for deck in detail['decks']:
+            source = report['deck_pages'][deck['slug']]['deck']
+            if sum(c['count'] for c in deck['roster']) != source['size']:
+                raise SystemExit('validate_balance_report: incomplete comparison roster')
+            for card in deck['roster']:
+                if card.get('art') and not (directory / card['art']).is_file():
+                    raise SystemExit(f"validate_balance_report: missing comparison art {card['art']}")
+        if detail.get('trajectories'):
+            n = len(detail['decks'])
+            if len(detail['trajectories']) != n * (n + 1) // 2:
+                raise SystemExit('validate_balance_report: incomplete canonical pair trajectories')
+    if len(detail["pairs"]) != len(report["matchup_rows"]):
+        raise SystemExit("validate_balance_report: matchup detail coverage differs from report")
+    for row in report["matchup_rows"]:
+        url = urlsplit(row.get("matchup_page", ""))
+        query = parse_qs(url.fragment)
+        if url.path != "matchup.html" or set(query) != {"a", "b"}:
+            raise SystemExit("validate_balance_report: invalid matchup link")
+        a, b = query["a"][0], query["b"][0]
+        p = detail["pairs"][a + ":" + b]
+        if detail.get('trajectories'):
+            curves = detail['trajectories'].get(p.get('scaling_key'))
+            if not curves or not all(k in curves for k in ('board_dmg', 'board_shd', 'board_hp', 'samples')):
+                raise SystemExit('validate_balance_report: missing core pair scaling metrics')
+            for side in ('a', 'b'):
+                coverage = curves['samples'][side]
+                if not coverage or coverage[0][1] != p['a']['games']:
+                    raise SystemExit('validate_balance_report: pair samples differ from game population')
+                if any(point[3] > p['a']['games'] or point[3] < 1
+                       for metric in curves.values() for point in metric[side]):
+                    raise SystemExit('validate_balance_report: invalid pair metric sample count')
+        for key in ("wins", "games", "decided", "timeouts"):
+            if p["a"][key] != row[key]:
+                raise SystemExit(f"validate_balance_report: mismatch in matchup {key}")
+        if p["a"]["wins"] + p["b"]["wins"] != p["a"]["decided"]:
+            raise SystemExit("validate_balance_report: matchup wins do not reconcile")
+        if a != b and p["a"] != detail["pairs"][b + ":" + a]["b"]:
+            raise SystemExit("validate_balance_report: reversed matchup outcomes differ")
+        if p["endings"] is not None and sum(r["total"] for r in p["endings"]) != p["a"]["games"]:
+            raise SystemExit("validate_balance_report: ending counts do not reconcile")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True)
@@ -87,6 +145,7 @@ def main():
     if actual != expected:
         raise SystemExit(f"validate_balance_report: rendered {actual}, analyzed {expected}")
     report = data["report"]
+    validate_matchup_detail(report, Path(args.html).parent)
     if report.get("schema_version", 0) < 3:
         raise SystemExit("validate_balance_report: report schema predates turn telemetry")
     if data.get("turn_telemetry") and not report.get("turn_bands"):
@@ -238,7 +297,10 @@ def main():
             embedded_deck = re.search(r'<script id="deck-data" type="application/json">(.*?)</script>', detail, re.S)
             if not embedded_deck or json.loads(embedded_deck.group(1).replace("<\\/", "</")) != page_data:
                 raise SystemExit(f"validate_balance_report: stale structured XL deck data in {page}")
-            if roster_count != 80:
+            # Generated S25 XL decks are 80 cards. The explicitly imported Redfang Armada
+            # Standard decks participate in XL_AllSeasons unchanged, so preserve and validate
+            # their source roster size instead of imposing the generated-XL invariant.
+            if page_data["deck"].get("variant") != "redfang_armada" and roster_count != 80:
                 raise SystemExit(f"validate_balance_report: XL deck roster is not 80 cards in {page}")
             if len(page_data["matchups"]) != xl["entity_counts"]["decks"]:
                 raise SystemExit(f"validate_balance_report: XL deck does not contain the full opponent matrix in {page}")

@@ -7,7 +7,7 @@
 ## season folder are allowed purely for grouping; the scan recurses through them and the gallery
 ## renders one titled section per sub-folder (Season 25's art is filed by guild).
 ##
-## Convention (see CLAUDE.md → "Concept Art"): every image is a PNG, 768×512 like card art where it
+## Convention: every image is a PNG, 768×512 like card art where it
 ## started life as a card sketch. Drop a .png into a season folder and it appears on that season's
 ## tab — there is nothing to register. Two mistakes are reported rather than silently swallowed: a
 ## non-PNG image (convert it) and a PNG sitting loose at the root instead of in a season folder
@@ -86,7 +86,10 @@ static func season_display_name(folder: String) -> String:
 ## The gallery caption for an image path: the file stem, de-underscored and title-cased
 ## ("ca_prof_kat1.png" → "Ca Prof Kat 1").
 static func title_for(path: String) -> String:
-	return path.get_file().get_basename().capitalize()
+	var stem: String = path.get_file().get_basename()
+	if stem.begins_with("ra_"):
+		return "Redfang Armada — " + stem.trim_prefix("ra_").capitalize()
+	return stem.capitalize()
 
 
 ## The GROUP a concept-art image belongs to: the name of the sub-folder directly under its season
@@ -107,7 +110,7 @@ static func group_for(path: String, season_folder: String) -> String:
 ## Human-readable section heading for a group folder ("imperial_legion" → "Imperial Legion").
 ## Godot's capitalize() already turns snake_case into title case, so guild folders need no table.
 static func group_display_name(group: String) -> String:
-	return group.capitalize()
+	return "Redfang Armada" if group == "ra" else group.capitalize()
 
 
 # ---------------------------------------------------------------------------

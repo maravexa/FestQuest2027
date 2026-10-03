@@ -175,7 +175,10 @@ func _rebuild_list() -> void:
 	# With one mini-game in the build every row would carry the same badge, which is noise rather
 	# than information — the badge is dropped along with the filter bar.
 	var multi: bool = _is_multi_game()
-	for entry: Dictionary in _achievements().get_roster():
+	var roster: Array = _achievements().get_roster()
+	var ordered: Array = roster.filter(func(entry: Dictionary) -> bool: return _achievements().is_unlocked(entry["id"]))
+	ordered.append_array(roster.filter(func(entry: Dictionary) -> bool: return not _achievements().is_unlocked(entry["id"])))
+	for entry: Dictionary in ordered:
 		var game: StringName = _achievements().game_for(entry["id"])
 		if _filter != FILTER_ALL and game != _filter:
 			continue

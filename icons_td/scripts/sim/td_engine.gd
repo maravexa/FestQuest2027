@@ -1,14 +1,16 @@
-## TDEngine — the IconsTD simulation: grid layout, wave spawning, creep movement,
-## tower targeting/firing, ward slow bubbles, the Essence economy, and win/lose state.
-##
-## Pure simulation (RefCounted, not in the scene tree). TDField drives it by calling
-## update(delta) each frame and reads its state to render; the battle controller listens
-## to its signals to drive the HUD. All combat math is delegated to the shared Icons &
-## Minions pipeline through TDTower / TDEnemy, so IconsTD never re-implements elements,
-## resistances, or damage-over-time.
+## TD simulation: fixed-step movement/combat, validated loadout actions, spatial
+## Specials, Essence and terminal results. TDField supplies elapsed simulation time.
+## Card damage/healing/element helpers are shared; TD owns their real-time adapters.
 class_name TDEngine
 extends RefCounted
 
+const SpecialRuntime = preload("res://icons_td/scripts/sim/td_special_runtime.gd")
+const SpecialCatalog = preload("res://icons_td/scripts/sim/td_special_catalog.gd")
+const FIXED_STEP: float = 1.0 / 60.0
+const MAX_STEPS_PER_UPDATE: int = 240
+
+signal specials_changed
+signal special_cast(info: Dictionary)
 signal essence_changed(amount: int)
 signal base_hp_changed(amount: int)
 signal wave_changed(index: int, total: int)
@@ -63,9 +65,19 @@ var wave_index: int:
 	get:
 		return _wave_director.wave_index
 
+var debug_base_invulnerable: bool = false
 var game_over: bool = false
 var won: bool = false
 var kills: int = 0
+var match_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var loadout: Array[CardDefinition] = []
+var corpses: Array[Dictionary] = []
+var sacrificed_towers: Array[TDTower] = []
+var special_state = SpecialRuntime.new()
+var _time_carry: float = 0.0
+var _boss_kills: int = 0
+var _max_tower_level: int = 0
+var _leaks: int = 0
 
 # Resolves wave creatures from the shared S25 card database (no hard-coded ids).
 var _enemy_pool: TDEnemyPool = TDEnemyPool.new()
@@ -74,13 +86,30 @@ var _enemy_pool: TDEnemyPool = TDEnemyPool.new()
 # Setup
 # ---------------------------------------------------------------------------
 
-func setup(def: TDMapDef) -> void:
+func setup(def: TDMapDef, approved_loadout: Array[CardDefinition] = [], rng_seed: int = -1) -> void:
+	towers.clear()
+	enemies.clear()
+	corpses.clear()
+	sacrificed_towers.clear()
+	game_over = false
+	debug_base_invulnerable = false
+	won = false
+	kills = 0
+	_boss_kills = 0
+	_max_tower_level = 0
+	_leaks = 0
+	_time_carry = 0.0
+	special_state = SpecialRuntime.new()
+	if rng_seed >= 0: match_rng.seed = rng_seed
+	else: match_rng.randomize()
+	loadout.clear()
 	map_def = def
 	cols = def.cols
 	rows = def.rows
 	base_hp = def.base_hp
 	essence = def.start_essence
-	_wave_director.setup(def.waves)
+	_wave_director.setup(def.waves, def.endless)
+	set_loadout(approved_loadout)
 	_path_cells.assign(def.path)
 	_path_cell_set.clear()
 	for c: Vector2i in _path_cells:
@@ -88,7 +117,7 @@ func setup(def: TDMapDef) -> void:
 	# Each map draws its creeps from a single guild (def.creep_faction; -1 = any) so a level fields one
 	# faction's roster end to end — Imperial, then Mages, etc. The pool falls back to unfiltered if the
 	# faction has no S25 creatures.
-	_enemy_pool.build(def.creep_faction)
+	_enemy_pool.build(def.creep_faction, def.opponent_id)
 
 ## Recomputes pixel layout for a given field size, centring the grid. Call on setup and
 ## whenever the field resizes. Rebuilds path world-points and re-pins tower positions.
@@ -100,11 +129,15 @@ func set_layout(field_size: Vector2) -> void:
 	var grid_w: float = cell_size * float(cols)
 	var grid_h: float = cell_size * float(rows)
 	origin = Vector2((field_size.x - grid_w) * 0.5, (field_size.y - grid_h) * 0.5)
-	_path_points.clear()
+	var old_points: Array[Vector2] = _path_points
+	_path_points = []
 	for c: Vector2i in _path_cells:
 		_path_points.append(cell_to_world(c))
-	for t: TDTower in towers:
+	for t: TDTower in towers + sacrificed_towers:
 		t.world_pos = cell_to_world(t.cell)
+	if not old_points.is_empty():
+		for enemy: TDEnemy in enemies:
+			enemy.reproject_path(_path_points)
 
 # ---------------------------------------------------------------------------
 # Grid helpers
@@ -168,19 +201,36 @@ func total_waves() -> int:
 func is_wave_active() -> bool:
 	return _wave_director.is_active()
 
-## True when the player may launch the next wave (idle between waves, game still going).
+## A wave may overlap survivors once the current spawn queue is exhausted.
 func can_start_wave() -> bool:
 	return not game_over and _wave_director.can_start()
 
-## Starts the next wave. No-op if a wave is already running or none remain.
-func start_next_wave() -> void:
-	if game_over:
-		return
+func early_wave_bonus() -> int:
+	if not can_start_wave(): return 0
+	var survivors: int = 0
+	for enemy: TDEnemy in enemies:
+		if enemy.is_alive() and not enemy.reached_end(): survivors += 1
+	return mini(Constants.TD_EARLY_WAVE_BONUS_CAP, survivors * Constants.TD_EARLY_WAVE_BONUS_PER_CREEP)
+
+func wave_label() -> String:
+	var shown: int = maxi(0, wave_index + 1)
+	return "WAVE %d · ENDLESS" % shown if map_def.endless else "WAVE %d / %d" % [shown, total_waves()]
+
+func start_next_wave() -> bool:
+	if not loadout.any(func(card: CardDefinition) -> bool: return card.card_class == Constants.CardClass.ICON):
+		status_message.emit("Choose at least one Icon before starting")
+		return false
+	if not can_start_wave(): return false
+	var bonus: int = early_wave_bonus()
 	var wave: Dictionary = _wave_director.start_next()
-	if wave.is_empty():
-		return
-	wave_changed.emit(_wave_director.wave_index, _wave_director.total())
-	status_message.emit("Wave %d / %d" % [_wave_director.wave_index + 1, _wave_director.total()])
+	if wave.is_empty(): return false
+	if bonus > 0:
+		_add_essence(bonus)
+		status_message.emit("Early wave: +%d Essence. Surviving creeps remain in play." % bonus)
+	specials_changed.emit()
+	wave_changed.emit(wave_index, total_waves())
+	status_message.emit(wave_label())
+	return true
 
 # ---------------------------------------------------------------------------
 # Tower placement
@@ -191,15 +241,19 @@ func start_next_wave() -> void:
 ## the field count, so the next placement is cheaper again. The HUD palette reads this to price + grey
 ## the Icons, and try_place_tower banks it on the placed tower (paid_cost) for the sell refund.
 func next_tower_cost() -> int:
-	return Constants.TD_TOWER_COST_BASE + Constants.TD_TOWER_COST_STEP * towers.size()
+	return Constants.TD_TOWER_COST_BASE + Constants.TD_TOWER_COST_STEP * icon_count()
 
 ## Attempts to place an Icon tower on a cell. Returns true on success (cell buildable and
 ## the player can afford it). Spends Essence.
 func try_place_tower(cell: Vector2i, card_def: CardDefinition) -> bool:
-	if game_over or card_def == null or not is_buildable(cell):
+	if game_over or card_def == null or not is_buildable(cell) or card_def.card_class != Constants.CardClass.ICON or not has_loadout_card(card_def) or icon_count() >= 4:
 		return false
+	for sacrificed: TDTower in sacrificed_towers:
+		if sacrificed.definition.id == card_def.id and int(sacrificed.get_meta("sacrificed_wave", -1)) == wave_index:
+			status_message.emit("Use Regrowth to restore this sacrificed Icon")
+			return false
 	# One of each Icon per match: an Icon already on the field can't be deployed again (sell it to
-	# free the slot). With the 8-Icon roster this caps the field at 8 towers at any one time.
+	# free the slot). Permanent Icon towers are capped separately from temporary support.
 	if has_tower_with_card(card_def):
 		status_message.emit("%s is already deployed" % card_def.card_name)
 		return false
@@ -212,14 +266,16 @@ func try_place_tower(cell: Vector2i, card_def: CardDefinition) -> bool:
 	tower.world_pos = cell_to_world(cell)
 	tower.paid_cost = cost
 	towers.append(tower)
+	_max_tower_level = maxi(_max_tower_level, tower.level)
 	_add_essence(-cost)
 	towers_changed.emit()
 	return true
 
 ## Sells the tower on a cell, refunding part of its cost. Returns true if one was removed.
 func sell_tower(cell: Vector2i) -> bool:
+	if game_over: return false
 	for i: int in range(towers.size()):
-		if towers[i].cell == cell:
+		if towers[i].cell == cell and not towers[i].is_support:
 			var refund: int = int(floorf(float(towers[i].get_cost()) * 0.5))
 			towers.remove_at(i)
 			_add_essence(refund)
@@ -252,8 +308,9 @@ func placed_card_ids() -> Dictionary:
 	return out
 
 ## Toggles the stance (ATTACK ⇄ DEFENSE) of the tower on a cell. Returns true if one was
-## found and flipped. ATTACK towers fire on creeps; DEFENSE towers project a slow bubble.
+## found and flipped. Both stances fire with their corresponding combat profile.
 func toggle_tower_stance(cell: Vector2i) -> bool:
+	if game_over: return false
 	var t: TDTower = get_tower_at(cell)
 	if t == null:
 		return false
@@ -266,11 +323,33 @@ func toggle_tower_stance(cell: Vector2i) -> bool:
 # ---------------------------------------------------------------------------
 
 func update(delta: float) -> void:
-	if game_over:
+	if game_over or delta <= 0.0 or not is_finite(delta):
 		return
+	_time_carry += delta
+	var steps: int = 0
+	while _time_carry + 0.0000001 >= FIXED_STEP and steps < MAX_STEPS_PER_UPDATE and not game_over:
+		_time_carry -= FIXED_STEP
+		steps += 1
+		_update_step(FIXED_STEP)
+
+func _update_step(delta: float) -> void:
+	special_state.tick(self, delta)
+	if game_over: return
+	for index: int in range(corpses.size() - 1, -1, -1):
+		corpses[index].age += delta
+		if float(corpses[index].age) >= SpecialRuntime.CORPSE_SECONDS: corpses.remove_at(index)
+	for index: int in range(towers.size() - 1, -1, -1):
+		var previous_buffs: int = towers[index].timed_buffs.size()
+		towers[index].tick_effects(delta)
+		if previous_buffs != towers[index].timed_buffs.size(): towers_changed.emit()
+		if towers[index].is_support and towers[index].remaining_lifetime <= 0.000001:
+			towers.remove_at(index)
+			towers_changed.emit()
 	_update_spawning(delta)
 	_update_enemies(delta)
+	if game_over: return
 	_update_towers(delta)
+	if game_over: return
 	_cleanup_enemies()
 	_check_wave_completion()
 
@@ -284,14 +363,15 @@ func _update_spawning(delta: float) -> void:
 func _spawn_one(spec: Dictionary) -> void:
 	var is_boss: bool = bool(spec.get("boss", false))
 	var rarity: int = int(spec.get("rarity", Constants.Rarity.COMMON))
-	var card_def: CardDefinition = _enemy_pool.pick(rarity, is_boss)
+	var card_def: CardDefinition = _enemy_pool.pick(rarity, is_boss, match_rng)
 	if card_def == null:
 		return
 	var speed_cells: float = float(spec.get("speed", 1.0 if is_boss else 1.7))
 	var hp_mult: float = float(spec.get("hp_mult", 1.0))
-	var enemy: TDEnemy = TDEnemy.new(card_def, _path_points, speed_cells, hp_mult)
+	var enemy: TDEnemy = TDEnemy.new(card_def, _path_points, speed_cells, hp_mult, match_rng)
 	enemy.leak_damage = 3 if is_boss else 1
 	enemy.is_boss = is_boss
+	enemy.set_meta("spawn_wave", int(spec.get("wave_index", wave_index)))
 	enemies.append(enemy)
 
 func _update_enemies(delta: float) -> void:
@@ -299,10 +379,11 @@ func _update_enemies(delta: float) -> void:
 		if not e.is_alive():
 			continue
 		if e.tick_elements(delta):
-			_on_enemy_killed(e)
+			_on_enemy_killed(e, e.last_dot_cast_id)
 			continue
 		if e.advance(delta, cell_size):
 			_leak(e)
+			if game_over: return
 
 func _update_towers(delta: float) -> void:
 	for t: TDTower in towers:
@@ -311,22 +392,30 @@ func _update_towers(delta: float) -> void:
 		# whether the tower shoots. Just gate on the fire cooldown.
 		if not t.can_fire():
 			continue
+		if t.get_element() == Constants.ElementType.HEAL and special_state.base_missing_hp(self) > 0 and t.world_pos.distance_to(base_position()) <= t.get_range_px(cell_size) + TDEnemy.body_radius_px(cell_size):
+			var healed: int = special_state.heal_base(self, t.heal_power())
+			if healed > 0:
+				_emit_hit(t.world_pos, base_position(), Constants.ElementType.HEAL, {"heal": healed, "damage": 0, "hp_lost": 0, "shield_absorbed": 0, "dodged": false, "immune": false, "killed": false}, false, t.get_projectile_shape(), t.get_vfx_scale(), t.get_attack_type())
+				t.reset_cooldown()
+				continue
 		var target: TDEnemy = _acquire_target(t)
 		if target == null:
 			continue
 		_fire(t, target)
+		if game_over: return
 		t.reset_cooldown()
 
-## Picks the most-advanced living creep within the tower's range ("first" targeting).
+## Picks the most-advanced living creep whose body intersects the tower's range circle.
 func _acquire_target(t: TDTower) -> TDEnemy:
-	var range_sq: float = t.get_range_px(cell_size)
-	range_sq *= range_sq
+	var range_px: float = t.get_range_px(cell_size)
 	var best: TDEnemy = null
 	var best_progress: float = -1.0
 	for e: TDEnemy in enemies:
 		if not e.is_alive() or e.reached_end():
 			continue
-		if e.world_pos.distance_squared_to(t.world_pos) > range_sq:
+		if t.get_element() == Constants.ElementType.HEAL and not e.inst.is_undead():
+			continue
+		if not e.overlaps_circle(t.world_pos, range_px, cell_size):
 			continue
 		var p: float = e.get_path_progress()
 		if p > best_progress:
@@ -335,17 +424,18 @@ func _acquire_target(t: TDTower) -> TDEnemy:
 	return best
 
 func _fire(t: TDTower, target: TDEnemy) -> void:
+	if game_over: return
 	var element: Constants.ElementType = t.get_element()
-	var dmg: int = t.get_damage()
+	var dmg: int = t.heal_power() if element == Constants.ElementType.HEAL else t.get_damage()
 	var is_melee: bool = t.is_melee()
 	var proc: int = t.get_proc_chance()
 	var stacks: int = t.get_stack_count()
 	# Damage triangle: MELEE towers roll a stance-dependent STUN on each hit; RANGED towers roll a
 	# stance-dependent CRIT (+50% damage). Crit is rolled once for the whole shot so the splash
 	# inherits the boosted damage; the stun chance is rolled per target inside apply_hit.
-	var stun_chance: float = t.get_stun_chance()
-	var crit_chance: float = t.get_crit_chance()
-	var is_crit: bool = crit_chance > 0.0 and randf() < crit_chance
+	var stun_chance: float = 0.0 if element == Constants.ElementType.HEAL else t.get_stun_chance()
+	var crit_chance: float = 0.0 if element == Constants.ElementType.HEAL else t.get_crit_chance()
+	var is_crit: bool = crit_chance > 0.0 and match_rng.randf() < crit_chance
 	if is_crit:
 		dmg = maxi(1, int(round(float(dmg) * Constants.TD_CRIT_DAMAGE_MULT)))
 
@@ -358,8 +448,9 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 	# It is the SAME get_attack_type() the damage triangle above keys off, so what the tracer draws is
 	# what the shot actually rolled — a stun-rolling melee tower can never draw as a spell.
 	var attack_type: int = int(t.get_attack_type())
-	var primary: Dictionary = target.apply_hit(dmg, element, is_melee, proc, stacks, stun_chance)
+	var primary: Dictionary = target.apply_hit(dmg, element, is_melee, proc, stacks, stun_chance, attack_type)
 	_emit_hit(t.world_pos, impact, element, primary, is_crit, shape, vfx_scale, attack_type)
+	if game_over: return
 	_award_tower_damage_xp(t, primary)
 	if bool(primary.get("killed", false)):
 		_on_enemy_killed(target)
@@ -369,16 +460,17 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 	if t.has_splash():
 		var splash_px: float = t.get_splash_radius_px(cell_size)
 		var splash_dmg: int = maxi(1, int(round(float(dmg) * Constants.TD_SPLASH_FRACTION)))
-		var splash_sq: float = splash_px * splash_px
 		for e: TDEnemy in enemies:
-			if e == target or not e.is_alive():
+			if e == target or not e.is_alive() or e.reached_end():
 				continue
-			if e.world_pos.distance_squared_to(impact) <= splash_sq:
+			if element == Constants.ElementType.HEAL and not e.inst.is_undead(): continue
+			if e.overlaps_circle(impact, splash_px, cell_size):
 				var splash_impact: Vector2 = e.world_pos
-				var hit: Dictionary = e.apply_hit(splash_dmg, element, is_melee, proc, stacks, stun_chance)
+				var hit: Dictionary = e.apply_hit(splash_dmg, element, is_melee, proc, stacks, stun_chance, attack_type)
 				# Splash radiates from the primary impact to each neighbour, mirroring the card game.
 				# The CRIT callout stays on the primary target to keep the splash numbers uncluttered.
 				_emit_hit(impact, splash_impact, element, hit, false, shape, vfx_scale, attack_type)
+				if game_over: return
 				_award_tower_damage_xp(t, hit)
 				if bool(hit.get("killed", false)):
 					_on_enemy_killed(e)
@@ -411,6 +503,7 @@ func _award_tower_damage_xp(t: TDTower, hit: Dictionary) -> void:
 ## Announces a tower level-up (when `gained` > 0): a float on the board + a tower refresh so the HUD /
 ## info popup pick up the higher stats.
 func _level_tower(t: TDTower, gained: int) -> void:
+	_max_tower_level = maxi(_max_tower_level, t.level)
 	if gained <= 0:
 		return
 	tower_leveled.emit(t.world_pos, t.level)
@@ -420,33 +513,36 @@ func _level_tower(t: TDTower, gained: int) -> void:
 # Kills, leaks, cleanup, win/lose
 # ---------------------------------------------------------------------------
 
-func _on_enemy_killed(e: TDEnemy) -> void:
+func _on_enemy_killed(e: TDEnemy, cast_id: int = 0) -> void:
+	if game_over: return
 	# Guard against double-credit: mark via a sentinel on the instance.
 	if e.has_meta("td_credited"):
 		return
 	e.set_meta("td_credited", true)
 	kills += 1
+	if e.is_boss: _boss_kills += 1
+	special_state.record_kill(cast_id)
+	corpses.append({"definition": e.inst.definition, "center": (e.world_pos - origin) / cell_size, "age": 0.0, "consumed": false, "boss": e.is_boss})
+	if corpses.size() > 128: corpses.pop_front()
 	creep_killed.emit(e.world_pos, e.is_boss)
-	_add_essence(_kill_essence(e.is_boss))
+	_add_essence(special_state.earned_amount(_kill_essence(e.is_boss, int(e.get_meta("spawn_wave", wave_index))), 0.25 if e.bounty_bonus_remaining > 0.0 else 0.0))
 
-## Essence a killed creep pays, scaling every TD_KILL_ESSENCE_BLOCK_WAVES (10) waves: a minion starts
-## at TD_MINION_KILL_ESSENCE_BASE (1) and an icon (boss creep) at TD_ICON_KILL_ESSENCE_BASE (10), each
-## stepping up per 10-wave block (+1 / +10) — so by wave 30 a minion pays 4 and an icon 40. wave_index
-## is 0-based, so its 1-based wave number drives the block (wave 10 is the first step). A creep can only
-## be killed during its own active wave, so wave_index is the wave it spawned in. The wave-clear bonus
-## comes separately from the wave's reward.
-func _kill_essence(is_boss: bool) -> int:
-	var block: int = (wave_index + 1) / Constants.TD_KILL_ESSENCE_BLOCK_WAVES
+## Kill rewards use the creep's originating wave, even after an early dispatch.
+func _kill_essence(is_boss: bool, originating_wave: int = -1) -> int:
+	var block: int = ((wave_index if originating_wave < 0 else originating_wave) + 1) / Constants.TD_KILL_ESSENCE_BLOCK_WAVES
 	if is_boss:
 		return Constants.TD_ICON_KILL_ESSENCE_BASE + Constants.TD_ICON_KILL_ESSENCE_PER_BLOCK * block
 	return Constants.TD_MINION_KILL_ESSENCE_BASE + Constants.TD_MINION_KILL_ESSENCE_PER_BLOCK * block
 
 func _leak(e: TDEnemy) -> void:
+	if game_over: return
 	if e.has_meta("td_leaked"):
 		return
 	e.set_meta("td_leaked", true)
-	var leaked: int = mini(e.leak_damage, base_hp)
-	base_hp = maxi(0, base_hp - e.leak_damage)
+	_leaks += 1
+	var damage: int = 0 if debug_base_invulnerable else special_state.absorb_leak(self, e.effective_leak_damage())
+	var leaked: int = mini(damage, base_hp)
+	base_hp = maxi(0, base_hp - damage)
 	base_hp_changed.emit(base_hp)
 	base_leaked.emit(e.get_element(), leaked)
 	if base_hp <= 0:
@@ -460,16 +556,19 @@ func _cleanup_enemies() -> void:
 	enemies = keep
 
 func _check_wave_completion() -> void:
-	if game_over or not _wave_director.is_active():
-		return
-	if not _wave_director.spawn_done() or not enemies.is_empty():
-		return
-	# Wave fully cleared — grant its reward, then win or wait for the next.
-	_add_essence(_wave_director.mark_cleared())
-	if not _wave_director.has_more():
-		_win()
-	else:
-		status_message.emit("Wave cleared! Press Start for the next wave.")
+	if game_over or not _wave_director.is_active(): return
+	var living: Dictionary = {}
+	for enemy: TDEnemy in enemies:
+		if not enemy.is_alive() or enemy.reached_end(): continue
+		var source: int = int(enemy.get_meta("spawn_wave", wave_index))
+		living[source] = int(living.get(source, 0)) + 1
+	var rewards: Array[int] = _wave_director.collect_cleared_rewards(living)
+	for reward: int in rewards:
+		_add_essence(special_state.earned_amount(reward))
+	if rewards.is_empty(): return
+	if not _wave_director.is_active():
+		if not _wave_director.has_more(): _win()
+		else: status_message.emit("Wave cleared! Press Space for the next wave.")
 
 func _win() -> void:
 	if game_over:
@@ -488,7 +587,7 @@ func _lose() -> void:
 	level_lost.emit()
 
 func _add_essence(amount: int) -> void:
-	if amount == 0:
+	if game_over or amount == 0:
 		return
 	essence = maxi(0, essence + amount)
 	essence_changed.emit(essence)
@@ -498,8 +597,91 @@ func compute_stars() -> int:
 	if not won:
 		return 0
 	var max_hp: int = map_def.base_hp if map_def != null else 20
-	if base_hp >= max_hp:
+	if _leaks == 0:
 		return 3
 	if base_hp * 2 >= max_hp:
 		return 2
 	return 1
+
+
+## Launch accepts a policy-approved roster; the engine independently enforces class,
+## season, distinct identity and caps at its action boundary.
+func set_loadout(cards: Array[CardDefinition]) -> bool:
+	if game_over or not towers.is_empty() or wave_index >= 0 or not special_state.unlocked.is_empty(): return false
+	var accepted: Array[CardDefinition] = []
+	var ids: Dictionary = {}
+	var counts: Dictionary = {Constants.CardClass.ICON: 0, Constants.CardClass.SPECIAL: 0}
+	for card: CardDefinition in cards:
+		if card == null or card.id == &"" or ids.has(card.id) or card.season != Constants.Season.S25: return false
+		if not counts.has(card.card_class): return false
+		if card.card_class == Constants.CardClass.SPECIAL and not SpecialCatalog.supports(card): return false
+		counts[card.card_class] += 1
+		if int(counts[card.card_class]) > 4: return false
+		accepted.append(card)
+		ids[card.id] = true
+	loadout = accepted
+	return true
+
+func has_loadout_card(card: CardDefinition) -> bool:
+	if card == null: return false
+	for registered: CardDefinition in loadout:
+		if registered == card: return true
+	return false
+
+func icon_count() -> int:
+	var count: int = 0
+	for tower: TDTower in towers:
+		if not tower.is_support: count += 1
+	return count
+
+func support_count() -> int:
+	return towers.size() - icon_count()
+
+func base_position() -> Vector2:
+	return _path_points[-1] if not _path_points.is_empty() else cell_to_world(Vector2i(cols - 1, rows - 1))
+
+func next_special_cost() -> int:
+	return Constants.TD_SPECIAL_UNLOCK_BASE + Constants.TD_SPECIAL_UNLOCK_STEP * special_state.unlocked.size()
+
+func try_unlock_special(card: CardDefinition) -> bool:
+	if game_over or not has_loadout_card(card) or not SpecialCatalog.supports(card): return false
+	if special_state.unlocked.has(card.id): return false
+	if icon_count() == 0:
+		status_message.emit("Place an Icon tower before buying a Special")
+		return false
+	var price: int = next_special_cost()
+	if essence < price:
+		status_message.emit("Need %d Essence to unlock %s" % [price, card.card_name])
+		return false
+	special_state.unlocked[card.id] = true
+	_add_essence(-price)
+	specials_changed.emit()
+	status_message.emit("Unlocked %s · %.0fs cooldown" % [card.card_name, float(SpecialCatalog.describe(card).cooldown_seconds)])
+	return true
+
+func get_special_info(card: CardDefinition) -> Dictionary:
+	var info: Dictionary = special_state.info(card, is_wave_active() and not game_over)
+	info.cost = 0 if bool(info.get("unlocked", false)) else next_special_cost()
+	info.unlock_blocked = not bool(info.get("unlocked", false)) and icon_count() == 0
+	return info
+
+func preview_special(card: CardDefinition, position: Vector2, aux: Dictionary = {}) -> Dictionary:
+	return special_state.preview(self, card, position, aux)
+
+func try_cast_special(card: CardDefinition, position: Vector2, aux: Dictionary = {}) -> bool:
+	var result: Dictionary = special_state.cast(self, card, position, aux)
+	if result.is_empty(): return false
+	special_cast.emit(result)
+	specials_changed.emit()
+	return true
+
+func get_base_status() -> Dictionary:
+	return special_state.base_status(self)
+
+func get_run_summary() -> Dictionary:
+	return {"boss_kills": _boss_kills, "max_tower_level": _max_tower_level,
+		"distinct_specials_cast": special_state.cast_ids.duplicate(), "max_special_kills": special_state.max_cast_kills,
+		"leaks": _leaks, "total_kills": kills, "cleared_waves": _wave_director.cleared_waves, "highest_wave": maxi(0, wave_index + 1)}
+
+func forfeit() -> void:
+	_lose()

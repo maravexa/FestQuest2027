@@ -1,32 +1,18 @@
-# Icons TCG
+# Icons & Minions TCG
 
-## Scope
+Read the smallest relevant topic. Runtime implementation is under `icons_tcg/`; shared resources and services are under `shared/`, `autoloads/`, and `core/`.
 
-Icons TCG is the tactical card-game domain and a standalone/web product. Its runtime root is `icons_tcg/`; shared card data, schemas, and combat utilities live primarily under `shared/` and `autoloads/`.
+| Task | Current reference |
+| --- | --- |
+| Understand or change match rules | [Turns and combat](turns-and-combat.md), [elements](../../systems/combat/elements.md) |
+| Find ownership and dependencies | [Architecture](architecture.md) |
+| Change AI decisions | [AI](ai.md) |
+| Change guest, spectator, or tournament behavior | [Networking](networking.md) |
+| Work on decks, editing, profiles, or replays | [Decks, editors, and history](decks-editors-and-history.md) |
+| Work on progression, tutorials, or content | [Campaign and content](campaign-and-content.md) |
+| Work on board layout or controls | [Presentation and input](presentation-and-input.md) |
+| Verify a claim or change | [Verification](verification.md) |
+| Export a product | [TCG builds](../../systems/build/icons-tcg.md), [web](../../systems/build/web.md) |
+| Author mods or analyze balance | [Mod schema](../../modding/mod_json_schema.md), [simulator guide](../../../tools/tcg_sim/README.md) |
 
-## Start here
-
-- [../../ICONS_AND_MINIONS.md](../../ICONS_AND_MINIONS.md) — current detailed game architecture
-- [turns and combat](turns-and-combat.md) — concise turn and combat contract
-- [decks, editors, and history](decks-editors-and-history.md) — authoring and persistent-player surfaces
-- [campaign and content](campaign-and-content.md) — progression, seasons, tournament, and art surfaces
-- [../../systems/data-spine.md](../../systems/data-spine.md) — shared data, saves, mods, and autoloads
-- [../../systems/build-and-export.md](../../systems/build-and-export.md) — standalone and web product constraints
-
-## Local boundaries
-
-- `icons_tcg/scripts/`: match, AI, UI, networking, stats, tutorial
-- `icons_tcg/scenes/` and `icons_tcg/ui/`: runtime scenes and presentation
-- `icons_tcg/data/`: TCG-local authored data and test fixtures
-- `tools/tcg_sim/`: balance simulation and associated reports
-
-## Read before changing
-
-- Combat mechanics: `ICONS_AND_MINIONS.md`, [../../systems/combat/damage.md](../../systems/combat/damage.md), and [../../systems/combat/elements.md](../../systems/combat/elements.md)
-- AI: [ai.md](ai.md)
-- LAN: [networking.md](networking.md)
-- Builds: [../../STANDALONE_TCG_BUILD.md](../../STANDALONE_TCG_BUILD.md) and [../../WEB_BUILD.md](../../WEB_BUILD.md)
-
-## Verification
-
-Use the matching `tools/verify_*`, `tools/probe_*`, or `tools/tcg_sim/` artifact for the affected behavior. A build/export change also follows [../../systems/build-and-export.md](../../systems/build-and-export.md).
+[Local engineering instructions](../../../icons_tcg/AGENTS.md) cover compatibility and workflow. [Known issues](../../../KNOWN_ISSUES.md) distinguish verified limitations from open questions. Historical audits are optional evidence, not current rules.

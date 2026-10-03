@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 from build_report_data import parse_deck
+from matchup_report import enrich_report
 
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / "tools" / "tcg_sim"
@@ -24,7 +25,10 @@ DEFAULT_OUT = ROOT / "reports" / "deck-balance" / "latest"
 
 FACTION_COLORS = {
     "Imperial Legion": "#ff6666", "Mages Guild": "#6688ff", "Trashfighters": "#66dd66",
-    "Bards College": "#bb66ff", "Gourmet Guild": "#ffbb44", "Shadow Legion": "#05070a",
+    "Bards College": "#bb66ff", "Gourmet Guild": "#ffbb44", "Shadow Legion": "#05070a", "Redfang Armada": "#8b1828",
+    "Crescent Academy": "#6677cc", "Painted Sirens": "#e86b94",
+    "Motley Flotilla": "#bd65cc", "ScrapHaulers": "#89945c",
+    "Gilded Galley": "#d6aa44", "Black Banner": "#5f6875",
 }
 RARITY_COLORS = {"COMMON": "#835220", "ODD": "#7a7a7a", "RARE": "#a38a00", "EXOTIC": "#631ea3"}
 ELEMENT_NAMES = {0: "Fire", 1: "Storm", 2: "Frost", 3: "Poison", 4: "Magic",
@@ -34,9 +38,10 @@ ELEMENT_COLORS = {0: "#ff4d00", 1: "#ffe633", 2: "#80e6ff", 3: "#000000", 4: "#8
 STAT_COLORS = {"HP": "#22cc22", "DMG": "#e34848", "SHD": "#4488ff", "SPD": "#b05cff",
                "SP": "#e6b94a"}
 GUILD_CODE_TO_NAME = {"il": "Imperial Legion", "mg": "Mages Guild", "tf": "Trashfighters",
-                      "bc": "Bards College", "gg": "Gourmet Guild", "sl": "Shadow Legion"}
+                      "bc": "Bards College", "gg": "Gourmet Guild", "sl": "Shadow Legion",
+                      "ra": "Redfang Armada"}
 VARIANT_COLORS = {"pillarmax": "#47a3ff", "mono_duo": "#7f73e6", "mono_trio": "#ba67d5",
-                  "duo": "#ef8d32", "rainbow": "#ffffff"}
+                  "duo": "#ef8d32", "rainbow": "#ffffff", "redfang_armada": "#8b1828"}
 XL_DECK_DIRS = ("pillarmax", "mono_duo", "mono_trio", "duo", "rainbow")
 
 
@@ -80,9 +85,10 @@ def offset_palette(base_colors, count):
 
 
 def art_path(card_id, prefix="../../../../"):
-    filename = card_id.removeprefix("s25_") + ".png"
-    source = ROOT / "assets" / "card_art" / "s25" / filename
-    return prefix + "assets/card_art/s25/" + filename if source.exists() else None
+    season = "s26" if card_id.startswith("s26_") else "s25"
+    filename = card_id.removeprefix(season + "_") + ".png"
+    source = ROOT / "assets" / "card_art" / season / filename
+    return prefix + "assets/card_art/" + season + "/" + filename if source.exists() else None
 
 
 def deck_scheme(guild_names, rainbow=False):
@@ -124,6 +130,10 @@ def decorate_card(card, art_prefix):
                                       "color": STAT_COLORS[label]})
         decorated = copy.deepcopy(ability)
         decorated["modifiers"] = modifier_bits
+        chance = max(0, ability.get("proc_chance", 0))
+        stacks = max(1, ability.get("stack_count", 1))
+        decorated["proc_pips"] = ([100] * (chance // 100) + ([chance % 100] if chance % 100 else [])) * stacks
+
         decorated["element_name"] = ELEMENT_NAMES.get(ability.get("element"), "Unknown")
         decorated["element_color"] = ELEMENT_COLORS.get(ability.get("element"), "#ffffff")
         display_abilities.append(decorated)
@@ -628,6 +638,9 @@ def main():
                 parsed = parse_deck(path)
                 source_decks[f"{family}/{path.stem}"] = parsed
         expected_keys = {row["deck"] for row in raw_xl["deck_rows"]}
+        if any(key.startswith("redfang_armada/") for key in expected_keys):
+            for path in sorted((ROOT / "shared" / "data" / "decks" / "s26" / "exotic" / "redfang_armada").glob("*.tres")):
+                source_decks[f"redfang_armada/{path.stem}"] = parse_deck(path)
         if expected_keys != set(source_decks) or expected_keys != set(xl_static):
             raise SystemExit("XL sweep, source decks, and static analysis do not describe the same deck set")
 
@@ -635,7 +648,8 @@ def main():
         for source in source_decks.values():
             usage.update(set(source["cards"]))
         variant_labels = {"pillarmax": "Pillar Maximum", "mono_duo": "Mono Duo",
-                          "mono_trio": "Mono Trio", "duo": "Duo Guild", "rainbow": "Rainbow"}
+                          "mono_trio": "Mono Trio", "duo": "Duo Guild", "rainbow": "Rainbow",
+                          "redfang_armada": "Redfang Armada"}
         xl_decks = []
         for analyzed in raw_xl["deck_rows"]:
             key = analyzed["deck"]
@@ -779,8 +793,22 @@ def main():
                                   "a_page": xl_identity[cell["a"]]["page"],
                                   "b_page": xl_identity[cell["b"]]["page"]}
                                  for cell in raw_xl["extreme_cells"]]}
+    # Keep opponent-season denominators explicit: S26's benchmark against S25 should
+    # not be diluted by its internal mirrors or hidden by an entity display filter.
+    season_results = collections.defaultdict(lambda: {"wins": 0, "decided": 0})
+    for match in merged["matchups"].values():
+        if match["deck"] == match["opponent"]:
+            continue
+        for season in deck_identity[match["opponent"]].get("seasons", ["S25"]):
+            totals = season_results[(match["deck"], season)]
+            totals["wins"] += match["wins"]
+            totals["decided"] += match["decided"]
+    season_matchup_rows = [
+        {"deck": name, "opponent_season": season, **totals,
+         "win": pct(totals["wins"] / totals["decided"]) if totals["decided"] else None}
+        for (name, season), totals in sorted(season_results.items())]
     data["report"] = {
-        "title": "Deck balance audit", "schema_version": 3,
+        "title": "Deck balance audit — Standard All Seasons" if any("S26" in row.get("seasons", []) for row in deck_rows) else "Deck balance audit — S25", "schema_version": 3,
         "entity_counts": {"decks": len(deck_rows), "guilds": len(guild_rows),
                           "matchup_records": len(matchup_rows), "cards": len(data.get("cards", {}))},
         "summary": {"total_games": data["meta"]["games"], "seed": data["meta"].get("seed"),
@@ -789,6 +817,8 @@ def main():
                     "deck_distribution": bins},
         "guild_bands": guild_rows, "deck_rows": deck_rows, "matchup_rows": matchup_rows,
         "guild_matchup_rows": faction_matchup_rows,
+        "season_matchup_rows": season_matchup_rows,
+        "seasons": sorted({season for row in deck_rows for season in row.get("seasons", ["S25"])}),
         "deck_guild_counterplay": deck_guild_counterplay(matchup_rows, deck_rows, guild_rows),
         "matchup_distribution": binned_matchup_distribution(matchup_rows),
         "flow_rows": flow_rows, "telemetry_totals": data.get("stats_totals", {}),
@@ -805,6 +835,7 @@ def main():
                       "matchups": [row for row in matchup_rows if row["polarized"] and not row["mirror"]][:30]},
         "recommendations": recommendations,
     }
+    enrich_report(data, merged, args.flow_dir)
     # XL detail data is intentionally deep. Keep the canonical artifact below common repository
     # single-file limits without dropping any structure; presentation pages use the same compact
     # representation when embedding it for file:// compatibility.

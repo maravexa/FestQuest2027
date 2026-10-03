@@ -8,6 +8,54 @@ Player Profile → Settings → About.
 
 ## Unreleased
 
+- Move deck-picker search and Close to the footer; use readable, equal-width faction filters
+  grouped by season across the top, plus Standard/XL filtering and Standard-first ordering.
+- Expand audio mixer rows and slider tracks responsively to fill the panel.
+- Keep collapse/expand arrows in their owning menu's draw order, restore expanded panels on
+  hide, and retire root/canvas-layer popups when their owner leaves or becomes hidden.
+
+- Unified deck selection with four-column faction groups, live search, season/faction filters,
+  larger portrait captions, and a red Close button across multiplayer, deck tools, and Quickplay.
+- Move the multiplayer client build label into the footer and align browser/lobby framing.
+- DEV TOOLS reveals core decks and locked concept art without awarding unlocks; disabling it
+  hides developer deck entries again.
+- List unlocked achievements first; show the latest five matches with deck portraits,
+  win/loss borders, and rarity-colored labels while retaining older stored history.
+- Route Card Editor shortcuts through the Shop's embedded editor layout.
+
+## 0.6.6-Alpha — multiplayer compatibility and responsive menus
+
+- Show server/client build versions and require explicit consent for mismatched or unknown LAN builds.
+- Fit campaign bounty content to short screens, distribute spacing evenly, and adapt paging hints to keyboard, controller, or touch.
+- Reuse the equipped-deck portrait and saved-deck grid in the multiplayer lobby.
+
+- Aligned tuned Redfang Specials with their descriptions: Chainball Cannon's SHRED splash,
+  Drain the Prize's Undead conversion, Crimson Tithe's timed HP, Crimson Wrath's timed
+  damage/Lifesteal amplification, and Blood Empress Reserve's stackable current-turn SP.
+- Remapped the three renamed Specials and included nested archetype decks in the Deck Editor.
+
+- Added the Exotic Redfang Armada decks Blood Frenzy, Gnashing Fangs and Redfang Raiders.
+- Removed redundant rarity prefixes from shipped deck names and migrate saved names.
+- Added a Standard_AllSeasons balance pool for S25 plus the three ready Redfang decks,
+  with season filters in the linked all-season balance report; Standard and XL remain S25-only.
+
+- Added Bloodrage Amulet, Exotic Redfang Armada gear granting +1 DMG per kill;
+  its Bloodlust stacks with existing active Bloodlust sources.
+
+- Imperial Legion Duelist passives now provide unconditional 50% melee resistance.
+- Refreshed S26 card IDs, filenames, faction folders and artwork to match current names,
+  with legacy-ID compatibility for saved cards and updated bundled decks.
+- Retired Venom Blade, War Priestess and Bloodletter; preserved War Priestess in S26 concept art.
+- Boarding Hook replaces No Survivors as a special: 2 PHYSICAL damage to all enemies,
+  with an independent 50% chance to stun each enemy for one turn.
+
+- Added a Linux x86-64 RetroArch build of Icons Mini 2D, with controller pointer
+  controls, normal profile saves, and Steam Deck installation instructions.
+
+## 0.6.5-Alpha — build refresh
+
+- Updated the build version to 0.6.5-Alpha across all export targets.
+
 ## 0.6.4-Alpha — interface and balance pass
 
 - Rotborn Possum's DEF ability is now Burrow: it is untargetable in DEF stance and cannot attack.

@@ -15,9 +15,8 @@ elemental_chance = 100
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Parry"
-description = "Counter Melee attackers"
 keyword = &"PARRY"
-shield_modifier = 3
+shield_modifier = 2
 keyword_value = 100
 
 [sub_resource type="Resource" id="CardAbility_3"]

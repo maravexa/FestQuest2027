@@ -46,6 +46,12 @@ cannot hear is a lie).
 `AudioMgr` is the **only** writer of bus volume/mute at run time. The values in the `.tres` are the
 shipped defaults; never bake a player setting into it.
 
+The mixer gives each channel an equal-height row with a full-width slider below its label,
+percentage, and mute button. Track and handle thickness scale with the available height.
+Root-parented sound-button popups close when their originating control hides or leaves the tree.
+`tools/verify_menu_layout_refresh.tscn` checks mixer and deck-picker layouts at 960×540,
+1280×720, and 1920×1080 using isolated test data.
+
 ## Playing something
 
 ```gdscript
@@ -70,6 +76,25 @@ Two behaviours worth knowing before you call in:
   its own last play. The TCG engine emits ~22 signals per attack and more for a splash or a momentum
   chain; without this, one attack across four targets would play four phasing copies of the same
   hit. With it, a splash reads as one impact.
+
+### Playback ownership and shutdown
+
+Application Quit actions and native window-close notifications call `AudioMgr.request_quit(exit_code)`.
+It rejects new playback immediately, defers teardown until synchronous close-notification saves
+finish, cancels music fades, and stops/detaches every tracked player. It then observes weak references
+to the actual playback handles until the audio server retires them before quitting the tree. This is
+a completion condition, not a fixed delay. A two-second deadline reports an error and exits unsuccessfully
+if the driver cannot finish retirement; it does not hide leaked resources.
+
+`AudioStreamPlayer.stop()` schedules retirement on the audio mixer. Quitting the tree immediately
+can stop the mixer before that work finishes; stopping players only in `_exit_tree()` was insufficient
+on Godot 4.7.2. Keep application exit paths on `request_quit()` instead of direct `SceneTree.quit()`.
+Scene-owned players (currently the Jukebox and cutscene player) start through
+`AudioMgr.play_stream(player, from_position)` so their replaced and freed playback handles participate
+in the same shutdown. Tracking uses weak references and does not keep those owners alive.
+
+Music fade cancellation also releases every outgoing voice: stopping midway through a crossfade
+must not leave the older background track playing after the foreground track stops.
 
 ### Per-sound trim
 
@@ -403,9 +428,10 @@ starts counting once a transition has landed.
 
 ### What is remembered
 
-The visualiser, the palette, the cycle toggle and both durations are saved **per profile**, in
-`IconsSaveManager` under `jukebox_prefs` — so the tab reopens the way it was left. Three details
-worth knowing before touching it:
+The visualiser, palette, cycle toggle and both durations live in `IconsSaveManager` under
+`jukebox_prefs`. Reopening the tab reads that in-memory state; save-slot serialization includes it
+in the plugin payload. These preferences do not have independent per-profile disk persistence, and
+switching profiles does not reload them. Three details matter when changing this payload:
 
 - Both selections are stored **by id, not by index**, because neither list is stable: a mod can
   register a visualiser, and the palette list grows and shrinks with the profile's season unlocks.
@@ -435,10 +461,12 @@ cannot. `tools/verify_audio.gd` asserts the flag actually took.
 ## Verifying
 
 ```
-godot --headless --script tools/verify_audio.gd
+python3 tools/run_tcg_contract_checks.py --checks audio audio_lifecycle
 ```
 
-83 checks, one line each, non-zero exit on any failure — safe to drop into CI. It covers what a
+The runner creates disposable profiles, requires completion markers, and rejects runtime errors,
+including errors reported during shutdown, even when the engine exits with status zero. Warnings
+remain visible in the logs. The audio smoke test covers what a
 compile pass cannot: that the bus layout installed, that every registered sound resolves to a
 loadable stream, that `ELEMENT_SFX` covers the enum, that music comes back looping, that the mix
 round-trips through its JSON file, that playback actually starts and the crossfade lands at unity
@@ -468,6 +496,12 @@ arrays whose length it does not control, so a divide-by-zero on a frame nobody w
 characteristic bug, and all four of those states happen in normal play. `_draw()` really does run
 under `--headless` (the canvas is still serviced), so this exercises the drawing code and not just
 `push_analysis`.
+
+`verify_audio_lifecycle.tscn` starts both music voices, overfills the SFX pool, replaces and frees
+a scene-owned player, then immediately requests application shutdown. The external runner checks the
+complete process log, including teardown after the scene's success marker. Its `--window-close` user
+argument exercises the native-close notification path. These checks cover resource lifetime and
+playback state; they do not measure audible quality or certify every operating-system audio driver.
 
 ### Seeing them
 

@@ -60,6 +60,8 @@ var _filled: int = 0
 var _preview: int = 0
 ## Empty segments that refill at the next upkeep, counted up from the fill line.
 var _regen: int = 0
+var _blocked: int = 0
+var blocked_color: Color = Constants.ELEMENT_COLORS[Constants.ElementType.SANGUINE]
 ## Segments the bar's full width represents; 0 means "however many this bar has".
 var _scale_total: int = 0
 var _flash_t: float = 0.0
@@ -83,15 +85,17 @@ static func segment_count(current: int, total: int) -> int:
 ## Sets the bar's live values and, optionally, how many of the empty cells come back next upkeep.
 ## `regen` is clamped to the empty cells actually available — a projection larger than the hole it
 ## would fill marks the hole, not more.
-func set_values(current: int, total: int, regen: int = 0) -> void:
+func set_values(current: int, total: int, regen: int = 0, blocked: int = 0) -> void:
 	var new_total: int = segment_count(current, total)
 	var new_filled: int = clampi(current, 0, new_total)
-	var new_regen: int = clampi(regen, 0, new_total - new_filled)
-	if new_total == _total and new_filled == _filled and new_regen == _regen:
+	var new_blocked: int = clampi(blocked, 0, new_total - new_filled)
+	var new_regen: int = clampi(regen, 0, new_total - new_filled - new_blocked)
+	if new_total == _total and new_filled == _filled and new_regen == _regen and new_blocked == _blocked:
 		return
 	_total = new_total
 	_filled = new_filled
 	_regen = new_regen
+	_blocked = new_blocked
 	_preview = mini(_preview, _filled)
 	queue_redraw()
 
@@ -140,6 +144,9 @@ func _draw() -> void:
 		draw_rect(whole, empty_color, true)
 		if frac > 0.0:
 			draw_rect(Rect2(Vector2.ZERO, Vector2(whole.size.x * frac, size.y)), fill_color, true)
+		if _blocked > 0:
+			var blocked_w: float = whole.size.x * float(_blocked) / float(_total)
+			_draw_regen_dash(Rect2(Vector2(whole.size.x - blocked_w, 0), Vector2(blocked_w, size.y)), blocked_color)
 		var edge: float = BORDER_WIDTH * px_scale
 		draw_rect(whole.grow(-edge * 0.5), BORDER_COLOR, false, edge)
 		return
@@ -167,8 +174,10 @@ func _draw() -> void:
 		draw_rect(cell.grow(-border * 0.5), BORDER_COLOR, false, border)
 		# An empty cell that comes back next upkeep carries a dash in the stat's own colour — green
 		# on the HP bar, blue on the SHIELD bar.
-		if i >= _filled and i < _filled + _regen:
-			_draw_regen_dash(cell)
+		if i >= _total - _blocked:
+			_draw_regen_dash(cell, blocked_color)
+		elif i >= _filled and i < _filled + _regen:
+			_draw_regen_dash(cell, fill_color)
 	# One black edge around the whole used run, so a bar that stops short of the right edge still
 	# reads as a bar rather than as cells trailing off into the plate behind it.
 	if used_w < size.x - gap:
@@ -177,10 +186,10 @@ func _draw() -> void:
 
 
 ## The regeneration mark inside one empty cell: a centred horizontal dash in the stat colour.
-func _draw_regen_dash(cell: Rect2) -> void:
+func _draw_regen_dash(cell: Rect2, color: Color) -> void:
 	var thickness: float = maxf(REGEN_DASH_THICKNESS * px_scale, REGEN_DASH_MIN_PX)
 	var dash_w: float = maxf(cell.size.x * REGEN_DASH_WIDTH_RATIO, REGEN_DASH_MIN_PX)
 	var dash := Rect2(
 		cell.position + Vector2((cell.size.x - dash_w) * 0.5, (cell.size.y - thickness) * 0.5),
 		Vector2(dash_w, thickness))
-	draw_rect(dash, fill_color, true)
+	draw_rect(dash, color, true)

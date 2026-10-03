@@ -53,8 +53,7 @@ func close() -> void:
 # Deck panel
 # ---------------------------------------------------------------------------
 
-## Deck square popup: how much of that side's deck is left, plus the two draw rules the whole match
-## runs on (they are engine constants, so they are read from Constants rather than restated here).
+## Deck square popup: remaining cards, the match's draw settings, and the fixed failed-draw penalty.
 func open_deck_panel(is_player: bool) -> void:
 	if _bc._game_board == null or _bc._game_board.board_state == null:
 		return
@@ -78,8 +77,18 @@ func open_deck_panel(is_player: bool) -> void:
 		else ("refill to %d" % rules.max_hand_size)
 	_body.add_child(_make_stat_row("Draw Per Turn", draw_text,
 		"The base draw at the start of each side's turn; effects may grant more."))
-	_body.add_child(_make_stat_row("Deck-Out Damage", str(rules.deckout_damage),
-		"HP lost when the deck cannot satisfy a requested draw."))
+	_body.add_child(_make_stat_row("Failed Draw HP Loss", str(Constants.DECKOUT_DAMAGE),
+		"Direct player HP lost once when the deck cannot satisfy a requested draw. Bypasses shield."))
+	if not is_player and not _bc.is_spectator:
+		var revealed: TCGCardInstance = _bc._game_board.board_state.get_revealed_enemy_deck_top(true)
+		if revealed != null and revealed.definition != null:
+			_body.add_child(_make_stat_row("Revealed Top Card", revealed.definition.card_name,
+				"Surveillance Network revealed this card. Drawing or shuffling clears the reveal."))
+			var inspect := Button.new()
+			inspect.text = "Inspect Revealed Card"
+			MenuStyle.style_menu_button(inspect, int(16 * UI_SCALE), 0, int(42 * UI_SCALE))
+			inspect.pressed.connect(_inspect_revealed_card)
+			_body.add_child(inspect)
 
 	# Only a player's own deck offers the action. The button remains visible while unavailable so
 	# its SP price is discoverable and its disabled state communicates that the current turn, hand
@@ -101,6 +110,31 @@ func open_deck_panel(is_player: bool) -> void:
 		_body.add_child(draw_button)
 
 	_show()
+
+
+## Explicit inspection stays inside this modal, independent of transient board/hand hover.
+## The deck may advance while its information panel is open, so read current knowledge again.
+func _inspect_revealed_card() -> void:
+	if _bc.is_spectator or _bc._game_board == null or _bc._game_board.board_state == null:
+		close()
+		return
+	var revealed: TCGCardInstance = _bc._game_board.board_state.get_revealed_enemy_deck_top(true)
+	if revealed == null or revealed.definition == null:
+		open_deck_panel(false)
+		return
+	if _bc._card_preview != null:
+		_bc._card_preview.hide_preview()
+	var card_height: float = minf(_bc.get_viewport_rect().size.y * 0.68, 760.0)
+	var card_width: float = card_height * CardPreviewController.CARD_ASPECT
+	_reset_body(false, card_width + 40.0)
+	_title.text = "Revealed Top Card"
+	var detail := CardDetailCreaturePanel.new()
+	detail.custom_minimum_size = Vector2(card_width, card_height)
+	_body.add_child(detail)
+	detail.update_card(revealed, true)
+	detail.apply_guild_style(revealed.definition.faction)
+	_show()
+
 
 func _on_paid_draw_pressed() -> void:
 	close()

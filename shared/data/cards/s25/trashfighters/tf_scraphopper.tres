@@ -12,7 +12,9 @@ focal_point = Vector2(0.4252617, 0.6256953)
 [sub_resource type="Resource" id="Resource_n2gbj"]
 script = ExtResource("2_ability")
 ability_name = "Adrenaline"
+keyword = &"DODGE"
 speed_modifier = 1
+keyword_value = 20
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -34,8 +36,7 @@ subclass = "Beast"
 faction = 2
 hp = 2
 attack = 2
-defense = 0
-keywords = Array[StringName]([&"UNTARGETABLE", &"HASTE"])
+keywords = Array[StringName]([&"DODGE", &"UNTARGETABLE", &"HASTE"])
 attack_ability = SubResource("Resource_n2gbj")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

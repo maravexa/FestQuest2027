@@ -30,6 +30,44 @@ def write_shard(path: Path, shard: int, config_id: str = "cfg") -> None:
 
 
 class MergeIntegrityTests(unittest.TestCase):
+    def test_static_stats_order_cannot_relabel_simulation_indices(self):
+        rows = [{"player_index": 0, "player_deck": "Pillar"},
+                {"player_index": 1, "player_deck": "Duo"}]
+        stats = {"decks": [{"deck_name": "Duo", "faction_name": "B"},
+                            {"deck_name": "Pillar", "faction_name": "A"}]}
+        names, factions = merge_results.deck_identities(rows, stats)
+        self.assertEqual(names, {0: "Pillar", 1: "Duo"})
+        self.assertEqual(factions[names[0]], "A")
+
+    def test_inconsistent_simulation_identity_is_rejected(self):
+        with self.assertRaisesRegex(SystemExit, "inconsistent deck identity"):
+            merge_results.deck_identities([
+                {"player_index": 0, "player_deck": "A"},
+                {"player_index": 0, "player_deck": "B"}], {})
+
+    def test_summary_projection_preserves_outcomes_and_original_telemetry(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            for shard in range(2):
+                path = directory / f"{shard}.json"
+                write_shard(path, shard)
+                blob = json.loads(path.read_text())
+                blob["pairs"][0].update({
+                    "player_wins": 7, "stats_totals": {"damage": 19},
+                    "flow": {"n": 10}, "mode_pairs": {"test": {"decided": 10}},
+                    "pair_turn_telemetry": {"p1": {"1": {"hp": 20}}},
+                    "turn_telemetry": {"p2": {"1": {"hp": 30}}},
+                })
+                path.write_text(json.dumps(blob))
+            pattern = str(directory / "*.json")
+            full_meta, full_rows = merge_results.load_shards(pattern)
+            meta, rows = merge_results.load_shards(pattern, include_turn_telemetry=False)
+            self.assertEqual(meta, full_meta)
+            self.assertEqual(rows, [{k: v for k, v in row.items()
+                                    if k not in ("pair_turn_telemetry", "turn_telemetry")}
+                                   for row in full_rows])
+            self.assertEqual(merge_results.load_shards(pattern)[1], full_rows)
+
     def test_v1_envelope_is_strictly_validated(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)

@@ -213,7 +213,7 @@ func _rebuild_controls() -> void:
 		child.queue_free()
 
 	_add_section("Spawn type")
-	var type_opt := OptionButton.new()
+	var type_opt := ThemedDropdown.make()
 	for i: int in range(TYPE_NAMES.size()):
 		type_opt.add_item(TYPE_NAMES[i], i)
 	type_opt.selected = _spawn_type

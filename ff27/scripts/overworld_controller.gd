@@ -596,4 +596,4 @@ func _on_quit_confirmed() -> void:
 	_paused = false
 	get_tree().paused = false
 	FF27SaveManager.auto_save()
-	get_tree().quit()
+	AudioMgr.request_quit()

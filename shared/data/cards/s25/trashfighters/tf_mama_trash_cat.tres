@@ -25,7 +25,7 @@ keyword_value = 50
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Feral Vengeance"
-description = "+1 SPD next turn per ally slain"
+description = "Gain +1 SPD for 1 turn per ally slain."
 keyword = &"FERAL_VENGEANCE"
 keyword_value = 1
 
@@ -36,7 +36,7 @@ card_name = "Mama Trash Cat"
 rarity = 1
 subclass = "Beast"
 faction = 2
-hp = 4
+hp = 5
 attack = 2
 defense = 0
 keywords = Array[StringName]([&"RESIST_RANGED", &"FERAL_VENGEANCE"])

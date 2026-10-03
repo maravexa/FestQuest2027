@@ -251,7 +251,7 @@ static func _recycle_from_graveyard(
 	if chosen != null and candidates.has(chosen):
 		best = chosen  # Player picked a specific card from the recycle menu
 	elif random_pick:
-		best = candidates[randi() % candidates.size()]
+		best = candidates[board_state.match_rng.randi() % candidates.size()]
 	else:
 		best = candidates[0]
 		var best_value: int = -1

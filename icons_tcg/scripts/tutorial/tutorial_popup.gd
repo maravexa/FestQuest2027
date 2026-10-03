@@ -39,6 +39,8 @@ const DMG_ICON_PX: int = 30
 var _hint: Dictionary = {}
 var _panel: PanelContainer = null
 var _demo: TutorialDemoBoard = null
+var _scroll: ScrollContainer = null
+var _dismissed: bool = false
 
 func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -91,6 +93,14 @@ func _build_ui() -> void:
 	UITextStandard.attach(title, UITextStandard.Role.TITLE,
 		{"base_size": UITouch.font_px(TITLE_FONT), "color": MenuStyle.POPUP_BORDER_GOLD})
 	column.add_child(title)
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(_scroll)
+	var reader := VBoxContainer.new()
+	reader.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	reader.add_theme_constant_override("separation", 14)
+	_scroll.add_child(reader)
 
 	var body: RichTextLabel = RichTextLabel.new()
 	body.bbcode_enabled = true
@@ -101,15 +111,15 @@ func _build_ui() -> void:
 	body.add_theme_font_size_override("normal_font_size", UITouch.font_px(BODY_FONT))
 	body.add_theme_font_size_override("bold_font_size", UITouch.font_px(BODY_FONT))
 	body.text = render_body(str(_hint.get("body", "")))
-	column.add_child(body)
+	reader.add_child(body)
 
 	# The looping mechanic demonstration, when this hint carries one. Parented BEFORE setup so
 	# its CardSlots are in the tree (and so built) when the scenario populates them.
-	var demo_config: Dictionary = _hint.get("demo", {})
+	var demo_config: Dictionary = TutorialLevels.demo_for_hint(_hint)
 	if not demo_config.is_empty():
 		_demo = TutorialDemoBoard.new()
 		_demo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		column.add_child(_demo)
+		reader.add_child(_demo)
 		_demo.setup(demo_config)
 
 	var button: Button = Button.new()
@@ -130,6 +140,7 @@ func _fit_panel_width() -> void:
 		return
 	var vw: float = get_viewport_rect().size.x
 	_panel.custom_minimum_size.x = minf(vw * PANEL_WIDTH_RATIO, PANEL_MAX_WIDTH)
+	_panel.custom_minimum_size.y = get_viewport_rect().size.y * 0.92
 
 ## Body text → BBCode: expand the damage-type tokens into icon + coloured word, then hand the
 ## whole string to CardTextMarkup for the element / stat-token colouring pass. Order matters —
@@ -157,5 +168,8 @@ static func _damage_type_token(attack_type: int, word: String) -> String:
 	return "[bgcolor=#D8D8D8][img=%dx%d]%s[/img][/bgcolor]" % [DMG_ICON_PX, DMG_ICON_PX, path]
 
 func dismiss() -> void:
+	if _dismissed:
+		return
+	_dismissed = true
 	dismissed.emit()
 	queue_free()

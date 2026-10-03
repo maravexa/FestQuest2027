@@ -180,6 +180,8 @@ var _spinning: bool = false
 ## True once configure() has run. Until then the pool and the spin count are both meaningless, and
 ## the caption says so rather than reporting a zero it does not actually know yet.
 var _configured: bool = false
+## Optional host guard for rewards bound to an initiating profile.
+var payout_guard: Callable = Callable()
 
 ## Armed for a Tournament win: the first spin is forced to land a random Exotic Icon (the reward
 ## that unlocks that Icon in the shop). Consumed after the first spin so later spins roll normally.
@@ -428,11 +430,14 @@ func spin_all() -> void:
 	_on_spin_all_pressed()
 
 func _on_spin_all_pressed() -> void:
-	if _spinning or _spins_remaining <= 0 or _pool.is_empty():
+	if _spinning or _spins_remaining <= 0 or _pool.is_empty() or not _can_pay():
 		return
 	_spinning = true
 	_spin_button.disabled = true
 	while _spins_remaining > 0:
+		if not _can_pay():
+			_spins_remaining = 0
+			break
 		await _do_spin()
 		_spins_remaining -= 1
 		_update_status()
@@ -503,7 +508,7 @@ func _do_spin() -> void:
 		if i < 2:
 			await _wait(REVEAL_GAP)
 
-	if not win:
+	if not win or not _can_pay():
 		return
 	match String(outcome["kind"]):
 		"collectable":
@@ -519,7 +524,7 @@ func _do_spin() -> void:
 		_:
 			if win_def != null:
 				await _flash_win(win_def)
-				card_won.emit(win_def)
+				if _can_pay(): card_won.emit(win_def)
 
 ## Settles one reel on its face: a CardDefinition (a won card) or a concept-art path (everything
 ## else). Untyped on purpose — see the comment on reel_faces in _do_spin().
@@ -813,3 +818,6 @@ func _style_spin_button() -> void:
 	_spin_button.add_theme_color_override("font_color", Color.WHITE)
 	_spin_button.add_theme_color_override("font_hover_color", Color.WHITE)
 	_spin_button.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.5))
+
+func _can_pay() -> bool:
+	return payout_guard.is_null() or bool(payout_guard.call())

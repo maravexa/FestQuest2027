@@ -25,6 +25,8 @@
 class_name CampaignMainController
 extends PanelContainer
 
+const BountyVisuals = preload("res://shared/ui/bounty_poster_visuals.gd")
+
 ## Reaches StatsMgr through the scene tree rather than its global autoload identifier.
 ## StatsMgr is part of the ProfileMgr autoload cluster whose cyclic dependency makes its
 ## compile-time global identifier resolve non-deterministically as "Identifier not found"
@@ -47,26 +49,18 @@ signal back_requested
 signal tier_selected(tier_id: String, multiplier: float, opponent_deck: DeckDefinition, profile_card_id: StringName, season: int)
 
 ## Campaign tiers, left-to-right, each with its themed poster color and the
-## doubloon-reward multiplier applied to a win. Tournament is a five-match gauntlet of Exotic
-## matchups (see TCGMainController._advance_tournament): its rewards are all-or-nothing — the
-## doubloons (triple Exotic's, 2.5 × 3 = 7.5) and the richer Tournament reward reels are paid
-## out only on winning all five; losing any match eliminates the player with nothing. The
-## advertised reward range/spins below describe that final clear. Tournament unlocks after 25
+## doubloon-reward multiplier applied to a win. Tournament uses an eight-entrant bracket with
+## Winners and Losers paths and a single grand final (no reset). Doubloons and Tournament
+## reward reels are paid only to the champion; the advertised reward range/spins describe that
+## final clear. Tournament unlocks after 25
 ## Exotic wins (see StatsMgr.TIER_PREREQS).
 const TIERS: Array[Dictionary] = [
 	{"id": "common", "label": "Common", "color": Color("#CD7F32"), "multiplier": 0.5},  # bronze
 	{"id": "odd", "label": "Odd", "color": Color("#AAB2BD"), "multiplier": 1.0},         # silver
 	{"id": "rare", "label": "Rare", "color": Color("#E8B923"), "multiplier": 1.5},       # gold
 	{"id": "exotic", "label": "Exotic", "color": Color("#8E44AD"), "multiplier": 2.5},   # purple
-	{"id": "tournament", "label": "Tournament", "color": Color("#C0392B"), "multiplier": 7.5},  # red
+	{"id": "tournament", "label": "Tournament", "color": BountyVisuals.TOURNAMENT_COLOR, "multiplier": 7.5},  # red
 ]
-
-## Dark grey used for the bounty board's border.
-const BOARD_BORDER_COLOR: Color = Color(0.35, 0.35, 0.4)
-
-## White frames the selected bounty poster — the same "this one is picked" idiom the deck-select
-## screen uses for its chosen guild, and the one colour no tier owns.
-const SELECTION_COLOR: Color = Color.WHITE
 
 ## Esc-to-back confirmation, driven from _unhandled_input.
 
@@ -190,18 +184,7 @@ const WINS_LINE_HEIGHT: int = 34
 ## shape ("Wins: NN%"), so there is nothing to reconcile between them.
 const WINS_FONT_SIZE: int = 26
 
-## Fixed vertical band the title occupies on every poster. Because the title font is
-## autoscaled per-poster (a long word like "Tournament" shrinks more than "Odd"), the
-## rendered title heights would otherwise differ and push each poster's rewards to a
-## different Y. Reserving a constant band — taller than the largest title — and centering
-## the text in it keeps the rewards below aligned row-to-row across all posters.
-##
-## Was a flat 110. The Wins line (34) and the enlarged card-name caption (+10, see
-## PREVIEW_CAPTION_HEIGHT) are both paid for out of THIS band rather than out of the bounty
-## picture: the band was deliberate slack around a title that autoscales well below it, and
-## shrinking it shifts the picture and everything under it UP by exactly the space the new line
-## needs, so the art keeps its full-poster-width square. It is a minimum, not a clamp — a title
-## that genuinely needs more height still gets it.
+## A common title band aligns the portrait and rewards across all five posters.
 const TITLE_BAND_HEIGHT: int = 110 - WINS_LINE_HEIGHT - 10
 
 ## The doubloon reward line's fixed font size and coin diameter. Fixed (not autoscaled) so the
@@ -220,12 +203,7 @@ const BASE_REWARD_MAX: int = 50
 ## ([Common, Odd, Rare, Exotic] — the same order as the Rarity enum): bronze / silver / gold /
 ## purple, matching the poster tier palette. Each card-drop percentage is painted in its own
 ## rarity's colour.
-const RARITY_COLORS: Array[Color] = [
-	Color("#CD7F32"),  # Common — bronze
-	Color("#AAB2BD"),  # Odd — silver
-	Color("#E8B923"),  # Rare — gold
-	Color("#8E44AD"),  # Exotic — purple
-]
+const RARITY_COLORS: Array[Color] = BountyVisuals.RARITY_COLORS
 
 ## Colours for the two non-card outcomes on the spins line. Neither is a rarity, so neither can
 ## borrow a RARITY_COLORS entry: a gallery-art win is white and a jackpot is Tournament red (the
@@ -240,27 +218,6 @@ const JACKPOT_COLOR: Color = Color("#C0392B")
 ## much heavier black border.
 const TITLE_OUTLINE_SIZE: int = 16
 const REWARD_OUTLINE_SIZE: int = 12
-
-## The deck-preview crop's faction-coloured border thickness and its caption band height. The
-## caption band grew 28 → 38 to carry the enlarged card-name text below; the extra 10 is taken
-## out of TITLE_BAND_HEIGHT so the poster's total content height is unchanged.
-const PREVIEW_BORDER_WIDTH: int = 6
-const PREVIEW_CAPTION_HEIGHT: int = 38
-
-## The bounty card's name caption, beneath its art: font bounds, text-border thickness, and the
-## FontVariation embolden amount. Godot has no synthetic bold, so weight comes from the variation
-## rather than a separate bold font file (matching UITheme.font_weight's approach).
-##
-## The caption runs INVERTED against the rest of the poster — black text inside a light border,
-## where every other bordered string here is light text inside a black one. The border colour is
-## the poster's own text colour, so a locked tier's caption dims with it. The border thinned twice
-## after the inversion (20 → 16 → 8): a light outline reads much heavier than a black one at the
-## same pixel width, and at 16 it was closing up the counters of the emboldened glyphs.
-const CAPTION_FONT_MAX: int = 30
-const CAPTION_FONT_MIN: int = 14
-const CAPTION_OUTLINE_SIZE: int = 4
-const CAPTION_EMBOLDEN: float = 0.7
-const CAPTION_TEXT_COLOR: Color = Color.BLACK
 
 ## Resolves the directory a (season, tier) draws its opponent decks from: the season's deck_root
 ## joined with the tier id (e.g. S26 + "rare" → "res://shared/data/decks/s26/rare/"). Decks are
@@ -365,6 +322,9 @@ func _ready() -> void:
 	_season_area.resized.connect(_layout_season_pages)
 	_season_area.resized.connect(_refresh_page_arrows)
 	_layout_season_pages.call_deferred()
+	_nav_input = "controller" if not Input.get_connected_joypads().is_empty() else ("touch" if UITouch.is_touch_device() else "keyboard")
+	Input.joy_connection_changed.connect(_on_nav_controller_changed)
+	_refresh_nav_hints()
 
 ## Pages the bounty board left (Q) / right (E) between seasons, mirroring the CyberGIRL
 ## triptych. Handled as unhandled input so menu buttons keep first dibs on the event.
@@ -552,7 +512,7 @@ func _make_subtitle_label(text: String, align: HorizontalAlignment) -> Label:
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.horizontal_alignment = align
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", 32)
+	label.add_theme_font_size_override("font_size", BountyVisuals.SUBTITLE_FONT_SIZE)
 	label.add_theme_color_override("font_color", SUBTITLE_COLOR)
 	return label
 
@@ -633,12 +593,7 @@ func _focus_first_poster(page_index: int) -> void:
 
 ## Dark-grey-bordered stylebox for the bounty board panel.
 func _make_board_style() -> StyleBoxFlat:
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0.06, 0.06, 0.08)
-	style.border_color = BOARD_BORDER_COLOR
-	style.set_border_width_all(3)
-	style.set_corner_radius_all(10)
-	return style
+	return BountyVisuals.board_style()
 
 ## Requests a rebuild of every registered season's poster row, so a met S25 prerequisite or the S26
 ## cheat unlock flips a locked poster to playable without leaving the menu.
@@ -714,11 +669,16 @@ func _fill_tiers(box: HBoxContainer, season_index: int) -> void:
 	# band spilled over the poster's foot.
 	if not spins_entries.is_empty() and not wins_labels.is_empty():
 		var spins_rich: RichTextLabel = (spins_entries[0] as Dictionary)["rich"] as RichTextLabel
-		var resolved: int = spins_rich.get_theme_font_size("normal_font_size")
-		if resolved > 0:
+		var sync_wins: Callable = func() -> void:
+			if not is_instance_valid(spins_rich):
+				return
+			var resolved: int = spins_rich.get_theme_font_size("normal_font_size")
 			for lbl: Label in wins_labels:
-				lbl.add_theme_font_size_override("font_size", resolved)
-				lbl.custom_minimum_size = Vector2(0, maxi(WINS_LINE_HEIGHT, resolved + 6))
+				if is_instance_valid(lbl) and resolved > 0:
+					lbl.add_theme_font_size_override("font_size", resolved)
+					lbl.custom_minimum_size = Vector2(0, resolved + 6)
+		spins_rich.theme_changed.connect(sync_wins, CONNECT_DEFERRED)
+		sync_wins.call_deferred()
 
 ## Builds a single bounty poster: a clickable rectangle that fills the board vertically and
 ## shares the width equally with its siblings (20% each). Content is stacked top-to-bottom as
@@ -753,7 +713,7 @@ func _build_poster(tier: Dictionary, season_index: int, title_labels: Array = []
 	var poster: Button = Button.new()
 	poster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	poster.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	poster.custom_minimum_size = Vector2(0, 300)
+	poster.custom_minimum_size = Vector2(0, UITouch.min_target(120))
 	poster.clip_text = true
 
 	_style_poster(poster, color, unlocked)
@@ -825,7 +785,7 @@ func _build_poster(tier: Dictionary, season_index: int, title_labels: Array = []
 	# season has no bounty to preview, so it gets nothing here — the spacer below pins the
 	# (absent) rewards row to the same baseline as its siblings.
 	if season_available:
-		stack.add_child(_build_deck_preview(season_index, tier_id, text_color, unlocked))
+		stack.add_child(_build_deck_preview(season_index, tier_id, text_color, unlocked, poster))
 
 	# The reward lines take ALL the space the card art leaves and centre themselves in it, rather
 	# than being pushed to the poster's foot by a spacer. The board grew a whole row taller when the
@@ -836,7 +796,7 @@ func _build_poster(tier: Dictionary, season_index: int, title_labels: Array = []
 	# so they all have the same leftover height and their reward lines still land on one line.
 	if season_available:
 		var rewards: Control = _build_rewards(tier_id, multiplier, text_color, spins_entries, wins_labels)
-		rewards.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		rewards.size_flags_vertical = Control.SIZE_FILL
 		(rewards as VBoxContainer).alignment = BoxContainer.ALIGNMENT_CENTER
 		stack.add_child(rewards)
 	else:
@@ -855,6 +815,7 @@ func _build_poster(tier: Dictionary, season_index: int, title_labels: Array = []
 	elif not unlocked:
 		poster.add_child(_build_status_bar("LOCKED", bottom_note, Color(0.9, 0.32, 0.3)))
 
+	_fit_poster_content(poster, overlay, stack)
 	return poster
 
 # ---------------------------------------------------------------------------
@@ -900,7 +861,7 @@ func _build_tutorial_poster(level: Dictionary, lesson_index: int, season_index: 
 	var poster: Button = Button.new()
 	poster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	poster.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	poster.custom_minimum_size = Vector2(0, 300)
+	poster.custom_minimum_size = Vector2(0, UITouch.min_target(120))
 	poster.clip_text = true
 	poster.disabled = not unlocked
 	poster.focus_mode = Control.FOCUS_NONE if not unlocked else Control.FOCUS_ALL
@@ -950,12 +911,12 @@ func _build_tutorial_poster(level: Dictionary, lesson_index: int, season_index: 
 	title_labels.append(name_label)
 
 	# Middle: the fixed trainer-deck face (each lesson always previews the same card).
-	stack.add_child(_build_deck_preview(season_index, level_id, Color.WHITE, true))
+	stack.add_child(_build_deck_preview(season_index, level_id, Color.WHITE, true, poster))
 
 	# The lesson's foot block gets the same treatment as a bounty poster's rewards: it expands into
 	# the space the art leaves and centres in it, so the two pages read the same across a Q/E turn.
 	var foot: VBoxContainer = VBoxContainer.new()
-	foot.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	foot.size_flags_vertical = Control.SIZE_FILL
 	foot.alignment = BoxContainer.ALIGNMENT_CENTER
 	foot.add_theme_constant_override("separation", 4)
 	_ignore_mouse(foot)
@@ -999,6 +960,7 @@ func _build_tutorial_poster(level: Dictionary, lesson_index: int, season_index: 
 		poster.add_child(_build_status_bar(
 			"LOCKED", "Complete Lesson %d first" % lesson_index, Color(0.8, 0.8, 0.84)))
 
+	_fit_poster_content(poster, overlay, stack)
 	return poster
 
 ## Whether a tier on the given season's board is playable. EVERY season now runs the same per-tier
@@ -1024,53 +986,7 @@ func _unlock_note(season_index: int, tier_id: String) -> String:
 ## in `line1_color`) above `line2` (e.g. the unlock requirement). Layered over the poster
 ## content and mouse-transparent so the whole poster still acts as one button.
 func _build_status_bar(line1: String, line2: String, line1_color: Color) -> Control:
-	var layer: Control = Control.new()
-	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_ignore_mouse(layer)
-
-	# Centre 20% of the poster, full width: anchors 0.4–0.6 vertically, 0–1 horizontally.
-	var bar: PanelContainer = PanelContainer.new()
-	bar.anchor_left = 0.0
-	bar.anchor_right = 1.0
-	bar.anchor_top = 0.4
-	bar.anchor_bottom = 0.6
-	bar.offset_left = 0.0
-	bar.offset_right = 0.0
-	bar.offset_top = 0.0
-	bar.offset_bottom = 0.0
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0, 0, 0, 0.6)
-	bar.add_theme_stylebox_override("panel", style)
-	_ignore_mouse(bar)
-	layer.add_child(bar)
-
-	var vb: VBoxContainer = VBoxContainer.new()
-	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_theme_constant_override("separation", 2)
-	_ignore_mouse(vb)
-	bar.add_child(vb)
-
-	# Line 1: the state ("LOCKED" / "COMING SOON").
-	var l1: Label = Label.new()
-	l1.text = line1
-	l1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l1.clip_text = true
-	l1.add_theme_color_override("font_color", line1_color)
-	l1.add_theme_font_size_override("font_size", 24)
-	_ignore_mouse(l1)
-	vb.add_child(l1)
-
-	# Line 2: the unlock description (blank for a coming-soon poster).
-	var l2: Label = Label.new()
-	l2.text = line2
-	l2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l2.clip_text = true
-	l2.add_theme_color_override("font_color", SUBTITLE_COLOR)
-	l2.add_theme_font_size_override("font_size", UITouch.font_px(16))
-	_ignore_mouse(l2)
-	vb.add_child(l2)
-
-	return layer
+	return BountyVisuals.status_band(line1, line2, line1_color)
 
 ## Builds the compressed two-line reward block for a poster: the doubloon payout range for a
 ## win, then the post-win card-slot line (number of spins plus the per-rarity drop odds, each
@@ -1285,164 +1201,29 @@ func _doubloon_amount(value: int) -> Control:
 	group.add_child(MenuStyle.make_coin(DOUBLOON_COIN_SIZE))
 	return group
 
+
+## Fit the complete content inside the button, including reward baselines. Spare height is
+## shared by four equal gaps around the title, portrait and rewards. Only the contents scale;
+## the poster remains a full-height touch/focus target.
+func _fit_poster_content(poster: Button, overlay: MarginContainer, stack: VBoxContainer) -> void:
+	BountyVisuals.fit_content(poster, overlay, stack)
+
 ## Styles a poster button. Unlocked posters get a dark tinted fill with their themed
 ## border and lit hover/pressed states. Locked posters keep the same themed border (per
 ## the requirement that locked buttons show the unlocked colour on their border) but use
 ## a flat dimmed fill via the disabled stylebox.
 func _style_poster(button: Button, color: Color, unlocked: bool) -> void:
-	if unlocked:
-		var normal: StyleBoxFlat = _poster_style(color.darkened(0.7), color)
-		button.add_theme_stylebox_override("normal", normal)
-
-		var hover: StyleBoxFlat = _poster_style(color.darkened(0.55), color.lightened(0.1))
-		button.add_theme_stylebox_override("hover", hover)
-
-		var pressed: StyleBoxFlat = _poster_style(color.darkened(0.8), color)
-		button.add_theme_stylebox_override("pressed", pressed)
-
-		# FOCUS is "this is the bounty you have selected", and it has to read instantly against four
-		# siblings wearing the same tier colours. The old version lifted the border by one shade,
-		# which was nearly invisible; this gives the selected poster a white frame at double width
-		# over a markedly brighter fill, expanded outward so it visibly lifts off the board.
-		# expand_margin grows only the DRAWN box, so neighbours never shift as the selection moves.
-		var focus: StyleBoxFlat = _poster_style(color.darkened(0.35), SELECTION_COLOR)
-		focus.set_border_width_all(6)
-		focus.set_expand_margin_all(5)
-		button.add_theme_stylebox_override("focus", focus)
-	else:
-		# Dimmed fill, but the themed (unlocked) colour is kept on the border.
-		var disabled: StyleBoxFlat = _poster_style(Color(0.13, 0.13, 0.16), color)
-		button.add_theme_stylebox_override("disabled", disabled)
+	BountyVisuals.style_button(button, color, unlocked)
 
 ## Transparent stylebox that draws only a bottom-border rule, used to underline a
 ## poster's title. The rule takes the title's own colour so it dims with a locked poster.
 func _title_underline_style(color: Color) -> StyleBoxFlat:
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0, 0, 0, 0)
-	style.border_color = color
-	style.border_width_bottom = 3
-	style.content_margin_bottom = 6
-	return style
+	return BountyVisuals.title_style(color)
 
-## Builds a poster stylebox with the given fill and border colours.
-func _poster_style(fill: Color, border: Color) -> StyleBoxFlat:
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = fill
-	style.border_color = border
-	style.set_border_width_all(3)
-	style.set_corner_radius_all(8)
-	style.content_margin_top = 8
-	style.content_margin_bottom = 8
-	style.content_margin_left = 8
-	style.content_margin_right = 8
-	return style
-
-## Builds the poster's deck preview: a square, centre-cropped piece of the next AI deck's card
-## art sized to 80% of the poster width and centered, framed in that card's faction primary
-## colour with a thick border, captioned beneath with the card's name. Mirrors the in-match AI
-## card flash. Locked tiers show the same preview dimmed (the matchup still exists, it just
-## isn't playable yet).
-func _build_deck_preview(season_index: int, tier_id: String, text_color: Color, unlocked: bool) -> Control:
+## Present the chosen opponent's card through the shared guild frame and art caption.
+func _build_deck_preview(season_index: int, tier_id: String, text_color: Color, unlocked: bool, poster: Control) -> Control:
 	var card_id: StringName = _tier_card_ids.get(_key(season_index, tier_id), &"")
-	var card: CardDefinition = CardDatabase.get_card(card_id) if card_id != &"" else null
-	var faction: Constants.GuildFaction = card.faction if card != null else Constants.GuildFaction.IMPERIAL_LEGION
-	var border_color: Color = Constants.GUILD_FILL_COLORS.get(faction, Color.WHITE)
-
-	var block: VBoxContainer = VBoxContainer.new()
-	block.add_theme_constant_override("separation", 6)
-	_ignore_mouse(block)
-
-	# The square is free-positioned inside a plain holder so it can be sized to the full poster
-	# width, spanning the whole row.
-	var holder: Control = Control.new()
-	holder.size_flags_horizontal = Control.SIZE_FILL
-	_ignore_mouse(holder)
-	block.add_child(holder)
-
-	var border: PanelContainer = PanelContainer.new()
-	border.clip_contents = true
-	var bs: StyleBoxFlat = StyleBoxFlat.new()
-	bs.bg_color = Color(0, 0, 0, 0)
-	bs.border_color = border_color
-	bs.set_border_width_all(PREVIEW_BORDER_WIDTH)
-	bs.set_corner_radius_all(6)
-	border.add_theme_stylebox_override("panel", bs)
-	if not unlocked:
-		border.modulate = Color(1, 1, 1, 0.4)
-	_ignore_mouse(border)
-	holder.add_child(border)
-
-	var tex: Texture2D = CardDatabase.get_card_texture(card_id) if card_id != &"" else null
-	if tex != null:
-		var art: TextureRect = TextureRect.new()
-		art.texture = tex
-		# KEEP_ASPECT_COVERED fills the square and crops the 756×512 art to its centered
-		# square region — no manual region math needed.
-		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		art.clip_contents = true
-		_ignore_mouse(art)
-		border.add_child(art)
-	else:
-		# Art-less cards fall back to a flat guild-colored square, matching the board's
-		# graceful fallback convention.
-		var fallback: ColorRect = ColorRect.new()
-		fallback.color = Constants.GUILD_COLORS.get(faction, Color(0.08, 0.08, 0.12))
-		_ignore_mouse(fallback)
-		border.add_child(fallback)
-
-	# Size the square to the full holder width, re-running on every resize so it stays
-	# proportional. The holder reserves that height so the caption and rewards sit below the art
-	# rather than over it.
-	var fit_square: Callable = func() -> void:
-		# Guard against running after the poster was rebuilt: `_fill_tiers` queue_frees every
-		# block, so a deferred or queued `resized` call can fire once `holder`/`border` are gone
-		# (GDScript passes freed captures as null). Bail out rather than touch dead nodes.
-		if not is_instance_valid(holder) or not is_instance_valid(border):
-			return
-		var side: float = holder.size.x
-		if not is_equal_approx(holder.custom_minimum_size.y, side):
-			holder.custom_minimum_size.y = side
-		border.size = Vector2(side, side)
-		border.position = Vector2.ZERO
-	holder.resized.connect(fit_square)
-	fit_square.call_deferred()
-
-	# Caption: the name of the card whose art is shown. Sized up, emboldened, and inverted — black
-	# text in a heavy light border, so it reads against the art it sits under.
-	var caption: Label = Label.new()
-	caption.text = card.card_name if card != null else ""
-	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	caption.custom_minimum_size = Vector2(0, PREVIEW_CAPTION_HEIGHT)
-	caption.add_theme_color_override("font_color", CAPTION_TEXT_COLOR)
-	caption.add_theme_constant_override("outline_size", CAPTION_OUTLINE_SIZE)
-	caption.add_theme_color_override("font_outline_color", text_color)
-	_ignore_mouse(caption)
-	block.add_child(caption)
-	_embolden_label(caption, CAPTION_EMBOLDEN)
-	# Autoscaled AFTER the embolden is queued, so its own deferred fit measures the bold font and
-	# a long name still shrinks to the poster width instead of clipping.
-	MenuStyle.autoscale_label(caption, CAPTION_FONT_MAX, CAPTION_FONT_MIN)
-	return block
-
-## Wraps a label's font in a FontVariation with the given embolden amount — Godot has no synthetic
-## bold, so this is how a single label gets weight without shipping a second font file. Deferred
-## because get_theme_font() only resolves the INHERITED menu font once the label is in the tree;
-## called earlier it would silently substitute the engine default and undo the screen's typography.
-func _embolden_label(label: Label, amount: float) -> void:
-	var apply: Callable = func() -> void:
-		if not is_instance_valid(label):
-			return
-		var base_font: Font = label.get_theme_font("font")
-		# Already emboldened (a re-entrant call would otherwise nest variations, compounding weight).
-		if base_font == null or base_font is FontVariation:
-			return
-		var bold: FontVariation = FontVariation.new()
-		bold.base_font = base_font
-		bold.variation_embolden = amount
-		label.add_theme_font_override("font", bold)
-	apply.call_deferred()
+	return BountyVisuals.portrait(card_id, text_color, unlocked, poster)
 
 # ---------------------------------------------------------------------------
 # Bounty roll — the next-deck logic, owned here on the Campaign screen
@@ -1455,11 +1236,11 @@ func reroll_bounties() -> void:
 	_roll_bounties()
 	_populate_tiers()
 
-## Rolls a fresh opponent for one leg of the Tournament gauntlet: a random deck from the
+## Rolls a fresh Tournament entrant: a random deck from the
 ## last-clicked season's Tournament deck group plus a representative Exotic Icon for the in-match
 ## identity square. Returns {"deck": DeckDefinition, "card_id": StringName}; deck is null only when
-## that Tournament group is empty. Called by the host (TCGMainController) so the five Tournament
-## matches face a varied line-up of opponents from the season the player chose.
+## that Tournament group is empty. The host (TCGMainController) calls this while filling the
+## bracket with opponents from the season the player chose.
 func roll_tournament_opponent() -> Dictionary:
 	var deck: DeckDefinition = _pick_opponent_deck(_active_match_season, "tournament")
 	var card_id: StringName = _pick_representative_card(_active_match_season, "tournament", deck) if deck != null else &""
@@ -1617,6 +1398,32 @@ var _arrow_left: Button = null
 var _arrow_right: Button = null
 ## Origin of the touch/drag currently being measured, or null while no drag is in flight.
 var _swipe_from: Variant = null
+var _nav_input: String = "keyboard"
+
+func _input(event: InputEvent) -> void:
+	var mode: String = _nav_input
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		mode = "touch"
+	elif event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.3):
+		mode = "controller"
+	elif event is InputEventKey or (event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION):
+		mode = "keyboard"
+	if mode != _nav_input:
+		_nav_input = mode
+		_refresh_nav_hints()
+
+func _on_nav_controller_changed(_device: int, connected: bool) -> void:
+	_nav_input = "controller" if connected or not Input.get_connected_joypads().is_empty() else ("touch" if UITouch.is_touch_device() else "keyboard")
+	_refresh_nav_hints()
+
+func _refresh_nav_hints() -> void:
+	for i: int in 2:
+		var arrow: Button = _arrow_left if i == 0 else _arrow_right
+		if arrow == null:
+			continue
+		var hint: Label = arrow.get_node("InputHint") as Label
+		hint.text = (["L", "R"] if _nav_input == "controller" else ["Q", "E"])[i]
+		hint.visible = _nav_input != "touch"
 
 ## Builds the two edge arrows. They are plain Buttons so they inherit focus, hover and the touch
 ## target floor for free.
@@ -1661,6 +1468,7 @@ func _make_page_arrow(glyph: String, step: int, on_left: bool, key_hint: String)
 	# printed twice per page. A child Label rather than a newline in btn.text so the hint can be
 	# smaller and dimmer than the arrow, which one Button font size could not do.
 	var hint: Label = _make_nav_hint(key_hint)
+	hint.name = "InputHint"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	# Anchored to the button's vertical CENTRE — where the glyph is — and dropped just below it,

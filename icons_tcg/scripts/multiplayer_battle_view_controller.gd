@@ -53,6 +53,8 @@ var opponent_is_bot: bool = false
 var bot_ai: AIPersonality = null
 ## Seat → peer id. seat_a_peer drives the `true` side (player one), seat_b_peer the `false` side
 ## (player two). 0 = an unfilled seat (a bot, which the leader never relays for). Set from config.
+## Cache the 1v1 seated peer before session disconnect processing removes its role.
+var _opponent_peer_id: int = 0
 var _seat_a_peer: int = 0
 var _seat_b_peer: int = 0
 ## This viewer's own perspective seat (1 = seat A, 0 = seat B / 1v1 guest, -1 = spectator/referee),
@@ -104,6 +106,11 @@ func _ready() -> void:
 		session.server_disconnected.connect(_on_server_disconnected)
 	var role: int = session.role if session != null else MultiplayerSession.Role.NONE
 	if role == MultiplayerSession.Role.HOST:
+		if not tournament_match:
+			for peer_id: int in session.get_viewer_peer_ids():
+				if session.role_of(peer_id) == MultiplayerSession.Role.PLAYER:
+					_opponent_peer_id = peer_id
+		multiplayer.peer_disconnected.connect(_on_match_peer_disconnected)
 		_setup_host()
 		# The tournament leader also watches its own authoritative match as a spectator (it plays no
 		# seat); the visible board is a self-fed snapshot view, the engine runs hidden.
@@ -113,6 +120,8 @@ func _ready() -> void:
 		_setup_viewer()
 
 func _exit_tree() -> void:
+	if multiplayer.peer_disconnected.is_connected(_on_match_peer_disconnected):
+		multiplayer.peer_disconnected.disconnect(_on_match_peer_disconnected)
 	_remove_bridge()
 
 # ---------------------------------------------------------------------------
@@ -692,6 +701,23 @@ func _show_result_overlay(text: String) -> void:
 	# overlay covers the whole screen with nothing else to tab to.
 	back_btn.grab_focus.call_deferred()
 
+## Losing a seated connection concedes that side in the authoritative engine.
+## Spectators never own a side; a second disconnect after conclusion cannot replace the result.
+func _on_match_peer_disconnected(peer_id: int) -> void:
+	if session == null or session.role != MultiplayerSession.Role.HOST:
+		return
+	var manager: TCGMatchManager = referee_match_manager()
+	if manager == null or manager.match_state != TCGMatchManager.MatchState.IN_PROGRESS:
+		return
+	if tournament_match:
+		if peer_id == _seat_a_peer and _seat_a_peer > 0:
+			manager.concede(true, "disconnect")
+		elif peer_id == _seat_b_peer and _seat_b_peer > 0:
+			manager.concede(false, "disconnect")
+	elif peer_id == _opponent_peer_id and _opponent_peer_id > 0:
+		manager.concede(false, "disconnect")
+
+
 func _on_server_disconnected() -> void:
 	exit_requested.emit()
 
@@ -706,7 +732,7 @@ func referee_match_manager() -> TCGMatchManager:
 		return _host_battle.match_manager
 	return null
 
-## REFEREE "End Phase": end just the active side's current phase (PLAY → COMBAT, COMBAT → end turn).
+## REFEREE "End Phase": end the active side's PLAY turn through the engine.
 func referee_end_phase() -> void:
 	var mm: TCGMatchManager = referee_match_manager()
 	if mm != null:

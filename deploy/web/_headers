@@ -4,7 +4,7 @@
 # needs SharedArrayBuffer, which browsers only hand to a cross-origin-isolated document — that is
 # what COOP + COEP below buy. Drop them and the game will not boot; if you ever need to embed it in
 # a third-party iframe that cannot set them, rebuild the template with
-# `tools/build_web_template.sh 4.7.1-stable no` and flip variant/thread_support on the preset.
+# `tools/build_web_template.sh "$(cat .godot-version)-stable" no` and flip variant/thread_support on the preset.
 #
 # Second: caching. Everything under /v/<version>/ is content-addressed by that version segment — a
 # new build writes a NEW path and never overwrites an old one — so it is safe to tell browsers to

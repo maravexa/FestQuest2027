@@ -4,8 +4,21 @@
 class_name TCGCardInstance
 extends RefCounted
 
+const CardViewCodec = preload("res://icons_tcg/scripts/presentation/card_view_codec.gd")
+
 ## The immutable card template this instance is based on.
 var definition: CardDefinition = null
+
+## Injected by the owning TCG board. Unbound instances keep the legacy global stream
+## for standalone tools and other games that reuse this model.
+var match_rng: RandomNumberGenerator = null
+
+func random_float() -> float:
+	return match_rng.randf() if match_rng != null else randf()
+
+
+func random_int() -> int:
+	return match_rng.randi() if match_rng != null else randi()
 
 # ---------------------------------------------------------------------------
 # Stats
@@ -16,13 +29,18 @@ var max_hp: int = 0
 var current_attack: int = 0
 var current_defense: int = 0
 var current_speed: int = 0
-var current_shield: int = 0  ## Shield buffer, absorbs damage before HP
+var current_shield: int = 0:  ## Shield buffer, absorbs damage before HP
+	set(value):
+		# switch_stance restores its exact ratio after its own shield assignment.
+		if current_shield != value:
+			_stance_shield_ratio_num = -1
+		current_shield = value
 var base_shield: int = 0     ## Resets to this each draw phase
 
 ## Exact pre-rounding SHD ratio carried across consecutive stance flips. A visible 2/5 becomes
 ## ceil(40% of 7) = 3/7 in DEFENSE, then returns to 2/5 instead of ratcheting upward from the rounded
-## 3/7. Any damage, regeneration, aura-cap change, or other shield mutation makes the expected
-## current/cap pair stop matching and the next flip takes a fresh ratio from the live values.
+## 3/7. Shield writes explicitly invalidate this ratio; a capacity change also prevents reuse.
+## Comparing visible values alone misses damage/recharge cycles that end at the cached value.
 var _stance_shield_ratio_num: int = -1
 var _stance_shield_ratio_den: int = 1
 var _stance_shield_expected_current: int = -1
@@ -167,7 +185,7 @@ const PERMANENT_KEYWORD_GRANT: int = -1
 
 ## Array of {id: StringName, stat: String, amount: int, turns_remaining: int, source: String,
 ## source_kind: String}
-## `turns_remaining` is in DOUBLED game-turns (see apply_buff); `source` is the display name of
+## `turns_remaining` counts END boundaries (ordinary rounds use two; remainder-of-turn uses one); `source` is the display name of
 ## the card that applied it and `source_kind` an EffectSource kind constant, or "" — both are
 ## display-only, never read by combat logic.
 var buffs: Array[Dictionary] = []
@@ -207,21 +225,7 @@ var is_frozen: bool = false
 ## Decremented once per end phase for the owning player's creatures.
 var lost_turn_count: int = 0
 
-## FERAL_VENGEANCE (Mama Trash Cat's "Feral Vengeance"). Two counters rather than one, because the
-## keyword pays out on the turn AFTER the deaths that earned it:
-##   vengeance_pending — allies slain since the last payout, banked and not yet spendable.
-##   vengeance_attack  — the bonus currently live, added to effective attack and spent this turn.
-## arm_vengeance() moves pending → live at the top of the carrier's turn; clear_vengeance() zeroes
-## the live half at the end of it. A single counter would either pay out mid-turn (after
-## commit_combat_turns had already fixed the count, so the turns would be unspendable) or carry
-## indefinitely — neither is "for the next turn".
-var vengeance_pending: int = 0
-var vengeance_attack: int = 0
-## Display name + EffectSource kind of the ability banking the vengeance, for the Active Effects row.
-var vengeance_source: String = ""
-var vengeance_source_kind: String = ""
-
-## Permanent combat bonuses from kill triggers (BLOODLUST, OVERSHIELD_ON_DEATH).
+## Permanent combat bonuses from death triggers (BLOODLUST, FERAL_VENGEANCE, OVERSHIELD_ON_DEATH).
 ## Added to effective stats in get_effective_attack() / get_effective_shield().
 ## Persist through aura recalculation, stance changes, and shield resets.
 var bonus_attack: int = 0
@@ -421,12 +425,13 @@ func roll_spellweave() -> void:
 	if not has_keyword(&"DOUBLE_ABILITY"):
 		spellweave_active = false
 		return
-	spellweave_active = randi() % 100 < get_keyword_pct(&"DOUBLE_ABILITY")
+	spellweave_active = random_int() % 100 < get_keyword_pct(&"DOUBLE_ABILITY")
 
 ## Resets current_shield at the start of each turn — to whatever projected_shield() says the buffer
 ## comes back to. Split into the two so the board's SHIELD bar can mark the cells that are about to
 ## refill using the exact number the reset will use, rather than a second guess at it.
 func reset_shields() -> void:
+	_stance_shield_ratio_num = -1
 	current_shield = projected_shield()
 
 
@@ -438,6 +443,8 @@ func regenerate_shields(amount: int) -> int:
 	var target: int = maxi(0, get_effective_shield() + overshield \
 		- element_stacks.get(Constants.ElementType.STORM, 0))
 	var gained: int = mini(amount, maxi(target - current_shield, 0))
+	# Recharge establishes the live ratio even when rounding already shows a full pool.
+	_stance_shield_ratio_num = -1
 	current_shield += gained
 	return gained
 
@@ -608,8 +615,6 @@ func get_effective_attack() -> int:
 	total += _cached_aura_bonuses.get("damage", 0)
 	# Permanent kill-trigger bonus (BLOODLUST)
 	total += bonus_attack
-	# FERAL_VENGEANCE: temporary damage for the next turn, earned when friendly creatures die.
-	total += vengeance_attack
 	# The ADDITIVE half of the HP→damage family (ATTACK stance only; see _bodyweight_base for the
 	# replacing half and the full 2x2):
 	#   ATTACK_PLUS_HP      — +1 damage per current HP.
@@ -773,76 +778,25 @@ func get_element_source_ability(p_stance: Constants.Stance) -> CardAbility:
 	return get_ability_for_stance(p_stance)
 
 
-## Proc chance (0-100), stack count, and double-proc chance for the element this creature is
-## currently attacking with.
-##
-## The chance is the HIGHER of the wielder's own ability and the ability that supplied the element,
-## because both rules have to keep working: a Mages Guild staff supplies FIRE and leaves the chance
-## to the mage holding it (every shipped staff authors no chance at all), while a weapon that DOES
-## author one — Resonance Grenade — must be able to proc in the hands of a fighter who has none.
-## Taking the max means equipping gear can never make a creature's own proc worse than it was
-## bare-handed.
-##
-## THE ELEMENT PROC STANDARD is applied here and nowhere else. For the creature's OWN ability the
-## authored `elemental_chance` is IGNORED and replaced by the value its card class and rarity earn
-## (Constants.element_proc_chance_pct): 50% for a Common Minion, 100% for an Odd-or-better Minion,
-## 100% for an Icon — which additionally rolls `double_chance` to apply twice the pips. Gear keeps
-## its authored number, so the max rule above still lets a weapon out-proc its wielder.
-##
-## Only abilities carrying a STATUS element are governed, and STUN abilities are exempt (their
-## number is a stun probability, not a pip chance) — see Constants.element_proc_is_standardized.
-## Everything else falls through to the authored value exactly as before.
-##
-## `double_chance` is REPORTED, not rolled: this is a pure read of stored state, like every other
-## getter here, and the randomness belongs at the resolution site (TCGMatchManager step 10) beside
-## DOUBLE_ABILITY's pip doubling.
-func get_active_proc() -> Dictionary:
-	var stance_ability: CardAbility = get_active_ability()
-	var element_ability: CardAbility = get_element_source_ability(stance)
-	var chance: int = 0
-	for ability: CardAbility in [stance_ability, element_ability]:
-		if ability == null:
-			continue
-		# The standard governs the creature's own ability only. `element_ability` is a GEAR ability
-		# whenever it differs from the stance ability, and gear is not a Minion or an Icon.
-		var is_own: bool = ability == stance_ability
-		chance = maxi(chance, _standardized_proc_chance(ability) if is_own else ability.elemental_chance)
-
-	# PIPS ARE ADDITIVE, AND AFFINITY IS THE REWARD.
-	#
-	# This used to be maxi() across the two abilities, which made an element weapon worth nothing to
-	# a creature that already applied as many pips of its own — a Flame Staff on Fire Mage Mik was
-	# pure damage and zero burn. Now the weapon's stack_count ADDS, but only on top of pips the
-	# wielder was already applying IN THE SAME ELEMENT:
-	#
-	#   fire creature + fire staff  -> its own pips + the staff's  (1 -> 2, an Icon's 2 -> 3)
-	#   other creature + fire staff -> the staff's alone           (flat 1)
-	#
-	# So matching a weapon to a caster's own element is strictly better than bolting it onto whoever
-	# is holding a free slot, which is the affinity incentive the elemental guilds are built around.
-	var stacks: int = 1
-	if element_ability != null and element_ability != stance_ability:
-		var own_stacks: int = 0
-		if stance_ability != null and stance_ability.element == element_ability.element:
-			own_stacks = stance_ability.stack_count
-		stacks = maxi(1, own_stacks + element_ability.stack_count)
-	elif stance_ability != null:
-		stacks = maxi(1, stance_ability.stack_count)
-	return {"chance": chance, "stacks": stacks, "double_chance": _standardized_proc_double_chance(stance_ability)}
-
-## This creature's proc chance for one of its OWN abilities. Delegates to the definition so the
-## engine and every UI that prints the number read the same implementation.
-func _standardized_proc_chance(ability: CardAbility) -> int:
-	if definition == null:
-		return ability.elemental_chance
-	return definition.proc_chance_for(ability)
-
-## Chance (0-100) that this creature's landed proc applies double pips — Icons only, and only for an
-## ability the standard actually governs.
-func _standardized_proc_double_chance(ability: CardAbility) -> int:
-	if ability == null or definition == null:
-		return 0
-	return definition.proc_double_chance_for(ability)
+## Effective proc percentage and pips per application. Each 100% guarantees an application.
+## Weapon chance supplies a floor; an authored gear bonus adds percentage points.
+func get_active_proc(board_state: TCGBoardState = null) -> Dictionary:
+	var own: CardAbility = get_active_ability()
+	var source: CardAbility = get_element_source_ability(stance)
+	var chance: int = definition.proc_chance_for(own) if definition != null else (own.elemental_chance if own != null else 0)
+	var stacks: int = maxi(1, own.stack_count) if own != null else 1
+	if source != null and source != own:
+		chance = maxi(chance, source.elemental_chance) + source.elemental_chance_bonus
+		# Bonus-chance weapons add applications, not a second hidden pip multiplier.
+		if source.elemental_chance_bonus != 0:
+			stacks = maxi(1, source.stack_count)
+			if own != null and own.element == source.element:
+				stacks = maxi(stacks, own.stack_count)
+		else:
+			stacks = maxi(1, source.stack_count + (own.stack_count if own != null and own.element == source.element else 0))
+	if board_state != null:
+		chance += board_state.get_element_chance_bonus(controller_is_player, int(get_active_element()))
+	return {"chance": maxi(0, chance), "stacks": stacks}
 
 
 ## Returns the element the creature would attack with in `p_stance`, weapon override included:
@@ -1068,7 +1022,7 @@ func resolve_incoming_damage(attack_element: Constants.ElementType, raw_damage: 
 	if raw_damage <= 0:
 		return {"damage": maxi(0, raw_damage), "immune": false}
 	# Poison: ROTBORN transmutes it into healing (the "heal" field tells damage callers how much HP
-	# to restore instead); other UNDEAD and creatures with a poison-covering ANTIDOTE are immune.
+	# to restore instead); ANTIDOTE grants immunity; Undead resistance is applied by the shared pipeline.
 	if attack_element == Constants.ElementType.POISON:
 		if transmutes_poison():
 			return {"damage": 0, "immune": true, "heal": raw_damage}
@@ -1125,7 +1079,29 @@ func resists_element_via_antidote(element: Constants.ElementType) -> bool:
 ## ANTIDOTE blocks the stacks of every element it covers (see get_antidote_elements) entirely —
 ## the creature "resists" them — so no DoT or freeze ever accrues from those elements, whatever
 ## the source.
+func is_immune_to_elemental_stacks() -> bool:
+	var abilities: Array = [get_active_ability(), definition.passive_ability if definition != null else null]
+	for gear: TCGCardInstance in [equipped_weapon, equipped_shield_gear, equipped_armor, equipped_amulet]:
+		if gear != null and gear.definition != null:
+			abilities.append(gear.definition.get_gear_ability())
+	for ability: CardAbility in abilities:
+		if ability != null and ability.elemental_stack_immunity:
+			return true
+	return false
+
+func is_immune_to_element_stacks(element: Constants.ElementType) -> bool:
+	return is_immune_to_elemental_stacks() or resists_element_via_antidote(element) \
+		or (is_undead() and element in [Constants.ElementType.POISON, Constants.ElementType.SANGUINE]) \
+		or (element == Constants.ElementType.POISON and is_immune_to_poison())
+
+func clear_undead_immune_pips() -> void:
+	if is_undead():
+		element_stacks.erase(Constants.ElementType.POISON)
+		element_stacks.erase(Constants.ElementType.SANGUINE)
+
 func apply_element_stack(element: Constants.ElementType, count: int) -> void:
+	if is_immune_to_element_stacks(element):
+		return
 	if element not in Constants.STACKING_ELEMENTS:
 		return
 	if resists_element_via_antidote(element):
@@ -1135,8 +1111,27 @@ func apply_element_stack(element: Constants.ElementType, count: int) -> void:
 	if element == Constants.ElementType.POISON and is_immune_to_poison():
 		return
 	element_stacks[element] = element_stacks.get(element, 0) + count
+	if element == Constants.ElementType.SANGUINE:
+		apply_sanguine_cap()
 	if element == Constants.ElementType.SHRED:
 		current_shield = maxi(0, current_shield - count)
+
+## Sanguine locks rightmost HP cells without changing max HP or restoring HP on decay.
+func get_sanguine_blocked_hp() -> int:
+	if is_undead():
+		return 0
+	return clampi(int(element_stacks.get(Constants.ElementType.SANGUINE, 0)), 0, get_hp_cap())
+
+func get_healing_ceiling() -> int:
+	return maxi(0, get_hp_cap() - get_sanguine_blocked_hp())
+
+func get_healable_missing_hp() -> int:
+	return maxi(0, mini(max_hp, get_healing_ceiling()) - current_hp)
+
+func apply_sanguine_cap() -> int:
+	var lost: int = maxi(0, current_hp - get_healing_ceiling())
+	current_hp -= lost
+	return lost
 
 ## Decays all element stacks by 1, removing at 0.
 func decay_element_stacks() -> void:
@@ -1163,11 +1158,19 @@ func decay_element_stacks() -> void:
 ## responsible and how it relates to this creature ("(Shield Wall : Special)"). Both optional — ""
 ## renders as a generic label with no attribution line, and no caller breaks by omitting them.
 func apply_buff(stat: String, amount: int, turns: int, source_name: String = "", source_kind: String = "") -> void:
+	_apply_buff_ticks(stat, amount, turns * 2, source_name, source_kind)
+
+## "For the remainder of the turn" expires at the very next END boundary.
+## Ordinary card-facing durations still use apply_buff's full-round conversion.
+func apply_buff_until_end_of_turn(stat: String, amount: int, source_name: String = "", source_kind: String = "") -> void:
+	_apply_buff_ticks(stat, amount, 1, source_name, source_kind)
+
+func _apply_buff_ticks(stat: String, amount: int, ticks: int, source_name: String, source_kind: String) -> void:
 	var buff: Dictionary = {
-		"id": &"buff_%d" % (randi() % 999999),
+		"id": &"buff_%d" % (random_int() % 999999),
 		"stat": stat,
 		"amount": amount,
-		"turns_remaining": turns * 2,
+		"turns_remaining": ticks,
 		"source": source_name,
 		"source_kind": source_kind,
 	}
@@ -1417,9 +1420,34 @@ func find_active_ability_with_keyword(keyword: StringName) -> CardAbility:
 ## The authored whole-number magnitude of a live keyword. Registry defaults preserve old cards whose
 ## ability predates keyword_value; a bare/top-level grant also resolves to that same default.
 func get_keyword_count(keyword: StringName) -> int:
+	# Bloodlust stacks across live creature abilities and gear. The top-level keyword list
+	# indexes those abilities; it must not count the same printed ability twice.
+	if keyword == &"BLOODLUST":
+		var sources: Array[CardAbility] = find_all_active_abilities_with_keyword(keyword)
+		var total: int = 0
+		for source: CardAbility in sources:
+			total += source.get_keyword_count(Constants.keyword_default(keyword))
+		if definition != null and keyword in definition.keywords:
+			var authored: bool = false
+			for slot: CardAbility in [definition.attack_ability, definition.defense_ability, definition.passive_ability]:
+				if slot != null and slot.keyword == keyword:
+					authored = true
+			if not authored:
+				total += Constants.keyword_default(keyword)
+		return total if not sources.is_empty() or total > 0 else Constants.keyword_default(keyword)
 	var ability: CardAbility = find_active_ability_with_keyword(keyword)
 	return ability.get_keyword_count(Constants.keyword_default(keyword)) \
 		if ability != null else Constants.keyword_default(keyword)
+
+## Timed side-wide Lifesteal amplification. Repeated doubling windows refresh coverage,
+## rather than exponentiating; this never grants Lifesteal to a creature without it.
+func get_lifesteal_amount() -> int:
+	var multiplier: int = 1
+	for aura: Dictionary in board_aura_effects:
+		for effect: Dictionary in aura.get("effects", []):
+			if str(effect.get("stat", "")) == "lifesteal_multiplier":
+				multiplier = maxi(multiplier, int(effect.get("amount", 1)))
+	return get_keyword_count(&"LIFESTEAL") * multiplier
 
 ## Percentage twin of get_keyword_count(), in whole 0-100 authoring units.
 func get_keyword_pct(keyword: StringName) -> int:
@@ -1568,30 +1596,10 @@ func clear_freeze() -> void:
 	frozen_source = ""
 	frozen_source_kind = ""
 
-## FERAL_VENGEANCE — banks attack for the next turn when a friendly creature dies. Called by
+## FERAL_VENGEANCE — grants temporary speed for one turn when a friendly creature dies. Called by
 ## TCGMatchManager._handle_creature_death for every living carrier on the dead creature's OWN side.
-## Banked, not granted: see the vengeance_pending declaration for why the payout is deferred a turn.
 func record_ally_slain(source_name: String = "", source_kind: String = "", amount: int = 1) -> void:
-	vengeance_pending += amount
-	vengeance_source = source_name
-	vengeance_source_kind = source_kind
-
-## Moves banked vengeance to the live half. Called once at the top of the carrier's own turn, BEFORE
-## prepare_for_combat() derives combat_turns_remaining from effective speed — otherwise the bonus
-## would be a turn late every time.
-func arm_vengeance() -> void:
-	if vengeance_pending <= 0:
-		return
-	vengeance_attack += vengeance_pending
-	vengeance_pending = 0
-
-## Spends the live vengeance at the end of the carrier's turn. The bonus is a single turn's fury, not
-## a permanent stat — a cat that banks eight deaths gets eight extra swings ONCE.
-func clear_vengeance() -> void:
-	vengeance_attack = 0
-	if vengeance_pending <= 0:
-		vengeance_source = ""
-		vengeance_source_kind = ""
+	apply_buff("speed", amount, 1, source_name, source_kind)
 
 ## Wipes every transient combat status this creature picked up in play and returns it to the state a
 ## freshly spawned copy would be in: no element stacks, no temporary buffs, no stun or freeze, no
@@ -1767,7 +1775,7 @@ func _lose_hp(amount: int) -> int:
 func heal_up_to_max(amount: int) -> int:
 	if amount <= 0:
 		return 0
-	var healed: int = mini(amount, maxi(0, max_hp - current_hp))
+	var healed: int = mini(amount, get_healable_missing_hp())
 	# FIRE's half of the element pair: a burning creature's healing is suppressed, one HP per pip,
 	# spent from this turn's budget. Applied here because this is the ONE door every heal in the
 	# game goes through — upkeep keywords, heal attacks, potions, lifesteal, soul reaper — so a
@@ -1788,13 +1796,19 @@ func reset_heal_suppression() -> void:
 
 ## Grants overheal: raises current_hp above max_hp without raising the printed maximum.
 ## The HP counterpart of add_overshield(); used by the cap-growth keywords (MAX_HEAL, OVERHEAL_PER_TURN).
-func add_overheal(amount: int, source_name: String = "", source_kind: String = "") -> void:
+func add_overheal(amount: int, source_name: String = "", source_kind: String = "") -> int:
 	if amount <= 0:
-		return
+		return 0
+	# HP grants cannot create new cells to bypass a Sanguine healing lock.
+	if get_sanguine_blocked_hp() > 0:
+		var restored: int = mini(amount, maxi(0, get_healing_ceiling() - current_hp))
+		current_hp += restored
+		return restored
 	overheal += amount
 	current_hp += amount
 	overheal_source = source_name
 	overheal_source_kind = source_kind
+	return amount
 
 
 ## Arms a recurring HEAL pulse for this creature's next `turns` owner upkeeps. Reapplication keeps
@@ -2024,16 +2038,15 @@ func apply_consumable_upkeep() -> Dictionary:
 			# resolver's healing keywords still read the raw definition type.
 			var effective: int = HealResolver.resolve_heal(amount, get_effective_living_type())
 			if effective > 0:
-				var before: int = current_hp
-				current_hp = mini(current_hp + effective, max_hp)
-				var restored: int = current_hp - before
+				var missing: int = maxi(0, max_hp - current_hp)
+				var restored: int = heal_up_to_max(effective)
 				# Since 0.5.10 the surplus OVERHEALS instead of being discarded: a Health Potion on
 				# a full-HP drinker still pays its tick, as the eroding buffer OVERHEAL_PER_TURN and the
 				# overflowing foragers already grant. Same add_overheal contract — damage erodes it,
 				# healing never refills it.
-				var over: int = effective - restored
+				var over: int = maxi(0, effective - missing)
 				if over > 0:
-					add_overheal(over, "Health Potion", EffectSource.GEAR)
+					over = add_overheal(over, "Health Potion", EffectSource.GEAR)
 				return {"kind": PotionEffect.KIND_HEAL, "amount": amount,
 					"healed": restored, "damaged": 0, "overheal": over}
 			if effective < 0:
@@ -2206,14 +2219,11 @@ func can_heal() -> bool:
 ## Takes precedence over the undead immunity below — an undead ROTBORN heals rather than
 ## ignoring poison.
 func transmutes_poison() -> bool:
-	return has_keyword(&"ROTBORN")
+	return not is_undead() and has_keyword(&"ROTBORN")
 
-## UNDEAD creatures and creatures with live ANTIDOTE are wholly immune to poison. ROTBORN is
-## excluded from the undead arm because it heals from poison rather than ignoring it; an
-## independently granted ANTIDOTE still blocks poison before a stack can accrue.
+## Direct Poison damage immunity is keyword-based; Undead only resists its damage.
 func is_immune_to_poison() -> bool:
-	return (is_undead() and not has_keyword(&"ROTBORN")) \
-		or has_keyword(&"ANTIDOTE")
+	return has_keyword(&"ANTIDOTE")
 
 ## THE keyword read. True when this keyword is LIVE on the card right now — printed on a slot whose
 ## stance the creature is currently holding, or granted by a friendly BROADCAST aura.
@@ -2559,6 +2569,7 @@ func equip_gear(gear_card: TCGCardInstance) -> bool:
 		success = true
 
 	if success:
+		gear_card.match_rng = match_rng
 		# Spend the matching allowance only — a potion never blocks a weapon, and vice versa.
 		if is_potion:
 			consumable_used_this_turn = true
@@ -2700,8 +2711,8 @@ func resolve_max_heal(potency: int) -> Dictionary:
 	# same contract OVERSHIELD_ON_DEATH's bone armour follows. `max_hp_gained` keeps its name and meaning for
 	# every caller and the stats screen: it is still "cap growth, not healing".
 	if current_hp >= max_hp:
-		add_overheal(effective)
-		return {"healed": 0, "damaged": 0, "max_hp_gained": effective}
+		var gained: int = add_overheal(effective)
+		return {"healed": 0, "damaged": 0, "max_hp_gained": gained}
 	return {"healed": heal_up_to_max(effective), "damaged": 0, "max_hp_gained": 0}
 
 # ---------------------------------------------------------------------------
@@ -2714,118 +2725,11 @@ func resolve_max_heal(potency: int) -> Dictionary:
 ## the viewer never has to recompute them. `inst_id` is the stable per-match network id the host
 ## assigned to this instance.
 func to_net_view(inst_id: int) -> Dictionary:
-	var elements: Dictionary = {}
-	for element: Constants.ElementType in element_stacks:
-		elements[int(element)] = int(element_stacks[element])
-	# All FIVE slots including the consumable — from_net_view re-slots by subclass, so the potion
-	# rides the same list. Its countdown travels separately as `potion_turns` since a card id
-	# alone can't carry it.
-	var gear_ids: Array = []
-	for gear: Variant in [equipped_weapon, equipped_shield_gear, equipped_armor, equipped_amulet, equipped_consumable]:
-		var gear_card: TCGCardInstance = gear as TCGCardInstance
-		if gear_card != null and gear_card.definition != null:
-			gear_ids.append(String(gear_card.definition.id))
-	return {
-		"inst": inst_id,
-		"card_id": String(definition.id) if definition != null else "",
-		"hp": current_hp,
-		"max_hp": max_hp,
-		"atk": get_effective_attack(),
-		"shield": current_shield,
-		"speed": get_effective_speed(),
-		"stance": int(stance),
-		"state": int(creature_state),
-		"can_act": can_attack(),
-		"can_surface": can_surface_to_attack(),
-		# Status flags are presentation state as well as rules state. Viewers receive the already
-		# reduced effective speed above, but CardSlot needs these fields to paint the same STUNNED /
-		# FROZEN plate and CardPreviewController needs the attribution shown by the campaign UI.
-		"stunned": is_stunned,
-		"stun_turns": lost_turn_count,
-		"stun_source": stun_source,
-		"stun_source_kind": stun_source_kind,
-		"frozen": is_frozen,
-		"frozen_source": frozen_source,
-		"frozen_source_kind": frozen_source_kind,
-		"elements": elements,
-		"gear": gear_ids,
-		"potion_turns": consumable_turns_remaining,
-		"feast_heal": feast_heal_amount,
-		"feast_turns": feast_heal_turns,
-		"feast_source": feast_heal_source,
-		"damage_over_time": damage_over_time_effects.duplicate(true),
-		"board_auras": board_aura_effects.duplicate(true),
-	}
+	return CardViewCodec.encode(self, inst_id)
 
 ## Rebuilds a DISPLAY-ONLY instance from a `card_view` dictionary on a viewer. The result is not
 ## a live engine instance: its effective-stat getters short-circuit (net_display) to the
 ## authoritative values the host sent, so it renders exactly what the host computed. Returns null
 ## if the card_view's card_id can't be resolved through CardDatabase (every peer has the same DB).
 static func from_net_view(view: Dictionary, owner_is_player_side: bool) -> TCGCardInstance:
-	var card_id: StringName = StringName(String(view.get("card_id", "")))
-	var card_def: CardDefinition = CardDatabase.get_card(card_id)
-	if card_def == null:
-		push_warning("TCGCardInstance.from_net_view: unknown card_id '%s'" % card_id)
-		return null
-	var inst: TCGCardInstance = TCGCardInstance.new()
-	inst.definition = card_def
-	inst.net_display = true
-	inst.net_id = int(view.get("inst", 0))
-	inst.current_hp = int(view.get("hp", 0))
-	inst.max_hp = int(view.get("max_hp", inst.current_hp))
-	inst.net_attack = int(view.get("atk", 0))
-	inst.current_attack = inst.net_attack
-	inst.current_shield = int(view.get("shield", 0))
-	inst.net_shield = inst.current_shield
-	inst.base_shield = inst.current_shield
-	inst.net_speed = int(view.get("speed", 0))
-	inst.current_speed = inst.net_speed
-	inst.stance = view.get("stance", Constants.Stance.DEFENSE)
-	inst.creature_state = view.get("state", Constants.CreatureState.AWAKE)
-	inst.net_can_attack = bool(view.get("can_act", false))
-	inst.net_can_surface = bool(view.get("can_surface", false))
-	inst.net_spawn_cost = int(view.get("spawn_cost", -1))
-	inst.is_stunned = bool(view.get("stunned", false))
-	inst.lost_turn_count = int(view.get("stun_turns", 0))
-	inst.stun_source = String(view.get("stun_source", ""))
-	inst.stun_source_kind = String(view.get("stun_source_kind", ""))
-	inst.is_frozen = bool(view.get("frozen", false))
-	inst.frozen_source = String(view.get("frozen_source", ""))
-	inst.frozen_source_kind = String(view.get("frozen_source_kind", ""))
-	inst.owner_is_player = owner_is_player_side
-	inst.controller_is_player = owner_is_player_side
-	inst.current_living_type = card_def.living_type
-	var elements: Dictionary = view.get("elements", {})
-	for key: Variant in elements:
-		inst.element_stacks[int(key)] = int(elements[key])
-	# Best-effort gear reconstruction for the slot icon — display only, no stat math applied
-	# (the authoritative atk/shield/speed already include gear). Slot by subclass.
-	for gear_id: Variant in view.get("gear", []):
-		var gear_def: CardDefinition = CardDatabase.get_card(StringName(String(gear_id)))
-		if gear_def == null:
-			continue
-		var gear_inst: TCGCardInstance = TCGCardInstance.new()
-		gear_inst.definition = gear_def
-		gear_inst.net_display = true
-		match gear_def.subclass.to_lower():
-			"weapon":
-				inst.equipped_weapon = gear_inst
-			"shield":
-				inst.equipped_shield_gear = gear_inst
-			"armor":
-				inst.equipped_armor = gear_inst
-			"amulet":
-				inst.equipped_amulet = gear_inst
-			"potion":
-				inst.equipped_consumable = gear_inst
-	# Rounds left on the potion, so the viewer's preview shows the same countdown badge the host
-	# does. Display only: the viewer never runs the end phase, so this is never ticked locally —
-	# each snapshot restamps it. Defaults to 0 for pre-potion_turns snapshots.
-	inst.consumable_turns_remaining = int(view.get("potion_turns", 0))
-	inst.feast_heal_amount = int(view.get("feast_heal", 0))
-	inst.feast_heal_turns = int(view.get("feast_turns", 0))
-	inst.feast_heal_source = String(view.get("feast_source", ""))
-	inst.feast_heal_source_kind = EffectSource.SPECIAL if inst.feast_heal_source != "" else ""
-	inst.damage_over_time_effects = (view.get("damage_over_time", []) as Array).duplicate(true)
-	inst.board_aura_effects = (view.get("board_auras", []) as Array).duplicate(true)
-	return inst
+	return CardViewCodec.decode(view, owner_is_player_side)

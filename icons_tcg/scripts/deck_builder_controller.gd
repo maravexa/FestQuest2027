@@ -30,6 +30,8 @@
 class_name DeckBuilderController
 extends PanelContainer
 
+const DeckSaveWorkflow = preload("res://icons_tcg/scripts/editor/deck_save_workflow.gd")
+
 signal back_requested
 
 ## Esc-to-back confirmation, driven from _unhandled_input.
@@ -48,10 +50,12 @@ enum Tab { DECK_BUILDER, SHOP, DECK_EDITOR, DECK_STATS }
 ## Which tab the builder opens on (a Tab value). Set by the launcher (e.g. the ProfileBar's Shop
 ## button, or a Deck Editor nav request) before add_child() so _ready() honours it.
 var start_tab: int = Tab.DECK_BUILDER
+var start_card_editor: bool = false
+var preselect_editor_card_id: StringName = &""
 
 ## Roster mode — the form this screen takes when a mini-game (IconsTD, Empire Icon) reuses it.
 ## The Shop tab is the unchanged Icons & Minions shop; the Deck Builder tab becomes a flat
-## "pick up to roster_limit distinct Icons" surface persisted through the roster_get/roster_set
+## distinct-card roster persisted through the roster_get/roster_set
 ## callables (the game's own save manager), instead of the TCG's 40-card DeckMgr deck; and the
 ## developer Deck Editor / Card Editor views are hidden. Set these (with the callables) before
 ## add_child(); they all default to the plain Icons & Minions behaviour when roster_mode is false.
@@ -60,18 +64,26 @@ var roster_mode: bool = false
 var roster_get: Callable = Callable()
 ## Writes the persistent roster ← Array of card ids. Required in roster mode.
 var roster_set: Callable = Callable()
-## Max distinct Icons the roster may hold (IconsTD 10, Empire Icon 4).
+## Maximum distinct cards; per-class limits default to an Icon-only roster.
 var roster_limit: int = 4
 ## Heading shown for the roster (e.g. "TOWER ROSTER", "HERO DECK").
 var roster_title: String = "ROSTER"
 ## Seasons the roster's Icon pool is scoped to (S25 for both shipping games).
 var roster_seasons: Array = [Constants.Season.S25]
+var roster_class_limits: Dictionary = {}
+var roster_eligibility: Callable = Callable()
+var _roster_profile_id: String = ""
+var roster_deck_library: Node = null
+var _roster_workflow: Node = null
+const RosterDeckWorkflow = preload("res://icons_tcg/scripts/editor/roster_deck_workflow.gd")
+var game_context: int = DevCheats.Game.ICONS_MINIONS
+const RosterRules = preload("res://shared/types/card_roster_rules.gd")
 
 ## Deck composition limits enforced by the builder. A legal deck is exactly
 ## DECK_SIZE cards with at most MAX_ICONS Icons and MAX_MINIONS Minions.
-const DECK_SIZE: int = 40
-const MAX_ICONS: int = 6
-const MAX_MINIONS: int = 20
+const DECK_SIZE: int = DeckSaveWorkflow.DECK_SIZE
+const MAX_ICONS: int = DeckSaveWorkflow.MAX_ICONS
+const MAX_MINIONS: int = DeckSaveWorkflow.MAX_MINIONS
 
 ## DeckXL mode ("double all deck limits"): the top-bar Standard/XL toggle flips the builder
 ## between the two deck formats. XL doubles the size and class caps and the COMMON/ODD copy
@@ -180,7 +192,8 @@ var _editor_section: VBoxContainer = null
 # Deck Editor tab: its own small deck grid (a working deck independent of the Deck Builder tab's),
 # its count readout, and a transient status line.
 var _editor_grid_browser: CardBrowserController = null
-var _editor_count_label: Label = null
+var _editor_header: DeckHeader
+var _deck_header: DeckHeader
 var _editor_status_label: Label = null
 # Shop tab: an embedded static card-detail preview, an Owned readout, and the Buy/Sell actions.
 var _shop_preview: CardDetailCreaturePanel = null
@@ -219,25 +232,10 @@ var _skin_next_button: Button = null
 var _deck_name_edit: LineEdit = null
 var _deck_count_label: Label = null
 
-## Per-class readouts in the Current Deck header, to the right of the size count: Icons and Minions
-## against the active format's caps, then raw Gear and Special counts. Four separate Labels rather
-## than one formatted string so the ONE segment that is over its cap can go red on its own — which
-## is what turns "why is Save greyed out" into a glance. Not built in roster mode.
-var _deck_icons_label: Label = null
-var _deck_minions_label: Label = null
-var _deck_gear_label: Label = null
-var _deck_special_label: Label = null
-
 ## Card ids in the working deck that break a deck-building rule, as a set { id: true }. Recomputed
 ## on every deck edit by _refresh_deck_grid and read back through _is_deck_card_violating, which is
 ## the Current Deck grid's red-border predicate.
 var _deck_violations: Dictionary = {}
-
-## Colours for the Current Deck header's class readout. The size count keeps its own scale (neutral
-## / green at exactly the deck size / amber past it) — see _refresh_deck_grid.
-const DECK_COUNT_NEUTRAL: Color = Color(0.7, 0.7, 0.8)
-const DECK_COUNT_AT_CAP: Color = Color("#66CC66")
-const DECK_COUNT_OVER_CAP: Color = Color("#E5484D")
 
 ## The Save button's tint while the deck is illegal. It is NOT Button.disabled — see _update_save_gate.
 const SAVE_BLOCKED_MODULATE: Color = Color(0.52, 0.52, 0.58)
@@ -248,14 +246,13 @@ const STATUS_FLASH_PULSES: int = 3
 const STATUS_FLASH_HALF: float = 0.11
 var _status_flash_tween: Tween = null
 var _clear_button: Button = null
-var _saved_decks_dropdown: OptionButton = null
-var _set_active_button: Button = null
+var _saved_decks_dropdown: DeckPickerButton = null
 var _save_button: Button = null
 var _status_label: Label = null
 # Deck Editor tab's controls row (in the top panel, mutually exclusive with the Deck Builder
 # controls row): a shipped-deck picker, a deck-name field, and Save-to-.tres / Reload / Clear.
 var _editor_controls_row: VBoxContainer = null
-var _deck_picker: OptionButton = null
+var _deck_picker: DeckPickerButton = null
 var _editor_deck_name_edit: LineEdit = null
 var _editor_save_button: Button = null
 var _editor_reload_button: Button = null
@@ -317,12 +314,37 @@ const ENTRY_HEADING: String = "heading"
 var _editor_deck_card_ids: Array[StringName] = []
 var _editor_deck_path: String = ""
 var _editor_picker_entries: Array[Dictionary] = []
+var _catalog_refresh_pending: bool = false
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	MenuStyle.apply_black_background(self)
+	if roster_mode and roster_deck_library != null:
+		_roster_workflow = RosterDeckWorkflow.new()
+		_roster_workflow.library = roster_deck_library
+		_roster_workflow.limit = roster_limit
+		_roster_workflow.working_ids = func() -> Array[StringName]: return _deck_card_ids.duplicate()
+		_roster_workflow.deck_loaded.connect(_on_roster_deck_loaded)
+		_roster_workflow.status_changed.connect(_show_status)
+		add_child(_roster_workflow)
 	_build_ui()
+	if _roster_workflow != null:
+		_roster_workflow.reload_profile()
+	if roster_mode:
+		_roster_profile_id = ProfileMgr.get_profile_id()
+		ProfileMgr.profile_switched.connect(func(_id: String, _username: String) -> void: _reload_roster_profile())
+		ProfileMgr.profile_created.connect(func(_username: String) -> void: _reload_roster_profile())
+		ProfileMgr.profile_deleted.connect(_reload_roster_profile)
+	if start_card_editor and DevTools.is_card_editor_enabled():
+		_set_shop_editor_mode(true)
+		if preselect_editor_card_id != &"":
+			_shop_editor.request_edit_card(CardDatabase.get_card(preselect_editor_card_id))
 	DeckMgr.active_deck_changed.connect(_on_active_deck_changed)
+	DeckMgr.deck_profile_changed.connect(_on_deck_profile_changed)
+	for changed: Signal in [DevTools.button_visible_changed, DevTools.deck_editor_enabled_changed, DevTools.card_editor_enabled_changed]:
+		changed.connect(func(_enabled: bool) -> void: _queue_catalog_refresh())
+	DeckMgr.deck_saved.connect(func(_deck: DeckDefinition) -> void: _on_active_deck_changed.call_deferred(&""))
+	DeckMgr.xl_deck_saved.connect(func(_deck: DeckDefinition) -> void: _on_active_deck_changed.call_deferred(&""))
 
 
 ## Esc / pad-B backs out of the builder. Separate from _input (which owns the grid cursor keys):
@@ -335,6 +357,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _detail_preview != null and _detail_preview.is_preview_visible():
 		get_viewport().set_input_as_handled()
 		_hide_detail_preview()
+		return
+	if _right_wrap != null and _right_wrap.is_expanded():
+		get_viewport().set_input_as_handled()
+		_right_wrap.set_expanded(false)
 		return
 	# Consumed before request(): confirming frees this overlay, after which get_viewport() is null.
 	get_viewport().set_input_as_handled()
@@ -358,12 +384,35 @@ func _load_roster() -> Array[StringName]:
 			var sid: StringName = StringName(str(v))
 			if sid != &"" and sid not in out:
 				out.append(sid)
-	return out
+	return _roster_rules().normalize(out).card_ids
 
-## Roster-mode catalogue gate: only Icons may join a roster, so the Deck Builder tab hides every
-## non-Icon card regardless of the filter bar's Type selection.
-func _is_icon_card(card_def: CardDefinition) -> bool:
-	return card_def != null and card_def.card_class == Constants.CardClass.ICON
+func _roster_rules() -> RefCounted:
+	var rules := RosterRules.new()
+	rules.seasons = roster_seasons
+	rules.total_limit = roster_limit
+	rules.class_limits = roster_class_limits.duplicate() if not roster_class_limits.is_empty() \
+		else {Constants.CardClass.ICON: roster_limit}
+	rules.eligibility = roster_eligibility
+	return rules
+
+## A draft belongs to the profile that opened it; switching profiles loads that owner's roster.
+func _reload_roster_profile() -> void:
+	_roster_profile_id = ProfileMgr.get_profile_id()
+	_deck_card_ids = _load_roster()
+	if _roster_workflow != null:
+		_roster_workflow.reload_profile()
+	_hide_detail_preview()
+	_refresh_deck_grid()
+	_queue_catalog_refresh()
+	_show_status("Loaded this profile's roster.", true)
+
+func _on_roster_deck_loaded(deck: DeckDefinition) -> void:
+	_deck_card_ids = deck.card_ids.duplicate()
+	if _deck_grid_browser != null:
+		_refresh_deck_grid()
+
+func _is_roster_card(card_def: CardDefinition) -> bool:
+	return _roster_rules().accepts(card_def)
 
 # ---------------------------------------------------------------------------
 # Keyboard / controller navigation — arrows or D-pad move the selection cursor,
@@ -377,6 +426,10 @@ func _is_icon_card(card_def: CardDefinition) -> bool:
 ## of the default focus traversal) so a focused tab button can't swallow the arrows — but skipped
 ## while a text field or dropdown holds focus so they keep their native arrow/TAB behaviour.
 func _input(event: InputEvent) -> void:
+	if _roster_workflow != null and _roster_workflow.is_modal_open():
+		return
+	if (_deck_header != null and _deck_header.is_tray_open()) or (_editor_header != null and _editor_header.is_tray_open()):
+		return
 	# A click anywhere outside the floating detail preview dismisses it. Handled here (ahead of the
 	# grids' gui_input) rather than on the panel itself, which is MOUSE_FILTER_IGNORE and so never
 	# sees a click of its own — the panel's rect is tested directly instead.
@@ -654,6 +707,7 @@ func _build_ui() -> void:
 	# switches to it in place instead of stacking a second copy of this screen (and re-loading the
 	# card catalogue) over the top.
 	var profile_bar: ProfileBar = ProfileBar.new()
+	profile_bar.game_context = game_context
 	profile_bar.shop_navigation_enabled = false
 	profile_bar.deck_button_action = _on_profile_bar_deck_pressed
 	profile_bar.shop_button_action = _on_profile_bar_shop_pressed
@@ -745,7 +799,7 @@ func _normalize_controls_row(row: VBoxContainer) -> void:
 	if not buttons.is_empty():
 		MenuStyle.normalize_button_fonts(buttons, 15, 10)
 
-## The deck-name field, saved-deck dropdown, Save, Set Active, and Clear All controls — all the
+## The deck-name field, Save, and Clear All controls — all the
 ## deck-management actions, stacked in the left column's CONTROLS page. Shown only on the Deck
 ## Builder tab.
 func _setup_deck_controls_row() -> void:
@@ -753,10 +807,13 @@ func _setup_deck_controls_row() -> void:
 	_deck_controls_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_deck_controls_row.add_theme_constant_override("separation", 8)
 
-	# Roster mode: no named decks / active-deck concept — just a note, Save, and Clear.
+	# Mini-game roster controls optionally use the game-owned named deck library.
 	if roster_mode:
+		if _roster_workflow != null:
+			_roster_workflow.mount_controls(_deck_controls_row)
 		var note: Label = Label.new()
-		note.text = "Pick up to %d Icons. Buy more in the Shop." % roster_limit
+		note.text = "Pick up to %s. Buy more in the Shop." % _roster_rules().limit_description()
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		note.add_theme_font_size_override("font_size", UITouch.font_px(15))
 		note.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 		note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -764,7 +821,7 @@ func _setup_deck_controls_row() -> void:
 		_deck_controls_row.add_child(note)
 
 		_save_button = Button.new()
-		_save_button.text = "Save Roster"
+		_save_button.text = "Save Deck" if _roster_workflow != null else "Save Roster"
 		MenuStyle.style_menu_button(_save_button, 15, 0, 40)
 		MenuStyle.apply_button_palette(_save_button, Color("#2E8B2E"), Color("#36A336"), Color("#236B23"), Color("#2A4A2A"))
 		_save_button.pressed.connect(_on_save_pressed)
@@ -802,24 +859,17 @@ func _setup_deck_controls_row() -> void:
 	_deck_controls_row.add_child(_deck_name_edit)
 
 	# Saved-deck dropdown: selecting an entry loads that deck into the editor.
-	_saved_decks_dropdown = ThemedDropdown.make(&"tcg_menu")
-	# No font_size override here: ThemedDropdown.manage_font_size is true, so the component sizes
-	# its own face responsively on _ready() and would overwrite one anyway.
+	_saved_decks_dropdown = DeckPickerButton.new()
+	# The shared picker button sizes its face to the deck-header height.
 	_saved_decks_dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_saved_decks_dropdown.item_selected.connect(_on_saved_deck_chosen)
-	_deck_controls_row.add_child(_saved_decks_dropdown)
+	_saved_decks_dropdown.clip_text = true
 
 	_save_button = Button.new()
 	_save_button.text = "Save Deck"
 	MenuStyle.style_menu_button(_save_button, 15, 0, 40)
 	_save_button.pressed.connect(_on_save_pressed)
 	_deck_controls_row.add_child(_save_button)
-
-	_set_active_button = Button.new()
-	_set_active_button.text = "Set as Active Deck"
-	MenuStyle.style_menu_button(_set_active_button, 15, 0, 40)
-	_set_active_button.pressed.connect(_on_set_active_pressed)
-	_deck_controls_row.add_child(_set_active_button)
 
 	var stats_button: Button = Button.new()
 	stats_button.text = "Deck Stats"
@@ -839,9 +889,9 @@ func _setup_deck_controls_row() -> void:
 
 	_normalize_controls_row(_deck_controls_row)
 
-## The edge columns' collapse wrappers (see CollapsiblePanel). Stretch-ratio writes go to THESE.
+## Filter collapse and deck expansion wrappers carry their columns' stretch ratios.
 var _filter_wrap: CollapsiblePanel = null
-var _right_wrap: CollapsiblePanel = null
+var _right_wrap: DeckPanelExpander = null
 
 ## The left column's two pages (see _setup_filter_column): the catalogue FILTERS it has always
 ## carried, and the CONTROLS page the deck / editor action rows moved into.
@@ -866,11 +916,11 @@ func _setup_main_content(parent: VBoxContainer) -> void:
 	_setup_filter_column()
 	_setup_left_column()
 	_setup_right_column()
-	# Both edge columns fold to a slim slice (see CollapsiblePanel), handing their width to the
-	# catalogue grid. The wrappers carry the per-tab stretch ratios from here on — see
-	# _set_active_tab.
+	# Filters retain their slim collapse; the deck panel expands over the inventory.
+	# Both wrappers preserve the columns' layout slots and per-tab stretch ratios.
 	_filter_wrap = CollapsiblePanel.wrap(_filter_col, true)
-	_right_wrap = CollapsiblePanel.wrap(_right_col, false)
+	_right_wrap = DeckPanelExpander.wrap(_right_col)
+	_right_wrap.expansion_changed.connect(_on_deck_panel_expanded)
 
 ## Left column: the shared card grid — owned cards (Deck Builder tab) or the full catalogue
 ## (Shop tab). Carries its own floating hover preview, the same as the card-battle scenes.
@@ -903,7 +953,7 @@ func _setup_left_column() -> void:
 	_left_col.add_child(header)
 
 	_inventory_hint_label = Label.new()
-	_inventory_hint_label.text = "Double-click a card to add it."
+	_inventory_hint_label.text = "(Double-click a card to Add/Remove)"
 	UITextStandard.attach(_inventory_hint_label, UITextStandard.Role.CAPTION)
 	_left_col.add_child(_inventory_hint_label)
 
@@ -1182,41 +1232,42 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 	_deck_section.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_deck_section.add_theme_constant_override("separation", 4)
 
-	var header: HBoxContainer = HBoxContainer.new()
+	var header: BoxContainer = VBoxContainer.new() if roster_mode else HBoxContainer.new()
 	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_theme_constant_override("separation", 10)
 
-	var title: Label = Label.new()
-	title.text = "Your Roster" if roster_mode else "Current Deck"
-	title.add_theme_font_size_override("font_size", UITouch.font_px(16))
-	title.add_theme_color_override("font_color", Color.WHITE)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title)
+	if _roster_workflow != null:
+		_roster_workflow.mount_header(header)
+	elif roster_mode:
+		var title: Label = Label.new()
+		title.text = "Your Roster"
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UITextStandard.attach(title, UITextStandard.Role.HEADER)
+		header.add_child(title)
+	else:
+		_saved_decks_dropdown.custom_minimum_size.y = 64
+		_saved_decks_dropdown.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		header.add_child(_saved_decks_dropdown)
 
-	_deck_count_label = Label.new()
-	_deck_count_label.text = ("(0/%d Icons)" % roster_limit) if roster_mode else ("(0/%d)" % _deck_size_limit())
-	_deck_count_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
-	# keep_color: _refresh_deck_count recolours this at/over the cap.
-	UITextStandard.attach(_deck_count_label, UITextStandard.Role.CAPTION,
-		{"base_size": 14, "keep_color": true})
-	_deck_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	header.add_child(_deck_count_label)
-
-	# Class readout, top-right of the panel beside the size count. Roster mode has no classes to
-	# count — a mini-game roster is Icons and nothing else — so it keeps the size count alone.
-	if not roster_mode:
-		_deck_icons_label = _make_deck_class_label(header)
-		_deck_minions_label = _make_deck_class_label(header)
-		_deck_gear_label = _make_deck_class_label(header)
-		_deck_special_label = _make_deck_class_label(header)
+	if roster_mode:
+		_deck_count_label = Label.new()
+		_deck_count_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_deck_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UITextStandard.attach(_deck_count_label, UITextStandard.Role.STAT, {"keep_color": true})
+		header.add_child(_deck_count_label)
+	else:
+		_deck_header = DeckHeader.new()
+		_deck_header.portrait_selected.connect(_on_deck_portrait_selected.bind(false))
+		header.add_child(_deck_header)
 
 	_deck_section.add_child(header)
 
-	var hint: Label = Label.new()
-	hint.text = "Double-click an Icon to remove it from your roster." if roster_mode \
-		else "Double-click a card to remove it."
-	UITextStandard.attach(hint, UITextStandard.Role.CAPTION)
-	_deck_section.add_child(hint)
+	if roster_mode:
+		var hint: Label = Label.new()
+		hint.text = "Double-click a card to remove it from your roster."
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		UITextStandard.attach(hint, UITextStandard.Role.CAPTION)
+		_deck_section.add_child(hint)
 
 	# The deck grid: a card browser seeded with just the deck's cards (set before it enters
 	# the tree so it never instantiates the full catalogue). No filter bar — a deck is small.
@@ -1752,6 +1803,10 @@ func _on_nav_requested(view: int) -> void:
 			_set_active_tab(Tab.DECK_BUILDER)
 		EditorNavBar.View.DECK_EDITOR:
 			_set_active_tab(Tab.DECK_EDITOR)
+		EditorNavBar.View.CARD_EDITOR:
+			if DevTools.is_card_editor_enabled():
+				_set_active_tab(Tab.SHOP)
+				_set_shop_editor_mode(true)
 		_:
 			nav_requested.emit(view)
 
@@ -1794,11 +1849,23 @@ func _tab_to_view(tab: int) -> int:
 ## the two editing tabs, 20/50/30 for the shop), and re-scopes the shared catalogue grid — owned
 ## cards (Deck Builder) or the full catalogue (Shop / Deck Editor, the latter across all seasons).
 func _set_active_tab(tab: Tab) -> void:
+	if _right_wrap != null:
+		_right_wrap.set_expanded(false)
+		_right_wrap.set_expansion_enabled(tab in [Tab.DECK_BUILDER, Tab.DECK_EDITOR])
 	_active_tab = tab
 	var is_builder: bool = tab == Tab.DECK_BUILDER
 	var is_shop: bool = tab == Tab.SHOP
 	var is_editor: bool = tab == Tab.DECK_EDITOR
 	var is_stats: bool = tab == Tab.DECK_STATS
+	# Returning to a deck tab restores its selection as the deck used for play.
+	if is_builder and not roster_mode and _saved_decks_dropdown != null:
+		var selected: int = _saved_decks_dropdown.selected - 1
+		if selected >= 0 and selected < _saved_deck_names.size() and _saved_deck_kinds[selected] == ENTRY_LOAD:
+			_activate_saved_deck(_saved_deck_names[selected], _xl_mode)
+	elif is_editor and not _editor_deck_path.is_empty():
+		var selected: DeckDefinition = load(_editor_deck_path) as DeckDefinition
+		if selected != null:
+			_activate_editor_deck(selected)
 	# The right-click detail preview is a deck-editing affordance — dismiss it on every switch.
 	_hide_detail_preview()
 	# Deck Stats replaces the whole three-column layout with the full-width analytics panel.
@@ -1856,7 +1923,7 @@ func _set_active_tab(tab: Tab) -> void:
 			predicate = Callable(self, "_is_card_visible_in_shop")
 			locked_predicate = Callable(self, "_is_card_locked_in_shop")
 		elif is_builder and roster_mode:
-			predicate = Callable(self, "_is_icon_card")
+			predicate = Callable(self, "_is_roster_card")
 		_inventory_browser.set_visibility_predicate(predicate)
 		_inventory_browser.set_locked_predicate(locked_predicate)
 		# The Deck Editor is a DevTools-gated authoring view over the shipped content, so it alone
@@ -1873,11 +1940,11 @@ func _set_active_tab(tab: Tab) -> void:
 		_push_filter_sync()
 	# Retitle the left panel for its current role, with a matching click / double-click hint.
 	if _inventory_title_label != null:
-		var builder_title: String = "Your Icons" if roster_mode else "Inventory"
-		_inventory_title_label.text = builder_title if is_builder else ("Shop" if is_shop else "All Cards")
+		var builder_title: String = "Your Roster Cards" if roster_mode else "Inventory"
+		_inventory_title_label.text = builder_title if is_builder else ("Shop" if is_shop else "Inventory")
 	if _inventory_hint_label != null:
 		_inventory_hint_label.text = "Click a card to buy or sell it." if is_shop \
-			else "Double-click a card to add it."
+			else "(Double-click a card to Add/Remove)"
 	# Selection cursor: the catalogue grid is the active (glowing, arrow-driven) grid by default on
 	# every tab. On the editing tabs, TAB swaps it to that tab's deck grid. Activating a grid
 	# auto-selects its first card so the highlight — and the Shop preview — is never blank.
@@ -2032,19 +2099,11 @@ func _add_card_to_deck(card_def: CardDefinition) -> void:
 	if not over_limit.is_empty():
 		_show_status("%s Added anyway — trim before saving." % over_limit, false)
 
-## Roster mode add: distinct Icons only, up to roster_limit, and only ones the player owns.
+## The same class, season, ownership and uniqueness policy guards catalogue, add and save.
 func _add_to_roster(card_def: CardDefinition) -> void:
-	if card_def.card_class != Constants.CardClass.ICON:
-		_show_status("Only Icons can join your roster.", false)
-		return
-	if card_def.id in _deck_card_ids:
-		_show_status("'%s' is already in your roster." % card_def.card_name, false)
-		return
-	if _deck_card_ids.size() >= roster_limit:
-		_show_status("Your roster is full — %d Icons is the limit." % roster_limit, false)
-		return
-	if CardCollectionMgr.get_owned_count(card_def.id) <= 0:
-		_show_status("You don't own '%s' — buy it from the Shop first." % card_def.card_name, false)
+	var error: String = _roster_rules().add_error(_deck_card_ids, card_def)
+	if not error.is_empty():
+		_show_status(error, false)
 		return
 	_deck_card_ids.append(card_def.id)
 	_refresh_deck_grid()
@@ -2175,40 +2234,6 @@ func _flag_class_overflow(card_class: Constants.CardClass, limit: int) -> void:
 		if card != null and card.card_class == card_class:
 			_deck_violations[cid] = true
 
-## One segment of the Current Deck header's class readout, styled to match the size count.
-func _make_deck_class_label(header: HBoxContainer) -> Label:
-	var label: Label = Label.new()
-	label.add_theme_color_override("font_color", DECK_COUNT_NEUTRAL)
-	# keep_color: the class readout is retinted at/over the per-class cap.
-	UITextStandard.attach(label, UITextStandard.Role.CAPTION,
-		{"base_size": 14, "keep_color": true})
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	header.add_child(label)
-	return label
-
-## Repaints the Current Deck header's class readout: Icons and Minions against the active format's
-## caps, Gear and Special as plain counts. Gear and Special have no cap of their own — they share
-## whatever the Icon and Minion slots leave — so they are shown as a count, not a fraction.
-func _refresh_deck_class_counts() -> void:
-	if _deck_icons_label == null:
-		return
-	_set_capped_count(_deck_icons_label, "I",
-		_count_class_in_deck(Constants.CardClass.ICON), _max_icons_limit())
-	_set_capped_count(_deck_minions_label, "M",
-		_count_class_in_deck(Constants.CardClass.MINION), _max_minions_limit())
-	_deck_gear_label.text = "G %d" % _count_class_in_deck(Constants.CardClass.GEAR)
-	_deck_special_label.text = "S %d" % _count_class_in_deck(Constants.CardClass.SPECIAL)
-
-## Writes one "<tag> <n>/<cap>" segment: red over the cap, green exactly at it, neutral below.
-func _set_capped_count(label: Label, tag: String, n: int, cap: int) -> void:
-	label.text = "%s %d/%d" % [tag, n, cap]
-	var colour: Color = DECK_COUNT_NEUTRAL
-	if n > cap:
-		colour = DECK_COUNT_OVER_CAP
-	elif n == cap:
-		colour = DECK_COUNT_AT_CAP
-	label.add_theme_color_override("font_color", colour)
-
 ## Rebuilds the deck grid from _deck_card_ids and refreshes the count readout.
 func _refresh_deck_grid() -> void:
 	# Before the grid rebinds: _bind_tile asks _is_deck_card_violating per tile, and that reads the
@@ -2228,21 +2253,14 @@ func _refresh_deck_grid() -> void:
 
 	var count: int = _deck_card_ids.size()
 	if roster_mode:
-		_deck_count_label.text = "(%d/%d Icons)" % [count, roster_limit]
+		if _roster_workflow != null:
+			_roster_workflow.refresh_header()
+		_deck_count_label.text = _roster_rules().summary(_deck_card_ids)
 		var full: bool = count >= roster_limit
 		_deck_count_label.add_theme_color_override(
 			"font_color", Color("#66CC66") if full else Color(0.7, 0.7, 0.8))
 	else:
-		_deck_count_label.text = "(%d/%d)" % [count, _deck_size_limit()]
-		# Green at exactly the deck size, amber past it — XL building lets the working deck
-		# overfill, so "too many" has to read differently from "not there yet".
-		var colour: Color = DECK_COUNT_NEUTRAL
-		if count == _deck_size_limit():
-			colour = DECK_COUNT_AT_CAP
-		elif count > _deck_size_limit():
-			colour = Color("#CCAA33")
-		_deck_count_label.add_theme_color_override("font_color", colour)
-		_refresh_deck_class_counts()
+		_refresh_deck_headers()
 	_clear_button.disabled = _deck_card_ids.is_empty()
 	_update_save_gate()
 	# Live metrics: this tab's pillar strip and (if showing) the Deck Stats panel track every edit.
@@ -2255,14 +2273,6 @@ func _refresh_deck_grid() -> void:
 # Save / load
 # ---------------------------------------------------------------------------
 
-## The deck-legality mode a save is judged against. Standard decks are single-guild 40s; an XL
-## deck is judged against DeckMode.XL, which doubles the Common/Odd copy caps and permits every XL
-## build style up to a six-guild rainbow. The exact card count is checked separately (below) rather
-## than left to the mode's own size rule, so an OVERFILLED working deck still reports its copy and
-## guild problems instead of hiding them behind a size error.
-func _deck_save_mode() -> Constants.DeckMode:
-	return Constants.DeckMode.XL if _xl_mode else Constants.DeckMode.STANDARD
-
 ## Every reason the working deck cannot be saved, most structural first, or an empty array when it
 ## is legal. This is the single definition of "saveable" — the Save button's enabled state, its
 ## tooltip and the press-time backstop all read it, so they can never disagree.
@@ -2270,50 +2280,12 @@ func _deck_save_mode() -> Constants.DeckMode:
 ## Deck limits (size, copies, guild count) come from DeckDefinition.validate() so the builder and
 ## the engine judge a deck by exactly the same rules. Ownership is checked here too because XL's
 ## bulk deck-fusing can stack more copies than the player owns, which single-card adds cannot.
+func _deck_save_mode() -> Constants.DeckMode:
+	return Constants.DeckMode.XL if _xl_mode else Constants.DeckMode.STANDARD
+
 func _deck_save_blockers() -> Array[String]:
-	var out: Array[String] = []
-	# The name is checked here, not only in _on_save_pressed, because an unnamed deck is one of the
-	# reasons Save sits greyed out — and "we don't always know why" was exactly the complaint. It is
-	# listed FIRST: it is the cheapest condition to satisfy.
-	if _deck_name_edit != null and _deck_name_edit.text.strip_edges().is_empty():
-		out.append("Give the deck a name.")
-	var count: int = _deck_card_ids.size()
-	var limit: int = _deck_size_limit()
-	if count != limit:
-		out.append("A%s deck must have exactly %d cards to save (currently %d)." % [
-			"n XL" if _xl_mode else "", limit, count])
-	if _count_class_in_deck(Constants.CardClass.ICON) > _max_icons_limit():
-		out.append("A deck can hold at most %d Icons." % _max_icons_limit())
-	if _count_class_in_deck(Constants.CardClass.MINION) > _max_minions_limit():
-		out.append("A deck can hold at most %d Minions." % _max_minions_limit())
-
-	var probe: DeckDefinition = DeckDefinition.new()
-	probe.card_ids = _deck_card_ids.duplicate()
-	var result: Dictionary = probe.validate(_deck_save_mode(), CardDatabase)
-	for error: String in result.get("errors", []):
-		# Size is reported above against the builder's own limit, in the builder's words.
-		if not error.begins_with("Deck size"):
-			out.append(error)
-
-	# Ownership: name the cards the collection cannot cover, not just that something is short.
-	var needed: Dictionary = {}
-	for cid: StringName in _deck_card_ids:
-		needed[cid] = int(needed.get(cid, 0)) + 1
-	var short: Array[String] = []
-	for cid: StringName in needed:
-		var owned: int = CardCollectionMgr.get_owned_count(cid)
-		if int(needed[cid]) <= owned:
-			continue
-		var card: CardDefinition = CardDatabase.get_card(cid)
-		var label: String = card.card_name if card != null else String(cid)
-		short.append("%s (needs %d, own %d)" % [label, int(needed[cid]), owned])
-	if not short.is_empty():
-		short.sort()
-		var listed: String = ", ".join(short.slice(0, 3))
-		if short.size() > 3:
-			listed += " and %d more" % (short.size() - 3)
-		out.append("You don't own enough copies: %s." % listed)
-	return out
+	return DeckSaveWorkflow.blockers(_deck_name_edit.text if _deck_name_edit != null else "",
+		_deck_card_ids, _xl_mode, CardDatabase, CardCollectionMgr.get_owned_count)
 
 ## Enables or disables the Save button from _deck_save_blockers, putting every unmet condition in
 ## its tooltip so a disabled button always explains itself.
@@ -2357,11 +2329,27 @@ func _on_deck_name_changed(_text: String) -> void:
 	_update_save_gate()
 
 func _on_save_pressed() -> void:
-	# Roster mode persists straight through the game's save manager (no name / size validation).
+	# Validate again at save: collection ownership can change while the editor is open.
 	if roster_mode:
-		if roster_set.is_valid():
-			roster_set.call(_deck_card_ids.duplicate())
-		_show_status("Saved your roster (%d Icons)." % _deck_card_ids.size(), true)
+		if _roster_profile_id != ProfileMgr.get_profile_id():
+			_reload_roster_profile()
+			_show_status("Profile changed. Review this profile's roster before saving.", false)
+			return
+		var normalized: Dictionary = _roster_rules().normalize(_deck_card_ids)
+		if not (normalized.errors as Array).is_empty():
+			_show_status(str(normalized.errors[0]), false)
+			return
+		if _roster_workflow != null:
+			_roster_workflow.save_current()
+			return
+		if not roster_set.is_valid():
+			_show_status("No roster storage is available.", false)
+			return
+		var saved: Variant = roster_set.call(_deck_card_ids.duplicate())
+		if saved is bool and not saved:
+			_show_status("Could not save your roster. Your previous saved roster is unchanged.", false)
+			return
+		_show_status("Saved your roster (%s)." % _roster_rules().summary(_deck_card_ids), true)
 		return
 	# The Save button greys itself but stays pressable (see _update_save_gate), so this is the
 	# primary path for a blocked save, not a backstop: it is where the player finds out WHY. The
@@ -2375,9 +2363,9 @@ func _on_save_pressed() -> void:
 		_flash_status(hint, false)
 		return
 	var deck_name: String = _deck_name_edit.text.strip_edges()
-	var deck: DeckDefinition = DeckDefinition.new()
-	deck.deck_name = deck_name
-	deck.card_ids = _deck_card_ids.duplicate()
+	var portrait_source: DeckDefinition = _portrait_source(false)
+	var deck: DeckDefinition = DeckSaveWorkflow.build_deck(deck_name, _deck_card_ids,
+		portrait_source.profile_card_id if portrait_source != null else &"")
 	if _xl_mode:
 		DeckMgr.save_xl_deck(deck)
 	else:
@@ -2387,6 +2375,8 @@ func _on_save_pressed() -> void:
 	# pointing at what was just written, so a further edit + Save keeps overwriting the same deck.
 	_refresh_saved_decks_dropdown()
 	_select_deck_in_dropdown(StringName(deck_name))
+	_activate_saved_deck(StringName(deck_name), _xl_mode)
+	_refresh_deck_headers()
 	_show_status("Saved deck '%s' (%d cards)." % [deck_name, deck.card_ids.size()], true)
 
 ## Selecting a dropdown entry either LOADS that saved deck into the editor or, for XL mode's
@@ -2405,7 +2395,7 @@ func _on_saved_deck_chosen(index: int) -> void:
 		# is the headline use of this section.
 		_saved_decks_dropdown.select(0)
 		return
-	var deck: DeckDefinition = DeckMgr.get_xl_deck(deck_name) if _xl_mode else DeckMgr.get_deck(deck_name)
+	var deck: DeckDefinition = _saved_decks_dropdown._entries[index].get("deck")
 	if deck == null:
 		_show_status("Could not load '%s'." % deck_name, false)
 		return
@@ -2449,6 +2439,7 @@ func _apply_loaded_deck(deck: DeckDefinition) -> void:
 	if _deck_name_edit != null:
 		_deck_name_edit.text = deck.deck_name
 	_select_deck_in_dropdown(StringName(deck.deck_name))
+	_activate_saved_deck(StringName(deck.deck_name), _xl_mode)
 
 ## Points the saved-decks dropdown at `deck_name`, falling back to index 0 (the "Load saved deck…"
 ## placeholder) when it has no entry. OptionButton.select() does not emit item_selected, so this
@@ -2460,7 +2451,8 @@ func _select_deck_in_dropdown(deck_name: StringName) -> void:
 	# as add-actions, and a standard deck may share a name with an XL one.
 	var index: int = -1
 	for i: int in range(_saved_deck_names.size()):
-		if _saved_deck_kinds[i] == ENTRY_LOAD and _saved_deck_names[i] == deck_name:
+		if _saved_deck_kinds[i] == ENTRY_LOAD and _saved_deck_names[i] == deck_name \
+				and (_saved_decks_dropdown._entries[i + 1]["deck"].card_ids.size() > DECK_SIZE) == _xl_mode:
 			index = i
 			break
 	_saved_decks_dropdown.select((index + 1) if index >= 0 else 0)
@@ -2472,14 +2464,16 @@ func _refresh_saved_decks_dropdown() -> void:
 	_saved_deck_names.clear()
 	_saved_deck_kinds.clear()
 	_saved_decks_dropdown.add_item("Load saved XL deck…" if _xl_mode else "Load saved deck…")
-	var saved: Array[DeckDefinition] = DeckMgr.get_all_xl_decks() if _xl_mode else DeckMgr.get_all_decks()
+	var saved: Array[DeckDefinition] = SavedDeckPickerPopup.available_decks(_xl_mode)
+	if not _xl_mode:
+		saved.append_array(SavedDeckPickerPopup.available_decks(true))
 	for deck: DeckDefinition in saved:
 		var label: String = deck.deck_name
-		var is_active: bool = DeckMgr.is_active_xl_deck(StringName(deck.deck_name)) if _xl_mode \
+		var is_active: bool = DeckMgr.is_active_xl_deck(StringName(deck.deck_name)) if deck.card_ids.size() > DECK_SIZE \
 				else DeckMgr.is_active_deck(StringName(deck.deck_name))
 		if is_active:
 			label += "   ★ Active"
-		_add_dropdown_entry(label, StringName(deck.deck_name), ENTRY_LOAD)
+		_add_dropdown_entry(label, StringName(deck.deck_name), ENTRY_LOAD, deck)
 	if not _xl_mode:
 		return
 	# XL mode's second section: the standard decks, offered as ADDITIONS rather than loads. An XL
@@ -2487,41 +2481,56 @@ func _refresh_saved_decks_dropdown() -> void:
 	# is the shortest path to every XL style — the same deck twice is a PILLARMAX, two different
 	# guilds' decks is a DUO. Adding never replaces the working deck and never clamps to the size
 	# limit; the Save button is what holds the line (see _deck_save_blockers).
-	var standard: Array[DeckDefinition] = DeckMgr.get_all_decks()
+	var standard: Array[DeckDefinition] = SavedDeckPickerPopup.available_decks()
 	if standard.is_empty():
 		return
 	_add_dropdown_entry("── Add a standard deck's cards ──", &"", ENTRY_HEADING)
 	_saved_decks_dropdown.set_item_disabled(_saved_decks_dropdown.item_count - 1, true)
 	for deck: DeckDefinition in standard:
 		_add_dropdown_entry("+  %s  (%d)" % [deck.deck_name, deck.card_ids.size()],
-			StringName(deck.deck_name), ENTRY_ADD)
+			StringName(deck.deck_name), ENTRY_ADD, deck)
 
 ## Appends one dropdown item and its parallel (name, kind) bookkeeping, so an item's index always
 ## maps to the same entry in both arrays.
-func _add_dropdown_entry(label: String, deck_name: StringName, kind: String) -> void:
+func _add_dropdown_entry(label: String, deck_name: StringName, kind: String, deck: DeckDefinition = null) -> void:
 	_saved_decks_dropdown.add_item(label)
+	_style_deck_entry(_saved_decks_dropdown, deck)
 	_saved_deck_names.append(deck_name)
 	_saved_deck_kinds.append(kind)
 
-## Marks the deck currently chosen in the saved-decks dropdown as the active deck.
-func _on_set_active_pressed() -> void:
-	var index: int = _saved_decks_dropdown.selected
-	if index <= 0 or index > _saved_deck_names.size() or _saved_deck_kinds[index - 1] != ENTRY_LOAD:
-		_show_status("Pick a saved deck from the list to make it active.", false)
-		return
-	var deck_name: StringName = _saved_deck_names[index - 1]
-	if _xl_mode:
+## Selecting a saved deck also chooses the deck used for play. Working edits still require Save.
+func _activate_saved_deck(deck_name: StringName, xl: bool) -> void:
+	if xl:
 		DeckMgr.set_active_xl_deck(deck_name)
-		_show_status("'%s' is now your active XL deck." % deck_name, true)
 	else:
 		DeckMgr.set_active_deck(deck_name)
-		_show_status("'%s' is now your active deck." % deck_name, true)
+
+## The developer editor selects shipped resources, so activate a saved copy of that selection.
+func _activate_editor_deck(deck: DeckDefinition) -> void:
+	var snapshot: DeckDefinition = deck.duplicate(true) as DeckDefinition
+	var xl: bool = deck.card_ids.size() > DECK_SIZE
+	var saved: DeckDefinition = DeckMgr.get_xl_deck(StringName(deck.deck_name)) if xl else DeckMgr.get_deck(StringName(deck.deck_name))
+	if saved == null or saved.has_meta("dev_source"):
+		snapshot.set_meta("dev_source", deck.resource_path)
+	if saved != null and saved.profile_card_id in snapshot.card_ids:
+		snapshot.profile_card_id = saved.profile_card_id
+	if xl:
+		DeckMgr.save_xl_deck(snapshot)
+	else:
+		DeckMgr.save_deck(snapshot)
+	_activate_saved_deck(StringName(deck.deck_name), xl)
 
 ## Keeps the dropdown's ★ Active marker in sync when the active deck changes (here or elsewhere),
 ## preserving the current selection. Preserved BY NAME, not by index: the rebuild re-lists every
 ## saved deck, so a deck added or removed meanwhile would shift a remembered index onto a different
-## deck — and the selection is what Set as Active and the loaded-deck name both read from.
+## deck — and the selection identifies the loaded deck.
+func _queue_catalog_refresh() -> void:
+	if not _catalog_refresh_pending:
+		_catalog_refresh_pending = true
+		_on_active_deck_changed.call_deferred(&"")
+
 func _on_active_deck_changed(_deck_name: StringName) -> void:
+	_catalog_refresh_pending = false
 	if _saved_decks_dropdown == null:
 		return
 	var selected_index: int = _saved_decks_dropdown.selected
@@ -2531,6 +2540,7 @@ func _on_active_deck_changed(_deck_name: StringName) -> void:
 		selected_name = _saved_deck_names[selected_index - 1]
 	_refresh_saved_decks_dropdown()
 	_select_deck_in_dropdown(selected_name)
+	_refresh_deck_headers()
 
 ## Shows a transient status message. ok=true renders green, ok=false renders amber.
 func _show_status(message: String, ok: bool) -> void:
@@ -2866,11 +2876,11 @@ func _setup_editor_controls_row() -> void:
 	_editor_controls_row.add_theme_constant_override("separation", 8)
 
 	# Deck picker: choosing an entry loads that shipped deck's .tres into the editor.
-	_deck_picker = ThemedDropdown.make(&"tcg_menu")
-	# Same as the saved-deck dropdown: ThemedDropdown owns its own responsive font size.
+	_deck_picker = DeckPickerButton.new()
+	# Same responsive grid-picker button as the saved-deck selector.
 	_deck_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_deck_picker.item_selected.connect(_on_editor_deck_chosen)
-	_editor_controls_row.add_child(_deck_picker)
+	_deck_picker.clip_text = true
 
 	_editor_deck_name_edit = LineEdit.new()
 	_editor_deck_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2929,28 +2939,17 @@ func _setup_editor_section(parent: VBoxContainer) -> void:
 	var header: HBoxContainer = HBoxContainer.new()
 	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-	var title: Label = Label.new()
-	title.text = "Current Deck"
-	title.add_theme_font_size_override("font_size", UITouch.font_px(16))
-	title.add_theme_color_override("font_color", Color.WHITE)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title)
+	header.add_theme_constant_override("separation", 10)
+	_deck_picker.custom_minimum_size.y = 64
+	_deck_picker.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	header.add_child(_deck_picker)
 
-	_editor_count_label = Label.new()
-	_editor_count_label.text = "(0 cards)"
-	_editor_count_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
-	# keep_color: the editor count is recoloured when the custom-card cap is reached.
-	UITextStandard.attach(_editor_count_label, UITextStandard.Role.CAPTION,
-		{"base_size": 14, "keep_color": true})
-	_editor_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	header.add_child(_editor_count_label)
+	_editor_header = DeckHeader.new()
+	_editor_header.portrait_selected.connect(_on_deck_portrait_selected.bind(true))
+	header.add_child(_editor_header)
 
 	_editor_section.add_child(header)
 
-	var hint: Label = Label.new()
-	hint.text = "Double-click a card to remove it. Right-click to preview."
-	UITextStandard.attach(hint, UITextStandard.Role.CAPTION)
-	_editor_section.add_child(hint)
 
 	# The deck grid: a card browser seeded with just the deck's cards (set before it enters the tree
 	# so it never instantiates the full catalogue). No filter bar — a deck is small.
@@ -3033,18 +3032,7 @@ func _refresh_editor_deck_grid() -> void:
 	if _editor_grid_browser != null:
 		_editor_grid_browser.set_card_source(defs)
 
-	var total: int = _editor_deck_card_ids.size()
-	var missing: int = total - defs.size()
-	var text: String = "(%d cards · %dI %dM)" % [
-		total,
-		_count_class_in(_editor_deck_card_ids, Constants.CardClass.ICON),
-		_count_class_in(_editor_deck_card_ids, Constants.CardClass.MINION)]
-	if missing > 0:
-		text += "  +%d unknown" % missing
-	if _editor_count_label != null:
-		_editor_count_label.text = text
-		_editor_count_label.add_theme_color_override(
-			"font_color", Color("#CCAA33") if missing > 0 else Color(0.7, 0.7, 0.8))
+	_refresh_deck_headers()
 
 	var has_deck: bool = not _editor_deck_path.is_empty()
 	if _editor_clear_button != null:
@@ -3084,7 +3072,8 @@ func _refresh_editor_deck_picker(select_path: String = "") -> void:
 			var deck: DeckDefinition = load(full) as DeckDefinition
 			var dname: String = deck.deck_name if deck != null and not deck.deck_name.is_empty() else fname
 			var generated: bool = _s25_exotic_source_path(full) != ""
-			_deck_picker.add_item("   %s%s" % ["[GENERATED]  " if generated else "", dname])
+			_deck_picker.add_item("%s%s" % ["[GENERATED]  " if generated else "", dname])
+			_style_deck_entry(_deck_picker, deck)
 			_editor_picker_entries.append({"path": full})
 			if full == select_path:
 				select_index = _deck_picker.item_count - 1
@@ -3094,16 +3083,12 @@ func _refresh_editor_deck_picker(select_path: String = "") -> void:
 	else:
 		_deck_picker.select(0)
 
-## Returns the sorted .tres file names in a directory. Exported builds expose resources as ".remap"
+## Returns sorted relative .tres paths recursively, including faction archetype folders. Exported builds expose resources as ".remap"
 ## stubs, so a "<name>.tres.remap" is normalized back to "<name>.tres" and de-duplicated.
 func _list_tres(dir_path: String) -> PackedStringArray:
-	var names: Dictionary = {}
-	for fname: String in DirAccess.get_files_at(dir_path):
-		if fname.ends_with(".tres"):
-			names[fname] = true
-		elif fname.ends_with(".tres.remap"):
-			names[fname.trim_suffix(".remap")] = true
-	var out: PackedStringArray = PackedStringArray(names.keys())
+	var out: PackedStringArray = PackedStringArray()
+	for path: String in ResourceLibrary.list_resource_paths(dir_path, true):
+		out.append(path.trim_prefix(dir_path))
 	out.sort()
 	return out
 
@@ -3127,6 +3112,7 @@ func _load_editor_deck_from_path(path: String, force_disk: bool = false) -> void
 	if deck == null:
 		_show_editor_status("Could not load %s." % path.get_file(), false)
 		return
+	_activate_editor_deck(deck)
 	_editor_deck_path = path
 	_editor_deck_card_ids = deck.card_ids.duplicate()
 	_editor_deck_name_edit.text = deck.deck_name
@@ -3150,17 +3136,13 @@ func _on_editor_save_pressed() -> void:
 	if deck_name.is_empty():
 		_show_editor_status("Enter a deck name before saving.", false)
 		return
-	# Mutate the loaded resource in place so the cached copy the rest of the game reads stays in
-	# sync with what we write to disk — no project reload needed to see the edit take effect.
-	var deck: DeckDefinition = load(_editor_deck_path) as DeckDefinition
-	if deck == null:
-		deck = DeckDefinition.new()
-	deck.deck_name = deck_name
-	deck.card_ids = _editor_deck_card_ids.duplicate()
-	var err: int = ResourceSaver.save(deck, _editor_deck_path)
+	var saved: Dictionary = DeckSaveWorkflow.save_core(_editor_deck_path, deck_name, _editor_deck_card_ids)
+	var err: int = saved.error
 	if err != OK:
 		_show_editor_status("Save failed (error %d). The project files may be read-only." % err, false)
 		return
+	var deck: DeckDefinition = saved.deck
+	_activate_editor_deck(deck)
 	_show_editor_status("Saved '%s' (%d cards) to %s." % [
 		deck_name, deck.card_ids.size(), _editor_deck_path.get_file()], true)
 	# Re-list so a renamed deck shows its new name in the picker, keeping it selected.
@@ -3202,3 +3184,65 @@ func _show_editor_status(message: String, ok: bool) -> void:
 	_editor_status_label.text = message
 	_editor_status_label.add_theme_color_override(
 		"font_color", Color("#66CC66") if ok else Color("#CCAA33"))
+
+
+## Use the same representative creature as the deck profile surfaces.
+func _style_deck_entry(picker: DeckPickerButton, deck: DeckDefinition) -> void:
+	if deck != null:
+		picker.set_item_deck(picker.item_count - 1, deck)
+
+
+## Portrait choices belong to the saved active selection, independent of pending card edits.
+func _portrait_source(editor: bool) -> DeckDefinition:
+	if editor:
+		if _editor_deck_path.is_empty():
+			return null
+		var source: DeckDefinition = load(_editor_deck_path) as DeckDefinition
+		if source == null:
+			return null
+		return DeckMgr.get_xl_deck(StringName(source.deck_name)) if source.card_ids.size() > DECK_SIZE else DeckMgr.get_deck(StringName(source.deck_name))
+	if _saved_decks_dropdown == null:
+		return null
+	var index: int = _saved_decks_dropdown.selected - 1
+	if index < 0 or index >= _saved_deck_names.size() or _saved_deck_kinds[index] != ENTRY_LOAD:
+		return null
+	return DeckMgr.get_xl_deck(_saved_deck_names[index]) if _xl_mode else DeckMgr.get_deck(_saved_deck_names[index])
+
+func _refresh_deck_headers() -> void:
+	if _deck_header != null:
+		_deck_header.refresh(_deck_card_ids, _deck_size_limit(), _portrait_source(false))
+	if _editor_header != null:
+		var source: DeckDefinition = _portrait_source(true)
+		var limit: int = DECK_SIZE * 2 if source != null and source.card_ids.size() > DECK_SIZE else DECK_SIZE
+		_editor_header.refresh(_editor_deck_card_ids, limit, source)
+
+func _on_deck_portrait_selected(card_id: StringName, editor: bool) -> void:
+	var deck: DeckDefinition = _portrait_source(editor)
+	if deck == null:
+		return
+	var xl: bool = deck.card_ids.size() > DECK_SIZE if editor else _xl_mode
+	var working_ids: Array[StringName] = _editor_deck_card_ids if editor else _deck_card_ids
+	var error: Error = DeckMgr.set_deck_profile_card(StringName(deck.deck_name), card_id, xl, working_ids)
+	var message: String = "Deck portrait saved." if error == OK else "Could not save the deck portrait."
+	if editor:
+		_show_editor_status(message, error == OK)
+	else:
+		_show_status(message, error == OK)
+
+func _on_deck_profile_changed(_name: StringName, _xl: bool) -> void:
+	var source: DeckDefinition = _portrait_source(false)
+	var selected_name: StringName = StringName(source.deck_name) if source != null else &""
+	_refresh_saved_decks_dropdown()
+	_select_deck_in_dropdown(selected_name)
+	if _deck_picker != null:
+		_refresh_editor_deck_picker(_editor_deck_path)
+	_refresh_deck_headers()
+
+
+func _on_deck_panel_expanded(expanded: bool) -> void:
+	var columns: int = 8 if expanded else 4
+	var width_scale: float = 2.0 if expanded else 1.0
+	if _deck_grid_browser != null:
+		_deck_grid_browser.set_target_columns(columns, width_scale)
+	if _editor_grid_browser != null:
+		_editor_grid_browser.set_target_columns(columns, width_scale)

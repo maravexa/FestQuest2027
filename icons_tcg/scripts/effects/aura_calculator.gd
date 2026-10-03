@@ -14,6 +14,8 @@
 ##     onward, or two BROADCAST Professors would feed each other without bound.
 class_name AuraCalculator
 
+const AuthoredActions = preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd")
+
 ## Turns a BROADCAST Professor must have held the board before its broadcast aura doubles.
 ## Total SP supplied by `is_player`'s live legacy/mod SP_GAIN carriers. Shipped Recruit
 ## cards no longer use this path; their scoped discounts are captured by TCGMatchManager.
@@ -77,7 +79,7 @@ static func compute_broadcasts(board_state: TCGBoardState, is_player: bool) -> D
 		# INSPIRE — all friendly creatures get the carrying ability's shield value. (INSPIRATION, the spelling one shipped card
 		# still used, is a retired alias mapped to INSPIRE at load.)
 		var inspire: int = _keyword_count(ally, &"INSPIRE") \
-			if ally.has_printed_stance_keyword(&"INSPIRE") else 0
+			if ally.has_printed_stance_keyword(&"INSPIRE") and not AuthoredActions.uses_timed_inspire(ally) else 0
 
 		# NOTE: FERAL_GUARDIAN is deliberately NOT precomputed here. Every aura in this dict is
 		# side-wide — the same total for every receiver bar its own share — but Feral Guardian is
@@ -332,7 +334,7 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 		var ally_name: String = ally.definition.card_name
 		if ally.has_printed_stance_keyword(&"VALOR"):
 			entries.append(_ally_entry("VALOR", "+%d DMG" % _keyword_count(ally, &"VALOR"), ally_name))
-		if ally.has_printed_stance_keyword(&"INSPIRE"):
+		if ally.has_printed_stance_keyword(&"INSPIRE") and not AuthoredActions.uses_timed_inspire(ally):
 			entries.append(_ally_entry("INSPIRE", "+%d SHD" % _keyword_count(ally, &"INSPIRE"), ally_name))
 		if ally.has_printed_stance_keyword(&"FERAL_GUARDIAN") and _are_adjacent(creature, ally, board_state, is_player):
 			entries.append(_ally_entry("FERAL GUARDIAN", "+%d SHD" % _keyword_count(ally, &"FERAL_GUARDIAN"), ally_name))

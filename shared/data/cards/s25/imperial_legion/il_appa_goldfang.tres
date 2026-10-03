@@ -15,13 +15,12 @@ script = ExtResource("2_ability")
 ability_name = "Gold Bite"
 damage_modifier = 4
 element = 9
-elemental_chance = 100
+elemental_chance = 150
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Leather Armor"
-description = "+50% PHYSICAL RESIST"
-keyword = &"RESIST"
+keyword = &"RESIST_MELEE"
 shield_modifier = 3
 keyword_value = 50
 
@@ -30,6 +29,7 @@ script = ExtResource("2_ability")
 ability_name = "Loyal Hound"
 description = "+3 DMG with Beast Tamer Jason"
 keyword = &"COMPANION"
+keyword_value = 3
 
 [resource]
 script = ExtResource("1_carddef")
@@ -40,7 +40,7 @@ card_class = 0
 subclass = "Beast"
 hp = 8
 attack = 2
-keywords = Array[StringName]([&"RESIST", &"COMPANION"])
+keywords = Array[StringName]([&"RESIST_MELEE", &"COMPANION"])
 companion_partner_ids = Array[StringName]([&"il_beast_tamer_jason"])
 attack_ability = SubResource("Resource_i6oaj")
 defense_ability = SubResource("CardAbility_2")

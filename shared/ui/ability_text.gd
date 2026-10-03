@@ -41,6 +41,8 @@ const PHRASES: Dictionary = {
 	&"RESIST_UNDEAD": {"text": "+%s%% UNDEAD RESIST"},
 	&"RESIST_SPELL":  {"text": "+%s%% SPELL RESIST"},
 	&"RESIST_ALL":    {"text": "+%s%% ALL RESIST"},
+	&"LIFESTEAL": {"text": "+%s HP on hit"},
+	&"OVERSHIELD_ON_KILL": {"text": "+%s OverSHD per kill"},
 	&"REGENERATE":   {"text": "Heals %s HP at the start of every turn"},
 	&"OVERHEAL_PER_TURN":            {"text": "+%s HP at the start of every turn"},
 	&"OVERHEAL_PER_UNSPENT_TURN":    {"text": "+%s HP per unspent turn"},
@@ -73,6 +75,15 @@ static func pips(element: Constants.ElementType, count: int) -> String:
 	return "[color=#%s]%s[/color]" % [color.to_html(false), PIP_GLYPH.repeat(count)]
 
 
+## Cumulative chance: full circles for guaranteed applications, a left-filled half for 50%.
+static func proc_pips(element: Constants.ElementType, chance: int, stacks: int = 1) -> String:
+	var color: Color = ColorUtil.readable_on_dark(Constants.ELEMENT_COLORS.get(element, Color.WHITE))
+	var glyphs: String = PIP_GLYPH.repeat(maxi(0, chance / 100) * maxi(1, stacks))
+	if chance % 100 > 0:
+		glyphs += "◐".repeat(maxi(1, stacks))
+	return "[color=#%s]%s[/color]" % [color.to_html(false), glyphs]
+
+
 ## The description to print for `ability`: the authored one when there is one, otherwise the sentence
 ## the keyword can state about itself.
 ##
@@ -87,11 +98,18 @@ static func describe(ability: CardAbility) -> String:
 		return ""
 	var authored: String = ability.description.strip_edges()
 	var text: String = authored if authored != "" else auto_description(ability)
+	if ability.elemental_stack_immunity and "immune" not in text.to_lower():
+		text += "; immune to elemental stacks"
 	return with_pips(text, ability.element)
 
 
 ## The sentence `ability`'s keyword can state about itself, or "" when it has none.
 static func auto_description(ability: CardAbility) -> String:
+	if ability != null and ability.keyword == &"PIP_MELEE":
+		var damage: int = ability.get_keyword_count(0)
+		var element_name: String = Constants.ElementType.keys()[ability.element]
+		var stacks: String = pips(ability.element, maxi(1, ability.stack_count))
+		return "Melee attackers take %d %s DMG and %s" % [damage, element_name, stacks] if damage > 0 else "Melee attackers gain %s" % stacks
 	if ability == null or not PHRASES.has(ability.keyword):
 		return ""
 	var spec: Dictionary = PHRASES[ability.keyword]

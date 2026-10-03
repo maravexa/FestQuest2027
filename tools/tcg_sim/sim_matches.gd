@@ -14,8 +14,7 @@
 ##   --shard=I --shards=K run only every K-th of the pairs to be played, for parallel processes
 ##   --out=PATH           where to write the result JSON
 ##   --tier=N             AI difficulty tier (default 2, matching the Campaign bounty board)
-##   --tier-p1=N --tier-p2=N   per-seat tier override (default: --tier). The asymmetric-skill
-##                        instrument docs/0.5_BALANCE_AUDIT.md §6 R8-4 asked for.
+##   --tier-p1=N --tier-p2=N   per-seat tier override (default: --tier), for asymmetric skill comparisons.
 ##   --features-p1=SPEC --features-p2=SPEC   per-seat AIFeatures (see ai_features.gd):
 ##                        "all" (default), "none", or a comma list e.g. "aoe_combo,mix".
 ##                        A new-vs-old AI A/B is --features-p1=all --features-p2=none — the seat
@@ -30,7 +29,7 @@
 ##                        XL sweeps validate against DeckMode.XL (80 cards, doubled COMMON/ODD
 ##                        copy caps); mixed folders holding cross-guild rainbow decks use rainbow.
 ##   --mirror             only play each deck against itself (the seat-bias validation test)
-##   --selftest           mirror sweep + deck legality + timeout floor; exits non-zero on failure
+##   --selftest           mirror sweep + deck legality + completion check; exits non-zero on failure
 ##   --filter-decks=A,B   only play pairs where at least one side is a listed deck (deck FILE
 ##                        basenames without .tres). Cells keep their full-grid pair_index, so a
 ##                        filtered sweep's cells are bit-identical to the same cells of a full
@@ -44,7 +43,7 @@
 ##   --rules=PATH         TCGMatchRules .tres used by every simulated match (default: core rules)
 ##
 ## Determinism: every pair derives its own RandomNumberGenerator from hash([--seed, pair_index])
-## to pick each match's AI personality modes, then setup_match() seeds the global RNG that drives
+## to pick each match's AI personality modes, then setup_match() seeds the match-owned RNG that drives
 ## shuffles, the coin flip and every in-match roll. Same --seed + same FULL-GRID pair index =>
 ## identical results — independent of --shards and --filter-decks, so any subset of the grid can
 ## be re-run and diffed cell-for-cell against any other run at the same seed.
@@ -264,7 +263,7 @@ func _validate_cli() -> void:
 		if spec.is_empty():
 			continue
 		for feature: String in spec.split(",", false):
-			if feature != "all" and feature != "none" and feature not in ["aoe_combo", "aoe_threat", "mix", "preview_targeting"]:
+			if feature != "all" and feature != "none" and feature not in ["aoe_combo", "aoe_threat", "mix", "preview_targeting", "counterplay"]:
 				_cli_errors.append("unknown AI feature: %s" % feature)
 	for value: String in [_run_id, _manifest_id, _config_id, _task_id, _worker_id, _source_revision, _content_fingerprint]:
 		if "\n" in value or "\r" in value:
@@ -429,6 +428,9 @@ func _run() -> void:
 		var pair_started_ms: int = Time.get_ticks_msec()
 		var pair_result: Dictionary = _run_pair(
 			decks[pair.x], decks[pair.y], Vector2i(pair.x, pair.y), pair.z)
+		if pair_result.has("error"):
+			_fail(String(pair_result["error"]))
+			return
 		pair_result["elapsed_ms"] = Time.get_ticks_msec() - pair_started_ms
 		_current_pair["elapsed_ms"] = pair_result["elapsed_ms"]
 		_current_pair["games_completed"] = _games
@@ -444,16 +446,23 @@ func _run() -> void:
 				deck_turn_telemetry[p2_key] = {}
 			_accumulate_turn_moments(deck_turn_telemetry[p1_key], pair_turns.get("p1", {}))
 			_accumulate_turn_moments(deck_turn_telemetry[p2_key], pair_turns.get("p2", {}))
+			# Retain pair-specific moments for head-to-head scaling without duplicating
+			# large histograms. A distinct key prevents legacy shard/deck readers from
+			# counting these samples a second time in their global aggregates.
+			var pair_moments: Dictionary = {"p1": {}, "p2": {}}
+			_accumulate_turn_moments(pair_moments["p1"], pair_turns.get("p1", {}))
+			_accumulate_turn_moments(pair_moments["p2"], pair_turns.get("p2", {}))
+			pair_result["pair_turn_telemetry"] = pair_moments
 			pair_result.erase("turn_telemetry")
 		rows.append(pair_result)
 		_pairs_completed += 1
 		_emit_progress(false)
 		if _progress:
 			var last: Dictionary = rows[rows.size() - 1]
-			print("  [%d/%d] %s vs %s -> %d-%d (%d timeouts)" % [
+			print("  [%d/%d] %s vs %s -> %d-%d" % [
 				rows.size(), (pairs.size() + _shards - 1 - _shard) / _shards,
 				last["player_deck"], last["opponent_deck"],
-				last["player_wins"], last["opponent_wins"], last["timeouts"]])
+				last["player_wins"], last["opponent_wins"]])
 	_current_pair = {}
 	var elapsed_ms: int = Time.get_ticks_msec() - _started_ms
 
@@ -633,7 +642,6 @@ func _run_pair(
 	var modes: Array = TCGConst.AIPersonalityMode.values()
 	var player_wins: int = 0
 	var opponent_wins: int = 0
-	var timeouts: int = 0
 	var turns_total: int = 0
 	var player_hp_total: int = 0
 	var opponent_hp_total: int = 0
@@ -646,15 +654,16 @@ func _run_pair(
 	for game: int in range(_games):
 		var player_mode: int = modes[rng.randi() % modes.size()]
 		var opponent_mode: int = modes[rng.randi() % modes.size()]
-		# Non-zero: setup_match treats 0 as "leave the global RNG alone".
+		# Non-zero: setup_match treats 0 as a request to randomize the match seed.
 		var match_seed: int = 1 + absi(hash([_base_seed, pair_index, game]))
 		var dump_events: bool = _events_file != null and game < _events_sample
 		var outcome: Dictionary = _play_match(
 			player_deck, opponent_deck, player_mode, opponent_mode, match_seed, dump_events)
 
-		if outcome["timeout"]:
-			timeouts += 1
-		elif outcome["player_won"]:
+		if outcome.has("error"):
+			return {"error": "pair %d, game %d, seed %d: %s" % [
+				pair_index, game, match_seed, outcome["error"]]}
+		if outcome["player_won"]:
 			player_wins += 1
 		else:
 			opponent_wins += 1
@@ -667,7 +676,7 @@ func _run_pair(
 			_accumulate(keyword_fires_total["p1"], outcome["keyword_fires_p1"])
 			_accumulate(keyword_fires_total["p2"], outcome["keyword_fires_p2"])
 			_fold_turn_telemetry(turn_telemetry, outcome["turn_metrics"])
-		if _collect_balance() and not outcome["timeout"]:
+		if _collect_balance():
 			_fold_flow(flow_agg, outcome["flow"], outcome["player_won"])
 		var mode_key: String = "%d_%d" % [player_mode, opponent_mode]
 		if not mode_pairs.has(mode_key):
@@ -679,12 +688,9 @@ func _run_pair(
 			}
 		var mode_result: Dictionary = mode_pairs[mode_key]
 		mode_result["games"] = int(mode_result["games"]) + 1
-		if outcome["timeout"]:
-			mode_result["timeouts"] = int(mode_result["timeouts"]) + 1
-		else:
-			mode_result["decided"] = int(mode_result["decided"]) + 1
-			if outcome["player_won"]:
-				mode_result["player_wins"] = int(mode_result["player_wins"]) + 1
+		mode_result["decided"] = int(mode_result["decided"]) + 1
+		if outcome["player_won"]:
+			mode_result["player_wins"] = int(mode_result["player_wins"]) + 1
 
 		if _match_log_file != null:
 			_match_log_file.store_line(JSON.stringify({
@@ -720,10 +726,8 @@ func _run_pair(
 		"games": _games,
 		"player_wins": player_wins,
 		"opponent_wins": opponent_wins,
-		"timeouts": timeouts,
-		# Win rate over DECIDED games only. Timeouts are excluded rather than scored, because the
-		# engine ends a turn-limit match as "defeat" — an automatic loss for the player seat, which
-		# would otherwise be silently credited to the opponent seat.
+		# Retained for existing artifact readers. Matches have no turn-limit outcome.
+		"timeouts": 0,
 		"player_win_rate": (float(player_wins) / float(decided)) if decided > 0 else 0.0,
 		"mean_turns": float(turns_total) / float(_games),
 		"mean_player_hp": float(player_hp_total) / float(_games),
@@ -876,8 +880,12 @@ func _play_match(
 			record_keyword.call(bool(attacker.controller_is_player), &"RECYCLE", attacker, null, "recycle", int(result.get("targets_hit", []).size())))
 		mm.momentum_chain.connect(func(attacker: Variant, target: Variant, _pos: Dictionary, chain: Array) -> void:
 			record_keyword.call(bool(attacker.controller_is_player), &"MOMENTUM", attacker, target, "chain", chain.size()))
+		mm.overshield_on_kill_triggered.connect(func(creature: Variant, amount: int) -> void:
+			record_keyword.call(bool(creature.controller_is_player), &"OVERSHIELD_ON_KILL", creature, null, "kill", amount))
 		mm.bloodlust_triggered.connect(func(creature: Variant) -> void:
 			record_keyword.call(bool(creature.controller_is_player), &"BLOODLUST", creature, null, "kill", 1))
+		mm.soul_trap_triggered.connect(func(creature: Variant, spawn_points: int) -> void:
+			record_keyword.call(bool(creature.controller_is_player), &"SOUL_TRAP", creature, null, "kill_sp", spawn_points))
 		mm.bonehunter_triggered.connect(func(creature: Variant) -> void:
 			record_keyword.call(bool(creature.controller_is_player), &"OVERSHIELD_ON_DEATH", creature, null, "death", 1))
 		mm.soul_reaper_triggered.connect(func(creature: Variant, healed: int) -> void:
@@ -930,13 +938,17 @@ func _play_match(
 	mm.match_ended.connect(func(r: String) -> void: result[0] = r)
 	mm.start_match()
 
-	# The engine ends a match that passes the rules' max_turns as "defeat"; current_turn is the only way
-	# to tell that apart from a real HP loss.
-	var timeout: bool = mm.current_turn > int(_match_rules.max_turns)
+	# An incomplete or unsupported result is a failed simulation, never an invented opponent win.
+	# External worker deadlines may abort a process, but they do not create match outcomes.
+	if result[0] not in ["victory", "defeat"]:
+		var error: String = "match did not finish with victory or defeat (result=%s, turn=%d)" % [
+			result[0], mm.current_turn]
+		mm.free()
+		return {"error": error}
 	var player_won: bool = result[0] == "victory"
 	var outcome: Dictionary = {
 		"player_won": player_won,
-		"timeout": timeout,
+		"timeout": false,
 		"turns": mm.current_turn,
 		"player_hp": mm.board_state.get_hp(true),
 		"opponent_hp": mm.board_state.get_hp(false),
@@ -1121,8 +1133,7 @@ const COMEBACK_DEFICIT: float = 25.0
 const FLOW_CURVE_BINS: int = 11
 
 ## Per-match flow features, all derived from the per-turn board timeline (TCGMatchStats) plus the
-## per-turn special/kill counters observed above. Timeout matches still produce a dict, but the
-## caller only folds decided ones into the aggregate.
+## per-turn special/kill counters observed above. Only completed matches reach this calculation.
 func _extract_flow(mm: Node, player_won: bool, turn_specials: Dictionary, turn_kills: Dictionary) -> Dictionary:
 	var tl_p: Array = mm.stats.player_board_timeline
 	var tl_o: Array = mm.stats.opponent_board_timeline
@@ -1408,11 +1419,11 @@ func _report_selftest(rows: Array[Dictionary], legality: Array[Dictionary], deck
 	print("  legality: %d decks checked" % legality.size())
 
 	var total_games: int = 0
-	var total_timeouts: int = 0
+	var total_decided: int = 0
 	for row: Dictionary in rows:
 		total_games += int(row["games"])
-		total_timeouts += int(row["timeouts"])
 		var decided: int = int(row["player_wins"]) + int(row["opponent_wins"])
+		total_decided += decided
 		if decided < 30:
 			print("  SKIP mirror %s — only %d decided games" % [row["player_deck"], decided])
 			continue
@@ -1424,13 +1435,11 @@ func _report_selftest(rows: Array[Dictionary], legality: Array[Dictionary], deck
 		print("  %s mirror %-30s %.3f  95%% CI [%.3f, %.3f]  n=%d" % [
 			"PASS" if balanced else "FAIL", row["player_deck"], rate, ci[0], ci[1], decided])
 
-	var timeout_rate: float = float(total_timeouts) / float(maxi(total_games, 1))
-	# Above this the win rates would be describing the turn-limit rule more than the decks.
-	var timeout_ok: bool = timeout_rate <= 0.10
-	if not timeout_ok:
+	var complete: bool = total_decided == total_games
+	if not complete:
 		ok = false
-	print("  %s timeout rate %.3f (%d/%d)" % [
-		"PASS" if timeout_ok else "FAIL", timeout_rate, total_timeouts, total_games])
+	print("  %s completed matches %d/%d" % [
+		"PASS" if complete else "FAIL", total_decided, total_games])
 	print("--- self-test %s ---" % ("PASSED" if ok else "FAILED"))
 	return ok
 

@@ -145,32 +145,25 @@ func get_attack_element() -> Constants.ElementType:
 		return attack_ability.element
 	return Constants.ElementType.PHYSICAL
 
-## The ELEMENT PROC STANDARD resolved for one of THIS card's abilities: the chance (0-100) that a
+## The ELEMENT PROC STANDARD resolved for one of THIS card's abilities: the chance (100% per guaranteed application) that a
 ## hit carrying `ability`'s element also applies that element's stack.
 ##
-## The authored `elemental_chance` is ignored for any ability the standard governs (a status element,
-## not a STUN) and replaced by what this card's class and rarity earn — 50% for a Common Minion,
-## 100% for an Odd-or-better Minion or any Icon. Everything else, gear included, keeps its authored
+## With use_proc_standard enabled, the authored chance is replaced for a status element,
+## excluding STUN, by what this card's class and rarity earn — 50% for a Common Minion,
+## 100% for an Odd-or-better Minion, 150% for an Icon. Everything else, gear included, keeps its authored
 ## number. See Constants for the table and the reasoning.
 ##
 ## Lives here rather than on CardAbility because the answer depends on the CARD, not the ability, and
 ## here it is reachable from a bare definition — so the deck builder, the card browser and the hover
 ## preview all print the number the engine will actually roll. TCGCardInstance.get_active_proc() is
-## the only place it is combined with gear and rolled.
+## where it is combined with gear; EffectElements rolls the final percentage.
 func proc_chance_for(ability: CardAbility) -> int:
 	if ability == null:
 		return 0
-	if not _TCGConst.element_proc_is_standardized(ability.element, ability.keyword):
+	if not ability.use_proc_standard or not _TCGConst.element_proc_is_standardized(ability.element, ability.keyword):
 		return ability.elemental_chance
 	var standard: int = _TCGConst.element_proc_chance_pct(card_class, rarity)
 	return standard if standard >= 0 else ability.elemental_chance
-
-## Chance (0-100) that a landed proc on `ability` applies DOUBLE pips — Icons only, and only for an
-## ability the standard governs. 0 means "never doubles".
-func proc_double_chance_for(ability: CardAbility) -> int:
-	if ability == null or not _TCGConst.element_proc_is_standardized(ability.element, ability.keyword):
-		return 0
-	return _TCGConst.element_proc_double_pct(card_class)
 
 func get_defense_element() -> Constants.ElementType:
 	if defense_ability:

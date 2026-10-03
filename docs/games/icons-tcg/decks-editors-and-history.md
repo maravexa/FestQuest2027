@@ -1,22 +1,49 @@
-# Icons TCG Decks, Editors, and History
+# Decks, editors, and history
 
-## Scope
+Authored deck lists use [`DeckDefinition`](../../../shared/types/deck_definition.gd), which stores card IDs rather than mutable match instances. `CardDatabase` resolves those IDs; [`DeckMgr`](../../../autoloads/06_deck_mgr.gd) owns saved player decks, active choices, name migration, and portrait preferences. Collection ownership belongs to `CardCollectionMgr`, not to the match engine.
 
-This domain covers deck construction, card/deck authoring tools, player profile surfaces, and recorded-match features under `icons_tcg/`.
+## Validation and authoring boundaries
 
-## Contracts
+`DeckDefinition.validate(mode, card_db)` checks size, valid IDs, guild count, rarity copy caps, and Icon uniqueness. `is_legal(min, max)` only checks size. Neither function proves ownership or a prescribed creature/Gear/Special ratio, and `TCGMatchManager.setup_match()` does not enforce full deck validation. Tutorial and test decks deliberately use this flexibility.
 
-- Deck legality, ownership, and persistence flow through the shared collection/deck services; do not create alternate acquisition or save paths.
-- Deck Builder, DeckXL, Deck Editor, and Card Editor are separate UI tools over shared card and deck data.
-- Match history and replay artifacts are structured records; preserve event compatibility when changing match behavior.
-- Player profile screens, art gallery, skins, achievements, and jukebox are presentation consumers of shared data/services.
+| Mode | Size | Guild limit | Copy multiplier |
+| --- | --- | --- | --- |
+| Standard | 40 | 1 | 1 |
+| XL | 80 | 6 | 2 |
+| Rainbow | 40 or 80 | 6 | 1 or 2 by size |
+| Test | 10 | 6 | 1 |
 
-## Read when
+These values come from [`TCGConstants.DECK_RULES`](../../../autoloads/constants/tcg_constants.gd). In [`CoreEnums`](../../../autoloads/constants/core_enums.gd), the base Common/Odd/Rare/Exotic caps are 5/3/1/1 for non-Minions and 10/10/1/1 for Minions. Icons are additionally limited to one copy per Standard component, or two in XL. A shipped archetype's composition is content data, not a universal legality rule.
 
-Changing deck formats, editor persistence, card authoring, replay/event schemas, profile tabs, or gallery/skin behavior.
+[`DeckBuilderController`](../../../icons_tcg/scripts/deck_builder_controller.gd) hosts several workflows with different authority:
 
-## Related knowledge
+- **Deck Builder / DeckXL:** edit the player's lists using the owned collection; persist through `DeckMgr`. Standard and XL lists and active selections are separate.
+- **Shop:** buy/sell through collection and currency services, respecting season and tier visibility. Viewing a resource in an authoring tool does not unlock it.
+- **Deck Editor:** developer tooling over shipped `.tres` lists and the full authored catalogue. Generated S25 lists have a separate protected workflow; follow the editor's rejection message and simulator tooling instead of overwriting generated output.
+- **Card Editor:** [`CardEditorController`](../../../icons_tcg/scripts/card_editor_controller.gd) edits authored fields and custom-card JSON. Save-to-core is gated by build/editor capability; player custom cards/mods use their own persistence path. Public formats belong to the [mod schema](../../modding/mod_json_schema.md).
 
-- [data spine](../../systems/data-spine.md)
-- [AI and networking](ai.md), [networking.md](networking.md)
-- [legacy detailed reference](../../ICONS_AND_MINIONS.md)
+Mini-games can supply an optional named roster library through `ProfileBar.configure_roster`. [`roster_deck_workflow.gd`](../../../icons_tcg/scripts/editor/roster_deck_workflow.gd) then uses the same saved-deck picker and portrait header with that game's limits and persistence. IconsTD uses this for four Icons plus four Specials; its decks and portrait preferences stay separate from TCG Standard/XL decks, including same-named records. Existing flat-roster callers retain their callback-based save flow. See [ADR 0017](../../architecture/decisions/0017-named-mini-game-decks.md).
+
+`DeckMgr` migrates shipped names, handles collisions with numbered suffixes, and preserves active selection. Shared deck picker/header widgets consume its portrait preferences. A portrait choice saves independently of pending composition changes, with distinct Standard/XL preferences; [ADR 0009](../../architecture/decisions/0009-live-deck-portrait-preferences.md) owns that durable contract. Developer-seeded lists retain provenance and can be hidden when developer tools are disabled without deleting the record or awarding unlocks.
+
+[`card_save_workflow.gd`](../../../icons_tcg/scripts/editor/card_save_workflow.gd) prepares detached core resources and persists custom-card packs; malformed existing packs are rejected before replacement. [`deck_save_workflow.gd`](../../../icons_tcg/scripts/editor/deck_save_workflow.gd) owns builder save blockers, deck construction and core-deck persistence. Controllers retain forms, selections and user feedback. These helpers do not replace `DeckDefinition` legality or the profile managers.
+
+## Profile and save scope
+
+[`ProfileMgr`](../../../autoloads/profile_manager.gd) supplies per-profile paths and reloads dependent managers on profile changes. Decks persist as profile `decks.json`; collection, currency, stats, and custom cards have separate owners. Save-slot serialization is not the only persistence mechanism. `DeckMgr._save_to_disk()` writes directly to its destination, so current code should not be described as crash-atomic or transactional across managers. Backup/restore uses [`ProfileArchive`](../../../shared/util/profile_archive.gd); review its inclusion rules before promising a complete backup.
+
+Season gating narrows what menus expose at read boundaries; it must not delete owned IDs or rewrite saved decks simply because a narrower build/profile cannot display all content. Unknown IDs remain a validation concern, not permission to silently substitute cards.
+
+`IconsSaveManager` owns current jukebox preferences and delegates old save-slot history/sandbox fields to [`legacy_plugin_state.gd`](../../../icons_tcg/scripts/persistence/legacy_plugin_state.gd). Compatibility methods and payload keys remain loadable, but they do not record into or restore the active profile's `MatchHistoryMgr` history.
+
+## Match history and replay
+
+[`MatchReplayRecorder`](../../../icons_tcg/scripts/match/match_replay_recorder.gd) records spectator-perspective snapshots, rendered log lines, and structured combat events. Its version-1 record is `{header, log, events, snapshots}`; the header includes build/version/result and timing. Replay IDs come from a private map rather than mutating LAN IDs. Playback renders snapshots and is not engine resimulation or a resumable match save.
+
+[`MatchHistoryMgr`](../../../autoloads/match_history_manager.gd) stores an index in `match_history.json` and gzip replay blobs in `match_history/`. It retains at most **40** records, deleting the oldest overflow records and their blobs. The profile UI currently displays the newest five; that display limit is separate from retention. Missing/undecodable replay blobs can leave an entry without playable replay data.
+
+`CardBattleController._save_match_history()` skips viewer mode, tutorials without a recorder, and matches touched by sandbox. History is excluded from save-slot rollback and from `.iconsprofile` export, including both index and replay directory. Cross-version replay fidelity depends on snapshot consumers and available card definitions/assets; a stored build label is not a compatibility guarantee.
+
+Card display snapshots use [`card_view_codec.gd`](../../../icons_tcg/scripts/presentation/card_view_codec.gd) through `TCGCardInstance.to_net_view/from_net_view`. Decoding uses host-computed values without applying equipment bonuses again, defaults omitted additive fields, and rejects unknown base card IDs. Snapshot builders still own seat perspective and hidden-hand filtering.
+
+The deck migration/selection/portrait and replay probes linked from [verification](verification.md) cover specific workflows. Complete save recovery, custom-mod round trips, and old-release replay compatibility require separate fixtures.

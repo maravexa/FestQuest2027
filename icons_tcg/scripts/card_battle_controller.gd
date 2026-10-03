@@ -137,19 +137,12 @@ var campaign_tier: int = Constants.Rarity.COMMON
 ## The bounty's SEASON, forwarded to the post-game slot machine so its payout is scoped to it
 ## (an S25 bounty pays S25 cards). -1 outside Campaign mode, which leaves the payout unscoped.
 var campaign_season: int = -1
-## Tournament gauntlet context, set per-match by the launcher (TCGMainController). When
-## tournament_active is true this match is one leg of a five-match gauntlet: rewards (doubloons
-## + the post-game slot machine) are withheld until the final match is won, and a non-final win
-## offers "Proceed to Next Match" instead of closing back to the bounty board.
+## Tournament context comes from the launcher and its settled bracket, not a fixed match count.
+## Only a championship win enables tournament card rewards.
 var tournament_active: bool = false
-var tournament_match_number: int = 0  # 1-based index of this match within the gauntlet
-var tournament_total: int = 0          # total matches in the gauntlet (e.g. 5)
 
-## Optional override for the post-game tournament context. A linear gauntlet derives is_final
-## from match_number/total, but a double-elimination run only knows whether the player is
-## finished (champion or eliminated) AFTER the reward provider has folded this match's result
-## into the bracket. When set, this is called as provider.call(result) -> Dictionary AFTER the
-## reward provider and supplies the full tournament_info dict (active/won/is_final/champion/…).
+## Required for an active tournament. Called AFTER the reward provider folds this result into
+## the bracket; returns active/won/is_final/champion/status_text and match metadata.
 var tournament_info_provider: Callable = Callable()
 
 ## TUTORIAL: the TutorialLevels.LEVELS entry this match is teaching, or {} (every normal match).
@@ -202,6 +195,8 @@ var _replay_recorder: MatchReplayRecorder = null
 ## Guards _save_match_history so a match lands in history exactly once (match_ended followed by the
 ## post-game exit, or a forfeit re-confirmed, must not write twice).
 var _history_saved: bool = false
+## Local Leave settles economy in the menu exit handler, after the engine records HP-zero defeat.
+var _leaving_via_concession: bool = false
 ## Latched true the first time the in-match Sandbox dev tool is engaged this match. A
 ## sandbox-touched match is a lab bench, not a result — excluded from match history exactly as
 ## TCGMainController excludes it from rewards/stats.
@@ -319,11 +314,12 @@ func _ready() -> void:
 	_graveyard_menus = GraveyardMenusController.new(self)
 	_info_popups = BattleInfoPopups.new(self)
 	_hover = BattleHoverPreview.new(self)
-	_results = BattleResultsPresenter.new(self)
 	_audio = BattleAudioPresenter.new(self)
 	_viewer = BattleViewerController.new(self)
 	_nav = BattleKeyboardNav.new(self)
 	_build_layout()
+	_results = BattleResultsPresenter.new(_game_board, _combat_log, _attack_arrows_overlay,
+		_floating_combat_text, _cref, _refresh_all, animation_delay)
 	_graveyard_menus.setup_conjure_menu()
 
 ## Hands music back to the menu loop when the battle screen goes away, whichever way it went —
@@ -579,6 +575,7 @@ func setup_match(
 	# History (Player Profile → Stats). A tutorial lesson is a teaching script, not a match —
 	# skipped here exactly as it sits outside the reward economy.
 	_history_saved = false
+	_leaving_via_concession = false
 	_sandbox_engaged = false
 	if tutorial_level.is_empty():
 		_replay_recorder = MatchReplayRecorder.new()
@@ -930,6 +927,8 @@ func _connect_signals() -> void:
 	match_manager.creature_status_cleared.connect(_results.on_creature_status_cleared)
 	match_manager.turn_time_expired.connect(_results.on_turn_time_expired)
 	match_manager.bloodlust_triggered.connect(_results.on_bloodlust_triggered)
+	match_manager.soul_trap_triggered.connect(_results.on_soul_trap_triggered)
+	match_manager.overshield_on_kill_triggered.connect(_results.on_overshield_on_kill_triggered)
 	match_manager.bonehunter_triggered.connect(_results.on_bonehunter_triggered)
 	match_manager.soul_reaper_triggered.connect(_results.on_soul_reaper_triggered)
 	match_manager.gear_looted.connect(_results.on_gear_looted)
@@ -1522,6 +1521,8 @@ func _on_coin_flip_resolved(player_goes_first: bool) -> void:
 		_combat_log.add_event("Coin flip: opponent wins the toss and goes first!", "normal", "match")
 
 func _on_match_ended(result: String) -> void:
+	if _leaving_via_concession:
+		return  # The confirmed-leave path saves history and settles its existing forfeit policy once.
 	interaction_state = InteractionState.WAITING
 	selected_attacker = null
 	# The post-game screen owns the input from here; a selector left pulsing over a dead board would
@@ -1558,35 +1559,22 @@ func _on_match_ended(result: String) -> void:
 		if stats != null:
 			stats.end_batch()
 
-	# Tournament context for the post-game screen: the progress line and the "Next Match" button
-	# key off this. is_final marks the point where the player can no longer continue (the last
-	# leg of a linear gauntlet, or — for a double-elimination run — the match that crowned or
-	# eliminated them). A double-elim host supplies tournament_info_provider, which is consulted
-	# AFTER the reward provider so the bracket already reflects this match's result.
-	var is_final: bool = tournament_active and tournament_match_number >= tournament_total
+	# Only the settled bracket knows whether this result crowned or eliminated the player.
+	# Missing context must not accidentally authorize championship rewards.
 	var tournament_info: Dictionary = {}
 	if tournament_active:
+		tournament_info = {"active": true, "is_final": false, "champion": false}
 		if tournament_info_provider.is_valid():
 			tournament_info = tournament_info_provider.call(result)
-			is_final = tournament_info.get("is_final", is_final)
-		else:
-			tournament_info = {
-				"active": true,
-				"match_number": tournament_match_number,
-				"total": tournament_total,
-				"won": result == "victory",
-				"is_final": is_final,
-			}
 
 	# Card rewards (the slot machine) follow the same all-or-nothing rule as doubloons: only the
-	# final Tournament win opens the reels. A mid-gauntlet win (or any loss) shows no rewards, so
+	# championship win opens the reels. An intermediate win (or any loss) shows no rewards, so
 	# the opponent's cards are withheld and the slot machine stays closed.
-	# A Tutorial lesson never spins the reels. It sits outside the economy entirely (its whole
-	# payout is the flat completion purse in TCGMainController._award_match_doubloons), and the
-	# trainer decks are teaching scripts — handing the player a random card off one would be a
-	# reward for reading a tooltip.
+	# A tutorial lesson never spins the reels or grants cards from its trainer deck. Its reward
+	# is the flat doubloon purse on a win in TCGMainController._award_match_doubloons.
 	var show_rewards: bool = tutorial_level.is_empty() \
-		and ((not tournament_active) or (result == "victory" and is_final))
+		and ((not tournament_active) or (result == "victory" \
+			and bool(tournament_info.get("champion", false))))
 	var reward_cards: Array = _collect_opponent_cards() if show_rewards else []
 
 	# Show post-game results. On a Campaign win the slot machine draws its reward
@@ -1852,25 +1840,9 @@ func _on_all_attacks_resolved() -> void:
 	# availability query used after a hand action and by the LAN viewer.
 	_end_turn_or_return_to_idle()
 
-## Logs keyword events from the attack result dictionary.
-func _log_keyword_events(result: Dictionary) -> void:
-	var events: Array = result.get("keyword_events", [])
-	for event: Dictionary in events:
-		_combat_log.add_event(event.get("text", ""), "keywords", "keyword")
-
 # ---------------------------------------------------------------------------
 # Floating text helpers
 # ---------------------------------------------------------------------------
-
-## Light-gray color used for the "DODGE" floating text. The FloatingCombatText
-## overlay automatically gives light colors a black outline.
-const DODGE_TEXT_COLOR: Color = Color("#CCCCCC")
-
-## Floats a light-gray "DODGE" indicator at a creature's position whenever it
-## evades an attack instead of taking damage.
-func _spawn_dodge_text(global_pos: Vector2) -> void:
-	if _floating_combat_text != null and global_pos != Vector2.ZERO:
-		_floating_combat_text.spawn_text(global_pos, "DODGE", DODGE_TEXT_COLOR, 1.0)
 
 ## Pure-black color for the "STEAL" floating text. The FloatingCombatText overlay gives
 ## dark colors a white outline automatically, yielding black text with a white border.
@@ -2407,7 +2379,8 @@ func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_playe
 	# can heal the caster without losing the safe deselect path.
 	if creature == selected_attacker:
 		if creature != null and creature.can_attack() \
-				and creature.get_active_element() == Constants.ElementType.HEAL:
+				and creature.get_active_element() == Constants.ElementType.HEAL \
+				and creature in preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").friendly_heal_targets(creature, match_manager.board_state):
 			_confirm_self_heal(creature)
 			return
 		_cancel_current_selection()
@@ -2436,7 +2409,7 @@ func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_playe
 	# HEAL element: friendly creature is a valid target — check BEFORE the "switch attacker"
 	# branch so that clicking an ally who can_attack() heals them rather than selecting them.
 	if is_player and creature != null and creature.is_alive():
-		if selected_attacker.get_active_element() == Constants.ElementType.HEAL:
+		if selected_attacker.get_active_element() == Constants.ElementType.HEAL and creature in preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").friendly_heal_targets(selected_attacker, match_manager.board_state):
 			_execute_player_attack(creature)
 			return
 
@@ -2820,7 +2793,7 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 
 	# HEAL element: also highlight friendly creatures as valid targets
 	if atk_element == Constants.ElementType.HEAL:
-		for ally: TCGCardInstance in match_manager.board_state.get_all_creatures(true):
+		for ally: TCGCardInstance in preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").friendly_heal_targets(attacker, match_manager.board_state):
 			if ally == attacker or not ally.is_alive():
 				continue
 			if ally.is_undead():
@@ -3263,30 +3236,6 @@ func _check_arrow_preview_transition() -> void:
 	# ON/OFF toggles; a fresh entry starts from the defaults.
 	_enter_arrow_preview(remaining_attackers, _arrow_preview_suspended)
 
-func _research_stat_label(stat: String) -> String:
-	match stat:
-		"attack":
-			return "DMG"
-		"defense":
-			return "SHD"
-		"speed":
-			return "SPD"
-		"hp":
-			return "HP"
-	return stat.to_upper()
-
-## Canonical stat colour for a AMPLIFY grant's internal stat key (floating "+N" token tint).
-func _research_stat_color(stat: String) -> Color:
-	match stat:
-		"attack":
-			return Constants.STAT_COLORS.get("dmg", Color.WHITE)
-		"defense":
-			return Constants.STAT_COLORS.get("shd", Color.WHITE)
-		"speed":
-			return Constants.STAT_COLORS.get("spd", Color.WHITE)
-		"hp":
-			return Constants.STAT_COLORS.get("hp", Color.WHITE)
-	return Color.WHITE
 
 ## Resolves selected attacks sequentially, pausing between each hit for the player's chosen
 ## animation speed (Instant runs the whole volley in one frame).
@@ -3705,16 +3654,33 @@ func _show_quit_confirmation() -> void:
 		_quit_confirm.setup("Quit Match", msg, "Quit", "Keep Playing")
 		# Stay interactive even if a parent layer pauses the scene tree.
 		_quit_confirm.process_mode = Node.PROCESS_MODE_ALWAYS
-		# "forfeit" (not "exit") so the host can score abandoning an in-progress match as a
-		# loss — distinct from exiting the post-game screen of an already-resolved match.
-		# The forfeit is a real result — chess logs record resignations — so it lands in match
-		# history too, saved before the emit tears the battle down.
-		_quit_confirm.confirmed.connect(func() -> void:
-			_save_match_history("forfeit")
-			match_finished.emit("forfeit", "back")
-		)
+		_quit_confirm.confirmed.connect(_confirm_match_forfeit)
 		add_child(_quit_confirm)
 	_quit_confirm.popup()
+
+## Finish the authoritative match before leaving. The engine signal still reaches
+## replay/network observers; the menu owns the established forfeit economy and run-abandon policy.
+func _confirm_match_forfeit() -> void:
+	if _leaving_via_concession:
+		return
+	if match_manager == null or match_manager.match_state != TCGMatchManager.MatchState.IN_PROGRESS:
+		match_finished.emit("exit", "back")
+		return
+	_leaving_via_concession = true
+	match_manager.concede(true, "forfeit")
+	if match_manager.match_state == TCGMatchManager.MatchState.VICTORY:
+		# An earlier lethal effect keeps its winner even if Leave arrives before its end check.
+		_leaving_via_concession = false
+		_on_match_ended("victory")
+		_save_match_history("victory")
+		match_finished.emit("exit", "back")
+		return
+	if match_manager.match_state != TCGMatchManager.MatchState.DEFEAT:
+		_leaving_via_concession = false
+		return
+	_save_match_history("forfeit")
+	match_finished.emit("forfeit", "back")
+
 
 ## Shows the shared pause overlay (Resume / Theme / Quit) for the Icons TCG play context.
 ## Quit routes to the normal exit flow so the campaign defeat warning still appears.
@@ -3852,6 +3818,8 @@ func _build_history_header(result: String) -> Dictionary:
 		"opponent_guild": int(_opponent_guild),
 		"player_deck": deck_def_for(true).deck_name if deck_def_for(true) != null else "",
 		"opponent_deck": deck_def_for(false).deck_name if deck_def_for(false) != null else "",
+		"player_deck_pic": str(deck_def_for(true).get_profile_card_id(CardDatabase)) if deck_def_for(true) != null else "",
+		"opponent_deck_pic": str(deck_def_for(false).get_profile_card_id(CardDatabase)) if deck_def_for(false) != null else "",
 		"board_theme": _board_theme,
 		"turns": match_manager.current_turn if match_manager != null else 0,
 		"campaign_tier": campaign_tier if is_campaign_mode else -1,
@@ -3861,9 +3829,10 @@ func _build_history_header(result: String) -> Dictionary:
 	if match_manager != null and match_manager.board_state != null:
 		header["player_hp"] = match_manager.board_state.player_hp
 		header["opponent_hp"] = match_manager.board_state.opponent_hp
-	if tournament_active:
-		header["tournament_match"] = tournament_match_number
-		header["tournament_total"] = tournament_total
+	if tournament_active and tournament_info_provider.is_valid():
+		var info: Dictionary = tournament_info_provider.call(result)
+		header["tournament_match"] = int(info.get("match_number", 0))
+		header["tournament_entrants"] = int(info.get("entrants", 0))
 	return header
 
 func _history_mode() -> String:

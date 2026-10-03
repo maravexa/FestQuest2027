@@ -18,6 +18,8 @@
 class_name LanDiscovery
 extends Node
 
+const BuildIdentity = preload("res://icons_tcg/scripts/net/build_identity.gd")
+
 ## Emitted (listen mode) whenever the known-server set changes — a new beacon, an updated
 ## beacon, or a stale entry pruned. Carries an Array of server Dictionaries, each:
 ##   { "address": String, "name": String, "port": int, "players": int,
@@ -106,12 +108,15 @@ func update_advertising(info: Dictionary) -> void:
 func _build_beacon(info: Dictionary) -> String:
 	var payload: Dictionary = {
 		"tag": PROTOCOL_TAG,
+		"build_version": Constants.BUILD_VERSION,
+		"build_info": true,
 		"name": String(info.get("name", "LAN Game")),
 		"port": int(info.get("port", 0)),
 		"players": int(info.get("players", 1)),
 		"max_players": int(info.get("max_players", 2)),
 		"in_progress": bool(info.get("in_progress", false)),
 	}
+	payload.merge(BuildIdentity.local_info())
 	return JSON.stringify(payload)
 
 # ---------------------------------------------------------------------------
@@ -208,6 +213,8 @@ func _ingest_beacon(bytes: PackedByteArray, from_ip: String) -> bool:
 		return false
 	var entry: Dictionary = {
 		"address": from_ip,
+		"build_version": str(data.get("build_version", "")),
+		"build_info": bool(data.get("build_info", false)),
 		"name": String(data.get("name", "LAN Game")),
 		"port": int(data.get("port", 0)),
 		"players": int(data.get("players", 1)),
@@ -215,6 +222,7 @@ func _ingest_beacon(bytes: PackedByteArray, from_ip: String) -> bool:
 		"in_progress": bool(data.get("in_progress", false)),
 		"_last_seen": float(Time.get_ticks_msec()),
 	}
+	entry.merge(BuildIdentity.normalize(data))
 	var prev: Variant = _servers.get(from_ip)
 	_servers[from_ip] = entry
 	# A brand-new server, or any descriptive field change, is a visible update.
@@ -234,7 +242,7 @@ func _prune_stale() -> bool:
 
 ## Compares two beacon entries ignoring the timestamp.
 func _same_info(a: Dictionary, b: Dictionary) -> bool:
-	for key: String in ["address", "name", "port", "players", "max_players", "in_progress"]:
+	for key: String in ["address", "name", "port", "players", "max_players", "in_progress", "build_version", "build_info", "build_os", "build_arch"]:
 		if a.get(key) != b.get(key):
 			return false
 	return true

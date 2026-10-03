@@ -331,7 +331,7 @@ func _build_sockets_panel() -> VBoxContainer:
 	var lbl := Label.new()
 	lbl.text = "Socket"
 	col.add_child(lbl)
-	_socket_picker = OptionButton.new()
+	_socket_picker = ThemedDropdown.make()
 	_socket_picker.item_selected.connect(_on_socket_picked)
 	col.add_child(_socket_picker)
 
@@ -419,7 +419,7 @@ func _build_socket_row(socket_id: String) -> void:
 	lbl.add_theme_font_size_override("font_size", 13)
 	row.add_child(lbl)
 
-	var opt := OptionButton.new()
+	var opt := ThemedDropdown.make()
 	var ids: Array[String] = []
 	# Rigging is optional decoration — every socket can be left empty.
 	opt.add_item("None")

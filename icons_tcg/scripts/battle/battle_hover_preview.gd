@@ -156,7 +156,7 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 	var valid_targets: Array[TCGCardInstance] = _bc.match_manager.board_state.get_valid_targets(attacker, true)
 	var is_valid: bool = target in valid_targets
 	if not is_valid and atk_element == Constants.ElementType.HEAL \
-			and target.controller_is_player == attacker.controller_is_player:
+			and target in preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").friendly_heal_targets(attacker, _bc.match_manager.board_state):
 		# HEAL attackers may target friendly creatures, including themselves (mirrors the click handler).
 		is_valid = true
 	# AMPLIFY (Tutelage) attackers may "attack" a friendly Icon to empower it — preview the buff
@@ -174,6 +174,18 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 	if attacker_pos == Vector2.ZERO or target_pos == Vector2.ZERO:
 		return
 
+	if preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").has_adjacent_heal(attacker):
+		var area_arrows: Array[Dictionary] = []
+		var area_hits: Array[Dictionary] = []
+		for recipient: TCGCardInstance in preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").adjacent_heal_targets(attacker, _bc.match_manager.board_state):
+			var outcome: AttackPreview = _bc.match_manager.preview_attack(attacker, recipient)
+			var position: Vector2 = _bc._game_board.get_card_global_center(recipient)
+			area_arrows.append({"from_global": attacker_pos, "to_global": position,
+				"damage": outcome.damage, "element": Constants.ElementType.HEAL})
+			area_hits.append({"creature": recipient, "pos": position, "amount": outcome.damage,
+				"is_heal": outcome.is_heal, "element": Constants.ElementType.HEAL})
+		_apply_hover_preview(area_arrows, area_hits)
+		return
 	var preview: AttackPreview = _bc.match_manager.preview_attack(attacker, target)
 	var element: Constants.ElementType = preview.element
 	# Damage type drives the tracer silhouette (melee bar / dart run / spell wave), matching the
@@ -193,10 +205,9 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 			"damage": preview.dealt, "element": Constants.ElementType.HEAL,
 		})
 		hits.append({"creature": target, "pos": target_pos, "amount": preview.dealt, "is_heal": true})
-		# Heal-into-a-foe warning. A HEAL-element attacker (typically one holding a heal staff, which
-		# overrides its attack element) deals ZERO damage to a living enemy and hands it the HP
-		# instead. Nothing else on screen says so — the tracer is the same friendly green as a heal on
-		# an ally — so an amber caption goes above the square. See docs/S25_EXOTIC_BALANCE_AUDIT.md §2 (lever 1).
+
+		# Warn when a HEAL-element attack restores an enemy's HP instead of dealing damage.
+
 		_apply_hover_preview(arrows, hits, HEAL_ENEMY_WARNING if preview.heals_enemy else "", target_pos)
 		return
 
@@ -266,24 +277,25 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 	# beside the outgoing tracer rather than directly over it, matching the resolved parry animation.
 	var return_direction: Vector2 = (attacker_pos - target_pos).normalized()
 	var return_perpendicular: Vector2 = Vector2(-return_direction.y, return_direction.x)
-	if preview.return_damage > 0:
+	for component_index: int in range(preview.return_components.size()):
+		var component: Dictionary = preview.return_components[component_index]
 		arrows.append({
 			"from_global": target_pos, "to_global": attacker_pos,
-			"damage": preview.return_damage, "element": preview.return_element,
-			"attack_type": preview.return_attack_type,
-			"offset": return_perpendicular * 20.0,
+			"damage": component["damage"], "element": component["element"],
+			"attack_type": component["attack_type"],
+			"offset": return_perpendicular * (20.0 + 16.0 * component_index),
 		})
 		hits.append({
-			"creature": attacker, "pos": attacker_pos, "amount": preview.return_damage,
-			"is_heal": false, "element": preview.return_element,
-			"chance": preview.return_damage_chance,
+			"creature": attacker, "pos": attacker_pos, "amount": component["damage"],
+			"is_heal": false, "element": component["element"], "chance": component["chance"],
+			"label_offset": Vector2(0.0, -24.0 * component_index),
 		})
-	if preview.return_pip_count > 0 and preview.return_pip_element >= 0:
+	if preview.return_pip_count > 0 and preview.return_pip_element >= 0 and preview.return_pip_chance > 0:
 		arrows.append({
 			"from_global": target_pos, "to_global": attacker_pos,
 			"damage": 0, "element": preview.return_pip_element,
-			"attack_type": preview.return_attack_type,
-			"offset": return_perpendicular * (36.0 if preview.return_damage > 0 else 20.0),
+			"attack_type": preview.return_pip_attack_type,
+			"offset": return_perpendicular * (20.0 + 16.0 * preview.return_components.size()),
 		})
 
 	_apply_hover_preview(arrows, hits)
@@ -324,7 +336,7 @@ func _apply_hover_preview(arrows: Array[Dictionary], hits: Array[Dictionary], wa
 				var damage_text: String = "-%d" % amount
 				if chance > 0 and chance < 100:
 					damage_text += " (%d%%)" % chance
-				number_entries.append({"global_pos": hit["pos"], "text": damage_text,
+				number_entries.append({"global_pos": hit["pos"] + hit.get("label_offset", Vector2.ZERO), "text": damage_text,
 					"color": CombatTextPalette.floating_text_color(hit_element)})
 	if warning != "":
 		number_entries.append({
@@ -432,7 +444,7 @@ func _base_attack_highlight_map(attacker: TCGCardInstance) -> Dictionary:
 			map[target] = "valid_target"
 	# HEAL element also paints friendly creatures (green for the living, red for undead).
 	if atk_element == Constants.ElementType.HEAL:
-		for ally: TCGCardInstance in _bc.match_manager.board_state.get_all_creatures(true):
+		for ally: TCGCardInstance in preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").friendly_heal_targets(attacker, _bc.match_manager.board_state):
 			if ally == attacker or not ally.is_alive():
 				continue
 			map[ally] = "valid_target" if ally.is_undead() else "heal_living"

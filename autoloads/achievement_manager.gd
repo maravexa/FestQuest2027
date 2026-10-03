@@ -84,6 +84,13 @@ const ROSTER: Array[Dictionary] = [
 	# --- Other mini-games. Tagged with a "game" id so the Achievements tab can filter by mini-game and
 	# badge each row. Roster entries WITHOUT a "game" field default to GAME_ICONS_TCG (see game_for). ---
 	{"id": &"td_campaign_win", "title": "Tower Defender", "description": "Win a campaign match in Icons TD", "game": &"icons_td"},
+	{"id": &"td_campaign_complete", "title": "Campaign Defender", "description": "Clear all four finite Icons TD Campaign maps", "game": &"icons_td"},
+	{"id": &"td_three_star_clear", "title": "Unbroken Defense", "description": "Earn three stars in an Icons TD Campaign match", "game": &"icons_td"},
+	{"id": &"td_campaign_three_stars", "title": "Complete Defense", "description": "Earn three stars on all four finite Icons TD Campaign maps", "game": &"icons_td"},
+	{"id": &"td_veteran_tower", "title": "Veteran Tower", "description": "Win an Icons TD Campaign match after a tower reaches level four", "game": &"icons_td"},
+	{"id": &"td_icon_breaker", "title": "Icon Breaker", "description": "Defeat 100 Icon creeps in Icons TD Campaign attempts", "game": &"icons_td"},
+	{"id": &"td_prepared_caster", "title": "Prepared Caster", "description": "Win an Icons TD Campaign match after casting four different Specials", "game": &"icons_td"},
+	{"id": &"td_concentrated_fire", "title": "Concentrated Fire", "description": "Defeat five creeps with one Special cast in an Icons TD Campaign attempt", "game": &"icons_td"},
 	{"id": &"empire_campaign_win", "title": "Conqueror", "description": "Win a campaign match in Empire Icon", "game": &"empire_icon"},
 	{"id": &"arena_campaign_win", "title": "First Frag", "description": "Win a campaign match in Icon Arena", "game": &"icon_arena"},
 	{"id": &"brawl_campaign_win", "title": "Last One Standing", "description": "Win a campaign match in Icon Brawl", "game": &"icon_brawl"},
@@ -474,8 +481,21 @@ func _is_condition_met(id: StringName) -> bool:
 		&"faction_beat_shadow_legion":
 			return _faction_wins(Constants.GuildFaction.SHADOW_LEGION) >= FACTION_BEAT_WINS
 		&"td_campaign_win":
-			# A cleared IconsTD level is a won campaign match.
 			return _td_save().get_cleared_count() >= 1
+		&"td_campaign_complete":
+			return _td_save().has_campaign_completion()
+		&"td_three_star_clear":
+			return _td_save().get_best_stars() >= 3
+		&"td_campaign_three_stars":
+			return _td_save().has_campaign_completion(3)
+		&"td_veteran_tower":
+			return _td_save().get_stat("best_winning_tower_level") >= 4
+		&"td_icon_breaker":
+			return _td_save().get_stat("boss_kills") >= 100
+		&"td_prepared_caster":
+			return _td_save().get_stat("best_winning_distinct_specials") >= 4
+		&"td_concentrated_fire":
+			return _td_save().get_stat("max_special_kills") >= 5
 		&"empire_campaign_win":
 			return _empire_save().get_wins() >= 1
 		&"arena_campaign_win":

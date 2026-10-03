@@ -33,6 +33,9 @@ func _ready() -> void:
 	_render.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_render)
 	var vp: SubViewport = _render.world_root()
+	var world := Node3D.new()
+	world.name = "CharacterWorld"
+	vp.add_child(world)
 
 	# Camera + light inside the render viewport.
 	var cam := Camera3D.new()
@@ -50,7 +53,7 @@ func _ready() -> void:
 	if def == null:
 		push_warning("character_phase0_demo: could not load '%s'." % DEF_PATH)
 		return
-	_model = _assembler.assemble(def, vp)
+	_model = _assembler.assemble(def, world)
 
 	# 4. Keep the existing cosmetics_changed → re-apply propagation intact: re-render on a live edit.
 	if Engine.has_singleton("PlayerCharacter") or _has_autoload("PlayerCharacter"):

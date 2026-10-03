@@ -5,7 +5,9 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "Stun 1 enemy for 2 turns"
+description = "Deal 1 Physical damage to 1 enemy and stun it for 2 turns"
+damage_modifier = 1
+element = 5
 
 [resource]
 script = ExtResource("1_carddef")

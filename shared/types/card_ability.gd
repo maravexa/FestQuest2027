@@ -26,7 +26,10 @@ extends Resource
 @export_group("Type")
 @export var attack_type: Constants.AttackType = Constants.AttackType.MELEE
 @export var element: Constants.ElementType = Constants.ElementType.PHYSICAL
-@export var elemental_chance: int = 0  ## Percentage chance to proc elemental effect (0-100)
+@export var elemental_chance: int = 0  ## Each 100% guarantees a proc; the remainder rolls one extra.
+@export var use_proc_standard: bool = true  ## Disable to use authored elemental_chance on creatures.
+@export var elemental_chance_bonus: int = 0  ## Gear adds chance; elemental surge specials grant matching-element chance this turn.
+@export var elemental_stack_immunity: bool = false  ## Blocks new elemental stacks, not direct damage.
 @export var stack_count: int = 1  ## Number of element stacks applied when the proc lands (default 1)
 ## Elements this ability resists, used to NARROW a resist keyword's default element set. Today only
 ## ANTIDOTE reads it: left empty the keyword resists its default trio (Constants.ANTIDOTE_ELEMENTS —

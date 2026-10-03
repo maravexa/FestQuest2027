@@ -81,7 +81,7 @@ func _build() -> Control:
 
 	var help := Label.new()
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	help.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
+	UITextStandard.attach(help, UITextStandard.Role.CAPTION, {"context": &"td_menu"})
 	help.text = "Left-click applies · right-click erases. Path = the lane creeps walk; everything else is a buildable tower square."
 	box.add_child(help)
 
@@ -100,7 +100,7 @@ func _build() -> Control:
 	_tex_label = Label.new()
 	_tex_label.text = "(none)"
 	_tex_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tex_label.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
+	UITextStandard.attach(_tex_label, UITextStandard.Role.CAPTION, {"context": &"td_menu"})
 	box.add_child(_tex_label)
 
 	box.add_child(_section("Map defaults"))
@@ -109,6 +109,7 @@ func _build() -> Control:
 	_path_def_pick.color = TDPalette.PATH
 	_path_def_pick.color_changed.connect(func(c: Color) -> void:
 		if _grid != null:
+			_def.path_color = c
 			_grid.path_color = c
 			_grid.queue_redraw())
 	box.add_child(_labeled("Path color", _path_def_pick))
@@ -117,6 +118,7 @@ func _build() -> Control:
 	_tower_def_pick.color = TDPalette.BUILD
 	_tower_def_pick.color_changed.connect(func(c: Color) -> void:
 		if _grid != null:
+			_def.tower_color = c
 			_grid.tower_color = c
 			_grid.queue_redraw())
 	box.add_child(_labeled("Tower color", _tower_def_pick))
@@ -151,15 +153,7 @@ func _section(text: String) -> Label:
 
 
 func _labeled(text: String, control: Control) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	var l := Label.new()
-	l.text = text
-	l.custom_minimum_size = Vector2(110, 0)
-	row.add_child(l)
-	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(control)
-	return row
+	return EditorWidgets.labeled_row(text, control, 110)
 
 func _int_spin(value: int, lo: int, hi: int, setter: Callable) -> SpinBox:
 	var s := SpinBox.new()

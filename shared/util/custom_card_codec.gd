@@ -85,6 +85,9 @@ static func ability_to_json(ability: CardAbility) -> Dictionary:
 		"element": Constants.ElementType.keys()[ability.element],
 		"elemental_chance": ability.elemental_chance,
 		"stack_count": ability.stack_count,
+		"use_proc_standard": ability.use_proc_standard,
+		"elemental_chance_bonus": ability.elemental_chance_bonus,
+		"elemental_stack_immunity": ability.elemental_stack_immunity,
 		"elemental_resistances": ability.elemental_resistances.map(func(e: int) -> String: return Constants.ElementType.keys()[e]),
 		# Unified projectile VFX (palette × shape). Written as an int matching ProjectileShape.Kind so
 		# it round-trips straight back into the editor dropdown; ModLoader also accepts shape names.
@@ -114,6 +117,9 @@ static func ability_from_json(d: Dictionary) -> CardAbility:
 	var el: String = d.get("element", "PHYSICAL")
 	if ModLoader.ELEMENT_MAP.has(el):
 		a.element = ModLoader.ELEMENT_MAP[el]
+	a.use_proc_standard = bool(d.get("use_proc_standard", true))
+	a.elemental_chance_bonus = int(d.get("elemental_chance_bonus", 0))
+	a.elemental_stack_immunity = bool(d.get("elemental_stack_immunity", false))
 	a.elemental_chance = int(d.get("elemental_chance", 0))
 	a.stack_count = maxi(1, int(d.get("stack_count", 1)))
 	a.elemental_resistances.clear()

@@ -10,16 +10,17 @@ ability_name = "Chop"
 description = "SHRED damage"
 damage_modifier = 3
 element = 9
+elemental_chance = 100
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Flash Freeze"
 description = "Melee attackers freeze x1"
-shield_modifier = 3
-element = 2
-elemental_chance = 50
 keyword = &"PIP_MELEE"
-stack_count = 1
+shield_modifier = 2
+element = 2
+elemental_chance = 100
+keyword_value = 0
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")

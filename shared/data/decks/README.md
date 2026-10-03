@@ -36,7 +36,7 @@ Common/Odd. The measured exceptions live beside the base budgets in the sync scr
 and rules density controlled while each deck converges on its Exotic themes.
 
 The archetype roster and its rationale live in
-`docs/ICONS_AND_MINIONS.md` → "S25 Campaign deck archetypes". Every one of the 196 S25
+`docs/games/icons-tcg/campaign-and-content.md` → "S25 Campaign deck archetypes". Every one of the 196 S25
 cards appears in at least one of these decks.
 
 ## The S25 XL bounty pools (`xl/`)
@@ -44,8 +44,7 @@ cards appears in at least one of these decks.
 DeckXL mode: 80-card decks under `Constants.DECK_RULES[XL]` (every Standard copy cap doubled —
 minions 20/20, support 10/6, and RARE/EXOTIC cards and Icons 2 each). Any two legal Standard decks
 can therefore be combined without a copy-count violation. Five build-style folders, all generated
-by the XL deck tooling (see
-`docs/XL_SWEEP_0.5.0.md`):
+by the [XL deck tooling](../../../tools/tcg_sim/xl/README.md):
 
 | Folder | Decks | Build style |
 |---|---|---|

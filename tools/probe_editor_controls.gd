@@ -290,6 +290,80 @@ func _probe_card_editor() -> void:
 			and decoded_no_element.element == Constants.ElementType.NONE,
 		"custom-card JSON round-trips the NONE element")
 
+	editor.select_core_card(&"tf_armored_wolf")
+	await get_tree().process_frame
+	_check(int(editor._passive_data.kw_value.value) == 2, "Scraphunter exposes +2 OverSHD kill reward")
+	editor._passive_data.kw_value.value = 3
+	editor._apply_passive_ability()
+	var edited_wolf: CardAbility = CustomCardCodec.ability_from_json(CustomCardCodec.ability_to_json(editor._preview_definition.passive_ability))
+	_check(edited_wolf.keyword == &"OVERSHIELD_ON_KILL" and edited_wolf.keyword_value == 3, "Scraphunter amount is editable and serializable")
+	edited_wolf.description = "" # Test generated text independently of authored card copy.
+	_check(AbilityText.describe(edited_wolf).contains("+3 OverSHD"), "Scraphunter rules text follows edited amount")
+
+	editor.select_core_card(&"tf_special_natures_mending")
+	await get_tree().process_frame
+	_check(int(editor._atk_data.hp_mod.spin.value) == 1, "Nature's Mending exposes its +1 overheal amount")
+	editor._atk_data.hp_mod.spin.value = 3
+	editor._apply_ability(true, editor._atk_data)
+	var edited_mending: CardAbility = CustomCardCodec.ability_from_json(CustomCardCodec.ability_to_json(editor._preview_definition.special_ability))
+	_check(edited_mending.health_modifier == 3, "Mending HP edits survive JSON round-trip")
+
+	editor.select_core_card(&"mg_luna_starpaw")
+	await get_tree().process_frame
+	var hex_data: Dictionary = editor._atk_data
+	_check(hex_data.stack_count_row.visible and int(hex_data.stack_count.value) == 1,
+		"Hex Bite exposes its normal pip count without a keyword")
+	_check(int(hex_data.ele_chance.value) == 150 and not hex_data.ele_chance.editable,
+		"editor shows the resolved Icon standard rather than an ignored authored value")
+	hex_data.use_proc_standard.button_pressed = false
+	hex_data.ele_chance.value = 250
+	hex_data.stack_count.value = 2
+	editor._apply_ability(true, hex_data)
+	var authored: CardAbility = editor._preview_definition.attack_ability
+	_check(editor._preview_definition.proc_chance_for(authored) == 250 and authored.stack_count == 2,
+		"editor overrides Icon standard above 100%")
+	var decoded: CardAbility = CustomCardCodec.ability_from_json(CustomCardCodec.ability_to_json(authored))
+	_check(not decoded.use_proc_standard and decoded.elemental_chance == 250 and decoded.stack_count == 2,
+		"custom JSON preserves chance override and pip count")
+	editor.select_core_card(&"mg_flame_elemental")
+	await get_tree().process_frame
+	_check(editor._def_data.kw_value_row.visible and int(editor._def_data.kw_value.value) == 1,
+		"elemental ward exposes retaliation damage")
+	editor._def_data.kw_value.value = 3
+	editor._apply_ability(false, editor._def_data)
+	decoded = CustomCardCodec.ability_from_json(CustomCardCodec.ability_to_json(editor._preview_definition.defense_ability))
+	_check(decoded.keyword_value == 3 and decoded.stack_count == 1 and decoded.element == Constants.ElementType.FIRE,
+		"elemental retaliation damage, element and stack survive editor JSON round-trip")
+	editor.select_core_card(&"mg_flame_staff")
+	await get_tree().process_frame
+	_check(int(editor._atk_data.elemental_chance_bonus.value) == 150,
+		"staff editor exposes its +150% elemental chance")
+	editor._atk_data.elemental_chance_bonus.value = 200
+	editor._apply_ability(true, editor._atk_data)
+	decoded = CustomCardCodec.ability_from_json(CustomCardCodec.ability_to_json(editor._preview_definition.gear_ability))
+	_check(decoded.elemental_chance_bonus == 200, "staff bonus edits survive JSON round-trip")
+	editor.select_core_card(&"mg_rainbow_corset")
+	await get_tree().process_frame
+	_check(editor._atk_data.elemental_stack_immunity.button_pressed, "Corset immunity is exposed in editor")
+	decoded = CustomCardCodec.ability_from_json(CustomCardCodec.ability_to_json(editor._preview_definition.gear_ability))
+	_check(decoded.elemental_stack_immunity, "enabled immunity survives JSON round-trip")
+	editor._atk_data.elemental_stack_immunity.button_pressed = false
+	editor._apply_ability(true, editor._atk_data)
+	decoded = CustomCardCodec.ability_from_json(CustomCardCodec.ability_to_json(editor._preview_definition.gear_ability))
+	_check(not decoded.elemental_stack_immunity, "immunity can be disabled and saved")
+	editor.select_core_card(&"mg_special_firestorm")
+	await get_tree().process_frame
+	_check(editor._atk_data.elemental_chance_bonus_row.visible, "specials expose elemental chance bonus")
+	_check(int(editor._atk_data.elemental_chance_bonus.value) == 100, "Firestorm loads matching chance bonus")
+	editor._atk_data.elemental_chance_bonus.value = 150
+	editor._apply_ability(true, editor._atk_data)
+	decoded = CustomCardCodec.ability_from_json(CustomCardCodec.ability_to_json(editor._preview_definition.special_ability))
+	_check(decoded.elemental_chance_bonus == 150, "special chance bonus edits survive JSON round-trip")
+	_check(AbilityText.proc_pips(Constants.ElementType.HEX, 150).contains("●◐"),
+		"150% displays one solid and one left-filled half circle")
+	_check(AbilityText.proc_pips(Constants.ElementType.HEX, 200).contains("●●"),
+		"200% displays two solid circles")
+
 	# Keyword magnitudes are registry-driven. Magic Circle used to be a hard-coded +2 with no row
 	# in this panel; it now loads at +1, can be changed here, and reaches the serialized ability.
 	editor.select_core_card(&"mg_heal_mage_misha")
@@ -414,6 +488,12 @@ func _probe_deck_builder() -> void:
 	# Every visual picker row must point at the DeckDefinition whose name it displays. The picker
 	# interleaves OptionButton separator rows with real decks, so maintaining a hand-built parallel
 	# array is vulnerable to an index shift that saves edits into a neighbouring rarity folder.
+	var redfang_paths: Array[String] = []
+	for entry: Dictionary in builder._editor_picker_entries:
+		var resource_path: String = str(entry.get("path", ""))
+		if resource_path.begins_with("res://shared/data/decks/s26/exotic/redfang_armada/"):
+			redfang_paths.append(resource_path)
+	_check(redfang_paths.size() == 3, "Deck Editor includes all three nested Redfang Exotic decks", str(redfang_paths))
 	var mismatched_picker_rows: Array[String] = []
 	for index: int in range(builder._deck_picker.item_count):
 		if index >= builder._editor_picker_entries.size():

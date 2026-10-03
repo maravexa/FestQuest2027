@@ -1,7 +1,7 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=9 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_focus"]
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_focus"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
 [ext_resource type="PackedScene" path="res://ff27/assets/creatures/Fox.glb" id="3_model"]
 
@@ -10,25 +10,28 @@ script = ExtResource("1_focus")
 focal_point = Vector2(0.5, 0.45)
 zoom = 1.2
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_x1eno"]
 script = ExtResource("2_ability")
-ability_name = "Snapping Jaws"
-description = "A single vicious bite."
+ability_name = "Blood Bite"
+keyword = &"LIFESTEAL"
 damage_modifier = 4
+element = 7
+elemental_chance = 150
+keyword_value = 1
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Slip the Leash"
-description = "DODGE: 20% chance to dodge an incoming attack. +1 Shield in DEF."
+ability_name = "Shadowlurk"
 keyword = &"DODGE"
-shield_modifier = 1
-keyword_value = 20
+shield_modifier = 3
+keyword_value = 30
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Companion"
 description = "COMPANION: +3 DMG while the Blood Empress is on the board."
 keyword = &"COMPANION"
+keyword_value = 3
 
 [resource]
 script = ExtResource("1_carddef")
@@ -40,15 +43,13 @@ card_class = 0
 subclass = "Beast"
 faction = 6
 living_type = 1
-hp = 4
+hp = 5
 attack = 2
-defense = 1
-keywords = Array[StringName]([&"DODGE", &"COMPANION"])
+keywords = Array[StringName]([&"LIFESTEAL", &"DODGE", &"COMPANION"])
 companion_partner_ids = Array[StringName]([&"s26_ra_blood_empress_rachel"])
-attack_ability = SubResource("CardAbility_1")
+attack_ability = SubResource("Resource_x1eno")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
-unlock_source = &""
 creature_tag = &"s26_ra_zoe_fang"
 art_focus = SubResource("ArtFocus_1")
 model_scene = ExtResource("3_model")

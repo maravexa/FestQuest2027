@@ -305,6 +305,7 @@ func record_match_outcome(cause: String, player_won: bool, player_went_first: bo
 	var cause_key: String = cause if not cause.is_empty() else "unknown"
 	end_causes[cause_key] = int(end_causes.get(cause_key, 0)) + 1
 	first_move_outcomes["games"] = int(first_move_outcomes["games"]) + 1
+	# Retained for legacy telemetry records; live matches have no turn-limit outcome.
 	if cause_key == "turn_limit":
 		first_move_outcomes["timeouts"] = int(first_move_outcomes["timeouts"]) + 1
 	elif player_won == player_went_first:

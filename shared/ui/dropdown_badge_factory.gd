@@ -99,3 +99,15 @@ static func in_rounded_rect(x: int, y: int, w: int, h: int, r: float) -> bool:
 	var cx: float = clampf(fx, r, float(w) - r)
 	var cy: float = clampf(fy, r, float(h) - r)
 	return Vector2(fx - cx, fy - cy).length() <= r
+
+
+## Square crop keeps portrait textures inside the same line-height cap as glyph badges.
+static func square_thumbnail(texture: Texture2D) -> Texture2D:
+	if texture == null:
+		return null
+	var dimensions: Vector2 = texture.get_size()
+	var side: float = minf(dimensions.x, dimensions.y)
+	var thumbnail := AtlasTexture.new()
+	thumbnail.atlas = texture
+	thumbnail.region = Rect2((dimensions - Vector2.ONE * side) * 0.5, Vector2.ONE * side)
+	return thumbnail

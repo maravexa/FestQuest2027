@@ -35,7 +35,7 @@ SRC = "/usr/share/fonts/noto"
 # happens to be installed. Order here is the fallback order Godot will try.
 PLAN = [
     ("fq_symbols_math.ttf", "NotoSansMath-Regular.ttf", "FestQuest Symbols Math",
-     "←↑→↓↔↻⇧─░▒▓▲▶▸►▼◀◄◉●◯★☆♥♪✓⟳⟷⬜⬡"),
+     "←↑→↓↔↻⇧─░▒▓▲▶▸►▼◀◄◉●◐◯★☆♥♪✓⟳⟷⬜⬡"),
     # Symbols2 also carries MONOCHROME forms of six of the pictographs the UI uses as icons. Taking
     # them from here rather than an emoji font is the difference between 3.5 KiB and several MiB,
     # and a flat glyph suits the UI better than a colour emoji anyway.
