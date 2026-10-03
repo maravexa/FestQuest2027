@@ -59,7 +59,7 @@ func _build() -> Control:
 	var help := Label.new()
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	UITextStandard.attach(help, UITextStandard.Role.CAPTION, {"context": &"td_menu"})
-	help.text = "Per wave, add creep groups: a rarity tier + how many. Tick Icon for an icon (boss) group. Creeps are drawn from the chosen faction's S25 roster."
+	help.text = "Per wave, add creep groups: a rarity tier + how many. Tick Icon for an icon (boss) group. Creeps are drawn from the chosen faction and map season's roster."
 	box.add_child(help)
 
 	# Creep faction: "Any" + the six guilds, in load order.

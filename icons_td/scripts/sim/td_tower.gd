@@ -357,3 +357,15 @@ func heal_power() -> int:
 	if definition.passive_ability != null and definition.passive_ability.keyword == &"DOUBLE_HEALING":
 		power *= Constants.CHEF_MASTERY_HEAL_MULT
 	return power
+
+## Towers have no personal HP; active Lifesteal restores the base's normal HP.
+func lifesteal_amount() -> int:
+	var amount: int = 0
+	var active: CardAbility = _attack_ability() if is_attacking() else _defense_ability()
+	for ability: CardAbility in [active, definition.passive_ability]:
+		if ability != null and ability.keyword == &"LIFESTEAL":
+			amount = maxi(amount, ability.get_keyword_count(Constants.keyword_default(&"LIFESTEAL")))
+	var multiplier: int = 1
+	for buff: Dictionary in timed_buffs:
+		multiplier = maxi(multiplier, int(buff.get("lifesteal_multiplier", 1)))
+	return amount * multiplier

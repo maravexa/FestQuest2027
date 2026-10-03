@@ -57,6 +57,7 @@ var _owned_only: bool = false       # when true, show only cards the player owns
 # every season. An explicit card source (set_card_source) bypasses the gate on its own — the caller
 # already chose exactly which cards to show.
 var _show_locked_seasons: bool = false
+var _season_visibility: Callable = Callable()
 # Optional caller-supplied gate (the shop hides cards not yet unlocked for purchase). When valid, a
 # card is shown only if this predicate returns true for its CardDefinition. Invalid by default.
 var _visibility_predicate: Callable = Callable()
@@ -533,6 +534,8 @@ func apply_filter_state(state: Dictionary) -> void:
 ## Whether cards and filter buttons for `season` belong in this grid at all — the profile's season
 ## unlock (StatsMgr), unless this browser was told to show locked seasons.
 func _season_visible(season: int) -> bool:
+	if not _show_locked_seasons and _season_visibility.is_valid():
+		return bool(_season_visibility.call(season))
 	if _show_locked_seasons:
 		return true
 	return StatsMgr.is_season_unlocked(season)
@@ -1794,3 +1797,9 @@ func _emit_selection(card_def: CardDefinition) -> void:
 		return
 	_last_emitted_selection_id = card_def.id
 	card_selected.emit(card_def)
+
+## Mini-game hosts may own a different season unlock track from TCG.
+func set_season_visibility(predicate: Callable) -> void:
+	_season_visibility = predicate
+	_refresh_season_filter_visibility()
+	_refresh_card_grid()

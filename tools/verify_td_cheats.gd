@@ -125,7 +125,7 @@ func _profiles() -> void:
 	for command: String in ["tdprogress common 4 3", "unlock odd", "cardcollector", "deckmaxxing", "achieve td_campaign_win", "tdopponents il", "opensesame"]:
 		check("profile /" + command, DevCheats.run(command, DevCheats.Game.ICONS_TD)[0].level != "error")
 	check("explicit TD unlock does not alter TCG rarity wins", StatsMgr.get_campaign_wins("common") == 0 and IconsTDSaveManager.is_tier_unlocked(IconsTDSaveManager.ENDLESS_ID))
-	check("TD pillar loadouts obey four/four limits", IconsTDSaveManager.get_named_decks().size() == 18 and IconsTDSaveManager.get_named_decks().all(func(d: DeckDefinition) -> bool: return d.card_ids.size() <= 8 and not d.card_ids.is_empty()))
+	check("TD pillar loadouts obey four/four limits", IconsTDSaveManager.get_named_decks().size() == 21 and IconsTDSaveManager.get_named_decks().all(func(d: DeckDefinition) -> bool: return d.card_ids.size() <= 8 and not d.card_ids.is_empty()))
 	check("TD achievement grants exclude TCG achievements", AchievementMgr.is_unlocked(&"td_campaign_win") and not AchievementMgr.is_unlocked(&"first_blood"))
 	check("TD commands reject TCG achievement and tournament IDs", DevCheats.run("achieve first_blood", DevCheats.Game.ICONS_TD)[0].level == "error" and DevCheats.run("unlock tournament", DevCheats.Game.ICONS_TD)[0].level == "error")
 	IconsTDSaveManager.reload_from_disk()

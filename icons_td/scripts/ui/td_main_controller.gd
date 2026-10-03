@@ -10,7 +10,6 @@ const LEVEL_SELECT_PATH: String = "res://icons_td/scenes/td_level_select.tscn"
 const BATTLE_PATH: String = "res://icons_td/scenes/td_battle.tscn"
 
 ## IconsTD is scoped to Season 25.
-var season_filter: Array = [Constants.Season.S25]
 var context: Dictionary = {}
 
 @onready var _icons_word: Label = $Frame/Row/ContentColumn/TitleRow/IconsWord
@@ -64,7 +63,7 @@ func _make_profile_bar() -> ProfileBar:
 		Callable(IconsTDSaveManager, "set_deck"),
 		IconsTDSaveManager.DECK_SIZE,
 		"TD LOADOUT",
-		season_filter,
+		Roster.SEASONS,
 		{Constants.CardClass.ICON: Roster.ICON_LIMIT, Constants.CardClass.SPECIAL: Roster.SPECIAL_LIMIT},
 		Roster.is_eligible, IconsTDSaveManager)
 	bar.game_context = DevCheats.Game.ICONS_TD
@@ -178,8 +177,6 @@ func _apply_theme() -> void:
 ## Called by GameLayerMgr immediately after instantiation.
 func setup(ctx: Dictionary) -> void:
 	context = ctx
-	if ctx.has("season_filter"):
-		season_filter = ctx["season_filter"]
 
 # ---------------------------------------------------------------------------
 # Button handlers
@@ -290,7 +287,7 @@ func _show_mods() -> void:
 		Callable(IconsTDSaveManager, "set_deck"),
 		IconsTDSaveManager.DECK_SIZE,
 		"TD LOADOUT",
-		season_filter,
+		Roster.SEASONS,
 		{Constants.CardClass.ICON: Roster.ICON_LIMIT, Constants.CardClass.SPECIAL: Roster.SPECIAL_LIMIT},
 		Roster.is_eligible, IconsTDSaveManager)
 	mods.game_context = DevCheats.Game.ICONS_TD
@@ -321,8 +318,9 @@ func _on_level_selected(level_id: StringName, mode: String = "quickplay") -> voi
 	_start_battle(def, mode)
 
 func _start_battle(def: TDMapDef, mode: String = "quickplay") -> void:
-	if _battle_instance != null:
+	if _battle_instance != null or def == null:
 		return
+	if def.id in TDCampaignCatalog.all_ids() and not IconsTDSaveManager.is_season_unlocked(def.season): return
 	var loadout: Array[CardDefinition] = _resolve_tower_deck()
 	var has_icon: bool = false
 	for card: CardDefinition in loadout:
@@ -331,7 +329,7 @@ func _start_battle(def: TDMapDef, mode: String = "quickplay") -> void:
 			break
 	if not has_icon:
 		var dialog := StyledConfirmDialog.new()
-		dialog.setup("Choose an Icon", "Your TD loadout needs at least one owned Season 25 Icon. Open DECK to choose a tower before starting.", "Close", "Close")
+		dialog.setup("Choose an Icon", "Your TD loadout needs at least one owned, unlocked TD Icon. Open DECK to choose a tower before starting.", "Close", "Close")
 		add_child(dialog)
 		dialog.popup()
 		return

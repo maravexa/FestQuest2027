@@ -9,6 +9,10 @@ const MEDIUM: float = 1.5
 const LARGE: float = 2.5
 const BUFF_SECONDS: float = 5.0
 const KINDS: Dictionary = {
+	&"s26_ra_special_boarding_hook": "damage", &"s26_ra_special_chainball_cannon": "damage",
+	&"s26_ra_special_drain_the_prize": "damage", &"s26_ra_special_broadside_barrage": "damage",
+	&"s26_ra_special_crimson_tithe": "damage", &"s26_ra_special_crimson_wrath": "damage",
+	&"s26_ra_special_blood_empress_reserve": "economy", &"s26_ra_special_feeding_frenzy": "buff",
 	&"il_special_arrow_volley": "damage", &"il_special_bombard": "damage",
 	&"il_special_fire_bomb": "damage", &"il_special_siege_volley": "damage",
 	&"bc_special_fire_dance": "damage", &"bc_special_pyrotechnics": "damage",
@@ -37,7 +41,7 @@ const KINDS: Dictionary = {
 }
 
 static func supports(card: CardDefinition) -> bool:
-	return card != null and card.season == Constants.Season.S25 \
+	return card != null and card.season in [Constants.Season.S25, Constants.Season.S26] \
 		and card.card_class == Constants.CardClass.SPECIAL and KINDS.has(card.id)
 
 static func describe(card: CardDefinition) -> Dictionary:
@@ -54,7 +58,16 @@ static func describe(card: CardDefinition) -> Dictionary:
 	out.seconds = float(out.get("turns", 1)) * BUFF_SECONDS
 	out.element = int(out.get("element", card.get_special_ability().element))
 	out.attack_type = int(card.get_special_ability().attack_type)
+	out.collection_bonus = 0.25
+	out.collection_seconds = 15.0
 	match card.id:
+		&"s26_ra_special_boarding_hook":
+			out.stun = BUFF_SECONDS
+			out.stun_chance = 0.5
+		&"s26_ra_special_blood_empress_reserve":
+			out.collection_bonus = 0.75
+			out.collection_seconds = BUFF_SECONDS
+		&"s26_ra_special_drain_the_prize": out.turn_undead = true
 		&"bc_special_lullaby": out.stun = 3.0
 		&"bc_special_tangled_silks", &"gg_special_food_coma", &"tf_special_rusted_chains": out.stun = 2.0
 		&"bc_special_showstopper", &"bc_special_ring_toss", &"sl_special_steal": out.stun = 1.0
@@ -82,12 +95,16 @@ static func _description(card: CardDefinition, data: Dictionary) -> String:
 			if int(data.get("stacks", 0)) > 0:
 				text += "; +%d stacks" % int(data.stacks)
 				if data.has("splash_falloff"): text += " (100% core, 50% outer)"
-			if data.has("stun"): text += "; halt for %.1fs" % float(data.stun)
+			if data.has("stun"): text += "; %d%% chance to halt for %.1fs" % [int(float(data.get("stun_chance", 1.0)) * 100), float(data.stun)]
+			if data.get("turn_undead", false): text += "; surviving creeps become Undead"
+			if data.has("ally_overheal"): text += "; enclosed base gains +1 overheal buffer"
+			if data.has("splash_stacks"): text += "; nearest creep takes full damage/pips, others take 3 damage and 1 pip"
+			if data.has("stack_chance"): text += "; one guaranteed Bleed pip plus 50% chance of a second"
 			if data.get("force_attack_stance", false): text += "; surviving creeps switch to ATTACK"
 			if data.get("elemental_surge", false): text += "; enclosed towers gain +1 damage and +100% proc for this element for 5s"
 			return text + ". " + area
 		"control": return "Halt susceptible creeps for %.1fs. %s" % [float(data.stun), area]
-		"economy": return "+25% earned kill/wave Essence for 15s; stacks. Cast around the base."
+		"economy": return "+%d%% earned kill/wave Essence for %.0fs; stacks. Cast around the base." % [int(float(data.collection_bonus) * 100), float(data.collection_seconds)]
 		"ritual": return "Sacrifice one tower: +25% collection per HP, capped +100%, for 5s. No sale refund."
 		"recall": return "Select a tower, then an empty build cell to relocate it. Keeps XP; no refund."
 		"regrowth": return "Restore one sacrificed Icon at its original build cell, keeping XP. " + area
@@ -120,6 +137,7 @@ static func _buff_description(data: Dictionary) -> String:
 		if data.get("spell_attackers_only", false): scope = "Enclosed SPELL towers"
 		if data.get("shadow_or_undead_only", false): scope = "Enclosed Shadow Legion or Undead towers"
 		parts.append(scope + ": " + ", ".join(tower))
+	if data.has("lifesteal_multiplier"): parts.append("Enclosed Lifesteal towers restore twice as much base HP per damaging hit")
 	if not base.is_empty(): parts.append("Base, if enclosed: " + ", ".join(base))
 	if data.get("both_sides", false): parts.append("Also gives qualifying enclosed creeps +2 shield and +2 leak damage")
 	if data.has("ally_sp_bonus"): parts.append("+%d%% earned Essence for %.1fs" % [int(data.ally_sp_bonus) *25, float(data.economy_turns) *5.0])

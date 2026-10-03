@@ -19,6 +19,7 @@ var _opponents: Dictionary = {}
 func _ready() -> void:
 	_build_ui()
 	UIThemeMgr.theme_changed.connect(_on_theme_changed)
+	IconsTDSaveManager.progress_changed.connect(_populate, CONNECT_DEFERRED)
 	_apply_theme()
 	_profile_bar = ProfileBar.new()
 	_profile_bar.configure_roster(
@@ -26,7 +27,7 @@ func _ready() -> void:
 		Callable(IconsTDSaveManager, "set_deck"),
 		IconsTDSaveManager.DECK_SIZE,
 		"TOWER ROSTER",
-		[Constants.Season.S25], {Constants.CardClass.ICON: Roster.ICON_LIMIT, Constants.CardClass.SPECIAL: Roster.SPECIAL_LIMIT}, Roster.is_eligible, IconsTDSaveManager)
+		Roster.SEASONS, {Constants.CardClass.ICON: Roster.ICON_LIMIT, Constants.CardClass.SPECIAL: Roster.SPECIAL_LIMIT}, Roster.is_eligible, IconsTDSaveManager)
 	_profile_bar.game_context = DevCheats.Game.ICONS_TD
 	# The bar's red ✕ is this screen's back control (the bottom BACK it replaced is gone) —
 	# see ExitButton.
@@ -79,9 +80,11 @@ func refresh() -> void:
 func get_level(level_id: StringName) -> TDMapDef:
 	var map: TDMapDef = TDLevelLibrary.get_level(level_id)
 	if map == null: return null
-	if level_id not in IconsTDSaveManager.BUILT_IN_IDS: return map
+	if level_id not in TDCampaignCatalog.all_ids(): return map
+	if not IconsTDSaveManager.is_season_unlocked(map.season): return null
 	if not _opponents.has(level_id):
-		var ids: Array[StringName] = Opponents.ids()
+		var ids: Array[StringName] = Opponents.ids(map.season)
+		if ids.is_empty(): return null
 		_opponents[level_id] = ids.pick_random()
 	return Opponents.apply_to_map(map, _opponents[level_id])
 
@@ -91,6 +94,7 @@ func _populate() -> void:
 	ListBuilder.clear_children(_list)
 	for lvl: TDMapDef in TDLevelLibrary.get_levels():
 		var level_id: StringName = lvl.id
+		if level_id in TDCampaignCatalog.all_ids() and not IconsTDSaveManager.is_season_unlocked(lvl.season): continue
 		var btn: Button = LevelCard.new()
 		btn.name = "Level_" + str(level_id)
 		btn.map = get_level(level_id)

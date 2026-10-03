@@ -5,6 +5,8 @@ import run_tcg_contract_checks as runner
 
 runner.BUNDLED_MOD_CHECKS = {"default_startup"}
 runner.CHECKS = {
+    "season_build": (["tools/verify_td_seasons.tscn", "--seasons=s25"], r"^TD SEASON BUILD: PASS \(0 failures\)$"),
+    "seasons": ([["tools/verify_td_seasons.tscn"], ["tools/verify_td_seasons_restart.tscn"]], r"(?s)^TD SEASONS: PASS \(0 failures\)$.*^TD SEASONS RESTART: PASS \(0 failures\)$"),
     "rewards": (["tools/verify_td_rewards.tscn"], r"^TD REWARDS: PASS \(0 failures\)$"),
     "default_startup": (["tools/verify_td_bounties.tscn"], r"^TD BOUNTIES: PASS \(0 failures\)$"),
     "cheats": (["tools/verify_td_cheats.tscn"], r"^TD CHEATS: PASS \(0 failures\)$"),

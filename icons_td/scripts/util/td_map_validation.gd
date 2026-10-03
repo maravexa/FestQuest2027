@@ -82,7 +82,7 @@ static func errors(def: TDMapDef) -> Array[String]:
 
 static func snapshot(def: TDMapDef) -> Dictionary:
 	var out: Dictionary = {}
-	for key: String in ["id", "display_name", "tier", "endless", "opponent_id", "cols", "rows", "path", "creep_faction",
+	for key: String in ["id", "display_name", "tier", "season", "endless", "opponent_id", "cols", "rows", "path", "creep_faction",
 			"base_hp", "start_essence", "waves", "path_color", "tower_color", "cell_colors", "cell_textures"]:
 		out[key] = def.get(key)
 	return out.duplicate(true)

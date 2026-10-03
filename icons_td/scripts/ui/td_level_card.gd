@@ -31,10 +31,10 @@ func _ready() -> void:
 	details.add_theme_constant_override("separation", 8)
 	details.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(details)
-	_label(details, map.display_name, 28)
+	_label(details, ("Season 26 · " if map.season == Constants.Season.S26 else "") + map.display_name, 28)
 	_label(details, "Endless · survive as long as you can" if map.endless else "%s · %d waves" % [RarityBadge.get_rarity_display_name(map.tier), map.waves.size()], 18)
 	var pool := TDEnemyPool.new()
-	pool.build(map.creep_faction, map.opponent_id)
+	pool.build(map.creep_faction, map.opponent_id, map.season)
 	var icons: Array[CardDefinition] = pool.icon_candidates()
 	var has_icons: bool = map.endless or map.waves.any(func(wave: Dictionary) -> bool:
 		return (wave.get("groups", [wave]) as Array).any(func(group: Dictionary) -> bool: return bool(group.get("boss", false)) and int(group.get("count", 1)) > 0))

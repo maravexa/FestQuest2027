@@ -23,7 +23,7 @@ func configure_spoils(run: Dictionary, tier: int) -> void:
 	slot_machine.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slot_machine.payout_guard = _owner_active
 	body.add_child(slot_machine)
-	slot_machine.configure(cards, tier, Constants.Season.S25)
+	slot_machine.configure(cards, tier, TDCampaignCatalog.season_for(StringName(str(run.get("level_id", "")))))
 	slot_machine.card_won.connect(_on_card_won)
 	slot_machine.collectable_won.connect(func(path: String) -> void:
 		_reward_line("All collectables already found." if path.is_empty() else "Collectable: " + ConceptArtLibrary.title_for(path)))

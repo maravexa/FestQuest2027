@@ -16,7 +16,11 @@ var _scroll: ScrollContainer = null
 var _profile_bar: ProfileBar = null
 var _refresh_queued: bool = false
 var _bounties: Dictionary = {}
-var _opponent_bag: Array[StringName] = []
+var _opponent_bags: Dictionary = {}
+var _season: int = Constants.Season.S25
+var _season_tabs: TabBar
+var _subtitle: Label
+var _seasons: Array[int] = TDCampaignCatalog.shipped_seasons()
 
 func _ready() -> void:
 	_roll_bounties()
@@ -31,7 +35,7 @@ func _ready() -> void:
 		Callable(IconsTDSaveManager, "set_deck"),
 		IconsTDSaveManager.DECK_SIZE,
 		"TD DECKS",
-		[Constants.Season.S25], {Constants.CardClass.ICON: Roster.ICON_LIMIT, Constants.CardClass.SPECIAL: Roster.SPECIAL_LIMIT},
+		Roster.SEASONS, {Constants.CardClass.ICON: Roster.ICON_LIMIT, Constants.CardClass.SPECIAL: Roster.SPECIAL_LIMIT},
 		Roster.is_eligible, IconsTDSaveManager)
 	_profile_bar.game_context = DevCheats.Game.ICONS_TD
 	_profile_bar.exit_action = func() -> void: back_requested.emit()
@@ -60,6 +64,7 @@ func _build_ui() -> void:
 	MenuStyle.autoscale_label(title, 48, 24)
 	heading.add_child(title)
 	var subtitle := Label.new()
+	_subtitle = subtitle
 	subtitle.name = "SeasonSubtitle"
 	subtitle.text = "Season 25"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -67,6 +72,13 @@ func _build_ui() -> void:
 	subtitle.add_theme_font_size_override("font_size", BountyVisuals.SUBTITLE_FONT_SIZE)
 	subtitle.add_theme_color_override("font_color", BountyVisuals.SUBTITLE_COLOR)
 	heading.add_child(subtitle)
+	_season_tabs = TabBar.new()
+	_season_tabs.name = "SeasonTabs"
+	_season_tabs.add_theme_font_size_override("font_size", 24)
+	for season: int in _seasons:
+		_season_tabs.add_tab("Season %d" % (25 + season))
+	column.add_child(_season_tabs)
+	_season_tabs.tab_changed.connect(func(index: int) -> void: select_season(_seasons[index]))
 
 	var board := PanelContainer.new()
 	board.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -102,13 +114,16 @@ func _populate() -> void:
 	_refresh_queued = false
 	if _poster_row == null:
 		return
+	_subtitle.text = "Season %d" % (25 + _season)
+	for index: int in _seasons.size():
+		_season_tabs.set_tab_title(index, "Season %d%s" % [25 + _seasons[index], "" if IconsTDSaveManager.is_season_unlocked(_seasons[index]) else " · Locked"])
 	var focus: Control = get_viewport().gui_get_focus_owner()
 	var focused_level: StringName = focus.name if focus != null and focus.get_parent() == _poster_row else &""
 	var focus_target: Button = null
 	for child: Node in _poster_row.get_children():
 		_poster_row.remove_child(child)
 		child.queue_free()
-	for level_id: StringName in IconsTDSaveManager.BUILT_IN_IDS:
+	for level_id: StringName in TDCampaignCatalog.ids(_season):
 		var level: TDMapDef = get_bounty(level_id)
 		if level == null:
 			continue
@@ -134,6 +149,8 @@ func _make_poster(level: TDMapDef, unlocked: bool) -> Button:
 	BountyVisuals.style_button(poster, color, unlocked)
 	var req: Dictionary = IconsTDSaveManager.tier_prerequisite(level.id)
 	var requirement: String = "Win %d %s matches (%d/%d)" % [int(req.wins), str(req.tier).capitalize(), IconsTDSaveManager.get_campaign_wins(req.level_id), int(req.wins)] if not req.is_empty() else ""
+	if not IconsTDSaveManager.is_season_unlocked(_season):
+		requirement = "Reach wave 69 in Season 25 Endless (%d/69)" % IconsTDSaveManager.get_stat("endless_best_wave")
 	poster.tooltip_text = ("Survive indefinitely. Best wave is saved." if level.endless else "Play %s — %d waves. Three stars requires no leaks." % [level.display_name, level.waves.size()]) if unlocked else requirement
 	if unlocked:
 		poster.pressed.connect(_select_level.bind(level.id))
@@ -176,16 +193,16 @@ func _make_poster(level: TDMapDef, unlocked: bool) -> Button:
 	var deck_name := _label(str(opponent.get("name", "")), 20, text_color)
 	deck_name.name = "OpponentDeck"
 	deck_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	deck_name.custom_minimum_size.y = 54
+	deck_name.max_lines_visible = 2
 	deck_name.tooltip_text = str(opponent.get("description", ""))
 	portrait.add_child(deck_name)
 	poster.tooltip_text += "\n" + str(opponent.get("description", ""))
-	if not level.endless:
-		var wins := _label("%d wins" % IconsTDSaveManager.get_campaign_wins(level.id), 20, text_color)
-		wins.name = "TierWins"
-		details.add_child(wins)
 	details.add_child(_label("Unlimited waves" if level.endless else "%d waves" % level.waves.size(), 20, text_color))
 	var stars: int = IconsTDSaveManager.get_stars(level.id)
-	var progress := _label("Best wave %d" % IconsTDSaveManager.get_stat("endless_best_wave") if level.endless else TDFormat.stars_text(stars), 30 if level.endless else 108, MenuStyle.COIN_GOLD if stars > 0 else text_color)
+	var progress := _label("Best wave %d" % IconsTDSaveManager.get_stat(TDCampaignCatalog.best_wave_key(_season)) if level.endless else TDFormat.stars_text(stars), 30 if level.endless else 108, MenuStyle.COIN_GOLD if stars > 0 else text_color)
+	# Reserve the same star-sized row for Endless so every poster aligns.
+	progress.custom_minimum_size.y = 160
 	progress.name = "Stars"
 	progress.set_meta("earned_stars", stars)
 	details.add_child(progress)
@@ -197,7 +214,7 @@ func _make_poster(level: TDMapDef, unlocked: bool) -> Button:
 	return poster
 
 func _select_level(level_id: StringName) -> void:
-	var index: int = IconsTDSaveManager.BUILT_IN_IDS.find(level_id)
+	var index: int = TDCampaignCatalog.ids(_season).find(level_id)
 	# A profile switch can arrive before the deferred poster refresh.
 	if index >= 0 and IconsTDSaveManager.is_tier_unlocked(level_id):
 		level_selected.emit(level_id)
@@ -225,23 +242,43 @@ func reroll_bounties() -> void:
 	refresh()
 
 func _roll_bounties() -> void:
-	for level_id: StringName in IconsTDSaveManager.BUILT_IN_IDS:
-		if _opponent_bag.is_empty():
-			_opponent_bag = Opponents.ids()
-			_opponent_bag.shuffle()
-		if _opponent_bag.is_empty(): continue
-		var previous: StringName = _bounties.get(level_id, &"")
-		if _opponent_bag[-1] == previous:
-			if _opponent_bag.size() == 1:
-				_opponent_bag = Opponents.ids()
-				_opponent_bag.erase(previous)
-				_opponent_bag.shuffle()
-				_opponent_bag.push_front(previous)
-			else:
-				var swap: StringName = _opponent_bag[0]
-				_opponent_bag[0] = _opponent_bag[-1]
-				_opponent_bag[-1] = swap
-		_bounties[level_id] = _opponent_bag.pop_back()
+	for season: int in _seasons:
+		var bag: Array[StringName] = []
+		bag.assign(_opponent_bags.get(season, []))
+		for level_id: StringName in TDCampaignCatalog.ids(season):
+			if bag.is_empty():
+				bag = Opponents.ids(season)
+				bag.shuffle()
+			if bag.is_empty(): continue
+			var previous: StringName = _bounties.get(level_id, &"")
+			if bag[-1] == previous:
+				if bag.size() == 1:
+					bag = Opponents.ids(season)
+					bag.erase(previous)
+					bag.shuffle()
+					bag.push_front(previous)
+				else:
+					var swap: StringName = bag[0]
+					bag[0] = bag[-1]
+					bag[-1] = swap
+			_bounties[level_id] = bag.pop_back()
+		_opponent_bags[season] = bag
+
+func select_season(season: int) -> void:
+	if season not in _seasons: return
+	_season = season
+	_season_tabs.set_current_tab(_seasons.find(season))
+	_scroll.scroll_vertical = 0
+	refresh()
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not is_visible_in_tree() or not event.is_pressed() or event.is_echo(): return
+	if _profile_bar != null and is_instance_valid(_profile_bar._editor_overlay): return
+	if not event is InputEventKey or event.keycode not in [KEY_Q, KEY_E]: return
+	var focus: Control = get_viewport().gui_get_focus_owner()
+	if focus is LineEdit or focus is TextEdit: return
+	select_season(_seasons[posmod(_seasons.find(_season) + (-1 if event.keycode == KEY_Q else 1), _seasons.size())])
+	get_viewport().set_input_as_handled()
 
 func _resize_posters() -> void:
 	if _poster_row == null or _scroll == null:

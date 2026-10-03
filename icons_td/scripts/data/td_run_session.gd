@@ -28,7 +28,7 @@ static func has_td_mods() -> bool:
 		if bool(entry.get("builtin", false)): continue
 		var games: Array = entry.get("games", [])
 		if not games.is_empty() and "icons_td" not in games: continue
-		# Imported cards are MOD-season and cannot replace shipped S25 IDs. Unused maps
+		# Imported cards are MOD-season and cannot replace shipped IDs. Unused maps
 		# do not affect this run; begin() checks the selected map's provenance separately.
 		if bool(entry.get("enabled", false)) and FileAccess.file_exists(str(entry.get("path", "")).path_join("hook.gd")):
 			return true
@@ -73,3 +73,8 @@ func retry() -> TDRunSession:
 	# Retrying cannot silently transfer an attempt into another profile.
 	next._run["profile_id"] = str(_run.get("profile_id", ""))
 	return next
+
+func record_wave(wave: int) -> void:
+	if not _terminal.is_empty() or not _owner_active(): return
+	if has_td_mods(): _run["modded"] = true
+	Engine.get_main_loop().root.get_node("IconsTDSaveManager").record_endless_milestone(_run, wave)

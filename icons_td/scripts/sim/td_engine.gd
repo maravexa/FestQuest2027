@@ -79,7 +79,7 @@ var _boss_kills: int = 0
 var _max_tower_level: int = 0
 var _leaks: int = 0
 
-# Resolves wave creatures from the shared S25 card database (no hard-coded ids).
+# Resolves wave creatures from the shared card database (no hard-coded ids).
 var _enemy_pool: TDEnemyPool = TDEnemyPool.new()
 
 # ---------------------------------------------------------------------------
@@ -114,10 +114,8 @@ func setup(def: TDMapDef, approved_loadout: Array[CardDefinition] = [], rng_seed
 	_path_cell_set.clear()
 	for c: Vector2i in _path_cells:
 		_path_cell_set[c] = true
-	# Each map draws its creeps from a single guild (def.creep_faction; -1 = any) so a level fields one
-	# faction's roster end to end — Imperial, then Mages, etc. The pool falls back to unfiltered if the
-	# faction has no S25 creatures.
-	_enemy_pool.build(def.creep_faction, def.opponent_id)
+	# Named commanders select their pillar deck; other maps use the season/faction pool.
+	_enemy_pool.build(def.creep_faction, def.opponent_id, def.season)
 
 ## Recomputes pixel layout for a given field size, centring the grid. Call on setup and
 ## whenever the field resizes. Rebuilds path world-points and re-pins tower positions.
@@ -451,6 +449,7 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 	var primary: Dictionary = target.apply_hit(dmg, element, is_melee, proc, stacks, stun_chance, attack_type)
 	_emit_hit(t.world_pos, impact, element, primary, is_crit, shape, vfx_scale, attack_type)
 	if game_over: return
+	_apply_lifesteal(t, target, primary)
 	_award_tower_damage_xp(t, primary)
 	if bool(primary.get("killed", false)):
 		_on_enemy_killed(target)
@@ -471,6 +470,7 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 				# The CRIT callout stays on the primary target to keep the splash numbers uncluttered.
 				_emit_hit(impact, splash_impact, element, hit, false, shape, vfx_scale, attack_type)
 				if game_over: return
+				_apply_lifesteal(t, e, hit)
 				_award_tower_damage_xp(t, hit)
 				if bool(hit.get("killed", false)):
 					_on_enemy_killed(e)
@@ -612,7 +612,7 @@ func set_loadout(cards: Array[CardDefinition]) -> bool:
 	var ids: Dictionary = {}
 	var counts: Dictionary = {Constants.CardClass.ICON: 0, Constants.CardClass.SPECIAL: 0}
 	for card: CardDefinition in cards:
-		if card == null or card.id == &"" or ids.has(card.id) or card.season != Constants.Season.S25: return false
+		if card == null or card.id == &"" or ids.has(card.id) or not TDRosterPolicy.supports(card): return false
 		if not counts.has(card.card_class): return false
 		if card.card_class == Constants.CardClass.SPECIAL and not SpecialCatalog.supports(card): return false
 		counts[card.card_class] += 1
@@ -685,3 +685,8 @@ func get_run_summary() -> Dictionary:
 
 func forfeit() -> void:
 	_lose()
+
+func _apply_lifesteal(tower: TDTower, target: TDEnemy, hit: Dictionary) -> void:
+	if target.inst.is_undead() or int(hit.get("hp_lost", 0)) + int(hit.get("shield_absorbed", 0)) <= 0: return
+	var amount: int = tower.lifesteal_amount()
+	if amount > 0: special_state.heal_base(self, amount)

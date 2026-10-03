@@ -97,7 +97,7 @@ func _menu_settlement() -> void:
 		check("return rerolls the commander without clearing tier stars", board.get_bounty(first).opponent_id != opponent and board._poster_row.get_node("Level_" + str(first)).find_child("Stars", true, false).get_meta("earned_stars") == 3)
 	check("Market Row button opens after fifth clear", not board._poster_row.get_node("Level_" + str(second)).disabled)
 	var seen: Dictionary = {}
-	board._opponent_bag = Opponents.ids()
+	board._opponent_bags[Constants.Season.S25] = Opponents.ids()
 	for _roll: int in 15:
 		for id: StringName in board._bounties.values(): seen[id] = true
 		board.reroll_bounties()

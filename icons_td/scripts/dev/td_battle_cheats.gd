@@ -8,8 +8,8 @@ const HELP: Array[String] = [
 	"  /tdhp amount               set base HP (0 tests defeat)",
 	"  /tdgod on|off              prevent leak damage; leaks still count",
 	"  /tdwave number             jump to a wave, replacing current creeps",
-	"  /tdopponent icon_id        switch future spawns to a named S25 deck",
-	"  /tdspawn card_id [count]   spawn exact S25 creeps (1..200)",
+	"  /tdopponent icon_id        switch future spawns to a named TD deck",
+	"  /tdspawn card_id [count]   spawn exact TD creeps (1..200)",
 	"  /tdclear                   kill current creeps and finish spawning",
 	"  /tdleak                    send current creeps into the base",
 	"  /tdcreep index hp shield   edit a creep's live HP/shield",
@@ -68,7 +68,7 @@ static func run(raw: String, battle: TDBattleController) -> Array:
 			_assist(battle)
 			engine.debug_base_invulnerable = args[0] == "on"
 		"tdopponent":
-			if args.size() != 1 or Opponents.describe(StringName(args[0])).is_empty(): return _out("Use /tdopponents to find a valid S25 commander.", false)
+			if args.size() != 1 or Opponents.describe(StringName(args[0])).is_empty(): return _out("Use /tdopponents to find a valid TD commander.", false)
 			_assist(battle)
 			engine.map_def = Opponents.apply_to_map(engine.map_def, StringName(args[0]))
 			battle._def = engine.map_def
@@ -77,7 +77,7 @@ static func run(raw: String, battle: TDBattleController) -> Array:
 			var expected: int = 3 if cmd != "tdspawn" else args.size()
 			if args.is_empty() or args.size() != expected or (cmd == "tdspawn" and args.size() not in [1, 2]): return _usage(cmd)
 			var card: CardDefinition = CardDatabase.get_card(StringName(args[0]))
-			if card == null or card.season != Constants.Season.S25 or card.card_class not in [Constants.CardClass.ICON, Constants.CardClass.MINION]: return _out("Choose an authored S25 creature.", false)
+			if card == null or not (card.season == Constants.Season.S25 or (card.season == Constants.Season.S26 and card.faction == Constants.GuildFaction.REDFANG_ARMADA)) or card.card_class not in [Constants.CardClass.ICON, Constants.CardClass.MINION]: return _out("Choose an authored TD creature.", false)
 			var count: int = 1
 			var replacement: int = -1
 			var cell := Vector2i.ZERO
@@ -177,7 +177,7 @@ static func run(raw: String, battle: TDBattleController) -> Array:
 		"tdspecial":
 			if args.size() != 2 or not _ints(args.slice(0, 1), 1, 1, 4): return _usage(cmd)
 			var card: CardDefinition = CardDatabase.get_card(StringName(args[1]))
-			if not Specials.supports(card): return _out("Choose a supported S25 Special ID.", false)
+			if not Specials.supports(card): return _out("Choose a supported TD Special ID.", false)
 			var slots: Array[int] = []
 			for index: int in engine.loadout.size():
 				if engine.loadout[index].card_class == Constants.CardClass.SPECIAL: slots.append(index)

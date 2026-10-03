@@ -1,8 +1,9 @@
-## Authored S25 commanders and weighted blends of the faction's three TCG Minion pillars.
+## Authored TD commanders and weighted blends of the faction's three TCG Minion pillars.
 ## These are enemy wave rosters, not the player's four-Icon/four-Special loadouts.
 extends RefCounted
 
 const PILLARS: Dictionary = {
+	"ra": ["s26/exotic/redfang_armada/gnashing_fangs", "s26/exotic/redfang_armada/blood_frenzy", "s26/exotic/redfang_armada/redfang_raiders"],
 	"il": ["imperial_legion_fury_of_the_empress", "imperial_legion_blades_for_hire", "imperial_legion_legion_bulwark"],
 	"mg": ["mages_guild_elemental_storm", "mages_guild_arcane_academy", "mages_guild_alchemical_chaos"],
 	"bc": ["bards_college_bardic_flames", "bards_college_magical_music", "bards_college_showstoppers"],
@@ -12,6 +13,16 @@ const PILLARS: Dictionary = {
 }
 # Commander: [deck name, pillar percentages in the order above, tactical identity].
 const DECKS: Dictionary = {
+	"s26_ra_blood_empress_rachel": ["Gnashing Fangs", [100, 0, 0], "The Empress leads Redfang Initiates and Corsairs."],
+	"s26_ra_blood_capt_cameron": ["Blood Frenzy", [0, 100, 0], "Ravagers and Veinseekers hunt under Cameron's command."],
+	"s26_ra_blood_admiral_daniel": ["Redfang Raiders", [0, 0, 100], "Boarding Lancers and Redfang Lancers form the Admiral's landing force."],
+	"s26_ra_blacksmith_rio": ["Forged for Boarding", [20, 0, 80], "Rio equips a lancer vanguard with a small Fang escort."],
+	"s26_ra_blood_capt_cyd": ["Crimson Privateers", [0, 70, 30], "Ravagers lead Cyd's raids with lancers securing the prize."],
+	"s26_ra_blood_capt_cam": ["Bloodwake Ambush", [35, 65, 0], "Cam's blood hunters stalk behind Corsair scouts."],
+	"s26_ra_blood_capt_jen": ["Scarlet Broadside", [0, 40, 60], "Jen screens her boarding crews with Veinseekers."],
+	"s26_ra_lucy_fang": ["Empress's Vanguard", [75, 0, 25], "Lucy leads the Fang retinue with a lancer escort."],
+	"s26_ra_gemini_fang": ["Twin Fang Pincer", [60, 40, 0], "Gemini's Corsairs split the line for a pursuing blood pack."],
+	"s26_ra_zoe_fang": ["Silent Bloodhunt", [50, 20, 30], "Zoe blends Fang scouts, blood hunters and boarding crews."],
 	"il_empress_rachel": ["Slayers", [100, 0, 0], "Pure Slayer pillar: Vampire Hunters and Vampire Slayers."],
 	"il_blademaster_rio": ["Mercenaries", [0, 100, 0], "Pure Mercenary pillar: Sellswords and Huntresses."],
 	"il_royal_general_daniel": ["Legion Bulwark", [0, 0, 100], "Pure Legion pillar: formation troops and Royal Guards."],
@@ -82,11 +93,11 @@ const DECKS: Dictionary = {
 }
 static var _minions: Dictionary = {}
 
-static func ids() -> Array[StringName]:
+static func ids(season: int = Constants.Season.S25) -> Array[StringName]:
 	var out: Array[StringName] = []
 	for id: String in DECKS:
 		var card: CardDefinition = CardDatabase.get_card(StringName(id))
-		if card != null and card.card_class == Constants.CardClass.ICON and card.season == Constants.Season.S25: out.append(card.id)
+		if card != null and card.card_class == Constants.CardClass.ICON and card.season == season and BuildProfile.ships_season(season): out.append(card.id)
 	return out
 
 static func describe(id: StringName) -> Dictionary:
@@ -94,7 +105,7 @@ static func describe(id: StringName) -> Dictionary:
 	var leader: CardDefinition = CardDatabase.get_card(id)
 	if leader == null: return {}
 	var entry: Array = DECKS[str(id)]
-	var prefix: String = str(id).get_slice("_", 0)
+	var prefix: String = "ra" if str(id).begins_with("s26_ra_") else str(id).get_slice("_", 0)
 	var weights: Dictionary = {}
 	for index: int in 3:
 		var weight: int = int(entry[1][index])
@@ -108,7 +119,7 @@ static func _pillar_minions(pillar: String) -> Array[StringName]:
 	if _minions.has(pillar): return _minions[pillar]
 	var ids_in_pillar: Array[StringName] = []
 	# Exotic decks contain both the Common and Odd Minions defining each pure pillar.
-	var deck: DeckDefinition = load("res://shared/data/decks/exotic/%s.tres" % pillar) as DeckDefinition
+	var deck: DeckDefinition = load(pillar_path(pillar)) as DeckDefinition
 	if deck != null:
 		for id: StringName in deck.card_ids:
 			var card: CardDefinition = CardDatabase.get_card(id)
@@ -128,16 +139,20 @@ static func apply_to_map(source: TDMapDef, opponent: StringName) -> TDMapDef:
 static func spoils_cards(opponent: StringName) -> Array[CardDefinition]:
 	var cards: Array[CardDefinition] = []
 	var seen: Dictionary = {}
-	if not DECKS.has(str(opponent)): return cards
+	var leader: CardDefinition = CardDatabase.get_card(opponent)
+	if leader == null or not BuildProfile.ships_season(leader.season) or not DECKS.has(str(opponent)): return cards
 	var entry: Array = DECKS[str(opponent)]
-	var prefix: String = str(opponent).get_slice("_", 0)
+	var prefix: String = "ra" if str(opponent).begins_with("s26_ra_") else str(opponent).get_slice("_", 0)
 	for index: int in 3:
 		if int(entry[1][index]) <= 0: continue
-		var deck: DeckDefinition = load("res://shared/data/decks/exotic/%s.tres" % PILLARS[prefix][index])
+		var deck: DeckDefinition = load(pillar_path(PILLARS[prefix][index]))
 		for id: StringName in deck.card_ids:
 			var card: CardDefinition = CardDatabase.get_card(id)
-			if card == null or seen.has(id) or card.season != Constants.Season.S25: continue
+			if card == null or seen.has(id) or card.season != leader.season: continue
 			seen[id] = true
 			cards.append(card)
-	if not seen.has(opponent): cards.append(CardDatabase.get_card(opponent))
+	if not seen.has(opponent): cards.append(leader)
 	return cards
+
+static func pillar_path(pillar: String) -> String:
+	return "res://shared/data/decks/%s.tres" % (pillar if pillar.begins_with("s26/") else "exotic/" + pillar)

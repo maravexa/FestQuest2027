@@ -206,7 +206,7 @@ func _campaign_contract() -> void:
 	check("Campaign includes only qualified built-in maps", campaign._poster_row.get_child_count() == IconsTDSaveManager.BUILT_IN_IDS.size() and campaign._poster_row.get_node_or_null("Level_mod_td_ui_custom") == null)
 	var quick := TDLevelSelectController.new()
 	add_child(quick)
-	check("Quick Play retains custom maps", quick._list.get_child_count() == TDLevelLibrary.get_levels().size())
+	check("Quick Play retains custom maps", quick._list.get_child_count() == 6 and quick._list.get_node_or_null("Level_mod_td_ui_custom") != null and quick._list.get_node_or_null("Level_" + str(TDCampaignCatalog.S26_IDS[0])) == null)
 	quick.queue_free()
 	TDLevelLibrary.unregister_mod("td_ui_fixture")
 	var button := campaign._poster_row.get_child(0) as Button

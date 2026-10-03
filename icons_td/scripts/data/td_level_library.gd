@@ -6,7 +6,7 @@
 ##
 ## The built-in defaults are still authored here as plain Dictionaries (self-contained, easy to
 ## hand-verify without the editor) and converted to TDMapDef once at load via _level_to_def. Each
-## level references enemy *rarity tiers*, not specific card_ids — TDEngine resolves the actual S25
+## level references enemy *rarity tiers*, not specific card_ids — TDEngine resolves the season-scoped
 ## creature CardDefinitions from CardDatabase at runtime, so the wave tables never drift against
 ## card-file renames.
 ##
@@ -19,8 +19,8 @@
 ##   base_hp       : int          — lives; reaches-end leaks subtract from this
 ##   start_essence : int          — placement currency the player starts with (100 = exactly one tower;
 ##                                  the first tower costs TOWER_COST_BASE, each next +TOWER_COST_STEP)
-##   creep_faction : int          — Constants.GuildFaction the creeps are drawn from (-1 = any). Each
-##                                  campaign map locks to one guild (Imperial, then Mages, …).
+##   creep_faction : int          — Constants.GuildFaction the creeps are drawn from (-1 = any). Named
+##                                  opponents override this with their pillar deck.
 ##   waves         : Array[Dictionary]
 ##
 ## Wave dictionary schema (a wave is a SEQUENCE of spawn groups so an "icon wave" can mix minions and
@@ -29,7 +29,7 @@
 ##   interval : float           — seconds between spawns
 ##   reward   : int (optional)  — essence granted when the wave is fully cleared
 ##   groups   : Array[Dictionary] — ordered spawn groups, each:
-##       rarity : Constants.Rarity — creature rarity to draw from the faction's S25 pool
+##       rarity : Constants.Rarity — creature rarity to draw from the map's season/faction pool
 ##       count  : int             — number of creeps in the group
 ##       boss   : bool (optional) — draw ICONs instead of MINIONs (the icon creeps)
 ##
@@ -86,13 +86,21 @@ static func get_level(level_id: StringName) -> TDMapDef:
 ## The code-defined default levels (the bootstrap source of truth; a icons_td/data/maps/<id>.tres
 ## overrides one of these — see _ensure_loaded).
 static func _default_levels() -> Array[Dictionary]:
-	return [
+	var levels: Array[Dictionary] = [
 		_level_one(),
 		_level_two(),
 		_level_three(),
 		_level_four(),
 		_level_five(),
 	]
+	if BuildProfile.ships_season(Constants.Season.S26):
+		for index: int in 5:
+			var level: Dictionary = levels[index].duplicate(true)
+			level.id = TDCampaignCatalog.S26_IDS[index]
+			level.season = Constants.Season.S26
+			level.creep_faction = Constants.GuildFaction.REDFANG_ARMADA
+			levels.append(level)
+	return levels
 
 ## Build the level cache: for each default level, prefer an authored TDMapDef .tres when present,
 ## else convert the code-default Dictionary into a TDMapDef once.
@@ -173,6 +181,7 @@ static func _level_to_def(d: Dictionary) -> TDMapDef:
 	def.id = d["id"]
 	def.display_name = String(d.get("display_name", ""))
 	def.tier = int(d.get("tier", 0))
+	def.season = int(d.get("season", Constants.Season.S25))
 	def.endless = bool(d.get("endless", false))
 	def.cols = int(d.get("cols", 14))
 	def.rows = int(d.get("rows", 9))

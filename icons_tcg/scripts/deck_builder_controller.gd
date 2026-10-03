@@ -327,6 +327,8 @@ func _ready() -> void:
 		_roster_workflow.deck_loaded.connect(_on_roster_deck_loaded)
 		_roster_workflow.status_changed.connect(_show_status)
 		add_child(_roster_workflow)
+		if roster_deck_library.has_signal("progress_changed"):
+			roster_deck_library.connect("progress_changed", _refresh_roster_shop)
 	_build_ui()
 	if _roster_workflow != null:
 		_roster_workflow.reload_profile()
@@ -1910,6 +1912,8 @@ func _set_active_tab(tab: Tab) -> void:
 	# catalogue. The Deck Editor is a developer view, so it also drops the season filter to reveal
 	# every season at once. All three size cards to fit 4 across their panel.
 	if _inventory_browser != null:
+		if roster_mode and roster_deck_library != null and roster_deck_library.has_method("is_season_unlocked"):
+			_inventory_browser.set_season_visibility(roster_deck_library.is_season_unlocked)
 		_inventory_browser.set_owned_only(is_builder)
 		_inventory_browser.set_target_columns(4)
 		# Shop: list everything in a season the player has reached, and let the browser grey the
@@ -2612,6 +2616,7 @@ func _rarity_tier_id(rarity: int) -> String:
 ## Exotic Icons are outside route 2 by design: the bounty track never unlocks them wholesale, so
 ## only ownership (route 1) or a bought unlock (route 3) makes one purchasable.
 func _is_card_unlocked(card_def: CardDefinition) -> bool:
+	if _has_roster_shop_policy(): return roster_deck_library.is_shop_card_unlocked(card_def)
 	if card_def == null:
 		return false
 	if not StatsMgr.is_season_unlocked(card_def.season):
@@ -2642,6 +2647,7 @@ func _is_card_unlocked(card_def: CardDefinition) -> bool:
 ## browser's own UNLOCKED filter (on by default) is what keeps that clutter out of the way until
 ## the player asks for it.
 func _is_card_visible_in_shop(card_def: CardDefinition) -> bool:
+	if _has_roster_shop_policy(): return roster_deck_library.is_shop_card_visible(card_def)
 	if card_def == null:
 		return false
 	return StatsMgr.is_season_unlocked(card_def.season)
@@ -2656,6 +2662,7 @@ func _is_card_locked_in_shop(card_def: CardDefinition) -> bool:
 ## the player has already cleared. Before that tier the card is still listed and still locked, but
 ## the bounty track has to come first: the unlock is a shortcut past bad luck, not past the campaign.
 func _can_purchase_unlock(card_def: CardDefinition) -> bool:
+	if _has_roster_shop_policy(): return roster_deck_library.can_purchase_shop_unlock(card_def)
 	if card_def == null or _is_card_unlocked(card_def):
 		return false
 	if card_def.rarity != Constants.Rarity.EXOTIC or card_def.card_class != Constants.CardClass.ICON:
@@ -2670,6 +2677,7 @@ func _can_purchase_unlock(card_def: CardDefinition) -> bool:
 func _card_lock_reason(card_def: CardDefinition) -> String:
 	if card_def == null or _is_card_unlocked(card_def):
 		return ""
+	if _has_roster_shop_policy(): return roster_deck_library.shop_card_lock_reason(card_def)
 	if not StatsMgr.is_season_unlocked(card_def.season):
 		return "Locked — Season %s cards are not available yet." % _season_label(card_def.season)
 	if card_def.rarity == Constants.Rarity.EXOTIC and card_def.card_class == Constants.CardClass.ICON:
@@ -3246,3 +3254,13 @@ func _on_deck_panel_expanded(expanded: bool) -> void:
 		_deck_grid_browser.set_target_columns(columns, width_scale)
 	if _editor_grid_browser != null:
 		_editor_grid_browser.set_target_columns(columns, width_scale)
+
+func _has_roster_shop_policy() -> bool:
+	return roster_mode and roster_deck_library != null and roster_deck_library.has_method("is_shop_card_unlocked")
+
+func _refresh_roster_shop() -> void:
+	if _inventory_browser == null: return
+	if roster_deck_library.has_method("is_season_unlocked"):
+		_inventory_browser.set_season_visibility(roster_deck_library.is_season_unlocked)
+	_inventory_browser.refresh_visibility()
+	_refresh_shop_info()

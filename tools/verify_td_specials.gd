@@ -146,7 +146,7 @@ func _all_cards() -> void:
 				&"sl_special_necromancy": effect_ok = engine.support_count() == 1 and engine.corpses[0].consumed
 		check("independent payload " + str(card.id), effect_ok)
 		check("successful cast starts cooldown and records ID " + str(card.id), engine.get_special_info(card).cooldown_remaining > 0.0 and engine.get_run_summary().distinct_specials_cast == [card.id])
-	check("complete S25 inventory contains exactly 48 Specials", count == 48 and Catalog.KINDS.size() == 48)
+	check("complete S25 inventory contains exactly 48 Specials", count == 48 and Catalog.KINDS.size() == 56)
 
 func _targeting_and_cooldowns() -> void:
 	var id: StringName = &"il_special_bombard"

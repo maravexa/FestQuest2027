@@ -5,10 +5,10 @@ const COMMANDS: PackedStringArray = ["cardcollector", "unlock", "achieve", "open
 const TIERS: PackedStringArray = ["common", "odd", "rare", "exotic", "endless"]
 
 static func help() -> Array:
-	return ["  /cardcollector              grant five copies of all S25 cards",
-		"  /unlock odd|rare|exotic|endless  unlock a TD rarity tier",
+	return ["  /cardcollector              grant five copies of S25 and playable Redfang cards",
+		"  /unlock odd|rare|exotic|endless|s26  unlock a TD rarity tier",
 		"  /achieve all|td_id           unlock TD achievements only",
-		"  /deckmaxxing                grant S25 cards and save 18 TD pillar loadouts",
+		"  /deckmaxxing                grant TD cards and save available pillar loadouts",
 		"  /opensesame                 TD unlocks, loadouts, achievements and doubloons",
 		"  /tdprogress tier wins stars set TD test progress (persistent)",
 		"  /tdopponents [guild prefix] list TD commanders and deck identities"]
@@ -16,10 +16,10 @@ static func help() -> Array:
 static func run(command: String, args: PackedStringArray) -> Array:
 	if not DevTools.is_button_visible(): return _out("Enable Dev Tools first.", false)
 	if command == "tdopponents":
-		if args.size() > 1 or (args.size() == 1 and not Opponents.PILLARS.has(args[0])): return _out("Usage: /tdopponents [il|mg|bc|gg|sl|tf]", false)
+		if args.size() > 1 or (args.size() == 1 and not Opponents.PILLARS.has(args[0])): return _out("Usage: /tdopponents [il|mg|bc|gg|sl|tf|ra]", false)
 		var lines: Array = []
-		for id: StringName in Opponents.ids():
-			if args.is_empty() or str(id).begins_with(args[0] + "_"):
+		for id: StringName in Opponents.ids() + Opponents.ids(Constants.Season.S26):
+			if args.is_empty() or str(id).begins_with(args[0] + "_") or (args[0] == "ra" and str(id).begins_with("s26_ra_")):
 				var deck: Dictionary = Opponents.describe(id)
 				lines.append({"text": "%s — %s: %s" % [id, deck.name, deck.description], "level": "info"})
 		return lines
@@ -27,9 +27,12 @@ static func run(command: String, args: PackedStringArray) -> Array:
 	match command:
 		"cardcollector":
 			if not args.is_empty(): return _out("Usage: /cardcollector", false)
-			return _out("Granted five copies of %d S25 cards." % CardCollectionMgr.grant_cards_for_season(Constants.Season.S25, 5, "dev_console"))
+			return _out("Granted five copies of %d TD cards." % _grant_cards())
 		"unlock":
-			if args.size() != 1 or args[0] not in TIERS: return _out("Usage: /unlock odd|rare|exotic|endless", false)
+			if args.size() == 1 and args[0] == "s26":
+				var ok: bool = IconsTDSaveManager.dev_unlock_season26()
+				return _out("TD Season 26 unlocked." if ok else "Season 26 is unavailable in this build.", ok)
+			if args.size() != 1 or args[0] not in TIERS: return _out("Usage: /unlock odd|rare|exotic|endless|s26", false)
 			var ok: bool = IconsTDSaveManager.dev_unlock_tier(IconsTDSaveManager.BUILT_IN_IDS[TIERS.find(args[0])])
 			return _out("TD tier unlocked." if ok else IconsTDSaveManager.get_last_error(), ok)
 		"tdprogress":
@@ -47,16 +50,20 @@ static func run(command: String, args: PackedStringArray) -> Array:
 			return _out("Unlocked %d TD achievements." % count)
 		"deckmaxxing", "opensesame":
 			if not args.is_empty(): return _out("Usage: /" + command, false)
-			CardCollectionMgr.grant_cards_for_season(Constants.Season.S25, 5, "dev_console")
+			_grant_cards()
+			if command == "opensesame": IconsTDSaveManager.dev_unlock_season26()
 			var saved: int = 0
 			for pillars: Array in Opponents.PILLARS.values():
 				for pillar: String in pillars:
-					var source: DeckDefinition = load("res://shared/data/decks/exotic/%s.tres" % pillar)
+					if pillar.begins_with("s26/") and not IconsTDSaveManager.is_season_unlocked(Constants.Season.S26): continue
+					var source: DeckDefinition = load(Opponents.pillar_path(pillar))
 					var roster: Dictionary = TDRosterPolicy.normalize(source.card_ids)
 					if not IconsTDSaveManager.save_named_deck("DEV: " + source.deck_name, roster.card_ids): return _out(IconsTDSaveManager.get_last_error(), false)
 					saved += 1
 			if command == "opensesame":
 				if not IconsTDSaveManager.dev_unlock_tier(IconsTDSaveManager.ENDLESS_ID): return _out(IconsTDSaveManager.get_last_error(), false)
+				if IconsTDSaveManager.is_season_unlocked(Constants.Season.S26):
+					IconsTDSaveManager.dev_unlock_tier(TDCampaignCatalog.S26_IDS[4])
 				CurrencyMgr.add_doubloons(1000000)
 				run("achieve", PackedStringArray(["all"]))
 			return _out("Saved %d TD pillar loadouts%s." % [saved, "; unlocked TD tiers, achievements and doubloons" if command == "opensesame" else ""])
@@ -64,3 +71,12 @@ static func run(command: String, args: PackedStringArray) -> Array:
 
 static func _out(message: String, ok: bool = true) -> Array:
 	return [{"text": message, "level": "ok" if ok else "error"}]
+
+static func _grant_cards() -> int:
+	var count: int = CardCollectionMgr.grant_cards_for_season(Constants.Season.S25, 5, "dev_console")
+	for card: CardDefinition in CardDatabase.query([Constants.Season.S26], [], &""):
+		if not TDRosterPolicy.supports(card): continue
+		for copy: int in maxi(0, 5 - CardCollectionMgr.get_owned_count(card.id)):
+			CardCollectionMgr.add_card(card.id, "dev_console")
+		count += 1
+	return count

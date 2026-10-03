@@ -1,6 +1,6 @@
 # TD Special adaptations
 
-[TDSpecialCatalog](../../../icons_td/scripts/sim/td_special_catalog.gd) maps the 48 supported S25 Special IDs to TD effects. Shared card definitions and [SpecialEffectCatalog](../../../icons_tcg/scripts/effects/special_effect_catalog.gd) supply authored identity, type and numeric payloads. [TD Special runtime](../../../icons_td/scripts/sim/td_special_runtime.gd) owns spatial selection, timing, base protection, corpses and support. It does not construct a TCG board or invoke the turn-based Special resolver. See [ADR 0018](../../architecture/decisions/0018-td-campaign-waves-and-specials.md) for unlocks and cooldowns; the effect adaptations retain [ADR 0016](../../architecture/decisions/0016-td-runtime-and-profile-contracts.md).
+[TDSpecialCatalog](../../../icons_td/scripts/sim/td_special_catalog.gd) maps the 48 S25 and eight Redfang Armada Special IDs to TD effects. Shared card definitions and [SpecialEffectCatalog](../../../icons_tcg/scripts/effects/special_effect_catalog.gd) supply authored identity, type and numeric payloads. [TD Special runtime](../../../icons_td/scripts/sim/td_special_runtime.gd) owns spatial selection, timing, base protection, corpses and support. It does not construct a TCG board or invoke the turn-based Special resolver. See [ADR 0018](../../architecture/decisions/0018-td-campaign-waves-and-specials.md) for unlocks and cooldowns; the effect adaptations retain [ADR 0016](../../architecture/decisions/0016-td-runtime-and-profile-contracts.md).
 
 ## Casting contract
 
@@ -49,3 +49,20 @@ Attack/speed buffs affect eligible enclosed towers. Magic Surge requires spell a
 The engine records distinct successful Special IDs and deduplicated kills per cast, including attributed damage-over-time and periodic kills. These metrics feed qualified [TD achievements](README.md#td-achievements). No S25 Special currently draws cards; unsupported IDs fail validation rather than appearing as successful no-op casts.
 
 [Special verification](verification.md) enumerates the authored S25 registry and exercises representative targeting, time, economy and utility boundaries. Support and fixture coverage do not establish campaign balance for every loadout or interaction.
+
+## Season 26: Redfang Armada
+
+All eight Specials follow the same independent purchase ladder, 1–4 shortcuts, cooldowns and donut indicators as S25. Large circles are 2.5 cells, medium 1.5 and small 0.6; none cover the whole map. Hostile damage targets creeps, since TD towers have no personal HP.
+
+| Special | TD effect |
+| --- | --- |
+| Boarding Hook | Large circle: 3 Physical damage; each surviving susceptible creep has a 50% chance of a five-second stun. |
+| Blood Empress Reserve | Enclose the base: +75% earned kill/wave Essence for five seconds; additive with other collection buffs. |
+| Chainball Cannon | Medium circle: nearest creep takes 6 Shred damage and two pips; other enclosed creeps take 3 damage and one pip. |
+| Feeding Frenzy | Large circle: enclosed towers gain +1 damage for five seconds; existing active Lifesteal heals the base for twice its normal amount. Repeated doubling windows do not multiply together. |
+| Drain the Prize | Small circle: 7 Sanguine damage; surviving connected targets become Undead and lose Undead-immune pips. Card resources remain unchanged. |
+| Broadside Barrage | Large circle: 3 Physical damage to creeps. |
+| Crimson Tithe | Large circle: 2 Sanguine damage to creeps; enclosed base gains one persistent overheal buffer. |
+| Crimson Wrath | Large circle: 3 Sanguine damage, one guaranteed Bleed pip and a 50% chance of a second, subject to the shared immunity rules. |
+
+[Season verification](../../../tools/verify_td_seasons.gd) checks all eight real cast payloads, remote-creep exclusion, cooldown entry, collection expiry, and Lifesteal duration. Campaign balance across all loadouts still requires separate gameplay evidence.

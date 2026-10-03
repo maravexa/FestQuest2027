@@ -305,7 +305,9 @@ func _update_right_column_width() -> void:
 func _connect_engine() -> void:
 	_engine.essence_changed.connect(func(_v: int) -> void: _refresh_labels())
 	_engine.base_hp_changed.connect(func(_v: int) -> void: _refresh_labels())
-	_engine.wave_changed.connect(func(_i: int, _t: int) -> void: _refresh_labels())
+	_engine.wave_changed.connect(func(index: int, _total: int) -> void:
+		_refresh_labels()
+		if _run_session != null: _run_session.record_wave(index + 1))
 	_engine.towers_changed.connect(_refresh_labels)
 	_engine.specials_changed.connect(_refresh_labels)
 	_engine.special_cast.connect(func(info: Dictionary) -> void:

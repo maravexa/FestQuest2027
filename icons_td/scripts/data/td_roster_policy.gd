@@ -3,22 +3,26 @@ class_name TDRosterPolicy
 extends RefCounted
 
 const Rules = preload("res://shared/types/card_roster_rules.gd")
+const SEASONS: Array = [Constants.Season.S25, Constants.Season.S26]
 const ICON_LIMIT: int = 4
 const SPECIAL_LIMIT: int = 4
 const TOTAL_LIMIT: int = ICON_LIMIT + SPECIAL_LIMIT
 
 static func supports(card: CardDefinition) -> bool:
-	if card == null or card.season != Constants.Season.S25:
+	if card == null or not BuildProfile.ships_season(card.season):
+		return false
+	if card.season != Constants.Season.S25 and not (card.season == Constants.Season.S26 and card.faction == Constants.GuildFaction.REDFANG_ARMADA):
 		return false
 	if card.card_class == Constants.CardClass.ICON:
 		return true
 	return card.card_class == Constants.CardClass.SPECIAL and TDSpecialCatalog.supports(card)
 
 static func is_eligible(card: CardDefinition, require_owned: bool = true) -> bool:
-	return supports(card) and (not require_owned or CardCollectionMgr.has_card(card.id))
+	return supports(card) and IconsTDSaveManager.is_season_unlocked(card.season) and (not require_owned or CardCollectionMgr.has_card(card.id))
 
 static func rules(require_owned: bool = true) -> RefCounted:
 	var policy := Rules.new()
+	policy.seasons = SEASONS
 	policy.total_limit = TOTAL_LIMIT
 	policy.class_limits = {Constants.CardClass.ICON: ICON_LIMIT, Constants.CardClass.SPECIAL: SPECIAL_LIMIT}
 	policy.require_owned = require_owned
@@ -31,11 +35,12 @@ static func normalize(ids: Array, require_owned: bool = true) -> Dictionary:
 static func resolve(ids: Array, require_owned: bool = true) -> Array[CardDefinition]:
 	var result: Array[CardDefinition] = []
 	for id: StringName in normalize(ids, require_owned).card_ids:
-		result.append(CardDatabase.get_card(id))
+		var card: CardDefinition = CardDatabase.get_card(id)
+		if is_eligible(card, require_owned): result.append(card)
 	return result
 
 static func can_add(ids: Array, card_id: StringName, require_owned: bool = true) -> bool:
-	return rules(require_owned).add_error(ids, CardDatabase.get_card(card_id)).is_empty()
+	return is_eligible(CardDatabase.get_card(card_id), require_owned) and rules(require_owned).add_error(ids, CardDatabase.get_card(card_id)).is_empty()
 
 ## A fresh profile uses only owned Icons. Buying/unlocking cards remains the collection's job.
 static func starter_ids() -> Array[StringName]:

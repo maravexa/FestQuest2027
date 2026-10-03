@@ -52,8 +52,8 @@ func preview(engine: Variant, card: CardDefinition, position: Vector2, aux: Dict
 			if data.get("elemental_surge", false):
 				out.towers = out.towers.filter(func(t: TDTower) -> bool: return t.element_for_stance(Constants.Stance.ATTACK) == int(data.element) or t.element_for_stance(Constants.Stance.DEFENSE) == int(data.element))
 			else: out.towers = []
-			out.base = false
-			out.valid = not out.enemies.is_empty() or not out.towers.is_empty()
+			out.base = out.base and data.has("ally_overheal")
+			out.valid = not out.enemies.is_empty() or not out.towers.is_empty() or out.base
 		"steal":
 			out.towers = []
 			out.base = false
@@ -144,8 +144,19 @@ func cast(engine: Variant, card: CardDefinition, position: Vector2, aux: Diction
 func _apply(engine: Variant, card: CardDefinition, data: Dictionary, selection: Dictionary, position: Vector2, cast_id: int) -> void:
 	match String(data.kind):
 		"damage":
+			var primary: TDEnemy = null
+			if data.has("splash_stacks"):
+				for enemy: TDEnemy in selection.enemies:
+					if primary == null or enemy.world_pos.distance_squared_to(position) < primary.world_pos.distance_squared_to(position): primary = enemy
 			for enemy: TDEnemy in selection.enemies:
-				_damage(engine, card, data, enemy, position, cast_id)
+				var payload: Dictionary = data
+				if data.has("splash_stacks") and enemy != primary:
+					payload = data.duplicate(true)
+					payload.damage = int(data.damage) / 2
+					payload.stacks = int(data.splash_stacks)
+				_damage(engine, card, payload, enemy, position, cast_id)
+			if selection.base and data.has("ally_overheal"):
+				_grant_base_buffer(engine, int(data.ally_overheal), 0, -1.0)
 			if data.get("elemental_surge", false):
 				for tower: TDTower in selection.towers:
 					tower.add_timed_buff({"attack": 1, "proc": 100, "element": int(data.element)}, 5.0)
@@ -159,7 +170,7 @@ func _apply(engine: Variant, card: CardDefinition, data: Dictionary, selection: 
 				for enemy: TDEnemy in selection.enemies: enemy.add_positive_effect(2, 2, float(data.seconds))
 			if data.has("ally_sp_bonus"):
 				collection_buffs.append({"amount": float(data.ally_sp_bonus) * 0.25, "remaining": float(data.economy_turns) * 5.0})
-		"economy": collection_buffs.append({"amount": 0.25, "remaining": 15.0})
+		"economy": collection_buffs.append({"amount": float(data.collection_bonus), "remaining": float(data.collection_seconds)})
 		"heal":
 			if data.get("cleanse_overheal", false): _grant_base_buffer(engine, 1, 0, -1.0)
 			elif data.get("heal_to_full", false): heal_base(engine, engine.map_def.base_hp)
@@ -220,7 +231,7 @@ func _apply(engine: Variant, card: CardDefinition, data: Dictionary, selection: 
 
 func _damage(engine: Variant, card: CardDefinition, data: Dictionary, enemy: TDEnemy, center: Vector2, cast_id: int) -> void:
 	var damage: int = int(data.get("damage", 0))
-	var chance: int = 100
+	var chance: int = int(data.get("stack_chance", 100))
 	var distance: float = enemy.world_pos.distance_to(center) / engine.cell_size
 	if data.has("splash_falloff"):
 		var band: int = clampi(int(floorf(distance / (Catalog.MEDIUM / 3.0))), 0, 2)
@@ -230,7 +241,11 @@ func _damage(engine: Variant, card: CardDefinition, data: Dictionary, enemy: TDE
 		damage = floori(float(damage) * 0.5)
 	var hit: Dictionary = enemy.apply_hit(damage, data.element, int(data.attack_type) == Constants.AttackType.MELEE, chance if int(data.get("stacks", 0)) > 0 else 0, int(data.get("stacks", 0)), 0.0, data.attack_type, bool(data.get("true_damage", false)), cast_id)
 	if not hit.get("dodged", false) and not hit.get("immune", false) and enemy.is_alive():
-		if data.has("stun"): hit.stunned = enemy.apply_timed_stun(float(data.stun))
+		if data.has("stun") and engine.match_rng.randf() < float(data.get("stun_chance", 1.0)): hit.stunned = enemy.apply_timed_stun(float(data.stun))
+		if data.get("turn_undead", false):
+			enemy.inst._living_type_overridden = true
+			enemy.inst.current_living_type = Constants.LivingType.UNDEAD
+			enemy.inst.clear_undead_immune_pips()
 		if data.get("force_attack_stance", false): enemy.force_attack_stance()
 		if data.get("bounty_bonus", false): enemy.bounty_bonus_remaining = maxf(enemy.bounty_bonus_remaining, 5.0)
 	engine._emit_hit(center, enemy.world_pos, data.element, hit, false, ProjectileShape.Kind.BURST, 1.0, data.attack_type)
@@ -368,6 +383,7 @@ func _grant_base_buffer(engine: Variant, hp: int, shield: int, seconds: float) -
 
 func _tower_values(data: Dictionary) -> Dictionary:
 	var values: Dictionary = {}
+	if data.has("lifesteal_multiplier"): values.lifesteal_multiplier = int(data.lifesteal_multiplier)
 	for entry: Dictionary in data.get("buffs", []):
 		if entry.stat in ["attack", "speed"]: values[entry.stat] = entry.amount
 	return values

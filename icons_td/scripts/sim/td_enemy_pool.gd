@@ -1,9 +1,8 @@
-## Resolves S25 wave creatures from a named commander deck or a map's faction pool.
+## Resolves season-scoped wave creatures from a named commander deck or a map's faction pool.
 class_name TDEnemyPool
 extends RefCounted
 
-## The season IconsTD draws its creeps from (scoped to S25 per design).
-const SEASON: Array = [Constants.Season.S25]
+var _season: int = Constants.Season.S25
 
 const Opponents = preload("res://icons_td/scripts/data/td_opponent_catalog.gd")
 var _weights: Dictionary = {}
@@ -14,8 +13,9 @@ func icon_candidates() -> Array[CardDefinition]:
 	return _icon_pool.duplicate()
 
 ## A named opponent selects weighted pillar Minions and a single Icon commander. Otherwise,
-## faction (-1 = any) selects ordinary S25 creatures, falling back to all guilds if empty.
-func build(faction: int = -1, opponent: StringName = &"") -> void:
+## faction (-1 = any) selects ordinary creatures from the map's season, falling back to all guilds if empty.
+func build(faction: int = -1, opponent: StringName = &"", season: int = Constants.Season.S25) -> void:
+	_season = season
 	_weights.clear()
 	var deck: Dictionary = Opponents.describe(opponent)
 	if not deck.is_empty():
@@ -32,11 +32,11 @@ func build(faction: int = -1, opponent: StringName = &"") -> void:
 	if faction >= 0 and _minion_pool_by_rarity.is_empty() and _icon_pool.is_empty():
 		_collect(-1)
 
-## Buckets every S25 MINION (by rarity) and collects the ICONs, optionally filtered to one guild.
+## Buckets every MINION in the map's season (by rarity) and collects the ICONs, optionally filtered to one guild.
 func _collect(faction: int) -> void:
 	_minion_pool_by_rarity.clear()
 	_icon_pool.clear()
-	var all: Array = CardDatabase.query(SEASON, [], &"")
+	var all: Array = CardDatabase.query([_season], [], &"")
 	for card: CardDefinition in all:
 		if card == null:
 			continue

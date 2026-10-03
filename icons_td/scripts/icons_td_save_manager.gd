@@ -92,7 +92,7 @@ func save_named_deck(name: String, ids: Array, portrait: StringName = &"") -> bo
 		return _deck_error("Give the deck a name of 1–64 characters.")
 	var normalized: Dictionary = Roster.normalize(ids)
 	if not normalized.errors.is_empty() or normalized.card_ids.size() != ids.size():
-		return _deck_error("Choose distinct owned S25 cards, with at most four Icons and four Specials.")
+		return _deck_error("Choose distinct owned TD cards, with at most four Icons and four Specials.")
 	var has_icon: bool = false
 	for id: StringName in normalized.card_ids:
 		has_icon = has_icon or CardDatabase.get_card(id).card_class == Constants.CardClass.ICON
@@ -229,7 +229,8 @@ func settle_run(run: Dictionary, won: bool, stars: int, summary: Dictionary) -> 
 	_ensure_profile()
 	var id: String = str(run.get("run_id", ""))
 	var qualified: bool = str(run.get("mode", "")) == "campaign" \
-		and StringName(str(run.get("level_id", ""))) in BUILT_IN_IDS \
+		and StringName(str(run.get("level_id", ""))) in TDCampaignCatalog.all_ids() \
+		and is_season_unlocked(TDCampaignCatalog.season_for(StringName(str(run.get("level_id", ""))))) \
 		and not bool(run.get("developer", true)) and not bool(run.get("modded", true))
 	if not qualified:
 		var reason: String = "Practice: custom maps do not grant Campaign progress."
@@ -246,9 +247,11 @@ func settle_run(run: Dictionary, won: bool, stars: int, summary: Dictionary) -> 
 	var stats: Dictionary = candidate["stats"]
 	stats["boss_kills"] = int(stats.get("boss_kills", 0)) + maxi(0, int(summary.get("boss_kills", 0)))
 	stats["max_special_kills"] = maxi(int(stats.get("max_special_kills", 0)), maxi(0, int(summary.get("max_special_kills", 0))))
-	var endless: bool = StringName(str(run.get("level_id", ""))) == ENDLESS_ID
+	var level_key := StringName(str(run.get("level_id", "")))
+	var endless: bool = TDCampaignCatalog.is_endless(level_key)
 	if endless:
-		stats["endless_best_wave"] = maxi(int(stats.get("endless_best_wave", 0)), maxi(0, int(summary.get("highest_wave", 0))))
+		var key: String = TDCampaignCatalog.best_wave_key(TDCampaignCatalog.season_for(level_key))
+		stats[key] = maxi(int(stats.get(key, 0)), maxi(0, int(summary.get("highest_wave", 0))))
 	if won and not endless:
 		var level_id: String = str(run["level_id"])
 		candidate["campaign_clears"][level_id] = maxi(int(candidate["campaign_clears"].get(level_id, 0)), clampi(stars, 1, 3))
@@ -383,13 +386,13 @@ func _validated_state(data: Dictionary) -> Dictionary:
 	if cleared is Dictionary:
 		if int(cleared.get(str(ENDLESS_ID), 0)) > 0:
 			result.legacy_clears[str(ENDLESS_ID)] = maxi(int(result.legacy_clears.get(str(ENDLESS_ID), 0)), clampi(int(cleared[str(ENDLESS_ID)]), 0, 3))
-		for id: StringName in CAMPAIGN_IDS:
+		for id: StringName in TDCampaignCatalog.all_ids(true):
 			var stars: int = clampi(_integer(cleared.get(str(id), 0)), 0, 3)
 			if stars > 0:
 				result["campaign_clears"][str(id)] = stars
 	var wins: Variant = data.get("campaign_wins", null)
 	if wins is Dictionary:
-		for id: StringName in CAMPAIGN_IDS: result.campaign_wins[str(id)] = maxi(0, _integer(wins.get(str(id), 0)))
+		for id: StringName in TDCampaignCatalog.all_ids(true): result.campaign_wins[str(id)] = maxi(0, _integer(wins.get(str(id), 0)))
 	else:
 		# Earlier saves know best stars, not repeat-win totals; preserve their open tiers.
 		for index: int in CAMPAIGN_IDS.size():
@@ -397,10 +400,10 @@ func _validated_state(data: Dictionary) -> Dictionary:
 				result.campaign_wins[str(CAMPAIGN_IDS[index])] = 1
 				result.legacy_unlocked.append(str(BUILT_IN_IDS[index + 1]))
 	for id: Variant in data.get("legacy_unlocked", []) if data.get("legacy_unlocked", []) is Array else []:
-		if StringName(str(id)) in BUILT_IN_IDS and str(id) not in result.legacy_unlocked: result.legacy_unlocked.append(str(id))
+		if StringName(str(id)) in TDCampaignCatalog.all_ids() and str(id) not in result.legacy_unlocked: result.legacy_unlocked.append(str(id))
 	var opponents: Variant = data.get("opponent_results", {})
 	if opponents is Dictionary:
-		for level_id: StringName in CAMPAIGN_IDS:
+		for level_id: StringName in TDCampaignCatalog.all_ids(true):
 			var records: Variant = opponents.get(str(level_id), {})
 			if not records is Dictionary: continue
 			result.opponent_results[str(level_id)] = {}
@@ -458,10 +461,11 @@ func _emit_state() -> void:
 
 ## Reuse the Standard TCG thresholds while retaining TD-owned counters and Endless identity.
 func tier_prerequisite(level_id: StringName) -> Dictionary:
-	var index: int = BUILT_IN_IDS.find(level_id)
+	var levels: Array[StringName] = TDCampaignCatalog.ids(TDCampaignCatalog.season_for(level_id))
+	var index: int = levels.find(level_id)
 	if index <= 0: return {}
 	var tier: String = ["common", "odd", "rare", "exotic", "tournament"][index]
-	return {"level_id": BUILT_IN_IDS[index - 1], "tier": StatsMgr.TIER_PREREQS[tier].tier, "wins": StatsMgr.TIER_PREREQS[tier].wins}
+	return {"level_id": levels[index - 1], "tier": StatsMgr.TIER_PREREQS[tier].tier, "wins": StatsMgr.TIER_PREREQS[tier].wins}
 
 func get_campaign_wins(level_id: StringName) -> int:
 	_ensure_profile()
@@ -469,7 +473,7 @@ func get_campaign_wins(level_id: StringName) -> int:
 
 func is_tier_unlocked(level_id: StringName) -> bool:
 	_ensure_profile()
-	if level_id not in BUILT_IN_IDS: return false
+	if level_id not in TDCampaignCatalog.all_ids() or not is_season_unlocked(TDCampaignCatalog.season_for(level_id)): return false
 	if str(level_id) in _state.legacy_unlocked: return true
 	var req: Dictionary = tier_prerequisite(level_id)
 	return req.is_empty() or get_campaign_wins(req.level_id) >= int(req.wins)
@@ -479,7 +483,7 @@ func get_opponent_result(level_id: StringName, opponent: StringName) -> Dictiona
 	return _state.opponent_results.get(str(level_id), {}).get(str(opponent), {"wins": 0, "stars": 0}).duplicate(true)
 
 func dev_set_progress(level_id: StringName, wins: int, stars: int) -> bool:
-	if not DevTools.is_button_visible() or level_id not in CAMPAIGN_IDS or wins < 0 or stars < 0 or stars > 3: return false
+	if not DevTools.is_button_visible() or level_id not in TDCampaignCatalog.all_ids(true) or wins < 0 or stars < 0 or stars > 3: return false
 	_ensure_profile()
 	var candidate: Dictionary = _state.duplicate(true)
 	candidate.campaign_wins[str(level_id)] = wins
@@ -488,11 +492,12 @@ func dev_set_progress(level_id: StringName, wins: int, stars: int) -> bool:
 	return _commit(candidate)
 
 func dev_unlock_tier(level_id: StringName) -> bool:
-	if not DevTools.is_button_visible() or level_id not in BUILT_IN_IDS: return false
+	if not DevTools.is_button_visible() or level_id not in TDCampaignCatalog.all_ids(): return false
 	_ensure_profile()
 	var candidate: Dictionary = _state.duplicate(true)
-	for index: int in range(1, BUILT_IN_IDS.find(level_id) + 1):
-		var req: Dictionary = tier_prerequisite(BUILT_IN_IDS[index])
+	var levels: Array[StringName] = TDCampaignCatalog.ids(TDCampaignCatalog.season_for(level_id))
+	for index: int in range(1, levels.find(level_id) + 1):
+		var req: Dictionary = tier_prerequisite(levels[index])
 		candidate.campaign_wins[str(req.level_id)] = maxi(int(candidate.campaign_wins.get(str(req.level_id), 0)), int(req.wins))
 	return _commit(candidate)
 
@@ -510,3 +515,44 @@ func has_unclaimed_spoils(run: Dictionary) -> bool:
 	_ensure_profile()
 	var id: String = str(run.get("run_id", ""))
 	return not _profile_id.is_empty() and str(run.get("profile_id", "")) == _profile_id and _state.spoils_runs.has(id) and not bool(_state.spoils_runs[id].get("claimed", true))
+
+func is_season_unlocked(season: int) -> bool:
+	if not BuildProfile.ships_season(season): return false
+	if season == Constants.Season.S25: return true
+	return season == Constants.Season.S26 and get_stat("endless_best_wave") >= TDCampaignCatalog.S26_UNLOCK_WAVE
+
+## Persist the season-opening milestone without ending or settling the Endless attempt.
+func record_endless_milestone(run: Dictionary, wave: int) -> bool:
+	_ensure_profile()
+	if wave < TDCampaignCatalog.S26_UNLOCK_WAVE or str(run.get("level_id", "")) != str(ENDLESS_ID): return false
+	if str(run.get("mode", "")) != "campaign" or bool(run.get("developer", true)) or bool(run.get("modded", true)): return false
+	if _profile_id.is_empty() or str(run.get("profile_id", "")) != _profile_id: return false
+	if get_stat("endless_best_wave") >= TDCampaignCatalog.S26_UNLOCK_WAVE: return true
+	var candidate: Dictionary = _state.duplicate(true)
+	candidate.stats.endless_best_wave = wave
+	return _commit(candidate)
+
+func dev_unlock_season26() -> bool:
+	if not DevTools.is_button_visible() or not BuildProfile.ships_season(Constants.Season.S26): return false
+	_ensure_profile()
+	var candidate: Dictionary = _state.duplicate(true)
+	candidate.stats.endless_best_wave = maxi(int(candidate.stats.get("endless_best_wave", 0)), TDCampaignCatalog.S26_UNLOCK_WAVE)
+	return _commit(candidate)
+
+## Optional roster-store shop policy used by the shared deck builder.
+func is_shop_card_visible(card: CardDefinition) -> bool:
+	return Roster.supports(card) and is_season_unlocked(card.season)
+
+func is_shop_card_unlocked(card: CardDefinition) -> bool:
+	if not is_shop_card_visible(card): return false
+	if CardCollectionMgr.has_card(card.id) or StatsMgr.is_card_unlock_purchased(card.id): return true
+	if card.card_class == Constants.CardClass.ICON and card.rarity == Constants.Rarity.EXOTIC: return false
+	return is_tier_unlocked(TDCampaignCatalog.ids(card.season)[clampi(card.rarity, 0, 3)])
+
+func can_purchase_shop_unlock(card: CardDefinition) -> bool:
+	return is_shop_card_visible(card) and not is_shop_card_unlocked(card) and card.card_class == Constants.CardClass.ICON and card.rarity == Constants.Rarity.EXOTIC and is_tier_unlocked(TDCampaignCatalog.ids(card.season)[3])
+
+func shop_card_lock_reason(card: CardDefinition) -> String:
+	if not is_shop_card_visible(card): return "Reach wave 69 in Season 25 Campaign Endless to open Redfang Armada."
+	if can_purchase_shop_unlock(card): return "Win a copy, or pay %d doubloons to unlock it for purchase." % Constants.EXOTIC_ICON_UNLOCK_COST
+	return "Unlock this rarity on the TD bounty board, or win a copy."

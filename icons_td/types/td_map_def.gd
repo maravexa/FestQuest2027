@@ -6,6 +6,7 @@ extends Resource
 @export var display_name: String = ""
 ## Constants.Rarity — bounty-poster color + campaign gating order.
 @export var tier: int = 0
+@export var season: int = Constants.Season.S25
 ## Endless maps generate further waves after their optional opening table.
 @export var endless: bool = false
 ## Campaign commander; empty uses the map's ordinary faction pool.
