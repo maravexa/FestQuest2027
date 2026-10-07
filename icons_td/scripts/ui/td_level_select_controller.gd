@@ -39,7 +39,7 @@ func _build_ui() -> void:
 	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
 	frame.add_theme_constant_override("margin_left", 24)
 	frame.add_theme_constant_override("margin_right", 24)
-	frame.add_theme_constant_override("margin_top", 150)
+	frame.add_theme_constant_override("margin_top", int(ProfileBar.BAR_BOTTOM + 16))
 	frame.add_theme_constant_override("margin_bottom", 24)
 	add_child(frame)
 
@@ -91,7 +91,10 @@ func get_level(level_id: StringName) -> TDMapDef:
 func _populate() -> void:
 	if _list == null:
 		return
-	ListBuilder.clear_children(_list)
+	# Multiple live milestones can refresh in one frame; detach before reusing stable row names.
+	for child: Node in _list.get_children():
+		_list.remove_child(child)
+		child.queue_free()
 	for lvl: TDMapDef in TDLevelLibrary.get_levels():
 		var level_id: StringName = lvl.id
 		if level_id in TDCampaignCatalog.all_ids() and not IconsTDSaveManager.is_season_unlocked(lvl.season): continue

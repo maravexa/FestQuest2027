@@ -182,6 +182,20 @@ var _spinning: bool = false
 var _configured: bool = false
 ## Optional host guard for rewards bound to an initiating profile.
 var payout_guard: Callable = Callable()
+## Optional host eligibility filters. Unset preserves the standard Campaign reward pools.
+var reward_card_filter: Callable = Callable()
+var reward_art_filter: Callable = Callable()
+## Alternate rulesets may supply their own three faces and optional winning card, while sharing
+## the reel animation. Unset leaves Campaign tables, RNG ordering and guarantees unchanged.
+var custom_spin_provider: Callable = Callable()
+var spin_count_override: int = -1
+var reward_card_texture: Callable = Callable()
+var reward_card_color: Callable = Callable()
+## Optional decorative faces for each reel, e.g. symbols beside a card reward.
+var reel_face_provider: Callable = Callable()
+## Optional fixed caption for hosts with a daily or single-reveal flow.
+var status_text_override := ""
+var _custom_spin_failed := false
 
 ## Armed for a Tournament win: the first spin is forced to land a random Exotic Icon (the reward
 ## that unlocks that Icon in the shop). Consumed after the first spin so later spins roll normally.
@@ -390,18 +404,21 @@ func configure(
 			_pool.append(card)
 	_pool = _season_scoped(_pool)
 	_tier = tier
-	_spins_remaining = int(TIER_SPINS.get(tier, 1))
+	_spins_remaining = spin_count_override if spin_count_override >= 0 else int(TIER_SPINS.get(tier, 1))
 	# Clearing the Tournament guarantees the bounty's own Exotic Icon — outright for an undefeated
 	# (Winners-bracket) run, on a coin flip for a champion who lost once and came back up through
 	# the Losers bracket. A failed coin flip leaves the machine rolling normally, so the Icon is
 	# still reachable through an ordinary Exotic-rarity win; it just is not promised.
 	_guarantee_bounty_icon = false
-	if tier == TOURNAMENT_TIER:
+	if tier == TOURNAMENT_TIER and not custom_spin_provider.is_valid():
 		_guarantee_bounty_icon = (not through_losers) or randf() < LOSERS_BRACKET_GUARANTEE
 
 	# Seed each reel with a random card so it looks like a primed machine.
 	for i: int in range(3):
-		_set_reel_card(i, _random_pool_card(), false, false)
+		if reel_face_provider.is_valid():
+			_set_reel_face(i, reel_face_provider.call(i), false, true)
+		else:
+			_set_reel_card(i, _random_pool_card(), false, false)
 
 	if _pool.is_empty():
 		_spin_button.disabled = true
@@ -416,6 +433,13 @@ func configure(
 
 ## True while this machine still owes the player at least one spin it can actually run. The
 ## post-game action bar reads it to decide whether its one button says SPIN ALL or CONTINUE.
+func show_faces(faces: Array) -> void:
+	if faces.size() != 3 or _spinning:
+		return
+	for index in 3:
+		_finalize_reel(index, faces[index], true)
+
+
 func has_spins_remaining() -> bool:
 	return _spins_remaining > 0 and not _pool.is_empty()
 
@@ -438,16 +462,33 @@ func _on_spin_all_pressed() -> void:
 		if not _can_pay():
 			_spins_remaining = 0
 			break
+		_custom_spin_failed = false
 		await _do_spin()
+		if _custom_spin_failed:
+			break
 		_spins_remaining -= 1
 		_update_status()
 	_spinning = false
-	_spin_button.text = "All Spins Used"
+	_spin_button.text = "Retry" if _custom_spin_failed else "All Spins Used"
+	_spin_button.disabled = not _custom_spin_failed
 	finished.emit()
 
 ## Runs one spin: blur all reels, then finalize them left → right. Returns when
 ## the spin's animation has fully resolved.
 func _do_spin() -> void:
+	if custom_spin_provider.is_valid():
+		var spin: Dictionary = custom_spin_provider.call()
+		var faces: Array = spin.get("faces", [])
+		if faces.size() != 3:
+			_custom_spin_failed = true
+			return
+		await _animate_faces(faces, true)
+		var prize: CardDefinition = spin.get("card") as CardDefinition
+		if prize != null and _can_pay():
+			await _flash_win(prize)
+			if _can_pay():
+				card_won.emit(prize)
+		return
 	# A tournament win guarantees the very first spin lands a random Exotic Icon (drawn from the
 	# whole catalogue, not the defeated deck). The flag is consumed so later spins roll normally.
 	var forced_def: CardDefinition = null
@@ -495,18 +536,7 @@ func _do_spin() -> void:
 	else:
 		reel_faces = _losing_reel_faces()
 
-	# Start all reels spinning (blurred + cycling).
-	for i: int in range(3):
-		_reel_spinning[i] = true
-		_set_blur(i, true)
-		_set_reel_border(i, _NEUTRAL_BORDER)
-	await _wait(SPIN_LEADIN)
-
-	# Finalize left → right with a gap between each.
-	for i: int in range(3):
-		_finalize_reel(i, reel_faces[i], caption_faces)
-		if i < 2:
-			await _wait(REVEAL_GAP)
+	await _animate_faces(reel_faces, caption_faces)
 
 	if not win or not _can_pay():
 		return
@@ -525,6 +555,17 @@ func _do_spin() -> void:
 			if win_def != null:
 				await _flash_win(win_def)
 				if _can_pay(): card_won.emit(win_def)
+
+func _animate_faces(faces: Array, caption: bool) -> void:
+	for i: int in range(3):
+		_reel_spinning[i] = true
+		_set_blur(i, true)
+		_set_reel_border(i, _NEUTRAL_BORDER)
+	await _wait(SPIN_LEADIN)
+	for i: int in range(3):
+		_finalize_reel(i, faces[i], caption)
+		if i < 2:
+			await _wait(REVEAL_GAP)
 
 ## Settles one reel on its face: a CardDefinition (a won card) or a concept-art path (everything
 ## else). Untyped on purpose — see the comment on reel_faces in _do_spin().
@@ -562,7 +603,10 @@ func _losing_reel_faces() -> Array:
 func _on_cycle_tick() -> void:
 	for i: int in range(3):
 		if _reel_spinning[i]:
-			_set_reel_card(i, _random_pool_card(), true, false)
+			if reel_face_provider.is_valid():
+				_set_reel_face(i, reel_face_provider.call(i), true, false)
+			else:
+				_set_reel_card(i, _random_pool_card(), true, false)
 
 ## Sets a reel's artwork/fallback color. blurred toggles the blur shader;
 ## show_name controls the caption (hidden while spinning).
@@ -575,8 +619,9 @@ func _set_reel_card(index: int, card: CardDefinition, blurred: bool, show_name: 
 	var name_label: Label = reel["name"]
 	var texture: Texture2D = null
 	if card != null:
-		texture = CardDatabase.get_card_texture(card.id)
+		texture = card_texture(card)
 		bg.color = _fallback_color(card)
+	tex.stretch_mode = TextureRect.STRETCH_SCALE
 	tex.texture = ArtFocus.make_atlas(texture, card.art_focus) if texture != null else null
 	tex.visible = texture != null
 	name_label.text = card.card_name if (card != null and show_name) else ""
@@ -592,7 +637,7 @@ func _set_blur(index: int, blurred: bool) -> void:
 	var mat: ShaderMaterial = _reels[index]["mat"]
 	mat.set_shader_parameter("blur_amount", BLUR_STRENGTH if blurred else 0.0)
 
-## Draws the ONE non-card face this machine has: the gallery piece a collectable win just unlocked,
+## Draws a supplied symbol descriptor or the gallery piece a collectable win just unlocked,
 ## under the white border that means "gallery art" everywhere else in the game (COLLECTABLE_BORDER,
 ## and the Campaign poster's matching swatch).
 ##
@@ -608,6 +653,18 @@ func _set_reel_face(index: int, face: Variant, blurred: bool, caption: bool = fa
 		return
 	var reel: Dictionary = _reels[index]
 	var tex: TextureRect = reel["tex"]
+	if face is Dictionary:
+		var texture: Texture2D = face.get("texture") as Texture2D
+		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tex.texture = texture
+		tex.visible = texture != null
+		(reel["bg"] as ColorRect).color = face.get("background", CONCEPT_FALLBACK_BG)
+		(reel["name"] as Label).text = str(face.get("name", "")) if caption else ""
+		(reel["panel"] as Control).tooltip_text = str(face.get("name", ""))
+		_set_reel_border(index, _NEUTRAL_BORDER if blurred else face.get("color", COLLECTABLE_BORDER))
+		_set_blur(index, blurred)
+		return
+	tex.stretch_mode = TextureRect.STRETCH_SCALE
 	var path: String = String(face)
 	var texture: Texture2D = null
 	if path != "":
@@ -629,7 +686,14 @@ func _set_reel_border(index: int, color: Color) -> void:
 ## The rarity color used to border a settled reel/reward: bronze (Common), silver (Odd),
 ## gold (Rare), purple (Exotic).
 func _rarity_border(card: CardDefinition) -> Color:
+	if reward_card_color.is_valid():
+		return reward_card_color.call(card)
 	return Constants.RARITY_COLORS.get(card.rarity, _NEUTRAL_BORDER)
+
+func card_texture(card: CardDefinition) -> Texture2D:
+	if reward_card_texture.is_valid():
+		return reward_card_texture.call(card)
+	return CardDatabase.get_card_texture(card.id)
 
 ## Flashes the matched reels gold, then settles them back to the won card's rarity color.
 func _flash_win(win_def: CardDefinition) -> void:
@@ -690,6 +754,12 @@ func _roll_outcome() -> Dictionary:
 ## the reels first and banks it afterwards (see _do_spin). Empty when every collectable is owned.
 func _pick_collectable() -> String:
 	var locked: PackedStringArray = StatsMgr.locked_collectables()
+	if reward_art_filter.is_valid():
+		var allowed := PackedStringArray()
+		for path: String in locked:
+			if bool(reward_art_filter.call(path)):
+				allowed.append(path)
+		locked = allowed
 	if locked.is_empty():
 		return ""
 	return locked[randi() % locked.size()]
@@ -719,7 +789,7 @@ func _random_pool_card() -> CardDefinition:
 func _bounty_icon_def() -> CardDefinition:
 	if _bounty_card_id != &"":
 		var def: CardDefinition = CardDatabase.get_card(_bounty_card_id)
-		if def != null and def.rarity == Constants.Rarity.EXOTIC and def.card_class == Constants.CardClass.ICON:
+		if def != null and def.rarity == Constants.Rarity.EXOTIC and def.card_class == Constants.CardClass.ICON and _card_allowed(def):
 			return def
 	return _random_exotic_icon()
 
@@ -747,19 +817,26 @@ func _random_exotic_icon() -> CardDefinition:
 
 ## True when `card` belongs to the payout's season — or always, when unscoped.
 func _in_season(card: CardDefinition) -> bool:
-	return _season < 0 or int(card.season) == _season
+	return _card_allowed(card) and (_season < 0 or int(card.season) == _season)
+
+func _card_allowed(card: CardDefinition) -> bool:
+	return reward_card_filter.is_null() or bool(reward_card_filter.call(card))
 
 ## `cards` narrowed to the payout's season. Falls back to the unfiltered list when the filter would
 ## empty it: a deck that somehow holds no card of its own season (a hand-authored mix, a mod pack)
 ## should still pay out something rather than turning the machine into "No Spoils".
 func _season_scoped(cards: Array[CardDefinition]) -> Array[CardDefinition]:
-	if _season < 0:
-		return cards
-	var scoped: Array[CardDefinition] = []
+	var allowed: Array[CardDefinition] = []
 	for card: CardDefinition in cards:
+		if _card_allowed(card):
+			allowed.append(card)
+	if _season < 0:
+		return allowed
+	var scoped: Array[CardDefinition] = []
+	for card: CardDefinition in allowed:
 		if _in_season(card):
 			scoped.append(card)
-	return scoped if not scoped.is_empty() else cards
+	return scoped if not scoped.is_empty() else allowed
 
 func _distinct_pool_count() -> int:
 	var ids: Dictionary = {}
@@ -768,6 +845,8 @@ func _distinct_pool_count() -> int:
 	return ids.size()
 
 func _fallback_color(card: CardDefinition) -> Color:
+	if reward_card_color.is_valid():
+		return _rarity_border(card).darkened(0.45)
 	# Tint the bare reel with the card's rarity color so art-less decks still
 	# read as distinct cards.
 	var base: Color = Constants.RARITY_COLORS.get(card.rarity, Color("#222233"))
@@ -786,6 +865,9 @@ func _fallback_color(card: CardDefinition) -> Color:
 ## resize the machine; keeping every reading to one short token means the row never has to move.
 func _update_status() -> void:
 	if _status_label == null:
+		return
+	if not status_text_override.is_empty():
+		_status_label.text = status_text_override
 		return
 	if not _configured:
 		# Configured is what fills the pool and the spin count; before that there is nothing true to

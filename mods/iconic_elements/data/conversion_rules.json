@@ -1,0 +1,65 @@
+{
+  "element_map": {
+    "FIRE": 6,
+    "STORM": 9,
+    "FROST": 7,
+    "POISON": 2,
+    "MAGIC": 12,
+    "HEAL": 5,
+    "SANGUINE": 11,
+    "HEX": 1,
+    "SHRED": 3
+  },
+  "faction_fallback": {
+    "IMPERIAL_LEGION": 4,
+    "MAGES_GUILD": 12,
+    "TRASHFIGHTERS": 3,
+    "BARDS_COLLEGE": 8,
+    "GOURMET_GUILD": 5,
+    "SHADOW_LEGION": 11,
+    "REDFANG_ARMADA": 6,
+    "CRESCENT_ACADEMY": 10,
+    "PAINTED_SIRENS": 12,
+    "MOTLEY_FLOTILLA": 1,
+    "SCRAPHAULERS": 4,
+    "GILDED_GALLEY": 7,
+    "BLACK_BANNER": 2,
+    "CAMPBELLCORP": 3,
+    "MARATECH": 9,
+    "REGENSYS": 5,
+    "NOURISHCO": 5,
+    "LYREWIRE": 8,
+    "PRISMACARTA": 12,
+    "MERCNET": 10
+  },
+  "keyword_map": {
+    "POISON_BLADES": "poison",
+    "SANGUINE_BLADES": "drainlife",
+    "LIFESTEAL": "drainlife",
+    "HEAL": "heal",
+    "REGENERATE": "heal",
+    "STUN": "icebolt",
+    "SHIELD_BREAK": "destroy",
+    "SHRED": "destroy",
+    "GROWTH": "growth"
+  },
+  "element_ability": {
+    "FIRE": "firebolt",
+    "STORM": "lightning",
+    "FROST": "icebolt",
+    "POISON": "poison",
+    "MAGIC": "lightning",
+    "HEAL": "heal",
+    "SANGUINE": "drainlife",
+    "HEX": "rewind",
+    "SHRED": "destroy"
+  },
+  "card_overrides": {
+    "mg_fire_mage_mik": {
+      "element": 6
+    },
+    "mg_ice_mage_ram": {
+      "element": 7
+    }
+  }
+}

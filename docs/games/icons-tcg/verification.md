@@ -17,6 +17,8 @@ Each check must exit zero, print its specific success marker, and emit no assert
 
 ## Documentation navigation check
 
+`--checks menu_standards` checks cross-game action colors, Icons Mini carousel navigation and build filtering, profile control proportions, flush banners, the lazy profile-customization boundary at desktop/landscape/portrait sizes, half-board art dimensions/persistence/rendering, and legacy AI/LAN history captions.
+
 `--checks menu_layout` exercises the actual Quick Play selectors, compact Random action, filter disclosure, narrow caption bands, eight-card deck providers and LAN identity rows. Rendered inspection at normal and enlarged UI scales remains separate from the headless geometry assertions.
 
 Run `python3 tools/verify_tcg_docs.py` after changing the canonical entry points or topic pages. It checks local Markdown link targets, retired-context dependencies, borrowed product references, and Git ignore visibility in the active TCG document set. This is a navigation/content check, not gameplay verification, an exhaustive IP search, or validation of external URLs.
@@ -30,7 +32,7 @@ The labels below are printed by [the documentation contract scene](../../../tool
 | Claim / expected example | Owning implementation | Executable check and scope |
 | --- | --- | --- |
 | E01–E12: opening seven, first turn skips its normal draw, later fixed one-card draws respect seven-card cap; banked +3 income; paid draws cost 1/2/3 and reset next turn; DRAW → PLAY → END | `TCGMatchRules.standard()`, `default.tres`, `TCGMatchManager.start_match`, `_execute_draw_phase`, `_execute_end_phase`, `_purchase_draw` | `--checks docs`: real turn boundaries, independent banks, rejected full-hand/insufficient-SP draws. `rules` adds authored card costs and stance keywords. |
-| U01–U06: standard ATTACK upkeep restores zero shield; DEFENSE adds half, rounded up and capped; custom hand/income/draw rules apply | `TCGMatchManager._execute_draw_phase`, `TCGCardInstance.regenerate_shields` | `docs`: 0/5 shield stays 0 in ATTACK; DEFENSE becomes 3 then 5. Custom setup/income/refill/paid-draw example exercises the manager. `bars` also checks stance percentage preservation and rendered pool ceilings. |
+| U01–U06: standard ATTACK upkeep restores zero shield; DEFENSE adds half, rounded up and capped; custom hand/income/draw rules apply | `TCGMatchManager._execute_draw_phase`, `TCGCardInstance.regenerate_shields` | `docs`: 0/5 shield stays 0 in ATTACK; DEFENSE becomes 3 then 5. Custom setup/income/refill/paid-draw example exercises the manager. `bars` also checks flat stance SHD grants/removals, empty pools, doubled modifiers, overshield and rendered pool ceilings. |
 | T01–T10: the first player at zero HP loses; results emit once, there is no draw outcome or match turn limit; failed draws cost 5 direct HP | `TCGMatchManager.apply_remote_direct_attack`, `_check_hp_death`, `_begin_turn`, `concede`; `TCGBoardState.draw_cards`, player-HP setters | `docs`: both seats' lethal attacks and terminal snapshots, repeated terminal calls and concessions, full-hand empty-deck HP 15 → 10 → 5 → 0 with shields unchanged under fixed/refill rules, first-lethal ordering, both decks exhausted and 61 real turns despite legacy limit input. `rules` also checks legacy resource/dictionary loading, fixed settings, opening-deal exemption, partial multi-draw fatigue and successful last-card draws. |
 | N01–N10: supported remote requests use authoritative legality and pricing; referee/clock paths can advance or terminate play | `TCGMatchManager.request_purchase_draw`, `apply_remote_*`, `referee_end_phase`, `referee_force_win`, `_process` | `docs`: local/remote paid-draw parity; wrong phase, index, ownership and finished-match rejection; actual remote spawn, referee advance/winner, timer expiry on an empty active board. This is engine API coverage, not transport coverage for every action. |
 | N11–N14: each seat sees its own hand; spectators see counts with both hands concealed; seat B perspective is reversed | `MultiplayerBattleViewController._build_snapshot_for_peer`, `TCGBoardState.build_side_view` | `docs`: real tournament seat A/B/spectator snapshot construction, distinct face HP, turn flags and progressive draw price. |
@@ -39,11 +41,27 @@ The labels below are printed by [the documentation contract scene](../../../tool
 
 ## Focused contracts
 
+`mod_presentation_api` exercises the actual shared speed button and timing API,
+core/mod agreement, deterministic frame-paced native AI, live speed changes,
+cancellation when a match closes or its profile changes, actual pause/resume,
+reward-source reset on a reused screen, and the legacy library's delegation to
+the active collection UI.
+The editing/reward/presentation checks cover both consumers of the public picker,
+detail and postgame seams.
+
+`profile_lifecycle` exercises active-profile deletion through real mod overlays,
+last-used fallback, currency reload and final-profile recreation.
+`mod_achievements` exercises mod registration, live profile tabs, event thresholds,
+disabled-pack retention, profile isolation and legacy saves. Both use disposable
+profiles. `iconic_elements_rewards` additionally checks receipt-bound achievement
+events and rejection of duplicate, losing, spectator and PVP settlements.
+
 These selections are part of the default runner. Their fixtures call production code with independent expected outcomes; broader visual/platform behavior still needs the release checks below.
 
 | Selection | Contract and boundary |
 | --- | --- |
 | `audio`, `audio_lifecycle` | Audio playback and production shutdown, including immediate music/SFX exit and window-close handling. The manager waits for playback retirement rather than suppressing engine errors. |
+| `illustrated_log` | [`verify_illustrated_combat_log`](../../../tools/verify_illustrated_combat_log.gd): shared tall rows, focused square artwork, explicit references, original replay text, accessible names, filtering, missing-art fallback, unchanged compact mode, both battle integrations and validated Elements LAN references. `iconic_elements_privacy` also checks that actual cloak-removal actions do not expose a card-art reference. |
 | `reveal` | Earned top-card knowledge, actual per-seat snapshot privacy, mirrored reconstruction, old-snapshot defaults, draw/shuffle invalidation and the deck indicator. |
 | `outcomes` | [`verify_tcg_attack_outcomes`](../../../tools/verify_tcg_attack_outcomes.gd): direct damage/healing/immunity/Cleanse and separate Parry/ward return probabilities against actual commits. Random on-hit changes can alter later effects; this is not an exhaustive sequence simulator. |
 | `specials` | [`verify_tcg_special_effects`](../../../tools/verify_tcg_special_effects.gd): direct/side/banded damage, buff ordering/duration, healing, recurrence, economy and preview purity through the shared Special catalog. |
@@ -60,7 +78,7 @@ These selections are part of the default runner. Their fixtures call production 
 | `asset_manifest` | `tools/verify_tcg_asset_manifest.tscn`: season feature interpretation, actual TCG preset exclusions and generic image/model source-scan filtering | Preserves other-product behavior; tests catalogue eligibility without editor-only APIs. Pack inspection must still confirm emitted references resolve in each actual export. |
 | `elements` | `tools/test_element_ticks.gd`: element ticks, resistance, cumulative proc chance and speed scaling | Check the current authored Mesmerize moves and their actual STUN contract; historical corpus counts are not design rules. |
 | `canon` | `tools/verify_card_canon.tscn`: current authored abilities, named cards, fire/storm contracts | Current descriptions govern intended behavior. Multiple authored stat modifiers are valid; an older universal one-stat rule must not reject them. |
-| `bars` | `tools/verify_card_slot_bars.tscn`: stat bars, shield ratios, pips and gear previews | Headless assertions do not establish visual polish on exported platforms. |
+| `bars` | `tools/verify_card_slot_bars.tscn`: stat bars, flat stance shield modifiers, pips and gear previews | Headless assertions do not establish visual polish on exported platforms. |
 | `lan` | `tools/verify_multiplayer_versions.tscn`: real ENet loopback handshake, mismatch consent/rejection, role assignment, late join and OS/binary-architecture metadata | Requires free TCP/UDP game port 9510. It does not test all relayed gameplay verbs or guarantee previous-release compatibility; the optional legacy-client scenario requires an actual previous-release script. |
 | `tutorial`, `help` | `tools/verify_tutorial.tscn`, `tools/verify_help_menu.tscn`: registry/content, popup/demo construction, live lesson wiring, reward/campaign-stat separation, help navigation/layout | Tutorial reward checks write the disposable profile. Engine-backed demonstrations and independent lesson fixtures verify specific claims; arbitrary save migration and full campaign progression remain broader than these checks. Audio-owning scenes exercise production shutdown. |
 | `aoe` | `tools/verify_aoe_targeting.tscn`: whole-side targeting predicates, card data and actual controller input | Background, empty-square and protected-occupant clicks check card/SP spending, wrong-side cancellation, protection and empty-side no-spend. Audio-owning scenes exercise production shutdown. |
@@ -74,3 +92,60 @@ See [turns and combat](turns-and-combat.md) for gameplay ownership, [networking]
 - Exercise the documented special-targeting and healing lessons through real clicks. Inspect small-window help, card previews and post-game screens on the intended renderer, including fast exit during music/SFX playback.
 - Export and launch the intended TCG desktop/web products with release season gates, bundled notices and expected resources. Presets, parser success and a headless full-project scene run do not prove an export works.
 - Check deck editing, save/load/reload, mods and history/replay compatibility with their focused existing tools when those contracts change. This audit did not establish complete persistence, replay, statistical balance, or difficulty-ordering coverage.
+
+## Alternate rules mod
+
+Build [IconicElements' optional Original engine](../../../mods/iconic_elements/native/README.md) with `python3 mods/iconic_elements/native/build_native.py --test`. This verifies pinned source hashes and runs Original fixtures plus the bundled upstream tests. The native replay tool described there completes all 65 valid imported decks at two seeds and compares actions/state hashes with presentation effects enabled and disabled.
+
+`python3 tools/run_tcg_contract_checks.py --checks iconic_elements_catalogue iconic_elements iconic_elements_ui iconic_elements_privacy iconic_elements_rewards iconic_elements_editing iconic_elements_collection iconic_elements_flow iconic_elements_symbols iconic_elements_onboarding` covers the 478-card import, exact native fields, original starters/named decks, library/editor, dormant mapping preservation, S25/S26 type-compatible/name-matched art donors, original actions/private views, native AI completion, classic square/vertical-hand presentation, shared portrait identities, actual hand/discard input and profile-bound Spoils of War. `python3 mods/iconic_elements/tests/run_network_checks.py` runs actual multi-process mod ENet and shared menu-to-postgame routes. Bundled mods are enabled for these checks; writes use disposable XDG profiles. This evidence covers representative rules and adapter boundaries, not every card interaction, balance or export compatibility. Akebono is explicitly unavailable because its source deck references missing code `3042`; no Top 50 dataset is supplied. Only Linux x86_64 native execution has been exercised.
+
+The `iconic_elements_editing` selection exercises the mod library gear, shared deck/art picker and
+popup shells, profile-specific save/reload/reset, actual native edited stats, validation and profile
+isolation, doubled detail text, full source-art framing and scrolling long rules.
+`iconic_elements_ui` checks zero-cost hand display, gold playability, pip images,
+single-row support bands, section borders and viewport clicks on the centered
+END/DISCARD action alongside input/privacy/layout. The mod ENet runner includes `--case custom_cards`
+for host-authored values and artwork reaching a guest. Native checks cover edited draws, clones,
+transformations, card text and rejected overrides; imported/default gameplay fixtures remain separate.
+
+`iconic_elements_collection` covers original-card ownership/purchases, 30–60-card
+validation, profile persistence and concurrent grants, element/portrait pickers,
+EtG filters, actual core/mod shell and browser reuse, and profile changes.
+`iconic_elements_symbols` checks core fallback and mod CC0 symbol loading, bundled resource artwork,
+enlarged Mark art and flat fallbacks across field/shared tile/detail surfaces, zero-cost display and blank hidden faces.
+The three-row UI fixture exercises all 23 creatures per side, 16 distinct permanent
+targets per side, equipment, guest orientation and reserved corners. Inspect its
+rendered captures at 1280×720 and 1600×900 for visual fit.
+
+`python3 mods/iconic_elements/tests/run_transaction_checks.py` covers twelve
+interruption boundaries with paired processes sharing a disposable XDG profile.
+It checks purchase/sale inventory and balances, reward receipts and achievement
+progress, incomplete entry-fee refunds, idempotent recovery and preservation of
+malformed or unexpectedly edited files. This is process-restart evidence, not a
+power-loss or concurrent-process guarantee; see
+[ADR 0042](../../architecture/decisions/0042-profile-economy-transactions.md).
+`python3 mods/iconic_elements/assets/build_quanta.py --check` verifies the twelve
+supplied CC0 WebPs, their alpha-processed runtime PNGs and the retained Chroma
+exception against recorded hashes; provenance and processing live in
+[the mod asset record](../../../mods/iconic_elements/assets/marks/README.md).
+`iconic_elements_flow` exercises actual main-menu
+buttons, shared Quickplay grids through native match startup and return, mod PVP,
+Deck/Shop routes, console gating/grants and restoration of core routes after the
+mod is disabled. Reward checks use pinned Original loot selection and assert
+actual EtG collection writes without core card grants.
+
+`iconic_elements_onboarding` exercises first-entry starter selection with the real
+shared profile-creator component, cancellation without allocation, per-profile
+persistence, existing-save migration and the common entry gate. Collection checks
+cover the larger three-by-four element filters with a separate Chroma control.
+Profile-writing fixtures use the runner's disposable XDG directories.
+
+`iconic_elements_interactions` uses actual viewport clicks for play/activation,
+public targets, desktop hover previews with complete rules, touch inspection,
+click-through targeting, shared pause-menu Escape flow, and hidden-card privacy. It also
+checks counted poison/freeze circles and player poison overlays.
+`iconic_elements_ui` checks Enter/keypad Enter, text-entry and modal guards, the
+wider creature sections, larger squares and scrolling support bands. Inspect
+the captured dense board and status examples at both supported test resolutions.
+
+`mod_currencies` verifies isolated registered balances, symbol rendering, profile changes, legacy saves, malformed storage, overflow and multi-document recovery. `iconic_elements_oracle` verifies daily UTC claims, restart/clock rollback protection, profile binding, actual shared-reel reveal, zodiac correspondence and card acquisition. Collection/reward checks cover seven quests, upgrade conversion, editable legacy decks, six-copy families, Electrum mastery payouts and pre-reveal spin settlement. `python3 mods/iconic_elements/tests/run_transaction_checks.py` exercises interruption recovery for purchases, sales, progression rewards, pair/card spins and entry refunds. These fixtures do not establish every historical card interaction.

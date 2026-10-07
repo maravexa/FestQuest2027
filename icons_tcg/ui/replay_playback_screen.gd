@@ -86,7 +86,10 @@ func _ready() -> void:
 		str(header.get("player_name", "Player 1")),
 		&"",
 		str(header.get("opponent_name", "Player 2")),
-		&""
+		&"",
+		null,
+		StringName(str(header.get("player_board_background", "none"))),
+		StringName(str(header.get("opponent_board_background", "none")))
 	)
 
 	_build_playback_bar()

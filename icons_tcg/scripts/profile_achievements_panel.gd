@@ -37,6 +37,8 @@ var _list_column: VBoxContainer = null
 var _tab_buttons: Dictionary = {}
 ## "Progress: N% (Unlocked / Total)", right-anchored on the filter row.
 var _progress_label: Label = null
+var _layout: VBoxContainer
+var _filter_bar: Control
 
 ## Reach AchievementMgr through the scene tree rather than its global autoload identifier (its cyclic
 ## ProfileMgr-cluster dependency makes the compile-time global resolve non-deterministically). The
@@ -46,6 +48,7 @@ func _achievements() -> Node:
 
 func _ready() -> void:
 	var root: VBoxContainer = VBoxContainer.new()
+	_layout = root
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_theme_constant_override("separation", 12)
 	add_child(root)
@@ -53,7 +56,8 @@ func _ready() -> void:
 	# The filter row across the top (All + one per mini-game, plus the progress readout), then the
 	# scrolling row list beneath. A build that ships a single mini-game (the portable Icons TCG
 	# standalone) has nothing to filter BETWEEN, so it gets the row without the tabs.
-	root.add_child(_build_filter_bar())
+	_filter_bar = _build_filter_bar()
+	root.add_child(_filter_bar)
 
 	# The roster runs past one screenful, so it scrolls vertically. Horizontal scrolling is disabled
 	# so the rows stretch to the tab width (matching the Stats tab).
@@ -84,6 +88,22 @@ func _ready() -> void:
 	# An unlock earned while this panel is open (a popup firing behind it) restyles its row from
 	# locked to unlocked AND moves the readout, so both are refreshed together.
 	_achievements().achievements_changed.connect(_on_achievements_changed)
+	_achievements().roster_changed.connect(_on_roster_changed)
+
+func _on_roster_changed() -> void:
+	if not is_inside_tree() or is_queued_for_deletion():
+		return
+	if _filter != FILTER_ALL and not _achievements().get_game_order().has(_filter):
+		_filter = FILTER_ALL
+	_layout.remove_child(_filter_bar)
+	_filter_bar.queue_free()
+	_tab_buttons.clear()
+	_filter_bar = _build_filter_bar()
+	_layout.add_child(_filter_bar)
+	_layout.move_child(_filter_bar, 0)
+	_rebuild_list()
+	_update_tab_colours()
+	_refresh_progress()
 
 ## Builds the filter row: the mini-game tabs on the left, the completion readout right-anchored on
 ## the same line.
@@ -217,6 +237,8 @@ func _refresh_progress() -> void:
 ## An achievement unlocked while this panel is on screen: its row must flip to the unlocked styling
 ## and the readout must count it.
 func _on_achievements_changed() -> void:
+	if not is_inside_tree() or is_queued_for_deletion():
+		return
 	_rebuild_list()
 	_refresh_progress()
 

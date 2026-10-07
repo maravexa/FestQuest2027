@@ -11,6 +11,66 @@
 ## Registered as an autoload AFTER StatsMgr / CardCollectionMgr so it can resolve them and
 ## the active profile path in its own _ready().
 extends Node
+const ProfileJSON = preload("res://shared/util/profile_json.gd")
+
+## Builds an achievement after-image for a currency-coordinated transaction.
+## Does not mutate live progress or emit unlock notifications before commit.
+func prepare_mod_event(mod_id: String, event: String, profile_id: String) -> Dictionary:
+	if not _profile().has_profile() or profile_id != str(_profile().get_profile_id()):
+		return {"error": ERR_UNAUTHORIZED}
+	var result := ProfileJSON.recover(str(_profile().get_profile_dir()))
+	if result != OK:
+		return {"error": result}
+	var loaded := ProfileJSON.read(str(_profile().get_profile_path(ACHIEVEMENTS_FILE)), {"unlocked": [], "mod_progress": {}})
+	if loaded.error != OK:
+		return loaded
+	var value: Dictionary = loaded.data
+	if not _valid_document(value):
+		return {"error": ERR_FILE_CORRUPT}
+	var matching: Array[Dictionary] = []
+	for entry: Dictionary in _mod_roster:
+		if str(entry.mod_id) == mod_id and str(entry.event) == event:
+			matching.append(entry)
+	if not matching.is_empty():
+		if not value.has("mod_progress"):
+			value.mod_progress = {}
+		var key := "mod:%s:%s" % [mod_id, event]
+		value.mod_progress[key] = mini(int(value.mod_progress.get(key, 0)) + 1, MAX_MOD_PROGRESS)
+		for entry: Dictionary in matching:
+			if not str(entry.id) in value.unlocked and int(value.mod_progress[key]) >= int(entry.get("target", 1)):
+				value.unlocked.append(str(entry.id))
+	return {"error": OK, "data": value}
+
+func _valid_document(value: Dictionary) -> bool:
+	if not value.get("unlocked") is Array or not value.get("mod_progress", {}) is Dictionary:
+		return false
+	for id: Variant in value.unlocked:
+		if not id is String:
+			return false
+	for key: Variant in value.get("mod_progress", {}):
+		var count: Variant = value.mod_progress[key]
+		if not key is String or not (count is float or count is int):
+			return false
+		if not is_finite(float(count)) or count < 0 or count > MAX_MOD_PROGRESS or float(count) != floor(float(count)):
+			return false
+	return true
+
+func _prepare_mutation() -> bool:
+	if not _profile().has_profile():
+		return false
+	var prepared := prepare_mod_event("", "", str(_profile().get_profile_id()))
+	if prepared.error != OK:
+		return false
+	_load_from_disk()
+	return true
+
+func accept_profile_transaction() -> void:
+	var previous := _unlocked.duplicate()
+	_load_from_disk()
+	for entry: Dictionary in _mod_roster:
+		if not previous.has(str(entry.id)) and _unlocked.has(str(entry.id)):
+			achievement_unlocked.emit(entry.id, entry.title, entry.description)
+	achievements_changed.emit()
 
 ## Emitted once per achievement the moment it transitions from locked to unlocked. The
 ## in-game popup listens for this to slide a notification up from the bottom bar.
@@ -21,8 +81,12 @@ signal achievement_unlocked(id: StringName, title: String, description: String)
 @warning_ignore("unused_signal")
 signal achievements_changed
 
+## Enabled mod definitions changed; consumers must rebuild their game filters too.
+signal roster_changed
+
 ## Standalone per-profile persistence file name (resolved against the active profile dir).
 const ACHIEVEMENTS_FILE: String = "achievements.json"
+const MAX_MOD_PROGRESS: int = 2147483647
 
 ## Directory holding the bespoke achievement photos (assets/achievements/iconstcg/). A roster
 ## entry's optional `icon` field is a filename inside this directory; get_icon_texture() loads it.
@@ -83,12 +147,19 @@ const ROSTER: Array[Dictionary] = [
 	{"id": &"supersized", "title": "Supersized", "description": "Save your first XL Deck"},
 	# --- Other mini-games. Tagged with a "game" id so the Achievements tab can filter by mini-game and
 	# badge each row. Roster entries WITHOUT a "game" field default to GAME_ICONS_TCG (see game_for). ---
+	{"id": &"td_unlock_odd", "title": "Odd Defender", "description": "Unlock Odd Campaign", "game": &"icons_td"},
+	{"id": &"td_unlock_rare", "title": "Rare Defender", "description": "Unlock Rare Campaign", "game": &"icons_td"},
+	{"id": &"td_unlock_exotic", "title": "Exotic Defender", "description": "Unlock Exotic Campaign", "game": &"icons_td"},
+	{"id": &"td_unlock_endless", "title": "Endless Defender", "description": "Unlock Endless Campaign", "game": &"icons_td"},
+	{"id": &"td_nice", "title": "NICE", "description": "Reach wave 69 in Campaign Endless mode", "game": &"icons_td"},
+	{"id": &"td_tropical_towers", "title": "Tropical Towers", "description": "Unlock Season 26 Campaign", "game": &"icons_td"},
+	{"id": &"td_no_specials", "title": "What's the Special?", "description": "Complete a TD Campaign match without unlocking any Specials", "game": &"icons_td"},
+	{"id": &"td_impatient_defender", "title": "Impatient Defender", "description": "Prematurely spawn the next creep wave 100 times in TD Campaign", "game": &"icons_td"},
 	{"id": &"td_campaign_win", "title": "Tower Defender", "description": "Win a campaign match in Icons TD", "game": &"icons_td"},
-	{"id": &"td_campaign_complete", "title": "Campaign Defender", "description": "Clear all four finite Icons TD Campaign maps", "game": &"icons_td"},
 	{"id": &"td_three_star_clear", "title": "Unbroken Defense", "description": "Earn three stars in an Icons TD Campaign match", "game": &"icons_td"},
 	{"id": &"td_campaign_three_stars", "title": "Complete Defense", "description": "Earn three stars on all four finite Icons TD Campaign maps", "game": &"icons_td"},
-	{"id": &"td_veteran_tower", "title": "Veteran Tower", "description": "Win an Icons TD Campaign match after a tower reaches level four", "game": &"icons_td"},
-	{"id": &"td_icon_breaker", "title": "Icon Breaker", "description": "Defeat 100 Icon creeps in Icons TD Campaign attempts", "game": &"icons_td"},
+	{"id": &"td_veteran_tower", "title": "Veteran Tower", "description": "Reach tower level four in an Icons TD Campaign attempt", "game": &"icons_td"},
+	{"id": &"td_icon_breaker", "title": "Creep Reaper", "description": "Defeat 100 Icon creeps in Icons TD Campaign attempts", "game": &"icons_td"},
 	{"id": &"td_prepared_caster", "title": "Prepared Caster", "description": "Win an Icons TD Campaign match after casting four different Specials", "game": &"icons_td"},
 	{"id": &"td_concentrated_fire", "title": "Concentrated Fire", "description": "Defeat five creeps with one Special cast in an Icons TD Campaign attempt", "game": &"icons_td"},
 	{"id": &"empire_campaign_win", "title": "Conqueror", "description": "Win a campaign match in Empire Icon", "game": &"empire_icon"},
@@ -145,6 +216,9 @@ const LEGACY_IDS: Dictionary = {
 
 ## Unlocked achievement ids, stored as a set: { id_string: true }.
 var _unlocked: Dictionary = {}
+var _mod_roster: Array[Dictionary] = []
+var _mod_labels: Dictionary = {}
+var _mod_progress: Dictionary = {}
 
 # ---------------------------------------------------------------------------
 # Lifecycle
@@ -154,6 +228,82 @@ func _ready() -> void:
 	_decks().xl_deck_saved.connect(_on_xl_deck_saved)
 	if _profile().has_profile():
 		_load_from_disk()
+	var loader: Node = get_node("/root/ModLoader")
+	loader.mods_loaded.connect(_refresh_mod_roster)
+	loader.mod_list_changed.connect(_refresh_mod_roster)
+	loader.mod_enabled_changed.connect(func(_id: StringName, _enabled: bool) -> void: _refresh_mod_roster())
+	_refresh_mod_roster()
+
+
+func _refresh_mod_roster() -> void:
+	_mod_roster.clear()
+	_mod_labels.clear()
+	for mod: Dictionary in get_node("/root/ModLoader").get_loaded_mods():
+		if not bool(mod.get("enabled", false)) or not _mod_is_available(mod):
+			continue
+		var path: String = str(mod.get("path", "")).path_join("achievements.json")
+		if not FileAccess.file_exists(path):
+			continue
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if not parsed is Array:
+			push_warning("AchievementMgr: expected an array in %s" % path)
+			continue
+		var mod_id: String = str(mod.mod_id)
+		var game: StringName = StringName("mod:" + mod_id)
+		for raw: Variant in parsed:
+			if not raw is Dictionary or not _valid_mod_definition(raw):
+				push_warning("AchievementMgr: invalid achievement definition in %s" % path)
+				continue
+			var id: StringName = StringName("%s:%s" % [game, raw.id])
+			if has_achievement(id):
+				push_warning("AchievementMgr: duplicate achievement %s" % id)
+				continue
+			var entry: Dictionary = raw.duplicate(true)
+			entry.erase("icon_path")
+			entry.merge({"id": id, "game": game, "mod_id": mod_id}, true)
+			var icon: String = str(raw.get("icon", ""))
+			if not icon.is_empty() and not icon.is_absolute_path() and not ".." in icon.split("/") and not "\\" in icon:
+				entry["icon_path"] = str(mod.path).path_join(icon)
+			_mod_roster.append(entry)
+			_mod_labels[game] = str(mod.name)
+	roster_changed.emit()
+
+
+func _mod_is_available(mod: Dictionary) -> bool:
+	var games: Array = mod.get("games", [])
+	if games.is_empty():
+		return true
+	for game: Variant in games:
+		var id: StringName = &"icons_tcg" if str(game) == "icons_and_minions" else StringName(str(game))
+		if BuildProfile.is_game_available(id):
+			return true
+	return false
+
+
+func _valid_mod_definition(raw: Dictionary) -> bool:
+	for key: String in ["id", "title", "description", "event"]:
+		if not raw.get(key) is String or str(raw[key]).strip_edges().is_empty():
+			return false
+	for key: String in ["id", "event"]:
+		for ch: String in str(raw[key]):
+			if not "abcdefghijklmnopqrstuvwxyz0123456789_".contains(ch):
+				return false
+	var target: Variant = raw.get("target", 1)
+	return (target is int or target is float) and is_finite(float(target)) and float(target) >= 1 and float(target) <= MAX_MOD_PROGRESS and float(target) == floor(float(target))
+
+
+## Call once at the owning gameplay mutation boundary, with its captured profile ID.
+## Unknown/disabled events and stale profile callbacks do not modify progress.
+func record_mod_event(mod_id: String, event: String, profile_id: String) -> bool:
+	if not _mod_roster.any(func(entry: Dictionary) -> bool: return str(entry.mod_id) == mod_id and str(entry.event) == event):
+		return false
+	var prepared := prepare_mod_event(mod_id, event, profile_id)
+	if prepared.error != OK:
+		return false
+	if ProfileJSON.write(str(_profile().get_profile_path(ACHIEVEMENTS_FILE)), prepared.data) != OK:
+		return false
+	accept_profile_transaction()
+	return true
 
 ## XL saves are achievement progress regardless of which UI initiated them. Keeping the trigger
 ## beside the persisted deck mutation prevents another save surface from bypassing Supersized;
@@ -201,6 +351,7 @@ func _brawl_save() -> Node:
 ## empty state. Called by ProfileMgr.
 func reset_for_new_profile() -> void:
 	_unlocked.clear()
+	_mod_progress.clear()
 	_save_to_disk()
 	achievements_changed.emit()
 
@@ -225,12 +376,11 @@ func get_roster() -> Array[Dictionary]:
 ## must only read them. For internal iteration and counting, where get_roster()'s copy would be
 ## pure waste (get_total_count() in particular is called from UI refreshes).
 func _scoped_roster() -> Array[Dictionary]:
-	if BuildProfile.is_full_build():
-		return ROSTER
 	var out: Array[Dictionary] = []
 	for entry: Dictionary in ROSTER:
 		if BuildProfile.is_game_available(game_for(entry["id"])):
 			out.append(entry)
+	out.append_array(_mod_roster)
 	return out
 
 ## True when the achievement with the given id has been unlocked on this profile.
@@ -242,8 +392,6 @@ func is_unlocked(id: StringName) -> bool:
 ## a save carried in from the full game can hold unlocks for mini-games the standalone doesn't
 ## ship, and counting those would report more than 100% complete.
 func get_unlocked_count() -> int:
-	if BuildProfile.is_full_build():
-		return _unlocked.size()
 	var count: int = 0
 	for entry: Dictionary in _scoped_roster():
 		if is_unlocked(entry["id"]):
@@ -269,22 +417,31 @@ func migrate_id(id: StringName) -> StringName:
 ## view — asking get_icon_texture() instead would load every badge in the roster to decide which
 ## ones to offer. Safe for unknown ids (returns false).
 func has_icon(id: StringName) -> bool:
-	var file: String = str(_roster_entry(migrate_id(id)).get("icon", ""))
-	return file != "" and ResourceLoader.exists(ACHIEVEMENT_ART_DIR + file)
+	var path: String = _icon_path(id)
+	return not path.is_empty() and (ResourceLoader.exists(path) or (path.begins_with("user://") and FileAccess.file_exists(path)))
+
+func _icon_path(id: StringName) -> String:
+	var entry: Dictionary = _roster_entry(migrate_id(id))
+	if entry.has("mod_id"):
+		return str(entry.get("icon_path", ""))
+	var file: String = str(entry.get("icon", ""))
+	return ACHIEVEMENT_ART_DIR + file if not file.is_empty() else ""
 
 ## The achievement's bespoke photo (assets/achievements/iconstcg/), or null when the achievement
 ## has no authored art. Callers that show achievement rows (the Achievements tab, the unlock popup)
 ## fall back to AchievementButton's placeholder icon on null; the profile-picture picker only offers
 ## achievements that return a texture here. Safe for unknown ids (returns null).
 func get_icon_texture(id: StringName) -> Texture2D:
-	var entry: Dictionary = _roster_entry(migrate_id(id))
-	var file: String = str(entry.get("icon", ""))
-	if file == "":
+	var path: String = _icon_path(id)
+	if path.is_empty():
 		return null
-	var path: String = ACHIEVEMENT_ART_DIR + file
-	if not ResourceLoader.exists(path):
-		return null
-	return load(path) as Texture2D
+	if ResourceLoader.exists(path):
+		return load(path) as Texture2D
+	if path.begins_with("user://") and FileAccess.file_exists(path):
+		var image: Image = Image.load_from_file(path)
+		if image != null and not image.is_empty():
+			return ImageTexture.create_from_image(image)
+	return null
 
 ## The mini-game an achievement belongs to (one of the GAME_* ids). Entries without an explicit
 ## `game` field are original Icons & Minions achievements, so they default to GAME_ICONS_TCG.
@@ -295,6 +452,8 @@ func game_for(id: StringName) -> StringName:
 ## Human-readable label for a mini-game id, used by the Achievements tab's filter tabs and the
 ## per-row badge. Unknown ids fall back to GAME_ICONS_TCG's label.
 func get_game_label(game: StringName) -> String:
+	if _mod_labels.has(game):
+		return str(_mod_labels[game])
 	return str(GAME_LABELS.get(game, GAME_LABELS[GAME_ICONS_TCG]))
 
 ## Display order of the mini-game filter tabs, scoped to the games this build ships (so the
@@ -305,10 +464,15 @@ func get_game_order() -> Array[StringName]:
 	for game: StringName in GAME_ORDER:
 		if BuildProfile.is_game_available(game):
 			out.append(game)
+	for game: StringName in _mod_labels:
+		out.append(game)
 	return out
 
 ## The roster entry with the given id, or an empty dictionary when no such achievement exists.
 func _roster_entry(id: StringName) -> Dictionary:
+	for entry: Dictionary in _mod_roster:
+		if entry["id"] == id:
+			return entry
 	for entry: Dictionary in ROSTER:
 		if entry["id"] == id:
 			return entry
@@ -323,6 +487,8 @@ func _roster_entry(id: StringName) -> Dictionary:
 ## Emits achievement_unlocked (and so an unlock popup) and achievements_changed, and persists, only
 ## when it newly unlocks.
 func force_unlock(id: StringName) -> bool:
+	if not _prepare_mutation():
+		return false
 	var entry: Dictionary = _roster_entry(id)
 	if entry.is_empty():
 		return false
@@ -338,6 +504,8 @@ func force_unlock(id: StringName) -> bool:
 ## achievement_unlocked for each (so each slides up an unlock popup) and a single achievements_changed,
 ## persisting once for the whole batch.
 func unlock_all() -> int:
+	if not _prepare_mutation():
+		return 0
 	var newly: Array[Dictionary] = []
 	# Scoped like check_all(): "unlock everything" means everything this build lists.
 	for entry: Dictionary in _scoped_roster():
@@ -362,7 +530,7 @@ func unlock_all() -> int:
 ## loading a gamemode, leaving one after a win/loss, and after buying cards. No-op when no
 ## profile is active. Persists once for the whole batch.
 func check_all() -> void:
-	if not _profile().has_profile():
+	if not _prepare_mutation():
 		return
 	var newly: Array[Dictionary] = []
 	# _scoped_roster(), not ROSTER: a build only checks conditions for the mini-games it ships, so
@@ -385,6 +553,9 @@ func check_all() -> void:
 ## Every condition is backed by a StatsMgr counter or a CardCollectionMgr query; an unknown id
 ## falls through to the trailing `return false`.
 func _is_condition_met(id: StringName) -> bool:
+	var entry: Dictionary = _roster_entry(id)
+	if entry.has("mod_id"):
+		return int(_mod_progress.get("mod:%s:%s" % [entry.mod_id, entry.event], 0)) >= int(entry.get("target", 1))
 	match id:
 		&"icons_101":
 			return _stats().get_completed_tutorial_count() >= TUTORIAL_LEVEL_COUNT
@@ -480,16 +651,30 @@ func _is_condition_met(id: StringName) -> bool:
 			return _faction_wins(Constants.GuildFaction.GOURMET_GUILD) >= FACTION_BEAT_WINS
 		&"faction_beat_shadow_legion":
 			return _faction_wins(Constants.GuildFaction.SHADOW_LEGION) >= FACTION_BEAT_WINS
+		&"td_unlock_odd":
+			return _td_save().is_rarity_unlocked(1)
+		&"td_unlock_rare":
+			return _td_save().is_rarity_unlocked(2)
+		&"td_unlock_exotic":
+			return _td_save().is_rarity_unlocked(3)
+		&"td_unlock_endless":
+			return _td_save().is_rarity_unlocked(4)
+		&"td_nice":
+			return maxi(_td_save().get_stat("endless_best_wave"), _td_save().get_stat("s26_endless_best_wave")) >= 69
+		&"td_tropical_towers":
+			return _td_save().is_season_unlocked(Constants.Season.S26)
+		&"td_no_specials":
+			return _td_save().get_stat("matches_without_specials") >= 1
+		&"td_impatient_defender":
+			return _td_save().get_stat("early_waves") >= 100
 		&"td_campaign_win":
 			return _td_save().get_cleared_count() >= 1
-		&"td_campaign_complete":
-			return _td_save().has_campaign_completion()
 		&"td_three_star_clear":
 			return _td_save().get_best_stars() >= 3
 		&"td_campaign_three_stars":
 			return _td_save().has_campaign_completion(3)
 		&"td_veteran_tower":
-			return _td_save().get_stat("best_winning_tower_level") >= 4
+			return maxi(_td_save().get_stat("best_tower_level"), _td_save().get_stat("best_winning_tower_level")) >= 4
 		&"td_icon_breaker":
 			return _td_save().get_stat("boss_kills") >= 100
 		&"td_prepared_caster":
@@ -544,12 +729,11 @@ func _save_to_disk() -> void:
 	if not _profile().has_profile():
 		return
 	var path: String = _profile().get_profile_path(ACHIEVEMENTS_FILE)
-	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
-	if file == null:
-		push_warning("AchievementMgr: cannot write achievements to '%s'" % path)
+	var loaded := ProfileJSON.read(path, {"unlocked": [], "mod_progress": {}})
+	if loaded.error != OK or not _valid_document(loaded.data):
 		return
-	file.store_string(JSON.stringify({"unlocked": _unlocked.keys()}, "\t"))
-	file.close()
+	if ProfileJSON.recover(str(_profile().get_profile_dir())) != OK or ProfileJSON.write(path, {"unlocked": _unlocked.keys(), "mod_progress": _mod_progress}) != OK:
+		push_warning("AchievementMgr: cannot write achievements to '%s'" % path)
 
 ## Public recovery entry point: re-reads this profile's unlocked achievements from disk. Used by
 ## the Settings → Refresh Profile button. No-op without an active profile.
@@ -560,7 +744,10 @@ func reload_from_disk() -> void:
 
 
 func _load_from_disk() -> void:
+	if ProfileJSON.recover(str(_profile().get_profile_dir())) != OK:
+		return
 	_unlocked.clear()
+	_mod_progress.clear()
 	var path: String = _profile().get_profile_path(ACHIEVEMENTS_FILE)
 	if not FileAccess.file_exists(path):
 		return
@@ -571,7 +758,13 @@ func _load_from_disk() -> void:
 	var text: String = file.get_as_text()
 	file.close()
 	var parsed: Variant = JSON.parse_string(text)
-	if parsed is Dictionary:
+	if parsed is Dictionary and parsed.get("unlocked") is Array and parsed.get("mod_progress", {}) is Dictionary:
+		var progress: Variant = parsed.get("mod_progress", {})
+		if progress is Dictionary:
+			for key: Variant in progress:
+				var value: Variant = progress[key]
+				if (value is int or value is float) and is_finite(float(value)) and float(value) >= 0 and float(value) <= MAX_MOD_PROGRESS and float(value) == floor(float(value)):
+					_mod_progress[str(key)] = int(value)
 		var renamed: bool = false
 		for id: Variant in (parsed as Dictionary).get("unlocked", []):
 			var current: StringName = migrate_id(StringName(str(id)))

@@ -1,0 +1,279 @@
+extends RefCounted
+const ProfileJSON = preload("res://shared/util/profile_json.gd")
+## Immutable Original import with detached, per-profile mod customizations.
+const Backend = preload("res://mods/iconic_elements/scripts/backend.gd")
+const ArtMapping = preload("res://mods/iconic_elements/scripts/art_mapping.gd")
+const Customization = preload("res://mods/iconic_elements/scripts/card_customization.gd")
+const ELEMENTS = ["Chroma", "Entropy", "Death", "Gravity", "Earth", "Life", "Fire", "Water", "Light", "Air", "Time", "Darkness", "Aether"]
+const KINDS = ["creature", "weapon", "shield", "permanent", "spell", "pillar"]
+const DATA_PATH := "res://mods/iconic_elements/data/vanilla/catalog.json"
+const REVISION := "1a86d6f81e020d781ad7c203cede320cced1ca64"
+const SAVE_PATH := "user://iconic_elements/overrides.json"
+var rules: Dictionary = {}
+var overrides: Dictionary = {}
+var customizations: Dictionary = {}
+var customization_error := ""
+var _customization_path := ""
+var _profile_scope := ""
+var cards: Dictionary = {}
+var decks: Dictionary = {}
+var error := ""
+var read_only := false
+var mode := "original"
+var _original_cards: Dictionary = {}
+var _descriptions: Dictionary = {}
+var _backend: RefCounted
+
+func _init() -> void:
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(DATA_PATH))
+	if not data is Dictionary or data.get("revision") != REVISION or not data.get("cards") is Array or data.cards.size() != 478:
+		error = "The pinned Original catalogue is missing or invalid. Include the IconicElements vanilla data files in this build."
+		return
+	for card: Dictionary in data.cards:
+		var normalized: Dictionary = card.duplicate(true)
+		for key: String in ["code", "element", "type", "rarity", "cost", "cost_element", "attack", "hp", "block", "cast_cost", "cast_element"]:
+			normalized[key] = int(normalized.get(key, 0))
+		for key: String in normalized.status:
+			normalized.status[key] = int(normalized.status[key])
+		normalized.passive.status = normalized.status.duplicate()
+		for trigger: Dictionary in normalized.skills:
+			if trigger.has("cost"):
+				trigger.cost = int(trigger.cost)
+				trigger.cost_element = int(trigger.cost_element)
+			for skill: Dictionary in trigger.skills:
+				for i: int in skill.args.size():
+					if skill.args[i] is float:
+						skill.args[i] = int(skill.args[i])
+		_original_cards[str(card.id)] = normalized
+	for deck: Dictionary in data.get("decks", []):
+		var normalized: Dictionary = deck.duplicate(true)
+		normalized.mark = int(normalized.mark)
+		for key: String in ["codes", "missing_codes"]:
+			for i: int in normalized[key].size():
+				normalized[key][i] = int(normalized[key][i])
+		decks[str(deck.id)] = normalized
+	_apply_fidelity_deck_overlays()
+	rules = {"mode": mode, "set": "Original", "revision": REVISION}
+
+func _apply_fidelity_deck_overlays() -> void:
+	# Approved wiki correction; the imported Decks.json/catalog.json stay byte-for-byte pinned.
+	# https://elementsthegame.fandom.com/wiki/Hecate (wiki half-deck is doubled by native setup).
+	var hecate: Dictionary = decks.get("etg_deck_fg_13", {})
+	if hecate.is_empty():
+		return
+	hecate["source_encoded"] = hecate.encoded
+	for code: int in [4100, 4106]:
+		hecate.codes.erase(code)
+		hecate.cards.erase("etg_v_%d" % code)
+	for _copy in 2:
+		hecate.codes.append(4113)
+		hecate.cards.append("etg_v_4113")
+	hecate["encoded"] = "063gr0940401408024090140a0140b0440e0640g0340h018po"
+	hecate["fidelity_source"] = "https://elementsthegame.fandom.com/wiki/Hecate"
+
+func _random_training_deck(rng: RandomNumberGenerator) -> Dictionary:
+	# Wiki establishes random cards and training HP, but not the generator's distribution.
+	# Local distribution: 16 Quantum Pillars and 24 random base nonresource cards, including rares.
+	var pool: Array[String] = []
+	for id: String in _original_cards:
+		var card: Dictionary = _original_cards[id]
+		if not card.upgraded and not card.token and card.rarity != 15 and "pillar" not in card.flags:
+			pool.append(id)
+	var deck: Array = []
+	for _copy in 16:
+		deck.append("etg_v_1002")
+	for _copy in 24:
+		deck.append(pool[rng.randi_range(0, pool.size() - 1)])
+	return {"id": "etg_random_training", "name": "Random Elemental", "cards": deck,
+		"mark": rng.randi_range(1, 12), "valid": true, "group": "random"}
+
+func load_overrides(_path: String = SAVE_PATH) -> bool:
+	# Converted Icons mappings remain on disk for a future, separate mode.
+	overrides.clear()
+	return true
+
+func save_overrides(_path: String = SAVE_PATH) -> Error:
+	return ERR_UNAVAILABLE
+
+func valid_override(_value: Variant) -> bool:
+	return false
+
+func rebuild(sources: Array) -> void:
+	cards = _original_cards.duplicate(true)
+	ArtMapping.assign(cards, sources)
+	for id: String in customizations:
+		Customization.apply(cards[id], customizations[id])
+		cards[id]["mod_override"] = customizations[id].duplicate(true)
+	enrich_descriptions()
+
+func enrich_descriptions() -> bool:
+	if _descriptions.is_empty() or not customizations.is_empty():
+		if _backend == null:
+			_backend = Backend.new()
+		var response: Dictionary = _backend.request({"cmd": "catalog", "overrides": Customization.native_overrides(cards)})
+		if not response.get("ok", false):
+			error = str(response.get("error", "The Original rules engine is unavailable."))
+			return false
+		for native: Dictionary in response.get("cards", []):
+			_descriptions[int(native.code)] = str(native.get("description", native.get("text", "")))
+	for id: String in cards:
+		var code := int(cards[id].code)
+		if _descriptions.has(code):
+			cards[id]["description"] = _descriptions[code]
+			cards[id]["skill_text"] = _descriptions[code]
+	error = ""
+	return true
+
+func customization_path() -> String:
+	return ProfileMgr.get_profile_path("iconic_elements_cards.json") if ProfileMgr.has_profile() else ""
+
+func load_customizations(path: String = "") -> bool:
+	customizations.clear()
+	_descriptions.clear()
+	_customization_path = path if not path.is_empty() else customization_path()
+	_profile_scope = ProfileMgr.get_profile_dir() if path.is_empty() else ""
+	customization_error = ""
+	if _customization_path.is_empty() or not FileAccess.file_exists(_customization_path):
+		return true
+	var parser := JSON.new()
+	var parsed := parser.parse(FileAccess.get_file_as_string(_customization_path))
+	var value: Variant = parser.data if parsed == OK else null
+	if not value is Dictionary or value.get("version") != 1 or not value.get("cards") is Dictionary:
+		customization_error = "Unable to read saved card edits. The saved file has been preserved."
+		return false
+	for id: Variant in value.cards:
+		# Legacy presentation fields could reference core or profile-local art.
+		# Discard them while retaining all valid Original card edits.
+		if value.cards[id] is Dictionary:
+			value.cards[id].erase("art_source_id")
+			value.cards[id].erase("art_file")
+		if not id is String or not _original_cards.has(id) or not Customization.valid(value.cards[id]):
+			customization_error = "Invalid saved card edits. The saved file has been preserved."
+			return false
+	customizations = value.cards.duplicate(true)
+	for changes: Dictionary in customizations.values():
+		for key: String in changes:
+			if Customization.RANGES.has(key):
+				changes[key] = int(changes[key])
+	return true
+
+func save_card(id: String, changes: Dictionary) -> Error:
+	if not _profile_scope.is_empty() and _profile_scope != ProfileMgr.get_profile_dir():
+		return ERR_UNAUTHORIZED
+	if not _original_cards.has(id) or not Customization.valid(changes):
+		return ERR_INVALID_DATA
+	if not customization_error.is_empty():
+		return ERR_FILE_CORRUPT
+	var path := _customization_path if not _customization_path.is_empty() else customization_path()
+	if path.is_empty():
+		return ERR_UNCONFIGURED
+	# Separate editors may have saved other cards since this catalogue was opened.
+	# Validate the current file before merging so stale state cannot erase those
+	# edits or overwrite a file that became malformed after the initial load.
+	var profile_scope := _profile_scope
+	var loaded := load_customizations(path)
+	_profile_scope = profile_scope
+	if not loaded:
+		return ERR_FILE_CORRUPT
+	var candidate := customizations.duplicate(true)
+	var delta: Dictionary = {}
+	for key: String in changes:
+		var original_value: Variant = _original_cards[id].get(key, null)
+		if changes[key] != original_value:
+			delta[key] = changes[key]
+	if delta.is_empty():
+		candidate.erase(id)
+	else:
+		candidate[id] = delta
+	var status := ProfileJSON.write(path, {"version": 1, "cards": candidate})
+	if status == OK:
+		customizations = candidate
+		_descriptions.clear()
+		rebuild(CardDatabase.get_all_cards())
+	return status
+
+func original_definitions() -> Dictionary:
+	return _original_cards.duplicate(true)
+
+func source_art_id(id: String) -> String:
+	# Kept as a compatibility accessor for shared portrait callers. It now returns
+	# the Original card identity, never a core TCG donor ID.
+	return id if cards.has(id) else ""
+
+func original_supported_id(id: String) -> bool:
+	return _original_cards.has(id)
+
+func deck_definitions(group: String = "") -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for deck: Dictionary in decks.values():
+		if group.is_empty() or deck.group == group:
+			result.append(deck.duplicate(true))
+	return result
+
+func deck_definition(id: String) -> Dictionary:
+	return decks.get(id, {}).duplicate(true)
+
+func starter_definition(element: int) -> Dictionary:
+	return deck_definition("etg_starter_%d" % element)
+
+func starter_deck(element: int) -> Array:
+	return starter_definition(element).get("cards", []).duplicate()
+
+func level_definitions() -> Array[Dictionary]:
+	return [
+		{"id": 0, "name": "Level 0", "rarity": "TUTORIAL", "description": "Training · random cards and half health.", "hp": 50, "mark_power": 1, "draw_power": 1, "available": true, "group": "starter"},
+		{"id": 1, "name": "Level 1", "rarity": "COMMON", "description": "Random Elemental · random cards, including rares.", "hp": 100, "mark_power": 1, "draw_power": 1, "available": true, "group": "starter"},
+		{"id": 2, "name": "Level 2", "rarity": "ODD", "description": "Original AI2 · twelve authored challenger decks.", "hp": 100, "mark_power": 1, "draw_power": 1, "available": true, "group": "ai2"},
+		{"id": 3, "name": "Level 3", "rarity": "RARE", "description": "Original AI3 · thirteen authored challenger decks.", "hp": 100, "mark_power": 1, "draw_power": 1, "available": true, "group": "ai3"},
+		{"id": 4, "name": "Level 4", "rarity": "EXOTIC", "description": "Halfblood · 64 cards, triple mark; draws twice with two or fewer cards in hand.", "hp": 150, "mark_power": 3, "draw_power": 2, "low_hand_draw": true, "deck_power": 1, "available": true, "group": "ai4"},
+		{"id": 5, "name": "Top 50", "rarity": "ASCENDING", "description": "Unavailable · the pinned Original source has no ranking deck dataset.", "hp": 0, "mark_power": 1, "draw_power": 1, "available": false, "group": ""},
+		{"id": 6, "name": "False God", "rarity": "ASCENDED", "description": "Original False Gods · doubled deck, triple mark and two draws.", "hp": 200, "mark_power": 3, "draw_power": 2, "deck_power": 2, "available": true, "group": "fg"},
+	]
+
+func opponent_definition(level_id: int, element: int, seed_value: int = -1) -> Dictionary:
+	if level_id < 0 or level_id >= level_definitions().size():
+		error = "Unknown challenger level."
+		return {}
+	var level: Dictionary = level_definitions()[level_id]
+	if not level.available:
+		error = str(level.description)
+		return {}
+	var rng := RandomNumberGenerator.new()
+	rng.seed = Time.get_ticks_usec() if seed_value < 0 else seed_value
+	var opponent: Dictionary = {}
+	if level_id <= 1:
+		opponent = _random_training_deck(rng)
+	elif level_id == 4:
+		if _backend == null:
+			_backend = Backend.new()
+		element = rng.randi_range(1, 12)
+		var e2 := rng.randi_range(1, 12)
+		var response: Dictionary = _backend.request({"cmd": "generate_deck", "e1": element, "e2": e2, "seed": rng.randi()})
+		if not response.get("ok", false):
+			error = str(response.get("error", "The Original AI4 generator is unavailable."))
+			return {}
+		var deck: Array = []
+		for code: Variant in response.get("codes", []):
+			var id := "etg_v_%d" % int(code)
+			if not original_supported_id(id):
+				error = "The Original AI4 generator returned an unknown card: %d." % int(code)
+				return {}
+			deck.append(id)
+		opponent = {"id": "etg_generated_ai4", "name": "%s / %s" % [ELEMENTS[element], ELEMENTS[e2]], "cards": deck, "mark": int(response.get("mark", element)), "valid": not deck.is_empty(), "group": "ai4"}
+	else:
+		var pool: Array[Dictionary] = []
+		for deck: Dictionary in deck_definitions(str(level.group)):
+			if deck.valid:
+				pool.append(deck)
+		if not pool.is_empty():
+			opponent = pool[rng.randi_range(0, pool.size() - 1)]
+	if opponent.is_empty() or not opponent.get("valid", false):
+		error = "No valid Original deck is available for this challenger."
+		return {}
+	opponent["level"] = level.duplicate(true)
+	opponent.level["name"] = "%s · %s" % [level.name, opponent.name]
+	error = ""
+	return opponent
+
+func level_deck(level_id: int, element: int) -> Array:
+	return opponent_definition(level_id, element).get("cards", [])

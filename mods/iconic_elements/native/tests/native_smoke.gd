@@ -1,0 +1,33 @@
+extends SceneTree
+
+func _initialize() -> void:
+	var path := "res://mods/iconic_elements/native/bin/iconic_elements.gdextension"
+	var status := GDExtensionManager.load_extension(path)
+	assert(status in [GDExtensionManager.LOAD_STATUS_OK, GDExtensionManager.LOAD_STATUS_ALREADY_LOADED])
+	assert(ClassDB.class_exists("IconicElementsNative"))
+	var engine: Object = ClassDB.instantiate("IconicElementsNative")
+	var metadata: Dictionary = JSON.parse_string(engine.request(JSON.stringify({"cmd": "metadata"})))
+	assert(metadata.ok and metadata.rules_revision == "0.6.1")
+	var adapter: RefCounted = load("res://mods/iconic_elements/scripts/backend.gd").new()
+	assert(adapter.is_available() and adapter.request({"cmd": "metadata"}).rules_revision == "0.6.1")
+	var incompatible: RefCounted = load("res://mods/iconic_elements/scripts/backend_incompatible.gd").new()
+	assert(not incompatible.is_available() and incompatible.error.contains("outdated"))
+	assert(not incompatible.request({"cmd": "catalog"}).ok)
+	var catalog: Dictionary = JSON.parse_string(engine.request(JSON.stringify({"cmd": "catalog"})))
+	assert(catalog.ok and catalog.cards.size() == 478)
+	var deck: Array[int] = []
+	deck.resize(30)
+	deck.fill(1100)
+	var state: Dictionary = JSON.parse_string(engine.request(JSON.stringify({"cmd": "start", "starting_side": 0, "decks": [deck, deck], "marks": [1, 1], "seed": 12})))
+	assert(state.ok and state.state.players[0].hp == 100)
+	assert(state.state.players[0].hand.size() == 7)
+	var uid: int = int(state.state.players[0].hand[0].uid)
+	state = JSON.parse_string(engine.request(JSON.stringify({"cmd": "action", "side": 0, "type": "cast", "source_uid": uid, "target_uid": 0})))
+	assert(state.ok and state.state.players[0].permanents.size() == 1)
+	state = JSON.parse_string(engine.request(JSON.stringify({"cmd": "action", "side": 0, "type": "end_turn"})))
+	assert(state.ok and state.state.turn == 1)
+	assert(state.state.fx.any(func(event: Dictionary) -> bool: return event.type == "quanta" and int(event.uid) == uid and int(event.amount) == 1 and int(event.element) == 1))
+	state = JSON.parse_string(engine.request(JSON.stringify({"cmd": "action", "side": 1, "type": "concede"})))
+	assert(state.ok and state.state.winner == 0)
+	print("ICONIC_ELEMENTS_NATIVE_GODOT_SMOKE PASS: 478 cards, startup, cast, FX, turn, concession")
+	quit(0)

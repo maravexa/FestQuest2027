@@ -41,9 +41,7 @@ func _run() -> void:
 
 	_inst = TCGCardInstance.create_from_definition(def, true)
 
-	# A stance flip preserves the depleted percentage instead of adding the stance modifier as free
-	# recharge. Keep this synthetic and exact so the canonical 2/5 -> 3/7 case cannot depend on which
-	# shipped card the database happened to return above.
+	# A flat +2 stance modifier applies to depleted and empty pools alike.
 	var ratio_def: CardDefinition = CardDefinition.new()
 	ratio_def.hp = 5
 	ratio_def.defense = 5
@@ -53,15 +51,37 @@ func _run() -> void:
 	ratio_inst.switch_stance(Constants.Stance.ATTACK)
 	ratio_inst.current_shield = 2
 	ratio_inst.switch_stance(Constants.Stance.DEFENSE)
-	_expect(ratio_inst.current_shield == 3 and ratio_inst.get_effective_shield() == 7,
-		"stance SHD preserves 40%%, rounded up (2/5 -> %d/7)" % ratio_inst.current_shield)
+	_expect(ratio_inst.current_shield == 4 and ratio_inst.get_effective_shield() == 7,
+		"stance adds two SHD (2/5 -> %d/7)" % ratio_inst.current_shield)
 	ratio_inst.switch_stance(Constants.Stance.ATTACK)
 	_expect(ratio_inst.current_shield == 2,
-		"rounding does not ratchet SHD through repeated flips (%d/5)" % ratio_inst.current_shield)
+		"leaving DEF removes two SHD (%d/5)" % ratio_inst.current_shield)
 	ratio_inst.current_shield = 0
 	ratio_inst.switch_stance(Constants.Stance.DEFENSE)
-	_expect(ratio_inst.current_shield == 0,
-		"switching an empty SHD pool to DEFENSE does not regenerate it")
+	_expect(ratio_inst.current_shield == 2,
+		"switching an empty SHD pool to DEFENSE instantly grants two SHD")
+	ratio_inst.switch_stance(Constants.Stance.DEFENSE)
+	_expect(ratio_inst.current_shield == 2, "selecting the current stance does not grant SHD again")
+	ratio_inst.take_damage(1)
+	ratio_inst.switch_stance(Constants.Stance.ATTACK)
+	_expect(ratio_inst.current_shield == 0, "leaving damaged DEF floors SHD at zero")
+	ratio_inst.switch_stance(Constants.Stance.DEFENSE)
+	_expect(ratio_inst.current_shield == 2, "reentering DEF grants its modifier after damage")
+	ratio_inst.switch_stance(Constants.Stance.ATTACK)
+	ratio_inst.spellweave_active = true
+	ratio_inst.switch_stance(Constants.Stance.DEFENSE)
+	_expect(ratio_inst.current_shield == 4, "doubled stance ability grants four SHD")
+	ratio_inst.switch_stance(Constants.Stance.ATTACK)
+	_expect(ratio_inst.current_shield == 0, "leaving doubled DEF removes four SHD")
+	ratio_inst.spellweave_active = false
+	ratio_inst.overshield = 3
+	ratio_inst.current_shield = 8
+	ratio_inst.switch_stance(Constants.Stance.DEFENSE)
+	_expect(ratio_inst.current_shield == 10 and ratio_inst.overshield == 3,
+		"DEF adds its modifier without scaling overshield")
+	ratio_inst.switch_stance(Constants.Stance.ATTACK)
+	_expect(ratio_inst.current_shield == 8 and ratio_inst.overshield == 3,
+		"leaving DEF preserves overshield")
 
 	var host := Control.new()
 	host.set_anchors_preset(Control.PRESET_FULL_RECT)

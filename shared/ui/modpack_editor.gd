@@ -87,7 +87,7 @@ func _build_ui() -> void:
 	var frame := MarginContainer.new()
 	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
 	frame.add_theme_constant_override("margin_left", 48)
-	frame.add_theme_constant_override("margin_top", 150)  # clears the ProfileBar overlay
+	frame.add_theme_constant_override("margin_top", int(ProfileBar.BAR_BOTTOM + 16))  # clears the ProfileBar overlay
 	frame.add_theme_constant_override("margin_right", 48)
 	frame.add_theme_constant_override("margin_bottom", 48)
 	add_child(frame)

@@ -13,7 +13,7 @@ script = ExtResource("1_ctrl")
 [node name="Frame" type="MarginContainer" parent="."]
 layout_mode = 2
 theme_override_constants/margin_left = 48
-theme_override_constants/margin_top = 150
+theme_override_constants/margin_top = 128
 theme_override_constants/margin_right = 48
 theme_override_constants/margin_bottom = 48
 
@@ -66,7 +66,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
 clip_text = true
-text = "QUICKPLAY vs AI"
+text = "QUICKPLAY"
 
 [node name="MultiplayerButton" type="Button" parent="Frame/Row/ContentColumn"]
 layout_mode = 2

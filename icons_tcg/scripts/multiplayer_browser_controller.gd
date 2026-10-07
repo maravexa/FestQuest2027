@@ -114,7 +114,7 @@ func _build_ui() -> void:
 	# The subtitle that used to sit here ("Local network games on this subnet") is gone: it restated
 	# the "LAN" already in the title and cost a line of height to do it.
 	var title: Label = Label.new()
-	MenuStyle.style_heading(title, "MULTIPLAYER — LAN", 56)
+	MenuStyle.style_heading(title, "MULTIPLAYER — LAN" if session == null or session.mod_identity.is_empty() else str(session.mod_identity.get("name", "MOD")).to_upper() + " — LAN", 56)
 	column.add_child(title)
 	_heading = title
 
@@ -232,6 +232,8 @@ func _build_ui() -> void:
 	_client_identity = Label.new()
 	_client_identity.text = "Client: %s · %s" % [Constants.BUILD_VERSION,
 		MultiplayerSession.BuildIdentity.label(MultiplayerSession.BuildIdentity.local_info())]
+	if session != null:
+		_client_identity.text += MultiplayerSession.BuildIdentity.mod_suffix({"mod": session.mod_identity})
 	_client_identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_client_identity.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	UITextStandard.attach(_client_identity, UITextStandard.Role.CAPTION, {"context": &"tcg_menu"})
@@ -315,7 +317,7 @@ func _format_row(s: Dictionary) -> String:
 	var build: String = str(s.get("build_version", ""))
 	return "%s · %d / %d · %s\nBuild: %s%s · %s" % [disp_name.left(44), players, max_players, status,
 		MultiplayerSession.build_label(build), " — MISMATCH" if build != Constants.BUILD_VERSION else "",
-		MultiplayerSession.BuildIdentity.label(s)]
+		MultiplayerSession.BuildIdentity.label(s)] + MultiplayerSession.BuildIdentity.mod_suffix(s)
 
 # ---------------------------------------------------------------------------
 # Actions
@@ -327,7 +329,8 @@ func _on_host_pressed() -> void:
 		return
 	var player_name: String = _player_name()
 	var srv_name: String = "%s's Game" % player_name
-	var err: int = session.host_game(srv_name, player_name, _deck_ids(deck), _deck_guild(deck), _player_pic())
+	var err: int = session.host_game(srv_name, player_name, _deck_ids(deck), _deck_guild(deck),
+		_player_pic(), _player_board_background())
 	if err != OK:
 		_status.text = "Could not start a server (port %d may be busy)." % MultiplayerSession.GAME_PORT
 		return
@@ -348,6 +351,9 @@ func _attempt_join(as_spectator: bool) -> void:
 	if idx < 0 or idx >= _servers.size():
 		return
 	var server: Dictionary = (_servers[idx] as Dictionary).duplicate()
+	if not MultiplayerSession.BuildIdentity.same_mod({"mod": session.mod_identity}, server):
+		_status.text = session.mod_mismatch_message(server)
+		return
 	var build: String = str(server.get("build_version", ""))
 	if build != Constants.BUILD_VERSION:
 		var dialog := StyledConfirmDialog.new()
@@ -373,7 +379,8 @@ func _connect_to_server(server: Dictionary, as_spectator: bool) -> void:
 	_status.text = "Connecting to %s…" % String(server.get("name", address))
 	_set_actions_enabled(false)
 	var err: int = session.join_game(address, as_spectator, _player_name(), deck_ids, guild, _player_pic(),
-		str(server.get("build_version", "")), bool(server.get("build_info", false)))
+		str(server.get("build_version", "")), bool(server.get("build_info", false)),
+		_player_board_background())
 	if err != OK:
 		_status.text = "Could not connect to %s." % address
 		_set_actions_enabled(true)
@@ -396,6 +403,11 @@ func _refresh_deck_profile() -> void:
 	if _deck_profile_btn == null:
 		return
 	var deck: DeckDefinition = _active_deck()
+	if session != null and not session.mod_identity.is_empty():
+		_deck_profile_btn.disabled = true
+		_deck_profile_btn.tooltip_text = "Return to the mod menu to choose a mark and loadout."
+		preload("res://icons_tcg/ui/multiplayer_deck_portrait.gd").populate(_deck_profile_btn, deck)
+		return
 	if deck != null and deck.card_ids.size() <= 40 and DeckMgr.get_active_deck_name() != StringName(deck.deck_name):
 		DeckMgr.set_active_deck(StringName(deck.deck_name))
 		return
@@ -404,6 +416,8 @@ func _refresh_deck_profile() -> void:
 
 
 func _open_deck_popup() -> void:
+	if session != null and not session.mod_identity.is_empty():
+		return
 	_close_deck_popup()
 	_deck_popup = SAVED_DECK_PICKER_SCRIPT.new()
 	var active: DeckDefinition = _active_deck()
@@ -479,6 +493,8 @@ func _set_actions_enabled(enabled: bool) -> void:
 		_refresh_action_state()
 
 func _active_deck() -> DeckDefinition:
+	if session != null and not session.mod_identity.is_empty():
+		return session.mod_loadout.get("display_deck") as DeckDefinition
 	var allowed: Array[DeckDefinition] = _available_decks()
 	var deck: DeckDefinition = _picked_deck if _picked_deck != null else DeckMgr.get_active_deck()
 	if deck != null and allowed.any(func(candidate: DeckDefinition) -> bool:
@@ -495,10 +511,14 @@ func _available_decks() -> Array[DeckDefinition]:
 ## Wire payload derivations live on MultiplayerSession now, shared with the lobby's DECK SELECT
 ## popup so a deck picked mid-lobby produces exactly the payload hosting/joining with it would.
 func _deck_ids(deck: DeckDefinition) -> Array:
+	if session != null and not session.mod_identity.is_empty():
+		return (session.mod_loadout.get("deck_ids", []) as Array).duplicate()
 	return MultiplayerSession.deck_ids_of(deck)
 
 ## The deck's representative guild (its most common card faction), for board theming/identity.
 func _deck_guild(deck: DeckDefinition) -> int:
+	if session != null and not session.mod_identity.is_empty():
+		return int(session.mod_loadout.get("mark", 6))
 	return MultiplayerSession.deck_guild_of(deck)
 
 func _player_name() -> String:
@@ -513,7 +533,17 @@ func _player_name() -> String:
 ## the handshake so the opponent and spectators can paint this player's identity square with the
 ## account avatar instead of the deck's faction face.
 func _player_pic() -> String:
+	if session != null and str(session.mod_identity.get("id", "")) == "iconic_elements":
+		var deck := session.mod_loadout.get("display_deck") as DeckDefinition
+		if deck != null:
+			return str(deck.get_profile_card_id(CardDatabase))
 	var profile: Node = get_node_or_null("/root/ProfileMgr")
 	if profile != null and profile.has_method("get_profile_picture"):
 		return String(profile.get_profile_picture())
 	return ""
+
+func _player_board_background() -> String:
+	var profile: Node = get_node_or_null("/root/ProfileMgr")
+	if profile != null and profile.has_method("get_board_background"):
+		return str(profile.get_board_background())
+	return "none"

@@ -33,6 +33,10 @@ signal filter_sync_toggled(enabled: bool)
 ## row's shared grey fill so _set_filter_button_active can light it without repainting the grey away.
 const NEUTRAL_FILL_META: StringName = &"filter_neutral_fill"
 
+## Optional presentation/ownership seams for detached catalogues; defaults preserve core behavior.
+var tile_factory: Callable
+var copy_count_provider: Callable
+
 var _filter_source: String = "all"  # "all", "core", "modded", or "mod:<mod_id>" (a specific pack)
 
 ## season (Constants.Season) -> its "S2x:" title button, and the "Guilds" master header above them.
@@ -1429,7 +1433,7 @@ func _guild_index_in_season(guild: int, season: int) -> int:
 ## click of whatever card the tile shows NOW to whatever card it showed when it was built. The tile
 ## reports which card it is currently displaying instead — see HandCard.get_card_def.
 func _make_card_tile() -> HandCard:
-	var hand_card: HandCard = preload("res://icons_tcg/ui/hand_card.tscn").instantiate()
+	var hand_card: HandCard = tile_factory.call() if tile_factory.is_valid() else preload("res://icons_tcg/ui/hand_card.tscn").instantiate()
 	hand_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	hand_card.visible = false
 	# A catalogue tile is a listing, not a card in play: print the card's PRINTED stats rather
@@ -1513,7 +1517,7 @@ func _refresh_lone_toggle_visibility() -> void:
 ## How many slots a card occupies in the ungrouped view: one per copy owned, and always at least
 ## one so a card the player does not own (the shop's catalogue) still shows up exactly once.
 func _tile_count_for(card_def: CardDefinition) -> int:
-	return maxi(1, CardCollectionMgr.get_owned_count(card_def.id))
+	return maxi(1, int(copy_count_provider.call(card_def)) if copy_count_provider.is_valid() else CardCollectionMgr.get_owned_count(card_def.id))
 
 
 ## Re-derives what the grid shows: filter, sort, expand to slots, then re-lay and re-bind.

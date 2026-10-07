@@ -27,6 +27,9 @@ const IMAGE_SIZE: int = 512
 var thumb_size: Vector2 = Vector2(72, 72)
 ## Offload thumbnail decode to JobSystem's background lane when present (see LazyLoader).
 var use_threads: bool = true
+## Keep header/upload controls fixed while only thumbnails scroll; set before construction.
+var pin_filters: bool = false
+var _grid_scroll: ScrollContainer
 
 var _scan_roots: Array[String] = []
 var _upload_dir: String = ""
@@ -108,8 +111,21 @@ func _build() -> void:
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_grid.add_theme_constant_override("h_separation", 6)
 	_grid.add_theme_constant_override("v_separation", 6)
-	add_child(_grid)
+	_grid_scroll = null
+	if pin_filters:
+		_grid_scroll = ScrollContainer.new()
+		_grid_scroll.name = "ArtGridScroll"
+		_grid_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_grid_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_grid_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		add_child(_grid_scroll)
+		_grid_scroll.add_child(_grid)
+	else:
+		add_child(_grid)
 	_fill_grid()
+
+func get_grid_scroll_container() -> ScrollContainer:
+	return _grid_scroll
 
 
 ## Build the (texture-less) cells now, then queue each thumbnail for lazy loading. The grid is usable
@@ -131,6 +147,7 @@ func _fill_grid() -> void:
 		_grid.add_child(empty)
 		return
 
+	var grid_ref: WeakRef = weakref(self)
 	for entry: AssetEntry in entries:
 		var btn := Button.new()
 		btn.custom_minimum_size = thumb_size
@@ -145,19 +162,25 @@ func _fill_grid() -> void:
 		if _apply_special_thumbnail(entry, btn):
 			continue
 		# Lazy thumbnail via the shared AssetEntry contract: `produce` is PURE (decode / pass-through, safe
-		# off-thread on a JobSystem worker); `texture_from_result` runs on the MAIN thread.
-		# Keep a weak button reference so switching/closing the embedded editor mid-load does not
-		# leave a freed Node captured in a queued thumbnail callback.
+		# off-thread on a JobSystem worker); the texture hook runs on the MAIN thread.
+		# Both references are weak: a queued completion must not retain or call a freed picker.
 		var produce: Callable = entry.thumbnail_produce()
 		var button_ref: WeakRef = weakref(btn)
 		var apply := func(result: Variant) -> void:
 			var target: Button = button_ref.get_ref() as Button
-			if target != null:
-				var tex: Texture2D = entry.texture_from_result(result)
+			var owner_grid: Node = grid_ref.get_ref() as Node
+			if target != null and owner_grid != null and not target.is_queued_for_deletion() and not owner_grid.is_queued_for_deletion():
+				var tex: Texture2D = owner_grid._thumbnail_texture(entry, result)
 				if tex != null:
 					target.icon = tex
 		_loader.enqueue(produce, apply)
 	_highlight()
+
+
+## Resolve a produced thumbnail on the main thread while retaining the shared bounded scheduler.
+## Override for presentation choices such as the active card skin; decoding stays in AssetEntry.
+func _thumbnail_texture(entry: AssetEntry, result: Variant) -> Texture2D:
+	return entry.texture_from_result(result)
 
 
 ## Override seam: the rows the grid renders, as AssetEntry. The base wraps its res:// image scan

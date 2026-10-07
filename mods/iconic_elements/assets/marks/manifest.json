@@ -1,0 +1,20 @@
+{
+  "license": "CC0-1.0",
+  "license_evidence": "User-supplied to the repository as CC0 on 2026-10-06",
+  "source_directory": "res://mods/iconic_elements/assets/import/marks",
+  "processing": "ImageMagick connected-canvas alpha flood fill at 10% tolerance",
+  "elements": {
+    "1": {"name": "Entropy", "source": "Entropy.webp", "source_sha256": "a807cf8443f569238886e00fb296bfee73dd98f3f05c12785338e99fa0ada7c5", "file": "Entropy.png", "sha256": "ff45e5e06caa8b3f8d65f6114c8c9782155cee6c064cbedfc185be7f188d0950"},
+    "2": {"name": "Death", "source": "Death.webp", "source_sha256": "1120ded05d5a6cc2b3a5ac46d68c3da0f42a72b567d6404b18fde2561e1ccaca", "file": "Death.png", "sha256": "c93479e2d8cc287471c5ed8ce4ea86723f14dbdf30968e4f71a51a3981d727bf"},
+    "3": {"name": "Gravity", "source": "Gravity.webp", "source_sha256": "1cff30513c26e7701cd8111eab224aea30092364596d179eb65c63e2ce2863de", "file": "Gravity.png", "sha256": "ca0c43c5f69f0fe8f58c21ed717b20f3390b8f5e677b18f94194a5311431144c"},
+    "4": {"name": "Earth", "source": "Earth.webp", "source_sha256": "18997eb852dbad2e0a2b718ab1dcd5578912f99ca5535302082702e8eff54b85", "file": "Earth.png", "sha256": "3fb20b222fb5e93a801d9b82c7407b9874eb6aa6aa5a9bf6e7633480a6a5a5ff"},
+    "5": {"name": "Life", "source": "Life.webp", "source_sha256": "0588b2d23820b5d605ac5293f5636a1244983099414755a3361ce58f7090a908", "file": "Life.png", "sha256": "f8ca3a81f35d5c10d70a0b0c5c1e9f4c5a90cc16ff11de0022b3d56a0f6381b5"},
+    "6": {"name": "Fire", "source": "Fire.webp", "source_sha256": "b3f0daeda713e472673be04b50fdb6893ac68a56b8e9db9d11f2f17b23986aa9", "file": "Fire.png", "sha256": "53c7b3eaac8ac86dfdc07303acea412b475e6e75140a1aaf538fa08f107f6962"},
+    "7": {"name": "Water", "source": "Water.webp", "source_sha256": "227d2fedffa139f696d76271834c80894424283855eac6efe66baaf85a72a8e3", "file": "Water.png", "sha256": "a9525cda9d190a96941eef9099f4b2cc18abed0d5111a019cff35bb4b174cf8e"},
+    "8": {"name": "Light", "source": "Light.webp", "source_sha256": "c6be4dfc0fed834f5cf265a819944272f1d84979675a1ce4c7b9834aecc9e5f3", "file": "Light.png", "sha256": "4edcba8a471fe7fabb8a4f89466ba723eaa5d509e0eaa8e29db7ecca0434a6a4"},
+    "9": {"name": "Air", "source": "Air.webp", "source_sha256": "36c504ee3e5d2ca59342e62fed65ab2b75c0c80ba531e3c1631b37310208bc3e", "file": "Air.png", "sha256": "d715817e756bebf8669f087d2c193166dfb85002ec03e761adc5722c06e98216"},
+    "10": {"name": "Time", "source": "Time.webp", "source_sha256": "b09a63705b35a8a0d3a54ccaaabc22afeac8fba383f3e1866a7e7606630627e9", "file": "Time.png", "sha256": "90b6b2bbeb495f3b4ed09caa76397b3da268e20b539bd10ec95f398a91b9a442"},
+    "11": {"name": "Darkness", "source": "Darkness.webp", "source_sha256": "aa6d03da608958f2b975bfff53edcbd674f7743c656b6a5cdcfb1acca25b3250", "file": "Darkness.png", "sha256": "31710e1834a91513185a2cc4f3ab9d15a82151612a8ae6e10493b6850bba0918"},
+    "12": {"name": "Aether", "source": "Aether.webp", "source_sha256": "cc0ec6d74ccc1fcb741126d177f979c750fac45c3ab83c842d3881928ecfd63f", "file": "Aether.png", "sha256": "c8f9d6bedc11dff1648968c13cb1c7095679d83097af13a7e73809ddd5a98380"}
+  }
+}

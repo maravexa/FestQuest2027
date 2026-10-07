@@ -27,3 +27,24 @@ Changing export presets, `BuildProfile`, build feature tags, asset stripping/man
 
 - [Icons TCG native builds](build/icons-tcg.md)
 - [Icons TCG web build](build/web.md)
+
+## Icons Mini launcher
+
+`project.godot` boots `icons_mini/scenes/mini_main.tscn` for the `icons_mini` feature,
+including the Icons Mini Android presets. The full title's Mini-Games column also exposes
+**Icons Mini (Android)** for layout testing. In a full build its Back action returns to the
+title; in an Icons Mini product Exit confirms quitting.
+
+The launcher shows three square shortcode tiles, with a gold glow around the selected
+center tile. Arrows, Q/E, Left/Right and horizontal touch swipes advance one game. Clicking
+a neighbor selects it; clicking the center or green Play launches it. The game's exit
+returns to the launcher. Each tile has a 2D/3D tag. The selected game title is largest,
+followed by Play; progress text is smaller and Mods/Back use preview-sized text. Shortcodes
+and live progress descriptions come from the same plugin metadata as CyberGIRL's Mini
+Games tab, with per-game achievement counts. `BuildProfile` filters unavailable games;
+the two-game 2D branch wraps the other game into both neighboring slots.
+
+`tools/verify_menu_standards.tscn` checks menu colors, carousel navigation, progress labels,
+profile action geometry and historic match captions. `-- --no-mods --capture` can render
+representative desktop, portrait and landscape layouts with disposable profile data. These
+source checks do not certify an exported APK or Android touch hardware.

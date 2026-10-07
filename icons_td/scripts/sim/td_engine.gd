@@ -77,6 +77,8 @@ var special_state = SpecialRuntime.new()
 var _time_carry: float = 0.0
 var _boss_kills: int = 0
 var _max_tower_level: int = 0
+var _early_waves: int = 0
+var _forfeited: bool = false
 var _leaks: int = 0
 
 # Resolves wave creatures from the shared card database (no hard-coded ids).
@@ -97,6 +99,8 @@ func setup(def: TDMapDef, approved_loadout: Array[CardDefinition] = [], rng_seed
 	kills = 0
 	_boss_kills = 0
 	_max_tower_level = 0
+	_early_waves = 0
+	_forfeited = false
 	_leaks = 0
 	_time_carry = 0.0
 	special_state = SpecialRuntime.new()
@@ -223,6 +227,7 @@ func start_next_wave() -> bool:
 	var wave: Dictionary = _wave_director.start_next()
 	if wave.is_empty(): return false
 	if bonus > 0:
+		_early_waves += 1
 		_add_essence(bonus)
 		status_message.emit("Early wave: +%d Essence. Surviving creeps remain in play." % bonus)
 	specials_changed.emit()
@@ -680,10 +685,13 @@ func get_base_status() -> Dictionary:
 
 func get_run_summary() -> Dictionary:
 	return {"boss_kills": _boss_kills, "max_tower_level": _max_tower_level,
+		"early_waves": _early_waves, "specials_unlocked": special_state.unlocked.size(), "forfeited": _forfeited,
 		"distinct_specials_cast": special_state.cast_ids.duplicate(), "max_special_kills": special_state.max_cast_kills,
 		"leaks": _leaks, "total_kills": kills, "cleared_waves": _wave_director.cleared_waves, "highest_wave": maxi(0, wave_index + 1)}
 
 func forfeit() -> void:
+	if game_over: return
+	_forfeited = true
 	_lose()
 
 func _apply_lifesteal(tower: TDTower, target: TDEnemy, hit: Dictionary) -> void:

@@ -4,12 +4,150 @@ extends Node
 
 signal doubloons_changed(new_amount: int)
 signal credits_changed(new_amount: int)
+signal currency_changed(currency_id: String, new_amount: int)
 
 ## Standalone per-profile persistence file name (resolved against the active profile
 ## directory via ProfileMgr). Currency totals are written here immediately on every
 ## change so they survive restarts independent of save slots — mirroring how DeckMgr
 ## persists decks. SaveManager still serializes currency into save slots.
 const CURRENCY_FILE := "currency.json"
+# Profile JSON round-trips numbers through IEEE doubles. Keep exact whole-unit balances.
+const MAX_CUSTOM_CURRENCY := 9007199254740991
+const ProfileJSON = preload("res://shared/util/profile_json.gd")
+var _transactions: Dictionary = {}
+var _storage_revision := -1
+var _storage_scope := ""
+var _custom_currencies: Dictionary = {}
+var _currency_definitions: Dictionary = {}
+
+## Definitions are runtime presentation metadata; profile balances live independently of enabled mods.
+func register_currency(currency_id: String, definition: Dictionary) -> Error:
+	if not _valid_currency_id(currency_id) or str(definition.get("name", "")).is_empty():
+		return ERR_INVALID_PARAMETER
+	for key: String in ["name", "icon_path", "symbol_overlay"]:
+		if definition.has(key) and not definition[key] is String:
+			return ERR_INVALID_PARAMETER
+	_currency_definitions[currency_id] = definition.duplicate(true)
+	return OK
+
+func get_currency_definition(currency_id: String) -> Dictionary:
+	return _currency_definitions.get(currency_id, {}).duplicate(true)
+
+func get_currency(currency_id: String) -> int:
+	_recover_pending_read()
+	return int(_custom_currencies.get(currency_id, {}).get("balance", 0))
+
+func get_lifetime_currency(currency_id: String) -> int:
+	_recover_pending_read()
+	return int(_custom_currencies.get(currency_id, {}).get("lifetime", 0))
+
+func apply_currency_transaction(currency_id: String, identity: String, delta: int, files: Dictionary, profile_id: String, refund_on_interrupt: bool = false) -> Error:
+	if not _currency_definitions.has(currency_id):
+		return ERR_UNCONFIGURED
+	if identity.is_empty() or not _profile().has_profile() or str(_profile().get_profile_id()) != profile_id:
+		return ERR_UNAUTHORIZED
+	if files.has(CURRENCY_FILE) or (refund_on_interrupt and (not files.is_empty() or delta > 0)):
+		return ERR_INVALID_PARAMETER
+	var recovered := _prepare_mutation()
+	if recovered != OK:
+		return recovered
+	var entry: Dictionary = _custom_currencies.get(currency_id, {"balance": 0, "lifetime": 0, "transactions": {}}).duplicate(true)
+	if entry.transactions.has(identity):
+		return OK
+	if delta > 0 and (int(entry.balance) > MAX_CUSTOM_CURRENCY - delta or int(entry.lifetime) > MAX_CUSTOM_CURRENCY - delta):
+		return ERR_INVALID_PARAMETER
+	if int(entry.balance) + delta < 0:
+		return ERR_UNAVAILABLE
+	entry.balance = int(entry.balance) + delta
+	entry.lifetime = int(entry.lifetime) + maxi(delta, 0)
+	entry.transactions[identity] = true
+	var value := serialize()
+	value.custom_currencies[currency_id] = entry
+	var documents := files.duplicate(true)
+	documents[CURRENCY_FILE] = value
+	var rollback := {CURRENCY_FILE: serialize()} if refund_on_interrupt else {}
+	var result := ProfileJSON.commit(str(_profile().get_profile_dir()), documents, rollback)
+	if result == OK:
+		reload_from_disk()
+	return result
+
+func _valid_currency_id(currency_id: String) -> bool:
+	var parts := currency_id.split(":")
+	return parts.size() == 2 and not parts[0].is_empty() and not parts[1].is_empty()
+
+## Atomically coordinates profile documents with an idempotent currency mutation.
+## A non-OK result can leave a committed journal: retry the SAME identity.
+func apply_profile_transaction(identity: String, delta: int, files: Dictionary, profile_id: String, refund_on_interrupt: bool = false) -> Error:
+	if identity.is_empty() or not _profile().has_profile() or str(_profile().get_profile_id()) != profile_id:
+		return ERR_UNAUTHORIZED
+	if files.has(CURRENCY_FILE):
+		return ERR_INVALID_PARAMETER
+	if refund_on_interrupt and (not files.is_empty() or delta > 0):
+		return ERR_INVALID_PARAMETER
+	var recovered := _prepare_mutation()
+	if recovered != OK:
+		return recovered
+	if _transactions.has(identity):
+		return OK
+	if _doubloons + delta < 0:
+		return ERR_UNAVAILABLE
+	var value := serialize()
+	value.doubloons += delta
+	value.lifetime_doubloons += maxi(delta, 0)
+	value.transactions = _transactions.duplicate(true)
+	value.transactions[identity] = true
+	var documents := files.duplicate(true)
+	documents[CURRENCY_FILE] = value
+	var rollback := {CURRENCY_FILE: serialize()} if refund_on_interrupt else {}
+	var result := ProfileJSON.commit(str(_profile().get_profile_dir()), documents, rollback)
+	if result == OK:
+		reload_from_disk()
+	return result
+
+func _prepare_mutation() -> Error:
+	if not _profile().has_profile():
+		return OK
+	var scope: String = _profile().get_profile_dir()
+	_ensure_storage_scope(scope)
+	var result := ProfileJSON.recover(scope)
+	if result != OK:
+		return result
+	var loaded := ProfileJSON.read(scope.path_join(CURRENCY_FILE))
+	if loaded.error != OK:
+		return loaded.error
+	if FileAccess.file_exists(scope.path_join(CURRENCY_FILE)):
+		if not _valid_currency(loaded.data):
+			return ERR_FILE_CORRUPT
+		_load_from_disk()
+	return OK
+
+func _valid_currency(value: Dictionary) -> bool:
+	if not value.has("doubloons") or not value.has("credits") or not value.get("transactions", {}) is Dictionary:
+		return false
+	for key: String in ["doubloons", "credits", "lifetime_doubloons"]:
+		var count: Variant = value.get(key, 0)
+		if not (count is int or count is float) or not is_finite(float(count)) or float(count) != floor(float(count)) or float(count) < 0:
+			return false
+	for identity: Variant in value.get("transactions", {}):
+		if not identity is String or value.transactions[identity] != true:
+			return false
+	var custom: Variant = value.get("custom_currencies", {})
+	if not custom is Dictionary:
+		return false
+	for currency_id: Variant in custom:
+		if not currency_id is String or not _valid_currency_id(currency_id) or not custom[currency_id] is Dictionary:
+			return false
+		var entry: Dictionary = custom[currency_id]
+		for key: String in ["balance", "lifetime"]:
+			var count: Variant = entry.get(key)
+			if not (count is int or count is float) or not is_finite(float(count)) or float(count) != floor(float(count)) or float(count) < 0 or float(count) > MAX_CUSTOM_CURRENCY:
+				return false
+		if not entry.get("transactions") is Dictionary:
+			return false
+		for identity: Variant in entry.transactions:
+			if not identity is String or entry.transactions[identity] != true:
+				return false
+	return true
 
 var _doubloons: int = 0  # stored in copper units
 var _credits: int = 0
@@ -37,6 +175,10 @@ func _profile() -> Node:
 ## Resets currency for a freshly created (or deleted) profile and persists it.
 ## Called by ProfileMgr; starting_doubloons seeds the new profile's purse.
 func reset_for_new_profile(starting_doubloons: int) -> void:
+	_transactions.clear()
+	_custom_currencies.clear()
+	_storage_scope = str(_profile().get_profile_dir()) if _profile().has_profile() else ""
+	_storage_revision = -1
 	_doubloons = starting_doubloons
 	_credits = 0
 	_lifetime_doubloons = maxi(starting_doubloons, 0)
@@ -47,8 +189,12 @@ func reset_for_new_profile(starting_doubloons: int) -> void:
 ## Directly sets the doubloon total (dev/testing tool — used by the splash-screen
 ## doubloon editor to exercise currency-gated features on a fresh save).
 func set_doubloons(copper_amount: int) -> void:
+	if _prepare_mutation() != OK:
+		return
 	_doubloons = maxi(copper_amount, 0)
-	_save_to_disk()
+	if _save_to_disk() != OK:
+		_load_from_disk()
+		return
 	doubloons_changed.emit(_doubloons)
 
 # ---------------------------------------------------------------------------
@@ -56,31 +202,44 @@ func set_doubloons(copper_amount: int) -> void:
 # ---------------------------------------------------------------------------
 
 func add_doubloons(copper_amount: int) -> void:
+	if _prepare_mutation() != OK:
+		return
+	if _doubloons + copper_amount < 0:
+		return
 	_doubloons += copper_amount
 	if copper_amount > 0:
 		_lifetime_doubloons += copper_amount
-	_save_to_disk()
+	if _save_to_disk() != OK:
+		_load_from_disk()
+		return
 	doubloons_changed.emit(_doubloons)
 
 ## Attempts to spend copper_amount doubloons. Returns false if insufficient.
 func spend_doubloons(copper_amount: int) -> bool:
+	if copper_amount < 0 or _prepare_mutation() != OK:
+		return false
 	if _doubloons < copper_amount:
 		return false
 	_doubloons -= copper_amount
-	_save_to_disk()
+	if _save_to_disk() != OK:
+		_load_from_disk()
+		return false
 	doubloons_changed.emit(_doubloons)
 	return true
 
 ## Returns raw copper total.
 func get_doubloons_raw() -> int:
+	_recover_pending_read()
 	return _doubloons
 
 ## Returns the cumulative doubloons ever earned (never reduced by spending).
 func get_lifetime_doubloons() -> int:
+	_recover_pending_read()
 	return _lifetime_doubloons
 
 ## Returns a display-friendly breakdown: {gold: int, silver: int, copper: int}.
 func get_doubloons_display() -> Dictionary:
+	_recover_pending_read()
 	var remaining: int = _doubloons
 	var gold: int = int(remaining / float(Constants.GOLD))
 	remaining -= gold * Constants.GOLD
@@ -93,34 +252,57 @@ func get_doubloons_display() -> Dictionary:
 # ---------------------------------------------------------------------------
 
 func add_credits(amount: int) -> void:
+	if _prepare_mutation() != OK:
+		return
+	if _credits + amount < 0:
+		return
 	_credits += amount
-	_save_to_disk()
+	if _save_to_disk() != OK:
+		_load_from_disk()
+		return
 	credits_changed.emit(_credits)
 
 ## Attempts to spend credits. Returns false if insufficient.
 func spend_credits(amount: int) -> bool:
+	if amount < 0 or _prepare_mutation() != OK:
+		return false
 	if _credits < amount:
 		return false
 	_credits -= amount
-	_save_to_disk()
+	if _save_to_disk() != OK:
+		_load_from_disk()
+		return false
 	credits_changed.emit(_credits)
 	return true
 
 func get_credits() -> int:
+	_recover_pending_read()
 	return _credits
+
+func _recover_pending_read() -> void:
+	if not _profile().has_profile():
+		return
+	var scope: String = _profile().get_profile_dir()
+	if _storage_scope != scope or _storage_revision != ProfileJSON.revision(scope) or FileAccess.file_exists(str(_profile().get_profile_path(ProfileJSON.JOURNAL))):
+		_load_from_disk()
 
 # ---------------------------------------------------------------------------
 # Serialization helpers (called by SaveManager)
 # ---------------------------------------------------------------------------
 
 func serialize() -> Dictionary:
+	_recover_pending_read()
 	return {
 		"doubloons": _doubloons,
 		"credits": _credits,
 		"lifetime_doubloons": _lifetime_doubloons,
+		"transactions": _transactions.duplicate(true),
+		"custom_currencies": _custom_currencies.duplicate(true),
 	}
 
 func deserialize(data: Dictionary) -> void:
+	if not _valid_currency(data) or _prepare_mutation() != OK:
+		return
 	_doubloons = data.get("doubloons", 0)
 	_credits = data.get("credits", 0)
 	# Legacy saves predate lifetime tracking — seed it from the current balance so the
@@ -134,27 +316,27 @@ func deserialize(data: Dictionary) -> void:
 # Standalone disk persistence (independent of save slots)
 # ---------------------------------------------------------------------------
 
-func _save_to_disk() -> void:
+func _save_to_disk() -> Error:
 	# [PERSIST-DIAG] Trigger confirmation: every mutator (add/spend/set/deserialize) funnels
 	# here, so this entry line proves the save trigger fired. Logs the gate + runtime values.
 	var has_prof: bool = _profile().has_profile()
 	DebugLog.persist("[PERSIST-DIAG] CurrencyMgr._save_to_disk ENTRY — has_profile=%s doubloons=%d credits=%d lifetime=%d" % [str(has_prof), _doubloons, _credits, _lifetime_doubloons])
 	if not has_prof:
 		DebugLog.persist("[PERSIST-DIAG] CurrencyMgr._save_to_disk SKIPPED — no active profile; write will NOT land on disk")
-		return
+		return ERR_UNCONFIGURED
 	var path: String = _profile().get_profile_path(CURRENCY_FILE)
 	DebugLog.persist("[PERSIST-DIAG] CurrencyMgr save path='%s' abs='%s'" % [path, ProjectSettings.globalize_path(path)])
-	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
-	if file == null:
-		DebugLog.persist("[PERSIST-DIAG] CurrencyMgr FileAccess.open(WRITE) returned null — open_error=%d" % FileAccess.get_open_error())
+	var result := ProfileJSON.recover(str(_profile().get_profile_dir()))
+	if result == OK:
+		result = ProfileJSON.write(path, serialize())
+	if result != OK:
 		push_warning("CurrencyMgr: cannot write currency to '%s'" % path)
-		return
-	file.store_string(JSON.stringify(serialize(), "\t"))
-	file.close()
+		return result
 	# [PERSIST-DIAG] Confirm the explicit close ran and the bytes actually landed.
 	var landed: bool = FileAccess.file_exists(path)
 	var nbytes: int = FileAccess.get_file_as_bytes(path).size() if landed else -1
 	DebugLog.persist("[PERSIST-DIAG] CurrencyMgr wrote+closed — file_exists=%s size=%d" % [str(landed), nbytes])
+	return OK
 
 ## Public recovery entry point: re-reads this profile's currency.json from disk and re-broadcasts
 ## the refreshed totals. Used by the Settings → Refresh Profile button (and as a safety net if the
@@ -166,8 +348,25 @@ func reload_from_disk() -> void:
 	doubloons_changed.emit(_doubloons)
 	credits_changed.emit(_credits)
 
+	for currency_id: String in _currency_definitions:
+		currency_changed.emit(currency_id, get_currency(currency_id))
+
+## A missing or malformed document on another profile must never inherit the previous purse.
+func _ensure_storage_scope(scope: String) -> void:
+	if _storage_scope == scope:
+		return
+	_storage_scope = scope
+	_storage_revision = -1
+	_transactions.clear()
+	_custom_currencies.clear()
+	_doubloons = 0
+	_credits = 0
+	_lifetime_doubloons = 0
 
 func _load_from_disk() -> void:
+	_ensure_storage_scope(str(_profile().get_profile_dir()))
+	if ProfileJSON.recover(str(_profile().get_profile_dir())) != OK:
+		return
 	var path: String = _profile().get_profile_path(CURRENCY_FILE)
 	# [PERSIST-DIAG] Show the exact resolved read path and whether the file is found.
 	DebugLog.persist("[PERSIST-DIAG] CurrencyMgr._load_from_disk ENTRY — path='%s' abs='%s' file_exists=%s" % [path, ProjectSettings.globalize_path(path), str(FileAccess.file_exists(path))])
@@ -184,7 +383,10 @@ func _load_from_disk() -> void:
 	# [PERSIST-DIAG] Raw on-disk bytes actually read back.
 	DebugLog.persist("[PERSIST-DIAG] CurrencyMgr load raw='%s'" % text)
 	var parsed: Variant = JSON.parse_string(text)
-	if parsed is Dictionary:
+	if parsed is Dictionary and _valid_currency(parsed):
+		_storage_revision = ProfileJSON.revision(str(_profile().get_profile_dir()))
+		_custom_currencies = parsed.get("custom_currencies", {}).duplicate(true)
+		_transactions = parsed.get("transactions", {}).duplicate(true) if parsed.get("transactions", {}) is Dictionary else {}
 		_doubloons = int((parsed as Dictionary).get("doubloons", 0))
 		_credits = int((parsed as Dictionary).get("credits", 0))
 		_lifetime_doubloons = int((parsed as Dictionary).get("lifetime_doubloons", _doubloons))

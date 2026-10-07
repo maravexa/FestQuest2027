@@ -1,0 +1,113 @@
+extends RefCounted
+## One atomic daily fortune per profile; revisiting reveals the saved award.
+const ProfileJSON = preload("res://shared/util/profile_json.gd")
+const Collection = preload("res://mods/iconic_elements/scripts/collection_service.gd")
+const FILE_NAME := "iconic_elements_oracle.json"
+const CURRENCY_ID := "iconic_elements:electrum"
+const ZODIAC := ["", "Capricorn", "Scorpio", "Libra", "Taurus", "Aries", "Leo", "Pisces", "Virgo", "Aquarius", "Sagittarius", "Cancer", "Gemini"]
+
+var catalog: RefCounted
+var collection = Collection.new()
+var error := ""
+var _profile_id := ""
+var _scope := ""
+var _record: Dictionary = {}
+
+func configure(source: RefCounted) -> void:
+	catalog = source
+	_profile_id = str(ProfileMgr.get_profile_id())
+	_scope = ProfileMgr.get_profile_dir()
+	collection.configure(catalog)
+	error = str(collection.error)
+	if error.is_empty():
+		load_record()
+
+func is_current() -> bool:
+	return ProfileMgr.has_profile() and not _profile_id.is_empty() and str(ProfileMgr.get_profile_id()) == _profile_id and ProfileMgr.get_profile_dir() == _scope
+
+static func utc_day() -> int:
+	return int(floor(Time.get_unix_time_from_system() / 86400.0))
+
+func load_record() -> bool:
+	error = ""
+	if not is_current():
+		error = "This fortune belongs to the profile that opened Oracle."
+		return false
+	if ProfileJSON.recover(_scope) != OK:
+		error = "Oracle could not recover a pending reward. Saved files were preserved."
+		return false
+	var loaded := ProfileJSON.read(_scope.path_join(FILE_NAME), {"version": 1, "last_day": -1, "card_id": "", "element": 0, "electrum": 0})
+	if loaded.error != OK or not _valid(loaded.data):
+		error = "Oracle's saved fortune could not be read. Saved files were preserved."
+		return false
+	_record = loaded.data
+	for key: String in ["version", "last_day", "element", "electrum"]:
+		_record[key] = int(_record[key])
+	return true
+
+func _valid(value: Dictionary) -> bool:
+	if value.get("version") != 1 or not value.get("card_id") is String:
+		return false
+	for key: String in ["last_day", "element", "electrum"]:
+		var number: Variant = value.get(key)
+		if not (number is int or number is float) or not is_finite(float(number)) or float(number) != floorf(float(number)):
+			return false
+	if int(value.last_day) == -1:
+		return value.card_id.is_empty() and value.element == 0 and value.electrum == 0
+	return int(value.last_day) >= 0 and int(value.element) in range(1, 13) and int(value.electrum) >= 0 and catalog.cards.has(value.card_id) and int(catalog.cards[value.card_id].element) == int(value.element)
+
+func current_fortune() -> Dictionary:
+	return _record.duplicate(true) if load_record() else {}
+
+func available(day: int = -1) -> bool:
+	if not load_record():
+		return false
+	return (utc_day() if day < 0 else day) > int(_record.last_day)
+
+func eligible_cards(element: int, nymph: bool) -> Array[String]:
+	var result: Array[String] = []
+	for id: String in catalog.cards:
+		var card: Dictionary = catalog.cards[id]
+		if int(card.element) != element or bool(card.upgraded) or bool(card.get("token", false)) or str(card.name).begins_with("Mark of "):
+			continue
+		if "pillar" in card.get("flags", []) and int(card.rarity) == 0:
+			continue
+		if (int(card.rarity) == 15) == nymph:
+			result.append(id)
+	result.sort()
+	return result
+
+## The injected seed/day supports isolated boundary tests; UI uses the system UTC day.
+func claim(day: int = -1, seed_value: int = -1) -> Dictionary:
+	if not load_record() or not collection.load_profile():
+		return {"ok": false, "error": error if not error.is_empty() else collection.error}
+	if collection.needs_starter():
+		return {"ok": false, "error": "Choose your starter deck before visiting Oracle."}
+	var today := utc_day() if day < 0 else day
+	if today <= int(_record.last_day):
+		return {"ok": true, "fresh": false, "fortune": _record.duplicate(true)}
+	var rng := RandomNumberGenerator.new()
+	if seed_value < 0:
+		rng.randomize()
+	else:
+		rng.seed = seed_value
+	var element := rng.randi_range(1, 12)
+	# The pinned Original oracle uses a 3% nymph roll. Each fortune is an elemental
+	# card so the element/zodiac/card presentation always describes one award.
+	var candidates := eligible_cards(element, rng.randi_range(0, 99) < 3)
+	if candidates.is_empty():
+		return {"ok": false, "error": "No Oracle cards are available for this element."}
+	var id := candidates[rng.randi_range(0, candidates.size() - 1)]
+	var prepared: Dictionary = collection.prepare_grant([id])
+	if prepared.error != OK:
+		return {"ok": false, "error": "Oracle could not prepare your card reward."}
+	var electrum: int = collection.sell_price(id)
+	var fortune := {"version": 1, "last_day": today, "card_id": id, "element": element, "electrum": electrum}
+	var status := CurrencyMgr.apply_currency_transaction(CURRENCY_ID, "oracle:%d" % today, electrum,
+		{FILE_NAME: fortune, Collection.FILE_NAME: prepared.data}, _profile_id)
+	if status != OK:
+		error = "Oracle could not finish saving (%s). Reopen Oracle to recover your fortune." % error_string(status)
+		return {"ok": false, "error": error}
+	_record = fortune
+	collection.load_profile()
+	return {"ok": true, "fresh": true, "fortune": fortune.duplicate(true)}

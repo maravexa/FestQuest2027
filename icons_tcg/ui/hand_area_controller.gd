@@ -528,7 +528,7 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 
 	for i: int in range(hand.size()):
 		var card: TCGCardInstance = hand[i]
-		var hand_card: HandCard = HandCard.new()
+		var hand_card: HandCard = _create_hand_card()
 		_hand_container.add_child(hand_card)
 		# Set size AFTER add_child so _build_ui() (called from _ready()) doesn't overwrite it.
 		hand_card.custom_minimum_size = Vector2(card_width, card_height)
@@ -553,6 +553,10 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 		_hand_cards.append(hand_card)
 
 	hand_rebuilt.emit()
+
+## Presentation variants can retain the hand's sizing/input lifecycle with a specialized card face.
+func _create_hand_card() -> HandCard:
+	return HandCard.new()
 
 ## How many card tiles are currently built. Not the same as the logical hand size during the frame
 ## between update_hand() clearing the row and its await rebuilding it — callers that drive a cursor

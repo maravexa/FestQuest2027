@@ -1,252 +1,336 @@
-## MiniMainController — the Icons Mini title screen, the ROOT scene of the Icons Mini build
-## (the unified mini-games product; see BuildProfile.is_icons_mini and
-## docs/systems/build/icons-tcg.md → "The Icons Mini build"). Attached to
-## icons_mini/scenes/mini_main.tscn.
-##
-## Mirrors the other layers' title screens (TDMainController et al): the shared ProfileBar on
-## top, MODS and EXIT at the bottom — but a single MINI GAMES entry up top, which opens the
-## game list. Each list row launches its mini-game via GameLayerMgr.launch_standalone(), so the
-## game's own Exit (pop_layer on an empty stack) returns HERE rather than quitting; exiting THIS
-## screen exits the program. The first-run username + starter-deck prompt rides on the ProfileBar
-## (check_first_run), exactly like the Icons TCG title screen.
+## Android/Icons Mini boot menu. Game metadata is shared with CyberGIRL's plugin entries.
 class_name MiniMainController
 extends PanelContainer
 
 const MINI_MAIN_SCENE: String = "res://icons_mini/scenes/mini_main.tscn"
-
-## Every launchable mini-game, in display order: canonical id (BuildProfile.is_game_available),
-## display name, the layer's main scene, and which branch it belongs to ("2D"/"3D" — the tag shown
-## on the right of each list row). The build filters this table, it never widens it: a game absent
-## from the running branch (mini_2d) is simply not listed.
+const FULL_MAIN_SCENE: String = "res://ff27/scenes/main_menu.tscn"
+const PLAY_GREEN: Color = Color("#2ECC71")
 const GAMES: Array[Dictionary] = [
-	{"id": &"icons_tcg", "name": "ICONS & MINIONS", "scene": "res://icons_tcg/scenes/tcg_main.tscn", "tag": "2D"},
-	{"id": &"icons_td", "name": "ICONS TD", "scene": "res://icons_td/scenes/td_main.tscn", "tag": "2D"},
-	{"id": &"empire_icon", "name": "EMPIRE ICON", "scene": "res://empire_icon/scenes/ei_main.tscn", "tag": "3D"},
-	{"id": &"icon_arena", "name": "ICON ARENA", "scene": "res://icon_arena/scenes/ia_main.tscn", "tag": "3D"},
-	{"id": &"icon_brawl", "name": "ICON BRAWL", "scene": "res://icon_brawl/scenes/ib_main.tscn", "tag": "3D"},
+	{"id": &"icons_tcg", "plugin": &"icons_and_minions", "scene": "res://icons_tcg/scenes/tcg_main.tscn", "code": "TCG", "tag": "2D"},
+	{"id": &"icons_td", "plugin": &"icons_td", "scene": "res://icons_td/scenes/td_main.tscn", "code": "TD", "tag": "2D"},
+	{"id": &"empire_icon", "plugin": &"empire_icon", "scene": "res://empire_icon/scenes/ei_main.tscn", "code": "RTS", "tag": "3D"},
+	{"id": &"icon_arena", "plugin": &"icon_arena", "scene": "res://icon_arena/scenes/ia_main.tscn", "code": "FPS", "tag": "3D"},
+	{"id": &"icon_brawl", "plugin": &"icon_brawl", "scene": "res://icon_brawl/scenes/ib_main.tscn", "code": "FIGHT", "tag": "3D"},
 ]
 
-## Tag colours for the 2D/3D badge on each game row.
-const TAG_COLORS: Dictionary = {"2D": Color("#3FE0B0"), "3D": Color("#E67E22")}
-
-@onready var _icons_word: Label = $Frame/Row/ContentColumn/TitleRow/IconsWord
-@onready var _mini_word: Label = $Frame/Row/ContentColumn/TitleRow/MiniWord
-@onready var _minigames_btn: Button = $Frame/Row/ContentColumn/MiniGamesButton
-@onready var _mods_btn: Button = $Frame/Row/ContentColumn/ModsButton
-@onready var _exit_btn: Button = $Frame/Row/ContentColumn/ExitButton
-@onready var _menu_container: Control = $Frame
-
-var _profile_bar: ProfileBar = null
-## The MINI GAMES list sub-screen (built in code), or null while the title menu is showing.
-var _games_instance: Control = null
-var _mods_instance: Control = null
-
+var _profile_bar: ProfileBar
+var _menu_container: MarginContainer
+var _mods_instance: Control
+var _column: VBoxContainer
+var _heading: UIText
+var _page_area: Control
+var _track: Control
+## The outer two tiles are only visible during a slide; the middle three form the resting strip.
+var _tiles: Array[Button] = []
+var _games: Array[Dictionary] = []
+var _active_page: int = 0
+var _slide: Tween
+var _tile_side: float = 0
+var _tile_step: float = 0
+var _code_font: int = 48
+var _details: BoxContainer
+var _identity: VBoxContainer
+var _title: UIText
+var _description: UIText
+var _achievements: UIText
+var _play_button: Button
+var _mods_button: Button
+var _leave_button: Button
+var _arrows: Array[Button] = []
+var _swipe_start := Vector2.ZERO
+var _swiping: bool = false
 
 func _ready() -> void:
-	# Same loop every title screen joins: play_music() no-ops on the track already playing, so
-	# returning here from a mini-game rejoins the menu music instead of restarting it.
 	AudioMgr.play_music(&"menu")
-	_setup_styling()
+	MenuStyle.apply_black_background(self)
+	for info: Dictionary in GAMES:
+		if BuildProfile.is_game_available(info.id): _games.append(info)
+	_build_menu()
 	_profile_bar = ProfileBar.new()
-	# The red ✕ = the EXIT item: leave the program, behind a confirmation — this screen is the
-	# root, so there is nothing to pop back to. Esc backs out an open sub-screen first.
-	_profile_bar.exit_action = func() -> void:
-		if not handle_back():
-			_confirm_exit_game()
+	_profile_bar.exit_action = _leave
+	_profile_bar.escape_enabled = false
 	add_child(_profile_bar)
-	_minigames_btn.pressed.connect(_show_games)
-	_mods_btn.pressed.connect(_show_mods)
-	_exit_btn.pressed.connect(_confirm_exit_game)
-	_minigames_btn.grab_focus.call_deferred()
-	# First run: no profile yet → prompt for a username + starter deck before anything launches.
+	ProfileMgr.profile_switched.connect(func(_id: String, _name: String) -> void: _refresh_progress())
+	StatsMgr.stats_changed.connect(_refresh_progress)
+	CardCollectionMgr.collection_reloaded.connect(_refresh_progress)
+	CardCollectionMgr.card_added.connect(func(_id: StringName, _source: String) -> void: _refresh_progress())
+	CardCollectionMgr.card_removed.connect(func(_id: StringName) -> void: _refresh_progress())
+	ProfileMgr.profile_created.connect(func(_name: String) -> void: _refresh_progress())
+	AchievementMgr.achievements_changed.connect(_refresh_progress)
+	IconsTDSaveManager.progress_changed.connect(_refresh_progress)
+	resized.connect(_layout_menu)
+	_refresh_progress()
+	_layout_menu.call_deferred()
+	_tiles[2].grab_focus.call_deferred()
 	_profile_bar.check_first_run()
 
+func _build_menu() -> void:
+	_menu_container = MarginContainer.new()
+	add_child(_menu_container)
+	_column = VBoxContainer.new()
+	_menu_container.add_child(_column)
+	_heading = _label("ICONS MINI", UITextStandard.Role.SUBTITLE, MenuStyle.COIN_GOLD)
+	_column.add_child(_heading)
+	var carousel := HBoxContainer.new()
+	carousel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	carousel.add_theme_constant_override("separation", 4)
+	_column.add_child(carousel)
+	var previous := _button("‹")
+	previous.tooltip_text = "Previous game (Q / Left)"
+	previous.pressed.connect(func() -> void: _select_page(_active_page - 1))
+	carousel.add_child(previous)
+	_arrows.append(previous)
+	_page_area = Control.new()
+	_page_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_page_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_page_area.resized.connect(_layout_tiles)
+	carousel.add_child(_page_area)
+	_track = Control.new()
+	_track.clip_contents = true
+	_page_area.add_child(_track)
+	for slot: int in 5:
+		var tile := _button("")
+		tile.clip_text = true
+		tile.pressed.connect(_on_tile_pressed.bind(slot))
+		_track.add_child(tile)
+		var tag := _label("", UITextStandard.Role.CAPTION, Color.WHITE)
+		tag.name = "DimensionTag"
+		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		tile.add_child(tag)
+		_tiles.append(tile)
+	var next := _button("›")
+	next.tooltip_text = "Next game (E / Right)"
+	next.pressed.connect(func() -> void: _select_page(_active_page + 1))
+	carousel.add_child(next)
+	_arrows.append(next)
+	_details = BoxContainer.new()
+	_details.vertical = true
+	_column.add_child(_details)
+	_identity = VBoxContainer.new()
+	_identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_details.add_child(_identity)
+	_title = _label("", UITextStandard.Role.DISPLAY, Color.WHITE)
+	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_identity.add_child(_title)
+	_description = _label("", UITextStandard.Role.BODY, CyberDeckThemeMgr.get_color(&"primary"))
+	_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_identity.add_child(_description)
+	_achievements = _label("", UITextStandard.Role.BODY, MenuStyle.COIN_GOLD)
+	_identity.add_child(_achievements)
+	_play_button = _button("PLAY")
+	MenuStyle.style_navigation_button(_play_button, PLAY_GREEN)
+	_play_button.pressed.connect(func() -> void: _launch_game(str(_games[_active_page].scene)))
+	_details.add_child(_play_button)
+	var footer := HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 12)
+	_column.add_child(footer)
+	_mods_button = _button("MODS")
+	MenuStyle.style_mod_button(_mods_button)
+	_mods_button.pressed.connect(_show_mods)
+	footer.add_child(_mods_button)
+	_leave_button = _button("EXIT" if BuildProfile.is_icons_mini() else "BACK")
+	MenuStyle.style_exit_button(_leave_button)
+	_leave_button.pressed.connect(_leave)
+	footer.add_child(_leave_button)
 
-func _setup_styling() -> void:
-	MenuStyle.apply_black_background(self)
-	# ICONS in the family purple/gold; MINI in CyberGIRL cyan/white so the product reads as the
-	# "all the mini-games" box rather than any one layer's brand.
-	MenuStyle.style_heading_word(_icons_word, "ICONS", Color("#8E44AD"), MenuStyle.COIN_GOLD, 16, 108)
-	MenuStyle.style_heading_word(_mini_word, "MINI", Color(0.0, 1.0, 1.0), Color.WHITE, 16, 108)
-	var buttons: Array[Button] = [_minigames_btn, _mods_btn, _exit_btn]
-	for btn: Button in buttons:
-		MenuStyle.style_menu_button(btn)
-		btn.size_flags_horizontal = Control.SIZE_FILL
-		btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2.ZERO
-		btn.clip_text = true
-		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	MenuStyle.style_exit_button(_exit_btn)
-	MenuStyle.normalize_button_fonts(buttons, 120, 16, 0.85)
+func _shortcode(info: Dictionary) -> String:
+	var plugin: IMiniGame = PluginLoader.get_plugin(info.plugin)
+	return str(plugin.call("get_icon_hint")) if plugin != null else str(info.code)
 
+func _game_name(info: Dictionary) -> String:
+	var plugin: IMiniGame = PluginLoader.get_plugin(info.plugin)
+	return str(plugin.call("get_display_name")) if plugin != null else str(info.id).replace("_", " ").capitalize()
 
-## Esc / pad-B: back out the deepest open sub-screen; at the bare title, confirm program exit
-## (the one Esc here that asks, because the press ends the session).
+func _refresh_progress() -> void:
+	if _games.is_empty(): return
+	var info: Dictionary = _games[_active_page]
+	_title.text = _game_name(info)
+	var plugin: IMiniGame = PluginLoader.get_plugin(info.plugin)
+	var description: String = str(plugin.call("get_description")) if plugin != null else ""
+	# Use the same live plugin progress as CyberGIRL, with an exact achievement count below.
+	description = description.split(" · Achievements:")[0]
+	if info.id == &"icons_tcg": description += " · Matches: %d" % StatsMgr.get_total_matches_played()
+	_description.text = description
+	var earned: int = 0
+	var total: int = 0
+	for entry: Dictionary in AchievementMgr.get_roster():
+		if AchievementMgr.game_for(entry.id) != info.id: continue
+		total += 1
+		if AchievementMgr.is_unlocked(entry.id): earned += 1
+	_achievements.text = "Achievements: %d / %d" % [earned, total]
+
+func _layout_menu() -> void:
+	if _details == null: return
+	var short: bool = size.y < 650
+	var narrow: bool = size.x < 700
+	var spacing: int = 4 if short else 12
+	_column.add_theme_constant_override("separation", spacing)
+	_details.add_theme_constant_override("separation", spacing)
+	_identity.add_theme_constant_override("separation", 2 if short else 6)
+	for edge: String in ["left", "right", "bottom"]:
+		_menu_container.add_theme_constant_override("margin_" + edge, 8 if short else 16)
+	_menu_container.add_theme_constant_override("margin_top", int(ProfileBar.BAR_BOTTOM) + (8 if short else 16))
+	_heading.visible = not short
+	_details.vertical = not short
+	_title.role = UITextStandard.Role.TITLE if short else UITextStandard.Role.DISPLAY
+	_title.size_scale = 1.2 if short else clampf(size.x / 1200.0, 0.75, 1.5)
+	_title._apply()
+	_description.role = UITextStandard.Role.BODY if short or narrow else UITextStandard.Role.SUBTITLE
+	_description._apply()
+	_achievements.role = _description.role
+	_achievements._apply()
+	var title_font: int = _title.get_theme_font_size("font_size")
+	var play_font: int = roundi(title_font * 0.8)
+	_code_font = roundi(title_font * 0.67)
+	_play_button.add_theme_font_size_override("font_size", play_font)
+	_play_button.custom_minimum_size = Vector2(160 if short else minf(800, size.x - 32), maxi(48, roundi(play_font * 1.4 + 12)))
+	_play_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_play_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	for button: Button in [_mods_button, _leave_button]:
+		button.add_theme_font_size_override("font_size", _code_font)
+		button.custom_minimum_size = Vector2(0, maxi(48, roundi(_code_font * 1.5 + 16)))
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for arrow: Button in _arrows:
+		arrow.add_theme_font_size_override("font_size", 28 if narrow or short else 48)
+		arrow.custom_minimum_size = Vector2(40 if narrow or short else 72, 56 if narrow or short else 88)
+	_layout_tiles.call_deferred()
+
+func _layout_tiles() -> void:
+	if _tiles.size() != 5 or _games.is_empty(): return
+	if _slide != null: _slide.kill()
+	var inset: float = 16.0
+	var gap: float = 12.0 if size.x < 700 else 24.0
+	_tile_side = floorf(maxf(1, minf((_page_area.size.x - inset * 2 - gap * 2) / 3, _page_area.size.y - inset * 2)))
+	_tile_step = _tile_side + gap
+	_track.size = Vector2(_tile_side * 3 + gap * 2 + inset * 2, _tile_side + inset * 2)
+	_track.position = (_page_area.size - _track.size) * 0.5
+	for slot: int in _tiles.size():
+		var tile: Button = _tiles[slot]
+		var relative: int = slot - 2
+		var index: int = posmod(_active_page + relative, _games.size())
+		tile.set_meta("game_index", index)
+		tile.text = _shortcode(_games[index])
+		tile.tooltip_text = _game_name(_games[index]) + (" · Play" if relative == 0 else " · Select")
+		tile.custom_minimum_size = Vector2.ZERO
+		tile.size = Vector2.ONE * _tile_side
+		tile.position = Vector2(inset + _tile_step * (relative + 1), inset)
+		tile.visible = absi(relative) <= 1
+		tile.add_theme_font_size_override("font_size", _code_font)
+		_paint_tile(tile, relative == 0)
+		var tag: UIText = tile.get_node("DimensionTag")
+		tag.text = str(_games[index].tag)
+		tag.position = Vector2(6, 6)
+		tag.size = Vector2(maxf(1, _tile_side - 12), 20)
+
+func _paint_tile(tile: Button, selected: bool) -> void:
+	var accent: Color = MenuStyle.COIN_GOLD if selected else CyberDeckThemeMgr.get_color(&"primary")
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.075, 0.065, 0.025) if selected else Color(0.055, 0.065, 0.075)
+		style.border_color = accent if selected or state in ["hover", "focus"] else accent.darkened(0.5)
+		style.set_border_width_all(4 if selected else 2)
+		style.set_corner_radius_all(12)
+		style.set_content_margin_all(6)
+		style.shadow_color = Color(MenuStyle.COIN_GOLD, 0.5) if selected else Color.TRANSPARENT
+		style.shadow_size = 14 if selected else 0
+		tile.add_theme_stylebox_override(state, style)
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		tile.add_theme_color_override(state, accent)
+
+func _on_tile_pressed(slot: int) -> void:
+	if slot == 2:
+		_launch_game(str(_games[_active_page].scene))
+	else:
+		_select_page(_active_page + slot - 2)
+
+## Each step shifts one tile into the center; wrapping also works for a two-game product.
+func _select_page(index: int) -> void:
+	if _games.is_empty(): return
+	var target: int = posmod(index, _games.size())
+	if target == _active_page: return
+	_layout_tiles()
+	var direction: int = 1 if index > _active_page else -1
+	_active_page = target
+	_refresh_progress()
+	_slide = create_tween().set_parallel(true)
+	for slot: int in _tiles.size():
+		var tile: Button = _tiles[slot]
+		tile.visible = slot in ([1, 2, 3, 4] if direction > 0 else [0, 1, 2, 3])
+		_paint_tile(tile, slot == 2 + direction)
+		_slide.tween_property(tile, "position:x", tile.position.x - direction * _tile_step, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_slide.finished.connect(func() -> void:
+		_slide = null
+		_layout_tiles()
+		_tiles[2].grab_focus())
+
+func _input(event: InputEvent) -> void:
+	if not _menu_container.is_visible_in_tree() or _profile_bar == null or _profile_bar.has_open_overlay(): return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_swiping = _page_area.get_global_rect().has_point(event.position)
+			_swipe_start = event.position
+		elif _swiping:
+			_swiping = false
+			var delta: Vector2 = event.position - _swipe_start
+			if absf(delta.x) > 80 and absf(delta.x) > absf(delta.y) * 1.5:
+				_select_page(_active_page + (-1 if delta.x > 0 else 1))
+				get_viewport().set_input_as_handled()
+
 func _unhandled_input(event: InputEvent) -> void:
-	if not event.is_action_pressed(&"ui_cancel"):
-		return
-	get_viewport().set_input_as_handled()
-	if not handle_back():
-		_confirm_exit_game()
+	if event.is_action_pressed(&"ui_cancel"):
+		get_viewport().set_input_as_handled()
+		_leave()
+	elif _menu_container.visible and not _profile_bar.has_open_overlay() and event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode in [KEY_Q, KEY_LEFT, KEY_E, KEY_RIGHT]:
+			_select_page(_active_page + (-1 if event.keycode in [KEY_Q, KEY_LEFT] else 1))
+			get_viewport().set_input_as_handled()
 
+func _launch_game(scene_path: String) -> void:
+	GameLayerMgr.launch_standalone(scene_path, MINI_MAIN_SCENE)
 
-## Backs out the deepest open sub-screen. Returns false when the bare title menu is showing.
 func handle_back() -> bool:
-	if _profile_bar != null and _profile_bar.handle_back():
-		return true
-	if _games_instance != null:
-		_on_games_back()
-		return true
+	if _profile_bar != null and _profile_bar.handle_back(): return true
 	if _mods_instance != null:
 		_on_mods_back()
 		return true
 	return false
 
-# ---------------------------------------------------------------------------
-# Mini Games list
-# ---------------------------------------------------------------------------
-
-## Builds and shows the game list: one row per mini-game this branch ships, its 2D/3D tag on the
-## right, and a BACK row underneath.
-func _show_games() -> void:
-	if _games_instance != null:
-		return
-	_menu_container.visible = false
-
-	var frame := MarginContainer.new()
-	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
-	frame.add_theme_constant_override("margin_left", 48)
-	frame.add_theme_constant_override("margin_top", 150)
-	frame.add_theme_constant_override("margin_right", 48)
-	frame.add_theme_constant_override("margin_bottom", 48)
-
-	var row := HBoxContainer.new()
-	frame.add_child(row)
-	var left := Control.new()
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(left)
-	var column := VBoxContainer.new()
-	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	column.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	column.size_flags_stretch_ratio = 3.0
-	column.add_theme_constant_override("separation", 24)
-	row.add_child(column)
-	var right := Control.new()
-	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(right)
-
-	var heading := Label.new()
-	MenuStyle.style_heading_word(heading, "MINI GAMES", Color("#8E44AD"), MenuStyle.COIN_GOLD, 12, 72)
-	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(heading)
-
-	var game_buttons: Array[Button] = []
-	for info: Dictionary in GAMES:
-		if not BuildProfile.is_game_available(info["id"]):
-			continue
-		var btn: Button = _make_game_button(info)
-		column.add_child(btn)
-		game_buttons.append(btn)
-
-	var back_btn := Button.new()
-	back_btn.text = "BACK"
-	MenuStyle.style_menu_button(back_btn)
-	back_btn.size_flags_horizontal = Control.SIZE_FILL
-	back_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	back_btn.custom_minimum_size = Vector2.ZERO
-	back_btn.clip_text = true
-	back_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	MenuStyle.style_exit_button(back_btn)
-	back_btn.pressed.connect(_on_games_back)
-	column.add_child(back_btn)
-	game_buttons.append(back_btn)
-	MenuStyle.normalize_button_fonts(game_buttons, 96, 16, 0.85)
-
-	_games_instance = frame
-	add_child(frame)
-	if game_buttons.size() > 0:
-		game_buttons[0].grab_focus.call_deferred()
-
-
-## One game row: the name on the button's left, the branch tag ("2D"/"3D") as a coloured badge
-## anchored to its right edge.
-func _make_game_button(info: Dictionary) -> Button:
-	var btn := Button.new()
-	btn.text = String(info["name"])
-	MenuStyle.style_menu_button(btn)
-	btn.size_flags_horizontal = Control.SIZE_FILL
-	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	btn.custom_minimum_size = Vector2.ZERO
-	btn.clip_text = true
-	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var scene_path: String = String(info["scene"])
-	btn.pressed.connect(func() -> void: _launch_game(scene_path))
-
-	var tag := Label.new()
-	var tag_text: String = String(info["tag"])
-	tag.text = tag_text
-	tag.add_theme_font_size_override("font_size", 28)
-	tag.add_theme_color_override("font_color", TAG_COLORS.get(tag_text, Color.WHITE))
-	tag.add_theme_color_override("font_outline_color", Color.BLACK)
-	tag.add_theme_constant_override("outline_size", 6)
-	# Anchor the badge to the row's right edge, vertically centred, inset from the border.
-	tag.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
-	tag.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	tag.grow_vertical = Control.GROW_DIRECTION_BOTH
-	tag.offset_right = -24.0
-	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	btn.add_child(tag)
-	return btn
-
-
-func _on_games_back() -> void:
-	if _games_instance != null:
-		_games_instance.queue_free()
-		_games_instance = null
-	_menu_container.visible = true
-	_minigames_btn.grab_focus.call_deferred()
-
-
-## Launches a mini-game as the ROOT scene, registering this screen as the place its Exit returns
-## to: every layer's title leaves via GameLayerMgr.pop_layer(), whose empty-stack fallback
-## changes scene back to standalone_return_scene — this screen. Same mechanism the full build's
-## title screen uses for its mini-game buttons.
-func _launch_game(scene_path: String) -> void:
-	GameLayerMgr.launch_standalone(scene_path, MINI_MAIN_SCENE)
-
-# ---------------------------------------------------------------------------
-# Mods
-# ---------------------------------------------------------------------------
-
 func _show_mods() -> void:
-	if _mods_instance != null:
-		return
-	_menu_container.visible = false
-	if _profile_bar != null:
-		_profile_bar.visible = false  # UnifiedMods hosts its own bar; avoid a double bar.
+	if _mods_instance != null: return
+	_menu_container.hide()
+	_profile_bar.hide()
 	var mods := UnifiedMods.new()
 	_mods_instance = mods
 	add_child(mods)
 	mods.back_requested.connect(_on_mods_back)
 
-
 func _on_mods_back() -> void:
-	if _mods_instance != null:
-		_mods_instance.queue_free()
-		_mods_instance = null
-	_menu_container.visible = true
-	if _profile_bar != null:
-		_profile_bar.visible = true
-	_mods_btn.grab_focus.call_deferred()
+	_mods_instance.queue_free()
+	_mods_instance = null
+	_menu_container.show()
+	_profile_bar.show()
+	_refresh_progress()
 
-# ---------------------------------------------------------------------------
-# Exit
-# ---------------------------------------------------------------------------
-
-## Asks, then exits the PROGRAM — this screen is the Icons Mini root; there is no layer above it.
-func _confirm_exit_game() -> void:
-	var dialog: StyledConfirmDialog = StyledConfirmDialog.new()
+func _leave() -> void:
+	if handle_back(): return
+	if not BuildProfile.is_icons_mini():
+		GameLayerMgr.launch_standalone(FULL_MAIN_SCENE, FULL_MAIN_SCENE)
+		return
+	var dialog := StyledConfirmDialog.new()
 	dialog.setup("Exit Icons Mini?", "Your progress is already saved.", "Exit", "Stay")
 	dialog.confirmed.connect(func() -> void: AudioMgr.request_quit())
 	add_child(dialog)
 	dialog.popup()
+
+func _button(text: String) -> Button:
+	var button := Button.new()
+	button.text = text
+	MenuStyle.style_menu_button(button, 22, 0, 48)
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return button
+
+func _label(text: String, role: UITextStandard.Role, color: Color) -> UIText:
+	var label := UIText.make(role, text, {"color": color})
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label

@@ -84,6 +84,7 @@ func _profiles_and_settlement() -> void:
 	_read_failure()
 	_endless_progress()
 	_achievement_thresholds()
+	_new_achievements()
 	check("switch to second profile succeeds", ProfileMgr.switch_profile(b))
 	check("second profile remains independent", IconsTDSaveManager.get_deck().is_empty() and IconsTDSaveManager.get_cleared_count() == 0 and IconsTDSaveManager.get_stat("boss_kills") == 0 and not AchievementMgr.is_unlocked(&"td_campaign_win"))
 	check("empty plugin payload does not import prior profile", IconsTDSaveManager.deserialize({}) and IconsTDSaveManager.get_cleared_count() == 0)
@@ -138,16 +139,29 @@ func _read_failure() -> void:
 	check("restored file recovers committed state", IconsTDSaveManager.get_stars(&"td_l1_harbor_approach") == 3 and IconsTDSaveManager.get_stat("boss_kills") == 10)
 
 func _achievement_thresholds() -> void:
-	check("all-map achievements require every built-in map", not AchievementMgr.is_unlocked(&"td_campaign_complete") and not AchievementMgr.is_unlocked(&"td_campaign_three_stars"))
+	check("Campaign Defender is retired; Complete Defense still requires all maps", not AchievementMgr.has_achievement(&"td_campaign_complete") and not AchievementMgr.is_unlocked(&"td_campaign_three_stars"))
 	check("three-star clear unlocks Unbroken Defense", AchievementMgr.is_unlocked(&"td_three_star_clear"))
+	for excluded: RefCounted in [session(&"td_l1_harbor_approach", "quickplay"), session(&"td_l1_harbor_approach", "campaign", true), session(&"td_l1_harbor_approach", "campaign", false, true)]:
+		excluded.record_tower_level(4)
+	check("practice and assisted live milestones cannot award Veteran", not AchievementMgr.is_unlocked(&"td_veteran_tower"))
+	var live := session()
+	live.record_tower_level(3)
+	check("level three is below the live milestone", not AchievementMgr.is_unlocked(&"td_veteran_tower"))
+	var path: String = ProfileMgr.get_profile_path(IconsTDSaveManager.FILE_NAME)
+	DirAccess.make_dir_absolute(path + ".tmp")
+	live.record_tower_level(4)
+	check("failed live save cannot award Veteran", not AchievementMgr.is_unlocked(&"td_veteran_tower") and IconsTDSaveManager.get_stat("best_tower_level") == 0)
+	DirAccess.remove_absolute(path + ".tmp")
+	live.settle(false, 0, {"max_tower_level": 4})
+	check("terminal settlement recovers a failed live milestone on a loss", AchievementMgr.is_unlocked(&"td_veteran_tower"))
 	var loss := session()
 	loss.settle(false, 0, {"boss_kills": 90, "max_tower_level": 4, "distinct_specials_cast": ["a", "b", "c", "d"], "max_special_kills": 5})
-	check("100 boss kills including losses unlock Icon Breaker", IconsTDSaveManager.get_stat("boss_kills") == 100 and AchievementMgr.is_unlocked(&"td_icon_breaker"))
+	check("100 boss kills including losses unlock Creep Reaper", IconsTDSaveManager.get_stat("boss_kills") == 100 and AchievementMgr.is_unlocked(&"td_icon_breaker"))
 	check("one five-kill cast unlocks Concentrated Fire on a loss", AchievementMgr.is_unlocked(&"td_concentrated_fire"))
-	check("winning-run achievements exclude losses", not AchievementMgr.is_unlocked(&"td_veteran_tower") and not AchievementMgr.is_unlocked(&"td_prepared_caster"))
+	check("Veteran Tower accepts losses; Prepared Caster still needs a win", AchievementMgr.is_unlocked(&"td_veteran_tower") and not AchievementMgr.is_unlocked(&"td_prepared_caster"))
 	for id: StringName in IconsTDSaveManager.CAMPAIGN_IDS:
 		session(id).settle(true, 3, {"max_tower_level": 4, "distinct_specials_cast": ["a", "a", "b", "c"]})
-	check("four qualified three-star maps unlock both campaign achievements", AchievementMgr.is_unlocked(&"td_campaign_complete") and AchievementMgr.is_unlocked(&"td_campaign_three_stars"))
+	check("four qualified three-star maps unlock Complete Defense", AchievementMgr.is_unlocked(&"td_campaign_three_stars"))
 	check("level-four winning tower unlocks Veteran Tower", AchievementMgr.is_unlocked(&"td_veteran_tower"))
 	check("duplicate Special IDs cannot satisfy four distinct casts", not AchievementMgr.is_unlocked(&"td_prepared_caster"))
 	session().settle(true, 1, {"distinct_specials_cast": ["a", "b", "c", "d"]})
@@ -186,3 +200,27 @@ func _endless_progress() -> void:
 	old.campaign_clears[str(IconsTDSaveManager.ENDLESS_ID)] = 3
 	var migrated: Dictionary = IconsTDSaveManager._validated_state(old)
 	check("historic fifth-map clear remains in migration history", not migrated.campaign_clears.has(str(IconsTDSaveManager.ENDLESS_ID)) and int(migrated.legacy_clears[str(IconsTDSaveManager.ENDLESS_ID)]) >= 3)
+
+
+func _new_achievements() -> void:
+	check("historic missing Special metrics do not award the no-Special achievement", not AchievementMgr.is_unlocked(&"td_no_specials"))
+	session().settle(false, 0, {"highest_wave": 1, "specials_unlocked": 0, "forfeited": true})
+	session().settle(true, 1, {"highest_wave": 30, "specials_unlocked": 1, "forfeited": false})
+	check("forfeit and unlocked-but-unused Specials are excluded", not AchievementMgr.is_unlocked(&"td_no_specials"))
+	session().settle(false, 0, {"highest_wave": 2, "specials_unlocked": 0, "forfeited": false})
+	check("natural completion without unlocking Specials awards What's the Special", AchievementMgr.is_unlocked(&"td_no_specials"))
+	var rush := session()
+	rush.settle(false, 0, {"early_waves": 99})
+	check("99 early waves remain below threshold", not AchievementMgr.is_unlocked(&"td_impatient_defender"))
+	rush.settle(false, 0, {"early_waves": 99})
+	check("duplicate settlement cannot inflate early waves", IconsTDSaveManager.get_stat("early_waves") == 99)
+	session().settle(false, 0, {"early_waves": 1})
+	check("100 early waves across losses awards Impatient Defender", AchievementMgr.is_unlocked(&"td_impatient_defender"))
+	for index: int in range(1, 5):
+		var previous: StringName = IconsTDSaveManager.BUILT_IN_IDS[index - 1]
+		var threshold: int = [5, 10, 15, 25][index - 1]
+		while IconsTDSaveManager.get_campaign_wins(previous) < threshold:
+			session(previous).settle(true, 1, {})
+		check("rarity unlock achievement %d" % index, AchievementMgr.is_unlocked([&"td_unlock_odd", &"td_unlock_rare", &"td_unlock_exotic", &"td_unlock_endless"][index - 1]))
+	IconsTDSaveManager.reload_from_disk()
+	check("early dispatch counter persists", IconsTDSaveManager.get_stat("early_waves") == 100)

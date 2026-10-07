@@ -111,7 +111,13 @@ func _progress_and_ui() -> void:
 	check("wave 68 remains locked", not IconsTDSaveManager.is_season_unlocked(Constants.Season.S26))
 	battle._engine._wave_director._spawn_index = battle._engine._wave_director._spawn_queue.size()
 	battle._engine.start_next_wave()
+	check("wave 69 awards NICE and Tropical Towers during the attempt", AchievementMgr.is_unlocked(&"td_nice") and AchievementMgr.is_unlocked(&"td_tropical_towers"))
 	check("production wave-start signal persists the wave-69 unlock", IconsTDSaveManager.is_season_unlocked(Constants.Season.S26) and IconsTDSaveManager.get_stat("endless_best_wave") == 69)
+	var tower_icon: CardDefinition = battle._engine.loadout[0]
+	check("place a tower for live Veteran milestone", battle._engine.try_place_tower(Vector2i(0, 0), tower_icon))
+	var tower: TDTower = battle._engine.towers[0]
+	battle._engine._level_tower(tower, tower.add_damage_xp(100000))
+	check("level-four tower awards Veteran before a terminal outcome", tower.level == 4 and not battle._engine.game_over and AchievementMgr.is_unlocked(&"td_veteran_tower"))
 	battle.queue_free()
 	await frames()
 	IconsTDSaveManager.reload_from_disk()
@@ -138,6 +144,7 @@ func _progress_and_ui() -> void:
 	victory.queue_free()
 	await frames()
 	check("five S26 wins unlock only its Odd tier", IconsTDSaveManager.is_tier_unlocked(TDCampaignCatalog.S26_IDS[1]) and not IconsTDSaveManager.is_tier_unlocked(TDCampaignCatalog.S25_IDS[1]) and IconsTDSaveManager.get_stars(TDCampaignCatalog.S26_IDS[0]) == 3)
+	check("rarity achievement also accepts Season 26 progression", AchievementMgr.is_unlocked(&"td_unlock_odd"))
 	check("Redfang named deck persists", IconsTDSaveManager.save_named_deck("Redfang fixture", [RACHEL, RESERVE], RACHEL))
 	await frames()
 	await _alignment(board)

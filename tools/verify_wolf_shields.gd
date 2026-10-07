@@ -24,16 +24,16 @@ func _ready() -> void:
 	shielded.switch_stance(Constants.Stance.ATTACK)
 	shielded.current_shield = 2
 	shielded.switch_stance(Constants.Stance.DEFENSE)
-	check("smaller stance rounds partial shield to one", shielded.current_shield == 1)
+	check("negative stance modifier floors depleted shield at zero", shielded.current_shield == 0)
 	shielded.take_damage(1)
 	shielded.regenerate_shields(1)
 	shielded.switch_stance(Constants.Stance.ATTACK)
-	check("damage then regeneration invalidates old ratio even at same displayed value", shielded.current_shield == 5)
+	check("leaving negative DEF restores four after regeneration", shielded.current_shield == 5)
 	shielded.current_shield = 2
 	shielded.switch_stance(Constants.Stance.DEFENSE)
 	shielded.regenerate_shields(1)
 	shielded.switch_stance(Constants.Stance.ATTACK)
-	check("recharge at rounded visible cap establishes full shield", shielded.current_shield == 5)
+	check("recharged negative DEF returns to full attack shield", shielded.current_shield == 5)
 	definition.defense_ability.shield_modifier = 2
 	shielded.current_shield = 2
 	for i in range(10):
@@ -42,7 +42,7 @@ func _ready() -> void:
 	check("stance flips alone cannot ratchet shield upward", shielded.current_shield == 2)
 	shielded.current_shield = 0
 	shielded.switch_stance(Constants.Stance.DEFENSE)
-	check("stance flip alone cannot refill empty shields", shielded.current_shield == 0)
+	check("DEF instantly grants its modifier to empty shields", shielded.current_shield == 2)
 	shielded.regenerate_shields(7)
 	shielded.switch_stance(Constants.Stance.ATTACK)
 	check("fully regenerated defense shield stays full in attack stance", shielded.current_shield == 5)
@@ -50,7 +50,7 @@ func _ready() -> void:
 	shielded.take_damage(7)
 	shielded.reset_shields()
 	shielded.switch_stance(Constants.Stance.ATTACK)
-	check("full shield reset also invalidates ratio", shielded.current_shield == 5)
+	check("leaving reset DEF removes its modifier", shielded.current_shield == 5)
 
 	var wolf := make_card(&"tf_armored_wolf", true)
 	check("Wolf replaces Bloodlust with authored +2 kill overshield", not wolf.has_keyword(&"BLOODLUST") and wolf.has_keyword(&"OVERSHIELD_ON_KILL") and wolf.get_keyword_count(&"OVERSHIELD_ON_KILL") == 2)

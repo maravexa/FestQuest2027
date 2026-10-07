@@ -6,7 +6,7 @@ const TDProfileCheats = preload("res://icons_td/scripts/dev/td_profile_cheats.gd
 
 ## Which mini-game a console is running under. Drives command filtering.
 ## New games are appended at the END so existing serialized int values never shift.
-enum Game { ICONS_MINIONS, ICONS_TD, EMPIRE_ICON, ICON_ARENA, ICON_BRAWL }
+enum Game { ICONS_MINIONS, ICONS_TD, EMPIRE_ICON, ICON_ARENA, ICON_BRAWL, ICONIC_ELEMENTS }
 
 ## Display names, used in "only available in …" messages.
 const GAME_NAMES: Dictionary = {
@@ -15,6 +15,7 @@ const GAME_NAMES: Dictionary = {
 	Game.EMPIRE_ICON: "Empire Icon",
 	Game.ICON_ARENA: "Icon Arena",
 	Game.ICON_BRAWL: "Icon Brawl",
+	Game.ICONIC_ELEMENTS: "Iconic Elements",
 }
 
 ## Commands available in every mini-game.
@@ -44,6 +45,8 @@ const DEFAULT_DECKS_DIR: String = "res://shared/data/decks/exotic/"
 
 ## True when [command] (lowercased, no leading slash) is allowed under [game].
 static func is_available(command: String, game: int) -> bool:
+	if game == Game.ICONIC_ELEMENTS:
+		return command in ["help", "ilovemoney", "cardcollector", "deckmaxxing", "opensesame", "etg"]
 	if command in UNIVERSAL_COMMANDS:
 		return true
 	if game == Game.ICONS_TD and (command in TDProfileCheats.COMMANDS or command == "curator"): return true
@@ -59,6 +62,11 @@ static func is_available(command: String, game: int) -> bool:
 ## [extra_help] lets a host advertise its own context-only commands (e.g. the in-match `/sandbox`,
 ## or `/clear`) in the `/help` listing — each entry is a pre-formatted "  /cmd   description" string.
 static func run(raw: String, game: int, extra_help: Array = []) -> Array:
+	if game == Game.ICONIC_ELEMENTS:
+		if not TCGModContext.elements_enabled(game) or not DevTools.is_dev_tools_enabled():
+			return [_err("Enable Iconic Elements and Dev Tools first.")]
+		var handler := load("res://mods/iconic_elements/scripts/dev_cheats.gd") as GDScript
+		return handler.run(raw, extra_help)
 	var line: String = raw.strip_edges()
 	if line.begins_with("/"):
 		line = line.substr(1).strip_edges()

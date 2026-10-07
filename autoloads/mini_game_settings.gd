@@ -169,8 +169,8 @@ const CONTROLS: Dictionary = {
 const VIDEO: Dictionary = {
 	# Animation Speed is the pause the battle inserts between one visible move and the next: the AI's
 	# pacing between its plays and attacks (TCGMatchManager.ai_action_delay) and the player's own
-	# sequential face-attack volley. CardBattleController.ANIM_SPEED_SECONDS is where each option's
-	# seconds live; this table only names them. Instant runs a whole turn in one frame.
+	# sequential face-attack volley. MatchAnimation owns timing; this table names the settings.
+	# Alternate-rules AI still yields between actions at Instant to keep input responsive.
 	#
 	# It used to carry Card Animations / Board Effects / Particle Density instead; a repo-wide grep
 	# found ZERO readers of any of the three (icons_tcg draws no particles at all), so all three were

@@ -4,6 +4,45 @@ CSS-like, in-game theming for every menu/HUD surface, saveable as committable `.
 One editor scene, context-aware, reachable from the title screen, the CyberGIRL Settings
 menu, and every mini-game's pause screen.
 
+## Shared menu and profile standard
+
+Menu headings use a title without a subtitle or tagline underneath. Reserve vertical space for
+the menu's controls and content. Put necessary instructions in help or next to the control they
+explain. This is the default for new and revised menus across all games and mods; see
+[ADR 0030](../../architecture/decisions/0030-menu-titles-without-subtitles.md).
+
+Main-menu action colors are semantic and survive theme changes: Exit/Back white on red,
+Mods orange on black, Campaign currency/Shop gold on black, Quick Play (including
+Play/Skirmish) silver on black, Multiplayer Deck purple on black, and editor entries green
+on black. `MenuStyle` owns these treatments. Campaign text keeps the same gold through
+hover and focus. Icons Mini's Play action uses green on black.
+
+`ProfileBar` reserves 112 canvas pixels. Wide layouts use 76-pixel-tall controls; compact
+layouts use a 56-pixel profile/currency row and 56-pixel actions below. Currency matches
+the action height. Sound, Console and Exit are square; Shop and Deck are 1.6 times as wide
+as their height. ProfileBar's X uses red on black. Console draws its glyph with compact
+interior padding; Shop, Deck and currency use tighter padding to keep their labels prominent.
+The banner fills the top-left section without outer padding. Hosts use
+`ProfileBar.BAR_BOTTOM + 16` for content clearance. See [ADR 0023](../../architecture/decisions/0023-profile-proportions-and-mini-carousel.md).
+
+## Responsive geometry standard
+
+Responsive UI preserves both ownership and geometry; fitting a smaller viewport is not permission
+to draw one sibling over another or distort a preview. Unless a control is an intentional overlay
+documented by its owner, sibling rectangles must not intersect. Container allocation, explicit
+layout bounds or scrolling must keep each control inside its parent and its actionable area clear.
+
+Fixed-ratio content—cards, banners, board rows, portraits and preview canvases—keeps its authored
+aspect ratio. When the full-width form does not fit, scale it down and center it, or put the owning
+region in a scroll container; do not stretch it or allow a minimum size to widen/cover neighboring
+content. A composite preview must preserve the production component's structural proportions and
+meaningful regions rather than substitute an arbitrary grid.
+
+New and revised screens must be exercised at the supported 1024×600 landscape floor and at a
+portrait/narrow layout. Checks should assert sibling separation, parent/viewport containment and
+important aspect ratios—not only that nodes exist. Hover/focus chrome may extend visually outside a
+base rectangle only when it does not obscure another control or intercept that control's input.
+
 ## Menu chrome lifetime
 
 Collapse/expand arrows stay in their owning screen's canvas and sibling draw order, not an

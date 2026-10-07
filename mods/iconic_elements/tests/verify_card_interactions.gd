@@ -1,0 +1,196 @@
+extends Node
+## Real GUI input checks: inspection must coexist with native play and public targeting.
+const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
+const Match = preload("res://mods/iconic_elements/scripts/match.gd")
+const Battle = preload("res://mods/iconic_elements/scripts/battle_view.gd")
+const Square = preload("res://mods/iconic_elements/scripts/card_view.gd")
+const StatusPip = preload("res://mods/iconic_elements/scripts/status_pip.gd")
+const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
+var checks := 0
+var failures := 0
+var capture_dir := ""
+
+func _ready() -> void:
+	var isolated := OS.get_environment("TCG_CONTRACT_USER_ROOT")
+	if isolated.is_empty() or not OS.get_user_data_dir().begins_with(isolated + "/"):
+		push_error("Elements card interactions require an isolated TCG_CONTRACT_USER_ROOT.")
+		get_tree().quit(2)
+		return
+	run.call_deferred()
+
+func check(value: bool, message: String) -> void:
+	checks += 1
+	if not value:
+		failures += 1
+		push_error("Elements card interaction: " + message)
+
+func frames() -> void:
+	for index in 5:
+		await get_tree().process_frame
+
+func click_at(point: Vector2, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	get_viewport().push_input(motion, true)
+	var event := InputEventMouseButton.new()
+	event.position = point
+	event.global_position = point
+	event.button_index = button
+	event.pressed = true
+	get_viewport().push_input(event, true)
+	event = event.duplicate()
+	event.pressed = false
+	get_viewport().push_input(event, true)
+
+func click_card(card: Control, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
+	click_at(card.get_global_rect().position + Vector2(12, 7), button)
+
+func capture(name: String) -> void:
+	if capture_dir.is_empty() or DisplayServer.get_name() == "headless":
+		return
+	await frames()
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(capture_dir.path_join(name + ".png"))
+
+func mount(catalog, engine) -> Control:
+	var battle := Battle.new()
+	battle.configure(catalog, engine, 0, true)
+	add_child(battle)
+	return battle
+
+func run() -> void:
+	for argument: String in OS.get_cmdline_user_args():
+		if argument.begins_with("--ie-capture="):
+			capture_dir = argument.trim_prefix("--ie-capture=")
+	ProfileMgr.create_profile("Elements Card Interaction", "res://icons_tcg/data/test/test_player_deck.tres")
+	var catalog := Catalog.new()
+	catalog.rebuild(CardDatabase.get_all_cards())
+	var deck: Array = []
+	deck.resize(40)
+	deck.fill("etg_v_1600")
+	var engine := Match.new()
+	check(engine.start(catalog.cards, [deck, catalog.starter_deck(7)], [6, 7], 27, 0), "native match starts")
+	var battle := mount(catalog, engine)
+	var actions: Array = []
+	battle.action_requested.connect(func(action: Dictionary) -> void:
+		actions.append(action.duplicate())
+		check(engine.apply_action(0, action), "click action retains native legality")
+		battle.refresh())
+	await frames()
+	click_card(battle._hands[0].get_card_control(0))
+	await frames()
+	check(actions.size() == 1 and actions[0].type == "play" and engine.players[0].pillars.size() == 1, "left hand click still plays exactly one card")
+	check(not battle._preview.is_preview_visible(), "desktop play clicks do not also open an inspection card")
+	battle.refresh()
+	await frames()
+	check(not battle._preview.is_preview_visible(), "unrelated board refresh does not create an inspection card")
+	var count := actions.size()
+	click_card(battle._hands[0].get_card_control(0), MOUSE_BUTTON_RIGHT)
+	await frames()
+	check(actions.size() == count and not battle._preview.is_preview_visible(), "desktop secondary click does not replace hover inspection")
+	click_card(battle._hands[1].get_card_control(0))
+	await frames()
+	check(not battle._preview.is_preview_visible() and actions.size() == count, "unknown opponent hand cannot open details or submit an action")
+	battle.queue_free()
+	await frames()
+	# Public snapshots exercise status layout and target flow independently of native state mutation.
+	var snapshot: Dictionary = engine.view_for_side(0)
+	for side in 2:
+		var card: Dictionary = catalog.cards.etg_v_1603.duplicate(true)
+		card.merge({"uid": 9001 + side, "slot": 0, "poison": 3 + side, "frozen": 2 + side,
+			"delayed": 1, "can_activate": false, "requires_target": false, "legal_targets": []}, true)
+		snapshot.players[side].creatures = [card]
+		snapshot.players[side].poison = 5 + side
+	var spell: Dictionary = catalog.cards.etg_v_1608.duplicate(true)
+	spell.merge({"uid": 9100, "can_play": true, "can_activate": true, "requires_target": true, "legal_targets": [9002]}, true)
+	snapshot.players[0].hand_cards[0] = spell
+	snapshot.players[0].hand[0] = spell.id
+	snapshot.players[0].hand_uids[0] = spell.uid
+	var view := Match.new()
+	view.cards = catalog.cards
+	view.receive_view(snapshot)
+	battle = mount(catalog, view)
+	actions.clear()
+	battle.action_requested.connect(func(action: Dictionary) -> void: actions.append(action.duplicate()))
+	await frames()
+	for side in 2:
+		var square = battle._unit_controls[9001 + side]
+		var poison = square._status_pips.poison
+		var frozen = square._status_pips.frozen
+		check(poison.count == 3 + side and poison._count_label.text == str(3 + side) and frozen.count == 2 + side and frozen._count_label.text == str(2 + side), "status circles contain exact poison and freeze counts")
+		check(poison.palette()[0] == Adapter.element_color(2) and frozen.palette()[0] == Adapter.element_color(7), "poison follows purple death palette and freeze follows water palette")
+		check(poison.size.x >= 26 and frozen.size.x >= 26 and poison.mouse_filter == Control.MOUSE_FILTER_IGNORE, "status pips are large overlays that preserve card input")
+		check(not poison.get_rect().intersects(frozen.get_rect()) and not poison.get_rect().intersects(square._stat_band.get_rect()) and not frozen.get_rect().intersects(square._stat_band.get_rect()), "status circles do not collide with one another or attack/health")
+		check(square._status.text == "Delay 1" and not square._status.get_rect().intersects(poison.get_rect()), "other status text remains outside counted pips")
+		var identity_pips: Array[Node] = battle._identities[side].find_children("*", "", true, false).filter(func(node: Node) -> bool: return node.get_script() == StatusPip)
+		check(identity_pips.size() == 1 and identity_pips[0].count == 5 + side, "player identity reuses exact poison-count pip")
+		check(identity_pips.size() == 1 and identity_pips[0].size.x >= 30 and identity_pips[0].size.x <= 48 and identity_pips[0].size.y == identity_pips[0].size.x, "portrait pip stays a corner-sized overlay instead of filling its parent container")
+	await capture("status-pips")
+	battle._show_hover_preview(battle._unit_controls[9002].data, battle._unit_controls[9002].get_global_rect().get_center())
+	await frames()
+	check(battle._preview.is_preview_visible() and battle._preview._creature_panel._current_card.definition.get_meta("iconic_elements").uid == 9002 and not battle._preview._creature_panel._atk_ability_text.text.is_empty() and actions.is_empty(), "hover shows the visible opponent card's complete detail without activating it")
+	await capture("clicked-card-preview")
+	click_card(battle._hands[0].get_card_control(0))
+	await frames()
+	check(battle._pending_hand == 0 and not battle._preview.is_preview_visible(), "desktop target selection does not create an inspection card")
+	battle._show_hover_preview(battle._unit_controls[9002].data, battle._unit_controls[9002].get_global_rect().get_center())
+	await frames()
+	var target: Control = battle._unit_controls[9002]
+	# Deliberately overlap the rules with the target: the inspection surface must
+	# not consume its next gameplay click even at a clamped screen edge.
+	var rules: RichTextLabel = battle._preview._creature_panel._atk_ability_text
+	var target_point := target.get_global_rect().position + Vector2(12, 7)
+	battle._preview._preview_panel.position += target_point - rules.get_global_rect().get_center()
+	check(rules.mouse_filter == Control.MOUSE_FILTER_IGNORE and rules.get_global_rect().has_point(target_point), "match preview is click-through over legal targets")
+	click_at(target_point)
+	await frames()
+	check(actions.size() == 1 and actions[0].type == "play" and int(actions[0].target_uid) == 9002, "clicking a target through details submits exactly one correct action")
+	check(not battle._preview.is_preview_visible(), "submitting a target clears the transient hover inspection")
+	snapshot.players[0].creatures[0].merge({"frozen": 0, "delayed": 0, "can_activate": true}, true)
+	view.receive_view(snapshot)
+	battle.refresh()
+	await frames()
+	battle._preview.hide_preview()
+	click_card(battle._unit_controls[9001])
+	await frames()
+	check(actions.size() == 2 and actions.back().type == "activate" and actions.back().source_uid == 9001 and not battle._preview.is_preview_visible(), "available field ability still activates exactly once without opening details")
+	battle._show_hover_preview(battle._unit_controls[9001].data, battle._unit_controls[9001].get_global_rect().get_center())
+	await frames()
+	var escape := InputEventKey.new()
+	escape.pressed = true
+	escape.keycode = KEY_ESCAPE
+	var exits: Array[int] = []
+	battle.exit_requested.connect(func() -> void: exits.append(1))
+	get_viewport().push_input(escape, true)
+	check(not battle._preview.is_preview_visible(), "Escape dismisses details before other menu actions")
+	var exit_escape := InputEventKey.new()
+	exit_escape.pressed = true
+	exit_escape.keycode = KEY_ESCAPE
+	battle._input(exit_escape)
+	check(exits.is_empty() and battle._pause_overlay != null and is_instance_valid(battle._pause_overlay), "Escape opens the shared pause menu after dismissing details")
+	battle._pause_overlay.quit_requested.emit()
+	check(exits.size() == 1, "shared pause Quit reaches the match exit route")
+	var hidden: Dictionary = catalog.cards.etg_v_1603.duplicate(true)
+	hidden.merge({"hidden": true, "poison": 99, "frozen": 88, "delayed": 7}, true)
+	var back := Square.new()
+	back.configure(hidden)
+	back.size = Vector2(117, 117)
+	add_child(back)
+	var leaked: Array = []
+	back.preview_requested.connect(func(face: Dictionary, _at: Vector2) -> void: leaked.append(face))
+	back.pressed.emit()
+	check(back._status_pips.is_empty() and back._status.text.is_empty() and leaked.is_empty(), "hidden faces expose neither counts nor preview data")
+	battle._preview.show_elements_card(hidden, Vector2.ZERO)
+	check(not battle._preview.is_preview_visible(), "preview API rejects hidden cards independently of tile input")
+	var pip := StatusPip.new()
+	pip.configure("poison", -2)
+	add_child(pip)
+	check(pip._count_label.text == "+2" and pip.palette()[0] == Adapter.element_color(7) and pip.tooltip_text == "Healing +2 per turn", "negative native poison is presented as blue per-turn healing")
+	pip.configure("poison", 0)
+	check(not pip.visible, "zero status removes the badge")
+	pip.queue_free()
+	back.queue_free()
+	battle.queue_free()
+	await frames()
+	print("ICONIC ELEMENTS CARD INTERACTIONS: %s (%d checks; %d failures)" % ["PASS" if failures == 0 else "FAIL", checks, failures])
+	AudioMgr.request_quit(0 if failures == 0 else 1)

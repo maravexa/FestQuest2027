@@ -103,6 +103,7 @@ func _build_main_menu() -> void:
 	_title_words.assign([icon_word, brawl_word])
 
 	var play_btn := _menu_button("PLAY")
+	MenuStyle.style_quick_play_button(play_btn)
 	play_btn.pressed.connect(_show_setup)
 	column.add_child(play_btn)
 	_main_buttons.append(play_btn)
@@ -116,6 +117,7 @@ func _build_main_menu() -> void:
 	_main_buttons.append(mods_btn)
 
 	var editor_btn := _menu_button("STAGE EDITOR")
+	MenuStyle.style_dev_tool_button(editor_btn)
 	editor_btn.pressed.connect(_open_stage_editor)
 	column.add_child(editor_btn)
 	_main_buttons.append(editor_btn)
@@ -358,7 +360,7 @@ func _menu_frame() -> Array:
 	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
 	frame.add_theme_constant_override("margin_left", 48)
 	frame.add_theme_constant_override("margin_right", 48)
-	frame.add_theme_constant_override("margin_top", 150)
+	frame.add_theme_constant_override("margin_top", int(ProfileBar.BAR_BOTTOM + 16))
 	frame.add_theme_constant_override("margin_bottom", 48)
 	add_child(frame)
 

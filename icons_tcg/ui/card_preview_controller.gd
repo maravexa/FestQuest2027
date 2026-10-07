@@ -288,7 +288,7 @@ func _build_preview_panel() -> void:
 
 	# Centre column: creature detail at a fixed 5:7 portrait aspect ratio.
 	# Width is set in _update_preview_size; does not expand to fill spare space.
-	_creature_panel = CardDetailCreaturePanel.new()
+	_creature_panel = _create_detail_panel()
 	_creature_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_creature_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_creature_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
@@ -305,6 +305,10 @@ func _build_preview_panel() -> void:
 
 	_gear_side = _build_gear_panel()
 	_gear_panel_container.add_child(_gear_side)
+
+## Alternate rulesets provide their detail view without replacing an initialized child.
+func _create_detail_panel() -> CardDetailCreaturePanel:
+	return CardDetailCreaturePanel.new()
 
 func _build_aura_panel() -> VBoxContainer:
 	var vbox: VBoxContainer = VBoxContainer.new()

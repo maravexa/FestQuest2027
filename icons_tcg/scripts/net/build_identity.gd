@@ -29,3 +29,27 @@ static func label(info: Dictionary) -> String:
 	var arch: String = platform["build_arch"]
 	return "%s · %s" % [os_name if not os_name.is_empty() else "Unknown OS",
 		arch if not arch.is_empty() else "Unknown architecture"]
+
+
+## Optional ruleset identity. Empty fields represent the standard game and remain absent on wire.
+static func mod_info(info: Dictionary) -> Dictionary:
+	var value: Variant = info.get("mod", {})
+	if not value is Dictionary:
+		return {}
+	var mod_id: String = str(value.get("id", "")).strip_edges().left(64)
+	if mod_id.is_empty():
+		return {}
+	return {"id": mod_id, "name": str(value.get("name", mod_id)).strip_edges().left(64),
+		"version": str(value.get("version", "")).strip_edges().left(32)}
+
+
+static func mod_suffix(info: Dictionary) -> String:
+	var identity: Dictionary = mod_info(info)
+	return " · MOD: %s" % identity.name if not identity.is_empty() else ""
+
+
+static func same_mod(a: Dictionary, b: Dictionary) -> bool:
+	var left: Dictionary = mod_info(a)
+	var right: Dictionary = mod_info(b)
+	return str(left.get("id", "")) == str(right.get("id", "")) \
+		and str(left.get("version", "")) == str(right.get("version", ""))

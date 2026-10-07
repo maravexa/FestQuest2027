@@ -1,0 +1,128 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -547,6 +547,7 @@
+ 	props: Vec<Rc<ThingData>>,
+ 	attacks: Vec<(i16, i16)>,
+ 	cards: &'static Cards,
++	card_overrides: Rc<Vec<Card>>,
+ 	fx: Option<Fxs>,
+ }
+ 
+@@ -561,6 +562,7 @@
+ 			props: self.props.clone(),
+ 			attacks: self.attacks.clone(),
+ 			cards: self.cards,
++			card_overrides: self.card_overrides.clone(),
+ 			fx: None,
+ 		}
+ 	}
+@@ -591,6 +593,7 @@
+ 			props,
+ 			attacks: Vec::new(),
+ 			cards: card::cardSetCards(set),
++			card_overrides: Rc::new(Vec::new()),
+ 			fx: None,
+ 		}
+ 	}
+@@ -746,6 +749,9 @@
+ 		self.turn.hash(&mut hasher);
+ 		self.winner.hash(&mut hasher);
+ 		self.cards.set.hash(&mut hasher);
++		for card in self.card_overrides.iter() {
++			(card.code, card.element, card.attack, card.health, card.cost, card.costele, card.cast, card.castele).hash(&mut hasher);
++		}
+ 		for (k, v) in self.plprops.iter().enumerate() {
+ 			k.hash(&mut hasher);
+ 			v.creatures.hash(&mut hasher);
+@@ -892,7 +898,7 @@
+ 
+ 	pub fn instance_text(&self, id: i16) -> String {
+ 		let thing = self.get_thing(id);
+-		let card = self.cards.get(thing.status.get(Stat::card));
++		let card = self.get_card(thing.status.get(Stat::card));
+ 		if thing.kind == Kind::Spell {
+ 			format!("{}\n{}:{}", card.name(), thing.status.get(Stat::cost), thing.status.get(Stat::costele))
+ 		} else {
+@@ -950,7 +956,7 @@
+ 		let mut ret = String::new();
+ 		if thing.kind != Kind::Player {
+ 			let instkind = if thing.kind == Kind::Spell {
+-				self.cards.get(self.get(id, Stat::card)).kind
++				self.get_card(self.get(id, Stat::card)).kind
+ 			} else {
+ 				thing.kind
+ 			};
+@@ -1389,15 +1395,21 @@
+ 		*self.cards
+ 	}
+ 
+-	pub fn get_card(&self, code: i16) -> &'static Card {
+-		self.cards.get(code)
+-	}
+-
+-	pub fn random_card<Ffilt>(&mut self, upped: bool, ffilt: Ffilt) -> Option<&'static Card>
++	pub fn get_card(&self, code: i16) -> Card {
++		let base = card::AsShiny(code, false);
++		self.card_overrides.iter().find(|c| c.code == base).copied().unwrap_or_else(|| *self.cards.get(code))
++	}
++
++	// Installed before init_player; clones share immutable match-local definitions.
++	pub fn set_card_overrides(&mut self, cards: Vec<Card>) {
++		self.card_overrides = Rc::new(cards);
++	}
++
++	pub fn random_card<Ffilt>(&mut self, upped: bool, ffilt: Ffilt) -> Option<Card>
+ 	where
+-		Ffilt: Fn(&Game, &'static Card) -> bool,
++		Ffilt: Fn(&Game, Card) -> bool,
+ 	{
+-		self.cards.random_card(&self.rng, upped, |c| ffilt(self, c))
++		self.cards.random_card(&self.rng, upped, |c| ffilt(self, self.get_card(c.code))).map(|c| self.get_card(c.code))
+ 	}
+ 
+ 	pub fn skill_text<'a>(&'a self, id: i16, ev: Event) -> Option<SkillsName<'a>> {
+@@ -1468,7 +1480,7 @@
+ 			false
+ 		} else {
+ 			let cast = 1 + (self.rng.next32() & 1) as i16;
+-			let castele = self.cards.get(self.get(id, Stat::card)).element as i16;
++			let castele = self.get_card(self.get(id, Stat::card)).element as i16;
+ 			self.set(id, Stat::cast, cast);
+ 			self.set(id, Stat::castele, castele);
+ 			self.setSkill(id, Event::Cast, &actives[idx as usize..=idx as usize]);
+@@ -1860,7 +1872,7 @@
+ 		let mut thing = ThingData::default();
+ 		thing.owner = owner;
+ 		thing.status.insert(Stat::card, code);
+-		let card = self.cards.get(code);
++		let card = self.get_card(code);
+ 		thing.status.insert(Stat::cast, card.cast as i16);
+ 		thing.status.insert(Stat::castele, card.castele as i16);
+ 		thing.status.insert(Stat::cost, card.cost as i16);
+@@ -1878,7 +1890,7 @@
+ 	}
+ 
+ 	pub fn transform(&mut self, c: i16, code: i16) {
+-		let card = self.cards.get(code);
++		let card = self.get_card(code);
+ 		let thing = self.get_thing_mut(c);
+ 		thing.status.insert(Stat::card, code);
+ 		thing.status.insert(Stat::hp, card.health as i16);
+@@ -2575,7 +2587,7 @@
+ 		}
+ 		for (i, cr) in self.get_player(id).creatures.into_iter().enumerate() {
+ 			if cr != 0 {
+-				let crcard = self.cards.get(self.get(cr, Stat::card));
++				let crcard = self.get_card(self.get(cr, Stat::card));
+ 				if patienceFlag {
+ 					let floodbuff =
+ 						if i > floodingIndex && crcard.element == etg::Water as i8 { 5 } else { 2 };
+@@ -2685,7 +2697,7 @@
+ 	}
+ 
+ 	pub fn play(&mut self, c: i16, t: i16, fromhand: bool) {
+-		let kind = self.cards.get(self.get(c, Stat::card)).kind;
++		let kind = self.get_card(self.get(c, Stat::card)).kind;
+ 		self.remove(c);
+ 		if kind == Kind::Spell {
+ 			if let Some(spell) = self.getSkill(c, Event::Cast).first().cloned() {

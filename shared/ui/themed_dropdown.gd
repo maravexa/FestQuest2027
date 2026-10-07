@@ -428,6 +428,7 @@ func _ensure_custom_nodes() -> void:
 	_custom_rows.add_theme_constant_override("separation", 0)
 	scroll.add_child(_custom_rows)
 	_search = LineEdit.new()
+	_search.context_menu_enabled = false
 	_search.name = "Filter"
 	_search.select_all_on_focus = true
 	_custom_root.add_child(_search)

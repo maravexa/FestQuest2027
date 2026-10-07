@@ -193,6 +193,7 @@ func _build_entrants() -> Array:
 			"name": session.peer_name(id),
 			"deck": _deck_from_ids(deck_ids),
 			"profile_card_id": _profile_from_ids(deck_ids),
+			"board_background": session.peer_board_background(id),
 			"is_player": true,
 			"eliminated": false,
 			"peer_id": id,
@@ -209,6 +210,7 @@ func _pad_entrants_to(entrants: Array, size: int) -> void:
 			"name": "Bot %d" % bot_n,
 			"deck": deck,
 			"profile_card_id": deck.get_profile_card_id(CardDatabase) if deck != null else &"",
+			"board_background": "none",
 			"is_player": false,  # bot: bot-vs-bot matches auto-resolve
 			"eliminated": false,
 			"peer_id": 0,
@@ -353,10 +355,12 @@ func _build_match_config(seat_a_idx: int, seat_b_idx: int, seat_a_peer: int, sea
 		"host_deck_ids": _deck_ids_of(ea.get("deck", null)),
 		"host_guild": _seat_guild(ea),
 		"host_pic": String(ea.get("profile_card_id", &"")),
+		"host_board_background": String(ea.get("board_background", "none")),
 		"client_name": String(eb.get("name", "Seat B")),
 		"client_deck_ids": _deck_ids_of(eb.get("deck", null)),
 		"client_guild": _seat_guild(eb),
 		"client_pic": String(eb.get("profile_card_id", &"")),
+		"client_board_background": String(eb.get("board_background", "none")),
 	}
 
 ## A deck's card ids as a String Array (Variant-safe for the wire / config). Empty when null.

@@ -1,0 +1,20 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -815,7 +815,7 @@
+ 				self.spend(id, mark as i16, -1);
+ 			}
+ 		} else {
+-			if self.get_player(id).hand.into_iter().all(|card| self.get(card, Stat::cost) != 0) {
++			if self.get_player(id).hand_iter().all(|card| self.get(card, Stat::cost) != 0) {
+ 				let pl = self.get_player_mut(id);
+ 				let pldecklen = pl.deck.len();
+ 				let oldhand = pl.hand;
+@@ -825,7 +825,7 @@
+ 				{
+ 					newhand[idx] = id;
+ 				}
+-				pl.deck_mut().extend_from_slice(&oldhand);
++				pl.deck_mut().extend(oldhand.into_iter().filter(|&card| card != 0));
+ 				pl.hand = newhand;
+ 				for id in pl.hand_iter() {
+ 					self.set_kind(id, Kind::Spell);

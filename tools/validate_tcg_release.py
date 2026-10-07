@@ -21,6 +21,8 @@ import tempfile
 import time
 import zipfile
 
+from pck_contents import read_pck
+
 ROOT = Path(__file__).resolve().parents[1]
 ERROR = re.compile(r"SCRIPT ERROR:|(?:^|\s)ERROR:|^\s*FAIL\b|ObjectDB instances leaked at exit|Leaked instance:", re.M)
 PRESETS = {
@@ -53,6 +55,25 @@ def source_manifest(project: Path) -> dict[str, str]:
             if not path.is_symlink() and path.suffix not in {".import", ".uid", ".pyc"}:
                 result[path.relative_to(project).as_posix()] = digest(path)
     return result
+
+
+def check_iconic_elements_artifact(executable: Path, destination: Path, target: str) -> dict:
+    entries = {path for path, _size in read_pck(executable)}
+    required = {
+        "mods/iconic_elements/mod.json",
+        "mods/iconic_elements/scripts/backend.gdc",
+        "mods/iconic_elements/native/bin/iconic_elements.gdextension",
+    }
+    missing = sorted(required - entries)
+    if missing:
+        raise ValueError(f"{target} export omitted Iconic Elements pack files: {missing}")
+    suffix = "so" if target == "linux" else "dll"
+    library_name = f"iconic_elements_native.{target}.x86_64.{suffix}"
+    library = destination / "mods/iconic_elements/native/bin" / library_name
+    if not library.is_file() or library.stat().st_size == 0:
+        raise ValueError(f"{target} export omitted native Iconic Elements engine: {library}")
+    return {"pack_entries": sorted(required), "native_library": library.relative_to(destination).as_posix(),
+            "native_sha256": digest(library)}
 
 
 def check_templates(project: Path, targets: list[str], version: str, engine: str) -> dict:
@@ -191,6 +212,7 @@ def main() -> int:
                                         preset, str(destination / filename)], args.timeout)
                 if not (destination / filename).is_file() or not (destination / filename).stat().st_size:
                     raise ValueError(f"Export did not create {filename}")
+                native_mod = check_iconic_elements_artifact(destination / filename, destination, target)
             files = {p.relative_to(destination).as_posix(): digest(p) for p in sorted(destination.rglob("*")) if p.is_file()}
             if not files:
                 raise ValueError(f"Empty export artifact: {target}")
@@ -199,6 +221,8 @@ def main() -> int:
                 for relative in files:
                     archive.write(destination / relative, relative)
             report["artifacts"][target] = {"files": files, "package": str(package.relative_to(output)), "sha256": digest(package)}
+            if target != "web":
+                report["artifacts"][target]["iconic_elements"] = native_mod
         report["pass"] = True
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         report["failure"] = str(error)

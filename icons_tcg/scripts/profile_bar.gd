@@ -10,6 +10,8 @@
 class_name ProfileBar
 extends Control
 
+signal editor_closed
+
 ## Emitted when either first-run creation or Profile Manager creation chooses the tutorial route.
 ## The owning Icons & Minions root performs navigation; the reusable bar never reaches sideways
 ## into its host's menu controller.
@@ -47,7 +49,7 @@ const DEV_CONSOLE_GREEN_BRIGHT: Color = Color("#9CFF9C")
 ## EVERY top bar (Icons & Minions and both mini-games), painted in the exotic rarity colour
 ## (Constants.RARITY_COLORS[Rarity.EXOTIC] = #631EA3). Its border + lit hover tint are now theme
 ## tokens (UITheme *_profile → deck_button); this constant is the initial pre-theme DECK fill.
-const DECK_PURPLE: Color = Color("#631EA3")
+const DECK_PURPLE: Color = MenuStyle.DECK_PURPLE
 ## Profile picture frame border colour before a profile exists (gold on hover). Once a profile is
 ## active the frame border is inherited from the selected banner's colour (see _pic_border_color).
 const PIC_FRAME_BORDER: Color = Color(0.5, 0.5, 0.6, 0.9)
@@ -58,12 +60,11 @@ const BAR_BORDER_COLOR: Color = Color(0.4, 0.4, 0.5, 0.9)
 
 ## Y extent of the bar (offset_top + custom height) — the bottom border rule is drawn
 ## across the full screen width at this height to underline the bar.
-const BAR_BOTTOM: float = 134.0
-const PORTRAIT_SIZE: float = 120.0
+const BAR_BOTTOM: float = 112.0
+const PORTRAIT_SIZE: float = 104.0
 
-## Font size of the Shop button's "SHOP" title. The centered doubloon coin and count read at
-## this same size so the counter matches the Shop button's title weight.
-const SHOP_FONT_SIZE: int = 48
+## Wide-header currency size. Action labels are bounded independently inside their buttons.
+const SHOP_FONT_SIZE: int = 32
 
 ## Top-bar widgets (built in code).
 var _profile_row: HBoxContainer = null
@@ -75,7 +76,7 @@ var _counter_coin: Control = null
 var _compact_header: bool = false
 var _header_update_pending: bool = false
 ## The profile banner: a button-style frame (thick coloured border + tinted fill) that fills the
-## left 40% of the bar, sitting behind the profile picture + username. Its colours come from the
+## left third of the wide bar, sitting behind the profile picture + username. Its colours come from the
 ## active profile's selected banner (ProfileMgr.get_banner).
 var _banner_panel: Panel = null
 ## A transparent click-catcher sized to the banner, sitting ON TOP of the bar's left region so a
@@ -96,7 +97,7 @@ var _doubloon_count_label: Label = null
 ## Shown only when the Mods submenu has toggled the dev console on (via DevTools) AND this bar
 ## allows it (show_dev_console_button) — hidden by default.
 var _dev_console_button: PanelContainer = null
-var _dev_console_label: Label = null
+var _dev_console_glyph: ConsoleGlyph = null
 ## The white SOUND button (between the ">_" console button and DECK). Opens the shared audio mixer
 ## popup; its glyph crosses out while the master channel is silenced. Always visible — unlike the
 ## console button it is a player control, not a dev tool.
@@ -221,10 +222,6 @@ func configure_roster(get_cb: Callable, set_cb: Callable, limit: int, title: Str
 var _first_run_overlay: Control = null
 ## The Player Profile screen opened by the profile row (full-screen overlay above the menu).
 var _player_profile_overlay: Control = null
-## Lightweight shell shown synchronously when the profile banner is pressed.  The profile screen
-## builds several data-backed tabs, so give the input an immediate visual response and one rendered
-## frame before loading/instantiating that heavier tree.
-var _player_profile_loading: Control = null
 ## The card-tooling screen opened by the Shop button / EditorNavBar (full-screen overlay above the
 ## menu). One of the four views — Shop, Deck Builder, Deck Editor, Card Editor — swapped in place
 ## as the nav bar requests another. This ProfileBar is the host that owns and swaps it.
@@ -233,11 +230,17 @@ var _editor_overlay: Control = null
 var _dev_console_overlay: Control = null
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# A selected mod cosmetic must resolve on the core menu immediately after restart,
+	# before the player has reopened the mod that originally registered its provider.
+	if str(_profile().get_profile_picture()).begins_with("external:iconic_elements:") \
+			or str(_profile().get_banner()).begins_with("iconic_element_"):
+		TCGModContext.ensure_elements_profile_cosmetics()
 	_build_bar()
 
 	CurrencyMgr.doubloons_changed.connect(_on_doubloons_changed)
+	CurrencyMgr.currency_changed.connect(_on_custom_currency_changed)
 	_profile().profile_created.connect(_on_profile_changed)
 	_profile().profile_deleted.connect(_on_profile_deleted)
 	_profile().profile_switched.connect(_on_profile_switched)
@@ -298,23 +301,23 @@ func _apply_branded_button(button: PanelContainer, label: Label, style: UITextSt
 	if label != null:
 		label.add_theme_color_override("font_color", style.text_color)
 		label.add_theme_color_override("font_outline_color", style.outline_color)
-		label.add_theme_constant_override("outline_size", style.outline_width)
-		label.add_theme_font_size_override("font_size", style.font_size if style.font_size > 0 else SHOP_FONT_SIZE)
+		label.add_theme_constant_override("outline_size", mini(style.outline_width, 3))
+		label.add_theme_font_size_override("font_size", mini(style.font_size, 32) if style.font_size > 0 else 32)
 
 
 ## A branded-button stylebox from a themed UITextStyle: the style's fill, border width and corner
 ## radius with the supplied border colour (so the rest and hover states share one builder). Content
-## margins match the original _shop_button_style so the bar's layout is unchanged.
+## margins leave room for the title inside the wider labelled action.
 func _branded_button_style(style: UITextStyle, border: Color) -> StyleBoxFlat:
 	var s: StyleBoxFlat = StyleBoxFlat.new()
 	s.bg_color = style.fill_color
 	s.border_color = border
 	s.set_border_width_all(style.border_width)
 	s.set_corner_radius_all(style.corner_radius)
-	s.content_margin_left = 12 if _compact_header else 22
-	s.content_margin_right = 12 if _compact_header else 22
-	s.content_margin_top = 8
-	s.content_margin_bottom = 8
+	s.content_margin_left = 2
+	s.content_margin_right = 2
+	s.content_margin_top = 4
+	s.content_margin_bottom = 4
 	return s
 
 
@@ -325,7 +328,7 @@ func check_first_run() -> void:
 		_show_first_run()
 
 # ---------------------------------------------------------------------------
-# Bar construction (profile left, doubloon counter right) — sized 3× tall
+# Bar construction (profile left, currency center, actions right)
 # ---------------------------------------------------------------------------
 
 func _build_bar() -> void:
@@ -356,9 +359,9 @@ func _build_bar() -> void:
 	_banner_panel.anchor_right = 0.33
 	_banner_panel.anchor_top = 0.0
 	_banner_panel.anchor_bottom = 0.0
-	_banner_panel.offset_left = 16.0
+	_banner_panel.offset_left = 0.0
 	_banner_panel.offset_right = 0.0
-	_banner_panel.offset_top = 14.0
+	_banner_panel.offset_top = 0.0
 	_banner_panel.offset_bottom = BAR_BOTTOM
 	_banner_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_banner_panel)
@@ -369,10 +372,10 @@ func _build_bar() -> void:
 	bar.anchor_right = 1.0
 	bar.anchor_top = 0.0
 	bar.anchor_bottom = 0.0
-	bar.offset_left = 16.0
+	bar.offset_left = 0.0
 	bar.offset_right = -16.0
-	bar.offset_top = 14.0
-	bar.custom_minimum_size = Vector2(0, 120)
+	bar.offset_top = 0.0
+	bar.custom_minimum_size = Vector2(0, BAR_BOTTOM)
 	bar.add_theme_constant_override("separation", 24)
 	add_child(bar)
 
@@ -398,7 +401,7 @@ func _build_bar() -> void:
 	_profile_row.add_child(_profile_pic_frame)
 
 	_profile_pic = TextureRect.new()
-	_profile_pic.custom_minimum_size = Vector2(108, 108)
+	_profile_pic.custom_minimum_size = Vector2(96, 96)
 	# Square atlas (built by the shared resolver) into a square rect — STRETCH_SCALE, no distortion.
 	_profile_pic.stretch_mode = TextureRect.STRETCH_SCALE
 	_profile_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -445,9 +448,9 @@ func _build_bar() -> void:
 	_dev_console_button.mouse_exited.connect(_on_dev_console_hover.bind(false))
 	bar.add_child(_dev_console_button)
 
-	# The ">_" glyph reads in green with a black text border, at the full Shop title size.
-	_dev_console_label = _make_shop_text(">_", SHOP_FONT_SIZE, DEV_CONSOLE_GREEN, Color.BLACK, 12)
-	_dev_console_button.add_child(_dev_console_label)
+	# Draw the prompt across the chip instead of inheriting a font’s side bearings.
+	_dev_console_glyph = ConsoleGlyph.new()
+	_dev_console_button.add_child(_dev_console_glyph)
 
 	# SOUND button (white), between the ">_" console button and DECK. It opens the same global mixer
 	# every other audio entry point opens (AudioSettingsPopup over AudioMgr) and shows at a glance
@@ -507,7 +510,10 @@ func _build_bar() -> void:
 	# bar's 16 px right inset — the top-right corner of the screen. See ExitButton. ---
 	if exit_action.is_valid():
 		_exit_button = ExitButton.new()
-		_exit_button.glyph_size = SHOP_FONT_SIZE
+		_exit_button.glyph_size = 48
+		_exit_button.fill = Color.BLACK
+		_exit_button.accent = ExitButton.EXIT_RED
+		_exit_button.accent_hover = ExitButton.EXIT_RED_BRIGHT
 		_exit_button.pressed.connect(func() -> void:
 			if exit_action.is_valid():
 				exit_action.call())
@@ -533,9 +539,9 @@ func _build_bar() -> void:
 	_banner_click.anchor_right = 0.33
 	_banner_click.anchor_top = 0.0
 	_banner_click.anchor_bottom = 0.0
-	_banner_click.offset_left = 16.0
+	_banner_click.offset_left = 0.0
 	_banner_click.offset_right = 0.0
-	_banner_click.offset_top = 14.0
+	_banner_click.offset_top = 0.0
 	_banner_click.offset_bottom = BAR_BOTTOM
 	_banner_click.mouse_filter = Control.MOUSE_FILTER_STOP
 	_banner_click.tooltip_text = "Profile options"
@@ -550,10 +556,10 @@ func _build_bar() -> void:
 	_build_doubloon_counter()
 	_compact_top = HBoxContainer.new()
 	_compact_top.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_compact_top.offset_left = 16
+	_compact_top.offset_left = 0
 	_compact_top.offset_right = -16
-	_compact_top.offset_top = 8
-	_compact_top.offset_bottom = 64
+	_compact_top.offset_top = 0
+	_compact_top.offset_bottom = 56
 	_compact_top.add_theme_constant_override("separation", 16)
 	_compact_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_compact_top.visible = false
@@ -561,7 +567,7 @@ func _build_bar() -> void:
 	bar.sort_children.connect(_sync_banner_bounds)
 	_compact_top.sort_children.connect(_sync_banner_bounds)
 
-## Compact headers use two rows within the same reserved height, retaining every action and
+## Compact headers use two rows within the reserved height, retaining every action and
 ## its focusable control. Name clipping prevents long profile names from pushing actions away.
 func _queue_header_layout() -> void:
 	if _header_update_pending:
@@ -572,7 +578,8 @@ func _queue_header_layout() -> void:
 
 func _layout_header() -> void:
 	_header_update_pending = false
-	if _compact_top == null:
+	# A deferred resize may arrive after a host removes this overlay.
+	if not is_inside_tree() or _compact_top == null:
 		return
 	var focused: Control = get_viewport().gui_get_focus_owner()
 	var compact: bool = size.x < 1400.0
@@ -588,38 +595,32 @@ func _layout_header() -> void:
 	_profile_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL if compact else Control.SIZE_FILL
 	_profile_row.custom_minimum_size.x = 0.0 if compact else maxf(140.0, size.x * 0.33 - 16.0)
 	_profile_row.add_theme_constant_override("separation", 12 if compact else 20)
-	_profile_pic_frame.custom_minimum_size = Vector2.ONE * (56.0 if compact else PORTRAIT_SIZE)
-	_profile_pic.custom_minimum_size = Vector2.ONE * (48.0 if compact else 108.0)
+	_profile_pic_frame.custom_minimum_size = Vector2.ONE * (48.0 if compact else PORTRAIT_SIZE)
+	_profile_pic.custom_minimum_size = Vector2.ONE * (40.0 if compact else 96.0)
 	ProfileBannerTextFormatter.apply_to(_profile_name_label, _profile().get_banner_text_style())
-	if compact:
-		_profile_name_label.add_theme_font_size_override("font_size", mini(32, _profile_name_label.get_theme_font_size("font_size")))
-		_profile_name_label.add_theme_constant_override("outline_size", 4)
+	_profile_name_label.add_theme_font_size_override("font_size", mini(28 if compact else 44, _profile_name_label.get_theme_font_size("font_size")))
+	_profile_name_label.add_theme_constant_override("outline_size", 4)
 	_profile_row.tooltip_text = _profile_name_label.text + " · Profile options"
-	_bar_row.offset_top = 68.0 if compact else 14.0
+	_bar_row.offset_top = 56.0 if compact else 0.0
 	_bar_row.offset_bottom = BAR_BOTTOM
-	_bar_row.custom_minimum_size.y = 64.0 if compact else 120.0
-	_bar_row.add_theme_constant_override("separation", 12 if compact else 24)
+	_bar_row.custom_minimum_size.y = 56.0 if compact else BAR_BOTTOM
+	_bar_row.add_theme_constant_override("separation", 8 if compact else 16)
 	for pair: Array in [[_shop_button, _shop_label, _shop_style], [_deck_button, _deck_label, _deck_style]]:
 		var button: PanelContainer = pair[0]
 		var label: Label = pair[1]
 		var style: UITextStyle = pair[2]
 		_apply_branded_button(button, label, style)
 		if compact:
-			label.add_theme_font_size_override("font_size", mini(32, label.get_theme_font_size("font_size")))
+			label.add_theme_font_size_override("font_size", mini(26, label.get_theme_font_size("font_size")))
 			label.add_theme_constant_override("outline_size", 4)
 		button.custom_minimum_size = Vector2.ZERO
-	_dev_console_label.add_theme_font_size_override("font_size", 32 if compact else SHOP_FONT_SIZE)
 	_dev_console_button.add_theme_stylebox_override("panel", _dev_console_button_style(DEV_CONSOLE_GREEN))
-	_doubloon_count_label.add_theme_font_size_override("font_size", 32 if compact else SHOP_FONT_SIZE)
-	_doubloon_count_label.add_theme_constant_override("outline_size", 4 if compact else 12)
-	_counter_coin.custom_minimum_size = Vector2.ONE * (32.0 if compact else SHOP_FONT_SIZE)
-	_counter_panel.add_theme_stylebox_override("panel", _shop_button_style(HIGHLIGHT_GOLD))
+	_doubloon_count_label.add_theme_font_size_override("font_size", 28 if compact else 36)
+	_doubloon_count_label.add_theme_constant_override("outline_size", 4)
+	_counter_coin.custom_minimum_size = Vector2.ONE * (28.0 if compact else 36.0)
+	_counter_panel.add_theme_stylebox_override("panel", _currency_style())
 	_counter_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	for chip: Control in [_dev_console_button, _sound_button, _exit_button]:
-		if chip != null:
-			chip.custom_minimum_size = Vector2.ONE * 64.0 if compact else Vector2.ZERO
-	if not compact:
-		_unify_chip_sizes()
+	_unify_chip_sizes()
 	_sync_banner_bounds.call_deferred()
 	if is_instance_valid(focused) and is_ancestor_of(focused):
 		focused.grab_focus()
@@ -629,7 +630,7 @@ func _sync_banner_bounds() -> void:
 	if _banner_click == null or _profile_row == null:
 		return
 	var local_origin: Vector2 = get_global_transform().affine_inverse() * _profile_row.global_position
-	var rect := Rect2(local_origin, _profile_row.size)
+	var rect := Rect2(Vector2.ZERO, Vector2(local_origin.x + _profile_row.size.x, 56.0 if _compact_header else BAR_BOTTOM))
 	for control: Control in [_banner_panel, _banner_click]:
 		control.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		control.position = rect.position
@@ -646,7 +647,7 @@ func _build_doubloon_counter() -> void:
 	center_layer.anchor_right = 1.0
 	center_layer.anchor_top = 0.0
 	center_layer.anchor_bottom = 0.0
-	center_layer.offset_top = 14.0
+	center_layer.offset_top = 0.0
 	center_layer.offset_bottom = BAR_BOTTOM
 	center_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center_layer)
@@ -662,25 +663,28 @@ func _build_doubloon_counter() -> void:
 	var panel: PanelContainer = PanelContainer.new()
 	_counter_panel = panel
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_theme_stylebox_override("panel", _shop_button_style(HIGHLIGHT_GOLD))
+	panel.add_theme_stylebox_override("panel", _currency_style())
 	center.add_child(panel)
 
 	var row: HBoxContainer = HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 12)
+	row.add_theme_constant_override("separation", 8)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(row)
 
 	# A gold coin with a black border twice the normal thickness, sized to the full SHOP text
 	# height and placed to the LEFT of the count.
-	var coin: Panel = MenuStyle.make_coin(SHOP_FONT_SIZE, Color.BLACK, 2.0)
+	var coin: Control = preload("res://shared/ui/currency_symbol.gd").new()
+	coin.custom_minimum_size = Vector2.ONE * SHOP_FONT_SIZE
+	coin.configure({})
 	_counter_coin = coin
 	coin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(coin)
 
 	# Doubloon count: gold fill with a black outline twice the normal thickness, at the full
 	# SHOP text size so it matches the Shop button's title weight.
-	_doubloon_count_label = _make_shop_text("0", SHOP_FONT_SIZE, HIGHLIGHT_GOLD, Color.BLACK, 12)
+	_doubloon_count_label = _make_shop_text("0", SHOP_FONT_SIZE, HIGHLIGHT_GOLD, Color.BLACK, 4)
+	_doubloon_count_label.clip_text = false
 	row.add_child(_doubloon_count_label)
 
 func _refresh_top_bar() -> void:
@@ -691,9 +695,14 @@ func _refresh_top_bar() -> void:
 func _on_doubloons_changed(_new_amount: int) -> void:
 	_refresh_doubloon_display()
 
+func _on_custom_currency_changed(_currency_id: String, _new_amount: int) -> void:
+	_refresh_doubloon_display()
+
 func _refresh_doubloon_display() -> void:
 	if _doubloon_count_label != null:
-		_doubloon_count_label.text = str(CurrencyMgr.get_doubloons_raw())
+		var currency_id := TCGModContext.currency_id(game_context)
+		_doubloon_count_label.text = str(CurrencyMgr.get_doubloons_raw() if currency_id.is_empty() else CurrencyMgr.get_currency(currency_id))
+		_counter_coin.configure(CurrencyMgr.get_currency_definition(currency_id))
 		_queue_header_layout()
 
 ## An outlined label used for the Shop button's "SHOP" text and doubloon count. The fill
@@ -708,33 +717,27 @@ func _make_shop_text(text: String, font_size: int, font_color: Color, outline_co
 	label.add_theme_constant_override("outline_size", outline_size)
 	label.add_theme_color_override("font_outline_color", outline_color)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.clip_text = true
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
 
-## ONE height for every chip on the bar, taken from the DECK / SHOP pair (the labelled chips whose
-## height follows their 48 px title + margins), and applied to every SQUARE chip — ">_", SOUND and
-## the ✕ — as both width and height. Every chip already wears the same 3 px border + black fill,
-## so with the heights unified the whole cluster reads as one family instead of five nearly-equal
-## rectangles.
-##
-## Measured deferred because a Label reports no width until its font has resolved. Measuring works
-## while a chip is hidden — visibility affects the parent container's layout, not a control's own
-## minimum size.
+## Currency and actions share one height; labelled actions have room for their full words.
 func _unify_chip_sizes() -> void:
-	var h: float = 0.0
-	if _shop_button != null:
-		h = maxf(h, _shop_button.get_combined_minimum_size().y)
-	if _deck_button != null:
-		h = maxf(h, _deck_button.get_combined_minimum_size().y)
-	if h <= 0.0:
-		return
+	var side: float = UITouch.min_target(56.0 if _compact_header else 76.0)
 	for chip: Control in [_dev_console_button, _sound_button, _exit_button]:
 		if chip != null:
-			chip.custom_minimum_size = Vector2(h, h)
-	# The labelled pair pins to the same height too, so font-metric drift can never unlevel them.
-	for chip: Control in [_shop_button, _deck_button]:
-		if chip != null:
-			chip.custom_minimum_size.y = h
+			chip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			chip.custom_minimum_size = Vector2.ONE * side
+	for button: Control in [_shop_button, _deck_button]:
+		button.custom_minimum_size = Vector2(roundf(side * 1.4), side)
+		button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_counter_panel.custom_minimum_size.y = side
+	if _sound_button != null and _sound_button._icon != null:
+		_sound_button._icon.custom_minimum_size = Vector2.ONE * (32.0 if _compact_header else 40.0)
+
 
 
 ## Black-filled, coloured-border stylebox for the SHOP / DECK buttons (border colour varies by
@@ -760,10 +763,17 @@ func _dev_console_button_style(border: Color) -> StyleBoxFlat:
 	style.border_color = border
 	style.set_border_width_all(3)
 	style.set_corner_radius_all(10)
-	style.content_margin_left = 12 if _compact_header else 22
-	style.content_margin_right = 12 if _compact_header else 22
-	style.content_margin_top = 8
-	style.content_margin_bottom = 8
+	style.set_content_margin_all(10)
+	return style
+
+## Currency uses the Shop palette with tighter margins so the larger count still breathes inside
+## the same-height chip without drifting away from its border.
+func _currency_style() -> StyleBoxFlat:
+	var style: StyleBoxFlat = _shop_button_style(HIGHLIGHT_GOLD)
+	style.content_margin_left = 6
+	style.content_margin_right = 6
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
 	return style
 
 ## The avatar frame's stylebox, parameterised by border colour (grey at rest, gold on hover).
@@ -859,7 +869,7 @@ func _open_dev_console() -> void:
 	# Tell the console which mini-game it is running under so it filters its cheats accordingly
 	# (set before add_child so the console reads it in _ready).
 	if console is DevConsoleController:
-		(console as DevConsoleController).game_context = game_context
+		(console as DevConsoleController).game_context = TCGModContext.effective_game(game_context)
 	console.z_index = 100
 	add_child(console)
 	_dev_console_overlay = console
@@ -940,6 +950,17 @@ func open_editor(view: int, preselect_card_id: StringName = &"") -> void:
 		_show_first_run()
 		return
 	_close_editor()
+	if TCGModContext.elements_enabled(game_context) and not roster_mode:
+		if not TCGModContext.ensure_elements_starter(self, open_editor.bind(view, preselect_card_id)):
+			return
+		var script := load(TCGModContext.ELEMENTS_ROOT + "scripts/collection_view.gd") as GDScript
+		var elements: Control = script.new()
+		elements.configure(TCGModContext.elements_catalog(), view == EditorNavBar.View.SHOP or view == EditorNavBar.View.CARD_EDITOR)
+		elements.z_index = 100
+		_editor_overlay = elements
+		add_child(elements)
+		elements.closed.connect(_close_editor)
+		return
 
 	var path: String = _editor_scene_path(view)
 	var scene: PackedScene = load(path)
@@ -996,6 +1017,7 @@ func _close_editor() -> void:
 	if _editor_overlay != null:
 		_editor_overlay.queue_free()
 		_editor_overlay = null
+		editor_closed.emit()
 
 func _refresh_profile_display() -> void:
 	if _profile_name_label == null:
@@ -1010,11 +1032,13 @@ func _refresh_profile_display() -> void:
 		_profile_pic.texture = null
 
 func _on_profile_changed(_username: String) -> void:
+	_close_first_run()
 	_refresh_top_bar()
 
 ## A different profile is now active (Profile Manager → Switch, or an import). Everything on the bar
 ## is profile-derived — name, picture, banner, doubloons — so the whole thing repaints.
 func _on_profile_switched(_profile_id: String, _username: String) -> void:
+	_close_first_run()
 	_refresh_top_bar()
 
 func _on_profile_deleted() -> void:
@@ -1052,7 +1076,9 @@ func _refresh_banner() -> void:
 	# premium Exotic/Tournament banners, otherwise the same colour) so the fill keeps its rarity tint.
 	var fill: Color = _banner_color(_profile().get_banner()).darkened(0.7)
 	var border: Color = _pic_border_color()
-	_banner_panel.add_theme_stylebox_override("panel", MenuStyle.banner_stylebox(fill, border))
+	var banner_style := MenuStyle.banner_stylebox(fill, border)
+	banner_style.set_corner_radius_all(0)
+	_banner_panel.add_theme_stylebox_override("panel", banner_style)
 	# The avatar frame border inherits the banner's border colour, so the picture frame always matches
 	# the banner frame. Hover still lifts it to gold (see _on_profile_row_hover).
 	if _profile_pic_frame != null:
@@ -1122,23 +1148,15 @@ func _open_player_profile() -> void:
 	if not _profile().has_profile():
 		_show_first_run()
 		return
-	if _player_profile_overlay != null or _player_profile_loading != null:
+	if _player_profile_overlay != null:
 		return
-	_show_player_profile_loading()
-	_finish_open_player_profile()
-
-## Finishes the profile transition after the lightweight shell has had a chance to render.  Keeping
-## this asynchronous boundary here means every ProfileBar host benefits without coupling the
-## PlayerProfileController to whichever menu opened it.
-func _finish_open_player_profile() -> void:
-	await RenderingServer.frame_post_draw
-	# The host may have been freed while the frame was yielded (for example during layer travel).
-	if not is_inside_tree() or _player_profile_loading == null:
-		return
+	# The profile scene's initial page is deliberately lightweight. Swap it in during this input
+	# turn instead of flashing an intermediate loading shell; catalogues and board rendering begin
+	# only after the corresponding control is pressed.
+	TCGModContext.ensure_elements_profile_cosmetics()
 	var scene: PackedScene = load(PLAYER_PROFILE_PATH)
 	if scene == null:
 		push_warning("ProfileBar: could not load player_profile.tscn")
-		_hide_player_profile_loading()
 		return
 	var screen: Control = scene.instantiate()
 	# Hand the profile screen this bar's layer identity, so its Settings → About overlay names the
@@ -1149,7 +1167,6 @@ func _finish_open_player_profile() -> void:
 	_player_profile_overlay = screen
 	screen.back_requested.connect(_close_player_profile)
 	screen.tutorial_requested.connect(_on_profile_tutorial_requested)
-	_hide_player_profile_loading()
 
 
 func _on_profile_tutorial_requested() -> void:
@@ -1169,38 +1186,7 @@ func _route_tutorial_request() -> void:
 			return
 		ancestor = ancestor.get_parent()
 
-## Immediate, intentionally inexpensive transition surface.  It is built from core Controls only,
-## so no profile art or tab data has to resolve before the click is acknowledged on screen.
-func _show_player_profile_loading() -> void:
-	if _player_profile_loading != null:
-		return
-	var shell: ColorRect = ColorRect.new()
-	shell.set_anchors_preset(Control.PRESET_FULL_RECT)
-	shell.color = Color.BLACK
-	shell.mouse_filter = Control.MOUSE_FILTER_STOP
-	shell.z_index = 100
-
-	var label: Label = Label.new()
-	label.set_anchors_preset(Control.PRESET_CENTER)
-	label.position = Vector2(-180.0, -36.0)
-	label.size = Vector2(360.0, 72.0)
-	label.text = "PLAYER PROFILE\nLoading…"
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", UITouch.font_px(24))
-	label.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	shell.add_child(label)
-	add_child(shell)
-	_player_profile_loading = shell
-
-func _hide_player_profile_loading() -> void:
-	if _player_profile_loading != null:
-		_player_profile_loading.queue_free()
-		_player_profile_loading = null
-
 func _close_player_profile() -> void:
-	_hide_player_profile_loading()
 	if _player_profile_overlay != null:
 		_player_profile_overlay.queue_free()
 		_player_profile_overlay = null
@@ -1219,3 +1205,24 @@ func handle_back() -> bool:
 		_close_editor()
 		return true
 	return false
+
+
+## Lets host gestures defer to the bar's modal surfaces without dismissing them.
+func has_open_overlay() -> bool:
+	return _first_run_overlay != null or _player_profile_overlay != null or _editor_overlay != null or _dev_console_overlay != null or (_sound_button != null and is_instance_valid(_sound_button._popup))
+
+
+## A full-width terminal prompt, independent of font spacing or baseline metrics.
+class ConsoleGlyph:
+	extends Control
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var stroke: float = maxf(2.0, size.y * 0.065)
+		draw_polyline(PackedVector2Array([size * Vector2(0.04, 0.18), size * Vector2(0.40, 0.45), size * Vector2(0.04, 0.72)]), ProfileBar.DEV_CONSOLE_GREEN, stroke, true)
+		draw_line(size * Vector2(0.48, 0.78), size * Vector2(0.96, 0.78), ProfileBar.DEV_CONSOLE_GREEN, stroke, true)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_RESIZED: queue_redraw()

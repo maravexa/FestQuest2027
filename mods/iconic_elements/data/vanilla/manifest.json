@@ -1,0 +1,25 @@
+{
+  "repository": "https://github.com/serprex/openEtG",
+  "revision": "1a86d6f81e020d781ad7c203cede320cced1ca64",
+  "set": "Original",
+  "card_count": 478,
+  "named_deck_count": 54,
+  "starter_count": 12,
+  "maximum_printed_cost": 15,
+  "source_sha256": {
+    "src/vanilla/cards.csv": "4c3281f14ae06c22d49c92e5c7761a0ef3090da6e7a36fdc31bcef8731770d71",
+    "src/vanilla/Decks.json": "fd3126dbc188d66bdb2b3e59750d164479400814b5eb17ab8ef0a698ba72c6fb",
+    "src/rs/server/src/starters.rs": "9557cf844d8fa40029ab726f99a191c1088604e9d7fb27ff2865ec2eaaa9206d",
+    "src/rs/src/game.rs": "aa72f9b16416d5e8c8c48505b721a0b35ae1bb5546c1d9427d295e3d6b04128d",
+    "src/rs/build.rs": "9afa9cf88e91d84ee67159ceab5679265ae510c76fa6d0f1af720ebc5cdd30d0"
+  },
+  "unavailable_decks": [
+    {
+      "id": "etg_deck_fg_0",
+      "name": "Akebono",
+      "missing_codes": [
+        3042
+      ]
+    }
+  ]
+}

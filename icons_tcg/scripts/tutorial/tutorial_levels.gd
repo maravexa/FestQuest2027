@@ -55,7 +55,7 @@ const LEVELS: Array[Dictionary] = [
 					"type": "stance_change",
 				},
 				"title": "STANCES",
-				"body": "Right-click a creature, or press and hold on a touchscreen, to change its stance when that action is available.\nATTACK activates its attack ability; DEFENSE activates its defense ability. Either stance can attack unless an ability prevents it.\nSwitching preserves the proportion of shield remaining and the attacks already spent. Standard owner upkeep restores up to half the normal shield maximum in DEFENSE, rounded up, and none in ATTACK.",
+				"body": "Right-click a creature, or press and hold on a touchscreen, to change its stance when that action is available.\nATTACK activates its attack ability; DEFENSE activates its defense ability. Either stance can attack unless an ability prevents it.\nEntering DEFENSE immediately adds its shield bonus, even from zero. Leaving DEFENSE removes that bonus, stopping at zero. Switching does not restore attacks already spent. Standard owner upkeep restores up to half the normal shield maximum in DEFENSE, rounded up, and none in ATTACK.",
 				"demo": "t1_stance",
 			},
 			{

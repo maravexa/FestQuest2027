@@ -237,10 +237,16 @@ func _profile_header_contract() -> void:
 	bar.deck_button_action = func() -> void: activations.append("deck")
 	bar.shop_button_action = func() -> void: activations.append("shop")
 	host.add_child(bar)
-	for width: float in [960.0, 1920.0, 960.0]:
+	for width: float in [480.0, 960.0, 1920.0, 960.0]:
 		host.size.x = width
 		for frame: int in range(4):
 			await get_tree().process_frame
+		check("banner fills the top-left corner at %d" % int(width), bar._banner_panel.position.is_zero_approx() and is_equal_approx(bar._banner_panel.size.y, 56.0 if width < 1400 else ProfileBar.BAR_BOTTOM))
+		for chip: Control in [bar._dev_console_button, bar._sound_button]:
+			check("standard action equals Exit square at %d" % int(width), chip.size.is_equal_approx(bar._exit_button.size) and is_equal_approx(chip.size.x, chip.size.y))
+		for chip: Control in [bar._deck_button, bar._shop_button]:
+			check("branded action is 1.6 wide at %d" % int(width), is_equal_approx(chip.size.y, bar._exit_button.size.y) and is_equal_approx(chip.size.x, roundf(chip.size.y * 1.6)))
+		check("currency and action heights match at %d" % int(width), is_equal_approx(bar._counter_panel.size.y, bar._exit_button.size.y))
 		var bounds := Rect2(Vector2.ZERO, Vector2(width, ProfileBar.BAR_BOTTOM))
 		var rects: Array[Rect2] = []
 		for control: Control in [bar._banner_click, bar._counter_panel, bar._dev_console_button, bar._sound_button, bar._deck_button, bar._shop_button, bar._exit_button]:

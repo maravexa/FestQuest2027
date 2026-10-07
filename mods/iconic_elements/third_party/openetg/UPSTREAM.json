@@ -1,0 +1,64 @@
+{
+  "repository": "https://github.com/serprex/openEtG",
+  "revision": "1a86d6f81e020d781ad7c203cede320cced1ca64",
+  "license": "MIT",
+  "files_sha256": {
+    "src/rs/.gitignore": "384eb3c5f78150ab0362c7a5ffe07355441e82752ac869f78645e7bb1f3709cf",
+    "src/rs/Cargo.toml": "c04b469a1ff7c9b6466e3227605cc1da338185facbb25b8067a34c373c727f55",
+    "src/rs/build.rs": "9afa9cf88e91d84ee67159ceab5679265ae510c76fa6d0f1af720ebc5cdd30d0",
+    "src/rs/fuzz/.gitignore": "940572dd5975e2adf9f428717e65780eb40fb42152700cc1486bcb0f604818bb",
+    "src/rs/fuzz/Cargo.toml": "1494489d05baeb01663bac087559b98166a3fad5f36fa17ef2dbd29306bd9745",
+    "src/rs/fuzz/src/main.rs": "87251695a0a5309cdf23bc91afa427de6fb66b682c01becea6630a87af951987",
+    "src/rs/rustfmt.toml": "e8b8a04a65b2e123267f19fcd2c24d27bccb71f9ce1ea4269d68bc7722fc7e5d",
+    "src/rs/server/.gitignore": "b729cbc707ecd8d0316d436660e70b22abde1e641e04d35b375b5b9e65bd061d",
+    "src/rs/server/Cargo.toml": "4c4f0f2574ddff087437416fc76c6683da0b684247e0452433c2b2319ea6a78c",
+    "src/rs/server/build.rs": "92ba0ffa84f5a226692020bfb324992feeacee9781fc38116c84e03e8d4e495e",
+    "src/rs/server/src/cardpool.rs": "1b129013c3751850afb3900d5e217a46f806b905c455f708fe5304d3d35b55c8",
+    "src/rs/server/src/etgutil.rs": "5acf17067553c4f8caf302a62800cbdfac1f4d64ad5ada5c87dd28749c9e56ab",
+    "src/rs/server/src/handleget.rs": "c38bbd3b3fd45beb096c18b18cd4036d10cb9a5e4b525512c941b31d1fdaf1ed",
+    "src/rs/server/src/handlews.rs": "64969770220e444ba54309c47b9d3002e379f95486f11bb9a8c4a86640315ec1",
+    "src/rs/server/src/json.rs": "449327c7baf6fbbb2191898c27241d155bb86d1f88c26e501fd562154dd522c6",
+    "src/rs/server/src/main.rs": "cbad61feed85c6e3a7f98879b9affae8339b2a91b7c310bf3254aacd1333ade2",
+    "src/rs/server/src/starters.rs": "9557cf844d8fa40029ab726f99a191c1088604e9d7fb27ff2865ec2eaaa9206d",
+    "src/rs/server/src/svg/card.rs": "33a3e1892b08fd1917498d53006ae786fb8f68e662758bb85ef09980e52b4481",
+    "src/rs/server/src/svg/deck.rs": "79ab8b9296dfb9461010f6e08fd0ecd4e1ca44f3dced35802644397ffc8697a7",
+    "src/rs/server/src/svg/mod.rs": "7bf8aa9e1bbee4607223fd1bfb957c0ade145c1896b1b3f5b2dc2452936c812f",
+    "src/rs/server/src/users.rs": "b78f1c162476f2344e44ccc876fce2e750c8593cc1c6db74eda85c00529207aa",
+    "src/rs/src/aieval.rs": "67a2216add3e674ce5cd1c105977252808004d0a7d289319e15c3100693e2be1",
+    "src/rs/src/aisearch.rs": "a3e6736f22a71acf43b8f62d8e59f674be6b40e2c4be9e3fab8391bc84550070",
+    "src/rs/src/card.rs": "953a508236723f1e79fbce98b84788574a1b91efb192699e91de086a46c249a4",
+    "src/rs/src/deckgen.rs": "993ceeff94188b198c9e67860666004668b1071b481bb865be95596a99840794",
+    "src/rs/src/etg.rs": "b651e971304e977133c096cf2b8130745c379e775c6064d65e1845035674cbc1",
+    "src/rs/src/game.rs": "aa72f9b16416d5e8c8c48505b721a0b35ae1bb5546c1d9427d295e3d6b04128d",
+    "src/rs/src/lib.rs": "9d7de0692d3336ed3d642c2351d0e5f08b017f2a8e98abeded372a30681d13ec",
+    "src/rs/src/rng.rs": "55280924a4c2d15bb896e637d1721774ff8ad13eae20b3dd64a3c25df91261f5",
+    "src/rs/src/skill.rs": "e31c0cf6fcd844f68d461b90b3ffe808ff4068a1c672a2788df7b339d61c07ce",
+    "src/rs/src/text.rs": "6e155ed209d20a909a126d6822bd9733db90fbd9492d284d0247cdb478149b5a",
+    "src/cards.csv": "e76dd964818b8107162d91fda237f0e792982c9a3c36f0e1e80bf4e65a2e4c67",
+    "src/vanilla/cards.csv": "4c3281f14ae06c22d49c92e5c7761a0ef3090da6e7a36fdc31bcef8731770d71",
+    "license": "c181eed254a608399a1059ddf5cb72cb1f1a5841a083aaa30f3e6713853ddf9f",
+    "src/vanilla/views/Result.jsx": "43bf55b9fd5c7bbb7228b0378297cf5b2bb5767a1df79e709ca1725af2afc7e6",
+    "src/vanilla/views/MainMenu.jsx": "aa160bdb0a4b0470e8ba430f458f926bdd8955a47cc731a5b825d2308a67e45e",
+    "src/Card.js": "bef32f815d638ea869017d99d7332ffa6b130b0612326faed37a368369d186f1"
+  },
+  "local_patches": {
+    "src/rs/src/skill.rs": [
+      "presentation-quanta.patch",
+      "presentation-events-skill.patch",
+      "original-fidelity-skill.patch"
+    ],
+    "src/rs/src/deckgen.rs": [
+      "native-deckgen.patch"
+    ],
+    "src/rs/src/game.rs": [
+      "original-opening-hand.patch",
+      "custom-cards-game.patch",
+      "presentation-events-game.patch",
+      "original-fidelity-game.patch"
+    ],
+    "src/rs/src/text.rs": [
+      "custom-cards-text.patch",
+      "original-fidelity-text.patch"
+    ]
+  }
+}

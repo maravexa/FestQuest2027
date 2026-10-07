@@ -205,8 +205,11 @@ var _sandbox_engaged: bool = false
 ## Empty outside LAN; _history_player_name / _history_opponent_name supply the fallbacks.
 var _player_display_name: String = ""
 var _opponent_display_name: String = ""
+var _history_opponent_card_id: StringName = &""
 ## The board theme setup_match applied, stored so a replay can rebuild the same felt.
 var _board_theme: String = "cyber"
+var _player_board_background: StringName = &"none"
+var _opponent_board_background: StringName = &"none"
 
 ## REPLAY PLAYBACK: scales the lifetime of tracers replayed from recorded snapshots
 ## (BattleViewerController.replay_tracers), so a 4× replay isn't buried under 2-second arrows.
@@ -267,9 +270,9 @@ var sandbox_mode: bool:
 ## "Animation Speed" option (MiniGameSettings VIDEO["tcg"]["animation_speed"]): Instant / Fast / Slow.
 ## Fast (the default) is the pace the battle always ran at, rounded up from the old hardcoded 0.4.
 ##
-## This is the ONLY place the option's seconds are defined. It feeds both halves of the pacing:
+## Compatibility alias for MatchAnimation's shared option seconds. It feeds both halves of the pacing:
 ## TCGMatchManager.ai_action_delay (every AI move) and the player's own sequential-attack pauses.
-const ANIM_SPEED_SECONDS: Array[float] = [0.0, 0.5, 1.0]
+const ANIM_SPEED_SECONDS: Array[float] = MatchAnimation.STEP_SECONDS
 const HAND_PANEL_HEIGHT_RATIO: float = 0.30  # 30% of viewport height
 ## margin_top(4) + the combat log's touch-aware top bar (34 on desktop, finger-sized on touch).
 static func _top_bar_height() -> float:
@@ -300,8 +303,7 @@ const HAND_ICON_PEEK_RATIO: float = 0.5
 ## The player's chosen pause between moves, in seconds (see ANIM_SPEED_SECONDS). Read live rather
 ## than cached, so changing the setting from the in-match pause menu takes effect on the next move.
 static func animation_delay() -> float:
-	var idx: int = MiniGameSettings.video_index(&"tcg", &"animation_speed")
-	return ANIM_SPEED_SECONDS[clampi(idx, 0, ANIM_SPEED_SECONDS.size() - 1)]
+	return MatchAnimation.step_delay()
 
 # ---------------------------------------------------------------------------
 # Setup
@@ -360,6 +362,8 @@ func _build_layout() -> void:
 	_combat_log = CombatLogController.new()
 	_combat_log.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_combat_log.game_context = DevCheats.Game.ICONS_MINIONS
+	_combat_log.card_row_height = CombatLogController.CARD_ROW_HEIGHT
+	_combat_log.card_reference_resolver = _resolve_log_card
 	# Animation speed is the one setting players reach for mid-match, so it gets a one-press cycler on
 	# the top bar instead of living only in Settings → Video.
 	_combat_log.show_speed_button = true
@@ -518,12 +522,15 @@ func setup_match(
 	p_remote_opponent: bool = false,
 	p_seed: int = 0,
 	p_remote_player_one: bool = false,
-	p_rules: TCGMatchRules = null
+	p_rules: TCGMatchRules = null,
+	player_board_background: StringName = &"none",
+	opponent_board_background: StringName = &"none"
 ) -> void:
 	_player_guild = player_guild
 	_opponent_guild = opponent_guild
 	_season_filter = p_season_filter
 	_apply_board_theme(board_theme)
+	_apply_half_board_backgrounds(player_board_background, opponent_board_background)
 
 	match_manager = TCGMatchManager.new()
 	add_child(match_manager)
@@ -567,6 +574,7 @@ func setup_match(
 
 	# opponent_profile_card_id (when set, e.g. a Campaign bounty) pins the AI identity square to
 	# the exact card art the player saw on the poster; otherwise the board derives its own.
+	_history_opponent_card_id = opponent_profile_card_id if opponent_profile_card_id != &"" else opponent_deck.get_profile_card_id(CardDatabase)
 	_game_board.setup(match_manager.board_state, player_guild, opponent_guild, player_deck, opponent_deck, opponent_profile_card_id)
 	_force_all_containers_transparent()
 
@@ -642,7 +650,9 @@ func setup_viewer(
 	player_pic_id: StringName,
 	opponent_name: String,
 	opponent_pic_id: StringName,
-	p_match_rules: TCGMatchRules = null
+	p_match_rules: TCGMatchRules = null,
+	player_board_background: StringName = &"none",
+	opponent_board_background: StringName = &"none"
 ) -> void:
 	is_viewer = true
 	is_spectator = p_is_spectator
@@ -650,6 +660,7 @@ func setup_viewer(
 	_opponent_guild = opponent_guild
 	_v_match_rules = (p_match_rules if p_match_rules != null else TCGMatchRules.standard()).validated_copy()
 	_apply_board_theme(board_theme)
+	_apply_half_board_backgrounds(player_board_background, opponent_board_background)
 
 	# A fresh, display-only board state; snapshots replace it wholesale on every update.
 	_game_board.setup(TCGBoardState.new(), player_guild, opponent_guild)
@@ -850,6 +861,19 @@ func _apply_board_theme(board_theme: String) -> void:
 			_board_bg.apply_parchment_theme()
 		_:
 			_board_bg.apply_cyber_theme()
+
+func _apply_half_board_backgrounds(player_id: StringName, opponent_id: StringName) -> void:
+	_player_board_background = player_id
+	_opponent_board_background = opponent_id
+	if _board_bg == null:
+		return
+	var profile: Node = get_node_or_null("/root/ProfileMgr")
+	if profile == null or not profile.has_method("get_board_background_texture"):
+		_board_bg.set_half_backgrounds(null, null)
+		return
+	_board_bg.set_half_backgrounds(
+		profile.get_board_background_texture(player_id),
+		profile.get_board_background_texture(opponent_id))
 
 func _force_all_containers_transparent() -> void:
 	# Force game_board root panel to transparent so the board_background shows through
@@ -1471,13 +1495,19 @@ func _phase_letter(phase: Constants.TurnPhase) -> String:
 func _cname(card: TCGCardInstance) -> String:
 	if card == null or card.definition == null:
 		return "unknown"
-	return CombatLogController.fmt_creature(card.definition.card_name, card.definition.faction)
+	return _cdef(card.definition)
 
 ## Faction-coloured creature/card name for a bare definition.
 func _cdef(def: CardDefinition) -> String:
 	if def == null:
 		return "unknown"
-	return CombatLogController.fmt_creature(def.card_name, def.faction)
+	return CombatLogController.fmt_card_reference(str(def.id), CombatLogController.fmt_creature(def.card_name, def.faction))
+
+func _resolve_log_card(key: String) -> Dictionary:
+	var definition: CardDefinition = CardDatabase.get_card(StringName(key))
+	if definition == null:
+		return {}
+	return {"name": str(definition.card_name), "texture": CardDatabase.get_card_texture(definition.id), "focus": definition.art_focus}
 
 ## Element chip (element-coloured background + contrasting label) for the log.
 func _celem(element: Constants.ElementType) -> String:
@@ -3819,8 +3849,10 @@ func _build_history_header(result: String) -> Dictionary:
 		"player_deck": deck_def_for(true).deck_name if deck_def_for(true) != null else "",
 		"opponent_deck": deck_def_for(false).deck_name if deck_def_for(false) != null else "",
 		"player_deck_pic": str(deck_def_for(true).get_profile_card_id(CardDatabase)) if deck_def_for(true) != null else "",
-		"opponent_deck_pic": str(deck_def_for(false).get_profile_card_id(CardDatabase)) if deck_def_for(false) != null else "",
+		"opponent_deck_pic": str(_history_opponent_card_id),
 		"board_theme": _board_theme,
+		"player_board_background": str(_player_board_background),
+		"opponent_board_background": str(_opponent_board_background),
 		"turns": match_manager.current_turn if match_manager != null else 0,
 		"campaign_tier": campaign_tier if is_campaign_mode else -1,
 		"campaign_season": campaign_season,
@@ -3858,8 +3890,11 @@ func _history_opponent_name() -> String:
 	if not _opponent_display_name.is_empty():
 		return _opponent_display_name
 	var deck: DeckDefinition = deck_def_for(false)
-	if deck != null and not deck.deck_name.is_empty():
-		return deck.deck_name
+	if deck != null:
+		var portrait_id: StringName = _history_opponent_card_id if _history_opponent_card_id != &"" else deck.get_profile_card_id(CardDatabase)
+		var icon: CardDefinition = CardDatabase.get_card(portrait_id)
+		if icon != null:
+			return icon.card_name
 	return str(Constants.GUILD_DISPLAY_NAMES.get(_opponent_guild, "Opponent"))
 
 # ---------------------------------------------------------------------------

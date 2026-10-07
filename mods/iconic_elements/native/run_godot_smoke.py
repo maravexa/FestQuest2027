@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Exercise the built extension in a minimal Godot project with disposable XDG profiles."""
+from __future__ import annotations
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--godot", default="godot")
+    args = parser.parse_args()
+    if not (HERE / "bin/iconic_elements.gdextension").is_file():
+        parser.error("Build the native extension first with build_native.py")
+    temporary = Path(tempfile.mkdtemp(prefix="iconic-elements-native-smoke-"))
+    (temporary / "project.godot").write_text('config_version=5\n[application]\nconfig/name="IconicElementsNativeSmoke"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n')
+    native = temporary / "mods/iconic_elements/native"
+    native.mkdir(parents=True)
+    shutil.copytree(HERE / "bin", native / "bin")
+    shutil.copy2(HERE / "tests/native_smoke.gd", temporary / "smoke.gd")
+    scripts = temporary / "mods/iconic_elements/scripts"
+    scripts.mkdir(parents=True)
+    shutil.copy2(HERE.parent / "scripts/backend.gd", scripts / "backend.gd")
+    incompatible = (scripts / "backend.gd").read_text().replace('const RULES_REVISION := "0.6.1"', 'const RULES_REVISION := "fixture-incompatible"')
+    (scripts / "backend_incompatible.gd").write_text(incompatible)
+    env = os.environ.copy()
+    for key, directory in [("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache")]:
+        env[key] = str(temporary / directory)
+    result = subprocess.run([args.godot, "--headless", "--path", str(temporary), "--script", str(temporary / "smoke.gd")], env=env, capture_output=True, text=True, timeout=60)
+    output = result.stdout + result.stderr
+    (temporary / "run.log").write_text(output)
+    print(output, end="")
+    print(f"Evidence: {temporary / 'run.log'}")
+    return 0 if result.returncode == 0 and "ICONIC_ELEMENTS_NATIVE_GODOT_SMOKE PASS" in output and "SCRIPT ERROR" not in output else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

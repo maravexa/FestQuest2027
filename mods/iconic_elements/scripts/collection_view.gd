@@ -1,0 +1,627 @@
+extends PanelContainer
+## Elements supplies data and actions to the same shell and virtualized browsers as core TCG.
+signal closed
+const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
+const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
+const Style = preload("res://mods/iconic_elements/scripts/menu_style.gd")
+const Detail = preload("res://mods/iconic_elements/scripts/detail_panel.gd")
+const Preview = preload("res://mods/iconic_elements/scripts/preview_controller.gd")
+const SettingsEditor = preload("res://mods/iconic_elements/scripts/card_settings_editor.gd")
+const DeckCode = preload("res://mods/iconic_elements/scripts/deck_code.gd")
+const Collection = preload("res://mods/iconic_elements/scripts/collection_service.gd")
+const ElementHeader = preload("res://mods/iconic_elements/scripts/deck_header.gd")
+const Shell = preload("res://icons_tcg/ui/deck_shop_shell.gd")
+const HandTile = preload("res://mods/iconic_elements/scripts/hand_card.gd")
+const TYPE_LABELS := ["CREATURES", "WEAPONS", "SHIELDS", "SPELLS", "PERMANENTS"]
+const TYPE_KEYS := ["creature", "weapon", "shield", "spell", "permanent"]
+const ELEMENT_FILTER_HEIGHT := 60
+var catalog
+var service
+var shop_mode := false
+var working_deck: Dictionary = {}
+var selected_id := ""
+var card_ids: Array[String] = []
+var _shell
+var _inventory_browser: CardBrowserController
+var _deck_browser: CardBrowserController
+var _identity
+var _name_edit: LineEdit
+var _deck_picker: DeckPickerButton
+var _deck_records: Array[Dictionary] = []
+var _count: Label
+var _inventory_title: Label
+var _inventory_count: Label
+var _owned: Label
+var _buy: PanelContainer
+var _sell: PanelContainer
+var _buy_cost: Label
+var _sell_cost: Label
+var _upgrade: Button
+var _code_edit: LineEdit
+var _save: Button
+var _status: Label
+var _shop_status: Label
+var _stat_filter: OptionButton
+var _stat_min: SpinBox
+var _stat_max: SpinBox
+var _search: LineEdit
+var _type_buttons: Array[Button] = []
+var _element_buttons: Array[Button] = []
+var _group_button: Button
+var _type := ""
+var _element := -1
+var _deck_section: VBoxContainer
+var _shop_section: VBoxContainer
+var _controls: VBoxContainer
+var _detail: CardDetailCreaturePanel
+var _edit_button: ShopEditorToggle
+var _preview: Control
+var _mod_editor: Control
+var _dirty := false
+var _profile_scope := ""
+var _bar: ProfileBar
+var _definitions: Dictionary = {}
+
+func configure(source_catalog, is_shop: bool = false) -> void:
+	catalog = source_catalog
+	shop_mode = is_shop
+	service = Collection.new()
+	service.configure(catalog)
+	working_deck = service.active_deck()
+	_profile_scope = ProfileMgr.get_profile_dir()
+	_rebuild_definitions()
+
+func _rebuild_definitions() -> void:
+	_definitions.clear()
+	for id: String in catalog.cards:
+		_definitions[id] = service.card_definition(id)
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	MenuStyle.apply_black_background(self)
+	_shell = Shell.new()
+	add_child(_shell)
+	_build_inventory()
+	_build_filters()
+	_build_controls()
+	_build_deck_section()
+	_build_shop_section()
+	_shell.detail_wrap.expansion_changed.connect(func(expanded: bool) -> void:
+		_deck_browser.set_target_columns(8 if expanded else 4, 2.0 if expanded else 1.0))
+	_bar = ProfileBar.new()
+	_bar.exit_action = _request_close
+	_bar.escape_enabled = false
+	_bar.game_context = DevCheats.Game.ICONIC_ELEMENTS
+	_bar.shop_navigation_enabled = false
+	_bar.deck_button_action = _switch_mode.bind(false)
+	_bar.shop_button_action = _switch_mode.bind(true)
+	add_child(_bar)
+	_preview = Preview.new()
+	add_child(_preview)
+	CurrencyMgr.currency_changed.connect(func(currency_id: String, _value: int) -> void:
+		if currency_id == Collection.CURRENCY_ID: _update_actions())
+	ProfileMgr.profile_switched.connect(func(_id: String, _username: String) -> void: _profile_changed())
+	ProfileMgr.profile_created.connect(func(_id: String) -> void: _profile_changed())
+	ProfileMgr.profile_deleted.connect(func() -> void: _profile_changed())
+	_load_working_deck(working_deck)
+	_switch_mode(shop_mode)
+	if not service.error.is_empty():
+		_status.text = service.error
+
+func _browser(parent: Node, deck: bool = false) -> CardBrowserController:
+	var browser: CardBrowserController = preload("res://icons_tcg/ui/card_browser.tscn").instantiate()
+	browser.set_card_source([])
+	browser.set_filter_bar_visible(false)
+	browser.set_count_label_visible(false)
+	browser.set_owns_hover_preview(false)
+	browser.tile_factory = func() -> HandCard: return HandTile.new()
+	browser.copy_count_provider = func(card: CardDefinition) -> int:
+		return working_deck.cards.count(str(card.id)) if deck else service.owned_count(str(card.id))
+	# Bazaar browsing starts grouped by element; deck inventory remains alphabetical.
+	browser._sort_field = "guild" if shop_mode and not deck else "name"
+	browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	browser.card_selected.connect(func(card: CardDefinition) -> void:
+		_select_card(str(card.id))
+		if _deck_browser != null:
+			_inventory_browser.set_selection_active(not deck)
+			_deck_browser.set_selection_active(deck))
+	browser.card_right_clicked.connect(func(card: CardDefinition) -> void:
+		_preview.show_card_floating(Adapter.make_instance(catalog.cards[str(card.id)]), get_global_mouse_position()))
+	parent.add_child(browser)
+	browser.set_target_columns(4)
+	return browser
+
+func _build_inventory() -> void:
+	var header := HBoxContainer.new()
+	_shell.inventory_column.add_child(header)
+	_inventory_title = Style.label(header, "Inventory", 16)
+	_inventory_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_inventory_count = Style.label(header, "", 14, Style.MUTED)
+	_inventory_browser = _browser(_shell.inventory_column)
+	_inventory_browser.card_double_clicked.connect(func(card: CardDefinition) -> void:
+		_select_card(str(card.id))
+		if shop_mode:
+			_buy_selected()
+		else:
+			_add_selected())
+	_inventory_browser.grid_refreshed.connect(func(count: int) -> void: _inventory_count.text = "(%d cards)" % count)
+
+func _build_filters() -> void:
+	var column := Style.column(_shell.filter_scroll, 10)
+	var season := _inventory_browser._make_label_button("EtG", 16, MenuStyle.MOD_ORANGE, func() -> void: set_filter("element", -1))
+	column.add_child(season)
+	_search = LineEdit.new()
+	_search.context_menu_enabled = false
+	_search.placeholder_text = "Search cards…"
+	_search.add_theme_font_size_override("font_size", 16)
+	_search.custom_minimum_size.y = 36
+	_search.text_changed.connect(func(_text: String) -> void: _filter_cards())
+	column.add_child(_search)
+	var types: Array = _inventory_browser._add_filter_grid_section(column, "Types", func() -> void: set_filter("kind", ""))
+	var type_grid: GridContainer = types[1]
+	type_grid.columns = 2
+	for index: int in TYPE_KEYS.size():
+		_type_buttons.append(_inventory_browser._add_filter_button(type_grid, TYPE_LABELS[index], set_filter.bind("kind", TYPE_KEYS[index])))
+	var elements: Array = _inventory_browser._add_filter_grid_section(column, "Elements", func() -> void: set_filter("element", -1))
+	var element_grid: GridContainer = elements[1]
+	element_grid.columns = 3
+	# Chroma is neutral; the twelve elements keep a three-by-four layout.
+	var neutral_row := HBoxContainer.new()
+	var element_section := element_grid.get_parent()
+	element_section.add_child(neutral_row)
+	element_section.move_child(neutral_row, element_grid.get_index())
+	for element: int in range(13):
+		var button := _inventory_browser._add_filter_button(neutral_row if element == 0 else element_grid, "CHROMA" if element == 0 else "", set_filter.bind("element", element))
+		button.icon = Adapter.pip_texture(element)
+		button.expand_icon = true
+		button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if element == 0 else HORIZONTAL_ALIGNMENT_CENTER
+		if element == 0:
+			button.add_theme_font_size_override("font_size", 20)
+		button.custom_minimum_size.y = UITouch.button_height(ELEMENT_FILTER_HEIGHT)
+		button.add_theme_constant_override("icon_max_width", 40)
+		button.tooltip_text = Catalog.ELEMENTS[element]
+		_inventory_browser._tint_filter_button(button, Adapter.element_text_color(element))
+		_element_buttons.append(button)
+	Style.label(column, "Stats", 13, Style.MUTED)
+	_stat_filter = ThemedDropdown.new()
+	for label: String in ["ALL STATS", "QUANTA COST", "ATTACK", "HEALTH", "SHIELD BLOCK", "ABILITY COST"]:
+		_stat_filter.add_item(label)
+	_stat_filter.fit_to_longest_item = false
+	_stat_filter.custom_minimum_size.y = 36
+	_stat_filter.add_theme_font_size_override("font_size", 14)
+	column.add_child(_stat_filter)
+	var range_row := HBoxContainer.new()
+	range_row.add_theme_constant_override("separation", 4)
+	column.add_child(range_row)
+	_stat_min = SpinBox.new()
+	_stat_max = SpinBox.new()
+	for input: SpinBox in [_stat_min, _stat_max]:
+		input.min_value = -99
+		input.max_value = 99
+		input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		input.custom_minimum_size = Vector2(0, 32)
+		input.get_line_edit().context_menu_enabled = false
+		input.get_line_edit().add_theme_font_size_override("font_size", 14)
+		range_row.add_child(input)
+	_stat_min.value = -99
+	_stat_max.value = 99
+	for input: SpinBox in [_stat_min, _stat_max]:
+		input.editable = false
+		input.value_changed.connect(func(_value: float) -> void: _filter_cards())
+	_stat_filter.item_selected.connect(func(_index: int) -> void:
+		_stat_min.editable = _stat_filter.selected > 0
+		_stat_max.editable = _stat_filter.selected > 0
+		_filter_cards())
+	var toggles := HBoxContainer.new()
+	column.add_child(toggles)
+	_group_button = _inventory_browser._add_filter_button(toggles, "GROUP", func() -> void:
+		_inventory_browser._toggle_grouped()
+		_deck_browser._grouped = _inventory_browser._grouped
+		_deck_browser.refresh_visibility()
+		_inventory_browser._set_filter_button_active(_group_button, _inventory_browser._grouped))
+	_group_button.tooltip_text = "Group identical copies"
+	_inventory_browser._set_filter_button_active(_group_button, true)
+
+func _build_controls() -> void:
+	_controls = Style.column(_shell.controls_host, 8)
+	_name_edit = LineEdit.new()
+	_name_edit.context_menu_enabled = false
+	_name_edit.placeholder_text = "Custom Deck"
+	_name_edit.add_theme_font_size_override("font_size", 16)
+	_name_edit.text_changed.connect(func(value: String) -> void:
+		working_deck.name = value
+		_dirty = true
+		_update_actions())
+	_controls.add_child(_name_edit)
+	_save = _control_button("Save Deck", _save_deck)
+	_control_button("New Deck", _new_deck)
+	var clear := _control_button("Clear All", func() -> void:
+		working_deck.cards.clear()
+		working_deck.portrait_card_id = ""
+		_dirty = true
+		_refresh_deck())
+	MenuStyle.apply_button_palette(clear, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
+	_control_button("Add Selected Card", _add_selected)
+	_control_button("Remove Selected Card", _remove_selected)
+	_code_edit = LineEdit.new()
+	_code_edit.placeholder_text = "Paste Elements deck code"
+	_code_edit.tooltip_text = "Wiki/Flash card codes or compact Original codes. Wiki codes keep the selected mark."
+	_controls.add_child(_code_edit)
+	_control_button("Import Deck Code", _import_code)
+	_control_button("Copy Deck Code", func() -> void:
+		var code := DeckCode.export_wiki(catalog.cards, working_deck.cards)
+		_code_edit.text = code
+		DisplayServer.clipboard_set(code)
+		_status.text = "Deck code copied. Wiki codes do not include your mark.")
+
+func _control_button(text: String, action: Callable) -> Button:
+	var button := Button.new()
+	button.text = text
+	MenuStyle.style_menu_button(button, 15, 0, 40)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.clip_text = true
+	button.pressed.connect(action)
+	_controls.add_child(button)
+	return button
+
+func _build_deck_section() -> void:
+	_deck_section = Style.column(_shell.detail_column, 4)
+	_deck_section.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 10)
+	_deck_section.add_child(header)
+	_deck_picker = DeckPickerButton.new()
+	_deck_picker.custom_minimum_size.y = 64
+	_deck_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_deck_picker.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_deck_picker.catalog_label = "EtG"
+	_deck_picker.catalog_filters_visible = false
+	_deck_picker.item_selected.connect(_player_deck_selected)
+	header.add_child(_deck_picker)
+	_identity = ElementHeader.new()
+	_identity.portrait_size = 64
+	_identity.mark_selected.connect(_change_mark)
+	_identity.portrait_selected.connect(_change_portrait)
+	header.add_child(_identity)
+	_deck_browser = _browser(_deck_section, true)
+	_deck_browser.card_double_clicked.connect(func(card: CardDefinition) -> void: _remove_card(str(card.id)))
+	_count = Style.label(_deck_section, "", 14, Style.MUTED)
+	_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status = Style.label(_deck_section, "", 12, Style.MUTED)
+	_status.custom_minimum_size.y = 26
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+func _build_shop_section() -> void:
+	_shop_section = Style.column(_shell.detail_column, 8)
+	_shop_section.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var preview_wrap := Control.new()
+	preview_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preview_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_shop_section.add_child(preview_wrap)
+	var aspect := AspectRatioContainer.new()
+	aspect.ratio = 5.0 / 7.0
+	aspect.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	aspect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	preview_wrap.add_child(aspect)
+	_detail = Detail.new()
+	aspect.add_child(_detail)
+	_edit_button = ShopEditorToggle.new()
+	_edit_button.pressed.connect(_open_card_editor)
+	preview_wrap.add_child(_edit_button)
+	var position_gear := func() -> void:
+		_edit_button.position = aspect.position + _detail.position + Vector2(_detail.size.x - _edit_button.size.x - 8, 8)
+	_detail.resized.connect(position_gear)
+	preview_wrap.resized.connect(position_gear)
+	_edit_button.resized.connect(position_gear)
+	_owned = Style.label(_shop_section, "Owned: 0", 16)
+	_owned.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 8)
+	_shop_section.add_child(buttons)
+	var buy: Array = Shell.make_shop_action("BUY", Color("#2E8B2E"), _buy_selected, CurrencyMgr.get_currency_definition(Collection.CURRENCY_ID))
+	_buy = buy[0]
+	_buy_cost = buy[1]
+	buttons.add_child(_buy)
+	var sell: Array = Shell.make_shop_action("SELL", Color("#A02323"), _sell_selected, CurrencyMgr.get_currency_definition(Collection.CURRENCY_ID))
+	_sell = sell[0]
+	_sell_cost = sell[1]
+	buttons.add_child(_sell)
+	_upgrade = Button.new()
+	_upgrade.text = "UPGRADE · 1,500 Electrum"
+	MenuStyle.style_menu_button(_upgrade, 15, 0, 40)
+	_upgrade.pressed.connect(_upgrade_selected)
+	_shop_section.add_child(_upgrade)
+	_shop_status = Style.label(_shop_section, "", 12, Style.MUTED)
+	_shop_status.custom_minimum_size.y = 26
+	_shop_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+func set_filter(key: String, value: Variant) -> void:
+	if key == "kind": _type = str(value)
+	if key == "element": _element = int(value)
+	_filter_cards()
+
+func _filter_cards() -> void:
+	if _stat_filter == null or _preview == null:
+		return
+	card_ids.clear()
+	var term := _search.text.strip_edges().to_lower()
+	var stat_key: String = ["", "cost", "attack", "hp", "block", "cast_cost"][_stat_filter.selected]
+	var definitions: Array = []
+	for id: String in catalog.cards:
+		var card: Dictionary = catalog.cards[id]
+		if not shop_mode and service.owned_count(id) == 0:
+			continue
+		if not term.is_empty() and not term in (id + " " + str(card.name)).to_lower():
+			continue
+		if _element >= 0 and int(card.element) != _element:
+			continue
+		var kind := "permanent" if card.kind == "pillar" else str(card.kind)
+		if not kind in TYPE_KEYS or not _type.is_empty() and kind != _type:
+			continue
+		if not stat_key.is_empty():
+			if stat_key in ["attack", "hp"] and card.kind != "creature" and not (stat_key == "attack" and card.kind == "weapon"):
+				continue
+			if stat_key == "block" and card.kind != "shield" or stat_key == "cast_cost" and not Adapter.has_cast(card):
+				continue
+			if int(card.get(stat_key, 0)) < _stat_min.value or int(card.get(stat_key, 0)) > _stat_max.value:
+				continue
+		card_ids.append(id)
+		definitions.append(_definitions[id])
+	for index: int in _type_buttons.size():
+		_inventory_browser._set_filter_button_active(_type_buttons[index], _type == TYPE_KEYS[index])
+	for element: int in _element_buttons.size():
+		_inventory_browser._set_filter_button_active(_element_buttons[element], _element == element)
+	_inventory_browser.set_card_source(definitions)
+	if selected_id.is_empty() and not card_ids.is_empty():
+		_select_card(card_ids[0])
+
+func _select_card(id: String) -> void:
+	if not catalog.cards.has(id):
+		return
+	selected_id = id
+	_detail.update_card(Adapter.make_instance(catalog.cards[id]))
+	_update_actions()
+
+func _refresh_picker() -> void:
+	_deck_records = service.saved_decks()
+	_deck_picker.clear()
+	var entries: Array = service.deck_entries()
+	for index: int in entries.size():
+		_deck_picker.add_item(str(entries[index].label))
+		_deck_picker.set_item_deck(index, entries[index].deck)
+		for key: String in ["group_key", "group_label", "accent"]:
+			_deck_picker._entries[index][key] = entries[index][key]
+		if _deck_records[index].id == working_deck.id:
+			_deck_picker.select(index)
+	if str(working_deck.id).is_empty():
+		_deck_picker.text = str(working_deck.name)
+
+func _player_deck_selected(index: int) -> void:
+	_confirm_discard(func() -> void:
+		if service.set_active_deck(str(_deck_records[index].id)) == OK:
+			_load_working_deck(service.active_deck()))
+
+func _load_working_deck(deck: Dictionary) -> void:
+	working_deck = deck.duplicate(true)
+	if working_deck.is_empty():
+		working_deck = {"id": "", "name": "New Elements Deck", "cards": [], "mark": 6, "portrait_card_id": ""}
+	_name_edit.text = str(working_deck.name)
+	_dirty = false
+	_refresh_picker()
+	_refresh_deck()
+	_filter_cards()
+
+func _refresh_deck() -> void:
+	_identity.refresh_elements(working_deck, catalog.cards)
+	_count.text = "%d cards · 30–60 required" % working_deck.cards.size()
+	var definitions: Array = []
+	var counts: Dictionary = Collection.count_cards(working_deck.cards)
+	for id: String in counts:
+		definitions.append(_definitions[id])
+	_deck_browser.set_card_source(definitions)
+	_update_actions()
+
+func _update_actions() -> void:
+	if _buy == null or _save == null:
+		return
+	var id := selected_id
+	_owned.text = "Owned: %d" % service.owned_count(id) if not id.is_empty() else ""
+	var price: int = service.card_price(id)
+	_buy_cost.text = str(price) if service.can_purchase(id) else "—"
+	_sell_cost.text = str(service.sell_price(id))
+	_buy.set_meta("enabled", service.can_purchase(id) and CurrencyMgr.get_currency(Collection.CURRENCY_ID) >= price)
+	_sell.set_meta("enabled", service.sellable_count(id) > 0)
+	Shell.paint_shop_action(_buy, false)
+	Shell.paint_shop_action(_sell, false)
+	var card: Dictionary = catalog.cards.get(id, {})
+	_upgrade.disabled = card.is_empty() or bool(card.get("upgraded", false)) or bool(card.get("token", false)) or service.owned_count(id) == 0 or not service.level_unlocked(6) or CurrencyMgr.get_currency(Collection.CURRENCY_ID) < Collection.Economy.UPGRADE_COST
+	_upgrade.tooltip_text = "Upgrade one owned copy. Saved decks replace the converted copy if needed." if service.level_unlocked(6) else "Complete all seven quests to unlock upgrades."
+	_save.disabled = not service.validate_deck(working_deck).is_empty()
+	_save.tooltip_text = service.validate_deck(working_deck)
+
+func _add_selected() -> void:
+	if selected_id.is_empty() or working_deck.cards.count(selected_id) >= service.owned_count(selected_id) or working_deck.cards.size() >= Collection.MAX_CARDS:
+		return
+	var proposed: Array = working_deck.cards.duplicate()
+	proposed.append(selected_id)
+	var reason := Collection.Rules.validate_cards(catalog.cards, proposed, false)
+	if not reason.is_empty():
+		_status.text = reason
+		return
+	working_deck.cards.append(selected_id)
+	if str(working_deck.portrait_card_id).is_empty():
+		working_deck.portrait_card_id = selected_id
+	_dirty = true
+	_refresh_deck()
+
+func _remove_selected() -> void:
+	_remove_card(selected_id)
+
+func _remove_card(id: String) -> void:
+	if not id in working_deck.cards:
+		return
+	working_deck.cards.erase(id)
+	if str(working_deck.portrait_card_id) == id and not id in working_deck.cards:
+		working_deck.portrait_card_id = str(working_deck.cards[0]) if not working_deck.cards.is_empty() else ""
+	_dirty = true
+	_refresh_deck()
+
+func _buy_selected() -> void:
+	if service.purchase(selected_id) == OK:
+		_shop_status.text = "Added %s to your EtG collection." % catalog.cards[selected_id].name
+	else:
+		_shop_status.text = service.error
+	_update_actions()
+	_inventory_browser.refresh_visibility()
+
+func _sell_selected() -> void:
+	if service.sell(selected_id) == OK:
+		_shop_status.text = "Sold %s." % catalog.cards[selected_id].name
+	else:
+		_shop_status.text = service.error
+	_filter_cards()
+	_update_actions()
+
+func _save_deck() -> void:
+	if service.save_deck(working_deck) == OK:
+		working_deck = service.active_deck()
+		_dirty = false
+		_status.text = "Deck saved."
+		_refresh_picker()
+		_refresh_deck()
+	else:
+		_status.text = service.error
+
+func _change_mark(element: int) -> void:
+	working_deck.mark = element
+	_save_identity()
+
+func _change_portrait(id: StringName) -> void:
+	working_deck.portrait_card_id = str(id)
+	_save_identity()
+
+func _save_identity() -> void:
+	var saved := false
+	if not str(working_deck.id).is_empty():
+		saved = service.set_identity(working_deck.id, working_deck.mark, working_deck.portrait_card_id) == OK
+	if saved:
+		_status.text = "Deck element and portrait saved."
+		_refresh_picker()
+	else:
+		_dirty = true
+		_status.text = "Save this deck to keep its element and portrait."
+	_refresh_deck()
+
+func _open_card_editor() -> void:
+	if selected_id.is_empty() or is_instance_valid(_mod_editor):
+		return
+	_mod_editor = SettingsEditor.new()
+	_mod_editor.configure(catalog, selected_id)
+	_mod_editor.saved.connect(func() -> void:
+		_rebuild_definitions()
+		_select_card(selected_id)
+		_filter_cards()
+		_refresh_deck())
+	_mod_editor.closed.connect(func() -> void:
+		_mod_editor.queue_free()
+		_mod_editor = null)
+	add_child(_mod_editor)
+
+func _new_deck() -> void:
+	_confirm_discard(func() -> void: _load_working_deck({}))
+
+func _request_close() -> void:
+	_confirm_discard(func() -> void: closed.emit())
+
+func _confirm_discard(action: Callable) -> void:
+	if not _dirty:
+		action.call()
+		return
+	var popup := StyledConfirmDialog.new()
+	popup.setup("UNSAVED DECK", "Discard the unsaved deck changes?", "DISCARD", "KEEP EDITING")
+	add_child(popup)
+	popup.confirmed.connect(func() -> void:
+		popup.queue_free()
+		action.call())
+	popup.canceled.connect(popup.queue_free)
+	popup.popup()
+
+func _profile_changed() -> void:
+	if _profile_scope != ProfileMgr.get_profile_dir():
+		# Hosts may detach this entire tree; shared ProfileBars still need the current dispatch.
+		closed.emit.call_deferred()
+
+func _switch_mode(is_shop: bool) -> void:
+	shop_mode = is_shop
+	_inventory_browser._sort_field = "guild" if shop_mode else "name"
+	_shell.detail_wrap.set_expanded(false)
+	_shell.set_mode(shop_mode)
+	_deck_section.visible = not shop_mode
+	_shop_section.visible = shop_mode
+	_controls.visible = not shop_mode
+	_shell.set_controls_available(not shop_mode)
+	_inventory_title.text = "Shop — EtG" if shop_mode else "Inventory — EtG"
+	_deck_browser.set_selection_active(false)
+	_inventory_browser.set_selection_active(true)
+	_filter_cards()
+	_update_actions()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if is_instance_valid(_mod_editor) or _identity.is_tray_open() or is_instance_valid(_deck_picker._layer):
+		return
+	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		if _preview.is_preview_visible():
+			_preview.hide_preview()
+		elif _shell.detail_wrap.is_expanded():
+			_shell.detail_wrap.set_expanded(false)
+		else:
+			_request_close()
+		return
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus is LineEdit or focus is SpinBox or focus is OptionButton:
+		return
+	var browser := _deck_browser if _deck_browser.is_selection_active() and not shop_mode else _inventory_browser
+	for entry: Array in [["ui_left", -1, 0], ["ui_right", 1, 0], ["ui_up", 0, -1], ["ui_down", 0, 1]]:
+		if event.is_action_pressed(entry[0]):
+			browser.move_selection_by(entry[1], entry[2])
+			get_viewport().set_input_as_handled()
+			return
+	if event.is_action_pressed("ui_accept"):
+		var selected := browser.get_selected_card_def()
+		if selected != null:
+			browser.card_double_clicked.emit(selected)
+			get_viewport().set_input_as_handled()
+
+func _upgrade_selected() -> void:
+	if service.upgrade_card(selected_id) == OK:
+		_shop_status.text = "Upgraded one %s." % catalog.cards[selected_id].name
+		if not _dirty:
+			working_deck = service.active_deck()
+			_refresh_deck()
+		_filter_cards()
+	else:
+		_shop_status.text = service.error
+	_update_actions()
+
+func _import_code() -> void:
+	var parsed := DeckCode.parse(catalog.cards, _code_edit.text, int(working_deck.get("mark", 1)))
+	if not str(parsed.error).is_empty():
+		_status.text = parsed.error
+		return
+	var proposed := working_deck.duplicate(true)
+	proposed.cards = parsed.cards
+	proposed.mark = parsed.mark
+	proposed.portrait_card_id = str(parsed.cards[0]) if not parsed.cards.is_empty() else ""
+	if str(proposed.get("name", "")).strip_edges().is_empty():
+		proposed.name = "Imported Deck"
+	var reason: String = service.validate_deck(proposed)
+	if not reason.is_empty():
+		_status.text = reason
+		return
+	working_deck = proposed
+	_dirty = true
+	_refresh_deck()
+	_name_edit.text = working_deck.name
+	_status.text = "Deck imported. Save when ready."

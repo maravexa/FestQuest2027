@@ -1,7 +1,7 @@
 # Mod JSON Schema Reference
 
 This is the authoritative reference for the JSON files a FestQuest mod ships. Every field below is read
-by `ModLoader` (`autoloads/11_mod_loader.gd`) or by the `from_json` converter of the resource it builds —
+by `ModLoader` (`autoloads/11_mod_loader.gd`), `AchievementMgr`, or by the `from_json` converter of the resource it builds —
 nothing here is aspirational. If a key isn't listed, the loader ignores it.
 
 For the *conceptual* overview (scan roots, the `mod_` id prefix, per-game content) see
@@ -48,11 +48,42 @@ A mod is a **folder** containing a `mod.json` manifest plus any of the optional 
 an `art/` folder. Folders beginning with `.`, and the reserved `_disabled` / `_custom_cards` names, are
 skipped. Every file except `mod.json` is optional — a pack ships only what it targets.
 
-All ids you author are re-prefixed at load time to `mod_<mod_id>_<your_id>` so packs never collide with
+Content ids are re-prefixed at load time to `mod_<mod_id>_<your_id>` so packs never collide with
 core content or each other. Reference an id from *within the same mod* by its bare authored form only where
 a converter says so (e.g. ship `parts`, weapon `components`); cross-references pass through verbatim.
+Achievements use the separate namespace described below.
 
 ---
+
+## `achievements.json` — shared profile achievements (optional)
+
+An array of definitions, read by `AchievementMgr` for enabled, build-compatible
+packs. Each pack appears as a separate game tab named from its manifest `name`.
+
+```json
+[
+  {"id": "first_win", "title": "First Victory", "description": "Win a campaign match",
+   "event": "campaign_win", "target": 1, "icon": "art/first_win.png"}
+]
+```
+
+`id`, `title`, `description`, and `event` are required nonempty strings. Local IDs
+and event names contain only lowercase ASCII letters, digits and underscores.
+`target` defaults to 1 and must be an integer from 1 through 2147483647 (counters
+saturate at that maximum). `icon` is optional and
+relative to the mod folder; absolute paths and parent traversal are rejected.
+Missing art uses the shared placeholder. Invalid entries and duplicate IDs are
+skipped with a warning. Global IDs are `mod:<mod_id>:<id>` and the game category is
+`mod:<mod_id>`, distinct from core achievements and other packs.
+
+Gameplay calls `AchievementMgr.record_mod_event(mod_id, event, profile_id)` once
+at its committed mutation boundary, passing the profile captured when the action
+began. Each accepted event increments that mod's counter by one. Unknown/disabled
+events or a noncurrent profile return false without writes. Gameplay must deduplicate
+replayed actions; the achievement manager does not infer match identities. Counts
+and unlocks persist in the existing per-profile `achievements.json`. Disabling or
+uninstalling a pack hides its rows and tab while preserving progress for reinstallation.
+See [ADR 0039](../architecture/decisions/0039-mod-achievements.md).
 
 ## `mod.json` — the manifest (required)
 
@@ -483,3 +514,41 @@ my_mod/
 Drop the folder in `user://mods/`, launch, and check the console: `ModLoader` logs
 `Loaded 'My First Pack' by you (…)`. See the shipped `res://mods/example_{im,td,ei}/` packs for one
 working example of every content type.
+
+## Namespaced mod currencies
+
+Scripted mods can register isolated profile currencies through `CurrencyMgr`:
+
+```gdscript
+CurrencyMgr.register_currency("my_mod:tokens", {
+    "name": "Tokens", "icon_path": "res://mods/my_mod/token.png", "symbol_overlay": "t"
+})
+var balance := CurrencyMgr.get_currency("my_mod:tokens")
+var result := CurrencyMgr.apply_currency_transaction(
+    "my_mod:tokens", receipt_id, delta, participant_documents, profile_id)
+```
+
+IDs require a nonempty `mod:currency` namespace. Definitions are runtime metadata;
+register before mutation. `icon_path` and `symbol_overlay` are optional strings.
+`shared/ui/currency_symbol.gd` accepts the definition via `configure()` and draws
+the standard Doubloon coin when no texture is supplied. `currency_changed(id,
+amount)` reports refreshed balances; `get_lifetime_currency(id)` returns positive
+income accumulated without subtracting spending. `get_currency_definition(id)`
+returns a copy of presentation metadata.
+
+Balances, lifetime income and per-currency idempotency receipts persist under
+`custom_currencies` in the active profile's `currency.json`. They do not change
+Doubloons or Credits. Custom balances and lifetime income are nonnegative whole
+units bounded by 9,007,199,254,740,991 for exact JSON persistence. Existing profiles start new currencies at zero; grants or
+migration must use an explicit mod transaction. Disabling a mod retains its purse.
+Save-slot deserialization preserves these profile-wide balances and receipts.
+Transactions use the [recoverable profile economy contract](../architecture/decisions/0042-profile-economy-transactions.md),
+including stale-profile rejection, malformed-document protection and optional
+`refund_on_interrupt = true` for currency-only entry fees. Retry failures using the
+same identity. Transaction identities are scoped to their currency.
+
+Iconic Elements registers `iconic_elements:electrum` with name `Electrum` and
+`symbol_overlay: "e"`. The shared TCG profile bar resolves its active rules context
+through `TCGModContext.currency_id()`; an empty ID retains the host Doubloon display.
+Verification: `tools/verify_mod_currencies.tscn` requires isolated XDG directories
+because it creates fixture profiles.

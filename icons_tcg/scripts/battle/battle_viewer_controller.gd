@@ -396,7 +396,7 @@ func highlight_attacker_selection(atk: TCGCardInstance) -> void:
 func _display_name(card: TCGCardInstance) -> String:
 	if card == null or card.definition == null:
 		return "unknown"
-	return CombatLogController.fmt_creature(card.definition.card_name, card.definition.faction)
+	return CombatLogController.fmt_card_reference(str(card.definition.id), CombatLogController.fmt_creature(card.definition.card_name, card.definition.faction))
 
 ## The target type of the special this seat is currently aiming, or SINGLE_ENEMY when it is not
 ## aiming one (a value side_click_fires_special() answers false for, so callers need no second guard).

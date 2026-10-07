@@ -120,7 +120,7 @@ func _basics() -> void:
 	defended.current_shield = 0
 	defended.switch_stance(Constants.Stance.ATTACK)
 	defended.switch_stance(Constants.Stance.DEFENSE)
-	check("t1_stance flips do not refill empty shield", defended.current_shield == 0)
+	check("t1_stance without a SHD modifier leaves empty shield unchanged", defended.current_shield == 0)
 	cycle(mm)
 	check("t1_stance Standard DEF upkeep restores half shield", defended.current_shield == 2)
 	mm.board_state.player_hand.append(authored(&"il_imperial_armor", true))

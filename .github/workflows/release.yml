@@ -68,6 +68,17 @@ jobs:
           tools/build_no3d_templates.sh 2>&1 | tee build/template-logs/native.log
           tools/build_web_template.sh 2>&1 | tee build/template-logs/web.log
 
+      - name: Build Iconic Elements native engines
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add x86_64-pc-windows-gnu
+          rustup target add aarch64-linux-android
+          python3 mods/iconic_elements/native/build_native.py
+          python3 mods/iconic_elements/native/build_native.py --target x86_64-pc-windows-gnu
+          ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" \
+            python3 mods/iconic_elements/native/build_native.py --target aarch64-linux-android
+
       - name: Prepare a clean TCG source snapshot
         run: python3 tools/prepare_tcg_release_source.py --output "$RUNNER_TEMP/tcg-source"
 

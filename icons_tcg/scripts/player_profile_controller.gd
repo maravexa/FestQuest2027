@@ -1,10 +1,10 @@
 ## PlayerProfileController — the Player Profile screen, opened from the ProfileBar's profile
 ## row (username + picture). It is a wrap-around carousel (like the Campaign menu, but it
 ## scrolls endlessly with Q/E) carrying the same ProfileBar top bar and a Campaign-style Back
-## button shared across all five tabs:
+## button shared across all six tabs:
 ##
-##   Profile      — the current profile picture at full resolution on the left, a grid of the
-##                  player's unlocked cards to pick a new picture from on the right.
+##   Profile      — a fast banner + player-board landing page whose regions open the picture,
+##                  banner text, banner and board editors on demand.
 ##   Stats        — the player's saved progress (doubloons, unlocked cards, Campaign wins).
 ##   Achievements — a scrolling list of achievement entries (icon + title + how to unlock it).
 ##   Gallery      — the concept-art gallery (ConceptArtGallery): a thumbnail grid over
@@ -133,17 +133,17 @@ var _framing_pic_id: StringName = &""
 ## Guards the controls from echoing a programmatic re-seed back into ProfileMgr as a player edit.
 var _syncing_framing: bool = false
 
-## The grid of selectable banner buttons on the Profile tab (a FlowContainer so the fixed-ratio
-## banner buttons wrap onto further rows). Rebuilt on banner_changed so the selected banner's
-## highlight tracks the active choice and newly unlocked banners appear.
-var _banner_row: FlowContainer = null
+## The unlocked and locked banner grids in the banner popup. Both stay three columns wide; their
+## tiles derive their height from the width the popup gives each column so the authored banner
+## ratio survives every supported window size.
+var _banner_row: VBoxContainer = null
+var _banner_grids: Array[GridContainer] = []
 
 ## Board sub-page widgets. The toggle button controls the custom-color override; the two square
 ## ColorPickerButtons pick the player's Primary (fill) and Alt (accent)
-## board colors; the hex labels mirror the current pick; the preview is a REAL GameBoardController
-## rendered in a SubViewport (see _build_match_preview); the status label says whether the override
-## is live. _syncing_colors guards the controls from echoing ProfileMgr.board_colors_changed back
-## into ProfileMgr while we sync them.
+## board colors; the hex labels mirror the current pick; and the popup temporarily reuses the exact
+## player-side preview from the landing page. _syncing_colors guards the controls from echoing
+## ProfileMgr.board_colors_changed back into ProfileMgr while we sync them.
 var _color_enable_check: Button = null
 var _primary_picker: ColorPickerButton = null
 var _alt_picker: ColorPickerButton = null
@@ -164,49 +164,53 @@ var _banner_border_color_field: ProfileColorField = null
 var _banner_border_thickness: SpinBox = null
 var _syncing_banner_text: bool = false
 
-## The mini-match preview: the real match board component fed a synthetic display-only board
-## state (the board_test.gd recipe — no TCGMatchManager engine runs). It renders inside a
-## SubViewport at PREVIEW_RES and is shown downscaled through a TextureRect, because the board's
-## slot-size floor (CardSlot.MIN_SLOT_PX × the 9-column back row) makes it uncollapsible below
-## ~470 px — the theme editor's proven preview pattern.
-var _preview_board: GameBoardController = null
-var _preview_state: TCGBoardState = null
-var _preview_viewport: SubViewport = null
-
-## Design resolution the preview board renders at before being scaled to fit its pane.
-const PREVIEW_RES: Vector2i = Vector2i(1280, 720)
-
-## Guilds the preview board's two sides play: the player side wears these colors only while the
-## custom override is OFF (deck-derived), which is exactly what the status label explains.
-var _preview_player_guild: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
-const PREVIEW_OPP_GUILD := Constants.GuildFaction.SHADOW_LEGION
+var _board_background_buttons: Dictionary = {}
 
 ## Esc-to-back confirmation, driven manually from _unhandled_input (see its attach call).
 
-## The Profile tab's side sub-tabs (Picture / Board / Banner Text / Banners). The Profile page is split
-## into these stacked sub-pages; only the active one shows.
 ## The picture page's two views, left tab to right tab.
 const PICTURE_TABS: Array[String] = ["Preview", "Crop"]
 
-## Width of the Profile page's left sub-tab panel.
-const SUBTAB_PANEL_WIDTH: int = 190
-const PROFILE_SUBTABS: Array[String] = ["Picture", "Board", "Banner Text", "Banners"]
+## The Profile landing page is intentionally only a shell: one banner, one asynchronously-loaded
+## avatar and a lightweight player-side board diagram. Every catalogue/editor lives in this modal
+## and is constructed only after the player asks for it, keeping first open independent of the
+## number of unlocked pictures.
+var _profile_popup: PanelContainer = null
+var _landing_page: Control = null
+var _landing_banner_frame: AspectRatioContainer = null
+var _landing_banner_panel: PanelContainer = null
+var _landing_picture_button: Button = null
+var _landing_picture: TextureRect = null
+var _landing_name_button: Button = null
+var _landing_name_label: Label = null
+var _landing_banner_button: Button = null
+var _landing_board_frame: AspectRatioContainer = null
+var _landing_board_button: Button = null
+var _landing_board_background: BoardBackground = null
+var _landing_board_image: TextureRect = null
+var _landing_board_surfaces: Array[PanelContainer] = []
+var _landing_front_surfaces: Array[PanelContainer] = []
+var _landing_back_surfaces: Array[PanelContainer] = []
+var _landing_identity: IdentitySquare = null
+var _landing_deck: DeckSquare = null
+var _landing_graveyard: GraveyardSquare = null
+## True while the board editor temporarily owns the landing page's exact player-side preview.
+## Reusing the node keeps the launcher and editor previews structurally identical.
+var _board_preview_in_popup: bool = false
 
-## Index of the active Profile sub-tab.
-var _profile_subtab: int = 0
+## Nine equal positions across two equal rows, matching one side of GameBoardController exactly.
+const PLAYER_SIDE_BOARD_RATIO: float = 9.0 / 2.0
+const LANDING_SECTION_GAP: float = 20.0
 
-## The four stacked Profile sub-pages, parallel to PROFILE_SUBTABS.
-var _profile_subpages: Array[Control] = []
-var _profile_subpage_built: Array[bool] = []
-var _profile_subpage_host: Control = null
-
-## The clickable Profile sub-tab headers, parallel to PROFILE_SUBTABS, recoloured to mark the active.
-var _profile_subtab_buttons: Array[Button] = []
-
-## The Profile sub-tab button row. It lives on the shared bottom bar (beside the Back button),
-## anchored to the left, and is shown only while the Profile tab is active — mirroring how the
-## achievement-progress readout shows only on the Achievements tab.
-var _profile_subtab_bar: Control = null
+## Picture-popup filters. The virtual grid still owns only the visible textures; these filters
+## operate on cheap dictionaries and replace its item list without loading art.
+var _all_picture_items: Array[Dictionary] = []
+var _picture_filter_search: LineEdit = null
+var _picture_filter_season: OptionButton = null
+var _picture_filter_faction: OptionButton = null
+var _picture_filter_element: OptionButton = null
+var _picture_filter_type: OptionButton = null
+var _picture_filter_count: Label = null
 
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
@@ -222,6 +226,7 @@ func _ready() -> void:
 	_profile().banner_changed.connect(_on_banner_changed)
 	# Keep the Board controls + preview in sync if the colors change elsewhere (e.g. a profile reload).
 	_profile().board_colors_changed.connect(_on_board_colors_changed)
+	_profile().board_background_changed.connect(_on_board_background_changed)
 	_profile().banner_text_style_changed.connect(_on_banner_text_style_changed)
 	_decks().active_deck_changed.connect(_on_active_deck_changed)
 
@@ -229,7 +234,12 @@ func _ready() -> void:
 ## Esc backs out of the profile exactly like its Back button, consuming the event so it does not
 ## bubble up to the CyberGIRL and step back a level underneath this overlay.
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("cybergirl_tab_left"):
+	if event.is_action_pressed("ui_cancel") and is_instance_valid(_profile_popup):
+		get_viewport().set_input_as_handled()
+		_close_profile_popup()
+	elif is_instance_valid(_profile_popup):
+		return
+	elif event.is_action_pressed("cybergirl_tab_left"):
 		_change_tab(_wrap(_active_tab - 1), -1.0)
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("cybergirl_tab_right"):
@@ -266,7 +276,7 @@ func _build_ui() -> void:
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 48)
 	margin.add_theme_constant_override("margin_right", 48)
-	margin.add_theme_constant_override("margin_top", 150)
+	margin.add_theme_constant_override("margin_top", int(ProfileBar.BAR_BOTTOM + 16))
 	margin.add_theme_constant_override("margin_bottom", 40)
 	add_child(margin)
 
@@ -287,7 +297,7 @@ func _build_ui() -> void:
 
 	for i: int in TABS.size():
 		# Only the visible page is constructed during open. Gallery/Jukebox/Board previews and stats
-		# are data-backed; build each on first visit so the profile shell and Picture tab appear now.
+		# are data-backed; build each on first visit so the lightweight profile landing appears now.
 		var page: Control = _build_page(i) if i == _active_tab else Control.new()
 		page.visible = (i == _active_tab)
 		_tab_area.add_child(page)
@@ -296,8 +306,8 @@ func _build_ui() -> void:
 
 	# There is no bottom bar any more. It used to carry Back plus two tab-specific clusters, and
 	# cost ~110 px of canvas height on the four tabs where Back was its only content. Back is the
-	# top bar's red ✕, and the Profile sub-tabs became that page's own left panel (see
-	# _build_profile_page). The achievement-progress readout briefly rode in the top bar's right
+	# top bar's red ✕, and profile customization moved behind the landing page's direct controls.
+	# The achievement-progress readout briefly rode in the top bar's right
 	# slot on the way through; it now lives where it belongs — right-anchored on the Achievements
 	# tab's own filter row, inside ProfileAchievementsPanel.
 
@@ -310,8 +320,6 @@ func _build_ui() -> void:
 	bar.escape_enabled = false
 	add_child(bar)
 
-	# Sync the Profile sub-tab selection now that its buttons exist, then colour the top tab bar.
-	_select_profile_subtab(_profile_subtab)
 	_refresh_tab_buttons()
 
 ## Builds the tab header: a centred row of the tab labels framed by "◄ Q" / "E ►"
@@ -321,6 +329,13 @@ func _build_header() -> Control:
 	line.add_theme_constant_override("separation", 0)
 	line.add_child(_make_hint("◄ Q", HORIZONTAL_ALIGNMENT_LEFT))
 
+	# The six labels are wider than a phone. Keep their intrinsic tap widths and let only this
+	# strip scroll; otherwise their combined minimum width widens every page beneath the header.
+	var tab_scroll: ScrollContainer = ScrollContainer.new()
+	tab_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	tab_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	tab_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(tab_scroll)
 	var group: HBoxContainer = HBoxContainer.new()
 	group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	group.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -329,7 +344,7 @@ func _build_header() -> Control:
 		var btn: Button = _make_tab_button(i)
 		_tab_buttons.append(btn)
 		group.add_child(btn)
-	line.add_child(group)
+	tab_scroll.add_child(group)
 
 	line.add_child(_make_hint("E ►", HORIZONTAL_ALIGNMENT_RIGHT))
 	return line
@@ -452,103 +467,453 @@ func _ensure_tab_page(index: int) -> void:
 	placeholder.queue_free()
 
 # ---------------------------------------------------------------------------
-# Profile tab — full-res picture (left) + picture picker grid (right)
+# Profile tab — fast landing page + on-demand editors
 # ---------------------------------------------------------------------------
 
-## The Profile tab is split into Picture, Board, Banner Text and Banners sub-tabs, each a stacked
-## sub-page in a shared content area, paged by the sub-tab buttons that live on the shared bottom
-## bar (built in _build_ui, not here).
+## The landing page never enumerates cards, checks achievement art, or constructs a match board.
+## Its three banner hit regions and board preview open those heavier editors on demand.
 func _build_profile_page() -> Control:
-	var page: Control = Control.new()
+	_landing_page = Control.new()
+	_landing_page.clip_contents = true
+	_landing_page.resized.connect(_layout_profile_landing)
+	_landing_page.add_child(_build_profile_landing_banner())
+	_landing_page.add_child(_build_profile_landing_board())
+	_refresh_landing_banner()
+	_refresh_landing_board()
+	_layout_profile_landing.call_deferred()
+	return _landing_page
 
-	# Left panel + content, rather than the content stacked over a row of sub-tabs. The sub-tabs
-	# used to live on the screen's shared bottom bar; moving them into a narrow column of their own
-	# gives the page back that horizontal strip of height, which is the scarce axis on a phone.
+func _build_profile_landing_banner() -> Control:
+	_landing_banner_frame = AspectRatioContainer.new()
+	_landing_banner_frame.ratio = BANNER_RATIO
+	_landing_banner_frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
+
+	_landing_banner_panel = PanelContainer.new()
+	_landing_banner_frame.add_child(_landing_banner_panel)
 	var row: HBoxContainer = HBoxContainer.new()
-	row.set_anchors_preset(Control.PRESET_FULL_RECT)
-	row.add_theme_constant_override("separation", 18)
-	page.add_child(row)
+	row.add_theme_constant_override("separation", 12)
+	_landing_banner_panel.add_child(row)
 
-	_profile_subtab_bar = _build_profile_subtab_bar()
-	row.add_child(_profile_subtab_bar)
-	# The sub-tab column folds to a slim slice (see CollapsiblePanel); the active sub-page stays
-	# up, and the › slice brings the tabs back.
-	CollapsiblePanel.wrap(_profile_subtab_bar, true)
+	_landing_picture_button = Button.new()
+	_landing_picture_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_landing_picture_button.size_flags_stretch_ratio = 1.0
+	_landing_picture_button.tooltip_text = "Choose profile picture"
+	_landing_picture_button.pressed.connect(func() -> void:
+		_open_profile_popup("PROFILE PICTURE", _build_picture_subpage()))
+	row.add_child(_landing_picture_button)
+	_landing_picture = TextureRect.new()
+	_landing_picture.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_landing_picture.offset_left = 8
+	_landing_picture.offset_top = 8
+	_landing_picture.offset_right = -8
+	_landing_picture.offset_bottom = -8
+	_landing_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_landing_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_landing_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_landing_picture_button.add_child(_landing_picture)
 
-	# Content area holds all three sub-pages stacked; only the active one is visible.
-	_profile_subpage_host = Control.new()
-	_profile_subpage_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_profile_subpage_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	row.add_child(_profile_subpage_host)
+	_landing_name_button = Button.new()
+	_landing_name_button.flat = true
+	_landing_name_button.clip_text = true
+	_landing_name_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_landing_name_button.size_flags_stretch_ratio = 2.8
+	_landing_name_button.tooltip_text = "Customize banner text"
+	_landing_name_button.pressed.connect(func() -> void:
+		_open_profile_popup("BANNER TEXT", _build_banner_text_subpage()))
+	_landing_name_button.mouse_entered.connect(func() -> void:
+		if is_instance_valid(_landing_name_label):
+			_landing_name_label.add_theme_color_override("font_color", HIGHLIGHT_GOLD))
+	_landing_name_button.mouse_exited.connect(func() -> void:
+		if is_instance_valid(_landing_name_label):
+			_landing_name_label.add_theme_color_override("font_color",
+				_profile().get_banner_text_style()["font_color"]))
+	row.add_child(_landing_name_button)
+	_landing_name_label = Label.new()
+	_landing_name_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_landing_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_landing_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_landing_name_label.clip_text = true
+	_landing_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_landing_name_button.add_child(_landing_name_label)
 
-	_profile_subpages.clear()
-	_profile_subpage_built.clear()
-	for i: int in PROFILE_SUBTABS.size():
-		var sub: Control = _build_profile_subpage(i) if i == _profile_subtab else Control.new()
-		_profile_subpages.append(sub)
-		_profile_subpage_built.append(i == _profile_subtab)
-		sub.set_anchors_preset(Control.PRESET_FULL_RECT)
-		_profile_subpage_host.add_child(sub)
+	_landing_banner_button = Button.new()
+	_landing_banner_button.text = ""
+	_landing_banner_button.flat = true
+	_landing_banner_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_landing_banner_button.size_flags_stretch_ratio = 1.2
+	_landing_banner_button.tooltip_text = "Choose profile banner"
+	_landing_banner_button.pressed.connect(func() -> void:
+		_open_profile_popup("PROFILE BANNER", _build_banner_section()))
+	_landing_banner_button.mouse_entered.connect(func() -> void:
+		_set_landing_banner_highlight(true))
+	_landing_banner_button.mouse_exited.connect(func() -> void:
+		_set_landing_banner_highlight(false))
+	row.add_child(_landing_banner_button)
+	_landing_banner_frame.resized.connect(_refresh_landing_name_size)
+	return _landing_banner_frame
 
-	return page
+## A cheap but structurally faithful player-side board. It has the production two-row geometry:
+## nine front slots above [Timer, GY, Icon, Icon, Player, Icon, Icon, Deck, Flash]. The identity,
+## deck and graveyard are the real lightweight controls; only match state and card slots are omitted.
+func _build_profile_landing_board() -> Control:
+	_landing_board_surfaces.clear()
+	_landing_front_surfaces.clear()
+	_landing_back_surfaces.clear()
+	_landing_board_frame = AspectRatioContainer.new()
+	_landing_board_frame.ratio = PLAYER_SIDE_BOARD_RATIO
+	_landing_board_frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	_landing_board_frame.resized.connect(_sync_popup_board_preview_height)
 
-## Builds the Profile sub-tab buttons as the Profile page's LEFT
-## PANEL — a narrow stacked column beside the sub-page content, with the active sub-tab lit gold.
-## They are styled like menu buttons (dark-grey fill, grey border, light-grey text).
-func _build_profile_subtab_bar() -> Control:
-	var bar: VBoxContainer = VBoxContainer.new()
-	bar.add_theme_constant_override("separation", 12)
-	bar.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_profile_subtab_buttons.clear()
-	for i: int in PROFILE_SUBTABS.size():
-		var btn: Button = Button.new()
-		btn.text = PROFILE_SUBTABS[i]
-		MenuStyle.style_menu_button(btn, 22, SUBTAB_PANEL_WIDTH, 50)
-		# Fill the panel's width so the three read as one column rather than three centred chips.
-		btn.size_flags_horizontal = Control.SIZE_FILL
-		btn.clip_text = true
-		btn.add_theme_constant_override("outline_size", 3)
-		btn.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-		var idx: int = i
-		btn.pressed.connect(func() -> void: _select_profile_subtab(idx))
-		_profile_subtab_buttons.append(btn)
-		bar.add_child(btn)
-	return bar
+	_landing_board_button = Button.new()
+	_landing_board_button.text = ""
+	_landing_board_button.tooltip_text = "Customize board colors"
+	_landing_board_button.pressed.connect(func() -> void:
+		_open_profile_popup("BOARD COLORS", _build_deck_color_subpage()))
+	_landing_board_frame.add_child(_landing_board_button)
+	_landing_board_button.clip_contents = true
 
-## Shows the sub-page at `index` (hiding the rest) and recolours the sub-tab buttons so the active
-## one reads gold and the rest light grey, matching the top tab bar.
-func _select_profile_subtab(index: int) -> void:
-	_ensure_profile_subpage(index)
-	_profile_subtab = index
-	for i: int in _profile_subpages.size():
-		_profile_subpages[i].visible = (i == index)
-	for i: int in _profile_subtab_buttons.size():
-		var active: bool = (i == index)
-		var color: Color = HIGHLIGHT_GOLD if active else Color(0.78, 0.78, 0.82)
-		_profile_subtab_buttons[i].add_theme_color_override("font_color", color)
-		_profile_subtab_buttons[i].add_theme_color_override("font_hover_color",
-			HIGHLIGHT_GOLD if active else Color(0.92, 0.92, 0.96))
-		_profile_subtab_buttons[i].add_theme_color_override("font_pressed_color", color)
+	_landing_board_background = BoardBackground.new()
+	_landing_board_background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_landing_board_background.apply_cyber_theme()
+	# BoardBackground normally sits behind a full match root. Here it is content inside a Button, so
+	# lift it above the button's opaque rest style while keeping it below the image and board cells.
+	_landing_board_background.ready.connect(
+		func() -> void: _landing_board_background.z_index = 0, CONNECT_ONE_SHOT)
+	_landing_board_button.add_child(_landing_board_background)
 
-func _build_profile_subpage(index: int) -> Control:
-	match index:
-		1: return _build_deck_color_subpage()
-		2: return _build_banner_text_subpage()
-		3: return _build_banner_section()
-		_: return _build_picture_subpage()
+	_landing_board_image = TextureRect.new()
+	_landing_board_image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_landing_board_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_landing_board_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_landing_board_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_landing_board_button.add_child(_landing_board_image)
 
-func _ensure_profile_subpage(index: int) -> void:
-	if index < 0 or index >= _profile_subpage_built.size() or _profile_subpage_built[index]:
+	var column: VBoxContainer = VBoxContainer.new()
+	column.set_anchors_preset(Control.PRESET_FULL_RECT)
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_theme_constant_override("separation", 2)
+	_landing_board_button.add_child(column)
+
+	var front: HBoxContainer = _landing_board_row()
+	column.add_child(front)
+	for _slot_index: int in Constants.FRONT_ROW_SIZE:
+		var slot: PanelContainer = _landing_board_surface(&"front")
+		_landing_front_surfaces.append(slot)
+		front.add_child(slot)
+
+	var back: HBoxContainer = _landing_board_row()
+	column.add_child(back)
+	back.add_child(_landing_board_surface(&"timer"))
+	_landing_graveyard = GraveyardSquare.new()
+	_landing_graveyard.setup(true)
+	_landing_board_expand_square(_landing_graveyard)
+	_landing_graveyard.ready.connect(func() -> void:
+		_landing_graveyard.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var empty: Array[TCGCardInstance] = []
+		_landing_graveyard.update_display(empty)
+		_refresh_landing_board())
+	back.add_child(_landing_board_component_cell(_landing_graveyard))
+	for i: int in Constants.BACK_ROW_SIZE:
+		var slot: PanelContainer = _landing_board_surface(&"back")
+		_landing_back_surfaces.append(slot)
+		back.add_child(slot)
+		if i == (Constants.BACK_ROW_SIZE >> 1) - 1:
+			_landing_identity = IdentitySquare.new()
+			_landing_board_expand_square(_landing_identity)
+			_landing_identity.ready.connect(func() -> void:
+				_landing_identity.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				_refresh_landing_board())
+			back.add_child(_landing_board_component_cell(_landing_identity))
+	_landing_deck = DeckSquare.new()
+	_landing_deck.setup(true)
+	_landing_board_expand_square(_landing_deck)
+	_landing_deck.ready.connect(func() -> void:
+		_landing_deck.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_refresh_landing_board())
+	back.add_child(_landing_board_component_cell(_landing_deck))
+	back.add_child(_landing_board_surface(&"flash"))
+	return _landing_board_frame
+
+func _landing_board_row() -> HBoxContainer:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.size_flags_stretch_ratio = 1.0
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 2)
+	return row
+
+func _landing_board_surface(kind: StringName) -> PanelContainer:
+	var surface: PanelContainer = PanelContainer.new()
+	surface.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	surface.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	surface.size_flags_stretch_ratio = 1.0
+	surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	surface.set_meta(&"preview_kind", kind)
+	_landing_board_surfaces.append(surface)
+	return surface
+
+func _landing_board_expand_square(control: Control) -> void:
+	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	control.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	control.size_flags_stretch_ratio = 1.0
+
+## Production support controls carry readable-text minimums. A zero-minimum wrapper owns the preview
+## cell geometry so those internals scale/clip inside one square instead of widening the whole row.
+func _landing_board_component_cell(component: Control) -> Control:
+	var cell: Control = Control.new()
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cell.size_flags_stretch_ratio = 1.0
+	cell.clip_contents = true
+	cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cell.add_child(component)
+	component.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return cell
+
+## Both previews keep their authored ratios. When their full-width heights do not fit, they scale
+## down together and center horizontally; they never stretch, overlap or escape the landing page.
+func _layout_profile_landing() -> void:
+	if not is_instance_valid(_landing_page) or not is_instance_valid(_landing_banner_frame) \
+			or not is_instance_valid(_landing_board_frame):
 		return
-	var placeholder: Control = _profile_subpages[index]
-	var subpage: Control = _build_profile_subpage(index)
-	subpage.set_anchors_preset(Control.PRESET_FULL_RECT)
-	subpage.visible = false
-	_profile_subpage_host.add_child(subpage)
-	_profile_subpage_host.move_child(subpage, placeholder.get_index())
-	_profile_subpages[index] = subpage
-	_profile_subpage_built[index] = true
-	placeholder.queue_free()
+	var available: Vector2 = _landing_page.size
+	var reciprocal_height: float = 1.0 / BANNER_RATIO + 1.0 / PLAYER_SIDE_BOARD_RATIO
+	var height_limited_width: float = maxf(0.0, available.y - LANDING_SECTION_GAP) / reciprocal_height
+	var fitted_width: float = minf(available.x, height_limited_width)
+	var banner_height: float = fitted_width / BANNER_RATIO
+	var board_height: float = fitted_width / PLAYER_SIDE_BOARD_RATIO
+	var x: float = (available.x - fitted_width) * 0.5
+	_landing_banner_frame.position = Vector2(x, 0.0)
+	_landing_banner_frame.size = Vector2(fitted_width, banner_height)
+	if _board_preview_in_popup:
+		return
+	_landing_board_frame.position = Vector2(x, banner_height + LANDING_SECTION_GAP)
+	_landing_board_frame.size = Vector2(fitted_width, board_height)
+
+func _refresh_landing_banner() -> void:
+	if not is_instance_valid(_landing_banner_panel):
+		return
+	var banner_id: StringName = _profile().get_banner()
+	var fill: Color = Color("#CD7F32")
+	for banner: Dictionary in _profile().get_banners():
+		if banner["id"] == banner_id:
+			fill = banner["color"]
+			break
+	_landing_banner_panel.add_theme_stylebox_override("panel",
+		MenuStyle.banner_stylebox(fill.darkened(0.7), _profile().get_banner_border(banner_id)))
+	_landing_name_label.text = _profile().get_username()
+	ProfileBannerTextFormatter.apply_to(_landing_name_label, _profile().get_banner_text_style())
+	_refresh_landing_name_size()
+	var rest: StyleBoxFlat = _landing_picture_style(_profile().get_banner_border(banner_id))
+	_landing_picture_button.add_theme_stylebox_override("normal", rest)
+	_landing_picture_button.add_theme_stylebox_override("focus", rest)
+	_landing_picture_button.add_theme_stylebox_override("pressed", _landing_picture_style(HIGHLIGHT_GOLD))
+	_landing_picture_button.add_theme_stylebox_override("hover", _landing_picture_style(HIGHLIGHT_GOLD))
+	_refresh_landing_picture()
+
+func _refresh_landing_name_size() -> void:
+	if not is_instance_valid(_landing_name_label) or not is_instance_valid(_landing_banner_frame):
+		return
+	# Roughly one third of the authored banner height, bounded for both phone and desktop layouts.
+	_landing_name_label.add_theme_font_size_override("font_size",
+		clampi(roundi(_landing_banner_frame.size.y * 0.32), 24, 104))
+
+func _set_landing_banner_highlight(highlighted: bool) -> void:
+	if not is_instance_valid(_landing_banner_panel):
+		return
+	var banner_id: StringName = _profile().get_banner()
+	var fill := Color("#CD7F32")
+	for banner: Dictionary in _profile().get_banners():
+		if banner["id"] == banner_id:
+			fill = banner["color"]
+			break
+	var border: Color = HIGHLIGHT_GOLD if highlighted else _profile().get_banner_border(banner_id)
+	var base: Color = fill.darkened(0.58 if highlighted else 0.7)
+	_landing_banner_panel.add_theme_stylebox_override("panel", MenuStyle.banner_stylebox(base, border))
+
+func _landing_picture_style(border: Color) -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.03, 0.03, 0.05, 0.9)
+	style.border_color = border
+	style.set_border_width_all(4)
+	style.set_corner_radius_all(8)
+	return style
+
+func _refresh_landing_picture() -> void:
+	if not is_instance_valid(_landing_picture):
+		return
+	var pic_id: StringName = _profile().get_profile_picture()
+	if pic_id == &"":
+		_landing_picture.texture = null
+		if is_instance_valid(_landing_identity) and _landing_identity.is_node_ready():
+			_landing_identity.set_profile_texture(null)
+		return
+	_profile().get_picture_source_texture_async(pic_id, func(source: Texture2D) -> void:
+		if is_instance_valid(_landing_picture) and _profile().get_profile_picture() == pic_id:
+			var focus: ArtFocus = _profile().get_picture_focus(pic_id)
+			_landing_picture.texture = null if source == null else ArtFocus.make_atlas(source, focus)
+			if is_instance_valid(_landing_identity) and _landing_identity.is_node_ready():
+				_landing_identity.set_profile_texture(source, focus))
+
+func _refresh_landing_board() -> void:
+	if not is_instance_valid(_landing_board_button):
+		return
+	var enabled: bool = _profile().use_custom_board_colors()
+	var guild: Constants.GuildFaction = _active_deck_guild()
+	var primary: Color = _profile().get_board_primary_color() if enabled \
+		else Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
+	var alt: Color = _profile().get_board_alt_color() if enabled \
+		else Constants.GUILD_ALT_COLORS.get(guild, primary)
+	var neutral := Color(0.02, 0.02, 0.06, 1.0)
+	_landing_board_button.add_theme_stylebox_override("normal", _landing_board_style(neutral, alt))
+	_landing_board_button.add_theme_stylebox_override("focus", _landing_board_style(neutral, alt))
+	_landing_board_button.add_theme_stylebox_override("hover", _landing_board_style(neutral.lightened(0.05), HIGHLIGHT_GOLD))
+	_landing_board_button.add_theme_stylebox_override("pressed", _landing_board_style(neutral.darkened(0.02), HIGHLIGHT_GOLD))
+	if is_instance_valid(_landing_board_image):
+		_refresh_landing_board_image()
+	for surface: PanelContainer in _landing_board_surfaces:
+		if not is_instance_valid(surface):
+			continue
+		var style: StyleBoxFlat = StyleBoxFlat.new()
+		var kind: StringName = surface.get_meta(&"preview_kind", &"")
+		if kind == &"timer" or kind == &"flash":
+			style.bg_color = Color.TRANSPARENT
+			style.border_color = Color.TRANSPARENT
+		else:
+			style.bg_color = Color(0.133, 0.133, 0.133, 0.35)
+			style.border_color = Color(primary.r, primary.g, primary.b, 0.3)
+			style.set_border_width_all(2)
+			style.set_corner_radius_all(2)
+		surface.add_theme_stylebox_override("panel", style)
+	if is_instance_valid(_landing_graveyard) and _landing_graveyard.is_node_ready():
+		_landing_graveyard.add_theme_stylebox_override("panel", _landing_support_style(alt))
+	if is_instance_valid(_landing_deck) and _landing_deck.is_node_ready():
+		_landing_deck.set_guild_border(Color(alt.r, alt.g, alt.b, 0.6), 2)
+		var deck: DeckDefinition = _decks().get_active_deck()
+		_landing_deck.update_count(deck.card_ids.size() if deck != null else 0)
+	if is_instance_valid(_landing_identity) and _landing_identity.is_node_ready():
+		_landing_identity.setup(guild, Constants.PLAYER_MAX_HP, true)
+		_landing_identity.set_bottom_label(_profile().get_username())
+		_landing_identity.set_outer_border(alt, 3)
+		if enabled:
+			_landing_identity.apply_color_override(primary, alt)
+		_refresh_landing_picture()
+
+## The selected half-board image is the only landing-page asset larger than the avatar. Keep it off
+## the first visible frame: the neutral procedural surface appears immediately while this resolves.
+func _refresh_landing_board_image() -> void:
+	if not is_instance_valid(_landing_board_image):
+		return
+	var selected: StringName = _profile().get_board_background()
+	var path: String = _profile().get_board_background_texture_path(selected)
+	_landing_board_image.texture = null
+	if path.is_empty():
+		return
+	var texture: Texture2D
+	if ResourceLoader.has_cached(path):
+		texture = load(path) as Texture2D
+	else:
+		texture = await ThreadedLoads.load_async(get_tree(), path, "Texture2D") as Texture2D
+	if is_instance_valid(_landing_board_image) and _profile().get_board_background() == selected:
+		_landing_board_image.texture = texture
+
+func _landing_support_style(accent: Color) -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color.TRANSPARENT
+	style.border_color = Color(accent.r, accent.g, accent.b, 0.6)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(2)
+	return style
+
+func _landing_board_style(fill: Color, border: Color) -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = border
+	style.set_border_width_all(4)
+	style.set_corner_radius_all(10)
+	return style
+
+## Full-screen modal host shared by all four customization editors. Its body is supplied already
+## constructed so no editor work happens until the click that calls this method.
+func _open_profile_popup(title: String, content: Control) -> void:
+	if is_instance_valid(_profile_popup):
+		return
+	_profile_popup = PanelContainer.new()
+	_profile_popup.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_profile_popup.z_index = 300
+	_profile_popup.mouse_filter = Control.MOUSE_FILTER_STOP
+	_profile_popup.add_theme_stylebox_override("panel", _picture_frame_style())
+	add_child(_profile_popup)
+	var margin: MarginContainer = MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 32)
+	margin.add_theme_constant_override("margin_right", 32)
+	margin.add_theme_constant_override("margin_top", 24)
+	margin.add_theme_constant_override("margin_bottom", 24)
+	_profile_popup.add_child(margin)
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", 16)
+	margin.add_child(column)
+	var header: HBoxContainer = HBoxContainer.new()
+	column.add_child(header)
+	var heading: Label = Label.new()
+	heading.text = title
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITextStandard.attach(heading, UITextStandard.Role.DISPLAY,
+		{"base_size": 34, "color": HIGHLIGHT_GOLD})
+	header.add_child(heading)
+	var close: Button = Button.new()
+	close.text = "CLOSE"
+	MenuStyle.style_menu_button(close, 20, 140, 52)
+	close.pressed.connect(_close_profile_popup)
+	header.add_child(close)
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(content)
+
+func _close_profile_popup() -> void:
+	if not is_instance_valid(_profile_popup):
+		return
+	_restore_landing_board_preview()
+	_profile_popup.queue_free()
+	_profile_popup = null
+	_picker_scroll = null
+	_card_picker_grid = null
+	_achievement_picker_grid = null
+	_profile_pic_preview = null
+	_primary_picker = null
+	_alt_picker = null
+	_primary_color_field = null
+	_alt_color_field = null
+	_color_enable_check = null
+	_color_status_label = null
+	_board_background_buttons.clear()
+	_banner_row = null
+	_banner_grids.clear()
+	_banner_text_preview = null
+	_banner_text_preview_panel = null
+	_banner_font_select = null
+	_banner_weight_select = null
+	_banner_font_color_field = null
+	_banner_border_toggle = null
+	_banner_border_color_field = null
+	_banner_border_thickness = null
+	_framing_panel = null
+	_picture_preview_frame = null
+	_framing_source_frame = null
+	_framing_source_rect = null
+	_framing_overlay = null
+	_framing_zoom_slider = null
+	_framing_zoom_value = null
+	_framing_reset_button = null
+	_framing_pic_id = &""
+	_picture_filter_search = null
+	_picture_filter_season = null
+	_picture_filter_faction = null
+	_picture_filter_element = null
+	_picture_filter_type = null
+	_picture_filter_count = null
+	_all_picture_items.clear()
 
 ## Shows one of the picture page's two views and lights its tab. Selecting Crop while no croppable
 ## source exists is refused — the tab is disabled in that state, but the guard keeps the fallback
@@ -582,14 +947,21 @@ func _set_crop_available(available: bool) -> void:
 	else:
 		_select_picture_tab(_picture_tab)
 
-## Board sub-page: the real match preview owns nearly the whole pane. Its compact bottom bar toggles
-## the override and edits two square swatches; while disabled those swatches show the equipped
-## deck's inherited faction palette rather than stale custom values.
+## Board sub-page: the landing page's exact player-side preview spans the pane. Its compact bottom
+## bar toggles the override and edits two square swatches; while disabled those swatches show the
+## equipped deck's inherited faction palette rather than stale custom values.
 func _build_deck_color_subpage() -> Control:
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var margin: MarginContainer = MarginContainer.new()
+	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	margin.add_theme_constant_override("margin_left", 8)
 	margin.add_theme_constant_override("margin_right", 8)
 	margin.add_theme_constant_override("margin_top", 4)
+	scroll.add_child(margin)
 
 	var column: VBoxContainer = VBoxContainer.new()
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -597,9 +969,18 @@ func _build_deck_color_subpage() -> Control:
 	column.add_theme_constant_override("separation", 10)
 	margin.add_child(column)
 
-	column.add_child(_build_match_preview())
+	# The editor borrows the exact bottom-half preview that launched it. In popup ownership the
+	# AspectRatioContainer lets its width control its height, filling the available horizontal span
+	# while retaining the production 9:2 player-side geometry.
+	_landing_board_frame.reparent(column)
+	_board_preview_in_popup = true
+	_landing_board_frame.stretch_mode = AspectRatioContainer.STRETCH_WIDTH_CONTROLS_HEIGHT
+	_landing_board_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_landing_board_frame.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_sync_popup_board_preview_height.call_deferred()
+	column.add_child(_build_board_background_picker())
 
-	var bottom: HBoxContainer = HBoxContainer.new()
+	var bottom: HFlowContainer = HFlowContainer.new()
 	bottom.add_theme_constant_override("separation", 18)
 	bottom.custom_minimum_size.y = 72
 	column.add_child(bottom)
@@ -622,17 +1003,65 @@ func _build_deck_color_subpage() -> Control:
 	bottom.add_child(_alt_color_field)
 	_alt_picker = _alt_color_field.picker
 
-	var spacer: Control = Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bottom.add_child(spacer)
-
 	_color_status_label = Label.new()
 	_color_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_color_status_label.add_theme_font_size_override("font_size", UITouch.font_px(16))
 	bottom.add_child(_color_status_label)
 
 	_refresh_color_controls()
-	return margin
+	return scroll
+
+func _restore_landing_board_preview() -> void:
+	if not _board_preview_in_popup or not is_instance_valid(_landing_board_frame) \
+			or not is_instance_valid(_landing_page):
+		return
+	_landing_board_frame.reparent(_landing_page)
+	_landing_board_frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	_landing_board_frame.size_flags_horizontal = Control.SIZE_FILL
+	_landing_board_frame.size_flags_vertical = Control.SIZE_FILL
+	_landing_board_frame.custom_minimum_size = Vector2.ZERO
+	_board_preview_in_popup = false
+	_layout_profile_landing.call_deferred()
+
+func _sync_popup_board_preview_height() -> void:
+	if not _board_preview_in_popup or not is_instance_valid(_landing_board_frame):
+		return
+	var target_height: float = _landing_board_frame.size.x / PLAYER_SIDE_BOARD_RATIO
+	if not is_equal_approx(_landing_board_frame.custom_minimum_size.y, target_height):
+		_landing_board_frame.custom_minimum_size.y = target_height
+
+func _build_board_background_picker() -> Control:
+	var row := HFlowContainer.new()
+	row.custom_minimum_size.y = 76
+	row.add_theme_constant_override("separation", 12)
+	_board_background_buttons.clear()
+	var selection_group := ButtonGroup.new()
+	for entry: Dictionary in _profile().get_board_backgrounds():
+		var id: StringName = entry["id"]
+		var unlocked: bool = _profile().is_board_background_unlocked(id)
+		var button := Button.new()
+		button.toggle_mode = true
+		button.button_group = selection_group
+		button.custom_minimum_size = Vector2(190, 68)
+		button.text = str(entry["label"])
+		button.tooltip_text = str(entry["label"]) if unlocked else "%s — unlock by reaching its season" % entry["label"]
+		button.disabled = not unlocked
+		button.expand_icon = true
+		button.icon = _profile().get_board_background_texture(id)
+		button.pressed.connect(func() -> void: _profile().set_board_background(id))
+		row.add_child(button)
+		_board_background_buttons[id] = button
+	_refresh_board_background_controls()
+	return row
+
+func _refresh_board_background_controls() -> void:
+	var selected: StringName = _profile().get_board_background()
+	for id: StringName in _board_background_buttons:
+		var button: Button = _board_background_buttons[id]
+		button.set_pressed_no_signal(id == selected)
+	# The shared landing/editor preview clears immediately for Theme Default and resolves authored
+	# images in place, so every background selection is visible without closing the popup.
+	_refresh_landing_board_image()
 
 ## Persists the override on/off toggle (ignored while syncing the controls programmatically).
 func _on_color_override_toggled(pressed: bool) -> void:
@@ -651,15 +1080,14 @@ func _on_color_picked() -> void:
 ## Re-syncs every Board control + the preview from the saved profile state. Reentrancy-guarded so the
 ## programmatic value writes here never echo back through the controls' own change signals.
 func _refresh_color_controls() -> void:
-	if _primary_picker == null:
+	if not is_instance_valid(_primary_picker):
 		return
 	_syncing_colors = true
 	var enabled: bool = _profile().use_custom_board_colors()
-	_preview_player_guild = _active_deck_guild()
 	var primary: Color = _profile().get_board_primary_color() if enabled \
-		else Constants.GUILD_FILL_COLORS.get(_preview_player_guild, Color.GRAY)
+		else Constants.GUILD_FILL_COLORS.get(_active_deck_guild(), Color.GRAY)
 	var alt: Color = _profile().get_board_alt_color() if enabled \
-		else Constants.GUILD_ALT_COLORS.get(_preview_player_guild, primary)
+		else Constants.GUILD_ALT_COLORS.get(_active_deck_guild(), primary)
 	_primary_color_field.set_color(primary)
 	_alt_color_field.set_color(alt)
 	_primary_color_field.set_editable(enabled)
@@ -672,15 +1100,19 @@ func _refresh_color_controls() -> void:
 	else:
 		_color_status_label.text = "Inherited from equipped deck"
 		_color_status_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.68))
-	_rebuild_color_preview(primary, alt)
+	_refresh_landing_board()
 	_syncing_colors = false
 
 func _on_board_colors_changed(_primary: Color, _alt: Color, _enabled: bool) -> void:
+	_refresh_landing_board()
 	_refresh_color_controls()
 
+func _on_board_background_changed(_background_id: StringName) -> void:
+	_refresh_landing_board()
+	_refresh_board_background_controls()
+
 func _on_active_deck_changed(_deck_name: StringName) -> void:
-	_preview_player_guild = _active_deck_guild()
-	_preview_state = _make_preview_board_state()
+	_refresh_landing_board()
 	_refresh_color_controls()
 
 func _active_deck_guild() -> Constants.GuildFaction:
@@ -699,134 +1131,6 @@ func _active_deck_guild() -> Constants.GuildFaction:
 			best = guild as Constants.GuildFaction
 			best_count = int(counts[guild])
 	return best
-
-## Builds the mini-match preview pane: the REAL GameBoardController fed a synthetic display-only
-## TCGBoardState, rendered inside a SubViewport at PREVIEW_RES and shown downscaled through a
-## TextureRect that keeps its aspect. Because it is the actual match component, every color it
-## paints — slots, support squares, identity square — is exactly what a live match shows, with no
-## hand-maintained style copies to drift.
-func _build_match_preview() -> Control:
-	_preview_viewport = SubViewport.new()
-	_preview_viewport.size = PREVIEW_RES
-	_preview_viewport.transparent_bg = false
-	# Re-renders only while the preview texture is actually on screen (this sub-tab visible).
-	_preview_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-	_preview_viewport.gui_disable_input = true
-
-	# Black is the profile screen's background; the live board elements render directly over it.
-	var board_bg: PanelContainer = PanelContainer.new()
-	board_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	var bg_style: StyleBoxFlat = StyleBoxFlat.new()
-	bg_style.bg_color = Color.BLACK
-	bg_style.set_content_margin_all(12)
-	board_bg.add_theme_stylebox_override("panel", bg_style)
-	_preview_viewport.add_child(board_bg)
-
-	_preview_board = GameBoardController.new()
-	board_bg.add_child(_preview_board)
-	_preview_player_guild = _active_deck_guild()
-	_preview_state = _make_preview_board_state()
-
-	var display: TextureRect = TextureRect.new()
-	display.texture = _preview_viewport.get_texture()
-	display.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	display.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	display.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	display.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	display.custom_minimum_size = Vector2(0, 280)
-	# The SubViewport just needs to live in the tree; parenting it under its display keeps the
-	# whole preview one subtree.
-	display.add_child(_preview_viewport)
-	return display
-
-## Builds the small display-only board state the preview shows (the board_test.gd recipe — no
-## engine). A few real minions per side plus a portal Icon each, some deck/hand/graveyard counts
-## so the support squares have numbers, and a bit of HP damage so the identity squares read live.
-func _make_preview_board_state() -> TCGBoardState:
-	var state: TCGBoardState = TCGBoardState.new()
-
-	var player_cards: Array[CardDefinition] = _preview_cards_for_guild(_preview_player_guild)
-	var opp_cards: Array[CardDefinition] = _preview_cards_for_guild(PREVIEW_OPP_GUILD)
-
-	var slot: int = 0
-	for def: CardDefinition in player_cards:
-		var c: TCGCardInstance = TCGCardInstance.create_from_definition(def, true)
-		c.creature_state = Constants.CreatureState.AWAKE
-		c.turns_until_active = 0
-		state.place_creature(c, Constants.BoardRow.FRONT, slot, true)
-		slot += 2
-	slot = 1
-	for def: CardDefinition in opp_cards:
-		var c: TCGCardInstance = TCGCardInstance.create_from_definition(def, false)
-		c.creature_state = Constants.CreatureState.AWAKE
-		c.turns_until_active = 0
-		state.place_creature(c, Constants.BoardRow.FRONT, slot, false)
-		slot += 2
-
-	var player_icon: CardDefinition = _preview_icon_for_guild(_preview_player_guild)
-	if player_icon != null:
-		var c: TCGCardInstance = TCGCardInstance.create_from_definition(player_icon, true)
-		c.creature_state = Constants.CreatureState.PORTAL
-		c.turns_until_active = 2
-		state.place_creature(c, Constants.BoardRow.BACK, 0, true)
-	var opp_icon: CardDefinition = _preview_icon_for_guild(PREVIEW_OPP_GUILD)
-	if opp_icon != null:
-		var c: TCGCardInstance = TCGCardInstance.create_from_definition(opp_icon, false)
-		c.creature_state = Constants.CreatureState.PORTAL
-		c.turns_until_active = 2
-		state.place_creature(c, Constants.BoardRow.BACK, 1, false)
-
-	# Deck / hand / graveyard counts so the support squares carry live numbers.
-	for def: CardDefinition in player_cards:
-		for _i: int in 4:
-			state.player_deck.append(TCGCardInstance.create_from_definition(def, true))
-		state.player_hand.append(TCGCardInstance.create_from_definition(def, true))
-	for def: CardDefinition in opp_cards:
-		for _i: int in 4:
-			state.opponent_deck.append(TCGCardInstance.create_from_definition(def, false))
-		state.opponent_hand.append(TCGCardInstance.create_from_definition(def, false))
-	if not player_cards.is_empty():
-		var dead: TCGCardInstance = TCGCardInstance.create_from_definition(player_cards[0], true)
-		dead.current_hp = 0
-		state.player_graveyard.append(dead)
-
-	# Some HP damage so the identity squares show mid-match bars rather than pristine ones.
-	state.player_hp = int(Constants.PLAYER_MAX_HP * 0.75)
-	state.opponent_hp = int(Constants.PLAYER_MAX_HP * 0.5)
-	return state
-
-## Up to three minions of `guild`, for the preview's front-row slots.
-func _preview_cards_for_guild(guild: Constants.GuildFaction) -> Array[CardDefinition]:
-	var out: Array[CardDefinition] = []
-	for def: CardDefinition in CardDatabase.get_all_cards():
-		if def.faction == guild and def.card_class == Constants.CardClass.MINION:
-			out.append(def)
-			if out.size() >= 3:
-				break
-	return out
-
-## The first Icon of `guild`, for the preview's back-row portal slot (null if none).
-func _preview_icon_for_guild(guild: Constants.GuildFaction) -> CardDefinition:
-	for def: CardDefinition in CardDatabase.get_all_cards():
-		if def.faction == guild and def.card_class == Constants.CardClass.ICON:
-			return def
-	return null
-
-## Re-runs the preview board's setup so it re-reads the just-saved custom colors from ProfileMgr —
-## the same read path a real match takes at battle start — and repaints every slot, support square
-## and identity square. The color arguments are unused: the board reads persisted state directly,
-## which is what makes the preview honest.
-func _rebuild_color_preview(_primary: Color, _alt: Color) -> void:
-	if _preview_board == null or not is_instance_valid(_preview_board):
-		return
-	if not _preview_board.is_node_ready():
-		# The build-time refresh runs before the subpage is added to the tree, i.e. before the
-		# board's _ready has built its rows — apply once it enters the tree instead.
-		_preview_board.ready.connect(
-			func() -> void: _preview_board.setup(_preview_state, _preview_player_guild, PREVIEW_OPP_GUILD, _decks().get_active_deck()),
-			CONNECT_ONE_SHOT)
-		return
-	_preview_board.setup(_preview_state, _preview_player_guild, PREVIEW_OPP_GUILD, _decks().get_active_deck())
 
 # ---------------------------------------------------------------------------
 # Profile tab — banner name text
@@ -872,12 +1176,12 @@ func _build_banner_text_subpage() -> Control:
 	fields.add_theme_constant_override("v_separation", 14)
 	fields.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_child(fields)
-	margin.resized.connect(func() -> void:
-		fields.columns = 1 if margin.size.x < 700.0 else 2)
 
 	fields.add_child(_banner_text_field_label("Font"))
 	_banner_font_select = ThemedDropdown.make(&"tcg_menu")
+	_banner_font_select.manage_font_size = false
 	_banner_font_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_banner_font_select.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_banner_font_select.custom_minimum_size.y = UITouch.button_height(48)
 	UITextStandard.attach(_banner_font_select, UITextStandard.Role.BODY, {"base_size": 18})
 	for option: Dictionary in ProfileBannerTextFormatter.FONT_OPTIONS:
@@ -887,7 +1191,9 @@ func _build_banner_text_subpage() -> Control:
 
 	fields.add_child(_banner_text_field_label("Font Weight"))
 	_banner_weight_select = ThemedDropdown.make(&"tcg_menu")
+	_banner_weight_select.manage_font_size = false
 	_banner_weight_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_banner_weight_select.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_banner_weight_select.custom_minimum_size.y = UITouch.button_height(48)
 	UITextStandard.attach(_banner_weight_select, UITextStandard.Role.BODY, {"base_size": 18})
 	for option: Dictionary in ProfileBannerTextFormatter.WEIGHT_OPTIONS:
@@ -941,7 +1247,9 @@ func _banner_text_field_label(text: String) -> Label:
 	var label: Label = Label.new()
 	label.text = text
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.custom_minimum_size = Vector2(260, UITouch.button_height(48))
+	label.clip_text = true
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	UITextStandard.attach(label, UITextStandard.Role.BODY,
 		{"base_size": 18, "color": UITextStandard.COLOR_SECONDARY})
 	return label
@@ -989,10 +1297,12 @@ func _on_banner_border_thickness_changed(value: float) -> void:
 	_profile().set_banner_text_style(style)
 
 func _on_banner_text_style_changed(_style: Dictionary) -> void:
+	_refresh_landing_banner()
+	_refresh_banner_row()
 	_refresh_banner_text_controls()
 
 func _refresh_banner_text_controls() -> void:
-	if _banner_text_preview == null:
+	if not is_instance_valid(_banner_text_preview):
 		return
 	_syncing_banner_text = true
 	var style: Dictionary = _profile().get_banner_text_style()
@@ -1023,7 +1333,7 @@ func _refresh_banner_text_controls() -> void:
 	_syncing_banner_text = false
 
 func _refresh_banner_text_preview_panel() -> void:
-	if _banner_text_preview_panel == null:
+	if not is_instance_valid(_banner_text_preview_panel):
 		return
 	var banner_id: StringName = _profile().get_banner()
 	var fill: Color = Color("#CD7F32")
@@ -1046,10 +1356,11 @@ func _refresh_banner_text_preview_panel() -> void:
 ## again on every open because the walk was three times the size of the texture cache and evicted
 ## its own head (and everything else the game had warm) as it went.
 func _build_picture_subpage() -> Control:
-	var hbox: HBoxContainer = HBoxContainer.new()
+	var hbox: BoxContainer = BoxContainer.new()
 	hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	hbox.add_theme_constant_override("separation", 24)
+	hbox.resized.connect(func() -> void: hbox.vertical = hbox.size.x < 900.0)
 
 	# Left: the picture as it will actually appear, over the controls that re-frame it.
 	var left: VBoxContainer = VBoxContainer.new()
@@ -1112,6 +1423,7 @@ func _build_picture_subpage() -> Control:
 	hint.add_theme_font_size_override("font_size", 22)
 	hint.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	right.add_child(hint)
+	right.add_child(_build_picture_filters())
 
 	_picker_scroll = ScrollContainer.new()
 	_picker_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1152,19 +1464,30 @@ func _picture_frame_style() -> StyleBoxFlat:
 ## building the list touches no images at all. The cells that end up on screen ask for their art
 ## individually as they bind.
 func _build_card_picker_section(picker_col: VBoxContainer) -> void:
-	var items: Array[Dictionary] = []
+	_all_picture_items.clear()
 	for card: CardDefinition in CardDatabase.get_all_cards():
 		if not CardCollectionMgr.has_card(card.id):
 			continue
 		if not CardDatabase.has_card_art(card.id):
 			continue
-		items.append({
+		_all_picture_items.append({
 			"pic_id": card.id,
 			"focus": card.art_focus,
 			"tooltip": card.card_name,
+			"search": card.card_name.to_lower(),
+			"season": int(card.season),
+			"faction": int(card.faction),
+			"element": _picture_card_element(card),
+			"type": int(card.card_class),
+			"filterable": true,
 		})
+	for external: Dictionary in _profile().get_external_picture_entries():
+		var item: Dictionary = external.duplicate()
+		item["search"] = str(item.get("tooltip", item.get("pic_id", ""))).to_lower()
+		item["filterable"] = false
+		_all_picture_items.append(item)
 
-	if items.is_empty():
+	if _all_picture_items.is_empty():
 		var empty: Label = Label.new()
 		empty.text = "You haven't unlocked any cards with art yet."
 		empty.add_theme_font_size_override("font_size", UITouch.font_px(20))
@@ -1175,7 +1498,109 @@ func _build_card_picker_section(picker_col: VBoxContainer) -> void:
 	_card_picker_grid = _make_picker_grid(_provide_card_art)
 	picker_col.add_child(_card_picker_grid)
 	_card_picker_grid.attach_to_scroll(_picker_scroll)
-	_card_picker_grid.set_items(items)
+	_apply_picture_filters()
+
+func _build_picture_filters() -> Control:
+	var filters: GridContainer = GridContainer.new()
+	filters.columns = 5
+	filters.add_theme_constant_override("h_separation", 10)
+	filters.add_theme_constant_override("v_separation", 8)
+	filters.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	filters.resized.connect(func() -> void:
+		filters.columns = 1 if filters.size.x < 560.0 else (2 if filters.size.x < 1000.0 else 5))
+
+	_picture_filter_search = LineEdit.new()
+	_picture_filter_search.placeholder_text = "Search pictures"
+	_picture_filter_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_picture_filter_search.text_changed.connect(func(_text: String) -> void: _apply_picture_filters())
+	filters.add_child(_picture_filter_search)
+
+	_picture_filter_season = _make_picture_filter_dropdown("All seasons")
+	for season: int in Constants.Season.values():
+		_add_picture_filter_option(_picture_filter_season,
+			"Mod" if season == Constants.Season.MOD else "S%d" % (25 + season), season)
+	filters.add_child(_picture_filter_season)
+
+	_picture_filter_faction = _make_picture_filter_dropdown("All factions")
+	for faction: int in Constants.GUILD_LOAD_ORDER:
+		_add_picture_filter_option(_picture_filter_faction,
+			str(Constants.GUILD_DISPLAY_NAMES.get(faction, Constants.GuildFaction.keys()[faction])), faction)
+	filters.add_child(_picture_filter_faction)
+
+	_picture_filter_element = _make_picture_filter_dropdown("All elements")
+	for element: int in Constants.ElementType.values():
+		if element != Constants.ElementType.NONE:
+			_add_picture_filter_option(_picture_filter_element,
+				str(Constants.ElementType.keys()[element]).capitalize(), element)
+	filters.add_child(_picture_filter_element)
+
+	_picture_filter_type = _make_picture_filter_dropdown("All types")
+	for type: int in Constants.CardClass.values():
+		_add_picture_filter_option(_picture_filter_type,
+			str(Constants.CardClass.keys()[type]).capitalize(), type)
+	filters.add_child(_picture_filter_type)
+
+	_picture_filter_count = Label.new()
+	_picture_filter_count.text = ""
+	_picture_filter_count.add_theme_font_size_override("font_size", UITouch.font_px(16))
+	_picture_filter_count.add_theme_color_override("font_color", Color(0.65, 0.65, 0.72))
+	filters.add_child(_picture_filter_count)
+	return filters
+
+func _make_picture_filter_dropdown(all_label: String) -> OptionButton:
+	var dropdown: OptionButton = ThemedDropdown.make(&"tcg_menu")
+	dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dropdown.custom_minimum_size.y = UITouch.button_height(44)
+	dropdown.add_item(all_label)
+	dropdown.set_item_metadata(0, -1)
+	dropdown.item_selected.connect(func(_index: int) -> void: _apply_picture_filters())
+	return dropdown
+
+func _add_picture_filter_option(dropdown: OptionButton, label: String, value: int) -> void:
+	dropdown.add_item(label)
+	dropdown.set_item_metadata(dropdown.item_count - 1, value)
+
+func _picture_filter_value(dropdown: OptionButton) -> int:
+	if not is_instance_valid(dropdown) or dropdown.selected < 0:
+		return -1
+	return int(dropdown.get_item_metadata(dropdown.selected))
+
+func _picture_card_element(card: CardDefinition) -> int:
+	var ability: CardAbility = null
+	match card.card_class:
+		Constants.CardClass.GEAR:
+			ability = card.get_gear_ability()
+		Constants.CardClass.SPECIAL:
+			ability = card.get_special_ability()
+		_:
+			ability = card.attack_ability
+	return int(ability.element) if ability != null else int(Constants.ElementType.PHYSICAL)
+
+func _apply_picture_filters() -> void:
+	if not is_instance_valid(_card_picker_grid):
+		return
+	var search: String = _picture_filter_search.text.strip_edges().to_lower() \
+		if is_instance_valid(_picture_filter_search) else ""
+	var season: int = _picture_filter_value(_picture_filter_season)
+	var faction: int = _picture_filter_value(_picture_filter_faction)
+	var element: int = _picture_filter_value(_picture_filter_element)
+	var type: int = _picture_filter_value(_picture_filter_type)
+	var filtered: Array[Dictionary] = []
+	for item: Dictionary in _all_picture_items:
+		if search != "" and not str(item.get("search", "")).contains(search):
+			continue
+		if season >= 0 and int(item.get("season", -2)) != season:
+			continue
+		if faction >= 0 and int(item.get("faction", -2)) != faction:
+			continue
+		if element >= 0 and int(item.get("element", -2)) != element:
+			continue
+		if type >= 0 and int(item.get("type", -2)) != type:
+			continue
+		filtered.append(item)
+	_card_picker_grid.set_items(filtered)
+	if is_instance_valid(_picture_filter_count):
+		_picture_filter_count.text = "%d pictures" % filtered.size()
 
 ## Appends the achievement-photo picker to the picker column: a subheading over a grid of every
 ## achievement that has a bespoke photo. Earned photos are selectable as the profile picture;
@@ -1229,7 +1654,7 @@ func _make_picker_grid(provider: Callable) -> VirtualIconGrid:
 ## landscape art, so a cell previews exactly what picking it produces.
 func _provide_card_art(item: Dictionary, apply: Callable) -> void:
 	var focus: ArtFocus = item.get("focus") as ArtFocus
-	CardDatabase.get_card_texture_async(item["pic_id"], func(texture: Texture2D) -> void:
+	_profile().get_picture_source_texture_async(item["pic_id"], func(texture: Texture2D) -> void:
 		apply.call(null if texture == null else ArtFocus.make_atlas(texture, focus)))
 
 ## Achievement-cell art. Badges are small lossless PNGs held in the engine's own resource cache, so
@@ -1345,7 +1770,7 @@ func _build_framing_controls() -> Control:
 ## asynchronously — it is the one full-resolution image this screen needs, and it is needed because
 ## re-framing is choosing a window onto the whole picture.
 func _seed_framing_controls() -> void:
-	if _framing_panel == null:
+	if not is_instance_valid(_framing_panel):
 		return
 	var pic_id: StringName = _profile().get_profile_picture()
 	_framing_pic_id = pic_id
@@ -1409,7 +1834,7 @@ func _on_framing_reset() -> void:
 ## large preview matches the crop the picker cells and the rest of the game render. Loaded through
 ## ProfileMgr's threaded getter so opening the tab never blocks on the image.
 func _refresh_pic_preview() -> void:
-	if _profile_pic_preview == null:
+	if not is_instance_valid(_profile_pic_preview):
 		return
 	var pic_id: StringName = _profile().get_profile_picture()
 	if pic_id == &"":
@@ -1429,6 +1854,8 @@ func _refresh_pic_preview() -> void:
 ## only re-seeded when a DIFFERENT picture was picked, because a framing change re-emits this signal
 ## for the same picture and re-seeding mid-drag would fight the control the player is holding.
 func _on_picture_changed(card_id: StringName) -> void:
+	_refresh_landing_picture()
+	_refresh_banner_row()
 	_refresh_pic_preview()
 	if card_id != _framing_pic_id:
 		_seed_framing_controls()
@@ -1437,71 +1864,175 @@ func _on_picture_changed(card_id: StringName) -> void:
 # Profile tab — banner selector (above the picture preview + picker)
 # ---------------------------------------------------------------------------
 
-## Height of each banner button in the selector grid; its width matches the ProfileBar banner's
-## 5.14:1 aspect ratio so the swatches read as the actual banner shape.
-const BANNER_BUTTON_HEIGHT: int = 96
 const BANNER_RATIO: float = 5.14
+const BANNER_GRID_COLUMNS: int = 3
+const BANNER_GRID_GAP: int = 12
 
-## Builds the banner selector: a title above a wrapping grid of one fixed-ratio swatch per UNLOCKED
-## banner, each painted like its Campaign bounty / faction (tinted fill + thick coloured border).
-## Locked banners are hidden entirely; the selected banner reads lit with a brighter fill + border.
+## Builds the banner selector as two responsive three-column grids. Unlocked choices come first;
+## locked choices remain visible underneath in a disabled grey treatment so the roster and names
+## are discoverable before they are earned.
 func _build_banner_section() -> Control:
-	var box: VBoxContainer = VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
-
-	var hint: Label = Label.new()
-	hint.text = "Profile Banner"
-	hint.add_theme_font_size_override("font_size", 22)
-	hint.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
-	box.add_child(hint)
-
-	_banner_row = FlowContainer.new()
+	# The profile can be opened directly by several hosts. Register enabled mod cosmetics at the
+	# point the roster is requested so the twelve Elements choices are present even before visiting
+	# the mod's own collection screen.
+	TCGModContext.ensure_elements_profile_cosmetics()
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_banner_row = VBoxContainer.new()
 	_banner_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_banner_row.add_theme_constant_override("h_separation", 12)
-	_banner_row.add_theme_constant_override("v_separation", 12)
-	box.add_child(_banner_row)
+	_banner_row.add_theme_constant_override("separation", 12)
+	scroll.add_child(_banner_row)
 	_refresh_banner_row()
-	return box
+	return scroll
 
-## Rebuilds the banner swatches so the selected highlight stays current and any newly unlocked
-## banners appear. Locked banners are skipped entirely (only unlocked banners are shown).
+## Rebuilds both groups so selection, typography, avatar and unlock state are always live.
 func _refresh_banner_row() -> void:
-	if _banner_row == null:
+	if not is_instance_valid(_banner_row):
 		return
 	for child: Node in _banner_row.get_children():
 		_banner_row.remove_child(child)
 		child.queue_free()
+	_banner_grids.clear()
+	var unlocked: Array[Dictionary] = []
+	var locked: Array[Dictionary] = []
 	for banner: Dictionary in _profile().get_banners():
-		if not _profile().is_banner_unlocked(banner["id"]):
-			continue
-		_banner_row.add_child(_build_banner_button(banner))
+		if _profile().is_banner_unlocked(banner["id"]):
+			unlocked.append(banner)
+		else:
+			locked.append(banner)
+	_add_banner_group("UNLOCKED", unlocked, false)
+	if not locked.is_empty():
+		_add_banner_group("LOCKED", locked, true)
 
-## One banner swatch: a textless 5.14:1 button painted with the banner's colours (tinted fill + thick
-## coloured border). The selected banner reads brighter (lit fill + lightened border); clicking any
-## other selects it. Only called for unlocked banners.
-func _build_banner_button(banner: Dictionary) -> Button:
+func _add_banner_group(title: String, banners: Array[Dictionary], locked: bool) -> void:
+	var heading := Label.new()
+	heading.text = title
+	UITextStandard.attach(heading, UITextStandard.Role.SECTION,
+		{"base_size": 20, "color": UITextStandard.COLOR_SECONDARY})
+	_banner_row.add_child(heading)
+	var grid := GridContainer.new()
+	grid.columns = BANNER_GRID_COLUMNS
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", BANNER_GRID_GAP)
+	grid.add_theme_constant_override("v_separation", BANNER_GRID_GAP)
+	grid.resized.connect(_layout_banner_grid.bind(grid))
+	_banner_row.add_child(grid)
+	_banner_grids.append(grid)
+	for banner: Dictionary in banners:
+		grid.add_child(_build_banner_button(banner, locked))
+	# Complete the last logical row so a group with only one or two entries still reserves three
+	# equal columns instead of stretching those previews wider than the banner aspect.
+	var remainder: int = banners.size() % BANNER_GRID_COLUMNS
+	if remainder != 0:
+		for _i: int in BANNER_GRID_COLUMNS - remainder:
+			var spacer := Control.new()
+			spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			grid.add_child(spacer)
+	_layout_banner_grid.call_deferred(grid)
+
+func _layout_banner_grid(grid: GridContainer) -> void:
+	if not is_instance_valid(grid) or grid.size.x <= 0.0:
+		return
+	var tile_width: float = maxf(1.0,
+		(grid.size.x - BANNER_GRID_GAP * float(BANNER_GRID_COLUMNS - 1)) / BANNER_GRID_COLUMNS)
+	var tile_height: float = tile_width / BANNER_RATIO
+	for child: Node in grid.get_children():
+		if not child is Button:
+			continue
+		var button := child as Button
+		button.custom_minimum_size = Vector2(0.0, tile_height)
+		var locked: bool = bool(button.get_meta(&"locked_banner", false))
+		var label: Label = button.get_meta(&"banner_label") as Label
+		var style: Dictionary = _profile().get_banner_text_style().duplicate(true)
+		# Font family, weight, colour and border all match the live profile banner. Pixel dimensions
+		# scale with the responsive tile instead of swallowing a small three-column preview.
+		style["font_border_thickness"] = roundi(float(style.get("font_border_thickness", 12)) \
+			* clampf(tile_height / 76.0, 0.25, 1.0))
+		if locked:
+			style["font_color"] = Color(0.55, 0.55, 0.58)
+		ProfileBannerTextFormatter.apply_to(label, style)
+		label.add_theme_font_size_override("font_size", clampi(roundi(tile_height * 0.34), 10, 56))
+		var avatar_frame: PanelContainer = button.get_meta(&"avatar_frame") as PanelContainer
+		avatar_frame.custom_minimum_size.x = maxf(1.0, tile_height - 16.0)
+
+## One live banner preview: current profile picture on the left and this banner's actual name in the
+## player's saved banner typography. Locked previews retain the same structure but are disabled and
+## greyed out.
+func _build_banner_button(banner: Dictionary, locked: bool) -> Button:
 	var id: StringName = banner["id"]
 	var color: Color = banner["color"]
 	var selected: bool = _profile().get_banner() == id
 
 	var btn: Button = Button.new()
-	# Textless swatch at the ProfileBar banner's aspect ratio — colours alone read the banner.
-	btn.custom_minimum_size = Vector2(roundf(BANNER_BUTTON_HEIGHT * BANNER_RATIO), BANNER_BUTTON_HEIGHT)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.text = ""
+	btn.disabled = locked
+	btn.set_meta(&"banner_id", id)
+	btn.set_meta(&"locked_banner", locked)
 
 	# Fill keeps the banner's rarity tint ("color"); the frame uses the "border" override when present
 	# (gold for the premium Exotic/Tournament banners), otherwise the same colour as the fill.
 	var frame: Color = banner.get("border", color)
-	var fill: Color = color.darkened(0.55) if selected else color.darkened(0.7)
-	var border: Color = frame.lightened(0.3) if selected else frame
+	var disabled_fill := Color(0.13, 0.13, 0.15)
+	var disabled_border := Color(0.31, 0.31, 0.34)
+	var fill: Color = disabled_fill if locked else (color.darkened(0.55) if selected else color.darkened(0.7))
+	var border: Color = disabled_border if locked else (frame.lightened(0.3) if selected else frame)
 	for state: String in ["normal", "pressed", "focus"]:
 		btn.add_theme_stylebox_override(state, MenuStyle.banner_stylebox(fill, border))
 	btn.add_theme_stylebox_override("hover", MenuStyle.banner_stylebox(color.darkened(0.55), frame.lightened(0.1)))
-	btn.tooltip_text = "Current banner" if selected else "Use this banner"
+	btn.add_theme_stylebox_override("disabled", MenuStyle.banner_stylebox(disabled_fill, disabled_border))
+	btn.tooltip_text = ("Locked — %s" % str(banner["label"])) if locked \
+		else ("Current banner" if selected else "Use %s" % str(banner["label"]))
+
+	var row := HBoxContainer.new()
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 8.0
+	row.offset_top = 8.0
+	row.offset_right = -8.0
+	row.offset_bottom = -8.0
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 8)
+	btn.add_child(row)
+	var avatar_frame := PanelContainer.new()
+	avatar_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	avatar_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	avatar_frame.add_theme_stylebox_override("panel",
+		_landing_picture_style(disabled_border if locked else frame))
+	row.add_child(avatar_frame)
+	btn.set_meta(&"avatar_frame", avatar_frame)
+	var avatar := TextureRect.new()
+	avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	avatar.stretch_mode = TextureRect.STRETCH_SCALE
+	avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	avatar.modulate = Color(0.45, 0.45, 0.45) if locked else Color.WHITE
+	avatar_frame.add_child(avatar)
+	var label := Label.new()
+	label.text = str(banner["label"])
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.clip_text = true
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(label)
+	btn.set_meta(&"banner_label", label)
+	var pic_id: StringName = _profile().get_profile_picture()
+	if pic_id != &"":
+		_profile().get_picture_source_texture_async(pic_id, func(source: Texture2D) -> void:
+			if is_instance_valid(avatar) and _profile().get_profile_picture() == pic_id:
+				avatar.texture = null if source == null else ArtFocus.make_atlas(
+					source, _profile().get_picture_focus(pic_id)))
 	var bid: StringName = id
-	btn.pressed.connect(func() -> void: _profile().set_banner(bid))
+	if not locked:
+		btn.pressed.connect(func() -> void: _profile().set_banner(bid))
 	return btn
 
 func _on_banner_changed(_banner_id: StringName) -> void:
+	_refresh_landing_banner()
 	_refresh_banner_row()
 	_refresh_banner_text_preview_panel()
 
@@ -1635,7 +2166,7 @@ func _open_profile_manager() -> void:
 	manager.tutorial_requested.connect(func() -> void: tutorial_requested.emit())
 	add_child(manager)
 
-## Rebuilds the data-driven tab pages (Profile picker + Stats) in place so a refresh — or a switch
+## Rebuilds the data-driven tab pages (Profile landing + Stats) in place so a refresh — or a switch
 ## to a different profile — reflects the freshly loaded collection / doubloons at once. The
 ## Achievements tab refreshes via its own progress readout, the Gallery tab reads a folder rather
 ## than profile data, and the Settings tab holds no saved data, so none of the three is rebuilt —
@@ -1655,7 +2186,4 @@ func _rebuild_data_tabs() -> void:
 		_tab_area.move_child(new_page, old_page.get_index())
 		_tab_pages[index] = new_page
 		old_page.queue_free()
-	# The Profile page was rebuilt, so re-apply the active sub-tab visibility on its fresh sub-pages.
-	if _tab_page_built[0]:
-		_select_profile_subtab(_profile_subtab)
 	_layout_tab_pages()

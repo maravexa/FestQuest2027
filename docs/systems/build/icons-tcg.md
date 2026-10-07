@@ -17,6 +17,18 @@ Use the editor version in [`.godot-version`](../../../.godot-version) and matchi
 
 TCG presets currently declare `tcg_only,season_s25`; Web also declares `lowres_art`. Availability combines build inclusion, release gates, and profile progression. [`BuildProfile.shipped_seasons()`](../../../shared/util/build_profile.gd) uses explicit tags or CLI overrides; an untagged source/tool run defaults to all season slugs. A source-only season test does not verify export stripping.
 
+Linux and Windows full/TCG desktop exports, the ARM64 Icons TCG Android export, and the supported
+Icons Mini 2D Linux, Windows, and ARM64 Android exports bundle Iconic Elements. Its mod resources
+live in the pack, while
+[`IconicElementsNativeExporter`](../../../addons/iconic_elements_export/iconic_elements_export_plugin.gd)
+copies the matching native Original engine beside desktop executables or into the APK ABI directory.
+The native source directory remains under `.gdignore`, so opening the general project does not
+register the extension globally. The supported Icons Mini 2D product also enables bundled mod-pack
+loading so the pack is discoverable at runtime. Web, macOS, Icons Mini 3D, and RetroArch do not ship
+the mod until a matching native engine is implemented and exercised. See
+[ADR 0037](../../architecture/decisions/0037-iconic-elements-desktop-packaging.md) and
+[ADR 0038](../../architecture/decisions/0038-iconic-elements-android-packaging.md).
+
 The presets exclude assets and content by path, and export plugins prepare resources/manifests. Keep these mechanisms aligned:
 
 - [`TCGOnlyStripExportPlugin`](../../../addons/tcg_only_strip/tcg_only_strip_export_plugin.gd) duplicates card definitions and clears `model_scene` for TCG and Icons Mini 2D exports. Source `.tres` files remain unchanged. Excluding referenced models without clearing the resource references can break card loads.
@@ -41,7 +53,17 @@ godot --headless --path . --export-release "Icons TCG — Linux"
 godot --headless --path . --export-release "Icons TCG — Windows"
 ```
 
-The output names and paths are owned by the presets; the runtime version is `Constants.BUILD_VERSION`. Reconcile those fields when releasing. Generated build output stays outside source control and should have `.gdignore` protection against project import.
+Build the two native mod libraries before exporting or staging a clean release:
+
+```sh
+python3 mods/iconic_elements/native/build_native.py --test
+rustup target add x86_64-pc-windows-gnu
+python3 mods/iconic_elements/native/build_native.py --target x86_64-pc-windows-gnu
+rustup target add aarch64-linux-android
+ANDROID_NDK_HOME=/path/to/ndk python3 mods/iconic_elements/native/build_native.py --target aarch64-linux-android
+```
+
+The output names and paths are owned by the presets; desktop outputs use platform-specific directories because the native mod library lives beside the executable. The runtime version is `Constants.BUILD_VERSION`. Reconcile those fields when releasing. Generated build output stays outside source control and should have `.gdignore` protection against project import.
 
 ## Clean TCG validation
 
@@ -56,9 +78,9 @@ python3 tools/validate_tcg_release.py \
   --output /absolute/new/tcg-evidence --exports linux windows web
 ```
 
-[`prepare_tcg_release_source.py`](../../../tools/prepare_tcg_release_source.py) copies Git-visible source and built templates. It omits only the five 3D asset roots explicitly excluded by every TCG preset and clears model references only in copied card resources. Original card data is unchanged. The preparation manifest identifies the exact original/staged bytes. This avoids importing unused 3D assets whose textures are absent from the full-project checkout; it does not suppress import errors. See [ADR 0015](../../architecture/decisions/0015-tcg-release-validation.md).
+[`prepare_tcg_release_source.py`](../../../tools/prepare_tcg_release_source.py) copies Git-visible source, built templates, and the ignored Linux, Windows, and Android Iconic Elements native payload. It fails if any required native library is absent. It omits only the five 3D asset roots explicitly excluded by every TCG preset and clears model references only in copied card resources. Original card data is unchanged. The preparation manifest identifies the exact original/staged bytes. This avoids importing unused 3D assets whose textures are absent from the full-project checkout; it does not suppress import errors. See [ADR 0015](../../architecture/decisions/0015-tcg-release-validation.md).
 
-[`validate_tcg_release.py`](../../../tools/validate_tcg_release.py) requires an empty import cache by default, isolates user profiles, checks every focused contract and canonical documentation, then exports and packages the selected targets. It fails on engine/script errors, missing completion markers, mismatched templates or source changes. Evidence includes commands, logs and artifact hashes. `--allow-existing-import-cache` explicitly labels a diagnostic incremental run; omit `--exports` for validation without packaging.
+[`validate_tcg_release.py`](../../../tools/validate_tcg_release.py) requires an empty import cache by default, isolates user profiles, checks every focused contract and canonical documentation, then exports and packages the selected targets. Desktop validation inspects the PCK and external library before packaging, and fails if Iconic Elements is incomplete. It also fails on engine/script errors, missing completion markers, mismatched templates or source changes. Evidence includes commands, logs and artifact hashes. `--allow-existing-import-cache` explicitly labels a diagnostic incremental run; omit `--exports` for validation without packaging.
 
 ## Release boundary
 

@@ -155,26 +155,36 @@ func _build_row(entry: Dictionary) -> Control:
 
 
 ## New records snapshot the deck portrait at match time; older records resolve their named deck.
+func _history_card_id(entry: Dictionary, side: String) -> StringName:
+	var card_id := StringName(str(entry.get(side + "_deck_pic", "")))
+	if card_id != &"": return card_id
+	var cache_key: String = str(entry.get(side + "_deck", ""))
+	if _legacy_portraits.has(cache_key): return _legacy_portraits[cache_key]
+	var deck: DeckDefinition = DeckMgr.get_deck(StringName(cache_key))
+	if deck == null: deck = DeckMgr.get_xl_deck(StringName(cache_key))
+	if deck == null:
+		for path: String in ResourceLibrary.list_resource_paths("res://shared/data/decks/", true):
+			var candidate := load(path) as DeckDefinition
+			if candidate != null and candidate.deck_name == cache_key:
+				deck = candidate
+				break
+	if deck != null: card_id = DeckMgr.resolve_profile_card_id(deck, deck.card_ids.size() > 40)
+	_legacy_portraits[cache_key] = card_id
+	return card_id
+
 func _history_portrait(entry: Dictionary, side: String) -> Texture2D:
-	var card_id: StringName = StringName(str(entry.get(side + "_deck_pic", "")))
-	if card_id == &"":
-		var cache_key: String = str(entry.get(side + "_deck", ""))
-		if _legacy_portraits.has(cache_key):
-			return _legacy_portraits[cache_key]
-		var deck_name: StringName = StringName(str(entry.get(side + "_deck", "")))
-		var deck: DeckDefinition = DeckMgr.get_deck(deck_name)
-		if deck == null:
-			deck = DeckMgr.get_xl_deck(deck_name)
-		if deck == null:
-			for path: String in ResourceLibrary.list_resource_paths("res://shared/data/decks/", true):
-				var candidate: DeckDefinition = load(path) as DeckDefinition
-				if candidate != null and candidate.deck_name == str(deck_name):
-					deck = candidate
-					break
-		if deck != null:
-			card_id = DeckMgr.resolve_profile_card_id(deck, deck.card_ids.size() > 40)
-		_legacy_portraits[cache_key] = CardDatabase.get_card_texture(card_id) if card_id != &"" else null
+	var card_id := _history_card_id(entry, side)
 	return CardDatabase.get_card_texture(card_id) if card_id != &"" else null
+
+## Old AI records used the deck name for both captions. Resolve the snapshotted Icon for those
+## rows without rewriting history, and preserve human names even when they match a deck name.
+func _identity_name(entry: Dictionary, player: bool) -> String:
+	var side: String = "player" if player else "opponent"
+	var name: String = str(entry.get(side + "_name", "You" if player else "Opponent"))
+	if not player and str(entry.get("mode", "")) != "lan" and (name.is_empty() or name == str(entry.get("opponent_deck", ""))):
+		var icon: CardDefinition = CardDatabase.get_card(_history_card_id(entry, side))
+		return icon.card_name if icon != null else "Opponent"
+	return name
 
 func _build_deck_identity(entry: Dictionary, player: bool) -> Control:
 	var side: String = "player" if player else "opponent"
@@ -202,7 +212,7 @@ func _build_deck_identity(entry: Dictionary, player: bool) -> Control:
 	captions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	captions.alignment = BoxContainer.ALIGNMENT_CENTER
 	captions.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for value: String in [str(entry.get(side + "_name", "You" if player else "Opponent")), str(entry.get(side + "_deck", ""))]:
+	for value: String in [_identity_name(entry, player), str(entry.get(side + "_deck", ""))]:
 		var label := _muted_cell(value, 22)
 		label.clip_text = true
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS

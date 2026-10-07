@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Build the optional native Original engine and write its explicit-load GDExtension descriptor."""
+from __future__ import annotations
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+ANDROID_API = 24
+
+
+def android_linker(triple: str) -> Path:
+    candidates = [Path(value) for key in ("ANDROID_NDK_HOME", "ANDROID_NDK_ROOT")
+                  if (value := os.environ.get(key))]
+    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    if sdk:
+        ndk_root = Path(sdk) / "ndk"
+        if ndk_root.is_dir():
+            candidates.extend(sorted((path for path in ndk_root.iterdir() if path.is_dir()), reverse=True))
+    for ndk in candidates:
+        for prebuilt in sorted((ndk / "toolchains/llvm/prebuilt").glob("*")):
+            linker = prebuilt / "bin" / f"{triple}{ANDROID_API}-clang"
+            if linker.is_file():
+                return linker
+    raise SystemExit("Android NDK clang was not found. Set ANDROID_NDK_HOME or install an SDK side-by-side NDK.")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target", help="Rust target triple; the matching Rust/linker toolchain must already be installed")
+    parser.add_argument("--debug", action="store_true")
+    parser.add_argument("--jobs", type=int, default=2)
+    parser.add_argument("--test", action="store_true", help="Run wrapper fixtures and the original upstream unit tests before building")
+    args = parser.parse_args()
+    subprocess.run([sys.executable, str(HERE / "verify_vendor.py")], check=True)
+    triple = args.target or next(line.split(": ", 1)[1] for line in subprocess.check_output(["rustc", "-vV"], text=True).splitlines() if line.startswith("host: "))
+    if "android" in triple:
+        platform, suffix, source_name = "android", "so", "libiconic_elements_native.so"
+    elif "linux" in triple:
+        platform, suffix, source_name = "linux", "so", "libiconic_elements_native.so"
+    elif "windows" in triple:
+        platform, suffix, source_name = "windows", "dll", "iconic_elements_native.dll"
+    elif "apple-darwin" in triple:
+        platform, suffix, source_name = "macos", "dylib", "libiconic_elements_native.dylib"
+    else:
+        parser.error(f"Unsupported native target: {triple}")
+    arch = "arm64" if triple.startswith("aarch64") else "x86_64" if triple.startswith("x86_64") else None
+    if arch is None:
+        parser.error(f"Unsupported architecture: {triple}")
+    manifest = HERE / "Cargo.toml"
+    common = ["--manifest-path", str(manifest), "--locked", "-j", str(args.jobs)]
+    target = ["--target", args.target] if args.target else []
+    mode = [] if args.debug else ["--release"]
+    build_env = os.environ.copy()
+    if platform == "android":
+        linker = android_linker(triple)
+        env_triple = triple.upper().replace("-", "_")
+        build_env[f"CARGO_TARGET_{env_triple}_LINKER"] = str(linker)
+        build_env[f"CC_{triple.replace('-', '_')}"] = str(linker)
+    if args.test:
+        subprocess.run(["cargo", "test", *common, *mode], check=True, cwd=HERE)
+        subprocess.run(["cargo", "test", *common, "-p", "etg", *mode], check=True, cwd=HERE)
+    subprocess.run(["cargo", "build", *common, *mode, *target], check=True, cwd=HERE, env=build_env)
+    source = HERE / "target"
+    if args.target:
+        source /= args.target
+    source = source / ("debug" if args.debug else "release") / source_name
+    destination = HERE / "bin"
+    destination.mkdir(exist_ok=True)
+    prefix = "lib" if platform == "android" else ""
+    library_name = f"{prefix}iconic_elements_native.{platform}.{arch}.{suffix}"
+    temporary_library = destination / (".install-" + library_name)
+    shutil.copy2(source, temporary_library)
+    os.replace(temporary_library, destination / library_name)
+    lines = ['[configuration]', 'entry_symbol = "gdext_rust_init"', 'compatibility_minimum = "4.4"', 'reloadable = false', '', '[libraries]']
+    artifacts = sorted(destination.glob("iconic_elements_native.*.*.*"))
+    artifacts.extend(sorted(destination.glob("libiconic_elements_native.*.*.*")))
+    for artifact in artifacts:
+        normalized_name = artifact.name.removeprefix("lib")
+        _, target_platform, target_arch, _ = normalized_name.split(".")
+        for configuration in ("debug", "release"):
+            lines.append(f'{target_platform}.{configuration}.{target_arch} = "res://mods/iconic_elements/native/bin/{artifact.name}"')
+    (destination / "iconic_elements.gdextension").write_text("\n".join(lines) + "\n")
+    libraries = [artifact.name for artifact in artifacts]
+    (destination / "build-info.json").write_text(json.dumps({"target":triple,"profile":"debug" if args.debug else "release","upstream":"1a86d6f81e020d781ad7c203cede320cced1ca64","rules_revision":"0.6.1","godot-rust":"0.5.5","api":"4.4","library":library_name,"libraries":libraries}, indent=2) + "\n")
+    print(f"Built {destination / library_name}")
+    print("Explicit loader: res://mods/iconic_elements/native/bin/iconic_elements.gdextension")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

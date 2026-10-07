@@ -218,6 +218,11 @@ func _build_minigames_column(column: VBoxContainer) -> void:
 	arena_btn.pressed.connect(_on_minigame_pressed.bind(ARENA_MAIN_SCENE))
 	_plain_buttons.append(arena_btn)
 
+	var mini_btn: Button = _add_button(column, "Icons Mini (Android)")
+	mini_btn.tooltip_text = "Preview the Android mini-games launcher"
+	mini_btn.pressed.connect(_on_minigame_pressed.bind(MINI_MAIN_SCENE))
+	_plain_buttons.append(mini_btn)
+
 	var profiling_btn: Button = _add_button(column, "Profiling")
 	profiling_btn.tooltip_text = "Developer: run bounded runtime captures into user://profiling/"
 	profiling_btn.pressed.connect(func() -> void: get_tree().change_scene_to_file(PROFILING_SCENE))

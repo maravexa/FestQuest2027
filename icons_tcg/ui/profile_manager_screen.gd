@@ -113,7 +113,7 @@ func _build_ui() -> void:
 	margin.add_theme_constant_override("margin_left", 56)
 	margin.add_theme_constant_override("margin_right", 56)
 	# Clears the ProfileBar, which floats over the top of this screen at BAR_BOTTOM.
-	margin.add_theme_constant_override("margin_top", 150)
+	margin.add_theme_constant_override("margin_top", int(ProfileBar.BAR_BOTTOM + 16))
 	margin.add_theme_constant_override("margin_bottom", 32)
 	add_child(margin)
 

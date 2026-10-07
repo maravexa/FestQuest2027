@@ -143,10 +143,8 @@ func load_all_mods() -> void:
 	_loaded_mods.clear()
 	_mod_textures.clear()
 
-	# Bundled example/starter packs shipped in the repo (read-only), then user-installed mods.
-	# The portable Icons TCG standalone ships no default modpack — res://mods/ is stripped from its
-	# export and skipped here, so its Mods menu lists the Dev Tools toggle alone. User-installed
-	# packs under user://mods/ keep working in both builds.
+	# Bundled packs shipped in the repo (read-only), then user-installed mods. Target export filters
+	# decide which built-in packs are present; user-installed packs remain available in both products.
 	if BuildProfile.allow_builtin_modpacks():
 		_scan_mods_dir(RES_MODS_DIR, true)
 	_scan_mods_dir(MODS_DIR, false)
@@ -1260,6 +1258,7 @@ func _unregister_mod_content(mod_id: String) -> void:
 func unregister_mod(mod_id: String) -> void:
 	_unregister_mod_content(mod_id)
 	_loaded_mods = _loaded_mods.filter(func(m: Dictionary) -> bool: return m.mod_id != mod_id)
+	mod_list_changed.emit()
 
 
 ## Re-reads ONE pack from disk after something wrote into it (an editor's Save Mod), and tells the

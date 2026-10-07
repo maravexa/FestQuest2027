@@ -29,22 +29,8 @@ var max_hp: int = 0
 var current_attack: int = 0
 var current_defense: int = 0
 var current_speed: int = 0
-var current_shield: int = 0:  ## Shield buffer, absorbs damage before HP
-	set(value):
-		# switch_stance restores its exact ratio after its own shield assignment.
-		if current_shield != value:
-			_stance_shield_ratio_num = -1
-		current_shield = value
+var current_shield: int = 0  ## Shield buffer, absorbs damage before HP
 var base_shield: int = 0     ## Resets to this each draw phase
-
-## Exact pre-rounding SHD ratio carried across consecutive stance flips. A visible 2/5 becomes
-## ceil(40% of 7) = 3/7 in DEFENSE, then returns to 2/5 instead of ratcheting upward from the rounded
-## 3/7. Shield writes explicitly invalidate this ratio; a capacity change also prevents reuse.
-## Comparing visible values alone misses damage/recharge cycles that end at the cached value.
-var _stance_shield_ratio_num: int = -1
-var _stance_shield_ratio_den: int = 1
-var _stance_shield_expected_current: int = -1
-var _stance_shield_expected_capacity: int = -1
 
 # ---------------------------------------------------------------------------
 # Creature state
@@ -431,7 +417,6 @@ func roll_spellweave() -> void:
 ## comes back to. Split into the two so the board's SHIELD bar can mark the cells that are about to
 ## refill using the exact number the reset will use, rather than a second guess at it.
 func reset_shields() -> void:
-	_stance_shield_ratio_num = -1
 	current_shield = projected_shield()
 
 
@@ -443,8 +428,6 @@ func regenerate_shields(amount: int) -> int:
 	var target: int = maxi(0, get_effective_shield() + overshield \
 		- element_stacks.get(Constants.ElementType.STORM, 0))
 	var gained: int = mini(amount, maxi(target - current_shield, 0))
-	# Recharge establishes the live ratio even when rounding already shows a full pool.
-	_stance_shield_ratio_num = -1
 	current_shield += gained
 	return gained
 
@@ -538,30 +521,15 @@ func has_acted_this_combat() -> bool:
 	return _combat_turns_set
 
 ## Switches stance to the given value.
-## Normalizes current_shield to the same percentage of the new stance's capacity, rounded up.
-## Stance changes therefore never act as shield regeneration: an empty pool stays empty, while
-## 2/5 SHD switching to a +2 SHD defense stance becomes ceil(40% of 7) = 3/7.
+## Applies the flat change in effective SHD, floored at zero. Entering DEFENSE grants its
+## shield modifier immediately, even to an empty pool; leaving DEFENSE removes that bonus.
 func switch_stance(new_stance: Constants.Stance) -> void:
 	if stance == new_stance:
 		return
 	var old_effective: int = get_effective_shield()
-	var old_capacity: int = old_effective + overshield
-	var ratio_num: int = clampi(current_shield, 0, old_capacity)
-	var ratio_den: int = maxi(old_capacity, 1)
-	if current_shield == _stance_shield_expected_current \
-			and old_capacity == _stance_shield_expected_capacity \
-			and _stance_shield_ratio_num >= 0:
-		ratio_num = _stance_shield_ratio_num
-		ratio_den = _stance_shield_ratio_den
 	stance = new_stance
 	var new_effective: int = get_effective_shield()
-	var new_capacity: int = new_effective + overshield
-	current_shield = clampi(ceili(float(ratio_num) * float(new_capacity) / float(ratio_den)),
-		0, new_capacity)
-	_stance_shield_ratio_num = ratio_num
-	_stance_shield_ratio_den = ratio_den
-	_stance_shield_expected_current = current_shield
-	_stance_shield_expected_capacity = new_capacity
+	current_shield = maxi(0, current_shield + new_effective - old_effective)
 	# NOTE: switch_stance emits NO signals. It is a plain property assignment only.
 
 # ---------------------------------------------------------------------------

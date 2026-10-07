@@ -4,12 +4,15 @@
 class_name ElementPip
 extends Control
 
+const Symbols = preload("res://shared/ui/element_symbols.gd")
 var element_color: Color = Color.WHITE
+var symbol: Texture2D
 
 const PIP_SIZE := 10.0
 
-func setup(color: Color) -> void:
+func setup(color: Color, element: int = -1) -> void:
 	element_color = color
+	symbol = Symbols.texture("icons_tcg", element, Symbols.contrasting_ink(color))
 	custom_minimum_size = Vector2(PIP_SIZE + 2.0, PIP_SIZE + 2.0)
 	queue_redraw()
 
@@ -29,4 +32,7 @@ func _draw() -> void:
 	draw_circle(center, radius + 1.5, border_color)
 	# Filled circle in element color
 	draw_circle(center, radius, element_color)
+	if symbol != null:
+		var edge := PIP_SIZE * 0.8
+		draw_texture_rect(symbol, Rect2(center - Vector2.ONE * edge * 0.5, Vector2.ONE * edge), false)
 	# No number — each pip represents exactly 1 stack

@@ -1,0 +1,10 @@
+--- a/src/rs/src/deckgen.rs
++++ b/src/rs/src/deckgen.rs
+@@ -95,7 +95,6 @@
+ 	build.finish()
+ }
+ 
+-#[cfg(target_arch = "wasm32")]
+ #[cfg_attr(target_arch = "wasm32", wasm_bindgen)]
+ pub fn deckgen_ai4(e1: i8, e2: i8, seed: u32) -> Vec<i16> {
+ 	let mut rng = Pcg32::from(seed);

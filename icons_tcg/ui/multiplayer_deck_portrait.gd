@@ -24,7 +24,7 @@ static func populate(button: Button, deck: DeckDefinition) -> void:
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var card_id: StringName = DeckMgr.resolve_profile_card_id(deck, deck.card_ids.size() > 40)
+	var card_id: StringName = deck.get_profile_card_id(CardDatabase) if bool(deck.get_meta("use_local_portrait", false)) else DeckMgr.resolve_profile_card_id(deck, deck.card_ids.size() > 40)
 	art.texture = CardDatabase.get_card_texture(card_id) if card_id != &"" else null
 	button.add_child(art)
 	build_caption(button, String(deck.deck_name))

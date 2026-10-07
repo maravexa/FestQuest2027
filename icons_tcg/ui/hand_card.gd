@@ -579,6 +579,20 @@ func setup(card: TCGCardInstance, index: int, display_spawn_cost: int = -1) -> v
 	# in when it lands (the guild-colored fallback shows meanwhile), so a grid full of
 	# first-seen cards never stalls the frame on art loads. The id check drops a stale
 	# delivery when this pooled card is re-bound to a different card mid-load.
+	_bind_card_art(card)
+
+	# Name cell: same guild-colored bg as stats bar and type row
+	var name_bg: Color = guild_dark.lerp(guild_fill, 0.35)
+	name_bg.a = 0.55
+	_name_panel_style.bg_color = name_bg
+	_name_panel_style.border_color = guild_accent
+	_name_label.text = card.definition.card_name
+
+	_update_type_row(card)
+	_update_bottom_row(card)
+
+## Art binding is separate from layout so alternate rules can reuse this tile for generated cards.
+func _bind_card_art(card: TCGCardInstance) -> void:
 	var art_card_id: StringName = card.definition.id
 	_art_rect.visible = false
 	# Drop the previous card's art rather than merely hiding it. A recycled tile that kept the
@@ -594,16 +608,6 @@ func setup(card: TCGCardInstance, index: int, display_spawn_cost: int = -1) -> v
 			_art_rect.visible = true
 			_guild_fallback.visible = false
 	)
-
-	# Name cell: same guild-colored bg as stats bar and type row
-	var name_bg: Color = guild_dark.lerp(guild_fill, 0.35)
-	name_bg.a = 0.55
-	_name_panel_style.bg_color = name_bg
-	_name_panel_style.border_color = guild_accent
-	_name_label.text = card.definition.card_name
-
-	_update_type_row(card)
-	_update_bottom_row(card)
 
 ## Stats bar: HP (green), D/attack (red), S/shield (blue), T/speed (purple).
 ##

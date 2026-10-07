@@ -1232,7 +1232,7 @@ func _update_pips(card_instance: TCGCardInstance) -> void:
 		# One pip per stack — 4 fire stacks = 4 red circles on the fire row
 		for _i: int in range(stacks):
 			var pip: ElementPip = _PIP_SCENE.instantiate() as ElementPip
-			pip.setup(color)
+			pip.setup(color, element)
 			row.add_child(pip)
 
 func _update_overlays(card_instance: TCGCardInstance) -> void:

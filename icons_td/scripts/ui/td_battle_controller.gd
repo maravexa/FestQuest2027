@@ -309,6 +309,8 @@ func _connect_engine() -> void:
 		_refresh_labels()
 		if _run_session != null: _run_session.record_wave(index + 1))
 	_engine.towers_changed.connect(_refresh_labels)
+	_engine.tower_leveled.connect(func(_position: Vector2, level: int) -> void:
+		if _run_session != null: _run_session.record_tower_level(level))
 	_engine.specials_changed.connect(_refresh_labels)
 	_engine.special_cast.connect(func(info: Dictionary) -> void:
 		_refresh_labels()

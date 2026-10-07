@@ -1,10 +1,10 @@
-## ExitButton — the red ✕ that leaves the current screen. THE unified back control.
+## ExitButton — the corner ✕ that leaves the current screen.
 ##
 ## Every menu used to end in a full-width bottom bar whose only content was a BACK button. On a
 ## phone that bar cost 70–110 px of the 1080 px canvas for one control, on screens where vertical
 ## space is the scarcest thing there is. So back moved into the corner: one red ✕ at the TOP-RIGHT,
-## in the same chip family as the ProfileBar's ">_" (green) and SOUND (white) buttons — black fill,
-## coloured border, coloured glyph — and the bottom bars went away.
+## in the same square family as the ProfileBar's ">_" and SOUND buttons. Floating Exit controls
+## default to white on red; ProfileBar configures a red glyph and border on black.
 ##
 ## Two hosting shapes, because not every screen carries a ProfileBar:
 ##
@@ -23,19 +23,20 @@ extends PanelContainer
 ## Emitted on click, on ui_accept while focused, and on a touch tap.
 signal pressed
 
-## The exit red. Deliberately the same family as MenuStyle.style_exit_button's fill (#A02C20) but
-## lifted for use as a border/glyph colour on black, where the darker fill red reads as brown.
+## ProfileBar uses these red accents for its glyph and border.
 const EXIT_RED: Color = Color("#E5484D")
 const EXIT_RED_BRIGHT: Color = Color("#FF7B7E")
 
 ## Button chrome. Set these BEFORE add_child() — they are consumed in _ready(). The defaults match
-## the ProfileBar's branded buttons (black fill, 3 px border, 10 px radius).
+## the ProfileBar's action geometry (3 px border, 10 px radius), with the semantic exit fill.
 ##
 ## `margin` is deliberately ONE value, not a horizontal/vertical pair: the button is a PERFECT
 ## SQUARE, sized to `glyph_size + 2 * margin` on both axes and pinned there with
 ## custom_minimum_size, so it reads as a corner button rather than a wide chip that happens to
 ## contain an ✕.
-var fill: Color = Color.BLACK
+var fill: Color = MenuStyle.EXIT_FILL
+var accent: Color = Color.WHITE
+var accent_hover: Color = Color.WHITE
 var border_width: int = 3
 var corner_radius: int = 10
 var margin: int = 14
@@ -124,7 +125,7 @@ func _ready() -> void:
 	# containing HBox cannot stretch it into a rectangle.
 	var side: float = UITouch.min_target(float(glyph_size + 2 * margin))
 	custom_minimum_size = Vector2(side, side)
-	add_theme_stylebox_override("panel", _style(EXIT_RED))
+	add_theme_stylebox_override("panel", _style(accent))
 	gui_input.connect(_on_gui_input)
 	mouse_entered.connect(_on_hover.bind(true))
 	mouse_exited.connect(_on_hover.bind(false))
@@ -135,7 +136,7 @@ func _ready() -> void:
 	# The ✕ is drawn, not typeset — see GLYPH_SPAN. XGlyph is a plain Control with no minimum
 	# size of its own, so the square custom_minimum_size above is what decides the chip's size.
 	_glyph = XGlyph.new()
-	_glyph.color = EXIT_RED
+	_glyph.color = accent
 	add_child(_glyph)
 
 
@@ -167,11 +168,14 @@ func _activate() -> void:
 
 
 func _on_hover(hovering: bool) -> void:
-	var col: Color = EXIT_RED_BRIGHT if hovering else EXIT_RED
-	add_theme_stylebox_override("panel", _style(col))
+	var color: Color = accent_hover if hovering else accent
+	var style := _style(color)
 	if _glyph != null:
-		_glyph.color = col
+		_glyph.color = color
 		_glyph.queue_redraw()
+	if hovering and fill == MenuStyle.EXIT_FILL:
+		style.bg_color = MenuStyle.EXIT_HOVER_FILL
+	add_theme_stylebox_override("panel", style)
 
 
 ## The drawn ✕: two bold strokes crossing at the control's exact centre, spanning GLYPH_SPAN of

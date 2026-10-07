@@ -46,7 +46,7 @@ func _build_ui() -> void:
 	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
 	frame.add_theme_constant_override("margin_left", 24)
 	frame.add_theme_constant_override("margin_right", 24)
-	frame.add_theme_constant_override("margin_top", 150)
+	frame.add_theme_constant_override("margin_top", int(ProfileBar.BAR_BOTTOM + 16))
 	frame.add_theme_constant_override("margin_bottom", 24)
 	add_child(frame)
 

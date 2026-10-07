@@ -105,6 +105,7 @@ var _slot_placeholder: Label = null
 
 # Right column — Rewards.
 var _rewards_doubloon_label: Label = null
+var _reward_currency_symbol: Control = null
 var _rewards_row: HFlowContainer = null
 ## Shown while no cards have been won, so the column is never blank.
 var _rewards_empty_label: Label = null
@@ -121,6 +122,46 @@ var _reward_entries: Array[Dictionary] = []
 var _reward_tile_size: Vector2 = Vector2(120, 168)
 ## The full-screen prize preview, while one is open (see _on_reward_tile_pressed).
 var _reward_preview: Control = null
+## Optional alternate-collection integration. The award callback must return true after a saved
+## acquisition; failures never produce a displayed claim. Unset preserves core collection writes.
+var award_card: Callable = Callable()
+var reward_preview_factory: Callable = Callable()
+var _reward_source: Dictionary = {}
+var _reward_source_configured := false
+
+## Alternate rules own reward selection and persistence; this screen owns controls and lifecycle.
+## May be called before _ready. Omitted hooks use the standard reward behavior.
+func configure_reward_source(options: Dictionary) -> void:
+	_reward_source = options.duplicate()
+	_reward_source_configured = true
+	award_card = options.get("award_card", Callable())
+	reward_preview_factory = options.get("preview", Callable())
+
+func _apply_reward_source() -> void:
+	if not _reward_source_configured:
+		return
+	_slot_machine.payout_guard = _reward_source.get("guard", Callable())
+	_slot_machine.reward_card_filter = _reward_source.get("filter", Callable())
+	_slot_machine.custom_spin_provider = _reward_source.get("spin", Callable())
+	_slot_machine.spin_count_override = int(_reward_source.get("spins", -1))
+	_slot_machine.reward_card_texture = _reward_source.get("texture", Callable())
+	_slot_machine.reward_card_color = _reward_source.get("color", Callable())
+	if _reward_currency_symbol != null:
+		var currency: Dictionary = _reward_source.get("currency", {})
+		_reward_currency_symbol.visible = not currency.is_empty()
+		if not currency.is_empty():
+			_reward_currency_symbol.configure(currency)
+
+## Replace core combat counters with measured alternate-engine values.
+func set_summary_rows(rows: Array[Dictionary], clear_details: bool = true) -> void:
+	_clear_children(_stats_container)
+	for row: Dictionary in rows:
+		_add_stat_row(str(row.get("label", "")), str(row.get("player", "")), str(row.get("opponent", "")))
+	if clear_details:
+		_clear_review_columns()
+
+func set_spoils_note(message: String) -> void:
+	_slot_placeholder.text = message
 
 ## LAN PLAYER-client view: there is no local match to replay or reconfigure, so the action bar is a
 ## single "BACK TO MENU" (wired to back_requested). Set before show_results().
@@ -244,7 +285,15 @@ func _build_spoils_column() -> void:
 func _build_rewards_column() -> void:
 	var body: VBoxContainer = column_bodies[TAB_REWARDS]
 
-	_rewards_doubloon_label = make_body_line(body, "", UITextStandard.Role.SUBTITLE,
+	var currency_row := HBoxContainer.new()
+	currency_row.add_theme_constant_override("separation", 8)
+	body.add_child(currency_row)
+	_reward_currency_symbol = preload("res://shared/ui/currency_symbol.gd").new()
+	_reward_currency_symbol.custom_minimum_size = Vector2(30, 30)
+	_reward_currency_symbol.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_reward_currency_symbol.visible = false
+	currency_row.add_child(_reward_currency_symbol)
+	_rewards_doubloon_label = make_body_line(currency_row, "", UITextStandard.Role.SUBTITLE,
 		Color("#FFD24A"), BODY_LINE_PX)
 	_rewards_empty_label = make_body_line(body, "", UITextStandard.Role.CAPTION,
 		Color(0, 0, 0, 0), EMPTY_LINE_PX)
@@ -424,6 +473,7 @@ func show_results(
 	_refresh_tournament_progress(tournament_info)
 
 	_build_review(turn_count, board_state, p_match_stats)
+	_apply_reward_source()
 
 	_setup_slot_machine(result, is_campaign, campaign_tier, opponent_cards, doubloons_won,
 		campaign_season, tournament_info)
@@ -944,7 +994,9 @@ func _setup_slot_machine(
 
 
 func _set_doubloon_line(text: String, color: Color) -> void:
-	_rewards_doubloon_label.text = text
+	var currency: Dictionary = _reward_source.get("currency", {})
+	var currency_name := str(currency.get("name", "Doubloons"))
+	_rewards_doubloon_label.text = text.replace("Doubloons", currency_name).replace("doubloons", currency_name.to_lower())
 	UITextStandard.attach(_rewards_doubloon_label, UITextStandard.Role.SUBTITLE,
 		{"context": TEXT_CONTEXT, "color": color, "base_size": BODY_LINE_PX})
 
@@ -972,8 +1024,11 @@ func _on_slot_jackpot_won(doubloons: int) -> void:
 func _on_slot_card_won(card_def: CardDefinition) -> void:
 	if card_def == null:
 		return
-	# All card acquisition flows through CardCollectionMgr.add_card().
-	CardCollectionMgr.add_card(card_def.id, "tcg_reward")
+	if award_card.is_valid():
+		if not bool(award_card.call(card_def)):
+			return
+	else:
+		CardCollectionMgr.add_card(card_def.id, "tcg_reward")
 	_won_cards.append(card_def)
 	_reward_entries.append({"kind": "card", "card": card_def})
 	_mark_rewards_tab()
@@ -1021,6 +1076,8 @@ func _build_reward_tile(entry: Dictionary, index: int) -> Control:
 	panel.custom_minimum_size = _reward_tile_size
 	var accent: Color = Constants.RARITY_COLORS.get(card.rarity, PANEL_BORDER) if is_card and card != null \
 		else Color("#FFD24A")  # collectables wear the gallery's gold rather than a rarity
+	if is_card and card != null and _slot_machine.reward_card_color.is_valid():
+		accent = _slot_machine._rarity_border(card)
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = Color("#0E0E16")
 	style.set_border_width_all(2)
@@ -1052,6 +1109,8 @@ func _build_reward_tile(entry: Dictionary, index: int) -> Control:
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.color = accent.darkened(0.55) if not is_card else \
 		Constants.RARITY_COLORS.get(card.rarity, Color("#222233")).darkened(0.45)
+	if is_card and _slot_machine.reward_card_color.is_valid():
+		bg.color = accent.darkened(0.45)
 	root.add_child(bg)
 
 	var texture: Texture2D = _reward_texture(entry)
@@ -1086,7 +1145,7 @@ func _build_reward_tile(entry: Dictionary, index: int) -> Control:
 func _reward_texture(entry: Dictionary) -> Texture2D:
 	if String(entry.get("kind", "card")) == "card":
 		var card: CardDefinition = entry.get("card") as CardDefinition
-		return CardDatabase.get_card_texture(card.id) if card != null else null
+		return _slot_machine.card_texture(card) if card != null else null
 	var path: String = String(entry.get("path", ""))
 	if path == "" or not ResourceLoader.exists(path):
 		return null
@@ -1157,6 +1216,9 @@ func _on_reward_tile_pressed(index: int) -> void:
 		holder.clip_contents = true
 		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		centre.add_child(holder)
+		if reward_preview_factory.is_valid():
+			reward_preview_factory.call(holder, card)
+			return
 
 		var detail: CardDetailCreaturePanel = CardDetailCreaturePanel.new()
 		detail.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

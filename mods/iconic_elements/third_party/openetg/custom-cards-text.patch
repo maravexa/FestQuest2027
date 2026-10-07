@@ -1,0 +1,41 @@
+--- a/src/rs/src/text.rs
++++ b/src/rs/src/text.rs
+@@ -14,7 +14,7 @@
+ #[derive(Copy, Clone)]
+ pub enum SkillThing<'a> {
+ 	Thing(&'a Game, i16),
+-	Card(Cards, &'static Card),
++	Card(Cards, Card),
+ }
+ 
+ struct DecodeQuad(pub u16);
+@@ -36,7 +36,7 @@
+ 		}
+ 	}
+ 
+-	fn card(&self) -> &'static Card {
++	fn card(&self) -> Card {
+ 		match *self {
+ 			Self::Thing(game, id) => game.get_card(game.get(id, Stat::card)),
+ 			Self::Card(cards, card) => card,
+@@ -1396,9 +1396,9 @@
+ 	}
+ }
+ 
+-pub fn rawCardText(cards: Cards, card: &'static Card) -> String {
++pub fn rawCardText(cards: Cards, card: &Card) -> String {
+ 	if card.kind == Kind::Spell {
+-		SkillThing::Card(cards, card).info()
++		SkillThing::Card(cards, *card).info()
+ 	} else {
+ 		let mut s = String::new();
+ 		if card.kind == Kind::Shield {
+@@ -1410,7 +1410,7 @@
+ 		} else if card.kind == Kind::Creature || card.kind == Kind::Weapon {
+ 			write!(s, "{}|{}", card.attack, card.health);
+ 		}
+-		let skills = SkillThing::Card(cards, card).info();
++		let skills = SkillThing::Card(cards, *card).info();
+ 		if s.is_empty() {
+ 			return skills;
+ 		}

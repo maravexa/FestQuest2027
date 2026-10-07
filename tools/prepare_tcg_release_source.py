@@ -18,6 +18,7 @@ EXCLUDED_IMPORT_ROOTS = (
     "shared/migrate/assets", "ff27/assets", "shared/data/outfits",
     "shared/3d/bodies", "empire_icon/assets",
 )
+NATIVE_MOD_PAYLOAD = Path("mods/iconic_elements/native/bin")
 
 
 def digest(data: bytes) -> str:
@@ -95,6 +96,28 @@ def main() -> int:
         staged[name] = digest(prepared)
         if data != prepared:
             stripped.append(name)
+    # Native mod binaries are reproducible release inputs generated before staging and deliberately
+    # ignored by Git. Copy them explicitly so a clean release tree cannot silently export the UI
+    # without its Original rules engine.
+    native_payload = source / NATIVE_MOD_PAYLOAD
+    required_native = (
+        "iconic_elements.gdextension",
+        "iconic_elements_native.linux.x86_64.so",
+        "iconic_elements_native.windows.x86_64.dll",
+        "libiconic_elements_native.android.arm64.so",
+    )
+    for filename in required_native:
+        path = native_payload / filename
+        if not path.is_file() or path.stat().st_size == 0:
+            parser.error(f"Missing native Iconic Elements release payload: {path}")
+        name = (NATIVE_MOD_PAYLOAD / filename).as_posix()
+        data = path.read_bytes()
+        dest = output / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+        shutil.copymode(path, dest)
+        originals[name] = digest(data)
+        staged[name] = digest(data)
     templates = source / 'build/templates'
     if templates.is_dir():
         shutil.copytree(templates, output / 'build/templates')

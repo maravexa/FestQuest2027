@@ -93,6 +93,8 @@ func _setup_styling() -> void:
 	# developer tool is green. Theme-proof (MenuStyle.SEMANTIC_COLOR_META), so it stays in the themed
 	# button list without being repainted.
 	MenuStyle.style_mod_button(_mods_btn)
+	MenuStyle.style_campaign_button(_campaign_btn)
+	MenuStyle.style_quick_play_button(_quickplay_btn)
 
 
 ## Adds the dev-tool MAP EDITOR button into the menu column (just above EXIT), styled like the rest.

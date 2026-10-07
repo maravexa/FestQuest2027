@@ -8,6 +8,20 @@ Player Profile → Settings → About.
 
 ## Unreleased
 
+## 0.6.9-Alpha — nymph artwork
+
+- Add bundled Original artwork for the remaining nymph card families, including
+  distinct Light and Golden Nymph upgrade illustrations.
+
+## 0.6.8-Alpha — Iconic Elements builds
+
+- Bundle the Iconic Elements mod and its Original rules engine in the full Linux/Windows builds and
+  standalone Icons TCG Linux, Windows, and Android builds, with clean-release staging and
+  packaged-artifact checks.
+- Rebuild the desktop, Android, Web, and RetroArch targets under the 0.6.8-Alpha build identity.
+
+## 0.6.7-Alpha — menu polish and TD milestones
+
 - Move deck-picker search and Close to the footer; use readable, equal-width faction filters
   grouped by season across the top, plus Standard/XL filtering and Standard-first ordering.
 - Expand audio mixer rows and slider tracks responsively to fill the panel.

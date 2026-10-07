@@ -1,0 +1,7 @@
+/target/
+/bin/*.so
+/bin/*.dll
+/bin/*.dylib
+/bin/build-info.json
+/bin/*.gdextension
+/__pycache__/

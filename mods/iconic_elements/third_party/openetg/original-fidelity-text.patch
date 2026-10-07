@@ -1,0 +1,33 @@
+--- a/src/rs/src/text.rs
++++ b/src/rs/src/text.rs
+@@ -1180,10 +1180,10 @@
+ 			Skill::v_icebolt(..) => Cow::from(
+ 				"Deal 2 damage to target, plus an additional 2 per 10:7 remaining. 25% plus 5% per point of damage chance to freeze target",
+ 			),
+-			Skill::v_improve => Cow::from("Mutate target creature"),
++			Skill::v_improve => Cow::from("Mutate target creature. It can activate immediately"),
+ 			Skill::v_integrity => Cow::from("Combine all shards in hand to form a Shard Golem"),
+ 			Skill::v_mutation => Cow::from(
+-				"Mutate target creature into an abomination, or maybe something more. Slight chance of death",
++				"Mutate target creature into an abomination, or maybe something more. Slight chance of death. Survivors can activate immediately",
+ 			),
+ 			Skill::v_nymph => Cow::from("Turn target pillar into a Nymph of same element"),
+ 			Skill::v_obsession => Cow::from(if self.upped() {
+@@ -1278,7 +1278,7 @@
+ 					write!(ret, "{v} dive, ").ok();
+ 				}
+ 				Stat::flooding =>
+-					stext.push_str("Non aquatic creatures past first five (seven on first effective turn) creature slots die on turn end. Consumes 1:7"),
++					stext.push_str("Non-Water, non-Chroma creatures beyond the first six slots (eight initially) die on turn end unless immaterial or burrowed. Consumes 1:7"),
+ 				Stat::frozen => {
+ 					match *self {
+ 						Self::Thing(..) => write!(ret, "{v} frozen, "),
+@@ -1312,7 +1312,7 @@
+ 				Flag::cloak => ret.push_str("Cloaks your field. Opponent cannot see your actions or directly target your other cards.\n"),
+ 				Flag::tunnel => ret.push_str("Any of your creatures that are burrowed bypass shields & are immune to upkeep.\n"),
+ 				Flag::patience =>
+-					ret.push_str("Each turn delay own creatures. They gain 2|2. 5|5 if flooded. Unique.\n"),
++					ret.push_str("Each turn delay own creatures. Non-Water gain 1|0; Water gain 2|2, or 4|4 in flooded slots. Unique.\n"),
+ 				Flag::voodoo =>
+ 					ret.push_str("Whenever this creature takes non-lethal damage or is affected by any status, that status or damage is also applied to opponent.\n"),
+ 				Flag::additive => ret.push_str("additive, "),

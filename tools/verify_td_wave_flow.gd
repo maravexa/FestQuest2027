@@ -51,6 +51,7 @@ func _overlap() -> void:
 	check("all spawned enables dispatch despite survivors", old_creeps.size() == 2 and engine.can_start_wave() and engine.early_wave_bonus() == 4)
 	check("dispatch grants reward and preserves survivors", engine.start_next_wave() and engine.essence == 5004 and engine.enemies == old_creeps)
 	check("repeated dispatch cannot farm bonus", not engine.start_next_wave() and engine.essence == 5004)
+	check("only an accepted overlapping dispatch increments the achievement metric", engine.get_run_summary().early_waves == 1)
 	engine.update(1.0 / 60.0)
 	check("next wave joins previous creeps", engine.enemies.size() == 3 and int(engine.enemies[-1].get_meta("spawn_wave")) == 1)
 	engine.enemies[-1].inst.current_hp = 0
@@ -81,6 +82,7 @@ func _unlocks() -> void:
 	check("Special-first purchase cannot strand the player", not engine.try_unlock_special(cards[1]) and engine.essence == 5000 and not engine.get_special_info(cards[1]).unlocked)
 	check("Icon purchase does not increase Special price", engine.try_place_tower(Vector2i(0, 0), cards[0]) and engine.essence == 4900 and engine.next_special_cost() == 100 and engine.next_tower_cost() == 150)
 	check("first Special costs 100 without changing Icon price", engine.try_unlock_special(cards[1]) and engine.essence == 4800 and engine.next_tower_cost() == 150 and engine.next_special_cost() == 150)
+	check("an unlocked Special is recorded even before any cast", engine.get_run_summary().specials_unlocked == 1 and engine.get_run_summary().distinct_specials_cast.is_empty())
 	check("unlock locks the roster against replacement", not engine.set_loadout([cards[0]]))
 	check("repeated or foreign unlock costs nothing", not engine.try_unlock_special(cards[1]) and not engine.try_unlock_special(cards[2].duplicate()) and engine.essence == 4800)
 	for index: int in range(2, 5):

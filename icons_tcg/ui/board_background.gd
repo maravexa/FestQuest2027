@@ -5,12 +5,41 @@ class_name BoardBackground
 extends Control
 
 var _theme_name: String = "cyber"
+var _opponent_image: TextureRect = null
+var _player_image: TextureRect = null
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	z_index = -1
 	resized.connect(queue_redraw)
+	_opponent_image = _make_half_image(0.0, 0.5)
+	_player_image = _make_half_image(0.5, 1.0)
+	add_child(_opponent_image)
+	add_child(_player_image)
+
+func _make_half_image(top_anchor: float, bottom_anchor: float) -> TextureRect:
+	var image := TextureRect.new()
+	image.anchor_left = 0.0
+	image.anchor_top = top_anchor
+	image.anchor_right = 1.0
+	image.anchor_bottom = bottom_anchor
+	image.offset_left = 0.0
+	image.offset_top = 0.0
+	image.offset_right = 0.0
+	image.offset_bottom = 0.0
+	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return image
+
+## Paints independently chosen art under each player's half. Null keeps that half transparent so
+## the procedural parchment/cyber theme remains the fallback. The art is cover-cropped, never warped.
+func set_half_backgrounds(player_texture: Texture2D, opponent_texture: Texture2D) -> void:
+	if not is_instance_valid(_player_image) or not is_instance_valid(_opponent_image):
+		return
+	_player_image.texture = player_texture
+	_opponent_image.texture = opponent_texture
 
 func apply_parchment_theme() -> void:
 	_theme_name = "parchment"

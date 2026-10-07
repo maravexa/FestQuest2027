@@ -663,7 +663,7 @@ func _research_stat_color(stat: String) -> Color:
 func _cname(card: TCGCardInstance) -> String:
 	if card == null or card.definition == null:
 		return "unknown"
-	return CombatLogController.fmt_creature(card.definition.card_name, card.definition.faction)
+	return CombatLogController.fmt_card_reference(str(card.definition.id), CombatLogController.fmt_creature(card.definition.card_name, card.definition.faction))
 
 func _celem(element: Constants.ElementType) -> String:
 	return CombatLogController.fmt_element(element)

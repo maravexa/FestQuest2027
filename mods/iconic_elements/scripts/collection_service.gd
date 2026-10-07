@@ -1,0 +1,530 @@
+extends RefCounted
+## Original cards and player decks live outside the core TCG collection and DeckMgr.
+const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
+const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
+const ProfileJSON = preload("res://shared/util/profile_json.gd")
+const FILE_NAME := "iconic_elements_collection.json"
+const MIN_CARDS := 30
+const MAX_CARDS := 60
+const SEASON := "EtG"
+const Rules = preload("res://mods/iconic_elements/scripts/deck_rules.gd")
+const Economy = preload("res://mods/iconic_elements/scripts/economy_policy.gd")
+const Progression = preload("res://mods/iconic_elements/scripts/progression_policy.gd")
+const CURRENCY_ID := Economy.CURRENCY_ID
+var catalog
+var error := ""
+var _scope := ""
+var _state: Dictionary = {}
+
+func configure(source_catalog) -> void:
+	catalog = source_catalog
+	CurrencyMgr.register_currency(CURRENCY_ID, {"name": "Electrum", "symbol_overlay": "e"})
+	_register_profile_providers()
+	load_profile()
+	_evaluate_collection_unlocks.call_deferred()
+
+func _register_profile_providers() -> void:
+	ProfileMgr.register_picture_provider("iconic_elements", _picture_entries, _picture_texture)
+	ProfileMgr.register_banner_provider("iconic_elements", _profile_banners, _banner_unlocked)
+
+## Re-advertises this retained, profile-scoped service to shared profile surfaces. Registration is
+## idempotent: ProfileMgr replaces the provider with the same stable id.
+func register_profile_providers() -> void:
+	_register_profile_providers()
+
+func load_profile() -> bool:
+	_scope = ProfileMgr.get_profile_dir()
+	error = ""
+	_state = {}
+	if not ProfileMgr.has_profile():
+		error = "Choose a profile to manage your Elements collection."
+		return false
+	var pending := FileAccess.file_exists(_scope.path_join(ProfileJSON.JOURNAL))
+	if ProfileJSON.recover(_scope) != OK:
+		error = "A pending profile transaction could not be recovered. Saved files were preserved."
+		return false
+	if pending:
+		CurrencyMgr.reload_from_disk()
+		AchievementMgr.accept_profile_transaction()
+	var path := ProfileMgr.get_profile_path(FILE_NAME)
+	if not FileAccess.file_exists(path):
+		_state = _initial_state()
+		_register_profile_providers()
+		return true
+	var parser := JSON.new()
+	var parse_status := parser.parse(FileAccess.get_file_as_string(path))
+	var value: Variant = parser.data if parse_status == OK else null
+	if not _valid_state(value):
+		error = "Unable to read your Elements collection. The saved file has been preserved."
+		return false
+	if int(value.version) == 1:
+		value.version = 2
+		value.starter_selected = true
+		value.progression = Progression.initial()
+		return _write(value) == OK
+	_state = value
+	if not _state.has("progression"):
+		_state.progression = Progression.initial()
+	_register_profile_providers()
+	return true
+
+func _initial_state() -> Dictionary:
+	return {"version": 2, "starter_selected": false, "owned": {}, "decks": [], "active": "", "progression": Progression.initial()}
+
+func needs_starter() -> bool:
+	return not _state.is_empty() and not bool(_state.get("starter_selected", false))
+
+func choose_starter(element: int) -> Error:
+	if not _current():
+		return ERR_UNAUTHORIZED
+	if not needs_starter():
+		return ERR_ALREADY_EXISTS
+	if element < 1 or element > 12:
+		return ERR_INVALID_PARAMETER
+	var source: Dictionary = catalog.starter_definition(element)
+	if source.is_empty() or not bool(source.get("valid", false)):
+		return ERR_INVALID_DATA
+	var candidate := _state.duplicate(true)
+	var counts := count_cards(source.cards)
+	for id: String in counts:
+		candidate.owned[id] = int(candidate.owned.get(id, 0)) + int(counts[id])
+	var id := "ie_player_starter_%d" % element
+	var existing_ids: Array = candidate.decks.map(func(deck: Dictionary) -> String: return str(deck.id))
+	while id in existing_ids:
+		id += "_starter"
+	candidate.decks.append({"id": id, "name": str(source.name), "mark": element, "cards": source.cards.duplicate(),
+		"portrait_card_id": _default_portrait(source.cards), "valid": true, "group": "player"})
+	candidate.active = id
+	candidate.starter_selected = true
+	candidate.version = 2
+	return _write(candidate)
+
+func _default_portrait(ids: Array) -> String:
+	for id: String in ids:
+		if str(catalog.cards.get(id, {}).get("kind", "")) == "creature":
+			return id
+	return str(ids[0]) if not ids.is_empty() else ""
+
+static func count_cards(ids: Array) -> Dictionary:
+	var counts: Dictionary = {}
+	for id: String in ids:
+		counts[id] = int(counts.get(id, 0)) + 1
+	return counts
+
+func owned_count(id: String) -> int:
+	return int(_state.get("owned", {}).get(id, 0))
+
+func owned_cards() -> Dictionary:
+	return _state.get("owned", {}).duplicate()
+
+func saved_decks() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for deck: Dictionary in _state.get("decks", []):
+		var record := deck.duplicate(true)
+		record.valid = validate_deck(record).is_empty()
+		result.append(record)
+	return result
+
+func active_deck() -> Dictionary:
+	for deck: Dictionary in saved_decks():
+		if deck.id == _state.get("active", ""):
+			return deck
+	return {}
+
+func grant_cards(ids: Array) -> Error:
+	if not _current():
+		return ERR_UNAUTHORIZED
+	var candidate := _state.duplicate(true)
+	for value: Variant in ids:
+		if not value is String or not catalog.cards.has(value) or bool(catalog.cards[value].get("token", false)):
+			error = "Only Original Elements cards can enter this collection."
+			return ERR_INVALID_DATA
+		candidate.owned[value] = int(candidate.owned.get(value, 0)) + 1
+	return _write(candidate)
+
+func card_price(id: String) -> int:
+	return Economy.buy_price(catalog.cards.get(id, {}))
+
+func can_purchase(id: String) -> bool:
+	return Economy.purchasable(catalog.cards.get(id, {}))
+
+func purchase(id: String, amount: int = 1) -> Error:
+	if not _current():
+		return ERR_UNAUTHORIZED
+	if not can_purchase(id) or amount < 1 or amount > MAX_CARDS:
+		error = "This card is not for sale in the Bazaar."
+		return ERR_INVALID_PARAMETER
+	var price := card_price(id) * amount
+	if CurrencyMgr.get_currency(CURRENCY_ID) < price:
+		error = "Not enough Electrum."
+		return ERR_UNAVAILABLE
+	var candidate := _state.duplicate(true)
+	candidate.owned[id] = int(candidate.owned.get(id, 0)) + amount
+	candidate.progression.bought = true
+	return _exchange(candidate, -price)
+
+func sell_price(id: String) -> int:
+	return Economy.sell_price(catalog.cards.get(id, {}))
+
+func sellable_count(id: String) -> int:
+	if sell_price(id) <= 0:
+		return 0
+	var reserved := 0
+	for deck: Dictionary in saved_decks():
+		reserved = maxi(reserved, deck.cards.count(id))
+	return maxi(0, owned_count(id) - reserved)
+
+func sell(id: String) -> Error:
+	if not _current():
+		return ERR_UNAUTHORIZED
+	if sellable_count(id) < 1:
+		error = "Keep enough copies for your saved decks."
+		return ERR_UNAVAILABLE
+	var candidate := _state.duplicate(true)
+	candidate.owned[id] = owned_count(id) - 1
+	candidate.progression.sold = true
+	return _exchange(candidate, sell_price(id))
+
+func _exchange(candidate: Dictionary, amount: int) -> Error:
+	var identity := "iconic_elements:collection:%s" % Crypto.new().generate_random_bytes(16).hex_encode()
+	var result: Error = CurrencyMgr.apply_currency_transaction(CURRENCY_ID, identity, amount, {FILE_NAME: candidate}, str(ProfileMgr.get_profile_id()))
+	if result == OK:
+		_state = candidate
+		error = ""
+		_register_profile_providers()
+		_evaluate_collection_unlocks()
+	else:
+		error = "Collection transaction could not finish (%s). Reopen the collection to recover it." % error_string(result)
+	return result
+
+func validate_deck(deck: Dictionary, require_owned: bool = true) -> String:
+	if not deck.get("cards") is Array:
+		return "Choose cards for this deck."
+	if deck.cards.size() < MIN_CARDS or deck.cards.size() > MAX_CARDS:
+		return "Elements decks need 30–60 cards."
+	if int(deck.get("mark", 0)) < 1 or int(deck.get("mark", 0)) > 12:
+		return "Choose one of the twelve deck elements."
+	if str(deck.get("name", "")).strip_edges().is_empty():
+		return "Give this deck a name."
+	for id: Variant in deck.cards:
+		if not id is String or not catalog.cards.has(id):
+			return "This deck contains a card outside the EtG season."
+	var legality := Rules.validate_cards(catalog.cards, deck.cards)
+	if not legality.is_empty():
+		return legality
+	var counts := count_cards(deck.cards)
+	for id: String in counts:
+		if require_owned and int(counts[id]) > owned_count(id):
+			return "You need more copies of %s." % catalog.cards[id].name
+	if not str(deck.get("portrait_card_id", "")).is_empty() and not str(deck.portrait_card_id) in deck.cards:
+		return "Choose a portrait from a card in this deck."
+	return ""
+
+func save_deck(deck: Dictionary) -> Error:
+	if not _current():
+		return ERR_UNAUTHORIZED
+	error = validate_deck(deck)
+	if not error.is_empty():
+		return ERR_INVALID_DATA
+	var record := {"id": str(deck.get("id", "")), "name": str(deck.name).strip_edges(), "mark": int(deck.mark),
+		"cards": deck.cards.duplicate(), "portrait_card_id": str(deck.get("portrait_card_id", "")), "valid": true, "group": "player"}
+	if record.id.is_empty():
+		record.id = "ie_player_%d_%d" % [Time.get_unix_time_from_system(), Time.get_ticks_usec()]
+	if record.portrait_card_id.is_empty():
+		record.portrait_card_id = _default_portrait(record.cards)
+	var candidate := _state.duplicate(true)
+	var found := false
+	for index: int in candidate.decks.size():
+		if candidate.decks[index].id == record.id:
+			candidate.decks[index] = record
+			found = true
+			break
+	if not found:
+		candidate.decks.append(record)
+	candidate.active = record.id
+	if record.cards.size() < 40:
+		candidate.progression.deck_improved = true
+	return _write(candidate)
+
+func set_active_deck(id: String) -> Error:
+	if not _current():
+		return ERR_UNAUTHORIZED
+	if not saved_decks().any(func(deck: Dictionary) -> bool: return deck.id == id):
+		return ERR_DOES_NOT_EXIST
+	var candidate := _state.duplicate(true)
+	candidate.active = id
+	return _write(candidate)
+
+func set_identity(id: String, mark: int, portrait_card_id: String) -> Error:
+	if not _current():
+		return ERR_UNAUTHORIZED
+	var candidate := _state.duplicate(true)
+	for deck: Dictionary in candidate.decks:
+		if deck.id != id:
+			continue
+		if mark < 1 or mark > 12 or not portrait_card_id in deck.cards:
+			return ERR_INVALID_DATA
+		deck.mark = mark
+		deck.portrait_card_id = portrait_card_id
+		return _write(candidate)
+	return ERR_DOES_NOT_EXIST
+
+func card_definition(id: String) -> CardDefinition:
+	if not catalog.cards.has(id):
+		return null
+	var card: Dictionary = catalog.cards[id]
+	var definition: CardDefinition = Adapter.make_instance(card).definition
+	definition.id = StringName(id)
+	# The shared browser's grouped ordering uses this numeric field. In the
+	# Elements-only collection it represents the card's element, not a core guild.
+	definition.faction = int(card.get("element", 0))
+	definition.set_meta("season_label", SEASON)
+	return definition
+
+func deck_entries() -> Array:
+	var entries: Array = []
+	for source: Dictionary in saved_decks():
+		var deck := DeckDefinition.new()
+		deck.deck_name = source.name
+		deck.set_meta("use_local_portrait", true)
+		deck.set_meta("allow_any_portrait", true)
+		for id: String in source.cards:
+			deck.card_ids.append(StringName(id))
+		deck.profile_card_id = StringName(str(source.portrait_card_id))
+		entries.append({"key": source.id, "deck": deck, "xl": false, "label": source.name,
+			"group_key": int(source.mark), "group_label": Catalog.ELEMENTS[int(source.mark)], "accent": Adapter.element_text_color(int(source.mark))})
+	return entries
+
+func _current() -> bool:
+	if not error.is_empty() and _state.is_empty():
+		return false
+	if _scope.is_empty() or _scope != ProfileMgr.get_profile_dir():
+		error = "Your profile changed. Reopen the Elements collection."
+		return false
+	if _state.is_empty():
+		return false
+	# Other open surfaces (rewards, console, shop) may have saved since this object loaded.
+	return load_profile()
+
+func _valid_state(value: Variant) -> bool:
+	if not value is Dictionary or not value.get("owned") is Dictionary or not value.get("decks") is Array:
+		return false
+	var version: Variant = value.get("version")
+	if not (version is int or version is float) or float(version) not in [1.0, 2.0]:
+		return false
+	for id: Variant in value.owned:
+		if not id is String or not catalog.cards.has(id):
+			return false
+		var count: Variant = value.owned[id]
+		if not (count is int or count is float) or not is_finite(float(count)) or float(count) != floor(float(count)) or int(count) < 0:
+			return false
+	if value.has("progression") and not Progression.valid(value.progression):
+		return false
+	var seen: Dictionary = {}
+	for deck: Variant in value.decks:
+		if not deck is Dictionary or str(deck.get("id", "")).is_empty() or seen.has(deck.id) or not _valid_saved_deck(deck):
+			return false
+		seen[deck.id] = true
+	if int(value.version) == 2:
+		if not value.get("starter_selected") is bool:
+			return false
+		if not value.starter_selected and seen.is_empty():
+			return str(value.get("active", "")).is_empty()
+	return not seen.is_empty() and seen.has(value.get("active", ""))
+
+func _write(candidate: Dictionary) -> Error:
+	if _scope.is_empty() or _scope != ProfileMgr.get_profile_dir():
+		return ERR_UNAUTHORIZED
+	var path := ProfileMgr.get_profile_path(FILE_NAME)
+	var result := ProfileJSON.recover(_scope)
+	if result == OK:
+		result = ProfileJSON.write(path, candidate)
+	if result == OK:
+		_state = candidate
+		error = ""
+		_register_profile_providers()
+		_evaluate_collection_unlocks()
+	else:
+		error = "Unable to save your Elements collection."
+	return result
+
+func _picture_entries() -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	for id: String in _state.get("owned", {}):
+		if owned_count(id) < 1:
+			continue
+		var card: Dictionary = catalog.cards.get(id, {})
+		if card.is_empty() or Adapter.card_art(card) == null:
+			continue
+		entries.append({"id": id, "tooltip": str(card.name), "focus": null})
+	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return str(a.tooltip).naturalnocasecmp_to(str(b.tooltip)) < 0)
+	return entries
+
+func _picture_texture(id: String) -> Texture2D:
+	return Adapter.detail_art(catalog.cards.get(id, {})) if owned_count(id) > 0 else null
+
+func _profile_banners() -> Array[Dictionary]:
+	var banners: Array[Dictionary] = []
+	for element in range(1, 13):
+		banners.append({
+			"id": StringName("iconic_element_%d" % element),
+			"label": str(Catalog.ELEMENTS[element]),
+			"color": Adapter.element_color(element),
+			"border": Adapter.SECOND_COLORS[element],
+		})
+	return banners
+
+func _banner_unlocked(banner_id: StringName) -> bool:
+	var prefix := "iconic_element_"
+	if not str(banner_id).begins_with(prefix):
+		return false
+	return _owns_element_core(str(banner_id).trim_prefix(prefix).to_int())
+
+func _base_core_ids(element: int) -> Array[String]:
+	var ids: Array[String] = []
+	for id: String in catalog.cards:
+		var card: Dictionary = catalog.cards[id]
+		if int(card.get("element", 0)) == element and Economy.purchasable(card):
+			ids.append(id)
+	ids.sort()
+	return ids
+
+func _owns_family(base_id: String) -> bool:
+	var card: Dictionary = catalog.cards.get(base_id, {})
+	var upgraded_id := "etg_v_%d" % (int(card.get("code", 0)) + 2000)
+	return owned_count(base_id) > 0 or owned_count(upgraded_id) > 0
+
+func _owns_element_core(element: int) -> bool:
+	var ids := _base_core_ids(element)
+	return not ids.is_empty() and ids.all(_owns_family)
+
+func _upgraded_element_core(element: int) -> bool:
+	var ids := _base_core_ids(element)
+	if ids.is_empty():
+		return false
+	for base_id: String in ids:
+		var upgraded_id := "etg_v_%d" % (int(catalog.cards[base_id].code) + 2000)
+		if owned_count(upgraded_id) < 1:
+			return false
+	return true
+
+func _owns_named_set(predicate: Callable) -> bool:
+	var found := false
+	for id: String in catalog.cards:
+		var card: Dictionary = catalog.cards[id]
+		if not predicate.call(card):
+			continue
+		found = true
+		if owned_count(id) < 1:
+			return false
+	return found
+
+func _evaluate_collection_unlocks() -> void:
+	if not ProfileMgr.has_profile() or catalog == null or _state.is_empty():
+		return
+	for element in range(1, 13):
+		var slug: String = str(Catalog.ELEMENTS[element]).to_lower()
+		if _owns_element_core(element):
+			AchievementMgr.force_unlock(StringName("mod:iconic_elements:%s_collector" % slug))
+		if _upgraded_element_core(element):
+			AchievementMgr.force_unlock(StringName("mod:iconic_elements:%s_curator" % slug))
+	if _owns_named_set(func(card: Dictionary) -> bool:
+		return str(card.get("name", "")).begins_with("Shard of ")):
+		AchievementMgr.force_unlock(&"mod:iconic_elements:shard_collector")
+	if _owns_named_set(func(card: Dictionary) -> bool:
+		var name := str(card.get("name", ""))
+		return name.ends_with(" Dragon") or name.begins_with("Dragon ")):
+		AchievementMgr.force_unlock(&"mod:iconic_elements:dragon_tamer")
+	if _owns_named_set(func(card: Dictionary) -> bool:
+		return "Nymph" in str(card.get("name", ""))):
+		AchievementMgr.force_unlock(&"mod:iconic_elements:nymphomaniac")
+	ProfileMgr.check_banner_unlocks()
+
+func _valid_saved_deck(deck: Dictionary) -> bool:
+	# Legacy decks may violate restored player rules; preserve them for inspection/repair.
+	if not deck.get("cards") is Array or not deck.get("name") is String or int(deck.get("mark", 0)) not in range(1, 13):
+		return false
+	for id: Variant in deck.cards:
+		if not id is String or not catalog.cards.has(id):
+			return false
+	return true
+
+func prepare_grant(ids: Array) -> Dictionary:
+	if not _current():
+		return {"error": ERR_UNAUTHORIZED, "data": {}}
+	var candidate := _state.duplicate(true)
+	for id: Variant in ids:
+		if not id is String or not catalog.cards.has(id) or bool(catalog.cards[id].get("token", false)):
+			return {"error": ERR_INVALID_DATA, "data": {}}
+		candidate.owned[id] = int(candidate.owned.get(id, 0)) + 1
+	return {"error": OK, "data": candidate}
+
+func progression_state() -> Dictionary:
+	return _state.get("progression", Progression.initial()).duplicate(true)
+
+func quest_status() -> Dictionary:
+	return Progression.status(progression_state())
+
+func level_unlocked(level: int) -> bool:
+	return level != 6 or int(progression_state().quest) >= 7
+
+func rare_weapon_ids() -> Array[String]:
+	var result: Array[String] = []
+	for id: String in catalog.cards:
+		var card: Dictionary = catalog.cards[id]
+		if card.kind == "weapon" and not card.upgraded and int(card.rarity) == 6 and int(card.element) > 0:
+			result.append(id)
+	result.sort()
+	return result
+
+func claim_quest(rare_id: String = "") -> Error:
+	if not _current():
+		return ERR_UNAUTHORIZED
+	var quest := quest_status()
+	if not quest.ready:
+		error = "Complete the current quest first."
+		return ERR_UNAVAILABLE
+	var candidate := _state.duplicate(true)
+	if int(quest.index) == 6:
+		if rare_id not in rare_weapon_ids():
+			error = "Choose one of the twelve rare weapons."
+			return ERR_INVALID_PARAMETER
+		candidate.owned[rare_id] = int(candidate.owned.get(rare_id, 0)) + 1
+		candidate.progression.rare_weapon = rare_id
+	candidate.progression.quest = int(quest.index) + 1
+	return _exchange(candidate, int(quest.reward))
+
+func prepare_match_progress(won: bool, level: int, hp: int, max_hp: int) -> Dictionary:
+	if not _current():
+		return {"error": ERR_UNAUTHORIZED, "data": {}}
+	var candidate := _state.duplicate(true)
+	candidate.progression = Progression.match_result(candidate.progression, won, level, hp, max_hp)
+	return {"error": OK, "data": candidate}
+
+func upgrade_card(id: String) -> Error:
+	if not _current():
+		return ERR_UNAUTHORIZED
+	if not level_unlocked(6):
+		error = "Finish the seven quests to unlock upgrades."
+		return ERR_UNAVAILABLE
+	var card: Dictionary = catalog.cards.get(id, {})
+	if card.is_empty() or bool(card.get("upgraded", false)) or bool(card.get("token", false)) or owned_count(id) < 1:
+		error = "Choose an owned base card to upgrade."
+		return ERR_INVALID_PARAMETER
+	var upgraded_id := "etg_v_%d" % (int(card.code) + 2000)
+	if not catalog.cards.has(upgraded_id):
+		return ERR_INVALID_DATA
+	if CurrencyMgr.get_currency(CURRENCY_ID) < Economy.UPGRADE_COST:
+		error = "An upgrade costs 1,500 Electrum."
+		return ERR_UNAVAILABLE
+	var candidate := _state.duplicate(true)
+	candidate.owned[id] = owned_count(id) - 1
+	candidate.owned[upgraded_id] = int(candidate.owned.get(upgraded_id, 0)) + 1
+	# Replace only the newly missing reserved copy in each saved deck.
+	for deck: Dictionary in candidate.decks:
+		if deck.cards.count(id) > int(candidate.owned[id]):
+			deck.cards[deck.cards.find(id)] = upgraded_id
+			if deck.portrait_card_id == id and not id in deck.cards:
+				deck.portrait_card_id = upgraded_id
+	return _exchange(candidate, -Economy.UPGRADE_COST)

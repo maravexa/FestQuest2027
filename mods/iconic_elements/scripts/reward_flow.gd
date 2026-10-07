@@ -1,0 +1,273 @@
+extends RefCounted
+## Profile-bound settlement and presentation through the existing TCG reward screen and reels.
+## Receipts, currency and achievement progress commit together; unplayed spins are forfeited.
+const ProfileJSON = preload("res://shared/util/profile_json.gd")
+const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
+const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
+const Collection = preload("res://mods/iconic_elements/scripts/collection_service.gd")
+const DetailPanel = preload("res://mods/iconic_elements/scripts/detail_panel.gd")
+const Loot = preload("res://mods/iconic_elements/scripts/loot_policy.gd")
+const RECEIPT_FILE := "iconic_elements_rewards.json"
+
+var engine: RefCounted
+var side: int = 0
+var level: int = 0
+var multiplayer_mode: bool = false
+var opponent_ids: Array = []
+var profile_id := ""
+var profile_path := ""
+var error := ""
+var _settlement: Dictionary = {}
+var _presented := false
+var _closed := false
+var _screen: PostGameController
+var _collection: RefCounted
+var _definitions: Dictionary = {}
+var _committed_cards: Array[String] = []
+var _retry_spin_index := -1
+const CURRENCY_ID := Collection.CURRENCY_ID
+
+func configure(p_engine: RefCounted, p_side: int = 0, p_level: int = 0, p_multiplayer: bool = false, p_opponent_ids: Array = []) -> void:
+	engine = p_engine
+	side = p_side if p_side in [0, 1] else -1
+	level = clampi(p_level, 0, Loot.LEVEL_SPINS.size() - 1)
+	multiplayer_mode = p_multiplayer
+	opponent_ids = p_opponent_ids.duplicate()
+	var profile: Node = _root().get_node("ProfileMgr")
+	# A reused terminal engine remains bound to the profile that began it.
+	if not engine.has_meta("iconic_elements_reward_profile"):
+		engine.set_meta("iconic_elements_reward_profile", str(profile.get_profile_id()))
+		engine.set_meta("iconic_elements_reward_path", str(profile.get_profile_path(RECEIPT_FILE)))
+	profile_id = str(engine.get_meta("iconic_elements_reward_profile"))
+	profile_path = str(engine.get_meta("iconic_elements_reward_path"))
+
+func _root() -> Window:
+	return (Engine.get_main_loop() as SceneTree).root
+
+func profile_is_current() -> bool:
+	var profile: Node = _root().get_node("ProfileMgr")
+	return not _closed and not profile_id.is_empty() and profile.has_profile() and str(profile.get_profile_id()) == profile_id
+
+func cancel() -> void:
+	_closed = true
+
+static func card_allowed(card: CardDefinition) -> bool:
+	return card != null and str(card.id).begins_with("etg_v_") and card.has_meta("iconic_elements")
+
+func _ensure_collection() -> bool:
+	if _collection != null:
+		return _collection.error.is_empty()
+	var catalog := Catalog.new()
+	catalog.cards = engine.cards.duplicate(true)
+	_collection = Collection.new()
+	_collection.configure(catalog)
+	return _collection.error.is_empty()
+
+func _definition(id: String) -> CardDefinition:
+	if not _definitions.has(id) and _ensure_collection():
+		_definitions[id] = _collection.card_definition(id)
+	return _definitions.get(id) as CardDefinition
+
+func reward_cards() -> Array[CardDefinition]:
+	var out: Array[CardDefinition] = []
+	for id: String in Loot.pool(engine.cards, opponent_ids, level in [4, 6], level == 6):
+		var card := _definition(id)
+		if card != null:
+			out.append(card)
+	return out
+
+func roll_spin() -> Dictionary:
+	if not profile_is_current() or not _ensure_collection() or not _collection.load_profile() or _settlement.is_empty() or not bool(_settlement.get("fresh", false)):
+		return {"faces": [], "card": null}
+	var token := str(engine.get("match_id"))
+	var parser := JSON.new()
+	if parser.parse(FileAccess.get_file_as_string(profile_path)) != OK or not parser.data is Dictionary:
+		return {"faces": [], "card": null}
+	var receipt: Dictionary = parser.data
+	if not receipt.get("matches") is Dictionary or not receipt.matches.get(token) is Dictionary:
+		return {"faces": [], "card": null}
+	var record: Dictionary = receipt.matches[token]
+	var spin_index := int(record.get("consumed_spins", 0))
+	if _retry_spin_index >= 0 and spin_index > _retry_spin_index:
+		var recovered_roll: Dictionary = record.get("spin_results", [])[_retry_spin_index]
+		_retry_spin_index = -1
+		return _present_roll(recovered_roll)
+	if spin_index >= int(record.get("spins", 0)):
+		return {"faces": [], "card": null}
+	var rolled := Loot.roll(engine.cards, opponent_ids, Callable(), level in [4, 6], level == 6)
+	if rolled.faces.is_empty():
+		return {"faces": [], "card": null}
+	var prize_id := str(rolled.card_id)
+	var prepared: Dictionary = _collection.prepare_grant([] if prize_id.is_empty() else [prize_id])
+	if prepared.error != OK:
+		return {"faces": [], "card": null}
+	record.consumed_spins = spin_index + 1
+	if not record.has("spin_results"):
+		record.spin_results = []
+	record.spin_results.append(rolled.duplicate(true))
+	var files := {RECEIPT_FILE: receipt, Collection.FILE_NAME: prepared.data}
+	_retry_spin_index = spin_index
+	var saved: Error = CurrencyMgr.apply_currency_transaction(CURRENCY_ID, "iconic_elements:spin:%s:%d" % [token, spin_index], int(rolled.electrum), files, profile_id)
+	if saved != OK:
+		error = "The spin could not be saved. Reopen Elements to recover pending rewards."
+		if is_instance_valid(_screen):
+			_screen.set_note(error)
+		return {"faces": [], "card": null}
+	_retry_spin_index = -1
+	return _present_roll(rolled)
+
+func _present_roll(rolled: Dictionary) -> Dictionary:
+	var prize_id := str(rolled.card_id)
+	if not prize_id.is_empty():
+		_committed_cards.append(prize_id)
+	var faces: Array = []
+	for id: String in rolled.faces:
+		faces.append(_definition(id))
+	if int(rolled.electrum) > 0 and is_instance_valid(_screen):
+		_screen.set_note("Matching first two reels: +5 Electrum.")
+	return {"faces": faces, "card": _definition(prize_id) if not prize_id.is_empty() else null}
+
+func _award_card(card: CardDefinition) -> bool:
+	# The collection, pair payment and spin receipt committed before animation began.
+	if not profile_is_current() or not card_allowed(card) or str(card.id) not in _committed_cards:
+		return false
+	_committed_cards.erase(str(card.id))
+	return true
+
+func _card_texture(card: CardDefinition) -> Texture2D:
+	return Adapter.card_art(card.get_meta("iconic_elements", {}))
+
+func _card_color(card: CardDefinition) -> Color:
+	return Adapter.element_text_color(int(card.get_meta("iconic_elements", {}).get("element", 0)))
+
+func _card_preview(holder: Control, card: CardDefinition) -> void:
+	var detail := DetailPanel.new()
+	detail.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	holder.add_child(detail)
+	detail.update_card(Adapter.make_instance(card.get_meta("iconic_elements", {})))
+
+func settle() -> Dictionary:
+	if not _settlement.is_empty():
+		return _settlement.duplicate(true)
+	if engine == null or engine.winner < 0 or engine.players.size() != 2:
+		return {}
+	_settlement = {"doubloons": 0, "spins": 0, "tier": 0, "fresh": false, "note": ""}
+	if side not in [0, 1]:
+		_settlement.note = "Spectators do not receive match rewards."
+		return _settlement.duplicate(true)
+	if bool(engine.get_meta("iconic_elements_practice", false)):
+		_settlement.note = "Quickplay practice awards no Electrum, score, quest progress or Spoils of War."
+		return _settlement.duplicate(true)
+	if multiplayer_mode:
+		_settlement.note = "LAN matches award no Electrum, score or Spoils of War."
+		return _settlement.duplicate(true)
+	if not profile_is_current():
+		_settlement.note = "Rewards belong to the profile that started this match."
+		return _settlement.duplicate(true)
+	var token := str(engine.get("match_id"))
+	if token.is_empty():
+		error = "The match has no reward receipt identity."
+		_settlement.note = error
+		return _settlement.duplicate(true)
+	var receipt := {"version": 1, "matches": {}}
+	var pending := FileAccess.file_exists(profile_path.get_base_dir().path_join(ProfileJSON.JOURNAL))
+	var recovered := ProfileJSON.recover(profile_path.get_base_dir())
+	if recovered != OK:
+		error = "Pending rewards could not be recovered (%s)." % error_string(recovered)
+		_settlement.note = error
+		return _settlement.duplicate(true)
+	if pending:
+		_root().get_node("CurrencyMgr").reload_from_disk()
+		_root().get_node("AchievementMgr").accept_profile_transaction()
+	if FileAccess.file_exists(profile_path):
+		var parser := JSON.new()
+		var parsed := parser.parse(FileAccess.get_file_as_string(profile_path))
+		var loaded: Variant = parser.data
+		if parsed != OK or not loaded is Dictionary or loaded.get("version") != 1 or not loaded.get("matches") is Dictionary:
+			error = "Reward receipts could not be read; no new rewards were issued."
+			_settlement.note = error
+			return _settlement.duplicate(true)
+		receipt = loaded
+	if receipt.matches.has(token):
+		_settlement.note = "This match's rewards have already been settled."
+		return _settlement.duplicate(true)
+	if not _ensure_collection():
+		error = str(_collection.error)
+		_settlement.note = error
+		return _settlement.duplicate(true)
+	var won: bool = engine.winner == side
+	var amount := _base_reward() + int(engine.get_meta("iconic_elements_entry_cost", 0)) if won else 0
+	var cards := reward_cards()
+	var spins: int = Loot.LEVEL_SPINS[level] if won and not cards.is_empty() else 0
+	receipt.matches[token] = {"doubloons": amount, "spins": spins, "level": level, "winner": int(engine.winner), "settled_at": Time.get_unix_time_from_system()}
+	var player: Dictionary = engine.players[side]
+	var progress: Dictionary = _collection.prepare_match_progress(won, level, int(player.hp), int(player.get("max_hp", 100)))
+	if progress.error != OK:
+		_settlement.note = "Progression could not be saved; no new rewards were issued."
+		return _settlement.duplicate(true)
+	var files := {RECEIPT_FILE: receipt, Collection.FILE_NAME: progress.data}
+	if won:
+		var achievements: Node = _root().get_node("AchievementMgr")
+		var prepared: Dictionary = achievements.prepare_mod_event("iconic_elements", "campaign_win", profile_id)
+		if prepared.error != OK:
+			error = "Achievement progress could not be read; saved files were preserved."
+			_settlement.note = error
+			return _settlement.duplicate(true)
+		files[achievements.ACHIEVEMENTS_FILE] = prepared.data
+	var saved: Error = _root().get_node("CurrencyMgr").apply_currency_transaction(CURRENCY_ID, "iconic_elements:reward:" + token, amount, files, profile_id)
+	if saved != OK:
+		error = "Rewards could not finish saving (%s). Pending rewards will recover when storage is available." % error_string(saved)
+		_settlement.note = error
+		return _settlement.duplicate(true)
+	if won:
+		_root().get_node("AchievementMgr").accept_profile_transaction()
+	_settlement.merge({"doubloons": amount, "spins": spins, "fresh": true}, true)
+	return _settlement.duplicate(true)
+
+func _base_reward() -> int:
+	var player: Dictionary = engine.players[side]
+	return Loot.currency(level, int(player.hp), int(player.get("max_hp", 100)))
+
+func present(parent: Node) -> PostGameController:
+	if is_instance_valid(_screen):
+		return _screen
+	var settled := settle()
+	if settled.is_empty():
+		return null
+	var can_spin: bool = int(settled.spins) > 0 and not _presented
+	_presented = true
+	_screen = PostGameController.new()
+	_screen.name = "IconicElementsResults"
+	_screen.viewer_mode = multiplayer_mode or side < 0
+	_screen.configure_reward_source({"award_card": _award_card, "preview": _card_preview,
+		"guard": profile_is_current, "filter": card_allowed, "spin": roll_spin,
+		"currency": CurrencyMgr.get_currency_definition(CURRENCY_ID),
+		"spins": int(settled.spins), "texture": _card_texture, "color": _card_color})
+	parent.add_child(_screen)
+	_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var won: bool = side >= 0 and engine.winner == side
+	_screen.show_results("victory" if won else "defeat", Constants.GuildFaction.MAGES_GUILD, Constants.GuildFaction.MAGES_GUILD,
+		int(engine.turn_number), null, {}, int(settled.doubloons), can_spin, int(settled.tier), reward_cards() if can_spin else [])
+	_build_review(_screen)
+	_screen.set_subtitle_rich("")
+	var note: String = str(settled.note)
+	if note.is_empty():
+		note = "EtG season · %s" % Catalog.new().level_definitions()[level].name
+	_screen.set_note(note)
+	if side < 0:
+		_screen.title_label.text = "MATCH COMPLETE"
+	if not can_spin and not note.is_empty():
+		_screen.set_spoils_note(note if not bool(settled.fresh) else "No spoils — win a challenge to earn spins.")
+	AudioMgr.play_sfx(&"victory" if won or side < 0 else &"defeat")
+	return _screen
+
+func _build_review(screen: PostGameController) -> void:
+	# The alternate engine has no TCG pip/combat counters. Show only measured final state.
+	var a: Dictionary = engine.players[maxi(side, 0)]
+	var b: Dictionary = engine.players[1 - maxi(side, 0)]
+	screen.set_summary_rows([
+		{"label": "Turns", "player": str(engine.turn_number), "opponent": "—"},
+		{"label": "Final HP", "player": str(maxi(0, int(a.hp))), "opponent": str(maxi(0, int(b.hp)))},
+		{"label": "Cards Remaining", "player": str(a.get("deck_count", a.deck.size())), "opponent": str(b.get("deck_count", b.deck.size()))},
+		{"label": "Creatures on field", "player": str(a.creatures.size()), "opponent": str(b.creatures.size())},
+		{"label": "Pillars on field", "player": str(a.pillars.size()), "opponent": str(b.pillars.size())}])

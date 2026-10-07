@@ -1,0 +1,245 @@
+extends Node
+const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
+const Match = preload("res://mods/iconic_elements/scripts/match.gd")
+const Loot = preload("res://mods/iconic_elements/scripts/loot_policy.gd")
+const Collection = preload("res://mods/iconic_elements/scripts/collection_service.gd")
+const Rewards = preload("res://mods/iconic_elements/scripts/reward_flow.gd")
+var failures := 0
+var checks := 0
+var catalog = Catalog.new()
+var opponent: Array = []
+var collection = Collection.new()
+
+func check(condition: bool, label: String) -> void:
+	checks += 1
+	if not condition:
+		failures += 1
+		push_error("IconicElements rewards: " + label)
+
+func _ready() -> void:
+	run.call_deferred()
+
+func fresh() -> RefCounted:
+	var engine = Match.new()
+	check(engine.start(catalog.cards, [catalog.starter_deck(6), opponent], [6, 7], 128, 0), "start reward fixture")
+	return engine
+
+func flow(engine: RefCounted, level: int = 0, side: int = 0, pvp: bool = false) -> RefCounted:
+	var rewards = Rewards.new()
+	rewards.configure(engine, side, level, pvp, opponent)
+	return rewards
+
+func total_owned(season: int = -1) -> int:
+	var count := 0
+	for card: CardDefinition in CardDatabase.get_all_cards():
+		if season < 0 or int(card.season) == season:
+			count += CardCollectionMgr.get_owned_count(card.id)
+	return count
+
+func original_owned() -> int:
+	collection.load_profile()
+	var count := 0
+	for amount: int in collection.owned_cards().values():
+		count += amount
+	return count
+
+func check_loot_policy() -> void:
+	var pool := Loot.pool(catalog.cards, ["etg_v_1600", "etg_v_1016", "etg_v_3016", "missing", "etg_v_1601", "etg_v_1601", "etg_v_1604", "etg_v_3600"])
+	check(pool == ["etg_v_1601", "etg_v_1601", "etg_v_1604"], "ordinary levels exclude upgraded cards while retaining eligible deck duplicates")
+	check(not Loot.eligible(catalog.cards["etg_v_1032"]), "generated-only cards excluded from loot")
+	var nymph: Dictionary = Loot.roll(catalog.cards, ["etg_v_1620"])
+	check(nymph.faces == [Loot.RELIC_ID, Loot.RELIC_ID, Loot.RELIC_ID] and nymph.card_id == Loot.RELIC_ID, "rarity15 Nymph replaces with Relic1033")
+	var upgraded: Dictionary = Loot.roll(catalog.cards, ["etg_v_3620"], Callable(), true)
+	check(upgraded.card_id == Loot.RELIC_ID and Loot.pool(catalog.cards, ["etg_v_3620"]).is_empty(), "upgraded eligibility is explicit and ordinary levels exclude it")
+	var choices: Array = [0, 0, 1, 1, 1, 0, 1, 2]
+	var rolled: Dictionary = Loot.roll(catalog.cards, ["etg_v_3600", "etg_v_1601"], func(_count: int) -> int: return int(choices.pop_front()), true)
+	check(choices.is_empty() and rolled.faces == ["etg_v_3600", "etg_v_1601", "etg_v_1601"] and rolled.card_id == "", "False God uses its upgraded deck pool with the original candidate rolls")
+	choices = [0, 1, 1, 0, 0, 0, 1]
+	var pair: Dictionary = Loot.roll(catalog.cards, ["etg_v_1601", "etg_v_1604"], func(_count: int) -> int: return int(choices.pop_front()))
+	check(pair.electrum == 5 and pair.card_id == "", "first-two pair awards5 Electrum without a card")
+	choices = [0, 1, 1, 0, 1, 1, 1]
+	rolled = Loot.roll(catalog.cards, ["etg_v_1601", "etg_v_1604"], func(_count: int) -> int: return int(choices.pop_front()))
+	check(choices.is_empty() and rolled.faces == ["etg_v_1604", "etg_v_1604", "etg_v_1604"] and rolled.card_id == "etg_v_1604", "four weighted candidates and three draws with replacement pay only an exact match")
+	check(Loot.roll(catalog.cards, ["etg_v_1600"]).faces.is_empty(), "all-free deck has no reward fallback into Icons")
+	check(Loot.currency(0, 75, 100) == 1 and Loot.currency(3, 100, 100) == 40 and Loot.currency(4, 100, 100) == 80 and Loot.currency(6, 100, 100) == 120, "level rows apply full-health mastery to independent base+HP rewards")
+
+func run() -> void:
+	var profile := get_node("/root/ProfileMgr")
+	profile.create_profile("IconicElements Rewards Test", "res://icons_tcg/data/test/test_player_deck.tres")
+	catalog.rebuild(CardDatabase.get_all_cards())
+	opponent = catalog.starter_deck(7)
+	collection.configure(catalog)
+	check(collection.choose_starter(6) == OK, "reward fixture owns its selected Original starter")
+	check_loot_policy()
+	var engine = fresh()
+	var rewards = flow(engine)
+	var prize_cards: Array[CardDefinition] = rewards.reward_cards()
+	check(not prize_cards.is_empty() and prize_cards.size() == Loot.pool(catalog.cards, opponent).size(), "reward pool retains Original deck identity and eligible weighting")
+	for prize: CardDefinition in prize_cards:
+		check(str(prize.id).begins_with("etg_v_") and Rewards.card_allowed(prize), "prizes retain Original IDs instead of donating art IDs")
+	var balance: int = CurrencyMgr.get_currency(Collection.CURRENCY_ID)
+	check(rewards.settle().is_empty() and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance, "active games never pay")
+	engine.winner = 0
+	var doubloons_before := CurrencyMgr.get_doubloons_raw()
+	var paid: Dictionary = rewards.settle()
+	check(CurrencyMgr.get_doubloons_raw() == doubloons_before, "Elements rewards leave shared Doubloons untouched")
+	check(paid.fresh and paid.doubloons == 2 and paid.spins == 0, "Level 0 pays its tutorial reward without spins")
+	check(CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance + int(paid.doubloons), "legitimate currency credited")
+	check(AchievementMgr.is_unlocked(&"mod:iconic_elements:first_victory"), "settled campaign win earns mod achievement")
+	check(rewards.settle() == paid and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance + int(paid.doubloons), "repeated terminal settlement pays once")
+	var duplicate = flow(engine)
+	check(not duplicate.settle().fresh and duplicate.settle().spins == 0, "new result presenter cannot reclaim spent receipt")
+	check(CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance + int(paid.doubloons), "persistent receipt prevents duplicate currency")
+	var achievements: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(profile.get_profile_path("achievements.json")))
+	check(int(achievements.mod_progress.get("mod:iconic_elements:campaign_win", 0)) == 1, "persistent receipt prevents duplicate achievement progress")
+	var receipt_path: String = profile.get_profile_path(Rewards.RECEIPT_FILE)
+	var stored: Variant = JSON.parse_string(FileAccess.get_file_as_string(receipt_path))
+	check(stored is Dictionary and stored.matches.has(engine.match_id), "receipt persisted under origin profile")
+	for level: int in range(7):
+		var won = fresh()
+		won.winner = 0
+		var expected: Array[int] = [0, 1, 2, 3, 3, 3, 3]
+		var level_flow := flow(won, level)
+		if level == 6:
+			level_flow.opponent_ids = ["etg_v_3620"]
+		var grant: Dictionary = level_flow.settle()
+		check(grant.spins == expected[level], "level %d uses its configured Spoils of War spins" % level)
+	var lost = fresh()
+	lost.winner = 1
+	balance = CurrencyMgr.get_currency(Collection.CURRENCY_ID)
+	var loss: Dictionary = flow(lost, 6).settle()
+	check(loss.fresh and loss.spins == 0 and loss.doubloons == 0 and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance, "defeat/concede no reward or currency penalty")
+	for seat: int in [0, 1, -1]:
+		var online = fresh()
+		online.winner = 0
+		var grant: Dictionary = flow(online, 6, seat, true).settle()
+		check(grant.spins == 0 and grant.doubloons == 0 and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance, "PVP/spectator grants nothing for seat%d" % seat)
+	var spectator: Dictionary = flow(fresh(), 6, -1).settle()
+	check(spectator.is_empty(), "spectator active fixture remains unsettled")
+	achievements = JSON.parse_string(FileAccess.get_file_as_string(profile.get_profile_path("achievements.json")))
+	check(int(achievements.mod_progress.get("mod:iconic_elements:campaign_win", 0)) == 8, "losses, PVP and spectators do not advance campaign achievements")
+	var normalized = fresh()
+	normalized.players[0].max_hp = 200
+	normalized.players[0].hp = 150
+	normalized.winner = 0
+	normalized.set_meta("iconic_elements_entry_cost", 5)
+	var scaled: Dictionary = flow(normalized, 2).settle()
+	check(scaled.doubloons == 17, "Original HP reward uses HP/100 and refunds actual entry cost without mastery at150/200")
+	var wrong_profile = fresh()
+	var bound = flow(wrong_profile)
+	bound.profile_id = "not-the-active-profile"
+	wrong_profile.winner = 0
+	balance = CurrencyMgr.get_currency(Collection.CURRENCY_ID)
+	check(not bound.settle().fresh and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance, "origin profile guard rejects switched profile")
+	var unreadable = fresh()
+	var blocked = flow(unreadable)
+	blocked.profile_path = profile.get_profile_path("invalid_elements_receipts.json")
+	var invalid := FileAccess.open(blocked.profile_path, FileAccess.WRITE)
+	invalid.store_string("{not-valid")
+	invalid.close()
+	unreadable.winner = 0
+	check(not blocked.settle().fresh and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance, "invalid receipt file cannot grant untracked rewards")
+	var allowed: CardDefinition = prize_cards[0]
+	var excluded: CardDefinition = CardDatabase.get_card(&"mg_fire_mage_mik")
+	var slots := SlotMachineController.new()
+	add_child(slots)
+	slots.reward_card_filter = Rewards.card_allowed
+	slots.reward_card_texture = rewards._card_texture
+	slots.configure([excluded, allowed], 0)
+	check(slots._pool == [allowed], "mod filter rejects core Icons prize IDs")
+	slots.reward_card_filter = Callable()
+	slots.reward_card_texture = Callable()
+	slots.configure([excluded, CardDatabase.get_card(&"mg_ice_mage_ram")], 0)
+	check(slots._pool.size() == 2 and slots._spins_remaining == 1, "unset hooks preserve standard pool and spin count")
+	check(not slots.custom_spin_provider.is_valid(), "standard reels retain standard RNG tables")
+	slots.queue_free()
+	await get_tree().process_frame
+	var champion = fresh()
+	champion.winner = 0
+	var prize_flow = flow(champion, 6)
+	prize_flow.opponent_ids = ["etg_v_3620"]
+	var result: PostGameController = prize_flow.present(self)
+	check(result != null and result.visible and result._slot_machine._spins_remaining == 3, "shared PostGameController opens actual FalseGod spoils")
+	var spin_balance := CurrencyMgr.get_currency(Collection.CURRENCY_ID)
+	var copies := original_owned()
+	var icons_copies := total_owned()
+	var s27_copies := total_owned(Constants.Season.S27)
+	result._on_action_pressed()
+	check(result._slot_machine.is_spinning(), "SPIN ALL starts real reward machine")
+	await result._slot_machine.finished
+	check(not result._slot_machine.has_spins_remaining() and result._slot_machine._spins_remaining == 0, "all three Original FalseGod spins consumed")
+	check(CurrencyMgr.get_currency(Collection.CURRENCY_ID) == spin_balance + 15, "three triples also receive their first-two matching5 Electrum each")
+	check(original_owned() == copies + 3, "three matching Relic outcomes persist in EtG collection")
+	check(total_owned() == icons_copies, "EtG rewards never write donor cards into core Icons collection")
+	check(result._won_cards.size() == 3 and result._won_cards[0].id == StringName(Loot.RELIC_ID), "shared result tiles name actual Original prize")
+	check(result._reward_texture(result._reward_entries[0]) != null, "Original prize uses mapped card art in reward tile")
+	result._on_reward_tile_pressed(0)
+	check(result._reward_preview != null and result._reward_preview.find_children("*", "CardDetailCreaturePanel", true, false).size() == 1, "reward tile opens shared mod-specific detail preview")
+	result._close_reward_preview()
+	check(total_owned(Constants.Season.S27) == s27_copies, "claim spins cannot award S27 cards")
+	var after_cards := original_owned()
+	balance = CurrencyMgr.get_currency(Collection.CURRENCY_ID)
+	result._slot_machine.spin_all()
+	check(not result._slot_machine.is_spinning() and original_owned() == after_cards and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance, "spent spins cannot be replayed")
+	var back := [false]
+	result.back_requested.connect(func() -> void: back[0] = true)
+	result._on_action_pressed()
+	check(back[0], "CONTINUE emits menu dismissal")
+	prize_flow.cancel()
+	result.queue_free()
+	await get_tree().process_frame
+	var reopen: Dictionary = flow(champion, 6).settle()
+	check(reopen.spins == 0 and reopen.doubloons == 0 and original_owned() == after_cards, "reopening a finished result cannot farm rewards")
+	var abandoned = fresh()
+	abandoned.winner = 0
+	var abandoned_flow = flow(abandoned, 1)
+	abandoned_flow.opponent_ids = ["etg_v_1620"]
+	var abandoned_result: PostGameController = abandoned_flow.present(self)
+	abandoned_result._on_action_pressed()
+	abandoned_flow.cancel()
+	await abandoned_result._slot_machine.finished
+	check(original_owned() == after_cards + 1, "spin commits one card before reveal; closing forfeits only unstarted spins")
+	abandoned_result.queue_free()
+	await get_tree().process_frame
+	var retry_engine = fresh()
+	retry_engine.winner = 0
+	var retry_flow = flow(retry_engine, 1)
+	retry_flow.opponent_ids = ["etg_v_1603"]
+	check(retry_flow.settle().fresh, "retry fixture settles match first")
+	var before_retry := original_owned()
+	var retry_balance := CurrencyMgr.get_currency(Collection.CURRENCY_ID)
+	var blocker := ProfileMgr.get_profile_path(Collection.FILE_NAME) + ".tmp"
+	check(DirAccess.make_dir_recursive_absolute(blocker) == OK, "inject spin participant failure")
+	check(retry_flow.roll_spin().faces.is_empty(), "uncommitted spin is not revealed")
+	check(DirAccess.remove_absolute(blocker) == OK, "release spin participant failure")
+	var retried: Dictionary = retry_flow.roll_spin()
+	check(retried.faces.size() == 3 and retried.card != null and original_owned() == before_retry + 1 and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == retry_balance + 5, "live retry recovers and reveals the same paid spin exactly once")
+	check(retry_flow.roll_spin().faces.is_empty() and original_owned() == before_retry + 1, "retry did not create an additional spin entitlement")
+	var menu: Control = load("res://mods/iconic_elements/scenes/main_menu.tscn").instantiate()
+	add_child(menu)
+	menu._start_level(0)
+	menu.match_state.winner = 1
+	menu._reward_flow.settle()
+	menu._show_results()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(menu._overlay is PostGameController and menu._overlay.visible, "normal terminal action replaces board with postgame")
+	menu._overlay._on_action_pressed()
+	check(menu._overlay == null and menu._profile_bar.visible and menu._menu.visible, "result dismissal restores usable menu and ProfileBar")
+	menu._start_level(1)
+	balance = CurrencyMgr.get_currency(Collection.CURRENCY_ID)
+	menu.match_state.winner = 0
+	menu._reward_flow.settle()
+	menu._show_results()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(menu._overlay is PostGameController and menu._overlay._slot_machine.has_spins_remaining(), "resolved Original match automatically opens Spoils of War")
+	check(CurrencyMgr.get_currency(Collection.CURRENCY_ID) > balance, "normal winning action awards legitimate currency")
+	menu._overlay._on_action_pressed()
+	await menu._overlay._slot_machine.finished
+	menu._overlay._on_action_pressed()
+	check(menu._overlay == null and menu._profile_bar.visible, "claiming win spins then Continue restores menu")
+	menu.queue_free()
+	await get_tree().process_frame
+	print("ICONIC ELEMENTS REWARDS: %s (%d checks; %d failures)" % ["PASS" if failures == 0 else "FAIL", checks, failures])
+	AudioMgr.request_quit(0 if failures == 0 else 1)

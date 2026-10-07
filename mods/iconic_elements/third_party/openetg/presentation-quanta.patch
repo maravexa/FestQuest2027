@@ -1,0 +1,36 @@
+--- a/src/rs/src/skill.rs
++++ b/src/rs/src/skill.rs
+@@ -888,7 +888,16 @@
+ 
+ fn pillarcore(ctx: &mut Game, c: i16, n: i16) {
+ 	let card = ctx.get_card(ctx.get(c, Stat::card));
+-	ctx.spend(ctx.get_owner(c), card.element as i16, n * if card.element > 0 { -1 } else { -3 });
++	let owner = ctx.get_owner(c);
++	let before = ctx.get_player(owner).quanta;
++	ctx.spend(owner, card.element as i16, n * if card.element > 0 { -1 } else { -3 });
++	let after = ctx.get_player(owner).quanta;
++	for element in 0..12 {
++		let gain = after[element] as i16 - before[element] as i16;
++		if gain > 0 {
++			ctx.fx(c, Fx::Quanta(gain, element as i8 + 1));
++		}
++	}
+ }
+ 
+ fn quadpillarcore(ctx: &mut Game, eles: u16, c: i16, n: i16) {
+@@ -4086,7 +4095,15 @@
+ 				} else {
+ 					ctx.get_card(ctx.get(c, Stat::card)).element
+ 				} as i16;
++				let before = ctx.get_player(owner).quanta;
+ 				ctx.spend(owner, ele, ctx.get(c, Stat::charges) * if ele == etg::Chroma { -3 } else { -1 });
++				let after = ctx.get_player(owner).quanta;
++				for element in 0..12 {
++					let gain = after[element] as i16 - before[element] as i16;
++					if gain > 0 {
++						ctx.fx(c, Fx::Quanta(gain, element as i8 + 1));
++					}
++				}
+ 				ctx.set(c, Flag::pendstate, !pendstate);
+ 			}
+ 			Self::phoenix => {

@@ -99,7 +99,7 @@ project/assembly_name="FestQuest 2027"
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/icons_and_minions/plugin.cfg", "res://addons/icons_td/plugin.cfg", "res://addons/empire_icon/plugin.cfg", "res://addons/icon_arena/plugin.cfg", "res://addons/icon_brawl/plugin.cfg", "res://addons/lore_importer/plugin.cfg", "res://addons/card_manifest/plugin.cfg", "res://addons/asset_manifest/plugin.cfg", "res://addons/tcg_only_strip/plugin.cfg", "res://addons/lowres_art/plugin.cfg", "res://addons/weapon_manifest/plugin.cfg")
+enabled=PackedStringArray("res://addons/icons_and_minions/plugin.cfg", "res://addons/icons_td/plugin.cfg", "res://addons/empire_icon/plugin.cfg", "res://addons/icon_arena/plugin.cfg", "res://addons/icon_brawl/plugin.cfg", "res://addons/lore_importer/plugin.cfg", "res://addons/card_manifest/plugin.cfg", "res://addons/asset_manifest/plugin.cfg", "res://addons/tcg_only_strip/plugin.cfg", "res://addons/lowres_art/plugin.cfg", "res://addons/weapon_manifest/plugin.cfg", "res://addons/iconic_elements_export/plugin.cfg")
 
 [filesystem]
 

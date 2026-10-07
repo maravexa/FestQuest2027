@@ -299,11 +299,11 @@ static func has_mods_menu() -> bool:
 	return not is_web()
 
 
-## Whether the content packs bundled under res://mods/ load. The standalone ships no default
-## modpack — its Mods menu carries the Dev Tools toggle alone — while user-installed packs
-## under user://mods/ keep working in both builds.
+## Whether the content packs bundled under res://mods/ load. Native Icons TCG and supported Icons
+## Mini 2D exports ship Iconic Elements alongside the full game; unsupported target presets strip
+## that pack. User-installed packs under user://mods/ keep working in both builds.
 static func allow_builtin_modpacks() -> bool:
-	return is_full_build()
+	return is_full_build() or is_tcg_only() or (is_icons_mini() and is_mini_2d())
 
 
 # ---------------------------------------------------------------------------

@@ -77,6 +77,37 @@ var _rarity_panel_style: StyleBoxFlat = null
 ## The two top-half regions kept as members so interactive mode can make them clickable (the rest of
 ## the clickable regions — name panel, ability cells, footer — are already members above).
 var _stats_area: VBoxContainer = null
+var _top_section: VBoxContainer
+var _bottom_section: VBoxContainer
+var _primary_ability_row: HBoxContainer
+
+## Alternate rules can allocate space without depending on this component's node hierarchy.
+func set_section_proportions(top: float, bottom: float, primary_ability: float) -> void:
+	_top_section.size_flags_stretch_ratio = maxf(0.01, top)
+	_bottom_section.size_flags_stretch_ratio = maxf(0.01, bottom)
+	_primary_ability_row.size_flags_stretch_ratio = maxf(0.01, primary_ability)
+
+func set_primary_attack_icon_visible(shown: bool) -> void:
+	_atk_attack_icon.visible = shown
+	(_atk_attack_icon.get_parent() as Control).visible = shown
+
+## Named stat cells keep value/caption visibility and alignment together.
+func set_stat_display(key: StringName, value: String, caption: String, shown: bool = true) -> void:
+	var cells := stat_controls(key)
+	if cells.is_empty():
+		return
+	cells.value.text = value
+	cells.caption.text = caption
+	cells.value.visible = shown
+	cells.caption.visible = shown
+
+func stat_controls(key: StringName) -> Dictionary:
+	match key:
+		&"hp": return {"value": _hp_stat, "caption": _hp_sub}
+		&"damage": return {"value": _dmg_stat, "caption": _dmg_sub}
+		&"shield": return {"value": _shd_stat, "caption": _shd_sub}
+		&"speed": return {"value": _spd_stat, "caption": _spd_sub}
+	return {}
 var _art_container: PanelContainer = null
 ## Interactive (editor) mode: when on, the card regions emit region_clicked on a left click.
 var _interactive_regions: bool = false
@@ -536,6 +567,7 @@ func _build_detail_vbox() -> VBoxContainer:
 
 	# ---- TOP HALF (60%) — stats fill above, art anchored at bottom ----
 	var top_half: VBoxContainer = VBoxContainer.new()
+	_top_section = top_half
 	top_half.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_half.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	top_half.size_flags_stretch_ratio = 1.5
@@ -623,6 +655,7 @@ func _build_detail_vbox() -> VBoxContainer:
 
 	# ---- BOTTOM HALF (40%) — title 10%, atk/def 40%, passive 40%, type/rarity 10% ----
 	var bottom_half: VBoxContainer = VBoxContainer.new()
+	_bottom_section = bottom_half
 	bottom_half.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bottom_half.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	bottom_half.size_flags_stretch_ratio = 1.0
@@ -741,6 +774,7 @@ func _build_detail_vbox() -> VBoxContainer:
 
 	# ATK/DEF ability row — 40% of bottom half, split 50/50 horizontally
 	var atk_def_row: HBoxContainer = HBoxContainer.new()
+	_primary_ability_row = atk_def_row
 	atk_def_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	atk_def_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	atk_def_row.size_flags_stretch_ratio = 0.4

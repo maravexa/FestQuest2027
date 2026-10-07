@@ -478,6 +478,8 @@ func flash_card(is_player: bool, card: TCGCardInstance) -> void:
 	if prev_card != null and is_instance_valid(prev_card):
 		prev_card.queue_free()
 	_flash_cards[is_player] = null
+	if MatchAnimation.duration(1.0) <= 0.0:
+		return
 
 	# Keep the crop square and centered inside the (possibly wider) host slot.
 	var frame: AspectRatioContainer = AspectRatioContainer.new()
@@ -488,6 +490,21 @@ func flash_card(is_player: bool, card: TCGCardInstance) -> void:
 	frame.modulate = Color.WHITE
 	flash_slot.add_child(frame)
 
+	_build_flash_content(frame, card)
+	_flash_cards[is_player] = frame
+	var tween: Tween = create_tween()
+	_flash_tweens[is_player] = tween
+	tween.tween_interval(MatchAnimation.duration(1.0))
+	tween.tween_property(frame, "modulate:a", 0.0, MatchAnimation.duration(1.0))
+	tween.tween_callback(func() -> void:
+		if is_instance_valid(frame):
+			frame.queue_free()
+		if _flash_cards.get(is_player, null) == frame:
+			_flash_cards[is_player] = null
+	)
+
+## Alternate rulesets fill the square without rebuilding discarded default flash widgets.
+func _build_flash_content(frame: Control, card: TCGCardInstance) -> void:
 	# Frame the flashed art with a border in the card's faction primary color.
 	var border: PanelContainer = PanelContainer.new()
 	border.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -500,7 +517,7 @@ func flash_card(is_player: bool, card: TCGCardInstance) -> void:
 	border.add_theme_stylebox_override("panel", border_style)
 	frame.add_child(border)
 
-	var texture: Texture2D = CardDatabase.get_active_card_texture(card.definition.id)
+	var texture: Texture2D = _flash_texture(card)
 	if texture != null:
 		var art: TextureRect = TextureRect.new()
 		# Square region framed by the card's authored crop (null == centered identity crop), built by
@@ -518,8 +535,6 @@ func flash_card(is_player: bool, card: TCGCardInstance) -> void:
 		fallback.color = Constants.GUILD_COLORS.get(card.definition.faction, Color(0.08, 0.08, 0.12))
 		fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		border.add_child(fallback)
-
-	_flash_cards[is_player] = frame
 
 	# Caption the flash with the card's name: white text on a translucent black plate, hugging
 	# the bottom-left corner of the square art. A full-rect layer (mouse-transparent, clipped by
@@ -549,16 +564,10 @@ func flash_card(is_player: bool, card: TCGCardInstance) -> void:
 	name_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	caption_layer.add_child(name_label)
 
-	var tween: Tween = create_tween()
-	_flash_tweens[is_player] = tween
-	tween.tween_interval(1.0)
-	tween.tween_property(frame, "modulate:a", 0.0, 1.0)
-	tween.tween_callback(func() -> void:
-		if is_instance_valid(frame):
-			frame.queue_free()
-		if _flash_cards.get(is_player, null) == frame:
-			_flash_cards[is_player] = null
-	)
+
+## Alternate card presentations may supply generated art while preserving the shared flash lifecycle.
+func _flash_texture(card: TCGCardInstance) -> Texture2D:
+	return CardDatabase.get_active_card_texture(card.definition.id)
 
 # ---------------------------------------------------------------------------
 # Turn-clock timer squares

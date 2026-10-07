@@ -153,6 +153,7 @@ var _guild_select_instance: Control = null
 var _battle_instance: Control = null
 var _campaign_instance: Control = null
 var _mods_instance: Control = null
+var _elements_instance: Control = null
 
 ## Multiplayer (LAN) flow. The session node is reparented to /root (fixed name) so RPC paths
 ## match across peers; it persists across the browser → lobby → battle transitions and is torn
@@ -220,6 +221,14 @@ func _ready() -> void:
 
 	# First run: no profile yet → prompt for a username + starter deck before play.
 	_profile_bar.check_first_run()
+	_profile().profile_created.connect(func(_name: String) -> void: _offer_elements_starter.call_deferred(true))
+	_profile().profile_switched.connect(func(_id: String, _name: String) -> void: _offer_elements_starter.call_deferred(true))
+	var mod_loader := get_node_or_null("/root/ModLoader")
+	if mod_loader != null:
+		mod_loader.mod_enabled_changed.connect(func(id: StringName, enabled: bool) -> void:
+			if str(id) == "iconic_elements" and enabled:
+				_offer_elements_starter.call_deferred(true))
+	_offer_elements_starter.call_deferred()
 
 
 ## ESC / pad-B at the top menu = the EXIT button. Only while the menu itself is showing — every
@@ -273,6 +282,9 @@ func _setup_tcg_menu_styling() -> void:
 	# every developer tool is green. It is theme-proof (MenuStyle.SEMANTIC_COLOR_META), so it can
 	# stay in the themed button list below without being repainted.
 	MenuStyle.style_mod_button(_mods_btn)
+	MenuStyle.style_campaign_button(_campaign_btn)
+	MenuStyle.style_quick_play_button(_quickplay_btn)
+	MenuStyle.style_multiplayer_button(_multiplayer_btn)
 
 	# Normalize the text to one responsive size shared by every button, scaled to 85%
 	# (15% smaller than the previous full-size fit).
@@ -322,6 +334,9 @@ func _build_season_filter() -> Array:
 # ---------------------------------------------------------------------------
 
 func _on_campaign_pressed() -> void:
+	if TCGModContext.elements_enabled():
+		_open_elements_screen("campaign")
+		return
 	_show_campaign()
 
 func _on_quickplay_pressed() -> void:
@@ -331,7 +346,46 @@ func _on_quickplay_pressed() -> void:
 	_show_guild_select()
 
 func _on_multiplayer_pressed() -> void:
+	if TCGModContext.elements_enabled():
+		_open_elements_screen("multiplayer")
+		return
 	_show_multiplayer_browser()
+
+
+## The active ruleset owns its child flow; the TCG root retains navigation and profile chrome.
+func _open_elements_screen(mode: String, config: Dictionary = {}) -> void:
+	if not TCGModContext.ensure_elements_starter(self, _open_elements_screen.bind(mode, config)):
+		return
+	if _elements_instance != null:
+		return
+	if mode == "multiplayer":
+		var catalog := TCGModContext.elements_catalog()
+		var library: RefCounted = load(TCGModContext.ELEMENTS_ROOT + "scripts/collection_service.gd").new()
+		library.configure(catalog)
+		var deck: Dictionary = library.active_deck()
+		_elements_instance = load(TCGModContext.ELEMENTS_ROOT + "scripts/multiplayer_controller.gd").new()
+		_elements_instance.configure(catalog, int(deck.get("mark", 6)), deck.get("cards", []))
+		_elements_instance.deck_identity = deck
+	else:
+		_elements_instance = load(TCGModContext.ELEMENTS_ROOT + "scenes/main_menu.tscn").instantiate()
+		_elements_instance.launch_mode = mode
+		_elements_instance.quickplay_config = config
+	_hide_current_menu()
+	_profile_bar.hide()
+	_elements_instance.closed.connect(_close_elements_screen)
+	add_child(_elements_instance)
+
+func _close_elements_screen() -> void:
+	if _elements_instance != null:
+		remove_child(_elements_instance)
+		_elements_instance.queue_free()
+		_elements_instance = null
+	if _guild_select_instance != null:
+		_guild_select_instance.show()
+		_guild_select_instance.process_mode = Node.PROCESS_MODE_INHERIT
+		_guild_select_instance._queue_catalog_refresh()
+	else:
+		_restore_after_submenu()
 
 func _on_mods_pressed() -> void:
 	_show_mods()
@@ -364,6 +418,8 @@ func _on_back_pressed() -> void:
 ## (matching the Exit button). A live battle owns its own Esc (selection cancel), so while one is
 ## running this reports the event consumed without navigating away.
 func handle_back() -> bool:
+	if _elements_instance != null:
+		return true # Its own shared controls own match exit and nested overlays.
 	if _battle_instance != null:
 		return true
 	# Multiplayer flow, deepest first: tournament / battle view → lobby → browser.
@@ -409,6 +465,8 @@ func _hide_current_menu() -> void:
 		_menu_container.visible = false
 
 func _restore_after_submenu() -> void:
+	if _profile_bar != null:
+		_profile_bar.visible = _mods_instance == null
 	if _mods_instance != null:
 		_mods_instance.visible = true
 	else:
@@ -1089,6 +1147,8 @@ func _campaign_opponent_faction() -> int:
 # ---------------------------------------------------------------------------
 
 func _show_guild_select() -> void:
+	if TCGModContext.elements_enabled() and not TCGModContext.ensure_elements_starter(self, _show_guild_select):
+		return
 	_hide_current_menu()
 
 	var gs_scene: PackedScene = load(GUILD_SELECT_PATH)
@@ -1097,10 +1157,14 @@ func _show_guild_select() -> void:
 		_restore_after_submenu()
 		return
 
-	# Quickplay is the shipped-deck playtest surface: both authored seasons are selectable tabs.
+	# Core and mod catalogues share the same two-seat scene.
 	var select_filter: Array = [Constants.Season.S25, Constants.Season.S26]
 
 	_guild_select_instance = gs_scene.instantiate()
+	if TCGModContext.elements_enabled():
+		_guild_select_instance.set_script(load(TCGModContext.ELEMENTS_ROOT + "scripts/quickplay_select.gd"))
+		select_filter = [Constants.Season.MOD]
+	_profile_bar.hide()
 	# Set season_filter BEFORE add_child() so _build_ui() in _ready() uses the correct value.
 	_guild_select_instance.season_filter = select_filter
 	add_child(_guild_select_instance)
@@ -1114,6 +1178,11 @@ func _on_guild_select_back() -> void:
 	_restore_after_submenu()
 
 func _on_guild_select_start(config: Dictionary) -> void:
+	if str(config.get("mod_id", "")) == "iconic_elements":
+		_guild_select_instance.hide()
+		_guild_select_instance.process_mode = Node.PROCESS_MODE_DISABLED
+		_open_elements_screen("quickplay", config)
+		return
 	_last_match_config = config
 
 	if _guild_select_instance:
@@ -1166,7 +1235,7 @@ func _start_battle(config: Dictionary) -> void:
 	_battle_instance.setup_match(
 		player_deck, opponent_deck, ai_personality, sf,
 		player_guild, opponent_guild, board_theme, opponent_profile_card_id,
-		false, 0, false, match_rules
+		false, 0, false, match_rules, _profile().get_board_background(), &"none"
 	)
 	_battle_instance.match_finished.connect(_on_battle_finished)
 
@@ -1445,3 +1514,7 @@ func _compute_loss_penalty() -> int:
 	var base: int = randi_range(penalty_min, penalty_max)
 	var tier_scale: float = float(LOSS_PENALTY_TIER_SCALE.get(_campaign_tier_id, 1.0))
 	return maxi(int(round(base * _reward_multiplier * tier_scale)), 0)
+
+func _offer_elements_starter(intentional_entry: bool = false) -> void:
+	if TCGModContext.elements_enabled() and _profile().has_profile():
+		TCGModContext.offer_elements_starter(self, intentional_entry)

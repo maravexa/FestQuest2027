@@ -1,5 +1,5 @@
 ## Bounty-board visuals shared by TCG and TD. Callers own gameplay, rewards and locks.
-## Portraits use the registered card art and preserve the TCG guild frame/caption treatment.
+## Portraits use registered or caller-owned card art and preserve the shared frame/caption treatment.
 extends RefCounted
 
 const BOARD_BORDER_COLOR: Color = Color(0.35, 0.35, 0.4)
@@ -15,6 +15,7 @@ const CAPTION_FONT_MIN: int = 14
 const CAPTION_OUTLINE_SIZE: int = 4
 const CAPTION_EMBOLDEN: float = 0.7
 const CAPTION_TEXT_COLOR: Color = Color.BLACK
+static var _portrait_border_shader: Shader
 
 static func board_style() -> StyleBoxFlat:
 	var style: StyleBoxFlat = StyleBoxFlat.new()
@@ -24,28 +25,36 @@ static func board_style() -> StyleBoxFlat:
 	style.set_corner_radius_all(10)
 	return style
 
-static func fit_content(poster: Button, overlay: MarginContainer, stack: VBoxContainer) -> void:
-	var sections: Array[Node] = stack.get_children()
-	for section: Node in sections:
-		var gap := Control.new()
-		gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		ignore_mouse(gap)
-		stack.add_child(gap)
-		stack.move_child(gap, section.get_index())
-	var last_gap := Control.new()
-	last_gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	ignore_mouse(last_gap)
-	stack.add_child(last_gap)
+static func fit_content(poster: Button, overlay: MarginContainer, stack: VBoxContainer,
+		add_flexible_gaps: bool = true) -> void:
+	if add_flexible_gaps:
+		var sections: Array[Node] = stack.get_children()
+		for section: Node in sections:
+			var gap := Control.new()
+			gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			ignore_mouse(gap)
+			stack.add_child(gap)
+			stack.move_child(gap, section.get_index())
+		var last_gap := Control.new()
+		last_gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		ignore_mouse(last_gap)
+		stack.add_child(last_gap)
 	overlay.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	# Deferred callbacks can outlive a rebuilt board. Resolve weak refs inside the
+	# callback; capturing Nodes directly errors before a validity guard can run.
+	var poster_ref: WeakRef = weakref(poster)
+	var overlay_ref: WeakRef = weakref(overlay)
 	var fit: Callable = func() -> void:
-		if not is_instance_valid(poster) or not is_instance_valid(overlay):
+		var current_poster: Button = poster_ref.get_ref()
+		var current_overlay: MarginContainer = overlay_ref.get_ref()
+		if current_poster == null or current_overlay == null:
 			return
-		var available: Vector2 = (poster.size - Vector2(12, 12)).max(Vector2.ONE)
-		var needed: Vector2 = overlay.get_combined_minimum_size().max(Vector2.ONE)
+		var available: Vector2 = (current_poster.size - Vector2(12, 12)).max(Vector2.ONE)
+		var needed: Vector2 = current_overlay.get_combined_minimum_size().max(Vector2.ONE)
 		var factor: float = minf(1.0, minf(available.x / needed.x, available.y / needed.y))
-		overlay.scale = Vector2.ONE * factor
-		overlay.position = Vector2(6, 6)
-		overlay.size = available / factor
+		current_overlay.scale = Vector2.ONE * factor
+		current_overlay.position = Vector2(6, 6)
+		current_overlay.size = available / factor
 	poster.resized.connect(fit)
 	overlay.minimum_size_changed.connect(fit, CONNECT_DEFERRED)
 	fit.call_deferred()
@@ -144,32 +153,46 @@ static func ignore_mouse(control: Control) -> void:
 	control.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 static func embolden_label(label: Label, amount: float) -> void:
+	var label_ref: WeakRef = weakref(label)
 	var apply: Callable = func() -> void:
-		if not is_instance_valid(label):
+		var current_label: Label = label_ref.get_ref()
+		if current_label == null:
 			return
-		var base_font: Font = label.get_theme_font("font")
+		var base_font: Font = current_label.get_theme_font("font")
 		# Already emboldened (a re-entrant call would otherwise nest variations, compounding weight).
 		if base_font == null or base_font is FontVariation:
 			return
 		var bold: FontVariation = FontVariation.new()
 		bold.base_font = base_font
 		bold.variation_embolden = amount
-		label.add_theme_font_override("font", bold)
+		current_label.add_theme_font_override("font", bold)
 	apply.call_deferred()
 
-static func portrait(card_id: StringName, text_color: Color, unlocked: bool, poster: Control) -> Control:
-	var card: CardDefinition = CardDatabase.get_card(card_id) if card_id != &"" else null
+static func portrait(card_id: StringName, text_color: Color, unlocked: bool, poster: Control,
+		preserve_full_art: bool = false, caption_override: String = "",
+		texture_override: Texture2D = null, portrait_border_colors: Array[Color] = [],
+		rainbow_border: bool = false) -> Control:
+	# A caller-owned texture can represent an isolated catalogue whose IDs are
+	# deliberately absent from CardDatabase, so do not query the global registry.
+	var card: CardDefinition = null
+	if texture_override == null and card_id != &"":
+		card = CardDatabase.get_card(card_id)
 	var faction: Constants.GuildFaction = card.faction if card != null else Constants.GuildFaction.IMPERIAL_LEGION
 	var border_color: Color = Constants.GUILD_FILL_COLORS.get(faction, Color.WHITE)
+	var resolved_border_colors: Array[Color] = portrait_border_colors.duplicate()
+	if resolved_border_colors.is_empty():
+		resolved_border_colors.append(border_color)
 
 	var block: VBoxContainer = VBoxContainer.new()
 	block.name = "BountyPortrait"
 	block.set_meta("card_id", card_id)
+	block.set_meta("border_colors", resolved_border_colors)
+	block.set_meta("rainbow_border", rainbow_border)
 	block.add_theme_constant_override("separation", 6)
 	ignore_mouse(block)
 
-	# The square is free-positioned inside a plain holder so it can be sized to the full poster
-	# width, spanning the whole row.
+	# The art frame is free-positioned inside a plain holder so it can span the poster row while
+	# retaining either Campaign's square treatment or the source illustration's full ratio.
 	var holder: Control = Control.new()
 	holder.size_flags_horizontal = Control.SIZE_FILL
 	ignore_mouse(holder)
@@ -180,23 +203,27 @@ static func portrait(card_id: StringName, text_color: Color, unlocked: bool, pos
 	border.clip_contents = true
 	var bs: StyleBoxFlat = StyleBoxFlat.new()
 	bs.bg_color = Color(0, 0, 0, 0)
-	bs.border_color = border_color
-	bs.set_border_width_all(PREVIEW_BORDER_WIDTH)
+	bs.border_color = resolved_border_colors[0]
+	bs.set_border_width_all(0 if rainbow_border or resolved_border_colors.size() > 1 else PREVIEW_BORDER_WIDTH)
 	bs.set_corner_radius_all(6)
 	border.add_theme_stylebox_override("panel", bs)
 	if not unlocked:
 		border.modulate = Color(1, 1, 1, 0.4)
 	ignore_mouse(border)
 	holder.add_child(border)
+	if rainbow_border or resolved_border_colors.size() > 1:
+		border.add_child(_gradient_border(resolved_border_colors, rainbow_border))
 
-	var tex: Texture2D = CardDatabase.get_card_texture(card_id) if card_id != &"" else null
+	var tex: Texture2D = texture_override
+	if tex == null and card_id != &"":
+		tex = CardDatabase.get_card_texture(card_id)
 	if tex != null:
 		var art: TextureRect = TextureRect.new()
 		art.name = "CardArt"
 		art.texture = tex
-		# KEEP_ASPECT_COVERED fills the square and crops the 756×512 art to its centered
-		# square region — no manual region math needed.
-		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		# Campaign keeps its established square crop. Alternate rulesets can request the complete
+		# horizontal illustration while retaining the same responsive frame/caption component.
+		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED if preserve_full_art else TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		art.clip_contents = true
 		ignore_mouse(art)
@@ -209,27 +236,40 @@ static func portrait(card_id: StringName, text_color: Color, unlocked: bool, pos
 		ignore_mouse(fallback)
 		border.add_child(fallback)
 
-	# Size the square to the full holder width, re-running on every resize so it stays
-	# proportional. The holder reserves that height so the caption and rewards sit below the art
-	# rather than over it.
-	var fit_square: Callable = func() -> void:
+	# Re-run on every resize so the campaign keeps its square crop while callers requesting full
+	# art receive a frame with the texture's own aspect ratio and no letterboxing.
+	var holder_ref: WeakRef = weakref(holder)
+	var border_ref: WeakRef = weakref(border)
+	var poster_ref: WeakRef = weakref(poster)
+	var fit_frame: Callable = func() -> void:
 		# Deferred layout may outlive a rebuilt poster.
-		if not is_instance_valid(holder) or not is_instance_valid(border) or not is_instance_valid(poster):
+		var current_holder: Control = holder_ref.get_ref()
+		var current_border: PanelContainer = border_ref.get_ref()
+		var current_poster: Control = poster_ref.get_ref()
+		if current_holder == null or current_border == null or current_poster == null:
 			return
-		var side: float = minf(holder.size.x, maxf(24.0, poster.size.y * 0.42))
-		if not is_equal_approx(holder.custom_minimum_size.y, side):
-			holder.custom_minimum_size.y = side
-		border.size = Vector2(side, side)
-		border.position = Vector2((holder.size.x - side) * 0.5, 0.0)
-	holder.resized.connect(fit_square)
+		var max_height: float = maxf(24.0, current_poster.size.y * 0.42)
+		var frame_size := Vector2(minf(current_holder.size.x, max_height), minf(current_holder.size.x, max_height))
+		if preserve_full_art and tex != null and tex.get_width() > 0 and tex.get_height() > 0:
+			frame_size = Vector2(current_holder.size.x, current_holder.size.x * float(tex.get_height()) / float(tex.get_width()))
+			if frame_size.y > max_height:
+				frame_size *= max_height / frame_size.y
+		if not is_equal_approx(current_holder.custom_minimum_size.y, frame_size.y):
+			current_holder.custom_minimum_size.y = frame_size.y
+		current_border.size = frame_size
+		current_border.position = Vector2((current_holder.size.x - frame_size.x) * 0.5,
+			maxf(0.0, (current_holder.size.y - frame_size.y) * 0.5))
+	holder.resized.connect(fit_frame)
 	block.tree_entered.connect(func() -> void:
-		poster.resized.connect(fit_square))
-	fit_square.call_deferred()
+		var current_poster: Control = poster_ref.get_ref()
+		if current_poster != null and not current_poster.resized.is_connected(fit_frame):
+			current_poster.resized.connect(fit_frame))
+	fit_frame.call_deferred()
 
 	# Caption: the name of the card whose art is shown. Sized up, emboldened, and inverted — black
 	# text in a heavy light border, so it reads against the art it sits under.
 	var caption: Label = Label.new()
-	caption.text = card.card_name if card != null else ""
+	caption.text = caption_override if not caption_override.is_empty() else card.card_name if card != null else ""
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	caption.custom_minimum_size = Vector2(0, PREVIEW_CAPTION_HEIGHT)
@@ -243,3 +283,71 @@ static func portrait(card_id: StringName, text_color: Color, unlocked: bool, pos
 	# a long name still shrinks to the poster width instead of clipping.
 	MenuStyle.autoscale_label(caption, CAPTION_FONT_MAX, CAPTION_FONT_MIN)
 	return block
+
+static func _gradient_border(colors: Array[Color], rainbow: bool) -> ColorRect:
+	if _portrait_border_shader == null:
+		_portrait_border_shader = Shader.new()
+		_portrait_border_shader.code = """
+shader_type canvas_item;
+uniform vec2 control_size = vec2(1.0);
+uniform float border_width = 6.0;
+uniform float corner_radius = 6.0;
+uniform int color_count = 2;
+uniform bool rainbow = false;
+uniform vec4 color_0 : source_color = vec4(1.0);
+uniform vec4 color_1 : source_color = vec4(1.0);
+uniform vec4 color_2 : source_color = vec4(1.0);
+
+float rounded_box(vec2 point, vec2 half_size, float radius) {
+	vec2 delta = abs(point) - half_size + vec2(radius);
+	return min(max(delta.x, delta.y), 0.0) + length(max(delta, vec2(0.0))) - radius;
+}
+
+vec3 rainbow_color(float hue) {
+	vec3 phases = abs(fract(hue + vec3(0.0, 0.6666667, 0.3333333)) * 6.0 - 3.0);
+	return clamp(phases - 1.0, 0.0, 1.0);
+}
+
+void fragment() {
+	vec2 point = UV * control_size - control_size * 0.5;
+	float outer_distance = rounded_box(point, control_size * 0.5, corner_radius);
+	vec2 inner_size = max(control_size * 0.5 - vec2(border_width), vec2(0.0));
+	float inner_distance = rounded_box(point, inner_size, max(corner_radius - border_width, 0.0));
+	float feather = max(fwidth(outer_distance), 0.75);
+	float mask = (1.0 - smoothstep(-feather, feather, outer_distance))
+		* smoothstep(-feather, feather, inner_distance);
+	float diagonal = clamp((UV.x + UV.y) * 0.5, 0.0, 1.0);
+	vec4 tint;
+	if (rainbow) {
+		tint = vec4(rainbow_color(diagonal * 0.83), 1.0);
+	} else if (color_count >= 3) {
+		tint = diagonal < 0.5
+			? mix(color_0, color_1, diagonal * 2.0)
+			: mix(color_1, color_2, (diagonal - 0.5) * 2.0);
+	} else {
+		tint = mix(color_0, color_1, diagonal);
+	}
+	COLOR = vec4(tint.rgb, tint.a * mask);
+}
+"""
+	var overlay := ColorRect.new()
+	overlay.name = "GradientBorder"
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.color = Color.WHITE
+	overlay.z_index = 1
+	ignore_mouse(overlay)
+	var material := ShaderMaterial.new()
+	material.shader = _portrait_border_shader
+	material.set_shader_parameter("border_width", float(PREVIEW_BORDER_WIDTH))
+	material.set_shader_parameter("corner_radius", 6.0)
+	material.set_shader_parameter("color_count", mini(colors.size(), 3))
+	material.set_shader_parameter("rainbow", rainbow)
+	material.set_shader_parameter("color_0", colors[0])
+	material.set_shader_parameter("color_1", colors[mini(1, colors.size() - 1)])
+	material.set_shader_parameter("color_2", colors[mini(2, colors.size() - 1)])
+	overlay.material = material
+	var resize_material := func() -> void:
+		material.set_shader_parameter("control_size", overlay.size.max(Vector2.ONE))
+	overlay.resized.connect(resize_material)
+	resize_material.call_deferred()
+	return overlay

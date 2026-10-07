@@ -33,7 +33,7 @@ const SCENARIOS: Dictionary = {
 		"caption": "This guard has already spent its shield.",
 		"ally": [{"slot": 2, "card": "il_royal_guard", "stance": Constants.Stance.DEFENSE, "shield": 0}],
 		"enemy": [],
-		"steps": [{"do": "stance", "at": "a2", "stance": Constants.Stance.ATTACK}, {"do": "stance", "at": "a2", "stance": Constants.Stance.DEFENSE}, {"do": "caption", "text": "Switching stances did not refill it. Wait for owner upkeep."}, {"do": "round"}],
+		"steps": [{"do": "stance", "at": "a2", "stance": Constants.Stance.ATTACK}, {"do": "stance", "at": "a2", "stance": Constants.Stance.DEFENSE}, {"do": "caption", "text": "Returning to DEFENSE immediately grants this guard's +2 shield bonus. Owner upkeep cannot raise it above its normal maximum."}, {"do": "round"}],
 	},
 	"t1_gear": {
 		"caption": "Separate slots let compatible equipment stack.",

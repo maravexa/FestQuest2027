@@ -28,9 +28,34 @@ Mini-games can supply an optional named roster library through `ProfileBar.confi
 
 [`card_save_workflow.gd`](../../../icons_tcg/scripts/editor/card_save_workflow.gd) prepares detached core resources and persists custom-card packs; malformed existing packs are rejected before replacement. [`deck_save_workflow.gd`](../../../icons_tcg/scripts/editor/deck_save_workflow.gd) owns builder save blockers, deck construction and core-deck persistence. Controllers retain forms, selections and user feedback. These helpers do not replace `DeckDefinition` legality or the profile managers.
 
+When Iconic Elements is enabled, the TCG profile bar routes Deck/Shop to its
+EtG collection adapter. Both hosts instantiate the shared
+[`DeckShopShell`](../../../icons_tcg/ui/deck_shop_shell.gd): collapsible
+filters/controls at left, the virtualized `CardBrowserController` inventory in
+the middle, and the deck grid or card detail/Buy/Sell area at right. Optional
+browser tile and copy-count callbacks supply mod presentation and ownership;
+core defaults remain unchanged. Original cards remain outside `CardDatabase`; player
+30–60-card lists, ownership, mark and portrait choices live in per-profile
+`iconic_elements_collection.json`. First entry uses the shared profile creator’s
+starter-menu layout to choose one Original starter without creating another core
+profile. Confirmation grants its cards once; existing mod collections remain
+intact. Core Standard/XL saves stay separate. See
+[the mod workflow](../../../mods/iconic_elements/README.md#deck-shop-and-developer-tools)
+and [ADR 0034](../../architecture/decisions/0034-iconic-elements-onboarding-and-readable-previews.md).
+
 ## Profile and save scope
 
 [`ProfileMgr`](../../../autoloads/profile_manager.gd) supplies per-profile paths and reloads dependent managers on profile changes. Decks persist as profile `decks.json`; collection, currency, stats, and custom cards have separate owners. Save-slot serialization is not the only persistence mechanism. `DeckMgr._save_to_disk()` writes directly to its destination, so current code should not be described as crash-atomic or transactional across managers. Backup/restore uses [`ProfileArchive`](../../../shared/util/profile_archive.gd); review its inclusion rules before promising a complete backup.
+
+Deleting the selected profile adopts the most recently used remaining profile and
+reloads its managers before announcing the switch. Markers retain the readable
+`last_played` timestamp and add `last_played_usec` to order selections within one
+second; older markers fall back to their existing timestamp. Deleting the final
+profile opens the shared creator, and creating or selecting a profile clears
+first-run prompts from all live bars. Profile listeners that dismiss whole screen
+trees defer dismissal until signal dispatch completes, so other shared controls
+can finish refreshing. `profile_lifecycle` checks these transitions with the real
+Iconic Elements campaign, collection and profile manager in disposable storage.
 
 Season gating narrows what menus expose at read boundaries; it must not delete owned IDs or rewrite saved decks simply because a narrower build/profile cannot display all content. Unknown IDs remain a validation concern, not permission to silently substitute cards.
 
@@ -40,10 +65,12 @@ Season gating narrows what menus expose at read boundaries; it must not delete o
 
 [`MatchReplayRecorder`](../../../icons_tcg/scripts/match/match_replay_recorder.gd) records spectator-perspective snapshots, rendered log lines, and structured combat events. Its version-1 record is `{header, log, events, snapshots}`; the header includes build/version/result and timing. Replay IDs come from a private map rather than mutating LAN IDs. Playback renders snapshots and is not engine resimulation or a resumable match save.
 
-[`MatchHistoryMgr`](../../../autoloads/match_history_manager.gd) stores an index in `match_history.json` and gzip replay blobs in `match_history/`. It retains at most **40** records, deleting the oldest overflow records and their blobs. The profile UI currently displays the newest five; that display limit is separate from retention. Missing/undecodable replay blobs can leave an entry without playable replay data.
+[`MatchHistoryMgr`](../../../autoloads/match_history_manager.gd) stores an index in `match_history.json` and gzip replay blobs in `match_history/`. It retains at most **40** records, deleting the oldest overflow records and their blobs. AI history rows show the opponent portrait card’s name above its deck name; LAN rows retain the human player name. New matches snapshot the selected bounty portrait, and old duplicate name/deck captions resolve through their saved portrait or deck without rewriting the record. The profile UI currently displays the newest five; that display limit is separate from retention. Missing/undecodable replay blobs can leave an entry without playable replay data.
 
 `CardBattleController._save_match_history()` skips viewer mode, tutorials without a recorder, and matches touched by sandbox. History is excluded from save-slot rollback and from `.iconsprofile` export, including both index and replay directory. Cross-version replay fidelity depends on snapshot consumers and available card definitions/assets; a stored build label is not a compatibility guarantee.
 
 Card display snapshots use [`card_view_codec.gd`](../../../icons_tcg/scripts/presentation/card_view_codec.gd) through `TCGCardInstance.to_net_view/from_net_view`. Decoding uses host-computed values without applying equipment bonuses again, defaults omitted additive fields, and rejects unknown base card IDs. Snapshot builders still own seat perspective and hidden-hand filtering.
 
 The deck migration/selection/portrait and replay probes linked from [verification](verification.md) cover specific workflows. Complete save recovery, custom-mod round trips, and old-release replay compatibility require separate fixtures.
+
+Iconic Elements uses isolated Electrum, original rarity-based Bazaar eligibility and seven-quest progression. Base/upgraded copies share the six-copy player limit; generated tokens are unavailable for player decks. Legacy invalid decks remain editable. The mod editor imports/exports wiki deck codes and upgrades individual owned copies after quest completion. [The mod README](../../../mods/iconic_elements/README.md) owns exact policy and [the currency API](../../modding/mod_json_schema.md) owns registration, custom symbols and persistence.

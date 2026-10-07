@@ -1,8 +1,9 @@
 ## CombatLogController — the shared in-match top bar + combat log used by ALL THREE mini-games
 ## (Icons & Minions card battles, IconsTD waves, Empire Icon skirmishes). It collapses to a thin top
-## bar carrying the log toggle, a one-line preview, a category filter, and the always-present Exit (X)
-## button (top-right) that asks the host to quit; it expands into a floating overlay log that does not
-## resize the game beneath it. The expanded log pins a chat/command box to its bottom.
+## bar carrying the log toggle, a one-line preview, and the always-present Exit (X) button
+## (top-right) that asks the host to quit; it expands into a floating overlay log that does not
+## resize the game beneath it. The expanded log floats its category filter at the upper-right and
+## pins a chat/command box to its bottom.
 ##
 ## Time stamps. Every line is prefixed with a timestamp captured when the event is appended (so
 ## scrolling back never rewrites it). The format depends on `time_mode`: TURN_PHASE shows the literal
@@ -44,6 +45,14 @@ var extra_command_help: Array = []
 var _is_expanded: bool = false
 var _all_events: Array[Dictionary] = []  ## [{prefix, text, type}]
 var _active_filter: String = "All"
+## Opt-in card-game rows; other games retain the compact text log. Resolver receives an explicit
+## public card key and returns {texture, name, focus?}. No card is inferred from ordinary prose.
+var card_row_height: int = 0
+var card_reference_resolver: Callable
+const CARD_ROW_HEIGHT: int = 56
+var _card_reference_re: RegEx
+var _log_rows: VBoxContainer
+var _log_scroll: ScrollContainer
 
 ## Accumulated match time (seconds) for ELAPSED time_mode; unused in TURN_PHASE.
 var _elapsed: float = 0.0
@@ -71,6 +80,8 @@ var _sound_btn: SoundButton = null
 ## anything for the button to cycle. Icons & Minions declares `animation_speed`; TD and Empire Icon
 ## pace themselves by other means and leave this false.
 var show_speed_button: bool = false
+## Emitted for bar, Settings and profile preference changes; mods share one timing contract.
+signal animation_speed_changed(level: int)
 ## Which per-game video key the speed button drives, when one is shown.
 var speed_setting_game: StringName = &"tcg"
 var speed_setting_key: StringName = &"animation_speed"
@@ -80,6 +91,15 @@ var _speed_btn: SpeedButton = null
 var show_info_button: bool = false
 var _info_btn: Button = null
 var _exit_btn: Button = null
+## Optional match action supplied before add_child(). It stays at the exact horizontal center;
+## the log/preview use the left half and presentation controls remain at the right edge.
+var center_action: Control = null
+## Optional persistent match action placed before the log controls. Alternate boards use this for
+## a touch-sized END control while retaining the log summary in the bar's center.
+var left_action: Control = null
+var _center_action_host: Control = null
+var _center_left: HBoxContainer = null
+var _center_right: HBoxContainer = null
 
 ## Height every control on the top bar shares, and the side of the three SQUARE tiles at its right
 ## end (speed / sound / exit). Everything on the row is pinned to it so nothing is a different
@@ -125,9 +145,36 @@ const LOG_PANEL_HEIGHT_RATIO: float = 0.50  # 50% of viewport height
 
 func _ready() -> void:
 	_build_ui()
+	MiniGameSettings.video_changed.connect(_animation_setting_changed)
 
-## In ELAPSED time_mode, accumulates match time so each logged line stamps `[mm:ss]`. Pauses with the
-## node (a paused layer freezes the clock). A no-op in TURN_PHASE mode (Icons & Minions stamps turns).
+func animation_delay() -> float:
+	return MatchAnimation.step_delay(speed_setting_game, speed_setting_key)
+
+func animation_duration(base_seconds: float) -> float:
+	return MatchAnimation.duration(base_seconds, speed_setting_game, speed_setting_key)
+
+func _animation_setting_changed(game: StringName, key: StringName) -> void:
+	if game == speed_setting_game and (key == speed_setting_key or key == &""):
+		animation_speed_changed.emit(MatchAnimation.speed_index(speed_setting_game, speed_setting_key))
+
+## Reserve independent halves so unequal side controls cannot move the match action off center.
+func _layout_center_action() -> void:
+	if _center_action_host == null or not is_instance_valid(center_action):
+		return
+	var extent := _center_action_host.size
+	var minimum := center_action.get_combined_minimum_size()
+	var side_minimum := maxf(_center_left.get_combined_minimum_size().x, _center_right.get_combined_minimum_size().x)
+	_center_action_host.custom_minimum_size = Vector2(minimum.x + side_minimum * 2 + 16, maxf(control_height(), minimum.y))
+	center_action.size = Vector2(minimum.x, maxf(control_height(), minimum.y))
+	center_action.position = (extent - center_action.size) * 0.5
+	var left_width := maxf(0, center_action.position.x - 8)
+	_center_left.position = Vector2.ZERO
+	_center_left.size = Vector2(left_width, extent.y)
+	var right_start := center_action.position.x + center_action.size.x + 8
+	_center_right.position = Vector2(right_start, 0)
+	_center_right.size = Vector2(maxf(0, extent.x - right_start), extent.y)
+
+## In ELAPSED time_mode, accumulate the shared match clock for new log lines.
 func _process(delta: float) -> void:
 	if time_mode == TimeMode.ELAPSED:
 		_elapsed += delta
@@ -149,7 +196,32 @@ func _build_ui() -> void:
 	var top_bar: HBoxContainer = HBoxContainer.new()
 	top_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_bar.add_theme_constant_override("separation", 8)
-	top_bar_panel.add_child(top_bar)
+	var right_bar: HBoxContainer = top_bar
+	if center_action == null:
+		top_bar_panel.add_child(top_bar)
+	else:
+		_center_action_host = Control.new()
+		_center_action_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_center_action_host.custom_minimum_size.y = control_height()
+		top_bar_panel.add_child(_center_action_host)
+		_center_left = top_bar
+		_center_action_host.add_child(top_bar)
+		_center_right = HBoxContainer.new()
+		_center_right.alignment = BoxContainer.ALIGNMENT_END
+		_center_right.add_theme_constant_override("separation", 8)
+		_center_action_host.add_child(_center_right)
+		_center_action_host.add_child(center_action)
+		right_bar = _center_right
+		_center_action_host.resized.connect(_layout_center_action)
+		center_action.minimum_size_changed.connect(_layout_center_action)
+	if left_action != null:
+		left_action.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		left_action.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		top_bar.add_child(left_action)
+		var left_spacer := Control.new()
+		left_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		left_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top_bar.add_child(left_spacer)
 
 	_toggle_btn = Button.new()
 	_toggle_btn.text = "▼ LOG"
@@ -159,20 +231,28 @@ func _build_ui() -> void:
 	top_bar.add_child(_toggle_btn)
 
 	_preview_label = Label.new()
-	_preview_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_preview_label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if left_action != null else Control.SIZE_EXPAND_FILL
+	if left_action != null:
+		_preview_label.custom_minimum_size.x = 560
 	_preview_label.add_theme_font_size_override("font_size", 24)
 	_preview_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	_preview_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_preview_label.clip_text = true
 	_preview_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	top_bar.add_child(_preview_label)
+	if left_action != null:
+		var right_spacer := Control.new()
+		right_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		right_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top_bar.add_child(right_spacer)
 
 	_filter_btn = ThemedDropdown.new()
-	_filter_btn.custom_minimum_size = Vector2(120, control_height())
-	_filter_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_filter_btn.custom_minimum_size = Vector2(150, control_height())
+	_filter_btn.tooltip_text = "Filter combat log"
+	_filter_btn.visible = false
 	for f: String in FILTER_OPTIONS:
 		_filter_btn.add_item(f)
 	_filter_btn.item_selected.connect(_on_filter_changed)
-	top_bar.add_child(_filter_btn)
 
 	# The speed cycler sits immediately left of the speaker: both are "how the match presents itself"
 	# controls, and grouping them keeps the bar's right end a single cluster of presentation toggles
@@ -181,7 +261,7 @@ func _build_ui() -> void:
 		_speed_btn = SpeedButton.make_square(speed_setting_game, speed_setting_key, control_height())
 		_speed_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 		_speed_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		top_bar.add_child(_speed_btn)
+		right_bar.add_child(_speed_btn)
 
 	# The "?" toggle — hover card-info previews on/off, persisted as Settings -> Video ->
 	# Card Hover Info (read by CardPreviewController). Enabled on touch devices only: there a
@@ -198,7 +278,7 @@ func _build_ui() -> void:
 		_info_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		_info_btn.tooltip_text = "Card hover info on/off"
 		_info_btn.toggled.connect(func(on: bool) -> void: MiniGameSettings.set_video(&"tcg", &"hover_info", on))
-		top_bar.add_child(_info_btn)
+		right_bar.add_child(_info_btn)
 
 	# The audio button sits immediately left of the Exit X, so the mixer is reachable mid-match
 	# without going out to a menu. Same component (and same popup) as the ProfileBar's, in its
@@ -207,7 +287,7 @@ func _build_ui() -> void:
 	_sound_btn = SoundButton.make_square(control_height())
 	_sound_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_sound_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top_bar.add_child(_sound_btn)
+	right_bar.add_child(_sound_btn)
 
 	_exit_btn = Button.new()
 	_exit_btn.text = "X"
@@ -231,7 +311,9 @@ func _build_ui() -> void:
 	for state: String in ["font_outline_color", "font_hover_outline_color", "font_pressed_outline_color"]:
 		_exit_btn.add_theme_color_override(state, Color.WHITE)
 	_exit_btn.pressed.connect(func() -> void: exit_requested.emit())
-	top_bar.add_child(_exit_btn)
+	right_bar.add_child(_exit_btn)
+	if center_action != null:
+		_layout_center_action.call_deferred()
 
 	# LogPanel — overlay, attached to parent CardBattleController via attach_overlay().
 	# NOT added to self (VBoxContainer) — attaching here would push the board.
@@ -255,6 +337,7 @@ func _build_ui() -> void:
 	_log_panel.add_child(log_vbox)
 
 	var log_scroll: ScrollContainer = ScrollContainer.new()
+	_log_scroll = log_scroll
 	log_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	log_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	log_vbox.add_child(log_scroll)
@@ -267,6 +350,13 @@ func _build_ui() -> void:
 	_log_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_log_text.add_theme_font_size_override("normal_font_size", 24)
 	log_scroll.add_child(_log_text)
+	if card_row_height > 0:
+		_log_text.hide()
+		_log_rows = VBoxContainer.new()
+		_log_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_log_rows.add_theme_constant_override("separation", 0)
+		log_scroll.add_child(_log_rows)
+		log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 
 	# Chat / command box — pinned to the bottom of the combat log and ALWAYS present. Plain text is
 	# posted to the log as chat; a "/"-prefixed message is a dev command (only runs while Dev Tools is
@@ -298,6 +388,16 @@ func attach_overlay(parent: Control, top_offset: float) -> void:
 	_log_panel.offset_top = top_offset
 	var log_height: float = parent.get_viewport_rect().size.y * LOG_PANEL_HEIGHT_RATIO
 	_log_panel.offset_bottom = top_offset + log_height
+	# The filter belongs to the dropdown console rather than the permanent match bar. Parenting it
+	# beside the panel keeps it floating above the scroll content instead of consuming a text row.
+	parent.add_child(_filter_btn)
+	_filter_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_filter_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_filter_btn.offset_left = -160.0
+	_filter_btn.offset_right = -10.0
+	_filter_btn.offset_top = top_offset + 8.0
+	_filter_btn.offset_bottom = top_offset + 8.0 + control_height()
+	_filter_btn.z_index = _log_panel.z_index + 1
 
 ## When valid, every appended line is also forwarded as sink.call(prefix, text, event_type, action)
 ## — the match-replay recorder sets this to capture the rendered log verbatim (BBCode included), so
@@ -309,12 +409,16 @@ var event_sink: Callable = Callable()
 ## element chips); it is rendered as-is in the expanded rich log and stripped for the preview
 ## bar. [action] is the fine-grained syslog action tag (e.g. "spawn", "attack", "burn") shown
 ## as `[action]` after the turn/phase prefix; pass "" to omit it.
-func add_event(text: String, event_type: String = "normal", action: String = "") -> void:
+func add_event(text: String, event_type: String = "normal", action: String = "", card_references: Array = []) -> void:
 	var prefix: String = _format_prefix(action)
-	_all_events.append({prefix = prefix, text = text, type = event_type})
+	var parsed := _extract_card_references(text)
+	text = parsed.text
+	var references: Array = parsed.references if card_references.is_empty() else card_references
+	var event := {prefix = prefix, text = text, type = event_type, cards = _resolve_card_references(text, references) if event_type != "chat" else []}
+	_all_events.append(event)
 	_preview_label.text = "%s %s" % [prefix, _strip_bbcode(text)]
 	if _is_expanded and _passes_filter(event_type):
-		_append_event_line(prefix, text, event_type)
+		_append_event_line(prefix, text, event_type, event.cards)
 	if event_sink.is_valid():
 		event_sink.call(prefix, text, event_type, action)
 
@@ -332,6 +436,7 @@ func clear() -> void:
 	_preview_label.text = ""
 	if _log_text != null:
 		_log_text.clear()
+	_clear_card_rows()
 
 ## Sets the syslog line context used to prefix subsequent events. [turn] is the literal
 ## game-turn number (zero-padded to two digits); [phase] is the single-letter phase code
@@ -411,6 +516,7 @@ func _toggle_log() -> void:
 		var target_height: float = get_viewport_rect().size.y * LOG_PANEL_HEIGHT_RATIO
 		_log_panel.custom_minimum_size.y = target_height
 		_log_panel.visible = true
+		_filter_btn.visible = true
 		_log_panel.modulate.a = 0.0
 		var tween: Tween = create_tween()
 		tween.tween_property(_log_panel, "modulate:a", 1.0, 0.15)
@@ -421,6 +527,7 @@ func _toggle_log() -> void:
 		tween.tween_property(_log_panel, "modulate:a", 0.0, 0.15)
 		tween.tween_callback(func() -> void:
 			_log_panel.visible = false
+			_filter_btn.visible = false
 			_log_panel.custom_minimum_size.y = 0
 		)
 		_toggle_btn.text = "▼ LOG"
@@ -446,18 +553,99 @@ func _passes_filter(event_type: String) -> bool:
 ## Renders one stored event into the rich log: a dimmed syslog prefix followed by the message
 ## in its category colour. Embedded BBCode in [text] (faction names, element chips) overrides
 ## the outer category colour for its own span.
-func _append_event_line(prefix: String, text: String, event_type: String) -> void:
+func _append_event_line(prefix: String, text: String, event_type: String, cards: Array = []) -> void:
 	var color: String = EVENT_COLORS.get(event_type, "#CCCCCC")
 	_log_text.append_text("[color=#888888]%s[/color] [color=%s]%s[/color]\n" % [prefix, color, text])
+	if _log_rows == null:
+		return
+	var row := RichTextLabel.new()
+	row.bbcode_enabled = true
+	row.fit_content = true
+	row.scroll_active = false
+	row.selection_enabled = true
+	row.custom_minimum_size.y = card_row_height
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_font_size_override("normal_font_size", 24)
+	row.add_theme_color_override("default_color", Color(color))
+	row.tooltip_text = "%s %s" % [prefix, _strip_bbcode(text)]
+	row.accessibility_name = row.tooltip_text
+	row.set_meta("card_references", cards)
+	_log_rows.add_child(row)
+	row.append_text("[color=#888888]%s[/color] " % prefix)
+	var cursor := 0
+	for card: Dictionary in cards:
+		row.append_text(text.substr(cursor, int(card.start) - cursor))
+		var extent := maxi(16, card_row_height - 8)
+		row.add_image(card.texture, extent, extent, Color.WHITE, INLINE_ALIGNMENT_CENTER, Rect2(), card.key, false, card.name, RichTextLabel.IMAGE_UNIT_PIXEL, RichTextLabel.IMAGE_UNIT_PIXEL, card.name)
+		cursor = int(card.start) + int(card.length)
+	row.append_text(text.substr(cursor))
+	_follow_rows.call_deferred()
+
+func _follow_rows() -> void:
+	if is_instance_valid(_log_scroll):
+		_log_scroll.scroll_vertical = int(_log_scroll.get_v_scroll_bar().max_value)
+
+func _clear_card_rows() -> void:
+	if _log_rows == null:
+		return
+	for row: Node in _log_rows.get_children():
+		_log_rows.remove_child(row)
+		row.queue_free()
 
 func _rebuild_visible_log() -> void:
 	if _log_text == null:
 		return
 	_log_text.clear()
+	_clear_card_rows()
 	for event: Dictionary in _all_events:
 		var etype: String = event.get("type", "normal")
 		if _passes_filter(etype):
-			_append_event_line(event.get("prefix", ""), event.get("text", ""), etype)
+			_append_event_line(event.get("prefix", ""), event.get("text", ""), etype, event.get("cards", []))
+
+## Markers exist only between the formatter and add_event. Saved text and the replay sink keep
+## the original readable BBCode name, while the live row stores its explicit reference separately.
+static func fmt_card_reference(key: String, label: String) -> String:
+	return "[card_ref=%s]%s[/card_ref]" % [key.uri_encode(), label]
+
+func _extract_card_references(text: String) -> Dictionary:
+	if _card_reference_re == null:
+		_card_reference_re = RegEx.new()
+		_card_reference_re.compile("\\[card_ref=([^\\]]+)\\]([\\s\\S]*?)\\[/card_ref\\]")
+	var clean := ""
+	var references: Array = []
+	var cursor := 0
+	for found: RegExMatch in _card_reference_re.search_all(text):
+		clean += text.substr(cursor, found.get_start() - cursor)
+		var label := found.get_string(2)
+		references.append({"start": clean.length(), "length": label.length(), "key": found.get_string(1).uri_decode()})
+		clean += label
+		cursor = found.get_end()
+	clean += text.substr(cursor)
+	return {"text": clean, "references": references}
+
+func _resolve_card_references(text: String, references: Array) -> Array:
+	var result: Array = []
+	if card_row_height <= 0 or not card_reference_resolver.is_valid():
+		return result
+	var cursor := 0
+	for reference: Variant in references:
+		if not reference is Dictionary or not reference.get("start") is int or not reference.get("length") is int or not reference.get("key") is String:
+			continue
+		var start: int = reference.start
+		var length: int = reference.length
+		if start < cursor or length < 1 or start + length > text.length():
+			continue
+		var resolved: Variant = card_reference_resolver.call(reference.key)
+		if not resolved is Dictionary or not resolved.get("texture") is Texture2D:
+			continue
+		var name := str(resolved.get("name", _strip_bbcode(text.substr(start, length))))
+		# The card identity must name exactly the selected span; invalid metadata stays readable.
+		if name != _strip_bbcode(text.substr(start, length)):
+			continue
+		result.append({"start": start, "length": length, "key": reference.key, "name": name,
+			"texture": ArtFocus.make_atlas(resolved.texture, resolved.get("focus") as ArtFocus)})
+		cursor = start + length
+	return result
 
 # ---------------------------------------------------------------------------
 # Syslog prefix + BBCode helpers

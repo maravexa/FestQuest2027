@@ -98,7 +98,7 @@ func _process(delta: float) -> void:
 ## `attack_type` is a Constants.AttackType picking the damage-type silhouette (MELEE bar / RANGED
 ## darts / SPELL wave). -1 — the default, and what every heal, cleanse and buff tracer passes — keeps
 ## the classic single arrow. It IS relayed, so spectators see the same silhouette.
-func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType, offset: Vector2 = Vector2.ZERO, duration_scale: float = 1.0, shape: int = ProjectileShape.Kind.BOLT, vfx_scale: float = 1.0, attack_type: int = -1) -> void:
+func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType, offset: Vector2 = Vector2.ZERO, duration_scale: float = 1.0, shape: int = ProjectileShape.Kind.BOLT, vfx_scale: float = 1.0, attack_type: int = -1, color_override: Color = Color.TRANSPARENT) -> void:
 	var inv := get_global_transform().affine_inverse()
 	var local_offset: Vector2 = inv.basis_xform(offset)
 	var life_scale: float = maxf(duration_scale, 0.05)
@@ -120,6 +120,9 @@ func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, elem
 		# redrawn every frame during the arrow's life) instead of jittering.
 		"seed": _next_fx_seed(),
 	})
+	# Alternate rulesets may have their own element palette without changing core enum IDs.
+	if color_override.a > 0.0:
+		_arrows.back()["color_override"] = color_override
 	set_process(true)
 	queue_redraw()
 	flash_arrow_added.emit(from_global, to_global, damage, element, attack_type)
@@ -234,7 +237,7 @@ func _draw_arrow(arrow: Dictionary) -> void:
 	var age: float = arrow.age
 	var is_persistent: bool = arrow.is_persistent
 
-	var element_color: Color = Constants.ELEMENT_COLORS.get(element, Color("#B09980"))
+	var element_color: Color = arrow.get("color_override", Constants.ELEMENT_COLORS.get(element, Color("#B09980")))
 
 	# Arrow thickness based on damage (scaled up for visibility)
 	var thickness: float

@@ -1,0 +1,45 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -82,6 +82,8 @@
+ 	pub markpower: i8,
+ 	pub deckpower: u8,
+ 	pub drawpower: u8,
++	/// Halfbloods draw twice only when beginning the draw step with at most two cards.
++	pub low_hand_draw: bool,
+ 	pub tax: u8,
+ 	pub quanta: [u8; 12],
+ 	pub creatures: [i16; 23],
+@@ -769,6 +771,7 @@
+ 			v.hand.hash(&mut hasher);
+ 			v.deck.hash(&mut hasher);
+ 			v.quanta.hash(&mut hasher);
++			if v.low_hand_draw { true.hash(&mut hasher); }
+ 		}
+ 		for (k, v) in self.props.iter().enumerate() {
+ 			k.hash(&mut hasher);
+@@ -2548,7 +2554,9 @@
+ 					*val = 0;
+ 				}
+ 			}
+-			for _ in 0..self.get_player(next).drawpower {
++			let player = self.get_player(next);
++			let draws = if player.low_hand_draw && player.hand_len() > 2 { 1 } else { player.drawpower };
++			for _ in 0..draws {
+ 				self.drawstep(next);
+ 			}
+ 			if self.get(next, Flag::out) {
+@@ -2651,10 +2661,10 @@
+ 			if cr != 0 {
+ 				let crcard = self.get_card(self.get(cr, Stat::card));
+ 				if patienceFlag {
+-					let floodbuff =
+-						if i > floodingIndex && crcard.element == etg::Water as i8 { 5 } else { 2 };
+-					self.incrAtk(cr, floodbuff);
+-					self.buffhp(cr, floodbuff);
++					let water = crcard.element == etg::Water as i8;
++					let bonus = if water { if i > floodingIndex { 4 } else { 2 } } else { 1 };
++					self.incrAtk(cr, bonus);
++					if water { self.buffhp(cr, bonus); }
+ 					if self.get(cr, Stat::delayed) == 0 {
+ 						self.delay(cr, 1)
+ 					}

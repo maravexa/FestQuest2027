@@ -19,8 +19,8 @@ class BoardProbe extends GameBoardController:
 
 class LogProbe extends CombatLogController:
 	var lines: Array[String] = []
-	func add_event(text: String, _kind: String = "normal", _action: String = "") -> void:
-		lines.append(text)
+	func add_event(text: String, _kind: String = "normal", _action: String = "", _card_references: Array = []) -> void:
+		lines.append(_extract_card_references(text).text)
 
 class TextProbe extends FloatingCombatText:
 	var labels: Array[String] = []

@@ -527,7 +527,8 @@ func _check_demo_outcome(id: String, demo: TutorialDemoBoard, frames: Array[Dict
 		"t1_face":
 			ok = board.opponent_hp == 0 and demo.simulation.manager.match_state == TCGMatchManager.MatchState.VICTORY
 		"t1_stance":
-			ok = frames[0]["a2"].shield == 0 and frames[1]["a2"].shield == 0 and cards["a2"].current_shield == 1
+			# The depleted guard gains its flat +2 DEFENSE bonus immediately; upkeep stays capped.
+			ok = frames[0]["a2"].shield == 0 and frames[1]["a2"].shield == 2 and cards["a2"].current_shield == 2
 		"t1_gear":
 			ok = cards["a2"].equipped_armor != null and cards["a2"].equipped_amulet != null and cards["a2"].max_hp == 4
 		"t1_potion":

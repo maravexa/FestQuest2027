@@ -6,6 +6,8 @@ signal item_selected(index: int)
 var selected: int = 0
 ## A single-format game supplies its label instead of TCG Standard/XL controls.
 var catalog_label: String = ""
+## Detached catalogues supply their own grouping instead of core season/faction filters.
+var catalog_filters_visible: bool = true
 var item_count: int:
 	get: return _entries.size()
 var _entries: Array[Dictionary] = []
@@ -76,6 +78,9 @@ func _open_picker() -> void:
 		_close_picker())
 	popup.dismissed.connect(_close_picker)
 	_layer.add_child(popup)
+	if not catalog_filters_visible:
+		popup._grid._filter_toggle.hide()
+		popup._grid.set_filters_expanded(false)
 
 func _close_picker() -> void:
 	if is_instance_valid(_layer):

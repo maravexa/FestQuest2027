@@ -1,0 +1,9 @@
+{
+  "mod_id": "iconic_elements",
+  "name": "Iconic Elements",
+  "version": "0.6.1",
+  "author": "FestQuest",
+  "games": [
+    "icons_and_minions"
+  ]
+}

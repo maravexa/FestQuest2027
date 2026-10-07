@@ -53,9 +53,15 @@ signal banner_unlocked(banner_id: StringName, label: String, color: Color)
 ## is toggled on/off (Profile → Board tab). Carries the current primary/alt and whether the override
 ## is active so any open Board UI (and, in principle, a live board) can re-sync.
 signal board_colors_changed(primary: Color, alt: Color, enabled: bool)
+## Emitted when the image painted beneath the player's half-board changes. The value is a roster id,
+## never a resource path, so multiplayer peers can safely exchange it and resolve it locally.
+signal board_background_changed(background_id: StringName)
 
 const PROFILES_ROOT: String = "user://profiles/"
 const ACTIVE_FILE: String = "user://profiles/_active.json"
+
+## Break ties between profile selections within the same wall-clock second.
+var _last_played_usec: int = 0
 
 ## Per-profile identity + cosmetics file, written inside each profile's own directory. Kept there
 ## rather than in the shared _active.json so every profile carries its own username/picture/banner —
@@ -159,6 +165,12 @@ var _banner_announce_seeded: bool = false
 ## available across relaunches.
 var _forced_banners: Dictionary = {}
 
+## Optional cosmetics supplied by enabled mods. Providers keep mod card identities out of the
+## core CardDatabase while allowing their earned art and banners to appear in the shared profile.
+## Picture ids use `external:<provider>:<local id>` so they cannot collide with core cards.
+var _external_picture_providers: Dictionary = {}
+var _external_banner_providers: Dictionary = {}
+
 ## Custom player-board colors (Profile → Board tab). When _use_custom_board_colors is true, the
 ## player's half of the board in Icons & Minions matches is painted with _board_primary_color (the
 ## fill/primary) and _board_alt_color (the accent/alt) instead of inheriting the active deck's guild
@@ -169,6 +181,19 @@ const DEFAULT_BOARD_ALT: Color = Color("#5FA8D3")      # lighter blue accent
 var _board_primary_color: Color = DEFAULT_BOARD_PRIMARY
 var _board_alt_color: Color = DEFAULT_BOARD_ALT
 var _use_custom_board_colors: bool = false
+
+## Optional art beneath one player's half of an Icons & Minions board. `none` preserves the match's
+## procedural parchment/cyber theme. Every authored image uses the same 9:2 player-side ratio.
+const DEFAULT_BOARD_BACKGROUND: StringName = &"none"
+const BOARD_BACKGROUNDS: Array[Dictionary] = [
+	{"id": &"none", "label": "Theme Default", "texture": ""},
+	{"id": &"parchment_table", "label": "Parchment Table",
+		"texture": "res://assets/board_backgrounds/parchment_table.png"},
+	{"id": &"cyber_grid", "label": "Cyber Grid",
+		"texture": "res://assets/board_backgrounds/cyber_grid.png",
+		"unlock_season": Constants.Season.S27},
+]
+var _board_background: StringName = DEFAULT_BOARD_BACKGROUND
 
 # ---------------------------------------------------------------------------
 # Lifecycle
@@ -235,6 +260,11 @@ func get_picture_source_texture(pic_id: StringName) -> Texture2D:
 	if is_achievement_picture(pic_id):
 		var achievement_id: StringName = StringName(str(pic_id).substr(ACHIEVEMENT_PICTURE_PREFIX.length()))
 		return _sibling("AchievementMgr").get_icon_texture(achievement_id)
+	var external := _external_picture_parts(pic_id)
+	if not external.is_empty():
+		var provider: Dictionary = _external_picture_providers.get(external.provider, {})
+		var resolver: Callable = provider.get("texture", Callable())
+		return resolver.call(external.local_id) as Texture2D if resolver.is_valid() else null
 	return get_node("/root/CardDatabase").get_card_texture(pic_id)
 
 ## Async counterpart of get_picture_source_texture, for UI that opens onto a picture it has not
@@ -246,6 +276,9 @@ func get_picture_source_texture_async(pic_id: StringName, apply: Callable) -> vo
 		apply.call(null)
 		return
 	if is_achievement_picture(pic_id):
+		apply.call(get_picture_source_texture(pic_id))
+		return
+	if not _external_picture_parts(pic_id).is_empty():
 		apply.call(get_picture_source_texture(pic_id))
 		return
 	get_node("/root/CardDatabase").get_card_texture_async(pic_id, apply)
@@ -265,8 +298,44 @@ func get_picture_focus(pic_id: StringName) -> ArtFocus:
 func get_standard_picture_focus(pic_id: StringName) -> ArtFocus:
 	if pic_id == &"" or is_achievement_picture(pic_id):
 		return null
+	var external := _external_picture_parts(pic_id)
+	if not external.is_empty():
+		var provider: Dictionary = _external_picture_providers.get(external.provider, {})
+		var resolver: Callable = provider.get("focus", Callable())
+		return resolver.call(external.local_id) as ArtFocus if resolver.is_valid() else null
 	var card: CardDefinition = get_node("/root/CardDatabase").get_card(pic_id)
 	return card.art_focus if card != null else null
+
+func register_picture_provider(provider_id: String, entries: Callable, texture: Callable,
+		focus: Callable = Callable()) -> void:
+	if provider_id.is_empty() or not entries.is_valid() or not texture.is_valid():
+		return
+	_external_picture_providers[provider_id] = {"entries": entries, "texture": texture, "focus": focus}
+
+func get_external_picture_entries() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for provider_id: String in _external_picture_providers:
+		var provider: Dictionary = _external_picture_providers[provider_id]
+		var source: Callable = provider.get("entries", Callable())
+		if not source.is_valid():
+			continue
+		for raw: Variant in source.call():
+			if not raw is Dictionary or str(raw.get("id", "")).is_empty():
+				continue
+			var entry: Dictionary = raw.duplicate(true)
+			entry["pic_id"] = StringName("external:%s:%s" % [provider_id, str(raw.id)])
+			entry.erase("id")
+			result.append(entry)
+	return result
+
+func _external_picture_parts(pic_id: StringName) -> Dictionary:
+	var value := str(pic_id)
+	if not value.begins_with("external:"):
+		return {}
+	var parts := value.split(":", true, 2)
+	if parts.size() != 3 or not _external_picture_providers.has(parts[1]):
+		return {}
+	return {"provider": parts[1], "local_id": parts[2]}
 
 ## True when the player has re-framed their current profile picture (so the UI can offer a Reset
 ## and show that the standard framing is not what is on screen).
@@ -313,7 +382,16 @@ func get_banner() -> StringName:
 func get_banners() -> Array[Dictionary]:
 	var all: Array[Dictionary] = BANNERS.duplicate(true)
 	all.append_array(_faction_banners())
+	for provider: Dictionary in _external_banner_providers.values():
+		var entries: Callable = provider.get("entries", Callable())
+		if entries.is_valid():
+			all.append_array(entries.call())
 	return all
+
+func register_banner_provider(provider_id: String, entries: Callable, unlocked: Callable) -> void:
+	if provider_id.is_empty() or not entries.is_valid() or not unlocked.is_valid():
+		return
+	_external_banner_providers[provider_id] = {"entries": entries, "unlocked": unlocked}
 
 ## The effective frame colour for a banner: its "border" override when present (Exotic and
 ## Tournament wear a gold frame), otherwise its fill "color". Falls back to bronze for an unknown id.
@@ -351,6 +429,12 @@ func is_banner_unlocked(banner_id: StringName) -> bool:
 		return true
 	if str(banner_id).begins_with("faction_"):
 		return _faction_banner_unlocked(banner_id)
+	for provider: Dictionary in _external_banner_providers.values():
+		var entries: Callable = provider.get("entries", Callable())
+		var unlocked: Callable = provider.get("unlocked", Callable())
+		if entries.is_valid() and unlocked.is_valid() and entries.call().any(
+				func(entry: Dictionary) -> bool: return str(entry.get("id", "")) == str(banner_id)):
+			return bool(unlocked.call(banner_id))
 	return _sibling("StatsMgr").is_tier_unlocked(str(banner_id))
 
 ## True when a faction banner ("faction_<enum int>") has met its Campaign-win requirement against
@@ -502,6 +586,7 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 	_board_primary_color = DEFAULT_BOARD_PRIMARY
 	_board_alt_color = DEFAULT_BOARD_ALT
 	_use_custom_board_colors = false
+	_board_background = DEFAULT_BOARD_BACKGROUND
 	DirAccess.make_dir_recursive_absolute(get_profile_dir())
 	DirAccess.make_dir_recursive_absolute(get_custom_cards_dir())
 	_save_active()
@@ -582,6 +667,8 @@ func list_profiles() -> Array[Dictionary]:
 			return bool(a["is_active"])
 		if str(a["last_played"]) != str(b["last_played"]):
 			return str(a["last_played"]) > str(b["last_played"])
+		if int(a["last_played_usec"]) != int(b["last_played_usec"]):
+			return int(a["last_played_usec"]) > int(b["last_played_usec"])
 		return str(a["username"]).naturalnocasecmp_to(str(b["username"])) < 0)
 	return out
 
@@ -590,16 +677,17 @@ func list_profiles() -> Array[Dictionary]:
 func describe_profile(profile_id: String) -> Dictionary:
 	if profile_id == "" or not DirAccess.dir_exists_absolute(dir_for_id(profile_id)):
 		return {}
+	var marker: Dictionary = _read_profile_marker(profile_id)
 	if profile_id == _profile_id:
 		return {
 			"id": _profile_id,
 			"username": _username,
 			"picture": str(_profile_picture),
 			"banner": str(_banner),
-			"last_played": _read_profile_marker(profile_id).get("last_played", ""),
+			"last_played": marker.get("last_played", ""),
+			"last_played_usec": int(marker.get("last_played_usec", 0)),
 			"is_active": true,
 		}
-	var marker: Dictionary = _read_profile_marker(profile_id)
 	if marker.is_empty():
 		return {}
 	return {
@@ -610,6 +698,7 @@ func describe_profile(profile_id: String) -> Dictionary:
 		"picture": str(marker.get("picture", "")),
 		"banner": str(marker.get("banner", str(DEFAULT_BANNER))),
 		"last_played": str(marker.get("last_played", "")),
+		"last_played_usec": int(marker.get("last_played_usec", 0)),
 		"is_active": false,
 	}
 
@@ -674,7 +763,6 @@ func delete_profile(profile_id: String) -> bool:
 	if not remaining.is_empty():
 		_save_active()
 		var adopted: bool = switch_profile(str(remaining[0]["id"]))
-		profile_list_changed.emit()
 		if adopted:
 			return true
 		# The fallback profile turned out to be unreadable; fall through to first-run rather than
@@ -717,6 +805,7 @@ func _clear_active_state() -> void:
 	_board_primary_color = DEFAULT_BOARD_PRIMARY
 	_board_alt_color = DEFAULT_BOARD_ALT
 	_use_custom_board_colors = false
+	_board_background = DEFAULT_BOARD_BACKGROUND
 
 ## Re-reads every per-profile file from disk and re-syncs all managers. This is the manual
 ## recovery path behind the Profile Manager's Refresh: if any manager's startup load was skipped
@@ -758,6 +847,7 @@ func _resync_managers() -> void:
 	banner_changed.emit(_banner)
 	banner_text_style_changed.emit(get_banner_text_style())
 	board_colors_changed.emit(_board_primary_color, _board_alt_color, _use_custom_board_colors)
+	board_background_changed.emit(_board_background)
 
 ## Sets the profile picture to a card_id (any card image is allowed). Persists it.
 ##
@@ -858,6 +948,44 @@ func set_use_custom_board_colors(enabled: bool) -> void:
 	_save_active()
 	board_colors_changed.emit(_board_primary_color, _board_alt_color, _use_custom_board_colors)
 
+## Board-background roster in display order. Callers should use is_board_background_unlocked before
+## selection; the texture paths stay centralized here so network payloads contain only safe ids.
+func get_board_backgrounds() -> Array[Dictionary]:
+	return BOARD_BACKGROUNDS.duplicate(true)
+
+func get_board_background() -> StringName:
+	return _board_background
+
+func is_board_background_unlocked(background_id: StringName) -> bool:
+	for entry: Dictionary in BOARD_BACKGROUNDS:
+		if entry["id"] != background_id:
+			continue
+		if not entry.has("unlock_season"):
+			return true
+		return _sibling("StatsMgr").is_season_unlocked(int(entry["unlock_season"]))
+	return false
+
+func get_board_background_texture_path(background_id: StringName = &"") -> String:
+	var selected: StringName = _board_background if background_id == &"" else background_id
+	for entry: Dictionary in BOARD_BACKGROUNDS:
+		if entry["id"] == selected:
+			return str(entry.get("texture", ""))
+	return ""
+
+## Resolves a roster id to its local texture. Resolution deliberately does not apply the local
+## profile's unlock gate: a remote opponent's valid selection must remain visible. Selection is
+## still gated by set_board_background. Unknown and `none` ids return null.
+func get_board_background_texture(background_id: StringName = &"") -> Texture2D:
+	var path := get_board_background_texture_path(background_id)
+	return load(path) as Texture2D if not path.is_empty() else null
+
+func set_board_background(background_id: StringName) -> void:
+	if not has_profile() or not is_board_background_unlocked(background_id):
+		return
+	_board_background = background_id
+	_save_active()
+	board_background_changed.emit(_board_background)
+
 # ---------------------------------------------------------------------------
 # _active.json persistence
 # ---------------------------------------------------------------------------
@@ -931,6 +1059,8 @@ func _save_active() -> void:
 		var marker: Dictionary = get_marker_snapshot()
 		marker["username"] = _username
 		marker["last_played"] = Time.get_datetime_string_from_system(true)
+		_last_played_usec = maxi(_last_played_usec + 1, int(Time.get_unix_time_from_system() * 1000000.0))
+		marker["last_played_usec"] = _last_played_usec
 		_write_profile_marker(_profile_id, marker)
 	# [PERSIST-DIAG] Confirm the marker that gates next launch was persisted.
 	DebugLog.persist("[PERSIST-DIAG] ProfileMgr._save_active — wrote '%s' profile_id='%s' username='%s' file_exists=%s" % [ProjectSettings.globalize_path(ACTIVE_FILE), _profile_id, _username, str(FileAccess.file_exists(ACTIVE_FILE))])
@@ -1015,6 +1145,7 @@ func get_marker_snapshot() -> Dictionary:
 		"board_primary": _board_primary_color.to_html(false),
 		"board_alt": _board_alt_color.to_html(false),
 		"use_custom_board_colors": _use_custom_board_colors,
+		"board_background": str(_board_background),
 	}
 	# Written only when the player has actually re-framed their picture, so a marker from a profile
 	# that never touched the framing controls is byte-identical to a pre-feature one.
@@ -1050,6 +1181,10 @@ func _apply_marker_fields(data: Dictionary) -> void:
 	_board_primary_color = _parse_color(str(data.get("board_primary", DEFAULT_BOARD_PRIMARY.to_html(false))), DEFAULT_BOARD_PRIMARY)
 	_board_alt_color = _parse_color(str(data.get("board_alt", DEFAULT_BOARD_ALT.to_html(false))), DEFAULT_BOARD_ALT)
 	_use_custom_board_colors = bool(data.get("use_custom_board_colors", false))
+	var restored_background := StringName(str(data.get("board_background", str(DEFAULT_BOARD_BACKGROUND))))
+	_board_background = restored_background if BOARD_BACKGROUNDS.any(
+		func(entry: Dictionary) -> bool: return entry["id"] == restored_background) \
+		else DEFAULT_BOARD_BACKGROUND
 	_picture_focus_override = _parse_picture_focus(data.get("picture_focus", null))
 
 ## Reads the marker's optional picture framing back into an ArtFocus. Anything missing or

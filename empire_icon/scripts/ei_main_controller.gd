@@ -107,6 +107,7 @@ func _build_main_menu() -> void:
 	_title_words.assign([empire_word, icon_word])
 
 	var skirmish_btn := _menu_button("SKIRMISH")
+	MenuStyle.style_quick_play_button(skirmish_btn)
 	skirmish_btn.pressed.connect(_show_setup)
 	column.add_child(skirmish_btn)
 	_main_buttons.append(skirmish_btn)
@@ -120,6 +121,7 @@ func _build_main_menu() -> void:
 	_main_buttons.append(mods_btn)
 
 	var editor_btn := _menu_button("FACTION EDITOR")
+	MenuStyle.style_dev_tool_button(editor_btn)
 	editor_btn.pressed.connect(_open_faction_editor)
 	column.add_child(editor_btn)
 	_main_buttons.append(editor_btn)
@@ -420,7 +422,7 @@ func _menu_frame() -> Array:
 	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
 	frame.add_theme_constant_override("margin_left", 48)
 	frame.add_theme_constant_override("margin_right", 48)
-	frame.add_theme_constant_override("margin_top", 150)
+	frame.add_theme_constant_override("margin_top", int(ProfileBar.BAR_BOTTOM + 16))
 	frame.add_theme_constant_override("margin_bottom", 48)
 	add_child(frame)
 

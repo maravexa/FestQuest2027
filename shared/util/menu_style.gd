@@ -4,6 +4,9 @@ class_name MenuStyle
 
 ## Selected tabs use one semantic treatment throughout full-screen menus.
 const ACTIVE_TAB_GOLD: Color = Color("#FFD24A")
+const EXIT_FILL: Color = Color("#A02C20")
+const EXIT_HOVER_FILL: Color = Color("#C0392B")
+const EXIT_PRESSED_FILL: Color = Color("#7E1E16")
 
 
 ## Applies the standard dark-panel button style used across CyberGIRL, TCG Main, and Guild Select.
@@ -79,11 +82,12 @@ static func style_menu_button_colored(button: Button, color: Color, font_size: i
 ## Styles a primary "exit" button: red background, white border, white text. Builds on the
 ## shared menu-button shape (call style_menu_button first), then recolours every state.
 static func style_exit_button(button: Button) -> void:
+	button.set_meta(SEMANTIC_COLOR_META, true)
 	for state: String in ["normal", "hover", "pressed", "focus"]:
 		var style: StyleBoxFlat = (button.get_theme_stylebox(state) as StyleBoxFlat).duplicate() as StyleBoxFlat
 		# Brighten the red a touch on hover so the button still reacts to the cursor.
-		style.bg_color = Color("#C0392B") if state == "hover" else (
-			Color("#7E1E16") if state == "pressed" else Color("#A02C20"))
+		style.bg_color = EXIT_HOVER_FILL if state in ["hover", "focus"] else (
+			EXIT_PRESSED_FILL if state == "pressed" else EXIT_FILL)
 		style.border_color = Color.WHITE
 		button.add_theme_stylebox_override(state, style)
 	button.add_theme_color_override("font_color", Color.WHITE)
@@ -117,6 +121,7 @@ const DEV_TOOL_GREEN_BRIGHT: Color = Color("#9CFF9C")
 ##
 ## Builds on the shared menu-button shape — call style_menu_button first.
 static func style_dev_tool_button(button: Button) -> void:
+	button.set_meta(SEMANTIC_COLOR_META, true)
 	for state: String in ["normal", "hover", "pressed", "focus"]:
 		var style: StyleBoxFlat = (button.get_theme_stylebox(state) as StyleBoxFlat).duplicate() as StyleBoxFlat
 		style.bg_color = Color.BLACK
@@ -168,6 +173,33 @@ static func style_mod_button(button: Button) -> void:
 	button.add_theme_color_override("font_color", MOD_ORANGE)
 	button.add_theme_color_override("font_hover_color", MOD_ORANGE_BRIGHT)
 	button.add_theme_color_override("font_pressed_color", MOD_ORANGE.darkened(0.15))
+
+
+## Navigation colors carry the same meaning in every mini-game and survive theme changes.
+const QUICK_PLAY_SILVER: Color = Color("#C0C0C0")
+const DECK_PURPLE: Color = Color("#631EA3")
+
+static func style_campaign_button(button: Button) -> void:
+	style_navigation_button(button, COIN_GOLD)
+
+static func style_multiplayer_button(button: Button) -> void:
+	style_navigation_button(button, DECK_PURPLE)
+
+static func style_quick_play_button(button: Button) -> void:
+	style_navigation_button(button, QUICK_PLAY_SILVER)
+
+static func style_navigation_button(button: Button, accent: Color) -> void:
+	button.set_meta(SEMANTIC_COLOR_META, true)
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		var style := button.get_theme_stylebox(state).duplicate() as StyleBoxFlat
+		style.bg_color = Color.BLACK
+		style.border_color = accent.lightened(0.25) if state in ["hover", "focus"] else accent
+		style.set_border_width_all(3)
+		button.add_theme_stylebox_override(state, style)
+	button.add_theme_color_override("font_color", accent)
+	button.add_theme_color_override("font_hover_color", accent)
+	button.add_theme_color_override("font_focus_color", accent)
+	button.add_theme_color_override("font_pressed_color", accent)
 
 
 ## Styles a "back" button. Back/close/leave IS the "exit this menu" action, so it uses the

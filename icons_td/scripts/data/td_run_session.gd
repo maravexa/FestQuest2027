@@ -78,3 +78,9 @@ func record_wave(wave: int) -> void:
 	if not _terminal.is_empty() or not _owner_active(): return
 	if has_td_mods(): _run["modded"] = true
 	Engine.get_main_loop().root.get_node("IconsTDSaveManager").record_endless_milestone(_run, wave)
+
+
+func record_tower_level(level: int) -> void:
+	if not _terminal.is_empty() or not _owner_active(): return
+	if has_td_mods(): _run["modded"] = true
+	Engine.get_main_loop().root.get_node("IconsTDSaveManager").record_tower_level(_run, level)

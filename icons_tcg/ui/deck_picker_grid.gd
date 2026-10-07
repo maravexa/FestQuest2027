@@ -7,6 +7,7 @@ const COLUMN_COUNT: int = 4
 const TILE_MIN_SIZE := Vector2(90, 90)
 var current_key: String = ""
 var catalog_label: String = ""
+var show_catalog_heading := true
 var _entries: Array = []
 var _search: LineEdit
 var _scroll: ScrollContainer
@@ -71,7 +72,7 @@ func set_entries(entries: Array) -> void:
 		if deck == null:
 			continue
 		entry["xl"] = bool(entry.get("xl", deck.card_ids.size() > 40))
-		entry["guild"] = guild_of(deck)
+		entry["guild"] = int(entry.get("group_key", guild_of(deck)))
 		entry["seasons"] = deck.get_season_set(CardDatabase)
 		_entries.append(entry)
 	if is_node_ready():
@@ -213,7 +214,7 @@ func filtered_entries() -> Array:
 	var query: String = _search.text.strip_edges().to_lower() if _search != null else ""
 	return _entries.filter(func(entry: Dictionary) -> bool:
 		var deck: DeckDefinition = entry["deck"]
-		var text: String = str(entry.get("label", deck.deck_name)) + " " + str(Constants.GUILD_DISPLAY_NAMES.get(entry["guild"], ""))
+		var text: String = str(entry.get("label", deck.deck_name)) + " " + str(entry.get("group_label", Constants.GUILD_DISPLAY_NAMES.get(entry["guild"], "")))
 		return (_deck_size < 0 or int(entry["xl"]) == _deck_size) and (query.is_empty() or text.to_lower().contains(query)) and (_guild < 0 or entry["guild"] == _guild) and (_season < 0 or _season in entry["seasons"]))
 
 func set_selection(key: String) -> void:
@@ -251,6 +252,7 @@ func _rebuild_grid() -> void:
 		if deck_size != previous_size:
 			var size_heading := Label.new()
 			size_heading.text = catalog_label if not catalog_label.is_empty() else ("XL DECKS" if deck_size == 1 else "STANDARD DECKS")
+			size_heading.visible = show_catalog_heading
 			UITextStandard.attach(size_heading, UITextStandard.Role.HEADER, {"context": &"tcg_menu"})
 			size_heading.add_theme_color_override("font_color", MenuStyle.POPUP_BORDER_GOLD)
 			content.add_child(size_heading)
@@ -258,8 +260,8 @@ func _rebuild_grid() -> void:
 			previous = -999
 		if guild != previous:
 			var heading := Label.new()
-			heading.text = str(Constants.GUILD_DISPLAY_NAMES.get(guild, "Other"))
-			heading.add_theme_color_override("font_color", ColorUtil.readable_on_dark(Constants.GUILD_ALT_COLORS.get(guild, Color.WHITE)))
+			heading.text = str(entry.get("group_label", Constants.GUILD_DISPLAY_NAMES.get(guild, "Other")))
+			heading.add_theme_color_override("font_color", ColorUtil.readable_on_dark(entry.get("accent", Constants.GUILD_ALT_COLORS.get(guild, Color.WHITE))))
 			UITextStandard.attach(heading, UITextStandard.Role.CAPTION, {"context": &"tcg_menu", "keep_color": true})
 			content.add_child(heading)
 			grid = GridContainer.new()
@@ -340,6 +342,7 @@ func _make_deck_tile(entry: Dictionary) -> Button:
 	var fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
 	var alt: Color = Constants.GUILD_ALT_COLORS.get(guild, Color.WHITE)
 	var dark: Color = Constants.GUILD_COLORS.get(guild, Color(0.1, 0.1, 0.1))
+	alt = entry.get("accent", alt)
 	var selected: bool = str(entry.get("key", deck.deck_name)) == current_key
 
 	var tile := Button.new()

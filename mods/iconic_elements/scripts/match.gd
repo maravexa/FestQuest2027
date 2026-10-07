@@ -1,0 +1,627 @@
+extends RefCounted
+## Godot presentation/transport adapter. Original card rules and random state live in upstream Rust.
+const Backend = preload("res://mods/iconic_elements/scripts/backend.gd")
+const Presentation = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
+const Customization = preload("res://mods/iconic_elements/scripts/card_customization.gd")
+var cards: Dictionary = {}
+var players: Array = []
+var turn := 0
+var winner := -1
+var phase := "play"
+var log: Array[String] = []
+var log_offset := 0
+## Only explicitly public card-name spans enter this sidecar. Cloaked actions retain plain text.
+var log_refs: Dictionary = {}
+var revision := 0
+var level_id := 1
+var turn_number := 1
+var match_id := ""
+var events: Array[Dictionary] = []
+var event_sequence := 0
+var timer_seconds := -1.0
+var timer_duration := 0.0
+var error := ""
+var state_hash: int = 0
+var _backend: RefCounted
+
+func start(catalogue: Dictionary, decks: Array, marks: Array, seed_value: int = 2027, starting_side: int = -1) -> bool:
+	if decks.size() != 2 or marks.size() != 2:
+		return false
+	var codes: Array = []
+	for side in 2:
+		if not marks[side] is int or marks[side] < 0 or marks[side] > 12 or not decks[side] is Array or decks[side].size() < 7 or decks[side].size() > 128:
+			return false
+		var deck: Array[int] = []
+		for id: Variant in decks[side]:
+			if not id is String or not catalogue.has(id) or not catalogue[id].has("code"):
+				error = "Only original card definitions can enter the validation ruleset."
+				return false
+			deck.append(int(catalogue[id].code))
+		codes.append(deck)
+	_backend = Backend.new()
+	var command := {"cmd": "start", "decks": codes, "marks": marks, "seed": seed_value & 0xffffffff, "overrides": Customization.native_overrides(catalogue)}
+	if starting_side in [0, 1]:
+		command["starting_side"] = starting_side
+	var response: Dictionary = _backend.request(command)
+	if not response.get("ok", false):
+		error = str(response.get("error", "Unable to start Original rules."))
+		return false
+	cards = catalogue.duplicate(true)
+	players.clear()
+	log.clear()
+	log_refs.clear()
+	log_offset = 0
+	events.clear()
+	event_sequence = 0
+	match_id = Crypto.new().generate_random_bytes(16).hex_encode()
+	timer_seconds = -1.0
+	timer_duration = 0.0
+	level_id = 1
+	error = ""
+	_adopt_state(response.get("state", {}))
+	for side in 2:
+		players[side]["portrait_card_id"] = str(Presentation.deck_portrait_id(cards, decks[side]))
+	log.append("Original Elements match started.")
+	return players.size() == 2
+
+func configure_level(level: Dictionary) -> void:
+	if _backend == null or players.size() != 2:
+		return
+	var response: Dictionary = _backend.request({"cmd": "configure", "side": 1,
+		"hp": int(level.get("hp", 100)), "mark_power": int(level.get("mark_power", 1)),
+		"draw_power": int(level.get("draw_power", 1)), "deck_power": int(level.get("deck_power", 1)),
+		"low_hand_draw": bool(level.get("low_hand_draw", false))})
+	if response.get("ok", false):
+		_adopt_state(response.state)
+		level_id = int(level.get("id", 1))
+		players[1].name = str(level.get("opponent_name", level.get("name", "Opponent")))
+	else:
+		error = str(response.get("error", "Unable to configure Original challenge."))
+
+func _adopt_state(state: Dictionary) -> void:
+	var names: Array = players.map(func(p: Dictionary) -> String: return str(p.get("name", "Player")))
+	var portraits: Array = players.map(func(p: Dictionary) -> String: return str(p.get("portrait_card_id", "")))
+	players.clear()
+	turn = int(state.get("turn", 0))
+	winner = int(state.get("winner", -1))
+	phase = str(state.get("phase", "play"))
+	revision = int(state.get("revision", revision))
+	turn_number = int(state.get("turn_number", 1))
+	state_hash = int(state.get("hash", 0))
+	for raw: Dictionary in state.get("players", []):
+		var side := players.size()
+		var player: Dictionary = raw.duplicate(true)
+		player.name = names[side] if side < names.size() else "Player %d" % (side + 1)
+		player["portrait_card_id"] = portraits[side] if side < portraits.size() else ""
+		player["mark_power"] = int(raw.get("mark_power", 1))
+		player["draw_power"] = int(raw.get("draw_power", 1))
+		player["max_hp"] = int(raw.get("max_hp", 100))
+		player["hp"] = int(raw.get("hp", 100))
+		player["poison"] = int(raw.get("poison", raw.get("status", {}).get("poison", 0)))
+		player["mark"] = int(raw.get("mark", 0))
+		player["quanta"] = {}
+		for element in range(1, 13):
+			player.quanta[element] = int(raw.get("quanta", {}).get(str(element), raw.get("quanta", {}).get(element, 0)))
+		player["hand"] = []
+		player["hand_uids"] = []
+		player["hand_cards"] = []
+		for item: Dictionary in raw.get("hand", []):
+			var unit := _normalize_unit(item)
+			player.hand.append(unit.id)
+			player.hand_uids.append(unit.uid)
+			player.hand_cards.append(unit)
+		player["deck"] = []
+		for item: Dictionary in raw.get("deck", []):
+			player.deck.append(_card_id(int(item.get("code", 0))))
+		player["hand_count"] = player.hand.size()
+		player["deck_count"] = player.deck.size()
+		player["creatures"] = []
+		for unit: Dictionary in raw.get("creatures", []):
+			var creature := _normalize_unit(unit)
+			creature["kind"] = "creature"
+			player.creatures.append(creature)
+		player["pillars"] = []
+		for unit: Dictionary in raw.get("permanents", []):
+			var permanent := _normalize_unit(unit)
+			permanent["kind"] = str(unit.get("runtime_kind", permanent.kind))
+			player.pillars.append(permanent)
+		player.erase("permanents")
+		for zone: String in ["weapon", "shield"]:
+			player[zone] = _normalize_unit(raw[zone]) if not raw.get(zone, {}).is_empty() else {}
+			if not player[zone].is_empty():
+				player[zone]["kind"] = zone
+		player["cloaked"] = bool(raw.get("cloaked", false))
+		player["precognition"] = bool(raw.get("precognition", false)) or "precognition" in raw.get("flags", [])
+		players.append(player)
+
+func _normalize_unit(raw: Dictionary) -> Dictionary:
+	var id := _card_id(int(raw.get("code", 0)))
+	var unit: Dictionary = cards.get(id, {}).duplicate(true)
+	unit.merge(raw, true)
+	unit["id"] = id
+	unit["uid"] = int(raw.get("uid", -1))
+	for key: String in ["cost", "cost_element", "cast_cost", "cast_element", "attack", "hp", "max_hp", "block", "poison", "frozen", "delayed", "charges", "slot"]:
+		unit[key] = int(unit.get(key, 0))
+	unit["used"] = not bool(raw.get("can_activate", false))
+	unit["can_activate"] = bool(raw.get("can_activate", false))
+	unit["can_play"] = unit.can_activate
+	unit["requires_target"] = bool(raw.get("requires_target", false))
+	var targets: Array[int] = []
+	for target: Variant in raw.get("targets", raw.get("legal_targets", [])):
+		targets.append(int(target))
+	unit["legal_targets"] = targets
+	unit.erase("targets")
+	unit["description"] = str(raw.get("text", unit.get("description", "")))
+	unit["skill_text"] = unit.description
+	return unit
+
+static func _card_id(code: int) -> String:
+	return "etg_v_%d" % code
+
+func hand_card(side: int, index: int) -> Dictionary:
+	if side < 0 or side >= players.size() or index < 0 or index >= players[side].hand_cards.size():
+		return {}
+	return players[side].hand_cards[index]
+
+func find_unit(side: int, uid: int) -> Dictionary:
+	if side < 0 or side >= players.size():
+		return {}
+	return _find_in_player(players[side], uid)
+
+static func _find_in_player(player: Dictionary, uid: int) -> Dictionary:
+	for zone: String in ["creatures", "pillars", "hand_cards"]:
+		for unit: Dictionary in player.get(zone, []):
+			if int(unit.get("uid", -2)) == uid:
+				return unit
+	for zone: String in ["weapon", "shield"]:
+		if int(player.get(zone, {}).get("uid", -2)) == uid:
+			return player[zone]
+	return {}
+
+func can_target(side: int, source_uid: int, target_side: int, target_uid: int) -> bool:
+	if target_side < 0 or target_side > 1:
+		return false
+	var source := find_unit(side, source_uid)
+	return not source.is_empty() and (target_side + 1 if target_uid == -1 else target_uid) in source.get("legal_targets", [])
+
+func action_unavailable_reason(side: int, uid: int) -> String:
+	# Explain the native availability flag using its exported status. This never grants legality.
+	if players.size() != 2:
+		return "The match has not started."
+	if winner >= 0:
+		return "The match is over."
+	if side not in [0, 1]:
+		return "Spectators cannot play cards or use abilities."
+	if side != turn:
+		return "It is not your turn."
+	if phase != "play":
+		return "Cards and abilities are unavailable in this phase."
+	var card := find_unit(side, uid)
+	if card.is_empty() or bool(card.get("hidden", false)):
+		return "This card is no longer available."
+	if bool(card.get("can_activate", false)):
+		return ""
+	var in_hand: bool = uid in players[side].get("hand_uids", [])
+	var status: Dictionary = card.get("status", {})
+	if in_hand:
+		if int(players[side].get("status", {}).get("casts", 0)) == 0:
+			return "Silenced: you cannot play cards this turn."
+	else:
+		if not Presentation.has_cast(card):
+			return "This card has no activated ability."
+		var frozen := int(card.get("frozen", status.get("frozen", 0)))
+		if frozen > 0:
+			return "Frozen for %d more turn%s." % [frozen, "" if frozen == 1 else "s"]
+		var delayed := int(card.get("delayed", status.get("delayed", 0)))
+		if delayed > 0:
+			return "Delayed for %d more turn%s." % [delayed, "" if delayed == 1 else "s"]
+		if int(status.get("casts", 0)) == 0:
+			return "No activations remaining this turn."
+	var cost := int(card.get("cost" if in_hand else "cast_cost", 0))
+	var element := int(card.get("cost_element" if in_hand else "cast_element", 0))
+	var quanta: Dictionary = players[side].get("quanta", {})
+	var available := int(quanta.get(element, quanta.get(str(element), 0)))
+	if element == 0:
+		available = 0
+		for amount: Variant in quanta.values():
+			available += int(amount)
+	if cost > available:
+		var name: String = "Chroma" if element == 0 else Presentation.Catalog.ELEMENTS[clampi(element, 0, 12)]
+		return "Insufficient %s quanta: need %d, have %d." % [name, cost, available]
+	return "This action is unavailable under the card's current rules."
+
+func legal_play(side: int, index: int, target_side: int = -1, uid: int = -1) -> bool:
+	if players.size() != 2 or winner >= 0 or side != turn or side not in [0, 1]:
+		return false
+	var card := hand_card(side, index)
+	if card.is_empty() or not card.get("can_play", false):
+		return false
+	return not card.get("requires_target", false) or can_target(side, int(card.uid), target_side, uid)
+
+func play(side: int, index: int, target_side: int = -1, uid: int = -1) -> bool:
+	if not legal_play(side, index, target_side, uid):
+		var card := hand_card(side, index)
+		error = action_unavailable_reason(side, int(card.get("uid", -1)))
+		if error.is_empty():
+			error = "Choose a valid target for this card."
+		return false
+	var source := hand_card(side, index)
+	var target := target_side + 1 if uid == -1 and target_side >= 0 else maxi(0, uid)
+	return _commit({"cmd": "action", "type": "cast", "side": side, "source_uid": int(source.uid), "target_uid": target})
+
+func activate(side: int, source_uid: int, target_side: int = -1, target_uid: int = -1) -> bool:
+	if side not in [0, 1] or turn != side or winner >= 0:
+		error = action_unavailable_reason(side, source_uid)
+		return false
+	var source := find_unit(side, source_uid)
+	if source.is_empty() or not source.get("can_activate", false):
+		error = action_unavailable_reason(side, source_uid)
+		return false
+	if source.get("requires_target", false) and not can_target(side, source_uid, target_side, target_uid):
+		error = "Choose a valid target for this ability."
+		return false
+	var target := target_side + 1 if target_uid == -1 and target_side >= 0 else maxi(0, target_uid)
+	return _commit({"cmd": "action", "type": "cast", "side": side, "source_uid": source_uid, "target_uid": target})
+
+func end_turn(side: int, discard_index: int = -1) -> bool:
+	if side not in [0, 1] or players.size() != 2 or winner >= 0 or turn != side:
+		error = action_unavailable_reason(side, -1)
+		return false
+	var uid := 0
+	if players[side].hand.size() >= 8:
+		if discard_index < 0 or discard_index >= players[side].hand.size():
+			error = "Your hand is full. Choose one hand card to discard and end the turn."
+			return false
+		uid = int(players[side].hand_uids[discard_index])
+	return _commit({"cmd": "action", "type": "end_turn", "side": side, "discard_uid": uid})
+
+func concede(side: int) -> bool:
+	return side in [0, 1] and winner < 0 and _commit({"cmd": "action", "type": "concede", "side": side})
+
+func disconnect_side(side: int) -> bool:
+	# Session forfeits use upstream death processing; normal resignations retain its turn timing.
+	return side in [0, 1] and winner < 0 and _commit({"cmd": "disconnect", "side": side})
+
+func apply_action(side: int, action: Dictionary) -> bool:
+	error = ""
+	if players.size() != 2 or side not in [0, 1] or winner >= 0:
+		error = action_unavailable_reason(side, -1)
+		return false
+	for key: String in ["index", "target_side", "target_uid", "source_uid", "discard_index"]:
+		if action.has(key) and not action[key] is int:
+			error = "The action contains an invalid card or target reference."
+			return false
+	match action.get("type", ""):
+		"play": return play(side, action.get("index", -1), action.get("target_side", -1), action.get("target_uid", -1))
+		"activate": return activate(side, action.get("source_uid", -1), action.get("target_side", -1), action.get("target_uid", -1))
+		"end_turn": return end_turn(side, action.get("discard_index", -1))
+		"concede": return concede(side)
+	error = "Unknown match action."
+	return false
+
+func _commit(command: Dictionary) -> bool:
+	if _backend == null or winner >= 0:
+		return false
+	var previous_players: Array = players.duplicate(true)
+	var previous_turn := turn
+	var response: Dictionary = _backend.request(command)
+	if not response.get("ok", false):
+		error = str(response.get("error", "Action rejected."))
+		return false
+	_adopt_state(response.get("state", {}))
+	_record_move(response, command, previous_players, previous_turn)
+	error = ""
+	return true
+
+func _record_move(response: Dictionary, command: Dictionary, previous: Array, previous_turn: int) -> void:
+	var state: Dictionary = response.get("state", {})
+	var move: Variant = response.get("last_move", state.get("last_move", {}))
+	var kind := str(command.get("type", ""))
+	var side := int(command.get("side", previous_turn))
+	var source_uid := int(command.get("source_uid", 0))
+	var target_uid := int(command.get("target_uid", -1))
+	if move is Dictionary:
+		kind = str(move.get("type", kind))
+		side = int(move.get("side", side))
+		source_uid = int(move.get("source_uid", source_uid))
+		target_uid = int(move.get("target_uid", target_uid))
+	elif move is Array and move.size() >= 3:
+		kind = {0: "end_turn", 1: "cast", 6: "concede"}.get(int(move[0]), "")
+		source_uid = int(move[1])
+	var played: Dictionary = {}
+	if kind == "cast" and side in [0, 1]:
+		for unit: Dictionary in previous[side].hand_cards:
+			if int(unit.uid) == source_uid:
+				played = unit
+				break
+		if not played.is_empty():
+			# Upstream play history checks visibility before applying the move.
+			var hidden: bool = bool(previous[side].get("cloaked", false))
+			if hidden:
+				log.append("%s plays a card under cloak." % players[side].name)
+			else:
+				_append_action_log("%s plays " % players[side].name, played, target_uid, previous)
+			_emit_event({"type": "play", "side": side, "card_id": str(played.id), "private": hidden})
+		else:
+			var source := _find_in_player(previous[side], source_uid)
+			if previous[side].get("cloaked", false):
+				log.append("%s uses an ability under cloak." % players[side].name)
+			else:
+				_append_action_log("%s uses " % players[side].name, source, target_uid, previous)
+	elif kind == "concede":
+		log.append("%s concedes." % players[side].name)
+	elif turn != previous_turn:
+		log.append("%s's turn." % players[turn].name)
+	for fx: Variant in response.get("fx", state.get("fx", [])):
+		if not fx is Dictionary:
+			continue
+		if str(fx.get("type", "")).to_lower() == "quanta" and int(fx.get("amount", 0)) > 0:
+			var uid := int(fx.get("uid", -1))
+			var owner := side
+			var source: Dictionary = {}
+			for index in 2:
+				var candidate := _find_in_player(previous[index], uid)
+				if candidate.is_empty():
+					candidate = find_unit(index, uid)
+				if not candidate.is_empty():
+					owner = index
+					source = candidate
+			# Conceal a source while cloak exists at either boundary of this atomic move.
+			var hidden: bool = (previous[owner].get("cloaked", false) or players[owner].get("cloaked", false)) and "cloak" not in source.get("flags", [])
+			_emit_event({"type": "quanta", "side": owner, "uid": uid, "element": int(fx.get("element", 0)), "amount": int(fx.amount), "private": hidden})
+	_record_observations(state.get("observations", []), previous)
+	if winner >= 0:
+		log.append("%s wins." % players[winner].name)
+
+func _identity_hidden(side: int, previous: Array) -> bool:
+	return side in [0, 1] and (bool(previous[side].get("cloaked", false)) or bool(players[side].get("cloaked", false)))
+
+func _record_observations(observations: Array, previous: Array) -> void:
+	for observation: Dictionary in observations:
+		if observation.get("type") == "damage" and observation.get("cause") == "attack":
+			var source_side := int(observation.get("source_side", -1))
+			var target_side := int(observation.get("side", -1))
+			if source_side not in [0, 1] or target_side not in [0, 1]:
+				continue
+			var source_uid := int(observation.get("source_uid", -1))
+			var source := _find_in_player(previous[source_side], source_uid)
+			var source_kind := "player" if source_uid in [1, 2] else str(source.get("kind", ""))
+			if source_kind not in ["player", "creature", "weapon", "shield", "permanent", "pillar"]:
+				continue
+			var target_uid := int(observation.get("uid", -1))
+			var target := _find_in_player(previous[target_side], target_uid)
+			var event := {
+				"type": "attack_target", "side": source_side,
+				"source_side": source_side, "target_side": target_side,
+				"source_uid": source_uid, "target_uid": target_uid,
+				"source_kind": source_kind, "target_kind": "player" if target_uid in [1, 2] else str(target.get("kind", "creature")),
+				"damage": int(observation.get("amount", 0)), "element": int(source.get("element", 0)),
+			}
+			var viewers: Array[int] = []
+			for viewer: int in [-1, 0, 1]:
+				if (_identity_hidden(source_side, previous) and viewer != source_side) or (_identity_hidden(target_side, previous) and viewer != target_side):
+					continue
+				viewers.append(viewer)
+			event["visible_to"] = viewers
+			_emit_event(event)
+		elif observation.get("type") == "ability_target":
+			var event := observation.duplicate(true)
+			var source_side := int(event.source_side)
+			var target_side := int(event.target_side)
+			event.side = source_side
+			var viewers: Array[int] = []
+			for viewer: int in [-1, 0, 1]:
+				if (_identity_hidden(source_side, previous) and viewer != source_side) or (_identity_hidden(target_side, previous) and viewer != target_side):
+					continue
+				viewers.append(viewer)
+			event["visible_to"] = viewers
+			_emit_event(event)
+		elif observation.get("type") == "heal":
+			var target_side := int(observation.get("side", -1))
+			if target_side not in [0, 1]:
+				continue
+			var target_uid := int(observation.get("uid", -1))
+			var target := _find_in_player(previous[target_side], target_uid)
+			var event := {
+				"type": "health_change", "side": target_side, "target_side": target_side,
+				"target_uid": target_uid,
+				"target_kind": "player" if target_uid in [1, 2] else str(target.get("kind", "creature")),
+				"amount": int(observation.get("amount", 0)), "cause": str(observation.get("cause", "effect")),
+			}
+			var viewers: Array[int] = []
+			for viewer: int in [-1, 0, 1]:
+				if not _identity_hidden(target_side, previous) or viewer == target_side:
+					viewers.append(viewer)
+			event["visible_to"] = viewers
+			_emit_event(event)
+		elif observation.get("type") == "death":
+			_append_death_log(observation, previous)
+
+func _append_death_log(death: Dictionary, previous: Array) -> void:
+	var side := int(death.get("side", -1))
+	var source_side := int(death.get("source_side", -1))
+	var victim_id := _card_id(int(death.get("code", 0)))
+	var source_id := _card_id(int(death.get("source_code", 0)))
+	var victim: Dictionary = cards.get(victim_id, {}) if not _identity_hidden(side, previous) else {}
+	var source: Dictionary = cards.get(source_id, {}) if not _identity_hidden(source_side, previous) else {}
+	var victim_name := str(victim.get("name", "A cloaked creature" if _identity_hidden(side, previous) else "A creature"))
+	var cause := str(death.get("cause", "effect"))
+	var message := victim_name + " dies"
+	var refs: Array = []
+	if not victim.is_empty():
+		refs.append({"start": 0, "length": victim_name.length(), "key": victim_id})
+	if cause == "poison":
+		message += " from poison"
+	elif not source.is_empty():
+		message += " from "
+		var source_name := str(source.name)
+		refs.append({"start": message.length(), "length": source_name.length(), "key": source_id})
+		message += source_name + ("'s attack" if cause == "attack" else "'s ability")
+	elif cause == "attack":
+		message += " from an attack"
+	elif cause == "ability":
+		message += " from an ability"
+	else:
+		message += " from a game effect"
+	var index := log_offset + log.size()
+	log.append(message + ".")
+	if not refs.is_empty():
+		log_refs[index] = refs
+
+func _append_card_log(prefix: String, card: Dictionary) -> void:
+	var label := str(card.get("name", "an ability"))
+	var index := log_offset + log.size()
+	log.append(prefix + label + ".")
+	if not str(card.get("id", "")).is_empty():
+		log_refs[index] = [{"start": prefix.length(), "length": label.length(), "key": str(card.id)}]
+
+func _append_action_log(prefix: String, card: Dictionary, target_uid: int, previous: Array) -> void:
+	var label := str(card.get("name", "an ability"))
+	var ability := Presentation.ability_caption(card)
+	var action_label := label if ability.is_empty() else "%s — %s" % [label, ability]
+	var target := _log_target(target_uid, previous)
+	var suffix := ""
+	if not target.is_empty():
+		suffix = " on " + str(target.label)
+	var index := log_offset + log.size()
+	log.append(prefix + action_label + suffix + ".")
+	var refs: Array = []
+	if not str(card.get("id", "")).is_empty():
+		refs.append({"start": prefix.length(), "length": label.length(), "key": str(card.id)})
+	if not target.is_empty() and not str(target.get("id", "")).is_empty():
+		refs.append({"start": prefix.length() + action_label.length() + 4, "length": str(target.label).length(), "key": str(target.id)})
+	if not refs.is_empty():
+		log_refs[index] = refs
+
+func _log_target(target_uid: int, previous: Array) -> Dictionary:
+	if target_uid < 0:
+		return {}
+	# Original encodes player targets as one-based seats.
+	if target_uid in [1, 2]:
+		return {"label": "%s" % str(previous[target_uid - 1].get("name", "Player %d" % target_uid))}
+	for player: Dictionary in previous:
+		var unit := _find_in_player(player, target_uid)
+		if not unit.is_empty():
+			# A cloaked target cannot contribute a name or an illustrated reference.
+			return {} if bool(player.get("cloaked", false)) else {"label": str(unit.get("name", "target")), "id": str(unit.get("id", ""))}
+	return {}
+
+func log_card_references(global_index: int) -> Array:
+	return log_refs.get(global_index, []).duplicate(true)
+
+func ai_step(side: int = -1) -> bool:
+	if side < 0:
+		side = turn
+	return side == turn and winner < 0 and _commit({"cmd": "ai", "side": side})
+
+func ai_turn() -> void:
+	for i in 256:
+		if turn != 1 or winner >= 0:
+			return
+		if not ai_step(1):
+			end_turn(1, 0 if players[1].hand.size() >= 8 else -1)
+			return
+	# A bounded UI batch yields even if an unusually long resource sequence is legal.
+	if turn == 1 and winner < 0:
+		end_turn(1, 0 if players[1].hand.size() >= 8 else -1)
+
+func _emit_event(event: Dictionary) -> void:
+	event_sequence += 1
+	event["id"] = event_sequence
+	events.append(event)
+	if events.size() > 128:
+		events.pop_front()
+
+func visible_player(side: int, viewer: int) -> Dictionary:
+	if side not in [0, 1] or players.size() != 2:
+		return {}
+	var player: Dictionary = players[side].duplicate(true)
+	var owns := viewer == side
+	var sees_hand: bool = owns or viewer in [0, 1] and bool(players[viewer].get("precognition", false)) and not player.get("cloaked", false)
+	if not sees_hand:
+		player.hand.fill("")
+		var backs: Array = []
+		for uid: Variant in player.get("hand_uids", []):
+			backs.append({"id": "", "uid": int(uid), "hidden": true, "kind": "spell", "name": "Hidden card"})
+		player.hand_cards = backs
+	if not owns and player.get("cloaked", false):
+		player.creatures = []
+		player.weapon = {}
+		player.shield = {}
+		player.pillars = player.pillars.filter(func(unit: Dictionary) -> bool: return "cloak" in unit.get("flags", []))
+	# Raw adapter aliases are private. All public card identities come from these filtered zones.
+	for key: String in ["hand_codes", "deck_codes", "hand_instances", "deck_instances"]:
+		player.erase(key)
+	return player
+
+func wire_catalog() -> Dictionary:
+	var result: Dictionary = _wire_value(cards)
+	# Uploaded art is local profile data. Gameplay settings cross the LAN, while
+	# device-local paths never do, so peers retain only bundled mod artwork.
+	for card: Dictionary in result.values():
+		card.erase("art_path")
+		card.erase("art_file")
+		var changes: Variant = card.get("mod_override", {})
+		if changes is Dictionary:
+			changes.erase("art_file")
+	return result
+
+func visible_events(viewer: int) -> Array:
+	var result: Array = []
+	for event: Dictionary in events:
+		var visible: Dictionary = event.duplicate(true)
+		if (visible.get("private", false) and int(visible.get("side", -1)) != viewer) or (visible.has("visible_to") and viewer not in visible.visible_to):
+			visible = {"id": event.id, "type": event.type, "side": event.side, "hidden": true}
+		visible.erase("private")
+		visible.erase("visible_to")
+		result.append(visible)
+	return result
+
+func view_for_side(side: int) -> Dictionary:
+	var visible_players: Array = []
+	for index in players.size():
+		var player := visible_player(index, side)
+		player.deck.fill("")
+		visible_players.append(_wire_value(player))
+	var first_log := log_offset + maxi(0, log.size() - 80)
+	var public_refs: Dictionary = {}
+	for index: int in log_refs:
+		if index >= first_log and index < log_offset + log.size():
+			public_refs[index] = log_refs[index].duplicate(true)
+	return {"players": visible_players, "turn": turn, "winner": winner, "phase": phase,
+		"log": log.slice(maxi(0, log.size() - 80)), "log_offset": log_offset + maxi(0, log.size() - 80),
+		"log_refs": public_refs,
+		"revision": revision, "turn_number": turn_number, "level_id": level_id, "match_id": match_id,
+		"events": _wire_value(visible_events(side)), "event_sequence": event_sequence,
+		"timer_seconds": timer_seconds, "timer_duration": timer_duration}
+
+func receive_view(snapshot: Dictionary) -> void:
+	players = snapshot.get("players", []).duplicate(true)
+	turn = int(snapshot.get("turn", 0))
+	winner = int(snapshot.get("winner", -1))
+	phase = str(snapshot.get("phase", "play"))
+	revision = int(snapshot.get("revision", 0))
+	turn_number = int(snapshot.get("turn_number", 1))
+	level_id = int(snapshot.get("level_id", 1))
+	match_id = str(snapshot.get("match_id", ""))
+	events.assign(snapshot.get("events", []).duplicate(true))
+	event_sequence = int(snapshot.get("event_sequence", 0))
+	timer_seconds = float(snapshot.get("timer_seconds", -1.0))
+	timer_duration = float(snapshot.get("timer_duration", 0.0))
+	log.assign(snapshot.get("log", []))
+	log_offset = int(snapshot.get("log_offset", 0))
+	log_refs = snapshot.get("log_refs", {}).duplicate(true)
+
+func _wire_value(value: Variant) -> Variant:
+	if value is Dictionary:
+		var result: Dictionary = {}
+		for key: Variant in value:
+			if not value[key] is Object:
+				result[key] = _wire_value(value[key])
+		return result
+	if value is Array:
+		var result: Array = []
+		for item: Variant in value:
+			result.append(_wire_value(item))
+		return result
+	return null if value is Object else value

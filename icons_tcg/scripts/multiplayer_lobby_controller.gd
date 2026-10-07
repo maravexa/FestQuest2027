@@ -260,10 +260,13 @@ func _apply_role() -> void:
 	if is_host:
 		_title.text = session.server_name if session.server_name != "" else "LOBBY"
 	_role_label.text = "You are the %s" % MultiplayerSession.role_label(session.role)
+	if not session.mod_identity.is_empty():
+		_title.text = str(session.mod_identity.get("name", "MOD")).to_upper() + " LOBBY"
+		_role_label.text += "\n" + str(session.mod_loadout.get("name", ""))
 	# Host drives the start; everyone else readies up.
 	_start_btn.visible = is_host
-	_tournament_btn.visible = is_host
-	_rules_btn.visible = is_host
+	_tournament_btn.visible = is_host and session.mod_identity.is_empty()
+	_rules_btn.visible = is_host and session.mod_identity.is_empty()
 	# A tournament can start with any contestant present; gate it on the roster having >1 peer.
 	_tournament_btn.disabled = session.lobby_roster.size() < 2
 	_ready_btn.visible = not is_host
@@ -335,7 +338,7 @@ func _make_roster_row(entry: Dictionary) -> Control:
 	var version_label := Label.new()
 	version_label.name = "BuildIdentity"
 	var build: String = str(entry.get("build_version", ""))
-	version_label.text = "Build: %s · %s" % [MultiplayerSession.build_label(build), MultiplayerSession.BuildIdentity.label(entry)]
+	version_label.text = "Build: %s · %s" % [MultiplayerSession.build_label(build), MultiplayerSession.BuildIdentity.label(entry)] + MultiplayerSession.BuildIdentity.mod_suffix(entry)
 	version_label.tooltip_text = "Game version, operating system and binary architecture"
 	version_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	version_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -360,6 +363,8 @@ func _role_color(role_int: int) -> Color:
 ## The deck this session is currently registered with: the popup pick if one was made, else the
 ## same active-or-first fallback the browser derived the handshake payload from.
 func _session_deck() -> DeckDefinition:
+	if session != null and not session.mod_identity.is_empty():
+		return session.mod_loadout.get("display_deck") as DeckDefinition
 	if _picked_deck != null:
 		return _picked_deck
 	var decks: Array[DeckDefinition] = SavedDeckPickerPopup.available_decks()
@@ -375,9 +380,14 @@ func _session_deck() -> DeckDefinition:
 
 func _update_deck_caption() -> void:
 	if _deck_btn != null:
+		if session != null and not session.mod_identity.is_empty():
+			_deck_btn.disabled = true
+			_deck_btn.tooltip_text = "Return to the mod menu to choose a mark and loadout."
 		preload("res://icons_tcg/ui/multiplayer_deck_portrait.gd").populate(_deck_btn, _session_deck())
 
 func _open_deck_popup() -> void:
+	if session != null and not session.mod_identity.is_empty():
+		return
 	_close_deck_popup()
 	_deck_popup = SAVED_DECK_PICKER_SCRIPT.new()
 	var active: DeckDefinition = _session_deck()

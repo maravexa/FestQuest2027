@@ -1,0 +1,156 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -549,6 +549,10 @@
+ 	cards: &'static Cards,
+ 	card_overrides: Rc<Vec<Card>>,
+ 	fx: Option<Fxs>,
++	// Presentation-only observations; clones used by AI never collect them.
++	observations: Option<Vec<i16>>,
++	presentation_context: (i16, i16),
++	last_damage_context: Vec<(i16, i16, i16)>,
+ }
+ 
+ impl Clone for Game {
+@@ -564,6 +568,9 @@
+ 			cards: self.cards,
+ 			card_overrides: self.card_overrides.clone(),
+ 			fx: None,
++			observations: None,
++			presentation_context: (0, 0),
++			last_damage_context: Vec::new(),
+ 		}
+ 	}
+ }
+@@ -595,6 +602,9 @@
+ 			cards: card::cardSetCards(set),
+ 			card_overrides: Rc::new(Vec::new()),
+ 			fx: None,
++			observations: None,
++			presentation_context: (0, 0),
++			last_damage_context: Vec::new(),
+ 		}
+ 	}
+ 
+@@ -1022,10 +1032,34 @@
+ 
+ 	pub fn next(&mut self, x: i16, c: i16, t: i16, fx: bool) -> Option<Vec<i16>> {
+ 		self.fx = if fx { Some(Fxs::new()) } else { None };
++		self.observations = if fx { Some(Vec::new()) } else { None };
++		self.presentation_context = (0, 0);
++		self.last_damage_context.clear();
+ 		self.r#move([x, c, t].into());
+ 		self.fx.take().map(|fxs| fxs.js())
+ 	}
+ 
++	pub fn take_observations(&mut self) -> Vec<i16> {
++		self.observations.take().unwrap_or_default()
++	}
++
++	pub(crate) fn presentation_context(&mut self, source: i16, cause: i16) -> (i16, i16) {
++		let previous = self.presentation_context;
++		if self.observations.is_some() { self.presentation_context = (source, cause); }
++		previous
++	}
++
++	fn observe(&mut self, kind: i16, target: i16, source: i16, cause: i16, amount: i16) {
++		if self.observations.is_none() { return; }
++		let owner = self.get_owner(target);
++		let code = self.get(target, Stat::card);
++		let source_owner = if self.has_id(source) { self.get_owner(source) } else { 0 };
++		let source_code = if self.has_id(source) { self.get(source, Stat::card) } else { 0 };
++		if let Some(events) = self.observations.as_mut() {
++			events.extend_from_slice(&[kind, target, source, cause, amount, owner, code, source_owner, source_code]);
++		}
++	}
++
+ 	pub fn getIndex(&self, id: i16) -> i32 {
+ 		if !self.has_id(id) {
+ 			return -1;
+@@ -1585,6 +1619,7 @@
+ 	}
+ 
+ 	pub fn attackCreatureDmg(&mut self, c: i16, t: i16, trueatk: i16) {
++		let previous = self.presentation_context(c, 1);
+ 		if trueatk != 0 {
+ 			let dmg = self.dmg(t, trueatk);
+ 			if dmg != 0 {
+@@ -1594,14 +1629,23 @@
+ 				self.trigger_data(Event::Hit, c, t, &mut data);
+ 			}
+ 		}
++		self.presentation_context(previous.0, previous.1);
+ 	}
+ 
+ 	pub fn attack(&mut self, id: i16, data: &ProcData) {
++		let previous = self.presentation_context(id, 1);
++		self.attack_observed(id, data);
++		self.presentation_context(previous.0, previous.1);
++	}
++
++	fn attack_observed(&mut self, id: i16, data: &ProcData) {
+ 		loop {
+ 			let mut data = data.clone();
+ 			let kind = self.get_kind(id);
+ 			if kind == Kind::Creature {
++				let previous = self.presentation_context(0, 2);
+ 				self.dmg_die(id, self.get(id, Stat::poison), true);
++				self.presentation_context(previous.0, previous.1);
+ 			}
+ 			self.set(id, Stat::casts, 1);
+ 			let frozen = self.get(id, Stat::frozen);
+@@ -1685,12 +1729,20 @@
+ 	}
+ 
+ 	pub fn v_attack(&mut self, id: i16, data: &ProcData) {
++		let previous = self.presentation_context(id, 1);
++		self.v_attack_observed(id, data);
++		self.presentation_context(previous.0, previous.1);
++	}
++
++	fn v_attack_observed(&mut self, id: i16, data: &ProcData) {
+ 		loop {
+ 			let mut data = data.clone();
+ 			let kind = self.get_kind(id);
+ 			if kind == Kind::Creature {
+ 				let poison = self.get(id, Stat::poison);
++				let previous = self.presentation_context(0, 2);
+ 				self.dmg_die(id, poison, true);
++				self.presentation_context(previous.0, previous.1);
+ 			}
+ 			let frozen = self.get(id, Stat::frozen);
+ 			self.set(id, Stat::casts, 1);
+@@ -1802,6 +1854,11 @@
+ 		};
+ 		let hp = self.get_mut(id, Stat::hp);
+ 		*hp = hp.saturating_sub(realdmg);
++		if realdmg > 0 && self.observations.is_some() {
++			let (source, cause) = self.presentation_context;
++			self.last_damage_context.push((id, source, cause));
++			self.observe(1, id, source, cause, realdmg);
++		} else if realdmg < 0 && self.observations.is_some() {
++			let (source, cause) = self.presentation_context;
++			self.observe(3, id, source, cause, -realdmg);
++		}
+ 		if kind != Kind::Player {
+ 			self.fx(id, Fx::Dmg(realdmg));
+ 		}
+@@ -2292,6 +2352,11 @@
+ 			let mut data = ProcData::default();
+ 			self.trigger_data(Event::Predeath, id, 0, &mut data);
+ 			if !data.get(ProcData::evade) {
++				let (source, cause) = if self.truehp(id) <= 0 {
++					self.last_damage_context.iter().rev().find(|entry| entry.0 == id)
++						.map(|entry| (entry.1, entry.2)).unwrap_or(self.presentation_context)
++				} else { self.presentation_context };
++				self.observe(2, id, source, cause, 0);
+ 				if self.get(id, Flag::aflatoxin) {
+ 					let card = self.get(id, Stat::card);
+ 					let cellcode = if self.cards.set == CardSet::Open {
+@@ -2573,6 +2620,9 @@
+ 	pub fn v_endturn(&mut self, id: i16) {
+ 		self.proc_mark(id);
+ 		let foe = self.get_foe(id);
++		let previous = self.presentation_context(0, 2);
+ 		self.dmg(foe, self.get(foe, Stat::poison));
++		self.presentation_context(previous.0, previous.1);
+ 		let mut data = ProcData { flags: ProcData::attackphase, ..ProcData::default() };

@@ -18,9 +18,31 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 # Each enabled check still receives empty, disposable user directories.
-BUNDLED_MOD_CHECKS: set[str] = set()
+BUNDLED_MOD_CHECKS: set[str] = {"iconic_elements", "iconic_elements_rewards", "iconic_elements_catalogue", "iconic_elements_privacy", "iconic_elements_ui", "iconic_elements_editing", "iconic_elements_flow", "iconic_elements_collection", "iconic_elements_symbols", "iconic_elements_onboarding", "iconic_elements_interactions", "illustrated_log"}
+BUNDLED_MOD_CHECKS.add("profile_lifecycle")
+BUNDLED_MOD_CHECKS.add("mod_achievements")
+BUNDLED_MOD_CHECKS.add("mod_presentation_api")
+BUNDLED_MOD_CHECKS.add("iconic_elements_oracle")
 # A zero exit alone cannot distinguish a complete GDScript check from an aborted section.
 CHECKS = {
+    "mod_currencies": (["tools/verify_mod_currencies.tscn"], r"^MOD CURRENCIES: PASS$"),
+    "iconic_elements_oracle": (["mods/iconic_elements/tests/verify_oracle.tscn"], r"^ICONIC ELEMENTS ORACLE: PASS \([0-9]+ checks; 0 failures\)$"),
+    "mod_presentation_api": (["tools/verify_mod_presentation_api.tscn"], r"^MOD PRESENTATION API: PASS \([0-9]+ checks; 0 failures\)$"),
+    "mod_achievements": (["tools/verify_mod_achievements.tscn"], r"^MOD ACHIEVEMENTS: PASS \([0-9]+ checks; 0 failures\)$"),
+    "profile_lifecycle": (["tools/verify_profile_lifecycle.tscn"], r"^PROFILE LIFECYCLE: PASS \([0-9]+ checks; 0 failures\)$"),
+    "illustrated_log": (["tools/verify_illustrated_combat_log.tscn"], r"^ILLUSTRATED COMBAT LOG: PASS \([0-9]+ checks; 0 failures\)$"),
+    "iconic_elements_interactions": (["mods/iconic_elements/tests/verify_card_interactions.tscn"], r"^ICONIC ELEMENTS CARD INTERACTIONS: PASS \([0-9]+ checks; 0 failures\)$"),
+    "iconic_elements_onboarding": (["mods/iconic_elements/tests/verify_onboarding.tscn"], r"^ICONIC ELEMENTS ONBOARDING: PASS \([0-9]+ checks; 0 failures\)$"),
+    "iconic_elements_symbols": (["mods/iconic_elements/tests/verify_symbols.tscn"], r"^ICONIC ELEMENTS SYMBOLS: PASS \([0-9]+ checks; 0 failures\)$"),
+    "iconic_elements_collection": (["mods/iconic_elements/tests/verify_collection.tscn"], r"^ICONIC ELEMENTS COLLECTION: PASS \([0-9]+ checks; 0 failures\)$"),
+    "iconic_elements_flow": (["mods/iconic_elements/tests/verify_season_flow.tscn"], r"^ICONIC ELEMENTS SEASON FLOW: PASS \([0-9]+ checks; 0 failures\)$"),
+    "iconic_elements_editing": (["mods/iconic_elements/tests/verify_customization.tscn"], r"^ICONIC ELEMENTS EDITING: PASS \([0-9]+ checks; 0 failures\)$"),
+    "iconic_elements_ui": (["mods/iconic_elements/tests/verify_classic_presentation.tscn"], r"^ICONIC ELEMENTS CLASSIC UI: PASS \([0-9]+ checks; 0 failures\)$"),
+    "iconic_elements_privacy": (["mods/iconic_elements/tests/verify_privacy.tscn"], r"^ICONIC ELEMENTS PRIVACY: PASS \([0-9]+ checks; 0 failures\)$"),
+    "iconic_elements_catalogue": (["mods/iconic_elements/tests/verify_vanilla_catalog.tscn"], r"^ICONIC ELEMENTS ORIGINAL CATALOGUE: PASS \([0-9]+ checks; 0 failures\)$"),
+    "iconic_elements_rewards": (["mods/iconic_elements/tests/verify_rewards.tscn"], r"^ICONIC ELEMENTS REWARDS: PASS \([0-9]+ checks; 0 failures\)$"),
+    "iconic_elements": (["mods/iconic_elements/tests/verify.tscn"], r"^ICONIC ELEMENTS: PASS \([0-9]+ checks; [0-9]+ core cards; 0 failures\)$"),
+    "menu_standards": (["tools/verify_menu_standards.tscn"], r"^MENU STANDARDS: PASS \(0 failures\)$"),
     "menu_layout": (["tools/verify_tcg_menu_layout.tscn"], r"^TCG MENU LAYOUT: PASS \(0 failures\)$"),
     "asset_manifest": (["tools/verify_tcg_asset_manifest.tscn"], r"^TCG ASSET MANIFEST: PASS \(0 failures\)$"),
     "audio": (["--script", "tools/verify_audio.gd"], r"^=== PASSED ===$"),
@@ -56,15 +78,16 @@ def digest(path: Path) -> str:
 
 def source_manifest() -> dict[str, str]:
     """Record executable sources/configuration, excluding caches and audit artifacts."""
-    extensions = {".gd", ".tres", ".tscn", ".godot", ".cfg", ".json", ".py"}
+    extensions = {".gd", ".tres", ".tscn", ".godot", ".cfg", ".json", ".py", ".rs", ".toml", ".csv", ".patch"}
     excluded = {".git", ".godot", "archive", "proposed_docs", "scratchpad", "node_modules", ".venv"}
     result = {}
     for directory, children, names in os.walk(ROOT):
         children[:] = sorted(name for name in children if name not in excluded
-                             and not (Path(directory) == ROOT and name == "build"))
+                             and not (Path(directory) == ROOT and name == "build")
+                             and not (Path(directory) == ROOT / "mods/iconic_elements/native" and name == "target"))
         for name in sorted(names):
             path = Path(directory) / name
-            if path.suffix in extensions and not path.is_symlink():
+            if (path.suffix in extensions or name == "Cargo.lock") and not path.is_symlink():
                 result[path.relative_to(ROOT).as_posix()] = digest(path)
     return result
 

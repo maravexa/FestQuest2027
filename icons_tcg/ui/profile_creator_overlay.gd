@@ -91,6 +91,10 @@ const CON_COLOR: Color = Color("#E08A6A")
 ## Whether a Cancel button is shown. False (the default) is the first-run case: there is no profile
 ## to return to, so the prompt cannot be dismissed.
 var allow_cancel: bool = false
+## Optional hosts reuse the starter browser for an existing profile.
+var collect_username: bool = true
+var confirm_text: String = "Start Playing"
+var preview_factory: Callable
 
 ## Heading and blurb. Overridable so "Welcome, Challenger" can become "New Profile" when this is
 ## opened from the Profile Manager rather than at first run.
@@ -151,7 +155,8 @@ func _ready() -> void:
 	_show_page(0)
 	if _no_starter_decks:
 		_status.text = "No starter decks found in this build — you'll begin with an empty collection."
-	_name_edit.grab_focus()
+	if collect_username:
+		_name_edit.grab_focus()
 
 ## Escape cancels, but only when cancelling is allowed — at first run the key is swallowed so it
 ## cannot drop through to the menu underneath and leave the player looking at a profile-less game.
@@ -283,7 +288,7 @@ func _build_ui() -> void:
 	aspect.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_preview_column.add_child(aspect)
 
-	_preview_panel = CardDetailCreaturePanel.new()
+	_preview_panel = preview_factory.call() if preview_factory.is_valid() else CardDetailCreaturePanel.new()
 	aspect.add_child(_preview_panel)
 
 	# The third column's second face, hidden until the deck-stats strip is clicked.
@@ -309,12 +314,15 @@ func _build_ui() -> void:
 
 	var name_label: Label = Label.new()
 	name_label.text = "Username"
+	name_label.visible = collect_username
 	name_label.add_theme_font_size_override("font_size", 22)
 	name_label.add_theme_color_override("font_color", Color.WHITE)
 	name_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	action_row.add_child(name_label)
 
 	_name_edit = LineEdit.new()
+	_name_edit.context_menu_enabled = false
+	_name_edit.visible = collect_username
 	_name_edit.placeholder_text = "Enter a username"
 	_name_edit.max_length = 24
 	_name_edit.add_theme_font_size_override("font_size", 22)
@@ -339,7 +347,7 @@ func _build_ui() -> void:
 		action_row.add_child(cancel)
 
 	_confirm = Button.new()
-	_confirm.text = "Start Playing"
+	_confirm.text = confirm_text
 	_confirm.disabled = true
 	_confirm.pressed.connect(_on_confirm)
 	action_row.add_child(_confirm)
@@ -778,7 +786,7 @@ func _make_card_tile(def: CardDefinition, count: int) -> Control:
 	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var db: Node = get_node_or_null("/root/CardDatabase")
-	var tex: Texture2D = db.get_card_texture(def.id) if db != null else null
+	var tex: Texture2D = def.art_thumbnail if bool(def.get_meta("detached_preview", false)) else (db.get_card_texture(def.id) if db != null else null)
 	rect.texture = tex
 	rect.visible = tex != null
 	holder.add_child(rect)

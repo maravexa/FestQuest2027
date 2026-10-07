@@ -1,0 +1,15 @@
+--- a/src/rs/src/skill.rs
++++ b/src/rs/src/skill.rs
+@@ -1660,6 +1660,12 @@
+ 	}
+ 
+ 	pub fn proc(self, ctx: &mut Game, c: i16, t: i16, data: &mut ProcData) {
++		let previous = ctx.presentation_context(c, 3);
++		self.proc_observed(ctx, c, t, data);
++		ctx.presentation_context(previous.0, previous.1);
++	}
++
++	fn proc_observed(self, ctx: &mut Game, c: i16, t: i16, data: &mut ProcData) {
+ 		match self {
+ 			Self::r#_tracedeath => {
+ 				ctx.incrStatus(ctx.turn, Stat::lives, 1);

@@ -18,6 +18,7 @@ For **Icons & Minions TCG**, read [icons_tcg/AGENTS.md](icons_tcg/AGENTS.md), th
 ## Working rules
 
 - Keep work scoped; preserve unrelated changes and cross-game consumers.
+- Menu titles stand alone: do not add subtitles or taglines beneath them. Put necessary guidance in help or beside the relevant control; follow the [shared UI standard](docs/systems/ui/themes.md).
 - Read the nearest relevant implementation and documentation before broader context.
 - Keep instructions concise and tool-neutral. Link to a contract's owner instead of copying it.
 - Record durable cross-domain decisions in `docs/architecture/decisions/` before relying on them. Supersede accepted decisions rather than rewriting them.

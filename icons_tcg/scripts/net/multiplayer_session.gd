@@ -41,6 +41,11 @@ const MAX_PEERS: int = 33
 ## single 1v1 match. Set by the host before/at start; carried so UIs branch on it.
 var tournament_mode: bool = false
 
+## The screen that owns this session selects the ruleset before host/join. These settings
+## survive leave() so retrying a connection cannot silently switch back to the standard game.
+var mod_identity: Dictionary = {}
+var mod_loadout: Dictionary = {}
+
 ## Fixed name this node takes when reparented to /root, so RPC paths match across peers.
 const SESSION_NODE_NAME: StringName = &"MpSession"
 
@@ -110,6 +115,7 @@ var _local_guild: int = 0
 ## The local account's profile-picture card id (String), rides along in the handshake so the
 ## opponent / spectators can paint this player's identity square with the account avatar.
 var _local_pic: String = ""
+var _local_board_background: String = "none"
 
 # ---------------------------------------------------------------------------
 # Lifecycle
@@ -139,7 +145,8 @@ func _bind_multiplayer_signals() -> void:
 
 ## Starts hosting: opens the ENet server, registers self as HOST, and begins LAN advertising.
 ## Returns OK or a non-OK Error if the server port could not be opened.
-func host_game(p_server_name: String, p_player_name: String, deck_ids: Array, guild: int, p_pic: String = "") -> int:
+func host_game(p_server_name: String, p_player_name: String, deck_ids: Array, guild: int,
+		p_pic: String = "", p_board_background: String = "none") -> int:
 	leave()
 	role = Role.HOST
 	server_name = p_server_name
@@ -147,6 +154,7 @@ func host_game(p_server_name: String, p_player_name: String, deck_ids: Array, gu
 	_local_deck_ids = deck_ids.duplicate()
 	_local_guild = guild
 	_local_pic = p_pic
+	_local_board_background = p_board_background
 
 	_peer = ENetMultiplayerPeer.new()
 	var err: int = _peer.create_server(GAME_PORT, MAX_PEERS)
@@ -159,10 +167,13 @@ func host_game(p_server_name: String, p_player_name: String, deck_ids: Array, gu
 
 	# Host is always peer id 1 and the first roster entry.
 	_peers = {
-		1: _make_peer_entry(1, local_player_name, Role.HOST, _local_deck_ids, guild, _local_pic),
+		1: _make_peer_entry(1, local_player_name, Role.HOST, _local_deck_ids, guild, _local_pic,
+			_local_board_background),
 	}
 	_peers[1]["build_version"] = Constants.BUILD_VERSION
 	_peers[1].merge(BuildIdentity.local_info())
+	if not mod_identity.is_empty():
+		_peers[1]["mod"] = mod_identity.duplicate(true)
 	_start_advertising()
 	_broadcast_lobby()
 	_emit_player_slot()
@@ -171,7 +182,9 @@ func host_game(p_server_name: String, p_player_name: String, deck_ids: Array, gu
 ## Joins an advertised host as either PLAYER or SPECTATOR. Connection is asynchronous —
 ## `connection_succeeded` / `connection_failed` report the outcome. Returns OK if the client
 ## peer was created, else a non-OK Error.
-func join_game(address: String, as_spectator: bool, p_player_name: String, deck_ids: Array, guild: int, p_pic: String = "", host_build: String = "", supports_build_info: bool = false) -> int:
+func join_game(address: String, as_spectator: bool, p_player_name: String, deck_ids: Array, guild: int,
+		p_pic: String = "", host_build: String = "", supports_build_info: bool = false,
+		p_board_background: String = "none") -> int:
 	leave()
 	_host_supports_build_info = supports_build_info
 	_accepted_host_version = host_build
@@ -180,6 +193,7 @@ func join_game(address: String, as_spectator: bool, p_player_name: String, deck_
 	_local_deck_ids = deck_ids.duplicate()
 	_local_guild = guild
 	_local_pic = p_pic
+	_local_board_background = p_board_background
 
 	_peer = ENetMultiplayerPeer.new()
 	var err: int = _peer.create_client(address, GAME_PORT)
@@ -271,7 +285,7 @@ func start_match() -> void:
 	_active_match_config = config
 	_start_advertising(true)
 	for id: int in get_viewer_peer_ids():
-		_rpc_start_match.rpc_id(id, config)
+		_rpc_start_match.rpc_id(id, _viewer_match_config(config))
 	match_starting.emit(config)
 
 ## Host-only: begins a LAN TOURNAMENT. Unlike start_match (which needs a single PLAYER seated),
@@ -279,6 +293,8 @@ func start_match() -> void:
 ## connected. Flags the session as a tournament, advertises "in progress", and broadcasts the
 ## start to every peer (which mounts the leader/contestant tournament screens).
 func start_tournament() -> void:
+	if not mod_identity.is_empty():
+		return
 	if role != Role.HOST:
 		push_warning("MultiplayerSession: only the host can start a tournament")
 		return
@@ -300,6 +316,10 @@ func start_tournament() -> void:
 ## Host -> Clients. A tournament is starting; everyone transitions to the tournament screen.
 @rpc("authority", "call_remote", "reliable")
 func _rpc_start_tournament(config: Dictionary) -> void:
+	if not mod_identity.is_empty():
+		connection_failed.emit("This mod uses its own duel rules and does not support standard tournaments.")
+		leave()
+		return
 	tournament_mode = true
 	tournament_starting.emit(config)
 
@@ -353,10 +373,13 @@ func _on_connected_to_server() -> void:
 	connection_succeeded.emit()
 	# Keep the v2 RPC method set and signatures intact. Older hosts still receive a plain avatar.
 	var identity: String = _local_pic
-	if _host_supports_build_info:
+	if _host_supports_build_info or not mod_identity.is_empty():
 		var details: Dictionary = BuildIdentity.local_info()
 		details.merge({"pic": _local_pic, "build_version": Constants.BUILD_VERSION,
-			"accepted_host_version": _accepted_host_version})
+			"accepted_host_version": _accepted_host_version,
+			"board_background": _local_board_background})
+		if not mod_identity.is_empty():
+			details["mod"] = mod_identity.duplicate(true)
 		identity = JSON.stringify(details)
 	_rpc_register.rpc_id(1, PROTOCOL_VERSION, local_player_name, role, _local_deck_ids, _local_guild, identity)
 
@@ -387,6 +410,9 @@ func _rpc_register(version: int, player_name: String, requested_role: int, deck_
 	if _peers.has(sender) or _pending_peers.has(sender):
 		return
 	var identity: Dictionary = decode_identity(pic)
+	if not BuildIdentity.same_mod({"mod": mod_identity}, identity):
+		_rpc_join_rejected.rpc_id(sender, mod_mismatch_message(identity))
+		return
 	var build: String = str(identity.get("build_version", ""))
 	# A stale beacon must not silently authorize a different host build.
 	if not build.is_empty() and str(identity.get("accepted_host_version", "")) != Constants.BUILD_VERSION:
@@ -394,9 +420,11 @@ func _rpc_register(version: int, player_name: String, requested_role: int, deck_
 		return
 	var entry: Dictionary = _make_peer_entry(sender, player_name,
 		Role.PLAYER if requested_role == Role.PLAYER else Role.SPECTATOR,
-		deck_ids, guild, str(identity.get("pic", "")))
+		deck_ids, guild, str(identity.get("pic", "")), str(identity.get("board_background", "none")))
 	entry["build_version"] = build
 	entry.merge(BuildIdentity.normalize(identity))
+	if not mod_identity.is_empty():
+		entry["mod"] = mod_identity.duplicate(true)
 	_pending_peers[sender] = entry
 	if build != Constants.BUILD_VERSION:
 		version_confirmation_required.emit(sender, player_name, build)
@@ -427,7 +455,7 @@ func resolve_version_check(sender: int, allow: bool) -> void:
 	if _tournament_in_progress:
 		_rpc_start_tournament.rpc_id(sender, _active_tournament_config)
 	elif _match_in_progress:
-		_rpc_start_match.rpc_id(sender, _active_match_config)
+		_rpc_start_match.rpc_id(sender, _viewer_match_config(_active_match_config))
 
 static func decode_identity(payload: String) -> Dictionary:
 	if payload.begins_with("{"):
@@ -472,6 +500,11 @@ func _rpc_update_deck(deck_ids: Array, guild: int) -> void:
 ## Host -> Clients. The canonical roster, rebuilt and pushed on every change.
 @rpc("authority", "call_remote", "reliable")
 func _rpc_lobby(roster: Array) -> void:
+	for entry: Dictionary in roster:
+		if int(entry.get("id", 0)) == 1 and not BuildIdentity.same_mod({"mod": mod_identity}, entry):
+			connection_failed.emit(mod_mismatch_message(entry))
+			leave()
+			return
 	lobby_roster = _localize_roster(roster)
 	# Keep our own role in sync with the host's view. In a tournament the leader promotes a
 	# contestant SPECTATOR -> PLAYER for their match (and back), and the roster is the channel
@@ -496,6 +529,10 @@ func _rpc_join_rejected(reason: String) -> void:
 ## Host -> Clients. The match is starting; everyone transitions into the battle scene.
 @rpc("authority", "call_remote", "reliable")
 func _rpc_start_match(config: Dictionary) -> void:
+	if not BuildIdentity.same_mod({"mod": mod_identity}, config):
+		connection_failed.emit(mod_mismatch_message(config))
+		leave()
+		return
 	match_starting.emit(config)
 
 # ---------------------------------------------------------------------------
@@ -519,7 +556,7 @@ func _build_roster() -> Array:
 	ids.sort()
 	for id: int in ids:
 		var p: Dictionary = _peers[id]
-		roster.append({
+		var entry: Dictionary = {
 			"id": int(p.get("id", id)),
 			"name": String(p.get("name", "Player")),
 			"role": int(p.get("role", Role.SPECTATOR)),
@@ -527,7 +564,10 @@ func _build_roster() -> Array:
 			"build_version": str(p.get("build_version", "")),
 			"build_os": str(p.get("build_os", "")),
 			"build_arch": str(p.get("build_arch", "")),
-		})
+		}
+		if not mod_identity.is_empty():
+			entry["mod"] = mod_identity.duplicate(true)
+		roster.append(entry)
 	return roster
 
 ## Stamps each roster entry with whether it is the local peer (by unique id).
@@ -544,7 +584,8 @@ func _emit_player_slot() -> void:
 	if role == Role.HOST:
 		player_slot_changed.emit(has_player_slot_filled())
 
-func _make_peer_entry(id: int, player_name: String, peer_role: int, deck_ids: Array, guild: int, pic: String = "") -> Dictionary:
+func _make_peer_entry(id: int, player_name: String, peer_role: int, deck_ids: Array, guild: int,
+		pic: String = "", board_background: String = "none") -> Dictionary:
 	return {
 		"id": id,
 		"name": player_name,
@@ -553,6 +594,7 @@ func _make_peer_entry(id: int, player_name: String, peer_role: int, deck_ids: Ar
 		"deck_ids": deck_ids.duplicate(),
 		"guild": guild,
 		"pic": pic,
+		"board_background": board_background,
 	}
 
 func _start_advertising(in_progress: bool = false) -> void:
@@ -565,6 +607,8 @@ func _start_advertising(in_progress: bool = false) -> void:
 		"max_players": 2,
 		"in_progress": in_progress,
 	}
+	if not mod_identity.is_empty():
+		info["mod"] = mod_identity.duplicate(true)
 	if in_progress:
 		discovery.update_advertising(info)
 	else:
@@ -585,7 +629,7 @@ func _count_connected() -> int:
 func _build_match_config() -> Dictionary:
 	var opponent: Dictionary = _find_player_peer()
 	var rules_data: Dictionary = match_rules if not match_rules.is_empty() else TCGMatchRules.standard().to_dict()
-	return {
+	var config: Dictionary = {
 		"protocol": PROTOCOL_VERSION,
 		"seed": randi(),
 		"board_theme": "parchment",
@@ -593,12 +637,35 @@ func _build_match_config() -> Dictionary:
 		"host_deck_ids": _local_deck_ids.duplicate(),
 		"host_guild": _local_guild,
 		"host_pic": _local_pic,
+		"host_board_background": _local_board_background,
 		"client_name": String(opponent.get("name", "Opponent")),
 		"client_deck_ids": (opponent.get("deck_ids", []) as Array).duplicate(),
 		"client_guild": int(opponent.get("guild", 0)),
 		"client_pic": String(opponent.get("pic", "")),
+		"client_board_background": String(opponent.get("board_background", "none")),
 		"match_rules": rules_data.duplicate(true),
 	}
+	if not mod_identity.is_empty():
+		config["mod"] = mod_identity.duplicate(true)
+		config["host_peer_id"] = 1
+		config["client_peer_id"] = int(opponent.get("id", 0))
+	return config
+
+## The alternate engine sends only recipient snapshots; shuffle state and both deck lists
+## remain on the host. Standard-game match config retains its existing wire contract.
+func _viewer_match_config(config: Dictionary) -> Dictionary:
+	var view: Dictionary = config.duplicate(true)
+	if not mod_identity.is_empty():
+		for key: String in ["seed", "host_deck_ids", "client_deck_ids", "match_rules"]:
+			view.erase(key)
+	return view
+
+func mod_mismatch_message(other: Dictionary) -> String:
+	var remote: Dictionary = BuildIdentity.mod_info(other)
+	var expected: String = str(mod_identity.get("name", "Icons & Minions"))
+	var actual: String = str(remote.get("name", "Icons & Minions"))
+	return "Different game rules: this screen uses %s (%s), the other peer uses %s (%s). Open the matching game and mod version before joining." % [expected,
+		str(mod_identity.get("version", "standard")), actual, str(remote.get("version", "standard"))]
 
 func _find_player_peer() -> Dictionary:
 	for id: int in _peers:
@@ -639,6 +706,9 @@ func peer_guild(id: int) -> int:
 
 func peer_pic(id: int) -> String:
 	return String((_peers.get(id, {}) as Dictionary).get("pic", ""))
+
+func peer_board_background(id: int) -> String:
+	return String((_peers.get(id, {}) as Dictionary).get("board_background", "none"))
 
 ## Host-only: seats exactly two contestants as the active PLAYERs for the current match and
 ## returns everyone else to SPECTATOR. Broadcasting the roster carries the role change to each

@@ -83,6 +83,7 @@ var _active_page: int = 0
 var _page_sliding: bool = false
 
 func _ready() -> void:
+	game_context = TCGModContext.effective_game(game_context)
 	MenuStyle.apply_black_background(self)
 	_build_ui()
 	_print_welcome()
@@ -110,7 +111,7 @@ func _build_ui() -> void:
 	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
 	frame.add_theme_constant_override("margin_left", 48)
 	frame.add_theme_constant_override("margin_right", 48)
-	frame.add_theme_constant_override("margin_top", 150)
+	frame.add_theme_constant_override("margin_top", int(ProfileBar.BAR_BOTTOM + 16))
 	frame.add_theme_constant_override("margin_bottom", 40)
 	add_child(frame)
 
@@ -141,6 +142,7 @@ func _build_ui() -> void:
 	# Dev Console button so the console can't recursively reopen itself.
 	var profile_bar: ProfileBar = ProfileBar.new()
 	profile_bar.show_dev_console_button = false
+	profile_bar.game_context = game_context
 	# The bar's red ✕ is this screen's back control (there is no bottom bar) — see ExitButton.
 	profile_bar.exit_action = func() -> void: back_requested.emit()
 	add_child(profile_bar)
@@ -190,6 +192,7 @@ func _build_console_page() -> Control:
 	_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_input.placeholder_text = "type a command and press Enter (try: /help)"
 	_input.caret_blink = true
+	_input.context_menu_enabled = false
 	_input.add_theme_font_override("font", _mono_font())
 	_input.add_theme_font_size_override("font_size", 24)
 	_input.text_submitted.connect(_on_command_submitted)

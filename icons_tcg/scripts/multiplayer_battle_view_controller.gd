@@ -208,7 +208,9 @@ func _setup_host() -> void:
 	_host_battle.setup_match(
 		player_deck, opponent_deck, ai_personality, [],
 		_guild("host_guild"), _guild("client_guild"),
-		board_theme, &"", remote_opp, seed_value, referee, match_rules
+		board_theme, &"", remote_opp, seed_value, referee, match_rules,
+		StringName(str(config.get("host_board_background", "none"))),
+		StringName(str(config.get("client_board_background", "none")))
 	)
 
 	# Both identity squares show the two accounts' usernames + avatars (not faction names).
@@ -522,6 +524,8 @@ func _setup_viewer() -> void:
 	var player_pic: String
 	var opp_name: String
 	var opp_pic: String
+	var player_board_background: StringName
+	var opp_board_background: StringName
 	if my_seat == 0:
 		# Seat B / 1v1 guest: own account on the bottom (client_*), opponent (host/seat A) on top.
 		player_guild = _guild("client_guild")
@@ -530,6 +534,8 @@ func _setup_viewer() -> void:
 		player_pic = String(config.get("client_pic", ""))
 		opp_name = String(config.get("host_name", "Host"))
 		opp_pic = String(config.get("host_pic", ""))
+		player_board_background = StringName(str(config.get("client_board_background", "none")))
+		opp_board_background = StringName(str(config.get("host_board_background", "none")))
 	else:
 		# Seat A (own account = host_*) and spectators/referee (host orientation) both put the `true`
 		# side (seat A / host) on the bottom and the `false` side (seat B / client) on top.
@@ -539,6 +545,8 @@ func _setup_viewer() -> void:
 		player_pic = String(config.get("host_pic", ""))
 		opp_name = String(config.get("client_name", "Opponent"))
 		opp_pic = String(config.get("client_pic", ""))
+		player_board_background = StringName(str(config.get("host_board_background", "none")))
+		opp_board_background = StringName(str(config.get("client_board_background", "none")))
 
 	# Remember the seat guilds so the PLAYER-client's post-game screen can label both sides.
 	_view_player_guild = player_guild
@@ -557,7 +565,8 @@ func _setup_viewer() -> void:
 	add_child(_viewer_battle)
 	_viewer_battle.setup_viewer(
 		player_guild, opp_guild, board_theme, spectator,
-		player_name, StringName(player_pic), opp_name, StringName(opp_pic), match_rules
+		player_name, StringName(player_pic), opp_name, StringName(opp_pic), match_rules,
+		player_board_background, opp_board_background
 	)
 
 ## A fresh authoritative snapshot arrived — render it on the reused battle scene.

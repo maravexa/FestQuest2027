@@ -1,0 +1,18 @@
+--- a/src/rs/src/skill.rs
++++ b/src/rs/src/skill.rs
+@@ -5389,6 +5389,7 @@
+ 					card.kind == Kind::Creature && !legacy_banned(card.code)
+ 				}) {
+ 					ctx.transform(t, card.code);
++					ctx.set(t, Stat::casts, 1);
+ 				}
+ 			}
+ 			Self::v_integrity => {
+@@ -5649,6 +5650,7 @@
+ 				} else {
+ 					ctx.fx(c, Fx::Abomination);
+ 					ctx.transform(t, card::v_Abomination);
++					ctx.set(t, Stat::casts, 1);
+ 				}
+ 			}
+ 			Self::v_noluci => (),

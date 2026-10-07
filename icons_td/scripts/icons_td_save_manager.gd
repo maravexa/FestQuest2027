@@ -223,15 +223,18 @@ func get_stat(key: String) -> int:
 	_ensure_profile()
 	return int(_state.get("stats", {}).get(key, 0))
 
+func _qualified_run(run: Dictionary) -> bool:
+	return str(run.get("mode", "")) == "campaign" \
+		and StringName(str(run.get("level_id", ""))) in TDCampaignCatalog.all_ids() \
+		and is_season_unlocked(TDCampaignCatalog.season_for(StringName(str(run.get("level_id", ""))))) \
+		and not bool(run.get("developer", true)) and not bool(run.get("modded", true))
+
 ## Caller passes the session's immutable launch provenance and terminal engine metrics.
 ## A failed write leaves both memory and the previous file unchanged, so the same run can retry.
 func settle_run(run: Dictionary, won: bool, stars: int, summary: Dictionary) -> Dictionary:
 	_ensure_profile()
 	var id: String = str(run.get("run_id", ""))
-	var qualified: bool = str(run.get("mode", "")) == "campaign" \
-		and StringName(str(run.get("level_id", ""))) in TDCampaignCatalog.all_ids() \
-		and is_season_unlocked(TDCampaignCatalog.season_for(StringName(str(run.get("level_id", ""))))) \
-		and not bool(run.get("developer", true)) and not bool(run.get("modded", true))
+	var qualified: bool = _qualified_run(run)
 	if not qualified:
 		var reason: String = "Practice: custom maps do not grant Campaign progress."
 		if str(run.get("mode", "")) != "campaign": reason = "Practice: Quick Play does not grant Campaign progress."
@@ -246,6 +249,10 @@ func settle_run(run: Dictionary, won: bool, stars: int, summary: Dictionary) -> 
 	candidate["settled_runs"][id] = true
 	var stats: Dictionary = candidate["stats"]
 	stats["boss_kills"] = int(stats.get("boss_kills", 0)) + maxi(0, int(summary.get("boss_kills", 0)))
+	stats["best_tower_level"] = maxi(int(stats.get("best_tower_level", 0)), clampi(int(summary.get("max_tower_level", 0)), 0, 4))
+	stats["early_waves"] = int(stats.get("early_waves", 0)) + maxi(0, int(summary.get("early_waves", 0)))
+	if int(summary.get("specials_unlocked", -1)) == 0 and not bool(summary.get("forfeited", true)) and int(summary.get("highest_wave", 0)) > 0:
+		stats["matches_without_specials"] = int(stats.get("matches_without_specials", 0)) + 1
 	stats["max_special_kills"] = maxi(int(stats.get("max_special_kills", 0)), maxi(0, int(summary.get("max_special_kills", 0))))
 	var level_key := StringName(str(run.get("level_id", "")))
 	var endless: bool = TDCampaignCatalog.is_endless(level_key)
@@ -478,6 +485,12 @@ func is_tier_unlocked(level_id: StringName) -> bool:
 	var req: Dictionary = tier_prerequisite(level_id)
 	return req.is_empty() or get_campaign_wins(req.level_id) >= int(req.wins)
 
+func is_rarity_unlocked(tier: int) -> bool:
+	if tier < 0 or tier > 4: return false
+	for season: int in TDCampaignCatalog.shipped_seasons():
+		if is_tier_unlocked(TDCampaignCatalog.ids(season)[tier]): return true
+	return false
+
 func get_opponent_result(level_id: StringName, opponent: StringName) -> Dictionary:
 	_ensure_profile()
 	return _state.opponent_results.get(str(level_id), {}).get(str(opponent), {"wins": 0, "stars": 0}).duplicate(true)
@@ -521,16 +534,32 @@ func is_season_unlocked(season: int) -> bool:
 	if season == Constants.Season.S25: return true
 	return season == Constants.Season.S26 and get_stat("endless_best_wave") >= TDCampaignCatalog.S26_UNLOCK_WAVE
 
-## Persist the season-opening milestone without ending or settling the Endless attempt.
+## Live milestones commit before achievements and are retried by terminal settlement.
+func record_tower_level(run: Dictionary, level: int) -> bool:
+	_ensure_profile()
+	if level < 4 or not _qualified_run(run): return false
+	if _profile_id.is_empty() or str(run.get("profile_id", "")) != _profile_id: return false
+	if get_stat("best_tower_level") >= 4: return true
+	var candidate: Dictionary = _state.duplicate(true)
+	candidate.stats.best_tower_level = 4
+	return _commit_milestone(candidate)
+
 func record_endless_milestone(run: Dictionary, wave: int) -> bool:
 	_ensure_profile()
-	if wave < TDCampaignCatalog.S26_UNLOCK_WAVE or str(run.get("level_id", "")) != str(ENDLESS_ID): return false
-	if str(run.get("mode", "")) != "campaign" or bool(run.get("developer", true)) or bool(run.get("modded", true)): return false
+	var level := StringName(str(run.get("level_id", "")))
+	if wave < 69 or not TDCampaignCatalog.is_endless(level) or not _qualified_run(run): return false
 	if _profile_id.is_empty() or str(run.get("profile_id", "")) != _profile_id: return false
-	if get_stat("endless_best_wave") >= TDCampaignCatalog.S26_UNLOCK_WAVE: return true
+	var key: String = TDCampaignCatalog.best_wave_key(TDCampaignCatalog.season_for(level))
+	if get_stat(key) >= 69: return true
 	var candidate: Dictionary = _state.duplicate(true)
-	candidate.stats.endless_best_wave = wave
-	return _commit(candidate)
+	candidate.stats[key] = wave
+	return _commit_milestone(candidate)
+
+func _commit_milestone(candidate: Dictionary) -> bool:
+	if not _commit(candidate): return false
+	var achievements: Node = get_node_or_null("/root/AchievementMgr")
+	if achievements != null: achievements.check_all()
+	return true
 
 func dev_unlock_season26() -> bool:
 	if not DevTools.is_button_visible() or not BuildProfile.ships_season(Constants.Season.S26): return false
