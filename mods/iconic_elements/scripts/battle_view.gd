@@ -619,7 +619,7 @@ func _process_events() -> void:
 				if str(engine.cards.get(id, {}).get("kind", "")) == "spell":
 					_play_card_sound(engine.cards.get(id, {}), &"attack_magic")
 				if int(event.side) != _shown_side and engine.cards.has(id):
-					_support.flash_card(false, Adapter.make_instance(engine.cards[id]))
+					_support.flash_presentation(Adapter.presentation(engine.cards[id]))
 	_unseen_combat_events = false
 	_unseen_face_attacks = false
 	_unseen_automatic_attacks = false
@@ -725,13 +725,17 @@ func _presentation_completed() -> void:
 	_hold_presented_player_hp = false
 	_presentation_players.clear()
 	_presented_unit_hp.clear()
+	# Cancellation also settles the timeline as the view and its children leave the tree.
+	if not is_inside_tree() or is_queued_for_deletion() \
+			or not is_instance_valid(_content) or not _content.is_inside_tree():
+		return
 	refresh()
 	_sync_presented_player_hp()
 
 func _combat_effects_active() -> bool:
 	return _coin_flip_presenting or not _floating_health.is_empty() or not _floating_quanta.is_empty() \
 		or not _floating_quanta_table.is_empty() or not _quanta_wipes.is_empty() \
-		or (_ability_tracers != null and not _ability_tracers._arrows.is_empty())
+		or (_ability_tracers != null and not _ability_tracers.is_idle())
 
 ## Authoritative state can already be on the next turn (or terminal) while its
 ## attack tracers are still being shown. Input and post-game mounting wait here.
@@ -768,10 +772,15 @@ func _show_ability_tracer(event: Dictionary) -> void:
 	if impact_particle != &"__none__" and SharedParticlePresetLibrary.load_by_id(
 			str(impact_particle), &"iconic_elements") == null:
 		impact_particle = ParticleDefaults.impact_for(element)
-	_ability_tracers.add_flash_arrow(source_position, target_position, tracer_damage, Constants.ElementType.NONE,
-		Vector2.ZERO, duration, ProjectileShape.Kind.BOLT, 1.0, Constants.AttackType.MELEE,
-		Adapter.element_text_color(int(event.get("element", 0))), tracer_particle, impact_particle,
-		&"iconic_elements")
+	var request := AttackArrowsOverlay.FlashRequest.new(source_position, target_position,
+		tracer_damage, Constants.ElementType.NONE)
+	request.duration_scale = duration
+	request.attack_type = Constants.AttackType.MELEE
+	request.color_override = Adapter.element_text_color(element)
+	request.tracer_particle_id = tracer_particle
+	request.impact_particle_id = impact_particle
+	request.particle_context = &"iconic_elements"
+	_ability_tracers.add_flash_request(request)
 	if str(event.get("type", "")) == "attack_target" and int(event.get("damage", 0)) == 0:
 		_show_numeric_text(target_position, "MISS" if dodged else "0", Color("ff7777"), duration)
 		if dodged:
@@ -1190,11 +1199,11 @@ func _open_graveyard(side: int) -> void:
 			_show_hover_preview(card.definition.get_meta("iconic_elements", {}), get_viewport_rect().get_center()))
 		_graveyard_menu.card_hover_exited.connect(_hide_hover_preview)
 		_graveyard_menu.card_preview_requested.connect(func(definition: CardDefinition) -> void:
-			_preview.show_card_floating(Adapter.make_instance(definition.get_meta("iconic_elements", {})), get_viewport_rect().get_center()))
+			_preview.show_presentation(Adapter.presentation(definition.get_meta("iconic_elements", {})), get_viewport_rect().get_center()))
 		add_child(_graveyard_menu)
 	var definitions: Array[CardDefinition] = []
 	for card: Dictionary in _display_player(side).get("graveyard", []):
-		definitions.append(Adapter.make_instance(card).definition)
+		definitions.append(Adapter.make_definition(card))
 	_graveyard_catcher.show()
 	_graveyard_menu.open_for_view(definitions, side == _shown_side)
 
@@ -1731,7 +1740,7 @@ func _show_pause_overlay() -> void:
 func _particle_card_definitions() -> Array:
 	var particle_cards: Array = []
 	for card: Dictionary in catalog.cards.values():
-		particle_cards.append(Adapter.make_instance(card).definition)
+		particle_cards.append(Adapter.make_definition(card))
 	return particle_cards
 
 func _make_particle_card_preview(definition: CardDefinition) -> Control:

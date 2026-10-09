@@ -201,7 +201,7 @@ func _ready() -> void:
 		for chip: Control in [bar._dev_console_button, bar._sound_button, bar._exit_button]:
 			check("square action fits " + str(dimensions), chip.size.is_equal_approx(bar._exit_button.size) and is_equal_approx(chip.size.x, chip.size.y) and chip.global_position.y + chip.size.y <= ProfileBar.BAR_BOTTOM + 1)
 		for chip: Control in [bar._deck_button, bar._shop_button]:
-			check("branded action has 1.4 width " + str(dimensions), is_equal_approx(chip.size.y, bar._exit_button.size.y) and is_equal_approx(chip.size.x, roundf(chip.size.y * 1.4)))
+			check("branded action has 1.6 width " + str(dimensions), is_equal_approx(chip.size.y, bar._exit_button.size.y) and is_equal_approx(chip.size.x, roundf(chip.size.y * 1.6)))
 		check("currency height matches actions " + str(dimensions), is_equal_approx(bar._counter_panel.size.y, bar._exit_button.size.y))
 		check("banner is flush " + str(dimensions), bar._banner_panel.position.is_zero_approx())
 		check("Play is green on black", mini._play_button.get_theme_color("font_color") == MiniMainController.PLAY_GREEN and mini._play_button.get_theme_stylebox("normal").bg_color == Color.BLACK)

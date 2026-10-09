@@ -292,7 +292,7 @@ func _large_labeled_row(title: String, field: Control) -> HBoxContainer:
 
 func _update_preview() -> void:
 	if _preview != null:
-		_preview.update_card(Adapter.make_instance(draft))
+		_preview.update_presentation(Adapter.presentation(draft))
 
 func _choose_art() -> void:
 	if str(draft.kind) == "pillar":

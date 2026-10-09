@@ -273,7 +273,7 @@ func card_definition(id: String) -> CardDefinition:
 	if not catalog.cards.has(id):
 		return null
 	var card: Dictionary = catalog.cards[id]
-	var definition: CardDefinition = Adapter.make_instance(card).definition
+	var definition: CardDefinition = Adapter.make_definition(card)
 	definition.id = StringName(id)
 	# The shared browser's grouped ordering uses this numeric field. In the
 	# Elements-only collection it represents the card's element, not a core guild.

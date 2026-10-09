@@ -22,9 +22,8 @@ func setup(card: TCGCardInstance, index: int, display_spawn_cost: int = -1) -> v
 	_detail.show()
 	_layout_detail()
 
-func setup_presentation(model: Variant, index: int = -1) -> void:
-	_card = null
-	hand_index = index
+func setup_presentation(model: Variant, index: int = -1, display_spawn_cost: int = -1) -> void:
+	super.setup_presentation(model, index, display_spawn_cost)
 	if _detail == null:
 		_detail = Detail.new()
 		_detail.compact_mode = true

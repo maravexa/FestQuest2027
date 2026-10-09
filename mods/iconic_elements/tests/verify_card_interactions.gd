@@ -180,7 +180,12 @@ func run() -> void:
 	await capture("status-pips")
 	battle._show_hover_preview(battle._unit_controls[9002].data, battle._unit_controls[9002].get_global_rect().get_center())
 	await frames()
-	check(battle._preview.is_preview_visible() and battle._preview._creature_panel._current_card.definition.get_meta("iconic_elements").uid == 9002 and not battle._preview._creature_panel._atk_ability_text.text.is_empty() and actions.is_empty(), "hover shows the visible opponent card's complete detail without activating it")
+	var hovered_presentation: Variant = battle._preview._creature_panel.get_presentation()
+	check(battle._preview.is_preview_visible() and hovered_presentation != null
+		and battle._preview._creature_panel._current_card == null
+		and int(hovered_presentation.payload.get("uid", -1)) == 9002
+		and not battle._preview._creature_panel._atk_ability_text.text.is_empty() and actions.is_empty(),
+		"hover shows the visible opponent card's complete detail without activating it or constructing gameplay state")
 	await capture("clicked-card-preview")
 	click_card(battle._hands[0].get_card_control(0))
 	await frames()

@@ -213,7 +213,12 @@ func run() -> void:
 	battle._sandbox.close_debug_menu()
 	await get_tree().process_frame
 	battle._sandbox.open_player_editor(0)
-	check(battle._sandbox.debug_menu_open and battle.is_match_paused(), "sandbox player/rules editor pauses local AI")
+	var player_rule_dropdowns: Array[Node] = battle._sandbox._popup.find_children("*", "ThemedDropdown", true, false)
+	check(battle._sandbox.debug_menu_open and battle.is_match_paused()
+		and player_rule_dropdowns.size() == 1
+		and (player_rule_dropdowns[0] as ThemedDropdown).theme_context == &"tcg_menu"
+		and (player_rule_dropdowns[0] as OptionButton).get_item_id(1) == 1,
+		"sandbox player/rules editor pauses local AI and keeps stable IDs in the themed selector")
 	battle._sandbox.close_debug_menu()
 	await get_tree().process_frame
 	battle._sandbox.open_card_editor(0, int(engine.hand_card(0, 0).uid))
@@ -224,7 +229,9 @@ func run() -> void:
 	check(battle._sandbox.debug_menu_open and attack_field != null and health_field != null
 		and attack_field.get_line_edit().get_theme_color("font_color") == battle._sandbox.ATTACK_RED
 		and health_field.get_line_edit().get_theme_color("font_color") == battle._sandbox.HEALTH_GREEN
-		and play_element != null and play_element.get_item_icon(1) != null
+		and play_element is ThemedDropdown
+		and (play_element as ThemedDropdown).theme_context == &"tcg_menu"
+		and play_element.get_item_icon(1) != null and play_element.get_item_id(12) == 12
 		and remove_card != null and remove_card.get_theme_color("font_color") == battle._sandbox.ATTACK_RED,
 		"sandbox card editor color-codes combat stats, uses quanta-orb element choices, and styles removal as destructive")
 	battle._sandbox.close_debug_menu()

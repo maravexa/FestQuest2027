@@ -149,7 +149,13 @@ func run() -> void:
 	for index: int in 3:
 		await get_tree().process_frame
 	check(paused.revision > paused_revision, "resuming the actual pause overlay releases pending AI")
+	# Hold a presentation tail through the production remove-child/queue-free close path.
+	pause_view._timeline.effects_active = func() -> bool: return true
+	pause_view._timeline.start()
+	var refresh_before_close: int = pause_view._refresh_generation
 	menu._close_overlay()
+	check(pause_view._refresh_generation == refresh_before_close,
+		"closing an active presentation does not refresh the detached battle view")
 	await get_tree().process_frame
 	# Profile ownership is checked before a pending action, not only by deferred UI teardown.
 	var switched := Match.new()

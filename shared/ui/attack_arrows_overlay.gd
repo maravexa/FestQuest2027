@@ -16,6 +16,31 @@
 class_name AttackArrowsOverlay
 extends Control
 
+## Named payload for committed tracers. Runtime resources stay inside the overlay and the existing
+## relay signal remains the normalized LAN/replay boundary.
+class FlashRequest:
+	var from_global: Vector2
+	var to_global: Vector2
+	var damage: int
+	var element: Constants.ElementType
+	var offset: Vector2 = Vector2.ZERO
+	var duration_scale: float = 1.0
+	var shape: int = ProjectileShape.Kind.BOLT
+	var vfx_scale: float = 1.0
+	var attack_type: int = -1
+	var color_override: Color = Color.TRANSPARENT
+	var tracer_particle_id: StringName = &""
+	var impact_particle_id: StringName = &""
+	var particle_context: StringName = &"core"
+	var sound_effect_id: StringName = &""
+
+	func _init(p_from: Vector2, p_to: Vector2, p_damage: int,
+			p_element: Constants.ElementType) -> void:
+		from_global = p_from
+		to_global = p_to
+		damage = p_damage
+		element = p_element
+
 const ParticleLibrary = preload("res://shared/util/particle_preset_library.gd")
 const ParticlePathEffect = preload("res://shared/vfx/particle_path_effect_2d.gd")
 const ElementDefaults = preload("res://shared/vfx/element_particle_defaults.gd")
@@ -46,6 +71,9 @@ var _particle_quality_game: StringName = &"tcg"
 signal flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int,
 	element: Constants.ElementType, attack_type: int, tracer_particle_id: StringName,
 	impact_particle_id: StringName, sound_effect_id: StringName)
+signal became_idle
+signal cancelled
+signal settled(generation: int, completed: bool)
 
 const TRAVEL_TIME: float = 0.25    # arrow head travels from source to target
 const HOLD_TIME: float = 1.50      # full arrow holds before fading
@@ -64,6 +92,8 @@ const WAVE_SAMPLES_MAX: int = 192  # past this the cycle stretches instead of th
 ## Wall-clock accumulator driving the marching darts / slithering wave. Advanced whenever any tracer
 ## is alive, so every live tracer animates in sync instead of each one carrying its own phase.
 var _clock: float = 0.0
+var _generation: int = 0
+var _idle_notified: bool = true
 
 func _ready() -> void:
 	if not MiniGameSettings.video_changed.is_connected(_on_video_changed):
@@ -76,6 +106,7 @@ func set_particle_quality_game(game: StringName) -> void:
 func _on_video_changed(game: StringName, key: StringName) -> void:
 	if game != _particle_quality_game or key not in [&"", &"particle_quality"]:
 		return
+	var was_idle := is_idle()
 	# Existing effects retain their authored amount, so retire them on every tier transition.
 	for effect: Node2D in _particle_effects.duplicate():
 		if is_instance_valid(effect):
@@ -86,8 +117,10 @@ func _on_video_changed(game: StringName, key: StringName) -> void:
 		arrow["custom_impact"] = false
 		arrow["impact_spawned"] = true
 	queue_redraw()
+	_emit_idle_transition(was_idle)
 
 func _process(delta: float) -> void:
+	var was_idle := is_idle()
 	_clock += delta
 	var needs_redraw := false
 	var to_remove: Array[int] = []
@@ -117,6 +150,7 @@ func _process(delta: float) -> void:
 
 	if _arrows.is_empty():
 		set_process(false)
+	_emit_idle_transition(was_idle)
 
 ## Add a flash arrow — travels from source to target, holds, then fades out.
 ## offset is a perpendicular displacement in global space used for parallel parry arrows.
@@ -132,35 +166,51 @@ func _process(delta: float) -> void:
 ## darts / SPELL wave). -1 — the default, and what every heal, cleanse and buff tracer passes — keeps
 ## the classic single arrow. It IS relayed, so spectators see the same silhouette.
 func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType, offset: Vector2 = Vector2.ZERO, duration_scale: float = 1.0, shape: int = ProjectileShape.Kind.BOLT, vfx_scale: float = 1.0, attack_type: int = -1, color_override: Color = Color.TRANSPARENT, tracer_particle_id: StringName = &"", impact_particle_id: StringName = &"", particle_context: StringName = &"core", sound_effect_id: StringName = &"") -> void:
+	var request := FlashRequest.new(from_global, to_global, damage, element)
+	request.offset = offset
+	request.duration_scale = duration_scale
+	request.shape = shape
+	request.vfx_scale = vfx_scale
+	request.attack_type = attack_type
+	request.color_override = color_override
+	request.tracer_particle_id = tracer_particle_id
+	request.impact_particle_id = impact_particle_id
+	request.particle_context = particle_context
+	request.sound_effect_id = sound_effect_id
+	add_flash_request(request)
+
+## Preferred named request surface. Keep add_flash_arrow as a bounded compatibility adapter.
+func add_flash_request(request: FlashRequest) -> void:
+	_idle_notified = false
 	var inv := get_global_transform().affine_inverse()
-	var local_offset: Vector2 = inv.basis_xform(offset)
-	var life_scale: float = maxf(duration_scale, 0.05)
-	var tracer_preset: Resource = _particle_preset(tracer_particle_id, particle_context)
-	var impact_preset: Resource = _particle_preset(impact_particle_id, particle_context)
+	var local_offset: Vector2 = inv.basis_xform(request.offset)
+	var life_scale: float = maxf(request.duration_scale, 0.05)
+	var tracer_preset: Resource = _particle_preset(request.tracer_particle_id, request.particle_context)
+	var impact_preset: Resource = _particle_preset(request.impact_particle_id, request.particle_context)
 	if not Quality.enabled(_particle_quality_game):
 		tracer_preset = null
 		impact_preset = null
-	if impact_preset == null and impact_particle_id not in [&"", &"__none__"] \
-			and particle_context == &"core":
-		impact_preset = _particle_preset(ElementDefaults.impact_for(int(element)), particle_context)
+	if impact_preset == null and request.impact_particle_id not in [&"", &"__none__"] \
+			and request.particle_context == &"core":
+		impact_preset = _particle_preset(ElementDefaults.impact_for(int(request.element)), request.particle_context)
 	_arrows.append({
-		"from_pos": inv * from_global + local_offset,
-		"to_pos": inv * to_global + local_offset,
-		"damage": damage,
-		"element": element,
+		"from_pos": inv * request.from_global + local_offset,
+		"to_pos": inv * request.to_global + local_offset,
+		"damage": request.damage,
+		"element": request.element,
 		"offset": local_offset,
 		"age": 0.0,
 		"total_lifetime": TOTAL_LIFETIME * life_scale,
 		"travel_time": TRAVEL_TIME * life_scale,
 		"hold_time": HOLD_TIME * life_scale,
 		"is_persistent": false,
-		"shape": shape,
-		"attack_type": attack_type,
-		"vfx_scale": maxf(vfx_scale, 0.05),
+		"shape": request.shape,
+		"attack_type": request.attack_type,
+		"vfx_scale": maxf(request.vfx_scale, 0.05),
 		"custom_tracer": tracer_preset != null,
-		"suppress_tracer": tracer_particle_id == &"__none__",
+		"suppress_tracer": request.tracer_particle_id == &"__none__",
 		"custom_impact": impact_preset != null,
-		"suppress_impact": impact_particle_id == &"__none__",
+		"suppress_impact": request.impact_particle_id == &"__none__",
 		"impact_preset": impact_preset,
 		"impact_spawned": impact_preset == null,
 		# A stable per-arrow seed so the palette particle spray is deterministic frame-to-frame (it is
@@ -168,8 +218,8 @@ func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, elem
 		"seed": _next_fx_seed(),
 	})
 	# Alternate rulesets may have their own element palette without changing core enum IDs.
-	if color_override.a > 0.0:
-		_arrows.back()["color_override"] = color_override
+	if request.color_override.a > 0.0:
+		_arrows.back()["color_override"] = request.color_override
 	if tracer_preset != null and _particle_effects.size() < Quality.active_effect_cap(_particle_quality_game):
 		var effect: Node2D = ParticlePathEffect.new()
 		_track_particle_effect(effect)
@@ -181,8 +231,9 @@ func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, elem
 		_arrows.back()["custom_tracer"] = false
 	set_process(true)
 	queue_redraw()
-	flash_arrow_added.emit(from_global, to_global, damage, element, attack_type,
-		tracer_particle_id, impact_particle_id, sound_effect_id)
+	flash_arrow_added.emit(request.from_global, request.to_global, request.damage, request.element,
+		request.attack_type, request.tracer_particle_id, request.impact_particle_id,
+		request.sound_effect_id)
 
 ## Monotonic per-arrow seed source for the particle spray — avoids Time/random calls in _draw and
 ## keeps each arrow's motes stable while still differing between arrows.
@@ -199,7 +250,9 @@ func _particle_preset(id: StringName, context: StringName) -> Resource:
 func _track_particle_effect(effect: Node2D) -> void:
 	_particle_effects.append(effect)
 	add_child(effect)
-	effect.tree_exited.connect(func() -> void: _particle_effects.erase(effect))
+	effect.tree_exited.connect(func() -> void:
+		_particle_effects.erase(effect)
+		_emit_idle_transition(false))
 
 func _spawn_particle_impact(arrow: Dictionary) -> void:
 	var preset: Resource = arrow.get("impact_preset")
@@ -289,6 +342,9 @@ func clear_preview_arrows() -> void:
 
 ## Clear everything.
 func clear_all() -> void:
+	var had_active := not is_idle()
+	var cancelled_generation := _generation
+	_generation += 1
 	_arrows.clear()
 	for effect: Node2D in _particle_effects.duplicate():
 		if is_instance_valid(effect):
@@ -296,6 +352,33 @@ func clear_all() -> void:
 	_particle_effects.clear()
 	set_process(false)
 	queue_redraw()
+	if had_active:
+		cancelled.emit()
+	settled.emit(cancelled_generation, false)
+	_emit_idle_transition(false)
+
+## Preview and persistent planning arrows do not block turn/result progression.
+func is_idle() -> bool:
+	for arrow: Dictionary in _arrows:
+		if not bool(arrow.get("is_persistent", false)):
+			return false
+	return _particle_effects.is_empty()
+
+func await_idle() -> bool:
+	if is_idle():
+		return true
+	var generation := _generation
+	var result: Array = await settled
+	return int(result[0]) == generation and bool(result[1])
+
+func _emit_idle_transition(was_idle: bool) -> void:
+	if not was_idle and is_idle() and not _idle_notified:
+		_idle_notified = true
+		settled.emit(_generation, true)
+		became_idle.emit()
+
+func _exit_tree() -> void:
+	clear_all()
 
 func _draw() -> void:
 	for arrow: Dictionary in _arrows:

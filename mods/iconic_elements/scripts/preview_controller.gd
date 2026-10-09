@@ -9,6 +9,7 @@ var input_passthrough := false
 var _touch_hand_index := -1
 var _touch_close: Button
 var _touch_play: Button
+var _pending_presentation: Variant
 
 func _ready() -> void:
 	super._ready()
@@ -45,35 +46,89 @@ func show_elements_card(card: Dictionary, at: Vector2) -> void:
 		hide_preview()
 		return
 	_touch_hand_index = int(card.get("presentation_hand_index", -1))
-	show_card_floating(Adapter.make_instance(card.duplicate(true)), at)
+	_click_preview = true
+	_show_presentation(Adapter.presentation(card), at)
 
 func show_elements_hover(card: Dictionary, at: Vector2) -> void:
 	if card.is_empty() or bool(card.get("hidden", false)):
 		hide_preview()
 		return
 	_touch_hand_index = int(card.get("presentation_hand_index", -1))
-	queue_preview(Adapter.make_instance(card.duplicate(true)), at, bool(card.get("presentation_in_hand", false)), null, true, true)
+	queue_presentation(Adapter.presentation(card), at, true)
+
+func queue_presentation(model: Variant, at: Vector2, immediate := false) -> void:
+	if model == null or model.hidden or not hover_info_enabled():
+		return
+	_click_preview = false
+	_pending_presentation = model
+	_pending_pos = at
+	_static_mode = false
+	if _preview_visible or immediate:
+		_show_pending()
+	else:
+		_hover_timer = 0.0
+
+func show_presentation(model: Variant, at: Vector2) -> void:
+	if model == null or model.hidden:
+		hide_preview()
+		return
+	_click_preview = true
+	_show_presentation(model, at)
+
+func _process(delta: float) -> void:
+	if _pending_presentation != null and not _preview_visible:
+		_hover_timer += delta
+		if _hover_timer >= HOVER_DELAY:
+			_show_pending()
+	else:
+		super._process(delta)
 
 func hide_elements_hover() -> void:
 	if not _click_preview:
 		hide_preview()
 
 func hide_preview() -> void:
+	_pending_presentation = null
 	super.hide_preview()
 	if _touch_close != null:
 		_touch_close.hide()
 		_touch_play.hide()
 
 func queue_preview(card_instance: TCGCardInstance, hover_global_pos: Vector2, is_hand_card: bool = false, board_state: TCGBoardState = null, is_player: bool = true, immediate: bool = false) -> void:
+	_pending_presentation = null
 	_click_preview = false
 	super.queue_preview(card_instance, hover_global_pos, is_hand_card, board_state, is_player, immediate)
 
 func show_card_floating(card_instance: TCGCardInstance, hover_global_pos: Vector2) -> void:
+	_pending_presentation = null
 	_click_preview = true
 	super.show_card_floating(card_instance, hover_global_pos)
 
 func _show_pending() -> void:
+	if _pending_presentation != null:
+		var model: Variant = _pending_presentation
+		var at := _pending_pos
+		_pending_presentation = null
+		_show_presentation(model, at)
+		return
 	super._show_pending()
+	_after_preview_shown()
+
+func _show_presentation(model: Variant, at: Vector2) -> void:
+	_pending_presentation = null
+	_pending_card = null
+	_hover_timer = 0.0
+	_apply_flank_widths()
+	_creature_panel.update_presentation(model)
+	_aura_panel_container.hide()
+	_gear_panel_container.hide()
+	_update_preview_size()
+	_position_preview(at)
+	_preview_panel.show()
+	_preview_visible = true
+	_after_preview_shown()
+
+func _after_preview_shown() -> void:
 	if input_passthrough:
 		# Population can reveal scrolling/detail descendants after _ready(). Reapply
 		# the board's click-through contract whenever a preview is shown.

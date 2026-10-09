@@ -4,10 +4,38 @@ const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
 const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 var _quanta_value: RichTextLabel
 var _trigger_summary: RichTextLabel
+var _presentation: Variant
 
 func setup(card: TCGCardInstance, index: int, display_spawn_cost: int = -1) -> void:
+	_presentation = null
 	super.setup(card, index, display_spawn_cost)
 	var data: Dictionary = card.definition.get_meta("iconic_elements", {})
+	_apply_elements_style(data)
+	_base_style.set_border_width_all(2)
+
+func setup_presentation(model: Variant, index: int = -1, display_spawn_cost: int = -1) -> void:
+	_presentation = model
+	_card = null
+	hand_index = index
+	_display_spawn_cost = display_spawn_cost
+	if model == null:
+		release_art()
+		return
+	if _resolve_content_scale():
+		_update_font_sizes()
+	var data: Dictionary = model.payload
+	_apply_elements_style(data)
+	_update_stat_data(data)
+	_bind_presentation_art(data)
+	_name_label.text = "" if model.hidden else model.title
+	_update_type_data(data)
+	_update_bottom_data(data)
+	_selected = false
+	_violation = false
+	if _violation_wash != null:
+		_violation_wash.visible = false
+
+func _apply_elements_style(data: Dictionary) -> void:
 	var tint := Adapter.element_color(int(data.get("element", 0)))
 	_guild_accent = tint
 	_guild_color = tint
@@ -19,10 +47,26 @@ func setup(card: TCGCardInstance, index: int, display_spawn_cost: int = -1) -> v
 	_name_panel_style.border_color = tint
 	_art_panel.add_theme_stylebox_override("panel", Adapter.panel_style(Color(0, 0, 0, 0.1), tint, 3))
 
+func get_presentation() -> Variant:
+	return _presentation
+
+func _apply_content_scale() -> void:
+	if _presentation == null:
+		super._apply_content_scale()
+		return
+	_update_font_sizes()
+	var data: Dictionary = _presentation.payload
+	_update_stat_data(data)
+	_update_type_data(data)
+	_update_bottom_data(data)
+
 func _bind_card_art(card: TCGCardInstance) -> void:
 	var data: Dictionary = card.definition.get_meta("iconic_elements", {})
+	_bind_presentation_art(data)
+
+func _bind_presentation_art(data: Dictionary) -> void:
+	_art_rect.texture = null
 	if bool(data.get("hidden", false)):
-		_art_rect.texture = null
 		_art_rect.hide()
 		_guild_fallback.hide()
 		_fallback_name_label.text = ""
@@ -42,6 +86,9 @@ func _bind_card_art(card: TCGCardInstance) -> void:
 
 func _update_stat_labels(card: TCGCardInstance) -> void:
 	var data: Dictionary = card.definition.get_meta("iconic_elements", {})
+	_update_stat_data(data)
+
+func _update_stat_data(data: Dictionary) -> void:
 	var kind := str(data.get("kind", "creature"))
 	for index in 4:
 		(_stat_num[index].get_parent() as Control).visible = index < 2
@@ -57,6 +104,9 @@ func _update_stat_labels(card: TCGCardInstance) -> void:
 
 func _update_type_row(card: TCGCardInstance) -> void:
 	var data: Dictionary = card.definition.get_meta("iconic_elements", {})
+	_update_type_data(data)
+
+func _update_type_data(data: Dictionary) -> void:
 	var element := int(data.get("element", 0))
 	var color := Adapter.element_text_color(element)
 	_type_label.text = Catalog.ELEMENTS[element]
@@ -86,6 +136,9 @@ func _update_type_row(card: TCGCardInstance) -> void:
 
 func _update_bottom_row(card: TCGCardInstance) -> void:
 	var data: Dictionary = card.definition.get_meta("iconic_elements", {})
+	_update_bottom_data(data)
+
+func _update_bottom_data(data: Dictionary) -> void:
 	_atk_cell.hide()
 	_def_cell.hide()
 	_gear_type_label.show()
@@ -98,6 +151,13 @@ func _update_bottom_row(card: TCGCardInstance) -> void:
 	_trigger_summary.add_theme_font_size_override("normal_font_size", _scaled(20))
 	_trigger_summary.add_theme_color_override("default_color", Adapter.element_text_color(int(data.get("element", 0))))
 	_trigger_summary.text = Adapter.ability_caption(data)
+	if bool(data.get("hidden", false)):
+		_gear_type_label.text = ""
+		_trigger_summary.text = ""
+
+func release_art() -> void:
+	_presentation = null
+	super.release_art()
 
 func _rich_overlay(holder: Label) -> RichTextLabel:
 	# Retain the shared label's measurement, but hide its glyphs and outlines only.

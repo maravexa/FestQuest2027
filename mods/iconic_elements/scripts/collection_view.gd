@@ -137,7 +137,7 @@ func _browser(parent: Node, deck: bool = false) -> CardBrowserController:
 			_inventory_browser.set_selection_active(not deck)
 			_deck_browser.set_selection_active(deck))
 	browser.card_right_clicked.connect(func(card: CardDefinition) -> void:
-		_preview.show_card_floating(Adapter.make_instance(catalog.cards[str(card.id)]), get_global_mouse_position()))
+		_preview.show_presentation(Adapter.presentation(catalog.cards[str(card.id)]), get_global_mouse_position()))
 	parent.add_child(browser)
 	browser.set_target_columns(4)
 	return browser

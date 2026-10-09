@@ -331,6 +331,8 @@ func _ready() -> void:
 ## it: it is a RefCounted with no tree notifications of its own, so the one node that reliably
 ## learns the screen is gone is this controller.
 func _exit_tree() -> void:
+	if _results != null:
+		_results.cancel_presentations()
 	AudioMgr.play_music(&"menu")
 
 func _build_layout() -> void:
@@ -1574,7 +1576,10 @@ func _on_match_ended(result: String) -> void:
 	# Direct attacks resolve synchronously, but their player-square tracers and HP ticks are
 	# intentionally staggered. Keep the board visible until the committed volley finishes.
 	if _results != null:
-		await _results.wait_for_face_hits()
+		if not await _results.wait_for_face_hits():
+			return
+	if not is_inside_tree() or is_queued_for_deletion():
+		return
 	_clear_attack_arrows()
 
 	# Pay out any match-end reward (Quickplay doubloons) now, while the match

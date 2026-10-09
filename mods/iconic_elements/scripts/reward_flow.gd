@@ -144,7 +144,7 @@ func _card_preview(holder: Control, card: CardDefinition) -> void:
 	var detail := DetailPanel.new()
 	detail.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	holder.add_child(detail)
-	detail.update_card(Adapter.make_instance(card.get_meta("iconic_elements", {})))
+	detail.update_presentation(Adapter.presentation(card.get_meta("iconic_elements", {})))
 
 func settle() -> Dictionary:
 	if not _settlement.is_empty():

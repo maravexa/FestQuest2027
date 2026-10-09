@@ -1,6 +1,9 @@
 extends Node
 const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
 const ShopTile = preload("res://mods/iconic_elements/scripts/shop_card.gd")
+const HandTile = preload("res://mods/iconic_elements/scripts/hand_card.gd")
+const Preview = preload("res://mods/iconic_elements/scripts/preview_controller.gd")
+const Support = preload("res://mods/iconic_elements/scripts/support_presenter.gd")
 const PresentationModel = preload("res://icons_tcg/scripts/presentation/card_presentation_model.gd")
 var failures := 0
 
@@ -36,6 +39,7 @@ func run() -> void:
 	var title := detail._stats_area.get_node("ElementsTopBar/Row/Name") as Label
 	check(tile.get_card_instance() == null, "presentation-bound tile has no gameplay instance")
 	check(detail._current_card == null, "presentation-bound detail drops legacy gameplay reference")
+	check(detail.get_presentation() == model, "presentation-bound detail exposes its display model")
 	check(title.text == "Pilot", "mounted detail shows native title")
 	check("Own Attack" in str(detail._rules_bbcode) and "Death" in str(detail._rules_bbcode),
 		"mounted detail shows native multi-trigger text")
@@ -44,6 +48,58 @@ func run() -> void:
 	tile.setup_presentation(model)
 	check(title.text == "Pilot" and "Own Attack" in str(detail._rules_bbcode), "visible rebind restores text")
 	tile.queue_free()
+	var hand := HandTile.new()
+	hand.custom_minimum_size = Vector2(240, 340)
+	add_child(hand)
+	await get_tree().process_frame
+	hand.setup_presentation(model, 2)
+	check(hand.get_card_instance() == null and hand.get_presentation() == model,
+		"presentation-bound hand tile retains no gameplay instance")
+	check(hand._name_label.text == "Pilot" and not hand._trigger_summary.text.is_empty(),
+		"mounted hand tile shows native identity and rules")
+	hand.setup_presentation(hidden, 2)
+	check(hand._name_label.text.is_empty() and hand._trigger_summary.text.is_empty()
+		and hand._art_rect.texture == null, "hidden hand rebind clears prior identity, rules, and art")
+	hand.setup_presentation(model, 2)
+	check(hand._name_label.text == "Pilot", "visible hand rebind restores presentation")
+	hand.release_art()
+	check(hand.get_presentation() == null and hand.get_card_instance() == null,
+		"parked hand tile clears presentation and gameplay references")
+	hand.queue_free()
+	var preview := Preview.new()
+	add_child(preview)
+	await get_tree().process_frame
+	preview.show_presentation(model, Vector2(100, 100))
+	check(preview.is_preview_visible() and preview._pending_card == null,
+		"mounted preview shows without a synthetic gameplay instance")
+	check(preview._creature_panel._current_card == null,
+		"presentation preview detail retains no gameplay reference")
+	check(preview._creature_panel.get_presentation() == model,
+		"presentation preview exposes stable display identity without gameplay state")
+	preview.hide_preview()
+	check(not preview.is_preview_visible() and preview._pending_presentation == null,
+		"hiding presentation preview clears pending display state")
+	preview.queue_presentation(model, Vector2(100, 100))
+	preview.queue_preview(null, Vector2.ZERO)
+	check(preview._pending_presentation == null,
+		"legacy preview binding clears an older pending presentation")
+	preview.queue_free()
+	var support := Support.new()
+	var flash_host := Control.new()
+	add_child(flash_host)
+	add_child(support)
+	support._opp_card_flash_slot = flash_host
+	support.flash_presentation(hidden)
+	check(flash_host.get_child_count() == 0, "hidden presentation creates no public play flash")
+	support.flash_presentation(model)
+	check(flash_host.get_child_count() == 1 and support._opponent_flash_stack.size() == 1,
+		"public play flash mounts directly from presentation data")
+	var flash_tile: Variant = flash_host.get_child(0).get_child(0)
+	check(flash_tile.data.get("name", "") == "Pilot",
+		"mounted public play flash carries the visible native identity")
+	support.queue_free()
+	flash_host.queue_free()
+	await get_tree().process_frame
 	var definition := CardDefinition.new()
 	definition.id = &"core_pilot"
 	definition.card_name = "Core Pilot"

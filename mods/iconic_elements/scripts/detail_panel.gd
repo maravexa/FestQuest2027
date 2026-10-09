@@ -3,11 +3,13 @@ extends CardDetailCreaturePanel
 const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
 const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 var _rules_bbcode := ""
+var _presentation: Variant
 ## Browser tiles render this panel at a fraction of its authored size. They crop
 ## overflowing prose instead of creating tiny nested scroll regions.
 var compact_mode := false
 
 func update_card(card: TCGCardInstance, is_hand_card: bool = false, board_state: TCGBoardState = null, is_player: bool = true) -> void:
+	_presentation = null
 	super.update_card(card, is_hand_card, board_state, is_player)
 	var data: Dictionary = card.definition.get_meta("iconic_elements", {})
 	if data.is_empty():
@@ -17,8 +19,12 @@ func update_card(card: TCGCardInstance, is_hand_card: bool = false, board_state:
 func update_presentation(model: Variant) -> void:
 	if model == null:
 		return
+	_presentation = model
 	_current_card = null
 	_apply_presentation(model.payload)
+
+func get_presentation() -> Variant:
+	return _presentation
 
 func _apply_presentation(data: Dictionary) -> void:
 	var element := int(data.get("element", 4))
@@ -30,6 +36,9 @@ func _apply_presentation(data: Dictionary) -> void:
 			old_footer.hide()
 		_rules_bbcode = ""
 		_atk_ability_text.text = ""
+		_card_name_label.text = ""
+		for label: Label in [_hp_stat, _dmg_stat, _shd_stat, _spd_stat, _hp_sub, _dmg_sub, _shd_sub, _spd_sub]:
+			label.text = ""
 		_art_rect.texture = null
 		_art_rect.hide()
 		_art_fallback.hide()

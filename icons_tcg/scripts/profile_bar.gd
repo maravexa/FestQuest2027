@@ -731,7 +731,7 @@ func _unify_chip_sizes() -> void:
 			chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			chip.custom_minimum_size = Vector2.ONE * side
 	for button: Control in [_shop_button, _deck_button]:
-		button.custom_minimum_size = Vector2(roundf(side * 1.4), side)
+		button.custom_minimum_size = Vector2(roundf(side * 1.6), side)
 		button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_counter_panel.custom_minimum_size.y = side

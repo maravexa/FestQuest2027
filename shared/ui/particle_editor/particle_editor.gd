@@ -57,6 +57,10 @@ var _selected_card: CardDefinition
 var _syncing := false
 var _dirty := false
 var _guard_dialog: StyledConfirmDialog
+var _top_bar: BoxContainer
+var _editor_split: SplitContainer
+var _preview_column: VBoxContainer
+var _controls_scroll: ScrollContainer
 
 static func open_for(host: Node, p_context: StringName, cards: Array = [], tile_factory: Callable = Callable(),
 		backdrop_factory: Callable = Callable(), preview_factory: Callable = Callable(),
@@ -78,6 +82,8 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build()
+	resized.connect(_apply_responsive_layout)
+	_apply_responsive_layout()
 	_reload_library()
 	if not _preset_entries.is_empty():
 		_load_entry(0)
@@ -105,51 +111,51 @@ func _build() -> void:
 	frame.add_child(root)
 	_build_top(root)
 	root.add_child(HSeparator.new())
-	var split := HSplitContainer.new()
-	split.name = "ParticleEditorSplit"
-	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_editor_split = SplitContainer.new()
+	_editor_split.name = "ParticleEditorSplit"
+	_editor_split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	# Both panes own half of the available width. A fixed positive split offset made the preview
 	# absorb nearly the entire editor on wide windows, so CENTER appeared to use the editor pane too.
-	split.split_offset = 0
-	root.add_child(split)
-	_build_preview(split)
-	_build_controls(split)
+	_editor_split.split_offset = 0
+	root.add_child(_editor_split)
+	_build_preview(_editor_split)
+	_build_controls(_editor_split)
 	root.add_child(HSeparator.new())
 	_build_actions(root)
 
 func _build_top(parent: VBoxContainer) -> void:
-	var bar := HBoxContainer.new()
-	bar.add_theme_constant_override("separation", 8)
-	parent.add_child(bar)
-	bar.add_child(EditorWidgets.title_label("PARTICLE EDITOR", ACCENT))
+	_top_bar = BoxContainer.new()
+	_top_bar.add_theme_constant_override("separation", 8)
+	parent.add_child(_top_bar)
+	_top_bar.add_child(EditorWidgets.title_label("PARTICLE EDITOR", ACCENT))
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar.add_child(spacer)
-	_preset_choice = OptionButton.new()
+	_top_bar.add_child(spacer)
+	_preset_choice = ThemedDropdown.make(_dropdown_theme_context())
 	_preset_choice.custom_minimum_size = Vector2(430, 46)
 	_preset_choice.item_selected.connect(_request_load_entry)
-	bar.add_child(_preset_choice)
-	_style_preset_dropdown(_preset_choice)
+	_top_bar.add_child(_preset_choice)
 	_preset_name_edit = LineEdit.new()
 	_preset_name_edit.custom_minimum_size = Vector2(430, 46)
 	_preset_name_edit.visible = false
 	_preset_name_edit.text_changed.connect(_name_changed)
 	_preset_name_edit.text_submitted.connect(func(_value: String) -> void: _set_name_editing(false))
-	bar.add_child(_preset_name_edit)
-	_edit_name_button = _button(bar, "EDIT", _toggle_name_editing)
+	_top_bar.add_child(_preset_name_edit)
+	_edit_name_button = _button(_top_bar, "EDIT", _toggle_name_editing)
 	_edit_name_button.name = "EditParticlePresetName"
 	_style_yellow_black(_edit_name_button)
 
-func _build_controls(parent: HSplitContainer) -> void:
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size.x = 470
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	parent.add_child(scroll)
+func _build_controls(parent: SplitContainer) -> void:
+	_controls_scroll = ScrollContainer.new()
+	_controls_scroll.custom_minimum_size.x = 470
+	_controls_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_controls_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_controls_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	parent.add_child(_controls_scroll)
 	var form := VBoxContainer.new()
 	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	form.add_theme_constant_override("separation", 7)
-	scroll.add_child(form)
+	_controls_scroll.add_child(form)
 	form.add_child(EditorWidgets.section_header("IDENTITY", ACCENT))
 	_fields.id = _line("new_particle")
 	form.add_child(EditorWidgets.labeled_row("Preset ID", _fields.id))
@@ -200,7 +206,7 @@ func _build_controls(parent: HSplitContainer) -> void:
 	_add_spin(form, "amount", "Particle count", 1, 1000, 1)
 	_add_spin(form, "lifetime", "Lifetime (seconds)", 0.05, 10, 0.01)
 	_add_spin(form, "explosiveness", "Burst simultaneity", 0, 1, 0.01)
-	var emission_shape := OptionButton.new()
+	var emission_shape := ThemedDropdown.make(_dropdown_theme_context())
 	emission_shape.add_item("Rectangle — scattered area", Preset.EmissionShape.RECTANGLE)
 	emission_shape.add_item("Circle — spell ball", Preset.EmissionShape.CIRCLE)
 	emission_shape.add_item("Point — beam / bolt", Preset.EmissionShape.POINT)
@@ -235,7 +241,7 @@ func _build_controls(parent: HSplitContainer) -> void:
 	_add_spin(form, "angular_velocity_max", "Rotation maximum (deg/sec)", -2000, 2000, 1)
 	_add_spin(form, "scale_min", "Scale minimum", 0.01, 20, 0.01)
 	_add_spin(form, "scale_max", "Scale maximum", 0.01, 20, 0.01)
-	var scale_curve := OptionButton.new()
+	var scale_curve := ThemedDropdown.make(_dropdown_theme_context())
 	scale_curve.add_item("Constant", Preset.ScaleCurve.CONSTANT)
 	scale_curve.add_item("Grow", Preset.ScaleCurve.GROW)
 	scale_curve.add_item("Shrink", Preset.ScaleCurve.SHRINK)
@@ -243,7 +249,7 @@ func _build_controls(parent: HSplitContainer) -> void:
 	scale_curve.item_selected.connect(func(_index: int) -> void: _controls_changed())
 	_fields.scale_curve = scale_curve
 	form.add_child(EditorWidgets.labeled_row("Scale over lifetime", scale_curve))
-	var texture_shape := OptionButton.new()
+	var texture_shape := ThemedDropdown.make(_dropdown_theme_context())
 	texture_shape.add_item("Glow — soft orb", Preset.TextureShape.GLOW)
 	texture_shape.add_item("Flame — soft teardrop", Preset.TextureShape.FLAME)
 	texture_shape.add_item("Spark — radiant point", Preset.TextureShape.SPARK)
@@ -259,7 +265,7 @@ func _build_controls(parent: HSplitContainer) -> void:
 	_add_spin(form, "texture_size", "Texture pixels", 8, 64, 1)
 	_add_spin(form, "glow_power", "Glow softness", 0.5, 5, 0.05)
 	form.add_child(EditorWidgets.section_header("ELECTRIC VISUAL", ACCENT))
-	var visual_mode := OptionButton.new()
+	var visual_mode := ThemedDropdown.make(_dropdown_theme_context())
 	visual_mode.add_item("Particles only", Preset.VisualMode.PARTICLES)
 	visual_mode.add_item("Animated lightning bolt", Preset.VisualMode.LIGHTNING_BOLT)
 	visual_mode.add_item("Electric scatter", Preset.VisualMode.ELECTRIC_SCATTER)
@@ -279,21 +285,21 @@ func _build_controls(parent: HSplitContainer) -> void:
 	_add_spin(form, "opacity", "Opacity", 0, 1, 0.01)
 	_add_spin(form, "fade_in", "Fade-in point", 0, 0.49, 0.01)
 	_add_spin(form, "fade_out", "Fade-out point", 0.51, 1, 0.01)
-	var blend := OptionButton.new()
+	var blend := ThemedDropdown.make(_dropdown_theme_context())
 	blend.add_item("Mix — crisp color", Preset.Blend.MIX)
 	blend.add_item("Add — luminous glow", Preset.Blend.ADD)
 	blend.item_selected.connect(func(_index: int) -> void: _controls_changed())
 	_fields.blend_mode = blend
 	form.add_child(EditorWidgets.labeled_row("Blend", blend))
 
-func _build_preview(parent: HSplitContainer) -> void:
-	var column := VBoxContainer.new()
-	column.custom_minimum_size.x = 560
-	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	column.add_theme_constant_override("separation", 8)
-	parent.add_child(column)
-	var controls := HBoxContainer.new()
-	column.add_child(controls)
+func _build_preview(parent: SplitContainer) -> void:
+	_preview_column = VBoxContainer.new()
+	_preview_column.custom_minimum_size.x = 560
+	_preview_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_preview_column.add_theme_constant_override("separation", 8)
+	parent.add_child(_preview_column)
+	var controls := HFlowContainer.new()
+	_preview_column.add_child(controls)
 	if particle_backdrop_factory.is_valid():
 		_backdrop_toggle = CheckBox.new()
 		_backdrop_toggle.name = "ParticleBackdropToggle"
@@ -343,7 +349,7 @@ func _build_preview(parent: HSplitContainer) -> void:
 	pan_surface.tooltip_text = "Drag to pan the card and particles."
 	pan_surface.gui_input.connect(_on_preview_pan_input)
 	_preview_stage.add_child(pan_surface)
-	column.add_child(_preview_stage)
+	_preview_column.add_child(_preview_stage)
 	_layout_preview_canvas.call_deferred()
 	_loop_timer = Timer.new()
 	_loop_timer.wait_time = 1.2
@@ -357,6 +363,30 @@ func _layout_preview_canvas() -> void:
 	if _preview_canvas == null or _preview_stage == null:
 		return
 	_preview_canvas.position = _preview_stage.size * 0.5 + _preview_pan
+
+func _apply_responsive_layout() -> void:
+	if _editor_split == null or _top_bar == null or _preview_stage == null:
+		return
+	var stacked := size.x < 1100.0
+	_editor_split.vertical = stacked
+	_editor_split.split_offset = 0
+	_top_bar.vertical = size.x < 700.0
+	if stacked:
+		_preview_column.custom_minimum_size.x = 0.0
+		_controls_scroll.custom_minimum_size.x = 0.0
+		# Preserve the authored 560:440 canvas while reserving a useful tuning viewport on short
+		# landscape windows. Portrait layouts have room to retain the larger authoring canvas.
+		var preview_height := clampf(size.y - 440.0, 160.0, 314.0)
+		_preview_stage.custom_minimum_size = Vector2(roundf(preview_height * 560.0 / 440.0), preview_height)
+		_preview_stage.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_preview_stage.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	else:
+		_preview_column.custom_minimum_size.x = 560.0
+		_controls_scroll.custom_minimum_size.x = 470.0
+		_preview_stage.custom_minimum_size = Vector2(560, 440)
+		_preview_stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_preview_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_layout_preview_canvas.call_deferred()
 
 func _reset_preview_pan() -> void:
 	_preview_pan = Vector2.ZERO
@@ -393,6 +423,7 @@ func _build_actions(parent: VBoxContainer) -> void:
 	MenuStyle.style_dev_tool_button(new_button)
 	_status = EditorWidgets.status_label()
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status.clip_text = true
 	left.add_child(_status)
 	var save_text := "SAVE TO CORE" if context == &"core" else "SAVE TO MOD"
 	var save := _button(bar, save_text, _save)
@@ -478,33 +509,8 @@ func _style_yellow_black(button: Button) -> void:
 	button.add_theme_color_override("font_color", YELLOW)
 	button.add_theme_color_override("font_hover_color", YELLOW.lightened(0.2))
 
-func _style_preset_dropdown(dropdown: OptionButton) -> void:
-	const YELLOW := Color("f2cc4d")
-	for state: String in ["normal", "hover", "pressed", "focus"]:
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color("08090d") if state != "hover" else Color("17150a")
-		style.border_color = YELLOW.lightened(0.18) if state == "hover" else YELLOW
-		style.set_border_width_all(3)
-		style.set_corner_radius_all(4)
-		style.content_margin_left = 12
-		style.content_margin_right = 12
-		style.content_margin_top = 6
-		style.content_margin_bottom = 6
-		dropdown.add_theme_stylebox_override(state, style)
-	for color_name: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		dropdown.add_theme_color_override(color_name, YELLOW)
-	dropdown.add_theme_font_size_override("font_size", 26)
-	var popup := dropdown.get_popup()
-	if popup != null:
-		var panel := StyleBoxFlat.new()
-		panel.bg_color = Color("08090df5")
-		panel.border_color = YELLOW
-		panel.set_border_width_all(3)
-		panel.set_corner_radius_all(4)
-		popup.add_theme_stylebox_override("panel", panel)
-		popup.add_theme_color_override("font_color", YELLOW)
-		popup.add_theme_color_override("font_hover_color", YELLOW.lightened(0.2))
-		popup.add_theme_font_size_override("font_size", 26)
+func _dropdown_theme_context() -> StringName:
+	return &"td_menu" if context == &"icons_td" else &"tcg_menu"
 
 func _make_quick_entries() -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []

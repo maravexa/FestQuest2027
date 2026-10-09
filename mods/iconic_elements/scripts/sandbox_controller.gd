@@ -178,7 +178,7 @@ func open_equipment_editor(side: int, kind: String) -> void:
 func open_mark_editor(side: int) -> void:
 	var player: Dictionary = view.engine.players[side]
 	var column := _column()
-	var mark := OptionButton.new()
+	var mark := ThemedDropdown.make(&"tcg_menu")
 	for element in range(13):
 		mark.add_icon_item(Adapter.pip_texture(element), Catalog.ELEMENTS[element], element)
 	mark.select(int(player.get("mark", 0)))
@@ -204,7 +204,7 @@ func open_player_editor(side: int) -> void:
 	for entry: Array in [["Current health", hp], ["Maximum health", max_hp], ["Poison (negative heals)", poison],
 		["Mark element (0–12)", mark], ["Mark power", mark_power], ["Cards drawn per turn", draw_power]]:
 		column.add_child(_labeled(entry[0], entry[1]))
-	var turn := OptionButton.new()
+	var turn := ThemedDropdown.make(&"tcg_menu")
 	turn.add_item(view._player_name(0), 0)
 	turn.add_item(view._player_name(1), 1)
 	turn.select(int(view.engine.turn))
@@ -317,12 +317,12 @@ func _hand_card_preview(side: int, card: Dictionary) -> Control:
 	var preview := Control.new()
 	preview.name = "SandboxHandCard%d" % int(card.uid)
 	preview.custom_minimum_size = Vector2(220, 310)
-	var tile: HandCard = HandTile.new()
+	var tile := HandTile.new()
 	tile.name = "CardPreview"
 	tile.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	preview.add_child(tile)
-	var instance := Adapter.make_instance(card)
-	tile.ready.connect(func() -> void: tile.setup(instance, 0), CONNECT_ONE_SHOT)
+	var model: Variant = Adapter.presentation(card)
+	tile.ready.connect(func() -> void: tile.setup_presentation(model, 0), CONNECT_ONE_SHOT)
 	var edit := Button.new()
 	edit.name = "EditCardGear"
 	edit.text = "⚙"
@@ -355,7 +355,7 @@ func _card_definitions(kinds: Array[String]) -> Array:
 	var definitions: Array = []
 	for card: Dictionary in cards:
 		if kinds.is_empty() or str(card.kind) in kinds:
-			var definition: CardDefinition = Adapter.make_instance(card).definition
+			var definition: CardDefinition = Adapter.make_definition(card)
 			# The shared browser's faction sort is the Bazaar ordering contract:
 			# element first, then a case-insensitive card name.
 			definition.faction = int(card.get("element", 0))
@@ -471,7 +471,7 @@ func _card_row(side: int, card: Dictionary) -> Control:
 	return row
 
 func _card_choice(kinds: Array[String], abilities := false) -> OptionButton:
-	var choice := OptionButton.new()
+	var choice := ThemedDropdown.make(&"tcg_menu")
 	choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if abilities:
 		choice.add_item("Keep current abilities")
@@ -490,12 +490,11 @@ func _selected_code(choice: OptionButton) -> int:
 	return int(choice.get_item_metadata(choice.selected))
 
 func _element_choice(selected_element: int) -> OptionButton:
-	var choice := OptionButton.new()
+	var choice := ThemedDropdown.make(&"tcg_menu")
 	choice.custom_minimum_size = Vector2(240, 48)
 	choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for element in range(13):
 		choice.add_icon_item(Adapter.pip_texture(element), Catalog.ELEMENTS[element], element)
-		choice.get_popup().set_item_icon_max_width(element, 32)
 	choice.select(clampi(selected_element, 0, 12))
 	return choice
 

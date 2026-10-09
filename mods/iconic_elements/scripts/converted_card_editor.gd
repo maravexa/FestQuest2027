@@ -203,7 +203,7 @@ func _render_cards() -> void:
 		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		var stats := Style.label(col, "%dQ  ·  %d/%d%s" % [card.cost, card.attack, card.hp, "  ★" if catalog.overrides.has(id) else ""], 16, accent.lightened(0.2))
 		stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		button.mouse_entered.connect(func() -> void: _preview.queue_preview(Adapter.make_instance(card), button.global_position, true))
+		button.mouse_entered.connect(func() -> void: _preview.queue_presentation(Adapter.presentation(card), button.global_position))
 		button.mouse_exited.connect(func() -> void: _preview.hide_preview())
 	_page_label.text = "%d cards · %d / %d" % [card_ids.size(), _page + 1, page_count]
 	_previous.disabled = _page == 0
@@ -304,7 +304,7 @@ func _update_draft() -> void:
 	_status.text = "Unsaved changes · Save mapping to use these values in future games." if _dirty else "Mapping matches the current saved values."
 
 func _update_preview() -> void:
-	_detail.update_card(Adapter.make_instance(_draft), true, null, true)
+	_detail.update_presentation(Adapter.presentation(_draft))
 	_save_button.disabled = not _dirty
 	_reset_button.disabled = not catalog.overrides.has(selected_id)
 	fields.block.editable = _draft.kind == "shield"

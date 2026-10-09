@@ -474,7 +474,9 @@ static func short_rules(card: Dictionary) -> String:
 static func escaped(value: String) -> String:
 	return value.replace("[", "[lb]")
 
-static func make_instance(card: Dictionary) -> TCGCardInstance:
+static func make_definition(card: Dictionary) -> CardDefinition:
+	# Compatibility for shared APIs that still key catalogues or effect pickers by CardDefinition.
+	# This is presentation metadata only; callers must not register or play it in a TCG match.
 	var definition := CardDefinition.new()
 	definition.id = StringName(str(card.get("id", ""))) if not bool(card.get("hidden", false)) else &""
 	definition.card_name = "" if bool(card.get("hidden", false)) else str(card.get("name", "Unknown card"))
@@ -501,6 +503,11 @@ static func make_instance(card: Dictionary) -> TCGCardInstance:
 	ability.use_proc_standard = false
 	definition.attack_ability = ability
 	definition.set_meta("iconic_elements", card.duplicate())
+	return definition
+
+static func make_instance(card: Dictionary) -> TCGCardInstance:
+	# Legacy bridge for shared widgets whose public contract still requires a runtime instance.
+	var definition := make_definition(card)
 	var instance := TCGCardInstance.create_from_definition(definition, true)
 	instance.current_hp = int(card.get("hp", 1))
 	instance.creature_state = Constants.CreatureState.AWAKE

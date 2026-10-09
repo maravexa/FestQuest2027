@@ -267,6 +267,11 @@ art. Non-square icons are padded to a bounded square; deck portraits use
 `DropdownBadgeFactory.square_thumbnail()` for a cropped profile image. Disabled
 entries and group separators remain non-selectable when filtering.
 
+Pass the owning UI theme context explicitly; resource override IDs and settings
+game IDs are not theme IDs. Particle Editor uses `td_menu` for IconsTD authoring
+and `tcg_menu` for core/Elements authoring; Elements sandbox selectors use `tcg_menu`.
+Read stable item IDs or metadata for domain values, not filtered display positions.
+
 Face and list use the same font metrics by default. Taller faces can grow their
 text; hosts with responsive font ownership call `refresh_face_metrics()` after
 resizing. Custom popup lifecycle signals are `popup_opened` / `popup_closed`.

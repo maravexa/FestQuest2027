@@ -233,6 +233,15 @@ func _test_presenter() -> void:
 	check("P03 synchronous face hits present one HP step before the next", board.presented_hp.size() == 1)
 	await presenter.wait_for_face_hits()
 	check("P04 queued face hits finish separately and release their HP override", board.presented_hp.size() == 2 and board.cleared_hp == 2)
+	presenter.on_direct_damage_dealt(card, false, 2, Constants.ElementType.PHYSICAL)
+	presenter.on_direct_damage_dealt(card, false, 3, Constants.ElementType.PHYSICAL)
+	var cancelled_outcome: Array[bool] = []
+	_record_presenter_completion(presenter, cancelled_outcome)
+	var presented_before_cancel: int = board.presented_hp.size()
+	presenter.cancel_presentations()
+	await get_tree().process_frame
+	check("P06 cancellation releases the result waiter without presenting pending hits",
+		cancelled_outcome == [false] and board.presented_hp.size() == presented_before_cancel)
 	result_delay = 0.01
 	presenter.on_parry_resolved(card, card, 2, Constants.ElementType.PHYSICAL)
 	board.free()
@@ -240,6 +249,9 @@ func _test_presenter() -> void:
 	check("P05 delayed effects tolerate battle view removal", not is_instance_valid(board))
 	log.free()
 	floating.free()
+
+func _record_presenter_completion(presenter: RefCounted, outcome: Array[bool]) -> void:
+	outcome.append(await presenter.wait_for_face_hits())
 
 func _test_editor_integration() -> void:
 	var editor := load("res://icons_tcg/scenes/card_editor.tscn").instantiate() as CardEditorController

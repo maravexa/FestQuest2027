@@ -4,6 +4,8 @@
 class_name BattleResultsPresenter
 extends RefCounted
 
+const PresentationLifecycleScript = preload("res://shared/util/presentation_lifecycle.gd")
+
 const ElementDefaults = preload("res://shared/vfx/element_particle_defaults.gd")
 
 var _game_board: GameBoardController
@@ -13,8 +15,9 @@ var _floating_combat_text: FloatingCombatText
 var _card_reference: Callable
 var _refresh: Callable
 var _animation_delay: Callable
-var _pending_face_hits: Array[Dictionary] = []
-var _draining_face_hits: bool = false
+var _face_hit_lifecycle: Node
+var _generation: int = 0
+var _face_hit_admission_open: bool = false
 
 func _init(board: GameBoardController, combat_log: CombatLogController,
 		arrows: AttackArrowsOverlay, floating_text: FloatingCombatText,
@@ -26,6 +29,37 @@ func _init(board: GameBoardController, combat_log: CombatLogController,
 	_card_reference = card_reference
 	_refresh = refresh
 	_animation_delay = animation_delay
+	_face_hit_lifecycle = PresentationLifecycleScript.new()
+	_face_hit_lifecycle.name = "FaceHitPresentationLifecycle"
+	_face_hit_lifecycle.step_delay = _animation_delay
+	# The established volley presents its first hit immediately and delays only between hits.
+	_face_hit_lifecycle.pace_final_beat = false
+	_face_hit_lifecycle.pace_before_followups = true
+	_face_hit_lifecycle.effects_active = _face_hit_effects_active
+	_face_hit_lifecycle.beat_started.connect(_on_face_hit_beat)
+	_face_hit_lifecycle.finished.connect(_on_face_hits_finished)
+	_game_board.add_child(_face_hit_lifecycle)
+
+func _await_delay(scale: float = 1.0) -> bool:
+	var generation := _generation
+	var elapsed := 0.0
+	while is_instance_valid(_game_board) and _game_board.is_inside_tree() \
+			and not _game_board.is_queued_for_deletion() and generation == _generation:
+		var delay := maxf(float(_animation_delay.call()) * scale, 0.0)
+		if elapsed >= delay:
+			return true
+		var before := Time.get_ticks_usec()
+		await _game_board.get_tree().process_frame
+		elapsed += float(Time.get_ticks_usec() - before) / 1000000.0
+	return false
+
+func cancel_presentations() -> void:
+	_generation += 1
+	_face_hit_admission_open = false
+	if is_instance_valid(_face_hit_lifecycle):
+		_face_hit_lifecycle.cancel()
+	if is_instance_valid(_attack_arrows_overlay):
+		_attack_arrows_overlay.clear_all()
 
 func _cref(card: TCGCardInstance) -> String:
 	return _card_reference.call(card)
@@ -228,8 +262,7 @@ func on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, resu
 	_refresh_all()
 
 func on_momentum_chain(attacker: TCGCardInstance, _killed_target: TCGCardInstance, killed_pos: Dictionary, chain_results: Array[Dictionary]) -> void:
-	await _game_board.get_tree().create_timer(_step_delay()).timeout
-	if not is_instance_valid(_game_board) or not _game_board.is_inside_tree():
+	if not await _await_delay(0.6):
 		return
 	# Resolve origin from the killed slot position — the card is already gone from the board
 	# by the time this handler runs, so get_card_global_center would return zero.
@@ -280,8 +313,7 @@ func on_splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstan
 	# Names + squares captured before the await too — the splash target may leave the board mid-wait.
 	var splash_target_ref: String = _cref(splash_target)
 	var attacker_ref: String = _cref(attacker)
-	await _game_board.get_tree().create_timer(_step_delay()).timeout
-	if not is_instance_valid(_game_board) or not _game_board.is_inside_tree():
+	if not await _await_delay(0.6):
 		return
 	if result.get("dodged", false):
 		_combat_log.add_event("SPLASH DODGE: %s evaded splash from %s!" % [splash_target_ref, attacker_ref], "keywords", "dodge")
@@ -332,8 +364,7 @@ func on_splash_heal_resolved(attacker: TCGCardInstance, primary_target: TCGCardI
 	var to_pos: Vector2 = _game_board.get_card_global_center(splash_target)
 	var splash_ref: String = _cref(splash_target)
 	var attacker_ref: String = _cref(attacker)
-	await _game_board.get_tree().create_timer(_step_delay()).timeout
-	if not is_instance_valid(_game_board) or not _game_board.is_inside_tree():
+	if not await _await_delay(0.6):
 		return
 	if healed <= 0:
 		_refresh_all()
@@ -447,7 +478,7 @@ func on_direct_damage_dealt(attacker: TCGCardInstance, target_is_player: bool, d
 	var state: TCGBoardState = _game_board.board_state
 	var hp_after: int = state.get_hp(target_is_player) if state != null else 0
 	var max_hp: int = state.get_max_hp(target_is_player) if state != null else maxi(hp_after, 1)
-	_pending_face_hits.append({
+	_face_hit_lifecycle.enqueue({
 		"attacker": attacker,
 		"target_is_player": target_is_player,
 		"damage": damage,
@@ -455,37 +486,52 @@ func on_direct_damage_dealt(attacker: TCGCardInstance, target_is_player: bool, d
 		"hp_after": hp_after,
 		"max_hp": max_hp,
 	})
-	if not _draining_face_hits:
-		_draining_face_hits = true
-		_present_face_hit(_pending_face_hits.pop_front())
-		_drain_face_hits.call_deferred()
+	if not _face_hit_admission_open:
+		_face_hit_admission_open = true
+		_close_face_hit_admission.call_deferred()
+	_face_hit_lifecycle.start()
+
+func _close_face_hit_admission() -> void:
+	_face_hit_admission_open = false
+
+func _face_hit_effects_active() -> bool:
+	if _face_hit_admission_open:
+		return true
+	if not is_instance_valid(_attack_arrows_overlay) or _attack_arrows_overlay.is_idle():
+		return false
+	# Instant presentation retires visual tails synchronously so results cannot inherit a waiter.
+	if float(_animation_delay.call()) <= 0.0:
+		_attack_arrows_overlay.clear_all()
+		return false
+	return true
 
 ## Face attacks can resolve synchronously (timeout/remote volleys), while their tracers are meant to
 ## be staggered. Hold the identity square at each captured post-hit value until the next tracer; the
 ## board remains authoritative and is repainted once after the queue is exhausted.
-func _drain_face_hits() -> void:
-	while not _pending_face_hits.is_empty():
-		if not is_instance_valid(_game_board) or not _game_board.is_inside_tree():
-			_pending_face_hits.clear()
-			break
-		var delay: float = float(_animation_delay.call())
-		if delay > 0.0:
-			await _game_board.get_tree().create_timer(delay).timeout
-		if not is_instance_valid(_game_board) or not _game_board.is_inside_tree():
-			_pending_face_hits.clear()
-			break
-		_present_face_hit(_pending_face_hits.pop_front())
-	_draining_face_hits = false
-	if is_instance_valid(_game_board):
+func _on_face_hit_beat(beat: Array[Dictionary]) -> void:
+	if not beat.is_empty():
+		_present_face_hit(beat[0])
+
+func _on_face_hits_finished() -> void:
+	if is_instance_valid(_game_board) and _game_board.is_inside_tree() \
+			and not _game_board.is_queued_for_deletion():
 		_game_board.clear_presented_identity_hp(true)
 		_game_board.clear_presented_identity_hp(false)
 		_refresh_all()
 
-func wait_for_face_hits() -> void:
-	while _draining_face_hits or not _pending_face_hits.is_empty():
-		if not is_instance_valid(_game_board) or not _game_board.is_inside_tree():
-			return
-		await _game_board.get_tree().process_frame
+func wait_for_face_hits() -> bool:
+	var generation := _generation
+	if is_instance_valid(_face_hit_lifecycle):
+		while generation == _generation and is_instance_valid(_face_hit_lifecycle) \
+				and not _face_hit_lifecycle.is_idle():
+			if not is_instance_valid(_game_board) or not _game_board.is_inside_tree() \
+					or _game_board.is_queued_for_deletion():
+				return false
+			await _game_board.get_tree().process_frame
+		return generation == _generation and is_instance_valid(_face_hit_lifecycle) \
+			and is_instance_valid(_game_board) and _game_board.is_inside_tree() \
+			and not _game_board.is_queued_for_deletion()
+	return false
 
 func _present_face_hit(hit: Dictionary) -> void:
 	var attacker: TCGCardInstance = hit.attacker
@@ -556,9 +602,15 @@ func _add_authored_tracer(from_pos: Vector2, to_pos: Vector2, damage: int,
 	var authored_impact: StringName = ability.impact_particle_id if ability != null else &""
 	var sound_id: StringName = ability.sound_effect_id if ability != null else &""
 	var impact_id: StringName = ElementDefaults.impact_for(element, authored_impact)
-	_attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, damage, element, offset, 1.0,
-		_tracer_shape(attacker), _tracer_vfx_scale(attacker), _tracer_attack_type(attacker),
-		Color.TRANSPARENT, tracer_id, impact_id, &"core", sound_id)
+	var request := AttackArrowsOverlay.FlashRequest.new(from_pos, to_pos, damage, element)
+	request.offset = offset
+	request.shape = _tracer_shape(attacker)
+	request.vfx_scale = _tracer_vfx_scale(attacker)
+	request.attack_type = _tracer_attack_type(attacker)
+	request.tracer_particle_id = tracer_id
+	request.impact_particle_id = impact_id
+	request.sound_effect_id = sound_id
+	_attack_arrows_overlay.add_flash_request(request)
 
 func on_creature_state_changed(card: TCGCardInstance, new_state: Constants.CreatureState) -> void:
 	var state_names: Array[String] = ["Sleeping", "Awakening", "Active"]
@@ -586,8 +638,7 @@ func on_parry_resolved(defender: TCGCardInstance, attacker: TCGCardInstance, dam
 ## Fires a reverse parry arrow tracer after a delay, offset perpendicular to the attack arrow
 ## so it runs parallel without overlapping.
 func _fire_delayed_tracer(from_creature: TCGCardInstance, to_creature: TCGCardInstance, damage: int, element: Constants.ElementType, delay: float) -> void:
-	await _game_board.get_tree().create_timer(delay).timeout
-	if not is_instance_valid(_game_board) or not _game_board.is_inside_tree():
+	if not await _await_delay(0.6 if delay > 0.0 else 0.0):
 		return
 	if _attack_arrows_overlay == null:
 		return

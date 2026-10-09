@@ -10,6 +10,21 @@ while stable definitions retain filter and selection identity. This local displa
 snapshot or rules contract; TCG network/replay views continue through `CardViewCodec`. See
 [ADR 0071](../../architecture/decisions/0071-public-card-presentation.md).
 
+Elements hand tiles, hover/click previews, reward choices and editor details bind
+the display model directly. Filtered catalogues and authoring tools can still require
+`CardDefinition` identity adapters, built without a runtime instance. Hidden rebinds
+clear prior artwork and text; the local model does not authorize hidden information.
+See [ADR 0075](../../architecture/decisions/0075-display-only-card-model-migration.md).
+
+Core face-hit volleys and Elements native observation beats share
+[`PresentationLifecycle`](../../../shared/util/presentation_lifecycle.gd) for ordered
+work, live pacing and generation-based cancellation. Each consumer retains its own
+event interpretation and grouping. The shared tracer overlay exposes idle/completion
+instead of its private arrow storage; committed particle tails count as active, while
+planning arrows do not. Named flash requests preserve the legacy positional adapter
+and existing LAN/replay signal fields. See
+[ADR 0076](../../architecture/decisions/0076-shared-presentation-lifecycle.md).
+
 ## Board layout
 
 [`GameBoardController`](../../../icons_tcg/ui/game_board_controller.gd) owns row layout, card slots, support squares, and board coordinates. Creature slots remain square even when empty. `_apply_slot_square_heights()` derives their height from available width, bounded by row height; resize processing waits for layout before reapplying it.

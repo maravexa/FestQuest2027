@@ -95,7 +95,7 @@ func _show_card(definition: CardDefinition) -> void:
 	if definition == null:
 		return
 	_set_preview_mode(false)
-	_preview_panel.update_card(Adapter.make_instance(definition.get_meta("iconic_elements", {})))
+	_preview_panel.update_presentation(Adapter.presentation(definition.get_meta("iconic_elements", {})))
 
 func _refresh_confirm() -> void:
 	if _confirm == null:

@@ -47,9 +47,15 @@ stale-profile rejection. `core_shop_restart` uses two processes sharing one
 disposable profile to verify interrupted-purchase recovery and retry idempotency.
 These checks cover core Shop participants, not arbitrary reward or save-slot writes.
 
-`presentation_model` exercises the display-only card adapter and public catalogue
-controls. Keep the broader Elements collection/editing/privacy checks when changing
-their consumers; this model is not the network snapshot contract.
+`presentation_model` exercises the display-only card adapter, mounted hand/detail
+and preview rebinding, hidden-data clearing, and public catalogue controls. Keep the
+broader Elements collection/editing/privacy checks when changing their consumers;
+this model is not the network snapshot contract.
+
+`presentation_lifecycle` exercises shared queue ordering, native observation grouping,
+live Instant pacing, cancellation and teardown, and overlay completion/request
+compatibility. Keep `presentation`, `mod_presentation_api`, `iconic_elements_ui` and
+`particle_runtime_quality` for integration with match results and real effects.
 
 `actions_rng` also holds a real AI continuation at its action gate or timer, then
 concedes, starts a replacement match, or queues its manager for deletion. Releasing
@@ -61,6 +67,9 @@ is separate from these headless assertions.
 
 `particle_editor` exercises context-local Save to Mod round trips, preset loading,
 live emitter application, the shared tuning surface and core-card preview layering.
+It also checks themed selectors, stable enum IDs, and popup containment at landscape
+and narrow sizes. `PARTICLE_EDITOR_DROPDOWN_CAPTURE_DIR` requests rendered popup
+captures when the runner uses a rendered engine invocation.
 `particle_runtime_quality` exercises tier densities, settings scopes, cached effective
 preset lookup, live effect retirement, fallback feedback and responsive preview
 budgets. Rendered picker captures can be requested with `PARTICLE_QUALITY_CAPTURE_DIR`

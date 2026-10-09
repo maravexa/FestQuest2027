@@ -450,8 +450,9 @@ func run() -> void:
 	var mark_frame: Control = battle._content.get_node("Mark0")
 	mark_frame.mouse_entered.emit()
 	await get_tree().process_frame
+	var mark_presentation: Variant = battle._preview._creature_panel.get_presentation()
 	check(battle._preview.is_preview_visible()
-		and battle._preview._creature_panel._card_name_label.text == "Mark of Fire",
+		and mark_presentation != null and mark_presentation.title == "Mark of Fire",
 		"hovering the Mark square previews its matching Mark card")
 	mark_frame.mouse_exited.emit()
 	engine.players[0].graveyard = [engine.cards.etg_v_1502]

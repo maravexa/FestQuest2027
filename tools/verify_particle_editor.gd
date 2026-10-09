@@ -188,10 +188,14 @@ func run() -> void:
 		and editor._preview_canvas.global_position.is_equal_approx(
 			editor._preview_stage.global_position + editor._preview_stage.size * 0.5),
 		"CENTER targets the bounded left preview pane and the two editor panes share available width")
+	var editor_dropdowns: Array[Node] = editor.find_children("*", "ThemedDropdown", true, false)
 	check(editor._preset_choice.get_index() < editor._edit_name_button.get_index()
-		and editor._preset_choice.get_theme_color("font_color") == Color("f2cc4d")
-		and editor._preset_choice.get_theme_font_size("font_size") == 26,
-		"the right-aligned preset selector uses title-sized yellow text and a yellow treatment")
+		and editor_dropdowns.size() == 6
+		and editor_dropdowns.all(func(dropdown: ThemedDropdown) -> bool:
+			return dropdown.theme_context == &"tcg_menu")
+		and editor._fields.emission_shape.get_item_id(1) == Preset.EmissionShape.CIRCLE
+		and editor._fields.texture_shape.get_item_id(3) == Preset.TextureShape.FROST,
+		"particle value selectors use the searchable themed dropdown and retain stable enum IDs")
 	check(editor.find_child("LoadParticlePreset", true, false) == null
 		and editor.find_child("NewParticlePreset", true, false) != null
 		and editor.find_child("CloseParticleEditor", true, false) != null,
@@ -223,6 +227,7 @@ func run() -> void:
 		"preview pan moves the card and particles together")
 	check(editor.find_child("SaveParticlePreset", true, false).text == "SAVE TO MOD"
 		and editor._preset_choice.item_count >= 2, "mod context shows Save to Mod and browses core plus mod presets")
+	await capture_dropdown_popups(editor)
 	var original_entry: int = editor._loaded_entry_index
 	var other_entry: int = 1 if original_entry == 0 else 0
 	editor._dirty = true
@@ -249,3 +254,56 @@ func run() -> void:
 	await get_tree().process_frame
 	print("PARTICLE EDITOR: %s (%d checks; %d failures)" % ["PASS" if failures == 0 else "FAIL", checks, failures])
 	AudioMgr.request_quit(failures)
+
+func capture_dropdown_popups(editor: Control) -> void:
+	var directory := OS.get_environment("PARTICLE_EDITOR_DROPDOWN_CAPTURE_DIR")
+	if not directory.is_empty():
+		DirAccess.make_dir_recursive_absolute(directory)
+	var original_size := get_window().size
+	var original_content_scale_size := get_window().content_scale_size
+	for dimensions: Vector2i in [Vector2i(1024, 600), Vector2i(600, 900)]:
+		get_window().content_scale_size = dimensions
+		get_window().size = dimensions
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var viewport_bounds := Rect2(Vector2.ZERO, Vector2(dimensions))
+		var chrome_contained := viewport_bounds.encloses(editor._top_bar.get_global_rect()) \
+			and viewport_bounds.encloses(editor._editor_split.get_global_rect()) \
+			and viewport_bounds.encloses(editor._preview_stage.get_global_rect()) \
+			and viewport_bounds.encloses(editor._controls_scroll.get_global_rect())
+		for control_name: String in ["NewParticlePreset", "SaveParticlePreset", "CloseParticleEditor"]:
+			chrome_contained = chrome_contained and viewport_bounds.encloses(
+				editor.find_child(control_name, true, false).get_global_rect())
+		check(chrome_contained and editor._editor_split.vertical
+			and editor._controls_scroll.get_v_scroll_bar().max_value
+				> editor._controls_scroll.get_v_scroll_bar().page
+			and editor._controls_scroll.get_v_scroll_bar().page >= 150.0,
+			"particle editor stacks readable panes and scroll-owns its form at %s" % dimensions)
+		var last_field: Control = editor._fields.blend_mode
+		last_field.grab_focus()
+		editor._controls_scroll.ensure_control_visible(last_field)
+		await get_tree().process_frame
+		check(last_field.has_focus() and editor._controls_scroll.get_global_rect().intersects(
+			last_field.get_global_rect()), "focused particle fields scroll into reach at %s" % dimensions)
+		editor._controls_scroll.scroll_vertical = 0
+		editor._preset_choice.grab_focus()
+		await get_tree().process_frame
+		if not directory.is_empty() and DisplayServer.get_name() != "headless":
+			await RenderingServer.frame_post_draw
+			check(get_viewport().get_texture().get_image().save_png(
+				directory.path_join("particle-editor-%dx%d.png" % [dimensions.x, dimensions.y])) == OK,
+				"capture closed particle editor at %s" % dimensions)
+		editor._preset_choice._show_custom_popup()
+		await get_tree().process_frame
+		var popup_rect: Rect2 = editor._preset_choice._custom_panel.get_global_rect()
+		check(viewport_bounds.encloses(popup_rect),
+			"particle dropdown popup stays inside %s" % dimensions)
+		if not directory.is_empty() and DisplayServer.get_name() != "headless":
+			await RenderingServer.frame_post_draw
+			check(get_viewport().get_texture().get_image().save_png(
+				directory.path_join("particle-dropdown-%dx%d.png" % [dimensions.x, dimensions.y])) == OK,
+				"capture particle dropdown at %s" % dimensions)
+		editor._preset_choice._hide_custom_popup(false)
+	get_window().content_scale_size = original_content_scale_size
+	get_window().size = original_size
+	await get_tree().process_frame

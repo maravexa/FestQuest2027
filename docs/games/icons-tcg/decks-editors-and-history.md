@@ -23,6 +23,11 @@ These values come from [`TCGConstants.DECK_RULES`](../../../autoloads/constants/
 - **Card Editor:** [`CardEditorController`](../../../icons_tcg/scripts/card_editor_controller.gd) edits authored fields and custom-card JSON. Each ability can independently choose a shared particle preset for its travel tracer, another for its target impact, and a registered hit sound; empty values retain the owning game's automatic presentation, while **None** explicitly suppresses that layer. Iconic Elements places its tuning form in the wide center panel and its card preview on the right, with live particle-profile squares opening an animated grid; automatic tracers use the card's matching quanta beam. Save-to-core is gated by build/editor capability; player custom cards/mods use their own persistence path. Public formats belong to the [mod schema](../../modding/mod_json_schema.md). See [ADR 0068](../../architecture/decisions/0068-authored-ability-presentation.md) and [ADR 0069](../../architecture/decisions/0069-live-particle-profiles-and-quanta-beams.md).
 - **Particle Editor:** the shared Dev Settings tool previews reusable particle presets alone or over a production field-card rendering. Its centered preview canvas can be dragged to pan the card/backdrop and emitter together; preview and tuning each own half of the split editor. Preset selection loads immediately, inline Edit changes the display name, and dirty work is guarded before another preset, New or Close replaces it. Authors can choose rectangle, circle, point or ring emission; nine procedural textures; straight, curved, imploding or orbital motion; lifetime scale profiles; and dedicated tunable electricity composites for scatter, spell-ball and coherent bolt effects. The shipped catalogue covers every Icons TCG and Iconic Elements element plus common explosions, smoke, impacts, auras, teleports, buffs, debuffs and weather. A context-specific quick palette uses Icons TCG faction colors or Iconic Elements quanta orbs, with a core-authorable default-color mapping and a separate full-width Rainbow action. Icons TCG saves project resources to core when the build permits; Iconic Elements supplies its field tile and saves future context-local mod overrides. The preset browser loads both and a matching mod ID shadows its shipped default. See [ADR 0058](../../architecture/decisions/0058-shared-particle-presets-and-editor.md), [ADR 0060](../../architecture/decisions/0060-particle-editor-authoring-workflow.md), [ADR 0061](../../architecture/decisions/0061-contextual-particle-color-mappings.md), [ADR 0064](../../architecture/decisions/0064-particle-shape-and-motion-templates.md), [ADR 0065](../../architecture/decisions/0065-composite-lightning-particle-presets.md), [ADR 0066](../../architecture/decisions/0066-performant-electricity-composites.md), and [ADR 0067](../../architecture/decisions/0067-comprehensive-element-particle-catalogue.md).
 
+The Particle Editor's equal-width split applies to wide windows. Below 1100 logical
+pixels it stacks the preview above a scroll-owned form; below 700 it also stacks
+the header. Preview height adapts to available height so the tuning form remains
+usable at 1024×600. Preview controls wrap, and New/Save/Close stay visible.
+
 The profile-bar developer screen pages left from **DEV CONSOLE** to **EDITORS**. That page lists the
 top-level editors available to the current mini-game and enabled mod context, while retaining every
 existing title-menu, pause-menu, and editor-to-editor shortcut. Resource-stripped tools are omitted;
@@ -52,8 +57,11 @@ and [ADR 0034](../../architecture/decisions/0034-iconic-elements-onboarding-and-
 Detached catalogues may supply a `CardPresentationModel` provider. The Elements Bazaar uses its
 already-redacted native dictionary for the detail panel and scaled catalogue tile without creating
 a gameplay card instance. Browser filtering and selection retain stable definition identities;
-match, hand and editor surfaces remain on the compatibility bridge during incremental migration.
-See [ADR 0071](../../architecture/decisions/0071-public-card-presentation.md).
+hand, floating-preview, reward and editor display surfaces also bind this model directly. Legacy
+shared APIs that require a `CardDefinition`, plus non-display collection conversion, remain on the
+compatibility bridge during incremental migration.
+See [ADR 0071](../../architecture/decisions/0071-public-card-presentation.md) and
+[ADR 0075](../../architecture/decisions/0075-display-only-card-model-migration.md).
 
 The Elements Shop opens grouped to one tile per card identity. Deck inventory and the current deck
 stay ungrouped so every owned or included copy is visible. Both views can filter to upgraded cards.

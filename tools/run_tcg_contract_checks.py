@@ -26,6 +26,7 @@ BUNDLED_MOD_CHECKS.add("iconic_elements_oracle")
 BUNDLED_MOD_CHECKS.add("presentation_model")
 # A zero exit alone cannot distinguish a complete GDScript check from an aborted section.
 CHECKS = {
+    "presentation_lifecycle": (["tools/verify_presentation_lifecycle.tscn"], r"^PRESENTATION LIFECYCLE CHECKS PASSED$"),
     "particle_runtime_quality": (["tools/verify_particle_runtime_quality.tscn"], r"^PARTICLE RUNTIME QUALITY: PASS \(0 failures\)$"),
     "presentation_model": (["mods/iconic_elements/tests/verify_presentation_model.tscn"], r"^Presentation model checks: 0 failure\(s\)$"),
     "core_shop_restart": ([["tools/verify_core_shop_restart.tscn", "--", "--shop-transaction-phase=prepare"], ["tools/verify_core_shop_restart.tscn", "--", "--shop-transaction-phase=recover"]], r"^CORE SHOP RESTART: PASS$"),
