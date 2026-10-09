@@ -8,6 +8,13 @@ Player Profile → Settings → About.
 
 ## Unreleased
 
+## 0.6.11-Alpha — mini-game refactor and LAN safeguards
+
+- Consolidate shared mini-game UI, responsive catalogues, card presentation, and particle quality controls.
+- Extend authoritative TCG guest actions, include Icons in Raise Dead, and require compatible LAN capabilities.
+- Harden profile-bound saves and replay retries; optimize Elements detail refreshes and TD hover work.
+- Fix Elements LAN portraits and expand automated UI, persistence, and multiplayer regression coverage.
+
 ## 0.6.10-Alpha — Iconic Elements presentation polish
 
 - Refine the retained match layout, card previews, status badges, combat feedback,
