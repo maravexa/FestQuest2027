@@ -4,11 +4,15 @@ const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 const Collection = preload("res://mods/iconic_elements/scripts/collection_service.gd")
 const Rewards = preload("res://mods/iconic_elements/scripts/reward_flow.gd")
 const Match = preload("res://mods/iconic_elements/scripts/match.gd")
+const ProfileGuard = preload("res://mods/iconic_elements/tests/test_profile_guard.gd")
 const CARD := "etg_v_1603"
 var failures := 0
 var checks := 0
 
 func _ready() -> void:
+	if not ProfileGuard.require_isolated("Elements transactions"):
+		AudioMgr.request_quit(2)
+		return
 	run.call_deferred()
 
 func check(value: bool, message: String) -> void:

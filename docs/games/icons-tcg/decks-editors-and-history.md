@@ -20,7 +20,13 @@ These values come from [`TCGConstants.DECK_RULES`](../../../autoloads/constants/
 - **Deck Builder / DeckXL:** edit the player's lists using the owned collection; persist through `DeckMgr`. Standard and XL lists and active selections are separate.
 - **Shop:** buy/sell through collection and currency services, respecting season and tier visibility. Viewing a resource in an authoring tool does not unlock it.
 - **Deck Editor:** developer tooling over shipped `.tres` lists and the full authored catalogue. Generated S25 lists have a separate protected workflow; follow the editor's rejection message and simulator tooling instead of overwriting generated output.
-- **Card Editor:** [`CardEditorController`](../../../icons_tcg/scripts/card_editor_controller.gd) edits authored fields and custom-card JSON. Save-to-core is gated by build/editor capability; player custom cards/mods use their own persistence path. Public formats belong to the [mod schema](../../modding/mod_json_schema.md).
+- **Card Editor:** [`CardEditorController`](../../../icons_tcg/scripts/card_editor_controller.gd) edits authored fields and custom-card JSON. Each ability can independently choose a shared particle preset for its travel tracer, another for its target impact, and a registered hit sound; empty values retain the owning game's automatic presentation, while **None** explicitly suppresses that layer. Iconic Elements places its tuning form in the wide center panel and its card preview on the right, with live particle-profile squares opening an animated grid; automatic tracers use the card's matching quanta beam. Save-to-core is gated by build/editor capability; player custom cards/mods use their own persistence path. Public formats belong to the [mod schema](../../modding/mod_json_schema.md). See [ADR 0068](../../architecture/decisions/0068-authored-ability-presentation.md) and [ADR 0069](../../architecture/decisions/0069-live-particle-profiles-and-quanta-beams.md).
+- **Particle Editor:** the shared Dev Settings tool previews reusable particle presets alone or over a production field-card rendering. Its centered preview canvas can be dragged to pan the card/backdrop and emitter together; preview and tuning each own half of the split editor. Preset selection loads immediately, inline Edit changes the display name, and dirty work is guarded before another preset, New or Close replaces it. Authors can choose rectangle, circle, point or ring emission; nine procedural textures; straight, curved, imploding or orbital motion; lifetime scale profiles; and dedicated tunable electricity composites for scatter, spell-ball and coherent bolt effects. The shipped catalogue covers every Icons TCG and Iconic Elements element plus common explosions, smoke, impacts, auras, teleports, buffs, debuffs and weather. A context-specific quick palette uses Icons TCG faction colors or Iconic Elements quanta orbs, with a core-authorable default-color mapping and a separate full-width Rainbow action. Icons TCG saves project resources to core when the build permits; Iconic Elements supplies its field tile and saves future context-local mod overrides. The preset browser loads both and a matching mod ID shadows its shipped default. See [ADR 0058](../../architecture/decisions/0058-shared-particle-presets-and-editor.md), [ADR 0060](../../architecture/decisions/0060-particle-editor-authoring-workflow.md), [ADR 0061](../../architecture/decisions/0061-contextual-particle-color-mappings.md), [ADR 0064](../../architecture/decisions/0064-particle-shape-and-motion-templates.md), [ADR 0065](../../architecture/decisions/0065-composite-lightning-particle-presets.md), [ADR 0066](../../architecture/decisions/0066-performant-electricity-composites.md), and [ADR 0067](../../architecture/decisions/0067-comprehensive-element-particle-catalogue.md).
+
+The profile-bar developer screen pages left from **DEV CONSOLE** to **EDITORS**. That page lists the
+top-level editors available to the current mini-game and enabled mod context, while retaining every
+existing title-menu, pause-menu, and editor-to-editor shortcut. Resource-stripped tools are omitted;
+live-match object inspectors remain in their owning match workflow. See [ADR 0063](../../architecture/decisions/0063-contextual-editor-catalog.md).
 
 Mini-games can supply an optional named roster library through `ProfileBar.configure_roster`. [`roster_deck_workflow.gd`](../../../icons_tcg/scripts/editor/roster_deck_workflow.gd) then uses the same saved-deck picker and portrait header with that game's limits and persistence. IconsTD uses this for four Icons plus four Specials; its decks and portrait preferences stay separate from TCG Standard/XL decks, including same-named records. Existing flat-roster callers retain their callback-based save flow. See [ADR 0017](../../architecture/decisions/0017-named-mini-game-decks.md).
 
@@ -42,6 +48,15 @@ profile. Confirmation grants its cards once; existing mod collections remain
 intact. Core Standard/XL saves stay separate. See
 [the mod workflow](../../../mods/iconic_elements/README.md#deck-shop-and-developer-tools)
 and [ADR 0034](../../architecture/decisions/0034-iconic-elements-onboarding-and-readable-previews.md).
+
+The Elements Shop opens grouped to one tile per card identity. Deck inventory and the current deck
+stay ungrouped so every owned or included copy is visible. Both views can filter to upgraded cards.
+Touch users create, choose and rename saved decks through explicit Controls-page actions; naming uses
+the shared text prompt and selecting a saved deck loads that record for editing.
+Its card gear opens a full menu on the shared Shop shell rather than a popup. That menu links to the
+profile-local Faction Editor for per-element orb and Mark colors, gradient direction, uploaded sigils,
+selectable gradient stops (Primary and Alt by default), sigil tint/scale, and global plus per-element
+fallback toggles.
 
 ## Profile and save scope
 

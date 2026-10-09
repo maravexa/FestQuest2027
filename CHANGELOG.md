@@ -8,6 +8,13 @@ Player Profile → Settings → About.
 
 ## Unreleased
 
+## 0.6.10-Alpha — Iconic Elements presentation polish
+
+- Refine the retained match layout, card previews, status badges, combat feedback,
+  graveyard access, quanta presentation, and damage/ability audio.
+- Tie the Iconic Elements manifest, LAN ruleset, and compiled native rules
+  revision to the application build version, with stale-export guards.
+
 ## 0.6.9-Alpha — nymph artwork
 
 - Add bundled Original artwork for the remaining nymph card families, including

@@ -15,6 +15,11 @@ extends Control
 signal closed
 
 var _panel: AudioSettingsPanel
+var _radio: JukeboxPanel
+var _mixer_page: Control
+var _radio_page: Control
+var _mixer_button: Button
+var _radio_button: Button
 
 
 func _init() -> void:
@@ -78,16 +83,44 @@ func _build() -> void:
 	title.add_theme_color_override("font_color", MenuStyle.POPUP_BORDER_GOLD)
 	outer.add_child(title)
 
+	var tabs := HBoxContainer.new()
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	tabs.add_theme_constant_override("separation", 12)
+	outer.add_child(tabs)
+	_mixer_button = Button.new()
+	_mixer_button.text = "MIXER"
+	MenuStyle.style_menu_button(_mixer_button, 16, 180, 42)
+	_mixer_button.pressed.connect(_show_page.bind(false))
+	tabs.add_child(_mixer_button)
+	_radio_button = Button.new()
+	_radio_button.text = "RADIO"
+	MenuStyle.style_menu_button(_radio_button, 16, 180, 42)
+	_radio_button.pressed.connect(_show_page.bind(true))
+	tabs.add_child(_radio_button)
+
 	# Equal-height mixer rows consume the full body, including their slider tracks.
 	var body := VBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	outer.add_child(body)
 
+	_mixer_page = VBoxContainer.new()
+	_mixer_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mixer_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(_mixer_page)
 	_panel = AudioSettingsPanel.new()
 	_panel.ui_scale = POPUP_UI_SCALE
 	_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_child(_panel)
+	_mixer_page.add_child(_panel)
+
+	_radio_page = MarginContainer.new()
+	_radio_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_radio_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(_radio_page)
+	_radio = JukeboxPanel.new()
+	_radio.radio_mode = true
+	_radio_page.add_child(_radio)
+	_show_page(false)
 
 	var footer := HBoxContainer.new()
 	footer.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -106,6 +139,14 @@ func _build() -> void:
 	MenuStyle.style_back_button(close_btn)
 	close_btn.pressed.connect(_close)
 	footer.add_child(close_btn)
+
+func _show_page(radio: bool) -> void:
+	if _mixer_page == null or _radio_page == null:
+		return
+	_mixer_page.visible = not radio
+	_radio_page.visible = radio
+	_mixer_button.disabled = not radio
+	_radio_button.disabled = radio
 
 
 func _close() -> void:

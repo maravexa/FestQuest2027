@@ -1,0 +1,33 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "core_element_fire_burst"
+display_name = "Core Element · Fire · Burst"
+amount = 58
+lifetime = 0.82
+explosiveness = 0.94
+emission_width = 0.08
+emission_height = 0.08
+emission_shape = 2
+spread = 180.0
+gravity = Vector2(0, -45)
+velocity_min = 55.0
+velocity_max = 175.0
+linear_accel_min = -70.0
+linear_accel_max = -20.0
+scale_min = 0.42
+scale_max = 1.15
+scale_curve = 3
+brightness = 1.25
+opacity = 0.9
+fade_in = 0.01
+fade_out = 0.7
+base_color = Color(1, 0.3, 0, 1)
+palette_colors = PackedColorArray(1, 0.08, 0, 1, 1, 0.3, 0, 1, 1, 0.82, 0.15, 1)
+texture_size = 38
+glow_power = 1.35
+texture_shape = 1
+

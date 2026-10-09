@@ -1,5 +1,14 @@
 --- a/src/rs/src/text.rs
 +++ b/src/rs/src/text.rs
+@@ -1165,7 +1165,7 @@
+ 			Skill::v_dshield => Cow::from("Become immaterial until next turn"),
+ 			Skill::v_endow => Cow::from("Replicate attributes of target weapon"),
+ 			Skill::v_firebolt(..) => Cow::from("Deals 3 damage to target. Deal 3 more per 10:6 remaining"),
+-			Skill::v_firewall => Cow::from("Damage attackers"),
++			Skill::v_firewall => Cow::from("Deal 1 damage to each attacking creature"),
+ 			Skill::v_flyingweapon => Cow::from("Own weapon becomes a flying creature"),
+ 			Skill::v_freedom => Cow::from(
+ 				"Your airborne creatures have a 25% chance to deal 50% more damage, bypass shields & evade targeting if 1:9",
 @@ -1180,10 +1180,10 @@
  			Skill::v_icebolt(..) => Cow::from(
  				"Deal 2 damage to target, plus an additional 2 per 10:7 remaining. 25% plus 5% per point of damage chance to freeze target",
@@ -31,3 +40,12 @@
  				Flag::voodoo =>
  					ret.push_str("Whenever this creature takes non-lethal damage or is affected by any status, that status or damage is also applied to opponent.\n"),
  				Flag::additive => ret.push_str("additive, "),
+@@ -1358,7 +1358,7 @@
+ 						if game.get_kind(id) == Kind::Spell
+ 							&& game.get_card(game.get(id, Stat::card)).kind == Kind::Spell =>
+ 					{
+-						RenderCast::No
++						RenderCast::NoCost
+ 					}
+ 					_ => RenderCast::Yes,
+ 				}

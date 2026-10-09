@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import json
 
 HERE = Path(__file__).resolve().parent
 
@@ -25,8 +26,11 @@ def main() -> int:
     shutil.copy2(HERE / "tests/native_smoke.gd", temporary / "smoke.gd")
     scripts = temporary / "mods/iconic_elements/scripts"
     scripts.mkdir(parents=True)
-    shutil.copy2(HERE.parent / "scripts/backend.gd", scripts / "backend.gd")
-    incompatible = (scripts / "backend.gd").read_text().replace('const RULES_REVISION := "0.6.1"', 'const RULES_REVISION := "fixture-incompatible"')
+    rules_revision = json.loads((HERE / "bin/build-info.json").read_text())["rules_revision"]
+    version_literal = json.dumps(rules_revision)
+    backend = (HERE.parent / "scripts/backend.gd").read_text().replace("Constants.BUILD_VERSION", version_literal)
+    (scripts / "backend.gd").write_text(backend)
+    incompatible = backend.replace(f"const RULES_REVISION := {version_literal}", 'const RULES_REVISION := "fixture-incompatible"')
     (scripts / "backend_incompatible.gd").write_text(incompatible)
     env = os.environ.copy()
     for key, directory in [("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache")]:

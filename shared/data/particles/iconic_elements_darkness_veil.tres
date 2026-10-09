@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "iconic_elements_darkness_veil"
+display_name = "Iconic Elements · Darkness · Veil"
+amount = 88
+lifetime = 2.0
+explosiveness = 0.2
+emission_width = 0.82
+emission_height = 0.64
+spread = 180.0
+gravity = Vector2(0, -12)
+velocity_min = 4.0
+velocity_max = 18.0
+radial_accel_min = -8.0
+radial_accel_max = 14.0
+tangential_accel_min = -16.0
+tangential_accel_max = 16.0
+damping_min = 5.0
+damping_max = 12.0
+scale_min = 0.72
+scale_max = 1.7
+scale_curve = 1
+brightness = 0.76
+opacity = 0.68
+fade_in = 0.16
+fade_out = 0.72
+blend_mode = 0
+base_color = Color(0.18, 0.18, 0.2, 1)
+palette_colors = PackedColorArray(0, 0, 0, 1, 0.12, 0.12, 0.14, 1, 0.455, 0.455, 0.455, 1)
+texture_size = 64
+glow_power = 1.05
+texture_shape = 4

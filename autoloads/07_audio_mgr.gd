@@ -27,6 +27,8 @@
 ## music/SFX by calling in. See docs/systems/audio.md.
 extends Node
 
+const ProfileJSON = preload("res://shared/util/profile_json.gd")
+
 ## Emitted after any channel's volume or mute flag changes (including a reset), so an open audio
 ## settings panel can repaint. `channel` is one of CHANNELS.
 signal mix_changed(channel: StringName)
@@ -34,7 +36,12 @@ signal mix_changed(channel: StringName)
 ## Emitted when the music track changes, with the new track id (&"" when music stopped).
 signal music_changed(track_id: StringName)
 
+## Emitted once when a profile first gains a registered track. The shared unlock presenter uses
+## this instead of treating music as an achievement.
+signal music_unlocked(track_id: StringName, title: String)
+
 const SETTINGS_PATH: String = "user://settings/audio.json"
+const MUSIC_UNLOCKS_FILE: String = "music_unlocks.json"
 
 ## The three mixer channels, in display order. Each maps to one bus in the layout resource;
 ## `master` is the parent of the other two, so muting it silences everything.
@@ -104,6 +111,7 @@ const SOUNDS: Dictionary = {
 	&"attack_poison":   {"path": "res://assets/audio/sfx/element/poison.ogg",   "db": -3.0},
 	&"attack_magic":    {"path": "res://assets/audio/sfx/element/magic.ogg",    "db": -3.0},
 	&"attack_physical": {"path": "res://assets/audio/sfx/element/physical.ogg", "db": -1.0},  # re-derived
+	&"attack_miss":     {"path": "res://assets/audio/sfx/ui/back.ogg", "db": -3.0},
 	&"attack_heal":     {"path": "res://assets/audio/sfx/element/heal.ogg",     "db": -4.0},
 	&"attack_sanguine": {"path": "res://assets/audio/sfx/element/sanguine.ogg", "db": -4.0},
 	&"attack_hex":      {"path": "res://assets/audio/sfx/element/hex.ogg",      "db": -3.0},
@@ -136,10 +144,20 @@ const ELEMENT_SFX: Dictionary = {
 ## The music tracks, id → path. Both are seam-free loop masters; looping is switched on at load
 ## time in _load_stream() rather than in the .import files, so a project reimport cannot silently
 ## turn a loop into a one-shot.
-const MUSIC: Dictionary = {
+var MUSIC: Dictionary = {
 	&"menu":   "res://assets/audio/music/menu_theme.ogg",
 	&"battle": "res://assets/audio/music/battle_theme.ogg",
 }
+
+## Optional display metadata for dynamically registered music. Core ids fall back to capitalized
+## ids and are always available; mod tracks opt into profile-scoped discovery.
+var _music_metadata: Dictionary = {
+	# Integrated loudness trims target roughly -19.5 LUFS without pushing any
+	# source above -1.5 dBTP. Player Music volume remains a separate bus setting.
+	&"menu": {"title": "Menu", "group": "FestQuest", "locked": false, "gain_db": -6.3},
+	&"battle": {"title": "Battle", "group": "FestQuest", "locked": false, "gain_db": -9.4},
+}
+var _unlocked_music: Dictionary = {}
 
 ## Buttons whose lowercase text starts with one of these get the softer "back" click instead of the
 ## default one, so leaving a screen doesn't sound identical to committing to something.
@@ -206,11 +224,15 @@ func _ready() -> void:
 	_seed_defaults()
 	_load_settings()
 	_build_players()
+	_load_music_unlocks()
 	_apply_all_channels()
 	# One hook for every button in the game, present and future.
 	get_tree().node_added.connect(_on_node_added)
 	_hook_existing_buttons(get_tree().root)
 	get_tree().auto_accept_quit = false
+	ProfileMgr.profile_switched.connect(func(_id: String, _name: String) -> void: _load_music_unlocks())
+	ProfileMgr.profile_created.connect(func(_name: String) -> void: _load_music_unlocks())
+	ProfileMgr.profile_deleted.connect(_load_music_unlocks)
 
 
 ## Called by application Quit actions and native window close. Deferring lets other close
@@ -395,7 +417,7 @@ func play_music(track_id: StringName, fade_in: float = 0.5) -> void:
 	play_stream(incoming)
 	_current_track = track_id
 
-	_start_fade(incoming, fade_in)
+	_start_fade(incoming, fade_in, music_gain_db(track_id))
 	music_changed.emit(track_id)
 
 
@@ -413,9 +435,75 @@ func current_music() -> StringName:
 	return _current_track
 
 
+## Adds a music track to the live registry. Namespaced ids let a mod register safely after startup;
+## re-registering the same id refreshes its presentation metadata without restarting playback.
+func register_music(track_id: StringName, path: String, title: String, group: String = "Music",
+		locked: bool = true, gain_db: float = 0.0) -> void:
+	if track_id == &"" or path.is_empty():
+		push_warning("AudioMgr: cannot register music without an id and path")
+		return
+	MUSIC[track_id] = path
+	_music_metadata[track_id] = {"title": title, "group": group, "locked": locked,
+		"gain_db": clampf(gain_db, MUSIC_SILENT_DB, 24.0)}
+	_stream_cache.erase(StringName("music/" + str(track_id)))
+
+
+## Records the first encounter for the active profile. Saving precedes the notification so closing
+## during its animation cannot make the same discovery replay next launch.
+func unlock_music(track_id: StringName) -> bool:
+	if not MUSIC.has(track_id) or is_music_unlocked(track_id):
+		return false
+	_unlocked_music[track_id] = true
+	if ProfileMgr.has_profile():
+		var path := str(ProfileMgr.get_profile_path(MUSIC_UNLOCKS_FILE))
+		var result := ProfileJSON.write(path, {"version": 1, "unlocked": _unlocked_music.keys()})
+		if result != OK:
+			_unlocked_music.erase(track_id)
+			push_warning("AudioMgr: could not save music unlock '%s': %s" % [track_id, error_string(result)])
+			return false
+	music_unlocked.emit(track_id, music_title(track_id))
+	return true
+
+
+func is_music_unlocked(track_id: StringName) -> bool:
+	if not MUSIC.has(track_id):
+		return false
+	var metadata: Dictionary = _music_metadata.get(track_id, {})
+	return not bool(metadata.get("locked", false)) or _unlocked_music.has(track_id)
+
+
+func music_title(track_id: StringName) -> String:
+	return str((_music_metadata.get(track_id, {}) as Dictionary).get("title", String(track_id).capitalize()))
+
+
+func music_group(track_id: StringName) -> String:
+	return str((_music_metadata.get(track_id, {}) as Dictionary).get("group", "Music"))
+
+
+## Per-master loudness correction applied before the player's Music bus volume.
+func music_gain_db(track_id: StringName) -> float:
+	return float((_music_metadata.get(track_id, {}) as Dictionary).get("gain_db", 0.0))
+
+
+func _load_music_unlocks() -> void:
+	_unlocked_music.clear()
+	if not ProfileMgr.has_profile():
+		return
+	var loaded := ProfileJSON.read(str(ProfileMgr.get_profile_path(MUSIC_UNLOCKS_FILE)), {"version": 1, "unlocked": []})
+	if loaded.error != OK:
+		push_warning("AudioMgr: could not read music unlocks; preserving the profile file")
+		return
+	var values: Variant = loaded.data.get("unlocked", [])
+	if not values is Array:
+		return
+	for value: Variant in values:
+		if value is String:
+			_unlocked_music[StringName(value)] = true
+
+
 ## Replacing a fade cancels its callbacks. Fade every non-incoming music voice, including the
 ## previous outgoing voice, so stopping during a crossfade cannot leave a background track alive.
-func _start_fade(incoming: AudioStreamPlayer, duration: float) -> void:
+func _start_fade(incoming: AudioStreamPlayer, duration: float, target_db: float = 0.0) -> void:
 	if _fade_tween != null and _fade_tween.is_valid():
 		_fade_tween.kill()
 	_fade_tween = null
@@ -428,12 +516,12 @@ func _start_fade(incoming: AudioStreamPlayer, duration: float) -> void:
 		for player: AudioStreamPlayer in outgoing:
 			_release_music_voice(player)
 		if incoming != null:
-			incoming.volume_db = 0.0
+			incoming.volume_db = target_db
 		return
 
 	_fade_tween = create_tween().set_parallel(true)
 	if incoming != null:
-		_fade_tween.tween_property(incoming, "volume_db", 0.0, duration).from(MUSIC_SILENT_DB)
+		_fade_tween.tween_property(incoming, "volume_db", target_db, duration).from(MUSIC_SILENT_DB)
 	for player: AudioStreamPlayer in outgoing:
 		if player.playing:
 			_fade_tween.tween_property(player, "volume_db", MUSIC_SILENT_DB, duration)
@@ -479,6 +567,8 @@ func _load_music_stream(track_id: StringName) -> AudioStream:
 	var stream: AudioStream = _load_audio(str(MUSIC[track_id]))
 	if stream is AudioStreamOggVorbis:
 		(stream as AudioStreamOggVorbis).loop = true
+	elif stream is AudioStreamMP3:
+		(stream as AudioStreamMP3).loop = true
 	elif stream is AudioStreamWAV:
 		(stream as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
 	_stream_cache[cache_key] = stream
@@ -514,10 +604,12 @@ func sound_ids() -> Array[StringName]:
 
 
 ## Every registered music track id, in registry order.
-func music_ids() -> Array[StringName]:
+func music_ids(unlocked_only: bool = false) -> Array[StringName]:
 	var ids: Array[StringName] = []
 	for id: Variant in MUSIC:
-		ids.append(id as StringName)
+		var track_id := id as StringName
+		if not unlocked_only or is_music_unlocked(track_id):
+			ids.append(track_id)
 	return ids
 
 

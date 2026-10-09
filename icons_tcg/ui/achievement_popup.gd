@@ -10,6 +10,7 @@
 ##                        the picture (every freshly owned card unlocks it as a selectable picture).
 ##   • Shop cards      — StatsMgr.shop_cards_unlocked → a title/description row announcing the count
 ##                        of cards a newly-unlocked Campaign bounty rarity opened for purchase.
+##   • Music            — AudioMgr.music_unlocked → a discovery row with a music-note icon.
 ##
 ## On an unlock it slides a single row up from the bottom bar, holds it for a few seconds, then
 ## fades it away. The row spans the centre 50% of the screen — narrower than the full-width rows on
@@ -47,6 +48,7 @@ func _ready() -> void:
 	get_node("/root/ProfileMgr").banner_unlocked.connect(_on_banner_unlocked)
 	get_node("/root/CardCollectionMgr").card_first_acquired.connect(_on_card_first_acquired)
 	get_node("/root/StatsMgr").shop_cards_unlocked.connect(_on_shop_cards_unlocked)
+	get_node("/root/AudioMgr").music_unlocked.connect(_on_music_unlocked)
 
 func _on_achievement_unlocked(id: StringName, title: String, description: String) -> void:
 	# Showcase the achievement's bespoke photo when it has one (null falls back to the sword icon).
@@ -64,6 +66,9 @@ func _on_shop_cards_unlocked(count: int) -> void:
 		"title": "%d New Cards Unlocked in Shop" % count,
 		"description": "Now available to purchase in the Shop",
 	})
+
+func _on_music_unlocked(_id: StringName, title: String) -> void:
+	_enqueue({"kind": "music", "title": title, "texture": _music_note_texture()})
 
 ## A freshly owned card unlocks it as a profile picture. Show the card's name and its authored
 ## focus-point square crop (the same framing the profile picker / battle portrait use — not the
@@ -105,6 +110,9 @@ func _build_row(entry: Dictionary) -> Button:
 			# the picture is the card's focus-point square crop (set in _on_card_first_acquired).
 			return AchievementButton.build("New Profile Picture Unlocked", str(entry["title"]), true, \
 				AchievementButton.ROW_HEIGHT, entry["texture"] as Texture2D)
+		"music":
+			return AchievementButton.build("New Music Unlocked", str(entry["title"]), true, \
+				AchievementButton.ROW_HEIGHT, entry["texture"] as Texture2D)
 		_:
 			# Achievement rows carry the achievement's photo when one exists (else null → sword);
 			# shop rows have no "texture" key, so they keep the placeholder icon.
@@ -120,6 +128,21 @@ func _banner_swatch(color: Color) -> Texture2D:
 	img.fill_rect(
 		Rect2i(SWATCH_BORDER, SWATCH_BORDER, SWATCH_SIZE - SWATCH_BORDER * 2, SWATCH_SIZE - SWATCH_BORDER * 2),
 		color.darkened(0.45))
+	return ImageTexture.create_from_image(img)
+
+func _music_note_texture() -> Texture2D:
+	var img := Image.create(SWATCH_SIZE, SWATCH_SIZE, false, Image.FORMAT_RGBA8)
+	img.fill(Color.TRANSPARENT)
+	var gold := AchievementButton.HIGHLIGHT_GOLD
+	# An eighth note, rasterized here so the notification does not depend on font glyph coverage.
+	img.fill_rect(Rect2i(42, 12, 8, 40), gold)
+	img.fill_rect(Rect2i(20, 20, 28, 7), gold)
+	img.fill_rect(Rect2i(20, 20, 7, 34), gold)
+	for center: Vector2i in [Vector2i(19, 55), Vector2i(43, 53)]:
+		for y: int in range(-9, 10):
+			for x: int in range(-12, 13):
+				if float(x * x) / 144.0 + float(y * y) / 81.0 <= 1.0:
+					img.set_pixelv(center + Vector2i(x, y), gold)
 	return ImageTexture.create_from_image(img)
 
 ## Builds, animates, and tears down one notification row: slide up from the bottom while

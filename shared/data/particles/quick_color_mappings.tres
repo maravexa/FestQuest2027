@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="ParticleColorMappings" format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_color_mappings.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+colors = {
+"iconic_elements:1": Color(1, 0, 0.8720379, 1),
+"iconic_elements:10": Color(1, 0.76859504, 0, 1),
+"iconic_elements:11": Color(0, 0, 0, 1),
+"iconic_elements:12": Color(0.0029170287, 0.99313325, 0.8987614, 1),
+"iconic_elements:2": Color(0.4426325, 0.0074827005, 0.86224127, 1),
+"iconic_elements:3": Color(1, 0.45, 0, 1),
+"iconic_elements:4": Color(0.678023, 0.36906776, 0.15977551, 1),
+"iconic_elements:5": Color(0.17808056, 0.82821035, 0.011544839, 1),
+"iconic_elements:6": Color(1, 0.046672583, 0, 1),
+"iconic_elements:7": Color(0, 0.20197006, 0.81349087, 1)
+}
+blend_modes = {
+"iconic_elements:11": 0,
+"iconic_elements:6": 1
+}

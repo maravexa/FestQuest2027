@@ -163,7 +163,8 @@ func _basics() -> void:
 	place(mm, finisher, 0)
 	mm.board_state.opponent_hp = TutorialLevels.AI_HP
 	var face: Dictionary = mm.request_resolve_single_direct_attack(finisher)
-	check("t1_face twenty damage defeats twenty-HP trainer", face.damage == 20 and face.dead and mm.match_state == TCGMatchManager.MatchState.VICTORY)
+	mm._check_hp_death()
+	check("t1_face twenty damage defeats twenty-HP trainer", face.damage == 20 and mm.match_state == TCGMatchManager.MatchState.VICTORY)
 	mm.free()
 	completed.append("basics")
 

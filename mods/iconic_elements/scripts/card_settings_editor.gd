@@ -1,12 +1,19 @@
-extends EditorShell
+extends PanelContainer
 ## Edits detached mod values; the native match receives them on its next start.
 signal closed
 signal saved
+signal faction_editor_requested
+signal particle_editor_requested
 const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
 const Customization = preload("res://mods/iconic_elements/scripts/card_customization.gd")
 const Detail = preload("res://mods/iconic_elements/scripts/detail_panel.gd")
 const ModPopup = preload("res://mods/iconic_elements/scripts/popup.gd")
 const ArtPicker = preload("res://mods/iconic_elements/scripts/art_picker.gd")
+const Shell = preload("res://icons_tcg/ui/deck_shop_shell.gd")
+const ParticleLibrary = preload("res://shared/util/particle_preset_library.gd")
+const ParticleDefaults = preload("res://mods/iconic_elements/scripts/particle_defaults.gd")
+const ParticleProfile = preload("res://shared/ui/particle_profile_button.gd")
+const ParticlePicker = preload("res://shared/ui/particle_preset_picker.gd")
 var catalog
 var card_id := ""
 var draft: Dictionary = {}
@@ -15,6 +22,13 @@ var _fields: Dictionary = {}
 var _preview: Control
 var _status: Label
 var _art_picker: Control
+var _crop_popup: Control
+var _crop_overlay: FocusFramingOverlay
+var _crop_slider: HSlider
+var _crop_focus: ArtFocus
+var _crop_texture: Texture2D
+var _shell: Control
+var _particle_popup: Control
 
 func configure(source, id: String) -> void:
 	catalog = source
@@ -25,7 +39,19 @@ func configure(source, id: String) -> void:
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	z_index = 100
-	build_shell()
+	MenuStyle.apply_black_background(self)
+	_shell = Shell.new()
+	add_child(_shell)
+	_shell.set_mode(true)
+	_shell.set_controls_available(false)
+	_build_shop_layout()
+	var profile_bar := ProfileBar.new()
+	profile_bar.game_context = DevCheats.Game.ICONIC_ELEMENTS
+	profile_bar.exit_action = _request_close
+	profile_bar.escape_enabled = false
+	profile_bar.shop_navigation_enabled = false
+	profile_bar.shop_button_action = _request_close
+	add_child(profile_bar)
 	_update_preview()
 
 func _button(parent: Node, text: String, action: Callable) -> Button:
@@ -36,28 +62,16 @@ func _button(parent: Node, text: String, action: Callable) -> Button:
 	parent.add_child(button)
 	return button
 
-func _build_top_bar_content(bar: HBoxContainer) -> void:
-	var title := EditorWidgets.title_label("ICONIC ELEMENTS · CARD EDITOR", MenuStyle.MOD_ORANGE)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar.add_child(title)
-	MenuStyle.style_exit_button(_button(bar, "CLOSE", _request_close))
-
-func _build_body_content(parent: VBoxContainer) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 24)
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	row.custom_minimum_size.y = maxf(700.0, get_viewport_rect().size.y - 260.0)
-	parent.add_child(row)
+func _build_shop_layout() -> void:
+	# The form owns the shell's wide inventory/centre column; the card detail moves to the narrower
+	# right column. Particle profiles and their labels need substantially more width than the card.
 	var art := VBoxContainer.new()
-	art.custom_minimum_size.x = 500
 	art.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	art.size_flags_stretch_ratio = 0.9
-	row.add_child(art)
+	_shell.detail_column.add_child(art)
 	var aspect := AspectRatioContainer.new()
 	aspect.ratio = 5.0 / 7.0
-	aspect.custom_minimum_size = Vector2(480, 672)
+	aspect.custom_minimum_size = Vector2(360, 504)
 	aspect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	aspect.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	art.add_child(aspect)
@@ -66,12 +80,19 @@ func _build_body_content(parent: VBoxContainer) -> void:
 	art.add_child(EditorWidgets.mini_label("Artwork is supplied by the Iconic Elements card-art pack."))
 	var form := VBoxContainer.new()
 	form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	form.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	form.size_flags_stretch_ratio = 1.1
-	form.custom_minimum_size.x = 560
 	form.add_theme_constant_override("separation", 16)
-	row.add_child(form)
+	var form_scroll := ScrollContainer.new()
+	form_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	form_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	form_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var title := EditorWidgets.title_label("ICONIC ELEMENTS · CARD EDITOR", MenuStyle.MOD_ORANGE)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_shell.inventory_column.add_child(title)
+	_shell.inventory_column.add_child(form_scroll)
+	form_scroll.add_child(form)
 	form.add_child(EditorWidgets.section_header(str(draft.name), MenuStyle.POPUP_BORDER_GOLD))
+	var crop_button := _button(form, "EDIT CARD CROP", _open_crop_editor)
+	crop_button.tooltip_text = "Set the focal point and zoom used by square board and reward art."
 	_element(form, "element", "Element")
 	if draft.kind in ["creature", "weapon"]:
 		_number(form, "attack", "Attack")
@@ -84,9 +105,29 @@ func _build_body_content(parent: VBoxContainer) -> void:
 	if Adapter.has_cast(draft):
 		_number(form, "cast_cost", "Ability cost")
 		_element(form, "cast_element", "Ability element")
+	form.add_child(EditorWidgets.section_header("ABILITY PRESENTATION", MenuStyle.POPUP_BORDER_GOLD))
+	_particle_choice(form, "tracer_particle_id", "Tracer particles", "Classic tracer (default)")
+	_particle_choice(form, "impact_particle_id", "Impact particles", "Automatic element impact")
+	_sound_choice(form)
 	var help := EditorWidgets.mini_label("Saved edits apply to new matches. In PVP, the host supplies the card settings.")
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	form.add_child(help)
+	var actions := VBoxContainer.new()
+	actions.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	actions.add_theme_constant_override("separation", 12)
+	_shell.filter_scroll.add_child(actions)
+	actions.add_child(EditorWidgets.section_header("EDIT CARD", MenuStyle.POPUP_BORDER_GOLD))
+	var guidance := EditorWidgets.mini_label("Tune values in the wide center panel while the card detail remains visible on the right. Open the Faction Editor to customize element orbs and Mark sigils.")
+	guidance.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	actions.add_child(guidance)
+	var faction := _button(actions, "FACTION EDITOR", func() -> void: faction_editor_requested.emit())
+	MenuStyle.style_navigation_button(faction, MenuStyle.MOD_ORANGE)
+	var particles := _button(actions, "PARTICLE EDITOR", func() -> void: particle_editor_requested.emit())
+	MenuStyle.style_dev_tool_button(particles)
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	actions.add_child(spacer)
+	_build_bottom_bar_content(actions)
 
 func _number(form: Node, key: String, title: String) -> void:
 	var field := SpinBox.new()
@@ -104,7 +145,7 @@ func _number(form: Node, key: String, title: String) -> void:
 			draft.hp = int(value)
 		_update_preview())
 	_fields[key] = field
-	var row := EditorWidgets.labeled_row(title, field, 210)
+	var row := _large_labeled_row(title, field)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	form.add_child(row)
 
@@ -118,19 +159,136 @@ func _element(form: Node, key: String, title: String) -> void:
 	field.select(int(draft[key]))
 	field.item_selected.connect(func(index: int) -> void:
 		draft[key] = index
-		_update_preview())
+		_update_preview()
+		_refresh_particle_profiles())
 	_fields[key] = field
-	var row := EditorWidgets.labeled_row(title, field, 210)
+	var row := _large_labeled_row(title, field)
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	form.add_child(row)
 
-func _build_bottom_bar_content(bar: HBoxContainer) -> void:
+func _add_choice(field: OptionButton, label: String, id: String) -> void:
+	field.add_item(label)
+	field.set_item_metadata(field.item_count - 1, id)
+
+func _select_choice(field: OptionButton, id: String) -> void:
+	for index: int in range(field.item_count):
+		if str(field.get_item_metadata(index)) == id:
+			field.select(index)
+			return
+	if not id.is_empty():
+		_add_choice(field, "Missing · " + id, id)
+		field.select(field.item_count - 1)
+	else:
+		field.select(0)
+
+func _choice_id(field: OptionButton) -> String:
+	return str(field.get_item_metadata(field.selected)) if field.selected >= 0 else ""
+
+func _particle_choice(form: Node, key: String, title: String, automatic_label: String) -> void:
+	var field = ParticleProfile.new()
+	field.tooltip_text = "Open the live particle-profile grid."
+	field.pressed.connect(_open_particle_picker.bind(key, automatic_label))
+	_fields[key] = field
+	_update_particle_profile(key, automatic_label)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var label := Label.new()
+	label.text = title
+	label.custom_minimum_size.x = 210
+	label.add_theme_font_size_override("font_size", 24)
+	label.add_theme_color_override("font_color", Color.WHITE)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(label)
+	field.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	row.add_child(field)
+	var hint := EditorWidgets.mini_label("Click the animated profile to choose from the full particle grid.")
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(hint)
+	form.add_child(row)
+
+func _automatic_particle_id(key: String) -> StringName:
+	var element := int(draft.get("element", 0))
+	return ParticleDefaults.tracer_for(element) if key == "tracer_particle_id" \
+		else ParticleDefaults.impact_for(element)
+
+func _automatic_particle_label(key: String, fallback: String) -> String:
+	var id := _automatic_particle_id(key)
+	var source: Resource = ParticleLibrary.load_by_id(str(id), &"iconic_elements")
+	return "Automatic · " + str(source.display_name) if source != null else fallback
+
+func _update_particle_profile(key: String, automatic_label: String = "Automatic") -> void:
+	if not _fields.has(key):
+		return
+	var field = _fields[key]
+	var authored := StringName(str(draft.get(key, "")))
+	var resolved := _automatic_particle_id(key) if authored == &"" else authored
+	var source: Resource = null if resolved == &"__none__" else ParticleLibrary.load_by_id(
+		str(resolved), &"iconic_elements")
+	var label := "None" if authored == &"__none__" else _automatic_particle_label(key, automatic_label) \
+		if authored == &"" else str(source.display_name) if source != null else "Missing · " + str(authored)
+	field.configure(authored, label, source, true)
+
+func _refresh_particle_profiles() -> void:
+	_update_particle_profile("tracer_particle_id", "Automatic quanta beam")
+	_update_particle_profile("impact_particle_id", "Automatic element impact")
+
+func _open_particle_picker(key: String, automatic_label: String) -> void:
+	if is_instance_valid(_particle_popup):
+		return
+	var picker = ParticlePicker.new()
+	picker.configure(&"iconic_elements", StringName(str(draft.get(key, ""))),
+		_automatic_particle_id(key), _automatic_particle_label(key, automatic_label))
+	picker.preset_selected.connect(func(id: StringName) -> void:
+		draft[key] = str(id)
+		_update_particle_profile(key, automatic_label)
+		if is_instance_valid(_particle_popup):
+			_particle_popup.queue_free()
+		_particle_popup = null)
+	_particle_popup = ModPopup.open_content(self, "CHOOSE " + key.trim_suffix("_particle_id").replace("_", " ").to_upper(),
+		picker, Vector2(1180, 760))
+	_particle_popup.z_index = 130
+	_particle_popup.tree_exited.connect(func() -> void: _particle_popup = null)
+
+func _sound_choice(form: Node) -> void:
+	var key := "sound_effect_id"
+	var field := ThemedDropdown.make(&"tcg_menu")
+	field.custom_minimum_size.y = 62
+	_add_choice(field, "Automatic element sound", "")
+	_add_choice(field, "None", "__none__")
+	for id: StringName in AudioMgr.sound_ids():
+		_add_choice(field, String(id).capitalize(), String(id))
+	_select_choice(field, str(draft.get(key, "")))
+	field.item_selected.connect(func(_index: int) -> void:
+		var id := _choice_id(field)
+		draft[key] = id
+		if id not in ["", "__none__"]:
+			AudioMgr.play_sfx(StringName(id)))
+	_fields[key] = field
+	form.add_child(_large_labeled_row("Impact sound", field))
+
+func _build_bottom_bar_content(bar: BoxContainer) -> void:
 	_button(bar, "RESET CARD", _reset)
 	_status = EditorWidgets.status_label()
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	bar.add_child(_status)
 	MenuStyle.style_start_button(_button(bar, "SAVE TO MOD", _save))
+
+
+func _large_labeled_row(title: String, field: Control) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var label := Label.new()
+	label.text = title
+	label.custom_minimum_size.x = 210
+	label.add_theme_font_size_override("font_size", 24)
+	label.add_theme_color_override("font_color", Color.WHITE)
+	row.add_child(label)
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(field)
+	return row
 
 func _update_preview() -> void:
 	if _preview != null:
@@ -171,8 +329,90 @@ func _apply_uploaded_art(path: String) -> void:
 func changes() -> Dictionary:
 	var result: Dictionary = {}
 	for key: String in _fields:
-		result[key] = int(draft[key])
+		if Customization.RANGES.has(key):
+			result[key] = int(draft[key])
+		else:
+			var value := str(draft.get(key, ""))
+			if not value.is_empty():
+				result[key] = value
+	if draft.get("art_focus", {}) is Dictionary and not draft.get("art_focus", {}).is_empty():
+		result["art_focus"] = draft.art_focus.duplicate(true)
 	return result
+
+func _open_crop_editor() -> void:
+	if is_instance_valid(_crop_popup):
+		return
+	_crop_texture = Adapter.detail_art(draft)
+	if _crop_texture == null:
+		EditorWidgets.set_status(_status, "This card has no artwork to crop.", false)
+		return
+	_crop_focus = Adapter.card_focus(draft)
+	if _crop_focus == null:
+		_crop_focus = ArtFocus.new()
+	else:
+		_crop_focus = ArtFocus.copy_of(_crop_focus)
+	var content := VBoxContainer.new()
+	content.custom_minimum_size = Vector2(820, 650)
+	content.add_theme_constant_override("separation", 12)
+	var hint := EditorWidgets.mini_label("Drag the focal point over the artwork. The square shows what board and slot rewards will keep.")
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(hint)
+	var frame := AspectRatioContainer.new()
+	frame.ratio = float(_crop_texture.get_width()) / maxf(1.0, float(_crop_texture.get_height()))
+	frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(frame)
+	var art := TextureRect.new()
+	art.texture = _crop_texture
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_SCALE
+	frame.add_child(art)
+	_crop_overlay = FocusFramingOverlay.new()
+	_crop_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_crop_overlay.focus_changed.connect(func(point: Vector2) -> void: _crop_focus.focal_point = point)
+	_crop_overlay.zoom_changed.connect(func(value: float) -> void: _crop_slider.value = value)
+	art.add_child(_crop_overlay)
+	var source_size := Vector2(_crop_texture.get_width(), _crop_texture.get_height())
+	_crop_overlay.set_framing(source_size, _crop_focus.focal_point, _crop_focus.zoom)
+	var zoom_row := HBoxContainer.new()
+	zoom_row.add_theme_constant_override("separation", 10)
+	content.add_child(zoom_row)
+	zoom_row.add_child(EditorWidgets.mini_label("Zoom"))
+	_crop_slider = HSlider.new()
+	_crop_slider.min_value = 1.0
+	_crop_slider.max_value = 3.0
+	_crop_slider.step = 0.05
+	_crop_slider.value = _crop_focus.zoom
+	_crop_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_crop_slider.value_changed.connect(func(value: float) -> void:
+		_crop_focus.zoom = value
+		_crop_overlay.set_framing(source_size, _crop_focus.focal_point, value))
+	zoom_row.add_child(_crop_slider)
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_END
+	actions.add_theme_constant_override("separation", 10)
+	content.add_child(actions)
+	_button(actions, "RESET", func() -> void:
+		_crop_focus = ArtFocus.new()
+		_crop_slider.value = 1.0
+		_crop_overlay.set_framing(source_size, _crop_focus.focal_point, 1.0))
+	_button(actions, "APPLY", _apply_crop)
+	_crop_popup = ModPopup.open_content(self, "CARD CROP FOCUS", content, Vector2(1000, 760))
+	_crop_popup.z_index = 130
+
+func _apply_crop() -> void:
+	if _crop_focus == null:
+		return
+	if ArtFocus.is_identity(_crop_focus):
+		draft.erase("art_focus")
+	else:
+		draft["art_focus"] = {"focal_point": [_crop_focus.focal_point.x, _crop_focus.focal_point.y],
+			"zoom": _crop_focus.zoom}
+	_update_preview()
+	if is_instance_valid(_crop_popup):
+		_crop_popup.queue_free()
+	_crop_popup = null
 
 func _save() -> void:
 	_commit(changes(), "Card saved for new matches.")
@@ -190,6 +430,10 @@ func _commit(value: Dictionary, message: String) -> void:
 	for key: String in _fields:
 		if _fields[key] is SpinBox:
 			_fields[key].set_value_no_signal(int(draft[key]))
+		elif key in ["tracer_particle_id", "impact_particle_id"]:
+			_update_particle_profile(key)
+		elif key in Customization.PRESENTATION_KEYS:
+			_select_choice(_fields[key], str(draft.get(key, "")))
 		else:
 			_fields[key].select(int(draft[key]))
 	_update_preview()

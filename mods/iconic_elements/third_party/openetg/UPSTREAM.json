@@ -45,7 +45,9 @@
     "src/rs/src/skill.rs": [
       "presentation-quanta.patch",
       "presentation-events-skill.patch",
-      "original-fidelity-skill.patch"
+      "original-fidelity-skill.patch",
+      "presentation-groups-skill.patch",
+      "equipment-readiness-skill.patch"
     ],
     "src/rs/src/deckgen.rs": [
       "native-deckgen.patch"
@@ -54,7 +56,10 @@
       "original-opening-hand.patch",
       "custom-cards-game.patch",
       "presentation-events-game.patch",
-      "original-fidelity-game.patch"
+      "original-fidelity-game.patch",
+      "presentation-attack-targets.patch",
+      "presentation-groups-game.patch",
+      "equipment-readiness-game.patch"
     ],
     "src/rs/src/text.rs": [
       "custom-cards-text.patch",

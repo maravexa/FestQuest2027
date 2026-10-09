@@ -6,6 +6,7 @@ extends PanelContainer
 
 const ResultOverlay = preload("res://icons_td/scripts/ui/td_result_overlay.gd")
 const BattleCheats = preload("res://icons_td/scripts/dev/td_battle_cheats.gd")
+const TDParticlePreview = preload("res://icons_td/scripts/ui/td_particle_tower_preview.gd")
 
 ## Theme context for this screen's text roles (Unified Theme Editor → "Icons TD — In-Match").
 const TEXT_CONTEXT: StringName = &"td_play"
@@ -439,7 +440,8 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Quit forfeits the level through the same confirm dialog the X button uses.
 func _show_pause_overlay() -> void:
 	var overlay := PauseOverlay.new()
-	overlay.setup(&"td_play", "Forfeit Level")
+	overlay.setup(&"td_play", "Forfeit Level", true, &"icons_td", _particle_icon_cards,
+		Callable(), _make_particle_tower_preview)
 	overlay.process_mode = Node.PROCESS_MODE_ALWAYS
 	overlay.resumed.connect(func() -> void: _pause_overlay = null)
 	overlay.quit_requested.connect(func() -> void:
@@ -448,6 +450,15 @@ func _show_pause_overlay() -> void:
 	)
 	add_child(overlay)
 	_pause_overlay = overlay
+
+## The particle browser is an authoring catalogue, not the current four-card loadout: every loaded
+## Icon can be inspected as the same square portrait TD deploys on the field.
+func _particle_icon_cards() -> Array:
+	return CardDatabase.get_all_cards().filter(func(card: CardDefinition) -> bool:
+		return card.card_class == Constants.CardClass.ICON)
+
+func _make_particle_tower_preview(definition: CardDefinition) -> Control:
+	return TDParticlePreview.new().setup(definition)
 
 ## The combat-log Exit (X). Once the end-of-match overlay is up there is nothing to forfeit, so it
 ## leaves straight away with the decided result; otherwise it asks before abandoning the level.

@@ -26,7 +26,7 @@ Fandom direct access can be blocked; indexed page bodies and the [Elements commu
 
 ## Reviewed corrections and adaptations
 
-[Source provenance](third_party/openetg/README.md) records ten reversible patches and immutable upstream hashes. They cover desktop deck generation; resource/damage/death observations; the empty-UID opening-redraw repair; match-local card edits/text; and Patience, mutation readiness, Halfblood drawing and corresponding descriptions. Presentation observers do not consume RNG or change game hashes. The native wrapper validates requests and exposes state/targets; Godot adapters are not another ability implementation.
+[Source provenance](third_party/openetg/README.md) records reviewed reversible patches and immutable upstream hashes. They cover desktop deck generation; resource/damage/death observations; the empty-UID opening-redraw repair; match-local card edits/text; Patience, mutation readiness, Halfblood drawing; and equipment readiness/status immunity. Presentation observers do not consume RNG or change game hashes. The native wrapper validates requests and exposes state/targets; Godot adapters are not another ability implementation.
 
 Opening seats are randomized while preserving seat identities and draw asymmetry. Level 0 uses 50 opponent HP; Level 1 uses 100. Their random-card decks use a local distribution because the exact historical generator is unavailable. Halfblood draws twice only with at most two cards before drawing, otherwise once; False Gods keep their doubled source deck and ordinary two-draw rule. Flooding's existing six safe slots, initially eight, remain unchanged and are now exposed visually rather than inferred from screen rows.
 
@@ -36,9 +36,54 @@ Seven quest claims and score live in the collection file. Match progression, ach
 
 Oracle provides one card per local UTC day, with a uniform element followed by a 3% nymph roll within that element. Electrum equals the awarded base card's sale value. Chroma, tokens, upgrades, Marks and free resources are excluded. The three shared reels show element, corresponding zodiac and card; the approved mapping uses Entropy/Capricorn and Aether/Gemini. The daily receipt, card and Electrum commit before reveal; reopening preserves the outcome and backward dates cannot reclaim it. This simplifies the historical Oracle: pets and False God prediction are absent.
 
-LAN remains friendly local play under ruleset 0.6.1, with host-authoritative rules and private snapshots. LAN and Quickplay award no economy/progression rewards. Guest disconnect deliberately invokes immediate player death as an administrative forfeit; ordinary resignation retains native timing. Arena is deferred, Top 50 has no source dataset, and internet matchmaking/rankings/account services are out of scope. Custom stats remain supported and visibly identified; original imports are retained.
+LAN remains friendly local play under the application build's ruleset version, with host-authoritative rules and private snapshots. LAN and Quickplay award no economy/progression rewards. Guest disconnect deliberately invokes immediate player death as an administrative forfeit; ordinary resignation retains native timing. Arena is deferred, Top 50 has no source dataset, and internet matchmaking/rankings/account services are out of scope. Custom stats remain supported and visibly identified; original imports are retained.
 
 ## Evidence and remaining uncertainty
+
+### Card text, costs and effect-order audit
+
+The [weapon table](https://elementsthegame.fandom.com/wiki/Weapon) and
+[price examples](https://elementsthegame.fandom.com/wiki/Card_Price_Formula)
+agree with native Chroma costs: Dagger/Dirk are free, Short Sword/Long Sword cost
+one random quantum, and Hammer/Morning Star and Short Bow/Crossbow cost two.
+The native payment fixtures cover all eight cards, including insufficient and
+mixed-element pools. A Chroma element is not a zero-price exemption.
+
+All live spell instances now retain their native Cast effect description, using
+live/customized values. The former native instance renderer intentionally hid
+spell Cast text; that choice left our hand and detail views without rules.
+The [Fire card list](https://elementsthegame.fandom.com/wiki/Card_List/Fire)
+specifies Fire Shield/Fire Buckler retaliation as one damage to each attacker;
+the local text correction supplies that number. Card previews remove duplicate
+stat/max-HP and activation/trait diagnostic headers, while keeping effects and
+the separately rendered status summary.
+
+[Purify](https://elementscommunity.org/wiki/Purify) heals at the end of the
+opponent's turn. Native fixtures establish that its negative-poison tick precedes
+attacks, healing is capped, and Sosa reverses damage/healing. The UI formerly
+showed healing immediately but queued attack damage separately, then reconciled
+to final HP; this could invent a lethal dip. One ordered health/attack queue now
+uses native post-effect HP. The first native lethal event fixes the winner even
+if a later committed heal increases that player's HP.
+
+[Dune Scorpion](https://elementscommunity.org/wiki/Dune_Scorpion) starts with zero
+attack and needs a damaging hit to inflict
+[Neurotoxin](https://elementscommunity.org/wiki/Neurotoxin). Each subsequently
+played card adds one poison counter, rather than immediate HP damage; field
+activations do not count. The effect survives the source's death and Purify
+removes it. Independent fixtures cover those boundaries and every card type;
+the player identity now displays the ongoing neurotoxin flag. One historical
+detail remains unresolved: the older Neurotoxin page says Adrenaline procs on
+first/last hits, while the pinned engine uses its first two; the newer Scorpion
+page only specifies one extra counter. The audit preserves the native ordering
+pending stronger evidence.
+
+The [integrity runner](tests/run_integrity.py) combines vendor provenance,
+independent native fixtures, all 130 deterministic terminal deck replays,
+extension smoke checks and isolated Godot contracts. The engine integrity
+workflow runs native fixtures/replays for mod changes on push and pull request.
+These checks guard specified behavior; they do not prove every possible card
+interaction or resolve conflicting historical wiki revisions.
 
 The [importer](tools/import_vanilla.py) checks generated content against a separate checkout at the pinned revision; [vendor validation](native/verify_vendor.py) reverses reviewed patches in memory to verify bundled hashes. Native fixtures independently check supported card interactions, targets/costs, openings, conditional drawing and randomized-seat behavior. [Deterministic replay checks](native/examples/validate_decks.rs) compare actions/state hashes with presentation enabled and disabled; they establish observer neutrality, not historical fidelity by themselves.
 

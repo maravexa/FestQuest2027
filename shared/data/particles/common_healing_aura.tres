@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "common_healing_aura"
+display_name = "Common · Healing Aura"
+amount = 77
+lifetime = 1.7
+explosiveness = 0.18
+emission_width = 0.76
+emission_height = 0.76
+emission_shape = 3
+emission_inner_ratio = 0.95
+spread = 180.0
+gravity = Vector2(0, -22)
+velocity_min = 6.0
+velocity_max = 24.0
+radial_accel_min = -16.0
+radial_accel_max = 10.0
+tangential_accel_min = 18.0
+tangential_accel_max = 38.0
+orbit_velocity_min = 0.08
+orbit_velocity_max = 0.22
+scale_min = 0.2
+scale_max = 0.62
+scale_curve = 3
+brightness = 1.45
+opacity = 0.9
+fade_in = 0.08
+fade_out = 0.84
+base_color = Color(0.17808056, 0.82821035, 0.011544839, 1)
+palette_colors = PackedColorArray()
+texture_size = 55
+glow_power = 1.9

@@ -32,19 +32,35 @@ func _ready() -> void:
 	po._apply_menu_mode()
 	_ck("Dev Settings is hidden while DEV TOOLS is off", not po._dev_btn.visible)
 	_ck("Theme is not on the main list", not po._theme_btn.visible)
+	_ck("Particles is not on the main list", not po._particles_btn.visible)
 	_ck("3D Objects is not on the main list", not po._objects_btn.visible)
 	DevTools.set_dev_tools_enabled(true)
 	po._apply_menu_mode()
 	_ck("Dev Settings appears once DEV TOOLS is on", po._dev_btn.visible)
 	po._set_dev_menu(true)
 	_ck("the submenu shows Theme", po._theme_btn.visible)
+	_ck("the submenu shows the shared Particle Editor", po._particles_btn.visible)
 	_ck("the submenu shows Back", po._dev_back_btn.visible)
 	_ck("the submenu hides Resume", not po._resume_btn.visible)
 	_ck("the submenu hides Quit", not po._quit_btn.visible)
 	_ck("the submenu hides host extras", not a.visible and not b.visible)
 	po._set_dev_menu(false)
 	_ck("Back restores the main list", po._resume_btn.visible and po._quit_btn.visible
-		and a.visible and b.visible and not po._theme_btn.visible)
+		and a.visible and b.visible and not po._theme_btn.visible and not po._particles_btn.visible)
+	po._on_particles()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var particle_editor = get_viewport().get_node_or_null("ParticleEditor")
+	_ck("Particle Editor opens from the shared dev menu", particle_editor != null)
+	if particle_editor != null:
+		_ck("Particle Editor loads reusable presets and a live emitter",
+			particle_editor._preset_choice.item_count > 0 and particle_editor._particles is CPUParticles2D)
+		_ck("core Particle Editor exposes the context-correct save action",
+			particle_editor.find_child("SaveParticlePreset", true, false).text == "SAVE TO CORE")
+		_ck("Particle Editor exposes all twelve Original quick colors",
+			particle_editor.ORIGINAL_COLORS.size() == 12)
+		particle_editor.queue_free()
+	await get_tree().process_frame
 	DevTools.set_dev_tools_enabled(dev_was)
 
 	var resumed := [false]

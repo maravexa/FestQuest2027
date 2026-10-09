@@ -91,7 +91,7 @@ func on_attack_resolved(attacker: TCGCardInstance, _target: TCGCardInstance, res
 	if bool(result.get("dodged", false)) or bool(result.get("immune", false)):
 		return
 	if not result.get("counterattack", false):
-		AudioMgr.play_element_sfx(int(attacker.get_active_element()), HIT_PITCH_VARIATION)
+		_play_authored_hit(attacker, int(attacker.get_active_element()))
 	_play_shield_break(result)
 
 
@@ -107,19 +107,19 @@ func _play_shield_break(result: Dictionary) -> void:
 
 ## A parry is the defender striking back, so it sounds with the DEFENDER's element — which the
 ## engine hands over directly rather than making this re-derive it.
-func on_parry_resolved(_defender: TCGCardInstance, _attacker: TCGCardInstance, damage: int,
+func on_parry_resolved(defender: TCGCardInstance, _attacker: TCGCardInstance, damage: int,
 		element: Constants.ElementType) -> void:
 	if damage <= 0:
 		return
-	AudioMgr.play_element_sfx(int(element), HIT_PITCH_VARIATION)
+	_play_authored_hit(defender, int(element))
 
 
 ## Damage straight to a player's HP (an unblocked attacker, deck-out chip, a direct-damage special).
-func on_direct_damage_dealt(_attacker: TCGCardInstance, _target_is_player: bool, damage: int,
+func on_direct_damage_dealt(attacker: TCGCardInstance, _target_is_player: bool, damage: int,
 		element: Constants.ElementType) -> void:
 	if damage <= 0:
 		return
-	AudioMgr.play_element_sfx(int(element), HIT_PITCH_VARIATION)
+	_play_authored_hit(attacker, int(element))
 
 
 ## Splash hits share the primary attack's instant, so the repeat guard folds them into that one
@@ -129,8 +129,29 @@ func on_splash_resolved(attacker: TCGCardInstance, _primary: TCGCardInstance,
 		_splash_target: TCGCardInstance, result: Dictionary) -> void:
 	if attacker == null or bool(result.get("dodged", false)) or bool(result.get("immune", false)):
 		return
-	AudioMgr.play_element_sfx(int(attacker.get_active_element()), HIT_PITCH_VARIATION)
+	_play_authored_hit(attacker, int(attacker.get_active_element()))
 	_play_shield_break(result)
+
+
+func _presentation_ability(attacker: TCGCardInstance) -> CardAbility:
+	if attacker == null or attacker.definition == null:
+		return null
+	if attacker.definition.card_class == Constants.CardClass.SPECIAL:
+		return attacker.definition.get_special_ability()
+	return attacker.get_active_ability()
+
+
+## Empty retains the established element sound, __none__ deliberately silences the hit, and an
+## invalid authored id safely falls back to the element instead of making an ability mute.
+func _play_authored_hit(attacker: TCGCardInstance, element: int) -> void:
+	var ability := _presentation_ability(attacker)
+	var sound_id: StringName = ability.sound_effect_id if ability != null else &""
+	if sound_id == &"__none__":
+		return
+	if sound_id != &"" and AudioMgr.sound_path(sound_id) != "":
+		AudioMgr.play_sfx(sound_id, HIT_PITCH_VARIATION)
+		return
+	AudioMgr.play_element_sfx(element, HIT_PITCH_VARIATION)
 
 
 func on_creature_killed(_card: TCGCardInstance) -> void:

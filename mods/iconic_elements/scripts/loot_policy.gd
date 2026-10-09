@@ -45,4 +45,4 @@ static func _choose(count: int, picker: Callable) -> int:
 static func currency(level: int, hp: int, max_hp: int) -> int:
 	var row := clampi(level, 0, LEVEL_SPINS.size() - 1)
 	# Original Result.jsx divides remaining HP by 100 (including modified maximum HP).
-	return int((BASE_REWARDS[row] + HP_REWARDS[row] * (maxi(0, hp) / 100.0)) * (2 if hp == max_hp else 1))
+	return int((BASE_REWARDS[row] + HP_REWARDS[row] * (maxi(0, hp) / 100.0)) * (2 if hp >= max_hp else 1))

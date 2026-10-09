@@ -152,6 +152,12 @@ func _test_match_rules() -> void:
 	deckout = board.draw_cards(false, 1)
 	_ok("successfully drawing the final card does not cause fatigue", deckout.deckout_damage_taken, 0)
 	_ok("final successful draw preserves player HP", board.opponent_hp, 15)
+	board.opponent_hp = 3
+	board.opponent_shield = 0
+	board.damage_player(false, 5)
+	board.damage_player(false, 3)
+	_ok("committed overkill keeps ticking below zero", board.opponent_hp, -5)
+	_ok("first defeated side remains authoritative during overkill", board.get_defeated_side(), 0)
 
 	var paid_rules: Resource = rules_script.from_dict({
 		"cards_per_paid_draw": 1,

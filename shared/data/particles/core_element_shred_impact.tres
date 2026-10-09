@@ -1,0 +1,38 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "core_element_shred_impact"
+display_name = "Core Element · Shred · Metal Impact"
+amount = 22
+lifetime = 0.48
+explosiveness = 1.0
+emission_width = 0.02
+emission_height = 0.02
+emission_shape = 2
+direction_degrees = 90.0
+spread = 72.0
+gravity = Vector2(0, 120)
+velocity_min = 150.0
+velocity_max = 340.0
+linear_accel_min = -180.0
+linear_accel_max = -80.0
+angle_min = -180.0
+angle_max = 180.0
+angular_velocity_min = -620.0
+angular_velocity_max = 620.0
+scale_min = 0.22
+scale_max = 0.62
+scale_curve = 2
+brightness = 1.35
+opacity = 0.96
+fade_in = 0.01
+fade_out = 0.66
+base_color = Color(0.333, 0.333, 0.333, 1)
+palette_colors = PackedColorArray(0.24, 0.24, 0.26, 1, 0.52, 0.52, 0.56, 1, 0.78, 0.78, 0.82, 1)
+texture_size = 22
+glow_power = 1.0
+texture_shape = 5
+

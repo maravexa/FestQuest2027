@@ -1,6 +1,7 @@
 extends RefCounted
 ## Presentation-only bridge. Never register these definitions in CardDatabase or play them in TCG.
 const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
+const FactionTheme = preload("res://mods/iconic_elements/scripts/faction_theme.gd")
 const COLORS: Array[Color] = [Color("e7edff"), Color("d32fbe"), Color("48206e"), Color("f08a36"), Color("684025"), Color("176b37"), Color("ff3426"), Color("092b91"), Color("ffffff"), Color("b9f4ff"), Color("f2cc4d"), Color("000000"), Color("008b9f")]
 const SECOND_COLORS: Array[Color] = [Color("8b9bb5"), Color("f6a3e4"), Color("c899f0"), Color("ffd1a8"), Color("bd8d5b"), Color("b4ee43"), Color("ffad24"), Color("55b8ff"), Color("d3d7df"), Color("289eea"), Color("d2b48c"), Color("747474"), Color("71f5ff")]
 const PLAYABLE_GOLD := Color("ffda49")
@@ -14,11 +15,20 @@ static var _uploaded_art: Dictionary = {}
 static var _bundled_art: Dictionary = {}
 
 static func element_color(element: int) -> Color:
-	return COLORS[clampi(element, 0, 12)]
+	var index := clampi(element, 0, 12)
+	if index > 0 and FactionTheme.enabled(index):
+		return Color.from_string(str(FactionTheme.settings(index).get("primary", COLORS[index].to_html(false))), COLORS[index])
+	return COLORS[index]
 
 static func element_text_color(element: int) -> Color:
 	var index := clampi(element, 0, 12)
-	return Color("c4c4c4") if index == 11 else ColorUtil.readable_on_dark(COLORS[index].lerp(SECOND_COLORS[index], 0.45), 0.55, 0.4)
+	if index == 11 and not FactionTheme.enabled(index):
+		return Color("c4c4c4")
+	var primary := element_color(index)
+	var secondary := SECOND_COLORS[index]
+	if index > 0 and FactionTheme.enabled(index):
+		secondary = Color.from_string(str(FactionTheme.settings(index).get("alt", secondary.to_html(false))), secondary)
+	return ColorUtil.readable_on_dark(primary.lerp(secondary, 0.45), 0.55, 0.4)
 
 static func card_surface(element: int, opacity: float = 0.92) -> Color:
 	# Card cells preserve their element identity beneath the shared neutral overlay.
@@ -34,11 +44,22 @@ static func text_surface(opacity: float = 0.78) -> Color:
 static func pip_path(element: int) -> String:
 	var index := clampi(element, 0, 12)
 	if index == 0:
-		return "res://mods/iconic_elements/assets/original_quanta/e0.png"
+		return ""
 	return "res://mods/iconic_elements/assets/marks/%s.png" % MARK_ASSET_NAMES[index]
 
 static func pip_texture(element: int) -> Texture2D:
-	return load(pip_path(element)) as Texture2D
+	if element == 0:
+		return null
+	var fallback := load(pip_path(element)) as Texture2D
+	return FactionTheme.texture(element, false, fallback)
+
+static func state_pip_element(state: String) -> int:
+	return {
+		"immaterial": 10, "airborne": 9, "nocturnal": 11,
+		"aquatic": 7, "poisonous": 2, "momentum": 3,
+		"reflective": 8, "cloak": 11, "psionic": 12,
+		"patience": 4, "tunnel": 4, "sanctuary": 8,
+	}.get(state, -1)
 
 static func element_icon(element: int) -> Texture2D:
 	return pip_texture(element)
@@ -84,14 +105,35 @@ static func card_art(card: Dictionary) -> Texture2D:
 		return _pillar_art[element]
 	return card.get("art") as Texture2D
 
+static func card_focus(card: Dictionary) -> ArtFocus:
+	var raw: Variant = card.get("art_focus", {})
+	if not raw is Dictionary or raw.is_empty():
+		return null
+	var point: Variant = raw.get("focal_point", [0.5, 0.5])
+	if not point is Array or point.size() != 2:
+		return null
+	var focus := ArtFocus.new()
+	focus.focal_point = Vector2(float(point[0]), float(point[1]))
+	focus.zoom = clampf(float(raw.get("zoom", 1.0)), 1.0, 3.0)
+	return focus
+
+static func focused_card_art(card: Dictionary, target_aspect: float = 1.0) -> Texture2D:
+	var texture := card_art(card)
+	return ArtFocus.make_atlas(texture, card_focus(card), target_aspect) if texture != null else null
+
 static func mark_art(element: int) -> Texture2D:
 	element = clampi(element, 0, 12)
+	if element == 0:
+		return null
 	if _mark_art.has(element):
-		return _mark_art[element]
+		return FactionTheme.texture(element, true, _mark_art[element])
 	const SIZE := 256
 	var image := Image.create(SIZE, SIZE, false, Image.FORMAT_RGBA8)
 	image.fill(Color.TRANSPARENT)
-	var symbol := element_icon(element)
+	# Build the shipped Mark fallback from the raw supplied sigil. Calling
+	# element_icon() here would feed a themed circular orb back into the themed
+	# rectangular Mark renderer and produce a nested circle.
+	var symbol := load(pip_path(element)) as Texture2D
 	if symbol != null:
 		var glyph := symbol.get_image()
 		# Marks and quanta share the supplied CC0 artwork. Smooth enlargement keeps
@@ -101,7 +143,7 @@ static func mark_art(element: int) -> Texture2D:
 		image.blend_rect(glyph, Rect2i(Vector2i.ZERO, glyph.get_size()), origin)
 	var texture := ImageTexture.create_from_image(image)
 	_mark_art[element] = texture
-	return texture
+	return FactionTheme.texture(element, true, texture)
 
 static func detail_art(card: Dictionary) -> Texture2D:
 	# Full illustrations belong to reading views; board squares keep their focal crop.
@@ -147,6 +189,40 @@ static func _load_bundled_art(path: String) -> Texture2D:
 static func ability_name(ability: String) -> String:
 	return ability.replace("_", " ").capitalize()
 
+static func state_color(state: String) -> Color:
+	return {
+		"burrowed": Color("8b5a2b"), "frozen": Color("2589d8"),
+		"delayed": Color("dc8c2d"), "immaterial": Color("bd7cff"),
+		"lives": Color("f4d35e"), "adrenaline": Color("ef476f"),
+		"dive": Color("38bdf8"), "poison": Color("8e44ad"),
+		"momentum": Color("ff7b00"), "airborne": Color("8bd3dd"),
+		"aquatic": Color("2878c8"), "nocturnal": Color("5b4b8a"),
+		"reflective": Color("d8e2ff"), "cloak": Color("555b6e"),
+		"psionic": Color("e056fd"), "patience": Color("70a37f"),
+		"ready": Color("62d26f"), "sosa": Color("ff5d8f"),
+	}.get(state, Color("8fa3b8"))
+
+static func state_overlay_shape(state: String) -> String:
+	return "triangle" if state in ["frozen", "delayed"] else "circle"
+
+static func state_overlay_glyph(state: String) -> String:
+	return {"burrowed": "O", "frozen": "F", "delayed": "D"}.get(state, state.left(1).to_upper())
+
+static func state_pip_glyph(state: String) -> String:
+	return {"immaterial": "I", "lives": "L", "adrenaline": "A", "dive": "D",
+		"momentum": "M", "airborne": "↑", "aquatic": "W", "nocturnal": "N",
+		"poisonous": "P", "ranged": "R", "voodoo": "V", "reflective": "↔",
+		"cloak": "C", "aflatoxin": "F", "neuro": "N", "psionic": "Ψ",
+		"patience": "P", "ready": "R", "sosa": "S"}.get(state, state.left(1).to_upper())
+
+static func state_label(state: String, amount: int = 1) -> String:
+	if state == "poison":
+		return "Healing +%d per turn" % -amount if amount < 0 else "Poison %d" % amount
+	if state == "lives":
+		return "Immortal · %d extra life%s" % [amount, "" if amount == 1 else "s"]
+	var label := state.replace("_", " ").capitalize()
+	return "%s %d" % [label, amount] if absi(amount) > 1 or state in ["frozen", "delayed", "adrenaline", "dive"] else label
+
 static func ability_text(ability: String) -> String:
 	return ability
 
@@ -169,25 +245,28 @@ static func formatted_rules(card: Dictionary) -> String:
 	# Traits are rendered once, consistently, by status_lines().  Their native prose
 	# duplicates that footer (and can leave a leading empty line on permanents).
 	var trait_names := ["airborne", "aquatic", "burrowed", "immaterial", "momentum", "nocturnal", "poisonous", "ranged", "voodoo", "reflective", "cloak", "aflatoxin", "neuro", "psionic", "patience", "token"]
+	var diagnostic_token := RegEx.new()
+	diagnostic_token.compile("^-?[0-9]+ casts$")
+	var stat_line := RegEx.new()
+	stat_line.compile("^-?[0-9]+\\|-?[0-9]+(?:/-?[0-9]+)?$")
 	var kept_lines: Array[String] = []
 	for source_line: String in text.split("\n"):
 		var line := source_line.strip_edges()
 		var normalized := line.to_lower().trim_suffix(".")
-		if line.is_empty() or normalized.begins_with("traits:"):
+		if line.is_empty() or normalized.begins_with("traits:") or stat_line.search(line) != null:
+			continue
+		# Live shield text starts with the block value, already shown in its stats.
+		if kept_lines.is_empty() and str(card.get("kind", "")) == "shield" and line.is_valid_int():
 			continue
 		var parts := normalized.split(",", false)
 		var traits_only := not parts.is_empty()
 		for part: String in parts:
-			if part.strip_edges() not in trait_names:
+			if part.strip_edges() not in trait_names and diagnostic_token.search(part.strip_edges()) == null:
 				traits_only = false
 				break
 		if not traits_only:
 			kept_lines.append(line)
 	text = "\n".join(kept_lines)
-	# The shared stat bar already presents the leading native attack|health summary.
-	var stat_line := RegEx.new()
-	stat_line.compile("^-?[0-9]+\\|-?[0-9]+\\n?")
-	text = stat_line.sub(text, "")
 	var token := RegEx.new()
 	token.compile("(?<![0-9])([0-9]+):([0-9]{1,2})(?![0-9])")
 	var matches := token.search_all(text)
@@ -227,9 +306,15 @@ static func cost_text(card: Dictionary, casting: bool = false, _short: bool = fa
 	return "%d ●" % amount
 
 static func quanta_bbcode(amount: int, element: int) -> String:
+	if element == 0:
+		return str(amount)
 	return "[color=#%s]%d[/color] [img=14x14]%s[/img]" % [element_text_color(element).to_html(false), amount, pip_path(element)]
 
 static func quanta_circles_bbcode(amount: int, element: int) -> String:
+	if element == 0:
+		return "%d Chroma" % amount
+	if amount >= 6:
+		return quanta_bbcode(amount, element)
 	var pip := "[img=14x14]%s[/img]" % pip_path(element)
 	return pip.repeat(maxi(amount, 0))
 
@@ -238,10 +323,39 @@ static func cost_bbcode(card: Dictionary, casting: bool = false) -> String:
 
 static func stats_bbcode(card: Dictionary) -> String:
 	match str(card.get("kind", "")):
-		"creature": return "[color=#ff7777]%d[/color][color=white] | [/color][color=#77dd83]%d[/color]" % [int(card.get("attack", 0)), int(card.get("hp", 0))]
+		"creature": return "[color=#ff7777]%d[/color][color=white]|[/color][color=#77dd83]%d[/color]" % [int(card.get("attack", 0)), int(card.get("hp", 0))]
 		"weapon": return "[color=#ff7777]%d[/color]" % int(card.get("attack", 0))
-		"shield": return "[color=#82cfff]%d[/color]" % int(card.get("block", 0))
+		"shield":
+			var block := "[color=#82cfff]%d[/color]" % int(card.get("block", 0))
+			return block + " [color=#77dd83]-1[/color]" if _has_skill(card, "firewall") else block
 	return ""
+
+static func _has_skill(card: Dictionary, needle: String) -> bool:
+	var skills: Variant = card.get("skills", [])
+	if skills is Dictionary:
+		for event: Variant in skills:
+			if needle in str(skills[event]).trim_prefix("v_"):
+				return true
+	elif skills is Array:
+		for group: Variant in skills:
+			if group is not Dictionary:
+				continue
+			for skill: Variant in group.get("skills", []):
+				if skill is Dictionary and needle in str(skill.get("raw", skill.get("id", ""))).trim_prefix("v_"):
+					return true
+	return false
+
+static func status_badge_bbcode(state: String, edge: int = 14) -> String:
+	var element := state_pip_element(state)
+	if element >= 0:
+		return "[img=%dx%d]%s[/img] " % [edge, edge, pip_path(element)]
+	return "[color=#%s]%s[/color] " % [state_color(state).to_html(false), escaped(state_pip_glyph(state))]
+
+static func status_lines_bbcode(card: Dictionary, edge: int = 14) -> Array[String]:
+	var result: Array[String] = []
+	for entry: Dictionary in status_entries(card):
+		result.append(status_badge_bbcode(str(entry.key), edge) + escaped(str(entry.label)))
+	return result
 
 static func ability_caption(card: Dictionary) -> String:
 	if bool(card.get("hidden", false)):
@@ -266,7 +380,8 @@ static func ability_caption(card: Dictionary) -> String:
 	var caption := str({"poisonfoe": "Poison", "quanta": "Generate", "cold": "Freeze", "firewall": "Burn", "ownplay": "On play"}.get(skill_id, skill_id.replace("_", " ").capitalize()))
 	if caption.begins_with("Pillar") or caption.begins_with("Pend"):
 		caption = "Generate" if caption.begins_with("Pillar") else "Pendulum"
-	return (cost_bbcode(card, true) + " " if has_cast(card) else "") + escaped(caption)
+	var show_cost := has_cast(card) and int(card.get("cast_cost", 0)) > 0
+	return (cost_bbcode(card, true) + " " if show_cost else "") + escaped(caption)
 
 static func card_tooltip(card: Dictionary) -> Control:
 	var panel := PanelContainer.new()
@@ -283,9 +398,9 @@ static func card_tooltip(card: Dictionary) -> Control:
 		label.text = ""
 	else:
 		label.text = "[b]%s[/b]  %s\n%s\n%s" % [escaped(str(card.get("name", ""))), cost_bbcode(card), stats_bbcode(card), formatted_rules(card)]
-		var statuses := status_lines(card)
+		var statuses := status_lines_bbcode(card, 28)
 		if not statuses.is_empty():
-			label.text += "\n[color=#ddcc99]%s[/color]" % escaped(" · ".join(statuses))
+			label.text += "\n[color=#ddcc99]%s[/color]" % "\n".join(statuses)
 		label.text = label.text.replace("14x14", "28x28")
 	panel.add_child(label)
 	return panel
@@ -298,20 +413,30 @@ static func deck_portrait_id(definitions: Dictionary, deck_ids: Array) -> String
 
 static func status_lines(card: Dictionary) -> Array[String]:
 	var result: Array[String] = []
+	for entry: Dictionary in status_entries(card):
+		result.append(str(entry.label))
+	return result
+
+static func status_entries(card: Dictionary) -> Array[Dictionary]:
 	if bool(card.get("hidden", false)):
-		return result
+		return []
+	var entries: Array[Dictionary] = []
 	if bool(card.get("flooded", false)):
-		result.append("Flood danger: this creature will drown after attacking unless protected" if bool(card.get("flooding_danger", false)) else "Flooded position: this creature is protected from drowning")
+		entries.append({"key": "aquatic", "label": "Flood danger: this creature will drown after attacking unless protected" if bool(card.get("flooding_danger", false)) else "Flooded position: this creature is protected from drowning"})
 	var status: Dictionary = card.get("status", {}) if card.get("status", {}) is Dictionary else {}
-	for key: String in ["charges", "poison", "frozen", "delayed", "adrenaline", "dive"]:
+	for key: String in ["charges", "poison", "frozen", "delayed", "adrenaline", "dive", "lives",
+		"sosa", "steam", "storedpower", "swarmhp", "nova", "nova2", "gpull", "mode", "shardgolem"]:
 		var value := int(card.get(key, status.get(key, 0)))
 		if value != 0:
-			result.append("%s %d" % [key.capitalize(), value])
+			entries.append({"key": key, "label": state_label(key, value)})
 	var flags: Variant = card.get("flags", [])
-	for flag: String in ["burrowed", "immaterial", "momentum", "airborne", "aquatic", "nocturnal", "poisonous", "ranged", "voodoo", "reflective", "cloak", "aflatoxin", "neuro", "psionic", "patience"]:
+	for flag: String in ["burrowed", "immaterial", "momentum", "airborne", "aquatic", "nocturnal",
+		"poisonous", "ranged", "voodoo", "reflective", "cloak", "aflatoxin", "neuro", "psionic",
+		"patience", "appeased", "drawlock", "golem", "mutant", "pendstate", "precognition",
+		"protectdeck", "ready", "sabbath", "sanctuary", "tunnel", "vindicated", "bug"]:
 		if bool(card.get(flag, status.get(flag, false))) or flags is Array and flag in flags:
-			result.append(flag.capitalize())
-	return result
+			entries.append({"key": flag, "label": flag.capitalize()})
+	return entries
 
 static func short_rules(card: Dictionary) -> String:
 	if bool(card.get("hidden", false)):
@@ -331,13 +456,23 @@ static func make_instance(card: Dictionary) -> TCGCardInstance:
 	var definition := CardDefinition.new()
 	definition.id = StringName(str(card.get("id", ""))) if not bool(card.get("hidden", false)) else &""
 	definition.card_name = "" if bool(card.get("hidden", false)) else str(card.get("name", "Unknown card"))
-	definition.card_class = Constants.CardClass.MINION
+	var kind := str(card.get("kind", "creature"))
+	definition.card_class = {
+		"creature": Constants.CardClass.MINION,
+		"weapon": Constants.CardClass.GEAR,
+		"shield": Constants.CardClass.GEAR,
+		"spell": Constants.CardClass.SPECIAL,
+		"permanent": Constants.CardClass.SPECIAL,
+		"pillar": Constants.CardClass.SPECIAL,
+	}.get(kind, Constants.CardClass.SPECIAL)
+	definition.subclass = kind.capitalize()
 	definition.hp = int(card.get("max_hp", card.get("hp", 1)))
 	definition.attack = int(card.get("attack", 0))
 	definition.defense = 0
 	definition.speed = 0
 	definition.art_battle = card_art(card)
 	definition.art_thumbnail = definition.art_battle
+	definition.art_focus = card_focus(card)
 	var ability := CardAbility.new()
 	ability.ability_name = rules_heading(card)
 	ability.description = rules_text(card)

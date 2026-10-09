@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "common_magic_cast"
+display_name = "Common · Magic Cast"
+amount = 60
+lifetime = 1.15
+explosiveness = 0.5
+emission_width = 0.72
+emission_height = 0.72
+emission_shape = 3
+emission_inner_ratio = 0.68
+spread = 180.0
+gravity = Vector2(0, -8)
+velocity_min = 8.0
+velocity_max = 30.0
+radial_accel_min = -24.0
+radial_accel_max = 28.0
+tangential_accel_min = -72.0
+tangential_accel_max = 72.0
+orbit_velocity_min = -0.34
+orbit_velocity_max = 0.34
+scale_min = 0.22
+scale_max = 0.72
+scale_curve = 3
+brightness = 1.48
+opacity = 0.92
+fade_in = 0.04
+fade_out = 0.8
+base_color = Color(0.58, 0.24, 1, 1)
+palette_colors = PackedColorArray(0.25, 0.08, 0.72, 1, 0.58, 0.24, 1, 1, 0.2, 0.78, 1, 1)
+texture_size = 44
+glow_power = 1.85

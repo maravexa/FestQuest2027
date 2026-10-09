@@ -93,6 +93,9 @@ static func ability_to_json(ability: CardAbility) -> Dictionary:
 		# it round-trips straight back into the editor dropdown; ModLoader also accepts shape names.
 		"projectile_shape": ability.projectile_shape,
 		"vfx_scale": ability.vfx_scale,
+		"tracer_particle_id": str(ability.tracer_particle_id),
+		"impact_particle_id": str(ability.impact_particle_id),
+		"sound_effect_id": str(ability.sound_effect_id),
 	}
 
 
@@ -128,6 +131,9 @@ static func ability_from_json(d: Dictionary) -> CardAbility:
 			a.elemental_resistances.append(ModLoader.ELEMENT_MAP[str(r)])
 	a.projectile_shape = ModLoader._parse_projectile_shape(d.get("projectile_shape", 0))
 	a.vfx_scale = float(d.get("vfx_scale", 1.0))
+	a.tracer_particle_id = StringName(str(d.get("tracer_particle_id", "")))
+	a.impact_particle_id = StringName(str(d.get("impact_particle_id", "")))
+	a.sound_effect_id = StringName(str(d.get("sound_effect_id", "")))
 	return a
 
 

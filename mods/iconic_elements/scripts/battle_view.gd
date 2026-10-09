@@ -10,10 +10,33 @@ const Pip = preload("res://mods/iconic_elements/scripts/quanta_pip.gd")
 const Support = preload("res://mods/iconic_elements/scripts/support_presenter.gd")
 const Preview = preload("res://mods/iconic_elements/scripts/preview_controller.gd")
 const StatusPip = preload("res://mods/iconic_elements/scripts/status_pip.gd")
+const Timing = preload("res://mods/iconic_elements/scripts/presentation_timing.gd")
+const Timeline = preload("res://mods/iconic_elements/scripts/action_timeline.gd")
+const QuantaProgressBorder = preload("res://mods/iconic_elements/scripts/quanta_progress_border.gd")
+const Sandbox = preload("res://mods/iconic_elements/scripts/sandbox_controller.gd")
+const HandTile = preload("res://mods/iconic_elements/scripts/hand_card.gd")
+const CoinFlip = preload("res://shared/ui/coin_flip_overlay.gd")
+const SharedParticlePreset = preload("res://shared/types/particle_preset.gd")
+const SharedParticlePresetLibrary = preload("res://shared/util/particle_preset_library.gd")
+const SharedParticleColorMappings = preload("res://shared/util/particle_color_mapping_library.gd")
+const ParticleDefaults = preload("res://mods/iconic_elements/scripts/particle_defaults.gd")
+const GraveyardMenu = preload("res://icons_tcg/ui/conjure_select_menu.gd")
 const REFERENCE := Vector2(1600, 980)
-const CARD_EDGE := 105.0
-const CREATURE_STEP := Vector2(118, 95)
-const CREATURE_FIELD_WIDTH := 1060.0
+const PANEL_GAP := 8.0
+const CARD_EDGE := 110.0
+const PERMANENT_EDGE := 92.0
+const CREATURE_STEP := Vector2(118, 110)
+const CREATURE_FIELD_WIDTH := 1074.0
+const SUPPORT_HEIGHT := 148.0
+const CREATURE_FIELD_HEIGHT := 330.0
+## Generation particles travel upward out of permanent cards. Keep the scroll's horizontal crop,
+## but give their alpha ramp enough vertical room to finish instead of cutting off at the panel edge.
+const PERMANENT_EFFECT_OVERFLOW := 96.0
+const OPPONENT_FIELD_X := 228.0
+const PLAYER_FIELD_X := 298.0
+const OPPONENT_FIELD_Y := 156.0
+const PLAYER_FIELD_Y := 494.0
+const EQUIPMENT_WIDTH := 440.0
 const INK := Color("e6e6e6")
 const MUTED := Color("aaaaaa")
 const GOLD := Color("ddcc99")
@@ -23,6 +46,7 @@ var catalog
 var engine
 var local_side: int = 0
 var multiplayer_mode: bool = false
+var action_gate: Callable
 var _stage: Control
 var _content: Control
 var _combat_log: CombatLogController
@@ -42,6 +66,8 @@ var _last_timer_signature: String = ""
 var _unit_controls: Dictionary = {}
 var _mark_centers: Dictionary = {}
 var _floating_quanta: Array[Label] = []
+var _floating_quanta_table: Array[Label] = []
+var _quanta_wipes: Array[CPUParticles2D] = []
 var _floating_health: Array[Label] = []
 var _permanent_scrolls: Dictionary = {}
 var _permanent_effects: Dictionary = {}
@@ -54,9 +80,23 @@ var _seen_widgets: Dictionary = {}
 var _previous_unit_centers: Dictionary = {}
 var _ability_tracers: AttackArrowsOverlay
 var _visible_players: Dictionary = {}
+var _live_players: Dictionary = {}
 var _unit_sides: Dictionary = {}
-var _pending_combat_events: Array[Dictionary] = []
-var _draining_combat_events := false
+var _timeline := Timeline.new()
+var _pending_combat_events: Array[Dictionary] = _timeline.pending
+var _draining_combat_events: bool:
+	get: return _timeline.running
+var _presented_player_hp: Dictionary = {}
+var _presented_unit_hp: Dictionary = {}
+var _hold_presented_player_hp := false
+var _presentation_players: Dictionary = {}
+var _unseen_combat_events := false
+var _unseen_face_attacks := false
+var _unseen_automatic_attacks := false
+var _graveyard_menu: ConjureSelectMenu
+var _graveyard_catcher: ColorRect
+var _coin_flip_presenting := true
+var _sandbox: RefCounted
 
 func configure(p_catalog, p_engine, p_local_side: int = 0, p_multiplayer_mode: bool = false) -> void:
 	catalog = p_catalog
@@ -72,6 +112,11 @@ func configure(p_catalog, p_engine, p_local_side: int = 0, p_multiplayer_mode: b
 			_last_event_id = maxi(_last_event_id, int(event.get("id", 0)))
 
 func _ready() -> void:
+	_sandbox = Sandbox.new(self)
+	add_child(_timeline)
+	_timeline.effects_active = _combat_effects_active
+	_timeline.beat_started.connect(_present_combat_beat)
+	_timeline.finished.connect(_presentation_completed)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var background := ColorRect.new()
@@ -95,6 +140,27 @@ func _ready() -> void:
 	resized.connect(_fit)
 	_fit()
 	refresh()
+	_show_opening_coin_flip.call_deferred()
+
+func _show_opening_coin_flip() -> void:
+	if engine == null or not is_inside_tree():
+		_coin_flip_presenting = false
+		return
+	var first_side := int(engine.turn)
+	var winner_text := "PLAYER %d GOES FIRST" % (first_side + 1)
+	if local_side >= 0:
+		winner_text = "YOU GO FIRST" if first_side == local_side else "OPPONENT GOES FIRST"
+	var overlay: Control = CoinFlip.new()
+	overlay.winner_text = winner_text
+	var coin_faces: Array[Texture2D] = [
+		Constants.get_living_type_icon(Constants.LivingType.LIVING),
+		Constants.get_living_type_icon(Constants.LivingType.UNDEAD),
+	]
+	overlay.face_textures = coin_faces
+	add_child(overlay)
+	await overlay.finished
+	_coin_flip_presenting = false
+	_refresh_hand()
 
 func _build_shared_controls() -> void:
 	_combat_log = CombatLogController.new()
@@ -104,11 +170,16 @@ func _build_shared_controls() -> void:
 	_combat_log.game_context = DevCheats.Game.ICONIC_ELEMENTS
 	_combat_log.card_row_height = CombatLogController.CARD_ROW_HEIGHT
 	_combat_log.card_reference_resolver = _log_card_reference
-	_combat_log.exit_requested.connect(func() -> void: exit_requested.emit())
+	_combat_log.extra_command_help = ["  /sandbox               toggle in-match Sandbox tools (Dev Tools)"]
+	_combat_log.command_submitted.connect(_on_dev_command)
+	# The match-bar X is a pause request, just like Escape. Leaving the match is
+	# deliberately a second action inside PauseOverlay so an accidental click
+	# cannot abandon a run.
+	_combat_log.exit_requested.connect(_show_pause_overlay)
 	_end_button = Button.new()
 	_end_button.name = "EndTurn"
 	_end_button.custom_minimum_size = Vector2(120, CombatLogController.control_height())
-	_end_button.add_theme_font_size_override("font_size", 20)
+	_end_button.add_theme_font_size_override("font_size", 16)
 	for state: String in ["normal", "hover", "pressed", "disabled", "focus"]:
 		var style := Adapter.panel_style(Color(0.13, 0.13, 0.13, 0.9), GOLD, 4)
 		style.content_margin_top = 2
@@ -129,14 +200,17 @@ func _build_shared_controls() -> void:
 	_stage.add_child(_support)
 	var opponent := 1 - _shown_side
 	# Public opposing plays flash over the top-left deck/hand area, never over our cards.
-	var opponent_flash := _corner_host(Rect2(14, 8, 142, 142), "OpponentCardFlash")
+	var opponent_flash := _corner_host(Rect2(14, 8, Timing.HAND_EDGE, 466), "OpponentCardFlash")
 	opponent_flash.z_index = 10
-	var player_timer := _corner_host(_creature_grid_cell(_shown_side, 18), "PlayerTurnTimer")
-	var opponent_timer := _corner_host(_creature_grid_cell(opponent, 8), "OpponentTurnTimer")
+	var player_timer := _corner_host(_creature_grid_cell(_shown_side, 9), "PlayerTurnTimer")
+	var opponent_timer := _corner_host(_creature_grid_cell(opponent, 17), "OpponentTurnTimer")
 	_support.configure_hosts(null, opponent_flash, player_timer, opponent_timer)
 	_ability_tracers = AttackArrowsOverlay.new()
 	_ability_tracers.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ability_tracers.z_index = 12
+	# This sibling is created after the board, so z=0 still paints over its panels.
+	# Cloak fog uses z=1 and therefore masks the source end of a tracer while the
+	# exposed portion can emerge from the fog toward its target.
+	_ability_tracers.z_index = 0
 	_stage.add_child(_ability_tracers)
 
 func _corner_host(rect: Rect2, node_name: String) -> Control:
@@ -159,11 +233,46 @@ func _fit() -> void:
 func refresh() -> void:
 	if _content == null or engine == null or engine.players.size() != 2:
 		return
+	var unseen := _summarize_unseen_events()
+	_unseen_combat_events = bool(unseen.combat)
+	_unseen_face_attacks = bool(unseen.face)
+	_unseen_automatic_attacks = bool(unseen.automatic)
+	_live_players.clear()
+	for side in 2:
+		_live_players[side] = engine.visible_player(side, local_side)
+	# Hold the public pre-action board while its native effects are presented.
+	if _presentation_players.is_empty() and _unseen_automatic_attacks:
+		_presentation_players = _visible_players.duplicate(true)
+		# Effects may create sources within the same atomic action. Keep old targets
+		# for their death beats, but add only units which actually act later in this
+		# action. Adding every new unit exposed replacements (notably Skull Shield's
+		# Skeleton) on top of their predecessor before the attack tracer fired.
+		var event_sources: Dictionary = unseen.sources
+		for side: int in _presentation_players:
+			var latest: Dictionary = _live_players[side]
+			for zone: String in ["creatures", "pillars"]:
+				var retained: Array = _presentation_players[side].get(zone, [])
+				var known: Dictionary = {}
+				for unit: Dictionary in retained:
+					known[int(unit.uid)] = true
+				for unit: Dictionary in latest.get(zone, []):
+					if not known.has(int(unit.uid)) and event_sources.has(int(unit.uid)):
+						retained.append(unit.duplicate(true))
+				_presentation_players[side][zone] = retained
+			for zone: String in ["weapon", "shield"]:
+				var unit: Dictionary = latest.get(zone, {})
+				if _presentation_players[side].get(zone, {}).is_empty() \
+						and event_sources.has(int(unit.get("uid", -1))):
+					_presentation_players[side][zone] = unit.duplicate(true)
 	# Resolve privacy once per refresh, not once per tile and target affordance.
 	_visible_players.clear()
 	_unit_sides.clear()
 	for side in 2:
-		var player: Dictionary = engine.visible_player(side, local_side)
+		var latest: Dictionary = _live_players[side]
+		var player: Dictionary = _presentation_players.get(side, latest).duplicate(true)
+		# Resource totals and hand legality are actionable state, not a combat pose.
+		# Keep them live while field entities remain on their pre-action snapshot.
+		player["quanta"] = latest.get("quanta", {}).duplicate(true)
 		_visible_players[side] = player
 		for zone: String in ["creatures", "pillars"]:
 			for unit: Dictionary in player.get(zone, []):
@@ -171,6 +280,8 @@ func refresh() -> void:
 		for zone: String in ["weapon", "shield"]:
 			if not player.get(zone, {}).is_empty():
 				_unit_sides[int(player[zone].get("uid", -1))] = side
+	_hold_presented_player_hp = _draining_combat_events or not _pending_combat_events.is_empty() \
+		or _unseen_face_attacks
 	var turn_changed := _last_turn != int(engine.turn)
 	if turn_changed or engine.winner >= 0:
 		_pending_hand = -1
@@ -182,18 +293,18 @@ func refresh() -> void:
 	_seen_widgets.clear()
 	_unit_controls.clear()
 	var foe := 1 - _shown_side
-	_draw_player(foe, Rect2(1300, 8, 280, 176), false)
-	_draw_quanta(foe, Rect2(1300, 194, 280, 284))
-	_draw_quanta(_shown_side, Rect2(10, 502, 280, 280))
-	_draw_player(_shown_side, Rect2(10, 792, 280, 176), true)
-	_draw_permanents(foe, Rect2(230, 0, 720, 152))
-	_draw_equipment(foe, Rect2(960, 0, 330, 152))
+	_draw_player(foe, Rect2(1310, 0, 282, 184), false)
+	_draw_quanta(foe, Rect2(1310, 192, 282, 294))
+	_draw_quanta(_shown_side, Rect2(8, 494, 282, 294))
+	_draw_player(_shown_side, Rect2(8, 796, 282, 184), true)
+	_draw_permanents(foe, Rect2(OPPONENT_FIELD_X, 0, CREATURE_FIELD_WIDTH - PANEL_GAP - EQUIPMENT_WIDTH, SUPPORT_HEIGHT))
+	_draw_equipment(foe, Rect2(OPPONENT_FIELD_X + CREATURE_FIELD_WIDTH - EQUIPMENT_WIDTH, 0, EQUIPMENT_WIDTH, SUPPORT_HEIGHT))
 	_draw_creatures(foe)
 	_draw_creatures(_shown_side)
-	_draw_permanents(_shown_side, Rect2(300, 828, 720, 152))
-	_draw_equipment(_shown_side, Rect2(1030, 828, 330, 152))
-	_draw_hand(foe, Rect2(10, 4, 210, 474))
-	_draw_hand(_shown_side, Rect2(1370, 502, 210, 474))
+	_draw_permanents(_shown_side, Rect2(PLAYER_FIELD_X, 832, CREATURE_FIELD_WIDTH - PANEL_GAP - EQUIPMENT_WIDTH, SUPPORT_HEIGHT))
+	_draw_equipment(_shown_side, Rect2(PLAYER_FIELD_X + CREATURE_FIELD_WIDTH - EQUIPMENT_WIDTH, 832, EQUIPMENT_WIDTH, SUPPORT_HEIGHT))
+	_draw_hand(foe, Rect2(8, 0, 212, 486))
+	_draw_hand(_shown_side, Rect2(1380, 494, 212, 486))
 	for key: String in _widgets.keys():
 		if not _seen_widgets.has(key):
 			var stale: Control = _widgets[key]
@@ -209,6 +320,7 @@ func refresh() -> void:
 func _process(_delta: float) -> void:
 	if engine == null or _support == null:
 		return
+	_refresh_damage_previews()
 	var value: Variant = engine.get("timer_seconds")
 	var seconds := float(value) if value != null and multiplayer_mode and engine.winner < 0 else -1.0
 	var signature := "%d:%d" % [ceili(seconds), int(engine.turn)]
@@ -237,37 +349,59 @@ func _log_card_reference(key: String) -> Dictionary:
 func _notice(message: String, event_type: String = "normal") -> void:
 	_combat_log.add_event(message, event_type, "hint")
 
-func _creature_grid_cell(side: int, grid_index: int) -> Rect2:
-	var field_x := 300.0 if side == _shown_side else 230.0
-	var field_y := 493.0 if side == _shown_side else 158.0
-	var inset_x := (CREATURE_FIELD_WIDTH - (CARD_EDGE + CREATURE_STEP.x * 8.0)) * 0.5
-	return Rect2(Vector2(field_x + inset_x + (grid_index % 9) * CREATURE_STEP.x,
-		field_y + 4.0 + (grid_index / 9) * CREATURE_STEP.y), Vector2.ONE * CARD_EDGE)
+func _on_dev_command(command: String) -> void:
+	var first := command.strip_edges().to_lower().split(" ", false)[0] if not command.strip_edges().is_empty() else ""
+	if first == "sandbox":
+		_sandbox.toggle_sandbox_mode()
+	else:
+		_combat_log.add_event("unknown command \"/%s\". Type /help for the list." % command, "warning", "dev")
 
-func _creature_slot_order(side: int) -> Array[int]:
-	# Original slots begin at the middle of the field and grow outwards. Slots 0–5
-	# are the stable centre-six protected after Flooding settles; the native rules
-	# briefly expose slots 6–7 as safe when Flooding first enters play.
-	var order: Array[int] = [13, 12, 14, 11, 15, 10, 16]
-	var outer_row := 0 if side == _shown_side else 2
-	for column: int in [4, 3, 5, 2, 6, 1, 7, 0, 8]:
-		order.append(outer_row * 9 + column)
-	var edge_row := 2 if side == _shown_side else 0
-	for column: int in [4, 3, 5, 2, 6, 1, 7]:
-		order.append(edge_row * 9 + column)
-	return order
+func _creature_grid_cell(side: int, grid_index: int) -> Rect2:
+	var field_x := PLAYER_FIELD_X if side == _shown_side else OPPONENT_FIELD_X
+	var field_y := PLAYER_FIELD_Y if side == _shown_side else OPPONENT_FIELD_Y
+	var inset_x := (CREATURE_FIELD_WIDTH - (CARD_EDGE + CREATURE_STEP.x * 8.0)) * 0.5
+	var cell := Rect2(Vector2(field_x + inset_x + (grid_index % 9) * CREATURE_STEP.x,
+		field_y + (grid_index / 9) * CREATURE_STEP.y), Vector2.ONE * CARD_EDGE)
+	return cell
 
 func _creature_cell(side: int, slot: int) -> Rect2:
-	var order := _creature_slot_order(side)
-	return _creature_grid_cell(side, order[clampi(slot, 0, order.size() - 1)])
+	# Native slot order owns attacks and Flooding, but its presentation begins in
+	# the seven-card centre row and expands from the middle outward. The remaining
+	# sixteen slots fill the two eight-card outer rows in the same centre-out order.
+	slot = clampi(slot, 0, 22)
+	var center_columns: Array[int] = [3, 2, 4, 1, 5, 0, 6]
+	var outer_columns: Array[int] = [3, 4, 2, 5, 1, 6, 0, 7]
+	var native_row := 1 if slot < 7 else (0 if slot < 15 else 2)
+	var column := center_columns[slot] if slot < 7 else outer_columns[slot - 7 if slot < 15 else slot - 15]
+	var row := native_row if side == _shown_side else 2 - native_row
+	var origin := _creature_grid_cell(side, 0).position + Vector2(0, row * CREATURE_STEP.y)
+	origin.x += CREATURE_STEP.x * (1.0 + column if native_row == 1 else 0.5 + column)
+	return Rect2(origin, Vector2.ONE * CARD_EDGE)
 
 func _draw_creatures(side: int) -> void:
 	var player := _display_player(side)
 	var creatures: Array = player.get("creatures", [])
-	var top := 158 if side != _shown_side else 493
-	var left := 230 if side != _shown_side else 300
-	var field := _panel(_content, Rect2(left, top, CREATURE_FIELD_WIDTH, 329), PANEL_FILL, PANEL_EDGE)
+	var top := OPPONENT_FIELD_Y if side != _shown_side else PLAYER_FIELD_Y
+	var left := OPPONENT_FIELD_X if side != _shown_side else PLAYER_FIELD_X
+	var field := _panel(_content, Rect2(left, top, CREATURE_FIELD_WIDTH, CREATURE_FIELD_HEIGHT), PANEL_FILL, PANEL_EDGE)
 	field.name = "Creatures%d" % side
+	if bool(player.get("cloaked", false)) and side != local_side:
+		_draw_cloak_fog(side, &"creatures", field.get_rect())
+	field.mouse_filter = Control.MOUSE_FILTER_STOP
+	if not field.has_meta("sandbox_connected"):
+		field.set_meta("sandbox_connected", true)
+		field.gui_input.connect(func(event: InputEvent) -> void:
+			if _sandbox.handles_ctrl_click() and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+				var local_point: Vector2 = _stage.get_global_transform().affine_inverse() * event.global_position
+				var closest_slot := 0
+				var closest_distance := INF
+				for candidate in 23:
+					var distance := _creature_cell(side, candidate).get_center().distance_squared_to(local_point)
+					if distance < closest_distance:
+						closest_distance = distance
+						closest_slot = candidate
+				_sandbox.open_zone_editor(side, "creature", closest_slot)
+				field.accept_event())
 	var safe_slots := int(player.get("flooding_safe_slots", 23))
 	if safe_slots < 23:
 		for slot in range(safe_slots, 23):
@@ -279,6 +413,7 @@ func _draw_creatures(side: int) -> void:
 		var unit: Dictionary = creatures[index]
 		var slot := clampi(int(unit.get("slot", index)), 0, 22)
 		var tile := _tile(unit, _creature_cell(side, slot), true)
+		tile._ability.show()
 		if not tile.has_meta("field_connected"):
 			tile.set_meta("field_connected", true)
 			tile.mouse_entered.connect(func() -> void: tile.z_index = 5)
@@ -287,7 +422,68 @@ func _draw_creatures(side: int) -> void:
 		if tile.z_index != 5:
 			tile.z_index = 4 if tile.selected else 2
 	if bool(player.get("cloaked", false)) and side != local_side:
-		_text(_content, "CLOAKED", Rect2(690, top + 154, 220, 26), 22, MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_draw_cloak_label(side, field.get_rect())
+
+func _draw_cloak_fog(side: int, zone: StringName, rect: Rect2) -> void:
+	var key := "cloak_fog:%d:%s" % [side, str(zone)]
+	var fog: Control = _widgets.get(key)
+	if fog == null:
+		fog = Control.new()
+		fog.name = "CloakFog%d%s" % [side, str(zone).capitalize()]
+		fog.clip_contents = true
+		fog.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		fog.z_index = 1
+		_widgets[key] = fog
+		var particles := CPUParticles2D.new()
+		particles.name = "DarknessFogParticles"
+		var particle_preset: Resource = SharedParticlePresetLibrary.load_by_id(
+			"iconic_elements_quanta_generation", &"iconic_elements")
+		if particle_preset == null:
+			particle_preset = SharedParticlePreset.new()
+		particle_preset.apply_to(particles, maxf(rect.size.x, rect.size.y),
+			_quanta_particle_palette(11).colors)
+		particles.one_shot = false
+		particles.amount = 144
+		particles.lifetime = 3.2
+		particles.explosiveness = 0.0
+		particles.emission_rect_extents = rect.size * 0.5
+		particles.direction = Vector2.UP
+		particles.spread = 180.0
+		particles.gravity = Vector2.ZERO
+		particles.initial_velocity_min = 4.0
+		particles.initial_velocity_max = 12.0
+		particles.scale_amount_min = 5.0
+		particles.scale_amount_max = 9.0
+		if particles.material is CanvasItemMaterial:
+			(particles.material as CanvasItemMaterial).blend_mode = CanvasItemMaterial.BLEND_MODE_MIX
+		particles.emitting = true
+		fog.add_child(particles)
+	_seen_widgets[key] = true
+	_place(_content, fog, rect.grow(-4))
+	var particles: CPUParticles2D = fog.get_node("DarknessFogParticles")
+	particles.position = fog.size * 0.5
+	particles.emission_rect_extents = fog.size * 0.5
+
+func _draw_cloak_label(side: int, rect: Rect2) -> void:
+	var key := "cloak_label:%d" % side
+	var label: Label = _widgets.get(key)
+	if label == null:
+		label = Label.new()
+		label.name = "CloakedLabel%d" % side
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.add_theme_color_override("font_color", Color.WHITE)
+		label.add_theme_color_override("font_outline_color", Color(0.78, 0.9, 1.0, 0.9))
+		label.add_theme_color_override("font_shadow_color", Color(1, 1, 1, 0.72))
+		label.add_theme_constant_override("outline_size", 10)
+		label.add_theme_constant_override("shadow_outline_size", 16)
+		label.z_index = 6
+		_widgets[key] = label
+	_seen_widgets[key] = true
+	label.text = "CLOAKED"
+	label.add_theme_font_size_override("font_size", 66)
+	_place(_content, label, rect)
 
 func _draw_hand(side: int, rect: Rect2) -> void:
 	_panel(_content, rect, PANEL_FILL, PANEL_EDGE).name = "HandSection%d" % side
@@ -297,6 +493,13 @@ func _draw_hand(side: int, rect: Rect2) -> void:
 	hand.name = "PlayerHand" if side == _shown_side else "OpponentHand"
 	_place(_content, hand, rect.grow(-4))
 	hand.card_pressed.connect(func(index: int) -> void:
+		if _sandbox.handles_ctrl_click():
+			var visible: Dictionary = _live_players.get(side, {})
+			if index >= 0 and index < visible.get("hand_cards", []).size() and not bool(visible.hand_cards[index].get("hidden", false)):
+				_sandbox.open_card_editor(side, int(visible.hand_cards[index].uid))
+			else:
+				_sandbox.open_hand_editor(side)
+			return
 		if side == local_side:
 			_hand_selected(index)
 		else:
@@ -306,28 +509,34 @@ func _draw_hand(side: int, rect: Rect2) -> void:
 	hand.preview_requested.connect(_show_card_preview)
 	hand.hover_preview_requested.connect(_show_hover_preview)
 	hand.hover_preview_ended.connect(_hide_hover_preview)
+	hand.gui_input.connect(func(event: InputEvent) -> void:
+		if _sandbox.handles_ctrl_click() and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			_sandbox.open_hand_editor(side)
+			hand.accept_event())
 	_hands[side] = hand
 	if side == _shown_side:
 		_hand_area = hand
 
 func _refresh_hand() -> void:
 	for side: int in _hands:
-		var visible := _display_player(side)
+		# Combat can retain field units while attack/death beats drain, but a
+		# resolved spell must leave its hand immediately.
+		var visible: Dictionary = _live_players[side]
 		var data: Array = []
 		for index in visible.get("hand_cards", []).size():
 			var card: Dictionary = visible.hand_cards[index].duplicate(true)
 			card["presentation_in_hand"] = true
 			card["presentation_hand_index"] = index
-			card["presentation_playable"] = side == local_side and _my_turn() and bool(card.get("can_play", false))
+			card["presentation_playable"] = side == local_side and _owns_active_turn() and bool(card.get("can_play", false))
 			var targetable := _can_target(side, int(card.get("uid", -1)))
 			card["presentation_targetable"] = targetable or side == local_side and _discard_mode
 			card["presentation_selected"] = side == local_side and _pending_hand == index
-			card["presentation_dimmed"] = side == local_side and not _discard_mode and not targetable and (not _my_turn() or not card.get("can_play", false))
+			card["presentation_dimmed"] = side == local_side and not _discard_mode and not targetable and (not _owns_active_turn() or not card.get("can_play", false))
 			data.append(card)
 		_hands[side].update_cards(data)
 	_end_button.disabled = not _my_turn()
-	_end_button.text = "DISCARD" if _discard_mode else "END TURN" if _my_turn() else "MATCH OVER" if engine.winner >= 0 else "WATCHING" if local_side < 0 else "OPPONENT'S TURN"
-	_end_button.tooltip_text = "Choose a hand card to discard and end the turn" if _discard_mode else "End your turn"
+	_end_button.text = "DISCARD" if _discard_mode else "DONE (spacebar)" if _my_turn() else "MATCH OVER" if engine.winner >= 0 else "WATCHING" if local_side < 0 else "OPPONENT'S TURN"
+	_end_button.tooltip_text = "Choose a hand card to discard and end the turn" if _discard_mode else "Finish your turn (Spacebar)"
 
 func _display_player(side: int) -> Dictionary:
 	return _visible_players.get(side, {})
@@ -352,7 +561,10 @@ func _process_settled_events(generation: int) -> void:
 			var scroll: ScrollContainer = _permanent_scrolls[side]
 			var clip: Control = _permanent_effects[side]
 			var bar := scroll.get_h_scroll_bar()
-			clip.size = scroll.size - Vector2(0, bar.size.y if bar.visible else 0)
+			var visible_height := scroll.size.y - (bar.size.y if bar.visible else 0.0)
+			clip.position = scroll.position - Vector2(0, PERMANENT_EFFECT_OVERFLOW)
+			clip.size = Vector2(scroll.size.x, visible_height + PERMANENT_EFFECT_OVERFLOW)
+			clip.get_child(0).position.y = PERMANENT_EFFECT_OVERFLOW
 		_process_events()
 		_previous_unit_centers.clear()
 
@@ -369,16 +581,56 @@ func _process_events() -> void:
 			continue
 		match str(event.get("type", "")):
 			"quanta": _show_quanta_gain(event)
-			"ability_target": _show_ability_tracer(_combat_event_with_positions(event))
+			"ability_used": _play_event_sound(event, &"attack_magic")
+			"ability_target": _queue_combat_event(event)
 			"attack_target": _queue_combat_event(event)
-			"health_change": _show_health_change(_combat_event_with_positions(event))
+			"health_change": _queue_combat_event(event)
+			"death": _queue_combat_event(event)
 			"play":
 				var id := str(event.get("card_id", ""))
+				if str(engine.cards.get(id, {}).get("kind", "")) == "spell":
+					_play_card_sound(engine.cards.get(id, {}), &"attack_magic")
 				if int(event.side) != _shown_side and engine.cards.has(id):
 					_support.flash_card(false, Adapter.make_instance(engine.cards[id]))
+	_unseen_combat_events = false
+	_unseen_face_attacks = false
+	_unseen_automatic_attacks = false
+	if not _draining_combat_events and _combat_effects_active():
+		_drain_combat_events.call_deferred()
+
+func _summarize_unseen_events() -> Dictionary:
+	var result := {"combat": false, "face": false, "automatic": false, "sources": {}}
+	var events: Variant = engine.visible_events(local_side) if engine.has_method("visible_events") else engine.get("events")
+	if not events is Array:
+		return result
+	for event: Dictionary in events:
+		if int(event.get("id", 0)) <= _last_event_id or bool(event.get("hidden", false)):
+			continue
+		var event_type := str(event.get("type", ""))
+		if event_type in ["attack_target", "health_change", "ability_target", "death", "quanta"]:
+			result.combat = true
+		if event_type == "health_change" and str(event.get("target_kind", "")) == "player":
+			# Hold the pre-effect identity HP for healing/damage sequences even when
+			# they are not paired with an explicit face-attack observation.
+			result.face = true
+		if event_type == "attack_target":
+			result.automatic = true
+			if str(event.get("target_kind", "")) == "player":
+				result.face = true
+		var uid := int(event.get("source_uid", -1))
+		if uid >= 0:
+			result.sources[uid] = true
+	return result
 
 func _queue_combat_event(source_event: Dictionary) -> void:
-	_pending_combat_events.append(_combat_event_with_positions(source_event))
+	var event := _combat_event_with_positions(source_event)
+	var target_uid := int(event.get("target_uid", -1))
+	if str(event.get("type", "")) == "health_change" and str(event.get("target_kind", "")) != "player" \
+			and target_uid >= 0 and not _presented_unit_hp.has(target_uid):
+		var hp_after := int(event.get("hp_after", 0))
+		_presented_unit_hp[target_uid] = hp_after - int(event.get("amount", 0))
+		_set_presented_unit_hp(target_uid, int(_presented_unit_hp[target_uid]))
+	_pending_combat_events.append(event)
 	if not _draining_combat_events:
 		_drain_combat_events.call_deferred()
 
@@ -394,6 +646,11 @@ func _combat_event_with_positions(source_event: Dictionary) -> Dictionary:
 		event["source_position"] = _unit_controls[source].get_global_rect().get_center()
 	elif _previous_unit_centers.has(source):
 		event["source_position"] = _previous_unit_centers[source]
+	elif str(event.get("cause", "")) == "ability":
+		# An AOE spell has already left the hand by presentation time.
+		var caster_identity: Control = _identities.get(int(event.get("source_side", -1)))
+		if is_instance_valid(caster_identity):
+			event["source_position"] = caster_identity.get_global_rect().get_center()
 	if str(event.get("target_kind", "")) == "player":
 		var target_identity: Control = _identities.get(int(event.get("target_side", -1)))
 		if is_instance_valid(target_identity):
@@ -405,40 +662,187 @@ func _combat_event_with_positions(source_event: Dictionary) -> Dictionary:
 	return event
 
 func _drain_combat_events() -> void:
-	if _draining_combat_events:
-		return
-	_draining_combat_events = true
-	while is_inside_tree() and not _pending_combat_events.is_empty():
-		_show_ability_tracer(_pending_combat_events.pop_front())
-		var delay := MatchAnimation.step_delay()
-		if delay > 0.0:
-			await get_tree().create_timer(delay).timeout
-	_draining_combat_events = false
+	_timeline.start()
+
+func _present_combat_beat(group: Array[Dictionary]) -> void:
+	# Components start in one frame; health remains in native effect order. Death
+	# reconciliation waits for the completed timeline so a replacement cannot be
+	# drawn before the tracer which caused it.
+	var traced_targets: Dictionary = {}
+	for event: Dictionary in group:
+		if str(event.get("type", "")) in ["ability_target", "attack_target"]:
+			traced_targets[int(event.get("target_uid", -1))] = true
+	for event: Dictionary in group:
+		match str(event.get("type", "")):
+			"health_change":
+				# Untargeted AOE spells expose one damage observation per victim,
+				# not explicit ability-target events. Their shared presentation id
+				# makes this a simultaneous fan-out beat.
+				var target_uid := int(event.get("target_uid", -1))
+				if str(event.get("cause", "")) == "ability" and int(event.get("amount", 0)) < 0 \
+						and not traced_targets.has(target_uid):
+					var trace := event.duplicate(true)
+					trace["type"] = "ability_target"
+					trace["damage"] = -int(event.get("amount", 0))
+					_show_ability_tracer(trace)
+					traced_targets[target_uid] = true
+				_show_health_change(event)
+				_tick_presented_player_hp(event)
+				_tick_presented_unit_hp(event)
+			"death":
+				_hide_presented_unit(int(event.get("target_uid", -1)))
+			_: _show_ability_tracer(event)
+
+func _presentation_completed() -> void:
+	_hold_presented_player_hp = false
+	_presentation_players.clear()
+	_presented_unit_hp.clear()
+	refresh()
+	_sync_presented_player_hp()
+
+func _combat_effects_active() -> bool:
+	return _coin_flip_presenting or not _floating_health.is_empty() or not _floating_quanta.is_empty() \
+		or not _floating_quanta_table.is_empty() or not _quanta_wipes.is_empty() \
+		or (_ability_tracers != null and not _ability_tracers._arrows.is_empty())
+
+## Authoritative state can already be on the next turn (or terminal) while its
+## attack tracers are still being shown. Input and post-game mounting wait here.
+func is_presenting_actions() -> bool:
+	return _draining_combat_events or not _pending_combat_events.is_empty() \
+		or _unseen_combat_events or _combat_effects_active()
+
+func wait_for_presentations() -> void:
+	while is_inside_tree() and is_presenting_actions():
+		await get_tree().process_frame
 
 func _show_ability_tracer(event: Dictionary) -> void:
 	# Targeted casts describe an interaction even when it buffs, freezes or otherwise
-	# changes no HP. Automatic attacks, on the other hand, only trace an actual hit.
-	if str(event.get("type", "")) == "attack_target" and int(event.get("damage", 0)) <= 0:
-		return
-	var duration := MatchAnimation.duration(1.0)
+	# changes no HP. Automatic attacks also retain a zero-damage shield endpoint so
+	# a successful full block remains visible.
+	var event_type := str(event.get("type", ""))
+	var dodged := event_type == "attack_target" and str(event.get("outcome", "")) == "dodge"
+	if not dodged:
+		_play_event_sound(event, &"attack_magic" if event_type == "ability_target" else &"attack_physical")
+	var duration := Timing.tracer_duration()
 	if duration <= 0.0:
 		return
 	var source_position: Variant = event.get("source_position")
 	var target_position: Variant = event.get("target_position")
 	if not source_position is Vector2 or not target_position is Vector2:
 		return
-	_ability_tracers.add_flash_arrow(source_position, target_position, 3, Constants.ElementType.NONE,
+	var tracer_damage: int = maxi(0, int(event.get("damage", 0)))
+	var source_card := _event_source_card(event)
+	var element := int(event.get("element", 0))
+	var tracer_particle := ParticleDefaults.tracer_for(element,
+		StringName(str(source_card.get("tracer_particle_id", ""))))
+	var authored_impact := StringName(str(source_card.get("impact_particle_id", "")))
+	var impact_particle := ParticleDefaults.impact_for(element, authored_impact)
+	if impact_particle != &"__none__" and SharedParticlePresetLibrary.load_by_id(
+			str(impact_particle), &"iconic_elements") == null:
+		impact_particle = ParticleDefaults.impact_for(element)
+	_ability_tracers.add_flash_arrow(source_position, target_position, tracer_damage, Constants.ElementType.NONE,
 		Vector2.ZERO, duration, ProjectileShape.Kind.BOLT, 1.0, Constants.AttackType.MELEE,
-		Adapter.element_text_color(int(event.get("element", 0))))
+		Adapter.element_text_color(int(event.get("element", 0))), tracer_particle, impact_particle,
+		&"iconic_elements")
+	if str(event.get("type", "")) == "attack_target" and int(event.get("damage", 0)) == 0:
+		_show_numeric_text(target_position, "MISS" if dodged else "0", Color("ff7777"), duration)
+		if dodged:
+			AudioMgr.play_sfx(&"attack_miss", 0.05)
+
+func _tick_presented_player_hp(event: Dictionary) -> void:
+	if str(event.get("type", "")) != "health_change" or str(event.get("target_kind", "")) != "player":
+		return
+	var side: int = int(event.get("target_side", -1))
+	if side not in [0, 1] or not _presented_player_hp.has(side):
+		return
+	var delta := int(event.get("amount", 0))
+	var shown_hp: int = int(event.get("hp_after", int(_presented_player_hp[side]) + delta))
+	_presented_player_hp[side] = shown_hp
+	var identity: IdentitySquare = _identities.get(side)
+	var player: Dictionary = _display_player(side)
+	if identity != null and not player.is_empty():
+		identity.update_hp(shown_hp, int(event.get("max_hp", player.get("max_hp", 100))))
+
+func _sync_presented_player_hp() -> void:
+	for side: int in [0, 1]:
+		var player: Dictionary = _display_player(side)
+		if player.is_empty():
+			continue
+		var hp: int = int(player.get("hp", 0))
+		_presented_player_hp[side] = hp
+		var identity: IdentitySquare = _identities.get(side)
+		if identity != null:
+			identity.update_hp(hp, int(player.get("max_hp", 100)))
+
+func _tick_presented_unit_hp(event: Dictionary) -> void:
+	if str(event.get("type", "")) != "health_change" or str(event.get("target_kind", "")) == "player":
+		return
+	var uid := int(event.get("target_uid", -1))
+	if uid < 0:
+		return
+	var hp_after := int(event.get("hp_after", int(_presented_unit_hp.get(uid, 0)) + int(event.get("amount", 0))))
+	_presented_unit_hp[uid] = hp_after
+	_set_presented_unit_hp(uid, hp_after)
+	if hp_after <= 0:
+		# The tracer endpoint was captured when the event entered the queue. The retained card can
+		# therefore disappear in this same impact beat instead of lingering until every tail finishes.
+		_hide_presented_unit(uid)
+
+func _set_presented_unit_hp(uid: int, hp: int) -> void:
+	var tile: Control = _unit_controls.get(uid)
+	if not is_instance_valid(tile):
+		return
+	tile.data["hp"] = hp
+	tile.refresh_presentation()
+
+func _hide_presented_unit(uid: int) -> void:
+	var tile: Control = _unit_controls.get(uid)
+	if not is_instance_valid(tile):
+		return
+	# A permanent stack represents several native UIDs. Losing one member should update its count at
+	# reconciliation, not erase the still-living cards which share this presentation control.
+	var members: Array = tile.data.get("presentation_group_uids", [])
+	if members.size() > 1:
+		return
+	tile.hide()
 
 func _show_health_change(event: Dictionary) -> void:
-	var duration := MatchAnimation.duration(1.0)
+	var duration := Timing.duration(1.0)
 	var amount := int(event.get("amount", 0))
 	var target_position: Variant = event.get("target_position")
-	if duration <= 0.0 or amount <= 0 or not target_position is Vector2:
+	if amount < 0 and str(event.get("source_card_id", "")).is_empty() \
+			and str(event.get("cause", "")) != "ability":
+		AudioMgr.play_sfx(&"attack_physical", 0.05)
+	if duration <= 0.0 or amount == 0 or not target_position is Vector2:
 		return
+	_show_numeric_text(target_position, "+%d" % amount if amount > 0 else str(amount),
+		Color("65e58d") if amount > 0 else Color("ff7777"), duration)
+
+func _event_source_card(event: Dictionary) -> Dictionary:
+	var id := str(event.get("source_card_id", ""))
+	if not id.is_empty() and engine.cards.has(id):
+		return engine.cards[id]
+	var side := int(event.get("source_side", event.get("side", -1)))
+	var uid := int(event.get("source_uid", -1))
+	if side in [0, 1] and uid > 0 and engine.has_method("find_unit"):
+		return engine.find_unit(side, uid)
+	return {}
+
+func _play_event_sound(event: Dictionary, fallback: StringName) -> void:
+	_play_card_sound(_event_source_card(event), fallback)
+
+func _play_card_sound(card: Dictionary, fallback: StringName) -> void:
+	var sound_id := StringName(str(card.get("sound_effect_id", "")))
+	if sound_id == &"__none__":
+		return
+	if sound_id != &"" and AudioMgr.sound_path(sound_id) != "":
+		AudioMgr.play_sfx(sound_id, 0.05)
+	else:
+		AudioMgr.play_sfx(fallback, 0.05)
+
+func _show_numeric_text(target_position: Vector2, value: String, color: Color, duration: float) -> void:
 	var local_position: Vector2 = _stage.get_global_transform().affine_inverse() * target_position
-	var label := _text(_stage, "+%d" % amount, Rect2(local_position - Vector2(34, 18), Vector2(68, 40)), 32, Color("65e58d"))
+	var label := _text(_stage, value, Rect2(local_position - Vector2(34, 18), Vector2(68, 40)), 32, color)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.add_theme_constant_override("outline_size", 4)
 	label.add_theme_color_override("font_outline_color", Color.BLACK)
@@ -452,9 +856,10 @@ func _show_health_change(event: Dictionary) -> void:
 		label.queue_free())
 
 func _show_quanta_gain(event: Dictionary) -> void:
-	var duration := MatchAnimation.duration(1.0)
+	var duration := Timing.duration(1.0)
 	if duration <= 0.0:
 		return
+	_show_quanta_table_gain(event, duration)
 	var uid := int(event.get("uid", -1))
 	var tile: Control = _unit_controls.get(uid)
 	var position_hint: Vector2
@@ -469,11 +874,16 @@ func _show_quanta_gain(event: Dictionary) -> void:
 				return
 			effects_parent = clip.get_child(0)
 		position_hint = effects_parent.get_global_transform().affine_inverse() * global_center
+		_spawn_quanta_wipe(effects_parent,
+			effects_parent.get_global_transform().affine_inverse() * (tile.get_global_transform() * Vector2(tile.size.x * 0.5, tile.size.y)),
+			tile.size.x, int(event.get("element", 0)), duration)
 		var pulse := tile.create_tween().set_speed_scale(1.0 / duration)
 		pulse.tween_property(tile, "self_modulate", Color(1.8, 1.8, 1.8), 0.14)
 		pulse.tween_property(tile, "self_modulate", Color.WHITE, 0.45)
 	elif uid < 0 and _mark_centers.has(int(event.get("side", -1))):
 		position_hint = _mark_centers[int(event.side)]
+		_spawn_quanta_wipe(_stage, position_hint + Vector2(0, 66), 132.0,
+			int(event.get("element", 0)), duration)
 	else:
 		return
 	var label := _text(effects_parent, "+%d" % int(event.get("amount", 1)), Rect2(position_hint - Vector2(30, 16), Vector2(60, 36)), 30, Adapter.element_text_color(int(event.get("element", 4))))
@@ -489,10 +899,107 @@ func _show_quanta_gain(event: Dictionary) -> void:
 		_floating_quanta.erase(label)
 		label.queue_free())
 
+func _spawn_quanta_wipe(parent: Control, bottom_center: Vector2, width: float,
+		element: int, duration: float) -> void:
+	var base_color := Adapter.element_color(element)
+	var color := base_color.darkened(0.12)
+	# Keep the leading wash subdued so the actual quanta hue remains legible. The
+	# sparse particles are emitted across the complete card rather than from one
+	# tight strip, producing a distributed twinkle instead of a white fountain.
+	var cover := ColorRect.new()
+	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cover.color = Color(color.r, color.g, color.b, 0.2 if element != 0 else 0.1)
+	cover.position = bottom_center - Vector2(width * 0.5, 0.0)
+	cover.size = Vector2(width, 0.0)
+	cover.z_index = 7
+	parent.add_child(cover)
+	var particles := CPUParticles2D.new()
+	var particle_preset: Resource = SharedParticlePresetLibrary.load_by_id("iconic_elements_quanta_generation", &"iconic_elements")
+	if particle_preset == null:
+		particle_preset = SharedParticlePreset.new()
+	var palette := _quanta_particle_palette(element)
+	particle_preset.apply_to(particles, width, palette.colors)
+	if element > 0 and particles.material is CanvasItemMaterial:
+		var mapped_blend := SharedParticleColorMappings.blend_mode_for(
+			&"iconic_elements", str(element), particle_preset.blend_mode)
+		(particles.material as CanvasItemMaterial).blend_mode = \
+			CanvasItemMaterial.BLEND_MODE_ADD if mapped_blend == SharedParticlePreset.Blend.ADD \
+			else CanvasItemMaterial.BLEND_MODE_MIX
+	particles.lifetime = maxf(0.42, particles.lifetime * duration)
+	particles.position = bottom_center + Vector2(0, width * particle_preset.origin_y)
+	particles.z_index = 8
+	parent.add_child(particles)
+	_quanta_wipes.append(particles)
+	particles.finished.connect(func() -> void:
+		_quanta_wipes.erase(particles)
+		particles.queue_free())
+	var fill_time := maxf(0.12, duration * 0.3)
+	var hold_time := maxf(0.04, duration * 0.1)
+	var clear_time := maxf(0.18, duration * 0.42)
+	var wipe := create_tween()
+	wipe.set_parallel(true)
+	wipe.tween_property(cover, "position:y", bottom_center.y - width, fill_time)
+	wipe.tween_property(cover, "size:y", width, fill_time)
+	wipe.chain().tween_interval(hold_time)
+	wipe.chain().tween_callback(func() -> void: particles.emitting = true)
+	wipe.chain().set_parallel(true)
+	wipe.tween_property(cover, "position:y", bottom_center.y - width * 1.35, clear_time)
+	wipe.tween_property(cover, "modulate:a", 0.0, clear_time)
+	wipe.chain().tween_callback(cover.queue_free)
+
+static func _quanta_particle_palette(element: int) -> Gradient:
+	var palette := Gradient.new()
+	if element == 0:
+		# Quantum/Chroma generation must read as a spectrum, never as Light quanta.
+		palette.offsets = PackedFloat32Array([0.0, 0.17, 0.34, 0.51, 0.68, 0.84, 1.0])
+		palette.colors = PackedColorArray([
+			Color("d32fbe"), Color("ff3426"), Color("f2cc4d"), Color("b4ee43"),
+			Color("55b8ff"), Color("48206e"), Color("71f5ff")])
+	else:
+		var mapped := SharedParticleColorMappings.color_for(&"iconic_elements", str(element),
+			Adapter.element_color(element))
+		var base := _particle_saturated(mapped)
+		palette.offsets = PackedFloat32Array([0.0, 0.34, 0.7, 1.0])
+		palette.colors = PackedColorArray([
+			_particle_saturated(base.darkened(0.34)),
+			_particle_saturated(base.darkened(0.12)),
+			_particle_saturated(base.lightened(0.14)),
+			_particle_saturated(base.lightened(0.32))])
+	return palette
+
+static func _particle_saturated(color: Color) -> Color:
+	# White Light and black Darkness have no hue to saturate. Preserve those endpoints; every
+	# chromatic quanta color and each derived ramp stop is clamped to full saturation.
+	if color.s <= 0.001:
+		return color
+	return Color.from_hsv(color.h, 1.0, color.v, color.a)
+
+func _show_quanta_table_gain(event: Dictionary, duration: float) -> void:
+	var element := int(event.get("element", 0))
+	var pip: Control = _widgets.get("quanta:%d:%d" % [int(event.get("side", -1)), element])
+	if not is_instance_valid(pip):
+		return
+	var center := pip.get_global_rect().get_center() + Vector2(42, 0)
+	var local_position := _stage.get_global_transform().affine_inverse() * center
+	var label := _text(_stage, "+%d" % int(event.get("amount", 1)),
+		Rect2(local_position - Vector2(30, 16), Vector2(60, 36)), 28, Adapter.element_text_color(element))
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_constant_override("outline_size", 4)
+	label.add_theme_color_override("font_outline_color", Color.BLACK)
+	label.z_index = 13
+	_floating_quanta_table.append(label)
+	var tween := create_tween().set_parallel(true).set_speed_scale(1.0 / duration)
+	tween.tween_property(label, "position:y", label.position.y - 44, 0.95)
+	tween.tween_property(label, "modulate:a", 0.0, 0.55).set_delay(0.4)
+	tween.chain().tween_callback(func() -> void:
+		_floating_quanta_table.erase(label)
+		label.queue_free())
+
 func _tile(card: Dictionary, rect: Rect2, small: bool, hand_index: int = -1, parent: Node = null) -> Button:
 	var key := str(card.get("presentation_control_key", "unit:%d" % int(card.get("uid", -1))))
 	var fresh := not _widgets.has(key)
 	var tile: Button = Tile.new() if fresh else _widgets[key]
+	tile.show()
 	_widgets[key] = tile
 	_seen_widgets[key] = true
 	tile.configure(card, small)
@@ -502,10 +1009,10 @@ func _tile(card: Dictionary, rect: Rect2, small: bool, hand_index: int = -1, par
 	tile.selected = uid >= 0 and _pending_unit == uid or hand_index >= 0 and _pending_hand == hand_index
 	if uid >= 0:
 		tile.targetable = _can_target(_unit_side(uid), uid)
-		tile.ability_ready = _my_turn() and _unit_side(uid) == local_side and bool(card.get("can_activate", false))
+		tile.ability_ready = _ability_is_ready(uid)
 		for member: int in card.get("presentation_group_uids", []):
 			tile.targetable = tile.targetable or _can_target(_unit_side(member), member)
-			tile.ability_ready = tile.ability_ready or _my_turn() and _unit_side(member) == local_side and bool(engine.find_unit(local_side, member).get("can_activate", false))
+			tile.ability_ready = tile.ability_ready or _ability_is_ready(member)
 		_unit_controls[uid] = tile
 	if fresh:
 		tile.preview_requested.connect(_show_card_preview)
@@ -517,6 +1024,15 @@ func _tile(card: Dictionary, rect: Rect2, small: bool, hand_index: int = -1, par
 	if not fresh:
 		tile.refresh_presentation()
 	return tile
+
+func _ability_is_ready(uid: int) -> bool:
+	if not _owns_active_turn() or _unit_side(uid) != local_side:
+		return false
+	# The live native flag includes remaining casts, freeze/delay and exact
+	# quanta affordability; presentation snapshots may be intentionally stale.
+	var live: Dictionary = engine.find_unit(local_side, uid)
+	return not live.is_empty() and bool(live.get("can_activate", false)) \
+		and engine.action_unavailable_reason(local_side, uid).is_empty()
 
 func _show_card_preview(card: Dictionary, global_position_hint: Vector2) -> void:
 	if _preview != null and not bool(card.get("hidden", false)):
@@ -536,14 +1052,16 @@ func _draw_player(side: int, rect: Rect2, friendly: bool) -> void:
 	var color := Adapter.element_text_color(int(player.mark))
 	_panel(_content, rect, PANEL_FILL, PANEL_EDGE).name = "IdentitySection%d" % side
 	var edge := minf(rect.size.x - 8.0, rect.size.y - 8.0)
-	var identity_rect := Rect2(rect.position + Vector2((rect.size.x - edge) * 0.5, 4), Vector2.ONE * edge)
+	var identity_x := rect.position.x + 4.0 if friendly else rect.end.x - edge - 4.0
+	var identity_rect := Rect2(Vector2(identity_x, rect.position.y + 4.0), Vector2.ONE * edge)
 	var identity: IdentitySquare = _identities.get(side)
 	if identity == null:
 		identity = IdentitySquare.new()
 		identity.name = "PlayerIdentity" if friendly else "OpponentIdentity"
 		_place(_content, identity, identity_rect)
 		identity.setup(Constants.GuildFaction.IMPERIAL_LEGION, int(player.get("max_hp", 100)), friendly)
-		identity.identity_clicked.connect(func(_friendly: bool) -> void: _target(side, -1))
+		identity.set_hp_fill_color_override(IdentitySquare.HP_GREEN)
+		identity.identity_clicked.connect(func(_friendly: bool) -> void: _identity_selected(side))
 		var poison := StatusPip.new()
 		poison.name = "PlayerPoison%d" % side
 		var status_layer := Control.new()
@@ -551,9 +1069,16 @@ func _draw_player(side: int, rect: Rect2, friendly: bool) -> void:
 		identity.add_child(status_layer)
 		_place(status_layer, poison, Rect2(8, 99, 38, 38))
 		identity.set_meta("poison_pip", poison)
+		identity.set_meta("status_layer", status_layer)
 		_identities[side] = identity
 	identity.apply_color_override(Color(0.14, 0.14, 0.14), color)
-	identity.update_hp(int(player.hp), int(player.get("max_hp", 100)))
+	var authoritative_hp: int = int(player.hp)
+	if not _presented_player_hp.has(side):
+		_presented_player_hp[side] = authoritative_hp
+	elif not _hold_presented_player_hp:
+		_presented_player_hp[side] = authoritative_hp
+	identity.update_hp(int(_presented_player_hp[side]), int(player.get("max_hp", 100)))
+	identity.set_damage_preview(_raw_incoming_creature_damage(side))
 	identity.set_bottom_label(_player_name(side))
 	if side == local_side and ProfileMgr.has_profile():
 		var picture: StringName = ProfileMgr.get_profile_picture()
@@ -566,21 +1091,118 @@ func _draw_player(side: int, rect: Rect2, friendly: bool) -> void:
 		identity.set_outer_border(Color("81ecc3"), 3)
 	identity.tooltip_text = "%s · %d / %d HP · %d cards in deck%s" % [_player_name(side), player.hp, player.max_hp, player.deck.size(), " · Poison %d" % int(player.poison) if int(player.get("poison", 0)) != 0 else ""]
 	identity.get_meta("poison_pip").configure("poison", int(player.get("poison", 0)))
+	var neuro_active: bool = "neuro" in player.get("flags", [])
+	if neuro_active and not identity.has_meta("neuro_pip"):
+		var neuro := StatusPip.new()
+		neuro.name = "PlayerNeurotoxin%d" % side
+		_place(identity.get_meta("status_layer"), neuro, Rect2(50, 99, 38, 38))
+		identity.set_meta("neuro_pip", neuro)
+	if identity.has_meta("neuro_pip"):
+		identity.get_meta("neuro_pip").configure("neuro", 1 if neuro_active else 0)
+	if neuro_active:
+		identity.tooltip_text += " · Neurotoxin: each card you play adds 1 poison; Purify removes it"
 	_place(_content, identity, identity_rect)
-	var footer_y := rect.end.y + 1 if not friendly else rect.position.y - 17
-	var deck_count := _text(_content, "%d DECK" % player.deck.size(), Rect2(rect.position.x, footer_y, rect.size.x, 17), 14, INK)
+	_draw_deck_and_graveyard(side, rect, identity_rect, friendly)
+
+func _draw_deck_and_graveyard(side: int, rect: Rect2, identity_rect: Rect2, friendly: bool) -> void:
+	var gap := 6.0
+	var utility_x := identity_rect.end.x + gap if friendly else rect.position.x + 4.0
+	var utility_end := rect.end.x - 4.0 if friendly else identity_rect.position.x - gap
+	var utility := Rect2(Vector2(utility_x, rect.position.y + 4.0),
+		Vector2(maxf(1.0, utility_end - utility_x), rect.size.y - 8.0))
+	var half := (utility.size.y - gap) * 0.5
+	var card_width := minf(utility.size.x, half * 5.0 / 7.0)
+	var inset := (utility.size.x - card_width) * 0.5
+	var deck_rect := Rect2(utility.position + Vector2(inset, 0), Vector2(card_width, half))
+	var grave_rect := Rect2(Vector2(utility.position.x + inset, utility.position.y + half + gap), Vector2(card_width, half))
+	_panel(_content, deck_rect, PANEL_FILL, PANEL_EDGE).name = "Deck%d" % side
+	var deck_count := _text(_content, str(_display_player(side).deck.size()), deck_rect, 28, INK)
 	deck_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	deck_count.add_theme_constant_override("outline_size", 1)
+	deck_count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var key := "graveyard:%d" % side
+	var grave: Button = _widgets.get(key)
+	if grave == null:
+		grave = Button.new()
+		grave.name = "Graveyard%d" % side
+		grave.pressed.connect(_open_graveyard.bind(side))
+		_widgets[key] = grave
+	_seen_widgets[key] = true
+	var graveyard: Array = _display_player(side).get("graveyard", [])
+	grave.text = "☠"
+	grave.tooltip_text = "%s graveyard · %d card%s" % [_player_name(side), graveyard.size(), "" if graveyard.size() == 1 else "s"]
+	grave.add_theme_font_size_override("font_size", 42)
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		grave.add_theme_stylebox_override(state, Adapter.panel_style(PANEL_FILL.lightened(0.05 if state == "hover" else 0.0), PANEL_EDGE, 4))
+	_place(_content, grave, grave_rect)
+
+func _open_graveyard(side: int) -> void:
+	if _graveyard_menu == null:
+		_graveyard_catcher = ColorRect.new()
+		_graveyard_catcher.color = Color(0, 0, 0, 0.55)
+		_graveyard_catcher.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_graveyard_catcher.mouse_filter = Control.MOUSE_FILTER_STOP
+		_graveyard_catcher.z_index = 30
+		_graveyard_catcher.gui_input.connect(func(event: InputEvent) -> void:
+			if event is InputEventMouseButton and event.pressed:
+				_close_graveyard())
+		add_child(_graveyard_catcher)
+		_graveyard_menu = GraveyardMenu.new()
+		_graveyard_menu.z_index = 31
+		_graveyard_menu.back_pressed.connect(_close_graveyard)
+		_graveyard_menu.card_hovered.connect(func(card: TCGCardInstance, _tile: HandCard) -> void:
+			_show_hover_preview(card.definition.get_meta("iconic_elements", {}), get_viewport_rect().get_center()))
+		_graveyard_menu.card_hover_exited.connect(_hide_hover_preview)
+		_graveyard_menu.card_preview_requested.connect(func(definition: CardDefinition) -> void:
+			_preview.show_card_floating(Adapter.make_instance(definition.get_meta("iconic_elements", {})), get_viewport_rect().get_center()))
+		add_child(_graveyard_menu)
+	var definitions: Array[CardDefinition] = []
+	for card: Dictionary in _display_player(side).get("graveyard", []):
+		definitions.append(Adapter.make_instance(card).definition)
+	_graveyard_catcher.show()
+	_graveyard_menu.open_for_view(definitions, side == _shown_side)
+
+func _close_graveyard() -> void:
+	if _graveyard_catcher != null:
+		_graveyard_catcher.hide()
+	if _graveyard_menu != null:
+		_graveyard_menu.hide()
+	_hide_hover_preview()
 
 func _draw_quanta(side: int, rect: Rect2) -> void:
 	var player := _display_player(side)
 	var panel := _panel(_content, rect, PANEL_FILL, PANEL_EDGE)
 	panel.name = "Quanta%d" % side
-	var row_height := rect.size.y / 6.0
-	var width := rect.size.x / 2.0
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	if not panel.has_meta("sandbox_connected"):
+		panel.set_meta("sandbox_connected", true)
+		panel.gui_input.connect(func(event: InputEvent) -> void:
+			if _sandbox.handles_ctrl_click() and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+				_sandbox.open_quanta_editor(side)
+				panel.accept_event())
+	# Each orb straddles the cell's left edge and stands slightly taller than the
+	# row, matching the Original table silhouette while the panel gutter contains it.
+	var cell_size := Vector2(100.0, 34.0)
+	var column_gap := 24.0
+	var row_step := 42.0
+	var origin := rect.position + Vector2((rect.size.x - cell_size.x * 2.0 - column_gap) * 0.5, 12.0)
 	for element in range(1, 13):
-		var point := rect.position + Vector2(((element - 1) / 6) * width + 5, ((element - 1) % 6) * row_height + 3)
+		var column := (element - 1) / 6
+		var row := (element - 1) % 6
+		var cell := Rect2(origin + Vector2(column * (cell_size.x + column_gap),
+			row * row_step + column * row_step * 0.5), cell_size)
+		_panel(_content, cell, Color(0.06, 0.06, 0.07, 0.45), PANEL_EDGE.darkened(0.25))
 		var amount := int(player.quanta.get(element, player.quanta.get(str(element), 0)))
+		var meter_key := "quanta_meter:%d:%d" % [side, element]
+		var meter: Control = _widgets.get(meter_key)
+		if meter == null:
+			meter = QuantaProgressBorder.new()
+			_widgets[meter_key] = meter
+		_seen_widgets[meter_key] = true
+		meter.configure(amount, Adapter.element_text_color(element))
+		_place(_content, meter, cell)
+		var pip_edge := cell.size.y + 6.0
+		var point := Vector2(cell.position.x - pip_edge * 0.5,
+			cell.position.y + (cell.size.y - pip_edge) * 0.5)
 		var pip_key := "quanta:%d:%d" % [side, element]
 		var pip: Control = _widgets.get(pip_key)
 		if pip == null:
@@ -589,12 +1211,55 @@ func _draw_quanta(side: int, rect: Rect2) -> void:
 		_seen_widgets[pip_key] = true
 		pip.configure(element)
 		pip.tooltip_text = "%s · %d quanta" % [Catalog.ELEMENTS[element], amount]
-		_place(_content, pip, Rect2(point, Vector2(27, 27)))
-		var count := _text(_content, str(amount), Rect2(point + Vector2(31, 0), Vector2(45, 27)), 23, Adapter.element_text_color(element) if amount > 0 else MUTED.darkened(0.2))
+		_place(_content, pip, Rect2(point, Vector2.ONE * pip_edge))
+		var count_x := cell.position.x + pip_edge * 0.55
+		var count := _text(_content, str(amount), Rect2(Vector2(count_x, cell.position.y),
+			Vector2(cell.end.x - count_x - 4.0, cell.size.y)), 23,
+			Adapter.element_text_color(element) if amount > 0 else MUTED.darkened(0.2))
 		count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
+func _raw_incoming_creature_damage(target_side: int) -> int:
+	if engine == null or engine.winner >= 0 or int(engine.turn) == target_side:
+		return 0
+	# Read the engine rather than the last drawn snapshot so an attack, buff, freeze or delay updates
+	# the forecast immediately even while a pre-action field pose is retained for presentation.
+	var attacker: Dictionary = engine.visible_player(int(engine.turn), local_side)
+	var total := 0
+	for creature: Dictionary in attacker.get("creatures", []):
+		if int(creature.get("frozen", 0)) <= 0 and int(creature.get("delayed", 0)) <= 0:
+			total += maxi(0, int(creature.get("attack", 0)))
+	return total
+
+func _refresh_damage_previews() -> void:
+	for side: int in [0, 1]:
+		var identity: IdentitySquare = _identities.get(side)
+		if identity != null:
+			identity.set_damage_preview(_raw_incoming_creature_damage(side))
+
+func _permanent_cell(side: int, slot: int, available: Vector2) -> Rect2:
+	# Spread the first six supports across the band before backfilling the opposite
+	# row and intermediate gaps. Dense overlap therefore begins near half capacity
+	# instead of making the second permanent cover the first immediately.
+	const SCATTER_ORDER: Array[Vector2] = [
+		Vector2(0, 0), Vector2(1, 1), Vector2(2, 0), Vector2(3, 1),
+		Vector2(4, 0), Vector2(5, 1), Vector2(0, 1), Vector2(1, 0),
+		Vector2(2, 1), Vector2(3, 0), Vector2(4, 1), Vector2(5, 0),
+		Vector2(0.5, 1), Vector2(1.5, 0), Vector2(3.5, 1), Vector2(4.5, 0),
+	]
+	var position := SCATTER_ORDER[clampi(slot, 0, SCATTER_ORDER.size() - 1)]
+	var row := int(position.y)
+	if side != _shown_side:
+		row = 1 - row
+	var step_x := (available.x - PERMANENT_EDGE) / 5.0
+	var step_y := available.y - PERMANENT_EDGE
+	return Rect2(Vector2(position.x * step_x, row * step_y), Vector2.ONE * PERMANENT_EDGE)
 
 func _draw_permanents(side: int, rect: Rect2) -> void:
-	_panel(_content, rect, PANEL_FILL, PANEL_EDGE).name = "Permanents%d" % side
+	var panel := _panel(_content, rect, PANEL_FILL, PANEL_EDGE)
+	panel.name = "Permanents%d" % side
+	if bool(_display_player(side).get("cloaked", false)) and side != local_side:
+		_draw_cloak_fog(side, &"permanents", rect)
 	var scroll: ScrollContainer = _permanent_scrolls.get(side)
 	if scroll == null:
 		scroll = ScrollContainer.new()
@@ -610,9 +1275,11 @@ func _draw_permanents(side: int, rect: Rect2) -> void:
 		clip.clip_contents = true
 		clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		clip.z_index = 6
-		_place(_stage, clip, rect.grow(-4))
+		_place(_stage, clip, Rect2(rect.position + Vector2(4, 4 - PERMANENT_EFFECT_OVERFLOW),
+			Vector2(rect.size.x - 8, rect.size.y - 8 + PERMANENT_EFFECT_OVERFLOW)))
 		var effects_row := Control.new()
 		effects_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		effects_row.position.y = PERMANENT_EFFECT_OVERFLOW
 		clip.add_child(effects_row)
 		_permanent_effects[side] = clip
 		bar.value_changed.connect(func(value: float) -> void: effects_row.position.x = -value)
@@ -626,7 +1293,7 @@ func _draw_permanents(side: int, rect: Rect2) -> void:
 		content_row.mouse_filter = Control.MOUSE_FILTER_PASS
 		scroll.add_child(content_row)
 		scroll.set_meta("cards_row", content_row)
-		scroll.gui_input.connect(func(event: InputEvent) -> void: _scroll_permanents(event, scroll))
+		scroll.gui_input.connect(func(event: InputEvent) -> void: _scroll_permanents(event, scroll, side))
 	var row: Control = scroll.get_meta("cards_row")
 	var pillars: Array = _display_player(side).get("pillars", [])
 	var groups: Dictionary = {}
@@ -635,7 +1302,8 @@ func _draw_permanents(side: int, rect: Rect2) -> void:
 		if not groups.has(key):
 			groups[key] = []
 		groups[key].append(unit)
-	row.custom_minimum_size = Vector2(maxf(0, groups.size() * (CARD_EDGE + 8) - 8), CARD_EDGE + 22)
+	var available := rect.size - Vector2(8, 8)
+	row.custom_minimum_size = available
 	var slot := 0
 	for members: Array in groups.values():
 		var unit: Dictionary = members[0].duplicate(true)
@@ -647,22 +1315,44 @@ func _draw_permanents(side: int, rect: Rect2) -> void:
 		unit["presentation_stack_count"] = count
 		unit["presentation_group_uids"] = uids
 		unit["presentation_control_key"] = "group:%d:%s" % [side, str(unit.id)]
-		var cell := Rect2(Vector2(slot * (CARD_EDGE + 8), 0), Vector2.ONE * CARD_EDGE)
+		var cell := _permanent_cell(side, slot, available)
 		var tile := _tile(unit, cell, true, -1, row)
+		# Field cards remain legible over cloak fog while tracers pass beneath it.
+		tile.z_index = 2
+		# The compact support rows expose full rules in their hover/click preview.
+		tile._ability.hide()
 		for uid: int in uids:
 			_unit_controls[uid] = tile
 		if not tile.has_meta("group_connected"):
 			tile.set_meta("group_connected", true)
 			tile.pressed.connect(func() -> void: _stack_selected(side, tile.data.presentation_group_uids))
-			tile.gui_input.connect(func(event: InputEvent) -> void: _scroll_permanents(event, scroll))
+			tile.gui_input.connect(func(event: InputEvent) -> void: _scroll_permanents(event, scroll, side))
 		slot += 1
+	# Match draw order and pointer order, including the vertically mirrored seat.
+	var ordered: Array[Node] = row.get_children()
+	ordered.sort_custom(func(a: Control, b: Control) -> bool:
+		return a.position.y < b.position.y if a.position.y != b.position.y else a.position.x < b.position.x)
+	for tile: Node in ordered:
+		row.move_child(tile, row.get_child_count() - 1)
 
-func _scroll_permanents(event: InputEvent, scroll: ScrollContainer) -> void:
+func _scroll_permanents(event: InputEvent, scroll: ScrollContainer, side: int) -> void:
+	if _sandbox.handles_ctrl_click() and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if not _sandbox.debug_menu_open:
+			_sandbox.open_zone_editor(side, "permanent")
+		scroll.accept_event()
+		return
 	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		scroll.scroll_horizontal += -125 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 125
 		scroll.accept_event()
 
 func _stack_selected(side: int, uids: Array[int]) -> void:
+	if _sandbox.handles_ctrl_click():
+		# A permanent click is observed by both its Button and containing ScrollContainer.
+		# Only the first handler may build the editor; opening it twice in one input frame
+		# previously rebuilt the whole catalogue twice and could lock the game.
+		if not _sandbox.debug_menu_open:
+			_sandbox.open_zone_editor(side, "permanent")
+		return
 	if uids.size() == 1:
 		_board_selected(side, uids[0])
 		return
@@ -695,27 +1385,56 @@ func _stack_selected(side: int, uids: Array[int]) -> void:
 func _draw_equipment(side: int, rect: Rect2) -> void:
 	_panel(_content, rect, PANEL_FILL, PANEL_EDGE).name = "Equipment%d" % side
 	var player := _display_player(side)
+	# Four pixels of breathing room on each vertical edge is the only inset; the
+	# three equipment squares otherwise use the maximum height the panel permits.
+	var edge := rect.size.y - 8.0
 	for index in 3:
-		var kind: String = ["weapon", "shield", "mark"][index]
-		var strip_width := CARD_EDGE * 3.0 + 12.0
-		var cell := Rect2(Vector2(rect.position.x + (rect.size.x - strip_width) * 0.5 + index * (CARD_EDGE + 6.0), rect.position.y + (rect.size.y - CARD_EDGE) * 0.5), Vector2.ONE * CARD_EDGE)
+		var kind: String = ["shield", "weapon", "mark"][index]
+		var strip_width := edge * 3.0 + 12.0
+		var cell := Rect2(Vector2(rect.position.x + (rect.size.x - strip_width) * 0.5 + index * (edge + 6.0), rect.position.y + 4.0), Vector2.ONE * edge)
 		if kind == "mark":
-			_panel(_content, cell, PANEL_FILL, Adapter.element_color(int(player.mark))).name = "Mark%d" % side
+			var mark_frame := _panel(_content, cell, PANEL_FILL, Adapter.element_color(int(player.mark)))
+			mark_frame.name = "Mark%d" % side
+			mark_frame.clip_contents = true
+			mark_frame.mouse_filter = Control.MOUSE_FILTER_STOP
+			mark_frame.tooltip_text = "Mark of %s" % Catalog.ELEMENTS[int(player.mark)]
+			if not mark_frame.has_meta("mark_hover_connected"):
+				mark_frame.set_meta("mark_hover_connected", true)
+				mark_frame.mouse_entered.connect(func() -> void:
+					var card := _mark_preview_card(side)
+					if not card.is_empty():
+						_show_hover_preview(card, mark_frame.get_global_rect().get_center()))
+				mark_frame.mouse_exited.connect(_hide_hover_preview)
+				mark_frame.gui_input.connect(func(event: InputEvent) -> void:
+					if _sandbox.handles_ctrl_click() and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+						_sandbox.open_mark_editor(side)
+						mark_frame.accept_event())
 			var key := "markpip:%d" % side
-			var pip: Control = _widgets.get(key)
+			var pip: TextureRect = _widgets.get(key)
 			if pip == null:
-				pip = Pip.new()
+				pip = TextureRect.new()
+				pip.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				pip.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+				pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 				_widgets[key] = pip
 			_seen_widgets[key] = true
-			pip.configure(int(player.mark))
-			_place(_content, pip, cell.grow(-8))
+			pip.texture = Adapter.mark_art(int(player.mark))
+			_place(mark_frame, pip, Rect2(Vector2.ZERO, cell.size))
 			_mark_centers[side] = cell.get_center()
 			continue
 		var unit: Dictionary = player[kind]
 		if not unit.is_empty():
-			_tile(unit, cell, true)
+			var equipment := _tile(unit, cell, true)
+			equipment._ability.hide()
 		else:
-			_panel(_content, cell, PANEL_FILL, PANEL_EDGE)
+			var empty_cell := _panel(_content, cell, PANEL_FILL, PANEL_EDGE)
+			empty_cell.mouse_filter = Control.MOUSE_FILTER_STOP
+			if not empty_cell.has_meta("sandbox_equipment_connected"):
+				empty_cell.set_meta("sandbox_equipment_connected", true)
+				empty_cell.gui_input.connect(func(event: InputEvent) -> void:
+					if _sandbox.handles_ctrl_click() and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+						_sandbox.open_equipment_editor(side, kind)
+						empty_cell.accept_event())
 			var key := "equipment_icon:%d:%s" % [side, kind]
 			var icon: TextureRect = _widgets.get(key)
 			if icon == null:
@@ -727,10 +1446,17 @@ func _draw_equipment(side: int, rect: Rect2) -> void:
 			icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			icon.modulate = MUTED.darkened(0.55)
 			icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			_place(_content, icon, Rect2(cell.position + Vector2(29, 20), Vector2(59, 59)))
-			_text(_content, "CLOAKED" if bool(player.get("cloaked", false)) and side != local_side else kind.to_upper(), Rect2(cell.position + Vector2(2, 88), Vector2(113, 25)), 16, MUTED).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			var icon_size := Vector2.ONE * roundf(edge * 0.64)
+			_place(_content, icon, Rect2(cell.get_center() - icon_size * 0.5, icon_size))
 
 func _hand_selected(index: int) -> void:
+	if _sandbox.handles_ctrl_click():
+		var visible: Dictionary = _live_players.get(local_side, {})
+		if index >= 0 and index < visible.get("hand_cards", []).size():
+			_sandbox.open_card_editor(local_side, int(visible.hand_cards[index].uid))
+		else:
+			_sandbox.open_hand_editor(local_side)
+		return
 	if not _my_turn():
 		_notice(engine.action_unavailable_reason(local_side, int(_hand_data(index).get("uid", -1))), "error")
 		return
@@ -753,6 +1479,14 @@ func _hand_selected(index: int) -> void:
 		_submit({"type": "play", "index": index, "target_side": -1, "target_uid": -1})
 
 func _board_selected(side: int, uid: int) -> void:
+	if _sandbox.handles_ctrl_click():
+		var sandbox_unit: Dictionary = engine.find_unit(side, uid)
+		var sandbox_kind := str(sandbox_unit.get("kind", ""))
+		if sandbox_kind in ["weapon", "shield"]:
+			_sandbox.open_equipment_editor(side, sandbox_kind)
+		else:
+			_sandbox.open_card_editor(side, uid)
+		return
 	if _pending_hand >= 0 or _pending_unit >= 0:
 		_target(side, uid)
 		return
@@ -817,6 +1551,10 @@ func _clear_selection() -> void:
 	refresh()
 
 func _my_turn() -> bool:
+	return _owns_active_turn() and not is_presenting_actions() \
+		and (not action_gate.is_valid() or not action_gate.call())
+
+func _owns_active_turn() -> bool:
 	return engine != null and local_side >= 0 and engine.winner < 0 and engine.turn == local_side
 
 func _unit_side(uid: int) -> int:
@@ -826,8 +1564,40 @@ func _player_name(side: int) -> String:
 	var player: Dictionary = engine.players[side]
 	return str(player.get("name", "You" if side == local_side else "Opponent"))
 
+func _identity_selected(side: int) -> void:
+	if _sandbox.handles_ctrl_click():
+		_sandbox.open_player_editor(side)
+		return
+	if _pending_hand >= 0 or _pending_unit >= 0:
+		_target(side, -1)
+		return
+	var player: Dictionary = _display_player(side)
+	var display_name := ProfileMgr.get_username() if side == local_side and ProfileMgr.has_profile() else _player_name(side)
+	var deck_name := str(player.get("deck_name", "")).strip_edges()
+	if deck_name.is_empty():
+		deck_name = _player_name(side)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 18)
+	for entry: Array in [["Name", display_name], ["Deck", deck_name]]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 24)
+		var caption := Label.new()
+		caption.text = str(entry[0])
+		caption.add_theme_color_override("font_color", MUTED)
+		caption.add_theme_font_size_override("font_size", 22)
+		caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(caption)
+		var value := Label.new()
+		value.text = str(entry[1])
+		value.add_theme_color_override("font_color", INK)
+		value.add_theme_font_size_override("font_size", 22)
+		row.add_child(value)
+		content.add_child(row)
+	preload("res://mods/iconic_elements/scripts/popup.gd").open_content(self,
+		"YOUR PROFILE" if side == local_side else "OPPONENT PROFILE", content, Vector2(620, 260))
+
 func _show_help() -> void:
-	preload("res://mods/iconic_elements/scripts/popup.gd").information(self, "HOW TO PLAY", "Gold hand titles indicate playable cards; gold field borders indicate available activations. Click a card and choose a highlighted target if needed.\n\nYour mark and permanents generate quanta. Creatures and weapons attack at the end of the turn. END requests a discard when your hand is full.\n\nClick a card for its complete rules. Hover a creature to lift it above adjacent rows. Scroll the permanent band to reach every support card. Click a permanent stack to choose an individual target or activation when needed.\n\nBlue outlined creature positions are flooded. FLOOD DANGER marks an unprotected creature that will drown after attacking; Water, Chroma, burrowed and immaterial creatures are protected. The safe positions follow native slot order, not the drawn rows.")
+	preload("res://mods/iconic_elements/scripts/popup.gd").information(self, "HOW TO PLAY", "Gold hand titles indicate playable cards; gold field borders indicate available activations. Click a card and choose a highlighted target if needed.\n\nYour mark and permanents generate quanta. Creatures and weapons attack when you press DONE or Spacebar. DONE requests a discard when your hand is full.\n\nClick a card for its complete rules. Hover a creature or Mark to inspect it. Scroll the permanent band to reach every support card. Click a permanent stack to choose an individual target or activation when needed.\n\nBlue outlined creature positions are flooded. FLOOD DANGER marks an unprotected creature that will drown after attacking; Water, Chroma, burrowed and immaterial creatures are protected. The safe positions follow native slot order, not the drawn rows.")
 
 func _board_hotkeys_blocked() -> bool:
 	var focused := get_viewport().gui_get_focus_owner()
@@ -846,8 +1616,26 @@ func _visible_board_modal(node: Node) -> bool:
 			return true
 	return false
 
+func _mark_preview_card(side: int) -> Dictionary:
+	var mark := int(_display_player(side).get("mark", 0))
+	if mark < 1 or mark > 12 or engine == null:
+		return {}
+	return engine.cards.get("etg_v_%d" % (1010 + mark), {})
+
 func _input(event: InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed or event.echo or not is_visible_in_tree():
+	if not is_visible_in_tree():
+		return
+	# Quanta pips and numeric labels are siblings of their panel rather than its children, so a
+	# top-level hit test makes the entire visible table honor the sandbox Ctrl+Click affordance.
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT \
+			and _sandbox.handles_ctrl_click() and not _sandbox.debug_menu_open:
+		for side in 2:
+			var quanta_panel := _content.get_node_or_null("Quanta%d" % side) as Control
+			if quanta_panel != null and quanta_panel.get_global_rect().has_point(event.global_position):
+				_sandbox.open_quanta_editor(side)
+				get_viewport().set_input_as_handled()
+				return
+	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	# PreviewController receives Escape first and consumes it while a detail is open.
 	# With no inspection surface, Escape always reaches the match exit action even if
@@ -869,7 +1657,7 @@ func _input(event: InputEvent) -> void:
 		_combat_log.toggle_expanded()
 		get_viewport().set_input_as_handled()
 		return
-	if event.is_action_pressed(&"tcg_end_phase") or event.keycode in [KEY_ENTER, KEY_KP_ENTER]:
+	if event.keycode == KEY_SPACE:
 		_end_turn()
 		get_viewport().set_input_as_handled()
 
@@ -888,18 +1676,34 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Local match owners suspend AI while this overlay (or its Settings child) is open.
 ## LAN owners keep authoritative clocks and remote actions running independently.
 func is_match_paused() -> bool:
-	return is_instance_valid(_pause_overlay)
+	return is_instance_valid(_pause_overlay) or _sandbox != null and _sandbox.debug_menu_open
 
 func _show_pause_overlay() -> void:
 	if _pause_overlay != null and is_instance_valid(_pause_overlay):
 		return
 	_pause_overlay = PauseOverlay.new()
-	_pause_overlay.setup(&"tcg_play", "Quit Match")
+	_pause_overlay.setup(&"tcg_play", "Quit Match", true, &"iconic_elements", _particle_card_definitions,
+		func() -> HandCard: return HandTile.new(), Callable(),
+		_make_particle_card_preview, _particle_color_texture)
 	_pause_overlay.resumed.connect(func() -> void: _pause_overlay = null)
 	_pause_overlay.quit_requested.connect(func() -> void:
 		_pause_overlay = null
 		exit_requested.emit())
 	add_child(_pause_overlay)
+
+func _particle_card_definitions() -> Array:
+	var particle_cards: Array = []
+	for card: Dictionary in catalog.cards.values():
+		particle_cards.append(Adapter.make_instance(card).definition)
+	return particle_cards
+
+func _make_particle_card_preview(definition: CardDefinition) -> Control:
+	var tile := Tile.new()
+	tile.configure(definition.get_meta("iconic_elements", {}))
+	return tile
+
+func _particle_color_texture(element: int) -> Texture2D:
+	return Adapter.element_icon(element)
 
 func _panel(parent: Node, rect: Rect2, fill: Color, border: Color) -> Panel:
 	var key := "panel:%d:%s" % [parent.get_instance_id(), rect.position]

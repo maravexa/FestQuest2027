@@ -118,6 +118,8 @@ impl ProcData {
 	pub const nothrottle: u16 = 1 << 9;
 	pub const vindicated: u16 = 1 << 10;
 	pub const poisoned: u16 = 1 << 11;
+	/// Presentation outcome of the existing shield roll; never consumed by rules.
+	pub const dodged: u16 = 1 << 12;
 
 	pub fn get(self, flag: u16) -> bool {
 		(self.flags & flag) != 0
@@ -1971,16 +1973,10 @@ impl Skill {
 				if ctx.get(c, Flag::burrowed) {
 					ctx.set(c, Flag::burrowed, false);
 					ctx.set(c, Stat::cast, 1);
-					if ctx.cardset() == CardSet::Original {
-						let atk = ctx.get_mut(c, Stat::atk);
-						*atk = atk.saturating_mul(2);
-					}
 				} else {
 					ctx.set(c, Flag::burrowed, true);
 					ctx.set(c, Stat::cast, 0);
-					if ctx.cardset() == CardSet::Original {
-						*ctx.get_mut(c, Stat::atk) /= 2;
-					} else {
+					if ctx.cardset() != CardSet::Original {
 						ctx.set(c, Flag::airborne, false);
 					}
 				}
@@ -2685,10 +2681,12 @@ impl Skill {
 			Self::evade(chance) => {
 				if ctx.upto(100) < chance as u32 {
 					data.dmg = 0;
+					data.flags |= ProcData::dodged;
 				}
 			}
 			Self::evade100 => {
 				data.dmg = 0;
+				data.flags |= ProcData::dodged;
 			}
 			Self::evadecrea => {
 				if data.tgt == c
@@ -5230,12 +5228,7 @@ impl Skill {
 			Self::v_bblood => {
 				ctx.buffhp(t, 20);
 				ctx.set(t, Stat::delayed, 6);
-				if ctx.get(t, Flag::voodoo) {
-					let weapon = ctx.get_weapon(ctx.get_foe(ctx.get_owner(t)));
-					if weapon != 0 {
-						ctx.set(weapon, Stat::delayed, 6);
-					}
-				}
+				// Equipped weapons and shields are immune to action statuses.
 			}
 			Self::v_cold => {
 				if ctx.get_kind(t) == Kind::Creature && data.dmg > 0 && ctx.upto(10) < 3 {

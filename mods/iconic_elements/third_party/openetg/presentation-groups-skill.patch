@@ -1,0 +1,24 @@
+--- a/src/rs/src/skill.rs
++++ b/src/rs/src/skill.rs
+@@ -118,6 +118,8 @@
+ 	pub const nothrottle: u16 = 1 << 9;
+ 	pub const vindicated: u16 = 1 << 10;
+ 	pub const poisoned: u16 = 1 << 11;
++	/// Presentation outcome of the existing shield roll; never consumed by rules.
++	pub const dodged: u16 = 1 << 12;
+ 
+ 	pub fn get(self, flag: u16) -> bool {
+ 		(self.flags & flag) != 0
+@@ -2679,10 +2681,12 @@
+ 			Self::evade(chance) => {
+ 				if ctx.upto(100) < chance as u32 {
+ 					data.dmg = 0;
++					data.flags |= ProcData::dodged;
+ 				}
+ 			}
+ 			Self::evade100 => {
+ 				data.dmg = 0;
++				data.flags |= ProcData::dodged;
+ 			}
+ 			Self::evadecrea => {
+ 				if data.tgt == c

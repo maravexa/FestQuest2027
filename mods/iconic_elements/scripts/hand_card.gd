@@ -27,7 +27,7 @@ func _bind_card_art(card: TCGCardInstance) -> void:
 		_guild_fallback.hide()
 		_fallback_name_label.text = ""
 		return
-	var texture: Texture2D = card.definition.art_battle
+	var texture: Texture2D = Adapter.focused_card_art(data)
 	if texture == null:
 		texture = Adapter.element_icon(int(data.get("element", 0)))
 		_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED

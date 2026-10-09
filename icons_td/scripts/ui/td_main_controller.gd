@@ -4,6 +4,7 @@ extends PanelContainer
 
 const RunSession = preload("res://icons_td/scripts/data/td_run_session.gd")
 const Roster = preload("res://icons_td/scripts/data/td_roster_policy.gd")
+const TDParticlePreview = preload("res://icons_td/scripts/ui/td_particle_tower_preview.gd")
 
 const CAMPAIGN_PATH: String = "res://icons_td/scenes/td_campaign.tscn"
 const LEVEL_SELECT_PATH: String = "res://icons_td/scenes/td_level_select.tscn"
@@ -31,6 +32,8 @@ var _battle_instance: Control = null
 ## The tabbed Map Editor / Card Editor screen (EditorTabHost), shown as a full-screen sub-screen.
 var _editor_instance: Control = null
 var _map_editor_button: Button = null
+var _particle_editor_button: Button = null
+var _particle_editor_instance: Control = null
 
 func _ready() -> void:
 	# Menu music, matching TCGMainController: this is the IconsTD root, the one screen every route
@@ -46,6 +49,7 @@ func _ready() -> void:
 	_mods_btn.pressed.connect(_on_mods_pressed)
 	_exit_btn.pressed.connect(_on_back_pressed)
 	_add_map_editor_button()
+	_add_particle_editor_button()
 	DevTools.button_visible_changed.connect(_on_devtools_changed)
 	DevTools.deck_editor_enabled_changed.connect(_on_devtools_changed)
 	DevTools.card_editor_enabled_changed.connect(_on_devtools_changed)
@@ -114,12 +118,50 @@ func _add_map_editor_button() -> void:
 	col.add_child(btn)
 	col.move_child(btn, _exit_btn.get_index())
 	btn.pressed.connect(_open_map_editor)
-	MenuStyle.normalize_button_fonts([_campaign_btn, _quickplay_btn, _mods_btn, btn, _exit_btn], 120, 16, 0.85)
+
+## Keeps the live VFX authoring route beside TD's other developer editor on the title menu. The
+## battle pause menu reaches the same shared editor and supplies this same TD-specific context.
+func _add_particle_editor_button() -> void:
+	var btn := Button.new()
+	btn.text = "PARTICLE EDITOR"
+	_particle_editor_button = btn
+	MenuStyle.style_menu_button(btn)
+	MenuStyle.style_dev_tool_button(btn)
+	btn.visible = DevTools.is_dev_tools_enabled()
+	btn.size_flags_horizontal = Control.SIZE_FILL
+	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	btn.clip_text = true
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var col: Node = _exit_btn.get_parent()
+	col.add_child(btn)
+	col.move_child(btn, _exit_btn.get_index())
+	btn.pressed.connect(_open_particle_editor)
+	MenuStyle.normalize_button_fonts([_campaign_btn, _quickplay_btn, _mods_btn,
+		_map_editor_button, btn, _exit_btn], 120, 16, 0.85)
 
 
 func _on_devtools_changed(_enabled: bool) -> void:
 	if _map_editor_button != null:
 		_map_editor_button.visible = DevTools.is_dev_tools_enabled()
+	if _particle_editor_button != null:
+		_particle_editor_button.visible = DevTools.is_dev_tools_enabled()
+
+func _open_particle_editor() -> void:
+	if not DevTools.is_dev_tools_enabled() or (_particle_editor_instance != null and is_instance_valid(_particle_editor_instance)):
+		return
+	var editor: GDScript = load("res://shared/ui/particle_editor/particle_editor.gd") as GDScript
+	if editor == null:
+		return
+	_particle_editor_instance = editor.open_for(self, &"icons_td", _particle_icon_cards(),
+		Callable(), _make_particle_tower_preview) as Control
+	_particle_editor_instance.tree_exited.connect(func() -> void: _particle_editor_instance = null)
+
+func _particle_icon_cards() -> Array:
+	return CardDatabase.get_all_cards().filter(func(card: CardDefinition) -> bool:
+		return card.card_class == Constants.CardClass.ICON)
+
+func _make_particle_tower_preview(definition: CardDefinition) -> Control:
+	return TDParticlePreview.new().setup(definition)
 
 func _on_persistence_failed(reason: String) -> void:
 	if _battle_instance != null:

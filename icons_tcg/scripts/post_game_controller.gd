@@ -63,6 +63,7 @@ const _PLACEHOLDER_WIDTH_RATIO: float = 0.85
 ## window too small for even this gets a small machine that overflows rather than an unreadable
 ## one — the honest failure, and one the player can fix by resizing.
 const _SLOT_MIN_SCALE: float = 0.55
+const _SPOILS_FLASH_GAP: float = 18.0
 
 # --- Review tab -------------------------------------------------------------
 ## The review is split into two independently scrolling columns: the numbers on the left, every
@@ -102,6 +103,13 @@ var _slot_machine: SlotMachineController = null
 ## Shown in place of the machine when the match awards no spins (a defeat, or any non-Campaign
 ## match) — the column keeps its third of the screen either way.
 var _slot_placeholder: Label = null
+var _spoils_stage: Control = null
+var _reward_flash: PanelContainer = null
+var _reward_flash_content: Control = null
+var _reward_flash_texture: TextureRect = null
+var _reward_flash_name: Label = null
+var _reward_flash_style: StyleBoxFlat = null
+var _reward_flash_tween: Tween = null
 
 # Right column — Rewards.
 var _rewards_doubloon_label: Label = null
@@ -109,6 +117,7 @@ var _reward_currency_symbol: Control = null
 var _rewards_row: HFlowContainer = null
 ## Shown while no cards have been won, so the column is never blank.
 var _rewards_empty_label: Label = null
+var _rewards_note_label: Label = null
 
 var _player_guild_color: Color = Color.WHITE
 var _opponent_guild_color: Color = Color.WHITE
@@ -162,6 +171,10 @@ func set_summary_rows(rows: Array[Dictionary], clear_details: bool = true) -> vo
 
 func set_spoils_note(message: String) -> void:
 	_slot_placeholder.text = message
+
+func set_rewards_note(message: String) -> void:
+	_rewards_note_label.text = message
+	_rewards_note_label.visible = not message.is_empty()
 
 ## LAN PLAYER-client view: there is no local match to replay or reconfigure, so the action bar is a
 ## single "BACK TO MENU" (wired to back_requested). Set before show_results().
@@ -252,12 +265,13 @@ func _add_review_column(split: HBoxContainer, ratio: float, separation: int) -> 
 
 func _build_spoils_column() -> void:
 	var body: VBoxContainer = column_bodies[TAB_SPOILS]
-
-	# The machine sits vertically centred rather than pinned to the top — its height is fixed by the
-	# reel art, and a top-pinned machine left the column bottom-heavy.
-	var centre: CenterContainer = CenterContainer.new()
-	centre.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_child(centre)
+	_spoils_stage = Control.new()
+	_spoils_stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_spoils_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(_spoils_stage)
+	var centre := CenterContainer.new()
+	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_spoils_stage.add_child(centre)
 
 	var stack: VBoxContainer = VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 10)
@@ -273,13 +287,84 @@ func _build_spoils_column() -> void:
 	_slot_machine.collectable_won.connect(_on_slot_collectable_won)
 	_slot_machine.jackpot_won.connect(_on_slot_jackpot_won)
 	# Every spin resolved: the one button stops saying SPIN ALL and becomes the way out.
-	_slot_machine.finished.connect(_refresh_action_button)
+	_slot_machine.finished.connect(func() -> void:
+		_clear_reward_flash()
+		_refresh_action_button())
 	_slot_machine.visible = false
 	stack.add_child(_slot_machine)
 
 	# Width is set from the real column width by _on_frame_resized().
 	_slot_placeholder = make_body_line(stack, "", UITextStandard.Role.SUBTITLE,
 		Color(0, 0, 0, 0), EMPTY_LINE_PX, true)
+	_build_reward_flash()
+
+
+## The most recently won card sits beside the reels. It remains there through later losing spins,
+## is replaced by the next card win, and is cleared when the whole spin sequence finishes.
+func _build_reward_flash() -> void:
+	_reward_flash = PanelContainer.new()
+	_reward_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_reward_flash_style = StyleBoxFlat.new()
+	_reward_flash_style.bg_color = Color("#0E0E16")
+	_reward_flash_style.border_color = Color("#444466")
+	_reward_flash_style.set_border_width_all(4)
+	_reward_flash_style.set_corner_radius_all(8)
+	_reward_flash.add_theme_stylebox_override("panel", _reward_flash_style)
+	_spoils_stage.add_child(_reward_flash)
+	_reward_flash.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+
+	_reward_flash_content = Control.new()
+	_reward_flash_content.clip_contents = true
+	_reward_flash_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_reward_flash_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_reward_flash_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_reward_flash_content.modulate.a = 0.0
+	_reward_flash.add_child(_reward_flash_content)
+
+	_reward_flash_texture = TextureRect.new()
+	_reward_flash_texture.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_reward_flash_texture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_reward_flash_texture.stretch_mode = TextureRect.STRETCH_SCALE
+	_reward_flash_texture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_reward_flash_content.add_child(_reward_flash_texture)
+
+	_reward_flash_name = Label.new()
+	_reward_flash_name.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_reward_flash_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_reward_flash_name.clip_text = true
+	_reward_flash_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_reward_flash_content.add_child(_reward_flash_name)
+
+
+func _show_reward_flash(card_def: CardDefinition) -> void:
+	if card_def == null or _reward_flash == null:
+		return
+	if _reward_flash_tween != null and _reward_flash_tween.is_valid():
+		_reward_flash_tween.kill()
+	var texture := _slot_machine.card_texture(card_def)
+	_reward_flash_texture.texture = ArtFocus.make_atlas(texture, card_def.art_focus) if texture != null else null
+	_reward_flash_name.text = card_def.card_name
+	_reward_flash.modulate.a = 1.0
+	var settled := _slot_machine._rarity_border(card_def)
+	_reward_flash_style.border_color = Color.WHITE
+	_reward_flash_content.modulate.a = 0.0
+	_reward_flash_tween = create_tween().set_parallel(true)
+	_reward_flash_tween.tween_property(_reward_flash_content, "modulate:a", 1.0, 0.18)
+	_reward_flash_tween.tween_property(_reward_flash_style, "border_color", settled, SlotMachineController.WIN_FLASH_DURATION)
+
+
+func _clear_reward_flash() -> void:
+	if _reward_flash_tween != null and _reward_flash_tween.is_valid():
+		_reward_flash_tween.kill()
+	_reward_flash_tween = null
+	if _reward_flash_content != null:
+		_reward_flash_content.modulate.a = 0.0
+	if _reward_flash != null:
+		_reward_flash.modulate.a = 0.0
+	if _reward_flash_texture != null:
+		_reward_flash_texture.texture = null
+	if _reward_flash_name != null:
+		_reward_flash_name.text = ""
 
 
 func _build_rewards_column() -> void:
@@ -295,6 +380,11 @@ func _build_rewards_column() -> void:
 	currency_row.add_child(_reward_currency_symbol)
 	_rewards_doubloon_label = make_body_line(currency_row, "", UITextStandard.Role.SUBTITLE,
 		Color("#FFD24A"), BODY_LINE_PX)
+	_rewards_doubloon_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rewards_doubloon_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_rewards_note_label = make_body_line(body, "", UITextStandard.Role.CAPTION,
+		Color("#7BD983"), EMPTY_LINE_PX, true)
+	_rewards_note_label.visible = false
 	_rewards_empty_label = make_body_line(body, "", UITextStandard.Role.CAPTION,
 		Color(0, 0, 0, 0), EMPTY_LINE_PX)
 
@@ -314,6 +404,8 @@ func _build_rewards_column() -> void:
 
 ## Sizes the two art-driven grids (slot reels, reward tiles) to the width a third actually is.
 func _on_frame_resized() -> void:
+	if not is_inside_tree():
+		return
 	var usable: float = column_content_width()
 
 	if _slot_placeholder != null:
@@ -329,11 +421,25 @@ func _on_frame_resized() -> void:
 		# own (the action bar spins). Counting a button that is not there overstated the machine's
 		# height by a whole touch-floored button, under-scaled the reels, and left the band of empty
 		# felt under them that this fit exists to avoid.
-		var natural_w: float = SlotMachineController.natural_width()
-		var natural_h: float = SlotMachineController.natural_height(false)
-		var fit: float = minf(usable / natural_w, column_content_height() / natural_h)
-		_slot_machine.set_reel_scale(
-			clampf(fit, _SLOT_MIN_SCALE, SlotMachineController.REEL_SCALE_FULL))
+		# Reels occupy half the body height. The remaining vertical space evenly frames
+		# the status row and machine, while symmetric side reserves keep the reels truly
+		# centred even though the latest-prize preview is pinned to the right edge.
+		var side_reserve: float = SlotMachineController.REEL_SIZE.x + _SPOILS_FLASH_GAP
+		var width_fit: float = usable / (SlotMachineController.natural_width() + side_reserve * 2.0)
+		var height_fit: float = column_content_height() * 0.5 / SlotMachineController.REEL_SIZE.y
+		var fit: float = minf(width_fit, height_fit)
+		var scale := clampf(fit, _SLOT_MIN_SCALE, SlotMachineController.REEL_SCALE_FULL)
+		_slot_machine.set_reel_scale(scale)
+		if _reward_flash != null:
+			var flash_size := SlotMachineController.REEL_SIZE * scale
+			_reward_flash.custom_minimum_size = flash_size
+			_reward_flash.offset_left = -flash_size.x
+			_reward_flash.offset_right = 0.0
+			_reward_flash.offset_top = -flash_size.y * 0.5
+			_reward_flash.offset_bottom = flash_size.y * 0.5
+			_reward_flash_name.offset_top = -22.0 * scale
+			UITextStandard.attach(_reward_flash_name, UITextStandard.Role.CAPTION,
+				{"context": TEXT_CONTEXT, "color": Color.WHITE, "outlined": true, "scale": scale})
 
 	# Tiles are sized so a whole number of them spans the body with no slack. The column count is
 	# derived (not fixed) because tabbed mode hands this body the full screen width — and it is
@@ -463,6 +569,9 @@ func show_results(
 	_opponent_guild_color = _faction_ink(opponent_guild)
 
 	set_result(result == "victory")
+	# Winning already has unambiguous green/reward treatment; removing the giant
+	# duplicate word gives the tabs and slot presentation the vertical space.
+	title_label.visible = result != "victory"
 
 	# Faction vs faction, each name in its own guild's ink. The turn count used to ride along here;
 	# it is a match statistic, so it now opens the review table instead.
@@ -532,7 +641,7 @@ func _build_review(turn_count: int, board_state: TCGBoardState, s: Dictionary) -
 		_add_stat_row("Cards Remaining",
 			str(board_state.player_deck.size()), str(board_state.opponent_deck.size()))
 		_add_stat_row("Final HP",
-			str(maxi(board_state.player_hp, 0)), str(maxi(board_state.opponent_hp, 0)))
+			str(board_state.player_hp), str(board_state.opponent_hp))
 
 	# Right column: the pictures. Left column: the numbers.
 	_add_damage_donuts(s)
@@ -952,6 +1061,7 @@ func _setup_slot_machine(
 	tournament_info: Dictionary = {}
 ) -> void:
 	_won_cards.clear()
+	_clear_reward_flash()
 	_reward_entries.clear()
 	_close_reward_preview()
 	set_tab_marker(TAB_REWARDS, false)
@@ -965,6 +1075,7 @@ func _setup_slot_machine(
 
 	var show_slots: bool = is_campaign and result == "victory" and not opponent_cards.is_empty()
 	_slot_machine.visible = show_slots
+	_reward_flash.visible = show_slots
 	_slot_placeholder.visible = not show_slots
 
 	if not show_slots:
@@ -1030,6 +1141,7 @@ func _on_slot_card_won(card_def: CardDefinition) -> void:
 	else:
 		CardCollectionMgr.add_card(card_def.id, "tcg_reward")
 	_won_cards.append(card_def)
+	_show_reward_flash(card_def)
 	_reward_entries.append({"kind": "card", "card": card_def})
 	_mark_rewards_tab()
 	_refresh_rewards_hand()
@@ -1114,11 +1226,15 @@ func _build_reward_tile(entry: Dictionary, index: int) -> Control:
 	root.add_child(bg)
 
 	var texture: Texture2D = _reward_texture(entry)
+	if is_card and card != null and texture != null:
+		texture = ArtFocus.make_atlas(texture, card.art_focus, 1.0 / _REWARD_TILE_ASPECT)
 	var tex: TextureRect = TextureRect.new()
 	tex.set_anchors_preset(Control.PRESET_FULL_RECT)
 	tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	# Card prizes use their authored portrait focus and fill the tile. Gallery art
+	# remains uncropped because it has no card framing metadata.
+	tex.stretch_mode = TextureRect.STRETCH_SCALE if is_card else TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tex.texture = texture
 	tex.visible = texture != null
 	root.add_child(tex)
@@ -1133,7 +1249,13 @@ func _build_reward_tile(entry: Dictionary, index: int) -> Control:
 	name_label.text = card.card_name if is_card and card != null \
 		else art_path.get_file().get_basename().capitalize()
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	name_label.clip_text = true
+	var caption_bg := StyleBoxFlat.new()
+	caption_bg.bg_color = Color(0.02, 0.02, 0.04, 0.92)
+	caption_bg.content_margin_left = 4
+	caption_bg.content_margin_right = 4
+	name_label.add_theme_stylebox_override("normal", caption_bg)
 	UITextStandard.attach(name_label, UITextStandard.Role.CAPTION,
 		{"context": TEXT_CONTEXT, "color": Color.WHITE, "outlined": true, "scale": tile_scale})
 	root.add_child(name_label)

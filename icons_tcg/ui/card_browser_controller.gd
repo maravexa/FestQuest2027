@@ -338,6 +338,17 @@ func refresh_violations() -> void:
 func refresh_visibility() -> void:
 	_refresh_card_grid()
 
+## Swap a caller-owned tile presentation while preserving the browser's data,
+## filters, selection and scroll position. Live virtualized tiles are rebuilt lazily.
+func set_tile_factory(factory: Callable) -> void:
+	tile_factory = factory
+	for tile: HandCard in _tiles:
+		tile.queue_free()
+	_tiles.clear()
+	_tile_slot.clear()
+	_bound.clear()
+	_window_dirty = true
+
 func _on_mods_reloaded() -> void:
 	# The Source row is derived from the mod set, so it has to be rebuilt alongside the catalogue —
 	# otherwise a pack toggled off leaves its button behind, filtering to an empty grid.

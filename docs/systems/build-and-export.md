@@ -16,6 +16,10 @@ This system covers Godot project configuration, export products, feature-tag beh
 - A build target is a product contract. Changes to feature tags, filters, boot scenes, or export plugins require checking the relevant target end-to-end.
 - Do not infer physical source isolation from a runtime-disabled layer; autoloads and script references can still couple build contents.
 - Keep measured size/performance claims dated and tied to a build method or commit.
+- Local all-target rebuilds export Android presets with `--export-debug`; this uses
+  the development signing path and does not require the release keystore. Use
+  `--export-release` for Android only in a release-signing environment with its
+  keystore configured. Desktop and Web rebuilds continue to use release exports.
 
 ## Read when
 

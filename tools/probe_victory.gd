@@ -133,8 +133,15 @@ func _probe_one(s: Vector2i, pg: PostGameController) -> void:
 	_check(pg._slot_machine.size.x <= spoils_body.size.x + 1.0,
 		"%s slot machine within the tab's width" % tag,
 		"machine=%.0f body=%.0f" % [pg._slot_machine.size.x, spoils_body.size.x])
+	_check(pg._spoils_stage.size.x <= spoils_body.size.x + 1.0,
+		"%s reels and reward flash fit within the tab" % tag,
+		"stage=%.0f body=%.0f" % [pg._spoils_stage.size.x, spoils_body.size.x])
 
-	# Spend the spins; the same button must become the way out.
+	# One complete spin is sufficient here; this probe repeats at six viewport sizes and the reward
+	# contract separately covers multi-spin sequencing.
+	pg._slot_machine._spins_remaining = 1
+	pg._slot_machine._update_status()
+	# Spend the spin; the same button must become the way out.
 	pg._on_action_pressed()
 	_check(pg.active_tab() == PostGameController.TAB_SPOILS,
 		"%s pressing SPIN ALL jumps to the Spoils tab" % tag)

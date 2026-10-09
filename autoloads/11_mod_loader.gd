@@ -1137,6 +1137,9 @@ func _convert_ability(json_ability: Dictionary) -> CardAbility:
 	# Unified projectile VFX (cosmetic). Shape may be a name ("BALL") or a raw int; default Auto (0).
 	ability.projectile_shape = _parse_projectile_shape(json_ability.get("projectile_shape", 0))
 	ability.vfx_scale = float(json_ability.get("vfx_scale", 1.0))
+	ability.tracer_particle_id = StringName(str(json_ability.get("tracer_particle_id", "")))
+	ability.impact_particle_id = StringName(str(json_ability.get("impact_particle_id", "")))
+	ability.sound_effect_id = StringName(str(json_ability.get("sound_effect_id", "")))
 	# Standardized keyword parameter (0-100 / a count). The legacy 0.0-1.0 float keys are still
 	# accepted from mod JSON and folded into keyword_value here — CardAbility no longer has fields
 	# for them — so a mod authored before the parameter existed keeps its numbers.

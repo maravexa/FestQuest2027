@@ -155,6 +155,9 @@ func settle() -> Dictionary:
 	if side not in [0, 1]:
 		_settlement.note = "Spectators do not receive match rewards."
 		return _settlement.duplicate(true)
+	if bool(engine.get_meta("iconic_elements_sandbox_used", false)):
+		_settlement.note = "Sandbox matches award no Electrum, score, quest progress or Spoils of War."
+		return _settlement.duplicate(true)
 	if bool(engine.get_meta("iconic_elements_practice", false)):
 		_settlement.note = "Quickplay practice awards no Electrum, score, quest progress or Spoils of War."
 		return _settlement.duplicate(true)
@@ -196,10 +199,13 @@ func settle() -> Dictionary:
 		_settlement.note = error
 		return _settlement.duplicate(true)
 	var won: bool = engine.winner == side
+	var full_health: bool = won and int(engine.players[side].hp) >= int(engine.players[side].get("max_hp", 100))
 	var amount := _base_reward() + int(engine.get_meta("iconic_elements_entry_cost", 0)) if won else 0
 	var cards := reward_cards()
 	var spins: int = Loot.LEVEL_SPINS[level] if won and not cards.is_empty() else 0
-	receipt.matches[token] = {"doubloons": amount, "spins": spins, "level": level, "winner": int(engine.winner), "settled_at": Time.get_unix_time_from_system()}
+	receipt.matches[token] = {"doubloons": amount, "spins": spins, "level": level,
+		"winner": int(engine.winner), "full_health_bonus": full_health,
+		"settled_at": Time.get_unix_time_from_system()}
 	var player: Dictionary = engine.players[side]
 	var progress: Dictionary = _collection.prepare_match_progress(won, level, int(player.hp), int(player.get("max_hp", 100)))
 	if progress.error != OK:
@@ -221,7 +227,8 @@ func settle() -> Dictionary:
 		return _settlement.duplicate(true)
 	if won:
 		_root().get_node("AchievementMgr").accept_profile_transaction()
-	_settlement.merge({"doubloons": amount, "spins": spins, "fresh": true}, true)
+	_settlement.merge({"doubloons": amount, "spins": spins, "fresh": true,
+		"full_health_bonus": full_health}, true)
 	return _settlement.duplicate(true)
 
 func _base_reward() -> int:
@@ -254,6 +261,8 @@ func present(parent: Node) -> PostGameController:
 	if note.is_empty():
 		note = "EtG season · %s" % Catalog.new().level_definitions()[level].name
 	_screen.set_note(note)
+	if bool(settled.get("full_health_bonus", false)):
+		_screen.set_rewards_note("Full-health victory: Electrum reward doubled.")
 	if side < 0:
 		_screen.title_label.text = "MATCH COMPLETE"
 	if not can_spin and not note.is_empty():
@@ -267,7 +276,7 @@ func _build_review(screen: PostGameController) -> void:
 	var b: Dictionary = engine.players[1 - maxi(side, 0)]
 	screen.set_summary_rows([
 		{"label": "Turns", "player": str(engine.turn_number), "opponent": "—"},
-		{"label": "Final HP", "player": str(maxi(0, int(a.hp))), "opponent": str(maxi(0, int(b.hp)))},
+		{"label": "Final HP", "player": str(int(a.hp)), "opponent": str(int(b.hp))},
 		{"label": "Cards Remaining", "player": str(a.get("deck_count", a.deck.size())), "opponent": str(b.get("deck_count", b.deck.size()))},
 		{"label": "Creatures on field", "player": str(a.creatures.size()), "opponent": str(b.creatures.size())},
 		{"label": "Pillars on field", "player": str(a.pillars.size()), "opponent": str(b.pillars.size())}])

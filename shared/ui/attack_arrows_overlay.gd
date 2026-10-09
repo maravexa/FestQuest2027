@@ -16,6 +16,10 @@
 class_name AttackArrowsOverlay
 extends Control
 
+const ParticleLibrary = preload("res://shared/util/particle_preset_library.gd")
+const ParticlePathEffect = preload("res://shared/vfx/particle_path_effect_2d.gd")
+const ElementDefaults = preload("res://shared/vfx/element_particle_defaults.gd")
+
 ## Active arrows.
 ## Each entry: {
 ##   from_pos: Vector2,       # local space
@@ -32,12 +36,14 @@ extends Control
 ##   attack_type: int,        # Constants.AttackType picking the silhouette; -1 = classic arrow
 ## }
 var _arrows: Array[Dictionary] = []
+var _particle_effects: Array[Node2D] = []
 
-## Emitted whenever a flash arrow is added, carrying the same global-space endpoints + damage +
-## element + damage type. The LAN host listens to this single choke point to relay every combat tracer
-## (normal hits, heals, cleanses, momentum hops, splash, direct attacks) to viewers — no per-call-site
-## wiring. Single-player ignores it.
-signal flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType, attack_type: int)
+## Emitted whenever a flash arrow is added, carrying the same global-space endpoints, damage,
+## element, damage type and authored presentation IDs. The LAN/replay recorder listens to this one
+## choke point so remote playback keeps the same tracer, impact and sound. Single-player ignores it.
+signal flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int,
+	element: Constants.ElementType, attack_type: int, tracer_particle_id: StringName,
+	impact_particle_id: StringName, sound_effect_id: StringName)
 
 const TRAVEL_TIME: float = 0.25    # arrow head travels from source to target
 const HOLD_TIME: float = 1.50      # full arrow holds before fading
@@ -67,6 +73,9 @@ func _process(delta: float) -> void:
 		if not arrow.is_persistent:
 			arrow.age += delta
 			needs_redraw = true
+			if not arrow.get("impact_spawned", true) and arrow.age >= arrow.travel_time:
+				arrow["impact_spawned"] = true
+				_spawn_particle_impact(arrow)
 			if arrow.age >= arrow.total_lifetime:
 				to_remove.append(i)
 		else:
@@ -98,10 +107,15 @@ func _process(delta: float) -> void:
 ## `attack_type` is a Constants.AttackType picking the damage-type silhouette (MELEE bar / RANGED
 ## darts / SPELL wave). -1 — the default, and what every heal, cleanse and buff tracer passes — keeps
 ## the classic single arrow. It IS relayed, so spectators see the same silhouette.
-func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType, offset: Vector2 = Vector2.ZERO, duration_scale: float = 1.0, shape: int = ProjectileShape.Kind.BOLT, vfx_scale: float = 1.0, attack_type: int = -1, color_override: Color = Color.TRANSPARENT) -> void:
+func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType, offset: Vector2 = Vector2.ZERO, duration_scale: float = 1.0, shape: int = ProjectileShape.Kind.BOLT, vfx_scale: float = 1.0, attack_type: int = -1, color_override: Color = Color.TRANSPARENT, tracer_particle_id: StringName = &"", impact_particle_id: StringName = &"", particle_context: StringName = &"core", sound_effect_id: StringName = &"") -> void:
 	var inv := get_global_transform().affine_inverse()
 	var local_offset: Vector2 = inv.basis_xform(offset)
 	var life_scale: float = maxf(duration_scale, 0.05)
+	var tracer_preset: Resource = _particle_preset(tracer_particle_id, particle_context)
+	var impact_preset: Resource = _particle_preset(impact_particle_id, particle_context)
+	if impact_preset == null and impact_particle_id not in [&"", &"__none__"] \
+			and particle_context == &"core":
+		impact_preset = _particle_preset(ElementDefaults.impact_for(int(element)), particle_context)
 	_arrows.append({
 		"from_pos": inv * from_global + local_offset,
 		"to_pos": inv * to_global + local_offset,
@@ -116,6 +130,12 @@ func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, elem
 		"shape": shape,
 		"attack_type": attack_type,
 		"vfx_scale": maxf(vfx_scale, 0.05),
+		"custom_tracer": tracer_preset != null,
+		"suppress_tracer": tracer_particle_id == &"__none__",
+		"custom_impact": impact_preset != null,
+		"suppress_impact": impact_particle_id == &"__none__",
+		"impact_preset": impact_preset,
+		"impact_spawned": impact_preset == null,
 		# A stable per-arrow seed so the palette particle spray is deterministic frame-to-frame (it is
 		# redrawn every frame during the arrow's life) instead of jittering.
 		"seed": _next_fx_seed(),
@@ -123,9 +143,15 @@ func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, elem
 	# Alternate rulesets may have their own element palette without changing core enum IDs.
 	if color_override.a > 0.0:
 		_arrows.back()["color_override"] = color_override
+	if tracer_preset != null:
+		var effect: Node2D = ParticlePathEffect.new()
+		_track_particle_effect(effect)
+		effect.configure_tracer(tracer_preset, _arrows.back().from_pos, _arrows.back().to_pos,
+			_arrows.back().travel_time, _arrows.back().total_lifetime, _arrows.back().vfx_scale)
 	set_process(true)
 	queue_redraw()
-	flash_arrow_added.emit(from_global, to_global, damage, element, attack_type)
+	flash_arrow_added.emit(from_global, to_global, damage, element, attack_type,
+		tracer_particle_id, impact_particle_id, sound_effect_id)
 
 ## Monotonic per-arrow seed source for the particle spray — avoids Time/random calls in _draw and
 ## keeps each arrow's motes stable while still differing between arrows.
@@ -133,6 +159,25 @@ var _fx_seed_counter: int = 0
 func _next_fx_seed() -> int:
 	_fx_seed_counter += 1
 	return _fx_seed_counter * 2654435761  # Knuth multiplicative hash spread
+
+func _particle_preset(id: StringName, context: StringName) -> Resource:
+	if id == &"" or id == &"__none__":
+		return null
+	return ParticleLibrary.load_by_id(str(id), context) as Resource
+
+func _track_particle_effect(effect: Node2D) -> void:
+	_particle_effects.append(effect)
+	add_child(effect)
+	effect.tree_exited.connect(func() -> void: _particle_effects.erase(effect))
+
+func _spawn_particle_impact(arrow: Dictionary) -> void:
+	var preset: Resource = arrow.get("impact_preset")
+	if preset == null:
+		return
+	var effect: Node2D = ParticlePathEffect.new()
+	_track_particle_effect(effect)
+	effect.configure_impact(preset, arrow.to_pos,
+		maxf(0.08, float(arrow.total_lifetime) - float(arrow.age)), float(arrow.vfx_scale))
 
 ## Set persistent arrows (for end-of-combat preview) — replaces any existing persistent arrows.
 ## arrow_data entries must have: from_global, to_global, damage, element.
@@ -213,6 +258,10 @@ func clear_preview_arrows() -> void:
 ## Clear everything.
 func clear_all() -> void:
 	_arrows.clear()
+	for effect: Node2D in _particle_effects.duplicate():
+		if is_instance_valid(effect):
+			effect.call("cancel")
+	_particle_effects.clear()
 	set_process(false)
 	queue_redraw()
 
@@ -296,6 +345,10 @@ func _draw_arrow(arrow: Dictionary) -> void:
 
 	var line_color := Color(element_color.r, element_color.g, element_color.b, opacity)
 	var border_draw := Color(border_color.r, border_color.g, border_color.b, opacity * 0.8)
+	# A selected ParticlePreset owns the complete tracer silhouette. `__none__` is an explicit
+	# suppression; an empty or missing preset keeps the classic tracer as a compatibility fallback.
+	if arrow.get("custom_tracer", false) or arrow.get("suppress_tracer", false):
+		return
 
 	# Shape dispatch — the (element × shape) 2D look. BOLT (default) is the line silhouette that the
 	# damage type then restyles; everything else is an explicitly authored shape and wins outright.
@@ -558,6 +611,8 @@ func _draw_particles(arrow: Dictionary, head: Vector2, target: Vector2, element_
 
 	# --- Impact burst: motes fan outward from the target once the head has arrived. ---
 	if age >= travel_time:
+		if arrow.get("custom_impact", false) or arrow.get("suppress_impact", false):
+			return
 		var burst_span: float = maxf(total - travel_time, 0.001)
 		var burst_t: float = clampf((age - travel_time) / burst_span, 0.0, 1.0)
 		var spread_rad: float = deg_to_rad(palette.spread)

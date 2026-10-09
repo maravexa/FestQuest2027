@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+[resource]
+script = ExtResource("1")
+preset_id = "iconic_elements_light_beam"
+display_name = "Iconic Elements · Light · Quanta Beam"
+amount = 82
+lifetime = 0.72
+explosiveness = 0.18
+emission_width = 0.04
+emission_height = 0.04
+emission_shape = 2
+direction_degrees = 90.0
+spread = 7.0
+velocity_min = 280.0
+velocity_max = 430.0
+damping_min = 38.0
+damping_max = 72.0
+scale_min = 0.45
+scale_max = 1.22
+brightness = 1.55
+opacity = 0.96
+fade_in = 0.01
+fade_out = 0.8
+blend_mode = 1
+base_color = Color(1, 1, 1, 1)
+palette_colors = PackedColorArray(0.78, 0.84, 1, 1, 1, 1, 1, 1, 1, 0.93, 0.55, 1)
+texture_size = 40
+glow_power = 2.0
+texture_shape = 0

@@ -241,11 +241,11 @@ func get_defeated_side() -> int:
 
 func _accepted_hp(is_player: bool, value: int) -> int:
 	if not _is_display_board:
-		if _defeated_side != -1:
-			return get_hp(is_player)
-		if value <= 0:
+		# The first lethal change owns the result, but a committed attack volley keeps
+		# resolving so its overkill remains visible in the final board/review.
+		if value <= 0 and _defeated_side == -1:
 			_defeated_side = int(is_player)
-	return maxi(value, 0)
+	return value
 
 func get_hp(is_player: bool) -> int:
 	return player_hp if is_player else opponent_hp
@@ -266,9 +266,10 @@ func set_hp(is_player: bool, value: int) -> void:
 		opponent_hp = value
 
 ## Returns unshielded damage, including overkill for the existing combat/stat contract.
-## Exhaustion bypasses shield; after the first lethal HP change, no further face damage lands.
+## Exhaustion bypasses shield. The first lethal change fixes the defeated side, while any
+## already-committed volley may continue driving HP below zero for presentation and review.
 func damage_player(is_player: bool, amount: int, bypass_shield: bool = false) -> int:
-	if amount <= 0 or _defeated_side != -1:
+	if amount <= 0:
 		return 0
 	var shield: int = player_shield if is_player else opponent_shield
 	var absorbed: int = 0 if bypass_shield else mini(shield, amount)

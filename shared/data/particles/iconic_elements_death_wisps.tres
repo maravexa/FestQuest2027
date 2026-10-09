@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "iconic_elements_death_wisps"
+display_name = "Iconic Elements · Death · Wisps"
+amount = 38
+lifetime = 1.9
+explosiveness = 0.24
+emission_width = 0.68
+emission_height = 0.38
+spread = 34.0
+gravity = Vector2(0, -26)
+velocity_min = 8.0
+velocity_max = 26.0
+tangential_accel_min = -24.0
+tangential_accel_max = 24.0
+damping_min = 3.0
+damping_max = 10.0
+scale_min = 0.52
+scale_max = 1.22
+scale_curve = 1
+brightness = 1.15
+opacity = 0.74
+fade_in = 0.14
+fade_out = 0.74
+base_color = Color(0.282, 0.125, 0.431, 1)
+palette_colors = PackedColorArray(0.09, 0.01, 0.16, 1, 0.282, 0.125, 0.431, 1, 0.784, 0.6, 0.941, 1)
+texture_size = 45
+glow_power = 1.3
+texture_shape = 4
+

@@ -52,7 +52,7 @@ fn death_observations_distinguish_damage_poison_and_non_death_removal() {
         assert_eq!(observed.next32(), plain.next32());
         assert!(plain.take_observations().is_empty());
         let events = observed.take_observations();
-        let deaths: Vec<_> = events.chunks_exact(9).filter(|event|event[0]==2).collect();
+        let deaths: Vec<_> = events.chunks_exact(11).filter(|event|event[0]==2).collect();
         if skill == Skill::lightning {
             assert_eq!(deaths.len(), 1);
             assert_eq!(&deaths[0][1..4], &[target, source, 3]);
@@ -66,7 +66,7 @@ fn death_observations_distinguish_damage_poison_and_non_death_removal() {
     observed.set(victim, Stat::poison, 2);
     let raw: [i16;3] = GameMove::End(0).into();
     observed.next(raw[0],raw[1],raw[2],true);
-    assert!(observed.take_observations().chunks_exact(9).any(|event|event[0]==2 && event[1]==victim && event[2]==0 && event[3]==2));
+    assert!(observed.take_observations().chunks_exact(11).any(|event|event[0]==2 && event[1]==victim && event[2]==0 && event[3]==2));
     let mut observed = game(9);
     let source = place(&mut observed, 1603, 1);
     let target = place(&mut observed, 1603, 2);
@@ -74,7 +74,7 @@ fn death_observations_distinguish_damage_poison_and_non_death_removal() {
     observed.set(target, Stat::hp, 1);
     observed.set(2, Stat::gpull, target);
     observed.next(raw[0],raw[1],raw[2],true);
-    assert!(observed.take_observations().chunks_exact(9).any(|event|event[0]==2 && event[1]==target && event[2]==source && event[3]==1));
+    assert!(observed.take_observations().chunks_exact(11).any(|event|event[0]==2 && event[1]==target && event[2]==source && event[3]==1));
     let mut observed = game(11);
     let source = place(&mut observed, 1603, 1);
     let target = place(&mut observed, 1603, 2);
@@ -85,7 +85,7 @@ fn death_observations_distinguish_damage_poison_and_non_death_removal() {
     observed.set(target, Stat::hp, 1);
     let raw: [i16;3] = GameMove::Cast(source, target).into();
     observed.next(raw[0],raw[1],raw[2],true);
-    assert!(observed.take_observations().chunks_exact(9).all(|event|event[0]!=2), "native predeath veto prevents a death observation");
+    assert!(observed.take_observations().chunks_exact(11).all(|event|event[0]!=2), "native predeath veto prevents a death observation");
 }
 
 fn game(seed: u32) -> Game {
@@ -386,6 +386,96 @@ fn poison_and_purify_retain_negative_poison_healing() {
     g.r#move(GameMove::End(0));
     assert_eq!(g.get(2, Stat::hp), 82);
 }
+
+// Elements wiki: Dune Scorpion, Neurotoxin, and Purify. Neurotoxin grows the
+// poison counter on card plays, rather than dealing immediate play damage.
+#[test]
+fn neurotoxin_requires_a_successful_hit_and_tracks_every_card_kind() {
+    for attack in [0, 1, 2] {
+        let mut g = game(41);
+        let scorpion = place(&mut g, 2013, 1);
+        g.set(scorpion, Stat::atk, attack);
+        place(&mut g, 1036, 2); // One point of shield damage reduction.
+        g.r#move(GameMove::End(0));
+        assert_eq!(g.get(2, Flag::neuro), attack == 2);
+        assert_eq!(g.get(2, Stat::poison), if attack == 2 { 1 } else { 0 });
+    }
+    let mut g = game(43);
+    let scorpion = place(&mut g, 2013, 1);
+    g.set(scorpion, Stat::atk, 1);
+    g.r#move(GameMove::End(0));
+    assert_eq!(g.get(2, Stat::hp), 99);
+    g.die(scorpion);
+    // Pillar, creature, weapon, shield, permanent, spell are all hand plays.
+    for (index, code) in [1100, 1502, 1509, 1605, 1814, 1208].into_iter().enumerate() {
+        for element in 1..=12 { g.set_quanta(2, element, 75); }
+        cast(&mut g, code, 0);
+        assert_eq!(g.get(2, Stat::poison), index as i16 + 2, "card {code}");
+        assert_eq!(g.get(2, Stat::hp), 99, "playing a card increases poison, not immediate damage");
+    }
+    let creature = g.get_player(2).creatures[0];
+    g.setSkill(creature, Event::Cast, &[Skill::growth(1, 1)]);
+    g.set(creature, Stat::cast, 0);
+    g.set(creature, Stat::casts, 1);
+    g.r#move(GameMove::Cast(creature, 0));
+    assert_eq!(g.get(2, Stat::poison), 7, "field activations are not card plays");
+    cast(&mut g, 1706, 2);
+    assert!(!g.get(2, Flag::neuro));
+    assert_eq!(g.get(2, Stat::poison), -2, "Purify cures before the post-play neuro check");
+    cast(&mut g, 1100, 0);
+    assert_eq!(g.get(2, Stat::poison), -2);
+}
+
+#[test]
+fn original_healing_precedes_attacks_and_first_lethal_result_is_sticky() {
+    let mut g = game(47);
+    g.set(2, Stat::hp, 2);
+    g.set(2, Stat::poison, -2);
+    let frog = place(&mut g, 1502, 1);
+    g.set(frog, Stat::atk, 3);
+    let raw: [i16; 3] = GameMove::End(0).into();
+    g.next(raw[0], raw[1], raw[2], true);
+    assert_eq!(g.winner, 0, "Purify heals before incoming attacks");
+    assert_eq!(g.get(2, Stat::hp), 1);
+    let events = g.take_observations();
+    let health: Vec<_> = events.chunks_exact(11).filter(|event| event[1] == 2 && event[0] != 4).collect();
+    assert_eq!((health[0][0], health[0][4], health[0][9]), (3, 2, 4));
+    assert_eq!((health[1][0], health[1][4], health[1][9]), (1, 3, 1));
+
+    let mut g = game(49);
+    g.set(2, Stat::hp, 2);
+    let lethal = place(&mut g, 1502, 1);
+    let heal = place(&mut g, 1502, 1);
+    g.set(lethal, Stat::atk, 3);
+    g.set(heal, Stat::atk, -5);
+    g.next(raw[0], raw[1], raw[2], true);
+    assert_eq!(g.winner, 1, "later committed healing cannot resurrect a defeated player");
+    assert_eq!(g.get(2, Stat::hp), 4);
+    let events = g.take_observations();
+    let health: Vec<_> = events.chunks_exact(11).filter(|event| event[1] == 2 && event[0] != 4).collect();
+    assert_eq!((health[0][0], health[0][9]), (1, -1));
+    assert_eq!((health[1][0], health[1][9]), (3, 4));
+}
+
+#[test]
+fn sacrifice_inverts_damage_and_healing_without_reordering_observations() {
+    let mut observed = game(51);
+    observed.set(2, Stat::hp, 90);
+    observed.set(2, Stat::sosa, 2);
+    observed.set(2, Stat::poison, -2);
+    let frog = place(&mut observed, 1502, 1);
+    observed.set(frog, Stat::atk, 3);
+    let mut plain = observed.clone();
+    let raw: [i16; 3] = GameMove::End(0).into();
+    observed.next(raw[0], raw[1], raw[2], true);
+    plain.next(raw[0], raw[1], raw[2], false);
+    assert_eq!(observed.hash(), plain.hash());
+    assert_eq!(observed.next32(), plain.next32());
+    let events = observed.take_observations();
+    let health: Vec<_> = events.chunks_exact(11).filter(|event| event[1] == 2 && event[0] != 4).collect();
+    assert_eq!((health[0][0], health[0][3], health[0][9]), (1, 2, 88));
+    assert_eq!((health[1][0], health[1][3], health[1][9]), (3, 1, 91));
+}
 #[test]
 fn shield_dr_and_original_adrenaline_attack_count() {
     let mut g = game(2);
@@ -399,6 +489,31 @@ fn shield_dr_and_original_adrenaline_attack_count() {
     g.set(frog, Stat::adrenaline, 1);
     g.r#move(GameMove::End(0));
     assert_eq!(g.get(2, Stat::hp), 88);
+}
+
+#[test]
+fn original_burrow_halves_live_strength_and_terminal_volley_tracks_overkill() {
+    let mut g = game(13);
+    let antlion = place(&mut g, 1409, 1);
+    g.set(antlion, Stat::casts, 1);
+    g.set_quanta(1, 4, 1);
+	assert!(!g.get(antlion, Flag::burrowed));
+	assert_eq!(g.trueatk(antlion), 8);
+    g.r#move(GameMove::Cast(antlion, 0));
+	assert!(g.get(antlion, Flag::burrowed));
+	assert_eq!(g.trueatk(antlion), 4);
+    g.incrAtk(antlion, 2);
+	assert_eq!(g.trueatk(antlion), 5, "buffs remain inside burrow's live half-strength rule");
+
+    let mut lethal = game(14);
+    lethal.set(2, Stat::hp, 5);
+    let first = place(&mut lethal, 1502, 1);
+    let second = place(&mut lethal, 1502, 1);
+    lethal.set(first, Stat::atk, 4);
+    lethal.set(second, Stat::atk, 4);
+    lethal.r#move(GameMove::End(0));
+    assert_eq!(lethal.winner, 1);
+    assert_eq!(lethal.get(2, Stat::hp), -3, "every committed attack lands after lethal");
 }
 #[test]
 fn phoenix_death_creates_original_ash_and_rebirth_restores_phoenix() {

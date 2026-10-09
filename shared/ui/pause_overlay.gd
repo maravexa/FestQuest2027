@@ -1,7 +1,7 @@
 ## PauseOverlay — the shared in-game pause menu for every mini-game play screen.
 ##
 ## A dimmed full-screen catcher behind a centered framed panel with Resume / Settings / Help / Quit,
-## plus a Dev Settings submenu holding the developer entries (Theme, 3D Objects) when DEV TOOLS is
+## plus a Dev Settings submenu holding the developer entries (Theme, Particles, 3D Objects) when DEV TOOLS is
 ## on. The
 ## host play screen shows it on ESC (and pauses its own gameplay), then reacts to the `resumed` /
 ## `quit_requested` signals. Styled through MenuStyle, so it picks up theming automatically once
@@ -21,6 +21,7 @@ signal quit_requested
 
 ## The 3D Object Editor, referenced by path rather than by class name. See _on_objects().
 const OBJECT_EDITOR_PATH: String = "res://shared/ui/object_editor/object_editor.gd"
+const PARTICLE_EDITOR_PATH: String = "res://shared/ui/particle_editor/particle_editor.gd"
 
 ## Help readers by mini-game id. Only the card game has one so far — its content is the Icons 101
 ## hint script — and a context with no entry hides the button rather than opening an empty reader,
@@ -65,6 +66,7 @@ var _help_btn: Button
 var _credits_btn: Button
 var _dev_btn: Button
 var _theme_btn: Button
+var _particles_btn: Button
 var _objects_btn: Button
 var _dev_back_btn: Button
 var _quit_btn: Button
@@ -79,6 +81,12 @@ var _credits_screen: Control = null
 ## The help reader while it is open, else null. Typed loosely because the reader lives in a layer
 ## this shared overlay must not depend on — see HELP_MENU_PATHS.
 var _help_menu: Control = null
+var _particle_context: StringName = &"core"
+var _particle_cards: Variant = []
+var _particle_tile_factory: Callable
+var _particle_backdrop_factory: Callable
+var _particle_preview_factory: Callable
+var _particle_color_texture_factory: Callable
 
 
 func _init() -> void:
@@ -173,6 +181,8 @@ func _build_ui() -> void:
 
 	_theme_btn = _make_button(vbox, "Theme")
 	_theme_btn.pressed.connect(_on_theme)
+	_particles_btn = _make_button(vbox, "Particles")
+	_particles_btn.pressed.connect(_on_particles)
 
 	# Dev tool: the shared 3D Object Editor, so it is reachable from every mini-game's pause screen.
 	#
@@ -226,8 +236,17 @@ func add_extra(control: Control) -> Control:
 
 ## Configures the overlay for a play context, an optional quit-button label, and whether the
 ## Quit button is shown at all (a context with no exit flow can hide Quit).
-func setup(context_id: StringName, quit_label: String = "Quit", show_quit: bool = true) -> void:
+func setup(context_id: StringName, quit_label: String = "Quit", show_quit: bool = true,
+		particle_context: StringName = &"core", particle_cards: Variant = [],
+		particle_tile_factory: Callable = Callable(), particle_backdrop_factory: Callable = Callable(),
+		particle_preview_factory: Callable = Callable(), particle_color_texture_factory: Callable = Callable()) -> void:
 	_context = context_id
+	_particle_context = particle_context
+	_particle_cards = particle_cards
+	_particle_tile_factory = particle_tile_factory
+	_particle_backdrop_factory = particle_backdrop_factory
+	_particle_preview_factory = particle_preview_factory
+	_particle_color_texture_factory = particle_color_texture_factory
 	_quit_btn.text = quit_label
 	_show_quit = show_quit
 	# The context's prefix is the mini-game id ("tcg_play" → "tcg"). Show Settings only when that
@@ -260,6 +279,7 @@ func _apply_menu_mode() -> void:
 	# Mods menu behind this overlay is reflected without the player having to re-open the pause menu.
 	_dev_btn.visible = not _in_dev_menu and DevTools.is_dev_tools_enabled()
 	_theme_btn.visible = _in_dev_menu
+	_particles_btn.visible = _in_dev_menu
 	_objects_btn.visible = _in_dev_menu and BuildProfile.has_3d()
 	_dev_back_btn.visible = _in_dev_menu
 	_quit_btn.visible = not _in_dev_menu and _show_quit
@@ -318,6 +338,13 @@ func _on_credits() -> void:
 
 func _on_theme() -> void:
 	ThemeEditor.open_for(_context, self)
+
+func _on_particles() -> void:
+	var editor: GDScript = load(PARTICLE_EDITOR_PATH) as GDScript
+	if editor != null:
+		var cards: Array = _particle_cards.call() if _particle_cards is Callable else _particle_cards
+		editor.open_for(self, _particle_context, cards, _particle_tile_factory, _particle_backdrop_factory,
+			_particle_preview_factory, _particle_color_texture_factory)
 
 
 ## Opens the shared 3D Object Editor over the paused mini-game (dev tool). It floats on the host's

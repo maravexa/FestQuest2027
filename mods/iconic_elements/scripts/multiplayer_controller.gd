@@ -113,6 +113,9 @@ func _on_match_starting(config: Dictionary) -> void:
 		_leave_lobby()
 		return
 	bridge.state_changed.connect(_on_state_changed)
+	bridge.presentation_released.connect(func() -> void:
+		if is_instance_valid(battle):
+			battle.refresh())
 	bridge.action_rejected.connect(_on_action_rejected)
 	bridge.sync_failed.connect(func(reason: String) -> void: _show_message("INCOMPATIBLE CARDS", reason, _finish))
 	get_tree().root.add_child(bridge)
@@ -126,9 +129,17 @@ func _on_state_changed() -> void:
 		_mount_battle()
 	else:
 		battle.refresh()
+	_acknowledge_presentation(bridge.engine.revision)
 	if is_instance_valid(bridge) and bridge.engine.winner >= 0:
 		_result_pending = true
 		_show_results.call_deferred()
+
+func _acknowledge_presentation(revision: int) -> void:
+	if not is_instance_valid(battle):
+		return
+	await battle.wait_for_presentations()
+	if is_instance_valid(bridge):
+		bridge.presentation_finished(revision)
 
 func _mount_battle() -> void:
 	if not is_instance_valid(bridge) or bridge.engine.players.size() != 2:
@@ -136,6 +147,7 @@ func _mount_battle() -> void:
 	var battle_script: GDScript = load("res://mods/iconic_elements/scripts/battle_view.gd")
 	battle = battle_script.new()
 	battle.configure(catalog, bridge.engine, bridge.local_side, true)
+	battle.action_gate = bridge.presentation_pending
 	battle.action_requested.connect(bridge.submit_action)
 	battle.exit_requested.connect(_finish)
 	_replace_screen(battle)
@@ -151,6 +163,9 @@ func _show_results() -> void:
 	_reward_flow = RewardScript.new()
 	_reward_flow.configure(bridge.engine, bridge.local_side, 0, true)
 	if is_instance_valid(battle):
+		await battle.wait_for_presentations()
+		if _closing or not is_instance_valid(battle):
+			return
 		battle.hide()
 		battle.process_mode = Node.PROCESS_MODE_DISABLED
 	post_game = _reward_flow.present(self)

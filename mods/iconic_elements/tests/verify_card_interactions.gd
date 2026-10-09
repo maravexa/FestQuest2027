@@ -58,6 +58,38 @@ func mount(catalog, engine) -> Control:
 	add_child(battle)
 	return battle
 
+func verify_health_order(battle: Control, engine: RefCounted) -> void:
+	var history := Match.new()
+	for index in 300:
+		history._emit_event({"type": "health_change", "side": 0})
+	check(history.events.size() == 300, "a large atomic volley is never truncated halfway through")
+	history.revision += 1
+	history._emit_event({"type": "health_change", "side": 0})
+	check(history.events.size() == 129 and history.event_sequence == 301, "history is bounded between actions with monotonic event IDs")
+	var speed := MiniGameSettings.video_index(&"tcg", &"animation_speed")
+	MiniGameSettings.set_video(&"tcg", &"animation_speed", 1)
+	var previous: Array = engine.players.duplicate(true)
+	previous[1].hp = 2
+	previous[0].weapon = {"uid": 9901, "kind": "weapon", "element": 6}
+	battle._presented_player_hp[1] = 2
+	engine.players[1].hp = 1
+	engine._record_observations([
+		{"type": "heal", "cause": "poison", "side": 1, "uid": 2, "amount": 2, "hp_after": 4},
+		{"type": "damage", "cause": "attack", "source_side": 0, "source_uid": 9901,
+			"side": 1, "uid": 2, "amount": 3, "hp_after": 1},
+	], previous)
+	battle.refresh()
+	check(not battle._my_turn(), "healing and damage lock input before deferred layout processes them")
+	var hp_steps: Array[int] = []
+	while battle.is_presenting_actions():
+		var hp: int = battle._presented_player_hp[1]
+		if hp_steps.is_empty() or hp_steps.back() != hp:
+			hp_steps.append(hp)
+		await get_tree().process_frame
+	check(hp_steps == [2, 4, 1], "Purify precedes damage on screen without a false lethal dip or final healing jump (got %s)" % [hp_steps])
+	check(battle._my_turn(), "ordered health presentation releases input after its last event")
+	MiniGameSettings.set_video(&"tcg", &"animation_speed", speed)
+
 func run() -> void:
 	for argument: String in OS.get_cmdline_user_args():
 		if argument.begins_with("--ie-capture="):
@@ -76,7 +108,13 @@ func run() -> void:
 		actions.append(action.duplicate())
 		check(engine.apply_action(0, action), "click action retains native legality")
 		battle.refresh())
+	await battle.wait_for_presentations()
 	await frames()
+	check(battle._my_turn(), "local input begins enabled when no action presentation is pending")
+	battle._pending_combat_events.append({"type": "attack_target"})
+	check(not battle._my_turn(), "pending attack presentation locks card and turn input")
+	battle._pending_combat_events.clear()
+	await verify_health_order(battle, engine)
 	click_card(battle._hands[0].get_card_control(0))
 	await frames()
 	check(actions.size() == 1 and actions[0].type == "play" and engine.players[0].pillars.size() == 1, "left hand click still plays exactly one card")
@@ -98,7 +136,9 @@ func run() -> void:
 	for side in 2:
 		var card: Dictionary = catalog.cards.etg_v_1603.duplicate(true)
 		card.merge({"uid": 9001 + side, "slot": 0, "poison": 3 + side, "frozen": 2 + side,
-			"delayed": 1, "can_activate": false, "requires_target": false, "legal_targets": []}, true)
+			"delayed": 1, "adrenaline": 1, "lives": 1,
+			"flags": ["burrowed", "immaterial"], "can_activate": false,
+			"requires_target": false, "legal_targets": []}, true)
 		snapshot.players[side].creatures = [card]
 		snapshot.players[side].poison = 5 + side
 	var spell: Dictionary = catalog.cards.etg_v_1608.duplicate(true)
@@ -112,6 +152,7 @@ func run() -> void:
 	battle = mount(catalog, view)
 	actions.clear()
 	battle.action_requested.connect(func(action: Dictionary) -> void: actions.append(action.duplicate()))
+	await battle.wait_for_presentations()
 	await frames()
 	for side in 2:
 		var square = battle._unit_controls[9001 + side]
@@ -119,9 +160,20 @@ func run() -> void:
 		var frozen = square._status_pips.frozen
 		check(poison.count == 3 + side and poison._count_label.text == str(3 + side) and frozen.count == 2 + side and frozen._count_label.text == str(2 + side), "status circles contain exact poison and freeze counts")
 		check(poison.palette()[0] == Adapter.element_color(2) and frozen.palette()[0] == Adapter.element_color(7), "poison follows purple death palette and freeze follows water palette")
-		check(poison.size.x >= 26 and frozen.size.x >= 26 and poison.mouse_filter == Control.MOUSE_FILTER_IGNORE, "status pips are large overlays that preserve card input")
-		check(not poison.get_rect().intersects(frozen.get_rect()) and not poison.get_rect().intersects(square._stat_band.get_rect()) and not frozen.get_rect().intersects(square._stat_band.get_rect()), "status circles do not collide with one another or attack/health")
-		check(square._status.text == "Delay 1" and not square._status.get_rect().intersects(poison.get_rect()), "other status text remains outside counted pips")
+		check(poison.size.x >= 12 and frozen.size.x >= 12 and poison.mouse_filter == Control.MOUSE_FILTER_IGNORE, "dense status pips remain readable and preserve card input")
+		check(not poison.get_rect().intersects(frozen.get_rect()) and square._stat_band.get_rect().encloses(poison.get_rect()) and square._stat_band.get_rect().encloses(frozen.get_rect()), "status circles stay separate inside the stats band")
+		check(square._status_pips.has("adrenaline") and square._status_pips.has("lives")
+			and square._status_pips.has("immaterial"), "adrenaline, immortal lives and immaterial receive colored pips")
+		check(square._state_overlays.has("burrowed") and square._state_overlays.burrowed.visible
+			and square._state_overlays.has("frozen") and square._state_overlays.frozen.visible,
+			"burrow and freeze receive giant shape-coded card-art overlays")
+		check(not square._status_pips.has("delayed") and not square._status.text.contains("Delayed") and square._state_overlays.delayed.visible, "delay uses only its large overlay")
+		check(Adapter.state_overlay_shape("delayed") == "triangle" and square._state_overlays.frozen.size.x >= square.size.x * 0.85, "freeze and delay use large triangles")
+		check(square._state_overlays.frozen._label.text == str(2 + side),
+			"freeze triangle centers the turn count without an F prefix")
+		check(square._state_overlays.frozen.z_index > square._title.z_index
+			and square._state_overlays.delayed.z_index > square._stats.z_index,
+			"freeze and delay layer above card names, stats and badges")
 		var identity_pips: Array[Node] = battle._identities[side].find_children("*", "", true, false).filter(func(node: Node) -> bool: return node.get_script() == StatusPip)
 		check(identity_pips.size() == 1 and identity_pips[0].count == 5 + side, "player identity reuses exact poison-count pip")
 		check(identity_pips.size() == 1 and identity_pips[0].size.x >= 30 and identity_pips[0].size.x <= 48 and identity_pips[0].size.y == identity_pips[0].size.x, "portrait pip stays a corner-sized overlay instead of filling its parent container")
@@ -161,6 +213,10 @@ func run() -> void:
 	escape.keycode = KEY_ESCAPE
 	var exits: Array[int] = []
 	battle.exit_requested.connect(func() -> void: exits.append(1))
+	battle._combat_log.exit_requested.emit()
+	check(exits.is_empty() and battle._pause_overlay != null and is_instance_valid(battle._pause_overlay), "match-bar X opens the shared pause menu without immediately exiting")
+	battle._pause_overlay._on_resume()
+	await frames()
 	get_viewport().push_input(escape, true)
 	check(not battle._preview.is_preview_visible(), "Escape dismisses details before other menu actions")
 	var exit_escape := InputEventKey.new()
@@ -186,6 +242,13 @@ func run() -> void:
 	pip.configure("poison", -2)
 	add_child(pip)
 	check(pip._count_label.text == "+2" and pip.palette()[0] == Adapter.element_color(7) and pip.tooltip_text == "Healing +2 per turn", "negative native poison is presented as blue per-turn healing")
+	var trait_card := {"flags": ["airborne", "immaterial"]}
+	var trait_lines := Adapter.status_lines_bbcode(trait_card)
+	check(trait_lines.size() == 2 and trait_lines.any(func(line: String) -> bool: return "Air.png" in line)
+		and trait_lines.any(func(line: String) -> bool: return "Time.png" in line),
+		"detail status descriptions prefix the same trait badges used by card squares")
+	check("[color=#82cfff]0[/color] [color=#77dd83]-1[/color]" in Adapter.stats_bbcode(catalog.cards.etg_v_1605),
+		"Fire Shield shows zero block and green one-damage retaliation")
 	pip.configure("poison", 0)
 	check(not pip.visible, "zero status removes the badge")
 	pip.queue_free()

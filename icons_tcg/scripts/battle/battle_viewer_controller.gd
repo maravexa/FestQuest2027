@@ -67,16 +67,24 @@ func replay_tracers(events: Array) -> void:
 		# build) falls back to -1 = the classic arrow.
 		var attack_type: int = int(ev.get("at", -1))
 		var dmg: int = int(ev.get("dmg", 0))
+		var tracer_id := StringName(str(ev.get("tp", "")))
+		var impact_id := StringName(str(ev.get("ip", "")))
+		var sound_id := StringName(str(ev.get("sfx", "")))
 		# viewer_tracer_scale is 1.0 for live LAN; replay playback shortens tracer lifetimes with
 		# its speed control so a fast replay isn't buried under stale arrows.
 		_bc._attack_arrows_overlay.add_flash_arrow(from_global, to_global, dmg, element,
-			Vector2.ZERO, _bc.viewer_tracer_scale, ProjectileShape.Kind.BOLT, 1.0, attack_type)
+			Vector2.ZERO, _bc.viewer_tracer_scale, ProjectileShape.Kind.BOLT, 1.0, attack_type,
+			Color.TRANSPARENT, tracer_id, impact_id, &"core", sound_id)
 		# Every tracer is a landed hit / heal (a dodge draws no arrow on the host either), so it is
 		# also the viewer's element-hit sound — the same element-keyed noise the host's
 		# BattleAudioPresenter makes off attack_resolved. AudioMgr's repeat guard folds a splash
 		# batch replayed in one frame into a single impact, exactly as it does live.
-		if dmg > 0:
-			play_element_sfx(int(element))
+		if dmg > 0 and sound_id != &"__none__":
+			if sound_id != &"" and AudioMgr.sound_path(sound_id) != "":
+				if not _bc.viewer_audio_muted:
+					AudioMgr.play_sfx(sound_id, BattleAudioPresenter.HIT_PITCH_VARIATION)
+			else:
+				play_element_sfx(int(element))
 
 ## Rebuilds the guest's hand strip from the snapshot's revealed hand views.
 func rebuild_hand(hand_views: Array, spawn_points: int) -> void:

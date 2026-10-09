@@ -318,13 +318,19 @@ func _probe_card_editor() -> void:
 	hex_data.use_proc_standard.button_pressed = false
 	hex_data.ele_chance.value = 250
 	hex_data.stack_count.value = 2
+	editor._select_named_choice(hex_data.tracer_particle, &"iconic_elements_spark_bolt")
+	editor._select_named_choice(hex_data.impact_particle, &"iconic_elements_spark_scatter")
+	editor._select_named_choice(hex_data.sound_effect, &"attack_magic")
 	editor._apply_ability(true, hex_data)
 	var authored: CardAbility = editor._preview_definition.attack_ability
 	_check(editor._preview_definition.proc_chance_for(authored) == 250 and authored.stack_count == 2,
 		"editor overrides Icon standard above 100%")
 	var decoded: CardAbility = CustomCardCodec.ability_from_json(CustomCardCodec.ability_to_json(authored))
-	_check(not decoded.use_proc_standard and decoded.elemental_chance == 250 and decoded.stack_count == 2,
-		"custom JSON preserves chance override and pip count")
+	_check(not decoded.use_proc_standard and decoded.elemental_chance == 250 and decoded.stack_count == 2
+		and decoded.tracer_particle_id == &"iconic_elements_spark_bolt"
+		and decoded.impact_particle_id == &"iconic_elements_spark_scatter"
+		and decoded.sound_effect_id == &"attack_magic",
+		"particle tracer, impact, sound, chance and pip count survive the editor JSON round-trip")
 	editor.select_core_card(&"mg_flame_elemental")
 	await get_tree().process_frame
 	_check(editor._def_data.kw_value_row.visible and int(editor._def_data.kw_value.value) == 1,

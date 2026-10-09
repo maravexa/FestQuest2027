@@ -346,8 +346,13 @@ void fragment() {
 	material.set_shader_parameter("color_1", colors[mini(1, colors.size() - 1)])
 	material.set_shader_parameter("color_2", colors[mini(2, colors.size() - 1)])
 	overlay.material = material
+	var overlay_ref: WeakRef = weakref(overlay)
+	var material_ref: WeakRef = weakref(material)
 	var resize_material := func() -> void:
-		material.set_shader_parameter("control_size", overlay.size.max(Vector2.ONE))
+		var live_overlay: ColorRect = overlay_ref.get_ref() as ColorRect
+		var live_material: ShaderMaterial = material_ref.get_ref() as ShaderMaterial
+		if live_overlay != null and live_material != null:
+			live_material.set_shader_parameter("control_size", live_overlay.size.max(Vector2.ONE))
 	overlay.resized.connect(resize_material)
 	resize_material.call_deferred()
 	return overlay

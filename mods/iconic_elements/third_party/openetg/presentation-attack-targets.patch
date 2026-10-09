@@ -1,0 +1,40 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -1066,5 +1066,9 @@
+ 	}
+ 
++	fn observe_attack(&mut self, source: i16, target: i16, amount: i16) {
++		self.observe(4, target, source, 1, amount);
++	}
++
+ 	pub fn getIndex(&self, id: i16) -> i32 {
+ 		if !self.has_id(id) {
+ 			return -1;
+@@ -1770,14 +1774,18 @@
+ 							trueatk = (trueatk * 3 + 1) / 2
+ 						}
+ 						if self.get(id, Flag::psionic) {
++							self.observe_attack(id, target, trueatk);
+ 							self.spelldmg(target, trueatk);
+ 						} else if bypass || trueatk < 0 {
++							self.observe_attack(id, target, trueatk);
+ 							self.dmg(target, trueatk);
+ 							let mut hitdata = data.clone();
+ 							hitdata.dmg = trueatk;
+ 							self.trigger_data(Event::Hit, id, target, &mut hitdata);
+ 						} else if kind == Kind::Creature && self.get(target, Stat::gpull) != 0 {
+-							let dmg = self.dmg(self.get(target, Stat::gpull), trueatk);
++							let pull = self.get(target, Stat::gpull);
++							self.observe_attack(id, pull, trueatk);
++							let dmg = self.dmg(pull, trueatk);
+ 							if self.getSkill(id, Event::Hit).iter().any(|&s| s == Skill::vampire) {
+ 								self.dmg(owner, -dmg);
+ 							}
+@@ -1794,6 +1799,7 @@
+ 							if shield != 0 {
+ 								self.trigger_data(Event::Shield, shield, id, &mut hitdata);
+ 							}
++							self.observe_attack(id, if shield != 0 { shield } else { target }, hitdata.dmg);
+ 							self.dmg(target, hitdata.dmg);
+ 							if hitdata.dmg != 0 {
+ 								self.trigger_data(Event::Hit, id, target, &mut hitdata);

@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "common_buff_rise"
+display_name = "Common · Buff Rise"
+amount = 44
+lifetime = 1.25
+explosiveness = 0.2
+emission_width = 1.0
+emission_height = 0.5
+emission_inner_ratio = 0.95
+origin_y = -0.1
+spread = 16.0
+gravity = Vector2(0, -58)
+velocity_min = 26.0
+velocity_max = 68.0
+damping_min = 4.0
+damping_max = 12.0
+scale_min = 0.5
+scale_max = 0.62
+scale_curve = 3
+brightness = 1.4
+opacity = 0.9
+fade_in = 0.06
+fade_out = 0.82
+base_color = Color(0.32, 1, 0.48, 1)
+palette_colors = PackedColorArray(0.15, 0.72, 0.28, 1, 0.32, 1, 0.48, 1, 0.84, 1, 0.86, 1)
+texture_size = 64
+glow_power = 1.9
+texture_shape = 8
+bolt_length = 4.0

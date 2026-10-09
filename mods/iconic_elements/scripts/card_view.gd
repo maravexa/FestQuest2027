@@ -1,10 +1,12 @@
 extends Button
-## Square battlefield/hand card. Full rules use a compact tooltip; abilities sit below the square.
+## Square battlefield/hand card. Full rules use the shared floating preview;
+## field ability captions hang immediately below their source square.
 signal preview_requested(card: Dictionary, at: Vector2)
 signal hover_preview_requested(card: Dictionary, at: Vector2)
 signal hover_preview_ended
 const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
 const StatusPip = preload("res://mods/iconic_elements/scripts/status_pip.gd")
+const StateOverlay = preload("res://mods/iconic_elements/scripts/state_overlay.gd")
 var data: Dictionary = {}
 var compact := false
 var playable := true
@@ -23,6 +25,7 @@ var _stack_count: Label
 var _title_band: ColorRect
 var _stat_band: ColorRect
 var _status_pips: Dictionary = {}
+var _state_overlays: Dictionary = {}
 var _presentation_signature: int = -1
 var _hovered := false
 
@@ -55,40 +58,69 @@ func refresh_presentation() -> void:
 	_presentation_signature = signature
 	var hidden := bool(data.get("hidden", false))
 	var color := Adapter.element_color(0 if hidden else int(data.get("element", 0)))
-	var normal := Adapter.panel_style(Adapter.card_surface(0 if hidden else int(data.get("element", 0))), color.darkened(0.3), 2, 1)
+	var normal := Adapter.panel_style(Adapter.card_surface(0 if hidden else int(data.get("element", 0)), 1.0), color.darkened(0.3), 2, 1)
 	if ability_ready or selected or targetable:
 		normal.border_color = Color("ffe0a0") if selected else Color("81ecc3") if targetable else Adapter.PLAYABLE_GOLD
 		normal.set_border_width_all(3)
 	add_theme_stylebox_override("normal", normal)
-	add_theme_stylebox_override("hover", Adapter.panel_style(Adapter.card_surface(0 if hidden else int(data.get("element", 0))).lightened(0.08), normal.border_color if ability_ready or selected or targetable else color.lightened(0.3), 2, 2))
+	add_theme_stylebox_override("hover", Adapter.panel_style(Adapter.card_surface(0 if hidden else int(data.get("element", 0)), 1.0).lightened(0.08), normal.border_color if ability_ready or selected or targetable else color.lightened(0.3), 2, 2))
 	_title_band.color = Adapter.text_surface(0.88)
 	_stat_band.color = Adapter.text_surface(0.82)
-	_art.texture = Adapter.card_art(data)
+	_art.texture = Adapter.focused_card_art(data)
 	_art.self_modulate = Color.WHITE if playable else Color(0.5, 0.5, 0.5)
 	_title.text = "" if hidden else str(data.get("name", ""))
 	_title.add_theme_color_override("font_color", Adapter.PLAYABLE_GOLD if bool(data.get("presentation_playable", false)) else Adapter.element_text_color(int(data.get("element", 0))))
 	_stats.text = "" if hidden else Adapter.stats_bbcode(data)
 	_cost.text = "" if hidden or not show_cost or cost_outside and int(data.get("cost", 0)) == 0 else Adapter.cost_bbcode(data)
 	_ability.text = "" if hidden or str(data.get("kind", "")) == "pillar" else Adapter.ability_caption(data)
+	_ability.visible = not _ability.text.is_empty()
 	_ability.add_theme_color_override("default_color", Color("dddddd") if playable else Color("999999"))
 	var count := 0 if hidden else int(data.get("presentation_stack_count", data.get("charges", 0)))
 	_stack_count.text = "×%d" % count if count > 1 else ""
 	var native_status: Dictionary = data.get("status", {}) if data.get("status", {}) is Dictionary else {}
-	for key: String in ["poison", "frozen"]:
+	var counted_states := ["poison", "frozen", "adrenaline", "dive", "lives", "sosa",
+		"steam", "storedpower", "swarmhp", "nova", "nova2", "gpull", "mode", "shardgolem"]
+	for key: String in counted_states:
 		var amount := 0 if hidden else int(data.get(key, native_status.get(key, 0)))
 		if amount != 0 and not _status_pips.has(key):
 			var pip := StatusPip.new()
-			pip.name = "PoisonPip" if key == "poison" else "FreezePip"
+			pip.name = key.capitalize().replace(" ", "") + "Pip"
 			add_child(pip)
 			_status_pips[key] = pip
 		if _status_pips.has(key):
 			_status_pips[key].configure(key, amount)
+	var flags: Array = data.get("flags", []) if data.get("flags", []) is Array else []
+	var display_flags := ["immaterial", "momentum", "airborne", "aquatic", "nocturnal", "poisonous",
+		"ranged", "voodoo", "reflective", "cloak", "aflatoxin", "neuro", "psionic", "patience",
+		"appeased", "drawlock", "golem", "mutant", "pendstate", "precognition", "protectdeck",
+		"ready", "sabbath", "sanctuary", "tunnel", "vindicated", "bug"]
+	for key: String in display_flags:
+		var active := not hidden and (key in flags or bool(data.get(key, native_status.get(key, false))))
+		if active and not _status_pips.has(key):
+			var pip := StatusPip.new()
+			pip.name = key.capitalize().replace(" ", "") + "Pip"
+			add_child(pip)
+			_status_pips[key] = pip
+		if _status_pips.has(key):
+			_status_pips[key].configure(key, 1 if active else 0)
+	for key: String in ["burrowed", "frozen", "delayed"]:
+		var amount := int(data.get(key, native_status.get(key, 0))) if key != "burrowed" else int(key in flags or bool(data.get(key, false)))
+		if hidden:
+			amount = 0
+		if amount != 0 and not _state_overlays.has(key):
+			var overlay := StateOverlay.new()
+			overlay.name = key.capitalize().replace(" ", "") + "Overlay"
+			overlay.z_index = 20
+			add_child(overlay)
+			_state_overlays[key] = overlay
+		if _state_overlays.has(key):
+			_state_overlays[key].configure(key, amount)
 	var other_statuses: Array[String] = []
 	if not hidden:
-		for key: String in ["delayed", "adrenaline", "dive"]:
+		for key: String in ["adrenaline", "dive"]:
 			var amount := int(data.get(key, native_status.get(key, 0)))
 			if amount != 0:
-				other_statuses.append("%s %d" % [{"delayed": "Delay", "adrenaline": "Adren", "dive": "Dive"}[key], amount])
+				other_statuses.append(Adapter.state_label(key, amount))
 	if not hidden and bool(data.get("flooded", false)):
 		other_statuses.append("FLOOD DANGER" if bool(data.get("flooding_danger", false)) else "Flood safe")
 	_status.add_theme_color_override("font_color", Color("ff8b77") if bool(data.get("flooding_danger", false)) else Color.WHITE)
@@ -128,6 +160,10 @@ func _ready() -> void:
 	_cost = _rich("")
 	_ability = _rich("")
 	_ability.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ability.autowrap_mode = TextServer.AUTOWRAP_OFF
+	# The external caption floats as outlined text only; a backing panel reads as a detached black
+	# board bar once the creature is placed between the tightly packed field rows.
+	_ability.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 	_status = Label.new()
 	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status.add_theme_color_override("font_color", Color("ffe1a0"))
@@ -181,7 +217,7 @@ func _layout() -> void:
 	_title.position = Vector2(5, 2)
 	_title.size = Vector2(size.x - (55 if show_cost else 10), title_height)
 	_title.add_theme_font_size_override("font_size", point)
-	var stats_point := clampi(roundi(size.x * 0.24), 28, 34)
+	var stats_point := clampi(roundi(size.x * 0.24), 22, 34)
 	var stats_height := stats_point + 8
 	_stat_band.position = Vector2(2, size.y - stats_height - 2)
 	_stat_band.size = Vector2(size.x - 4, stats_height)
@@ -193,21 +229,32 @@ func _layout() -> void:
 	# the enlarged Android hand crop both the number and its playable highlight.
 	_cost.position = Vector2(size.x - 48, 2) if cost_outside else Vector2(5, title_height + 4)
 	_cost.size = Vector2(43, title_height + 2)
-	_ability.position = Vector2(-3, size.y + 2)
-	_ability.size = Vector2(size.x + 6, 20)
-	var pip_edge := clampf(size.x * 0.3, 26, 42)
-	var pip_y := _stat_band.position.y - pip_edge - 2
-	var pip_index := 0
+	_ability.position = Vector2(-8, size.y + 2)
+	_ability.size = Vector2(size.x + 16, 24)
+	var visible_pips: Array[Control] = []
 	for pip: Control in _status_pips.values():
-		if not pip.visible:
-			continue
-		pip.position = Vector2(3 + pip_index * (pip_edge + 2), pip_y)
+		if pip.visible:
+			visible_pips.append(pip)
+	var pip_columns := maxi(1, visible_pips.size())
+	var pip_edge := minf(stats_height - 6.0, clampf((size.x * 0.42 - 4.0 - (pip_columns - 1) * 2.0) / pip_columns, 12, 26))
+	var pip_y := _stat_band.position.y + (stats_height - pip_edge) * 0.5
+	var pip_index := 0
+	for pip: Control in visible_pips:
+		pip.position = Vector2(4 + pip_index * (pip_edge + 2), pip_y)
 		pip.size = Vector2.ONE * pip_edge
 		pip_index += 1
+	var overlay_index := 0
+	for overlay: Control in _state_overlays.values():
+		if not overlay.visible:
+			continue
+		var overlay_edge := size.x * 0.90
+		overlay.size = Vector2.ONE * overlay_edge
+		overlay.position = Vector2((size.x - overlay_edge) * 0.5 + overlay_index * 5.0,
+			(size.y - overlay_edge) * 0.5)
+		overlay_index += 1
 	if pip_index > 0:
-		var status_x := 3.0 + pip_index * (pip_edge + 2.0)
-		_status.position = Vector2(status_x, pip_y)
-		_status.size = Vector2(maxf(0.0, size.x - status_x - 4.0), pip_edge)
+		_status.position = Vector2(5, title_height + 3)
+		_status.size = Vector2(size.x - 10, maxi(0, _stat_band.position.y - title_height - 5))
 	else:
 		_status.position = Vector2(5, title_height + 3)
 		_status.size = Vector2(size.x - 10 - (26 if not _stack_count.text.is_empty() else 0), maxi(0, pip_y - title_height - 4))
@@ -220,17 +267,24 @@ func _layout() -> void:
 	queue_redraw()
 
 func _process(_delta: float) -> void:
-	if bool(data.get("presentation_playable", false)):
+	if bool(data.get("presentation_playable", false)) or ability_ready:
 		queue_redraw()
 
 func _draw() -> void:
+	var pulse := 0.65 + 0.35 * sin(Time.get_ticks_msec() / 300.0)
+	if ability_ready:
+		var glow := Adapter.PLAYABLE_GOLD.lightened(0.18).lerp(Color.WHITE, pulse * 0.28)
+		var card_rect := Rect2(Vector2(1, 1), size - Vector2(2, 2))
+		# Layered translucent strokes read as a glow while the sharp inner stroke
+		# keeps the available activation boundary unambiguous.
+		draw_rect(card_rect.grow(4.0 + pulse * 2.0), Color(glow, 0.16 + pulse * 0.10), false, 3.0)
+		draw_rect(card_rect.grow(1.0), glow, false, 2.0 + pulse * 2.0)
 	# A hand card's playable affordance frames only its title and reserved cost slot.
 	if not bool(data.get("presentation_playable", false)):
 		return
 	var title_height := maxi(19, clampi(roundi(size.x * 0.115), 13, 17) + 5)
 	var width := size.x - 4.0
 	var rect := Rect2(2, 2, width, title_height)
-	var pulse := 0.65 + 0.35 * sin(Time.get_ticks_msec() / 300.0)
 	var bright := Adapter.PLAYABLE_GOLD.lightened(0.2).lerp(Color.WHITE, pulse * 0.22)
 	draw_rect(rect.grow(2), Adapter.PLAYABLE_GOLD.darkened(0.35), false, 2.0)
 	draw_rect(rect, bright, false, 2.0 + pulse * 2.0)

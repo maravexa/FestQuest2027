@@ -95,6 +95,14 @@ func _launch_contract() -> void:
 	var launch: TDMainController = load("res://icons_td/scenes/td_main.tscn").instantiate()
 	add_child(launch)
 	await get_tree().process_frame
+	check("TD title menu exposes the context-specific Particle Editor beside Map Editor",
+		launch._particle_editor_button != null and launch._particle_editor_button.visible)
+	launch._open_particle_editor()
+	await get_tree().process_frame
+	check("TD title menu opens the editor in TD context",
+		launch._particle_editor_instance != null and launch._particle_editor_instance.context == &"icons_td")
+	launch._particle_editor_instance.queue_free()
+	await get_tree().process_frame
 	launch._start_battle(TDLevelLibrary.get_level(&"td_l1_harbor_approach"), "campaign")
 	var launched: TDBattleController = launch._battle_instance
 	launched._field.set_process(false)
@@ -181,6 +189,28 @@ func _shortcuts_contract() -> void:
 	battle._show_pause_overlay()
 	await _key(KEY_1)
 	check("pause blocks Special shortcuts and freezes cooldown time", battle._field.selected_card == cards[4] and battle._field.time_scale == 0.0)
+	check("pause supplies the IconsTD particle context and Icon catalogue",
+		battle._pause_overlay._particle_context == &"icons_td"
+		and battle._pause_overlay._particle_cards is Callable
+		and (battle._pause_overlay._particle_cards as Callable).call().all(func(card: CardDefinition) -> bool:
+			return card.card_class == Constants.CardClass.ICON))
+	battle._pause_overlay._on_particles()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var particle_editor: Control = get_viewport().find_child("ParticleEditor", true, false) as Control
+	check("TD pause opens the shared Particle Editor with its tower-square toggle",
+		particle_editor != null and particle_editor.context == &"icons_td"
+		and particle_editor._backdrop_toggle != null and particle_editor._backdrop_toggle.button_pressed)
+	if particle_editor != null:
+		particle_editor._set_card(cards[0])
+		await get_tree().process_frame
+		check("TD particle preview uses a real square portrait over the three-by-three field",
+			particle_editor._card_host.size == Vector2(360, 360)
+			and is_equal_approx(particle_editor._preview_emission_extent(), 120.0)
+			and particle_editor._card_host.get_child_count() == 1
+			and particle_editor._card_host.get_child(0).get_script().resource_path.ends_with("td_particle_tower_preview.gd")
+			and particle_editor.find_child("SaveParticlePreset", true, false).text == "SAVE TO MOD")
+		particle_editor.queue_free()
 	battle.queue_free()
 	await get_tree().process_frame
 

@@ -1,0 +1,33 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "common_teleport_burst"
+display_name = "Common · Teleport Burst"
+amount = 82
+lifetime = 1.0
+explosiveness = 0.88
+emission_width = 0.1
+emission_height = 0.1
+emission_shape = 2
+spread = 180.0
+gravity = Vector2(0, 0)
+velocity_min = 65.0
+velocity_max = 210.0
+linear_accel_min = -85.0
+linear_accel_max = -20.0
+tangential_accel_min = -48.0
+tangential_accel_max = 48.0
+scale_min = 0.22
+scale_max = 0.78
+scale_curve = 3
+brightness = 1.55
+opacity = 0.94
+fade_in = 0.01
+fade_out = 0.74
+base_color = Color(0.55, 0.22, 1, 1)
+palette_colors = PackedColorArray(0.25, 0.08, 0.72, 1, 0.55, 0.22, 1, 1, 0.25, 0.85, 1, 1)
+texture_size = 44
+glow_power = 1.85

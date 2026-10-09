@@ -5,11 +5,14 @@ signal preview_requested(card: Dictionary, at: Vector2)
 signal hover_preview_requested(card: Dictionary, at: Vector2)
 signal hover_preview_ended
 const Tile = preload("res://mods/iconic_elements/scripts/card_view.gd")
+const Timing = preload("res://mods/iconic_elements/scripts/presentation_timing.gd")
 var _cards: Array[Button] = []
 var _data: Array = []
 
 func _ready() -> void:
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# PASS lets the sandbox handle Ctrl+Click on unused hand space while child cards continue to own
+	# their normal presses. Non-sandbox clicks still fall through to the board.
+	mouse_filter = Control.MOUSE_FILTER_PASS
 	resized.connect(_layout)
 
 func update_cards(cards: Array) -> void:
@@ -49,10 +52,8 @@ func update_cards(cards: Array) -> void:
 	_layout()
 
 func _layout() -> void:
-	var edge := maxf(1, size.x - 12)
-	# Eight cards distribute across the available lane, preserving a finger-sized
-	# exposed strip and a fully visible final card on Android.
-	var step := maxf(1, (size.y - edge) / maxi(1, _cards.size() - 1))
+	var edge := minf(Timing.HAND_EDGE, maxf(1, size.x - 12))
+	var step := Timing.HAND_STEP * edge / Timing.HAND_EDGE
 	for index in _cards.size():
 		_cards[index].position = Vector2(0, index * step)
 		_cards[index].size = Vector2.ONE * edge

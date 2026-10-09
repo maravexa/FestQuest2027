@@ -194,7 +194,7 @@ func _test_termination() -> void:
 		manager._check_hp_death()
 		check("T06 first zero HP decides ordered effects without a tie: loser=%s" % str(first_loser),
 			manager.board_state.get_defeated_side() == (1 if first_loser else 0)
-			and manager.board_state.get_hp(first_loser) == 0 and manager.board_state.get_hp(not first_loser) > 0
+			and manager.board_state.get_hp(first_loser) == 0 and manager.board_state.get_hp(not first_loser) == 0
 			and manager.match_state == (TCGMatchManager.MatchState.DEFEAT if first_loser else TCGMatchManager.MatchState.VICTORY))
 		manager.free()
 

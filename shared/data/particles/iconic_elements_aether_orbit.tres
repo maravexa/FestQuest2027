@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "iconic_elements_aether_orbit"
+display_name = "Iconic Elements · Aether · Orbit"
+amount = 58
+lifetime = 1.48
+explosiveness = 0.3
+emission_width = 0.78
+emission_height = 0.78
+emission_shape = 3
+emission_inner_ratio = 0.7
+spread = 180.0
+gravity = Vector2(0, -5)
+velocity_min = 5.0
+velocity_max = 17.0
+radial_accel_min = -42.0
+radial_accel_max = -18.0
+tangential_accel_min = -82.0
+tangential_accel_max = -48.0
+orbit_velocity_min = -0.48
+orbit_velocity_max = -0.22
+scale_min = 0.24
+scale_max = 0.76
+scale_curve = 3
+brightness = 1.5
+opacity = 0.92
+fade_in = 0.04
+fade_out = 0.82
+base_color = Color(0.0029170287, 0.99313325, 0.8987614, 1)
+palette_colors = PackedColorArray()
+texture_size = 44
+glow_power = 1.9

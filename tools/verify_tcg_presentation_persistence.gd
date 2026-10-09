@@ -10,12 +10,18 @@ var failures: int = 0
 var refreshes: int = 0
 
 class BoardProbe extends GameBoardController:
+	var presented_hp: Array[int] = []
+	var cleared_hp: int = 0
 	func _ready() -> void:
 		pass
 	func get_card_global_center(_card: TCGCardInstance) -> Vector2:
 		return Vector2(30, 60)
 	func get_identity_global_center(_side: bool) -> Vector2:
 		return Vector2(100, 100)
+	func present_identity_hp(_side: bool, current_hp: int, _max_hp: int) -> void:
+		presented_hp.append(current_hp)
+	func clear_presented_identity_hp(_side: bool) -> void:
+		cleared_hp += 1
 
 class LogProbe extends CombatLogController:
 	var lines: Array[String] = []
@@ -212,18 +218,26 @@ func _test_presenter() -> void:
 	add_child(board)
 	var log := LogProbe.new()
 	var floating := TextProbe.new()
+	var result_delay: float = 0.2
 	var presenter = Presenter.new(board, log, null, floating,
 		func(_card: TCGCardInstance) -> String: return "fixture e2",
-		func() -> void: refreshes += 1, func() -> float: return 0.01)
+		func() -> void: refreshes += 1, func() -> float: return result_delay)
 	var card := TCGCardInstance.create_from_definition(CardDatabase.get_card(&"tf_scraphopper"), true)
 	presenter.on_attack_resolved(card, card, {"dodged": true, "keyword_events": [{"text": "keyword fixture"}]})
 	check("P01 results render without controller selection or match state", log.lines.size() == 2 and log.lines[0].contains("DODGE") and log.lines[1] == "keyword fixture" and floating.labels == ["DODGE"] and refreshes == 1)
 	presenter.on_attack_resolved(card, card, {"healed": 3})
 	check("P02 committed healing renders result amount and refreshes", log.lines[-1].contains("3 HP") and floating.labels[-1] == "+3" and refreshes == 2)
+	presenter.on_direct_damage_dealt(card, false, 2, Constants.ElementType.PHYSICAL)
+	presenter.on_direct_damage_dealt(card, false, 3, Constants.ElementType.PHYSICAL)
+	await get_tree().process_frame
+	check("P03 synchronous face hits present one HP step before the next", board.presented_hp.size() == 1)
+	await presenter.wait_for_face_hits()
+	check("P04 queued face hits finish separately and release their HP override", board.presented_hp.size() == 2 and board.cleared_hp == 2)
+	result_delay = 0.01
 	presenter.on_parry_resolved(card, card, 2, Constants.ElementType.PHYSICAL)
 	board.free()
 	await get_tree().create_timer(0.03).timeout
-	check("P03 delayed effects tolerate battle view removal", not is_instance_valid(board))
+	check("P05 delayed effects tolerate battle view removal", not is_instance_valid(board))
 	log.free()
 	floating.free()
 

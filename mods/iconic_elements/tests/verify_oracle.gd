@@ -3,6 +3,7 @@ const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 const Collection = preload("res://mods/iconic_elements/scripts/collection_service.gd")
 const Oracle = preload("res://mods/iconic_elements/scripts/oracle_service.gd")
 const OracleView = preload("res://mods/iconic_elements/scripts/oracle_view.gd")
+const ProfileGuard = preload("res://mods/iconic_elements/tests/test_profile_guard.gd")
 var checks := 0
 var failures := 0
 
@@ -13,6 +14,9 @@ func check(value: bool, message: String) -> void:
 		push_error("Oracle: " + message)
 
 func _ready() -> void:
+	if not ProfileGuard.require_isolated("Elements Oracle"):
+		AudioMgr.request_quit(2)
+		return
 	run.call_deferred()
 
 func run() -> void:

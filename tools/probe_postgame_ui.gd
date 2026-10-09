@@ -74,6 +74,7 @@ func _run_victory() -> void:
 	print("\n--- campaign VICTORY ---")
 	var pg: PostGameController = await _open("victory", true)
 	var slot: SlotMachineController = pg._slot_machine
+	_check(not pg.title_label.visible, "victory omits the redundant result word")
 
 	# 1. The spin count is on screen BEFORE anything is pressed.
 	_check(slot != null and slot.visible, "the slot machine is shown on a campaign win")
@@ -100,6 +101,10 @@ func _run_victory() -> void:
 	pg._on_slot_card_won(CardDatabase.get_all_cards()[0])
 	await get_tree().process_frame
 	await get_tree().process_frame
+	_check(pg._reward_flash.modulate.a > 0.99 and pg._reward_flash_content.modulate.a > 0.0,
+		"a won core card flashes beside the reels")
+	_check(pg._reward_flash_name.text == CardDatabase.get_all_cards()[0].card_name,
+		"the reel-side flash names the won core card")
 	var tiles: Array[Node] = pg._rewards_row.get_children()
 	_check(tiles.size() >= 1, "a won card produced a reward tile", "%d tiles" % tiles.size())
 	if tiles.size() >= 1:
@@ -202,9 +207,14 @@ func _check_machine_geometry_is_stable(pg: PostGameController) -> void:
 	_check(slot._status_label.global_position.y < reel_before.position.y,
 		"which sits ABOVE the reels",
 		"caption y=%.0f reels y=%.0f" % [slot._status_label.global_position.y, reel_before.position.y])
-	_check(reel_before.size.y >= pg.column_content_height() * 0.65,
-		"the squares use most of the Spoils tab's vertical space",
+	_check(absf(reel_before.size.y - pg.column_content_height() * 0.5) <= 2.0,
+		"the squares use half of the Spoils tab's vertical space",
 		"reel=%.0f body=%.0f" % [reel_before.size.y, pg.column_content_height()])
+	var reel_group: Rect2 = reel_before.merge((slot._reels[2]["panel"] as Control).get_global_rect())
+	_check(absf(reel_group.get_center().x - pg.get_viewport_rect().get_center().x) <= 2.0,
+		"the three reels stay perfectly centred")
+	_check(absf(pg._reward_flash.get_global_rect().end.x - pg._spoils_stage.get_global_rect().end.x) <= 2.0,
+		"the latest-prize preview is anchored to the Spoils panel's right border")
 
 
 func _run_defeat() -> void:

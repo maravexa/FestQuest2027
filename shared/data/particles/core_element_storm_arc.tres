@@ -1,0 +1,41 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "core_element_storm_arc"
+display_name = "Core Element · Storm · Arc"
+amount = 14
+lifetime = 0.48
+explosiveness = 0.82
+emission_width = 0.03
+emission_height = 0.03
+emission_shape = 2
+direction_degrees = 90.0
+spread = 20.0
+gravity = Vector2(0, 0)
+velocity_min = 26.0
+velocity_max = 72.0
+damping_min = 32.0
+damping_max = 68.0
+scale_min = 0.1
+scale_max = 0.26
+scale_curve = 3
+brightness = 1.8
+opacity = 1.0
+fade_in = 0.01
+fade_out = 0.76
+base_color = Color(1, 0.9, 0.2, 1)
+palette_colors = PackedColorArray(1, 0.72, 0.05, 1, 1, 0.9, 0.2, 1, 1, 1, 0.85, 1)
+texture_size = 17
+texture_shape = 2
+visual_mode = 1
+bolt_length = 1.2
+bolt_width = 3.0
+bolt_segments = 18
+bolt_jitter = 0.06
+bolt_arc = 0.08
+bolt_branches = 4
+bolt_refresh_rate = 12.0
+

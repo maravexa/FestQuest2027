@@ -1,0 +1,37 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "iconic_elements_flame_ball"
+display_name = "Iconic Elements · Flame · Spell Ball"
+amount = 60
+lifetime = 1.25
+explosiveness = 0.8
+emission_width = 0.52
+emission_height = 0.52
+emission_shape = 1
+origin_y = -0.5
+direction_degrees = 0.0
+spread = 180.0
+gravity = Vector2(0, -18)
+velocity_min = 8.0
+velocity_max = 32.0
+radial_accel_min = -24.0
+radial_accel_max = 18.0
+orbit_velocity_min = -0.22
+orbit_velocity_max = 0.22
+damping_min = 10.0
+damping_max = 26.0
+scale_min = 0.7
+scale_max = 1.65
+brightness = 1.5
+opacity = 0.88
+fade_in = 0.03
+fade_out = 0.7
+blend_mode = 1
+base_color = Color(1, 0.28, 0.02, 1)
+texture_size = 55
+glow_power = 2.0
+texture_shape = 1

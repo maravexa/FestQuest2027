@@ -41,13 +41,17 @@ The labels below are printed by [the documentation contract scene](../../../tool
 
 ## Focused contracts
 
+`particle_editor` exercises context-local Save to Mod round trips, preset loading,
+live emitter application, the shared tuning surface and core-card preview layering.
+
 `mod_presentation_api` exercises the actual shared speed button and timing API,
 core/mod agreement, deterministic frame-paced native AI, live speed changes,
 cancellation when a match closes or its profile changes, actual pause/resume,
 reward-source reset on a reused screen, and the legacy library's delegation to
 the active collection UI.
 The editing/reward/presentation checks cover both consumers of the public picker,
-detail and postgame seams.
+detail and postgame seams. The editing check also exercises the Iconic Elements
+Shop-shell card/faction menus and profile-local orb/Mark theme persistence.
 
 `profile_lifecycle` exercises active-profile deletion through real mod overlays,
 last-used fallback, currency reload and final-profile recreation.
@@ -103,7 +107,7 @@ The `iconic_elements_editing` selection exercises the mod library gear, shared d
 popup shells, profile-specific save/reload/reset, actual native edited stats, validation and profile
 isolation, doubled detail text, full source-art framing and scrolling long rules.
 `iconic_elements_ui` checks zero-cost hand display, gold playability, pip images,
-single-row support bands, section borders and viewport clicks on the centered
+staggered 8/7/8 creature rows, 9/7 permanent rows, section borders and viewport clicks on the
 END/DISCARD action alongside input/privacy/layout. The mod ENet runner includes `--case custom_cards`
 for host-authored values and artwork reaching a guest. Native checks cover edited draws, clones,
 transformations, card text and rejected overrides; imported/default gameplay fixtures remain separate.
@@ -116,6 +120,12 @@ enlarged Mark art and flat fallbacks across field/shared tile/detail surfaces, z
 The three-row UI fixture exercises all 23 creatures per side, 16 distinct permanent
 targets per side, equipment, guest orientation and reserved corners. Inspect its
 rendered captures at 1280×720 and 1600×900 for visual fit.
+
+`python3 mods/iconic_elements/tests/run_integrity.py` rebuilds and checks the
+native engine, its pinned-source provenance, 130 deterministic deck replays,
+extension loading, and isolated mod contracts. Native fixtures cover Chroma
+payment, every live spell description, Purify/attack ordering, capped healing,
+Sosa and Neurotoxin. `--native-only` runs in CI on mod pushes/pull requests.
 
 `python3 mods/iconic_elements/tests/run_transaction_checks.py` covers twelve
 interruption boundaries with paired processes sharing a disposable XDG profile.

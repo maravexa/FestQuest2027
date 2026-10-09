@@ -1,6 +1,25 @@
 --- a/src/rs/src/skill.rs
 +++ b/src/rs/src/skill.rs
-@@ -5389,6 +5389,7 @@
+@@ -1970,17 +1970,10 @@
+ 			Self::burrow => {
+ 				if ctx.get(c, Flag::burrowed) {
+ 					ctx.set(c, Flag::burrowed, false);
+ 					ctx.set(c, Stat::cast, 1);
+-					if ctx.cardset() == CardSet::Original {
+-						let atk = ctx.get_mut(c, Stat::atk);
+-						*atk = atk.saturating_mul(2);
+-					}
+ 				} else {
+ 					ctx.set(c, Flag::burrowed, true);
+ 					ctx.set(c, Stat::cast, 0);
+-					if ctx.cardset() == CardSet::Original {
+-						*ctx.get_mut(c, Stat::atk) /= 2;
+-					} else {
++					if ctx.cardset() != CardSet::Original {
+ 						ctx.set(c, Flag::airborne, false);
+ 					}
+ 				}
+@@ -5389,6 +5383,7 @@
  					card.kind == Kind::Creature && !legacy_banned(card.code)
  				}) {
  					ctx.transform(t, card.code);
@@ -8,7 +27,7 @@
  				}
  			}
  			Self::v_integrity => {
-@@ -5649,6 +5650,7 @@
+@@ -5649,6 +5644,7 @@
  				} else {
  					ctx.fx(c, Fx::Abomination);
  					ctx.transform(t, card::v_Abomination);

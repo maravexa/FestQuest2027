@@ -75,6 +75,7 @@ func run() -> void:
 	var uid: int = engine.players[0].pillars[0].uid
 	check(engine.end_turn(0), "Original end turn")
 	check(engine.players[0].quanta[6] == 3, "mark plus stacked pillar generates exact quanta")
+	check(engine.events.any(func(e: Dictionary) -> bool: return e.type == "quanta" and e.uid == -1 and e.amount == 1 and e.element == 6), "mark production emits a resource presentation event")
 	check(engine.events.any(func(e: Dictionary) -> bool: return e.type == "quanta" and e.uid == uid and e.amount == 2 and e.element == 6), "actual resource gain event identifies stacked pillar")
 	check(engine.players[1].hand.size() == 8 and not engine.end_turn(1), "full original hand requires discard")
 	check(engine.end_turn(1, 0), "owned full-hand discard advances turn")
@@ -106,8 +107,8 @@ func run() -> void:
 	previous[1].creatures = [{"uid": 9002, "kind": "creature", "element": 7}]
 	var event_start: int = engine.events.size()
 	engine._record_observations([
-		{"type": "damage", "cause": "attack", "source_side": 0, "side": 1, "source_uid": 9001, "uid": 2, "amount": 4},
-		{"type": "damage", "cause": "attack", "source_side": 0, "side": 1, "source_uid": 9001, "uid": 9002, "amount": 3},
+		{"type": "attack", "cause": "attack", "source_side": 0, "side": 1, "source_uid": 9001, "uid": 2, "amount": 4},
+		{"type": "attack", "cause": "attack", "source_side": 0, "side": 1, "source_uid": 9001, "uid": 9002, "amount": 3},
 	], previous)
 	var weapon_events: Array = engine.events.slice(event_start)
 	check(weapon_events.size() == 2 and weapon_events[0].source_kind == "weapon" and weapon_events[0].target_kind == "player" and weapon_events[1].target_kind == "creature", "weapon attacks graph to player and creature endpoints")
@@ -119,6 +120,24 @@ func run() -> void:
 	check(not engine.concede(0) and not engine.end_turn(1) and state_before == engine.state_hash, "first terminal result remains immutable")
 	engine = fresh()
 	check(engine.disconnect_side(1) and engine.winner == 0, "administrative disconnect uses native terminal handling")
+	engine = fresh()
+	check(engine.sandbox_edit({"operation": "quanta", "side": 0, "element": 6, "value": 44})
+		and engine.players[0].quanta[6] == 44, "sandbox quanta edit reaches authoritative native state")
+	check(engine.sandbox_edit({"operation": "player", "side": 1, "hp": 321, "max_hp": 400,
+		"poison": -3, "mark": 8, "mark_power": 7, "draw_power": 2, "turn": 1})
+		and engine.players[1].hp == 321 and engine.players[1].max_hp == 400
+		and engine.players[1].mark == 8 and engine.turn == 1, "sandbox identity editor changes live health and player rules")
+	check(engine.sandbox_edit({"operation": "spawn", "side": 0, "zone": "creature", "slot": 9, "code": 1502}),
+		"sandbox spawns a creature into an exact native field cell")
+	var sandbox_creatures: Array = engine.players[0].creatures.filter(func(card: Dictionary) -> bool: return int(card.slot) == 9)
+	var sandbox_uid: int = int(sandbox_creatures[0].uid) if not sandbox_creatures.is_empty() else -1
+	check(engine.sandbox_edit({"operation": "edit_card", "uid": sandbox_uid, "attack": 77, "hp": 66,
+		"max_hp": 88, "cast_cost": 0, "casts": 1, "abilities_code": 0})
+		and engine.find_unit(0, sandbox_uid).attack == 77 and engine.find_unit(0, sandbox_uid).skills.is_empty(),
+		"sandbox edits live card stats and clears its native ability set")
+	check(engine.sandbox_edit({"operation": "remove", "uid": sandbox_uid})
+		and engine.find_unit(0, sandbox_uid).is_empty()
+		and bool(engine.get_meta("iconic_elements_sandbox_used", false)), "sandbox removes live cards and permanently marks the match")
 	engine = fresh()
 	engine.configure_level(catalog.level_definitions()[6])
 	check(engine.players[1].max_hp == 200 and engine.players[1].mark_power == 3 and engine.players[1].draw_power == 2, "False God uses Original powers")
@@ -145,16 +164,81 @@ func run() -> void:
 	await get_tree().process_frame
 	check(battle._combat_log is CombatLogController and battle._hand_area.get_script() == preload("res://mods/iconic_elements/scripts/vertical_hand.gd"), "Original mode retains shared top bar with persistent classic hand")
 	check(battle._hand_area.get_card_control(0) is Button and battle._hand_area.get_card_control(0).size.x == battle._hand_area.get_card_control(0).size.y, "Original resource uses a square hand tile")
+	battle._sandbox.sandbox_mode = true
+	battle._sandbox.open_quanta_editor(0)
+	check(battle._sandbox.debug_menu_open
+		and battle._sandbox._popup.find_child("QuantaEditorPip1", true, false) != null
+		and battle._sandbox._popup.find_child("QuantaEditorMeter1", true, false) != null,
+		"sandbox quanta editor enlarges the board's orb-and-progress presentation")
+	battle._sandbox.close_debug_menu()
+	await get_tree().process_frame
+	battle._sandbox.open_hand_editor(1)
+	check(battle._sandbox.debug_menu_open
+		and battle._sandbox._popup.find_child("SandboxHandCard*", true, false) != null
+		and battle._sandbox._popup.find_child("EditCardGear", true, false) != null
+		and battle._sandbox._popup.find_child("RemoveCardX", true, false) != null
+		and battle._sandbox._popup.find_child("AddCardPickerButton", true, false) != null,
+		"sandbox hand editor shows authoritative card previews with corner edit/remove controls and card picker access")
+	battle._sandbox.close_debug_menu()
+	await get_tree().process_frame
+	battle._sandbox.open_zone_editor(1, "permanent")
+	check(battle._sandbox.debug_menu_open
+		and battle._sandbox._popup.find_child("OpenZoneCardPicker", true, false) is Button
+		and battle._sandbox._popup.find_children("*", "OptionButton", true, false).is_empty(),
+		"sandbox permanent editor opens without synchronously constructing the full catalogue menu")
+	battle._sandbox.close_debug_menu()
+	await get_tree().process_frame
+	battle._sandbox.open_card_picker(1, "hand")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var sandbox_browser := battle._sandbox._popup.find_child("SandboxCardPicker", true, false) as CardBrowserController
+	var sandbox_filters := battle._sandbox._popup.find_child("SandboxPickerFilters", true, false) as Control
+	var sandbox_elements := battle._sandbox._popup.find_child("SandboxElementFilters", true, false) as GridContainer
+	var bazaar_ordered := sandbox_browser != null
+	if sandbox_browser != null:
+		for index in range(1, sandbox_browser._visible_cards.size()):
+			var prior_definition: CardDefinition = sandbox_browser._visible_cards[index - 1]
+			var current_definition: CardDefinition = sandbox_browser._visible_cards[index]
+			if current_definition.faction < prior_definition.faction \
+					or (current_definition.faction == prior_definition.faction \
+					and current_definition.card_name.to_lower() < prior_definition.card_name.to_lower()):
+				bazaar_ordered = false
+				break
+	check(battle._sandbox.debug_menu_open
+		and sandbox_browser != null and sandbox_filters != null and sandbox_filters.size.x <= 280
+		and sandbox_elements != null and sandbox_elements.get_child_count() == 14
+		and sandbox_browser._filter_bar_container != null and not sandbox_browser._filter_bar_container.visible
+		and sandbox_browser._grouped and sandbox_browser._sort_field == "guild" and bazaar_ordered,
+		"sandbox picker uses compact Iconic element/type filters at left and Bazaar element/name ordering")
+	battle._sandbox.close_debug_menu()
+	await get_tree().process_frame
+	battle._sandbox.open_player_editor(0)
+	check(battle._sandbox.debug_menu_open and battle.is_match_paused(), "sandbox player/rules editor pauses local AI")
+	battle._sandbox.close_debug_menu()
+	await get_tree().process_frame
+	battle._sandbox.open_card_editor(0, int(engine.hand_card(0, 0).uid))
+	var attack_field: SpinBox = battle._sandbox._popup.find_child("SandboxAttackField", true, false)
+	var health_field: SpinBox = battle._sandbox._popup.find_child("SandboxHpField", true, false)
+	var play_element: OptionButton = battle._sandbox._popup.find_child("SandboxPlayElement", true, false)
+	var remove_card: Button = battle._sandbox._popup.find_child("SandboxRemoveCard", true, false)
+	check(battle._sandbox.debug_menu_open and attack_field != null and health_field != null
+		and attack_field.get_line_edit().get_theme_color("font_color") == battle._sandbox.ATTACK_RED
+		and health_field.get_line_edit().get_theme_color("font_color") == battle._sandbox.HEALTH_GREEN
+		and play_element != null and play_element.get_item_icon(1) != null
+		and remove_card != null and remove_card.get_theme_color("font_color") == battle._sandbox.ATTACK_RED,
+		"sandbox card editor color-codes combat stats, uses quanta-orb element choices, and styles removal as destructive")
+	battle._sandbox.close_debug_menu()
+	await get_tree().process_frame
 	engine.play(0, 0)
 	engine.end_turn(0)
 	battle.refresh()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	check(battle._floating_quanta.size() == 1 and battle._floating_quanta[0].text == "+1", "native production animates original resource instance")
+	check(battle._floating_quanta.size() == 2 and battle._floating_quanta.all(func(flash: Label) -> bool: return flash.text == "+1"), "native production animates the original resource and Mark")
 	battle.refresh()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	check(battle._floating_quanta.size() == 1, "duplicate Original view does not replay resource gain")
+	check(battle._floating_quanta.size() == 2, "duplicate Original view does not replay resource gain")
 	battle.queue_free()
 	await get_tree().process_frame
 	finish()

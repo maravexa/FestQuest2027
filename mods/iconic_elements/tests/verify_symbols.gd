@@ -31,8 +31,11 @@ func run() -> void:
 	check(Symbols.symbol_name("openetg", 6) == Symbols.symbol_name("icons_tcg", Constants.ElementType.FIRE), "shared fallback mappings still align across games")
 	check(Adapter.element_icon(6) != Symbols.texture("openetg", 6), "the mod uses its supplied CC0 Mark art instead of the shared fallback silhouette")
 	check(Symbols.contrasting_ink(Color.BLACK) == Color.WHITE and Symbols.contrasting_ink(Color.WHITE) == Color.BLACK, "light and dark backgrounds choose contrasting ink")
-	check(Adapter.pip_path(0).ends_with("/original_quanta/e0.png"), "Chroma retains the rainbow orb because the twelve-Mark set has no Chroma image")
-	for element in range(13):
+	check(Adapter.pip_path(0).is_empty() and Adapter.pip_texture(0) == null and Adapter.quanta_bbcode(3, 0) == "3" and Adapter.quanta_circles_bbcode(3, 0) == "3 Chroma", "Chroma uses numeric compact costs and text in rules, without a symbol")
+	check(Adapter.quanta_circles_bbcode(5, 6).count("[img=") == 5, "small rules costs retain individual quanta symbols")
+	check(Adapter.quanta_circles_bbcode(6, 6).count("[img=") == 1 and "6" in Adapter.quanta_circles_bbcode(6, 6), "rules costs of six or more use a number and one quanta symbol")
+	check(not Adapter.ability_caption({"kind": "creature", "cast_cost": 0, "cast_element": 6, "skills": {"cast": "firebolt"}}).begins_with("0"), "free activated abilities omit a zero-cost prefix")
+	for element in range(1, 13):
 		check(Adapter.pip_texture(element) != null and Adapter.element_icon(element) != null, "quanta and symbol load for element %d" % element)
 		var pip_image := Adapter.pip_texture(element).get_image()
 		check(pip_image.get_pixel(0, 0).a == 0, "quanta circle preserves transparent corners")
@@ -91,7 +94,13 @@ func run() -> void:
 	add_child(detail)
 	detail.update_card(instance)
 	await get_tree().process_frame
-	check(tile._art_rect.texture == Adapter.card_art(pillar) and square._art.texture == Adapter.card_art(pillar) and detail._art_rect.texture == Adapter.detail_art(pillar), "shared tiles, field squares and detailed previews agree on bundled pillar art")
+	check(tile._art_rect.texture is AtlasTexture
+		and (tile._art_rect.texture as AtlasTexture).atlas == Adapter.card_art(pillar),
+		"shared hand tile uses a focused crop of bundled pillar art")
+	check(square._art.texture is AtlasTexture
+		and (square._art.texture as AtlasTexture).atlas == Adapter.card_art(pillar),
+		"field square uses a focused crop of bundled pillar art")
+	check(detail._art_rect.texture == Adapter.detail_art(pillar), "detailed preview uses bundled pillar art")
 	check(not tile._spawn_cost_label.visible and tile._quanta_value.text.is_empty(), "zero-cost hand tile has no cost")
 	var creature: Dictionary = catalog.cards.etg_v_2101
 	tile.setup(Adapter.make_instance(creature), 0)

@@ -1,0 +1,35 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "iconic_elements_air_gust"
+display_name = "Iconic Elements · Air · Gust"
+amount = 42
+lifetime = 1.05
+explosiveness = 0.36
+emission_width = 0.9
+emission_height = 0.46
+origin_y = -0.1
+direction_degrees = 0.0
+spread = 16.0
+gravity = Vector2(0, -8)
+velocity_min = 150.0
+velocity_max = 270.0
+linear_accel_min = -65.0
+linear_accel_max = 25.0
+tangential_accel_min = -18.0
+tangential_accel_max = 18.0
+scale_min = 0.35
+scale_max = 0.98
+scale_curve = 3
+brightness = 1.28
+opacity = 0.72
+fade_in = 0.06
+fade_out = 0.72
+base_color = Color(0.725, 0.957, 1, 1)
+palette_colors = PackedColorArray(0.16, 0.62, 0.92, 1, 0.725, 0.957, 1, 1, 0.9, 1, 1, 1)
+texture_size = 40
+glow_power = 1.1
+texture_shape = 8

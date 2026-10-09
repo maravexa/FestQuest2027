@@ -1,0 +1,38 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "iconic_elements_time_spiral"
+display_name = "Iconic Elements · Time · Spiral"
+amount = 52
+lifetime = 1.52
+explosiveness = 0.28
+emission_width = 0.76
+emission_height = 0.76
+emission_shape = 3
+emission_inner_ratio = 0.78
+spread = 180.0
+gravity = Vector2(0, 0)
+velocity_min = 4.0
+velocity_max = 14.0
+radial_accel_min = -35.0
+radial_accel_max = -12.0
+tangential_accel_min = 62.0
+tangential_accel_max = 104.0
+orbit_velocity_min = 0.24
+orbit_velocity_max = 0.48
+scale_min = 0.2
+scale_max = 0.68
+scale_curve = 3
+brightness = 1.48
+opacity = 0.92
+fade_in = 0.04
+fade_out = 0.82
+base_color = Color(0.949, 0.8, 0.302, 1)
+palette_colors = PackedColorArray(0.55, 0.32, 0.04, 1, 0.949, 0.8, 0.302, 1, 1, 0.94, 0.7, 1)
+texture_size = 23
+glow_power = 1.9
+texture_shape = 2
+

@@ -127,7 +127,7 @@ func run() -> void:
 				for player: Dictionary in bridge.engine.players:
 					check(player.deck.all(func(id: String) -> bool: return id.is_empty()), "deck order hidden over ENet")
 				check(catalog.cards.etg_v_1600.cost == 0, "wire catalogue retains the original printed cost")
-				check(load("res://mods/iconic_elements/scripts/card_adapter.gd").card_art(catalog.cards.etg_v_1600) is Texture2D, "original identity resolves local Icons art donor")
+				check(load("res://mods/iconic_elements/scripts/card_adapter.gd").card_art(catalog.cards.etg_v_1600) is Texture2D, "original identity resolves bundled card art")
 				check(bridge.engine.match_id.length() == 32, "match identity reaches guests and spectators")
 				if scenario != "timer":
 					check(bridge.engine.timer_duration == 60.0, "mod uses the standard sixty-second LAN turn timer")
@@ -168,6 +168,8 @@ func run() -> void:
 					await _exercise_ability_events()
 				elif scenario == "timer":
 					await _exercise_timer()
+				elif scenario == "presentation":
+					await _exercise_presentation()
 				elif scenario in ["forbidden_payload", "forbidden_snapshot"]:
 					await wait_for(func() -> bool: return sync_failures == 1)
 					check(not catalog.cards.has(forbidden_id) and not bridge.engine.cards.has(forbidden_id), "forbidden host card never enters guest catalogue")
@@ -196,8 +198,9 @@ func _start_match(config: Dictionary) -> void:
 	bridge.sync_failed.connect(func(_reason: String) -> void: sync_failures += 1)
 	check(bridge.valid_definitions(catalog.cards), "matching original source definitions accepted")
 	var rejected: Dictionary = catalog.cards.duplicate(true)
-	rejected.etg_v_1600["source_season"] = int(Constants.Season.S27)
-	check(not bridge.valid_definitions(rejected), "explicit S27 art donor metadata rejected")
+	# Original identity is the bundled ID/code pair; donor seasons are not rules metadata.
+	rejected.etg_v_1600["code"] = 1601
+	check(not bridge.valid_definitions(rejected), "mismatched Original source code rejected")
 	rejected = catalog.cards.duplicate(true)
 	rejected.etg_v_1600.cost = 99
 	check(not bridge.valid_definitions(rejected), "changed original card cost rejected")
@@ -209,12 +212,15 @@ func _start_match(config: Dictionary) -> void:
 		check(not bridge.valid_definitions(rejected), "S27 source identity rejected even with disguised season")
 	bridge.state_changed.connect(func() -> void:
 		view_count += 1
+		# Transport-only fixtures have no renderer; acknowledge this revision.
+		if scenario != "presentation" or role_name == "host":
+			bridge.presentation_finished(bridge.engine.revision)
 		if role_name == "host" and bridge.engine.winner < 0 and bridge.engine.turn == 0 and bridge.engine.players[1].get("resigned", false):
-			bridge.submit_action.call_deferred({"type": "end_turn", "discard_index": 0 if bridge.engine.players[0].hand.size() >= 8 else -1})
+			_submit_after_presentation({"type": "end_turn", "discard_index": 0 if bridge.engine.players[0].hand.size() >= 8 else -1})
 		if scenario == "duel" and role_name == "host" and bridge.engine.revision == 3 and bridge.engine.turn == 0:
-			bridge.submit_action.call_deferred({"type": "end_turn", "discard_index": 0})
+			_submit_after_presentation({"type": "end_turn", "discard_index": 0})
 		if scenario == "ability_events" and role_name == "host" and bridge.engine.revision == 4 and bridge.engine.turn == 0:
-			bridge.submit_action.call_deferred({"type": "end_turn", "discard_index": 0 if bridge.engine.players[0].hand.size() >= 8 else -1}))
+			_submit_after_presentation({"type": "end_turn", "discard_index": 0 if bridge.engine.players[0].hand.size() >= 8 else -1}))
 	get_tree().root.add_child(bridge)
 	if role_name == "host":
 		if scenario in ["spectator", "ability_events"]:
@@ -244,6 +250,32 @@ func _exercise_duel() -> void:
 	bridge.submit_action({"type": "concede"})
 	await wait_for(func() -> bool: return bridge.engine.winner == 0)
 	check(bridge.engine.revision == 5, "guest concession propagated as terminal result")
+
+func _submit_after_presentation(action: Dictionary) -> void:
+	await get_tree().process_frame
+	await wait_for(func() -> bool: return not bridge.presentation_pending())
+	bridge.submit_action(action)
+
+func _exercise_presentation() -> void:
+	# Finish the initial snapshot, then hold the next action as a slow renderer.
+	bridge.presentation_finished(bridge.engine.revision)
+	await wait_for(func() -> bool: return not bridge.presentation_pending())
+	bridge.submit_action({"type": "play", "index": 0})
+	await wait_for(func() -> bool: return bridge.engine.revision == 2)
+	check(bridge.presentation_pending(), "host holds the next action for a slow seated presenter")
+	var seconds: float = bridge.engine.timer_seconds
+	await get_tree().create_timer(0.4).timeout
+	check(is_equal_approx(bridge.engine.timer_seconds, seconds), "presentation time does not consume the turn clock")
+	bridge.submit_action({"type": "end_turn"})
+	await wait_for(func() -> bool: return rejections == 1)
+	check(bridge.engine.revision == 2, "host rejects actions before presentation completion")
+	bridge.presentation_finished(1)
+	await get_tree().create_timer(0.1).timeout
+	check(bridge.presentation_pending(), "stale completion cannot release a newer action")
+	bridge.presentation_finished(bridge.engine.revision)
+	await wait_for(func() -> bool: return not bridge.presentation_pending())
+	bridge.submit_action({"type": "concede"})
+	await wait_for(func() -> bool: return bridge.engine.winner == 0)
 
 func _exercise_events() -> void:
 	var match_id: String = bridge.engine.match_id

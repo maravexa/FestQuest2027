@@ -16,12 +16,12 @@ SCENE = "res://mods/iconic_elements/tests/network_peer.tscn"
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", default="godot")
-    parser.add_argument("--case", choices=["duel", "disconnect", "host_disconnect", "mismatch", "wrong_version", "reverse_mismatch", "spectator", "timer", "events", "ability_events", "forbidden_payload", "forbidden_snapshot", "ui_flow", "custom_cards"], action="append")
+    parser.add_argument("--case", choices=["duel", "disconnect", "host_disconnect", "mismatch", "wrong_version", "reverse_mismatch", "spectator", "timer", "events", "ability_events", "forbidden_payload", "forbidden_snapshot", "ui_flow", "custom_cards", "presentation"], action="append")
     args = parser.parse_args()
     output = Path(tempfile.mkdtemp(prefix="iconic-elements-network-"))
     print(f"Evidence: {output}", flush=True)
     results = []
-    for scenario in args.case or ["duel", "disconnect", "host_disconnect", "mismatch", "wrong_version", "reverse_mismatch", "spectator", "timer", "events", "ability_events", "forbidden_payload", "forbidden_snapshot", "ui_flow", "custom_cards"]:
+    for scenario in args.case or ["duel", "disconnect", "host_disconnect", "mismatch", "wrong_version", "reverse_mismatch", "spectator", "timer", "events", "ability_events", "forbidden_payload", "forbidden_snapshot", "ui_flow", "custom_cards", "presentation"]:
         processes = []
         handles = []
         case_result = {"case": scenario, "peers": []}

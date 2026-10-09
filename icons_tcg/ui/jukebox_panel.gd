@@ -46,6 +46,10 @@
 class_name JukeboxPanel
 extends Control
 
+## Audio popups use the panel as a radio: only unlocked music is listed and selection replaces the
+## live soundtrack through AudioMgr. The profile Jukebox keeps its full audition/effects behavior.
+var radio_mode: bool = false
+
 ## The 80 / 20 split, as BoxContainer stretch ratios (4 : 1).
 const STAGE_RATIO: float = 4.0
 const BROWSER_RATIO: float = 1.0
@@ -301,6 +305,9 @@ func _ready() -> void:
 
 	_build_entries()
 	_build_ui()
+	if radio_mode:
+		AudioMgr.music_changed.connect(_on_radio_music_changed)
+		_playing_id = AudioMgr.current_music()
 
 	visibility_changed.connect(_on_visibility_changed)
 	# Pages are built up front and toggled by the host, so the tab that happens to be active at build
@@ -320,11 +327,11 @@ func _exit_tree() -> void:
 ## in a stable order without sorting.
 func _build_entries() -> void:
 	_entries.clear()
-	for id: StringName in AudioMgr.music_ids():
+	for id: StringName in AudioMgr.music_ids(true):
 		var path: String = AudioMgr.music_path(id)
 		_entries.append({
-			"id": id, "kind": "music", "title": String(id).capitalize(),
-			"group": "music", "path": path,
+			"id": id, "kind": "music", "title": AudioMgr.music_title(id),
+			"group": AudioMgr.music_group(id), "path": path,
 		})
 	for id: StringName in AudioMgr.sound_ids():
 		var path: String = AudioMgr.sound_path(id)
@@ -510,6 +517,7 @@ func _build_browser() -> Control:
 		btn.pressed.connect(func() -> void: _set_filter(kind))
 		_filter_buttons.append(btn)
 		filter_row.add_child(btn)
+	filter_row.visible = not radio_mode
 
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -525,7 +533,7 @@ func _build_browser() -> Control:
 
 	var stop: Button = Button.new()
 	stop.text = "STOP"
-	stop.tooltip_text = "Stop the auditioned clip"
+	stop.tooltip_text = "Stop the current music" if radio_mode else "Stop the auditioned clip"
 	MenuStyle.style_menu_button(stop, 16, 0, CONTROL_HEIGHT)
 	stop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stop.pressed.connect(stop_playback)
@@ -539,6 +547,7 @@ func _build_browser() -> Control:
 	_menu_music_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_menu_music_button.pressed.connect(func() -> void: set_menu_music_enabled(_menu_music_off))
 	column.add_child(_menu_music_button)
+	_menu_music_button.visible = not radio_mode
 	_refresh_menu_music_button()
 
 	return column
@@ -653,6 +662,9 @@ func play_entry(id: StringName) -> void:
 	var entry: Dictionary = _find_entry(id)
 	if entry.is_empty():
 		return
+	if radio_mode:
+		AudioMgr.play_music(id, AMBIENT_FADE)
+		return
 	var is_music: bool = String(entry["kind"]) == "music"
 	var stream: AudioStream = AudioMgr.get_music_stream(id) if is_music else AudioMgr.get_sound_stream(id)
 	if stream == null:
@@ -686,6 +698,9 @@ func play_entry(id: StringName) -> void:
 
 ## Stops the audition and restores the ambient loop it displaced.
 func stop_playback() -> void:
+	if radio_mode:
+		AudioMgr.stop_music(AMBIENT_FADE)
+		return
 	if _player != null:
 		_player.stop()
 	_playing_id = &""
@@ -721,6 +736,13 @@ func _refresh_now_playing() -> void:
 	# triangle is the same one the visualiser selector's arrows already draw from.
 	_now_playing.text = "▶  %s%s" % [String(entry.get("title", _playing_id)), suffix]
 	_now_playing.add_theme_color_override("font_color", _primary)
+
+func _on_radio_music_changed(track_id: StringName) -> void:
+	if not radio_mode:
+		return
+	_playing_id = track_id
+	_refresh_entry_highlight()
+	_refresh_now_playing()
 
 
 ## Puts back the ambient track this tab stopped, if it stopped one. A deliberate silence outranks it:
@@ -1138,7 +1160,10 @@ func _on_visibility_changed() -> void:
 ## palettes against the profile's season unlocks, install the analysis effects, and start feeding the
 ## visualiser.
 func _take_over() -> void:
-	_restore_track = AudioMgr.current_music()
+	if not radio_mode:
+		_restore_track = AudioMgr.current_music()
+	else:
+		_playing_id = AudioMgr.current_music()
 	_build_palettes()
 	_install_effects()
 	set_process(true)
@@ -1150,14 +1175,16 @@ func _take_over() -> void:
 ## the jukebox, and a player who leaves must not find the rest of the game mute.
 func _hand_back() -> void:
 	set_process(false)
-	if _player != null:
+	if _player != null and not radio_mode:
 		_player.stop()
-	_playing_id = &""
-	if _menu_music_off:
+	if not radio_mode:
+		_playing_id = &""
+	if _menu_music_off and not radio_mode:
 		_menu_music_off = false
 		_suppressed_ambient = true
 		_refresh_menu_music_button()
-	_restore_ambient()
+	if not radio_mode:
+		_restore_ambient()
 	_remove_effects()
 	_samples = PackedFloat32Array()
 	_stereo = PackedVector2Array()

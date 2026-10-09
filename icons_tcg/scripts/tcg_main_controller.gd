@@ -144,6 +144,7 @@ const WIN_REWARD_MAX: int = 50
 ## The title row's word-tiles, left-to-right, themed from the tcg_menu UITheme's title_word_<i>
 ## styles in _apply_theme().
 var _title_words: Array[Label] = []
+var _elements_title_material: ShaderMaterial = null
 
 ## The shared profile/doubloon top bar overlay.
 var _profile_bar: ProfileBar = null
@@ -226,8 +227,10 @@ func _ready() -> void:
 	var mod_loader := get_node_or_null("/root/ModLoader")
 	if mod_loader != null:
 		mod_loader.mod_enabled_changed.connect(func(id: StringName, enabled: bool) -> void:
-			if str(id) == "iconic_elements" and enabled:
-				_offer_elements_starter.call_deferred(true))
+			if str(id) == "iconic_elements":
+				_apply_theme()
+				if enabled:
+					_offer_elements_starter.call_deferred(true))
 	_offer_elements_starter.call_deferred()
 
 
@@ -262,6 +265,7 @@ func _setup_tcg_menu_styling() -> void:
 	MenuStyle.style_heading_word(_minions_word, "MINIONS", Color("#CD7F32"), Color("#C0C0C0"), 16, 108)
 	# Left-to-right order must match UIThemeMgr.TITLE_WORDS[&"tcg_menu"] (title_word_0..2).
 	_title_words.assign([_icons_word, _amp_word, _minions_word])
+	_icons_word.get_parent().resized.connect(_sync_elements_title_gradient)
 
 	# Menu buttons span the title's width and split the remaining height evenly: fill the
 	# column horizontally (its width is set by the title), expand to share the vertical
@@ -306,6 +310,81 @@ func _apply_theme() -> void:
 	# Title words (ICONS / & / MINIONS) restyle from the per-word title_word_<i> styles.
 	for i: int in _title_words.size():
 		MenuStyle.apply_title_word_theme(_title_words[i], UIThemeMgr.get_text_style(&"tcg_menu", StringName("title_word_%d" % i)))
+	_refresh_title_brand()
+
+
+## Iconic Elements replaces the core three-word brand while its ruleset toggle is active. A shared
+## screen-space shader lets both remaining word labels sample one continuous twelve-element gradient.
+func _refresh_title_brand() -> void:
+	if not TCGModContext.elements_enabled():
+		_icons_word.text = "ICONS"
+		_amp_word.text = "&"
+		_amp_word.show()
+		_minions_word.text = "MINIONS"
+		for i: int in _title_words.size():
+			var label: Label = _title_words[i]
+			label.material = null
+			MenuStyle.apply_title_word_theme(label,
+				UIThemeMgr.get_text_style(&"tcg_menu", StringName("title_word_%d" % i)))
+		return
+	_icons_word.text = "ICONIC"
+	_amp_word.text = ""
+	_amp_word.hide()
+	_minions_word.text = "ELEMENTS"
+	if _elements_title_material == null:
+		var adapter_script := load(TCGModContext.ELEMENTS_ROOT + "scripts/card_adapter.gd") as GDScript
+		var constants := adapter_script.get_script_constant_map() if adapter_script != null else {}
+		var source: Array = constants.get("COLORS", [])
+		if source.size() < 13:
+			return
+		var gradient := Gradient.new()
+		var offsets := PackedFloat32Array()
+		var colors := PackedColorArray()
+		for element in range(1, 13):
+			offsets.append(float(element - 1) / 11.0)
+			colors.append(source[element])
+		gradient.offsets = offsets
+		gradient.colors = colors
+		var palette := GradientTexture1D.new()
+		palette.width = 512
+		palette.gradient = gradient
+		var shader := Shader.new()
+		shader.code = """
+shader_type canvas_item;
+uniform sampler2D palette;
+uniform float gradient_left = 0.0;
+uniform float gradient_right = 1.0;
+void fragment() {
+	vec4 glyph = texture(TEXTURE, UV);
+	float t = clamp((SCREEN_UV.x - gradient_left) / max(gradient_right - gradient_left, 0.0001), 0.0, 1.0);
+	vec3 fill_tint = texture(palette, vec2(t, 0.5)).rgb;
+	vec3 border_tint = texture(palette, vec2(1.0 - t, 0.5)).rgb;
+	float outline_pass = 1.0 - step(0.5, max(COLOR.r, max(COLOR.g, COLOR.b)));
+	vec3 tint = mix(fill_tint, border_tint, outline_pass);
+	COLOR = vec4(tint, glyph.a * COLOR.a);
+}
+"""
+		_elements_title_material = ShaderMaterial.new()
+		_elements_title_material.shader = shader
+		_elements_title_material.set_shader_parameter("palette", palette)
+	_icons_word.material = _elements_title_material
+	_minions_word.material = _elements_title_material
+	# Theme colors act as pass markers: the shader paints the white fill marker
+	# forward and the black outline marker through the reversed element palette.
+	for label: Label in [_icons_word, _minions_word]:
+		label.add_theme_color_override("font_color", Color.WHITE)
+		label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_sync_elements_title_gradient.call_deferred()
+
+
+func _sync_elements_title_gradient() -> void:
+	if _elements_title_material == null or not TCGModContext.elements_enabled() or not is_inside_tree():
+		return
+	var viewport_width := maxf(1.0, get_viewport_rect().size.x)
+	var left := minf(_icons_word.get_global_rect().position.x, _minions_word.get_global_rect().position.x)
+	var right := maxf(_icons_word.get_global_rect().end.x, _minions_word.get_global_rect().end.x)
+	_elements_title_material.set_shader_parameter("gradient_left", left / viewport_width)
+	_elements_title_material.set_shader_parameter("gradient_right", right / viewport_width)
 
 
 ## Called by GameLayerMgr immediately after instantiation.

@@ -550,6 +550,13 @@ func _setup_controls_panel(parent: HBoxContainer) -> void:
 		_nav_bar.set_vertical_layout(CONTROL_BUTTON_HEIGHT)
 		col.add_child(_nav_bar)
 		col.add_child(_make_separator())
+	var particle_editor_btn := Button.new()
+	particle_editor_btn.text = "Particle Editor"
+	_style_control_button(particle_editor_btn)
+	MenuStyle.style_dev_tool_button(particle_editor_btn)
+	particle_editor_btn.pressed.connect(_open_particle_editor)
+	col.add_child(particle_editor_btn)
+	col.add_child(_make_separator())
 
 	_load_card_btn = Button.new()
 	_load_card_btn.text = "Load card"
@@ -627,11 +634,16 @@ func _setup_controls_panel(parent: HBoxContainer) -> void:
 	# ONE font size across the whole column, fitted to the tightest label ("Save to Core"), so the
 	# stack reads as a set of equals. The nav chips join the same fit — they are the same size of
 	# button doing the same size of job.
-	var fitted: Array = [_load_card_btn, _summary_btn, _save_core_btn, _save_btn,
+	var fitted: Array = [particle_editor_btn, _load_card_btn, _summary_btn, _save_core_btn, _save_btn,
 		_reload_button, _new_btn, _clear_button, _delete_btn]
 	if _nav_bar != null:
 		fitted.append_array(_nav_bar.get_buttons())
 	MenuStyle.normalize_button_fonts(fitted, 16, 10)
+
+func _open_particle_editor() -> void:
+	var editor: GDScript = load("res://shared/ui/particle_editor/particle_editor.gd") as GDScript
+	if editor != null:
+		editor.open_for(self, &"core", CardDatabase.get_all_cards())
 
 ## One control button's shared geometry: full column width, the shared height, clipped text. Colour
 ## is applied by the caller afterwards (a palette or font overrides), so this never fights it.
@@ -2021,8 +2033,8 @@ func _build_ability_section(is_attack: bool) -> Control:
 
 	return panel
 
-## Adds the unified-projectile VFX controls (shape dropdown + size spin) to an ability form block,
-## registering them in `data` as `projectile` / `vfx_scale`. Shape ids match ProjectileShape.Kind, so
+## Adds the unified-projectile VFX/audio controls to an ability form block, registering them in
+## `data`. Shape ids match ProjectileShape.Kind, so
 ## the dropdown selection maps straight onto CardAbility.projectile_shape. `on_change` is the block's
 ## apply+refresh closure (differs for ATK/DEF vs PASSIVE). The chosen element supplies the palette, so
 ## only the silhouette + size are authored here — cosmetic, never affecting damage or economy.
@@ -2039,6 +2051,36 @@ func _add_projectile_controls(section: VBoxContainer, data: Dictionary, on_chang
 	data.projectile.item_selected.connect(func(_idx: int): on_change.call())
 	section.add_child(_make_labeled_row("Projectile:", data.projectile))
 
+	data.tracer_particle = ThemedDropdown.new()
+	_add_named_choice(data.tracer_particle, "Classic tracer (default)", "")
+	_add_named_choice(data.tracer_particle, "None", "__none__")
+	_populate_particle_choices(data.tracer_particle)
+	_field(data.tracer_particle)
+	data.tracer_particle.item_selected.connect(func(_idx: int): on_change.call())
+	section.add_child(_make_labeled_row("Tracer particles:", data.tracer_particle))
+
+	data.impact_particle = ThemedDropdown.new()
+	_add_named_choice(data.impact_particle, "Automatic element impact", "")
+	_add_named_choice(data.impact_particle, "None", "__none__")
+	_populate_particle_choices(data.impact_particle)
+	_field(data.impact_particle)
+	data.impact_particle.item_selected.connect(func(_idx: int): on_change.call())
+	section.add_child(_make_labeled_row("Impact particles:", data.impact_particle))
+
+	data.sound_effect = ThemedDropdown.new()
+	_add_named_choice(data.sound_effect, "Automatic element sound", "")
+	_add_named_choice(data.sound_effect, "None", "__none__")
+	for sound_id: StringName in AudioMgr.sound_ids():
+		_add_named_choice(data.sound_effect, String(sound_id).capitalize(), String(sound_id))
+	_field(data.sound_effect)
+	data.sound_effect.item_selected.connect(func(index: int):
+		var sound_id := StringName(str(data.sound_effect.get_item_metadata(index)))
+		if sound_id != &"" and sound_id != &"__none__" and AudioMgr.sound_path(sound_id) != "":
+			AudioMgr.play_sfx(sound_id)
+		on_change.call()
+	)
+	section.add_child(_make_labeled_row("Impact sound:", data.sound_effect))
+
 	data.vfx_scale = SpinBox.new()
 	data.vfx_scale.min_value = 0.25
 	data.vfx_scale.max_value = 4.0
@@ -2049,6 +2091,36 @@ func _add_projectile_controls(section: VBoxContainer, data: Dictionary, on_chang
 	data.vfx_scale.value_changed.connect(func(_v: float): on_change.call())
 	section.add_child(_make_labeled_row("VFX Size:", data.vfx_scale))
 
+func _add_named_choice(dropdown: OptionButton, label: String, value: String) -> void:
+	dropdown.add_item(label)
+	dropdown.set_item_metadata(dropdown.item_count - 1, value)
+
+func _populate_particle_choices(dropdown: OptionButton) -> void:
+	var seen: Dictionary = {}
+	for entry: Dictionary in ParticlePresetLibrary.entries(&"core"):
+		var preset: Resource = entry.preset
+		var id: String = str(preset.preset_id)
+		if id.is_empty() or seen.has(id):
+			continue
+		seen[id] = true
+		_add_named_choice(dropdown, str(preset.display_name), id)
+
+func _selected_named_choice(dropdown: OptionButton) -> StringName:
+	if dropdown == null or dropdown.selected < 0:
+		return &""
+	return StringName(str(dropdown.get_item_metadata(dropdown.selected)))
+
+func _select_named_choice(dropdown: OptionButton, value: StringName) -> void:
+	for index: int in range(dropdown.item_count):
+		if StringName(str(dropdown.get_item_metadata(index))) == value:
+			dropdown.select(index)
+			return
+	if value != &"":
+		_add_named_choice(dropdown, "Missing · " + str(value), str(value))
+		dropdown.select(dropdown.item_count - 1)
+	else:
+		dropdown.select(0)
+
 ## Reads the projectile controls from a form block into an ability (no-op when the block predates the
 ## controls). Kept beside the builder so the widget keys live in one place.
 func _apply_projectile_controls(ability: CardAbility, data: Dictionary) -> void:
@@ -2056,6 +2128,12 @@ func _apply_projectile_controls(ability: CardAbility, data: Dictionary) -> void:
 		ability.projectile_shape = data.projectile.get_selected_id()
 	if data.has("vfx_scale"):
 		ability.vfx_scale = float(data.vfx_scale.value)
+	if data.has("tracer_particle"):
+		ability.tracer_particle_id = _selected_named_choice(data.tracer_particle)
+	if data.has("impact_particle"):
+		ability.impact_particle_id = _selected_named_choice(data.impact_particle)
+	if data.has("sound_effect"):
+		ability.sound_effect_id = _selected_named_choice(data.sound_effect)
 
 ## Loads an ability's projectile shape + vfx scale back into a form block (defaults to Auto / 1.0).
 func _load_projectile_controls(ability: CardAbility, data: Dictionary) -> void:
@@ -2063,6 +2141,12 @@ func _load_projectile_controls(ability: CardAbility, data: Dictionary) -> void:
 		_select_dropdown_by_id(data.projectile, ability.projectile_shape if ability != null else ProjectileShape.Kind.AUTO)
 	if data.has("vfx_scale"):
 		data.vfx_scale.value = ability.vfx_scale if ability != null else 1.0
+	if data.has("tracer_particle"):
+		_select_named_choice(data.tracer_particle, ability.tracer_particle_id if ability != null else &"")
+	if data.has("impact_particle"):
+		_select_named_choice(data.impact_particle, ability.impact_particle_id if ability != null else &"")
+	if data.has("sound_effect"):
+		_select_named_choice(data.sound_effect, ability.sound_effect_id if ability != null else &"")
 
 ## Which CardAbility field the PRIMARY (ATK) ability form drives, for the class currently selected in
 ## the Type dropdown. A GEAR or SPECIAL card has no attack ability — it carries one driving ability in
@@ -2899,6 +2983,12 @@ func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
 			_select_dropdown_by_id(ui_data.projectile, ProjectileShape.Kind.AUTO)
 		if ui_data.has("vfx_scale"):
 			ui_data.vfx_scale.value = 1.0
+		if ui_data.has("tracer_particle"):
+			_select_named_choice(ui_data.tracer_particle, &"")
+		if ui_data.has("impact_particle"):
+			_select_named_choice(ui_data.impact_particle, &"")
+		if ui_data.has("sound_effect"):
+			_select_named_choice(ui_data.sound_effect, &"")
 		return
 
 	ui_data.ability_name_input.text = ability_data.get("name", "")
@@ -2957,6 +3047,12 @@ func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
 		_select_dropdown_by_id(ui_data.projectile, int(ability_data.get("projectile_shape", 0)))
 	if ui_data.has("vfx_scale"):
 		ui_data.vfx_scale.value = float(ability_data.get("vfx_scale", 1.0))
+	if ui_data.has("tracer_particle"):
+		_select_named_choice(ui_data.tracer_particle, StringName(str(ability_data.get("tracer_particle_id", ""))))
+	if ui_data.has("impact_particle"):
+		_select_named_choice(ui_data.impact_particle, StringName(str(ability_data.get("impact_particle_id", ""))))
+	if ui_data.has("sound_effect"):
+		_select_named_choice(ui_data.sound_effect, StringName(str(ability_data.get("sound_effect_id", ""))))
 
 
 func _select_keyword_in_dropdown(dropdown: OptionButton, keyword_str: String) -> void:

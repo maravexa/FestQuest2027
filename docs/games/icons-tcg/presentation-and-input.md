@@ -12,6 +12,10 @@ Quick Play and saved-deck popups share [`DeckPickerGrid`](../../../icons_tcg/ui/
 
 Preview cards use a 5:7 portrait aspect ratio. Reuse the established preview controller and shared components rather than copying another layout. Numeric details and active effects must read effective runtime values; a change signature must include the derived maxima needed by HP/SHD bars, not just current pool values.
 
+Iconic Elements detail headers omit zero-quanta costs. Bazaar thumbnails render
+the normal 5:7 detail composition at a fixed logical size and scale the whole card
+into each browser tile, preserving useful name width and proportional typography.
+
 Alternate rulesets override `CardPreviewController._create_detail_panel()` with
 a `CardDetailCreaturePanel` subclass. The controller owns construction placement,
 sizing and lifecycle; consumers do not replace its initialized children.
@@ -30,7 +34,7 @@ silhouette from the shared [CC0 symbol assets](../../../assets/element_symbols/R
 explicit Icons TCG and fallback EtG enum mappings. Color-only pip callers remain
 valid; `NONE` does not produce an affinity symbol. Iconic Elements instead uses
 its supplied [CC0 full-colour Mark symbols](../../../mods/iconic_elements/assets/marks/README.md)
-for costs, filters, pools and Mark art, with a retained rainbow orb for Chroma.
+for costs, filters, pools, status badges and Mark art. Chroma uses text without an orb.
 Its mirrored classic
 board keeps edge hands and the wider identity/quanta columns outside each
 side's support and creature field. Native creature slots begin in the middle
@@ -38,18 +42,83 @@ of the centre row and expand outward across three rows while retaining the
 23-creature limit and reserved timer corners. The settled Flooding boundary's
 first six zero-based slots therefore remain together on that centre row; the
 brief eight-slot entry boundary is still represented by native slot order.
+Identity portraits sit against their outer screen edge; the inward remainder has
+centered card-shaped deck and graveyard controls. The deck face shows only its
+numeric count and the graveyard face only a skull; the grave count remains in its
+tooltip and browser title. Iconic Elements challenge portraits use the level as
+their compact caption, except named False Gods, and an idle portrait click opens
+the shared read-only profile pattern with the full deck name. The graveyard
+reuses the shared filtered card browser over presentation-only Original discard
+and death history. Quanta columns use the Original half-row stagger and framed
+cells, while Mark art uses the rectangular faction crop in its equipment
+slot. Adjacent logical panels use one eight-pixel gap. Creature squares are 110
+logical pixels; weapon, shield and Mark squares use their panel's full 140-pixel
+vertical fit; and 92-pixel permanent cards scatter across six clear positions
+before later supports backfill the two rows with controlled overlap. Every card
+center remains targetable at full capacity. Creature ability
+captions float as outlined text without a backing bar immediately beneath their source square; hovering raises that
+square and caption above neighboring rows.
 Its public opposing plays flash in the top-left opponent hand/deck area, outside
-the local hand. Board updates retain fixed controls, reconcile field/hand cards
+the local hand; consecutive plays stack downward with each earlier card name
+left visible. Board updates retain fixed controls, reconcile field/hand cards
 by public UID and permanent groups by side/card, and resolve privacy once per side
 per refresh. Focus, hover and support scrolling survive ordinary updates; hidden
 data clears all previously visible card details. Shared flash-content and tracer
 color hooks support the alternate presentation without replacing core lifecycles.
-Iconic Elements pins transient hover details to the screen edge opposite their
-source so the centre remains targetable. Its interaction tracers cover creature,
+Iconic Elements uses the shared cursor-adjacent hover placement, flipping and
+clamping at viewport edges while keeping the cursor clear. Its interaction tracers cover creature,
 weapon and player-square endpoints; a spell played from hand originates at its
-owner's identity square. Negative Original poison is presented as blue healing,
+owner's identity square, and actual damage drives the shared tracer-width ramp.
+Multi-target ability observations from one native action coalesce into one presentation beat even
+when native nested groups assign a separate suffix to each victim, so AOE damage rays launch together.
+Resolved face-attack volleys step the identity HP bar once per staggered tracer
+in both board presentations while authoritative state remains fully resolved. The
+board remains input-locked through that queue and a terminal result waits for its
+last tracer; identity and post-game HP retain the volley's negative overkill.
+When presented creature HP reaches zero, its retained card disappears in that same impact beat;
+the already-captured tracer endpoint remains valid, but the dead creature does not linger through
+the remaining effect tail or a following poison/death observation.
+Original automatic attacks retain their resolved endpoint: shields and gravity-pull
+guards receive the tracer instead of the player square, including a visible zero for
+a full block. Creature HP, retaliation damage and colored resource gains advance with
+the same queue; generated quanta also flashes beside its matching table counter.
+The active side's attack-ready creature values are summed as a raw, pre-shield
+yellow forecast on the defending identity HP bar. Iconic Elements identity HP stays green at every
+health level so that yellow segment remains distinct, and the forecast reads current board stats
+even while an older combat pose is retained for animation. Quanta-producing Marks and field cards
+emit a restrained element-tinted glow of sparse twinkles distributed across their square;
+permanent-card particles may bleed above their support panel and finish their alpha fade, while
+horizontal clipping still follows the scrolled permanent viewport. Quantum and Chroma generation
+use a full rainbow palette rather than white Light-like sparks.
+An opposing Cloak covers both concealed creature and permanent zones with continuous oversized
+Darkness-generation particles behind the public board layer and announces `CLOAKED` in large glowing
+white text. Damage tracers render beneath this fog, concealing their source before the visible path
+emerges toward its target. The effect communicates concealment without exposing any hidden card
+identity or count.
+Quanta cells are compact and padded inside their panel. Their border-only 0–75
+meter illuminates the top and bottom edges together from left to right while leaving the moving end
+open, then connects the right edge only at full capacity; enlarged Mark symbols stand taller than their rows and are
+bisected by the cell's left edge without protruding into adjacent board sections.
+The equipment strip reads shield, weapon, then Mark. With Dev Tools enabled, the
+match console's `/sandbox` command enables authoritative Iconic Elements test edits:
+Ctrl+Click the quanta table, either hand, equipment, field cards or empty cells,
+permanents, or either identity square. Sandbox-touched matches never grant rewards
+or progression. Card spawning uses a virtualized, nearly full-screen picker with compact Iconic
+Elements type and element filters in its left rail. Its default order matches the Bazaar: element
+first, then card name alphabetically.
+Live quanta totals and legal-action glows repaint from authoritative state even
+while a pre-action field pose is retained. Replacement units wait until their
+causal tracer queue completes, unless the new unit is itself an observed source.
+Negative Original poison is presented as blue healing,
 and each actual tick emits green floating recovery text.
+Runtime trait badges occupy the bottom stat band immediately left of `ATK|HP`;
+element-associated traits use the bundled Original quanta orb, including Time for
+Immaterial, Air for Airborne and Darkness for Nocturnal. Presented player and
+creature damage plays the normal hit sound, while spell plays and field ability
+uses play the magic hit sound.
 See [ADR 0044](../../architecture/decisions/0044-iconic-elements-retained-board.md).
+The shared pacing and scaled board contract is recorded in
+[ADR 0054](../../architecture/decisions/0054-elements-shared-pacing-and-board-scale.md).
 
 ## Previews and effects
 
@@ -99,6 +168,16 @@ parent-chain assumptions. Image pickers set `pin_filters` before construction to
 keep filters outside the scrolling grid; `get_grid_scroll_container()` exposes
 the resulting scroll control. Defaults preserve existing core consumers.
 See [ADR 0045](../../architecture/decisions/0045-shared-mod-presentation-apis.md).
+
+The shared slot presentation uses a four-second spin: one second cycling, two seconds of staggered
+reel locks, and a one-second result hold. Card wins also populate the prize flash beside the reels;
+that flash survives intervening misses, is replaced by the next card win, and clears after the final
+spin. Alternate reward sources supply the card texture and color through the existing hooks.
+The opening side remains a seeded 50/50 engine decision in both rulesets and is
+announced by a shared translucent middle-third banner before normal interaction.
+The coin spins for two seconds and holds the resolved side for one second. Iconic
+Elements supplies the Icons TCG Living and Undead glyphs for its two coin faces;
+the shared overlay's standard I / II faces remain the default for other callers.
 
 Mods may register namespaced picture and banner providers with `ProfileMgr` while the shared
 profile remains the persistence owner. Iconic Elements uses this seam for owned Original card art

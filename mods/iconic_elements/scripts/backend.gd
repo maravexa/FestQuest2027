@@ -2,7 +2,7 @@ extends RefCounted
 ## Explicitly load the mod-local native Original engine without adding a dependency to other games.
 const EXTENSION_PATH := "res://mods/iconic_elements/native/bin/iconic_elements.gdextension"
 const CLASS_NAME := &"IconicElementsNative"
-const RULES_REVISION := "0.6.1"
+const RULES_REVISION := Constants.BUILD_VERSION
 var error := ""
 var _native: Object
 
@@ -21,7 +21,7 @@ func _init() -> void:
 		error = "The Original rules engine did not register its Godot adapter. Rebuild the native extension."
 		return
 	var metadata: Dictionary = request({"cmd": "metadata"})
-	if not metadata.get("ok", false) or str(metadata.get("rules_revision", "")) != RULES_REVISION:
+	if not metadata.get("ok", false) or str(metadata.get("rules_revision", "")) != RULES_REVISION or int(metadata.get("presentation_version", 0)) != 2:
 		_native = null
 		error = "The native Elements engine is outdated. Rebuild it for this platform, then restart the game (required rules %s)." % RULES_REVISION
 

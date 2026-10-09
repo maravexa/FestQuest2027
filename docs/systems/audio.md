@@ -16,12 +16,16 @@ gameplay SFX yet; adopting them is a call into `AudioMgr`, not new plumbing.
 
 ## Pieces
 
+Iconic Elements selects `attack_miss` for a resolved shield dodge. This uses the
+existing CC0 back/whoosh clip at its own mix level; it does not play the physical
+hit sound for the missed attack. Damage sounds start with their presentation beat.
+
 | Piece | Path | Role |
 |-------|------|------|
 | `AudioMgr` (autoload) | `autoloads/07_audio_mgr.gd` | The whole system: sound registry, playback, the mix, persistence, the global click hook. Single source of truth. |
 | Bus layout | `shared/data/audio_bus_layout.tres` | `Master` → `Music` + `SFX`. Registered as `audio/buses/default_bus_layout` in `project.godot`. |
 | `AudioSettingsPanel` | `shared/ui/audio_settings_panel.gd` | The three mixer rows (label + slider + readout + Mute). A pure view over `AudioMgr`. |
-| `AudioSettingsPopup` | `shared/ui/audio_settings_popup.gd` | A framed modal wrapping the panel, for screens with no tab strip to embed it in. |
+| `AudioSettingsPopup` | `shared/ui/audio_settings_popup.gd` | A framed modal with Mixer and Radio pages, for screens with no tab strip to embed it in. |
 | `SoundButton` | `shared/ui/sound_button.gd` | The speaker button that opens that popup, on the ProfileBar and the in-match top bar. |
 | `SoundIcon` | `shared/ui/sound_icon.gd` | The drawn speaker glyph, with and without its cross. |
 | `JukeboxPanel` | `icons_tcg/ui/jukebox_panel.gd` | The Jukebox tab: browse and audition the registry, over a live visualiser. |
@@ -62,6 +66,12 @@ AudioMgr.play_music(&"battle", 0.8)            # crossfade in over 0.8s
 AudioMgr.stop_music(0.5)
 ```
 
+Mods register namespaced tracks with `register_music()`. Its optional `gain_db` is a per-master
+loudness correction applied before the player's Music bus setting. A locked track becomes selectable
+after `unlock_music()` records its first encounter in the active profile. Core tracks are available
+by default. The unlock is saved before `music_unlocked` is emitted, so its notification cannot replay
+after an interrupted exit.
+
 Every clip is addressed by a **StringName id**, never a path. That indirection is the whole point of
 the registry: replacing the placeholder behind `&"attack_fire"` is a one-line table edit and touches
 no caller.
@@ -101,6 +111,11 @@ must not leave the older background track playing after the foreground track sto
 `SOUNDS` carries a `db` per entry. Balance a clip that sits too loud or too quiet **there**, not by
 re-encoding the file — the files on disk stay the untouched normalised masters, so a later re-encode
 or a source swap does not inherit an old mixing decision.
+
+Music uses the equivalent `gain_db` metadata on each registered track. Current core and Iconic
+Elements masters were measured with integrated loudness analysis and trimmed toward roughly
+−19.5 LUFS while retaining at least 1.5 dB of true-peak headroom. This keeps crossfades consistent
+without rewriting source audio or changing the player's global volume.
 
 ## Element attack sounds
 
@@ -222,8 +237,9 @@ and applied to the buses.
 **Audio settings are global, not per-layer or per-mini-game.** `MiniGameSettings` scopes controls and
 video per game; audio deliberately does not. Hotkeys and graphics are properties of a game, but volume
 is a property of the player's speakers — a player who mutes the music and hears it again one screen
-over reads that as a bug. So there is one mix, and the same `AudioSettingsPanel` is shown from every
-entry point rather than being re-implemented per screen:
+over reads that as a bug. Popup entry points share Mixer and Radio pages; Radio shows the live track,
+visualizes the Master bus, and can replace it with any music unlocked by the active profile. The
+mini-game settings tab embeds only the mixer:
 
 | Entry point | Form |
 |-------------|------|
@@ -292,12 +308,17 @@ logical px tall, and folding both leaves it 2044 × 1036 — the full tab bar th
 is hidden rather than freed, so the filter, the playing clip, and every switch survive the round
 trip. `set_controls_collapsed()` / `are_controls_collapsed()` drive the lower fold from code.
 
-**It browses the registry, not `assets/audio/`.** The registry is the set of clips the game can
+**It browses the registry, not `assets/audio/`.** Effects and default music come from the registry;
+profile-locked music is omitted until its first encounter. The registry is the set of clips the game can
 actually address (everything is played by id, never by path), so a stray file on disk that no id
 points at is unreachable in play and does not belong in a browser claiming to show the game's audio.
 A newly registered sound appears in the Jukebox with no change to the panel. The reading API for
 this — `sound_ids()`, `music_ids()`, `sound_path()`, `sound_db()`, `get_sound_stream()`,
 `get_music_stream()` — lives on `AudioMgr` beside the registry it reads.
+
+The same panel runs in `radio_mode` inside `AudioSettingsPopup`. That mode lists only unlocked
+music, follows `AudioMgr.music_changed`, and sends selections through `play_music()` so it changes
+the soundtrack in menus and matches instead of creating a private audition player.
 
 **Playback is the Jukebox's own player**, not `AudioMgr.play_sfx()`, for two reasons: the manager's
 50 ms repeat guard exists to collapse combat bursts and would silently swallow a player pressing the

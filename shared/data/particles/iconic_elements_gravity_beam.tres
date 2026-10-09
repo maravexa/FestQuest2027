@@ -1,0 +1,32 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+[resource]
+script = ExtResource("1")
+preset_id = "iconic_elements_gravity_beam"
+display_name = "Iconic Elements · Gravity · Quanta Beam"
+amount = 74
+lifetime = 0.74
+explosiveness = 0.2
+emission_width = 0.04
+emission_height = 0.04
+emission_shape = 2
+direction_degrees = 90.0
+spread = 8.0
+velocity_min = 275.0
+velocity_max = 420.0
+linear_accel_min = 40.0
+linear_accel_max = 90.0
+damping_min = 38.0
+damping_max = 75.0
+scale_min = 0.38
+scale_max = 1.05
+brightness = 1.25
+opacity = 0.92
+fade_in = 0.02
+fade_out = 0.78
+blend_mode = 1
+base_color = Color(0.941, 0.541, 0.212, 1)
+palette_colors = PackedColorArray(0.412, 0.251, 0.145, 1, 0.941, 0.541, 0.212, 1, 1, 0.82, 0.659, 1)
+texture_size = 34
+glow_power = 1.6
+texture_shape = 8

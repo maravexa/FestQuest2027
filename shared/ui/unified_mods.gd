@@ -31,8 +31,6 @@ var _edit_btn: Button = null
 var _delete_btn: Button = null
 ## The open modpack contents screen (EDIT), or null.
 var _editor_instance: Control = null
-var _elements_button: Button = null
-var _elements_hidden_controls: Array[Control] = []
 var _mod_list: VBoxContainer = null
 var _sized_buttons: Array[Button] = []
 
@@ -141,13 +139,6 @@ func _build_ui() -> void:
 
 	_sized_buttons = [dev_btn]
 	_sized_buttons.append_array(mod_buttons)
-	# Alternate rules prototype owns its scene; data mod hooks remain scene-free.
-	if game_id == &"icons_and_minions" and ResourceLoader.exists("res://mods/iconic_elements/scenes/main_menu.tscn"):
-		_elements_button = _make_button("PLAY ICONIC ELEMENTS")
-		MenuStyle.style_mod_button(_elements_button)
-		_elements_button.pressed.connect(_open_iconic_elements)
-		_mod_list.add_child(_elements_button)
-		_sized_buttons.append(_elements_button)
 	resized.connect(_apply_button_heights)
 	_apply_button_heights.call_deferred()
 
@@ -296,11 +287,6 @@ func _close_editor() -> void:
 	if _editor_instance != null:
 		_editor_instance.queue_free()
 		_editor_instance = null
-	for control: Control in _elements_hidden_controls:
-		if is_instance_valid(control):
-			control.show()
-			control.process_mode = Node.PROCESS_MODE_INHERIT
-	_elements_hidden_controls.clear()
 
 
 ## The pack's display name for the editor's title. Falls back to the id for the profile pack (which
@@ -380,8 +366,6 @@ func _build_mod_rows() -> Array[Button]:
 
 
 func _refresh_states() -> void:
-	if _elements_button != null:
-		_elements_button.disabled = not ModLoader.is_mod_enabled("iconic_elements")
 	_apply_indicator(_dev_tools_indicator, DevTools.is_dev_tools_enabled())
 	for pair: Array in _mod_indicators:
 		_apply_indicator(pair[1] as Label, ModLoader.is_mod_enabled(str(pair[0])))
@@ -474,20 +458,3 @@ func _sync_indicator_font(button: Button, indicator: Label) -> void:
 
 	indicator.offset_left = -(strip - 6)
 	indicator.offset_right = -12
-
-
-func _open_iconic_elements() -> void:
-	if _editor_instance != null or not ModLoader.is_mod_enabled("iconic_elements"):
-		return
-	var scene := load("res://mods/iconic_elements/scenes/main_menu.tscn") as PackedScene
-	if scene == null:
-		return
-	_editor_instance = scene.instantiate() as Control
-	_editor_instance.connect("closed", _close_editor)
-	# The mod owns its own ProfileBar and overlays. Hidden ancestors must not consume Escape.
-	for child: Node in get_children():
-		if child is Control and child.visible:
-			_elements_hidden_controls.append(child)
-			child.hide()
-			child.process_mode = Node.PROCESS_MODE_DISABLED
-	add_child(_editor_instance)

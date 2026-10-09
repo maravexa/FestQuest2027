@@ -1,0 +1,38 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "core_element_physical_impact"
+display_name = "Core Element · Physical · Impact"
+amount = 26
+lifetime = 0.64
+explosiveness = 1.0
+emission_width = 0.04
+emission_height = 0.04
+emission_shape = 2
+spread = 180.0
+gravity = Vector2(0, 145)
+velocity_min = 90.0
+velocity_max = 250.0
+linear_accel_min = -120.0
+linear_accel_max = -45.0
+angle_min = -180.0
+angle_max = 180.0
+angular_velocity_min = -420.0
+angular_velocity_max = 420.0
+scale_min = 0.35
+scale_max = 0.92
+scale_curve = 2
+brightness = 0.95
+opacity = 0.92
+fade_in = 0.01
+fade_out = 0.7
+blend_mode = 0
+base_color = Color(0.58, 0.48, 0.4, 1)
+palette_colors = PackedColorArray(0.25, 0.2, 0.16, 1, 0.58, 0.48, 0.4, 1, 0.82, 0.77, 0.7, 1)
+texture_size = 26
+glow_power = 1.0
+texture_shape = 5
+

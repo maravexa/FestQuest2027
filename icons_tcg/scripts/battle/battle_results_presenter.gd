@@ -4,6 +4,8 @@
 class_name BattleResultsPresenter
 extends RefCounted
 
+const ElementDefaults = preload("res://shared/vfx/element_particle_defaults.gd")
+
 var _game_board: GameBoardController
 var _combat_log: CombatLogController
 var _attack_arrows_overlay: AttackArrowsOverlay
@@ -11,6 +13,8 @@ var _floating_combat_text: FloatingCombatText
 var _card_reference: Callable
 var _refresh: Callable
 var _animation_delay: Callable
+var _pending_face_hits: Array[Dictionary] = []
+var _draining_face_hits: bool = false
 
 func _init(board: GameBoardController, combat_log: CombatLogController,
 		arrows: AttackArrowsOverlay, floating_text: FloatingCombatText,
@@ -66,7 +70,7 @@ func on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, resu
 		if _attack_arrows_overlay != null and target != null:
 			var c_attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
 			var c_target_pos: Vector2 = _game_board.get_card_global_center(target)
-			_attack_arrows_overlay.add_flash_arrow(c_attacker_pos, c_target_pos, maxi(cleansed, 1), Constants.ElementType.HEAL)
+			_add_authored_tracer(c_attacker_pos, c_target_pos, maxi(cleansed, 1), Constants.ElementType.HEAL, attacker)
 		_refresh_all()
 		return
 
@@ -83,7 +87,7 @@ func on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, resu
 		if _attack_arrows_overlay != null and target != null:
 			var rs_from: Vector2 = _game_board.get_card_global_center(attacker)
 			var rs_to: Vector2 = _game_board.get_card_global_center(target)
-			_attack_arrows_overlay.add_flash_arrow(rs_from, rs_to, 1, Constants.ElementType.HEAL)
+			_add_authored_tracer(rs_from, rs_to, 1, Constants.ElementType.HEAL, attacker)
 		if _floating_combat_text != null and target != null:
 			var rs_center: Vector2 = _game_board.get_card_global_center(target)
 			var rs_i: int = 0
@@ -105,7 +109,7 @@ func on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, resu
 		if _attack_arrows_overlay != null and target != null:
 			var attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
 			var target_pos: Vector2 = _game_board.get_card_global_center(target)
-			_attack_arrows_overlay.add_flash_arrow(attacker_pos, target_pos, healed, Constants.ElementType.HEAL)
+			_add_authored_tracer(attacker_pos, target_pos, healed, Constants.ElementType.HEAL, attacker)
 		if _floating_combat_text != null and target != null:
 			_floating_combat_text.spawn_text(
 				_game_board.get_card_global_center(target),
@@ -166,7 +170,7 @@ func on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, resu
 		# Specials stamp their element into the result (their card instance reports PHYSICAL from
 		# get_active_element()); creature attacks carry no "element" key and fall back correctly.
 		var element: Constants.ElementType = result.get("element", attacker.get_active_element())
-		_attack_arrows_overlay.add_flash_arrow(attacker_pos, target_pos, flash_damage, element, Vector2.ZERO, 1.0, _tracer_shape(attacker), _tracer_vfx_scale(attacker), _tracer_attack_type(attacker))
+		_add_authored_tracer(attacker_pos, target_pos, flash_damage, element, attacker)
 
 	# Floating damage numbers
 	if _floating_combat_text != null:
@@ -253,7 +257,7 @@ func on_momentum_chain(attacker: TCGCardInstance, _killed_target: TCGCardInstanc
 			else:
 				hop_target_pos = _game_board.get_identity_global_center(false)
 			var hop_damage: int = cr.get("damage", 0)
-			_attack_arrows_overlay.add_flash_arrow(chain_from, hop_target_pos, hop_damage, attacker_element, Vector2.ZERO, 1.0, _tracer_shape(attacker), _tracer_vfx_scale(attacker), _tracer_attack_type(attacker))
+			_add_authored_tracer(chain_from, hop_target_pos, hop_damage, attacker_element, attacker)
 			# Each hop originates from the previous target
 			if t != null:
 				chain_from = hop_target_pos
@@ -302,7 +306,7 @@ func on_splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstan
 
 	# Flash arrow from primary target to splash target (width = true damage value).
 	if _attack_arrows_overlay != null and primary_target != null and splash_target != null:
-		_attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, total_dmg, splash_element, Vector2.ZERO, 1.0, _tracer_shape(attacker), _tracer_vfx_scale(attacker), _tracer_attack_type(attacker))
+		_add_authored_tracer(from_pos, to_pos, total_dmg, splash_element, attacker)
 
 	# Floating damage numbers on splash target
 	if _floating_combat_text != null and splash_target != null:
@@ -339,7 +343,7 @@ func on_splash_heal_resolved(attacker: TCGCardInstance, primary_target: TCGCardI
 
 	# Flash arrow from primary target to splash target (width = heal value)
 	if _attack_arrows_overlay != null and primary_target != null and splash_target != null:
-		_attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, healed, Constants.ElementType.HEAL)
+		_add_authored_tracer(from_pos, to_pos, healed, Constants.ElementType.HEAL, attacker)
 
 	# Floating heal number on splash target
 	if _floating_combat_text != null and splash_target != null:
@@ -440,12 +444,61 @@ func on_despawn_applied(is_player: bool, amount: int, remaining: int) -> void:
 		who, amount, "" if amount == 1 else "s", remaining], "keywords", "despawn")
 
 func on_direct_damage_dealt(attacker: TCGCardInstance, target_is_player: bool, damage: int, element: Constants.ElementType) -> void:
+	var state: TCGBoardState = _game_board.board_state
+	var hp_after: int = state.get_hp(target_is_player) if state != null else 0
+	var max_hp: int = state.get_max_hp(target_is_player) if state != null else maxi(hp_after, 1)
+	_pending_face_hits.append({
+		"attacker": attacker,
+		"target_is_player": target_is_player,
+		"damage": damage,
+		"element": element,
+		"hp_after": hp_after,
+		"max_hp": max_hp,
+	})
+	if not _draining_face_hits:
+		_draining_face_hits = true
+		_present_face_hit(_pending_face_hits.pop_front())
+		_drain_face_hits.call_deferred()
+
+## Face attacks can resolve synchronously (timeout/remote volleys), while their tracers are meant to
+## be staggered. Hold the identity square at each captured post-hit value until the next tracer; the
+## board remains authoritative and is repainted once after the queue is exhausted.
+func _drain_face_hits() -> void:
+	while not _pending_face_hits.is_empty():
+		if not is_instance_valid(_game_board) or not _game_board.is_inside_tree():
+			_pending_face_hits.clear()
+			break
+		var delay: float = float(_animation_delay.call())
+		if delay > 0.0:
+			await _game_board.get_tree().create_timer(delay).timeout
+		if not is_instance_valid(_game_board) or not _game_board.is_inside_tree():
+			_pending_face_hits.clear()
+			break
+		_present_face_hit(_pending_face_hits.pop_front())
+	_draining_face_hits = false
+	if is_instance_valid(_game_board):
+		_game_board.clear_presented_identity_hp(true)
+		_game_board.clear_presented_identity_hp(false)
+		_refresh_all()
+
+func wait_for_face_hits() -> void:
+	while _draining_face_hits or not _pending_face_hits.is_empty():
+		if not is_instance_valid(_game_board) or not _game_board.is_inside_tree():
+			return
+		await _game_board.get_tree().process_frame
+
+func _present_face_hit(hit: Dictionary) -> void:
+	var attacker: TCGCardInstance = hit.attacker
+	var target_is_player: bool = bool(hit.target_is_player)
+	var damage: int = int(hit.damage)
+	var element: Constants.ElementType = hit.element
+	_game_board.present_identity_hp(target_is_player, int(hit.hp_after), int(hit.max_hp))
 	# Flash arrow from attacker to target player
 	if _attack_arrows_overlay != null:
 		var attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
 		var target_pos: Vector2 = _game_board.get_identity_global_center(target_is_player)
 		if attacker_pos != Vector2.ZERO:
-			_attack_arrows_overlay.add_flash_arrow(attacker_pos, target_pos, damage, element, Vector2.ZERO, 1.0, _tracer_shape(attacker), _tracer_vfx_scale(attacker), _tracer_attack_type(attacker))
+			_add_authored_tracer(attacker_pos, target_pos, damage, element, attacker)
 
 	# Floating damage number at target player
 	if _floating_combat_text != null and damage > 0:
@@ -456,15 +509,24 @@ func on_direct_damage_dealt(attacker: TCGCardInstance, target_is_player: bool, d
 	var who: String = "Opponent" if target_is_player else "You"
 	_combat_log.add_event("%s %s %s (%s) %s %d %s direct damage" % [
 		_cref(attacker), TCGNotation.HIT, face, who, TCGNotation.SEP, damage, _celem(element)], "combat", "attack")
-	_refresh_all()
 
 ## The 2D tracer shape for a creature's current attack — the raw authored projectile_shape from its
 ## active ability. AUTO (the default on every existing card) renders as the classic arrow, so the
 ## look is unchanged unless a card explicitly picks BALL/CONE/etc. Cosmetic only.
 func _tracer_shape(attacker: TCGCardInstance) -> int:
-	if attacker == null:
+	var ability := _tracer_ability(attacker)
+	if ability == null:
 		return ProjectileShape.Kind.BOLT
-	return AbilityFx.shape_2d_for_ability(attacker.get_active_ability())
+	return AbilityFx.shape_2d_for_ability(ability)
+
+## The ability carrying authored presentation. Specials do not have an active creature stance, so
+## they must read their dedicated ability instead of TCGCardInstance's attack fallback.
+func _tracer_ability(attacker: TCGCardInstance) -> CardAbility:
+	if attacker == null or attacker.definition == null:
+		return null
+	if attacker.definition.card_class == Constants.CardClass.SPECIAL:
+		return attacker.definition.get_special_ability()
+	return attacker.get_active_ability()
 
 ## The damage type driving a creature's tracer silhouette (MELEE bar / RANGED darts / SPELL wave).
 ## A SPECIAL card carries its type on `special_ability` — NOT `attack_ability` — so reading it through
@@ -481,10 +543,22 @@ func _tracer_attack_type(attacker: TCGCardInstance) -> int:
 ## The authored VFX size multiplier for a creature's current attack, sizing its 2D palette particles.
 ## Defaults to 1.0 when there's no active ability. Cosmetic only.
 func _tracer_vfx_scale(attacker: TCGCardInstance) -> float:
-	if attacker == null:
-		return 1.0
-	var ability: CardAbility = attacker.get_active_ability()
+	var ability: CardAbility = _tracer_ability(attacker)
 	return ability.vfx_scale if ability != null else 1.0
+
+func _add_authored_tracer(from_pos: Vector2, to_pos: Vector2, damage: int,
+		element: Constants.ElementType, attacker: TCGCardInstance,
+		offset: Vector2 = Vector2.ZERO) -> void:
+	if _attack_arrows_overlay == null:
+		return
+	var ability: CardAbility = _tracer_ability(attacker)
+	var tracer_id: StringName = ability.tracer_particle_id if ability != null else &""
+	var authored_impact: StringName = ability.impact_particle_id if ability != null else &""
+	var sound_id: StringName = ability.sound_effect_id if ability != null else &""
+	var impact_id: StringName = ElementDefaults.impact_for(element, authored_impact)
+	_attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, damage, element, offset, 1.0,
+		_tracer_shape(attacker), _tracer_vfx_scale(attacker), _tracer_attack_type(attacker),
+		Color.TRANSPARENT, tracer_id, impact_id, &"core", sound_id)
 
 func on_creature_state_changed(card: TCGCardInstance, new_state: Constants.CreatureState) -> void:
 	var state_names: Array[String] = ["Sleeping", "Awakening", "Active"]
@@ -525,7 +599,7 @@ func _fire_delayed_tracer(from_creature: TCGCardInstance, to_creature: TCGCardIn
 		var direction: Vector2 = (to_pos - from_pos).normalized()
 		var perpendicular: Vector2 = Vector2(-direction.y, direction.x)
 		var offset: Vector2 = perpendicular * 20.0
-		_attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, damage, element, offset, 1.0, _tracer_shape(from_creature), _tracer_vfx_scale(from_creature), _tracer_attack_type(from_creature))
+		_add_authored_tracer(from_pos, to_pos, damage, element, from_creature, offset)
 
 # ---------------------------------------------------------------------------
 # Draws, upkeep, turn-clock expiry, and kill/death-trigger feedback.

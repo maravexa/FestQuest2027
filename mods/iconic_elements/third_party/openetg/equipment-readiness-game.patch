@@ -1,0 +1,32 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -2133,6 +2133,9 @@
+ 				return;
+ 			}
+ 		}
++		if matches!(self.get_kind(id), Kind::Weapon | Kind::Shield) {
++			return;
++		}
+ 		if amt > 0 {
+ 			self.fx(id, Fx::Sfx(Sfx::stasis));
+ 		}
+@@ -2149,6 +2152,9 @@
+ 				return;
+ 			}
+ 		}
++		if matches!(self.get_kind(id), Kind::Weapon | Kind::Shield) {
++			return;
++		}
+ 		let ownpoison = self.getSkill(id, Event::OwnPoison);
+ 		let mut data = ProcData::default();
+ 		data.amt = amt;
+@@ -2808,6 +2814,10 @@
+ 				_ => unsafe { core::hint::unreachable_unchecked() },
+ 			}
++			// Equipment is ready when equipped; only creatures have summoning sickness.
++			if matches!(kind, Kind::Weapon | Kind::Shield) {
++				self.set(c, Stat::casts, 1);
++			}
+ 		}
+ 	}
+ 

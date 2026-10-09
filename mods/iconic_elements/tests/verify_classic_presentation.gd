@@ -4,12 +4,16 @@ const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 const Match = preload("res://mods/iconic_elements/scripts/match.gd")
 const Battle = preload("res://mods/iconic_elements/scripts/battle_view.gd")
 const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
+const ProfileGuard = preload("res://mods/iconic_elements/tests/test_profile_guard.gd")
 var failures := 0
 var checks := 0
 var catalog = Catalog.new()
 var capture_dir := ""
 
 func _ready() -> void:
+	if not ProfileGuard.require_isolated("Classic Elements UI"):
+		AudioMgr.request_quit(2)
+		return
 	run.call_deferred()
 
 func check(value: bool, label: String) -> void:
@@ -36,6 +40,17 @@ func press_enter(echo: bool = false) -> void:
 	var event := InputEventKey.new()
 	event.keycode = KEY_ENTER
 	event.physical_keycode = KEY_ENTER
+	event.pressed = true
+	event.echo = echo
+	get_viewport().push_input(event, true)
+	event = event.duplicate()
+	event.pressed = false
+	get_viewport().push_input(event, true)
+
+func press_space(echo: bool = false) -> void:
+	var event := InputEventKey.new()
+	event.keycode = KEY_SPACE
+	event.physical_keycode = KEY_SPACE
 	event.pressed = true
 	event.echo = echo
 	get_viewport().push_input(event, true)
@@ -90,9 +105,13 @@ func verify_retained_controls(battle: Control) -> void:
 	var card: Dictionary = creature.data.duplicate(true)
 	card.hp = int(card.get("hp", 1)) + 2
 	card.poison = 3
+	card.flags = ["immaterial", "airborne", "nocturnal"]
 	creature.configure(card, true)
 	creature.refresh_presentation()
 	check(creature._status_pips.has("poison") and creature._status_pips.poison.count == 3, "retained creature refreshes changed status data")
+	for entry: Array in [["immaterial", 10], ["airborne", 9], ["nocturnal", 11]]:
+		var pip = creature._status_pips[entry[0]]
+		check(pip._orb.visible and pip._orb.texture == Adapter.pip_texture(entry[1]) and creature._stat_band.get_rect().encloses(pip.get_rect()), "%s uses its quanta orb inside the bottom stats bar" % entry[0])
 	card.hidden = true
 	creature.configure(card, true)
 	creature.refresh_presentation()
@@ -100,64 +119,166 @@ func verify_retained_controls(battle: Control) -> void:
 	battle.refresh()
 
 func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
-	MiniGameSettings.set_video(&"tcg", &"animation_speed", 2)
-	battle._ability_tracers.clear_all()
+	await battle.wait_for_presentations()
+	const Timing = preload("res://mods/iconic_elements/scripts/presentation_timing.gd")
+	var old_speed := MatchAnimation.speed_index()
+	var effect := {"type": "attack_target", "side": 0, "source_side": 0, "target_side": 1,
+		"source_uid": 1000, "target_uid": 1100, "source_kind": "creature", "target_kind": "creature", "damage": 8, "element": 7}
+	for level in [2, 1]:
+		MiniGameSettings.set_video(&"tcg", &"animation_speed", level)
+		var trace := effect.duplicate()
+		trace.presentation_id = "test:%d" % level
+		view._emit_event(trace)
+		view._emit_event({"type": "health_change", "side": 1, "target_side": 1,
+			"target_uid": 1100, "target_kind": "creature", "amount": -8, "hp_after": 2,
+			"presentation_id": trace.presentation_id})
+		AudioMgr._last_played_ms.erase(&"attack_physical")
+		battle.refresh()
+		check(battle.is_presenting_actions(), "unseen combat locks input before layout")
+		for frame in 4:
+			await get_tree().process_frame
+		check(battle._ability_tracers._arrows.size() == 1 and battle._floating_health.size() == 1,
+			"tracer and damage text start together at every speed")
+		check(AudioMgr._last_played_ms.has(&"attack_physical") and battle._unit_controls[1100].data.hp == 2,
+			"impact sound and native health start with the tracer")
+		if not battle._ability_tracers._arrows.is_empty():
+			var arrow: Dictionary = battle._ability_tracers._arrows[0]
+			check(is_equal_approx(arrow.total_lifetime, 2.0 * Timing.TRACER_DURATION_SCALE * MatchAnimation.DURATION_SCALES[level]),
+				"Fast and Slow shorten the shared tracer lifetime by one third")
+			check(arrow.color_override == Adapter.element_text_color(7), "native element colors the tracer")
+		check(is_equal_approx(Timing.step_delay(), MatchAnimation.STEP_SECONDS[level]), "attack cadence follows the shared TCG timing")
+		await get_tree().create_timer(Timing.step_delay() + 0.02).timeout
+		check(battle.is_presenting_actions(), "queue exhaustion does not release the final tracer tail")
+		await battle.wait_for_presentations()
+		check(battle._ability_tracers._arrows.is_empty() and battle._floating_health.is_empty(), "completion includes all combat effects")
+	MiniGameSettings.set_video(&"tcg", &"animation_speed", 0)
+	var instant := effect.duplicate()
+	instant.presentation_id = "test:instant"
+	view._emit_event(instant)
+	view._emit_event({"type": "health_change", "side": 1, "target_side": 1,
+		"target_uid": 1100, "target_kind": "creature", "amount": -1, "hp_after": 1,
+		"presentation_id": instant.presentation_id})
+	battle.refresh()
+	for frame in 4:
+		await get_tree().process_frame
+	check(not battle.is_presenting_actions() and battle._ability_tracers._arrows.is_empty()
+		and battle._floating_health.is_empty(), "Instant drains every observation group without timers or effect tails")
+	MiniGameSettings.set_video(&"tcg", &"animation_speed", 1)
+	# A dying target supplies the queued tracer endpoint, then disappears in the same beat that
+	# poison consumes its final HP rather than lingering through the effect tail.
+	var removed: Dictionary = view.players[1].creatures.pop_front()
+	var old_center: Vector2 = battle._unit_controls[1100].get_global_rect().get_center()
+	effect.presentation_id = "death"
+	view._emit_event(effect.duplicate())
+	view._emit_event({"type": "health_change", "side": 1, "target_side": 1,
+		"target_uid": 1100, "target_kind": "creature", "amount": -2, "hp_after": 0,
+		"cause": "poison", "presentation_id": "death"})
+	view._emit_event({"type": "death", "side": 1, "target_uid": 1100, "presentation_id": "death"})
+	battle.refresh()
+	for frame in 4:
+		await get_tree().process_frame
+	check(battle._unit_controls.has(1100) and not battle._unit_controls[1100].visible,
+		"poison death removes the retained creature as its tracer fires and presented HP reaches zero")
+	check(battle._ability_tracers._arrows.size() == 1 and battle._ability_tracers._arrows[0].to_pos.is_equal_approx(
+		battle._ability_tracers.get_global_transform().affine_inverse() * old_center), "lethal tracer retains its target position")
+	await battle.wait_for_presentations()
+	check(not battle._unit_controls.has(1100), "completed action reconciles native removal")
+	view.players[1].creatures.push_front(removed)
+	battle.refresh()
+	await get_tree().process_frame
+	# Skull Shield kills/replaces its attacker inside the same native group. The
+	# replacement must not enter the retained snapshot before that attack is shown.
+	var original_attacker: Dictionary = view.players[0].creatures[0]
+	var skeleton: Dictionary = view.cards.etg_v_1206.duplicate(true)
+	skeleton.merge({"uid": 9000, "slot": int(original_attacker.slot), "can_activate": false, "legal_targets": []}, true)
+	view.players[0].creatures[0] = skeleton
+	var old_fire := int(view.players[0].quanta.get(6, view.players[0].quanta.get("6", 0)))
+	view.players[0].quanta[6] = old_fire + 3
+	var shield_uid := int(view.players[1].shield.uid)
+	view._emit_event({"type": "attack_target", "side": 0, "source_side": 0, "target_side": 1,
+		"source_uid": int(original_attacker.uid), "target_uid": shield_uid, "source_kind": "creature",
+		"target_kind": "shield", "damage": 0, "element": int(original_attacker.element), "presentation_id": "skull"})
+	view._emit_event({"type": "death", "side": 0, "target_uid": int(original_attacker.uid), "presentation_id": "skull"})
+	view._emit_event({"type": "quanta", "side": 0, "uid": int(original_attacker.uid), "element": 6, "amount": 3})
+	battle.refresh()
+	check(battle._unit_controls.has(int(original_attacker.uid)) and not battle._unit_controls.has(9000),
+		"Skull Shield retains the attacking creature instead of exposing its Skeleton replacement early")
+	check(int(battle._display_player(0).quanta.get(6, 0)) == old_fire + 3,
+		"quanta totals update immediately while the field snapshot presents combat")
+	for frame in 4:
+		await get_tree().process_frame
+	check(not battle._ability_tracers._arrows.is_empty(), "Skull Shield attack tracer starts while the original attacker is retained")
+	await battle.wait_for_presentations()
+	check(battle._unit_controls.has(9000) and not battle._unit_controls.has(int(original_attacker.uid)),
+		"Skeleton replacement reconciles after the attack presentation")
+	view.players[0].creatures[0] = original_attacker
+	battle.refresh()
+	await get_tree().process_frame
+	var dodge := effect.duplicate()
+	dodge.damage = 0
+	dodge.outcome = "dodge"
+	AudioMgr._last_played_ms.erase(&"attack_miss")
+	AudioMgr._last_played_ms.erase(&"attack_physical")
+	battle._show_ability_tracer(battle._combat_event_with_positions(dodge))
+	check(AudioMgr._last_played_ms.has(&"attack_miss") and not AudioMgr._last_played_ms.has(&"attack_physical"),
+		"dodge uses a distinct miss sound without a hit sound")
+	check(battle._floating_health[0].text == "MISS", "dodge displays MISS")
+	await battle.wait_for_presentations()
+	var nondamage := effect.duplicate()
+	nondamage.type = "ability_target"
+	nondamage.damage = 0
+	battle._show_ability_tracer(battle._combat_event_with_positions(nondamage))
+	check(battle._ability_tracers._arrows.size() == 1, "non-damaging abilities remain visible outside Instant")
+	await battle.wait_for_presentations()
+	var fan_source: Vector2 = battle._identities[0].get_global_rect().get_center()
+	var fan_group: Array[Dictionary] = [
+		{"type": "health_change", "cause": "ability", "amount": -3, "source_side": 0,
+			"target_uid": 1100, "target_kind": "creature", "source_position": fan_source,
+			"target_position": battle._unit_controls[1100].get_global_rect().get_center(), "element": 6},
+		{"type": "health_change", "cause": "ability", "amount": -3, "source_side": 0,
+			"target_uid": 2, "target_kind": "player", "source_position": fan_source,
+			"target_position": battle._identities[1].get_global_rect().get_center(), "element": 6},
+	]
+	battle._present_combat_beat(fan_group)
+	check(battle._ability_tracers._arrows.size() == 2 and battle._floating_health.size() == 2,
+		"AOE ability damage fans simultaneous tracers and damage text to every target")
+	await battle.wait_for_presentations()
+	var split_native_groups: Array[Dictionary] = []
+	for index in fan_group.size():
+		var split_event := fan_group[index].duplicate(true)
+		split_event.presentation_id = "fanout:%d" % (index + 1)
+		split_event.hp_after = 1
+		split_native_groups.append(split_event)
+		battle._pending_combat_events.append(split_event)
+	battle._drain_combat_events()
+	for frame in 4:
+		await get_tree().process_frame
+	check(battle._ability_tracers._arrows.size() == 2,
+		"one AOE action coalesces native per-victim groups into simultaneous damage tracers")
+	await battle.wait_for_presentations()
 	view._emit_event({"type": "play", "side": 0, "card_id": "etg_v_1603"})
 	view._emit_event({"type": "play", "side": 1, "card_id": "etg_v_1701"})
-	var effect := {"type": "ability_target", "side": 0, "source_side": 0, "target_side": 1,
-		"source_uid": 1000, "target_uid": 1100, "source_kind": "creature", "target_kind": "creature", "damage": 8, "element": 7}
-	view._emit_event(effect.duplicate())
-	var hidden := effect.duplicate()
-	hidden.visible_to = [1]
-	view._emit_event(hidden)
-	var nondamage := effect.duplicate()
-	nondamage.damage = 0
-	view._emit_event(nondamage)
 	battle.refresh()
-	for index in 3:
+	for frame in 4:
 		await get_tree().process_frame
-	check(battle._support._player_card_flash_slot == null and battle._support._flash_cards.get(true) == null, "own plays never allocate a flash over player cards")
-	var flash: Control = battle._support._flash_cards.get(false)
-	check(is_instance_valid(flash) and battle._support._opp_card_flash_slot.position == Vector2(14, 8), "opponent play flashes in top-left deck area")
-	check(is_instance_valid(flash) and flash.get_child_count() == 1 and flash.get_child(0).get_script() == preload("res://mods/iconic_elements/scripts/card_view.gd"), "shared flash lifecycle constructs only mod content")
-	check(battle._ability_tracers._arrows.size() == 2, "visible targeted interactions trace even when they do not deal damage")
-	if battle._ability_tracers._arrows.size() >= 1:
-		var tracer: Dictionary = battle._ability_tracers._arrows[0]
-		check(tracer.damage == 3 and tracer.attack_type == Constants.AttackType.MELEE and tracer.color_override == Adapter.element_text_color(7), "ability tracer uses uniform damage-three melee width and supplied cost-element color")
-		check(tracer.total_lifetime == AttackArrowsOverlay.TOTAL_LIFETIME * 2.0, "slow speed scales shared tracer lifetime")
-		tracer.age = tracer.travel_time
+	var flash: Control = battle._support._opponent_flash_stack.back()
+	check(flash.size == battle._hands[0].get_card_control(0).size, "opponent flash matches hand card size")
+	check(flash.get_child(0).get_script() == preload("res://mods/iconic_elements/scripts/card_view.gd"), "flash uses the same card face")
+	battle._support.flash_card(false, Adapter.make_instance(view.cards.etg_v_1502))
+	check(battle._support._opponent_flash_stack.size() == 2 and battle._support._opponent_flash_stack[1].position.y == Timing.HAND_STEP,
+		"opponent plays retain fixed title spacing")
+	check(battle._support._player_card_flash_slot == null, "own plays do not cover the hand")
+	# Inspection refreshes while the mouse stays on a retained creature.
+	var tile = battle._unit_controls[1100]
+	tile._hovered = true
+	tile.data = tile.data.duplicate(true)
+	tile.data.description = "Current equipped ability."
+	tile.refresh_presentation()
+	check(battle._preview._creature_panel._atk_ability_text.text.contains("Current equipped ability."), "hover refreshes live instance ability text")
+	tile._hovered = false
+	battle._preview.hide_preview()
 	await capture("opponent-flash-and-ability-tracer")
-	var removed_target: Dictionary = view.players[1].creatures.pop_front()
-	var old_target_center: Vector2 = battle._unit_controls[1100].get_global_rect().get_center()
-	view._emit_event(effect.duplicate())
-	battle.refresh()
-	for index in 3:
-		await get_tree().process_frame
-	check(not battle._unit_controls.has(1100) and battle._ability_tracers._arrows.size() == 3, "ability tracer survives removal of its formerly public target")
-	if battle._ability_tracers._arrows.size() == 3:
-		check(battle._ability_tracers._arrows.back().to_pos.is_equal_approx(battle._ability_tracers.get_global_transform().affine_inverse() * old_target_center), "removed target uses its prior public board position")
-	view.players[1].creatures.push_front(removed_target)
-	battle.refresh()
-	for _frame in 2:
-		await get_tree().process_frame
-	var endpoints := [
-		{"type": "ability_target", "source_side": 0, "target_side": 1, "source_uid": 3000, "target_uid": 1100, "source_kind": "spell", "target_kind": "creature", "damage": 0, "element": 7},
-		{"type": "ability_target", "source_side": 0, "target_side": 1, "source_uid": 3000, "target_uid": 2, "source_kind": "spell", "target_kind": "player", "damage": 5, "element": 7},
-		{"type": "attack_target", "source_side": 0, "target_side": 1, "source_uid": 4001, "target_uid": 2, "source_kind": "weapon", "target_kind": "player", "damage": 4, "element": 6},
-		{"type": "attack_target", "source_side": 0, "target_side": 1, "source_uid": 4001, "target_uid": 1100, "source_kind": "weapon", "target_kind": "creature", "damage": 4, "element": 6},
-	]
-	var before_endpoints: int = battle._ability_tracers._arrows.size()
-	for endpoint: Dictionary in endpoints:
-		battle._show_ability_tracer(battle._combat_event_with_positions(endpoint))
-	check(battle._ability_tracers._arrows.size() == before_endpoints + 4, "player-square and weapon interactions trace to both creatures and player squares")
-	battle._show_health_change(battle._combat_event_with_positions({"target_side": 1, "target_uid": 2, "target_kind": "player", "amount": 2}))
-	check(battle._floating_health.size() == 1 and battle._floating_health[0].text == "+2" and battle._floating_health[0].get_theme_color("font_color") == Color("65e58d"), "per-turn healing flashes green +2 over its recipient")
-	MiniGameSettings.set_video(&"tcg", &"animation_speed", 0)
-	battle._ability_tracers.clear_all()
-	battle._show_ability_tracer(effect)
-	battle._support.flash_card(false, Adapter.make_instance(view.cards.etg_v_1701))
-	check(battle._ability_tracers._arrows.is_empty() and battle._support._flash_cards.get(false) == null, "Instant suppresses ability tracers and card flashes")
-	MiniGameSettings.set_video(&"tcg", &"animation_speed", 1)
+	MiniGameSettings.set_video(&"tcg", &"animation_speed", old_speed)
 
 func mount(engine: RefCounted, side: int) -> Control:
 	var battle := Battle.new()
@@ -186,15 +307,30 @@ func run() -> void:
 	var deck_portrait := Adapter.deck_portrait_id(catalog.cards, catalog.starter_deck(7))
 	check(portrait == str(deck_portrait), "opponent portrait comes from shared deck portrait selection")
 	var battle := mount(engine, 0)
+	check(battle._coin_flip_presenting, "opening toss blocks actions until its winner is shown")
+	await get_tree().process_frame
+	var coin_banner: Control = battle.find_child("CoinFlipBanner", true, false)
+	check(coin_banner != null and is_equal_approx(coin_banner.anchor_top, 1.0 / 3.0)
+		and is_equal_approx(coin_banner.anchor_bottom, 2.0 / 3.0),
+		"opening toss uses the translucent horizontal middle-third banner")
+	check(CoinFlipOverlay.SPIN_DURATION == 2.0 and CoinFlipOverlay.RESULT_DURATION == 1.0,
+		"opening toss spends two seconds spinning and one second on its result")
+	var coin_overlay := coin_banner.get_parent() as CoinFlipOverlay if coin_banner != null else null
+	check(coin_overlay != null and coin_overlay.face_textures == [
+		Constants.get_living_type_icon(Constants.LivingType.LIVING),
+		Constants.get_living_type_icon(Constants.LivingType.UNDEAD),
+	] and coin_overlay._face_icon.visible,
+		"Elements coin faces use the Icons TCG Living and Undead icons")
 	var submitted: Array = []
 	battle.action_requested.connect(func(action: Dictionary) -> void:
 		submitted.append(action.duplicate())
 		check(engine.apply_action(0, action), "visible hand/end input resolves through native legality")
 		battle.refresh())
-	await get_tree().process_frame
+	await battle.wait_for_presentations()
 	await get_tree().process_frame
 	check(battle._combat_log is CombatLogController, "shared top bar remains")
-	check(battle._combat_log.left_action == battle._end_button and battle._end_button.get_global_rect().position.x < 12, "END action occupies the top-left of the shared bar")
+	check(battle._combat_log.left_action == battle._end_button and battle._end_button.get_global_rect().position.x < 12, "DONE action occupies the top-left of the shared bar")
+	check(battle._end_button.text == "DONE (spacebar)", "active turn names the Spacebar shortcut on the DONE button")
 	for control: Control in [battle._combat_log._toggle_btn, battle._combat_log._preview_label, battle._combat_log._speed_btn, battle._combat_log._sound_btn, battle._combat_log._exit_btn]:
 		check(not control.get_global_rect().intersects(battle._end_button.get_global_rect()), "left END action leaves log and right-side controls uncovered")
 	var log_group: Rect2 = battle._combat_log._toggle_btn.get_global_rect().merge(battle._combat_log._preview_label.get_global_rect())
@@ -205,18 +341,127 @@ func run() -> void:
 	check(not battle._combat_log._is_expanded, "Tab closes the combat log")
 	await get_tree().create_timer(0.2).timeout
 	var speed_before := MiniGameSettings.video_index(&"tcg", &"animation_speed")
+	check(battle._combat_log._speed_btn._label.text == str(SpeedButton.GLYPHS[speed_before])
+		and not battle._combat_log._speed_btn._label.text.contains("×"), "speed control uses the shared Icons TCG chevron presentation")
 	click_control(battle._combat_log._speed_btn)
 	await get_tree().process_frame
 	check(MiniGameSettings.video_index(&"tcg", &"animation_speed") == posmod(speed_before - 1, 3), "speed button cycles slow, medium and fast presentation pacing")
 	MiniGameSettings.set_video(&"tcg", &"animation_speed", speed_before)
 	check(battle._combat_log._toggle_btn.get_global_rect().position.x > battle._end_button.get_global_rect().end.x, "centered combat log remains clear of END")
 	check(battle._identities[0] is IdentitySquare and battle._identities[1] is IdentitySquare, "both identities reuse shared squares")
+	engine.players[1]["cloaked"] = true
+	battle.refresh()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var cloak_label := battle.find_child("CloakedLabel1", true, false) as Label
+	var creature_fog := battle.find_child("CloakFog1Creatures", true, false) as Control
+	var permanent_fog := battle.find_child("CloakFog1Permanents", true, false) as Control
+	var fog_particles := creature_fog.get_node_or_null("DarknessFogParticles") as CPUParticles2D \
+		if creature_fog != null else null
+	check(cloak_label != null and cloak_label.text == "CLOAKED"
+		and cloak_label.get_theme_font_size("font_size") == 66
+		and cloak_label.get_theme_color("font_color") == Color.WHITE
+		and cloak_label.get_theme_constant("outline_size") >= 10,
+		"Cloak announces itself in oversized glowing white text")
+	check(creature_fog != null and permanent_fog != null and fog_particles != null
+		and fog_particles.emitting and not fog_particles.one_shot
+		and fog_particles.emission_rect_extents.is_equal_approx(creature_fog.size * 0.5)
+		and fog_particles.scale_amount_min >= 5.0
+		and fog_particles.material.blend_mode == CanvasItemMaterial.BLEND_MODE_MIX,
+		"Cloak fills both concealed field zones with persistent giant Darkness-particle fog")
+	check(battle._ability_tracers.z_index < creature_fog.z_index,
+		"damage tracers pass beneath Cloak fog so their concealed origin emerges at its edge")
+	engine.players[1]["cloaked"] = false
+	battle.refresh()
+	await get_tree().process_frame
+	engine.players[1]["deck_name"] = "Water Starter"
+	battle.refresh()
+	battle._identities[1].identity_clicked.emit(false)
+	await get_tree().process_frame
+	var profile_popup: StyledConfirmDialog = null
+	for child: Node in battle.get_children():
+		if child is StyledConfirmDialog:
+			profile_popup = child
+	var popup_texts: Array[String] = []
+	if profile_popup != null:
+		for node: Node in profile_popup.find_children("*", "Label", true, false):
+			var label := node as Label
+			popup_texts.append(label.text)
+	check(profile_popup != null and "Water Starter" in popup_texts,
+		"idle profile-square clicks open the full deck name popup")
+	if profile_popup != null:
+		profile_popup.canceled.emit()
+	await get_tree().process_frame
+	var attacker_side := int(engine.turn)
+	var target_side := 1 - attacker_side
+	var original_creatures: Array = engine.players[attacker_side].creatures.duplicate(true)
+	engine.players[attacker_side]["creatures"] = [
+		{"attack": 7, "frozen": 0, "delayed": 0},
+		{"attack": 11, "frozen": 1, "delayed": 0},
+		{"attack": 5, "frozen": 0, "delayed": 2},
+	]
+	check(battle._raw_incoming_creature_damage(target_side) == 7,
+		"HP forecast sums only creatures able to attack this turn without shield reduction")
+	battle._identities[target_side].set_damage_preview(7)
+	check(battle._identities[target_side]._hp_damage_preview.visible
+		and battle._identities[target_side]._hp_damage_preview.anchor_right > battle._identities[target_side]._hp_damage_preview.anchor_left,
+		"incoming raw damage paints a yellow segment on the identity HP bar")
+	battle._identities[target_side].update_hp(20, 100)
+	check(battle._identities[target_side]._fill_style.bg_color.is_equal_approx(
+		Color(IdentitySquare.HP_GREEN, IdentitySquare.HP_BAR_FILL_ALPHA)),
+		"Iconic Elements identity HP remains green at low health so its yellow forecast stays distinct")
+	engine.players[attacker_side]["creatures"] = [{"attack": 13, "frozen": 0, "delayed": 0}]
+	battle._process(0.0)
+	check(battle._identities[target_side]._preview_damage == 13,
+		"identity damage forecast follows live board stats without waiting for a board redraw")
+	engine.players[attacker_side]["creatures"] = original_creatures
+	battle._process(0.0)
+	battle.refresh()
 	check(battle._identities[0]._profile_source == ProfileMgr.get_picture_source_texture(ProfileMgr.get_profile_picture()), "player identity uses selected profile picture")
 	check(battle._identities[1]._profile_source == Adapter.detail_art(engine.cards[portrait]), "opponent identity uses deck artwork")
 	check(battle._identities[0].position.y > battle._content.get_node("Quanta0").position.y and battle._identities[0].position.x < 200, "player portrait below left quanta")
 	check(battle._identities[1].position.y < battle._content.get_node("Quanta1").position.y and battle._identities[1].position.x > 1300, "opponent portrait above right quanta")
+	check(battle._identities[0].position.x == 12 and battle._identities[1].get_rect().end.x == 1588, "identity squares sit against their screen-edge side of each identity section")
+	for side in 2:
+		var deck: Control = battle._content.get_node("Deck%d" % side)
+		var grave: Button = battle._widgets["graveyard:%d" % side]
+		check(deck.size.y == grave.size.y and (deck.position.x > battle._identities[side].position.x) == (side == 0), "deck and graveyard split the space inward from each identity")
+		check(grave.get_theme_font_size("font_size") == 42, "graveyard skull fills its utility card")
+		for kind: String in ["weapon", "shield"]:
+			var icon: TextureRect = battle._widgets["equipment_icon:%d:%s" % [side, kind]]
+			check(icon.size == Vector2(90, 90), "empty %s slot scales with its expanded square without a text label" % kind)
+	check(battle._widgets["quanta:0:7"].position.y > battle._widgets["quanta:0:1"].position.y, "second quanta column begins half a row below the first")
+	var fire_amount := int(engine.players[0].quanta.get(6, 0))
+	check(battle._widgets["quanta:0:6"].size == Vector2(40, 40)
+		and is_equal_approx(battle._widgets["quanta:0:6"].get_rect().get_center().x,
+			battle._widgets["quanta_meter:0:6"].position.x)
+		and is_equal_approx(battle._widgets["quanta_meter:0:6"].progress, minf(1.0, float(fire_amount) / 75.0)),
+		"quanta orbs stand taller than and bisect the cell edge while border progress uses the 75-quanta cap")
+	var quanta_panel: Control = battle._content.get_node("Quanta0")
+	check(quanta_panel.get_rect().encloses(battle._widgets["quanta:0:1"].get_rect())
+		and battle._widgets["quanta_meter:0:1"].size == Vector2(100, 34),
+		"compact padded quanta cells keep their enlarged orbs inside the panel")
+	var completion_meter = battle._widgets["quanta_meter:0:1"]
+	completion_meter.configure(74, Adapter.element_text_color(1))
+	check(not completion_meter.completion_edge_visible(), "quanta progress leaves its right edge open below the 75-quanta cap")
+	completion_meter.configure(75, Adapter.element_text_color(1))
+	check(completion_meter.completion_edge_visible(), "quanta progress connects its right edge only at the 75-quanta cap")
+	completion_meter.configure(int(engine.players[0].quanta.get(1, 0)), Adapter.element_text_color(1))
+	var mark_frame: Control = battle._content.get_node("Mark0")
+	mark_frame.mouse_entered.emit()
+	await get_tree().process_frame
+	check(battle._preview.is_preview_visible()
+		and battle._preview._creature_panel._card_name_label.text == "Mark of Fire",
+		"hovering the Mark square previews its matching Mark card")
+	mark_frame.mouse_exited.emit()
+	engine.players[0].graveyard = [engine.cards.etg_v_1502]
+	battle.refresh()
+	battle._open_graveyard(0)
+	await get_tree().process_frame
+	check(battle._graveyard_menu.visible and battle._graveyard_menu._card_browser != null and battle._graveyard_menu._card_browser._visible_cards.size() == 1, "graveyard button opens the reused filtered card browser")
+	battle._close_graveyard()
 	check(battle._hands[0].position.x > 1360 and battle._hands[0].position.y > 420 and battle._hands[1].position.x < 200 and battle._hands[1].position.y < 20, "hands occupy opposite corners")
-	check(is_equal_approx(battle._content.get_node("HandSection0").size.x / battle._content.get_node("Quanta0").size.x, 0.75), "hand width is three quarters of the identity and quanta columns")
+	check(is_equal_approx(battle._content.get_node("HandSection0").size.x / battle._content.get_node("Quanta0").size.x, 212.0 / 282.0), "hand width retains the intended narrow edge column")
 	check(battle.get_node_or_null("HandPopup") == null, "no sliding hand overlay obscures the board")
 	for side in 2:
 		check(battle._hands[side].card_count() == 7, "all opening hand cards remain represented")
@@ -228,6 +473,19 @@ func run() -> void:
 	# Hit the exposed title of the first overlapped card through actual GUI input.
 	var first_tile: Button = battle._hands[0].get_card_control(0)
 	var second_tile: Button = battle._hands[0].get_card_control(1)
+	var hand_probe := preload("res://mods/iconic_elements/scripts/vertical_hand.gd").new()
+	hand_probe.size = battle._hands[0].size
+	add_child(hand_probe)
+	var cards: Array = []
+	for index in 8:
+		cards.append({"uid": 7000 + index, "name": "Layer test", "flags": ["airborne"], "delayed": 1})
+	for count in [2, 3, 7, 8]:
+		hand_probe.update_cards(cards.slice(0, count))
+		check(is_equal_approx(hand_probe.get_card_control(1).position.y, 38.0), "hand spacing stays fixed at %d cards" % count)
+		var lower = hand_probe.get_card_control(0)
+		check(lower._status_pips.airborne.z_index == 0 and lower._state_overlays.delayed.z_index > lower._title.z_index,
+			"delay stays above every decoration within its card square")
+	hand_probe.queue_free()
 	check(first_tile._cost.text.is_empty(), "zero-cost hand cards omit the cost")
 	check(first_tile._title.get_theme_color("font_color") == Adapter.PLAYABLE_GOLD, "native playable hand titles are gold")
 	var motion := InputEventMouseMotion.new()
@@ -254,26 +512,32 @@ func run() -> void:
 	await get_tree().process_frame
 	check(battle._preview.is_preview_visible() and not battle._preview._creature_panel._atk_ability_text.text.is_empty(), "hover opens the complete rules preview without consuming a board click")
 	var hover_rect: Rect2 = battle._preview.get_preview_rect()
-	check(hover_rect.position.x <= 9 or hover_rect.end.x >= get_viewport().get_visible_rect().size.x - 9, "hover details pin to a screen edge instead of covering the targeting field")
+	var cursor := get_viewport().get_mouse_position()
+	check(not hover_rect.has_point(cursor) and (hover_rect.position - cursor).length() >= 19.0,
+		"hover details float beside the cursor without covering it")
 	battle._preview.hide_preview()
-	check(battle._unit_controls[source_uid]._ability.position.y >= battle._unit_controls[source_uid].size.y, "ability floats below the square")
+	check(battle._unit_controls[source_uid]._ability.position.y > battle._unit_controls[source_uid].size.y,
+		"field ability caption floats beneath its square")
+	check(battle._unit_controls[source_uid]._ability.get_theme_stylebox("normal") is StyleBoxEmpty,
+		"field ability caption has no translucent backing bar")
 	click_control(battle._end_button)
 	check(battle._hands[0].visible and battle._hands[1].visible and battle._end_button.disabled, "hands persist throughout opponent turn")
 	check(engine.players[1].portrait_card_id == portrait and engine.view_for_side(1).players[1].portrait_card_id == portrait, "portrait metadata survives native actions and public views")
 	await get_tree().process_frame
 	await get_tree().process_frame
-	check(battle._floating_quanta.size() == 1, "pillar still produces one resource flash")
+	check(battle._floating_quanta.size() == 2, "pillar and Mark each produce one resource flash")
 	var opponent_revision: int = engine.revision
-	press_enter()
-	check(engine.revision == opponent_revision, "Enter cannot act during the opponent turn")
+	press_space()
+	check(engine.revision == opponent_revision, "Spacebar cannot act during the opponent turn")
 	engine.end_turn(1, 0)
 	battle.refresh()
+	await battle.wait_for_presentations()
 	var before_keyboard: int = engine.revision
 	var input := LineEdit.new()
 	battle.add_child(input)
 	input.grab_focus()
-	press_enter()
-	check(engine.revision == before_keyboard, "Enter in a focused text field never ends the turn")
+	press_space()
+	check(engine.revision == before_keyboard, "Spacebar in a focused text field never ends the turn")
 	input.release_focus()
 	input.queue_free()
 	var popup := StyledConfirmDialog.new()
@@ -281,8 +545,8 @@ func run() -> void:
 	battle.add_child(popup)
 	popup.popup()
 	await get_tree().process_frame
-	press_enter()
-	check(engine.revision == before_keyboard, "Enter in a modal never leaks through to END TURN")
+	press_space()
+	check(engine.revision == before_keyboard, "Spacebar in a modal never leaks through to DONE")
 	popup.queue_free()
 	await get_tree().process_frame
 	var sibling_popup := StyledConfirmDialog.new()
@@ -290,17 +554,18 @@ func run() -> void:
 	add_child(sibling_popup)
 	sibling_popup.popup()
 	await get_tree().process_frame
-	press_enter()
-	check(engine.revision == before_keyboard, "Enter cannot end the turn behind a parent-owned PVP modal")
+	press_space()
+	check(engine.revision == before_keyboard, "Spacebar cannot end the turn behind a parent-owned PVP modal")
 	sibling_popup.queue_free()
 	await get_tree().process_frame
 	battle._hands[0].get_card_control(0).grab_focus()
-	press_enter(true)
-	check(engine.revision == before_keyboard, "held Enter does not repeat the turn action")
-	press_enter()
-	check(engine.turn == 1 and submitted.back().type == "end_turn", "Enter routes END TURN even when a hand card owns keyboard focus")
+	press_space(true)
+	check(engine.revision == before_keyboard, "held Spacebar does not repeat the turn action")
+	press_space()
+	check(engine.turn == 1 and submitted.back().type == "end_turn", "Spacebar routes DONE even when a hand card owns keyboard focus")
 	engine.end_turn(1, 0)
 	battle.refresh()
+	await battle.wait_for_presentations()
 	check(engine.players[0].hand.size() == 8, "native draw reaches full hand")
 	var revision: int = engine.revision
 	click_control(battle._end_button)
@@ -308,8 +573,8 @@ func run() -> void:
 	check(battle._end_button.get_global_rect().position.x < 12, "DISCARD stays in the top-left after its label changes")
 	click_control(battle._end_button)
 	check(engine.revision == revision and battle._discard_mode, "clicking centered DISCARD keeps the native turn pending until a card is chosen")
-	press_enter()
-	check(engine.revision == revision and battle._discard_mode, "Enter on DISCARD still requires choosing a hand card")
+	press_space()
+	check(engine.revision == revision and battle._discard_mode, "Spacebar on DISCARD still requires choosing a hand card")
 	battle._hands[0].get_card_control(3).pressed.emit()
 	check(engine.turn == 1 and submitted.back().discard_index == 3, "vertical hand selects the correct required discard")
 	battle.queue_free()
@@ -318,6 +583,7 @@ func run() -> void:
 	spectator.cards = engine.cards
 	spectator.receive_view(engine.view_for_side(-1))
 	battle = mount(spectator, -1)
+	await battle.wait_for_presentations()
 	await get_tree().process_frame
 	check(battle._end_button.disabled and battle._hands[0].get_card_control(0).data.hidden and battle._hands[1].get_card_control(0).data.hidden, "spectator corner hands remain opaque and noninteractive")
 	battle.queue_free()
@@ -326,6 +592,7 @@ func run() -> void:
 	mirror.cards = engine.cards
 	mirror.receive_view(engine.view_for_side(1))
 	battle = mount(mirror, 1)
+	await battle.wait_for_presentations()
 	await get_tree().process_frame
 	check(battle._hands[1].position.x > 1360 and battle._hands[0].position.x < 200 and battle._identities[1].position.y > 600, "guest gets the same bottom-seat orientation")
 	battle.queue_free()
@@ -372,11 +639,16 @@ func run() -> void:
 		snapshot.players[side].flooding_safe_slots = 6
 	view.receive_view(snapshot)
 	battle = mount(view, 0)
+	await battle.wait_for_presentations()
 	await get_tree().process_frame
 	await get_tree().process_frame
 	for tile: Control in battle._unit_controls.values():
 		check(is_equal_approx(tile.size.x, tile.size.y), "dense field and permanent cards remain square")
-		check(is_equal_approx(tile.size.x, 105), "field, permanent and equipment squares retain the compact classic scale")
+		if tile.data.has("presentation_group_uids"):
+			check(is_equal_approx(tile.size.x, battle.PERMANENT_EDGE), "permanents use their expanded support scale")
+	for side in 2:
+		check(is_equal_approx(battle._unit_controls[1000 + side * 100].size.x, battle.CARD_EDGE), "creature squares are at least 25 percent larger")
+		check(is_equal_approx(battle._unit_controls[4001 + side * 10].size.x, battle.SUPPORT_HEIGHT - 8.0), "equipment squares use the panel's maximum vertical fit")
 	for side in 2:
 		check(battle._content.get_node_or_null("FloodedSlot%d_5" % side) == null and battle._content.get_node_or_null("FloodedSlot%d_6" % side) != null, "Flooding begins after the settled centre-six boundary")
 		for section: String in ["Creatures", "Permanents", "Equipment", "HandSection", "Quanta", "IdentitySection"]:
@@ -384,9 +656,14 @@ func run() -> void:
 			var style: StyleBoxFlat = panel.get_theme_stylebox("panel")
 			check(style.border_width_left > 0 and is_equal_approx(style.border_color.r, style.border_color.g) and is_equal_approx(style.border_color.g, style.border_color.b) and style.bg_color.a > 0 and style.bg_color.a < 1, "logical section has one translucent gray frame: " + section)
 		var mark: Control = battle._content.get_node("Mark%d" % side)
+		var mark_art: TextureRect = battle._widgets["markpip:%d" % side]
 		var weapon: Control = battle._unit_controls[4001 + side * 10]
 		var shield: Control = battle._unit_controls[4002 + side * 10]
-		check(is_equal_approx(mark.position.y, weapon.position.y) and is_equal_approx(mark.position.y, shield.position.y) and weapon.position.x < shield.position.x and shield.position.x < mark.position.x, "weapon, shield and rightmost mark share one horizontal row")
+		check(is_equal_approx(mark.position.y, weapon.position.y) and is_equal_approx(mark.position.y, shield.position.y) and shield.position.x < weapon.position.x and weapon.position.x < mark.position.x, "shield, weapon and rightmost mark share one horizontal row")
+		check(mark.clip_contents and mark_art.get_parent() == mark and mark_art.size.is_equal_approx(mark.size)
+			and mark_art.texture == Adapter.mark_art(int(battle._display_player(side).mark)),
+			"mark card uses the rectangular faction crop inside its equipment cell")
+		check(not weapon._ability.visible and not shield._ability.visible, "weapon and shield captions remain fully inside their squares")
 		var permanent: Control = battle._unit_controls[2000 + side * 100]
 		var equipment: Control = battle._content.get_node("Equipment%d" % side)
 		check(is_equal_approx(weapon.get_global_rect().get_center().y, equipment.get_global_rect().get_center().y), "weapon, shield and mark squares are vertically centered in their support panel")
@@ -395,7 +672,7 @@ func run() -> void:
 		var direct_cards := true
 		var reserved_corners_free := true
 		var ability_lifts_clear := true
-		var reserved: Array = [18, 26] if side == 0 else [0, 8]
+		var reserved: Array = [9, 17]
 		for index in 23:
 			var tile: Control = battle._unit_controls[1000 + side * 100 + index]
 			rows[tile.position.y] = true
@@ -404,17 +681,35 @@ func run() -> void:
 					direct_cards = false
 			for corner: int in reserved:
 				reserved_corners_free = reserved_corners_free and not tile.get_rect().intersects(battle._creature_grid_cell(side, corner))
-			var ability_rect := Rect2(tile.position + tile._ability.position, tile._ability.size)
 			tile.mouse_entered.emit()
-			ability_lifts_clear = ability_lifts_clear and tile.z_index == 5 and field.get_rect().encloses(ability_rect)
+			ability_lifts_clear = ability_lifts_clear and tile.z_index == 5 and tile._ability.visible
 			tile.mouse_exited.emit()
+			for other_index in index:
+				var other: Control = battle._unit_controls[1000 + side * 100 + other_index]
+				check(not tile.get_rect().intersects(other.get_rect()), "dense creature names, art and stats never overlap another card")
 		check(rows.size() == 3 and direct_cards, "all 23 creatures occupy three rows directly on their field without duplicate square containers")
-		check(reserved_corners_free, "expanded cards leave multiplayer timer and card-flash corners free")
-		check(ability_lifts_clear, "hover lifts complete stats and ability captions above neighboring creature layers")
+		check(reserved_corners_free, "staggered middle-row gaps leave multiplayer timer hosts free")
+		check(ability_lifts_clear, "dense creatures retain visible external ability captions")
 		var first_cell: Rect2 = battle._creature_cell(side, 0)
-		check(first_cell.get_center().distance_to(field.get_rect().get_center()) < 24, "the first creature spawns in the middle of the centre line")
-		for safe_slot in 6:
-			check(is_equal_approx(battle._creature_cell(side, safe_slot).position.y, first_cell.position.y), "settled Flooding-safe creature slots remain on the centre line")
+		var first_outer: Rect2 = battle._creature_cell(side, 7)
+		var last_outer: Rect2 = battle._creature_cell(side, 15)
+		check(is_equal_approx(first_cell.get_center().x, field.get_rect().get_center().x), "the first native creature slot starts at field center")
+		check(is_equal_approx(battle._creature_cell(side, 1).position.x, first_cell.position.x - battle.CREATURE_STEP.x)
+			and is_equal_approx(battle._creature_cell(side, 2).position.x, first_cell.position.x + battle.CREATURE_STEP.x), "early creature slots expand outward from center")
+		check(is_equal_approx(absf(first_outer.position.x - first_cell.position.x), battle.CREATURE_STEP.x * 0.5), "eight-card outer rows retain their half-column stagger")
+		check(absf(first_outer.position.y - first_cell.position.y) == battle.CREATURE_STEP.y and absf(last_outer.position.y - first_cell.position.y) == battle.CREATURE_STEP.y, "outer creature rows flank the center row")
+		for slot in 23:
+			var cell: Rect2 = battle._creature_cell(side, slot)
+			check(field.get_rect().encloses(cell), "native creature slot %d remains inside its field" % slot)
+		for safe_slot in 7:
+			check(is_equal_approx(battle._creature_cell(side, safe_slot).position.y, first_cell.position.y), "Flooding-safe opening creature slots remain together on the center row")
+		for index in 23:
+			var tile: Control = battle._unit_controls[1000 + side * 100 + index]
+			if not Adapter.ability_caption(tile.data).is_empty():
+				check(not tile._ability.text.is_empty() and tile._ability.autowrap_mode == TextServer.AUTOWRAP_OFF,
+					"creature ability cost and name remain together")
+				check(tile._ability.position.y > tile.size.y,
+					"enlarged creature ability captions float beneath their source square")
 	var sections: Array[Control] = []
 	for side in 2:
 		for section: String in ["Creatures", "Permanents", "Equipment", "HandSection", "Quanta", "IdentitySection"]:
@@ -422,7 +717,16 @@ func run() -> void:
 	for index: int in sections.size():
 		for other: Control in sections.slice(index + 1):
 			check(not sections[index].get_rect().intersects(other.get_rect()), "logical section borders never overlap: %s and %s" % [sections[index].name, other.name])
-	check(battle._content.get_node("Creatures0").position.x == 300 and battle._content.get_node("Creatures0").get_rect().end.x == 1360 and battle._content.get_node("Creatures1").position.x == 230 and battle._content.get_node("Creatures1").get_rect().end.x == 1290, "mirrored creature fields occupy only the clear space between side panels")
+	for side in 2:
+		var permanents: Control = battle._content.get_node("Permanents%d" % side)
+		var equipment: Control = battle._content.get_node("Equipment%d" % side)
+		var quanta: Control = battle._content.get_node("Quanta%d" % side)
+		var identity: Control = battle._content.get_node("IdentitySection%d" % side)
+		check(is_equal_approx(equipment.position.x - permanents.get_rect().end.x, battle.PANEL_GAP), "support panels use the standard border gap")
+		var vertical_gap := quanta.position.y - identity.get_rect().end.y if side == 1 else identity.position.y - quanta.get_rect().end.y
+		check(is_equal_approx(vertical_gap, battle.PANEL_GAP), "identity and quanta panels use the standard border gap")
+	check(is_equal_approx(battle._content.get_node("Creatures0").position.y - battle._content.get_node("Creatures1").get_rect().end.y, battle.PANEL_GAP), "opposing creature panels use the standard border gap")
+	check(battle._content.get_node("Creatures0").position.x == battle.PLAYER_FIELD_X and battle._content.get_node("Creatures0").get_rect().end.x == 1372 and battle._content.get_node("Creatures1").position.x == battle.OPPONENT_FIELD_X and battle._content.get_node("Creatures1").get_rect().end.x == 1302, "mirrored creature fields occupy only the clear space between side panels")
 	check(battle._unit_controls[2000] == battle._unit_controls[2012] and battle._unit_controls[2000]._stack_count.text == "×4", "identical permanents share one square and total stack counter")
 	check(battle._unit_controls[2000]._stack_count.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT, "stack counter occupies the right corner")
 	check(Adapter.element_color(11) == Color.BLACK and Adapter.pip_texture(11) != null, "darkness uses black with a gradient pip")
@@ -434,9 +738,13 @@ func run() -> void:
 	motion.position = Vector2(900, 10)
 	get_viewport().push_input(motion, true)
 	var notation := Adapter.formatted_rules({"description": "Pay 2:6 then gain 1:7."})
-	check(notation.count("[img=14x14]") == 3 and notation.contains("/6.svg") and notation.contains("/7.svg") and not notation.contains("Fire") and not notation.contains("2:6"), "full rule costs use one colored circle per quanta")
+	check(notation.count("[img=14x14]") == 3 and notation.contains("/Fire.png") and notation.contains("/Water.png") and not notation.contains("2:6"), "full rule costs use one colored circle per quanta")
+	var parasite := Adapter.formatted_rules({"kind": "creature", "description": "1|1/1\n1 casts, nocturnal, poisonous.\n1:2 Poison target 1."})
+	check(parasite.begins_with("[img=") and parasite.ends_with("Poison target 1.") and not parasite.contains("/1") and not parasite.contains("casts"), "live Parasite rules omit duplicate stats, activation counters and trait metadata")
+	check(Adapter.formatted_rules({"kind": "shield", "description": "0\nDeal 1 damage to each attacking creature."}) == "Deal 1 damage to each attacking creature.", "shield rules retain quantified retaliation without a redundant block header")
+	check(Adapter.cost_bbcode(catalog.cards.etg_v_1029) == "2", "Chroma Hammer shows its price without an orb")
 	var stats := Adapter.stats_bbcode({"kind": "creature", "attack": -2, "hp": 7})
-	check(stats.contains("-2") and stats.contains("7") and stats.contains(" | ") and stats.contains("#ff7777") and stats.contains("#77dd83"), "signed ATK and HP retain separate colors and a white divider")
+	check(stats.contains("-2") and stats.contains("7") and stats.contains("]|[") and not stats.contains(" | ") and stats.contains("#ff7777") and stats.contains("#77dd83"), "signed ATK and HP retain separate colors with no spacing around the divider")
 	await capture("classic-dense")
 	battle._combat_log.toggle_expanded()
 	await capture("classic-log")
@@ -462,6 +770,7 @@ func run() -> void:
 	var target_actions: Array = []
 	battle.action_requested.connect(func(action: Dictionary) -> void: target_actions.append(action))
 	var bounds_clear := true
+	await battle.wait_for_presentations()
 	for uid: int in targets:
 		var tile: Control = battle._unit_controls[uid]
 		if uid >= 2000 and uid < 3000:
@@ -470,43 +779,89 @@ func run() -> void:
 			if uid != other_uid and not (other_uid >= 2000 and other_uid < 3000):
 				bounds_clear = bounds_clear and not stage_rect(battle, battle._unit_controls[other_uid]).has_point(stage_rect(battle, tile).get_center())
 		for side in 2:
-			for corner: int in ([18, 26] if side == 0 else [0, 8]):
+			for corner: int in [9, 17]:
 				bounds_clear = bounds_clear and not battle._creature_grid_cell(side, corner).has_point(stage_rect(battle, tile).get_center())
 	check(bounds_clear, "all creature and equipment click centers remain clear across the layered rows and reserved corners")
-	battle._permanent_scrolls[0].scroll_horizontal = 375
-	await get_tree().process_frame
-	var permanent_offset: int = battle._permanent_scrolls[0].scroll_horizontal
 	verify_retained_controls(battle)
 	battle.refresh()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	check(permanent_offset > 0 and battle._permanent_scrolls[0].scroll_horizontal == permanent_offset, "permanent scroll survives a board refresh")
-	# Presentation events arrive together with the refreshed view. Only the source
-	# currently visible through the restored scroll window may produce a flash.
+	for side in 2:
+		var first: Control = battle._unit_controls[2000 + side * 100]
+		var sixth: Control = battle._unit_controls[2005 + side * 100]
+		var seventh: Control = battle._unit_controls[2006 + side * 100]
+		check(not first.get_rect().intersects(sixth.get_rect()) and first.position.x == seventh.position.x,
+			"permanents scatter across six clear positions before dense backfilling begins")
+		check(battle._permanent_scrolls[side].scroll_horizontal == 0, "all sixteen permanent slots fit without horizontal scrolling")
+	# Both rows retain source-local resource flashes across snapshot refreshes.
 	view._emit_event({"type": "quanta", "side": 0, "uid": 2000, "element": 1, "amount": 3})
 	view._emit_event({"type": "quanta", "side": 0, "uid": 2004, "element": 5, "amount": 4})
-	view._emit_event({"type": "quanta", "side": 0, "uid": 2015, "element": 4, "amount": 5})
+	view._emit_event({"type": "quanta", "side": 0, "uid": 2015, "element": 0, "amount": 5})
+	view._emit_event({"type": "quanta", "side": 0, "uid": 2000, "element": 11, "amount": 1})
 	battle.refresh()
 	battle.refresh()
 	for _frame: int in 3:
 		await get_tree().process_frame
-	check(battle._floating_quanta.size() == 1 and battle._floating_quanta[0].text == "+4", "offscreen permanent events do not flash across neighboring sections after refresh: %s" % str(battle._floating_quanta.map(func(label: Label) -> String: return label.text)))
+	check(battle._floating_quanta.size() == 4, "resource events from both permanent rows remain visible")
+	check(battle._quanta_wipes.size() == 4, "each generating permanent emits a bottom-up colored particle wipe")
+	var all_element_palettes_saturated := true
+	for element in range(1, 13):
+		var element_palette: Gradient = battle._quanta_particle_palette(element)
+		var achromatic := Adapter.element_color(element).s <= 0.001
+		for color: Color in element_palette.colors:
+			all_element_palettes_saturated = all_element_palettes_saturated \
+				and (color.s <= 0.001 if achromatic else color.s >= 0.999)
+	check(all_element_palettes_saturated,
+		"all twelve element particle palettes are fully saturated or intentionally achromatic")
+	if not battle._quanta_wipes.is_empty():
+		var particles: CPUParticles2D = battle._quanta_wipes[0]
+		var wipe_palette: Gradient = battle._quanta_wipes[0].color_initial_ramp
+		var fully_saturated := true
+		for color: Color in wipe_palette.colors:
+			fully_saturated = fully_saturated and color.s >= 0.999
+		check(wipe_palette != null and wipe_palette.colors.size() == 4
+			and wipe_palette.colors[0].get_luminance() < wipe_palette.colors[2].get_luminance()
+			and wipe_palette.colors[3] != Color.WHITE and particles.amount == 99
+			and particles.emission_rect_extents.y > particles.emission_rect_extents.x
+			and particles.gravity == Vector2(0, -25)
+			and particles.initial_velocity_min == 50.0 and particles.initial_velocity_max == 70.0
+			and is_equal_approx(particles.scale_amount_min, 0.95) and particles.texture.get_width() == 36
+			and is_equal_approx(particles.explosiveness, 0.3) and particles.color_ramp.colors[0].a == 0.0
+			and is_equal_approx(particles.color_ramp.offsets[2], 0.51)
+			and particles.material.blend_mode == CanvasItemMaterial.BLEND_MODE_ADD
+			and is_equal_approx(particles.color.r, 0.77) and particles.color.a < 0.8
+			and wipe_palette.colors[3].get_luminance() > wipe_palette.colors[1].get_luminance()
+			and fully_saturated,
+			"generation particles use the promoted tuning and fully saturated element glow")
+		var chroma_palette: Gradient = battle._quanta_wipes[2].color_initial_ramp
+		check(chroma_palette.colors.size() == 7
+			and chroma_palette.colors[1].r > chroma_palette.colors[1].g and chroma_palette.colors[1].r > chroma_palette.colors[1].b
+			and chroma_palette.colors[3].g > chroma_palette.colors[3].r and chroma_palette.colors[3].g > chroma_palette.colors[3].b
+			and chroma_palette.colors[4].b > chroma_palette.colors[4].r and chroma_palette.colors[4].b > chroma_palette.colors[4].g,
+			"Quantum and Chroma generation distribute a visible rainbow instead of white Light-like sparks")
+		check(battle._quanta_wipes[3].material.blend_mode == CanvasItemMaterial.BLEND_MODE_MIX,
+			"Darkness generation uses its mapped Mix blend without additive glow")
 	if not battle._floating_quanta.is_empty():
 		var flash: Label = battle._floating_quanta[0]
 		var clip: Control = flash.get_parent().get_parent()
-		var source: Control = battle._unit_controls[2004]
+		var source: Control = battle._unit_controls[2000]
 		var scroll: ScrollContainer = battle._permanent_scrolls[0]
 		var visible_window := scroll.get_global_rect()
-		visible_window.size.y -= scroll.get_h_scroll_bar().size.y * battle._stage.scale.y
-		check(clip == battle._permanent_effects[0] and clip.clip_contents and clip.get_global_rect().is_equal_approx(visible_window), "permanent animation remains clipped to its actual content viewport above the scrollbar")
+		if scroll.get_h_scroll_bar().visible:
+			visible_window.size.y -= scroll.get_h_scroll_bar().size.y * battle._stage.scale.y
+		var clip_rect := clip.get_global_rect()
+		check(clip == battle._permanent_effects[0] and clip.clip_contents
+			and is_equal_approx(clip_rect.position.x, visible_window.position.x)
+			and is_equal_approx(clip_rect.size.x, visible_window.size.x)
+			and clip_rect.position.y < visible_window.position.y
+			and is_equal_approx(clip_rect.end.y, visible_window.end.y),
+			"permanent particles retain horizontal scrolling bounds but bleed above the panel until faded")
 		check(is_equal_approx(flash.get_global_rect().get_center().x, source.get_global_rect().get_center().x), "flash uses the source position after deferred scroll restoration")
-		var before_x := flash.get_global_rect().position.x
-		battle._permanent_scrolls[0].scroll_horizontal += 125
-		check(is_equal_approx(flash.get_global_rect().position.x, before_x - 125 * battle._stage.scale.x), "an active resource flash follows horizontal scrolling within its clip")
 		battle.refresh()
 		for _frame: int in 3:
 			await get_tree().process_frame
-		check(battle._floating_quanta.size() == 1, "refresh neither loses an active resource flash nor replays its event")
+		check(battle._floating_quanta.size() == 4, "refresh neither loses active resource flashes nor replays their events")
+	await battle.wait_for_presentations()
 	for uid: int in targets:
 		battle._hands[0].get_card_control(0).pressed.emit()
 		await get_tree().process_frame
@@ -515,7 +870,7 @@ func run() -> void:
 			var scroll: ScrollContainer = battle._permanent_scrolls[0 if uid < 2100 else 1]
 			scroll.ensure_control_visible(tile)
 			await get_tree().process_frame
-			check(scroll.get_global_rect().has_point(tile.get_global_rect().get_center()), "horizontal scrolling exposes permanent target %d" % uid)
+			check(scroll.get_global_rect().encloses(tile.get_global_rect()), "both permanent rows expose complete target %d" % uid)
 		var count := target_actions.size()
 		motion = InputEventMouseMotion.new()
 		motion.position = tile.get_global_rect().get_center()
@@ -537,6 +892,7 @@ func run() -> void:
 	battle.queue_free()
 	await get_tree().process_frame
 	battle = mount(view, 1)
+	await battle.wait_for_presentations()
 	await get_tree().process_frame
 	for side in 2:
 		var rows: Dictionary = {}

@@ -1,0 +1,47 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "iconic_elements_spark_ball"
+display_name = "Iconic Elements · Spark · Spell Ball"
+amount = 30
+lifetime = 0.94
+explosiveness = 0.22
+emission_width = 0.48
+emission_height = 0.48
+emission_shape = 1
+origin_y = -0.5
+direction_degrees = 0.0
+spread = 180.0
+gravity = Vector2(0, 0)
+velocity_min = 18.0
+velocity_max = 52.0
+radial_accel_min = 0.0
+radial_accel_max = 0.0
+tangential_accel_min = 0.0
+tangential_accel_max = 0.0
+orbit_velocity_min = 0.0
+orbit_velocity_max = 0.0
+damping_min = 18.0
+damping_max = 48.0
+scale_min = 0.12
+scale_max = 0.34
+brightness = 2.0
+opacity = 0.98
+fade_in = 0.01
+fade_out = 0.68
+blend_mode = 1
+base_color = Color(1, 0.82, 0.08, 1)
+texture_size = 64
+glow_power = 5.0
+texture_shape = 0
+visual_mode = 3
+bolt_length = 0.42
+bolt_width = 2.5
+bolt_segments = 7
+bolt_jitter = 0.03
+bolt_arc = 0.0
+bolt_branches = 7
+bolt_refresh_rate = 12.0

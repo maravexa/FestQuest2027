@@ -1,0 +1,39 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "iconic_elements_life_bloom"
+display_name = "Iconic Elements · Life · Bloom"
+amount = 55
+lifetime = 1.65
+explosiveness = 0.32
+emission_width = 0.74
+emission_height = 0.74
+emission_shape = 3
+emission_inner_ratio = 0.5
+spread = 180.0
+gravity = Vector2(0, -24)
+velocity_min = 12.0
+velocity_max = 36.0
+radial_accel_min = 8.0
+radial_accel_max = 32.0
+tangential_accel_min = -18.0
+tangential_accel_max = 18.0
+angle_min = -180.0
+angle_max = 180.0
+angular_velocity_min = -75.0
+angular_velocity_max = 75.0
+scale_min = 0.34
+scale_max = 0.92
+scale_curve = 3
+brightness = 1.15
+opacity = 0.9
+fade_in = 0.08
+fade_out = 0.82
+base_color = Color(0.09, 0.42, 0.216, 1)
+palette_colors = PackedColorArray(0.04, 0.25, 0.12, 1, 0.09, 0.42, 0.216, 1, 0.706, 0.933, 0.263, 1)
+texture_size = 64
+glow_power = 2.0
+texture_shape = 7

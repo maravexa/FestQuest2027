@@ -83,20 +83,16 @@ func _show_pending() -> void:
 	_creature_panel._atk_ability_text.mouse_filter = Control.MOUSE_FILTER_STOP if _click_preview and not input_passthrough else Control.MOUSE_FILTER_IGNORE
 
 func _position_preview(hovered_card_global_pos: Vector2) -> void:
-	# Deliberate click/touch inspection is a reading task, so it remains centered.
-	# Desktop hover is part of targeting: pin it to the edge opposite the hovered
-	# card so a detail panel never blankets the central creature field.
-	var viewport := get_viewport_rect().size
-	if viewport.x < 10.0 or viewport.y < 10.0:
-		return
-	var panel_size := _preview_panel.size
-	var margin := 8.0
+	# Deliberate click/touch inspection remains centered. Automatic desktop hover
+	# follows the shared TCG cursor-adjacent placement and flips at screen edges.
 	if _click_preview or UITouch.is_touch_device():
+		var viewport := get_viewport_rect().size
+		if viewport.x < 10.0 or viewport.y < 10.0:
+			return
+		var panel_size := _preview_panel.size
 		_preview_panel.position = (viewport - panel_size) * 0.5
 	else:
-		var on_left := hovered_card_global_pos.x >= viewport.x * 0.5
-		var x := margin if on_left else viewport.x - panel_size.x - margin
-		_preview_panel.position = Vector2(maxf(margin, x), clampf((viewport.y - panel_size.y) * 0.5, margin, maxf(margin, viewport.y - panel_size.y - margin)))
+		super._position_preview(hovered_card_global_pos)
 	if _touch_close != null:
 		# The base controller calls this before it marks the preview visible, so
 		# get_preview_rect() deliberately reports an empty rectangle at this point.

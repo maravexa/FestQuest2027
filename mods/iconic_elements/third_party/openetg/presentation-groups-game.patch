@@ -1,0 +1,29 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -1766,6 +1766,8 @@
+ 				if !data.get(ProcData::stasis) && frozen == 0 && self.get(id, Stat::delayed) == 0 {
+ 					let mut trueatk = self.trueatk(id);
+ 					if trueatk != 0 {
++						// Bound one attack, including shield reactions and on-hit effects.
++						self.observe(5, id, id, 1, 0);
+ 						let owner = self.get_owner(id);
+ 						let target = self.get_foe(owner);
+ 						let mut bypass = self.get(id, Flag::momentum);
+@@ -1799,12 +1801,16 @@
+ 							if shield != 0 {
+ 								self.trigger_data(Event::Shield, shield, id, &mut hitdata);
+ 							}
+-							self.observe_attack(id, if shield != 0 { shield } else { target }, hitdata.dmg);
++							let dodged = hitdata.get(ProcData::dodged);
++							let intercepted = shield != 0 && (dodged || truedr > 0 || hitdata.dmg != reducedmg);
++							self.observe(4, if intercepted { shield } else { target }, id,
++								if dodged { 4 } else if intercepted { 5 } else { 1 }, hitdata.dmg);
+ 							self.dmg(target, hitdata.dmg);
+ 							if hitdata.dmg != 0 {
+ 								self.trigger_data(Event::Hit, id, target, &mut hitdata);
+ 							}
+ 						}
++						self.observe(6, id, id, 1, 0);
+ 					}
+ 				}
+ 			}

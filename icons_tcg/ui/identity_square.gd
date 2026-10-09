@@ -45,6 +45,7 @@ const MAX_FONT_SIZE: int = 48
 
 var _hp_bar_bg: Panel = null
 var _hp_bar_fill: Panel = null
+var _hp_damage_preview: Panel = null
 var _hp_label: Label = null
 var _guild_panel: PanelContainer = null
 var _pic_holder: Control = null
@@ -62,6 +63,8 @@ var _resize_timer: Timer = null
 # so a null focus reproduces the old cover-crop exactly while authored framing is honored.
 var _profile_source: Texture2D = null
 var _profile_focus: ArtFocus = null
+var _preview_damage: int = 0
+var _hp_fill_color_override: Variant = null
 
 func _ready() -> void:
 	_build_ui()
@@ -221,6 +224,17 @@ func _build_ui() -> void:
 	_fill_style.set_corner_radius_all(2)
 	_hp_bar_fill.add_theme_stylebox_override("panel", _fill_style)
 	_hp_bar_bg.add_child(_hp_bar_fill)
+
+	# A forecast occupies the portion of current HP that an incoming raw attack
+	# total would remove. It deliberately ignores shields and other reductions.
+	_hp_damage_preview = Panel.new()
+	_hp_damage_preview.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hp_damage_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var preview_style := StyleBoxFlat.new()
+	preview_style.bg_color = Color("f2cc4d")
+	preview_style.set_corner_radius_all(2)
+	_hp_damage_preview.add_theme_stylebox_override("panel", preview_style)
+	_hp_bar_bg.add_child(_hp_damage_preview)
 
 	# HP text overlay with shadow
 	_hp_label = Label.new()
@@ -394,17 +408,45 @@ func update_hp(current_hp: int, max_hp: int) -> void:
 	var pct: float = 0.0
 	if max_hp > 0:
 		pct = clampf(float(current_hp) / float(max_hp), 0.0, 1.0)
-	_hp_bar_fill.anchor_right = pct
+	var remaining_pct := clampf(float(current_hp - _preview_damage) / float(max_hp), 0.0, pct) if max_hp > 0 else 0.0
+	_hp_bar_fill.anchor_right = remaining_pct
+	_hp_damage_preview.anchor_left = remaining_pct
+	_hp_damage_preview.anchor_right = pct
+	_hp_damage_preview.visible = _preview_damage > 0 and pct > remaining_pct
 
-	# Color thresholds. Kept at HP_BAR_FILL_ALPHA so the bar stays an overlay on the art rather than
-	# an opaque band across the top of the picture.
+	# Consumers may request one stable fill color when forecast segments need unambiguous contrast.
+	# Without an override, retain the standard green/yellow/red threshold treatment.
 	var pct100: float = pct * 100.0
-	if pct100 >= 60.0:
+	if _hp_fill_color_override is Color:
+		_fill_style.bg_color = Color(_hp_fill_color_override, HP_BAR_FILL_ALPHA)
+	elif pct100 >= 60.0:
 		_fill_style.bg_color = Color(HP_GREEN, HP_BAR_FILL_ALPHA)
 	elif pct100 >= 30.0:
 		_fill_style.bg_color = Color(HP_YELLOW, HP_BAR_FILL_ALPHA)
 	else:
 		_fill_style.bg_color = Color(HP_RED, HP_BAR_FILL_ALPHA)
+
+## Shows raw incoming creature attack on the current HP pool. The caller owns
+## attack eligibility; this control only paints the yellow segment.
+func set_damage_preview(amount: int) -> void:
+	var normalized := maxi(0, amount)
+	if normalized == _preview_damage:
+		return
+	_preview_damage = normalized
+	update_hp(_current_hp, _max_hp)
+
+func clear_damage_preview() -> void:
+	set_damage_preview(0)
+
+## Pins the normal HP fill to one color while leaving the yellow damage forecast independent.
+## Iconic Elements uses this because a yellow low-health fill would conceal its raw-damage segment.
+func set_hp_fill_color_override(color: Color) -> void:
+	_hp_fill_color_override = color
+	update_hp(_current_hp, _max_hp)
+
+func clear_hp_fill_color_override() -> void:
+	_hp_fill_color_override = null
+	update_hp(_current_hp, _max_hp)
 
 func _on_gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:

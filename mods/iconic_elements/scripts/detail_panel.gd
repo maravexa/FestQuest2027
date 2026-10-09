@@ -3,6 +3,9 @@ extends CardDetailCreaturePanel
 const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
 const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 var _rules_bbcode := ""
+## Browser tiles render this panel at a fraction of its authored size. They crop
+## overflowing prose instead of creating tiny nested scroll regions.
+var compact_mode := false
 
 func update_card(card: TCGCardInstance, is_hand_card: bool = false, board_state: TCGBoardState = null, is_player: bool = true) -> void:
 	super.update_card(card, is_hand_card, board_state, is_player)
@@ -47,12 +50,14 @@ func update_card(card: TCGCardInstance, is_hand_card: bool = false, board_state:
 	ability_style.content_margin_bottom = 3
 	_atk_ability_cell.add_theme_stylebox_override("panel", ability_style)
 	_rules_bbcode = Adapter.formatted_rules(data)
-	var conditions := Adapter.status_lines(data).filter(func(line: String) -> bool: return not line.begins_with("Charges "))
+	var conditions := Adapter.status_lines_bbcode(data).filter(func(line: String) -> bool: return not line.contains("Charges "))
 	if not conditions.is_empty():
-		var status_text := "[color=#b9c4d4]%s[/color]" % Adapter.escaped(" · ".join(conditions))
+		var status_text := "[color=#b9c4d4]%s[/color]" % "\n".join(conditions)
 		_rules_bbcode = status_text if _rules_bbcode.is_empty() else "%s\n%s" % [_rules_bbcode, status_text]
-	_atk_ability_text.scroll_active = true
-	_atk_ability_text.mouse_filter = Control.MOUSE_FILTER_STOP
+	_atk_ability_text.scroll_active = not compact_mode
+	_atk_ability_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_atk_ability_text.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_atk_ability_text.mouse_filter = Control.MOUSE_FILTER_IGNORE if compact_mode else Control.MOUSE_FILTER_STOP
 	_atk_ability_text.scroll_to_line(0)
 	var full_art := Adapter.detail_art(data)
 	if full_art == null:
@@ -93,6 +98,7 @@ func _configure_top_bar(data: Dictionary, color: Color) -> void:
 		cost.name = "Cost"
 		cost.bbcode_enabled = true
 		cost.scroll_active = false
+		cost.autowrap_mode = TextServer.AUTOWRAP_OFF
 		cost.fit_content = true
 		cost.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		cost.custom_minimum_size.x = 96
@@ -104,7 +110,11 @@ func _configure_top_bar(data: Dictionary, color: Color) -> void:
 	name_label.add_theme_color_override("font_color", Color.WHITE)
 	name_label.add_theme_font_size_override("font_size", 28)
 	var cost_label := bar.get_node("Row/Cost") as RichTextLabel
-	cost_label.text = Adapter.cost_bbcode(data).replace("14x14", "24x24")
+	cost_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var has_cost := int(data.get("cost", 0)) > 0
+	cost_label.visible = has_cost
+	cost_label.text = Adapter.cost_bbcode(data).replace("14x14", "34x34") if has_cost else ""
+	cost_label.custom_minimum_size.x = 96 if has_cost else 0
 	cost_label.add_theme_font_size_override("normal_font_size", 24)
 
 func _configure_footer(data: Dictionary, element: int) -> void:
@@ -146,9 +156,10 @@ func _configure_footer(data: Dictionary, element: int) -> void:
 	var summary := footer.get_node("Summary") as RichTextLabel
 	var kind := str(data.get("kind", "creature")).capitalize()
 	if kind == "Creature":
-		summary.text = "[color=#ff7777]%d[/color][color=white] | [/color][color=#77dd83]%d[/color]" % [int(data.get("attack", 0)), int(data.get("hp", 0))]
+		summary.text = "[color=#ff7777]%d[/color][color=white]|[/color][color=#77dd83]%d[/color]" % [int(data.get("attack", 0)), int(data.get("hp", 0))]
 	else:
-		summary.text = kind
+		var stats := Adapter.stats_bbcode(data)
+		summary.text = stats if not stats.is_empty() else kind
 	summary.add_theme_font_size_override("normal_font_size", 22)
 	(footer.get_node("UpgradeStar") as Label).text = "★" if bool(data.get("upgraded", false)) else ""
 
@@ -161,6 +172,18 @@ func _scale_fonts(explicit_height: float = -1.0) -> void:
 	if _atk_ability_text == null:
 		return
 	var factor := clampf((explicit_height if explicit_height > 0 else size.y) / 420.0, 0.8, 1.5)
+	var elements_bar := _stats_area.get_node_or_null("ElementsTopBar") as PanelContainer
+	if elements_bar != null:
+		var header_name := elements_bar.get_node("Row/Name") as Label
+		var header_cost := elements_bar.get_node("Row/Cost") as RichTextLabel
+		var header_point := clampi(roundi(26 * factor), 18, 34)
+		var cost_point := clampi(roundi(22 * factor), 16, 30)
+		header_name.add_theme_font_size_override("font_size", header_point)
+		header_cost.add_theme_font_size_override("normal_font_size", cost_point)
+		# Multi-digit and Chroma costs must remain one line even in a scaled Bazaar tile.
+		header_cost.custom_minimum_size.x = maxf(86.0, cost_point * 3.8) if header_cost.visible else 0.0
+		var row := elements_bar.get_node("Row") as HBoxContainer
+		row.add_theme_constant_override("separation", maxi(3, roundi(8 * factor)))
 	for stat: Label in [_hp_stat, _dmg_stat, _shd_stat, _spd_stat]:
 		stat.add_theme_font_size_override("font_size", roundi(22 * factor))
 	for sub: Label in [_hp_sub, _dmg_sub, _shd_sub, _spd_sub]:
@@ -182,6 +205,8 @@ func _scale_fonts(explicit_height: float = -1.0) -> void:
 
 func scroll_rules(direction: float) -> void:
 	# Floating previews also accept the wheel while the cursor remains on the card.
+	if compact_mode:
+		return
 	var bar := _atk_ability_text.get_v_scroll_bar()
 	bar.value += direction * _atk_ability_text.get_theme_font_size("normal_font_size") * 3
 

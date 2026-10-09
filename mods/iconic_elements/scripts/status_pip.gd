@@ -4,24 +4,41 @@ const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
 var status := "poison"
 var count := 0
 var _count_label: Label
+var _orb: TextureRect
 
 func configure(kind: String, amount: int) -> void:
 	status = kind
 	count = amount
 	visible = count != 0
-	tooltip_text = "Frozen %d" % count if status == "frozen" else "Healing +%d per turn" % -count if count < 0 else "Poison %d" % count
+	tooltip_text = Adapter.state_label(status, count)
 	if _count_label != null:
-		_count_label.text = "+%d" % -count if status == "poison" and count < 0 else str(count)
+		var orb_element := Adapter.state_pip_element(status)
+		_orb.texture = Adapter.pip_texture(orb_element) if orb_element >= 0 else null
+		_orb.visible = orb_element >= 0
+		var glyph := Adapter.state_pip_glyph(status)
+		var amount_text := "+%d" % -count if status == "poison" and count < 0 else str(count)
+		_count_label.text = "" if orb_element >= 0 and absi(count) == 1 else amount_text if status in ["poison", "frozen"] else glyph if absi(count) == 1 else "%s%d" % [glyph, absi(count)]
 		_layout()
 	queue_redraw()
 
 func palette() -> Array[Color]:
 	# Negative poison is Original's Purify regeneration counter, not poison damage.
-	var element := 7 if status == "frozen" or status == "poison" and count < 0 else 2
-	return [Adapter.element_color(element), Adapter.SECOND_COLORS[element]]
+	if status == "poison":
+		var element := 7 if count < 0 else 2
+		return [Adapter.element_color(element), Adapter.SECOND_COLORS[element]]
+	if status == "frozen":
+		return [Adapter.element_color(7), Adapter.SECOND_COLORS[7]]
+	var color := Adapter.state_color(status)
+	return [color, color.lightened(0.28)]
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_orb = TextureRect.new()
+	_orb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_orb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_orb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	add_child(_orb)
+	_orb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_count_label = Label.new()
 	_count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -46,6 +63,8 @@ func _layout() -> void:
 
 func _draw() -> void:
 	if count == 0:
+		return
+	if _orb != null and _orb.visible:
 		return
 	var center := size * 0.5
 	var radius := maxf(1, minf(size.x, size.y) * 0.5 - 2)

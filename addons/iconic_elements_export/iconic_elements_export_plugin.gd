@@ -6,6 +6,8 @@ extends EditorExportPlugin
 
 const BIN_ROOT := "res://mods/iconic_elements/native/bin/"
 const DESCRIPTOR := BIN_ROOT + "iconic_elements.gdextension"
+const BUILD_INFO := BIN_ROOT + "build-info.json"
+const MOD_MANIFEST := "res://mods/iconic_elements/mod.json"
 const EXPORT_TARGET := "mods/iconic_elements/native/bin"
 
 func _get_name() -> String:
@@ -30,6 +32,14 @@ func _export_begin(features: PackedStringArray, _is_debug: bool, _path: String, 
 		library_name = "iconic_elements_native.windows.x86_64.dll"
 		tags = PackedStringArray([platform, arch])
 	else:
+		return
+	var build_info: Variant = JSON.parse_string(FileAccess.get_file_as_string(BUILD_INFO))
+	var mod_manifest: Variant = JSON.parse_string(FileAccess.get_file_as_string(MOD_MANIFEST))
+	if not build_info is Dictionary or str(build_info.get("rules_revision", "")) != Constants.BUILD_VERSION:
+		push_error("Iconic Elements native engine does not match build %s; rebuild it before exporting." % Constants.BUILD_VERSION)
+		return
+	if not mod_manifest is Dictionary or str(mod_manifest.get("version", "")) != Constants.BUILD_VERSION:
+		push_error("Iconic Elements manifest does not match build %s." % Constants.BUILD_VERSION)
 		return
 	var library := BIN_ROOT + library_name
 	for required: String in [DESCRIPTOR, library]:

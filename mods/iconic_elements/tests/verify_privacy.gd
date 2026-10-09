@@ -118,7 +118,8 @@ func run() -> void:
 		check(not view.get("log_refs", {}).has(engine.log_offset + engine.log.size() - 1), "cloak removal log includes no hidden card-art reference for viewer %d" % viewer)
 		var plays := newer(view.events, before_removal, "play")
 		check(plays.is_empty() or plays.all(func(event: Dictionary) -> bool: return bool(event.get("hidden", false)) and not event.has("card_id")), "cloak removal play identity stays private for viewer %d" % viewer)
-		var resources := newer(view.events, before_resources, "quanta")
+		var resources := newer(view.events, before_resources, "quanta").filter(
+			func(event: Dictionary) -> bool: return int(event.get("side", -1)) == 0)
 		check(resources.all(func(event: Dictionary) -> bool: return bool(event.get("hidden", false)) and not event.has("uid") and not event.has("element") and not event.has("amount")), "historical hidden resource effects remain private after Cloak ends for viewer %d" % viewer)
 	check(newer(engine.visible_events(0), before_removal, "play").any(func(event: Dictionary) -> bool: return event.get("card_id", "") == "etg_v_1606"), "owner still receives its cloak removal card flash")
 	var bridge := Bridge.new()
@@ -172,7 +173,9 @@ func verify_native_observations() -> void:
 		var snapshot: Dictionary = engine.view_for_side(-1)
 		check(bridge.valid_snapshot_cards(snapshot, engine.wire_catalog()), "public native targeted ability validates for LAN")
 		var bad := snapshot.duplicate(true)
-		bad.events.back().element = 99
+		for event: Dictionary in bad.events:
+			if event.get("type") == "ability_target":
+				event.element = 99
 		check(not bridge.valid_snapshot_cards(bad, engine.wire_catalog()), "LAN rejects malformed ability color metadata")
 		var observations: Array = engine._backend.request({"cmd": "state"}).state.observations
 		var previous: Array = engine.players.duplicate(true)

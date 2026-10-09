@@ -1,0 +1,32 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+[resource]
+script = ExtResource("1")
+preset_id = "iconic_elements_aether_beam"
+display_name = "Iconic Elements · Aether · Quanta Beam"
+amount = 78
+lifetime = 0.76
+explosiveness = 0.14
+emission_width = 0.04
+emission_height = 0.04
+emission_shape = 2
+direction_degrees = 90.0
+spread = 9.0
+velocity_min = 265.0
+velocity_max = 410.0
+tangential_accel_min = -28.0
+tangential_accel_max = 28.0
+damping_min = 34.0
+damping_max = 68.0
+scale_min = 0.42
+scale_max = 1.15
+brightness = 1.4
+opacity = 0.92
+fade_in = 0.02
+fade_out = 0.78
+blend_mode = 1
+base_color = Color(0, 0.545, 0.624, 1)
+palette_colors = PackedColorArray(0, 0.22, 0.29, 1, 0, 0.545, 0.624, 1, 0.443, 0.961, 1, 1)
+texture_size = 38
+glow_power = 1.8
+texture_shape = 0

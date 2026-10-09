@@ -1,0 +1,43 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "iconic_elements_spark_bolt"
+display_name = "Iconic Elements · Spark · Arcing Bolt"
+amount = 18
+lifetime = 0.62
+explosiveness = 0.72
+emission_width = 0.03
+emission_height = 0.03
+emission_shape = 2
+origin_y = -0.5
+direction_degrees = 90.0
+spread = 22.0
+gravity = Vector2(0, 0)
+velocity_min = 24.0
+velocity_max = 76.0
+tangential_accel_min = 45.0
+tangential_accel_max = 120.0
+damping_min = 28.0
+damping_max = 70.0
+scale_min = 0.1
+scale_max = 0.3
+brightness = 1.7
+opacity = 1.0
+fade_in = 0.01
+fade_out = 0.78
+blend_mode = 1
+base_color = Color(1, 0.82, 0.08, 1)
+texture_size = 19
+glow_power = 2.0
+texture_shape = 0
+visual_mode = 1
+bolt_length = 1.35
+bolt_width = 3.0
+bolt_segments = 19
+bolt_jitter = 0.06
+bolt_arc = 0.0
+bolt_branches = 6
+bolt_refresh_rate = 9.0

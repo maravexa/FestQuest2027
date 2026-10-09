@@ -41,7 +41,7 @@ Build rules may hide unavailable content, but must not discard unrelated saved s
 
 ## Native exports
 
-Linux and Windows release presets reference custom templates under `build/templates/`. [`tools/build_no3d_templates.sh`](../../../tools/build_no3d_templates.sh) builds them; inspect its toolchain/version parameters before running it. Android uses its own preset and SDK/template requirements. Read the actual preset's permissions and output path rather than copying historical instructions.
+Linux and Windows release presets reference custom templates under `build/templates/`. [`tools/build_no3d_templates.sh`](../../../tools/build_no3d_templates.sh) builds them; inspect its toolchain/version parameters before running it. Android uses its own preset and SDK/template requirements. Read the actual preset's permissions and output path rather than copying historical instructions. Local Android rebuilds use `--export-debug` so the development keystore signs the APK; reserve `--export-release` for a release-signing environment with its keystore configured. This applies to the Icons TCG and both Icons Mini Android presets.
 
 The native and Web builders default to `.godot-version` and write template manifests with engine revision and binary/build-script hashes. Rebuild after changing either the pin or the builder. Web additionally requires the engine release's Emscripten version and the matching thread configuration.
 
@@ -62,6 +62,12 @@ python3 mods/iconic_elements/native/build_native.py --target x86_64-pc-windows-g
 rustup target add aarch64-linux-android
 ANDROID_NDK_HOME=/path/to/ndk python3 mods/iconic_elements/native/build_native.py --target aarch64-linux-android
 ```
+
+The native builder reads `Constants.BUILD_VERSION` and compiles it into the
+Elements rules metadata. Every application version bump therefore requires
+rebuilding all three supported native libraries before recutting products that
+bundle the mod. The builder rejects a mismatched mod manifest, and the export
+plugin rejects stale native build metadata.
 
 The output names and paths are owned by the presets; desktop outputs use platform-specific directories because the native mod library lives beside the executable. The runtime version is `Constants.BUILD_VERSION`. Reconcile those fields when releasing. Generated build output stays outside source control and should have `.gdignore` protection against project import.
 

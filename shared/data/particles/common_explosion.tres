@@ -1,0 +1,33 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "common_explosion"
+display_name = "Common · Explosion"
+amount = 76
+lifetime = 0.9
+explosiveness = 1.0
+emission_width = 0.06
+emission_height = 0.06
+emission_shape = 2
+spread = 180.0
+gravity = Vector2(0, 36)
+velocity_min = 75.0
+velocity_max = 235.0
+linear_accel_min = -130.0
+linear_accel_max = -45.0
+scale_min = 0.45
+scale_max = 1.35
+scale_curve = 3
+brightness = 1.5
+opacity = 0.94
+fade_in = 0.01
+fade_out = 0.68
+base_color = Color(1, 0.28, 0.02, 1)
+palette_colors = PackedColorArray(0.75, 0.02, 0, 1, 1, 0.28, 0.02, 1, 1, 0.88, 0.25, 1)
+texture_size = 42
+glow_power = 1.25
+texture_shape = 1
+

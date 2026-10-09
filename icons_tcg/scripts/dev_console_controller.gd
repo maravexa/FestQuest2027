@@ -1,8 +1,10 @@
 ## DevConsoleController — the Dev Console, opened from the ">_" button the Mods submenu adds
-## to the ProfileBar. It uses the same triptych layout as the Campaign screen: two panels paged
+## to the ProfileBar. It uses the same triptych layout as the Campaign screen: three panels paged
 ## left/right with Q/E (cybergirl_tab_left/right), with the Back button pinned to the bottom-right.
 ##
-##   - Left panel — DEV CONSOLE (green): a diegetic terminal, a scrolling output log above a
+##   - Left panel — EDITORS: the context-aware top-level authoring tools shipped by this mini-game
+##     and its active mod context.
+##   - Middle panel — DEV CONSOLE (green): a diegetic terminal, a scrolling output log above a
 ##     command line. Typed cheat commands manipulate the live autoloads (currency, Campaign tier
 ##     unlocks, the card collection) so a fresh profile can exercise gated features without grinding.
 ##   - Right panel — LOG VIEWER (orange): a read-only terminal with no command line. It tails
@@ -32,6 +34,7 @@ class_name DevConsoleController
 extends PanelContainer
 
 signal back_requested
+signal editor_requested(entry: Dictionary)
 
 ## Which mini-game opened this console (set by the ProfileBar before add_child) — forwarded to
 ## DevCheats so the cheat set is filtered to that game. Defaults to Icons & Minions.
@@ -40,11 +43,14 @@ var game_context: int = DevCheats.Game.ICONS_MINIONS
 ## Panel accent colours: the Dev Console reads green, the Log Viewer orange.
 const DEV_GREEN: Color = Color("#5CE65C")
 const LOG_ORANGE: Color = Color("#FF9A3C")
+const EDITOR_BLUE: Color = Color("#63D7FF")
 
-## The two triptych panels, paged with Q/E.
-const PAGE_CONSOLE: int = 0
-const PAGE_LOG: int = 1
-const PAGE_COUNT: int = 2
+## The three triptych panels, paged with Q/E. Keep the console as the initial page so adding the
+## Editors page does not change where the existing >_ button lands.
+const PAGE_EDITORS: int = 0
+const PAGE_CONSOLE: int = 1
+const PAGE_LOG: int = 2
+const PAGE_COUNT: int = 3
 
 ## Horizontal travel of the slide-in when paging between panels (mirrors the Campaign screen).
 const PAGE_SLIDE_OFFSET: float = 80.0
@@ -73,12 +79,12 @@ var _log_read_offset: int = 0
 ## The Timer that drives the live tail.
 var _log_poll_timer: Timer = null
 
-## The clip viewport that holds the two panels and crops the slide-in.
+## The clip viewport that holds the three panels and crops the slide-in.
 var _page_area: Control = null
 ## One page (heading line + panel) per triptych panel; only the active page is visible at a time.
 var _pages: Array[Control] = []
 ## Index into _pages of the panel currently shown.
-var _active_page: int = 0
+var _active_page: int = PAGE_CONSOLE
 ## True while a page slide tween is running, to swallow further Q/E until it settles.
 var _page_sliding: bool = false
 
@@ -88,7 +94,7 @@ func _ready() -> void:
 	_build_ui()
 	_print_welcome()
 
-## Pages the panels left (Q) / right (E) between the console and the log viewer, and closes the
+## Pages the panels left (Q) / right (E) between Editors, console and log viewer, and closes the
 ## console on Escape (ui_cancel) — consumed here, like the Player Profile screen, so it never
 ## bubbles up to pop the whole TCG layer. Handled as unhandled input so the command line keeps
 ## first dibs on typed keys while it has focus.
@@ -128,6 +134,11 @@ func _build_ui() -> void:
 	_page_area.clip_contents = true
 	column.add_child(_page_area)
 
+	var editors_page: Control = _build_editors_page()
+	editors_page.visible = (_active_page == PAGE_EDITORS)
+	_page_area.add_child(editors_page)
+	_pages.append(editors_page)
+
 	var console_page: Control = _build_console_page()
 	console_page.visible = (_active_page == PAGE_CONSOLE)
 	_page_area.add_child(console_page)
@@ -150,6 +161,50 @@ func _build_ui() -> void:
 	# Size the pages to the viewport once it has a real size, and on every resize.
 	_page_area.resized.connect(_layout_pages)
 	_layout_pages.call_deferred()
+
+## Builds the context-aware editor launcher. Resource availability and the effective mod context are
+## resolved when the screen opens, so stripped builds and a disabled Iconic Elements pack cannot
+## leave dead buttons behind.
+func _build_editors_page() -> Control:
+	var page := VBoxContainer.new()
+	page.add_theme_constant_override("separation", 16)
+	page.add_child(_build_heading_line("EDITORS", EDITOR_BLUE, PAGE_EDITORS))
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page.add_child(scroll)
+
+	var center := CenterContainer.new()
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(center)
+
+	var list := VBoxContainer.new()
+	list.custom_minimum_size.x = 520
+	list.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	list.add_theme_constant_override("separation", 14)
+	center.add_child(list)
+
+	var entries: Array[Dictionary] = DevEditorRegistry.entries(game_context)
+	for entry: Dictionary in entries:
+		var button := Button.new()
+		button.name = "EditorEntry_%s" % str(entry.get("id", "editor"))
+		button.text = str(entry.get("label", "EDITOR"))
+		button.tooltip_text = "Open %s (%s)" % [button.text.to_lower(), str(entry.get("source", "FestQuest"))]
+		MenuStyle.style_menu_button(button, 22, 520, 58)
+		MenuStyle.style_dev_tool_button(button)
+		button.pressed.connect(_on_editor_button_pressed.bind(entry))
+		list.add_child(button)
+	if entries.is_empty():
+		var empty := EditorWidgets.mini_label("No editors are available in this build and context.")
+		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		list.add_child(empty)
+	return page
+
+func _on_editor_button_pressed(entry: Dictionary) -> void:
+	editor_requested.emit(entry)
 
 ## Builds the Dev Console panel: a green title, the scrolling output terminal, and the
 ## green command line beneath it.

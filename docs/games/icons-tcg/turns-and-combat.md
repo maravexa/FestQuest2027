@@ -64,7 +64,7 @@ Executive Rachel reveals the opposing deck's top card on successful play, regard
 
 ## Match endings and exhausted decks
 
-Matches have no turn limit and never end in a draw. Play continues until one player's HP reaches zero; that player loses. The first lethal player-HP change decides the result in effect-resolution order. Later effects cannot replace that result, and match-end signals emit once. `_check_hp_death()` reports victory or defeat from seat one's perspective.
+Matches have no turn limit and never end in a draw. Play continues until one player's HP reaches zero; that player loses. The first lethal player-HP change decides the result in effect-resolution order. Later effects cannot replace that result, and match-end signals emit once. An already-committed face-attack volley still resolves every selected swing, retaining negative final HP so its full overkill is visible. `_check_hp_death()` reports victory or defeat from seat one's perspective after that volley.
 
 Emptying a deck is not an immediate loss. An unsuccessful draw attempt costs **5 player HP directly**, leaving shield unchanged. The penalty occurs once per failed draw call, including a multi-card request the deck can satisfy only partly. Drawing the last available card successfully causes no penalty by itself. Automatic DRAW checks an exhausted deck on every turn after the opening game turn, even with a full hand or a refill rule that would otherwise request zero cards. Hand limits still prevent taking cards from a nonempty deck into a full hand. Opening deals suppress fatigue.
 

@@ -14,8 +14,11 @@ Enable **Icons & Minions → MODS → Iconic Elements**. While enabled, **CAMPAI
 opens the mod challenge menu, **QUICKPLAY** opens the same two-seat deck selection
 scene with only the **EtG** catalogue, and **MULTIPLAYER** opens the shared LAN
 browser/lobby with the mod selected. Mods and Exit retain their usual behavior.
-Disabling the pack restores the core TCG routes. **PLAY ICONIC ELEMENTS** remains
-available from Mods. Campaign uses saved player decks and exposes **QUESTS**, **ORACLE**, **VIEW SELECTED DECK** and **CARD LIBRARY**. Quickplay also offers original starters and named AI decks for practice.
+Disabling the pack restores the core TCG routes. The Mods screen uses the
+**Iconic Elements** ON/OFF row as its only entry; there is no second launch button.
+While active, the main title reads **ICONIC ELEMENTS** in the twelve-element
+gradient. Campaign uses saved player decks and exposes **QUESTS**, **ORACLE**,
+**VIEW SELECTED DECK** and **CARD LIBRARY**. Quickplay also offers original starters and named AI decks for practice.
 
 For development, `godot --path . res://mods/iconic_elements/scenes/main_menu.tscn` opens the menu directly. This uses normal user data; use the isolated runners below for automated checks.
 
@@ -29,9 +32,17 @@ One named deck, **Akebono**, references unavailable card code `3042` twice. It r
 
 Default printed costs, cost elements, activation costs, stats, upgrades, flags and skill triggers come from the source. Printed costs span **0–15 quanta**. Original cards can have multiple triggers and abilities; the dormant Icons single-ability conversion does not constrain them. Quanta cap at 75 per element, hand size at eight, creature slots at 23 and permanent slots at 16. Original openings contain seven cards with automatic redraw behavior and no Open-rules second-seat resource bonus. Pillar stacking, pendulums, Chroma, poison, combat modifiers, hand targets and triggered effects execute in the native engine, as do AI decisions and Level 4 deck generation.
 
-Play resources, then end your turn to generate quanta and resolve automatic attacks. Click a hand card to play it; targeted cards highlight native legal targets. Click a field card to use an available activation at its own printed cost. Untargeted spells and summoning resolve immediately. A full hand requires selecting a discard before ending the turn. Enter uses the same END TURN/DISCARD action and respects text entry and modal dialogs. Clicking a visible card also opens its detailed preview. Poison and freeze appear as large counted status pips. Purify counters appear as blue `+N` healing and restore that much HP on each native tick. Blocked actions explain the native reason, including missing quanta, exhausted activations, frozen/delayed duration and silence. Normal resignation on the inactive player's turn remains pending until that player's next turn, following Original rules.
+Play resources, then press **DONE (spacebar)** to generate quanta and resolve automatic attacks. A three-second translucent coin banner announces the randomized opening side: two seconds spinning and one second showing the result. Click a hand card to play it; targeted cards highlight native legal targets. Click a field card to use an available activation at its own printed cost. Untargeted spells and summoning resolve immediately. Newly equipped weapons and shields are immediately ready, and neither slot accepts freeze or delay. A full hand requires selecting a discard before ending the turn. Spacebar uses the same DONE/DISCARD action and respects text entry and modal dialogs. The next player cannot act until the attack presentation queue finishes, and terminal volleys show every hit plus negative final HP before results open. The defending identity HP bar previews in yellow the raw sum of creatures able to attack that turn, intentionally before shield or other reductions. Hovering a Mark square previews its matching Mark card. Freeze uses a large blue triangle and delay an orange triangle above all other square content, without a duplicate badge, and Burrow a large brown circle marked `O`; counted effects and runtime traits occupy the bottom bar left of `ATK|HP`. Element-associated traits use the same supplied CC0 Mark symbols as quanta costs, pools and detail descriptions, including Time for Immaterial, Air for Airborne and Darkness for Nocturnal. Purify counters appear as blue `+N` healing and restore that much HP on each native tick. Blocked actions explain the native reason, including missing quanta, exhausted activations, frozen/delayed duration and silence. Normal resignation on the inactive player's turn remains pending until that player's next turn, following Original rules.
 
-The ten reviewed source patches expose desktop deck generation, instrument quanta and causal damage/death presentation, repair the empty-slot opening-redraw crash, support match-local card edits, and correct Patience, mutation readiness and Halfblood drawing. Patience gives non-Water +1/+0, Water +2/+2, or flooded Water +4/+4; surviving newly mutated creatures can activate immediately subject to their other restrictions. Flooded native slots have blue outlines and vulnerable creatures show FLOOD DANGER. The current six/eight safe-slot threshold remains unchanged because the historical five/seven wording is unresolved. [Complete patch provenance](third_party/openetg/README.md) separates these corrections from unchanged upstream rules.
+Automatic attack tracers terminate on the resolved interceptor or HP recipient. Dodge shields intercept only successful dodges, which display MISS and play a distinct sound. Each attack starts its tracer, health text and impact sound together; tracer tails are one third shorter than the shared effect duration. AI, local actions, LAN turn clocks and results wait for the combat effects to finish. The shared Instant/Fast/Slow setting uses the same delays, effect scales and chevron control as Icons & Minions; Instant removes both delays and effect tails. Full blocks show a red `0`; Fire Shield adds a green `-1` retaliation stat; damage, healing, shield retaliation and resource generation use colored floating values, and creature/player health advances with each queued hit. Quanta gains flash both at their source and beside the matching quanta-table counter.
+Each presented player or creature damage event plays the normal hit sound. Spell
+plays and field ability uses play the magic hit sound.
+
+The retained match board places each identity against its outer screen edge, with numeric deck and clickable graveyard cells immediately inward. The graveyard browser records visible Original spells, discards and creature deaths for inspection only; native rules remain unchanged. Opposing plays stack down from the top-left while prior names remain visible. Compact quanta cells retain the Original half-row stagger with padded, contained orbs and paired top/bottom progress edges. Marks use the rectangular Mark-card faction crop beside contained weapon and shield tiles. Permanents scatter across the support band before backfilling into overlap as the field approaches half capacity.
+
+The centered, card-shaped deck control shows only its count and the graveyard control shows only a skull; graveyard counts remain in its tooltip and browser title. Permanent cards use larger, slightly overlapping squares. Zero-cost detail cards omit the top-right quanta field, and Bazaar thumbnails scale from a full 5:7 logical card so substantially more of each name remains readable.
+
+The reviewed source patches expose desktop deck generation, instrument quanta and causal damage/death presentation, repair the empty-slot opening-redraw crash, support match-local card edits, and correct Patience, mutation readiness and Halfblood drawing. Patience gives non-Water +1/+0, Water +2/+2, or flooded Water +4/+4; surviving newly mutated creatures can activate immediately subject to their other restrictions. Flooded native slots have blue outlines and vulnerable creatures show FLOOD DANGER. The current six/eight safe-slot threshold remains unchanged because the historical five/seven wording is unresolved. [Complete patch provenance](third_party/openetg/README.md) separates these corrections from unchanged upstream rules.
 
 ## Artwork and shared presentation
 
@@ -41,9 +52,16 @@ that opponent's quanta symbol when none of its cards has bundled artwork. Their
 portrait borders show the deck elements: one color for mono-element decks, a
 diagonal two- or three-tone gradient, and a rainbow for decks using four or more.
 
-The mod retains the shared profile bar, CombatLogController top bar/dropdown, IdentitySquare, and multiplayer timer/card-flash lifecycle. Its classic board places the player identity below left quanta and the opponent identity above right quanta. The player uses their ProfileMgr picture and crop; the opponent uses the shared deck portrait selection. Hands remain vertically stacked in opposite corners (player bottom right, opponent top left). The dynamic END/DISCARD button is centered in the unified top bar, with the log on the left. Permanents form the left part of a single support row below the player field, while weapon, shield and mark share the right part of that row, with the mark at the right edge. The opponent mirrors this support row above its field. Logical board sections have translucent gray borders. The creature panels span the space between the side panels and keep three rows of nine positions, retaining the native 23-creature limit and reserved timer/flash corners. Field squares are about two thirds of a player portrait; modest creature overlap preserves room for both support bands without overlapping their section borders. Dense permanent groups scroll horizontally while keeping their square size. The background is black with translucent gray panels; no empty cell backplates sit behind the cards.
+The mod retains the shared profile bar, CombatLogController top bar/dropdown, IdentitySquare, and multiplayer timer/card-flash lifecycle. Its classic board places the player identity below left quanta and the opponent identity above right quanta. The player uses their ProfileMgr picture and crop; the opponent uses the shared deck portrait selection. Hands use fixed card spacing in opposite corners (player bottom right, opponent top left). Creatures follow native slot order in staggered 8/7/8 rows, beginning at the middle of the seven-card center row and expanding outward before filling the two half-column-offset outer rows. Permanent groups use compact 9/7 rows beside weapon, shield and mark; all sixteen groups fit without scrolling. Opposing fields mirror vertically. These are scaled adaptations of the pinned Original layout, retaining square cards and shared controls. [ADR 0052](../../docs/architecture/decisions/0052-elements-original-layout-and-health-events.md) supersedes the single-row permanent band. Logical sections have translucent gray borders over black, without empty cell backplates.
 
-Cards are square with top name bars, colored ATK/HP at bottom right and abilities underneath. Quanta pools and all presented costs use the supplied CC0 Mark symbols. Hidden opponent cards have blank faces. Compact rule tooltips replace the large floating match preview; the card library still provides complete inspection. [ADR 0033](../../docs/architecture/decisions/0033-shared-card-tooling-and-element-symbols.md) owns the shared shell; [ADR 0051](../../docs/architecture/decisions/0051-iconic-elements-cc0-mark-symbols.md) owns the mod's symbols; [ADR 0034](../../docs/architecture/decisions/0034-iconic-elements-onboarding-and-readable-previews.md) owns onboarding, readable previews and current support/top-bar placement. Pillars and pendulums show actual positive resource gains over their source instance in the generated element's color; stacked production can show more than `+1`.
+Cards are square with top name bars, colored ATK/HP at bottom right and abilities underneath. Quanta pools and all presented costs use the supplied CC0 Mark symbols. Each pool cell lights its border clockwise from the top-left according to its share of the 75-quanta cap, with a large orb overlapping the left edge. Hidden opponent cards have blank faces. Compact rule tooltips replace the large floating match preview; the card library still provides complete inspection. [ADR 0033](../../docs/architecture/decisions/0033-shared-card-tooling-and-element-symbols.md) owns the shared shell; [ADR 0053](../../docs/architecture/decisions/0053-elements-action-presentation.md) owns action presentation and symbols; [ADR 0034](../../docs/architecture/decisions/0034-iconic-elements-onboarding-and-readable-previews.md) owns onboarding, readable previews and current support/top-bar placement. Marks, creatures, pillars and pendulums show actual positive resource gains over their source instance in the generated element's color and emit a matching particle wipe from the square's bottom edge; stacked production can show more than `+1`.
+
+Creature abilities and activation costs remain visible inside each square above its stats. Adjacent board panels use one consistent gap. Creature cards are larger than permanents, while weapon, shield and Mark squares fill their support panel vertically. Permanent cards overlap on both axes while preserving a targetable center for every slot. Live spells retain their complete
+effect text, and rules prose aligns left at the top of its section. Player HP
+follows native post-effect values through one healing/damage queue; Purify's tick
+precedes incoming attacks. Neurotoxin has a player pip and adds poison for each
+card played, without doing immediate damage on that play. The first lethal
+native result remains final even if a later committed effect heals that player.
 
 ## Deck, Shop and developer tools
 
@@ -55,17 +73,21 @@ EtG card tiles, ownership and filters through browser callbacks, while reusing
 the shared deck picker and popup components. Types are Creatures, Weapons, Shields, Spells and Permanents
 (including pillars); elements replace faction filters in a three-column, four-row
 grid with 60px controls and larger symbols. Chroma has a separate control. Stat filters cover printed
-quanta cost, attack, health, shield block and activation cost.
+quanta cost, attack, health, shield block and activation cost. An **UPGRADED** toggle is available
+in both Shop and Deck views.
 
 Player decks require **30–60 owned cards**, with at most six copies of each base/upgraded family; pillars and pendulums are exempt. Generated-only tokens cannot be acquired or included in player decks. Legacy invalid decks and possessions remain readable and editable, but those decks must be repaired before Campaign or LAN admission. The deck header has an element pip and
 portrait: their shared popup lets you choose one of twelve marks or any card in
 the deck. Identity choices save independently of pending composition changes.
-**New Deck** and **Save Deck** live on the Controls page; the deck header opens
-the shared saved-deck picker. Double-click inventory/deck cards to add/remove copies.
+**New Deck**, **Rename Deck**, **Choose Saved Deck** and **Save Deck** live on the Controls page;
+new and renamed decks use the shared touch-friendly text prompt. The deck header also opens the
+shared saved-deck picker. Selecting a saved deck loads it for editing. Double-click inventory/deck
+cards to add/remove copies.
 Shop presents the shared Buy/Sell detail area and preserves pending deck edits
 when switching back to Deck. The active player deck supplies Campaign/PVP defaults.
-The Shop catalogue is grouped by element by default, with cards alphabetical within
-each element; Deck inventory remains alphabetical.
+The Shop catalogue is grouped to one tile per card identity by default and ordered by element, with
+cards alphabetical within each element. Deck inventory and the current deck are always ungrouped,
+so every owned or included copy occupies its own tile; Deck inventory remains alphabetical.
 Quickplay additionally exposes original AI decks for practice without player copy limits or rewards. **Import Deck Code** accepts wiki/Flash space-separated card codes or compact Original codes; **Copy Deck Code** exports wiki codes. Wiki codes leave the selected mark unchanged, and imports reject unknown, unowned or illegal cards without replacing pending edits.
 
 Ownership, player decks, identity choices and active selection live together in
@@ -78,27 +100,49 @@ state records the completed choice; valid version-1 saves migrate without losing
 progress. Pending menus share the same picker. Profile switches refresh local
 menus and close PVP through normal session cleanup so a network loadout cannot
 carry over from another profile.
-Shop uses **Electrum**, currency ID `iconic_elements:electrum`, independently of shared Doubloons. Its symbol is the standard coin with a lowercase **e**. New and migrated profiles receive no implicit shared-currency conversion. Base shop cards use `6 × rarity² + quanta cost`; sale value is `4 × rarity² + quanta cost`. Wiki resource prices override upstream free-pillars: pillars cost/sell for 6/4, pendulums 24/16; upgraded resources sell for 1,156. Rares, nymphs, Marks, Relic, generated tokens and upgraded cards are unavailable for purchase. Saved-deck copies are protected from sale. After the quest chain, **UPGRADE** converts one owned base copy for 1,500 Electrum, replacing a reserved copy in each saved deck only when needed to preserve ownership legality.
+Shop uses **Electrum**, currency ID `iconic_elements:electrum`, independently of shared Doubloons. Its symbol is the standard coin with a lowercase **e**. New and migrated profiles receive no implicit shared-currency conversion. Base shop cards use `6 × rarity² + quanta cost`; sale value is `4 × rarity² + quanta cost`. Wiki resource prices override upstream free-pillars: pillars cost/sell for 6/4, pendulums 24/16; upgraded resources sell for 1,156. Rares, nymphs, Marks, Relic, generated tokens and upgraded cards are unavailable for purchase and omitted from SHOP offers, while owned copies remain visible in collection/deck views. Saved-deck copies are protected from sale. After the quest chain, **UPGRADE** converts one owned base copy for 1,500 Electrum, replacing a reserved copy in each saved deck only when needed to preserve ownership legality.
 Malformed state is preserved and rejected; writes reload the current profile
 state so rewards, console grants and Shop preserve one another's changes.
 
 With **DEV TOOLS** enabled, the usual profile-bar console and match-log command
 box use the Iconic Elements context. `/help` lists `/cardcollector`, `/deckmaxxing`,
-`/opensesame` and `/ilovemoney`. Card/deck grants target collectible EtG cards only; money commands grant Electrum. `/deckmaxxing` saves only original lists satisfying player deck rules.
+`/opensesame`, `/ilovemoney` and the in-match `/sandbox` command. Sandbox enables
+Ctrl+Click editors for both quanta tables and hands, shield/weapon/Mark slots,
+permanents and creatures, live card stats/abilities, and player health/rules.
+Edits are applied to the authoritative native match and sandbox-touched matches
+grant no rewards or progression. Card/deck grants target collectible EtG cards only; money commands grant Electrum. `/deckmaxxing` saves only original lists satisfying player deck rules.
 Commands cannot bypass either toggle. [ADR 0032](../../docs/architecture/decisions/0032-iconic-elements-season-flow.md)
 owns the routing boundaries; [ADR 0046](../../docs/architecture/decisions/0046-elements-fidelity-and-mod-currencies.md) supersedes its shared-currency and unrestricted-shop policy.
 
 Detail previews show the full source illustration with its original aspect ratio,
 without the field-card focal crop. Rules, card titles and metadata use doubled
-font baselines. Long rules remain large and scroll instead of shrinking to fit.
+font baselines. Full detail and floating previews retain scrolling for long rules.
+Tiny Bazaar cards crop overflowing rules without nested scrolling, and their quanta
+cost remains on one line.
 
 ## Card customization
 
-Select a card in **CARD LIBRARY** and press the gear in its details panel. The shared editor shell
-provides attack, health or shield block, quanta cost/element, card element, and activation cost/element
-where applicable. Illustration selection is intentionally unavailable: Iconic Elements uses only its
-bundled card-art pack. Resource cards retain their bundled illustration; cards without one keep their
-flat element color, which updates when their element changes.
+Select a card in **CARD LIBRARY** and press the gear in its details panel. A dedicated menu using the
+same three-column Shop shell puts its tuning controls in the wide center panel and the card preview
+on the right. It provides attack, health or shield block, quanta cost/element, card element, and
+activation cost/element where applicable. The Ability Presentation section independently selects a
+shared particle tracer, target-impact preset and registered sound effect. Particle choices are live
+square profiles that open an animated picker grid. An unset tracer uses the card faction's matching
+quanta beam, an unset impact uses the card element's signature preset, and each row has an explicit
+**None** option. Electrical
+cards can therefore pair a bolt/beam tracer with sparks on impact without coupling either choice to
+damage rules. **EDIT CARD CROP** reuses the shared draggable focal-point and zoom editor for the
+bundled illustration; the saved crop fills square board art, reward reels and reward tiles. Illustration
+replacement remains unavailable. Resource cards retain their bundled illustration; cards without one
+keep their flat element color, which updates when their element changes.
+
+The card menu's **FACTION EDITOR** opens a second Shop-shell menu with a square element preview.
+Each of the twelve elements has primary, alternate, highlight and lowlight colors; diagonal,
+reverse-diagonal, horizontal, vertical, radial, square and diamond gradients; SVG/PNG sigil upload;
+primary/alternate/highlight/lowlight/white/black quick sigil colors plus a custom override; and
+independent circle-orb and rectangular Mark scale. A global switch and each element's own switch
+allow unfinished themes to fall back to the bundled quanta and Mark artwork. These settings are
+profile-local in `iconic_elements_factions.json`.
 
 **SAVE TO MOD** writes validated overrides to the active profile's `iconic_elements_cards.json`.
 **RESET CARD** restores that card's source stats and automatic artwork. Original resources
@@ -111,21 +155,23 @@ A malformed save is preserved and must not be replaced by a subsequent editor sa
 Each card save reloads and validates the current file before merging that card,
 so separate open editors preserve one another's edits to other cards. A profile
 switch invalidates editors opened for the previous profile.
-[ADR 0031](../../docs/architecture/decisions/0031-iconic-elements-card-customization.md) and
+[ADR 0031](../../docs/architecture/decisions/0031-iconic-elements-card-customization.md),
+[ADR 0068](../../docs/architecture/decisions/0068-authored-ability-presentation.md), and
 [ADR 0036](../../docs/architecture/decisions/0036-iconic-elements-local-art.md) own this boundary.
 
 Hand titles turn gold when native rules permit play; printed zero cost is blank in the hand.
-Available field activations have a gold border. The [element palette](../../docs/architecture/decisions/0035-match-readability-and-illustrated-logs.md) distinguishes white Light, purple Death, pink Entropy, orange Gravity and cyan Aether. Elements 1–12 use the supplied full-colour CC0 Mark images for both Mark art and quanta symbols. Chroma retains the pinned rainbow openEtG orb because Original has no Chroma Mark. The [asset record](assets/marks/README.md) captures source and runtime hashes plus the alpha-conversion procedure; the shared CC0 silhouettes remain available to core Icons TCG and as generic fallbacks. [ADR 0051](../../docs/architecture/decisions/0051-iconic-elements-cc0-mark-symbols.md) owns this split.
-Run `python3 mods/iconic_elements/assets/build_quanta.py --check` to verify the
-imported bytes. Text uses contrasting colors so dark elements remain legible. Matching permanents share
+The combat-bar speed control uses the same Instant/Fast/Slow chevrons and timing as Icons & Minions. Instant removes both inter-action delay and effect tails. Live quanta totals and legal-action glows update immediately even when a resolved field pose is still being presented.
+Available field activations have a gold border. The [element palette](../../docs/architecture/decisions/0035-match-readability-and-illustrated-logs.md) distinguishes white Light, purple Death, pink Entropy, orange Gravity and cyan Aether. Elements 1–12 use the supplied full-colour CC0 Mark images for both Mark art and quanta symbols. Chroma costs use text without an orb. The [asset record](assets/marks/README.md) captures source and runtime hashes plus the alpha-conversion procedure; the shared CC0 silhouettes remain available to core Icons TCG and as generic fallbacks.
+Run `python3 mods/iconic_elements/assets/build_quanta.py --runtime-only` to verify the
+bundled PNG bytes. Text uses contrasting colors so dark elements remain legible. Matching permanents share
 one square with a right-corner count. Native stacks retain their charges; grouped separate objects
 retain individual UIDs and a shared popup for choosing targets/activations. Resource flashes resolve
 to the correct shared square. Grouping does not change production, slots or other game rules.
 
-Left-click inspection preserves the card's play, activation or targeting action;
-right-click only inspects. Match previews survive board refreshes, pass gameplay
-clicks through, and close on Escape or an outside click. Hover details pin to the
-screen edge opposite the hovered card so the centre targeting field stays clear.
+Hover inspection uses the current creature's native ability text; left-click
+plays, activates or selects a target. Match previews survive board refreshes, pass gameplay
+clicks through, and close on Escape or an outside click. Hover details use the
+shared cursor-adjacent placement and flip at viewport edges to keep the pointer clear.
 Targeted casts and attacks trace between their visible entities; hand spells use
 their player's identity square as the source. Poison and frozen status circles
 contain their exact counts; negative poison is shown as blue `+N` per-turn healing,
@@ -152,11 +198,23 @@ Halfblood generation retains roughly 30% upgraded cards and permits mono-element
 
 The seven quests require a level-0 victory, saving a deck with a starter card removed, buying and selling a card, level-1 and level-2 victories, then scores of 150 and 500. The first six award 10, 20, 30, 35, 40 and 150 Electrum. The final quest offers one of twelve elemental rare weapons and unlocks upgrades and False Gods. Claims are explicit and saved once; legacy matches are not reconstructed. Exact historical score arithmetic remains unverified: this mod adds the health/mastery victory reward to score, and subtracts the entry cost (at least one point) on defeat. Entry refunds, quests and reel bonuses do not add score.
 
+Entering the campaign starts the extended piano intro and discovers it together with the short
+piano and guitar intros. A False God fight replaces it with the False God theme and discovers that
+track only when the fight begins. Music discoveries persist per profile and use the shared unlock
+notification with a music-note icon. The Radio page in menu and match audio popups visualizes the
+live mix and can switch to any discovered track. Per-track gain trims normalize the four Elements
+masters against the core music without changing the player's global Music volume.
+
 ## LAN and rewards
 
-LAN retains the shared browser, lobby, role selection and **MOD: IconicElements** tag. Ruleset **0.6.1** rejects incompatible sessions. The host owns the native game, validated player decks and RNG. Guests receive host card definitions and eligible artwork donors; snapshots hide deck order and respect precognition/cloak. Spectators receive no private hand information or action authority. The shared timer submits one expiry action, choosing the first discard when necessary. Disconnect is an immediate administrative forfeit; normal resignation retains native timing. See the [networking contract](../../docs/games/icons-tcg/networking.md).
+LAN retains the shared browser, lobby, role selection and **MOD: IconicElements** tag. The ruleset version follows the application build and rejects incompatible sessions. The host owns the native game, validated player decks and RNG. Guests receive host card definitions and eligible artwork donors; snapshots hide deck order and respect precognition/cloak. Spectators receive no private hand information or action authority. The shared timer submits one expiry action, choosing the first discard when necessary. Disconnect is an immediate administrative forfeit; normal resignation retains native timing. See the [networking contract](../../docs/games/icons-tcg/networking.md).
 
 Campaign victories open shared **Spoils of War**. Eligible copies in the opponent's deck form a weighted pool excluding free resources, Marks and generated tokens. Four candidates are sampled; pillars are rerolled once and rarity 15/20 cards become Relic. Three faces are then sampled from those candidates. Matching first two faces pay **5 Electrum**, including triples; a triple additionally grants its Original card to the separate EtG collection. Levels 4 and 6 admit upgraded prizes. Artwork donors never grant core Icons cards.
+
+Each shared reel spin takes four seconds: one second spinning, two seconds locking the three faces,
+and one second holding the result. The three reels remain centred and occupy half of the Spoils body
+height; the latest-prize preview is pinned to the panel's right edge. Won Original cards flash beside the reels using their mapped art;
+the latest card remains through misses until another card replaces it or the spin sequence finishes.
 
 | Challenge | Entry | Base reward | HP reward | Full-health mastery | Spins |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -167,7 +225,7 @@ Campaign victories open shared **Spoils of War**. Eligible copies in the opponen
 | Level 4 | 20 | 15 | 25 | 80 | 3 |
 | False God | 30 | 30 | 30 | 120 | 3 |
 
-Electrum victory reward is `floor((base + HP reward × remaining HP / 100) × mastery)`, where mastery is 2 at maximum health and 1 otherwise. The mastery column assumes 100 maximum HP. Successful setup charges entry once; victory returns the amount actually paid in addition to the reward. Defeat loses that entry without another currency charge. Levels 2–4/6 follow pinned Original reward parameters; levels 0–1 use explicit local parameters. [Loot policy](scripts/loot_policy.gd) owns these values. [ADR 0046](../../docs/architecture/decisions/0046-elements-fidelity-and-mod-currencies.md) supersedes the former fixed shared-currency policy in ADR 0041.
+Electrum victory reward is `floor((base + HP reward × remaining HP / 100) × mastery)`, where mastery is 2 at or above maximum health and 1 otherwise. The mastery column assumes 100 maximum HP, and the Rewards tab explicitly reports the doubled full-health payout. Successful setup charges entry once; victory returns the amount actually paid in addition to the reward. Defeat loses that entry without another currency charge. Levels 2–4/6 follow pinned Original reward parameters; levels 0–1 use explicit local parameters. [Loot policy](scripts/loot_policy.gd) owns these values. [ADR 0046](../../docs/architecture/decisions/0046-elements-fidelity-and-mod-currencies.md) supersedes the former fixed shared-currency policy in ADR 0041.
 
 Match receipts, score/quest events, achievements and Electrum commit together. Each reel outcome commits its card, pair payment and receipt before animation; recovery reveals an already committed outcome without paying again. Closing results preserves committed rewards and forfeits unstarted spins. Quickplay practice, LAN and spectators award no Electrum, cards, score or quest progress. CONTINUE restores the menu.
 
@@ -187,6 +245,17 @@ describes definitions and the shared event API.
 ## Verification
 
 Run from the repository root after building the extension:
+
+For a complete native/presentation integrity pass, use
+`python3 mods/iconic_elements/tests/run_integrity.py`. It rebuilds the extension,
+runs native rules fixtures and all 130 deterministic deck replays, then exercises
+the extension and isolated Godot contracts. `--native-only` is the smaller engine
+gate used automatically on mod pushes and pull requests. Both modes retain stage
+logs and a JSON result. The normal Godot imports/class cache must already exist.
+Independent fixtures cover Chroma affordability/payment, every spell's live
+description, Purify/attack order, capped healing, Sosa, sticky lethal results and
+Neurotoxin's card-play boundaries. Historical evidence and limitations are in
+[RESEARCH.md](RESEARCH.md#card-text-costs-and-effect-order-audit).
 
 ```sh
 python3 mods/iconic_elements/native/verify_vendor.py

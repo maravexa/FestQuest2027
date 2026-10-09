@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "common_rain_splash"
+display_name = "Common · Rain Splash"
+amount = 48
+lifetime = 0.72
+explosiveness = 0.78
+emission_width = 0.82
+emission_height = 0.06
+direction_degrees = 180.0
+spread = 8.0
+gravity = Vector2(0, 190)
+velocity_min = 95.0
+velocity_max = 185.0
+scale_min = 0.22
+scale_max = 0.62
+scale_curve = 2
+brightness = 1.25
+opacity = 0.82
+fade_in = 0.01
+fade_out = 0.74
+base_color = Color(0.4, 0.75, 1, 1)
+palette_colors = PackedColorArray(0.2, 0.48, 0.86, 1, 0.4, 0.75, 1, 1, 0.82, 0.94, 1, 1)
+texture_size = 24
+glow_power = 1.2
+texture_shape = 8
+

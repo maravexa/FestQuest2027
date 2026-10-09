@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+[resource]
+script = ExtResource("1")
+preset_id = "iconic_elements_death_beam"
+display_name = "Iconic Elements · Death · Quanta Beam"
+amount = 70
+lifetime = 0.86
+explosiveness = 0.14
+emission_width = 0.04
+emission_height = 0.04
+emission_shape = 2
+direction_degrees = 90.0
+spread = 13.0
+velocity_min = 235.0
+velocity_max = 360.0
+damping_min = 30.0
+damping_max = 62.0
+scale_min = 0.55
+scale_max = 1.4
+brightness = 1.25
+opacity = 0.86
+fade_in = 0.03
+fade_out = 0.72
+blend_mode = 1
+base_color = Color(0.282, 0.125, 0.431, 1)
+palette_colors = PackedColorArray(0.12, 0.04, 0.2, 1, 0.282, 0.125, 0.431, 1, 0.784, 0.6, 0.941, 1)
+texture_size = 42
+glow_power = 1.25
+texture_shape = 4

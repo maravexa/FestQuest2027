@@ -45,6 +45,15 @@ extends Resource
 @export_enum("Auto", "Ball", "Bolt", "Cone", "Beam", "Burst", "None") var projectile_shape: int = 0
 ## Size multiplier for this ability's projectile/impact VFX (1.0 = nominal). Cosmetic only.
 @export var vfx_scale: float = 1.0
+## Optional shared ParticlePreset id used for the projectile's travel path. Empty preserves the
+## classic damage tracer; "__none__" explicitly hides it. Cosmetic only.
+@export var tracer_particle_id: StringName = &""
+## Optional shared ParticlePreset id burst at the target. Empty selects the element's standard
+## impact; "__none__" explicitly suppresses it. Cosmetic only.
+@export var impact_particle_id: StringName = &""
+## Optional AudioMgr sound id for this ability's hit. Empty keeps the element sound; "__none__"
+## makes it silent. Cosmetic only.
+@export var sound_effect_id: StringName = &""
 
 @export_group("Keyword Parameter")
 ## The keyword's single numeric argument — a whole-number percentage 0-100 for the chance / resist

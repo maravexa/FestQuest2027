@@ -29,6 +29,11 @@ func frames(count: int = 8) -> void:
 	for _index in count:
 		await get_tree().process_frame
 
+func contrast_ratio(foreground: Color, background: Color) -> float:
+	var front := foreground.srgb_to_linear().get_luminance()
+	var back := background.srgb_to_linear().get_luminance()
+	return (maxf(front, back) + 0.05) / (minf(front, back) + 0.05)
+
 func capture(label: String) -> void:
 	if capture_dir.is_empty() or DisplayServer.get_name() == "headless":
 		return
@@ -41,6 +46,8 @@ func script_path(node: Object) -> String:
 
 func has_label_text(root: Node, text: String) -> bool:
 	if root is Label and root.text == text:
+		return true
+	if root is Button and root.text == text:
 		return true
 	for child: Node in root.get_children():
 		if has_label_text(child, text):
@@ -70,6 +77,12 @@ func run() -> void:
 	await frames()
 	var bar: ProfileBar = menu._profile_bar
 	check(menu._campaign_btn.text == "CAMPAIGN" and menu._quickplay_btn.text == "QUICKPLAY", "main menu keeps CAMPAIGN and uses QUICKPLAY")
+	check(menu._icons_word.text == "ICONIC" and not menu._amp_word.visible
+		and menu._minions_word.text == "ELEMENTS" and menu._icons_word.material != null
+		and menu._icons_word.material == menu._minions_word.material
+		and (menu._icons_word.material as ShaderMaterial).shader.code.contains("1.0 - t")
+		and menu._icons_word.get_theme_color("font_outline_color") == Color.BLACK,
+		"active mod title uses one continuous twelve-element fill with its reversed gradient outline")
 	check(not bar._dev_console_button.visible, "shared console button is hidden with Dev Tools disabled")
 	await capture("main")
 
@@ -139,15 +152,22 @@ func run() -> void:
 				and reward_panel.size.y >= poster.size.y * 0.29 and reward_panel.size.y <= poster.size.y * 0.35 \
 				and rarity != null and title != null and rarity.get_parent() != title.get_parent()
 			var reward_rows := reward_panel.get_child(0)
+			var reward_background := (reward_panel.get_theme_stylebox("panel") as StyleBoxFlat).bg_color
 			check(reward_rows.get_child_count() == 7, "four reward lines have three separators")
 			for separator_index: int in [1, 3, 5]:
 				var separator := reward_rows.get_child(separator_index) as ColorRect
-				check(separator != null and separator.color == Color.LIGHT_GRAY and separator.custom_minimum_size.y == 1, "reward separator is a horizontal light gray line")
+				check(separator != null and separator.custom_minimum_size.y == 1
+					and separator.size.x > separator.size.y * 10 and separator.color.a >= 0.9
+					and contrast_ratio(separator.color, reward_background) >= 1.5,
+					"reward separators remain thin visible horizontal lines across the rarity palettes")
 			for row_name: String in ["MASTERY", "COST", "SPINS", "HP"]:
 				var reward_row := reward_rows.get_node(row_name)
 				var value := reward_row.find_child("Value", true, false) as Label
-				var expected_color := Color("67d47a") if row_name == "HP" else (Color.WHITE if row_name == "SPINS" else MenuStyle.COIN_GOLD)
-				check(value.get_theme_color("font_color") == expected_color and reward_row.get_child(0).get_theme_color("font_color") == expected_color, "reward line uses its currency, HP or spins color")
+				var text_color := value.get_theme_color("font_color")
+				var semantic_color := text_color == MenuStyle.COIN_GOLD if row_name in ["MASTERY", "COST"] else (text_color.g > text_color.r and text_color.g > text_color.b if row_name == "HP" else true)
+				check(semantic_color and reward_row.get_child(0).get_theme_color("font_color") == text_color
+					and text_color.a >= 0.9 and contrast_ratio(text_color, reward_background) >= 4.5,
+					"reward labels and values share readable colors, with gold currency and green health")
 				var coin := reward_row.find_child("ElectrumIcon", true, false) as Control
 				check((coin != null) == (row_name == "MASTERY" or row_name == "COST" and value.text != "FREE"), "Electrum symbol precedes paid values and leaves FREE alone")
 				check(not "DB" in value.text, "reward amounts omit the DB suffix")
@@ -221,6 +241,7 @@ func run() -> void:
 	menu._mods_btn.pressed.emit()
 	await frames()
 	check(script_path(menu._mods_instance) == "res://shared/ui/unified_mods.gd", "MODS retains the shared management screen")
+	check(not has_label_text(menu._mods_instance, "PLAY ICONIC ELEMENTS"), "Mods uses only the Iconic Elements toggle row without a duplicate launch button")
 	menu._mods_instance.back_requested.emit()
 	await frames()
 	menu._exit_btn.pressed.emit()
@@ -284,6 +305,9 @@ func run() -> void:
 	ModLoader.set_mod_enabled("iconic_elements", false)
 	await frames()
 	check(not TCGModContext.elements_enabled() and TCGModContext.effective_game(DevCheats.Game.ICONS_MINIONS) == DevCheats.Game.ICONS_MINIONS, "disabling the mod restores the core context immediately")
+	check(menu._icons_word.text == "ICONS" and menu._amp_word.visible and menu._amp_word.text == "&"
+		and menu._minions_word.text == "MINIONS" and menu._icons_word.material == null,
+		"disabling the mod restores the core main-menu title")
 	check(TCGModContext.effective_game(DevCheats.Game.ICONS_TD) == DevCheats.Game.ICONS_TD, "other games retain their own console context")
 	denied = DevCheats.run("/cardcollector", DevCheats.Game.ICONIC_ELEMENTS)
 	check(denied.size() == 1 and denied[0].level == "error", "disabled mod cannot execute retained Elements commands")

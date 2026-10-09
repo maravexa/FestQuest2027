@@ -7,9 +7,8 @@
 ## and the jackpot do not. The campaign tier sets how many spins the player gets and which of those
 ## outcome rows applies.
 ##
-## Reels start showing a random card from the pool, blur while spinning, then
-## finalize left → right with a half-second gap between each — about one second
-## per spin.
+## Each spin is exactly four authored seconds: one second with every reel cycling, two seconds to
+## lock the three faces from left to right, then one second holding the completed result.
 ##
 ## Driving controller (PostGameController) calls configure() once, then the
 ## player drives it with the Spin All button. Rewards are surfaced via the
@@ -110,9 +109,13 @@ const TIER_SPINS: Dictionary = {
 ## Used as the key into TIER_SPINS / TIER_WIN_CHANCE / ADJACENT_OUTCOMES for Tournament matches.
 const TOURNAMENT_TIER: int = 4
 
-## Animation timing.
-const SPIN_LEADIN: float = 0.3    # all reels blur+cycle before the first reveal
-const REVEAL_GAP: float = 0.5     # delay between each reel finalizing
+## Animation timing. The first face locks after SPIN_DURATION, the next two one second apart; the
+## final face therefore lands at four seconds and RESULT_HOLD completes the six-second spin.
+const SPIN_DURATION: float = 1.0
+const LOCK_DURATION: float = 2.0
+const REVEAL_GAP: float = LOCK_DURATION / 2.0
+const RESULT_HOLD: float = 1.0
+const WIN_FLASH_DURATION: float = 0.45
 const CYCLE_INTERVAL: float = 0.06
 const BLUR_STRENGTH: float = 4.0
 
@@ -485,9 +488,11 @@ func _do_spin() -> void:
 		await _animate_faces(faces, true)
 		var prize: CardDefinition = spin.get("card") as CardDefinition
 		if prize != null and _can_pay():
+			card_won.emit(prize)
 			await _flash_win(prize)
-			if _can_pay():
-				card_won.emit(prize)
+			await _wait(RESULT_HOLD - WIN_FLASH_DURATION)
+		else:
+			await _wait(RESULT_HOLD)
 		return
 	# A tournament win guarantees the very first spin lands a random Exotic Icon (drawn from the
 	# whole catalogue, not the defeated deck). The flag is consumed so later spins roll normally.
@@ -539,29 +544,35 @@ func _do_spin() -> void:
 	await _animate_faces(reel_faces, caption_faces)
 
 	if not win or not _can_pay():
+		await _wait(RESULT_HOLD)
 		return
 	match String(outcome["kind"]):
 		"collectable":
 			# The reels already revealed this piece; banking it is what makes it the player's.
 			if won_art != "":
 				StatsMgr.unlock_collectable(won_art)
-			await _flash_outcome(COLLECTABLE_BORDER)
 			collectable_won.emit(won_art)
+			await _flash_outcome(COLLECTABLE_BORDER)
+			await _wait(RESULT_HOLD - WIN_FLASH_DURATION)
 		"jackpot":
 			CurrencyMgr.add_doubloons(JACKPOT_DOUBLOONS)
-			await _flash_outcome(JACKPOT_BORDER)
 			jackpot_won.emit(JACKPOT_DOUBLOONS)
+			await _flash_outcome(JACKPOT_BORDER)
+			await _wait(RESULT_HOLD - WIN_FLASH_DURATION)
 		_:
 			if win_def != null:
-				await _flash_win(win_def)
 				if _can_pay(): card_won.emit(win_def)
+				await _flash_win(win_def)
+				await _wait(RESULT_HOLD - WIN_FLASH_DURATION)
+			else:
+				await _wait(RESULT_HOLD)
 
 func _animate_faces(faces: Array, caption: bool) -> void:
 	for i: int in range(3):
 		_reel_spinning[i] = true
 		_set_blur(i, true)
 		_set_reel_border(i, _NEUTRAL_BORDER)
-	await _wait(SPIN_LEADIN)
+	await _wait(SPIN_DURATION)
 	for i: int in range(3):
 		_finalize_reel(i, faces[i], caption)
 		if i < 2:
@@ -699,7 +710,7 @@ func card_texture(card: CardDefinition) -> Texture2D:
 func _flash_win(win_def: CardDefinition) -> void:
 	for i: int in range(3):
 		_set_reel_border(i, _WIN_BORDER)
-	await _wait(0.45)
+	await _wait(WIN_FLASH_DURATION)
 	var settled: Color = _rarity_border(win_def)
 	for i: int in range(3):
 		_set_reel_border(i, settled)
@@ -710,7 +721,7 @@ func _flash_win(win_def: CardDefinition) -> void:
 func _flash_outcome(settled: Color) -> void:
 	for i: int in range(3):
 		_set_reel_border(i, _WIN_BORDER)
-	await _wait(0.45)
+	await _wait(WIN_FLASH_DURATION)
 	for i: int in range(3):
 		_set_reel_border(i, settled)
 

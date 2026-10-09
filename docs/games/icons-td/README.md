@@ -42,6 +42,8 @@ Left-click places the armed Icon, aims a Special or selects an existing tower/cr
 
 Campaign, Quick Play, palette and editor surfaces use shared text/theme helpers and bounded or scrolling layouts. Previews explain TD range, cadence and casting rules. Developer tools gate the Map Editor entry. [TDMapEditor](../../../icons_td/scripts/ui/td_map_editor.gd) validates the complete map before writing, preserves edits on failure and confirms replacement of a dirty document. Authored overrides are saved as `icons_td/data/maps/<id>.tres`.
 
+The live battle pause menu's **Dev Settings → Particles** entry opens the shared Particle Editor in the `icons_td` context. It browses every loaded Icon and can toggle a production-coloured three-by-three tower grid with the chosen Icon rendered in the center square; particle origin and extent then use that square context instead of the full-card preview. TD-context saves are reusable mod overrides under `user://mods/particles/icons_td/`, while shipped presets remain in the shared core catalogue.
+
 ## Profile progress and settlement
 
 [IconsTDSaveManager](../../../icons_td/scripts/icons_td_save_manager.gd) writes `icons_td.json` in the active profile directory. Roster changes and qualified terminal results commit through a temporary file and rename; failure leaves the previous committed memory and file intact. An unreadable or unsupported profile file is preserved and blocks writes until repaired. Profile creation, switching, refresh and deletion reset/reload TD state through [ProfileMgr](../../../autoloads/profile_manager.gd).

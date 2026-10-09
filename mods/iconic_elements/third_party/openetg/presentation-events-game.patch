@@ -31,7 +31,7 @@
  		}
  	}
  
-@@ -1022,10 +1032,34 @@
+@@ -1022,10 +1032,36 @@
  
  	pub fn next(&mut self, x: i16, c: i16, t: i16, fx: bool) -> Option<Vec<i16>> {
  		self.fx = if fx { Some(Fxs::new()) } else { None };
@@ -58,15 +58,17 @@
 +		let code = self.get(target, Stat::card);
 +		let source_owner = if self.has_id(source) { self.get_owner(source) } else { 0 };
 +		let source_code = if self.has_id(source) { self.get(source, Stat::card) } else { 0 };
++		let hp_after = self.get(target, Stat::hp);
++		let max_hp = self.get(target, Stat::maxhp);
 +		if let Some(events) = self.observations.as_mut() {
-+			events.extend_from_slice(&[kind, target, source, cause, amount, owner, code, source_owner, source_code]);
++			events.extend_from_slice(&[kind, target, source, cause, amount, owner, code, source_owner, source_code, hp_after, max_hp]);
 +		}
 +	}
 +
  	pub fn getIndex(&self, id: i16) -> i32 {
  		if !self.has_id(id) {
  			return -1;
-@@ -1585,6 +1619,7 @@
+@@ -1585,6 +1621,7 @@
  	}
  
  	pub fn attackCreatureDmg(&mut self, c: i16, t: i16, trueatk: i16) {
@@ -74,7 +76,7 @@
  		if trueatk != 0 {
  			let dmg = self.dmg(t, trueatk);
  			if dmg != 0 {
-@@ -1594,14 +1629,23 @@
+@@ -1594,14 +1631,23 @@
  				self.trigger_data(Event::Hit, c, t, &mut data);
  			}
  		}
@@ -98,7 +100,7 @@
  			}
  			self.set(id, Stat::casts, 1);
  			let frozen = self.get(id, Stat::frozen);
-@@ -1685,12 +1729,20 @@
+@@ -1685,12 +1731,20 @@
  	}
  
  	pub fn v_attack(&mut self, id: i16, data: &ProcData) {
@@ -119,7 +121,7 @@
  			}
  			let frozen = self.get(id, Stat::frozen);
  			self.set(id, Stat::casts, 1);
-@@ -1802,6 +1854,11 @@
+@@ -1802,6 +1856,11 @@
  		};
  		let hp = self.get_mut(id, Stat::hp);
  		*hp = hp.saturating_sub(realdmg);
@@ -134,7 +136,7 @@
  		if kind != Kind::Player {
  			self.fx(id, Fx::Dmg(realdmg));
  		}
-@@ -2292,6 +2352,11 @@
+@@ -2292,6 +2354,11 @@
  			let mut data = ProcData::default();
  			self.trigger_data(Event::Predeath, id, 0, &mut data);
  			if !data.get(ProcData::evade) {
@@ -146,7 +148,7 @@
  				if self.get(id, Flag::aflatoxin) {
  					let card = self.get(id, Stat::card);
  					let cellcode = if self.cards.set == CardSet::Open {
-@@ -2573,6 +2620,9 @@
+@@ -2573,6 +2622,9 @@
  	pub fn v_endturn(&mut self, id: i16) {
  		self.proc_mark(id);
  		let foe = self.get_foe(id);

@@ -17,6 +17,9 @@ const _CARD_BROWSER_SCENE: PackedScene = preload("res://icons_tcg/ui/card_browse
 var _panel: PanelContainer = null
 var _browser: CardBrowserController = null
 var _title_label: Label = null
+var _card_source: Array = []
+var _card_source_overridden := false
+var _tile_factory: Callable
 
 
 func _ready() -> void:
@@ -80,6 +83,10 @@ func _build() -> void:
 	_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_browser.card_selected.connect(func(def: CardDefinition) -> void: card_picked.emit(def))
+	if _card_source_overridden:
+		_browser.set_card_source(_card_source)
+	if _tile_factory.is_valid():
+		_browser.tile_factory = _tile_factory
 	SideFilterLayout.install(vbox, _browser, close_btn)
 	_browser.set_compact_mode(true)
 
@@ -90,6 +97,19 @@ func _build() -> void:
 func set_show_locked_seasons(show_locked: bool) -> void:
 	if _browser != null:
 		_browser.set_show_locked_seasons(show_locked)
+
+## Lets shared authoring tools provide a game/mod catalogue without registering it globally.
+func set_card_source(cards: Array) -> void:
+	_card_source = cards
+	_card_source_overridden = true
+	if _browser != null:
+		_browser.set_card_source(cards)
+
+## Lets alternate rulesets render their own HandCard subclass in the shared picker.
+func set_tile_factory(factory: Callable) -> void:
+	_tile_factory = factory
+	if _browser != null:
+		_browser.tile_factory = factory
 
 
 ## Overrides the title (default "Load Card") — e.g. "Compare With…".

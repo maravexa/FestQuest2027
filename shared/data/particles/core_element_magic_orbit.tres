@@ -1,0 +1,37 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "core_element_magic_orbit"
+display_name = "Core Element · Magic · Orbit"
+amount = 54
+lifetime = 1.4
+explosiveness = 0.34
+emission_width = 0.72
+emission_height = 0.72
+emission_shape = 3
+emission_inner_ratio = 0.74
+spread = 180.0
+gravity = Vector2(0, 0)
+velocity_min = 4.0
+velocity_max = 16.0
+radial_accel_min = -38.0
+radial_accel_max = -18.0
+tangential_accel_min = 45.0
+tangential_accel_max = 85.0
+orbit_velocity_min = 0.22
+orbit_velocity_max = 0.46
+scale_min = 0.28
+scale_max = 0.78
+scale_curve = 3
+brightness = 1.45
+opacity = 0.92
+fade_in = 0.03
+fade_out = 0.78
+base_color = Color(0.533, 0.133, 0.8, 1)
+palette_colors = PackedColorArray(0.28, 0.12, 0.72, 1, 0.533, 0.133, 0.8, 1, 0.35, 0.45, 1, 1)
+texture_size = 26
+glow_power = 1.7
+

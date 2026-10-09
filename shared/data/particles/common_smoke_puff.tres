@@ -1,0 +1,39 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "common_smoke_puff"
+display_name = "Common · Smoke Puff"
+amount = 34
+lifetime = 2.1
+explosiveness = 0.68
+emission_width = 0.44
+emission_height = 0.44
+emission_shape = 1
+spread = 68.0
+gravity = Vector2(0, -24)
+velocity_min = 12.0
+velocity_max = 42.0
+tangential_accel_min = -10.0
+tangential_accel_max = 10.0
+damping_min = 4.0
+damping_max = 12.0
+angle_min = -180.0
+angle_max = 180.0
+angular_velocity_min = -24.0
+angular_velocity_max = 24.0
+scale_min = 0.72
+scale_max = 1.65
+scale_curve = 1
+brightness = 0.82
+opacity = 0.62
+fade_in = 0.12
+fade_out = 0.72
+blend_mode = 0
+base_color = Color(0.42, 0.44, 0.48, 1)
+palette_colors = PackedColorArray(0.18, 0.19, 0.22, 1, 0.42, 0.44, 0.48, 1, 0.68, 0.69, 0.72, 1)
+texture_size = 52
+glow_power = 1.05
+texture_shape = 4

@@ -1,0 +1,33 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "iconic_elements_fire_inferno"
+display_name = "Iconic Elements · Fire · Inferno Burst"
+amount = 72
+lifetime = 1.0
+explosiveness = 0.88
+emission_width = 0.1
+emission_height = 0.1
+emission_shape = 2
+spread = 180.0
+gravity = Vector2(0, -58)
+velocity_min = 62.0
+velocity_max = 190.0
+linear_accel_min = -80.0
+linear_accel_max = -18.0
+scale_min = 0.48
+scale_max = 1.32
+scale_curve = 3
+brightness = 1.45
+opacity = 0.92
+fade_in = 0.01
+fade_out = 0.74
+base_color = Color(1, 0.204, 0.149, 1)
+palette_colors = PackedColorArray(0.8, 0.03, 0, 1, 1, 0.204, 0.149, 1, 1, 0.678, 0.141, 1)
+texture_size = 42
+glow_power = 1.25
+texture_shape = 1
+

@@ -1,0 +1,39 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "common_snow_fall"
+display_name = "Common · Snow Fall"
+amount = 68
+lifetime = 2.4
+explosiveness = 0.08
+emission_width = 0.94
+emission_height = 0.7
+origin_y = -0.6
+direction_degrees = 180.0
+spread = 24.0
+gravity = Vector2(0, 28)
+velocity_min = 12.0
+velocity_max = 36.0
+tangential_accel_min = -12.0
+tangential_accel_max = 12.0
+damping_min = 2.0
+damping_max = 8.0
+angle_min = -180.0
+angle_max = 180.0
+angular_velocity_min = -42.0
+angular_velocity_max = 42.0
+scale_min = 0.24
+scale_max = 0.74
+scale_curve = 2
+brightness = 1.1
+opacity = 0.86
+fade_in = 0.08
+fade_out = 0.86
+base_color = Color(0.9, 0.97, 1, 1)
+palette_colors = PackedColorArray(0.58, 0.82, 1, 1, 0.9, 0.97, 1, 1, 1, 1, 1, 1)
+texture_size = 44
+glow_power = 1.0
+texture_shape = 3

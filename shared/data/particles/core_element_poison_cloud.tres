@@ -1,0 +1,38 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "core_element_poison_cloud"
+display_name = "Core Element · Poison · Cloud"
+amount = 44
+lifetime = 1.8
+explosiveness = 0.38
+emission_width = 0.62
+emission_height = 0.46
+emission_shape = 1
+spread = 180.0
+gravity = Vector2(0, -18)
+velocity_min = 5.0
+velocity_max = 22.0
+radial_accel_min = -6.0
+radial_accel_max = 12.0
+tangential_accel_min = -12.0
+tangential_accel_max = 12.0
+damping_min = 5.0
+damping_max = 14.0
+scale_min = 0.65
+scale_max = 1.55
+scale_curve = 1
+brightness = 0.88
+opacity = 0.72
+fade_in = 0.12
+fade_out = 0.72
+blend_mode = 0
+base_color = Color(0.35, 0.8, 0.15, 1)
+palette_colors = PackedColorArray(0.01, 0.01, 0.01, 1, 0.12, 0.3, 0.04, 1, 0.35, 0.8, 0.15, 1)
+texture_size = 48
+glow_power = 1.15
+texture_shape = 4
+

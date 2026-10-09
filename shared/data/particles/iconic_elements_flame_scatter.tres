@@ -1,0 +1,33 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "iconic_elements_flame_scatter"
+display_name = "Iconic Elements · Flame · Scatter"
+amount = 92
+lifetime = 1.15
+explosiveness = 0.45
+emission_width = 0.92
+emission_height = 0.84
+emission_shape = 0
+origin_y = -0.5
+direction_degrees = 0.0
+spread = 32.0
+gravity = Vector2(0, -70)
+velocity_min = 22.0
+velocity_max = 62.0
+damping_min = 8.0
+damping_max = 24.0
+scale_min = 0.75
+scale_max = 1.8
+brightness = 0.9
+opacity = 0.84
+fade_in = 0.04
+fade_out = 0.58
+blend_mode = 1
+base_color = Color(1, 0.24, 0.015, 1)
+texture_size = 32
+glow_power = 1.55
+texture_shape = 1

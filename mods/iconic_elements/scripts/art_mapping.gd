@@ -59,7 +59,26 @@ const RESOURCE_ART_BY_CODE := {
 	2220: "ie_turquoise_nymph.png", 4220: "ie_aether_nymph.png",
 	4209: "ie_quintessence_elite.png", 4213: "ie_psion_upgraded.png",
 	3820: "ie_light_nymph_upgraded.png", 4020: "ie_golden_nymph_upgraded.png",
-	# Apostrophe-free asset names preserve the supplied Original Nymph's Tears art.
+	# Same-name Entropy/Death families need code-specific base and upgraded illustrations.
+	1109: "ie_discord.png", 3109: "ie_discord_upgraded.png",
+	1112: "ie_butterfly_effect.png", 3112: "ie_butterfly_effect_elite.png",
+	1113: "ie_pandemonium.png", 3113: "ie_pandemonium_upgraded.png",
+	1115: "ie_singularity.png", 3115: "ie_singularity_upgraded.png",
+	1210: "ie_arsenic.png", 3210: "ie_arsenic_elite.png",
+	1215: "ie_soul_catcher.png", 3215: "ie_soul_catcher_upgraded.png",
+	# Same-name Gravity upgrades and a supplied compact filename also require exact codes.
+	1305: "ie_gravity_shield.png", 3305: "ie_gravity_shield_elite.png",
+	1308: "ie_titan.png", 3308: "ie_titan_elite.png",
+	1310: "ie_graviton_fireeater.png", 3310: "ie_graviton_firemaster.png",
+	1311: "ie_black_hole.png", 3311: "ie_black_hole_elite.png",
+	1312: "ie_chimera.png", 3312: "ie_chimera_upgraded.png",
+	1315: "ie_graviton_salvager.png", 3315: "ie_graviton_salvager_elite.png",
+	# Same-name Earth upgrades need code-specific supplied illustrations.
+	1407: "ie_pulverizer.png", 3407: "ie_pulverizer_elite.png",
+	1413: "ie_basilisk_blood.png", 3413: "ie_basilisk_blood_elite.png",
+	# Apostrophe-free asset names preserve supplied art for punctuated card names.
+	1101: "ie_maxwells_demon.png", 3101: "ie_maxwells_demon_elite.png",
+	1114: "ie_schrodingers_cat.png", 3114: "ie_schrodingers_cat_upgraded.png",
 	1712: "ie_nymphs_tears.png", 3712: "ie_nymphs_tears_upgraded.png",
 	4200: "ie_aether_tower.png",
 }
@@ -125,4 +144,7 @@ static func _direct_art_path(card: Dictionary) -> String:
 	if not art_file.is_empty():
 		return RESOURCE_ART_DIRECTORY + art_file
 	var path := RESOURCE_ART_DIRECTORY + "ie_%s.png" % asset_name(str(card.get("name", "")))
-	return path if FileAccess.file_exists(path) else ""
+	# Exported products retain the imported texture resource while the source PNG
+	# is remapped inside the PCK/APK. ResourceLoader follows that remap;
+	# FileAccess.file_exists() does not, which made convention-named art vanish.
+	return path if ResourceLoader.exists(path) else ""

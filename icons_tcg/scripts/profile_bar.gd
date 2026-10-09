@@ -870,6 +870,7 @@ func _open_dev_console() -> void:
 	# (set before add_child so the console reads it in _ready).
 	if console is DevConsoleController:
 		(console as DevConsoleController).game_context = TCGModContext.effective_game(game_context)
+		(console as DevConsoleController).editor_requested.connect(_on_dev_editor_requested)
 	console.z_index = 100
 	add_child(console)
 	_dev_console_overlay = console
@@ -879,6 +880,13 @@ func _close_dev_console() -> void:
 	if _dev_console_overlay != null:
 		_dev_console_overlay.queue_free()
 		_dev_console_overlay = null
+
+## The Dev Console discovers editors, while this original bar remains their navigation owner. That
+## preserves roster callbacks and the active mod context when the console hands off to card tooling.
+func _on_dev_editor_requested(entry: Dictionary) -> void:
+	_close_dev_console()
+	if not DevEditorRegistry.open(entry, self, self, game_context):
+		push_warning("ProfileBar: could not open editor '%s'" % str(entry.get("id", "unknown")))
 
 # ---------------------------------------------------------------------------
 # Card tooling overlay (Shop / Deck Builder / Deck Editor / Card Editor)

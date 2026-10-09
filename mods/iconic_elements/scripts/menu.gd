@@ -16,6 +16,15 @@ const Collection = preload("res://mods/iconic_elements/scripts/collection_servic
 const OracleView = preload("res://mods/iconic_elements/scripts/oracle_view.gd")
 const CurrencySymbol = preload("res://shared/ui/currency_symbol.gd")
 const ModPopup = preload("res://mods/iconic_elements/scripts/popup.gd")
+const ElementGradientLabel = preload("res://mods/iconic_elements/scripts/element_gradient_label.gd")
+const MUSIC_INTRO_EXTENDED: StringName = &"iconic_elements_intro_extended"
+const MUSIC_FALSE_GOD: StringName = &"iconic_elements_false_god"
+const MUSIC_TRACKS: Array[Dictionary] = [
+	{"id": MUSIC_INTRO_EXTENDED, "path": "res://mods/iconic_elements/assets/music/etg_intro_piano_extended.mp3", "title": "Elements Intro — Piano (Extended)", "gain_db": 20.7},
+	{"id": &"iconic_elements_intro_piano", "path": "res://mods/iconic_elements/assets/music/etg_intro_piano.mp3", "title": "Elements Intro — Piano", "gain_db": 1.2},
+	{"id": &"iconic_elements_intro_guitar", "path": "res://mods/iconic_elements/assets/music/etg_intro_guitar.mp3", "title": "Elements Intro — Guitar", "gain_db": 8.0},
+	{"id": MUSIC_FALSE_GOD, "path": "res://mods/iconic_elements/assets/music/etg_false_god.mp3", "title": "False God", "gain_db": -5.9},
+]
 
 var launch_mode := "campaign"
 var quickplay_config: Dictionary = {}
@@ -64,6 +73,10 @@ func _finish_ready() -> void:
 	if not TCGModContext.ensure_elements_starter(self, _finish_ready, _close):
 		return
 	collection.load_profile()
+	_register_music()
+	AudioMgr.play_music(MUSIC_INTRO_EXTENDED, 0.8)
+	for track_id: StringName in [MUSIC_INTRO_EXTENDED, &"iconic_elements_intro_piano", &"iconic_elements_intro_guitar"]:
+		AudioMgr.unlock_music(track_id)
 	var active: Dictionary = collection.active_deck()
 	if not active.is_empty():
 		_select_deck(str(active.id))
@@ -92,6 +105,7 @@ func _reload_profile() -> void:
 	catalog.load_customizations()
 	catalog.rebuild(CardDatabase.get_all_cards())
 	collection.configure(catalog)
+	_register_music()
 	_deck_options = _all_decks()
 	var active: Dictionary = collection.active_deck()
 	_select_deck(str(active.get("id", "etg_starter_6")))
@@ -102,18 +116,33 @@ func _build_menu() -> void:
 	collection.load_profile()
 	_menu = Style.margin(self, int(ProfileBar.BAR_BOTTOM + 24))
 	var layout := Style.column(_menu, 18)
-	var title_row := HBoxContainer.new()
-	title_row.add_theme_constant_override("separation", 20)
+	var title_row := Control.new()
+	title_row.custom_minimum_size.y = 72
+	title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	layout.add_child(title_row)
-	var heading := Style.column(title_row, 2)
-	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	Style.label(heading, "ICONIC ELEMENTS", 54, MenuStyle.MOD_ORANGE)
+	var heading_slot := MarginContainer.new()
+	heading_slot.anchor_right = 1.0 / 3.0
+	heading_slot.anchor_bottom = 1.0
+	title_row.add_child(heading_slot)
+	var heading := ElementGradientLabel.new()
+	heading.text = "ICONIC ELEMENTS"
+	heading.add_theme_font_size_override("font_size", 54)
+	heading.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	heading_slot.add_child(heading)
 	var progress: Dictionary = collection.progression_state()
-	var score := Style.label(title_row, "Score: %d" % int(progress.get("score", 0)), 22, Style.MUTED)
-	score.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var score := Style.label(title_row, "Score: %d" % int(progress.get("score", 0)), 28, Style.GOLD)
+	score.anchor_left = 1.0 / 3.0
+	score.anchor_right = 2.0 / 3.0
+	score.anchor_bottom = 1.0
 	score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	score.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var help := Style.button(title_row, "HOW TO PLAY", _show_help, Style.GOLD)
+	var help_slot := MarginContainer.new()
+	help_slot.anchor_left = 2.0 / 3.0
+	help_slot.anchor_right = 1.0
+	help_slot.anchor_bottom = 1.0
+	title_row.add_child(help_slot)
+	var help := Style.button(help_slot, "HOW TO PLAY", _show_help, Style.GOLD)
 	help.size_flags_horizontal = Control.SIZE_SHRINK_END
 	help.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var row := HBoxContainer.new()
@@ -436,6 +465,7 @@ func _start_quickplay() -> void:
 	for side: int in range(2):
 		var deck: Dictionary = player if side == 0 else opponent
 		match_state.players[side]["name"] = str(deck.name)
+		match_state.players[side]["deck_name"] = str(deck.name)
 		var portrait := str(deck.get("portrait_card_id", ""))
 		if not portrait.is_empty():
 			match_state.players[side]["portrait_card_id"] = catalog.source_art_id(portrait)
@@ -479,6 +509,7 @@ func _start_level(level_id: int, preset_foe: Dictionary = {}) -> void:
 	if not match_state.start(catalog.cards, [selected_deck, foe_deck], [selected_mark, int(foe.mark)], Time.get_ticks_usec()):
 		_status.text = "Unable to create an Original match. " + str(match_state.error)
 		return
+	match_state.players[0]["deck_name"] = selected_deck_name
 	match_state.configure_level(foe.level)
 	if not match_state.error.is_empty():
 		_status.text = "Unable to configure an Original match. " + match_state.error
@@ -499,6 +530,9 @@ func _start_level(level_id: int, preset_foe: Dictionary = {}) -> void:
 	battle.action_requested.connect(_on_action)
 	battle.exit_requested.connect(_close_overlay)
 	_mount_overlay(battle)
+	if level_id == 6:
+		AudioMgr.play_music(MUSIC_FALSE_GOD, 0.8)
+		AudioMgr.unlock_music(MUSIC_FALSE_GOD)
 	battle.refresh()
 	_begin_ai_if_needed()
 
@@ -538,7 +572,10 @@ func _run_ai_turn(view: WeakRef, state: RefCounted, profile_id: String, generati
 			if _overlay.has_method("is_match_paused") and _overlay.is_match_paused():
 				started = Time.get_ticks_msec()
 				continue
-			if float(Time.get_ticks_msec() - started) >= MatchAnimation.step_delay() * 1000.0:
+			if _overlay.has_method("is_presenting_actions") and _overlay.is_presenting_actions():
+				started = Time.get_ticks_msec()
+				continue
+			if float(Time.get_ticks_msec() - started) >= preload("res://mods/iconic_elements/scripts/presentation_timing.gd").step_delay() * 1000.0:
 				break
 		if state.turn != 1 or state.winner >= 0:
 			break
@@ -562,6 +599,13 @@ func _show_results() -> void:
 	if _results_shown or _overlay == null or _reward_flow == null or match_state.winner < 0:
 		return
 	_results_shown = true
+	# Native resolution is atomic, but its retained board deliberately staggers the
+	# attack tracers. Keep the board mounted until the final hit (and negative HP)
+	# has actually been shown.
+	if _overlay.has_method("wait_for_presentations"):
+		await _overlay.wait_for_presentations()
+	if _overlay == null or not is_instance_valid(_overlay):
+		return
 	_overlay.hide()
 	_overlay.process_mode = Node.PROCESS_MODE_DISABLED
 	remove_child(_overlay)
@@ -687,6 +731,7 @@ func _close_overlay() -> void:
 	if launch_mode == "quickplay":
 		_close()
 		return
+	AudioMgr.play_music(MUSIC_INTRO_EXTENDED, 0.6)
 	# Match Campaign's bounty-board lifecycle: returning to the board rolls the next opponent,
 	# rebuilds its shared poster, and keeps the pictured deck bound to that poster's next launch.
 	if _menu != null and is_instance_valid(_menu):
@@ -753,6 +798,13 @@ func _close() -> void:
 	if _overlay != null:
 		_close_overlay()
 	elif get_parent() == get_tree().root:
+		AudioMgr.play_music(&"menu", 0.6)
 		get_tree().change_scene_to_file("res://icons_tcg/scenes/tcg_main.tscn")
 	else:
+		AudioMgr.play_music(&"menu", 0.6)
 		closed.emit()
+
+func _register_music() -> void:
+	for track: Dictionary in MUSIC_TRACKS:
+		AudioMgr.register_music(track.id, track.path, track.title, "Iconic Elements", true,
+			float(track.get("gain_db", 0.0)))

@@ -1,0 +1,31 @@
+name: Iconic Elements engine integrity
+
+on:
+  pull_request:
+    paths:
+      - 'mods/iconic_elements/**'
+      - '.github/workflows/iconic-elements-integrity.yml'
+  push:
+    paths:
+      - 'mods/iconic_elements/**'
+      - '.github/workflows/iconic-elements-integrity.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  original-rules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Verify pinned rules, independent fixtures, and deterministic deck replays
+        run: python3 mods/iconic_elements/tests/run_integrity.py --native-only --output "$RUNNER_TEMP/elements-integrity"
+      - name: Retain integrity evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: elements-integrity-${{ github.run_id }}
+          path: ${{ runner.temp }}/elements-integrity/
+          if-no-files-found: error

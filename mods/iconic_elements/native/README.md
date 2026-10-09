@@ -24,6 +24,10 @@ Commands:
 - `ai` executes one original AI move for the active side. Godot controls presentation pacing and cancellation between moves.
 - `state` returns the current complete runtime snapshot and upstream hash. The caller must remove hidden information before transmitting it to another player.
 - `disconnect` applies upstream player death immediately as an administrative match-ending exception. It is distinct from normal original resignation.
+- `sandbox` is the Dev-Tools-only mutation boundary used by the in-match `/sandbox`
+  UI. Its bounded operations edit quanta/player rules, spawn or remove zone cards,
+  and change live instance stats or copy/clear abilities. These mutations bypass
+  player-action legality but remain authoritative input to later rules and AI.
 - `metadata` returns the pinned revision and effect enum names.
 
 Snapshots include original instance UIDs, hand and deck instances, current attack/HP/DR, statuses, flags, trigger text, legal target UIDs, phase, turn, winner, revision, turn number, last move, and decoded effects. `kind` is the authored card kind; `runtime_kind` tracks the original zone/transformation kind. `last_move.from_hand` supports card-play presentation. Effects preserve their original four-value representation in `fx_raw`; decoded resource effects use `{type: "quanta", uid, amount, element}`. Snapshot reads do not consume RNG or mutate the game.
@@ -85,4 +89,20 @@ in the 33-card half-deck, doubled at setup. Imported files remain pinned; `sourc
 Independent fixtures cover Patience's three bonuses, mutation readiness, the Flooding boundary and
 immunities, Halfblood hand-size thresholds, seeded opening seats and preserved difficulty identity.
 
-Native `metadata.rules_revision` must match the adapter’s required `0.6.1` contract. Missing or older metadata disables the backend with a rebuild/restart message, including previously loaded stale extensions. Build metadata records this revision separately from immutable upstream provenance.
+Native `metadata.rules_revision` must match `Constants.BUILD_VERSION`.
+`metadata.presentation_version` must also be 2; it identifies grouped attack
+observations and resolved dodge outcomes. LAN advertises this presentation
+protocol in its ruleset identity and requires both seated presenters to finish
+before accepting another action or advancing the turn clock.
+
+Each observation carries a revision-scoped `presentation_id`. Attack observations
+also identify `hit`, `block`, or `dodge`; health observations retain source UID
+and native post-effect HP. Raw group boundaries never enter the public event
+stream. History pruning occurs between actions so a large volley stays complete.
+
+The native
+builder injects that version at compile time and rejects a mismatched mod manifest;
+the export plugin rejects stale native build metadata before packaging. Missing or
+older metadata disables the backend with a rebuild/restart message, including
+previously loaded stale extensions. Build metadata records this revision separately
+from immutable upstream provenance.

@@ -17,7 +17,15 @@
  		}
  		for (k, v) in self.props.iter().enumerate() {
  			k.hash(&mut hasher);
-@@ -2548,7 +2554,9 @@
+@@ -1604,7 +1607,7 @@
+ 		etg::calcAdrenaline(
+ 			adrenaline,
+-			if self.get(id, Flag::burrowed) && self.cards.set != CardSet::Original {
++			if self.get(id, Flag::burrowed) {
+ 				(if dmg > 0 { dmg.saturating_add(1) } else { dmg }) / 2
+ 			} else {
+ 				dmg
+@@ -2550,7 +2556,9 @@
  					*val = 0;
  				}
  			}
@@ -28,7 +36,7 @@
  				self.drawstep(next);
  			}
  			if self.get(next, Flag::out) {
-@@ -2651,10 +2661,10 @@
+@@ -2653,10 +2663,10 @@
  			if cr != 0 {
  				let crcard = self.get_card(self.get(cr, Stat::card));
  				if patienceFlag {

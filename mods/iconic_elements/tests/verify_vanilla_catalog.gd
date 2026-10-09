@@ -3,6 +3,7 @@ const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 const Backend = preload("res://mods/iconic_elements/scripts/backend.gd")
 const Menu = preload("res://mods/iconic_elements/scripts/menu.gd")
 const ArtMapping = preload("res://mods/iconic_elements/scripts/art_mapping.gd")
+const ProfileGuard = preload("res://mods/iconic_elements/tests/test_profile_guard.gd")
 var checks := 0
 var failures := 0
 
@@ -13,6 +14,9 @@ func check(condition: bool, label: String) -> void:
 		push_error("Original catalogue: " + label)
 
 func _ready() -> void:
+	if not ProfileGuard.require_isolated("Original catalogue verification"):
+		AudioMgr.request_quit(2)
+		return
 	run.call_deferred()
 
 func run() -> void:
@@ -52,7 +56,7 @@ func run() -> void:
 	for id: String in catalog.cards:
 		var card: Dictionary = catalog.cards[id]
 		var path := str(card.get("bundled_art_path", ""))
-		check(path.is_empty() or (path.begins_with(ArtMapping.RESOURCE_ART_DIRECTORY) and FileAccess.file_exists(path)), "bundled art stays in the Iconic Elements asset pack: " + id)
+		check(path.is_empty() or (path.begins_with(ArtMapping.RESOURCE_ART_DIRECTORY) and ResourceLoader.exists(path)), "bundled art stays in the Iconic Elements asset pack: " + id)
 	sources.reverse()
 	catalog.rebuild(sources)
 	for id: String in catalog.cards:
@@ -79,6 +83,54 @@ func run() -> void:
 	check(catalog.cards.etg_v_4209.bundled_art_path.ends_with("ie_quintessence_elite.png")
 		and catalog.cards.etg_v_4213.bundled_art_path.ends_with("ie_psion_upgraded.png"),
 		"same-name Aether upgrades use their distinct supplied illustrations")
+	var entropy_death_art: Dictionary = {
+		1109: "discord", 3109: "discord_upgraded",
+		1112: "butterfly_effect", 3112: "butterfly_effect_elite",
+		1113: "pandemonium", 3113: "pandemonium_upgraded",
+		1115: "singularity", 3115: "singularity_upgraded",
+		1210: "arsenic", 3210: "arsenic_elite",
+		1215: "soul_catcher", 3215: "soul_catcher_upgraded",
+	}
+	check(entropy_death_art.keys().all(func(code: int) -> bool:
+		return str(catalog.cards["etg_v_%d" % code].bundled_art_path).ends_with(
+			"ie_%s.png" % entropy_death_art[code])),
+		"same-name Entropy and Death families use distinct supplied illustrations")
+	var gravity_art: Dictionary = {
+		1301: "sapphire_charger", 3301: "elite_charger",
+		1302: "armagio", 3302: "elite_armagio",
+		1303: "graviton_mercenary", 3303: "graviton_guard",
+		1305: "gravity_shield", 3305: "gravity_shield_elite",
+		1306: "momentum", 3306: "unstoppable",
+		1307: "otyugh", 3307: "elite_otyugh",
+		1308: "titan", 3308: "titan_elite",
+		1309: "gravity_pull", 3309: "gravity_force",
+		1310: "graviton_fireeater", 3310: "graviton_firemaster",
+		1311: "black_hole", 3311: "black_hole_elite",
+		1312: "chimera", 3312: "chimera_upgraded",
+		1313: "catapult", 3313: "trebuchet",
+		1314: "acceleration", 3314: "overdrive",
+		1315: "graviton_salvager", 3315: "graviton_salvager_elite",
+	}
+	check(gravity_art.keys().all(func(code: int) -> bool:
+		return str(catalog.cards["etg_v_%d" % code].bundled_art_path).ends_with(
+			"ie_%s.png" % gravity_art[code])),
+		"all supplied Gravity illustrations attach to their exact Original cards")
+	var earth_art: Dictionary = {
+		1401: "antlion", 3401: "elite_antlion",
+		1402: "hematite_golem", 3402: "steel_golem",
+		1404: "titanium_shield", 3404: "diamond_shield",
+		1405: "plate_armor", 3405: "heavy_armor",
+		1406: "gnome_rider", 3406: "gnome_gemfinder",
+		1407: "pulverizer", 3407: "pulverizer_elite",
+		1411: "earthquake",
+		1412: "stone_skin", 3412: "granite_skin",
+		1413: "basilisk_blood", 3413: "basilisk_blood_elite",
+		1414: "iridium_warden", 3414: "vanadium_warden",
+	}
+	check(earth_art.keys().all(func(code: int) -> bool:
+		return str(catalog.cards["etg_v_%d" % code].bundled_art_path).ends_with(
+			"ie_%s.png" % earth_art[code])),
+		"all supplied Earth illustrations attach to their exact Original cards")
 	check(catalog.cards.etg_v_3205.bundled_art_path.ends_with("ie_skull_buckler.png")
 		and catalog.cards.etg_v_3211.bundled_art_path.ends_with("ie_bone_wall_elite.png")
 		and catalog.cards.etg_v_3212.bundled_art_path.ends_with("ie_aflatoxin_elite.png")
@@ -149,6 +201,11 @@ func run() -> void:
 	check(random_foe == catalog.opponent_definition(0, 1, 125) and random_foe.cards.size() == 40 and random_foe.cards.count("etg_v_1002") == 16, "seeded random training ignores player mark and retains playable resources")
 	check(random_foe.cards != catalog.opponent_definition(0, 6, 126).cards, "early opponents are generated rather than fixed starter decks")
 	var levels: Array[Dictionary] = catalog.level_definitions()
+	var level_foe: Dictionary = catalog.opponent_definition(2, 6, 125)
+	var false_god: Dictionary = catalog.opponent_definition(6, 6, 125)
+	check(level_foe.level.opponent_name == "Level 2" and level_foe.level.deck_name == level_foe.name
+		and false_god.level.opponent_name == false_god.name and false_god.level.deck_name == false_god.name,
+		"challenge captions use the level except for named False Gods while retaining full deck names")
 	check(levels[2].hp == 100 and levels[3].hp == 100 and levels[4].hp == 150 and levels[4].mark_power == 3 and levels[4].draw_power == 2 and levels[6].hp == 200 and levels[6].mark_power == 3, "original AI difficulty settings")
 	check(levels[0].hp == 50 and levels[4].deck_power == 1 and levels[4].low_hand_draw and levels[6].deck_power == 2, "Halfblood stays 64 cards with conditional draws; False God retains doubled deck")
 	check(not levels[5].available and catalog.opponent_definition(5, 6).is_empty(), "Top 50 has no fabricated substitute")

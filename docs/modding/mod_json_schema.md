@@ -159,6 +159,9 @@ Card art: drop a PNG/JPG in the pack's `art/` folder named `<id>.png` (see `art/
 | `stack_count` | int | `1` | Pips per application; editable independently of keyword. |
 | `projectile_shape` | String or int | `0`/`AUTO` | `AUTO` `BALL` `BOLT` `CONE` `BEAM` `BURST` `NONE`, or a raw int 0–6. Cosmetic. |
 | `vfx_scale` | float | `1.0` | |
+| `tracer_particle_id` | String | `""` | Shared `ParticlePreset` ID used along the source-target path. Empty keeps the classic tracer; `__none__` hides it. Cosmetic. |
+| `impact_particle_id` | String | `""` | Shared `ParticlePreset` ID burst at the target. Empty chooses the element default; `__none__` suppresses it. Cosmetic. |
+| `sound_effect_id` | String | `""` | Registered `AudioMgr` sound ID for the hit. Empty chooses the element sound; `__none__` silences it. Cosmetic. |
 | `keyword_value` | int | `-1` | Standardized 0–100 keyword param; `-1` = unset (engine uses legacy floats). |
 | `resist_percent` | float | `0.0` | |
 | `stun_chance` | float | `0.0` | |

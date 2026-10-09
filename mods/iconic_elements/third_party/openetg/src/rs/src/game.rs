@@ -1058,9 +1058,15 @@ impl Game {
 		let code = self.get(target, Stat::card);
 		let source_owner = if self.has_id(source) { self.get_owner(source) } else { 0 };
 		let source_code = if self.has_id(source) { self.get(source, Stat::card) } else { 0 };
+		let hp_after = self.get(target, Stat::hp);
+		let max_hp = self.get(target, Stat::maxhp);
 		if let Some(events) = self.observations.as_mut() {
-			events.extend_from_slice(&[kind, target, source, cause, amount, owner, code, source_owner, source_code]);
+			events.extend_from_slice(&[kind, target, source, cause, amount, owner, code, source_owner, source_code, hp_after, max_hp]);
 		}
+	}
+
+	fn observe_attack(&mut self, source: i16, target: i16, amount: i16) {
+		self.observe(4, target, source, 1, amount);
 	}
 
 	pub fn getIndex(&self, id: i16) -> i32 {
@@ -1604,7 +1610,7 @@ impl Game {
 			.saturating_add(self.proc_pure(Event::Buff, id, 0));
 		etg::calcAdrenaline(
 			adrenaline,
-			if self.get(id, Flag::burrowed) && self.cards.set != CardSet::Original {
+			if self.get(id, Flag::burrowed) {
 				(if dmg > 0 { dmg.saturating_add(1) } else { dmg }) / 2
 			} else {
 				dmg
@@ -1760,6 +1766,8 @@ impl Game {
 				if !data.get(ProcData::stasis) && frozen == 0 && self.get(id, Stat::delayed) == 0 {
 					let mut trueatk = self.trueatk(id);
 					if trueatk != 0 {
+						// Bound one attack, including shield reactions and on-hit effects.
+						self.observe(5, id, id, 1, 0);
 						let owner = self.get_owner(id);
 						let target = self.get_foe(owner);
 						let mut bypass = self.get(id, Flag::momentum);
@@ -1768,14 +1776,18 @@ impl Game {
 							trueatk = (trueatk * 3 + 1) / 2
 						}
 						if self.get(id, Flag::psionic) {
+							self.observe_attack(id, target, trueatk);
 							self.spelldmg(target, trueatk);
 						} else if bypass || trueatk < 0 {
+							self.observe_attack(id, target, trueatk);
 							self.dmg(target, trueatk);
 							let mut hitdata = data.clone();
 							hitdata.dmg = trueatk;
 							self.trigger_data(Event::Hit, id, target, &mut hitdata);
 						} else if kind == Kind::Creature && self.get(target, Stat::gpull) != 0 {
-							let dmg = self.dmg(self.get(target, Stat::gpull), trueatk);
+							let pull = self.get(target, Stat::gpull);
+							self.observe_attack(id, pull, trueatk);
+							let dmg = self.dmg(pull, trueatk);
 							if self.getSkill(id, Event::Hit).iter().any(|&s| s == Skill::vampire) {
 								self.dmg(owner, -dmg);
 							}
@@ -1789,11 +1801,16 @@ impl Game {
 							if shield != 0 {
 								self.trigger_data(Event::Shield, shield, id, &mut hitdata);
 							}
+							let dodged = hitdata.get(ProcData::dodged);
+							let intercepted = shield != 0 && (dodged || truedr > 0 || hitdata.dmg != reducedmg);
+							self.observe(4, if intercepted { shield } else { target }, id,
+								if dodged { 4 } else if intercepted { 5 } else { 1 }, hitdata.dmg);
 							self.dmg(target, hitdata.dmg);
 							if hitdata.dmg != 0 {
 								self.trigger_data(Event::Hit, id, target, &mut hitdata);
 							}
 						}
+						self.observe(6, id, id, 1, 0);
 					}
 				}
 			}
@@ -2116,6 +2133,9 @@ impl Game {
 				return;
 			}
 		}
+		if matches!(self.get_kind(id), Kind::Weapon | Kind::Shield) {
+			return;
+		}
 		if amt > 0 {
 			self.fx(id, Fx::Sfx(Sfx::stasis));
 		}
@@ -2131,6 +2151,9 @@ impl Game {
 			if id == 0 {
 				return;
 			}
+		}
+		if matches!(self.get_kind(id), Kind::Weapon | Kind::Shield) {
+			return;
 		}
 		let ownpoison = self.getSkill(id, Event::OwnPoison);
 		let mut data = ProcData::default();
@@ -2789,6 +2812,10 @@ impl Game {
 				Kind::Permanent => self.addPermCore(owner, c, fromhand),
 				Kind::Creature => self.addCreaCore(owner, c, fromhand),
 				_ => unsafe { core::hint::unreachable_unchecked() },
+			}
+			// Equipment is ready when equipped; only creatures have summoning sickness.
+			if matches!(kind, Kind::Weapon | Kind::Shield) {
+				self.set(c, Stat::casts, 1);
 			}
 		}
 	}

@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "iconic_elements_entropy_vortex"
+display_name = "Iconic Elements · Entropy · Vortex"
+amount = 62
+lifetime = 1.45
+explosiveness = 0.28
+emission_width = 0.86
+emission_height = 0.86
+emission_shape = 3
+emission_inner_ratio = 0.6
+spread = 180.0
+gravity = Vector2(0, 0)
+velocity_min = 6.0
+velocity_max = 22.0
+radial_accel_min = -82.0
+radial_accel_max = -44.0
+tangential_accel_min = 88.0
+tangential_accel_max = 145.0
+orbit_velocity_min = 0.28
+orbit_velocity_max = 0.58
+scale_min = 0.26
+scale_max = 0.82
+scale_curve = 2
+brightness = 1.42
+opacity = 0.92
+fade_in = 0.04
+fade_out = 0.8
+base_color = Color(0.827, 0.184, 0.745, 1)
+palette_colors = PackedColorArray(0.36, 0.03, 0.32, 1, 0.827, 0.184, 0.745, 1, 0.965, 0.64, 0.894, 1)
+texture_size = 44
+glow_power = 1.75

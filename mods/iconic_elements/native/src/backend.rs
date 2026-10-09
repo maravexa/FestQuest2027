@@ -62,7 +62,7 @@ impl NativeEngine {
         match cmd {
             "catalog" => Ok(catalog(&parse_overrides(v)?)),
             "metadata" => Ok(
-                json!({"ok":true,"fx_names":FX_NAMES,"rules_revision":"0.6.1","upstream_revision":"1a86d6f81e020d781ad7c203cede320cced1ca64","set":"Original"}),
+                json!({"ok":true,"fx_names":FX_NAMES,"presentation_version":2,"rules_revision":env!("ICONIC_ELEMENTS_RULES_REVISION"),"upstream_revision":"1a86d6f81e020d781ad7c203cede320cced1ca64","set":"Original"}),
             ),
             "generate_deck" => {
                 let e1 = integer(v, "e1", 0, 12, None)? as i8;
@@ -142,8 +142,126 @@ impl NativeEngine {
                 self.last_move = json!({"type":"disconnect","side":side-1});
                 self.reply(v)
             }
+            "sandbox" => {
+                self.sandbox(v)?;
+                self.revision += 1;
+                self.fx.clear();
+                self.observations.clear();
+                self.last_move = json!({"type":"sandbox","operation":v.get("operation").cloned().unwrap_or(Value::Null)});
+                self.reply(v)
+            }
             _ => Err(format!("Unknown command: {cmd}")),
         }
+    }
+
+    /// Developer-only match mutation used by the Godot sandbox UI. The adapter deliberately
+    /// keeps this separate from legal player actions: sandbox state still lives in `Game`, so the
+    /// next AI search, target query and snapshot all observe the edited state.
+    fn sandbox(&mut self, v: &Value) -> Result<(), String> {
+        let operation = v.get("operation").and_then(Value::as_str).ok_or("Missing sandbox operation")?;
+        let g = self.game.as_mut().ok_or("Match has not started")?;
+        match operation {
+            "quanta" => {
+                let side = integer(v, "side", 0, 1, None)? as i16 + 1;
+                let element = integer(v, "element", 1, 12, None)? as usize - 1;
+                let value = integer(v, "value", 0, 75, None)? as u8;
+                g.get_player_mut(side).quanta[element] = value;
+            }
+            "player" => {
+                let side = integer(v, "side", 0, 1, None)? as i16 + 1;
+                let max_hp = integer(v, "max_hp", 1, i16::MAX as i64, Some(g.get(side, Stat::maxhp) as i64))? as i16;
+                let hp = integer(v, "hp", -32767, i16::MAX as i64, Some(g.get(side, Stat::hp) as i64))? as i16;
+                let poison = integer(v, "poison", -999, 999, Some(g.get(side, Stat::poison) as i64))? as i16;
+                let mark = integer(v, "mark", 0, 12, Some(g.get_player(side).mark as i64))? as i8;
+                let mark_power = integer(v, "mark_power", 0, 99, Some(g.get_player(side).markpower as i64))? as i8;
+                let draw_power = integer(v, "draw_power", 1, 8, Some(g.get_player(side).drawpower as i64))? as u8;
+                g.set(side, Stat::maxhp, max_hp);
+                g.set(side, Stat::hp, hp.min(max_hp));
+                g.set(side, Stat::poison, poison);
+                let player = g.get_player_mut(side);
+                player.mark = mark;
+                player.markpower = mark_power;
+                player.drawpower = draw_power;
+                if let Some(turn) = v.get("turn") {
+                    g.turn = turn.as_i64().filter(|n| (0..=1).contains(n)).ok_or("turn must be 0 or 1")? as i16 + 1;
+                }
+                if v.get("resume").and_then(Value::as_bool).unwrap_or(false) {
+                    g.winner = 0;
+                    g.phase = Phase::Play;
+                }
+            }
+            "spawn" => {
+                let side = integer(v, "side", 0, 1, None)? as i16 + 1;
+                let code = integer(v, "code", 1, i16::MAX as i64, None)? as i16;
+                let card = *original_card(code)?;
+                let zone = v.get("zone").and_then(Value::as_str).ok_or("Missing sandbox zone")?;
+                let id = g.new_thing(code, side);
+                match zone {
+                    "hand" => {
+                        if g.addCard(side, id) < 0 { return Err("That hand is full".into()); }
+                    }
+                    "creature" => {
+                        if card.kind != Kind::Creature { return Err("Choose a creature card".into()); }
+                        let slot = integer(v, "slot", 0, 22, None)? as usize;
+                        if g.get_player(side).creatures[slot] != 0 { return Err("That creature cell is occupied".into()); }
+                        g.get_player_mut(side).creatures[slot] = id;
+                        g.set_kind(id, Kind::Creature);
+                    }
+                    "permanent" => {
+                        if card.kind != Kind::Permanent { return Err("Choose a permanent or pillar card".into()); }
+                        let slot = integer(v, "slot", 0, 15, Some(g.get_player(side).permanents.iter().position(|&x| x == 0).unwrap_or(16) as i64))? as usize;
+                        if slot >= 16 || g.get_player(side).permanents[slot] != 0 { return Err("That permanent cell is occupied".into()); }
+                        g.get_player_mut(side).permanents[slot] = id;
+                        g.set_kind(id, Kind::Permanent);
+                    }
+                    "weapon" => {
+                        if card.kind != Kind::Weapon { return Err("Choose a weapon card".into()); }
+                        g.get_player_mut(side).weapon = id;
+                        g.set_kind(id, Kind::Weapon);
+                    }
+                    "shield" => {
+                        if card.kind != Kind::Shield { return Err("Choose a shield card".into()); }
+                        g.get_player_mut(side).shield = id;
+                        g.set_kind(id, Kind::Shield);
+                    }
+                    _ => return Err("Unknown sandbox zone".into()),
+                }
+            }
+            "remove" => {
+                let uid = integer(v, "uid", 3, i16::MAX as i64, None)? as i16;
+                sandbox_unlink(g, uid)?;
+            }
+            "edit_card" => {
+                let uid = integer(v, "uid", 3, i16::MAX as i64, None)? as i16;
+                if !g.has_id(uid) || g.getIndex(uid) < 0 { return Err("That card is no longer in play".into()); }
+                for (key, stat, min, max) in [
+                    ("attack", Stat::atk, -999, 999), ("hp", Stat::hp, -999, 999),
+                    ("max_hp", Stat::maxhp, -999, 999), ("cost", Stat::cost, 0, 255),
+                    ("cost_element", Stat::costele, 0, 12), ("cast_cost", Stat::cast, 0, 255),
+                    ("cast_element", Stat::castele, 0, 12), ("charges", Stat::charges, 0, 999),
+                    ("poison", Stat::poison, -999, 999), ("frozen", Stat::frozen, 0, 999),
+                    ("delayed", Stat::delayed, 0, 999), ("casts", Stat::casts, 0, 99),
+                ] {
+                    if v.get(key).is_some() {
+                        g.set(uid, stat, integer(v, key, min, max, None)? as i16);
+                    }
+                }
+                if let Some(value) = v.get("abilities_code") {
+                    let code = value.as_i64().filter(|n| *n == 0 || (1..=i16::MAX as i64).contains(n))
+                        .ok_or("abilities_code must be a valid Original card code or zero")? as i16;
+                    if code == 0 {
+                        g.get_thing_mut(uid).skill.clear();
+                    } else {
+                        original_card(code)?;
+                        let template = g.new_thing(code, g.get_owner(uid));
+                        let skills = g.get_thing(template).skill.clone();
+                        g.get_thing_mut(uid).skill = skills;
+                    }
+                }
+            }
+            _ => return Err("Unknown sandbox operation".into()),
+        }
+        Ok(())
     }
     fn start(&mut self, v: &Value) -> Result<(), String> {
         let decks = v
@@ -268,10 +386,25 @@ impl NativeEngine {
             } else { None }
         } else { None };
         self.fx = g.next(raw[0], raw[1], raw[2], true).unwrap_or_default();
-        self.observations = g.take_observations().chunks_exact(9).map(|event| {
-            json!({"type":match event[0]{2=>"death",3=>"heal",_=>"damage"},"uid":event[1],"source_uid":event[2],
+        let raw_observations = g.take_observations();
+        let mut sequence = 0;
+        let mut groups = Vec::new();
+        self.observations = raw_observations.chunks_exact(11).filter_map(|event| {
+            if event[0] == 5 {
+                sequence += 1;
+                groups.push(sequence);
+                return None;
+            }
+            if event[0] == 6 { groups.pop(); return None; }
+            let group = if let Some(&group) = groups.last() { group } else if targeted_ability.is_some() {
+                0
+            } else { sequence += 1; sequence };
+            Some(json!({"type":match event[0]{2=>"death",3=>"heal",4=>"attack",_=>"damage"},"uid":event[1],"source_uid":event[2],
+                "presentation_id":format!("{}:{}", self.revision + 1, group),
+                "outcome":match event[3]{4=>"dodge",5=>"block",_=>"hit"},
                 "cause":match event[3]{1=>"attack",2=>"poison",3=>"ability",_=>"effect"},
-                "amount":event[4],"side":event[5]-1,"code":event[6],"source_side":event[7]-1,"source_code":event[8]})
+                "amount":event[4],"side":event[5]-1,"code":event[6],"source_side":event[7]-1,"source_code":event[8],
+                "hp_after":event[9],"max_hp":event[10]}))
         }).collect();
         if let Some(mut ability) = targeted_ability {
             let damage: i64 = self.observations.iter().filter(|event| event["type"]=="damage"
@@ -279,7 +412,8 @@ impl NativeEngine {
                 .map(|event|event["amount"].as_i64().unwrap_or(0)).sum();
             ability["damage"] = json!(damage);
             ability["element"] = if ability["cast_cost"].as_i64().unwrap_or(0)>0 { ability["cast_element"].clone() } else { ability["source_element"].clone() };
-            self.observations.push(ability);
+            ability["presentation_id"] = json!(format!("{}:0", self.revision + 1));
+            self.observations.insert(0, ability);
         }
         self.revision += 1;
         if g.turn - 1 != side {
@@ -362,6 +496,31 @@ fn original_card(code: i16) -> Result<&'static card::Card, String> {
         .iter()
         .find(|c| c.code == code)
         .ok_or_else(|| format!("Unknown Original card code {code}; no substitute is available"))
+}
+fn sandbox_unlink(g: &mut Game, uid: i16) -> Result<(), String> {
+    if !g.has_id(uid) || g.getIndex(uid) < 0 {
+        return Err("That card is no longer in play".into());
+    }
+    let owner = g.get_owner(uid);
+    if !(1..=2).contains(&owner) {
+        return Err("That card has no editable owner".into());
+    }
+    let player = g.get_player_mut(owner);
+    if player.weapon == uid { player.weapon = 0; return Ok(()); }
+    if player.shield == uid { player.shield = 0; return Ok(()); }
+    if let Some(index) = player.hand.iter().position(|&id| id == uid) {
+        player.hand_remove(index);
+        return Ok(());
+    }
+    if let Some(cell) = player.creatures.iter_mut().find(|id| **id == uid) {
+        *cell = 0;
+        return Ok(());
+    }
+    if let Some(cell) = player.permanents.iter_mut().find(|id| **id == uid) {
+        *cell = 0;
+        return Ok(());
+    }
+    Err("That card is not in an editable zone".into())
 }
 fn validate_move(g: &Game, side: i16, m: GameMove) -> Result<(), String> {
     if g.winner != 0 || g.phase != Phase::Play {
@@ -464,6 +623,96 @@ mod observation_tests {
     use etg::skill::Skill;
 
     #[test]
+    fn sandbox_mutations_remain_authoritative_for_subsequent_rules() {
+        let mut engine = NativeEngine::default();
+        assert_eq!(engine.request(json!({"cmd":"start","starting_side":0,"seed":21,
+            "decks":[vec![1100;30],vec![1600;30]],"marks":[1,6]}))["ok"], true);
+        let quanta = engine.request(json!({"cmd":"sandbox","operation":"quanta","side":0,"element":6,"value":44}));
+        assert_eq!(quanta["state"]["players"][0]["quanta"]["6"], 44);
+        let player = engine.request(json!({"cmd":"sandbox","operation":"player","side":1,
+            "hp":321,"max_hp":400,"poison":-3,"mark":8,"mark_power":7,"draw_power":2,"turn":1}));
+        assert_eq!(player["state"]["players"][1]["hp"], 321);
+        assert_eq!(player["state"]["players"][1]["mark"], 8);
+        assert_eq!(player["state"]["turn"], 1);
+        let spawned = engine.request(json!({"cmd":"sandbox","operation":"spawn","side":0,
+            "zone":"creature","slot":9,"code":1502}));
+        assert_eq!(spawned["ok"], true);
+        let uid = spawned["state"]["players"][0]["creatures"].as_array().unwrap().iter()
+            .find(|unit| unit["slot"] == 9).unwrap()["uid"].as_i64().unwrap();
+        let edited = engine.request(json!({"cmd":"sandbox","operation":"edit_card","uid":uid,
+            "attack":77,"hp":66,"max_hp":88,"cast_cost":0,"casts":1,"abilities_code":0}));
+        let creature = edited["state"]["players"][0]["creatures"].as_array().unwrap().iter()
+            .find(|unit| unit["uid"] == uid).unwrap();
+        assert_eq!((creature["attack"].as_i64().unwrap(), creature["hp"].as_i64().unwrap()), (77, 66));
+        assert_eq!(creature["skills"], json!({}));
+        let removed = engine.request(json!({"cmd":"sandbox","operation":"remove","uid":uid}));
+        assert!(!removed["state"]["players"][0]["creatures"].as_array().unwrap().iter().any(|unit| unit["uid"] == uid));
+        assert!(engine.request(json!({"cmd":"sandbox","operation":"spawn","side":1,"zone":"hand","code":1100}))["ok"] == true);
+    }
+
+    #[test]
+    fn attack_groups_follow_resolved_dodges_and_preserve_rng() {
+        let mut outcomes = [false; 2];
+        for seed in 1..40 {
+            let mut engine = NativeEngine::default();
+            assert_eq!(engine.request(json!({"cmd":"start","starting_side":0,"seed":seed,
+                "decks":[vec![1600;30],vec![1700;30]],"marks":[6,7]}))["ok"],true);
+            let g = engine.game.as_mut().unwrap();
+            let attacker = g.new_thing(1502,1);
+            g.addCrea(1,attacker);
+            g.set(attacker,Stat::adrenaline,1);
+            let shield = g.new_thing(1904,2);
+            g.setShield(2,shield);
+            let mut unobserved = g.clone();
+            unobserved.r#move(GameMove::End(0));
+            let response = engine.request(json!({"cmd":"action","type":"end_turn","side":0}));
+            assert_eq!(response["ok"],true);
+            let events = response["state"]["observations"].as_array().unwrap();
+            let attacks: Vec<_> = events.iter().filter(|e| e["type"] == "attack").collect();
+            assert!(attacks.len() > 1);
+            let mut ids = std::collections::HashSet::new();
+            for attack in attacks {
+                assert!(ids.insert(attack["presentation_id"].as_str().unwrap()));
+                let dodge = attack["outcome"] == "dodge";
+                outcomes[dodge as usize] = true;
+                assert_eq!(attack["uid"], if dodge { shield } else { 2 });
+                let health: Vec<_> = events.iter().filter(|e| e["type"] == "damage"
+                    && e["presentation_id"] == attack["presentation_id"]).collect();
+                assert_eq!(health.is_empty(), dodge);
+                if !dodge { assert_eq!(health[0]["source_uid"], attacker); }
+            }
+            let observed = engine.game.as_mut().unwrap();
+            assert_eq!(observed.hash(), unobserved.hash());
+            assert_eq!(observed.next32(), unobserved.next32());
+        }
+        assert_eq!(outcomes,[true,true],"exercise both outcomes of the probabilistic shield");
+    }
+
+    #[test]
+    fn momentum_and_live_ability_descriptions_use_runtime_state() {
+        let mut engine = NativeEngine::default();
+        engine.request(json!({"cmd":"start","starting_side":0,"seed":4,
+            "decks":[vec![1600;30],vec![1700;30]],"marks":[6,7]}));
+        let g = engine.game.as_mut().unwrap();
+        let attacker = g.new_thing(1502,1);
+        g.addCrea(1,attacker);
+        g.set(attacker,Flag::momentum,true);
+        let shield = g.new_thing(2205,2);
+        g.setShield(2,shield);
+        g.setSkill(attacker,Event::Cast,&[Skill::lightning]);
+        let before = unit(g,attacker,0,&[]);
+        assert!(before["description"].as_str().unwrap().to_lowercase().contains("damage"));
+        g.setSkill(attacker,Event::Cast,&[]);
+        let after = unit(g,attacker,0,&[]);
+        assert_ne!(before["description"],after["description"]);
+        let result = engine.request(json!({"cmd":"action","type":"end_turn","side":0}));
+        let events = result["state"]["observations"].as_array().unwrap();
+        let attack = events.iter().find(|e|e["type"]=="attack").unwrap();
+        assert_eq!(attack["uid"],2);
+        assert_ne!(attack["outcome"],"dodge");
+    }
+
+    #[test]
     fn flooding_snapshot_marks_boundary_and_actual_vulnerability() {
         let mut game = Game::new(1,CardSet::Original,2,0);
         for side in 1..=2 { game.set_leader(side,side); }
@@ -521,7 +770,27 @@ mod observation_tests {
         assert_eq!(result["ok"],true);
         assert_eq!(result["state"]["players"][1]["hp"],92);
         let events=result["state"]["observations"].as_array().unwrap();
-        assert!(events.iter().any(|event|event["type"]=="heal" && event["uid"]==2 && event["amount"]==2 && event["cause"]=="poison"));
+        assert!(events.iter().any(|event|event["type"]=="heal" && event["uid"]==2 && event["amount"]==2 && event["cause"]=="poison" && event["hp_after"]==92 && event["max_hp"]==100));
+    }
+
+    #[test]
+    fn player_observations_keep_exact_intermediate_hp_and_capped_healing() {
+        let mut engine = NativeEngine::default();
+        assert_eq!(engine.request(json!({"cmd":"start","starting_side":0,"seed":13,"decks":[vec![1100;30],vec![1700;30]],"marks":[1,7]}))["ok"],true);
+        let g = engine.game.as_mut().unwrap();
+        g.set(2, Stat::hp, 99);
+        g.set(2, Stat::poison, -2);
+        let attacker = g.new_thing(1502, 1);
+        g.addCrea(1, attacker);
+        g.set(attacker, Stat::atk, 3);
+        let result = engine.request(json!({"cmd":"action","type":"end_turn","side":0}));
+        let health: Vec<_> = result["state"]["observations"].as_array().unwrap().iter()
+            .filter(|event| event["uid"]==2 && matches!(event["type"].as_str(), Some("heal" | "damage"))).collect();
+        assert_eq!(health.len(), 2);
+        assert_eq!((health[0]["type"].as_str().unwrap(), health[0]["amount"].as_i64().unwrap(), health[0]["hp_after"].as_i64().unwrap()), ("heal", 1, 100));
+        assert_eq!((health[1]["type"].as_str().unwrap(), health[1]["amount"].as_i64().unwrap(), health[1]["hp_after"].as_i64().unwrap()), ("damage", 3, 97));
+        assert!(result["state"]["observations"].as_array().unwrap().iter()
+            .any(|event| event["type"]=="attack" && event["source_uid"]==attacker && event["uid"]==2 && event["amount"]==3));
     }
 }
 

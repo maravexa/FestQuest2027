@@ -564,9 +564,9 @@ func _auto_attack_undefended_player(attacking_is_player: bool) -> bool:
 		while creature.is_alive() and creature.can_attack():
 			_resolve_direct_player_damage(creature, target_is_player)
 			creature.combat_turns_remaining -= 1
-			if _check_hp_death():
-				return true
-	return false
+	# Every swing was committed together when the turn ended. Decide the match only
+	# after the volley so all attacks land and the final HP can show overkill.
+	return _check_hp_death()
 
 # ---------------------------------------------------------------------------
 # DRAW phase — automatic, no player decisions
@@ -1651,8 +1651,10 @@ func request_resolve_single_direct_attack(attacker: TCGCardInstance) -> Dictiona
 	attacker.commit_combat_turns()
 	var damage: int = _resolve_direct_player_damage(attacker, false)
 	attacker.combat_turns_remaining -= 1
-	var dead: bool = _check_hp_death()
-	return {"damage": damage, "dead": dead}
+	# The battle controller submits all selected arrows as one volley and performs
+	# the terminal check after its loop. Returning early here used to discard every
+	# selected swing after the first lethal one.
+	return {"damage": damage, "dead": false}
 
 ## Player request: skip remaining combat actions.
 func request_skip_combat() -> void:
@@ -2114,8 +2116,6 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 
 				_resolve_direct_player_damage(attacker, not side)
 				attacker.combat_turns_remaining -= 1
-				if _check_hp_death():
-					return
 				if ai_action_delay > 0.0 and is_inside_tree():
 					await get_tree().create_timer(ai_action_delay).timeout
 				continue

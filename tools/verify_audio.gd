@@ -56,6 +56,7 @@ func _process(_delta: float) -> bool:
 	_check_sfx_registry(audio)
 	_check_element_coverage(audio)
 	_check_music(audio)
+	_check_music_unlocks(audio)
 	_check_mix_roundtrip(audio)
 	# Playback is checked last and asynchronously: it needs real frames to elapse for the
 	# crossfade tween to run, which the synchronous checks above do not. It prints the verdict
@@ -145,6 +146,27 @@ func _check_music(audio: Node) -> void:
 		_ok(str(track_id), loops, "%.1fs, looping" % stream.get_length() if loops else "NOT looping")
 
 
+func _check_music_unlocks(audio: Node) -> void:
+	print("- music discovery and radio")
+	var track_id := &"verification_discovery"
+	audio.register_music(track_id, "res://assets/audio/music/menu_theme.ogg", "Verification Discovery", "Verification", true, 3.0)
+	_ok("registered locked music starts hidden", not audio.is_music_unlocked(track_id) and track_id not in audio.music_ids(true))
+	_ok("registered music retains its loudness trim", is_equal_approx(audio.music_gain_db(track_id), 3.0))
+	var notifications: Array = []
+	audio.music_unlocked.connect(func(id: StringName, title: String) -> void: notifications.append([id, title]), CONNECT_ONE_SHOT)
+	_ok("first encounter unlocks music", audio.unlock_music(track_id))
+	_ok("unlocked music enters browser", audio.is_music_unlocked(track_id) and track_id in audio.music_ids(true))
+	_ok("music unlock emits display metadata", notifications == [[track_id, "Verification Discovery"]])
+	_ok("repeat encounter is idempotent", not audio.unlock_music(track_id))
+
+	var popup_script := load("res://shared/ui/audio_settings_popup.gd") as GDScript
+	var popup: Control = popup_script.new()
+	root.add_child(popup)
+	_ok("audio popup includes radio mode", popup._radio != null and popup._radio.radio_mode)
+	_ok("radio lists unlocked track", popup._radio._find_entry(track_id).get("title", "") == "Verification Discovery")
+	popup.queue_free()
+
+
 ## Setting a level must reach the bus and survive a save/load cycle. This is the check that would
 ## have caught a silently-failing settings write.
 func _check_mix_roundtrip(audio: Node) -> void:
@@ -209,8 +231,8 @@ func _check_playback(audio: Node) -> void:
 
 	var player: AudioStreamPlayer = audio._music_players[audio._music_active]
 	_ok("music player is playing", player.playing)
-	_ok("fade reached unity (not NaN/-inf)",
-		is_finite(player.volume_db) and is_equal_approx(player.volume_db, 0.0),
+	_ok("fade reached the track's normalized gain (not NaN/-inf)",
+		is_finite(player.volume_db) and is_equal_approx(player.volume_db, audio.music_gain_db(&"menu")),
 		"%.2f dB" % player.volume_db)
 
 	# Re-requesting the same track must not restart it — menus rely on this.

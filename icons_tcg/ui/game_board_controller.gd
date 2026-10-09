@@ -426,6 +426,21 @@ func reconcile_aura_shields() -> void:
 		return
 	board_state.refresh_all_auras()
 
+## Presentation-only identity HP held while a resolved face volley is being animated. Combat has
+## already advanced the authoritative board through every hit, so ordinary full-board refreshes
+## must not jump the bar to that final value before the queued tracers reach the player square.
+## The results presenter clears the entry after the last hit; no rules code reads this dictionary.
+var _presented_identity_hp: Dictionary = {}
+
+func present_identity_hp(is_player: bool, current_hp: int, max_hp: int) -> void:
+	_presented_identity_hp[is_player] = {"current": current_hp, "max": max_hp}
+	var identity: IdentitySquare = _player_identity if is_player else _opp_identity
+	if identity != null:
+		identity.update_hp(current_hp, max_hp)
+
+func clear_presented_identity_hp(is_player: bool) -> void:
+	_presented_identity_hp.erase(is_player)
+
 func refresh_full_board() -> void:
 	if board_state == null:
 		return
@@ -441,8 +456,12 @@ func refresh_full_board() -> void:
 	_refresh_slot_array(_opp_back_slots, board_state.opponent_back_row)
 
 	# Identity squares
-	_player_identity.update_hp(board_state.player_hp, board_state.player_max_hp)
-	_opp_identity.update_hp(board_state.opponent_hp, board_state.opponent_max_hp)
+	var player_hp: Dictionary = _presented_identity_hp.get(true, {
+		"current": board_state.player_hp, "max": board_state.player_max_hp})
+	var opponent_hp: Dictionary = _presented_identity_hp.get(false, {
+		"current": board_state.opponent_hp, "max": board_state.opponent_max_hp})
+	_player_identity.update_hp(int(player_hp.current), int(player_hp.max))
+	_opp_identity.update_hp(int(opponent_hp.current), int(opponent_hp.max))
 
 	# Deck counts
 	_player_deck.update_count(board_state.player_deck.size())

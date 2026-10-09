@@ -25,6 +25,7 @@ BUNDLED_MOD_CHECKS.add("mod_presentation_api")
 BUNDLED_MOD_CHECKS.add("iconic_elements_oracle")
 # A zero exit alone cannot distinguish a complete GDScript check from an aborted section.
 CHECKS = {
+    "particle_editor": (["tools/verify_particle_editor.tscn"], r"^PARTICLE EDITOR: PASS \([0-9]+ checks; 0 failures\)$"),
     "mod_currencies": (["tools/verify_mod_currencies.tscn"], r"^MOD CURRENCIES: PASS$"),
     "iconic_elements_oracle": (["mods/iconic_elements/tests/verify_oracle.tscn"], r"^ICONIC ELEMENTS ORACLE: PASS \([0-9]+ checks; 0 failures\)$"),
     "mod_presentation_api": (["tools/verify_mod_presentation_api.tscn"], r"^MOD PRESENTATION API: PASS \([0-9]+ checks; 0 failures\)$"),

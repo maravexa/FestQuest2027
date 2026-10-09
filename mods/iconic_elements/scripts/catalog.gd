@@ -271,7 +271,10 @@ func opponent_definition(level_id: int, element: int, seed_value: int = -1) -> D
 		error = "No valid Original deck is available for this challenger."
 		return {}
 	opponent["level"] = level.duplicate(true)
-	opponent.level["name"] = "%s · %s" % [level.name, opponent.name]
+	# Keep the compact board caption at the challenge level. False Gods are the
+	# named exception; the identity popup still exposes the full deck name for all levels.
+	opponent.level["opponent_name"] = str(opponent.name) if level_id == 6 else str(level.name)
+	opponent.level["deck_name"] = str(opponent.name)
 	error = ""
 	return opponent
 

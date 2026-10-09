@@ -11,9 +11,7 @@ The source files were supplied to this repository as CC0 on 2026-10-06. The
 already retained with the shared symbol library. [`manifest.json`](manifest.json)
 records source and derived hashes so later changes cannot silently alter the set.
 
-Original Elements has twelve Marks, so no Chroma image was supplied. Chroma-only
-costs continue using the pinned rainbow `e0.png` from openEtG; elements 1–12 do
-not use the openEtG orbs.
+Original Elements has twelve Marks. Chroma costs use text without a symbol.
 
 The alpha conversion used ImageMagick:
 
@@ -22,5 +20,7 @@ magick SOURCE.webp -alpha on -fuzz 10% -fill none \
   -draw 'alpha 0,0 floodfill' OUTPUT.png
 ```
 
-Run `python3 mods/iconic_elements/assets/build_quanta.py --check` from the
-repository root to verify all sources, outputs and the Chroma exception.
+Run `python3 mods/iconic_elements/assets/build_quanta.py --runtime-only` from the
+repository root to verify bundled PNG hashes. Full source verification with
+`--check` additionally requires the original authoring WebPs under `../import/marks/`;
+those source files are not present in every checkout.

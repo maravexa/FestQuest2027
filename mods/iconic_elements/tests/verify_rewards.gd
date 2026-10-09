@@ -4,6 +4,7 @@ const Match = preload("res://mods/iconic_elements/scripts/match.gd")
 const Loot = preload("res://mods/iconic_elements/scripts/loot_policy.gd")
 const Collection = preload("res://mods/iconic_elements/scripts/collection_service.gd")
 const Rewards = preload("res://mods/iconic_elements/scripts/reward_flow.gd")
+const ProfileGuard = preload("res://mods/iconic_elements/tests/test_profile_guard.gd")
 var failures := 0
 var checks := 0
 var catalog = Catalog.new()
@@ -17,6 +18,9 @@ func check(condition: bool, label: String) -> void:
 		push_error("IconicElements rewards: " + label)
 
 func _ready() -> void:
+	if not ProfileGuard.require_isolated("Iconic Elements rewards"):
+		AudioMgr.request_quit(2)
+		return
 	run.call_deferred()
 
 func fresh() -> RefCounted:
@@ -83,7 +87,8 @@ func run() -> void:
 	var doubloons_before := CurrencyMgr.get_doubloons_raw()
 	var paid: Dictionary = rewards.settle()
 	check(CurrencyMgr.get_doubloons_raw() == doubloons_before, "Elements rewards leave shared Doubloons untouched")
-	check(paid.fresh and paid.doubloons == 2 and paid.spins == 0, "Level 0 pays its tutorial reward without spins")
+	check(paid.fresh and paid.doubloons == 2 and paid.spins == 0 and paid.full_health_bonus,
+		"Level 0 doubles Electrum for a full-health victory without adding spins")
 	check(CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance + int(paid.doubloons), "legitimate currency credited")
 	check(AchievementMgr.is_unlocked(&"mod:iconic_elements:first_victory"), "settled campaign win earns mod achievement")
 	check(rewards.settle() == paid and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance + int(paid.doubloons), "repeated terminal settlement pays once")
@@ -109,6 +114,13 @@ func run() -> void:
 	balance = CurrencyMgr.get_currency(Collection.CURRENCY_ID)
 	var loss: Dictionary = flow(lost, 6).settle()
 	check(loss.fresh and loss.spins == 0 and loss.doubloons == 0 and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance, "defeat/concede no reward or currency penalty")
+	var sandbox = fresh()
+	sandbox.set_meta("iconic_elements_sandbox_used", true)
+	sandbox.winner = 0
+	var sandbox_grant: Dictionary = flow(sandbox, 6).settle()
+	check(not sandbox_grant.fresh and sandbox_grant.doubloons == 0 and sandbox_grant.spins == 0
+		and str(sandbox_grant.note).contains("Sandbox") and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance,
+		"sandbox-touched matches never award currency, progression or spins")
 	for seat: int in [0, 1, -1]:
 		var online = fresh()
 		online.winner = 0
@@ -143,6 +155,11 @@ func run() -> void:
 	var excluded: CardDefinition = CardDatabase.get_card(&"mg_fire_mage_mik")
 	var slots := SlotMachineController.new()
 	add_child(slots)
+	check(is_equal_approx(SlotMachineController.SPIN_DURATION + SlotMachineController.LOCK_DURATION + SlotMachineController.RESULT_HOLD, 4.0)
+		and is_equal_approx(SlotMachineController.SPIN_DURATION, 1.0)
+		and is_equal_approx(SlotMachineController.LOCK_DURATION, 2.0)
+		and is_equal_approx(SlotMachineController.RESULT_HOLD, 1.0),
+		"shared reels divide every four-second spin into spin, lock and result phases")
 	slots.reward_card_filter = Rewards.card_allowed
 	slots.reward_card_texture = rewards._card_texture
 	slots.configure([excluded, allowed], 0)
@@ -160,19 +177,35 @@ func run() -> void:
 	prize_flow.opponent_ids = ["etg_v_3620"]
 	var result: PostGameController = prize_flow.present(self)
 	check(result != null and result.visible and result._slot_machine._spins_remaining == 3, "shared PostGameController opens actual FalseGod spoils")
+	check(result._rewards_note_label.visible and result._rewards_note_label.text.contains("Electrum reward doubled"),
+		"Rewards tab explicitly reports the full-health Electrum multiplier")
 	var spin_balance := CurrencyMgr.get_currency(Collection.CURRENCY_ID)
 	var copies := original_owned()
 	var icons_copies := total_owned()
 	var s27_copies := total_owned(Constants.Season.S27)
 	result._on_action_pressed()
 	check(result._slot_machine.is_spinning(), "SPIN ALL starts real reward machine")
+	var flashed_cards: Array[String] = []
+	result._slot_machine.card_won.connect(func(card: CardDefinition) -> void:
+		if result._reward_flash_texture.texture != null and result._reward_flash_name.text == card.card_name:
+			flashed_cards.append(card.card_name))
 	await result._slot_machine.finished
 	check(not result._slot_machine.has_spins_remaining() and result._slot_machine._spins_remaining == 0, "all three Original FalseGod spins consumed")
 	check(CurrencyMgr.get_currency(Collection.CURRENCY_ID) == spin_balance + 15, "three triples also receive their first-two matching5 Electrum each")
 	check(original_owned() == copies + 3, "three matching Relic outcomes persist in EtG collection")
 	check(total_owned() == icons_copies, "EtG rewards never write donor cards into core Icons collection")
 	check(result._won_cards.size() == 3 and result._won_cards[0].id == StringName(Loot.RELIC_ID), "shared result tiles name actual Original prize")
+	check(flashed_cards.size() == 3 and result._reward_flash_texture.texture == null,
+		"each won card flashes beside the shared reels and the final flash clears when spins finish")
 	check(result._reward_texture(result._reward_entries[0]) != null, "Original prize uses mapped card art in reward tile")
+	var reward_tiles := result._rewards_row.get_children()
+	var reward_images: Array[Node] = reward_tiles[0].find_children("*", "TextureRect", true, false) if not reward_tiles.is_empty() else []
+	var reward_labels: Array[Node] = reward_tiles[0].find_children("*", "Label", true, false) if not reward_tiles.is_empty() else []
+	check(not reward_images.is_empty() and reward_images[0].visible
+		and reward_images[0].stretch_mode == TextureRect.STRETCH_SCALE
+		and reward_images[0].texture is AtlasTexture
+		and reward_labels.any(func(label: Label) -> bool: return label.text == result._won_cards[0].card_name),
+		"Rewards tab fills focused card art and preserves the awarded card name")
 	result._on_reward_tile_pressed(0)
 	check(result._reward_preview != null and result._reward_preview.find_children("*", "CardDetailCreaturePanel", true, false).size() == 1, "reward tile opens shared mod-specific detail preview")
 	result._close_reward_preview()
@@ -220,9 +253,7 @@ func run() -> void:
 	menu._start_level(0)
 	menu.match_state.winner = 1
 	menu._reward_flow.settle()
-	menu._show_results()
-	await get_tree().process_frame
-	await get_tree().process_frame
+	await menu._show_results()
 	check(menu._overlay is PostGameController and menu._overlay.visible, "normal terminal action replaces board with postgame")
 	menu._overlay._on_action_pressed()
 	check(menu._overlay == null and menu._profile_bar.visible and menu._menu.visible, "result dismissal restores usable menu and ProfileBar")
@@ -230,9 +261,7 @@ func run() -> void:
 	balance = CurrencyMgr.get_currency(Collection.CURRENCY_ID)
 	menu.match_state.winner = 0
 	menu._reward_flow.settle()
-	menu._show_results()
-	await get_tree().process_frame
-	await get_tree().process_frame
+	await menu._show_results()
 	check(menu._overlay is PostGameController and menu._overlay._slot_machine.has_spins_remaining(), "resolved Original match automatically opens Spoils of War")
 	check(CurrencyMgr.get_currency(Collection.CURRENCY_ID) > balance, "normal winning action awards legitimate currency")
 	menu._overlay._on_action_pressed()

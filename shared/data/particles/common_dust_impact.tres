@@ -1,0 +1,33 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "common_dust_impact"
+display_name = "Common · Dust Impact"
+amount = 44
+lifetime = 1.15
+explosiveness = 0.92
+emission_width = 0.44
+emission_height = 0.44
+emission_shape = 1
+spread = 86.0
+gravity = Vector2(0, 72)
+velocity_min = 40.0
+velocity_max = 125.0
+linear_accel_min = -72.0
+linear_accel_max = -24.0
+scale_min = 0.45
+scale_max = 1.25
+scale_curve = 1
+brightness = 0.9
+opacity = 0.7
+fade_in = 0.03
+fade_out = 0.7
+blend_mode = 0
+base_color = Color(0.62, 0.5, 0.36, 1)
+palette_colors = PackedColorArray(0.32, 0.24, 0.16, 1, 0.62, 0.5, 0.36, 1, 0.8, 0.72, 0.6, 1)
+texture_size = 40
+glow_power = 1.0
+texture_shape = 4

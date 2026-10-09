@@ -2,7 +2,7 @@ extends Node
 ## Host-authoritative alternate engine. RPC node lives at /root/IconicElementsBridge.
 ## Client requests never include a trusted seat, state, card definition or random seed.
 const NODE_NAME: StringName = &"IconicElementsBridge"
-const RULESET = {"id": "iconic_elements", "name": "Iconic Elements", "version": "0.6.1"}
+const RULESET = {"id": "iconic_elements", "name": "Iconic Elements", "version": Constants.BUILD_VERSION + ".presentation3"}
 const CLOCK_SYNC_INTERVAL: float = 0.25
 const STANDARD_TURN_SECONDS: float = MultiplayerBattleViewController.MP_TURN_SECONDS
 const DeckRules = preload("res://mods/iconic_elements/scripts/deck_rules.gd")
@@ -12,6 +12,7 @@ const MatchScript = preload("res://mods/iconic_elements/scripts/match.gd")
 signal state_changed
 signal action_rejected(reason: String)
 signal sync_failed(reason: String)
+signal presentation_released
 
 var session: MultiplayerSession
 var catalog: RefCounted
@@ -25,6 +26,42 @@ var _allowed_ids: Dictionary = {}
 var _clock_turn: int = -1
 var _clock_sync_elapsed: float = 0.0
 var _received_initial_view: bool = false
+var _local_presenting := false
+var _peer_presenting := false
+var _remote_presenting := false
+
+func presentation_finished(revision: int) -> void:
+	if revision != engine.revision:
+		return
+	if session.role == MultiplayerSession.Role.HOST:
+		_local_presenting = false
+		_release_presentations_if_ready()
+	elif session.role == MultiplayerSession.Role.PLAYER and multiplayer.has_multiplayer_peer():
+		_rpc_presentation_finished.rpc_id(1, revision)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_presentation_finished(revision: int) -> void:
+	if session.role == MultiplayerSession.Role.HOST and multiplayer.get_remote_sender_id() == _opponent_id and revision == engine.revision:
+		_peer_presenting = false
+		_release_presentations_if_ready()
+
+func _release_presentations_if_ready() -> void:
+	if _local_presenting or _peer_presenting:
+		return
+	for peer: int in session.get_viewer_peer_ids():
+		if _sent_catalog.has(peer):
+			_rpc_presentation_released.rpc_id(peer, engine.revision, engine.timer_seconds)
+	presentation_released.emit()
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_presentation_released(revision: int, seconds: float) -> void:
+	if revision == engine.revision:
+		_remote_presenting = false
+		engine.timer_seconds = seconds
+		presentation_released.emit()
+
+func presentation_pending() -> bool:
+	return _local_presenting or _peer_presenting or _remote_presenting
 
 func configure(p_session: MultiplayerSession, p_catalog: RefCounted, config: Dictionary) -> bool:
 	session = p_session
@@ -88,8 +125,13 @@ func submit_action(action: Dictionary) -> void:
 		_rpc_action.rpc_id(1, action, engine.revision)
 
 func _commit(side: int, action: Dictionary, timed_out: bool = false) -> bool:
+	if presentation_pending():
+		engine.error = "Wait for the current action to finish."
+		return false
 	if not engine.apply_action(side, action):
 		return false
+	_local_presenting = true
+	_peer_presenting = _sent_catalog.has(_opponent_id)
 	if timed_out:
 		engine.log.append("%s's turn timer expired." % str(engine.players[side].name))
 	_update_clock_after_action()
@@ -110,7 +152,9 @@ func _send_view(id: int) -> void:
 	var side: int = 1 if id == _opponent_id and session.role_of(id) == MultiplayerSession.Role.PLAYER else -1
 	var definitions: Dictionary = {} if _sent_catalog.has(id) else engine.wire_catalog()
 	_sent_catalog[id] = true
-	_rpc_sync.rpc_id(id, definitions, engine.view_for_side(side))
+	var snapshot: Dictionary = engine.view_for_side(side)
+	snapshot["presentation_pending"] = presentation_pending()
+	_rpc_sync.rpc_id(id, definitions, snapshot)
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_view() -> void:
@@ -163,6 +207,7 @@ func _rpc_sync(definitions: Dictionary, snapshot: Dictionary) -> void:
 		for id: String in catalog.cards:
 			catalog.cards[id]["art"] = (old_cards.get(id, {}) as Dictionary).get("art")
 		engine.cards = catalog.cards.duplicate(true)
+	_remote_presenting = bool(snapshot.get("presentation_pending", false))
 	engine.receive_view(snapshot)
 	_received_initial_view = true
 	state_changed.emit()
@@ -175,6 +220,7 @@ func _on_peer_disconnected(id: int) -> void:
 	_sent_catalog.erase(id)
 	_last_request.erase(id)
 	if session.role == MultiplayerSession.Role.HOST and id == _opponent_id and engine.winner < 0:
+		_peer_presenting = false
 		if engine.disconnect_side(1):
 			_update_clock_after_action()
 			engine.log.append("Opponent disconnected.")
@@ -199,7 +245,7 @@ func valid_definitions(definitions: Dictionary) -> bool:
 			return false
 		var expected: Dictionary = original.duplicate(true)
 		Customization.apply(expected, changes)
-		for key: String in ["id", "code", "name", "element", "kind", "cost", "cost_element", "attack", "hp", "block", "cast_cost", "cast_element", "upgraded", "skills_raw", "status_raw", "skills", "status", "flags"]:
+		for key: String in ["id", "code", "name", "element", "kind", "cost", "cost_element", "attack", "hp", "block", "cast_cost", "cast_element", "tracer_particle_id", "impact_particle_id", "sound_effect_id", "upgraded", "skills_raw", "status_raw", "skills", "status", "flags"]:
 			if definition.get(key) != expected.get(key):
 				return false
 	return true
@@ -243,13 +289,31 @@ func valid_snapshot_cards(snapshot: Dictionary, definitions: Dictionary) -> bool
 			if not player[zone].is_empty() and not _valid_view_unit(player[zone], definitions):
 				return false
 	var events: Variant = snapshot.get("events", [])
-	if not events is Array or events.size() > 128:
+	if not events is Array or events.size() > 8192:
 		return false
 	for event: Variant in events:
 		if not event is Dictionary:
 			return false
 		if event.has("private") or event.has("visible_to"):
 			return false
+		if event.has("presentation_id") and (not event.presentation_id is String or event.presentation_id.length() > 64):
+			return false
+		if event.has("source_card_id"):
+			var source_card_id: Variant = event.source_card_id
+			if not source_card_id is String or (not source_card_id.is_empty() \
+					and (not _allowed_ids.has(source_card_id) or not definitions.has(source_card_id))):
+				return false
+		if event.get("type", "") == "attack_target" and not event.get("hidden", false):
+			if str(event.get("outcome", "hit")) not in ["hit", "block", "dodge"]:
+				return false
+			for field: String in ["source_uid", "target_uid"]:
+				if not _bounded_event_integer(event.get(field), 1, 32767):
+					return false
+			if not _bounded_event_integer(event.get("damage"), -1000000, 1000000):
+				return false
+		if event.get("type", "") == "death" and not event.get("hidden", false):
+			if not _bounded_event_integer(event.get("target_uid"), 1, 32767) or not _bounded_event_integer(event.get("side"), 0, 1):
+				return false
 		if event.get("type", "") == "ability_target":
 			if event.get("hidden", false):
 				if event.size() != 4 or not event.has("id") or not event.has("side"):
@@ -275,7 +339,7 @@ func valid_snapshot_cards(snapshot: Dictionary, definitions: Dictionary) -> bool
 			if int(event.element) != expected_element:
 				return false
 		if event.get("type", "") == "health_change" and not event.get("hidden", false):
-			if not _bounded_event_integer(event.get("side"), 0, 1) or event.side != event.get("target_side") or not _bounded_event_integer(event.get("target_uid"), 1, 32767) or not _bounded_event_integer(event.get("amount"), 1, 1000000):
+			if not _bounded_event_integer(event.get("side"), 0, 1) or event.side != event.get("target_side") or not _bounded_event_integer(event.get("target_uid"), 1, 32767) or not _bounded_event_integer(event.get("amount"), -1000000, 1000000):
 				return false
 			if str(event.get("target_kind", "")) not in ["player", "creature"]:
 				return false
@@ -371,6 +435,8 @@ func _update_clock_after_action() -> void:
 
 
 func _process(delta: float) -> void:
+	if presentation_pending():
+		return
 	if session == null or engine == null or engine.players.size() != 2 or engine.winner >= 0 or engine.timer_duration <= 0.0:
 		return
 	if session.role != MultiplayerSession.Role.HOST:

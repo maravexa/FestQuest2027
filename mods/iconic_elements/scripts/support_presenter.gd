@@ -1,6 +1,8 @@
 extends GameBoardController
 ## Reuses the production corner-square card flashes and turn clock without a standard TCG board.
 const Tile = preload("res://mods/iconic_elements/scripts/card_view.gd")
+const Timing = preload("res://mods/iconic_elements/scripts/presentation_timing.gd")
+var _opponent_flash_stack: Array[Control] = []
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -18,3 +20,28 @@ func _build_flash_content(frame: Control, card: TCGCardInstance) -> void:
 	tile.configure(card.definition.get_meta("iconic_elements", {}))
 	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(tile)
+
+func flash_card(is_player: bool, card: TCGCardInstance) -> void:
+	if is_player or _opp_card_flash_slot == null:
+		super.flash_card(is_player, card)
+		return
+	if card == null:
+		return
+	_opponent_flash_stack = _opponent_flash_stack.filter(func(item: Control) -> bool: return is_instance_valid(item))
+	var frame := AspectRatioContainer.new()
+	frame.ratio = 1.0
+	frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.position = Vector2(0, minf(_opponent_flash_stack.size() * Timing.HAND_STEP, 266.0))
+	frame.size = Vector2.ONE * Timing.HAND_EDGE
+	frame.z_index = _opponent_flash_stack.size()
+	_opp_card_flash_slot.add_child(frame)
+	_build_flash_content(frame, card)
+	_opponent_flash_stack.append(frame)
+	var tween := create_tween()
+	tween.tween_interval(Timing.duration(2.0))
+	tween.tween_property(frame, "modulate:a", 0.0, Timing.duration(1.0))
+	tween.tween_callback(func() -> void:
+		_opponent_flash_stack.erase(frame)
+		if is_instance_valid(frame):
+			frame.queue_free())

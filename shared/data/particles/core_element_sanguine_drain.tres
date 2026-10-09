@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "core_element_sanguine_drain"
+display_name = "Core Element · Sanguine · Drain"
+amount = 46
+lifetime = 1.18
+explosiveness = 0.4
+emission_width = 0.82
+emission_height = 0.68
+emission_shape = 3
+emission_inner_ratio = 0.52
+spread = 180.0
+gravity = Vector2(0, 34)
+velocity_min = 8.0
+velocity_max = 24.0
+radial_accel_min = -105.0
+radial_accel_max = -65.0
+tangential_accel_min = -22.0
+tangential_accel_max = 22.0
+scale_min = 0.28
+scale_max = 0.82
+scale_curve = 2
+brightness = 1.15
+opacity = 0.9
+fade_in = 0.04
+fade_out = 0.78
+base_color = Color(0.5, 0, 0.1, 1)
+palette_colors = PackedColorArray(0.24, 0, 0.04, 1, 0.5, 0, 0.1, 1, 0.8, 0.1, 0.2, 1)
+texture_size = 29
+glow_power = 1.25
+texture_shape = 6
+

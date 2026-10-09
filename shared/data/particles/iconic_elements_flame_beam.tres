@@ -1,0 +1,33 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "iconic_elements_flame_beam"
+display_name = "Iconic Elements · Flame · Beam"
+amount = 77
+lifetime = 0.72
+explosiveness = 0.12
+emission_width = 0.04
+emission_height = 0.04
+emission_shape = 2
+origin_y = -0.5
+direction_degrees = 90.0
+spread = 13.0
+gravity = Vector2(0, -22)
+velocity_min = 285.0
+velocity_max = 430.0
+damping_min = 36.0
+damping_max = 70.0
+scale_min = 0.65
+scale_max = 1.5
+brightness = 1.2
+opacity = 0.86
+fade_in = 0.02
+fade_out = 0.72
+blend_mode = 1
+base_color = Color(1, 0.22, 0.01, 1)
+texture_size = 44
+glow_power = 2.0
+texture_shape = 1

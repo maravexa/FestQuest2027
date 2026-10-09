@@ -3,11 +3,15 @@ const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 const Collection = preload("res://mods/iconic_elements/scripts/collection_service.gd")
 const CollectionView = preload("res://mods/iconic_elements/scripts/collection_view.gd")
 const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
+const ProfileGuard = preload("res://mods/iconic_elements/tests/test_profile_guard.gd")
 var checks := 0
 var failures := 0
 var capture_dir := ""
 
 func _ready() -> void:
+	if not ProfileGuard.require_isolated("Elements collection"):
+		AudioMgr.request_quit(2)
+		return
 	run.call_deferred()
 
 func check(value: bool, message: String) -> void:
@@ -133,13 +137,38 @@ func run() -> void:
 	view.configure(catalog, true)
 	add_child(view)
 	await frames()
+	view._open_particle_editor()
+	await frames()
+	var particle_editor := get_viewport().find_child("ParticleEditor", false, false)
+	check(particle_editor != null and particle_editor.quick_color_texture_factory.is_valid()
+		and particle_editor.card_preview_factory.is_valid(),
+		"collection entry opens the shared particle editor with quanta-orb and field-card factories")
+	if particle_editor != null:
+		check(particle_editor._quick_buttons.size() == 12
+			and particle_editor._quick_buttons.all(func(button: Button) -> bool:
+				return button.icon != null and button.icon_alignment == HORIZONTAL_ALIGNMENT_CENTER),
+			"all twelve supplied quanta orbs are centered in their quick-color cells")
+		particle_editor.queue_free()
+		await frames()
 	check(view._shell.get_script() == preload("res://icons_tcg/ui/deck_shop_shell.gd") and view._inventory_browser is CardBrowserController and view._deck_browser is CardBrowserController, "mod uses actual shared shell and both virtualized card browsers")
 	check(view._deck_picker is DeckPickerButton and view._detail is CardDetailCreaturePanel, "mod uses current deck selector and detail components")
 	check(view._inventory_browser._sort_field == "guild", "shop defaults to grouping cards by element")
+	var purchasable_ids: Array = catalog.cards.keys().filter(func(card_id: String) -> bool:
+		return service.can_purchase(card_id))
+	check(view._inventory_browser._grouped and view._inventory_browser._slots.size() == purchasable_ids.size(),
+		"shop creates one tile per purchasable base-card identity")
 	var shop_cards: Array = view._inventory_browser._visible_cards
-	check(shop_cards.size() == 478 and shop_cards.all(func(card: CardDefinition) -> bool:
-		return int(card.faction) == int(card.get_meta("iconic_elements").element)),
-		"shop definitions carry their Original element as the shared grouping key")
+	check(shop_cards.size() == purchasable_ids.size() and shop_cards.all(func(card: CardDefinition) -> bool:
+		return (int(card.faction) == int(card.get_meta("iconic_elements").element)
+			and service.can_purchase(str(card.id)))),
+		"shop definitions are purchasable and carry their Original element as the shared grouping key")
+	var compact_tile = view._inventory_browser._tiles[0]
+	var compact_cost := compact_tile._detail._stats_area.get_node("ElementsTopBar/Row/Cost") as RichTextLabel
+	check(compact_tile._detail.compact_mode and not compact_tile._detail._atk_ability_text.scroll_active
+		and compact_tile._detail._atk_ability_text.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+		"tiny shop detail cards crop overflowing rules without nested scrolling")
+	check(compact_cost.autowrap_mode == TextServer.AUTOWRAP_OFF,
+		"tiny shop detail-card quanta costs stay on one line")
 	var element_ordered := true
 	for index: int in range(1, shop_cards.size()):
 		var previous: CardDefinition = shop_cards[index - 1]
@@ -153,7 +182,10 @@ func run() -> void:
 	var portrait_tile: Button = view._identity._portrait_tile(StringName(portrait_id))
 	check(portrait_tile.get_child(0).get_child(0).texture == view._identity._portrait.texture, "portrait picker and current identity show the same illustration")
 	portrait_tile.free()
-	check(view.card_ids.size() == 478 and view._type_buttons.size() == 5, "shop only has original EtG cards and five type filters")
+	check(view.card_ids.size() == purchasable_ids.size() and view.card_ids.all(func(card_id: String) -> bool:
+		return service.can_purchase(card_id)) and view._type_buttons.size() == 5,
+		"shop gates upgraded and otherwise unavailable cards")
+	check(not view._upgraded_button.visible, "shop hides the inapplicable upgraded-card filter")
 	check(view._stat_filter.item_count == 6 and view._element_buttons.size() == 13, "stat and element filters use Elements fields")
 	var elements_grid: Node = view._element_buttons[1].get_parent()
 	check(elements_grid is GridContainer and elements_grid.columns == 3 and elements_grid.get_child_count() == 12, "twelve elements use three columns and four rows")
@@ -175,12 +207,29 @@ func run() -> void:
 	view._select_card(id)
 	view._bar.activate_deck_button()
 	check(not view.shop_mode and not view._buy.is_visible_in_tree() and view._inventory_browser._sort_field == "name", "profile deck button switches in place with alphabetical inventory")
+	check(not view._inventory_browser._grouped and not view._deck_browser._grouped and not view._group_button.visible,
+		"deck building always shows individual inventory and deck copies")
+	check(view._deck_browser._slots.size() == view.working_deck.cards.size(),
+		"deck grid renders one tile for every card instance")
+	view._upgraded_button.pressed.emit()
+	check(view.card_ids.all(func(card_id: String) -> bool: return bool(catalog.cards[card_id].upgraded)),
+		"upgraded filter also limits the deck-building inventory")
+	view._upgraded_button.pressed.emit()
+	view._rename_deck()
+	var name_prompts := view.get_children().filter(func(node: Node) -> bool: return node is StyledPromptDialog)
+	check(name_prompts.size() == 1, "touch-friendly rename action opens the shared text prompt")
+	name_prompts[0]._line_edit.text = "Mobile Renamed Deck"
+	name_prompts[0]._ok_button.pressed.emit()
+	check(view.working_deck.name == "Mobile Renamed Deck" and view._dirty,
+		"rename prompt edits the selected saved-deck draft")
 	view._bar.activate_shop_button()
-	check(view.shop_mode and view._buy.is_visible_in_tree() and view._inventory_browser._sort_field == "guild", "profile shop button switches in place with element grouping")
+	check(view.shop_mode and view._buy.is_visible_in_tree() and view._inventory_browser._sort_field == "guild" and view._inventory_browser._grouped,
+		"profile shop button switches in place with grouped element catalogue")
 	await capture("shop")
 	view._edit_button.pressed.emit()
 	await frames()
-	check(view._mod_editor is EditorShell, "shared shop gear opens the mod editor shell")
+	check(view._mod_editor is PanelContainer and view._mod_editor._shell != null,
+		"shared shop gear opens the dedicated shop-shell card editor")
 	view._mod_editor.closed.emit()
 	await frames()
 	view._switch_mode(false)

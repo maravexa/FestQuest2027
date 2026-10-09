@@ -1,0 +1,14 @@
+--- a/src/rs/src/skill.rs
++++ b/src/rs/src/skill.rs
+@@ -5228,12 +5228,7 @@
+ 			Self::v_bblood => {
+ 				ctx.buffhp(t, 20);
+ 				ctx.set(t, Stat::delayed, 6);
+-				if ctx.get(t, Flag::voodoo) {
+-					let weapon = ctx.get_weapon(ctx.get_foe(ctx.get_owner(t)));
+-					if weapon != 0 {
+-						ctx.set(weapon, Stat::delayed, 6);
+-					}
+-				}
++				// Equipped weapons and shields are immune to action statuses.
+ 			}

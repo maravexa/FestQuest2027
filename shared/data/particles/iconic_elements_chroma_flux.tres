@@ -1,0 +1,35 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "iconic_elements_chroma_flux"
+display_name = "Iconic Elements · Chroma · Quantum Flux"
+amount = 72
+lifetime = 1.32
+explosiveness = 0.34
+emission_width = 0.76
+emission_height = 0.76
+emission_shape = 3
+emission_inner_ratio = 0.42
+spread = 180.0
+gravity = Vector2(0, -18)
+velocity_min = 12.0
+velocity_max = 42.0
+tangential_accel_min = -34.0
+tangential_accel_max = 34.0
+orbit_velocity_min = -0.3
+orbit_velocity_max = 0.3
+scale_min = 0.32
+scale_max = 0.92
+scale_curve = 3
+brightness = 1.28
+opacity = 0.9
+fade_in = 0.05
+fade_out = 0.76
+palette_mode = 1
+base_color = Color(0.905, 0.929, 1, 1)
+palette_colors = PackedColorArray(0.827451, 0.18431373, 0.74509805, 1, 1, 0.20392157, 0.14901961, 1, 0.9490196, 0.8, 0.3019608, 1, 0.7058824, 0.93333334, 0.2627451, 1, 0.33333334, 0.72156864, 1, 1, 0.28235295, 0.1254902, 0.43137255, 1, 0.44313726, 0.9607843, 1, 1)
+texture_size = 44
+glow_power = 1.8

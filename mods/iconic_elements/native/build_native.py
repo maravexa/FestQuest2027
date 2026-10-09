@@ -8,9 +8,22 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import re
 
 HERE = Path(__file__).resolve().parent
 ANDROID_API = 24
+
+
+def build_version() -> str:
+    constants = HERE.parents[2] / "autoloads/constants/constants.gd"
+    match = re.search(r'^const BUILD_VERSION: String = "([^"]+)"', constants.read_text(), re.M)
+    if not match:
+        raise SystemExit(f"Cannot read BUILD_VERSION from {constants}")
+    version = match.group(1)
+    manifest_version = json.loads((HERE.parent / "mod.json").read_text()).get("version")
+    if manifest_version != version:
+        raise SystemExit(f"Iconic Elements mod version {manifest_version!r} does not match build {version!r}")
+    return version
 
 
 def android_linker(triple: str) -> Path:
@@ -36,6 +49,7 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--test", action="store_true", help="Run wrapper fixtures and the original upstream unit tests before building")
     args = parser.parse_args()
+    rules_revision = build_version()
     subprocess.run([sys.executable, str(HERE / "verify_vendor.py")], check=True)
     triple = args.target or next(line.split(": ", 1)[1] for line in subprocess.check_output(["rustc", "-vV"], text=True).splitlines() if line.startswith("host: "))
     if "android" in triple:
@@ -56,14 +70,15 @@ def main() -> int:
     target = ["--target", args.target] if args.target else []
     mode = [] if args.debug else ["--release"]
     build_env = os.environ.copy()
+    build_env["ICONIC_ELEMENTS_RULES_REVISION"] = rules_revision
     if platform == "android":
         linker = android_linker(triple)
         env_triple = triple.upper().replace("-", "_")
         build_env[f"CARGO_TARGET_{env_triple}_LINKER"] = str(linker)
         build_env[f"CC_{triple.replace('-', '_')}"] = str(linker)
     if args.test:
-        subprocess.run(["cargo", "test", *common, *mode], check=True, cwd=HERE)
-        subprocess.run(["cargo", "test", *common, "-p", "etg", *mode], check=True, cwd=HERE)
+        subprocess.run(["cargo", "test", *common, *mode], check=True, cwd=HERE, env=build_env)
+        subprocess.run(["cargo", "test", *common, "-p", "etg", *mode], check=True, cwd=HERE, env=build_env)
     subprocess.run(["cargo", "build", *common, *mode, *target], check=True, cwd=HERE, env=build_env)
     source = HERE / "target"
     if args.target:
@@ -86,7 +101,7 @@ def main() -> int:
             lines.append(f'{target_platform}.{configuration}.{target_arch} = "res://mods/iconic_elements/native/bin/{artifact.name}"')
     (destination / "iconic_elements.gdextension").write_text("\n".join(lines) + "\n")
     libraries = [artifact.name for artifact in artifacts]
-    (destination / "build-info.json").write_text(json.dumps({"target":triple,"profile":"debug" if args.debug else "release","upstream":"1a86d6f81e020d781ad7c203cede320cced1ca64","rules_revision":"0.6.1","godot-rust":"0.5.5","api":"4.4","library":library_name,"libraries":libraries}, indent=2) + "\n")
+    (destination / "build-info.json").write_text(json.dumps({"target":triple,"profile":"debug" if args.debug else "release","upstream":"1a86d6f81e020d781ad7c203cede320cced1ca64","rules_revision":rules_revision,"godot-rust":"0.5.5","api":"4.4","library":library_name,"libraries":libraries}, indent=2) + "\n")
     print(f"Built {destination / library_name}")
     print("Explicit loader: res://mods/iconic_elements/native/bin/iconic_elements.gdextension")
     return 0

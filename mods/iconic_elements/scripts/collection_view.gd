@@ -7,11 +7,14 @@ const Style = preload("res://mods/iconic_elements/scripts/menu_style.gd")
 const Detail = preload("res://mods/iconic_elements/scripts/detail_panel.gd")
 const Preview = preload("res://mods/iconic_elements/scripts/preview_controller.gd")
 const SettingsEditor = preload("res://mods/iconic_elements/scripts/card_settings_editor.gd")
+const FactionEditor = preload("res://mods/iconic_elements/scripts/faction_settings_editor.gd")
 const DeckCode = preload("res://mods/iconic_elements/scripts/deck_code.gd")
 const Collection = preload("res://mods/iconic_elements/scripts/collection_service.gd")
 const ElementHeader = preload("res://mods/iconic_elements/scripts/deck_header.gd")
 const Shell = preload("res://icons_tcg/ui/deck_shop_shell.gd")
 const HandTile = preload("res://mods/iconic_elements/scripts/hand_card.gd")
+const FieldTile = preload("res://mods/iconic_elements/scripts/card_view.gd")
+const ShopTile = preload("res://mods/iconic_elements/scripts/shop_card.gd")
 const TYPE_LABELS := ["CREATURES", "WEAPONS", "SHIELDS", "SPELLS", "PERMANENTS"]
 const TYPE_KEYS := ["creature", "weapon", "shield", "spell", "permanent"]
 const ELEMENT_FILTER_HEIGHT := 60
@@ -48,8 +51,10 @@ var _search: LineEdit
 var _type_buttons: Array[Button] = []
 var _element_buttons: Array[Button] = []
 var _group_button: Button
+var _upgraded_button: Button
 var _type := ""
 var _element := -1
+var _upgraded_only := false
 var _deck_section: VBoxContainer
 var _shop_section: VBoxContainer
 var _controls: VBoxContainer
@@ -114,9 +119,11 @@ func _browser(parent: Node, deck: bool = false) -> CardBrowserController:
 	browser.set_filter_bar_visible(false)
 	browser.set_count_label_visible(false)
 	browser.set_owns_hover_preview(false)
-	browser.tile_factory = func() -> HandCard: return HandTile.new()
+	browser.tile_factory = func() -> HandCard: return ShopTile.new() if shop_mode and not deck else HandTile.new()
 	browser.copy_count_provider = func(card: CardDefinition) -> int:
 		return working_deck.cards.count(str(card.id)) if deck else service.owned_count(str(card.id))
+	# Deck building always exposes physical copies. The Bazaar starts with one tile per identity.
+	browser._grouped = false if deck else shop_mode
 	# Bazaar browsing starts grouped by element; deck inventory remains alphabetical.
 	browser._sort_field = "guild" if shop_mode and not deck else "name"
 	browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -217,11 +224,14 @@ func _build_filters() -> void:
 	column.add_child(toggles)
 	_group_button = _inventory_browser._add_filter_button(toggles, "GROUP", func() -> void:
 		_inventory_browser._toggle_grouped()
-		_deck_browser._grouped = _inventory_browser._grouped
-		_deck_browser.refresh_visibility()
 		_inventory_browser._set_filter_button_active(_group_button, _inventory_browser._grouped))
 	_group_button.tooltip_text = "Group identical copies"
 	_inventory_browser._set_filter_button_active(_group_button, true)
+	_upgraded_button = _inventory_browser._add_filter_button(toggles, "UPGRADED", func() -> void:
+		_upgraded_only = not _upgraded_only
+		_inventory_browser._set_filter_button_active(_upgraded_button, _upgraded_only)
+		_filter_cards())
+	_upgraded_button.tooltip_text = "Show only upgraded cards"
 
 func _build_controls() -> void:
 	_controls = Style.column(_shell.controls_host, 8)
@@ -235,6 +245,8 @@ func _build_controls() -> void:
 		_update_actions())
 	_controls.add_child(_name_edit)
 	_save = _control_button("Save Deck", _save_deck)
+	_control_button("Rename Deck", _rename_deck)
+	_control_button("Choose Saved Deck", func() -> void: _deck_picker._open_picker())
 	_control_button("New Deck", _new_deck)
 	var clear := _control_button("Clear All", func() -> void:
 		working_deck.cards.clear()
@@ -350,7 +362,14 @@ func _filter_cards() -> void:
 	var definitions: Array = []
 	for id: String in catalog.cards:
 		var card: Dictionary = catalog.cards[id]
+		# SHOP is an offer catalogue, not the complete library. Upgrade-only,
+		# generated, rare and otherwise blocked identities remain available in the
+		# collection/deck views but never appear as misleading Bazaar offers.
+		if shop_mode and not service.can_purchase(id):
+			continue
 		if not shop_mode and service.owned_count(id) == 0:
+			continue
+		if _upgraded_only and not bool(card.get("upgraded", false)):
 			continue
 		if not term.is_empty() and not term in (id + " " + str(card.name)).to_lower():
 			continue
@@ -372,8 +391,9 @@ func _filter_cards() -> void:
 		_inventory_browser._set_filter_button_active(_type_buttons[index], _type == TYPE_KEYS[index])
 	for element: int in _element_buttons.size():
 		_inventory_browser._set_filter_button_active(_element_buttons[element], _element == element)
+	_inventory_browser._set_filter_button_active(_upgraded_button, _upgraded_only)
 	_inventory_browser.set_card_source(definitions)
-	if selected_id.is_empty() and not card_ids.is_empty():
+	if selected_id not in card_ids and not card_ids.is_empty():
 		_select_card(card_ids[0])
 
 func _select_card(id: String) -> void:
@@ -516,20 +536,81 @@ func _save_identity() -> void:
 func _open_card_editor() -> void:
 	if selected_id.is_empty() or is_instance_valid(_mod_editor):
 		return
-	_mod_editor = SettingsEditor.new()
-	_mod_editor.configure(catalog, selected_id)
-	_mod_editor.saved.connect(func() -> void:
+	_show_card_editor()
+
+
+func _show_card_editor() -> void:
+	_close_mod_editor()
+	var editor := SettingsEditor.new()
+	editor.configure(catalog, selected_id)
+	editor.saved.connect(func() -> void:
 		_rebuild_definitions()
 		_select_card(selected_id)
 		_filter_cards()
 		_refresh_deck())
-	_mod_editor.closed.connect(func() -> void:
-		_mod_editor.queue_free()
-		_mod_editor = null)
+	editor.faction_editor_requested.connect(_show_faction_editor)
+	editor.particle_editor_requested.connect(_open_particle_editor)
+	editor.closed.connect(_close_mod_editor)
+	_mod_editor = editor
 	add_child(_mod_editor)
 
+
+func _show_faction_editor() -> void:
+	_close_mod_editor()
+	var editor := FactionEditor.new()
+	editor.card_editor_requested.connect(_show_card_editor)
+	editor.particle_editor_requested.connect(_open_particle_editor)
+	editor.closed.connect(_close_mod_editor)
+	_mod_editor = editor
+	add_child(_mod_editor)
+
+func _open_particle_editor() -> void:
+	var definitions: Array = _definitions.values()
+	var editor: GDScript = load("res://shared/ui/particle_editor/particle_editor.gd") as GDScript
+	if editor != null:
+		editor.open_for(self, &"iconic_elements", definitions,
+			func() -> HandCard: return HandTile.new(), Callable(),
+			_make_particle_card_preview, _particle_color_texture)
+
+func _make_particle_card_preview(definition: CardDefinition) -> Control:
+	var tile := FieldTile.new()
+	tile.configure(definition.get_meta("iconic_elements", {}))
+	return tile
+
+func _particle_color_texture(element: int) -> Texture2D:
+	return Adapter.element_icon(element)
+
+
+func _close_mod_editor() -> void:
+	if is_instance_valid(_mod_editor):
+		if _mod_editor.get_parent() == self:
+			remove_child(_mod_editor)
+		_mod_editor.queue_free()
+	_mod_editor = null
+
 func _new_deck() -> void:
-	_confirm_discard(func() -> void: _load_working_deck({}))
+	_confirm_discard(func() -> void:
+		_load_working_deck({})
+		_prompt_deck_name("NEW DECK", "New Elements Deck"))
+
+func _rename_deck() -> void:
+	_prompt_deck_name("RENAME DECK", str(working_deck.get("name", "")))
+
+func _prompt_deck_name(title: String, initial: String) -> void:
+	var prompt := StyledPromptDialog.new()
+	prompt.setup(title, "Enter a name for this deck.", "APPLY", "Deck name", initial)
+	prompt.validator = func(value: String) -> String:
+		return "Enter a deck name." if value.strip_edges().is_empty() else ""
+	prompt.submitted.connect(func(value: String) -> void:
+		working_deck.name = value
+		_name_edit.text = value
+		_dirty = true
+		_refresh_picker()
+		_update_actions()
+		prompt.queue_free())
+	prompt.canceled.connect(prompt.queue_free)
+	add_child(prompt)
+	prompt.popup()
 
 func _request_close() -> void:
 	_confirm_discard(func() -> void: closed.emit())
@@ -554,7 +635,17 @@ func _profile_changed() -> void:
 
 func _switch_mode(is_shop: bool) -> void:
 	shop_mode = is_shop
+	_inventory_browser.set_tile_factory(func() -> HandCard: return ShopTile.new() if shop_mode else HandTile.new())
 	_inventory_browser._sort_field = "guild" if shop_mode else "name"
+	_inventory_browser._grouped = shop_mode
+	_deck_browser._grouped = false
+	_group_button.visible = shop_mode
+	_upgraded_button.visible = not shop_mode
+	if shop_mode:
+		_upgraded_only = false
+	_inventory_browser._set_filter_button_active(_group_button, shop_mode)
+	_inventory_browser.refresh_visibility()
+	_deck_browser.refresh_visibility()
 	_shell.detail_wrap.set_expanded(false)
 	_shell.set_mode(shop_mode)
 	_deck_section.visible = not shop_mode

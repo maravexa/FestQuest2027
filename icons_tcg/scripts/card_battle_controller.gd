@@ -56,9 +56,8 @@ var is_spectator: bool = false
 ## the multiplayer battle-view controller to NetMatchBridge.submit_action.
 var viewer_action_submitter: Callable = Callable()
 
-## HOST-only: emitted whenever a combat flash arrow is drawn, with board-relative (0..1) endpoints
-## so viewers can replay the same damage tracer on their own board. Wired only when the LAN host
-## sets emit_net_tracers; the single-player path leaves it dormant.
+## HOST/replay: emitted whenever a combat flash arrow is drawn, with board-relative (0..1) endpoints
+## and its authored particle/audio IDs so viewers reproduce the presentation on their own board.
 signal net_tracer_fired(event: Dictionary)
 ## Set true by the multiplayer host controller so flash arrows are relayed to viewers.
 var emit_net_tracers: bool = false
@@ -592,6 +591,9 @@ func setup_match(
 	call_deferred("_start_match")
 
 func _start_match() -> void:
+	var toss := preload("res://shared/ui/coin_flip_overlay.gd").new()
+	toss.winner_text = "YOU GO FIRST" if match_manager.player_goes_first else "OPPONENT GOES FIRST"
+	add_child(toss)
 	match_manager.start_match()
 
 ## The DeckDefinition a side brought to this match, or null (viewer mode / before setup_match).
@@ -803,7 +805,9 @@ func apply_snapshot(snapshot: Dictionary) -> void:
 ## (0..1) fractions and re-emit so the multiplayer host controller can relay them to viewers, who
 ## map the fractions back onto their own (possibly vertically mirrored) board. No-op unless the LAN
 ## host enabled relaying.
-func _on_flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType, attack_type: int) -> void:
+func _on_flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int,
+		element: Constants.ElementType, attack_type: int, tracer_particle_id: StringName,
+		impact_particle_id: StringName, sound_effect_id: StringName) -> void:
 	# Fires for the LAN host (emit_net_tracers) AND whenever a replay recorder is listening — the
 	# recorder consumes the same board-relative tracer events the LAN viewers do.
 	if (not emit_net_tracers and _replay_recorder == null) or _game_board == null:
@@ -821,6 +825,9 @@ func _on_flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int
 		# Damage type, so the spectator's tracer keeps the same melee-bar / dart-run / spell-wave
 		# silhouette. Older peers omit it and the viewer falls back to the classic arrow.
 		"at": attack_type,
+		"tp": str(tracer_particle_id),
+		"ip": str(impact_particle_id),
+		"sfx": str(sound_effect_id),
 	})
 
 # --- Turn-clock readout (host + viewers) -------------------------------------
@@ -1559,12 +1566,16 @@ func _on_match_ended(result: String) -> void:
 	# both mislead and outlive the squares it points at.
 	if _nav != null:
 		_nav.disengage()
-	_clear_attack_arrows()
 	_arrow_preview_attackers.clear()
 	_attack_toggles.clear()
 	_combat_log.add_event("Match ended: %s" % result.to_upper(), "normal", "match")
 	_hand_area.set_end_phase_visible(false)
 	_refresh_all()
+	# Direct attacks resolve synchronously, but their player-square tracers and HP ticks are
+	# intentionally staggered. Keep the board visible until the committed volley finishes.
+	if _results != null:
+		await _results.wait_for_face_hits()
+	_clear_attack_arrows()
 
 	# Pay out any match-end reward (Quickplay doubloons) now, while the match
 	# manager still holds final HP, so the post-game screen can display it. The
@@ -3308,8 +3319,6 @@ func _resolve_sequential_attacks(end_turn_after: bool = false) -> void:
 			_game_board.highlight_valid_targets([creature], "selected")
 
 			var result: Dictionary = match_manager.request_resolve_single_direct_attack(creature)
-			if result.get("dead", false):
-				return  # Match ended — opponent HP reached 0
 
 			_game_board.clear_all_highlights()
 
@@ -3317,6 +3326,11 @@ func _resolve_sequential_attacks(end_turn_after: bool = false) -> void:
 			var hit_delay: float = animation_delay()
 			if hit_delay > 0.0 and (creature.can_attack() or i < attackers.size() - 1):
 				await get_tree().create_timer(hit_delay).timeout
+
+	# The selected arrows are one committed volley. Only now publish its terminal
+	# result, after every hit and its negative-health overkill have been presented.
+	if match_manager._check_hp_death():
+		return
 
 	if end_turn_after:
 		# END resolves only the attacks the player left toggled ON, then always fires the END phase.
@@ -3718,7 +3732,8 @@ func _show_pause_overlay() -> void:
 	if _pause_overlay != null and is_instance_valid(_pause_overlay):
 		return
 	var overlay := PauseOverlay.new()
-	overlay.setup(&"tcg_play", "Quit Match")
+	overlay.setup(&"tcg_play", "Quit Match", true, &"core",
+		func() -> Array: return CardDatabase.get_all_cards())
 	overlay.process_mode = Node.PROCESS_MODE_ALWAYS
 	overlay.resumed.connect(func() -> void: _pause_overlay = null)
 	overlay.quit_requested.connect(func() -> void:
