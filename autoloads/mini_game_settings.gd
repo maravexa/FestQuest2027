@@ -70,6 +70,7 @@ const JOY_BUTTON_LABELS: Dictionary = {
 const GAMES: Array[Dictionary] = [
 	{"id": &"tcg",    "name": "Icons TCG"},
 	{"id": &"td",     "name": "Icons TD"},
+	{"id": &"iconic_elements", "name": "Iconic Elements"},
 	{"id": &"empire", "name": "Empire Icon"},
 	{"id": &"arena",  "name": "Icon Arena"},
 	{"id": &"brawl",  "name": "Icon Brawl"},
@@ -122,9 +123,13 @@ const CONTROLS: Dictionary = {
 		{"action": &"tcg_deck_focus_chrome",  "label": "Focus Toolbar",         "category": "Deck Builder", "default": KEY_Q,   "joy": JOY_BUTTON_X},
 	],
 	&"td": [
-		{"action": &"td_start_wave",   "label": "Start / Skip Wave",  "category": "Battle", "default": KEY_SPACE},
-		{"action": &"td_toggle_speed", "label": "Toggle Game Speed",  "category": "Battle", "default": KEY_TAB},
+		{"action": &"td_start_wave", "label": "Start Wave", "category": "Battle", "default": KEY_SPACE},
+		{"action": &"td_special_1", "label": "Special 1", "category": "Battle", "default": KEY_1},
+		{"action": &"td_special_2", "label": "Special 2", "category": "Battle", "default": KEY_2},
+		{"action": &"td_special_3", "label": "Special 3", "category": "Battle", "default": KEY_3},
+		{"action": &"td_special_4", "label": "Special 4", "category": "Battle", "default": KEY_4},
 	],
+	&"iconic_elements": [],
 	&"empire": [
 		{"action": &"ei_ability_1", "label": "God Ability 1", "category": "Abilities", "default": KEY_1},
 		{"action": &"ei_ability_2", "label": "God Ability 2", "category": "Abilities", "default": KEY_2},
@@ -189,12 +194,19 @@ const VIDEO: Dictionary = {
 		# Classic stays one setting away for anyone who wants the exact figures back.
 		{"key": &"card_display", "label": "Board Card Stats", "type": "enum",
 			"options": ["Classic", "Simple"], "default": 1},
+		{"key": &"particle_quality", "label": "Particles", "type": "enum",
+			"options": ["Off", "Low", "Medium", "High"], "default": 3},
 	],
 	&"td": [
-		{"key": &"shadow_quality",  "label": "Shadow Quality",     "type": "enum",   "options": ["Off", "Low", "High"], "default": 0},
-		{"key": &"fog",             "label": "Fog",                "type": "toggle", "default": false},
-		{"key": &"projectile_fx",   "label": "Projectile Effects", "type": "enum",   "options": ["Low", "Medium", "High"], "default": 1},
-		{"key": &"damage_numbers",  "label": "Damage Numbers",     "type": "toggle", "default": true},
+		{"key": &"particle_quality", "label": "Particles", "type": "enum", "options": ["Off", "Low", "Medium", "High"], "default": 3},
+	],
+	&"iconic_elements": [
+		# Elements uses the core match pacing. `owner` keeps one value/save while exposing the row
+		# from its independently scoped graphics panel.
+		{"key": &"animation_speed", "label": "Animation Speed", "type": "enum",
+			"options": ["Instant", "Fast", "Slow"], "default": 1, "owner": &"tcg"},
+		{"key": &"particle_quality", "label": "Particles", "type": "enum",
+			"options": ["Off", "Low", "Medium", "High"], "default": 3},
 	],
 	&"empire": [
 		{"key": &"shadow_quality", "label": "Shadow Quality", "type": "enum",   "options": ["Off", "Low", "High"], "default": 0},
@@ -252,6 +264,8 @@ func _seed_defaults() -> void:
 
 		var vid: Dictionary = {}
 		for spec: Dictionary in _video_specs(game):
+			if spec.has("owner"):
+				continue
 			vid[spec["key"]] = spec["default"]
 		_video[game] = vid
 
@@ -491,6 +505,10 @@ func reset_controls(game: StringName) -> void:
 
 ## Current value for `key` in `game` (an enum's int index or a toggle's bool); null when unmanaged.
 func video_value(game: StringName, key: StringName) -> Variant:
+	var spec := _video_spec(game, key)
+	var owner: StringName = spec.get("owner", game)
+	if owner != game:
+		return (_video.get(owner, {}) as Dictionary).get(key, null)
 	return (_video.get(game, {}) as Dictionary).get(key, null)
 
 ## Convenience bool read for a toggle setting (false when unmanaged / not a toggle).
@@ -529,6 +547,11 @@ func video_display(game: StringName, key: StringName) -> String:
 ## Sets `key` to `value` in `game` (coerced to the spec's type), persists and signals. No-op for an
 ## unmanaged key or a value that doesn't change anything.
 func set_video(game: StringName, key: StringName, value: Variant) -> void:
+	var spec := _video_spec(game, key)
+	var owner: StringName = spec.get("owner", game)
+	if owner != game:
+		set_video(owner, key, value)
+		return
 	var vid: Dictionary = _video.get(game, {})
 	if not vid.has(key):
 		return
@@ -537,7 +560,7 @@ func set_video(game: StringName, key: StringName, value: Variant) -> void:
 		return
 	vid[key] = value
 	_save(game)
-	video_changed.emit(game, key)
+	_emit_video_changed(game, key)
 
 ## Advances `key` to its next option (enums wrap; toggles flip) — the one interaction a video row offers.
 func cycle_video(game: StringName, key: StringName) -> void:
@@ -559,9 +582,25 @@ func reset_video(game: StringName) -> void:
 		return
 	var vid: Dictionary = _video[game]
 	for spec: Dictionary in _video_specs(game):
-		vid[spec["key"]] = spec["default"]
+		var owner: StringName = spec.get("owner", game)
+		if owner == game:
+			vid[spec["key"]] = spec["default"]
+		else:
+			set_video(owner, spec["key"], spec["default"])
 	_save(game)
-	video_changed.emit(game, &"")
+	_emit_video_changed(game, &"")
+
+## Notify settings slices that expose an owner-backed row as well as the owner itself. This keeps
+## an open Elements popup in sync when the TCG speed button changes the shared pacing value.
+func _emit_video_changed(owner: StringName, key: StringName) -> void:
+	video_changed.emit(owner, key)
+	for alias_game: StringName in _game_ids():
+		if alias_game == owner:
+			continue
+		for spec: Dictionary in _video_specs(alias_game):
+			if spec.get("owner", alias_game) == owner and (key == &"" or spec["key"] == key):
+				video_changed.emit(alias_game, StringName(spec["key"]) if key != &"" else &"")
+				break
 
 
 # ---------------------------------------------------------------------------

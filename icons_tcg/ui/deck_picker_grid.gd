@@ -8,6 +8,8 @@ const TILE_MIN_SIZE := Vector2(90, 90)
 var current_key: String = ""
 var catalog_label: String = ""
 var show_catalog_heading := true
+var catalog_filters_visible := true
+var search_context_menu_enabled := true
 var _entries: Array = []
 var _search: LineEdit
 var _scroll: ScrollContainer
@@ -51,6 +53,7 @@ func _ready() -> void:
 	footer.add_theme_constant_override("separation", 8)
 	add_child(footer)
 	_search = LineEdit.new()
+	_search.context_menu_enabled = search_context_menu_enabled
 	_search.placeholder_text = "Search decks…"
 	_search.custom_minimum_size.y = UITouch.button_height(40)
 	_search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -59,6 +62,7 @@ func _ready() -> void:
 		if not _deck_tiles.is_empty():
 			entry_picked.emit(_deck_tiles[0].get_meta("entry")))
 	footer.add_child(_search)
+	_filter_toggle.visible = catalog_filters_visible
 	resized.connect(_layout_filters)
 	_scroll.resized.connect(_layout_catalog)
 	refresh_filters()
@@ -78,6 +82,30 @@ func set_entries(entries: Array) -> void:
 	if is_node_ready():
 		refresh_filters()
 		_rebuild_grid()
+
+func configure_catalog(title: String, show_heading: bool = true, filters_visible: bool = true) -> void:
+	catalog_label = title
+	show_catalog_heading = show_heading
+	catalog_filters_visible = filters_visible
+	if _filter_toggle != null:
+		_filter_toggle.visible = filters_visible
+		if not filters_visible:
+			set_filters_expanded(false)
+
+func focus_search() -> void:
+	if _search != null:
+		_search.grab_focus.call_deferred()
+
+func set_search_context_menu_enabled(enabled: bool) -> void:
+	search_context_menu_enabled = enabled
+	if _search != null:
+		_search.context_menu_enabled = enabled
+
+func get_visible_entry_buttons() -> Array[Button]:
+	return _deck_tiles.duplicate()
+
+func refresh_catalog() -> void:
+	_rebuild_grid()
 
 func refresh_filters() -> void:
 	for child: Node in _filters.get_children():

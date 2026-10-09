@@ -36,6 +36,9 @@ const NEUTRAL_FILL_META: StringName = &"filter_neutral_fill"
 ## Optional presentation/ownership seams for detached catalogues; defaults preserve core behavior.
 var tile_factory: Callable
 var copy_count_provider: Callable
+## Optional display-only binding. The catalogue still uses CardDefinition for identity/filtering.
+## Capable tiles receive the returned CardPresentationModel without a synthetic match instance.
+var presentation_provider: Callable
 
 var _filter_source: String = "all"  # "all", "core", "modded", or "mod:<mod_id>" (a specific pack)
 
@@ -116,6 +119,7 @@ var _tiles: Array[HandCard] = []
 var _tile_slot: Array[int] = []
 ## slot index -> the tile bound to it, for the tiles currently on screen.
 var _bound: Dictionary = {}
+var _tile_definitions: Dictionary = {}
 
 ## Uniform-grid layout, recomputed whenever the grid width or the card size changes.
 var _columns: int = 1
@@ -347,7 +351,48 @@ func set_tile_factory(factory: Callable) -> void:
 	_tiles.clear()
 	_tile_slot.clear()
 	_bound.clear()
+	_tile_definitions.clear()
 	_window_dirty = true
+
+func set_presentation_provider(provider: Callable) -> void:
+	presentation_provider = provider
+	refresh_visibility()
+
+func set_grouped(grouped: bool) -> void:
+	if _grouped == grouped:
+		return
+	_grouped = grouped
+	_refresh_card_grid()
+	if _group_toggle != null:
+		_set_filter_button_active(_group_toggle, grouped)
+
+func is_grouped() -> bool:
+	return _grouped
+
+func set_sort(field: String, ascending: bool = true) -> void:
+	if field not in ["name", "guild", "rarity", "hp", "dmg", "shd", "spd"]:
+		push_warning("Unsupported card-browser sort: %s" % field)
+		return
+	_sort_field = field
+	_sort_ascending = ascending
+	if _sort_row != null:
+		_highlight_active_sort()
+	_refresh_card_grid()
+
+func create_filter_section(parent: VBoxContainer, title: String, clear_action: Callable) -> Array:
+	return _add_filter_grid_section(parent, title, clear_action)
+
+func create_filter_button(parent: Container, title: String, action: Callable) -> Button:
+	return _add_filter_button(parent, title, action)
+
+func create_filter_heading(title: String, font_size: int, color: Color, action: Callable) -> Button:
+	return _make_label_button(title, font_size, color, action)
+
+func set_filter_button_active(button: Button, active: bool) -> void:
+	_set_filter_button_active(button, active)
+
+func tint_filter_button(button: Button, color: Color) -> void:
+	_tint_filter_button(button, color)
 
 func _on_mods_reloaded() -> void:
 	# The Source row is derived from the mod set, so it has to be rebuilt alongside the catalogue —
@@ -705,6 +750,7 @@ func _park_tile(tile: HandCard) -> void:
 		_tile_slot[i] = -1
 	tile.visible = false
 	tile.release_art()
+	_tile_definitions.erase(tile)
 
 
 ## Points a tile at the card in `index` and moves it into place.
@@ -713,7 +759,11 @@ func _bind_tile(tile: HandCard, index: int) -> void:
 	var i: int = _tiles.find(tile)
 	if i >= 0:
 		_tile_slot[i] = index
-	tile.setup(TCGCardInstance.create_from_definition(card_def, true), -1)
+	_tile_definitions[tile] = card_def
+	if presentation_provider.is_valid() and tile.has_method("setup_presentation"):
+		tile.call("setup_presentation", presentation_provider.call(card_def), -1)
+	else:
+		tile.setup(TCGCardInstance.create_from_definition(card_def, true), -1)
 	tile.set_locked(_is_locked(card_def))
 	tile.set_violation(_is_violation(card_def))
 	tile.set_selected(_selection_active and card_def.id == _selected_card_id)
@@ -1690,7 +1740,7 @@ func _on_tile_clicked(_index: int, tile: HandCard) -> void:
 	# Route mouse clicks through the same selection cursor the arrow keys drive, so clicking and
 	# arrow-navigating share one highlighted card. Falls back to a plain emit if the clicked card
 	# somehow isn't in the current visible set.
-	var card_def: CardDefinition = tile.get_card_def()
+	var card_def: CardDefinition = _tile_definitions.get(tile, tile.get_card_def())
 	if card_def == null:
 		return
 	var idx: int = _visible_index_of(card_def.id)
@@ -1700,12 +1750,12 @@ func _on_tile_clicked(_index: int, tile: HandCard) -> void:
 		card_selected.emit(card_def)
 
 func _on_tile_double_clicked(_index: int, tile: HandCard) -> void:
-	var card_def: CardDefinition = tile.get_card_def()
+	var card_def: CardDefinition = _tile_definitions.get(tile, tile.get_card_def())
 	if card_def != null:
 		card_double_clicked.emit(card_def)
 
 func _on_tile_right_clicked(_index: int, tile: HandCard) -> void:
-	var card_def: CardDefinition = tile.get_card_def()
+	var card_def: CardDefinition = _tile_definitions.get(tile, tile.get_card_def())
 	if card_def != null:
 		card_right_clicked.emit(card_def)
 

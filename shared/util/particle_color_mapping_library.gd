@@ -4,6 +4,7 @@ extends RefCounted
 
 const PATH := "res://shared/data/particles/quick_color_mappings.tres"
 const Mapping = preload("res://shared/types/particle_color_mappings.gd")
+static var _cached: Resource
 
 static func color_for(context: StringName, entry_id: String, fallback: Color) -> Color:
 	var mapping := _load()
@@ -24,14 +25,24 @@ static func save_color(context: StringName, entry_id: String, color: Color,
 	mapping.colors[key] = color
 	if blend_mode >= 0:
 		mapping.blend_modes[key] = blend_mode
-	return ResourceSaver.save(mapping, PATH)
+	var error := ResourceSaver.save(mapping, PATH)
+	if error == OK:
+		_cached = mapping
+	return error
+
+static func invalidate() -> void:
+	_cached = null
 
 static func _load() -> Resource:
+	if _cached != null:
+		return _cached
 	if ResourceLoader.exists(PATH):
 		var loaded := ResourceLoader.load(PATH, "", ResourceLoader.CACHE_MODE_REPLACE) as Resource
 		if loaded != null and loaded.get_script() == Mapping:
-			return loaded
-	return Mapping.new()
+			_cached = loaded
+			return _cached
+	_cached = Mapping.new()
+	return _cached
 
 static func _key(context: StringName, entry_id: String) -> String:
 	return "%s:%s" % [str(context), entry_id]

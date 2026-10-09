@@ -22,6 +22,23 @@ func setup(card: TCGCardInstance, index: int, display_spawn_cost: int = -1) -> v
 	_detail.show()
 	_layout_detail()
 
+func setup_presentation(model: Variant, index: int = -1) -> void:
+	_card = null
+	hand_index = index
+	if _detail == null:
+		_detail = Detail.new()
+		_detail.compact_mode = true
+		_detail.name = "ScaledDetailCard"
+		_detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_detail)
+		resized.connect(_layout_detail)
+	_detail.update_presentation(model)
+	for child: CanvasItem in get_children():
+		if child != _detail:
+			child.visible = false
+	_detail.show()
+	_layout_detail()
+
 func _layout_detail() -> void:
 	if _detail == null or size.x <= 0.0 or size.y <= 0.0:
 		return

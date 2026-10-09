@@ -18,7 +18,7 @@ These values come from [`TCGConstants.DECK_RULES`](../../../autoloads/constants/
 [`DeckBuilderController`](../../../icons_tcg/scripts/deck_builder_controller.gd) hosts several workflows with different authority:
 
 - **Deck Builder / DeckXL:** edit the player's lists using the owned collection; persist through `DeckMgr`. Standard and XL lists and active selections are separate.
-- **Shop:** buy/sell through collection and currency services, respecting season and tier visibility. Viewing a resource in an authoring tool does not unlock it.
+- **Shop:** buy, sell, and individual Exotic unlocks commit currency with the collection or stats entitlement through the recoverable profile journal, respecting season and tier visibility. Runtime state and signals publish only after commit. Viewing a resource in an authoring tool does not unlock it. Prices and the existing sale policy are unchanged; see [ADR 0070](../../architecture/decisions/0070-recoverable-core-shop-transactions.md).
 - **Deck Editor:** developer tooling over shipped `.tres` lists and the full authored catalogue. Generated S25 lists have a separate protected workflow; follow the editor's rejection message and simulator tooling instead of overwriting generated output.
 - **Card Editor:** [`CardEditorController`](../../../icons_tcg/scripts/card_editor_controller.gd) edits authored fields and custom-card JSON. Each ability can independently choose a shared particle preset for its travel tracer, another for its target impact, and a registered hit sound; empty values retain the owning game's automatic presentation, while **None** explicitly suppresses that layer. Iconic Elements places its tuning form in the wide center panel and its card preview on the right, with live particle-profile squares opening an animated grid; automatic tracers use the card's matching quanta beam. Save-to-core is gated by build/editor capability; player custom cards/mods use their own persistence path. Public formats belong to the [mod schema](../../modding/mod_json_schema.md). See [ADR 0068](../../architecture/decisions/0068-authored-ability-presentation.md) and [ADR 0069](../../architecture/decisions/0069-live-particle-profiles-and-quanta-beams.md).
 - **Particle Editor:** the shared Dev Settings tool previews reusable particle presets alone or over a production field-card rendering. Its centered preview canvas can be dragged to pan the card/backdrop and emitter together; preview and tuning each own half of the split editor. Preset selection loads immediately, inline Edit changes the display name, and dirty work is guarded before another preset, New or Close replaces it. Authors can choose rectangle, circle, point or ring emission; nine procedural textures; straight, curved, imploding or orbital motion; lifetime scale profiles; and dedicated tunable electricity composites for scatter, spell-ball and coherent bolt effects. The shipped catalogue covers every Icons TCG and Iconic Elements element plus common explosions, smoke, impacts, auras, teleports, buffs, debuffs and weather. A context-specific quick palette uses Icons TCG faction colors or Iconic Elements quanta orbs, with a core-authorable default-color mapping and a separate full-width Rainbow action. Icons TCG saves project resources to core when the build permits; Iconic Elements supplies its field tile and saves future context-local mod overrides. The preset browser loads both and a matching mod ID shadows its shipped default. See [ADR 0058](../../architecture/decisions/0058-shared-particle-presets-and-editor.md), [ADR 0060](../../architecture/decisions/0060-particle-editor-authoring-workflow.md), [ADR 0061](../../architecture/decisions/0061-contextual-particle-color-mappings.md), [ADR 0064](../../architecture/decisions/0064-particle-shape-and-motion-templates.md), [ADR 0065](../../architecture/decisions/0065-composite-lightning-particle-presets.md), [ADR 0066](../../architecture/decisions/0066-performant-electricity-composites.md), and [ADR 0067](../../architecture/decisions/0067-comprehensive-element-particle-catalogue.md).
@@ -49,6 +49,12 @@ intact. Core Standard/XL saves stay separate. See
 [the mod workflow](../../../mods/iconic_elements/README.md#deck-shop-and-developer-tools)
 and [ADR 0034](../../architecture/decisions/0034-iconic-elements-onboarding-and-readable-previews.md).
 
+Detached catalogues may supply a `CardPresentationModel` provider. The Elements Bazaar uses its
+already-redacted native dictionary for the detail panel and scaled catalogue tile without creating
+a gameplay card instance. Browser filtering and selection retain stable definition identities;
+match, hand and editor surfaces remain on the compatibility bridge during incremental migration.
+See [ADR 0071](../../architecture/decisions/0071-public-card-presentation.md).
+
 The Elements Shop opens grouped to one tile per card identity. Deck inventory and the current deck
 stay ungrouped so every owned or included copy is visible. Both views can filter to upgraded cards.
 Touch users create, choose and rename saved decks through explicit Controls-page actions; naming uses
@@ -61,6 +67,14 @@ fallback toggles.
 ## Profile and save scope
 
 [`ProfileMgr`](../../../autoloads/profile_manager.gd) supplies per-profile paths and reloads dependent managers on profile changes. Decks persist as profile `decks.json`; collection, currency, stats, and custom cards have separate owners. Save-slot serialization is not the only persistence mechanism. `DeckMgr._save_to_disk()` writes directly to its destination, so current code should not be described as crash-atomic or transactional across managers. Backup/restore uses [`ProfileArchive`](../../../shared/util/profile_archive.gd); review its inclusion rules before promising a complete backup.
+
+Core Shop exchanges are the narrow exception to those independent writes:
+[`ShopTransactionService`](../../../icons_tcg/scripts/shop_transaction_service.gd)
+coordinates `currency.json` with `collection.json` or `stats.json` under the shared
+profile journal. Each request is bound to the active profile, retries preserve the
+same identity, and a committed after-image is published before balance observers are
+notified. This contract does not make unrelated collection grants, rewards, cheats,
+or deck saves transactional. See [ADR 0070](../../architecture/decisions/0070-recoverable-core-shop-transactions.md).
 
 Deleting the selected profile adopts the most recently used remaining profile and
 reloads its managers before announcing the switch. Markers retain the readable

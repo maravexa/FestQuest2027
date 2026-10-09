@@ -239,7 +239,8 @@ func add_extra(control: Control) -> Control:
 func setup(context_id: StringName, quit_label: String = "Quit", show_quit: bool = true,
 		particle_context: StringName = &"core", particle_cards: Variant = [],
 		particle_tile_factory: Callable = Callable(), particle_backdrop_factory: Callable = Callable(),
-		particle_preview_factory: Callable = Callable(), particle_color_texture_factory: Callable = Callable()) -> void:
+		particle_preview_factory: Callable = Callable(), particle_color_texture_factory: Callable = Callable(),
+		settings_game: StringName = &"") -> void:
 	_context = context_id
 	_particle_context = particle_context
 	_particle_cards = particle_cards
@@ -251,7 +252,7 @@ func setup(context_id: StringName, quit_label: String = "Quit", show_quit: bool 
 	_show_quit = show_quit
 	# The context's prefix is the mini-game id ("tcg_play" → "tcg"). Show Settings only when that
 	# game actually has settings registered, so a context without a settings slice hides the button.
-	_game = StringName(str(context_id).get_slice("_", 0))
+	_game = settings_game if settings_game != &"" else StringName(str(context_id).get_slice("_", 0))
 	# Every row's visibility is decided in one place, so setup() and the submenu swap can never
 	# disagree about which list is showing.
 	_apply_menu_mode()

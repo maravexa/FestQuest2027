@@ -2777,21 +2777,14 @@ func _toggle_stance(creature: TCGCardInstance) -> void:
 	# gate moved from "has it acted" to "has it anything left to spend", and the cost of flipping is
 	# paid in sub-turns by recommit_combat_turns_for_stance() below rather than by refusing outright.
 	# The re-burrow keeps its own exemption for the exhausted case — see AttackerCapabilities.can_reburrow_after_acting.
-	if creature.has_acted_this_combat() and creature.combat_turns_remaining <= 0 \
-			and not AttackerCapabilities.can_reburrow_after_acting(creature):
+	var chosen_stance: Constants.Stance = Constants.Stance.DEFENSE \
+		if creature.stance == Constants.Stance.ATTACK else Constants.Stance.ATTACK
+	var result: Dictionary = match_manager.request_stance(true, creature, chosen_stance)
+	if not result.ok:
 		_combat_log.add_event(
-			"%s has no attacks left — stance is locked for this turn" % _cname(creature),
+			"%s cannot change stance right now" % _cname(creature),
 			"warning", "stance")
 		return
-	if creature.stance == Constants.Stance.ATTACK:
-		creature.switch_stance(Constants.Stance.DEFENSE)
-	else:
-		creature.switch_stance(Constants.Stance.ATTACK)
-	# The count committed at the first swing was derived from the stance the creature has just left,
-	# so re-derive the remainder against the stance it is now in. Turns already spent stay spent; a
-	# creature whose new stance is slower simply has fewer (or none) left. No-op before the first
-	# swing, when nothing is committed yet and prepare_for_combat's estimate still stands.
-	creature.recommit_combat_turns_for_stance()
 	var stance_name: String = "ATTACK" if creature.stance == Constants.Stance.ATTACK else "DEFENSE"
 	_combat_log.add_event("%s switched to %s stance" % [_cref(creature), stance_name], "combat", "stance")
 	# switch_stance fires no engine signal, so on the LAN host this is the only hook that tells the

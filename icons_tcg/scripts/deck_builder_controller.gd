@@ -9,6 +9,7 @@ const DeckShopShell = preload("res://icons_tcg/ui/deck_shop_shell.gd")
 var _shell
 
 const DeckSaveWorkflow = preload("res://icons_tcg/scripts/editor/deck_save_workflow.gd")
+const ShopTransactionService = preload("res://icons_tcg/scripts/shop_transaction_service.gd")
 
 signal back_requested
 
@@ -2184,7 +2185,7 @@ func _on_saved_deck_chosen(index: int) -> void:
 		# is the headline use of this section.
 		_saved_decks_dropdown.select(0)
 		return
-	var deck: DeckDefinition = _saved_decks_dropdown._entries[index].get("deck")
+	var deck: DeckDefinition = _saved_decks_dropdown.get_item_metadata(index, &"deck") as DeckDefinition
 	if deck == null:
 		_show_status("Could not load '%s'." % deck_name, false)
 		return
@@ -2240,8 +2241,9 @@ func _select_deck_in_dropdown(deck_name: StringName) -> void:
 	# as add-actions, and a standard deck may share a name with an XL one.
 	var index: int = -1
 	for i: int in range(_saved_deck_names.size()):
+		var candidate: DeckDefinition = _saved_decks_dropdown.get_item_metadata(i + 1, &"deck") as DeckDefinition
 		if _saved_deck_kinds[i] == ENTRY_LOAD and _saved_deck_names[i] == deck_name \
-				and (_saved_decks_dropdown._entries[i + 1]["deck"].card_ids.size() > DECK_SIZE) == _xl_mode:
+				and candidate != null and (candidate.card_ids.size() > DECK_SIZE) == _xl_mode:
 			index = i
 			break
 	_saved_decks_dropdown.select((index + 1) if index >= 0 else 0)
@@ -2580,11 +2582,12 @@ func _on_buy_pressed() -> void:
 		_show_shop_status(_card_lock_reason(_selected_card_def), false)
 		return
 	var price: int = _card_buy_price(_selected_card_def)
-	if not CurrencyMgr.spend_doubloons(price):
+	var result := ShopTransactionService.buy(_selected_card_def.id, price, str(ProfileMgr.get_profile_id()))
+	if result != OK:
+		var reason := "Not enough doubloons" if result == ERR_UNAVAILABLE else "The purchase could not be saved (%s)" % error_string(result)
 		_show_shop_status("Not enough doubloons — '%s' costs %d." % [
-			_selected_card_def.card_name, price], false)
+			_selected_card_def.card_name, price] if result == ERR_UNAVAILABLE else "%s. Reopen the Shop to recover it." % reason, false)
 		return
-	CardCollectionMgr.add_card(_selected_card_def.id, "shop")
 	_refresh_shop_info()
 	_refresh_shop_visibility()
 	_show_shop_status("Bought '%s' for %d doubloons." % [
@@ -2597,19 +2600,19 @@ func _on_buy_pressed() -> void:
 ## which makes that one card purchasable at its normal price. Grants no copy — the player still buys
 ## the card afterwards, and the button reverts to BUY to say so.
 ##
-## The currency is spent HERE and only recorded in StatsMgr, keeping the one transaction in the one
-## place that owns shop pricing; StatsMgr.mark_card_unlock_purchased refuses a repeat, so a
-## double-click cannot charge twice.
+## ShopTransactionService commits currency and the stats entitlement as one recoverable exchange.
 func _purchase_card_unlock() -> void:
 	var cost: int = Constants.EXOTIC_ICON_UNLOCK_COST
-	if not CurrencyMgr.spend_doubloons(cost):
+	var result := ShopTransactionService.unlock(_selected_card_def.id, cost, str(ProfileMgr.get_profile_id()))
+	if result == ERR_UNAVAILABLE:
 		_show_shop_status("Not enough doubloons — unlocking '%s' costs %d." % [
 			_selected_card_def.card_name, cost], false)
 		return
-	if not StatsMgr.mark_card_unlock_purchased(_selected_card_def.id):
-		# Already unlocked (a double-press racing the refresh) — refund rather than charge twice.
-		CurrencyMgr.add_doubloons(cost)
+	if result == ERR_ALREADY_EXISTS:
 		_refresh_shop_info()
+		return
+	if result != OK:
+		_show_shop_status("The unlock could not be saved (%s). Reopen the Shop to recover it." % error_string(result), false)
 		return
 	_refresh_shop_info()
 	_refresh_shop_visibility()
@@ -2623,8 +2626,10 @@ func _on_sell_pressed() -> void:
 		_show_shop_status("You don't own '%s'." % _selected_card_def.card_name, false)
 		return
 	var price: int = _card_sell_price(_selected_card_def)
-	CardCollectionMgr.remove_card(_selected_card_def.id)
-	CurrencyMgr.add_doubloons(price)
+	var result := ShopTransactionService.sell(_selected_card_def.id, price, str(ProfileMgr.get_profile_id()))
+	if result != OK:
+		_show_shop_status("The sale could not be saved (%s). Reopen the Shop to recover it." % error_string(result), false)
+		return
 	_refresh_shop_info()
 	_refresh_shop_visibility()
 	_show_shop_status("Sold '%s' for %d doubloons." % [

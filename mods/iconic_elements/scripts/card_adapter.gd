@@ -2,6 +2,7 @@ extends RefCounted
 ## Presentation-only bridge. Never register these definitions in CardDatabase or play them in TCG.
 const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 const FactionTheme = preload("res://mods/iconic_elements/scripts/faction_theme.gd")
+const PresentationModel = preload("res://icons_tcg/scripts/presentation/card_presentation_model.gd")
 const COLORS: Array[Color] = [Color("e7edff"), Color("d32fbe"), Color("48206e"), Color("f08a36"), Color("684025"), Color("176b37"), Color("ff3426"), Color("092b91"), Color("ffffff"), Color("b9f4ff"), Color("f2cc4d"), Color("000000"), Color("008b9f")]
 const SECOND_COLORS: Array[Color] = [Color("8b9bb5"), Color("f6a3e4"), Color("c899f0"), Color("ffd1a8"), Color("bd8d5b"), Color("b4ee43"), Color("ffad24"), Color("55b8ff"), Color("d3d7df"), Color("289eea"), Color("d2b48c"), Color("747474"), Color("71f5ff")]
 const PLAYABLE_GOLD := Color("ffda49")
@@ -13,6 +14,27 @@ static var _pillar_art: Dictionary = {}
 static var _mark_art: Dictionary = {}
 static var _uploaded_art: Dictionary = {}
 static var _bundled_art: Dictionary = {}
+
+static func presentation(card: Dictionary) -> Variant:
+	var model: Variant = PresentationModel.new()
+	var data: Dictionary = card.duplicate(true)
+	model.hidden = bool(data.get("hidden", false))
+	model.stable_id = &"" if model.hidden else StringName(str(data.get("id", "")))
+	model.title = "" if model.hidden else str(data.get("name", "Unknown card"))
+	model.artwork = null if model.hidden else detail_art(data)
+	model.art_focus = card_focus(data)
+	model.costs = [] if model.hidden or int(data.get("cost", 0)) == 0 else [{
+		"value": int(data.get("cost", 0)), "element": int(data.get("cost_element", data.get("element", 0)))
+	}]
+	if not model.hidden:
+		model.stat_rows = status_entries(data)
+		model.ability_sections = [{"heading": rules_heading(data), "text": rules_text(data)}]
+		model.badges = status_entries(data)
+	model.accessibility_text = model.title
+	model.capabilities = {"native_rules": true, "upgraded": bool(data.get("upgraded", false))}
+	# Adapter-owned payload is also a presentation boundary. Never retain secret native fields.
+	model.payload = {"hidden": true} if model.hidden else data
+	return model
 
 static func element_color(element: int) -> Color:
 	var index := clampi(element, 0, 12)

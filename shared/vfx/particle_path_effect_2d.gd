@@ -3,6 +3,7 @@ extends Node2D
 ## Runs one authored ParticlePreset either along a tracer path or as a target impact.
 
 const Preset = preload("res://shared/types/particle_preset.gd")
+const Quality = preload("res://shared/vfx/particle_quality.gd")
 
 var _particles: CPUParticles2D
 var _companion: Node2D
@@ -14,7 +15,8 @@ var _elapsed := 0.0
 var _moving := false
 
 func configure_tracer(source: Resource, from_local: Vector2, to_local: Vector2,
-		travel_time: float, total_lifetime: float, vfx_scale: float = 1.0) -> void:
+		travel_time: float, total_lifetime: float, vfx_scale: float = 1.0,
+		quality_game: StringName = &"tcg") -> void:
 	var preset: Resource = source.duplicate(true)
 	_from = from_local
 	_to = to_local
@@ -28,7 +30,7 @@ func configure_tracer(source: Resource, from_local: Vector2, to_local: Vector2,
 		rotation = (_to - _from).angle()
 		if preset.visual_mode != Preset.VisualMode.PARTICLES:
 			extent = distance / maxf(0.05, preset.bolt_length)
-	_build(preset, extent, _lifetime)
+	_build(preset, extent, _lifetime, quality_game)
 	if not _moving and _particles != null and preset.visual_mode == Preset.VisualMode.PARTICLES:
 		# Point presets are authored facing local +X. Fit their velocity to the path while retaining
 		# their spread and texture, so a flame/frost beam reaches its target at any board size.
@@ -40,21 +42,24 @@ func configure_tracer(source: Resource, from_local: Vector2, to_local: Vector2,
 	set_process(true)
 
 func configure_impact(source: Resource, at_local: Vector2, available_lifetime: float,
-		vfx_scale: float = 1.0) -> void:
+		vfx_scale: float = 1.0, quality_game: StringName = &"tcg") -> void:
 	var preset: Resource = source.duplicate(true)
 	position = at_local
 	_lifetime = maxf(0.08, available_lifetime)
-	_build(preset, 92.0 * maxf(0.1, vfx_scale), _lifetime)
+	_build(preset, 92.0 * maxf(0.1, vfx_scale), _lifetime, quality_game)
 	set_process(true)
 
-func _build(preset: Resource, extent: float, available_lifetime: float) -> void:
+func _build(preset: Resource, extent: float, available_lifetime: float, quality_game: StringName) -> void:
+	if not Quality.enabled(quality_game):
+		return
 	_particles = CPUParticles2D.new()
 	_particles.z_index = 20
 	_particles.local_coords = true
 	add_child(_particles)
 	preset.apply_to(_particles, extent)
+	Quality.apply_to(_particles, quality_game)
 	_particles.lifetime = minf(_particles.lifetime, maxf(0.08, available_lifetime))
-	_companion = preset.make_companion(extent)
+	_companion = preset.make_companion(extent) if Quality.tier(quality_game) >= Quality.Tier.MEDIUM else null
 	if _companion != null:
 		_companion.z_index = 21
 		add_child(_companion)

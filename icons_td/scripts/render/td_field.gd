@@ -14,6 +14,8 @@
 class_name TDField
 extends Control
 
+const TDPresentation = preload("res://icons_td/scripts/render/td_authored_presentation.gd")
+
 ## Emitted after a successful placement so the HUD can refresh affordability, and when the player
 ## selects an existing tower (to surface its stats). A SALE is `tower_sold` rather than a second
 ## `tower_placed`: both refresh the HUD identically, but they are opposite actions and a presenter
@@ -123,6 +125,8 @@ func _build_board_layer() -> void:
 ## Builds the shared tracer + floating-text overlays as full-rect, mouse-transparent children.
 func _build_overlays() -> void:
 	_attack_arrows = AttackArrowsOverlay.new()
+	if _attack_arrows.has_method("set_particle_quality_game"):
+		_attack_arrows.set_particle_quality_game(&"td")
 	_attack_arrows.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_attack_arrows.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_attack_arrows)
@@ -137,12 +141,27 @@ func attach(td_engine: TDEngine) -> void:
 		_board_layer.engine = td_engine
 	if engine != null and not engine.hit_landed.is_connected(_on_hit_landed):
 		engine.hit_landed.connect(_on_hit_landed)
+	if engine != null and not engine.special_cast.is_connected(_on_special_cast):
+		engine.special_cast.connect(_on_special_cast)
 	if engine != null and not engine.tower_leveled.is_connected(_on_tower_leveled):
 		engine.tower_leveled.connect(_on_tower_leveled)
 	_relayout()
 	# Also relayout once after the control has been sized by its parent, in case the size
 	# was not yet resolved (and resized() therefore won't fire) at attach time.
 	call_deferred("_relayout")
+
+## Utility Specials have no damage hit to present. Burst their authored impact at the aimed point;
+## damaging Specials keep their per-target tracers and impacts from hit_landed.
+func _on_special_cast(info: Dictionary) -> void:
+	if _attack_arrows == null or bool(info.get("presents_on_hit", false)):
+		return
+	var xform: Transform2D = get_global_transform()
+	var point: Vector2 = xform * (info.get("position", Vector2.ZERO) as Vector2)
+	_attack_arrows.add_flash_arrow(point, point, 0, Constants.ElementType.PHYSICAL,
+		Vector2.ZERO, TRACER_DURATION_SCALE, ProjectileShape.Kind.BURST, 1.0, -1,
+		Color.TRANSPARENT, &"__none__", TDPresentation.resolved_impact(
+			info.get("impact_particle_id", &""), int(info.get("element", Constants.ElementType.PHYSICAL))),
+		TDPresentation.PRESET_CONTEXT, info.get("sound_effect_id", &""))
 
 ## Drives the shared overlays from one resolved tower hit: a flash tracer (thickness ∝ damage) plus a
 ## floating number on the creep that spells out the outcome, so a tracer that lands no damage is never
@@ -160,7 +179,11 @@ func _on_hit_landed(info: Dictionary) -> void:
 		# behaviour) fell back to the overlay's -1 classic arrow, so every tower drew the same line
 		# whatever it fired.
 		var attack_type: int = int(info.get("attack_type", -1))
-		_attack_arrows.add_flash_arrow(from_g, to_g, int(info.get("damage", 0)), element, Vector2.ZERO, TRACER_DURATION_SCALE, shape, vfx_scale, attack_type)
+		_attack_arrows.add_flash_arrow(from_g, to_g, int(info.get("damage", 0)), element,
+			Vector2.ZERO, TRACER_DURATION_SCALE, shape, vfx_scale, attack_type, Color.TRANSPARENT,
+			info.get("tracer_particle_id", &""), TDPresentation.resolved_impact(
+				info.get("impact_particle_id", &""), int(element)),
+			TDPresentation.PRESET_CONTEXT, info.get("sound_effect_id", &""))
 	if _floating_text == null:
 		return
 	if bool(info.get("dodged", false)):

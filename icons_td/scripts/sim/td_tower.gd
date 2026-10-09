@@ -4,6 +4,8 @@
 class_name TDTower
 extends RefCounted
 
+const TDPresentation = preload("res://icons_td/scripts/render/td_authored_presentation.gd")
+
 ## All tuning (range tiers, fire cadence, splash, stun/crit, and placement cost) lives in the
 ## Constants facade as Constants.TD_* (autoloads/constants/tower_defense_constants.gd) so a
 ## balance pass / mod can find every IconsTD number in one place.
@@ -174,6 +176,10 @@ func get_projectile_shape() -> int:
 func get_vfx_scale() -> float:
 	var ability: CardAbility = _firing_ability_for_stance(stance)
 	return ability.vfx_scale if ability != null else 1.0
+
+## Presentation metadata travels with the resolved hit, but never participates in its rules.
+func get_authored_presentation() -> Dictionary:
+	return TDPresentation.from_ability(_firing_ability_for_stance(stance))
 
 ## Splash radius in cells. SPELL has a TD minimum; larger authored splash is preserved.
 func get_splash_radius_cells() -> int:

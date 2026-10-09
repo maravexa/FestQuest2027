@@ -62,21 +62,16 @@ func _populate_picker(is_player: bool, picker: VBoxContainer) -> void:
 		decks[key] = display
 		guilds[key] = int(source.mark)
 		entries.append({"key": key, "deck": display, "guild": int(source.mark), "group_key": int(source.mark), "group_label": Catalog.ELEMENTS[int(source.mark)], "accent": Adapter.element_text_color(int(source.mark)), "label": str(source.name) + (" (Saved)" if source.get("group", "") == "player" else "")})
-	picker.catalog_label = "EtG"
+	picker.configure_catalog("EtG", true, false)
+	picker.set_search_context_menu_enabled(false)
 	picker.set_entries(entries)
-	if picker.is_node_ready():
-		picker._filter_toggle.hide()
-	else:
-		picker.ready.connect(func() -> void:
-			picker._filter_toggle.hide()
-			picker._search.context_menu_enabled = false)
 
 func _register_picker_tiles(is_player: bool, picker: VBoxContainer) -> void:
 	var buttons: Dictionary = _player_buttons if is_player else _ai_buttons
 	for key: String in buttons.keys():
 		if not _is_random_key(key):
 			buttons.erase(key)
-	for tile: Button in picker._deck_tiles:
+	for tile: Button in picker.get_visible_entry_buttons():
 		var entry: Dictionary = tile.get_meta("entry")
 		_register_button(str(entry.key), entry.deck, int(entry.guild), tile, is_player)
 	_refresh_button_states(buttons, _player_guilds if is_player else _ai_guilds, _player_selection if is_player else _ai_selection)

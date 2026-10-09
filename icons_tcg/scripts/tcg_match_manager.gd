@@ -43,11 +43,6 @@ signal player_combat_action_needed(creature: TCGCardInstance, valid_targets: Arr
 signal player_direct_attacks_pending(attackers: Array[TCGCardInstance])
 signal player_all_attacks_resolved
 
-## Internal: emitted on the main thread once an off-thread AI play-phase decision (computed on
-## JobSystem's reserved MINIGAME lane) is ready, carrying the planned actions. _run_ai_play_phase
-## awaits this so the match's UI/animations stay responsive while the AI "thinks".
-signal _ai_play_planned(actions: Array)
-
 signal attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, result: Dictionary)
 signal splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstance, splash_target: TCGCardInstance, result: Dictionary)
 signal splash_heal_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstance, splash_target: TCGCardInstance, healed: int)
@@ -141,6 +136,12 @@ var player_goes_first: bool = true
 ## Terminal mechanism from the latest match. Set before either match-ended signal fires.
 var last_end_cause: String = ""
 var current_phase: Constants.TurnPhase = Constants.TurnPhase.DRAW
+
+## Invalidates deferred/planned work across rematches and authoritative mutations. Planning is
+## currently atomic on the main thread; the tokens are still checked at the commit boundary so a
+## future yielding implementation cannot accidentally accept a plan for an older match state.
+var _match_generation: int = 0
+var _state_revision: int = 0
 
 ## Board state tracking all card positions, decks, HP.
 var board_state: TCGBoardState = null
@@ -296,6 +297,8 @@ func setup_match(
 	p_remote_player_one: bool = false,
 	p_rules: TCGMatchRules = null
 ) -> void:
+	_match_generation += 1
+	_state_revision = 0
 	match_state = MatchState.SETUP
 	season_filter = p_season_filter
 	remote_opponent = p_remote_opponent
@@ -356,7 +359,7 @@ func setup_match(
 		board_state.opponent_deck.append(card)
 
 	# The seat gets the match seed so its own RNG is a derived, reproducible stream rather than a
-	# draw from the engine global (which the play-phase scorer reads from a worker thread).
+	# draw from the engine global, preserving engine ordering when heuristics change.
 	ai_controller.setup(opponent_ai, board_state, false, board_state.match_rng.seed)
 
 	# Structured combat-event stream (UI-free; for mod debugging / headless replay). Additive —
@@ -469,6 +472,7 @@ func _begin_turn() -> void:
 	if match_state != MatchState.IN_PROGRESS:
 		return
 
+	_state_revision += 1
 	current_turn += 1
 	stats.total_turns = current_turn
 	# Per-turn safety net. BROADCAST and BROADCAST scale with turns_on_board, so their aura output
@@ -888,6 +892,7 @@ func _purchase_draw(side: bool) -> bool:
 		stats.record_deckout_damage(side, int(draw_result["deckout_damage_taken"]))
 		deckout_damage.emit(side, int(draw_result["deckout_damage_taken"]))
 		_check_hp_death("deckout")
+	_state_revision += 1
 	return drawn_count > 0
 
 ## Price of the next optional draw this turn. Standard starts at 1 SP, then 2, 3, and so on.
@@ -1042,6 +1047,7 @@ func _do_spawn(
 	# newcomer itself arrives with no aura bonuses cached.
 	board_state.mark_auras_dirty()
 	creature_spawned.emit(card, target_row, slot)
+	_state_revision += 1
 	return true
 
 ## Shared equip tail for the player request, AI play arm, and remote-apply paths. An occupied slot
@@ -1100,6 +1106,7 @@ func _do_equip(
 	# The equip-turn proc of a potion's per-turn effect. Fired here rather than inside equip_gear
 	# because only the manager can emit the resulting signals.
 	_proc_consumable_upkeep(target_creature)
+	_state_revision += 1
 	return true
 
 # NOTE: the former request_use_consumable() / TCGCardInstance.use_consumable() pair — a
@@ -1259,6 +1266,7 @@ func _resolve_special_play(
 	stats.record_special_used(side)
 	board_state.move_to_graveyard(special_card)
 	special_played.emit(special_card, results)
+	_state_revision += 1
 	return results
 
 
@@ -1277,13 +1285,20 @@ func request_end_play_phase() -> void:
 ## shipped match ever runs the AI on — so every existing call is unchanged. `true` is used by the
 ## headless AI-vs-AI simulator when player_ai is set.
 func _run_ai_play_phase(side: bool = false) -> void:
+	var generation: int = _match_generation
+	var turn: int = current_turn
 	# A Restless body is another live SP purchase, so resolve it before planning the hand. The hand
 	# scorer then sees the reduced pool and the occupied front slot instead of producing a stale plan.
 	# Freshly returned Skeletons stay Sleeping, making them the preferred Cannabilize fuel below;
 	# with Bonehunter present that one loop pays both overhealth and bone armour.
 	_run_ai_restless_bones(side)
 	var hand: Array[TCGCardInstance] = board_state.get_hand(side)
-	var actions: Array = await _decide_ai_play(hand, side)
+	var plan: Dictionary = _decide_ai_play(hand, side)
+	if int(plan.generation) != _match_generation or int(plan.revision) != _state_revision \
+			or match_state != MatchState.IN_PROGRESS or current_phase != Constants.TurnPhase.PLAY \
+			or is_player_turn != side:
+		return
+	var actions: Array = plan.actions
 
 	# TUTORIAL: creatures actually placed this turn, checked against ai_max_spawns_per_turn.
 	var spawns_done: int = 0
@@ -1295,8 +1310,12 @@ func _run_ai_play_phase(side: bool = false) -> void:
 
 		# TUTORIAL: park here while a tutorial popup is up. No-op when no gate is installed.
 		await _await_action_gate()
+		if not _ai_turn_is_current(generation, turn, side):
+			return
 		if ai_action_delay > 0.0 and is_inside_tree():
 			await get_tree().create_timer(ai_action_delay).timeout
+			if not _ai_turn_is_current(generation, turn, side):
+				return
 
 		match action_type:
 			"spawn":
@@ -1368,8 +1387,12 @@ func _run_ai_play_phase(side: bool = false) -> void:
 	if can_purchase_draw(side) and TurnActionAvailability.playable_card_count(
 			board_state, remaining_hand, side, active_spawn_points) == 0:
 		await _await_action_gate()
+		if not _ai_turn_is_current(generation, turn, side):
+			return
 		if ai_action_delay > 0.0 and is_inside_tree():
 			await get_tree().create_timer(ai_action_delay).timeout
+			if not _ai_turn_is_current(generation, turn, side):
+				return
 		_purchase_draw(side)
 
 	# One phase: the AI spends its points, then swings with whatever can swing, then ends the turn.
@@ -1380,7 +1403,13 @@ func _run_ai_play_phase(side: bool = false) -> void:
 	# from when it was the terminal step of the old COMBAT phase. Do NOT call _execute_end_phase()
 	# here as well: a second call advances the turn twice, which silently consumes the player's
 	# turn and hands the AI back-to-back turns until it wins.
-	_run_ai_combat(_get_ordered_attackers(side), side)
+	if _ai_turn_is_current(generation, turn, side):
+		_run_ai_combat(_get_ordered_attackers(side), side)
+
+func _ai_turn_is_current(generation: int, turn: int, side: bool) -> bool:
+	return not is_queued_for_deletion() and generation == _match_generation and turn == current_turn \
+		and match_state == MatchState.IN_PROGRESS and current_phase == Constants.TurnPhase.PLAY \
+		and is_player_turn == side
 
 ## Buys the best affordable Restless Bones bodies until the front row or SP pool is exhausted.
 ## Recruit Skeleton is already captured in board_state.spawn_cost_for(), so a live Bonehunter can
@@ -1414,26 +1443,20 @@ func _await_action_gate() -> void:
 	while action_gate.is_valid() and bool(action_gate.call()):
 		await action_gate_released
 
-## Computes the AI's play-phase plan, off the main thread on JobSystem's reserved MINIGAME lane while
-## a minigame layer is open (keeps the match UI/animations responsive while the AI scores its
-## options); falls back to a direct synchronous call otherwise (e.g. unit tests that drive the
-## manager without GameLayerMgr). The main thread is suspended at the await until the result returns,
-## so the board the worker reads is never mutated concurrently. The AIController scorers are pure
-## (they read board/card data and return an action plan — no scene-tree access), which is what makes
-## the off-thread call safe.
-func _decide_ai_play(hand: Array[TCGCardInstance], side: bool = false) -> Array:
+## Computes a plan and tags it with the authoritative generation/revision used for scoring. The
+## caller rejects mismatched tokens before committing any entry, then every entry is revalidated
+## against live affordability, ownership, targets and slots as it is applied.
+func _decide_ai_play(hand: Array[TCGCardInstance], side: bool = false) -> Dictionary:
 	var controller: AIController = _controller_for_side(side)
-	if not JobSystem.is_minigame_active():
-		return controller.decide_play_phase(hand, active_spawn_points, active_specials_played, board_state)
-	# Snapshot the per-turn resources by value; hand/board are read-only for the duration of the await.
-	var sp: int = active_spawn_points
-	var specials: int = active_specials_played
-	var bs: TCGBoardState = board_state
-	var ai: AIController = controller
-	var compute: Callable = func() -> Array[Dictionary]: return ai.decide_play_phase(hand, sp, specials, bs)
-	var on_done: Callable = func(result: Variant) -> void: _ai_play_planned.emit(result)
-	JobSystem.submit_minigame(compute, on_done)
-	return await _ai_play_planned
+	var generation: int = _match_generation
+	var revision: int = _state_revision
+	# Scorers traverse mutable CardInstance and BoardState graphs. Until those graphs have a complete
+	# detached planning representation, run the read atomically on the authoritative thread. Awaiting
+	# only a worker result does not suspend timers, developer tools, teardown, or other main-thread
+	# writers and therefore is not an ownership boundary.
+	var actions: Array[Dictionary] = controller.decide_play_phase(
+		hand, active_spawn_points, active_specials_played, board_state)
+	return {"actions": actions, "generation": generation, "revision": revision}
 
 # ---------------------------------------------------------------------------
 # Combat — runs INSIDE the PLAY phase. There is no separate COMBAT phase: bodies are prepared at
@@ -1469,42 +1492,83 @@ func _get_ordered_attackers(is_player: bool) -> Array[TCGCardInstance]:
 ## because it was a second path to _execute_end_phase(), and a stray call to one of those is
 ## exactly what caused the double-turn-advance bug this refactor shipped with.
 
-## Player request: attack with any valid player creature. No ordering is enforced.
-func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, target: TCGCardInstance) -> void:
-	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY:
-		return
-	if not _waiting_for_player_combat:
-		return
-	# Validate the attacker is a living player creature that can still attack
-	if not attacker.can_attack() or not board_state.get_all_creatures(true).has(attacker):
-		return
+## Side-explicit, mutation-free combat admission. Transports keep authentication outside this
+## rules query; UI callers can use the stable `reason` value for feedback.
+func validate_attack(side: bool, attacker: TCGCardInstance, chosen_stance: Constants.Stance,
+		target: TCGCardInstance, allow_direct: bool = true) -> Dictionary:
+	if board_state == null:
+		return {"ok": false, "reason": &"no_match"}
+	if match_state != MatchState.IN_PROGRESS:
+		return {"ok": false, "reason": &"match_inactive"}
+	if current_phase != Constants.TurnPhase.PLAY:
+		return {"ok": false, "reason": &"wrong_phase"}
+	if is_player_turn != side:
+		return {"ok": false, "reason": &"wrong_side"}
+	if attacker == null or not board_state.get_all_creatures(side).has(attacker):
+		return {"ok": false, "reason": &"attacker_not_owned"}
+	if chosen_stance not in [Constants.Stance.ATTACK, Constants.Stance.DEFENSE]:
+		return {"ok": false, "reason": &"invalid_stance"}
+	if not attacker.can_attack():
+		return {"ok": false, "reason": &"attacker_unavailable"}
 	# A null target means "attack the undefended opponent face" — the player manually directs an
 	# attacker (e.g. a healer or RAISE_DEAD creature held in COMBAT_IDLE) at the player square instead
 	# of using its non-damage action. Only legal when no creature can defend, so a stray null can't
 	# bypass blockers. This is the manual analogue of the auto direct-attack / arrow-preview path.
 	if target == null:
-		# Ask the shared row-aware predicate rather than trusting the empty target list alone.
-		if board_state.has_face_blocker(false):
-			return
+		if not allow_direct:
+			return {"ok": false, "reason": &"target_required"}
+		if board_state.has_face_blocker(not side):
+			return {"ok": false, "reason": &"face_blocked"}
+		return {"ok": true, "reason": &""}
+	var authored_heal: bool = AuthoredActions.has_adjacent_heal(attacker, chosen_stance)
+	var valid_targets: Array[TCGCardInstance] = AuthoredActions.adjacent_heal_targets(attacker, board_state) \
+		if authored_heal else board_state.get_ordinary_attack_targets(attacker, side)
+	if valid_targets.has(target):
+		return {"ok": true, "reason": &""}
+	if authored_heal:
+		return {"ok": false, "reason": &"invalid_target"}
+	var heals_ally: bool = attacker.get_element_for_stance(chosen_stance) == Constants.ElementType.HEAL \
+		and target.is_alive() and board_state.get_all_creatures(side).has(target)
+	var cannibalizes_ally: bool = chosen_stance == Constants.Stance.DEFENSE \
+		and _is_valid_cannibalize_target(attacker, target, side)
+	return {"ok": heals_ally or cannibalizes_ally,
+		"reason": &"" if heals_ally or cannibalizes_ally else &"invalid_target"}
 
-	if AuthoredActions.has_adjacent_heal(attacker, chosen_stance) and target not in AuthoredActions.adjacent_heal_targets(attacker, board_state):
-		return
+func _commit_attack(side: bool, attacker: TCGCardInstance, chosen_stance: Constants.Stance,
+		target: TCGCardInstance, allow_direct: bool = true) -> Dictionary:
+	var admission: Dictionary = validate_attack(side, attacker, chosen_stance, target, allow_direct)
+	if not admission.ok:
+		return admission
 
-	_waiting_for_player_combat = false
-	_current_combat_creature = null
-
-	attacker.switch_stance(chosen_stance)
-	board_state.mark_auras_dirty()
+	if attacker.stance != chosen_stance:
+		attacker.switch_stance(chosen_stance)
+		board_state.mark_auras_dirty()
 	# On the first attack, recalculate combat turns from effective speed now that
 	# stance is committed. prepare_for_combat() ran before stance was finalized.
 	attacker.commit_combat_turns()
 	if target == null:
-		_resolve_direct_player_damage(attacker, false)
+		_resolve_direct_player_damage(attacker, not side)
 	else:
 		_resolve_attack(attacker, target)
 	attacker.combat_turns_remaining -= 1
 	_cleanup_dead_creatures()
-	if _check_hp_death():
+	_state_revision += 1
+	return {"ok": true, "reason": &"", "match_ended": _check_hp_death()}
+
+## Player request: attack with any valid player creature. No ordering is enforced.
+func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, target: TCGCardInstance) -> void:
+	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY or not _waiting_for_player_combat:
+		return
+	if not validate_attack(true, attacker, chosen_stance, target).ok:
+		return
+	# Preserve the event-observed ordering: once admission succeeds the manager is no longer waiting
+	# for input while resolution signals fire.
+	_waiting_for_player_combat = false
+	_current_combat_creature = null
+	var result: Dictionary = _commit_attack(true, attacker, chosen_stance, target)
+	if not result.ok:
+		return
+	if result.match_ended:
 		return
 
 	# Resume combat — player freely picks next attacker
@@ -1636,6 +1700,7 @@ func _resolve_restless_bones(creature: TCGCardInstance, side: bool) -> bool:
 	if not pos.is_empty():
 		creature_spawned.emit(creature, pos["row"], pos["slot"])
 	restless_bones_resolved.emit(creature, cost)
+	_state_revision += 1
 	return true
 
 ## Resolves a single direct-damage hit from one creature to the opponent player.
@@ -1765,58 +1830,45 @@ func apply_remote_end_play() -> bool:
 func apply_remote_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, target: TCGCardInstance) -> bool:
 	if not _remote_turn_active() or current_phase != Constants.TurnPhase.PLAY or not awaiting_remote_play:
 		return false
-	var side: bool = is_player_turn
-	if attacker == null or not attacker.can_attack() or not board_state.get_all_creatures(side).has(attacker):
-		return false
-	if target == null:
-		return false
-	if AuthoredActions.has_adjacent_heal(attacker, chosen_stance) and target not in AuthoredActions.adjacent_heal_targets(attacker, board_state):
-		return false
-	var valid_targets: Array[TCGCardInstance] = AuthoredActions.adjacent_heal_targets(attacker, board_state) \
-		if AuthoredActions.has_adjacent_heal(attacker, chosen_stance) else board_state.get_ordinary_attack_targets(attacker, side)
-	if not valid_targets.has(target):
-		# Mirror the local UI's one sanctioned off-list target: a HEAL-element attacker directing
-		# its heal at a living ally (CardBattleController._handle_combat_attacker_click's HEAL
-		# branch). request_attack itself accepts any instance and _resolve_attack turns the hit
-		# into a heal — this remote gate was the only place refusing it, so a LAN guest's healer
-		# could never mend its own side. The element is read against the stance being committed,
-		# exactly what the swing below will attack with.
-		var heals_ally: bool = attacker.get_element_for_stance(chosen_stance) == Constants.ElementType.HEAL \
-			and target.is_alive() \
-			and board_state.get_all_creatures(side).has(target)
-		var cannibalizes_ally: bool = chosen_stance == Constants.Stance.DEFENSE \
-			and _is_valid_cannibalize_target(attacker, target, side)
-		if not heals_ally and not cannibalizes_ally:
-			return false
-	attacker.switch_stance(chosen_stance)
-	board_state.mark_auras_dirty()
-	attacker.commit_combat_turns()
-	_resolve_attack(attacker, target)
-	attacker.combat_turns_remaining -= 1
-	_cleanup_dead_creatures()
-	_check_hp_death()
-	return true
+	return bool(_commit_attack(is_player_turn, attacker, chosen_stance, target, false).ok)
 
 ## Remote opponent flips an attacker's combat stance during planning, before committing the attack.
 ## Mirrors the host player's right-click-to-toggle-stance (card_battle_controller._toggle_stance),
 ## which mutates the authoritative creature's stance immediately so the orientation flip shows on
 ## every viewer's next snapshot. The chosen stance still rides with the eventual apply_remote_attack,
 ## so this is purely a live-preview sync. Returns true if the stance was applied.
-func apply_remote_stance(attacker: TCGCardInstance, chosen_stance: Constants.Stance) -> bool:
-	if not _remote_turn_active() or current_phase != Constants.TurnPhase.PLAY or not awaiting_remote_play:
-		return false
-	if attacker == null or not board_state.get_all_creatures(is_player_turn).has(attacker):
-		return false
+func validate_stance(side: bool, attacker: TCGCardInstance, chosen_stance: Constants.Stance) -> Dictionary:
+	if board_state == null:
+		return {"ok": false, "reason": &"no_match"}
+	if match_state != MatchState.IN_PROGRESS:
+		return {"ok": false, "reason": &"match_inactive"}
+	if current_phase != Constants.TurnPhase.PLAY:
+		return {"ok": false, "reason": &"wrong_phase"}
+	if is_player_turn != side:
+		return {"ok": false, "reason": &"wrong_side"}
+	if attacker == null or not board_state.get_all_creatures(side).has(attacker):
+		return {"ok": false, "reason": &"attacker_not_owned"}
+	if chosen_stance not in [Constants.Stance.ATTACK, Constants.Stance.DEFENSE]:
+		return {"ok": false, "reason": &"invalid_stance"}
+	if chosen_stance == attacker.stance:
+		return {"ok": false, "reason": &"stance_unchanged"}
 	# Mirror the local right-click gates rather than can_attack() alone: a burrowed creature answers
 	# false to can_attack() while DEFENSE-stance UNTARGETABLE holds it down, yet the stance flip is exactly
 	# how it surfaces — gating on can_attack() locked a remote client's burrower underground forever
 	# (and blocked the sanctioned post-attack re-burrow). See CardBattleController's right-click
 	# handler + _toggle_stance for the local twins of these two checks.
 	if not attacker.can_attack() and not attacker.has_active_stance_keyword(&"UNTARGETABLE"):
-		return false
+		return {"ok": false, "reason": &"attacker_unavailable"}
 	if attacker.has_acted_this_combat() and attacker.combat_turns_remaining <= 0 \
 			and not (attacker.stance == Constants.Stance.ATTACK and AIBurrowPlanner.can_release_burrow(attacker)):
-		return false
+		return {"ok": false, "reason": &"actions_exhausted"}
+	return {"ok": true, "reason": &""}
+
+## Authoritative stance mutation used by local UI and remote dispatch alike.
+func request_stance(side: bool, attacker: TCGCardInstance, chosen_stance: Constants.Stance) -> Dictionary:
+	var admission: Dictionary = validate_stance(side, attacker, chosen_stance)
+	if not admission.ok:
+		return admission
 	attacker.switch_stance(chosen_stance)
 	# Mirrors the local CardBattleController._toggle_stance path: a flip made AFTER the creature has
 	# swung re-derives its remaining sub-turns against the new stance, so the host's authoritative
@@ -1824,7 +1876,13 @@ func apply_remote_stance(attacker: TCGCardInstance, chosen_stance: Constants.Sta
 	# creature dives with whatever its gates above let through, exactly as the local toggle does.
 	attacker.recommit_combat_turns_for_stance()
 	board_state.mark_auras_dirty()
-	return true
+	_state_revision += 1
+	return {"ok": true, "reason": &""}
+
+func apply_remote_stance(attacker: TCGCardInstance, chosen_stance: Constants.Stance) -> bool:
+	if not _remote_turn_active() or current_phase != Constants.TurnPhase.PLAY or not awaiting_remote_play:
+		return false
+	return bool(request_stance(is_player_turn, attacker, chosen_stance).ok)
 
 ## Remote opponent makes a direct attack against player 1 (the host). Only legal when the
 ## attacker has no valid creature targets (front-row-first rule). Mirrors
@@ -1953,6 +2011,8 @@ func _get_all_remaining_attackers() -> Array[TCGCardInstance]:
 ## shipped match runs the AI on — so every existing call is unchanged. The headless AI-vs-AI
 ## simulator passes `true` to drive the player seat with the same loop.
 func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> void:
+	var generation: int = _match_generation
+	var turn: int = current_turn
 	var controller: AIController = _controller_for_side(side)
 	for attacker: TCGCardInstance in attackers:
 		# Per-activation burrow bookkeeping: `surfaced` stops the creature from surfacing twice in
@@ -1962,6 +2022,8 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 		while attacker.can_act_in_combat():
 			# TUTORIAL: park between swings while a tutorial popup is up (no-op without a gate).
 			await _await_action_gate()
+			if not _ai_turn_is_current(generation, turn, side):
+				return
 			# Only a stance-gated UNTARGETABLE is holding this creature back (can_surface_to_attack()).
 			if not attacker.can_attack():
 				if surfaced or not controller.should_surface_from_burrow(attacker):
@@ -2016,6 +2078,8 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 				attacker.commit_combat_turns()
 				if ai_action_delay > 0.0 and is_inside_tree():
 					await get_tree().create_timer(ai_action_delay).timeout
+					if not _ai_turn_is_current(generation, turn, side):
+						return
 				# Prefer the opponent's graveyard, fall back to its own. Written as an explicit
 				# side pick rather than reusing the presence bool as an index — those only
 				# coincide when `side` is false.
@@ -2042,6 +2106,8 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 					attacker.commit_combat_turns()
 					if ai_action_delay > 0.0 and is_inside_tree():
 						await get_tree().create_timer(ai_action_delay).timeout
+						if not _ai_turn_is_current(generation, turn, side):
+							return
 					_resolve_attack(attacker, research_target)
 					attacker.combat_turns_remaining -= 1
 					_cleanup_dead_creatures()
@@ -2073,6 +2139,8 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 							return
 						if ai_action_delay > 0.0 and is_inside_tree():
 							await get_tree().create_timer(ai_action_delay).timeout
+							if not _ai_turn_is_current(generation, turn, side):
+								return
 						continue
 
 				if AuthoredActions.has_adjacent_heal(attacker):
@@ -2098,6 +2166,8 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 							return
 						if ai_action_delay > 0.0 and is_inside_tree():
 							await get_tree().create_timer(ai_action_delay).timeout
+							if not _ai_turn_is_current(generation, turn, side):
+								return
 						continue
 
 				# No target usually means an open face, unless another targetable body still screens it
@@ -2118,10 +2188,14 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 				attacker.combat_turns_remaining -= 1
 				if ai_action_delay > 0.0 and is_inside_tree():
 					await get_tree().create_timer(ai_action_delay).timeout
+					if not _ai_turn_is_current(generation, turn, side):
+						return
 				continue
 
 			if ai_action_delay > 0.0 and is_inside_tree():
 				await get_tree().create_timer(ai_action_delay).timeout
+				if not _ai_turn_is_current(generation, turn, side):
+					return
 
 			# AI decides stance + target via personality-driven logic
 			var decision: Dictionary = controller.decide_combat_action(attacker, targets)
@@ -2185,15 +2259,19 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 									controller._choose_target(attacker, targets, attacker.stance))
 					if target == null:
 						break
-			_resolve_attack(attacker, target)
-			attacker.combat_turns_remaining -= 1
-			_cleanup_dead_creatures()
-			if _check_hp_death():
+			# Ordinary AI swings use the same side-explicit admission and commit path as local and
+			# remote input. Specialized activations above retain their dedicated resolvers.
+			var attack_result: Dictionary = _commit_attack(side, attacker, attacker.stance, target, false)
+			if not attack_result.ok:
+				break
+			if attack_result.match_ended:
 				return
 
 	# AoE-threat awareness (feature "aoe_threat"): with the side's attacks fully spent, bodies left
 	# in ATTACK stance brace back to DEFENSE when the opponent still holds a one-turn AoE volley
 	# that would kill them. See _brace_against_aoe.
+	if not _ai_turn_is_current(generation, turn, side):
+		return
 	_brace_against_aoe(side, controller)
 
 	_execute_end_phase()
@@ -3661,6 +3739,7 @@ func _post_combat_graceful_transitions(is_current: bool) -> void:
 # ---------------------------------------------------------------------------
 
 func _execute_end_phase() -> void:
+	_state_revision += 1
 	# Bank exactly what the active side did not spend. There is deliberately no ceiling or expiry;
 	# its next DRAW adds new base/bonus income to this remainder.
 	spawn_point_banks[is_player_turn] = active_spawn_points

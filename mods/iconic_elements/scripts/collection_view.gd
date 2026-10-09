@@ -120,12 +120,15 @@ func _browser(parent: Node, deck: bool = false) -> CardBrowserController:
 	browser.set_count_label_visible(false)
 	browser.set_owns_hover_preview(false)
 	browser.tile_factory = func() -> HandCard: return ShopTile.new() if shop_mode and not deck else HandTile.new()
+	if not deck:
+		browser.set_presentation_provider(func(card: CardDefinition) -> Variant:
+			return Adapter.presentation(catalog.cards.get(str(card.id), {})))
 	browser.copy_count_provider = func(card: CardDefinition) -> int:
 		return working_deck.cards.count(str(card.id)) if deck else service.owned_count(str(card.id))
 	# Deck building always exposes physical copies. The Bazaar starts with one tile per identity.
-	browser._grouped = false if deck else shop_mode
+	browser.set_grouped(false if deck else shop_mode)
 	# Bazaar browsing starts grouped by element; deck inventory remains alphabetical.
-	browser._sort_field = "guild" if shop_mode and not deck else "name"
+	browser.set_sort("guild" if shop_mode and not deck else "name")
 	browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	browser.card_selected.connect(func(card: CardDefinition) -> void:
@@ -156,7 +159,7 @@ func _build_inventory() -> void:
 
 func _build_filters() -> void:
 	var column := Style.column(_shell.filter_scroll, 10)
-	var season := _inventory_browser._make_label_button("EtG", 16, MenuStyle.MOD_ORANGE, func() -> void: set_filter("element", -1))
+	var season := _inventory_browser.create_filter_heading("EtG", 16, MenuStyle.MOD_ORANGE, func() -> void: set_filter("element", -1))
 	column.add_child(season)
 	_search = LineEdit.new()
 	_search.context_menu_enabled = false
@@ -165,12 +168,12 @@ func _build_filters() -> void:
 	_search.custom_minimum_size.y = 36
 	_search.text_changed.connect(func(_text: String) -> void: _filter_cards())
 	column.add_child(_search)
-	var types: Array = _inventory_browser._add_filter_grid_section(column, "Types", func() -> void: set_filter("kind", ""))
+	var types: Array = _inventory_browser.create_filter_section(column, "Types", func() -> void: set_filter("kind", ""))
 	var type_grid: GridContainer = types[1]
 	type_grid.columns = 2
 	for index: int in TYPE_KEYS.size():
-		_type_buttons.append(_inventory_browser._add_filter_button(type_grid, TYPE_LABELS[index], set_filter.bind("kind", TYPE_KEYS[index])))
-	var elements: Array = _inventory_browser._add_filter_grid_section(column, "Elements", func() -> void: set_filter("element", -1))
+		_type_buttons.append(_inventory_browser.create_filter_button(type_grid, TYPE_LABELS[index], set_filter.bind("kind", TYPE_KEYS[index])))
+	var elements: Array = _inventory_browser.create_filter_section(column, "Elements", func() -> void: set_filter("element", -1))
 	var element_grid: GridContainer = elements[1]
 	element_grid.columns = 3
 	# Chroma is neutral; the twelve elements keep a three-by-four layout.
@@ -179,7 +182,7 @@ func _build_filters() -> void:
 	element_section.add_child(neutral_row)
 	element_section.move_child(neutral_row, element_grid.get_index())
 	for element: int in range(13):
-		var button := _inventory_browser._add_filter_button(neutral_row if element == 0 else element_grid, "CHROMA" if element == 0 else "", set_filter.bind("element", element))
+		var button := _inventory_browser.create_filter_button(neutral_row if element == 0 else element_grid, "CHROMA" if element == 0 else "", set_filter.bind("element", element))
 		button.icon = Adapter.pip_texture(element)
 		button.expand_icon = true
 		button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if element == 0 else HORIZONTAL_ALIGNMENT_CENTER
@@ -188,7 +191,7 @@ func _build_filters() -> void:
 		button.custom_minimum_size.y = UITouch.button_height(ELEMENT_FILTER_HEIGHT)
 		button.add_theme_constant_override("icon_max_width", 40)
 		button.tooltip_text = Catalog.ELEMENTS[element]
-		_inventory_browser._tint_filter_button(button, Adapter.element_text_color(element))
+		_inventory_browser.tint_filter_button(button, Adapter.element_text_color(element))
 		_element_buttons.append(button)
 	Style.label(column, "Stats", 13, Style.MUTED)
 	_stat_filter = ThemedDropdown.new()
@@ -222,14 +225,14 @@ func _build_filters() -> void:
 		_filter_cards())
 	var toggles := HBoxContainer.new()
 	column.add_child(toggles)
-	_group_button = _inventory_browser._add_filter_button(toggles, "GROUP", func() -> void:
-		_inventory_browser._toggle_grouped()
-		_inventory_browser._set_filter_button_active(_group_button, _inventory_browser._grouped))
+	_group_button = _inventory_browser.create_filter_button(toggles, "GROUP", func() -> void:
+		_inventory_browser.set_grouped(not _inventory_browser.is_grouped())
+		_inventory_browser.set_filter_button_active(_group_button, _inventory_browser.is_grouped()))
 	_group_button.tooltip_text = "Group identical copies"
-	_inventory_browser._set_filter_button_active(_group_button, true)
-	_upgraded_button = _inventory_browser._add_filter_button(toggles, "UPGRADED", func() -> void:
+	_inventory_browser.set_filter_button_active(_group_button, true)
+	_upgraded_button = _inventory_browser.create_filter_button(toggles, "UPGRADED", func() -> void:
 		_upgraded_only = not _upgraded_only
-		_inventory_browser._set_filter_button_active(_upgraded_button, _upgraded_only)
+		_inventory_browser.set_filter_button_active(_upgraded_button, _upgraded_only)
 		_filter_cards())
 	_upgraded_button.tooltip_text = "Show only upgraded cards"
 
@@ -246,7 +249,7 @@ func _build_controls() -> void:
 	_controls.add_child(_name_edit)
 	_save = _control_button("Save Deck", _save_deck)
 	_control_button("Rename Deck", _rename_deck)
-	_control_button("Choose Saved Deck", func() -> void: _deck_picker._open_picker())
+	_control_button("Choose Saved Deck", func() -> void: _deck_picker.open_picker())
 	_control_button("New Deck", _new_deck)
 	var clear := _control_button("Clear All", func() -> void:
 		working_deck.cards.clear()
@@ -388,10 +391,10 @@ func _filter_cards() -> void:
 		card_ids.append(id)
 		definitions.append(_definitions[id])
 	for index: int in _type_buttons.size():
-		_inventory_browser._set_filter_button_active(_type_buttons[index], _type == TYPE_KEYS[index])
+		_inventory_browser.set_filter_button_active(_type_buttons[index], _type == TYPE_KEYS[index])
 	for element: int in _element_buttons.size():
-		_inventory_browser._set_filter_button_active(_element_buttons[element], _element == element)
-	_inventory_browser._set_filter_button_active(_upgraded_button, _upgraded_only)
+		_inventory_browser.set_filter_button_active(_element_buttons[element], _element == element)
+	_inventory_browser.set_filter_button_active(_upgraded_button, _upgraded_only)
 	_inventory_browser.set_card_source(definitions)
 	if selected_id not in card_ids and not card_ids.is_empty():
 		_select_card(card_ids[0])
@@ -400,7 +403,7 @@ func _select_card(id: String) -> void:
 	if not catalog.cards.has(id):
 		return
 	selected_id = id
-	_detail.update_card(Adapter.make_instance(catalog.cards[id]))
+	_detail.update_presentation(Adapter.presentation(catalog.cards[id]))
 	_update_actions()
 
 func _refresh_picker() -> void:
@@ -411,7 +414,7 @@ func _refresh_picker() -> void:
 		_deck_picker.add_item(str(entries[index].label))
 		_deck_picker.set_item_deck(index, entries[index].deck)
 		for key: String in ["group_key", "group_label", "accent"]:
-			_deck_picker._entries[index][key] = entries[index][key]
+			_deck_picker.set_item_metadata(index, {key: entries[index][key]})
 		if _deck_records[index].id == working_deck.id:
 			_deck_picker.select(index)
 	if str(working_deck.id).is_empty():
@@ -636,14 +639,14 @@ func _profile_changed() -> void:
 func _switch_mode(is_shop: bool) -> void:
 	shop_mode = is_shop
 	_inventory_browser.set_tile_factory(func() -> HandCard: return ShopTile.new() if shop_mode else HandTile.new())
-	_inventory_browser._sort_field = "guild" if shop_mode else "name"
-	_inventory_browser._grouped = shop_mode
-	_deck_browser._grouped = false
+	_inventory_browser.set_sort("guild" if shop_mode else "name")
+	_inventory_browser.set_grouped(shop_mode)
+	_deck_browser.set_grouped(false)
 	_group_button.visible = shop_mode
 	_upgraded_button.visible = not shop_mode
 	if shop_mode:
 		_upgraded_only = false
-	_inventory_browser._set_filter_button_active(_group_button, shop_mode)
+	_inventory_browser.set_filter_button_active(_group_button, shop_mode)
 	_inventory_browser.refresh_visibility()
 	_deck_browser.refresh_visibility()
 	_shell.detail_wrap.set_expanded(false)
@@ -659,7 +662,7 @@ func _switch_mode(is_shop: bool) -> void:
 	_update_actions()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if is_instance_valid(_mod_editor) or _identity.is_tray_open() or is_instance_valid(_deck_picker._layer):
+	if is_instance_valid(_mod_editor) or _identity.is_tray_open() or _deck_picker.is_picker_open():
 		return
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()

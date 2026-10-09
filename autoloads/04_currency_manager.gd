@@ -77,7 +77,7 @@ func _valid_currency_id(currency_id: String) -> bool:
 
 ## Atomically coordinates profile documents with an idempotent currency mutation.
 ## A non-OK result can leave a committed journal: retry the SAME identity.
-func apply_profile_transaction(identity: String, delta: int, files: Dictionary, profile_id: String, refund_on_interrupt: bool = false) -> Error:
+func apply_profile_transaction(identity: String, delta: int, files: Dictionary, profile_id: String, refund_on_interrupt: bool = false, defer_publish: bool = false) -> Error:
 	if identity.is_empty() or not _profile().has_profile() or str(_profile().get_profile_id()) != profile_id:
 		return ERR_UNAUTHORIZED
 	if files.has(CURRENCY_FILE):
@@ -101,8 +101,17 @@ func apply_profile_transaction(identity: String, delta: int, files: Dictionary, 
 	var rollback := {CURRENCY_FILE: serialize()} if refund_on_interrupt else {}
 	var result := ProfileJSON.commit(str(_profile().get_profile_dir()), documents, rollback)
 	if result == OK:
-		reload_from_disk()
+		if defer_publish:
+			_load_from_disk()
+		else:
+			reload_from_disk()
 	return result
+
+## Emits the already-loaded core currency state after another transaction participant has
+## published its committed after-image. This keeps Shop observers from seeing half-published state.
+func publish_profile_transaction() -> void:
+	doubloons_changed.emit(_doubloons)
+	credits_changed.emit(_credits)
 
 func _prepare_mutation() -> Error:
 	if not _profile().has_profile():

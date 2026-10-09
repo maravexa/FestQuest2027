@@ -20,6 +20,7 @@ const SharedParticlePreset = preload("res://shared/types/particle_preset.gd")
 const SharedParticlePresetLibrary = preload("res://shared/util/particle_preset_library.gd")
 const SharedParticleColorMappings = preload("res://shared/util/particle_color_mapping_library.gd")
 const ParticleDefaults = preload("res://mods/iconic_elements/scripts/particle_defaults.gd")
+const ParticleQuality = preload("res://shared/vfx/particle_quality.gd")
 const GraveyardMenu = preload("res://icons_tcg/ui/conjure_select_menu.gd")
 const REFERENCE := Vector2(1600, 980)
 const PANEL_GAP := 8.0
@@ -112,6 +113,7 @@ func configure(p_catalog, p_engine, p_local_side: int = 0, p_multiplayer_mode: b
 			_last_event_id = maxi(_last_event_id, int(event.get("id", 0)))
 
 func _ready() -> void:
+	MiniGameSettings.video_changed.connect(_on_particle_quality_changed)
 	_sandbox = Sandbox.new(self)
 	add_child(_timeline)
 	_timeline.effects_active = _combat_effects_active
@@ -141,6 +143,22 @@ func _ready() -> void:
 	_fit()
 	refresh()
 	_show_opening_coin_flip.call_deferred()
+
+func _on_particle_quality_changed(game: StringName, key: StringName) -> void:
+	if game != &"iconic_elements" or key not in [&"", &"particle_quality"]:
+		return
+	for particles: CPUParticles2D in _quanta_wipes.duplicate():
+		if is_instance_valid(particles):
+			particles.queue_free()
+	_quanta_wipes.clear()
+	# Cloak widgets are rebuilt immediately; their static masks always preserve concealment.
+	for widget_key: Variant in _widgets.keys():
+		if str(widget_key).begins_with("cloak_fog:"):
+			var widget: Control = _widgets[widget_key]
+			if is_instance_valid(widget):
+				widget.queue_free()
+			_widgets.erase(widget_key)
+	refresh()
 
 func _show_opening_coin_flip() -> void:
 	if engine == null or not is_inside_tree():
@@ -206,6 +224,7 @@ func _build_shared_controls() -> void:
 	var opponent_timer := _corner_host(_creature_grid_cell(opponent, 17), "OpponentTurnTimer")
 	_support.configure_hosts(null, opponent_flash, player_timer, opponent_timer)
 	_ability_tracers = AttackArrowsOverlay.new()
+	_ability_tracers.set_particle_quality_game(&"iconic_elements")
 	_ability_tracers.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# This sibling is created after the board, so z=0 still paints over its panels.
 	# Cloak fog uses z=1 and therefore masks the source end of a tracer while the
@@ -434,35 +453,44 @@ func _draw_cloak_fog(side: int, zone: StringName, rect: Rect2) -> void:
 		fog.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		fog.z_index = 1
 		_widgets[key] = fog
-		var particles := CPUParticles2D.new()
-		particles.name = "DarknessFogParticles"
-		var particle_preset: Resource = SharedParticlePresetLibrary.load_by_id(
-			"iconic_elements_quanta_generation", &"iconic_elements")
-		if particle_preset == null:
-			particle_preset = SharedParticlePreset.new()
-		particle_preset.apply_to(particles, maxf(rect.size.x, rect.size.y),
-			_quanta_particle_palette(11).colors)
-		particles.one_shot = false
-		particles.amount = 144
-		particles.lifetime = 3.2
-		particles.explosiveness = 0.0
-		particles.emission_rect_extents = rect.size * 0.5
-		particles.direction = Vector2.UP
-		particles.spread = 180.0
-		particles.gravity = Vector2.ZERO
-		particles.initial_velocity_min = 4.0
-		particles.initial_velocity_max = 12.0
-		particles.scale_amount_min = 5.0
-		particles.scale_amount_max = 9.0
-		if particles.material is CanvasItemMaterial:
-			(particles.material as CanvasItemMaterial).blend_mode = CanvasItemMaterial.BLEND_MODE_MIX
-		particles.emitting = true
-		fog.add_child(particles)
+		var mask := ColorRect.new()
+		mask.name = "DarknessMask"
+		mask.color = Color(0.015, 0.01, 0.025, 1.0)
+		mask.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mask.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		fog.add_child(mask)
+		if ParticleQuality.enabled(&"iconic_elements"):
+			var particles := CPUParticles2D.new()
+			particles.name = "DarknessFogParticles"
+			var particle_preset: Resource = SharedParticlePresetLibrary.load_by_id(
+				"iconic_elements_quanta_generation", &"iconic_elements")
+			if particle_preset == null:
+				particle_preset = SharedParticlePreset.new()
+			particle_preset.apply_to(particles, maxf(rect.size.x, rect.size.y),
+				_quanta_particle_palette(11).colors)
+			particles.one_shot = false
+			particles.amount = 144
+			ParticleQuality.apply_to(particles, &"iconic_elements")
+			particles.lifetime = 3.2
+			particles.explosiveness = 0.0
+			particles.emission_rect_extents = rect.size * 0.5
+			particles.direction = Vector2.UP
+			particles.spread = 180.0
+			particles.gravity = Vector2.ZERO
+			particles.initial_velocity_min = 4.0
+			particles.initial_velocity_max = 12.0
+			particles.scale_amount_min = 5.0
+			particles.scale_amount_max = 9.0
+			if particles.material is CanvasItemMaterial:
+				(particles.material as CanvasItemMaterial).blend_mode = CanvasItemMaterial.BLEND_MODE_MIX
+			particles.emitting = true
+			fog.add_child(particles)
 	_seen_widgets[key] = true
 	_place(_content, fog, rect.grow(-4))
-	var particles: CPUParticles2D = fog.get_node("DarknessFogParticles")
-	particles.position = fog.size * 0.5
-	particles.emission_rect_extents = fog.size * 0.5
+	var particles := fog.get_node_or_null("DarknessFogParticles") as CPUParticles2D
+	if particles != null:
+		particles.position = fog.size * 0.5
+		particles.emission_rect_extents = fog.size * 0.5
 
 func _draw_cloak_label(side: int, rect: Rect2) -> void:
 	var key := "cloak_label:%d" % side
@@ -913,26 +941,32 @@ func _spawn_quanta_wipe(parent: Control, bottom_center: Vector2, width: float,
 	cover.size = Vector2(width, 0.0)
 	cover.z_index = 7
 	parent.add_child(cover)
-	var particles := CPUParticles2D.new()
-	var particle_preset: Resource = SharedParticlePresetLibrary.load_by_id("iconic_elements_quanta_generation", &"iconic_elements")
-	if particle_preset == null:
-		particle_preset = SharedParticlePreset.new()
-	var palette := _quanta_particle_palette(element)
-	particle_preset.apply_to(particles, width, palette.colors)
-	if element > 0 and particles.material is CanvasItemMaterial:
-		var mapped_blend := SharedParticleColorMappings.blend_mode_for(
-			&"iconic_elements", str(element), particle_preset.blend_mode)
-		(particles.material as CanvasItemMaterial).blend_mode = \
-			CanvasItemMaterial.BLEND_MODE_ADD if mapped_blend == SharedParticlePreset.Blend.ADD \
-			else CanvasItemMaterial.BLEND_MODE_MIX
-	particles.lifetime = maxf(0.42, particles.lifetime * duration)
-	particles.position = bottom_center + Vector2(0, width * particle_preset.origin_y)
-	particles.z_index = 8
-	parent.add_child(particles)
-	_quanta_wipes.append(particles)
-	particles.finished.connect(func() -> void:
-		_quanta_wipes.erase(particles)
-		particles.queue_free())
+	var particles: CPUParticles2D = null
+	var particle_preset: Resource = null
+	if ParticleQuality.enabled(&"iconic_elements") \
+			and _quanta_wipes.size() < ParticleQuality.active_effect_cap(&"iconic_elements"):
+		particles = CPUParticles2D.new()
+		particle_preset = SharedParticlePresetLibrary.load_by_id("iconic_elements_quanta_generation", &"iconic_elements")
+		if particle_preset == null:
+			particle_preset = SharedParticlePreset.new()
+		var palette := _quanta_particle_palette(element)
+		particle_preset.apply_to(particles, width, palette.colors)
+		ParticleQuality.apply_to(particles, &"iconic_elements")
+		if element > 0 and particles.material is CanvasItemMaterial:
+			var mapped_blend := SharedParticleColorMappings.blend_mode_for(
+				&"iconic_elements", str(element), particle_preset.blend_mode)
+			(particles.material as CanvasItemMaterial).blend_mode = \
+				CanvasItemMaterial.BLEND_MODE_ADD if mapped_blend == SharedParticlePreset.Blend.ADD \
+				else CanvasItemMaterial.BLEND_MODE_MIX
+	if particles != null:
+		particles.lifetime = maxf(0.42, particles.lifetime * duration)
+		particles.position = bottom_center + Vector2(0, width * particle_preset.origin_y)
+		particles.z_index = 8
+		parent.add_child(particles)
+		_quanta_wipes.append(particles)
+		particles.finished.connect(func() -> void:
+			_quanta_wipes.erase(particles)
+			particles.queue_free())
 	var fill_time := maxf(0.12, duration * 0.3)
 	var hold_time := maxf(0.04, duration * 0.1)
 	var clear_time := maxf(0.18, duration * 0.42)
@@ -941,7 +975,10 @@ func _spawn_quanta_wipe(parent: Control, bottom_center: Vector2, width: float,
 	wipe.tween_property(cover, "position:y", bottom_center.y - width, fill_time)
 	wipe.tween_property(cover, "size:y", width, fill_time)
 	wipe.chain().tween_interval(hold_time)
-	wipe.chain().tween_callback(func() -> void: particles.emitting = true)
+	if particles != null:
+		wipe.chain().tween_callback(func() -> void:
+			if is_instance_valid(particles) and ParticleQuality.enabled(&"iconic_elements"):
+				particles.emitting = true)
 	wipe.chain().set_parallel(true)
 	wipe.tween_property(cover, "position:y", bottom_center.y - width * 1.35, clear_time)
 	wipe.tween_property(cover, "modulate:a", 0.0, clear_time)
@@ -1684,7 +1721,7 @@ func _show_pause_overlay() -> void:
 	_pause_overlay = PauseOverlay.new()
 	_pause_overlay.setup(&"tcg_play", "Quit Match", true, &"iconic_elements", _particle_card_definitions,
 		func() -> HandCard: return HandTile.new(), Callable(),
-		_make_particle_card_preview, _particle_color_texture)
+		_make_particle_card_preview, _particle_color_texture, &"iconic_elements")
 	_pause_overlay.resumed.connect(func() -> void: _pause_overlay = null)
 	_pause_overlay.quit_requested.connect(func() -> void:
 		_pause_overlay = null

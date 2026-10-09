@@ -19,6 +19,7 @@ extends Control
 const ParticleLibrary = preload("res://shared/util/particle_preset_library.gd")
 const ParticlePathEffect = preload("res://shared/vfx/particle_path_effect_2d.gd")
 const ElementDefaults = preload("res://shared/vfx/element_particle_defaults.gd")
+const Quality = preload("res://shared/vfx/particle_quality.gd")
 
 ## Active arrows.
 ## Each entry: {
@@ -37,6 +38,7 @@ const ElementDefaults = preload("res://shared/vfx/element_particle_defaults.gd")
 ## }
 var _arrows: Array[Dictionary] = []
 var _particle_effects: Array[Node2D] = []
+var _particle_quality_game: StringName = &"tcg"
 
 ## Emitted whenever a flash arrow is added, carrying the same global-space endpoints, damage,
 ## element, damage type and authored presentation IDs. The LAN/replay recorder listens to this one
@@ -62,6 +64,28 @@ const WAVE_SAMPLES_MAX: int = 192  # past this the cycle stretches instead of th
 ## Wall-clock accumulator driving the marching darts / slithering wave. Advanced whenever any tracer
 ## is alive, so every live tracer animates in sync instead of each one carrying its own phase.
 var _clock: float = 0.0
+
+func _ready() -> void:
+	if not MiniGameSettings.video_changed.is_connected(_on_video_changed):
+		MiniGameSettings.video_changed.connect(_on_video_changed)
+
+func set_particle_quality_game(game: StringName) -> void:
+	_particle_quality_game = game
+	_on_video_changed(game, &"particle_quality")
+
+func _on_video_changed(game: StringName, key: StringName) -> void:
+	if game != _particle_quality_game or key not in [&"", &"particle_quality"]:
+		return
+	# Existing effects retain their authored amount, so retire them on every tier transition.
+	for effect: Node2D in _particle_effects.duplicate():
+		if is_instance_valid(effect):
+			effect.call("cancel")
+	_particle_effects.clear()
+	for arrow: Dictionary in _arrows:
+		arrow["custom_tracer"] = false
+		arrow["custom_impact"] = false
+		arrow["impact_spawned"] = true
+	queue_redraw()
 
 func _process(delta: float) -> void:
 	_clock += delta
@@ -113,6 +137,9 @@ func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, elem
 	var life_scale: float = maxf(duration_scale, 0.05)
 	var tracer_preset: Resource = _particle_preset(tracer_particle_id, particle_context)
 	var impact_preset: Resource = _particle_preset(impact_particle_id, particle_context)
+	if not Quality.enabled(_particle_quality_game):
+		tracer_preset = null
+		impact_preset = null
 	if impact_preset == null and impact_particle_id not in [&"", &"__none__"] \
 			and particle_context == &"core":
 		impact_preset = _particle_preset(ElementDefaults.impact_for(int(element)), particle_context)
@@ -143,11 +170,15 @@ func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, elem
 	# Alternate rulesets may have their own element palette without changing core enum IDs.
 	if color_override.a > 0.0:
 		_arrows.back()["color_override"] = color_override
-	if tracer_preset != null:
+	if tracer_preset != null and _particle_effects.size() < Quality.active_effect_cap(_particle_quality_game):
 		var effect: Node2D = ParticlePathEffect.new()
 		_track_particle_effect(effect)
 		effect.configure_tracer(tracer_preset, _arrows.back().from_pos, _arrows.back().to_pos,
-			_arrows.back().travel_time, _arrows.back().total_lifetime, _arrows.back().vfx_scale)
+			_arrows.back().travel_time, _arrows.back().total_lifetime, _arrows.back().vfx_scale,
+			_particle_quality_game)
+	elif tracer_preset != null:
+		# Budget pressure falls back to the readable classic line; never hide the action.
+		_arrows.back()["custom_tracer"] = false
 	set_process(true)
 	queue_redraw()
 	flash_arrow_added.emit(from_global, to_global, damage, element, attack_type,
@@ -172,12 +203,13 @@ func _track_particle_effect(effect: Node2D) -> void:
 
 func _spawn_particle_impact(arrow: Dictionary) -> void:
 	var preset: Resource = arrow.get("impact_preset")
-	if preset == null:
+	if preset == null or _particle_effects.size() >= Quality.active_effect_cap(_particle_quality_game):
 		return
 	var effect: Node2D = ParticlePathEffect.new()
 	_track_particle_effect(effect)
 	effect.configure_impact(preset, arrow.to_pos,
-		maxf(0.08, float(arrow.total_lifetime) - float(arrow.age)), float(arrow.vfx_scale))
+		maxf(0.08, float(arrow.total_lifetime) - float(arrow.age)), float(arrow.vfx_scale),
+		_particle_quality_game)
 
 ## Set persistent arrows (for end-of-combat preview) — replaces any existing persistent arrows.
 ## arrow_data entries must have: from_global, to_global, damage, element.
@@ -593,7 +625,7 @@ func _draw_cone(from: Vector2, to: Vector2, thickness: float, line_color: Color,
 ## damage-scaled size and current fade. Motion/accent/count come from the shared ElementPalette so the
 ## look matches the 3D layers.
 func _draw_particles(arrow: Dictionary, head: Vector2, target: Vector2, element_color: Color, element: Constants.ElementType, thickness: float, opacity: float) -> void:
-	if opacity <= 0.01:
+	if opacity <= 0.01 or not Quality.enabled(_particle_quality_game):
 		return
 	var palette := ElementPalette.for_element(element)
 	var vfx_scale: float = float(arrow.get("vfx_scale", 1.0))
@@ -606,7 +638,7 @@ func _draw_particles(arrow: Dictionary, head: Vector2, target: Vector2, element_
 	var accent: Color = palette.accent
 	var mote_r: float = maxf(thickness * 0.32, 2.0) * vfx_scale
 	# Keep the count modest for the Compatibility renderer (a few live arrows may overlap).
-	var count: int = clampi(int(round(float(palette.amount) * 0.5 * vfx_scale)), 4, 16)
+	var count: int = Quality.scaled_amount(clampi(int(round(float(palette.amount) * 0.5 * vfx_scale)), 4, 16), _particle_quality_game)
 	var move_dir: Vector2 = _motion_bias(palette.motion)
 
 	# --- Impact burst: motes fan outward from the target once the head has arrived. ---

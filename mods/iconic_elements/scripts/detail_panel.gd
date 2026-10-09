@@ -12,8 +12,28 @@ func update_card(card: TCGCardInstance, is_hand_card: bool = false, board_state:
 	var data: Dictionary = card.definition.get_meta("iconic_elements", {})
 	if data.is_empty():
 		return
+	_apply_presentation(data)
+
+func update_presentation(model: Variant) -> void:
+	if model == null:
+		return
+	_current_card = null
+	_apply_presentation(model.payload)
+
+func _apply_presentation(data: Dictionary) -> void:
 	var element := int(data.get("element", 4))
 	var color := Adapter.element_text_color(element)
+	if bool(data.get("hidden", false)):
+		_configure_top_bar({}, color)
+		var old_footer := _footer_panel.get_node_or_null("ElementsFooter")
+		if old_footer != null:
+			old_footer.hide()
+		_rules_bbcode = ""
+		_atk_ability_text.text = ""
+		_art_rect.texture = null
+		_art_rect.hide()
+		_art_fallback.hide()
+		return
 	# Original cards may carry several triggers; prose has the larger share of the card.
 	set_section_proportions(1.2, 0.8, 1.0)
 	add_theme_stylebox_override("panel", Adapter.panel_style(Adapter.card_surface(element, 0.94), color, 9, 2))

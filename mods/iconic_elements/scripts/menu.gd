@@ -771,11 +771,8 @@ func _choose_deck() -> void:
 		picker.queue_free())
 	picker.dismissed.connect(picker.queue_free)
 	add_child(picker)
-	picker._grid.catalog_label = "ELEMENTS DECKS"
-	picker._grid.show_catalog_heading = false
-	picker._grid._filter_toggle.hide()
-	picker._grid._search.context_menu_enabled = false
-	picker._grid._rebuild_grid()
+	picker.configure_catalog("ELEMENTS DECKS", false, false)
+	picker.set_search_context_menu_enabled(false)
 
 func _show_deck() -> void:
 	var list := ItemList.new()

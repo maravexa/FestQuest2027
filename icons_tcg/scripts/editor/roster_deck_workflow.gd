@@ -81,7 +81,7 @@ func refresh_header() -> void:
 		header.refresh(working_ids.call(), limit, library.get_named_deck(_selected_name))
 
 func is_modal_open() -> bool:
-	return (header != null and header.is_tray_open()) or (picker != null and is_instance_valid(picker._layer))
+	return (header != null and header.is_tray_open()) or (picker != null and picker.is_picker_open())
 
 func save_current() -> bool:
 	var source: DeckDefinition = library.get_named_deck(_selected_name)
@@ -95,7 +95,7 @@ func save_current() -> bool:
 	return true
 
 func _pick(index: int) -> void:
-	var deck: DeckDefinition = picker._entries[index].get("deck")
+	var deck: DeckDefinition = picker.get_item_deck(index)
 	if deck == null: return
 	if not library.select_named_deck(StringName(deck.deck_name)):
 		refresh_catalog()

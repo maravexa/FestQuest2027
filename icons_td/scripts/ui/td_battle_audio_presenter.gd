@@ -75,8 +75,26 @@ func on_tower_leveled(_pos: Vector2, _new_level: int) -> void:
 func on_hit_landed(info: Dictionary) -> void:
 	if bool(info.get("dodged", false)) or bool(info.get("immune", false)):
 		return
-	AudioMgr.play_element_sfx(int(info.get("element", Constants.ElementType.PHYSICAL)), HIT_PITCH_VARIATION)
+	var sound_id: StringName = info.get("sound_effect_id", &"")
+	if sound_id == &"__none__":
+		return
+	if sound_id != &"" and AudioMgr.sound_path(sound_id) != "":
+		AudioMgr.play_sfx(sound_id, HIT_PITCH_VARIATION)
+	else:
+		AudioMgr.play_element_sfx(int(info.get("element", Constants.ElementType.PHYSICAL)), HIT_PITCH_VARIATION)
 	_play_shield_break(info)
+
+## Specials that do not generate hit_landed still get their authored cast sound once.
+func on_special_cast(info: Dictionary) -> void:
+	if bool(info.get("presents_on_hit", false)):
+		return
+	var sound_id: StringName = info.get("sound_effect_id", &"")
+	if sound_id == &"__none__":
+		return
+	if sound_id != &"" and AudioMgr.sound_path(sound_id) != "":
+		AudioMgr.play_sfx(sound_id, HIT_PITCH_VARIATION)
+	else:
+		AudioMgr.play_element_sfx(int(info.get("element", Constants.ElementType.PHYSICAL)), HIT_PITCH_VARIATION)
 
 
 ## Layers the glass tink over the hit when this shot broke through a creep's shield.

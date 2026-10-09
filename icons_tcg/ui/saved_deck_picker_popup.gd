@@ -66,7 +66,16 @@ func _ready() -> void:
 	resized.connect(_resize_popup)
 	_refresh_catalog()
 	_resize_popup.call_deferred()
-	_grid._search.grab_focus.call_deferred()
+	_grid.focus_search()
+
+func configure_catalog(title: String, show_heading: bool = true, filters_visible: bool = true) -> void:
+	catalog_label = title
+	if _grid != null:
+		_grid.configure_catalog(title, show_heading, filters_visible)
+
+func set_search_context_menu_enabled(enabled: bool) -> void:
+	if _grid != null:
+		_grid.set_search_context_menu_enabled(enabled)
 
 func _queue_catalog_refresh() -> void:
 	if not _catalog_refresh_pending:

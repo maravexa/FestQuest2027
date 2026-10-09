@@ -203,9 +203,9 @@ const MIX_JITTER: float = 0.6
 ## AI-vs-AI match needs (tools/tcg_sim/). Everything downstream reads the side off the card being
 ## scored, so nothing here has to be told twice.
 ##
-## `rng` is the calling seat's own generator (AIController.rng). This function runs on a JobSystem
-## worker thread, so it must never touch the engine's global RNG — see AIController.rng. It is
-## optional only for callers with no controller; every in-engine call passes one.
+## `rng` is the calling seat's own generator (AIController.rng). It must never touch the engine's
+## global RNG: planning choices must not perturb shuffle/dodge/proc ordering. It is optional only
+## for callers with no controller; every in-engine call passes one.
 ##
 ## `features` is the seat's AIFeatures switchboard (null = all on, matching the shipped default).
 ##

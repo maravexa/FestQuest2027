@@ -98,9 +98,8 @@ func open_card_picker(side: int, zone: String, kinds: Array[String] = [], slot: 
 	browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	browser.tile_factory = func() -> HandCard: return HandTile.new()
-	browser._grouped = true
-	browser._sort_field = "guild"
-	browser._sort_ascending = true
+	browser.set_grouped(true)
+	browser.set_sort("guild", true)
 	browser.set_card_source(all_definitions)
 	browser.set_compact_mode(true)
 	browser.set_count_label_visible(true)

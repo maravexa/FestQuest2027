@@ -13,6 +13,9 @@ var _companion: Node2D
 var _caption: Label
 var _loop: Timer
 var _selected := false
+# Standalone profile buttons (for example the Elements card settings form) are live. A browser
+# explicitly opts its many tiles out before they enter the tree, then activates only its budget.
+var _preview_active := true
 
 func _ready() -> void:
 	clip_contents = true
@@ -32,20 +35,28 @@ func set_selected(value: bool) -> void:
 	_selected = value
 	_apply_style()
 
+func set_preview_active(value: bool) -> void:
+	if _preview_active == value:
+		return
+	_preview_active = value
+	_refresh()
+
 func _build() -> void:
 	text = ""
 	_preview = Control.new()
 	_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_preview.offset_bottom = -42
+	_preview.offset_bottom = -56
 	add_child(_preview)
 	_caption = Label.new()
 	_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_caption.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	_caption.offset_top = -42
+	_caption.offset_top = -56
 	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_caption.max_lines_visible = 2
+	_caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_caption.add_theme_font_size_override("font_size", 16)
 	_caption.add_theme_color_override("font_color", Color.WHITE)
 	_caption.add_theme_color_override("font_outline_color", Color.BLACK)
@@ -63,9 +74,9 @@ func _refresh() -> void:
 	_caption.text = display_name
 	_clear_visual()
 	_apply_style()
-	if preset == null:
+	if preset == null or not _preview_active:
 		return
-	var extent := maxf(72.0, minf(size.x, maxf(size.y - 42.0, 1.0)) * 0.72)
+	var extent := maxf(72.0, minf(size.x, maxf(size.y - _caption_height(), 1.0)) * 0.72)
 	_companion = preset.make_companion(extent)
 	if _companion != null:
 		_preview.add_child(_companion)
@@ -84,11 +95,18 @@ func _refresh() -> void:
 func _layout_preview() -> void:
 	if _preview == null:
 		return
-	var center := Vector2(size.x * 0.5, maxf(1.0, size.y - 42.0) * 0.5)
+	var caption_height := _caption_height()
+	_preview.offset_bottom = -caption_height
+	_caption.offset_top = -caption_height
+	var center := Vector2(size.x * 0.5, maxf(1.0, size.y - caption_height) * 0.5)
 	if _particles != null:
 		_particles.position = center
 	if _companion != null:
 		_companion.position = center
+
+func _caption_height() -> float:
+	return maxf(56.0, _caption.get_theme_font("font").get_height(
+		_caption.get_theme_font_size("font_size")) * 2.0 + 8.0)
 
 func _restart() -> void:
 	if _companion != null and _companion.has_method("restart"):

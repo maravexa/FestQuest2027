@@ -4,6 +4,12 @@ Presentation reads production match state and submits legal actions through the 
 
 Quick Play and saved-deck popups share [`DeckPickerGrid`](../../../icons_tcg/ui/deck_picker_grid.gd): the art grid adapts its columns to available space, Random remains a compact action, and full-name faction/season controls open through **Show filters**. Collapsing filters preserves the selected filter and its summary. LAN browser build/platform text has its own full-width footer, and lobby identities appear below participant names so metadata can wrap without compressing into a narrow side column.
 
+Reusable browsers and deck pickers expose public sort/group, filter-control, entry-metadata,
+catalogue-refresh and popup-lifecycle methods. Catalogue tiles may bind a presentation-only model
+while stable definitions retain filter and selection identity. This local display model is not a
+snapshot or rules contract; TCG network/replay views continue through `CardViewCodec`. See
+[ADR 0071](../../architecture/decisions/0071-public-card-presentation.md).
+
 ## Board layout
 
 [`GameBoardController`](../../../icons_tcg/ui/game_board_controller.gd) owns row layout, card slots, support squares, and board coordinates. Creature slots remain square even when empty. `_apply_slot_square_heights()` derives their height from available width, bounded by row height; resize processing waits for layout before reapplying it.

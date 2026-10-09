@@ -19,6 +19,7 @@ func _ready() -> void:
 		return
 	_test_actions()
 	_test_rng()
+	await _test_ai_continuations()
 	check("both contract sections completed", sections == 2)
 	print("TCG ACTION/RNG CONTRACTS: %s (%d failures; %d/2 sections)" % [
 		"PASS" if failures == 0 else "FAIL", failures, sections])
@@ -116,10 +117,34 @@ func _test_actions() -> void:
 			not _special(manager, local, protected) and protected.current_hp == before_hp
 			and board.get_hand(side).size() == 1 and manager.active_spawn_points == 10)
 		check(label + " also rejects protected board auxiliary", not _special(manager, local, enemy, protected))
+		# Combat admission is the same side-explicit service for local and remote callers. An enemy
+		# outside the row-aware target set must never reach resolution, and stance mutation belongs to
+		# the manager rather than the UI.
+		body.creature_state = Constants.CreatureState.AWAKE
+		body.prepare_for_combat()
+		enemy.creature_state = Constants.CreatureState.AWAKE
+		var outsider := _card(not side)
+		var invalid_attack: Dictionary = manager.validate_attack(side, body, Constants.Stance.ATTACK, outsider)
+		check(label + " combat rejects off-board target structurally",
+			not invalid_attack.ok and invalid_attack.reason == &"invalid_target")
+		var wrong_owner: Dictionary = manager.validate_attack(not side, body, Constants.Stance.ATTACK, enemy)
+		check(label + " combat rejects wrong active side structurally",
+			not wrong_owner.ok and wrong_owner.reason == &"wrong_side")
+		var old_stance: Constants.Stance = body.stance
+		var new_stance: Constants.Stance = Constants.Stance.DEFENSE \
+			if old_stance == Constants.Stance.ATTACK else Constants.Stance.ATTACK
+		var stance_result: Dictionary = manager.request_stance(side, body, new_stance)
+		check(label + " manager owns accepted stance mutation", stance_result.ok and body.stance == new_stance)
 		manager.current_phase = Constants.TurnPhase.END
+		var phase_rejection: Dictionary = manager.validate_attack(side, body, new_stance, enemy)
+		check(label + " combat rejects outside PLAY structurally",
+			not phase_rejection.ok and phase_rejection.reason == &"wrong_phase")
 		check(label + " rejects action outside PLAY", not _special(manager, local, enemy))
 		manager.current_phase = Constants.TurnPhase.PLAY
 		manager.match_state = TCGMatchManager.MatchState.VICTORY
+		var terminal_rejection: Dictionary = manager.validate_stance(side, body, old_stance)
+		check(label + " stance rejects after match end structurally",
+			not terminal_rejection.ok and terminal_rejection.reason == &"match_inactive")
 		check(label + " rejects action after match end", not _special(manager, local, enemy))
 		manager.free()
 	sections += 1
@@ -174,6 +199,41 @@ func _rng_trace(interference: bool) -> Dictionary:
 	return trace
 
 
+func _test_ai_continuations() -> void:
+	for scenario: String in ["gate-concede", "gate-rematch", "timer-concede", "gate-delete"]:
+		var manager := _manager(false)
+		add_child(manager)
+		var board := manager.board_state
+		var card := _card(false)
+		_put_in_hand(manager, card)
+		var held: Array[bool] = [not scenario.begins_with("timer")]
+		manager.action_gate = func() -> bool: return held[0]
+		manager.ai_action_delay = 0.05 if not held[0] else 0.0
+		manager._run_ai_play_phase(false)
+		check(scenario + " starts with a pending card action", board.opponent_hand.has(card)
+			and board.get_all_creatures(false).is_empty())
+		if scenario == "gate-rematch":
+			var deck := DeckDefinition.new()
+			for index: int in range(30):
+				deck.card_ids.append(&"tf_scraphopper")
+			manager.setup_match(deck, deck, AIPersonality.new(), [], true, 9927, true)
+			manager.player_goes_first = false
+			manager.start_match()
+		elif scenario == "gate-delete":
+			manager.queue_free()
+		else:
+			manager.concede(false)
+		var turn_after_cancel := manager.current_turn
+		held[0] = false
+		manager.action_gate_released.emit()
+		await get_tree().create_timer(0.08).timeout
+		check(scenario + " cannot commit the stale plan", board.opponent_hand.has(card)
+			and board.get_all_creatures(false).is_empty())
+		if is_instance_valid(manager):
+			check(scenario + " cannot advance another turn", manager.current_turn == turn_after_cancel)
+			manager.free()
+
+
 func _test_rng() -> void:
 	seed(41234)
 	var expected_global: int = randi()
@@ -186,6 +246,20 @@ func _test_rng() -> void:
 	var player_ai := AIController.new()
 	player_ai.setup(AIPersonality.new(), manager.board_state, true)
 	check("AI seats have distinct derived streams", player_ai.rng.seed != manager.ai_controller.rng.seed)
+	# Representative ownership-policy cost: maximum occupied rows on both sides plus a normal hand.
+	# This is diagnostic timing, not a platform performance threshold.
+	for side: bool in [true, false]:
+		for slot: int in range(Constants.FRONT_ROW_SIZE):
+			manager.board_state.place_creature(_card(side), Constants.BoardRow.FRONT, slot, side)
+		for slot: int in range(Constants.BACK_ROW_SIZE):
+			manager.board_state.place_creature(_card(side), Constants.BoardRow.BACK, slot, side)
+	var plan_started: int = Time.get_ticks_usec()
+	var dense_plan: Dictionary = manager._decide_ai_play(manager.board_state.opponent_hand, false)
+	var plan_usec: int = Time.get_ticks_usec() - plan_started
+	check("dense-board atomic plan returns tagged actions", dense_plan.has("actions")
+		and dense_plan.has("generation") and dense_plan.has("revision"))
+	print("AI DENSE PLAN BENCHMARK: %d usec (26 creatures, %d hand cards)" % [
+		plan_usec, manager.board_state.opponent_hand.size()])
 	manager.free()
 	seed(41234)
 	manager = _manager(true, false, 0)

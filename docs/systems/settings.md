@@ -33,7 +33,7 @@ against that constant rather than as a literal. Guarded by
 
 ## Game identity
 
-A mini-game is identified by a short id: `tcg`, `td`, `empire`, `arena`, `brawl`. The pause menu
+A mini-game is identified by a short id: `tcg`, `td`, `iconic_elements`, `empire`, `arena`, `brawl`. The pause menu
 derives it from the play context's prefix (`"tcg_play"` → `tcg`). The **Settings** button only
 appears when `MiniGameSettings.has_game(<id>)` is true, so a context with no settings slice hides it.
 
@@ -106,11 +106,20 @@ Write API: `set_video(game, key, value)`, `cycle_video(...)`, `reset_video(game)
 
 **A row belongs in `VIDEO` only once something reads it.** The `tcg` list was empty for a while for
 exactly that reason — it used to carry Card Animations / Board Effects / Particle Density, three
-switches wired to nothing. Its one row today is real:
+switches wired to nothing. Its rows today are real runtime contracts:
 
 | Game | Key | Options | Read by |
 |---|---|---|---|
 | `tcg` | `animation_speed` | Instant / **Fast** / Slow | `CardBattleController.animation_delay()` |
+| `tcg` | `particle_quality` | Off / Low / Medium / **High** | Shared authored/procedural battle effects |
+| `td` | `particle_quality` | Off / Low / Medium / **High** | TD shared projectile/hit presentation |
+| `iconic_elements` | `particle_quality` | Off / Low / Medium / **High** | Elements tracers, quanta wipes, and cloak fog decoration |
+
+Iconic Elements also exposes `animation_speed`, but that row aliases the TCG-owned value rather
+than creating a second preference. Changes from either surface notify both settings views, and an
+Elements Video reset says explicitly that it also resets shared Animation Speed. Particle quality is independent for TCG, TD, and Elements.
+High is the compatibility default; Off retains readable action feedback and Elements' opaque cloak
+mask. See [ADR 0072](../architecture/decisions/0072-particle-runtime-quality.md).
 
 `animation_speed` is the pause the battle inserts **between one visible move and the next** — the AI's
 pacing between its plays and attacks (`TCGMatchManager.ai_action_delay`, the engine's single pacing

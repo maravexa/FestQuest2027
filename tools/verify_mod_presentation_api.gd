@@ -137,6 +137,14 @@ func run() -> void:
 	for index: int in 5:
 		await get_tree().process_frame
 	check(paused.revision == paused_revision and menu._play_pending, "actual PauseOverlay suspends Instant AI without committing another action")
+	check(pause_view.is_presenting_actions(), "pause fixture overlaps the real opening presentation")
+	# Opening presentation and pause are independent gates. Let the real coin
+	# finish while paused so resuming tests pause, not an unrelated frame budget.
+	var opening_deadline := Time.get_ticks_msec() + 10000
+	while pause_view.is_presenting_actions() and Time.get_ticks_msec() < opening_deadline:
+		await get_tree().process_frame
+	check(not pause_view.is_presenting_actions(), "opening presentation completes within its bounded fixture deadline")
+	check(paused.revision == paused_revision and menu._play_pending, "finishing presentation does not release AI while pause remains open")
 	pause_view._pause_overlay._on_resume()
 	for index: int in 3:
 		await get_tree().process_frame

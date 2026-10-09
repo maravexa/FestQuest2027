@@ -10,6 +10,8 @@ const TDParticlePreview = preload("res://icons_td/scripts/ui/td_particle_tower_p
 
 ## Theme context for this screen's text roles (Unified Theme Editor → "Icons TD — In-Match").
 const TEXT_CONTEXT: StringName = &"td_play"
+const START_WAVE_ACTION: StringName = &"td_start_wave"
+const SPECIAL_ACTIONS: Array[StringName] = [&"td_special_1", &"td_special_2", &"td_special_3", &"td_special_4"]
 
 signal match_finished(level_id: StringName, won: bool, stars: int)
 
@@ -92,6 +94,9 @@ func setup(def: TDMapDef, deck: Array[CardDefinition], run_session: TDRunSession
 
 	# Build the layout first; it creates the TDField inside the content row (left of the right column).
 	_build_hud()
+	if not MiniGameSettings.controls_changed.is_connected(_on_controls_changed):
+		MiniGameSettings.controls_changed.connect(_on_controls_changed)
+	_refresh_control_hints()
 	_field.attach(_engine)
 	_field.selection_changed.connect(_palette.set_selected_card)
 	_field.selected_tower_changed.connect(func(tower: TDTower) -> void:
@@ -273,7 +278,7 @@ func _build_right_column() -> PanelContainer:
 	_start_label_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_start_btn.add_child(_start_label_box)
 	_start_label_box.add_child(_start_line_label("START WAVE", 24, Color("#2ECC71"), 4))
-	_start_label_box.add_child(_start_line_label("SPACEBAR", 15, Color(0.8, 0.8, 0.85, 0.9), 0))
+	_start_label_box.add_child(_start_line_label("SPACE", 15, Color(0.8, 0.8, 0.85, 0.9), 0))
 
 	return panel
 
@@ -316,6 +321,7 @@ func _connect_engine() -> void:
 	_engine.special_cast.connect(func(info: Dictionary) -> void:
 		_refresh_labels()
 		_on_status(str(info.get("description", "Special cast"))))
+	_engine.special_cast.connect(_audio.on_special_cast)
 	_engine.status_message.connect(_on_status)
 	_engine.level_won.connect(_on_level_won)
 	_engine.level_lost.connect(_on_level_lost)
@@ -334,7 +340,8 @@ func _process(_delta: float) -> void:
 	_palette.update_state(_engine.essence, _engine.placed_card_ids(), _engine.next_tower_cost(), _engine)
 	var bonus: int = _engine.early_wave_bonus()
 	(_start_label_box.get_child(0) as Label).text = "SEND NEXT WAVE" if bonus > 0 else "START WAVE"
-	(_start_label_box.get_child(1) as Label).text = "SPACE · +%d ESSENCE" % bonus if bonus > 0 else "SPACEBAR"
+	var wave_key: String = MiniGameSettings.get_key_label(&"td", START_WAVE_ACTION)
+	(_start_label_box.get_child(1) as Label).text = "%s · +%d ESSENCE" % [wave_key, bonus] if bonus > 0 else wave_key
 	# A Button doesn't dim its child controls, so dim the overlaid label stack to match the disabled
 	# (no-wave-available) state.
 	if _start_label_box != null:
@@ -356,7 +363,7 @@ func _is_blocked() -> bool:
 		or (_pause_overlay != null and is_instance_valid(_pause_overlay)) \
 		or (_quit_confirm != null and is_instance_valid(_quit_confirm) and _quit_confirm.visible)
 
-## Space starts a wave during live play. Text fields and modal overlays keep their input;
+## The namespaced actions start a wave and arm Specials during live play. Text fields and modal overlays keep their input;
 ## Tab remains keyboard focus traversal for palette, tower actions and dialog buttons.
 func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo): return
@@ -365,12 +372,24 @@ func _input(event: InputEvent) -> void:
 	var focus_owner: Control = get_viewport().gui_get_focus_owner()
 	if focus_owner is LineEdit or focus_owner is TextEdit or _is_blocked(): return
 	if _engine == null or _engine.game_over: return
-	if key.keycode == KEY_SPACE:
+	if event.is_action_pressed(START_WAVE_ACTION):
 		get_viewport().set_input_as_handled()
 		if _engine.can_start_wave(): _on_start_wave()
-	elif key.keycode >= KEY_1 and key.keycode <= KEY_4:
-		get_viewport().set_input_as_handled()
-		_palette.arm_special(key.keycode - KEY_1)
+	else:
+		for index: int in SPECIAL_ACTIONS.size():
+			if event.is_action_pressed(SPECIAL_ACTIONS[index]):
+				get_viewport().set_input_as_handled()
+				_palette.arm_special(index)
+				return
+
+func _on_controls_changed(game: StringName, _action: StringName) -> void:
+	if game == &"td":
+		_refresh_control_hints()
+
+func _refresh_control_hints() -> void:
+	if _start_label_box == null or _start_label_box.get_child_count() < 2:
+		return
+	(_start_label_box.get_child(1) as Label).text = MiniGameSettings.get_key_label(&"td", START_WAVE_ACTION)
 
 func _refresh_labels() -> void:
 	if _engine == null:

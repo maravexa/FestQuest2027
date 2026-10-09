@@ -478,13 +478,15 @@ func _on_reset() -> void:
 			AudioMgr.reset_mix()
 			_status_label.text = "Audio levels reset to defaults (all games)."
 		&"video":
-			# Scoped to this game's own knobs: the DISPLAY rows are a device-wide preference, so a
-			# per-game reset has no business dropping the player's window mode.
+			# DISPLAY remains device-wide and is not reset here. Owner-backed rows explicitly reset
+			# their shared owner too (Elements' Animation Speed is the TCG pacing preference).
 			MiniGameSettings.reset_video(_game)
 			if MiniGameSettings.video_specs_for(_game).is_empty():
 				_status_label.text = "This game has no per-game video settings to reset."
 			else:
-				_status_label.text = "%s video settings reset to defaults." % MiniGameSettings.game_name(_game)
+				_status_label.text = "%s video settings reset to defaults%s." % [
+					MiniGameSettings.game_name(_game),
+					" (including shared Animation Speed)" if _game == &"iconic_elements" else ""]
 
 
 # ---------------------------------------------------------------------------

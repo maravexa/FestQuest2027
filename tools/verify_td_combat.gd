@@ -55,6 +55,9 @@ func enemy_fixture(engine: TDEngine, card: CardDefinition = null, cell: Vector2 
 func _resistance() -> void:
 	for item: Array in [[&"il_huntress", Constants.AttackType.RANGED], [&"mg_arch_mage_mara", Constants.AttackType.SPELL]]:
 		var shooter := definition(&"typed_tower", item[1])
+		shooter.attack_ability.tracer_particle_id = &"td_fixture_tracer"
+		shooter.attack_ability.impact_particle_id = &"td_fixture_impact"
+		shooter.attack_ability.sound_effect_id = &"td_fixture_sound"
 		shooter.splash_radius = 1
 		var engine := engine_fixture([shooter])
 		check("typed fixture placement", engine.try_place_tower(Vector2i(3, 2), shooter))
@@ -69,6 +72,13 @@ func _resistance() -> void:
 		check("typed resistance primary %s" % item[0], primary.inst.current_hp == 1000 - raw / 2)
 		check("typed resistance splash %s" % item[0], splash.inst.current_hp == 1000 - int(round(raw * 0.5)) / 2)
 		check("damage result/audio payload agrees with resistance", int(hits[0].resisted) == raw / 2 and int(hits[0].hp_lost) == raw / 2)
+		var authored_presentation_ok: bool = hits.size() == 2
+		for hit: Dictionary in hits:
+			authored_presentation_ok = authored_presentation_ok \
+				and hit.tracer_particle_id == &"td_fixture_tracer" \
+				and hit.impact_particle_id == &"td_fixture_impact" \
+				and hit.sound_effect_id == &"td_fixture_sound"
+		check("authored tower presentation reaches primary and splash outcomes", authored_presentation_ok)
 
 func _healing() -> void:
 	var chef: CardDefinition = CardDatabase.get_card(&"gg_chef_liz")

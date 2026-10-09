@@ -398,7 +398,7 @@ func _update_towers(delta: float) -> void:
 		if t.get_element() == Constants.ElementType.HEAL and special_state.base_missing_hp(self) > 0 and t.world_pos.distance_to(base_position()) <= t.get_range_px(cell_size) + TDEnemy.body_radius_px(cell_size):
 			var healed: int = special_state.heal_base(self, t.heal_power())
 			if healed > 0:
-				_emit_hit(t.world_pos, base_position(), Constants.ElementType.HEAL, {"heal": healed, "damage": 0, "hp_lost": 0, "shield_absorbed": 0, "dodged": false, "immune": false, "killed": false}, false, t.get_projectile_shape(), t.get_vfx_scale(), t.get_attack_type())
+				_emit_hit(t.world_pos, base_position(), Constants.ElementType.HEAL, {"heal": healed, "damage": 0, "hp_lost": 0, "shield_absorbed": 0, "dodged": false, "immune": false, "killed": false}, false, t.get_projectile_shape(), t.get_vfx_scale(), t.get_attack_type(), t.get_authored_presentation())
 				t.reset_cooldown()
 				continue
 		var target: TDEnemy = _acquire_target(t)
@@ -452,7 +452,8 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 	# what the shot actually rolled — a stun-rolling melee tower can never draw as a spell.
 	var attack_type: int = int(t.get_attack_type())
 	var primary: Dictionary = target.apply_hit(dmg, element, is_melee, proc, stacks, stun_chance, attack_type)
-	_emit_hit(t.world_pos, impact, element, primary, is_crit, shape, vfx_scale, attack_type)
+	var presentation: Dictionary = t.get_authored_presentation()
+	_emit_hit(t.world_pos, impact, element, primary, is_crit, shape, vfx_scale, attack_type, presentation)
 	if game_over: return
 	_apply_lifesteal(t, target, primary)
 	_award_tower_damage_xp(t, primary)
@@ -473,7 +474,7 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 				var hit: Dictionary = e.apply_hit(splash_dmg, element, is_melee, proc, stacks, stun_chance, attack_type)
 				# Splash radiates from the primary impact to each neighbour, mirroring the card game.
 				# The CRIT callout stays on the primary target to keep the splash numbers uncluttered.
-				_emit_hit(impact, splash_impact, element, hit, false, shape, vfx_scale, attack_type)
+				_emit_hit(impact, splash_impact, element, hit, false, shape, vfx_scale, attack_type, presentation)
 				if game_over: return
 				_apply_lifesteal(t, e, hit)
 				_award_tower_damage_xp(t, hit)
@@ -487,7 +488,7 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 ## `attack_type` is a Constants.AttackType (-1 = the overlay's classic arrow) picking the tracer
 ## silhouette, so an IconsTD zap reads as the same melee bar / dart run / spell wave the card game
 ## draws for that damage type. Cosmetic only.
-func _emit_hit(from: Vector2, to: Vector2, element: Constants.ElementType, hit: Dictionary, crit: bool = false, shape: int = ProjectileShape.Kind.BOLT, vfx_scale: float = 1.0, attack_type: int = -1) -> void:
+func _emit_hit(from: Vector2, to: Vector2, element: Constants.ElementType, hit: Dictionary, crit: bool = false, shape: int = ProjectileShape.Kind.BOLT, vfx_scale: float = 1.0, attack_type: int = -1, presentation: Dictionary = {}) -> void:
 	var info: Dictionary = hit.duplicate()
 	info["from"] = from
 	info["to"] = to
@@ -496,6 +497,9 @@ func _emit_hit(from: Vector2, to: Vector2, element: Constants.ElementType, hit: 
 	info["shape"] = shape
 	info["vfx_scale"] = vfx_scale
 	info["attack_type"] = attack_type
+	info["tracer_particle_id"] = presentation.get("tracer_particle_id", &"")
+	info["impact_particle_id"] = presentation.get("impact_particle_id", &"")
+	info["sound_effect_id"] = presentation.get("sound_effect_id", &"")
 	hit_landed.emit(info)
 
 ## Banks XP on `t` for the damage a hit actually inflicted (HP lost + shield absorbed), leveling it up

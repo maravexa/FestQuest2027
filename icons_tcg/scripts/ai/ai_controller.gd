@@ -27,10 +27,9 @@ var turns_since_flip: int = 0
 ## Running estimate of opponent's deck composition.
 var opponent_estimator: AIOpponentEstimator = AIOpponentEstimator.new()
 
-## This seat's own randomness. The scorers must NEVER touch the engine's global RNG: the play-phase
-## plan is computed on a JobSystem worker thread (see TCGMatchManager._decide_ai_play) and the global
-## generator is neither thread-safe nor the AI's to advance — TCGMatchManager.setup_match seeds it so
-## the host's LAN match is reproducible from the shared config seed.
+## This seat's own randomness. The scorers must NEVER touch the engine's global RNG: planning and
+## combat need a stream independent from engine resolution so adding a heuristic cannot perturb
+## shuffle/dodge/proc ordering. TCGMatchManager.setup_match derives this from the match seed.
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 ## Parsed per-seat feature switchboard (see AIFeatures). All-on in every shipped path; the balance

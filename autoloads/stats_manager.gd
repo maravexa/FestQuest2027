@@ -8,6 +8,8 @@
 ## in its own _ready().
 extends Node
 
+const ProfileJSON = preload("res://shared/util/profile_json.gd")
+
 signal stats_changed
 
 ## Emitted when a newly-unlocked Campaign bounty rarity opens a batch of cards for purchase in the
@@ -108,6 +110,8 @@ var _s27_unlocked: bool = false
 ## Keyed by card id rather than rarity so it stays a per-card record, and stored per profile in
 ## stats.json alongside the tier unlocks it complements.
 var _purchased_card_unlocks: Dictionary = {}
+var _storage_scope := ""
+var _storage_revision := -1
 
 ## Concept-art collectables the player has won, as a set { art_res_path: true }.
 ##
@@ -227,6 +231,8 @@ func reset_for_new_profile() -> void:
 	_s26_campaign_unlocked = false
 	_s27_unlocked = false
 	_purchased_card_unlocks.clear()
+	_storage_scope = str(_profile().get_profile_dir()) if _profile().has_profile() else ""
+	_storage_revision = -1
 	_unlocked_collectables.clear()
 	_wins_by_faction.clear()
 	_losses_by_faction.clear()
@@ -813,6 +819,38 @@ func mark_card_unlock_purchased(card_id: StringName) -> bool:
 	stats_changed.emit()
 	return true
 
+## Prepares the stats participant for a recoverable Shop unlock without mutating live state.
+## Empty legacy stats documents remain valid; a malformed purchased-unlock field blocks writes.
+func prepare_shop_unlock_transaction(card_id: StringName, profile_id: String) -> Dictionary:
+	if card_id == &"" or not _profile().has_profile() or str(_profile().get_profile_id()) != profile_id:
+		return {"error": ERR_UNAUTHORIZED, "candidate": {}}
+	var scope: String = str(_profile().get_profile_dir())
+	var recovered := ProfileJSON.recover(scope)
+	if recovered != OK:
+		return {"error": recovered, "candidate": {}}
+	var loaded := ProfileJSON.read(scope.path_join(STATS_FILE), {})
+	if loaded.error != OK:
+		return {"error": loaded.error, "candidate": {}}
+	var purchased: Variant = loaded.data.get("purchased_card_unlocks", [])
+	if not purchased is Array or not purchased.all(func(value: Variant) -> bool: return value is String and not value.is_empty()):
+		return {"error": ERR_FILE_CORRUPT, "candidate": {}}
+	if (_storage_scope != scope or _storage_revision != ProfileJSON.revision(scope)) and FileAccess.file_exists(scope.path_join(STATS_FILE)):
+		_load_from_data(loaded.data)
+		_storage_scope = scope
+		_storage_revision = ProfileJSON.revision(scope)
+	if is_card_unlock_purchased(card_id):
+		return {"error": ERR_ALREADY_EXISTS, "candidate": {}}
+	var candidate := serialize()
+	candidate.purchased_card_unlocks.append(str(card_id))
+	return {"error": OK, "candidate": candidate}
+
+## Publishes the detached stats after-image after the shared journal commits.
+func accept_shop_unlock_transaction(candidate: Dictionary) -> void:
+	_load_from_data(candidate)
+	_storage_scope = str(_profile().get_profile_dir())
+	_storage_revision = ProfileJSON.revision(_storage_scope)
+	stats_changed.emit()
+
 
 # ---------------------------------------------------------------------------
 # Collectables (concept-art gallery unlocks — see _unlocked_collectables)
@@ -1138,3 +1176,5 @@ func _load_from_disk() -> void:
 	var parsed: Variant = JSON.parse_string(text)
 	if parsed is Dictionary:
 		_load_from_data(parsed as Dictionary)
+		_storage_scope = str(_profile().get_profile_dir())
+		_storage_revision = ProfileJSON.revision(_storage_scope)

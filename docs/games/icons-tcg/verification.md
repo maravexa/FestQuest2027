@@ -41,14 +41,39 @@ The labels below are printed by [the documentation contract scene](../../../tool
 
 ## Focused contracts
 
+`core_shop_transactions` exercises committed buy/sell/unlock state, duplicate
+identities, coherent signal observations, failed writes, journal recovery and
+stale-profile rejection. `core_shop_restart` uses two processes sharing one
+disposable profile to verify interrupted-purchase recovery and retry idempotency.
+These checks cover core Shop participants, not arbitrary reward or save-slot writes.
+
+`presentation_model` exercises the display-only card adapter and public catalogue
+controls. Keep the broader Elements collection/editing/privacy checks when changing
+their consumers; this model is not the network snapshot contract.
+
+`actions_rng` also holds a real AI continuation at its action gate or timer, then
+concedes, starts a replacement match, or queues its manager for deletion. Releasing
+the wait must neither apply the stale hand action nor advance the replacement turn.
+
+`dropdown` and `editor_dropdown` exercise the production shared selector's
+filtering, metadata, focus and editor popup layout. Rendered/device acceptance
+is separate from these headless assertions.
+
 `particle_editor` exercises context-local Save to Mod round trips, preset loading,
 live emitter application, the shared tuning surface and core-card preview layering.
+`particle_runtime_quality` exercises tier densities, settings scopes, cached effective
+preset lookup, live effect retirement, fallback feedback and responsive preview
+budgets. Rendered picker captures can be requested with `PARTICLE_QUALITY_CAPTURE_DIR`
+and a rendered engine invocation using disposable user directories. Headless checks
+do not establish GPU, exported-build or device performance.
 
 `mod_presentation_api` exercises the actual shared speed button and timing API,
 core/mod agreement, deterministic frame-paced native AI, live speed changes,
 cancellation when a match closes or its profile changes, actual pause/resume,
 reward-source reset on a reused screen, and the legacy library's delegation to
 the active collection UI.
+The pause fixture waits for the real opening presentation while pause remains
+open, checks that neither gate releases AI prematurely, and then resumes.
 The editing/reward/presentation checks cover both consumers of the public picker,
 detail and postgame seams. The editing check also exercises the Iconic Elements
 Shop-shell card/faction menus and profile-local orb/Mark theme persistence.
@@ -69,7 +94,7 @@ These selections are part of the default runner. Their fixtures call production 
 | `reveal` | Earned top-card knowledge, actual per-seat snapshot privacy, mirrored reconstruction, old-snapshot defaults, draw/shuffle invalidation and the deck indicator. |
 | `outcomes` | [`verify_tcg_attack_outcomes`](../../../tools/verify_tcg_attack_outcomes.gd): direct damage/healing/immunity/Cleanse and separate Parry/ward return probabilities against actual commits. Random on-hit changes can alter later effects; this is not an exhaustive sequence simulator. |
 | `specials` | [`verify_tcg_special_effects`](../../../tools/verify_tcg_special_effects.gd): direct/side/banded damage, buff ordering/duration, healing, recurrence, economy and preview purity through the shared Special catalog. |
-| `actions_rng` | [`verify_tcg_action_rng_contracts`](../../../tools/verify_tcg_action_rng_contracts.gd): local and both remote seats share spending/rejection/targetability; seeded matches repeat under interleaving and unrelated global draws; UI/AI predictions preserve their RNG streams. |
+| `actions_rng` | [`verify_tcg_action_rng_contracts`](../../../tools/verify_tcg_action_rng_contracts.gd): local, both remote seats and ordinary AI attacks share side-explicit combat admission/commit; stance mutation is manager-owned; wrong-target/side/phase/terminal rejection has no side effects; seeded matches repeat under interleaving/global noise; UI/AI predictions preserve their RNG streams. Reports diagnostic dense-board atomic-plan timing, not a device frame budget. |
 | `presentation` | [`verify_tcg_presentation_persistence`](../../../tools/verify_tcg_presentation_persistence.gd): card/deck save and reload, malformed packs and old save payloads, profile-history isolation, complete display views and missing additive fields, result rendering without a battle controller, and delayed view removal. Writes use a disposable profile. |
 | `lessons` | [`verify_tcg_tutorial_contracts`](../../../tools/verify_tcg_tutorial_contracts.gd): five production-manager sections cover mechanics taught by the five lessons, separately from demonstration animation. |
 | `tournament` | [`verify_tcg_tournament_contracts`](../../../tools/verify_tcg_tournament_contracts.gd): Winners/Losers paths and one-final elimination across 8/16/32 entrants; controller concessions set HP to zero, persist terminal replay/history, and settle campaign/tournament rewards once; seated disconnects and referee selection preserve the first result. Disconnect fixtures call production handlers; they do not replace device/network testing. The single final is the approved rule. |

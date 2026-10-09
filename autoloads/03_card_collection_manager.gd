@@ -3,6 +3,8 @@
 ## Deck management has been moved to DeckMgr (autoload #6).
 extends Node
 
+const ProfileJSON = preload("res://shared/util/profile_json.gd")
+
 signal card_added(card_id: StringName, source: String)
 signal card_removed(card_id: StringName)
 ## Emitted the first time a card is owned (count goes 0 → 1), and never for duplicate copies.
@@ -16,6 +18,11 @@ signal collection_reloaded
 
 ## Internal storage: StringName → { count: int, source: String, date_acquired: String }
 var owned_cards: Dictionary = {}
+## Idempotency receipts for recoverable Shop exchanges. Additive save data; old profiles default
+## to an empty set. Currency keeps the matching identity in currency.json.
+var _shop_transactions: Dictionary = {}
+var _storage_scope := ""
+var _storage_revision := -1
 
 ## Standalone per-profile persistence file name (resolved against the active profile
 ## directory via ProfileMgr). The unlocked-card collection is written here immediately
@@ -54,6 +61,9 @@ func _profile() -> Node:
 ## Called by ProfileMgr when a profile is created (and with an empty path on delete).
 func reset_for_new_profile(starter_deck_path: String) -> void:
 	owned_cards.clear()
+	_shop_transactions.clear()
+	_storage_scope = str(_profile().get_profile_dir()) if _profile().has_profile() else ""
+	_storage_revision = -1
 	if starter_deck_path != "":
 		grant_starter_collection(starter_deck_path)
 	_save_to_disk()
@@ -160,6 +170,59 @@ func get_owned_count(id: StringName) -> int:
 		return 0
 	return owned_cards[id]["count"]
 
+## Recovers any pending profile journal and refreshes the collection before a Shop candidate is
+## prepared. The profile id binds delayed UI callbacks to the profile that opened the Shop.
+func prepare_shop_transaction(profile_id: String) -> Error:
+	if not _profile().has_profile() or str(_profile().get_profile_id()) != profile_id:
+		return ERR_UNAUTHORIZED
+	var scope: String = str(_profile().get_profile_dir())
+	var result := ProfileJSON.recover(scope)
+	if result != OK:
+		return result
+	var loaded := ProfileJSON.read(scope.path_join(COLLECTION_FILE), {"owned_cards": {}})
+	if loaded.error != OK or not _valid_document(loaded.data):
+		return loaded.error if loaded.error != OK else ERR_FILE_CORRUPT
+	if _storage_scope != scope or _storage_revision != ProfileJSON.revision(scope):
+		_load_from_data(loaded.data)
+		_storage_scope = scope
+		_storage_revision = ProfileJSON.revision(scope)
+	return OK
+
+func has_shop_transaction(identity: String) -> bool:
+	return _shop_transactions.has(identity)
+
+## Builds a detached collection after-image. No runtime state or signals change here.
+func prepare_shop_collection_change(id: StringName, delta: int, source: String, identity: String) -> Dictionary:
+	if id == &"" or delta == 0 or identity.is_empty():
+		return {}
+	var candidate := serialize()
+	var key := str(id)
+	var owned: Dictionary = candidate.owned_cards
+	var old_count := int(owned.get(key, {}).get("count", 0))
+	if old_count + delta < 0:
+		return {}
+	if old_count == 0 and delta > 0:
+		owned[key] = {"count": delta, "source": source, "date_acquired": Time.get_date_string_from_system()}
+	elif old_count + delta == 0:
+		owned.erase(key)
+	else:
+		owned[key]["count"] = old_count + delta
+	candidate.shop_transactions[identity] = true
+	return candidate
+
+## Publishes a collection after-image only after CurrencyMgr reports the journal committed.
+func accept_shop_transaction(candidate: Dictionary, id: StringName, delta: int, source: String) -> void:
+	var was_owned := has_card(id)
+	_load_from_data(candidate)
+	_storage_scope = str(_profile().get_profile_dir())
+	_storage_revision = ProfileJSON.revision(_storage_scope)
+	if delta > 0:
+		card_added.emit(id, source)
+		if not was_owned:
+			card_first_acquired.emit(id)
+	else:
+		card_removed.emit(id)
+
 ## Returns owned CardDefinitions filtered to the provided season list.
 ## Pass [Constants.Season.S25] for Act 1, [S25, S26] for Act 2, etc.
 func get_available_cards(seasons: Array) -> Array[CardDefinition]:
@@ -179,15 +242,36 @@ func get_available_cards(seasons: Array) -> Array[CardDefinition]:
 func serialize() -> Dictionary:
 	var owned_data: Dictionary = {}
 	for id: StringName in owned_cards.keys():
-		owned_data[str(id)] = owned_cards[id]
-	return {"owned_cards": owned_data}
+		owned_data[str(id)] = owned_cards[id].duplicate(true)
+	return {"owned_cards": owned_data, "shop_transactions": _shop_transactions.duplicate(true)}
 
 func deserialize(data: Dictionary) -> void:
-	owned_cards.clear()
-	if data.has("owned_cards"):
-		for key: String in data["owned_cards"].keys():
-			owned_cards[StringName(key)] = data["owned_cards"][key]
+	# Save-slot rollback may replace owned counts, but transaction identities belong to the live
+	# profile documents just like CurrencyMgr's identities and must not roll backward with a slot.
+	_load_from_data(data, false)
 	_save_to_disk()
+
+func _load_from_data(data: Dictionary, update_transactions: bool = true) -> void:
+	owned_cards.clear()
+	for key: String in data.get("owned_cards", {}).keys():
+		owned_cards[StringName(key)] = data.owned_cards[key]
+	if update_transactions:
+		_shop_transactions = data.get("shop_transactions", {}).duplicate(true)
+
+func _valid_document(value: Variant) -> bool:
+	if not value is Dictionary or not value.get("owned_cards", {}) is Dictionary or not value.get("shop_transactions", {}) is Dictionary:
+		return false
+	for key: Variant in value.get("owned_cards", {}):
+		var entry: Variant = value.owned_cards[key]
+		if not key is String or not entry is Dictionary:
+			return false
+		var count: Variant = entry.get("count", 0)
+		if not (count is int or count is float) or not is_finite(float(count)) or float(count) != floor(float(count)) or int(count) <= 0:
+			return false
+	for identity: Variant in value.get("shop_transactions", {}):
+		if not identity is String or identity.is_empty() or value.shop_transactions[identity] != true:
+			return false
+	return true
 
 # ---------------------------------------------------------------------------
 # Standalone disk persistence (per-profile, independent of save slots)
@@ -227,6 +311,9 @@ func reload_from_disk() -> void:
 
 func _load_from_disk() -> void:
 	var path: String = _profile().get_profile_path(COLLECTION_FILE)
+	var scope: String = str(_profile().get_profile_dir())
+	if ProfileJSON.recover(scope) != OK:
+		return
 	# [PERSIST-DIAG] Show the exact resolved read path and whether the file is found.
 	DebugLog.persist("[PERSIST-DIAG] CardCollectionMgr._load_from_disk ENTRY — path='%s' abs='%s' file_exists=%s" % [path, ProjectSettings.globalize_path(path), str(FileAccess.file_exists(path))])
 	if not FileAccess.file_exists(path):
@@ -242,10 +329,9 @@ func _load_from_disk() -> void:
 	# [PERSIST-DIAG] Raw on-disk bytes actually read back (truncated to first 512 chars).
 	DebugLog.persist("[PERSIST-DIAG] CardCollectionMgr load raw(<=512)='%s'" % text.substr(0, 512))
 	var parsed: Variant = JSON.parse_string(text)
-	if parsed is Dictionary:
-		owned_cards.clear()
-		var owned: Dictionary = (parsed as Dictionary).get("owned_cards", {})
-		for key: String in owned.keys():
-			owned_cards[StringName(key)] = owned[key]
+	if _valid_document(parsed):
+		_load_from_data(parsed)
+		_storage_scope = scope
+		_storage_revision = ProfileJSON.revision(scope)
 	# [PERSIST-DIAG] Parsed collection size actually applied to runtime state.
 	DebugLog.persist("[PERSIST-DIAG] CardCollectionMgr load applied — unique_cards=%d" % get_unique_card_count())

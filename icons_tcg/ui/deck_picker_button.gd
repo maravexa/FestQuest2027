@@ -51,6 +51,28 @@ func get_item_text(index: int) -> String:
 func set_item_deck(index: int, deck: DeckDefinition) -> void:
 	_entries[index]["deck"] = deck
 
+func get_item_deck(index: int) -> DeckDefinition:
+	return _entries[index].get("deck") as DeckDefinition if index >= 0 and index < _entries.size() else null
+
+func set_item_metadata(index: int, metadata: Dictionary) -> void:
+	if index < 0 or index >= _entries.size():
+		return
+	for key: Variant in metadata:
+		if key not in ["label", "key", "deck", "disabled"]:
+			_entries[index][key] = metadata[key]
+
+func get_item_metadata(index: int, key: StringName, default: Variant = null) -> Variant:
+	return _entries[index].get(key, default) if index >= 0 and index < _entries.size() else default
+
+func open_picker() -> void:
+	_open_picker()
+
+func close_picker() -> void:
+	_close_picker()
+
+func is_picker_open() -> bool:
+	return is_instance_valid(_layer)
+
 func select(index: int) -> void:
 	selected = index if index >= 0 and index < item_count else 0
 	if not _entries.is_empty():
@@ -79,8 +101,7 @@ func _open_picker() -> void:
 	popup.dismissed.connect(_close_picker)
 	_layer.add_child(popup)
 	if not catalog_filters_visible:
-		popup._grid._filter_toggle.hide()
-		popup._grid.set_filters_expanded(false)
+		popup.configure_catalog(catalog_label, true, false)
 
 func _close_picker() -> void:
 	if is_instance_valid(_layer):

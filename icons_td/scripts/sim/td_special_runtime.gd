@@ -3,6 +3,7 @@
 extends RefCounted
 
 const Catalog = preload("res://icons_td/scripts/sim/td_special_catalog.gd")
+const TDPresentation = preload("res://icons_td/scripts/render/td_authored_presentation.gd")
 const CORPSE_SECONDS: float = 30.0
 const SUPPORT_SECONDS: float = 15.0
 const SUPPORT_CAP: int = 3
@@ -139,7 +140,12 @@ func cast(engine: Variant, card: CardDefinition, position: Vector2, aux: Diction
 	cast_records[cast_id] = {"kills": 0, "card_id": card.id}
 	if card.id not in cast_ids: cast_ids.append(card.id)
 	_apply(engine, card, data, selection, position, cast_id)
-	return {"card_id": card.id, "card_name": card.card_name, "position": position, "radius_cells": data.radius_cells, "targets_hit": selection.enemies.size() + selection.towers.size() + (1 if selection.base else 0), "kills": int(cast_records[cast_id].kills), "description": data.description}
+	var presentation: Dictionary = TDPresentation.for_special(card)
+	return {"card_id": card.id, "card_name": card.card_name, "position": position, "radius_cells": data.radius_cells, "targets_hit": selection.enemies.size() + selection.towers.size() + (1 if selection.base else 0), "kills": int(cast_records[cast_id].kills), "description": data.description,
+		"element": int(data.element), "presents_on_hit": String(data.kind) in ["damage", "feast", "noxmist"],
+		"tracer_particle_id": presentation.tracer_particle_id,
+		"impact_particle_id": presentation.impact_particle_id,
+		"sound_effect_id": presentation.sound_effect_id}
 
 func _apply(engine: Variant, card: CardDefinition, data: Dictionary, selection: Dictionary, position: Vector2, cast_id: int) -> void:
 	match String(data.kind):
@@ -176,7 +182,10 @@ func _apply(engine: Variant, card: CardDefinition, data: Dictionary, selection: 
 			elif data.get("heal_to_full", false): heal_base(engine, engine.map_def.base_hp)
 			else: heal_base(engine, int(data.get("heal", 3)))
 		"feast", "noxmist":
-			var zone: Dictionary = {"kind": data.kind, "center": (position - engine.origin) / engine.cell_size, "radius": data.radius_cells, "pulses": 3 if data.kind == "feast" else 2, "until_pulse": 0.0, "cast_id": cast_id}
+			var ability: CardAbility = card.get_special_ability()
+			var zone: Dictionary = {"kind": data.kind, "center": (position - engine.origin) / engine.cell_size, "radius": data.radius_cells, "pulses": 3 if data.kind == "feast" else 2, "until_pulse": 0.0, "cast_id": cast_id,
+				"shape": AbilityFx.shape_2d_for_ability(ability), "vfx_scale": ability.vfx_scale if ability != null else 1.0,
+				"presentation": TDPresentation.for_special(card)}
 			if data.kind == "noxmist" and selection.base:
 				base_buffs.append({"dodge": 0.3, "remaining": 10.0})
 			if data.kind == "feast":
@@ -248,7 +257,10 @@ func _damage(engine: Variant, card: CardDefinition, data: Dictionary, enemy: TDE
 			enemy.inst.clear_undead_immune_pips()
 		if data.get("force_attack_stance", false): enemy.force_attack_stance()
 		if data.get("bounty_bonus", false): enemy.bounty_bonus_remaining = maxf(enemy.bounty_bonus_remaining, 5.0)
-	engine._emit_hit(center, enemy.world_pos, data.element, hit, false, ProjectileShape.Kind.BURST, 1.0, data.attack_type)
+	var ability: CardAbility = card.get_special_ability()
+	engine._emit_hit(center, enemy.world_pos, data.element, hit, false,
+		AbilityFx.shape_2d_for_ability(ability), ability.vfx_scale if ability != null else 1.0,
+		data.attack_type, TDPresentation.for_special(card))
 	if not enemy.is_alive(): engine._on_enemy_killed(enemy, cast_id)
 
 func _pulse(engine: Variant, zone: Dictionary) -> void:
@@ -259,7 +271,9 @@ func _pulse(engine: Variant, zone: Dictionary) -> void:
 	for enemy: TDEnemy in engine.enemies:
 		if not enemy.is_alive() or enemy.reached_end() or not enemy.overlaps_circle(center, radius, engine.cell_size): continue
 		var hit: Dictionary = enemy.apply_heal(3, true) if zone.kind == "feast" else enemy.apply_hit(1, Constants.ElementType.POISON, false, 0, 0, 0.0, Constants.AttackType.SPELL)
-		engine._emit_hit(center, enemy.world_pos, Constants.ElementType.HEAL if zone.kind == "feast" else Constants.ElementType.POISON, hit, false, ProjectileShape.Kind.BURST, 1.0, Constants.AttackType.SPELL)
+		engine._emit_hit(center, enemy.world_pos, Constants.ElementType.HEAL if zone.kind == "feast" else Constants.ElementType.POISON, hit, false,
+			int(zone.get("shape", ProjectileShape.Kind.BURST)), float(zone.get("vfx_scale", 1.0)),
+			Constants.AttackType.SPELL, zone.get("presentation", {}))
 		if not enemy.is_alive(): engine._on_enemy_killed(enemy, int(zone.cast_id))
 	zone.pulses -= 1
 	zone.until_pulse += 1.0

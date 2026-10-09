@@ -111,6 +111,17 @@ func _all_cards() -> void:
 		var tower: TDTower = engine.towers[0]
 		var aim: Vector2 = center(engine)
 		var aux: Dictionary = {}
+		var presentation_hits: Array[Dictionary] = []
+		var presentation_casts: Array[Dictionary] = []
+		var presentation_ability: CardAbility = card.get_special_ability()
+		var old_presentation: Array[StringName] = []
+		if card.id == &"il_special_bombard":
+			old_presentation = [presentation_ability.tracer_particle_id, presentation_ability.impact_particle_id, presentation_ability.sound_effect_id]
+			presentation_ability.tracer_particle_id = &"td_special_fixture_tracer"
+			presentation_ability.impact_particle_id = &"td_special_fixture_impact"
+			presentation_ability.sound_effect_id = &"td_special_fixture_sound"
+			engine.hit_landed.connect(func(hit: Dictionary) -> void: presentation_hits.append(hit))
+			engine.special_cast.connect(func(info: Dictionary) -> void: presentation_casts.append(info))
 		if card.id == &"sl_special_grave_robbing" or card.id == &"sl_special_necromancy": add_corpse(engine)
 		if card.id == &"mg_special_mass_dispel": enemy.add_positive_effect(3, 2, 10.0)
 		if card.id == &"tf_special_regrowth":
@@ -124,6 +135,16 @@ func _all_cards() -> void:
 		var cooldown: float = 30.0 if card.rarity == Constants.Rarity.EXOTIC else (25.0 if card.rarity == Constants.Rarity.RARE else 20.0)
 		check("rarity cooldown and unlocked cast cost " + str(card.id), engine.get_special_info(card).cooldown_seconds == cooldown and engine.get_special_info(card).cost == 0)
 		check("commits authored Special " + str(card.id), engine.try_cast_special(card, aim, aux))
+		if card.id == &"il_special_bombard":
+			check("authored Special IDs reach TD hit and cast presentation payloads",
+				presentation_hits.size() == 1 and presentation_casts.size() == 1
+				and presentation_hits[0].tracer_particle_id == &"td_special_fixture_tracer"
+				and presentation_hits[0].impact_particle_id == &"td_special_fixture_impact"
+				and presentation_hits[0].sound_effect_id == &"td_special_fixture_sound"
+				and presentation_casts[0].impact_particle_id == &"td_special_fixture_impact")
+			presentation_ability.tracer_particle_id = old_presentation[0]
+			presentation_ability.impact_particle_id = old_presentation[1]
+			presentation_ability.sound_effect_id = old_presentation[2]
 		var effect_ok: bool = false
 		if DAMAGE.has(card.id): effect_ok = enemy.inst.current_hp == 1000 - int(DAMAGE[card.id])
 		elif CONTROL.has(card.id): effect_ok = is_equal_approx(enemy.stun_remaining, float(CONTROL[card.id]))
