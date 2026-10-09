@@ -87,6 +87,7 @@ func _ready() -> void:
 	MenuStyle.apply_black_background(self)
 	_shell = Shell.new()
 	add_child(_shell)
+	_shell.set_responsive_catalogue_enabled(true)
 	_build_inventory()
 	_build_filters()
 	_build_controls()
@@ -140,7 +141,12 @@ func _browser(parent: Node, deck: bool = false) -> CardBrowserController:
 	browser.card_right_clicked.connect(func(card: CardDefinition) -> void:
 		_preview.show_presentation(Adapter.presentation(catalog.cards[str(card.id)]), get_global_mouse_position()))
 	parent.add_child(browser)
-	browser.set_target_columns(4)
+	if deck:
+		browser.set_target_columns(4)
+	else:
+		# Catalogue cards keep readable internal bands at small widths by shedding columns. The
+		# current-deck pane retains its exact four/eight-column analysis contract above.
+		browser.set_responsive_target_columns(4, 168.0)
 	return browser
 
 func _build_inventory() -> void:

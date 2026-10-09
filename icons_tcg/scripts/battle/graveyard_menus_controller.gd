@@ -16,6 +16,11 @@ var _conjure_menu: Control = null
 var _conjure_bg_catcher: ColorRect = null
 var _conjure_source_is_player: bool = true  # which graveyard the pending conjure/recycle draws from
 var _graveyard_action_is_recycle: bool = false  # true while the open menu is a RECYCLE / REUSE pick
+var _graveyard_action_is_conjure: bool = false
+## Viewer-only: definition tiles do not carry identity in their signal, so retain the exact stable
+## IDs offered when the action modal opened. A later snapshot may remove that instance; it must not
+## silently retarget another copy of the same definition.
+var _viewer_action_ids_by_def: Dictionary = {}
 var _graveyard_action_is_restless: bool = false  # paid self-respawn pick from the local graveyard
 var _recycle_include_special: bool = false  # REUSE pulls SPECIAL too; plain RECYCLE is GEAR-only
 ## >= 0 while the open menu is a SPECIAL's own graveyard pick (Regrowth or Grave Robbing): the
@@ -118,6 +123,22 @@ func on_graveyard_clicked(is_player: bool) -> void:
 		_bc._sandbox.show_sandbox_graveyard_menu(is_player)
 		return
 	if _bc.is_viewer:
+		var viewer_attacker: TCGCardInstance = _bc._viewer.find_creature_by_net_id(true, _bc._v_attacker_inst)
+		if not _bc.is_spectator and _bc._v_your_turn \
+				and _bc._v_phase == Constants.TurnPhase.PLAY \
+				and _bc._v_sel == CardBattleController.ViewerSel.ATTACKER \
+				and viewer_attacker != null and viewer_attacker.can_attack():
+			var viewer_board: TCGBoardState = _active_board()
+			if viewer_attacker.has_intrinsic_keyword(&"RAISE_DEAD") \
+					and GraveyardResolver.graveyard_has_conjurable_creature(viewer_board, is_player, _bc._v_spawn_points) \
+					and GraveyardResolver.can_place_conjured_creature(viewer_board, true, is_player, _bc._v_spawn_points):
+				_open_conjure_select_menu(is_player)
+				return
+			if AttackerCapabilities.attacker_has_recycle(viewer_attacker) \
+					and GraveyardResolver.graveyard_has_recyclable_card(viewer_board, is_player, false) \
+					and GraveyardResolver.can_receive_recycled_card(viewer_board, true):
+				_open_recycle_select_menu(is_player)
+				return
 		if not _bc.is_spectator and _bc._v_your_turn \
 				and _bc._v_phase == Constants.TurnPhase.PLAY and is_player:
 			var viewer_board: TCGBoardState = _active_board()
@@ -176,10 +197,13 @@ func on_graveyard_clicked(is_player: bool) -> void:
 func _open_conjure_select_menu(source_is_player: bool) -> void:
 	_conjure_source_is_player = source_is_player
 	_graveyard_action_is_recycle = false
+	_graveyard_action_is_conjure = true
+	_viewer_action_ids_by_def.clear()
 	var minion_defs: Array[CardDefinition] = []
-	for card: TCGCardInstance in _bc.match_manager.board_state.get_graveyard(source_is_player):
+	for card: TCGCardInstance in _active_board().get_graveyard(source_is_player):
 		if card.definition.card_class == Constants.CardClass.MINION:
 			minion_defs.append(card.definition)
+			_remember_viewer_action_id(card)
 	_conjure_bg_catcher.visible = true
 	_conjure_menu.open_for_graveyard(minion_defs, source_is_player)
 
@@ -320,12 +344,15 @@ func _on_multi_grave_source_changed(source_is_player: bool) -> void:
 func _open_recycle_select_menu(source_is_player: bool) -> void:
 	_conjure_source_is_player = source_is_player
 	_graveyard_action_is_recycle = true
+	_graveyard_action_is_conjure = false
+	_viewer_action_ids_by_def.clear()
 	_recycle_include_special = false  # RECYCLE is GEAR only (REUSE retired)
 	var card_defs: Array[CardDefinition] = []
-	for card: TCGCardInstance in _bc.match_manager.board_state.get_graveyard(source_is_player):
+	for card: TCGCardInstance in _active_board().get_graveyard(source_is_player):
 		var cc: Constants.CardClass = card.definition.card_class
 		if cc == Constants.CardClass.GEAR or (_recycle_include_special and cc == Constants.CardClass.SPECIAL):
 			card_defs.append(card.definition)
+			_remember_viewer_action_id(card)
 	_conjure_bg_catcher.visible = true
 	_conjure_menu.open_for_recycle(card_defs, source_is_player, _recycle_include_special)
 
@@ -380,6 +407,9 @@ func close_conjure_menu() -> void:
 	_necromancy_choices.clear()
 	_necromancy_capacity = 0
 	_graveyard_action_is_restless = false
+	_graveyard_action_is_conjure = false
+	_graveyard_action_is_recycle = false
+	_viewer_action_ids_by_def.clear()
 	_graveyard_preview_pinned = false
 	if _bc._card_preview != null:
 		_bc._card_preview.hide_preview()
@@ -446,8 +476,8 @@ func _on_conjure_card_chosen(card_def: CardDefinition) -> void:
 	# A special's own graveyard pick (Regrowth): the chosen creature resolves the pending cast.
 	# Captured before close_conjure_menu() resets the index.
 	var special_hand_index: int = _special_pick_hand_index
-	close_conjure_menu()
 	if special_hand_index >= 0:
+		close_conjure_menu()
 		var to_raise: TCGCardInstance = _find_graveyard_creature_instance(true, card_def)
 		if to_raise == null:
 			return  # graveyard changed out from under us — card still selected, nothing spent
@@ -462,11 +492,13 @@ func _on_conjure_card_chosen(card_def: CardDefinition) -> void:
 		var to_recycle: TCGCardInstance = _find_graveyard_card_instance(_conjure_source_is_player, card_def, _recycle_include_special)
 		if to_recycle == null:
 			return  # graveyard changed out from under us — keep selection, no turn spent
+		close_conjure_menu()
 		_execute_player_recycle(_conjure_source_is_player, to_recycle)
 		return
 	var chosen: TCGCardInstance = _find_graveyard_minion_instance(_conjure_source_is_player, card_def)
 	if chosen == null:
 		return  # graveyard changed out from under us — keep selection, no turn spent
+	close_conjure_menu()
 	_execute_player_conjure(_conjure_source_is_player, chosen)
 
 func _finish_necromancy() -> void:
@@ -517,7 +549,7 @@ func _finish_grave_robbing() -> void:
 ## graveyard — the wider eligibility Regrowth's pick uses (a raise can bring back an Icon; the
 ## RAISE_DEAD conjure below stays Minion-only).
 func _find_graveyard_creature_instance(source_is_player: bool, card_def: CardDefinition) -> TCGCardInstance:
-	for card: TCGCardInstance in _bc.match_manager.board_state.get_graveyard(source_is_player):
+	for card: TCGCardInstance in _active_board().get_graveyard(source_is_player):
 		if card.definition.id != card_def.id:
 			continue
 		var cc: Constants.CardClass = card.definition.card_class
@@ -527,21 +559,43 @@ func _find_graveyard_creature_instance(source_is_player: bool, card_def: CardDef
 
 ## Maps a chosen CardDefinition back to a concrete minion instance still in the graveyard.
 func _find_graveyard_minion_instance(source_is_player: bool, card_def: CardDefinition) -> TCGCardInstance:
-	for card: TCGCardInstance in _bc.match_manager.board_state.get_graveyard(source_is_player):
-		if card.definition.id == card_def.id and card.definition.card_class == Constants.CardClass.MINION:
+	for card: TCGCardInstance in _active_board().get_graveyard(source_is_player):
+		if card.definition.id == card_def.id and card.definition.card_class == Constants.CardClass.MINION \
+				and _viewer_candidate_matches(card, card_def):
 			return card
 	return null
 
 ## Maps a chosen CardDefinition back to a concrete recyclable card instance still in the graveyard.
 ## include_special widens eligibility from GEAR-only (RECYCLE) to GEAR + SPECIAL (REUSE).
 func _find_graveyard_card_instance(source_is_player: bool, card_def: CardDefinition, include_special: bool) -> TCGCardInstance:
-	for card: TCGCardInstance in _bc.match_manager.board_state.get_graveyard(source_is_player):
+	for card: TCGCardInstance in _active_board().get_graveyard(source_is_player):
 		if card.definition.id != card_def.id:
 			continue
 		var cc: Constants.CardClass = card.definition.card_class
-		if cc == Constants.CardClass.GEAR or (include_special and cc == Constants.CardClass.SPECIAL):
+		if (cc == Constants.CardClass.GEAR or (include_special and cc == Constants.CardClass.SPECIAL)) \
+				and _viewer_candidate_matches(card, card_def):
 			return card
 	return null
+
+func _remember_viewer_action_id(card: TCGCardInstance) -> void:
+	if not _bc.is_viewer or card == null or card.definition == null:
+		return
+	var ids: Array = _viewer_action_ids_by_def.get(card.definition.id, [])
+	ids.append(card.net_id)
+	_viewer_action_ids_by_def[card.definition.id] = ids
+
+func _viewer_candidate_matches(card: TCGCardInstance, card_def: CardDefinition) -> bool:
+	if not _bc.is_viewer:
+		return true
+	var ids: Array = _viewer_action_ids_by_def.get(card_def.id, [])
+	return not ids.is_empty() and card.net_id == int(ids[0])
+
+## A newer authoritative snapshot invalidates an open action picker. Read-only and Special pickers
+## keep their established behavior; only an actor-bound conjure/recycle choice is cancelled.
+func cancel_viewer_graveyard_action_on_snapshot() -> void:
+	if _bc.is_viewer and (_graveyard_action_is_conjure or _graveyard_action_is_recycle):
+		close_conjure_menu()
+		_viewer_action_ids_by_def.clear()
 
 static func _find_graveyard_gear_instance(
 	board: TCGBoardState,
@@ -587,6 +641,9 @@ static func _find_restless_bones_instance(
 ## minion from the clicked graveyard (source_is_player), then resumes combat exactly like a
 ## normal attack (re-select if it can still act, otherwise advance).
 func _execute_player_conjure(source_is_player: bool, chosen: TCGCardInstance) -> void:
+	if _bc.is_viewer:
+		_bc._viewer.submit_graveyard_action("conjure_minion", source_is_player, chosen.net_id)
+		return
 	var attacker: TCGCardInstance = _bc.selected_attacker
 	if attacker == null:
 		return
@@ -599,6 +656,9 @@ func _execute_player_conjure(source_is_player: bool, chosen: TCGCardInstance) ->
 ## card from the clicked graveyard (source_is_player) to the player's hand, then resumes combat
 ## exactly like a normal attack (re-select if it can still act, otherwise advance).
 func _execute_player_recycle(source_is_player: bool, chosen: TCGCardInstance) -> void:
+	if _bc.is_viewer:
+		_bc._viewer.submit_graveyard_action("recycle_gear", source_is_player, chosen.net_id)
+		return
 	var attacker: TCGCardInstance = _bc.selected_attacker
 	if attacker == null:
 		return

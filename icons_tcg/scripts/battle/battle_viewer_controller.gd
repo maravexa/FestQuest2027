@@ -136,7 +136,8 @@ func clear_selection() -> void:
 		_bc._hand_area.deselect_all()
 	if _bc._game_board != null:
 		_bc._game_board.clear_all_highlights()
-	_bc._hover.clear_hover_damage_preview()
+	if _bc._hover != null:
+		_bc._hover.clear_hover_damage_preview()
 
 ## The viewer's twin of the host's _cancel_current_selection: the player backed out of (or
 ## committed) a selection, so the half-drop peek the selection asked for ends with it and the
@@ -177,7 +178,16 @@ func submit(action: Dictionary) -> void:
 	# board only changes when the host's next snapshot arrives; never simulate locally.
 	if not _bc._v_last_action_combat:
 		cancel_selection()
-	update_bottom_bar()
+	if _bc._hand_area != null:
+		update_bottom_bar()
+
+func submit_graveyard_action(kind: String, source_is_local: bool, chosen_inst: int) -> void:
+	submit({
+		"type": kind, "attacker_inst": _bc._v_attacker_inst,
+		"stance": int(_bc._v_stance),
+		"source_is_player": source_is_local == _bc.viewer_authoritative_side_is_player,
+		"grave_inst": chosen_inst,
+	})
 
 ## The display-only creature at a board position, read from the snapshot-built board state.
 func creature_at(is_player_side: bool, is_front_row: bool, slot: int) -> TCGCardInstance:
@@ -288,9 +298,8 @@ func on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player_side: 
 			if atk != null and atk.can_act_in_combat():
 				select_attacker(atk)
 
-## A board click while this seat already has an attacker selected — mirrors the host's
-## _handle_combat_attacker_click, minus the niche verbs (LAUNCHER / RAISE_DEAD / RECYCLE / AMPLIFY)
-## that are not wired for a remote client (see docs/games/icons-tcg/networking.md → known limitations).
+## A board click while this seat already has an attacker selected. Graveyard-directed RAISE_DEAD
+## and RECYCLE use the shared graveyard modal; LAUNCHER and AMPLIFY remain unwired guest actions.
 func _handle_attacker_state_click(slot_index: int, is_front_row: bool, is_player_side: bool) -> void:
 	var clicked: TCGCardInstance = creature_at(is_player_side, is_front_row, slot_index)
 	var selected: TCGCardInstance = find_creature_by_net_id(true, _bc._v_attacker_inst)
@@ -395,6 +404,21 @@ func highlight_attacker_selection(atk: TCGCardInstance) -> void:
 		for ally: TCGCardInstance in all_creatures(true):
 			if AttackerCapabilities.is_cannibalize_target(atk, ally):
 				_bc._game_board.highlight_valid_targets([ally], "valid_target")
+	if atk.has_intrinsic_keyword(&"RAISE_DEAD") \
+			and GraveyardResolver.can_place_conjured_creature(
+				_bc._game_board.board_state, true, true, _bc._v_spawn_points):
+		if GraveyardResolver.graveyard_has_conjurable_creature(
+				_bc._game_board.board_state, true, _bc._v_spawn_points):
+			_bc._game_board.highlight_graveyard(true, "conjure")
+		if GraveyardResolver.graveyard_has_conjurable_creature(
+				_bc._game_board.board_state, false, _bc._v_spawn_points):
+			_bc._game_board.highlight_graveyard(false, "conjure")
+	if AttackerCapabilities.attacker_has_recycle(atk) \
+			and GraveyardResolver.can_receive_recycled_card(_bc._game_board.board_state, true):
+		if GraveyardResolver.graveyard_has_recyclable_card(_bc._game_board.board_state, true, false):
+			_bc._game_board.highlight_graveyard(true, "conjure")
+		if GraveyardResolver.graveyard_has_recyclable_card(_bc._game_board.board_state, false, false):
+			_bc._game_board.highlight_graveyard(false, "conjure")
 	# No face blocker: light the enemy face even when a protected spawning Icon occupies the back row.
 	if not _bc._game_board.board_state.has_face_blocker(false):
 		_bc._game_board.highlight_identity(false, "valid_target")

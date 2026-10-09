@@ -55,6 +55,9 @@ var is_spectator: bool = false
 ## Guest input sink: called with an action Dictionary (see net_match_bridge ACTION SCHEMA). Set by
 ## the multiplayer battle-view controller to NetMatchBridge.submit_action.
 var viewer_action_submitter: Callable = Callable()
+## Absolute engine side occupied by this viewer. Display-space `true` always means "you", while
+## graveyard packets name their source in host coordinates.
+var viewer_authoritative_side_is_player: bool = false
 
 ## HOST/replay: emitted whenever a combat flash arrow is drawn, with board-relative (0..1) endpoints
 ## and its authored particle/audio IDs so viewers reproduce the presentation on their own board.
@@ -710,6 +713,8 @@ func viewer_clear_log() -> void:
 func apply_snapshot(snapshot: Dictionary) -> void:
 	if not is_viewer or _game_board == null:
 		return
+	if _graveyard_menus != null:
+		_graveyard_menus.cancel_viewer_graveyard_action_on_snapshot()
 	var you: Dictionary = snapshot.get("you", {})
 	var them: Dictionary = snapshot.get("them", {})
 	if snapshot.has("match_rules"):

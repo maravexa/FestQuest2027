@@ -25,8 +25,12 @@ BUNDLED_MOD_CHECKS.add("mod_presentation_api")
 BUNDLED_MOD_CHECKS.add("iconic_elements_oracle")
 BUNDLED_MOD_CHECKS.add("presentation_model")
 BUNDLED_MOD_CHECKS.add("ruleset_host")
+BUNDLED_MOD_CHECKS.add("iconic_elements_collection_layout")
 # A zero exit alone cannot distinguish a complete GDScript check from an aborted section.
 CHECKS = {
+    "iconic_elements_collection_layout": (["mods/iconic_elements/tests/verify_collection_layout.tscn"], r"^ELEMENTS COLLECTION LAYOUT: PASS \(0 failures\)$"),
+    "grave_action_transport": (["tools/verify_tcg_grave_action_transport.tscn"], r"^TCG GRAVE ACTION TRANSPORT: PASS \(0 failures\)$"),
+    "graveyard_action_admission": (["tools/verify_tcg_graveyard_action_admission.tscn"], r"^TCG GRAVEYARD ACTION ADMISSION: PASS \(0 failures\)$"),
     "restless_bones_admission": (["tools/verify_tcg_restless_bones_admission.tscn"], r"^TCG RESTLESS BONES ADMISSION: PASS \(0 failures\)$"),
     "deck_profile_safety": (["tools/verify_deck_profile_safe_persistence.tscn"], r"^RESULT: PASS$"),
     "filter_chip_layout": (["tools/verify_filter_chip_layout.tscn"], r"^RESULT: PASS$"),

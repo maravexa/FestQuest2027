@@ -17,6 +17,12 @@ var controls_button: Button
 var filter_wrap: CollapsiblePanel
 var detail_wrap: DeckPanelExpander
 var side_page := FILTERS
+var _shop_mode := false
+var _responsive_catalogue_enabled := false
+var _narrow_catalogue_layout := false
+var _responsive_update_pending := false
+var _filter_collapsed_before_narrow := false
+const NARROW_CATALOGUE_WIDTH := 760.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -35,6 +41,7 @@ func _ready() -> void:
 	detail_column = _column(main_content, 4)
 	filter_wrap = CollapsiblePanel.wrap(filter_column, true)
 	detail_wrap = DeckPanelExpander.wrap(detail_column)
+	resized.connect(_queue_responsive_layout)
 	set_mode(false)
 
 func _column(parent: Node, gap: int) -> VBoxContainer:
@@ -118,10 +125,53 @@ func set_controls_available(available: bool) -> void:
 		set_side_page(FILTERS)
 
 func set_mode(shop: bool) -> void:
-	inventory_column.size_flags_stretch_ratio = 5.0 if shop else 2.0
-	detail_wrap.set_expanded_ratio(3.0 if shop else 2.0)
-	filter_wrap.set_expanded_ratio(2.0 if shop else 1.0)
+	_shop_mode = shop
+	if not _narrow_catalogue_layout:
+		inventory_column.size_flags_stretch_ratio = _wide_inventory_ratio()
+		detail_wrap.set_expanded_ratio(3.0 if shop else 2.0)
+		filter_wrap.set_expanded_ratio(2.0 if shop else 1.0)
 	detail_wrap.set_expansion_enabled(not shop)
+	_queue_responsive_layout()
+
+## Opt-in narrow catalogue allocation. The filter column folds to its existing restorable slice and
+## the inventory/detail regions share the remaining width. Core's exact 4/8-column builder remains
+## on the established three-column shell.
+func set_responsive_catalogue_enabled(enabled: bool) -> void:
+	_responsive_catalogue_enabled = enabled
+	if not _narrow_catalogue_layout:
+		inventory_column.size_flags_stretch_ratio = _wide_inventory_ratio()
+	_queue_responsive_layout()
+
+func _wide_inventory_ratio() -> float:
+	# The established shared shell stays 5:2:3 in shop mode. A host that explicitly opts into the
+	# responsive catalogue contract gives the detail region one extra share at landscape floor.
+	return (4.0 if _responsive_catalogue_enabled else 5.0) if _shop_mode else 2.0
+
+func _queue_responsive_layout() -> void:
+	# Collapsing a child dirties its container. Apply once after the active resize/sort pass instead.
+	if _responsive_update_pending:
+		return
+	_responsive_update_pending = true
+	_apply_responsive_layout.call_deferred()
+
+func _apply_responsive_layout() -> void:
+	_responsive_update_pending = false
+	if filter_wrap == null or detail_wrap == null:
+		return
+	var narrow: bool = _responsive_catalogue_enabled and size.x > 0.0 and size.x < NARROW_CATALOGUE_WIDTH
+	if narrow == _narrow_catalogue_layout:
+		return
+	if narrow:
+		_filter_collapsed_before_narrow = filter_wrap.is_collapsed()
+	_narrow_catalogue_layout = narrow
+	filter_wrap.set_collapsed(true if narrow else _filter_collapsed_before_narrow)
+	if narrow:
+		inventory_column.size_flags_stretch_ratio = 1.0
+		detail_wrap.set_expanded_ratio(1.25)
+	else:
+		inventory_column.size_flags_stretch_ratio = _wide_inventory_ratio()
+		detail_wrap.set_expanded_ratio(3.0 if _shop_mode else 2.0)
+		filter_wrap.set_expanded_ratio(2.0 if _shop_mode else 1.0)
 
 static func make_shop_action(title: String, base_color: Color, on_press: Callable, currency_definition: Dictionary = {}) -> Array:
 	var panel: PanelContainer = PanelContainer.new()
@@ -219,4 +269,3 @@ static func paint_shop_action(panel: PanelContainer, hovering: bool) -> void:
 	panel.add_theme_stylebox_override("panel", s)
 	panel.modulate = Color.WHITE if enabled else Color(1, 1, 1, 0.5)
 	panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if enabled else Control.CURSOR_ARROW
-

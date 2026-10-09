@@ -55,9 +55,11 @@ immediate portrait persistence and format/combine behavior.
 `filter_chip_layout` checks shared filter-chip construction and the card browser's
 compatibility factories. Elements collection/editing checks exercise domain filtering;
 the helper owns presentation, not filtering policy or card data.
-The mounted collection check verifies filter containment at logical 1024×600 and
-600×900 sizes. This does not certify whole-shell narrow-layout support: dense card
-tiles and detail text still need a separate responsive readability pass.
+`iconic_elements_collection_layout` checks the opted-in responsive catalogue at
+logical 1024×600 and 600×900 sizes: fewer fixed-ratio columns, separate regions,
+a restorable narrow filter panel, reachable shop actions and scroll-owned detail
+rules. Exact-column core and mini-game deck panes retain their existing layout.
+Rendered inspection remains separate from these geometry assertions.
 
 `ruleset_host` checks core/Elements provider selection, host identities, optional-pack
 gating and route/editor factories in a disposable profile. Keep `iconic_elements_flow`
@@ -91,7 +93,17 @@ the wait must neither apply the stale hand action nor advance the replacement tu
 
 `restless_bones_admission` exercises the shared side-explicit graveyard activation
 boundary, local/remote/AI routes and mutation-free rejection. This is not coverage
-for LAUNCHER, RAISE_DEAD, RECYCLE or AMPLIFY activation parity.
+for other specialized action families.
+
+`graveyard_action_admission` checks RAISE_DEAD and RECYCLE admission/commit,
+explicit graveyard identity, phase/ownership/stance/resources/space rejection,
+driver-state preservation, and placeable random conjure choices. LAUNCHER and
+AMPLIFY remain outside these action-parity checks.
+
+`grave_action_transport` checks host dispatch and guest submission for the explicit
+RAISE_DEAD/RECYCLE graveyard verbs, including seat mapping and invalid/stale choices.
+Use `lan` for the separate real-ENet compatibility handshake; these fixtures do not
+replace two-device acceptance or establish support in older builds.
 
 `dropdown` and `editor_dropdown` exercise the production shared selector's
 filtering, metadata, focus and editor popup layout. Rendered/device acceptance

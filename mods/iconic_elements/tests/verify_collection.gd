@@ -196,20 +196,35 @@ func run() -> void:
 	await frames()
 	check(get_viewport().get_visible_rect().size == Vector2(1024, 600),
 		"Elements filter fixture uses the supported 1024x600 logical viewport")
+	check(view._inventory_browser._columns < 4 and view._inventory_browser._card_size.x >= 168.0
+		and is_equal_approx(view._inventory_browser._card_size.y / view._inventory_browser._card_size.x, 340.0 / 240.0),
+		"1024x600 catalogue sheds columns before fixed-ratio cards become unreadably narrow")
 	var filter_viewport: Rect2 = view._shell.filter_scroll.get_global_rect()
 	check(view._type_buttons.all(func(button: Button) -> bool:
 		return filter_viewport.encloses(button.get_global_rect())),
 		"mounted Elements type filters stay inside the scroll-owned sidebar at 1024x600 floor")
+	check(not view._shell.filter_wrap.get_global_rect().intersects(view._shell.inventory_column.get_global_rect())
+		and not view._shell.inventory_column.get_global_rect().intersects(view._shell.detail_wrap.get_global_rect()),
+		"landscape filter, catalogue and detail regions remain separate siblings")
 	await capture("filters-floor")
 	get_window().size = Vector2i(600, 900)
 	get_window().content_scale_size = Vector2i(600, 900)
 	await frames()
 	check(get_viewport().get_visible_rect().size == Vector2(600, 900),
 		"Elements filter fixture applies its narrow logical viewport")
-	filter_viewport = view._shell.filter_scroll.get_global_rect()
-	check(view._type_buttons.all(func(button: Button) -> bool:
-		return filter_viewport.encloses(button.get_global_rect())),
-		"mounted Elements type filters remain contained by their scroll owner at narrow width")
+	check(view._shell._narrow_catalogue_layout and view._shell.filter_wrap.is_collapsed()
+		and view._shell.filter_wrap.get_global_rect().end.x <= view._shell.inventory_column.get_global_rect().position.x
+		and view._shell.inventory_column.get_global_rect().end.x <= view._shell.detail_wrap.get_global_rect().position.x,
+		"narrow Elements filter slice, catalogue and detail remain separate siblings")
+	var narrow_viewport := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
+	check(narrow_viewport.encloses(view._buy.get_global_rect())
+		and narrow_viewport.encloses(view._sell.get_global_rect())
+		and narrow_viewport.encloses(view._upgrade.get_global_rect()),
+		"narrow shop keeps Buy, Sell and Upgrade actions reachable")
+	check(view._detail._atk_ability_text.scroll_active
+		and view._detail.get_global_rect().encloses(view._detail._atk_ability_text.get_global_rect()),
+		"narrow detail keeps complete rules in its owned text scroller")
+	await capture("filters-narrow")
 	get_window().size = previous_window_size
 	get_window().content_scale_size = previous_content_scale_size
 	await frames()

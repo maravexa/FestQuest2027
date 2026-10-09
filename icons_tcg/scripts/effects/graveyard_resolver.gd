@@ -1,6 +1,7 @@
 ## GraveyardResolver — graveyard-sourced combat actions: RAISE_DEAD conjures
-## (raise a minion from a graveyard onto the board) and RECYCLE / REUSE
-## (return a gear/special card from a graveyard to hand), plus the
+## (raise a creature from a graveyard onto the class-appropriate row) and RECYCLE
+## (return gear from a graveyard to hand). Retired REUSE support remains in resolver parameters
+## for compatibility, plus the
 ## eligibility checks the combat UI and AI use to gate those actions.
 ## Split out of SpecialResolver; resurrection placement itself is shared with
 ## the resurrection specials via SpecialResolver.resurrect_from_graveyard.
@@ -9,11 +10,11 @@ extends RefCounted
 
 
 ## Resolves a "graveyard attack" — a RAISE_DEAD creature (e.g. Conjurer Michael's Conjure Minion)
-## spends a combat action to raise a minion from a chosen graveyard onto the caster's side as
+## spends a combat action to raise a creature from a chosen graveyard onto the caster's side as
 ## Undead. is_player is the side performing the conjure; source_is_player selects which graveyard
 ## to draw from (true = player's, false = opponent's). Either may be picked.
-## chosen: the specific graveyard minion to raise (player picks via the conjure menu). When null
-## (e.g. AI), a random eligible minion is raised instead.
+## chosen: the specific graveyard creature to raise (player picks via the conjure menu). When null
+## (e.g. AI), a random eligible creature is raised instead.
 ## Returns the same result dict shape as SpecialResolver.resolve_special().
 ## sp_budget: spawn points the conjuring side has left. Raising is priced (see
 ## TCGDeckMetrics.resurrect_cost) and the resolver only considers bodies within the budget, so the
@@ -33,11 +34,26 @@ static func resolve_graveyard_attack(
 		"splash_pattern": [] as Array[Dictionary],
 	}
 
-	# Raise the chosen minion (or a random one if none was picked) from the selected graveyard
-	# onto the caster's side as undead. Guarded so we never warn on an empty/minionless graveyard.
-	if graveyard_has_conjurable_creature(board_state, source_is_player, sp_budget):
+	# The generic resurrection helper filters cost/class but chooses before checking class-row space.
+	# For this attack only, narrow a random pick to bodies that can actually land. Keep graveyard
+	# order and consume the same single RNG draw as the old path when every candidate is placeable.
+	var resolved_choice: TCGCardInstance = chosen
+	if resolved_choice == null:
+		var candidates: Array[TCGCardInstance] = []
+		for card: TCGCardInstance in board_state.get_graveyard(source_is_player):
+			if can_place_chosen_conjured_creature(
+					board_state, is_player, source_is_player, card, sp_budget):
+				candidates.append(card)
+		if not candidates.is_empty():
+			resolved_choice = candidates[board_state.match_rng.randi() % candidates.size()]
+
+	# Raise the exact admitted choice onto the caster's side as undead. Guarded so an empty or
+	# blocked graveyard does not reach the generic resolver or consume RNG.
+	if resolved_choice != null and can_place_chosen_conjured_creature(
+			board_state, is_player, source_is_player, resolved_choice, sp_budget):
 		SpecialResolver.resurrect_from_graveyard(
-			source_is_player, is_player, true, board_state, results, true, false, chosen, sp_budget)
+			source_is_player, is_player, true, board_state, results, true, false,
+			resolved_choice, sp_budget)
 	else:
 		results["special_effect"] = "no_target"
 
@@ -66,6 +82,33 @@ static func graveyard_has_conjurable_creature(
 			continue
 		return true
 	return false
+
+
+## Exact-card counterpart used by authoritative action admission. Unlike the resolver's null
+## fallback, an explicit stale or ineligible choice must never turn into a random graveyard pick.
+static func is_conjurable_creature(
+	board_state: TCGBoardState, source_is_player: bool, chosen: TCGCardInstance,
+	sp_budget: int = -1
+) -> bool:
+	if board_state == null or chosen == null \
+			or not board_state.get_graveyard(source_is_player).has(chosen) \
+			or chosen.definition == null:
+		return false
+	var cc: Constants.CardClass = chosen.definition.card_class
+	if cc != Constants.CardClass.MINION and cc != Constants.CardClass.ICON:
+		return false
+	return sp_budget < 0 or TCGDeckMetrics.resurrect_cost(chosen.definition) <= sp_budget
+
+
+static func can_place_chosen_conjured_creature(
+	board_state: TCGBoardState, dest_is_player: bool, source_is_player: bool,
+	chosen: TCGCardInstance, sp_budget: int = -1
+) -> bool:
+	if not is_conjurable_creature(board_state, source_is_player, chosen, sp_budget):
+		return false
+	var row: Constants.BoardRow = Constants.BoardRow.BACK \
+		if chosen.definition.card_class == Constants.CardClass.ICON else Constants.BoardRow.FRONT
+	return board_state.get_first_empty_slot(dest_is_player, row) >= 0
 
 
 ## Returns true if the conjuring side has room for at least one creature it could actually raise.
@@ -199,6 +242,20 @@ static func graveyard_has_recyclable_card(board_state: TCGBoardState, source_is_
 		if include_special and cc == Constants.CardClass.SPECIAL:
 			return true
 	return false
+
+
+## Exact-card admission for local/network picks. REUSE remains a compatibility parameter in the
+## resolver, but production RECYCLE callers pass false and therefore admit GEAR only.
+static func is_recyclable_card(
+	board_state: TCGBoardState, source_is_player: bool, chosen: TCGCardInstance,
+	include_special: bool = false
+) -> bool:
+	if board_state == null or chosen == null \
+			or not board_state.get_graveyard(source_is_player).has(chosen) \
+			or chosen.definition == null:
+		return false
+	var cc: Constants.CardClass = chosen.definition.card_class
+	return cc == Constants.CardClass.GEAR or (include_special and cc == Constants.CardClass.SPECIAL)
 
 
 ## Returns true if EITHER graveyard (player or opponent) holds at least one recyclable card. Used

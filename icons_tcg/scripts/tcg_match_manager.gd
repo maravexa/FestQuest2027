@@ -1575,7 +1575,8 @@ func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, 
 	_resume_free_order_combat(attacker)
 
 ## Player request: a RAISE_DEAD creature "attacks the graveyard" instead of an enemy, spending
-## one combat action to raise a minion from the chosen graveyard. source_is_player selects which
+## one combat action to raise a creature from the chosen graveyard. Minions return to the front and
+## Icons to the back. source_is_player selects which
 ## graveyard (true = player's, false = opponent's). chosen is the specific minion the player picked
 ## from the conjure menu (null falls back to a random minion). Returns true if the conjure was
 ## performed (and a combat turn consumed).
@@ -1584,32 +1585,55 @@ func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.
 		return false
 	if not _waiting_for_player_combat:
 		return false
-	if not attacker.can_attack() or not board_state.get_all_creatures(true).has(attacker):
+	if not validate_conjure_minion(true, attacker, chosen_stance, source_is_player, chosen).ok:
 		return false
-	if not attacker.has_intrinsic_keyword(&"RAISE_DEAD"):
-		return false
-	# Nothing to raise from the chosen graveyard — don't consume the turn; let the player retry.
-	if not GraveyardResolver.graveyard_has_conjurable_creature(board_state, source_is_player, active_spawn_points):
-		return false
-	# No room for the raised minion — don't consume the turn so the attack isn't wasted.
-	if not GraveyardResolver.can_place_conjured_creature(board_state, true, source_is_player, active_spawn_points):
-		return false
-
 	_waiting_for_player_combat = false
 	_current_combat_creature = null
-
-	attacker.switch_stance(chosen_stance)
-	board_state.mark_auras_dirty()
-	attacker.commit_combat_turns()
-
-	_resolve_conjure_minion(attacker, true, source_is_player, chosen)
-	attacker.combat_turns_remaining -= 1
-	_cleanup_dead_creatures()
-	if _check_hp_death():
+	var result: Dictionary = _commit_conjure_minion(true, attacker, chosen_stance, source_is_player, chosen)
+	if not result.ok:
+		return false
+	if result.match_ended:
 		return true
 
 	_resume_free_order_combat(attacker)
 	return true
+
+
+func validate_conjure_minion(side: bool, attacker: TCGCardInstance,
+		chosen_stance: Constants.Stance, source_is_player: bool,
+		chosen: TCGCardInstance = null) -> Dictionary:
+	var base: Dictionary = _validate_graveyard_attacker(side, attacker, chosen_stance, &"RAISE_DEAD")
+	if not base.ok:
+		return base
+	var has_candidate: bool = GraveyardResolver.graveyard_has_conjurable_creature(
+		board_state, source_is_player, active_spawn_points) if chosen == null else \
+		GraveyardResolver.is_conjurable_creature(
+			board_state, source_is_player, chosen, active_spawn_points)
+	if not has_candidate:
+		return {"ok": false, "reason": &"invalid_choice"}
+	var has_space: bool = GraveyardResolver.can_place_conjured_creature(
+		board_state, side, source_is_player, active_spawn_points) if chosen == null else \
+		GraveyardResolver.can_place_chosen_conjured_creature(
+			board_state, side, source_is_player, chosen, active_spawn_points)
+	return {"ok": has_space, "reason": &"" if has_space else &"no_space"}
+
+
+func _commit_conjure_minion(side: bool, attacker: TCGCardInstance,
+		chosen_stance: Constants.Stance, source_is_player: bool,
+		chosen: TCGCardInstance = null) -> Dictionary:
+	var admission: Dictionary = validate_conjure_minion(
+		side, attacker, chosen_stance, source_is_player, chosen)
+	if not admission.ok:
+		return admission
+	if attacker.stance != chosen_stance:
+		attacker.switch_stance(chosen_stance)
+		board_state.mark_auras_dirty()
+	attacker.commit_combat_turns()
+	_resolve_conjure_minion(attacker, side, source_is_player, chosen)
+	attacker.combat_turns_remaining -= 1
+	_cleanup_dead_creatures()
+	_state_revision += 1
+	return {"ok": true, "reason": &"", "match_ended": _check_hp_death()}
 
 ## Runs the Grave Robbing resurrection for a "graveyard attack" and surfaces any raised creature
 ## via creature_spawned so the board refreshes and logs it.
@@ -1632,9 +1656,9 @@ func _resolve_conjure_minion(attacker: TCGCardInstance, is_player: bool, source_
 		if not pos.is_empty():
 			creature_spawned.emit(creature, pos["row"], pos["slot"])
 
-## Player request: a RECYCLE / REUSE creature "attacks the graveyard" instead of an enemy, spending
-## one combat action to return a card from the chosen graveyard to the player's HAND. RECYCLE pulls
-## GEAR; REUSE (the creature also carrying that keyword) also pulls SPECIAL cards. source_is_player
+## Player request: a RECYCLE creature "attacks the graveyard" instead of an enemy, spending one
+## combat action to return GEAR from the chosen graveyard to the player's HAND. REUSE is retired;
+## its broader resolver flag remains only as compatibility surface. source_is_player
 ## selects which graveyard (true = player's, false = opponent's). chosen is the specific card the
 ## player picked from the recycle menu (null falls back to a random card). Returns true if the
 ## recycle was performed (and a combat turn consumed).
@@ -1643,35 +1667,76 @@ func request_recycle_gear(attacker: TCGCardInstance, chosen_stance: Constants.St
 		return false
 	if not _waiting_for_player_combat:
 		return false
-	if not attacker.can_attack() or not board_state.get_all_creatures(true).has(attacker):
+	if not validate_recycle_gear(true, attacker, chosen_stance, source_is_player, chosen).ok:
 		return false
-	if not attacker.has_intrinsic_keyword(&"RECYCLE"):
-		return false
-	# RECYCLE returns GEAR only. (REUSE, the GEAR + SPECIAL variant, is retired; the resolver keeps
-	# its include_special parameter for a future carrier.)
-	var include_special: bool = false
-	# Nothing to recycle from the chosen graveyard — don't consume the turn; let the player retry.
-	if not GraveyardResolver.graveyard_has_recyclable_card(board_state, source_is_player, include_special):
-		return false
-	# No room in hand for the returned card — don't consume the turn so the attack isn't wasted.
-	if not GraveyardResolver.can_receive_recycled_card(board_state, true):
-		return false
-
 	_waiting_for_player_combat = false
 	_current_combat_creature = null
-
-	attacker.switch_stance(chosen_stance)
-	board_state.mark_auras_dirty()
-	attacker.commit_combat_turns()
-
-	_resolve_recycle_gear(attacker, true, source_is_player, include_special, chosen)
-	attacker.combat_turns_remaining -= 1
-	_cleanup_dead_creatures()
-	if _check_hp_death():
+	var result: Dictionary = _commit_recycle_gear(true, attacker, chosen_stance, source_is_player, chosen)
+	if not result.ok:
+		return false
+	if result.match_ended:
 		return true
 
 	_resume_free_order_combat(attacker)
 	return true
+
+
+func _validate_graveyard_attacker(side: bool, attacker: TCGCardInstance,
+		chosen_stance: Constants.Stance, keyword: StringName) -> Dictionary:
+	if board_state == null:
+		return {"ok": false, "reason": &"no_match"}
+	if match_state != MatchState.IN_PROGRESS:
+		return {"ok": false, "reason": &"match_inactive"}
+	if current_phase != Constants.TurnPhase.PLAY:
+		return {"ok": false, "reason": &"wrong_phase"}
+	if is_player_turn != side:
+		return {"ok": false, "reason": &"wrong_side"}
+	if attacker == null or not board_state.get_all_creatures(side).has(attacker):
+		return {"ok": false, "reason": &"attacker_not_owned"}
+	if chosen_stance not in [Constants.Stance.ATTACK, Constants.Stance.DEFENSE]:
+		return {"ok": false, "reason": &"invalid_stance"}
+	if not attacker.can_attack():
+		return {"ok": false, "reason": &"attacker_unavailable"}
+	if not attacker.has_intrinsic_keyword(keyword):
+		return {"ok": false, "reason": &"missing_keyword"}
+	return {"ok": true, "reason": &""}
+
+
+func validate_recycle_gear(side: bool, attacker: TCGCardInstance,
+		chosen_stance: Constants.Stance, source_is_player: bool,
+		chosen: TCGCardInstance = null) -> Dictionary:
+	var base: Dictionary = _validate_graveyard_attacker(side, attacker, chosen_stance, &"RECYCLE")
+	if not base.ok:
+		return base
+	# REUSE is retired. Its resolver flag remains only as a compatibility surface.
+	var include_special: bool = false
+	var has_candidate: bool = GraveyardResolver.graveyard_has_recyclable_card(
+		board_state, source_is_player, include_special) if chosen == null else \
+		GraveyardResolver.is_recyclable_card(
+			board_state, source_is_player, chosen, include_special)
+	if not has_candidate:
+		return {"ok": false, "reason": &"invalid_choice"}
+	if not GraveyardResolver.can_receive_recycled_card(board_state, side):
+		return {"ok": false, "reason": &"no_space"}
+	return {"ok": true, "reason": &""}
+
+
+func _commit_recycle_gear(side: bool, attacker: TCGCardInstance,
+		chosen_stance: Constants.Stance, source_is_player: bool,
+		chosen: TCGCardInstance = null) -> Dictionary:
+	var admission: Dictionary = validate_recycle_gear(
+		side, attacker, chosen_stance, source_is_player, chosen)
+	if not admission.ok:
+		return admission
+	if attacker.stance != chosen_stance:
+		attacker.switch_stance(chosen_stance)
+		board_state.mark_auras_dirty()
+	attacker.commit_combat_turns()
+	_resolve_recycle_gear(attacker, side, source_is_player, false, chosen)
+	attacker.combat_turns_remaining -= 1
+	_cleanup_dead_creatures()
+	_state_revision += 1
+	return {"ok": true, "reason": &"", "match_ended": _check_hp_death()}
 
 ## Runs the recycle for a "graveyard attack" and surfaces the returned card via recycle_resolved so
 ## the board/hand UI refreshes and logs it.
@@ -1808,6 +1873,26 @@ func apply_remote_restless_bones(creature: TCGCardInstance) -> bool:
 	if not _remote_turn_active() or current_phase != Constants.TurnPhase.PLAY or not awaiting_remote_play:
 		return false
 	return _commit_restless_bones(is_player_turn, creature)
+
+## Explicit-side wrappers let the transport bind the authenticated sender seat before the shared
+## admission/commit. Network actions require an exact graveyard identity; null never invokes the
+## AI-only random fallback.
+func apply_remote_conjure_minion(side: bool, attacker: TCGCardInstance,
+		chosen_stance: Constants.Stance, source_is_player: bool,
+		chosen: TCGCardInstance) -> bool:
+	if side != is_player_turn or not _remote_turn_active() or not awaiting_remote_play or chosen == null:
+		return false
+	return bool(_commit_conjure_minion(
+		side, attacker, chosen_stance, source_is_player, chosen).ok)
+
+
+func apply_remote_recycle_gear(side: bool, attacker: TCGCardInstance,
+		chosen_stance: Constants.Stance, source_is_player: bool,
+		chosen: TCGCardInstance) -> bool:
+	if side != is_player_turn or not _remote_turn_active() or not awaiting_remote_play or chosen == null:
+		return false
+	return bool(_commit_recycle_gear(
+		side, attacker, chosen_stance, source_is_player, chosen).ok)
 
 ## Remote player's paid draw request. The shared mutation rechecks SP, deck, hand cap, and turn.
 func apply_remote_purchase_draw() -> bool:
@@ -1958,6 +2043,11 @@ func referee_end_phase() -> void:
 func concede(losing_side: bool, cause: String = "forfeit") -> void:
 	if match_state != MatchState.IN_PROGRESS:
 		return
+	# A lethal effect may have fixed the defeated side before its deferred end check runs. Settle
+	# that existing lethal first so a simultaneous Leave/disconnect cannot zero the winner's HP or
+	# replace the original cause with an administrative concession.
+	if _check_hp_death():
+		return
 	board_state.set_hp(losing_side, 0)
 	_check_hp_death(cause)
 
@@ -2099,7 +2189,6 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 			# from either graveyard. Prefer the player's graveyard, fall back to its own.
 			# Self-limits as the graveyards empty.
 			if attacker.has_intrinsic_keyword(&"RAISE_DEAD") and GraveyardResolver.can_conjure_from_graveyard(board_state, side, active_spawn_points):
-				attacker.commit_combat_turns()
 				if ai_action_delay > 0.0 and is_inside_tree():
 					await get_tree().create_timer(ai_action_delay).timeout
 					if not _ai_turn_is_current(generation, turn, side):
@@ -2110,12 +2199,12 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 				var conjure_pref: bool = not side
 				var ai_source_is_player: bool = conjure_pref \
 					if GraveyardResolver.graveyard_has_conjurable_creature(board_state, conjure_pref, active_spawn_points) else side
-				_resolve_conjure_minion(attacker, side, ai_source_is_player)
-				attacker.combat_turns_remaining -= 1
-				_cleanup_dead_creatures()
-				if _check_hp_death():
+				var conjure_result: Dictionary = _commit_conjure_minion(
+					side, attacker, attacker.stance, ai_source_is_player)
+				if conjure_result.ok and conjure_result.match_ended:
 					return
-				continue
+				if conjure_result.ok:
+					continue
 
 			# AMPLIFY (Tutelage): a Scholar spends its action permanently empowering a friendly Icon
 			# rather than attacking. It prefers research whenever a valid Icon exists (snowballing the
@@ -2177,17 +2266,17 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 					var ai_inc_special: bool = false
 					if GraveyardResolver.can_receive_recycled_card(board_state, side) \
 							and GraveyardResolver.can_recycle_from_graveyard(board_state, ai_inc_special):
-						attacker.commit_combat_turns()
 						# Prefer the opponent's graveyard, fall back to its own — same explicit
 						# side pick as the RAISE_DEAD branch above.
 						var recycle_pref: bool = not side
 						var recycle_src_is_player: bool = recycle_pref \
 							if GraveyardResolver.graveyard_has_recyclable_card(board_state, recycle_pref, ai_inc_special) else side
-						_resolve_recycle_gear(attacker, side, recycle_src_is_player, ai_inc_special)
-						attacker.combat_turns_remaining -= 1
-						_cleanup_dead_creatures()
-						if _check_hp_death():
+						var recycle_result: Dictionary = _commit_recycle_gear(
+							side, attacker, attacker.stance, recycle_src_is_player)
+						if recycle_result.ok and recycle_result.match_ended:
 							return
+						if not recycle_result.ok:
+							break
 						if ai_action_delay > 0.0 and is_inside_tree():
 							await get_tree().create_timer(ai_action_delay).timeout
 							if not _ai_turn_is_current(generation, turn, side):

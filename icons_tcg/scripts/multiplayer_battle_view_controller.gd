@@ -441,10 +441,10 @@ func _on_remote_action(action: Dictionary, sender_id: int) -> void:
 	if _host_battle == null or _host_battle.match_manager == null:
 		return
 	var mm: TCGMatchManager = _host_battle.match_manager
+	var seat: int = _perspective_seat(sender_id)
+	if seat == -1:
+		return
 	if tournament_match:
-		var seat: int = _perspective_seat(sender_id)
-		if seat == -1:
-			return  # not a seated player
 		# seat 1 = the `true` side; it may only act on player one's turn (mm.is_player_turn).
 		if (seat == 1) != mm.is_player_turn:
 			return
@@ -492,6 +492,28 @@ func _on_remote_action(action: Dictionary, sender_id: int) -> void:
 				action.get("stance", Constants.Stance.ATTACK),
 				_resolve_inst(int(action.get("target_inst", 0)))
 			)
+		"conjure_minion", "recycle_gear":
+			# Missing or wrongly typed values reject before resolution. A missing grave choice must
+			# never become null and acquire a resolver's fallback/random meaning.
+			if typeof(action.get("attacker_inst")) != TYPE_INT \
+					or typeof(action.get("grave_inst")) != TYPE_INT \
+					or typeof(action.get("source_is_player")) != TYPE_BOOL \
+					or typeof(action.get("stance")) != TYPE_INT:
+				return
+			var stance_value: int = int(action["stance"])
+			if stance_value < 0 or stance_value >= Constants.Stance.size():
+				return
+			var attacker: TCGCardInstance = _resolve_inst(int(action["attacker_inst"]))
+			var chosen: TCGCardInstance = _resolve_inst(int(action["grave_inst"]))
+			if attacker == null or chosen == null:
+				return
+			var acting_side: bool = seat == 1
+			if String(action["type"]) == "conjure_minion":
+				mm.apply_remote_conjure_minion(acting_side, attacker,
+					stance_value as Constants.Stance, bool(action["source_is_player"]), chosen)
+			else:
+				mm.apply_remote_recycle_gear(acting_side, attacker,
+					stance_value as Constants.Stance, bool(action["source_is_player"]), chosen)
 		"direct":
 			mm.apply_remote_direct_attack(_resolve_inst(int(action.get("attacker_inst", 0))))
 		"skip_combat":
@@ -558,6 +580,7 @@ func _setup_viewer() -> void:
 	# through the hidden authoritative engine's BattleAudioPresenter, and replaying the relayed
 	# events would sound everything twice. Every other viewer makes its own noise.
 	_viewer_battle.viewer_audio_muted = referee
+	_viewer_battle.viewer_authoritative_side_is_player = my_seat == 1
 	# A seated player's input is relayed up to the host; spectators (and the referee) leave this unset.
 	if _my_seat != -1:
 		_viewer_battle.viewer_action_submitter = Callable(bridge, "submit_action") if bridge != null else Callable()

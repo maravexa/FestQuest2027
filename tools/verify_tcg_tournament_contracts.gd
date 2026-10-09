@@ -260,7 +260,7 @@ func _prior_victory_leave() -> void:
 	battle.match_finished.connect(func(result: String, _action: String) -> void: exits.append(result))
 	mm.board_state.set_hp(false, 0)
 	battle._confirm_match_forfeit()
-	check("Leave cannot replace a previously lethal opponent with a forfeit", mm.match_state == TCGMatchManager.MatchState.VICTORY and mm.board_state.player_hp == 100 and battle.normal_results == ["victory"] and exits == ["exit"])
+	check("Leave cannot replace a previously lethal opponent with a forfeit", mm.match_state == TCGMatchManager.MatchState.VICTORY and mm.board_state.player_hp == 100 and mm.last_end_cause == "face_lethal" and battle.normal_results == ["victory"] and exits == ["exit"])
 	battle.free()
 	mm.free()
 

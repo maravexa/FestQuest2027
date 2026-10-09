@@ -74,6 +74,10 @@ var _visibility_predicate: Callable = Callable()
 # resize) instead of using the fixed _card_size. Lets the deck builder fit N cards per panel.
 var _target_columns: int = 0
 var _grid_width_scale: float = 1.0
+## Optional floor for responsive target-column mode. Zero preserves the exact-column contract.
+## When positive, the browser reduces columns before shrinking a card below this width.
+var _responsive_min_card_width: float = 0.0
+var _resolved_target_columns: int = 0
 ## False until _recompute_card_size has measured against a real (laid-out) grid width. While it is
 ## false _process keeps retrying, so the tile size cannot be left at its authored default by a
 ## viewport that settles after the synchronous build (the Android shop-scale bug).
@@ -465,9 +469,23 @@ func set_compact_mode(enabled: bool) -> void:
 func set_target_columns(columns: int, width_scale: float = 1.0) -> void:
 	_target_columns = columns
 	_grid_width_scale = maxf(1.0, width_scale)
+	_responsive_min_card_width = 0.0
+	_resolved_target_columns = columns
 	if _card_grid_scroll != null and not _card_grid_scroll.resized.is_connected(_recompute_card_size):
 		_card_grid_scroll.resized.connect(_recompute_card_size)
 	# Unsettled until a measurement against a REAL width lands — see _recompute_card_size.
+	_card_size_settled = false
+	_recompute_card_size()
+	if not _card_size_settled:
+		set_process(true)
+
+## Opt-in responsive form of set_target_columns(). `max_columns` is used while every card remains at
+## least `min_card_width`; narrower hosts shed columns rather than compressing a fixed-ratio card's
+## internal bands until their text overlaps. Exact-column deck panes continue using
+## set_target_columns() and are unaffected.
+func set_responsive_target_columns(max_columns: int, min_card_width: float) -> void:
+	set_target_columns(max_columns)
+	_responsive_min_card_width = maxf(60.0, min_card_width)
 	_card_size_settled = false
 	_recompute_card_size()
 	if not _card_size_settled:
@@ -496,12 +514,27 @@ func _recompute_card_size() -> void:
 	_card_size_settled = true
 	var scrollbar: float = 16.0  # leave room for the vertical scrollbar
 	var sizing_columns: int = maxi(1, roundi(float(_target_columns) / _grid_width_scale))
+	if _responsive_min_card_width > 0.0:
+		var responsive_usable: float = maxf(0.0, avail - scrollbar)
+		sizing_columns = clampi(int(floorf(
+			(responsive_usable + TILE_H_SEPARATION)
+			/ (_responsive_min_card_width + TILE_H_SEPARATION))), 1, sizing_columns)
+	# width_scale deliberately sizes an exact expanded pane from fewer *sizing* columns while still
+	# laying out its full target count (the deck builder's eight-across overlay). Only responsive mode
+	# is allowed to change the rendered column count.
+	var previous_resolved_columns := _resolved_target_columns
+	_resolved_target_columns = sizing_columns if _responsive_min_card_width > 0.0 else _target_columns
 	var usable: float = avail - scrollbar - TILE_H_SEPARATION * float(sizing_columns - 1)
 	var card_w: float = floorf(usable / float(sizing_columns))
 	card_w = maxf(card_w, 60.0)
 	# Keep the standard 240:340 card proportions.
 	var new_size: Vector2 = Vector2(card_w, card_w * 340.0 / 240.0)
 	if new_size.is_equal_approx(_card_size):
+		# Flooring can produce the same card width on opposite sides of a responsive column
+		# threshold (for example 184px/one column and 360px/two columns both yield 168px cards).
+		# Geometry still changed: rebuild row/slot placement for the new effective column count.
+		if previous_resolved_columns != _resolved_target_columns:
+			_relayout_grid()
 		return
 	_card_size = new_size
 	_relayout_grid()
@@ -648,7 +681,7 @@ func _relayout_grid() -> void:
 		return
 	var avail: float = _card_grid_scroll.size.x
 	if _target_columns > 0:
-		_columns = _target_columns
+		_columns = maxi(1, _resolved_target_columns)
 	elif avail >= MIN_LAYOUT_WIDTH and _card_size.x > 1.0:
 		_columns = maxi(1, int(floorf((avail + TILE_H_SEPARATION) / (_card_size.x + TILE_H_SEPARATION))))
 	else:

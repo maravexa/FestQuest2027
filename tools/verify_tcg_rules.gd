@@ -557,6 +557,10 @@ func _test_turn_actions() -> void:
 	print("\n=== Shared turn action availability ===")
 	var availability: GDScript = load("res://icons_tcg/scripts/battle/turn_action_availability.gd")
 	var capabilities: GDScript = load("res://icons_tcg/scripts/battle/attacker_capabilities.gd")
+	# This --script harness must resolve the manager after autoload initialization. Reading its enum
+	# through the runtime-loaded script keeps the live-state fixture explicit without an eager class
+	# reference that tries to compile CardDatabase-dependent code during script startup.
+	var manager_script: GDScript = load("res://icons_tcg/scripts/tcg_match_manager.gd")
 	# A lone wounded healer can use its HEAL attack on itself. This must count as a real action for
 	# turn-transition logic, be selected by the AI's heal targeter, and resolve through request_attack.
 	var heal_board: Object = load("res://icons_tcg/scripts/tcg_board_state.gd").new()
@@ -568,8 +572,9 @@ func _test_turn_actions() -> void:
 	heal_board.get_back_row(true)[0] = self_healer
 	_ok("lone injured healer has a self-heal action",
 		capabilities.attacker_has_ally_or_graveyard_action(self_healer, heal_board), true)
-	var heal_mm: Node = load("res://icons_tcg/scripts/tcg_match_manager.gd").new()
+	var heal_mm: Node = manager_script.new()
 	heal_mm.board_state = heal_board
+	heal_mm.match_state = manager_script.MatchState.IN_PROGRESS
 	heal_mm.is_player_turn = true
 	heal_mm.current_phase = Constants.TurnPhase.PLAY
 	heal_mm._waiting_for_player_combat = true
@@ -778,8 +783,9 @@ func _test_turn_actions() -> void:
 
 	# Taylor's DEF action travels through the same manager/resolver path as Conjurer Michael.
 	var conjure_board: Object = load("res://icons_tcg/scripts/tcg_board_state.gd").new()
-	var conjure_mm: Node = load("res://icons_tcg/scripts/tcg_match_manager.gd").new()
+	var conjure_mm: Node = manager_script.new()
 	conjure_mm.board_state = conjure_board
+	conjure_mm.match_state = manager_script.MatchState.IN_PROGRESS
 	conjure_mm.is_player_turn = true
 	conjure_mm.current_phase = Constants.TurnPhase.PLAY
 	conjure_mm._waiting_for_player_combat = true

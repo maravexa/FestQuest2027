@@ -34,6 +34,8 @@ The phase sequence is **DRAW → PLAY → END**. Combat happens inside PLAY. The
 
 Restless Bones is a paid PLAY action by the active controller, not an attack. Its exact card must still be in that controller's graveyard, carry the authored keyword, fit an open front slot, and be affordable at the live spawn price. Local, relayed, and AI activations share that admission and the same resurrection commit; rejected requests consume no SP, RNG, events, or state revision.
 
+RAISE_DEAD and RECYCLE are graveyard-targeted creature actions that spend one combat action. Their side-explicit manager admission is shared by local, relayed, and AI callers: the attacker must belong to the active side and be available, the submitted stance must be valid, and an explicit chosen card must still be in the submitted graveyard and match the action's authored scope. RAISE_DEAD also checks its live resurrection price and the chosen card's class row; RECYCLE requires hand space and returns GEAR only. REUSE remains a compatibility identifier and does not widen current RECYCLE actions to SPECIAL cards. A rejected request changes no stance, action budget, SP, hand, graveyard, board, RNG, events, or state revision.
+
 ## Board, readiness, and targets
 
 Each side has nine front slots and four back slots. Normal Minion placement uses the front; Icon placement uses the back. Both normally enter DEFENSE, sleep for one owner-turn interval, then wake. Intrinsic/passive HASTE bypasses this delay. Sleeping Minions can be targeted by enemies; spawning Icons have enemy target protection. Spawning is not general damage immunity.
