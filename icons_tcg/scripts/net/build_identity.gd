@@ -1,10 +1,20 @@
-## Informational platform identity for LAN menus. It does not gate compatibility.
+## LAN identity metadata. OS/architecture are informational; declared gameplay capabilities gate
+## standard-rules compatibility independently of the optional build-version consent flow.
 extends RefCounted
 
+const STANDARD_REQUIRED_CAPABILITIES: Array[String] = [
+	"icons_tcg.graveyard_actions.v1",
+	"icons_tcg.raise_icons.v1",
+	"icons_tcg.specialized_actions.v1",
+	"icons_tcg.regrowth_exact.v1",
+]
 
-static func local_info() -> Dictionary:
+static func local_info(mod_identity: Dictionary = {}) -> Dictionary:
 	# Report the running binary's architecture, including when it runs under emulation.
-	return normalize({"build_os": OS.get_name(), "build_arch": Engine.get_architecture_name()})
+	var info: Dictionary = normalize({"build_os": OS.get_name(), "build_arch": Engine.get_architecture_name()})
+	if mod_identity.is_empty():
+		info["capabilities"] = STANDARD_REQUIRED_CAPABILITIES.duplicate()
+	return info
 
 
 static func normalize(info: Dictionary) -> Dictionary:
@@ -53,3 +63,24 @@ static func same_mod(a: Dictionary, b: Dictionary) -> bool:
 	var right: Dictionary = mod_info(b)
 	return str(left.get("id", "")) == str(right.get("id", "")) \
 		and str(left.get("version", "")) == str(right.get("version", ""))
+
+## Empty means compatible. Standard rules fail closed on missing/malformed/required capability
+## lists; alternate rulesets remain governed by their exact mod id/version contract.
+static func capability_error(local_mod: Dictionary, remote: Dictionary) -> String:
+	if not local_mod.is_empty():
+		return ""
+	if not remote.has("capabilities") or not remote["capabilities"] is Array:
+		return "This standard-game peer does not declare required gameplay capabilities. Update both games before connecting."
+	var raw: Array = remote["capabilities"]
+	if raw.size() > 64:
+		return "The peer sent a malformed gameplay capability list."
+	var available: Dictionary = {}
+	for value: Variant in raw:
+		if not value is String or String(value).is_empty() or String(value).length() > 96:
+			return "The peer sent a malformed gameplay capability list."
+		available[String(value)] = true
+	for required: String in STANDARD_REQUIRED_CAPABILITIES:
+		if not available.has(required):
+			return "The peer is missing required gameplay capability: %s. Update both games before connecting." % required
+	# Unknown well-formed capabilities are additive and deliberately tolerated.
+	return ""

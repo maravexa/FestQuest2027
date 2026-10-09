@@ -41,6 +41,22 @@ The labels below are printed by [the documentation contract scene](../../../tool
 
 ## Focused contracts
 
+`ui_consistency` mounts core and TD shops at logical 1024×600 and 600×900,
+checks responsive inventory geometry while preserving exact deck columns, and
+checks achievement filter identity and combat-log popup lifetime/theme contexts.
+
+`profile_bound_persistence` checks history and faction-editor profile ownership,
+failed writes and preservation of existing replay data in disposable profiles.
+`raise_dead_picker` checks local/viewer Icon and Minion eligibility, affordability,
+class-specific capacity, stable identity and independent graveyard highlights.
+`lan` includes mandatory standard-rules capability compatibility at registration
+and launch; build-version consent cannot override missing capabilities.
+
+`iconic_elements_refresh_work` exercises mounted detail refresh coalescing and
+card/theme invalidation. Its timings are diagnostic CPU-work measurements, not
+device acceptance or frame-rate targets. Physical LAN, target-device/export and
+end-to-end manual acceptance remain separate, deferred work.
+
 `deck_edit_session` checks detached Standard/XL drafts, format and dirty identity,
 combine operations, production validation/resource construction, and format-specific
 save routing with a fake manager. Roster and authored-resource persistence remain

@@ -154,10 +154,10 @@ func on_graveyard_clicked(is_player: bool) -> void:
 			and _bc.selected_attacker.can_attack()
 			and _bc.match_manager != null and _bc.match_manager.board_state != null
 			and GraveyardResolver.graveyard_has_conjurable_creature(_bc.match_manager.board_state, is_player, _bc.match_manager.active_spawn_points)):
-		# Board full — there's nowhere to place a raised minion. Gracefully abort so the click
+		# No eligible creature has space in its class row. Abort so the click
 		# doesn't waste the attack; the player can still switch and attack normally.
 		if not GraveyardResolver.can_place_conjured_creature(_bc.match_manager.board_state, true, is_player, _bc.match_manager.active_spawn_points):
-			_bc._combat_log.add_event("Minion row is full — %s can't Conjure right now" % _bc._cname(_bc.selected_attacker), "warning", "warn")
+			_bc._combat_log.add_event("No room for an eligible creature — %s can't Conjure right now" % _bc._cname(_bc.selected_attacker), "warning", "warn")
 			return
 		_open_conjure_select_menu(is_player)
 		return
@@ -193,19 +193,21 @@ func on_graveyard_clicked(is_player: bool) -> void:
 	_bc._cancel_current_selection()
 	_open_graveyard_view_menu(is_player)
 
-## Opens the modal Conjure Minion menu, populated with only the minions in the clicked graveyard.
+## Offers the same affordable, placeable Minions and Icons as authoritative admission.
 func _open_conjure_select_menu(source_is_player: bool) -> void:
 	_conjure_source_is_player = source_is_player
 	_graveyard_action_is_recycle = false
 	_graveyard_action_is_conjure = true
 	_viewer_action_ids_by_def.clear()
-	var minion_defs: Array[CardDefinition] = []
-	for card: TCGCardInstance in _active_board().get_graveyard(source_is_player):
-		if card.definition.card_class == Constants.CardClass.MINION:
-			minion_defs.append(card.definition)
+	var creature_defs: Array[CardDefinition] = []
+	var board := _active_board()
+	var budget: int = _bc._v_spawn_points if _bc.is_viewer else _bc.match_manager.active_spawn_points
+	for card: TCGCardInstance in board.get_graveyard(source_is_player):
+		if GraveyardResolver.can_place_chosen_conjured_creature(board, true, source_is_player, card, budget):
+			creature_defs.append(card.definition)
 			_remember_viewer_action_id(card)
 	_conjure_bg_catcher.visible = true
-	_conjure_menu.open_for_graveyard(minion_defs, source_is_player)
+	_conjure_menu.open_for_graveyard(creature_defs, source_is_player)
 
 ## Opens the graveyard picker for a SPECIAL. Regrowth lists creatures in the local graveyard and
 ## resolves after one choice. Necromancy and Grave Robbing list eligible cards from either pile
@@ -508,7 +510,7 @@ func _on_conjure_card_chosen(card_def: CardDefinition) -> void:
 		close_conjure_menu()
 		_execute_player_recycle(_conjure_source_is_player, to_recycle)
 		return
-	var chosen: TCGCardInstance = _find_graveyard_minion_instance(_conjure_source_is_player, card_def)
+	var chosen: TCGCardInstance = _find_graveyard_creature_instance(_conjure_source_is_player, card_def)
 	if chosen == null:
 		return  # graveyard changed out from under us — keep selection, no turn spent
 	close_conjure_menu()
@@ -559,22 +561,13 @@ func _finish_grave_robbing() -> void:
 		_bc._cancel_current_selection()
 
 ## Maps a chosen CardDefinition back to a concrete CREATURE instance (Minion or Icon) still in the
-## graveyard — the wider eligibility Regrowth's pick uses (a raise can bring back an Icon; the
-## RAISE_DEAD conjure below stays Minion-only).
+## graveyard. Regrowth and RAISE_DEAD share this identity lookup, not their cost/placement policy.
 func _find_graveyard_creature_instance(source_is_player: bool, card_def: CardDefinition) -> TCGCardInstance:
 	for card: TCGCardInstance in _active_board().get_graveyard(source_is_player):
 		if card.definition.id != card_def.id:
 			continue
 		var cc: Constants.CardClass = card.definition.card_class
 		if (cc == Constants.CardClass.MINION or cc == Constants.CardClass.ICON) \
-				and _viewer_candidate_matches(card, card_def):
-			return card
-	return null
-
-## Maps a chosen CardDefinition back to a concrete minion instance still in the graveyard.
-func _find_graveyard_minion_instance(source_is_player: bool, card_def: CardDefinition) -> TCGCardInstance:
-	for card: TCGCardInstance in _active_board().get_graveyard(source_is_player):
-		if card.definition.id == card_def.id and card.definition.card_class == Constants.CardClass.MINION \
 				and _viewer_candidate_matches(card, card_def):
 			return card
 	return null

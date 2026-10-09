@@ -82,7 +82,7 @@ jobs:
         run: |
           tools/ci/bootstrap_contract_project.sh "$RUNNER_TEMP/contract-project" "$GITHUB_WORKSPACE/build/ci/tcg/bootstrap"
           python3 "$RUNNER_TEMP/contract-project/tools/run_tcg_contract_checks.py" --godot godot --timeout 180 --output "$GITHUB_WORKSPACE/build/ci/tcg/contracts" \
-            --checks menu_standards dropdown filter_chip_layout asset_picker_filters presentation_lifecycle presentation core_shop_transactions deck_edit_session deck_profile_safety restless_bones_admission graveyard_action_admission grave_action_transport specialized_action_admission specialized_action_transport
+            --checks menu_standards dropdown filter_chip_layout asset_picker_filters ui_consistency presentation_lifecycle presentation core_shop_transactions deck_edit_session deck_profile_safety profile_bound_persistence restless_bones_admission graveyard_action_admission grave_action_transport raise_dead_picker specialized_action_admission specialized_action_transport lan
       - name: Retain TCG evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -109,7 +109,7 @@ jobs:
         run: |
           tools/ci/bootstrap_contract_project.sh "$RUNNER_TEMP/contract-project" "$GITHUB_WORKSPACE/build/ci/td/bootstrap"
           python3 "$RUNNER_TEMP/contract-project/tools/run_td_contract_checks.py" --godot godot --timeout 180 --output "$GITHUB_WORKSPACE/build/ci/td/contracts" \
-            --checks ui progress progress_restart specials
+            --checks ui hover_work progress progress_restart specials
       - name: Retain TD evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -140,7 +140,7 @@ jobs:
       - name: Run bounded Elements integration contracts
         run: |
           python3 "$RUNNER_TEMP/contract-project/tools/run_tcg_contract_checks.py" --godot godot --timeout 180 --output "$GITHUB_WORKSPACE/build/ci/elements/contracts" \
-            --checks iconic_elements_ui iconic_elements_editing iconic_elements_collection iconic_elements_collection_layout iconic_elements_flow iconic_elements_rewards presentation_model mod_presentation_api profile_lifecycle ruleset_host
+            --checks iconic_elements_ui iconic_elements_editing iconic_elements_collection iconic_elements_collection_layout iconic_elements_refresh_work iconic_elements_flow iconic_elements_rewards presentation_model mod_presentation_api profile_lifecycle ruleset_host
       - name: Retain Elements evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

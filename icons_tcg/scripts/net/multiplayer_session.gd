@@ -171,7 +171,7 @@ func host_game(p_server_name: String, p_player_name: String, deck_ids: Array, gu
 			_local_board_background),
 	}
 	_peers[1]["build_version"] = Constants.BUILD_VERSION
-	_peers[1].merge(BuildIdentity.local_info())
+	_peers[1].merge(BuildIdentity.local_info(mod_identity))
 	if not mod_identity.is_empty():
 		_peers[1]["mod"] = mod_identity.duplicate(true)
 	_start_advertising()
@@ -277,6 +277,10 @@ func start_match() -> void:
 	if not has_player_slot_filled():
 		push_warning("MultiplayerSession: cannot start — no PLAYER has joined")
 		return
+	var capability_problem: String = _connected_capability_error()
+	if not capability_problem.is_empty():
+		connection_failed.emit(capability_problem)
+		return
 	var config: Dictionary = _build_match_config()
 	# Remember the live match so a spectator connecting (or reconnecting) mid-match is routed
 	# straight into it from _rpc_register, and reflect "in progress" in the beacon so late browsers
@@ -301,8 +305,13 @@ func start_tournament() -> void:
 	if get_contestant_ids().is_empty():
 		push_warning("MultiplayerSession: cannot start tournament — no contestants connected")
 		return
+	var capability_problem: String = _connected_capability_error()
+	if not capability_problem.is_empty():
+		connection_failed.emit(capability_problem)
+		return
 	tournament_mode = true
-	var config: Dictionary = {"protocol": PROTOCOL_VERSION, "seed": randi()}
+	var config: Dictionary = {"protocol": PROTOCOL_VERSION, "seed": randi(),
+		"capabilities": BuildIdentity.STANDARD_REQUIRED_CAPABILITIES.duplicate()}
 	# Remember the live tournament so a peer connecting (or reconnecting) mid-tournament is routed
 	# straight into the tournament screen from _rpc_register (it then pulls the current bracket/match
 	# state, and the live match board, over the bridges).
@@ -318,6 +327,11 @@ func start_tournament() -> void:
 func _rpc_start_tournament(config: Dictionary) -> void:
 	if not mod_identity.is_empty():
 		connection_failed.emit("This mod uses its own duel rules and does not support standard tournaments.")
+		leave()
+		return
+	var capability_problem: String = BuildIdentity.capability_error(mod_identity, config)
+	if not capability_problem.is_empty():
+		connection_failed.emit(capability_problem)
 		leave()
 		return
 	tournament_mode = true
@@ -371,16 +385,14 @@ func _on_peer_disconnected(id: int) -> void:
 ## Client side: TCP/ENet handshake to the host completed — send our REGISTER payload.
 func _on_connected_to_server() -> void:
 	connection_succeeded.emit()
-	# Keep the v2 RPC method set and signatures intact. Older hosts still receive a plain avatar.
-	var identity: String = _local_pic
-	if _host_supports_build_info or not mod_identity.is_empty():
-		var details: Dictionary = BuildIdentity.local_info()
-		details.merge({"pic": _local_pic, "build_version": Constants.BUILD_VERSION,
-			"accepted_host_version": _accepted_host_version,
-			"board_background": _local_board_background})
-		if not mod_identity.is_empty():
-			details["mod"] = mod_identity.duplicate(true)
-		identity = JSON.stringify(details)
+	# Keep the v2 RPC signatures intact; identity metadata carries required capabilities.
+	var details: Dictionary = BuildIdentity.local_info(mod_identity)
+	details.merge({"pic": _local_pic, "build_version": Constants.BUILD_VERSION,
+		"accepted_host_version": _accepted_host_version,
+		"board_background": _local_board_background})
+	if not mod_identity.is_empty():
+		details["mod"] = mod_identity.duplicate(true)
+	var identity: String = JSON.stringify(details)
 	_rpc_register.rpc_id(1, PROTOCOL_VERSION, local_player_name, role, _local_deck_ids, _local_guild, identity)
 
 func _on_connection_failed() -> void:
@@ -413,6 +425,10 @@ func _rpc_register(version: int, player_name: String, requested_role: int, deck_
 	if not BuildIdentity.same_mod({"mod": mod_identity}, identity):
 		_rpc_join_rejected.rpc_id(sender, mod_mismatch_message(identity))
 		return
+	var capability_problem: String = BuildIdentity.capability_error(mod_identity, identity)
+	if not capability_problem.is_empty():
+		_rpc_join_rejected.rpc_id(sender, capability_problem)
+		return
 	var build: String = str(identity.get("build_version", ""))
 	# A stale beacon must not silently authorize a different host build.
 	if not build.is_empty() and str(identity.get("accepted_host_version", "")) != Constants.BUILD_VERSION:
@@ -423,6 +439,8 @@ func _rpc_register(version: int, player_name: String, requested_role: int, deck_
 		deck_ids, guild, str(identity.get("pic", "")), str(identity.get("board_background", "none")))
 	entry["build_version"] = build
 	entry.merge(BuildIdentity.normalize(identity))
+	if identity.get("capabilities") is Array:
+		entry["capabilities"] = (identity["capabilities"] as Array).duplicate()
 	if not mod_identity.is_empty():
 		entry["mod"] = mod_identity.duplicate(true)
 	_pending_peers[sender] = entry
@@ -501,10 +519,16 @@ func _rpc_update_deck(deck_ids: Array, guild: int) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _rpc_lobby(roster: Array) -> void:
 	for entry: Dictionary in roster:
-		if int(entry.get("id", 0)) == 1 and not BuildIdentity.same_mod({"mod": mod_identity}, entry):
-			connection_failed.emit(mod_mismatch_message(entry))
-			leave()
-			return
+		if int(entry.get("id", 0)) == 1:
+			if not BuildIdentity.same_mod({"mod": mod_identity}, entry):
+				connection_failed.emit(mod_mismatch_message(entry))
+				leave()
+				return
+			var capability_problem: String = BuildIdentity.capability_error(mod_identity, entry)
+			if not capability_problem.is_empty():
+				connection_failed.emit(capability_problem)
+				leave()
+				return
 	lobby_roster = _localize_roster(roster)
 	# Keep our own role in sync with the host's view. In a tournament the leader promotes a
 	# contestant SPECTATOR -> PLAYER for their match (and back), and the roster is the channel
@@ -531,6 +555,11 @@ func _rpc_join_rejected(reason: String) -> void:
 func _rpc_start_match(config: Dictionary) -> void:
 	if not BuildIdentity.same_mod({"mod": mod_identity}, config):
 		connection_failed.emit(mod_mismatch_message(config))
+		leave()
+		return
+	var capability_problem: String = BuildIdentity.capability_error(mod_identity, config)
+	if not capability_problem.is_empty():
+		connection_failed.emit(capability_problem)
 		leave()
 		return
 	match_starting.emit(config)
@@ -565,6 +594,8 @@ func _build_roster() -> Array:
 			"build_os": str(p.get("build_os", "")),
 			"build_arch": str(p.get("build_arch", "")),
 		}
+		if p.get("capabilities") is Array:
+			entry["capabilities"] = (p["capabilities"] as Array).duplicate()
 		if not mod_identity.is_empty():
 			entry["mod"] = mod_identity.duplicate(true)
 		roster.append(entry)
@@ -631,6 +662,7 @@ func _build_match_config() -> Dictionary:
 	var rules_data: Dictionary = match_rules if not match_rules.is_empty() else TCGMatchRules.standard().to_dict()
 	var config: Dictionary = {
 		"protocol": PROTOCOL_VERSION,
+		"capabilities": BuildIdentity.STANDARD_REQUIRED_CAPABILITIES.duplicate(),
 		"seed": randi(),
 		"board_theme": "parchment",
 		"host_name": local_player_name,
@@ -646,10 +678,18 @@ func _build_match_config() -> Dictionary:
 		"match_rules": rules_data.duplicate(true),
 	}
 	if not mod_identity.is_empty():
+		config.erase("capabilities")
 		config["mod"] = mod_identity.duplicate(true)
 		config["host_peer_id"] = 1
 		config["client_peer_id"] = int(opponent.get("id", 0))
 	return config
+
+func _connected_capability_error() -> String:
+	for id: int in _peers:
+		var problem: String = BuildIdentity.capability_error(mod_identity, _peers[id])
+		if not problem.is_empty():
+			return problem
+	return ""
 
 ## The alternate engine sends only recipient snapshots; shuffle state and both deck lists
 ## remain on the host. Standard-game match config retains its existing wire contract.

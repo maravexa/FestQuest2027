@@ -198,6 +198,12 @@ var _replay_recorder: MatchReplayRecorder = null
 ## Guards _save_match_history so a match lands in history exactly once (match_ended followed by the
 ## post-game exit, or a forfeit re-confirmed, must not write twice).
 var _history_saved: bool = false
+## Profile that owned the match when it started. Deferred finalization may run after a live profile
+## switch; stale results are rejected rather than written into whichever profile is active later.
+var _history_profile_id: String = ""
+## Finalization disconnects recorder sinks. Cache its first result so a failed storage attempt can
+## retry the exact same record instead of mixing frozen snapshots/logs with later engine events.
+var _history_record: Dictionary = {}
 ## Local Leave settles economy in the menu exit handler, after the engine records HP-zero defeat.
 var _leaving_via_concession: bool = false
 ## Latched true the first time the in-match Sandbox dev tool is engaged this match. A
@@ -588,6 +594,8 @@ func setup_match(
 	# History (Player Profile → Stats). A tutorial lesson is a teaching script, not a match —
 	# skipped here exactly as it sits outside the reward economy.
 	_history_saved = false
+	_history_profile_id = str(ProfileMgr.get_profile_id()) if ProfileMgr.has_profile() else ""
+	_history_record.clear()
 	_leaving_via_concession = false
 	_sandbox_engaged = false
 	if tutorial_level.is_empty():
@@ -2865,20 +2873,17 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 			if AttackerCapabilities.is_cannibalize_target(attacker, ally):
 				_game_board.highlight_valid_targets([ally], "valid_target")
 
-	# Conjure Minion: a RAISE_DEAD attacker may "attack" EITHER graveyard to raise a minion.
-	# Highlight each graveyard (undead-purple) that holds a conjurable minion — but only while
-	# there's an open minion slot to receive it, so a full board doesn't invite a wasted attack.
+	# Each graveyard is independently eligible; Minions need a front slot and Icons a back slot.
 	if attacker.has_intrinsic_keyword(&"RAISE_DEAD") and match_manager.board_state != null:
 		var bs: TCGBoardState = match_manager.board_state
-		if GraveyardResolver.can_place_conjured_creature(bs, true, true, match_manager.active_spawn_points):
-			var can_own: bool = GraveyardResolver.graveyard_has_conjurable_creature(bs, true, match_manager.active_spawn_points)
-			var can_opp: bool = GraveyardResolver.graveyard_has_conjurable_creature(bs, false, match_manager.active_spawn_points)
-			if can_own:
-				_game_board.highlight_graveyard(true, "conjure")
-			if can_opp:
-				_game_board.highlight_graveyard(false, "conjure")
-			if can_own or can_opp:
-				_combat_log.add_event("%s can attack a graveyard to Conjure a minion" % _cname(attacker), "combat", "hint")
+		var can_own: bool = GraveyardResolver.can_place_conjured_creature(bs, true, true, match_manager.active_spawn_points)
+		var can_opp: bool = GraveyardResolver.can_place_conjured_creature(bs, true, false, match_manager.active_spawn_points)
+		if can_own:
+			_game_board.highlight_graveyard(true, "conjure")
+		if can_opp:
+			_game_board.highlight_graveyard(false, "conjure")
+		if can_own or can_opp:
+			_combat_log.add_event("%s can attack a graveyard to raise a creature" % _cname(attacker), "combat", "hint")
 
 	# Recycle / Re-use: a RECYCLE (gear) or REUSE (gear + special) attacker may "attack" EITHER
 	# graveyard to return a card to hand. Highlight each graveyard holding a recyclable card — but
@@ -3848,14 +3853,24 @@ func _on_back_to_menu() -> void:
 func _save_match_history(result: String) -> void:
 	if _history_saved or _replay_recorder == null:
 		return
-	_history_saved = true
 	if _sandbox_engaged:
+		_history_saved = true
 		return
-	var record: Dictionary = _replay_recorder.finalize(result, _build_history_header(result))
+	# A match without a captured owner must never fall through record_match's legacy empty-owner API
+	# and attach itself to a profile that appeared after setup.
+	if _history_profile_id.is_empty():
+		push_warning("CardBattleController: match history has no captured profile owner")
+		return
+	if _history_record.is_empty():
+		_history_record = _replay_recorder.finalize(result, _build_history_header(result)).duplicate(true)
 	# /root lookup, matching how every profile-cluster manager is reached (see ProfileStatsPanel).
 	var history: Node = get_node_or_null("/root/MatchHistoryMgr")
 	if history != null:
-		history.record_match(record)
+		var saved: Error = history.record_match(_history_record, _history_profile_id)
+		if saved == OK:
+			_history_saved = true
+		else:
+			push_warning("CardBattleController: match history was not saved (%s)" % error_string(saved))
 
 ## The header describing this match for the history list + replay playback. The full per-match
 ## stats snapshot rides along so the summary pane never has to load the replay blob.

@@ -351,8 +351,9 @@ func _attempt_join(as_spectator: bool) -> void:
 	if idx < 0 or idx >= _servers.size():
 		return
 	var server: Dictionary = (_servers[idx] as Dictionary).duplicate()
-	if not MultiplayerSession.BuildIdentity.same_mod({"mod": session.mod_identity}, server):
-		_status.text = session.mod_mismatch_message(server)
+	var compatibility_problem: String = _server_compatibility_error(server)
+	if not compatibility_problem.is_empty():
+		_status.text = compatibility_problem
 		return
 	var build: String = str(server.get("build_version", ""))
 	if build != Constants.BUILD_VERSION:
@@ -367,6 +368,11 @@ func _attempt_join(as_spectator: bool) -> void:
 		dialog.popup()
 		return
 	_connect_to_server(server, as_spectator)
+
+func _server_compatibility_error(server: Dictionary) -> String:
+	if not MultiplayerSession.BuildIdentity.same_mod({"mod": session.mod_identity}, server):
+		return session.mod_mismatch_message(server)
+	return MultiplayerSession.BuildIdentity.capability_error(session.mod_identity, server)
 
 func _connect_to_server(server: Dictionary, as_spectator: bool) -> void:
 	var deck: DeckDefinition = _active_deck()
@@ -536,7 +542,12 @@ func _player_pic() -> String:
 	if session != null and str(session.mod_identity.get("id", "")) == "iconic_elements":
 		var deck := session.mod_loadout.get("display_deck") as DeckDefinition
 		if deck != null:
-			return str(deck.get_profile_card_id(CardDatabase))
+			# Original identities intentionally are not registered in CardDatabase. Keep
+			# the selected wire identity only when it belongs to this submitted deck.
+			if deck.profile_card_id != &"" and deck.profile_card_id in deck.card_ids:
+				return str(deck.profile_card_id)
+			return str(deck.card_ids[0]) if not deck.card_ids.is_empty() else ""
+		return ""
 	var profile: Node = get_node_or_null("/root/ProfileMgr")
 	if profile != null and profile.has_method("get_profile_picture"):
 		return String(profile.get_profile_picture())

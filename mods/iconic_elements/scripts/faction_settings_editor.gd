@@ -32,11 +32,13 @@ var _quick_buttons: Dictionary = {}
 var _element_buttons: Array[Button] = []
 var _status: Label
 var _file_dialog: FileDialog
+var _profile_scope := ""
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	MenuStyle.apply_black_background(self)
+	_profile_scope = ProfileMgr.get_profile_dir() if ProfileMgr.has_profile() else ""
 	_document = ThemeData.load_profile(true)
 	_initial = _document.duplicate(true)
 	_shell = Shell.new()
@@ -328,6 +330,9 @@ func _choose_sigil() -> void:
 
 
 func _import_sigil(source_path: String) -> void:
+	if _profile_scope.is_empty() or _profile_scope != ProfileMgr.get_profile_dir():
+		EditorWidgets.set_status(_status, "Your profile changed. Reopen the Faction Editor before importing.", false)
+		return
 	var image := Image.new()
 	if image.load(source_path) != OK or image.is_empty():
 		EditorWidgets.set_status(_status, "Could not load that SVG or PNG.", false)
@@ -355,7 +360,10 @@ func _reset_element() -> void:
 
 
 func _save() -> void:
-	var result := ThemeData.save_profile(_document)
+	if _profile_scope.is_empty() or _profile_scope != ProfileMgr.get_profile_dir():
+		EditorWidgets.set_status(_status, "Your profile changed. Reopen the Faction Editor before saving.", false)
+		return
+	var result := ThemeData.save_profile(_document, _profile_scope)
 	if result != OK:
 		EditorWidgets.set_status(_status, "Could not save theme: %s" % error_string(result), false)
 		return

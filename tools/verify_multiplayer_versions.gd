@@ -1,6 +1,31 @@
 ## Real ENet loopback peers with separate SceneMultiplayer branches; no mocked RPC dispatch.
 extends Node
 
+class IdentityClient extends MultiplayerSession:
+	var advertised_build: String = Constants.BUILD_VERSION
+	var advertised_capabilities: Variant = BuildIdentity.STANDARD_REQUIRED_CAPABILITIES.duplicate()
+	var omit_capabilities: bool = false
+	func _on_connected_to_server() -> void:
+		connection_succeeded.emit()
+		var details: Dictionary = BuildIdentity.local_info()
+		details["pic"] = _local_pic
+		details["build_version"] = advertised_build
+		details["accepted_host_version"] = Constants.BUILD_VERSION
+		details["board_background"] = _local_board_background
+		if omit_capabilities:
+			details.erase("capabilities")
+		else:
+			details["capabilities"] = advertised_capabilities
+		_rpc_register.rpc_id(1, PROTOCOL_VERSION, local_player_name, role,
+			_local_deck_ids, _local_guild, JSON.stringify(details))
+
+class DowngradeHost extends MultiplayerSession:
+	func _build_roster() -> Array:
+		var roster: Array = super._build_roster()
+		for entry: Dictionary in roster:
+			entry.erase("capabilities")
+		return roster
+
 var failures: int = 0
 var prompts: Array[int] = []
 
@@ -37,6 +62,14 @@ func _run() -> void:
 	var local_platform: Dictionary = MultiplayerSession.BuildIdentity.local_info()
 	check(not str(local_platform["build_os"]).is_empty() and not str(local_platform["build_arch"]).is_empty(), "running binary has OS and architecture")
 	check(discovery._server_list()[0]["build_os"] == local_platform["build_os"] and discovery._server_list()[0]["build_arch"] == local_platform["build_arch"], "beacon advertises host platform")
+	check(MultiplayerSession.BuildIdentity.capability_error({}, discovery._server_list()[0]).is_empty(), "beacon advertises all required standard capabilities")
+	var unknown_caps: Dictionary = {"capabilities": MultiplayerSession.BuildIdentity.STANDARD_REQUIRED_CAPABILITIES.duplicate() + ["future.additive.v9"]}
+	check(MultiplayerSession.BuildIdentity.capability_error({}, unknown_caps).is_empty(), "unknown well-formed capabilities are additive")
+	check(not MultiplayerSession.BuildIdentity.capability_error({}, {}).is_empty()
+		and not MultiplayerSession.BuildIdentity.capability_error({}, {"capabilities": "bad"}).is_empty(),
+		"missing and malformed standard capabilities fail closed")
+	check(MultiplayerSession.BuildIdentity.capability_error({"id": "iconic_elements"}, {}).is_empty(),
+		"alternate native rulesets do not require standard TCG capabilities")
 	var android_beacon: Dictionary = JSON.parse_string(beacon)
 	android_beacon.merge({"build_os": "Android", "build_arch": "aarch64"}, true)
 	check(discovery._ingest_beacon(JSON.stringify(android_beacon).to_utf8_buffer(), "127.0.0.1"), "platform-only beacon changes refresh browser")
@@ -51,7 +84,17 @@ func _run() -> void:
 		check(MultiplayerSession.BuildIdentity.label(example) == example["label"], "platform label: %s" % example["label"])
 	check(MultiplayerSession.BuildIdentity.label({"build_os": ["Linux"], "build_arch": {"fake": true}}) == "Unknown OS · Unknown architecture", "malformed platform metadata is harmless")
 	var browser := MultiplayerBrowserController.new()
+	var browser_session := MultiplayerSession.new()
+	browser.session = browser_session
+	check(not browser._server_compatibility_error({}).is_empty(),
+		"browser preflight rejects a standard beacon without capabilities")
+	check(browser._server_compatibility_error(unknown_caps).is_empty(),
+		"browser preflight accepts required plus unknown additive capabilities")
+	browser_session.mod_identity = {"id": "iconic_elements", "name": "Iconic Elements", "version": "test"}
+	check(browser._server_compatibility_error({"mod": browser_session.mod_identity}).is_empty(),
+		"browser preflight leaves alternate ruleset capability policy to mod identity")
 	check(browser._format_row({"name": "Host", "build_os": "Windows", "build_arch": "x86_64", "build_version": Constants.BUILD_VERSION}).contains("Windows · amd64"), "server browser displays host platform")
+	browser_session.free()
 	browser.free()
 	var lobby := MultiplayerLobbyController.new()
 	var row: Control = lobby._make_roster_row({"name": "Guest", "build_os": "macOS", "build_arch": "arm64", "build_version": Constants.BUILD_VERSION})
@@ -63,6 +106,28 @@ func _run() -> void:
 	row.free()
 	lobby.free()
 	check(MultiplayerSession.decode_identity("avatar_card")["pic"] == "avatar_card", "legacy avatars preserved")
+	var launch_guard := MultiplayerSession.new()
+	launch_guard.role = MultiplayerSession.Role.HOST
+	launch_guard._peers = {
+		1: {"id": 1, "role": MultiplayerSession.Role.HOST,
+			"capabilities": MultiplayerSession.BuildIdentity.STANDARD_REQUIRED_CAPABILITIES.duplicate()},
+		2: {"id": 2, "role": MultiplayerSession.Role.PLAYER},
+	}
+	var guarded_starts: Array[Dictionary] = []
+	var guarded_failures: Array[String] = []
+	launch_guard.match_starting.connect(func(config: Dictionary) -> void: guarded_starts.append(config))
+	launch_guard.connection_failed.connect(func(reason: String) -> void: guarded_failures.append(reason))
+	launch_guard.start_match()
+	check(guarded_starts.is_empty() and not guarded_failures.is_empty(),
+		"host launch rechecks every standard peer capability")
+	launch_guard.free()
+	var mod_session := MultiplayerSession.new()
+	mod_session.mod_identity = {"id": "iconic_elements", "name": "Iconic Elements", "version": "test"}
+	mod_session._peers = {1: {"id": 1, "role": MultiplayerSession.Role.HOST},
+		2: {"id": 2, "role": MultiplayerSession.Role.PLAYER}}
+	check(not mod_session._build_match_config().has("capabilities"),
+		"alternate native ruleset launch omits standard capabilities")
+	mod_session.free()
 	discovery.free()
 	var host: MultiplayerSession = make_session("Host")
 	if host.host_game("Version verification", "Host", [], 0) != OK:
@@ -79,44 +144,37 @@ func _run() -> void:
 	check(same.lobby_roster[0].get("build_version") == Constants.BUILD_VERSION, "roster labels server build")
 	check(same.lobby_roster[0].get("build_os") == local_platform["build_os"] and same.lobby_roster[0].get("build_arch") == local_platform["build_arch"], "real ENet roster carries host platform")
 	check(host.lobby_roster[1].get("build_os") == local_platform["build_os"] and host.lobby_roster[1].get("build_arch") == local_platform["build_arch"], "real ENet registration carries guest platform")
-	for version: String in ["0.6.0-Alpha", ""]:
-		var client: MultiplayerSession = make_session("Different" if not version.is_empty() else "Legacy")
-		var identity: String = "old_avatar" if version.is_empty() else JSON.stringify({
-			"pic": "old_avatar", "build_version": version, "accepted_host_version": Constants.BUILD_VERSION,
-			"build_os": "Android", "build_arch": "arm64"})
-		client.join_game("127.0.0.1", false, "Guest", [], 0, identity)
-		check(await wait_for(func() -> bool: return not prompts.is_empty()), "different/unknown build prompts host")
-		if prompts.is_empty():
-			continue
-		var id: int = prompts.pop_front()
-		check(host.role_of(id) == MultiplayerSession.Role.NONE, "unapproved peer has no gameplay role")
-		check(not host.get_contestant_ids().has(id), "unapproved peer cannot enter tournament")
-		host.resolve_version_check(id, true)
-		check(await wait_for(func() -> bool: return not client.lobby_roster.is_empty()), "override admits peer")
-		check(host.role_of(id) == MultiplayerSession.Role.SPECTATOR, "occupied seat remains occupied")
-		check(host.peer_pic(id) == "old_avatar", "legacy and versioned avatar preserved")
-		var guest_platform: String = ""
-		for entry: Dictionary in client.lobby_roster:
-			if int(entry["id"]) == id:
-				guest_platform = MultiplayerSession.BuildIdentity.label(entry)
-		check(guest_platform == ("Unknown OS · Unknown architecture" if version.is_empty() else "Android · arm64"), "guest receives each participant's reported platform")
-		client.leave()
-		await wait_for(func() -> bool: return host.role_of(id) == MultiplayerSession.Role.NONE)
-	var declined: MultiplayerSession = make_session("Declined")
-	var rejection: Array[String] = []
-	declined.connection_failed.connect(func(reason: String) -> void: rejection.append(reason))
-	declined.join_game("127.0.0.1", true, "Declined", [], 0)
-	check(await wait_for(func() -> bool: return not prompts.is_empty()), "legacy spectator also prompts")
+	var different: IdentityClient = make_session("Different", IdentityClient) as IdentityClient
+	different.advertised_build = "0.6.0-Alpha"
+	different.join_game("127.0.0.1", true, "Different", [], 0)
+	check(await wait_for(func() -> bool: return not prompts.is_empty()), "capable different build still prompts host")
 	if not prompts.is_empty():
-		host.resolve_version_check(prompts.pop_front(), false)
-		check(await wait_for(func() -> bool: return not rejection.is_empty()), "decline reliably reaches client")
-		check(declined.role == MultiplayerSession.Role.NONE, "declined client leaves")
+		var different_id: int = prompts.pop_front()
+		host.resolve_version_check(different_id, true)
+		check(await wait_for(func() -> bool: return not different.lobby_roster.is_empty()), "build override admits capability-compatible peer")
+	different.leave()
+	var rejection: Array[String] = []
+	for mode: String in ["missing", "malformed", "downgrade"]:
+		var incompatible: IdentityClient = make_session("Capability_" + mode, IdentityClient) as IdentityClient
+		incompatible.connection_failed.connect(func(reason: String) -> void: rejection.append(reason))
+		if mode == "missing":
+			incompatible.omit_capabilities = true
+		elif mode == "malformed":
+			incompatible.advertised_capabilities = "bad"
+		else:
+			incompatible.advertised_capabilities = MultiplayerSession.BuildIdentity.STANDARD_REQUIRED_CAPABILITIES.slice(1)
+		var rejection_before: int = rejection.size()
+		incompatible.join_game("127.0.0.1", true, mode, [], 0)
+		check(await wait_for(func() -> bool: return rejection.size() > rejection_before),
+			"%s capability identity is rejected over real ENet" % mode)
+		check(prompts.is_empty(), "%s capability failure has no user override" % mode)
 	var stale: MultiplayerSession = make_session("Stale")
 	stale.connection_failed.connect(func(reason: String) -> void: rejection.append(reason))
 	var before: int = rejection.size()
 	stale.join_game("127.0.0.1", true, "Stale", [], 0, "", "old-host-build", true)
 	check(await wait_for(func() -> bool: return rejection.size() > before), "stale advertisement cannot authorize another build")
-	var late: MultiplayerSession = make_session("Late")
+	var late: IdentityClient = make_session("Late", IdentityClient) as IdentityClient
+	late.advertised_build = "0.6.0-Late"
 	var starts: Array[Dictionary] = []
 	late.match_starting.connect(func(config: Dictionary) -> void: starts.append(config))
 	late.join_game("127.0.0.1", false, "Late guest", [], 0)
@@ -132,6 +190,18 @@ func _run() -> void:
 		var session: MultiplayerSession = branch.get_node_or_null("MpSession")
 		if session != null:
 			session.leave()
+	var old_host: DowngradeHost = make_session("DowngradeHost", DowngradeHost) as DowngradeHost
+	check(old_host.host_game("Old host", "Host", [], 0) == OK, "downgrade host starts for reverse check")
+	old_host.discovery.stop()
+	var current_client: MultiplayerSession = make_session("CurrentAgainstOld")
+	var reverse_rejection: Array[String] = []
+	current_client.connection_failed.connect(func(reason: String) -> void: reverse_rejection.append(reason))
+	current_client.join_game("127.0.0.1", false, "Current", [], 0, "avatar",
+		Constants.BUILD_VERSION, true)
+	check(await wait_for(func() -> bool: return not reverse_rejection.is_empty()),
+		"current client rejects downgrade host roster over real ENet")
+	current_client.leave()
+	old_host.leave()
 	# Optional previous-release script (class_name removed), for real RPC checksum compatibility.
 	for arg: String in OS.get_cmdline_user_args():
 		if not arg.begins_with("--legacy-session="):
@@ -141,17 +211,17 @@ func _run() -> void:
 		host.host_game("Version verification", "Host", [], 0)
 		host.discovery.stop()
 		legacy.join_game("127.0.0.1", false, "Old client", [], 0, "legacy_avatar")
-		check(await wait_for(func() -> bool: return not prompts.is_empty()), "actual previous-release RPCs reach current host")
-		if not prompts.is_empty():
-			host.resolve_version_check(prompts.pop_front(), true)
-			check(await wait_for(func() -> bool: return legacy.lobby_roster.size() == 2), "actual old client joins after host override")
+		var legacy_id: int = legacy.multiplayer.get_unique_id()
+		await get_tree().create_timer(0.2).timeout
+		check(prompts.is_empty() and host.role_of(legacy_id) == MultiplayerSession.Role.NONE,
+			"actual old client missing capabilities cannot reach build override")
 		legacy.leave()
 		host.leave()
 		legacy.host_game("Old host", "Host", [], 0)
 		legacy.discovery.stop()
 		same.join_game("127.0.0.1", false, "New client", [], 0, "new_avatar")
-		check(await wait_for(func() -> bool: return same.lobby_roster.size() == 2), "new client can join actual old host")
-		check(legacy.peer_pic(same.multiplayer.get_unique_id()) == "new_avatar", "old host receives plain avatar")
+		check(await wait_for(func() -> bool: return same.role == MultiplayerSession.Role.NONE),
+			"new client rejects actual old host roster missing capabilities")
 		same.leave()
 		legacy.leave()
 	print("MULTIPLAYER VERSIONS: %s (%d failures)" % ["PASS" if failures == 0 else "FAIL", failures])

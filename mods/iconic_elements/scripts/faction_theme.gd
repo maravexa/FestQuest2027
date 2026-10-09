@@ -72,12 +72,15 @@ static func load_profile(force := false) -> Dictionary:
 	return _data.duplicate(true)
 
 
-static func save_profile(value: Dictionary) -> Error:
-	if not _valid_document(value) or path().is_empty():
+static func save_profile(value: Dictionary, expected_scope: String = "") -> Error:
+	var current_scope: String = ProfileMgr.get_profile_dir() if ProfileMgr.has_profile() else ""
+	if not expected_scope.is_empty() and expected_scope != current_scope:
+		return ERR_UNAUTHORIZED
+	if not _valid_document(value) or current_scope.is_empty():
 		return ERR_INVALID_DATA
-	var status: Error = ProfileStore.write(path(), value)
+	var status: Error = ProfileStore.write(current_scope.path_join("iconic_elements_factions.json"), value)
 	if status == OK:
-		_scope = ProfileMgr.get_profile_dir()
+		_scope = current_scope
 		_data = value.duplicate(true)
 		_textures.clear()
 	return status

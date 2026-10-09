@@ -45,6 +45,11 @@ func run() -> void:
 	if controller.browser == null:
 		_finish()
 		return
+	var display_deck := controller.session.mod_loadout.display_deck as DeckDefinition
+	display_deck.profile_card_id = &"etg_v_9999"
+	check(controller.browser._player_pic() == str(display_deck.card_ids[0]),
+		"an out-of-deck Original portrait is rejected in favor of the submitted deck")
+	display_deck.profile_card_id = &"etg_v_1600"
 	check(controller.browser.get_children().any(func(child: Node) -> bool: return child is ProfileBar), "LAN browser reuses profile bar")
 	var mod_row: String = controller.browser._format_row({"name": "Mod Host", "mod": Bridge.RULESET})
 	check(mod_row.contains("MOD: Iconic Elements"), "server list displays optional mod name")
@@ -64,7 +69,8 @@ func run() -> void:
 				controller.battle._process(0.0)
 				if controller.bridge.engine.turn == 0:
 					check(controller.battle._support._player_timer_frame.visible, "host uses the shared active-side timer corner")
-					controller.battle.action_requested.emit({"type": "end_turn"})
+					if await wait_for(_actions_ready):
+						controller.battle.action_requested.emit({"type": "end_turn"})
 				else:
 					check(controller.bridge.engine.players[1].hand.size() == 7, "random guest opening preserves first-player hand")
 				await wait_for(func() -> bool: return controller.bridge.engine.winner == 0)
@@ -74,22 +80,26 @@ func run() -> void:
 			"build_version": Constants.BUILD_VERSION, "mod": Bridge.RULESET}, false)
 		if await wait_for(func() -> bool: return is_instance_valid(controller.battle)):
 			check(controller.battle.get_script().resource_path == "res://mods/iconic_elements/scripts/battle_view.gd", "guest launches IconicElements battle view")
-			await wait_for(func() -> bool: return controller.bridge.engine.turn == 1)
+			await wait_for(func() -> bool: return controller.bridge.engine.turn == 1 and _actions_ready())
 			check(controller.bridge.engine.players.all(func(player: Dictionary) -> bool: return player.portrait_card_id == catalog.source_art_id("etg_v_1600")), "guest receives both selected deck portraits")
 			controller.battle._process(0.0)
 			check(controller.battle._support._player_timer_frame.visible, "guest uses the shared active-side timer corner")
 			check(controller.bridge.engine.players[0].hand.all(func(id: String) -> bool: return id.is_empty()), "guest battle receives hidden opponent hand")
 			controller.battle._combat_log.toggle_expanded()
 			var authoritative_log: Array = controller.bridge.engine.log.duplicate()
-			var rejected: Array = [false, false]
+			var rejected: Array = [false, false, 0]
 			controller.bridge.action_rejected.connect(func(_reason: String) -> void:
 				rejected[0] = true
-				rejected[1] = controller.bridge.engine.log == authoritative_log)
+				rejected[1] = controller.bridge.engine.log == authoritative_log
+				rejected[2] = Time.get_ticks_msec())
 			controller.bridge.submit_action({"type": "play", "index": 999})
 			await wait_for(func() -> bool: return bool(rejected[0]))
 			check(bool(rejected[1]), "rejected action hint does not alter authoritative log cursor")
-			await get_tree().create_timer(0.06).timeout
-			controller.battle.action_requested.emit({"type": "concede"})
+			# Invalid requests share the bridge's 25 ms ingress limiter. Wait for both
+			# presentation readiness and that bounded cooldown before the real action.
+			if await wait_for(func() -> bool:
+				return _actions_ready() and Time.get_ticks_msec() >= int(rejected[2]) + 30):
+				controller.battle.action_requested.emit({"type": "concede"})
 			await wait_for(func() -> bool: return controller.bridge.engine.winner == 0)
 	if await wait_for(func() -> bool: return is_instance_valid(controller.post_game)):
 		check(controller.post_game.visible and controller.post_game is PostGameController, "terminal match opens shared postgame review")
@@ -118,3 +128,10 @@ func run() -> void:
 func _finish() -> void:
 	print("ICONIC_ELEMENTS_NETWORK ui_flow %s: %s" % [role_name, "PASS" if failures == 0 else "FAIL"])
 	AudioMgr.request_quit(0 if failures == 0 else 1)
+
+
+func _actions_ready() -> bool:
+	return is_instance_valid(controller) and is_instance_valid(controller.bridge) \
+		and is_instance_valid(controller.battle) \
+		and not controller.bridge.presentation_pending() \
+		and not controller.battle.is_presenting_actions()

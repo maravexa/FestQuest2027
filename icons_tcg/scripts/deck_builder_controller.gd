@@ -670,6 +670,7 @@ func _save_active_tab() -> bool:
 
 func _build_ui() -> void:
 	_shell = DeckShopShell.new()
+	_shell.set_responsive_catalogue_enabled(_uses_responsive_catalogue())
 	add_child(_shell)
 	var root_vbox: VBoxContainer = _shell.root_column
 
@@ -1716,7 +1717,12 @@ func _set_active_tab(tab: Tab) -> void:
 		if roster_mode and roster_deck_library != null and roster_deck_library.has_method("is_season_unlocked"):
 			_inventory_browser.set_season_visibility(roster_deck_library.is_season_unlocked)
 		_inventory_browser.set_owned_only(is_builder)
-		_inventory_browser.set_target_columns(4)
+		# The catalogue may shed columns at the supported narrow floor while retaining authored card
+		# proportions. Deck/editor panes below remain exact 4/8-column editing surfaces.
+		if _uses_responsive_catalogue():
+			_inventory_browser.set_responsive_target_columns(4, 150.0)
+		else:
+			_inventory_browser.set_target_columns(4)
 		# Shop: list everything in a season the player has reached, and let the browser grey the
 		# cards they cannot buy yet (LOCKED) rather than hiding them outright — that is what makes an
 		# Exotic Icon's unlock discoverable. The browser's UNLOCKED toggle, on by default, still
@@ -3088,6 +3094,12 @@ func _on_deck_panel_expanded(expanded: bool) -> void:
 		_deck_grid_browser.set_target_columns(columns, width_scale)
 	if _editor_grid_browser != null:
 		_editor_grid_browser.set_target_columns(columns, width_scale)
+
+
+## Core TCG and TD are the mounted responsive backport consumers. Other roster hosts retain the
+## established shell allocation until their own floor/narrow geometry is explicitly exercised.
+func _uses_responsive_catalogue() -> bool:
+	return game_context in [DevCheats.Game.ICONS_MINIONS, DevCheats.Game.ICONS_TD]
 
 func _has_roster_shop_policy() -> bool:
 	return roster_mode and roster_deck_library != null and roster_deck_library.has_method("is_shop_card_unlocked")

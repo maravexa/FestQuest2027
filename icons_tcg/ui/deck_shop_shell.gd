@@ -138,9 +138,11 @@ func set_mode(shop: bool) -> void:
 ## on the established three-column shell.
 func set_responsive_catalogue_enabled(enabled: bool) -> void:
 	_responsive_catalogue_enabled = enabled
-	if not _narrow_catalogue_layout:
+	# Hosts commonly opt in before add_child(); the built columns do not exist until _ready().
+	if inventory_column != null and not _narrow_catalogue_layout:
 		inventory_column.size_flags_stretch_ratio = _wide_inventory_ratio()
-	_queue_responsive_layout()
+	if is_inside_tree():
+		_queue_responsive_layout()
 
 func _wide_inventory_ratio() -> float:
 	# The established shared shell stays 5:2:3 in shop mode. A host that explicitly opts into the

@@ -134,6 +134,7 @@ func battle_fixture(mm: TCGMatchManager, record: bool = false) -> TestBattle:
 	if record:
 		battle._replay_recorder = MatchReplayRecorder.new()
 		battle._replay_recorder.setup(battle)
+		battle._history_profile_id = str(ProfileMgr.get_profile_id()) if ProfileMgr.has_profile() else ""
 	return battle
 
 func settle(host: TestHost, mm: TCGMatchManager) -> int:

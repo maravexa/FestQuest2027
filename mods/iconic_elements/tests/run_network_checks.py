@@ -32,11 +32,11 @@ def main() -> int:
                     deadline = time.monotonic() + 15
                     client_log = output / scenario / "client" / "output.log"
                     while time.monotonic() < deadline:
-                        if "bridge creates mod engine" in client_log.read_text():
+                        if "ICONIC_ELEMENTS_SPECTATOR_HISTORY_READY" in client_log.read_text():
                             break
                         time.sleep(0.03)
                     else:
-                        raise RuntimeError("guest did not launch before spectator join")
+                        raise RuntimeError("seated peers did not prepare spectator history")
                 directory = output / scenario / role
                 directory.mkdir(parents=True)
                 env = os.environ.copy()

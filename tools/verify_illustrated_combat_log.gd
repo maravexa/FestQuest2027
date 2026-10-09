@@ -121,12 +121,24 @@ func run() -> void:
 	deck.fill("etg_v_1600")
 	for position in 10:
 		deck[position] = "etg_v_1603"
-	check(engine.start(catalog.cards, [deck,deck], [6,7], 90), "Original native log fixture starts")
+	var started := engine.start(catalog.cards, [deck,deck], [6,7], 90, 0)
+	check(started, "Original native log fixture starts with its deterministic player opener")
+	if not started:
+		finish()
+		return
 	engine.players[0].name = str(catalog.cards.etg_v_1600.name)
-	check(engine.play(0, engine.players[0].hand.find("etg_v_1600")), "native pillar play produces a public card reference")
+	var pillar_index: int = engine.players[0].hand.find("etg_v_1600")
+	var pillar_played := pillar_index >= 0 and engine.play(0, pillar_index)
+	check(pillar_played, "native pillar play produces a public card reference")
+	if not pillar_played:
+		finish()
+		return
 	var index: int = engine.log.size() - 1
 	var references: Array = engine.log_card_references(index)
 	check(references.size() == 1 and references[0].start == (engine.players[0].name + " plays ").length(), "only the actual card span is marked when player and card names collide")
+	if references.is_empty():
+		finish()
+		return
 	var snapshot: Dictionary = engine.view_for_side(1)
 	var bridge := Bridge.new()
 	bridge._build_allowed_ids()
@@ -157,5 +169,9 @@ func run() -> void:
 	await capture("elements-illustrated-log")
 	battle.queue_free()
 	await frames()
+	finish()
+
+
+func finish() -> void:
 	print("ILLUSTRATED COMBAT LOG: %s (%d checks; %d failures)" % ["PASS" if failures == 0 else "FAIL", checks, failures])
 	AudioMgr.request_quit(0 if failures == 0 else 1)

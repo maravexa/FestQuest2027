@@ -16,6 +16,8 @@
 class_name ProfileAchievementsPanel
 extends Control
 
+const FilterChips = preload("res://shared/ui/filter_chip_layout.gd")
+
 ## Gold used for the active filter tab's text (mirrors the profile sub-tab bar's selected colour).
 const HIGHLIGHT_GOLD: Color = Color("#FFD24A")
 
@@ -159,21 +161,19 @@ func _build_filter_tabs() -> Control:
 	var filters: Array[StringName] = [FILTER_ALL]
 	filters.append_array(_achievements().get_game_order())
 	for f: StringName in filters:
-		var btn: Button = Button.new()
-		btn.text = "All" if f == FILTER_ALL else _achievements().get_game_label(f)
-		# Shared menu-button shape (grey fill + grey border), 44px tall with NO minimum width: each
-		# tab sizes to its own label, which is what the enclosing horizontal ScrollContainer is for.
-		# clip_text must stay OFF here — Button.get_minimum_size() drops the text's width when it is
-		# on, so with a 0 min-width and SHRINK_CENTER these collapse to bare stylebox margins and
-		# render as blank grey boxes. (The Profile sub-tabs get away with clip_text only because
-		# their 150px min-width happens to exceed their labels.)
-		MenuStyle.style_menu_button(btn, 18, 0, 44)
+		var label: String = "All" if f == FILTER_ALL else _achievements().get_game_label(f)
+		var key: StringName = f
+		var btn: Button = FilterChips.create_button(bar, label,
+			func() -> void: _set_filter(key))
+		# Achievement game names are short labels in a horizontally scrolling strip. Keep their
+		# complete text measurable rather than clipping the shared chip to the viewport allocation.
+		btn.clip_text = false
+		btn.add_theme_font_size_override("font_size", UITouch.font_px(18))
+		btn.custom_minimum_size.y = UITouch.button_height(44)
 		btn.add_theme_constant_override("outline_size", 3)
 		btn.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-		var key: StringName = f
-		btn.pressed.connect(func() -> void: _set_filter(key))
+		FilterChips.tint(btn, Color(0.78, 0.78, 0.82))
 		_tab_buttons[f] = btn
-		bar.add_child(btn)
 	return scroll
 
 ## Switches the active mini-game filter, rebuilds the list, and rescopes the readout to match. No-op
@@ -255,6 +255,7 @@ func _update_tab_colours() -> void:
 		var active: bool = (f == _filter)
 		var btn: Button = _tab_buttons[f]
 		var colour: Color = HIGHLIGHT_GOLD if active else Color(0.78, 0.78, 0.82)
+		FilterChips.set_active(btn, active)
 		btn.add_theme_color_override("font_color", colour)
 		btn.add_theme_color_override("font_hover_color", HIGHLIGHT_GOLD if active else Color(0.92, 0.92, 0.96))
 		btn.add_theme_color_override("font_pressed_color", colour)

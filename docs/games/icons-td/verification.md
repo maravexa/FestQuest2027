@@ -37,6 +37,12 @@ Fixtures use production owners and small controlled scenarios. The Special sweep
 
 ## Performance and release limits
 
+`--checks hover_work` measures 500 pinned preview refreshes with 400 live creeps, and checks that
+the winning pin avoids redundant whole-field hit tests while live HP, unpinning, removal and hit
+tie-breaking remain correct. Timing is diagnostic CPU work on the running machine, not an FPS or
+GPU/device acceptance target. Unpinned hover still queries each frame so moving creeps are never
+hidden behind a stale cursor cache.
+
 [bench_icons_td_engine.gd](../../../tools/bench_icons_td_engine.gd) measures the real engine's update path with a fixed four-Icon layout and generated wave-40 payload on the Endless map, bounded to that one benchmark wave. It supplies benchmark-only base HP and Essence, excludes UI/persistence/audio, and is not evidence that a normal player can clear the campaign.
 
 Campaign viability needs separate full-run evidence with actual starting resources, four/four loadouts, placement/casting choices and no fixture advantages. Treat a failed tactical probe as evidence about that strategy, not proof that the map is impossible. Headless UI contracts do not replace rendered inspection at representative sizes, and desktop screenshots do not certify touch hardware, browser or exported-device behavior. Report the device/build, resolution and tested interaction when making those claims.

@@ -128,7 +128,7 @@ func _build_layout() -> void:
 	# Shown when the graveyard somehow has no cards (defensive — the menu is normally only
 	# opened when at least one exists).
 	_empty_label = Label.new()
-	_empty_label.text = "No minions to raise."
+	_empty_label.text = "No eligible creatures to raise."
 	_empty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_empty_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.75))
 	_empty_label.visible = false
@@ -143,16 +143,15 @@ func _build_layout() -> void:
 	_back_btn.pressed.connect(func() -> void: back_pressed.emit())
 	_vbox.add_child(_back_btn)
 
-## RESURRECT mode: (re)builds the browser seeded with the graveyard's conjurable minions, then
-## shows the menu centered. defs holds the CardDefinitions of every minion in the graveyard.
+## RESURRECT mode: shows the eligible Minion and Icon definitions supplied by the caller.
 func open_for_graveyard(defs: Array[CardDefinition], _source_is_player: bool) -> void:
 	_view_only = false
 	_sandbox_mode_view = false
 	_grave_rob_mode = false
 	_necromancy_mode = false
 	_restless_mode = false
-	_title_label.text = "Conjure Minion — choose a creature to raise"
-	_empty_label.text = "No minions to raise."
+	_title_label.text = "Raise Dead"
+	_empty_label.text = "No eligible creatures to raise."
 	_back_btn.text = "← Back (keep attack)"
 	_show_with_defs(defs)
 

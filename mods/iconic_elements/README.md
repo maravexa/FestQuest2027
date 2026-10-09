@@ -119,6 +119,10 @@ without the field-card focal crop. Rules, card titles and metadata use doubled
 font baselines. Full detail and floating previews retain scrolling for long rules.
 Tiny Bazaar cards crop overflowing rules without nested scrolling, and their quanta
 cost remains on one line.
+Repeated selection or surrounding collection refreshes reuse an unchanged mounted
+detail presentation. The reuse boundary includes the complete native card payload,
+active profile, and faction-theme document; card edits and theme/profile changes
+therefore rebuild the detail instead of showing stale artwork, rules, or stats.
 
 ## Card customization
 

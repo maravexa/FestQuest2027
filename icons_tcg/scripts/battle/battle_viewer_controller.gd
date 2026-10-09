@@ -477,14 +477,12 @@ func highlight_attacker_selection(atk: TCGCardInstance) -> void:
 		for ally: TCGCardInstance in all_creatures(true):
 			if AttackerCapabilities.is_cannibalize_target(atk, ally):
 				_bc._game_board.highlight_valid_targets([ally], "valid_target")
-	if atk.has_intrinsic_keyword(&"RAISE_DEAD") \
-			and GraveyardResolver.can_place_conjured_creature(
+	if atk.has_intrinsic_keyword(&"RAISE_DEAD"):
+		if GraveyardResolver.can_place_conjured_creature(
 				_bc._game_board.board_state, true, true, _bc._v_spawn_points):
-		if GraveyardResolver.graveyard_has_conjurable_creature(
-				_bc._game_board.board_state, true, _bc._v_spawn_points):
 			_bc._game_board.highlight_graveyard(true, "conjure")
-		if GraveyardResolver.graveyard_has_conjurable_creature(
-				_bc._game_board.board_state, false, _bc._v_spawn_points):
+		if GraveyardResolver.can_place_conjured_creature(
+				_bc._game_board.board_state, true, false, _bc._v_spawn_points):
 			_bc._game_board.highlight_graveyard(false, "conjure")
 	if AttackerCapabilities.attacker_has_recycle(atk) \
 			and GraveyardResolver.can_receive_recycled_card(_bc._game_board.board_state, true):

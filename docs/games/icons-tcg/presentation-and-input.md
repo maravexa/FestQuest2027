@@ -10,6 +10,12 @@ while stable definitions retain filter and selection identity. This local displa
 snapshot or rules contract; TCG network/replay views continue through `CardViewCodec`. See
 [ADR 0071](../../architecture/decisions/0071-public-card-presentation.md).
 
+Compact filter strips share `FilterChipLayout` chrome while their consumers retain stable filter
+IDs and selection policy; the Player Profile achievement games use this path without truncating
+their horizontally scrollable labels. Combat-log category selectors use `ThemedDropdown` with the
+mounting game's explicit play-theme context. Because the expanded log reparents that selector into
+the host overlay, closing the log owner also retires the selector and its popup canvas.
+
 Elements hand tiles, hover/click previews, reward choices and editor details bind
 the display model directly. Filtered catalogues and authoring tools can still require
 `CardDefinition` identity adapters, built without a runtime instance. Hidden rebinds

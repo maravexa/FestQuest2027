@@ -10,6 +10,7 @@ const SettingsEditor = preload("res://mods/iconic_elements/scripts/card_settings
 const FactionEditor = preload("res://mods/iconic_elements/scripts/faction_settings_editor.gd")
 const DeckCode = preload("res://mods/iconic_elements/scripts/deck_code.gd")
 const Collection = preload("res://mods/iconic_elements/scripts/collection_service.gd")
+const FactionTheme = preload("res://mods/iconic_elements/scripts/faction_theme.gd")
 const ElementHeader = preload("res://mods/iconic_elements/scripts/deck_header.gd")
 const Shell = preload("res://icons_tcg/ui/deck_shop_shell.gd")
 const FilterChips = preload("res://shared/ui/filter_chip_layout.gd")
@@ -67,6 +68,7 @@ var _dirty := false
 var _profile_scope := ""
 var _bar: ProfileBar
 var _definitions: Dictionary = {}
+var _detail_presentation_key := ""
 
 func configure(source_catalog, is_shop: bool = false) -> void:
 	catalog = source_catalog
@@ -408,7 +410,14 @@ func _select_card(id: String) -> void:
 	if not catalog.cards.has(id):
 		return
 	selected_id = id
-	_detail.update_presentation(Adapter.presentation(catalog.cards[id]))
+	var card: Dictionary = catalog.cards[id]
+	# Selection signals can repeat while filters, ownership, currency, or the deck refresh.
+	# Keep the action controls live, but avoid rebuilding the unchanged detail tree. The
+	# profile theme is part of the visible input because it owns colors and custom marks.
+	var presentation_key := JSON.stringify([_profile_scope, card, FactionTheme.load_profile()])
+	if presentation_key != _detail_presentation_key:
+		_detail.update_presentation(Adapter.presentation(card))
+		_detail_presentation_key = presentation_key
 	_update_actions()
 
 func _refresh_picker() -> void:

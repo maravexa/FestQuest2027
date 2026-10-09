@@ -24,6 +24,10 @@ Quickplay and LAN hosts can edit a copy using [`TCGMatchSettingsDialog`](../../.
 
 ## A turn
 
+Human auto-keep is intentional, not a pending interactive mulligan feature. RAISE_DEAD pickers
+include both Minions and Icons from either graveyard, subject to price and class-row space.
+See [ADR 0085](../../architecture/decisions/0085-human-opening-hands-and-raise-dead-eligibility.md).
+
 The phase sequence is **DRAW → PLAY → END**. Combat happens inside PLAY. The `TurnPhase.COMBAT` enum value remains for compatibility with stored values, not as a live phase.
 
 1. **DRAW:** advance the active side's creature readiness, resolve upkeep and regeneration, draw subject to the hand limit, and add income to its bank. The first game turn skips automatic drawing. Shield regeneration rounds up against the effective maximum and cannot rebuild spent overshield. Price reductions are captured from qualifying turn-start abilities and remain fixed during that turn.

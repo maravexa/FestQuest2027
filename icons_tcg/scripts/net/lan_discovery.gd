@@ -116,8 +116,8 @@ func _build_beacon(info: Dictionary) -> String:
 		"max_players": int(info.get("max_players", 2)),
 		"in_progress": bool(info.get("in_progress", false)),
 	}
-	payload.merge(BuildIdentity.local_info())
 	var mod_identity: Dictionary = BuildIdentity.mod_info(info)
+	payload.merge(BuildIdentity.local_info(mod_identity))
 	if not mod_identity.is_empty():
 		payload["mod"] = mod_identity
 	return JSON.stringify(payload)
@@ -226,6 +226,8 @@ func _ingest_beacon(bytes: PackedByteArray, from_ip: String) -> bool:
 		"_last_seen": float(Time.get_ticks_msec()),
 	}
 	entry.merge(BuildIdentity.normalize(data))
+	if data.has("capabilities"):
+		entry["capabilities"] = data["capabilities"]
 	var mod_identity: Dictionary = BuildIdentity.mod_info(data)
 	if not mod_identity.is_empty():
 		entry["mod"] = mod_identity
@@ -248,7 +250,7 @@ func _prune_stale() -> bool:
 
 ## Compares two beacon entries ignoring the timestamp.
 func _same_info(a: Dictionary, b: Dictionary) -> bool:
-	for key: String in ["address", "name", "port", "players", "max_players", "in_progress", "build_version", "build_info", "build_os", "build_arch", "mod"]:
+	for key: String in ["address", "name", "port", "players", "max_players", "in_progress", "build_version", "build_info", "build_os", "build_arch", "capabilities", "mod"]:
 		if a.get(key) != b.get(key):
 			return false
 	return true

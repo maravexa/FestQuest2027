@@ -133,7 +133,17 @@ func run() -> void:
 					check(bridge.engine.timer_duration == 60.0, "mod uses the standard sixty-second LAN turn timer")
 				if scenario == "spectator":
 					if role_name == "spectator":
-						check(bridge.engine.events.size() == 2 and bridge.engine.event_sequence == 2, "late spectator receives bounded public play and quanta history")
+						if not await wait_for(func() -> bool: return bridge.engine.events.size() == 3 and bridge.engine.event_sequence == 3):
+							finish()
+							return
+						var history: Array = bridge.engine.events
+						check(history.size() == 3 and history[0].type == "play" and history[0].side == 0
+							and history[1].type == "quanta" and history[1].side == 0
+							and history[1].uid == -1 and history[1].element == 6 and history[1].amount == 1
+							and history[2].type == "quanta" and history[2].side == 0
+							and history[2].uid > 0 and history[2].element == 6 and history[2].amount == 1
+							and bridge.engine.event_sequence == 3,
+							"late spectator receives bounded play, Mark, and pillar history")
 						var battle_script: GDScript = load("res://mods/iconic_elements/scripts/battle_view.gd")
 						var view: Control = battle_script.new()
 						view.configure(catalog, bridge.engine, -1, true)
@@ -223,11 +233,36 @@ func _start_match(config: Dictionary) -> void:
 			_submit_after_presentation({"type": "end_turn", "discard_index": 0 if bridge.engine.players[0].hand.size() >= 8 else -1}))
 	get_tree().root.add_child(bridge)
 	if role_name == "host":
-		if scenario in ["spectator", "ability_events"]:
-			var opening_index: int = bridge.engine.players[0].hand.find("etg_v_1603") if scenario == "ability_events" else 0
-			check(opening_index >= 0, "legal six-copy ability deck draws a creature")
-			bridge.submit_action({"type": "play", "index": opening_index})
+		if scenario == "spectator":
+			_prepare_spectator_history.call_deferred()
+		else:
+			if scenario == "ability_events":
+				var opening_index: int = bridge.engine.players[0].hand.find("etg_v_1603")
+				check(opening_index >= 0, "legal six-copy ability deck draws a creature")
+				bridge.submit_action({"type": "play", "index": opening_index})
+			bridge.submit_action({"type": "end_turn"})
+	elif scenario == "spectator" and role_name == "client":
+		_prepare_spectator_history.call_deferred()
+
+
+## Seed 12 is this fixture's verified host opener. Wait for the guest's presentation acknowledgement
+## between actions, then expose a marker so the runner joins after all three public events exist.
+func _prepare_spectator_history() -> void:
+	if role_name == "host":
+		check(bridge.engine.turn == 0 and bridge.engine.revision == 0,
+			"spectator fixture seed gives the host the opening turn")
+		if not await wait_for(func() -> bool: return not bridge.presentation_pending()):
+			return
+		bridge.submit_action({"type": "play", "index": 0})
+		if not await wait_for(func() -> bool: return bridge.engine.events.size() >= 1):
+			return
+		if not await wait_for(func() -> bool: return not bridge.presentation_pending()):
+			return
 		bridge.submit_action({"type": "end_turn"})
+	var ready: bool = await wait_for(func() -> bool:
+		return bridge.engine.events.size() == 3 and bridge.engine.event_sequence == 3)
+	if role_name == "client" and ready:
+		print("ICONIC_ELEMENTS_SPECTATOR_HISTORY_READY")
 
 func _exercise_duel() -> void:
 	check(bridge.engine.turn == 1 and bridge.engine.revision == 1, "guest receives authoritative opening turn")

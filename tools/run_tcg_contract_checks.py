@@ -26,8 +26,13 @@ BUNDLED_MOD_CHECKS.add("iconic_elements_oracle")
 BUNDLED_MOD_CHECKS.add("presentation_model")
 BUNDLED_MOD_CHECKS.add("ruleset_host")
 BUNDLED_MOD_CHECKS.add("iconic_elements_collection_layout")
+BUNDLED_MOD_CHECKS.add("iconic_elements_refresh_work")
 # A zero exit alone cannot distinguish a complete GDScript check from an aborted section.
 CHECKS = {
+    "iconic_elements_refresh_work": (["tools/verify_iconic_elements_refresh_work.tscn"], r"^ICONIC ELEMENTS REFRESH WORK: PASS \(0 failures\)$"),
+    "ui_consistency": (["tools/verify_ui_consistency.tscn"], r"^UI CONSISTENCY: PASS \(0 failures\)$"),
+    "profile_bound_persistence": (["tools/verify_profile_bound_persistence.tscn"], r"^PROFILE-BOUND PERSISTENCE: PASS \([0-9]+ checks; 0 failures\)$"),
+    "raise_dead_picker": (["tools/verify_raise_dead_picker.tscn"], r"^RAISE DEAD PICKER: PASS \(0 failures\)$"),
     "specialized_action_admission": (["tools/verify_tcg_specialized_action_admission.tscn"], r"^TCG SPECIALIZED ACTION ADMISSION: PASS \(0 failures\)$"),
     "specialized_action_transport": (["tools/verify_tcg_specialized_action_transport.tscn"], r"^TCG SPECIALIZED ACTION TRANSPORT: PASS \(0 failures\)$"),
     "asset_picker_filters": (["tools/verify_asset_picker_filters.tscn"], r"^ASSET PICKER FILTERS: PASS \(0 failures\)$"),

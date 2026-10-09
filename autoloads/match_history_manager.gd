@@ -19,6 +19,8 @@
 ## MatchHistoryMgr (or get_node("/root/MatchHistoryMgr") from profile-cluster code).
 extends Node
 
+const ProfileJSON = preload("res://shared/util/profile_json.gd")
+
 ## Emitted whenever the history list changes (a match recorded, a reload, a profile switch).
 signal history_changed
 
@@ -36,6 +38,8 @@ var _entries: Array[Dictionary] = []
 
 ## Monotonic disambiguator for ids minted in the same second.
 var _id_serial: int = 0
+## An unreadable index is preserved and blocks new commits until an explicit reload succeeds.
+var _load_failed: bool = false
 
 
 func _ready() -> void:
@@ -45,22 +49,54 @@ func _ready() -> void:
 
 ## Records one finished match. `record` is MatchReplayRecorder.finalize()'s output; its header
 ## becomes the index entry and the whole record becomes the replay blob.
-func record_match(record: Dictionary) -> void:
+func record_match(record: Dictionary, profile_id: String = "") -> Error:
 	if _profile() == null or not _profile().has_profile():
-		return
+		return ERR_UNCONFIGURED
+	if not profile_id.is_empty() and profile_id != str(_profile().get_profile_id()):
+		return ERR_UNAUTHORIZED
+	if _load_failed:
+		return ERR_FILE_CORRUPT
 	var header: Dictionary = (record.get("header", {}) as Dictionary).duplicate(true)
 	if header.is_empty():
-		return
-	_id_serial += 1
-	var id: String = "m%d_%d" % [int(Time.get_unix_time_from_system()), _id_serial]
+		return ERR_INVALID_DATA
+	var previous_serial: int = _id_serial
+	var id: String = _next_record_id()
 	header["id"] = id
 	header["has_replay"] = _write_replay(id, record)
+	var previous_entries: Array[Dictionary] = _entries.duplicate(true)
 	_entries.push_front(header)
+	var dropped_entries: Array[Dictionary] = []
 	while _entries.size() > MAX_ENTRIES:
-		var dropped: Dictionary = _entries.pop_back()
+		dropped_entries.append(_entries.pop_back())
+	var saved: Error = _save_to_disk()
+	if saved != OK:
+		_entries = previous_entries
+		_id_serial = previous_serial
+		if bool(header["has_replay"]):
+			_delete_replay(id)
+		return saved
+	for dropped: Dictionary in dropped_entries:
 		_delete_replay(str(dropped.get("id", "")))
-	_save_to_disk()
 	history_changed.emit()
+	return OK
+
+
+## Reloads/restarts can reset the serial within the same wall-clock second. Never overwrite a
+## previous replay (including an orphan left by an interrupted commit) when allocating a new one.
+func _next_record_id() -> String:
+	var timestamp: int = int(Time.get_unix_time_from_system())
+	while true:
+		_id_serial += 1
+		var candidate: String = "m%d_%d" % [timestamp, _id_serial]
+		var used := FileAccess.file_exists(_replay_path(candidate)) \
+			or DirAccess.dir_exists_absolute(_replay_path(candidate))
+		for entry: Dictionary in _entries:
+			if str(entry.get("id", "")) == candidate:
+				used = true
+				break
+		if not used:
+			return candidate
+	return ""
 
 
 ## Every recorded match, newest first (deep copies — mutate freely).
@@ -92,11 +128,13 @@ func load_replay(id: String) -> Dictionary:
 func reset_for_new_profile() -> void:
 	_entries.clear()
 	_id_serial = 0
+	_load_failed = false
 	history_changed.emit()
 
 ## Re-reads the active profile's history from disk (profile switch / Refresh Profile).
 func reload_from_disk() -> void:
 	_entries.clear()
+	_load_failed = false
 	if _profile() != null and _profile().has_profile():
 		_load_from_disk()
 	history_changed.emit()
@@ -140,15 +178,14 @@ func _delete_replay(id: String) -> void:
 	if not path.is_empty() and FileAccess.file_exists(path):
 		DirAccess.remove_absolute(path)
 
-func _save_to_disk() -> void:
+func _save_to_disk() -> Error:
 	if _profile() == null or not _profile().has_profile():
-		return
+		return ERR_UNCONFIGURED
 	var path: String = _profile().get_profile_path(INDEX_FILE)
-	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
-	if file == null:
-		push_warning("MatchHistoryMgr: could not write %s" % path)
-		return
-	file.store_string(JSON.stringify({"version": SCHEMA_VERSION, "entries": _entries}, "\t"))
+	var result: Error = ProfileJSON.write(path, {"version": SCHEMA_VERSION, "entries": _entries})
+	if result != OK:
+		push_warning("MatchHistoryMgr: could not write %s (%s)" % [path, error_string(result)])
+	return result
 
 func _load_from_disk() -> void:
 	_entries.clear()
@@ -157,23 +194,40 @@ func _load_from_disk() -> void:
 		return
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
 	if file == null:
+		_load_failed = true
 		return
-	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	var parser := JSON.new()
+	var parse_status: Error = parser.parse(file.get_as_text())
+	var parsed: Variant = parser.data if parse_status == OK else null
 	if not (parsed is Dictionary):
 		push_warning("MatchHistoryMgr: %s is not valid JSON — starting empty" % INDEX_FILE)
+		_load_failed = true
 		return
 	var data: Dictionary = parsed as Dictionary
 	if int(data.get("version", 1)) > SCHEMA_VERSION:
 		push_warning("MatchHistoryMgr: index schema v%d is newer than v%d — skipping load"
 			% [int(data.get("version", 1)), SCHEMA_VERSION])
+		_load_failed = true
 		return
 	var raw_entries: Variant = data.get("entries", [])
 	if not (raw_entries is Array):
+		_load_failed = true
 		return
 	for raw: Variant in (raw_entries as Array):
+		# Never normalize a partially corrupt index and later overwrite the original bytes. One bad
+		# entry makes the whole index read-only until the user repairs it or a later reload succeeds.
 		if not (raw is Dictionary):
-			continue
+			_entries.clear()
+			_load_failed = true
+			return
 		var entry: Dictionary = raw as Dictionary
+		var entry_id: Variant = entry.get("id", null)
+		var replay_flag: Variant = entry.get("has_replay", null)
+		if not (entry_id is String) or (entry_id as String).is_empty() \
+				or not (entry_id as String).is_valid_filename() or not (replay_flag is bool):
+			_entries.clear()
+			_load_failed = true
+			return
 		# A blob deleted out from under the index (or a failed write) degrades to summary-only.
 		if bool(entry.get("has_replay", false)) and not FileAccess.file_exists(_replay_path(str(entry.get("id", "")))):
 			entry["has_replay"] = false

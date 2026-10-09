@@ -122,6 +122,25 @@ static func control_height() -> int:
 ## The bar's touch-aware total height (controls + the panel's 4 px margins).
 static func bar_height() -> int:
 	return control_height() + 8
+
+## The shared log is mounted by several games. Its selector follows the host's explicit play theme
+## rather than ThemedDropdown's empty-context fallback; Elements deliberately shares TCG play chrome.
+func _theme_context() -> StringName:
+	match game_context:
+		DevCheats.Game.ICONS_TD:
+			return &"td_play"
+		DevCheats.Game.EMPIRE_ICON:
+			return &"empire_play"
+		DevCheats.Game.ICON_ARENA:
+			return &"arena_play"
+		DevCheats.Game.ICON_BRAWL:
+			return &"brawl_play"
+		DevCheats.Game.ICONIC_ELEMENTS:
+			# Elements deliberately shares the TCG card-play palette; it has no independent theme
+			# context in UIThemeMgr yet, so make that ownership explicit instead of using "".
+			return &"tcg_play"
+		_:
+			return &"tcg_play"
 var _log_panel: PanelContainer = null
 var _log_text: RichTextLabel = null
 ## Chat / command box pinned to the bottom of the expanded log panel — always present. Plain text
@@ -247,6 +266,7 @@ func _build_ui() -> void:
 		top_bar.add_child(right_spacer)
 
 	_filter_btn = ThemedDropdown.new()
+	_filter_btn.theme_context = _theme_context()
 	_filter_btn.custom_minimum_size = Vector2(150, control_height())
 	_filter_btn.tooltip_text = "Filter combat log"
 	_filter_btn.visible = false
@@ -398,6 +418,15 @@ func attach_overlay(parent: Control, top_offset: float) -> void:
 	_filter_btn.offset_top = top_offset + 8.0
 	_filter_btn.offset_bottom = top_offset + 8.0 + control_height()
 	_filter_btn.z_index = _log_panel.z_index + 1
+
+
+func _exit_tree() -> void:
+	# attach_overlay() reparents these controls beside the log, so normal recursive destruction no
+	# longer owns them. Retire both explicitly or a closed match leaves its selector/popup canvas in
+	# the next screen's viewport.
+	for external: Control in [_filter_btn, _log_panel]:
+		if external != null and is_instance_valid(external) and external.get_parent() != self:
+			external.queue_free()
 
 ## When valid, every appended line is also forwarded as sink.call(prefix, text, event_type, action)
 ## — the match-replay recorder sets this to capture the rendered log verbatim (BBCode included), so

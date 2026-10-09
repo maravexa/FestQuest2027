@@ -43,13 +43,13 @@ func entity_at(engine: TDEngine, pos: Vector2) -> Object:
 		return null
 	var hit_r: float = engine.cell_size * 0.45
 	var best_creep: TDEnemy = null
-	var best_d: float = hit_r
+	var best_d_squared: float = hit_r * hit_r
 	for e: TDEnemy in engine.enemies:
 		if not e.is_alive():
 			continue
-		var d: float = pos.distance_to(e.world_pos)
-		if d <= best_d:
-			best_d = d
+		var d_squared: float = pos.distance_squared_to(e.world_pos)
+		if d_squared <= best_d_squared:
+			best_d_squared = d_squared
 			best_creep = e
 	if best_creep != null:
 		return best_creep
@@ -61,15 +61,17 @@ func entity_at(engine: TDEngine, pos: Vector2) -> Object:
 func refresh(host: Control, engine: TDEngine, card_armed: bool) -> void:
 	if _popup == null:
 		return
+	if not _target_valid(engine, _pinned_target):
+		_pinned_target = null
 	# Re-evaluate the hover target from the live mouse every frame (not just on motion) so a creep
-	# that walks under — or out from under — a stationary cursor updates the popup correctly.
+	# that walks under a stationary cursor updates immediately. A valid pin always wins, so avoid
+	# the dense-board hit scan while pinned; unpinning resumes the live query in this same refresh.
 	var local_mouse: Vector2 = host.get_local_mouse_position()
-	if not card_armed and Rect2(Vector2.ZERO, host.size).has_point(local_mouse):
+	if _pinned_target == null and not card_armed and engine != null and not engine.game_over \
+			and Rect2(Vector2.ZERO, host.size).has_point(local_mouse):
 		_hover_target = entity_at(engine, local_mouse)
 	else:
 		_hover_target = null
-	if not _target_valid(engine, _pinned_target):
-		_pinned_target = null
 	if not _target_valid(engine, _hover_target):
 		_hover_target = null
 	var target: Object = _pinned_target if _pinned_target != null else _hover_target

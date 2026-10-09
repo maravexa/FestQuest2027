@@ -5,7 +5,7 @@ This page records current behavior and release coverage. Authored cards and thei
 ## Supported scope
 
 - TCG exports currently include Season 25. S26 has a release gate; S27 authoring data does not establish a released season.
-- Native multiplayer is host-authoritative LAN play. Human opening hands still auto-keep, active-player reconnection is not implemented, and newer action verbs require compatible peers for full interaction support. See [networking limitations](docs/games/icons-tcg/networking.md).
+- Native multiplayer is host-authoritative LAN play. Human opening hands intentionally auto-keep; active-player reconnection is not implemented. Standard-game peers must declare required gameplay capabilities; build-version consent cannot override this requirement. See [networking limitations](docs/games/icons-tcg/networking.md).
 - Browser builds disable LAN and the Mods menu. Device/browser behavior must be verified on the exported artifact.
 - Tournaments use one grand final without a reset. Losing that final eliminates even a previously undefeated entrant; see [the approved format](docs/games/icons-tcg/campaign-and-content.md).
 

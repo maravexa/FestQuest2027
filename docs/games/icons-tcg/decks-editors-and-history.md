@@ -56,6 +56,11 @@ intact. Core Standard/XL saves stay separate. See
 [the mod workflow](../../../mods/iconic_elements/README.md#deck-shop-and-developer-tools)
 and [ADR 0034](../../architecture/decisions/0034-iconic-elements-onboarding-and-readable-previews.md).
 
+Core TCG and Icons TD opt their inventory catalogue into the shell's responsive allocation:
+cards retain their authored ratio and shed columns at the 1024×600 and narrow floors. This applies
+only to the inventory/shop catalogue. Standard and XL deck panes retain their exact four-column
+docked and eight-column expanded layouts, including Icons TD's roster form.
+
 Compact titled filter groups use
 [`FilterChipLayout`](../../../shared/ui/filter_chip_layout.gd) for their grid, touch target and
 active/tinted chrome. Filter IDs and callbacks remain owned by each catalogue. The browser's public
@@ -79,6 +84,11 @@ Its card gear opens a full menu on the shared Shop shell rather than a popup. Th
 profile-local Faction Editor for per-element orb and Mark colors, gradient direction, uploaded sigils,
 selectable gradient stops (Primary and Alt by default), sigil tint/scale, and global plus per-element
 fallback toggles.
+
+The Faction Editor binds its draft and file-picker callbacks to the profile that opened it. A profile
+switch makes that editor stale: saving or importing a sigil is rejected until the editor is reopened,
+so an old draft cannot create files or replace theme settings in the newly active profile. Successful
+theme saves use the shared atomic profile JSON writer and publish the cached theme only after commit.
 
 ## Profile and save scope
 
@@ -120,6 +130,17 @@ Season gating narrows what menus expose at read boundaries; it must not delete o
 [`MatchHistoryMgr`](../../../autoloads/match_history_manager.gd) stores an index in `match_history.json` and gzip replay blobs in `match_history/`. It retains at most **40** records, deleting the oldest overflow records and their blobs. AI history rows show the opponent portrait card’s name above its deck name; LAN rows retain the human player name. New matches snapshot the selected bounty portrait, and old duplicate name/deck captions resolve through their saved portrait or deck without rewriting the record. The profile UI currently displays the newest five; that display limit is separate from retention. Missing/undecodable replay blobs can leave an entry without playable replay data.
 
 `CardBattleController._save_match_history()` skips viewer mode, tutorials without a recorder, and matches touched by sandbox. History is excluded from save-slot rollback and from `.iconsprofile` export, including both index and replay directory. Cross-version replay fidelity depends on snapshot consumers and available card definitions/assets; a stored build label is not a compatibility guarantee.
+
+Match history binds a finished record to the profile that started the match. Deferred finalization
+after a profile switch is rejected rather than written into the newly active profile. Index commits
+use the shared atomic JSON writer; a failed commit restores the in-memory list, removes only the new
+unreferenced replay blob, emits no history-changed signal, and postpones retention deletion. An
+unreadable or partially malformed index is preserved and blocks new records until a later reload
+can read repaired data. A caller-triggered retry reuses the first finalized record; it does not
+re-finalize the recorder or mix later events into frozen snapshots. There is no automatic retry loop.
+Matches and faction editors opened without a profile owner cannot later save into a new profile.
+Replay compression may still fail independently; in that case a successfully committed summary row
+is retained with `has_replay = false`, matching the existing summary-only behavior.
 
 Card display snapshots use [`card_view_codec.gd`](../../../icons_tcg/scripts/presentation/card_view_codec.gd) through `TCGCardInstance.to_net_view/from_net_view`. Decoding uses host-computed values without applying equipment bonuses again, defaults omitted additive fields, and rejects unknown base card IDs. Snapshot builders still own seat perspective and hidden-hand filtering.
 
