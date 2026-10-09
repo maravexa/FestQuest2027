@@ -39,6 +39,8 @@ Mini-games can supply an optional named roster library through `ProfileBar.confi
 
 [`card_save_workflow.gd`](../../../icons_tcg/scripts/editor/card_save_workflow.gd) prepares detached core resources and persists custom-card packs; malformed existing packs are rejected before replacement. [`deck_save_workflow.gd`](../../../icons_tcg/scripts/editor/deck_save_workflow.gd) owns builder save blockers, deck construction and core-deck persistence. Controllers retain forms, selections and user feedback. These helpers do not replace `DeckDefinition` legality or the profile managers.
 
+[`player_deck_editing_session.gd`](../../../icons_tcg/scripts/editor/player_deck_editing_session.gd) owns the detached player draft, Standard/XL format, dirty/loaded identity, mutation and combine operations, validation/build delegation, and format-specific `DeckMgr` save routing. Roster persistence and shipped-resource authoring retain their separate workflows. Portrait actions still persist immediately; this session does not turn them into deferred draft edits. `deck_edit_session` checks this ownership boundary without writing player saves.
+
 When Iconic Elements is enabled, the TCG profile bar routes Deck/Shop to its
 EtG collection adapter. Both hosts instantiate the shared
 [`DeckShopShell`](../../../icons_tcg/ui/deck_shop_shell.gd): collapsible
@@ -53,6 +55,12 @@ profile. Confirmation grants its cards once; existing mod collections remain
 intact. Core Standard/XL saves stay separate. See
 [the mod workflow](../../../mods/iconic_elements/README.md#deck-shop-and-developer-tools)
 and [ADR 0034](../../architecture/decisions/0034-iconic-elements-onboarding-and-readable-previews.md).
+
+Compact titled filter groups use
+[`FilterChipLayout`](../../../shared/ui/filter_chip_layout.gd) for their grid, touch target and
+active/tinted chrome. Filter IDs and callbacks remain owned by each catalogue. The browser's public
+filter-construction methods are compatibility wrappers; detached catalogues should use the shared
+component directly rather than depending on browser internals.
 
 Detached catalogues may supply a `CardPresentationModel` provider. The Elements Bazaar uses its
 already-redacted native dictionary for the detail panel and scaled catalogue tile without creating
@@ -74,7 +82,14 @@ fallback toggles.
 
 ## Profile and save scope
 
-[`ProfileMgr`](../../../autoloads/profile_manager.gd) supplies per-profile paths and reloads dependent managers on profile changes. Decks persist as profile `decks.json`; collection, currency, stats, and custom cards have separate owners. Save-slot serialization is not the only persistence mechanism. `DeckMgr._save_to_disk()` writes directly to its destination, so current code should not be described as crash-atomic or transactional across managers. Backup/restore uses [`ProfileArchive`](../../../shared/util/profile_archive.gd); review its inclusion rules before promising a complete backup.
+[`ProfileMgr`](../../../autoloads/profile_manager.gd) supplies per-profile paths and reloads dependent managers on profile changes. Decks persist as profile `decks.json`; collection, currency, stats, and custom cards have separate owners. Save-slot serialization is not the only persistence mechanism. `DeckMgr._save_to_disk()` writes a temporary JSON document and atomically replaces that single profile file. This does not provide a transaction across managers or a power-loss durability guarantee. Backup/restore uses [`ProfileArchive`](../../../shared/util/profile_archive.gd); review its inclusion rules before promising a complete backup.
+
+Standard/XL player drafts are bound to the profile that opened them and are discarded when the
+active profile changes. Composition, format, and name-field edits mark the session dirty. The
+format-specific `DeckMgr` save APIs return an `Error`; a failed atomic replacement restores the
+previous in-memory deck/active selection, emits no success signal, and leaves the draft dirty so
+the UI cannot report a false save. Portrait preferences remain independent immediate writes with
+their existing rollback-on-failure behavior.
 
 Core Shop exchanges are the narrow exception to those independent writes:
 [`ShopTransactionService`](../../../icons_tcg/scripts/shop_transaction_service.gd)

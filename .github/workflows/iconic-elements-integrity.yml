@@ -3,11 +3,19 @@ name: Iconic Elements engine integrity
 on:
   pull_request:
     paths:
-      - 'mods/iconic_elements/**'
+      - 'mods/iconic_elements/native/**'
+      - 'mods/iconic_elements/third_party/**'
+      - 'mods/iconic_elements/mod.json'
+      - 'mods/iconic_elements/tests/run_integrity.py'
+      - 'autoloads/constants/constants.gd'
       - '.github/workflows/iconic-elements-integrity.yml'
   push:
     paths:
-      - 'mods/iconic_elements/**'
+      - 'mods/iconic_elements/native/**'
+      - 'mods/iconic_elements/third_party/**'
+      - 'mods/iconic_elements/mod.json'
+      - 'mods/iconic_elements/tests/run_integrity.py'
+      - 'autoloads/constants/constants.gd'
       - '.github/workflows/iconic-elements-integrity.yml'
   workflow_dispatch:
 

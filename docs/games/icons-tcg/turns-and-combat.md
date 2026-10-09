@@ -32,6 +32,8 @@ The phase sequence is **DRAW → PLAY → END**. Combat happens inside PLAY. The
 
 `SP_DRAIN` reduces new base income, floored at zero; it does not remove banked SP. Card effects may add income or future draws. Conscription currently grants +1 immediately and +1 at each of the next two owner refreshes; overlapping casts stack. Live prices come from `TCGMatchManager.spawn_cost_for()` / `TCGBoardState.spawn_cost_for()`, including captured class or faction/subclass discounts, rather than printed cost alone.
 
+Restless Bones is a paid PLAY action by the active controller, not an attack. Its exact card must still be in that controller's graveyard, carry the authored keyword, fit an open front slot, and be affordable at the live spawn price. Local, relayed, and AI activations share that admission and the same resurrection commit; rejected requests consume no SP, RNG, events, or state revision.
+
 ## Board, readiness, and targets
 
 Each side has nine front slots and four back slots. Normal Minion placement uses the front; Icon placement uses the back. Both normally enter DEFENSE, sleep for one owner-turn interval, then wake. Intrinsic/passive HASTE bypasses this delay. Sleeping Minions can be targeted by enemies; spawning Icons have enemy target protection. Spawning is not general damage immunity.

@@ -16,7 +16,7 @@ An optional `mod` identity (`id`, `name`, `version`) travels in discovery, the e
 
 ## Current guest actions
 
-The implemented dispatch handles `draw`, `spawn`, `restless_bones`, `equip`, `special`, `end_play`, `stance`, `attack`, `direct`, and the compatibility verb `skip_combat`. Spawn rows follow class placement. Paid draws use the host's current progressive price. Equip replacement goes through the same mutation that discards the displaced piece. Ordinary attack dispatch also covers supported heal/Cannibalize targets; Special dispatch carries Grave Robbing and Necromancy graveyard picks for host revalidation.
+The implemented dispatch handles `draw`, `spawn`, `restless_bones`, `equip`, `special`, `end_play`, `stance`, `attack`, `direct`, and the compatibility verb `skip_combat`. Spawn rows follow class placement. Paid draws use the host's current progressive price. Equip replacement goes through the same mutation that discards the displaced piece. Restless Bones uses the same side-explicit graveyard admission and commit for local, remote, and AI actions. Ordinary attack dispatch also covers supported heal/Cannibalize targets; Special dispatch carries Grave Robbing and Necromancy graveyard picks for host revalidation.
 
 Interactive mulligan, LAUNCHER sacrifice/launch, RAISE_DEAD conjure, RECYCLE/REUSE, and AMPLIFY ally-empower do not have guest dispatch verbs. A creature with those abilities may still use its ordinary supported attack. Regrowth's optional exact graveyard pick is not carried by the guest action payload; the resolver uses its fallback. Human seats keep their opening hands. A comment listing a hypothetical wire verb is not proof that the dispatcher implements it.
 

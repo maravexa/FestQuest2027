@@ -9,6 +9,7 @@ const DeckShopShell = preload("res://icons_tcg/ui/deck_shop_shell.gd")
 var _shell
 
 const DeckSaveWorkflow = preload("res://icons_tcg/scripts/editor/deck_save_workflow.gd")
+const PlayerDeckEditingSession = preload("res://icons_tcg/scripts/editor/player_deck_editing_session.gd")
 const ShopTransactionService = preload("res://icons_tcg/scripts/shop_transaction_service.gd")
 
 signal back_requested
@@ -68,7 +69,12 @@ const MAX_MINIONS: int = DeckSaveWorkflow.MAX_MINIONS
 ## between the two deck formats. XL doubles the size and class caps and the COMMON/ODD copy
 ## caps (RARE/EXOTIC stay at 1 copy per unique card, per Constants.DECK_RULES), and routes
 ## every save/load/active-deck action at DeckMgr's separate XL deck list.
-var _xl_mode: bool = false
+var _player_deck_session: RefCounted = PlayerDeckEditingSession.new()
+## Compatibility facade for existing controls and focused probes. Player draft ownership lives in
+## PlayerDeckEditingSession; roster mode continues to use the same visual surface independently.
+var _xl_mode: bool:
+	get: return _player_deck_session.xl
+	set(value): _player_deck_session.set_format(value)
 var _xl_toggle_button: Button = null
 
 ## The active deck-size limit: DECK_SIZE, doubled in XL mode.
@@ -271,7 +277,9 @@ var _active_grid_is_deck: bool = false
 ## without a mouse. _input owns the arrows and ENTER for the grid cursor, so the two are exclusive.
 var _chrome_focus: bool = false
 var _selected_card_def: CardDefinition = null
-var _deck_card_ids: Array[StringName] = []
+var _deck_card_ids: Array[StringName]:
+	get: return _player_deck_session.card_ids
+	set(value): _player_deck_session.replace(value)
 ## Deck names backing the saved-decks dropdown, parallel to its items (dropdown index 0
 ## is the "Load saved deck…" placeholder, so item N maps to _saved_deck_names[N - 1]).
 var _saved_deck_names: Array[StringName] = []
@@ -316,6 +324,13 @@ func _ready() -> void:
 		ProfileMgr.profile_switched.connect(func(_id: String, _username: String) -> void: _reload_roster_profile())
 		ProfileMgr.profile_created.connect(func(_username: String) -> void: _reload_roster_profile())
 		ProfileMgr.profile_deleted.connect(_reload_roster_profile)
+	else:
+		_player_deck_session.bind_profile(ProfileMgr.get_profile_id())
+		ProfileMgr.profile_switched.connect(_on_player_deck_profile_switched)
+		ProfileMgr.profile_created.connect(func(_username: String) -> void:
+			_on_player_deck_profile_switched(ProfileMgr.get_profile_id(), _username))
+		ProfileMgr.profile_deleted.connect(func() -> void:
+			_on_player_deck_profile_switched(ProfileMgr.get_profile_id(), ""))
 	if start_card_editor and DevTools.is_card_editor_enabled():
 		_set_shop_editor_mode(true)
 		if preselect_editor_card_id != &"":
@@ -1837,10 +1852,8 @@ func _on_inventory_card_double_clicked(card_def: CardDefinition) -> void:
 
 ## Double-clicking a deck card removes one copy of it.
 func _on_deck_card_double_clicked(card_def: CardDefinition) -> void:
-	var index: int = _deck_card_ids.find(card_def.id)
-	if index < 0:
+	if not _player_deck_session.remove_one(card_def.id):
 		return
-	_deck_card_ids.remove_at(index)
 	_refresh_deck_grid()
 
 func _add_card_to_deck(card_def: CardDefinition) -> void:
@@ -1884,7 +1897,7 @@ func _add_card_to_deck(card_def: CardDefinition) -> void:
 			var owned_word: String = "copy" if owned == 1 else "copies"
 			_show_status("You only own %d %s of '%s'." % [owned, owned_word, card_def.card_name], false)
 		return
-	_deck_card_ids.append(card_def.id)
+	_player_deck_session.add_card(card_def.id)
 	_refresh_deck_grid()
 	if not over_limit.is_empty():
 		_show_status("%s Added anyway — trim before saving." % over_limit, false)
@@ -1895,14 +1908,13 @@ func _add_to_roster(card_def: CardDefinition) -> void:
 	if not error.is_empty():
 		_show_status(error, false)
 		return
-	_deck_card_ids.append(card_def.id)
+	_player_deck_session.add_card(card_def.id)
 	_refresh_deck_grid()
 	_show_status("Added '%s' to your roster." % card_def.card_name, true)
 
 func _on_clear_pressed() -> void:
-	if _deck_card_ids.is_empty():
+	if not _player_deck_session.clear():
 		return
-	_deck_card_ids.clear()
 	_refresh_deck_grid()
 	_show_status("Cleared your roster." if roster_mode else "Cleared the deck.", true)
 
@@ -2074,8 +2086,9 @@ func _deck_save_mode() -> Constants.DeckMode:
 	return Constants.DeckMode.XL if _xl_mode else Constants.DeckMode.STANDARD
 
 func _deck_save_blockers() -> Array[String]:
-	return DeckSaveWorkflow.blockers(_deck_name_edit.text if _deck_name_edit != null else "",
-		_deck_card_ids, _xl_mode, CardDatabase, CardCollectionMgr.get_owned_count)
+	return _player_deck_session.blockers(
+		_deck_name_edit.text if _deck_name_edit != null else "",
+		CardDatabase, CardCollectionMgr.get_owned_count)
 
 ## Enables or disables the Save button from _deck_save_blockers, putting every unmet condition in
 ## its tooltip so a disabled button always explains itself.
@@ -2107,7 +2120,7 @@ func _on_xl_toggle_pressed() -> void:
 func _set_xl_mode(enabled: bool) -> void:
 	if _xl_mode == enabled:
 		return
-	_xl_mode = enabled
+	_player_deck_session.set_format(enabled)
 	if _xl_toggle_button != null:
 		_xl_toggle_button.text = "Format: XL" if _xl_mode else "Format: Standard"
 	_refresh_saved_decks_dropdown()
@@ -2116,7 +2129,32 @@ func _set_xl_mode(enabled: bool) -> void:
 
 ## Typing in the deck-name field changes whether the deck can be saved, so the gate re-reads.
 func _on_deck_name_changed(_text: String) -> void:
+	_player_deck_session.set_deck_name(_text)
 	_update_save_gate()
+
+func _on_player_deck_profile_switched(profile_id: String, _username: String) -> void:
+	# profile_deleted also fires when a non-active profile is removed; that must not discard the
+	# still-active owner's work.
+	if _player_deck_session.profile_id == profile_id:
+		return
+	_player_deck_session.invalidate()
+	_player_deck_session = PlayerDeckEditingSession.new()
+	_player_deck_session.bind_profile(profile_id)
+	if _deck_header != null:
+		_deck_header.close_tray()
+	if _editor_header != null:
+		_editor_header.close_tray()
+	if _saved_decks_dropdown != null:
+		_saved_decks_dropdown.close_picker()
+	if _deck_name_edit != null:
+		_deck_name_edit.text = ""
+	if _xl_toggle_button != null:
+		_xl_toggle_button.text = "Format: Standard"
+	_hide_detail_preview()
+	_refresh_saved_decks_dropdown()
+	_refresh_deck_grid()
+	if _status_label != null:
+		_show_status("Profile changed. Start or load this profile's deck before saving.", false)
 
 func _on_save_pressed() -> void:
 	# Validate again at save: collection ownership can change while the editor is open.
@@ -2154,12 +2192,15 @@ func _on_save_pressed() -> void:
 		return
 	var deck_name: String = _deck_name_edit.text.strip_edges()
 	var portrait_source: DeckDefinition = _portrait_source(false)
-	var deck: DeckDefinition = DeckSaveWorkflow.build_deck(deck_name, _deck_card_ids,
-		portrait_source.profile_card_id if portrait_source != null else &"")
-	if _xl_mode:
-		DeckMgr.save_xl_deck(deck)
-	else:
-		DeckMgr.save_deck(deck)
+	var deck: DeckDefinition = _player_deck_session.save(deck_name,
+		portrait_source.profile_card_id if portrait_source != null else &"", DeckMgr,
+		ProfileMgr.get_profile_id())
+	if deck == null:
+		var message: String = "Could not save the deck. Your draft is still unsaved."
+		if _player_deck_session.last_save_error == ERR_BUSY:
+			message = "Profile changed. Review this profile's deck before saving."
+		_show_status(message, false)
+		return
 	# DeckMgr.save_deck replaces by name, so re-saving the loaded deck overwrites it in place; typing
 	# a different name in the field is the "save as a copy" path. Either way the dropdown ends up
 	# pointing at what was just written, so a further edit + Save keeps overwriting the same deck.
@@ -2204,8 +2245,7 @@ func _append_standard_deck(deck_name: StringName) -> void:
 	if deck.card_ids.is_empty():
 		_show_status("'%s' has no cards to add." % deck_name, false)
 		return
-	for cid: StringName in deck.card_ids:
-		_deck_card_ids.append(cid)
+	_player_deck_session.append_ids(deck.card_ids)
 	_refresh_deck_grid()
 	var count: int = _deck_card_ids.size()
 	var limit: int = _deck_size_limit()
@@ -2225,7 +2265,7 @@ func _apply_loaded_deck(deck: DeckDefinition) -> void:
 	# XL folders, an XL save) — adopt XL mode so its limits and save routing match the content.
 	if deck.card_ids.size() > DECK_SIZE:
 		_set_xl_mode(true)
-	_deck_card_ids = deck.card_ids.duplicate()
+	_player_deck_session.load_deck(deck)
 	if _deck_name_edit != null:
 		_deck_name_edit.text = deck.deck_name
 	_select_deck_in_dropdown(StringName(deck.deck_name))
@@ -2306,9 +2346,13 @@ func _activate_editor_deck(deck: DeckDefinition) -> void:
 	if saved != null and saved.profile_card_id in snapshot.card_ids:
 		snapshot.profile_card_id = saved.profile_card_id
 	if xl:
-		DeckMgr.save_xl_deck(snapshot)
+		if DeckMgr.save_xl_deck(snapshot) != OK:
+			_show_status("Could not save '%s'. The previous saved deck is unchanged." % deck.deck_name, false)
+			return
 	else:
-		DeckMgr.save_deck(snapshot)
+		if DeckMgr.save_deck(snapshot) != OK:
+			_show_status("Could not save '%s'. The previous saved deck is unchanged." % deck.deck_name, false)
+			return
 	_activate_saved_deck(StringName(deck.deck_name), xl)
 
 ## Keeps the dropdown's ★ Active marker in sync when the active deck changes (here or elsewhere),

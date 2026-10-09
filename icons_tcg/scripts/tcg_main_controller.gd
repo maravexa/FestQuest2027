@@ -222,16 +222,14 @@ func _ready() -> void:
 
 	# First run: no profile yet → prompt for a username + starter deck before play.
 	_profile_bar.check_first_run()
-	_profile().profile_created.connect(func(_name: String) -> void: _offer_elements_starter.call_deferred(true))
-	_profile().profile_switched.connect(func(_id: String, _name: String) -> void: _offer_elements_starter.call_deferred(true))
+	_profile().profile_created.connect(func(_name: String) -> void: _offer_ruleset_onboarding.call_deferred(true))
+	_profile().profile_switched.connect(func(_id: String, _name: String) -> void: _offer_ruleset_onboarding.call_deferred(true))
 	var mod_loader := get_node_or_null("/root/ModLoader")
 	if mod_loader != null:
-		mod_loader.mod_enabled_changed.connect(func(id: StringName, enabled: bool) -> void:
-			if str(id) == "iconic_elements":
-				_apply_theme()
-				if enabled:
-					_offer_elements_starter.call_deferred(true))
-	_offer_elements_starter.call_deferred()
+		mod_loader.mod_enabled_changed.connect(func(_id: StringName, enabled: bool) -> void:
+			_apply_theme()
+			if enabled: _offer_ruleset_onboarding.call_deferred(true))
+	_offer_ruleset_onboarding.call_deferred()
 
 
 ## ESC / pad-B at the top menu = the EXIT button. Only while the menu itself is showing — every
@@ -313,36 +311,29 @@ func _apply_theme() -> void:
 	_refresh_title_brand()
 
 
-## Iconic Elements replaces the core three-word brand while its ruleset toggle is active. A shared
-## screen-space shader lets both remaining word labels sample one continuous twelve-element gradient.
+## The active provider owns brand words and may supply a continuous title palette.
 func _refresh_title_brand() -> void:
-	if not TCGModContext.elements_enabled():
-		_icons_word.text = "ICONS"
-		_amp_word.text = "&"
-		_amp_word.show()
-		_minions_word.text = "MINIONS"
+	var identity := TCGRulesetHost.active_provider().display_identity()
+	var words: Array = identity.get("title_words", ["ICONS", "&", "MINIONS"])
+	_icons_word.text = str(words[0])
+	_amp_word.text = str(words[1])
+	_minions_word.text = str(words[2])
+	_amp_word.visible = not _amp_word.text.is_empty()
+	var source: Array = identity.get("title_palette", [])
+	if source.size() < 2:
 		for i: int in _title_words.size():
 			var label: Label = _title_words[i]
 			label.material = null
 			MenuStyle.apply_title_word_theme(label,
 				UIThemeMgr.get_text_style(&"tcg_menu", StringName("title_word_%d" % i)))
 		return
-	_icons_word.text = "ICONIC"
-	_amp_word.text = ""
-	_amp_word.hide()
-	_minions_word.text = "ELEMENTS"
 	if _elements_title_material == null:
-		var adapter_script := load(TCGModContext.ELEMENTS_ROOT + "scripts/card_adapter.gd") as GDScript
-		var constants := adapter_script.get_script_constant_map() if adapter_script != null else {}
-		var source: Array = constants.get("COLORS", [])
-		if source.size() < 13:
-			return
 		var gradient := Gradient.new()
 		var offsets := PackedFloat32Array()
 		var colors := PackedColorArray()
-		for element in range(1, 13):
-			offsets.append(float(element - 1) / 11.0)
-			colors.append(source[element])
+		for index in source.size():
+			offsets.append(float(index) / float(source.size() - 1))
+			colors.append(source[index])
 		gradient.offsets = offsets
 		gradient.colors = colors
 		var palette := GradientTexture1D.new()
@@ -378,7 +369,7 @@ void fragment() {
 
 
 func _sync_elements_title_gradient() -> void:
-	if _elements_title_material == null or not TCGModContext.elements_enabled() or not is_inside_tree():
+	if _elements_title_material == null or TCGRulesetHost.active_provider().display_identity().get("title_palette", []).is_empty() or not is_inside_tree():
 		return
 	var viewport_width := maxf(1.0, get_viewport_rect().size.x)
 	var left := minf(_icons_word.get_global_rect().position.x, _minions_word.get_global_rect().position.x)
@@ -413,8 +404,9 @@ func _build_season_filter() -> Array:
 # ---------------------------------------------------------------------------
 
 func _on_campaign_pressed() -> void:
-	if TCGModContext.elements_enabled():
-		_open_elements_screen("campaign")
+	var provider := TCGRulesetHost.active_provider()
+	if provider != TCGRulesetHost.core_provider():
+		_open_provider_screen("campaign", {}, provider)
 		return
 	_show_campaign()
 
@@ -425,30 +417,22 @@ func _on_quickplay_pressed() -> void:
 	_show_guild_select()
 
 func _on_multiplayer_pressed() -> void:
-	if TCGModContext.elements_enabled():
-		_open_elements_screen("multiplayer")
+	var provider := TCGRulesetHost.active_provider()
+	if provider != TCGRulesetHost.core_provider():
+		_open_provider_screen("multiplayer", {}, provider)
 		return
 	_show_multiplayer_browser()
 
 
 ## The active ruleset owns its child flow; the TCG root retains navigation and profile chrome.
-func _open_elements_screen(mode: String, config: Dictionary = {}) -> void:
-	if not TCGModContext.ensure_elements_starter(self, _open_elements_screen.bind(mode, config)):
+func _open_provider_screen(mode: String, config: Dictionary = {}, provider: TCGRulesetProvider = TCGRulesetHost.active_provider()) -> void:
+	if not provider.ensure_entry(self, _open_provider_screen.bind(mode, config, provider)):
 		return
 	if _elements_instance != null:
 		return
-	if mode == "multiplayer":
-		var catalog := TCGModContext.elements_catalog()
-		var library: RefCounted = load(TCGModContext.ELEMENTS_ROOT + "scripts/collection_service.gd").new()
-		library.configure(catalog)
-		var deck: Dictionary = library.active_deck()
-		_elements_instance = load(TCGModContext.ELEMENTS_ROOT + "scripts/multiplayer_controller.gd").new()
-		_elements_instance.configure(catalog, int(deck.get("mark", 6)), deck.get("cards", []))
-		_elements_instance.deck_identity = deck
-	else:
-		_elements_instance = load(TCGModContext.ELEMENTS_ROOT + "scenes/main_menu.tscn").instantiate()
-		_elements_instance.launch_mode = mode
-		_elements_instance.quickplay_config = config
+	_elements_instance = provider.create_route(mode, config)
+	if _elements_instance == null:
+		return
 	_hide_current_menu()
 	_profile_bar.hide()
 	_elements_instance.closed.connect(_close_elements_screen)
@@ -1226,7 +1210,8 @@ func _campaign_opponent_faction() -> int:
 # ---------------------------------------------------------------------------
 
 func _show_guild_select() -> void:
-	if TCGModContext.elements_enabled() and not TCGModContext.ensure_elements_starter(self, _show_guild_select):
+	var provider := TCGRulesetHost.active_provider()
+	if not provider.ensure_entry(self, _show_guild_select):
 		return
 	_hide_current_menu()
 
@@ -1237,12 +1222,8 @@ func _show_guild_select() -> void:
 		return
 
 	# Core and mod catalogues share the same two-seat scene.
-	var select_filter: Array = [Constants.Season.S25, Constants.Season.S26]
-
 	_guild_select_instance = gs_scene.instantiate()
-	if TCGModContext.elements_enabled():
-		_guild_select_instance.set_script(load(TCGModContext.ELEMENTS_ROOT + "scripts/quickplay_select.gd"))
-		select_filter = [Constants.Season.MOD]
+	var select_filter: Array = provider.configure_selector(_guild_select_instance)
 	_profile_bar.hide()
 	# Set season_filter BEFORE add_child() so _build_ui() in _ready() uses the correct value.
 	_guild_select_instance.season_filter = select_filter
@@ -1257,10 +1238,11 @@ func _on_guild_select_back() -> void:
 	_restore_after_submenu()
 
 func _on_guild_select_start(config: Dictionary) -> void:
-	if str(config.get("mod_id", "")) == "iconic_elements":
+	var provider := TCGRulesetHost.active_provider()
+	if provider.owns_match_config(config):
 		_guild_select_instance.hide()
 		_guild_select_instance.process_mode = Node.PROCESS_MODE_DISABLED
-		_open_elements_screen("quickplay", config)
+		_open_provider_screen("quickplay", config, provider)
 		return
 	_last_match_config = config
 
@@ -1594,6 +1576,7 @@ func _compute_loss_penalty() -> int:
 	var tier_scale: float = float(LOSS_PENALTY_TIER_SCALE.get(_campaign_tier_id, 1.0))
 	return maxi(int(round(base * _reward_multiplier * tier_scale)), 0)
 
-func _offer_elements_starter(intentional_entry: bool = false) -> void:
-	if TCGModContext.elements_enabled() and _profile().has_profile():
-		TCGModContext.offer_elements_starter(self, intentional_entry)
+func _offer_ruleset_onboarding(intentional_entry: bool = false) -> void:
+	var provider := TCGRulesetHost.active_provider()
+	if bool(provider.capabilities().get("onboarding", false)) and _profile().has_profile():
+		provider.offer_onboarding(self, intentional_entry)

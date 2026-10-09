@@ -31,4 +31,10 @@ The board is match-scoped, not a resumable saved game. [`card_view_codec.gd`](..
 
 The board owns `match_rng`, shared with its live cards and effect resolvers. Setup, shuffles and committed combat do not consume the process-global stream. AI has separate derived streams, and previews consume neither. Unbound card instances retain the old global fallback for tools and other games. The RNG transition changes historical seeded baselines; see [ADR 0011](../../architecture/decisions/0011-tcg-match-randomness-and-prediction.md).
 
-This ownership map does not certify complete action parity, thread safety, replay compatibility across releases, or save durability. AI planning may run on `JobSystem` with shared board references; these are not immutable copies. Keep concurrent model writes out of that interval; see [AI](ai.md) and [verification](verification.md).
+This ownership map does not certify complete action parity, replay compatibility across releases, or save durability. AI planning currently reads mutable board/card graphs synchronously on the authoritative thread. Plans carry match-generation and state-revision tokens, and delayed application revalidates live state; background planning remains gated on a detached immutable input model. See [AI](ai.md) and [verification](verification.md).
+
+The shared TCG shell resolves menu, profile and editor integration through
+[`TCGRulesetHost`](../../../shared/util/tcg_ruleset_host.gd). Its core and optional Elements
+providers publish capability, display, settings, theme and preset identities without sharing a
+rules engine. Optional provider code remains path-loaded so stripped products do not parse it; see
+[ADR 0078](../../architecture/decisions/0078-tcg-ruleset-host-providers.md).

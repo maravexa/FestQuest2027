@@ -1,0 +1,151 @@
+name: Shared game contracts
+
+on:
+  pull_request:
+    paths:
+      - '.godot-version'
+      - 'project.godot'
+      - 'shared/**'
+      - 'autoloads/**'
+      - 'core/**'
+      - 'shared/data/cards/**'
+      - 'shared/data/decks/**'
+      - 'icons_tcg/**'
+      - 'icons_td/**'
+      - 'mods/iconic_elements/**'
+      - 'tools/**'
+      - '.github/workflows/shared-contracts.yml'
+  push:
+    paths:
+      - '.godot-version'
+      - 'project.godot'
+      - 'shared/**'
+      - 'autoloads/**'
+      - 'core/**'
+      - 'shared/data/cards/**'
+      - 'shared/data/decks/**'
+      - 'icons_tcg/**'
+      - 'icons_td/**'
+      - 'mods/iconic_elements/**'
+      - 'tools/**'
+      - '.github/workflows/shared-contracts.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shared-contracts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  select:
+    runs-on: ubuntu-24.04
+    outputs:
+      tcg: ${{ steps.select.outputs.tcg }}
+      td: ${{ steps.select.outputs.td }}
+      elements: ${{ steps.select.outputs.elements }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+      - name: Test and select contract jobs
+        id: select
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          python3 -m unittest tools/ci/test_select_contract_jobs.py
+          if [[ "$EVENT_NAME" == "workflow_dispatch" || -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
+            python3 tools/ci/select_contract_jobs.py --all --github-output "$GITHUB_OUTPUT"
+          else
+            python3 tools/ci/select_contract_jobs.py --base "$BASE_SHA" --head "$HEAD_SHA" --github-output "$GITHUB_OUTPUT"
+          fi
+
+  tcg:
+    needs: select
+    if: needs.select.outputs.tcg == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Initialize evidence directory
+        run: mkdir -p build/ci/tcg
+      - name: Install pinned Godot editor
+        run: |
+          tools/ci/install_pinned_godot.sh "$RUNNER_TEMP/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+      - name: Run bounded TCG shared contracts
+        run: |
+          tools/ci/bootstrap_contract_project.sh "$RUNNER_TEMP/contract-project" "$GITHUB_WORKSPACE/build/ci/tcg/bootstrap"
+          python3 "$RUNNER_TEMP/contract-project/tools/run_tcg_contract_checks.py" --godot godot --timeout 180 --output "$GITHUB_WORKSPACE/build/ci/tcg/contracts" \
+            --checks menu_standards dropdown filter_chip_layout presentation_lifecycle presentation core_shop_transactions deck_edit_session deck_profile_safety restless_bones_admission
+      - name: Retain TCG evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: shared-tcg-${{ github.run_id }}
+          path: build/ci/tcg/
+          if-no-files-found: error
+          retention-days: 14
+
+  td:
+    needs: select
+    if: needs.select.outputs.td == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Initialize evidence directory
+        run: mkdir -p build/ci/td
+      - name: Install pinned Godot editor
+        run: |
+          tools/ci/install_pinned_godot.sh "$RUNNER_TEMP/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+      - name: Run bounded TD shared contracts
+        run: |
+          tools/ci/bootstrap_contract_project.sh "$RUNNER_TEMP/contract-project" "$GITHUB_WORKSPACE/build/ci/td/bootstrap"
+          python3 "$RUNNER_TEMP/contract-project/tools/run_td_contract_checks.py" --godot godot --timeout 180 --output "$GITHUB_WORKSPACE/build/ci/td/contracts" \
+            --checks ui progress progress_restart specials
+      - name: Retain TD evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: shared-td-${{ github.run_id }}
+          path: build/ci/td/
+          if-no-files-found: error
+          retention-days: 14
+
+  elements:
+    needs: select
+    if: needs.select.outputs.elements == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Initialize evidence directory
+        run: mkdir -p build/ci/elements
+      - name: Install pinned Godot editor
+        run: |
+          tools/ci/install_pinned_godot.sh "$RUNNER_TEMP/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+      - name: Build the native Elements prerequisite
+        run: python3 mods/iconic_elements/native/build_native.py
+      - name: Import project with disposable editor directories
+        run: |
+          tools/ci/bootstrap_contract_project.sh "$RUNNER_TEMP/contract-project" "$GITHUB_WORKSPACE/build/ci/elements/bootstrap" --native-linux
+      - name: Run bounded Elements integration contracts
+        run: |
+          python3 "$RUNNER_TEMP/contract-project/tools/run_tcg_contract_checks.py" --godot godot --timeout 180 --output "$GITHUB_WORKSPACE/build/ci/elements/contracts" \
+            --checks iconic_elements_ui iconic_elements_editing iconic_elements_collection iconic_elements_flow iconic_elements_rewards presentation_model mod_presentation_api profile_lifecycle ruleset_host
+      - name: Retain Elements evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: shared-elements-${{ github.run_id }}
+          path: build/ci/elements/
+          if-no-files-found: error
+          retention-days: 14

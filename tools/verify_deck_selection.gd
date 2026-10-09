@@ -5,6 +5,13 @@ func check(label: String, ok: bool) -> void:
 	if not ok: failures += 1
 func _ready() -> void:
 	await get_tree().process_frame
+	var isolated_root: String = OS.get_environment("TCG_CONTRACT_USER_ROOT").trim_suffix("/")
+	if isolated_root.is_empty() or not OS.get_user_data_dir().begins_with(isolated_root + "/"):
+		push_error("Deck selection checks require the isolated contract runner")
+		get_tree().quit(2)
+		return
+	ProfileMgr.create_profile("Deck Selection Probe",
+		"res://shared/data/decks/s26_starter_decks/redfang_armada_starter.tres")
 	DevTools.set_deck_editor_enabled(true)
 	var builder: Control = load("res://icons_tcg/scenes/deck_builder.tscn").instantiate()
 	add_child(builder)

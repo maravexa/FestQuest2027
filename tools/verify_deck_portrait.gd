@@ -1,5 +1,4 @@
-## Run with isolated persistence: XDG_DATA_HOME=/tmp/fq-portrait-tests FQ_TEST_DATA=1
-## godot --headless tools/verify_deck_portrait.tscn -- --no-mods
+## Run through tools/run_tcg_contract_checks.py --checks deck_portrait.
 extends Node
 var failures: int = 0
 
@@ -12,8 +11,9 @@ func _ready() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
-	if OS.get_environment("FQ_TEST_DATA") != "1" or not OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/"):
-		push_error("Use an isolated /tmp XDG_DATA_HOME and FQ_TEST_DATA=1 for this persistence probe.")
+	var isolated := OS.get_environment("TCG_CONTRACT_USER_ROOT")
+	if isolated.is_empty() or not OS.get_user_data_dir().begins_with(isolated + "/"):
+		push_error("Deck portrait checks require an isolated TCG_CONTRACT_USER_ROOT.")
 		get_tree().quit(1)
 		return
 	ProfileMgr.create_profile("Portrait Probe", "res://shared/data/decks/s26_starter_decks/redfang_armada_starter.tres")

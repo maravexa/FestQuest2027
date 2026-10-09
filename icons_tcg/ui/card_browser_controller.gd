@@ -12,6 +12,8 @@
 class_name CardBrowserController
 extends VBoxContainer
 
+const FILTER_CHIPS = preload("res://shared/ui/filter_chip_layout.gd")
+
 signal card_selected(card_def: CardDefinition)
 signal card_double_clicked(card_def: CardDefinition)
 signal card_right_clicked(card_def: CardDefinition)
@@ -31,7 +33,7 @@ signal filter_sync_toggled(enabled: bool)
 
 ## Set on a filter chip whose colour lives in its BORDER (the mod-orange Source chips): carries the
 ## row's shared grey fill so _set_filter_button_active can light it without repainting the grey away.
-const NEUTRAL_FILL_META: StringName = &"filter_neutral_fill"
+const NEUTRAL_FILL_META: StringName = FILTER_CHIPS.NEUTRAL_FILL_META
 
 ## Optional presentation/ownership seams for detached catalogues; defaults preserve core behavior.
 var tile_factory: Callable
@@ -1089,75 +1091,19 @@ func _rebuild_source_buttons() -> void:
 ## buttons four across on the lines below. Returns [title_button, button_grid] so the caller can
 ## track the title for highlighting and append buttons to the grid.
 func _add_filter_grid_section(parent: VBoxContainer, title_text: String, all_callback: Callable) -> Array:
-	# Group the title and its button grid tightly so they read as one block; the left column's
-	# wider separation pads each group apart from the next.
-	var section: VBoxContainer = VBoxContainer.new()
-	section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	section.add_theme_constant_override("separation", 4)
-	parent.add_child(section)
-
-	var title: Button = _make_label_button(title_text, 13, Color(0.7, 0.7, 0.7), all_callback)
-	section.add_child(title)
-
-	# Four buttons across, equal width, on the lines below the title.
-	var grid: GridContainer = GridContainer.new()
-	grid.columns = 4
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 4)
-	grid.add_theme_constant_override("v_separation", 4)
-	section.add_child(grid)
-	return [title, grid]
+	return FILTER_CHIPS.create_section(parent, title_text, all_callback)
 
 ## A label-styled button used as a filter group's title (Source/Type/Rarity/Sort) and for the
 ## season toggles + "Guild" master toggle. It sits on its own line above the button grid — never
 ## inside it — so the highlight helpers, which only walk the grid's children, never restyle it.
 func _make_label_button(text: String, font_size: int, font_color: Color, callback: Callable) -> Button:
-	var button: Button = Button.new()
-	button.text = text
-	button.flat = true
-	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	button.add_theme_font_size_override("font_size", font_size)
-	button.add_theme_color_override("font_color", font_color)
-	button.add_theme_color_override("font_hover_color", Color(0.95, 0.95, 0.98))
-	button.custom_minimum_size.x = 60
-	# Flat label-buttons have no stylebox padding to give them body; on touch, floor the height
-	# so the season / group toggles are tappable (identity on desktop: button_height(0) == 0).
-	button.custom_minimum_size.y = UITouch.button_height(0)
-	button.pressed.connect(callback)
-	return button
+	return FILTER_CHIPS.create_heading(text, font_size, font_color, callback)
 
 ## Adds one filter button to `row` and returns it. `row` is a Container rather than a GridContainer
 ## so the lone GROUP / UNLOCKED toggles can share the exact look of the grouped filter buttons while
 ## sitting in their own horizontal row.
 func _add_filter_button(row: Container, text: String, callback: Callable) -> Button:
-	var button: Button = Button.new()
-	# Filter chips are labels, not prose — upper-cased so the whole filter column reads as one set.
-	button.text = text.to_upper()
-	button.add_theme_font_size_override("font_size", UITouch.font_px(12))
-	# Equal width across the 4-column grid; clip long labels rather than stretch the column.
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.clip_text = true
-	button.custom_minimum_size = Vector2(0, UITouch.button_height(30))
-	button.pressed.connect(callback)
-
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0.15, 0.15, 0.2, 0.9)
-	style.border_color = Color(0.3, 0.3, 0.4, 0.6)
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(4)
-	style.content_margin_left = 8
-	style.content_margin_right = 8
-	style.content_margin_top = 4
-	style.content_margin_bottom = 4
-	button.add_theme_stylebox_override("normal", style)
-
-	var hover: StyleBoxFlat = style.duplicate()
-	hover.bg_color = Color(0.25, 0.25, 0.35, 0.95)
-	button.add_theme_stylebox_override("hover", hover)
-
-	button.add_theme_color_override("font_color", Color.WHITE)
-	row.add_child(button)
-	return button
+	return FILTER_CHIPS.create_button(row, text, callback)
 
 ## True when this loaded mod declares Icons & Minions among its target games — or declares none at
 ## all, which the loader treats as "applies to every game".
@@ -1181,19 +1127,7 @@ func _mod_targets_this_game(mod: Dictionary) -> bool:
 ## border colour, which for a tinted chip would repaint the grey away the first time the row is
 ## highlighted. NEUTRAL_FILL_META carries the grey forward so that helper can honour it.
 func _tint_filter_button(button: Button, color: Color) -> void:
-	if button == null:
-		return
-	var base: StyleBoxFlat = button.get_theme_stylebox("normal") as StyleBoxFlat
-	if base != null:
-		button.set_meta(NEUTRAL_FILL_META, base.bg_color)
-	for state: String in ["normal", "hover"]:
-		var state_box: StyleBoxFlat = button.get_theme_stylebox(state) as StyleBoxFlat
-		if state_box == null:
-			continue
-		var style: StyleBoxFlat = state_box.duplicate()
-		style.border_color = color
-		button.add_theme_stylebox_override(state, style)
-	button.add_theme_color_override("font_color", color)
+	FILTER_CHIPS.tint(button, color)
 
 
 func _add_rarity_button(row: GridContainer, text: String, rarity: int, rarity_color: Color) -> void:
@@ -1319,22 +1253,7 @@ func _highlight_active_filter(grid: GridContainer, active_index: int) -> void:
 ## buttons (rarity, sort) as well as the plain ones, and re-applying it is idempotent — duplicate()
 ## carries the border colour forward untouched.
 func _set_filter_button_active(button: Button, active: bool) -> void:
-	if button == null:
-		return
-	var base_style: StyleBoxFlat = button.get_theme_stylebox("normal") as StyleBoxFlat
-	if base_style == null:
-		return
-	var style: StyleBoxFlat = base_style.duplicate()
-	if button.has_meta(NEUTRAL_FILL_META):
-		# A semantically-bordered chip (the mod-orange Source chips) keeps the row's shared grey fill
-		# — its colour is carried by the border and the text. Lit is that grey lightened; the border
-		# thickening below still marks the selection.
-		var neutral: Color = button.get_meta(NEUTRAL_FILL_META)
-		style.bg_color = neutral.lightened(0.22) if active else neutral
-	else:
-		style.bg_color = style.border_color.lerp(Color.BLACK, 0.3 if active else 0.7)
-	style.set_border_width_all(2 if active else 1)
-	button.add_theme_stylebox_override("normal", style)
+	FILTER_CHIPS.set_active(button, active)
 
 ## Guild buttons keep their faction primary fill as the background regardless of
 ## selection state — unlike _highlight_active_filter, which derives the fill from

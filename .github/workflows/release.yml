@@ -18,9 +18,6 @@ jobs:
   validate-and-export:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
-    env:
-      # Official Godot 4.7.2 Linux editor release asset; update with .godot-version.
-      GODOT_EDITOR_SHA256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
     steps:
       - name: Check out source
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -37,19 +34,8 @@ jobs:
             libxkbcommon-dev libfontconfig1 libgl1-mesa-dri xvfb unzip zip bc
 
       - name: Install the pinned editor
-        shell: bash
         run: |
-          set -euo pipefail
-          version="$(cat .godot-version)"
-          asset="Godot_v${version}-stable_linux.x86_64.zip"
-          mkdir -p "$RUNNER_TEMP/godot-editor"
-          curl --fail --location --retry 3 \
-            "https://github.com/godotengine/godot-builds/releases/download/${version}-stable/$asset" \
-            --output "$RUNNER_TEMP/godot-editor/$asset"
-          printf '%s  %s\n' "$GODOT_EDITOR_SHA256" "$RUNNER_TEMP/godot-editor/$asset" | sha256sum --check --strict
-          unzip -q "$RUNNER_TEMP/godot-editor/$asset" -d "$RUNNER_TEMP/godot-editor"
-          mv "$RUNNER_TEMP/godot-editor/Godot_v${version}-stable_linux.x86_64" "$RUNNER_TEMP/godot-editor/godot"
-          chmod +x "$RUNNER_TEMP/godot-editor/godot"
+          tools/ci/install_pinned_godot.sh "$RUNNER_TEMP/godot-editor"
           echo "$RUNNER_TEMP/godot-editor" >> "$GITHUB_PATH"
 
       - name: Restore matching custom templates

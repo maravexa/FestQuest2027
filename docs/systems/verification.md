@@ -13,6 +13,14 @@ Verification artifacts live primarily in `tools/`: Godot verification scenes, pr
 
 ## Primary locations
 
+[Shared game contract CI](../../.github/workflows/shared-contracts.yml) selects bounded
+TCG, TD and Elements checks from changed dependencies, including deleted files.
+Jobs clean-import disposable source snapshots and retain preparation manifests and
+fail-closed runner evidence. The Elements job builds its Linux native prerequisite;
+the separate integrity workflow retains native-engine checks. These jobs do not
+replace rendered, device, LAN or release/export acceptance. See
+[ADR 0077](../architecture/decisions/0077-dependency-aware-shared-contract-ci.md).
+
 - `tools/verify_*.tscn` and `tools/verify_*.gd`: focused checks
 - `tools/probe_*.tscn` and `tools/probe_*.gd`: diagnostic/manual probes
 - `tools/tcg_sim/`: headless balance simulation

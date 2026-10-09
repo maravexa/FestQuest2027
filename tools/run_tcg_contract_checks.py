@@ -24,8 +24,17 @@ BUNDLED_MOD_CHECKS.add("mod_achievements")
 BUNDLED_MOD_CHECKS.add("mod_presentation_api")
 BUNDLED_MOD_CHECKS.add("iconic_elements_oracle")
 BUNDLED_MOD_CHECKS.add("presentation_model")
+BUNDLED_MOD_CHECKS.add("ruleset_host")
 # A zero exit alone cannot distinguish a complete GDScript check from an aborted section.
 CHECKS = {
+    "restless_bones_admission": (["tools/verify_tcg_restless_bones_admission.tscn"], r"^TCG RESTLESS BONES ADMISSION: PASS \(0 failures\)$"),
+    "deck_profile_safety": (["tools/verify_deck_profile_safe_persistence.tscn"], r"^RESULT: PASS$"),
+    "filter_chip_layout": (["tools/verify_filter_chip_layout.tscn"], r"^RESULT: PASS$"),
+    "deck_xl": (["tools/verify_deckxl.tscn"], r"^RESULT: PASS$"),
+    "deck_portrait": (["tools/verify_deck_portrait.tscn"], r"^Deck portrait verification: 0 failures$"),
+    "deck_selection": (["tools/verify_deck_selection.tscn"], r"^RESULT: PASS$"),
+    "deck_edit_session": (["tools/verify_player_deck_editing_session.tscn"], r"^RESULT: PASS$"),
+    "ruleset_host": (["mods/iconic_elements/tests/verify_ruleset_host.tscn"], r"^Ruleset host: [0-9]+ checks, 0 failures$"),
     "presentation_lifecycle": (["tools/verify_presentation_lifecycle.tscn"], r"^PRESENTATION LIFECYCLE CHECKS PASSED$"),
     "particle_runtime_quality": (["tools/verify_particle_runtime_quality.tscn"], r"^PARTICLE RUNTIME QUALITY: PASS \(0 failures\)$"),
     "presentation_model": (["mods/iconic_elements/tests/verify_presentation_model.tscn"], r"^Presentation model checks: 0 failure\(s\)$"),

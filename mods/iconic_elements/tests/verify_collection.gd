@@ -189,6 +189,30 @@ func run() -> void:
 	check(view._stat_filter.item_count == 6 and view._element_buttons.size() == 13, "stat and element filters use Elements fields")
 	var elements_grid: Node = view._element_buttons[1].get_parent()
 	check(elements_grid is GridContainer and elements_grid.columns == 3 and elements_grid.get_child_count() == 12, "twelve elements use three columns and four rows")
+	var previous_window_size := get_window().size
+	var previous_content_scale_size := get_window().content_scale_size
+	get_window().size = Vector2i(1024, 600)
+	get_window().content_scale_size = Vector2i(1024, 600)
+	await frames()
+	check(get_viewport().get_visible_rect().size == Vector2(1024, 600),
+		"Elements filter fixture uses the supported 1024x600 logical viewport")
+	var filter_viewport: Rect2 = view._shell.filter_scroll.get_global_rect()
+	check(view._type_buttons.all(func(button: Button) -> bool:
+		return filter_viewport.encloses(button.get_global_rect())),
+		"mounted Elements type filters stay inside the scroll-owned sidebar at 1024x600 floor")
+	await capture("filters-floor")
+	get_window().size = Vector2i(600, 900)
+	get_window().content_scale_size = Vector2i(600, 900)
+	await frames()
+	check(get_viewport().get_visible_rect().size == Vector2(600, 900),
+		"Elements filter fixture applies its narrow logical viewport")
+	filter_viewport = view._shell.filter_scroll.get_global_rect()
+	check(view._type_buttons.all(func(button: Button) -> bool:
+		return filter_viewport.encloses(button.get_global_rect())),
+		"mounted Elements type filters remain contained by their scroll owner at narrow width")
+	get_window().size = previous_window_size
+	get_window().content_scale_size = previous_content_scale_size
+	await frames()
 	check(view._element_buttons[0].get_parent() != elements_grid, "Chroma filter stays separate from the twelve elements")
 	check(view._element_buttons.all(func(button: Button) -> bool: return button.custom_minimum_size.y >= 60 and button.get_theme_constant("icon_max_width") == 40), "element filter buttons provide sixty-pixel height and larger symbols")
 	view._element_buttons[7].pressed.emit()

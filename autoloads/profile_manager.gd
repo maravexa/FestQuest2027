@@ -621,8 +621,8 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 		deck.deck_name = starter.deck_name
 		deck.card_ids = starter.card_ids.duplicate()
 		var deck_mgr: Node = _sibling("DeckMgr")
-		deck_mgr.save_deck(deck)
-		deck_mgr.set_active_deck(StringName(deck.deck_name))
+		if deck_mgr.save_deck(deck) == OK:
+			deck_mgr.set_active_deck(StringName(deck.deck_name))
 
 	# The new profile has no custom cards yet; clear any previously-loaded ones.
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")

@@ -1433,7 +1433,7 @@ func _run_ai_restless_bones(side: bool) -> void:
 					and cost < GraveyardResolver.restless_bones_cost(board_state, best, side)):
 				best_score = score
 				best = card
-		if not _resolve_restless_bones(best, side):
+		if not _commit_restless_bones(side, best):
 			return
 
 ## TUTORIAL: parks the calling AI loop while the action gate reports held. Loops rather than
@@ -1685,9 +1685,33 @@ func _resolve_recycle_gear(attacker: TCGCardInstance, is_player: bool, source_is
 func request_restless_bones(creature: TCGCardInstance) -> bool:
 	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY or not _waiting_for_player_combat:
 		return false
-	return _resolve_restless_bones(creature, true)
+	return _commit_restless_bones(true, creature)
 
-func _resolve_restless_bones(creature: TCGCardInstance, side: bool) -> bool:
+## Side-explicit, mutation-free admission for the Restless Bones graveyard activation. Driver
+## gates (_waiting_for_player_combat / awaiting_remote_play) remain with their input surfaces;
+## match legality is shared by local, remote, and AI callers.
+func validate_restless_bones(side: bool, creature: TCGCardInstance) -> Dictionary:
+	if board_state == null or match_state != MatchState.IN_PROGRESS \
+			or current_phase != Constants.TurnPhase.PLAY or is_player_turn != side:
+		return {"ok": false}
+	if creature == null or not board_state.get_graveyard(side).has(creature):
+		return {"ok": false}
+	if creature.definition == null or creature.controller_is_player != side \
+			or creature.definition.card_class != Constants.CardClass.MINION \
+			or not creature.has_intrinsic_keyword(&"RESTLESS_BONES"):
+		return {"ok": false}
+	var slot: int = board_state.get_first_empty_slot(side, Constants.BoardRow.FRONT)
+	var cost: int = GraveyardResolver.restless_bones_cost(board_state, creature, side)
+	if slot < 0 or cost > active_spawn_points:
+		return {"ok": false}
+	return {"ok": true, "card": creature, "cost": cost, "slot": slot}
+
+## Revalidates immediately before the existing resolver transaction, then preserves its authored
+## placement/reset behavior and the established SP, stats, spawn, activation, and revision order.
+func _commit_restless_bones(side: bool, creature: TCGCardInstance) -> bool:
+	var admission: Dictionary = validate_restless_bones(side, creature)
+	if not admission.ok:
+		return false
 	var results: Dictionary = GraveyardResolver.resolve_restless_bones(
 		board_state, side, creature, active_spawn_points)
 	if results.get("targets_hit", []).is_empty():
@@ -1778,12 +1802,12 @@ func apply_remote_spawn(hand_index: int, slot: int) -> bool:
 	return _do_spawn(candidate["card"], board_state.get_hand(side), hand_index, candidate["row"], slot, side)
 
 ## Remote Restless Bones purchase. The stable instance id resolves to the actual graveyard card on
-## the host; _resolve_restless_bones then performs the same ownership, keyword, space, and live-SP
-## checks as the local path.
+## the host; the shared validator/commit then performs the same ownership, keyword, space, and
+## live-SP checks as the local and AI paths.
 func apply_remote_restless_bones(creature: TCGCardInstance) -> bool:
 	if not _remote_turn_active() or current_phase != Constants.TurnPhase.PLAY or not awaiting_remote_play:
 		return false
-	return _resolve_restless_bones(creature, is_player_turn)
+	return _commit_restless_bones(is_player_turn, creature)
 
 ## Remote player's paid draw request. The shared mutation rechecks SP, deck, hand cap, and turn.
 func apply_remote_purchase_draw() -> bool:

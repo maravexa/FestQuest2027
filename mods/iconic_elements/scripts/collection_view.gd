@@ -12,6 +12,7 @@ const DeckCode = preload("res://mods/iconic_elements/scripts/deck_code.gd")
 const Collection = preload("res://mods/iconic_elements/scripts/collection_service.gd")
 const ElementHeader = preload("res://mods/iconic_elements/scripts/deck_header.gd")
 const Shell = preload("res://icons_tcg/ui/deck_shop_shell.gd")
+const FilterChips = preload("res://shared/ui/filter_chip_layout.gd")
 const HandTile = preload("res://mods/iconic_elements/scripts/hand_card.gd")
 const FieldTile = preload("res://mods/iconic_elements/scripts/card_view.gd")
 const ShopTile = preload("res://mods/iconic_elements/scripts/shop_card.gd")
@@ -159,7 +160,7 @@ func _build_inventory() -> void:
 
 func _build_filters() -> void:
 	var column := Style.column(_shell.filter_scroll, 10)
-	var season := _inventory_browser.create_filter_heading("EtG", 16, MenuStyle.MOD_ORANGE, func() -> void: set_filter("element", -1))
+	var season := FilterChips.create_heading("EtG", 16, MenuStyle.MOD_ORANGE, func() -> void: set_filter("element", -1))
 	column.add_child(season)
 	_search = LineEdit.new()
 	_search.context_menu_enabled = false
@@ -168,21 +169,19 @@ func _build_filters() -> void:
 	_search.custom_minimum_size.y = 36
 	_search.text_changed.connect(func(_text: String) -> void: _filter_cards())
 	column.add_child(_search)
-	var types: Array = _inventory_browser.create_filter_section(column, "Types", func() -> void: set_filter("kind", ""))
+	var types: Array = FilterChips.create_section(column, "Types", func() -> void: set_filter("kind", ""), 2)
 	var type_grid: GridContainer = types[1]
-	type_grid.columns = 2
 	for index: int in TYPE_KEYS.size():
-		_type_buttons.append(_inventory_browser.create_filter_button(type_grid, TYPE_LABELS[index], set_filter.bind("kind", TYPE_KEYS[index])))
-	var elements: Array = _inventory_browser.create_filter_section(column, "Elements", func() -> void: set_filter("element", -1))
+		_type_buttons.append(FilterChips.create_button(type_grid, TYPE_LABELS[index], set_filter.bind("kind", TYPE_KEYS[index])))
+	var elements: Array = FilterChips.create_section(column, "Elements", func() -> void: set_filter("element", -1), 3)
 	var element_grid: GridContainer = elements[1]
-	element_grid.columns = 3
 	# Chroma is neutral; the twelve elements keep a three-by-four layout.
 	var neutral_row := HBoxContainer.new()
 	var element_section := element_grid.get_parent()
 	element_section.add_child(neutral_row)
 	element_section.move_child(neutral_row, element_grid.get_index())
 	for element: int in range(13):
-		var button := _inventory_browser.create_filter_button(neutral_row if element == 0 else element_grid, "CHROMA" if element == 0 else "", set_filter.bind("element", element))
+		var button := FilterChips.create_button(neutral_row if element == 0 else element_grid, "CHROMA" if element == 0 else "", set_filter.bind("element", element))
 		button.icon = Adapter.pip_texture(element)
 		button.expand_icon = true
 		button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if element == 0 else HORIZONTAL_ALIGNMENT_CENTER
@@ -191,7 +190,7 @@ func _build_filters() -> void:
 		button.custom_minimum_size.y = UITouch.button_height(ELEMENT_FILTER_HEIGHT)
 		button.add_theme_constant_override("icon_max_width", 40)
 		button.tooltip_text = Catalog.ELEMENTS[element]
-		_inventory_browser.tint_filter_button(button, Adapter.element_text_color(element))
+		FilterChips.tint(button, Adapter.element_text_color(element))
 		_element_buttons.append(button)
 	Style.label(column, "Stats", 13, Style.MUTED)
 	_stat_filter = ThemedDropdown.new()
@@ -225,14 +224,14 @@ func _build_filters() -> void:
 		_filter_cards())
 	var toggles := HBoxContainer.new()
 	column.add_child(toggles)
-	_group_button = _inventory_browser.create_filter_button(toggles, "GROUP", func() -> void:
+	_group_button = FilterChips.create_button(toggles, "GROUP", func() -> void:
 		_inventory_browser.set_grouped(not _inventory_browser.is_grouped())
-		_inventory_browser.set_filter_button_active(_group_button, _inventory_browser.is_grouped()))
+		FilterChips.set_active(_group_button, _inventory_browser.is_grouped()))
 	_group_button.tooltip_text = "Group identical copies"
-	_inventory_browser.set_filter_button_active(_group_button, true)
-	_upgraded_button = _inventory_browser.create_filter_button(toggles, "UPGRADED", func() -> void:
+	FilterChips.set_active(_group_button, true)
+	_upgraded_button = FilterChips.create_button(toggles, "UPGRADED", func() -> void:
 		_upgraded_only = not _upgraded_only
-		_inventory_browser.set_filter_button_active(_upgraded_button, _upgraded_only)
+		FilterChips.set_active(_upgraded_button, _upgraded_only)
 		_filter_cards())
 	_upgraded_button.tooltip_text = "Show only upgraded cards"
 

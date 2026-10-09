@@ -3,6 +3,8 @@
 ## are separate concerns. CardCollectionMgr only tracks owned cards.
 extends Node
 
+const ProfileJSON = preload("res://shared/util/profile_json.gd")
+
 signal deck_saved(deck: DeckDefinition)
 ## Emitted only when an XL deck is saved through the player deck API. Consumers with XL-specific
 ## behavior do not have to infer which of the two independent deck stores changed.
@@ -159,10 +161,12 @@ func _append_missing_resource_decks(dir_path: String, destination: Array[DeckDef
 # ---------------------------------------------------------------------------
 
 ## Saves a deck. If a deck with the same deck_name already exists it is replaced.
-func save_deck(deck: DeckDefinition) -> void:
+func save_deck(deck: DeckDefinition) -> Error:
 	if deck == null:
 		push_warning("DeckMgr.save_deck: null deck")
-		return
+		return ERR_INVALID_PARAMETER
+	var previous_decks: Array[DeckDefinition] = _decks.duplicate()
+	var previous_active: StringName = _active_deck_name
 	var replaced: bool = false
 	for i: int in range(_decks.size()):
 		if _decks[i].deck_name == deck.deck_name:
@@ -177,10 +181,14 @@ func save_deck(deck: DeckDefinition) -> void:
 	if _active_deck_name == &"":
 		_active_deck_name = StringName(deck.deck_name)
 		adopted = true
-	_save_to_disk()
+	if not _save_to_disk():
+		_decks = previous_decks
+		_active_deck_name = previous_active
+		return ERR_CANT_CREATE
 	deck_saved.emit(deck)
 	if adopted:
 		active_deck_changed.emit(_active_deck_name)
+	return OK
 
 ## Removes a deck by name.
 func delete_deck(deck_name: StringName) -> void:
@@ -265,10 +273,13 @@ func get_deck_type_vector(deck: DeckDefinition) -> Vector3i:
 # ---------------------------------------------------------------------------
 
 ## Saves an XL deck, replacing any XL deck with the same deck_name.
-func save_xl_deck(deck: DeckDefinition) -> void:
+func save_xl_deck(deck: DeckDefinition) -> Error:
 	if deck == null:
 		push_warning("DeckMgr.save_xl_deck: null deck")
-		return
+		return ERR_INVALID_PARAMETER
+	var previous_decks: Array[DeckDefinition] = _xl_decks.duplicate()
+	var previous_active: StringName = _active_xl_deck_name
+	var previous_saved_xl: bool = _has_saved_xl_deck
 	var replaced: bool = false
 	for i: int in range(_xl_decks.size()):
 		if _xl_decks[i].deck_name == deck.deck_name:
@@ -282,11 +293,16 @@ func save_xl_deck(deck: DeckDefinition) -> void:
 		_active_xl_deck_name = StringName(deck.deck_name)
 		adopted = true
 	_has_saved_xl_deck = true
-	_save_to_disk()
+	if not _save_to_disk():
+		_xl_decks = previous_decks
+		_active_xl_deck_name = previous_active
+		_has_saved_xl_deck = previous_saved_xl
+		return ERR_CANT_CREATE
 	deck_saved.emit(deck)
 	xl_deck_saved.emit(deck)
 	if adopted:
 		active_deck_changed.emit(_active_xl_deck_name)
+	return OK
 
 ## Removes an XL deck by name.
 func delete_xl_deck(deck_name: StringName) -> void:
@@ -427,14 +443,10 @@ func _save_to_disk() -> bool:
 	if not _profile().has_profile():
 		return false
 	var path: String = _profile().get_profile_path(DECKS_FILE)
-	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
-	if file == null:
-		push_warning("DeckMgr: cannot write decks to '%s'" % path)
-		return false
-	file.store_string(JSON.stringify(serialize(), "\t"))
-	var ok: bool = file.get_error() == OK
-	file.close()
-	return ok
+	var error: Error = ProfileJSON.write(path, serialize())
+	if error != OK:
+		push_warning("DeckMgr: cannot write decks to '%s' (%s)" % [path, error_string(error)])
+	return error == OK
 
 func _load_from_disk() -> void:
 	var path: String = _profile().get_profile_path(DECKS_FILE)

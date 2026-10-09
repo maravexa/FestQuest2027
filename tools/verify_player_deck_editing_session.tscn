@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource path="res://tools/verify_player_deck_editing_session.gd" type="Script" id="1"]
+
+[node name="VerifyPlayerDeckEditingSession" type="Node"]
+script = ExtResource("1")

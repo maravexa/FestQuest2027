@@ -41,6 +41,34 @@ The labels below are printed by [the documentation contract scene](../../../tool
 
 ## Focused contracts
 
+`deck_edit_session` checks detached Standard/XL drafts, format and dirty identity,
+combine operations, production validation/resource construction, and format-specific
+save routing with a fake manager. Roster and authored-resource persistence remain
+outside the session.
+
+`deck_profile_safety` exercises real Standard/XL saves in disposable profiles,
+forced temporary-file write failures, runtime/disk preservation, signal suppression,
+mounted editor profile-switch reset, and stale draft rejection.
+Keep `deck_selection`, `deck_portrait` and `deck_xl` for existing active-deck,
+immediate portrait persistence and format/combine behavior.
+
+`filter_chip_layout` checks shared filter-chip construction and the card browser's
+compatibility factories. Elements collection/editing checks exercise domain filtering;
+the helper owns presentation, not filtering policy or card data.
+The mounted collection check verifies filter containment at logical 1024×600 and
+600×900 sizes. This does not certify whole-shell narrow-layout support: dense card
+tiles and detail text still need a separate responsive readability pass.
+
+`ruleset_host` checks core/Elements provider selection, host identities, optional-pack
+gating and route/editor factories in a disposable profile. Keep `iconic_elements_flow`
+and `profile_lifecycle` for onboarding and profile-switch integration.
+
+The [shared contract workflow](../../../.github/workflows/shared-contracts.yml)
+selects bounded TCG, TD and Elements jobs from changed dependencies. Each job imports
+a fresh prepared snapshot with disposable editor directories before running focused
+checks; Elements builds its Linux native prerequisite. Source preparation and strict
+logs are retained as artifacts. See [ADR 0077](../../architecture/decisions/0077-dependency-aware-shared-contract-ci.md).
+
 `core_shop_transactions` exercises committed buy/sell/unlock state, duplicate
 identities, coherent signal observations, failed writes, journal recovery and
 stale-profile rejection. `core_shop_restart` uses two processes sharing one
@@ -60,6 +88,10 @@ compatibility. Keep `presentation`, `mod_presentation_api`, `iconic_elements_ui`
 `actions_rng` also holds a real AI continuation at its action gate or timer, then
 concedes, starts a replacement match, or queues its manager for deletion. Releasing
 the wait must neither apply the stale hand action nor advance the replacement turn.
+
+`restless_bones_admission` exercises the shared side-explicit graveyard activation
+boundary, local/remote/AI routes and mutation-free rejection. This is not coverage
+for LAUNCHER, RAISE_DEAD, RECYCLE or AMPLIFY activation parity.
 
 `dropdown` and `editor_dropdown` exercise the production shared selector's
 filtering, metadata, focus and editor popup layout. Rendered/device acceptance

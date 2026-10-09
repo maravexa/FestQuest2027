@@ -236,6 +236,8 @@ func _ready() -> void:
 	# before the player has reopened the mod that originally registered its provider.
 	if str(_profile().get_profile_picture()).begins_with("external:iconic_elements:") \
 			or str(_profile().get_banner()).begins_with("iconic_element_"):
+		# These persisted prefixes identify the optional owner even when this bar belongs to TD or
+		# another host game. The compatibility facade resolves that provider independently of chrome.
 		TCGModContext.ensure_elements_profile_cosmetics()
 	_build_bar()
 
@@ -700,7 +702,7 @@ func _on_custom_currency_changed(_currency_id: String, _new_amount: int) -> void
 
 func _refresh_doubloon_display() -> void:
 	if _doubloon_count_label != null:
-		var currency_id := TCGModContext.currency_id(game_context)
+		var currency_id := TCGRulesetHost.active_provider(game_context).currency_id()
 		_doubloon_count_label.text = str(CurrencyMgr.get_doubloons_raw() if currency_id.is_empty() else CurrencyMgr.get_currency(currency_id))
 		_counter_coin.configure(CurrencyMgr.get_currency_definition(currency_id))
 		_queue_header_layout()
@@ -869,7 +871,7 @@ func _open_dev_console() -> void:
 	# Tell the console which mini-game it is running under so it filters its cheats accordingly
 	# (set before add_child so the console reads it in _ready).
 	if console is DevConsoleController:
-		(console as DevConsoleController).game_context = TCGModContext.effective_game(game_context)
+		(console as DevConsoleController).game_context = TCGRulesetHost.active_provider(game_context).console_game(game_context)
 		(console as DevConsoleController).editor_requested.connect(_on_dev_editor_requested)
 	console.z_index = 100
 	add_child(console)
@@ -958,12 +960,12 @@ func open_editor(view: int, preselect_card_id: StringName = &"") -> void:
 		_show_first_run()
 		return
 	_close_editor()
-	if TCGModContext.elements_enabled(game_context) and not roster_mode:
-		if not TCGModContext.ensure_elements_starter(self, open_editor.bind(view, preselect_card_id)):
+	var provider := TCGRulesetHost.active_provider(game_context)
+	if provider != TCGRulesetHost.core_provider() and not roster_mode:
+		if not provider.ensure_entry(self, open_editor.bind(view, preselect_card_id)):
 			return
-		var script := load(TCGModContext.ELEMENTS_ROOT + "scripts/collection_view.gd") as GDScript
-		var elements: Control = script.new()
-		elements.configure(TCGModContext.elements_catalog(), view == EditorNavBar.View.SHOP or view == EditorNavBar.View.CARD_EDITOR)
+		var elements: Control = provider.create_editor(view, preselect_card_id)
+		if elements == null: return
 		elements.z_index = 100
 		_editor_overlay = elements
 		add_child(elements)
