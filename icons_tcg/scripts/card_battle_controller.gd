@@ -73,10 +73,11 @@ var emit_net_tracers: bool = false
 signal board_display_changed
 
 ## Lightweight viewer selection (mirrors the relayed-action shape, not the full state machine).
-enum ViewerSel { NONE, HAND_CREATURE, HAND_GEAR, HAND_SPECIAL, ATTACKER }
+enum ViewerSel { NONE, HAND_CREATURE, HAND_GEAR, HAND_SPECIAL, ATTACKER, LAUNCHER_SACRIFICE, LAUNCHER_TARGET }
 var _v_sel: ViewerSel = ViewerSel.NONE
 var _v_hand_index: int = -1
 var _v_attacker_inst: int = 0
+var _v_launch_sacrifice_inst: int = 0
 var _v_stance: Constants.Stance = Constants.Stance.ATTACK
 var _v_your_turn: bool = false
 ## Whether the LOCAL board's player (bottom) side is the one currently acting. Distinct from
@@ -2922,9 +2923,11 @@ func _highlight_launch_candidates(launcher: TCGCardInstance) -> void:
 	for ally: TCGCardInstance in friendly:
 		if ally == launcher or not ally.is_alive():
 			continue
+		if not TCGMatchManager.is_valid_launch_sacrifice(launcher, ally):
+			continue
 		if ally.has_intrinsic_keyword(&"LAUNCHABLE"):
 			launchable_list.append(ally)
-		elif ally.can_be_targeted():
+		else:
 			sacrifice_list.append(ally)
 	# Red border for sacrifices (destroyed on launch), green for LAUNCHABLE (survives)
 	_game_board.highlight_valid_targets(sacrifice_list, "valid_target")
@@ -2956,7 +2959,7 @@ func _handle_launcher_sacrifice_click(slot_index: int, is_front_row: bool, is_pl
 	# Friendly creature clicked — must be a valid launch candidate (not the launcher itself)
 	if creature == _launch_attacker:
 		return
-	if not creature.has_intrinsic_keyword(&"LAUNCHABLE") and not creature.can_be_targeted():
+	if not TCGMatchManager.is_valid_launch_sacrifice(_launch_attacker, creature):
 		return
 	_launch_sacrifice = creature
 	# Transition to enemy-target selection: show enemy highlights using the launcher

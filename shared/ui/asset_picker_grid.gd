@@ -29,12 +29,18 @@ var _allowed_sources: Array[int] = []
 # selected, or -1 for "All Types". Lets a host default the view to one type within a multi-type scope.
 var _default_type: int = -1
 var _query := AssetCatalog.AssetQuery.new()
+## Unified-theme context for the selector faces/popups. Empty keeps the shared dropdown default.
+## Set before entering the tree so every rebuilt selector retains the same presentation contract.
+var filter_theme_context: StringName = &""
 
 # Filter-bar widgets (rebuilt by _build_header on each _build()).
 var _type_opt: OptionButton = null
 var _source_opt: OptionButton = null
 var _category_opt: OptionButton = null
 var _search_edit: LineEdit = null
+var _filter_bar: BoxContainer = null
+const NARROW_FILTER_WIDTH: float = 900.0
+const SELECTOR_MIN_WIDTH: float = 220.0
 
 # Lazily-built renderer for 3D-model cells (a GLB can't load() to a Texture2D, so it is rendered into an
 # off-screen viewport and cached). Built only when the grid actually shows model entries.
@@ -45,6 +51,13 @@ var _model_thumbs: Node = null
 ## The two 3D helpers this grid reaches, by path rather than by class name.
 const MODEL_THUMBNAILER_PATH: String = "res://shared/ui/model_thumbnailer.gd"
 const UNIT_MODEL_FACTORY_PATH: String = "res://shared/util/unit_model_factory.gd"
+
+
+func _ready() -> void:
+	super._ready()
+	if not resized.is_connected(_apply_filter_layout):
+		resized.connect(_apply_filter_layout)
+	_apply_filter_layout()
 
 
 ## Configure by SEMANTICS instead of raw roots: which asset type(s) to show (AssetCatalog.AssetType
@@ -165,12 +178,23 @@ func _unit_model_factory() -> GDScript:
 
 ## Build the filter bar above the grid.
 func _build_header() -> void:
-	var bar := HBoxContainer.new()
+	# A configure_catalog() rebuild may remove whole domains. Clear references first so responsive
+	# layout never reaches a queued-for-deletion selector from the previous header.
+	_type_opt = null
+	_source_opt = null
+	_category_opt = null
+	_search_edit = null
+	# Base BoxContainer can switch axis without rebuilding controls. The dropdown item IDs and query
+	# stay untouched; only allocation changes at narrow picker widths.
+	var bar := BoxContainer.new()
+	_filter_bar = bar
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_theme_constant_override("separation", 6)
 
 	# Type filter — only meaningful when more than one type is in scope.
 	if _configured_types.size() > 1:
-		_type_opt = ThemedDropdown.new()
+		_type_opt = ThemedDropdown.make(filter_theme_context)
+		_prepare_selector(_type_opt)
 		_type_opt.add_item("All Types", -1)
 		for t: int in _configured_types:
 			_type_opt.add_item(_type_label(t), t)
@@ -186,7 +210,8 @@ func _build_header() -> void:
 	# Source (context) filter — the headline feature: scope the grid to a layer or to mods.
 	var sources: Array[int] = _allowed_sources if not _allowed_sources.is_empty() else _present_sources()
 	if sources.size() > 1:
-		_source_opt = ThemedDropdown.new()
+		_source_opt = ThemedDropdown.make(filter_theme_context)
+		_prepare_selector(_source_opt)
 		_source_opt.add_item("All Sources", -1)
 		for s: int in sources:
 			_source_opt.add_item(AssetCatalog.source_label(s), s)
@@ -194,7 +219,8 @@ func _build_header() -> void:
 		bar.add_child(_source_opt)
 
 	# Category filter.
-	_category_opt = ThemedDropdown.new()
+	_category_opt = ThemedDropdown.make(filter_theme_context)
+	_prepare_selector(_category_opt)
 	_rebuild_category_options()
 	_category_opt.item_selected.connect(_on_category_selected)
 	bar.add_child(_category_opt)
@@ -204,10 +230,39 @@ func _build_header() -> void:
 	_search_edit.placeholder_text = "Search…"
 	_search_edit.clear_button_enabled = true
 	_search_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_search_edit.custom_minimum_size.y = UITouch.button_height(36)
 	_search_edit.text_changed.connect(_on_search_changed)
 	bar.add_child(_search_edit)
 
 	add_child(bar)
+	_apply_filter_layout()
+
+
+func _prepare_selector(selector: ThemedDropdown) -> void:
+	selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	selector.custom_minimum_size = Vector2(SELECTOR_MIN_WIDTH, UITouch.button_height(36))
+
+
+func _apply_filter_layout() -> void:
+	if _filter_bar == null or not is_instance_valid(_filter_bar):
+		return
+	# A horizontal header's combined minimum can temporarily make this Control wider than its real
+	# allocation. Include the viewport/parent allocation so that minimum cannot prevent the very axis
+	# switch that removes it.
+	var available_width: float = size.x
+	if get_viewport() != null:
+		available_width = minf(available_width, get_viewport().get_visible_rect().size.x)
+	if get_parent() is Control:
+		available_width = minf(available_width, (get_parent() as Control).size.x)
+	var narrow: bool = available_width > 0.0 and available_width < NARROW_FILTER_WIDTH
+	_filter_bar.vertical = narrow
+	# In the horizontal form search absorbs spare width while selectors keep their content-driven
+	# faces. In the narrow form every field owns a full contained row.
+	for selector: OptionButton in [_type_opt, _source_opt, _category_opt]:
+		if selector != null and is_instance_valid(selector):
+			selector.size_flags_horizontal = Control.SIZE_EXPAND_FILL if narrow else Control.SIZE_FILL
+	if _search_edit != null and is_instance_valid(_search_edit):
+		_search_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 
 # ── Filter-bar callbacks ─────────────────────────────────────────────────────────────────────────

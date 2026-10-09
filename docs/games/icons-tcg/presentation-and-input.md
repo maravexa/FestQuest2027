@@ -46,6 +46,11 @@ Asset picker variants use `ImagePickerGrid._thumbnail_texture(entry, result)`
 to customize main-thread texture selection while retaining the shared bounded
 thumbnail queue. Iconic Elements uses this for active donor skins. Queued
 completions weakly reference the picker and cell so closing a picker is safe.
+`AssetPickerGrid` keeps type, source and category as stable-ID `ThemedDropdown`
+domains; its shared filter bar stacks those selectors above search at narrow
+picker widths without rebuilding the query or thumbnail scheduler. A host may
+set `filter_theme_context` before mounting it; an empty context keeps the shared
+dropdown default.
 
 [`TCGNotation`](../../../icons_tcg/scripts/match/tcg_notation.gd) defines engine-space square names used by logs and events. A mirrored guest screen does not redefine the authoritative coordinate system.
 

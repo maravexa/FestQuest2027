@@ -1520,6 +1520,8 @@ func validate_attack(side: bool, attacker: TCGCardInstance, chosen_stance: Const
 		if board_state.has_face_blocker(not side):
 			return {"ok": false, "reason": &"face_blocked"}
 		return {"ok": true, "reason": &""}
+	if _is_valid_empower_icon_target(attacker, chosen_stance, target, side):
+		return {"ok": true, "reason": &""}
 	var authored_heal: bool = AuthoredActions.has_adjacent_heal(attacker, chosen_stance)
 	var valid_targets: Array[TCGCardInstance] = AuthoredActions.adjacent_heal_targets(attacker, board_state) \
 		if authored_heal else board_state.get_ordinary_attack_targets(attacker, side)
@@ -1565,7 +1567,9 @@ func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, 
 	# for input while resolution signals fire.
 	_waiting_for_player_combat = false
 	_current_combat_creature = null
-	var result: Dictionary = _commit_attack(true, attacker, chosen_stance, target)
+	var result: Dictionary = _commit_empower_icon(true, attacker, chosen_stance, target) \
+		if _is_valid_empower_icon_target(attacker, chosen_stance, target, true) else \
+		_commit_attack(true, attacker, chosen_stance, target)
 	if not result.ok:
 		return
 	if result.match_ended:
@@ -1894,6 +1898,21 @@ func apply_remote_recycle_gear(side: bool, attacker: TCGCardInstance,
 	return bool(_commit_recycle_gear(
 		side, attacker, chosen_stance, source_is_player, chosen).ok)
 
+
+func apply_remote_launcher(side: bool, attacker: TCGCardInstance,
+		chosen_stance: Constants.Stance, sacrifice: TCGCardInstance,
+		target: TCGCardInstance) -> bool:
+	if side != is_player_turn or not _remote_turn_active() or not awaiting_remote_play:
+		return false
+	return bool(_commit_launcher(side, attacker, chosen_stance, sacrifice, target).ok)
+
+
+func apply_remote_empower_icon(side: bool, attacker: TCGCardInstance,
+		chosen_stance: Constants.Stance, target: TCGCardInstance) -> bool:
+	if side != is_player_turn or not _remote_turn_active() or not awaiting_remote_play:
+		return false
+	return bool(_commit_empower_icon(side, attacker, chosen_stance, target).ok)
+
 ## Remote player's paid draw request. The shared mutation rechecks SP, deck, hand cap, and turn.
 func apply_remote_purchase_draw() -> bool:
 	if not _remote_turn_active() or not awaiting_remote_play:
@@ -2206,7 +2225,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 				if conjure_result.ok:
 					continue
 
-			# AMPLIFY (Tutelage): a Scholar spends its action permanently empowering a friendly Icon
+			# EMPOWER_ICON (compatibility Tutelage): a carrier spends its action permanently empowering a friendly Icon
 			# rather than attacking. It prefers research whenever a valid Icon exists (snowballing the
 			# Icons toward their overpowered late game); with no Icon to empower it falls through to a
 			# normal attack below. Switch to ATTACK stance so the AMPLIFY attack ability is active.
@@ -2214,19 +2233,16 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 			if ai_research_ab != null and ai_research_ab.keyword == &"EMPOWER_ICON":
 				var research_target: TCGCardInstance = _best_research_target(attacker)
 				if research_target != null:
-					attacker.switch_stance(Constants.Stance.ATTACK)
-					board_state.mark_auras_dirty()
-					attacker.commit_combat_turns()
 					if ai_action_delay > 0.0 and is_inside_tree():
 						await get_tree().create_timer(ai_action_delay).timeout
 						if not _ai_turn_is_current(generation, turn, side):
 							return
-					_resolve_attack(attacker, research_target)
-					attacker.combat_turns_remaining -= 1
-					_cleanup_dead_creatures()
-					if _check_hp_death():
+					var amplify_result: Dictionary = _commit_empower_icon(
+						side, attacker, Constants.Stance.ATTACK, research_target)
+					if amplify_result.ok and amplify_result.match_ended:
 						return
-					continue
+					if amplify_result.ok:
+						continue
 
 			# The Medic's weapon can change a friendly area heal into an enemy attack.
 			# Select its planned stance before collecting that action's legal target scope.
@@ -2345,11 +2361,14 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 				if _ai_should_launch(attacker, candidates, enemy_board):
 					var sacrifice: TCGCardInstance = _ai_select_launch_target(candidates)
 					if sacrifice != null:
-						_execute_launch_attack(attacker, sacrifice, target)
-						_apply_launch_recoil(attacker)
-						if _check_hp_death():
+						var launch_result: Dictionary = _commit_launcher(
+							side, attacker, chosen_stance, sacrifice, target)
+						if launch_result.ok and launch_result.match_ended:
 							return
-						continue  # re-check can_attack() — will be false due to lost_turn_count
+						if launch_result.ok:
+							# Re-check can_attack(): recoil is a partial sub-turn tax, so a sufficiently
+							# fast launcher may still have an authored follow-up action.
+							continue
 
 			# Counterplay is checked in the real stance, after heal/launcher alternatives. Returning
 			# null is an explicit hold: do not fall back to targets[0] or turn it into a face hit.
@@ -2540,8 +2559,8 @@ func _choose_heal_element_target(
 		return best_ally
 	return null
 
-## Picks the best friendly ICON for a AMPLIFY (Tutelage) Scholar to empower, or null if none.
-## Scholars empower Icons (the deck's scaling engine), so non-Icon allies and the Scholar itself are
+## Picks the best friendly Icon for a compatibility EMPOWER_ICON carrier to empower, or null if
+## none. Non-Icon allies and the carrier itself are
 ## skipped, as are sleeping / UNTARGETABLE Icons (can't be aimed at). Among eligible Icons it favours
 ## the biggest current investment (effective attack + current HP) so buffs pile onto the snowballing
 ## threat rather than being scattered.
@@ -2676,7 +2695,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		_resolve_cannibalize(attacker, target, action_ability)
 		return
 
-	# Step 1b: AMPLIFY (Tutelage) — a Scholar may "attack" a FRIENDLY creature to permanently
+	# Step 1b: EMPOWER_ICON (compatibility Tutelage) — a carrier may "attack" a FRIENDLY Icon to permanently
 	# empower it instead of dealing damage. Intercepts before the whole damage pipeline (no dodge,
 	# no resistances, no element procs), mirroring the HEAL / CLEANSE friendly-target branches below.
 	# The grant (which stats, how much) is read from the active ability's modifier fields. An enemy
@@ -3359,14 +3378,18 @@ func _is_melee_attack(attacker: TCGCardInstance) -> bool:
 # LAUNCHER helpers — launch targeting, execution, and AI decision
 # ---------------------------------------------------------------------------
 
+## Shared per-card LAUNCHER payload predicate for authoritative admission and input presentation.
+## Board membership is intentionally checked by the caller against its authoritative/view board.
+static func is_valid_launch_sacrifice(launcher: TCGCardInstance, ally: TCGCardInstance) -> bool:
+	return launcher != null and ally != null and ally != launcher and ally.is_alive() \
+		and (ally.has_intrinsic_keyword(&"LAUNCHABLE") or ally.can_be_targeted())
+
 ## Returns true if the launcher has at least one valid launch candidate on the friendly board.
 ## LAUNCHABLE creatures are always valid. Non-LAUNCHABLE creatures must pass can_be_targeted()
 ## (so UNTARGETABLE_UNTIL_LAST + allies present excludes Empress Rachel as expected).
 static func _has_valid_launch_targets(launcher: TCGCardInstance, friendly_board: Array) -> bool:
 	for ally: TCGCardInstance in friendly_board:
-		if ally == launcher or not ally.is_alive():
-			continue
-		if ally.has_intrinsic_keyword(&"LAUNCHABLE") or ally.can_be_targeted():
+		if is_valid_launch_sacrifice(launcher, ally):
 			return true
 	return false
 
@@ -3376,11 +3399,11 @@ static func _get_launch_candidates(launcher: TCGCardInstance, friendly_board: Ar
 	var launchable: Array[TCGCardInstance] = []
 	var sacrifice: Array[TCGCardInstance] = []
 	for ally: TCGCardInstance in friendly_board:
-		if ally == launcher or not ally.is_alive():
+		if not is_valid_launch_sacrifice(launcher, ally):
 			continue
 		if ally.has_intrinsic_keyword(&"LAUNCHABLE"):
 			launchable.append(ally)
-		elif ally.can_be_targeted():
+		else:
 			sacrifice.append(ally)
 	return {"launchable": launchable, "sacrifice": sacrifice}
 
@@ -3427,21 +3450,46 @@ func _apply_launch_recoil(launcher: TCGCardInstance) -> void:
 ## for 2 turns (lost_turn_count) before resuming free-order combat.
 func request_launch_attack(launcher: TCGCardInstance, stance: Constants.Stance,
 		sacrifice: TCGCardInstance, target: TCGCardInstance) -> void:
-	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY:
-		return
-	if not _waiting_for_player_combat:
-		return
-	if not launcher.can_attack() or not board_state.get_all_creatures(true).has(launcher):
+	if not _waiting_for_player_combat \
+			or not validate_launcher(true, launcher, stance, sacrifice, target).ok:
 		return
 	_waiting_for_player_combat = false
 	_current_combat_creature = null
-	launcher.switch_stance(stance)
-	board_state.mark_auras_dirty()
-	_execute_launch_attack(launcher, sacrifice, target)
-	_apply_launch_recoil(launcher)
-	if _check_hp_death():
+	var result: Dictionary = _commit_launcher(true, launcher, stance, sacrifice, target)
+	if not result.ok or result.match_ended:
 		return
 	_resume_free_order_combat(launcher)
+
+
+func validate_launcher(side: bool, launcher: TCGCardInstance, stance: Constants.Stance,
+		sacrifice: TCGCardInstance, target: TCGCardInstance) -> Dictionary:
+	var attack_admission: Dictionary = validate_attack(side, launcher, stance, target, false)
+	if not attack_admission.ok:
+		return attack_admission
+	if not launcher.has_intrinsic_keyword(&"LAUNCHER"):
+		return {"ok": false, "reason": &"missing_keyword"}
+	if target == null or not board_state.get_all_creatures(not side).has(target):
+		return {"ok": false, "reason": &"invalid_target"}
+	var candidates: Dictionary = _get_launch_candidates(
+		launcher, board_state.get_all_creatures(side))
+	if sacrifice == null or (not candidates["launchable"].has(sacrifice) \
+			and not candidates["sacrifice"].has(sacrifice)):
+		return {"ok": false, "reason": &"invalid_sacrifice"}
+	return {"ok": true, "reason": &""}
+
+
+func _commit_launcher(side: bool, launcher: TCGCardInstance, stance: Constants.Stance,
+		sacrifice: TCGCardInstance, target: TCGCardInstance) -> Dictionary:
+	var admission: Dictionary = validate_launcher(side, launcher, stance, sacrifice, target)
+	if not admission.ok:
+		return admission
+	if launcher.stance != stance:
+		launcher.switch_stance(stance)
+		board_state.mark_auras_dirty()
+	_execute_launch_attack(launcher, sacrifice, target)
+	_apply_launch_recoil(launcher)
+	_state_revision += 1
+	return {"ok": true, "reason": &"", "match_ended": _check_hp_death()}
 
 ## AI: returns true if launching is worth it given the current board state.
 ## Always launches if a LAUNCHABLE (free bonus damage) is available.
@@ -3730,7 +3778,7 @@ func _resolve_cleanse(attacker: TCGCardInstance, target: TCGCardInstance, count:
 	}
 	attack_resolved.emit(attacker, target, cleanse_result)
 
-## Resolves a AMPLIFY "attack": a Scholar permanently empowers a friendly creature, reading the
+## Resolves an EMPOWER_ICON compatibility action: its carrier permanently empowers a friendly Icon, reading the
 ## grant from the active ability's modifier fields (any combination of damage/shield/speed/health).
 ## Each non-zero field becomes a PERMANENT stat buff on the target (accumulates all match). Deals no
 ## damage or healing. The "research_buff" result field drives the floating "+N" stat tokens / log.
@@ -3759,6 +3807,45 @@ func _resolve_research_attack(attacker: TCGCardInstance, target: TCGCardInstance
 		"keyword_events": events,
 	}
 	attack_resolved.emit(attacker, target, research_result)
+
+
+## EMPOWER_ICON is the spend-action Tutelage contract. The separately authored AMPLIFY passive
+## scales BROADCAST auras and is deliberately not admitted here.
+func _is_valid_empower_icon_target(attacker: TCGCardInstance, chosen_stance: Constants.Stance,
+		target: TCGCardInstance, side: bool) -> bool:
+	if board_state == null or attacker == null or attacker.definition == null \
+			or target == null or target == attacker:
+		return false
+	if chosen_stance != Constants.Stance.ATTACK:
+		return false
+	var ability: CardAbility = attacker.definition.attack_ability
+	return ability != null and ability.keyword == &"EMPOWER_ICON" \
+		and board_state.get_all_creatures(side).has(attacker) \
+		and board_state.get_all_creatures(side).has(target) and target.is_alive() \
+		and target.definition != null and target.definition.card_class == Constants.CardClass.ICON \
+		and target.can_be_targeted_by(side)
+
+
+func validate_empower_icon(side: bool, attacker: TCGCardInstance,
+		chosen_stance: Constants.Stance, target: TCGCardInstance) -> Dictionary:
+	# Common admission owns no-match/phase/side/ownership/stance/action-budget checks and recognizes
+	# only a valid EMPOWER_ICON ally as an alternate attack target.
+	var common: Dictionary = validate_attack(side, attacker, chosen_stance, target, false)
+	if not common.ok:
+		if common.reason != &"invalid_target":
+			return common
+		return {"ok": false, "reason": &"invalid_empower_target"}
+	if not _is_valid_empower_icon_target(attacker, chosen_stance, target, side):
+		return {"ok": false, "reason": &"invalid_empower_target"}
+	return common
+
+
+func _commit_empower_icon(side: bool, attacker: TCGCardInstance,
+		chosen_stance: Constants.Stance, target: TCGCardInstance) -> Dictionary:
+	var admission: Dictionary = validate_empower_icon(side, attacker, chosen_stance, target)
+	if not admission.ok:
+		return admission
+	return _commit_attack(side, attacker, chosen_stance, target, false)
 
 ## Core legality for Cannabilize, shared by local resolution, remote validation, and the AI pick.
 ## Subclass is the authored Skeleton family contract; the Giant cannot eat itself.

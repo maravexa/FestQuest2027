@@ -98,12 +98,23 @@ for other specialized action families.
 `graveyard_action_admission` checks RAISE_DEAD and RECYCLE admission/commit,
 explicit graveyard identity, phase/ownership/stance/resources/space rejection,
 driver-state preservation, and placeable random conjure choices. LAUNCHER and
-AMPLIFY remain outside these action-parity checks.
+EMPOWER_ICON use the separate specialized-action checks below.
 
 `grave_action_transport` checks host dispatch and guest submission for the explicit
 RAISE_DEAD/RECYCLE graveyard verbs, including seat mapping and invalid/stale choices.
 Use `lan` for the separate real-ENet compatibility handshake; these fixtures do not
 replace two-device acceptance or establish support in older builds.
+
+`specialized_action_admission` exercises shared LAUNCHER and compatibility
+EMPOWER_ICON admission and commits. Passive AMPLIFY remains an aura multiplier,
+not an ally-targeted attack. `specialized_action_transport` checks guest submission
+and host validation for these actions and explicit Regrowth graveyard choices.
+These are manager/dispatcher checks, not two-device gameplay acceptance.
+
+`asset_picker_filters` mounts the shared asset picker at landscape and narrow
+logical sizes, checking selector identity, filtering and popup/thumbnail lifetime.
+Keep `iconic_elements_editing` for the derived Elements art-picker integration;
+rendered inspection remains separate from geometry assertions.
 
 `dropdown` and `editor_dropdown` exercise the production shared selector's
 filtering, metadata, focus and editor popup layout. Rendered/device acceptance

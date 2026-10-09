@@ -6,6 +6,7 @@ var _upload_button: Button
 func _init() -> void:
 	thumb_size = Vector2(100, 100)
 	pin_filters = true
+	filter_theme_context = &"tcg_menu"
 	configure_catalog([], [], false)
 
 func _row_entries() -> Array[AssetEntry]:
@@ -33,7 +34,7 @@ func _build_header() -> void:
 	_category_opt.custom_minimum_size.x = 180
 	_search_edit.custom_minimum_size.y = 44
 	_search_edit.add_theme_font_size_override("font_size", 22)
-	var bar := _search_edit.get_parent() as HBoxContainer
+	var bar := _search_edit.get_parent() as Container
 	_upload_button = Button.new()
 	_upload_button.name = "UploadButton"
 	_upload_button.text = "UPLOAD"

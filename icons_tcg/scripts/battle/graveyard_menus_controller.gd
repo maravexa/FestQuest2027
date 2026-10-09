@@ -250,10 +250,12 @@ func open_special_pick_menu(hand_index: int) -> bool:
 		return true
 
 	var creature_defs: Array[CardDefinition] = []
+	_viewer_action_ids_by_def.clear()
 	for card: TCGCardInstance in board.get_graveyard(true):
 		var cc: Constants.CardClass = card.definition.card_class
 		if cc == Constants.CardClass.MINION or cc == Constants.CardClass.ICON:
 			creature_defs.append(card.definition)
+			_remember_viewer_action_id(card)
 	if creature_defs.is_empty():
 		return false
 	_conjure_source_is_player = true
@@ -477,10 +479,21 @@ func _on_conjure_card_chosen(card_def: CardDefinition) -> void:
 	# Captured before close_conjure_menu() resets the index.
 	var special_hand_index: int = _special_pick_hand_index
 	if special_hand_index >= 0:
-		close_conjure_menu()
 		var to_raise: TCGCardInstance = _find_graveyard_creature_instance(true, card_def)
 		if to_raise == null:
 			return  # graveyard changed out from under us — card still selected, nothing spent
+		if _bc.is_viewer and (special_hand_index >= _bc._viewer_hand_cards.size() \
+				or _bc._viewer_hand_cards[special_hand_index].definition.id != &"tf_special_regrowth"):
+			close_conjure_menu()
+			return
+		close_conjure_menu()
+		if _bc.is_viewer:
+			_bc._viewer.submit({
+				"type": "special", "hand_index": special_hand_index, "target_inst": -1,
+				"special_inst": _bc._viewer_hand_cards[special_hand_index].net_id,
+				"regrowth_inst": to_raise.net_id,
+			})
+			return
 		if _bc.match_manager.request_play_special(special_hand_index, null, to_raise):
 			_bc._cancel_current_selection()
 			_bc._refresh_after_action()
@@ -553,7 +566,8 @@ func _find_graveyard_creature_instance(source_is_player: bool, card_def: CardDef
 		if card.definition.id != card_def.id:
 			continue
 		var cc: Constants.CardClass = card.definition.card_class
-		if cc == Constants.CardClass.MINION or cc == Constants.CardClass.ICON:
+		if (cc == Constants.CardClass.MINION or cc == Constants.CardClass.ICON) \
+				and _viewer_candidate_matches(card, card_def):
 			return card
 	return null
 
@@ -593,7 +607,8 @@ func _viewer_candidate_matches(card: TCGCardInstance, card_def: CardDefinition) 
 ## A newer authoritative snapshot invalidates an open action picker. Read-only and Special pickers
 ## keep their established behavior; only an actor-bound conjure/recycle choice is cancelled.
 func cancel_viewer_graveyard_action_on_snapshot() -> void:
-	if _bc.is_viewer and (_graveyard_action_is_conjure or _graveyard_action_is_recycle):
+	if _bc.is_viewer and (_graveyard_action_is_conjure or _graveyard_action_is_recycle \
+			or _special_pick_card_id == &"tf_special_regrowth"):
 		close_conjure_menu()
 		_viewer_action_ids_by_def.clear()
 

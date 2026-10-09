@@ -28,6 +28,9 @@ BUNDLED_MOD_CHECKS.add("ruleset_host")
 BUNDLED_MOD_CHECKS.add("iconic_elements_collection_layout")
 # A zero exit alone cannot distinguish a complete GDScript check from an aborted section.
 CHECKS = {
+    "specialized_action_admission": (["tools/verify_tcg_specialized_action_admission.tscn"], r"^TCG SPECIALIZED ACTION ADMISSION: PASS \(0 failures\)$"),
+    "specialized_action_transport": (["tools/verify_tcg_specialized_action_transport.tscn"], r"^TCG SPECIALIZED ACTION TRANSPORT: PASS \(0 failures\)$"),
+    "asset_picker_filters": (["tools/verify_asset_picker_filters.tscn"], r"^ASSET PICKER FILTERS: PASS \(0 failures\)$"),
     "iconic_elements_collection_layout": (["mods/iconic_elements/tests/verify_collection_layout.tscn"], r"^ELEMENTS COLLECTION LAYOUT: PASS \(0 failures\)$"),
     "grave_action_transport": (["tools/verify_tcg_grave_action_transport.tscn"], r"^TCG GRAVE ACTION TRANSPORT: PASS \(0 failures\)$"),
     "graveyard_action_admission": (["tools/verify_tcg_graveyard_action_admission.tscn"], r"^TCG GRAVEYARD ACTION ADMISSION: PASS \(0 failures\)$"),

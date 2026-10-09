@@ -132,6 +132,7 @@ func clear_selection() -> void:
 	_bc._v_sel = CardBattleController.ViewerSel.NONE
 	_bc._v_hand_index = -1
 	_bc._v_attacker_inst = 0
+	_bc._v_launch_sacrifice_inst = 0
 	if _bc._hand_area != null:
 		_bc._hand_area.deselect_all()
 	if _bc._game_board != null:
@@ -288,6 +289,10 @@ func on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player_side: 
 					submit({"type": "special", "hand_index": _bc._v_hand_index, "target_inst": inst_id})
 		CardBattleController.ViewerSel.ATTACKER:
 			_handle_attacker_state_click(slot_index, is_front_row, is_player_side)
+		CardBattleController.ViewerSel.LAUNCHER_SACRIFICE:
+			_handle_launcher_sacrifice_click(slot_index, is_front_row, is_player_side)
+		CardBattleController.ViewerSel.LAUNCHER_TARGET:
+			_handle_launcher_target_click(slot_index, is_front_row, is_player_side)
 		_:
 			# Idle board click during the one-phase turn: pick an ATTACKER, exactly as the host's
 			# PLAY_IDLE click does (_handle_combat_idle_click). can_act_in_combat() so a burrowed
@@ -299,7 +304,8 @@ func on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player_side: 
 				select_attacker(atk)
 
 ## A board click while this seat already has an attacker selected. Graveyard-directed RAISE_DEAD
-## and RECYCLE use the shared graveyard modal; LAUNCHER and AMPLIFY remain unwired guest actions.
+## and RECYCLE use the shared modal; LAUNCHER and targeted EMPOWER_ICON have dedicated guest paths.
+## Passive AMPLIFY remains an aura rather than an activated action.
 func _handle_attacker_state_click(slot_index: int, is_front_row: bool, is_player_side: bool) -> void:
 	var clicked: TCGCardInstance = creature_at(is_player_side, is_front_row, slot_index)
 	var selected: TCGCardInstance = find_creature_by_net_id(true, _bc._v_attacker_inst)
@@ -336,6 +342,12 @@ func _handle_attacker_state_click(slot_index: int, is_front_row: bool, is_player
 			submit({"type": "attack", "attacker_inst": _bc._v_attacker_inst,
 				"stance": int(_bc._v_stance), "target_inst": clicked.net_id})
 			return
+		if selected != null and selected.can_attack() and clicked.is_alive() \
+				and clicked.definition.card_class == Constants.CardClass.ICON \
+				and clicked.can_be_targeted_by(true) \
+				and AttackerCapabilities.creature_has_research_ability(selected):
+			submit_empower_icon(selected.net_id, clicked.net_id)
+			return
 		# Clicking a different selectable creature hands the selection over.
 		if clicked.can_act_in_combat():
 			select_attacker(clicked)
@@ -362,6 +374,10 @@ func select_attacker(atk: TCGCardInstance) -> void:
 	# forces one); right-click flips it before committing.
 	_bc._v_stance = atk.stance
 	_bc._game_board.clear_all_highlights()
+	if atk.can_attack() and atk.has_intrinsic_keyword(&"LAUNCHER") and _has_launch_candidate(atk):
+		_bc._v_sel = CardBattleController.ViewerSel.LAUNCHER_SACRIFICE
+		_highlight_launcher_candidates(atk)
+		return
 	highlight_attacker_selection(atk)
 	if not atk.can_attack():
 		_bc._combat_log.add_event(
@@ -371,6 +387,63 @@ func select_attacker(atk: TCGCardInstance) -> void:
 	if not _bc._game_board.board_state.has_face_blocker(false):
 		_bc._combat_log.add_event("No blocking creatures — attack can hit opponent directly", "combat", "target")
 	_bc._combat_log.add_event("Selected %s — right-click to toggle stance, left-click target to attack" % _display_name(atk), "combat", "select")
+
+func _has_launch_candidate(launcher: TCGCardInstance) -> bool:
+	for ally: TCGCardInstance in all_creatures(true):
+		if ally != launcher and ally.is_alive() \
+				and TCGMatchManager.is_valid_launch_sacrifice(launcher, ally):
+			return true
+	return false
+
+func _highlight_launcher_candidates(launcher: TCGCardInstance) -> void:
+	_bc._game_board.highlight_valid_targets([launcher], "attackable")
+	for ally: TCGCardInstance in all_creatures(true):
+		if ally == launcher or not ally.is_alive():
+			continue
+		if not TCGMatchManager.is_valid_launch_sacrifice(launcher, ally):
+			continue
+		if ally.has_intrinsic_keyword(&"LAUNCHABLE"):
+			_bc._game_board.highlight_valid_targets([ally], "heal_living")
+		else:
+			_bc._game_board.highlight_valid_targets([ally], "valid_target")
+	_bc._game_board.highlight_valid_targets(
+		_bc._game_board.board_state.get_valid_targets(launcher, true), "valid_target")
+
+func _handle_launcher_sacrifice_click(slot: int, front: bool, player_side: bool) -> void:
+	var clicked: TCGCardInstance = creature_at(player_side, front, slot)
+	var launcher: TCGCardInstance = find_creature_by_net_id(true, _bc._v_attacker_inst)
+	if clicked == null or launcher == null:
+		return
+	if not player_side:
+		if clicked in _bc._game_board.board_state.get_valid_targets(launcher, true):
+			submit({"type": "attack", "attacker_inst": launcher.net_id,
+				"stance": int(_bc._v_stance), "target_inst": clicked.net_id})
+		return
+	if clicked == launcher or not clicked.is_alive() \
+			or not TCGMatchManager.is_valid_launch_sacrifice(launcher, clicked):
+		return
+	_bc._v_launch_sacrifice_inst = clicked.net_id
+	_bc._v_sel = CardBattleController.ViewerSel.LAUNCHER_TARGET
+	_bc._game_board.clear_all_highlights()
+	_bc._game_board.highlight_valid_targets(
+		_bc._game_board.board_state.get_valid_targets(launcher, true), "valid_target")
+
+func _handle_launcher_target_click(slot: int, front: bool, player_side: bool) -> void:
+	if player_side:
+		return
+	var target: TCGCardInstance = creature_at(false, front, slot)
+	if target == null:
+		return
+	submit_launcher(_bc._v_attacker_inst, _bc._v_launch_sacrifice_inst, target.net_id)
+
+func submit_launcher(attacker_inst: int, sacrifice_inst: int, target_inst: int) -> void:
+	submit({"type": "launcher", "attacker_inst": attacker_inst,
+		"stance": int(_bc._v_stance), "sacrifice_inst": sacrifice_inst,
+		"target_inst": target_inst})
+
+func submit_empower_icon(attacker_inst: int, target_inst: int) -> void:
+	submit({"type": "empower_icon", "attacker_inst": attacker_inst,
+		"stance": int(Constants.Stance.ATTACK), "target_inst": target_inst})
 
 ## Paints the selection ring + target highlights for `atk`. Shared by select_attacker and
 ## apply_snapshot's selection-preservation path so the two cannot drift.
@@ -475,7 +548,8 @@ func on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player_
 		return
 	# Mid-aim of a hand card the right-click stays swallowed (the host gates the same way).
 	if _bc._v_sel != CardBattleController.ViewerSel.NONE \
-			and _bc._v_sel != CardBattleController.ViewerSel.ATTACKER:
+			and _bc._v_sel != CardBattleController.ViewerSel.ATTACKER \
+			and _bc._v_sel != CardBattleController.ViewerSel.LAUNCHER_SACRIFICE:
 		return
 	var creature: TCGCardInstance = creature_at(true, is_front_row, slot_index)
 	if creature == null:
@@ -512,7 +586,8 @@ func on_identity_clicked(p_is_player: bool) -> void:
 			submit({"type": "special", "hand_index": _bc._v_hand_index, "target_inst": -1})
 		return
 	# Clicking the enemy face with an attacker selected is a direct attack.
-	if _bc._v_sel != CardBattleController.ViewerSel.ATTACKER or p_is_player:
+	if _bc._v_sel not in [CardBattleController.ViewerSel.ATTACKER,
+			CardBattleController.ViewerSel.LAUNCHER_SACRIFICE] or p_is_player:
 		return
 	# Use the same row-aware screen rule the host validates. In particular, a protected spawning
 	# back-row Icon is not a blocker and the direct action should be relayed.
@@ -530,12 +605,13 @@ func _open_special_graveyard_picker_if_needed() -> bool:
 	if _bc._v_hand_index < 0 or _bc._v_hand_index >= _bc._viewer_hand_cards.size():
 		return false
 	var special_id: StringName = _bc._viewer_hand_cards[_bc._v_hand_index].definition.id
-	if special_id not in [&"sl_special_necromancy", &"sl_special_grave_robbing"]:
+	if special_id not in [&"tf_special_regrowth", &"sl_special_necromancy", &"sl_special_grave_robbing"]:
 		return false
 	if not _bc._graveyard_menus.open_special_pick_menu(_bc._v_hand_index):
 		var reason: String = "No GEAR in either graveyard to rob" \
 			if special_id == &"sl_special_grave_robbing" \
-			else "No open front-rank slots or Common Minions to raise"
+			else ("No creature in your graveyard to regrow" if special_id == &"tf_special_regrowth" \
+			else "No open front-rank slots or Common Minions to raise")
 		_bc._combat_log.add_event(reason, "warning", "warn")
 	return true
 

@@ -458,6 +458,23 @@ func _on_remote_action(action: Dictionary, sender_id: int) -> void:
 		"equip":
 			mm.apply_remote_equip(int(action.get("hand_index", -1)), _resolve_inst(int(action.get("target_inst", 0))))
 		"special":
+			var regrowth_choice: TCGCardInstance = null
+			if action.has("regrowth_inst") != action.has("special_inst"):
+				return
+			if action.has("regrowth_inst"):
+				if typeof(action["regrowth_inst"]) != TYPE_INT \
+						or typeof(action.get("special_inst")) != TYPE_INT \
+						or typeof(action.get("hand_index")) != TYPE_INT:
+					return
+				regrowth_choice = _resolve_inst(int(action["regrowth_inst"]))
+				var regrowth_special: TCGCardInstance = _resolve_inst(int(action["special_inst"]))
+				var hand_index: int = int(action["hand_index"])
+				var acting_hand: Array[TCGCardInstance] = mm.board_state.get_hand(seat == 1)
+				if regrowth_choice == null or regrowth_special == null \
+						or hand_index < 0 or hand_index >= acting_hand.size() \
+						or acting_hand[hand_index] != regrowth_special \
+						or regrowth_special.definition.id != &"tf_special_regrowth":
+					return
 			var pick_key: String = "necromancy_insts" if action.has("necromancy_insts") \
 				else "grave_rob_insts"
 			var graveyard_choices: Array[TCGCardInstance] = []
@@ -465,8 +482,8 @@ func _on_remote_action(action: Dictionary, sender_id: int) -> void:
 				var grave_card: TCGCardInstance = _resolve_inst(int(inst_value))
 				if grave_card != null and not graveyard_choices.has(grave_card):
 					graveyard_choices.append(grave_card)
-			var special_aux: Variant = graveyard_choices \
-				if action.has("necromancy_insts") or action.has("grave_rob_insts") else null
+			var special_aux: Variant = regrowth_choice if action.has("regrowth_inst") else (graveyard_choices \
+				if action.has("necromancy_insts") or action.has("grave_rob_insts") else null)
 			mm.apply_remote_special(
 				int(action.get("hand_index", -1)),
 				_resolve_inst(int(action.get("target_inst", -1))),
@@ -514,6 +531,30 @@ func _on_remote_action(action: Dictionary, sender_id: int) -> void:
 			else:
 				mm.apply_remote_recycle_gear(acting_side, attacker,
 					stance_value as Constants.Stance, bool(action["source_is_player"]), chosen)
+		"launcher", "empower_icon":
+			if typeof(action.get("attacker_inst")) != TYPE_INT \
+					or typeof(action.get("target_inst")) != TYPE_INT \
+					or typeof(action.get("stance")) != TYPE_INT:
+				return
+			var stance_value: int = int(action["stance"])
+			if stance_value < 0 or stance_value >= Constants.Stance.size():
+				return
+			var attacker: TCGCardInstance = _resolve_inst(int(action["attacker_inst"]))
+			var target: TCGCardInstance = _resolve_inst(int(action["target_inst"]))
+			if attacker == null or target == null:
+				return
+			var acting_side: bool = seat == 1
+			if String(action["type"]) == "launcher":
+				if typeof(action.get("sacrifice_inst")) != TYPE_INT:
+					return
+				var sacrifice: TCGCardInstance = _resolve_inst(int(action["sacrifice_inst"]))
+				if sacrifice == null:
+					return
+				mm.apply_remote_launcher(acting_side, attacker,
+					stance_value as Constants.Stance, sacrifice, target)
+			else:
+				mm.apply_remote_empower_icon(acting_side, attacker,
+					stance_value as Constants.Stance, target)
 		"direct":
 			mm.apply_remote_direct_attack(_resolve_inst(int(action.get("attacker_inst", 0))))
 		"skip_combat":

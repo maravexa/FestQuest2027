@@ -43,6 +43,21 @@ static func special(board: TCGBoardState, side: bool, index: int, points: int,
 	var card: TCGCardInstance = _hand_card(board, side, index, points, [Constants.CardClass.SPECIAL])
 	if card == null or (target != null and not target.is_targetable_by(side)):
 		return null
+	# An explicit Regrowth identity is a strict choice, not a hint. Validate it before the resolver
+	# removes/spends the Special; null remains the legacy AI/older-peer fallback.
+	if card.definition.id == &"tf_special_regrowth" and auxiliary != null:
+		if not auxiliary is TCGCardInstance:
+			return null
+		var regrowth: TCGCardInstance = auxiliary as TCGCardInstance
+		if regrowth.definition == null or not board.get_graveyard(side).has(regrowth):
+			return null
+		var cc: Constants.CardClass = regrowth.definition.card_class
+		if cc != Constants.CardClass.ICON and cc != Constants.CardClass.MINION:
+			return null
+		var row: Constants.BoardRow = Constants.BoardRow.BACK \
+			if cc == Constants.CardClass.ICON else Constants.BoardRow.FRONT
+		if board.get_first_empty_slot(side, row) < 0:
+			return null
 	# Graveyard choices have no live targeting restriction; board auxiliary targets do.
 	var aux: TCGCardInstance = auxiliary if auxiliary is TCGCardInstance else null
 	if aux != null and not board.find_card_position(aux).is_empty() and not aux.is_targetable_by(side):
