@@ -11,6 +11,9 @@ const Rules = preload("res://mods/iconic_elements/scripts/deck_rules.gd")
 const Economy = preload("res://mods/iconic_elements/scripts/economy_policy.gd")
 const Progression = preload("res://mods/iconic_elements/scripts/progression_policy.gd")
 const CURRENCY_ID := Economy.CURRENCY_ID
+const INCOMPLETE_GROUP_KEY := 13
+const INCOMPLETE_GROUP_LABEL := "INCOMPLETE DECKS"
+const INCOMPLETE_GROUP_COLOR := Color("#E07A5F")
 var catalog
 var error := ""
 var _scope := ""
@@ -121,7 +124,10 @@ func saved_decks() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for deck: Dictionary in _state.get("decks", []):
 		var record := deck.duplicate(true)
-		record.valid = validate_deck(record).is_empty()
+		var structural_error := validate_deck(record, false)
+		var missing := missing_cards(record)
+		record.valid = structural_error.is_empty() and missing.is_empty()
+		record.incomplete = structural_error.is_empty() and not missing.is_empty()
 		result.append(record)
 	return result
 
@@ -169,16 +175,35 @@ func sell_price(id: String) -> int:
 func sellable_count(id: String) -> int:
 	if sell_price(id) <= 0:
 		return 0
-	var reserved := 0
+	return owned_count(id)
+
+func sell_unavailable_reason(id: String) -> String:
+	if not catalog.cards.has(id) or owned_count(id) < 1:
+		return "You do not own a copy of this card."
+	if sell_price(id) <= 0:
+		return "This card has no Bazaar sale value."
+	return ""
+
+func sell_warning(id: String) -> String:
+	if not sell_unavailable_reason(id).is_empty():
+		return ""
+	var remaining := owned_count(id) - 1
+	var affected: Array[String] = []
 	for deck: Dictionary in saved_decks():
-		reserved = maxi(reserved, deck.cards.count(id))
-	return maxi(0, owned_count(id) - reserved)
+		if deck.cards.count(id) > remaining:
+			affected.append(str(deck.name))
+	if affected.is_empty():
+		return ""
+	affected.sort_custom(func(left: String, right: String) -> bool:
+		return left.naturalnocasecmp_to(right) < 0)
+	return "Selling this copy will leave these saved decks without enough cards:\n\n• %s\n\nThey will be kept under INCOMPLETE DECKS so you can review and rebuild them." % "\n• ".join(affected)
 
 func sell(id: String) -> Error:
 	if not _current():
 		return ERR_UNAUTHORIZED
-	if sellable_count(id) < 1:
-		error = "Keep enough copies for your saved decks."
+	var unavailable_reason := sell_unavailable_reason(id)
+	if not unavailable_reason.is_empty():
+		error = unavailable_reason
 		return ERR_UNAVAILABLE
 	var candidate := _state.duplicate(true)
 	candidate.owned[id] = owned_count(id) - 1
@@ -212,10 +237,11 @@ func validate_deck(deck: Dictionary, require_owned: bool = true) -> String:
 	var legality := Rules.validate_cards(catalog.cards, deck.cards)
 	if not legality.is_empty():
 		return legality
-	var counts := count_cards(deck.cards)
-	for id: String in counts:
-		if require_owned and int(counts[id]) > owned_count(id):
-			return "You need more copies of %s." % catalog.cards[id].name
+	if require_owned:
+		var missing := missing_cards(deck)
+		if not missing.is_empty():
+			var id: String = missing.keys()[0]
+			return "You need %d more %s." % [int(missing[id]), catalog.cards[id].name]
 	if not str(deck.get("portrait_card_id", "")).is_empty() and not str(deck.portrait_card_id) in deck.cards:
 		return "Choose a portrait from a card in this deck."
 	return ""
@@ -223,7 +249,9 @@ func validate_deck(deck: Dictionary, require_owned: bool = true) -> String:
 func save_deck(deck: Dictionary) -> Error:
 	if not _current():
 		return ERR_UNAUTHORIZED
-	error = validate_deck(deck)
+	# Structurally legal target lists remain saveable even when the collection does not yet own
+	# every copy. Their derived `incomplete` state keeps them out of matches without losing the list.
+	error = validate_deck(deck, false)
 	if not error.is_empty():
 		return ERR_INVALID_DATA
 	var record := {"id": str(deck.get("id", "")), "name": str(deck.name).strip_edges(), "mark": int(deck.mark),
@@ -291,9 +319,34 @@ func deck_entries() -> Array:
 		for id: String in source.cards:
 			deck.card_ids.append(StringName(id))
 		deck.profile_card_id = StringName(str(source.portrait_card_id))
+		var incomplete := bool(source.get("incomplete", false))
 		entries.append({"key": source.id, "deck": deck, "xl": false, "label": source.name,
-			"group_key": int(source.mark), "group_label": Catalog.ELEMENTS[int(source.mark)], "accent": Adapter.element_text_color(int(source.mark))})
+			"group_key": INCOMPLETE_GROUP_KEY if incomplete else int(source.mark),
+			"group_label": INCOMPLETE_GROUP_LABEL if incomplete else Catalog.ELEMENTS[int(source.mark)],
+			"accent": INCOMPLETE_GROUP_COLOR if incomplete else Adapter.element_text_color(int(source.mark))})
 	return entries
+
+func missing_cards(deck: Dictionary) -> Dictionary:
+	var missing: Dictionary = {}
+	if not deck.get("cards") is Array:
+		return missing
+	var required := count_cards(deck.cards)
+	for id: String in required:
+		var shortage := int(required[id]) - owned_count(id)
+		if shortage > 0:
+			missing[id] = shortage
+	return missing
+
+func ownership_shortfall_summary(deck: Dictionary) -> String:
+	var missing := missing_cards(deck)
+	if missing.is_empty():
+		return ""
+	var parts: Array[String] = []
+	for id: String in missing:
+		parts.append("%d × %s" % [int(missing[id]), str(catalog.cards.get(id, {}).get("name", id))])
+	parts.sort_custom(func(left: String, right: String) -> bool:
+		return left.naturalnocasecmp_to(right) < 0)
+	return "Incomplete — buy %s." % ", ".join(parts)
 
 func _current() -> bool:
 	if not error.is_empty() and _state.is_empty():

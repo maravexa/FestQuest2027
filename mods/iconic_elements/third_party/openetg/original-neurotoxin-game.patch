@@ -1,0 +1,67 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -341,0 +342,1 @@
++	neuro,
+@@ -557,0 +558,2 @@
++	presentation_ability: String,
++	observation_abilities: Vec<String>,
+@@ -577,0 +578,2 @@
++			presentation_ability: String::new(),
++			observation_abilities: Vec::new(),
+@@ -613,0 +614,2 @@
++			presentation_ability: String::new(),
++			observation_abilities: Vec::new(),
+@@ -1046,0 +1047,2 @@
++		self.presentation_ability.clear();
++		self.observation_abilities.clear();
+@@ -1056,0 +1057,4 @@
++
++	pub fn take_observation_abilities(&mut self) -> Vec<String> {
++		core::mem::take(&mut self.observation_abilities)
++	}
+@@ -1066,0 +1067,5 @@
++
++	pub(crate) fn presentation_ability(&mut self, ability: String) -> String {
++		if self.observations.is_none() { return String::new(); }
++		core::mem::replace(&mut self.presentation_ability, ability)
++	}
+@@ -1074,0 +1075,1 @@
++		self.observation_abilities.push(self.presentation_ability.clone());
+@@ -1090,0 +1091,14 @@
++
++	pub fn neuro_stacks(&self, id: i16) -> i16 {
++		if self.get(id, Flag::neuro) { self.get(id, Stat::neuro).max(1) } else { 0 }
++	}
++
++	pub fn add_neuro(&mut self, id: i16) {
++		self.set(id, Flag::neuro, true);
++		self.incrStatus(id, Stat::neuro, 1);
++	}
++
++	pub fn clear_neuro(&mut self, id: i16) {
++		self.set(id, Flag::neuro, false);
++		self.set(id, Stat::neuro, 0);
++	}
+@@ -1104,0 +1105,6 @@
++
++	pub(crate) fn observe_ability(&mut self, source: i16, target: i16) {
++		if self.has_id(source) && self.has_id(target) {
++			self.observe(9, target, source, 3, 0);
++		}
++	}
+@@ -2879,8 +2907,9 @@
+-				if self.get(cowner, Flag::neuro) {
+-					self.poison(cowner, 1);
++				let neuro = self.neuro_stacks(cowner);
++				if neuro > 0 {
++					self.poison(cowner, neuro);
+ 				}
+ 			}
+ 		} else if self.spend(cowner, self.get(c, Stat::castele), self.get(c, Stat::cast)) {
+ 			let casts = self.get(c, Stat::casts) - 1;
+ 			self.set(c, Stat::casts, casts);
+-			if self.get(c, Flag::neuro) {
+-				self.poison(c, 1);
++			let neuro = self.neuro_stacks(c);
++			if neuro > 0 {
++				self.poison(c, neuro);

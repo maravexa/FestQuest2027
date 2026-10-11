@@ -12,6 +12,9 @@ var pending: Array[Dictionary] = []
 var running: bool = false
 var effects_active: Callable
 var step_delay: Callable
+## Optional consumer-owned dependency gate. A beat may launch asynchronous travel;
+## the next beat must not start until that travel reaches its causal boundary.
+var can_advance: Callable
 var pace_final_beat: bool = true
 var pace_before_followups: bool = false
 var _generation: int = 0
@@ -40,6 +43,11 @@ func start() -> void:
 		var beat := _take_next_beat()
 		beat_started.emit(beat)
 		beats_presented += 1
+		while is_inside_tree() and generation == _generation \
+				and can_advance.is_valid() and not bool(can_advance.call()):
+			await get_tree().process_frame
+		if generation != _generation:
+			return
 		if not pace_before_followups and (pace_final_beat or not pending.is_empty()):
 			await _wait_for_step(generation)
 	if generation != _generation:

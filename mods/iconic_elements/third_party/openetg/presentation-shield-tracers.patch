@@ -1,0 +1,50 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -1061,6 +1061,9 @@
+ 		let hp_after = self.get(target, Stat::hp);
+ 		let max_hp = self.get(target, Stat::maxhp);
+ 		let attack_after = self.trueatk(target);
++		let source_frozen_after = if self.has_id(source) { self.get(source, Stat::frozen) } else { 0 };
++		let source_delayed_after = if self.has_id(source) { self.get(source, Stat::delayed) } else { 0 };
+ 		if let Some(events) = self.observations.as_mut() {
+-			events.extend_from_slice(&[kind, target, source, cause, amount, owner, code, source_owner, source_code, hp_after, max_hp, attack_after]);
++			events.extend_from_slice(&[kind, target, source, cause, amount, owner, code, source_owner, source_code,
++				hp_after, max_hp, attack_after, source_frozen_after, source_delayed_after]);
+ 		}
+@@ -1779,6 +1782,16 @@
+ 						if self.get(id, Flag::psionic) {
+-							self.observe_attack(id, target, trueatk);
++							// A present shield remains the visible interception point even when it does
++							// not reduce spell damage. Momentum is the explicit face-targeting exception.
++							let visible_target = if !self.get(id, Flag::momentum) {
++								let shield = self.get_shield(target);
++								if shield != 0 { shield } else { target }
++							} else { target };
++							self.observe_attack(id, visible_target, trueatk);
+ 							self.spelldmg(target, trueatk);
+ 						} else if bypass || trueatk < 0 {
+-							self.observe_attack(id, target, trueatk);
++							let shield = self.get_shield(target);
++							let visible_target = if trueatk > 0 && !self.get(id, Flag::momentum) && shield != 0 {
++								shield
++							} else { target };
++							self.observe_attack(id, visible_target, trueatk);
+ 							self.dmg(target, trueatk);
+@@ -1788,3 +1801,4 @@
+ 						} else if kind == Kind::Creature && self.get(target, Stat::gpull) != 0 {
+ 							let pull = self.get(target, Stat::gpull);
+-							self.observe_attack(id, pull, trueatk);
++							let shield = self.get_shield(target);
++							self.observe_attack(id, if shield != 0 { shield } else { pull }, trueatk);
+@@ -1804,6 +1818,8 @@
+ 							}
+ 							let dodged = hitdata.get(ProcData::dodged);
+-							let intercepted = shield != 0 && (dodged || truedr > 0 || hitdata.dmg != reducedmg);
+-							self.observe(4, if intercepted { shield } else { target }, id,
+-								if dodged { 4 } else if intercepted { 5 } else { 1 }, hitdata.dmg);
++							let reacted = shield != 0 && (truedr > 0 || hitdata.dmg != reducedmg);
++							// Shield presence owns the visual endpoint. Its reduction/reaction still
++							// determines the outcome label, while Momentum took the bypass branch above.
++							self.observe(4, if shield != 0 { shield } else { target }, id,
++								if dodged { 4 } else if reacted { 5 } else { 1 }, hitdata.dmg);
+ 							self.dmg(target, hitdata.dmg);

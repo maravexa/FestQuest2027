@@ -24,6 +24,9 @@ signal speed_changed(index: int)
 ## constructor takes an override so another mini-game can adopt the button without a subclass.
 var game: StringName = &"tcg"
 var key: StringName = &"animation_speed"
+var descending_cycle := true
+var glyphs: Dictionary = GLYPHS
+var display_names: Array[String] = []
 
 ## Chrome — set BEFORE add_child(), consumed in _ready(). Defaults mirror SoundButton.make_compact()
 ## so the two buttons read as a pair on the top bar.
@@ -150,7 +153,8 @@ func cycle() -> void:
 	var count: int = _option_count()
 	if count <= 0:
 		return
-	var next: int = posmod(MiniGameSettings.video_index(game, key) - 1, count)
+	var direction := -1 if descending_cycle else 1
+	var next: int = posmod(MiniGameSettings.video_index(game, key) + direction, count)
 	MiniGameSettings.set_video(game, key, next)
 	speed_changed.emit(next)
 
@@ -166,8 +170,10 @@ func _refresh() -> void:
 	if _label == null:
 		return
 	var idx: int = MiniGameSettings.video_index(game, key)
-	_label.text = str(GLYPHS.get(idx, ">"))
-	tooltip_text = "Animation speed: %s (click to change)" % MiniGameSettings.video_display(game, key)
+	_label.text = str(glyphs.get(idx, ">"))
+	var display := display_names[idx] if idx >= 0 and idx < display_names.size() \
+		else MiniGameSettings.video_display(game, key)
+	tooltip_text = "Animation speed: %s (click to change)" % display
 
 
 ## How many options the setting actually declares. Read from MiniGameSettings rather than from

@@ -5,6 +5,7 @@ const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 const Match = preload("res://mods/iconic_elements/scripts/match.gd")
 const Style = preload("res://mods/iconic_elements/scripts/menu_style.gd")
 const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
+const ArtMapping = preload("res://mods/iconic_elements/scripts/art_mapping.gd")
 const Battle = preload("res://mods/iconic_elements/scripts/battle_view.gd")
 const CollectionView = preload("res://mods/iconic_elements/scripts/collection_view.gd")
 const Preview = preload("res://mods/iconic_elements/scripts/preview_controller.gd")
@@ -13,8 +14,10 @@ const Loot = preload("res://mods/iconic_elements/scripts/loot_policy.gd")
 const BountyVisuals = preload("res://shared/ui/bounty_poster_visuals.gd")
 const MULTIPLAYER_PATH := "res://mods/iconic_elements/scripts/multiplayer_controller.gd"
 const Collection = preload("res://mods/iconic_elements/scripts/collection_service.gd")
+const Oracle = preload("res://mods/iconic_elements/scripts/oracle_service.gd")
 const OracleView = preload("res://mods/iconic_elements/scripts/oracle_view.gd")
 const CurrencySymbol = preload("res://shared/ui/currency_symbol.gd")
+const RewardNotificationMarker = preload("res://shared/ui/reward_notification_marker.gd")
 const ModPopup = preload("res://mods/iconic_elements/scripts/popup.gd")
 const ElementGradientLabel = preload("res://mods/iconic_elements/scripts/element_gradient_label.gd")
 const MUSIC_INTRO_EXTENDED: StringName = &"iconic_elements_intro_extended"
@@ -48,6 +51,9 @@ var _reward_flow: RefCounted
 var _results_shown := false
 var _level_opponents: Dictionary = {}
 var _quest_button: Button
+var _oracle_button: Button
+var _quest_reward_marker: Control
+var _oracle_reward_marker: Control
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -167,7 +173,8 @@ func _build_levels(parent: Node) -> void:
 		var id := int(level.id)
 		if id == 5:
 			continue
-		var accent: Color = _level_accent(id)
+		var campaign_tier := 5 if id == 6 else id
+		var accent: Color = _level_accent(campaign_tier)
 		var foe_element := randi_range(1, 12)
 		var opponent: Dictionary = catalog.opponent_definition(id, foe_element, Time.get_ticks_usec() + id)
 		_level_opponents[id] = opponent.duplicate(true)
@@ -234,7 +241,7 @@ func _build_levels(parent: Node) -> void:
 
 		# The campaign portrait component owns responsive framing and the caption; Elements requests
 		# the complete uncropped source image and captions it with the rolled opponent deck name.
-		var art_id := _representative_art_id(opponent)
+		var art_id := _representative_art_id(opponent, campaign_tier)
 		var border_elements := _deck_border_elements(opponent)
 		var border_colors: Array[Color] = []
 		for element: int in border_elements:
@@ -330,11 +337,18 @@ func _build_levels(parent: Node) -> void:
 	editor.name = "CardEditorButton"
 	_quest_button = Style.button(actions, "QUESTS", _open_quests, Style.GOLD, 64)
 	_quest_button.name = "QuestsButton"
-	Style.button(actions, "ORACLE", _open_oracle, Color("61a9e8"), 64).name = "OracleButton"
+	_quest_reward_marker = RewardNotificationMarker.attach_to(_quest_button)
+	_oracle_button = Style.button(actions, "ORACLE", _open_oracle, Color("61a9e8"), 64)
+	_oracle_button.name = "OracleButton"
+	_oracle_reward_marker = RewardNotificationMarker.attach_to(_oracle_button)
 	var quest: Dictionary = collection.quest_status()
 	_quest_button.tooltip_text = str(quest.get("text", ""))
-	if bool(quest.get("ready", false)):
+	_quest_reward_marker.visible = bool(quest.get("ready", false))
+	if _quest_reward_marker.visible:
 		_quest_button.text = "QUEST REWARD"
+	var oracle_service := Oracle.new()
+	oracle_service.configure(catalog)
+	_oracle_reward_marker.visible = oracle_service.available()
 	if _profile_bar != null and is_instance_valid(_profile_bar):
 		# A campaign refresh appends its menu after the profile bar; restore the
 		# bar's draw/input priority so Deck, Shop, and Exit remain clickable.
@@ -353,12 +367,12 @@ func _level_icon(level: int) -> Texture2D:
 
 func _level_accent(level: int) -> Color:
 	match level:
-		0: return Color("67d47a")
-		1: return BountyVisuals.RARITY_COLORS[0]
-		2: return BountyVisuals.RARITY_COLORS[1]
-		3: return BountyVisuals.RARITY_COLORS[2]
-		4: return BountyVisuals.RARITY_COLORS[3]
-		6: return BountyVisuals.TOURNAMENT_COLOR
+		0: return Color("4f8cff") # Blue
+		1: return Color("35d7e8") # Cyan
+		2: return Color("67d47a") # Green
+		3: return Color("f2cc4d") # Yellow
+		4: return Color("f39a3c") # Orange
+		5, 6: return Color("e5484d") # Red; rules ID 6 retains the omitted Top 50 slot.
 	return Color.WHITE
 
 func _poster_divider(color: Color) -> HSeparator:
@@ -371,17 +385,26 @@ func _poster_divider(color: Color) -> HSeparator:
 	BountyVisuals.ignore_mouse(divider)
 	return divider
 
-func _representative_art_id(deck: Dictionary) -> StringName:
+func _representative_art_id(deck: Dictionary, level_id: int = -1) -> StringName:
+	var exact_name_matches: Array[String] = []
+	var related_name_matches: Array[String] = []
 	var illustrated_creatures: Array[String] = []
 	var illustrated_others: Array[String] = []
 	var creatures: Array[String] = []
 	var others: Array[String] = []
+	var deck_name := ArtMapping.normalized_name(str(deck.get("name", "")))
 	for id: String in deck.get("cards", []):
 		if not catalog.cards.has(id) or id in creatures or id in others:
 			continue
 		var card: Dictionary = catalog.cards[id]
 		var creature := str(card.get("kind", "")) == "creature"
 		var has_art := Adapter.card_art(card) != null
+		if has_art and not deck_name.is_empty():
+			var card_name := ArtMapping.normalized_name(str(card.get("name", "")))
+			if card_name == deck_name:
+				exact_name_matches.append(id)
+			elif card_name.begins_with(deck_name) or deck_name.begins_with(card_name):
+				related_name_matches.append(id)
 		if creature:
 			creatures.append(id)
 			if has_art:
@@ -390,9 +413,26 @@ func _representative_art_id(deck: Dictionary) -> StringName:
 			others.append(id)
 			if has_art:
 				illustrated_others.append(id)
-	var candidates: Array[String] = illustrated_creatures
+	var candidates: Array[String] = exact_name_matches
+	if candidates.is_empty():
+		candidates = related_name_matches
+	if candidates.is_empty():
+		candidates = illustrated_creatures
 	if candidates.is_empty():
 		candidates = illustrated_others
+	# The final two visible campaign tiers are orange and red. Prefer their
+	# upgraded illustrations without inventing art when a deck has none.
+	if level_id in [4, 5, 6]:
+		var upgraded: Array[String] = candidates.filter(func(id: String) -> bool:
+			return bool(catalog.cards.get(id, {}).get("upgraded", false)))
+		if upgraded.is_empty():
+			upgraded.assign(illustrated_creatures.filter(func(id: String) -> bool:
+				return bool(catalog.cards.get(id, {}).get("upgraded", false))))
+		if upgraded.is_empty():
+			upgraded.assign(illustrated_others.filter(func(id: String) -> bool:
+				return bool(catalog.cards.get(id, {}).get("upgraded", false))))
+		if not upgraded.is_empty():
+			candidates = upgraded
 	if candidates.is_empty():
 		candidates = creatures
 	if candidates.is_empty():
@@ -562,7 +602,7 @@ func _ai_context_current(view: WeakRef, state: RefCounted, profile_id: String, g
 		and not _overlay.is_queued_for_deletion() and ProfileMgr.get_profile_id() == profile_id
 
 func _run_ai_turn(view: WeakRef, state: RefCounted, profile_id: String, generation: int) -> void:
-	# One authoritative action per frame even at Instant; no native state is shared with workers.
+	# One authoritative action per frame; no native state is shared with workers.
 	for index: int in 256:
 		var started := Time.get_ticks_msec()
 		while true:

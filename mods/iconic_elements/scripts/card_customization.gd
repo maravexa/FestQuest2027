@@ -48,7 +48,8 @@ static func apply(card: Dictionary, changes: Dictionary) -> void:
 		elif key in PRESENTATION_KEYS:
 			card[key] = str(changes[key])
 		else:
-			card[key] = changes[key].duplicate(true)
+			var value: Variant = changes[key]
+			card[key] = value.duplicate(true) if value is Dictionary or value is Array else value
 	if card.kind == "shield":
 		card.hp = int(changes.get("block", card.hp))
 		card.block = card.hp

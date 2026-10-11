@@ -2,6 +2,7 @@
 """Build the optional native Original engine and write its explicit-load GDExtension descriptor."""
 from __future__ import annotations
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -91,6 +92,14 @@ def main() -> int:
     temporary_library = destination / (".install-" + library_name)
     shutil.copy2(source, temporary_library)
     os.replace(temporary_library, destination / library_name)
+
+    installed_library = destination / library_name
+    artifact_info = {
+        "target": triple,
+        "profile": "debug" if args.debug else "release",
+        "rules_revision": rules_revision,
+        "sha256": hashlib.sha256(installed_library.read_bytes()).hexdigest(),
+    }
     lines = ['[configuration]', 'entry_symbol = "gdext_rust_init"', 'compatibility_minimum = "4.4"', 'reloadable = false', '', '[libraries]']
     artifacts = sorted(destination.glob("iconic_elements_native.*.*.*"))
     artifacts.extend(sorted(destination.glob("libiconic_elements_native.*.*.*")))
@@ -101,7 +110,14 @@ def main() -> int:
             lines.append(f'{target_platform}.{configuration}.{target_arch} = "res://mods/iconic_elements/native/bin/{artifact.name}"')
     (destination / "iconic_elements.gdextension").write_text("\n".join(lines) + "\n")
     libraries = [artifact.name for artifact in artifacts]
-    (destination / "build-info.json").write_text(json.dumps({"target":triple,"profile":"debug" if args.debug else "release","upstream":"1a86d6f81e020d781ad7c203cede320cced1ca64","rules_revision":rules_revision,"godot-rust":"0.5.5","api":"4.4","library":library_name,"libraries":libraries}, indent=2) + "\n")
+    build_info_path = destination / "build-info.json"
+    try:
+        previous_info = json.loads(build_info_path.read_text()) if build_info_path.is_file() else {}
+    except json.JSONDecodeError:
+        previous_info = {}
+    artifact_metadata = previous_info.get("artifacts", {}) if isinstance(previous_info.get("artifacts", {}), dict) else {}
+    artifact_metadata[library_name] = artifact_info
+    build_info_path.write_text(json.dumps({"target":triple,"profile":"debug" if args.debug else "release","upstream":"1a86d6f81e020d781ad7c203cede320cced1ca64","rules_revision":rules_revision,"godot-rust":"0.5.5","api":"4.4","library":library_name,"libraries":libraries,"artifacts":artifact_metadata}, indent=2, sort_keys=True) + "\n")
     print(f"Built {destination / library_name}")
     print("Explicit loader: res://mods/iconic_elements/native/bin/iconic_elements.gdextension")
     return 0

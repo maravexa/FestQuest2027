@@ -78,7 +78,7 @@ func refresh_presentation() -> void:
 	var count := 0 if hidden else int(data.get("presentation_stack_count", data.get("charges", 0)))
 	_stack_count.text = "×%d" % count if count > 1 else ""
 	var native_status: Dictionary = data.get("status", {}) if data.get("status", {}) is Dictionary else {}
-	var counted_states := ["poison", "frozen", "adrenaline", "dive", "lives", "sosa",
+	var counted_states := ["poison", "frozen", "adrenaline", "dive", "lives", "neuro", "sosa",
 		"steam", "storedpower", "swarmhp", "nova", "nova2", "gpull", "mode", "shardgolem"]
 	for key: String in counted_states:
 		var amount := 0 if hidden else int(data.get(key, native_status.get(key, 0)))
@@ -95,6 +95,8 @@ func refresh_presentation() -> void:
 		"appeased", "drawlock", "golem", "mutant", "pendstate", "precognition", "protectdeck",
 		"ready", "sabbath", "sanctuary", "tunnel", "vindicated", "bug"]
 	for key: String in display_flags:
+		if key == "neuro" and int(data.get("neuro", native_status.get("neuro", 0))) != 0:
+			continue
 		var active := not hidden and (key in flags or bool(data.get(key, native_status.get(key, false))))
 		if active and not _status_pips.has(key):
 			var pip := StatusPip.new()

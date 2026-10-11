@@ -22,16 +22,31 @@ func configure_tracer(source: Resource, from_local: Vector2, to_local: Vector2,
 	_to = to_local
 	_travel_time = maxf(0.01, travel_time)
 	_lifetime = maxf(_travel_time, total_lifetime)
-	_moving = preset.emission_shape != Preset.EmissionShape.POINT
-	position = _from
+	var path_bound: bool = bool(preset.path_bound_tracer)
+	_moving = preset.emission_shape != Preset.EmissionShape.POINT and not path_bound
+	position = _from.lerp(_to, 0.5) if path_bound else _from
 	var distance := _from.distance_to(_to)
 	var extent := 84.0 * maxf(0.1, vfx_scale)
-	if not _moving:
+	if not _moving and not path_bound:
 		rotation = (_to - _from).angle()
 		if preset.visual_mode != Preset.VisualMode.PARTICLES:
 			extent = distance / maxf(0.05, preset.bolt_length)
+	elif path_bound:
+		rotation = (_to - _from).angle()
+		extent = distance
 	_build(preset, extent, _lifetime, quality_game)
-	if not _moving and _particles != null and preset.visual_mode == Preset.VisualMode.PARTICLES:
+	if path_bound and _particles != null:
+		# Seed the whole tracer at once. A shallow band plus low perpendicular velocity lets flame,
+		# frost and the other authored textures dance just beyond the bar without opening into a fan.
+		_particles.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+		_particles.emission_rect_extents = Vector2(distance * 0.5, 5.0 * maxf(0.5, vfx_scale))
+		_particles.direction = Vector2.UP
+		_particles.spread = minf(_particles.spread, 28.0)
+		_particles.initial_velocity_min = minf(_particles.initial_velocity_min * 0.06, 16.0)
+		_particles.initial_velocity_max = minf(_particles.initial_velocity_max * 0.06, 28.0)
+		_particles.scale_amount_min = minf(_particles.scale_amount_min * 0.35, 0.42)
+		_particles.scale_amount_max = minf(_particles.scale_amount_max * 0.35, 0.55)
+	elif not _moving and _particles != null and preset.visual_mode == Preset.VisualMode.PARTICLES:
 		# Point presets are authored facing local +X. Fit their velocity to the path while retaining
 		# their spread and texture, so a flame/frost beam reaches its target at any board size.
 		_particles.direction = Vector2.RIGHT
@@ -43,7 +58,9 @@ func configure_tracer(source: Resource, from_local: Vector2, to_local: Vector2,
 
 func configure_impact(source: Resource, at_local: Vector2, available_lifetime: float,
 		vfx_scale: float = 1.0, quality_game: StringName = &"tcg") -> void:
-	var preset: Resource = source.duplicate(true)
+	# Impact setup only reads the preset. Keep the library resource so its generated texture cache is
+	# shared across repeated impacts instead of rebuilding an ImageTexture on the impact frame.
+	var preset: Resource = source
 	position = at_local
 	_lifetime = maxf(0.08, available_lifetime)
 	_build(preset, 92.0 * maxf(0.1, vfx_scale), _lifetime, quality_game)

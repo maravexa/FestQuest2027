@@ -20,6 +20,9 @@ This system covers Godot project configuration, export products, feature-tag beh
   the development signing path and does not require the release keystore. Use
   `--export-release` for Android only in a release-signing environment with its
   keystore configured. Desktop and Web rebuilds continue to use release exports.
+- Advance releases with `python3 tools/increment_build.py`, optionally passing an
+  explicit `X.Y.Z-Suffix`. It synchronizes platform metadata and Android version
+  codes, but deliberately requires each native Iconic Elements target to be rebuilt.
 
 ## Read when
 

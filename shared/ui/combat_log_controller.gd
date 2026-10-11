@@ -85,6 +85,9 @@ signal animation_speed_changed(level: int)
 ## Which per-game video key the speed button drives, when one is shown.
 var speed_setting_game: StringName = &"tcg"
 var speed_setting_key: StringName = &"animation_speed"
+var speed_descending_cycle := true
+var speed_glyphs: Dictionary = SpeedButton.GLYPHS
+var speed_display_names: Array[String] = []
 ## The compact speed cycler left of the speaker; null unless show_speed_button was set.
 var _speed_btn: SpeedButton = null
 ## Whether to show the "?" hover-info toggle (the battle enables it on touch devices only).
@@ -279,6 +282,9 @@ func _build_ui() -> void:
 	# ahead of the Exit X.
 	if show_speed_button:
 		_speed_btn = SpeedButton.make_square(speed_setting_game, speed_setting_key, control_height())
+		_speed_btn.descending_cycle = speed_descending_cycle
+		_speed_btn.glyphs = speed_glyphs
+		_speed_btn.display_names = speed_display_names
 		_speed_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 		_speed_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		right_bar.add_child(_speed_btn)

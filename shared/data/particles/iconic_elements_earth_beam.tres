@@ -4,6 +4,7 @@
 script = ExtResource("1")
 preset_id = "iconic_elements_earth_beam"
 display_name = "Iconic Elements · Earth · Quanta Beam"
+path_bound_tracer = true
 amount = 64
 lifetime = 0.8
 explosiveness = 0.18

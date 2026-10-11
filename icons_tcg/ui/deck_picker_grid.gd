@@ -76,7 +76,9 @@ func set_entries(entries: Array) -> void:
 		if deck == null:
 			continue
 		entry["xl"] = bool(entry.get("xl", deck.card_ids.size() > 40))
-		entry["guild"] = int(entry.get("group_key", guild_of(deck)))
+		# Dictionary.get evaluates its default before the call, which would run the core CardDatabase
+		# fallback even for detached catalogues that supplied an explicit group.
+		entry["guild"] = int(entry.group_key) if entry.has("group_key") else guild_of(deck)
 		entry["seasons"] = deck.get_season_set(CardDatabase)
 		_entries.append(entry)
 	if is_node_ready():

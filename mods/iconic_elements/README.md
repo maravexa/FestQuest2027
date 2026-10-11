@@ -34,9 +34,15 @@ Default printed costs, cost elements, activation costs, stats, upgrades, flags a
 
 Play resources, then press **DONE (spacebar)** to generate quanta and resolve automatic attacks. A three-second translucent coin banner announces the randomized opening side: two seconds spinning and one second showing the result. Click a hand card to play it; targeted cards highlight native legal targets. Click a field card to use an available activation at its own printed cost. Untargeted spells and summoning resolve immediately. Newly equipped weapons and shields are immediately ready, and neither slot accepts freeze or delay. A full hand requires selecting a discard before ending the turn. Spacebar uses the same DONE/DISCARD action and respects text entry and modal dialogs. The next player cannot act until the attack presentation queue finishes, and terminal volleys show every hit plus negative final HP before results open. The defending identity HP bar previews in yellow the raw sum of creatures able to attack that turn, intentionally before shield or other reductions. Hovering a Mark square previews its matching Mark card. Freeze uses a large blue triangle and delay an orange triangle above all other square content, without a duplicate badge, and Burrow a large brown circle marked `O`; counted effects and runtime traits occupy the bottom bar left of `ATK|HP`. Element-associated traits use the same supplied CC0 Mark symbols as quanta costs, pools and detail descriptions, including Time for Immaterial, Air for Airborne and Darkness for Nocturnal. Purify counters appear as blue `+N` healing and restore that much HP on each native tick. Blocked actions explain the native reason, including missing quanta, exhausted activations, frozen/delayed duration and silence. Normal resignation on the inactive player's turn remains pending until that player's next turn, following Original rules.
 
-Automatic attack tracers terminate on the resolved interceptor or HP recipient. Dodge shields intercept only successful dodges, which display MISS and play a distinct sound. Each attack starts its tracer, health text and impact sound together; tracer tails are one third shorter than the shared effect duration. AI, local actions, LAN turn clocks and results wait for the combat effects to finish. The shared Instant/Fast/Slow setting uses the same delays, effect scales and chevron control as Icons & Minions; Instant removes both delays and effect tails. Full blocks show a red `0`; Fire Shield adds a green `-1` retaliation stat; damage, healing, shield retaliation and resource generation use colored floating values, and creature/player health advances with each queued hit. Quanta gains flash both at their source and beside the matching quanta-table counter.
+Automatic attack tracers terminate on a present shield even when it reduces no damage; Momentum explicitly bypasses to the player square. Gravity Pull redirects ordinary creature and weapon attacks to its guard, while the existing Momentum and psionic bypasses remain. Each attacking creature flashes `MISS` for a dodge or the actual post-shield damage otherwise. Impact particles, health text, sound and presented HP advance when the tracer arrives. Shield Freeze and Delay return on offset ranged tracers, while direct HP retaliation uses an offset melee tracer; their result reaches the attacker at the return impact. A lethal return hit then plays the common smoke puff as the attacker leaves the retained board. AI, LAN turn clocks and results wait for the complete causal sequence. Local manual actions remain available while their cosmetic tails finish. The three speed indices use 0.50, 0.25 and 0.05-second delays between automatic sequences, with no added delay inside an attack/retaliation chain or between local manual activations. Full blocks report `0`; Fire Shield adds a green `-1` retaliation stat; damage, healing, shield retaliation and resource generation use colored floating values. Quanta gains flash both at their source and beside the matching counter, while costs show signed negative values at every elemental pool actually spent.
+Phoenix-to-Ash replacements swap in the vacated slot at death impact.
 Each presented player or creature damage event plays the normal hit sound. Spell
 plays and field ability uses play the magic hit sound.
+
+Successful self-buffs use the common rising-buff impact tinted to their elemental quanta color.
+Because their tracer is intentionally hidden, that impact begins immediately.
+The displayed hand, draw, quanta, turn controls and playable highlights remain on the presented
+revision until the preceding opponent effects finish.
 
 The retained match board places each identity against its outer screen edge, with numeric deck and clickable graveyard cells immediately inward. The graveyard browser records visible Original spells, discards and creature deaths for inspection only; native rules remain unchanged. Opposing plays stack down from the top-left while prior names remain visible. Compact quanta cells retain the Original half-row stagger with padded, contained orbs and paired top/bottom progress edges. Marks use the rectangular Mark-card faction crop beside contained weapon and shield tiles. Permanents scatter across the support band before backfilling into overlap as the field approaches half capacity.
 
@@ -57,11 +63,16 @@ The mod retains the shared profile bar, CombatLogController top bar/dropdown, Id
 Cards are square with top name bars, colored ATK/HP at bottom right and abilities underneath. Quanta pools and all presented costs use the supplied CC0 Mark symbols. Each pool cell lights its border clockwise from the top-left according to its share of the 75-quanta cap, with a large orb overlapping the left edge. Hidden opponent cards have blank faces. Compact rule tooltips replace the large floating match preview; the card library still provides complete inspection. [ADR 0033](../../docs/architecture/decisions/0033-shared-card-tooling-and-element-symbols.md) owns the shared shell; [ADR 0053](../../docs/architecture/decisions/0053-elements-action-presentation.md) owns action presentation and symbols; [ADR 0034](../../docs/architecture/decisions/0034-iconic-elements-onboarding-and-readable-previews.md) owns onboarding, readable previews and current support/top-bar placement. Marks, creatures, pillars and pendulums show actual positive resource gains over their source instance in the generated element's color and emit a matching particle wipe from the square's bottom edge; stacked production can show more than `+1`.
 
 Creature abilities and activation costs remain visible inside each square above its stats. Adjacent board panels use one consistent gap. Creature cards are larger than permanents, while weapon, shield and Mark squares fill their support panel vertically. Permanent cards overlap on both axes while preserving a targetable center for every slot. Live spells retain their complete
-effect text, and rules prose aligns left at the top of its section. Player HP
+effect text with the spell name in bold. Creature rules name every native ability in bold, and the compact caption below each field square uses that same native name. Random effects such as Chaos Seed and Pandemonium expose the selected ability on each affected creature and in attributed death log entries, distinguishing lethal damage from removal. Rules prose aligns left at the top of its section. Player HP
 follows native post-effect values through one healing/damage queue; Purify's tick
-precedes incoming attacks. Neurotoxin has a player pip and adds poison for each
-card played, without doing immediate damage on that play. The first lethal
+precedes incoming attacks. Neurotoxin stacks, uses a yellow counted player/creature pip, and adds one poison per Neurotoxin stack for each card played, without doing immediate damage on that play; Adrenaline uses a green pip. The first lethal
 native result remains final even if a later committed effect heals that player.
+Blocking end-turn presentation retains the prior public turn, but cards already
+removed from a hand disappear immediately. The next draw, refreshed ability glows
+and enabled controls appear together only after the last causal beat. Same-turn
+manual actions still reconcile the local hand at once.
+Native direct destruction reports exact removed UIDs, so creatures, equipment and
+permanents leave the retained board at impact instead of after cosmetic tails.
 
 ## Deck, Shop and developer tools
 
@@ -100,7 +111,9 @@ state records the completed choice; valid version-1 saves migrate without losing
 progress. Pending menus share the same picker. Profile switches refresh local
 menus and close PVP through normal session cleanup so a network loadout cannot
 carry over from another profile.
-Shop uses **Electrum**, currency ID `iconic_elements:electrum`, independently of shared Doubloons. Its symbol is the standard coin with a lowercase **e**. New and migrated profiles receive no implicit shared-currency conversion. Base shop cards use `6 × rarity² + quanta cost`; sale value is `4 × rarity² + quanta cost`. Wiki resource prices override upstream free-pillars: pillars cost/sell for 6/4, pendulums 24/16; upgraded resources sell for 1,156. Rares, nymphs, Marks, Relic, generated tokens and upgraded cards are unavailable for purchase and omitted from SHOP offers, while owned copies remain visible in collection/deck views. Saved-deck copies are protected from sale. After the quest chain, **UPGRADE** converts one owned base copy for 1,500 Electrum, replacing a reserved copy in each saved deck only when needed to preserve ownership legality.
+Shop uses **Electrum**, currency ID `iconic_elements:electrum`, independently of shared Doubloons. Its symbol is the standard coin with a lowercase **e**. New and migrated profiles receive no implicit shared-currency conversion. The full-width green **BUY** tab groups offers by card identity; the full-width red **SELL** tab shows every owned copy separately. Selling a copy required by a saved deck requires confirmation. The preserved deck then appears under **INCOMPLETE DECKS** until its missing copies are reacquired; structurally legal target decks can also be saved before every card is owned. Base shop cards use `6 × rarity² + quanta cost`; sale value is `4 × rarity² + quanta cost`. Wiki resource prices override upstream free-pillars: pillars cost/sell for 6/4, pendulums 24/16; upgraded resources sell for 1,156. Rares, nymphs, Marks, Relic, generated tokens and upgraded cards are unavailable for purchase and omitted from SHOP offers, while owned copies remain visible in collection/deck views. After the quest chain, **UPGRADE** converts one owned base copy for 1,500 Electrum, replacing a reserved copy in each saved deck only when needed to preserve ownership legality.
+With **DEV TOOLS** enabled, the Shop adds a green **ALL CARDS** filter that shows the complete
+Original catalogue for inspection. Cards outside normal offers still cannot be purchased.
 Malformed state is preserved and rejected; writes reload the current profile
 state so rewards, console grants and Shop preserve one another's changes.
 
@@ -164,7 +177,7 @@ switch invalidates editors opened for the previous profile.
 [ADR 0036](../../docs/architecture/decisions/0036-iconic-elements-local-art.md) own this boundary.
 
 Hand titles turn gold when native rules permit play; printed zero cost is blank in the hand.
-The combat-bar speed control uses the same Instant/Fast/Slow chevrons and timing as Icons & Minions. Instant removes both inter-action delay and effect tails. Live quanta totals and legal-action glows update immediately even when a resolved field pose is still being presented.
+The combat-bar speed control uses the shared chevron control with Elements speeds 1, 2 and 3. They add 0.50, 0.25 and 0.05 seconds between automatic sequences; manual actions do not consume that pacing delay. Hand contents, quanta totals and legal-action glows advance with the presented revision instead of revealing the next turn during an unresolved automatic effect.
 Available field activations have a gold border. The [element palette](../../docs/architecture/decisions/0035-match-readability-and-illustrated-logs.md) distinguishes white Light, purple Death, pink Entropy, orange Gravity and cyan Aether. Elements 1–12 use the supplied full-colour CC0 Mark images for both Mark art and quanta symbols. Chroma costs use text without an orb. The [asset record](assets/marks/README.md) captures source and runtime hashes plus the alpha-conversion procedure; the shared CC0 silhouettes remain available to core Icons TCG and as generic fallbacks.
 Run `python3 mods/iconic_elements/assets/build_quanta.py --runtime-only` to verify the
 bundled PNG bytes. Text uses contrasting colors so dark elements remain legible. Matching permanents share
@@ -177,7 +190,8 @@ plays, activates or selects a target. Match previews survive board refreshes, pa
 clicks through, and close on Escape or an outside click. Hover details use the
 shared cursor-adjacent placement and flip at viewport edges to keep the pointer clear.
 Targeted casts and attacks trace between their visible entities; hand spells use
-their player's identity square as the source. Poison and frozen status circles
+their player's Mark square as the source. End-turn visuals show creature attacks,
+then permanent generation, then Mark generation. Poison and frozen status circles
 contain their exact counts; negative poison is shown as blue `+N` per-turn healing,
 with actual healing flashing as green `+N` text over its recipient.
 The expanded combat log shares taller illustrated rows with core Icons TCG.
@@ -200,6 +214,11 @@ prohibits title subtitles/taglines.
 
 Halfblood generation retains roughly 30% upgraded cards and permits mono-element pairs. Training decks use a documented local distribution of sixteen Quantum Pillars and twenty-four random base nonresource cards, including rares but excluding nymphs/tokens; the wiki does not establish the exact historical distribution. All playable tiers use the native AI. Opening seat is randomized without changing player identities; fixtures can specify it. Top 50 has no dataset and remains unavailable. Arena is deferred; online competitive services are out of scope.
 
+Campaign posters progress from blue through cyan, green, yellow and orange to red, with the taglines
+Trainer, Random, Normal, Elder, Half-Blood and False God. An illustrated card whose name matches the
+rolled deck supplies its portrait when available; the final orange and red tiers otherwise prefer
+upgraded illustrations before using the ordinary illustrated-card fallback.
+
 The seven quests require a level-0 victory, saving a deck with a starter card removed, buying and selling a card, level-1 and level-2 victories, then scores of 150 and 500. The first six award 10, 20, 30, 35, 40 and 150 Electrum. The final quest offers one of twelve elemental rare weapons and unlocks upgrades and False Gods. Claims are explicit and saved once; legacy matches are not reconstructed. Exact historical score arithmetic remains unverified: this mod adds the health/mastery victory reward to score, and subtracts the entry cost (at least one point) on defeat. Entry refunds, quests and reel bonuses do not add score.
 
 Entering the campaign starts the extended piano intro and discovers it together with the short
@@ -217,7 +236,11 @@ Campaign victories open shared **Spoils of War**. Eligible copies in the opponen
 
 Each shared reel spin takes four seconds: one second spinning, two seconds locking the three faces,
 and one second holding the result. The three reels remain centred and occupy half of the Spoils body
-height; the latest-prize preview is pinned to the panel's right edge. Won Original cards flash beside the reels using their mapped art;
+height. The three reels and their two side squares share one centred axis, with the match's earned
+Electrum total floating above the reels. That total starts with the settled victory reward and grows
+by five for each matching pair exactly when its second reel locks. Remaining spins sit in the square
+to the left, opposite the latest-prize preview on the right. That same pair-lock boundary plays the
+Original spell sound. Won Original cards flash beside the reels using their mapped art;
 the latest card remains through misses until another card replaces it or the spin sequence finishes.
 
 | Challenge | Entry | Base reward | HP reward | Full-health mastery | Spins |

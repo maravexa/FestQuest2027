@@ -35,8 +35,9 @@ func _export_begin(features: PackedStringArray, _is_debug: bool, _path: String, 
 		return
 	var build_info: Variant = JSON.parse_string(FileAccess.get_file_as_string(BUILD_INFO))
 	var mod_manifest: Variant = JSON.parse_string(FileAccess.get_file_as_string(MOD_MANIFEST))
-	if not build_info is Dictionary or str(build_info.get("rules_revision", "")) != Constants.BUILD_VERSION:
-		push_error("Iconic Elements native engine does not match build %s; rebuild it before exporting." % Constants.BUILD_VERSION)
+	var artifact_info: Variant = build_info.get("artifacts", {}).get(library_name, {}) if build_info is Dictionary else {}
+	if not artifact_info is Dictionary or str(artifact_info.get("rules_revision", "")) != Constants.BUILD_VERSION:
+		push_error("Iconic Elements %s engine does not match build %s; rebuild that native target before exporting." % [platform, Constants.BUILD_VERSION])
 		return
 	if not mod_manifest is Dictionary or str(mod_manifest.get("version", "")) != Constants.BUILD_VERSION:
 		push_error("Iconic Elements manifest does not match build %s." % Constants.BUILD_VERSION)
@@ -46,6 +47,9 @@ func _export_begin(features: PackedStringArray, _is_debug: bool, _path: String, 
 		if not FileAccess.file_exists(required):
 			push_error("Iconic Elements export requires %s" % required)
 			return
+	if str(artifact_info.get("sha256", "")) != FileAccess.get_sha256(ProjectSettings.globalize_path(library)):
+		push_error("Iconic Elements %s engine differs from its build metadata; rebuild that native target before exporting." % platform)
+		return
 	add_file(DESCRIPTOR, FileAccess.get_file_as_bytes(DESCRIPTOR), false)
 	add_shared_object(library, tags, "" if platform == "android" else EXPORT_TARGET)
 	print("[IconicElementsExport] Added %s and %s" % [DESCRIPTOR, library])

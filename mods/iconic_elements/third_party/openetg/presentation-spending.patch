@@ -1,0 +1,27 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -2728,7 +2728,8 @@
+ 		} else if !self.canspend(id, qtype, amt) {
+ 			false
+ 		} else {
+-			let mut quanta = self.get_player(id).quanta;
++			let before = self.get_player(id).quanta;
++			let mut quanta = before;
+ 			let cap = if self.cards.set == CardSet::Original { 75 } else { 99 };
+ 			if qtype == 0 {
+ 				if amt < 0 {
+@@ -2758,6 +2759,15 @@
+ 				}
+ 			}
+ 			self.get_player_mut(id).quanta = quanta;
++			// Payment is presentation data only. Report the actual elemental pools
++			// consumed, including Chroma's randomized distribution, without adding RNG.
++			for element in 0..12 {
++				let delta = quanta[element] as i16 - before[element] as i16;
++				if delta < 0 {
++					self.fx(id, Fx::Quanta(delta, element as i8 + 1));
++				}
++			}
+ 			true
+ 		}
+ 	}

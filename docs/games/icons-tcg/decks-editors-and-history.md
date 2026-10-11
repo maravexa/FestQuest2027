@@ -76,8 +76,15 @@ compatibility bridge during incremental migration.
 See [ADR 0071](../../architecture/decisions/0071-public-card-presentation.md) and
 [ADR 0075](../../architecture/decisions/0075-display-only-card-model-migration.md).
 
-The Elements Shop opens grouped to one tile per card identity. Deck inventory and the current deck
-stay ungrouped so every owned or included copy is visible. Both views can filter to upgraded cards.
+The Elements Shop opens on a **BUY** tab grouped to one tile per offered card identity. Its **SELL**
+tab shows the owned inventory ungrouped, so every physical copy is visible; copies reserved by saved
+decks may be sold after a confirmation warning. Affected lists remain saved and move to the
+**INCOMPLETE DECKS** picker group until their missing copies are reacquired. Structurally legal target
+lists can be saved before every card is owned, and the editor reports their missing-copy total and
+shopping summary. Deck inventory and the current deck also stay ungrouped so every owned or included
+copy is visible. Inventory views can filter to upgraded cards.
+With Dev Tools enabled, its green **ALL CARDS** filter exposes the complete Original catalogue for
+inspection while unavailable identities retain disabled purchase actions and their normal economy rules.
 Touch users create, choose and rename saved decks through explicit Controls-page actions; naming uses
 the shared text prompt and selecting a saved deck loads that record for editing.
 Its card gear opens a full menu on the shared Shop shell rather than a popup. That menu links to the

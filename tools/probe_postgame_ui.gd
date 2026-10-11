@@ -138,10 +138,37 @@ func _run_victory() -> void:
 			_check(pg._reward_preview == null, "and the preview closes again")
 
 	await _check_rewards_never_scroll(pg)
+	await _check_spin_count_updates_on_start(pg)
 	await _check_machine_geometry_is_stable(pg)
 
 	pg.queue_free()
 	await get_tree().process_frame
+
+
+## The caption describes spins that remain available, excluding the spin already in flight.
+## Alternate providers that reject an attempt before yielding faces must still leave it unspent.
+func _check_spin_count_updates_on_start(pg: PostGameController) -> void:
+	pg.set_active_tab(PostGameController.TAB_SPOILS)
+	await get_tree().process_frame
+	var slot: SlotMachineController = pg._slot_machine
+	var faces: Array = CardDatabase.get_all_cards().slice(0, 3)
+	slot.custom_spin_provider = func() -> Dictionary: return {"faces": faces}
+	slot._spins_remaining = 1
+	slot._update_status()
+	slot.spin_all()
+	_check(slot.is_spinning(), "a supplied spin enters its animation")
+	_check(slot._spins_remaining == 0 and slot._status_label.text == "(SPINS: 0)",
+		"the in-flight spin is removed from the remaining count immediately",
+		"remaining=%d caption='%s'" % [slot._spins_remaining, slot._status_label.text])
+	await slot.finished
+
+	slot.custom_spin_provider = func() -> Dictionary: return {"faces": []}
+	slot._spins_remaining = 1
+	slot._update_status()
+	slot.spin_all()
+	_check(not slot.is_spinning() and slot._spins_remaining == 1
+		and slot._status_label.text == "(SPINS: 1)",
+		"a rejected custom spin is restored for Retry")
 
 
 ## 0.6.2: the rewards grid shows EVERY prize at once — no scrolling, at any prize count. The tile

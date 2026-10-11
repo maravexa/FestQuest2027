@@ -81,10 +81,20 @@ func run() -> void:
 	check(service.card_definition(id).id == StringName(id) and service.card_definition(id).get_meta("iconic_elements").id == id, "shared reward presentation preserves original gameplay identity")
 	var reserved: String = service.active_deck().cards[0]
 	var reserved_count := service.owned_count(reserved)
-	check(service.sellable_count(reserved) == 0 and service.sell(reserved) == ERR_UNAVAILABLE and service.owned_count(reserved) == reserved_count, "shop cannot sell copies required by saved decks")
-	service.grant_cards([reserved])
 	var sell_balance := CurrencyMgr.get_currency(Collection.CURRENCY_ID)
-	check(service.sell(reserved) == OK and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == sell_balance + service.sell_price(reserved), "shared sell action returns Electrum for excess mod copies")
+	check(not service.sell_warning(reserved).is_empty() and service.sell(reserved) == OK
+		and service.owned_count(reserved) == reserved_count - 1
+		and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == sell_balance + service.sell_price(reserved),
+		"reserved copies can be sold after the caller presents the saved-deck warning")
+	check(service.saved_decks().any(func(saved: Dictionary) -> bool: return bool(saved.incomplete))
+		and service.deck_entries().any(func(entry: Dictionary) -> bool:
+			return int(entry.group_key) == Collection.INCOMPLETE_GROUP_KEY and entry.group_label == Collection.INCOMPLETE_GROUP_LABEL),
+		"ownership-short saved decks move to the Incomplete Decks picker group")
+	check(service.save_deck(service.active_deck()) == OK,
+		"structurally legal incomplete lists remain saveable as target decks")
+	check(service.grant_cards([reserved]) == OK
+		and service.saved_decks().all(func(saved: Dictionary) -> bool: return saved.valid and not saved.incomplete),
+		"reacquiring the missing copy automatically restores incomplete decks")
 	verify_fidelity(service, catalog)
 	var element_banners: Array = ProfileMgr.get_banners().filter(func(entry: Dictionary) -> bool: return str(entry.id).begins_with("iconic_element_"))
 	check(element_banners.size() == 12, "shared profile registers one Iconic Elements banner per element")
@@ -152,6 +162,14 @@ func run() -> void:
 		await frames()
 	check(view._shell.get_script() == preload("res://icons_tcg/ui/deck_shop_shell.gd") and view._inventory_browser is CardBrowserController and view._deck_browser is CardBrowserController, "mod uses actual shared shell and both virtualized card browsers")
 	check(view._deck_picker is DeckPickerButton and view._detail is CardDetailCreaturePanel, "mod uses current deck selector and detail components")
+	check(view._buy_tab.visible and view._sell_tab.visible
+		and view._buy_tab.get_theme_color("font_color") == MenuStyle.ACTIVE_TAB_GOLD,
+		"shop opens with visible Buy and Sell tabs and Buy selected")
+	check(view._buy_tab.size_flags_horizontal == Control.SIZE_EXPAND_FILL
+		and view._sell_tab.size_flags_horizontal == Control.SIZE_EXPAND_FILL
+		and (view._buy_tab.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == CollectionView.BUY_COLOR
+		and (view._sell_tab.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == CollectionView.SELL_COLOR,
+		"Buy and Sell tabs expand across the panel with their green and red action colors")
 	check(view._inventory_browser._sort_field == "guild", "shop defaults to grouping cards by element")
 	var purchasable_ids: Array = catalog.cards.keys().filter(func(card_id: String) -> bool:
 		return service.can_purchase(card_id))
@@ -186,6 +204,62 @@ func run() -> void:
 		return service.can_purchase(card_id)) and view._type_buttons.size() == 5,
 		"shop gates upgraded and otherwise unavailable cards")
 	check(not view._upgraded_button.visible, "shop hides the inapplicable upgraded-card filter")
+	check(not view._all_shop_cards_button.visible, "shop hides the complete-catalogue filter without Dev Tools")
+	DevTools.set_dev_tools_enabled(true)
+	check(view._all_shop_cards_button.visible
+		and view._all_shop_cards_button.has_meta(MenuStyle.SEMANTIC_COLOR_META),
+		"Dev Tools adds the shared green complete-catalogue filter to Shop")
+	view._all_shop_cards_button.pressed.emit()
+	check(view.card_ids.size() == catalog.cards.size()
+		and view.card_ids.any(func(card_id: String) -> bool: return not service.can_purchase(card_id)),
+		"developer Shop filter exposes every card without changing purchase eligibility")
+	var unavailable_id: String = view.card_ids.filter(func(card_id: String) -> bool:
+		return not service.can_purchase(card_id))[0]
+	view._select_card(unavailable_id)
+	check(not bool(view._buy.get_meta("enabled", true)) and view._buy_cost.text == "—",
+		"complete catalogue keeps unavailable cards visibly unpurchasable")
+	view._all_shop_cards_button.pressed.emit()
+	DevTools.set_dev_tools_enabled(false)
+	view._sell_tab.pressed.emit()
+	var owned_total := 0
+	for count: Variant in view.service.owned_cards().values():
+		owned_total += int(count)
+	check(not view._shop_buy_scope and not view._inventory_browser._grouped
+		and view._inventory_browser._sort_field == "name" and view._inventory_browser._slots.size() == owned_total,
+		"Sell tab opens the alphabetical inventory with one tile per owned card instance")
+	check(view._inventory_count.text == "(%d cards)" % owned_total,
+		"Sell inventory count reports physical copies rather than grouped identities")
+	check(view.card_ids.all(func(card_id: String) -> bool: return view.service.owned_count(card_id) > 0)
+		and view._sell.is_visible_in_tree() and not view._buy.is_visible_in_tree(),
+		"Sell scope contains owned cards and exposes its matching action")
+	view._select_card(reserved)
+	check(view.service.sellable_count(reserved) == view.service.owned_count(reserved)
+		and view.service.sell_warning(reserved).is_empty(),
+		"sell-scope fixture starts with one copy above its saved-deck requirement")
+	view._sell_requested()
+	check(view.service.sell_warning(reserved).is_empty() == false and bool(view._sell.get_meta("enabled", false)),
+		"selling the excess copy leaves reserved copies sellable behind a warning")
+	var before_confirmed_sale: int = view.service.owned_count(reserved)
+	var blocked_click := InputEventMouseButton.new()
+	blocked_click.button_index = MOUSE_BUTTON_LEFT
+	blocked_click.pressed = true
+	view._sell.gui_input.emit(blocked_click)
+	var sale_notices := view.get_children().filter(func(node: Node) -> bool: return node is StyledConfirmDialog)
+	check(sale_notices.size() == 1 and sale_notices[0]._ok_button.text == "CONFIRM"
+		and view.service.owned_count(reserved) == before_confirmed_sale,
+		"selling a saved-deck copy pauses on an explicit Confirm warning")
+	if not sale_notices.is_empty():
+		sale_notices[0]._ok_button.pressed.emit()
+	await frames()
+	check(view.service.owned_count(reserved) == before_confirmed_sale - 1
+		and view.service.saved_decks().any(func(saved: Dictionary) -> bool: return bool(saved.incomplete))
+		and view.service.deck_entries().any(func(entry: Dictionary) -> bool:
+			return int(entry.group_key) == Collection.INCOMPLETE_GROUP_KEY),
+		"Confirm commits the sale and retains affected lists in Incomplete Decks")
+	view._buy_tab.pressed.emit()
+	check(view._shop_buy_scope and view._inventory_browser._grouped
+		and view._inventory_browser._sort_field == "guild" and view._buy.is_visible_in_tree(),
+		"Buy tab restores the grouped Bazaar offer scope")
 	check(view._stat_filter.item_count == 6 and view._element_buttons.size() == 13, "stat and element filters use Elements fields")
 	var elements_grid: Node = view._element_buttons[1].get_parent()
 	check(elements_grid is GridContainer and elements_grid.columns == 3 and elements_grid.get_child_count() == 12, "twelve elements use three columns and four rows")
@@ -217,10 +291,11 @@ func run() -> void:
 		and view._shell.inventory_column.get_global_rect().end.x <= view._shell.detail_wrap.get_global_rect().position.x,
 		"narrow Elements filter slice, catalogue and detail remain separate siblings")
 	var narrow_viewport := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
-	check(narrow_viewport.encloses(view._buy.get_global_rect())
-		and narrow_viewport.encloses(view._sell.get_global_rect())
+	check(narrow_viewport.encloses(view._buy_tab.get_global_rect())
+		and narrow_viewport.encloses(view._sell_tab.get_global_rect())
+		and narrow_viewport.encloses(view._buy.get_global_rect())
 		and narrow_viewport.encloses(view._upgrade.get_global_rect()),
-		"narrow shop keeps Buy, Sell and Upgrade actions reachable")
+		"narrow shop keeps Buy/Sell tabs and the active Buy/Upgrade actions reachable")
 	check(view._detail._atk_ability_text.scroll_active
 		and view._detail.get_global_rect().encloses(view._detail._atk_ability_text.get_global_rect()),
 		"narrow detail keeps complete rules in its owned text scroller")
@@ -296,6 +371,9 @@ func run() -> void:
 	await frames()
 	var pickers := view._deck_picker._layer.get_children().filter(func(node: Node) -> bool: return node is SavedDeckPickerPopup)
 	check(pickers.size() == 1 and pickers[0]._grid._entries.size() == service.saved_decks().size(), "shared deck grid loads profile deck records")
+	check(pickers.size() == 1 and pickers[0]._grid._entries.any(func(entry: Dictionary) -> bool:
+		return entry.group_label == Collection.INCOMPLETE_GROUP_LABEL),
+		"saved-deck picker exposes ownership-short lists under Incomplete Decks")
 	check(not pickers[0]._grid._filter_toggle.visible, "EtG deck picker never exposes donor faction filters")
 	await capture("saved-decks")
 	pickers[0].queue_free()

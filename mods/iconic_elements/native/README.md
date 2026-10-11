@@ -8,7 +8,7 @@ Build from the repository root with Rust and Cargo installed:
 python3 mods/iconic_elements/native/build_native.py --test
 ```
 
-The locked dependency graph uses `godot = 0.5.5` with default features disabled and the Godot 4.4 API. The build writes a platform library, `bin/build-info.json`, and `bin/iconic_elements.gdextension`. Godot loads that descriptor explicitly through the mod backend. `.gdignore` keeps the native folder out of ordinary asset scanning, so other games do not load or depend on this extension. Generated native binaries are local build artifacts. Supported desktop exports inject the descriptor and copy the matching library through `addons/iconic_elements_export`; the clean release stager requires both Linux and Windows builds. After rebuilding an already loaded extension, restart Godot to use the new library.
+The locked dependency graph uses `godot = 0.5.5` with default features disabled and the Godot 4.4 API. The build writes a platform library, `bin/build-info.json`, and `bin/iconic_elements.gdextension`. Build metadata records each generated platform artifact's embedded rules revision and SHA-256 independently; the exporter verifies the selected library rather than trusting whichever platform was compiled most recently. Godot loads the descriptor explicitly through the mod backend. `.gdignore` keeps the native folder out of ordinary asset scanning, so other games do not load or depend on this extension. Generated native binaries are local build artifacts. Supported desktop exports inject the descriptor and copy the matching library through `addons/iconic_elements_export`; the clean release stager requires both Linux and Windows builds. After rebuilding an already loaded extension, restart Godot to use the new library.
 
 `--debug` selects a debug build. `--target <rust-target-triple>` supports Linux, Windows, macOS, and Android when the corresponding Rust target and linker are installed. Android builds locate LLVM through `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT`, or an SDK side-by-side NDK and target API 24. These target mappings do not establish platform runtime support; only platforms actually built and exercised should be reported as tested. Browser/Web exports are unavailable for this native adapter.
 
@@ -34,8 +34,8 @@ Snapshots include original instance UIDs, hand and deck instances, current attac
 
 `compact: true` opts into lightweight deck entries containing only `uid` and
 `code`; live hand/board state is unchanged. The complete API remains the default.
-Godot uses compact snapshots. Native `observations` report actual damage and
-creature death with cause/source context; targeted creature activations also carry
+Godot uses compact snapshots. Native `observations` report actual damage,
+creature death, and exact-UID direct removals with cause/source context; targeted creature activations also carry
 source/target UIDs, activation element and damage totals. The Godot adapter applies
 visibility before logs or presentation events enter LAN snapshots. See
 [ADR 0043](../../../docs/architecture/decisions/0043-iconic-elements-native-observations.md).
@@ -90,19 +90,23 @@ Independent fixtures cover Patience's three bonuses, mutation readiness, the Flo
 immunities, Halfblood hand-size thresholds, seeded opening seats and preserved difficulty identity.
 
 Native `metadata.rules_revision` must match `Constants.BUILD_VERSION`.
-`metadata.presentation_version` must also be 2; it identifies grouped attack
-observations and resolved dodge outcomes. LAN advertises this presentation
+`metadata.presentation_version` must also be 9; it identifies grouped attack
+observations, resolved dodge outcomes, post-shield damage and reactive Freeze/Delay state,
+signed quanta presentation, intermediate combat stats and charge counts, explicit removals, exact death replacements and the selected native ability name for each observed effect. LAN advertises this presentation
 protocol in its ruleset identity and requires both seated presenters to finish
 before accepting another action or advancing the turn clock.
 
 Each observation carries a revision-scoped `presentation_id`. Attack observations
-also identify `hit`, `block`, or `dodge`; health observations retain source UID
+also identify `hit`, `block`, or `dodge`, keep a present shield as the visual target unless
+Momentum bypasses it, carry the attacker's post-reaction Freeze/Delay values, and capture the
+target's charge count at that impact. Health observations retain source UID
 and native post-effect HP. Raw group boundaries never enter the public event
 stream. History pruning occurs between actions so a large volley stays complete.
 
 The native
 builder injects that version at compile time and rejects a mismatched mod manifest;
-the export plugin rejects stale native build metadata before packaging. Missing or
+the export plugin rejects stale native build metadata, an unrecorded target, or
+bytes that do not match the target's recorded checksum before packaging. Missing or
 older metadata disables the backend with a rebuild/restart message, including
 previously loaded stale extensions. Build metadata records this revision separately
 from immutable upstream provenance.

@@ -72,10 +72,18 @@ func run() -> void:
 	check(engine.state_hash == state_before and engine.events.is_empty(), "rejected actions preserve native state and events")
 	check(engine.play(0, 0) and engine.play(0, 0), "two zero-cost original pillars play")
 	check(engine.players[0].pillars.size() == 1 and engine.players[0].pillars[0].charges == 2, "Original pillars stack on one field instance")
+	var play_events: Array = engine.events.filter(func(event: Dictionary) -> bool: return event.type == "play")
+	check(play_events.size() == 2 and play_events.all(func(event: Dictionary) -> bool:
+		return int(event.get("source_uid", -1)) > 0),
+		"public play events identify the exact runtime card entering play")
 	var uid: int = engine.players[0].pillars[0].uid
 	check(engine.end_turn(0), "Original end turn")
 	check(engine.players[0].quanta[6] == 3, "mark plus stacked pillar generates exact quanta")
-	check(engine.events.any(func(e: Dictionary) -> bool: return e.type == "quanta" and e.uid == -1 and e.amount == 1 and e.element == 6), "mark production emits a resource presentation event")
+	var mark_events: Array = engine.events.filter(func(event: Dictionary) -> bool:
+		return event.type == "quanta" and int(event.get("uid", 0)) == -1)
+	check(mark_events.size() == 1 and mark_events[0].amount == 1 and mark_events[0].element == 6
+		and str(mark_events[0].get("presentation_id", "")).ends_with(":mark"),
+		"mark production emits a revision-scoped resource presentation event")
 	check(engine.events.any(func(e: Dictionary) -> bool: return e.type == "quanta" and e.uid == uid and e.amount == 2 and e.element == 6), "actual resource gain event identifies stacked pillar")
 	check(engine.players[1].hand.size() == 8 and not engine.end_turn(1), "full original hand requires discard")
 	check(engine.end_turn(1, 0), "owned full-hand discard advances turn")
@@ -239,8 +247,9 @@ func run() -> void:
 	engine.play(0, 0)
 	engine.end_turn(0)
 	battle.refresh()
-	await get_tree().process_frame
-	await get_tree().process_frame
+	var quanta_deadline := Time.get_ticks_msec() + 2000
+	while battle._floating_quanta.size() < 2 and Time.get_ticks_msec() < quanta_deadline:
+		await get_tree().process_frame
 	check(battle._floating_quanta.size() == 2 and battle._floating_quanta.all(func(flash: Label) -> bool: return flash.text == "+1"), "native production animates the original resource and Mark")
 	battle.refresh()
 	await get_tree().process_frame

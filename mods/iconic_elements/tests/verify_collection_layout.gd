@@ -115,10 +115,16 @@ func verify_size(view: Control, logical_size: Vector2i, narrow: bool, capture_na
 		check(not view._shell._narrow_catalogue_layout and filter_rect.end.x <= inventory_rect.position.x
 			and inventory_rect.end.x <= detail_rect.position.x,
 			"landscape regions remain separate horizontal siblings")
-	check(viewport_rect.encloses(view._buy.get_global_rect())
-		and viewport_rect.encloses(view._sell.get_global_rect())
+	check(viewport_rect.encloses(view._buy_tab.get_global_rect())
+		and viewport_rect.encloses(view._sell_tab.get_global_rect())
+		and viewport_rect.encloses(view._buy.get_global_rect())
 		and viewport_rect.encloses(view._upgrade.get_global_rect()),
-		"%s keeps Buy, Sell and Upgrade reachable" % capture_name)
+		"%s keeps Buy/Sell tabs and the active Buy/Upgrade actions reachable" % capture_name)
+	var tab_strip: Rect2 = view._buy_tab.get_parent().get_global_rect()
+	check(is_equal_approx(view._buy_tab.get_global_rect().position.x, tab_strip.position.x)
+		and is_equal_approx(view._sell_tab.get_global_rect().end.x, tab_strip.end.x)
+		and is_equal_approx(view._buy_tab.size.x, view._sell_tab.size.x),
+		"%s Buy and Sell tabs divide the full shop-panel width" % capture_name)
 	check(view._detail._atk_ability_text.scroll_active
 		and detail_rect.encloses(view._detail._atk_ability_text.get_global_rect()),
 		"%s keeps complete rules in the detail scroller" % capture_name)

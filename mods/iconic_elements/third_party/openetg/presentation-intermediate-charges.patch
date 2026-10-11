@@ -1,0 +1,15 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -1061,10 +1061,11 @@
+ 		let hp_after = self.get(target, Stat::hp);
+ 		let max_hp = self.get(target, Stat::maxhp);
+ 		let attack_after = self.trueatk(target);
++		let target_charges_after = self.get(target, Stat::charges);
+ 		let source_frozen_after = if self.has_id(source) { self.get(source, Stat::frozen) } else { 0 };
+ 		let source_delayed_after = if self.has_id(source) { self.get(source, Stat::delayed) } else { 0 };
+ 		if let Some(events) = self.observations.as_mut() {
+ 			events.extend_from_slice(&[kind, target, source, cause, amount, owner, code, source_owner, source_code,
+-				hp_after, max_hp, attack_after, source_frozen_after, source_delayed_after]);
++				hp_after, max_hp, attack_after, source_frozen_after, source_delayed_after, target_charges_after]);
+ 		}
+ 	}

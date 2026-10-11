@@ -32,7 +32,7 @@ the [mod README](README.md) and [TCG documentation](../../docs/games/icons-tcg/R
    [ADR 0044](../../docs/architecture/decisions/0044-iconic-elements-retained-board.md).
 
 2. **AI turns yield between actions.** Campaign schedules individual native steps
-   through shared Instant/Fast/Slow timing. Even Instant yields a frame; each
+   through the shared pacing seam and Elements' three-speed timing. Every action yields a frame; each
    continuation verifies its generation, match, view and profile, and local AI
    waits while the pause/settings overlay is open. Native rules
    and authoritative clocks remain independent of speed. One native search still

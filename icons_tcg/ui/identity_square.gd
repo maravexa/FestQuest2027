@@ -46,6 +46,7 @@ const MAX_FONT_SIZE: int = 48
 var _hp_bar_bg: Panel = null
 var _hp_bar_fill: Panel = null
 var _hp_damage_preview: Panel = null
+var _hp_actual_damage_preview: Panel = null
 var _hp_label: Label = null
 var _guild_panel: PanelContainer = null
 var _pic_holder: Control = null
@@ -64,6 +65,7 @@ var _resize_timer: Timer = null
 var _profile_source: Texture2D = null
 var _profile_focus: ArtFocus = null
 var _preview_damage: int = 0
+var _actual_preview_damage: int = 0
 var _hp_fill_color_override: Variant = null
 
 func _ready() -> void:
@@ -235,6 +237,17 @@ func _build_ui() -> void:
 	preview_style.set_corner_radius_all(2)
 	_hp_damage_preview.add_theme_stylebox_override("panel", preview_style)
 	_hp_bar_bg.add_child(_hp_damage_preview)
+
+	# Orange occupies a parallel lower lane for the amount predicted to reach player HP, leaving the
+	# complete raw yellow total visible in the upper lane even when both values are identical.
+	_hp_actual_damage_preview = Panel.new()
+	_hp_actual_damage_preview.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hp_actual_damage_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var actual_preview_style := StyleBoxFlat.new()
+	actual_preview_style.bg_color = Color("f28c28")
+	actual_preview_style.set_corner_radius_all(2)
+	_hp_actual_damage_preview.add_theme_stylebox_override("panel", actual_preview_style)
+	_hp_bar_bg.add_child(_hp_actual_damage_preview)
 
 	# HP text overlay with shadow
 	_hp_label = Label.new()
@@ -409,10 +422,19 @@ func update_hp(current_hp: int, max_hp: int) -> void:
 	if max_hp > 0:
 		pct = clampf(float(current_hp) / float(max_hp), 0.0, 1.0)
 	var remaining_pct := clampf(float(current_hp - _preview_damage) / float(max_hp), 0.0, pct) if max_hp > 0 else 0.0
+	var forecasts_differ := _preview_damage > _actual_preview_damage
 	_hp_bar_fill.anchor_right = remaining_pct
 	_hp_damage_preview.anchor_left = remaining_pct
 	_hp_damage_preview.anchor_right = pct
-	_hp_damage_preview.visible = _preview_damage > 0 and pct > remaining_pct
+	_hp_damage_preview.visible = forecasts_differ and _preview_damage > 0 and pct > remaining_pct
+	var actual_remaining_pct := clampf(float(current_hp - _actual_preview_damage) / float(max_hp), 0.0, pct) if max_hp > 0 else 0.0
+	_hp_damage_preview.anchor_top = 0.0
+	_hp_damage_preview.anchor_bottom = 0.5 if forecasts_differ and _actual_preview_damage > 0 else 1.0
+	_hp_actual_damage_preview.anchor_left = actual_remaining_pct
+	_hp_actual_damage_preview.anchor_right = pct
+	_hp_actual_damage_preview.anchor_top = 0.5 if forecasts_differ else 0.0
+	_hp_actual_damage_preview.anchor_bottom = 1.0
+	_hp_actual_damage_preview.visible = _actual_preview_damage > 0 and pct > actual_remaining_pct
 
 	# Consumers may request one stable fill color when forecast segments need unambiguous contrast.
 	# Without an override, retain the standard green/yellow/red threshold treatment.
@@ -426,17 +448,19 @@ func update_hp(current_hp: int, max_hp: int) -> void:
 	else:
 		_fill_style.bg_color = Color(HP_RED, HP_BAR_FILL_ALPHA)
 
-## Shows raw incoming creature attack on the current HP pool. The caller owns
-## attack eligibility; this control only paints the yellow segment.
-func set_damage_preview(amount: int) -> void:
+## Shows raw incoming attack in yellow and predicted post-mitigation player damage in orange.
+## Parallel lanes keep both complete amounts visible at once.
+func set_damage_preview(amount: int, actual_amount: int = -1) -> void:
 	var normalized := maxi(0, amount)
-	if normalized == _preview_damage:
+	var normalized_actual := 0 if actual_amount < 0 else clampi(actual_amount, 0, normalized)
+	if normalized == _preview_damage and normalized_actual == _actual_preview_damage:
 		return
 	_preview_damage = normalized
+	_actual_preview_damage = normalized_actual
 	update_hp(_current_hp, _max_hp)
 
 func clear_damage_preview() -> void:
-	set_damage_preview(0)
+	set_damage_preview(0, 0)
 
 ## Pins the normal HP fill to one color while leaving the yellow damage forecast independent.
 ## Iconic Elements uses this because a yellow low-health fill would conceal its raw-damage segment.

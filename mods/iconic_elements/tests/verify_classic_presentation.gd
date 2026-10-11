@@ -121,49 +121,105 @@ func verify_retained_controls(battle: Control) -> void:
 func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 	await battle.wait_for_presentations()
 	const Timing = preload("res://mods/iconic_elements/scripts/presentation_timing.gd")
+	check(battle._death_particle_preset != null
+		and battle._death_particle_preset._texture_cache != null,
+		"permanent destruction warms its smoke texture before the first impact")
+	var unordered_turn: Array[Dictionary] = [
+		{"type": "quanta", "uid": -1, "presentation_id": "42:mark", "blocks_input": true},
+		{"type": "quanta", "uid": 2000, "presentation_id": "42:resources", "blocks_input": true},
+		{"type": "attack_target", "source_uid": 1000, "presentation_id": "42:1", "blocks_input": true},
+		{"type": "health_change", "target_uid": 1100, "presentation_id": "42:1", "blocks_input": true},
+	]
+	var ordered_turn: Array[Dictionary] = battle._presentation_ordered_events(unordered_turn)
+	check(ordered_turn.map(func(event: Dictionary) -> String: return str(event.type)) \
+			== ["attack_target", "health_change", "quanta", "quanta"]
+		and int(ordered_turn[2].uid) == 2000 and int(ordered_turn[3].uid) == -1,
+		"automatic presentation runs attacks, permanent resources, then the Mark")
+	var acceleration_tile: Control = battle._unit_controls[1000]
+	acceleration_tile.data["attack"] = 3
+	acceleration_tile.data["hp"] = 10
+	acceleration_tile.refresh_presentation()
+	var acceleration_impact: Array[Dictionary] = [{"type": "health_change", "target_side": 0,
+		"target_uid": 1000, "target_kind": "creature", "amount": -1,
+		"hp_after": 9, "attack_after": 5}]
+	battle._present_arrived_events(acceleration_impact)
+	check(int(acceleration_tile.data.attack) == 5 and int(acceleration_tile.data.hp) == 9
+		and acceleration_tile._stats.text == Adapter.stats_bbcode(acceleration_tile.data),
+		"Acceleration applies its intermediate ATK gain and HP loss in one impact refresh")
+	battle._presented_unit_hp.erase(1000)
+	battle.refresh()
+	# Resource payment retains the pre-impact field, but the played card is itself an observed
+	# source and must enter that retained pose in the same refresh as the hand click. A second
+	# rapid play must also enter a pose which was already retained for the first card's effects.
+	var displaced_second: Dictionary = view.players[0].creatures.pop_back()
+	var displaced_first: Dictionary = view.players[0].creatures.pop_back()
+	battle.refresh()
+	var spawned: Dictionary = view.cards.etg_v_1603.duplicate(true)
+	spawned.merge({"uid": 9900, "slot": int(displaced_first.slot), "can_activate": false,
+		"legal_targets": []}, true)
+	view.players[0].creatures.append(spawned)
+	view._emit_event({"type": "play", "side": 0, "source_uid": 9900,
+		"card_id": str(spawned.id), "blocks_input": false})
+	view._emit_event({"type": "quanta", "side": 0, "uid": 1, "element": 6,
+		"amount": -1, "presentation_id": "spawn", "blocks_input": false})
+	battle.refresh()
+	check(battle._unit_controls.has(9900) and battle._unit_controls[9900].visible,
+		"a creature appears on the field in the same refresh as its play and quanta payment")
+	# Consume the first action's events while leaving its retained presentation pose active.
+	battle._process_settled_events(battle._refresh_generation)
+	var spawned_second: Dictionary = view.cards.etg_v_1603.duplicate(true)
+	spawned_second.merge({"uid": 9901, "slot": int(displaced_second.slot), "can_activate": false,
+		"legal_targets": []}, true)
+	view.players[0].creatures.append(spawned_second)
+	view._emit_event({"type": "play", "side": 0, "source_uid": 9901,
+		"card_id": str(spawned_second.id), "blocks_input": false})
+	view._emit_event({"type": "quanta", "side": 0, "uid": 1, "element": 6,
+		"amount": -1, "presentation_id": "spawn_second", "blocks_input": false})
+	battle.refresh()
+	check(battle._unit_controls.has(9901) and battle._unit_controls[9901].visible,
+		"a second rapid creature play enters an already retained board pose immediately")
+	await battle.wait_for_presentations()
+	view.players[0].creatures.pop_back()
+	view.players[0].creatures.pop_back()
+	view.players[0].creatures.append(displaced_first)
+	view.players[0].creatures.append(displaced_second)
+	battle.refresh()
 	var old_speed := MatchAnimation.speed_index()
 	var effect := {"type": "attack_target", "side": 0, "source_side": 0, "target_side": 1,
 		"source_uid": 1000, "target_uid": 1100, "source_kind": "creature", "target_kind": "creature", "damage": 8, "element": 7}
-	for level in [2, 1]:
+	for level in [0, 1, 2]:
 		MiniGameSettings.set_video(&"tcg", &"animation_speed", level)
-		var trace := effect.duplicate()
+		var trace: Dictionary = battle._combat_event_with_positions(effect.duplicate())
 		trace.presentation_id = "test:%d" % level
-		view._emit_event(trace)
-		view._emit_event({"type": "health_change", "side": 1, "target_side": 1,
+		var hp_after: int = 8 - level
+		var health: Dictionary = battle._combat_event_with_positions({"type": "health_change", "side": 1, "target_side": 1,
 			"target_uid": 1100, "target_kind": "creature", "amount": -8, "hp_after": 2,
 			"presentation_id": trace.presentation_id})
+		health.hp_after = hp_after
 		AudioMgr._last_played_ms.erase(&"attack_physical")
-		battle.refresh()
-		check(battle.is_presenting_actions(), "unseen combat locks input before layout")
-		for frame in 4:
-			await get_tree().process_frame
-		check(battle._ability_tracers._arrows.size() == 1 and battle._floating_health.size() == 1,
-			"tracer and damage text start together at every speed")
-		check(AudioMgr._last_played_ms.has(&"attack_physical") and battle._unit_controls[1100].data.hp == 2,
-			"impact sound and native health start with the tracer")
+		var beat: Array[Dictionary] = [trace, health]
+		battle._present_combat_beat(beat)
+		check(battle.is_presenting_actions(), "active causal beat locks input")
+		check(battle._ability_tracers._arrows.size() == 1 and battle._floating_health.is_empty(),
+			"tracer travels before damage text at every speed")
+		check(not AudioMgr._last_played_ms.has(&"attack_physical") and battle._unit_controls[1100].data.hp != hp_after,
+			"impact sound and native health wait for tracer arrival")
 		if not battle._ability_tracers._arrows.is_empty():
 			var arrow: Dictionary = battle._ability_tracers._arrows[0]
-			check(is_equal_approx(arrow.total_lifetime, 2.0 * Timing.TRACER_DURATION_SCALE * MatchAnimation.DURATION_SCALES[level]),
-				"Fast and Slow shorten the shared tracer lifetime by one third")
+			check(is_equal_approx(arrow.total_lifetime, 2.0 * Timing.TRACER_DURATION_SCALE * Timing.DURATION_SCALES[level]),
+				"all three Elements speeds scale tracer lifetime")
 			check(arrow.color_override == Adapter.element_text_color(7), "native element colors the tracer")
-		check(is_equal_approx(Timing.step_delay(), MatchAnimation.STEP_SECONDS[level]), "attack cadence follows the shared TCG timing")
+			battle._ability_tracers._process(arrow.travel_time + 0.001)
+		check(battle._floating_health.size() == 2 and battle._floating_health.any(func(label: Label) -> bool:
+				return label.text == "8") and AudioMgr._last_played_ms.has(&"attack_physical")
+			and battle._unit_controls[1100].data.hp == hp_after,
+			"source outcome, target damage, sound and HP update together at arrival")
+		check(is_equal_approx(Timing.step_delay(), Timing.STEP_SECONDS[level]), "Elements cadence uses 0.50, 0.25 and 0.05 second delays")
 		await get_tree().create_timer(Timing.step_delay() + 0.02).timeout
 		check(battle.is_presenting_actions(), "queue exhaustion does not release the final tracer tail")
 		await battle.wait_for_presentations()
 		check(battle._ability_tracers._arrows.is_empty() and battle._floating_health.is_empty(), "completion includes all combat effects")
 	MiniGameSettings.set_video(&"tcg", &"animation_speed", 0)
-	var instant := effect.duplicate()
-	instant.presentation_id = "test:instant"
-	view._emit_event(instant)
-	view._emit_event({"type": "health_change", "side": 1, "target_side": 1,
-		"target_uid": 1100, "target_kind": "creature", "amount": -1, "hp_after": 1,
-		"presentation_id": instant.presentation_id})
-	battle.refresh()
-	for frame in 4:
-		await get_tree().process_frame
-	check(not battle.is_presenting_actions() and battle._ability_tracers._arrows.is_empty()
-		and battle._floating_health.is_empty(), "Instant drains every observation group without timers or effect tails")
-	MiniGameSettings.set_video(&"tcg", &"animation_speed", 1)
 	# A dying target supplies the queued tracer endpoint, then disappears in the same beat that
 	# poison consumes its final HP rather than lingering through the effect tail.
 	var removed: Dictionary = view.players[1].creatures.pop_front()
@@ -177,13 +233,108 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 	battle.refresh()
 	for frame in 4:
 		await get_tree().process_frame
-	check(battle._unit_controls.has(1100) and not battle._unit_controls[1100].visible,
-		"poison death removes the retained creature as its tracer fires and presented HP reaches zero")
+	check(battle._unit_controls.has(1100) and battle._unit_controls[1100].visible,
+		"lethal target remains visible while its tracer travels")
 	check(battle._ability_tracers._arrows.size() == 1 and battle._ability_tracers._arrows[0].to_pos.is_equal_approx(
 		battle._ability_tracers.get_global_transform().affine_inverse() * old_center), "lethal tracer retains its target position")
+	battle._ability_tracers._process(1.0)
+	check(not battle._unit_controls[1100].visible and not battle._death_effects.is_empty(),
+		"lethal impact removes the retained creature through the common smoke puff")
 	await battle.wait_for_presentations()
 	check(not battle._unit_controls.has(1100), "completed action reconciles native removal")
 	view.players[1].creatures.push_front(removed)
+	battle.refresh()
+	await get_tree().process_frame
+	# Deflagration's target remains available as the tracer endpoint, then its grouped permanent
+	# control must disappear at impact rather than waiting for the effect tail to reconcile.
+	var destroyed_permanent: Dictionary = view.players[1].pillars.pop_front()
+	var permanent_uid := int(destroyed_permanent.uid)
+	var permanent_tile: Control = battle._unit_controls[permanent_uid]
+	view._emit_event({"type": "ability_target", "side": 0, "source_side": 0, "target_side": 1,
+		"source_uid": 9902, "target_uid": permanent_uid, "source_kind": "spell",
+		"target_kind": "permanent", "damage": 0, "element": 6, "presentation_id": "deflagration"})
+	view._emit_event({"type": "death", "side": 1, "target_uid": permanent_uid,
+		"presentation_id": "deflagration"})
+	battle.refresh()
+	for frame in 4:
+		await get_tree().process_frame
+	check(permanent_tile.visible and not battle._ability_tracers._arrows.is_empty(),
+		"Deflagration retains its permanent target while the tracer travels")
+	battle._ability_tracers._process(1.0)
+	check(not permanent_tile.visible and not battle._unit_controls.has(permanent_uid),
+		"Deflagration removes its permanent at tracer impact")
+	await battle.wait_for_presentations()
+	view.players[1].pillars.push_front(destroyed_permanent)
+	battle.refresh()
+	await get_tree().process_frame
+	# A death replacement is a distinct native instance but shares the death impact.
+	# The new face must occupy the slot before the smoke/tracer tail completes.
+	var phoenix: Dictionary = view.players[1].creatures[0]
+	var ash: Dictionary = view.cards.etg_v_1613.duplicate(true)
+	ash.merge({"uid": 9905, "slot": int(phoenix.slot), "can_activate": false,
+		"legal_targets": []}, true)
+	view.players[1].creatures[0] = ash
+	view._emit_event({"type": "attack_target", "side": 0, "source_side": 0, "target_side": 1,
+		"source_uid": 1000, "target_uid": int(phoenix.uid), "source_kind": "creature",
+		"target_kind": "creature", "damage": 3, "element": 6, "presentation_id": "phoenix"})
+	view._emit_event({"type": "death", "side": 1, "target_uid": int(phoenix.uid),
+		"presentation_id": "phoenix"})
+	view._emit_event({"type": "replace", "side": 1, "source_uid": int(phoenix.uid),
+		"target_uid": int(ash.uid), "presentation_id": "phoenix"})
+	battle.refresh()
+	for frame in 4:
+		await get_tree().process_frame
+	check(battle._unit_controls.has(int(phoenix.uid)) and not battle._unit_controls.has(int(ash.uid)),
+		"Phoenix remains the tracer endpoint before its lethal impact")
+	battle._ability_tracers._process(1.0)
+	check(battle._unit_controls.has(int(ash.uid)) and battle._unit_controls[int(ash.uid)].visible
+		and not battle._unit_controls.has(int(phoenix.uid)),
+		"Ash replaces Phoenix in the same impact callback without an empty field frame")
+	await battle.wait_for_presentations()
+	view.players[1].creatures[0] = phoenix
+	battle.refresh()
+	await get_tree().process_frame
+	# Ice Shield and Procrastination mutate the attacker during the shield trigger,
+	# before the native attack observation. Reconcile that source at tracer arrival.
+	var attacker: Dictionary = view.players[0].creatures[0].duplicate(true)
+	view.players[0].creatures[0]["frozen"] = 2
+	view.players[0].creatures[0]["delayed"] = 1
+	var reactive_shield_uid := int(view.players[1].shield.uid)
+	view._emit_event({"type": "attack_target", "side": 0, "source_side": 0, "target_side": 1,
+		"source_uid": int(attacker.uid), "target_uid": reactive_shield_uid,
+		"source_kind": "creature", "target_kind": "shield", "damage": 0,
+		"element": int(attacker.element), "source_frozen_after": 3, "source_delayed_after": 2,
+		"presentation_id": "reactive_status"})
+	battle.refresh()
+	for frame in 4:
+		await get_tree().process_frame
+	var attacker_tile: Control = battle._unit_controls[int(attacker.uid)]
+	check(not attacker_tile._state_overlays.has("frozen") and not attacker_tile._state_overlays.has("delayed"),
+		"reactive shield status waits while the attack tracer travels")
+	battle._ability_tracers._process(1.0)
+	check(not attacker_tile._state_overlays.has("frozen") and not attacker_tile._state_overlays.has("delayed")
+		and battle._ability_tracers._arrows.any(func(arrow: Dictionary) -> bool:
+			return int(arrow.attack_type) == Constants.AttackType.RANGED and not arrow.offset.is_zero_approx()),
+		"shield Freeze and Delay launch an offset ranged return tracer before changing the attacker")
+	battle._ability_tracers._process(1.0)
+	check(attacker_tile._state_overlays.frozen.visible and attacker_tile._state_overlays.delayed.visible
+		and int(attacker_tile.data.frozen) == 2 and int(attacker_tile.data.delayed) == 1,
+		"Freeze and Delay overlays apply when the shield return tracer reaches the attacker")
+	await battle.wait_for_presentations()
+	var charge_shield: Control = battle._unit_controls[reactive_shield_uid]
+	charge_shield.data["charges"] = 4
+	charge_shield.refresh_presentation()
+	for expected_charges: int in [3, 2]:
+		var charge_impact := {"type": "attack_target", "side": 0, "source_side": 0,
+			"target_side": 1, "source_uid": int(attacker.uid), "target_uid": reactive_shield_uid,
+			"source_kind": "creature", "target_kind": "shield", "damage": 0,
+			"target_charges_after": expected_charges, "presentation_id": "charge_%d" % expected_charges}
+		var charge_group: Array[Dictionary] = [charge_impact]
+		battle._present_trace_arrival(charge_group, charge_group)
+		check(int(charge_shield.data.charges) == expected_charges
+			and charge_shield._stack_count.text == "×%d" % expected_charges,
+			"charge shields repaint count %d at that attack's impact" % expected_charges)
+	view.players[0].creatures[0] = attacker
 	battle.refresh()
 	await get_tree().process_frame
 	# Skull Shield kills/replaces its attacker inside the same native group. The
@@ -203,8 +354,8 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 	battle.refresh()
 	check(battle._unit_controls.has(int(original_attacker.uid)) and not battle._unit_controls.has(9000),
 		"Skull Shield retains the attacking creature instead of exposing its Skeleton replacement early")
-	check(int(battle._display_player(0).quanta.get(6, 0)) == old_fire + 3,
-		"quanta totals update immediately while the field snapshot presents combat")
+	check(int(battle._display_player(0).quanta.get(6, 0)) == old_fire,
+		"quanta and next-turn state remain on the presented snapshot during combat")
 	for frame in 4:
 		await get_tree().process_frame
 	check(not battle._ability_tracers._arrows.is_empty(), "Skull Shield attack tracer starts while the original attacker is retained")
@@ -214,21 +365,74 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 	view.players[0].creatures[0] = original_attacker
 	battle.refresh()
 	await get_tree().process_frame
+	var retaliation_attack: Dictionary = battle._combat_event_with_positions({"type": "attack_target",
+		"source_side": 0, "target_side": 1, "source_uid": 1000, "target_uid": 1100,
+		"source_kind": "creature", "target_kind": "creature", "damage": 3, "element": 4})
+	var retaliation_hit: Dictionary = battle._combat_event_with_positions({"type": "health_change",
+		"source_side": 0, "target_side": 1, "source_uid": 1000, "target_uid": 1100,
+		"target_kind": "creature", "amount": -3, "hp_after": 4, "cause": "attack"})
+	var return_hit: Dictionary = battle._combat_event_with_positions({"type": "health_change",
+		"source_side": 1, "target_side": 0, "source_uid": 1100, "target_uid": 1000,
+		"source_kind": "creature", "target_kind": "creature", "amount": -2, "hp_after": 0,
+		"cause": "ability", "element": 4})
+	var return_death: Dictionary = battle._combat_event_with_positions({"type": "death",
+		"side": 0, "target_uid": 1000})
+	var retaliation_group: Array[Dictionary] = [retaliation_attack, retaliation_hit, return_hit, return_death]
+	battle._present_combat_beat(retaliation_group)
+	battle._ability_tracers._process(1.0)
+	check(battle._floating_health.size() == 2 and battle._ability_tracers._arrows.size() >= 2
+		and battle._ability_tracers._arrows.any(func(arrow: Dictionary) -> bool:
+			return int(arrow.attack_type) == Constants.AttackType.MELEE and not arrow.offset.is_zero_approx())
+		and battle._unit_controls[1000].visible,
+		"attack arrival applies target impact and launches retaliation before attacker death")
+	battle._ability_tracers._process(1.0)
+	check(not battle._unit_controls[1000].visible and not battle._death_effects.is_empty(),
+		"retaliation arrival applies return damage and smoke death without an internal pacing delay")
+	await battle.wait_for_presentations()
+	battle.refresh()
+	await get_tree().process_frame
 	var dodge := effect.duplicate()
 	dodge.damage = 0
 	dodge.outcome = "dodge"
 	AudioMgr._last_played_ms.erase(&"attack_miss")
 	AudioMgr._last_played_ms.erase(&"attack_physical")
 	battle._show_ability_tracer(battle._combat_event_with_positions(dodge))
+	if not battle._ability_tracers._arrows.is_empty():
+		battle._ability_tracers._process(1.0)
 	check(AudioMgr._last_played_ms.has(&"attack_miss") and not AudioMgr._last_played_ms.has(&"attack_physical"),
 		"dodge uses a distinct miss sound without a hit sound")
 	check(battle._floating_health[0].text == "MISS", "dodge displays MISS")
+	await battle.wait_for_presentations()
+	var landed := effect.duplicate()
+	landed.damage = 5
+	landed.outcome = "hit"
+	battle._show_ability_tracer(battle._combat_event_with_positions(landed))
+	if not battle._ability_tracers._arrows.is_empty():
+		battle._ability_tracers._process(1.0)
+	check(battle._floating_health[0].text == "5", "attacking creature displays actual post-reduction damage")
 	await battle.wait_for_presentations()
 	var nondamage := effect.duplicate()
 	nondamage.type = "ability_target"
 	nondamage.damage = 0
 	battle._show_ability_tracer(battle._combat_event_with_positions(nondamage))
-	check(battle._ability_tracers._arrows.size() == 1, "non-damaging abilities remain visible outside Instant")
+	check(battle._ability_tracers._arrows.size() == 1, "non-damaging abilities remain visible at every speed")
+	await battle.wait_for_presentations()
+	var self_buff := nondamage.duplicate()
+	self_buff.target_uid = self_buff.source_uid
+	self_buff.target_side = self_buff.source_side
+	self_buff.blocks_input = false
+	var buff_arrival := {"count": 0}
+	battle._show_ability_tracer(battle._combat_event_with_positions(self_buff),
+		func() -> void: buff_arrival.count += 1)
+	var buff_arrow: Dictionary = battle._ability_tracers._arrows[0]
+	check(buff_arrow.suppress_tracer and buff_arrow.impact_preset != null
+		and str(buff_arrow.impact_preset.preset_id) == "common_buff_rise"
+		and buff_arrow.impact_preset.base_color == Adapter.element_text_color(int(self_buff.element)),
+		"self-buffs use the common buff rise impact tinted to elemental quanta color")
+	check(buff_arrival.count == 1 and is_zero_approx(float(buff_arrow.travel_time)),
+		"self-buff impact and stat reconciliation do not wait on an invisible tracer")
+	battle._blocking_sequence_active = false
+	check(battle._my_turn(), "manual animation tails leave the active player actionable")
 	await battle.wait_for_presentations()
 	var fan_source: Vector2 = battle._identities[0].get_global_rect().get_center()
 	var fan_group: Array[Dictionary] = [
@@ -240,8 +444,10 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 			"target_position": battle._identities[1].get_global_rect().get_center(), "element": 6},
 	]
 	battle._present_combat_beat(fan_group)
-	check(battle._ability_tracers._arrows.size() == 2 and battle._floating_health.size() == 2,
-		"AOE ability damage fans simultaneous tracers and damage text to every target")
+	check(battle._ability_tracers._arrows.size() == 2 and battle._floating_health.is_empty(),
+		"AOE ability damage fans simultaneous tracers before showing damage")
+	battle._ability_tracers._process(1.0)
+	check(battle._floating_health.size() == 2, "AOE damage text appears when the fan-out tracers arrive")
 	await battle.wait_for_presentations()
 	var split_native_groups: Array[Dictionary] = []
 	for index in fan_group.size():
@@ -303,6 +509,9 @@ func run() -> void:
 	ProfileMgr.set_profile_picture(&"mg_fire_mage_mik")
 	var engine = Match.new()
 	check(engine.start(catalog.cards, [repeated("etg_v_1600", 40), catalog.starter_deck(7)], [6, 7], 27, 0), "native fixture starts")
+	check(not engine._move_blocks_input({"last_move": {"type": "cast"}}, {"type": "cast"})
+		and engine._move_blocks_input({"last_move": {"type": "end_turn"}}, {"type": "end_turn"}),
+		"manual casts are nonblocking while end-turn resolution remains an input barrier")
 	var portrait: String = engine.players[1].portrait_card_id
 	var deck_portrait := Adapter.deck_portrait_id(catalog.cards, catalog.starter_deck(7))
 	check(portrait == str(deck_portrait), "opponent portrait comes from shared deck portrait selection")
@@ -341,11 +550,11 @@ func run() -> void:
 	check(not battle._combat_log._is_expanded, "Tab closes the combat log")
 	await get_tree().create_timer(0.2).timeout
 	var speed_before := MiniGameSettings.video_index(&"tcg", &"animation_speed")
-	check(battle._combat_log._speed_btn._label.text == str(SpeedButton.GLYPHS[speed_before])
+	check(battle._combat_log._speed_btn._label.text == str({0: ">", 1: ">>", 2: ">>>"}[speed_before])
 		and not battle._combat_log._speed_btn._label.text.contains("×"), "speed control uses the shared Icons TCG chevron presentation")
 	click_control(battle._combat_log._speed_btn)
 	await get_tree().process_frame
-	check(MiniGameSettings.video_index(&"tcg", &"animation_speed") == posmod(speed_before - 1, 3), "speed button cycles slow, medium and fast presentation pacing")
+	check(MiniGameSettings.video_index(&"tcg", &"animation_speed") == posmod(speed_before + 1, 3), "speed button cycles Elements speeds 1, 2 and 3")
 	MiniGameSettings.set_video(&"tcg", &"animation_speed", speed_before)
 	check(battle._combat_log._toggle_btn.get_global_rect().position.x > battle._end_button.get_global_rect().end.x, "centered combat log remains clear of END")
 	check(battle._identities[0] is IdentitySquare and battle._identities[1] is IdentitySquare, "both identities reuse shared squares")
@@ -395,26 +604,55 @@ func run() -> void:
 	var attacker_side := int(engine.turn)
 	var target_side := 1 - attacker_side
 	var original_creatures: Array = engine.players[attacker_side].creatures.duplicate(true)
+	var original_weapon: Dictionary = engine.players[attacker_side].weapon.duplicate(true)
+	var original_return_creatures: Array = engine.players[target_side].creatures.duplicate(true)
+	var original_return_weapon: Dictionary = engine.players[target_side].weapon.duplicate(true)
 	engine.players[attacker_side]["creatures"] = [
 		{"attack": 7, "frozen": 0, "delayed": 0},
 		{"attack": 11, "frozen": 1, "delayed": 0},
 		{"attack": 5, "frozen": 0, "delayed": 2},
 	]
-	check(battle._raw_incoming_creature_damage(target_side) == 7,
-		"HP forecast sums only creatures able to attack this turn without shield reduction")
-	battle._identities[target_side].set_damage_preview(7)
+	engine.players[attacker_side]["weapon"] = {"attack": 3, "frozen": 0, "delayed": 0, "kind": "weapon"}
+	check(battle._raw_incoming_creature_damage(target_side) == 10,
+		"raw HP forecast sums every attack-ready creature and the equipped weapon")
+	battle._identities[target_side].set_damage_preview(10, 6)
 	check(battle._identities[target_side]._hp_damage_preview.visible
 		and battle._identities[target_side]._hp_damage_preview.anchor_right > battle._identities[target_side]._hp_damage_preview.anchor_left,
 		"incoming raw damage paints a yellow segment on the identity HP bar")
+	check(battle._identities[target_side]._hp_actual_damage_preview.visible
+		and battle._identities[target_side]._hp_actual_damage_preview.anchor_left
+			> battle._identities[target_side]._hp_damage_preview.anchor_left
+		and battle._identities[target_side]._hp_damage_preview.anchor_bottom
+			== battle._identities[target_side]._hp_actual_damage_preview.anchor_top,
+		"post-mitigation damage paints a parallel orange lane without hiding the yellow raw total")
+	battle._identities[target_side].set_damage_preview(8, 8)
+	check(not battle._identities[target_side]._hp_damage_preview.visible
+		and battle._identities[target_side]._hp_actual_damage_preview.visible
+		and battle._identities[target_side]._hp_actual_damage_preview.anchor_top == 0.0,
+		"equal raw and delivered forecasts collapse to one full-height orange bar")
 	battle._identities[target_side].update_hp(20, 100)
 	check(battle._identities[target_side]._fill_style.bg_color.is_equal_approx(
 		Color(IdentitySquare.HP_GREEN, IdentitySquare.HP_BAR_FILL_ALPHA)),
 		"Iconic Elements identity HP remains green at low health so its yellow forecast stays distinct")
 	engine.players[attacker_side]["creatures"] = [{"attack": 13, "frozen": 0, "delayed": 0}]
+	engine.players[attacker_side]["weapon"] = {}
+	engine.players[target_side]["creatures"] = [{"attack": 4, "frozen": 0, "delayed": 0}]
+	engine.players[target_side]["weapon"] = {"attack": 2, "frozen": 0, "delayed": 0, "kind": "weapon"}
 	battle._process(0.0)
-	check(battle._identities[target_side]._preview_damage == 13,
-		"identity damage forecast follows live board stats without waiting for a board redraw")
+	check(battle._identities[target_side]._preview_damage == 13
+		and battle._identities[attacker_side]._preview_damage == 6,
+		"both identity damage forecasts stay live regardless of which player has the active turn")
+	battle._blocking_sequence_active = true
+	engine.players[attacker_side]["creatures"] = []
+	battle._process(0.0)
+	check(battle._identities[target_side]._preview_damage == 13
+		and battle._identities[attacker_side]._preview_damage == 6,
+		"both identity damage forecasts remain visible throughout the automatic attack presentation")
+	battle._blocking_sequence_active = false
 	engine.players[attacker_side]["creatures"] = original_creatures
+	engine.players[attacker_side]["weapon"] = original_weapon
+	engine.players[target_side]["creatures"] = original_return_creatures
+	engine.players[target_side]["weapon"] = original_return_weapon
 	battle._process(0.0)
 	battle.refresh()
 	check(battle._identities[0]._profile_source == ProfileMgr.get_picture_source_texture(ProfileMgr.get_profile_picture()), "player identity uses selected profile picture")
@@ -448,6 +686,12 @@ func run() -> void:
 	check(completion_meter.completion_edge_visible(), "quanta progress connects its right edge only at the 75-quanta cap")
 	completion_meter.configure(int(engine.players[0].quanta.get(1, 0)), Adapter.element_text_color(1))
 	var mark_frame: Control = battle._content.get_node("Mark0")
+	var spell_trace: Dictionary = battle._combat_event_with_positions({"type": "ability_target",
+		"source_side": 0, "target_side": 1, "source_uid": 3999, "target_uid": 2,
+		"source_kind": "spell", "target_kind": "player", "damage": 3, "element": 6})
+	check(spell_trace.get("source_position") is Vector2
+		and (spell_trace.source_position as Vector2).is_equal_approx(mark_frame.get_global_rect().get_center()),
+		"hand-spell tracers originate at the casting player's Mark square")
 	mark_frame.mouse_entered.emit()
 	await get_tree().process_frame
 	var mark_presentation: Variant = battle._preview._creature_panel.get_presentation()
@@ -526,6 +770,9 @@ func run() -> void:
 	check(engine.players[1].portrait_card_id == portrait and engine.view_for_side(1).players[1].portrait_card_id == portrait, "portrait metadata survives native actions and public views")
 	await get_tree().process_frame
 	await get_tree().process_frame
+	var quanta_deadline := Time.get_ticks_msec() + 2000
+	while battle._floating_quanta.size() < 2 and Time.get_ticks_msec() < quanta_deadline:
+		await get_tree().process_frame
 	check(battle._floating_quanta.size() == 2, "pillar and Mark each produce one resource flash")
 	var opponent_revision: int = engine.revision
 	press_space()
@@ -740,6 +987,12 @@ func run() -> void:
 	get_viewport().push_input(motion, true)
 	var notation := Adapter.formatted_rules({"description": "Pay 2:6 then gain 1:7."})
 	check(notation.count("[img=14x14]") == 3 and notation.contains("/Fire.png") and notation.contains("/Water.png") and not notation.contains("2:6"), "full rule costs use one colored circle per quanta")
+	var buff_notation := Adapter.formatted_rules({"description": "Gain 2|0. Allies gain 2|2. 3/4 chance to strike; ⅓ chance to miss."})
+	check(buff_notation.contains("[color=#ff7777]+2[/color][color=white]|[/color][color=#77dd83]+0[/color]")
+		and buff_notation.count("[color=#ff7777]+2[/color]") == 2
+		and buff_notation.contains("75% chance") and buff_notation.contains("33% chance")
+		and not buff_notation.contains("Gain 2|0") and not buff_notation.contains("3/4 chance"),
+		"rule buffs use signed colored ATK|HP notation and fractional chances use percentages")
 	var parasite := Adapter.formatted_rules({"kind": "creature", "description": "1|1/1\n1 casts, nocturnal, poisonous.\n1:2 Poison target 1."})
 	check(parasite.begins_with("[img=") and parasite.ends_with("Poison target 1.") and not parasite.contains("/1") and not parasite.contains("casts"), "live Parasite rules omit duplicate stats, activation counters and trait metadata")
 	check(Adapter.formatted_rules({"kind": "shield", "description": "0\nDeal 1 damage to each attacking creature."}) == "Deal 1 damage to each attacking creature.", "shield rules retain quantified retaliation without a redundant block header")
@@ -795,13 +1048,16 @@ func run() -> void:
 			"permanents scatter across six clear positions before dense backfilling begins")
 		check(battle._permanent_scrolls[side].scroll_horizontal == 0, "all sixteen permanent slots fit without horizontal scrolling")
 	# Both rows retain source-local resource flashes across snapshot refreshes.
-	view._emit_event({"type": "quanta", "side": 0, "uid": 2000, "element": 1, "amount": 3})
-	view._emit_event({"type": "quanta", "side": 0, "uid": 2004, "element": 5, "amount": 4})
-	view._emit_event({"type": "quanta", "side": 0, "uid": 2015, "element": 0, "amount": 5})
-	view._emit_event({"type": "quanta", "side": 0, "uid": 2000, "element": 11, "amount": 1})
+	view._emit_event({"type": "quanta", "side": 0, "uid": 2000, "element": 1, "amount": 3, "presentation_id": "resources"})
+	view._emit_event({"type": "quanta", "side": 0, "uid": 2004, "element": 5, "amount": 4, "presentation_id": "resources"})
+	view._emit_event({"type": "quanta", "side": 0, "uid": 2015, "element": 0, "amount": 5, "presentation_id": "resources"})
+	view._emit_event({"type": "quanta", "side": 0, "uid": 2000, "element": 11, "amount": 1, "presentation_id": "resources"})
 	battle.refresh()
 	battle.refresh()
 	for _frame: int in 3:
+		await get_tree().process_frame
+	var resource_deadline := Time.get_ticks_msec() + 2000
+	while battle._floating_quanta.size() < 4 and Time.get_ticks_msec() < resource_deadline:
 		await get_tree().process_frame
 	check(battle._floating_quanta.size() == 4, "resource events from both permanent rows remain visible")
 	check(battle._quanta_wipes.size() == 4, "each generating permanent emits a bottom-up colored particle wipe")
@@ -862,6 +1118,20 @@ func run() -> void:
 		for _frame: int in 3:
 			await get_tree().process_frame
 		check(battle._floating_quanta.size() == 4, "refresh neither loses active resource flashes nor replays their events")
+	await battle.wait_for_presentations()
+	var fire_pip: Control = battle._widgets["quanta:0:6"]
+	battle._visible_players[0].quanta[6] = 10
+	battle._show_quanta_change({"type": "quanta", "side": 0, "uid": 1,
+		"element": 6, "amount": -3})
+	check(not battle._floating_quanta_table.is_empty()
+		and battle._floating_quanta_table.back().text.begins_with("-")
+		and battle._floating_quanta.is_empty(),
+		"quanta payment shows signed negative table text without a generation flash")
+	check(fire_pip.element == 6 and fire_pip.texture == Adapter.pip_texture(6),
+		"incremental quanta updates retain the table cell's element orb")
+	check(battle._quanta_counts["0:6"].text == "7"
+		and is_equal_approx(battle._widgets["quanta_meter:0:6"].progress, 7.0 / 75.0),
+		"incremental quanta updates change the number and progress border together")
 	await battle.wait_for_presentations()
 	for uid: int in targets:
 		battle._hands[0].get_card_control(0).pressed.emit()

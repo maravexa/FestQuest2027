@@ -175,7 +175,8 @@ func _apply_responsive_layout() -> void:
 		detail_wrap.set_expanded_ratio(3.0 if _shop_mode else 2.0)
 		filter_wrap.set_expanded_ratio(2.0 if _shop_mode else 1.0)
 
-static func make_shop_action(title: String, base_color: Color, on_press: Callable, currency_definition: Dictionary = {}) -> Array:
+static func make_shop_action(title: String, base_color: Color, on_press: Callable,
+		currency_definition: Dictionary = {}, on_disabled_press: Callable = Callable()) -> Array:
 	var panel: PanelContainer = PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	# Tall enough for the two matched lines (title over cost) plus their separation and margins.
@@ -186,6 +187,7 @@ static func make_shop_action(title: String, base_color: Color, on_press: Callabl
 	# Dispatched through meta rather than captured in the gui_input closure, so the Shop's CARD EDITOR
 	# mode can repoint BUY / SELL at LOAD CARD / SAVE TO MOD without rebuilding the buttons.
 	panel.set_meta("on_press", on_press)
+	panel.set_meta("on_disabled_press", on_disabled_press)
 
 	var content: VBoxContainer = VBoxContainer.new()
 	content.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -241,6 +243,9 @@ static func make_shop_action(title: String, base_color: Color, on_press: Callabl
 		if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
 			return
 		if not panel.get_meta("enabled", false):
+			var disabled_action: Callable = panel.get_meta("on_disabled_press", Callable())
+			if disabled_action.is_valid():
+				disabled_action.call()
 			return
 		var action: Callable = panel.get_meta("on_press", Callable())
 		if action.is_valid():

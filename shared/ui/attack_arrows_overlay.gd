@@ -18,7 +18,8 @@ extends Control
 
 ## Named payload for committed tracers. Runtime resources stay inside the overlay and the existing
 ## relay signal remains the normalized LAN/replay boundary.
-class FlashRequest:
+class FlashRequest extends RefCounted:
+	signal arrived
 	var from_global: Vector2
 	var to_global: Vector2
 	var damage: int
@@ -33,6 +34,17 @@ class FlashRequest:
 	var impact_particle_id: StringName = &""
 	var particle_context: StringName = &"core"
 	var sound_effect_id: StringName = &""
+	var impact_color_override: Color = Color.TRANSPARENT
+	## Suppressed self-tracers can place their impact immediately while retaining
+	## the ordinary effect lifetime for completion and cleanup.
+	var instant_impact := false
+	var _arrival_emitted := false
+
+	func emit_arrived() -> void:
+		if _arrival_emitted:
+			return
+		_arrival_emitted = true
+		arrived.emit()
 
 	func _init(p_from: Vector2, p_to: Vector2, p_damage: int,
 			p_element: Constants.ElementType) -> void:
@@ -133,6 +145,11 @@ func _process(delta: float) -> void:
 			if not arrow.get("impact_spawned", true) and arrow.age >= arrow.travel_time:
 				arrow["impact_spawned"] = true
 				_spawn_particle_impact(arrow)
+			if not arrow.get("arrival_emitted", false) and arrow.age >= arrow.travel_time:
+				arrow["arrival_emitted"] = true
+				var request: FlashRequest = arrow.get("request")
+				if request != null:
+					request.emit_arrived()
 			if arrow.age >= arrow.total_lifetime:
 				to_remove.append(i)
 		else:
@@ -193,7 +210,15 @@ func add_flash_request(request: FlashRequest) -> void:
 	if impact_preset == null and request.impact_particle_id not in [&"", &"__none__"] \
 			and request.particle_context == &"core":
 		impact_preset = _particle_preset(ElementDefaults.impact_for(int(request.element)), request.particle_context)
+	if impact_preset != null and request.impact_color_override.a > 0.0:
+		impact_preset = impact_preset.duplicate(true)
+		impact_preset.base_color = request.impact_color_override
+		impact_preset.palette_colors = PackedColorArray([
+			request.impact_color_override.darkened(0.25), request.impact_color_override,
+			request.impact_color_override.lightened(0.28)])
+	var travel_time := 0.0 if request.instant_impact else TRAVEL_TIME * life_scale
 	_arrows.append({
+		"request": request,
 		"from_pos": inv * request.from_global + local_offset,
 		"to_pos": inv * request.to_global + local_offset,
 		"damage": request.damage,
@@ -201,18 +226,20 @@ func add_flash_request(request: FlashRequest) -> void:
 		"offset": local_offset,
 		"age": 0.0,
 		"total_lifetime": TOTAL_LIFETIME * life_scale,
-		"travel_time": TRAVEL_TIME * life_scale,
+		"travel_time": travel_time,
 		"hold_time": HOLD_TIME * life_scale,
 		"is_persistent": false,
 		"shape": request.shape,
 		"attack_type": request.attack_type,
 		"vfx_scale": maxf(request.vfx_scale, 0.05),
 		"custom_tracer": tracer_preset != null,
+		"path_bound_tracer": tracer_preset != null and bool(tracer_preset.path_bound_tracer),
 		"suppress_tracer": request.tracer_particle_id == &"__none__",
 		"custom_impact": impact_preset != null,
 		"suppress_impact": request.impact_particle_id == &"__none__",
 		"impact_preset": impact_preset,
 		"impact_spawned": impact_preset == null,
+		"arrival_emitted": false,
 		# A stable per-arrow seed so the palette particle spray is deterministic frame-to-frame (it is
 		# redrawn every frame during the arrow's life) instead of jittering.
 		"seed": _next_fx_seed(),
@@ -234,6 +261,13 @@ func add_flash_request(request: FlashRequest) -> void:
 	flash_arrow_added.emit(request.from_global, request.to_global, request.damage, request.element,
 		request.attack_type, request.tracer_particle_id, request.impact_particle_id,
 		request.sound_effect_id)
+	if request.instant_impact:
+		var arrow: Dictionary = _arrows.back()
+		if not arrow.get("impact_spawned", true):
+			arrow["impact_spawned"] = true
+			_spawn_particle_impact(arrow)
+		arrow["arrival_emitted"] = true
+		request.emit_arrived()
 
 ## Monotonic per-arrow seed source for the particle spray — avoids Time/random calls in _draw and
 ## keeps each arrow's motes stable while still differing between arrows.
@@ -460,9 +494,10 @@ func _draw_arrow(arrow: Dictionary) -> void:
 
 	var line_color := Color(element_color.r, element_color.g, element_color.b, opacity)
 	var border_draw := Color(border_color.r, border_color.g, border_color.b, opacity * 0.8)
-	# A selected ParticlePreset owns the complete tracer silhouette. `__none__` is an explicit
-	# suppression; an empty or missing preset keeps the classic tracer as a compatibility fallback.
-	if arrow.get("custom_tracer", false) or arrow.get("suppress_tracer", false):
+	# Most selected presets own the complete tracer silhouette. Path-bound presets decorate the
+	# classic damage silhouette; `__none__` suppresses it and an empty preset keeps the fallback.
+	if (arrow.get("custom_tracer", false) and not arrow.get("path_bound_tracer", false)) \
+			or arrow.get("suppress_tracer", false):
 		return
 
 	# Shape dispatch — the (element × shape) 2D look. BOLT (default) is the line silhouette that the
@@ -478,7 +513,8 @@ func _draw_arrow(arrow: Dictionary) -> void:
 	# Palette particles — the 2D echo of the 3D ImpactBurst/ProjectileFx3D spray. Drawn under the
 	# shape silhouette for live flash tracers only (NONE and static preview/persistent arrows skip it),
 	# so Icons TCG + IconsTD show each element's actual particle flavour instead of a bare line.
-	if not is_persistent and shape != ProjectileShape.Kind.NONE:
+	if not is_persistent and shape != ProjectileShape.Kind.NONE \
+			and not arrow.get("custom_tracer", false):
 		var head_pos: Vector2 = from.lerp(to, head_t)
 		_draw_particles(arrow, head_pos, to, element_color, element, thickness, opacity)
 

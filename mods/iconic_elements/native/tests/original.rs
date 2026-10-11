@@ -52,7 +52,7 @@ fn death_observations_distinguish_damage_poison_and_non_death_removal() {
         assert_eq!(observed.next32(), plain.next32());
         assert!(plain.take_observations().is_empty());
         let events = observed.take_observations();
-        let deaths: Vec<_> = events.chunks_exact(11).filter(|event|event[0]==2).collect();
+        let deaths: Vec<_> = events.chunks_exact(15).filter(|event|event[0]==2).collect();
         if skill == Skill::lightning {
             assert_eq!(deaths.len(), 1);
             assert_eq!(&deaths[0][1..4], &[target, source, 3]);
@@ -66,7 +66,7 @@ fn death_observations_distinguish_damage_poison_and_non_death_removal() {
     observed.set(victim, Stat::poison, 2);
     let raw: [i16;3] = GameMove::End(0).into();
     observed.next(raw[0],raw[1],raw[2],true);
-    assert!(observed.take_observations().chunks_exact(11).any(|event|event[0]==2 && event[1]==victim && event[2]==0 && event[3]==2));
+    assert!(observed.take_observations().chunks_exact(15).any(|event|event[0]==2 && event[1]==victim && event[2]==0 && event[3]==2));
     let mut observed = game(9);
     let source = place(&mut observed, 1603, 1);
     let target = place(&mut observed, 1603, 2);
@@ -74,7 +74,7 @@ fn death_observations_distinguish_damage_poison_and_non_death_removal() {
     observed.set(target, Stat::hp, 1);
     observed.set(2, Stat::gpull, target);
     observed.next(raw[0],raw[1],raw[2],true);
-    assert!(observed.take_observations().chunks_exact(11).any(|event|event[0]==2 && event[1]==target && event[2]==source && event[3]==1));
+    assert!(observed.take_observations().chunks_exact(15).any(|event|event[0]==2 && event[1]==target && event[2]==source && event[3]==1));
     let mut observed = game(11);
     let source = place(&mut observed, 1603, 1);
     let target = place(&mut observed, 1603, 2);
@@ -85,7 +85,7 @@ fn death_observations_distinguish_damage_poison_and_non_death_removal() {
     observed.set(target, Stat::hp, 1);
     let raw: [i16;3] = GameMove::Cast(source, target).into();
     observed.next(raw[0],raw[1],raw[2],true);
-    assert!(observed.take_observations().chunks_exact(11).all(|event|event[0]!=2), "native predeath veto prevents a death observation");
+    assert!(observed.take_observations().chunks_exact(15).all(|event|event[0]!=2), "native predeath veto prevents a death observation");
 }
 
 fn game(seed: u32) -> Game {
@@ -427,6 +427,23 @@ fn neurotoxin_requires_a_successful_hit_and_tracks_every_card_kind() {
 }
 
 #[test]
+fn repeated_neurotoxin_stacks_card_play_poison_and_purify_clears_it() {
+    let mut g = game(45);
+    g.add_neuro(2);
+    g.add_neuro(2);
+    assert_eq!(g.neuro_stacks(2), 2);
+    g.turn = 2;
+    for element in 1..=12 { g.set_quanta(2, element, 75); }
+    cast(&mut g, 1100, 0);
+    assert_eq!(g.get(2, Stat::poison), 2, "one card play applies every Neurotoxin stack");
+    g.turn = 1;
+    for element in 1..=12 { g.set_quanta(1, element, 75); }
+    cast(&mut g, 1706, 2);
+    assert_eq!(g.neuro_stacks(2), 0);
+    assert_eq!(g.get(2, Stat::neuro), 0);
+}
+
+#[test]
 fn original_healing_precedes_attacks_and_first_lethal_result_is_sticky() {
     let mut g = game(47);
     g.set(2, Stat::hp, 2);
@@ -438,7 +455,7 @@ fn original_healing_precedes_attacks_and_first_lethal_result_is_sticky() {
     assert_eq!(g.winner, 0, "Purify heals before incoming attacks");
     assert_eq!(g.get(2, Stat::hp), 1);
     let events = g.take_observations();
-    let health: Vec<_> = events.chunks_exact(11).filter(|event| event[1] == 2 && event[0] != 4).collect();
+    let health: Vec<_> = events.chunks_exact(15).filter(|event| event[1] == 2 && event[0] != 4).collect();
     assert_eq!((health[0][0], health[0][4], health[0][9]), (3, 2, 4));
     assert_eq!((health[1][0], health[1][4], health[1][9]), (1, 3, 1));
 
@@ -452,7 +469,7 @@ fn original_healing_precedes_attacks_and_first_lethal_result_is_sticky() {
     assert_eq!(g.winner, 1, "later committed healing cannot resurrect a defeated player");
     assert_eq!(g.get(2, Stat::hp), 4);
     let events = g.take_observations();
-    let health: Vec<_> = events.chunks_exact(11).filter(|event| event[1] == 2 && event[0] != 4).collect();
+    let health: Vec<_> = events.chunks_exact(15).filter(|event| event[1] == 2 && event[0] != 4).collect();
     assert_eq!((health[0][0], health[0][9]), (1, -1));
     assert_eq!((health[1][0], health[1][9]), (3, 4));
 }
@@ -472,7 +489,7 @@ fn sacrifice_inverts_damage_and_healing_without_reordering_observations() {
     assert_eq!(observed.hash(), plain.hash());
     assert_eq!(observed.next32(), plain.next32());
     let events = observed.take_observations();
-    let health: Vec<_> = events.chunks_exact(11).filter(|event| event[1] == 2 && event[0] != 4).collect();
+    let health: Vec<_> = events.chunks_exact(15).filter(|event| event[1] == 2 && event[0] != 4).collect();
     assert_eq!((health[0][0], health[0][3], health[0][9]), (1, 2, 88));
     assert_eq!((health[1][0], health[1][3], health[1][9]), (3, 1, 91));
 }
@@ -615,6 +632,19 @@ fn gravity_pull_redirects_airborne_damage_into_the_guard() {
     assert_eq!(g.get(2, Stat::hp), 100);
     assert_eq!(g.truehp(guard), hp - 3);
     assert_eq!(g.get_quanta(1, 8), 1);
+}
+#[test]
+fn gravity_pull_redirects_weapon_damage_into_the_guard() {
+    let mut g = game(61);
+    let guard = place(&mut g, 1302, 2);
+    let sword = place(&mut g, 1028, 1);
+    assert!(g.get_kind(sword) == Kind::Weapon);
+    g.set(2, Stat::gpull, guard);
+    let guard_hp = g.truehp(guard);
+    let player_hp = g.get(2, Stat::hp);
+    g.r#move(GameMove::End(0));
+    assert_eq!(g.get(2, Stat::hp), player_hp);
+    assert_eq!(g.truehp(guard), guard_hp - 3);
 }
 #[test]
 fn immaterial_cloak_and_reflect_use_original_targeting_and_damage() {

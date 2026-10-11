@@ -1,0 +1,93 @@
+--- a/src/rs/src/skill.rs
++++ b/src/rs/src/skill.rs
+@@ -4,6 +4,7 @@
+ 
+ use alloc::borrow::Cow;
+ use alloc::rc::Rc;
++use alloc::format;
+ use alloc::string::String;
+ use alloc::vec;
+ use alloc::vec::Vec;
+@@ -243,8 +244,7 @@
+ 	}
+ }
+ 
+-#[cfg_attr(not(target_arch = "wasm32"), derive(Debug))]
+-#[derive(Eq, PartialEq, Clone, Copy, Hash)]
++#[derive(Debug, Eq, PartialEq, Clone, Copy, Hash)]
+ pub enum Skill {
+ 	r#_tracedeath,
+ 	abomination,
+@@ -1663,7 +1663,9 @@
+ 
+ 	pub fn proc(self, ctx: &mut Game, c: i16, t: i16, data: &mut ProcData) {
+ 		let previous = ctx.presentation_context(c, 3);
++		let previous_ability = ctx.presentation_ability(format!("{self:?}"));
+ 		self.proc_observed(ctx, c, t, data);
++		ctx.presentation_ability(previous_ability);
+ 		ctx.presentation_context(previous.0, previous.1);
+ 	}
+ 
+@@ -2069,7 +2071,7 @@
+ 				let thing = ctx.get_thing_mut(t);
+ 				thing.flag.0 &= !(Flag::aflatoxin | Flag::neuro | Flag::momentum | Flag::psionic);
+ 				for (st, val) in thing.status.iter_mut() {
+-					if matches!(st, Stat::poison | Stat::adrenaline | Stat::delayed | Stat::frozen) {
++					if matches!(st, Stat::poison | Stat::adrenaline | Stat::delayed | Stat::frozen | Stat::neuro) {
+ 						*val = 0;
+ 					}
+ 				}
+@@ -2447,6 +2449,7 @@
+ 			Self::doctor => {
+ 				let thing = ctx.get_thing_mut(t);
+ 				thing.flag.0 &= !(Flag::aflatoxin | Flag::neuro);
++				thing.status.insert(Stat::neuro, 0);
+ 				if let Some(tpoison) = thing.status.get_mut(Stat::poison) {
+ 					let poison = mem::replace(tpoison, 0);
+ 					match ctx.get_thing_mut(c).skill.entry(Event::OwnDestroy) {
+@@ -3837,16 +3840,17 @@
+ 				if throttle(ctx, data, c) {
+ 					ctx.poison(t, 1);
+ 					if ctx.cardset() == CardSet::Open || ctx.get_kind(t) == Kind::Player {
+-						ctx.set(t, Flag::neuro, true);
++						ctx.add_neuro(t);
+ 					}
+ 				}
+ 			}
+ 			Self::neuroify => {
+ 				let poison = ctx.get(t, Stat::poison);
+ 				if poison > 0 {
+-					ctx.set(t, Flag::neuro, true);
++					ctx.add_neuro(t);
+ 				} else {
+ 					ctx.set(t, Stat::poison, 0);
++					ctx.clear_neuro(t);
+ 				}
+ 			}
+ 			Self::nightmare => {
+@@ -4228,6 +4232,7 @@
+ 					}
+ 				}
+ 				thing.flag.0 &= !(Flag::aflatoxin | Flag::neuro);
++				thing.status.insert(Stat::neuro, 0);
+ 				if let Some(val) = thing.status.get_mut(Stat::sosa) {
+ 					*val = 0;
+ 				}
+@@ -4928,6 +4933,7 @@
+ 							*val = 0
+ 						}
+ 						thing.flag.0 &= !(Flag::aflatoxin | Flag::neuro);
++						thing.status.insert(Stat::neuro, 0);
+ 						if thing.flag.get(Flag::aquatic) {
+ 							match thing.skill.entry(Event::Hit) {
+ 								SkillsEntry::Vacant(hole) => {
+@@ -5249,6 +5256,9 @@
+ 					Skill::snipe,
+ 					Skill::swave,
+ 				]) {
++					let previous_ability = ctx.presentation_ability(format!("{sk:?}"));
++					ctx.observe_ability(c, t);
++					ctx.presentation_ability(previous_ability);
+ 					return sk.proc(ctx, c, t, data);
+ 				}
+ 			}

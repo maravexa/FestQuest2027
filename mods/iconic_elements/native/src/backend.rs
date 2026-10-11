@@ -2,7 +2,7 @@
 use etg::{
     card::{self, CardSet},
     game::{Flag, Game, GameMove, Kind, Phase, Stat},
-    skill::Event,
+    skill::{Event, Skill},
 };
 use serde_json::{Map, Value, json};
 include!(concat!(env!("OUT_DIR"), "/metadata.rs"));
@@ -39,7 +39,7 @@ impl NativeEngine {
         // Restore the last valid engine if an upstream assertion fails. Never substitute a skill.
         // These commands operate only on immutable state or independent local games.
         let read_only = matches!(value.get("cmd").or_else(|| value.get("op")).and_then(Value::as_str),
-            Some("state" | "metadata" | "catalog" | "generate_deck"));
+            Some("state" | "forecast" | "metadata" | "catalog" | "generate_deck"));
         let previous = if read_only { None } else { Some(self.clone()) };
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.dispatch(&value))) {
             Ok(Ok(reply)) => reply,
@@ -62,7 +62,7 @@ impl NativeEngine {
         match cmd {
             "catalog" => Ok(catalog(&parse_overrides(v)?)),
             "metadata" => Ok(
-                json!({"ok":true,"fx_names":FX_NAMES,"presentation_version":2,"rules_revision":env!("ICONIC_ELEMENTS_RULES_REVISION"),"upstream_revision":"1a86d6f81e020d781ad7c203cede320cced1ca64","set":"Original"}),
+                json!({"ok":true,"fx_names":FX_NAMES,"presentation_version":9,"rules_revision":env!("ICONIC_ELEMENTS_RULES_REVISION"),"upstream_revision":"1a86d6f81e020d781ad7c203cede320cced1ca64","set":"Original"}),
             ),
             "generate_deck" => {
                 let e1 = integer(v, "e1", 0, 12, None)? as i8;
@@ -85,6 +85,7 @@ impl NativeEngine {
                 self.reply(v)
             }
             "state" => self.reply(v),
+            "forecast" => self.damage_forecast(v),
             "action" => {
                 let action = v.get("action").unwrap_or(v);
                 let game = self.game.as_ref().ok_or("Match has not started")?;
@@ -377,34 +378,43 @@ impl NativeEngine {
         };
         let targeted_ability = if let GameMove::Cast(c, t) = movement {
             if g.has_id(t) && requires_target(g, c) {
+                let ability_name = g.getSkill(c, Event::Cast).first().map(skill_name).unwrap_or_default();
                 Some(json!({"type":"ability_target","source_uid":c,"target_uid":t,
                     "source_side":g.get_owner(c)-1,"target_side":g.get_owner(t)-1,
                     "source_kind":kind(g.get_kind(c),g.get(c,Flag::pillar)),
                     "target_kind":kind(g.get_kind(t),g.get(t,Flag::pillar)),
                     "source_element":g.get_card(g.get(c,Stat::card)).element,
-                    "cast_cost":g.get(c,Stat::cast),"cast_element":g.get(c,Stat::castele)}))
+                    "cast_cost":g.get(c,Stat::cast),"cast_element":g.get(c,Stat::castele),
+                    "ability_name":ability_name}))
             } else { None }
         } else { None };
         self.fx = g.next(raw[0], raw[1], raw[2], true).unwrap_or_default();
         let raw_observations = g.take_observations();
+        let raw_abilities = g.take_observation_abilities();
         let mut sequence = 0;
-        let mut groups = Vec::new();
-        self.observations = raw_observations.chunks_exact(11).filter_map(|event| {
+        let mut groups: Vec<(i32, i32)> = Vec::new();
+        self.observations = raw_observations.chunks_exact(15).enumerate().filter_map(|(index, event)| {
             if event[0] == 5 {
+                let parent = groups.last().map(|entry| entry.0).unwrap_or(0);
                 sequence += 1;
-                groups.push(sequence);
+                groups.push((sequence, parent));
                 return None;
             }
             if event[0] == 6 { groups.pop(); return None; }
-            let group = if let Some(&group) = groups.last() { group } else if targeted_ability.is_some() {
-                0
-            } else { sequence += 1; sequence };
-            Some(json!({"type":match event[0]{2=>"death",3=>"heal",4=>"attack",_=>"damage"},"uid":event[1],"source_uid":event[2],
+            let (group, parent) = if let Some(&(group, parent)) = groups.last() { (group, parent) } else if targeted_ability.is_some() {
+                (0, 0)
+            } else { sequence += 1; (sequence, 0) };
+            Some(json!({"type":match event[0]{2=>"death",3=>"heal",4=>"attack",7=>"remove",8=>"replace",9=>"ability_effect",_=>"damage"},"uid":event[1],"source_uid":event[2],
                 "presentation_id":format!("{}:{}", self.revision + 1, group),
+                "presentation_parent_id":if parent>0 {format!("{}:{}",self.revision+1,parent)} else {String::new()},
+                "presentation_depth":groups.len(),
                 "outcome":match event[3]{4=>"dodge",5=>"block",_=>"hit"},
                 "cause":match event[3]{1=>"attack",2=>"poison",3=>"ability",_=>"effect"},
+                "ability_name":raw_abilities.get(index).map(|name| display_skill_name(name)).unwrap_or_default(),
                 "amount":event[4],"side":event[5]-1,"code":event[6],"source_side":event[7]-1,"source_code":event[8],
-                "hp_after":event[9],"max_hp":event[10]}))
+                "hp_after":event[9],"max_hp":event[10],"attack_after":event[11],
+                "source_frozen_after":event[12],"source_delayed_after":event[13],
+                "target_charges_after":event[14]}))
         }).collect();
         if let Some(mut ability) = targeted_ability {
             let damage: i64 = self.observations.iter().filter(|event| event["type"]=="damage"
@@ -419,6 +429,43 @@ impl NativeEngine {
         if g.turn - 1 != side {
             self.turn_number += 1;
         }
+    }
+
+    /// Preview the active side's automatic attacks without consuming authoritative RNG or state.
+    /// `raw` is the visible, pre-defence sum (creatures plus weapon); `actual` comes from resolving
+    /// the same end-turn on a clone and therefore includes shields, dodges, gravity pull and other
+    /// Original rules which can redirect or prevent player HP loss.
+    fn damage_forecast(&self, request: &Value) -> Result<Value, String> {
+        let g = self.game.as_ref().ok_or("Match has not started")?;
+        let attacker = integer(request, "side", 0, 1, Some((g.turn - 1) as i64))? as i16 + 1;
+        let target = g.get_foe(attacker);
+        if g.winner != 0 || g.phase != Phase::Play {
+            return Ok(json!({"ok":true,"attacker":attacker-1,"target":target-1,
+                "raw":0,"actual":0,"revision":self.revision}));
+        }
+        let player = g.get_player(attacker);
+        let mut attackers: Vec<i16> = player.creatures.iter().copied().filter(|&id| id != 0).collect();
+        if player.weapon != 0 { attackers.push(player.weapon); }
+        let raw: i64 = attackers.into_iter()
+            .filter(|&id| g.get(id, Stat::frozen) == 0 && g.get(id, Stat::delayed) == 0)
+            .map(|id| i64::from(g.trueatk(id).max(0)))
+            .sum();
+
+        let discard = if g.full_hand(attacker) {
+            g.get_player(attacker).hand_iter().next().unwrap_or(0)
+        } else { 0 };
+        let mut preview = self.clone();
+        // Forecast either board from the state visible now. Only the clone's turn pointer changes;
+        // the authoritative current player and RNG remain untouched.
+        preview.game.as_mut().unwrap().turn = attacker;
+        preview.commit(GameMove::End(discard));
+        let actual: i64 = preview.observations.iter()
+            .filter(|event| event["type"] == "damage" && event["cause"] == "attack"
+                && event["uid"].as_i64() == Some(i64::from(target)))
+            .map(|event| event["amount"].as_i64().unwrap_or(0).max(0))
+            .sum();
+        Ok(json!({"ok":true,"attacker":attacker-1,"target":target-1,
+            "raw":raw,"actual":actual,"revision":self.revision}))
     }
     fn reply(&self, request: &Value) -> Result<Value, String> {
         let g = self.game.as_ref().ok_or("Match has not started")?;
@@ -611,6 +658,40 @@ fn event_name(e: Event) -> &'static str {
         .map(|(_, s)| *s)
         .unwrap_or("Unknown")
 }
+
+fn skill_name(skill: &Skill) -> String {
+    display_skill_name(&format!("{skill:?}"))
+}
+
+fn display_skill_name(raw: &str) -> String {
+    let id = raw.split('(').next().unwrap_or(raw).trim_start_matches("v_");
+    match id {
+        "bblood" => "Basilisk Blood".into(),
+        "cseed" => "Chaos Seed".into(),
+        "drainlife" => "Drain Life".into(),
+        "firebolt" => "Fire Bolt".into(),
+        "gpullspell" => "Gravity Pull".into(),
+        "icebolt" => "Ice Bolt".into(),
+        "pandemonium" => "Pandemonium".into(),
+        "parallel" => "Parallel Universe".into(),
+        "swave" => "Shockwave".into(),
+        "rewind" => "Reverse Time".into(),
+        _ => id.replace('_', " ").split_whitespace()
+            .map(|word| {
+                let mut chars = word.chars();
+                chars.next().map(|first| first.to_uppercase().collect::<String>() + chars.as_str())
+                    .unwrap_or_default()
+            }).collect::<Vec<_>>().join(" "),
+    }
+}
+
+fn abilities(g: &Game, id: i16) -> Vec<Value> {
+    g.iter_skills(id).map(|(event, skills)| json!({
+        "event": event_name(event),
+        "names": skills.iter().map(skill_name).filter(|name| !name.is_empty()).collect::<Vec<_>>(),
+        "text": g.skill_text(id, event).map(|text| text.to_string()).unwrap_or_default(),
+    })).collect()
+}
 fn requires_target(g: &Game, id: i16) -> bool {
     // Match the upstream client: playing a field card never targets its future Cast ability.
     !(g.get_kind(id) == Kind::Spell && g.get_card(g.get(id, Stat::card)).kind != Kind::Spell)
@@ -621,6 +702,43 @@ fn requires_target(g: &Game, id: i16) -> bool {
 mod observation_tests {
     use super::*;
     use etg::skill::Skill;
+
+    #[test]
+    fn damage_forecast_includes_weapons_resolves_defence_and_preserves_state() {
+        let mut engine = NativeEngine::default();
+        assert_eq!(engine.request(json!({"cmd":"start","starting_side":0,"seed":29,
+            "decks":[vec![1600;30],vec![1700;30]],"marks":[6,7]}))["ok"],true);
+        let g = engine.game.as_mut().unwrap();
+        let creature = g.new_thing(1100,1);
+        g.set_kind(creature,Kind::Creature);
+        g.set(creature,Stat::atk,7);
+        g.addCrea(1,creature);
+        let weapon = g.new_thing(1100,1);
+        g.set_kind(weapon,Kind::Weapon);
+        g.set(weapon,Stat::atk,3);
+        g.get_player_mut(1).weapon = weapon;
+        let shield = g.new_thing(1100,2);
+        g.set_kind(shield,Kind::Shield);
+        g.set(shield,Stat::hp,3);
+        g.get_player_mut(2).shield = shield;
+        let return_creature = g.new_thing(1100,2);
+        g.set_kind(return_creature,Kind::Creature);
+        g.set(return_creature,Stat::atk,5);
+        g.addCrea(2,return_creature);
+        let hash = g.hash();
+        let mut rng_probe = g.clone();
+        let next = rng_probe.next32();
+
+        let forecast = engine.request(json!({"cmd":"forecast","side":0}));
+        assert_eq!(forecast["raw"],10,"creature and weapon attack both contribute to raw damage");
+        assert_eq!(forecast["actual"],4,"the cloned resolution applies shield DR to each attack");
+        let return_forecast = engine.request(json!({"cmd":"forecast","side":1}));
+        assert_eq!(return_forecast["raw"],5,"the inactive side also has a live raw forecast");
+        assert_eq!(return_forecast["actual"],5,"the inactive side resolves against current defence");
+        let g = engine.game.as_mut().unwrap();
+        assert_eq!(g.hash(),hash,"forecasting is read-only");
+        assert_eq!(g.next32(),next,"forecasting does not consume authoritative RNG");
+    }
 
     #[test]
     fn sandbox_mutations_remain_authoritative_for_subsequent_rules() {
@@ -673,9 +791,11 @@ mod observation_tests {
             let mut ids = std::collections::HashSet::new();
             for attack in attacks {
                 assert!(ids.insert(attack["presentation_id"].as_str().unwrap()));
+                assert!(attack["presentation_depth"].as_u64().unwrap() >= 1);
+                assert!(attack["presentation_parent_id"].is_string());
                 let dodge = attack["outcome"] == "dodge";
                 outcomes[dodge as usize] = true;
-                assert_eq!(attack["uid"], if dodge { shield } else { 2 });
+                assert_eq!(attack["uid"], shield);
                 let health: Vec<_> = events.iter().filter(|e| e["type"] == "damage"
                     && e["presentation_id"] == attack["presentation_id"]).collect();
                 assert_eq!(health.is_empty(), dodge);
@@ -686,6 +806,123 @@ mod observation_tests {
             assert_eq!(observed.next32(), unobserved.next32());
         }
         assert_eq!(outcomes,[true,true],"exercise both outcomes of the probabilistic shield");
+    }
+
+    #[test]
+    fn unchanged_shield_damage_keeps_the_shield_endpoint_and_reports_return_status() {
+        let mut engine = NativeEngine::default();
+        assert_eq!(engine.request(json!({"cmd":"start","starting_side":0,"seed":23,
+            "decks":[vec![1600;30],vec![1700;30]],"marks":[6,7]}))["ok"],true);
+        let g = engine.game.as_mut().unwrap();
+        let attacker = g.new_thing(1502,1);
+        g.addCrea(1,attacker);
+        g.set(attacker,Stat::atk,4);
+        let shield = g.new_thing(2003,2);
+        g.setShield(2,shield);
+        let response = engine.request(json!({"cmd":"action","type":"end_turn","side":0}));
+        assert_eq!(response["ok"],true);
+        let events = response["state"]["observations"].as_array().unwrap();
+        let attack = events.iter().find(|event| event["type"]=="attack" && event["source_uid"]==attacker).unwrap();
+        assert_eq!(attack["uid"],shield,"a zero-DR shield remains the visible endpoint");
+        assert_eq!(attack["amount"],4,"the observation reports post-shield damage");
+        assert!(attack["source_delayed_after"].as_i64().unwrap()>0,"the shield-attributed delay is carried by the attack observation: {attack}");
+
+        let mut pulled = NativeEngine::default();
+        assert_eq!(pulled.request(json!({"cmd":"start","starting_side":0,"seed":23,
+            "decks":[vec![1600;30],vec![1700;30]],"marks":[6,7]}))["ok"],true);
+        let g = pulled.game.as_mut().unwrap();
+        let attacker = g.new_thing(1502,1);
+        g.addCrea(1,attacker);
+        let guard = g.new_thing(1701,2);
+        g.addCrea(2,guard);
+        g.set(2,Stat::gpull,guard);
+        let shield = g.new_thing(2205,2);
+        g.setShield(2,shield);
+        let response = pulled.request(json!({"cmd":"action","type":"end_turn","side":0}));
+        let events = response["state"]["observations"].as_array().unwrap();
+        let attack = events.iter().find(|event| event["type"]=="attack" && event["source_uid"]==attacker).unwrap();
+        assert_eq!(attack["uid"],shield,"shield presence owns the tracer even when gravity pull receives the damage");
+        assert!(events.iter().any(|event| event["type"]=="damage" && event["uid"]==guard));
+    }
+
+    #[test]
+    fn weapon_attacks_report_the_gravity_pull_guard_as_their_endpoint() {
+        let mut engine = NativeEngine::default();
+        assert_eq!(engine.request(json!({"cmd":"start","starting_side":0,"seed":24,
+            "decks":[vec![1600;30],vec![1700;30]],"marks":[6,7]}))["ok"],true);
+        let g = engine.game.as_mut().unwrap();
+        let sword = g.new_thing(1028,1);
+        g.setWeapon(1,sword);
+        let guard = g.new_thing(1302,2);
+        g.addCrea(2,guard);
+        g.set(2,Stat::gpull,guard);
+        let response = engine.request(json!({"cmd":"action","type":"end_turn","side":0}));
+        assert_eq!(response["ok"],true);
+        let events = response["state"]["observations"].as_array().unwrap();
+        let attack = events.iter().find(|event| event["type"]=="attack"
+            && event["source_uid"]==sword).unwrap();
+        assert_eq!(attack["uid"],guard,"the sword tracer terminates at the gravity-pull creature");
+        assert!(events.iter().any(|event| event["type"]=="damage" && event["uid"]==guard
+            && event["source_uid"]==sword));
+    }
+
+    #[test]
+    fn charge_shield_observes_each_intermediate_count() {
+        let mut engine = NativeEngine::default();
+        assert_eq!(engine.request(json!({"cmd":"start","starting_side":0,"seed":31,
+            "decks":[vec![1600;30],vec![1700;30]],"marks":[6,7]}))["ok"],true);
+        let g = engine.game.as_mut().unwrap();
+        for _ in 0..3 {
+            let attacker = g.new_thing(1100,1);
+            g.addCrea(1,attacker);
+            g.set(attacker,Stat::atk,1);
+        }
+        let wall = g.new_thing(1100,2);
+        g.setShield(2,wall);
+        g.set(wall,Stat::charges,3);
+        g.setSkill(wall,Event::Shield,&[Skill::blockwithcharge]);
+        let response = engine.request(json!({"cmd":"action","type":"end_turn","side":0}));
+        let counts: Vec<_> = response["state"]["observations"].as_array().unwrap().iter()
+            .filter(|event|event["type"]=="attack" && event["uid"]==wall)
+            .map(|event|event["target_charges_after"].as_i64().unwrap()).collect();
+        assert_eq!(counts,vec![2,1,0],"each blocked attack carries Bone Wall's count at that impact");
+    }
+
+    #[test]
+    fn acceleration_observes_matching_intermediate_attack_and_hp() {
+        let mut engine = NativeEngine::default();
+        assert_eq!(engine.request(json!({"cmd":"start","starting_side":0,"seed":23,
+            "decks":[vec![1600;30],vec![1700;30]],"marks":[6,7]}))["ok"],true);
+        let g = engine.game.as_mut().unwrap();
+        let attacker = g.new_thing(1502,1);
+        g.addCrea(1,attacker);
+        g.set(attacker,Stat::atk,3);
+        g.set(attacker,Stat::hp,10);
+        g.set(attacker,Stat::maxhp,10);
+        g.setSkill(attacker,Event::OwnAttack,&[Skill::growth(2,-1)]);
+        let response = engine.request(json!({"cmd":"action","type":"end_turn","side":0}));
+        let acceleration = response["state"]["observations"].as_array().unwrap().iter()
+            .find(|event| event["type"]=="damage" && event["uid"]==attacker).unwrap();
+        assert_eq!((acceleration["hp_after"].as_i64().unwrap(),
+            acceleration["attack_after"].as_i64().unwrap()),(9,5));
+    }
+
+    #[test]
+    fn successful_payment_reports_actual_negative_quanta_pool() {
+        let mut engine = NativeEngine::default();
+        assert_eq!(engine.request(json!({"cmd":"start","starting_side":0,"seed":13,
+            "decks":[vec![1600;30],vec![1700;30]],"marks":[6,7]}))["ok"],true);
+        engine.request(json!({"cmd":"sandbox","operation":"quanta","side":0,"element":6,"value":1}));
+        engine.request(json!({"cmd":"sandbox","operation":"quanta","side":0,"element":7,"value":1}));
+        let spawned = engine.request(json!({"cmd":"sandbox","operation":"spawn","side":0,"zone":"hand","code":1028}));
+        let uid = spawned["state"]["players"][0]["hand"].as_array().unwrap().last().unwrap()["uid"].as_i64().unwrap();
+        let result = engine.request(json!({"cmd":"action","type":"cast","side":0,"source_uid":uid,"target_uid":0}));
+        assert_eq!(result["ok"], true);
+        let payments: Vec<_> = result["state"]["fx"].as_array().unwrap().iter()
+            .filter(|fx| fx["type"]=="quanta" && fx["amount"].as_i64().unwrap_or(0)<0).collect();
+        assert_eq!(payments.len(), 1);
+        assert_eq!(payments[0]["amount"], -1);
+        assert!(payments[0]["element"]==6 || payments[0]["element"]==7);
     }
 
     #[test]
@@ -760,6 +997,87 @@ mod observation_tests {
     }
 
     #[test]
+    fn chaos_seed_observations_name_the_selected_nested_effect() {
+        let mut selected = std::collections::BTreeSet::new();
+        for seed in 0..64 {
+            let mut engine = NativeEngine::default();
+            assert_eq!(engine.request(json!({"cmd":"start","starting_side":0,"seed":seed,
+                "decks":[vec![1100;30],vec![1600;30]],"marks":[1,6]}))["ok"],true);
+            let g = engine.game.as_mut().unwrap();
+            let source = g.new_thing(1101,1);
+            g.addCrea(1,source);
+            g.setSkill(source,Event::Cast,&[Skill::v_cseed]);
+            g.set(source,Stat::cast,0);
+            g.set(source,Stat::casts,1);
+            let target = g.new_thing(1603,2);
+            g.addCrea(2,target);
+            g.set(target,Stat::hp,40);
+            let result = engine.request(json!({"cmd":"action","type":"cast","side":0,
+                "source_uid":source,"target_uid":target}));
+            assert_eq!(result["ok"],true);
+            for event in result["state"]["observations"].as_array().unwrap() {
+                if let Some(name) = event["ability_name"].as_str() {
+                    if !name.is_empty() && name != "Chaos Seed" { selected.insert(name.to_string()); }
+                }
+            }
+            assert_eq!(result["state"]["observations"].as_array().unwrap().iter()
+                .filter(|event| event["type"] == "ability_effect").count(), 1);
+        }
+        assert!(selected.contains("Shockwave") && selected.contains("Lightning")
+            && selected.contains("Fire Bolt"), "selected random effects are exposed: {selected:?}");
+    }
+
+    #[test]
+    fn direct_permanent_destruction_reports_exact_removal() {
+        let mut engine = NativeEngine::default();
+        assert_eq!(engine.request(json!({"cmd":"start","starting_side":0,"seed":17,
+            "decks":[vec![1600;30],vec![1700;30]],"marks":[6,7]}))["ok"],true);
+        let g = engine.game.as_mut().unwrap();
+        let target = g.new_thing(2114,1);
+        g.addPerm(1,target);
+        let source = g.new_thing(1606,1);
+        assert!(g.addCard(1,source) >= 0);
+        g.get_player_mut(1).quanta[5] = 75;
+        let result = engine.request(json!({"cmd":"action","type":"cast","side":0,
+            "source_uid":source,"target_uid":target}));
+        assert_eq!(result["ok"],true);
+        let removals: Vec<_> = result["state"]["observations"].as_array().unwrap().iter()
+            .filter(|event|event["type"]=="remove").collect();
+        assert_eq!(removals.len(),1);
+        assert_eq!((removals[0]["uid"].as_i64().unwrap(),
+            removals[0]["source_uid"].as_i64().unwrap()),(target as i64,source as i64));
+        assert_eq!(removals[0]["presentation_id"],json!(format!("{}:0",engine.revision)));
+    }
+
+    #[test]
+    fn phoenix_death_reports_ash_replacement() {
+        let mut engine = NativeEngine::default();
+        assert_eq!(engine.request(json!({"cmd":"start","starting_side":0,"seed":23,
+            "decks":[vec![1600;30],vec![1700;30]],"marks":[6,7]}))["ok"],true);
+        let g = engine.game.as_mut().unwrap();
+        let phoenix = g.new_thing(1612,2);
+        g.addCrea(2,phoenix);
+        g.set(phoenix,Stat::hp,1);
+        let source = g.new_thing(1606,1);
+        g.addCrea(1,source);
+        g.setSkill(source,Event::Cast,&[Skill::lightning]);
+        g.set(source,Stat::cast,0);
+        g.set(source,Stat::casts,1);
+        let result = engine.request(json!({"cmd":"action","type":"cast","side":0,
+            "source_uid":source,"target_uid":phoenix}));
+        assert_eq!(result["ok"],true);
+        let events=result["state"]["observations"].as_array().unwrap();
+        let death=events.iter().find(|event|event["type"]=="death" && event["uid"]==phoenix).unwrap();
+        assert_eq!(death["ability_name"], "Lightning");
+        let replacement=events.iter().find(|event|event["type"]=="replace" && event["source_uid"]==phoenix).unwrap();
+        assert_eq!(replacement["presentation_id"],death["presentation_id"]);
+        let ash_uid=replacement["uid"].as_i64().unwrap();
+        assert_ne!(ash_uid,phoenix as i64);
+        assert!(result["state"]["players"][1]["creatures"].as_array().unwrap().iter()
+            .any(|unit|unit["uid"]==ash_uid && unit["code"]==1613));
+    }
+
+    #[test]
     fn original_negative_poison_heals_and_is_observed() {
         let mut engine = NativeEngine::default();
         assert_eq!(engine.request(json!({"cmd":"start","starting_side":0,"seed":7,"decks":[vec![1600;30],vec![1700;30]],"marks":[6,7]}))["ok"],true);
@@ -831,7 +1149,7 @@ fn unit(g: &Game, id: i16, slot: i32, live_targets: &[i16]) -> Value {
     let flooding_danger = flooded && card.element != 7 && card.element != 0
         && !g.get(id, Flag::immaterial) && !g.get(id, Flag::burrowed);
     let text = g.thingText(id);
-    json!({"uid":id,"code":code,"owner":thing.owner-1,"slot":slot,"flooded":flooded,"flooding_danger":flooding_danger,"kind":kind(card.kind,card.flag()&Flag::pillar!=0),"runtime_kind":kind(thing.kind,thing.flag.get(Flag::pillar)),"name":card.name(),"element":card.element,"cost":g.get(id,Stat::cost),"cost_element":g.get(id,Stat::costele),"attack":g.trueatk(id),"hp":g.truehp(id),"max_hp":g.get(id,Stat::maxhp),"block":if card.kind==Kind::Shield{g.truedr(id,0)}else{0},"charges":g.get(id,Stat::charges),"poison":g.get(id,Stat::poison),"frozen":g.get(id,Stat::frozen),"delayed":g.get(id,Stat::delayed),"cast_cost":g.get(id,Stat::cast),"cast_element":g.get(id,Stat::castele),"can_activate":available,"used":!available,"requires_target":requires,"targets":targets,"legal_targets":targets,"flags":flags(thing.flag.0),"status":status(g,id),"skills":skills,"text":text,"description":text,"instance_text":g.instance_text(id)})
+    json!({"uid":id,"code":code,"owner":thing.owner-1,"slot":slot,"flooded":flooded,"flooding_danger":flooding_danger,"kind":kind(card.kind,card.flag()&Flag::pillar!=0),"runtime_kind":kind(thing.kind,thing.flag.get(Flag::pillar)),"name":card.name(),"element":card.element,"cost":g.get(id,Stat::cost),"cost_element":g.get(id,Stat::costele),"attack":g.trueatk(id),"hp":g.truehp(id),"max_hp":g.get(id,Stat::maxhp),"block":if card.kind==Kind::Shield{g.truedr(id,0)}else{0},"charges":g.get(id,Stat::charges),"poison":g.get(id,Stat::poison),"frozen":g.get(id,Stat::frozen),"delayed":g.get(id,Stat::delayed),"cast_cost":g.get(id,Stat::cast),"cast_element":g.get(id,Stat::castele),"can_activate":available,"used":!available,"requires_target":requires,"targets":targets,"legal_targets":targets,"flags":flags(thing.flag.0),"status":status(g,id),"skills":skills,"abilities":abilities(g,id),"text":text,"description":text,"instance_text":g.instance_text(id)})
 }
 fn parse_overrides(v: &Value) -> Result<Vec<card::Card>, String> {
     let Some(value) = v.get("overrides") else { return Ok(Vec::new()); };
@@ -869,7 +1187,7 @@ fn catalog(overrides: &[card::Card]) -> Value {
         let id=g.new_thing(c.code,1);
         let skills:Map<String,Value>=g.iter_skills(id).map(|(e,_)|(event_name(e).to_string(),json!(g.skill_text(id,e).map(|x|x.to_string()).unwrap_or_default()))).collect();
         let text=etg::text::rawCardText(card::OrigSet,&c);
-        json!({"code":c.code,"name":c.name(),"kind":kind(c.kind,c.flag()&Flag::pillar!=0),"element":c.element,"rarity":c.rarity,"attack":c.attack,"hp":c.health,"cost":c.cost,"cost_element":c.costele,"cast_cost":c.cast,"cast_element":c.castele,"upgraded":c.upped(),"token":c.flag()&Flag::token!=0,"flags":flags(c.flag()),"status":status(&g,id),"skills":skills,"description":text,"text":text})
+        json!({"code":c.code,"name":c.name(),"kind":kind(c.kind,c.flag()&Flag::pillar!=0),"element":c.element,"rarity":c.rarity,"attack":c.attack,"hp":c.health,"cost":c.cost,"cost_element":c.costele,"cast_cost":c.cast,"cast_element":c.castele,"upgraded":c.upped(),"token":c.flag()&Flag::token!=0,"flags":flags(c.flag()),"status":status(&g,id),"skills":skills,"abilities":abilities(&g,id),"description":text,"text":text})
     }).collect();
     json!({"ok":true,"count":cards.len(),"set":"Original","cards":cards})
 }

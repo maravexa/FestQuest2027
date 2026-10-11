@@ -101,6 +101,7 @@ def main() -> int:
     # without its Original rules engine.
     native_payload = source / NATIVE_MOD_PAYLOAD
     required_native = (
+        "build-info.json",
         "iconic_elements.gdextension",
         "iconic_elements_native.linux.x86_64.so",
         "iconic_elements_native.windows.x86_64.dll",

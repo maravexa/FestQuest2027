@@ -1,0 +1,5 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -1841,1 +1841,1 @@
+-						} else if kind == Kind::Creature && self.get(target, Stat::gpull) != 0 {
++						} else if self.get(target, Stat::gpull) != 0 {

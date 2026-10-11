@@ -1,0 +1,15 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -2404,6 +2404,13 @@
+ 					}
+ 				}
+ 				self.deatheffect(id, idx);
++				let replacement = self.get_player(self.get_owner(id)).creatures[idx as usize];
++				if replacement != 0 {
++					// Death replacements are distinct instances. Report the replacement at the
++					// same causal boundary so presentation can swap it into the vacated slot.
++					self.observe(8, replacement, id, 3, 0);
++				}
+ 			}
+ 		} else if kind == Kind::Player {
+ 			if self.get(id, Flag::out) {

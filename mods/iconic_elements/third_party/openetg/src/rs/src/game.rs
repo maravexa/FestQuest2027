@@ -339,6 +339,7 @@ pub enum Stat {
 	steam,
 	storedpower,
 	swarmhp,
+	neuro,
 }
 
 #[derive(Clone, Default)]
@@ -554,6 +555,8 @@ pub struct Game {
 	// Presentation-only observations; clones used by AI never collect them.
 	observations: Option<Vec<i16>>,
 	presentation_context: (i16, i16),
+	presentation_ability: String,
+	observation_abilities: Vec<String>,
 	last_damage_context: Vec<(i16, i16, i16)>,
 }
 
@@ -572,6 +575,8 @@ impl Clone for Game {
 			fx: None,
 			observations: None,
 			presentation_context: (0, 0),
+			presentation_ability: String::new(),
+			observation_abilities: Vec::new(),
 			last_damage_context: Vec::new(),
 		}
 	}
@@ -606,6 +611,8 @@ impl Game {
 			fx: None,
 			observations: None,
 			presentation_context: (0, 0),
+			presentation_ability: String::new(),
+			observation_abilities: Vec::new(),
 			last_damage_context: Vec::new(),
 		}
 	}
@@ -1037,6 +1044,8 @@ impl Game {
 		self.fx = if fx { Some(Fxs::new()) } else { None };
 		self.observations = if fx { Some(Vec::new()) } else { None };
 		self.presentation_context = (0, 0);
+		self.presentation_ability.clear();
+		self.observation_abilities.clear();
 		self.last_damage_context.clear();
 		self.r#move([x, c, t].into());
 		self.fx.take().map(|fxs| fxs.js())
@@ -1046,22 +1055,57 @@ impl Game {
 		self.observations.take().unwrap_or_default()
 	}
 
+	pub fn take_observation_abilities(&mut self) -> Vec<String> {
+		core::mem::take(&mut self.observation_abilities)
+	}
+
 	pub(crate) fn presentation_context(&mut self, source: i16, cause: i16) -> (i16, i16) {
 		let previous = self.presentation_context;
 		if self.observations.is_some() { self.presentation_context = (source, cause); }
 		previous
 	}
 
+	pub(crate) fn presentation_ability(&mut self, ability: String) -> String {
+		if self.observations.is_none() { return String::new(); }
+		core::mem::replace(&mut self.presentation_ability, ability)
+	}
+
 	fn observe(&mut self, kind: i16, target: i16, source: i16, cause: i16, amount: i16) {
 		if self.observations.is_none() { return; }
+		self.observation_abilities.push(self.presentation_ability.clone());
 		let owner = self.get_owner(target);
 		let code = self.get(target, Stat::card);
 		let source_owner = if self.has_id(source) { self.get_owner(source) } else { 0 };
 		let source_code = if self.has_id(source) { self.get(source, Stat::card) } else { 0 };
 		let hp_after = self.get(target, Stat::hp);
 		let max_hp = self.get(target, Stat::maxhp);
+		let attack_after = self.trueatk(target);
+		let target_charges_after = self.get(target, Stat::charges);
+		let source_frozen_after = if self.has_id(source) { self.get(source, Stat::frozen) } else { 0 };
+		let source_delayed_after = if self.has_id(source) { self.get(source, Stat::delayed) } else { 0 };
 		if let Some(events) = self.observations.as_mut() {
-			events.extend_from_slice(&[kind, target, source, cause, amount, owner, code, source_owner, source_code, hp_after, max_hp]);
+			events.extend_from_slice(&[kind, target, source, cause, amount, owner, code, source_owner, source_code,
+				hp_after, max_hp, attack_after, source_frozen_after, source_delayed_after, target_charges_after]);
+		}
+	}
+
+	pub fn neuro_stacks(&self, id: i16) -> i16 {
+		if self.get(id, Flag::neuro) { self.get(id, Stat::neuro).max(1) } else { 0 }
+	}
+
+	pub fn add_neuro(&mut self, id: i16) {
+		self.set(id, Flag::neuro, true);
+		self.incrStatus(id, Stat::neuro, 1);
+	}
+
+	pub fn clear_neuro(&mut self, id: i16) {
+		self.set(id, Flag::neuro, false);
+		self.set(id, Stat::neuro, 0);
+	}
+
+	pub(crate) fn observe_ability(&mut self, source: i16, target: i16) {
+		if self.has_id(source) && self.has_id(target) {
+			self.observe(9, target, source, 3, 0);
 		}
 	}
 
@@ -1776,17 +1820,28 @@ impl Game {
 							trueatk = (trueatk * 3 + 1) / 2
 						}
 						if self.get(id, Flag::psionic) {
-							self.observe_attack(id, target, trueatk);
+							// A present shield remains the visible interception point even when it does
+							// not reduce spell damage. Momentum is the explicit face-targeting exception.
+							let visible_target = if !self.get(id, Flag::momentum) {
+								let shield = self.get_shield(target);
+								if shield != 0 { shield } else { target }
+							} else { target };
+							self.observe_attack(id, visible_target, trueatk);
 							self.spelldmg(target, trueatk);
 						} else if bypass || trueatk < 0 {
-							self.observe_attack(id, target, trueatk);
+							let shield = self.get_shield(target);
+							let visible_target = if trueatk > 0 && !self.get(id, Flag::momentum) && shield != 0 {
+								shield
+							} else { target };
+							self.observe_attack(id, visible_target, trueatk);
 							self.dmg(target, trueatk);
 							let mut hitdata = data.clone();
 							hitdata.dmg = trueatk;
 							self.trigger_data(Event::Hit, id, target, &mut hitdata);
-						} else if kind == Kind::Creature && self.get(target, Stat::gpull) != 0 {
+						} else if self.get(target, Stat::gpull) != 0 {
 							let pull = self.get(target, Stat::gpull);
-							self.observe_attack(id, pull, trueatk);
+							let shield = self.get_shield(target);
+							self.observe_attack(id, if shield != 0 { shield } else { pull }, trueatk);
 							let dmg = self.dmg(pull, trueatk);
 							if self.getSkill(id, Event::Hit).iter().any(|&s| s == Skill::vampire) {
 								self.dmg(owner, -dmg);
@@ -1802,9 +1857,11 @@ impl Game {
 								self.trigger_data(Event::Shield, shield, id, &mut hitdata);
 							}
 							let dodged = hitdata.get(ProcData::dodged);
-							let intercepted = shield != 0 && (dodged || truedr > 0 || hitdata.dmg != reducedmg);
-							self.observe(4, if intercepted { shield } else { target }, id,
-								if dodged { 4 } else if intercepted { 5 } else { 1 }, hitdata.dmg);
+							let reacted = shield != 0 && (truedr > 0 || hitdata.dmg != reducedmg);
+							// Shield presence owns the visual endpoint. Its reduction/reaction still
+							// determines the outcome label, while Momentum took the bypass branch above.
+							self.observe(4, if shield != 0 { shield } else { target }, id,
+								if dodged { 4 } else if reacted { 5 } else { 1 }, hitdata.dmg);
 							self.dmg(target, hitdata.dmg);
 							if hitdata.dmg != 0 {
 								self.trigger_data(Event::Hit, id, target, &mut hitdata);
@@ -2355,7 +2412,10 @@ impl Game {
 
 	pub fn destroy(&mut self, id: i16) {
 		if !self.get(id, Flag::stackable) || self.maybeDecrStatus(id, Stat::charges) < 2 {
-			self.remove(id);
+			if self.remove(id) != -1 {
+				let (source, cause) = self.presentation_context;
+				self.observe(7, id, source, cause, 0);
+			}
 		}
 	}
 
@@ -2371,6 +2431,8 @@ impl Game {
 		}
 		let kind = self.get_kind(id);
 		if kind <= Kind::Permanent {
+			let (source, cause) = self.presentation_context;
+			self.observe(7, id, source, cause, 0);
 			self.proc(Event::Destroy, id);
 		} else if kind == Kind::Spell {
 			self.proc(Event::Discard, id);
@@ -2398,6 +2460,12 @@ impl Game {
 					}
 				}
 				self.deatheffect(id, idx);
+				let replacement = self.get_player(self.get_owner(id)).creatures[idx as usize];
+				if replacement != 0 {
+					// Death replacements are distinct instances. Report the replacement at the
+					// same causal boundary so presentation can swap it into the vacated slot.
+					self.observe(8, replacement, id, 3, 0);
+				}
 			}
 		} else if kind == Kind::Player {
 			if self.get(id, Flag::out) {
@@ -2728,7 +2796,8 @@ impl Game {
 		} else if !self.canspend(id, qtype, amt) {
 			false
 		} else {
-			let mut quanta = self.get_player(id).quanta;
+			let before = self.get_player(id).quanta;
+			let mut quanta = before;
 			let cap = if self.cards.set == CardSet::Original { 75 } else { 99 };
 			if qtype == 0 {
 				if amt < 0 {
@@ -2758,6 +2827,14 @@ impl Game {
 				}
 			}
 			self.get_player_mut(id).quanta = quanta;
+			// Payment is presentation data only. Report the actual elemental pools
+			// consumed, including Chroma's randomized distribution, without adding RNG.
+			for element in 0..12 {
+				let delta = quanta[element] as i16 - before[element] as i16;
+				if delta < 0 {
+					self.fx(id, Fx::Quanta(delta, element as i8 + 1));
+				}
+			}
 			true
 		}
 	}
@@ -2827,15 +2904,17 @@ impl Game {
 			if self.spend(cowner, self.get(c, Stat::costele), self.get(c, Stat::cost)) {
 				self.play(c, t, true);
 				self.proc(Event::Cardplay, c);
-				if self.get(cowner, Flag::neuro) {
-					self.poison(cowner, 1);
+				let neuro = self.neuro_stacks(cowner);
+				if neuro > 0 {
+					self.poison(cowner, neuro);
 				}
 			}
 		} else if self.spend(cowner, self.get(c, Stat::castele), self.get(c, Stat::cast)) {
 			let casts = self.get(c, Stat::casts) - 1;
 			self.set(c, Stat::casts, casts);
-			if self.get(c, Flag::neuro) {
-				self.poison(c, 1);
+			let neuro = self.neuro_stacks(c);
+			if neuro > 0 {
+				self.poison(c, neuro);
 			}
 			if let Some(skill) = self.getSkill(c, Event::Cast).first().cloned() {
 				self.castSpell(c, t, skill);

@@ -25,6 +25,8 @@ var _collection: RefCounted
 var _definitions: Dictionary = {}
 var _committed_cards: Array[String] = []
 var _retry_spin_index := -1
+var _pair_reward_pending := 0
+var _match_electrum_reward := 0
 const CURRENCY_ID := Collection.CURRENCY_ID
 
 func configure(p_engine: RefCounted, p_side: int = 0, p_level: int = 0, p_multiplayer: bool = false, p_opponent_ids: Array = []) -> void:
@@ -111,7 +113,7 @@ func roll_spin() -> Dictionary:
 	if saved != OK:
 		error = "The spin could not be saved. Reopen Elements to recover pending rewards."
 		if is_instance_valid(_screen):
-			_screen.set_note(error)
+			_screen.set_rewards_note(error)
 		return {"faces": [], "card": null}
 	_retry_spin_index = -1
 	return _present_roll(rolled)
@@ -123,9 +125,21 @@ func _present_roll(rolled: Dictionary) -> Dictionary:
 	var faces: Array = []
 	for id: String in rolled.faces:
 		faces.append(_definition(id))
-	if int(rolled.electrum) > 0 and is_instance_valid(_screen):
-		_screen.set_note("Matching first two reels: +5 Electrum.")
+	var pair_reward := int(rolled.electrum)
+	_pair_reward_pending = pair_reward
 	return {"faces": faces, "card": _definition(prize_id) if not prize_id.is_empty() else null}
+
+func _on_reel_settled(index: int) -> void:
+	if index == 1 and _pair_reward_pending > 0:
+		_match_electrum_reward += _pair_reward_pending
+		_pair_reward_pending = 0
+		if is_instance_valid(_screen) and is_instance_valid(_screen._slot_machine):
+			_screen._slot_machine.refresh_status()
+		# Pair payouts use the same arcane shimmer as an Original spell resolving.
+		AudioMgr.play_sfx(&"attack_magic", 0.05)
+
+func _electrum_status() -> String:
+	return "ELECTRUM: %d" % _match_electrum_reward
 
 func _award_card(card: CardDefinition) -> bool:
 	# The collection, pair payment and spin receipt committed before animation began.
@@ -242,6 +256,7 @@ func present(parent: Node) -> PostGameController:
 	if settled.is_empty():
 		return null
 	var can_spin: bool = int(settled.spins) > 0 and not _presented
+	_match_electrum_reward = int(settled.doubloons)
 	_presented = true
 	_screen = PostGameController.new()
 	_screen.name = "IconicElementsResults"
@@ -249,7 +264,9 @@ func present(parent: Node) -> PostGameController:
 	_screen.configure_reward_source({"award_card": _award_card, "preview": _card_preview,
 		"guard": profile_is_current, "filter": card_allowed, "spin": roll_spin,
 		"currency": CurrencyMgr.get_currency_definition(CURRENCY_ID),
-		"spins": int(settled.spins), "texture": _card_texture, "color": _card_color})
+		"spins": int(settled.spins), "texture": _card_texture, "color": _card_color,
+		"status": _electrum_status, "side_spin_counter": true, "floating_status": true,
+		"reel_settled": _on_reel_settled})
 	parent.add_child(_screen)
 	_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var won: bool = side >= 0 and engine.winner == side
@@ -258,9 +275,7 @@ func present(parent: Node) -> PostGameController:
 	_build_review(_screen)
 	_screen.set_subtitle_rich("")
 	var note: String = str(settled.note)
-	if note.is_empty():
-		note = "EtG season · %s" % Catalog.new().level_definitions()[level].name
-	_screen.set_note(note)
+	_screen.set_note("")
 	if bool(settled.get("full_health_bonus", false)):
 		_screen.set_rewards_note("Full-health victory: Electrum reward doubled.")
 	if side < 0:

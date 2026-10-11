@@ -3,6 +3,7 @@ extends Node
 const Lifecycle = preload("res://shared/util/presentation_lifecycle.gd")
 const Timeline = preload("res://mods/iconic_elements/scripts/action_timeline.gd")
 const Overlay = preload("res://shared/ui/attack_arrows_overlay.gd")
+const Timing = preload("res://mods/iconic_elements/scripts/presentation_timing.gd")
 
 var failures := 0
 var _delay := 0.0
@@ -87,6 +88,20 @@ func _verify_queue_completion_and_live_instant() -> void:
 	await get_tree().process_frame
 	check(lifecycle.is_idle() and beats.slice(beats.size() - 2) == [3, 4],
 		"live Instant setting releases the current pacing wait")
+	var advance := {"ready": false}
+	lifecycle.can_advance = func() -> bool: return advance.ready
+	_delay = 0.0
+	lifecycle.enqueue({"value": 9})
+	lifecycle.enqueue({"value": 10})
+	lifecycle.start()
+	await get_tree().process_frame
+	check(beats.back() == 9 and not lifecycle.is_idle(),
+		"an asynchronous causal boundary holds the following beat")
+	advance.ready = true
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(lifecycle.is_idle() and beats.slice(beats.size() - 2) == [9, 10],
+		"releasing the causal boundary advances the ordered queue")
 	lifecycle.queue_free()
 	await get_tree().process_frame
 
@@ -133,6 +148,16 @@ func _verify_elements_grouping() -> void:
 	])
 	check(timeline._take_next_beat().size() == 2 and timeline.pending.is_empty(),
 		"Elements retains native multi-target action grouping")
+	timeline.pending.append({"presentation_id": "manual", "type": "ability_target",
+		"blocks_input": false})
+	timeline._take_next_beat()
+	check(is_zero_approx(float(timeline.step_delay.call())),
+		"manual Elements beats do not inherit end-turn theatrical spacing")
+	timeline.pending.append({"presentation_id": "automatic", "type": "attack_target",
+		"blocks_input": true})
+	timeline._take_next_beat()
+	check(is_equal_approx(float(timeline.step_delay.call()), Timing.step_delay()),
+		"automatic Elements beats retain the selected pacing delay")
 	timeline.queue_free()
 
 
@@ -150,10 +175,25 @@ func _verify_overlay_contract() -> void:
 	request.tracer_particle_id = &"__none__"
 	request.impact_particle_id = &"__none__"
 	request.sound_effect_id = &"hit"
+	var arrivals := {"count": 0}
+	request.arrived.connect(func() -> void: arrivals.count += 1)
 	overlay.add_flash_request(request)
 	check(not overlay.is_idle() and relayed == [Vector2(2, 3), Vector2(8, 9), 5,
 		Constants.ElementType.FIRE, int(Constants.AttackType.RANGED), &"__none__", &"__none__", &"hit"],
 		"request API preserves committed tracer relay fields")
+	overlay._process(Overlay.TRAVEL_TIME + 0.001)
+	overlay._process(Overlay.TRAVEL_TIME + 0.001)
+	check(arrivals.count == 1, "committed tracer exposes one exact arrival boundary")
+	var instant := Overlay.FlashRequest.new(Vector2.ZERO, Vector2.ONE, 0,
+		Constants.ElementType.HEAL)
+	instant.tracer_particle_id = &"__none__"
+	instant.impact_particle_id = &"__none__"
+	instant.instant_impact = true
+	var instant_arrivals := {"count": 0}
+	instant.arrived.connect(func() -> void: instant_arrivals.count += 1)
+	overlay.add_flash_request(instant)
+	check(instant_arrivals.count == 1 and is_zero_approx(float(overlay._arrows.back().travel_time)),
+		"suppressed self-tracers expose their impact boundary immediately")
 	var overlay_outcome: Array[bool] = []
 	_record_idle_outcome(overlay, overlay_outcome)
 	overlay.clear_all()

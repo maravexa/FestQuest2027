@@ -92,6 +92,10 @@ func run() -> void:
 	if menu._elements_instance != null:
 		check(menu._elements_instance.level_buttons.size() == 6 and menu._elements_instance._profile_bar.visible, "Elements campaign omits Top 50 and retains the profile bar")
 		var campaign: Control = menu._elements_instance
+		check(not campaign._quest_reward_marker.visible and campaign._oracle_reward_marker.visible
+			and campaign._quest_reward_marker.marker_color == campaign._quest_button.get_theme_color("font_color")
+			and campaign._oracle_reward_marker.marker_color == campaign._oracle_button.get_theme_color("font_color"),
+			"campaign reward markers follow claim availability and inherit each button accent")
 		check(campaign.level_buttons.back().disabled, "False Gods remain disabled until quest chain is complete")
 		await verify_quest_claim(campaign)
 		CurrencyMgr.apply_currency_transaction(Collection.CURRENCY_ID, "fixture:entryfunds", 100, {}, str(ProfileMgr.get_profile_id()))
@@ -116,12 +120,23 @@ func run() -> void:
 		check(art != null and art.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_CENTERED and is_equal_approx(frame_ratio, full_art_ratio), "Elements bounty posters reuse the shared portrait with an uncropped source-art frame")
 		check(menu._elements_instance._campaign_portrait_texture({"mark": 7}, &"") == Adapter.pip_texture(7),
 			"artless campaign opponents fall back to their quanta symbol")
+		var abomination: Dictionary = menu._elements_instance.catalog.deck_definition("etg_deck_ai2_5")
+		var schrodinger: Dictionary = menu._elements_instance.catalog.deck_definition("etg_deck_ai3_3")
+		check(menu._elements_instance._representative_art_id(abomination, 2) == &"etg_v_1102"
+			and menu._elements_instance._representative_art_id(schrodinger, 3) == &"etg_v_1114",
+			"named campaign decks prefer illustrated matching creatures")
+		var mixed_art := {"name": "Mixed", "cards": ["etg_v_1114", "etg_v_3114"], "mark": 1}
+		check(menu._elements_instance._representative_art_id(mixed_art, 4) == &"etg_v_3114"
+			and menu._elements_instance._representative_art_id(mixed_art, 5) == &"etg_v_3114",
+			"orange and red campaign tiers prefer upgraded card art")
 		check(menu._elements_instance._deck_border_elements({"mark": 11, "cards": ["etg_v_2101"]}) == [11]
 			and menu._elements_instance._deck_border_elements({"mark": 11, "cards": ["etg_v_2101", "etg_v_1201"]}) == [11, 2]
 			and menu._elements_instance._deck_border_elements({"mark": 11, "cards": ["etg_v_2101", "etg_v_1201", "etg_v_1602"]}) == [11, 2, 6]
 			and menu._elements_instance._deck_border_elements({"mark": 11, "cards": ["etg_v_2101", "etg_v_1201", "etg_v_1602", "etg_v_1709"]}).size() == 4,
 			"campaign border classification distinguishes mono, duo, three-tone and rainbow decks")
-		var expected_accents: Array[Color] = [Color("67d47a"), BountyVisuals.RARITY_COLORS[0], BountyVisuals.RARITY_COLORS[1], BountyVisuals.RARITY_COLORS[2], BountyVisuals.RARITY_COLORS[3], BountyVisuals.TOURNAMENT_COLOR]
+		var expected_accents: Array[Color] = [Color("4f8cff"), Color("35d7e8"), Color("67d47a"),
+			Color("f2cc4d"), Color("f39a3c"), Color("e5484d")]
+		var expected_taglines := ["Trainer", "Random", "Normal", "Elder", "Half-Blood", "False God"]
 		var poster_bands_valid := true
 		for index: int in menu._elements_instance.level_buttons.size():
 			var poster: Button = menu._elements_instance.level_buttons[index]
@@ -151,6 +166,8 @@ func run() -> void:
 				and reward_panel != null and reward_panel.size_flags_vertical == Control.SIZE_SHRINK_END \
 				and reward_panel.size.y >= poster.size.y * 0.29 and reward_panel.size.y <= poster.size.y * 0.35 \
 				and rarity != null and title != null and rarity.get_parent() != title.get_parent()
+			check(rarity != null and rarity.text == expected_taglines[index],
+				"campaign poster shows the requested tier tagline")
 			var reward_rows := reward_panel.get_child(0)
 			var reward_background := (reward_panel.get_theme_stylebox("panel") as StyleBoxFlat).bg_color
 			check(reward_rows.get_child_count() == 7, "four reward lines have three separators")
@@ -171,7 +188,7 @@ func run() -> void:
 				var coin := reward_row.find_child("ElectrumIcon", true, false) as Control
 				check((coin != null) == (row_name == "MASTERY" or row_name == "COST" and value.text != "FREE"), "Electrum symbol precedes paid values and leaves FREE alone")
 				check(not "DB" in value.text, "reward amounts omit the DB suffix")
-		check(poster_bands_valid, "level posters use campaign rarity colors and separate title, rarity, art, and expanding reward bands")
+		check(poster_bands_valid, "level posters use the blue-to-red campaign colors and separate title, tagline, art, and expanding reward bands")
 		await capture("campaign")
 		menu._elements_instance._close()
 	await frames()
@@ -362,6 +379,11 @@ func verify_quest_claim(campaign: Control) -> void:
 		{Collection.FILE_NAME: prepared.data}, str(ProfileMgr.get_profile_id()))
 	check(saved == OK, "save tutorial objective without paying a quest reward")
 	var balance := CurrencyMgr.get_currency(Collection.CURRENCY_ID)
+	campaign._refresh_menu()
+	await frames()
+	check(campaign._quest_reward_marker.visible
+		and campaign._quest_reward_marker.marker_color == campaign._quest_button.get_theme_color("font_color"),
+		"claimable quest raises the Quests button's accent-colored reward marker")
 	campaign._quest_button.pressed.emit()
 	await frames()
 	popup = _quest_popup(campaign)
@@ -375,7 +397,8 @@ func verify_quest_claim(campaign: Control) -> void:
 	check(CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance + 10, "popup claim awards exactly ten Electrum")
 	check(not is_instance_valid(popup) and campaign._menu != old_menu and campaign._menu.is_visible_in_tree(), "successful claim closes popup and replaces the visible campaign menu")
 	var current: Dictionary = campaign.collection.quest_status()
-	check(current.index == 1 and not current.ready and campaign._quest_button.text == "QUESTS" and campaign._quest_button.tooltip_text == current.text,
+	check(current.index == 1 and not current.ready and campaign._quest_button.text == "QUESTS"
+		and campaign._quest_button.tooltip_text == current.text and not campaign._quest_reward_marker.visible,
 		"refreshed menu points to the next uncompleted deck quest")
 	campaign._quest_button.pressed.emit()
 	await frames()

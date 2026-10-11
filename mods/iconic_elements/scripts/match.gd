@@ -24,6 +24,8 @@ var timer_duration := 0.0
 var error := ""
 var state_hash: int = 0
 var _backend: RefCounted
+var _damage_forecast_revision := -1
+var _damage_forecasts: Dictionary = {}
 
 func start(catalogue: Dictionary, decks: Array, marks: Array, seed_value: int = 2027, starting_side: int = -1) -> bool:
 	if decks.size() != 2 or marks.size() != 2:
@@ -54,6 +56,8 @@ func start(catalogue: Dictionary, decks: Array, marks: Array, seed_value: int = 
 	log_offset = 0
 	events.clear()
 	event_sequence = 0
+	_damage_forecast_revision = -1
+	_damage_forecasts.clear()
 	match_id = Crypto.new().generate_random_bytes(16).hex_encode()
 	timer_seconds = -1.0
 	timer_duration = 0.0
@@ -173,6 +177,26 @@ func find_unit(side: int, uid: int) -> Dictionary:
 	if side < 0 or side >= players.size():
 		return {}
 	return _find_in_player(players[side], uid)
+
+## Resolves either side's automatic attacks from the live board on a native clone. Results are
+## cached per side and authoritative revision, so both HP bars can repaint continuously without
+## simulating combat every frame.
+func damage_forecast(attacker_side: int = -1) -> Dictionary:
+	if attacker_side not in [0, 1]:
+		attacker_side = turn
+	if _damage_forecast_revision != revision:
+		_damage_forecast_revision = revision
+		_damage_forecasts.clear()
+	var key := str(attacker_side)
+	if _damage_forecasts.has(key):
+		return _damage_forecasts[key].duplicate(true)
+	if _backend == null or winner >= 0:
+		return {}
+	var response: Dictionary = _backend.request({"cmd": "forecast", "side": attacker_side})
+	if not response.get("ok", false):
+		return {}
+	_damage_forecasts[key] = response.duplicate(true)
+	return _damage_forecasts[key].duplicate(true)
 
 static func _find_in_player(player: Dictionary, uid: int) -> Dictionary:
 	for zone: String in ["creatures", "pillars", "hand_cards"]:
@@ -328,14 +352,32 @@ func _commit(command: Dictionary) -> bool:
 		return false
 	var previous_players: Array = players.duplicate(true)
 	var previous_turn := turn
+	var previous_event_sequence := event_sequence
 	var response: Dictionary = _backend.request(command)
 	if not response.get("ok", false):
 		error = str(response.get("error", "Action rejected."))
 		return false
 	_adopt_state(response.get("state", {}))
 	_record_move(response, command, previous_players, previous_turn)
+	var blocks_input := _move_blocks_input(response, command)
+	for event: Dictionary in events:
+		if int(event.get("id", 0)) > previous_event_sequence:
+			event["blocks_input"] = blocks_input
 	error = ""
 	return true
+
+
+func _move_blocks_input(response: Dictionary, command: Dictionary) -> bool:
+	# Manual casts may overlap their cosmetic tails. Turn resolution, forfeits and
+	# disconnects remain barriers because they can expose the next side or results.
+	var kind := str(command.get("type", ""))
+	var state: Dictionary = response.get("state", {})
+	var move: Variant = response.get("last_move", state.get("last_move", {}))
+	if move is Dictionary:
+		kind = str(move.get("type", kind))
+	elif move is Array and not move.is_empty():
+		kind = {0: "end_turn", 1: "cast", 6: "concede"}.get(int(move[0]), kind)
+	return kind in ["end_turn", "concede"] or str(command.get("cmd", "")) == "disconnect"
 
 func _record_move(response: Dictionary, command: Dictionary, previous: Array, previous_turn: int) -> void:
 	var state: Dictionary = response.get("state", {})
@@ -365,7 +407,8 @@ func _record_move(response: Dictionary, command: Dictionary, previous: Array, pr
 				log.append("%s plays a card under cloak." % players[side].name)
 			else:
 				_append_action_log("%s plays " % players[side].name, played, target_uid, previous)
-			_emit_event({"type": "play", "side": side, "card_id": str(played.id), "private": hidden})
+			_emit_event({"type": "play", "side": side, "source_uid": source_uid,
+				"card_id": str(played.id), "private": hidden})
 			if str(played.get("kind", "")) == "spell":
 				_add_to_graveyard(side, played)
 		else:
@@ -395,13 +438,14 @@ func _record_move(response: Dictionary, command: Dictionary, previous: Array, pr
 		if mark > 0 and mark_power > 0:
 			_emit_event({"type": "quanta", "side": side, "uid": -1,
 				"element": mark, "amount": mark_power,
+				"presentation_id": "%d:mark" % revision,
 				"private": bool(previous[side].get("cloaked", false))})
 	for fx: Variant in response.get("fx", state.get("fx", [])):
 		if not fx is Dictionary:
 			continue
-		if str(fx.get("type", "")).to_lower() == "quanta" and int(fx.get("amount", 0)) > 0:
+		if str(fx.get("type", "")).to_lower() == "quanta" and int(fx.get("amount", 0)) != 0:
 			var uid := int(fx.get("uid", -1))
-			var owner := side
+			var owner := uid - 1 if uid in [1, 2] else side
 			var source: Dictionary = {}
 			for index in 2:
 				var candidate := _find_in_player(previous[index], uid)
@@ -412,10 +456,31 @@ func _record_move(response: Dictionary, command: Dictionary, previous: Array, pr
 					source = candidate
 			# Conceal a source while cloak exists at either boundary of this atomic move.
 			var hidden: bool = (previous[owner].get("cloaked", false) or players[owner].get("cloaked", false)) and "cloak" not in source.get("flags", [])
-			_emit_event({"type": "quanta", "side": owner, "uid": uid, "element": int(fx.get("element", 0)), "amount": int(fx.amount), "private": hidden})
+			_emit_event({"type": "quanta", "side": owner, "uid": uid,
+				"element": int(fx.get("element", 0)), "amount": int(fx.amount),
+				"presentation_id": "%d:resources" % revision, "private": hidden})
 	_record_observations(state.get("observations", []), previous)
+	# Untargeted growth-style activations have no native target observation. Surface
+	# their real before/after stat change as a self-targeted presentation only.
+	if kind == "cast" and target_uid <= 0 and played.is_empty() and side in [0, 1]:
+		var before_source := _find_in_player(previous[side], source_uid)
+		var after_source := find_unit(side, source_uid)
+		if _unit_gained_stats(before_source, after_source):
+			_emit_event({"type": "ability_target", "side": side,
+				"source_side": side, "target_side": side, "source_uid": source_uid,
+				"target_uid": source_uid, "source_kind": str(after_source.get("kind", "creature")),
+				"target_kind": str(after_source.get("kind", "creature")),
+				"source_card_id": str(after_source.get("id", "")), "damage": 0,
+				"element": int(after_source.get("element", 0)),
+				"presentation_id": "%d:buff" % revision})
 	if winner >= 0:
 		log.append("%s wins." % players[winner].name)
+
+func _unit_gained_stats(before: Dictionary, after: Dictionary) -> bool:
+	if before.is_empty() or after.is_empty():
+		return false
+	return int(after.get("attack", 0)) > int(before.get("attack", 0)) \
+		or int(after.get("max_hp", after.get("hp", 0))) > int(before.get("max_hp", before.get("hp", 0)))
 
 func _identity_hidden(side: int, previous: Array) -> bool:
 	return side in [0, 1] and (bool(previous[side].get("cloaked", false)) or bool(players[side].get("cloaked", false)))
@@ -441,12 +506,17 @@ func _record_observations(observations: Array, previous: Array) -> void:
 			var event := {
 				"type": "attack_target", "side": source_side,
 				"presentation_id": str(observation.get("presentation_id", "")),
+				"presentation_parent_id": str(observation.get("presentation_parent_id", "")),
+				"presentation_depth": int(observation.get("presentation_depth", 0)),
 				"outcome": str(observation.get("outcome", "hit")),
 				"source_side": source_side, "target_side": target_side,
 				"source_uid": source_uid, "target_uid": target_uid,
 				"source_card_id": str(source.get("id", "")),
 				"source_kind": source_kind, "target_kind": "player" if target_uid in [1, 2] else str(target.get("kind", "creature")),
 				"damage": int(observation.get("amount", 0)), "element": int(source.get("element", 0)),
+				"source_frozen_after": int(observation.get("source_frozen_after", 0)),
+				"source_delayed_after": int(observation.get("source_delayed_after", 0)),
+				"target_charges_after": int(observation.get("target_charges_after", 0)),
 			}
 			if observation.has("hp_after"):
 				event["hp_after"] = int(observation.hp_after)
@@ -475,6 +545,35 @@ func _record_observations(observations: Array, previous: Array) -> void:
 				viewers.append(viewer)
 			event["visible_to"] = viewers
 			_emit_event(event)
+		elif observation.get("type") == "ability_effect":
+			var source_side := int(observation.get("source_side", -1))
+			var target_side := int(observation.get("side", -1))
+			if source_side not in [0, 1] or target_side not in [0, 1]:
+				continue
+			var source_uid := int(observation.get("source_uid", -1))
+			var target_uid := int(observation.get("uid", -1))
+			var source := _find_in_player(previous[source_side], source_uid)
+			if source.is_empty():
+				source = cards.get(_card_id(int(observation.get("source_code", 0))), {})
+			var target := _find_in_player(previous[target_side], target_uid)
+			var viewers: Array[int] = []
+			for viewer: int in [-1, 0, 1]:
+				if (_identity_hidden(source_side, previous) and viewer != source_side) \
+						or (_identity_hidden(target_side, previous) and viewer != target_side):
+					continue
+				viewers.append(viewer)
+			_emit_event({"type": "ability_name", "side": source_side,
+				"source_side": source_side, "target_side": target_side,
+				"source_uid": source_uid, "target_uid": target_uid,
+				"source_card_id": str(source.get("id", "")),
+				"source_kind": str(source.get("kind", "creature")),
+				"target_kind": "player" if target_uid in [1, 2] else str(target.get("kind", "creature")),
+				"element": int(source.get("element", 0)),
+				"ability_name": str(observation.get("ability_name", "")),
+				"presentation_id": str(observation.get("presentation_id", "")),
+				"presentation_parent_id": str(observation.get("presentation_parent_id", "")),
+				"presentation_depth": int(observation.get("presentation_depth", 0)),
+				"visible_to": viewers})
 		elif observation.get("type") in ["heal", "damage"]:
 			var target_side := int(observation.get("side", -1))
 			if target_side not in [0, 1]:
@@ -489,6 +588,8 @@ func _record_observations(observations: Array, previous: Array) -> void:
 			var event := {
 				"type": "health_change", "side": target_side, "target_side": target_side,
 				"presentation_id": str(observation.get("presentation_id", "")),
+				"presentation_parent_id": str(observation.get("presentation_parent_id", "")),
+				"presentation_depth": int(observation.get("presentation_depth", 0)),
 				"source_uid": source_uid, "source_side": source_side,
 				"source_card_id": str(source.get("id", "")),
 				"source_kind": "player" if source_uid in [1, 2] else str(source.get("kind", "")),
@@ -497,10 +598,13 @@ func _record_observations(observations: Array, previous: Array) -> void:
 				"target_kind": "player" if target_uid in [1, 2] else str(target.get("kind", "creature")),
 				"amount": int(observation.get("amount", 0)) * (1 if observation.type == "heal" else -1),
 				"cause": str(observation.get("cause", "effect")),
+				"ability_name": str(observation.get("ability_name", "")),
 			}
 			if observation.has("hp_after"):
 				event["hp_after"] = int(observation.hp_after)
 				event["max_hp"] = int(observation.get("max_hp", 100))
+			if observation.has("attack_after"):
+				event["attack_after"] = int(observation.attack_after)
 			var viewers: Array[int] = []
 			for viewer: int in [-1, 0, 1]:
 				if not _identity_hidden(target_side, previous) or viewer == target_side:
@@ -511,20 +615,45 @@ func _record_observations(observations: Array, previous: Array) -> void:
 				event["source_card_id"] = ""
 			event["visible_to"] = viewers
 			_emit_event(event)
-		elif observation.get("type") == "death":
+		elif observation.get("type") in ["death", "remove"]:
 			var dead_side := int(observation.get("side", -1))
 			if dead_side in [0, 1]:
 				var viewers: Array[int] = []
 				for viewer: int in [-1, 0, 1]:
 					if not _identity_hidden(dead_side, previous) or viewer == dead_side:
 						viewers.append(viewer)
-				_emit_event({"type": "death", "side": dead_side, "target_uid": int(observation.get("uid", -1)),
-					"presentation_id": str(observation.get("presentation_id", "")), "visible_to": viewers})
-				var dead := _find_in_player(previous[dead_side], int(observation.get("uid", -1)))
-				if dead.is_empty():
-					dead = cards.get(_card_id(int(observation.get("code", 0))), {})
-				_add_to_graveyard(dead_side, dead)
-			_append_death_log(observation, previous)
+				_emit_event({"type": str(observation.type), "side": dead_side, "target_uid": int(observation.get("uid", -1)),
+					"source_uid": int(observation.get("source_uid", -1)),
+					"source_side": int(observation.get("source_side", -1)),
+					"source_card_id": _card_id(int(observation.get("source_code", 0))),
+					"element": int(cards.get(_card_id(int(observation.get("source_code", 0))), {}).get("element", 0)),
+					"cause": str(observation.get("cause", "effect")),
+					"ability_name": str(observation.get("ability_name", "")),
+					"presentation_id": str(observation.get("presentation_id", "")),
+					"presentation_parent_id": str(observation.get("presentation_parent_id", "")),
+					"presentation_depth": int(observation.get("presentation_depth", 0)), "visible_to": viewers})
+				if observation.get("type") == "death":
+					var dead := _find_in_player(previous[dead_side], int(observation.get("uid", -1)))
+					if dead.is_empty():
+						dead = cards.get(_card_id(int(observation.get("code", 0))), {})
+					_add_to_graveyard(dead_side, dead)
+			if observation.get("type") == "death":
+				_append_death_log(observation, previous)
+		elif observation.get("type") == "replace":
+			var side := int(observation.get("side", -1))
+			var replacement_uid := int(observation.get("uid", -1))
+			if side in [0, 1] and replacement_uid > 0:
+				var viewers: Array[int] = []
+				for viewer: int in [-1, 0, 1]:
+					if not _identity_hidden(side, previous) or viewer == side:
+						viewers.append(viewer)
+				_emit_event({"type": "replace", "side": side,
+					"source_uid": int(observation.get("source_uid", -1)),
+					"target_uid": replacement_uid,
+					"presentation_id": str(observation.get("presentation_id", "")),
+					"presentation_parent_id": str(observation.get("presentation_parent_id", "")),
+					"presentation_depth": int(observation.get("presentation_depth", 0)),
+					"visible_to": viewers})
 
 func _add_to_graveyard(side: int, card: Dictionary) -> void:
 	if side not in [0, 1] or card.is_empty():
@@ -552,7 +681,10 @@ func _append_death_log(death: Dictionary, previous: Array) -> void:
 		message += " from "
 		var source_name := str(source.name)
 		refs.append({"start": message.length(), "length": source_name.length(), "key": source_id})
-		message += source_name + ("'s attack" if cause == "attack" else "'s ability")
+		var ability_name := str(death.get("ability_name", ""))
+		if ability_name.is_empty():
+			ability_name = "ability"
+		message += source_name + ("'s attack" if cause == "attack" else "'s " + ability_name)
 	elif cause == "attack":
 		message += " from an attack"
 	elif cause == "ability":
@@ -687,11 +819,17 @@ func view_for_side(side: int) -> Dictionary:
 	for index: int in log_refs:
 		if index >= first_log and index < log_offset + log.size():
 			public_refs[index] = log_refs[index].duplicate(true)
+	var forecasts: Dictionary = {}
+	for attacker_side: int in [0, 1]:
+		# A forecast must not bypass Cloak's existing identity privacy.
+		if not bool(players[attacker_side].get("cloaked", false)) or side == attacker_side:
+			forecasts[str(attacker_side)] = damage_forecast(attacker_side)
 	return {"players": visible_players, "turn": turn, "winner": winner, "phase": phase,
 		"log": log.slice(maxi(0, log.size() - 80)), "log_offset": log_offset + maxi(0, log.size() - 80),
 		"log_refs": public_refs,
 		"revision": revision, "turn_number": turn_number, "level_id": level_id, "match_id": match_id,
 		"events": _wire_value(visible_events(side)), "event_sequence": event_sequence,
+		"damage_forecasts": _wire_value(forecasts),
 		"timer_seconds": timer_seconds, "timer_duration": timer_duration}
 
 func receive_view(snapshot: Dictionary) -> void:
@@ -700,6 +838,12 @@ func receive_view(snapshot: Dictionary) -> void:
 	winner = int(snapshot.get("winner", -1))
 	phase = str(snapshot.get("phase", "play"))
 	revision = int(snapshot.get("revision", 0))
+	_damage_forecast_revision = revision
+	_damage_forecasts = snapshot.get("damage_forecasts", {}).duplicate(true)
+	# Compatibility with the brief single-active-side forecast snapshot.
+	var legacy_forecast: Dictionary = snapshot.get("damage_forecast", {})
+	if not legacy_forecast.is_empty():
+		_damage_forecasts[str(int(legacy_forecast.get("attacker", turn)))] = legacy_forecast.duplicate(true)
 	turn_number = int(snapshot.get("turn_number", 1))
 	level_id = int(snapshot.get("level_id", 1))
 	match_id = str(snapshot.get("match_id", ""))

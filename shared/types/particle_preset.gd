@@ -54,6 +54,9 @@ const LightningVisual = preload("res://shared/ui/particle_editor/particle_lightn
 @export_range(8, 64, 1) var texture_size: int = 24
 @export_range(0.5, 5.0, 0.05) var glow_power: float = 2.0
 @export var texture_shape: TextureShape = TextureShape.GLOW
+## Tracer-only presentation hint. Path-bound presets decorate the readable damage tracer instead of
+## replacing it with a projectile spray; impacts and editor previews retain the authored emitter.
+@export var path_bound_tracer: bool = false
 @export var visual_mode: VisualMode = VisualMode.PARTICLES
 @export var bolt_length: float = 1.25
 @export var bolt_width: float = 4.0

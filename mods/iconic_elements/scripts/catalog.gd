@@ -22,6 +22,7 @@ var read_only := false
 var mode := "original"
 var _original_cards: Dictionary = {}
 var _descriptions: Dictionary = {}
+var _abilities: Dictionary = {}
 var _backend: RefCounted
 
 func _init() -> void:
@@ -116,11 +117,13 @@ func enrich_descriptions() -> bool:
 			return false
 		for native: Dictionary in response.get("cards", []):
 			_descriptions[int(native.code)] = str(native.get("description", native.get("text", "")))
+			_abilities[int(native.code)] = native.get("abilities", []).duplicate(true)
 	for id: String in cards:
 		var code := int(cards[id].code)
 		if _descriptions.has(code):
 			cards[id]["description"] = _descriptions[code]
 			cards[id]["skill_text"] = _descriptions[code]
+			cards[id]["abilities"] = _abilities.get(code, []).duplicate(true)
 	error = ""
 	return true
 
@@ -130,6 +133,7 @@ func customization_path() -> String:
 func load_customizations(path: String = "") -> bool:
 	customizations.clear()
 	_descriptions.clear()
+	_abilities.clear()
 	_customization_path = path if not path.is_empty() else customization_path()
 	_profile_scope = ProfileMgr.get_profile_dir() if path.is_empty() else ""
 	customization_error = ""
@@ -189,6 +193,7 @@ func save_card(id: String, changes: Dictionary) -> Error:
 	if status == OK:
 		customizations = candidate
 		_descriptions.clear()
+		_abilities.clear()
 		rebuild(CardDatabase.get_all_cards())
 	return status
 
@@ -221,13 +226,13 @@ func starter_deck(element: int) -> Array:
 
 func level_definitions() -> Array[Dictionary]:
 	return [
-		{"id": 0, "name": "Level 0", "rarity": "TUTORIAL", "description": "Training · random cards and half health.", "hp": 50, "mark_power": 1, "draw_power": 1, "available": true, "group": "starter"},
-		{"id": 1, "name": "Level 1", "rarity": "COMMON", "description": "Random Elemental · random cards, including rares.", "hp": 100, "mark_power": 1, "draw_power": 1, "available": true, "group": "starter"},
-		{"id": 2, "name": "Level 2", "rarity": "ODD", "description": "Original AI2 · twelve authored challenger decks.", "hp": 100, "mark_power": 1, "draw_power": 1, "available": true, "group": "ai2"},
-		{"id": 3, "name": "Level 3", "rarity": "RARE", "description": "Original AI3 · thirteen authored challenger decks.", "hp": 100, "mark_power": 1, "draw_power": 1, "available": true, "group": "ai3"},
-		{"id": 4, "name": "Level 4", "rarity": "EXOTIC", "description": "Halfblood · 64 cards, triple mark; draws twice with two or fewer cards in hand.", "hp": 150, "mark_power": 3, "draw_power": 2, "low_hand_draw": true, "deck_power": 1, "available": true, "group": "ai4"},
+		{"id": 0, "name": "Level 0", "rarity": "Trainer", "description": "Training · random cards and half health.", "hp": 50, "mark_power": 1, "draw_power": 1, "available": true, "group": "starter"},
+		{"id": 1, "name": "Level 1", "rarity": "Random", "description": "Random Elemental · random cards, including rares.", "hp": 100, "mark_power": 1, "draw_power": 1, "available": true, "group": "starter"},
+		{"id": 2, "name": "Level 2", "rarity": "Normal", "description": "Original AI2 · twelve authored challenger decks.", "hp": 100, "mark_power": 1, "draw_power": 1, "available": true, "group": "ai2"},
+		{"id": 3, "name": "Level 3", "rarity": "Elder", "description": "Original AI3 · thirteen authored challenger decks.", "hp": 100, "mark_power": 1, "draw_power": 1, "available": true, "group": "ai3"},
+		{"id": 4, "name": "Level 4", "rarity": "Half-Blood", "description": "Halfblood · 64 cards, triple mark; draws twice with two or fewer cards in hand.", "hp": 150, "mark_power": 3, "draw_power": 2, "low_hand_draw": true, "deck_power": 1, "available": true, "group": "ai4"},
 		{"id": 5, "name": "Top 50", "rarity": "ASCENDING", "description": "Unavailable · the pinned Original source has no ranking deck dataset.", "hp": 0, "mark_power": 1, "draw_power": 1, "available": false, "group": ""},
-		{"id": 6, "name": "False God", "rarity": "ASCENDED", "description": "Original False Gods · doubled deck, triple mark and two draws.", "hp": 200, "mark_power": 3, "draw_power": 2, "deck_power": 2, "available": true, "group": "fg"},
+		{"id": 6, "name": "False God", "rarity": "False God", "description": "Original False Gods · doubled deck, triple mark and two draws.", "hp": 200, "mark_power": 3, "draw_power": 2, "deck_power": 2, "available": true, "group": "fg"},
 	]
 
 func opponent_definition(level_id: int, element: int, seed_value: int = -1) -> Dictionary:

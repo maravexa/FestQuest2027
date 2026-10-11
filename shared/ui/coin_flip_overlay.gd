@@ -9,6 +9,7 @@ const INK := Color("17131f")
 const SPIN_DURATION := 2.0
 const RESULT_DURATION := 1.0
 const FLIP_COUNT := 10
+const FACE_ICON_PADDING := 24
 
 var _coin: PanelContainer
 var _face: Label
@@ -73,13 +74,19 @@ func _ready() -> void:
 	_face.add_theme_font_size_override("font_size", 70)
 	_face.add_theme_color_override("font_color", INK)
 	_coin.add_child(_face)
+	var face_icon_margin := MarginContainer.new()
+	face_icon_margin.add_theme_constant_override("margin_left", FACE_ICON_PADDING)
+	face_icon_margin.add_theme_constant_override("margin_top", FACE_ICON_PADDING)
+	face_icon_margin.add_theme_constant_override("margin_right", FACE_ICON_PADDING)
+	face_icon_margin.add_theme_constant_override("margin_bottom", FACE_ICON_PADDING)
+	face_icon_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_coin.add_child(face_icon_margin)
 	_face_icon = TextureRect.new()
-	_face_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 24)
 	_face_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_face_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_face_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_face_icon.visible = false
-	_coin.add_child(_face_icon)
+	face_icon_margin.add_child(_face_icon)
 
 	_result = Label.new()
 	_result.text = ""
@@ -91,15 +98,21 @@ func _ready() -> void:
 
 func _play(winner_text: String) -> void:
 	_coin.pivot_offset = _coin.size * 0.5
-	# Ten complete edge-on flips at 0.2 seconds each: exactly two seconds spinning.
-	for index in FLIP_COUNT:
-		_set_face(index % 2)
+	var result_face := 0 if winner_text.begins_with("YOU") or winner_text.begins_with("PLAYER 1") else 1
+	# Start on whichever side makes the final half-turn land on the resolved face. Swap faces only
+	# while the whole coin is edge-on so the artwork reads as part of the rotating coin, not as a
+	# separate image blinking over its surface.
+	var visible_face := (result_face + FLIP_COUNT) % 2
+	_set_face(visible_face)
+	for _index in FLIP_COUNT:
+		visible_face = 1 - visible_face
 		var tween := create_tween()
 		var half_flip := SPIN_DURATION / float(FLIP_COUNT * 2)
 		tween.tween_property(_coin, "scale:x", 0.08, half_flip)
+		tween.tween_callback(_set_face.bind(visible_face))
 		tween.tween_property(_coin, "scale:x", 1.0, half_flip)
 		await tween.finished
-	_set_face(0 if winner_text.begins_with("YOU") or winner_text.begins_with("PLAYER 1") else 1)
+	_set_face(result_face)
 	_result.text = winner_text
 	# The resolved side remains readable for exactly one authored second.
 	var settle := create_tween()

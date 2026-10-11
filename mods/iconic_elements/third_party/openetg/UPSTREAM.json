@@ -47,7 +47,8 @@
       "presentation-events-skill.patch",
       "original-fidelity-skill.patch",
       "presentation-groups-skill.patch",
-      "equipment-readiness-skill.patch"
+      "equipment-readiness-skill.patch",
+      "original-neurotoxin-skill.patch"
     ],
     "src/rs/src/deckgen.rs": [
       "native-deckgen.patch"
@@ -59,7 +60,15 @@
       "original-fidelity-game.patch",
       "presentation-attack-targets.patch",
       "presentation-groups-game.patch",
-      "equipment-readiness-game.patch"
+      "equipment-readiness-game.patch",
+      "presentation-spending.patch",
+      "presentation-intermediate-stats.patch",
+      "presentation-removals.patch",
+      "presentation-replacements.patch",
+      "presentation-shield-tracers.patch",
+      "presentation-intermediate-charges.patch",
+      "original-neurotoxin-game.patch",
+      "original-gravity-pull-weapons.patch"
     ],
     "src/rs/src/text.rs": [
       "custom-cards-text.patch",

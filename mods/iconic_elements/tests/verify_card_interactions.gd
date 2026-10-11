@@ -90,6 +90,45 @@ func verify_health_order(battle: Control, engine: RefCounted) -> void:
 	check(battle._my_turn(), "ordered health presentation releases input after its last event")
 	MiniGameSettings.set_video(&"tcg", &"animation_speed", speed)
 
+func verify_blocking_turn_snapshot(catalog: RefCounted, deck: Array) -> void:
+	var engine := Match.new()
+	check(engine.start(catalog.cards, [deck, deck], [6, 6], 91, 1),
+		"blocking-turn fixture starts on the opponent")
+	check(engine.sandbox_edit({"operation": "spawn", "side": 0, "zone": "creature",
+		"slot": 0, "code": 1101}), "blocking-turn fixture spawns an activatable creature")
+	var uid := int(engine.players[0].creatures[0].uid)
+	check(engine.sandbox_edit({"operation": "edit_card", "uid": uid, "cast_cost": 0,
+		"casts": 1}), "blocking-turn fixture readies the creature")
+	var battle := mount(catalog, engine)
+	battle.refresh()
+	await battle.wait_for_presentations()
+	await frames()
+	var old_hand_count: int = battle._hands[0].card_count()
+	check(engine.end_turn(1), "real native opponent end-turn commits")
+	check(engine.turn == 0 and engine.players[0].hand_cards.size() > old_hand_count,
+		"native end-turn has already advanced and drawn the local card")
+	battle.refresh()
+	check(battle._blocking_sequence_active and battle._hands[0].card_count() == old_hand_count,
+		"blocking presentation retains the complete pre-turn hand")
+	var removed_uid := int(engine.players[0].hand_uids[0])
+	engine.players[0].hand_uids.remove_at(0)
+	engine.players[0].hand.remove_at(0)
+	engine.players[0].hand_cards.remove_at(0)
+	engine.players[0].hand_count = engine.players[0].hand_uids.size()
+	battle.refresh()
+	var shown_uids: Array = battle._hands[0]._data.map(func(card: Dictionary) -> int:
+		return int(card.get("uid", -1)))
+	check(battle._hands[0].card_count() == old_hand_count - 1 and removed_uid not in shown_uids,
+		"a committed hand removal reconciles immediately while the next draw remains retained")
+	check(not battle._ability_is_ready(uid) and battle._end_button.disabled,
+		"ability glow and controls remain unavailable behind the same presentation gate")
+	await battle.wait_for_presentations()
+	check(battle._hands[0].card_count() == engine.players[0].hand_cards.size()
+		and battle._ability_is_ready(uid) and not battle._end_button.disabled,
+		"draw, readiness, and controls release together after the causal sequence")
+	battle.queue_free()
+	await frames()
+
 func run() -> void:
 	for argument: String in OS.get_cmdline_user_args():
 		if argument.begins_with("--ie-capture="):
@@ -111,8 +150,11 @@ func run() -> void:
 	await battle.wait_for_presentations()
 	await frames()
 	check(battle._my_turn(), "local input begins enabled when no action presentation is pending")
-	battle._pending_combat_events.append({"type": "attack_target"})
-	check(not battle._my_turn(), "pending attack presentation locks card and turn input")
+	battle._blocking_sequence_active = true
+	check(not battle._my_turn(), "automatic attack presentation locks card and turn input")
+	battle._blocking_sequence_active = false
+	battle._pending_combat_events.append({"type": "ability_target", "blocks_input": false})
+	check(battle._my_turn(), "manual ability presentation does not lock later card or field input")
 	battle._pending_combat_events.clear()
 	await verify_health_order(battle, engine)
 	click_card(battle._hands[0].get_card_control(0))
@@ -131,12 +173,13 @@ func run() -> void:
 	check(not battle._preview.is_preview_visible() and actions.size() == count, "unknown opponent hand cannot open details or submit an action")
 	battle.queue_free()
 	await frames()
+	await verify_blocking_turn_snapshot(catalog, deck)
 	# Public snapshots exercise status layout and target flow independently of native state mutation.
 	var snapshot: Dictionary = engine.view_for_side(0)
 	for side in 2:
 		var card: Dictionary = catalog.cards.etg_v_1603.duplicate(true)
 		card.merge({"uid": 9001 + side, "slot": 0, "poison": 3 + side, "frozen": 2 + side,
-			"delayed": 1, "adrenaline": 1, "lives": 1,
+			"delayed": 1, "adrenaline": 1, "lives": 1, "status": {"neuro": 2},
 			"flags": ["burrowed", "immaterial"], "can_activate": false,
 			"requires_target": false, "legal_targets": []}, true)
 		snapshot.players[side].creatures = [card]
@@ -163,7 +206,13 @@ func run() -> void:
 		check(poison.size.x >= 12 and frozen.size.x >= 12 and poison.mouse_filter == Control.MOUSE_FILTER_IGNORE, "dense status pips remain readable and preserve card input")
 		check(not poison.get_rect().intersects(frozen.get_rect()) and square._stat_band.get_rect().encloses(poison.get_rect()) and square._stat_band.get_rect().encloses(frozen.get_rect()), "status circles stay separate inside the stats band")
 		check(square._status_pips.has("adrenaline") and square._status_pips.has("lives")
-			and square._status_pips.has("immaterial"), "adrenaline, immortal lives and immaterial receive colored pips")
+			and square._status_pips.has("immaterial") and square._status_pips.has("neuro"),
+			"adrenaline, immortal lives, Neurotoxin and immaterial receive colored pips")
+		check(square._status_pips.neuro.count == 2, "Neurotoxin pip retains its stack count")
+		check(square._status_pips.neuro.palette()[0].to_html(false) == "f2cc4d",
+			"Neurotoxin pip uses the yellow palette")
+		check(square._status_pips.adrenaline.palette()[0].to_html(false) == "62d26f",
+			"Adrenaline pip uses the green palette")
 		check(square._state_overlays.has("burrowed") and square._state_overlays.burrowed.visible
 			and square._state_overlays.has("frozen") and square._state_overlays.frozen.visible,
 			"burrow and freeze receive giant shape-coded card-art overlays")

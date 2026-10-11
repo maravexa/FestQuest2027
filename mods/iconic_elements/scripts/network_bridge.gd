@@ -2,7 +2,7 @@ extends Node
 ## Host-authoritative alternate engine. RPC node lives at /root/IconicElementsBridge.
 ## Client requests never include a trusted seat, state, card definition or random seed.
 const NODE_NAME: StringName = &"IconicElementsBridge"
-const RULESET = {"id": "iconic_elements", "name": "Iconic Elements", "version": Constants.BUILD_VERSION + ".presentation3"}
+const RULESET = {"id": "iconic_elements", "name": "Iconic Elements", "version": Constants.BUILD_VERSION + ".presentation6"}
 const CLOCK_SYNC_INTERVAL: float = 0.25
 const STANDARD_TURN_SECONDS: float = MultiplayerBattleViewController.MP_TURN_SECONDS
 const DeckRules = preload("res://mods/iconic_elements/scripts/deck_rules.gd")
@@ -241,10 +241,17 @@ func valid_definitions(definitions: Dictionary) -> bool:
 		var definition: Dictionary = definitions[id]
 		var original: Dictionary = _allowed_ids[id]
 		var changes: Variant = definition.get("mod_override", {})
-		if not Customization.valid(changes):
+		if not changes is Dictionary:
+			return false
+		# Legacy/local artwork donors are presentation data and never enter native
+		# rule comparison. Persisted editors still reject these retired keys.
+		var rule_changes: Dictionary = changes.duplicate(true)
+		rule_changes.erase("art_source_id")
+		rule_changes.erase("art_file")
+		if not Customization.valid(rule_changes):
 			return false
 		var expected: Dictionary = original.duplicate(true)
-		Customization.apply(expected, changes)
+		Customization.apply(expected, rule_changes)
 		for key: String in ["id", "code", "name", "element", "kind", "cost", "cost_element", "attack", "hp", "block", "cast_cost", "cast_element", "tracer_particle_id", "impact_particle_id", "sound_effect_id", "upgraded", "skills_raw", "status_raw", "skills", "status", "flags"]:
 			if definition.get(key) != expected.get(key):
 				return false
@@ -298,6 +305,9 @@ func valid_snapshot_cards(snapshot: Dictionary, definitions: Dictionary) -> bool
 			return false
 		if event.has("presentation_id") and (not event.presentation_id is String or event.presentation_id.length() > 64):
 			return false
+		if event.has("ability_name") and (not event.ability_name is String \
+				or event.ability_name.length() > 64 or "\n" in event.ability_name or "\r" in event.ability_name):
+			return false
 		if event.has("source_card_id"):
 			var source_card_id: Variant = event.source_card_id
 			if not source_card_id is String or (not source_card_id.is_empty() \
@@ -311,8 +321,16 @@ func valid_snapshot_cards(snapshot: Dictionary, definitions: Dictionary) -> bool
 					return false
 			if not _bounded_event_integer(event.get("damage"), -1000000, 1000000):
 				return false
-		if event.get("type", "") == "death" and not event.get("hidden", false):
+			for field: String in ["source_frozen_after", "source_delayed_after"]:
+				if not _bounded_event_integer(event.get(field), 0, 32767):
+					return false
+		if event.get("type", "") in ["death", "remove"] and not event.get("hidden", false):
 			if not _bounded_event_integer(event.get("target_uid"), 1, 32767) or not _bounded_event_integer(event.get("side"), 0, 1):
+				return false
+		if event.get("type", "") == "replace" and not event.get("hidden", false):
+			if not _bounded_event_integer(event.get("source_uid"), 1, 32767) \
+					or not _bounded_event_integer(event.get("target_uid"), 1, 32767) \
+					or not _bounded_event_integer(event.get("side"), 0, 1):
 				return false
 		if event.get("type", "") == "ability_target":
 			if event.get("hidden", false):
@@ -341,6 +359,8 @@ func valid_snapshot_cards(snapshot: Dictionary, definitions: Dictionary) -> bool
 		if event.get("type", "") == "health_change" and not event.get("hidden", false):
 			if not _bounded_event_integer(event.get("side"), 0, 1) or event.side != event.get("target_side") or not _bounded_event_integer(event.get("target_uid"), 1, 32767) or not _bounded_event_integer(event.get("amount"), -1000000, 1000000):
 				return false
+			if event.has("attack_after") and not _bounded_event_integer(event.attack_after, -1000000, 1000000):
+				return false
 			if str(event.get("target_kind", "")) not in ["player", "creature"]:
 				return false
 			if event.target_kind == "player" and int(event.target_uid) != int(event.target_side) + 1:
@@ -349,7 +369,8 @@ func valid_snapshot_cards(snapshot: Dictionary, definitions: Dictionary) -> bool
 			if event.get("hidden", false) and not event.has("card_id"):
 				continue
 			var id: Variant = event.get("card_id")
-			if not id is String or not _allowed_ids.has(id) or not definitions.has(id):
+			if not id is String or not _allowed_ids.has(id) or not definitions.has(id) \
+					or event.has("source_uid") and not _bounded_event_integer(event.source_uid, 1, 32767):
 				return false
 	return _valid_log_references(snapshot, definitions)
 
@@ -403,7 +424,11 @@ func _valid_death_references(line: String, references: Array, definitions: Dicti
 	if source_index + 1 != references.size() or source.start != prefix.length():
 		return false
 	var source_name: String = definitions[source.key].name
-	return line in [prefix + source_name + "'s attack.", prefix + source_name + "'s ability."]
+	var source_prefix := prefix + source_name + "'s "
+	if not line.begins_with(source_prefix) or not line.ends_with("."):
+		return false
+	var cause := line.substr(source_prefix.length(), line.length() - source_prefix.length() - 1)
+	return not cause.is_empty() and cause.length() <= 64 and cause.replace(" ", "").is_valid_identifier()
 
 
 func _valid_hidden_back(unit: Dictionary) -> bool:

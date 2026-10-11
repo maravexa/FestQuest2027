@@ -4,6 +4,7 @@
 script = ExtResource("1")
 preset_id = "iconic_elements_death_beam"
 display_name = "Iconic Elements · Death · Quanta Beam"
+path_bound_tracer = true
 amount = 70
 lifetime = 0.86
 explosiveness = 0.14

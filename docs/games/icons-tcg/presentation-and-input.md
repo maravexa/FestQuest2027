@@ -30,6 +30,13 @@ instead of its private arrow storage; committed particle tails count as active, 
 planning arrows do not. Named flash requests preserve the legacy positional adapter
 and existing LAN/replay signal fields. See
 [ADR 0076](../../architecture/decisions/0076-shared-presentation-lifecycle.md).
+Committed tracer requests also expose a one-shot arrival boundary. Iconic Elements uses it to
+advance impact particles, values, retained state and nested retaliation while the shared lifecycle
+continues to own final tail completion. See
+[ADR 0087](../../architecture/decisions/0087-iconic-elements-causal-presentation.md).
+Path-bound beam presets retain the classic damage-type tracer as their readable core. Their
+element textures emit in a narrow band along its full length, with only a small overflow for
+flames, frost and similar accents rather than a widening source-to-target fan.
 
 ## Board layout
 
@@ -100,9 +107,15 @@ color hooks support the alternate presentation without replacing core lifecycles
 Iconic Elements uses the shared cursor-adjacent hover placement, flipping and
 clamping at viewport edges while keeping the cursor clear. Its interaction tracers cover creature,
 weapon and player-square endpoints; a spell played from hand originates at its
-owner's identity square, and actual damage drives the shared tracer-width ramp.
+owner's Mark square, and actual damage drives the shared tracer-width ramp.
 Multi-target ability observations from one native action coalesce into one presentation beat even
 when native nested groups assign a separate suffix to each victim, so AOE damage rays launch together.
+During a blocking Iconic Elements turn transition, its retained public view also owns the hand,
+deck count and readiness affordances. The next draw and refreshed controls release together after
+the final causal beat; cards authoritatively removed from the retained hand disappear immediately,
+and nonblocking manual actions retain immediate same-turn hand reconciliation.
+Native removal observations identify the exact object removed by direct destruction so the retained
+pose reconciles at impact.
 Resolved face-attack volleys step the identity HP bar once per staggered tracer
 in both board presentations while authoritative state remains fully resolved. The
 board remains input-locked through that queue and a terminal result waits for its
@@ -110,14 +123,31 @@ last tracer; identity and post-game HP retain the volley's negative overkill.
 When presented creature HP reaches zero, its retained card disappears in that same impact beat;
 the already-captured tracer endpoint remains valid, but the dead creature does not linger through
 the remaining effect tail or a following poison/death observation.
-Original automatic attacks retain their resolved endpoint: shields and gravity-pull
-guards receive the tracer instead of the player square, including a visible zero for
-a full block. Creature HP, retaliation damage and colored resource gains advance with
-the same queue; generated quanta also flashes beside its matching table counter.
-The active side's attack-ready creature values are summed as a raw, pre-shield
-yellow forecast on the defending identity HP bar. Iconic Elements identity HP stays green at every
-health level so that yellow segment remains distinct, and the forecast reads current board stats
-even while an older combat pose is retained for animation. Quanta-producing Marks and field cards
+Destroyed permanents follow the same impact boundary. Identical permanent groups remove the exact
+destroyed native member and update their visible stack count without hiding surviving copies.
+Death replacements such as Phoenix becoming Ash enter the vacated slot in that same impact callback,
+so the field never renders an empty frame between the two instances. Reactive shield Freeze and Delay
+travel back on offset ranged tracers and update the attacker at their return impact; shield HP
+retaliation instead uses an offset melee return tracer.
+Intermediate ATK and HP values share that arrival boundary, so Acceleration and repeated attacks
+never show one changed stat against the other beat's value.
+Original automatic attacks send the tracer to a present shield even when it reduces no damage;
+Momentum is the exception and bypasses directly to the player square. Gravity Pull redirects both
+ordinary creature and weapon attacks to its guard. The attacking creature flashes `MISS` for a dodge or its
+actual post-shield damage otherwise. Creature HP, retaliation damage and colored resource gains advance with
+the same queue; charge shields such as Bone Wall repaint their count at each attack impact rather
+than reconciling the whole volley at its end. Generated quanta also flashes beside its matching table counter.
+End-turn visuals run attacking creatures first, permanent generation second and
+Mark generation last without changing the native rules order.
+Each side's attack-ready creature and weapon values are summed as a raw, pre-shield yellow forecast
+on the opposing identity HP bar, independent of whose turn is active. A parallel orange lane shows the cloned native resolution's
+actual player-HP damage after shields, dodges, gravity pull and other prevention. Iconic Elements
+identity HP stays green at every health level so both segments remain distinct; the committed
+forecast remains visible through the automatic attack timeline while an older combat pose is
+retained for animation. When raw and delivered damage are equal, yellow is redundant and collapses
+into one full-height orange bar. See
+[ADR 0092](../../architecture/decisions/0092-iconic-elements-damage-forecast.md).
+Quanta-producing Marks and field cards
 emit a restrained element-tinted glow of sparse twinkles distributed across their square;
 permanent-card particles may bleed above their support panel and finish their alpha fade, while
 horizontal clipping still follows the scrolled permanent viewport. Quantum and Chroma generation
@@ -139,8 +169,11 @@ or progression. Card spawning uses a virtualized, nearly full-screen picker with
 Elements type and element filters in its left rail. Its default order matches the Bazaar: element
 first, then card name alphabetically.
 Live quanta totals and legal-action glows repaint from authoritative state even
-while a pre-action field pose is retained. Replacement units wait until their
-causal tracer queue completes, unless the new unit is itself an observed source.
+while a pre-action field pose is retained. Newly generated units wait until their
+causal boundary, unless the new unit is itself an observed source; exact death
+replacements use the impact behavior described above.
+Each newly played source enters that pose on its own refresh, including consecutive
+creature plays made while an earlier cosmetic effect is still finishing.
 Negative Original poison is presented as blue healing,
 and each actual tick emits green floating recovery text.
 Runtime trait badges occupy the bottom stat band immediately left of `ATK|HP`;
@@ -186,9 +219,14 @@ levels are Instant, Fast and Slow: inter-action delays are 0, 0.5 and 1 seconds,
 and effect durations scale by 0, 1 and 2 relative to Fast. The combat bar's speed
 button writes that same preference and exposes `animation_speed_changed`,
 `animation_delay()` and `animation_duration(base_seconds)` to consumers. This is
-presentation timing, not the authoritative turn clock. Iconic Elements executes
-one AI step between frames even at Instant and cancels pending work when its
-match, view or selected profile changes.
+presentation timing, not the authoritative turn clock. Iconic Elements retains
+the stored indices but presents them as speeds 1, 2 and 3 with 0.50, 0.25 and
+0.05-second automatic-beat delays under ADR 0087. Local manual casts remain actionable
+while their cosmetic tails finish and add no theatrical inter-beat delay; targeted
+impact still waits for its visible tracer, while a suppressed self-buff tracer applies
+its impact immediately under [ADR 0088](../../architecture/decisions/0088-iconic-elements-manual-action-concurrency.md).
+It executes one AI step
+between frames and cancels pending work when its match, view or selected profile changes.
 Local AI also waits for the shared pause overlay to close, including its Settings
 screen; this does not pause authoritative LAN clocks or other players.
 
@@ -205,6 +243,9 @@ The shared slot presentation uses a four-second spin: one second cycling, two se
 reel locks, and a one-second result hold. Card wins also populate the prize flash beside the reels;
 that flash survives intervening misses, is replaced by the next card win, and clears after the final
 spin. Alternate reward sources supply the card texture and color through the existing hooks.
+The shared double-ring reward marker identifies an unviewed or claimable reward without relying on
+a font glyph. Iconic Elements uses it on Quests and Oracle only while their reward is available, with
+each marker inheriting its button's semantic accent color.
 The opening side remains a seeded 50/50 engine decision in both rulesets and is
 announced by a shared translucent middle-third banner before normal interaction.
 The coin spins for two seconds and holds the resolved side for one second. Iconic
@@ -253,3 +294,7 @@ For Card3D authoring, `CardEditorController` guards 3D loading through `BuildPro
 Use the relevant existing `verify_card_slot_bars`, `verify_battle_overlay_order`, `verify_touch_ui`, `verify_help_menu`, `verify_editor_dropdown_layout`, and menu/layout checks. Read their entry points and assertions before running them. Headless layout checks do not establish readability, touch comfort, animation timing, or controller usability on hardware; inspect those on the intended target. [Verification](verification.md) records the tested subset and gaps.
 
 Alternate reward sources may supply a `currency` presentation definition to `PostGameController.configure_reward_source`; core screens retain Doubloons. The shared slot machine accepts named texture face descriptors, an optional per-reel cycling provider and an optional fixed status caption. Oracle uses these to reveal an element, matching zodiac and card while its mod service owns the atomic daily claim. Mod currencies use the shared `currency_symbol.gd` control, including custom textures or a letter over the standard coin.
+Alternate sources may instead provide a live status callback and request the mirrored left-side spin
+counter, leaving the right-side square for the latest won card. They may float that status above
+independently centred reels so it does not shift the reel axis. Reel-settled events synchronize
+feedback with an individual lock without moving reward authority into the shared presentation.

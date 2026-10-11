@@ -104,6 +104,8 @@ var _slot_machine: SlotMachineController = null
 ## match) — the column keeps its third of the screen either way.
 var _slot_placeholder: Label = null
 var _spoils_stage: Control = null
+var _spin_counter: PanelContainer = null
+var _spin_counter_label: Label = null
 var _reward_flash: PanelContainer = null
 var _reward_flash_content: Control = null
 var _reward_flash_texture: TextureRect = null
@@ -155,6 +157,10 @@ func _apply_reward_source() -> void:
 	_slot_machine.spin_count_override = int(_reward_source.get("spins", -1))
 	_slot_machine.reward_card_texture = _reward_source.get("texture", Callable())
 	_slot_machine.reward_card_color = _reward_source.get("color", Callable())
+	_slot_machine.status_text_provider = _reward_source.get("status", Callable())
+	var reel_settled: Callable = _reward_source.get("reel_settled", Callable())
+	if reel_settled.is_valid() and not _slot_machine.reel_settled.is_connected(reel_settled):
+		_slot_machine.reel_settled.connect(reel_settled)
 	if _reward_currency_symbol != null:
 		var currency: Dictionary = _reward_source.get("currency", {})
 		_reward_currency_symbol.visible = not currency.is_empty()
@@ -278,6 +284,8 @@ func _build_spoils_column() -> void:
 	centre.add_child(stack)
 
 	_slot_machine = SlotMachineController.new()
+	if bool(_reward_source.get("floating_status", false)):
+		_slot_machine.status_overlay_host = _spoils_stage
 	# The tab above already says SPOILS OF WAR — the machine must not repeat it.
 	_slot_machine.show_header = false
 	# The action bar owns the spin (see _configure_actions), so the machine's own button is
@@ -286,6 +294,7 @@ func _build_spoils_column() -> void:
 	_slot_machine.card_won.connect(_on_slot_card_won)
 	_slot_machine.collectable_won.connect(_on_slot_collectable_won)
 	_slot_machine.jackpot_won.connect(_on_slot_jackpot_won)
+	_slot_machine.spins_changed.connect(_on_spins_changed)
 	# Every spin resolved: the one button stops saying SPIN ALL and becomes the way out.
 	_slot_machine.finished.connect(func() -> void:
 		_clear_reward_flash()
@@ -296,7 +305,33 @@ func _build_spoils_column() -> void:
 	# Width is set from the real column width by _on_frame_resized().
 	_slot_placeholder = make_body_line(stack, "", UITextStandard.Role.SUBTITLE,
 		Color(0, 0, 0, 0), EMPTY_LINE_PX, true)
+	_build_spin_counter()
 	_build_reward_flash()
+
+
+## Alternate reward screens can move the remaining-spin count into the square opposite the latest
+## prize, leaving the machine's gold caption available for a live currency balance.
+func _build_spin_counter() -> void:
+	_spin_counter = PanelContainer.new()
+	_spin_counter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#0E0E16")
+	style.border_color = Color("#444466")
+	style.set_border_width_all(4)
+	style.set_corner_radius_all(8)
+	_spin_counter.add_theme_stylebox_override("panel", style)
+	_spoils_stage.add_child(_spin_counter)
+	_spin_counter.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	_spin_counter_label = Label.new()
+	_spin_counter_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_spin_counter_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_spin_counter_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_spin_counter.add_child(_spin_counter_label)
+
+
+func _on_spins_changed(remaining: int) -> void:
+	if _spin_counter_label != null:
+		_spin_counter_label.text = "SPINS\n%d" % remaining
 
 
 ## The most recently won card sits beside the reels. It remains there through later losing spins,
@@ -430,6 +465,24 @@ func _on_frame_resized() -> void:
 		var fit: float = minf(width_fit, height_fit)
 		var scale := clampf(fit, _SLOT_MIN_SCALE, SlotMachineController.REEL_SCALE_FULL)
 		_slot_machine.set_reel_scale(scale)
+		var status_label: Label = _slot_machine._status_label
+		if status_label != null and status_label.get_parent() == _spoils_stage:
+			var reel_size := SlotMachineController.REEL_SIZE * scale
+			var status_gap := 10.0 * scale
+			var status_width := SlotMachineController.natural_width() * scale
+			status_label.offset_left = -status_width * 0.5
+			status_label.offset_right = status_width * 0.5
+			status_label.offset_top = -reel_size.y * 0.5 - status_gap - SlotMachineController.STATUS_ROW_H * scale
+			status_label.offset_bottom = -reel_size.y * 0.5 - status_gap
+		if _spin_counter != null:
+			var counter_size := SlotMachineController.REEL_SIZE * scale
+			_spin_counter.custom_minimum_size = counter_size
+			_spin_counter.offset_left = 0.0
+			_spin_counter.offset_right = counter_size.x
+			_spin_counter.offset_top = -counter_size.y * 0.5
+			_spin_counter.offset_bottom = counter_size.y * 0.5
+			UITextStandard.attach(_spin_counter_label, UITextStandard.Role.HEADER,
+				{"context": TEXT_CONTEXT, "color": Color("#FFD24A"), "scale": scale})
 		if _reward_flash != null:
 			var flash_size := SlotMachineController.REEL_SIZE * scale
 			_reward_flash.custom_minimum_size = flash_size
@@ -1075,6 +1128,7 @@ func _setup_slot_machine(
 
 	var show_slots: bool = is_campaign and result == "victory" and not opponent_cards.is_empty()
 	_slot_machine.visible = show_slots
+	_spin_counter.visible = show_slots and bool(_reward_source.get("side_spin_counter", false))
 	_reward_flash.visible = show_slots
 	_slot_placeholder.visible = not show_slots
 

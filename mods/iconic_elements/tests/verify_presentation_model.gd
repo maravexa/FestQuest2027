@@ -19,12 +19,23 @@ func run() -> void:
 	var native := {"id": "pilot", "name": "Pilot", "kind": "creature", "element": 6,
 		"cost": 3, "cost_element": 6, "attack": 4, "hp": 5,
 		"description": "Own Attack — Gain 1 Fire.\nDeath — Deal 2 damage.",
+		"abilities": [{"event": "OwnAttack", "names": ["Generate"], "text": "Gain 1 Fire."},
+			{"event": "Death", "names": ["Explosion"], "text": "Deal 2 damage."}],
 		"skills": [{"event": "ownattack", "skills": [{"id": "gain", "args": [1, 6]}]},
 			{"event": "death", "skills": [{"id": "damage", "args": [2]}]}]}
 	var model: Variant = Adapter.presentation(native)
 	check(model.stable_id == &"pilot" and model.title == "Pilot", "native identity is retained")
 	check(model.costs.size() == 1 and int(model.costs[0].value) == 3, "resource cost is retained")
 	check(model.ability_sections.size() == 1, "native ability section is available")
+	check("[b]Own Attack · Generate[/b]" in Adapter.formatted_rules(native)
+		and "[b]Death · Explosion[/b]" in Adapter.formatted_rules(native),
+		"native ability names are bold in complete rules")
+	check(Adapter.formatted_rules({"kind": "spell", "name": "Chaos Seed",
+		"description": "A random effect is inflicted."}).begins_with("[b]Chaos Seed[/b]"),
+		"spell names are bold in card rules")
+	check(Adapter.state_color("neuro") == Color("f2cc4d")
+		and Adapter.state_color("adrenaline") == Color("62d26f"),
+		"Neurotoxin is yellow and Adrenaline is green")
 	var hidden: Variant = Adapter.presentation({"id": "secret", "name": "Secret", "hidden": true})
 	check(hidden.hidden and hidden.stable_id == &"" and hidden.title.is_empty(), "identity is redacted")
 	check(hidden.costs.is_empty() and hidden.ability_sections.is_empty(), "hidden details do not leak")

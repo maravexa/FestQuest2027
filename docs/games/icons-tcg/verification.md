@@ -73,8 +73,8 @@ compatibility factories. Elements collection/editing checks exercise domain filt
 the helper owns presentation, not filtering policy or card data.
 `iconic_elements_collection_layout` checks the opted-in responsive catalogue at
 logical 1024×600 and 600×900 sizes: fewer fixed-ratio columns, separate regions,
-a restorable narrow filter panel, reachable shop actions and scroll-owned detail
-rules. Exact-column core and mini-game deck panes retain their existing layout.
+a restorable narrow filter panel, reachable Buy/Sell tabs and shop actions, and
+scroll-owned detail rules. Exact-column core and mini-game deck panes retain their existing layout.
 Rendered inspection remains separate from these geometry assertions.
 
 `ruleset_host` checks core/Elements provider selection, host identities, optional-pack
@@ -213,7 +213,9 @@ popup shells, profile-specific save/reload/reset, actual native edited stats, va
 isolation, doubled detail text, full source-art framing and scrolling long rules.
 `iconic_elements_ui` checks zero-cost hand display, gold playability, pip images,
 staggered 8/7/8 creature rows, 9/7 permanent rows, section borders and viewport clicks on the
-END/DISCARD action alongside input/privacy/layout. The mod ENet runner includes `--case custom_cards`
+END/DISCARD action alongside input/privacy/layout. Native and causal-presentation fixtures also cover
+shield-first attack endpoints, source-square MISS/resolved-damage text, ranged Freeze/Delay returns,
+and melee HP retaliation. The mod ENet runner includes `--case custom_cards`
 for host-authored values and artwork reaching a guest. Native checks cover edited draws, clones,
 transformations, card text and rejected overrides; imported/default gameplay fixtures remain separate.
 

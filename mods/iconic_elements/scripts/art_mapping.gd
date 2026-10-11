@@ -76,6 +76,10 @@ const RESOURCE_ART_BY_CODE := {
 	# Same-name Earth upgrades need code-specific supplied illustrations.
 	1407: "ie_pulverizer.png", 3407: "ie_pulverizer_elite.png",
 	1413: "ie_basilisk_blood.png", 3413: "ie_basilisk_blood_elite.png",
+	# Supplied Life filenames preserve their source naming while exact codes bind aliases, spelling
+	# differences and the distinct upgraded Mitosis illustration to the intended Original cards.
+	1510: "ie_empathic_bonds.png", 3510: "ie_feral_bonds.png",
+	3511: "ie_epinepherine.png", 3513: "ie_mitosis_upgraded.png",
 	# Apostrophe-free asset names preserve supplied art for punctuated card names.
 	1101: "ie_maxwells_demon.png", 3101: "ie_maxwells_demon_elite.png",
 	1114: "ie_schrodingers_cat.png", 3114: "ie_schrodingers_cat_upgraded.png",

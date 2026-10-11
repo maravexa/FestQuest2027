@@ -92,7 +92,7 @@ func run() -> void:
 	check(yielded, "every visible AI move gets a distinct frame")
 	menu._close_overlay()
 	await get_tree().process_frame
-	# Changing the live preference must release a pending Slow delay immediately.
+	# Changing the live preference updates the pending delay to the Elements speed-3 cadence.
 	var accelerated := Match.new()
 	accelerated.start(catalog.cards, decks, [6, 7], 88, 0)
 	menu.match_state = accelerated
@@ -104,9 +104,8 @@ func run() -> void:
 	var waiting_revision: int = accelerated.revision
 	await get_tree().process_frame
 	check(accelerated.revision == waiting_revision, "Slow keeps the AI waiting between visible actions")
-	MiniGameSettings.set_video(&"tcg", &"animation_speed", 0)
-	for index: int in 3:
-		await get_tree().process_frame
+	MiniGameSettings.set_video(&"tcg", &"animation_speed", 2)
+	await get_tree().create_timer(0.08).timeout
 	check(accelerated.revision > waiting_revision, "speed change applies to the current pending delay")
 	menu._close_overlay()
 	await get_tree().process_frame
@@ -146,8 +145,7 @@ func run() -> void:
 	check(not pause_view.is_presenting_actions(), "opening presentation completes within its bounded fixture deadline")
 	check(paused.revision == paused_revision and menu._play_pending, "finishing presentation does not release AI while pause remains open")
 	pause_view._pause_overlay._on_resume()
-	for index: int in 3:
-		await get_tree().process_frame
+	await get_tree().create_timer(0.8).timeout
 	check(paused.revision > paused_revision, "resuming the actual pause overlay releases pending AI")
 	# Hold a presentation tail through the production remove-child/queue-free close path.
 	pause_view._timeline.effects_active = func() -> bool: return true

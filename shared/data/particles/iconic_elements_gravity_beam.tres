@@ -4,6 +4,7 @@
 script = ExtResource("1")
 preset_id = "iconic_elements_gravity_beam"
 display_name = "Iconic Elements · Gravity · Quanta Beam"
+path_bound_tracer = true
 amount = 74
 lifetime = 0.74
 explosiveness = 0.2

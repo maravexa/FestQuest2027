@@ -17,9 +17,12 @@ const FilterChips = preload("res://shared/ui/filter_chip_layout.gd")
 const HandTile = preload("res://mods/iconic_elements/scripts/hand_card.gd")
 const FieldTile = preload("res://mods/iconic_elements/scripts/card_view.gd")
 const ShopTile = preload("res://mods/iconic_elements/scripts/shop_card.gd")
+const ElementsPopup = preload("res://mods/iconic_elements/scripts/popup.gd")
 const TYPE_LABELS := ["CREATURES", "WEAPONS", "SHIELDS", "SPELLS", "PERMANENTS"]
 const TYPE_KEYS := ["creature", "weapon", "shield", "spell", "permanent"]
 const ELEMENT_FILTER_HEIGHT := 60
+const BUY_COLOR := Color("#2E8B2E")
+const SELL_COLOR := Color("#A02323")
 var catalog
 var service
 var shop_mode := false
@@ -41,6 +44,8 @@ var _buy: PanelContainer
 var _sell: PanelContainer
 var _buy_cost: Label
 var _sell_cost: Label
+var _buy_tab: Button
+var _sell_tab: Button
 var _upgrade: Button
 var _code_edit: LineEdit
 var _save: Button
@@ -54,9 +59,12 @@ var _type_buttons: Array[Button] = []
 var _element_buttons: Array[Button] = []
 var _group_button: Button
 var _upgraded_button: Button
+var _all_shop_cards_button: Button
 var _type := ""
 var _element := -1
 var _upgraded_only := false
+var _show_all_shop_cards := false
+var _shop_buy_scope := true
 var _deck_section: VBoxContainer
 var _shop_section: VBoxContainer
 var _controls: VBoxContainer
@@ -112,6 +120,9 @@ func _ready() -> void:
 	ProfileMgr.profile_switched.connect(func(_id: String, _username: String) -> void: _profile_changed())
 	ProfileMgr.profile_created.connect(func(_id: String) -> void: _profile_changed())
 	ProfileMgr.profile_deleted.connect(func() -> void: _profile_changed())
+	DevTools.button_visible_changed.connect(_on_dev_tools_changed)
+	DevTools.deck_editor_enabled_changed.connect(_on_dev_tools_changed)
+	DevTools.card_editor_enabled_changed.connect(_on_dev_tools_changed)
 	_load_working_deck(working_deck)
 	_switch_mode(shop_mode)
 	if not service.error.is_empty():
@@ -161,10 +172,15 @@ func _build_inventory() -> void:
 	_inventory_browser.card_double_clicked.connect(func(card: CardDefinition) -> void:
 		_select_card(str(card.id))
 		if shop_mode:
-			_buy_selected()
+			if _shop_buy_scope:
+				_buy_selected()
+			else:
+				_sell_requested()
 		else:
 			_add_selected())
-	_inventory_browser.grid_refreshed.connect(func(count: int) -> void: _inventory_count.text = "(%d cards)" % count)
+	_inventory_browser.grid_refreshed.connect(func(count: int) -> void:
+		var shown_count := _inventory_browser._slots.size() if shop_mode and not _shop_buy_scope else count
+		_inventory_count.text = "(%d cards)" % shown_count)
 
 func _build_filters() -> void:
 	var column := Style.column(_shell.filter_scroll, 10)
@@ -242,6 +258,17 @@ func _build_filters() -> void:
 		FilterChips.set_active(_upgraded_button, _upgraded_only)
 		_filter_cards())
 	_upgraded_button.tooltip_text = "Show only upgraded cards"
+	_all_shop_cards_button = Button.new()
+	_all_shop_cards_button.text = "ALL CARDS"
+	_all_shop_cards_button.tooltip_text = "Dev Tools: show every Original card. Cards outside normal Bazaar offers remain unavailable to buy."
+	MenuStyle.style_menu_button(_all_shop_cards_button, 12, 0, 34)
+	MenuStyle.style_dev_tool_button(_all_shop_cards_button)
+	_all_shop_cards_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_all_shop_cards_button.pressed.connect(func() -> void:
+		_show_all_shop_cards = not _show_all_shop_cards
+		FilterChips.set_active(_all_shop_cards_button, _show_all_shop_cards)
+		_filter_cards())
+	column.add_child(_all_shop_cards_button)
 
 func _build_controls() -> void:
 	_controls = Style.column(_shell.controls_host, 8)
@@ -317,6 +344,11 @@ func _build_deck_section() -> void:
 func _build_shop_section() -> void:
 	_shop_section = Style.column(_shell.detail_column, 8)
 	_shop_section.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 8)
+	_shop_section.add_child(tabs)
+	_buy_tab = _shop_scope_tab(tabs, "BUY", true)
+	_sell_tab = _shop_scope_tab(tabs, "SELL", false)
 	var preview_wrap := Control.new()
 	preview_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	preview_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -341,11 +373,12 @@ func _build_shop_section() -> void:
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 8)
 	_shop_section.add_child(buttons)
-	var buy: Array = Shell.make_shop_action("BUY", Color("#2E8B2E"), _buy_selected, CurrencyMgr.get_currency_definition(Collection.CURRENCY_ID))
+	var buy: Array = Shell.make_shop_action("BUY", BUY_COLOR, _buy_selected, CurrencyMgr.get_currency_definition(Collection.CURRENCY_ID))
 	_buy = buy[0]
 	_buy_cost = buy[1]
 	buttons.add_child(_buy)
-	var sell: Array = Shell.make_shop_action("SELL", Color("#A02323"), _sell_selected, CurrencyMgr.get_currency_definition(Collection.CURRENCY_ID))
+	var sell: Array = Shell.make_shop_action("SELL", SELL_COLOR, _sell_requested,
+		CurrencyMgr.get_currency_definition(Collection.CURRENCY_ID), _explain_sell_unavailable)
 	_sell = sell[0]
 	_sell_cost = sell[1]
 	buttons.add_child(_sell)
@@ -357,6 +390,17 @@ func _build_shop_section() -> void:
 	_shop_status = Style.label(_shop_section, "", 12, Style.MUTED)
 	_shop_status.custom_minimum_size.y = 26
 	_shop_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+func _shop_scope_tab(parent: Control, title: String, buy_scope: bool) -> Button:
+	var button := Button.new()
+	button.text = title
+	button.focus_mode = Control.FOCUS_NONE
+	var color := BUY_COLOR if buy_scope else SELL_COLOR
+	MenuStyle.style_menu_button_colored(button, color, 18, 0, 42)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.pressed.connect(_set_shop_scope.bind(buy_scope))
+	parent.add_child(button)
+	return button
 
 func set_filter(key: String, value: Variant) -> void:
 	if key == "kind": _type = str(value)
@@ -375,8 +419,11 @@ func _filter_cards() -> void:
 		# SHOP is an offer catalogue, not the complete library. Upgrade-only,
 		# generated, rare and otherwise blocked identities remain available in the
 		# collection/deck views but never appear as misleading Bazaar offers.
-		if shop_mode and not service.can_purchase(id):
-			continue
+		if shop_mode:
+			if _shop_buy_scope and not _show_all_shop_cards and not service.can_purchase(id):
+				continue
+			if not _shop_buy_scope and service.owned_count(id) == 0:
+				continue
 		if not shop_mode and service.owned_count(id) == 0:
 			continue
 		if _upgraded_only and not bool(card.get("upgraded", false)):
@@ -448,10 +495,17 @@ func _load_working_deck(deck: Dictionary) -> void:
 	_refresh_picker()
 	_refresh_deck()
 	_filter_cards()
+	var shortfall: String = service.ownership_shortfall_summary(working_deck)
+	_status.text = shortfall
 
 func _refresh_deck() -> void:
 	_identity.refresh_elements(working_deck, catalog.cards)
+	var missing_total := 0
+	for count: Variant in service.missing_cards(working_deck).values():
+		missing_total += int(count)
 	_count.text = "%d cards · 30–60 required" % working_deck.cards.size()
+	if missing_total > 0:
+		_count.text += " · %d missing" % missing_total
 	var definitions: Array = []
 	var counts: Dictionary = Collection.count_cards(working_deck.cards)
 	for id: String in counts:
@@ -474,8 +528,9 @@ func _update_actions() -> void:
 	var card: Dictionary = catalog.cards.get(id, {})
 	_upgrade.disabled = card.is_empty() or bool(card.get("upgraded", false)) or bool(card.get("token", false)) or service.owned_count(id) == 0 or not service.level_unlocked(6) or CurrencyMgr.get_currency(Collection.CURRENCY_ID) < Collection.Economy.UPGRADE_COST
 	_upgrade.tooltip_text = "Upgrade one owned copy. Saved decks replace the converted copy if needed." if service.level_unlocked(6) else "Complete all seven quests to unlock upgrades."
-	_save.disabled = not service.validate_deck(working_deck).is_empty()
-	_save.tooltip_text = service.validate_deck(working_deck)
+	var structural_error: String = service.validate_deck(working_deck, false)
+	_save.disabled = not structural_error.is_empty()
+	_save.tooltip_text = structural_error if not structural_error.is_empty() else service.ownership_shortfall_summary(working_deck)
 
 func _add_selected() -> void:
 	if selected_id.is_empty() or working_deck.cards.count(selected_id) >= service.owned_count(selected_id) or working_deck.cards.size() >= Collection.MAX_CARDS:
@@ -512,13 +567,36 @@ func _buy_selected() -> void:
 	_update_actions()
 	_inventory_browser.refresh_visibility()
 
-func _sell_selected() -> void:
-	if service.sell(selected_id) == OK:
-		_shop_status.text = "Sold %s." % catalog.cards[selected_id].name
+func _sell_requested() -> void:
+	var warning: String = service.sell_warning(selected_id)
+	if warning.is_empty():
+		_sell_selected(selected_id)
+		return
+	var card_id := selected_id
+	var popup := StyledConfirmDialog.new()
+	popup.setup("CONFIRM SALE", warning, "CONFIRM", "CANCEL")
+	add_child(popup)
+	popup.confirmed.connect(func() -> void:
+		popup.queue_free()
+		_sell_selected(card_id))
+	popup.canceled.connect(popup.queue_free)
+	popup.popup()
+
+func _sell_selected(card_id: String = selected_id) -> void:
+	if service.sell(card_id) == OK:
+		_shop_status.text = "Sold %s." % catalog.cards[card_id].name
 	else:
 		_shop_status.text = service.error
+	_refresh_picker()
 	_filter_cards()
 	_update_actions()
+
+func _explain_sell_unavailable() -> void:
+	var reason: String = service.sell_unavailable_reason(selected_id)
+	if reason.is_empty():
+		reason = "This card cannot be sold right now."
+	_shop_status.text = reason
+	ElementsPopup.information(self, "CANNOT SELL", reason)
 
 func _save_deck() -> void:
 	if service.save_deck(working_deck) == OK:
@@ -652,12 +730,11 @@ func _profile_changed() -> void:
 
 func _switch_mode(is_shop: bool) -> void:
 	shop_mode = is_shop
-	_inventory_browser.set_tile_factory(func() -> HandCard: return ShopTile.new() if shop_mode else HandTile.new())
-	_inventory_browser.set_sort("guild" if shop_mode else "name")
-	_inventory_browser.set_grouped(shop_mode)
+	if shop_mode:
+		_shop_buy_scope = true
+	_apply_shop_scope()
 	_deck_browser.set_grouped(false)
-	_group_button.visible = shop_mode
-	_upgraded_button.visible = not shop_mode
+	_sync_dev_shop_filter()
 	if shop_mode:
 		_upgraded_only = false
 	_inventory_browser.set_filter_button_active(_group_button, shop_mode)
@@ -669,11 +746,51 @@ func _switch_mode(is_shop: bool) -> void:
 	_shop_section.visible = shop_mode
 	_controls.visible = not shop_mode
 	_shell.set_controls_available(not shop_mode)
-	_inventory_title.text = "Shop — EtG" if shop_mode else "Inventory — EtG"
 	_deck_browser.set_selection_active(false)
 	_inventory_browser.set_selection_active(true)
 	_filter_cards()
 	_update_actions()
+
+func _set_shop_scope(buy_scope: bool) -> void:
+	if not shop_mode:
+		return
+	_shop_buy_scope = buy_scope
+	_upgraded_only = false
+	_show_all_shop_cards = false
+	_shop_status.text = ""
+	_apply_shop_scope()
+	_sync_dev_shop_filter()
+	_filter_cards()
+	_update_actions()
+
+func _apply_shop_scope() -> void:
+	var buying := shop_mode and _shop_buy_scope
+	_inventory_browser.set_tile_factory(func() -> HandCard: return ShopTile.new() if buying else HandTile.new())
+	_inventory_browser.set_sort("guild" if buying else "name")
+	_inventory_browser.set_grouped(buying)
+	_group_button.visible = buying
+	_upgraded_button.visible = not buying
+	_inventory_title.text = "Shop — EtG" if buying else "Inventory — EtG"
+	if _buy != null:
+		_buy.visible = buying
+		_sell.visible = shop_mode and not buying
+		_buy_tab.visible = shop_mode
+		_sell_tab.visible = shop_mode
+		MenuStyle.style_tab_state(_buy_tab, buying)
+		MenuStyle.style_tab_state(_sell_tab, shop_mode and not buying)
+
+func _on_dev_tools_changed(_enabled: bool) -> void:
+	_sync_dev_shop_filter()
+	_filter_cards()
+
+func _sync_dev_shop_filter() -> void:
+	if _all_shop_cards_button == null:
+		return
+	var enabled := DevTools.is_dev_tools_enabled()
+	_all_shop_cards_button.visible = shop_mode and _shop_buy_scope and enabled
+	if not enabled:
+		_show_all_shop_cards = false
+	FilterChips.set_active(_all_shop_cards_button, _show_all_shop_cards)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if is_instance_valid(_mod_editor) or _identity.is_tray_open() or _deck_picker.is_picker_open():
@@ -724,7 +841,7 @@ func _import_code() -> void:
 	proposed.portrait_card_id = str(parsed.cards[0]) if not parsed.cards.is_empty() else ""
 	if str(proposed.get("name", "")).strip_edges().is_empty():
 		proposed.name = "Imported Deck"
-	var reason: String = service.validate_deck(proposed)
+	var reason: String = service.validate_deck(proposed, false)
 	if not reason.is_empty():
 		_status.text = reason
 		return

@@ -32,6 +32,8 @@
 class_name VictoryScreenFrame
 extends Control
 
+const RewardNotificationMarker = preload("res://shared/ui/reward_notification_marker.gd")
+
 # ---------------------------------------------------------------------------
 # The shared visual language
 # ---------------------------------------------------------------------------
@@ -141,24 +143,6 @@ var _tab_buttons: Array[Button] = []
 var _tab_markers: Array[Control] = []
 
 
-## The gold double ring that marks a tab holding something the player has not looked at.
-##
-## DRAWN rather than set as a text glyph: the shipped typeface carries none of the ring characters,
-## and the desktop build hides that by borrowing from a system font where the browser build cannot
-## (see docs/systems/ui/text.md → the symbol-glyph fallback). Two concentric strokes read as a
-## deliberate marker at any size and cost one _draw call.
-class TabMarker extends Control:
-	const GOLD: Color = Color("#FFD24A")
-
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(14, 14)
-
-	func _draw() -> void:
-		var c: Vector2 = size * 0.5
-		var r: float = minf(size.x, size.y) * 0.5 - 1.0
-		draw_arc(c, r, 0.0, TAU, 24, GOLD, 2.0, true)
-		draw_arc(c, r * 0.48, 0.0, TAU, 16, GOLD, 2.0, true)
 var _tab_accents: Array[Color] = []
 var _active_tab: int = 0
 
@@ -379,18 +363,9 @@ func _build_tabbed_body(titles: PackedStringArray) -> void:
 		_tab_buttons.append(btn)
 		# Rides INSIDE the button, pinned to its right edge, so it tracks the tab through every
 		# resize and restyle without the strip having to lay out a second child per tab.
-		var marker: TabMarker = TabMarker.new()
-		marker.set_anchors_preset(Control.PRESET_CENTER_RIGHT, true)
-		marker.anchor_left = 1.0
-		marker.anchor_right = 1.0
-		marker.anchor_top = 0.5
-		marker.anchor_bottom = 0.5
-		marker.offset_left = -20.0
-		marker.offset_right = -6.0
-		marker.offset_top = -7.0
-		marker.offset_bottom = 7.0
+		var marker: Control = RewardNotificationMarker.attach_to(
+			btn, RewardNotificationMarker.DEFAULT_COLOR)
 		marker.visible = false
-		btn.add_child(marker)
 		_tab_markers.append(marker)
 
 	vbox.add_child(HSeparator.new())

@@ -67,7 +67,14 @@ The native builder reads `Constants.BUILD_VERSION` and compiles it into the
 Elements rules metadata. Every application version bump therefore requires
 rebuilding all three supported native libraries before recutting products that
 bundle the mod. The builder rejects a mismatched mod manifest, and the export
-plugin rejects stale native build metadata.
+plugin rejects stale native build metadata or bytes for the selected platform.
+
+Advance the shared release identity with `python3 tools/increment_build.py`. With
+no argument it increments the final numeric build component and preserves the
+suffix; pass an explicit version to select another release. The script updates
+the shared constant, mod manifest, versioned export paths, desktop platform
+versions, Android version names and monotonically increasing Android version
+codes. It does not relabel native binaries: rebuild each exported native target.
 
 The output names and paths are owned by the presets; desktop outputs use platform-specific directories because the native mod library lives beside the executable. The runtime version is `Constants.BUILD_VERSION`. Reconcile those fields when releasing. Generated build output stays outside source control and should have `.gdignore` protection against project import.
 

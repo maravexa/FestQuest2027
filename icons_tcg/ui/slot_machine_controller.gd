@@ -25,6 +25,14 @@ signal collectable_won(art_path: String)
 ## Emitted when a winning spin pays the jackpot. Carries the doubloons already credited.
 signal jackpot_won(doubloons: int)
 
+## Emitted as each reel finishes locking, after its settled face has been painted. Alternate reward
+## presenters use the second lock for pair feedback without changing the machine's reward rules.
+signal reel_settled(index: int)
+
+## Emitted whenever the available-spin count changes, including initial configuration and a
+## rejected custom attempt being restored for Retry.
+signal spins_changed(remaining: int)
+
 ## Emitted once every available spin has been played.
 signal finished()
 
@@ -198,6 +206,12 @@ var reward_card_color: Callable = Callable()
 var reel_face_provider: Callable = Callable()
 ## Optional fixed caption for hosts with a daily or single-reveal flow.
 var status_text_override := ""
+## Optional live caption. Evaluated whenever machine state is repainted so alternate reward
+## sources can show a currency balance that their atomic spin provider just changed.
+var status_text_provider: Callable = Callable()
+## Optional overlay parent for the caption. A full-screen host can float it above independently
+## centred reels instead of letting the caption participate in this VBox's layout.
+var status_overlay_host: Control = null
 var _custom_spin_failed := false
 
 ## Armed for a Tournament win: the first spin is forced to land a random Exotic Icon (the reward
@@ -264,7 +278,11 @@ func _build_ui() -> void:
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	add_child(_status_label)
+	if is_instance_valid(status_overlay_host):
+		status_overlay_host.add_child(_status_label)
+		_status_label.set_anchors_preset(Control.PRESET_CENTER)
+	else:
+		add_child(_status_label)
 
 	_machine_row = HBoxContainer.new()
 	_machine_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -450,6 +468,11 @@ func has_spins_remaining() -> bool:
 func is_spinning() -> bool:
 	return _spinning
 
+## Re-reads an alternate reward source's live caption after a presentation milestone such as a
+## reel settlement. Currency may already be durably committed while its displayed total is gated.
+func refresh_status() -> void:
+	_update_status()
+
 ## Runs every remaining spin — the public form of the internal button's handler, for a host driving
 ## the machine from its own control (see show_spin_button). `finished` fires when the last spin has
 ## resolved.
@@ -464,13 +487,20 @@ func _on_spin_all_pressed() -> void:
 	while _spins_remaining > 0:
 		if not _can_pay():
 			_spins_remaining = 0
+			_update_status()
 			break
 		_custom_spin_failed = false
-		await _do_spin()
-		if _custom_spin_failed:
-			break
+		# The caption reports spins still available, so consume this spin as soon as it starts rather
+		# than leaving the in-flight spin in the count throughout its animation.
 		_spins_remaining -= 1
 		_update_status()
+		await _do_spin()
+		if _custom_spin_failed:
+			# Alternate providers can reject a claim before producing reel faces. That attempt never
+			# became a spin, so return it to the player for the existing Retry flow.
+			_spins_remaining += 1
+			_update_status()
+			break
 	_spinning = false
 	_spin_button.text = "Retry" if _custom_spin_failed else "All Spins Used"
 	_spin_button.disabled = not _custom_spin_failed
@@ -481,6 +511,8 @@ func _on_spin_all_pressed() -> void:
 func _do_spin() -> void:
 	if custom_spin_provider.is_valid():
 		var spin: Dictionary = custom_spin_provider.call()
+		# The provider may atomically change a balance represented by the live status caption.
+		_update_status()
 		var faces: Array = spin.get("faces", [])
 		if faces.size() != 3:
 			_custom_spin_failed = true
@@ -587,6 +619,7 @@ func _finalize_reel(index: int, face: Variant, caption: bool = false) -> void:
 		_set_reel_card(index, face as CardDefinition, false, true)
 	else:
 		_set_reel_face(index, face, false, caption)
+	reel_settled.emit(index)
 
 ## Picks three faces for a spin that pays no card — a loss, a gallery unlock or a jackpot — avoiding
 ## an accidental 3-way match, which would read as a win the player did not earn.
@@ -871,11 +904,16 @@ func _fallback_color(card: CardDefinition) -> Color:
 ## calls it again the moment the label does, so a configure() that lands early is picked up rather
 ## than lost.
 ##
-## Every state prints the same short parenthesised token. The caption used to be a sentence that
+## Default states print the same short parenthesised token. The caption used to be a sentence that
 ## changed length as it changed state ("Spins remaining: 3" → "Out of spins."), which is what let it
-## resize the machine; keeping every reading to one short token means the row never has to move.
+## resize the machine; keeping standard readings short means the row never has to move. Alternate
+## providers own the stability of their live caption.
 func _update_status() -> void:
+	spins_changed.emit(_spins_remaining)
 	if _status_label == null:
+		return
+	if status_text_provider.is_valid():
+		_status_label.text = str(status_text_provider.call())
 		return
 	if not status_text_override.is_empty():
 		_status_label.text = status_text_override

@@ -122,7 +122,10 @@ func run() -> void:
 		1405: "plate_armor", 3405: "heavy_armor",
 		1406: "gnome_rider", 3406: "gnome_gemfinder",
 		1407: "pulverizer", 3407: "pulverizer_elite",
-		1411: "earthquake",
+		1408: "graboid", 3408: "elite_graboid",
+		1409: "shrieker", 3409: "elite_shrieker",
+		1410: "enchant_artifact", 3410: "protect_artifact",
+		1411: "earthquake", 3411: "quicksand",
 		1412: "stone_skin", 3412: "granite_skin",
 		1413: "basilisk_blood", 3413: "basilisk_blood_elite",
 		1414: "iridium_warden", 3414: "vanadium_warden",
@@ -131,6 +134,24 @@ func run() -> void:
 		return str(catalog.cards["etg_v_%d" % code].bundled_art_path).ends_with(
 			"ie_%s.png" % earth_art[code])),
 		"all supplied Earth illustrations attach to their exact Original cards")
+	var life_art: Dictionary = {
+		1502: "horned_frog", 3502: "giant_frog",
+		1503: "rustler",
+		1504: "cockatrice", 3504: "elite_cockatrice",
+		1505: "forest_spirit", 3505: "forest_spectre",
+		1506: "heal", 3506: "improved_heal",
+		1507: "thorn_carapace", 3507: "spine_carapace",
+		1508: "emerald_shield", 3508: "jade_shield",
+		1509: "druidic_staff", 3509: "jade_staff",
+		1510: "empathic_bonds", 3510: "feral_bonds",
+		1511: "adrenaline", 3511: "epinepherine",
+		1512: "forest_scorpion", 3512: "scorpion",
+		1513: "mitosis", 3513: "mitosis_upgraded",
+	}
+	check(life_art.keys().all(func(code: int) -> bool:
+		return str(catalog.cards["etg_v_%d" % code].bundled_art_path).ends_with(
+			"ie_%s.png" % life_art[code])),
+		"all supplied Life illustrations attach to their exact Original cards")
 	check(catalog.cards.etg_v_3205.bundled_art_path.ends_with("ie_skull_buckler.png")
 		and catalog.cards.etg_v_3211.bundled_art_path.ends_with("ie_bone_wall_elite.png")
 		and catalog.cards.etg_v_3212.bundled_art_path.ends_with("ie_aflatoxin_elite.png")
@@ -201,6 +222,10 @@ func run() -> void:
 	check(random_foe == catalog.opponent_definition(0, 1, 125) and random_foe.cards.size() == 40 and random_foe.cards.count("etg_v_1002") == 16, "seeded random training ignores player mark and retains playable resources")
 	check(random_foe.cards != catalog.opponent_definition(0, 6, 126).cards, "early opponents are generated rather than fixed starter decks")
 	var levels: Array[Dictionary] = catalog.level_definitions()
+	check(levels[0].rarity == "Trainer" and levels[1].rarity == "Random"
+		and levels[2].rarity == "Normal" and levels[3].rarity == "Elder"
+		and levels[4].rarity == "Half-Blood" and levels[6].rarity == "False God",
+		"campaign tier taglines use the requested progression names")
 	var level_foe: Dictionary = catalog.opponent_definition(2, 6, 125)
 	var false_god: Dictionary = catalog.opponent_definition(6, 6, 125)
 	check(level_foe.level.opponent_name == "Level 2" and level_foe.level.deck_name == level_foe.name

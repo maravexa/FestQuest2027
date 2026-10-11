@@ -104,6 +104,32 @@ func _ready() -> void:
 		overlay.queue_free()
 		MiniGameSettings.set_video(&"tcg", &"particle_quality", original)
 
+	var beam: Resource = Library.load_by_id("iconic_elements_flame_beam", &"iconic_elements")
+	if beam != null:
+		MiniGameSettings.set_video(&"tcg", &"particle_quality", Quality.Tier.HIGH)
+		var beam_overlay := Overlay.new()
+		beam_overlay.size = Vector2(500, 300)
+		add_child(beam_overlay)
+		beam_overlay.add_flash_arrow(Vector2(20, 80), Vector2(320, 80), 5,
+			Constants.ElementType.FIRE, Vector2.ZERO, 1.0, 0, 1.0,
+			Constants.AttackType.MELEE, Color.TRANSPARENT,
+			&"iconic_elements_flame_beam", &"", &"iconic_elements")
+		var beam_arrow: Dictionary = beam_overlay._arrows[0]
+		var beam_effect: Node2D = beam_overlay._particle_effects[0]
+		var beam_particles: CPUParticles2D = beam_effect._particles
+		_check(bool(beam_arrow.path_bound_tracer) and bool(beam_arrow.custom_tracer),
+			"beam particles decorate the readable tracer core")
+		_check(beam_particles.emission_shape == CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+			and is_equal_approx(beam_particles.emission_rect_extents.x, 150.0)
+			and beam_particles.emission_rect_extents.y <= 5.0,
+			"beam particles occupy a narrow full-length band")
+		_check(beam_particles.initial_velocity_max <= 28.0,
+			"beam accent motion cannot widen into a source fan")
+		_check(beam_particles.scale_amount_max <= 0.55,
+			"beam accent textures keep only a small overflow")
+		beam_overlay.queue_free()
+		MiniGameSettings.set_video(&"tcg", &"particle_quality", original)
+
 	var picker := Picker.new()
 	picker.configure(&"iconic_elements", &"", &"iconic_elements_quanta_generation", "Automatic")
 	add_child(picker)

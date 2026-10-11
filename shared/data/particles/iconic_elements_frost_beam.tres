@@ -6,6 +6,7 @@
 script = ExtResource("1")
 preset_id = "iconic_elements_frost_beam"
 display_name = "Iconic Elements · Frost · Beam"
+path_bound_tracer = true
 amount = 122
 lifetime = 0.9
 explosiveness = 0.18

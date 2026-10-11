@@ -316,22 +316,30 @@ func _exercise_events() -> void:
 	var match_id: String = bridge.engine.match_id
 	bridge.submit_action({"type": "play", "index": 0})
 	await wait_for(func() -> bool: return bridge.engine.revision == 2)
-	check(bridge.engine.events.size() == 1 and bridge.engine.events[0].type == "play", "accepted card play broadcasts public preview event")
-	check(bridge.engine.events[0].card_id == "etg_v_1600" and bridge.engine.events[0].side == 1, "public play event identifies only played card and side")
+	var play_events: Array = bridge.engine.events.filter(func(event: Dictionary) -> bool: return event.type == "play")
+	check(play_events.size() == 1, "accepted card play broadcasts public preview event")
 	var pillar_uid: int = bridge.engine.players[1].pillars[0].uid
-	await get_tree().create_timer(0.06).timeout
+	check(not play_events.is_empty() and play_events[0].card_id == "etg_v_1600"
+		and play_events[0].side == 1 and play_events[0].source_uid == pillar_uid,
+		"public play event identifies the played card, side and runtime source")
+	bridge.presentation_finished(bridge.engine.revision)
+	await wait_for(func() -> bool: return not bridge.presentation_pending())
 	bridge.submit_action({"type": "end_turn"})
 	await wait_for(func() -> bool: return bridge.engine.revision == 3)
-	check(bridge.engine.events.size() == 2 and bridge.engine.events[1].type == "quanta", "pillar income broadcasts quanta event")
-	check(bridge.engine.events[1].uid == pillar_uid and bridge.engine.events[1].amount == 1, "quanta event targets the exact generating pillar")
-	check(bridge.engine.events[1].id > bridge.engine.events[0].id and bridge.engine.event_sequence == bridge.engine.events[1].id, "event IDs increase and match public watermark")
+	var quanta_events: Array = bridge.engine.events.filter(func(event: Dictionary) -> bool:
+		return event.type == "quanta" and int(event.amount) > 0 and event.id > play_events[0].id)
+	var pillar_events: Array = quanta_events.filter(func(event: Dictionary) -> bool: return event.uid == pillar_uid)
+	check(quanta_events.size() == 2, "Mark and pillar income broadcast quanta events")
+	check(pillar_events.size() == 1 and pillar_events[0].amount == 1, "quanta event targets the exact generating pillar")
+	check(not play_events.is_empty() and not quanta_events.is_empty() and quanta_events[0].id > play_events[0].id
+		and bridge.engine.event_sequence == bridge.engine.events.back().id, "event IDs increase and match public watermark")
 	var received: Array = bridge.engine.events.duplicate(true)
 	var before: int = view_count
 	bridge._rpc_request_view.rpc_id(1)
 	await wait_for(func() -> bool: return view_count > before)
-	check(bridge.engine.events == received and bridge.engine.event_sequence == 2, "repeated snapshot retains IDs without creating replay events")
+	check(bridge.engine.events == received and bridge.engine.event_sequence == received.back().id, "repeated snapshot retains IDs without creating replay events")
 	check(bridge.engine.match_id == match_id, "same match keeps identity across events and repeat snapshots")
-	await get_tree().create_timer(0.06).timeout
+	await wait_for(func() -> bool: return not bridge.presentation_pending())
 	bridge.submit_action({"type": "concede"})
 	await wait_for(func() -> bool: return bridge.engine.winner == 0)
 
@@ -351,7 +359,7 @@ func _exercise_ability_events() -> void:
 	await wait_for(func() -> bool: return bridge.engine.revision == 6)
 	var events: Array = bridge.engine.events.filter(func(event: Dictionary) -> bool: return event.type == "ability_target")
 	check(events.size() == 1 and events[0].source_uid == source and events[0].target_uid == target and events[0].element == 3, "native ability target and free-cost element survive actual ENet")
-	check(bridge.engine.log.has("Fire Spirit dies from Otyugh's ability."), "authoritative creature death cause reaches guest log")
+	check(bridge.engine.log.has("Fire Spirit dies from Otyugh's Devour."), "authoritative named creature death cause reaches guest log")
 	check(bridge.engine.players[0].creatures.is_empty(), "guest sees exact native death result")
 	var before: int = view_count
 	bridge._rpc_request_view.rpc_id(1)

@@ -175,23 +175,65 @@ func run() -> void:
 	champion.winner = 0
 	var prize_flow = flow(champion, 6)
 	prize_flow.opponent_ids = ["etg_v_3620"]
+	var base_match_reward := int(prize_flow.settle().doubloons)
 	var result: PostGameController = prize_flow.present(self)
+	for _frame: int in 3:
+		await get_tree().process_frame
 	check(result != null and result.visible and result._slot_machine._spins_remaining == 3, "shared PostGameController opens actual FalseGod spoils")
+	check(not result.note_label.visible, "Elements results omit the extra title-band note")
+	check(result._spin_counter.visible and result._spin_counter_label.text == "SPINS\n3",
+		"Elements spins appear in the left Spoils square")
+	check(absf(result._spin_counter.get_global_rect().position.x
+		- result._spoils_stage.get_global_rect().position.x) <= 2.0
+		and absf(result._reward_flash.get_global_rect().end.x
+		- result._spoils_stage.get_global_rect().end.x) <= 2.0,
+		"spin count and latest prize occupy opposite Spoils edges")
+	var reel_rect: Rect2 = (result._slot_machine._reels[0]["panel"] as Control).get_global_rect().merge(
+		(result._slot_machine._reels[2]["panel"] as Control).get_global_rect())
+	check(absf(result._spin_counter.get_global_rect().get_center().y - reel_rect.get_center().y) <= 2.0
+		and absf(result._reward_flash.get_global_rect().get_center().y - reel_rect.get_center().y) <= 2.0
+		and absf(reel_rect.get_center().y - result._spoils_stage.get_global_rect().get_center().y) <= 2.0,
+		"spin count, centred reels and latest prize share one horizontal axis")
+	check(result._slot_machine._status_label.get_global_rect().end.y < reel_rect.position.y,
+		"the Electrum total floats above without shifting the reels")
 	check(result._rewards_note_label.visible and result._rewards_note_label.text.contains("Electrum reward doubled"),
 		"Rewards tab explicitly reports the full-health Electrum multiplier")
 	var spin_balance := CurrencyMgr.get_currency(Collection.CURRENCY_ID)
+	check(result._slot_machine._status_label.text == "ELECTRUM: %d" % base_match_reward,
+		"the gold reel caption starts with this match's Electrum reward rather than the profile balance")
+	check(result._slot_machine._status_label.get_theme_color("font_color").is_equal_approx(Color("#FFD24A")),
+		"the Electrum caption retains the former Spins text color")
 	var copies := original_owned()
 	var icons_copies := total_owned()
 	var s27_copies := total_owned(Constants.Season.S27)
 	result._on_action_pressed()
 	check(result._slot_machine.is_spinning(), "SPIN ALL starts real reward machine")
 	var flashed_cards: Array[String] = []
+	var pair_pre_balances: Array[String] = []
+	var pair_balances: Array[String] = []
+	var pair_sound_times: Array[int] = []
+	result._slot_machine.reel_settled.connect(func(index: int) -> void:
+		if index == 0:
+			pair_pre_balances.append(result._slot_machine._status_label.text)
+		if index == 1:
+			pair_balances.append(result._slot_machine._status_label.text)
+			pair_sound_times.append(int(AudioMgr._last_played_ms.get(&"attack_magic", -1))))
 	result._slot_machine.card_won.connect(func(card: CardDefinition) -> void:
 		if result._reward_flash_texture.texture != null and result._reward_flash_name.text == card.card_name:
 			flashed_cards.append(card.card_name))
 	await result._slot_machine.finished
 	check(not result._slot_machine.has_spins_remaining() and result._slot_machine._spins_remaining == 0, "all three Original FalseGod spins consumed")
 	check(CurrencyMgr.get_currency(Collection.CURRENCY_ID) == spin_balance + 15, "three triples also receive their first-two matching5 Electrum each")
+	check(pair_pre_balances == ["ELECTRUM: %d" % base_match_reward,
+		"ELECTRUM: %d" % (base_match_reward + 5), "ELECTRUM: %d" % (base_match_reward + 10)],
+		"matching Electrum remains presentation-latched while the second reel is still spinning")
+	check(pair_balances == ["ELECTRUM: %d" % (base_match_reward + 5),
+		"ELECTRUM: %d" % (base_match_reward + 10), "ELECTRUM: %d" % (base_match_reward + 15)],
+		"every matching pair refreshes the Electrum caption exactly when its second reel locks")
+	check(pair_sound_times.size() == 3 and pair_sound_times[0] >= 0
+		and pair_sound_times[0] < pair_sound_times[1] and pair_sound_times[1] < pair_sound_times[2],
+		"every matching pair plays the spell sound on its second reel")
+	check(result._spin_counter_label.text == "SPINS\n0", "the left square tracks spins remaining through the sequence")
 	check(original_owned() == copies + 3, "three matching Relic outcomes persist in EtG collection")
 	check(total_owned() == icons_copies, "EtG rewards never write donor cards into core Icons collection")
 	check(result._won_cards.size() == 3 and result._won_cards[0].id == StringName(Loot.RELIC_ID), "shared result tiles name actual Original prize")

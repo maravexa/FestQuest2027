@@ -93,7 +93,14 @@ func run() -> void:
 	var hidden_view: Dictionary = engine.view_for_side(1)
 	check(concealed_hand(hidden_view.players[0]), "Cloak conceals identity even from a player with Precognition")
 	check(hidden_view.players[0].pillars.size() == 1 and "cloak" in hidden_view.players[0].pillars[0].flags, "Cloak itself is visible while resource permanents are concealed")
-	check(engine.view_for_side(0).players[0].pillars.size() == 2, "owner keeps the actual hidden field")
+	check(not hidden_view.get("damage_forecasts", {}).has("0"), "Cloak does not leak hidden attack totals through the LAN forecast")
+	var owner_view: Dictionary = engine.view_for_side(0)
+	check(owner_view.players[0].pillars.size() == 2, "owner keeps the actual hidden field")
+	var remote_copy := Match.new()
+	remote_copy.receive_view(owner_view)
+	check(remote_copy.damage_forecast(0) == owner_view.damage_forecasts["0"]
+		and remote_copy.damage_forecast(1) == owner_view.damage_forecasts["1"],
+		"a LAN receiver retains both host-resolved damage forecasts without a local native engine")
 	var cloak_uid: int = hidden_view.players[0].pillars[0].uid
 	var before_resources: int = engine.event_sequence
 	if not pass_turn(engine):
@@ -112,12 +119,19 @@ func run() -> void:
 		finish()
 		return
 	check(not engine.players[0].cloaked, "native Cloak is actually removed")
+	var owner_removals := newer(engine.visible_events(0), before_removal, "remove")
+	check(owner_removals.size() == 1 and int(owner_removals[0].target_uid) == cloak_uid,
+		"native destruction reports the exact removed permanent UID")
 	for viewer in [1, -1]:
 		var view: Dictionary = engine.view_for_side(viewer)
 		check(not str(view.log.back()).contains("Deflagration"), "cloak removal action log uses pre-action secrecy for viewer %d" % viewer)
 		check(not view.get("log_refs", {}).has(engine.log_offset + engine.log.size() - 1), "cloak removal log includes no hidden card-art reference for viewer %d" % viewer)
 		var plays := newer(view.events, before_removal, "play")
 		check(plays.is_empty() or plays.all(func(event: Dictionary) -> bool: return bool(event.get("hidden", false)) and not event.has("card_id")), "cloak removal play identity stays private for viewer %d" % viewer)
+		var removals := newer(view.events, before_removal, "remove")
+		check(removals.size() == 1 and bool(removals[0].get("hidden", false))
+			and not removals[0].has("target_uid"),
+			"hidden permanent removal reveals neither identity nor UID to viewer %d" % viewer)
 		var resources := newer(view.events, before_resources, "quanta").filter(
 			func(event: Dictionary) -> bool: return int(event.get("side", -1)) == 0)
 		check(resources.all(func(event: Dictionary) -> bool: return bool(event.get("hidden", false)) and not event.has("uid") and not event.has("element") and not event.has("amount")), "historical hidden resource effects remain private after Cloak ends for viewer %d" % viewer)
@@ -166,7 +180,7 @@ func verify_native_observations() -> void:
 		check(engine.players[1].creatures.is_empty(), "Devour caused an actual native death")
 		var traces := newer(engine.visible_events(-1), before, "ability_target")
 		check(traces.size() == 1 and traces[0].source_uid == source and traces[0].target_uid == target and traces[0].element == (6 if paid else 3), "creature ability event carries native UIDs and paid/free element selection")
-		check(engine.log.any(func(line: String) -> bool: return line == "Fire Spirit dies from Otyugh's ability."), "real creature death log attributes the native ability source")
+		check(engine.log.any(func(line: String) -> bool: return line == "Fire Spirit dies from Otyugh's Devour."), "real creature death log attributes the exact native ability source")
 		var bridge := Bridge.new()
 		bridge.catalog = catalog
 		bridge._build_allowed_ids()

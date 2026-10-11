@@ -8,6 +8,19 @@ Player Profile → Settings → About.
 
 ## Unreleased
 
+## 0.6.12-Alpha — card text and build provenance
+
+- Use compact colored `+ATK|+HP` buffs and percentage chance notation in Iconic Elements card rules.
+- Automate shared release-version updates and bind each packaged native Elements engine to its own
+  revision and checksum so a rebuild for one platform cannot validate a stale library for another.
+- Keep Iconic Elements draws and ability affordances on the presented turn until automatic combat
+  finishes, and remove directly destroyed creatures, equipment and permanents at causal impact.
+- Swap Phoenix into Ash at its death impact and apply shield-triggered Freeze and Delay overlays
+  to the attacker as soon as the hit lands.
+- Keep raw and post-mitigation attack forecasts visible through Elements combat, include weapons,
+  and reveal matching-pair Electrum with its spell sound only when reel two locks.
+- Decrement Bone Wall and other charge-shield counters at each presented attack impact.
+
 ## 0.6.11-Alpha — mini-game refactor and LAN safeguards
 
 - Consolidate shared mini-game UI, responsive catalogues, card presentation, and particle quality controls.

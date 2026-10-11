@@ -215,13 +215,14 @@ static func state_color(state: String) -> Color:
 	return {
 		"burrowed": Color("8b5a2b"), "frozen": Color("2589d8"),
 		"delayed": Color("dc8c2d"), "immaterial": Color("bd7cff"),
-		"lives": Color("f4d35e"), "adrenaline": Color("ef476f"),
+		"lives": Color("f4d35e"), "adrenaline": Color("62d26f"),
 		"dive": Color("38bdf8"), "poison": Color("8e44ad"),
 		"momentum": Color("ff7b00"), "airborne": Color("8bd3dd"),
 		"aquatic": Color("2878c8"), "nocturnal": Color("5b4b8a"),
 		"reflective": Color("d8e2ff"), "cloak": Color("555b6e"),
 		"psionic": Color("e056fd"), "patience": Color("70a37f"),
 		"ready": Color("62d26f"), "sosa": Color("ff5d8f"),
+		"neuro": Color("f2cc4d"),
 	}.get(state, Color("8fa3b8"))
 
 static func state_overlay_shape(state: String) -> String:
@@ -242,6 +243,8 @@ static func state_label(state: String, amount: int = 1) -> String:
 		return "Healing +%d per turn" % -amount if amount < 0 else "Poison %d" % amount
 	if state == "lives":
 		return "Immortal · %d extra life%s" % [amount, "" if amount == 1 else "s"]
+	if state == "neuro":
+		return "Neurotoxin %d" % amount
 	var label := state.replace("_", " ").capitalize()
 	return "%s %d" % [label, amount] if absi(amount) > 1 or state in ["frozen", "delayed", "adrenaline", "dive"] else label
 
@@ -289,6 +292,48 @@ static func formatted_rules(card: Dictionary) -> String:
 		if not traits_only:
 			kept_lines.append(line)
 	text = "\n".join(kept_lines)
+	var named_headings: Array[String] = []
+	if str(card.get("kind", "")) == "spell":
+		named_headings.append("[b]%s[/b]" % escaped(str(card.get("name", "Spell"))))
+	else:
+		for ability: Dictionary in card.get("abilities", []):
+			var names: Array[String] = []
+			for name: Variant in ability.get("names", []):
+				if not str(name).is_empty() and str(name) not in names:
+					names.append(str(name))
+			if names.is_empty():
+				continue
+			var raw_event := str(ability.get("event", "Ability"))
+			var event_name := str({"OwnAttack": "Own Attack", "OwnDeath": "Own Death",
+				"Turnstart": "Turn Start", "Cardplay": "Card Play", "Prespell": "Before Spell",
+				"Spelldmg": "Spell Damage"}.get(raw_event, raw_event.replace("_", " ").capitalize()))
+			named_headings.append("[b]%s · %s[/b]" % [escaped(event_name), escaped(" / ".join(names))])
+	if not named_headings.is_empty():
+		text = "\n".join(named_headings) if text.is_empty() else "%s\n%s" % ["\n".join(named_headings), text]
+	# Express buffs with the same compact, color-coded ATK|HP notation used by cards.
+	var gain_stats := RegEx.new()
+	gain_stats.compile("(?i)\\bgain ([0-9]+)\\|([0-9]+)")
+	var gain_matches := gain_stats.search_all(text)
+	gain_matches.reverse()
+	for item: RegExMatch in gain_matches:
+		var replacement := "[color=#ff7777]+%s[/color][color=white]|[/color][color=#77dd83]+%s[/color]" % [item.get_string(1), item.get_string(2)]
+		text = text.substr(0, item.get_start()) + replacement + text.substr(item.get_end())
+	# Probability prose uses percentages instead of mixed ASCII or Unicode fractions.
+	var vulgar_fractions := {"⅛": "12.5%", "¼": "25%", "⅓": "33%", "⅜": "37.5%", "½": "50%", "⅝": "62.5%", "⅔": "67%", "¾": "75%", "⅞": "87.5%"}
+	for fraction: String in vulgar_fractions:
+		text = text.replace(fraction + " chance", str(vulgar_fractions[fraction]) + " chance")
+	var ascii_fraction := RegEx.new()
+	ascii_fraction.compile("(?<![0-9])([0-9]+)/([0-9]+) chance")
+	var fraction_matches := ascii_fraction.search_all(text)
+	fraction_matches.reverse()
+	for item: RegExMatch in fraction_matches:
+		var denominator := int(item.get_string(2))
+		if denominator == 0:
+			continue
+		var percent := snappedf(100.0 * int(item.get_string(1)) / denominator, 0.01)
+		var percent_text := str(int(percent)) if is_equal_approx(percent, roundf(percent)) else str(percent).trim_suffix("0")
+		var replacement := percent_text + "% chance"
+		text = text.substr(0, item.get_start()) + replacement + text.substr(item.get_end())
 	var token := RegEx.new()
 	token.compile("(?<![0-9])([0-9]+):([0-9]{1,2})(?![0-9])")
 	var matches := token.search_all(text)
@@ -382,6 +427,22 @@ static func status_lines_bbcode(card: Dictionary, edge: int = 14) -> Array[Strin
 static func ability_caption(card: Dictionary) -> String:
 	if bool(card.get("hidden", false)):
 		return ""
+	var abilities: Variant = card.get("abilities", [])
+	if abilities is Array:
+		var preferred: Array[Dictionary] = []
+		for ability: Dictionary in abilities:
+			if str(ability.get("event", "")).to_lower() in ["cast", "active"]:
+				preferred.append(ability)
+		if preferred.is_empty() and not abilities.is_empty():
+			preferred.append(abilities[0])
+		if not preferred.is_empty():
+			var labels: Array[String] = []
+			for name: Variant in preferred[0].get("names", []):
+				if not str(name).is_empty() and str(name) not in labels:
+					labels.append(str(name))
+			if not labels.is_empty():
+				var show_named_cost := has_cast(card) and int(card.get("cast_cost", 0)) > 0
+				return (cost_bbcode(card, true) + " " if show_named_cost else "") + escaped(" / ".join(labels))
 	var skills: Variant = card.get("skills", [])
 	var names: Array[String] = []
 	if skills is Dictionary:
@@ -446,7 +507,7 @@ static func status_entries(card: Dictionary) -> Array[Dictionary]:
 	if bool(card.get("flooded", false)):
 		entries.append({"key": "aquatic", "label": "Flood danger: this creature will drown after attacking unless protected" if bool(card.get("flooding_danger", false)) else "Flooded position: this creature is protected from drowning"})
 	var status: Dictionary = card.get("status", {}) if card.get("status", {}) is Dictionary else {}
-	for key: String in ["charges", "poison", "frozen", "delayed", "adrenaline", "dive", "lives",
+	for key: String in ["charges", "poison", "frozen", "delayed", "adrenaline", "dive", "lives", "neuro",
 		"sosa", "steam", "storedpower", "swarmhp", "nova", "nova2", "gpull", "mode", "shardgolem"]:
 		var value := int(card.get(key, status.get(key, 0)))
 		if value != 0:
@@ -457,6 +518,8 @@ static func status_entries(card: Dictionary) -> Array[Dictionary]:
 		"patience", "appeased", "drawlock", "golem", "mutant", "pendstate", "precognition",
 		"protectdeck", "ready", "sabbath", "sanctuary", "tunnel", "vindicated", "bug"]:
 		if bool(card.get(flag, status.get(flag, false))) or flags is Array and flag in flags:
+			if flag == "neuro" and int(card.get("neuro", status.get("neuro", 0))) != 0:
+				continue
 			entries.append({"key": flag, "label": flag.capitalize()})
 	return entries
 
