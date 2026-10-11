@@ -59,10 +59,19 @@ func run() -> void:
 	view.configure(catalog)
 	add_child(view)
 	await get_tree().process_frame
-	check(view.machine is SlotMachineController and view.machine._reels.size() == 3, "Oracle reuses shared machine")
-	check(view.machine._reels[0].name.text == Catalog.ELEMENTS[int(fortune.element)] and view.machine._reels[1].name.text == Oracle.ZODIAC[int(fortune.element)] and view.machine._reels[2].name.text == catalog.cards[fortune.card_id].name, "three reels reveal element zodiac card")
-	for index in 3:
-		check(view.machine._reels[index].tex.texture != null, "reel image exists %d" % index)
+	check(view.wheel is IconicElementsOracleWheel and view.wheel.ELEMENT_ORDER.size() == 12,
+		"Oracle uses a twelve-sector quanta and zodiac wheel")
+	check(view.wheel.selected_element == int(fortune.element)
+		and view._element_label.text == Catalog.ELEMENTS[int(fortune.element)]
+		and view._zodiac_label.text == Oracle.ZODIAC[int(fortune.element)]
+		and view.reward_card.face_up
+		and str(view.reward_card.card.get("id", "")) == str(fortune.card_id),
+		"saved fortune aligns the wheel, zodiac and awarded card")
+	check(view._element_icon.texture != null and view._zodiac_icon.texture != null,
+		"fortune panel shows matching quanta and zodiac images")
+	for element in range(1, 13):
+		check(view.wheel._quanta_textures.get(element) != null and view.wheel._zodiac_textures.get(element) != null,
+			"wheel sector has paired images %d" % element)
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--capture-oracle=") and DisplayServer.get_name() != "headless":
 			await get_tree().process_frame
@@ -95,12 +104,13 @@ func run() -> void:
 	var tomorrow_view := OracleView.new()
 	tomorrow_view.configure(catalog)
 	add_child(tomorrow_view)
-	tomorrow_view.machine._spins_remaining = 0
 	tomorrow_view._reveal()
-	await tomorrow_view.machine.finished
-	check(not tomorrow_view._action.disabled and tomorrow_view._action.text == "VIEW CARD", "new UTC day rearms exhausted reels")
+	await tomorrow_view.reveal_finished
+	check(not tomorrow_view._action.disabled and tomorrow_view._action.text == "VIEW CARD", "new UTC day completes the wheel reveal")
 	check(other_oracle.current_fortune().last_day == today, "animated reveal saves today before showing reward")
-	check(tomorrow_view.machine._reels[1].name.text == Oracle.ZODIAC[int(tomorrow_view._fortune.element)], "animated zodiac matches awarded element")
+	check(tomorrow_view.wheel.selected_element == int(tomorrow_view._fortune.element)
+		and tomorrow_view._zodiac_label.text == Oracle.ZODIAC[int(tomorrow_view._fortune.element)],
+		"animated wheel and zodiac match awarded element")
 	var balance_before_failure := CurrencyMgr.get_currency(Oracle.CURRENCY_ID)
 	var blocker := ProfileMgr.get_profile_path(Oracle.FILE_NAME) + ".tmp"
 	check(DirAccess.make_dir_recursive_absolute(blocker) == OK, "inject Oracle participant interruption")

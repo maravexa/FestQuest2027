@@ -12,6 +12,9 @@ Supersede ADR 0041's fixed challenge economy and ADR 0032's shared-currency/shop
 
 Add a daily offline Oracle using the shared Spoils of War slot-machine presentation: first reel element symbol, second corresponding zodiac symbol, third card reward. Oracle claims are bound to the active profile and persisted atomically before revealing rewards, so closing/restarting cannot reroll or duplicate a claim. Its offline reset and award policy must be documented and tested. Oracle does not introduce account services or Arena.
 
+ADR 0095 supersedes the shared-reel presentation with a dedicated Original-inspired wheel. The
+atomic daily claim, profile binding and offline scope decided here remain unchanged.
+
 ## Related
 
 - [Fidelity sources and remaining uncertainties](../../../mods/iconic_elements/RESEARCH.md)
@@ -19,3 +22,4 @@ Add a daily offline Oracle using the shared Spoils of War slot-machine presentat
 - [Fixed challenge economy, superseded](0041-iconic-elements-fixed-challenge-economy.md)
 - [Recoverable transactions](0042-profile-economy-transactions.md)
 - [Shared presentation APIs](0045-shared-mod-presentation-apis.md)
+- [Oracle wheel presentation](0095-iconic-elements-oracle-wheel.md)

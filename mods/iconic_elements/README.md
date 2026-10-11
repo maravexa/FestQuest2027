@@ -258,7 +258,7 @@ Match receipts, score/quest events, achievements and Electrum commit together. E
 
 ## Daily Oracle
 
-Oracle reuses the Spoils of War reels: **element symbol → matching zodiac symbol → awarded card**. Each profile can claim once per UTC day, using the device clock; backward dates cannot reclaim an earlier fortune. Reopening shows the saved result. The element is uniform across the twelve elements, then a 3% nymph roll selects from that element's nymphs or its other eligible base cards. Every fortune guarantees one card plus Electrum equal to its base sale value. Chroma, tokens, upgrades, Marks and free resources are excluded. The approved zodiac mapping uses Capricorn for Entropy and Gemini for Aether; other element signs follow the wiki.
+Oracle uses an Original-inspired roulette dial with all twelve quanta orbs paired to their matching zodiac signs. A fresh claim turns the ring beneath its fixed pointer, then reveals the awarded card in the adjacent fortune panel; reopening aligns the wheel to the saved result. Each profile can claim once per UTC day, using the device clock; backward dates cannot reclaim an earlier fortune. The element is uniform across the twelve elements, then a 3% nymph roll selects from that element's nymphs or its other eligible base cards. Every fortune guarantees one card plus Electrum equal to its base sale value. Chroma, tokens, upgrades, Marks and free resources are excluded. The approved zodiac mapping uses Capricorn for Entropy and Gemini for Aether; other element signs follow the wiki. [ADR 0095](../../docs/architecture/decisions/0095-iconic-elements-oracle-wheel.md) records the presentation evidence and asset boundary.
 
 Card, Electrum and daily receipt persist atomically before reveal, preventing closing/restarting from rerolling the claim. This is an offline daily reward with the requested simplified presentation; it does not implement pets, False God prediction, Arena or account services.
 
@@ -322,5 +322,5 @@ Future conversion should use the original 0–15 cost distribution and comparabl
 | `scripts/battle_view.gd`, `vertical_hand.gd`, card/detail adapters | Shared presentation and native target input |
 | `scripts/network_bridge.gd`, `scripts/multiplayer_controller.gd` | Host authority, private views and shared LAN flow |
 | `scripts/reward_flow.gd`, `scripts/loot_policy.gd`, `scripts/progression_policy.gd`, `scripts/economy_policy.gd` | Atomic rewards, quests, Electrum and acquisition rules |
-| `scripts/oracle_service.gd`, `scripts/oracle_view.gd` | Daily persisted fortune and shared reel presentation |
+| `scripts/oracle_service.gd`, `scripts/oracle_view.gd`, `scripts/oracle_wheel.gd` | Daily persisted fortune and dedicated zodiac/quanta wheel presentation |
 | `scripts/deck_rules.gd`, `scripts/deck_code.gd` | Player legality and wiki/Original deck codes |
