@@ -5,6 +5,25 @@ const Collection = preload("res://mods/iconic_elements/scripts/collection_servic
 const FILE_NAME := "iconic_elements_oracle.json"
 const CURRENCY_ID := "iconic_elements:electrum"
 const ZODIAC := ["", "Capricorn", "Scorpio", "Libra", "Taurus", "Aries", "Leo", "Pisces", "Virgo", "Aquarius", "Sagittarius", "Cancer", "Gemini"]
+const PET_BATTLES := 3
+const FORTUNE_OPENINGS := [
+	"The sign of %s turns toward %s.",
+	"Under %s, the Oracle draws %s from the dark.",
+	"%s crosses the path of %s today.",
+	"The wheel rests on %s and names %s.",
+	"A %s current gathers around %s.",
+	"The house of %s opens before %s.",
+]
+const FORTUNE_COUNSEL := [
+	"Commit to the first clear choice, but leave room for one surprise.",
+	"What looks delayed is gathering strength beyond your sight.",
+	"Protect the resource you would usually spend first.",
+	"A quiet ally will matter more than the loudest threat.",
+	"Change your rhythm once and an old obstacle will lose its hold.",
+	"Fortune favors patience until the field reveals its weakest edge.",
+	"The smallest opening is enough if you act without hesitation.",
+	"Keep one answer in reserve; the obvious path is not the only one.",
+]
 
 var catalog: RefCounted
 var collection = Collection.new()
@@ -36,24 +55,41 @@ func load_record() -> bool:
 	if ProfileJSON.recover(_scope) != OK:
 		error = "Oracle could not recover a pending reward. Saved files were preserved."
 		return false
-	var loaded := ProfileJSON.read(_scope.path_join(FILE_NAME), {"version": 1, "last_day": -1, "card_id": "", "element": 0, "electrum": 0})
+	var loaded := ProfileJSON.read(_scope.path_join(FILE_NAME), {"version": 1, "last_day": -1,
+		"card_id": "", "element": 0, "electrum": 0, "fortune_text": "", "pet_id": "", "pet_battles": 0})
 	if loaded.error != OK or not _valid(loaded.data):
 		error = "Oracle's saved fortune could not be read. Saved files were preserved."
 		return false
 	_record = loaded.data
-	for key: String in ["version", "last_day", "element", "electrum"]:
-		_record[key] = int(_record[key])
+	for key: String in ["version", "last_day", "element", "electrum", "pet_battles"]:
+		_record[key] = int(_record.get(key, 0))
+	_record["fortune_text"] = str(_record.get("fortune_text", ""))
+	_record["pet_id"] = str(_record.get("pet_id", ""))
+	if not _record.card_id.is_empty() and _record.fortune_text.is_empty():
+		_record.fortune_text = _fallback_fortune(_record)
 	return true
 
 func _valid(value: Dictionary) -> bool:
 	if value.get("version") != 1 or not value.get("card_id") is String:
 		return false
-	for key: String in ["last_day", "element", "electrum"]:
+	for key: String in ["last_day", "element", "electrum", "pet_battles"]:
 		var number: Variant = value.get(key)
+		if key == "pet_battles" and number == null:
+			number = 0
 		if not (number is int or number is float) or not is_finite(float(number)) or float(number) != floorf(float(number)):
 			return false
+	if not value.get("fortune_text", "") is String or not value.get("pet_id", "") is String:
+		return false
+	var pet_id := str(value.get("pet_id", ""))
+	var pet_battles := int(value.get("pet_battles", 0))
+	if pet_battles < 0 or pet_battles > PET_BATTLES or pet_id.is_empty() != (pet_battles == 0):
+		return false
+	if not pet_id.is_empty():
+		var pet: Dictionary = catalog.cards.get(pet_id, {})
+		if pet.is_empty() or str(pet.get("kind", "")) != "creature" or bool(pet.get("upgraded", false)) or bool(pet.get("token", false)):
+			return false
 	if int(value.last_day) == -1:
-		return value.card_id.is_empty() and value.element == 0 and value.electrum == 0
+		return value.card_id.is_empty() and value.element == 0 and value.electrum == 0 and pet_id.is_empty()
 	return int(value.last_day) >= 0 and int(value.element) in range(1, 13) and int(value.electrum) >= 0 and catalog.cards.has(value.card_id) and int(catalog.cards[value.card_id].element) == int(value.element)
 
 func current_fortune() -> Dictionary:
@@ -63,6 +99,32 @@ func available(day: int = -1) -> bool:
 	if not load_record():
 		return false
 	return (utc_day() if day < 0 else day) > int(_record.last_day)
+
+func active_pet() -> Dictionary:
+	if not load_record():
+		return {}
+	var id := str(_record.get("pet_id", ""))
+	var battles := int(_record.get("pet_battles", 0))
+	return {"id": id, "battles": battles} if not id.is_empty() and battles > 0 else {}
+
+## Consume only after a non-PvP native match has successfully started. The expected id prevents a
+## stale menu from spending a replacement pet rolled by another Oracle view.
+func consume_pet_battle(expected_id: String) -> bool:
+	if not load_record() or expected_id.is_empty() or str(_record.get("pet_id", "")) != expected_id:
+		return false
+	var battles := int(_record.get("pet_battles", 0))
+	if battles <= 0:
+		return false
+	var candidate := _record.duplicate(true)
+	candidate.pet_battles = battles - 1
+	if int(candidate.pet_battles) == 0:
+		candidate.pet_id = ""
+	var result := ProfileJSON.write(_scope.path_join(FILE_NAME), candidate)
+	if result != OK:
+		error = "Oracle could not record the pet battle (%s)." % error_string(result)
+		return false
+	_record = candidate
+	return true
 
 func eligible_cards(element: int, nymph: bool) -> Array[String]:
 	var result: Array[String] = []
@@ -76,6 +138,37 @@ func eligible_cards(element: int, nymph: bool) -> Array[String]:
 			result.append(id)
 	result.sort()
 	return result
+
+func eligible_pets() -> Array[String]:
+	var result: Array[String] = []
+	for id: String in catalog.cards:
+		var card: Dictionary = catalog.cards[id]
+		if str(card.get("kind", "")) == "creature" and not bool(card.get("upgraded", false)) and not bool(card.get("token", false)):
+			result.append(id)
+	result.sort()
+	return result
+
+func fortune_text(fortune: Dictionary = {}) -> String:
+	var source := _record if fortune.is_empty() else fortune
+	var saved := str(source.get("fortune_text", ""))
+	return saved if not saved.is_empty() else _fallback_fortune(source)
+
+func _fallback_fortune(fortune: Dictionary) -> String:
+	var id := str(fortune.get("card_id", ""))
+	var card: Dictionary = catalog.cards.get(id, {})
+	if card.is_empty():
+		return "The wheel is silent. Return when another fortune can be drawn."
+	var element := int(fortune.get("element", card.get("element", 0)))
+	var seed_value := hash([id, int(fortune.get("last_day", 0))])
+	var opening: String = FORTUNE_OPENINGS[int(posmod(seed_value, FORTUNE_OPENINGS.size()))]
+	var counsel_seed := floori(float(seed_value) / FORTUNE_OPENINGS.size())
+	var counsel: String = FORTUNE_COUNSEL[int(posmod(counsel_seed, FORTUNE_COUNSEL.size()))]
+	return (opening % [str(catalog.ELEMENTS[element]), str(card.get("name", "your card"))]) + " " + counsel
+
+func _roll_fortune(card: Dictionary, element: int, rng: RandomNumberGenerator) -> String:
+	var opening: String = FORTUNE_OPENINGS[rng.randi_range(0, FORTUNE_OPENINGS.size() - 1)]
+	var counsel: String = FORTUNE_COUNSEL[rng.randi_range(0, FORTUNE_COUNSEL.size() - 1)]
+	return (opening % [str(catalog.ELEMENTS[element]), str(card.get("name", "your card"))]) + " " + counsel
 
 ## The injected seed/day supports isolated boundary tests; UI uses the system UTC day.
 func claim(day: int = -1, seed_value: int = -1) -> Dictionary:
@@ -98,11 +191,17 @@ func claim(day: int = -1, seed_value: int = -1) -> Dictionary:
 	if candidates.is_empty():
 		return {"ok": false, "error": "No Oracle cards are available for this element."}
 	var id := candidates[rng.randi_range(0, candidates.size() - 1)]
+	var pets := eligible_pets()
+	if pets.is_empty():
+		return {"ok": false, "error": "No Oracle pets are available."}
+	var pet_id := pets[rng.randi_range(0, pets.size() - 1)]
 	var prepared: Dictionary = collection.prepare_grant([id])
 	if prepared.error != OK:
 		return {"ok": false, "error": "Oracle could not prepare your card reward."}
 	var electrum: int = collection.sell_price(id)
-	var fortune := {"version": 1, "last_day": today, "card_id": id, "element": element, "electrum": electrum}
+	var fortune := {"version": 1, "last_day": today, "card_id": id, "element": element,
+		"electrum": electrum, "fortune_text": _roll_fortune(catalog.cards[id], element, rng),
+		"pet_id": pet_id, "pet_battles": PET_BATTLES}
 	var status := CurrencyMgr.apply_currency_transaction(CURRENCY_ID, "oracle:%d" % today, electrum,
 		{FILE_NAME: fortune, Collection.FILE_NAME: prepared.data}, _profile_id)
 	if status != OK:

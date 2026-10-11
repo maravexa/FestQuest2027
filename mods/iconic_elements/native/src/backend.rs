@@ -11,6 +11,7 @@ include!(concat!(env!("OUT_DIR"), "/metadata.rs"));
 struct PlayerSetup {
     deck: Vec<i16>,
     mark: i8,
+    pet: Option<i16>,
     hp: i16,
     draw: u8,
     power: u8,
@@ -276,6 +277,10 @@ impl NativeEngine {
         if decks.len() != 2 || marks.len() != 2 {
             return Err("Exactly two players are required".into());
         }
+        let pets = v.get("pets").and_then(Value::as_array);
+        if pets.is_some_and(|values| values.len() != 2) {
+            return Err("Pets must contain exactly two card codes".into());
+        }
         let mut setups = Vec::new();
         for i in 0..2 {
             let cards = decks[i]
@@ -297,9 +302,25 @@ impl NativeEngine {
                 .as_i64()
                 .filter(|n| (0..=12).contains(n))
                 .ok_or("Mark must be 0–12")? as i8;
+            let pet = if let Some(values) = pets {
+                let code = values[i].as_i64().ok_or("Oracle pet codes must be integers")?;
+                if code == 0 {
+                    None
+                } else {
+                    if !(1..=i16::MAX as i64).contains(&code) {
+                        return Err("Invalid Oracle pet code".into());
+                    }
+                    let code = code as i16;
+                    if original_card(code)?.kind != Kind::Creature {
+                        return Err("Oracle pets must be creatures".into());
+                    }
+                    Some(code)
+                }
+            } else { None };
             setups.push(PlayerSetup {
                 deck,
                 mark,
+                pet,
                 hp: 100,
                 draw: 1,
                 power: 1,
@@ -356,6 +377,12 @@ impl NativeEngine {
                 p.deck.clone(),
             );
             g.get_player_mut(index as i16 + 1).low_hand_draw = p.low_hand_draw;
+            if let Some(code) = p.pet {
+                let side = index as i16 + 1;
+                let id = g.new_thing(code, side);
+                g.get_player_mut(side).creatures[22] = id;
+                g.set_kind(id, Kind::Creature);
+            }
         }
         self.game = Some(g);
         self.revision = 0;
@@ -702,6 +729,24 @@ fn requires_target(g: &Game, id: i16) -> bool {
 mod observation_tests {
     use super::*;
     use etg::skill::Skill;
+
+    #[test]
+    fn oracle_pet_occupies_last_creature_slot_and_survives_configuration() {
+        let mut engine = NativeEngine::default();
+        let started = engine.request(json!({"cmd":"start","starting_side":0,"seed":17,
+            "decks":[vec![1600;30],vec![1700;30]],"marks":[6,7],"pets":[1502,0]}));
+        assert_eq!(started["ok"], true);
+        let creatures = started["state"]["players"][0]["creatures"].as_array().unwrap();
+        assert!(creatures.iter().any(|unit| unit["code"] == 1502 && unit["slot"] == 22));
+
+        let configured = engine.request(json!({"cmd":"configure","side":1,"hp":140}));
+        let creatures = configured["state"]["players"][0]["creatures"].as_array().unwrap();
+        assert!(creatures.iter().any(|unit| unit["code"] == 1502 && unit["slot"] == 22));
+
+        let rejected = NativeEngine::default().request(json!({"cmd":"start","seed":17,
+            "decks":[vec![1600;30],vec![1700;30]],"marks":[6,7],"pets":[1100,0]}));
+        assert_eq!(rejected["ok"], false, "non-creature Oracle pets are rejected");
+    }
 
     #[test]
     fn damage_forecast_includes_weapons_resolves_defence_and_preserves_state() {

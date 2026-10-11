@@ -3,6 +3,7 @@ const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 const Collection = preload("res://mods/iconic_elements/scripts/collection_service.gd")
 const Oracle = preload("res://mods/iconic_elements/scripts/oracle_service.gd")
 const OracleView = preload("res://mods/iconic_elements/scripts/oracle_view.gd")
+const Match = preload("res://mods/iconic_elements/scripts/match.gd")
 const ProfileGuard = preload("res://mods/iconic_elements/tests/test_profile_guard.gd")
 var checks := 0
 var failures := 0
@@ -38,6 +39,12 @@ func run() -> void:
 		get_tree().quit(1)
 		return
 	var fortune: Dictionary = claimed.fortune
+	check(not str(fortune.get("fortune_text", "")).is_empty(), "claim persists card-specific fortune text")
+	check(not str(fortune.get("pet_id", "")).is_empty() and int(fortune.get("pet_battles", 0)) == Oracle.PET_BATTLES,
+		"claim persists a concealed three-battle pet")
+	var pet_card: Dictionary = catalog.cards.get(str(fortune.get("pet_id", "")), {})
+	check(str(pet_card.get("kind", "")) == "creature" and not bool(pet_card.get("upgraded", false)) and not bool(pet_card.get("token", false)),
+		"pet is an eligible base creature")
 	collection.load_profile()
 	check(collection.owned_count(str(fortune.card_id)) == int(before.get(fortune.card_id, 0)) + 1, "exact card granted once")
 	var earned := CurrencyMgr.get_currency(Oracle.CURRENCY_ID)
@@ -62,13 +69,14 @@ func run() -> void:
 	check(view.wheel is IconicElementsOracleWheel and view.wheel.ELEMENT_ORDER.size() == 12,
 		"Oracle uses a twelve-sector quanta and zodiac wheel")
 	check(view.wheel.selected_element == int(fortune.element)
-		and view._element_label.text == Catalog.ELEMENTS[int(fortune.element)]
-		and view._zodiac_label.text == Oracle.ZODIAC[int(fortune.element)]
 		and view.reward_card.face_up
 		and str(view.reward_card.card.get("id", "")) == str(fortune.card_id),
-		"saved fortune aligns the wheel, zodiac and awarded card")
-	check(view._element_icon.texture != null and view._zodiac_icon.texture != null,
-		"fortune panel shows matching quanta and zodiac images")
+		"saved fortune aligns the wheel and awarded card")
+	check(view._fortune_label.text == str(fortune.fortune_text)
+		and view._electrum_value.text == "+%d" % int(fortune.electrum)
+		and view._pet_value.text == "???"
+		and view._card_value.text == str(catalog.cards[fortune.card_id].name),
+		"right panel shows fortune, Electrum, concealed pet and card")
 	for element in range(1, 13):
 		check(view.wheel._quanta_textures.get(element) != null and view.wheel._zodiac_textures.get(element) != null,
 			"wheel sector has paired images %d" % element)
@@ -81,6 +89,22 @@ func run() -> void:
 	check(view._preview.visible, "saved reward can be inspected")
 	view.queue_free()
 	await get_tree().process_frame
+	var pet_match := Match.new()
+	var pet_deck: Array = []
+	for _index in 30:
+		pet_deck.append("etg_v_1600")
+	check(pet_match.start(catalog.cards, [pet_deck, pet_deck.duplicate()], [6, 7], 42, 0, [str(fortune.pet_id), ""]),
+		"Oracle pet enters a non-PvP native match")
+	check(pet_match.players[0].creatures.any(func(unit: Dictionary) -> bool: return unit.id == str(fortune.pet_id) and int(unit.slot) == 22),
+		"pet occupies the final creature slot")
+	pet_match.configure_level({"id": 1, "hp": 120})
+	check(pet_match.players[0].creatures.any(func(unit: Dictionary) -> bool: return unit.id == str(fortune.pet_id) and int(unit.slot) == 22),
+		"pet survives campaign difficulty configuration")
+	check(restarted.active_pet().battles == 3, "pet begins with three non-PvP battles")
+	check(restarted.consume_pet_battle(str(fortune.pet_id)) and restarted.active_pet().battles == 2, "first pet battle persists")
+	check(restarted.consume_pet_battle(str(fortune.pet_id)) and restarted.active_pet().battles == 1, "second pet battle persists")
+	check(restarted.consume_pet_battle(str(fortune.pet_id)) and restarted.active_pet().is_empty(), "third pet battle expires pet")
+	check(not restarted.consume_pet_battle(str(fortune.pet_id)), "expired pet cannot be consumed again")
 	var next: Dictionary = restarted.claim(today + 1, 2028)
 	check(next.ok and next.fresh, "next UTC day allows a claim")
 	var saved_path := ProfileMgr.get_profile_path(Oracle.FILE_NAME)
@@ -109,8 +133,8 @@ func run() -> void:
 	check(not tomorrow_view._action.disabled and tomorrow_view._action.text == "VIEW CARD", "new UTC day completes the wheel reveal")
 	check(other_oracle.current_fortune().last_day == today, "animated reveal saves today before showing reward")
 	check(tomorrow_view.wheel.selected_element == int(tomorrow_view._fortune.element)
-		and tomorrow_view._zodiac_label.text == Oracle.ZODIAC[int(tomorrow_view._fortune.element)],
-		"animated wheel and zodiac match awarded element")
+		and tomorrow_view._fortune_label.text == str(tomorrow_view._fortune.fortune_text),
+		"animated wheel and fortune text match the award")
 	var balance_before_failure := CurrencyMgr.get_currency(Oracle.CURRENCY_ID)
 	var blocker := ProfileMgr.get_profile_path(Oracle.FILE_NAME) + ".tmp"
 	check(DirAccess.make_dir_recursive_absolute(blocker) == OK, "inject Oracle participant interruption")

@@ -498,10 +498,16 @@ func _start_quickplay() -> void:
 	if player.is_empty() or opponent.is_empty():
 		_status.text = "Choose two available EtG decks."
 		return
+	var oracle := Oracle.new()
+	oracle.configure(catalog)
+	var pet: Dictionary = oracle.active_pet()
+	var pets: Array = [str(pet.get("id", "")), ""] if not pet.is_empty() else []
 	match_state = Match.new()
-	if not match_state.start(catalog.cards, [player.cards, opponent.cards], [int(player.mark), int(opponent.mark)], Time.get_ticks_usec()):
+	if not match_state.start(catalog.cards, [player.cards, opponent.cards], [int(player.mark), int(opponent.mark)], Time.get_ticks_usec(), -1, pets):
 		_status.text = str(match_state.error)
 		return
+	if not pet.is_empty():
+		oracle.consume_pet_battle(str(pet.id))
 	for side: int in range(2):
 		var deck: Dictionary = player if side == 0 else opponent
 		match_state.players[side]["name"] = str(deck.name)
@@ -545,8 +551,12 @@ func _start_level(level_id: int, preset_foe: Dictionary = {}) -> void:
 		_status.text = catalog.error
 		return
 	var foe_deck: Array = foe.cards
+	var oracle := Oracle.new()
+	oracle.configure(catalog)
+	var pet: Dictionary = oracle.active_pet()
+	var pets: Array = [str(pet.get("id", "")), ""] if not pet.is_empty() else []
 	match_state = Match.new()
-	if not match_state.start(catalog.cards, [selected_deck, foe_deck], [selected_mark, int(foe.mark)], Time.get_ticks_usec()):
+	if not match_state.start(catalog.cards, [selected_deck, foe_deck], [selected_mark, int(foe.mark)], Time.get_ticks_usec(), -1, pets):
 		_status.text = "Unable to create an Original match. " + str(match_state.error)
 		return
 	match_state.players[0]["deck_name"] = selected_deck_name
@@ -561,6 +571,8 @@ func _start_level(level_id: int, preset_foe: Dictionary = {}) -> void:
 		if paid != OK:
 			_status.text = "Unable to save challenge entry. Any interrupted charge will be refunded when storage recovers."
 			return
+	if not pet.is_empty():
+		oracle.consume_pet_battle(str(pet.id))
 	_reward_flow = Rewards.new()
 	match_state.set_meta("iconic_elements_entry_cost", cost)
 	_reward_flow.configure(match_state, 0, level_id, false, foe_deck)

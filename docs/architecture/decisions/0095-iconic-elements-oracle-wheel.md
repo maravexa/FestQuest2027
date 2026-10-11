@@ -2,6 +2,8 @@
 
 Status: accepted
 
+Presentation composition and pet behavior are extended by [ADR 0096](0096-iconic-elements-oracle-fortunes-and-pets.md).
+
 Date: 2026-10-11
 
 ## Context
@@ -32,8 +34,7 @@ remains unchanged for postgame rewards.
 - All twelve element/zodiac pairs remain visible and inspectable together.
 - Closing during the animation can skip presentation but cannot lose, duplicate or reroll a claim.
 - The dedicated view needs focused layout and animation checks instead of shared-reel assertions.
-- Small screens stack the fortune panel under the wheel; wide screens retain the original
-  left-wheel/right-card composition.
+- The wheel and fortune result remain separate responsive regions.
 
 ## Evidence
 

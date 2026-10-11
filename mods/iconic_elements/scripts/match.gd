@@ -27,8 +27,11 @@ var _backend: RefCounted
 var _damage_forecast_revision := -1
 var _damage_forecasts: Dictionary = {}
 
-func start(catalogue: Dictionary, decks: Array, marks: Array, seed_value: int = 2027, starting_side: int = -1) -> bool:
+func start(catalogue: Dictionary, decks: Array, marks: Array, seed_value: int = 2027, starting_side: int = -1, starting_pets: Array = []) -> bool:
 	if decks.size() != 2 or marks.size() != 2:
+		return false
+	if not starting_pets.is_empty() and starting_pets.size() != 2:
+		error = "Oracle pets must identify both player sides."
 		return false
 	var codes: Array = []
 	for side in 2:
@@ -41,8 +44,20 @@ func start(catalogue: Dictionary, decks: Array, marks: Array, seed_value: int = 
 				return false
 			deck.append(int(catalogue[id].code))
 		codes.append(deck)
+	var pet_codes: Array[int] = [0, 0]
+	if not starting_pets.is_empty():
+		for side in 2:
+			var id: Variant = starting_pets[side]
+			if id == null or str(id).is_empty():
+				continue
+			if not id is String or not catalogue.has(id) or str(catalogue[id].get("kind", "")) != "creature" or not catalogue[id].has("code"):
+				error = "Oracle pets must be original creature cards."
+				return false
+			pet_codes[side] = int(catalogue[id].code)
 	_backend = Backend.new()
 	var command := {"cmd": "start", "decks": codes, "marks": marks, "seed": seed_value & 0xffffffff, "overrides": Customization.native_overrides(catalogue)}
+	if not starting_pets.is_empty():
+		command["pets"] = pet_codes
 	if starting_side in [0, 1]:
 		command["starting_side"] = starting_side
 	var response: Dictionary = _backend.request(command)
