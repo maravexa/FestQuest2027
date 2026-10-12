@@ -90,9 +90,9 @@ Independent fixtures cover Patience's three bonuses, mutation readiness, the Flo
 immunities, Halfblood hand-size thresholds, seeded opening seats and preserved difficulty identity.
 
 Native `metadata.rules_revision` must match `Constants.BUILD_VERSION`.
-`metadata.presentation_version` must also be 9; it identifies grouped attack
+`metadata.presentation_version` must also be 10; it identifies grouped attack
 observations, resolved dodge outcomes, post-shield damage and reactive Freeze/Delay state,
-signed quanta presentation, intermediate combat stats and charge counts, explicit removals, exact death replacements and the selected native ability name for each observed effect. LAN advertises this presentation
+signed quanta presentation, effective intermediate HP, combat stats and charge counts, explicit removals, exact death replacements and the selected native ability name for each observed effect. LAN advertises this presentation
 protocol in its ruleset identity and requires both seated presenters to finish
 before accepting another action or advancing the turn clock.
 

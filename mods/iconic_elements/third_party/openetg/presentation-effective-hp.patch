@@ -1,0 +1,14 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -1077,7 +1077,10 @@
+ 		let code = self.get(target, Stat::card);
+ 		let source_owner = if self.has_id(source) { self.get_owner(source) } else { 0 };
+ 		let source_code = if self.has_id(source) { self.get(source, Stat::card) } else { 0 };
+-		let hp_after = self.get(target, Stat::hp);
++		// Presentation uses the same effective HP exposed by live unit snapshots.
++		// Raw HP can reach zero while a dynamic modifier (notably Scarab swarm HP)
++		// still keeps the creature alive.
++		let hp_after = self.truehp(target);
+ 		let max_hp = self.get(target, Stat::maxhp);
+ 		let attack_after = self.trueatk(target);
+ 		let target_charges_after = self.get(target, Stat::charges);

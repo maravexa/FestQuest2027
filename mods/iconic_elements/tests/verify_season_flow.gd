@@ -97,6 +97,83 @@ func run() -> void:
 			and campaign._oracle_reward_marker.marker_color == campaign._oracle_button.get_theme_color("font_color"),
 			"campaign reward markers follow claim availability and inherit each button accent")
 		check(campaign.level_buttons.back().disabled, "False Gods remain disabled until quest chain is complete")
+		check(campaign._quest_button.text == "QUESTS", "campaign quest action keeps its stable QUESTS label")
+		check(campaign._score_button != null and campaign._score_button.text == "SCORE: 0"
+			and campaign._score_button.get_theme_stylebox("normal") != null,
+			"campaign score is a bordered gold tracker button")
+		campaign._score_button.pressed.emit()
+		await frames()
+		check(campaign._overlay != null
+			and script_path(campaign._overlay) == "res://mods/iconic_elements/scripts/score_tracker.gd"
+			and campaign._overlay._chart.entries.is_empty()
+			and campaign._overlay._result_body.text.contains("next settled Campaign result"),
+			"score button opens the full-screen graph with an honest empty-history state")
+		var score_readout := campaign._overlay.find_child("ScoreReadout", true, false) as Label
+		check(score_readout != null and absf(score_readout.get_global_rect().get_center().x
+			- campaign._overlay.get_global_rect().get_center().x) < 2.0,
+			"score readout is centered in the tracker top bar")
+		var point_fixture := {"match_id": "fixture-3", "settled_at": 1, "level": 2,
+			"opponent": "Test Opponent", "opponent_deck": "Test Deck",
+			"opponent_portrait_id": "etg_v_1603", "match_duration_seconds": 125,
+			"turns": 14, "opponent_hp": 23, "opponent_max_hp": 100,
+			"player_deck_remaining": 9, "opponent_deck_remaining": 11,
+			"won": false, "player_hp": -3, "max_hp": 100,
+			"score_before": 12, "score_delta": -5, "score_after": 7}
+		var point_history := [
+			{"match_id": "fixture-1", "settled_at": 1, "level": 0, "opponent": "Trainer",
+				"won": true, "player_hp": 40, "max_hp": 50, "score_before": 0, "score_delta": 5, "score_after": 5},
+			{"match_id": "fixture-2", "settled_at": 1, "level": 1, "opponent": "Random",
+				"won": true, "player_hp": 75, "max_hp": 100, "score_before": 5, "score_delta": 7, "score_after": 12},
+			point_fixture,
+		]
+		campaign._overlay.history = point_history
+		campaign._overlay._chart.set_entries(point_history)
+		campaign._overlay._chart.select_point(2)
+		check(campaign._overlay._result_heading.text == "MATCH 3"
+			and campaign._overlay._result_body.text.contains("DEFEAT")
+			and campaign._overlay._result_body.text.contains("Score change: -5")
+			and campaign._overlay._result_body.text.contains("Deck: Test Deck")
+			and campaign._overlay._result_body.text.contains("Match length: 2:05")
+			and campaign._overlay._result_body.text.contains("Turns: 14")
+			and campaign._overlay._portrait.visible,
+			"selecting a score point reveals deck identity, portrait, match stats and signed score change")
+		var chart_type := campaign._overlay.find_child("ChartType", true, false) as OptionButton
+		chart_type.select(1)
+		chart_type.item_selected.emit(1)
+		check(campaign._overlay._chart.chart_type == &"candle", "score tracker offers candle charts")
+		chart_type.select(2)
+		chart_type.item_selected.emit(2)
+		check(campaign._overlay._chart.chart_type == &"points"
+			and campaign._overlay._chart._entry_color(point_history[0]) == Color("67d47a")
+			and campaign._overlay._chart._entry_color(point_fixture) == Color("e5484d"),
+			"score tracker offers points and colors gains green and losses red")
+		await capture("score-tracker")
+		campaign._overlay.closed.emit()
+		await frames()
+		var locked_false_god: Button = campaign.level_buttons.back()
+		var locked_title := locked_false_god.find_child("LevelTitle", true, false) as Label
+		var locked_rarity := locked_false_god.find_child("RarityLabel", true, false) as Label
+		var locked_portrait := locked_false_god.find_child("BountyPortrait", true, false) as Control
+		var locked_caption := locked_portrait.get_child(locked_portrait.get_child_count() - 1) as Label
+		var locked_frame := locked_false_god.find_child("ArtFrame", true, false) as PanelContainer
+		var locked_art := locked_false_god.find_child("CardArt", true, false) as TextureRect
+		var locked_fill := locked_false_god.find_child("RedactedArt", true, false) as ColorRect
+		var locked_art_caption := locked_false_god.find_child("RedactedCaption", true, false) as Label
+		var locked_frame_style := locked_frame.get_theme_stylebox("panel") as StyleBoxFlat
+		var revealed_identity: Dictionary = campaign._campaign_identity(
+			campaign.catalog.level_definitions()[6], campaign._level_opponents[6], true)
+		check(locked_title.text == "???" and locked_rarity.text == "???" and locked_caption.text.is_empty()
+			and locked_caption.visible and locked_caption.custom_minimum_size.y > 0.0
+			and locked_art_caption.text == "???"
+			and locked_art_caption.get_theme_color("font_color") == Color.BLACK,
+			"locked False God identity is redacted while retaining the shared caption spacing")
+		check(locked_fill != null and locked_fill.color == campaign.LOCKED_FALSE_GOD_COLOR
+			and locked_art != null and not locked_art.visible
+			and locked_frame_style.border_color == campaign.LOCKED_FALSE_GOD_COLOR,
+			"locked False God portrait and border use a solid grey redaction")
+		check(revealed_identity.title == "False God" and revealed_identity.rarity == "False God"
+			and revealed_identity.caption == str(campaign._level_opponents[6].name) and not revealed_identity.concealed,
+			"False God identity restores when the quest unlock gate opens")
 		await verify_quest_claim(campaign)
 		CurrencyMgr.apply_currency_transaction(Collection.CURRENCY_ID, "fixture:entryfunds", 100, {}, str(ProfileMgr.get_profile_id()))
 		var balance: int = CurrencyMgr.get_currency(Collection.CURRENCY_ID)
@@ -105,14 +182,31 @@ func run() -> void:
 		invalid_foe.cards = ["unavailable_card"]
 		campaign._start_level(2, invalid_foe)
 		check(campaign._overlay == null and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance, "failed native startup never charges the entry fee")
+		campaign.collection.load_profile()
+		var progression_before_forfeit: Dictionary = campaign.collection.progression_state()
+		var history_before_forfeit: int = progression_before_forfeit.get("score_history", []).size()
 		campaign._start_level(2, foe)
 		check(campaign._overlay != null and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance - 5, "successful Level 2 launch charges the displayed five Electrum once")
 		campaign._start_level(2, foe)
 		check(CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance - 5, "duplicate launch while battle is open cannot charge again")
-		campaign._close_overlay()
+		campaign._overlay.exit_requested.emit()
 		await frames()
+		campaign.collection.load_profile()
+		var progression_after_forfeit: Dictionary = campaign.collection.progression_state()
+		var forfeit_point: Dictionary = progression_after_forfeit.score_history.back()
+		check(campaign.match_state.winner == 1
+			and progression_after_forfeit.score_history.size() == history_before_forfeit + 1
+			and not forfeit_point.won and forfeit_point.score_delta == -5
+			and int(progression_after_forfeit.score) == int(progression_before_forfeit.score) - 5,
+			"quitting a live Campaign match records one immediate loss and score deduction")
 		check(not has_label_text(menu._elements_instance, "CHOOSE YOUR CHALLENGER"), "Elements campaign does not reserve a challenger heading row")
 		var first_poster: Button = menu._elements_instance.level_buttons[0]
+		check(first_poster.find_child("LevelIcon", true, false) == null,
+			"campaign level headers contain text without level icons")
+		var first_title := first_poster.find_child("LevelTitle", true, false) as Label
+		check(first_title.get_theme_color("font_outline_color") == Color.BLACK
+			and first_title.get_theme_constant("outline_size") >= 8,
+			"campaign level text uses a bold black outline")
 		var art := first_poster.find_child("CardArt", true, false) as TextureRect
 		var frame := first_poster.find_child("ArtFrame", true, false) as Control
 		var full_art_ratio := float(art.texture.get_width()) / float(art.texture.get_height()) if art != null and art.texture != null else 0.0
@@ -150,23 +244,29 @@ func run() -> void:
 			var border_elements: Array[int] = menu._elements_instance._deck_border_elements(opponent)
 			var actual_colors: Array = portrait.get_meta("border_colors", []) if portrait != null else []
 			var expected_colors: Array[Color] = []
-			for element: int in border_elements:
-				expected_colors.append(Adapter.element_color(element))
+			var concealed := level_id == 6 and poster.disabled
+			if concealed:
+				expected_colors.append(Color("777777"))
+			else:
+				for element: int in border_elements:
+					expected_colors.append(Adapter.element_color(element))
 			check(portrait_art != null and portrait_art.texture == expected_portrait
 				and (Adapter.card_art(pictured_card) != null or portrait_art.texture == Adapter.pip_texture(int(opponent.mark))),
 				"campaign poster uses bundled card art or its opponent quanta fallback")
-			check(actual_colors == expected_colors and bool(portrait.get_meta("rainbow_border", false)) == (border_elements.size() > 3)
-				and ((poster.find_child("GradientBorder", true, false) != null) == (border_elements.size() > 1)),
+			check(actual_colors == expected_colors and bool(portrait.get_meta("rainbow_border", false)) == (not concealed and border_elements.size() > 3)
+				and ((poster.find_child("GradientBorder", true, false) != null) == (not concealed and border_elements.size() > 1)),
 				"campaign portrait border renders the deck's mono, gradient or rainbow element palette")
 			var normal := poster.get_theme_stylebox("disabled" if poster.disabled else "normal") as StyleBoxFlat
 			var reward_panel := poster.find_child("RewardPanel", true, false) as PanelContainer
 			var rarity := poster.find_child("RarityLabel", true, false) as Label
 			var title := poster.find_child("LevelTitle", true, false) as Label
+			var separators := poster.find_children("*", "HSeparator", true, false)
 			poster_bands_valid = poster_bands_valid and normal != null and normal.border_color == expected_accents[index] \
 				and reward_panel != null and reward_panel.size_flags_vertical == Control.SIZE_SHRINK_END \
 				and reward_panel.size.y >= poster.size.y * 0.29 and reward_panel.size.y <= poster.size.y * 0.35 \
-				and rarity != null and title != null and rarity.get_parent() != title.get_parent()
-			check(rarity != null and rarity.text == expected_taglines[index],
+				and rarity != null and title != null and rarity.get_parent() != title.get_parent() \
+				and separators.size() == 1
+			check(rarity != null and rarity.text == ("???" if concealed else expected_taglines[index]),
 				"campaign poster shows the requested tier tagline")
 			var reward_rows := reward_panel.get_child(0)
 			var reward_background := (reward_panel.get_theme_stylebox("panel") as StyleBoxFlat).bg_color
@@ -188,7 +288,7 @@ func run() -> void:
 				var coin := reward_row.find_child("ElectrumIcon", true, false) as Control
 				check((coin != null) == (row_name == "MASTERY" or row_name == "COST" and value.text != "FREE"), "Electrum symbol precedes paid values and leaves FREE alone")
 				check(not "DB" in value.text, "reward amounts omit the DB suffix")
-		check(poster_bands_valid, "level posters use the blue-to-red campaign colors and separate title, tagline, art, and expanding reward bands")
+		check(poster_bands_valid, "level posters use the blue-to-red campaign colors with one line beneath each subtitle and separate expanding reward bands")
 		await capture("campaign")
 		menu._elements_instance._close()
 	await frames()
@@ -382,7 +482,8 @@ func verify_quest_claim(campaign: Control) -> void:
 	campaign._refresh_menu()
 	await frames()
 	check(campaign._quest_reward_marker.visible
-		and campaign._quest_reward_marker.marker_color == campaign._quest_button.get_theme_color("font_color"),
+		and campaign._quest_reward_marker.marker_color == campaign._quest_button.get_theme_color("font_color")
+		and campaign._quest_button.text == "QUESTS",
 		"claimable quest raises the Quests button's accent-colored reward marker")
 	campaign._quest_button.pressed.emit()
 	await frames()

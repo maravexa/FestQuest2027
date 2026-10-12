@@ -104,8 +104,11 @@ by public UID and permanent groups by side/card, and resolve privacy once per si
 per refresh. Focus, hover and support scrolling survive ordinary updates; hidden
 data clears all previously visible card details. Shared flash-content and tracer
 color hooks support the alternate presentation without replacing core lifecycles.
-Iconic Elements uses the shared cursor-adjacent hover placement, flipping and
-clamping at viewport edges while keeping the cursor clear. Its interaction tracers cover creature,
+Iconic Elements uses the shared anchor-adjacent preview placement, preferring the right side,
+flipping left when needed and clamping at viewport edges while keeping the pointer or held touch
+clear. Desktop pointer hover and touch press share this transient path; releasing or cancelling the
+touch retires the preview before its play/target action. Persistent, scrollable inspection belongs
+to explicit browser and reward-detail actions rather than battlefield card taps. Its interaction tracers cover creature,
 weapon and player-square endpoints; a spell played from hand originates at its
 owner's Mark square, and actual damage drives the shared tracer-width ramp.
 Multi-target ability observations from one native action coalesce into one presentation beat even
@@ -293,8 +296,11 @@ For Card3D authoring, `CardEditorController` guards 3D loading through `BuildPro
 
 Use the relevant existing `verify_card_slot_bars`, `verify_battle_overlay_order`, `verify_touch_ui`, `verify_help_menu`, `verify_editor_dropdown_layout`, and menu/layout checks. Read their entry points and assertions before running them. Headless layout checks do not establish readability, touch comfort, animation timing, or controller usability on hardware; inspect those on the intended target. [Verification](verification.md) records the tested subset and gaps.
 
-Alternate reward sources may supply a `currency` presentation definition to `PostGameController.configure_reward_source`; core screens retain Doubloons. The shared slot machine accepts named texture face descriptors, an optional per-reel cycling provider and an optional fixed status caption. Iconic Elements Oracle instead uses a vertical split: its dedicated twelve-sector dial fills the left half, while the blue title, persisted fortune prose, card, Electrum/pet/card details and bottom actions occupy the right. Matching quanta and zodiac images rotate beneath a fixed pointer before the already-committed result appears. The pet is concealed as `???` in this view. Its mod service remains the sole owner of the atomic daily claim. Mod currencies use the shared `currency_symbol.gd` control, including custom textures or a letter over the standard coin. See [ADR 0095](../../architecture/decisions/0095-iconic-elements-oracle-wheel.md) and [ADR 0096](../../architecture/decisions/0096-iconic-elements-oracle-fortunes-and-pets.md).
+Alternate reward sources may supply a `currency` presentation definition to `PostGameController.configure_reward_source`; core screens retain Doubloons. The shared slot machine accepts named texture face descriptors, an optional per-reel cycling provider and an optional fixed status caption. Iconic Elements Oracle puts its cyan title in the full-width top band, then uses a vertical split: its Aether-cyan twelve-sector dial fills the left half, while persisted fortune prose, three equal responsive reward rectangles, the gold UTC-reset countdown and bottom actions occupy the right. Column headings stay at the reward container's top while the rectangles float beneath. The wheel reuses the active card/match quanta textures and pairs them with gold zodiac glyphs beneath a fixed pointer. The pet artwork is visible inside its quanta-colored frame while its name remains concealed as `???`; Electrum uses a gold frame, gold value and the same `currency_symbol.gd` component as the profile bar. Its mod service remains the sole owner of the atomic daily claim. See [ADR 0095](../../architecture/decisions/0095-iconic-elements-oracle-wheel.md), [ADR 0096](../../architecture/decisions/0096-iconic-elements-oracle-fortunes-and-pets.md) and [ADR 0100](../../architecture/decisions/0100-iconic-elements-oracle-live-symbols.md).
 Alternate sources may instead provide a live status callback and request the mirrored left-side spin
 counter, leaving the right-side square for the latest won card. They may float that status above
 independently centred reels so it does not shift the reel axis. Reel-settled events synchronize
 feedback with an individual lock without moving reward authority into the shared presentation.
+The three reels are the primary Spoils content: responsive fitting sizes their row before the side
+counter and latest-prize square, which shrink independently into the remaining gutters. The action
+bar and status remain contained without making secondary squares reserve two additional reel widths.

@@ -292,24 +292,53 @@ static func formatted_rules(card: Dictionary) -> String:
 		if not traits_only:
 			kept_lines.append(line)
 	text = "\n".join(kept_lines)
-	var named_headings: Array[String] = []
-	if str(card.get("kind", "")) == "spell":
-		named_headings.append("[b]%s[/b]" % escaped(str(card.get("name", "Spell"))))
-	else:
-		for ability: Dictionary in card.get("abilities", []):
+	var abilities: Variant = card.get("abilities", [])
+	var named_abilities: Array[Dictionary] = []
+	var described_skill_count := 0
+	if abilities is Array:
+		for ability: Dictionary in abilities:
 			var names: Array[String] = []
+			var line_count := 0
 			for name: Variant in ability.get("names", []):
-				if not str(name).is_empty() and str(name) not in names:
-					names.append(str(name))
+				if not str(name).is_empty():
+					line_count += 1
+					if str(name) not in names:
+						names.append(str(name))
 			if names.is_empty():
 				continue
-			var raw_event := str(ability.get("event", "Ability"))
-			var event_name := str({"OwnAttack": "Own Attack", "OwnDeath": "Own Death",
-				"Turnstart": "Turn Start", "Cardplay": "Card Play", "Prespell": "Before Spell",
-				"Spelldmg": "Spell Damage"}.get(raw_event, raw_event.replace("_", " ").capitalize()))
-			named_headings.append("[b]%s · %s[/b]" % [escaped(event_name), escaped(" / ".join(names))])
-	if not named_headings.is_empty():
-		text = "\n".join(named_headings) if text.is_empty() else "%s\n%s" % ["\n".join(named_headings), text]
+			described_skill_count += line_count
+			named_abilities.append({
+				"event": str(ability.get("event", "")), "names": names, "line_count": line_count})
+	# Native prose lists persistent rules first and one description per named skill
+	# afterward. Keep that prose, but pair each ability name with the lines it owns.
+	var formatted_lines: Array[String] = []
+	var rule_line := maxi(0, kept_lines.size() - described_skill_count)
+	for index in rule_line:
+		formatted_lines.append(kept_lines[index])
+	for ability: Dictionary in named_abilities:
+		var names: Array[String] = []
+		names.assign(ability.names)
+		var heading := escaped(str(card.get("name", "Spell"))) if str(card.get("kind", "")) == "spell" else escaped(" / ".join(names))
+		var event := str(ability.event).to_lower()
+		if str(card.get("kind", "")) == "spell":
+			heading = "%s : %s" % [cost_bbcode(card), heading]
+		elif event in ["cast", "active"]:
+			heading = "%s : %s" % [cost_bbcode(card, true), heading]
+		formatted_lines.append("[b]%s[/b]" % heading)
+		for _line in int(ability.line_count):
+			if rule_line < kept_lines.size():
+				var prose := kept_lines[rule_line]
+				if event in ["cast", "active"]:
+					var native_cost := "%d:%d " % [int(card.get("cast_cost", 0)), cost_element(card, true)]
+					prose = prose.trim_prefix(native_cost)
+				formatted_lines.append(prose)
+				rule_line += 1
+	while rule_line < kept_lines.size():
+		formatted_lines.append(kept_lines[rule_line])
+		rule_line += 1
+	if named_abilities.is_empty() and str(card.get("kind", "")) == "spell":
+		formatted_lines.push_front("[b]%s : %s[/b]" % [cost_bbcode(card), escaped(str(card.get("name", "Spell")))])
+	text = "\n".join(formatted_lines)
 	# Express buffs with the same compact, color-coded ATK|HP notation used by cards.
 	var gain_stats := RegEx.new()
 	gain_stats.compile("(?i)\\bgain ([0-9]+)\\|([0-9]+)")

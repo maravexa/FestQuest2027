@@ -548,11 +548,11 @@ func claim_quest(rare_id: String = "") -> Error:
 	candidate.progression.quest = int(quest.index) + 1
 	return _exchange(candidate, int(quest.reward))
 
-func prepare_match_progress(won: bool, level: int, hp: int, max_hp: int) -> Dictionary:
+func prepare_match_progress(won: bool, level: int, hp: int, max_hp: int, details: Dictionary = {}) -> Dictionary:
 	if not _current():
 		return {"error": ERR_UNAUTHORIZED, "data": {}}
 	var candidate := _state.duplicate(true)
-	candidate.progression = Progression.match_result(candidate.progression, won, level, hp, max_hp)
+	candidate.progression = Progression.match_result(candidate.progression, won, level, hp, max_hp, details)
 	return {"error": OK, "data": candidate}
 
 func upgrade_card(id: String) -> Error:

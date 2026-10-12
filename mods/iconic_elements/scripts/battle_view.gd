@@ -146,7 +146,6 @@ func _ready() -> void:
 	_build_shared_controls()
 	_preview = Preview.new()
 	_preview.input_passthrough = true
-	_preview.touch_play_requested.connect(func(index: int) -> void: _hand_selected(index))
 	add_child(_preview)
 	resized.connect(_fit)
 	_fit()
@@ -589,7 +588,6 @@ func _draw_hand(side: int, rect: Rect2) -> void:
 			var visible := _display_player(side)
 			if index < visible.get("hand_uids", []).size():
 				_target(side, int(visible.hand_uids[index])))
-	hand.preview_requested.connect(_show_card_preview)
 	hand.hover_preview_requested.connect(_show_hover_preview)
 	hand.hover_preview_ended.connect(_hide_hover_preview)
 	hand.gui_input.connect(func(event: InputEvent) -> void:
@@ -1455,7 +1453,6 @@ func _tile(card: Dictionary, rect: Rect2, small: bool, hand_index: int = -1, par
 			tile.ability_ready = tile.ability_ready or _ability_is_ready(member)
 		_unit_controls[uid] = tile
 	if fresh:
-		tile.preview_requested.connect(_show_card_preview)
 		tile.hover_preview_requested.connect(_show_hover_preview)
 		tile.hover_preview_ended.connect(_hide_hover_preview)
 		if not card.has("presentation_group_uids"):
@@ -1473,10 +1470,6 @@ func _ability_is_ready(uid: int) -> bool:
 	var live: Dictionary = engine.find_unit(local_side, uid)
 	return not live.is_empty() and bool(live.get("can_activate", false)) \
 		and engine.action_unavailable_reason(local_side, uid).is_empty()
-
-func _show_card_preview(card: Dictionary, global_position_hint: Vector2) -> void:
-	if _preview != null and not bool(card.get("hidden", false)):
-		_preview.show_elements_card(card, global_position_hint)
 
 func _show_hover_preview(card: Dictionary, global_position_hint: Vector2) -> void:
 	if _preview != null and not bool(card.get("hidden", false)):

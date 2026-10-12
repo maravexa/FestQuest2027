@@ -460,6 +460,7 @@ func _apply_flank_widths() -> void:
 		_elemental_pips_text.size.x = _gear_text_width
 
 func _update_preview_size() -> void:
+	_preview_panel.scale = Vector2.ONE
 	var viewport: Vector2 = get_viewport_rect().size
 	if viewport.y < 100:
 		viewport = Vector2(1280.0, 720.0)
@@ -495,7 +496,7 @@ func _update_preview_size() -> void:
 	# intermittent oversize/stretch that happened when the deferred resized scaling ran first.
 	_creature_panel.scale_to_height(target_height)
 
-func _position_preview(_hovered_card_global_pos: Vector2) -> void:
+func _position_preview(hovered_card_global_pos: Vector2) -> void:
 	var viewport_size: Vector2 = get_viewport_rect().size
 	if viewport_size.x < 10 or viewport_size.y < 10:
 		return
@@ -519,18 +520,24 @@ func _position_preview(_hovered_card_global_pos: Vector2) -> void:
 	panel_size.x = minf(panel_size.x, viewport_size.x - margin * 2.0)
 	panel_size.y = minf(panel_size.y, viewport_size.y - margin * 2.0)
 
-	var cursor: Vector2 = get_global_mouse_position()
+	var cursor: Vector2 = hovered_card_global_pos
 	var cursor_offset: float = 20.0
+	var right_space: float = viewport_size.x - margin - cursor.x - cursor_offset
+	var left_space: float = cursor.x - cursor_offset - margin
+	var place_right: bool = panel_size.x <= right_space \
+		or (panel_size.x > left_space and right_space >= left_space)
+	var side_space: float = right_space if place_right else left_space
+	# On a genuinely narrow layout neither side can hold the authored card. Scale
+	# the complete preview uniformly rather than stretching it or covering the
+	# finger/source point. Ordinary landscape windows remain at scale 1.
+	var preview_scale: float = minf(1.0, maxf(0.1, side_space) / panel_size.x)
+	_preview_panel.scale = Vector2.ONE * preview_scale
+	panel_size *= preview_scale
 
-	# Horizontal: prefer right of cursor; flip left if it would overflow.
-	var x: float = cursor.x + cursor_offset
-	if x + panel_size.x > viewport_size.x - margin:
-		x = cursor.x - panel_size.x - cursor_offset
-
-	# Vertical: prefer below cursor; flip above if it would overflow.
-	var y: float = cursor.y + cursor_offset
-	if y + panel_size.y > viewport_size.y - margin:
-		y = cursor.y - panel_size.y - cursor_offset
+	# Float beside the source and vertically centre it. This keeps the field above
+	# and below the pressed card readable while horizontal flipping avoids the edge.
+	var x: float = cursor.x + cursor_offset if place_right else cursor.x - panel_size.x - cursor_offset
+	var y: float = cursor.y - panel_size.y * 0.5
 
 	# Final clamp guarantees the whole panel stays inside the viewport, never clipped.
 	x = clampf(x, margin, viewport_size.x - panel_size.x - margin)

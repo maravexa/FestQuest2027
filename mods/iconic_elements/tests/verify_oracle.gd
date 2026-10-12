@@ -3,6 +3,8 @@ const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 const Collection = preload("res://mods/iconic_elements/scripts/collection_service.gd")
 const Oracle = preload("res://mods/iconic_elements/scripts/oracle_service.gd")
 const OracleView = preload("res://mods/iconic_elements/scripts/oracle_view.gd")
+const OracleWheel = preload("res://mods/iconic_elements/scripts/oracle_wheel.gd")
+const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
 const Match = preload("res://mods/iconic_elements/scripts/match.gd")
 const ProfileGuard = preload("res://mods/iconic_elements/tests/test_profile_guard.gd")
 var checks := 0
@@ -68,18 +70,80 @@ func run() -> void:
 	await get_tree().process_frame
 	check(view.wheel is IconicElementsOracleWheel and view.wheel.ELEMENT_ORDER.size() == 12,
 		"Oracle uses a twelve-sector quanta and zodiac wheel")
+	check(OracleWheel.ORACLE_ART.resource_path.ends_with("ie_psion_upgraded.png"),
+		"Oracle wheel centers the upgraded Psion artwork")
+	check(view._wheel_holder.get_parent() is HBoxContainer
+		and view._wheel_holder is not PanelContainer,
+		"Oracle wheel floats directly over the screen background without panel chrome")
+	check(view._title.position.y < ProfileBar.BAR_BOTTOM
+		and absf(view._title.get_global_rect().get_center().x - view.get_global_rect().get_center().x) < 1.0,
+		"Oracle title occupies the centered top band")
+	check(view._reward_columns.get_child_count() == 3
+		and view._reward_columns.get_child(0).name == &"ElectrumColumn"
+		and view._reward_columns.get_child(1).name == &"CardColumn"
+		and view._reward_columns.get_child(2).name == &"PetColumn",
+		"Oracle rewards use Electrum, Card and Pet columns")
+	check(view._reward_columns.get_child(1).get_child_count() == 2,
+		"Oracle card column omits the redundant name label below the card")
+	check(view._electrum_display._card_rect().size.is_equal_approx(view.reward_card._card_rect().size)
+		and view._pet_display._card_rect().size.is_equal_approx(view.reward_card._card_rect().size),
+		"Oracle reward borders use equal rectangles")
+	check(view.reward_card._card_rect().size.x > 164.0
+		and view.reward_card._card_rect().size.y > 232.0,
+		"Oracle reward rectangles grow responsively beyond their minimum size")
+	var electrum_heading := view._reward_columns.get_child(0).get_child(0) as Label
+	var card_heading := view._reward_columns.get_child(1).get_child(0) as Label
+	var pet_heading := view._reward_columns.get_child(2).get_child(0) as Label
+	check(electrum_heading.position.y < view._electrum_display.position.y + view._electrum_display._card_rect().position.y
+		and card_heading.position.y < view.reward_card.position.y + view.reward_card._card_rect().position.y
+		and pet_heading.position.y < view._pet_display.position.y + view._pet_display._card_rect().position.y
+		and electrum_heading.get_theme_font_size("font_size") == 20
+		and card_heading.get_theme_font_size("font_size") == 20
+		and pet_heading.get_theme_font_size("font_size") == 20,
+		"reward headings stay at the container top above floating rectangles")
+	check(view.reset_countdown_text(86399) == "One fortune per day · resets in 00:00:01"
+		and view._reset_label.get_theme_font_size("font_size") == 20
+		and view._reset_label.get_theme_color("font_color") == Color("e8c45d"),
+		"Oracle shows a prominent live countdown to the UTC reset")
+	check(OracleWheel.AETHER_CYAN == Color("3adbea")
+		and OracleWheel.ZODIAC_GOLD == Color("e8c45d")
+		and view._title.get_theme_color("font_color") == Color("71f5ff"),
+		"Oracle menu and wheel use Aether cyan with gold zodiac glyphs")
+	var back_style := view._back_button.get_theme_stylebox("normal") as StyleBoxFlat
+	check(view._back_button.get_theme_color("font_color") == ExitButton.EXIT_RED
+		and back_style != null and back_style.border_color == ExitButton.EXIT_RED,
+		"Oracle Back button uses red text and border")
+	var oracle_closed: Array[bool] = [false]
+	view.closed.connect(func() -> void: oracle_closed[0] = true)
+	var cancel := InputEventKey.new()
+	cancel.keycode = KEY_ESCAPE
+	cancel.pressed = true
+	get_viewport().push_input(cancel, true)
+	await get_tree().process_frame
+	check(oracle_closed[0], "Oracle Escape follows the Back action")
 	check(view.wheel.selected_element == int(fortune.element)
 		and view.reward_card.face_up
 		and str(view.reward_card.card.get("id", "")) == str(fortune.card_id),
 		"saved fortune aligns the wheel and awarded card")
 	check(view._fortune_label.text == str(fortune.fortune_text)
-		and view._electrum_value.text == "+%d" % int(fortune.electrum)
-		and view._pet_value.text == "???"
-		and view._card_value.text == str(catalog.cards[fortune.card_id].name),
-		"right panel shows fortune, Electrum, concealed pet and card")
+		and view._status.get_theme_font_size("font_size") == view._reset_label.get_theme_font_size("font_size")
+		and view._status.get_theme_color("font_color") == view._reset_label.get_theme_color("font_color")
+		and view._electrum_display._electrum == int(fortune.electrum)
+		and view._electrum_display._mode == IconicElementsOracleRewardCard.DisplayMode.ELECTRUM
+		and view._pet_display.face_up
+		and str(view._pet_display.card.get("id", "")) == str(fortune.pet_id)
+		and view._pet_display.tooltip_text == "Concealed Oracle pet",
+		"right panel shows fortune, gold-framed Electrum, the concealed pet artwork and card")
+	check(view._pet_display._card_rect().size.is_equal_approx(view.reward_card._card_rect().size)
+		and view._pet_display.display_border_color() == Adapter.element_text_color(int(pet_card.element))
+		and view._electrum_display.display_border_color() == Color("e8c45d")
+		and view._electrum_display._currency_symbol != null
+		and view._electrum_display._currency_symbol._definition == CurrencyMgr.get_currency_definition(Oracle.CURRENCY_ID),
+		"pet uses its quanta border and Electrum reuses the configured profile-bar symbol")
 	for element in range(1, 13):
-		check(view.wheel._quanta_textures.get(element) != null and view.wheel._zodiac_textures.get(element) != null,
-			"wheel sector has paired images %d" % element)
+		check(view.wheel._quanta_textures.get(element) == Adapter.pip_texture(element)
+			and view.wheel._zodiac_textures.get(element) != null,
+			"wheel sector reuses the active card/match quanta symbol %d" % element)
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--capture-oracle=") and DisplayServer.get_name() != "headless":
 			await get_tree().process_frame

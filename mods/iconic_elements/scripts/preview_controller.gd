@@ -2,40 +2,20 @@ extends CardPreviewController
 ## Reuses shared hover timing, screen clamping, settings, and lifecycle cleanup.
 const ElementsDetail = preload("res://mods/iconic_elements/scripts/detail_panel.gd")
 const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
-signal touch_play_requested(hand_index: int)
 var _click_preview := false
 ## Match details remain inspectable while the board beneath accepts play and target clicks.
 var input_passthrough := false
-var _touch_hand_index := -1
-var _touch_close: Button
-var _touch_play: Button
 var _pending_presentation: Variant
 
 func _ready() -> void:
 	super._ready()
 	if input_passthrough:
 		_make_preview_passthrough(_preview_panel)
-	if UITouch.is_touch_device():
-		_touch_close = Button.new()
-		_touch_close.text = "X"
-		_touch_close.custom_minimum_size = Vector2(UITouch.MIN_TARGET_PX, UITouch.MIN_TARGET_PX)
-		_touch_close.pressed.connect(hide_preview)
-		_touch_close.z_index = 102
-		add_child(_touch_close)
-		_touch_play = Button.new()
-		_touch_play.text = "PLAY"
-		_touch_play.custom_minimum_size = Vector2(120, UITouch.MIN_TARGET_PX)
-		_touch_play.pressed.connect(func() -> void:
-			if _touch_hand_index >= 0:
-				touch_play_requested.emit(_touch_hand_index)
-			hide_preview())
-		_touch_play.z_index = 102
-		add_child(_touch_play)
 
 func _make_preview_passthrough(node: Node) -> void:
 	# The shared preview's outer containers ignore the mouse, but alternate detail
-	# panels can contain interactive scroll/text descendants. A centred desktop
-	# hover must never make the covered board squares unclickable.
+	# panels can contain interactive scroll/text descendants. A floating detail
+	# must never make the covered board squares unclickable.
 	if node is Control:
 		(node as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for child: Node in node.get_children():
@@ -45,7 +25,6 @@ func show_elements_card(card: Dictionary, at: Vector2) -> void:
 	if card.is_empty() or bool(card.get("hidden", false)):
 		hide_preview()
 		return
-	_touch_hand_index = int(card.get("presentation_hand_index", -1))
 	_click_preview = true
 	_show_presentation(Adapter.presentation(card), at)
 
@@ -53,7 +32,6 @@ func show_elements_hover(card: Dictionary, at: Vector2) -> void:
 	if card.is_empty() or bool(card.get("hidden", false)):
 		hide_preview()
 		return
-	_touch_hand_index = int(card.get("presentation_hand_index", -1))
 	queue_presentation(Adapter.presentation(card), at, true)
 
 func queue_presentation(model: Variant, at: Vector2, immediate := false) -> void:
@@ -90,9 +68,6 @@ func hide_elements_hover() -> void:
 func hide_preview() -> void:
 	_pending_presentation = null
 	super.hide_preview()
-	if _touch_close != null:
-		_touch_close.hide()
-		_touch_play.hide()
 
 func queue_preview(card_instance: TCGCardInstance, hover_global_pos: Vector2, is_hand_card: bool = false, board_state: TCGBoardState = null, is_player: bool = true, immediate: bool = false) -> void:
 	_pending_presentation = null
@@ -138,9 +113,9 @@ func _after_preview_shown() -> void:
 	_creature_panel._atk_ability_text.mouse_filter = Control.MOUSE_FILTER_STOP if _click_preview and not input_passthrough else Control.MOUSE_FILTER_IGNORE
 
 func _position_preview(hovered_card_global_pos: Vector2) -> void:
-	# Deliberate click/touch inspection remains centered. Automatic desktop hover
-	# follows the shared TCG cursor-adjacent placement and flips at screen edges.
-	if _click_preview or UITouch.is_touch_device():
+	# Deliberate browser-style inspection remains centered. Desktop hover and a
+	# held touch share the cursor/finger-adjacent placement and edge flipping.
+	if _click_preview:
 		var viewport := get_viewport_rect().size
 		if viewport.x < 10.0 or viewport.y < 10.0:
 			return
@@ -148,15 +123,10 @@ func _position_preview(hovered_card_global_pos: Vector2) -> void:
 		_preview_panel.position = (viewport - panel_size) * 0.5
 	else:
 		super._position_preview(hovered_card_global_pos)
-	if _touch_close != null:
-		# The base controller calls this before it marks the preview visible, so
-		# get_preview_rect() deliberately reports an empty rectangle at this point.
-		# The panel's rect is already laid out and is the stable touch-control anchor.
-		var rect := _preview_panel.get_global_rect()
-		_touch_close.position = rect.position - Vector2(8, 8)
-		_touch_play.position = Vector2(rect.get_center().x - _touch_play.custom_minimum_size.x * 0.5, rect.end.y + 10)
-		_touch_close.show()
-		_touch_play.visible = _touch_hand_index >= 0
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and not _click_preview and _preview_panel != null:
+		hide_preview()
 
 func _input(event: InputEvent) -> void:
 	if not _preview_visible or _static_mode:

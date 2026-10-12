@@ -117,6 +117,8 @@ func recover_and_check() -> void:
 	check(collection.owned_count(CARD) == int(expected.owned), "restart recovers exact inventory")
 	check(CurrencyMgr.get_doubloons_raw() == 777, "all Electrum recovery leaves shared Doubloons untouched")
 	check(int(collection.progression_state().wins.get("1", 0)) == int(expected.progress), "quest event recovers once with match reward")
+	check(collection.progression_state().get("score_history", []).size() == int(expected.progress),
+		"score history recovers exactly once with match reward")
 	check(int(AchievementMgr._mod_progress.get("mod:iconic_elements:campaign_win", 0)) == int(expected.progress), "restart recovers achievement event exactly once")
 	if expected.operation in ["reward", "spin"]:
 		check(CurrencyMgr.apply_currency_transaction(Collection.CURRENCY_ID, expected.identity, 999, {}, str(ProfileMgr.get_profile_id())) == OK, "retry committed identity succeeds")

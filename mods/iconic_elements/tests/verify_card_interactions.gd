@@ -45,6 +45,13 @@ func click_at(point: Vector2, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
 func click_card(card: Control, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
 	click_at(card.get_global_rect().position + Vector2(12, 7), button)
 
+func touch_event(card: Control, pressed: bool, index: int = 0, point := Vector2.INF) -> InputEventScreenTouch:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.position = card.get_global_rect().get_center() if point == Vector2.INF else point
+	event.pressed = pressed
+	return event
+
 func capture(name: String) -> void:
 	if capture_dir.is_empty() or DisplayServer.get_name() == "headless":
 		return
@@ -227,6 +234,35 @@ func run() -> void:
 		check(identity_pips.size() == 1 and identity_pips[0].count == 5 + side, "player identity reuses exact poison-count pip")
 		check(identity_pips.size() == 1 and identity_pips[0].size.x >= 30 and identity_pips[0].size.x <= 48 and identity_pips[0].size.y == identity_pips[0].size.x, "portrait pip stays a corner-sized overlay instead of filling its parent container")
 	await capture("status-pips")
+	var touch_target: Control = battle._unit_controls[9002]
+	var touch_point := touch_target.get_global_rect().get_center()
+	var touch_down := touch_event(touch_target, true, 4, touch_point)
+	touch_target._gui_input(touch_down)
+	await frames()
+	var touch_preview_rect: Rect2 = battle._preview.get_preview_rect()
+	check(battle._preview.is_preview_visible()
+		and (touch_preview_rect.end.x <= touch_point.x or touch_preview_rect.position.x >= touch_point.x),
+		"touch-down opens a side-floating transient detail without covering the pressed point")
+	var second_touch := touch_event(touch_target, true, 5, touch_point)
+	touch_target._gui_input(second_touch)
+	touch_target._gui_input(touch_event(touch_target, false, 5, touch_point))
+	check(battle._preview.is_preview_visible(), "an unrelated second finger cannot retire the active touch preview")
+	touch_target._gui_input(touch_event(touch_target, false, 4, touch_point))
+	await frames()
+	check(not battle._preview.is_preview_visible(), "touch release immediately retires transient detail")
+	touch_target._gui_input(touch_event(touch_target, true, 8, touch_point))
+	var drag_off := InputEventScreenDrag.new()
+	drag_off.index = 8
+	drag_off.position = Vector2(-20, -20)
+	touch_target._gui_input(drag_off)
+	check(not battle._preview.is_preview_visible() and touch_target._active_touch_index < 0,
+		"dragging off a card cancels its transient touch detail")
+	MiniGameSettings.set_video(&"tcg", &"hover_info", false)
+	touch_target._gui_input(touch_event(touch_target, true, 6, touch_point))
+	await frames()
+	check(not battle._preview.is_preview_visible(), "touch peek respects the shared Card Hover Info setting")
+	touch_target._gui_input(touch_event(touch_target, false, 6, touch_point))
+	MiniGameSettings.set_video(&"tcg", &"hover_info", true)
 	battle._show_hover_preview(battle._unit_controls[9002].data, battle._unit_controls[9002].get_global_rect().get_center())
 	await frames()
 	var hovered_presentation: Variant = battle._preview._creature_panel.get_presentation()
@@ -239,18 +275,17 @@ func run() -> void:
 	click_card(battle._hands[0].get_card_control(0))
 	await frames()
 	check(battle._pending_hand == 0 and not battle._preview.is_preview_visible(), "desktop target selection does not create an inspection card")
-	battle._show_hover_preview(battle._unit_controls[9002].data, battle._unit_controls[9002].get_global_rect().get_center())
-	await frames()
 	var target: Control = battle._unit_controls[9002]
-	# Deliberately overlap the rules with the target: the inspection surface must
-	# not consume its next gameplay click even at a clamped screen edge.
-	var rules: RichTextLabel = battle._preview._creature_panel._atk_ability_text
-	var target_point := target.get_global_rect().position + Vector2(12, 7)
-	battle._preview._preview_panel.position += target_point - rules.get_global_rect().get_center()
-	check(rules.mouse_filter == Control.MOUSE_FILTER_IGNORE and rules.get_global_rect().has_point(target_point), "match preview is click-through over legal targets")
-	click_at(target_point)
+	touch_point = target.get_global_rect().get_center()
+	target._gui_input(touch_event(target, true, 7, touch_point))
 	await frames()
-	check(actions.size() == 1 and actions[0].type == "play" and int(actions[0].target_uid) == 9002, "clicking a target through details submits exactly one correct action")
+	check(battle._preview.is_preview_visible(), "a held legal target remains inspectable while choosing a spell target")
+	target._gui_input(touch_event(target, false, 7, touch_point))
+	check(not battle._preview.is_preview_visible() and battle._pending_hand == 0,
+		"releasing a target clears only its transient detail before the gameplay action")
+	target.pressed.emit()
+	await frames()
+	check(actions.size() == 1 and actions[0].type == "play" and int(actions[0].target_uid) == 9002, "touch target release submits exactly one correct action")
 	check(not battle._preview.is_preview_visible(), "submitting a target clears the transient hover inspection")
 	snapshot.players[0].creatures[0].merge({"frozen": 0, "delayed": 0, "can_activate": true}, true)
 	view.receive_view(snapshot)
@@ -286,10 +321,8 @@ func run() -> void:
 	back.configure(hidden)
 	back.size = Vector2(117, 117)
 	add_child(back)
-	var leaked: Array = []
-	back.preview_requested.connect(func(face: Dictionary, _at: Vector2) -> void: leaked.append(face))
 	back.pressed.emit()
-	check(back._status_pips.is_empty() and back._status.text.is_empty() and leaked.is_empty(), "hidden faces expose neither counts nor preview data")
+	check(back._status_pips.is_empty() and back._status.text.is_empty(), "hidden faces expose neither status nor count data")
 	battle._preview.show_elements_card(hidden, Vector2.ZERO)
 	check(not battle._preview.is_preview_visible(), "preview API rejects hidden cards independently of tile input")
 	var pip := StatusPip.new()

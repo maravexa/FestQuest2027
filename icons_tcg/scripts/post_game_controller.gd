@@ -64,6 +64,9 @@ const _PLACEHOLDER_WIDTH_RATIO: float = 0.85
 ## one — the honest failure, and one the player can fix by resizing.
 const _SLOT_MIN_SCALE: float = 0.55
 const _SPOILS_FLASH_GAP: float = 18.0
+## The side readouts yield before the three reward reels. They keep a compact
+## readable footprint, but no longer reserve two additional reel-sized columns.
+const _SPOILS_AUX_MIN_EDGE: float = 64.0
 
 # --- Review tab -------------------------------------------------------------
 ## The review is split into two independently scrolling columns: the numbers on the left, every
@@ -456,15 +459,21 @@ func _on_frame_resized() -> void:
 		# own (the action bar spins). Counting a button that is not there overstated the machine's
 		# height by a whole touch-floored button, under-scaled the reels, and left the band of empty
 		# felt under them that this fit exists to avoid.
-		# Reels occupy half the body height. The remaining vertical space evenly frames
-		# the status row and machine, while symmetric side reserves keep the reels truly
-		# centred even though the latest-prize preview is pinned to the right edge.
-		var side_reserve: float = SlotMachineController.REEL_SIZE.x + _SPOILS_FLASH_GAP
-		var width_fit: float = usable / (SlotMachineController.natural_width() + side_reserve * 2.0)
-		var height_fit: float = column_content_height() * 0.5 / SlotMachineController.REEL_SIZE.y
+		# Size the three reels first. The spin counter and latest-prize flash get only
+		# compact side reserves, then independently consume whatever gutter remains.
+		# Height pays the real status+reel composition instead of arbitrarily limiting
+		# the reels to half the body.
+		var compact_sides: float = (_SPOILS_AUX_MIN_EDGE + _SPOILS_FLASH_GAP) * 2.0
+		var width_fit: float = maxf(1.0, usable - compact_sides) / SlotMachineController.natural_width()
+		var height_fit: float = column_content_height() / SlotMachineController.natural_height(false)
 		var fit: float = minf(width_fit, height_fit)
 		var scale := clampf(fit, _SLOT_MIN_SCALE, SlotMachineController.REEL_SCALE_FULL)
 		_slot_machine.set_reel_scale(scale)
+		var reel_row_width := SlotMachineController.natural_width() * scale
+		var side_space := maxf(0.0, (usable - reel_row_width) * 0.5 - _SPOILS_FLASH_GAP)
+		var accessory_edge := clampf(side_space, _SPOILS_AUX_MIN_EDGE,
+			SlotMachineController.REEL_SIZE.x * scale)
+		var accessory_scale := accessory_edge / SlotMachineController.REEL_SIZE.x
 		var status_label: Label = _slot_machine._status_label
 		if status_label != null and status_label.get_parent() == _spoils_stage:
 			var reel_size := SlotMachineController.REEL_SIZE * scale
@@ -475,24 +484,24 @@ func _on_frame_resized() -> void:
 			status_label.offset_top = -reel_size.y * 0.5 - status_gap - SlotMachineController.STATUS_ROW_H * scale
 			status_label.offset_bottom = -reel_size.y * 0.5 - status_gap
 		if _spin_counter != null:
-			var counter_size := SlotMachineController.REEL_SIZE * scale
+			var counter_size := Vector2.ONE * accessory_edge
 			_spin_counter.custom_minimum_size = counter_size
 			_spin_counter.offset_left = 0.0
 			_spin_counter.offset_right = counter_size.x
 			_spin_counter.offset_top = -counter_size.y * 0.5
 			_spin_counter.offset_bottom = counter_size.y * 0.5
 			UITextStandard.attach(_spin_counter_label, UITextStandard.Role.HEADER,
-				{"context": TEXT_CONTEXT, "color": Color("#FFD24A"), "scale": scale})
+				{"context": TEXT_CONTEXT, "color": Color("#FFD24A"), "scale": accessory_scale})
 		if _reward_flash != null:
-			var flash_size := SlotMachineController.REEL_SIZE * scale
+			var flash_size := Vector2.ONE * accessory_edge
 			_reward_flash.custom_minimum_size = flash_size
 			_reward_flash.offset_left = -flash_size.x
 			_reward_flash.offset_right = 0.0
 			_reward_flash.offset_top = -flash_size.y * 0.5
 			_reward_flash.offset_bottom = flash_size.y * 0.5
-			_reward_flash_name.offset_top = -22.0 * scale
+			_reward_flash_name.offset_top = -22.0 * accessory_scale
 			UITextStandard.attach(_reward_flash_name, UITextStandard.Role.CAPTION,
-				{"context": TEXT_CONTEXT, "color": Color.WHITE, "outlined": true, "scale": scale})
+				{"context": TEXT_CONTEXT, "color": Color.WHITE, "outlined": true, "scale": accessory_scale})
 
 	# Tiles are sized so a whole number of them spans the body with no slack. The column count is
 	# derived (not fixed) because tabbed mode hands this body the full screen width — and it is

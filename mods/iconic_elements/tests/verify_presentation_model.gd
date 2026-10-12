@@ -18,7 +18,7 @@ func _ready() -> void:
 func run() -> void:
 	var native := {"id": "pilot", "name": "Pilot", "kind": "creature", "element": 6,
 		"cost": 3, "cost_element": 6, "attack": 4, "hp": 5,
-		"description": "Own Attack — Gain 1 Fire.\nDeath — Deal 2 damage.",
+		"description": "Gain 1 Fire.\nDeal 2 damage.",
 		"abilities": [{"event": "OwnAttack", "names": ["Generate"], "text": "Gain 1 Fire."},
 			{"event": "Death", "names": ["Explosion"], "text": "Deal 2 damage."}],
 		"skills": [{"event": "ownattack", "skills": [{"id": "gain", "args": [1, 6]}]},
@@ -27,12 +27,21 @@ func run() -> void:
 	check(model.stable_id == &"pilot" and model.title == "Pilot", "native identity is retained")
 	check(model.costs.size() == 1 and int(model.costs[0].value) == 3, "resource cost is retained")
 	check(model.ability_sections.size() == 1, "native ability section is available")
-	check("[b]Own Attack · Generate[/b]" in Adapter.formatted_rules(native)
-		and "[b]Death · Explosion[/b]" in Adapter.formatted_rules(native),
-		"native ability names are bold in complete rules")
+	check("[b]Generate[/b]\nGain 1 Fire." in Adapter.formatted_rules(native)
+		and "[b]Explosion[/b]\nDeal 2 damage." in Adapter.formatted_rules(native)
+		and "Own Attack" not in Adapter.formatted_rules(native),
+		"native ability names lead their prose without event labels")
 	check(Adapter.formatted_rules({"kind": "spell", "name": "Chaos Seed",
-		"description": "A random effect is inflicted."}).begins_with("[b]Chaos Seed[/b]"),
-		"spell names are bold in card rules")
+		"cost": 1, "cost_element": 1, "description": "A random effect is inflicted."})
+		.begins_with("[b]%s : Chaos Seed[/b]\nA random effect is inflicted." % Adapter.cost_bbcode({"cost": 1, "cost_element": 1})),
+		"spell rules put quanta cost and name before their prose")
+	var activated := {"kind": "creature", "cast_cost": 3, "cast_element": 6,
+		"description": "3:6 Destroy target permanent.",
+		"abilities": [{"event": "Cast", "names": ["Destroy"]}]}
+	check(Adapter.formatted_rules(activated).begins_with("[b]%s : Destroy[/b]\nDestroy target permanent."
+		% Adapter.cost_bbcode(activated, true)) and "Cast" not in Adapter.formatted_rules(activated)
+		and Adapter.formatted_rules(activated).count(Adapter.cost_bbcode(activated, true)) == 1,
+		"activated rules use cost and spell name without a Cast label")
 	check(Adapter.state_color("neuro") == Color("f2cc4d")
 		and Adapter.state_color("adrenaline") == Color("62d26f"),
 		"Neurotoxin is yellow and Adrenaline is green")
@@ -52,12 +61,12 @@ func run() -> void:
 	check(detail._current_card == null, "presentation-bound detail drops legacy gameplay reference")
 	check(detail.get_presentation() == model, "presentation-bound detail exposes its display model")
 	check(title.text == "Pilot", "mounted detail shows native title")
-	check("Own Attack" in str(detail._rules_bbcode) and "Death" in str(detail._rules_bbcode),
+	check("Generate" in str(detail._rules_bbcode) and "Explosion" in str(detail._rules_bbcode),
 		"mounted detail shows native multi-trigger text")
 	tile.setup_presentation(hidden)
 	check(title.text.is_empty() and str(detail._rules_bbcode).is_empty(), "hidden rebind clears visible text")
 	tile.setup_presentation(model)
-	check(title.text == "Pilot" and "Own Attack" in str(detail._rules_bbcode), "visible rebind restores text")
+	check(title.text == "Pilot" and "Generate" in str(detail._rules_bbcode), "visible rebind restores text")
 	tile.queue_free()
 	var hand := HandTile.new()
 	hand.custom_minimum_size = Vector2(240, 340)

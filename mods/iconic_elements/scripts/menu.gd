@@ -20,8 +20,11 @@ const CurrencySymbol = preload("res://shared/ui/currency_symbol.gd")
 const RewardNotificationMarker = preload("res://shared/ui/reward_notification_marker.gd")
 const ModPopup = preload("res://mods/iconic_elements/scripts/popup.gd")
 const ElementGradientLabel = preload("res://mods/iconic_elements/scripts/element_gradient_label.gd")
+const ScoreTracker = preload("res://mods/iconic_elements/scripts/score_tracker.gd")
+const Progression = preload("res://mods/iconic_elements/scripts/progression_policy.gd")
 const MUSIC_INTRO_EXTENDED: StringName = &"iconic_elements_intro_extended"
 const MUSIC_FALSE_GOD: StringName = &"iconic_elements_false_god"
+const LOCKED_FALSE_GOD_COLOR := Color("777777")
 const MUSIC_TRACKS: Array[Dictionary] = [
 	{"id": MUSIC_INTRO_EXTENDED, "path": "res://mods/iconic_elements/assets/music/etg_intro_piano_extended.mp3", "title": "Elements Intro — Piano (Extended)", "gain_db": 20.7},
 	{"id": &"iconic_elements_intro_piano", "path": "res://mods/iconic_elements/assets/music/etg_intro_piano.mp3", "title": "Elements Intro — Piano", "gain_db": 1.2},
@@ -52,6 +55,7 @@ var _results_shown := false
 var _level_opponents: Dictionary = {}
 var _quest_button: Button
 var _oracle_button: Button
+var _score_button: Button
 var _quest_reward_marker: Control
 var _oracle_reward_marker: Control
 
@@ -137,12 +141,17 @@ func _build_menu() -> void:
 	heading.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	heading_slot.add_child(heading)
 	var progress: Dictionary = collection.progression_state()
-	var score := Style.label(title_row, "Score: %d" % int(progress.get("score", 0)), 28, Style.GOLD)
-	score.anchor_left = 1.0 / 3.0
-	score.anchor_right = 2.0 / 3.0
-	score.anchor_bottom = 1.0
-	score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	score.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var score_slot := MarginContainer.new()
+	score_slot.anchor_left = 1.0 / 3.0
+	score_slot.anchor_right = 2.0 / 3.0
+	score_slot.anchor_bottom = 1.0
+	title_row.add_child(score_slot)
+	_score_button = Style.button(score_slot, "SCORE: %d" % int(progress.get("score", 0)), _open_score_tracker, Style.GOLD)
+	_score_button.name = "ScoreTrackerButton"
+	_score_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_score_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_score_button.custom_minimum_size.x = 220
+	_score_button.tooltip_text = "Open your campaign score history."
 	var help_slot := MarginContainer.new()
 	help_slot.anchor_left = 2.0 / 3.0
 	help_slot.anchor_right = 1.0
@@ -177,6 +186,8 @@ func _build_levels(parent: Node) -> void:
 		var accent: Color = _level_accent(campaign_tier)
 		var foe_element := randi_range(1, 12)
 		var opponent: Dictionary = catalog.opponent_definition(id, foe_element, Time.get_ticks_usec() + id)
+		var unlocked := collection.level_unlocked(id)
+		var identity := _campaign_identity(level, opponent, unlocked)
 		_level_opponents[id] = opponent.duplicate(true)
 		var button := Button.new()
 		button.pressed.connect(_start_level.bind(id, opponent.duplicate(true)))
@@ -186,8 +197,8 @@ func _build_levels(parent: Node) -> void:
 		button.custom_minimum_size = Vector2(150, UITouch.min_target(120))
 		button.clip_text = true
 		button.tooltip_text = str(level.description)
-		button.disabled = not level.get("available", true) or opponent.is_empty() or not collection.level_unlocked(id)
-		if not collection.level_unlocked(id):
+		button.disabled = not level.get("available", true) or opponent.is_empty() or not unlocked
+		if not unlocked:
 			button.tooltip_text = "Complete the seven quests to unlock False Gods."
 		BountyVisuals.style_button(button, accent, not button.disabled)
 		level_buttons.append(button)
@@ -203,52 +214,46 @@ func _build_levels(parent: Node) -> void:
 		BountyVisuals.ignore_mouse(contents)
 		inset.add_child(contents)
 
-		# Shared campaign title band: the level name is the only text beside the tier icon.
+		# The level name stands alone; the outline keeps each tier color readable on its dark band.
 		var title_box := PanelContainer.new()
 		title_box.add_theme_stylebox_override("panel", BountyVisuals.title_style(accent))
 		BountyVisuals.ignore_mouse(title_box)
 		contents.add_child(title_box)
-		var header := HBoxContainer.new()
-		header.add_theme_constant_override("separation", 8)
-		BountyVisuals.ignore_mouse(header)
-		title_box.add_child(header)
-		var icon := TextureRect.new()
-		icon.name = "LevelIcon"
-		icon.texture = _level_icon(id)
-		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.custom_minimum_size = Vector2(42, 42)
-		icon.modulate = accent
-		BountyVisuals.ignore_mouse(icon)
-		header.add_child(icon)
-		var title := Style.label(header, str(level.name).to_upper(), 30, accent)
+		var title := Style.label(title_box, str(identity.title).to_upper(), 30, accent)
 		title.name = "LevelTitle"
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		title.clip_text = true
+		title.add_theme_color_override("font_outline_color", Color.BLACK)
+		title.add_theme_constant_override("outline_size", 8)
+		BountyVisuals.embolden_label(title, 0.6)
 
 		# Rarity owns a separate band and divider, matching the campaign poster hierarchy.
 		var rarity_box := PanelContainer.new()
 		rarity_box.add_theme_stylebox_override("panel", BountyVisuals.title_style(accent))
 		BountyVisuals.ignore_mouse(rarity_box)
 		contents.add_child(rarity_box)
-		var rarity := Style.label(rarity_box, str(level.rarity), 21, accent)
+		var rarity := Style.label(rarity_box, str(identity.rarity), 21, accent)
 		rarity.name = "RarityLabel"
 		rarity.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		rarity.clip_text = true
-		contents.add_child(_poster_divider(accent))
 
 		# The campaign portrait component owns responsive framing and the caption; Elements requests
 		# the complete uncropped source image and captions it with the rolled opponent deck name.
 		var art_id := _representative_art_id(opponent, campaign_tier)
 		var border_elements := _deck_border_elements(opponent)
 		var border_colors: Array[Color] = []
-		for element: int in border_elements:
-			border_colors.append(Adapter.element_color(element))
+		if identity.concealed:
+			border_colors.append(LOCKED_FALSE_GOD_COLOR)
+		else:
+			for element: int in border_elements:
+				border_colors.append(Adapter.element_color(element))
 		var portrait := BountyVisuals.portrait(art_id, accent, not button.disabled, button, true,
-			str(opponent.get("name", "Unknown Deck")), _campaign_portrait_texture(opponent, art_id),
-			border_colors, border_elements.size() > 3)
+			str(identity.caption), _campaign_portrait_texture(opponent, art_id), border_colors,
+			not identity.concealed and border_elements.size() > 3)
+		if identity.concealed:
+			_redact_campaign_portrait(portrait)
 		portrait.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		var portrait_holder := portrait.get_child(0) as Control
 		portrait_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -344,8 +349,6 @@ func _build_levels(parent: Node) -> void:
 	var quest: Dictionary = collection.quest_status()
 	_quest_button.tooltip_text = str(quest.get("text", ""))
 	_quest_reward_marker.visible = bool(quest.get("ready", false))
-	if _quest_reward_marker.visible:
-		_quest_button.text = "QUEST REWARD"
 	var oracle_service := Oracle.new()
 	oracle_service.configure(catalog)
 	_oracle_reward_marker.visible = oracle_service.available()
@@ -354,16 +357,43 @@ func _build_levels(parent: Node) -> void:
 		# bar's draw/input priority so Deck, Shop, and Exit remain clickable.
 		move_child(_profile_bar, get_child_count() - 1)
 
-func _level_icon(level: int) -> Texture2D:
-	match level:
-		0: return Adapter.shared_icon("icon_heart_living")
-		1: return Adapter.shared_icon("icon_outline_shield")
-		2: return Adapter.shared_icon("icon_swords_melee")
-		3: return Adapter.shared_icon("icon_bow_ranged")
-		4: return Adapter.shared_icon("icon_pentagram_spell")
-		5: return load("res://assets/element_symbols/white/gravity.png") as Texture2D
-		6: return Adapter.shared_icon("icon_skull_undead")
-	return null
+func _campaign_identity(level: Dictionary, opponent: Dictionary, unlocked: bool) -> Dictionary:
+	var concealed := int(level.get("id", -1)) == 6 and not unlocked
+	return {
+		"concealed": concealed,
+		"title": "???" if concealed else str(level.get("name", "")),
+		"rarity": "???" if concealed else str(level.get("rarity", "")),
+		"caption": "???" if concealed else str(opponent.get("name", "Unknown Deck")),
+	}
+
+func _redact_campaign_portrait(portrait: Control) -> void:
+	var frame := portrait.find_child("ArtFrame", true, false) as PanelContainer
+	var art := portrait.find_child("CardArt", true, false) as TextureRect
+	var caption := portrait.get_child(portrait.get_child_count() - 1) as Label
+	if frame == null:
+		return
+	# The shared locked treatment dims ordinary portraits; this concealment owns an opaque neutral face.
+	frame.modulate = Color.WHITE
+	if art != null:
+		art.hide()
+	if caption != null:
+		# Preserve the shared caption row's minimum height so this portrait aligns with every other tier.
+		caption.text = ""
+	var redaction := ColorRect.new()
+	redaction.name = "RedactedArt"
+	redaction.color = LOCKED_FALSE_GOD_COLOR
+	redaction.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(redaction)
+	var redacted_caption := Label.new()
+	redacted_caption.name = "RedactedCaption"
+	redacted_caption.text = "???"
+	redacted_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	redacted_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	redacted_caption.add_theme_color_override("font_color", Color.BLACK)
+	redacted_caption.add_theme_font_size_override("font_size", 30)
+	BountyVisuals.ignore_mouse(redacted_caption)
+	frame.add_child(redacted_caption)
+	BountyVisuals.embolden_label(redacted_caption, 0.7)
 
 func _level_accent(level: int) -> Color:
 	match level:
@@ -522,7 +552,7 @@ func _start_quickplay() -> void:
 	var battle := Battle.new()
 	battle.configure(catalog, match_state)
 	battle.action_requested.connect(_on_action)
-	battle.exit_requested.connect(_close_overlay)
+	battle.exit_requested.connect(_on_battle_exit_requested)
 	_mount_overlay(battle)
 	battle.refresh()
 	_begin_ai_if_needed()
@@ -575,12 +605,12 @@ func _start_level(level_id: int, preset_foe: Dictionary = {}) -> void:
 		oracle.consume_pet_battle(str(pet.id))
 	_reward_flow = Rewards.new()
 	match_state.set_meta("iconic_elements_entry_cost", cost)
-	_reward_flow.configure(match_state, 0, level_id, false, foe_deck)
+	_reward_flow.configure(match_state, 0, level_id, false, foe_deck, str(foe.get("name", "Unknown Deck")))
 	_results_shown = false
 	var battle := Battle.new()
 	battle.configure(catalog, match_state)
 	battle.action_requested.connect(_on_action)
-	battle.exit_requested.connect(_close_overlay)
+	battle.exit_requested.connect(_on_battle_exit_requested)
 	_mount_overlay(battle)
 	if level_id == 6:
 		AudioMgr.play_music(MUSIC_FALSE_GOD, 0.8)
@@ -686,6 +716,18 @@ func _open_oracle() -> void:
 	oracle.closed.connect(_close_overlay)
 	_mount_overlay(oracle)
 
+func _open_score_tracker() -> void:
+	if _overlay != null:
+		return
+	if not collection.load_profile():
+		_status.text = collection.error
+		return
+	var progression: Dictionary = collection.progression_state()
+	var tracker := ScoreTracker.new()
+	tracker.configure(Progression.chart_entries(progression), int(progression.get("score", 0)), catalog)
+	tracker.closed.connect(_close_overlay)
+	_mount_overlay(tracker)
+
 func _open_quests() -> void:
 	if not collection.load_profile():
 		_status.text = collection.error
@@ -769,6 +811,20 @@ func _mount_overlay(control: Control) -> void:
 	_overlay = control
 	add_child(control)
 	control.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+## Leaving a live Campaign battle is an immediate local forfeit. Use the native disconnect action
+## because an ordinary concede can remain pending until the conceding side's next turn; a screen
+## that is being removed cannot safely wait for that turn boundary. Practice matches retain their
+## existing no-progression exit, and sandbox/profile guards remain owned by RewardFlow.
+func _on_battle_exit_requested() -> void:
+	if launch_mode == "campaign" and match_state != null and match_state.winner < 0 \
+			and _reward_flow != null:
+		if not match_state.disconnect_side(0):
+			if _overlay != null and _overlay.has_method("_notice"):
+				_overlay._notice("The match could not be forfeited. Try again.", "error")
+			return
+		_reward_flow.settle()
+	_close_overlay()
 
 func _close_overlay() -> void:
 	_ai_generation += 1

@@ -1,7 +1,6 @@
 extends Button
 ## Square battlefield/hand card. Full rules use the shared floating preview;
 ## field ability captions hang immediately below their source square.
-signal preview_requested(card: Dictionary, at: Vector2)
 signal hover_preview_requested(card: Dictionary, at: Vector2)
 signal hover_preview_ended
 const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
@@ -28,21 +27,40 @@ var _status_pips: Dictionary = {}
 var _state_overlays: Dictionary = {}
 var _presentation_signature: int = -1
 var _hovered := false
-
-func _request_preview() -> void:
-	if not bool(data.get("hidden", false)):
-		preview_requested.emit(data.duplicate(true), get_global_mouse_position())
+var _active_touch_index := -1
 
 func _gui_input(event: InputEvent) -> void:
-	# Touch has no hover affordance, so a tap opens the full persistent inspection card.
-	# Desktop clicks remain reserved for the gameplay action on this Button.
-	if event is InputEventScreenTouch and event.pressed:
-		_request_preview()
-		accept_event()
-	elif event is InputEventMouseButton and event.pressed:
+	# Touch mirrors desktop hover for exactly the lifetime of the press. Do not
+	# accept the event: Button still owns the release-driven play/target action.
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if touch.pressed and _active_touch_index < 0:
+			_active_touch_index = touch.index
+			_hovered = true
+			_emit_hover_preview(touch.position)
+		elif not touch.pressed and touch.index == _active_touch_index:
+			_end_touch_hover()
+	elif event is InputEventScreenDrag:
+		var drag := event as InputEventScreenDrag
+		if drag.index == _active_touch_index and not get_global_rect().has_point(drag.position):
+			_end_touch_hover()
+	elif event is InputEventMouseButton and event.pressed and _active_touch_index < 0:
 		# A quick click after crossing a card must not leave a delayed hover card behind.
 		_hovered = false
 		hover_preview_ended.emit()
+
+func _emit_hover_preview(at: Vector2) -> void:
+	if not bool(data.get("hidden", false)):
+		hover_preview_requested.emit(data.duplicate(true), at)
+
+func _end_touch_hover() -> void:
+	_active_touch_index = -1
+	_hovered = false
+	hover_preview_ended.emit()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and _active_touch_index >= 0:
+		_end_touch_hover()
 
 func configure(card: Dictionary, small: bool = false) -> void:
 	data = card
@@ -142,6 +160,10 @@ func _ready() -> void:
 		_hovered = true
 		_request_hover_preview())
 	mouse_exited.connect(func() -> void:
+		# Screen drag/release owns the touch lifetime. Emulated mouse exits must not
+		# dismiss a held preview merely because its floating panel appeared nearby.
+		if _active_touch_index >= 0:
+			return
 		_hovered = false
 		hover_preview_ended.emit())
 	add_theme_stylebox_override("pressed", Adapter.panel_style(Color(0.25, 0.25, 0.25, 0.9), Color("ffe0a0"), 2, 2))
@@ -187,7 +209,7 @@ func _ready() -> void:
 
 func _request_hover_preview() -> void:
 	if not bool(data.get("hidden", false)) and not UITouch.is_touch_device():
-		hover_preview_requested.emit(data.duplicate(true), get_global_mouse_position())
+		_emit_hover_preview(get_global_mouse_position())
 
 func _band(color: Color) -> ColorRect:
 	var band := ColorRect.new()

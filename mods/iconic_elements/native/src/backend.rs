@@ -63,7 +63,7 @@ impl NativeEngine {
         match cmd {
             "catalog" => Ok(catalog(&parse_overrides(v)?)),
             "metadata" => Ok(
-                json!({"ok":true,"fx_names":FX_NAMES,"presentation_version":9,"rules_revision":env!("ICONIC_ELEMENTS_RULES_REVISION"),"upstream_revision":"1a86d6f81e020d781ad7c203cede320cced1ca64","set":"Original"}),
+                json!({"ok":true,"fx_names":FX_NAMES,"presentation_version":10,"rules_revision":env!("ICONIC_ELEMENTS_RULES_REVISION"),"upstream_revision":"1a86d6f81e020d781ad7c203cede320cced1ca64","set":"Original"}),
             ),
             "generate_deck" => {
                 let e1 = integer(v, "e1", 0, 12, None)? as i8;
@@ -950,6 +950,31 @@ mod observation_tests {
             .find(|event| event["type"]=="damage" && event["uid"]==attacker).unwrap();
         assert_eq!((acceleration["hp_after"].as_i64().unwrap(),
             acceleration["attack_after"].as_i64().unwrap()),(9,5));
+    }
+
+    #[test]
+    fn fire_shield_observes_surviving_scarabs_effective_hp() {
+        let mut engine = NativeEngine::default();
+        assert_eq!(engine.request(json!({"cmd":"start","starting_side":0,"seed":37,
+            "decks":[vec![1600;30],vec![1700;30]],"marks":[6,7]}))["ok"],true);
+        let g = engine.game.as_mut().unwrap();
+        let scarab = g.new_thing(2010,1);
+        g.addCrea(1,scarab);
+        let other_scarab = g.new_thing(2010,1);
+        g.addCrea(1,other_scarab);
+        let shield = g.new_thing(1605,2);
+        g.setShield(2,shield);
+
+        let response = engine.request(json!({"cmd":"action","type":"end_turn","side":0}));
+        let events = response["state"]["observations"].as_array().unwrap();
+        let retaliation = events.iter().find(|event| event["type"]=="damage"
+            && event["uid"]==scarab && event["source_uid"]==shield).unwrap();
+        let shown_hp = retaliation["hp_after"].as_i64().unwrap();
+        let live_hp = response["state"]["players"][0]["creatures"].as_array().unwrap().iter()
+            .find(|unit| unit["uid"]==scarab).unwrap()["hp"].as_i64().unwrap();
+        assert_eq!(shown_hp, live_hp);
+        assert!(shown_hp > 0, "surviving swarm HP must not be presented as a death");
+        assert!(!events.iter().any(|event| event["type"]=="death" && event["uid"]==scarab));
     }
 
     #[test]

@@ -1,7 +1,6 @@
 extends Control
 ## Persistent overlapping square cards, ordered like the classic vertical hand.
 signal card_pressed(index: int)
-signal preview_requested(card: Dictionary, at: Vector2)
 signal hover_preview_requested(card: Dictionary, at: Vector2)
 signal hover_preview_ended
 const Tile = preload("res://mods/iconic_elements/scripts/card_view.gd")
@@ -36,7 +35,6 @@ func update_cards(cards: Array) -> void:
 		card.selected = bool(data.get("presentation_selected", false))
 		card.targetable = bool(data.get("presentation_targetable", false))
 		if fresh:
-			card.preview_requested.connect(func(face: Dictionary, at: Vector2) -> void: preview_requested.emit(face, at))
 			card.hover_preview_requested.connect(func(face: Dictionary, at: Vector2) -> void: hover_preview_requested.emit(face, at))
 			card.hover_preview_ended.connect(func() -> void: hover_preview_ended.emit())
 			card.pressed.connect(func() -> void: card_pressed.emit(int(card.get_meta("hand_index"))))

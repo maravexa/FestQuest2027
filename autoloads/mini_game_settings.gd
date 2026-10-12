@@ -183,9 +183,8 @@ const VIDEO: Dictionary = {
 	&"tcg": [
 		{"key": &"animation_speed", "label": "Animation Speed", "type": "enum", "options": ["Instant", "Fast", "Slow"], "default": 1},
 		# Read by CardPreviewController.hover_info_enabled(): whether hovering (or, on touch,
-		# tapping) a card/creature pops the floating info preview. The match top bar's "?"
-		# toggle writes it; it exists because on a touchscreen a tap is hover and click at
-		# once, so the panel can cover the squares the player is about to play.
+		# holding) a card/creature pops the floating info preview. The match top bar's "?"
+		# toggle writes it; touch detail lasts only for the lifetime of the press.
 		{"key": &"hover_info", "label": "Card Hover Info", "type": "toggle", "default": true},
 		# Classic prints four coloured numbers (HP/DMG/SHD/SPD) across the top of every board card;
 		# Simple keeps DMG and SPD as numbers at the outer edges and turns HP and SHIELD into stacked

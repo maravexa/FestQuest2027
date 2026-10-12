@@ -68,7 +68,8 @@
       "presentation-shield-tracers.patch",
       "presentation-intermediate-charges.patch",
       "original-neurotoxin-game.patch",
-      "original-gravity-pull-weapons.patch"
+      "original-gravity-pull-weapons.patch",
+      "presentation-effective-hp.patch"
     ],
     "src/rs/src/text.rs": [
       "custom-cards-text.patch",

@@ -14,6 +14,7 @@ var side: int = 0
 var level: int = 0
 var multiplayer_mode: bool = false
 var opponent_ids: Array = []
+var opponent_name := ""
 var profile_id := ""
 var profile_path := ""
 var error := ""
@@ -29,12 +30,13 @@ var _pair_reward_pending := 0
 var _match_electrum_reward := 0
 const CURRENCY_ID := Collection.CURRENCY_ID
 
-func configure(p_engine: RefCounted, p_side: int = 0, p_level: int = 0, p_multiplayer: bool = false, p_opponent_ids: Array = []) -> void:
+func configure(p_engine: RefCounted, p_side: int = 0, p_level: int = 0, p_multiplayer: bool = false, p_opponent_ids: Array = [], p_opponent_name: String = "") -> void:
 	engine = p_engine
 	side = p_side if p_side in [0, 1] else -1
 	level = clampi(p_level, 0, Loot.LEVEL_SPINS.size() - 1)
 	multiplayer_mode = p_multiplayer
 	opponent_ids = p_opponent_ids.duplicate()
+	opponent_name = p_opponent_name
 	var profile: Node = _root().get_node("ProfileMgr")
 	# A reused terminal engine remains bound to the profile that began it.
 	if not engine.has_meta("iconic_elements_reward_profile"):
@@ -221,7 +223,24 @@ func settle() -> Dictionary:
 		"winner": int(engine.winner), "full_health_bonus": full_health,
 		"settled_at": Time.get_unix_time_from_system()}
 	var player: Dictionary = engine.players[side]
-	var progress: Dictionary = _collection.prepare_match_progress(won, level, int(player.hp), int(player.get("max_hp", 100)))
+	var opponent_side := 1 - side
+	var opponent: Dictionary = engine.players[opponent_side]
+	var elapsed_seconds := 0
+	if int(engine.get("started_at_ticks_msec")) > 0:
+		elapsed_seconds = maxi(0, roundi(float(Time.get_ticks_msec() - int(engine.get("started_at_ticks_msec"))) / 1000.0))
+	var progress: Dictionary = _collection.prepare_match_progress(won, level, int(player.hp), int(player.get("max_hp", 100)), {
+		"match_id": token,
+		"settled_at": int(receipt.matches[token].settled_at),
+		"opponent": str(opponent.get("name", opponent_name)),
+		"opponent_deck": str(opponent.get("deck_name", opponent_name)),
+		"opponent_portrait_id": str(opponent.get("portrait_card_id", "")),
+		"match_duration_seconds": elapsed_seconds,
+		"turns": int(engine.get("turn_number")),
+		"opponent_hp": int(opponent.get("hp", 0)),
+		"opponent_max_hp": int(opponent.get("max_hp", 100)),
+		"player_deck_remaining": int(player.get("deck_count", player.get("deck", []).size())),
+		"opponent_deck_remaining": int(opponent.get("deck_count", opponent.get("deck", []).size())),
+	})
 	if progress.error != OK:
 		_settlement.note = "Progression could not be saved; no new rewards were issued."
 		return _settlement.duplicate(true)

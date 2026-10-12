@@ -16,6 +16,7 @@ var revision := 0
 var level_id := 1
 var turn_number := 1
 var match_id := ""
+var started_at_ticks_msec := 0
 var events: Array[Dictionary] = []
 var event_sequence := 0
 var _event_revision := -1
@@ -74,6 +75,7 @@ func start(catalogue: Dictionary, decks: Array, marks: Array, seed_value: int = 
 	_damage_forecast_revision = -1
 	_damage_forecasts.clear()
 	match_id = Crypto.new().generate_random_bytes(16).hex_encode()
+	started_at_ticks_msec = Time.get_ticks_msec()
 	timer_seconds = -1.0
 	timer_duration = 0.0
 	level_id = 1

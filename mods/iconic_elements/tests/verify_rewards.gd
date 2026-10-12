@@ -4,6 +4,7 @@ const Match = preload("res://mods/iconic_elements/scripts/match.gd")
 const Loot = preload("res://mods/iconic_elements/scripts/loot_policy.gd")
 const Collection = preload("res://mods/iconic_elements/scripts/collection_service.gd")
 const Rewards = preload("res://mods/iconic_elements/scripts/reward_flow.gd")
+const Progression = preload("res://mods/iconic_elements/scripts/progression_policy.gd")
 const ProfileGuard = preload("res://mods/iconic_elements/tests/test_profile_guard.gd")
 var failures := 0
 var checks := 0
@@ -67,6 +68,33 @@ func check_loot_policy() -> void:
 	check(Loot.roll(catalog.cards, ["etg_v_1600"]).faces.is_empty(), "all-free deck has no reward fallback into Icons")
 	check(Loot.currency(0, 75, 100) == 1 and Loot.currency(3, 100, 100) == 40 and Loot.currency(4, 100, 100) == 80 and Loot.currency(6, 100, 100) == 120, "level rows apply full-health mastery to independent base+HP rewards")
 
+func check_score_consolidation() -> void:
+	var state := Progression.initial()
+	for index: int in 1102:
+		var won := index % 2 == 0
+		state = Progression.match_result(state, won, 0, 50, 100, {
+			"match_id": "history-%d" % index, "settled_at": index + 1,
+			"opponent": "Opponent", "opponent_deck": "Deck %d" % index,
+			"opponent_portrait_id": "etg_v_1603", "match_duration_seconds": 90,
+			"turns": 8, "opponent_hp": 0, "opponent_max_hp": 100,
+			"player_deck_remaining": 12, "opponent_deck_remaining": 7})
+	var history: Array = state.score_history
+	var archive: Array = state.score_archive
+	var represented := history.size()
+	for bucket: Dictionary in archive:
+		represented += int(bucket.match_count)
+	check(history.size() == Progression.HISTORY_LIMIT
+		and history[Progression.POINT_LIMIT - 1].kind == "point"
+		and history[Progression.POINT_LIMIT].kind == "detail",
+		"score retention keeps 900 compact points followed by 100 detailed matches")
+	check(not archive.is_empty() and archive.size() <= Progression.ARCHIVE_LIMIT
+		and archive.all(func(bucket: Dictionary) -> bool: return bucket.kind == "rollup"),
+		"older score points use a fixed-size aggressive rollup archive")
+	check(int(state.match_count) == 1102 and represented == 1102 and Progression.valid(state),
+		"consolidation preserves total match count, score continuity and a valid profile schema")
+	check(Progression.chart_entries(state).size() <= Progression.HISTORY_LIMIT + Progression.ARCHIVE_LIMIT,
+		"chart storage remains capped at the configured sample budget")
+
 func run() -> void:
 	var profile := get_node("/root/ProfileMgr")
 	profile.create_profile("IconicElements Rewards Test", "res://icons_tcg/data/test/test_player_deck.tres")
@@ -75,6 +103,7 @@ func run() -> void:
 	collection.configure(catalog)
 	check(collection.choose_starter(6) == OK, "reward fixture owns its selected Original starter")
 	check_loot_policy()
+	check_score_consolidation()
 	var engine = fresh()
 	var rewards = flow(engine)
 	var prize_cards: Array[CardDefinition] = rewards.reward_cards()
@@ -90,6 +119,12 @@ func run() -> void:
 	check(paid.fresh and paid.doubloons == 2 and paid.spins == 0 and paid.full_health_bonus,
 		"Level 0 doubles Electrum for a full-health victory without adding spins")
 	check(CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance + int(paid.doubloons), "legitimate currency credited")
+	collection.load_profile()
+	var first_history: Array = collection.progression_state().get("score_history", [])
+	check(first_history.size() == 1 and first_history[0].match_id == engine.match_id
+		and first_history[0].won and first_history[0].score_before == 0
+		and first_history[0].score_delta == 2 and first_history[0].score_after == 2,
+		"campaign settlement records one inspectable score point with its exact delta")
 	check(AchievementMgr.is_unlocked(&"mod:iconic_elements:first_victory"), "settled campaign win earns mod achievement")
 	check(rewards.settle() == paid and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance + int(paid.doubloons), "repeated terminal settlement pays once")
 	var duplicate = flow(engine)
@@ -114,6 +149,11 @@ func run() -> void:
 	balance = CurrencyMgr.get_currency(Collection.CURRENCY_ID)
 	var loss: Dictionary = flow(lost, 6).settle()
 	check(loss.fresh and loss.spins == 0 and loss.doubloons == 0 and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance, "defeat/concede no reward or currency penalty")
+	collection.load_profile()
+	var loss_point: Dictionary = collection.progression_state().score_history.back()
+	check(not loss_point.won and loss_point.level == 6 and loss_point.score_delta == -30
+		and loss_point.score_after == loss_point.score_before - 30,
+		"campaign defeats append a negative score point")
 	var sandbox = fresh()
 	sandbox.set_meta("iconic_elements_sandbox_used", true)
 	sandbox.winner = 0
@@ -176,6 +216,8 @@ func run() -> void:
 	var prize_flow = flow(champion, 6)
 	prize_flow.opponent_ids = ["etg_v_3620"]
 	var base_match_reward := int(prize_flow.settle().doubloons)
+	var original_window_size := get_window().size
+	var original_content_scale_size := get_window().content_scale_size
 	var result: PostGameController = prize_flow.present(self)
 	for _frame: int in 3:
 		await get_tree().process_frame
@@ -196,6 +238,39 @@ func run() -> void:
 		"spin count, centred reels and latest prize share one horizontal axis")
 	check(result._slot_machine._status_label.get_global_rect().end.y < reel_rect.position.y,
 		"the Electrum total floats above without shifting the reels")
+	get_window().size = Vector2i(1024, 600)
+	get_window().content_scale_size = Vector2i(1024, 600)
+	for _frame: int in 5:
+		await get_tree().process_frame
+	reel_rect = (result._slot_machine._reels[0]["panel"] as Control).get_global_rect().merge(
+		(result._slot_machine._reels[2]["panel"] as Control).get_global_rect())
+	var spoils_rect := result._spoils_stage.get_global_rect()
+	check(result._slot_machine.reel_scale > 0.7 and spoils_rect.encloses(reel_rect),
+		"1024x600 gives the three primary reels the body instead of pinning them to the minimum scale")
+	check(spoils_rect.encloses(result._spin_counter.get_global_rect())
+		and spoils_rect.encloses(result._reward_flash.get_global_rect()),
+		"1024x600 keeps both secondary Spoils panels contained around the reels")
+	get_window().size = Vector2i(600, 900)
+	get_window().content_scale_size = Vector2i(600, 900)
+	for _frame: int in 5:
+		await get_tree().process_frame
+	var narrow_reel_edge: float = (result._slot_machine._reels[0]["panel"] as Control).size.x
+	check(narrow_reel_edge > result._spin_counter.size.x
+		and narrow_reel_edge > result._reward_flash.size.x,
+		"narrow layouts shrink side readouts before shrinking the primary reels")
+	spoils_rect = result._spoils_stage.get_global_rect()
+	reel_rect = (result._slot_machine._reels[0]["panel"] as Control).get_global_rect().merge(
+		(result._slot_machine._reels[2]["panel"] as Control).get_global_rect())
+	check(spoils_rect.encloses(reel_rect)
+		and spoils_rect.encloses(result._spin_counter.get_global_rect())
+		and spoils_rect.encloses(result._reward_flash.get_global_rect())
+		and not reel_rect.intersects(result._spin_counter.get_global_rect())
+		and not reel_rect.intersects(result._reward_flash.get_global_rect()),
+		"narrow Spoils geometry remains contained and non-overlapping")
+	get_window().size = original_window_size
+	get_window().content_scale_size = original_content_scale_size
+	for _frame: int in 5:
+		await get_tree().process_frame
 	check(result._rewards_note_label.visible and result._rewards_note_label.text.contains("Electrum reward doubled"),
 		"Rewards tab explicitly reports the full-health Electrum multiplier")
 	var spin_balance := CurrencyMgr.get_currency(Collection.CURRENCY_ID)

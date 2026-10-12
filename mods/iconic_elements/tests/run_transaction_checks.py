@@ -22,6 +22,7 @@ def main():
             env = dict(os.environ)
             for variable, folder in (("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache")):
                 env[variable] = str(case / folder)
+            env["TCG_CONTRACT_USER_ROOT"] = str(case / "data")
             for phase in ("prepare", "recover"):
                 command = [args.godot, "--headless", "--path", str(root), "res://mods/iconic_elements/tests/verify_transactions.tscn", "--", f"--transaction-phase={phase}", f"--transaction-operation={operation}", f"--transaction-cut={cut}"]
                 result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=120)
