@@ -19,6 +19,12 @@ func bind_card(card: TCGCardInstance) -> void:
 	if card == null:
 		return
 	card.match_rng = match_rng
+	if card.definition != null:
+		match card.definition.card_class:
+			Constants.CardClass.ICON:
+				card.targetable_while_spawning = icons_targetable_while_spawning
+			Constants.CardClass.MINION:
+				card.targetable_while_spawning = minions_targetable_while_spawning
 	for gear: TCGCardInstance in [card.equipped_weapon, card.equipped_shield_gear,
 			card.equipped_armor, card.equipped_amulet, card.equipped_consumable]:
 		if gear != null:
@@ -97,8 +103,10 @@ var deckout_damage: int = Constants.DECKOUT_DAMAGE:
 	set(_value):
 		deckout_damage = Constants.DECKOUT_DAMAGE
 var spawn_points_per_turn: int = Constants.SPAWN_POINTS_PER_TURN
-var attack_shield_regen_rate: float = 0.0
-var defense_shield_regen_rate: float = 0.5
+var icons_targetable_while_spawning: bool = false
+var minions_targetable_while_spawning: bool = false
+var attack_shield_regen_rate: float = 1.0
+var defense_shield_regen_rate: float = 2.0
 
 ## Card-class SP discounts earned from the stance each side held at its latest turn start.
 ## `{side -> {CardClass -> reduction}}`; the active side's entry is replaced once per DRAW phase.
@@ -647,8 +655,9 @@ func get_adjacent_creatures(card: TCGCardInstance) -> Array[TCGCardInstance]:
 ##
 ## A creature must be targetable by the opposing side to screen its player: hiding behind
 ## UNTARGETABLE, stealth, or another protection cannot also make the identity square unreachable.
-## Row position still matters for targetable bodies: every living FRONT-row creature blocks,
-## including a newly played Minion, while a BACK-row creature only joins the defense once AWAKE.
+## Row position still matters for targetable bodies: every living FRONT-row creature blocks, while
+## a BACK-row creature only joins the defense once AWAKE. Standard spawning creatures are protected
+## and therefore do not screen either row; custom class settings may expose them.
 func has_face_blocker(defending_player: bool) -> bool:
 	for card: Variant in _front(defending_player):
 		var creature: TCGCardInstance = card as TCGCardInstance
@@ -666,7 +675,7 @@ func has_face_blocker(defending_player: bool) -> bool:
 ## Returns valid attack targets for the given attacker.
 ## Front-row-first rule: back row only targetable if front empty or attacker has DIRECT.
 ## DIRECT attackers can target any creature on the field (bypasses front-row-first rule).
-## PORTAL creatures, sleeping Icons (untargetable until AWAKE), UNTARGETABLE creatures, and
+## PORTAL creatures, spawn-protected creatures, UNTARGETABLE creatures, and
 ## STEALTH_100 (first turn) creatures are invisible to targeting (see can_be_targeted()).
 ## TAUNT creatures must be targeted first if present.
 ## Board awareness (UNTARGETABLE_UNTIL_LAST etc.) is refreshed here so game logic and AI see correct state.
@@ -851,8 +860,8 @@ func refresh_all_auras(force: bool = false) -> void:
 					self, is_player, creature)
 				var shield_rate: float = defense_shield_regen_rate \
 					if creature.stance == Constants.Stance.DEFENSE else attack_shield_regen_rate
-				creature.projected_upkeep_shield = creature.shield_after_regeneration(
-					ceili(float(maxi(creature.get_effective_shield(), 0)) * shield_rate))
+				creature.project_shield_upkeep(
+					TCGMatchRules.shield_regen_at_rate(creature.get_effective_shield(), shield_rate))
 			var new_effective: int = creature.get_effective_shield()
 			if new_effective > old_effective:
 				creature.current_shield += (new_effective - old_effective)
@@ -888,7 +897,8 @@ func get_creature_count(is_player: bool) -> int:
 # Drawing
 # ---------------------------------------------------------------------------
 
-## Draws up to the hand cap. An empty deck or a draw that runs dry deals five HP damage once
+## Draws into the hand up to its cap, discarding overflow to the owner's graveyard.
+## An empty deck or a draw that runs dry deals five HP damage once
 ## per attempt, bypassing shield. A full hand cannot prevent exhaustion of an already empty deck.
 ## Taking the last available card is successful; the next failed attempt causes exhaustion.
 ## Opening deals use apply_deckout=false. A request for zero cards is a no-op.
@@ -900,7 +910,8 @@ func draw_cards(is_player: bool, count: int, apply_deckout: bool = true) -> Dict
 	var deck: Array[TCGCardInstance] = get_deck(is_player)
 	var hand: Array[TCGCardInstance] = get_hand(is_player)
 	var exhausted: bool = deck.is_empty()
-	count = mini(count, maxi(max_hand_size - hand.size(), 0))
+	if not apply_deckout:
+		count = mini(count, maxi(max_hand_size - hand.size(), 0))
 	for i: int in range(count):
 		if deck.is_empty():
 			exhausted = true
@@ -908,8 +919,11 @@ func draw_cards(is_player: bool, count: int, apply_deckout: bool = true) -> Dict
 		var card: TCGCardInstance = deck.pop_back()
 		clear_deck_reveal(is_player)
 		bind_card(card)
-		hand.append(card)
-		drawn.append(card)
+		if hand.size() < max_hand_size:
+			hand.append(card)
+			drawn.append(card)
+		else:
+			move_to_graveyard(card)
 	var fatigue: int = 0
 	if apply_deckout and exhausted:
 		fatigue = damage_player(is_player, Constants.DECKOUT_DAMAGE, true)

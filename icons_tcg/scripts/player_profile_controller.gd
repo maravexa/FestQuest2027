@@ -1525,6 +1525,8 @@ func _build_picture_filters() -> Control:
 	for faction: int in Constants.GUILD_LOAD_ORDER:
 		_add_picture_filter_option(_picture_filter_faction,
 			str(Constants.GUILD_DISPLAY_NAMES.get(faction, Constants.GuildFaction.keys()[faction])), faction)
+		_picture_filter_faction.set_item_icon(_picture_filter_faction.get_item_count() - 1,
+			preload("res://icons_tcg/scripts/faction_theme.gd").texture(faction))
 	filters.add_child(_picture_filter_faction)
 
 	_picture_filter_element = _make_picture_filter_dropdown("All elements")

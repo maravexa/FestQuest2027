@@ -11,6 +11,7 @@ const THEME_EDITOR_PATH := "res://shared/ui/theme_editor/theme_editor.gd"
 const OBJECT_EDITOR_PATH := "res://shared/ui/object_editor/object_editor.gd"
 const MODPACK_EDITOR_PATH := "res://shared/ui/modpack_editor.gd"
 const MODPACK_PICKER_PATH := "res://shared/ui/modpack_picker.gd"
+const CORE_FACTION_EDITOR_PATH := "res://icons_tcg/ui/faction_settings_editor.gd"
 const ELEMENTS_LAUNCHER_PATH := "res://mods/iconic_elements/scripts/dev_editor_launcher.gd"
 
 ## Returns the top-level authoring tools that are valid in `game_context`. Contextual inspectors
@@ -25,6 +26,8 @@ static func entries(game_context: int) -> Array[Dictionary]:
 			_add(out, "deck_editor", "DECK EDITOR", "deck", "res://icons_tcg/scenes/deck_builder.tscn")
 			if context == DevCheats.Game.ICONIC_ELEMENTS:
 				_add(out, "elements_faction_editor", "FACTION EDITOR", "elements_faction", ELEMENTS_LAUNCHER_PATH, "Iconic Elements")
+			else:
+				_add(out, "tcg_faction_editor", "FACTION EDITOR", "core_faction", CORE_FACTION_EDITOR_PATH)
 		DevCheats.Game.ICONS_TD:
 			_add(out, "td_map_editor", "MAP EDITOR", "script", "res://icons_td/scripts/ui/td_map_editor.gd")
 			_add(out, "card_editor", "CARD EDITOR", "card", "res://icons_tcg/scenes/deck_builder.tscn")
@@ -93,6 +96,20 @@ static func open(entry: Dictionary, host: Node, profile_bar: Node, game_context:
 				if object_editor != null:
 					object_editor.open_for(host)
 					return true
+		"core_faction":
+			var script := load(CORE_FACTION_EDITOR_PATH) as GDScript
+			if script != null:
+				var editor: Control = script.new()
+				editor.z_index = 1100
+				editor.closed.connect(editor.queue_free)
+				editor.card_editor_requested.connect(func() -> void:
+					editor.queue_free()
+					profile_bar.call_deferred("open_editor", EditorNavBar.View.CARD_EDITOR))
+				editor.particle_editor_requested.connect(func() -> void:
+					editor.queue_free()
+					_open_particle_editor.call_deferred(host, game_context))
+				host.get_viewport().add_child(editor)
+				return true
 		"elements_faction":
 			var launcher := load(ELEMENTS_LAUNCHER_PATH) as GDScript
 			if launcher != null:

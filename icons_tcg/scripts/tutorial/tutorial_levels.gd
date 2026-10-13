@@ -55,7 +55,7 @@ const LEVELS: Array[Dictionary] = [
 					"type": "stance_change",
 				},
 				"title": "STANCES",
-				"body": "Right-click a creature, or press and hold on a touchscreen, to change its stance when that action is available.\nATTACK activates its attack ability; DEFENSE activates its defense ability. Either stance can attack unless an ability prevents it.\nEntering DEFENSE immediately adds its shield bonus, even from zero. Leaving DEFENSE removes that bonus, stopping at zero. Switching does not restore attacks already spent. Standard owner upkeep restores up to half the normal shield maximum in DEFENSE, rounded up, and none in ATTACK.",
+				"body": "Right-click a creature, or press and hold on a touchscreen, to change its stance when that action is available.\nATTACK activates its attack ability; DEFENSE activates its defense ability. Either stance can attack unless an ability prevents it.\nEntering DEFENSE immediately adds its shield bonus, even from zero. Leaving DEFENSE removes that bonus, stopping at zero. Switching does not restore attacks already spent. Standard owner upkeep regenerates the SHD stat (at least 1) in ATTACK and twice that amount in DEFENSE, capped at the shield maximum. Each Storm pip subtracts one from regeneration; a negative result drains shield. SHRED still lowers the shield maximum.",
 				"demo": "t1_stance",
 			},
 			{
@@ -126,7 +126,7 @@ const LEVELS: Array[Dictionary] = [
 					"element": Constants.ElementType.STORM,
 				},
 				"title": "SHOCKED",
-				"body": "STORM deals 1 damage per pip at owner upkeep, through shields before HP, then loses a pip.\nRemaining pips lower the shield recharge ceiling by one each. A defender with a normal maximum of 2 and one remaining Storm pip can recharge only up to 1.\nStorm does not immediately erase shield already above that ceiling. The example starts with a spent shield and two Storm pips.",
+				"body": "STORM deals 1 damage per pip at owner upkeep, through shields before HP, then loses a pip.\nShields regenerate by their SHD stat (at least 1) in ATK stance and twice that amount in DEF. Each remaining Storm pip subtracts one from this regeneration amount.\nA negative amount drains shield, floored at zero, without damaging HP. Storm reduces the regeneration rate rather than the shield maximum. The example starts with a spent shield and two Storm pips.",
 				"demo": "t2_storm",
 			},
 			{

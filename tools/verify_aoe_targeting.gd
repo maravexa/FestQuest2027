@@ -106,6 +106,7 @@ func _check_board_side_hit_test() -> void:
 func _check_live_match() -> void:
 	print("\n-- live match --")
 	var battle: Control = load("res://icons_tcg/scenes/card_battle.tscn").instantiate()
+	battle.opening_presentation_overrides = {"spin_duration": 0.0, "result_duration": 0.0, "flip_count": 0}
 	add_child(battle)
 	var deck: DeckDefinition = load("res://shared/data/decks/exotic/imperial_legion_legion_bulwark.tres")
 	var foe: DeckDefinition = load("res://shared/data/decks/exotic/shadow_legion_dark_shadows.tres")

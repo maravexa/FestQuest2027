@@ -169,17 +169,24 @@ func _verify_overlay_contract() -> void:
 			element: Constants.ElementType, attack_type: int, tracer: StringName,
 			impact: StringName, sound: StringName) -> void:
 		relayed.append_array([from, to, damage, element, attack_type, tracer, impact, sound]))
+	var relayed_offsets: Array[Vector2] = []
+	overlay.flash_arrow_added_with_offset.connect(func(_from: Vector2, _to: Vector2, _damage: int,
+			_element: Constants.ElementType, _attack_type: int, _tracer: StringName,
+			_impact: StringName, _sound: StringName, offset: Vector2) -> void:
+		relayed_offsets.append(offset))
 	var request := Overlay.FlashRequest.new(Vector2(2, 3), Vector2(8, 9), 5,
 		Constants.ElementType.FIRE)
 	request.attack_type = int(Constants.AttackType.RANGED)
 	request.tracer_particle_id = &"__none__"
 	request.impact_particle_id = &"__none__"
 	request.sound_effect_id = &"hit"
+	request.offset = Vector2(0, 26)
 	var arrivals := {"count": 0}
 	request.arrived.connect(func() -> void: arrivals.count += 1)
 	overlay.add_flash_request(request)
 	check(not overlay.is_idle() and relayed == [Vector2(2, 3), Vector2(8, 9), 5,
-		Constants.ElementType.FIRE, int(Constants.AttackType.RANGED), &"__none__", &"__none__", &"hit"],
+		Constants.ElementType.FIRE, int(Constants.AttackType.RANGED), &"__none__", &"__none__", &"hit"]
+		and relayed_offsets == [Vector2(0, 26)],
 		"request API preserves committed tracer relay fields")
 	overlay._process(Overlay.TRAVEL_TIME + 0.001)
 	overlay._process(Overlay.TRAVEL_TIME + 0.001)

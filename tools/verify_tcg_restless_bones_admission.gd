@@ -43,12 +43,41 @@ func snapshot(game: TCGMatchManager, chosen: TCGCardInstance) -> Dictionary:
 func add_restless(game: TCGMatchManager, side: bool) -> TCGCardInstance:
 	var chosen := card(&"sl_skeleton_warrior", side)
 	game.board_state.get_graveyard(side).append(chosen)
-	game.active_spawn_points = game.spawn_cost_for(chosen, side)
+	game.active_spawn_points = GraveyardResolver.restless_bones_cost(game.board_state, chosen, side)
 	return chosen
 
 
 func _ready() -> void:
 	await get_tree().process_frame
+	for side: bool in [true, false]:
+		var priced := manager()
+		priced.is_player_turn = side
+		var warrior := add_restless(priced, side)
+		var giant := card(&"sl_giant_skeleton", side)
+		check("side %s common Restless Bones costs printed 1 plus 1 SP" % side,
+			GraveyardResolver.restless_bones_cost(priced.board_state, warrior, side) == 2)
+		check("side %s odd Restless Bones costs printed 2 plus 1 SP" % side,
+			GraveyardResolver.restless_bones_cost(priced.board_state, giant, side) == 3)
+		priced.active_spawn_points = 1
+		var before := snapshot(priced, warrior)
+		check("side %s rejects a budget covering only the normal spawn price" % side,
+			not priced.validate_restless_bones(side, warrior).ok
+			and not GraveyardResolver.can_respawn_restless_bones(priced.board_state, side, 1, warrior)
+			and GraveyardResolver.restless_bones_candidates(priced.board_state, side, 1).is_empty()
+			and snapshot(priced, warrior) == before)
+		priced.board_state.turn_spawn_cost_reduction_scopes[side] = [{
+			"amount": 1, "card_class": Constants.CardClass.MINION, "subclass": "Skeleton",
+		}]
+		check("side %s Recruit Skeleton discounts the base but not the surcharge" % side,
+			GraveyardResolver.restless_bones_cost(priced.board_state, warrior, side) == 1
+			and GraveyardResolver.restless_bones_cost(priced.board_state, giant, side) == 2)
+		priced.board_state.turn_spawn_cost_reduction_scopes[side][0]["amount"] = 10
+		check("side %s oversized discounts cannot erase the 1 SP surcharge" % side,
+			GraveyardResolver.restless_bones_cost(priced.board_state, warrior, side) == 1
+			and GraveyardResolver.restless_bones_cost(priced.board_state, giant, side) == 1)
+		check("side %s discounted activation spends its full surcharge" % side,
+			priced._commit_restless_bones(side, warrior) and priced.active_spawn_points == 0)
+		priced.free()
 	var local := manager()
 	var local_card := add_restless(local, true)
 	var local_events: Array[String] = []
@@ -65,6 +94,8 @@ func _ready() -> void:
 	remote.restless_bones_resolved.connect(func(_card: TCGCardInstance, _cost: int) -> void: remote_events.append("activate"))
 	var remote_ok := remote.apply_remote_restless_bones(remote_card)
 	check("local and remote Restless Bones both commit", local_ok and remote_ok)
+	check("local and remote activations deduct the full 2 SP cost",
+		local.active_spawn_points == 0 and remote.active_spawn_points == 0)
 	check("local and remote commits have matching state and event order",
 		local.active_spawn_points == remote.active_spawn_points
 		and local_card.creature_state == remote_card.creature_state
@@ -77,7 +108,7 @@ func _ready() -> void:
 	var ai_card := add_restless(ai, true)
 	ai._run_ai_restless_bones(true)
 	check("AI uses the shared commit", ai.board_state.get_all_creatures(true).has(ai_card)
-		and ai._state_revision == 1)
+		and ai._state_revision == 1 and ai.active_spawn_points == 0)
 	ai.free()
 
 	var local_rejected := manager()
@@ -101,7 +132,7 @@ func _ready() -> void:
 	check("local request rejects insufficient SP without mutation",
 		not local_rejected.request_restless_bones(local_chosen)
 		and snapshot(local_rejected, local_chosen) == local_before)
-	local_rejected.active_spawn_points = local_rejected.spawn_cost_for(local_chosen, true)
+	local_rejected.active_spawn_points = GraveyardResolver.restless_bones_cost(local_rejected.board_state, local_chosen, true)
 	local_rejected.match_state = TCGMatchManager.MatchState.VICTORY
 	local_before = snapshot(local_rejected, local_chosen)
 	check("local request rejects a finished match without RNG, event, or state mutation",
@@ -136,7 +167,7 @@ func _ready() -> void:
 		before = snapshot(rejected, chosen)
 		check("side %s rejects insufficient SP without mutation" % side,
 			not rejected.apply_remote_restless_bones(chosen) and snapshot(rejected, chosen) == before)
-		rejected.active_spawn_points = rejected.spawn_cost_for(chosen, side)
+		rejected.active_spawn_points = GraveyardResolver.restless_bones_cost(rejected.board_state, chosen, side)
 		for slot: int in range(rejected.board_state.get_front_row(side).size()):
 			rejected.board_state.place_creature(card(&"tf_scraphopper", side), Constants.BoardRow.FRONT, slot, side)
 		before = snapshot(rejected, chosen)

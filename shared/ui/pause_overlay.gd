@@ -23,22 +23,6 @@ signal quit_requested
 const OBJECT_EDITOR_PATH: String = "res://shared/ui/object_editor/object_editor.gd"
 const PARTICLE_EDITOR_PATH: String = "res://shared/ui/particle_editor/particle_editor.gd"
 
-## Help readers by mini-game id. Only the card game has one so far — its content is the Icons 101
-## hint script — and a context with no entry hides the button rather than opening an empty reader,
-## which is why this is a table and not a bool. Adding Icons TD's own help later is one line.
-##
-## Referenced by PATH, not by class name, for the same reason as OBJECT_EDITOR_PATH: this overlay is
-## shared by five mini-game play screens and must not hard-depend on any one layer's code.
-const HELP_MENU_PATHS: Dictionary = {
-	&"tcg": "res://icons_tcg/ui/help_menu.gd",
-}
-
-## Per-game credits screen, resolved by PATH for the same reason HELP_MENU_PATHS is: this overlay is
-## shared by five mini-games and must not name a class that lives in one of them.
-const CREDITS_SCREEN_PATHS: Dictionary = {
-	&"tcg": "res://icons_tcg/ui/about_screen.gd",
-}
-
 ## Draw order for the whole overlay. Play screens raise their own furniture well above 0 — the Icons
 ## TCG hand panel sits at z 10 and is anchored across the bottom of the screen — so an overlay left
 ## at the default z was painted UNDER it and lost its lowest rows, Quit included. The pause menu is
@@ -79,7 +63,7 @@ var _settings_popup: MiniGameSettingsPopup = null
 ## The credits panel while it is open, else null — so a second press cannot stack two of them.
 var _credits_screen: Control = null
 ## The help reader while it is open, else null. Typed loosely because the reader lives in a layer
-## this shared overlay must not depend on — see HELP_MENU_PATHS.
+## this shared overlay must not depend on; the trusted UI descriptor supplies its scene path.
 var _help_menu: Control = null
 var _particle_context: StringName = &"core"
 var _particle_cards: Variant = []
@@ -87,6 +71,8 @@ var _particle_tile_factory: Callable
 var _particle_backdrop_factory: Callable
 var _particle_preview_factory: Callable
 var _particle_color_texture_factory: Callable
+## Validated data-only capabilities supplied by the trusted plugin that owns `_context`.
+var _ui_descriptor: Dictionary = {}
 
 
 func _init() -> void:
@@ -158,14 +144,14 @@ func _build_ui() -> void:
 	_settings_btn.visible = false
 
 	# The rules reader: every tutorial hint, browsable without waiting for a lesson to trigger it.
-	# Hidden until setup() resolves a mini-game that has one (see HELP_MENU_PATHS).
+	# Hidden until setup() resolves a mini-game descriptor that declares one.
 	_help_btn = _make_button(vbox, "Help")
 	_help_btn.pressed.connect(_on_help)
 	_help_btn.visible = false
 
 	# The credits roll on its own — no ProfileBar, no About heading, no Version or Licenses panels.
-	# Same gating as Help: shown only for a game that has a credits screen to show (see
-	# CREDITS_SCREEN_PATHS). A ProfileBar mid-match would offer DECK and SHOP chips that navigate
+	# Same gating as Help: shown only when the trusted descriptor declares a credits screen. A
+	# ProfileBar mid-match would offer DECK and SHOP chips that navigate
 	# away from a game in progress, which is why this opens the panel rather than the About screen.
 	_credits_btn = _make_button(vbox, "Credits")
 	_credits_btn.pressed.connect(_on_credits)
@@ -252,7 +238,13 @@ func setup(context_id: StringName, quit_label: String = "Quit", show_quit: bool 
 	_show_quit = show_quit
 	# The context's prefix is the mini-game id ("tcg_play" → "tcg"). Show Settings only when that
 	# game actually has settings registered, so a context without a settings slice hides the button.
-	_game = settings_game if settings_game != &"" else StringName(str(context_id).get_slice("_", 0))
+	_ui_descriptor = PluginLoader.get_ui_descriptor_for_context(context_id)
+	if settings_game != &"":
+		_game = settings_game
+	elif not _ui_descriptor.is_empty() and _ui_descriptor.settings_game_id != &"":
+		_game = _ui_descriptor.settings_game_id
+	else:
+		_game = StringName(str(context_id).get_slice("_", 0))
 	# Every row's visibility is decided in one place, so setup() and the submenu swap can never
 	# disagree about which list is showing.
 	_apply_menu_mode()
@@ -274,8 +266,8 @@ func _apply_menu_mode() -> void:
 		if is_instance_valid(extra):
 			extra.visible = not _in_dev_menu
 	_settings_btn.visible = not _in_dev_menu and MiniGameSettings.has_game(_game)
-	_help_btn.visible = not _in_dev_menu and HELP_MENU_PATHS.has(_game)
-	_credits_btn.visible = not _in_dev_menu and CREDITS_SCREEN_PATHS.has(_game)
+	_help_btn.visible = not _in_dev_menu and not str(_ui_descriptor.get("help_scene_path", "")).is_empty()
+	_credits_btn.visible = not _in_dev_menu and not str(_ui_descriptor.get("credits_scene_path", "")).is_empty()
 	# Re-read the flag on every swap rather than only at build time, so toggling DEV TOOLS from the
 	# Mods menu behind this overlay is reflected without the player having to re-open the pause menu.
 	_dev_btn.visible = not _in_dev_menu and DevTools.is_dev_tools_enabled()
@@ -317,7 +309,7 @@ func _on_settings() -> void:
 func _on_help() -> void:
 	if _help_menu != null and is_instance_valid(_help_menu):
 		return
-	var path: String = str(HELP_MENU_PATHS.get(_game, ""))
+	var path: String = str(_ui_descriptor.get("help_scene_path", ""))
 	if path.is_empty():
 		return
 	var reader: GDScript = load(path) as GDScript
@@ -331,7 +323,7 @@ func _on_help() -> void:
 func _on_credits() -> void:
 	if _credits_screen != null and is_instance_valid(_credits_screen):
 		return
-	var script: GDScript = load(str(CREDITS_SCREEN_PATHS.get(_game, ""))) as GDScript
+	var script: GDScript = load(str(_ui_descriptor.get("credits_scene_path", ""))) as GDScript
 	if script == null:
 		return
 	_credits_screen = script.open_credits_for(self) as Control

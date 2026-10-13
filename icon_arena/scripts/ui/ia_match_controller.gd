@@ -377,15 +377,16 @@ func _apply_view_mode() -> void:
 ## TAB is a hold-to-view scoreboard: shown while the key is down, hidden on release. Handled in _input
 ## (before the UI focus system) and marked handled so TAB doesn't walk focus between controls.
 func _input(event: InputEvent) -> void:
-	if not (event is InputEventKey) or (event as InputEventKey).echo:
+	if event is InputEventKey and (event as InputEventKey).echo:
 		return
-	var key := event as InputEventKey
-	if key.keycode != KEY_TAB:
+	if not event.is_action(&"arena_scoreboard"):
 		return
-	if key.pressed:
+	if event.is_action_pressed(&"arena_scoreboard"):
 		_show_scoreboard()
-	else:
+	elif event.is_action_released(&"arena_scoreboard"):
 		_hide_scoreboard()
+	else:
+		return
 	get_viewport().set_input_as_handled()
 
 

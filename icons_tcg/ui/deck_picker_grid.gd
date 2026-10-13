@@ -3,6 +3,7 @@ extends VBoxContainer
 
 signal entry_picked(entry: Dictionary)
 signal tiles_rebuilt
+const DeckPicture = preload("res://icons_tcg/ui/deck_profile_picture.gd")
 const COLUMN_COUNT: int = 4
 const TILE_MIN_SIZE := Vector2(90, 90)
 var current_key: String = ""
@@ -368,7 +369,7 @@ func _resize_tiles(grid: GridContainer, tiles: Array[Button]) -> void:
 
 func _make_deck_tile(entry: Dictionary) -> Button:
 	var deck: DeckDefinition = entry["deck"]
-	var guild: int = guild_of(deck)
+	var guild: int = int(entry.get("guild", DeckPicture.guild(deck)))
 	var fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
 	var alt: Color = Constants.GUILD_ALT_COLORS.get(guild, Color.WHITE)
 	var dark: Color = Constants.GUILD_COLORS.get(guild, Color(0.1, 0.1, 0.1))
@@ -402,8 +403,7 @@ func _make_deck_tile(entry: Dictionary) -> Button:
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var card_id: StringName = deck.get_profile_card_id(CardDatabase) if bool(deck.get_meta("use_local_portrait", false)) else DeckMgr.resolve_profile_card_id(deck, deck.card_ids.size() > 40)
-	picture.texture = CardDatabase.get_card_texture(card_id) if card_id != &"" else null
+	picture.texture = DeckPicture.texture(deck, bool(entry.get("xl", deck.card_ids.size() > 40)))
 	picture.modulate = Color.WHITE if picture.texture != null else dark
 	tile.add_child(picture)
 

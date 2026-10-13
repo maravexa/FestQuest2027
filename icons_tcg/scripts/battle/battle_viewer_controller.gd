@@ -45,7 +45,8 @@ func play_element_sfx(element: int) -> void:
 
 ## VIEWER: replays the host's recorded tracers as flash arrows on this board. Endpoints arrive as
 ## board-relative fractions (already vertically flipped per-recipient by the host when the viewer's
-## perspective is mirrored), so we map them straight back onto our own board's global rect.
+## perspective is mirrored), so we map endpoints and the optional parallel-lane vector straight
+## back onto our own board's global rect.
 func replay_tracers(events: Array) -> void:
 	if _bc._attack_arrows_overlay == null or _bc._game_board == null:
 		return
@@ -70,10 +71,12 @@ func replay_tracers(events: Array) -> void:
 		var tracer_id := StringName(str(ev.get("tp", "")))
 		var impact_id := StringName(str(ev.get("ip", "")))
 		var sound_id := StringName(str(ev.get("sfx", "")))
+		var offset := Vector2(float(ev.get("ox", 0.0)) * rect.size.x,
+			float(ev.get("oy", 0.0)) * rect.size.y)
 		# viewer_tracer_scale is 1.0 for live LAN; replay playback shortens tracer lifetimes with
 		# its speed control so a fast replay isn't buried under stale arrows.
 		_bc._attack_arrows_overlay.add_flash_arrow(from_global, to_global, dmg, element,
-			Vector2.ZERO, _bc.viewer_tracer_scale, ProjectileShape.Kind.BOLT, 1.0, attack_type,
+			offset, _bc.viewer_tracer_scale, ProjectileShape.Kind.BOLT, 1.0, attack_type,
 			Color.TRANSPARENT, tracer_id, impact_id, &"core", sound_id)
 		# Every tracer is a landed hit / heal (a dodge draws no arrow on the host either), so it is
 		# also the viewer's element-hit sound — the same element-keyed noise the host's
@@ -490,7 +493,7 @@ func highlight_attacker_selection(atk: TCGCardInstance) -> void:
 			_bc._game_board.highlight_graveyard(true, "conjure")
 		if GraveyardResolver.graveyard_has_recyclable_card(_bc._game_board.board_state, false, false):
 			_bc._game_board.highlight_graveyard(false, "conjure")
-	# No face blocker: light the enemy face even when a protected spawning Icon occupies the back row.
+	# No face blocker: light the enemy face even when a protected spawning creature occupies the board.
 	if not _bc._game_board.board_state.has_face_blocker(false):
 		_bc._game_board.highlight_identity(false, "valid_target")
 

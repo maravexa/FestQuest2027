@@ -108,10 +108,10 @@ func on_identity_hover_exited_preview() -> void:
 	# no-ops in that state, so this is safe to call unconditionally.
 	clear_hover_damage_preview()
 
-## Draws the direct-face hit preview for the currently selected attacker: one translucent tracer per
-## remaining combat turn from the attacker to the opponent's identity square, the summed damage as a
-## white floating number on the face, and the face lit red — mirroring _draw_attack_arrows' face
-## accounting so the manual (held-up) route reads like the auto direct-attack preview.
+## Draws the direct-face hit preview for the currently selected attacker: up to three parallel
+## translucent tracers for its remaining combat turns, the full summed damage as a white floating
+## number on the face, and the face lit red — mirroring _draw_attack_arrows' face accounting so the
+## manual (held-up) route reads like the auto direct-attack preview.
 func _update_face_hover_damage_preview() -> void:
 	clear_hover_damage_preview()
 	if _bc._attack_arrows_overlay == null or _bc.selected_attacker == null:
@@ -128,12 +128,13 @@ func _update_face_hover_damage_preview() -> void:
 	# why the stored count is a stale estimate until the creature's first swing commits it.
 	var turns: int = maxi(attacker.get_display_speed(), 1)
 	var arrows: Array[Dictionary] = []
-	# One tracer per remaining combat turn (multi-speed creatures show multiple lines), matching
-	# _draw_attack_arrows.
-	for _i: int in range(turns):
+	# Show at most the three shared lanes: centre first, then one on either side. The face number
+	# still reports every remaining swing when an unusually fast creature has more than three.
+	for lane: int in range(AttackArrowsOverlay.parallel_count(turns)):
 		arrows.append({
 			"from_global": attacker_pos, "to_global": face_pos,
 			"damage": damage, "element": element, "attack_type": attack_type,
+			"offset": AttackArrowsOverlay.parallel_offset(attacker_pos, face_pos, lane),
 		})
 	_bc._attack_arrows_overlay.set_preview_arrows(arrows)
 	_bc._game_board.highlight_identity(false, "valid_target")

@@ -381,21 +381,39 @@ func _session_deck() -> DeckDefinition:
 func _update_deck_caption() -> void:
 	if _deck_btn != null:
 		if session != null and not session.mod_identity.is_empty():
-			_deck_btn.disabled = true
-			_deck_btn.tooltip_text = "Return to the mod menu to choose a mark and loadout."
+			_deck_btn.disabled = _available_deck_entries().is_empty()
+			_deck_btn.tooltip_text = "Choose session deck"
 		preload("res://icons_tcg/ui/multiplayer_deck_portrait.gd").populate(_deck_btn, _session_deck())
 
 func _open_deck_popup() -> void:
-	if session != null and not session.mod_identity.is_empty():
-		return
 	_close_deck_popup()
 	_deck_popup = SAVED_DECK_PICKER_SCRIPT.new()
 	var active: DeckDefinition = _session_deck()
-	if active != null:
-		_deck_popup.current_key = SavedDeckPickerPopup.deck_key(active, active.card_ids.size() > 40)
-	_deck_popup.deck_picked.connect(_pick_deck)
+	if session != null and not session.mod_identity.is_empty():
+		_deck_popup.current_key = str(session.mod_loadout.get("selected_key", ""))
+		_deck_popup.catalog_label = str(session.mod_identity.get("name", "MOD")).to_upper() + " DECKS"
+		_deck_popup.entries_provider = _available_deck_entries
+	else:
+		if active != null:
+			_deck_popup.current_key = SavedDeckPickerPopup.deck_key(active, active.card_ids.size() > 40)
+	_deck_popup.entry_picked.connect(_pick_deck_entry)
 	_deck_popup.dismissed.connect(_close_deck_popup)
 	add_child(_deck_popup)
+	if session != null and not session.mod_identity.is_empty():
+		_deck_popup.configure_catalog(str(session.mod_identity.get("name", "MOD")).to_upper() + " DECKS", false, false)
+		_deck_popup.set_search_context_menu_enabled(false)
+
+
+func _pick_deck_entry(entry: Dictionary) -> void:
+	if session != null and not session.mod_identity.is_empty():
+		if not session.select_mod_deck_entry(entry, true):
+			return
+		_selected_deck_name = (entry.deck as DeckDefinition).deck_name
+		_picked_deck = entry.deck
+		_update_deck_caption()
+		_close_deck_popup()
+		return
+	_pick_deck(entry.get("deck") as DeckDefinition)
 
 ## Registers `deck` as this session's deck: the session updates its handshake payload (and, for a
 ## client, relays the change so the host's authoritative roster entry follows). Lobby-scoped —
@@ -408,6 +426,18 @@ func _pick_deck(deck: DeckDefinition) -> void:
 	session.set_local_deck(MultiplayerSession.deck_ids_of(deck), MultiplayerSession.deck_guild_of(deck))
 	_update_deck_caption()
 	_close_deck_popup()
+
+
+func _available_deck_entries() -> Array:
+	if session != null and not session.mod_identity.is_empty():
+		return (session.mod_loadout.get("deck_entries", []) as Array).duplicate()
+	var decks: Array[DeckDefinition] = SavedDeckPickerPopup.available_decks()
+	decks.append_array(SavedDeckPickerPopup.available_decks(true))
+	var entries: Array = []
+	for deck: DeckDefinition in decks:
+		entries.append({"deck": deck, "xl": deck.card_ids.size() > 40,
+			"key": SavedDeckPickerPopup.deck_key(deck, deck.card_ids.size() > 40)})
+	return entries
 
 func _close_deck_popup() -> void:
 	if _deck_popup != null and is_instance_valid(_deck_popup):

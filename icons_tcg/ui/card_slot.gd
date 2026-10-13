@@ -131,6 +131,8 @@ var _current_stance: Constants.Stance = Constants.Stance.ATTACK
 var _overlay_container: Control = null
 var _overlay_bg: ColorRect = null
 var _overlay_label: Label = null
+var _spawn_orbit: CPUParticles2D = null
+var _spawn_orbit_extent: float = 0.0
 var _sleeping_card_back: PanelContainer = null
 var _attack_indicator: Panel = null
 
@@ -144,6 +146,8 @@ var _pip_overlay: Control = null
 var _pip_column: VBoxContainer = null
 
 const _PIP_SCENE := preload("res://icons_tcg/ui/element_pip.tscn")
+const _SPAWN_ORBIT_PRESET := preload("res://shared/data/particles/core_spawn_rainbow_orbit.tres")
+const _PARTICLE_QUALITY := preload("res://shared/vfx/particle_quality.gd")
 
 ## Height of one element's pip row. ElementPip asks for PIP_SIZE + 2 px; this is that plus a hair of
 ## breathing room so adjacent rows do not look like one blob. The column carries only the elements
@@ -544,12 +548,23 @@ func _build_overlays() -> void:
 	_overlay_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_container.add_child(_overlay_bg)
 
+	# SPAWNING uses the same orbital motion language as Aether Orbit, but with a full rainbow
+	# palette. It loops only while this plate is active and follows the per-game particle tier.
+	_spawn_orbit = CPUParticles2D.new()
+	_spawn_orbit.visible = false
+	_spawn_orbit.emitting = false
+	_spawn_orbit.local_coords = true
+	_spawn_orbit.z_index = 1
+	_overlay_container.add_child(_spawn_orbit)
+	_overlay_container.resized.connect(_configure_spawn_orbit)
+
 	_overlay_label = Label.new()
 	_overlay_label.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_overlay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_overlay_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_overlay_label.add_theme_font_size_override("font_size", 13)
 	_overlay_label.add_theme_color_override("font_color", Color.WHITE)
+	_overlay_label.z_index = 2
 	_overlay_container.add_child(_overlay_label)
 
 	# Attack indicator — subtle glow strip at bottom of the slot (not the card frame)
@@ -619,6 +634,7 @@ func update_display(card_instance: TCGCardInstance) -> void:
 		_portrait_layout.visible = false
 		_sleeping_card_back.visible = true
 		_overlay_container.visible = false
+		_set_spawn_orbit_active(false)
 		_update_pips(null)
 		# Face-down portal cards always read as a portrait card-back.
 		_apply_stance_ratio(Constants.Stance.ATTACK)
@@ -722,6 +738,7 @@ func _compute_display_sig(card: TCGCardInstance) -> Dictionary:
 		# showing last turn's forecast.
 		"regen_hp": card.projected_upkeep_heal,
 		"regen_shd": card.projected_upkeep_shield,
+		"blocked_regen_shd": card.projected_upkeep_shield_blocked,
 		# Not a property of the card at all — but the signature is what decides whether this slot
 		# repaints, and flipping Classic/Simple has to repaint every square that is otherwise
 		# unchanged. Cheaper than invalidating all 18 slots from the settings signal.
@@ -730,7 +747,13 @@ func _compute_display_sig(card: TCGCardInstance) -> Dictionary:
 
 ## Repaints when the board-card display mode flips under a live match.
 func _on_video_setting_changed(game: StringName, key: StringName) -> void:
-	if game != &"tcg" or key != &"card_display":
+	if game != &"tcg":
+		return
+	if key == &"particle_quality":
+		_configure_spawn_orbit()
+		_set_spawn_orbit_active(_card != null and _card.is_spawning())
+		return
+	if key != &"card_display":
 		return
 	if _card == null:
 		return
@@ -752,6 +775,7 @@ func clear_display() -> void:
 	_portrait_layout.visible = false
 	_sleeping_card_back.visible = false
 	_overlay_container.visible = false
+	_set_spawn_orbit_active(false)
 	_attack_indicator.visible = false
 
 	_base_style.bg_color = EMPTY_BG
@@ -933,8 +957,8 @@ func _update_stats_bar(
 ##
 ## Each bar is also told how much of its empty run comes BACK at the next upkeep, which it marks with
 ## a dash per cell (see StatSegmentBar). Both numbers come from the engine's own projections rather
-## than from arithmetic here — TCGCardInstance.projected_shield() is the very expression
-## reset_shields() assigns, and TCGUpkeepResolver.project_upkeep_heal() is built from the helpers
+## than from arithmetic here — TCGCardInstance.project_shield_upkeep() shares regeneration's
+## signed calculation, and TCGUpkeepResolver.project_upkeep_heal() is built from the helpers
 ## that pay the healing out — so what the card promises and what the turn delivers cannot drift.
 func _update_simple_stats(card_instance: TCGCardInstance) -> void:
 	_set_stat_label(_simple_d_label, card_instance.get_effective_attack(), 0, Constants.STAT_COLORS.dmg)
@@ -956,7 +980,7 @@ func _update_simple_stats(card_instance: TCGCardInstance) -> void:
 		_simple_shd_bar.set_scale_total(span)
 		_simple_shd_bar.set_values(card_instance.current_shield, shd_max,
 			card_instance.projected_upkeep_shield - card_instance.current_shield,
-			maxi(0, shd_max - card_instance.projected_shield()))
+			card_instance.projected_upkeep_shield_blocked)
 		_simple_shd_bar.set_preview(_preview_shield_loss)
 
 
@@ -1237,6 +1261,7 @@ func _update_pips(card_instance: TCGCardInstance) -> void:
 
 func _update_overlays(card_instance: TCGCardInstance) -> void:
 	_overlay_container.visible = false
+	_set_spawn_orbit_active(false)
 
 	# STUNNED is a "cannot act" plate, so it is only drawn when the stun has actually taken the
 	# creature's whole combat. A stun is now a sub-turn tax (TCGCardInstance.get_effective_speed), so
@@ -1249,15 +1274,16 @@ func _update_overlays(card_instance: TCGCardInstance) -> void:
 		_overlay_label.text = "STUNNED (%d)" % card_instance.lost_turn_count
 		_overlay_label.add_theme_color_override("font_color", Color.WHITE)
 	elif card_instance.is_spawning():
-		# SPAWNING: played this turn, cannot act yet — and, unlike a stun, cannot be touched by the
-		# ENEMY either (TCGCardInstance.is_targetable_by). It reads with the same plate BURROWED
-		# uses, because it is the same idea: the creature is on the board but out of reach. It used
+		# SPAWNING: played this turn and cannot act yet. Standard also keeps it out of the enemy's
+		# reach; custom match rules may expose either creature class while retaining this plate. It
+		# reads with the same plate BURROWED uses, because the default protection is the same idea. It used
 		# to say "STUNNED (1 turn)", which named the wrong mechanic — a stun is something done TO
 		# you by the opponent, summoning sickness is not, and the two now behave differently.
 		_overlay_container.visible = true
 		_overlay_bg.color = STUN_OVERLAY
 		_overlay_label.text = "SPAWNING"
 		_overlay_label.add_theme_color_override("font_color", Color.WHITE)
+		_set_spawn_orbit_active(true)
 	elif card_instance.is_frozen:
 		_overlay_container.visible = true
 		_overlay_bg.color = Color(0.1, 0.2, 0.3, 0.5)
@@ -1270,6 +1296,34 @@ func _update_overlays(card_instance: TCGCardInstance) -> void:
 		_overlay_bg.color = STUN_OVERLAY
 		_overlay_label.text = "UNTARGETABLE"
 		_overlay_label.add_theme_color_override("font_color", Color.WHITE)
+
+func _configure_spawn_orbit() -> void:
+	if _spawn_orbit == null:
+		return
+	var extent := maxf(24.0, minf(_overlay_container.size.x, _overlay_container.size.y))
+	_spawn_orbit.position = _overlay_container.size * 0.5
+	if not is_equal_approx(extent, _spawn_orbit_extent):
+		_spawn_orbit_extent = extent
+		_SPAWN_ORBIT_PRESET.apply_to(_spawn_orbit, extent)
+		_spawn_orbit.one_shot = false
+		_spawn_orbit.explosiveness = 0.0
+	_PARTICLE_QUALITY.apply_to(_spawn_orbit, &"tcg")
+	var active := _overlay_container.visible and _card != null and _card.is_spawning() \
+		and _PARTICLE_QUALITY.enabled(&"tcg")
+	_spawn_orbit.visible = active
+	_spawn_orbit.emitting = active
+
+func _set_spawn_orbit_active(active: bool) -> void:
+	if _spawn_orbit == null:
+		return
+	var enabled := active and _PARTICLE_QUALITY.enabled(&"tcg")
+	var was_emitting := _spawn_orbit.emitting
+	if enabled:
+		_configure_spawn_orbit()
+	_spawn_orbit.visible = enabled
+	if enabled and not was_emitting:
+		_spawn_orbit.restart()
+	_spawn_orbit.emitting = enabled
 
 func _animate_stance_switch(new_stance: Constants.Stance) -> void:
 	if _tween != null and _tween.is_running():

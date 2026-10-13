@@ -15,6 +15,24 @@ func get_game_id() -> StringName:
 	return GAME_ID
 
 
+func get_ui_descriptor() -> Dictionary:
+	return {
+		"display_name": get_display_name(),
+		"description": "",
+		"icon_hint": get_icon_hint(),
+		"dimension_tag": "2D",
+		"sort_order": 10,
+		"achievement_game_id": &"icons_tcg",
+		"settings_game_id": &"tcg",
+		"mod_game_id": &"icons_tcg",
+		"pause_context_ids": [&"tcg_play"],
+		"help_scene_path": "res://icons_tcg/ui/help_menu.gd",
+		"credits_scene_path": "res://icons_tcg/ui/about_screen.gd",
+		"theme_contexts": [&"core", &"iconic_elements"],
+		"dev_game_context": DevCheats.Game.ICONS_MINIONS,
+	}
+
+
 ## Optional display metadata for the CyberGIRL MiniGames panel.
 func get_display_name() -> String:
 	return "Icons & Minions"

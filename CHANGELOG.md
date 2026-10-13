@@ -8,6 +8,12 @@ Player Profile → Settings → About.
 
 ## Unreleased
 
+## 0.7.1-Alpha
+
+- Fix Beast Tamer Jason's DEFENSE stance preview failing while formatting Heavy Armor's resistance text.
+
+## 0.7.0-Alpha
+
 ## 0.6.12-Alpha — card text and build provenance
 
 - Use compact colored `+ATK|+HP` buffs and percentage chance notation in Iconic Elements card rules.

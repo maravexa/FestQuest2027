@@ -66,7 +66,7 @@ const SCENARIOS: Dictionary = {
 		"caption": "Two Storm pips, with the shield already spent.",
 		"ally": [{"slot": 2, "card": "il_royal_guard", "stance": Constants.Stance.DEFENSE, "shield": 0, "stacks": {Constants.ElementType.STORM: 2}}],
 		"enemy": [],
-		"steps": [{"do": "end_turn"}, {"do": "caption", "text": "Storm ticked, then the remaining pip limited recharge."}],
+		"steps": [{"do": "end_turn"}, {"do": "caption", "text": "Storm ticked, then one remaining pip reduced DEF recharge from four to three; the two-point shield still refilled."}],
 		"side": false,
 	},
 	"t2_resist": {

@@ -110,6 +110,7 @@ func _check_graveyard_card_preview_request() -> void:
 func _check_graveyard_preview_panel() -> void:
 	print("\n-- graveyard preview integration --")
 	var battle: CardBattleController = load("res://icons_tcg/scenes/card_battle.tscn").instantiate()
+	battle.opening_presentation_overrides = {"spin_duration": 0.0, "result_duration": 0.0, "flip_count": 0}
 	add_child(battle)
 	var deck: DeckDefinition = load(
 		"res://shared/data/decks/exotic/imperial_legion_legion_bulwark.tres")

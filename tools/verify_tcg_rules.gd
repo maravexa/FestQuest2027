@@ -67,9 +67,18 @@ func _test_match_rules() -> void:
 	_ok("standard draw stays one with cards held", rules.draw_count(6), 1)
 	_ok("standard paid draw buys one card", rules.cards_per_paid_draw, 1)
 	_ok("standard paid draw costs one SP", rules.paid_draw_sp_cost, 1)
-	_ok("standard ATTACK SHD regen is off", rules.shield_regen_amount(5, 0), 0)
-	_ok("standard DEFENSE SHD regen is half, rounded up", rules.shield_regen_amount(5, 1), 3)
+	_ok("standard ATTACK SHD regen equals base", rules.shield_regen_amount(5, 0), 5)
+	_ok("standard DEFENSE SHD regen doubles base", rules.shield_regen_amount(5, 1), 10)
+	_ok("zero SHD has one ATTACK recharge before Storm", rules.shield_regen_amount(0, 0), 1)
+	_ok("zero SHD has two DEFENSE recharge before Storm", rules.shield_regen_amount(0, 1), 2)
+	var disabled_regen: Resource = rules.duplicate(true)
+	disabled_regen.attack_shield_regen_rate = 0.0
+	_ok("custom zero regen rate stays disabled", disabled_regen.shield_regen_amount(0, 0), 0)
 	_ok("standard base HP regen is off", rules.hp_regen_amount(9, 1), 0)
+	_ok("standard spawning Icons are enemy-untargetable",
+		rules.icons_targetable_while_spawning, false)
+	_ok("standard spawning Minions are enemy-untargetable",
+		rules.minions_targetable_while_spawning, false)
 
 	var custom: Resource = rules_script.from_dict({
 		"draw_mode": 1,
@@ -80,6 +89,8 @@ func _test_match_rules() -> void:
 		"spawn_points_per_turn": 6,
 		"cards_per_paid_draw": 3,
 		"paid_draw_sp_cost": 2,
+		"icons_targetable_while_spawning": true,
+		"minions_targetable_while_spawning": true,
 	})
 	_ok("custom refill draw uses available hand space", custom.draw_count(1), 3)
 	_ok("opening hand validates against hand limit", custom.opening_hand_size, 4)
@@ -94,6 +105,10 @@ func _test_match_rules() -> void:
 	_ok("direct property writes cannot impose a turn limit", custom.max_turns, 0)
 	_ok("rules dictionary round-trips paid draw count", rules_script.from_dict(custom.to_dict()).cards_per_paid_draw, 3)
 	_ok("rules dictionary round-trips paid draw price", rules_script.from_dict(custom.to_dict()).paid_draw_sp_cost, 2)
+	_ok("rules dictionary round-trips Icon spawn targetability",
+		rules_script.from_dict(custom.to_dict()).icons_targetable_while_spawning, true)
+	_ok("rules dictionary round-trips Minion spawn targetability",
+		rules_script.from_dict(custom.to_dict()).minions_targetable_while_spawning, true)
 	var legacy_path: String = "user://legacy_match_rules_fixture.tres"
 	var legacy_file := FileAccess.open(legacy_path, FileAccess.WRITE)
 	legacy_file.store_string('[gd_resource type="Resource" script_class="TCGMatchRules" load_steps=2 format=3]\n\n[ext_resource type="Script" path="res://shared/types/tcg_match_rules.gd" id="1"]\n\n[resource]\nscript = ExtResource("1")\ndeckout_damage = 17\nmax_turns = 2\n')
@@ -125,8 +140,11 @@ func _test_match_rules() -> void:
 	_ok("board enforces custom hand limit", draw_result.cards_drawn.size(), 4)
 	_ok("opening deal suppresses fatigue", draw_result.deckout_damage_taken, 0)
 	var deckout: Dictionary = board.draw_cards(true, 1)
-	_ok("nonempty deck with a full hand skips draw without fatigue", deckout.deckout_damage_taken, 0)
-	_ok("skipped full-hand draw leaves the last card in deck", board.player_deck.size(), 1)
+	_ok("successful overflow draw causes no fatigue", deckout.deckout_damage_taken, 0)
+	_ok("full-hand draw consumes the last card in deck", board.player_deck.size(), 0)
+	_ok("overflow draw preserves the hand limit", board.player_hand.size(), 4)
+	_ok("overflow draw goes to the owner's graveyard", board.player_graveyard.size(), 1)
+	_ok("overflow draw does not report a card added to hand", deckout.cards_drawn.size(), 0)
 	board.player_deck.clear()
 	board.player_hp = 20
 	board.player_shield = 17
@@ -191,10 +209,31 @@ func _test_match_rules() -> void:
 	shielded.stance = Constants.Stance.DEFENSE
 	shielded.base_shield = 5
 	shielded.current_shield = 0
-	var shield_max: int = shielded.get_effective_shield()
-	_ok("partial SHD regen lands incrementally",
-		shielded.regenerate_shields(rules.shield_regen_amount(shield_max, shielded.stance)),
-		ceili(float(shield_max) * 0.5))
+	shielded.definition = shielded.definition.duplicate(true)
+	shielded.definition.defense_ability.shield_modifier = 10
+	_ok("DEF regenerates twice SHD including its stance modifier",
+		shielded.regenerate_shields(rules.shield_regen_amount(shielded.get_effective_shield(), shielded.stance)), 15)
+	shielded.stance = Constants.Stance.ATTACK
+	shielded.current_shield = 0
+	shielded.element_stacks[Constants.ElementType.STORM] = 2
+	_ok("Storm taxes recharge by one per pip", shielded.regenerate_shields(5), 3)
+	_ok("Storm limits rate rather than ceiling", shielded.regenerate_shields(5), 2)
+	shielded.element_stacks[Constants.ElementType.STORM] = 7
+	_ok("negative recharge preview drains shield", shielded.shield_after_regeneration(5), 3)
+	_ok("negative recharge drains shield on upkeep", shielded.regenerate_shields(5), -2)
+	_ok("negative recharge floors shield at zero", shielded.regenerate_shields(0), -3)
+	_ok("shield drain never spills into HP", shielded.current_hp, shielded.max_hp)
+	shielded.element_stacks.clear()
+	shielded.element_stacks[Constants.ElementType.SHRED] = 5
+	_ok("SHRED still blocks recharge at effective ceiling", shielded.regenerate_shields(5), 0)
+	shielded.element_stacks.clear()
+	shielded.current_shield = 7
+	shielded.overshield = 2
+	shielded.element_stacks[Constants.ElementType.STORM] = 6
+	_ok("negative recharge consumes overshield first", shielded.regenerate_shields(5), -1)
+	_ok("drained overshield cannot be regenerated", shielded.overshield, 1)
+	shielded.element_stacks.clear()
+	_ok("upkeep preserves held shield above its cap", shielded.regenerate_shields(5), 0)
 
 # --- 1. SP costs -------------------------------------------------------------
 
@@ -669,6 +708,19 @@ func _test_turn_actions() -> void:
 	board.place_creature(spawning_icon, Constants.BoardRow.FRONT, 0, false)
 	_ok("spawn-protected front-row creature does not block the face",
 		board.has_face_blocker(false), false)
+	board.remove_from_board(spawning_icon)
+	var spawning_minion: Object = _make_for_side("tf_armored_wolf", false)
+	board.place_creature(spawning_minion, Constants.BoardRow.FRONT, 0, false)
+	_ok("standard spawning Minion is not targetable",
+		spawning_minion.is_targetable_by(true), false)
+	_ok("standard spawning Minion does not block the face",
+		board.has_face_blocker(false), false)
+	board.minions_targetable_while_spawning = true
+	board.bind_card(spawning_minion)
+	_ok("custom rule can expose spawning Minions",
+		spawning_minion.is_targetable_by(true), true)
+	_ok("exposed spawning Minion blocks from the front",
+		board.has_face_blocker(false), true)
 	mm.free()
 
 	# Beast Whisperer is mitigation, not target immunity: Beasts may choose either Tamer, but their
@@ -1057,6 +1109,16 @@ func _test_trashfighter_weapons_and_return_preview() -> void:
 	noxmist_manager.free()
 
 	var play_scorer: GDScript = load("res://icons_tcg/scripts/ai/ai_play_scorer.gd")
+	var empty_counter_board: Object = load("res://icons_tcg/scripts/tcg_board_state.gd").new()
+	var counter_hand: Variant = empty_counter_board.get_hand(false)
+	counter_hand.append(_make_for_side("bc_firedancer", false))
+	counter_hand.append(_make_for_side("bc_skydancer", false))
+	var counter_plan: Array = play_scorer.score_play_actions(
+		empty_counter_board, counter_hand, 99, 0,
+		Constants.AIPersonalityMode.COUNTERSTEAL, 4, false)
+	_ok("empty-board Countersteal AI retains a creature spawn",
+		counter_plan.any(func(action: Dictionary) -> bool: return action.get("type", "") == "spawn"), true)
+
 	var gear_board: Object = load("res://icons_tcg/scripts/tcg_board_state.gd").new()
 	var gear_icon: Object = _make_for_side("tf_earth_witch_kat", false)
 	var gear_minion: Object = _make_for_side("tf_deer_herd", false)
@@ -1160,6 +1222,7 @@ func _test_trashfighter_weapons_and_return_preview() -> void:
 	_ok("Grill Fork compact description", fork.description, "100% chance to shred")
 
 	var shadow_wearer: Object = _make("il_royal_guard")
+	shadow_wearer.creature_state = Constants.CreatureState.AWAKE
 	shadow_wearer.equip_gear(_make("sl_ring_of_shadows"))
 	shadow_wearer.equip_gear(_make("sl_shadow_cloak"))
 	_ok("Shadow Cloak no longer adds dodge", shadow_wearer.get_dodge_chance(), 0.2)

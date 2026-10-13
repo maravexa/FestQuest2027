@@ -19,8 +19,8 @@
 ## CONTROLS are real InputMap actions: this manager seeds them into InputMap on startup and rewrites
 ## them on rebind, so a mini-game can read its bindings with Input.is_action_pressed(&"<action>")
 ## the moment it adopts them. The empire abilities are already consumed by EIMatchController; the
-## other games still read hardcoded keycodes today, so their rows are wired-up-ready (rebinding
-## persists and updates InputMap; the game starts honouring it once it switches to the action).
+## Icons TD, Icon Arena, Icon Brawl and the TCG consume these namespaced actions directly. A row is
+## added only when the game implements the corresponding action; the UI never advertises a no-op bind.
 ##
 ## VIDEO settings are plain per-game values (enum index or bool) with a typed read API; each game's
 ## renderer pulls the value it cares about through video_value() / the `video_changed` signal.
@@ -65,15 +65,10 @@ const JOY_BUTTON_LABELS: Dictionary = {
 	JOY_BUTTON_DPAD_RIGHT: "D-Pad Right",
 }
 
-## The mini-games this manager serves, in display order. `id` is the short game key used by every
-## public call and matched against the pause-menu context's prefix (e.g. "tcg_play" → "tcg").
-const GAMES: Array[Dictionary] = [
-	{"id": &"tcg",    "name": "Icons TCG"},
-	{"id": &"td",     "name": "Icons TD"},
-	{"id": &"iconic_elements", "name": "Iconic Elements"},
-	{"id": &"empire", "name": "Empire Icon"},
-	{"id": &"arena",  "name": "Icon Arena"},
-	{"id": &"brawl",  "name": "Icon Brawl"},
+## Trusted alternate rulesets that own settings but are not standalone IMiniGame plugins. Ordinary
+## games are discovered from PluginLoader descriptors and therefore have no duplicate name table.
+const EXTRA_SETTINGS_GAMES: Array[Dictionary] = [
+	{"id": &"iconic_elements", "name": "Iconic Elements", "sort_order": 25},
 ]
 
 ## Per-game rebindable controls, in display order. Each entry is a real InputMap action namespaced
@@ -148,7 +143,6 @@ const CONTROLS: Dictionary = {
 		{"action": &"arena_jump",          "label": "Jump",          "category": "Movement", "default": KEY_SPACE},
 		{"action": &"arena_sprint",        "label": "Sprint",        "category": "Movement", "default": KEY_SHIFT},
 		{"action": &"arena_crouch",        "label": "Crouch",        "category": "Movement", "default": KEY_CTRL},
-		{"action": &"arena_reload",        "label": "Reload",        "category": "Combat",   "default": KEY_R},
 		{"action": &"arena_ability",       "label": "Use Ability",   "category": "Combat",   "default": KEY_Q},
 		{"action": &"arena_scoreboard",    "label": "Scoreboard",    "category": "Combat",   "default": KEY_TAB},
 	],
@@ -358,9 +352,26 @@ func _apply_binding(game: StringName, action: StringName) -> void:
 ## settings file written by the full game round-trips through the standalone unchanged.
 func get_games() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for entry: Dictionary in GAMES:
+	var seen: Dictionary = {}
+	for descriptor: Dictionary in PluginLoader.get_ui_descriptors(false):
+		var settings_id: StringName = descriptor.settings_game_id
+		if settings_id == &"" or not has_game(settings_id):
+			continue
+		out.append({
+			"id": settings_id,
+			"name": str(descriptor.display_name),
+			"sort_order": int(descriptor.sort_order),
+		})
+		seen[settings_id] = true
+	for entry: Dictionary in EXTRA_SETTINGS_GAMES:
+		if seen.has(entry.id):
+			continue
 		if BuildProfile.is_game_available(entry["id"]):
 			out.append(entry.duplicate(true))
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a.get("sort_order", 0)) < int(b.get("sort_order", 0)))
+	for entry: Dictionary in out:
+		entry.erase("sort_order")
 	return out
 
 ## True when `game` is a managed mini-game id.
@@ -369,7 +380,10 @@ func has_game(game: StringName) -> bool:
 
 ## Display name for `game` ("" when unknown).
 func game_name(game: StringName) -> String:
-	for entry: Dictionary in GAMES:
+	for descriptor: Dictionary in PluginLoader.get_ui_descriptors(false):
+		if descriptor.settings_game_id == game:
+			return str(descriptor.display_name)
+	for entry: Dictionary in EXTRA_SETTINGS_GAMES:
 		if entry["id"] == game:
 			return str(entry["name"])
 	return ""
@@ -608,8 +622,14 @@ func _emit_video_changed(owner: StringName, key: StringName) -> void:
 
 func _game_ids() -> Array[StringName]:
 	var ids: Array[StringName] = []
-	for entry: Dictionary in GAMES:
-		ids.append(entry["id"])
+	for key: Variant in CONTROLS.keys():
+		var id := StringName(key)
+		if id not in ids:
+			ids.append(id)
+	for key: Variant in VIDEO.keys():
+		var id := StringName(key)
+		if id not in ids:
+			ids.append(id)
 	return ids
 
 func _controls_for(game: StringName) -> Array:

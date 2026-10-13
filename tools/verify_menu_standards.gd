@@ -186,7 +186,8 @@ func _ready() -> void:
 	var mini: MiniMainController = load("res://icons_mini/scenes/mini_main.tscn").instantiate()
 	viewport.add_child(mini)
 	await frames()
-	check("carousel lists exactly the build's available games", mini._games.size() == MiniMainController.GAMES.filter(func(info: Dictionary) -> bool: return BuildProfile.is_game_available(info.id)).size())
+	check("carousel lists every launcher-visible registered game",
+		mini._games.size() == PluginLoader.get_ui_descriptors().size())
 	check("profile Exit uses red on black", mini._profile_bar._exit_button._glyph.color == ExitButton.EXIT_RED and mini._profile_bar._exit_button.get_theme_stylebox("panel").bg_color == Color.BLACK)
 	check("TCG square uses the CyberGIRL shortcode", mini._shortcode(mini._games[0]) == "TCG")
 	check("carousel shows live Cards Matches and Achievements", mini._description.text.contains("Cards:") and mini._description.text.contains("Matches:") and mini._achievements.text.contains("Achievements:"))
@@ -216,7 +217,7 @@ func _ready() -> void:
 			mini._select_page(index)
 			await get_tree().create_timer(0.25).timeout
 			check_carousel(mini, dimensions)
-			if "--capture" in OS.get_cmdline_user_args() and index in [0, mini._games.size() - 1]: await capture(viewport, "mini-%dx%d-%s" % [dimensions.x, dimensions.y, mini._games[index].id])
+			if "--capture" in OS.get_cmdline_user_args() and index in [0, mini._games.size() - 1]: await capture(viewport, "mini-%dx%d-%s" % [dimensions.x, dimensions.y, mini._games[index].game_id])
 		mini._select_page(mini._games.size())
 		await get_tree().create_timer(0.25).timeout
 	mini._arrows[0].pressed.emit()
@@ -284,7 +285,7 @@ func check_carousel(mini: MiniMainController, dimensions: Vector2i) -> void:
 		var text_width: float = tile.get_theme_font("font").get_string_size(tile.text, HORIZONTAL_ALIGNMENT_LEFT, -1, tile.get_theme_font_size("font_size")).x
 		check("complete shortcode fits for " + tile.text + context, text_width + tile.get_theme_stylebox("normal").get_minimum_size().x <= tile.size.x)
 		check("tile is inside the carousel" + context, mini._track.get_global_rect().encloses(tile.get_global_rect()))
-		check("tile has the right dimensional tag" + context, tile.get_node("DimensionTag").text == mini._games[index].tag)
+		check("tile has the right dimensional tag" + context, tile.get_node("DimensionTag").text == mini._games[index].dimension_tag)
 		var style: StyleBoxFlat = tile.get_theme_stylebox("normal")
 		check("only center tile has the gold glow" + context, (style.border_color == MenuStyle.COIN_GOLD and style.shadow_size > 0) if slot == 2 else style.shadow_size == 0)
 	check("title follows selected game" + context, mini._title.text == mini._game_name(mini._games[mini._active_page]))

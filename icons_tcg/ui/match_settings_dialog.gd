@@ -8,6 +8,7 @@ signal close_requested
 
 var _rules: TCGMatchRules = null
 var _fields: Dictionary = {}
+var _bool_fields: Dictionary = {}
 var _draw_mode: OptionButton = null
 var _status: Label = null
 var _allow_save_to_core: bool = false
@@ -76,6 +77,10 @@ func _build_ui() -> void:
 	_add_int_field(grid, &"starting_player_hp", "Starting player HP", _rules.starting_player_hp, 1, 999)
 	_add_int_field(grid, &"starting_player_shield", "Starting player SHD", _rules.starting_player_shield, 0, 999)
 	_add_int_field(grid, &"spawn_points_per_turn", "SP gained per turn", _rules.spawn_points_per_turn, 0, 99)
+	_add_bool_field(grid, &"icons_targetable_while_spawning", "Icons targetable while spawning",
+		_rules.icons_targetable_while_spawning)
+	_add_bool_field(grid, &"minions_targetable_while_spawning", "Minions targetable while spawning",
+		_rules.minions_targetable_while_spawning)
 
 	_add_percent_field(grid, &"attack_hp_regen_rate", "ATK stance HP regen", _rules.attack_hp_regen_rate)
 	_add_percent_field(grid, &"defense_hp_regen_rate", "DEF stance HP regen", _rules.defense_hp_regen_rate)
@@ -139,6 +144,16 @@ func _add_percent_field(parent: GridContainer, key: StringName, label: String, r
 	_fields[key] = field
 
 
+func _add_bool_field(parent: GridContainer, key: StringName, label: String, value: bool) -> void:
+	_add_label(parent, label)
+	var field := CheckBox.new()
+	field.text = "TARGETABLE"
+	field.button_pressed = value
+	field.tooltip_text = "Allow enemies to target this class before it wakes."
+	parent.add_child(field)
+	_bool_fields[key] = field
+
+
 func _read_ui() -> TCGMatchRules:
 	var edited := _rules.duplicate(true) as TCGMatchRules
 	edited.draw_mode = _draw_mode.get_selected_id() as TCGMatchRules.DrawMode
@@ -148,6 +163,8 @@ func _read_ui() -> TCGMatchRules:
 			edited.set(key, value / 100.0)
 		else:
 			edited.set(key, int(value))
+	for key: StringName in _bool_fields:
+		edited.set(key, (_bool_fields[key] as CheckBox).button_pressed)
 	return edited.validated_copy()
 
 
@@ -157,6 +174,8 @@ func _load_ui(source: TCGMatchRules) -> void:
 	for key: StringName in _fields:
 		var value: float = float(_rules.get(key))
 		(_fields[key] as SpinBox).value = value * 100.0 if String(key).ends_with("_rate") else value
+	for key: StringName in _bool_fields:
+		(_bool_fields[key] as CheckBox).button_pressed = bool(_rules.get(key))
 
 
 func _on_confirmed() -> void:

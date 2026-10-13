@@ -756,6 +756,9 @@ func _play_match(
 	var mm: Node = _match_manager_script.new()
 	mm.ai_action_delay = 0.0
 	mm.turn_time_limit = 0.0
+	# The manager's AI path is synchronous and normally nests one turn inside the previous turn's
+	# END phase. Unwind periodically so legitimate long matches do not hit GDScript's call ceiling.
+	mm.ai_turn_chunk_size = 100
 	# Recording the structured event stream costs two board scans per event, and a sweep reads it
 	# back only for the games --events-sample selects. Both switches are observation-only: neither
 	# the recorder nor the display projection feeds a decision, so results stay bit-identical.
@@ -937,6 +940,8 @@ func _play_match(
 	var result: Array[String] = [""]
 	mm.match_ended.connect(func(r: String) -> void: result[0] = r)
 	mm.start_match()
+	while result[0] == "" and mm.match_state == _match_manager_script.MatchState.IN_PROGRESS:
+		mm._begin_turn()
 
 	# An incomplete or unsupported result is a failed simulation, never an invented opponent win.
 	# External worker deadlines may abort a process, but they do not create match outcomes.

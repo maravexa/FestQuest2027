@@ -92,6 +92,21 @@ func _run() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 
+	# SPAWNING is a distinct presentation state: a looping rainbow orbit, bounded by TCG quality.
+	var particle_quality_before := MiniGameSettings.video_index(&"tcg", &"particle_quality")
+	MiniGameSettings.set_video(&"tcg", &"particle_quality", 3)
+	_inst.creature_state = Constants.CreatureState.SLEEPING
+	await _repaint()
+	_expect(_slot._spawn_orbit.visible and _slot._spawn_orbit.emitting
+		and not _slot._spawn_orbit.one_shot
+		and _slot._spawn_orbit.color_initial_ramp.colors.size() >= 6,
+		"SPAWNING plate runs the rainbow orbit particle overlay")
+	_inst.creature_state = Constants.CreatureState.AWAKE
+	await _repaint()
+	_expect(not _slot._spawn_orbit.visible and not _slot._spawn_orbit.emitting,
+		"rainbow orbit retires when spawning ends")
+	MiniGameSettings.set_video(&"tcg", &"particle_quality", particle_quality_before)
+
 	# --- the bars track the live stats ---
 	for stance: int in [Constants.Stance.ATTACK, Constants.Stance.DEFENSE, Constants.Stance.ATTACK]:
 		_inst.switch_stance(stance)
@@ -133,21 +148,21 @@ func _run() -> void:
 	_inst.current_shield = 0
 	# In a live match the manager caches this forecast during aura/upkeep reconciliation. This
 	# isolated widget probe supplies the same engine projection explicitly.
-	_inst.projected_upkeep_shield = _inst.projected_shield()
+	_inst.project_shield_upkeep(full_shield)
 	await _repaint()
 	_expect(_shd()._regen == full_shield,
 		"an empty shield marks all %d cells as coming back" % full_shield)
-	_expect(_inst.projected_shield() == full_shield,
-		"...which is exactly what the reset will restore (%d)" % _inst.projected_shield())
+	_expect(_inst.shield_after_regeneration(full_shield) == full_shield,
+		"...which is exactly what upkeep will restore (%d)" % _inst.projected_upkeep_shield)
 
 	# One storm pip blocks one point of recharge — the whole reason the dash exists.
 	_inst.apply_element_stack(Constants.ElementType.STORM, 1)
-	_inst.projected_upkeep_shield = _inst.projected_shield()
+	_inst.project_shield_upkeep(full_shield)
 	await _repaint()
 	_expect(_shd()._regen == maxi(full_shield - 1, 0),
 		"1 storm pip blocks 1 cell (%d marked)" % _shd()._regen)
 	_inst.apply_element_stack(Constants.ElementType.STORM, 2)
-	_inst.projected_upkeep_shield = _inst.projected_shield()
+	_inst.project_shield_upkeep(full_shield)
 	await _repaint()
 	_expect(_shd()._regen == maxi(full_shield - 3, 0),
 		"3 storm pips block 3 (%d marked of %d)" % [_shd()._regen, full_shield])
@@ -155,19 +170,20 @@ func _run() -> void:
 	_expect(_shd()._blocked == mini(3, full_shield), "Storm marks blocked cells separately from blue regen dashes")
 	_expect(_shd().blocked_color == Constants.ELEMENT_COLORS[Constants.ElementType.STORM], "Storm blocked cells use yellow")
 
-	# ...and the ENGINE agrees: the reset lands exactly where the bar promised.
+	# The engine's signed regeneration lands exactly where the bar promised.
 	var promised: int = _shd()._regen
-	_inst.reset_shields()
+	_inst.regenerate_shields(full_shield)
 	_expect(_inst.current_shield == promised,
-		"the upkeep reset restores exactly the marked cells (%d)" % _inst.current_shield)
+		"upkeep restores exactly the marked cells (%d)" % _inst.current_shield)
 	_expect(_inst.current_shield < full_shield,
 		"...which is short of a full refill (%d < %d)" % [_inst.current_shield, full_shield])
 
-	# A shield already fuller than the storm-capped target is never clawed back — only damage
-	# removes shield.
+	# Nonnegative recharge never removes held shield, even when Storm prevents all recovery.
+	_inst.element_stacks[Constants.ElementType.STORM] = mini(3, full_shield)
 	_inst.current_shield = full_shield
-	_inst.reset_shields()
-	_expect(_inst.current_shield == full_shield, "storm never REDUCES a shield it did not damage")
+	_inst.regenerate_shields(full_shield)
+	_inst.project_shield_upkeep(full_shield)
+	_expect(_inst.current_shield == full_shield, "nonnegative recharge preserves held shield")
 	await _repaint()
 	_expect(_shd()._blocked == 0, "Storm never draws blocked dashes over filled shield cells")
 	for _i: int in 4:

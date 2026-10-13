@@ -50,6 +50,7 @@ func _ok(label: String, condition: bool, detail: String = "") -> void:
 
 func _boot_match() -> void:
 	_battle = load("res://icons_tcg/scenes/card_battle.tscn").instantiate()
+	_battle.opening_presentation_overrides = {"spin_duration": 0.0, "result_duration": 0.0, "flip_count": 0}
 	add_child(_battle)
 	var deck: DeckDefinition = load("res://shared/data/decks/exotic/imperial_legion_legion_bulwark.tres")
 	var foe: DeckDefinition = load("res://shared/data/decks/exotic/shadow_legion_dark_shadows.tres")

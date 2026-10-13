@@ -6,7 +6,7 @@ LAN matches use host-authoritative ENet. The host runs the production engine; pl
 
 [`MultiplayerSession`](../../../icons_tcg/scripts/net/multiplayer_session.gd) owns the roster, roles, match config, and connection lifecycle. The game port is 9510; [`LanDiscovery`](../../../icons_tcg/scripts/net/lan_discovery.gd) owns discovery on 9511. The RPC session and bridges need stable root node paths; `NetMatchBridge` uses `/root/MpMatchBridge` and `NetTournamentBridge` uses `/root/MpTournamentBridge`.
 
-Protocol mismatch is rejected (`PROTOCOL_VERSION = 2`). A differing/unknown build version requires the compatibility flow, including host acceptance; acceptance does not establish matching rules or card content. Standard peers also require the capability declarations in [ADR 0082](../../architecture/decisions/0082-tcg-lan-required-capabilities.md). Missing, malformed, or incomplete required capabilities reject without a user override, even when builds match; unknown well-formed capabilities are additive. Match config includes decks, seed, seats, serialized `TCGMatchRules`, and each seat's optional half-board-background roster id. Background ids resolve only against local packaged assets; peers never supply resource paths. It does not distribute arbitrary custom-card definitions. The host receives both deck lists, so this is not a secrecy boundary against the host.
+Protocol mismatch is rejected (`PROTOCOL_VERSION = 3`; version 3 adds the seated opening-presentation acknowledgement). A differing/unknown build version requires the compatibility flow, including host acceptance; acceptance does not establish matching rules or card content. Standard peers also require the capability declarations in [ADR 0082](../../architecture/decisions/0082-tcg-lan-required-capabilities.md). Missing, malformed, or incomplete required capabilities reject without a user override, even when builds match; unknown well-formed capabilities are additive. Match config includes decks, seed, seats, serialized `TCGMatchRules`, and each seat's optional half-board-background roster id. Background ids resolve only against local packaged assets; peers never supply resource paths. It does not distribute arbitrary custom-card definitions. The host receives both deck lists, so this is not a secrecy boundary against the host.
 
 The browser shows the local build and each host's OS/architecture; the lobby shows these for every participant. [`build_identity.gd`](../../../icons_tcg/scripts/net/build_identity.gd) reports `OS.get_name()` and the running binary's architecture, normalized to labels such as `Windows · amd64` or `Android · arm64`. Under emulation this describes the binary, not the physical processor. Optional `build_os`/`build_arch` fields travel in the existing identity envelope, discovery beacon and roster. Older or unrecognized values display as unknown. Platform differences do not reject a connection; game-version compatibility checks remain separate.
 
@@ -29,7 +29,19 @@ PLAY is the full interactive phase. The timer decreases only in PLAY; `TCGMatchM
 
 `TCGBoardState.build_side_view()` and `TCGCardInstance.to_net_view()` serialize per-recipient state. Players receive their own hand face-up; the opponent's hand is hidden. Spectator board snapshots hide both hands. Viewers reconstruct display instances using `from_net_view()`. Snapshot shape, defaults, stance/status fields, board effects, and instance IDs must be changed together with consumers; the version constant alone does not prove compatibility.
 
-Snapshots contain full board state and buffered damage tracers/card flashes. Rendered host combat-log lines are not relayed as a complete, perspective-correct viewer log. Local replay recording captures those lines separately. Full-state rendering and cosmetic event coalescing are presentation behavior, not a guarantee that every intermediate model mutation becomes its own snapshot.
+Snapshots contain full board state and buffered damage tracers/card flashes. Tracer entries may add
+normalized `ox`/`oy` vectors for parallel lanes; missing fields mean the original center lane, and
+mirrored seats invert the vertical vector with the endpoints. Rendered host combat-log lines are not
+relayed as a complete, perspective-correct viewer log. Local replay recording captures those lines
+separately. Full-state rendering and cosmetic event coalescing are presentation behavior, not a
+guarantee that every intermediate model mutation becomes its own snapshot.
+
+The version-3 snapshot carries the immutable opening side, a perspective-local result index/copy,
+whether the engine is still in `SETUP`, and each card's match-scoped spawn-targetability policy.
+The host and seated clients present the resolved opening result with
+the shared coin overlay. Turn one begins only after the local host and every connected player seat
+acknowledge completion; acknowledgement cannot select an outcome. Spectators may see the opening but
+do not join the barrier, and a late join after `opening_pending` clears does not replay or delay it.
 
 An earned enemy-deck reveal is private to the controlling seat. Its own side view may contain `revealed_enemy_top`; the opponent and spectators receive no revealed identity. Drawing or shuffling clears the knowledge and does not expose the next card automatically. Older snapshots omit the field and clear any previous display value. See [ADR 0013](../../architecture/decisions/0013-private-deck-reveal.md).
 
@@ -45,7 +57,7 @@ The real-ENet [version verifier](../../../tools/verify_multiplayer_versions.tscn
 
 ## IconicElements LAN duels
 
-The mod's PVP entry reuses the production browser, lobby, deck portrait, profile bar, and build compatibility prompt. Choose a mark and starter loadout in the mod menu before entering PVP. Standard match-settings and tournament controls are hidden for this ruleset. The mod runs its own host-authoritative engine through [`network_bridge.gd`](../../../mods/iconic_elements/scripts/network_bridge.gd) at `/root/IconicElementsBridge`; it never launches the standard TCG battle controller. See [ADR 0026](../../architecture/decisions/0026-iconic-elements-presentation-and-lan.md).
+The mod's PVP entry reuses the production browser, lobby, deck portrait, profile bar, and build compatibility prompt. The bottom-left deck square and its shared saved-deck picker resolve Original artwork through the mod catalogue and can change the session loadout before hosting or while in the lobby. Standard match-settings and tournament controls are hidden for this ruleset. The mod runs its own host-authoritative engine through [`network_bridge.gd`](../../../mods/iconic_elements/scripts/network_bridge.gd) at `/root/IconicElementsBridge`; it never launches the standard TCG battle controller. See [ADR 0026](../../architecture/decisions/0026-iconic-elements-presentation-and-lan.md).
 
 The Elements presentation protocol requires a completion acknowledgement from
 each seated presenter for the current revision. The host holds actions and the

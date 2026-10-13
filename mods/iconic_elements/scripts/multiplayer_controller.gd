@@ -4,6 +4,7 @@ extends Control
 const BridgeScript = preload("res://mods/iconic_elements/scripts/network_bridge.gd")
 const CatalogScript = preload("res://mods/iconic_elements/scripts/catalog.gd")
 const RewardScript = preload("res://mods/iconic_elements/scripts/reward_flow.gd")
+const CollectionScript = preload("res://mods/iconic_elements/scripts/collection_service.gd")
 const BrowserScene = preload("res://icons_tcg/scenes/multiplayer_browser.tscn")
 const LobbyScene = preload("res://icons_tcg/scenes/multiplayer_lobby.tscn")
 signal closed
@@ -23,6 +24,7 @@ var _closing: bool = false
 var post_game: PostGameController
 var _reward_flow: RefCounted
 var _result_pending := false
+var collection: RefCounted
 
 func configure(source_catalog: RefCounted, mark: int = 6, deck: Array = []) -> void:
 	# A guest receives the host's definitions for this session only. Keep the editor's catalog
@@ -31,6 +33,8 @@ func configure(source_catalog: RefCounted, mark: int = 6, deck: Array = []) -> v
 	catalog.cards = source_catalog.cards.duplicate(true)
 	_mark = clampi(mark, 1, 12)
 	_deck = deck.duplicate() if not deck.is_empty() else source_catalog.starter_deck(_mark)
+	collection = CollectionScript.new()
+	collection.configure(catalog)
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -53,15 +57,22 @@ func _ready() -> void:
 	session = MultiplayerSession.new()
 	session.name = MultiplayerSession.SESSION_NODE_NAME
 	session.mod_identity = BridgeScript.RULESET.duplicate(true)
-	var display := DeckDefinition.new()
-	display.deck_name = str(deck_identity.get("name", "%s Original deck" % CatalogScript.ELEMENTS[_mark]))
-	display.set_meta("use_local_portrait", true)
-	display.set_meta("allow_any_portrait", true)
-	display.profile_card_id = StringName(str(deck_identity.get("portrait_card_id", "")))
-	# The display deck retains Original IDs; its illustrations are resolved only by the mod.
-	for id: String in _deck:
-		display.card_ids.append(StringName(id))
-	session.mod_loadout = {"display_deck": display, "deck_ids": _deck.duplicate(), "mark": _mark, "name": display.deck_name}
+	var active: Dictionary = deck_identity.duplicate(true)
+	active["cards"] = _deck.duplicate()
+	active["mark"] = _mark
+	active["valid"] = true
+	if str(active.get("id", "")).is_empty():
+		active["id"] = "session"
+	if str(active.get("name", "")).is_empty():
+		active["name"] = "%s Original deck" % CatalogScript.ELEMENTS[_mark]
+	var selected: Dictionary = collection.deck_picker_entry(active)
+	var available: Array = collection.deck_entries().filter(func(entry: Dictionary) -> bool:
+		return bool(entry.get("playable", false)))
+	if not available.any(func(entry: Dictionary) -> bool: return str(entry.key) == str(selected.key)):
+		available.append(selected)
+	session.mod_loadout = {"display_deck": selected.deck, "deck_ids": _deck.duplicate(),
+		"mark": _mark, "name": selected.deck.deck_name, "selected_key": str(selected.key),
+		"deck_entries": available}
 	get_tree().root.add_child.call_deferred(session)
 	session.match_starting.connect(_on_match_starting)
 	session.version_confirmation_required.connect(_on_version_confirmation)

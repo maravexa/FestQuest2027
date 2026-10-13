@@ -254,6 +254,9 @@ var turn_time_limit: float = 0.0
 var _turn_time_left: float = 0.0
 ## True while the clock is actively counting down (reset each turn, cleared once it forces an end).
 var _turn_timing_active: bool = false
+## Headless AI-vs-AI tools can bound the synchronous call stack by returning to their driver after
+## this many turns. Zero keeps production's ordinary uninterrupted transition behavior.
+var ai_turn_chunk_size: int = 0
 
 ## Match statistics for post-game display (typed; see TCGMatchStats).
 var stats: TCGMatchStats = TCGMatchStats.new()
@@ -332,6 +335,8 @@ func setup_match(
 	board_state.max_hand_size = rules.max_hand_size
 	board_state.deckout_damage = rules.deckout_damage
 	board_state.spawn_points_per_turn = rules.spawn_points_per_turn
+	board_state.icons_targetable_while_spawning = rules.icons_targetable_while_spawning
+	board_state.minions_targetable_while_spawning = rules.minions_targetable_while_spawning
 	board_state.attack_shield_regen_rate = rules.attack_shield_regen_rate
 	board_state.defense_shield_regen_rate = rules.defense_shield_regen_rate
 	board_state.player_max_hp = rules.starting_player_hp
@@ -584,6 +589,8 @@ func _execute_draw_phase() -> void:
 		board_state.max_hand_size = rules.max_hand_size
 		board_state.deckout_damage = rules.deckout_damage
 		board_state.spawn_points_per_turn = rules.spawn_points_per_turn
+		board_state.icons_targetable_while_spawning = rules.icons_targetable_while_spawning
+		board_state.minions_targetable_while_spawning = rules.minions_targetable_while_spawning
 		board_state.attack_shield_regen_rate = rules.attack_shield_regen_rate
 		board_state.defense_shield_regen_rate = rules.defense_shield_regen_rate
 	current_phase = Constants.TurnPhase.DRAW
@@ -603,18 +610,18 @@ func _execute_draw_phase() -> void:
 			creature_state_changed.emit(card, new_state)
 
 	# 1b. DOUBLE_ABILITY — roll this round's doubling. MUST run before shield regeneration: a
-	# successful weave doubles the defense ability's shield_modifier before the recharge is sized.
+	# successful weave doubles the defense ability's shield_modifier before the recharge cap is read.
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player_turn):
 		card.roll_spellweave()
 
 	# 2. Regenerate HP/SHD at the stance-aware match rates, and arm this turn's FIRE
-	# heal-suppression budget. SHD regeneration is incremental: the standard rules restore none
-	# in ATTACK and half the maximum in DEFENSE, rounded up. TCGMatchRules owns these rates.
+	# heal-suppression budget. Standard SHD regeneration restores the effective SHD stat in ATTACK and twice
+	# the effective SHD stat in DEFENSE. Storm taxes that amount; Shred still limits the maximum.
 	# Armed BEFORE step 4's healing keywords, which is what they are mostly there to tax.
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player_turn):
 		card.regenerate_shields(
 			rules.shield_regen_amount(card.get_effective_shield(), card.stance))
-		card.projected_upkeep_shield = card.shield_after_regeneration(
+		card.project_shield_upkeep(
 			rules.shield_regen_amount(card.get_effective_shield(), card.stance))
 		var hp_gained: int = card.heal_up_to_max(
 			rules.hp_regen_amount(card.max_hp, card.stance))
@@ -2468,7 +2475,7 @@ func _best_heal_ally(attacker: TCGCardInstance) -> TCGCardInstance:
 		if not ally.is_alive():
 			continue
 		if ally != attacker and not ally.is_targetable_by(attacker.controller_is_player):
-			continue  # sleeping Icons / UNTARGETABLE allies can't receive a heal-attack
+			continue  # spawn-protected / UNTARGETABLE allies can't receive a heal-attack
 		if Constants.resolve_heal_multiplier("heal", ally.get_effective_living_type()) <= 0.0:
 			continue
 		var missing: int = ally.max_hp - ally.current_hp
@@ -3224,7 +3231,7 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 		return
 	var adjacents: Array[TCGCardInstance] = board_state.get_adjacent_creatures(primary_target)
 	for adj: TCGCardInstance in adjacents:
-		# UNTARGETABLE / UNTARGETABLE (and STEALTH, UNTARGETABLE_UNTIL_LAST, sleeping Icons): a protected adjacent
+		# UNTARGETABLE (and STEALTH, UNTARGETABLE_UNTIL_LAST, spawn protection): a protected adjacent
 		# creature isn't caught by splash even though the primary target beside it was hit.
 		if not adj.can_be_targeted():
 			continue
@@ -3304,7 +3311,7 @@ func _resolve_splash_heal(attacker: TCGCardInstance, primary_target: TCGCardInst
 		return
 	var adjacents: Array[TCGCardInstance] = board_state.get_adjacent_creatures(primary_target)
 	for adj: TCGCardInstance in adjacents:
-		# UNTARGETABLE / UNTARGETABLE (and STEALTH, UNTARGETABLE_UNTIL_LAST, sleeping Icons): a protected adjacent
+		# UNTARGETABLE (and STEALTH, UNTARGETABLE_UNTIL_LAST, spawn protection): a protected adjacent
 		# creature isn't caught by splash, healing or otherwise.
 		if not adj.can_be_targeted():
 			continue
@@ -4078,6 +4085,11 @@ func _execute_end_phase() -> void:
 
 	# 7. Pass turn
 	is_player_turn = not is_player_turn
+	# AI-vs-AI matches normally recurse through complete turns synchronously. Very long matches can
+	# outgrow GDScript's call stack before fatigue decides them, so the simulator opts into bounded
+	# chunks and resumes through _begin_turn() after the stack has unwound. Production leaves this 0.
+	if ai_turn_chunk_size > 0 and current_turn % ai_turn_chunk_size == 0:
+		return
 	_begin_turn()
 
 # ---------------------------------------------------------------------------

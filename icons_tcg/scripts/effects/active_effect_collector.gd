@@ -390,10 +390,8 @@ static func _collect_derived_stats(creature: TCGCardInstance, out: Array[Diction
 			StatDisplay.bbcode("spd", "%d this turn" % creature.combat_turns_remaining),
 			NO_DURATION, "", ""))
 
-	# A spawning ICON is out of the ENEMY's reach but still its controller's to gear, heal and buff,
-	# so it gets its own row rather than the blanket "untargetable" one — which would have told the
-	# player the opposite of what they can do. A spawning MINION is only unable to ACT: it can still
-	# be hit, which is what makes a fresh front-rank body a meat shield.
+	# Match rules decide spawn protection independently for Icons and Minions. Protection is only
+	# against the enemy; the controller can still gear, heal, and buff the creature.
 	if creature.is_spawn_protected():
 		out.append(_entry(CAT_STAT, "Spawning",
 			"cannot act, and cannot be attacked or targeted directly by the enemy. Your own gear, potions and specials still reach it.",

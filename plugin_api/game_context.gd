@@ -13,7 +13,8 @@ extends Resource
 @export_group("Launch")
 ## Matches IMiniGame.get_game_id() of the target plugin.
 @export var game_id: StringName = &""
-## "normal" | "bracket" | "sandbox" | "card_table"
+## "normal" | "menu" | "standalone" | "bracket" | "sandbox" | "card_table".
+## Standalone launchers also pass an explicit `return_scene` in extras.
 @export var launch_mode: String = "normal"
 
 @export_group("Extras")

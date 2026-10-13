@@ -7,11 +7,13 @@
 [sub_resource type="Resource" id="Resource_fasyy"]
 script = ExtResource("2_ability")
 ability_name = "Skewer"
+keyword = &"LIFESTEAL"
 damage_modifier = 2
 element = 9
 elemental_chance = 50
+keyword_value = 1
 
-[sub_resource type="Resource" id="CardAbility_2"]
+[sub_resource type="Resource" id="Resource_auj2t"]
 script = ExtResource("2_ability")
 ability_name = "Parry"
 keyword = &"PARRY"
@@ -20,7 +22,7 @@ element = 9
 elemental_chance = 50
 keyword_value = 50
 
-[sub_resource type="Resource" id="CardAbility_3"]
+[sub_resource type="Resource" id="Resource_ktylf"]
 script = ExtResource("2_ability")
 ability_name = "Boarding Party"
 description = "HASTE: can attack the same turn it is spawned."
@@ -36,10 +38,10 @@ faction = 6
 living_type = 1
 hp = 2
 defense = 0
-keywords = Array[StringName]([&"PARRY", &"HASTE"])
+keywords = Array[StringName]([&"LIFESTEAL", &"PARRY", &"HASTE"])
 attack_ability = SubResource("Resource_fasyy")
-defense_ability = SubResource("CardAbility_2")
-passive_ability = SubResource("CardAbility_3")
+defense_ability = SubResource("Resource_auj2t")
+passive_ability = SubResource("Resource_ktylf")
 creature_tag = &"s26_ra_boarding_lancer"
 model_scene = ExtResource("3_superhero_model")
 flavor_text = "The first on board... the enemy ships"

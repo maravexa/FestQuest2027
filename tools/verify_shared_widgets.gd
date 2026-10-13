@@ -69,6 +69,42 @@ func _ready() -> void:
 	_ck("resumed signal fires", resumed[0])
 	await get_tree().process_frame
 
+	# --- CoinFlipOverlay: semantic result identity is explicit and never parsed from display copy.
+	var coin := CoinFlipOverlay.new()
+	var coin_result: Array = []
+	coin.completed.connect(func(id: StringName, shown: bool) -> void: coin_result.assign([id, shown, coin._face.text]))
+	_ck("coin accepts a complete explicit request", coin.configure({
+		"result_index": 1,
+		"result_id": &"moon",
+		"result_text": "Localized copy with no player prefix",
+		"spin_duration": 0.0,
+		"result_duration": 0.0,
+		"faces": [
+			{"id": &"sun", "label": "S", "accessible_name": "Sun"},
+			{"id": &"moon", "label": "M", "accessible_name": "Moon"},
+		],
+	}))
+	add_child(coin)
+	await get_tree().process_frame
+	_ck("coin result follows explicit identity, not result text",
+		coin_result == [&"moon", true, "M"])
+	await get_tree().process_frame
+
+	var canceled_coin := CoinFlipOverlay.new()
+	var cancel_events: Array = []
+	canceled_coin.completed.connect(func(id: StringName, shown: bool) -> void: cancel_events.append([id, shown]))
+	canceled_coin.configure({
+		"result_index": 0, "result_id": &"left", "result_text": "Left",
+		"spin_duration": 10.0,
+		"faces": [{"id": &"left", "label": "L"}, {"id": &"right", "label": "R"}],
+	})
+	add_child(canceled_coin)
+	await get_tree().process_frame
+	canceled_coin.cancel()
+	canceled_coin.cancel()
+	_ck("coin cancellation completes exactly once", cancel_events == [[&"left", false]])
+	await get_tree().process_frame
+
 	# --- MatchResultOverlay: both shapes build.
 	var mo := MatchResultOverlay.new()
 	add_child(mo)

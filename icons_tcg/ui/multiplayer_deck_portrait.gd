@@ -1,5 +1,6 @@
 ## Shared equipped-deck portrait for the LAN browser and lobby.
 extends RefCounted
+const DeckPicture = preload("res://icons_tcg/ui/deck_profile_picture.gd")
 
 static func populate(button: Button, deck: DeckDefinition) -> void:
 	for child: Node in button.get_children():
@@ -9,7 +10,7 @@ static func populate(button: Button, deck: DeckDefinition) -> void:
 		button.add_theme_stylebox_override("normal", profile_style(Color(0.08, 0.08, 0.1), Color(0.35, 0.35, 0.4), 2))
 		build_caption(button, "No saved deck")
 		return
-	var guild: int = MultiplayerSession.deck_guild_of(deck)
+	var guild: int = DeckPicture.guild(deck)
 	var fill: Color = Constants.GUILD_COLORS.get(guild, Color(0.1, 0.1, 0.1))
 	var alt: Color = Constants.GUILD_ALT_COLORS.get(guild, Color.WHITE)
 	button.add_theme_stylebox_override("normal", profile_style(fill, alt, 3))
@@ -24,8 +25,7 @@ static func populate(button: Button, deck: DeckDefinition) -> void:
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var card_id: StringName = deck.get_profile_card_id(CardDatabase) if bool(deck.get_meta("use_local_portrait", false)) else DeckMgr.resolve_profile_card_id(deck, deck.card_ids.size() > 40)
-	art.texture = CardDatabase.get_card_texture(card_id) if card_id != &"" else null
+	art.texture = DeckPicture.texture(deck, deck.card_ids.size() > 40)
 	button.add_child(art)
 	build_caption(button, String(deck.deck_name))
 

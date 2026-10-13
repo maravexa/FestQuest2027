@@ -119,6 +119,7 @@ func _ready() -> void:
 	_apply_theme()
 
 	PluginLoader.plugin_registered.connect(_on_plugin_registered)
+	PluginLoader.plugin_unregistered.connect(_on_plugin_registered)
 
 
 ## Called by CyberGirlController every time CyberGIRL is opened. Opens on the Inventory tab.
@@ -399,15 +400,12 @@ func _populate_minigames_panel() -> void:
 	_minigames_panel.add_child(label)
 
 	# --- Dynamic: registered IMiniGame plugins ---
-	for game_id: StringName in PluginLoader.get_all_game_ids():
-		var plugin: IMiniGame = PluginLoader.get_plugin(game_id)
-		if plugin == null:
-			continue
+	for descriptor: Dictionary in PluginLoader.get_ui_descriptors():
 		_add_minigame_entry(
-			str(game_id),
-			_get_plugin_display_name(plugin, game_id),
-			_get_plugin_description(plugin, game_id),
-			_get_plugin_icon_hint(plugin, game_id),
+			str(descriptor.game_id),
+			str(descriptor.display_name),
+			str(descriptor.description),
+			str(descriptor.icon_hint),
 			true
 		)
 
@@ -450,27 +448,6 @@ func _add_minigame_entry(layer_id: String, display_name: String,
 ## Repopulate when a new plugin registers so hot-loaded mods appear immediately.
 func _on_plugin_registered(_game_id: StringName) -> void:
 	_populate_minigames_panel()
-
-
-## Extract display name from plugin with humanized fallback.
-func _get_plugin_display_name(plugin: IMiniGame, game_id: StringName) -> String:
-	if plugin.has_method("get_display_name"):
-		return plugin.call("get_display_name")
-	return str(game_id).replace("_", " ").capitalize()
-
-
-## Extract description from plugin with empty fallback.
-func _get_plugin_description(plugin: IMiniGame, _game_id: StringName) -> String:
-	if plugin.has_method("get_description"):
-		return plugin.call("get_description")
-	return ""
-
-
-## Extract icon hint from plugin with "?" fallback.
-func _get_plugin_icon_hint(plugin: IMiniGame, _game_id: StringName) -> String:
-	if plugin.has_method("get_icon_hint"):
-		return plugin.call("get_icon_hint")
-	return "?"
 
 
 func _populate_inventory_panel() -> void:

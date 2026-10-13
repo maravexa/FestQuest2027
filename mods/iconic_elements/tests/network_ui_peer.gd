@@ -60,6 +60,16 @@ func run() -> void:
 		check(controller.session.local_deck_ids() == catalog.starter_deck(6) and controller.session.local_deck_ids().has("etg_v_1600"), "portrait donors preserve actual original resource cards in wire deck")
 		check(controller.lobby != null and not controller.lobby._rules_btn.visible and not controller.lobby._tournament_btn.visible,
 			"mod lobby uses alternate rules and excludes standard tournament controls")
+		var lobby_art := controller.lobby._deck_btn.get_child(0) as TextureRect
+		check(not controller.lobby._deck_btn.disabled and lobby_art != null and lobby_art.texture != null,
+			"mod lobby keeps the shared deck portrait and picker enabled")
+		controller.lobby._deck_btn.pressed.emit()
+		await get_tree().process_frame
+		check(controller.lobby._deck_popup is SavedDeckPickerPopup
+			and not controller.lobby._deck_popup._grid._entries.is_empty(),
+			"mod lobby deck square opens the shared saved-deck picker")
+		controller.lobby._deck_popup.dismissed.emit()
+		await get_tree().process_frame
 		print("ICONIC_ELEMENTS_HOST_READY")
 		if await wait_for(func() -> bool: return controller.session.has_player_slot_filled()):
 			controller.lobby._start_btn.pressed.emit()

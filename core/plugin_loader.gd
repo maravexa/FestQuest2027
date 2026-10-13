@@ -8,6 +8,7 @@ extends Node
 ## Deps:   plugin_api/i_mini_game, plugin_api/game_context
 
 signal plugin_registered(game_id: StringName)
+signal plugin_unregistered(game_id: StringName)
 signal plugin_started(game_id: StringName, context: GameContext)
 signal plugin_suspended(game_id: StringName)
 signal plugin_resumed(game_id: StringName)
@@ -28,6 +29,7 @@ const _FIRST_PARTY_PLUGINS: Array[Dictionary] = [
 ## Registered plugins keyed by game_id.
 var _plugins: Dictionary = {}  # StringName → IMiniGame
 var _active_id: StringName = &""
+const UIDescriptor = preload("res://plugin_api/mini_game_ui_descriptor.gd")
 
 # ---------------------------------------------------------------------------
 # Bootstrap
@@ -73,7 +75,8 @@ func register(plugin: IMiniGame) -> void:
 func unregister(game_id: StringName) -> void:
 	if _active_id == game_id:
 		_suspend_active()
-	_plugins.erase(game_id)
+	if _plugins.erase(game_id):
+		plugin_unregistered.emit(game_id)
 
 # ---------------------------------------------------------------------------
 # Query
@@ -88,6 +91,49 @@ func get_all_game_ids() -> Array[StringName]:
 	for key: StringName in _plugins.keys():
 		ids.append(key)
 	return ids
+
+
+## Validated, detached presentation metadata for one trusted registered plugin.
+func get_ui_descriptor(game_id: StringName, include_live_copy: bool = true) -> Dictionary:
+	var plugin: IMiniGame = get_plugin(game_id)
+	if plugin == null:
+		return {}
+	var raw: Variant = plugin.get_ui_descriptor()
+	var errors: PackedStringArray = UIDescriptor.validate(game_id, raw)
+	if not errors.is_empty():
+		push_warning("PluginLoader: invalid UI descriptor for '%s': %s" % [game_id, "; ".join(errors)])
+		raw = {}
+	var descriptor: Dictionary = UIDescriptor.normalize(game_id, raw as Dictionary)
+	if include_live_copy:
+		if not raw.has("display_name"):
+			descriptor.display_name = plugin.get_display_name()
+		descriptor.description = plugin.get_description()
+		if not raw.has("icon_hint"):
+			descriptor.icon_hint = plugin.get_icon_hint()
+	return descriptor
+
+
+## Launcher-visible descriptors in deterministic plugin-defined order.
+func get_ui_descriptors(include_live_copy: bool = true) -> Array[Dictionary]:
+	var descriptors: Array[Dictionary] = []
+	for game_id: StringName in get_all_game_ids():
+		var descriptor := get_ui_descriptor(game_id, include_live_copy)
+		if not descriptor.is_empty() and descriptor.launcher_visible:
+			descriptors.append(descriptor)
+	descriptors.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a.sort_order) != int(b.sort_order):
+			return int(a.sort_order) < int(b.sort_order)
+		return str(a.game_id) < str(b.game_id))
+	return descriptors
+
+
+## Finds the descriptor that explicitly owns a pause context. Empty when no plugin claims it.
+func get_ui_descriptor_for_context(context_id: StringName) -> Dictionary:
+	for game_id: StringName in get_all_game_ids():
+		var descriptor := get_ui_descriptor(game_id, false)
+		if context_id in descriptor.pause_context_ids:
+			return descriptor
+	return {}
 
 
 func is_registered(game_id: StringName) -> bool:

@@ -17,7 +17,7 @@ damage_modifier = 5
 attack_type = 2
 element = 4
 
-[sub_resource type="Resource" id="CardAbility_2"]
+[sub_resource type="Resource" id="Resource_2ls3w"]
 script = ExtResource("2_ability")
 ability_name = "Pixie Dust"
 keyword = &"DODGE"
@@ -25,11 +25,12 @@ shield_modifier = 2
 attack_type = 2
 keyword_value = 30
 
-[sub_resource type="Resource" id="CardAbility_3"]
+[sub_resource type="Resource" id="Resource_tfiil"]
 script = ExtResource("2_ability")
 ability_name = "Royal Blessing"
 description = "+1 SHD to all allies"
 keyword = &"INSPIRE"
+keyword_value = 1
 
 [resource]
 script = ExtResource("1_carddef")
@@ -42,9 +43,9 @@ hp = 7
 attack = 2
 keywords = Array[StringName]([&"DODGE", &"INSPIRE"])
 attack_ability = SubResource("Resource_vvluf")
-defense_ability = SubResource("CardAbility_2")
-passive_ability = SubResource("CardAbility_3")
+defense_ability = SubResource("Resource_2ls3w")
+passive_ability = SubResource("Resource_tfiil")
 creature_tag = &"il_fairy_princess_crissi"
 art_focus = SubResource("Resource_jnlyi")
 model_scene = ExtResource("3_superhero_model")
-flavor_text = "Tiny wings carry the empire's smallest blessings."
+flavor_text = "Fairy Princess by day, Barkeep by night."

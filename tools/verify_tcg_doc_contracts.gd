@@ -100,9 +100,50 @@ func _test_upkeep() -> void:
 	defending.current_shield = 0
 	manager.board_state.place_creature(attacking, Constants.BoardRow.FRONT, 0, true)
 	manager.board_state.place_creature(defending, Constants.BoardRow.FRONT, 1, true)
+	var storm_defender := _body(true, 5)
+	storm_defender.stance = Constants.Stance.DEFENSE
+	storm_defender.definition.defense_ability.shield_modifier = 10
+	storm_defender.current_shield = 0
+	storm_defender.element_stacks[Constants.ElementType.STORM] = 2
+	manager.board_state.place_creature(storm_defender, Constants.BoardRow.FRONT, 2, true)
+	var storm_attacker := _body(true, 5)
+	storm_attacker.stance = Constants.Stance.ATTACK
+	storm_attacker.current_shield = 0
+	storm_attacker.element_stacks[Constants.ElementType.STORM] = 2
+	manager.board_state.place_creature(storm_attacker, Constants.BoardRow.FRONT, 3, true)
+	var draining := _body(true, 1)
+	draining.current_shield = 1
+	draining.element_stacks[Constants.ElementType.STORM] = 4
+	manager.board_state.place_creature(draining, Constants.BoardRow.FRONT, 4, true)
+	var shredded := _body(true, 5)
+	shredded.current_shield = 0
+	shredded.element_stacks[Constants.ElementType.SHRED] = 5
+	manager.board_state.place_creature(shredded, Constants.BoardRow.FRONT, 5, true)
+	var zero_attacker := _body(true)
+	zero_attacker.stance = Constants.Stance.ATTACK
+	zero_attacker.add_overshield(3)
+	zero_attacker.element_stacks[Constants.ElementType.STORM] = 1
+	manager.board_state.place_creature(zero_attacker, Constants.BoardRow.FRONT, 6, true)
+	var zero_defender := _body(true)
+	zero_defender.stance = Constants.Stance.DEFENSE
+	zero_defender.add_overshield(3)
+	zero_defender.element_stacks[Constants.ElementType.STORM] = 2
+	manager.board_state.place_creature(zero_defender, Constants.BoardRow.FRONT, 7, true)
 	manager.start_match()
-	check("U01 owner DRAW restores no shield in ATTACK", attacking.current_shield == 0)
-	check("U02 owner DRAW restores ceil(5/2)=3 shield in DEFENSE", defending.current_shield == 3)
+	check("U01 owner DRAW restores base shield in ATTACK", attacking.current_shield == 5)
+	check("U02 doubled DEFENSE recharge caps at maximum five", defending.current_shield == 5)
+	check("U07 DEF upkeep doubles its SHD stat before subtracting Storm", storm_defender.current_shield == 15)
+	check("U08 ATK upkeep subtracts one recharge per Storm pip", storm_attacker.current_shield == 3)
+	check("U09 negative upkeep drains shield without HP damage", draining.current_shield == 0 and draining.current_hp == 20)
+	check("U10 SHRED ceiling still prevents upkeep recovery", shredded.current_shield == 0)
+	check("U13 zero SHD ATK minimum offsets one Storm pip", zero_attacker.current_shield == 3)
+	check("U14 zero SHD DEF minimum offsets two Storm pips", zero_defender.current_shield == 3)
+	zero_attacker.element_stacks[Constants.ElementType.STORM] = 2
+	manager.board_state.refresh_all_auras(true)
+	check("U11 board preview uses doubled SHD stat and Storm", storm_defender.projected_upkeep_shield == 15)
+	check("U12 rate tax does not block a reachable full shield", storm_defender.projected_upkeep_shield_blocked == 0)
+	check("U15 zero SHD ATK preview uses one-point minimum", zero_attacker.projected_upkeep_shield == 2)
+	check("U16 zero SHD DEF preview doubles the minimum", zero_defender.projected_upkeep_shield == 3)
 	manager.apply_remote_end_play()
 	manager.apply_remote_end_play()
 	check("U03 incremental DEFENSE regeneration caps at maximum five", defending.current_shield == 5)
@@ -201,6 +242,11 @@ func _test_termination() -> void:
 	for starts_player: bool in [true, false]:
 		var legacy := TCGMatchRules.from_dict({"max_turns": 2, "deckout_damage": 17})
 		var manager := _manager(TCGMatchRules.from_dict(legacy.to_dict()))
+		# Automatic draws consume deck cards even with full hands. Keep enough cards to isolate
+		# the unlimited-turn contract from exhaustion throughout this sixty-turn fixture.
+		for index: int in range(60):
+			manager.board_state.player_deck.append(_body(true))
+			manager.board_state.opponent_deck.append(_body(false))
 		manager.player_goes_first = starts_player
 		manager.start_match()
 		# Full hands and nonempty decks isolate turn count from fatigue and creature attacks.

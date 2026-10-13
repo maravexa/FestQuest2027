@@ -23,6 +23,7 @@ class QueueDirector extends TutorialDirector:
 		pass
 
 var _failures: int = 0
+var _fixture_profile_id: String = ""
 
 ## Sections that must run to completion. A GDScript runtime error aborts the enclosing function
 ## silently, so without this a section that died half-way would report as a clean pass.
@@ -49,6 +50,13 @@ const KNOWN_STEPS: Array[String] = [
 ]
 
 func _ready() -> void:
+	# Currency mutations intentionally require a profile-backed persistence scope. Contract runners
+	# use an empty user-data directory, so create and later remove a fixture instead of relying on
+	# CurrencyMgr's no-profile fallback state.
+	if not ProfileMgr.has_profile():
+		ProfileMgr.create_profile("Tutorial verification",
+			"res://shared/data/decks/s25_starter_decks/imperial_legion.tres")
+		_fixture_profile_id = ProfileMgr.get_profile_id()
 	await get_tree().process_frame
 	_check_registry()
 	await _check_popups_and_demos()
@@ -63,6 +71,8 @@ func _ready() -> void:
 			print("  FAIL section '%s' did not run to completion" % section)
 	print("\n%d checks failed" % _failures)
 	print("RESULT: %s" % ("FAIL" if _failures > 0 else "PASS"))
+	if _fixture_profile_id != "":
+		ProfileMgr.delete_profile(_fixture_profile_id)
 	AudioMgr.request_quit(1 if _failures > 0 else 0)
 
 func _ok(label: String, condition: bool, detail: String = "") -> void:
@@ -346,6 +356,7 @@ func _check_live_match() -> void:
 	_ok("decks loaded", trainer_deck != null and player_deck != null)
 
 	var battle: CardBattleController = load("res://icons_tcg/scenes/card_battle.tscn").instantiate()
+	battle.opening_presentation_overrides = {"spin_duration": 0.0, "result_duration": 0.0, "flip_count": 0}
 	add_child(battle)
 	var personality: AIPersonality = AIPersonality.new()
 	personality.mode = Constants.AIPersonalityMode.ALL_IN
@@ -435,6 +446,7 @@ func _check_economy() -> void:
 	print("\n-- economy --")
 	var level: Dictionary = TutorialLevels.get_level("tutorial_1")
 	var battle: CardBattleController = load("res://icons_tcg/scenes/card_battle.tscn").instantiate()
+	battle.opening_presentation_overrides = {"spin_duration": 0.0, "result_duration": 0.0, "flip_count": 0}
 	add_child(battle)
 	battle.tutorial_level = level
 	battle.setup_match(
@@ -466,8 +478,9 @@ func _check_economy() -> void:
 	var paid: int = host._award_match_doubloons("victory", mm)
 	_ok("a cleared lesson pays the flat purse (%d)" % TutorialLevels.COMPLETION_DOUBLOONS,
 		paid == TutorialLevels.COMPLETION_DOUBLOONS, "paid %d" % paid)
+	var purse_delta: int = CurrencyMgr.get_doubloons_raw() - purse_before
 	_ok("...and the doubloons actually land",
-		CurrencyMgr.get_doubloons_raw() - purse_before == TutorialLevels.COMPLETION_DOUBLOONS)
+		purse_delta == TutorialLevels.COMPLETION_DOUBLOONS, "purse moved by %d" % purse_delta)
 	_ok("...and the lesson is marked complete", StatsMgr.is_tutorial_completed("tutorial_1"))
 	_ok("THE GUARD: a tutorial win records no campaign win (%d)" % wins_before,
 		StatsMgr.get_total_campaign_wins() == wins_before,

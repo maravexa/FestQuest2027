@@ -121,8 +121,10 @@ static func auto_description(ability: CardAbility) -> String:
 		# RESIST is element-scoped since the ward split, so its sentence has to name the element it
 		# actually covers — "Takes 50% less MAGIC damage", not a bare "less damage".
 		&"RESIST":
-			var covered: Array[Constants.ElementType] = ability.elemental_resistances \
-				if not ability.elemental_resistances.is_empty() else [ability.element]
+			var covered: Array[Constants.ElementType] = ability.elemental_resistances
+			if covered.is_empty():
+				covered = []
+				covered.append(ability.element)
 			var names: Array[String] = []
 			for element: Constants.ElementType in covered:
 				names.append(Constants.ElementType.keys()[element])

@@ -32,6 +32,7 @@ This directory is the model-neutral, version-controlled source of project knowle
 | Per-game settings | [systems/settings.md](systems/settings.md) |
 | Shared audio | [systems/audio.md](systems/audio.md) |
 | Shared UI themes | [systems/ui/themes.md](systems/ui/themes.md) |
+| Shared mini-game UI | [systems/shared-mini-game-ui.md](systems/shared-mini-game-ui.md) |
 | UI text standard | [systems/ui/text.md](systems/ui/text.md) |
 | FestQuest crafting and water | [games/festquest-overworld/crafting.md](games/festquest-overworld/crafting.md), [games/festquest-overworld/water.md](games/festquest-overworld/water.md) |
 | Build products and exports | [systems/build/icons-tcg.md](systems/build/icons-tcg.md), [systems/build/web.md](systems/build/web.md), `export_presets.cfg` |

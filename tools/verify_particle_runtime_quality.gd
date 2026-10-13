@@ -8,6 +8,7 @@ const Library = preload("res://shared/util/particle_preset_library.gd")
 const Picker = preload("res://shared/ui/particle_preset_picker.gd")
 const Overlay = preload("res://shared/ui/attack_arrows_overlay.gd")
 const ProfileButton = preload("res://shared/ui/particle_profile_button.gd")
+const ElementDefaults = preload("res://shared/vfx/element_particle_defaults.gd")
 
 var failures := 0
 
@@ -129,6 +130,32 @@ func _ready() -> void:
 			"beam accent textures keep only a small overflow")
 		beam_overlay.queue_free()
 		MiniGameSettings.set_video(&"tcg", &"particle_quality", original)
+
+	_check(Overlay.parallel_count(7) == 3
+		and Overlay.parallel_offset(Vector2.ZERO, Vector2(100, 0), 0) == Vector2.ZERO
+		and Overlay.parallel_offset(Vector2.ZERO, Vector2(100, 0), 1).y > 0.0
+		and Overlay.parallel_offset(Vector2.ZERO, Vector2(100, 0), 2).y < 0.0,
+		"repeated attacks use centre/right/left lanes with a three-tracer cap")
+	_check(ElementDefaults.tracer_for(Constants.ElementType.FIRE) == &"iconic_elements_flame_beam"
+		and ElementDefaults.tracer_for(Constants.ElementType.STORM) == &"core_element_storm_beam"
+		and ElementDefaults.tracer_for(Constants.ElementType.MAGIC) == &"core_element_generic_beam"
+		and ElementDefaults.tracer_for(Constants.ElementType.NONE) == &"",
+		"Icons TCG automatic tracers select dedicated or generic element beams")
+	MiniGameSettings.set_video(&"tcg", &"particle_quality", Quality.Tier.HIGH)
+	var status_overlay := Overlay.new()
+	status_overlay.size = Vector2(500, 300)
+	add_child(status_overlay)
+	status_overlay.play_particle_at(Vector2(120, 90), &"common_buff_rise",
+		Constants.ElementType.FIRE)
+	var status_effect: Node2D = status_overlay._particle_effects[0] \
+		if not status_overlay._particle_effects.is_empty() else null
+	var status_gradient: Gradient = status_effect._particles.color_initial_ramp \
+		if status_effect != null else null
+	_check(status_gradient != null and status_gradient.colors.has(
+		preload("res://shared/vfx/element_palette.gd").for_element(Constants.ElementType.FIRE).core_color()),
+		"buff/debuff presets inherit the resolved event element colour")
+	status_overlay.queue_free()
+	MiniGameSettings.set_video(&"tcg", &"particle_quality", original)
 
 	var picker := Picker.new()
 	picker.configure(&"iconic_elements", &"", &"iconic_elements_quanta_generation", "Automatic")

@@ -5,28 +5,29 @@
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
 [ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
-[sub_resource type="Resource" id="Resource_8q74i"]
+[sub_resource type="Resource" id="Resource_ol4ev"]
 script = ExtResource("1_8q74i")
 focal_point = Vector2(0.49745136, 0.46707517)
 
-[sub_resource type="Resource" id="Resource_ol4ev"]
+[sub_resource type="Resource" id="Resource_rnw6e"]
 script = ExtResource("2_ability")
 ability_name = "Twin Strike"
 description = "Attack twice per turn"
 speed_modifier = 1
 
-[sub_resource type="Resource" id="CardAbility_2"]
+[sub_resource type="Resource" id="Resource_7yso6"]
 script = ExtResource("2_ability")
 ability_name = "Camouflage"
 keyword = &"DODGE"
 shield_modifier = 3
 keyword_value = 30
 
-[sub_resource type="Resource" id="CardAbility_3"]
+[sub_resource type="Resource" id="Resource_605o6"]
 script = ExtResource("2_ability")
 ability_name = "Companion"
 description = "+3 DMG with Empress Rachel"
 keyword = &"COMPANION"
+keyword_value = 3
 
 [resource]
 script = ExtResource("1_carddef")
@@ -39,12 +40,12 @@ hp = 8
 attack = 3
 keywords = Array[StringName]([&"DODGE", &"COMPANION"])
 companion_partner_ids = Array[StringName]([&"il_empress_rachel"])
-attack_ability = SubResource("Resource_ol4ev")
-defense_ability = SubResource("CardAbility_2")
-passive_ability = SubResource("CardAbility_3")
+attack_ability = SubResource("Resource_rnw6e")
+defense_ability = SubResource("Resource_7yso6")
+passive_ability = SubResource("Resource_605o6")
 unlock_source = &"il_gem_and_zozo"
 creature_tag = &"il_gem_and_zozo"
-art_focus = SubResource("Resource_8q74i")
+art_focus = SubResource("Resource_ol4ev")
 model_scene = ExtResource("3_superhero_model")
-flavor_text = "Lucy Furr's two daughters"
+flavor_text = "Lucy Furr's two daughters. Twice the Feral"
 original_csv_id = "3"

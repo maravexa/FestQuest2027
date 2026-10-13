@@ -16,7 +16,7 @@ var _moving := false
 
 func configure_tracer(source: Resource, from_local: Vector2, to_local: Vector2,
 		travel_time: float, total_lifetime: float, vfx_scale: float = 1.0,
-		quality_game: StringName = &"tcg") -> void:
+		quality_game: StringName = &"tcg", colors: PackedColorArray = PackedColorArray()) -> void:
 	var preset: Resource = source.duplicate(true)
 	_from = from_local
 	_to = to_local
@@ -34,7 +34,7 @@ func configure_tracer(source: Resource, from_local: Vector2, to_local: Vector2,
 	elif path_bound:
 		rotation = (_to - _from).angle()
 		extent = distance
-	_build(preset, extent, _lifetime, quality_game)
+	_build(preset, extent, _lifetime, quality_game, colors)
 	if path_bound and _particles != null:
 		# Seed the whole tracer at once. A shallow band plus low perpendicular velocity lets flame,
 		# frost and the other authored textures dance just beyond the bar without opening into a fan.
@@ -57,23 +57,25 @@ func configure_tracer(source: Resource, from_local: Vector2, to_local: Vector2,
 	set_process(true)
 
 func configure_impact(source: Resource, at_local: Vector2, available_lifetime: float,
-		vfx_scale: float = 1.0, quality_game: StringName = &"tcg") -> void:
+		vfx_scale: float = 1.0, quality_game: StringName = &"tcg",
+		colors: PackedColorArray = PackedColorArray()) -> void:
 	# Impact setup only reads the preset. Keep the library resource so its generated texture cache is
 	# shared across repeated impacts instead of rebuilding an ImageTexture on the impact frame.
 	var preset: Resource = source
 	position = at_local
 	_lifetime = maxf(0.08, available_lifetime)
-	_build(preset, 92.0 * maxf(0.1, vfx_scale), _lifetime, quality_game)
+	_build(preset, 92.0 * maxf(0.1, vfx_scale), _lifetime, quality_game, colors)
 	set_process(true)
 
-func _build(preset: Resource, extent: float, available_lifetime: float, quality_game: StringName) -> void:
+func _build(preset: Resource, extent: float, available_lifetime: float, quality_game: StringName,
+		colors: PackedColorArray = PackedColorArray()) -> void:
 	if not Quality.enabled(quality_game):
 		return
 	_particles = CPUParticles2D.new()
 	_particles.z_index = 20
 	_particles.local_coords = true
 	add_child(_particles)
-	preset.apply_to(_particles, extent)
+	preset.apply_to(_particles, extent, colors)
 	Quality.apply_to(_particles, quality_game)
 	_particles.lifetime = minf(_particles.lifetime, maxf(0.08, available_lifetime))
 	_companion = preset.make_companion(extent) if Quality.tier(quality_game) >= Quality.Tier.MEDIUM else null

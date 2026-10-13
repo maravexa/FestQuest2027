@@ -228,10 +228,10 @@ func _check_small_screen() -> void:
 
 func _check_entry_points() -> void:
 	print("\n-- entry points --")
-	_ok("the card game has a help reader registered",
-		PauseOverlay.HELP_MENU_PATHS.has(&"tcg"))
-	for path: Variant in PauseOverlay.HELP_MENU_PATHS.values():
-		_ok("registered reader '%s' exists" % path, ResourceLoader.exists(str(path)))
+	var tcg_ui: Dictionary = PluginLoader.get_ui_descriptor(&"icons_and_minions")
+	var help_path: String = str(tcg_ui.get("help_scene_path", ""))
+	_ok("the card game plugin has a help reader registered", not help_path.is_empty())
+	_ok("registered reader '%s' exists" % help_path, ResourceLoader.exists(help_path))
 
 	var pause: PauseOverlay = PauseOverlay.new()
 	add_child(pause)

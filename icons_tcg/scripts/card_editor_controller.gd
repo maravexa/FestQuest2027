@@ -1689,7 +1689,7 @@ func _build_identity_section() -> VBoxContainer:
 	_guild_dropdown = ThemedDropdown.new()
 	for guild: int in Constants.GuildFaction.values():
 		_guild_dropdown.add_icon_item(
-			DropdownBadgeFactory.color_swatch(Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)),
+			preload("res://icons_tcg/scripts/faction_theme.gd").texture(guild),
 			Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown"), guild)
 	_field(_guild_dropdown)
 	_guild_dropdown.use_custom_popup = true

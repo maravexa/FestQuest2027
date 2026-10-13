@@ -1,0 +1,45 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="1_v8ll7"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="2_smoea"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="3_l6gf7"]
+
+[sub_resource type="Resource" id="Resource_v8ll7"]
+script = ExtResource("1_v8ll7")
+ability_name = "Bone Club"
+description = "100% chance to STUN"
+keyword = &"STUN"
+damage_modifier = 4
+elemental_chance = 100
+keyword_value = 100
+
+[sub_resource type="Resource" id="Resource_smoea"]
+script = ExtResource("1_v8ll7")
+ability_name = "Boney Frame"
+keyword = &"RESIST_RANGED"
+shield_modifier = 2
+keyword_value = 50
+
+[sub_resource type="Resource" id="Resource_l6gf7"]
+script = ExtResource("1_v8ll7")
+ability_name = "Restless Bones"
+description = "Pay this card's SP cost to respawn it from your graveyard."
+keyword = &"RESTLESS_BONES"
+
+[resource]
+script = ExtResource("3_l6gf7")
+id = &"giant_skeleton"
+card_name = "Giant Skeleton"
+rarity = 1
+subclass = "Skeleton"
+faction = 5
+living_type = 1
+hp = 4
+defense = 0
+keywords = Array[StringName]([&"STUN", &"RESIST_RANGED", &"RESTLESS_BONES"])
+attack_ability = SubResource("Resource_v8ll7")
+defense_ability = SubResource("Resource_smoea")
+passive_ability = SubResource("Resource_l6gf7")
+creature_tag = &"sl_giant_skeleton"
+model_scene = ExtResource("2_smoea")
+flavor_text = "The elusive skeleton boss"

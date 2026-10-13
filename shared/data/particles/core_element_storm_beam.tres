@@ -1,0 +1,41 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "core_element_storm_beam"
+display_name = "Core Element · Storm · Beam"
+path_bound_tracer = true
+amount = 12
+lifetime = 0.72
+explosiveness = 0.2
+emission_width = 0.04
+emission_height = 0.04
+emission_shape = 2
+spread = 10.0
+gravity = Vector2(0, 0)
+velocity_min = 20.0
+velocity_max = 48.0
+damping_min = 30.0
+damping_max = 62.0
+scale_min = 0.1
+scale_max = 0.24
+brightness = 1.8
+opacity = 1.0
+fade_in = 0.01
+fade_out = 0.78
+blend_mode = 1
+base_color = Color(1, 0.9, 0.2, 1)
+palette_colors = PackedColorArray(1, 0.72, 0.05, 1, 1, 0.9, 0.2, 1, 1, 1, 0.85, 1)
+texture_size = 17
+glow_power = 2.0
+texture_shape = 2
+visual_mode = 1
+bolt_length = 1.0
+bolt_width = 3.0
+bolt_segments = 18
+bolt_jitter = 0.055
+bolt_arc = 0.06
+bolt_branches = 4
+bolt_refresh_rate = 14.0

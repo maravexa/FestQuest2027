@@ -18,6 +18,22 @@ func get_game_id() -> StringName:
 	return GAME_ID
 
 
+func get_ui_descriptor() -> Dictionary:
+	return {
+		"display_name": get_display_name(),
+		"description": "",
+		"icon_hint": get_icon_hint(),
+		"dimension_tag": "3D",
+		"sort_order": 40,
+		"achievement_game_id": GAME_ID,
+		"settings_game_id": &"arena",
+		"mod_game_id": GAME_ID,
+		"pause_context_ids": [&"arena_play"],
+		"theme_contexts": [&"icon_arena"],
+		"dev_game_context": DevCheats.Game.ICON_ARENA,
+	}
+
+
 func get_display_name() -> String:
 	return "Icon Arena"
 

@@ -31,7 +31,7 @@ const GAME_PORT: int = 9510
 ## Bumped when the lobby/handshake wire format changes; mismatched peers are rejected.
 ## v2: the lobby DECK SELECT flow added _rpc_update_deck (0.5.7) — an older host has no such
 ## method, so a v1 peer must be refused rather than erroring the moment a deck is re-picked.
-const PROTOCOL_VERSION: int = 2
+const PROTOCOL_VERSION: int = 3
 
 ## Capacity. A 1v1 match needs only host + player + a few spectators, but a LAN TOURNAMENT seats
 ## the leader (host) plus up to 32 contestants, so the cap is sized for the larger field.
@@ -250,16 +250,42 @@ func set_ready(ready: bool) -> void:
 ## entry — the one _build_match_config and the tournament entrant builder actually read — follows
 ## the pick. The local handshake payload is updated too, so a later reconnect re-registers with
 ## the same deck. The roster wire format is untouched (decks never ride the roster broadcast).
-func set_local_deck(deck_ids: Array, guild: int) -> void:
+func set_local_deck(deck_ids: Array, guild: int, picture: String = "") -> void:
 	_local_deck_ids = deck_ids.duplicate()
 	_local_guild = guild
+	if not picture.is_empty():
+		_local_pic = picture
 	if role == Role.HOST:
 		if _peers.has(1):
 			var entry: Dictionary = _peers[1]
 			entry["deck_ids"] = _local_deck_ids.duplicate()
 			entry["guild"] = guild
+			entry["pic"] = _local_pic
 	elif multiplayer.has_multiplayer_peer():
-		_rpc_update_deck.rpc_id(1, _local_deck_ids, guild)
+		_rpc_update_deck.rpc_id(1, _local_deck_ids, guild, _local_pic)
+
+
+## Applies one local-only picker entry supplied by an alternate ruleset. The entry keeps Resources
+## and textures out of the wire contract; only its explicit IDs, faction and portrait are registered.
+func select_mod_deck_entry(entry: Dictionary, update_registration: bool = false) -> bool:
+	if mod_identity.is_empty():
+		return false
+	var deck: DeckDefinition = entry.get("deck") as DeckDefinition
+	var ids: Array = (entry.get("wire_deck_ids", []) as Array).duplicate()
+	var guild: int = int(entry.get("wire_guild", entry.get("guild", 0)))
+	if deck == null or ids.is_empty() or guild <= 0:
+		return false
+	var picture := str(deck.profile_card_id)
+	if picture.is_empty() or not picture in ids:
+		picture = str(ids[0])
+	mod_loadout["display_deck"] = deck
+	mod_loadout["deck_ids"] = ids
+	mod_loadout["mark"] = guild
+	mod_loadout["name"] = deck.deck_name
+	mod_loadout["selected_key"] = str(entry.get("key", deck.deck_name))
+	if update_registration:
+		set_local_deck(ids, guild, picture)
+	return true
 
 
 func set_match_rules(data: Dictionary) -> void:
@@ -505,8 +531,10 @@ func _rpc_set_ready(ready: bool) -> void:
 ## from the seated PLAYER would demote them to SPECTATOR (their own presence already fills the
 ## seat has_player_slot_filled() checks). No roster broadcast: decks never ride the roster.
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_update_deck(deck_ids: Array, guild: int) -> void:
+func _rpc_update_deck(deck_ids: Array, guild: int, picture: String = "") -> void:
 	if role != Role.HOST:
+		return
+	if not mod_identity.is_empty() and (deck_ids.is_empty() or not picture in deck_ids):
 		return
 	var sender: int = multiplayer.get_remote_sender_id()
 	if not _peers.has(sender):
@@ -514,6 +542,7 @@ func _rpc_update_deck(deck_ids: Array, guild: int) -> void:
 	var entry: Dictionary = _peers[sender]
 	entry["deck_ids"] = deck_ids.duplicate()
 	entry["guild"] = guild
+	entry["pic"] = picture
 
 ## Host -> Clients. The canonical roster, rebuilt and pushed on every change.
 @rpc("authority", "call_remote", "reliable")

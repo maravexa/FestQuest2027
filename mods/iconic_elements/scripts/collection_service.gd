@@ -10,6 +10,7 @@ const SEASON := "EtG"
 const Rules = preload("res://mods/iconic_elements/scripts/deck_rules.gd")
 const Economy = preload("res://mods/iconic_elements/scripts/economy_policy.gd")
 const Progression = preload("res://mods/iconic_elements/scripts/progression_policy.gd")
+const DeckPicture = preload("res://icons_tcg/ui/deck_profile_picture.gd")
 const CURRENCY_ID := Economy.CURRENCY_ID
 const INCOMPLETE_GROUP_KEY := 13
 const INCOMPLETE_GROUP_LABEL := "INCOMPLETE DECKS"
@@ -309,21 +310,38 @@ func card_definition(id: String) -> CardDefinition:
 	definition.set_meta("season_label", SEASON)
 	return definition
 
+## Converts one Original deck record into the shared picker-entry contract. The display resource
+## retains Original IDs while its resolved square portrait stays mod-owned and database-independent.
+func deck_picker_entry(source: Dictionary, label: String = "") -> Dictionary:
+	var deck := DeckDefinition.new()
+	deck.deck_name = str(source.get("name", "Elements Deck"))
+	deck.set_meta("use_local_portrait", true)
+	deck.set_meta("allow_any_portrait", true)
+	for id: String in source.get("cards", []):
+		deck.card_ids.append(StringName(id))
+	deck.profile_card_id = StringName(str(source.get("portrait_card_id", "")))
+	var element := int(source.get("mark", 0))
+	var card: Dictionary = catalog.cards.get(str(deck.profile_card_id), {})
+	var portrait: Texture2D = Adapter.focused_card_art(card)
+	if portrait == null:
+		portrait = Adapter.pip_texture(element)
+	DeckPicture.configure(deck, portrait, element)
+	var incomplete := bool(source.get("incomplete", false))
+	return {"key": str(source.get("id", "")), "deck": deck, "xl": false,
+		"label": deck.deck_name if label.is_empty() else label,
+		"guild": element,
+		"group_key": INCOMPLETE_GROUP_KEY if incomplete else element,
+		"group_label": INCOMPLETE_GROUP_LABEL if incomplete else Catalog.ELEMENTS[element],
+		"accent": INCOMPLETE_GROUP_COLOR if incomplete else Adapter.element_text_color(element),
+		"wire_deck_ids": (source.get("cards", []) as Array).duplicate(),
+		"wire_guild": element,
+		"playable": bool(source.get("valid", false)) and not incomplete}
+
+
 func deck_entries() -> Array:
 	var entries: Array = []
 	for source: Dictionary in saved_decks():
-		var deck := DeckDefinition.new()
-		deck.deck_name = source.name
-		deck.set_meta("use_local_portrait", true)
-		deck.set_meta("allow_any_portrait", true)
-		for id: String in source.cards:
-			deck.card_ids.append(StringName(id))
-		deck.profile_card_id = StringName(str(source.portrait_card_id))
-		var incomplete := bool(source.get("incomplete", false))
-		entries.append({"key": source.id, "deck": deck, "xl": false, "label": source.name,
-			"group_key": INCOMPLETE_GROUP_KEY if incomplete else int(source.mark),
-			"group_label": INCOMPLETE_GROUP_LABEL if incomplete else Catalog.ELEMENTS[int(source.mark)],
-			"accent": INCOMPLETE_GROUP_COLOR if incomplete else Adapter.element_text_color(int(source.mark))})
+		entries.append(deck_picker_entry(source))
 	return entries
 
 func missing_cards(deck: Dictionary) -> Dictionary:

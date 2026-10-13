@@ -17,9 +17,9 @@ The popup's third tab, **Audio**, is the exception: it is global, owned by `Audi
 | `PauseOverlay` | `shared/ui/pause_overlay.gd` | The shared pause menu. Its **Settings** button opens the popup, scoped to the pause context's game. |
 
 The pause menu's rows are **Resume → (host extras) → Settings → Help → Dev Settings → Quit**.
-**Help** opens that mini-game's rules reader (`PauseOverlay.HELP_MENU_PATHS` maps game id → script
-path; only the card game has one, and a context with no entry hides the button rather than opening
-an empty screen — see `docs/games/icons-tcg/presentation-and-input.md` → "The Help reader"). `Dev Settings`
+**Help** opens the rules reader declared by the mini-game's trusted UI descriptor. A context with no
+help scene hides the button rather than opening an empty screen — see
+`docs/games/icons-tcg/presentation-and-input.md` → "The Help reader". `Dev Settings`
 swaps the same panel for a submenu holding the two developer tools (Theme, 3D Objects) plus Back, and
 appears only while `DevTools.is_dev_tools_enabled()` — the Mods menu's DEV TOOLS toggle. Escape unwinds
 one level at a time: out of the submenu first, then out of the pause menu.
@@ -62,9 +62,9 @@ seeds them on startup and rewrites them on rebind, so a game reads its binding w
 - **Empire** abilities are already consumed by `EIMatchController` (`ei_ability_*`) → live today.
 - **Icons & Minions** reads every one of its `tcg_*` rows through `is_action_pressed` in
   `CardBattleController._input` → live today.
-- The other games still read hardcoded keycodes today, so their rows are **wired-up-ready**:
-  rebinding persists and updates InputMap, and the game honours it once it switches its input check
-  from the hardcoded `KEY_*` to `Input.is_action_pressed(&"<game>_<action>")`.
+- **Icon Arena** and **Icon Brawl** consume their declared namespaced actions directly; controls that
+  still use fixed input are intentionally absent from the settings registry.
+- **Icons TD** consumes its declared namespaced actions directly.
 
 ### The Icons & Minions row set
 

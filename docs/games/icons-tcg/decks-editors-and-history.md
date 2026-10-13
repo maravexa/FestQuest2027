@@ -33,6 +33,12 @@ top-level editors available to the current mini-game and enabled mod context, wh
 existing title-menu, pause-menu, and editor-to-editor shortcut. Resource-stripped tools are omitted;
 live-match object inspectors remain in their owning match workflow. See [ADR 0063](../../architecture/decisions/0063-contextual-editor-catalog.md).
 
+The core **Faction Editor** shares the Iconic Elements gradient/sigil controls and stores
+profile-local overrides in `tcg_factions.json`. All twenty factions start with CC0 PNG
+placeholder sigils and their existing faction palettes. Catalogue filters, card-detail
+footers and the card editor's faction selector resolve through the core orb provider.
+See [ADR 0105](../../architecture/decisions/0105-core-tcg-faction-orbs.md).
+
 Mini-games can supply an optional named roster library through `ProfileBar.configure_roster`. [`roster_deck_workflow.gd`](../../../icons_tcg/scripts/editor/roster_deck_workflow.gd) then uses the same saved-deck picker and portrait header with that game's limits and persistence. IconsTD uses this for four Icons plus four Specials; its decks and portrait preferences stay separate from TCG Standard/XL decks, including same-named records. Existing flat-roster callers retain their callback-based save flow. See [ADR 0017](../../architecture/decisions/0017-named-mini-game-decks.md).
 
 `DeckMgr` migrates shipped names, handles collisions with numbered suffixes, and preserves active selection. Shared deck picker/header widgets consume its portrait preferences. A portrait choice saves independently of pending composition changes, with distinct Standard/XL preferences; [ADR 0009](../../architecture/decisions/0009-live-deck-portrait-preferences.md) owns that durable contract. Developer-seeded lists retain provenance and can be hidden when developer tools are disabled without deleting the record or awarding unlocks.

@@ -28,6 +28,7 @@ fade_in = 0.06
 fade_out = 0.82
 base_color = Color(0.32, 1, 0.48, 1)
 palette_colors = PackedColorArray(0.15, 0.72, 0.28, 1, 0.32, 1, 0.48, 1, 0.84, 1, 0.86, 1)
+inherit_element_color = true
 texture_size = 64
 glow_power = 1.9
 texture_shape = 8

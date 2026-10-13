@@ -5,10 +5,9 @@
 ## jump edge) and feeds mouse-look to the camera rig. Controls (old-school arena redesign — no reload):
 ##   LEFT-CLICK   → SHOOT (hold to auto-fire the active weapon at its fire rate until its ammo runs dry)
 ##   MOUSE        → look (yaw + pitch; pitch is non-inverted — mouse up looks up)
-##   Q            → swap the ACTIVE slot (attack ⇄ defense ability weapon)
-##   SPRINT/CROUCH/JUMP/MOVE → the SHARED project actions (sprint, crouch, jump, move_*), so the
-##                  keybinds match the overworld by default (Shift / Ctrl / Space / WASD) and rebinding
-##                  them in the overworld Controls panel rebinds them here too. Dodge-roll on `dodge_roll`.
+##   ABILITY       → swap the ACTIVE slot (attack ⇄ defense ability weapon)
+##   SPRINT/CROUCH/JUMP/MOVE → the arena_* actions owned by MiniGameSettings.
+## Dodge-roll remains on the shared `dodge_roll` action until it gains an arena settings row.
 ##
 ## Movement reads the project actions when present (the KeybindManager autoload seeds them before any
 ## scene loads) and falls back to physical keys otherwise, so the layer never has to edit the input map.
@@ -54,22 +53,15 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		_handle_mouse_button(event as InputEventMouseButton)
 		return
-	if event is InputEventKey:
-		_handle_key(event as InputEventKey)
+	if event.is_action_pressed(&"arena_ability"):
+		pawn.swap_weapon()
+		get_viewport().set_input_as_handled()
 
 
 func _handle_mouse_button(mb: InputEventMouseButton) -> void:
 	if mb.button_index == MOUSE_BUTTON_LEFT:
 		# LEFT-CLICK = shoot (hold to keep firing).
 		_fire_held = mb.pressed
-
-
-func _handle_key(key: InputEventKey) -> void:
-	if not key.pressed or key.echo:
-		return
-	if key.keycode == KEY_Q:
-		# Q = swap the active ability-weapon slot (attack ⇄ defense).
-		pawn.swap_weapon()
 
 
 # ---------------------------------------------------------------------------
@@ -92,8 +84,8 @@ func _physics_process(delta: float) -> void:
 	if _action_just_pressed(&"dodge_roll"):
 		pawn.try_roll(move_dir)
 
-	var sprint: bool = _action_pressed(&"sprint", KEY_SHIFT)
-	var crouch: bool = _action_pressed(&"crouch", KEY_CTRL)
+	var sprint: bool = Input.is_action_pressed(&"arena_sprint")
+	var crouch: bool = Input.is_action_pressed(&"arena_crouch")
 	var jump: bool = _jump_just_pressed()
 	pawn.step_locomotion(move_dir, sprint, crouch, jump, delta)
 
@@ -135,23 +127,15 @@ func _world_move_dir() -> Vector3:
 ## WASD → a Vector2 (x = strafe right, y = forward) via the shared move_* actions (physical fallback).
 func _read_move_axis() -> Vector2:
 	var v := Vector2.ZERO
-	if _action_pressed(&"move_forward", KEY_W):
+	if Input.is_action_pressed(&"arena_move_forward"):
 		v.y += 1.0
-	if _action_pressed(&"move_backward", KEY_S):
+	if Input.is_action_pressed(&"arena_move_backward"):
 		v.y -= 1.0
-	if _action_pressed(&"move_right", KEY_D):
+	if Input.is_action_pressed(&"arena_move_right"):
 		v.x += 1.0
-	if _action_pressed(&"move_left", KEY_A):
+	if Input.is_action_pressed(&"arena_move_left"):
 		v.x -= 1.0
 	return v
-
-
-## Prefer the shared project action (so keybinds match the overworld); fall back to the physical key
-## when the action isn't registered (defensive — the KeybindManager autoload normally seeds them).
-func _action_pressed(action: StringName, fallback_key: Key) -> bool:
-	if InputMap.has_action(action):
-		return Input.is_action_pressed(action)
-	return Input.is_physical_key_pressed(fallback_key)
 
 
 func _action_just_pressed(action: StringName) -> bool:
@@ -159,6 +143,4 @@ func _action_just_pressed(action: StringName) -> bool:
 
 
 func _jump_just_pressed() -> bool:
-	if InputMap.has_action(&"jump"):
-		return Input.is_action_just_pressed(&"jump")
-	return false
+	return Input.is_action_just_pressed(&"arena_jump")

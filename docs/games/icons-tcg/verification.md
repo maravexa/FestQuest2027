@@ -41,9 +41,17 @@ The labels below are printed by [the documentation contract scene](../../../tool
 
 ## Focused contracts
 
+`stance_preview` exercises Beast Tamer Jason's local stance switches, shield grants,
+input release, and mounted hover preview. It checks generated resistance text for
+implicit single-element and explicit multi-element coverage without changing authored data.
+
 `ui_consistency` mounts core and TD shops at logical 1024×600 and 600×900,
 checks responsive inventory geometry while preserving exact deck columns, and
 checks achievement filter identity and combat-log popup lifetime/theme contexts.
+
+`faction_orbs` checks all core faction defaults, circular transparency, live filter/detail
+refresh, enable fallback, profile isolation, validation, and editor separation/containment
+at 1024×600 and 600×900.
 
 `profile_bound_persistence` checks history and faction-editor profile ownership,
 failed writes and preservation of existing replay data in disposable profiles.

@@ -71,6 +71,9 @@ var emit_net_tracers: bool = false
 ## so guests/spectators see the orientation flip immediately. Dormant in single-player (nothing
 ## connected), so the local path is unaffected.
 signal board_display_changed
+## Fires exactly once when the authoritative/viewer opening presentation has completed locally.
+## LAN uses it as a readiness acknowledgement; single-player starts immediately afterward.
+signal opening_presentation_completed
 
 ## Lightweight viewer selection (mirrors the relayed-action shape, not the full state machine).
 enum ViewerSel { NONE, HAND_CREATURE, HAND_GEAR, HAND_SPECIAL, ATTACKER, LAUNCHER_SACRIFICE, LAUNCHER_TARGET }
@@ -163,6 +166,16 @@ var _card_preview: CardPreviewController = null
 var _board_bg: BoardBackground = null
 var _attack_arrows_overlay: AttackArrowsOverlay = null
 var _floating_combat_text: FloatingCombatText = null
+## The resolved opening toss is a modal presentation barrier. The manager remains in SETUP until
+## this control finishes, so turns, AI and LAN clocks cannot advance underneath it.
+var _opening_presentation: CoinFlipOverlay = null
+var _opening_was_presented := false
+## Optional presentation-only overrides for reduced motion, fixtures, or a reviewed host preset.
+## Result identity and faces are always supplied by this controller after engine resolution.
+var opening_presentation_overrides: Dictionary = {}
+## LAN authority holds the manager in SETUP until every seated viewer acknowledges the same opening.
+var defer_start_after_opening: bool = false
+var _opening_local_complete: bool = false
 
 # Hand panel (overlay)
 var _hand_panel: PanelContainer = null
@@ -491,7 +504,7 @@ func _build_layout() -> void:
 	_attack_arrows_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_attack_arrows_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_attack_arrows_overlay.z_index = 5
-	_attack_arrows_overlay.flash_arrow_added.connect(_on_flash_arrow_added)
+	_attack_arrows_overlay.flash_arrow_added_with_offset.connect(_on_flash_arrow_added)
 	add_child(_attack_arrows_overlay)
 
 	# Floating combat text — renders above arrows, below UI panels
@@ -605,10 +618,38 @@ func setup_match(
 	call_deferred("_start_match")
 
 func _start_match() -> void:
-	var toss := preload("res://shared/ui/coin_flip_overlay.gd").new()
-	toss.winner_text = "YOU GO FIRST" if match_manager.player_goes_first else "OPPONENT GOES FIRST"
+	if match_manager == null or match_manager.match_state != TCGMatchManager.MatchState.SETUP:
+		return
+	var toss := CoinFlipOverlay.new()
+	var first_index := 0 if match_manager.player_goes_first else 1
+	var request: Dictionary = CoinFlipOverlay.tcg_opening_request(first_index,
+		&"player" if match_manager.player_goes_first else &"opponent",
+		"YOU GO FIRST" if match_manager.player_goes_first else "OPPONENT GOES FIRST")
+	request.merge(opening_presentation_overrides, true)
+	toss.configure(request)
+	_opening_presentation = toss
 	add_child(toss)
+	var completion: Array = await toss.completed
+	_opening_presentation = null
+	if completion.size() < 2 or not bool(completion[1]):
+		return
+	_opening_local_complete = true
+	opening_presentation_completed.emit()
+	if defer_start_after_opening:
+		return
+	if is_inside_tree() and match_manager != null \
+			and match_manager.match_state == TCGMatchManager.MatchState.SETUP:
+		match_manager.start_match()
+
+
+## Releases a LAN-authoritative match after its presentation barrier is satisfied.
+func release_opening_start() -> bool:
+	if not _opening_local_complete or match_manager == null \
+			or match_manager.match_state != TCGMatchManager.MatchState.SETUP:
+		return false
+	defer_start_after_opening = false
 	match_manager.start_match()
+	return true
 
 ## The DeckDefinition a side brought to this match, or null (viewer mode / before setup_match).
 func deck_def_for(is_player: bool) -> DeckDefinition:
@@ -722,6 +763,7 @@ func viewer_clear_log() -> void:
 func apply_snapshot(snapshot: Dictionary) -> void:
 	if not is_viewer or _game_board == null:
 		return
+	_present_viewer_opening(snapshot)
 	if _graveyard_menus != null:
 		_graveyard_menus.cancel_viewer_graveyard_action_on_snapshot()
 	var you: Dictionary = snapshot.get("you", {})
@@ -729,6 +771,8 @@ func apply_snapshot(snapshot: Dictionary) -> void:
 	if snapshot.has("match_rules"):
 		_v_match_rules = TCGMatchRules.from_dict(snapshot.get("match_rules", {}))
 	var bs: TCGBoardState = TCGBoardState.new()
+	bs.icons_targetable_while_spawning = _v_match_rules.icons_targetable_while_spawning
+	bs.minions_targetable_while_spawning = _v_match_rules.minions_targetable_while_spawning
 	bs.attack_shield_regen_rate = _v_match_rules.attack_shield_regen_rate
 	bs.defense_shield_regen_rate = _v_match_rules.defense_shield_regen_rate
 	bs.apply_display_side(true, you)
@@ -817,13 +861,36 @@ func apply_snapshot(snapshot: Dictionary) -> void:
 
 	_viewer.update_bottom_bar()
 
+
+## Viewer-side copy of the authoritative opening. It is deliberately nonblocking for the host:
+## seated input is locally gated by the overlay, while spectators never participate in readiness.
+## A late join receives `opening_pending == false` and goes straight to the live board.
+func _present_viewer_opening(snapshot: Dictionary) -> void:
+	if _opening_was_presented or replay_mode or not bool(snapshot.get("opening_pending", false)):
+		return
+	var index := clampi(int(snapshot.get("opening_result_index", 0)), 0, 1)
+	var toss := CoinFlipOverlay.new()
+	var request: Dictionary = CoinFlipOverlay.tcg_opening_request(index,
+		StringName("side_%d" % int(snapshot.get("opening_side", 1))),
+		str(snapshot.get("opening_result_text", "OPENING SIDE RESOLVED")))
+	request.merge(opening_presentation_overrides, true)
+	toss.configure(request)
+	_opening_was_presented = true
+	_opening_presentation = toss
+	toss.completed.connect(func(_result_id: StringName, shown: bool) -> void:
+		if _opening_presentation == toss:
+			_opening_presentation = null
+		if shown:
+			opening_presentation_completed.emit())
+	add_child(toss)
+
 ## HOST: a flash arrow was just drawn on the live board. Normalize its endpoints to board-relative
 ## (0..1) fractions and re-emit so the multiplayer host controller can relay them to viewers, who
 ## map the fractions back onto their own (possibly vertically mirrored) board. No-op unless the LAN
 ## host enabled relaying.
 func _on_flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int,
 		element: Constants.ElementType, attack_type: int, tracer_particle_id: StringName,
-		impact_particle_id: StringName, sound_effect_id: StringName) -> void:
+		impact_particle_id: StringName, sound_effect_id: StringName, offset: Vector2) -> void:
 	# Fires for the LAN host (emit_net_tracers) AND whenever a replay recorder is listening — the
 	# recorder consumes the same board-relative tracer events the LAN viewers do.
 	if (not emit_net_tracers and _replay_recorder == null) or _game_board == null:
@@ -836,6 +903,10 @@ func _on_flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int
 		"fy": (from_global.y - rect.position.y) / rect.size.y,
 		"tx": (to_global.x - rect.position.x) / rect.size.x,
 		"ty": (to_global.y - rect.position.y) / rect.size.y,
+		# Additive normalized vector fields preserve parallel lanes in LAN/replay. Older events omit
+		# them and new viewers safely use the center lane.
+		"ox": offset.x / rect.size.x,
+		"oy": offset.y / rect.size.y,
 		"dmg": damage,
 		"el": int(element),
 		# Damage type, so the spectator's tracer keeps the same melee-bar / dart-run / spell-wave
@@ -1203,6 +1274,9 @@ func _cancel_current_selection() -> void:
 
 ## Returns true if any debug/editor popup is currently open, so hotkeys don't fire behind it.
 func _is_popup_open() -> bool:
+	if _opening_presentation != null and is_instance_valid(_opening_presentation) \
+			and _opening_presentation.is_presenting():
+		return true
 	if _sandbox.sandbox_mode and _sandbox.debug_menu_open:
 		return true
 	# The graveyard / conjure viewer (every game mode) is modal too — don't let SPACE/TAB/ENTER
@@ -1744,6 +1818,14 @@ func _on_gear_equipped(creature: TCGCardInstance, gear: TCGCardInstance) -> void
 	_combat_log.add_event("%s %s %s equipped" % [_cname(gear), TCGNotation.ARROW, _cref(creature)], "combat", "equip")
 	if not gear.owner_is_player:
 		_game_board.flash_opponent_card(gear)
+	var gear_ability: CardAbility = gear.definition.get_gear_ability() \
+		if gear != null and gear.definition != null else null
+	var gear_element: Constants.ElementType = gear_ability.element \
+		if gear_ability != null else Constants.ElementType.PHYSICAL
+	_play_status_particles(creature,
+		&"common_debuff_fall" if gear != null and gear.definition != null \
+			and PotionEffect.is_offensive_poison(gear.definition) else &"common_buff_rise",
+		gear_element)
 	_refresh_all()
 
 func _on_consumable_expired(creature: TCGCardInstance, consumable: TCGCardInstance) -> void:
@@ -1788,6 +1870,23 @@ func _on_special_played(card: TCGCardInstance, result: Dictionary) -> void:
 	_combat_log.add_event("Special: %s%s" % [_cname(card), tail], "specials", "special")
 	if not card.owner_is_player:
 		_game_board.flash_opponent_card(card)
+	var special_ability: CardAbility = card.definition.get_special_ability() \
+		if card != null and card.definition != null else null
+	var effect_element: Constants.ElementType = special_ability.element \
+		if special_ability != null else Constants.ElementType.MAGIC
+	var status_particle: StringName = &""
+	if effect == "buff":
+		status_particle = &"common_buff_rise"
+	elif effect in ["stun", "lullaby", "disable", "steal"]:
+		status_particle = &"common_debuff_fall"
+	if status_particle != &"":
+		var animated_targets: Dictionary = {}
+		for hit: Dictionary in result.get("targets_hit", []):
+			var status_target: TCGCardInstance = hit.get("creature")
+			if status_target == null or animated_targets.has(status_target):
+				continue
+			animated_targets[status_target] = true
+			_play_status_particles(status_target, status_particle, effect_element)
 	if effect == "steal":
 		_log_steal_result(card, result)
 	elif effect == "recall":
@@ -1799,6 +1898,14 @@ func _on_special_played(card: TCGCardInstance, result: Dictionary) -> void:
 				"You" if card.owner_is_player else "Opponent", ", ".join(robbed)],
 				"specials", "steal")
 	_refresh_all()
+
+func _play_status_particles(target: TCGCardInstance, preset_id: StringName,
+		element: Constants.ElementType) -> void:
+	if _attack_arrows_overlay == null or target == null:
+		return
+	var target_pos := _game_board.get_card_global_center(target)
+	if target_pos != Vector2.ZERO:
+		_attack_arrows_overlay.play_particle_at(target_pos, preset_id, element)
 
 ## Logs the outcome of a Recall special — which creature went back to hand and which gear was
 ## unequipped and sent back with it. Recall strips all four permanent gear slots (see
@@ -3114,7 +3221,8 @@ func _draw_attack_arrows() -> void:
 		var damage: int = attacker.get_effective_attack()
 		var element: Constants.ElementType = attacker.get_active_element()
 
-		# One arrow per remaining combat turn (multi-speed creatures show multiple arrows).
+		# Up to three parallel arrows for the remaining combat turns: centre first, then one on either
+		# side. The face total still includes every swing when an unusual speed exceeds the visual cap.
 		#
 		# get_display_speed(), NOT combat_turns_remaining. Before a creature's first swing the stored
 		# count is only an ESTIMATE: prepare_for_combat() fills it in at the top of the turn, when
@@ -3126,15 +3234,17 @@ func _draw_attack_arrows() -> void:
 		# that then swung twice on End Turn. get_display_speed() reads live effective speed until the
 		# count is committed and the committed remainder afterwards, which is exactly what
 		# _resolve_sequential_attacks' `while can_attack()` loop will spend.
-		for _i: int in range(attacker.get_display_speed()):
+		var attack_count: int = maxi(attacker.get_display_speed(), 0)
+		for lane: int in range(AttackArrowsOverlay.parallel_count(attack_count)):
 			arrow_data.append({
 				"from_global": attacker_pos,
 				"to_global": target_pos,
 				"damage": damage,
 				"element": element,
+				"offset": AttackArrowsOverlay.parallel_offset(attacker_pos, target_pos, lane),
 				"source": attacker,  # live reference — overlay re-queries on every draw
 			})
-			total_face_damage += damage
+		total_face_damage += damage * attack_count
 
 	_attack_arrows_overlay.set_persistent_arrows(arrow_data)
 	_update_face_damage_preview(target_pos, total_face_damage)

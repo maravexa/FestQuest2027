@@ -1,0 +1,35 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+preset_id = "core_element_generic_beam"
+display_name = "Core Element · Generic Beam Motes"
+path_bound_tracer = true
+amount = 70
+lifetime = 0.78
+explosiveness = 0.15
+emission_width = 0.04
+emission_height = 0.04
+emission_shape = 2
+direction_degrees = 90.0
+spread = 12.0
+velocity_min = 250.0
+velocity_max = 390.0
+tangential_accel_min = -30.0
+tangential_accel_max = 30.0
+damping_min = 34.0
+damping_max = 68.0
+scale_min = 0.42
+scale_max = 1.12
+brightness = 1.35
+opacity = 0.9
+fade_in = 0.02
+fade_out = 0.76
+blend_mode = 1
+base_color = Color(1, 1, 1, 1)
+inherit_element_color = true
+texture_size = 34
+glow_power = 1.75
+texture_shape = 2

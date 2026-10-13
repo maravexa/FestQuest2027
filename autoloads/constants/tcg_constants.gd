@@ -610,7 +610,7 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"RECYCLE", "family": &"ACTION", "param": &"none", "grantable": true,
 		"rule": "Spend a combat turn to return a GEAR card from either graveyard to hand."},
 	{"id": &"RESTLESS_BONES", "family": &"ACTION", "param": &"none", "grantable": false,
-		"rule": "Pay the live spawn-point cost to respawn this creature from its own graveyard."},
+		"rule": "Pay the live spawn-point cost plus 1 SP to respawn this creature from its own graveyard."},
 	{"id": &"CANNIBALIZE", "family": &"ACTION", "param": &"none", "grantable": false,
 		"rule": "In DEF, sacrifice a friendly Skeleton instead of attacking and gain its current HP as overhealth."},
 	# EMPOWER_ICON — the "Tutelage" attack: attacking a FRIENDLY Icon permanently adds this ability's

@@ -120,7 +120,7 @@ static func should_surface(
 
 	if targets.is_empty():
 		# Protected targets can leave this list empty without exposing the identity. Do not surface
-		# for a face swing the authoritative resolver will refuse. A spawning back-row Icon is not a
+		# for a face swing the authoritative resolver will refuse. A protected spawning creature is not a
 		# blocker, so it still earns the free-face bonus.
 		if board_state.has_face_blocker(not attacker.controller_is_player):
 			return false
@@ -191,7 +191,7 @@ static func should_surface_to_screen(attacker: TCGCardInstance, board_state: TCG
 
 ## `side`'s creatures that the ENEMY can currently legally attack. Empty means the enemy's next swing
 ## goes to the face. Asked through can_be_targeted_by so it answers the same question the targeting
-## code does — UNTARGETABLE, UNTARGETABLE, STEALTH, UNTARGETABLE_UNTIL_LAST and sleeping Icons all count as "not there".
+## code does — UNTARGETABLE, STEALTH, UNTARGETABLE_UNTIL_LAST and spawn protection all count as "not there".
 ##
 ## `exclude` drops one creature from the count — the one deciding whether IT should be the screen.
 static func screen_targets(board_state: TCGBoardState, side: bool,

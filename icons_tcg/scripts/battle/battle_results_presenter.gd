@@ -18,6 +18,9 @@ var _animation_delay: Callable
 var _face_hit_lifecycle: Node
 var _generation: int = 0
 var _face_hit_admission_open: bool = false
+## Per synchronous face volley, each attacker cycles centre/right/left so repeated hits remain
+## visually distinct while the total number of live tracer lanes stays bounded at three.
+var _face_hit_tracer_counts: Dictionary = {}
 
 func _init(board: GameBoardController, combat_log: CombatLogController,
 		arrows: AttackArrowsOverlay, floating_text: FloatingCombatText,
@@ -475,6 +478,13 @@ func on_despawn_applied(is_player: bool, amount: int, remaining: int) -> void:
 		who, amount, "" if amount == 1 else "s", remaining], "keywords", "despawn")
 
 func on_direct_damage_dealt(attacker: TCGCardInstance, target_is_player: bool, damage: int, element: Constants.ElementType) -> void:
+	# Keep lanes stable across paced local hits as well as same-frame timeout volleys. Once every
+	# tracer tail has retired, a later independent volley starts again on the centre lane.
+	if _face_hit_lifecycle.is_idle():
+		_face_hit_tracer_counts.clear()
+	var tracer_lane: int = int(_face_hit_tracer_counts.get(attacker, 0)) \
+		% AttackArrowsOverlay.MAX_PARALLEL_TRACERS
+	_face_hit_tracer_counts[attacker] = int(_face_hit_tracer_counts.get(attacker, 0)) + 1
 	var state: TCGBoardState = _game_board.board_state
 	var hp_after: int = state.get_hp(target_is_player) if state != null else 0
 	var max_hp: int = state.get_max_hp(target_is_player) if state != null else maxi(hp_after, 1)
@@ -483,6 +493,7 @@ func on_direct_damage_dealt(attacker: TCGCardInstance, target_is_player: bool, d
 		"target_is_player": target_is_player,
 		"damage": damage,
 		"element": element,
+		"tracer_lane": tracer_lane,
 		"hp_after": hp_after,
 		"max_hp": max_hp,
 	})
@@ -513,6 +524,7 @@ func _on_face_hit_beat(beat: Array[Dictionary]) -> void:
 		_present_face_hit(beat[0])
 
 func _on_face_hits_finished() -> void:
+	_face_hit_tracer_counts.clear()
 	if is_instance_valid(_game_board) and _game_board.is_inside_tree() \
 			and not _game_board.is_queued_for_deletion():
 		_game_board.clear_presented_identity_hp(true)
@@ -544,7 +556,9 @@ func _present_face_hit(hit: Dictionary) -> void:
 		var attacker_pos: Vector2 = _game_board.get_card_global_center(attacker)
 		var target_pos: Vector2 = _game_board.get_identity_global_center(target_is_player)
 		if attacker_pos != Vector2.ZERO:
-			_add_authored_tracer(attacker_pos, target_pos, damage, element, attacker)
+			var offset := AttackArrowsOverlay.parallel_offset(attacker_pos, target_pos,
+				int(hit.get("tracer_lane", 0)))
+			_add_authored_tracer(attacker_pos, target_pos, damage, element, attacker, offset)
 
 	# Floating damage number at target player
 	if _floating_combat_text != null and damage > 0:
@@ -598,7 +612,8 @@ func _add_authored_tracer(from_pos: Vector2, to_pos: Vector2, damage: int,
 	if _attack_arrows_overlay == null:
 		return
 	var ability: CardAbility = _tracer_ability(attacker)
-	var tracer_id: StringName = ability.tracer_particle_id if ability != null else &""
+	var authored_tracer: StringName = ability.tracer_particle_id if ability != null else &""
+	var tracer_id: StringName = ElementDefaults.tracer_for(element, authored_tracer)
 	var authored_impact: StringName = ability.impact_particle_id if ability != null else &""
 	var sound_id: StringName = ability.sound_effect_id if ability != null else &""
 	var impact_id: StringName = ElementDefaults.impact_for(element, authored_impact)

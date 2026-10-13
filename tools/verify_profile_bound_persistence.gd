@@ -95,7 +95,7 @@ func run() -> void:
 	var source_path: String = scope_b.path_join("stale-sigil.png")
 	check(source_image.save_png(source_path) == OK, "sigil callback fixture writes source")
 	stale_editor._import_sigil(source_path)
-	check(not FileAccess.file_exists(scope_b.path_join("mods/iconic_elements/sigils/element_1.png")),
+	check(not DirAccess.dir_exists_absolute(scope_b.path_join("mods/iconic_elements/sigils")),
 		"stale file-dialog callback cannot import into another profile")
 	stale_editor.free()
 

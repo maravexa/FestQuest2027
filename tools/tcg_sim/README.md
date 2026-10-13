@@ -79,6 +79,8 @@ The output metadata embeds both the preset path and its full dictionary, so two 
 cannot silently compare different draw, economy, HP, or stance-regeneration rules.
 Matches have no turn cap. Failed draws always cost 5 player HP directly, bypassing shields;
 legacy `max_turns` and `deckout_damage` overrides cannot change those rules.
+The simulator periodically unwinds the synchronous AI turn stack and resumes the same match; this
+is an execution safeguard for long games, not a timeout or an added match rule.
 
 Leader accuracy is conditional on games still alive at that turn. Late-turn rates therefore describe
 the increasingly unusual long games that survived, rather than the original sweep population.

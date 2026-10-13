@@ -5,13 +5,6 @@ extends PanelContainer
 const MINI_MAIN_SCENE: String = "res://icons_mini/scenes/mini_main.tscn"
 const FULL_MAIN_SCENE: String = "res://ff27/scenes/main_menu.tscn"
 const PLAY_GREEN: Color = Color("#2ECC71")
-const GAMES: Array[Dictionary] = [
-	{"id": &"icons_tcg", "plugin": &"icons_and_minions", "scene": "res://icons_tcg/scenes/tcg_main.tscn", "code": "TCG", "tag": "2D"},
-	{"id": &"icons_td", "plugin": &"icons_td", "scene": "res://icons_td/scenes/td_main.tscn", "code": "TD", "tag": "2D"},
-	{"id": &"empire_icon", "plugin": &"empire_icon", "scene": "res://empire_icon/scenes/ei_main.tscn", "code": "RTS", "tag": "3D"},
-	{"id": &"icon_arena", "plugin": &"icon_arena", "scene": "res://icon_arena/scenes/ia_main.tscn", "code": "FPS", "tag": "3D"},
-	{"id": &"icon_brawl", "plugin": &"icon_brawl", "scene": "res://icon_brawl/scenes/ib_main.tscn", "code": "FIGHT", "tag": "3D"},
-]
 
 var _profile_bar: ProfileBar
 var _menu_container: MarginContainer
@@ -43,8 +36,7 @@ var _swiping: bool = false
 func _ready() -> void:
 	AudioMgr.play_music(&"menu")
 	MenuStyle.apply_black_background(self)
-	for info: Dictionary in GAMES:
-		if BuildProfile.is_game_available(info.id): _games.append(info)
+	_reload_games()
 	_build_menu()
 	_profile_bar = ProfileBar.new()
 	_profile_bar.exit_action = _leave
@@ -58,11 +50,35 @@ func _ready() -> void:
 	ProfileMgr.profile_created.connect(func(_name: String) -> void: _refresh_progress())
 	AchievementMgr.achievements_changed.connect(_refresh_progress)
 	IconsTDSaveManager.progress_changed.connect(_refresh_progress)
+	PluginLoader.plugin_registered.connect(_on_plugin_catalog_changed)
+	PluginLoader.plugin_unregistered.connect(_on_plugin_catalog_changed)
 	resized.connect(_layout_menu)
 	_refresh_progress()
 	_layout_menu.call_deferred()
-	_tiles[2].grab_focus.call_deferred()
+	if not _games.is_empty():
+		_tiles[2].grab_focus.call_deferred()
 	_profile_bar.check_first_run()
+
+
+func _reload_games() -> void:
+	_games = PluginLoader.get_ui_descriptors(false)
+	if _games.is_empty():
+		_active_page = 0
+	else:
+		_active_page = clampi(_active_page, 0, _games.size() - 1)
+
+
+func _on_plugin_catalog_changed(_game_id: StringName) -> void:
+	var selected_id: StringName = &""
+	if not _games.is_empty():
+		selected_id = _games[_active_page].game_id
+	_reload_games()
+	for index: int in _games.size():
+		if _games[index].game_id == selected_id:
+			_active_page = index
+			break
+	_refresh_progress()
+	_layout_tiles()
 
 func _build_menu() -> void:
 	_menu_container = MarginContainer.new()
@@ -119,7 +135,9 @@ func _build_menu() -> void:
 	_identity.add_child(_achievements)
 	_play_button = _button("PLAY")
 	MenuStyle.style_navigation_button(_play_button, PLAY_GREEN)
-	_play_button.pressed.connect(func() -> void: _launch_game(str(_games[_active_page].scene)))
+	_play_button.pressed.connect(func() -> void:
+		if not _games.is_empty():
+			_launch_game(_games[_active_page].game_id))
 	_details.add_child(_play_button)
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 12)
@@ -134,27 +152,28 @@ func _build_menu() -> void:
 	footer.add_child(_leave_button)
 
 func _shortcode(info: Dictionary) -> String:
-	var plugin: IMiniGame = PluginLoader.get_plugin(info.plugin)
-	return str(plugin.call("get_icon_hint")) if plugin != null else str(info.code)
+	return str(info.get("icon_hint", "?"))
 
 func _game_name(info: Dictionary) -> String:
-	var plugin: IMiniGame = PluginLoader.get_plugin(info.plugin)
-	return str(plugin.call("get_display_name")) if plugin != null else str(info.id).replace("_", " ").capitalize()
+	return str(info.get("display_name", str(info.get("game_id", &"")).replace("_", " ").capitalize()))
 
 func _refresh_progress() -> void:
 	if _games.is_empty(): return
-	var info: Dictionary = _games[_active_page]
+	var info: Dictionary = PluginLoader.get_ui_descriptor(_games[_active_page].game_id)
+	if info.is_empty():
+		_on_plugin_catalog_changed(&"")
+		return
+	_games[_active_page] = info
 	_title.text = _game_name(info)
-	var plugin: IMiniGame = PluginLoader.get_plugin(info.plugin)
-	var description: String = str(plugin.call("get_description")) if plugin != null else ""
+	var description: String = str(info.description)
 	# Use the same live plugin progress as CyberGIRL, with an exact achievement count below.
 	description = description.split(" · Achievements:")[0]
-	if info.id == &"icons_tcg": description += " · Matches: %d" % StatsMgr.get_total_matches_played()
+	if info.achievement_game_id == &"icons_tcg": description += " · Matches: %d" % StatsMgr.get_total_matches_played()
 	_description.text = description
 	var earned: int = 0
 	var total: int = 0
 	for entry: Dictionary in AchievementMgr.get_roster():
-		if AchievementMgr.game_for(entry.id) != info.id: continue
+		if AchievementMgr.game_for(entry.id) != info.achievement_game_id: continue
 		total += 1
 		if AchievementMgr.is_unlocked(entry.id): earned += 1
 	_achievements.text = "Achievements: %d / %d" % [earned, total]
@@ -218,7 +237,7 @@ func _layout_tiles() -> void:
 		tile.add_theme_font_size_override("font_size", _code_font)
 		_paint_tile(tile, relative == 0)
 		var tag: UIText = tile.get_node("DimensionTag")
-		tag.text = str(_games[index].tag)
+		tag.text = str(_games[index].dimension_tag)
 		tag.position = Vector2(6, 6)
 		tag.size = Vector2(maxf(1, _tile_side - 12), 20)
 
@@ -239,7 +258,7 @@ func _paint_tile(tile: Button, selected: bool) -> void:
 
 func _on_tile_pressed(slot: int) -> void:
 	if slot == 2:
-		_launch_game(str(_games[_active_page].scene))
+		_launch_game(_games[_active_page].game_id)
 	else:
 		_select_page(_active_page + slot - 2)
 
@@ -285,8 +304,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			_select_page(_active_page + (-1 if event.keycode in [KEY_Q, KEY_LEFT] else 1))
 			get_viewport().set_input_as_handled()
 
-func _launch_game(scene_path: String) -> void:
-	GameLayerMgr.launch_standalone(scene_path, MINI_MAIN_SCENE)
+func _launch_game(game_id: StringName) -> void:
+	var context := GameContext.new()
+	var seasons: Array[int] = []
+	seasons.assign(StatsMgr.get_unlocked_seasons())
+	context.season_filter = seasons
+	context.launch_mode = "standalone"
+	context.extras["return_scene"] = MINI_MAIN_SCENE
+	if not PluginLoader.start_game(game_id, context):
+		push_warning("MiniMainController: registered game '%s' could not start" % game_id)
 
 func handle_back() -> bool:
 	if _profile_bar != null and _profile_bar.handle_back(): return true
@@ -300,6 +326,10 @@ func _show_mods() -> void:
 	_menu_container.hide()
 	_profile_bar.hide()
 	var mods := UnifiedMods.new()
+	if not _games.is_empty():
+		var descriptor: Dictionary = _games[_active_page]
+		mods.game_id = descriptor.mod_game_id
+		mods.game_context = int(descriptor.dev_game_context)
 	_mods_instance = mods
 	add_child(mods)
 	mods.back_requested.connect(_on_mods_back)

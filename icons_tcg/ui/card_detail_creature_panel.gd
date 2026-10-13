@@ -17,6 +17,10 @@
 class_name CardDetailCreaturePanel
 extends PanelContainer
 
+const FactionTheme = preload("res://icons_tcg/scripts/faction_theme.gd")
+var _guild_orb: TextureRect
+var _orb_faction := 0
+
 ## Emitted when a card region is clicked while interactive mode is on (off by default). The region
 ## name is one of: "art" (card image), "stats" (the top stats bar), "name" (the card-name line),
 ## "atk"/"def" (the ability cells), "passive" (the passive-ability cell). The card editor uses this to
@@ -141,6 +145,10 @@ func _ready() -> void:
 	_apply_default_style()
 	add_child(_build_detail_vbox())
 	_build_region_highlight()
+	FactionTheme.events.changed.connect(_refresh_faction_orb)
+	ProfileMgr.profile_switched.connect(_refresh_faction_orb)
+	ProfileMgr.profile_created.connect(_refresh_faction_orb)
+	ProfileMgr.profile_deleted.connect(_refresh_faction_orb)
 	resized.connect(_scale_fonts)
 	resized.connect(_reposition_region_highlight)
 	call_deferred("_scale_fonts")
@@ -878,8 +886,20 @@ func _build_detail_vbox() -> VBoxContainer:
 	footer_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rarity_wrapper.add_child(footer_row)
 
+	var guild_cell := HBoxContainer.new()
+	guild_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	guild_cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	guild_cell.add_theme_constant_override("separation", 3)
+	guild_cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	footer_row.add_child(guild_cell)
+	_guild_orb = TextureRect.new()
+	_guild_orb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_guild_orb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_guild_orb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_guild_orb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	guild_cell.add_child(_guild_orb)
 	_guild_label = _make_footer_label(HORIZONTAL_ALIGNMENT_LEFT)
-	footer_row.add_child(_guild_label)
+	guild_cell.add_child(_guild_label)
 
 	_type_label = _make_footer_label(HORIZONTAL_ALIGNMENT_CENTER)
 	_type_label.add_theme_color_override("font_color", Color.WHITE)
@@ -987,6 +1007,8 @@ func _scale_fonts(explicit_height: float = -1.0) -> void:
 	if _type_label:
 		_type_label.add_theme_font_size_override("font_size", int(card_height * 0.040))
 	# Guild / subclass flank the type at a smaller size so the centered type stays dominant.
+	if _guild_orb:
+		_guild_orb.custom_minimum_size = Vector2.ONE * clampf(card_height * 0.035, 10.0, 32.0)
 	var footer_flank_size: int = int(card_height * 0.026)
 	if _guild_label:
 		_guild_label.add_theme_font_size_override("font_size", footer_flank_size)
@@ -1125,6 +1147,8 @@ func _update_type_rarity(card: TCGCardInstance) -> void:
 
 	# Guild on the left in its bright accent; subclass on the right in a soft off-white.
 	if _guild_label != null:
+		_orb_faction = card.definition.faction
+		_refresh_faction_orb()
 		_guild_label.text = Constants.GUILD_DISPLAY_NAMES.get(card.definition.faction, "")
 		_guild_label.add_theme_color_override("font_color", guild_accent)
 	if _subclass_label != null:
@@ -1469,3 +1493,8 @@ func _style_passive_ability_cell(cell: PanelContainer, text_label: RichTextLabel
 		if ability.description != "":
 			lines += "\n%s" % ability.description
 	text_label.bbcode_text = CardTextMarkup.colorize(lines)
+
+
+func _refresh_faction_orb(_profile_id := "", _username := "") -> void:
+	if _guild_orb != null:
+		_guild_orb.texture = FactionTheme.texture(_orb_faction)

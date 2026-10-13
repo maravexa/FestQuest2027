@@ -184,17 +184,13 @@ func _show_opening_coin_flip() -> void:
 	if engine == null or not is_inside_tree():
 		_coin_flip_presenting = false
 		return
-	var first_side := int(engine.turn)
+	var first_side := int(engine.opening_side)
 	var winner_text := "PLAYER %d GOES FIRST" % (first_side + 1)
 	if local_side >= 0:
 		winner_text = "YOU GO FIRST" if first_side == local_side else "OPPONENT GOES FIRST"
-	var overlay: Control = CoinFlip.new()
-	overlay.winner_text = winner_text
-	var coin_faces: Array[Texture2D] = [
-		Constants.get_living_type_icon(Constants.LivingType.LIVING),
-		Constants.get_living_type_icon(Constants.LivingType.UNDEAD),
-	]
-	overlay.face_textures = coin_faces
+	var overlay: CoinFlipOverlay = CoinFlip.new()
+	overlay.configure(CoinFlip.tcg_opening_request(first_side,
+		StringName("side_%d" % first_side), winner_text))
 	add_child(overlay)
 	await overlay.finished
 	_coin_flip_presenting = false

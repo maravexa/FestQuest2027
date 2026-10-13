@@ -29,8 +29,13 @@ BUNDLED_MOD_CHECKS.add("iconic_elements_collection_layout")
 BUNDLED_MOD_CHECKS.add("iconic_elements_refresh_work")
 # A zero exit alone cannot distinguish a complete GDScript check from an aborted section.
 CHECKS = {
+	"mini_game_ui": (["tools/verify_mini_game_ui_descriptors.tscn"], r"^MINI GAME UI DESCRIPTORS: PASS \(0 failures\)$"),
+	"minigame_rebinding": (["tools/verify_minigame_rebinding.tscn"], r"^MINIGAME REBINDING: PASS \(0 failures\)$"),
+	"coin_flip": (["tools/verify_coin_flip_contract.tscn"], r"^COIN FLIP CONTRACT: PASS \(0 failures\)$"),
+	"score_history": (["tools/verify_score_history.tscn"], r"^SCORE HISTORY: PASS \(0 failures\)$"),
     "iconic_elements_refresh_work": (["tools/verify_iconic_elements_refresh_work.tscn"], r"^ICONIC ELEMENTS REFRESH WORK: PASS \(0 failures\)$"),
     "ui_consistency": (["tools/verify_ui_consistency.tscn"], r"^UI CONSISTENCY: PASS \(0 failures\)$"),
+    "faction_orbs": (["tools/verify_tcg_faction_orbs.tscn"], r"^TCG FACTION ORBS: PASS \([0-9]+ checks; 0 failures\)$"),
     "profile_bound_persistence": (["tools/verify_profile_bound_persistence.tscn"], r"^PROFILE-BOUND PERSISTENCE: PASS \([0-9]+ checks; 0 failures\)$"),
     "raise_dead_picker": (["tools/verify_raise_dead_picker.tscn"], r"^RAISE DEAD PICKER: PASS \(0 failures\)$"),
     "specialized_action_admission": (["tools/verify_tcg_specialized_action_admission.tscn"], r"^TCG SPECIALIZED ACTION ADMISSION: PASS \(0 failures\)$"),
@@ -94,6 +99,7 @@ CHECKS = {
     "sanguine": (["tools/verify_sanguine_cap.tscn"], r"^Sanguine/AI/UI failures: 0$"),
     "elements": (["--script", "tools/test_element_ticks.gd"], r"^ALL PASS \(failures=0\)$"),
     "bars": (["tools/verify_card_slot_bars.tscn"], r"^RESULT: PASS \([0-9]+ checks\)$"),
+    "stance_preview": (["tools/verify_tcg_stance_preview.tscn"], r"^TCG STANCE PREVIEW: PASS \(0 failures\)$"),
     "aoe": (["tools/verify_aoe_targeting.tscn"], r"^RESULT: PASS$"),
     "lan": (["tools/verify_multiplayer_versions.tscn"], r"^MULTIPLAYER VERSIONS: PASS \(0 failures\)$"),
     "tutorial": (["tools/verify_tutorial.tscn"], r"^RESULT: PASS$"),

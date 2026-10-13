@@ -311,6 +311,10 @@ func run() -> void:
 			var entries: Array = grid._entries.filter(func(entry: Dictionary) -> bool: return entry.key == key)
 			check(entries.size() == 1, "original starter is selectable from the shared grid")
 			if not entries.is_empty():
+				var tile: Button = grid._deck_tiles.filter(func(button: Button) -> bool:
+					return str(button.get_meta("entry").key) == key)[0]
+				check((tile.get_child(0) as TextureRect).texture != null,
+					"Quickplay shared deck tiles resolve the Original deck portrait")
 				grid.entry_picked.emit(entries[0])
 		await capture("quickplay")
 		picker._start_btn.pressed.emit()
@@ -340,6 +344,20 @@ func run() -> void:
 	if pvp != null:
 		check(pvp.browser is MultiplayerBrowserController and pvp.session.mod_identity.get("id") == "iconic_elements", "PVP uses the shared browser with Elements server identity")
 		check(pvp.session.mod_loadout.deck_ids.all(func(id: String) -> bool: return id.begins_with("etg_v_")), "PVP loadout uses only EtG cards")
+		var square_art := pvp.browser._deck_profile_btn.get_child(0) as TextureRect
+		check(not pvp.browser._deck_profile_btn.disabled and square_art != null and square_art.texture != null,
+			"PVP bottom-left deck square shows the selected Original portrait and remains interactive")
+		pvp.browser._deck_profile_btn.pressed.emit()
+		await frames()
+		check(pvp.browser._deck_popup is SavedDeckPickerPopup
+			and not pvp.browser._deck_popup._grid._entries.is_empty(),
+			"PVP deck square opens the shared saved-deck picker")
+		if pvp.browser._deck_popup != null:
+			var popup_tile: Button = pvp.browser._deck_popup._grid._deck_tiles[0]
+			check((popup_tile.get_child(0) as TextureRect).texture != null,
+				"PVP saved-deck picker uses the same Original portrait flow")
+			pvp.browser._deck_popup.dismissed.emit()
+			await frames()
 		pvp.browser.back_requested.emit()
 	await frames()
 	check(menu._elements_instance == null and get_tree().root.get_node_or_null(NodePath(str(MultiplayerSession.SESSION_NODE_NAME))) == null, "PVP exit releases the shared network session")

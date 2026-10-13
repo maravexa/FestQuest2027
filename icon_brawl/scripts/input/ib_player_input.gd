@@ -1,9 +1,8 @@
 ## IBPlayerInput — reads the keyboard each frame into a flat intent struct for an IBFighter.
 ##
 ## Keeps raw input out of the fighter so the fighter's _physics_process is just "consume intent". The
-## fighter game has no dedicated InputMap actions added (Phase 3 must not edit project.godot), so this
-## reads physical keys directly via Input.is_key_pressed / a small edge-detector for the press-once
-## buttons (jump / the three attacks). The movement keys (W/S = up/down) double as the attack DIRECTION
+## Rebindable controls read the brawl_* actions seeded by MiniGameSettings. The movement actions
+## (jump/drop = up/down) double as the attack DIRECTION
 ## modifier: an attack with up held aims up, with down held aims down, otherwise side (neutral).
 ##
 ## Controls (single local player; a second fighter is AI in the bootstrap):
@@ -55,26 +54,26 @@ var _prev_grab: bool = false
 
 ## Sample the keyboard into this frame's intent. Call once per physics frame before the fighter consumes it.
 func poll() -> void:
-	var left: bool = Input.is_key_pressed(KEY_A)
-	var right: bool = Input.is_key_pressed(KEY_D)
+	var left: bool = Input.is_action_pressed(&"brawl_move_left")
+	var right: bool = Input.is_action_pressed(&"brawl_move_right")
 	move_x = (1.0 if right else 0.0) - (1.0 if left else 0.0)
 
-	up_held = Input.is_key_pressed(KEY_W)
-	down_held = Input.is_key_pressed(KEY_S)
+	up_held = Input.is_action_pressed(&"brawl_jump")
+	down_held = Input.is_action_pressed(&"brawl_drop")
 
-	var jump_now: bool = Input.is_key_pressed(KEY_W)
+	var jump_now: bool = up_held
 	jump_pressed = jump_now and not _prev_jump
 	_prev_jump = jump_now
 
-	var weak_now: bool = Input.is_key_pressed(KEY_J)
+	var weak_now: bool = Input.is_action_pressed(&"brawl_attack_weak")
 	weak_pressed = weak_now and not _prev_weak
 	_prev_weak = weak_now
 
-	var special_now: bool = Input.is_key_pressed(KEY_L)
+	var special_now: bool = Input.is_action_pressed(&"brawl_special")
 	special_pressed = special_now and not _prev_special
 	_prev_special = special_now
 
-	var strong_now: bool = Input.is_key_pressed(KEY_K)
+	var strong_now: bool = Input.is_action_pressed(&"brawl_attack_strong")
 	strong_pressed = strong_now and not _prev_strong
 	strong_held = strong_now
 	_prev_strong = strong_now

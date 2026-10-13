@@ -6,6 +6,9 @@ const Customization = preload("res://mods/iconic_elements/scripts/card_customiza
 var cards: Dictionary = {}
 var players: Array = []
 var turn := 0
+## Immutable side selected by the opening toss. Unlike `turn`, this never changes after start and is
+## safe to serialize for late-joining presentation/history consumers.
+var opening_side := -1
 var winner := -1
 var phase := "play"
 var log: Array[String] = []
@@ -81,6 +84,7 @@ func start(catalogue: Dictionary, decks: Array, marks: Array, seed_value: int = 
 	level_id = 1
 	error = ""
 	_adopt_state(response.get("state", {}))
+	opening_side = turn
 	for side in 2:
 		players[side]["portrait_card_id"] = str(Presentation.deck_portrait_id(cards, decks[side]))
 	log.append("Original Elements match started.")
@@ -841,7 +845,8 @@ func view_for_side(side: int) -> Dictionary:
 		# A forecast must not bypass Cloak's existing identity privacy.
 		if not bool(players[attacker_side].get("cloaked", false)) or side == attacker_side:
 			forecasts[str(attacker_side)] = damage_forecast(attacker_side)
-	return {"players": visible_players, "turn": turn, "winner": winner, "phase": phase,
+	return {"players": visible_players, "turn": turn, "opening_side": opening_side,
+		"winner": winner, "phase": phase,
 		"log": log.slice(maxi(0, log.size() - 80)), "log_offset": log_offset + maxi(0, log.size() - 80),
 		"log_refs": public_refs,
 		"revision": revision, "turn_number": turn_number, "level_id": level_id, "match_id": match_id,
@@ -852,6 +857,7 @@ func view_for_side(side: int) -> Dictionary:
 func receive_view(snapshot: Dictionary) -> void:
 	players = snapshot.get("players", []).duplicate(true)
 	turn = int(snapshot.get("turn", 0))
+	opening_side = int(snapshot.get("opening_side", opening_side if opening_side in [0, 1] else turn))
 	winner = int(snapshot.get("winner", -1))
 	phase = str(snapshot.get("phase", "play"))
 	revision = int(snapshot.get("revision", 0))

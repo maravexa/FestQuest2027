@@ -82,6 +82,11 @@ var _pending_flash: Dictionary = {}
 ## broadcast. Each is remapped per-recipient in _build_snapshot_for_peer and attached as the
 ## snapshot "log", then cleared. Lets viewers replay the host's damage arrows.
 var _pending_tracers: Array = []
+## Seated remote peers that must finish the opening presentation before turn one can begin.
+var _opening_required_peers: Dictionary = {}
+var _opening_ready_peers: Dictionary = {}
+var _host_opening_ready: bool = false
+var _viewer_opening_reported: bool = false
 
 # --- Viewer state -------------------------------------------------------------
 ## The reused battle scene, in viewer mode (guest / spectator). Snapshots are fed straight in.
@@ -149,6 +154,7 @@ func _post_bridge_setup() -> void:
 	if session != null and session.role == MultiplayerSession.Role.HOST:
 		bridge.build_snapshot_callable = Callable(self, "_build_snapshot_for_peer")
 		bridge.remote_action_received.connect(_on_remote_action)
+		bridge.opening_ready_received.connect(_on_remote_opening_ready)
 	else:
 		bridge.snapshot_received.connect(_on_snapshot)
 		# Pull an initial (or late-join) snapshot from the host.
@@ -190,6 +196,8 @@ func _setup_host() -> void:
 	var match_rules: TCGMatchRules = TCGMatchRules.from_dict(config.get("match_rules", {}))
 
 	_host_battle = CardBattleController.new()
+	_host_battle.defer_start_after_opening = true
+	_host_battle.opening_presentation_completed.connect(_on_host_opening_ready)
 	_host_battle.set_anchors_preset(Control.PRESET_FULL_RECT)
 	# The referee runs the engine purely to simulate + stream snapshots; it watches the match through
 	# a separate self-fed spectator view (see _setup_viewer), so the live engine board stays hidden.
@@ -212,6 +220,7 @@ func _setup_host() -> void:
 		StringName(str(config.get("host_board_background", "none"))),
 		StringName(str(config.get("client_board_background", "none")))
 	)
+	_collect_opening_participants()
 
 	# Both identity squares show the two accounts' usernames + avatars (not faction names).
 	_host_battle.set_identity_profiles(
@@ -250,6 +259,38 @@ func _on_host_state_changed(_a: Variant = null, _b: Variant = null, _c: Variant 
 		return
 	_snap_pending = true
 	call_deferred("_flush_snapshots")
+
+
+func _collect_opening_participants() -> void:
+	_opening_required_peers.clear()
+	if tournament_match:
+		for peer_id: int in [_seat_a_peer, _seat_b_peer]:
+			if peer_id > 1:
+				_opening_required_peers[peer_id] = true
+	elif _opponent_peer_id > 1:
+		_opening_required_peers[_opponent_peer_id] = true
+
+
+func _on_host_opening_ready() -> void:
+	_host_opening_ready = true
+	_try_release_opening_barrier()
+
+
+func _on_remote_opening_ready(peer_id: int) -> void:
+	if not _opening_required_peers.has(peer_id):
+		return
+	_opening_ready_peers[peer_id] = true
+	_try_release_opening_barrier()
+
+
+func _try_release_opening_barrier() -> void:
+	if not _host_opening_ready or _host_battle == null:
+		return
+	for peer_id: int in _opening_required_peers:
+		if not _opening_ready_peers.has(peer_id):
+			return
+	if _host_battle.release_opening_start():
+		_on_host_state_changed()
 
 func _flush_snapshots() -> void:
 	_snap_pending = false
@@ -353,11 +394,15 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 		"v": NetMatchBridge.SNAPSHOT_VERSION,
 		"turn": mm.current_turn,
 		"phase": int(mm.current_phase),
+		"opening_side": 1 if mm.player_goes_first else 0,
+		"opening_pending": mm.match_state == TCGMatchManager.MatchState.SETUP,
+		"opening_result_index": 0 if mm.player_goes_first else 1,
 		"turn_seconds_left": mm.get_turn_time_left(),
 		"log": [],
 		"match_rules": mm.rules.to_dict(),
 	}
 	if seat == 1:
+		snapshot["opening_result_text"] = "YOU GO FIRST" if mm.player_goes_first else "OPPONENT GOES FIRST"
 		# Seat A (player one) is "you": own hand revealed, opponent (the `false` side) hidden. Their
 		# board renders host-orientation (true side on the bottom), so it is their turn — and the
 		# bottom side is active — exactly when the engine is on player one's turn.
@@ -373,6 +418,7 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 		snapshot["you"] = bs.build_side_view(true, true, idp)
 		snapshot["them"] = bs.build_side_view(false, false, idp)
 	elif seat == 0:
+		snapshot["opening_result_text"] = "YOU GO FIRST" if not mm.player_goes_first else "OPPONENT GOES FIRST"
 		# Seat B (player two / the 1v1 guest) is "you": own hand revealed, opponent hidden. Their
 		# board renders mirrored (the `false` side on the bottom), so it is their turn when the
 		# engine is on the opponent's turn.
@@ -388,6 +434,7 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 		snapshot["you"] = bs.build_side_view(false, true, idp)
 		snapshot["them"] = bs.build_side_view(true, false, idp)
 	else:
+		snapshot["opening_result_text"] = "PLAYER 1 GOES FIRST" if mm.player_goes_first else "PLAYER 2 GOES FIRST"
 		# Spectator (and the referee's own self-view): field only, both hands hidden. Host orientation
 		# — the `true` side (seat A) on the bottom ("you"), the `false` side (seat B) on top.
 		snapshot["your_turn"] = false
@@ -410,6 +457,7 @@ func _build_snapshot_for_peer(peer_id: int) -> Dictionary:
 			if flip:
 				ev["fy"] = 1.0 - float(ev.get("fy", 0.0))
 				ev["ty"] = 1.0 - float(ev.get("ty", 0.0))
+				ev["oy"] = -float(ev.get("oy", 0.0))
 			out_log.append(ev)
 		snapshot["log"] = out_log
 
@@ -616,6 +664,8 @@ func _setup_viewer() -> void:
 	_view_opp_guild = opp_guild
 
 	_viewer_battle = CardBattleController.new()
+	if _my_seat != -1:
+		_viewer_battle.opening_presentation_completed.connect(_report_viewer_opening_ready)
 	_viewer_battle.set_anchors_preset(Control.PRESET_FULL_RECT)
 	# The referee's self-fed spectator view must stay silent: its process already hears the match
 	# through the hidden authoritative engine's BattleAudioPresenter, and replaying the relayed
@@ -632,6 +682,18 @@ func _setup_viewer() -> void:
 		player_name, StringName(player_pic), opp_name, StringName(opp_pic), match_rules,
 		player_board_background, opp_board_background
 	)
+	# A referee view is fed locally rather than through RPC, so give it the same pre-start snapshot
+	# remote viewers request. This makes the authoritative opening visible without making a spectator
+	# part of the presentation barrier.
+	if referee and _host_battle != null:
+		_viewer_battle.apply_snapshot(_build_snapshot_for_peer(REFEREE_SELF_ID))
+
+
+func _report_viewer_opening_ready() -> void:
+	if _viewer_opening_reported or _my_seat == -1 or bridge == null:
+		return
+	_viewer_opening_reported = true
+	bridge.report_opening_ready()
 
 ## A fresh authoritative snapshot arrived — render it on the reused battle scene.
 func _on_snapshot(snapshot: Dictionary) -> void:
@@ -779,6 +841,8 @@ func _show_result_overlay(text: String) -> void:
 func _on_match_peer_disconnected(peer_id: int) -> void:
 	if session == null or session.role != MultiplayerSession.Role.HOST:
 		return
+	if _opening_required_peers.erase(peer_id):
+		_try_release_opening_barrier()
 	var manager: TCGMatchManager = referee_match_manager()
 	if manager == null or manager.match_state != TCGMatchManager.MatchState.IN_PROGRESS:
 		return

@@ -23,7 +23,7 @@ extends Node
 const BRIDGE_NODE_NAME: StringName = &"MpMatchBridge"
 
 ## Snapshot/protocol version. Bump when the snapshot Dictionary shape below changes.
-const SNAPSHOT_VERSION: int = 1
+const SNAPSHOT_VERSION: int = 3
 
 ## Emitted on a viewer (client/spectator) when a fresh authoritative board snapshot arrives.
 ## The battle view rebuilds its read-only board from `snapshot`.
@@ -35,6 +35,8 @@ signal snapshot_received(snapshot: Dictionary)
 ## remote seats, so the driver gates the action by which seat the sender occupies vs. whose turn it
 ## is.
 signal remote_action_received(action: Dictionary, sender_id: int)
+## Host-side readiness event for the pre-turn opening presentation barrier.
+signal opening_ready_received(sender_id: int)
 
 ## Emitted on every peer when the match concludes (host broadcasts the result). `stats` carries the
 ## host-perspective end-of-match summary (turn count, match_stats, final HP, deck counts) so viewers
@@ -61,6 +63,10 @@ var build_snapshot_callable: Callable = Callable()
 #   {
 #     "v": SNAPSHOT_VERSION,
 #     "turn": int, "phase": int(Constants.TurnPhase), "your_turn": bool,
+#     "opening_side": int,             # immutable authoritative side (1 = seat A, 0 = seat B)
+#     "opening_pending": bool,         # true only before the authoritative first turn starts
+#     "opening_result_index": int,     # absolute: 0 = Living/seat A, 1 = Undead/seat B
+#     "opening_result_text": String,   # perspective-local copy; never used as semantic identity
 #     "turn_seconds_left": float,   # turn clock; -1 when untimed
 #     "active_is_player": bool,     # is the recipient's bottom (player) side the one acting now
 #                                   # (drives the on-board turn-clock square's side)
@@ -83,6 +89,7 @@ var build_snapshot_callable: Callable = Callable()
 #   card_view (a board creature) = {
 #     "inst": int, "card_id": String, "hp": int, "max_hp": int, "atk": int, "shield": int,
 #     "speed": int, "stance": int, "state": int(Constants.CreatureState),
+#     "targetable_while_spawning": bool,
 #     "can_act": bool, "can_surface": bool,
 #     "stunned": bool, "stun_turns": int, "stun_source": String, "stun_source_kind": String,
 #     "frozen": bool, "frozen_source": String, "frozen_source_kind": String,
@@ -183,6 +190,22 @@ func submit_action(action: Dictionary) -> void:
 	if not multiplayer.has_multiplayer_peer():
 		return
 	_rpc_submit_action.rpc_id(1, action)
+
+
+## Seated viewer: report that the authoritative opening result finished presenting locally.
+func report_opening_ready() -> void:
+	if not multiplayer.has_multiplayer_peer():
+		return
+	_rpc_opening_ready.rpc_id(1)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_opening_ready() -> void:
+	if session == null or session.role != MultiplayerSession.Role.HOST:
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	if session.role_of(sender) == MultiplayerSession.Role.PLAYER:
+		opening_ready_received.emit(sender)
 
 ## Viewer (player/spectator): ask the host for a fresh full snapshot. Called once when the viewer
 ## enters the battle scene (initial render) and serves double duty for mid-match late joins —

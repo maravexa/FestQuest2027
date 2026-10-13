@@ -12,6 +12,23 @@ extends Node
 func get_game_id() -> StringName:
 	return &""
 
+## Data-only metadata consumed by shared launchers and pause/settings surfaces. Trusted plugin
+## entries may override this method; PluginLoader validates and supplies defaults for every field.
+## Scene paths here are capabilities of reviewed executable plugins, not ordinary data mods.
+func get_ui_descriptor() -> Dictionary:
+	return {}
+
+## Live launcher copy remains a method so progress text can refresh without changing structural
+## capabilities or making pause-menu discovery query card/save systems.
+func get_display_name() -> String:
+	return str(get_game_id()).replace("_", " ").capitalize()
+
+func get_description() -> String:
+	return ""
+
+func get_icon_hint() -> String:
+	return "?"
+
 ## Increment when the save format returned by extract_save() changes.
 ## SaveOrchestrator uses this to trigger migration on load.
 func get_save_version() -> int:

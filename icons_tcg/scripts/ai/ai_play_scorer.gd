@@ -264,9 +264,25 @@ static func score_play_actions(
 	# Drop everything the scorers judged not worth playing. Holding a card for a turn where it does
 	# something is a real option, and this is where the AI exercises it.
 	var playable: Array[Dictionary] = []
+	var best_empty_board_spawn: Dictionary = {}
 	for action: Dictionary in actions:
+		if board_state.get_creature_count(side) == 0 and action.get("type", "") == "spawn" \
+				and (best_empty_board_spawn.is_empty() \
+				or float(action["score"]) > float(best_empty_board_spawn["score"])):
+			best_empty_board_spawn = action
 		if float(action["score"]) >= MIN_ACTION_SCORE:
 			playable.append(action)
+	# Personality restraint may make every body score below zero (most notably COUNTERSTEAL's
+	# flat spawn penalty plus summoning sickness). With an empty board that can deadlock two AIs:
+	# neither presents a target, both keep a full hand, and their bank grows forever. Preserve the
+	# best affordable body as a neutral fallback in that one state. Once a side has board presence,
+	# its ordinary personality threshold applies unchanged.
+	if not best_empty_board_spawn.is_empty():
+		var has_playable_spawn: bool = playable.any(func(action: Dictionary) -> bool:
+			return action.get("type", "") == "spawn")
+		if not has_playable_spawn:
+			best_empty_board_spawn["score"] = MIN_ACTION_SCORE
+			playable.append(best_empty_board_spawn)
 	actions = playable
 
 	# Move mixing (feature "mix"): a little seeded jitter so near-equal options trade places

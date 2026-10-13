@@ -77,12 +77,16 @@ var _arrows: Array[Dictionary] = []
 var _particle_effects: Array[Node2D] = []
 var _particle_quality_game: StringName = &"tcg"
 
-## Emitted whenever a flash arrow is added, carrying the same global-space endpoints, damage,
-## element, damage type and authored presentation IDs. The LAN/replay recorder listens to this one
-## choke point so remote playback keeps the same tracer, impact and sound. Single-player ignores it.
+## Legacy notification carrying global-space endpoints, damage, element, damage type and authored
+## presentation IDs. Existing shared callers retain this established arity.
 signal flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int,
 	element: Constants.ElementType, attack_type: int, tracer_particle_id: StringName,
 	impact_particle_id: StringName, sound_effect_id: StringName)
+## Offset-aware companion used by LAN/replay consumers so remote playback keeps the same tracer
+## lane, impact and sound. The legacy signal above remains available to existing callers and mods.
+signal flash_arrow_added_with_offset(from_global: Vector2, to_global: Vector2, damage: int,
+	element: Constants.ElementType, attack_type: int, tracer_particle_id: StringName,
+	impact_particle_id: StringName, sound_effect_id: StringName, offset: Vector2)
 signal became_idle
 signal cancelled
 signal settled(generation: int, completed: bool)
@@ -92,6 +96,8 @@ const HOLD_TIME: float = 1.50      # full arrow holds before fading
 const FADE_TIME: float = 0.25      # tail dissolves toward head
 const TOTAL_LIFETIME: float = 2.0  # TRAVEL + HOLD + FADE
 const PREVIEW_OPACITY: float = 0.5 # translucency factor for hover preview arrows
+const MAX_PARALLEL_TRACERS: int = 3
+const PARALLEL_TRACER_SPACING: float = 26.0
 
 ## Damage-type silhouette tuning (see the class doc).
 const DART_SPEED: float = 110.0    # px/s the RANGED darts march along the line
@@ -106,6 +112,19 @@ const WAVE_SAMPLES_MAX: int = 192  # past this the cycle stretches instead of th
 var _clock: float = 0.0
 var _generation: int = 0
 var _idle_notified: bool = true
+
+## Stable lane order for repeated attacks: the original centre line, then one line on either side.
+## Callers cap previews at MAX_PARALLEL_TRACERS; committed volleys may cycle these three lanes.
+static func parallel_offset(from_global: Vector2, to_global: Vector2, lane: int) -> Vector2:
+	var lane_index := posmod(lane, MAX_PARALLEL_TRACERS)
+	if lane_index == 0 or from_global.is_equal_approx(to_global):
+		return Vector2.ZERO
+	var direction := (to_global - from_global).normalized()
+	var perpendicular := Vector2(-direction.y, direction.x)
+	return perpendicular * PARALLEL_TRACER_SPACING * (1.0 if lane_index == 1 else -1.0)
+
+static func parallel_count(attack_count: int) -> int:
+	return clampi(attack_count, 0, MAX_PARALLEL_TRACERS)
 
 func _ready() -> void:
 	if not MiniGameSettings.video_changed.is_connected(_on_video_changed):
@@ -252,7 +271,8 @@ func add_flash_request(request: FlashRequest) -> void:
 		_track_particle_effect(effect)
 		effect.configure_tracer(tracer_preset, _arrows.back().from_pos, _arrows.back().to_pos,
 			_arrows.back().travel_time, _arrows.back().total_lifetime, _arrows.back().vfx_scale,
-			_particle_quality_game)
+			_particle_quality_game, _inherited_particle_colors(tracer_preset, request.element,
+				request.color_override))
 	elif tracer_preset != null:
 		# Budget pressure falls back to the readable classic line; never hide the action.
 		_arrows.back()["custom_tracer"] = false
@@ -261,6 +281,9 @@ func add_flash_request(request: FlashRequest) -> void:
 	flash_arrow_added.emit(request.from_global, request.to_global, request.damage, request.element,
 		request.attack_type, request.tracer_particle_id, request.impact_particle_id,
 		request.sound_effect_id)
+	flash_arrow_added_with_offset.emit(request.from_global, request.to_global, request.damage,
+		request.element, request.attack_type, request.tracer_particle_id, request.impact_particle_id,
+		request.sound_effect_id, request.offset)
 	if request.instant_impact:
 		var arrow: Dictionary = _arrows.back()
 		if not arrow.get("impact_spawned", true):
@@ -294,27 +317,60 @@ func _spawn_particle_impact(arrow: Dictionary) -> void:
 		return
 	var effect: Node2D = ParticlePathEffect.new()
 	_track_particle_effect(effect)
+	var request: FlashRequest = arrow.get("request")
+	var element: int = int(request.element) if request != null else int(arrow.get("element", Constants.ElementType.PHYSICAL))
+	var override := request.impact_color_override if request != null else Color.TRANSPARENT
 	effect.configure_impact(preset, arrow.to_pos,
 		maxf(0.08, float(arrow.total_lifetime) - float(arrow.age)), float(arrow.vfx_scale),
-		_particle_quality_game)
+		_particle_quality_game, _inherited_particle_colors(preset, element, override))
+
+## Plays a target-local authored effect without manufacturing a tracer. Icons TCG uses this for
+## buff/debuff feedback; the overlay retains quality caps and completion ownership in one place.
+func play_particle_at(at_global: Vector2, particle_id: StringName, element: int,
+		color_override: Color = Color.TRANSPARENT, vfx_scale: float = 1.0) -> void:
+	if not Quality.enabled(_particle_quality_game) \
+			or _particle_effects.size() >= Quality.active_effect_cap(_particle_quality_game):
+		return
+	var preset: Resource = _particle_preset(particle_id, &"core")
+	if preset == null:
+		return
+	_idle_notified = false
+	var effect: Node2D = ParticlePathEffect.new()
+	_track_particle_effect(effect)
+	var at_local := get_global_transform().affine_inverse() * at_global
+	effect.configure_impact(preset, at_local, maxf(0.08, float(preset.lifetime)),
+		maxf(0.05, vfx_scale), _particle_quality_game,
+		_inherited_particle_colors(preset, element, color_override))
+
+func _inherited_particle_colors(preset: Resource, element: int,
+		color_override: Color = Color.TRANSPARENT) -> PackedColorArray:
+	if preset == null or not bool(preset.inherit_element_color):
+		return PackedColorArray()
+	var palette := ElementPalette.for_element(element)
+	var base: Color = color_override if color_override.a > 0.0 else palette.core_color()
+	return PackedColorArray([
+		base.darkened(0.28), base, palette.accent, base.lightened(0.3),
+	])
 
 ## Set persistent arrows (for end-of-combat preview) — replaces any existing persistent arrows.
 ## arrow_data entries must have: from_global, to_global, damage, element.
 ## Optional: attack_type — a Constants.AttackType picking the damage-type silhouette (-1 = classic arrow).
 ## Optional: source — an object with get_effective_attack() / get_active_element() /
 ## get_active_attack_type() for live updates (a stance flip can change all three).
+## Optional: offset — a global-space perpendicular displacement for a parallel tracer lane.
 func set_persistent_arrows(arrow_data: Array[Dictionary]) -> void:
 	# Remove existing persistent arrows, keep flash arrows and translucent hover-preview arrows
 	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return not a.is_persistent or a.get("is_preview", false))
 
 	var inv := get_global_transform().affine_inverse()
 	for data: Dictionary in arrow_data:
+		var local_offset: Vector2 = inv.basis_xform(data.get("offset", Vector2.ZERO))
 		var entry: Dictionary = {
-			"from_pos": inv * data.from_global,
-			"to_pos": inv * data.to_global,
+			"from_pos": inv * data.from_global + local_offset,
+			"to_pos": inv * data.to_global + local_offset,
 			"damage": data.damage,
 			"element": data.element,
-			"offset": Vector2.ZERO,
+			"offset": local_offset,
 			"age": 0.0,
 			"total_lifetime": 0.0,
 			"travel_time": 0.0,

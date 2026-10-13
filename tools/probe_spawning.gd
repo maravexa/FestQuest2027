@@ -1,8 +1,8 @@
 extends Node
 
-## The SPAWNING contract: a creature played this turn is out of the ENEMY's reach but still fully
-## reachable by its own side, so it can be geared the moment it lands. Both classes halve all
-## incoming damage while spawning; Minions remain directly targetable and Icons do not.
+## The standard SPAWNING contract: a creature played this turn is out of the ENEMY's reach but
+## still fully reachable by its own side, so it can be geared the moment it lands. Custom match
+## rules can expose Icons and Minions independently.
 
 func _ready() -> void:
 	var db: Node = get_node_or_null("/root/CardDatabase")
@@ -15,9 +15,7 @@ func _ready() -> void:
 		if gear_def == null and c.card_class == Constants.CardClass.GEAR: gear_def = c
 	var fails: int = 0
 
-	# Only an ICON is hidden while spawning. A MINION spawns, shows the plate and cannot act — but
-	# stays hittable, so a fresh front-rank body is still a meat shield.
-	for pair: Array in [["ICON", icon_def, false], ["MINION", minion_def, true]]:
+	for pair: Array in [["ICON", icon_def, false], ["MINION", minion_def, false]]:
 		var label: String = pair[0]
 		var want_enemy: bool = pair[2]
 		var inst: TCGCardInstance = TCGCardInstance.create_from_definition(pair[1] as CardDefinition, true)
@@ -54,15 +52,20 @@ func _ready() -> void:
 	burrow.creature_state = Constants.CreatureState.AWAKE
 	print("(UNTARGETABLE/UNTARGETABLE keywords still hide from both sides — unchanged code path)")
 
-	# is_untargetable() keeps its meaning: the ENEMY's view. A spawning minion is NOT hidden.
+	# is_untargetable() keeps its meaning: the ENEMY's view. Standard hides both classes.
 	var m: TCGCardInstance = TCGCardInstance.create_from_definition(minion_def, true)
 	m.creature_state = Constants.CreatureState.SLEEPING
 	var i2: TCGCardInstance = TCGCardInstance.create_from_definition(icon_def, true)
 	i2.creature_state = Constants.CreatureState.SLEEPING
-	print("is_untargetable() (enemy's view): spawning minion=%s (want false)  spawning icon=%s (want true)" % [
+	print("is_untargetable() (enemy's view): spawning minion=%s (want true)  spawning icon=%s (want true)" % [
 		m.is_untargetable(), i2.is_untargetable()])
-	if m.is_untargetable() or not i2.is_untargetable():
+	if not m.is_untargetable() or not i2.is_untargetable():
 		fails += 1
+
+	# Each class can be exposed independently without changing the other's setting.
+	m.targetable_while_spawning = true
+	if not m.is_targetable_by(false) or i2.is_targetable_by(false):
+		print("custom targetability: exposed Minion and protected Icon should differ"); fails += 1
 
 	print("RESULT: %s" % ("PASS" if fails == 0 else "FAIL (%d)" % fails))
 	get_tree().quit(0 if fails == 0 else 1)

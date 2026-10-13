@@ -63,9 +63,9 @@ func _run() -> void:
 	}]
 	var warrior: Variant = _mk(&"sl_skeleton_warrior", true)
 	board.get_graveyard(true).append(warrior)
-	manager.active_spawn_points = 0
+	manager.active_spawn_points = 1
 	var respawned: bool = manager.request_restless_bones(warrior)
-	_check("Recruit Skeleton discounts Restless Bones through live spawn_cost_for",
+	_check("Recruit Skeleton discounts the base price while retaining the Restless Bones surcharge",
 		respawned and manager.active_spawn_points == 0)
 	_check("Restless Bones returns its exact card fresh and Sleeping",
 		board.get_all_creatures(true).has(warrior)
@@ -89,7 +89,7 @@ func _run() -> void:
 
 	# The AI buys the renewable corpse before hand planning, then identifies the Sleeping body as
 	# Cannabilize fuel; this is the intended Restless → Cannabilize → Bonehunter loop.
-	manager.active_spawn_points = 0
+	manager.active_spawn_points = 1
 	manager._run_ai_restless_bones(true)
 	var ai_fuel: Variant = manager._ai_select_cannibalize_target(giant, true)
 	_check("AI respawns discounted Restless fuel and selects it for Cannabilize",

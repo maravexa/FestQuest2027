@@ -37,6 +37,9 @@ continues to own final tail completion. See
 Path-bound beam presets retain the classic damage-type tracer as their readable core. Their
 element textures emit in a narrow band along its full length, with only a small overflow for
 flames, frost and similar accents rather than a widening source-to-target fan.
+Icons TCG automatic attacks use that layered form: Fire, Storm and Frost keep dedicated accents,
+while the other elements tint a generic mote beam from the attack element. Explicit authored
+presets and suppression still win. Buff and debuff bursts likewise inherit the source element.
 
 ## Board layout
 
@@ -194,6 +197,13 @@ The shared pacing and scaled board contract is recorded in
 
 `AttackPreview.return_components` describes Parry and ward damage independently, including each component's probability, element and attack type. Hover rendering displays separate return tracers; it must not combine a possible counter and guaranteed ward into one guaranteed amount. Single-component compatibility fields remain available, but mixed results require the component list.
 
+Repeated face attacks use at most three parallel tracer lanes: the original center line, then one
+on either side. Preview damage still totals every remaining swing above that visual cap, and
+committed volleys cycle the same three lanes so overlapping tails do not read as one long attack.
+The SPAWNING card plate uses a looping rainbow orbit derived from Aether Orbit motion; particle
+quality Off removes this ornament without removing the SPAWNING label. See
+[ADR 0104](../../architecture/decisions/0104-tcg-layered-tracers-and-status-particles.md).
+
 Battle results/audio presenters consume engine signals; viewer/replay presentation reconstructs events from snapshots. Retain the referee-view mute path so a hidden authoritative engine and its local spectator do not play the same audio twice.
 
 [`BattleResultsPresenter`](../../../icons_tcg/scripts/battle/battle_results_presenter.gd) receives explicit board/log/arrow/text controls and callbacks for card references, refresh scheduling and animation delay. It owns result formatting and effects without retaining the battle controller or its selection state. Delayed effects must tolerate the view being removed while awaiting a timer.
@@ -251,9 +261,11 @@ a font glyph. Iconic Elements uses it on Quests and Oracle only while their rewa
 each marker inheriting its button's semantic accent color.
 The opening side remains a seeded 50/50 engine decision in both rulesets and is
 announced by a shared translucent middle-third banner before normal interaction.
-The coin spins for two seconds and holds the resolved side for one second. Iconic
-Elements supplies the Icons TCG Living and Undead glyphs for its two coin faces;
-the shared overlay's standard I / II faces remain the default for other callers.
+The coin spins for two seconds and holds the resolved side for one second. The
+TCG-family preset uses the Living and Undead glyphs for its two faces; other callers
+may supply their own labelled faces. Result identity is explicit and independent of
+localized winner copy, and hosts keep action/AI/clock gates closed until presentation
+finishes. See [ADR 0102](../../architecture/decisions/0102-authoritative-opening-presentation.md).
 
 Mods may register namespaced picture and banner providers with `ProfileMgr` while the shared
 profile remains the persistence owner. Iconic Elements uses this seam for owned Original card art

@@ -84,7 +84,7 @@ static func resolve_special(
 		_preview_coverage_checked = true
 		for problem: String in validate_preview_coverage():
 			push_warning("SpecialResolver preview drift: " + problem)
-	# UNTARGETABLE (and STEALTH, UNTARGETABLE_UNTIL_LAST, sleeping Icons, PORTAL) protect a creature
+	# UNTARGETABLE (and STEALTH, UNTARGETABLE_UNTIL_LAST, spawn protection, PORTAL) protect a creature
 	# from being aimed at — that includes AoE specials and auto-targeted picks, not just single
 	# targets. Filter both sides to targetable creatures so no whole-side effect (damage, buff,
 	# heal, dispel, stun, auto-pick) ever reaches a creature the player couldn't aim at directly.
@@ -1769,7 +1769,7 @@ static func _get_adjacent_in_row(
 
 
 ## Filters a creature list down to those that may currently be aimed at, dropping any that are
-## untargetable (UNTARGETABLE / UNTARGETABLE, STEALTH_100, UNTARGETABLE_UNTIL_LAST, sleeping Icons, PORTAL). Used to
+## untargetable (UNTARGETABLE, STEALTH_100, UNTARGETABLE_UNTIL_LAST, spawn protection, PORTAL). Used to
 ## keep AoE specials and auto-targeted picks from reaching protected creatures — the same rule the
 ## single-target and gear flows already enforce via can_be_targeted().
 static func _targetable_only(creatures: Array[TCGCardInstance], by_is_player: bool) -> Array[TCGCardInstance]:

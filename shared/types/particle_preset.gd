@@ -51,6 +51,9 @@ const LightningVisual = preload("res://shared/ui/particle_editor/particle_lightn
 @export var palette_mode: Palette = Palette.SINGLE
 @export var base_color: Color = Color("ff3426")
 @export var palette_colors: PackedColorArray = PackedColorArray()
+## When enabled, runtime effects replace the authored palette with the event's element colour.
+## Shape, motion and brightness remain authored, so one generic preset can serve every TCG element.
+@export var inherit_element_color: bool = false
 @export_range(8, 64, 1) var texture_size: int = 24
 @export_range(0.5, 5.0, 0.05) var glow_power: float = 2.0
 @export var texture_shape: TextureShape = TextureShape.GLOW

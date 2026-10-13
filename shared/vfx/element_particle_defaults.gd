@@ -1,6 +1,14 @@
 class_name ElementParticleDefaults
 extends RefCounted
-## Shipped impact presets for core elements. Empty/custom CardAbility values resolve through here.
+## Shipped automatic tracer/impact presets for core elements. Explicit CardAbility values win.
+
+const GENERIC_TRACER := "core_element_generic_beam"
+
+const TRACER_BY_ELEMENT := {
+	Constants.ElementType.FIRE: "iconic_elements_flame_beam",
+	Constants.ElementType.STORM: "core_element_storm_beam",
+	Constants.ElementType.FROST: "iconic_elements_frost_beam",
+}
 
 const IMPACT_BY_ELEMENT := {
 	Constants.ElementType.FIRE: "iconic_elements_flame_scatter",
@@ -19,3 +27,12 @@ static func impact_for(element: int, authored: StringName = &"") -> StringName:
 	if authored != &"":
 		return authored
 	return StringName(str(IMPACT_BY_ELEMENT.get(element, "")))
+
+## Icons TCG keeps the readable damage tracer as the glowing base. Fire, Storm and Frost layer
+## dedicated authored accents over it; every other real element uses one element-tinted mote beam.
+static func tracer_for(element: int, authored: StringName = &"") -> StringName:
+	if authored != &"":
+		return authored
+	if element == Constants.ElementType.NONE:
+		return &""
+	return StringName(str(TRACER_BY_ELEMENT.get(element, GENERIC_TRACER)))

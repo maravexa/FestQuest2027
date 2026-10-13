@@ -136,13 +136,13 @@ static func can_place_conjured_creature(
 
 ## RESTLESS_BONES is a dead card's own activated ability: during its controller's PLAY phase the
 ## Skeleton may be paid for again and respawned from that controller's graveyard. Unlike generic
-## resurrection it pays the board's live spawn price (including Recruit Skeleton) and never steals
+## resurrection it pays the board's live spawn price (including Recruit Skeleton) plus 1 SP and never steals
 ## from the opposing graveyard. The returned body is its printed living type (the shipped Skeletons
 ## are already Undead).
 static func restless_bones_cost(
 	board_state: TCGBoardState, card: TCGCardInstance, side: bool
 ) -> int:
-	return board_state.spawn_cost_for(card, side) \
+	return board_state.spawn_cost_for(card, side) + 1 \
 		if board_state != null and card != null and card.definition != null else 0
 
 

@@ -26,6 +26,9 @@ Shared bounty portraits accept an optional caller-owned texture so isolated mod
 catalogues can retain the common frame without registering cards globally. They
 also accept caller-owned border palettes: one color remains flat, two or three
 colors form a diagonal gradient, and larger palettes render as a rainbow.
+Shared deck-picker entries may likewise attach an adapter-resolved portrait texture
+and faction to their display deck. Deck grids and multiplayer equipped-deck squares
+consume that common resolver; mod cards remain outside the core card database.
 
 Dormant conversion save formats remain supported as compatibility surfaces.
 Unused alternate editors may delegate to the active shared browser; removing

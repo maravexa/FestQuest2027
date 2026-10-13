@@ -26,6 +26,7 @@ static func encode(card: TCGCardInstance, inst_id: int) -> Dictionary:
 		"speed": card.get_effective_speed(),
 		"stance": int(card.stance),
 		"state": int(card.creature_state),
+		"targetable_while_spawning": card.targetable_while_spawning,
 		"can_act": card.can_attack(),
 		"can_surface": card.can_surface_to_attack(),
 		# Status flags are presentation state as well as rules state. Viewers receive the already
@@ -70,6 +71,10 @@ static func decode(view: Dictionary, owner_is_player_side: bool) -> TCGCardInsta
 	inst.current_speed = inst.net_speed
 	inst.stance = view.get("stance", Constants.Stance.DEFENSE)
 	inst.creature_state = view.get("state", Constants.CreatureState.AWAKE)
+	# Older snapshots predate configurable spawn protection: Icons were protected and Minions were
+	# targetable. Preserve that historical presentation when the additive field is absent.
+	inst.targetable_while_spawning = bool(view.get("targetable_while_spawning",
+		card_def.card_class == Constants.CardClass.MINION))
 	inst.net_can_attack = bool(view.get("can_act", false))
 	inst.net_can_surface = bool(view.get("can_surface", false))
 	inst.net_spawn_cost = int(view.get("spawn_cost", -1))

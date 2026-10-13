@@ -51,17 +51,13 @@ func _populate_picker(is_player: bool, picker: VBoxContainer) -> void:
 		if not source.get("valid", false):
 			continue
 		var key := str(source.id)
-		var display := DeckDefinition.new()
-		display.deck_name = source.name
-		display.set_meta("use_local_portrait", true)
-		display.set_meta("allow_any_portrait", true)
-		for id: String in source.cards:
-			display.card_ids.append(StringName(id))
-		display.profile_card_id = StringName(str(source.get("portrait_card_id", "")))
+		var entry: Dictionary = collection.deck_picker_entry(source,
+			str(source.name) + (" (Saved)" if source.get("group", "") == "player" else ""))
+		var display: DeckDefinition = entry.deck
 		_original_decks[key] = source.duplicate(true)
 		decks[key] = display
 		guilds[key] = int(source.mark)
-		entries.append({"key": key, "deck": display, "guild": int(source.mark), "group_key": int(source.mark), "group_label": Catalog.ELEMENTS[int(source.mark)], "accent": Adapter.element_text_color(int(source.mark)), "label": str(source.name) + (" (Saved)" if source.get("group", "") == "player" else "")})
+		entries.append(entry)
 	picker.configure_catalog("EtG", true, false)
 	picker.set_search_context_menu_enabled(false)
 	picker.set_entries(entries)

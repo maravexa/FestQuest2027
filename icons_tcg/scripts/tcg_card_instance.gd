@@ -39,6 +39,9 @@ var base_shield: int = 0     ## Resets to this each draw phase
 var creature_state: Constants.CreatureState = Constants.CreatureState.PORTAL
 var stance: Constants.Stance = Constants.Stance.DEFENSE
 var turns_until_active: int = 0
+## Match-scoped enemy-targeting policy copied from TCGMatchRules by the owning board.
+## Allied gear, healing, and buffs remain legal while this is false.
+var targetable_while_spawning: bool = false
 
 # ---------------------------------------------------------------------------
 # Ownership
@@ -304,6 +307,7 @@ var heal_suppression_remaining: int = 0
 var projected_upkeep_heal: int = 0
 ## Display-only SHD total expected after the next owner upkeep under this match's stance rate.
 var projected_upkeep_shield: int = 0
+var projected_upkeep_shield_blocked: int = 0
 
 ## DOUBLE_ABILITY — true while this creature's active-stance ability numbers are doubled for the
 ## current round. Rolled ONCE per turn by roll_spellweave(), called from the DRAW phase before
@@ -420,21 +424,29 @@ func reset_shields() -> void:
 	current_shield = projected_shield()
 
 
-## Restores part of the ordinary shield pool without recreating spent overshield. STORM keeps its
-## existing identity by lowering the reachable recharge target. Returns the amount actually gained.
+## Applies signed upkeep recharge without recreating spent overshield. Each STORM pip subtracts
+## one from the recharge amount; a negative result drains shield, never HP. SHRED limits the cap.
+## Returns the signed change to current shield.
 func regenerate_shields(amount: int) -> int:
-	if amount <= 0:
-		return 0
-	var target: int = maxi(0, get_effective_shield() + overshield \
-		- element_stacks.get(Constants.ElementType.STORM, 0))
-	var gained: int = mini(amount, maxi(target - current_shield, 0))
-	current_shield += gained
-	return gained
+	var change: int = shield_after_regeneration(amount) - current_shield
+	if change < 0:
+		_absorb_shield(-change)
+	else:
+		current_shield += change
+	return change
 
-func shield_after_regeneration(amount: int) -> int:
-	var target: int = maxi(0, get_effective_shield() + overshield \
-		- element_stacks.get(Constants.ElementType.STORM, 0))
-	return current_shield + mini(maxi(amount, 0), maxi(target - current_shield, 0))
+func shield_after_regeneration(amount: int, apply_storm: bool = true) -> int:
+	var recharge: int = amount - (element_stacks.get(Constants.ElementType.STORM, 0) if apply_storm else 0)
+	if recharge < 0:
+		return maxi(0, current_shield + recharge)
+	var target: int = get_effective_shield() + overshield
+	return current_shield + mini(recharge, maxi(target - current_shield, 0))
+
+func project_shield_upkeep(amount: int) -> void:
+	projected_upkeep_shield = shield_after_regeneration(amount)
+	# Only empty cells whose recovery Storm prevents are blocked; drains are not refill cells.
+	projected_upkeep_shield_blocked = maxi(0, shield_after_regeneration(amount, false) \
+		- maxi(current_shield, projected_upkeep_shield))
 
 
 ## The shield this creature will hold after its next upkeep reset: the effective maximum, PLUS
@@ -2085,7 +2097,7 @@ func can_be_targeted() -> bool:
 ## The allegiance-aware form, and the one every targeting flow should call. Takes the ACTOR's side.
 ##
 ## Everything below UNTARGETABLE is one-sided or not, exactly as is_targetable_by() decides: a
-## spawning ICON is reachable by its own player and not by the opponent. STEALTH_100 and UNTARGETABLE_UNTIL_LAST
+## spawn-protected creature is reachable by its own player and not by the opponent. STEALTH_100 and UNTARGETABLE_UNTIL_LAST
 ## stay two-sided — they describe a creature that is hard to SEE, which its own side never is.
 func can_be_targeted_by(by_is_player: bool) -> bool:
 	if creature_state == Constants.CreatureState.PORTAL:
@@ -2106,9 +2118,8 @@ func can_be_targeted_by(by_is_player: bool) -> bool:
 ##    an attack/defense-ability one only applies in its stance);
 ##  - the UNTARGETABLE keyword (stance-aware; e.g. Scraphopper's Burrow on the defense_ability, so it
 ##    only applies in DEFENSE stance — UNTARGETABLE also blocks attacking, see can_attack()); and
-##  - Icons during summoning sickness: an Icon is untargetable until it is AWAKE (one SLEEPING
-##    turn, the same one-turn sickness a Minion serves), so opponents can't snipe it on the turn
-##    it lands. Minions stay targetable while sleeping.
+##  - creatures protected by their match's class-specific spawn-targetability rule during the
+##    one-turn SLEEPING interval.
 func is_untargetable() -> bool:
 	return not is_targetable_by(not owner_is_player)
 
@@ -2120,18 +2131,11 @@ func is_spawning() -> bool:
 	return creature_state == Constants.CreatureState.SLEEPING
 
 
-## True while this creature is spawning AND that spawn hides it from the enemy — ICONS only.
-##
-## An Icon is the deck's centrepiece and costs a turn of tempo to land, so it gets the turn it needs
-## to arrive: it cannot be attacked or hit by a hostile special, but its own side can gear, heal and
-## buff it immediately. That asymmetry is the point — summoning sickness restricts what the Icon can
-## DO, it is not a wall its own player has to wait out.
-##
-## MINIONS are deliberately excluded. A front-rank minion played this turn is still a meat shield,
-## and taking that away would have removed the cheapest answer in the game to an incoming swing.
-## They spawn, they show the plate, they cannot act — and they can be hit exactly as before.
+## True while this creature is spawning and its match's class-specific setting hides it from the
+## enemy. The controller can still gear, heal, and buff it immediately. Standard protects both
+## Icons and Minions; custom rules can expose either class independently.
 func is_spawn_protected() -> bool:
-	return is_spawning() and definition.card_class == Constants.CardClass.ICON
+	return is_spawning() and not targetable_while_spawning
 
 
 ## Untargetable to EVERYONE, its own side included: the keywords that remove a creature from the

@@ -1,12 +1,14 @@
 extends RefCounted
 ## Seven-quest wiki chain; match score uses the documented local health/mastery policy.
 const Loot = preload("res://mods/iconic_elements/scripts/loot_policy.gd")
+const HistoryRetention = preload("res://shared/util/score_history_retention.gd")
 const QUEST_TEXT := ["Win a level 0 match.", "Save a deck after removing at least one starter card.", "Buy and sell at least one card in the Bazaar.", "Win a level 1 match.", "Win a level 2 match.", "Reach a score of 150.", "Reach a score of 500 and choose a rare weapon."]
 const QUEST_REWARDS := [10, 20, 30, 35, 40, 150, 0]
 const DETAIL_LIMIT := 100
 const POINT_LIMIT := 900
-const HISTORY_LIMIT := DETAIL_LIMIT + POINT_LIMIT
 const ARCHIVE_LIMIT := 100
+## Compatibility total retained in the live history window (details + compact points).
+const HISTORY_LIMIT := DETAIL_LIMIT + POINT_LIMIT
 
 static func initial() -> Dictionary:
 	return {"score": 0, "score_history": [], "score_archive": [], "match_count": 0,
@@ -152,60 +154,12 @@ static func match_result(state: Dictionary, won: bool, level: int, hp: int, max_
 		"player_deck_remaining": maxi(0, int(details.get("player_deck_remaining", 0))),
 		"opponent_deck_remaining": maxi(0, int(details.get("opponent_deck_remaining", 0))),
 	})
-	# A legacy profile may already exceed the detail window. Normalize the entire older side in
-	# one pass so the next successful settlement establishes the bounded contract immediately.
-	for compact_index: int in maxi(0, history.size() - DETAIL_LIMIT):
-		if str(history[compact_index].get("kind", "detail")) != "point":
-			history[compact_index] = _compact_point(history[compact_index])
 	var archive: Array = result.get("score_archive", []).duplicate(true)
-	while history.size() > HISTORY_LIMIT:
-		archive.append(_rollup_from_entry(history.pop_front()))
-		if archive.size() > ARCHIVE_LIMIT:
-			archive = _compress_archive(archive)
-	result.score_history = history
-	result.score_archive = archive
-	result.match_count = _represented_matches(archive, history)
+	var compacted := HistoryRetention.compact(
+		history, archive, DETAIL_LIMIT, POINT_LIMIT, ARCHIVE_LIMIT)
+	result.score_history = compacted.history
+	result.score_archive = compacted.archive
+	result.match_count = compacted.represented_count
 	if won:
 		result.wins[str(row)] = int(result.wins.get(str(row), 0)) + 1
 	return result
-
-static func _compact_point(entry: Dictionary) -> Dictionary:
-	return {"kind": "point", "match_count": 1, "won": bool(entry.get("won", false)),
-		"score_before": int(entry.get("score_before", 0)),
-		"score_delta": int(entry.get("score_delta", 0)),
-		"score_after": int(entry.get("score_after", 0))}
-
-static func _rollup_from_entry(entry: Dictionary) -> Dictionary:
-	var before := int(entry.get("score_before", 0))
-	var after := int(entry.get("score_after", before))
-	return {"kind": "rollup", "match_count": int(entry.get("match_count", 1)),
-		"score_before": before, "score_after": after,
-		"score_low": mini(before, after), "score_high": maxi(before, after),
-		"wins": 1 if bool(entry.get("won", false)) else 0,
-		"losses": 0 if bool(entry.get("won", false)) else 1}
-
-static func _merge_rollups(left: Dictionary, right: Dictionary) -> Dictionary:
-	return {"kind": "rollup", "match_count": int(left.match_count) + int(right.match_count),
-		"score_before": int(left.score_before), "score_after": int(right.score_after),
-		"score_low": mini(int(left.score_low), int(right.score_low)),
-		"score_high": maxi(int(left.score_high), int(right.score_high)),
-		"wins": int(left.wins) + int(right.wins), "losses": int(left.losses) + int(right.losses)}
-
-static func _compress_archive(archive: Array) -> Array:
-	var compressed: Array = []
-	var index := 0
-	while index < archive.size():
-		if index + 1 < archive.size():
-			compressed.append(_merge_rollups(archive[index], archive[index + 1]))
-		else:
-			compressed.append(archive[index])
-		index += 2
-	return compressed
-
-static func _represented_matches(archive: Array, history: Array) -> int:
-	var count := 0
-	for entry: Dictionary in archive:
-		count += int(entry.get("match_count", 1))
-	for entry: Dictionary in history:
-		count += int(entry.get("match_count", 1))
-	return count

@@ -18,6 +18,22 @@ func get_game_id() -> StringName:
 	return GAME_ID
 
 
+func get_ui_descriptor() -> Dictionary:
+	return {
+		"display_name": get_display_name(),
+		"description": "",
+		"icon_hint": get_icon_hint(),
+		"dimension_tag": "3D",
+		"sort_order": 30,
+		"achievement_game_id": GAME_ID,
+		"settings_game_id": &"empire",
+		"mod_game_id": GAME_ID,
+		"pause_context_ids": [&"empire_play"],
+		"theme_contexts": [&"empire_icon"],
+		"dev_game_context": DevCheats.Game.EMPIRE_ICON,
+	}
+
+
 func get_display_name() -> String:
 	return "Empire Icon"
 

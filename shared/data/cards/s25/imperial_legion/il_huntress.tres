@@ -16,7 +16,7 @@ ability_name = "Sharpshooter"
 damage_modifier = 2
 attack_type = 1
 
-[sub_resource type="Resource" id="CardAbility_2"]
+[sub_resource type="Resource" id="Resource_scn4g"]
 script = ExtResource("2_ability")
 ability_name = "Take Cover"
 description = "+50% RANGED RESIST"
@@ -25,7 +25,7 @@ shield_modifier = 2
 attack_type = 1
 keyword_value = 50
 
-[sub_resource type="Resource" id="CardAbility_3"]
+[sub_resource type="Resource" id="Resource_v1wlu"]
 script = ExtResource("2_ability")
 ability_name = "Bounty Hunter"
 description = "+1 DMG to Icons"
@@ -41,9 +41,10 @@ hp = 2
 defense = 0
 keywords = Array[StringName]([&"RESIST_RANGED", &"BOUNTY_HUNTER"])
 attack_ability = SubResource("Resource_5oucd")
-defense_ability = SubResource("CardAbility_2")
-passive_ability = SubResource("CardAbility_3")
+defense_ability = SubResource("Resource_scn4g")
+passive_ability = SubResource("Resource_v1wlu")
 creature_tag = &"il_huntress"
 art_focus = SubResource("Resource_m82s5")
 model_scene = ExtResource("3_superhero_model")
+flavor_text = "The badder the target the greater the thrill"
 original_csv_id = "16"

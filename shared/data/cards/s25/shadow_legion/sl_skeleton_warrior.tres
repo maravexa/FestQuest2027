@@ -22,7 +22,7 @@ keyword_value = 50
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Restless Bones"
-description = "Pay this card's SP cost to respawn it from your graveyard."
+description = "Pay this card's SP cost +1 to respawn it from your graveyard."
 keyword = &"RESTLESS_BONES"
 
 [resource]

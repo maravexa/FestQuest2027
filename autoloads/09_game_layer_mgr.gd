@@ -176,6 +176,13 @@ func push_layer(scene_path: String, context: Variant = null) -> void:
 		push_warning("GameLayerMgr.push_layer: max stack depth (3) reached")
 		return
 	if _content_viewport == null:
+		if game_ctx.launch_mode == "standalone":
+			var return_scene := str(game_ctx.extras.get("return_scene", ""))
+			if return_scene.is_empty():
+				push_warning("GameLayerMgr.push_layer: standalone launch requires return_scene")
+				return
+			launch_standalone(scene_path, return_scene)
+			return
 		push_warning("GameLayerMgr.push_layer: no content viewport — is the CyberGIRL open?")
 		return
 

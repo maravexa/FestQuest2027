@@ -410,8 +410,8 @@ func _refresh_deck_profile() -> void:
 		return
 	var deck: DeckDefinition = _active_deck()
 	if session != null and not session.mod_identity.is_empty():
-		_deck_profile_btn.disabled = true
-		_deck_profile_btn.tooltip_text = "Return to the mod menu to choose a mark and loadout."
+		_deck_profile_btn.disabled = _available_deck_entries().is_empty()
+		_deck_profile_btn.tooltip_text = "Choose equipped deck"
 		preload("res://icons_tcg/ui/multiplayer_deck_portrait.gd").populate(_deck_profile_btn, deck)
 		return
 	if deck != null and deck.card_ids.size() <= 40 and DeckMgr.get_active_deck_name() != StringName(deck.deck_name):
@@ -422,16 +422,33 @@ func _refresh_deck_profile() -> void:
 
 
 func _open_deck_popup() -> void:
-	if session != null and not session.mod_identity.is_empty():
-		return
 	_close_deck_popup()
 	_deck_popup = SAVED_DECK_PICKER_SCRIPT.new()
 	var active: DeckDefinition = _active_deck()
-	if active != null:
-		_deck_popup.current_key = SavedDeckPickerPopup.deck_key(active, active.card_ids.size() > 40)
-	_deck_popup.deck_picked.connect(_on_deck_picked)
+	if session != null and not session.mod_identity.is_empty():
+		_deck_popup.current_key = str(session.mod_loadout.get("selected_key", ""))
+		_deck_popup.catalog_label = str(session.mod_identity.get("name", "MOD")).to_upper() + " DECKS"
+		_deck_popup.entries_provider = _available_deck_entries
+	else:
+		if active != null:
+			_deck_popup.current_key = SavedDeckPickerPopup.deck_key(active, active.card_ids.size() > 40)
+	_deck_popup.entry_picked.connect(_on_deck_entry_picked)
 	_deck_popup.dismissed.connect(_close_deck_popup)
 	add_child(_deck_popup)
+	if session != null and not session.mod_identity.is_empty():
+		_deck_popup.configure_catalog(str(session.mod_identity.get("name", "MOD")).to_upper() + " DECKS", false, false)
+		_deck_popup.set_search_context_menu_enabled(false)
+
+
+func _on_deck_entry_picked(entry: Dictionary) -> void:
+	if session != null and not session.mod_identity.is_empty():
+		if not session.select_mod_deck_entry(entry):
+			return
+		_refresh_deck_profile()
+		_refresh_action_state()
+		_close_deck_popup()
+		return
+	_on_deck_picked(entry.get("deck") as DeckDefinition)
 
 
 func _on_deck_picked(deck: DeckDefinition) -> void:
@@ -513,6 +530,16 @@ func _available_decks() -> Array[DeckDefinition]:
 	var decks: Array[DeckDefinition] = SAVED_DECK_PICKER_SCRIPT.available_decks()
 	decks.append_array(SAVED_DECK_PICKER_SCRIPT.available_decks(true))
 	return decks
+
+
+func _available_deck_entries() -> Array:
+	if session != null and not session.mod_identity.is_empty():
+		return (session.mod_loadout.get("deck_entries", []) as Array).duplicate()
+	var entries: Array = []
+	for deck: DeckDefinition in _available_decks():
+		entries.append({"deck": deck, "xl": deck.card_ids.size() > 40,
+			"key": SavedDeckPickerPopup.deck_key(deck, deck.card_ids.size() > 40)})
+	return entries
 
 ## Wire payload derivations live on MultiplayerSession now, shared with the lobby's DECK SELECT
 ## popup so a deck picked mid-lobby produces exactly the payload hosting/joining with it would.

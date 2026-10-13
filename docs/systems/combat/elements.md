@@ -16,7 +16,7 @@ This page describes the shared card/element implementation used by Icons TCG. Ot
 | Element | Current behavior |
 | --- | --- |
 | Fire | Tick damage is `ceil(stacks × BURN_TICK_DAMAGE)` through shields, plus a per-turn budget suppressing ordinary HP healing. |
-| Storm | Tick damage is `ceil(stacks × STORM_TICK_DAMAGE)` through shields. Remaining stacks reduce the reachable shield-recharge target. |
+| Storm | Tick damage is `ceil(stacks × STORM_TICK_DAMAGE)` through shields. Each remaining pip subtracts one from the upkeep shield-regeneration amount; negative regeneration drains shield without damaging HP. |
 | Poison | Tick damage is `ceil(stacks × POISON_TICK_DAMAGE)` and bypasses shields. Living ROTBORN carriers transmute poison to healing; Undead pip immunity takes precedence. |
 | Frost | Reduces effective speed by one per stack. One stack has a 50% freeze chance at the element pass; two or more freeze unconditionally. |
 | Sanguine | Locks healing capacity and clamps excess current HP without changing maximum HP. Unlocking cells does not heal them. See [ADR 0005](../../architecture/decisions/0005-sanguine-healing-cap.md). |
@@ -45,7 +45,7 @@ Combat keywords use the active ability slot, passive slot, eligible top-level fa
 
 Ordinary damage consumes shield before HP; true damage bypasses shield. OverSHD is consumed before ordinary shield and is not recreated by regeneration. Overheal similarly adds temporary HP capacity without changing the printed maximum. Explicit grant effects, ordinary healing, and Sanguine restrictions have different contracts.
 
-The standard preset regenerates 0% of effective maximum SHD in Attack and 50% in Defense at owner DRAW, rounded up; base HP regeneration is zero. Live matches use `TCGMatchRules`, not a hardcoded full-reset assumption. `regenerate_shields()` limits recovery against the Storm-reduced target without deleting shield already held. `reset_shields()` remains a separate API and is not the normal partial-regeneration call.
+The standard preset regenerates `max(effective SHD stat, 1)` in Attack and twice that amount in Defense at owner DRAW; base HP regeneration is zero. The SHD stat includes gear, stance modifiers, auras, and SHRED. Live matches use `TCGMatchRules`. `regenerate_shields()` subtracts Storm pips from that amount and applies a signed change, floored at zero for drains and capped at effective SHD plus remaining overshield for gains. SHRED continues reducing the effective maximum. `reset_shields()` remains a separate API and is not normal upkeep regeneration.
 
 Stance changes preserve the depleted regular-shield ratio against the new maximum, with rounding protected against repeated-flip inflation. A stance flip does not recharge an empty pool. Use `switch_stance()` instead of assigning the stance field when applying gameplay changes.
 
