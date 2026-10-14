@@ -570,10 +570,11 @@ func dev_unlock_season26() -> bool:
 
 ## Optional roster-store shop policy used by the shared deck builder.
 func is_shop_card_visible(card: CardDefinition) -> bool:
-	return Roster.supports(card) and is_season_unlocked(card.season)
+	return Roster.is_eligible(card, false)
 
 func is_shop_card_unlocked(card: CardDefinition) -> bool:
 	if not is_shop_card_visible(card): return false
+	if card.season == Constants.Season.MOD: return true
 	if CardCollectionMgr.has_card(card.id) or StatsMgr.is_card_unlock_purchased(card.id): return true
 	if card.card_class == Constants.CardClass.ICON and card.rarity == Constants.Rarity.EXOTIC: return false
 	return is_tier_unlocked(TDCampaignCatalog.ids(card.season)[clampi(card.rarity, 0, 3)])

@@ -23,6 +23,7 @@ signal exit_requested
 ## Emitted for a slash command Dev Tools is on for but neither this log (/clear) nor DevCheats owns —
 ## i.e. a host-specific command. Carries the command text with the leading slash already stripped
 ## (e.g. "sandbox"). Hosts without custom commands can ignore it (or warn).
+signal dev_command_executed(command: String)
 signal command_submitted(command: String)
 
 ## How the per-line timestamp is rendered. TURN_PHASE → `[<turn>:<phase>]` (Icons & Minions);
@@ -525,6 +526,7 @@ func _run_slash_command(slash_text: String) -> void:
 		return
 	if DevCheats.is_available(base, game_context):
 		var extra: Array = ["  /clear                 clear the combat log"] + extra_command_help
+		if base != "help": dev_command_executed.emit(body)
 		for entry: Dictionary in DevCheats.run(body, game_context, extra):
 			add_event(str(entry.get("text", "")), _level_to_type(str(entry.get("level", "info"))), "dev")
 		return
@@ -742,3 +744,8 @@ func _on_filter_changed(index: int) -> void:
 		_active_filter = FILTER_OPTIONS[index]
 	if _is_expanded:
 		_rebuild_visible_log()
+
+
+## Hosts suspend world input while the expanded log owns the interaction.
+func is_expanded() -> bool:
+	return _is_expanded

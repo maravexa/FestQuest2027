@@ -47,6 +47,11 @@ var _right_content: VBoxContainer = null
 var _palette: TDTowerPalette = null
 ## Player-chosen play speed (1x / 2x / 3x). The pause menu freezes the sim to 0x without changing it.
 var _selected_speed: float = 1.0
+const DirectionNavigation = preload("res://shared/util/action_navigation.gd")
+const InputGuard = preload("res://shared/util/gameplay_input_guard.gd")
+var _navigation := DirectionNavigation.new()
+var _cancel_target: Button
+var _input_suspended: bool = false
 var _overlay: Control = null
 ## Mouse-transparent full-rect layer hosting the combat log's expandable panel so it floats over the
 ## field/column instead of being force-fit by this PanelContainer.
@@ -68,6 +73,9 @@ var _unsaved_confirm: StyledConfirmDialog = null
 func setup(def: TDMapDef, deck: Array[CardDefinition], run_session: TDRunSession = null) -> void:
 	_def = def
 	_deck = deck
+	for card: CardDefinition in _deck:
+		if card != null and card.season == Constants.Season.MOD and run_session != null:
+			run_session.mark_modded()
 	_run_session = run_session
 	_settlement = {}
 	_navigation_requested = false
@@ -259,6 +267,13 @@ func _build_right_column() -> PanelContainer:
 		else:
 			button.pressed.connect(func() -> void: _field.sell_selected_tower())
 
+	_cancel_target = Button.new()
+	_cancel_target.text = "Cancel Target"
+	_cancel_target.custom_minimum_size.y = 44
+	_cancel_target.visible = false
+	_cancel_target.pressed.connect(func() -> void: _field.cancel_selection())
+	col.add_child(_cancel_target)
+
 	# 5. Start Wave — a double-height button. SPACEBAR is a hotkey for it (see _input), so the button
 	# stacks "START WAVE" over a translucent-grey "SPACEBAR" hint. The labels are mouse-transparent
 	# children so the button still takes the click; the green button frame stays from style_start_button.
@@ -336,7 +351,16 @@ func _connect_engine() -> void:
 func _process(_delta: float) -> void:
 	if _engine == null or _start_btn == null:
 		return
-	_start_btn.disabled = not _engine.can_start_wave() or _is_blocked()
+	var blocked: bool = _is_blocked()
+	if blocked and not _input_suspended:
+		_navigation.reset()
+		_field.suspend_input()
+	_input_suspended = blocked
+	if not blocked:
+		var direction: Vector2i = _navigation.step(_delta)
+		if direction != Vector2i.ZERO: _field.move_controller_cursor(direction)
+	if _cancel_target != null: _cancel_target.visible = _field.selected_card != null
+	_start_btn.disabled = not _engine.can_start_wave() or blocked
 	_palette.update_state(_engine.essence, _engine.placed_card_ids(), _engine.next_tower_cost(), _engine)
 	var bonus: int = _engine.early_wave_bonus()
 	(_start_label_box.get_child(0) as Label).text = "SEND NEXT WAVE" if bonus > 0 else "START WAVE"
@@ -359,28 +383,45 @@ func _apply_time_scale() -> void:
 ## True while a blocking overlay (pause menu / quit-confirm / end-of-match) is up — the sim freezes
 ## and the SPACEBAR Start-Wave hotkey is suppressed.
 func _is_blocked() -> bool:
-	return _overlay != null \
+	return InputGuard.blocked(self) or _overlay != null \
 		or (_pause_overlay != null and is_instance_valid(_pause_overlay)) \
 		or (_quit_confirm != null and is_instance_valid(_quit_confirm) and _quit_confirm.visible)
 
 ## The namespaced actions start a wave and arm Specials during live play. Text fields and modal overlays keep their input;
 ## Tab remains keyboard focus traversal for palette, tower actions and dialog buttons.
 func _input(event: InputEvent) -> void:
-	if not (event is InputEventKey and event.pressed and not event.echo): return
-	var key: InputEventKey = event as InputEventKey
-	if key.ctrl_pressed or key.alt_pressed or key.meta_pressed: return
-	var focus_owner: Control = get_viewport().gui_get_focus_owner()
-	if focus_owner is LineEdit or focus_owner is TextEdit or _is_blocked(): return
-	if _engine == null or _engine.game_over: return
-	if event.is_action_pressed(START_WAVE_ACTION):
-		get_viewport().set_input_as_handled()
+	if _is_blocked() or _engine == null or _engine.game_over: return
+	if event is InputEventKey and (not event.pressed or event.echo or event.ctrl_pressed or event.alt_pressed or event.meta_pressed): return
+	if event.is_action_pressed(&"td_pause"):
+		_show_pause_overlay()
+	elif event.is_action_pressed(&"td_cancel"):
+		if not _field.cancel_selection(): _show_pause_overlay()
+	elif event.is_action_pressed(&"td_select"):
+		_field.confirm_controller_cursor()
+	elif event.is_action_pressed(&"td_inspect"):
+		_field.inspect_controller_cursor()
+	elif event.is_action_pressed(&"td_stance"):
+		_field.toggle_selected_tower_stance()
+	elif event.is_action_pressed(&"td_sell"):
+		_field.sell_selected_tower()
+	elif event.is_action_pressed(&"td_next_card"):
+		_palette.cycle_card(1)
+	elif event.is_action_pressed(&"td_previous_card"):
+		_palette.cycle_card(-1)
+	elif event.is_action_pressed(START_WAVE_ACTION):
 		if _engine.can_start_wave(): _on_start_wave()
 	else:
 		for index: int in SPECIAL_ACTIONS.size():
 			if event.is_action_pressed(SPECIAL_ACTIONS[index]):
-				get_viewport().set_input_as_handled()
 				_palette.arm_special(index)
+				get_viewport().set_input_as_handled()
 				return
+		for action: StringName in [&"ui_left", &"ui_right", &"ui_up", &"ui_down"]:
+			if event.is_action(action):
+				get_viewport().set_input_as_handled()
+				return
+		return
+	get_viewport().set_input_as_handled()
 
 func _on_controls_changed(game: StringName, _action: StringName) -> void:
 	if game == &"td":
@@ -458,6 +499,9 @@ func _unhandled_input(event: InputEvent) -> void:
 ## _apply_time_scale() freezes the simulation to 0x (a real pause); Resume restores the chosen speed.
 ## Quit forfeits the level through the same confirm dialog the X button uses.
 func _show_pause_overlay() -> void:
+	if _pause_overlay != null and is_instance_valid(_pause_overlay): return
+	_navigation.reset()
+	if _field != null: _field.suspend_input()
 	var overlay := PauseOverlay.new()
 	overlay.setup(&"td_play", "Forfeit Level", true, &"icons_td", _particle_icon_cards,
 		Callable(), _make_particle_tower_preview)
@@ -662,3 +706,8 @@ func _stat_label(text: String, color: Color, font_size: int = 30) -> Label:
 		"base_size": font_size, "color": color, "context": TEXT_CONTEXT,
 	})
 	return l
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_inside_tree() and _engine != null and not _is_blocked():
+		_show_pause_overlay()

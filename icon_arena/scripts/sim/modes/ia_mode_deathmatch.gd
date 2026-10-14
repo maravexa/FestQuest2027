@@ -1,42 +1,54 @@
-## IAModeDeathmatch — first-to-N-kills mode (bootstrap: counts kills, never ends).
-##
-## Tallies kills toward KILL_TARGET and surfaces the count on the HUD, but is_over() returns false so
-## the match does not auto-end yet (Phase 2 is a bootstrap — full win logic lands later).
+## Bounded free-for-all. First to 10 kills or the five-minute score leader wins.
 class_name IAModeDeathmatch
 extends IAGameMode
 
-## Kills required to win (the count the HUD counts toward); no auto-end in the bootstrap.
-const KILL_TARGET: int = 25
-
+const KILL_TARGET: int = 10
+const TIME_LIMIT: float = 300.0
 var _player_kills: int = 0
-var _total_kills: int = 0
-
+var _scores: Dictionary = {}
+var _elapsed: float = 0.0
+var _over: bool = false
+var _won: bool = false
 
 func setup(world_ref, map: IAMapDef) -> void:
 	super.setup(world_ref, map)
 	_player_kills = 0
-	_total_kills = 0
-
+	_scores.clear()
+	_elapsed = 0.0
+	_over = false
+	_won = false
 
 func on_kill(killer, victim) -> void:
-	_total_kills += 1
-	if killer != null and is_instance_valid(killer) and "is_player" in killer and killer.is_player:
-		_player_kills += 1
+	if _over or killer == null or not is_instance_valid(killer) or killer == victim: return
+	var id: int = killer.get_instance_id()
+	_scores[id] = int(_scores.get(id, 0)) + 1
+	if killer.is_player: _player_kills = _scores[id]
+	if _scores[id] >= KILL_TARGET:
+		_over = true
+		_won = killer.is_player
 
+func tick(delta: float) -> void:
+	if _over: return
+	_elapsed += delta
+	if _elapsed >= TIME_LIMIT:
+		_over = true
+		_won = _player_kills > 0
+		if world != null:
+			for pawn in world.all_pawns():
+				if not pawn.is_player and int(_scores.get(pawn.get_instance_id(), 0)) >= _player_kills:
+					_won = false
 
-## Bootstrap: the kill count climbs toward KILL_TARGET but the match never ends here.
 func is_over() -> bool:
-	return false
+	return _over
 
+func result() -> bool:
+	return _over and _won
 
 func display_name() -> String:
 	return "Deathmatch"
 
-
 func hud_line() -> String:
-	return "Kills: %d / %d" % [_player_kills, KILL_TARGET]
+	return "Kills: %d / %d · %ds" % [_player_kills, KILL_TARGET, maxi(0, ceili(TIME_LIMIT - _elapsed))]
 
-
-## Exposed for tests / HUD: how many kills the player has banked.
 func player_kills() -> int:
 	return _player_kills

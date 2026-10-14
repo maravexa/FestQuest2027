@@ -44,6 +44,7 @@ var _faction_opt: OptionButton = null
 var _object_opt: OptionButton = null
 var _save_btn: Button = null
 var _status: Label = null
+var _content_validation_error := ""
 
 # Object dropdown backing entries (parallel to the popup items; separators carry kind = -1).
 var _object_entries: Array[Dictionary] = []
@@ -800,7 +801,7 @@ func _on_save_pressed() -> void:
 			_set_status("Cards save through the Card Editor (use the button above).", false)
 			return
 	if err != OK:
-		_set_status("Save failed (error %d). Project files may be read-only." % err, false)
+		_set_status(_content_validation_error if not _content_validation_error.is_empty() else "Save failed (error %d). Project files may be read-only." % err, false)
 		return
 	# Reload so the on-disk overrides become the live defs, then rebind the dropdown labels + form.
 	var sel_idx: int = _object_opt.selected
@@ -813,6 +814,13 @@ func _on_save_pressed() -> void:
 
 
 func _save_resource(res: Resource, path: String) -> int:
+	_content_validation_error = ""
+	if res is EIBuildingDef or res is EIShipDef:
+		var kind := "ei_building" if res is EIBuildingDef else "ei_ship"
+		var issues: Array[String] = preload("res://shared/util/mod_content_validation.gd").errors(kind, res)
+		if not issues.is_empty():
+			_content_validation_error = "; ".join(issues)
+			return ERR_INVALID_DATA
 	if res == null:
 		return ERR_INVALID_PARAMETER
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())

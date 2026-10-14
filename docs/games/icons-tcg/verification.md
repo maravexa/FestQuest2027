@@ -286,3 +286,21 @@ hidden renderer cleanup, and deferred deck panes. Run
 `python3 tools/run_tcg_contract_checks.py --checks card_browser_artwork`. These checks do not measure
 rendered/device frame budgets. `tools/bench_card_browser.gd` separately checks viewport-bounded
 recycling at larger synthetic catalogue sizes; repeated definitions do not stress unique-art memory.
+
+## Cross-game runtime contracts
+
+`--checks asset_picker_virtualization arena_brawl_runtime empire_runtime mini_game_progress
+runtime_work_budget` checks bounded shared catalogues, 3D gameplay/lifecycle adapters, profile-safe
+settlement and retained simulation scheduling. `gameplay_device_actions` requires the native
+Elements prerequisite and checks TD and Elements selector routes. These selectors use the same
+isolated, fail-closed runner. Shared CI now selects a mini-game runtime job for 3D/plugin changes.
+
+`RuntimeWorkMetrics` is opt-in with `--measure-mini-games`: bounded samples report count, mean,
+maximum and p50/p95/p99 for atomic TCG planning, Elements JSON encoding/native request/decoding and
+match commits and synchronous presentation binding. Ordinary gameplay keeps sampling disabled.
+Elements retained Graveyard buttons install constant glyph/font/styles once, and player identity
+setters update only when their inputs change; live palette, tooltips, forecasts, geometry and causal
+presentation still refresh. Rendered Instant AI may yield between
+committed actions after 2 ms, with existing generation/turn checks on resumption. Headless defaults
+to synchronous scheduling. Atomic scoring and native calls remain main-thread work; no mutable
+match graph is submitted to workers and an atomic operation can exceed the cooperative budget.

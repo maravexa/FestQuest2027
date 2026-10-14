@@ -52,7 +52,7 @@ func _init() -> void:
 	god = EIGodAbilities.new()
 
 
-## Build card pools for a guild. hero_deck is an Array[CardDefinition] (may be empty → auto-fill).
+## Build guild pools. Player heroes come from a validated owned roster; AI keeps its guild defaults.
 func configure(faction_id: int, player_owned: bool, hero_deck: Array) -> void:
 	faction = faction_id
 	is_player = player_owned
@@ -87,9 +87,11 @@ func _classify_cards() -> void:
 func _resolve_hero_deck(requested: Array) -> Array:
 	var out: Array = []
 	for card in requested:
-		if card != null and card.faction == faction and (card.rarity == Constants.Rarity.RARE or card.rarity == Constants.Rarity.EXOTIC):
+		if card != null and card.faction == faction and card.card_class == Constants.CardClass.ICON and (card.rarity == Constants.Rarity.RARE or card.rarity == Constants.Rarity.EXOTIC) and card not in out and out.size() < EmpireIconSaveManager.HERO_DECK_SIZE:
 			out.append(card)
-	# Auto-fill from the guild's rare/exotic icons until we have HERO_DECK_SIZE.
+	if is_player:
+		return out
+	# Preserve AI auto-fill from the guild pool.
 	var pool: Array = []
 	pool.append_array(_units_by_rarity.get(Constants.Rarity.RARE, []))
 	pool.append_array(_units_by_rarity.get(Constants.Rarity.EXOTIC, []))

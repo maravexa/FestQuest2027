@@ -307,9 +307,9 @@ func setup(card: CardDefinition, player_owned: bool, world_ctrl, stage_ref: IBSt
 
 	# Cache the shared frame-data move table (read-only defs, safe to share between fighters).
 	_moves = {
-		AttackKind.WEAK: IBMoveLibrary.get_move(AttackKind.WEAK),
-		AttackKind.STRONG: IBMoveLibrary.get_move(AttackKind.STRONG),
-		AttackKind.SPECIAL: IBMoveLibrary.get_move(AttackKind.SPECIAL),
+		AttackKind.WEAK: IBMoveLibrary.get_move(AttackKind.WEAK, card.id if card != null else &""),
+		AttackKind.STRONG: IBMoveLibrary.get_move(AttackKind.STRONG, card.id if card != null else &""),
+		AttackKind.SPECIAL: IBMoveLibrary.get_move(AttackKind.SPECIAL, card.id if card != null else &""),
 	}
 
 	# Constrain to the XY plane: the body never moves in Z (we pin it each frame anyway).
@@ -720,7 +720,7 @@ func _spawn_special_cast_fx() -> void:
 		return
 	var chest: Vector3 = global_position + Vector3(0.0, 0.9, 0.0)
 	var reach_off: Vector3 = _hitbox_offset(_current_attack_dir, maxf(_current_move.reach, 1.0))
-	ProjectileFx3D.spawn_cone(world, chest, global_position + reach_off, _special_element)
+	ProjectileFx3D.spawn_cone(world, chest, global_position + reach_off, _special_element, 0.6, 1.0, &"brawl")
 
 
 ## Clear the attack back to NONE (no committed move, no live hitbox, no swing-hit record). Called when an
@@ -1421,3 +1421,8 @@ func is_off_stage() -> bool:
 	var top: Vector3 = stage.main_floor_top()
 	var half_w: float = stage.main_floor_half_width()
 	return global_position.y < top.y - 0.5 or absf(global_position.x - top.x) > half_w + 1.0
+
+
+func clear_buffered_input() -> void:
+	_buffered_action = BufferAction.NONE
+	_buffer_time = 0.0

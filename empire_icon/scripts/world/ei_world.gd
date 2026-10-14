@@ -60,6 +60,8 @@ var _terrain_mesh: MeshInstance3D = null
 var _map_seed: int = 12345
 var _fog: EIFogOfWar = null
 var _fog_t: float = 0.0
+var _resource_fog_generation: int = -1
+var _resource_fog_count: int = -1
 ## Batches the wood-resource trees into a few MultiMeshes (built from the scatter plan) so the forest
 ## costs ~4–8 draw calls instead of one-per-tree. See EIForest.
 var _forest: EIForest = null
@@ -956,6 +958,7 @@ func _recycle_projectile(p: EIProjectile) -> void:
 ## player can see combat actually landing (called from EIUnit/EIBuilding.take_hit). Cheap: one
 ## low-poly unshaded sphere that scales up and fades, then frees itself.
 func spawn_hit_spark(pos: Vector3) -> void:
+	if not ParticleQuality.can_spawn(&"empire"): return
 	var mi := MeshInstance3D.new()
 	mi.mesh = _hit_spark_mesh()  # shared geometry; only the fading material is per-instance
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -969,6 +972,7 @@ func spawn_hit_spark(pos: Vector3) -> void:
 	mi.material_override = mat
 	_content_root.add_child(mi)
 	mi.global_position = pos
+	ParticleQuality.track(mi, &"empire")
 	var tw := mi.create_tween()
 	tw.tween_property(mi, "scale", Vector3.ONE * 1.6, 0.25)
 	tw.parallel().tween_property(mat, "albedo_color:a", 0.0, 0.25)
@@ -1122,6 +1126,7 @@ func apply_area_effect(caster_faction: int, pos: Vector3, def: EIGodAbilityDef) 
 
 
 func _spawn_blast_fx(pos: Vector3, radius: float, is_heal: bool) -> void:
+	if not ParticleQuality.can_spawn(&"empire"): return
 	var sph := SphereMesh.new()
 	sph.radius = radius
 	sph.height = radius * 2.0
@@ -1136,6 +1141,7 @@ func _spawn_blast_fx(pos: Vector3, radius: float, is_heal: bool) -> void:
 	mi.material_override = mat
 	_content_root.add_child(mi)
 	mi.global_position = pos + Vector3(0.0, 0.5, 0.0)
+	ParticleQuality.track(mi, &"empire")
 	var tw := mi.create_tween()
 	tw.tween_property(mi, "scale", Vector3.ONE * 1.4, 0.4)
 	tw.parallel().tween_property(mat, "albedo_color:a", 0.0, 0.4)
@@ -1315,9 +1321,13 @@ func _apply_fog_visibility() -> void:
 			b.visible = b.ever_seen
 	# Resource nodes (incl. the batched-forest trees) reveal once explored, then stay as a map-memory
 	# snapshot. Trees live in the MultiMesh forest, so set_fog_visible reveals THAT, not the node.
-	for n in _resource_nodes:
-		if is_instance_valid(n):
-			n.set_fog_visible(_fog.explored_at(n.global_position))
+	# Static resources need another scan only when knowledge or the resource roster changes.
+	if _resource_fog_generation != _fog.explored_generation or _resource_fog_count != _resource_nodes.size():
+		_resource_fog_generation = _fog.explored_generation
+		_resource_fog_count = _resource_nodes.size()
+		for n in _resource_nodes:
+			if is_instance_valid(n):
+				n.set_fog_visible(_fog.explored_at(n.global_position))
 
 
 ## Read-only fog accessor (the match controller uses it to filter hover/target picks).

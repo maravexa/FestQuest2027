@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 import subprocess
 
 
-JOBS = ("tcg", "td", "elements")
+JOBS = ("tcg", "td", "elements", "mini_games")
 ALL_JOBS_PATHS = {
     ".godot-version",
     "project.godot",
@@ -40,6 +40,8 @@ def select(paths: list[str], *, force_all: bool = False) -> dict[str, bool]:
             # reused by TD and alternate-rules hosts. Stay conservative until those
             # dependencies have a machine-readable owner map.
             selected = {job: True for job in JOBS}
+        if path.startswith(("empire_icon/", "icon_arena/", "icon_brawl/", "addons/", "plugin_api/")):
+            selected["mini_games"] = True
         if path.startswith("mods/iconic_elements/"):
             selected["elements"] = True
     return selected

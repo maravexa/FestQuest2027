@@ -6,6 +6,12 @@
 class_name TCGMatchManager
 extends Node
 
+const WorkMetrics = preload("res://shared/util/runtime_work_metrics.gd")
+## Rendered Instant may yield between commits; headless callers keep synchronous scheduling.
+var ai_frame_budget_us: int = 2000 if DisplayServer.get_name() != "headless" else 0
+var _ai_budget_frame := -1
+var _ai_budget_started := 0
+
 ## Set true to emit per-match diagnostic warnings (deck sizes at start_match, …) to the Output
 ## panel. Same convention as CardDatabase._DEBUG — these are not error conditions, so they stay
 ## off in committed code rather than spamming a push_warning on every single match start.
@@ -1285,8 +1291,8 @@ func request_end_play_phase() -> void:
 	_execute_end_phase()
 
 ## AI executes its play phase using decide_play_phase for personality-driven decisions. The decision
-## itself is computed off the main thread (see _decide_ai_play); the resulting plan is then applied
-## here on the main thread (board mutations must stay single-threaded).
+## itself reads the mutable model atomically on the authoritative thread. Only inter-action
+## scheduling yields; board mutations stay single-owner.
 ##
 ## `side` names the seat being played. It defaults to `false` — the opponent seat, the only seat a
 ## shipped match ever runs the AI on — so every existing call is unchanged. `true` is used by the
@@ -1317,6 +1323,7 @@ func _run_ai_play_phase(side: bool = false) -> void:
 
 		# TUTORIAL: park here while a tutorial popup is up. No-op when no gate is installed.
 		await _await_action_gate()
+		await _await_ai_frame_budget()
 		if not _ai_turn_is_current(generation, turn, side):
 			return
 		if ai_action_delay > 0.0 and is_inside_tree():
@@ -1394,6 +1401,7 @@ func _run_ai_play_phase(side: bool = false) -> void:
 	if can_purchase_draw(side) and TurnActionAvailability.playable_card_count(
 			board_state, remaining_hand, side, active_spawn_points) == 0:
 		await _await_action_gate()
+		await _await_ai_frame_budget()
 		if not _ai_turn_is_current(generation, turn, side):
 			return
 		if ai_action_delay > 0.0 and is_inside_tree():
@@ -1450,6 +1458,18 @@ func _await_action_gate() -> void:
 	while action_gate.is_valid() and bool(action_gate.call()):
 		await action_gate_released
 
+## Cooperative scheduling never splits scoring or a committed action and consumes no RNG.
+func _await_ai_frame_budget() -> void:
+	if ai_frame_budget_us <= 0 or ai_action_delay > 0 or not is_inside_tree(): return
+	var frame := Engine.get_process_frames()
+	if _ai_budget_frame != frame:
+		_ai_budget_frame = frame
+		_ai_budget_started = Time.get_ticks_usec()
+	elif Time.get_ticks_usec() - _ai_budget_started >= ai_frame_budget_us:
+		await get_tree().process_frame
+		_ai_budget_frame = Engine.get_process_frames()
+		_ai_budget_started = Time.get_ticks_usec()
+
 ## Computes a plan and tags it with the authoritative generation/revision used for scoring. The
 ## caller rejects mismatched tokens before committing any entry, then every entry is revalidated
 ## against live affordability, ownership, targets and slots as it is applied.
@@ -1461,8 +1481,10 @@ func _decide_ai_play(hand: Array[TCGCardInstance], side: bool = false) -> Dictio
 	# detached planning representation, run the read atomically on the authoritative thread. Awaiting
 	# only a worker result does not suspend timers, developer tools, teardown, or other main-thread
 	# writers and therefore is not an ownership boundary.
+	var started := Time.get_ticks_usec()
 	var actions: Array[Dictionary] = controller.decide_play_phase(
 		hand, active_spawn_points, active_specials_played, board_state)
+	WorkMetrics.record(&"tcg.ai_plan", Time.get_ticks_usec() - started, {"hand": hand.size(), "actions": actions.size()})
 	return {"actions": actions, "generation": generation, "revision": revision}
 
 # ---------------------------------------------------------------------------
@@ -2162,6 +2184,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 		while attacker.can_act_in_combat():
 			# TUTORIAL: park between swings while a tutorial popup is up (no-op without a gate).
 			await _await_action_gate()
+			await _await_ai_frame_budget()
 			if not _ai_turn_is_current(generation, turn, side):
 				return
 			# Only a stance-gated UNTARGETABLE is holding this creature back (can_surface_to_attack()).

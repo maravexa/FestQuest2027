@@ -54,9 +54,7 @@ var _prev_grab: bool = false
 
 ## Sample the keyboard into this frame's intent. Call once per physics frame before the fighter consumes it.
 func poll() -> void:
-	var left: bool = Input.is_action_pressed(&"brawl_move_left")
-	var right: bool = Input.is_action_pressed(&"brawl_move_right")
-	move_x = (1.0 if right else 0.0) - (1.0 if left else 0.0)
+	move_x = Input.get_axis(&"brawl_move_left", &"brawl_move_right")
 
 	up_held = Input.is_action_pressed(&"brawl_jump")
 	down_held = Input.is_action_pressed(&"brawl_drop")
@@ -78,15 +76,15 @@ func poll() -> void:
 	strong_held = strong_now
 	_prev_strong = strong_now
 
-	var dodge_now: bool = Input.is_key_pressed(KEY_SHIFT)
+	var dodge_now: bool = Input.is_action_pressed(&"brawl_dodge")
 	dodge_pressed = dodge_now and not _prev_dodge
 	_prev_dodge = dodge_now
 
-	var grab_now: bool = Input.is_key_pressed(KEY_I)
+	var grab_now: bool = Input.is_action_pressed(&"brawl_grab")
 	grab_pressed = grab_now and not _prev_grab
 	_prev_grab = grab_now
 
-	shield_held = Input.is_key_pressed(KEY_SPACE)
+	shield_held = Input.is_action_pressed(&"brawl_shield")
 
 
 ## The attack direction the player is aiming this frame: up (W) wins, then down (S), else side (neutral).
@@ -98,3 +96,24 @@ func attack_direction() -> int:
 	if down_held:
 		return 2
 	return 0
+
+
+## Suppress edges from buttons held across modal suspension until released.
+func reset() -> void:
+	move_x = 0.0
+	jump_pressed = false
+	weak_pressed = false
+	strong_pressed = false
+	special_pressed = false
+	dodge_pressed = false
+	grab_pressed = false
+	strong_held = false
+	shield_held = false
+	down_held = false
+	up_held = false
+	_prev_jump = Input.is_action_pressed(&"brawl_jump")
+	_prev_weak = Input.is_action_pressed(&"brawl_attack_weak")
+	_prev_strong = Input.is_action_pressed(&"brawl_attack_strong")
+	_prev_special = Input.is_action_pressed(&"brawl_special")
+	_prev_dodge = Input.is_action_pressed(&"brawl_dodge")
+	_prev_grab = Input.is_action_pressed(&"brawl_grab")

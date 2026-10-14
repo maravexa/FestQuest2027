@@ -224,3 +224,15 @@ func _tower_btn_style(border: Color, width: int) -> StyleBoxFlat:
 	s.set_border_width_all(width)
 	s.set_corner_radius_all(6)
 	return s
+
+
+## Cycle usable loadout identities; selection still routes through the normal purchase/arm handler.
+func cycle_card(direction: int) -> void:
+	if _cards.is_empty(): return
+	var start: int = _selected_index
+	for offset: int in range(1, _cards.size() + 1):
+		var index: int = posmod(start + offset * direction, _cards.size())
+		if not _buttons[index].disabled:
+			_on_pressed(index)
+			ensure_control_visible(_cells[index])
+			return

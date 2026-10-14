@@ -13,7 +13,7 @@ class_name IAMainController
 extends PanelContainer
 
 ## Game modes Icon Arena ships (display order matches IAModeRegistry.mode_ids()).
-const MODES: Array[String] = ["Deathmatch", "Capture the Flag", "Control"]
+const MODES: Array[String] = ["Deathmatch", "Capture the Flag (Prototype)", "Control (Prototype)"]
 
 ## The match scene PLAY instantiates (mirrors EIMainController.MATCH_PATH).
 const MATCH_PATH: String = "res://icon_arena/scenes/ia_match.tscn"
@@ -126,6 +126,11 @@ func _build_main_menu() -> void:
 	column.add_child(editor_btn)
 	_main_buttons.append(editor_btn)
 
+	var help_btn := _menu_button("HELP")
+	help_btn.pressed.connect(func() -> void: load("res://icon_arena/scripts/ui/ia_help_menu.gd").open_for(self))
+	column.add_child(help_btn)
+	_main_buttons.append(help_btn)
+
 	var exit_btn := _menu_button("EXIT")
 	MenuStyle.style_exit_button(exit_btn)
 	exit_btn.pressed.connect(func() -> void: GameLayerMgr.pop_layer())
@@ -147,12 +152,6 @@ func _build_setup_screen() -> void:
 	MenuStyle.style_heading(title, "DEPLOY", 72)
 	column.add_child(title)
 
-	var subtitle := Label.new()
-	subtitle.text = "Field your squad of Icons. Pick a mode and a map."
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.add_theme_font_size_override("font_size", 22)
-	subtitle.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
-	column.add_child(subtitle)
 
 	column.add_child(_labeled_row("Mode", _make_mode_option()))
 	column.add_child(_labeled_row("Map", _make_map_option()))
@@ -173,8 +172,8 @@ func _build_setup_screen() -> void:
 
 func _make_mode_option() -> OptionButton:
 	_mode_opt = ThemedDropdown.make(&"arena_menu")
-	for i: int in MODES.size():
-		_mode_opt.add_item(MODES[i], i)
+	for i: int in IAModeRegistry.mode_ids().size():
+		_mode_opt.add_item(IAModeRegistry.display_name(IAModeRegistry.mode_id_at(i)), i)
 	_mode_opt.selected = 0
 	return _mode_opt
 
@@ -274,10 +273,6 @@ func _selected_map_id() -> StringName:
 
 
 func _on_match_finished(map_id: StringName, won: bool) -> void:
-	IconArenaSaveManager.record_result(map_id, won)
-	if won:
-		# Re-evaluate achievements so a first campaign win pops its unlock immediately.
-		get_node("/root/AchievementMgr").check_all()
 	if _match_instance != null:
 		_match_instance.queue_free()
 		_match_instance = null

@@ -51,6 +51,13 @@ var _active_tab: StringName = &"controls"
 var _title_label: Label
 var _content_host: Control
 var _tab_buttons: Dictionary = {}        # tab id(StringName) → Button
+var _pad_buttons: Dictionary = {}
+var _panel: PanelContainer
+var _main_split: BoxContainer
+var _sidebar: BoxContainer
+var _rows: Array[BoxContainer] = []
+var _footer_buttons: Array[Button] = []
+var _divider: VSeparator
 var _control_buttons: Dictionary = {}    # action(StringName) → value Button
 var _video_buttons: Dictionary = {}      # key(StringName) → value Button
 var _display_buttons: Dictionary = {}    # VideoSettings key(StringName) → value Button
@@ -75,6 +82,8 @@ func _ready() -> void:
 	# The DISPLAY rows write through VideoSettings, which can also be changed from elsewhere
 	# (the overworld's own Video panel), so follow its signal rather than only our own clicks.
 	VideoSettings.changed.connect(_on_display_changed)
+	resized.connect(_fit_shell)
+	_fit_shell.call_deferred()
 
 
 # ---------------------------------------------------------------------------
@@ -95,6 +104,7 @@ func _build_shell() -> void:
 	add_child(center)
 
 	var panel := PanelContainer.new()
+	_panel = panel
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.custom_minimum_size = Vector2(740, 540)
 	MenuStyle.apply_popup_panel(panel)
@@ -107,17 +117,21 @@ func _build_shell() -> void:
 	_title_label = Label.new()
 	_title_label.text = "Settings"
 	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_title_label.add_theme_font_size_override("font_size", 26)
 	_title_label.add_theme_color_override("font_color", MenuStyle.POPUP_BORDER_GOLD)
 	outer.add_child(_title_label)
 
 	# Main split: tab sidebar on the left, content on the right.
-	var main := HBoxContainer.new()
+	var main := BoxContainer.new()
+	_main_split = main
 	main.add_theme_constant_override("separation", 16)
 	main.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	outer.add_child(main)
 
-	var sidebar := VBoxContainer.new()
+	var sidebar := BoxContainer.new()
+	sidebar.vertical = true
+	_sidebar = sidebar
 	sidebar.add_theme_constant_override("separation", 8)
 	sidebar.custom_minimum_size = Vector2(170, 0)
 	main.add_child(sidebar)
@@ -136,6 +150,7 @@ func _build_shell() -> void:
 		_tab_buttons[id] = btn
 
 	var sep := VSeparator.new()
+	_divider = sep
 	main.add_child(sep)
 
 	_content_host = VBoxContainer.new()
@@ -145,6 +160,7 @@ func _build_shell() -> void:
 
 	_status_label = Label.new()
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status_label.add_theme_font_size_override("font_size", UITouch.font_px(13))
 	_status_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.5))
 	_status_label.custom_minimum_size = Vector2(0, 18)
@@ -160,6 +176,7 @@ func _build_shell() -> void:
 	MenuStyle.style_menu_button(_reset_button, 16, 200, 42)
 	_reset_button.pressed.connect(_on_reset)
 	footer.add_child(_reset_button)
+	_footer_buttons.append(_reset_button)
 
 	var close_btn := Button.new()
 	close_btn.text = "Close"
@@ -167,6 +184,7 @@ func _build_shell() -> void:
 	MenuStyle.style_back_button(close_btn)
 	close_btn.pressed.connect(_close)
 	footer.add_child(close_btn)
+	_footer_buttons.append(close_btn)
 
 
 # ---------------------------------------------------------------------------
@@ -220,7 +238,9 @@ func _select_tab(tab: StringName) -> void:
 		(_tab_buttons[id] as Button).button_pressed = (id == tab)
 	for child: Node in _content_host.get_children():
 		child.queue_free()
+	_rows.clear()
 	_control_buttons.clear()
+	_pad_buttons.clear()
 	_video_buttons.clear()
 	_display_buttons.clear()
 	match tab:
@@ -233,6 +253,7 @@ func _select_tab(tab: StringName) -> void:
 	# Every tab is resettable now; on Audio it resets the global mix rather than this game's
 	# settings, which _on_reset's status line spells out.
 	_reset_button.disabled = false
+	_fit_shell.call_deferred()
 
 
 # ---------------------------------------------------------------------------
@@ -240,9 +261,7 @@ func _select_tab(tab: StringName) -> void:
 # ---------------------------------------------------------------------------
 
 func _build_controls_tab() -> void:
-	var hint_text: String = "Click a key, then press the new key. Esc cancels."
-	if MiniGameSettings.has_joy_bindings(_game):
-		hint_text += " Controller buttons are fixed and cannot be rebound."
+	var hint_text: String = "Choose a Key or Pad binding, then press the replacement. Esc cancels."
 	var hint := _make_hint(hint_text)
 	_content_host.add_child(hint)
 
@@ -266,9 +285,10 @@ func _build_controls_tab() -> void:
 		list.add_child(_build_control_row(entry))
 
 
-func _build_control_row(entry: Dictionary) -> HBoxContainer:
+func _build_control_row(entry: Dictionary) -> BoxContainer:
 	var action: StringName = entry["action"]
-	var row := HBoxContainer.new()
+	var row := BoxContainer.new()
+	_rows.append(row)
 	row.add_theme_constant_override("separation", 12)
 
 	var name_label := Label.new()
@@ -278,20 +298,13 @@ func _build_control_row(entry: Dictionary) -> HBoxContainer:
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(name_label)
 
-	# The controller button, when the control declares one, shown as a plain non-interactive hint to
-	# the left of the editable key. It is deliberately not a Button: clicking it can do nothing,
-	# because this side of the binding is fixed (see MiniGameSettings.get_joy_button). Controls with
-	# no `joy` add no child at all, so their row closes up instead of leaving a hole where the hint
-	# would sit — most of the TD / Empire / Arena / Brawl tables are in that case.
-	var joy_label: String = MiniGameSettings.get_joy_label(_game, action)
-	if not joy_label.is_empty():
-		var pad_hint := Label.new()
-		pad_hint.text = "Pad %s" % joy_label
-		pad_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		pad_hint.tooltip_text = "Controller button (fixed — only the key can be rebound)"
-		pad_hint.size_flags_horizontal = Control.SIZE_SHRINK_END
-		UITextStandard.attach(pad_hint, UITextStandard.Role.CAPTION, {"base_size": 13})
-		row.add_child(pad_hint)
+	var pad_button := Button.new()
+	pad_button.text = "Pad: " + MiniGameSettings.get_joy_label(_game, action)
+	pad_button.clip_text = true
+	MenuStyle.style_menu_button(pad_button, 15, 140, 38)
+	pad_button.pressed.connect(_begin_capture.bind(action, pad_button, "pad"))
+	row.add_child(pad_button)
+	_pad_buttons[action] = pad_button
 
 	var key_button := Button.new()
 	key_button.text = MiniGameSettings.get_key_label(_game, action)
@@ -317,7 +330,12 @@ func _build_audio_tab() -> void:
 	spacer.custom_minimum_size = Vector2(0, 12)
 	_content_host.add_child(spacer)
 
-	_content_host.add_child(AudioSettingsPanel.new())
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_content_host.add_child(scroll)
+	scroll.add_child(AudioSettingsPanel.new())
 
 	var tail := Control.new()
 	tail.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -360,8 +378,9 @@ func _build_video_tab() -> void:
 
 ## A DISPLAY row: global window setting, read/written straight through VideoSettings (which applies
 ## it to the DisplayServer and persists it) rather than through this game's MiniGameSettings slice.
-func _build_display_row(key: StringName) -> HBoxContainer:
-	var row := HBoxContainer.new()
+func _build_display_row(key: StringName) -> BoxContainer:
+	var row := BoxContainer.new()
+	_rows.append(row)
 	row.add_theme_constant_override("separation", 12)
 
 	var name_label := Label.new()
@@ -383,8 +402,9 @@ func _build_display_row(key: StringName) -> HBoxContainer:
 	return row
 
 
-func _build_video_row(key: StringName) -> HBoxContainer:
-	var row := HBoxContainer.new()
+func _build_video_row(key: StringName) -> BoxContainer:
+	var row := BoxContainer.new()
+	_rows.append(row)
 	row.add_theme_constant_override("separation", 12)
 
 	var name_label := Label.new()
@@ -412,10 +432,10 @@ func _build_video_row(key: StringName) -> HBoxContainer:
 
 ## Starts listening for the next key press to bind to `action`. The row button shows the prompt; a
 ## second key press (handled in _input) commits the rebind, and Esc cancels.
-func _begin_capture(action: StringName, button: Button) -> void:
+func _begin_capture(action: StringName, button: Button, kind: String = "key") -> void:
 	_cancel_capture()
-	_capturing = {"action": action, "button": button, "prev_text": button.text}
-	button.text = "Press a key…"
+	_capturing = {"action": action, "button": button, "prev_text": button.text, "kind": kind}
+	button.text = "Move / press pad…" if kind == "pad" else "Press a key…"
 	_status_label.text = ""
 
 ## Restores the captured row's label and clears the capture state. Safe to call when not capturing.
@@ -438,6 +458,8 @@ func _on_controls_changed(game: StringName, action: StringName) -> void:
 	if action == &"":
 		_select_tab(&"controls")
 		return
+	if _pad_buttons.has(action):
+		(_pad_buttons[action] as Button).text = "Pad: " + MiniGameSettings.get_joy_label(_game, action)
 	if _control_buttons.has(action):
 		(_control_buttons[action] as Button).text = MiniGameSettings.get_key_label(_game, action)
 
@@ -519,24 +541,47 @@ func _make_category_header(text: String) -> Label:
 ## cancels it); otherwise Esc closes the popup. Only key presses are consumed, so button clicks
 ## still reach the UI.
 func _input(event: InputEvent) -> void:
-	if not visible:
-		return
-	if not (event is InputEventKey):
-		return
-	var key := event as InputEventKey
-	if not key.pressed or key.echo:
-		return
-
+	if not visible: return
+	if event is InputEventKey and (not event.pressed or event.echo): return
 	if not _capturing.is_empty():
-		get_viewport().set_input_as_handled()
-		if key.keycode == KEY_ESCAPE:
+		if event is InputEventKey and event.keycode == KEY_ESCAPE:
+			get_viewport().set_input_as_handled()
 			_cancel_capture()
-		else:
-			var action: StringName = _capturing["action"]
-			_capturing = {}  # cleared before rebind so the refresh signal repaints the final label
-			MiniGameSettings.rebind(_game, action, int(key.keycode))
+			return
+		var pad := str(_capturing.get("kind", "key")) == "pad"
+		if pad and ((event is InputEventJoypadButton and event.pressed) or (event is InputEventJoypadMotion and absf(event.axis_value) >= 0.65)):
+			var action: StringName = _capturing.action
+			_capturing = {}
+			MiniGameSettings.rebind_pad(_game, action, event)
+			get_viewport().set_input_as_handled()
+		elif not pad and event is InputEventKey:
+			var action: StringName = _capturing.action
+			_capturing = {}
+			MiniGameSettings.rebind(_game, action, int(event.keycode))
+			get_viewport().set_input_as_handled()
 		return
-
-	if key.keycode == KEY_ESCAPE:
+	if event.is_action_pressed(&"ui_cancel"):
 		get_viewport().set_input_as_handled()
 		_close()
+
+func _fit_shell() -> void:
+	if _panel == null: return
+	var available := get_viewport_rect().size - Vector2(24, 24)
+	var narrow := available.x < 740.0
+	_panel.custom_minimum_size = Vector2(minf(740, maxf(1, available.x)), minf(540, maxf(1, available.y)))
+	_panel.size = _panel.custom_minimum_size
+	_main_split.vertical = narrow
+	_sidebar.vertical = not narrow
+	_sidebar.custom_minimum_size.x = 0 if narrow else 170
+	_divider.visible = not narrow
+	for button: Button in _tab_buttons.values():
+		button.custom_minimum_size.x = 0 if narrow else 160
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for button: Button in _footer_buttons:
+		button.custom_minimum_size.x = 0 if narrow else (200 if button == _reset_button else 160)
+	for row: BoxContainer in _rows:
+		row.vertical = available.x < 500.0
+		for child: Node in row.get_children():
+			if child is Label:
+				child.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Focus remains on the same control when the orientation changes.

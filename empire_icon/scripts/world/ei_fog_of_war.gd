@@ -31,6 +31,9 @@ var _mesh_inst: MeshInstance3D = null
 ## R channel (current vision, 0/1) and G channel (explored, sticky 0/1), one byte per cell.
 var _current: PackedByteArray = PackedByteArray()
 var _explored: PackedByteArray = PackedByteArray()
+var _texture_data: PackedByteArray = PackedByteArray()
+var texture_upload_count: int = 0
+var explored_generation: int = 0
 
 
 ## Build the fog texture + overlay mesh. height_func(x, z) -> float seats the mesh on the surface.
@@ -39,6 +42,9 @@ func configure(map_half_size: float, height_func: Callable) -> void:
 	_height_func = height_func
 	_current.resize(GRID * GRID)
 	_explored.resize(GRID * GRID)
+	_texture_data.resize(GRID * GRID * 4)
+	for i in range(GRID * GRID):
+		_texture_data[i * 4 + 3] = 255
 	_build_texture()
 	_build_mesh()
 
@@ -56,16 +62,15 @@ func _build_texture() -> void:
 func _write_texture() -> void:
 	if _img == null or _tex == null:
 		return
-	var data := PackedByteArray()
-	data.resize(GRID * GRID * 4)
 	for i in range(GRID * GRID):
 		var base: int = i * 4
-		data[base + 0] = 255 if _current[i] == 1 else 0  # R: currently visible
-		data[base + 1] = 255 if _explored[i] == 1 else 0  # G: ever explored
-		data[base + 2] = 0
-		data[base + 3] = 255
-	_img.set_data(GRID, GRID, false, Image.FORMAT_RGBA8, data)
+		_texture_data[base + 0] = 255 if _current[i] == 1 else 0  # R: currently visible
+		_texture_data[base + 1] = 255 if _explored[i] == 1 else 0  # G: ever explored
+		_texture_data[base + 2] = 0
+		_texture_data[base + 3] = 255
+	_img.set_data(GRID, GRID, false, Image.FORMAT_RGBA8, _texture_data)
 	_tex.update(_img)
+	texture_upload_count += 1
 
 
 # ---------------------------------------------------------------------------
@@ -173,6 +178,8 @@ void fragment() {
 func update_vision(sources: Array) -> void:
 	if _current.is_empty():
 		return
+	var previous: PackedByteArray = _current.duplicate()
+	var newly_explored: bool = false
 	_current.fill(0)
 	var span: float = 2.0 * half_size
 	for src in sources:
@@ -187,14 +194,27 @@ func update_vision(sources: Array) -> void:
 		var z0: int = maxi(int(floor(ccz - rcells)), 0)
 		var z1: int = mini(int(ceil(ccz + rcells)), GRID - 1)
 		for cz in range(z0, z1 + 1):
-			for cx in range(c0, c1 + 1):
-				var dx: float = float(cx) + 0.5 - ccx
-				var dz: float = float(cz) + 0.5 - ccz
-				if dx * dx + dz * dz <= r_sq:
-					var idx: int = cz * GRID + cx
-					_current[idx] = 1
-					_explored[idx] = 1
-	_write_texture()
+			var dz: float = float(cz) + 0.5 - ccz
+			var dz_sq: float = dz * dz
+			var remaining: float = r_sq - dz_sq
+			if remaining < 0.0: continue
+			var half_width: float = sqrt(remaining)
+			# Widen by rounding outward, then use the original predicate at the two edges.
+			# This preserves inclusive boundary cells despite sqrt/rounding precision.
+			var left: int = maxi(c0, int(floor(ccx - half_width - 0.5)))
+			var right: int = mini(c1, int(ceil(ccx + half_width - 0.5)))
+			while left <= right and not _inside_sight(left, ccx, dz_sq, r_sq): left += 1
+			while right >= left and not _inside_sight(right, ccx, dz_sq, r_sq): right -= 1
+			var row: int = cz * GRID
+			for cx in range(left, right + 1):
+				var idx: int = row + cx
+				if _current[idx] == 1: continue
+				_current[idx] = 1
+				if _explored[idx] == 0: newly_explored = true
+				_explored[idx] = 1
+
+	if newly_explored: explored_generation += 1
+	if previous != _current: _write_texture()
 
 
 ## 1.0 if the point is inside current vision, else 0.0.
@@ -220,3 +240,8 @@ func _cell_index(pos: Vector3) -> int:
 	var cx: int = clampi(int((pos.x + half_size) / span * float(GRID)), 0, GRID - 1)
 	var cz: int = clampi(int((pos.z + half_size) / span * float(GRID)), 0, GRID - 1)
 	return cz * GRID + cx
+
+
+static func _inside_sight(cx: int, ccx: float, dz_sq: float, r_sq: float) -> bool:
+	var dx: float = float(cx) + 0.5 - ccx
+	return dx * dx + dz_sq <= r_sq

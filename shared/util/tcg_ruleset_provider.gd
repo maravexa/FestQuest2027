@@ -2,6 +2,7 @@ class_name TCGRulesetProvider
 extends RefCounted
 ## Small host-facing boundary. Rules, saves and match state stay in each concrete provider.
 
+func api_version() -> int: return 1
 func ruleset_id() -> StringName: return &"core_tcg"
 func is_active(_game_context: int = DevCheats.Game.ICONS_MINIONS) -> bool: return true
 func display_identity() -> Dictionary: return {"name": "Icons & Minions", "title_words": ["ICONS", "&", "MINIONS"]}

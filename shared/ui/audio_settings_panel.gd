@@ -81,6 +81,7 @@ func _build_row(channel: StringName) -> VBoxContainer:
 
 	var name_label := Label.new()
 	name_label.text = AudioMgr.channel_label(channel)
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	name_label.add_theme_font_size_override("font_size", _px(16))
 	name_label.add_theme_color_override("font_color", Color.WHITE)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL

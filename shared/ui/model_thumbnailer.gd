@@ -27,6 +27,13 @@ const VIEW_DIR: Vector3 = Vector3(0.85, 0.9, 1.0)
 
 ## path -> ImageTexture, shared across all thumbnailers for the session (the asset tree is static).
 static var _cache: Dictionary = {}
+const MAX_CACHE_ENTRIES := 96
+const MAX_QUEUED := 64
+const MAX_ACTIVE := 2
+static var _active := 0
+var _next_token := 0
+var _cancelled: Dictionary = {}
+var _active_token := 0
 
 var _viewport: SubViewport = null
 var _cam: Camera3D = null
@@ -41,34 +48,63 @@ func _ready() -> void:
 
 ## Request a thumbnail for `path`; `cb` is called with a Texture2D (or null on failure), possibly later.
 ## Cached results return immediately. Requests are rendered one at a time so a big grid never spikes.
-func request(path: String, cb: Callable) -> void:
+func request(path: String, cb: Callable) -> int:
 	if path == "":
 		cb.call(null)
-		return
+		return 0
 	if _cache.has(path):
 		cb.call(_cache[path])
-		return
+		return 0
 	var p: String = path
 	# The maker awaits _instance_model (a coroutine — it background-loads the GLB), so the
 	# maker itself is a coroutine; _render_job awaits it transitively.
-	_queue.append({"key": path, "make": func() -> Node3D: return await _instance_model(p), "cb": cb})
+	if _queue.size() >= MAX_QUEUED:
+		return -1
+	_next_token += 1
+	_queue.append({"key": path, "make": func() -> Node3D: return await _instance_model(p), "cb": cb, "token": _next_token})
 	_drain()
+	return _next_token
 
 
 ## Like request(), but for a model that has no source file — a Node3D BUILT on demand (e.g. a character
 ## assembled from cosmetics via the avatar pipeline). `key` namespaces the render cache (pass a stable
 ## per-model string); `build` is invoked once on a cache miss to produce the node to render. Same
 ## render-once / read-back / free / cache flow as the path-based request.
-func request_built(key: String, build: Callable, cb: Callable) -> void:
+func request_built(key: String, build: Callable, cb: Callable) -> int:
 	if key == "" or not build.is_valid():
 		cb.call(null)
-		return
+		return 0
 	if _cache.has(key):
 		cb.call(_cache[key])
+		return 0
+	if _queue.size() >= MAX_QUEUED:
+		return -1
+	_next_token += 1
+	_queue.append({"key": key, "make": build, "cb": cb, "token": _next_token})
+	_drain()
+	return _next_token
+
+
+func cancel(token: int) -> void:
+	if token <= 0:
 		return
-	_queue.append({"key": key, "make": build, "cb": cb})
+	for index: int in range(_queue.size() - 1, -1, -1):
+		if int(_queue[index].token) == token:
+			_queue.remove_at(index)
+	if _active_token == token:
+		_cancelled[token] = true
+
+func _process(_delta: float) -> void:
 	_drain()
 
+func _exit_tree() -> void:
+	_queue.clear()
+	if _busy:
+		_active = maxi(0, _active - 1)
+		_busy = false
+
+func pending() -> int:
+	return _queue.size() + int(_busy)
 
 func _build_viewport() -> void:
 	_viewport = SubViewport.new()
@@ -105,10 +141,13 @@ func _build_viewport() -> void:
 
 
 func _drain() -> void:
-	if _busy or _queue.is_empty():
+	if _busy or _queue.is_empty() or _active >= MAX_ACTIVE or not is_inside_tree():
 		return
 	_busy = true
-	_render_job(_queue.pop_front())
+	_active += 1
+	var job: Dictionary = _queue.pop_front()
+	_active_token = int(job.token)
+	_render_job(job)
 
 
 func _render_job(job: Dictionary) -> void:
@@ -123,11 +162,15 @@ func _render_job(job: Dictionary) -> void:
 		# The maker may be a coroutine (_instance_model background-loads its GLB); awaiting a
 		# plain synchronous maker (request_built) just returns its value immediately.
 		model = await maker.call() as Node3D
-	if not is_instance_valid(_viewport):
+	if not is_inside_tree() or not is_instance_valid(_viewport):
 		if is_instance_valid(model):
 			model.queue_free()
 		return  # picker was freed while the model loaded
 	if model == null:
+		_finish(cb, null)
+		return
+	if _cancelled.has(_active_token):
+		model.queue_free()
 		_finish(cb, null)
 		return
 	_root.add_child(model)
@@ -136,13 +179,16 @@ func _render_job(job: Dictionary) -> void:
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
-	if not is_instance_valid(_viewport):
+	if not is_inside_tree() or not is_instance_valid(_viewport):
 		return  # picker was freed mid-render
 	var tex: Texture2D = null
 	var img: Image = _viewport.get_texture().get_image()
 	if img != null:
 		tex = ImageTexture.create_from_image(img)
+		_cache.erase(key)
 		_cache[key] = tex
+		while _cache.size() > MAX_CACHE_ENTRIES:
+			_cache.erase(_cache.keys()[0])
 	if is_instance_valid(model):
 		model.queue_free()
 	_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -150,8 +196,13 @@ func _render_job(job: Dictionary) -> void:
 
 
 func _finish(cb: Callable, tex: Texture2D) -> void:
-	if cb.is_valid():
+	if not _busy:
+		return
+	if not _cancelled.has(_active_token) and cb.is_valid():
 		cb.call(tex)
+	_cancelled.erase(_active_token)
+	_active_token = 0
+	_active = maxi(0, _active - 1)
 	_busy = false
 	# Defer the next drain instead of calling _drain() directly. A cached job finishes synchronously
 	# (_render_job hits the cache → _finish with no await), so a direct call here recurses

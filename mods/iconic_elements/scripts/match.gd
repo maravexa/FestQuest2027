@@ -1,5 +1,6 @@
 extends RefCounted
 ## Godot presentation/transport adapter. Original card rules and random state live in upstream Rust.
+const Metrics = preload("res://shared/util/runtime_work_metrics.gd")
 const Backend = preload("res://mods/iconic_elements/scripts/backend.gd")
 const Presentation = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
 const Customization = preload("res://mods/iconic_elements/scripts/card_customization.gd")
@@ -380,12 +381,14 @@ func apply_action(side: int, action: Dictionary) -> bool:
 func _commit(command: Dictionary) -> bool:
 	if _backend == null or winner >= 0:
 		return false
+	var commit_started := Time.get_ticks_usec()
 	var previous_players: Array = players.duplicate(true)
 	var previous_turn := turn
 	var previous_event_sequence := event_sequence
 	var response: Dictionary = _backend.request(command)
 	if not response.get("ok", false):
 		error = str(response.get("error", "Action rejected."))
+		Metrics.record(&"elements.commit", Time.get_ticks_usec() - commit_started, {"accepted": false})
 		return false
 	_adopt_state(response.get("state", {}))
 	_record_move(response, command, previous_players, previous_turn)
@@ -393,6 +396,7 @@ func _commit(command: Dictionary) -> bool:
 	for event: Dictionary in events:
 		if int(event.get("id", 0)) > previous_event_sequence:
 			event["blocks_input"] = blocks_input
+	Metrics.record(&"elements.commit", Time.get_ticks_usec() - commit_started, {"accepted": true})
 	error = ""
 	return true
 

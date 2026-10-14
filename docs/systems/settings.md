@@ -37,15 +37,15 @@ A mini-game is identified by a short id: `tcg`, `td`, `iconic_elements`, `empire
 derives it from the play context's prefix (`"tcg_play"` → `tcg`). The **Settings** button only
 appears when `MiniGameSettings.has_game(<id>)` is true, so a context with no settings slice hides it.
 
-The unified pause menu is currently shown by Icons TCG (`tcg_play`) and Icons TD (`td_play`); the
-other three games' slices are registered and ready for when they adopt `PauseOverlay`.
+All five games and IconicElements use the shared pause/settings contract. The popup stacks its
+tabs above its scrollable body on narrow viewports and sizes to the available viewport.
 
 ## Isolation (the core invariant)
 
 Changing one game's setting must not affect another's. This holds on three layers:
 
 1. **State** is bucketed per game (`_bindings[game]`, `_video[game]`) and saved to a per-game file
-   `user://settings/minigame/<game>.json` → `{ "controls": {...}, "video": {...} }`.
+   `user://settings/minigame/<game>.json` → `{ "controls": {...}, "gamepad": {...}, "video": {...} }`.
 2. **Rebind conflict resolution** (`action_using` / displacement) only looks within one game, so the
    same physical key may map to different actions in different games.
 3. **The InputMap actions** a game's controls bind to are **namespaced** to that game
@@ -55,15 +55,15 @@ Changing one game's setting must not affect another's. This holds on three layer
 ## Controls
 
 `MiniGameSettings.CONTROLS[game]` lists each rebindable action as
-`{ action, label, category, default }`. The actions are **real InputMap actions**: the manager
+`{ action, label, category, default }` with optional `joy`, `joy_axis`, and `joy_value` defaults. The actions are **real InputMap actions**: the manager
 seeds them on startup and rewrites them on rebind, so a game reads its binding with
 `Input.is_action_pressed(&"<action>")` the moment it adopts the action.
 
-- **Empire** abilities are already consumed by `EIMatchController` (`ei_ability_*`) → live today.
+- **Empire** consumes selection, commands, camera/cursor and ability actions.
 - **Icons & Minions** reads every one of its `tcg_*` rows through `is_action_pressed` in
   `CardBattleController._input` → live today.
 - **Icon Arena** and **Icon Brawl** consume their declared namespaced actions directly; controls that
-  still use fixed input are intentionally absent from the settings registry.
+  include movement, aim, combat and pause.
 - **Icons TD** consumes its declared namespaced actions directly.
 
 ### The Icons & Minions row set
@@ -86,6 +86,11 @@ and lower the hand directly (see `docs/games/icons-tcg/presentation-and-input.md
 dedicated toggle key was a third way to do the same thing — and it was sitting on the key confirm
 needed. A stale `tcg_toggle_hand` in a player's saved overrides is ignored: `_load_overrides` only
 applies keys the spec still declares.
+
+Keyboard and controller overrides are independent. Controller capture accepts buttons and signed
+axes, rejects small stick drift, and displaces conflicts only within that game. `rebind_pad()` and
+`get_pad_binding()` expose the pad contract; reset restores both defaults. Existing integer keyboard
+files load unchanged. Directional menu navigation remains the shared `ui_*` convention.
 
 Write API: `rebind(game, action, keycode)`, `unbind(...)`, `reset_action(...)`, `reset_controls(game)`.
 Read API: `get_keycode(...)`, `get_key_label(...)`, `keycode_label(...)` (static), `action_using(...)`.
@@ -163,3 +168,17 @@ Consequences worth knowing:
   A per-game settings file never contains an audio key.
 - Opening the popup from a different mini-game shows the same three levels, because they are the
   same three levels.
+
+## Runtime graphics and device input
+
+`MiniGameRendererSettings` applies shadows, object shadows, fog, antialiasing and supported glow to
+existing and newly attached 3D nodes. Compatibility hides glow and labels its functional 2× MSAA
+fallback for the legacy FXAA index. Motion blur is absent because no implementation exists.
+Particle quality is scoped to all games. The three 3D games gate allocation at Off, limit active
+transient effects at lower tiers and observe live quality changes; core combat cues remain visible.
+
+`GameplayTouchControls` aggregates finger ownership before releasing an action. Gameplay adapters
+reset held actions and navigation on pause, focus loss and teardown. TD and Elements use geometric
+selectors and the existing authoritative action handlers; 3D games provide explicit touch regions.
+Synthetic checks cover ownership and routing; physical controller, Android and renderer acceptance
+still requires device testing.

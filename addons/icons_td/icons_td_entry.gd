@@ -24,6 +24,7 @@ func get_ui_descriptor() -> Dictionary:
 		"description": "",
 		"icon_hint": get_icon_hint(),
 		"dimension_tag": "2D",
+		"help_scene_path": "res://icons_td/scripts/ui/td_help_menu.gd",
 		"sort_order": 20,
 		"achievement_game_id": GAME_ID,
 		"settings_game_id": &"td",

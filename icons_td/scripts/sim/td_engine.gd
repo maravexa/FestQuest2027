@@ -8,6 +8,11 @@ const SpecialRuntime = preload("res://icons_td/scripts/sim/td_special_runtime.gd
 const SpecialCatalog = preload("res://icons_td/scripts/sim/td_special_catalog.gd")
 const FIXED_STEP: float = 1.0 / 60.0
 const MAX_STEPS_PER_UPDATE: int = 240
+const WorkMetrics = preload("res://shared/util/runtime_work_metrics.gd")
+## Mobile scheduling retains pending simulation time; never drops fixed steps.
+var simulation_budget_us: int = 2000 if OS.has_feature("mobile") else 0
+var max_steps_per_update: int = 24 if OS.has_feature("mobile") else MAX_STEPS_PER_UPDATE
+var _living_by_wave: Dictionary = {}
 
 signal specials_changed
 signal special_cast(info: Dictionary)
@@ -328,12 +333,16 @@ func toggle_tower_stance(cell: Vector2i) -> bool:
 func update(delta: float) -> void:
 	if game_over or delta <= 0.0 or not is_finite(delta):
 		return
+	var started := Time.get_ticks_usec()
 	_time_carry += delta
 	var steps: int = 0
-	while _time_carry + 0.0000001 >= FIXED_STEP and steps < MAX_STEPS_PER_UPDATE and not game_over:
+	while _time_carry + 0.0000001 >= FIXED_STEP and steps < maxi(1, max_steps_per_update) and not game_over:
 		_time_carry -= FIXED_STEP
 		steps += 1
 		_update_step(FIXED_STEP)
+		if simulation_budget_us > 0 and Time.get_ticks_usec() - started >= simulation_budget_us: break
+	if WorkMetrics.enabled:
+		WorkMetrics.record(&"td.update", Time.get_ticks_usec() - started, {"steps": steps, "pending_seconds": _time_carry, "enemies": enemies.size()})
 
 func _update_step(delta: float) -> void:
 	special_state.tick(self, delta)
@@ -354,7 +363,7 @@ func _update_step(delta: float) -> void:
 	_update_towers(delta)
 	if game_over: return
 	_cleanup_enemies()
-	_check_wave_completion()
+	_check_wave_completion(_living_by_wave)
 
 func _update_spawning(delta: float) -> void:
 	# The director owns the cadence; it returns the next creep's spec dict when one is due (a wave is
@@ -558,19 +567,27 @@ func _leak(e: TDEnemy) -> void:
 		_lose()
 
 func _cleanup_enemies() -> void:
-	var keep: Array[TDEnemy] = []
-	for e: TDEnemy in enemies:
-		if e.is_alive() and not e.reached_end():
-			keep.append(e)
-	enemies = keep
-
-func _check_wave_completion() -> void:
-	if game_over or not _wave_director.is_active(): return
-	var living: Dictionary = {}
+	_living_by_wave.clear()
+	var write_index := 0
 	for enemy: TDEnemy in enemies:
 		if not enemy.is_alive() or enemy.reached_end(): continue
+		enemies[write_index] = enemy
+		write_index += 1
 		var source: int = int(enemy.get_meta("spawn_wave", wave_index))
-		living[source] = int(living.get(source, 0)) + 1
+		_living_by_wave[source] = int(_living_by_wave.get(source, 0)) + 1
+	enemies.resize(write_index)
+
+func _check_wave_completion(living_counts: Variant = null) -> void:
+	if game_over or not _wave_director.is_active(): return
+	var living: Dictionary = {}
+	if living_counts is Dictionary:
+		living = living_counts
+	else:
+		# Direct callers need a fresh count; only the fixed-step path reuses cleanup's scan.
+		for enemy: TDEnemy in enemies:
+			if not enemy.is_alive() or enemy.reached_end(): continue
+			var source: int = int(enemy.get_meta("spawn_wave", wave_index))
+			living[source] = int(living.get(source, 0)) + 1
 	var rewards: Array[int] = _wave_director.collect_cleared_rewards(living)
 	for reward: int in rewards:
 		_add_essence(special_state.earned_amount(reward))

@@ -347,3 +347,18 @@ Future conversion should use the original 0–15 cost distribution and comparabl
 | `scripts/deck_rules.gd`, `scripts/deck_code.gd` | Player legality and wiki/Original deck codes |
 
 Build bumps automatically rebuild installed native targets via `tools/increment_build.py`. Repair stale engines for the current version with `python3 tools/increment_build.py --sync-native`; see [ADR 0106](../../docs/architecture/decisions/0106-build-bump-native-rebuilds.md).
+
+### Keyboard, controller and touch battle actions
+
+Directional actions/left stick move a visible gold focus frame. Focus belongs to stable visible
+card UIDs; normal navigation includes playable hand cards and ready local activations. Arming a
+source restricts navigation to native legal targets, including hand and player targets. Full-hand
+DONE restricts it to local discard choices. Free Inspection includes the public board, Mark and
+graveyard controls, preserving concealed opponent cards. Select invokes the existing play,
+activation or target handler; Inspect opens details without spending an action. Cancel closes
+inspection or armed target/discard before opening pause. End Turn, Log and Pause are configurable
+`ie_*` actions. Spacebar retains DONE until directional navigation is engaged; Enter remains the
+default End Turn action. Mouse motion returns to pointer presentation. Touch provides visible
+Cancel Target while a target/discard is armed. Root dialogs and text input suppress board shortcuts;
+held directions require neutral after suspension. Existing native turn/presentation barriers remain
+unchanged, including manual actions overlapping cosmetic tails and LAN authoritative clocks.

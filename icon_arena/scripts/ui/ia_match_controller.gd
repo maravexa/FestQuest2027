@@ -37,7 +37,12 @@ var _ammo_label: Label = null
 var _log_label: Label = null
 var _mode_label: Label = null
 
+var _touch: Control = null
+var _finished_emitted: bool = false
+var _run: Dictionary = {}
+var _settlement: Dictionary = {}
 var _pause_overlay: Control = null
+var _end_overlay: Control = null
 var _ended: bool = false
 var _ended_won: bool = false
 
@@ -76,11 +81,19 @@ func setup(cfg: Dictionary) -> void:
 		map = IAMapLibrary.default_map()
 	_mode_id = StringName(cfg.get("mode_id", map.default_mode if map != null else &"deathmatch"))
 
+	_run = IconArenaSaveManager.begin_run(_map_id_value(), _mode_id != &"deathmatch" or _map_id_value() != IAMapLibrary.PROVING_GROUND_ID)
+
+	if IconArenaSaveManager.resolve_roster().is_empty():
+		_set_log("No eligible Icons rostered — choose fighters in the roster before playing.")
+		return
+
 	# Build the 3D world + camera in the SubViewport.
 	_world = IAWorld.new()
 	_vp.add_child(_world)
 	var game_mode: IAGameMode = IAModeRegistry.make(_mode_id)
 	_world.build(map, _resolve_player_card(), _resolve_dummy_cards(), game_mode)
+	_world.match_ended.connect(_on_match_ended)
+	load("res://shared/util/mini_game_renderer_settings.gd").attach(_world, _vp, &"arena")
 
 	_rig = IATPSCameraRig.new()
 	_world.add_child(_rig)
@@ -95,6 +108,13 @@ func setup(cfg: Dictionary) -> void:
 	_player_input.setup(_world.player_pawn, _rig)
 	_player_input.set_active(true)
 	_apply_view_mode()
+	_touch = load("res://shared/ui/gameplay_touch_controls.gd").new()
+	add_child(_touch)
+	_touch.setup([&"arena_move_left", &"arena_move_right", &"arena_move_forward", &"arena_move_backward"], {
+		&"arena_fire": "Fire", &"arena_jump": "Jump", &"arena_ability": "Swap",
+		&"arena_roll": "Roll", &"arena_sprint": "Sprint", &"arena_crouch": "Crouch",
+		&"arena_pause": "Pause", &"arena_scoreboard": "Scores",
+	}, [&"arena_look_left", &"arena_look_right", &"arena_look_up", &"arena_look_down"])
 
 	if _world.player_pawn != null:
 		_world.player_pawn.fired.connect(_on_player_fired)
@@ -106,30 +126,11 @@ func setup(cfg: Dictionary) -> void:
 ## Resolve the human player's deployed Icon: the first rostered card, else any S25 Icon, else null
 ## (the world spawns a primitive fallback for a null card).
 func _resolve_player_card() -> CardDefinition:
-	var roster: Array = IconArenaSaveManager.get_deck()
-	for id: Variant in roster:
-		var card: CardDefinition = CardDatabase.get_card(StringName(str(id)))
-		if card != null:
-			return card
-	var icons: Array[CardDefinition] = IconUnitProfile.icon_cards([Constants.Season.S25])
-	if not icons.is_empty():
-		return icons[0]
-	return null
+	var roster: Array[CardDefinition] = IconArenaSaveManager.resolve_roster()
+	return roster[0] if not roster.is_empty() else null
 
-
-## Dummy opponents: the rest of the roster, then fill from the S25 Icon pool so there are always a couple.
 func _resolve_dummy_cards() -> Array:
-	var out: Array = []
-	var roster: Array = IconArenaSaveManager.get_deck()
-	for i: int in range(1, roster.size()):
-		var card: CardDefinition = CardDatabase.get_card(StringName(str(roster[i])))
-		if card != null:
-			out.append(card)
-	if out.is_empty():
-		var icons: Array[CardDefinition] = IconUnitProfile.icon_cards([Constants.Season.S25])
-		for c: CardDefinition in icons:
-			out.append(c)
-	return out
+	return IconUnitProfile.icon_cards([Constants.Season.S25])
 
 
 # ---------------------------------------------------------------------------
@@ -273,6 +274,11 @@ func _on_player_fired(_origin: Vector3, _dir: Vector3, weapon: IAWeapon) -> void
 
 func _process(_delta: float) -> void:
 	_refresh_hud()
+	if not _ended and _pause_overlay == null and Input.is_action_just_pressed(&"arena_pause"):
+		_show_pause_menu()
+	if not _ended and _pause_overlay == null:
+		if Input.is_action_pressed(&"arena_scoreboard"): _show_scoreboard()
+		else: _hide_scoreboard()
 	# Keep the camera following the player each frame (rig lives in the world, but the follow is driven
 	# here so it tracks the pawn position even while the world is paused-but-rendering).
 	if _rig != null and _world != null and _world.player_pawn != null:
@@ -289,7 +295,7 @@ func _process(_delta: float) -> void:
 ## an end screen) actually leaves.
 func handle_back() -> bool:
 	if _ended:
-		match_finished.emit(_map_id_value(), _ended_won)
+		_emit_finished(_ended_won, _settlement.get("saved", false))
 		return true
 	if _pause_overlay != null:
 		_resume_from_pause()
@@ -305,6 +311,7 @@ func _map_id_value() -> StringName:
 func _show_pause_menu() -> void:
 	if _pause_overlay != null:
 		return
+	if _touch != null: _touch.set_enabled(false)
 	# Drop the scoreboard if it was up, release mouse capture, and freeze the world while paused.
 	_hide_scoreboard()
 	if _player_input != null:
@@ -317,7 +324,7 @@ func _show_pause_menu() -> void:
 	add_child(overlay)
 	overlay.setup(TEXT_CONTEXT, "Exit Match")
 	overlay.resumed.connect(_resume_from_pause)
-	overlay.quit_requested.connect(func() -> void: match_finished.emit(_map_id_value(), false))
+	overlay.quit_requested.connect(func() -> void: _emit_finished(false))
 
 	# Perspective toggle (third- ⇄ first-person), per the Icon Arena brief.
 	var perspective := Button.new()
@@ -340,6 +347,7 @@ func _resume_from_pause() -> void:
 	_pause_overlay = null
 	if _world != null:
 		_world.process_mode = Node.PROCESS_MODE_INHERIT
+	if _touch != null: _touch.set_enabled(true)
 	if _player_input != null:
 		_player_input.set_active(true)
 
@@ -557,3 +565,46 @@ func _make_menu_button(text: String) -> Button:
 ## Release the OS mouse when this match leaves the tree (defensive — the menu re-shows after).
 func _exit_tree() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _on_match_ended(won: bool) -> void:
+	if _ended: return
+	_ended = true
+	_ended_won = won
+	_hide_scoreboard()
+	if _touch != null: _touch.set_enabled(false)
+	if _player_input != null: _player_input.set_active(false)
+	if _world != null: _world.process_mode = Node.PROCESS_MODE_DISABLED
+	_settle(won)
+	_present_result()
+
+func _present_result() -> void:
+	if is_instance_valid(_end_overlay): _end_overlay.queue_free()
+	var saved: bool = _settlement.get("saved", false)
+	var overlay := MatchResultOverlay.new()
+	add_child(overlay)
+	_end_overlay = overlay
+	overlay.setup(_ended_won, {"context": TEXT_CONTEXT, "continue_label": "Return to Menu" if saved else "Leave Without Saving", "show_retry": not saved, "retry_label": "Retry Save", "review_rows": [["Kills", str(_world.mode.player_kills()) if _world != null and _world.mode is IAModeDeathmatch else "—", ""]], "reward_lines": [str(_settlement.get("error", ""))] if not saved else ["Progress saved" if _settlement.get("qualified", false) else "Practice result"]})
+	overlay.retry_requested.connect(func() -> void:
+		_settle(_ended_won)
+		_present_result())
+	overlay.continue_requested.connect(func() -> void: _emit_finished(_ended_won, true))
+
+func _emit_finished(won: bool, allow_unsaved: bool = false) -> void:
+	if _finished_emitted: return
+	if not allow_unsaved and not _run.is_empty() and not _settlement.get("saved", false):
+		_settle(won)
+		if not _settlement.get("saved", false):
+			if not _ended: _on_match_ended(won)
+			return
+	_finished_emitted = true
+	match_finished.emit(_map_id_value(), won)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_inside_tree() and _world != null and not _ended:
+		_show_pause_menu()
+
+
+func _settle(won: bool) -> void:
+	if _settlement.get("saved", false): return
+	_settlement = IconArenaSaveManager.settle_run(_run, won)

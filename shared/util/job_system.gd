@@ -78,7 +78,7 @@ func _ready() -> void:
 	# JobSystem registers FIRST, so VideoSettings doesn't exist yet — start from the CPU
 	# heuristic, then adopt (and follow) the Worker Threads setting one frame later.
 	minigame_workers = 1
-	streaming_workers = maxi(cores - 2, 1)
+	streaming_workers = clampi(cores - 2, 1, 16)
 	if cores < 4:
 		push_warning("JobSystem: %d CPU core(s) detected; FestQuest 2027 targets a 4-core minimum. Running a degraded layout (streaming=%d, minigame=%d, oversubscribed)." % [cores, streaming_workers, minigame_workers])
 	for _i in range(streaming_workers):
@@ -175,10 +175,29 @@ func _exit_tree() -> void:
 
 # ── Submission (main thread) ───────────────────────────────────────────────────────
 
+## Optional bounded submission for expendable catalogue work. Legacy world jobs retain
+## their guaranteed submission API. Capacity includes decoded results awaiting delivery.
+const STREAMING_OUTSTANDING_LIMIT := 128
+
+func try_submit_streaming(compute: Callable, on_done: Callable, sort_key: float = 0.0) -> bool:
+	_mutex.lock()
+	var count := _stream_pending.size() + _stream_active + _stream_results.size()
+	_mutex.unlock()
+	if count >= STREAMING_OUTSTANDING_LIMIT:
+		return false
+	submit_streaming(compute, on_done, sort_key, true)
+	return true
+
+func streaming_outstanding() -> int:
+	_mutex.lock()
+	var count := _stream_pending.size() + _stream_active + _stream_results.size()
+	_mutex.unlock()
+	return count
+
 ## Queues a pure compute job on the STREAMING lane. `sort_key` (e.g. squared distance to the
 ## player) orders both the worker queue and the finalize order — smallest first.
-func submit_streaming(compute: Callable, on_done: Callable, sort_key: float = 0.0) -> void:
-	var job: Dictionary = {"compute": compute, "on_done": on_done, "sort_key": sort_key}
+func submit_streaming(compute: Callable, on_done: Callable, sort_key: float = 0.0, cancel_notify: bool = false) -> void:
+	var job: Dictionary = {"compute": compute, "on_done": on_done, "sort_key": sort_key, "cancel_notify": cancel_notify}
 	_mutex.lock()
 	var inserted: bool = false
 	for i in range(_stream_pending.size()):
@@ -217,6 +236,7 @@ func is_minigame_active() -> bool:
 ## the old ChunkManager._exit_tree wait_to_finish() — only ever a few ms (one chunk's compute).
 func cancel_streaming() -> void:
 	_mutex.lock()
+	var cancelled: Array[Dictionary] = _stream_pending.duplicate()
 	_stream_pending.clear()
 	_mutex.unlock()
 	while true:
@@ -227,8 +247,13 @@ func cancel_streaming() -> void:
 			break
 		OS.delay_msec(1)
 	_mutex.lock()
+	cancelled.append_array(_stream_results)
 	_stream_results.clear()
 	_mutex.unlock()
+	for job: Dictionary in cancelled:
+		var callback: Callable = job.on_done
+		if bool(job.get("cancel_notify", false)) and callback.is_valid():
+			callback.call(null)
 
 
 ## Drops queued minigame jobs (in-flight ones finish; their on_done is skipped if its target is gone).
@@ -268,9 +293,9 @@ func _worker_loop(lane: int) -> void:
 		_mutex.lock()
 		if lane == int(Lane.STREAMING):
 			_stream_active -= 1
-			_stream_results.append({"on_done": job["on_done"], "result": result, "sort_key": job["sort_key"]})
+			_stream_results.append({"on_done": job["on_done"], "result": result, "sort_key": job["sort_key"], "cancel_notify": job.get("cancel_notify", false)})
 		else:
-			_mini_results.append({"on_done": job["on_done"], "result": result, "sort_key": job["sort_key"]})
+			_mini_results.append({"on_done": job["on_done"], "result": result, "sort_key": job["sort_key"], "cancel_notify": job.get("cancel_notify", false)})
 		_mutex.unlock()
 
 
@@ -288,8 +313,16 @@ func _process(_delta: float) -> void:
 func pump(budget_ms: float = -1.0) -> void:
 	if budget_ms <= 0.0:
 		budget_ms = minf(FINALIZE_BUDGET_MS + maxf(float(streaming_workers - 4), 0.0) / 7.0, FINALIZE_BUDGET_CAP_MS)
-	_drain(int(Lane.STREAMING), budget_ms)
+	budget_ms = minf(budget_ms, float(FrameWorkBudget.remaining_us()) / 1000.0)
+	if budget_ms <= 0.0:
+		return
+	var start := Time.get_ticks_usec()
+	# Reserved minigame decisions deliver first; both lanes share one frame budget.
 	_drain(int(Lane.MINIGAME), budget_ms)
+	var remaining := budget_ms - float(Time.get_ticks_usec() - start) / 1000.0
+	if remaining > 0.0:
+		_drain(int(Lane.STREAMING), remaining)
+	FrameWorkBudget.charge(start)
 
 
 func _drain(lane: int, budget_ms: float) -> void:

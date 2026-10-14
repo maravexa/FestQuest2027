@@ -30,6 +30,7 @@ var _opp_opt: OptionButton = null
 var _profile_bar: ProfileBar = null
 var _mods_instance: Control = null
 var _match_instance: Control = null
+var _help_instance: Control = null
 ## The tabbed Faction Editor / Research Trees / Card Editor screen (EditorTabHost), full-screen sub-screen.
 var _editor_instance: Control = null
 ## Main-menu plain buttons (skirmish, mods) re-themed from the empire_menu UITheme.
@@ -48,6 +49,8 @@ func _ready() -> void:
 
 	UIThemeMgr.theme_changed.connect(_on_theme_changed)
 	_apply_theme()
+	resized.connect(_resize_menu)
+	_resize_menu()
 
 
 func setup(ctx: Dictionary) -> void:
@@ -112,6 +115,11 @@ func _build_main_menu() -> void:
 	column.add_child(skirmish_btn)
 	_main_buttons.append(skirmish_btn)
 
+	var help_btn := _menu_button("HELP")
+	help_btn.pressed.connect(_open_help)
+	column.add_child(help_btn)
+	_main_buttons.append(help_btn)
+
 	var mods_btn := _menu_button("MODS")
 	# MODS wears the shared orange mod badge (MenuStyle.style_mod_button) — every route into
 	# mod content is orange the way every developer tool is green.
@@ -147,12 +155,7 @@ func _build_setup_screen() -> void:
 	MenuStyle.style_heading(title, "SKIRMISH", 72)
 	column.add_child(title)
 
-	var subtitle := Label.new()
-	subtitle.text = "Command your guild as its deity. Pick a faction and a map."
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.add_theme_font_size_override("font_size", 22)
-	subtitle.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
-	column.add_child(subtitle)
+
 
 	column.add_child(_labeled_row("Faction", _make_faction_option()))
 	column.add_child(_labeled_row("Map", _make_map_option()))
@@ -338,12 +341,7 @@ func _on_play_pressed() -> void:
 ## Resolve the player's saved hero deck to CardDefinitions (filtered to the faction). The faction
 ## state auto-fills from the guild's rare/exotic icons if this is empty.
 func _resolve_hero_deck(faction: int) -> Array:
-	var out: Array = []
-	for id: StringName in EmpireIconSaveManager.get_hero_deck():
-		var card: CardDefinition = CardDatabase.get_card(id)
-		if card != null and card.faction == faction:
-			out.append(card)
-	return out
+	return EmpireIconSaveManager.resolve_roster().filter(func(card: CardDefinition) -> bool: return card.faction == faction)
 
 
 func _start_match(config: Dictionary) -> void:
@@ -361,11 +359,7 @@ func _start_match(config: Dictionary) -> void:
 	_match_instance.match_finished.connect(_on_match_finished)
 
 
-func _on_match_finished(map_id: StringName, won: bool) -> void:
-	EmpireIconSaveManager.record_result(map_id, won)
-	if won:
-		# Re-evaluate achievements so a first campaign win pops its unlock immediately.
-		get_node("/root/AchievementMgr").check_all()
+func _on_match_finished(_map_id: StringName, _won: bool) -> void:
 	if _match_instance != null:
 		_match_instance.queue_free()
 		_match_instance = null
@@ -391,6 +385,10 @@ func _unhandled_input(event: InputEvent) -> void:
 ## deepest open screen first; returns false only at the bare main menu so the caller pops the whole
 ## Empire Icon layer.
 func handle_back() -> bool:
+	if is_instance_valid(_help_instance):
+		_help_instance.queue_free()
+		_help_instance = null
+		return true
 	if _match_instance != null:
 		if _match_instance.has_method("handle_back"):
 			return _match_instance.handle_back()
@@ -426,8 +424,13 @@ func _menu_frame() -> Array:
 	frame.add_theme_constant_override("margin_bottom", 48)
 	add_child(frame)
 
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	frame.add_child(scroll)
 	var row := HBoxContainer.new()
-	frame.add_child(row)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(row)
 
 	var left_spacer := Control.new()
 	left_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -438,7 +441,7 @@ func _menu_frame() -> Array:
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.size_flags_stretch_ratio = 3.0
-	column.add_theme_constant_override("separation", 24)
+	column.add_theme_constant_override("separation", 12)
 	row.add_child(column)
 
 	var right_spacer := Control.new()
@@ -478,3 +481,17 @@ func _apply_theme() -> void:
 	for i: int in _title_words.size():
 		if is_instance_valid(_title_words[i]):
 			MenuStyle.apply_title_word_theme(_title_words[i], UIThemeMgr.get_text_style(&"empire_menu", StringName("title_word_%d" % i)))
+	_resize_menu()
+
+
+func _resize_menu() -> void:
+	var heading_px: int = mini(108, maxi(32, int(size.x / 12.0)))
+	for word: Label in _title_words:
+		word.add_theme_font_size_override("font_size", heading_px)
+	for button: Button in _main_buttons:
+		button.add_theme_font_size_override("font_size", mini(48, maxi(24, int(size.x / 22.0))))
+
+
+func _open_help() -> void:
+	if is_instance_valid(_help_instance): return
+	_help_instance = load("res://empire_icon/scripts/ui/ei_help_menu.gd").open_for(self)

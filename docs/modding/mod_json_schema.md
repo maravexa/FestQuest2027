@@ -33,6 +33,11 @@ season pin), and a pack enabled while the shop is open brings its cards in live.
 `Season.MOD`, which has no bounty board — so it is treated as **unlocked by installation**: its rarity
 still sets its price, but no campaign tier can gate it.
 
+## Runtime extension contracts
+
+See [extension-contracts.md](extension-contracts.md) for supported versioned hooks, trusted providers,
+`td_specials.json`, `brawl_moves.json`, validation/workload limits and game-target loading semantics.
+
 ## Where mods live
 
 `ModLoader` scans two roots at startup, in order:

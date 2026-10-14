@@ -1,6 +1,34 @@
 ## ModLoader — scans user://mods/ for mod folders, loads their cards and art,
 ## and registers them with CardDatabase.
 extends Node
+const ContentValidation = preload("res://shared/util/mod_content_validation.gd")
+var _content_errors: Dictionary = {}
+
+func get_content_errors(mod_id: String) -> Array[String]:
+	var out: Array[String] = []
+	out.assign(_content_errors.get(mod_id, []))
+	return out
+
+func _content_error(mod_id: String, message: String) -> void:
+	if not _content_errors.has(mod_id): _content_errors[mod_id] = []
+	_content_errors[mod_id].append(message)
+	mod_error.emit(mod_id, message)
+	push_warning("ModLoader: %s: %s" % [mod_id, message])
+
+func _raw_valid(kind: String, data: Dictionary, mod_id: String) -> bool:
+	var issues: Array[String] = ContentValidation.raw_errors(kind, data)
+	if not issues.is_empty():
+		_content_error(mod_id, kind + ": " + "; ".join(issues))
+	return issues.is_empty()
+
+func _definition_valid(kind: String, definition: Resource, mod_id: String) -> bool:
+	var issues: Array[String] = ContentValidation.errors(kind, definition)
+	if not issues.is_empty(): _content_error(mod_id, kind + ": " + "; ".join(issues))
+	return issues.is_empty()
+
+func _targets(games: Array[String], game_id: String) -> bool:
+	return games.is_empty() or game_id in games
+
 
 const MODS_DIR := "user://mods/"
 const DISABLED_DIR := "user://mods/_disabled/"
@@ -222,6 +250,10 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 		return
 
 	var mod_id: String = manifest.get("mod_id", folder_name)
+	_content_errors[mod_id] = []
+	var games: Array[String] = []
+	for game: Variant in manifest.get("games", []):
+		games.append(String(game))
 
 	# A mod the player has toggled OFF loads as a stub: the manifest is read so the Mods screens
 	# can still list (and re-enable) it, but no content is registered and its hook never runs.
@@ -229,17 +261,34 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 		_loaded_mods.append(_make_disabled_entry(manifest, mod_id, mod_path, builtin))
 		return
 
-	# Load cards
+	# Hook identity is registered before detached card conversion; supported transforms
+	# cannot alter identities or geometry and are validated before content registration.
+	_load_mod_hook(mod_path, mod_id)
+
+	# Shared cards/characters remain cross-game data even when game-specific files are scoped.
+	# Cards commit as one file: a malformed definition cannot leave a partial roster.
 	var card_count := 0
 	var cards_path := mod_path + "cards.json"
 	if FileAccess.file_exists(cards_path):
 		var cards_json: Variant = _read_json_file(cards_path)
+		var staged_cards: Array[CardDefinition] = []
+		var valid_cards := cards_json is Array
 		if cards_json is Array:
-			for card_data in cards_json:
+			for card_data: Variant in cards_json:
+				if not card_data is Dictionary:
+					_content_error(mod_id, "cards.json entries must be dictionaries")
+					valid_cards = false
+					break
 				var card_def := _convert_mod_card(card_data, mod_id)
-				if card_def:
-					CardDatabase.register_mod_card(card_def)
-					card_count += 1
+				if card_def == null:
+					valid_cards = false
+					break
+				staged_cards.append(card_def)
+		if valid_cards:
+			for card: CardDefinition in staged_cards: CardDatabase.register_mod_card(card)
+			card_count = staged_cards.size()
+		else:
+			_content_error(mod_id, "cards.json rejected as a complete file")
 
 	# Load characters (custom playable characters — presets over a built-in base rig)
 	var character_count := _load_mod_characters(mod_path, mod_id)
@@ -256,12 +305,19 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 	# Load game-specific content (IconsTD maps; Empire Icon buildings / ships / faction overrides).
 	# These register with the respective layer libraries, tagged by mod_id so they can be grouped and
 	# dropped cleanly. A mod only ships the files for the mini-game(s) it targets.
-	var td_level_count := _load_mod_td_levels(mod_path, mod_id)
-	var ei_building_count := _load_mod_ei_buildings(mod_path, mod_id)
-	var ei_ship_count := _load_mod_ei_ships(mod_path, mod_id)
-	var ei_faction_count := _load_mod_ei_factions(mod_path, mod_id)
-	var arena_map_count := _load_mod_arena_maps(mod_path, mod_id)
-	var brawl_stage_count := _load_mod_brawl_stages(mod_path, mod_id)
+	var td_level_count := _load_mod_td_levels(mod_path, mod_id) if _targets(games, "icons_td") else 0
+	var ei_building_count := _load_mod_ei_buildings(mod_path, mod_id) if _targets(games, "empire_icon") else 0
+	var ei_ship_count := _load_mod_ei_ships(mod_path, mod_id) if _targets(games, "empire_icon") else 0
+	var ei_faction_count := _load_mod_ei_factions(mod_path, mod_id) if _targets(games, "empire_icon") else 0
+	var arena_map_count := _load_mod_arena_maps(mod_path, mod_id) if _targets(games, "icon_arena") else 0
+	var brawl_stage_count := _load_mod_brawl_stages(mod_path, mod_id) if _targets(games, "icon_brawl") else 0
+
+	var td_special_count := _load_mod_td_specials(mod_path, mod_id) if _targets(games, "icons_td") else 0
+	var brawl_move_count := _load_mod_brawl_moves(mod_path, mod_id) if _targets(games, "icon_brawl") else 0
+	if _targets(games, "icons_td"):
+		for card: CardDefinition in CardDatabase.get_all_cards():
+			if str(card.id).begins_with("mod_%s_" % mod_id) and card.card_class == Constants.CardClass.SPECIAL and not TDSpecialCatalog.supports(card):
+				_content_error(mod_id, "%s: %s" % [card.id, TDSpecialCatalog.support_error(card)])
 
 	# Load overworld weapon/ship/ammo content (registers with the shared static registries, tagged by
 	# mod_id so they can be dropped cleanly). Each file is optional — a mod ships only what it targets.
@@ -275,18 +331,15 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 	if DirAccess.dir_exists_absolute(art_path):
 		_load_mod_art(art_path, mod_id)
 
-	# Which mini-game(s) this pack targets (empty/absent = applies to all). Used by each game's Mods
-	# screen to list only its own packs under the DEV TOOLS toggle.
-	var games: Array[String] = []
-	for g: Variant in manifest.get("games", []):
-		games.append(String(g))
-
 	_loaded_mods.append({
 		"mod_id": mod_id,
 		"name": manifest.get("name", mod_id),
 		"author": manifest.get("author", "Unknown"),
 		"version": manifest.get("version", "0.0.1"),
 		"games": games,
+		"content_errors": get_content_errors(mod_id),
+		"td_special_count": td_special_count,
+		"brawl_move_count": brawl_move_count,
 		"builtin": builtin,
 		"enabled": true,
 		"card_count": card_count,
@@ -325,8 +378,6 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 		weapon_comp_count,
 	])
 
-	# Load mod hook if present — runs after primary content is confirmed valid.
-	_load_mod_hook(mod_path, mod_id)
 
 # ---------------------------------------------------------------------------
 # Manifest validation
@@ -361,7 +412,11 @@ func _validate_manifest(data: Dictionary, folder_name: String) -> bool:
 				push_warning("ModLoader: Unknown game target '%s' in mod '%s'" % [String(g), folder_name])
 	elif data.has("games"):
 		push_warning("ModLoader: mod.json 'games' should be an array in mod '%s'" % folder_name)
+		return false
 
+	if not ContentValidation.raw_errors("manifest", {"id": data.mod_id}).is_empty():
+		push_warning("ModLoader: manifest mod_id must be a safe identifier")
+		return false
 	return true
 
 # ---------------------------------------------------------------------------
@@ -398,7 +453,13 @@ func _load_mod_hook(mod_path: String, mod_id: String) -> void:
 		push_warning("ModLoader: hook.gd in '%s' does not implement IModHook interface" % mod_id)
 		return
 
+	if not hook_instance is IModHook or hook_instance.get_mod_id() != StringName(mod_id):
+		_content_error(mod_id, "hook.gd must implement IModHook with the manifest mod_id")
+		return
 	ModRegistry.register_mod(hook_instance)
+	for name: StringName in hook_instance.get_hook_names():
+		if name not in ModRegistry.SUPPORTED_HOOKS:
+			_content_error(mod_id, "Unsupported hook: " + str(name))
 	push_warning("ModLoader: Registered hook for mod '%s'" % mod_id)
 
 # ---------------------------------------------------------------------------
@@ -518,16 +579,81 @@ func _load_mod_td_levels(mod_path: String, mod_id: String) -> int:
 	var data: Variant = _read_json_file(p)
 	if not (data is Array):
 		return 0
-	var count := 0
+	if data.size() > ContentValidation.MAX_ENTRIES:
+		_content_error(mod_id, "td_levels.json exceeds 128 definitions")
+		return 0
+	var staged: Array[TDMapDef] = []
+	var total_spawns := 0
 	for entry: Variant in data:
 		if not (entry is Dictionary):
-			continue
+			_content_error(mod_id, "td_levels.json entries must be dictionaries")
+			return 0
 		var def := _convert_td_level(entry, mod_id)
-		if def != null:
-			TDLevelLibrary.register_mod_level(def, mod_id)
-			count += 1
-	return count
+		if def == null: return 0
+		staged.append(def)
+		for wave: Dictionary in def.waves:
+			var groups: Array = wave.get("groups", [wave])
+			for group: Dictionary in groups: total_spawns += int(group.get("count", 1))
+		if total_spawns > 65536:
+			_content_error(mod_id, "td_levels.json exceeds aggregate 65536 authored spawns")
+			return 0
+	for def: TDMapDef in staged: TDLevelLibrary.register_mod_level(def, mod_id)
+	return staged.size()
 
+
+## Optional data-only TD Special profiles. Registrations are staged per file.
+func _load_mod_td_specials(mod_path: String, mod_id: String) -> int:
+	var file := mod_path.path_join("td_specials.json")
+	if not FileAccess.file_exists(file): return 0
+	var rows: Variant = _read_json_file(file)
+	if not rows is Array or rows.size() > ContentValidation.MAX_ENTRIES:
+		_content_error(mod_id, "td_specials.json needs an array of at most 128 profiles")
+		return 0
+	var staged: Array[Dictionary] = []
+	for row: Variant in rows:
+		if not row is Dictionary or not row.get("card_id", null) is String or not row.get("profile", null) is Dictionary:
+			_content_error(mod_id, "TD profile needs card_id and profile")
+			return 0
+		var id := StringName("mod_%s_%s" % [mod_id, row.card_id])
+		if str(row.card_id).begins_with("mod_"): id = StringName(row.card_id)
+		var card: CardDefinition = CardDatabase.get_card(id)
+		var issues: Array[String] = TDSpecialCatalog.profile_errors(row.profile)
+		if card == null or card.season != Constants.Season.MOD or card.card_class != Constants.CardClass.SPECIAL or not str(id).begins_with("mod_%s_" % mod_id) or not issues.is_empty():
+			_content_error(mod_id, "Unsupported TD profile %s: %s" % [id, "; ".join(issues)])
+			return 0
+		staged.append({"card": card, "profile": row.profile})
+	for row: Dictionary in staged: TDSpecialCatalog.register_profile(row.card, row.profile, StringName(mod_id))
+	return staged.size()
+
+func _load_mod_brawl_moves(mod_path: String, mod_id: String) -> int:
+	var file := mod_path.path_join("brawl_moves.json")
+	if not FileAccess.file_exists(file): return 0
+	var rows: Variant = _read_json_file(file)
+	if not rows is Array or rows.size() > ContentValidation.MAX_ENTRIES:
+		_content_error(mod_id, "brawl_moves.json needs an array of at most 128 moves")
+		return 0
+	var staged: Array[Dictionary] = []
+	for row: Variant in rows:
+		if not row is Dictionary or not _raw_valid("brawl_move", row, mod_id) or not row.get("card_id", null) is String:
+			_content_error(mod_id, "Brawl move needs a safe id and card_id")
+			return 0
+		var id := StringName(str(row.card_id))
+		if not str(id).begins_with("mod_") and CardDatabase.get_card(id) == null: id = StringName("mod_%s_%s" % [mod_id, id])
+		var target: CardDefinition = CardDatabase.get_card(id)
+		if target == null or target.card_class != Constants.CardClass.ICON:
+			_content_error(mod_id, "Brawl move requires an available Icon: " + str(id))
+			return 0
+		var move := IBAttackDef.new()
+		move.id = StringName("mod_%s_%s" % [mod_id, row.id])
+		for field: String in ["kind", "startup", "active", "recovery", "damage_mult", "knockback_scale", "priority", "reach", "radius", "chargeable", "charge_bonus"]:
+			if row.has(field): move.set(field, row[field])
+		var issues: Array[String] = IBMoveLibrary.validation_errors(move)
+		if not issues.is_empty():
+			_content_error(mod_id, "Brawl move %s: %s" % [move.id, "; ".join(issues)])
+			return 0
+		staged.append({"card_id": id, "move": move})
+	for row: Dictionary in staged: IBMoveLibrary.register_card_move(row.card_id, row.move, StringName(mod_id))
+	return staged.size()
 
 ## Loads ei_buildings.json (array of EIBuildingDef JSON) and registers each with EILibrary.
 func _load_mod_ei_buildings(mod_path: String, mod_id: String) -> int:
@@ -537,15 +663,19 @@ func _load_mod_ei_buildings(mod_path: String, mod_id: String) -> int:
 	var data: Variant = _read_json_file(p)
 	if not (data is Array):
 		return 0
-	var count := 0
+	if data.size() > ContentValidation.MAX_ENTRIES:
+		_content_error(mod_id, "ei_buildings.json exceeds 128 definitions")
+		return 0
+	var staged: Array[EIBuildingDef] = []
 	for entry: Variant in data:
 		if not (entry is Dictionary):
-			continue
+			_content_error(mod_id, "ei_buildings.json entries must be dictionaries")
+			return 0
 		var def := _convert_ei_building(entry, mod_id)
-		if def != null:
-			EILibrary.register_mod_building(def, mod_id)
-			count += 1
-	return count
+		if def == null: return 0
+		staged.append(def)
+	for def: EIBuildingDef in staged: EILibrary.register_mod_building(def, mod_id)
+	return staged.size()
 
 
 ## Loads ei_ships.json (array of EIShipDef JSON) and registers each with EILibrary.
@@ -556,15 +686,19 @@ func _load_mod_ei_ships(mod_path: String, mod_id: String) -> int:
 	var data: Variant = _read_json_file(p)
 	if not (data is Array):
 		return 0
-	var count := 0
+	if data.size() > ContentValidation.MAX_ENTRIES:
+		_content_error(mod_id, "ei_ships.json exceeds 128 definitions")
+		return 0
+	var staged: Array[EIShipDef] = []
 	for entry: Variant in data:
 		if not (entry is Dictionary):
-			continue
+			_content_error(mod_id, "ei_ships.json entries must be dictionaries")
+			return 0
 		var def := _convert_ei_ship(entry, mod_id)
-		if def != null:
-			EILibrary.register_mod_ship(def, mod_id)
-			count += 1
-	return count
+		if def == null: return 0
+		staged.append(def)
+	for def: EIShipDef in staged: EILibrary.register_mod_ship(def, mod_id)
+	return staged.size()
 
 
 ## Loads ei_factions.json (array of EIFactionDef JSON) and registers each with EILibrary. A faction
@@ -596,15 +730,19 @@ func _load_mod_arena_maps(mod_path: String, mod_id: String) -> int:
 	var data: Variant = _read_json_file(p)
 	if not (data is Array):
 		return 0
-	var count := 0
+	if data.size() > ContentValidation.MAX_ENTRIES:
+		_content_error(mod_id, "arena_maps.json exceeds 128 definitions")
+		return 0
+	var staged: Array[IAMapDef] = []
 	for entry: Variant in data:
 		if not (entry is Dictionary):
-			continue
+			_content_error(mod_id, "arena_maps.json entries must be dictionaries")
+			return 0
 		var def := _convert_arena_map(entry, mod_id)
-		if def != null:
-			IAMapLibrary.register_mod_map(def, mod_id)
-			count += 1
-	return count
+		if def == null: return 0
+		staged.append(def)
+	for def: IAMapDef in staged: IAMapLibrary.register_mod_map(def, mod_id)
+	return staged.size()
 
 
 ## Loads brawl_stages.json (array of IBStageDef JSON) and registers each with IBStageLibrary. Returns the
@@ -616,15 +754,19 @@ func _load_mod_brawl_stages(mod_path: String, mod_id: String) -> int:
 	var data: Variant = _read_json_file(p)
 	if not (data is Array):
 		return 0
-	var count := 0
+	if data.size() > ContentValidation.MAX_ENTRIES:
+		_content_error(mod_id, "brawl_stages.json exceeds 128 definitions")
+		return 0
+	var staged: Array[IBStageDef] = []
 	for entry: Variant in data:
 		if not (entry is Dictionary):
-			continue
+			_content_error(mod_id, "brawl_stages.json entries must be dictionaries")
+			return 0
 		var def := _convert_brawl_stage(entry, mod_id)
-		if def != null:
-			IBStageLibrary.register_mod_stage(def, mod_id)
-			count += 1
-	return count
+		if def == null: return 0
+		staged.append(def)
+	for def: IBStageDef in staged: IBStageLibrary.register_mod_stage(def, mod_id)
+	return staged.size()
 
 
 ## Loads ammo.json (array of AmmoDefinition JSON) and registers each with AmmoRegistry. Returns the
@@ -729,6 +871,7 @@ func _ei_cost_from_json(raw: Variant) -> Dictionary:
 
 
 func _convert_td_level(data: Dictionary, mod_id: String) -> TDMapDef:
+	if not _raw_valid("td_level", data, mod_id): return null
 	var raw_id: String = str(data.get("id", "")).strip_edges()
 	if raw_id == "":
 		push_warning("ModLoader: TD level missing 'id' in mod '%s'" % mod_id)
@@ -763,12 +906,24 @@ func _convert_td_level(data: Dictionary, mod_id: String) -> TDMapDef:
 			wave["boss"] = bool(w["boss"])
 		if w.has("reward"):
 			wave["reward"] = int(w["reward"])
+		if w.has("speed_mult"): wave.speed_mult = float(w.speed_mult)
+		if w.has("groups"):
+			var groups: Array[Dictionary] = []
+			for group: Dictionary in w.groups:
+				groups.append({"rarity": _rarity_from_json(group.get("rarity", "COMMON")), "count": int(group.get("count", 1)), "boss": bool(group.get("boss", false)), "speed": float(group.get("speed", 1.0 if group.get("boss", false) else 1.7))})
+			wave.groups = groups
 		waves.append(wave)
 	def.waves = waves
+	var validator: GDScript = load("res://icons_td/scripts/util/td_map_validation.gd") as GDScript
+	var issues: Array[String] = validator.errors(def)
+	if not issues.is_empty():
+		_content_error(mod_id, "TD map %s: %s" % [def.id, "; ".join(issues)])
+		return null
 	return def
 
 
 func _convert_ei_building(data: Dictionary, mod_id: String) -> EIBuildingDef:
+	if not _raw_valid("ei_building", data, mod_id): return null
 	var raw_id: String = str(data.get("id", "")).strip_edges()
 	if raw_id == "":
 		push_warning("ModLoader: EI building missing 'id' in mod '%s'" % mod_id)
@@ -784,10 +939,11 @@ func _convert_ei_building(data: Dictionary, mod_id: String) -> EIBuildingDef:
 	def.model_height = float(data.get("model_height", 0.0))
 	def.pop_provided = int(data.get("pop_provided", 0))
 	def.max_level = int(data.get("max_level", 1))
-	return def
+	return def if _definition_valid("ei_building", def, mod_id) else null
 
 
 func _convert_ei_ship(data: Dictionary, mod_id: String) -> EIShipDef:
+	if not _raw_valid("ei_ship", data, mod_id): return null
 	var raw_id: String = str(data.get("id", "")).strip_edges()
 	if raw_id == "":
 		push_warning("ModLoader: EI ship missing 'id' in mod '%s'" % mod_id)
@@ -808,10 +964,11 @@ func _convert_ei_ship(data: Dictionary, mod_id: String) -> EIShipDef:
 	def.model_height = float(data.get("model_height", 0.7))
 	def.model_radius = float(data.get("model_radius", 0.9))
 	def.length_scale = float(data.get("length_scale", 1.7))
-	return def
+	return def if _definition_valid("ei_ship", def, mod_id) else null
 
 
 func _convert_ei_faction(data: Dictionary, mod_id: String) -> EIFactionDef:
+	if not _raw_valid("ei_faction", data, mod_id): return null
 	var def := EIFactionDef.new()
 	var raw_faction: Variant = data.get("faction", "")
 	if raw_faction is String:
@@ -829,6 +986,7 @@ func _convert_ei_faction(data: Dictionary, mod_id: String) -> EIFactionDef:
 
 
 func _convert_arena_map(data: Dictionary, mod_id: String) -> IAMapDef:
+	if not _raw_valid("arena_map", data, mod_id): return null
 	var raw_id: String = str(data.get("id", "")).strip_edges()
 	if raw_id == "":
 		push_warning("ModLoader: Arena map missing 'id' in mod '%s'" % mod_id)
@@ -854,10 +1012,11 @@ func _convert_arena_map(data: Dictionary, mod_id: String) -> IAMapDef:
 	def.command_posts = _vector3_array_from_json(data.get("command_posts", []))
 	def.flags = _vector3_array_from_json(data.get("flags", []))
 	def.default_mode = StringName(str(data.get("default_mode", "deathmatch")))
-	return def
+	return def if _definition_valid("arena_map", def, mod_id) else null
 
 
 func _convert_brawl_stage(data: Dictionary, mod_id: String) -> IBStageDef:
+	if not _raw_valid("brawl_stage", data, mod_id): return null
 	var raw_id: String = str(data.get("id", "")).strip_edges()
 	if raw_id == "":
 		push_warning("ModLoader: Brawl stage missing 'id' in mod '%s'" % mod_id)
@@ -877,12 +1036,13 @@ func _convert_brawl_stage(data: Dictionary, mod_id: String) -> IBStageDef:
 	var pass_through: Array[bool] = []
 	for b: Variant in data.get("pass_through", []):
 		pass_through.append(bool(b))
+	while pass_through.size() < platforms.size(): pass_through.append(false)
 	def.pass_through = pass_through
 
 	def.blast_min = _vector2_from_json(data.get("blast_min", null), Vector2(-26.0, -16.0))
 	def.blast_max = _vector2_from_json(data.get("blast_max", null), Vector2(26.0, 20.0))
 	def.respawn_center = _vector2_from_json(data.get("respawn_center", null), Vector2(0.0, 12.0))
-	return def
+	return def if _definition_valid("brawl_stage", def, mod_id) else null
 
 
 func _convert_ammo(data: Dictionary, mod_id: String) -> AmmoDefinition:
@@ -1034,6 +1194,7 @@ func _vector3_array_from_json(value: Variant) -> Array[Vector3]:
 # ---------------------------------------------------------------------------
 
 func _convert_mod_card(json_data: Dictionary, mod_id: String) -> CardDefinition:
+	if not _raw_valid("card", json_data, mod_id): return null
 	var raw_id: String = json_data.get("id", "")
 	if raw_id == "":
 		push_warning("ModLoader: Card missing 'id' field in mod '%s'" % mod_id)
@@ -1094,7 +1255,7 @@ func _convert_mod_card(json_data: Dictionary, mod_id: String) -> CardDefinition:
 	# PackedScene to load instead. Both are additive — omitted leaves the card on its primitive default.
 	card.model_shape = int(json_data.get("model_shape", 0))
 	var model_scene_path: String = json_data.get("model_scene", "")
-	if model_scene_path != "" and ResourceLoader.exists(model_scene_path):
+	if BuildProfile.has_3d() and model_scene_path != "" and ResourceLoader.exists(model_scene_path):
 		card.model_scene = load(model_scene_path) as PackedScene
 	# A saved-character mapping (Card3D "My Characters") — built at render time by UnitModelFactory's
 	# character seam from this id; takes precedence over model_scene. Omitted == no character.
@@ -1102,6 +1263,12 @@ func _convert_mod_card(json_data: Dictionary, mod_id: String) -> CardDefinition:
 	if model_character != "":
 		card.model_character_id = StringName(model_character)
 
+	var payload := ModRegistry.fire(&"card_loaded", {"api_version": 1, "mod_id": mod_id, "card_id": str(card.id),
+		"stats": {"hp": card.hp, "attack": card.attack, "defense": card.defense, "speed": card.speed}})
+	card.hp = int(payload.stats.hp)
+	card.attack = int(payload.stats.attack)
+	card.defense = int(payload.stats.defense)
+	card.speed = int(payload.stats.speed)
 	return card
 
 
@@ -1267,6 +1434,8 @@ func _unregister_mod_content(mod_id: String) -> void:
 	EILibrary.unregister_mod(mod_id)
 	IAMapLibrary.unregister_mod(mod_id)
 	IBStageLibrary.unregister_mod(mod_id)
+	TDSpecialCatalog.unregister_mod(StringName(mod_id))
+	IBMoveLibrary.unregister_mod(StringName(mod_id))
 	AmmoRegistry.unregister_mod(mod_id)
 	ShipRegistry.unregister_mod(mod_id)
 	WeaponBlueprintRegistry.unregister_mod(mod_id)
@@ -1604,11 +1773,17 @@ func _read_json_file(path: String) -> Variant:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return null
+	if file.get_length() > ContentValidation.MAX_FILE_BYTES:
+		push_warning("ModLoader: JSON file exceeds 2 MiB: " + path)
+		return null
 	var text := file.get_as_text()
 	file.close()
 	var json := JSON.new()
 	var err := json.parse(text)
 	if err != OK:
 		push_warning("ModLoader: JSON parse error in '%s': %s" % [path, json.get_error_message()])
+		return null
+	if json.data is Array and json.data.size() > 1024:
+		push_warning("ModLoader: JSON catalogue exceeds 1024 entries: " + path)
 		return null
 	return json.data

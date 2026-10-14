@@ -49,10 +49,18 @@ func thumbnail_produce() -> Callable:
 		var cid: StringName = card_id
 		return func() -> Variant: return cid
 	var p: String = path
+	if p.is_empty() or p.get_extension().to_lower() not in ["png", "jpg", "jpeg", "webp", "svg", "bmp"]:
+		return func() -> Variant: return null
 	if OS.has_feature("editor") or not p.begins_with("res://"):
 		return func() -> Variant:
 			var img := Image.new()
-			return img if img.load(p) == OK else null
+			if img.load(p) != OK:
+				return null
+			var longest := maxi(img.get_width(), img.get_height())
+			if longest > 256:
+				var scale := 256.0 / longest
+				img.resize(maxi(1, int(img.get_width() * scale)), maxi(1, int(img.get_height() * scale)), Image.INTERPOLATE_BILINEAR)
+			return img
 	return func() -> Variant: return p
 
 

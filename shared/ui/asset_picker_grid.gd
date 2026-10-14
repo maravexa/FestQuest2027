@@ -119,11 +119,11 @@ func _apply_special_thumbnail(entry: AssetEntry, btn: Button) -> bool:
 	# Capture a WeakRef, not the Button itself: the request resolves a frame or more later (models
 	# render one at a time), by which point a grid rebuild may have freed this cell. A raw captured
 	# Node dangles and logs "Lambda capture … was freed"; a WeakRef resolves to null cleanly.
-	var btn_ref: WeakRef = weakref(btn)
-	_model_thumbs.request(entry.path, func(tex: Texture2D) -> void:
-		var b: Button = btn_ref.get_ref() as Button
-		if b != null and tex != null:
-			b.icon = tex)
+	if _model_thumbs == null:
+		return true
+	var apply := _model_apply(btn)
+	var request_token := int(_model_thumbs.request(entry.path, apply))
+	btn.set_meta("model_token", request_token)
 	return true
 
 
@@ -136,19 +136,26 @@ func _apply_character_thumbnail(entry: AssetEntry, btn: Button) -> bool:
 	if entry.character_id != &"" and factory != null and factory.has_character_builder():
 		_ensure_model_thumbs()
 		var cid: StringName = entry.character_id
-		var btn_ref: WeakRef = weakref(btn)
-		# Closures assigned to vars (not passed inline) to avoid the single-line-lambda-then-comma parse
-		# ambiguity — the same build/apply shape image_picker_grid uses for its LazyLoader enqueue.
-		# The build closure is deliberately un-annotated: its real return type is Node3D, which does not
-		# exist in a disable_3d build (see BuildProfile.has_3d) and would be resolved at parse time.
+		if _model_thumbs == null:
+			return true
 		var build := func(): return factory.build_character_by_id(cid)
-		var apply := func(tex: Texture2D) -> void:
-			var b: Button = btn_ref.get_ref() as Button
-			if b != null and tex != null:
-				b.icon = tex
-		_model_thumbs.request_built("character:" + String(cid), build, apply)
+		var apply := _model_apply(btn)
+		btn.set_meta("model_token", int(_model_thumbs.request_built("character:" + String(cid), build, apply)))
 	return true
 
+
+func _model_apply(btn: Button) -> Callable:
+	var btn_ref: WeakRef = weakref(btn)
+	var token := int(btn.get_meta("asset_token", -1))
+	return func(tex: Texture2D) -> void:
+		var button: Button = btn_ref.get_ref() as Button
+		if button != null and int(button.get_meta("asset_token", -1)) == token:
+			button.icon = tex
+
+func _cancel_model_thumbnail(btn: Button) -> void:
+	if _model_thumbs != null and is_instance_valid(_model_thumbs):
+		_model_thumbs.cancel(int(btn.get_meta("model_token", 0)))
+	btn.remove_meta("model_token")
 
 ## (Re)create the model thumbnailer when missing — _build() frees the grid's Control children on every
 ## rebuild, but the thumbnailer is a non-Control helper that persists; recreate it if it was torn down.

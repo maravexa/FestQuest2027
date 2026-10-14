@@ -27,6 +27,7 @@ func get_ui_descriptor() -> Dictionary:
 		"sort_order": 30,
 		"achievement_game_id": GAME_ID,
 		"settings_game_id": &"empire",
+		"help_scene_path": "res://empire_icon/scripts/ui/ei_help_menu.gd",
 		"mod_game_id": GAME_ID,
 		"pause_context_ids": [&"empire_play"],
 		"theme_contexts": [&"empire_icon"],

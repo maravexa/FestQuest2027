@@ -2,6 +2,7 @@
 
 This domain holds shared UI contracts, presentation systems, and reusable editor-facing UI infrastructure.
 
+- [asset-catalogues.md](asset-catalogues.md): shared catalogue ownership, virtual asset pickers and bounded loading.
 - [themes.md](themes.md): UI theme tokens, runtime theme selection, and the unified theme editor.
 
 ## Touch input

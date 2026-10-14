@@ -1,5 +1,8 @@
 ## Validation shared by the map editor's save boundary and focused content checks.
 extends RefCounted
+const MAX_WAVE_SPAWNS := 800
+const MAX_TOTAL_SPAWNS := 16000
+const MAX_GROUPS := 16
 
 static func errors(def: TDMapDef) -> Array[String]:
 	var out: Array[String] = []
@@ -34,18 +37,19 @@ static func errors(def: TDMapDef) -> Array[String]:
 		out.append("Leave at least one buildable cell outside the lane.")
 	if (def.waves.is_empty() and not def.endless) or def.waves.size() > 80:
 		out.append("A finite map needs 1–80 waves; Endless may use an empty opening table.")
+	var total_spawns := 0
 	for i: int in def.waves.size():
 		var wave: Dictionary = def.waves[i]
 		var prefix := "Wave %d: " % (i + 1)
 		for key: String in ["hp_mult", "interval", "speed_mult"]:
 			var value: Variant = wave.get(key, 1.0)
-			if not _number(value) or not is_finite(float(value)) or float(value) <= 0:
+			if not _number(value) or not is_finite(float(value)) or float(value) <= 0 or float(value) > (3600 if key == "interval" else 1000):
 				out.append(prefix + key + " must be a finite positive number.")
 		var reward: Variant = wave.get("reward", 0)
-		if not _whole(reward) or int(reward) < 0:
+		if not _whole(reward) or int(reward) < 0 or int(reward) > 1000000:
 			out.append(prefix + "reward must be a nonnegative integer.")
 		var groups: Variant = wave.get("groups", [wave])
-		if not groups is Array or groups.is_empty():
+		if not groups is Array or groups.is_empty() or groups.size() > MAX_GROUPS:
 			out.append(prefix + "add at least one spawn group.")
 			continue
 		var count: int = 0
@@ -53,6 +57,8 @@ static func errors(def: TDMapDef) -> Array[String]:
 			if not group is Dictionary:
 				out.append(prefix + "spawn groups must be dictionaries.")
 				continue
+			if not _number(group.get("speed", 1.0)) or not is_finite(float(group.get("speed", 1.0))) or float(group.get("speed", 1.0)) <= 0 or float(group.get("speed", 1.0)) > 100:
+				out.append(prefix + "spawn speed must be finite and between 0 and 100.")
 			var amount: Variant = group.get("count", 1)
 			var rarity: Variant = group.get("rarity", 0)
 			if not _whole(amount) or int(amount) < 0 or int(amount) > 200:
@@ -63,8 +69,13 @@ static func errors(def: TDMapDef) -> Array[String]:
 				out.append(prefix + "group rarity is invalid.")
 			if not group.get("boss", false) is bool:
 				out.append(prefix + "Icon flag must be true or false.")
+		total_spawns += count
+		if count > MAX_WAVE_SPAWNS:
+			out.append(prefix + "at most 800 creeps may spawn in a wave.")
 		if count <= 0:
 			out.append(prefix + "at least one creep must spawn.")
+	if total_spawns > MAX_TOTAL_SPAWNS:
+		out.append("A map supports at most 16000 authored spawns.")
 	for channel: Dictionary in [def.cell_colors, def.cell_textures]:
 		for key: Variant in channel:
 			var parts := String(key).split(",") if key is String else PackedStringArray()

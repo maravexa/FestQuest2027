@@ -23,6 +23,8 @@ const KIND_SPECIAL: int = 2
 ## Session cache of the resolved move table, built lazily on first access.
 static var _cache: Dictionary = {}
 static var _built: bool = false
+static var _card_moves: Dictionary = {}
+static var _move_owners: Dictionary = {}
 
 
 ## Every move keyed by kind (KIND_WEAK / KIND_STRONG / KIND_SPECIAL → IBAttackDef).
@@ -33,9 +35,34 @@ static func moves() -> Dictionary:
 
 
 ## The move for `kind`, or the weak poke as a safe fallback for an unknown kind (never null).
-static func get_move(kind: int) -> IBAttackDef:
+static func get_move(kind: int, card_id: StringName = &"") -> IBAttackDef:
 	var table: Dictionary = moves()
-	return table.get(kind, table[KIND_WEAK])
+	var custom: Dictionary = _card_moves.get(card_id, {})
+	return custom.get(kind, table.get(kind, table[KIND_WEAK]))
+
+## Trusted provider seam: a validated, detached move replaces one card slot for future fighters.
+static func register_card_move(card_id: StringName, move: IBAttackDef, mod_id: StringName = &"") -> bool:
+	if card_id == &"" or not validation_errors(move).is_empty(): return false
+	if not _card_moves.has(card_id): _card_moves[card_id] = {}
+	_card_moves[card_id][move.kind] = move.duplicate(true)
+	_move_owners[str(card_id) + ":" + str(move.kind)] = mod_id
+	return true
+
+static func unregister_card_moves(card_id: StringName) -> void:
+	_card_moves.erase(card_id)
+	for kind: int in 3: _move_owners.erase(str(card_id) + ":" + str(kind))
+
+static func validation_errors(move: IBAttackDef) -> Array[String]:
+	var errors: Array[String] = []
+	if move == null: return ["Missing move"]
+	if move.id == &"": errors.append("Move id is required")
+	if move.kind < KIND_WEAK or move.kind > KIND_SPECIAL: errors.append("Unknown attack kind")
+	for field: String in ["startup", "active", "recovery", "damage_mult", "knockback_scale", "charge_bonus", "reach", "radius"]:
+		var value: float = move.get(field)
+		if not is_finite(value) or value < 0.0 or value > 10.0: errors.append("Invalid " + field)
+	if move.active <= 0.0 or move.radius <= 0.0: errors.append("Active duration and radius must be positive")
+	if move.priority < 0 or move.priority > 10: errors.append("Invalid priority")
+	return errors
 
 
 ## Build the code-default move table once. The frame windows are tuned for ~60 fps feel; the damage
@@ -69,3 +96,17 @@ static func _make(id: StringName, kind: int, startup: float, active: float, reco
 	m.chargeable = chargeable
 	m.charge_bonus = charge_bonus
 	return m
+
+
+static func unregister_mod(mod_id: StringName) -> void:
+	for card_id: Variant in _card_moves.keys():
+		for kind: Variant in _card_moves[card_id].keys():
+			var key: String = str(card_id) + ":" + str(kind)
+			if _move_owners.get(key, &"") == mod_id:
+				_card_moves[card_id].erase(kind)
+				_move_owners.erase(key)
+		if _card_moves[card_id].is_empty(): _card_moves.erase(card_id)
+
+
+static func has_custom_moves() -> bool:
+	return not _card_moves.is_empty()

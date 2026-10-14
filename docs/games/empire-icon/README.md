@@ -18,8 +18,7 @@ civilization through the rarity tiers, summon hero Icons, and crush a rival fact
 - `empire_icon/scripts/`, `empire_icon/scenes/`, `empire_icon/types/` — menus, the match,
   the simulation, input controllers, and EI-specific resource classes.
 - `empire_icon/scripts/empire_icon_save_manager.gd` — the `EmpireIconSaveManager` autoload
-  (chosen faction, hero deck, match record). Serialized through the plugin save pipeline
-  (`EmpireIconEntry.extract_save/load_save` → `SaveOrchestrator`), so `SaveManager` needs no edits.
+  (chosen faction, hero deck, match record). Stored in its own active-profile document. Plugin save payloads remain legacy migration inputs; terminal receipts commit a run once into its initiating profile.
 
 You can delete `empire_icon/` and `addons/empire_icon/` and the rest of the project still works.
 
@@ -997,7 +996,7 @@ the prerequisite list with ✓/✗, and a status line). **Clicking** an availabl
 
 > **Layout invariant (regression-prone):** the tree's `ScrollContainer` is a **direct child of the
 > popup's VBox** with `SIZE_EXPAND_FILL` (the empty-state hint is a sibling, swapped by visibility — not
-> an anchored overlay), and both the frame and that scroll carry a `custom_minimum_size` floor. Hosting
+> an anchored overlay), and the tree scroll keeps a 120-pixel content floor. The responsive frame uses viewport-relative margins and no fixed width floor. Hosting
 > the scroll inside a plain-`Control` wrapper positioned only by anchors collapsed it to zero height in
 > the nested match HUD, which shrink-wrapped the framed panel to just its title + tab row ("small panel,
 > no content"). Keep the scroll a direct VBox child with a min-size floor.
@@ -1067,4 +1066,39 @@ end on. `_result_opts()` fills this layer's three columns: **POST GAME REVIEW** 
 buildings held, population — yours against the enemy's), **SPOILS OF WAR** (which side's command
 center was razed, the actual victory condition `EIWorld._check_victory()` tests) and **REWARDS**
 (what was left in the four resource stores). A skirmish cannot be replayed from the screen — the map
-is rebuilt from the menu — so its action bar is a single **RETURN TO MENU**.
+is rebuilt from the menu. A successful save offers **RETURN TO MENU**; a failed save offers **RETRY SAVE** and an explicitly confirmed **LEAVE UNSAVED**.
+
+
+## Input, layout and performance contracts
+
+The menu and pause Help entry explain keyboard, controller and touch controls. Empire opts out of
+`RTSCameraRig` raw self-driving input; namespaced `ei_*` actions drive camera, a visible cursor,
+selection and commands. Device confirmation routes through the existing mouse handlers, preserving
+command precedence and placement validation. Touch owns independent fingers through the shared
+controls and occupies the field above the current command-bar reserve. Focus loss clears drag/input
+and pauses the local simulation; pause, research, expanded log and text editing suppress world input.
+A focused HUD button owns controller confirmation until cursor movement or unit cycling returns focus
+to the field.
+
+Below 1600 layout pixels, Build / Civilization / Abilities use full-width tabs. Wider windows show
+the three sections together. The reserve height follows the tallest section's actual minimum plus the
+compact tab header, rather than a fixed 168-pixel assumption. Build lists all registered definitions,
+keeps built-in Shift hotkeys, and scrolls additional mod buildings. Menu content scrolls in short
+windows, and titles have no subtitle.
+
+The path-loaded renderer adapter consumes Empire video settings. Atmospheric fog is a presentation
+setting; tactical fog and sight knowledge remain authoritative. Decorative hit/blast meshes share
+per-game particle quality and active-effect caps; resource/command text remains readable with effects
+Off. Static model thumbnails request one deferred render and retain their viewport texture, shared
+between each button and its detail card. Unchanged sight masks skip texture uploads; static resource
+visibility scans run only when explored knowledge or resource count changes. Enemy unit sight and
+first-observed building memory still update every fog tick. Circular sight stamps use exact row spans
+and skip redundant overlapping writes, with full-mask parity checked against the original predicate.
+
+`tools/verify_empire_runtime.tscn` checks registered-building reachability, containment at 1024×600,
+600×900 and 1920×1080, current reserve heights, command-handler routing, namespaced camera input,
+focus-loss suspension and stable/changed fog uploads with sticky exploration. Run using disposable
+XDG data/config/cache directories. Headless evidence does not certify physical touch/controller,
+Android rendering, thumbnail appearance or thermal behavior; these require device acceptance.
+
+[Shared progression and slot version contracts](../../systems/mini-game-progression.md) own profile, roster, receipt and archive behavior.

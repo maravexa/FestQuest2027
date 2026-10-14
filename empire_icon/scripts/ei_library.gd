@@ -81,6 +81,7 @@ static var _mod_ship_owner: Dictionary = {}       # ship id(StringName) -> mod_i
 static var _mod_faction_owner: Dictionary = {}    # faction int -> mod_id(String)
 
 static func register_mod_building(def: EIBuildingDef, mod_id: String) -> void:
+	if not preload("res://shared/util/mod_content_validation.gd").errors("ei_building", def).is_empty(): return
 	if def == null:
 		return
 	_mod_buildings = _mod_buildings.filter(func(b: EIBuildingDef) -> bool: return b.id != def.id)
@@ -88,6 +89,7 @@ static func register_mod_building(def: EIBuildingDef, mod_id: String) -> void:
 	_mod_building_owner[def.id] = mod_id
 
 static func register_mod_ship(def: EIShipDef, mod_id: String) -> void:
+	if not preload("res://shared/util/mod_content_validation.gd").errors("ei_ship", def).is_empty(): return
 	if def == null:
 		return
 	_mod_ships = _mod_ships.filter(func(s: EIShipDef) -> bool: return s.id != def.id)
@@ -1299,3 +1301,14 @@ static func get_map(map_id: StringName) -> Dictionary:
 		if m.get("id", &"") == map_id:
 			return m
 	return {}
+
+
+## Authored or registered factions; the default-template editor sentinel is not playable.
+static func is_known_faction(faction: int) -> bool:
+	_ensure_loaded()
+	return faction != TEMPLATE_FACTION and (faction in S25_GUILDS or _faction_cache.has(faction) or _mod_factions.has(faction))
+
+
+## Registered balance content marks local match progression as practice.
+static func has_registered_gameplay_content() -> bool:
+	return not _mod_buildings.is_empty() or not _mod_ships.is_empty() or not _mod_factions.is_empty()

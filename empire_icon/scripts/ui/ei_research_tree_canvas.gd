@@ -404,7 +404,9 @@ func _make_square(item: EIResearchItem) -> Button:
 		badge.offset_right = -4.0
 		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		b.add_child(badge)
-		b.focus_mode = Control.FOCUS_NONE
+		b.focus_mode = Control.FOCUS_ALL
+		b.focus_entered.connect(func() -> void: item_hovered.emit(item, Rect2(b.global_position, b.size)))
+		b.focus_exited.connect(func() -> void: item_unhovered.emit())
 		b.mouse_entered.connect(func() -> void: item_hovered.emit(item, Rect2(b.global_position, b.size)))
 		b.mouse_exited.connect(func() -> void: item_unhovered.emit())
 		b.pressed.connect(func() -> void: item_activated.emit(item))

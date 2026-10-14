@@ -38,7 +38,7 @@ static func get_map_def(map_id: StringName) -> IAMapDef:
 	var path: String = map_def_path(map_id)
 	if ResourceLoader.exists(path):
 		var def: IAMapDef = ResourceLoader.load(path, "IAMapDef") as IAMapDef
-		if def != null:
+		if def != null and preload("res://shared/util/mod_content_validation.gd").errors("arena_map", def).is_empty():
 			return def.duplicate(true) as IAMapDef
 	if map_id == PROVING_GROUND_ID:
 		return _proving_ground()
@@ -78,7 +78,7 @@ static func _ensure_loaded() -> void:
 		var path: String = map_def_path(id)
 		if ResourceLoader.exists(path):
 			var def: IAMapDef = ResourceLoader.load(path, "IAMapDef") as IAMapDef
-			if def != null:
+			if def != null and preload("res://shared/util/mod_content_validation.gd").errors("arena_map", def).is_empty():
 				_cache.append(def)
 				continue
 		_cache.append(_build_default(id))
@@ -130,6 +130,7 @@ static func _proving_ground() -> IAMapDef:
 ## Registers (or replaces) a mod-contributed arena map under `mod_id` (ModLoader-driven, mirrors
 ## ShipRegistry.register_mod_blueprint). A re-register with the same map id within a pack replaces it.
 static func register_mod_map(def: IAMapDef, mod_id: String) -> void:
+	if not preload("res://shared/util/mod_content_validation.gd").errors("arena_map", def).is_empty(): return
 	if def == null or def.id == &"":
 		return
 	var list: Array = _mod.get(mod_id, [])

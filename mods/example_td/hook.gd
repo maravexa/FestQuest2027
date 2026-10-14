@@ -1,4 +1,5 @@
-# Example mod hook — a no-op IModHook shipped to exercise the hook stage of the mod pipeline.
+# Version 1 own-card hook; preserve shipped authored stats.
+# See docs/modding/extension-contracts.md for an opt-in numeric transform example.
 extends IModHook
 
 

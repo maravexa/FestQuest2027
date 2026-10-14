@@ -84,11 +84,10 @@ func core_color() -> Color:
 	var lum: float = 0.299 * primary.r + 0.587 * primary.g + 0.114 * primary.b
 	return primary if lum >= 0.16 else accent
 
-## Convenience: a 0.5 / 1.0 / 1.5 particle-count multiplier from a mini-game's "Particle Density"
-## (or "Projectile Effects") video setting. Callers with a game context pass their game key; the
-## VFX helpers accept the result as their `density` argument. Falls back to 1.0 when the setting
-## (or the MiniGameSettings autoload) is unavailable — the effect still plays at nominal count.
-static func density_scale(game: StringName, key: StringName = &"particle_density") -> float:
+## Current tier multiplier. Explicit legacy keys retain their old interpretation for compatibility.
+## Scoped effect helpers own Off allocation suppression and caps; prefer their game argument.
+static func density_scale(game: StringName, key: StringName = &"particle_quality") -> float:
+	if key == &"particle_quality": return ParticleQuality.DENSITY[ParticleQuality.tier(game)]
 	var loop: MainLoop = Engine.get_main_loop()
 	if loop == null:
 		return 1.0

@@ -1,7 +1,5 @@
 ## MiniGameSettings — per-mini-game registry and persistence for the controls (key rebinds)
-## and video (graphics) options edited from the shared mini-game pause menu's Settings popup
-## (MiniGameSettingsPopup). Audio is a deliberate stub: sound is not yet implemented, so the
-## Audio tab is disabled and this manager exposes no audio state.
+## and video options edited from MiniGameSettingsPopup. Audio is global and owned by AudioMgr.
 ##
 ## The unifying rule is ISOLATION: every setting is scoped to a single mini-game (identified by
 ## its short id — "tcg", "td", "empire", "arena", "brawl"), and changing one game's binding or
@@ -78,10 +76,7 @@ const CONTROLS: Dictionary = {
 	# Labels and action ids describe what CardBattleController._input actually does with each key
 	# today (hand panel toggle, combat-log expand, end phase) — they used to read "End Turn" /
 	# "Inspect Card" / "Confirm Selection", which named three behaviours the TCG has never had.
-	# `joy` is an optional FIXED gamepad button for the action (a JoyButton constant): it is
-	# re-added to the InputMap alongside whatever key the player binds, so the action stays
-	# reachable from a controller no matter how the keyboard side is rebound. (The Controls tab
-	# rebinds only the key; widening the rebind store to arbitrary InputEvents is deferred.)
+	# `joy` or signed `joy_axis` declare controller defaults; overrides are independent of keys.
 	&"tcg": [
 		# Select is the battle's confirm: it picks the hand card under the gold selector, locks that
 		# card into the square the selector is on, and — in freeform — opens a square's details.
@@ -118,42 +113,85 @@ const CONTROLS: Dictionary = {
 		{"action": &"tcg_deck_focus_chrome",  "label": "Focus Toolbar",         "category": "Deck Builder", "default": KEY_Q,   "joy": JOY_BUTTON_X},
 	],
 	&"td": [
-		{"action": &"td_start_wave", "label": "Start Wave", "category": "Battle", "default": KEY_SPACE},
-		{"action": &"td_special_1", "label": "Special 1", "category": "Battle", "default": KEY_1},
-		{"action": &"td_special_2", "label": "Special 2", "category": "Battle", "default": KEY_2},
-		{"action": &"td_special_3", "label": "Special 3", "category": "Battle", "default": KEY_3},
-		{"action": &"td_special_4", "label": "Special 4", "category": "Battle", "default": KEY_4},
+		{"action": &"td_start_wave", "label": "Start Wave", "category": "Gameplay", "default": KEY_SPACE, "joy": JOY_BUTTON_BACK},
+		{"action": &"td_special_1", "label": "Special 1", "category": "Gameplay", "default": KEY_1},
+		{"action": &"td_special_2", "label": "Special 2", "category": "Gameplay", "default": KEY_2},
+		{"action": &"td_special_3", "label": "Special 3", "category": "Gameplay", "default": KEY_3},
+		{"action": &"td_special_4", "label": "Special 4", "category": "Gameplay", "default": KEY_4},
+		{"action": &"td_select", "label": "Place / Target / Select", "category": "Gameplay", "default": KEY_ENTER, "joy": JOY_BUTTON_A},
+		{"action": &"td_cancel", "label": "Cancel Selection", "category": "Gameplay", "default": KEY_ESCAPE, "joy": JOY_BUTTON_B},
+		{"action": &"td_inspect", "label": "Inspect", "category": "Gameplay", "default": KEY_I, "joy": JOY_BUTTON_X},
+		{"action": &"td_stance", "label": "Toggle Stance", "category": "Gameplay", "default": KEY_R, "joy": JOY_BUTTON_Y},
+		{"action": &"td_sell", "label": "Sell Selected Tower", "category": "Gameplay", "default": KEY_DELETE, "joy_axis": 5, "joy_value": 1.0},
+		{"action": &"td_next_card", "label": "Next Loadout Card", "category": "Gameplay", "default": KEY_E, "joy": JOY_BUTTON_RIGHT_SHOULDER},
+		{"action": &"td_previous_card", "label": "Previous Loadout Card", "category": "Gameplay", "default": KEY_Q, "joy": JOY_BUTTON_LEFT_SHOULDER},
+		{"action": &"td_pause", "label": "Pause", "category": "Gameplay", "default": KEY_P, "joy": JOY_BUTTON_START},
 	],
-	&"iconic_elements": [],
+	&"iconic_elements": [
+		{"action": &"ie_select", "label": "Select / Confirm", "category": "Gameplay", "default": KEY_SPACE, "joy": JOY_BUTTON_A},
+		{"action": &"ie_cancel", "label": "Cancel Selection", "category": "Gameplay", "default": KEY_ESCAPE, "joy": JOY_BUTTON_B},
+		{"action": &"ie_inspect", "label": "Inspect", "category": "Gameplay", "default": KEY_I, "joy": JOY_BUTTON_X},
+		{"action": &"ie_freeform", "label": "Freeform Navigation", "category": "Gameplay", "default": KEY_F, "joy": JOY_BUTTON_LEFT_STICK},
+		{"action": &"ie_end_turn", "label": "Done / End Turn", "category": "Gameplay", "default": KEY_ENTER, "joy": JOY_BUTTON_START},
+		{"action": &"ie_log", "label": "Combat Log", "category": "Gameplay", "default": KEY_TAB, "joy": JOY_BUTTON_Y},
+		{"action": &"ie_pause", "label": "Pause", "category": "Gameplay", "default": KEY_P, "joy": JOY_BUTTON_BACK},
+	],
 	&"empire": [
-		{"action": &"ei_ability_1", "label": "God Ability 1", "category": "Abilities", "default": KEY_1},
-		{"action": &"ei_ability_2", "label": "God Ability 2", "category": "Abilities", "default": KEY_2},
-		{"action": &"ei_ability_3", "label": "God Ability 3", "category": "Abilities", "default": KEY_3},
-		{"action": &"ei_ability_4", "label": "God Ability 4", "category": "Abilities", "default": KEY_4},
-		{"action": &"ei_ability_5", "label": "God Ability 5", "category": "Abilities", "default": KEY_5},
-		{"action": &"ei_ability_6", "label": "God Ability 6", "category": "Abilities", "default": KEY_6},
-		{"action": &"ei_ability_7", "label": "God Ability 7", "category": "Abilities", "default": KEY_7},
-		{"action": &"ei_ability_8", "label": "God Ability 8", "category": "Abilities", "default": KEY_8},
+		{"action": &"ei_pan_left", "label": "Pan Left", "category": "Movement", "default": KEY_A, "joy_axis": 0, "joy_value": -1.0},
+		{"action": &"ei_pan_right", "label": "Pan Right", "category": "Movement", "default": KEY_D, "joy_axis": 0, "joy_value": 1.0},
+		{"action": &"ei_pan_up", "label": "Pan Up", "category": "Movement", "default": KEY_W, "joy_axis": 1, "joy_value": -1.0},
+		{"action": &"ei_pan_down", "label": "Pan Down", "category": "Movement", "default": KEY_S, "joy_axis": 1, "joy_value": 1.0},
+		{"action": &"ei_cursor_left", "label": "Cursor Left", "category": "Movement", "default": KEY_LEFT, "joy_axis": 2, "joy_value": -1.0},
+		{"action": &"ei_cursor_right", "label": "Cursor Right", "category": "Movement", "default": KEY_RIGHT, "joy_axis": 2, "joy_value": 1.0},
+		{"action": &"ei_cursor_up", "label": "Cursor Up", "category": "Movement", "default": KEY_UP, "joy_axis": 3, "joy_value": -1.0},
+		{"action": &"ei_cursor_down", "label": "Cursor Down", "category": "Movement", "default": KEY_DOWN, "joy_axis": 3, "joy_value": 1.0},
+		{"action": &"ei_ability_1", "label": "God Ability 1", "category": "Gameplay", "default": KEY_1},
+		{"action": &"ei_ability_2", "label": "God Ability 2", "category": "Gameplay", "default": KEY_2},
+		{"action": &"ei_ability_3", "label": "God Ability 3", "category": "Gameplay", "default": KEY_3},
+		{"action": &"ei_ability_4", "label": "God Ability 4", "category": "Gameplay", "default": KEY_4},
+		{"action": &"ei_ability_5", "label": "God Ability 5", "category": "Gameplay", "default": KEY_5},
+		{"action": &"ei_ability_6", "label": "God Ability 6", "category": "Gameplay", "default": KEY_6},
+		{"action": &"ei_ability_7", "label": "God Ability 7", "category": "Gameplay", "default": KEY_7},
+		{"action": &"ei_ability_8", "label": "God Ability 8", "category": "Gameplay", "default": KEY_8},
+		{"action": &"ei_select", "label": "Select / Place", "category": "Gameplay", "default": KEY_SPACE, "joy": JOY_BUTTON_A},
+		{"action": &"ei_command", "label": "Context Command", "category": "Gameplay", "default": KEY_C, "joy": JOY_BUTTON_X},
+		{"action": &"ei_cancel", "label": "Cancel Selection", "category": "Gameplay", "default": KEY_ESCAPE, "joy": JOY_BUTTON_B},
+		{"action": &"ei_select_next", "label": "Cycle Friendly Selection", "category": "Gameplay", "default": KEY_TAB, "joy": JOY_BUTTON_Y},
+		{"action": &"ei_zoom_in", "label": "Zoom In", "category": "Gameplay", "default": KEY_EQUAL, "joy": JOY_BUTTON_RIGHT_SHOULDER},
+		{"action": &"ei_zoom_out", "label": "Zoom Out", "category": "Gameplay", "default": KEY_MINUS, "joy": JOY_BUTTON_LEFT_SHOULDER},
+		{"action": &"ei_rotate_left", "label": "Rotate Left", "category": "Gameplay", "default": KEY_Q},
+		{"action": &"ei_rotate_right", "label": "Rotate Right", "category": "Gameplay", "default": KEY_E},
 	],
 	&"arena": [
-		{"action": &"arena_move_forward",  "label": "Move Forward",  "category": "Movement", "default": KEY_W},
-		{"action": &"arena_move_backward", "label": "Move Backward", "category": "Movement", "default": KEY_S},
-		{"action": &"arena_move_left",     "label": "Move Left",     "category": "Movement", "default": KEY_A},
-		{"action": &"arena_move_right",    "label": "Move Right",    "category": "Movement", "default": KEY_D},
-		{"action": &"arena_jump",          "label": "Jump",          "category": "Movement", "default": KEY_SPACE},
-		{"action": &"arena_sprint",        "label": "Sprint",        "category": "Movement", "default": KEY_SHIFT},
-		{"action": &"arena_crouch",        "label": "Crouch",        "category": "Movement", "default": KEY_CTRL},
-		{"action": &"arena_ability",       "label": "Use Ability",   "category": "Combat",   "default": KEY_Q},
-		{"action": &"arena_scoreboard",    "label": "Scoreboard",    "category": "Combat",   "default": KEY_TAB},
+		{"action": &"arena_move_left", "label": "Move Left", "category": "Movement", "default": KEY_A, "joy_axis": 0, "joy_value": -1.0},
+		{"action": &"arena_move_right", "label": "Move Right", "category": "Movement", "default": KEY_D, "joy_axis": 0, "joy_value": 1.0},
+		{"action": &"arena_move_forward", "label": "Move Forward", "category": "Movement", "default": KEY_W, "joy_axis": 1, "joy_value": -1.0},
+		{"action": &"arena_move_backward", "label": "Move Backward", "category": "Movement", "default": KEY_S, "joy_axis": 1, "joy_value": 1.0},
+		{"action": &"arena_look_left", "label": "Look Left", "category": "Movement", "default": KEY_LEFT, "joy_axis": 2, "joy_value": -1.0},
+		{"action": &"arena_look_right", "label": "Look Right", "category": "Movement", "default": KEY_RIGHT, "joy_axis": 2, "joy_value": 1.0},
+		{"action": &"arena_look_up", "label": "Look Up", "category": "Movement", "default": KEY_UP, "joy_axis": 3, "joy_value": -1.0},
+		{"action": &"arena_look_down", "label": "Look Down", "category": "Movement", "default": KEY_DOWN, "joy_axis": 3, "joy_value": 1.0},
+		{"action": &"arena_jump", "label": "Jump", "category": "Gameplay", "default": KEY_SPACE, "joy": JOY_BUTTON_A},
+		{"action": &"arena_sprint", "label": "Sprint", "category": "Gameplay", "default": KEY_SHIFT, "joy": JOY_BUTTON_LEFT_STICK},
+		{"action": &"arena_crouch", "label": "Crouch", "category": "Gameplay", "default": KEY_CTRL, "joy": JOY_BUTTON_RIGHT_SHOULDER},
+		{"action": &"arena_ability", "label": "Swap Ability", "category": "Gameplay", "default": KEY_Q, "joy": JOY_BUTTON_Y},
+		{"action": &"arena_scoreboard", "label": "Scoreboard", "category": "Gameplay", "default": KEY_TAB, "joy": JOY_BUTTON_BACK},
+		{"action": &"arena_fire", "label": "Fire", "category": "Gameplay", "default": 0, "joy_axis": 5, "joy_value": 1.0},
+		{"action": &"arena_roll", "label": "Dodge Roll", "category": "Gameplay", "default": KEY_C, "joy": JOY_BUTTON_B},
+		{"action": &"arena_pause", "label": "Pause", "category": "Gameplay", "default": KEY_ESCAPE, "joy": JOY_BUTTON_START},
 	],
 	&"brawl": [
-		{"action": &"brawl_move_left",     "label": "Move Left",     "category": "Movement", "default": KEY_A},
-		{"action": &"brawl_move_right",    "label": "Move Right",    "category": "Movement", "default": KEY_D},
-		{"action": &"brawl_jump",          "label": "Jump",          "category": "Movement", "default": KEY_W},
-		{"action": &"brawl_drop",          "label": "Drop / Crouch", "category": "Movement", "default": KEY_S},
-		{"action": &"brawl_attack_weak",   "label": "Weak Attack",   "category": "Combat",   "default": KEY_J},
-		{"action": &"brawl_attack_strong", "label": "Strong Attack", "category": "Combat",   "default": KEY_K},
-		{"action": &"brawl_special",       "label": "Special",       "category": "Combat",   "default": KEY_L},
+		{"action": &"brawl_move_left", "label": "Move Left", "category": "Movement", "default": KEY_A, "joy_axis": 0, "joy_value": -1.0},
+		{"action": &"brawl_move_right", "label": "Move Right", "category": "Movement", "default": KEY_D, "joy_axis": 0, "joy_value": 1.0},
+		{"action": &"brawl_jump", "label": "Jump / Aim Up", "category": "Gameplay", "default": KEY_W, "joy": JOY_BUTTON_A},
+		{"action": &"brawl_drop", "label": "Drop / Aim Down", "category": "Gameplay", "default": KEY_S, "joy_axis": 1, "joy_value": 1.0},
+		{"action": &"brawl_attack_weak", "label": "Weak Attack", "category": "Gameplay", "default": KEY_J, "joy": JOY_BUTTON_X},
+		{"action": &"brawl_attack_strong", "label": "Strong Attack", "category": "Gameplay", "default": KEY_K, "joy": JOY_BUTTON_Y},
+		{"action": &"brawl_special", "label": "Special", "category": "Gameplay", "default": KEY_L, "joy": JOY_BUTTON_B},
+		{"action": &"brawl_shield", "label": "Hold Shield", "category": "Gameplay", "default": KEY_SPACE, "joy": JOY_BUTTON_RIGHT_SHOULDER},
+		{"action": &"brawl_dodge", "label": "Dodge", "category": "Gameplay", "default": KEY_SHIFT, "joy": JOY_BUTTON_LEFT_SHOULDER},
+		{"action": &"brawl_grab", "label": "Grab", "category": "Gameplay", "default": KEY_I, "joy_axis": 4, "joy_value": 1.0},
+		{"action": &"brawl_pause", "label": "Pause", "category": "Gameplay", "default": KEY_ESCAPE, "joy": JOY_BUTTON_START},
 	],
 }
 
@@ -202,6 +240,7 @@ const VIDEO: Dictionary = {
 			"options": ["Off", "Low", "Medium", "High"], "default": 3},
 	],
 	&"empire": [
+		{"key": &"particle_quality", "label": "Particles", "type": "enum", "options": ["Off", "Low", "Medium", "High"], "default": 3},
 		{"key": &"shadow_quality", "label": "Shadow Quality", "type": "enum",   "options": ["Off", "Low", "High"], "default": 0},
 		{"key": &"object_shadows", "label": "Object Shadows", "type": "toggle", "default": false},
 		{"key": &"fog",            "label": "Fog",            "type": "toggle", "default": true},
@@ -209,13 +248,14 @@ const VIDEO: Dictionary = {
 		{"key": &"glow",           "label": "Glow / Bloom",   "type": "toggle", "default": false},
 	],
 	&"arena": [
+		{"key": &"particle_quality", "label": "Particles", "type": "enum", "options": ["Off", "Low", "Medium", "High"], "default": 3},
 		{"key": &"shadow_quality", "label": "Shadow Quality", "type": "enum",   "options": ["Off", "Low", "High"], "default": 1},
 		{"key": &"object_shadows", "label": "Object Shadows", "type": "toggle", "default": true},
 		{"key": &"fog",            "label": "Fog",            "type": "toggle", "default": true},
 		{"key": &"antialiasing",   "label": "Anti-Aliasing",  "type": "enum",   "options": ["Off", "FXAA", "MSAA 2×", "MSAA 4×"], "default": 1},
-		{"key": &"motion_blur",    "label": "Motion Blur",    "type": "toggle", "default": false},
 	],
 	&"brawl": [
+		{"key": &"particle_quality", "label": "Particles", "type": "enum", "options": ["Off", "Low", "Medium", "High"], "default": 3},
 		{"key": &"shadow_quality", "label": "Shadow Quality", "type": "enum",   "options": ["Off", "Low", "High"], "default": 1},
 		{"key": &"object_shadows", "label": "Object Shadows", "type": "toggle", "default": true},
 		{"key": &"fog",            "label": "Fog",            "type": "toggle", "default": false},
@@ -230,6 +270,8 @@ var _bindings: Dictionary = {}
 
 ## game(StringName) → { key(StringName) → value(int|bool) }. The live video source of truth.
 var _video: Dictionary = {}
+## Optional per-action pad overrides; legacy keyboard integers retain their format.
+var _pad_bindings: Dictionary = {}
 
 
 func _ready() -> void:
@@ -254,6 +296,7 @@ func _seed_defaults() -> void:
 			if not InputMap.has_action(action):
 				InputMap.add_action(action)
 		_bindings[game] = binds
+		_pad_bindings[game] = {}
 
 		var vid: Dictionary = {}
 		for spec: Dictionary in _video_specs(game):
@@ -293,6 +336,13 @@ func _load_overrides(game: StringName) -> void:
 			if binds.has(action):
 				binds[action] = int((saved_controls as Dictionary)[key])
 
+	var pads: Variant = data.get("gamepad", {})
+	if pads is Dictionary:
+		for raw: Variant in pads:
+			var action := StringName(str(raw))
+			if _bindings[game].has(action) and pads[raw] is Dictionary and _valid_pad(pads[raw]):
+				_pad_bindings[game][action] = pads[raw].duplicate()
+
 	var saved_video: Variant = data.get("video")
 	if saved_video is Dictionary:
 		var vid: Dictionary = _video[game]
@@ -321,9 +371,7 @@ func _apply_all_bindings() -> void:
 			_apply_binding(game, action)
 
 
-## Rewrites a single action's InputMap events: its current keycode plus the spec's fixed gamepad
-## button (when the control declares one), clearing prior events. An UNBOUND action with no `joy`
-## is left with no events so it never fires.
+## Rewrites the current independent keyboard and controller bindings, clearing prior events.
 func _apply_binding(game: StringName, action: StringName) -> void:
 	if not InputMap.has_action(action):
 		InputMap.add_action(action)
@@ -333,13 +381,17 @@ func _apply_binding(game: StringName, action: StringName) -> void:
 		var event := InputEventKey.new()
 		event.keycode = keycode as Key
 		InputMap.action_add_event(action, event)
-	# The fixed controller button rides along with any keyboard binding (see the CONTROLS doc).
-	for spec: Dictionary in _controls_for(game):
-		if spec.get("action") == action and spec.has("joy"):
-			var joy := InputEventJoypadButton.new()
-			joy.button_index = int(spec["joy"]) as JoyButton
-			InputMap.action_add_event(action, joy)
-			break
+	var pad := get_pad_binding(game, action)
+	if pad.get("type", "") == "button":
+		var joy := InputEventJoypadButton.new()
+		joy.button_index = int(pad.button) as JoyButton
+		InputMap.action_add_event(action, joy)
+	elif pad.get("type", "") == "axis":
+		var joy := InputEventJoypadMotion.new()
+		joy.axis = int(pad.axis) as JoyAxis
+		joy.axis_value = float(pad.value)
+		InputMap.action_set_deadzone(action, 0.2)
+		InputMap.action_add_event(action, joy)
 
 
 # ---------------------------------------------------------------------------
@@ -396,7 +448,12 @@ func controls_for(game: StringName) -> Array:
 ## The video setting specs for `game`, in display order (deep copy — safe to iterate and keep). Each
 ## element is a Dictionary; the Array is untyped because it is sliced out of an untyped const map.
 func video_specs_for(game: StringName) -> Array:
-	return _video_specs(game).duplicate(true)
+	var specs: Array = _video_specs(game).duplicate(true)
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		specs = specs.filter(func(spec: Dictionary) -> bool: return spec.key != &"glow")
+		for spec: Dictionary in specs:
+			if spec.key == &"antialiasing": spec.options[1] = "Compatibility AA (2×)"
+	return specs
 
 
 # ---------------------------------------------------------------------------
@@ -417,34 +474,67 @@ static func keycode_label(keycode: int) -> String:
 		return "Unbound"
 	return OS.get_keycode_string(keycode as Key)
 
-## The fixed gamepad button `action` carries in `game`, or NO_JOY when the control declares none.
-##
-## This side of a binding is NOT rebindable: _apply_binding re-adds it after every keyboard rebind
-## so the action stays pad-reachable regardless of what the player does to the key. It is read here
-## purely so the Controls tab can SHOW the button — otherwise a pad player has no way to discover
-## which button runs an action. (Widening the rebind store to arbitrary InputEvents, which is what
-## rebinding this side would need, is the deferred work described on CONTROLS.)
-func get_joy_button(game: StringName, action: StringName) -> int:
+## Current controller override or declared default, returned as a detached data record.
+func get_pad_binding(game: StringName, action: StringName) -> Dictionary:
+	if (_pad_bindings.get(game, {}) as Dictionary).has(action):
+		return _pad_bindings[game][action].duplicate()
 	for spec: Dictionary in _controls_for(game):
-		if spec.get("action") == action and spec.has("joy"):
-			return int(spec["joy"])
-	return NO_JOY
+		if spec.get("action") != action: continue
+		if spec.has("joy"): return {"type": "button", "button": int(spec.joy)}
+		if spec.has("joy_axis"): return {"type": "axis", "axis": int(spec.joy_axis), "value": float(spec.get("joy_value", 1.0))}
+	return {}
 
-## Human-readable label for `action`'s fixed gamepad button ("" when it has none).
+func get_joy_button(game: StringName, action: StringName) -> int:
+	var pad := get_pad_binding(game, action)
+	return int(pad.button) if pad.get("type") == "button" else NO_JOY
+
 func get_joy_label(game: StringName, action: StringName) -> String:
-	return joy_button_label(get_joy_button(game, action))
+	var pad := get_pad_binding(game, action)
+	if pad.get("type") == "button": return joy_button_label(int(pad.button))
+	if pad.get("type") == "axis":
+		var axis := int(pad.axis)
+		if axis == 4: return "LT"
+		if axis == 5: return "RT"
+		return "%s %s" % ["Left Stick" if axis < 2 else "Right Stick", ("Right" if float(pad.value) > 0 else "Left") if axis % 2 == 0 else ("Down" if float(pad.value) > 0 else "Up")]
+	return "Unbound"
 
-## Human-readable label for a JoyButton constant ("" for NO_JOY and any unmapped button).
 static func joy_button_label(button: int) -> String:
 	return str(JOY_BUTTON_LABELS.get(button, ""))
 
-## True when any control in `game` declares a fixed gamepad button, i.e. whether a pad hint column
-## is worth mentioning to the player at all. Most non-TCG tables carry no `joy` entries today.
 func has_joy_bindings(game: StringName) -> bool:
 	for spec: Dictionary in _controls_for(game):
-		if spec.has("joy"):
-			return true
+		if not get_pad_binding(game, spec.action).is_empty(): return true
 	return false
+
+static func _pad_integer(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and float(value) == floorf(float(value))
+
+static func _valid_pad(value: Dictionary) -> bool:
+	if value.is_empty(): return true
+	if value.get("type") == "button":
+		return _pad_integer(value.get("button")) and int(value.button) >= 0 and int(value.button) < JOY_BUTTON_MAX
+	if value.get("type") == "axis":
+		return _pad_integer(value.get("axis")) and int(value.axis) >= 0 and int(value.axis) < JOY_AXIS_MAX and (value.get("value") == -1.0 or value.get("value") == 1.0)
+	return false
+
+func rebind_pad(game: StringName, action: StringName, event: InputEvent) -> void:
+	if not (_bindings.get(game, {}) as Dictionary).has(action): return
+	var value: Dictionary = {}
+	if event is InputEventJoypadButton:
+		value = {"type": "button", "button": int(event.button_index)}
+	elif event is InputEventJoypadMotion and absf(event.axis_value) >= 0.65:
+		value = {"type": "axis", "axis": int(event.axis), "value": signf(event.axis_value)}
+	if not _valid_pad(value) or value.is_empty(): return
+	# Defaults intentionally share controls between disjoint screens. Explicit rebinds do not.
+	for spec: Dictionary in _controls_for(game):
+		if spec.action != action and get_pad_binding(game, spec.action) == value:
+			_pad_bindings[game][spec.action] = {}
+			_apply_binding(game, spec.action)
+			controls_changed.emit(game, spec.action)
+	_pad_bindings[game][action] = value
+	_apply_binding(game, action)
+	_save(game)
+	controls_changed.emit(game, action)
 
 ## The action within `game` (other than `except`) that currently holds `keycode`, or &"" when none.
 ## Scoped to one game so a key used in another mini-game is never treated as a conflict here.
@@ -495,6 +585,7 @@ func reset_action(game: StringName, action: StringName) -> void:
 	if default < 0:
 		return
 	(_bindings[game] as Dictionary)[action] = default
+	(_pad_bindings[game] as Dictionary).erase(action)
 	_apply_binding(game, action)
 	_save(game)
 	controls_changed.emit(game, action)
@@ -505,6 +596,7 @@ func reset_controls(game: StringName) -> void:
 	if not CONTROLS.has(game):
 		return
 	var binds: Dictionary = _bindings[game]
+	_pad_bindings[game] = {}
 	for entry: Dictionary in _controls_for(game):
 		binds[entry["action"]] = int(entry["default"])
 		_apply_binding(game, entry["action"])
@@ -549,6 +641,9 @@ func video_display(game: StringName, key: StringName) -> String:
 	if spec["type"] == "toggle":
 		return "On" if bool(video_value(game, key)) else "Off"
 	var options: Array = spec.get("options", [])
+	if key == &"antialiasing" and RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		options = options.duplicate()
+		if options.size() > 1: options[1] = "Compatibility AA (2×)"
 	var idx: int = clampi(int(video_value(game, key)), 0, maxi(0, options.size() - 1))
 	return str(options[idx]) if not options.is_empty() else ""
 
@@ -675,5 +770,5 @@ func _save(game: StringName) -> void:
 	var video_out: Dictionary = {}
 	for key: StringName in (_video.get(game, {}) as Dictionary):
 		video_out[str(key)] = (_video[game] as Dictionary)[key]
-	file.store_string(JSON.stringify({"controls": controls_out, "video": video_out}, "\t"))
+	file.store_string(JSON.stringify({"controls": controls_out, "gamepad": _pad_bindings.get(game, {}), "video": video_out}, "\t"))
 	file.close()

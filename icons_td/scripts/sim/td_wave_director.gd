@@ -35,16 +35,38 @@ func can_start() -> bool:
 
 func start_next() -> Dictionary:
 	if not can_start(): return {}
-	wave_index += 1
-	_current_wave = _waves[wave_index] if wave_index < _waves.size() else TDLevelLibrary.generated_wave(wave_index + 1)
-	_spawn_queue = _build_spawn_queue(_current_wave)
+	var next_index := wave_index + 1
+	var next_wave: Dictionary = _waves[next_index] if next_index < _waves.size() else TDLevelLibrary.generated_wave(next_index + 1)
+	if not _bounded_wave(next_wave): return {}
+	var next_queue := _build_spawn_queue(next_wave)
+	wave_index = next_index
+	_current_wave = next_wave
+	_spawn_queue = next_queue
+	for spec: Dictionary in _spawn_queue: spec["wave_index"] = wave_index
 	_spawn_index = 0
 	_spawn_timer = 0.0
 	_pending_rewards[wave_index] = int(_current_wave.get("reward", 0))
 	return _current_wave
 
+## Trusted zero-spawn placeholders remain supported; editor/import validators require real creeps.
+func _bounded_wave(wave: Dictionary) -> bool:
+	var groups: Variant = wave.get("groups", [])
+	if not groups is Array: return false
+	if groups.is_empty(): groups = [wave]
+	if groups.size() > 16: return false
+	var total_count := 0
+	for group: Variant in groups:
+		if not group is Dictionary: return false
+		var amount: Variant = group.get("count", 1)
+		if not (amount is int or amount is float) or not is_finite(float(amount)) or float(amount) != floor(float(amount)) or float(amount) < 0 or float(amount) > 800: return false
+		total_count += int(amount)
+		if total_count > 800: return false
+	return true
+
 func _build_spawn_queue(wave: Dictionary) -> Array[Dictionary]:
 	var queue: Array[Dictionary] = []
+	# Validate complete expansion before allocating; never silently truncate a wave.
+	if not _bounded_wave(wave): return queue
 	var groups: Array = wave.get("groups", [])
 	if groups.is_empty(): groups = [wave]
 	for group: Dictionary in groups:

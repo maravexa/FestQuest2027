@@ -2,6 +2,10 @@ extends Control
 ## Alternate rules on the production match controls. Actions remain owned by the local/LAN engine.
 signal action_requested(action: Dictionary)
 signal exit_requested
+const Metrics = preload("res://shared/util/runtime_work_metrics.gd")
+const DeviceNavigation = preload("res://mods/iconic_elements/scripts/action_navigation.gd")
+const DirectionNavigation = preload("res://shared/util/action_navigation.gd")
+const InputGuard = preload("res://shared/util/gameplay_input_guard.gd")
 const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
 const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 const Tile = preload("res://mods/iconic_elements/scripts/card_view.gd")
@@ -107,6 +111,10 @@ var _graveyard_menu: ConjureSelectMenu
 var _graveyard_catcher: ColorRect
 var _coin_flip_presenting := true
 var _sandbox: RefCounted
+var _navigation := DeviceNavigation.new()
+var _direction_navigation := DirectionNavigation.new()
+var _navigation_frame: Panel
+var _cancel_target: Button
 
 func configure(p_catalog, p_engine, p_local_side: int = 0, p_multiplayer_mode: bool = false) -> void:
 	catalog = p_catalog
@@ -151,6 +159,12 @@ func _ready() -> void:
 	add_child(_preview)
 	resized.connect(_fit)
 	_fit()
+	_navigation_frame = Panel.new()
+	_navigation_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_navigation_frame.z_index = 30
+	_navigation_frame.add_theme_stylebox_override("panel", Adapter.panel_style(Color(0, 0, 0, 0), Color(1.0, 0.85, 0.15), 4))
+	_navigation_frame.hide()
+	_stage.add_child(_navigation_frame)
 	refresh()
 	_show_opening_coin_flip.call_deferred()
 
@@ -227,7 +241,15 @@ func _build_shared_controls() -> void:
 		style.content_margin_right = 12
 		_end_button.add_theme_stylebox_override(state, style)
 	_end_button.pressed.connect(_end_turn)
-	_combat_log.left_action = _end_button
+	var actions := HBoxContainer.new()
+	actions.add_child(_end_button)
+	_cancel_target = Button.new()
+	_cancel_target.text = "Cancel Target"
+	_cancel_target.custom_minimum_size = Vector2(120, CombatLogController.control_height())
+	_cancel_target.pressed.connect(_clear_selection)
+	_cancel_target.hide()
+	actions.add_child(_cancel_target)
+	_combat_log.left_action = actions
 	add_child(_combat_log)
 	_combat_log.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	_combat_log.offset_left = 6
@@ -271,6 +293,7 @@ func _fit() -> void:
 	_stage.position = Vector2(0, top)
 
 func refresh() -> void:
+	var started_us: int = Time.get_ticks_usec() if Metrics.enabled else 0
 	if _content == null or engine == null or engine.players.size() != 2:
 		return
 	var unseen := _summarize_unseen_events()
@@ -317,19 +340,32 @@ func refresh() -> void:
 		_previous_unit_centers[uid] = old_tile.get_global_rect().get_center()
 	_seen_widgets.clear()
 	_unit_controls.clear()
+	var phase_started: int = Time.get_ticks_usec() if Metrics.enabled else 0
 	var foe := 1 - _shown_side
 	_draw_player(foe, Rect2(1310, 0, 282, 184), false)
+	phase_started = _measure_bind_phase(&"elements.bind.player", phase_started)
 	_draw_quanta(foe, Rect2(1310, 192, 282, 294))
+	phase_started = _measure_bind_phase(&"elements.bind.quanta", phase_started)
 	_draw_quanta(_shown_side, Rect2(8, 494, 282, 294))
+	phase_started = _measure_bind_phase(&"elements.bind.quanta", phase_started)
 	_draw_player(_shown_side, Rect2(8, 796, 282, 184), true)
+	phase_started = _measure_bind_phase(&"elements.bind.player", phase_started)
 	_draw_permanents(foe, Rect2(OPPONENT_FIELD_X, 0, CREATURE_FIELD_WIDTH - PANEL_GAP - EQUIPMENT_WIDTH, SUPPORT_HEIGHT))
+	phase_started = _measure_bind_phase(&"elements.bind.permanents", phase_started)
 	_draw_equipment(foe, Rect2(OPPONENT_FIELD_X + CREATURE_FIELD_WIDTH - EQUIPMENT_WIDTH, 0, EQUIPMENT_WIDTH, SUPPORT_HEIGHT))
+	phase_started = _measure_bind_phase(&"elements.bind.equipment", phase_started)
 	_draw_creatures(foe)
+	phase_started = _measure_bind_phase(&"elements.bind.creatures", phase_started)
 	_draw_creatures(_shown_side)
+	phase_started = _measure_bind_phase(&"elements.bind.creatures", phase_started)
 	_draw_permanents(_shown_side, Rect2(PLAYER_FIELD_X, 832, CREATURE_FIELD_WIDTH - PANEL_GAP - EQUIPMENT_WIDTH, SUPPORT_HEIGHT))
+	phase_started = _measure_bind_phase(&"elements.bind.permanents", phase_started)
 	_draw_equipment(_shown_side, Rect2(PLAYER_FIELD_X + CREATURE_FIELD_WIDTH - EQUIPMENT_WIDTH, 832, EQUIPMENT_WIDTH, SUPPORT_HEIGHT))
+	phase_started = _measure_bind_phase(&"elements.bind.equipment", phase_started)
 	_draw_hand(foe, Rect2(8, 0, 212, 486))
+	phase_started = _measure_bind_phase(&"elements.bind.hand", phase_started)
 	_draw_hand(_shown_side, Rect2(1380, 494, 212, 486))
+	phase_started = _measure_bind_phase(&"elements.bind.hand", phase_started)
 	for key: String in _widgets.keys():
 		if not _seen_widgets.has(key):
 			var stale: Control = _widgets[key]
@@ -339,8 +375,10 @@ func refresh() -> void:
 	_sync_log()
 	_last_turn = int(engine.turn)
 	_refresh_hand()
+	phase_started = _measure_bind_phase(&"elements.bind.hand", phase_started)
 	_refresh_generation += 1
 	_events_after_layout(_refresh_generation)
+	if Metrics.enabled: Metrics.record(&"elements.presentation_bind", Time.get_ticks_usec() - started_us, {"widgets": _widgets.size(), "units": _unit_controls.size()})
 
 func _retain_new_event_sources(event_sources: Dictionary) -> void:
 	for side: int in _presentation_players:
@@ -394,6 +432,7 @@ func _retire_committed_hand_cards() -> void:
 		retained["hand_count"] = kept_uids.size()
 
 func _process(_delta: float) -> void:
+	_update_device_navigation(_delta)
 	if engine == null or _support == null:
 		return
 	_refresh_damage_previews()
@@ -1536,6 +1575,7 @@ func _hide_hover_preview() -> void:
 		_preview.hide_elements_hover()
 
 func _draw_player(side: int, rect: Rect2, friendly: bool) -> void:
+	var phase: int = Time.get_ticks_usec() if Metrics.enabled else 0
 	var player := _display_player(side)
 	var color := Adapter.element_text_color(int(player.mark))
 	_panel(_content, rect, PANEL_FILL, PANEL_EDGE).name = "IdentitySection%d" % side
@@ -1560,26 +1600,44 @@ func _draw_player(side: int, rect: Rect2, friendly: bool) -> void:
 		identity.set_meta("status_layer", status_layer)
 		_identities[side] = identity
 	identity.apply_color_override(Color(0.14, 0.14, 0.14), color)
+	phase = _measure_bind_phase(&"elements.identity.palette", phase)
 	var authoritative_hp: int = int(player.hp)
 	if not _presented_player_hp.has(side):
 		_presented_player_hp[side] = authoritative_hp
 	elif not _hold_presented_player_hp:
 		_presented_player_hp[side] = authoritative_hp
-	identity.update_hp(int(_presented_player_hp[side]), int(player.get("max_hp", 100)))
+	var presented_hp: int = int(_presented_player_hp[side])
+	var maximum_hp: int = int(player.get("max_hp", 100))
+	if identity._current_hp != presented_hp or identity._max_hp != maximum_hp:
+		identity.update_hp(presented_hp, maximum_hp)
+	phase = _measure_bind_phase(&"elements.identity.hp", phase)
 	var forecast := _incoming_damage_forecast(side)
 	identity.set_damage_preview(int(forecast.raw), int(forecast.actual))
-	identity.set_bottom_label(_player_name(side))
+	phase = _measure_bind_phase(&"elements.identity.forecast", phase)
+	var name_text: String = _player_name(side)
+	var picture_source: Texture2D
+	var picture_focus: ArtFocus
 	if side == local_side and ProfileMgr.has_profile():
 		var picture: StringName = ProfileMgr.get_profile_picture()
-		identity.set_profile_texture(ProfileMgr.get_picture_source_texture(picture), ProfileMgr.get_picture_focus(picture))
-		identity.set_bottom_label(ProfileMgr.get_username())
+		picture_source = ProfileMgr.get_picture_source_texture(picture)
+		picture_focus = ProfileMgr.get_picture_focus(picture)
+		name_text = ProfileMgr.get_username()
 	else:
 		var portrait: Dictionary = engine.cards.get(str(player.get("portrait_card_id", "")), {})
-		identity.set_profile_texture(Adapter.detail_art(portrait), null)
+		picture_source = Adapter.detail_art(portrait)
+	# Retained identities already own responsive resize/refit. Repeating unchanged HP/name binding
+	# would rerun the shared font-size search, and repeating artwork binding would rebuild its atlas.
+	if identity.get_bottom_label() != name_text: identity.set_bottom_label(name_text)
+	var focus_signature: Array = [picture_focus.focal_point, picture_focus.zoom] if picture_focus != null else []
+	if identity._profile_source != picture_source or identity.get_meta("elements_picture_focus", null) != focus_signature:
+		identity.set_profile_texture(picture_source, picture_focus)
+		identity.set_meta("elements_picture_focus", focus_signature)
+	phase = _measure_bind_phase(&"elements.identity.portrait", phase)
 	if _can_target(side, -1):
 		identity.set_outer_border(Color("81ecc3"), 3)
 	identity.tooltip_text = "%s · %d / %d HP · %d cards in deck%s" % [_player_name(side), player.hp, player.max_hp, player.deck.size(), " · Poison %d" % int(player.poison) if int(player.get("poison", 0)) != 0 else ""]
 	identity.get_meta("poison_pip").configure("poison", int(player.get("poison", 0)))
+	phase = _measure_bind_phase(&"elements.identity.poison", phase)
 	var player_status: Dictionary = player.get("status", {}) if player.get("status", {}) is Dictionary else {}
 	var neuro_count := int(player_status.get("neuro", 1 if "neuro" in player.get("flags", []) else 0))
 	var neuro_active: bool = neuro_count > 0
@@ -1594,6 +1652,7 @@ func _draw_player(side: int, rect: Rect2, friendly: bool) -> void:
 		identity.tooltip_text += " · Neurotoxin %d: each card you play adds %d poison; Purify removes it" % [neuro_count, neuro_count]
 	_place(_content, identity, identity_rect)
 	_draw_deck_and_graveyard(side, rect, identity_rect, friendly)
+	phase = _measure_bind_phase(&"elements.identity.utilities", phase)
 
 func _draw_deck_and_graveyard(side: int, rect: Rect2, identity_rect: Rect2, friendly: bool) -> void:
 	var gap := 6.0
@@ -1615,15 +1674,15 @@ func _draw_deck_and_graveyard(side: int, rect: Rect2, identity_rect: Rect2, frie
 	if grave == null:
 		grave = Button.new()
 		grave.name = "Graveyard%d" % side
+		grave.text = "☠"
+		grave.add_theme_font_size_override("font_size", 42)
+		for state: String in ["normal", "hover", "pressed", "focus"]:
+			grave.add_theme_stylebox_override(state, Adapter.panel_style(PANEL_FILL.lightened(0.05 if state == "hover" else 0.0), PANEL_EDGE, 4))
 		grave.pressed.connect(_open_graveyard.bind(side))
 		_widgets[key] = grave
 	_seen_widgets[key] = true
 	var graveyard: Array = _display_player(side).get("graveyard", [])
-	grave.text = "☠"
 	grave.tooltip_text = "%s graveyard · %d card%s" % [_player_name(side), graveyard.size(), "" if graveyard.size() == 1 else "s"]
-	grave.add_theme_font_size_override("font_size", 42)
-	for state: String in ["normal", "hover", "pressed", "focus"]:
-		grave.add_theme_stylebox_override(state, Adapter.panel_style(PANEL_FILL.lightened(0.05 if state == "hover" else 0.0), PANEL_EDGE, 4))
 	_place(_content, grave, grave_rect)
 
 func _open_graveyard(side: int) -> void:
@@ -2130,11 +2189,11 @@ func _player_name(side: int) -> String:
 	var player: Dictionary = engine.players[side]
 	return str(player.get("name", "You" if side == local_side else "Opponent"))
 
-func _identity_selected(side: int) -> void:
+func _identity_selected(side: int, inspect_only: bool = false) -> void:
 	if _sandbox.handles_ctrl_click():
 		_sandbox.open_player_editor(side)
 		return
-	if _pending_hand >= 0 or _pending_unit >= 0:
+	if not inspect_only and (_pending_hand >= 0 or _pending_unit >= 0):
 		_target(side, -1)
 		return
 	var player: Dictionary = _display_player(side)
@@ -2163,24 +2222,14 @@ func _identity_selected(side: int) -> void:
 		"YOUR PROFILE" if side == local_side else "OPPONENT PROFILE", content, Vector2(620, 260))
 
 func _show_help() -> void:
-	preload("res://mods/iconic_elements/scripts/popup.gd").information(self, "HOW TO PLAY", "Gold hand titles indicate playable cards; gold field borders indicate available activations. Click a card and choose a highlighted target if needed.\n\nYour mark and permanents generate quanta. Creatures and weapons attack when you press DONE or Spacebar. DONE requests a discard when your hand is full.\n\nClick a card for its complete rules. Hover a creature or Mark to inspect it. Scroll the permanent band to reach every support card. Click a permanent stack to choose an individual target or activation when needed.\n\nBlue outlined creature positions are flooded. FLOOD DANGER marks an unprotected creature that will drown after attacking; Water, Chroma, burrowed and immaterial creatures are protected. The safe positions follow native slot order, not the drawn rows.")
+	preload("res://mods/iconic_elements/scripts/popup.gd").information(self, "HOW TO PLAY", "Gold hand titles indicate playable cards; gold field borders indicate available activations. Click a card and choose a highlighted target if needed.\n\nYour mark and permanents generate quanta. Creatures and weapons attack when you press DONE or Spacebar. DONE requests a discard when your hand is full.\n\nClick a card for its complete rules. Hover a creature or Mark to inspect it. Scroll the permanent band to reach every support card. Click a permanent stack to choose an individual target or activation when needed.\n\nBlue outlined creature positions are flooded. FLOOD DANGER marks an unprotected creature that will drown after attacking; Water, Chroma, burrowed and immaterial creatures are protected. The safe positions follow native slot order, not the drawn rows.\n\nController: directions or left stick move the gold focus frame among available cards and native legal targets. A selects/plays/activates/confirms, X inspects without spending an action, B cancels a detail/armed target/discard before opening pause, left-stick press toggles free inspection, Start ends the turn and Back pauses. Y toggles the log. Keyboard uses arrows, configured Select/Inspect/Cancel/Free Inspection/End Turn actions from Settings; Spacebar retains DONE until directional navigation is engaged. Touch has a visible Cancel Target button while a target or discard is armed.")
 
 func _board_hotkeys_blocked() -> bool:
 	var focused := get_viewport().gui_get_focus_owner()
 	if focused is LineEdit or focused is TextEdit or focused is SpinBox:
 		return true
 	# PVP and shared audio settings can mount modal siblings or root overlays.
-	return _visible_board_modal(get_tree().root)
-
-func _visible_board_modal(node: Node) -> bool:
-	if node is CanvasItem and not node.is_visible_in_tree():
-		return false
-	if node is StyledConfirmDialog or node is StyledPromptDialog or node is DevConsoleController or node is AudioSettingsPopup or node is MiniGameSettingsPopup or node is PauseOverlay or node is ProfileCreatorOverlay:
-		return true
-	for child: Node in node.get_children():
-		if _visible_board_modal(child):
-			return true
-	return false
+	return InputGuard.blocked(self)
 
 func _mark_preview_card(side: int) -> Dictionary:
 	var mark := int(_display_player(side).get("mark", 0))
@@ -2193,6 +2242,8 @@ func _notification(what: int) -> void:
 		_mark_touch_index = -1
 		_mark_touch_frame = null
 		_hide_hover_preview()
+		_direction_navigation.reset()
+		if is_inside_tree() and engine != null and not _board_hotkeys_blocked(): _show_pause_overlay()
 
 func _input(event: InputEvent) -> void:
 	if _mark_touch_index >= 0:
@@ -2204,6 +2255,8 @@ func _input(event: InputEvent) -> void:
 			_hide_hover_preview()
 	if not is_visible_in_tree():
 		return
+	if event is InputEventMouseMotion:
+		_navigation.active = false
 	# Quanta pips and numeric labels are siblings of their panel rather than its children, so a
 	# top-level hit test makes the entire visible table honor the sandbox Ctrl+Click affordance.
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT \
@@ -2214,31 +2267,38 @@ func _input(event: InputEvent) -> void:
 				_sandbox.open_quanta_editor(side)
 				get_viewport().set_input_as_handled()
 				return
-	if not event is InputEventKey or not event.pressed or event.echo:
-		return
-	# PreviewController receives Escape first and consumes it while a detail is open.
-	# With no inspection surface, Escape always reaches the match exit action even if
-	# a stale board control still owns keyboard focus.
-	if event.is_action_pressed(&"ui_cancel") or event.keycode == KEY_ESCAPE:
-		if _preview != null and _preview.is_preview_visible():
-			return
-		if _pause_overlay != null and is_instance_valid(_pause_overlay):
-			return
+	if event is InputEventKey and (not event.pressed or event.echo): return
+	if _board_hotkeys_blocked(): return
+	if event.is_action_pressed(&"ie_cancel"):
+		if _preview != null and _preview.is_preview_visible(): _preview.hide_preview()
+		elif _pending_hand >= 0 or _pending_unit >= 0 or _discard_mode: _clear_selection()
+		else: _show_pause_overlay()
+	elif event.is_action_pressed(&"ie_pause"):
 		_show_pause_overlay()
-		get_viewport().set_input_as_handled()
-		return
-	if _board_hotkeys_blocked():
-		return
-	# Handle Tab before GUI focus navigation consumes it. The configurable action
-	# remains valid for controller/remapped input, while the literal key is the
-	# documented desktop shortcut.
-	if event.is_action_pressed(&"tcg_toggle_combat_log") or event.keycode == KEY_TAB:
+	elif event.is_action_pressed(&"ie_log") or event.is_action_pressed(&"tcg_toggle_combat_log"):
 		_combat_log.toggle_expanded()
-		get_viewport().set_input_as_handled()
-		return
-	if event.keycode == KEY_SPACE:
+	elif event.is_action_pressed(&"ie_end_turn"):
 		_end_turn()
-		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed(&"ie_select"):
+		# Retain the documented Spacebar DONE path until directional navigation is engaged.
+		if event is InputEventKey and event.keycode == KEY_SPACE and not _navigation.active:
+			_end_turn()
+		else: _select_device_entry(false)
+	elif event.is_action_pressed(&"ie_inspect"):
+		_select_device_entry(true)
+	elif event.is_action_pressed(&"ie_freeform"):
+		_navigation.freeform = not _navigation.freeform
+		_navigation.active = true
+		_navigation.rebuild(self)
+		_notice("Free inspection" if _navigation.freeform else "Available actions")
+	else:
+		for action: StringName in [&"ui_left", &"ui_right", &"ui_up", &"ui_down"]:
+			if event.is_action(action):
+				_navigation.active = true
+				get_viewport().set_input_as_handled()
+				return
+		return
+	get_viewport().set_input_as_handled()
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if _board_hotkeys_blocked():
@@ -2260,6 +2320,8 @@ func is_match_paused() -> bool:
 func _show_pause_overlay() -> void:
 	if _pause_overlay != null and is_instance_valid(_pause_overlay):
 		return
+	_direction_navigation.reset()
+	_clear_selection()
 	_pause_overlay = PauseOverlay.new()
 	_pause_overlay.setup(&"tcg_play", "Quit Match", true, &"iconic_elements", _particle_card_definitions,
 		func() -> HandCard: return HandTile.new(), Callable(),
@@ -2322,3 +2384,53 @@ func _place(parent: Node, control: Control, rect: Rect2) -> void:
 		control.reparent(parent, false)
 	control.position = rect.position
 	control.size = rect.size
+
+
+func _update_device_navigation(delta: float) -> void:
+	if _navigation_frame == null or engine == null: return
+	var blocked: bool = _board_hotkeys_blocked()
+	_cancel_target.visible = not blocked and (_pending_hand >= 0 or _pending_unit >= 0 or _discard_mode)
+	if blocked:
+		_direction_navigation.reset()
+		_navigation_frame.hide()
+		return
+	var direction: Vector2i = _direction_navigation.step(delta)
+	if not _navigation.active and direction == Vector2i.ZERO:
+		_navigation_frame.hide()
+		return
+	_navigation.rebuild(self)
+	if direction != Vector2i.ZERO: _navigation.move(direction)
+	var entry: Dictionary = _navigation.selected()
+	_navigation_frame.visible = _navigation.active and not entry.is_empty()
+	if not _navigation_frame.visible: return
+	var rect: Rect2 = entry.control.get_global_rect()
+	var inverse: Transform2D = _stage.get_global_transform_with_canvas().affine_inverse()
+	_navigation_frame.position = inverse * rect.position
+	_navigation_frame.size = rect.size / _stage.scale
+
+func _select_device_entry(inspect: bool) -> void:
+	_navigation.active = true
+	_navigation.rebuild(self)
+	var entry: Dictionary = _navigation.selected()
+	if entry.is_empty(): return
+	if inspect:
+		if not entry.card.is_empty() and not bool(entry.card.get("hidden", false)):
+			_preview.show_elements_card(entry.card, entry.control.get_global_rect().get_center())
+		elif entry.kind == "identity": _identity_selected(entry.side, true)
+		elif entry.kind == "graveyard": _open_graveyard(entry.side)
+		return
+	match str(entry.kind):
+		"hand":
+			if entry.side == local_side: _hand_selected(entry.index)
+			else: _target(entry.side, entry.uid)
+		"unit": _board_selected(entry.side, entry.uid)
+		"identity": _identity_selected(entry.side)
+		"graveyard": _open_graveyard(entry.side)
+		"mark": _preview.show_elements_card(entry.card, entry.control.get_global_rect().get_center())
+
+
+func _measure_bind_phase(category: StringName, started: int) -> int:
+	if not Metrics.enabled: return 0
+	var now: int = Time.get_ticks_usec()
+	Metrics.record(category, now - started)
+	return now

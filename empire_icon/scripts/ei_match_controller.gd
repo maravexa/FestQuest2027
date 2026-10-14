@@ -79,6 +79,14 @@ var _hud_dirty_t: float = 0.0
 ## The loading veil shown while the world streams in; exit is blocked while _building is true.
 var _loading_veil: EILoadingVeil = null
 var _building: bool = false
+var _touch_controls: Control
+var _cursor_marker: Label
+var _controller_cursor: bool = false
+var _window_focused: bool = true
+var _require_neutral: bool = false
+var _run_receipt: Dictionary = {}
+var _settlement: Dictionary = {}
+var _cancel_consumed_frame: int = -1
 
 
 # ---------------------------------------------------------------------------
@@ -124,14 +132,21 @@ func _build_viewport() -> void:
 ## Called by EIMainController after instantiation (mirrors TD's battle setup contract).
 func setup(cfg: Dictionary) -> void:
 	config = cfg
+	EmpireIconSaveManager.set_faction(int(cfg.get("player_faction", Constants.GuildFaction.IMPERIAL_LEGION)))
+	config["hero_deck"] = EmpireIconSaveManager.resolve_roster()
 	map = EILibrary.get_map(StringName(cfg.get("map_id", &"ei_m1_twin_harbors")))
 	if map.is_empty():
 		map = EILibrary.maps()[0]
 
+	var practice: bool = bool(cfg.get("practice", false)) or int(cfg.get("player_faction", Constants.GuildFaction.IMPERIAL_LEGION)) not in EILibrary.S25_GUILDS
+	for enemy: Variant in cfg.get("enemy_factions", [cfg.get("enemy_faction", Constants.GuildFaction.SHADOW_LEGION)]):
+		if int(enemy) not in EILibrary.S25_GUILDS: practice = true
+	_run_receipt = EmpireIconSaveManager.begin_run(StringName(map.get("id", &"")), practice)
+
 	_world = EIWorld.new()
 	_vp.add_child(_world)
 	_rig = RTSCameraRig.new()
-	_rig.self_drive = true
+	_rig.self_drive = false
 	# Hold SHIFT to free WASD/Q/E for the bottom-bar building hotkeys (Shift+key) without the camera
 	# also panning/rotating on those keys.
 	_rig.suspend_keys_on_shift = true
@@ -143,6 +158,7 @@ func setup(cfg: Dictionary) -> void:
 	# camera getter (so it positions itself beside the entity), and a callback to refresh the bottom bar
 	# after an action. Created before the first await so _process never sees world != null with a null panel.
 	_building_panel = EIBuildingPanel.new()
+	_building_panel.reserved_height = func() -> float: return _hud_component.reserved_height
 	_building_panel.setup(_world, _hud, func() -> Camera3D: return _rig.get_camera() if _rig != null else null, _refresh_hud, _open_research)
 
 	# The in-match research tree popup is its own overlay component (read-only EIResearchTreeCanvas). The
@@ -176,7 +192,7 @@ func setup(cfg: Dictionary) -> void:
 		map,
 		int(cfg.get("player_faction", Constants.GuildFaction.IMPERIAL_LEGION)),
 		enemy_factions,
-		cfg.get("hero_deck", []),
+		config.get("hero_deck", []),
 		ai_personalities)
 
 	_rig.bounds_half = _world.half_size
@@ -193,6 +209,7 @@ func setup(cfg: Dictionary) -> void:
 	_loading_veil.queue_free()
 	_loading_veil = null
 	_building = false
+	load("res://shared/util/mini_game_renderer_settings.gd").attach(_world, _vp, &"empire")
 
 
 # ---------------------------------------------------------------------------
@@ -223,6 +240,8 @@ func _build_hud() -> void:
 	_combat_log.offset_bottom = COMBAT_LOG_BAR_HEIGHT
 	_combat_log.exit_requested.connect(func() -> void: handle_back())
 	_combat_log.command_submitted.connect(_on_combat_log_command)
+	_combat_log.dev_command_executed.connect(func(_command: String) -> void:
+		EmpireIconSaveManager.mark_run_assisted(_run_receipt))
 	hud.add_child(_combat_log)
 
 	# The thick bottom command bar (build grid · center cluster · god-ability grid) is its own component
@@ -232,6 +251,7 @@ func _build_hud() -> void:
 	_hud_component = EIHud.new()
 	_hud_component.setup(hud, _arm_building, _arm_ability, _on_idle_villager_pressed)
 	_hud_component.build()
+	_hud_component.layout_changed.connect(_layout_touch_controls)
 
 	_status_label = EIWidgets.make_label("")
 	_status_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -249,6 +269,24 @@ func _build_hud() -> void:
 
 	# (The match title and the top-right Exit button now live on the shared combat-log top bar created
 	# above; its X routes through handle_back() to the same Resume / Exit Skirmish pause prompt.)
+
+	_cursor_marker = Label.new()
+	_cursor_marker.text = "⊕"
+	_cursor_marker.add_theme_font_size_override("font_size", 28)
+	_cursor_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cursor_marker.visible = false
+	hud.add_child(_cursor_marker)
+	_touch_controls = load("res://shared/ui/gameplay_touch_controls.gd").new()
+	add_child(_touch_controls)
+	var move_actions: Array[StringName] = [&"ei_pan_left", &"ei_pan_right", &"ei_pan_up", &"ei_pan_down"]
+	var aim_actions: Array[StringName] = [&"ei_cursor_left", &"ei_cursor_right", &"ei_cursor_up", &"ei_cursor_down"]
+	_touch_controls.setup(
+		move_actions,
+		{&"ei_select": "Select", &"ei_command": "Command", &"ei_cancel": "Cancel",
+		 &"ei_select_next": "Next", &"ei_zoom_in": "+", &"ei_zoom_out": "−"},
+		aim_actions)
+	_layout_touch_controls()
+	resized.connect(_layout_touch_controls)
 
 	_marquee = EIMarqueeOverlay.new()
 	add_child(_marquee)
@@ -361,6 +399,11 @@ func _on_combat_log_command(command: String) -> void:
 ## buttons regardless of their focus mode. While typing in the chat box it is just swallowed (so Tab
 ## there does nothing odd) rather than toggling the log.
 func _input(event: InputEvent) -> void:
+	if _world != null and event.is_action_pressed("ei_cancel"):
+		_cancel_consumed_frame = Engine.get_process_frames()
+		handle_back()
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_TAB:
 		if not (get_viewport().gui_get_focus_owner() is LineEdit) and _combat_log != null:
 			_combat_log.toggle_expanded()
@@ -373,7 +416,7 @@ func _input(event: InputEvent) -> void:
 ## flows through handle_back() from the CyberGIRL. The HUD buttons also arm everything, so they stay
 ## usable even where the hotkeys' unhandled-input path is unreliable.
 func _unhandled_input(event: InputEvent) -> void:
-	if _world == null or _end_overlay != null or _pause_overlay != null or _building:
+	if not _gameplay_input_enabled():
 		return
 	for i in range(EIGodAbilities.SLOT_COUNT):
 		if event.is_action_pressed("ei_ability_%d" % (i + 1)):
@@ -398,11 +441,21 @@ func _unhandled_input(event: InputEvent) -> void:
 ## parent PanelContainer can't swallow the click. Left/right click + wheel + motion behave exactly
 ## as before — only the delivery path changed from _unhandled_input to this _gui_input handler.
 func _on_world_gui_input(event: InputEvent) -> void:
-	if _world == null or _rig == null or _end_overlay != null or _pause_overlay != null or _building:
+	if not _gameplay_input_enabled():
 		return
 	var camera := _rig.get_camera()
 	var mouse_local: Vector2 = _vp_container.get_local_mouse_position()
-	if event is InputEventMouseButton:
+	if event is InputEventScreenTouch and event.pressed:
+		_last_mouse_local = event.position
+		_controller_cursor = true
+		var focus_owner: Control = get_viewport().gui_get_focus_owner()
+		if focus_owner != null: focus_owner.release_focus()
+		_handle_mouse_motion(camera, _last_mouse_local)
+		if _selection.selected.is_empty() or _targeter.is_armed() or _placement.is_armed():
+			_activate_at_cursor(false)
+	elif event is InputEventMouseButton:
+		_controller_cursor = false
+		_last_mouse_local = mouse_local
 		_handle_mouse_button(event, camera, mouse_local)
 	elif event is InputEventMouseMotion:
 		_handle_mouse_motion(camera, mouse_local)
@@ -995,7 +1048,8 @@ func _pick_resource(camera: Camera3D, mouse_local: Vector2):
 # ---------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
-	if _world == null:
+	_drive_device_input(delta)
+	if _world == null or _building or _pause_overlay != null or _end_overlay != null:
 		return
 	_hud_dirty_t -= delta
 	if _hud_dirty_t <= 0.0:
@@ -1047,14 +1101,29 @@ func _on_match_over(player_won: bool) -> void:
 
 
 func _show_end_overlay(player_won: bool) -> void:
+	_reset_device_input()
+	if _pause_overlay != null:
+		_pause_overlay.queue_free()
+		_pause_overlay = null
 	_ended_won = player_won
+	_world.process_mode = Node.PROCESS_MODE_DISABLED
+	_settlement = EmpireIconSaveManager.settle_run(_run_receipt, player_won)
 	# The shared end-of-match screen. A skirmish cannot be replayed from here (the map is rebuilt
 	# from the menu), so it shows only the Return button.
 	var overlay := MatchResultOverlay.new()
 	add_child(overlay)
-	overlay.setup(player_won, _result_opts(player_won))
-	overlay.continue_requested.connect(
-		func() -> void: match_finished.emit(StringName(map.get("id", &"")), player_won))
+	var opts: Dictionary = _result_opts(player_won)
+	var saved: bool = bool(_settlement.get("saved", false))
+	if not saved:
+		opts["note"] = "Progress could not be saved: %s" % str(_settlement.get("error", "Unknown error"))
+		opts["show_retry"] = true
+		opts["retry_label"] = "Retry Save"
+		opts["continue_label"] = "Leave Unsaved"
+	elif not bool(_settlement.get("qualified", false)):
+		opts["note"] = "Practice or assisted run — no progression awarded."
+	overlay.setup(player_won, opts)
+	overlay.retry_requested.connect(_retry_terminal_save)
+	overlay.continue_requested.connect(_return_after_result)
 	_end_overlay = overlay
 
 
@@ -1112,7 +1181,7 @@ func handle_back() -> bool:
 		return true
 	if _end_overlay != null:
 		# Match already decided — ESC returns to the Empire Icon menu, like the Return button.
-		match_finished.emit(StringName(map.get("id", &"")), _ended_won)
+		_return_after_result()
 		return true
 	if _targeter.is_armed():
 		_targeter.cancel()
@@ -1143,6 +1212,7 @@ func handle_back() -> bool:
 func _show_pause_menu() -> void:
 	if _pause_overlay != null:
 		return
+	_reset_device_input()
 	# Freeze the simulation while the menu is up (a true RTS pause). The camera rig and this
 	# controller live outside _world, so the menu stays responsive and the view still pans.
 	if _world != null:
@@ -1156,7 +1226,7 @@ func _show_pause_menu() -> void:
 	overlay.setup(&"empire_play", "Exit Skirmish")
 	overlay.resumed.connect(_resume_from_pause)
 	overlay.quit_requested.connect(
-		func() -> void: match_finished.emit(StringName(map.get("id", &"")), false))
+		func() -> void: _show_end_overlay(false))
 	_pause_overlay = overlay
 
 
@@ -1177,3 +1247,111 @@ func _make_menu_button(text: String) -> Button:
 	b.text = text
 	MenuStyle.style_menu_button(b, 24, 260, 48)
 	return b
+
+
+## Layout touch regions over the playable field, above the actual responsive command bar.
+func _layout_touch_controls() -> void:
+	if _touch_controls == null: return
+	_touch_controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_touch_controls.offset_top = COMBAT_LOG_BAR_HEIGHT
+	_touch_controls.offset_bottom = -_hud_component.reserved_height if _hud_component != null else -EIHud.BOTTOM_BAR_HEIGHT
+
+func _gameplay_input_enabled() -> bool:
+	if _world == null or _rig == null or _building or not _window_focused or _pause_overlay != null or _end_overlay != null:
+		return false
+	if _research_popup != null and _research_popup.is_open(): return false
+	if _combat_log != null and _combat_log.is_expanded(): return false
+	var owner: Control = get_viewport().gui_get_focus_owner()
+	return not (owner is LineEdit or owner is TextEdit)
+
+func _reset_device_input() -> void:
+	_left_dragging = false
+	_selection.marquee_active = false
+	_require_neutral = true
+	if _marquee != null:
+		_marquee.active = false
+		_marquee.queue_redraw()
+	if _touch_controls != null: _touch_controls.reset()
+	if _cursor_marker != null: _cursor_marker.visible = false
+
+## Same authoritative click/command handlers for touch and controller actions.
+func _activate_at_cursor(command: bool) -> void:
+	var button := InputEventMouseButton.new()
+	button.button_index = MOUSE_BUTTON_RIGHT if command else MOUSE_BUTTON_LEFT
+	button.pressed = true
+	_handle_mouse_button(button, _rig.get_camera(), _last_mouse_local)
+	if not command:
+		button.pressed = false
+		_handle_mouse_button(button, _rig.get_camera(), _last_mouse_local)
+
+func _drive_device_input(delta: float) -> void:
+	var enabled: bool = _gameplay_input_enabled()
+	if _touch_controls != null: _touch_controls.set_enabled(enabled)
+	if not enabled:
+		_reset_device_input()
+		return
+	var pan_dir: Vector2 = Input.get_vector("ei_pan_left", "ei_pan_right", "ei_pan_up", "ei_pan_down")
+	var cursor_dir: Vector2 = Input.get_vector("ei_cursor_left", "ei_cursor_right", "ei_cursor_up", "ei_cursor_down")
+	if _require_neutral:
+		if pan_dir == Vector2.ZERO and cursor_dir == Vector2.ZERO and not Input.is_action_pressed("ei_select") and not Input.is_action_pressed("ei_command") and Input.get_axis("ei_rotate_right", "ei_rotate_left") == 0.0:
+			_require_neutral = false
+		return
+	if not Input.is_key_pressed(KEY_SHIFT):
+		_rig.pan(Vector2(pan_dir.x, -pan_dir.y), delta)
+		_rig.rotate_yaw(Input.get_axis("ei_rotate_right", "ei_rotate_left") * deg_to_rad(RTSCameraRig.ROTATE_SPEED_DEG) * delta)
+	if cursor_dir != Vector2.ZERO:
+		var focus_owner: Control = get_viewport().gui_get_focus_owner()
+		if focus_owner != null: focus_owner.release_focus()
+		if not _controller_cursor: _last_mouse_local = _vp.size * 0.5
+		_controller_cursor = true
+		_last_mouse_local += cursor_dir * 500.0 * delta
+		_last_mouse_local = _last_mouse_local.clamp(Vector2.ZERO, Vector2(_vp.size.x, maxf(0.0, size.y - _hud_component.reserved_height)))
+		_handle_mouse_motion(_rig.get_camera(), _last_mouse_local)
+	_cursor_marker.visible = _controller_cursor
+	_cursor_marker.position = _last_mouse_local - Vector2(12, 18)
+	if Input.is_action_just_pressed("ei_cancel") and _cancel_consumed_frame != Engine.get_process_frames():
+		handle_back()
+		return
+	if Input.is_action_just_pressed("ei_zoom_in"): _rig.zoom(-1)
+	if Input.is_action_just_pressed("ei_zoom_out"): _rig.zoom(1)
+	if Input.is_action_just_pressed("ei_select_next"):
+		_selection.prune()
+		var units: Array = _world.get_units(_world.player_faction).filter(func(u) -> bool: return is_instance_valid(u) and u.is_targetable())
+		if not units.is_empty():
+			var index: int = units.find(_selection.selected[0]) if not _selection.selected.is_empty() else -1
+			var unit = units[(index + 1) % units.size()]
+			_building_panel.close()
+			var focus_owner: Control = get_viewport().gui_get_focus_owner()
+			if focus_owner != null: focus_owner.release_focus()
+			_selection.select_only(unit)
+			_rig.set_focus(unit.global_position)
+	if Input.is_action_just_pressed("ei_select") and not (get_viewport().gui_get_focus_owner() is BaseButton): _activate_at_cursor(false)
+	if Input.is_action_just_pressed("ei_command"): _activate_at_cursor(true)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_window_focused = false
+		_reset_device_input()
+		if _world != null and not _building and _end_overlay == null: _show_pause_menu()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_window_focused = true
+
+
+func _retry_terminal_save() -> void:
+	if _end_overlay != null:
+		_end_overlay.queue_free()
+		_end_overlay = null
+	_show_end_overlay(_ended_won)
+
+func _return_after_result() -> void:
+	if bool(_settlement.get("saved", false)):
+		match_finished.emit(StringName(map.get("id", &"")), _ended_won)
+		return
+	var dialog := StyledConfirmDialog.new()
+	dialog.setup("Leave without saving?", "This match's progress has not been saved. Retry Save remains available on the result screen.", "Leave Unsaved", "Stay")
+	dialog.z_index = 1000
+	add_child(dialog)
+	dialog.confirmed.connect(func() -> void:
+		match_finished.emit(StringName(map.get("id", &"")), _ended_won))
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup()

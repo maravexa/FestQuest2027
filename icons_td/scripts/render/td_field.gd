@@ -14,6 +14,8 @@
 class_name TDField
 extends Control
 
+const InputGuard = preload("res://shared/util/gameplay_input_guard.gd")
+
 const TDPresentation = preload("res://icons_td/scripts/render/td_authored_presentation.gd")
 
 ## Emitted after a successful placement so the HUD can refresh affordability, and when the player
@@ -91,6 +93,7 @@ var _board_layer: TDBoardLayer = null
 var _long_press: UITouch.LongPressTracker = null
 ## Where the current touch press landed, so the long-press acts on the cell under the FINGER.
 var _touch_press_pos: Vector2 = Vector2.ZERO
+var _controller_cursor: bool = false
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -229,6 +232,7 @@ func _on_resized() -> void:
 func _relayout() -> void:
 	if engine != null and size.x > 0.0 and size.y > 0.0:
 		engine.set_layout(size)
+		if _controller_cursor: _special_cursor = engine.cell_to_world(_hover_cell)
 		if _board_layer != null:
 			_board_layer.queue_redraw()  # the static board only needs repainting when the layout changes
 		queue_redraw()
@@ -249,9 +253,10 @@ func _process(delta: float) -> void:
 # ---------------------------------------------------------------------------
 
 func _gui_input(event: InputEvent) -> void:
-	if engine == null:
+	if engine == null or time_scale <= 0.0 or InputGuard.blocked(self):
 		return
 	if event is InputEventMouseMotion:
+		_controller_cursor = false
 		_special_cursor = event.position
 		_hover_cell = engine.world_to_cell(event.position)
 		if _long_press != null:
@@ -410,6 +415,9 @@ func _draw() -> void:
 	_draw_towers(cs)
 	_draw_enemies(cs)
 	_draw_placement_preview(cs)
+	if _controller_cursor:
+		var center: Vector2 = engine.cell_to_world(_hover_cell)
+		draw_rect(Rect2(center - Vector2.ONE * cs * 0.47, Vector2.ONE * cs * 0.94), Color(1.0, 0.9, 0.25), false, 3.0)
 
 ## Loads (and caches) a per-cell texture by res:// path; tolerant of raw images written by the editor.
 func _cell_texture(path: String) -> Texture2D:
@@ -577,3 +585,40 @@ func _rarity_color(e: TDEnemy) -> Color:
 	if e != null and e.inst != null and e.inst.definition != null:
 		return Constants.RARITY_COLORS.get(e.inst.definition.rarity, Color(0.7, 0.7, 0.75))
 	return Color(0.7, 0.7, 0.75)
+
+
+func move_controller_cursor(direction: Vector2i) -> void:
+	if engine == null or engine.game_over: return
+	if _hover_cell.x < 0: _hover_cell = Vector2i(engine.cols / 2, engine.rows / 2)
+	_hover_cell = Vector2i(clampi(_hover_cell.x + direction.x, 0, engine.cols - 1), clampi(_hover_cell.y + direction.y, 0, engine.rows - 1))
+	_controller_cursor = true
+	_special_cursor = engine.cell_to_world(_hover_cell)
+	_refresh_preview()
+	queue_redraw()
+
+func confirm_controller_cursor() -> void:
+	if not _controller_cursor: move_controller_cursor(Vector2i.ZERO)
+	_handle_left_click(_hover_cell, _special_cursor)
+
+func inspect_controller_cursor() -> void:
+	if not _controller_cursor: move_controller_cursor(Vector2i.ZERO)
+	if _preview == null or engine == null: return
+	var entity: Object = _preview.entity_at(engine, _special_cursor)
+	_preview.pin(entity)
+	_set_selected_tower(entity as TDTower)
+	_refresh_preview()
+
+func cancel_selection() -> bool:
+	if selected_card != null:
+		set_selected_card(null)
+		return true
+	if _selected_tower != null:
+		_set_selected_tower(null)
+		_preview.clear()
+		_refresh_preview()
+		return true
+	return false
+
+func suspend_input() -> void:
+	_recall_source.clear()
+	if _long_press != null: _long_press.handle_release()

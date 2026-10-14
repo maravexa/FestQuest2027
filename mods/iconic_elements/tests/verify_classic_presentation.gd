@@ -581,7 +581,7 @@ func run() -> void:
 	await battle.wait_for_presentations()
 	await get_tree().process_frame
 	check(battle._combat_log is CombatLogController, "shared top bar remains")
-	check(battle._combat_log.left_action == battle._end_button and battle._end_button.get_global_rect().position.x < 12, "DONE action occupies the top-left of the shared bar")
+	check(battle._end_button.get_global_rect().position.x < 12 and battle._combat_log.get_global_rect().encloses(battle._end_button.get_global_rect()), "DONE action occupies the top-left of the shared bar")
 	check(battle._end_button.text == "DONE (spacebar)", "active turn names the Spacebar shortcut on the DONE button")
 	for control: Control in [battle._combat_log._toggle_btn, battle._combat_log._preview_label, battle._combat_log._speed_btn, battle._combat_log._sound_btn, battle._combat_log._exit_btn]:
 		check(not control.get_global_rect().intersects(battle._end_button.get_global_rect()), "left END action leaves log and right-side controls uncovered")

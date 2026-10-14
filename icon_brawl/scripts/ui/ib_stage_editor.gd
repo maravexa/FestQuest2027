@@ -400,6 +400,10 @@ func _on_save_pressed() -> void:
 	# Keep the two parallel arrays the same length before persisting.
 	while _def.pass_through.size() < _def.platforms.size():
 		_def.pass_through.append(false)
+	var issues: Array[String] = preload("res://shared/util/mod_content_validation.gd").errors("brawl_stage", _def)
+	if not issues.is_empty():
+		_set_status("; ".join(issues), false)
+		return
 	var path: String = IBStageLibrary.stage_def_path(_def.id)
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	var err: int = ResourceSaver.save(_def, path)

@@ -4,7 +4,7 @@
 ## synchronously the moment a grid was built — a visible startup hitch with hundreds of card-art images)
 ## into a shared widget every editor / shop asset picker can drop in. It:
 ##   • scans a set of res:// roots for image files (via ImageLibrary — a cheap path-only walk),
-##   • builds the clickable cells IMMEDIATELY (so the grid appears instantly), then
+##   • binds only visible cells and an overscan row, then
 ##   • streams the thumbnails in LAZILY through a LazyLoader (a few per frame, or fully off the main
 ##     thread via JobSystem when available) so opening the picker never stalls the game,
 ##   • offers an optional "Upload…" button that imports a NEW picture off the OS file browser, and
@@ -16,6 +16,7 @@
 ## reveal, but for raw textures rather than full card widgets.
 class_name ImagePickerGrid
 extends VBoxContainer
+const Artwork = preload("res://shared/ui/artwork_service.gd")
 
 ## Emitted when the user clicks a thumbnail (selection only — the consumer decides how to commit it).
 signal image_selected(path: String)
@@ -37,10 +38,13 @@ var _upload_base: String = "upload"
 var _show_upload: bool = true
 
 var _selected_path: String = ""
+var _retry_cells: Dictionary = {}
 var _cells: Array[Dictionary] = []  # {button: Button, path: String, entry: AssetEntry}
-var _grid: FlowContainer = null
+var _grid: VirtualAssetGrid = null
 var _loader: LazyLoader = null
+var _artwork: Node
 var _file_dialog: FileDialog = null
+var _empty_label: Label
 
 # Cached path-only scan (cheap; no textures). Rescanned after an Upload or an explicit refresh().
 var _scan_cache: Array[Dictionary] = []
@@ -88,6 +92,8 @@ func refresh() -> void:
 # ---------------------------------------------------------------------------
 
 func _build() -> void:
+	if _grid != null and is_instance_valid(_grid):
+		_grid._apply_window(Vector2i.ZERO)
 	if _loader != null:
 		_loader.reset()
 	# Free only the visual (Control) children — the rebuilt header / upload / grid. Non-Control helper
@@ -97,6 +103,7 @@ func _build() -> void:
 		if c is Control:
 			c.queue_free()
 	_cells.clear()
+	_retry_cells.clear()
 
 	# Subclass seam: AssetPickerGrid builds its filter bar here, above the grid. No-op in the base.
 	_build_header()
@@ -107,10 +114,13 @@ func _build() -> void:
 		upload.pressed.connect(_on_upload_pressed)
 		add_child(upload)
 
-	_grid = FlowContainer.new()
+	_grid = VirtualAssetGrid.new()
+	_grid.cell_size = thumb_size
+	_grid.cell_bound.connect(_bind_cell)
+	_grid.cell_released.connect(_release_cell)
+	_grid.window_changed.connect(_highlight)
+	_grid.item_pressed.connect(_on_cell_pressed)
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_grid.add_theme_constant_override("h_separation", 6)
-	_grid.add_theme_constant_override("v_separation", 6)
 	_grid_scroll = null
 	if pin_filters:
 		_grid_scroll = ScrollContainer.new()
@@ -122,6 +132,9 @@ func _build() -> void:
 		_grid_scroll.add_child(_grid)
 	else:
 		add_child(_grid)
+	_empty_label = Label.new()
+	_empty_label.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
+	add_child(_empty_label)
 	_fill_grid()
 
 func get_grid_scroll_container() -> ScrollContainer:
@@ -133,48 +146,86 @@ func get_grid_scroll_container() -> ScrollContainer:
 func _fill_grid() -> void:
 	if _grid == null or not is_instance_valid(_grid):
 		return
-	for c: Node in _grid.get_children():
-		c.queue_free()
-	_cells.clear()
 	if _loader != null:
 		_loader.reset()
-
-	var entries: Array[AssetEntry] = _row_entries()
-	if entries.is_empty():
-		var empty := Label.new()
-		empty.text = _empty_text()
-		empty.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
-		_grid.add_child(empty)
-		return
-
-	var grid_ref: WeakRef = weakref(self)
-	for entry: AssetEntry in entries:
-		var btn := Button.new()
-		btn.custom_minimum_size = thumb_size
-		btn.expand_icon = true
-		btn.add_theme_constant_override("icon_max_width", int(thumb_size.x))
-		btn.tooltip_text = entry.name
-		btn.pressed.connect(_on_cell_pressed.bind(entry))
-		_grid.add_child(btn)
-		_cells.append({"button": btn, "path": entry.path, "entry": entry})
-		# Some entries (3D models) can't decode to a Texture2D via load(); a subclass renders those a
-		# different way (off-screen viewport) and takes over the cell's icon. Skip the lazy path for them.
-		if _apply_special_thumbnail(entry, btn):
-			continue
-		# Lazy thumbnail via the shared AssetEntry contract: `produce` is PURE (decode / pass-through, safe
-		# off-thread on a JobSystem worker); the texture hook runs on the MAIN thread.
-		# Both references are weak: a queued completion must not retain or call a freed picker.
-		var produce: Callable = entry.thumbnail_produce()
-		var button_ref: WeakRef = weakref(btn)
-		var apply := func(result: Variant) -> void:
-			var target: Button = button_ref.get_ref() as Button
-			var owner_grid: Node = grid_ref.get_ref() as Node
-			if target != null and owner_grid != null and not target.is_queued_for_deletion() and not owner_grid.is_queued_for_deletion():
-				var tex: Texture2D = owner_grid._thumbnail_texture(entry, result)
-				if tex != null:
-					target.icon = tex
-		_loader.enqueue(produce, apply)
+	_retry_cells.clear()
+	var entries := _row_entries()
+	if _empty_label != null:
+		_empty_label.text = _empty_text()
+		_empty_label.visible = entries.is_empty()
+	_grid.set_items(entries)
 	_highlight()
+
+func _release_cell(button: Button) -> void:
+	_retry_cells.erase(button.get_instance_id())
+	if button.has_meta("artwork_token"):
+		if is_instance_valid(_artwork):
+			_artwork.cancel(int(button.get_meta("artwork_token")))
+		button.remove_meta("artwork_token")
+	for index: int in range(_cells.size() - 1, -1, -1):
+		if _cells[index].button == button:
+			_cells.remove_at(index)
+	if button.has_meta("model_token") and has_method("_cancel_model_thumbnail"):
+		call("_cancel_model_thumbnail", button)
+
+func _bind_cell(entry: AssetEntry, button: Button) -> void:
+	_cells.append({"button": button, "path": entry.path, "entry": entry})
+	if not _queue_thumbnail(entry, button):
+		_retry_cells[button.get_instance_id()] = {"button": weakref(button), "entry": entry, "token": int(button.get_meta("asset_token"))}
+
+func _queue_thumbnail(entry: AssetEntry, button: Button) -> bool:
+	if _apply_special_thumbnail(entry, button):
+		return int(button.get_meta("model_token", 0)) >= 0
+	var token := int(button.get_meta("asset_token"))
+	var button_ref: WeakRef = weakref(button)
+	var grid_ref: WeakRef = weakref(self)
+	var valid := func() -> bool:
+		var target: Button = button_ref.get_ref() as Button
+		return target != null and not target.is_queued_for_deletion() and int(target.get_meta("asset_token", -1)) == token
+	var apply := func(result: Variant) -> void:
+		var owner_grid: Node = grid_ref.get_ref() as Node
+		if valid.call() and owner_grid != null and not owner_grid.is_queued_for_deletion():
+			var target: Button = button_ref.get_ref() as Button
+			target.icon = owner_grid._thumbnail_texture(entry, result)
+	var reference := _artwork_reference(entry)
+	if not reference.is_empty():
+		var receive := func(texture: Texture2D) -> void: apply.call(texture)
+		_artwork = Artwork.shared()
+		var subscription := int(_artwork.subscribe(reference, self, receive))
+		button.set_meta("artwork_token", subscription)
+		return subscription >= 0
+	return _loader.enqueue(entry.thumbnail_produce(), apply, valid)
+
+## Path metadata only; exported imported textures use asynchronous shared loading.
+## Editors still resize raw source images on detached workers before constructing thumbnails.
+func _artwork_reference(entry: AssetEntry) -> Dictionary:
+	if entry.runtime_texture != null:
+		return {"texture": entry.runtime_texture}
+	if entry.card_id != &"":
+		var database := get_node_or_null("/root/CardDatabase")
+		if database != null and database.has_method("get_card_artwork_reference"):
+			return database.get_card_artwork_reference(entry.card_id)
+	if not OS.has_feature("editor") and entry.path.begins_with("res://") and entry.path.get_extension().to_lower() in ["png", "jpg", "jpeg", "webp", "svg", "bmp"]:
+		return {"path": entry.path}
+	return {}
+
+func _exit_tree() -> void:
+	if _grid != null and is_instance_valid(_grid):
+		_grid._apply_window(Vector2i.ZERO)
+	if _loader != null and is_instance_valid(_loader):
+		_loader.reset()
+
+
+func _process(_delta: float) -> void:
+	for id: Variant in _retry_cells.keys():
+		var pending: Dictionary = _retry_cells[id]
+		var button: Button = pending.button.get_ref() as Button
+		if button == null or int(button.get_meta("asset_token", -1)) != int(pending.token):
+			_retry_cells.erase(id)
+		elif _queue_thumbnail(pending.entry, button):
+			_retry_cells.erase(id)
+		else:
+			break
 
 
 ## Resolve a produced thumbnail on the main thread while retaining the shared bounded scheduler.

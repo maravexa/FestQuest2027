@@ -65,6 +65,10 @@ var _status_label: Label = null
 ## (false → the AI idles and does nothing, a stationary practice dummy).
 var _ai_enabled: bool = true
 
+var _touch: Control = null
+var _finished_emitted: bool = false
+var _run: Dictionary = {}
+var _settlement: Dictionary = {}
 var _pause_overlay: Control = null
 var _end_overlay: Control = null
 var _ended_won: bool = false
@@ -112,8 +116,17 @@ func setup(cfg: Dictionary) -> void:
 		if not all.is_empty():
 			stage_def = all[0]
 
+	_run = IconBrawlSaveManager.begin_run(_stage_id(), _stage_id() != &"ib_skybridge" or IBMoveLibrary.has_custom_moves())
 	_build_world()
 	_spawn_fighters()
+	load("res://shared/util/mini_game_renderer_settings.gd").attach(_vp, _vp, &"brawl")
+	_touch = load("res://shared/ui/gameplay_touch_controls.gd").new()
+	add_child(_touch)
+	_touch.setup([&"brawl_move_left", &"brawl_move_right", &"brawl_jump", &"brawl_drop"], {
+		&"brawl_attack_weak": "Weak", &"brawl_attack_strong": "Strong", &"brawl_special": "Special",
+		&"brawl_jump": "Jump", &"brawl_shield": "Shield", &"brawl_dodge": "Dodge",
+		&"brawl_grab": "Grab", &"brawl_drop": "Drop", &"brawl_pause": "Pause",
+	})
 	_refresh_hud()
 
 
@@ -187,21 +200,7 @@ func _spawn_fighters() -> void:
 ## The Icons to field: the player's rostered fighters first, padded from the S25 Icon pool so there are
 ## always at least two distinct brawlers.
 func _resolve_roster() -> Array[CardDefinition]:
-	var out: Array[CardDefinition] = []
-	var seen: Dictionary = {}
-	for id: StringName in IconBrawlSaveManager.get_deck():
-		var card: CardDefinition = CardDatabase.get_card(id)
-		if card != null and not seen.has(card.id):
-			out.append(card)
-			seen[card.id] = true
-	if out.size() < 2:
-		for card: CardDefinition in IconUnitProfile.icon_cards(config.get("season_filter", [Constants.Season.S25])):
-			if card != null and not seen.has(card.id):
-				out.append(card)
-				seen[card.id] = true
-			if out.size() >= 2:
-				break
-	return out
+	return IconBrawlSaveManager.resolve_roster()
 
 
 # ---------------------------------------------------------------------------
@@ -269,6 +268,9 @@ func _build_hud() -> void:
 
 		var name_label := Label.new()
 		name_label.text = "Fighter %d" % (i + 1)
+		name_label.custom_minimum_size.x = 120.0
+		name_label.clip_text = true
+		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		name_label.add_theme_font_size_override("font_size", 16)
 		name_label.add_theme_color_override("font_color", Color(0.8, 0.85, 0.95))
 		_outline_hud(name_label, 16)
@@ -322,10 +324,13 @@ func _build_hud() -> void:
 	_status_label.position = Vector2(-200.0, 20.0)
 	_status_label.custom_minimum_size = Vector2(400.0, 0.0)
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status_label.offset_left = -200.0
+	_status_label.offset_right = 200.0
 	_status_label.add_theme_font_size_override("font_size", 18)
 	_status_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.7))
 	_outline_hud(_status_label, 18)
-	_status_label.text = "A/D move · W jump×2 · J jab · K hook · L special · Space shield · Shift dodge · I grab · S down"
+	_status_label.text = "Move · Jump ×2 · Weak / Strong / Special · Shield · Dodge · Grab · Drop — see Settings for bindings"
 	hud.add_child(_status_label)
 
 
@@ -394,6 +399,7 @@ func _update_shield_row(row: HBoxContainer, lit: int, capacity: int) -> void:
 # ---------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	if _end_overlay == null and _pause_overlay == null and Input.is_action_just_pressed(&"brawl_pause"): _show_pause_menu()
 	if _camera != null:
 		var positions: Array = []
 		for f: IBFighter in _fighters:
@@ -420,7 +426,7 @@ func on_hit_connected(world_pos: Vector3, element: int, is_counter: bool = false
 	# etc.), plus the debug sphere where the hitbox connected (the stage is at world origin, so the hitbox
 	# world position is also its local position under the stage).
 	if _stage != null:
-		ImpactBurst.spawn(_stage, world_pos, element)
+		ImpactBurst.spawn(_stage, world_pos, element, 1.0, 1.0, &"brawl")
 		IBDebugFx.spawn_hit_marker(_stage, world_pos, marker)
 
 
@@ -494,13 +500,29 @@ func on_fighter_ko(who: IBFighter) -> void:
 func _on_match_over(player_won: bool) -> void:
 	if _end_overlay != null:
 		return
+	_reset_player_intent()
+	if _touch != null: _touch.set_enabled(false)
+	if _vp != null: _vp.process_mode = Node.PROCESS_MODE_DISABLED
 	_ended_won = player_won
+	_settle(player_won)
+	_present_result()
+
+func _present_result() -> void:
+	if is_instance_valid(_end_overlay): _end_overlay.queue_free()
+	var saved: bool = _settlement.get("saved", false)
+	var opts: Dictionary = _result_opts(_ended_won)
+	opts["continue_label"] = "Return to Menu" if saved else "Leave Without Saving"
+	opts["show_retry"] = not saved
+	opts["retry_label"] = "Retry Save"
+	opts["reward_lines"] = [str(_settlement.get("error", ""))] if not saved else ["Progress saved" if _settlement.get("qualified", false) else "Practice result"]
 	var overlay := MatchResultOverlay.new()
 	add_child(overlay)
-	overlay.setup(player_won, _result_opts(player_won))
-	overlay.continue_requested.connect(func() -> void: _emit_finished(player_won))
+	overlay.setup(_ended_won, opts)
+	overlay.retry_requested.connect(func() -> void:
+		_settle(_ended_won)
+		_present_result())
+	overlay.continue_requested.connect(func() -> void: _emit_finished(_ended_won, true))
 	_end_overlay = overlay
-
 
 ## This match's numbers, laid into the shared end-of-match screen's three columns: what happened
 ## (review), what the stocks came to (spoils), and what the fight banked (rewards). See
@@ -545,7 +567,14 @@ func _percent_of(index: int) -> String:
 	return "%d%%" % roundi(f.damage_model.damage_percent)
 
 
-func _emit_finished(won: bool) -> void:
+func _emit_finished(won: bool, allow_unsaved: bool = false) -> void:
+	if _finished_emitted: return
+	if not allow_unsaved and not _run.is_empty() and not _settlement.get("saved", false):
+		_settle(won)
+		if not _settlement.get("saved", false):
+			if _end_overlay == null: _on_match_over(won)
+			return
+	_finished_emitted = true
 	match_finished.emit(_stage_id(), won)
 
 
@@ -570,7 +599,7 @@ func _show_no_roster() -> void:
 ## if open, else toggles it; only the pause menu's Exit (or the end screen) actually leaves the match.
 func handle_back() -> bool:
 	if _end_overlay != null:
-		_emit_finished(_ended_won)
+		_emit_finished(_ended_won, _settlement.get("saved", false))
 		return true
 	if _pause_overlay != null:
 		_resume_from_pause()
@@ -582,6 +611,8 @@ func handle_back() -> bool:
 func _show_pause_menu() -> void:
 	if _pause_overlay != null:
 		return
+	_reset_player_intent()
+	if _touch != null: _touch.set_enabled(false)
 	# Freeze the fighters while paused (camera + HUD keep running, they live outside the SubViewport world).
 	if _vp != null:
 		_vp.process_mode = Node.PROCESS_MODE_DISABLED
@@ -610,6 +641,7 @@ func _show_pause_menu() -> void:
 ## Enable/disable the AI opponent (mirrored onto every non-player fighter). Off → the AI idles.
 func _set_ai_enabled(on: bool) -> void:
 	_ai_enabled = on
+	if not on and not _run.is_empty(): IconBrawlSaveManager.mark_run_assisted(_run)
 	for f: IBFighter in _fighters:
 		if is_instance_valid(f) and not f.is_player:
 			f.ai_enabled = on
@@ -623,6 +655,8 @@ func _resume_from_pause() -> void:
 	if is_instance_valid(_pause_overlay) and not _pause_overlay.is_queued_for_deletion():
 		_pause_overlay.queue_free()
 	_pause_overlay = null
+	_reset_player_intent()
+	if _touch != null: _touch.set_enabled(true)
 	if _vp != null:
 		_vp.process_mode = Node.PROCESS_MODE_INHERIT
 
@@ -632,3 +666,28 @@ func _menu_button(text: String) -> Button:
 	b.text = text
 	MenuStyle.style_menu_button(b, 22, 260, 46)
 	return b
+
+
+func _reset_player_intent() -> void:
+	for action: StringName in [&"brawl_move_left", &"brawl_move_right", &"brawl_jump", &"brawl_drop", &"brawl_attack_weak", &"brawl_attack_strong", &"brawl_special", &"brawl_shield", &"brawl_dodge", &"brawl_grab"]:
+		Input.action_release(action)
+	for fighter: IBFighter in _fighters:
+		if fighter.is_player and fighter.input != null:
+			fighter.input.reset()
+			fighter.clear_buffered_input()
+
+func _input(event: InputEvent) -> void:
+	if _end_overlay != null or _pause_overlay != null: return
+	for action: StringName in [&"brawl_attack_weak", &"brawl_attack_strong", &"brawl_special", &"brawl_shield", &"brawl_dodge", &"brawl_grab"]:
+		if event.is_action(action):
+			get_viewport().set_input_as_handled()
+			return
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_inside_tree() and _vp != null and _end_overlay == null:
+		_show_pause_menu()
+
+
+func _settle(won: bool) -> void:
+	if _settlement.get("saved", false): return
+	_settlement = IconBrawlSaveManager.settle_run(_run, won)

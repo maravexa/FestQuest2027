@@ -12,6 +12,11 @@ on:
       - 'shared/data/decks/**'
       - 'icons_tcg/**'
       - 'icons_td/**'
+      - 'empire_icon/**'
+      - 'icon_arena/**'
+      - 'icon_brawl/**'
+      - 'addons/**'
+      - 'plugin_api/**'
       - 'mods/iconic_elements/**'
       - 'tools/**'
       - '.github/workflows/shared-contracts.yml'
@@ -26,6 +31,11 @@ on:
       - 'shared/data/decks/**'
       - 'icons_tcg/**'
       - 'icons_td/**'
+      - 'empire_icon/**'
+      - 'icon_arena/**'
+      - 'icon_brawl/**'
+      - 'addons/**'
+      - 'plugin_api/**'
       - 'mods/iconic_elements/**'
       - 'tools/**'
       - '.github/workflows/shared-contracts.yml'
@@ -45,6 +55,7 @@ jobs:
       tcg: ${{ steps.select.outputs.tcg }}
       td: ${{ steps.select.outputs.td }}
       elements: ${{ steps.select.outputs.elements }}
+      mini_games: ${{ steps.select.outputs.mini_games }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -82,7 +93,7 @@ jobs:
         run: |
           tools/ci/bootstrap_contract_project.sh "$RUNNER_TEMP/contract-project" "$GITHUB_WORKSPACE/build/ci/tcg/bootstrap"
           python3 "$RUNNER_TEMP/contract-project/tools/run_tcg_contract_checks.py" --godot godot --timeout 180 --output "$GITHUB_WORKSPACE/build/ci/tcg/contracts" \
-            --checks menu_standards dropdown filter_chip_layout asset_picker_filters ui_consistency presentation_lifecycle presentation core_shop_transactions deck_edit_session deck_profile_safety profile_bound_persistence restless_bones_admission graveyard_action_admission grave_action_transport raise_dead_picker specialized_action_admission specialized_action_transport lan
+            --checks asset_picker_virtualization runtime_work_budget menu_standards dropdown filter_chip_layout asset_picker_filters ui_consistency presentation_lifecycle presentation core_shop_transactions deck_edit_session deck_profile_safety profile_bound_persistence restless_bones_admission graveyard_action_admission grave_action_transport raise_dead_picker specialized_action_admission specialized_action_transport lan
       - name: Retain TCG evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -140,12 +151,39 @@ jobs:
       - name: Run bounded Elements integration contracts
         run: |
           python3 "$RUNNER_TEMP/contract-project/tools/run_tcg_contract_checks.py" --godot godot --timeout 180 --output "$GITHUB_WORKSPACE/build/ci/elements/contracts" \
-            --checks card_browser_artwork iconic_elements_ui iconic_elements_editing iconic_elements_collection iconic_elements_collection_layout iconic_elements_refresh_work iconic_elements_flow iconic_elements_rewards presentation_model mod_presentation_api profile_lifecycle ruleset_host
+            --checks gameplay_device_actions card_browser_artwork iconic_elements_ui iconic_elements_editing iconic_elements_collection iconic_elements_collection_layout iconic_elements_refresh_work iconic_elements_flow iconic_elements_rewards presentation_model mod_presentation_api profile_lifecycle ruleset_host
       - name: Retain Elements evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: shared-elements-${{ github.run_id }}
           path: build/ci/elements/
+          if-no-files-found: error
+          retention-days: 14
+
+  mini_games:
+    needs: select
+    if: needs.select.outputs.mini_games == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Initialize evidence directory
+        run: mkdir -p build/ci/mini-games
+      - name: Install pinned Godot editor
+        run: |
+          tools/ci/install_pinned_godot.sh "$RUNNER_TEMP/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+      - name: Run bounded mini-game runtime contracts
+        run: |
+          tools/ci/bootstrap_contract_project.sh "$RUNNER_TEMP/contract-project" "$GITHUB_WORKSPACE/build/ci/mini-games/bootstrap"
+          python3 "$RUNNER_TEMP/contract-project/tools/run_tcg_contract_checks.py" --godot godot --timeout 180 --output "$GITHUB_WORKSPACE/build/ci/mini-games/contracts" \
+            --checks mini_game_ui minigame_rebinding modpacks mod_extension_contracts cross_game_settings_vfx arena_brawl_runtime empire_runtime mini_game_progress mini_game_progress_restart mini_game_slot_versions
+      - name: Retain mini-game evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: shared-mini-games-${{ github.run_id }}
+          path: build/ci/mini-games/
           if-no-files-found: error
           retention-days: 14

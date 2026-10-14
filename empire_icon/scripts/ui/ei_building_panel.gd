@@ -14,6 +14,9 @@
 class_name EIBuildingPanel
 extends RefCounted
 
+var reserved_height: Callable = Callable()
+var _body: VBoxContainer
+
 var world: EIWorld = null
 var hud: Control = null
 ## () -> Camera3D, for projecting the entity's world position to screen when positioning the popup.
@@ -236,7 +239,7 @@ func _rebuild_building_content() -> void:
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6)
 	vb.custom_minimum_size = Vector2(220, 0)
-	_panel.add_child(vb)
+	_attach_body(vb)
 
 	# Header: the building's portrait (top-left) beside its name.
 	var header := HBoxContainer.new()
@@ -416,7 +419,7 @@ func _rebuild_ship_content() -> void:
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6)
 	vb.custom_minimum_size = Vector2(220, 0)
-	_panel.add_child(vb)
+	_attach_body(vb)
 
 	# Header: the ship's portrait (top-left) beside its name.
 	var header := HBoxContainer.new()
@@ -760,7 +763,7 @@ func _rebuild_unit_content() -> void:
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6)
 	vb.custom_minimum_size = Vector2(220, 0)
-	_panel.add_child(vb)
+	_attach_body(vb)
 
 	# Header: the unit's focus-cropped card-art portrait beside its name (alias when renamed).
 	var header := HBoxContainer.new()
@@ -1095,8 +1098,13 @@ func _position(target) -> void:
 	if _panel == null:
 		return
 	_panel.reset_size()
+	var vp: Vector2 = hud.size
+	var reserve: float = float(reserved_height.call()) if reserved_height.is_valid() else 0.0
+	var available_height: float = maxf(80.0, vp.y - reserve - 58.0)
+	if is_instance_valid(_body):
+		var content_size: Vector2 = _body.get_combined_minimum_size() + _panel.get_theme_stylebox("panel").get_minimum_size()
+		_panel.size = Vector2(minf(maxf(240.0, content_size.x), vp.x - 16.0), minf(content_size.y, available_height))
 	var sz: Vector2 = _panel.size
-	var vp: Vector2 = _panel.get_viewport_rect().size
 	var p := Vector2(vp.x - sz.x - 16.0, 80.0)  # default: top-right
 	var cam: Camera3D = _camera()
 	if cam != null:
@@ -1104,5 +1112,16 @@ func _position(target) -> void:
 		if not cam.is_position_behind(wp):
 			p = cam.unproject_position(wp) + Vector2(22.0, -sz.y * 0.5)
 	p.x = clampf(p.x, 8.0, maxf(8.0, vp.x - sz.x - 8.0))
-	p.y = clampf(p.y, 8.0, maxf(8.0, vp.y - sz.y - 8.0))
+	p.y = clampf(p.y, 42.0, maxf(42.0, vp.y - reserve - sz.y - 8.0))
 	_panel.position = p
+
+
+## Keep tall garrison/production lists reachable above the command bar on short screens.
+func _attach_body(body: VBoxContainer) -> void:
+	_body = body
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(220, 40)
+	scroll.follow_focus = true
+	_panel.add_child(scroll)
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(body)

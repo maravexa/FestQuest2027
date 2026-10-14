@@ -15,6 +15,8 @@
 class_name EIHud
 extends RefCounted
 
+signal layout_changed
+
 ## Thick bottom command bar geometry (three equal sections, each filling the bar's full height).
 const BOTTOM_BAR_HEIGHT: float = 168.0
 const SECTION_PAD: float = 8.0
@@ -78,6 +80,11 @@ static func grid_hotkey(id: StringName) -> int:
 ## Live world (set by the controller once build_match has created it); null until then. The bar BUILDS
 ## without it (the press handlers / getters read it at call time) and refresh() no-ops while it is null.
 var world: EIWorld = null
+var reserved_height: float = BOTTOM_BAR_HEIGHT
+var _sections: HBoxContainer
+var _tabs: TabContainer
+var _section_nodes: Array[Control] = []
+var _bottom_bar: ColorRect
 ## The HUD root the bar is built into; also the Node used for /root autoload lookups + the viewport rect.
 var _root: Control = null
 ## Actions that touch controller-owned state, injected so the HUD never references the controller.
@@ -168,6 +175,7 @@ func build() -> void:
 	# player profile picture in the CENTER, flanked by the resource readout (left) and Research / Level Up
 	# (right); the god-ability buttons on the FAR RIGHT. Added before the clusters so it sits behind them.
 	var bottom_bar := ColorRect.new()
+	_bottom_bar = bottom_bar
 	bottom_bar.color = Color(0.0, 0.0, 0.0, 0.42)
 	bottom_bar.anchor_left = 0.0
 	bottom_bar.anchor_right = 1.0
@@ -186,6 +194,7 @@ func build() -> void:
 
 	# THREE EQUAL-WIDTH sections (each a third of the screen) filling the bar's full height.
 	var sections := HBoxContainer.new()
+	_sections = sections
 	sections.anchor_left = 0.0
 	sections.anchor_right = 1.0
 	sections.anchor_top = 1.0
@@ -204,9 +213,48 @@ func build() -> void:
 	sections.add_child(center_section)
 	sections.add_child(right_section)
 
+	left_section.name = "Build"
+	center_section.name = "Civilization"
+	right_section.name = "Abilities"
+	_section_nodes.assign([left_section, center_section, right_section])
+	for section: Control in _section_nodes:
+		section.minimum_size_changed.connect(func() -> void: _layout_sections.call_deferred())
+	_tabs = TabContainer.new()
+	_tabs.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_tabs.offset_top = -224.0
+	_tabs.visible = false
+	_root.add_child(_tabs)
+	_root.resized.connect(_layout_sections)
+
 	_build_building_grid(left_section)
 	_build_center_cluster(center_section)
 	_build_ability_bar(right_section)
+	_layout_sections()
+
+
+## Compact windows show one full-width section at a time; never shrink touch targets or clip costs.
+func _layout_sections() -> void:
+	if not is_instance_valid(_root): return
+	var previous_height: float = reserved_height
+	var compact: bool = _root.size.x < 1600.0
+	for section: Control in _section_nodes:
+		var parent: Node = _tabs if compact else _sections
+		if section.get_parent() != parent:
+			section.reparent(parent)
+		if not compact: section.visible = true
+	var content_height: float = BOTTOM_BAR_HEIGHT
+	for section: Control in _section_nodes:
+		content_height = maxf(content_height, section.get_combined_minimum_size().y)
+	reserved_height = content_height + _tabs.get_tab_bar().get_combined_minimum_size().y if compact else content_height
+	_bottom_bar.offset_top = -reserved_height
+	_tabs.offset_top = -reserved_height
+	_sections.offset_top = -reserved_height
+	_tabs.visible = compact
+	_sections.visible = not compact
+	if compact:
+		for i in range(_tabs.get_tab_count()):
+			_section_nodes[i].visible = i == _tabs.current_tab
+	if previous_height != reserved_height: layout_changed.emit()
 
 
 ## One of the three equal-width bottom-bar sections: a padded container filling exactly a third of the
@@ -341,8 +389,18 @@ func _build_building_grid(parent: Control) -> void:
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(grid)
-	for spec: Dictionary in BUILDING_GRID:
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	panel.add_child(scroll)
+	scroll.add_child(grid)
+	var specs: Array[Dictionary] = BUILDING_GRID.duplicate(true)
+	for def: EIBuildingDef in EILibrary.building_defs():
+		if not BUILDING_GRID.any(func(spec: Dictionary) -> bool: return spec["id"] == def.id):
+			specs.append({"id": def.id, "badge": ""})
+	grid.custom_minimum_size.y = ceilf(float(specs.size()) / 4.0) * 66.0
+	for spec: Dictionary in specs:
 		if spec["id"] == &"_idle":
 			grid.add_child(_make_idle_cell(spec["badge"]))
 		else:
@@ -545,7 +603,7 @@ func _build_info_buttons() -> Control:
 	# research tree popup instead of researching the next item inline. The whole tech tree is authored +
 	# browsed there (EIResearchPopup); per-item research happens by clicking a node.
 	_bar_research_btn = EIWidgets.make_progress_button("",
-		func() -> float: return EICivCommands.research_fraction(world.player_state()))
+		func() -> float: return EICivCommands.research_fraction(world.player_state()) if world != null else 0.0)
 	_bar_research_btn.custom_minimum_size = Vector2(120, 44)
 	_bar_research_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_bar_research_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -558,7 +616,7 @@ func _build_info_buttons() -> Control:
 	_bar_research_btn.set_meta("title_label", research_title)
 
 	_bar_levelup_btn = EIWidgets.make_progress_button("",
-		func() -> float: return EICivCommands.levelup_fraction(world.player_state()))
+		func() -> float: return EICivCommands.levelup_fraction(world.player_state()) if world != null else 0.0)
 	_bar_levelup_btn.custom_minimum_size = Vector2(120, 44)
 	_bar_levelup_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_bar_levelup_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL

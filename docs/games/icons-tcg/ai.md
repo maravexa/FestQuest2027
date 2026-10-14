@@ -42,3 +42,9 @@ An empty list or `none` alone disables all features. Explicit feature names enab
 `AIController.setup()` gives each seat its own `RandomNumberGenerator`, derived from the explicit seed or the owning board's seed. Engine combat/shuffle rolls use `TCGBoardState.match_rng`; unrelated global draws and other matches do not consume it. Play planning currently runs atomically on the authoritative thread because the scorer traverses mutable board/card graphs and there is not yet a complete detached planning model. Plans carry match-generation and state-revision tokens; every delayed continuation checks its generation, turn, phase, and side before mutating, and each planned action is revalidated against live resources, ownership, targets, and slots. This favors ownership safety over background-frame responsiveness, so dense-board planning remains a performance boundary to measure before expanding the scorer. Do not add scene-tree access or engine-stream RNG draws to a scoring path. Re-run seeded balance baselines after the transition described in [ADR 0011](../../architecture/decisions/0011-tcg-match-randomness-and-prediction.md).
 
 The named counterplay/conversion checks and seeded simulator runs in [verification](verification.md) establish bounded scenarios only. Full preview purity, feature-off historical equivalence, balance, and monotonic difficulty require dedicated evidence.
+
+Rendered Instant play now yields between committed actions when its cooperative 2 ms budget has
+expired. It resumes through the same generation/turn/side guards and does not reorder actions or
+RNG draws. Headless retains synchronous defaults; atomic planning itself is still indivisible.
+Opt-in `--measure-mini-games` samples are bounded and expose planning percentiles through
+`RuntimeWorkMetrics.snapshot()`. See [ADR 0110](../../architecture/decisions/0110-bounded-mini-game-work.md).

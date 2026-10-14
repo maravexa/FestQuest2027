@@ -33,6 +33,7 @@ var _building_id: StringName = &"command_center"
 var _avail_ids: Dictionary = {}  # id -> true, the currently-available items (rebuilt each refresh)
 
 var _backdrop: ColorRect = null
+var _frame: PanelContainer = null
 var _tab_bar: HBoxContainer = null
 var _tab_ids: Array[StringName] = []     # the subject id each tab drives (parallel to _tab_buttons)
 var _tab_kinds: Array[int] = []          # the subject KIND of each tab (building / unit)
@@ -79,6 +80,7 @@ func open(w: EIWorld) -> void:
 	_rebuild_tabs()
 	_select_subject(_subject_kind, _building_id)
 	_hide_detail()
+	_resize_popup()
 
 
 func close() -> void:
@@ -106,6 +108,7 @@ func tick() -> void:
 
 func _build() -> void:
 	_built = true
+	resized.connect(_resize_popup)
 
 	_backdrop = ColorRect.new()
 	_backdrop.color = Color(0.0, 0.0, 0.0, 0.55)
@@ -118,12 +121,13 @@ func _build() -> void:
 	# custom_minimum_size floor guarantees the framed panel can never shrink-wrap to just its title +
 	# tab row even if the anchor rect resolves degenerately (the long-standing "small panel" symptom).
 	var frame := PanelContainer.new()
+	_frame = frame
 	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
 	frame.offset_left = 80.0
 	frame.offset_top = 56.0
 	frame.offset_right = -80.0
 	frame.offset_bottom = -56.0
-	frame.custom_minimum_size = Vector2(720.0, 480.0)
+	frame.custom_minimum_size = Vector2.ZERO
 	frame.mouse_filter = Control.MOUSE_FILTER_STOP
 	MenuStyle.apply_popup_panel(frame)
 	add_child(frame)
@@ -173,7 +177,7 @@ func _build() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.custom_minimum_size = Vector2(0.0, 360.0)
+	scroll.custom_minimum_size = Vector2(0.0, 120.0)
 	col.add_child(scroll)
 	_scroll = scroll
 	_canvas = Canvas.new()
@@ -190,7 +194,7 @@ func _build() -> void:
 	_empty_hint = Label.new()
 	_empty_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_empty_hint.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_empty_hint.custom_minimum_size = Vector2(0.0, 360.0)
+	_empty_hint.custom_minimum_size = Vector2(0.0, 120.0)
 	_empty_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_empty_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_empty_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -550,3 +554,12 @@ func _position_detail(rect: Rect2) -> void:
 func _on_backdrop_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		close()
+
+
+func _resize_popup() -> void:
+	if _frame == null: return
+	var inset: float = 12.0 if size.x < 900.0 else 48.0
+	_frame.offset_left = inset
+	_frame.offset_right = -inset
+	_frame.offset_top = 40.0
+	_frame.offset_bottom = -12.0

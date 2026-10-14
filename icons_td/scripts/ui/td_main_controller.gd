@@ -394,7 +394,10 @@ func _start_battle(def: TDMapDef, mode: String = "quickplay") -> void:
 	_battle_instance = scene.instantiate()
 	add_child(_battle_instance)
 	var session := RunSession.new()
-	session.begin(def.id, mode, false, RunSession.has_td_mods(), def.opponent_id)
+	var modded := RunSession.has_td_mods()
+	for card: CardDefinition in loadout:
+		if card.season == Constants.Season.MOD: modded = true
+	session.begin(def.id, mode, false, modded, def.opponent_id)
 	_battle_instance.setup(def, loadout, session)
 	_battle_instance.match_finished.connect(_on_battle_finished)
 

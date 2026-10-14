@@ -1,4 +1,4 @@
-## IAPlayerInput — translates raw keyboard/mouse into the local player pawn's movement, aim, and actions.
+## IAPlayerInput — translates raw keyboard, controller and shared touch actions into the local player pawn's movement, aim, and actions.
 ##
 ## A Node owned by the match controller, given the pawn + camera rig. It drives the pawn's shared
 ## CharacterMotor each physics frame (move dir from the aim yaw + the held sprint/crouch intents + a
@@ -7,7 +7,7 @@
 ##   MOUSE        → look (yaw + pitch; pitch is non-inverted — mouse up looks up)
 ##   ABILITY       → swap the ACTIVE slot (attack ⇄ defense ability weapon)
 ##   SPRINT/CROUCH/JUMP/MOVE → the arena_* actions owned by MiniGameSettings.
-## Dodge-roll remains on the shared `dodge_roll` action until it gains an arena settings row.
+## Dodge-roll uses the rebindable arena_roll action.
 ##
 ## Movement reads the project actions when present (the KeybindManager autoload seeds them before any
 ## scene loads) and falls back to physical keys otherwise, so the layer never has to edit the input map.
@@ -20,8 +20,6 @@ var rig: IATPSCameraRig = null
 
 ## When false (paused / menu open) input is ignored and the mouse is released.
 var _active: bool = true
-## LEFT mouse held → auto-fire the active weapon each frame (gated by the weapon's fire rate + ammo).
-var _fire_held: bool = false
 
 
 func setup(pawn_ref: IAPawn, rig_ref: IATPSCameraRig) -> void:
@@ -29,14 +27,15 @@ func setup(pawn_ref: IAPawn, rig_ref: IATPSCameraRig) -> void:
 	rig = rig_ref
 
 
-## Enable/disable input. Disabling releases the mouse + drops held fire; enabling re-captures it.
+## Suspension releases held actions. Touch devices keep the pointer visible.
 func set_active(on: bool) -> void:
 	_active = on
-	if on:
+	if on and not DisplayServer.is_touchscreen_available():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		_fire_held = false
+		for action: StringName in [&"arena_fire", &"arena_sprint", &"arena_crouch", &"arena_jump", &"arena_ability", &"arena_roll", &"arena_move_left", &"arena_move_right", &"arena_move_forward", &"arena_move_backward", &"arena_look_left", &"arena_look_right", &"arena_look_up", &"arena_look_down"]:
+			Input.action_release(action)
 
 
 # ---------------------------------------------------------------------------
@@ -50,18 +49,7 @@ func _input(event: InputEvent) -> void:
 		if rig != null:
 			rig.add_look((event as InputEventMouseMotion).relative)
 		return
-	if event is InputEventMouseButton:
-		_handle_mouse_button(event as InputEventMouseButton)
-		return
-	if event.is_action_pressed(&"arena_ability"):
-		pawn.swap_weapon()
-		get_viewport().set_input_as_handled()
 
-
-func _handle_mouse_button(mb: InputEventMouseButton) -> void:
-	if mb.button_index == MOUSE_BUTTON_LEFT:
-		# LEFT-CLICK = shoot (hold to keep firing).
-		_fire_held = mb.pressed
 
 
 # ---------------------------------------------------------------------------
@@ -72,16 +60,20 @@ func _physics_process(delta: float) -> void:
 	if not _active or pawn == null or not pawn.is_alive():
 		return
 
+	if Input.is_action_just_pressed(&"arena_ability"): pawn.swap_weapon()
+
 	# Face where the camera looks, and aim shots so they CONVERGE on the crosshair (not merely parallel
 	# to the camera): see _aim_at_crosshair.
 	if rig != null:
+		var look := Input.get_vector(&"arena_look_left", &"arena_look_right", &"arena_look_up", &"arena_look_down")
+		rig.add_look(look * delta * 600.0)
 		pawn.set_aim_yaw(rig.get_yaw())
 		_aim_at_crosshair()
 
 	var move_dir: Vector3 = _world_move_dir()
 
 	# Dodge roll on the shared keybind (default C, same as the overworld).
-	if _action_just_pressed(&"dodge_roll"):
+	if _action_just_pressed(&"arena_roll"):
 		pawn.try_roll(move_dir)
 
 	var sprint: bool = Input.is_action_pressed(&"arena_sprint")
@@ -90,7 +82,7 @@ func _physics_process(delta: float) -> void:
 	pawn.step_locomotion(move_dir, sprint, crouch, jump, delta)
 
 	# Continuous fire while LEFT is held (gated by the active weapon's fire rate + ammo in the pawn).
-	if _fire_held:
+	if Input.is_action_pressed(&"arena_fire"):
 		pawn.fire()
 
 
@@ -126,17 +118,8 @@ func _world_move_dir() -> Vector3:
 
 ## WASD → a Vector2 (x = strafe right, y = forward) via the shared move_* actions (physical fallback).
 func _read_move_axis() -> Vector2:
-	var v := Vector2.ZERO
-	if Input.is_action_pressed(&"arena_move_forward"):
-		v.y += 1.0
-	if Input.is_action_pressed(&"arena_move_backward"):
-		v.y -= 1.0
-	if Input.is_action_pressed(&"arena_move_right"):
-		v.x += 1.0
-	if Input.is_action_pressed(&"arena_move_left"):
-		v.x -= 1.0
-	return v
-
+	var axis := Input.get_vector(&"arena_move_left", &"arena_move_right", &"arena_move_forward", &"arena_move_backward")
+	return Vector2(axis.x, -axis.y)
 
 func _action_just_pressed(action: StringName) -> bool:
 	return InputMap.has_action(action) and Input.is_action_just_pressed(action)
@@ -144,3 +127,7 @@ func _action_just_pressed(action: StringName) -> bool:
 
 func _jump_just_pressed() -> bool:
 	return Input.is_action_just_pressed(&"arena_jump")
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT: set_active(false)

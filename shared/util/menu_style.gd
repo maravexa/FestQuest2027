@@ -254,7 +254,9 @@ static func normalize_button_fonts(buttons: Array, max_size: int, min_size: int 
 	for b: Variant in buttons:
 		var btn: Button = b as Button
 		if btn != null:
-			btn.resized.connect(_normalize_buttons_now.bind(buttons, max_size, min_size, scale))
+			var callback := _normalize_buttons_now.bind(buttons, max_size, min_size, scale)
+			if not btn.resized.is_connected(callback):
+				btn.resized.connect(callback)
 	_normalize_buttons_now.bind(buttons, max_size, min_size, scale).call_deferred()
 
 

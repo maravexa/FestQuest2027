@@ -32,9 +32,8 @@ func _init() -> void:
 	own_world_3d = true
 	transparent_bg = true
 	msaa_3d = Viewport.MSAA_2X
-	# Keep rendering every frame so the icon is never a blank first frame (the static model makes this
-	# cheap — a 128² viewport with a handful of surfaces).
-	render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	# Static models render once after setup; the retained ViewportTexture remains valid.
+	render_target_update_mode = SubViewport.UPDATE_DISABLED
 	size = Vector2i(RENDER_SIZE, RENDER_SIZE)
 
 
@@ -62,6 +61,8 @@ func _setup_model(path: String) -> bool:
 	_model = model
 	add_child(model)
 	_frame_camera(model)
+	# Defer until the viewport/model enter the rendering tree, including faction painting.
+	_request_render.call_deferred()
 	return true
 
 
@@ -148,3 +149,7 @@ func _relative_xform(root: Node3D, descendant: Node3D) -> Transform3D:
 		x = n.transform * x
 		n = n.get_parent() as Node3D
 	return x
+
+
+func _request_render() -> void:
+	render_target_update_mode = SubViewport.UPDATE_ONCE

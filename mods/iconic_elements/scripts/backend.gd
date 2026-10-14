@@ -3,6 +3,7 @@ extends RefCounted
 const EXTENSION_PATH := "res://mods/iconic_elements/native/bin/iconic_elements.gdextension"
 const CLASS_NAME := &"IconicElementsNative"
 const RULES_REVISION := Constants.BUILD_VERSION
+const Metrics = preload("res://shared/util/runtime_work_metrics.gd")
 var error := ""
 var _native: Object
 
@@ -33,8 +34,16 @@ func request(command: Dictionary) -> Dictionary:
 		return {"ok": false, "error": error}
 	command = command.duplicate()
 	command["compact"] = true
+	var started := Time.get_ticks_usec()
+	var encoded := JSON.stringify(command)
+	Metrics.record(&"elements.encode", Time.get_ticks_usec() - started, {"bytes": encoded.length()})
+	started = Time.get_ticks_usec()
+	var raw: String = str(_native.request(encoded))
+	Metrics.record(StringName("elements.native." + str(command.get("cmd", "unknown"))), Time.get_ticks_usec() - started)
+	started = Time.get_ticks_usec()
 	var parser := JSON.new()
-	var result: int = parser.parse(str(_native.request(JSON.stringify(command))))
+	var result: int = parser.parse(raw)
+	Metrics.record(&"elements.decode", Time.get_ticks_usec() - started, {"bytes": raw.length()})
 	if result != OK or not parser.data is Dictionary:
 		error = "The Original engine returned an invalid response."
 		return {"ok": false, "error": error}

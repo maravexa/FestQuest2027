@@ -48,6 +48,7 @@ static func stage_def_path(id: StringName) -> String:
 ## ShipRegistry.register_mod_blueprint). Does not persist to disk (that is the editor's Save-to-Core job)
 ## — it just makes the stage selectable this session. Ignored for a null def or an empty id.
 static func register_mod_stage(def: IBStageDef, mod_id: String) -> void:
+	if not preload("res://shared/util/mod_content_validation.gd").errors("brawl_stage", def).is_empty(): return
 	if def == null or def.id == &"":
 		return
 	var list: Array = _mod.get(mod_id, [])
@@ -89,7 +90,7 @@ static func _scan_disk_stages() -> void:
 	# `<name>.tres.remap`, so the filter matched nothing and no authored stage ever loaded.
 	for path: String in ResourceLibrary.list_resource_paths(STAGE_DIR):
 		var res: Resource = ResourceLoader.load(path)
-		if res is IBStageDef:
+		if res is IBStageDef and preload("res://shared/util/mod_content_validation.gd").errors("brawl_stage", res).is_empty():
 			_merge_stage(res)
 
 

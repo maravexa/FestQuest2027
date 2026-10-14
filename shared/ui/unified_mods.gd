@@ -361,6 +361,16 @@ func _build_mod_rows() -> Array[Button]:
 		btn.resized.connect(func() -> void: _sync_indicator_font(btn, indicator))
 		_sync_indicator_font.call_deferred(btn, indicator)
 		_mod_indicators.append([mod_id, indicator])
+		var issues: Array = mod.get("content_errors", [])
+		if not issues.is_empty():
+			btn.tooltip_text = "\n".join(issues)
+			var feedback := Label.new()
+			feedback.text = "\n".join(issues.slice(0, 8))
+			feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			feedback.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			feedback.add_theme_font_size_override("font_size", 20)
+			feedback.add_theme_color_override("font_color", Color(1.0, 0.62, 0.28))
+			_mod_list.add_child(feedback)
 		out.append(btn)
 	return out
 

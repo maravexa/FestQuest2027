@@ -24,6 +24,7 @@ func get_ui_descriptor() -> Dictionary:
 		"description": "",
 		"icon_hint": get_icon_hint(),
 		"dimension_tag": "3D",
+		"help_scene_path": "res://icon_arena/scripts/ui/ia_help_menu.gd",
 		"sort_order": 40,
 		"achievement_game_id": GAME_ID,
 		"settings_game_id": &"arena",

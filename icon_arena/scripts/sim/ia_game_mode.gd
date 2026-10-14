@@ -2,9 +2,7 @@
 ##
 ## A mode is a thin rules object the IAWorld owns: it is told when the match starts (setup), when a kill
 ## happens (on_kill), ticked each frame (tick), and asked whether it is over (is_over) and what the
-## result was (result). The bootstrap deliberately implements NO win logic — modes count events and
-## expose a HUD line, but is_over() returns false so a match never auto-ends. Subclasses override the
-## hooks; this base is a no-op default.
+## result was (result). Deathmatch implements bounded terminal scoring; prototype modes retain no-op win hooks.
 class_name IAGameMode
 extends RefCounted
 
@@ -28,12 +26,12 @@ func tick(delta: float) -> void:
 	pass
 
 
-## True once the mode's win condition is met. The bootstrap always returns false (no auto-end yet).
+## True once the mode's win condition is met; unimplemented modes retain the no-op default.
 func is_over() -> bool:
 	return false
 
 
-## True if the human player won (only meaningful once is_over() is true). Bootstrap default: false.
+## True if the human player won (only meaningful once is_over() is true). Base default: false.
 func result() -> bool:
 	return false
 

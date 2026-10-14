@@ -45,6 +45,9 @@ func _owner_active() -> bool:
 func get_provenance() -> Dictionary:
 	return _run.duplicate(true)
 
+func mark_modded() -> void:
+	if _terminal.is_empty(): _run["modded"] = true
+
 func mark_developer() -> void:
 	if _terminal.is_empty():
 		_run["developer"] = true
@@ -64,6 +67,13 @@ func settle(won: bool, stars: int, summary: Dictionary) -> Dictionary:
 		_terminal["run"], bool(_terminal["won"]), int(_terminal["stars"]), _terminal["summary"])
 	if bool(result["saved"]):
 		_saved_result = result.duplicate()
+		if not bool(result.get("duplicate", false)):
+			# Runtime Special identities use StringName; the public observer accepts plain JSON data.
+			var metrics: Dictionary = JSON.parse_string(JSON.stringify(_terminal["summary"]))
+			ModRegistry.observe(&"mini_game_result", {"api_version": 1, "game_id": "icons_td",
+				"profile_id": _run.get("profile_id", ""), "run_id": _run.get("run_id", ""),
+				"outcome": "victory" if bool(_terminal["won"]) else "defeat",
+				"qualified": bool(result.get("qualified", false)), "metrics": metrics})
 	return result
 
 func retry() -> TDRunSession:

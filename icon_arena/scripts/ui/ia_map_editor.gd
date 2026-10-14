@@ -255,6 +255,10 @@ func _on_save_pressed() -> void:
 	_def.command_posts = _text_to_vectors(_posts_edit.text)
 	_def.flags = _text_to_vectors(_flags_edit.text)
 
+	var issues: Array[String] = preload("res://shared/util/mod_content_validation.gd").errors("arena_map", _def)
+	if not issues.is_empty():
+		_set_status("; ".join(issues), false)
+		return
 	var path: String = IAMapLibrary.map_def_path(_def.id)
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	var err: int = ResourceSaver.save(_def, path)

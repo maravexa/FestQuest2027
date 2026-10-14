@@ -13,6 +13,10 @@ const GROUND_Y: float = 0.0
 ## Seconds a downed pawn waits before respawning at its spawn point (keeps the shooting loop testable).
 const RESPAWN_DELAY: float = 3.0
 
+signal match_ended(won: bool)
+var _ended: bool = false
+var _respawns: Dictionary = {}
+
 var map: IAMapDef = null
 var mode: IAGameMode = null
 
@@ -139,6 +143,7 @@ func _spawn_dummies(dummy_cards: Array) -> void:
 	if map == null:
 		return
 	var spawns: Array[Vector3] = map.dummy_spawns()
+	if spawns.is_empty(): spawns = [Vector3(5, 0, 5), Vector3(-5, 0, -5)]
 	for i: int in spawns.size():
 		var card: CardDefinition = null
 		if not dummy_cards.is_empty():
@@ -191,6 +196,7 @@ func report_kill(killer, victim) -> void:
 ## A pawn fired: raycast the shot, draw the red laser tracer, and — if it struck another pawn — mark
 ## the hit with a red sphere, apply the weapon's damage, and on a kill score it + schedule a respawn.
 func _on_pawn_fired(origin: Vector3, dir: Vector3, weapon: IAWeapon, shooter: IAPawn) -> void:
+	if _ended: return
 	var range_m: float = weapon.range if weapon != null else 60.0
 	var damage: int = weapon.damage if weapon != null else 1
 	var endpoint: Vector3 = origin + dir.normalized() * range_m
@@ -208,7 +214,7 @@ func _on_pawn_fired(origin: Vector3, dir: Vector3, weapon: IAWeapon, shooter: IA
 		if not hit.is_empty():
 			endpoint = hit.get("position", endpoint)
 			# Palette impact burst wherever the hitscan lands (a pawn or a wall).
-			ImpactBurst.spawn(self, endpoint, element)
+			ImpactBurst.spawn(self, endpoint, element, 1.0, 1.0, &"arena")
 			var collider: Object = hit.get("collider", null)
 			if collider is IAPawn and collider != shooter:
 				var victim: IAPawn = collider as IAPawn
@@ -254,21 +260,48 @@ func _add_pickup(pickup: IAPickup, pos: Vector3) -> void:
 
 
 func _schedule_respawn(victim: IAPawn) -> void:
-	if victim == null:
-		return
-	var tree: SceneTree = get_tree()
-	if tree == null:
-		return
-	var timer: SceneTreeTimer = tree.create_timer(RESPAWN_DELAY)
-	timer.timeout.connect(func() -> void:
-		if is_instance_valid(victim):
-			victim.respawn())
-
+	if victim != null: _respawns[victim] = RESPAWN_DELAY
 
 func _physics_process(delta: float) -> void:
+	if _ended: return
 	if mode != null:
 		mode.tick(delta)
-	# The dummies have no input driver, so tick their animators here to play the idle clip.
+		if mode.is_over():
+			_ended = true
+			_respawns.clear()
+			match_ended.emit(mode.result())
+			return
+	for pawn: Variant in _respawns.keys():
+		if not is_instance_valid(pawn):
+			_respawns.erase(pawn)
+			continue
+		_respawns[pawn] -= delta
+		if _respawns[pawn] <= 0.0:
+			pawn.respawn()
+			_respawns.erase(pawn)
 	for d: IAPawn in dummies:
-		if d != null:
+		if d == null or not d.is_alive(): continue
+		var target: IAPawn = _nearest_foe(d)
+		if target == null:
 			d.idle_tick(delta)
+			continue
+		var direction: Vector3 = target.global_position - d.global_position
+		var planar := Vector3(direction.x, 0.0, direction.z)
+		if planar.length_squared() > 0.01:
+			d.set_aim_yaw(atan2(-planar.x, -planar.z))
+			d.set_aim_dir(direction.normalized())
+		var reach: float = d.active_weapon.range if d.active_weapon != null else 5.0
+		d.step_locomotion(planar.normalized() if planar.length() > minf(reach * 0.5, 8.0) else Vector3.ZERO, false, false, false, delta)
+		if d.active_ammo() <= 0: d.swap_weapon()
+		if planar.length() <= reach: d.fire()
+
+func _nearest_foe(shooter: IAPawn) -> IAPawn:
+	var nearest: IAPawn = null
+	var distance: float = INF
+	for pawn: IAPawn in all_pawns():
+		if pawn == shooter or not pawn.is_alive(): continue
+		var candidate: float = shooter.global_position.distance_squared_to(pawn.global_position)
+		if candidate < distance:
+			distance = candidate
+			nearest = pawn
+	return nearest

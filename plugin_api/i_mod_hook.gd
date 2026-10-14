@@ -12,7 +12,8 @@ func get_mod_id() -> StringName:
 	return &""
 
 ## Return the list of hook names this mod responds to.
-## Example: [&"card_loaded", &"loot_rolled"]
+## Version 1 supports card_loaded (own-card numeric transform) and mini_game_result (observer).
+## See docs/modding/extension-contracts.md for schemas and failure behavior.
 func get_hook_names() -> Array[StringName]:
 	return []
 

@@ -604,6 +604,7 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 	_sibling("CardSkinMgr").reset_for_new_profile()
 	_sibling("MatchHistoryMgr").reset_for_new_profile()
 	_sibling("IconsTDSaveManager").reset_for_new_profile()
+	_reset_mini_game_progress()
 
 	# The collection now holds the starter deck, so give the new profile a portrait straight away
 	# (a random owned card) rather than an empty slot, then persist it. Seed the banner announcer
@@ -779,6 +780,7 @@ func delete_profile(profile_id: String) -> bool:
 	_sibling("CardSkinMgr").reset_for_new_profile()
 	_sibling("MatchHistoryMgr").reset_for_new_profile()
 	_sibling("IconsTDSaveManager").reset_for_new_profile()
+	_reset_mini_game_progress()
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
 	if mod_loader != null and mod_loader.has_method("reload_profile_mod_prefs"):
 		mod_loader.reload_profile_mod_prefs()
@@ -842,12 +844,24 @@ func _resync_managers() -> void:
 		mod_loader.reload_profile_custom_cards()
 	_reload_dev_tools_for_profile()
 	_sibling("IconsTDSaveManager").reload_from_disk()
+	_reload_mini_game_progress()
 	# Re-broadcast the marker-derived visuals so any open profile UI re-syncs its picture/banner/colors.
 	profile_picture_changed.emit(_profile_picture)
 	banner_changed.emit(_banner)
 	banner_text_style_changed.emit(get_banner_text_style())
 	board_colors_changed.emit(_board_primary_color, _board_alt_color, _use_custom_board_colors)
 	board_background_changed.emit(_board_background)
+
+## Optional adapters are reached by path so stripped products do not import 3D code.
+func _reset_mini_game_progress() -> void:
+	for name: String in ["EmpireIconSaveManager", "IconArenaSaveManager", "IconBrawlSaveManager"]:
+		var manager: Node = get_node_or_null("/root/" + name)
+		if manager != null and manager.has_method("reset_for_new_profile"): manager.reset_for_new_profile()
+
+func _reload_mini_game_progress() -> void:
+	for name: String in ["EmpireIconSaveManager", "IconArenaSaveManager", "IconBrawlSaveManager"]:
+		var manager: Node = get_node_or_null("/root/" + name)
+		if manager != null and manager.has_method("reload_from_disk"): manager.reload_from_disk()
 
 ## Sets the profile picture to a card_id (any card image is allowed). Persists it.
 ##
@@ -1245,6 +1259,8 @@ func adopt_restored_profile(username: String, marker: Dictionary, staged_dir: St
 	var target_id: String = replace_profile_id
 	if target_id == "" or not DirAccess.dir_exists_absolute(dir_for_id(target_id)):
 		target_id = _unique_profile_id(name)
+	# Imported 3D documents are a copy of the same profile, not a foreign gameplay slot.
+	if not _rebind_staged_mini_game_progress(staged_dir, target_id): return false
 	var target: String = dir_for_id(target_id)
 	# The move-aside copy is a full profile directory, so it MUST sit behind RESERVED_PREFIX: an
 	# import killed between the two renames would otherwise leave it enumerable, and the Profile
@@ -1362,3 +1378,11 @@ func _remove_dir_recursive(path: String) -> void:
 		entry = dir.get_next()
 	dir.list_dir_end()
 	DirAccess.remove_absolute(path)
+
+
+func _rebind_staged_mini_game_progress(staged_dir: String, target_id: String) -> bool:
+	for name: String in ["EmpireIconSaveManager", "IconArenaSaveManager", "IconBrawlSaveManager"]:
+		var manager: Node = get_node_or_null("/root/" + name)
+		if manager != null and manager.has_method("rebind_imported_document"):
+			if not manager.rebind_imported_document(staged_dir, target_id): return false
+	return true

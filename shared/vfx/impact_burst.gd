@@ -17,15 +17,16 @@ static var _mats: Dictionary = {}  # element int → StandardMaterial3D (billboa
 
 ## Spawns a self-freeing impact burst at `pos` (global) under `world`, coloured for `element`.
 ## `scale` grows/shrinks the burst (velocity, particle size, mesh) for bigger hits; `density`
-## (typically ElementPalette.density_scale(game)) multiplies the particle count.
-static func spawn(world: Node, pos: Vector3, element: int, scale: float = 1.0, density: float = 1.0) -> void:
-	if world == null:
+## (an authored cosmetic multiplier) multiplies the particle count.
+static func spawn(world: Node, pos: Vector3, element: int, scale: float = 1.0, density: float = 1.0, game: StringName = &"") -> void:
+	if world == null or not ParticleQuality.can_spawn(game):
 		return
 	var pal: ElementPalette = ElementPalette.for_element(element)
 	var p: CPUParticles3D = CPUParticles3D.new()
 	p.one_shot = true
 	p.emitting = true
-	p.amount = maxi(int(round(float(pal.amount) * maxf(density, 0.1))), 4)
+	var authored := maxi(int(round(float(pal.amount) * maxf(density, 0.1))), 4)
+	p.amount = authored if game == &"" else ParticleQuality.scaled_amount(authored, game)
 	p.lifetime = pal.lifetime
 	p.explosiveness = 1.0
 	p.spread = pal.spread
@@ -43,6 +44,7 @@ static func spawn(world: Node, pos: Vector3, element: int, scale: float = 1.0, d
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	p.visibility_range_end = _CULL_RANGE
 	world.add_child(p)
+	ParticleQuality.track(p, game, authored)
 	p.global_position = pos
 	p.finished.connect(p.queue_free)
 

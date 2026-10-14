@@ -1,7 +1,6 @@
 ## IconUnitProfile — the shared "Icon card → playable 3D unit" standard.
 ##
-## Every layer that fields an Icon as a live 3D character (Empire Icon today; Icon Arena and Icon
-## Brawl next) repeats the same two steps: (1) read a CardDefinition's base combat stats, and (2)
+## Every layer that fields an Icon as a live 3D character repeats the same two steps: (1) read a CardDefinition's base combat stats, and (2)
 ## build its 3D model + attach the humanoid animator. This RefCounted factors BOTH so the fighter,
 ## the shooter pawn, and the RTS unit derive units identically instead of re-implementing EIUnit.setup.
 ##
@@ -66,13 +65,9 @@ func get_special() -> CardAbility:
 ## `animator` is a HumanoidAnimator, or null for primitives — callers MUST null-check it (mirrors
 ## EIUnit). The +PI Y-flip matches EIUnit: authored humanoids face +Z, gameplay forward is -Z.
 static func build_unit_visual(card: CardDefinition, shape_override: int = -1) -> Dictionary:
-	var model: Node3D = UnitModelFactory.build(card, shape_override)
-	if model != null:
-		model.rotation.y += PI
-	var animator: HumanoidAnimator = null
-	if model != null:
-		animator = HumanoidAnimator.attach(model)
-	return {"model": model, "animator": animator}
+	if not BuildProfile.has_3d(): return {"model": null, "animator": null}
+	var builder: Script = load("res://shared/combat/icon_unit_visual.gd")
+	return builder.build(card, shape_override) if builder != null else {"model": null, "animator": null}
 
 
 ## Every playable Icon-rank card available in the given seasons. The single canonical roster filter:

@@ -105,3 +105,14 @@ TD has hard autoload, plugin and achievement dependencies. Removing its director
 The profile-bar Shop and Deck builder use TD’s season and rarity unlocks. Buying a copy still uses the shared collection and doubloon prices; owned cards and purchased Exotic Icon unlocks remain usable once their TD season opens. Exotic Icon purchase unlocks require that season’s Exotic tier. TD unlocking Season 26 does not unlock TCG’s Season 26 board or change its release flags. BuildProfile must include Season 26 resources. Locked saved Redfang identities remain in the TD store but cannot enter a live loadout until the season opens.
 
 Active Lifesteal towers restore the base’s normal HP by their authored keyword amount when dealing shield or HP damage to non-Undead creeps. Feeding Frenzy doubles that amount for five seconds, without granting Lifesteal to other towers. Equipment and unimplemented TCG-only keywords do not gain TD effects automatically.
+
+### Device actions
+
+Controller directions/left stick move a visible cell cursor with a bounded repeat cadence.
+Shoulders cycle usable loadout identities through the normal unlock/arm handler. Select invokes
+the field's existing click handler, including spatial Specials and Recall's source/destination
+steps. Inspect pins the cursor entity; Stance and Sell act on the selected tower. Cancel clears
+an armed card or tower before opening pause; a visible Cancel Target button provides the same
+operation on touch. Start Wave and Pause are namespaced rebindable actions. The pause descriptor
+opens device-aware Help. Root-mounted dialogs/text entry suppress game actions; focus loss pauses
+local simulation and resets held navigation. These adapters do not redefine simulation validity.

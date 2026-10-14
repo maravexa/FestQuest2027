@@ -56,3 +56,14 @@ python3 tools/run_td_balance_probe.py --maps 1 --seeds 1729 --cohorts prior_opti
 ```
 
 The default uses the library maps' ordinary faction pools. Supply `--opponents` with catalogue Icon IDs to exercise the new Campaign decks; every selected map/seed/loadout is run against each selected opponent. The default is 120 full attempts: six authored starter loadouts, one mixed Rare loadout and one strong spell loadout, across four finite maps plus Endless and three fixed seeds. Starter loadouts use their four Icons and up to four distinct authored Specials. Placement chooses coverage, prioritizes an available offensive opener and positions healers near the base; casting buys reusable Specials after the Icon layout is complete (or HP is low) and uses a fixed, inspectable heuristic. This baseline waits for wave clears instead of using early dispatch. Output records placements, starting-wave checkpoints at 10/20/30/31/33/36/40/50/60/80/100, terminal wave, leaks, kills and HP. No starting Essence, HP, XP or damage is injected. Completion means the attempts ran without errors; it does not require every strategy to win or establish that all loadouts are balanced.
+
+The cross-game `runtime_work_budget` selector in `tools/run_tcg_contract_checks.py` checks retained
+TD fixed-step time and identical ordered state under a one-microsecond test budget. Mobile defaults
+to 2 ms / 24 steps per update; desktop keeps the existing 240-step cap. Both retain pending time.
+Stable in-place enemy cleanup also supplies living-wave counts to reward collection without a
+second scan; direct reward checks still count fresh state. `--measure-mini-games` enables bounded
+CPU diagnostic samples via `RuntimeWorkMetrics`, including TD steps and pending seconds.
+
+Wave expansion validates aggregate bounds before allocation and rejects invalid dispatch without
+advancing the director. Trusted zero-spawn precursor waves remain supported for engine fixtures;
+editor/import validators separately require positive authored spawn counts.

@@ -43,9 +43,9 @@ static func build_core_mesh(element: int, shape: int, size: float) -> MeshInstan
 
 ## A short cone spray from `from` toward `to` (flames / frost breath / a Brawl special cast), tinted by
 ## the element palette and self-freeing. `size` scales the spray (0.5 = nominal); `density` multiplies
-## the particle count (e.g. ElementPalette.density_scale(game)).
-static func spawn_cone(world: Node, from: Vector3, to: Vector3, element: int, size: float = 0.6, density: float = 1.0) -> void:
-	if world == null:
+## the particle count (an authored cosmetic multiplier).
+static func spawn_cone(world: Node, from: Vector3, to: Vector3, element: int, size: float = 0.6, density: float = 1.0, game: StringName = &"") -> void:
+	if world == null or not ParticleQuality.can_spawn(game):
 		return
 	var pal: ElementPalette = ElementPalette.for_element(element)
 	var dir: Vector3 = to - from
@@ -53,7 +53,8 @@ static func spawn_cone(world: Node, from: Vector3, to: Vector3, element: int, si
 	var p: CPUParticles3D = CPUParticles3D.new()
 	p.one_shot = true
 	p.emitting = true
-	p.amount = maxi(int(round(float(pal.amount) * 1.5 * maxf(density, 0.1))), 6)
+	var authored := maxi(int(round(float(pal.amount) * 1.5 * maxf(density, 0.1))), 6)
+	p.amount = authored if game == &"" else ParticleQuality.scaled_amount(authored, game)
 	p.lifetime = CONE_LIFETIME
 	p.explosiveness = 0.6
 	p.direction = dir
@@ -71,6 +72,7 @@ static func spawn_cone(world: Node, from: Vector3, to: Vector3, element: int, si
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	p.visibility_range_end = _CULL_RANGE
 	world.add_child(p)
+	ParticleQuality.track(p, game, authored)
 	p.global_position = from
 	p.finished.connect(p.queue_free)
 
