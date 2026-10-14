@@ -48,7 +48,8 @@
       "original-fidelity-skill.patch",
       "presentation-groups-skill.patch",
       "equipment-readiness-skill.patch",
-      "original-neurotoxin-skill.patch"
+      "original-neurotoxin-skill.patch",
+      "presentation-exhausted-shields-skill.patch"
     ],
     "src/rs/src/deckgen.rs": [
       "native-deckgen.patch"
@@ -69,7 +70,8 @@
       "presentation-intermediate-charges.patch",
       "original-neurotoxin-game.patch",
       "original-gravity-pull-weapons.patch",
-      "presentation-effective-hp.patch"
+      "presentation-effective-hp.patch",
+      "presentation-exhausted-shields-game.patch"
     ],
     "src/rs/src/text.rs": [
       "custom-cards-text.patch",

@@ -499,9 +499,9 @@ the engine. An incomplete match fails the run instead of awarding a win or writi
 results file. Timeout fields remain in the output for compatibility with historical reports;
 new matches set them to `false` or zero. Historical timeout rows remain separately reported.
 
-**AI configuration matches the bounty board.** Both seats roll a random personality per match at
-`difficulty_tier = 2`, the same as `TCGMainController._build_campaign_config()`, so results
-describe the opponents players actually face.
+**AI configuration is explicit.** Both seats default to a random personality per match at
+`difficulty_tier = 2`. Campaign maps authored deck grades to tiers 1–4; use the separate seat-tier
+options below to measure those opponents. A fixed-tier sweep does not represent the whole bounty board.
 
 ## Measuring the AI itself (asymmetric sweeps)
 

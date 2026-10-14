@@ -100,6 +100,8 @@ var _unseen_automatic_attacks := false
 var _beat_in_flight := false
 var _blocking_sequence_active := false
 var _death_effects: Array[Node2D] = []
+var _mark_touch_index := -1
+var _mark_touch_frame: Control
 var _death_particle_preset: Resource
 var _graveyard_menu: ConjureSelectMenu
 var _graveyard_catcher: ColorRect
@@ -343,6 +345,11 @@ func refresh() -> void:
 func _retain_new_event_sources(event_sources: Dictionary) -> void:
 	for side: int in _presentation_players:
 		var latest: Dictionary = _live_players[side]
+		var active: Array = _presentation_players[side].get("active_spells", [])
+		for spell: Dictionary in latest.get("active_spells", []):
+			if event_sources.has(int(spell.uid)) and not active.any(func(old: Dictionary) -> bool: return int(old.uid) == int(spell.uid)):
+				active.append(spell.duplicate(true))
+		_presentation_players[side]["active_spells"] = active
 		for zone: String in ["creatures", "pillars"]:
 			var retained: Array = _presentation_players[side].get(zone, [])
 			var known: Dictionary = {}
@@ -670,7 +677,7 @@ func _process_events() -> void:
 			"health_change": _queue_combat_event(event)
 			"death": _queue_combat_event(event)
 			"remove": _queue_combat_event(event)
-			"replace": _queue_combat_event(event)
+			"replace", "summon": _queue_combat_event(event)
 			"play":
 				var id := str(event.get("card_id", ""))
 				if str(engine.cards.get(id, {}).get("kind", "")) == "spell":
@@ -727,7 +734,7 @@ func _summarize_unseen_events() -> Dictionary:
 		if int(event.get("id", 0)) <= _last_event_id or bool(event.get("hidden", false)):
 			continue
 		var event_type := str(event.get("type", ""))
-		if event_type in ["attack_target", "health_change", "ability_target", "ability_name", "death", "remove", "replace", "quanta"]:
+		if event_type in ["attack_target", "health_change", "ability_target", "ability_name", "death", "remove", "replace", "summon", "quanta"]:
 			result.combat = true
 			result.blocking = bool(result.blocking) or bool(event.get("blocks_input", true))
 		if event_type == "health_change" and str(event.get("target_kind", "")) == "player":
@@ -936,6 +943,7 @@ func _present_arrived_events(events: Array[Dictionary]) -> void:
 				_tick_presented_unit_hp(event)
 			"death", "remove": _present_death(event)
 			"replace": _present_replacement(event)
+			"summon": _present_summon(event)
 			"quanta": _show_quanta_change(event)
 
 func _presentation_completed() -> void:
@@ -1017,7 +1025,7 @@ func _show_ability_tracer(event: Dictionary, on_arrival: Callable = Callable()) 
 		if not dodged:
 			_play_event_sound(event, &"attack_magic" if event_type == "ability_target" else &"attack_physical")
 		if event_type == "attack_target" and str(event.get("source_kind", "")) == "creature":
-			_show_numeric_text(source_position, "MISS" if dodged else str(tracer_damage), Color("ff7777"), duration)
+			_show_numeric_text(source_position, "MISS" if dodged or tracer_damage == 0 else str(tracer_damage), Color("ff7777"), duration)
 			if dodged:
 				AudioMgr.play_sfx(&"attack_miss", 0.05)
 		if on_arrival.is_valid():
@@ -1083,7 +1091,20 @@ func _apply_presented_unit_state(side: int, uid: int, requested_keys: Array = []
 	if current.is_empty():
 		return
 	var state_keys: Array = requested_keys if not requested_keys.is_empty() else \
-		["attack", "hp", "max_hp", "poison", "frozen", "delayed", "flags", "status", "description", "instance_text"]
+		["attack", "hp", "max_hp", "poison", "frozen", "delayed", "flags", "status", "description", "instance_text",
+		"charges", "skills", "abilities", "cast_cost", "cast_element", "can_activate", "requires_target", "legal_targets"]
+	if current.has("charges") and tile.data.has("presentation_group_uids"):
+		var old_charges := int(tile.data.get("charges", 0))
+		for retained: Dictionary in _presentation_players.get(side, {}).get("pillars", []):
+			if int(retained.uid) == uid:
+				old_charges = int(retained.get("charges", 0))
+		if "charges" in state_keys:
+			tile.data["presentation_stack_count"] = int(tile.data.get("presentation_stack_count", 0)) + maxi(1, int(current.charges)) - maxi(1, old_charges)
+	var next_state: Dictionary = tile.data.duplicate(true)
+	for key: String in state_keys:
+		if current.has(key):
+			next_state[key] = current[key]
+	_show_gained_pips(tile, next_state)
 	for key: String in state_keys:
 		if current.has(key):
 			tile.data[key] = current[key]
@@ -1102,6 +1123,13 @@ func _apply_presented_unit_state(side: int, uid: int, requested_keys: Array = []
 						retained[key] = current[key]
 	tile.refresh_presentation()
 
+func _show_gained_pips(tile: Control, next_state: Dictionary) -> void:
+	if str(next_state.get("kind", "")) != "creature" or _ability_tracers == null:
+		return
+	for effect: Dictionary in Adapter.gained_pip_effects(tile.data, next_state):
+		_ability_tracers.play_particle_at(tile.get_global_rect().get_center(),
+			effect.particle, Constants.ElementType.NONE, effect.color)
+
 func _set_presented_unit_value(side: int, uid: int, key: String, value: Variant) -> void:
 	var tile: Control = _unit_controls.get(uid)
 	if not is_instance_valid(tile) or side not in [0, 1]:
@@ -1117,6 +1145,34 @@ func _set_presented_unit_value(side: int, uid: int, key: String, value: Variant)
 			if int(retained.get("uid", -1)) == uid:
 				retained[key] = value
 	tile.refresh_presentation()
+
+func _present_summon(event: Dictionary) -> void:
+	var side := int(event.get("side", -1))
+	var uid := int(event.get("target_uid", -1))
+	if side not in [0, 1] or not engine.has_method("find_unit"):
+		return
+	var summoned: Dictionary = engine.find_unit(side, uid)
+	if summoned.is_empty():
+		return
+	if _presentation_players.has(side):
+		var creatures: Array = _presentation_players[side].get("creatures", [])
+		if not creatures.any(func(card: Dictionary) -> bool: return int(card.get("uid", -1)) == uid):
+			creatures.append(summoned.duplicate(true))
+	refresh()
+	var tile: Control = _unit_controls.get(uid)
+	var duration := Timing.duration(1.0)
+	if not is_instance_valid(tile) or duration <= 0.0 or not ParticleQuality.enabled(&"iconic_elements"):
+		return
+	var preset: Resource = SharedParticlePresetLibrary.load_by_id("iconic_elements_aether_orbit", &"iconic_elements")
+	if preset == null:
+		return
+	var effect := ParticlePathEffect.new()
+	_stage.add_child(effect)
+	var at := _stage.get_global_transform().affine_inverse() * tile.get_global_rect().get_center()
+	_death_effects.append(effect)
+	effect.tree_exited.connect(func() -> void: _death_effects.erase(effect))
+	effect.configure_impact(preset, at, duration, 1.0, &"iconic_elements",
+		PackedColorArray([Adapter.element_color(int(event.get("element", 0)))]))
 
 func _present_replacement(event: Dictionary) -> void:
 	var side := int(event.get("side", -1))
@@ -1436,13 +1492,16 @@ func _tile(card: Dictionary, rect: Rect2, small: bool, hand_index: int = -1, par
 	tile.show()
 	_widgets[key] = tile
 	_seen_widgets[key] = true
+	if not fresh and hand_index < 0:
+		_show_gained_pips(tile, card)
 	tile.configure(card, small)
 	tile.show_cost = hand_index >= 0
-	var uid := int(card.get("uid", -1))
+	var uid := -1 if bool(card.get("presentation_active_spell", false)) else int(card.get("uid", -1))
 	tile.set_meta("side", _unit_side(uid))
 	tile.selected = uid >= 0 and _pending_unit == uid or hand_index >= 0 and _pending_hand == hand_index
 	if uid >= 0:
 		tile.targetable = _can_target(_unit_side(uid), uid)
+		tile.target_color = Adapter.targeting_color(_targeting_source(), card)
 		tile.ability_ready = _ability_is_ready(uid)
 		for member: int in card.get("presentation_group_uids", []):
 			tile.targetable = tile.targetable or _can_target(_unit_side(member), member)
@@ -1451,7 +1510,7 @@ func _tile(card: Dictionary, rect: Rect2, small: bool, hand_index: int = -1, par
 	if fresh:
 		tile.hover_preview_requested.connect(_show_hover_preview)
 		tile.hover_preview_ended.connect(_hide_hover_preview)
-		if not card.has("presentation_group_uids"):
+		if uid >= 0 and not card.has("presentation_group_uids"):
 			tile.pressed.connect(func() -> void: _board_selected(int(tile.get_meta("side")), int(tile.data.uid)))
 	_place(_content if parent == null else parent, tile, rect)
 	if not fresh:
@@ -1795,6 +1854,7 @@ func _draw_permanents(side: int, rect: Rect2) -> void:
 		for member: Dictionary in members:
 			count += maxi(1, int(member.get("charges", 0)))
 			uids.append(int(member.uid))
+		unit["presentation_mark"] = int(_display_player(side).get("mark", 0))
 		unit["presentation_stack_count"] = count
 		unit["presentation_group_uids"] = uids
 		unit["presentation_control_key"] = "group:%d:%s" % [side, str(unit.id)]
@@ -1810,6 +1870,14 @@ func _draw_permanents(side: int, rect: Rect2) -> void:
 			tile.set_meta("group_connected", true)
 			tile.pressed.connect(func() -> void: _stack_selected(side, tile.data.presentation_group_uids))
 			tile.gui_input.connect(func(event: InputEvent) -> void: _scroll_permanents(event, scroll, side))
+		slot += 1
+	for spell: Dictionary in _display_player(side).get("active_spells", []):
+		var card := spell.duplicate(true)
+		card["presentation_active_spell"] = true
+		card["presentation_control_key"] = "active:%d:%d" % [side, int(spell.uid)]
+		var tile := _tile(card, _permanent_cell(side, slot, available), true, -1, row)
+		tile.z_index = 2
+		tile._ability.hide()
 		slot += 1
 	# Match draw order and pointer order, including the vertically mirrored seat.
 	var ordered: Array[Node] = row.get_children()
@@ -1884,11 +1952,19 @@ func _draw_equipment(side: int, rect: Rect2) -> void:
 			if not mark_frame.has_meta("mark_hover_connected"):
 				mark_frame.set_meta("mark_hover_connected", true)
 				mark_frame.mouse_entered.connect(func() -> void:
+					if UITouch.is_touch_device():
+						return
 					var card := _mark_preview_card(side)
 					if not card.is_empty():
 						_show_hover_preview(card, mark_frame.get_global_rect().get_center()))
-				mark_frame.mouse_exited.connect(_hide_hover_preview)
+				mark_frame.mouse_exited.connect(func() -> void:
+					if _mark_touch_index < 0:
+						_hide_hover_preview())
 				mark_frame.gui_input.connect(func(event: InputEvent) -> void:
+					if event is InputEventScreenTouch and event.pressed and _mark_touch_index < 0:
+						_mark_touch_index = event.index
+						_mark_touch_frame = mark_frame
+						_show_hover_preview(_mark_preview_card(side), mark_frame.get_global_transform() * event.position)
 					if _sandbox.handles_ctrl_click() and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 						_sandbox.open_mark_editor(side)
 						mark_frame.accept_event())
@@ -1999,6 +2075,13 @@ func _target(side: int, uid: int) -> void:
 	else:
 		_submit({"type": "activate", "source_uid": _pending_unit, "target_side": side, "target_uid": uid})
 
+func _targeting_source() -> Dictionary:
+	if _pending_hand >= 0 and _pending_hand < engine.players[local_side].hand.size():
+		return _hand_data(_pending_hand)
+	if _pending_unit >= 0:
+		return engine.find_unit(local_side, _pending_unit)
+	return {}
+
 func _can_target(side: int, uid: int) -> bool:
 	if not _my_turn():
 		return false
@@ -2105,7 +2188,20 @@ func _mark_preview_card(side: int) -> Dictionary:
 		return {}
 	return engine.cards.get("etg_v_%d" % (1010 + mark), {})
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_mark_touch_index = -1
+		_mark_touch_frame = null
+		_hide_hover_preview()
+
 func _input(event: InputEvent) -> void:
+	if _mark_touch_index >= 0:
+		var released: bool = event is InputEventScreenTouch and event.index == _mark_touch_index and (not event.pressed or event.canceled)
+		var dragged_off: bool = event is InputEventScreenDrag and event.index == _mark_touch_index and (not is_instance_valid(_mark_touch_frame) or not _mark_touch_frame.get_global_rect().has_point(event.position))
+		if released or dragged_off:
+			_mark_touch_index = -1
+			_mark_touch_frame = null
+			_hide_hover_preview()
 	if not is_visible_in_tree():
 		return
 	# Quanta pips and numeric labels are siblings of their panel rather than its children, so a

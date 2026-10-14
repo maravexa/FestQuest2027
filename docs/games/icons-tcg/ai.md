@@ -4,13 +4,19 @@
 
 ## Decision ownership
 
-[`AIPersonalityProfile.for_mode()`](../../../shared/types/ai_personality_profile.gd) defines tuning for ALL_IN, DEFENSIVE, CONTROL, ATTRITION, and COUNTERSTEAL. [`AIPersonalityFSM`](../../../icons_tcg/scripts/ai/ai_personality_fsm.gd) evaluates configured personality changes through `BoardCondition`. [`AIPlayScorer`](../../../icons_tcg/scripts/ai/ai_play_scorer.gd) scores hand actions, removes scores below zero, applies optional mixing and difficulty degradation, then fits actions to the available SP budget. Gear scoring reads stats, keywords, and replacement value; it is not a stat-blind placeholder.
+[`AIPersonalityProfile.for_mode()`](../../../shared/types/ai_personality_profile.gd) defines tuning for ALL_IN, DEFENSIVE, CONTROL, ATTRITION, and COUNTERSTEAL. [`AIPersonalityFSM`](../../../icons_tcg/scripts/ai/ai_personality_fsm.gd) evaluates configured personality changes through `BoardCondition`. [`AIPlayScorer`](../../../icons_tcg/scripts/ai/ai_play_scorer.gd) scores hand actions, removes scores below zero, applies optional mixing and tier-dependent ranked choices, then fits actions to the available SP budget. Gear scoring reads stats, keywords, and replacement value; it is not a stat-blind placeholder.
 
 Personality restraint cannot leave an empty side permanently inert: if every affordable creature scores below zero while that side has no board, the scorer retains its highest-scoring creature as a neutral fallback. Normal score filtering resumes as soon as the side has board presence.
 
 The manager first handles eligible graveyard respawns, applies the returned card plan with live affordability/target/slot checks, may buy one draw when no legal hand play remains, then attacks and ends the turn. It does not replan the entire hand after that paid draw. Human players can interleave actions more freely than this AI sequence. Current base income and banking are defined in [turns and combat](turns-and-combat.md); there is no separate four-point AI economy.
 
-Difficulty tiers 1–4 feed multiple heuristics. The play-plan degradation probabilities are currently 35%, 20%, 8%, and 0%; these are not measurements of strength or promises that every higher tier wins more often. The simulator accepts separate `--tier-p1` / `--tier-p2` and feature settings; use the [simulator instructions](../../../tools/tcg_sim/README.md) for the actual invocation and content scope.
+Difficulty tiers 1–4 feed multiple heuristics. Quick Play and Campaign map authored deck-name grades to Common = 1, Odd = 2, Rare = 3, Exotic/Tournament = 4; custom decks default to 2. Rematches preserve this mapping, and LAN tournament bots use 4. Explicit simulator tiers still override the deck grade.
+
+Common samples uniformly from the best three remaining viable hand actions; Odd/Rare sample the best two; Exotic/Tournament take the highest score. This ranking is sampled throughout the play plan before budget fitting. Ordinary combat target selection uses the same choice widths with the personality's target rule; dedicated keyword overrides and safety checks retain their own policies. Optional score jitter applies only below tier 4. These policies do not prove that every higher tier wins more often.
+
+Creature slots are selected against the live board after earlier plays resolve. On the nine-square Minion row, Exotic/Tournament's default order (one-based, left to right) is **5 → 1 → 9 → 3 → 7 → 2 → 8 → 4 → 6**. Odd/Rare use **5 → 3 → 7 → 1 → 9 → 4 → 6 → 2 → 8**. The four-square Icon row uses **2 → 4 → 1 → 3**. Common chooses between random empty squares and clustering beside existing allies with equal probability.
+
+Top-tier positioning weighs active FORMATION and FERAL_GUARDIAN gains for both the new creature and its neighbors against shared splash vulnerability within two squares. Vulnerability uses production damage resistance for representative physical ranged and fire/storm/poison spell damage; complementary defensive kits can outweigh the default order. Melee-only resistance does not protect against splash. This is a bounded local heuristic, not exhaustive enemy-spell or whole-board search. The simulator accepts separate `--tier-p1` / `--tier-p2` and feature settings; use the [simulator instructions](../../../tools/tcg_sim/README.md) for the actual invocation and content scope.
 
 ## Feature defaults
 
@@ -20,7 +26,7 @@ Difficulty tiers 1–4 feed multiple heuristics. The play-plan degradation proba
 | --- | --- | --- |
 | `aoe_combo` | Joint sweeper valuation and avoiding wasted follow-up effects | Yes |
 | `aoe_threat` | Spawn restraint and post-attack defensive stance against potential enemy sweepers | Yes |
-| `mix` | Seat-seeded score jitter and near-tie target choices | Yes |
+| `mix` | Seat-seeded score jitter below tier 4 | Yes |
 | `counterplay` | Check local Parry/ward trades, retarget, brace, or hold | Yes |
 | `turn_undead` | Evaluate conversion using resistance and enemy healing | Yes |
 | `preview_targeting` | Use expected-damage scoring for selected ordinary target heuristics | **No; explicit opt-in** |

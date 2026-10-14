@@ -1341,13 +1341,41 @@ func _animate_stance_switch(new_stance: Constants.Stance) -> void:
 # Input
 # ---------------------------------------------------------------------------
 
+var _preview_touch_index := -1
+
+func _input(event: InputEvent) -> void:
+	# Global input receives releases even after the pointer leaves this control.
+	if _preview_touch_index < 0:
+		return
+	if event is InputEventScreenTouch and event.index == _preview_touch_index and (not event.pressed or event.canceled):
+		_preview_touch_index = -1
+		if _long_press != null and (event.canceled or not get_global_rect().has_point(event.position)):
+			_long_press.cancel()
+		slot_hover_exited.emit(slot_index, is_front_row, is_player)
+	elif event is InputEventScreenDrag and event.index == _preview_touch_index and not get_global_rect().has_point(event.position):
+		_preview_touch_index = -1
+		_on_mouse_exited()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and _preview_touch_index >= 0:
+		_preview_touch_index = -1
+		_on_mouse_exited()
+
 func _on_gui_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed and _preview_touch_index < 0:
+		_preview_touch_index = event.index
+		slot_hovered.emit(slot_index, is_front_row, is_player)
+
 	if _long_press != null and event is InputEventMouseMotion:
 		_long_press.handle_motion((event as InputEventMouseMotion).global_position)
 		return
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT and _long_press != null:
+			if mb.pressed:
+				slot_hovered.emit(slot_index, is_front_row, is_player)
+			else:
+				slot_hover_exited.emit(slot_index, is_front_row, is_player)
 			# Touch path: the tap commits on RELEASE, so a press-and-hold can become the
 			# right-click stand-in (stance toggle) instead of a click.
 			if mb.pressed:
@@ -1365,9 +1393,12 @@ func _on_gui_input(event: InputEvent) -> void:
 			slot_right_clicked.emit(slot_index, is_front_row, is_player)
 
 func _on_mouse_entered() -> void:
-	slot_hovered.emit(slot_index, is_front_row, is_player)
+	if not UITouch.is_touch_device():
+		slot_hovered.emit(slot_index, is_front_row, is_player)
 
 func _on_mouse_exited() -> void:
+	if _preview_touch_index >= 0:
+		return
 	if _long_press != null:
 		_long_press.cancel()
 	slot_hover_exited.emit(slot_index, is_front_row, is_player)

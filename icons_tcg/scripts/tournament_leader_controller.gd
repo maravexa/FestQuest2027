@@ -395,7 +395,7 @@ func _make_bot_ai() -> AIPersonality:
 		Constants.AIPersonalityMode.COUNTERSTEAL,
 	]
 	ai.mode = modes[randi() % modes.size()]
-	ai.difficulty_tier = 3
+	ai.difficulty_tier = 4
 	return ai
 
 func _show_post(m: Dictionary) -> void:

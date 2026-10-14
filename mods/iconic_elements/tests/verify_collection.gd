@@ -160,8 +160,8 @@ func run() -> void:
 			"all twelve supplied quanta orbs are centered in their quick-color cells")
 		particle_editor.queue_free()
 		await frames()
-	check(view._shell.get_script() == preload("res://icons_tcg/ui/deck_shop_shell.gd") and view._inventory_browser is CardBrowserController and view._deck_browser is CardBrowserController, "mod uses actual shared shell and both virtualized card browsers")
-	check(view._deck_picker is DeckPickerButton and view._detail is CardDetailCreaturePanel, "mod uses current deck selector and detail components")
+	check(view._shell.get_script() == preload("res://icons_tcg/ui/deck_shop_shell.gd") and view._inventory_browser is CardBrowserController and view._deck_browser == null, "mod Shop uses the shared shell and virtualized inventory while deferring Deck")
+	check(view._deck_picker == null and view._detail is CardDetailCreaturePanel, "Shop constructs detail without the unused deck selector")
 	check(view._buy_tab.visible and view._sell_tab.visible
 		and view._buy_tab.get_theme_color("font_color") == MenuStyle.ACTIVE_TAB_GOLD,
 		"shop opens with visible Buy and Sell tabs and Buy selected")
@@ -196,10 +196,16 @@ func run() -> void:
 			break
 	check(element_ordered, "shop groups elements in catalogue order and alphabetizes within each group")
 	var portrait_id: String = view.working_deck.portrait_card_id
+	view._switch_mode(false)
+	await frames()
+	check(view._deck_browser is CardBrowserController and view._deck_picker is DeckPickerButton,
+		"entering Deck constructs the shared browser and selector")
 	check(view._identity._portrait.texture == Adapter.detail_art(catalog.cards[portrait_id]), "pillar deck identity uses the mod-owned Original illustration")
 	var portrait_tile: Button = view._identity._portrait_tile(StringName(portrait_id))
 	check(portrait_tile.get_child(0).get_child(0).texture == view._identity._portrait.texture, "portrait picker and current identity show the same illustration")
 	portrait_tile.free()
+	view._switch_mode(true)
+	await frames()
 	check(view.card_ids.size() == purchasable_ids.size() and view.card_ids.all(func(card_id: String) -> bool:
 		return service.can_purchase(card_id)) and view._type_buttons.size() == 5,
 		"shop gates upgraded and otherwise unavailable cards")

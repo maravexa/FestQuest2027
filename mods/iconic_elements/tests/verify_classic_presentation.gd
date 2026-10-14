@@ -135,6 +135,21 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 			== ["attack_target", "health_change", "quanta", "quanta"]
 		and int(ordered_turn[2].uid) == 2000 and int(ordered_turn[3].uid) == -1,
 		"automatic presentation runs attacks, permanent resources, then the Mark")
+	var pendulum := preload("res://mods/iconic_elements/scripts/card_view.gd").new()
+	pendulum.size = Vector2(110, 110)
+	var pendulum_card := {"kind": "pillar", "element": 6, "presentation_mark": 7,
+		"skills": {"ownattack": "v_pend"}, "flags": []}
+	pendulum.configure(pendulum_card)
+	add_child(pendulum)
+	check(pendulum._generation_orb.visible and pendulum._generation_orb.texture == Adapter.pip_texture(6),
+		"pendulum badge starts with its own next generated element")
+	pendulum.data["flags"] = ["pendstate"]
+	pendulum.refresh_presentation()
+	check(pendulum._generation_orb.texture == Adapter.pip_texture(7)
+		and pendulum._generation_orb.position.x < pendulum.size.x / 2
+		and pendulum._generation_orb.position.y > pendulum.size.y / 2,
+		"pendulum badge switches to the owner's Mark at bottom left")
+	pendulum.queue_free()
 	var acceleration_tile: Control = battle._unit_controls[1000]
 	acceleration_tile.data["attack"] = 3
 	acceleration_tile.data["hp"] = 10
@@ -411,6 +426,34 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 		battle._ability_tracers._process(1.0)
 	check(battle._floating_health[0].text == "5", "attacking creature displays actual post-reduction damage")
 	await battle.wait_for_presentations()
+	var blocked := effect.duplicate()
+	blocked.damage = 0
+	blocked.outcome = "hit"
+	blocked.target_kind = "shield"
+	battle._show_ability_tracer(battle._combat_event_with_positions(blocked))
+	battle._ability_tracers._process(1.0)
+	check(battle._floating_health[0].text == "MISS", "full shield blocks display MISS on the attacking creature")
+	await battle.wait_for_presentations()
+	var creature: Control = battle._unit_controls[1000]
+	var saved: Dictionary = creature.data.duplicate(true)
+	var current: Dictionary = view.find_unit(0, 1000)
+	var saved_current := current.duplicate(true)
+	creature.data["skills"] = {"cast": "v_poison 1"}
+	creature.data["abilities"] = [{"event": "Cast", "names": ["Poison"]}]
+	creature.data["cast_cost"] = 2
+	creature.refresh_presentation()
+	current["skills"] = {}
+	current["abilities"] = []
+	current["poison"] = int(creature.data.get("poison", 0)) + 2
+	battle._apply_presented_unit_state(0, 1000)
+	check(creature._ability.text.is_empty() and not creature._ability.visible,
+		"stripping native abilities clears the entire retained caption including its cost")
+	check(not battle._ability_tracers.is_idle(), "gained poison starts a target-local debuff animation")
+	current.clear()
+	current.merge(saved_current, true)
+	creature.configure(saved, true)
+	creature.refresh_presentation()
+	await battle.wait_for_presentations()
 	var nondamage := effect.duplicate()
 	nondamage.type = "ability_target"
 	nondamage.damage = 0
@@ -622,14 +665,44 @@ func run() -> void:
 	check(battle._identities[target_side]._hp_actual_damage_preview.visible
 		and battle._identities[target_side]._hp_actual_damage_preview.anchor_left
 			> battle._identities[target_side]._hp_damage_preview.anchor_left
-		and battle._identities[target_side]._hp_damage_preview.anchor_bottom
-			== battle._identities[target_side]._hp_actual_damage_preview.anchor_top,
-		"post-mitigation damage paints a parallel orange lane without hiding the yellow raw total")
+		and battle._identities[target_side]._hp_damage_preview.anchor_right
+			== battle._identities[target_side]._hp_actual_damage_preview.anchor_left,
+		"post-mitigation damage paints an adjacent orange segment after the prevented yellow portion")
 	battle._identities[target_side].set_damage_preview(8, 8)
 	check(not battle._identities[target_side]._hp_damage_preview.visible
 		and battle._identities[target_side]._hp_actual_damage_preview.visible
 		and battle._identities[target_side]._hp_actual_damage_preview.anchor_top == 0.0,
 		"equal raw and delivered forecasts collapse to one full-height orange bar")
+	var forecast_identity: IdentitySquare = battle._identities[target_side]
+	for forecast_case: Array in [
+		[100, 10, 6, true, true],
+		[100, 8, 8, false, true],
+		[100, 10, 0, true, false],
+		[20, 30, 6, true, true],
+		[20, 30, 25, false, true],
+		[0, 10, 6, false, false],
+		[100, 0, 0, false, false],
+	]:
+		forecast_identity.update_hp(forecast_case[0], 100)
+		forecast_identity.set_damage_preview(forecast_case[1], forecast_case[2])
+		var green := forecast_identity._hp_bar_fill.get_rect()
+		var yellow := forecast_identity._hp_damage_preview.get_rect()
+		var orange := forecast_identity._hp_actual_damage_preview.get_rect()
+		check(is_equal_approx(green.position.y, yellow.position.y)
+			and is_equal_approx(yellow.position.y, orange.position.y)
+			and is_equal_approx(green.size.y, yellow.size.y)
+			and is_equal_approx(yellow.size.y, orange.size.y)
+			and is_equal_approx(green.end.x, yellow.position.x)
+			and is_equal_approx(yellow.end.x, orange.position.x)
+			and is_equal_approx(orange.end.x,
+				forecast_identity._hp_bar_bg.size.x * float(forecast_case[0]) / 100.0)
+			and forecast_identity._hp_damage_preview.visible == forecast_case[3]
+			and forecast_identity._hp_actual_damage_preview.visible == forecast_case[4],
+			"forecast stays contiguous and full-height at HP %d, raw %d, delivered %d" % forecast_case.slice(0, 3))
+	forecast_identity.set_damage_preview(10)
+	check(forecast_identity._hp_damage_preview.visible
+		and not forecast_identity._hp_actual_damage_preview.visible,
+		"raw-only consumers retain a full-height yellow forecast")
 	battle._identities[target_side].update_hp(20, 100)
 	check(battle._identities[target_side]._fill_style.bg_color.is_equal_approx(
 		Color(IdentitySquare.HP_GREEN, IdentitySquare.HP_BAR_FILL_ALPHA)),

@@ -182,7 +182,7 @@ These selections are part of the default runner. Their fixtures call production 
 | `reveal` | Earned top-card knowledge, actual per-seat snapshot privacy, mirrored reconstruction, old-snapshot defaults, draw/shuffle invalidation and the deck indicator. |
 | `outcomes` | [`verify_tcg_attack_outcomes`](../../../tools/verify_tcg_attack_outcomes.gd): direct damage/healing/immunity/Cleanse and separate Parry/ward return probabilities against actual commits. Random on-hit changes can alter later effects; this is not an exhaustive sequence simulator. |
 | `specials` | [`verify_tcg_special_effects`](../../../tools/verify_tcg_special_effects.gd): direct/side/banded damage, buff ordering/duration, healing, recurrence, economy and preview purity through the shared Special catalog. |
-| `actions_rng` | [`verify_tcg_action_rng_contracts`](../../../tools/verify_tcg_action_rng_contracts.gd): local, both remote seats and ordinary AI attacks share side-explicit combat admission/commit; stance mutation is manager-owned; wrong-target/side/phase/terminal rejection has no side effects; seeded matches repeat under interleaving/global noise; UI/AI predictions preserve their RNG streams. Reports diagnostic dense-board atomic-plan timing, not a device frame budget. |
+| `actions_rng` | [`verify_tcg_action_rng_contracts`](../../../tools/verify_tcg_action_rng_contracts.gd): local, both remote seats and ordinary AI attacks share side-explicit combat admission/commit; stance mutation is manager-owned; wrong-target/side/phase/terminal rejection has no side effects; seeded matches repeat under interleaving/global noise; UI/AI predictions preserve their RNG streams. Also checks both seats’ tier-dependent placement orders, formation/resistance scoring, full-row rejection, seeded Common placement variation, ranked choice bands, and deck-grade mapping. Reports diagnostic dense-board atomic-plan timing, not a device frame budget. |
 | `presentation` | [`verify_tcg_presentation_persistence`](../../../tools/verify_tcg_presentation_persistence.gd): card/deck save and reload, malformed packs and old save payloads, profile-history isolation, complete display views and missing additive fields, result rendering without a battle controller, and delayed view removal. Writes use a disposable profile. |
 | `lessons` | [`verify_tcg_tutorial_contracts`](../../../tools/verify_tcg_tutorial_contracts.gd): five production-manager sections cover mechanics taught by the five lessons, separately from demonstration animation. |
 | `tournament` | [`verify_tcg_tournament_contracts`](../../../tools/verify_tcg_tournament_contracts.gd): Winners/Losers paths and one-final elimination across 8/16/32 entrants; controller concessions set HP to zero, persist terminal replay/history, and settle campaign/tournament rewards once; seated disconnects and referee selection preserve the first result. Disconnect fixtures call production handlers; they do not replace device/network testing. The single final is the approved rule. |
@@ -269,9 +269,20 @@ Profile-writing fixtures use the runner's disposable XDG directories.
 public targets, desktop hover previews with complete rules, touch press/release inspection,
 active-finger ownership, hover-setting gating, target submission after release, shared pause-menu
 Escape flow, and hidden-card privacy. It also
-checks counted poison/freeze circles and player poison overlays.
+checks counted poison/freeze circles and player poison overlays. It also exercises
+base/upgraded Shard of Sacrifice visibility, expiry, public snapshots and Cloak; actual
+Deflagration singleton/stack impacts; and exhausted Dissipation Shield/Field removal
+in the same impact beat.
 `iconic_elements_ui` checks Enter/keypad Enter, text-entry and modal guards, the
 wider creature sections, larger squares and scrolling support bands. Inspect
 the captured dense board and status examples at both supported test resolutions.
 
 `mod_currencies` verifies isolated registered balances, symbol rendering, profile changes, legacy saves, malformed storage, overflow and multi-document recovery. `iconic_elements_oracle` verifies daily UTC claims and countdown formatting, restart/clock rollback protection, profile binding, all twelve wheel sectors, active quanta-symbol reuse, zodiac correspondence, persisted fortune text, the cyan split result presentation, equal responsive reward frames, profile-bar currency-symbol reuse, card acquisition, visible pet artwork with concealed identity, the three-battle lifetime and final-slot native placement across Campaign configuration. Collection/reward checks cover seven quests, upgrade conversion, editable legacy decks, six-copy families, Electrum mastery payouts, atomic per-match score-history points, pre-reveal settlement, and reel-priority Spoils geometry at 1024×600 plus a narrow diagnostic viewport. The season-flow check covers the campaign score button and full-screen tracker empty state. `python3 mods/iconic_elements/tests/run_transaction_checks.py` exercises interruption recovery for purchases, sales, progression rewards, pair/card spins and entry refunds. These fixtures do not establish every historical card interaction or replace Android-device inspection around system bars and display cutouts.
+
+`card_browser_artwork` exercises the shared loader and mounted core/Elements consumers with an
+isolated profile: source deduplication, visible priority, queue/concurrency/cache limits, cancellation
+of started loads, user-image decoding, metadata-only catalogue setup, same-ID rebinding, parked and
+hidden renderer cleanup, and deferred deck panes. Run
+`python3 tools/run_tcg_contract_checks.py --checks card_browser_artwork`. These checks do not measure
+rendered/device frame budgets. `tools/bench_card_browser.gd` separately checks viewport-bounded
+recycling at larger synthetic catalogue sizes; repeated definitions do not stress unique-art memory.

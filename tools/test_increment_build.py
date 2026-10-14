@@ -5,6 +5,9 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+import subprocess
+import json
 
 
 SCRIPT = Path(__file__).with_name("increment_build.py")
@@ -48,6 +51,47 @@ class IncrementBuildTest(unittest.TestCase):
             self.assertNotIn("0.6.11", presets)
             self.assertEqual(presets.count('application/file_version="0.6.12.0"'), 4)
             self.assertIn("## 0.6.12-Alpha\n", (root / "CHANGELOG.md").read_text())
+
+    def test_cli_rebuilds_after_bump_and_sync_preserves_source(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.fixture(root)
+            with patch.object(increment_build, "ROOT", root), patch.object(increment_build.sys, "argv", ["increment_build.py"]), patch.object(increment_build, "rebuild_native") as rebuild:
+                self.assertEqual(increment_build.main(), 0)
+                rebuild.assert_called_once_with(root, increment_build.native_build_commands(root))
+            self.assertEqual(increment_build.current_version(root), "0.6.12-Alpha")
+            before = (root / "export_presets.cfg").read_text()
+            with patch.object(increment_build, "ROOT", root), patch.object(increment_build.sys, "argv", ["increment_build.py", "--sync-native"]), patch.object(increment_build, "rebuild_native") as rebuild:
+                self.assertEqual(increment_build.main(), 0)
+                rebuild.assert_called_once()
+            self.assertEqual((root / "export_presets.cfg").read_text(), before)
+            with patch.object(increment_build, "ROOT", root), patch.object(increment_build.sys, "argv", ["increment_build.py", "--dry-run"]), patch.object(increment_build, "rebuild_native") as rebuild:
+                self.assertEqual(increment_build.main(), 0)
+                rebuild.assert_not_called()
+            self.assertEqual(increment_build.current_version(root), "0.6.12-Alpha")
+
+    def test_native_targets_keep_profiles_and_propagate_failures(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            metadata = root / "mods/iconic_elements/native/bin/build-info.json"
+            metadata.parent.mkdir(parents=True)
+            self.assertEqual(len(increment_build.native_build_commands(root)), 1)
+            metadata.write_text(json.dumps({"artifacts": {
+                "linux.so": {"target": "x86_64-unknown-linux-gnu", "profile": "release"},
+                "windows.dll": {"target": "x86_64-pc-windows-gnu", "profile": "debug"},
+            }}))
+            commands = increment_build.native_build_commands(root)
+            self.assertEqual([command[3] for command in commands],
+                             ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-gnu"])
+            self.assertNotIn("--debug", commands[0])
+            self.assertIn("--debug", commands[1])
+            with patch.object(increment_build.subprocess, "run") as run:
+                increment_build.rebuild_native(root, commands)
+                self.assertEqual(run.call_count, 2)
+                run.assert_called_with(commands[1], check=True, cwd=root)
+            with patch.object(increment_build.subprocess, "run", side_effect=subprocess.CalledProcessError(1, commands[0])):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    increment_build.rebuild_native(root, commands)
 
     def test_explicit_release_and_inconsistent_android_codes(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

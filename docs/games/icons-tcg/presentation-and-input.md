@@ -49,7 +49,8 @@ presets and suppression still win. Buff and debuff bursts likewise inherit the s
 
 Preview cards use a 5:7 portrait aspect ratio. Reuse the established preview controller and shared components rather than copying another layout. Numeric details and active effects must read effective runtime values; a change signature must include the derived maxima needed by HP/SHD bars, not just current pool values.
 
-Iconic Elements detail headers omit zero-quanta costs. Bazaar thumbnails render
+Iconic Elements detail headers always show their quanta orb, with no number for zero costs.
+Their stats float over the art at bottom right and optional status badges occupy the footer. Bazaar thumbnails render
 the normal 5:7 detail composition at a fixed logical size and scale the whole card
 into each browser tile, preserving useful name width and proportional typography.
 
@@ -57,6 +58,28 @@ Alternate rulesets override `CardPreviewController._create_detail_panel()` with
 a `CardDetailCreaturePanel` subclass. The controller owns construction placement,
 sizing and lifecycle; consumers do not replace its initialized children.
 See [ADR 0040](../../architecture/decisions/0040-card-preview-detail-factory.md).
+
+Catalogue grids reuse `CardBrowserController` and its shared
+[`card_artwork_service.gd`](../../../icons_tcg/scripts/presentation/card_artwork_service.gd).
+The browser owns visible-window requests, cancellation, same-ID binding generations and hidden-grid
+suspension. Artwork loads at most four sources concurrently, queues at most 256 sources and retains
+at most 96 textures / 96 MiB by conservative RGBA8 estimates. Live widgets and explicit editor
+overrides can retain additional textures. Queue saturation leaves placeholders visible and retries;
+selected previews have higher priority than visible tiles, which precede buffer rows.
+
+Detached adapters supply metadata-only `CardDefinition` entries and an optional
+`CardPresentationModel` provider. Put a source path in `model.artwork_reference = {"path": path}`;
+an optional `revision` distinguishes source revisions. Use `{"texture": texture}` only for generated
+or already-owned artwork. Hidden models request no art. Renderers inherit the browser input surface,
+honor `browser_art_managed`, implement `apply_browser_artwork(texture)` and release all nested textures
+and presentation references in `release_art()`. They must not decode art while binding metadata.
+The ordinary core tile resolves active skins through CardDatabase using this same service.
+
+Call `set_builtin_filters_enabled(false)` before mounting a browser with host-owned filters.
+Use `begin_update()` / `end_update()` around related source/filter/sort changes to perform one final
+refresh. Shop hosts create inactive deck/editor panes on first use. Conventional mods index image
+paths during discovery; synchronous texture getters remain compatible and share the bounded cache.
+See [ADR 0108](../../architecture/decisions/0108-shared-card-browser-artwork-lifecycle.md).
 
 Asset picker variants use `ImagePickerGrid._thumbnail_texture(entry, result)`
 to customize main-thread texture selection while retaining the shared bounded
@@ -146,13 +169,15 @@ than reconciling the whole volley at its end. Generated quanta also flashes besi
 End-turn visuals run attacking creatures first, permanent generation second and
 Mark generation last without changing the native rules order.
 Each side's attack-ready creature and weapon values are summed as a raw, pre-shield yellow forecast
-on the opposing identity HP bar, independent of whose turn is active. A parallel orange lane shows the cloned native resolution's
-actual player-HP damage after shields, dodges, gravity pull and other prevention. Iconic Elements
+on the opposing identity HP bar, independent of whose turn is active. Within that total,
+adjacent full-height segments show prevented damage in yellow and the cloned native resolution's
+actual player-HP damage in orange after shields, dodges, gravity pull and other prevention. Iconic Elements
 identity HP stays green at every health level so both segments remain distinct; the committed
 forecast remains visible through the automatic attack timeline while an older combat pose is
 retained for animation. When raw and delivered damage are equal, yellow is redundant and collapses
 into one full-height orange bar. See
-[ADR 0092](../../architecture/decisions/0092-iconic-elements-damage-forecast.md).
+[ADR 0092](../../architecture/decisions/0092-iconic-elements-damage-forecast.md) and
+[ADR 0107](../../architecture/decisions/0107-iconic-elements-inline-damage-forecast.md).
 Quanta-producing Marks and field cards
 emit a restrained element-tinted glow of sparse twinkles distributed across their square;
 permanent-card particles may bleed above their support panel and finish their alpha fade, while

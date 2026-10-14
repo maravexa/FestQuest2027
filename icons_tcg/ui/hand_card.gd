@@ -6,6 +6,20 @@
 class_name HandCard
 extends PanelContainer
 
+const ArtworkService = preload("res://icons_tcg/scripts/presentation/card_artwork_service.gd")
+var browser_art_managed := false
+var _art_subscription := 0
+var _art_generation := 0
+
+func apply_browser_artwork(texture: Texture2D) -> void:
+	_art_rect.texture = texture
+	_art_rect.visible = texture != null
+	_guild_fallback.visible = texture == null
+
+func _apply_loaded_art(texture: Texture2D, generation: int) -> void:
+	if generation == _art_generation and _card != null:
+		apply_browser_artwork(texture)
+
 # Shared StyleBox caches — created once per unique key, reused across all HandCard instances.
 static var _shared_art_styles: Dictionary = {}        # faction int -> StyleBoxFlat
 
@@ -593,21 +607,24 @@ func setup(card: TCGCardInstance, index: int, display_spawn_cost: int = -1) -> v
 
 ## Art binding is separate from layout so alternate rules can reuse this tile for generated cards.
 func _bind_card_art(card: TCGCardInstance) -> void:
-	var art_card_id: StringName = card.definition.id
+	_art_generation += 1
+	ArtworkService.shared().cancel(_art_subscription)
 	_art_rect.visible = false
 	# Drop the previous card's art rather than merely hiding it. A recycled tile that kept the
 	# reference would hold that texture resident for as long as the grid is open — see release_art.
 	_art_rect.texture = null
 	_guild_fallback.visible = true
 	_fallback_name_label.text = card.definition.card_name
-	CardDatabase.get_active_card_texture_async(art_card_id, func(texture: Texture2D) -> void:
-		if _card == null or _card.definition.id != art_card_id:
-			return
-		if texture != null:
-			_art_rect.texture = texture
-			_art_rect.visible = true
-			_guild_fallback.visible = false
-	)
+	if not browser_art_managed:
+		_art_subscription = ArtworkService.shared().subscribe(
+			CardDatabase.get_active_card_artwork_reference(card.definition.id), self,
+			_apply_loaded_art.bind(_art_generation), 10)
+		if _art_subscription < 0:
+			get_tree().process_frame.connect(_retry_art_subscription, CONNECT_ONE_SHOT)
+
+func _retry_art_subscription() -> void:
+	if _art_subscription < 0 and _card != null and not browser_art_managed:
+		_bind_card_art(_card)
 
 ## Stats bar: HP (green), D/attack (red), S/shield (blue), T/speed (purple).
 ##
@@ -909,6 +926,9 @@ func get_card_instance() -> TCGCardInstance:
 ## to ~1.1 MiB apiece, so tiles that kept the art of every card ever scrolled past were what made
 ## CardDatabase's texture cache cap unenforceable on a grid bigger than the cap.
 func release_art() -> void:
+	_art_generation += 1
+	ArtworkService.shared().cancel(_art_subscription)
+	_art_subscription = 0
 	_card = null
 	if _art_rect != null:
 		_art_rect.texture = null
@@ -975,9 +995,12 @@ func _apply_border() -> void:
 	_base_style.set_border_width_all(width)
 
 func _on_mouse_entered() -> void:
-	hand_card_hovered.emit(hand_index)
+	if not UITouch.is_touch_device():
+		hand_card_hovered.emit(hand_index)
 
 func _on_mouse_exited() -> void:
+	if _preview_touch_index >= 0:
+		return
 	if _long_press != null:
 		_long_press.cancel()
 	hand_card_hover_exited.emit()
@@ -987,13 +1010,41 @@ func _on_mouse_exited() -> void:
 func _activate() -> void:
 	hand_card_clicked.emit(hand_index)
 
+var _preview_touch_index := -1
+
+func _input(event: InputEvent) -> void:
+	# Global input receives releases even after the pointer leaves this control.
+	if _preview_touch_index < 0:
+		return
+	if event is InputEventScreenTouch and event.index == _preview_touch_index and (not event.pressed or event.canceled):
+		_preview_touch_index = -1
+		if _long_press != null and (event.canceled or not get_global_rect().has_point(event.position)):
+			_long_press.cancel()
+		hand_card_hover_exited.emit()
+	elif event is InputEventScreenDrag and event.index == _preview_touch_index and not get_global_rect().has_point(event.position):
+		_preview_touch_index = -1
+		_on_mouse_exited()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and _preview_touch_index >= 0:
+		_preview_touch_index = -1
+		_on_mouse_exited()
+
 func _on_gui_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed and _preview_touch_index < 0:
+		_preview_touch_index = event.index
+		hand_card_hovered.emit(hand_index)
+
 	if _long_press != null and event is InputEventMouseMotion:
 		_long_press.handle_motion((event as InputEventMouseMotion).global_position)
 		return
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT and _long_press != null:
+			if mb.pressed:
+				hand_card_hovered.emit(hand_index)
+			else:
+				hand_card_hover_exited.emit()
 			# Touch path: the tap commits on RELEASE, so a press-and-hold can become the
 			# right-click stand-in instead of a click. A double-tap still lands as
 			# double_click on its second press (Godot's touch emulation carries it through).

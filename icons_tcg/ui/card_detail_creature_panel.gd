@@ -17,6 +17,42 @@
 class_name CardDetailCreaturePanel
 extends PanelContainer
 
+const ArtworkService = preload("res://icons_tcg/scripts/presentation/card_artwork_service.gd")
+## Shop previews request selected art at higher priority without blocking menu construction.
+var asynchronous_artwork := false
+var _detail_art_subscription := 0
+var _detail_art_generation := 0
+
+func _exit_tree() -> void:
+	if _detail_art_subscription != 0:
+		ArtworkService.shared().cancel(_detail_art_subscription)
+	_detail_art_generation += 1
+
+func _apply_detail_art(texture: Texture2D, generation: int) -> void:
+	if generation != _detail_art_generation or _current_card == null:
+		return
+	_art_rect.texture = texture
+	_art_rect.visible = texture != null
+	_art_fallback.visible = texture == null
+
+func _retry_detail_art() -> void:
+	if _detail_art_subscription < 0 and _current_card != null:
+		_detail_art_subscription = ArtworkService.shared().subscribe(
+			CardDatabase.get_active_card_artwork_reference(_current_card.definition.id), self,
+			_apply_detail_art.bind(_detail_art_generation), 20)
+		if _detail_art_subscription < 0:
+			get_tree().process_frame.connect(_retry_detail_art, CONNECT_ONE_SHOT)
+
+func release_art() -> void:
+	_detail_art_generation += 1
+	if _detail_art_subscription != 0:
+		ArtworkService.shared().cancel(_detail_art_subscription)
+	_detail_art_subscription = 0
+	_current_card = null
+	if _art_rect != null:
+		_art_rect.texture = null
+		_art_rect.hide()
+
 const FactionTheme = preload("res://icons_tcg/scripts/faction_theme.gd")
 var _guild_orb: TextureRect
 var _orb_faction := 0
@@ -1063,7 +1099,11 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 
 	# Art — resolve the player's active variant theme for this card (variants change art only, so the
 	# DEFAULT theme returns the original base art unchanged).
-	var texture: Texture2D = CardDatabase.get_active_card_texture(card.definition.id)
+	_detail_art_generation += 1
+	if _detail_art_subscription != 0:
+		ArtworkService.shared().cancel(_detail_art_subscription)
+	_art_rect.texture = null
+	var texture: Texture2D = null if asynchronous_artwork else CardDatabase.get_active_card_texture(card.definition.id)
 	if texture != null:
 		_art_rect.texture = texture
 		_art_rect.visible = true
@@ -1073,6 +1113,12 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 		var guild_fill: Color = Constants.GUILD_FILL_COLORS.get(card.definition.faction, Color.GRAY)
 		_art_fallback.color = guild_fill * Color(1, 1, 1, 0.3)
 		_art_fallback.visible = true
+	if asynchronous_artwork:
+		_detail_art_subscription = ArtworkService.shared().subscribe(
+			CardDatabase.get_active_card_artwork_reference(card.definition.id), self,
+			_apply_detail_art.bind(_detail_art_generation), 20)
+		if _detail_art_subscription < 0:
+			get_tree().process_frame.connect(_retry_detail_art, CONNECT_ONE_SHOT)
 
 	# Abilities — layout depends on card class.
 	#   GEAR / SPECIAL cards carry a single ability and render one full-width cell

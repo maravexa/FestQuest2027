@@ -112,10 +112,16 @@ const MIN_ACTION_SCORE: float = 0.0
 ## which keeps this change a cost mechanic rather than a rewrite of the AI's card preferences.
 const SUPPORT_COST_WEIGHT: float = 1.5
 
-## Chance, per play phase and by difficulty tier (index = tier - 1), that the AI swaps its
-## best-scoring action for one of the next three. This is the ladder's primary lever: it degrades
-## EXECUTION, not strategy, which is what the tier is documented to control. Tier 4 never degrades.
-const DEGRADE_CHANCE: PackedFloat32Array = [0.35, 0.20, 0.08, 0.0]
+## Lower tiers sample the top three (Common) or two (Odd/Rare) viable choices.
+## Exotic/Tournament execution always takes the highest score.
+static func choice_width(tier: int) -> int:
+	return 3 if tier <= 1 else (2 if tier < 4 else 1)
+
+static func ranked_choice_index(tier: int, count: int, rng: RandomNumberGenerator) -> int:
+	var width: int = mini(choice_width(tier), count)
+	if width <= 1 or rng == null:
+		return 0
+	return rng.randi_range(0, width - 1)
 
 ## From this tier upward the AI evaluates single-target specials properly (see _pick_single_target).
 ## Below it the pick stays naive — the leftmost valid body — which is a readable, exploitable tell
@@ -288,7 +294,7 @@ static func score_play_actions(
 	# Move mixing (feature "mix"): a little seeded jitter so near-equal options trade places
 	# between games. After the cut above on purpose — variety among real options, never a
 	# resurrected no-op — and from the seat's own rng, so sweeps stay reproducible.
-	if f.mix and rng != null:
+	if f.mix and rng != null and tier < 4:
 		for action: Dictionary in actions:
 			action["score"] = float(action["score"]) + rng.randf_range(-MIX_JITTER, MIX_JITTER)
 
@@ -301,18 +307,13 @@ static func score_play_actions(
 	if f.aoe_combo:
 		actions = _plan_aoe_volley(actions, board_state, side)
 
-	# Execution quality by tier: sometimes lead with a worse action than the one on top. The swap
-	# stays inside the playable set, so a degraded tier misplays its priorities without ever being
-	# pushed into a card it scored as useless.
-	var degrade_chance: float = DEGRADE_CHANCE[clampi(tier, 1, DEGRADE_CHANCE.size()) - 1]
-	if degrade_chance > 0.0 and actions.size() >= 2:
-		var roll: float = rng.randf() if rng != null else randf()
-		if roll < degrade_chance:
-			var draw: int = rng.randi() if rng != null else randi()
-			var swap_idx: int = mini(draw % 3 + 1, actions.size() - 1)
-			var temp: Dictionary = actions[0]
-			actions[0] = actions[swap_idx]
-			actions[swap_idx] = temp
+	# Sample each priority from the remaining best few, so degradation also affects later plays.
+	var ranked: Array[Dictionary] = []
+	while not actions.is_empty():
+		var pick: int = ranked_choice_index(tier, actions.size(), rng)
+		ranked.append(actions[pick])
+		actions.remove_at(pick)
+	actions = ranked
 
 	# A plan is scored against one board snapshot. Without a cross-action guard it can choose Gear
 	# for a body and then choose that same body as Blood Ritual fuel later in the plan. Drop only that
@@ -362,7 +363,7 @@ static func _move_grave_robbing_last(actions: Array[Dictionary]) -> Array[Dictio
 ## would hand TCGMatchManager three actions worth 5 points, have the apply loop silently drop the
 ## last two, and never get the chance to spend those points on something it could afford. Greedy in
 ## plan order, so the highest-scoring actions reserve their points first and cheap actions fill the
-## remainder — which is also why this runs AFTER the tier degrade swap, letting a degraded AI
+## remainder — which is also why this runs AFTER tier-dependent priority sampling, letting a degraded AI
 ## commit its points to the worse action exactly as it committed its priority to it.
 ##
 ## The same card can appear more than once (`_score_gear` emits one action per candidate target).
@@ -413,9 +414,8 @@ static func _score_spawn(
 	if card.definition.card_class == Constants.CardClass.ICON:
 		target_row = Constants.BoardRow.BACK
 
-	# Spaced placement to dodge splash damage; FORMATION-style cards cluster instead.
-	var prefer_adjacent: bool = AuraCalculator.wants_adjacent_placement(card)
-	var slot: int = board_state.get_spawn_slot(card.controller_is_player, target_row, prefer_adjacent)
+	# Slot policy is resolved against the live board when this action executes.
+	var slot: int = board_state.get_first_empty_slot(card.controller_is_player, target_row)
 	if slot < 0:
 		return {}
 
@@ -1439,3 +1439,80 @@ static func score_all_actions(
 		})
 	result.append({"action": "end_turn", "card": null, "target": null, "score": -1.0})
 	return result
+
+
+## Live placement policy. Standard Minion slots are zero-based; Icons use their smaller row.
+## Formation gains may outweigh spacing. Shared damage resolution scores correlated splash
+## vulnerability rather than assuming that melee resistance protects against splash.
+static func choose_spawn_slot(card: TCGCardInstance, board: TCGBoardState, side: bool,
+		row: Constants.BoardRow, tier: int, rng: RandomNumberGenerator = null) -> int:
+	var slots: Array = board.get_front_row(side) if row == Constants.BoardRow.FRONT else board.get_back_row(side)
+	var empty: Array[int] = []
+	for i: int in range(slots.size()):
+		if slots[i] == null:
+			empty.append(i)
+	if empty.is_empty():
+		return -1
+	if tier <= 1:
+		# Common alternates careless random placement with deliberate clustering.
+		if rng == null:
+			return empty[0]
+		if rng.randf() < 0.5:
+			var clustered: Array[int] = []
+			var most: int = 0
+			for i: int in empty:
+				var neighbors: int = TCGBoardState._count_occupied_neighbors(slots, i)
+				if neighbors > most:
+					most = neighbors
+					clustered.clear()
+				if neighbors == most:
+					clustered.append(i)
+			return clustered[rng.randi_range(0, clustered.size() - 1)]
+		return empty[rng.randi_range(0, empty.size() - 1)]
+	var order: Array = [4, 0, 8, 2, 6, 1, 7, 3, 5] if tier >= 4 else [4, 2, 6, 0, 8, 3, 5, 1, 7]
+	if slots.size() != 9:
+		order = [1, 3, 0, 2] if slots.size() == 4 else []
+		if order.is_empty():
+			for i: int in range(slots.size()):
+				order.append(i)
+	if tier < 4:
+		for i: int in order:
+			if empty.has(i):
+				return i
+	var best: int = -1
+	var best_score: float = -INF
+	for i: int in empty:
+		var score: float = -float(order.find(i)) * 0.2
+		for j: int in range(slots.size()):
+			var ally: TCGCardInstance = slots[j] as TCGCardInstance
+			if ally == null or not ally.is_alive():
+				continue
+			var distance: int = absi(i - j)
+			if distance == 1:
+				# Value both the incoming carrier and existing carriers receiving a neighbor.
+				for body: TCGCardInstance in [card, ally]:
+					for keyword: StringName in [&"FORMATION", &"FERAL_GUARDIAN"]:
+						if body.has_printed_stance_keyword(keyword):
+							score += 0.8 * body.get_keyword_count(keyword)
+			if distance <= 2:
+				# Ordinary kits retain the default order; complementary resistance can improve it.
+				score -= (_shared_splash_vulnerability(card, ally) - 1.0) * (1.0 if distance == 1 else 0.5)
+		if score > best_score:
+			best_score = score
+			best = i
+	return best
+
+
+## A small bounded fallback threat set works even before enemy splash sources reach the board.
+## Products penalize pairs vulnerable to the same damage, favoring complementary defenses.
+static func _shared_splash_vulnerability(a: TCGCardInstance, b: TCGCardInstance) -> float:
+	var risk: float = 0.0
+	for damage_kind: Array in [
+		[Constants.ElementType.PHYSICAL, Constants.AttackType.RANGED],
+		[Constants.ElementType.FIRE, Constants.AttackType.SPELL],
+		[Constants.ElementType.STORM, Constants.AttackType.SPELL],
+		[Constants.ElementType.POISON, Constants.AttackType.SPELL]]:
+		var a_damage: int = int(a.resolve_incoming_damage(damage_kind[0], 4, false, damage_kind[1]).damage)
+		var b_damage: int = int(b.resolve_incoming_damage(damage_kind[0], 4, false, damage_kind[1]).damage)
+		risk += float(a_damage * b_damage) / 16.0
+	return risk / 4.0

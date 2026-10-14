@@ -238,8 +238,7 @@ func _build_ui() -> void:
 	_hp_damage_preview.add_theme_stylebox_override("panel", preview_style)
 	_hp_bar_bg.add_child(_hp_damage_preview)
 
-	# Orange occupies a parallel lower lane for the amount predicted to reach player HP, leaving the
-	# complete raw yellow total visible in the upper lane even when both values are identical.
+	# Orange marks damage predicted to reach player HP, beside the prevented yellow portion.
 	_hp_actual_damage_preview = Panel.new()
 	_hp_actual_damage_preview.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_hp_actual_damage_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -422,17 +421,16 @@ func update_hp(current_hp: int, max_hp: int) -> void:
 	if max_hp > 0:
 		pct = clampf(float(current_hp) / float(max_hp), 0.0, 1.0)
 	var remaining_pct := clampf(float(current_hp - _preview_damage) / float(max_hp), 0.0, pct) if max_hp > 0 else 0.0
-	var forecasts_differ := _preview_damage > _actual_preview_damage
+	var actual_remaining_pct := clampf(float(current_hp - _actual_preview_damage) / float(max_hp), 0.0, pct) if max_hp > 0 else 0.0
 	_hp_bar_fill.anchor_right = remaining_pct
 	_hp_damage_preview.anchor_left = remaining_pct
-	_hp_damage_preview.anchor_right = pct
-	_hp_damage_preview.visible = forecasts_differ and _preview_damage > 0 and pct > remaining_pct
-	var actual_remaining_pct := clampf(float(current_hp - _actual_preview_damage) / float(max_hp), 0.0, pct) if max_hp > 0 else 0.0
+	_hp_damage_preview.anchor_right = actual_remaining_pct
+	_hp_damage_preview.visible = actual_remaining_pct > remaining_pct
 	_hp_damage_preview.anchor_top = 0.0
-	_hp_damage_preview.anchor_bottom = 0.5 if forecasts_differ and _actual_preview_damage > 0 else 1.0
+	_hp_damage_preview.anchor_bottom = 1.0
 	_hp_actual_damage_preview.anchor_left = actual_remaining_pct
 	_hp_actual_damage_preview.anchor_right = pct
-	_hp_actual_damage_preview.anchor_top = 0.5 if forecasts_differ else 0.0
+	_hp_actual_damage_preview.anchor_top = 0.0
 	_hp_actual_damage_preview.anchor_bottom = 1.0
 	_hp_actual_damage_preview.visible = _actual_preview_damage > 0 and pct > actual_remaining_pct
 
@@ -448,8 +446,8 @@ func update_hp(current_hp: int, max_hp: int) -> void:
 	else:
 		_fill_style.bg_color = Color(HP_RED, HP_BAR_FILL_ALPHA)
 
-## Shows raw incoming attack in yellow and predicted post-mitigation player damage in orange.
-## Parallel lanes keep both complete amounts visible at once.
+## Shows the raw incoming total as adjacent, full-height yellow and orange segments.
+## Orange is predicted player damage; yellow is the remaining prevented portion.
 func set_damage_preview(amount: int, actual_amount: int = -1) -> void:
 	var normalized := maxi(0, amount)
 	var normalized_actual := 0 if actual_amount < 0 else clampi(actual_amount, 0, normalized)

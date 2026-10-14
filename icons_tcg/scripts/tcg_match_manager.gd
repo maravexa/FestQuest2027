@@ -1334,10 +1334,10 @@ func _run_ai_play_phase(side: bool = false) -> void:
 				if cost > active_spawn_points:
 					continue
 				var target_row: Constants.BoardRow = action.get("row", Constants.BoardRow.FRONT)
-				# Resolve the slot live against the current board: spread minions out to
-				# dodge splash damage, but cluster FORMATION-style cards beside allies.
-				var prefer_adjacent: bool = AuraCalculator.wants_adjacent_placement(card)
-				var slot: int = board_state.get_spawn_slot(side, target_row, prefer_adjacent)
+				# Resolve against earlier plays in this turn, using only the seat's AI RNG.
+				var controller: AIController = _controller_for_side(side)
+				var slot: int = AIPlayScorer.choose_spawn_slot(card, board_state, side,
+					target_row, controller.personality.difficulty_tier, controller.rng)
 				if slot < 0:
 					continue
 				var ai_hand: Array[TCGCardInstance] = board_state.get_hand(side)

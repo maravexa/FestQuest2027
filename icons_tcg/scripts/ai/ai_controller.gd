@@ -305,12 +305,9 @@ func _choose_target(
 		_:
 			# Target highest threat
 			rule_pick = _find_highest_threat_target(targets)
-	# Move mixing (feature "mix"): among targets the rule scores as NEAR-EQUAL, pick one at random
-	# from the seat's own RNG instead of always the leftmost-best. Combat targeting was fully
-	# deterministic, which made every AI line predictable — but the band is tight (see
-	# MIX_TARGET_BAND), so a genuinely better target is never traded away.
-	if features.mix and targets.size() > 1:
-		return _mix_target_pick(attacker, targets, profile.target_rule, rule_pick)
+	# Lower tiers sample their rule's best few legal targets using the seat RNG.
+	if personality.difficulty_tier < 4 and targets.size() > 1:
+		return _ranked_target_pick(attacker, targets, profile.target_rule)
 	return rule_pick
 
 ## DISABLE_GEAR is the scrapper economy's payoff: aim the connecting swing at the opponent whose
@@ -345,19 +342,13 @@ func _find_disable_gear_target(
 			best = target
 	return best
 
-## Score the rule's near-ties and pick uniformly among them. The per-target scores mirror the
-## _find_* helpers above EXACTLY — this function must never invent a preference of its own, only
-## blur the rule's own ranking inside MIX_TARGET_BAND of its best.
-const MIX_TARGET_BAND: float = 1.0
-
-func _mix_target_pick(
+## Rank legal targets by the personality's rule before sampling the tier's choice band.
+func _ranked_target_pick(
 	attacker: TCGCardInstance,
 	targets: Array[TCGCardInstance],
-	rule: AIPersonalityProfile.TargetRule,
-	rule_pick: TCGCardInstance
+	rule: AIPersonalityProfile.TargetRule
 ) -> TCGCardInstance:
 	var scores: Array[float] = []
-	var best_score: float = -INF
 	for t: TCGCardInstance in targets:
 		var s: float
 		match rule:
@@ -368,14 +359,12 @@ func _mix_target_pick(
 			_:
 				s = AIEvaluator.calculate_threat_score(t)
 		scores.append(s)
-		best_score = maxf(best_score, s)
-	var band: Array[TCGCardInstance] = []
+	var ranked: Array[int] = []
 	for i: int in range(targets.size()):
-		if scores[i] >= best_score - MIX_TARGET_BAND:
-			band.append(targets[i])
-	if band.size() <= 1:
-		return rule_pick
-	return band[rng.randi() % band.size()]
+		ranked.append(i)
+	ranked.sort_custom(func(a: int, b: int) -> bool: return scores[a] > scores[b])
+	var pick: int = AIPlayScorer.ranked_choice_index(personality.difficulty_tier, ranked.size(), rng)
+	return targets[ranked[pick]]
 
 ## The target a DISPEL carrier should aim at, or null to fall through to the profile's own rule.
 ##

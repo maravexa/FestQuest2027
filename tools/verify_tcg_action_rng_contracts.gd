@@ -18,6 +18,7 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	_test_actions()
+	_test_ai_policy()
 	_test_rng()
 	await _test_ai_continuations()
 	check("both contract sections completed", sections == 2)
@@ -200,6 +201,17 @@ func _rng_trace(interference: bool) -> Dictionary:
 
 
 func _test_ai_continuations() -> void:
+	var live := _manager(false)
+	live.ai_controller.personality.difficulty_tier = 4
+	live.ai_action_delay = 0.0
+	live.board_state.opponent_hand.clear()
+	for unused: int in range(3):
+		live.board_state.add_to_hand(_card(false), false)
+	live.active_spawn_points = 10
+	await live._run_ai_play_phase(false)
+	var front: Array = live.board_state.opponent_front_row
+	check("live AI resolves three successive spawns center then edges", front[4] != null and front[0] != null and front[8] != null and live.board_state.get_creature_count(false) == 3)
+	live.free()
 	for scenario: String in ["gate-concede", "gate-rematch", "timer-concede", "gate-delete"]:
 		var manager := _manager(false)
 		add_child(manager)
@@ -269,3 +281,90 @@ func _test_rng() -> void:
 	check("same-seed setup and combat repeat exactly", baseline == _rng_trace(false))
 	check("interleaved matches and global noise cannot change outcomes", baseline == _rng_trace(true))
 	sections += 1
+
+
+func _test_ai_policy() -> void:
+	for side: bool in [true, false]:
+		for tier: int in [2, 3, 4]:
+			var board := TCGBoardState.new()
+			var expected: Array = [4, 0, 8, 2, 6, 1, 7, 3, 5] if tier == 4 else [4, 2, 6, 0, 8, 3, 5, 1, 7]
+			var actual: Array[int] = []
+			for unused: int in range(9):
+				var body := _card(side)
+				var slot: int = AIPlayScorer.choose_spawn_slot(body, board, side, Constants.BoardRow.FRONT, tier)
+				actual.append(slot)
+				board.place_creature(body, Constants.BoardRow.FRONT, slot, side)
+			check("tier %d side %s placement order" % [tier, side], actual == expected)
+			check("full row has no spawn", AIPlayScorer.choose_spawn_slot(_card(side), board, side, Constants.BoardRow.FRONT, tier) == -1)
+	for side: bool in [true, false]:
+		var icons := TCGBoardState.new()
+		var locations: Array[int] = []
+		for unused: int in range(4):
+			var icon := _card(side, Constants.CardClass.ICON)
+			var location: int = AIPlayScorer.choose_spawn_slot(icon, icons, side, Constants.BoardRow.BACK, 4)
+			locations.append(location)
+			icons.place_creature(icon, Constants.BoardRow.BACK, location, side)
+		check("Icon row center and spacing for side %s" % side, locations == [1, 3, 0, 2])
+	var board := TCGBoardState.new()
+	board.place_creature(_card(false), Constants.BoardRow.FRONT, 4, false)
+	var formation := _card(false)
+	formation.definition.defense_ability.keyword = &"FORMATION"
+	formation.definition.defense_ability.keyword_value = 3
+	var slot: int = AIPlayScorer.choose_spawn_slot(formation, board, false, Constants.BoardRow.FRONT, 4)
+	check("formation gain can outweigh spacing", slot in [3, 5])
+	var plain := _card(false)
+	var resistant := _card(false)
+	resistant.definition.defense_ability.keyword = &"FIRE_IMMUNE"
+	check("complementary resistance lowers shared splash risk", AIPlayScorer._shared_splash_vulnerability(plain, resistant) < AIPlayScorer._shared_splash_vulnerability(plain, plain))
+	var random_a := RandomNumberGenerator.new()
+	var random_b := RandomNumberGenerator.new()
+	random_a.seed = 81
+	random_b.seed = 81
+	var choices: Dictionary = {}
+	var placements: Dictionary = {}
+	for unused: int in range(80):
+		var pick: int = AIPlayScorer.ranked_choice_index(1, 5, random_a)
+		check("seeded low-tier choices repeat", pick == AIPlayScorer.ranked_choice_index(1, 5, random_b))
+		choices[pick] = true
+		var location: int = AIPlayScorer.choose_spawn_slot(plain, board, false, Constants.BoardRow.FRONT, 1, random_a)
+		check("seeded Common placements repeat and stay legal", location == AIPlayScorer.choose_spawn_slot(plain, board, false, Constants.BoardRow.FRONT, 1, random_b) and location != 4)
+		placements[location] = true
+	check("Common samples all top three choices", choices.keys().size() == 3 and choices.has(0) and choices.has(1) and choices.has(2))
+	check("Common ignores fixed layout", placements.size() > 3)
+	for tier: int in [2, 3, 4]:
+		var seen: Dictionary = {}
+		for unused: int in range(80):
+			seen[AIPlayScorer.ranked_choice_index(tier, 5, random_a)] = true
+		check("tier %d choice band" % tier, seen.size() == (1 if tier == 4 else 2) and seen.has(0))
+	var options: Array[TCGCardInstance] = []
+	for strength: int in [2, 4, 6, 8]:
+		var body := _card(false)
+		body.definition.attack = strength
+		body.current_attack = strength
+		options.append(body)
+	var policy_board := TCGBoardState.new()
+	var none := AIFeatures.parse(PackedStringArray(["none"]))
+	var best_plan: Array[Dictionary] = AIPlayScorer.score_play_actions(policy_board, options, 10, 0, Constants.AIPersonalityMode.ALL_IN, 4, false, random_a, none)
+	check("top-tier hand plan starts with highest score", best_plan[0].card == options[3])
+	var starts: Dictionary = {}
+	for unused: int in range(80):
+		var plan: Array[Dictionary] = AIPlayScorer.score_play_actions(policy_board, options, 10, 0, Constants.AIPersonalityMode.ALL_IN, 1, false, random_a, none)
+		starts[options.find(plan[0].card)] = true
+	check("Common play planner samples top three with features off", starts.size() == 3 and not starts.has(0))
+	var ai := AIController.new()
+	var personality := AIPersonality.new()
+	personality.mode = Constants.AIPersonalityMode.CONTROL
+	personality.difficulty_tier = 4
+	personality.ai_features = PackedStringArray(["none"])
+	ai.setup(personality, policy_board, true, 123)
+	var attacker := _card(true)
+	check("top-tier combat chooses highest threat", ai.decide_combat_action(attacker, options).target == options[3])
+	personality.difficulty_tier = 1
+	var targets_seen: Dictionary = {}
+	for unused: int in range(80):
+		targets_seen[options.find(ai.decide_combat_action(attacker, options).target)] = true
+	check("Common combat samples top three with features off", targets_seen.size() == 3 and not targets_seen.has(0))
+	for grade: String in ["COMMON", "ODD", "RARE", "EXOTIC", "TOURNAMENT"]:
+		var deck := DeckDefinition.new()
+		deck.deck_name = grade + " - Fixture"
+		check(grade + " deck difficulty", AIPersonality.tier_for_deck(deck) == {"COMMON": 1, "ODD": 2, "RARE": 3, "EXOTIC": 4, "TOURNAMENT": 4}[grade])

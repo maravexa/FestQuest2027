@@ -2413,6 +2413,13 @@ impl Game {
 		}
 	}
 
+	pub(crate) fn remove_observed(&mut self, id: i16) {
+		if self.remove(id) != -1 {
+			let (source, cause) = self.presentation_context;
+			self.observe(7, id, source, cause, 0);
+		}
+	}
+
 	pub fn destroy(&mut self, id: i16) {
 		if !self.get(id, Flag::stackable) || self.maybeDecrStatus(id, Stat::charges) < 2 {
 			if self.remove(id) != -1 {

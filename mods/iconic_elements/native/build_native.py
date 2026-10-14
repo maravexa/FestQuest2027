@@ -27,10 +27,19 @@ def build_version() -> str:
     return version
 
 
+def build_environment() -> dict[str, str]:
+    environment = os.environ.copy()
+    # Noninteractive shells can omit rustup even when its cross targets are installed.
+    rustup_bin = Path.home() / ".cargo/bin"
+    if shutil.which("rustup") is None and (rustup_bin / "rustup").is_file():
+        environment["PATH"] = str(rustup_bin) + os.pathsep + environment.get("PATH", "")
+    return environment
+
+
 def android_linker(triple: str) -> Path:
     candidates = [Path(value) for key in ("ANDROID_NDK_HOME", "ANDROID_NDK_ROOT")
                   if (value := os.environ.get(key))]
-    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or str(Path.home() / "Android/Sdk")
     if sdk:
         ndk_root = Path(sdk) / "ndk"
         if ndk_root.is_dir():
@@ -51,8 +60,9 @@ def main() -> int:
     parser.add_argument("--test", action="store_true", help="Run wrapper fixtures and the original upstream unit tests before building")
     args = parser.parse_args()
     rules_revision = build_version()
+    build_env = build_environment()
     subprocess.run([sys.executable, str(HERE / "verify_vendor.py")], check=True)
-    triple = args.target or next(line.split(": ", 1)[1] for line in subprocess.check_output(["rustc", "-vV"], text=True).splitlines() if line.startswith("host: "))
+    triple = args.target or next(line.split(": ", 1)[1] for line in subprocess.check_output(["rustc", "-vV"], text=True, env=build_env).splitlines() if line.startswith("host: "))
     if "android" in triple:
         platform, suffix, source_name = "android", "so", "libiconic_elements_native.so"
     elif "linux" in triple:
@@ -70,7 +80,6 @@ def main() -> int:
     common = ["--manifest-path", str(manifest), "--locked", "-j", str(args.jobs)]
     target = ["--target", args.target] if args.target else []
     mode = [] if args.debug else ["--release"]
-    build_env = os.environ.copy()
     build_env["ICONIC_ELEMENTS_RULES_REVISION"] = rules_revision
     if platform == "android":
         linker = android_linker(triple)

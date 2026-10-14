@@ -74,7 +74,7 @@ no argument it increments the final numeric build component and preserves the
 suffix; pass an explicit version to select another release. The script updates
 the shared constant, mod manifest, versioned export paths, desktop platform
 versions, Android version names and monotonically increasing Android version
-codes. It does not relabel native binaries: rebuild each exported native target.
+codes. It rebuilds recorded native targets, preserving their build profiles, and fails if any target cannot compile. `--sync-native` retries native builds for the current release. Binaries are never relabeled; see [ADR 0106](../../architecture/decisions/0106-build-bump-native-rebuilds.md).
 
 The output names and paths are owned by the presets; desktop outputs use platform-specific directories because the native mod library lives beside the executable. The runtime version is `Constants.BUILD_VERSION`. Reconcile those fields when releasing. Generated build output stays outside source control and should have `.gdignore` protection against project import.
 

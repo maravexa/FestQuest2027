@@ -1,0 +1,20 @@
+--- a/src/rs/src/skill.rs
++++ b/src/rs/src/skill.rs
+@@ -2375,7 +2375,7 @@
+ 						for q in ctx.get_player_mut(owner).quanta.iter_mut() {
+ 							*q = 0;
+ 						}
+-						ctx.remove(c);
++						ctx.remove_observed(c);
+ 					}
+ 					data.dmg = 0;
+ 				}
+@@ -2422,7 +2422,7 @@
+ 				if ctx.cardset() == CardSet::Open || !ctx.get(owner, Flag::sanctuary) {
+ 					if !ctx.spend(owner, etg::Entropy, (data.dmg + 2) / 3) {
+ 						ctx.set_quanta(owner, etg::Entropy, 0);
+-						ctx.remove(c);
++						ctx.remove_observed(c);
+ 					}
+ 					data.dmg = 0;
+ 				}

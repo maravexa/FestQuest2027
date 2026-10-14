@@ -31,6 +31,8 @@ func _ready() -> void:
 	battle._game_board.refresh_full_board()
 	battle.interaction_state = CardBattleController.InteractionState.PLAY_IDLE
 
+	verify_touch_previews(battle, jason)
+
 	check(AbilityText.describe(definition.defense_ability) == "+50% PHYSICAL RESIST",
 		"Heavy Armor text falls back to its own element")
 	check(definition.defense_ability.elemental_resistances.is_empty(),
@@ -65,4 +67,30 @@ func _ready() -> void:
 	AudioMgr.stop_music(0.0)
 	await get_tree().process_frame
 	print("TCG STANCE PREVIEW: %s (%d failures)" % ["PASS" if failures == 0 else "FAIL", failures])
-	get_tree().quit(0 if failures == 0 else 1)
+	AudioMgr.request_quit(0 if failures == 0 else 1)
+
+func verify_touch_previews(battle: CardBattleController, jason: TCGCardInstance) -> void:
+	var hover_slot: CardSlot = battle._game_board._player_back_slots[0]
+	var held := InputEventScreenTouch.new()
+	held.index = 12
+	held.pressed = true
+	held.position = hover_slot.size * 0.5
+	hover_slot._on_gui_input(held)
+	battle._card_preview._process(1.0)
+	check(battle._card_preview.is_preview_visible(), "touch press opens the core board preview")
+	var released := InputEventScreenTouch.new()
+	released.index = 12
+	released.position = Vector2(-20, -20)
+	hover_slot._input(released)
+	check(not battle._card_preview.is_preview_visible(), "release outside the core slot closes its preview")
+
+	var hand := HandCard.new()
+	add_child(hand)
+	hand.setup(jason, 0)
+	hand.hand_card_hovered.connect(func(_index: int) -> void: battle._card_preview.queue_preview(jason, Vector2(600, 400), true, null, true, true))
+	hand.hand_card_hover_exited.connect(battle._card_preview.hide_preview)
+	hand._on_gui_input(held)
+	check(battle._card_preview.is_preview_visible(), "touch press opens the core hand preview")
+	hand._input(released)
+	check(not battle._card_preview.is_preview_visible(), "release outside the hand card closes its preview")
+	hand.free()

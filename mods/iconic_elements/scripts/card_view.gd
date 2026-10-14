@@ -11,6 +11,7 @@ var compact := false
 var playable := true
 var selected := false
 var targetable := false
+var target_color := Adapter.PLAYABLE_GOLD
 var cost_outside := false
 var show_cost := true
 var ability_ready := false
@@ -23,6 +24,9 @@ var _status: Label
 var _stack_count: Label
 var _title_band: ColorRect
 var _stat_band: ColorRect
+const COUNTED_STATES = ["poison", "frozen", "adrenaline", "dive", "lives", "neuro", "sosa",
+	"steam", "storedpower", "swarmhp", "nova", "nova2", "gpull", "mode", "shardgolem"]
+var _generation_orb: TextureRect
 var _status_pips: Dictionary = {}
 var _state_overlays: Dictionary = {}
 var _presentation_signature: int = -1
@@ -37,12 +41,12 @@ func _gui_input(event: InputEvent) -> void:
 		if touch.pressed and _active_touch_index < 0:
 			_active_touch_index = touch.index
 			_hovered = true
-			_emit_hover_preview(touch.position)
+			_emit_hover_preview(get_global_transform() * touch.position)
 		elif not touch.pressed and touch.index == _active_touch_index:
 			_end_touch_hover()
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
-		if drag.index == _active_touch_index and not get_global_rect().has_point(drag.position):
+		if drag.index == _active_touch_index and not Rect2(Vector2.ZERO, size).has_point(drag.position):
 			_end_touch_hover()
 	elif event is InputEventMouseButton and event.pressed and _active_touch_index < 0:
 		# A quick click after crossing a card must not leave a delayed hover card behind.
@@ -58,8 +62,20 @@ func _end_touch_hover() -> void:
 	_hovered = false
 	hover_preview_ended.emit()
 
+func _input(event: InputEvent) -> void:
+	if _active_touch_index < 0:
+		return
+	if event is InputEventScreenTouch and event.index == _active_touch_index and (not event.pressed or event.canceled):
+		_end_touch_hover()
+	elif event is InputEventScreenDrag and event.index == _active_touch_index and not get_global_rect().has_point(event.position):
+		_end_touch_hover()
+
+func _exit_tree() -> void:
+	if _hovered:
+		_end_touch_hover()
+
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and _active_touch_index >= 0:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and _hovered:
 		_end_touch_hover()
 
 func configure(card: Dictionary, small: bool = false) -> void:
@@ -70,7 +86,7 @@ func configure(card: Dictionary, small: bool = false) -> void:
 func refresh_presentation() -> void:
 	if _art == null:
 		return
-	var signature := hash([data, compact, playable, selected, targetable, cost_outside, show_cost, ability_ready])
+	var signature := hash([data, compact, playable, selected, targetable, target_color, cost_outside, show_cost, ability_ready])
 	if signature == _presentation_signature:
 		return
 	_presentation_signature = signature
@@ -78,7 +94,7 @@ func refresh_presentation() -> void:
 	var color := Adapter.element_color(0 if hidden else int(data.get("element", 0)))
 	var normal := Adapter.panel_style(Adapter.card_surface(0 if hidden else int(data.get("element", 0)), 1.0), color.darkened(0.3), 2, 1)
 	if ability_ready or selected or targetable:
-		normal.border_color = Color("ffe0a0") if selected else Color("81ecc3") if targetable else Adapter.PLAYABLE_GOLD
+		normal.border_color = target_color if targetable else Color("ffe0a0") if selected else Adapter.PLAYABLE_GOLD
 		normal.set_border_width_all(3)
 	add_theme_stylebox_override("normal", normal)
 	add_theme_stylebox_override("hover", Adapter.panel_style(Adapter.card_surface(0 if hidden else int(data.get("element", 0)), 1.0).lightened(0.08), normal.border_color if ability_ready or selected or targetable else color.lightened(0.3), 2, 2))
@@ -96,9 +112,7 @@ func refresh_presentation() -> void:
 	var count := 0 if hidden else int(data.get("presentation_stack_count", data.get("charges", 0)))
 	_stack_count.text = "×%d" % count if count > 1 else ""
 	var native_status: Dictionary = data.get("status", {}) if data.get("status", {}) is Dictionary else {}
-	var counted_states := ["poison", "frozen", "adrenaline", "dive", "lives", "neuro", "sosa",
-		"steam", "storedpower", "swarmhp", "nova", "nova2", "gpull", "mode", "shardgolem"]
-	for key: String in counted_states:
+	for key: String in COUNTED_STATES:
 		var amount := 0 if hidden else int(data.get(key, native_status.get(key, 0)))
 		if amount != 0 and not _status_pips.has(key):
 			var pip := StatusPip.new()
@@ -107,6 +121,10 @@ func refresh_presentation() -> void:
 			_status_pips[key] = pip
 		if _status_pips.has(key):
 			_status_pips[key].configure(key, amount)
+	_generation_orb.visible = not hidden and Adapter._has_skill(data, "pend")
+	var next_element := int(data.get("presentation_mark", data.get("element", 0))) if "pendstate" in data.get("flags", []) else int(data.get("element", 0))
+	_generation_orb.texture = Adapter.pip_texture(next_element) if next_element != 0 else load("res://assets/element_symbols/svg/chroma.svg")
+	_generation_orb.tooltip_text = "Next generation: " + Adapter.Catalog.ELEMENTS[next_element]
 	var flags: Array = data.get("flags", []) if data.get("flags", []) is Array else []
 	var display_flags := ["immaterial", "momentum", "airborne", "aquatic", "nocturnal", "poisonous",
 		"ranged", "voodoo", "reflective", "cloak", "aflatoxin", "neuro", "psionic", "patience",
@@ -136,11 +154,6 @@ func refresh_presentation() -> void:
 		if _state_overlays.has(key):
 			_state_overlays[key].configure(key, amount)
 	var other_statuses: Array[String] = []
-	if not hidden:
-		for key: String in ["adrenaline", "dive"]:
-			var amount := int(data.get(key, native_status.get(key, 0)))
-			if amount != 0:
-				other_statuses.append(Adapter.state_label(key, amount))
 	if not hidden and bool(data.get("flooded", false)):
 		other_statuses.append("FLOOD DANGER" if bool(data.get("flooding_danger", false)) else "Flood safe")
 	_status.add_theme_color_override("font_color", Color("ff8b77") if bool(data.get("flooding_danger", false)) else Color.WHITE)
@@ -150,6 +163,8 @@ func refresh_presentation() -> void:
 	if _hovered:
 		if hidden:
 			hover_preview_ended.emit()
+		elif _active_touch_index >= 0:
+			_emit_hover_preview(get_global_rect().get_center())
 		else:
 			_request_hover_preview()
 
@@ -157,8 +172,9 @@ func _ready() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	clip_contents = false
 	mouse_entered.connect(func() -> void:
-		_hovered = true
-		_request_hover_preview())
+		if not UITouch.is_touch_device():
+			_hovered = true
+			_request_hover_preview())
 	mouse_exited.connect(func() -> void:
 		# Screen drag/release owns the touch lifetime. Emulated mouse exits must not
 		# dismiss a held preview merely because its floating panel appeared nearby.
@@ -173,6 +189,12 @@ func _ready() -> void:
 	_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	add_child(_art)
+	_generation_orb = TextureRect.new()
+	_generation_orb.name = "GenerationOrb"
+	_generation_orb.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_generation_orb.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_generation_orb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_generation_orb)
 	_title_band = _band(Adapter.text_surface(0.88))
 	_title = Label.new()
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -255,18 +277,27 @@ func _layout() -> void:
 	_cost.size = Vector2(43, title_height + 2)
 	_ability.position = Vector2(-8, size.y + 2)
 	_ability.size = Vector2(size.x + 16, 24)
-	var visible_pips: Array[Control] = []
-	for pip: Control in _status_pips.values():
+	var badge_pips: Array[Control] = []
+	var counted_pips: Array[Control] = []
+	for key: String in _status_pips:
+		var pip: Control = _status_pips[key]
 		if pip.visible:
-			visible_pips.append(pip)
-	var pip_columns := maxi(1, visible_pips.size())
-	var pip_edge := minf(stats_height - 6.0, clampf((size.x * 0.42 - 4.0 - (pip_columns - 1) * 2.0) / pip_columns, 12, 26))
-	var pip_y := _stat_band.position.y + (stats_height - pip_edge) * 0.5
-	var pip_index := 0
-	for pip: Control in visible_pips:
-		pip.position = Vector2(4 + pip_index * (pip_edge + 2), pip_y)
-		pip.size = Vector2.ONE * pip_edge
-		pip_index += 1
+			if key in COUNTED_STATES:
+				counted_pips.append(pip)
+			else:
+				badge_pips.append(pip)
+	var pip_y := _stat_band.position.y
+	var pip_index := badge_pips.size() + counted_pips.size()
+	for row: Array in [badge_pips, counted_pips]:
+		var counted := row == counted_pips
+		var available := size.x - 8 if counted else size.x * 0.42 - 4
+		var edge := minf(stats_height - 6.0, clampf((available - maxi(0, row.size() - 1) * 2) / maxi(1, row.size()), 12, 26))
+		for index in row.size():
+			var pip: Control = row[index]
+			pip.position = Vector2(4 + index * (edge + 2), pip_y - edge - 2 if counted else pip_y + (stats_height - edge) * 0.5)
+			pip.size = Vector2.ONE * edge
+	_generation_orb.position = Vector2(4, size.y - 30)
+	_generation_orb.size = Vector2(26, 26)
 	var overlay_index := 0
 	for overlay: Control in _state_overlays.values():
 		if not overlay.visible:

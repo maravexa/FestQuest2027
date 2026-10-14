@@ -218,21 +218,31 @@ static func _scan_type(t: int) -> Array[AssetEntry]:
 ## Codebase images + any runtime mod art ModLoader has loaded into memory.
 static func _scan_images() -> Array[AssetEntry]:
 	var out: Array[AssetEntry] = _entries_from_paths(_image_paths(), AssetType.IMAGE)
-	# Runtime mod textures (built in memory from user:// art — no scannable res:// path).
+	# Mod images are indexed by path; thumbnail decoding belongs to the picker loader.
 	var mod_loader: Node = _autoload("ModLoader")
-	if mod_loader != null and mod_loader.has_method("get_mod_textures"):
-		var textures: Dictionary = mod_loader.get_mod_textures()
-		for key: Variant in textures.keys():
-			var tex: Texture2D = textures[key]
-			if tex == null:
-				continue
+	if mod_loader != null and mod_loader.has_method("get_mod_art_paths"):
+		var paths: Dictionary = mod_loader.get_mod_art_paths()
+		for key: Variant in paths:
 			var e := AssetEntry.new()
 			e.asset_type = AssetType.IMAGE
 			e.name = String(key)
+			e.path = paths[key]
 			e.category = "mod"
 			e.source = Source.MOD
-			e.runtime_texture = tex
 			out.append(e)
+		# Explicit in-memory artwork has no path; retain that compatibility without decoding files.
+		if mod_loader.has_method("get_mod_runtime_textures"):
+			var textures: Dictionary = mod_loader.get_mod_runtime_textures()
+			for key: Variant in textures:
+				if textures[key] == null:
+					continue
+				var e := AssetEntry.new()
+				e.asset_type = AssetType.IMAGE
+				e.name = String(key)
+				e.category = "mod"
+				e.source = Source.MOD
+				e.runtime_texture = textures[key]
+				out.append(e)
 	return out
 
 

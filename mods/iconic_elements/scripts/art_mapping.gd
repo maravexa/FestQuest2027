@@ -84,6 +84,30 @@ const RESOURCE_ART_BY_CODE := {
 	1101: "ie_maxwells_demon.png", 3101: "ie_maxwells_demon_elite.png",
 	1114: "ie_schrodingers_cat.png", 3114: "ie_schrodingers_cat_upgraded.png",
 	1712: "ie_nymphs_tears.png", 3712: "ie_nymphs_tears_upgraded.png",
+	# Supplied Water spelling and same-name upgrades require exact card codes.
+	1701: "ie_chrysoara.png", 3701: "ie_physalia.png",
+	1706: "ie_purify.png", 3706: "ie_purify_elite.png",
+	1713: "ie_flooding.png", 3713: "ie_inundation.png",
+	1714: "ie_steam_machine.png", 3714: "ie_steam_machine_upgraded.png",
+	# Time mappings preserve supplied accent-free filenames and distinct same-name upgrades.
+	2001: "ie_deja_vu.png", 4001: "ie_elite_deja_vu.png",
+	2002: "ie_fate_egg.png", 4002: "ie_fate_egg_elite.png",
+	2008: "ie_eternity.png", 4008: "ie_elite_eternity.png",
+	2009: "ie_sundial.png", 4009: "ie_sundial_elite.png",
+	2011: "ie_precognition.png", 4011: "ie_precognition_upgraded.png",
+	2012: "ie_pharaoh.png", 4012: "ie_pharaoh_elite.png",
+	2013: "ie_dune_scorpion.png", 4013: "ie_dune_scorpion_upgraded.png",
+	2014: "ie_ghost_of_the_past.png", 4014: "ie_ghost_of_the_past_upgraded.png",
+	# Same-name Aether upgrades use their distinct supplied illustrations.
+	2210: "ie_fractal.png", 4210: "ie_fractal_elite.png",
+	2211: "ie_mindgate.png", 4211: "ie_mindgate_upgraded.png",
+	2212: "ie_silence.png", 4212: "ie_silence_upgraded.png",
+	2214: "ie_phase_salvager.png", 4214: "ie_phase_salvager_upgraded.png",
+	# Light mappings preserve the supplied compact filename and distinct same-name upgrades.
+	1809: "ie_morningstar.png", 3809: "ie_morning_glory.png",
+	1812: "ie_hope.png", 3812: "ie_hope_upgraded.png",
+	1813: "ie_crusader.png", 3813: "ie_crusader_upgraded.png",
+	1814: "ie_sanctuary.png", 3814: "ie_sanctuary_upgraded.png",
 	4200: "ie_aether_tower.png",
 }
 const RESOURCE_ART_DIRECTORY := "res://mods/iconic_elements/assets/card_art/"

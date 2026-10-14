@@ -893,7 +893,7 @@ func _on_start_pressed() -> void:
 	var ai_personality: AIPersonality = AIPersonality.new()
 	var modes: Array = Constants.AIPersonalityMode.values()
 	ai_personality.mode = modes[randi() % modes.size()]
-	ai_personality.difficulty_tier = 2
+	ai_personality.difficulty_tier = AIPersonality.tier_for_deck(opponent_deck)
 	ai_personality.personality_id = &"quickplay_ai"
 
 	var config: Dictionary = {

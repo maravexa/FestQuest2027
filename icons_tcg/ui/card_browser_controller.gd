@@ -13,6 +13,38 @@ class_name CardBrowserController
 extends VBoxContainer
 
 const FILTER_CHIPS = preload("res://shared/ui/filter_chip_layout.gd")
+const ArtworkService = preload("res://icons_tcg/scripts/presentation/card_artwork_service.gd")
+var _art_subscriptions: Dictionary = {}
+var _pending_art: Dictionary = {}
+var _binding_generation := 0
+var _build_builtin_filters := true
+var _update_depth := 0
+var _refresh_pending := false
+
+## Set before mounting for hosts with their own filters. Hidden controls are otherwise built.
+func set_builtin_filters_enabled(enabled: bool) -> void:
+	_build_builtin_filters = enabled
+
+func begin_update() -> void:
+	_update_depth += 1
+
+func end_update() -> void:
+	_update_depth = maxi(0, _update_depth - 1)
+	if _update_depth == 0 and _refresh_pending:
+		_refresh_pending = false
+		_refresh_card_grid()
+
+func _on_browser_visibility_changed() -> void:
+	_window_dirty = true
+	_update_window()
+
+func _on_active_art_changed(card_id: StringName, _skin: StringName) -> void:
+	for slot: Variant in _bound.keys():
+		if (_slots[int(slot)] as CardDefinition).id == card_id:
+			_park_tile(_bound[slot])
+			_bound.erase(slot)
+	_window_dirty = true
+	_update_window()
 
 signal card_selected(card_def: CardDefinition)
 signal card_double_clicked(card_def: CardDefinition)
@@ -21,6 +53,7 @@ signal grid_refreshed(card_count: int)
 ## Emitted on hover regardless of whether this browser owns its floating preview, so an embedder
 ## (e.g. the conjure/graveyard popup) can route the preview through a full-viewport controller.
 signal card_hovered(card_instance: TCGCardInstance, hand_card: HandCard)
+signal presentation_hovered(model: Variant, hand_card: HandCard)
 signal card_hover_exited
 
 ## Emitted whenever the filter or sort selection changes, so a host mirroring these filters onto
@@ -271,6 +304,10 @@ func _ready() -> void:
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation", 4)
 	tree_exiting.connect(_on_tree_exiting)
+	visibility_changed.connect(_on_browser_visibility_changed)
+	var skins := get_node_or_null("/root/CardSkinMgr")
+	if skins != null and skins.has_signal("active_skin_changed"):
+		skins.active_skin_changed.connect(_on_active_art_changed)
 	_build_ui()
 	# The card list is ready in this one call — there is no progressive load any more, because the
 	# grid no longer needs a widget per card before it can show anything.
@@ -287,6 +324,8 @@ func _ready() -> void:
 ## Drops the tiles when the parent (e.g. the deck builder) is closed, so a bind queued for this
 ## frame cannot resume against a freed grid.
 func _on_tree_exiting() -> void:
+	for tile: HandCard in _tiles:
+		_park_tile(tile)
 	_pool_ready = false
 	_window_dirty = false
 
@@ -353,6 +392,7 @@ func refresh_visibility() -> void:
 func set_tile_factory(factory: Callable) -> void:
 	tile_factory = factory
 	for tile: HandCard in _tiles:
+		_park_tile(tile)
 		tile.queue_free()
 	_tiles.clear()
 	_tile_slot.clear()
@@ -726,6 +766,13 @@ func _window_slot_range(pad: bool = true) -> Vector2i:
 func _update_window() -> void:
 	if _card_grid == null or _card_grid_scroll == null:
 		return
+	if not is_visible_in_tree():
+		for slot: Variant in _bound:
+			_park_tile(_bound[slot])
+		_bound.clear()
+		_window_dirty = true
+		set_process(false)
+		return
 	var window: Vector2i = _window_slot_range()
 
 	# Park tiles that have left the window. Parking is what releases their card art: a tile keeps a
@@ -736,6 +783,9 @@ func _update_window() -> void:
 		if idx < window.x or idx >= window.y:
 			_park_tile(_bound[slot])
 			_bound.erase(slot)
+	for tile: HandCard in _pending_art.keys():
+		var pending_art: Dictionary = _pending_art[tile]
+		_request_tile_art(tile, pending_art.reference, pending_art.generation, pending_art.priority)
 
 	# What the player can actually see is bound FIRST, and only then the off-screen buffer rows. The
 	# order matters exactly when the budget runs out — a scrollbar thrown down the list — and binding
@@ -746,8 +796,8 @@ func _update_window() -> void:
 	var pending: bool = _bind_range(visible.x, visible.y, deadline_us)
 	if not pending:
 		pending = _bind_range(window.x, window.y, deadline_us)
-	_window_dirty = pending
-	set_process(pending)
+	_window_dirty = pending or not _pending_art.is_empty()
+	set_process(_window_dirty)
 
 
 ## Binds every unbound slot in [from, to), re-asserting the position of ones already bound. Returns
@@ -780,6 +830,10 @@ func _take_tile() -> HandCard:
 
 ## Hides a tile and marks it free, releasing the card art it was holding.
 func _park_tile(tile: HandCard) -> void:
+	_pending_art.erase(tile)
+	ArtworkService.shared().cancel(int(_art_subscriptions.get(tile, 0)))
+	_art_subscriptions.erase(tile)
+	tile.set_meta("browser_art_generation", -1)
 	var i: int = _tiles.find(tile)
 	if i >= 0:
 		_tile_slot[i] = -1
@@ -795,8 +849,10 @@ func _bind_tile(tile: HandCard, index: int) -> void:
 	if i >= 0:
 		_tile_slot[i] = index
 	_tile_definitions[tile] = card_def
+	var model: Variant = null
 	if presentation_provider.is_valid() and tile.has_method("setup_presentation"):
-		tile.call("setup_presentation", presentation_provider.call(card_def), -1)
+		model = presentation_provider.call(card_def)
+		tile.call("setup_presentation", model, -1)
 	else:
 		tile.setup(TCGCardInstance.create_from_definition(card_def, true), -1)
 	tile.set_locked(_is_locked(card_def))
@@ -804,6 +860,30 @@ func _bind_tile(tile: HandCard, index: int) -> void:
 	tile.set_selected(_selection_active and card_def.id == _selected_card_id)
 	_position_tile(tile, index)
 	tile.visible = true
+	_binding_generation += 1
+	var generation := _binding_generation
+	tile.set_meta("browser_art_generation", generation)
+	var reference: Dictionary = {}
+	if model == null:
+		reference = CardDatabase.get_active_card_artwork_reference(card_def.id)
+	elif not model.hidden:
+		reference = model.artwork_reference if not model.artwork_reference.is_empty() else {"texture": model.artwork}
+	var visible_window := _window_slot_range(false)
+	var priority := 10 if index >= visible_window.x and index < visible_window.y else 0
+	_request_tile_art(tile, reference, generation, priority)
+
+func _request_tile_art(tile: HandCard, reference: Dictionary, generation: int, priority: int) -> void:
+	var weak_tile: WeakRef = weakref(tile)
+	var token: int = ArtworkService.shared().subscribe(reference, tile,
+		func(texture: Texture2D) -> void:
+			var current: HandCard = weak_tile.get_ref()
+			if current != null and current.is_inside_tree() and int(current.get_meta("browser_art_generation", -1)) == generation:
+				current.apply_browser_artwork(texture), priority)
+	if token < 0:
+		_pending_art[tile] = {"reference": reference, "generation": generation, "priority": priority}
+	else:
+		_art_subscriptions[tile] = token
+		_pending_art.erase(tile)
 
 
 ## Places a bound tile at its slot's coordinates. The scroll surface is a plain Control, so a tile
@@ -867,7 +947,11 @@ func _process(_delta: float) -> void:
 # ---------------------------------------------------------------------------
 
 func _build_ui() -> void:
-	_setup_filter_bar()
+	if _build_builtin_filters:
+		_setup_filter_bar()
+	else:
+		_filter_bar_container = Control.new()
+		add_child(_filter_bar_container)
 
 	# Count label between filter bar and grid
 	_count_label = Label.new()
@@ -1272,6 +1356,8 @@ func _add_sort_button(label: String, field: String, accent: Color) -> void:
 ## filter buttons — the title lives above it — so a button's child index maps straight to its
 ## filter value (Core=0/Mods=1, Icon=0…Special=3, Common=0…Exotic=3).
 func _highlight_active_filter(grid: GridContainer, active_index: int) -> void:
+	if grid == null:
+		return
 	for i: int in range(grid.get_child_count()):
 		var button: Button = grid.get_child(i) as Button
 		if button == null:
@@ -1294,6 +1380,8 @@ func _set_filter_button_active(button: Button, active: bool) -> void:
 ## holds only guild buttons (the season title lives above it), so active_index maps
 ## directly to a child index.
 func _highlight_guild_row(grid: GridContainer, active_index: int) -> void:
+	if grid == null:
+		return
 	for i: int in range(grid.get_child_count()):
 		var button: Button = grid.get_child(i) as Button
 		if button == null:
@@ -1311,6 +1399,8 @@ func _highlight_guild_row(grid: GridContainer, active_index: int) -> void:
 ## border plus the ascending/descending arrow on its label; the rest dim back to their accent. The
 ## sort grid holds only sort buttons, so every child is repainted (no title to skip).
 func _highlight_active_sort() -> void:
+	if _sort_row == null:
+		return
 	for button: Node in _sort_row.get_children():
 		if not (button is Button):
 			continue
@@ -1449,6 +1539,7 @@ func _make_card_tile() -> HandCard:
 	var hand_card: HandCard = tile_factory.call() if tile_factory.is_valid() else preload("res://icons_tcg/ui/hand_card.tscn").instantiate()
 	hand_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	hand_card.visible = false
+	hand_card.browser_art_managed = true
 	# A catalogue tile is a listing, not a card in play: print the card's PRINTED stats rather
 	# than the stance-modified effective ones a freshly spawned instance would report.
 	hand_card.show_base_stats = true
@@ -1538,6 +1629,9 @@ func _tile_count_for(card_def: CardDefinition) -> int:
 ## Touches no widget per card — the whole pass is array work, so its cost follows the catalogue only
 ## in the cheapest possible way. The tiles catch up in _update_window, bounded by the viewport.
 func _refresh_card_grid() -> void:
+	if _update_depth > 0:
+		_refresh_pending = true
+		return
 	if _card_grid == null:
 		return
 
@@ -1674,6 +1768,9 @@ func _sort_visible_cards() -> void:
 ## Tile signal handlers. A recycled tile shows a different card over its life, so each of these asks
 ## the tile which card it is displaying RIGHT NOW rather than trusting a card bound at build time.
 func _on_tile_hovered(_index: int, tile: HandCard) -> void:
+	if presentation_provider.is_valid() and tile.has_method("get_presentation"):
+		presentation_hovered.emit(tile.call("get_presentation"), tile)
+		return
 	var inst: TCGCardInstance = tile.get_card_instance()
 	if inst == null:
 		return

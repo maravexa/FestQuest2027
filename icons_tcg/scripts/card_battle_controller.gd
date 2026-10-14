@@ -311,11 +311,9 @@ const HAND_SLIDE_SECONDS: float = 0.5
 
 ## How many distinct card textures the match-start warm may request (see _warm_deck_art).
 ##
-## The shared cache holds BuildProfile.card_texture_cache_cap() (96) and evicts least-recently-used,
-## and the live match needs room on top of the decks for the board, both hands and the preview — so
-## the warm deliberately stops short of the cap. Two STANDARD decks (40 a side) fit inside this
-## budget comfortably; only a pair of near-all-distinct XL decks could reach it, and there the warm
-## simply stops rather than evicting its own earliest entries to no benefit.
+## Warm only a bounded subset of the two decks. These low-priority requests share the artwork
+## queue and LRU with visible widgets; the byte limit may evict a texture before the count limit.
+## Hands and board previews still resolve artwork on demand rather than depending on warming.
 const ART_WARM_BUDGET: int = 72
 ## Fraction of its own height the hand drops to while an Icon is selected. The hand panel covers the
 ## back (Icon) row, so picking an Icon used to mean toggling the hand shut with spacebar just to see

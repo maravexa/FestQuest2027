@@ -376,9 +376,14 @@ static func is_mini_3d_stripped_path(path: String) -> bool:
 ## Deck sizes bound the true requirement: STANDARD is 40 cards a side and XL 80, so even the worst
 ## case (two 80-card decks, all distinct) is 160 — and copy limits make that unreachable in practice.
 const CARD_TEXTURE_CACHE_CAP: int = 96
+const CARD_TEXTURE_CACHE_BYTES: int = 96 * 1024 * 1024
+
+static func card_texture_cache_bytes() -> int:
+	return CARD_TEXTURE_CACHE_BYTES
 
 ## Resident card-texture cap for this build. Single place to retune the memory budget — lower it
-## for a low-spec profile, or return 0 to disable eviction entirely (the pre-0.4.2 behaviour).
+## for a low-spec profile, or return 0 to disable the entry-count limit. The artwork service
+## independently retains its byte limit.
 static func card_texture_cache_cap() -> int:
 	return CARD_TEXTURE_CACHE_CAP
 

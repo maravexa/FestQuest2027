@@ -1460,10 +1460,7 @@ func _refresh_all_previews() -> void:
 				data.ele_chance.set_value_no_signal(standard)
 		data.elemental_chance_bonus_row.visible = _preview_definition.card_class in [Constants.CardClass.GEAR, Constants.CardClass.SPECIAL]
 
-	if _selected_art_texture:
-		CardDatabase._texture_cache[_preview_definition.id] = _selected_art_texture
-	else:
-		CardDatabase._texture_cache.erase(_preview_definition.id)
+	CardDatabase.set_card_texture_override(_preview_definition.id, _selected_art_texture)
 
 	# The big left card-detail preview.
 	_update_detail_preview()
@@ -2494,7 +2491,7 @@ func _display_keyword_value(ability: CardAbility) -> int:
 func _select_art(art_id: StringName, texture: Texture2D) -> void:
 	_selected_art_id = art_id
 	_selected_art_texture = texture
-	CardDatabase._texture_cache[_preview_definition.id] = texture
+	CardDatabase.set_card_texture_override(_preview_definition.id, texture)
 	_refresh_all_previews()
 	_refresh_focus_editor()
 
@@ -3543,7 +3540,7 @@ func _on_save_to_core_pressed() -> void:
 	# point the texture cache at any selected art so previews/battles use it without a reload.
 	CardDatabase._cards[card.id] = card
 	if _selected_art_texture != null:
-		CardDatabase._texture_cache[card.id] = _selected_art_texture
+		CardDatabase.set_card_texture_override(card.id, _selected_art_texture)
 
 	_loaded_core_path = path
 	_loaded_core_id = card.id

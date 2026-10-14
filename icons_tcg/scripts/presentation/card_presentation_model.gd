@@ -5,6 +5,8 @@ extends RefCounted
 var stable_id: StringName
 var title: String
 var artwork: Texture2D
+## Browser metadata carries a path/generated-texture reference instead of eagerly decoded art.
+var artwork_reference: Dictionary = {}
 var art_focus: Variant
 var costs: Array = []
 var stat_rows: Array = []
@@ -26,6 +28,8 @@ static func from_tcg(card: TCGCardInstance) -> Variant:
 	model.stable_id = definition.id
 	model.title = definition.card_name
 	model.artwork = definition.art_battle
+	var database := (Engine.get_main_loop() as SceneTree).root.get_node_or_null("CardDatabase")
+	model.artwork_reference = {"texture": model.artwork} if model.artwork != null else database.get_active_card_artwork_reference(definition.id) if database != null else {}
 	model.art_focus = definition.art_focus
 	model.stat_rows = [
 		{"key": "hp", "label": "HP", "value": card.current_hp, "maximum": card.get_effective_max_hp()},

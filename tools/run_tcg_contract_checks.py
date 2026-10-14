@@ -27,8 +27,10 @@ BUNDLED_MOD_CHECKS.add("presentation_model")
 BUNDLED_MOD_CHECKS.add("ruleset_host")
 BUNDLED_MOD_CHECKS.add("iconic_elements_collection_layout")
 BUNDLED_MOD_CHECKS.add("iconic_elements_refresh_work")
+BUNDLED_MOD_CHECKS.add("card_browser_artwork")
 # A zero exit alone cannot distinguish a complete GDScript check from an aborted section.
 CHECKS = {
+    "card_browser_artwork": (["tools/verify_card_browser_artwork.tscn"], r"^CARD BROWSER ARTWORK: PASS \([0-9]+ checks; 0 failures\)$"),
 	"mini_game_ui": (["tools/verify_mini_game_ui_descriptors.tscn"], r"^MINI GAME UI DESCRIPTORS: PASS \(0 failures\)$"),
 	"minigame_rebinding": (["tools/verify_minigame_rebinding.tscn"], r"^MINIGAME REBINDING: PASS \(0 failures\)$"),
 	"coin_flip": (["tools/verify_coin_flip_contract.tscn"], r"^COIN FLIP CONTRACT: PASS \(0 failures\)$"),

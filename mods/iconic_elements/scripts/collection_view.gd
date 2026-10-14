@@ -1,6 +1,12 @@
 extends PanelContainer
 ## Elements supplies data and actions to the same shell and virtualized browsers as core TCG.
 signal closed
+const ArtworkService = preload("res://icons_tcg/scripts/presentation/card_artwork_service.gd")
+var _detail_art_subscription := 0
+
+func _exit_tree() -> void:
+	ArtworkService.shared().cancel(_detail_art_subscription)
+
 const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
 const Style = preload("res://mods/iconic_elements/scripts/menu_style.gd")
@@ -90,7 +96,7 @@ func configure(source_catalog, is_shop: bool = false) -> void:
 func _rebuild_definitions() -> void:
 	_definitions.clear()
 	for id: String in catalog.cards:
-		_definitions[id] = service.card_definition(id)
+		_definitions[id] = service.card_definition(id, false)
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -104,7 +110,8 @@ func _ready() -> void:
 	_build_deck_section()
 	_build_shop_section()
 	_shell.detail_wrap.expansion_changed.connect(func(expanded: bool) -> void:
-		_deck_browser.set_target_columns(8 if expanded else 4, 2.0 if expanded else 1.0))
+		if _deck_browser != null:
+			_deck_browser.set_target_columns(8 if expanded else 4, 2.0 if expanded else 1.0))
 	_bar = ProfileBar.new()
 	_bar.exit_action = _request_close
 	_bar.escape_enabled = false
@@ -123,21 +130,27 @@ func _ready() -> void:
 	DevTools.button_visible_changed.connect(_on_dev_tools_changed)
 	DevTools.deck_editor_enabled_changed.connect(_on_dev_tools_changed)
 	DevTools.card_editor_enabled_changed.connect(_on_dev_tools_changed)
+	_inventory_browser.begin_update()
+	if _deck_browser != null:
+		_deck_browser.begin_update()
 	_load_working_deck(working_deck)
 	_switch_mode(shop_mode)
+	_inventory_browser.end_update()
+	if _deck_browser != null:
+		_deck_browser.end_update()
 	if not service.error.is_empty():
 		_status.text = service.error
 
 func _browser(parent: Node, deck: bool = false) -> CardBrowserController:
 	var browser: CardBrowserController = preload("res://icons_tcg/ui/card_browser.tscn").instantiate()
 	browser.set_card_source([])
+	browser.set_builtin_filters_enabled(false)
 	browser.set_filter_bar_visible(false)
 	browser.set_count_label_visible(false)
 	browser.set_owns_hover_preview(false)
 	browser.tile_factory = func() -> HandCard: return ShopTile.new() if shop_mode and not deck else HandTile.new()
-	if not deck:
-		browser.set_presentation_provider(func(card: CardDefinition) -> Variant:
-			return Adapter.presentation(catalog.cards.get(str(card.id), {})))
+	browser.set_presentation_provider(func(card: CardDefinition) -> Variant:
+		return Adapter.presentation(catalog.cards.get(str(card.id), {}), false))
 	browser.copy_count_provider = func(card: CardDefinition) -> int:
 		return working_deck.cards.count(str(card.id)) if deck else service.owned_count(str(card.id))
 	# Deck building always exposes physical copies. The Bazaar starts with one tile per identity.
@@ -317,6 +330,15 @@ func _control_button(text: String, action: Callable) -> Button:
 func _build_deck_section() -> void:
 	_deck_section = Style.column(_shell.detail_column, 4)
 	_deck_section.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_status = Style.label(_deck_section, "", 12, Style.MUTED)
+	_status.custom_minimum_size.y = 26
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if not shop_mode:
+		_ensure_deck_content()
+
+func _ensure_deck_content() -> void:
+	if _deck_browser != null:
+		return
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 10)
 	_deck_section.add_child(header)
@@ -337,9 +359,7 @@ func _build_deck_section() -> void:
 	_deck_browser.card_double_clicked.connect(func(card: CardDefinition) -> void: _remove_card(str(card.id)))
 	_count = Style.label(_deck_section, "", 14, Style.MUTED)
 	_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status = Style.label(_deck_section, "", 12, Style.MUTED)
-	_status.custom_minimum_size.y = 26
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_deck_section.move_child(_status, _deck_section.get_child_count() - 1)
 
 func _build_shop_section() -> void:
 	_shop_section = Style.column(_shell.detail_column, 8)
@@ -359,6 +379,7 @@ func _build_shop_section() -> void:
 	aspect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	preview_wrap.add_child(aspect)
 	_detail = Detail.new()
+	_detail.defer_artwork = true
 	aspect.add_child(_detail)
 	_edit_button = ShopEditorToggle.new()
 	_edit_button.pressed.connect(_open_card_editor)
@@ -463,11 +484,29 @@ func _select_card(id: String) -> void:
 	# profile theme is part of the visible input because it owns colors and custom marks.
 	var presentation_key := JSON.stringify([_profile_scope, card, FactionTheme.load_profile()])
 	if presentation_key != _detail_presentation_key:
-		_detail.update_presentation(Adapter.presentation(card))
 		_detail_presentation_key = presentation_key
+		ArtworkService.shared().cancel(_detail_art_subscription)
+		_detail.update_presentation(Adapter.presentation(card, false))
+		_detail_art_subscription = ArtworkService.shared().subscribe(Adapter.artwork_reference(card), self,
+			_apply_detail_art.bind(presentation_key), 20)
+		if _detail_art_subscription < 0:
+			get_tree().process_frame.connect(_retry_detail_art, CONNECT_ONE_SHOT)
 	_update_actions()
 
+func _apply_detail_art(texture: Texture2D, key: String) -> void:
+	if key == _detail_presentation_key and is_instance_valid(_detail):
+		_detail.apply_browser_artwork(texture)
+
+func _retry_detail_art() -> void:
+	if _detail_art_subscription < 0 and catalog.cards.has(selected_id):
+		_detail_art_subscription = ArtworkService.shared().subscribe(Adapter.artwork_reference(catalog.cards[selected_id]), self,
+			_apply_detail_art.bind(_detail_presentation_key), 20)
+		if _detail_art_subscription < 0:
+			get_tree().process_frame.connect(_retry_detail_art, CONNECT_ONE_SHOT)
+
 func _refresh_picker() -> void:
+	if _deck_picker == null or shop_mode:
+		return
 	_deck_records = service.saved_decks()
 	_deck_picker.clear()
 	var entries: Array = service.deck_entries()
@@ -499,6 +538,8 @@ func _load_working_deck(deck: Dictionary) -> void:
 	_status.text = shortfall
 
 func _refresh_deck() -> void:
+	if _deck_browser == null or shop_mode:
+		return
 	_identity.refresh_elements(working_deck, catalog.cards)
 	var missing_total := 0
 	for count: Variant in service.missing_cards(working_deck).values():
@@ -729,31 +770,44 @@ func _profile_changed() -> void:
 		closed.emit.call_deferred()
 
 func _switch_mode(is_shop: bool) -> void:
+	_inventory_browser.begin_update()
+	if _deck_browser != null:
+		_deck_browser.begin_update()
 	shop_mode = is_shop
 	if shop_mode:
 		_shop_buy_scope = true
 	_apply_shop_scope()
-	_deck_browser.set_grouped(false)
+	if not shop_mode:
+		_ensure_deck_content()
+		_deck_browser.set_grouped(false)
+		_refresh_picker()
+		_refresh_deck()
 	_sync_dev_shop_filter()
 	if shop_mode:
 		_upgraded_only = false
 	_inventory_browser.set_filter_button_active(_group_button, shop_mode)
 	_inventory_browser.refresh_visibility()
-	_deck_browser.refresh_visibility()
+	if _deck_browser != null:
+		_deck_browser.refresh_visibility()
 	_shell.detail_wrap.set_expanded(false)
 	_shell.set_mode(shop_mode)
 	_deck_section.visible = not shop_mode
 	_shop_section.visible = shop_mode
 	_controls.visible = not shop_mode
 	_shell.set_controls_available(not shop_mode)
-	_deck_browser.set_selection_active(false)
+	if _deck_browser != null:
+		_deck_browser.set_selection_active(false)
 	_inventory_browser.set_selection_active(true)
 	_filter_cards()
 	_update_actions()
+	_inventory_browser.end_update()
+	if _deck_browser != null:
+		_deck_browser.end_update()
 
 func _set_shop_scope(buy_scope: bool) -> void:
 	if not shop_mode:
 		return
+	_inventory_browser.begin_update()
 	_shop_buy_scope = buy_scope
 	_upgraded_only = false
 	_show_all_shop_cards = false
@@ -762,6 +816,7 @@ func _set_shop_scope(buy_scope: bool) -> void:
 	_sync_dev_shop_filter()
 	_filter_cards()
 	_update_actions()
+	_inventory_browser.end_update()
 
 func _apply_shop_scope() -> void:
 	var buying := shop_mode and _shop_buy_scope
@@ -793,7 +848,7 @@ func _sync_dev_shop_filter() -> void:
 	FilterChips.set_active(_all_shop_cards_button, _show_all_shop_cards)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if is_instance_valid(_mod_editor) or _identity.is_tray_open() or _deck_picker.is_picker_open():
+	if is_instance_valid(_mod_editor) or (_identity != null and _identity.is_tray_open()) or (_deck_picker != null and _deck_picker.is_picker_open()):
 		return
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
@@ -807,7 +862,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	var focus := get_viewport().gui_get_focus_owner()
 	if focus is LineEdit or focus is SpinBox or focus is OptionButton:
 		return
-	var browser := _deck_browser if _deck_browser.is_selection_active() and not shop_mode else _inventory_browser
+	var browser := _deck_browser if _deck_browser != null and _deck_browser.is_selection_active() and not shop_mode else _inventory_browser
 	for entry: Array in [["ui_left", -1, 0], ["ui_right", 1, 0], ["ui_up", 0, -1], ["ui_down", 0, 1]]:
 		if event.is_action_pressed(entry[0]):
 			browser.move_selection_by(entry[1], entry[2])

@@ -49,7 +49,7 @@ func thumbnail_produce() -> Callable:
 		var cid: StringName = card_id
 		return func() -> Variant: return cid
 	var p: String = path
-	if OS.has_feature("editor"):
+	if OS.has_feature("editor") or not p.begins_with("res://"):
 		return func() -> Variant:
 			var img := Image.new()
 			return img if img.load(p) == OK else null

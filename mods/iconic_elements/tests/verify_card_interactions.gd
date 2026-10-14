@@ -48,7 +48,7 @@ func click_card(card: Control, button: MouseButton = MOUSE_BUTTON_LEFT) -> void:
 func touch_event(card: Control, pressed: bool, index: int = 0, point := Vector2.INF) -> InputEventScreenTouch:
 	var event := InputEventScreenTouch.new()
 	event.index = index
-	event.position = card.get_global_rect().get_center() if point == Vector2.INF else point
+	event.position = card.get_global_transform().affine_inverse() * (card.get_global_rect().get_center() if point == Vector2.INF else point)
 	event.pressed = pressed
 	return event
 
@@ -136,6 +136,144 @@ func verify_blocking_turn_snapshot(catalog: RefCounted, deck: Array) -> void:
 	battle.queue_free()
 	await frames()
 
+func verify_summon_orbits(catalog: RefCounted, deck: Array) -> void:
+	MiniGameSettings.set_video(&"tcg", &"animation_speed", 1)
+	MiniGameSettings.set_video(&"iconic_elements", &"particle_quality", 3)
+	for code: int in [1907, 2012]:
+		var native := Match.new()
+		check(native.start(catalog.cards, [deck, deck], [9, 10], 93, 0), "summon fixture starts")
+		check(native.sandbox_edit({"operation": "spawn", "side": 0, "zone": "creature", "slot": 0, "code": code}), "summon source spawns")
+		var source: Dictionary = native.players[0].creatures[0]
+		check(native.sandbox_edit({"operation": "edit_card", "uid": int(source.uid), "cast_cost": 0, "casts": 1}), "summon source readies")
+		check(native.activate(0, int(source.uid)), "native summon activation succeeds")
+		var summons: Array = native.events.filter(func(event: Dictionary) -> bool: return event.get("type") == "summon")
+		check(summons.size() == 1 and int(summons[0].element) == int(source.element), "summon event identifies the new creature and source element")
+		var board := mount(catalog, native)
+		await frames()
+		await board.wait_for_presentations()
+		board._present_summon(summons[0])
+		check(board._death_effects.size() == 1, "summon mounts an orbit effect")
+		var particles: CPUParticles2D = board._death_effects[0]._particles
+		check(particles.orbit_velocity_min != 0.0 and particles.color_initial_ramp.colors[0].is_equal_approx(Adapter.element_color(int(source.element))), "orbit motion uses the source element palette")
+		MiniGameSettings.set_video(&"iconic_elements", &"particle_quality", 0)
+		await board.wait_for_presentations()
+		board._present_summon(summons[0])
+		check(board._death_effects.is_empty(), "particle quality Off suppresses summon ornaments")
+		board.queue_free()
+		await frames()
+		MiniGameSettings.set_video(&"iconic_elements", &"particle_quality", 3)
+
+func verify_native_spell_targeting(catalog: RefCounted, deck: Array) -> void:
+	for code: int in [1604, 1807]:
+		var native := Match.new()
+		check(native.start(catalog.cards, [deck, deck], [6, 8], 97, 0), "native targeting fixture starts")
+		check(native.sandbox_edit({"operation": "spawn", "side": 1, "zone": "creature", "slot": 0, "code": 1101}), "native targeting fixture places a creature")
+		check(native.sandbox_edit({"operation": "spawn", "side": 0, "zone": "hand", "code": code}), "native targeting fixture adds the spell")
+		var index: int = native.players[0].hand_cards.size() - 1
+		var source: Dictionary = native.hand_card(0, index)
+		check(native.sandbox_edit({"operation": "quanta", "side": 0, "element": int(source.cost_element), "value": 75}), "native targeting fixture pays for the spell")
+		source = native.hand_card(0, index)
+		check(source.skills is Dictionary and not source.abilities.is_empty(), "native spell has dictionary skill text and runtime ability names")
+		var victim: Dictionary = native.players[1].creatures[0].duplicate(true)
+		var uid := int(victim.uid)
+		check(native.can_target(0, int(source.uid), 1, uid), "native spell accepts the creature target")
+		var board := mount(catalog, native)
+		var actions: Array[Dictionary] = []
+		board.action_requested.connect(func(action: Dictionary) -> void:
+			actions.append(action.duplicate(true))
+			check(native.apply_action(0, action), "target click commits the actual native spell")
+			board.refresh())
+		await board.wait_for_presentations()
+		await frames()
+		click_card(board._hands[0].get_card_control(index))
+		await frames()
+		var target: Control = board._unit_controls[uid]
+		var expected := Color("ff7777") if code == 1604 else Color("77dd83")
+		check(board._pending_hand == index and target.targetable, "actual native spell enters targeting and keeps the board responsive")
+		check(target.get_theme_stylebox("normal").border_color == expected, "actual native spell displays the damage or buff target color")
+		click_card(target)
+		await frames()
+		await board.wait_for_presentations()
+		check(actions.size() == 1 and int(actions[0].target_uid) == uid and board._pending_hand == -1, "native target click submits exactly one action and clears selection")
+		var after: Dictionary = native.find_unit(1, uid)
+		check(after.is_empty() or int(after.hp) < int(victim.hp) if code == 1604 else not after.is_empty() and int(after.attack) > int(victim.attack), "targeted spell resolves actual damage or buff")
+		board.queue_free()
+		await frames()
+
+func verify_active_sacrifice(catalog: RefCounted, deck: Array) -> void:
+	for code: int in [1230, 3230]:
+		var native := Match.new()
+		check(native.start(catalog.cards, [deck, deck], [6, 2], 97, 0), "Sacrifice fixture starts")
+		check(native.sandbox_edit({"operation": "spawn", "side": 0, "zone": "hand", "code": code}), "Sacrifice enters hand")
+		check(native.sandbox_edit({"operation": "quanta", "side": 0, "element": 2, "value": 75}), "Sacrifice has quanta")
+		var index: int = native.players[0].hand.size() - 1
+		var uid := int(native.hand_card(0, index).uid)
+		var board := mount(catalog, native)
+		await board.wait_for_presentations()
+		check(native.play(0, index), "native Sacrifice spell resolves")
+		board.refresh()
+		check(native.players[0].active_spells.size() == 1 and native.players[0].graveyard.is_empty()
+			and native.players[0].pillars.is_empty(), "active Sacrifice stays out of the graveyard without occupying a native permanent slot")
+		check(board._widgets.has("active:0:%d" % uid), "active Sacrifice enters the retained permanent area immediately")
+		await board.wait_for_presentations()
+		var remote := Match.new()
+		remote.cards = catalog.cards
+		remote.receive_view(native.view_for_side(1))
+		check(remote.players[0].active_spells.size() == 1, "active Sacrifice survives a late-joining public snapshot")
+		native.players[0]["cloaked"] = true
+		check(native.visible_player(0, 1).active_spells.is_empty(), "Cloak conceals the active Sacrifice identity")
+		native.players[0]["cloaked"] = false
+		var turns := 0
+		while int(native.players[0].get("status", {}).get("sosa", 0)) > 0 and turns < 6:
+			var side := int(native.turn)
+			check(native.end_turn(side, 0 if native.players[side].hand.size() >= 8 else -1), "Sacrifice duration advances through native turns")
+			turns += 1
+		board.refresh()
+		await board.wait_for_presentations()
+		check(native.players[0].active_spells.is_empty()
+			and native.players[0].graveyard.any(func(card: Dictionary) -> bool: return int(card.uid) == uid)
+			and not board._widgets.has("active:0:%d" % uid), "expired Sacrifice leaves the support band and enters the graveyard")
+		board.queue_free()
+		await frames()
+
+func verify_native_permanent_impacts(catalog: RefCounted, deck: Array) -> void:
+	for scenario: String in ["deflag_single", "deflag_stack", "shield", "field"]:
+		var native := Match.new()
+		check(native.start(catalog.cards, [deck, deck], [6, 2], 97, 0), "permanent impact fixture starts")
+		var deflag := scenario.begins_with("deflag")
+		check(native.sandbox_edit({"operation": "spawn", "side": 1,
+			"zone": "permanent" if deflag else "shield", "slot": 0,
+			"code": 1600 if deflag else 1104 if scenario == "shield" else 3104}), "permanent impact target spawns")
+		var uid := int(native.players[1].pillars[0].uid if deflag else native.players[1].shield.uid)
+		if scenario == "deflag_stack":
+			check(native.sandbox_edit({"operation": "edit_card", "uid": uid, "charges": 3}), "Deflagration starts with three charges")
+		if deflag:
+			check(native.sandbox_edit({"operation": "spawn", "side": 0, "zone": "hand", "code": 1606}), "Deflagration enters hand")
+			check(native.sandbox_edit({"operation": "quanta", "side": 0, "element": 6, "value": 75}), "Deflagration has quanta")
+		else:
+			check(native.sandbox_edit({"operation": "spawn", "side": 0, "zone": "creature", "slot": 0, "code": 1602}), "Dissipation attacker spawns")
+		var board := mount(catalog, native)
+		await board.wait_for_presentations()
+		var tile: Control = board._unit_controls[uid]
+		board._presentation_players = board._visible_players.duplicate(true)
+		check(native.play(0, native.players[0].hand.size() - 1, 1, uid) if deflag else native.end_turn(0), "native destruction action resolves")
+		var timeline := preload("res://mods/iconic_elements/scripts/action_timeline.gd").new()
+		for event: Dictionary in native.events:
+			if str(event.type) in ["attack_target", "ability_target", "remove", "death"]:
+				timeline.pending.append(board._combat_event_with_positions(event))
+		var beat: Array[Dictionary] = timeline._take_next_beat()
+		check(timeline.pending.is_empty(), "native permanent removal belongs to one impact beat")
+		board._present_combat_beat(beat)
+		check(tile.visible, "permanent remains visible before impact")
+		board._ability_tracers._process(1.0)
+		if scenario == "deflag_stack":
+			check(tile.visible and tile._stack_count.text == "×2", "surviving Deflagration stack loses its charge at impact")
+		else:
+			check(not tile.visible and not board._death_effects.is_empty(), "destroyed permanent despawns in the same callback as its smoke")
+		timeline.free()
+		board.queue_free()
+		await frames()
+
 func run() -> void:
 	for argument: String in OS.get_cmdline_user_args():
 		if argument.begins_with("--ie-capture="):
@@ -146,6 +284,15 @@ func run() -> void:
 	var deck: Array = []
 	deck.resize(40)
 	deck.fill("etg_v_1600")
+	check(Adapter.targeting_color(catalog.cards.etg_v_1604) == Color("ff7777"), "damage cast targets use red borders")
+	check(Adapter.targeting_color({"skills": [{"event": "cast", "skills": [{"id": "bless"}]}]}) == Color("77dd83"), "buff cast targets use green borders")
+	check(Adapter.targeting_color({"abilities": [{"event": "Cast", "names": ["Shockwave"]}]}) == Color("ff7777"), "runtime renamed damage skills retain red targeting")
+	check(Adapter.targeting_color(catalog.cards.etg_v_1807) == Color("77dd83"), "authored Blessing targets use green")
+	check(Adapter.targeting_color({}) == Adapter.PLAYABLE_GOLD, "neutral targets retain gold")
+	await verify_active_sacrifice(catalog, deck)
+	await verify_native_permanent_impacts(catalog, deck)
+	await verify_native_spell_targeting(catalog, deck)
+	await verify_summon_orbits(catalog, deck)
 	var engine := Match.new()
 	check(engine.start(catalog.cards, [deck, catalog.starter_deck(7)], [6, 7], 27, 0), "native match starts")
 	var battle := mount(catalog, engine)
@@ -163,6 +310,15 @@ func run() -> void:
 	battle._pending_combat_events.append({"type": "ability_target", "blocks_input": false})
 	check(battle._my_turn(), "manual ability presentation does not lock later card or field input")
 	battle._pending_combat_events.clear()
+	var mark_frame: Control = battle._content.get_node("Mark0")
+	mark_frame.gui_input.emit(touch_event(mark_frame, true, 15))
+	check(battle._preview.is_preview_visible(), "held Mark square opens transient detail")
+	var mark_release := InputEventScreenTouch.new()
+	mark_release.index = 15
+	mark_release.position = Vector2(-20, -20)
+	battle._input(mark_release)
+	check(not battle._preview.is_preview_visible(), "Mark preview closes on release outside its square")
+	mark_release = null
 	await verify_health_order(battle, engine)
 	click_card(battle._hands[0].get_card_control(0))
 	await frames()
@@ -211,7 +367,8 @@ func run() -> void:
 		check(poison.count == 3 + side and poison._count_label.text == str(3 + side) and frozen.count == 2 + side and frozen._count_label.text == str(2 + side), "status circles contain exact poison and freeze counts")
 		check(poison.palette()[0] == Adapter.element_color(2) and frozen.palette()[0] == Adapter.element_color(7), "poison follows purple death palette and freeze follows water palette")
 		check(poison.size.x >= 12 and frozen.size.x >= 12 and poison.mouse_filter == Control.MOUSE_FILTER_IGNORE, "dense status pips remain readable and preserve card input")
-		check(not poison.get_rect().intersects(frozen.get_rect()) and square._stat_band.get_rect().encloses(poison.get_rect()) and square._stat_band.get_rect().encloses(frozen.get_rect()), "status circles stay separate inside the stats band")
+		check(not poison.get_rect().intersects(frozen.get_rect()) and poison.get_rect().end.y < square._stat_band.position.y and frozen.get_rect().end.y < square._stat_band.position.y
+			and square._stat_band.get_rect().encloses(square._status_pips.immaterial.get_rect()), "counted status circles stay separate above the trait badge band")
 		check(square._status_pips.has("adrenaline") and square._status_pips.has("lives")
 			and square._status_pips.has("immaterial") and square._status_pips.has("neuro"),
 			"adrenaline, immortal lives, Neurotoxin and immaterial receive colored pips")
@@ -250,6 +407,23 @@ func run() -> void:
 	touch_target._gui_input(touch_event(touch_target, false, 4, touch_point))
 	await frames()
 	check(not battle._preview.is_preview_visible(), "touch release immediately retires transient detail")
+	touch_target._gui_input(touch_event(touch_target, true, 9, touch_point))
+	var outside_release := InputEventScreenTouch.new()
+	outside_release.index = 9
+	outside_release.position = Vector2(-20, -20)
+	outside_release.pressed = false
+	touch_target._input(outside_release)
+	check(not battle._preview.is_preview_visible() and touch_target._active_touch_index == -1,
+		"global release outside the original card retires touch inspection")
+	touch_target._gui_input(touch_event(touch_target, true, 10, touch_point))
+	var drag_inside := InputEventScreenDrag.new()
+	drag_inside.index = 10
+	drag_inside.position = touch_target.size * 0.5
+	touch_target._gui_input(drag_inside)
+	check(battle._preview.is_preview_visible(), "local GUI drag inside an offset card keeps its preview")
+	touch_target._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(not battle._preview.is_preview_visible(), "losing application focus cancels touch inspection")
+
 	touch_target._gui_input(touch_event(touch_target, true, 8, touch_point))
 	var drag_off := InputEventScreenDrag.new()
 	drag_off.index = 8
@@ -276,6 +450,15 @@ func run() -> void:
 	await frames()
 	check(battle._pending_hand == 0 and not battle._preview.is_preview_visible(), "desktop target selection does not create an inspection card")
 	var target: Control = battle._unit_controls[9002]
+	check(target.targetable and target.get_theme_stylebox("normal").border_color == Color("ff7777"), "mounted damage target square uses a red border")
+	var original_spell: Dictionary = view.players[0].hand_cards[0]
+	var blessing: Dictionary = catalog.cards.etg_v_1807.duplicate(true)
+	blessing.merge({"uid": 9100, "can_play": true, "requires_target": true, "legal_targets": [9002]}, true)
+	view.players[0].hand_cards[0] = blessing
+	battle.refresh()
+	check(target.get_theme_stylebox("normal").border_color == Color("77dd83"), "mounted buff target square switches to green")
+	view.players[0].hand_cards[0] = original_spell
+	battle.refresh()
 	touch_point = target.get_global_rect().get_center()
 	target._gui_input(touch_event(target, true, 7, touch_point))
 	await frames()

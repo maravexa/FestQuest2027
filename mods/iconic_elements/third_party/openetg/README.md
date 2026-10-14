@@ -30,3 +30,9 @@ Health observations include HP and maximum HP captured immediately after each ef
 Run `python3 mods/iconic_elements/native/verify_vendor.py` from the repository root to reverse these patches in memory and verify every bundled source hash. The native build runs this check automatically. Generated `src/rs/src/generated.rs` and `src/enum.json` are build outputs and are not upstream inputs.
 
 The Godot-facing wrapper lives in `../../native/`; no approximate or substitute ability implementation is present here. The authored Akebono deck references unavailable Original code `3042` twice; the adapter rejects that missing card explicitly.
+
+Exhausted Dissipation Shield and Dissipation Field removals emit exact-UID observations
+through [presentation-exhausted-shields-game.patch](presentation-exhausted-shields-game.patch)
+and [presentation-exhausted-shields-skill.patch](presentation-exhausted-shields-skill.patch).
+These observers preserve the native removal, quanta, hashes and RNG. The adapter attaches
+the nested shield removal to its owning attack impact.

@@ -443,6 +443,19 @@ impl NativeEngine {
                 "source_frozen_after":event[12],"source_delayed_after":event[13],
                 "target_charges_after":event[14]}))
         }).collect();
+        // Shield callbacks are nested native groups, but their removal lands with
+        // the owning attack rather than in an earlier or separately paced beat.
+        let attacks: Vec<Value> = self.observations.iter().filter(|event| event["type"] == "attack").cloned().collect();
+        for event in &mut self.observations {
+            if event["type"] == "remove" {
+                if let Some(attack) = attacks.iter().find(|attack| attack["uid"] == event["uid"]
+                    && attack["presentation_id"] == event["presentation_parent_id"]) {
+                    event["presentation_id"] = attack["presentation_id"].clone();
+                    event["presentation_parent_id"] = attack["presentation_parent_id"].clone();
+                    event["presentation_depth"] = attack["presentation_depth"].clone();
+                }
+            }
+        }
         if let Some(mut ability) = targeted_ability {
             let damage: i64 = self.observations.iter().filter(|event| event["type"]=="damage"
                 && event["source_uid"]==ability["source_uid"] && event["uid"]==ability["target_uid"])
@@ -851,6 +864,32 @@ mod observation_tests {
             assert_eq!(observed.next32(), unobserved.next32());
         }
         assert_eq!(outcomes,[true,true],"exercise both outcomes of the probabilistic shield");
+    }
+
+    #[test]
+    fn exhausted_dissipation_shields_remove_in_the_attack_group_without_changing_rules() {
+        for code in [1104, 3104] {
+            let mut engine = NativeEngine::default();
+            assert_eq!(engine.request(json!({"cmd":"start","starting_side":0,"seed":23,
+                "decks":[vec![1600;30],vec![1700;30]],"marks":[6,7]}))["ok"],true);
+            let g = engine.game.as_mut().unwrap();
+            let attacker = g.new_thing(1602,1);
+            g.addCrea(1,attacker);
+            let shield = g.new_thing(code,2);
+            g.setShield(2,shield);
+            let mut unobserved = g.clone();
+            unobserved.next(0,0,0,false);
+            let response = engine.request(json!({"cmd":"action","type":"end_turn","side":0}));
+            assert_eq!(response["ok"],true);
+            assert!(response["state"]["players"][1]["shield"].as_object().unwrap().is_empty());
+            let events = response["state"]["observations"].as_array().unwrap();
+            let removal = events.iter().find(|e|e["type"]=="remove" && e["uid"]==shield).unwrap();
+            let attack = events.iter().find(|e|e["type"]=="attack" && e["uid"]==shield).unwrap();
+            assert_eq!(removal["presentation_id"],attack["presentation_id"]);
+            let observed = engine.game.as_mut().unwrap();
+            assert_eq!(observed.hash(),unobserved.hash());
+            assert_eq!(observed.next32(),unobserved.next32());
+        }
     }
 
     #[test]

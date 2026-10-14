@@ -71,6 +71,9 @@ func _bind_presentation_art(data: Dictionary) -> void:
 		_guild_fallback.hide()
 		_fallback_name_label.text = ""
 		return
+	if browser_art_managed:
+		apply_browser_artwork(null)
+		return
 	var texture: Texture2D = Adapter.focused_card_art(data)
 	if texture == null:
 		texture = Adapter.element_icon(int(data.get("element", 0)))
@@ -83,6 +86,17 @@ func _bind_presentation_art(data: Dictionary) -> void:
 	_art_rect.show()
 	_guild_fallback.hide()
 	_fallback_name_label.text = ""
+
+func apply_browser_artwork(texture: Texture2D) -> void:
+	var data: Dictionary = _presentation.payload if _presentation != null else _card.definition.get_meta("iconic_elements", {}) if _card != null else {}
+	if bool(data.get("hidden", false)):
+		texture = null
+	var focused := ArtFocus.make_atlas(texture, Adapter.card_focus(data), 1.0) if texture != null else null
+	_art_rect.texture = focused
+	_art_rect.visible = focused != null
+	_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_art_rect.self_modulate = Color.WHITE
+	_guild_fallback.visible = focused == null and not bool(data.get("hidden", false))
 
 func _update_stat_labels(card: TCGCardInstance) -> void:
 	var data: Dictionary = card.definition.get_meta("iconic_elements", {})

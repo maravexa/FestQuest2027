@@ -98,13 +98,16 @@ func open_card_picker(side: int, zone: String, kinds: Array[String] = [], slot: 
 	browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	browser.tile_factory = func() -> HandCard: return HandTile.new()
+	browser.set_builtin_filters_enabled(false)
+	browser.set_presentation_provider(func(definition: CardDefinition) -> Variant:
+		return Adapter.presentation(definition.get_meta("iconic_elements", {}), false))
 	browser.set_grouped(true)
 	browser.set_sort("guild", true)
 	browser.set_card_source(all_definitions)
 	browser.set_compact_mode(true)
 	browser.set_count_label_visible(true)
 	browser.set_filter_bar_visible(false)
-	browser.set_owns_hover_preview(true)
+	browser.set_owns_hover_preview(false)
 	browser.set_target_columns(6)
 	var layout := HBoxContainer.new()
 	layout.name = "SandboxPickerLayout"
@@ -114,6 +117,12 @@ func open_card_picker(side: int, zone: String, kinds: Array[String] = [], slot: 
 	var state := {"query": "", "element": -1, "kind": ""}
 	layout.add_child(_picker_filters(browser, all_definitions, state))
 	layout.add_child(browser)
+	var preview: Control = load("res://mods/iconic_elements/scripts/preview_controller.gd").new()
+	layout.add_child(preview)
+	browser.presentation_hovered.connect(func(model: Variant, tile: HandCard) -> void:
+		if model != null and not model.hidden:
+			preview.queue_presentation(Adapter.presentation(model.payload), tile.global_position))
+	browser.card_hover_exited.connect(preview.hide_preview)
 	var popup := _show("SANDBOX · CHOOSE A CARD", layout, Vector2(1500, 900))
 	browser.card_selected.connect(func(definition: CardDefinition) -> void:
 		var data: Dictionary = definition.get_meta("iconic_elements", {})
@@ -355,7 +364,7 @@ func _card_definitions(kinds: Array[String]) -> Array:
 	var definitions: Array = []
 	for card: Dictionary in cards:
 		if kinds.is_empty() or str(card.kind) in kinds:
-			var definition: CardDefinition = Adapter.make_definition(card)
+			var definition: CardDefinition = Adapter.make_definition(card, false)
 			# The shared browser's faction sort is the Bazaar ordering contract:
 			# element first, then a case-insensitive card name.
 			definition.faction = int(card.get("element", 0))

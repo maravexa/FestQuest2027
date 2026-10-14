@@ -16,6 +16,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import subprocess
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -140,12 +141,49 @@ def validate(root: Path, version: str, android_code: int) -> None:
         raise ValueError("Android version codes are not synchronized")
 
 
+def native_build_commands(root: Path) -> list[list[str]]:
+    builder = root / "mods/iconic_elements/native/build_native.py"
+    metadata_path = builder.parent / "bin/build-info.json"
+    artifacts = json.loads(metadata_path.read_text()).get("artifacts", {}) if metadata_path.exists() else {}
+    if not isinstance(artifacts, dict):
+        raise ValueError("Native build metadata artifacts must be an object")
+    commands = []
+    for name, artifact in sorted(artifacts.items()):
+        target = artifact.get("target")
+        profile = artifact.get("profile")
+        if not isinstance(target, str) or not target or profile not in ("debug", "release"):
+            raise ValueError(f"Invalid native target/profile metadata for {name}")
+        command = [sys.executable, str(builder), "--target", target]
+        if profile == "debug":
+            command.append("--debug")
+        if command not in commands:
+            commands.append(command)
+    return commands or [[sys.executable, str(builder)]]
+
+
+def rebuild_native(root: Path, commands: list[list[str]]) -> None:
+    for command in commands:
+        print("Rebuilding native engine: " + " ".join(command), flush=True)
+        subprocess.run(command, check=True, cwd=root)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("version", nargs="?", help="explicit X.Y.Z[-suffix] release; default increments Z")
     parser.add_argument("--dry-run", action="store_true", help="validate and report changes without writing")
+    parser.add_argument("--sync-native", action="store_true", help="rebuild installed native targets for the current version without bumping it")
     args = parser.parse_args()
+    if args.sync_native and args.version:
+        parser.error("--sync-native cannot be combined with a new version")
     try:
+        commands = native_build_commands(ROOT)
+        if args.sync_native:
+            if args.dry_run:
+                for command in commands:
+                    print("Would rebuild: " + " ".join(command))
+            else:
+                rebuild_native(ROOT, commands)
+            return 0
         old = current_version(ROOT)
         target = args.version or next_version(old)
         old, android_code, files = updated_files(ROOT, target)
@@ -157,10 +195,14 @@ def main() -> int:
         print(f"Android version code: {android_code}")
         for path in files:
             print(path.relative_to(ROOT))
-        print("Native engines embed BUILD_VERSION; rebuild each target before exporting it.")
+        if args.dry_run:
+            for command in commands:
+                print("Would rebuild: " + " ".join(command))
+        else:
+            rebuild_native(ROOT, commands)
         return 0
-    except (OSError, ValueError, json.JSONDecodeError) as error:
-        print(f"increment_build: {error}", file=sys.stderr)
+    except (OSError, ValueError, json.JSONDecodeError, subprocess.CalledProcessError) as error:
+        print(f"increment_build: {error}. After fixing the toolchain, retry with --sync-native.", file=sys.stderr)
         return 2
 
 

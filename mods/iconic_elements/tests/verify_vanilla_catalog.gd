@@ -83,6 +83,50 @@ func run() -> void:
 	check(catalog.cards.etg_v_4209.bundled_art_path.ends_with("ie_quintessence_elite.png")
 		and catalog.cards.etg_v_4213.bundled_art_path.ends_with("ie_psion_upgraded.png"),
 		"same-name Aether upgrades use their distinct supplied illustrations")
+	var light_art: Dictionary = {
+		1801: "photon", 3801: "ray_of_light",
+		1803: "pegasus", 3803: "elite_pegasus",
+		1804: "holy_light", 3804: "holy_flash",
+		1805: "solar_shield", 3805: "solar_buckler",
+		1806: "guardian_angel", 3806: "archangel",
+		1807: "blessing", 3807: "improved_blessing",
+		1808: "reflective_shield", 3808: "mirror_shield",
+		1809: "morningstar", 3809: "morning_glory",
+		1810: "miracle", 3810: "improved_miracle",
+		1811: "luciferin", 3811: "luciferase",
+		1812: "hope", 3812: "hope_upgraded",
+		1813: "crusader", 3813: "crusader_upgraded",
+		1814: "sanctuary", 3814: "sanctuary_upgraded",
+	}
+	for code: int in light_art:
+		var light_path := ArtMapping.RESOURCE_ART_DIRECTORY + "ie_%s.png" % light_art[code]
+		check(str(catalog.cards["etg_v_%d" % code].get("bundled_art_path", "")) == light_path,
+			"supplied Light illustration attaches to its exact Original card: " + str(code))
+	var illustrated_cards := 0
+	for id: String in catalog.cards:
+		var illustrated_card: Dictionary = catalog.cards[id]
+		if str(illustrated_card.name).begins_with("Mark of "):
+			continue
+		illustrated_cards += 1
+		var illustration_path := str(illustrated_card.get("bundled_art_path", ""))
+		check(illustration_path.begins_with(ArtMapping.RESOURCE_ART_DIRECTORY)
+			and load(illustration_path) is Texture2D,
+			"every non-Mark card loads bundled artwork: " + id)
+	check(illustrated_cards == 454, "complete artwork coverage excludes only the 24 Mark cards")
+	var aether_art: Dictionary = {
+		2203: "parallel_universe", 4203: "twin_universe",
+		2204: "immortal", 4204: "elite_immortal",
+		2205: "dimensional_shield", 4205: "phase_shield",
+		2210: "fractal", 4210: "fractal_elite",
+		2211: "mindgate", 4211: "mindgate_upgraded",
+		2212: "silence", 4212: "silence_upgraded",
+		2214: "phase_salvager", 4214: "phase_salvager_upgraded",
+	}
+	for code: int in aether_art:
+		var aether_path := ArtMapping.RESOURCE_ART_DIRECTORY + "ie_%s.png" % aether_art[code]
+		check(str(catalog.cards["etg_v_%d" % code].get("bundled_art_path", "")) == aether_path,
+			"supplied Aether illustration attaches to its exact Original card: " + str(code))
+		check(load(aether_path) is Texture2D, "supplied Aether illustration loads as a texture: " + str(code))
 	var entropy_death_art: Dictionary = {
 		1109: "discord", 3109: "discord_upgraded",
 		1112: "butterfly_effect", 3112: "butterfly_effect_elite",
@@ -176,6 +220,46 @@ func run() -> void:
 		return str(catalog.cards["etg_v_%d" % code].bundled_art_path).ends_with(
 			"ie_%s.png" % fire_art[code])),
 		"all supplied Fire illustrations attach to their exact Original cards")
+	var water_art: Dictionary = {
+		1701: "chrysoara", 3701: "physalia",
+		1702: "blue_crawler", 3702: "abyss_crawler",
+		1703: "freeze", 3703: "congeal",
+		1704: "ice_bolt", 3704: "ice_lance",
+		1705: "ice_shield", 3705: "permafrost_shield",
+		1706: "purify", 3706: "purify_elite",
+		1707: "arctic_squid", 3707: "arctic_octopus",
+		1708: "trident", 3708: "poseidon",
+		1710: "toadfish", 3710: "puffer_fish",
+		1711: "mind_flayer", 3711: "ulitharid",
+		1713: "flooding", 3713: "inundation",
+		1714: "steam_machine", 3714: "steam_machine_upgraded",
+		1715: "dry_spell", 3715: "dessication",
+	}
+	for code: int in water_art:
+		var water_path := ArtMapping.RESOURCE_ART_DIRECTORY + "ie_%s.png" % water_art[code]
+		check(str(catalog.cards["etg_v_%d" % code].get("bundled_art_path", "")) == water_path,
+			"supplied Water illustration attaches to its exact Original card: " + str(code))
+		check(load(water_path) is Texture2D, "supplied Water illustration loads as a texture: " + str(code))
+	var time_art: Dictionary = {
+		2001: "deja_vu", 4001: "elite_deja_vu",
+		2002: "fate_egg", 4002: "fate_egg_elite",
+		2003: "procrastination", 4003: "turtle_shield",
+		2004: "reverse_time", 4004: "rewind",
+		2005: "golden_hourglass", 4005: "electrum_hourglass",
+		2007: "anubis", 4007: "elite_anubis",
+		2008: "eternity", 4008: "elite_eternity",
+		2009: "sundial", 4009: "sundial_elite",
+		2010: "scarab", 4010: "elite_scarab",
+		2011: "precognition", 4011: "precognition_upgraded",
+		2012: "pharaoh", 4012: "pharaoh_elite",
+		2013: "dune_scorpion", 4013: "dune_scorpion_upgraded",
+		2014: "ghost_of_the_past", 4014: "ghost_of_the_past_upgraded",
+	}
+	for code: int in time_art:
+		var time_path := ArtMapping.RESOURCE_ART_DIRECTORY + "ie_%s.png" % time_art[code]
+		check(str(catalog.cards["etg_v_%d" % code].get("bundled_art_path", "")) == time_path,
+			"supplied Time illustration attaches to its exact Original card: " + str(code))
+		check(load(time_path) is Texture2D, "supplied Time illustration loads as a texture: " + str(code))
 	var air_art: Dictionary = {
 		1902: "wyrm", 3902: "elite_wyrm",
 		1904: "fog_shield", 3904: "improved_fog",

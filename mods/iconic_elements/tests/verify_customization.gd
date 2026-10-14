@@ -98,6 +98,7 @@ func run() -> void:
 	var battle := Battle.new()
 	battle.configure(restored, engine, 0)
 	add_child(battle)
+	await battle.wait_for_presentations()
 	await frames()
 	battle._show_ability_tracer({"type": "ability_target", "source_card_id": "etg_v_1603",
 		"source_side": 0, "source_uid": engine.players[0].creatures[0].uid,
@@ -292,12 +293,14 @@ func verify_readable_previews(catalog) -> void:
 	await frames()
 	var header: Control = panel._stats_area.get_node("ElementsTopBar")
 	var value: RichTextLabel = header.get_node("Row/Cost")
-	check(header.visible and header.get_node("Row/Name").text == card.name and (not value.visible if int(card.cost) == 0 else not value.text.is_empty()), "Elements header shows the edited card's name and only shows a nonzero quanta cost")
+	check(header.visible and header.get_node("Row/Name").text == card.name and value.visible and not value.text.is_empty(), "Elements header shows the edited card's name and always shows its quanta orb")
 	var priced: Dictionary = catalog.cards.etg_v_1605
 	panel.update_card(Adapter.make_instance(priced))
 	check("34x34" in (header.get_node("Row/Cost") as RichTextLabel).text
-		and (panel._footer_panel.get_node("ElementsFooter/ElementPip") as TextureRect).custom_minimum_size == Vector2(34, 34),
-		"detail header and footer use matching quanta-orb sizes")
+		and panel._footer_panel.get_node_or_null("ElementsFooter/ElementPip") == null
+		and panel._art_stats.get_parent() == panel._art_rect
+		and panel._art_stats.text == Adapter.stats_bbcode(priced),
+		"detail header has a quanta orb and stats float over the art without a footer orb")
 	panel.update_card(Adapter.make_instance(card))
 	var compact_card := card.duplicate(true)
 	compact_card.name = "A Properly Readable Long Card Name"
@@ -306,7 +309,7 @@ func verify_readable_previews(catalog) -> void:
 	panel.update_card(Adapter.make_instance(compact_card))
 	await frames()
 	panel._scale_fonts(224)
-	check(not value.visible and value.text.is_empty() and value.custom_minimum_size.x == 0, "zero-cost detail cards omit the quanta field and return its header width to the name")
+	check(value.visible and value.text.begins_with("[img=34x34]") and not value.get_parsed_text().contains("0") and value.custom_minimum_size.x == 38, "zero-cost detail cards show only the orb in a narrow header field")
 	var compact_name := header.get_node("Row/Name") as Label
 	check(compact_name.get_theme_font_size("font_size") <= 21, "miniature shop detail cards use a smaller header type size")
 	panel.update_card(Adapter.make_instance(card))

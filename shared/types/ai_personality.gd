@@ -23,3 +23,19 @@ extends Resource
 @export var secondary_mode: Constants.AIPersonalityMode = Constants.AIPersonalityMode.DEFENSIVE
 ## The BoardCondition resource that triggers the personality flip.
 @export var flip_trigger: Resource = null
+
+
+## Authored deck grades select execution quality; custom decks retain the middle default.
+static func tier_for_deck(deck: DeckDefinition) -> int:
+	if deck == null:
+		return 2
+	var name_upper: String = deck.deck_name.strip_edges().to_upper()
+	if name_upper.begins_with("COMMON"):
+		return 1
+	if name_upper.begins_with("ODD"):
+		return 2
+	if name_upper.begins_with("RARE"):
+		return 3
+	if name_upper.begins_with("EXOTIC") or name_upper.begins_with("TOURNAMENT"):
+		return 4
+	return 2

@@ -298,11 +298,11 @@ func set_identity(id: String, mark: int, portrait_card_id: String) -> Error:
 		return _write(candidate)
 	return ERR_DOES_NOT_EXIST
 
-func card_definition(id: String) -> CardDefinition:
+func card_definition(id: String, include_art := true) -> CardDefinition:
 	if not catalog.cards.has(id):
 		return null
 	var card: Dictionary = catalog.cards[id]
-	var definition: CardDefinition = Adapter.make_definition(card)
+	var definition: CardDefinition = Adapter.make_definition(card, include_art)
 	definition.id = StringName(id)
 	# The shared browser's grouped ordering uses this numeric field. In the
 	# Elements-only collection it represents the card's element, not a core guild.
@@ -425,7 +425,7 @@ func _picture_entries() -> Array[Dictionary]:
 		if owned_count(id) < 1:
 			continue
 		var card: Dictionary = catalog.cards.get(id, {})
-		if card.is_empty() or Adapter.card_art(card) == null:
+		if card.is_empty() or Adapter.artwork_reference(card).is_empty():
 			continue
 		entries.append({"id": id, "tooltip": str(card.name), "focus": null})
 	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:

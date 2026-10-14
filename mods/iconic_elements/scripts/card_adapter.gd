@@ -3,6 +3,7 @@ extends RefCounted
 const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 const FactionTheme = preload("res://mods/iconic_elements/scripts/faction_theme.gd")
 const PresentationModel = preload("res://icons_tcg/scripts/presentation/card_presentation_model.gd")
+const ArtworkService = preload("res://icons_tcg/scripts/presentation/card_artwork_service.gd")
 const COLORS: Array[Color] = [Color("e7edff"), Color("d32fbe"), Color("48206e"), Color("f08a36"), Color("684025"), Color("176b37"), Color("ff3426"), Color("092b91"), Color("ffffff"), Color("b9f4ff"), Color("f2cc4d"), Color("000000"), Color("008b9f")]
 const SECOND_COLORS: Array[Color] = [Color("8b9bb5"), Color("f6a3e4"), Color("c899f0"), Color("ffd1a8"), Color("bd8d5b"), Color("b4ee43"), Color("ffad24"), Color("55b8ff"), Color("d3d7df"), Color("289eea"), Color("d2b48c"), Color("747474"), Color("71f5ff")]
 const PLAYABLE_GOLD := Color("ffda49")
@@ -13,15 +14,15 @@ static var _icons: Dictionary = {}
 static var _pillar_art: Dictionary = {}
 static var _mark_art: Dictionary = {}
 static var _uploaded_art: Dictionary = {}
-static var _bundled_art: Dictionary = {}
 
-static func presentation(card: Dictionary) -> Variant:
+static func presentation(card: Dictionary, include_art := true) -> Variant:
 	var model: Variant = PresentationModel.new()
 	var data: Dictionary = card.duplicate(true)
 	model.hidden = bool(data.get("hidden", false))
 	model.stable_id = &"" if model.hidden else StringName(str(data.get("id", "")))
 	model.title = "" if model.hidden else str(data.get("name", "Unknown card"))
-	model.artwork = null if model.hidden else detail_art(data)
+	model.artwork = detail_art(data) if include_art and not model.hidden else null
+	model.artwork_reference = artwork_reference(data) if not model.hidden else {}
 	model.art_focus = card_focus(data)
 	model.costs = [] if model.hidden or int(data.get("cost", 0)) == 0 else [{
 		"value": int(data.get("cost", 0)), "element": int(data.get("cost_element", data.get("element", 0)))
@@ -193,20 +194,24 @@ static func _load_uploaded_art(path: String) -> Texture2D:
 	_uploaded_art[path] = {"modified": modified, "texture": texture}
 	return texture
 
+static func artwork_reference(card: Dictionary) -> Dictionary:
+	if bool(card.get("hidden", false)):
+		return {}
+	var path := str(card.get("bundled_art_path", ""))
+	if not path.is_empty():
+		return {"path": path}
+	if str(card.get("name", "")).begins_with("Mark of "):
+		return {"texture": mark_art(int(card.get("element", 0)))}
+	var texture := card.get("art") as Texture2D
+	return {"texture": texture} if texture != null else {}
+
 static func _load_bundled_art(path: String) -> Texture2D:
 	if path.is_empty():
 		return null
-	var cached := _bundled_art.get(path) as Texture2D
-	if cached != null:
-		return cached
 	# Exports retain Godot's imported texture resource, not the source PNG. Loading
 	# through the resource system therefore works in PCK/APK products as well as
 	# a source checkout, unlike Image.load() on the source path.
-	var texture := load(path) as Texture2D
-	if texture == null:
-		return null
-	_bundled_art[path] = texture
-	return texture
+	return ArtworkService.shared().load_now({"path": path}) as Texture2D
 
 static func ability_name(ability: String) -> String:
 	return ability.replace("_", " ").capitalize()
@@ -224,6 +229,20 @@ static func state_color(state: String) -> Color:
 		"ready": Color("62d26f"), "sosa": Color("ff5d8f"),
 		"neuro": Color("f2cc4d"),
 	}.get(state, Color("8fa3b8"))
+
+static func gained_pip_effects(before: Dictionary, after: Dictionary) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var old_status: Dictionary = before.get("status", {})
+	var new_status: Dictionary = after.get("status", {})
+	for key: String in ["poison", "frozen", "delayed", "neuro", "sosa", "adrenaline", "dive", "lives", "steam", "storedpower", "swarmhp"]:
+		var old_value := int(before.get(key, old_status.get(key, 0)))
+		var value := int(after.get(key, new_status.get(key, 0)))
+		if value == 0 or (signi(value) == signi(old_value) and absi(value) <= absi(old_value)):
+			continue
+		var debuff := key in ["poison", "frozen", "delayed", "neuro", "sosa"] and value > 0
+		result.append({"particle": &"common_debuff_fall" if debuff else &"common_buff_rise",
+			"color": element_color(2 if value > 0 else 7) if key == "poison" else state_color(key)})
+	return result
 
 static func state_overlay_shape(state: String) -> String:
 	return "triangle" if state in ["frozen", "delayed"] else "circle"
@@ -536,7 +555,7 @@ static func status_entries(card: Dictionary) -> Array[Dictionary]:
 	if bool(card.get("flooded", false)):
 		entries.append({"key": "aquatic", "label": "Flood danger: this creature will drown after attacking unless protected" if bool(card.get("flooding_danger", false)) else "Flooded position: this creature is protected from drowning"})
 	var status: Dictionary = card.get("status", {}) if card.get("status", {}) is Dictionary else {}
-	for key: String in ["charges", "poison", "frozen", "delayed", "adrenaline", "dive", "lives", "neuro",
+	for key: String in ["poison", "frozen", "delayed", "adrenaline", "dive", "lives", "neuro",
 		"sosa", "steam", "storedpower", "swarmhp", "nova", "nova2", "gpull", "mode", "shardgolem"]:
 		var value := int(card.get(key, status.get(key, 0)))
 		if value != 0:
@@ -566,7 +585,7 @@ static func short_rules(card: Dictionary) -> String:
 static func escaped(value: String) -> String:
 	return value.replace("[", "[lb]")
 
-static func make_definition(card: Dictionary) -> CardDefinition:
+static func make_definition(card: Dictionary, include_art := true) -> CardDefinition:
 	# Compatibility for shared APIs that still key catalogues or effect pickers by CardDefinition.
 	# This is presentation metadata only; callers must not register or play it in a TCG match.
 	var definition := CardDefinition.new()
@@ -586,7 +605,7 @@ static func make_definition(card: Dictionary) -> CardDefinition:
 	definition.attack = int(card.get("attack", 0))
 	definition.defense = 0
 	definition.speed = 0
-	definition.art_battle = card_art(card)
+	definition.art_battle = card_art(card) if include_art else null
 	definition.art_thumbnail = definition.art_battle
 	definition.art_focus = card_focus(card)
 	var ability := CardAbility.new()
@@ -615,3 +634,40 @@ static func panel_style(fill: Color, border: Color, radius: int = 8, width: int 
 	style.set_corner_radius_all(radius)
 	style.set_content_margin_all(8)
 	return style
+
+## Target colors describe the active Cast effect, independent of the target's owner.
+## Neutral selection/activation keeps the same gold as the core board.
+static func targeting_color(source: Dictionary, target: Dictionary = {}) -> Color:
+	var damage := ["lightning", "snipe", "swave", "v_firebolt", "v_icebolt",
+		"v_drainlife", "v_storm", "dryspell", "poison", "poisonfoe", "aflatoxin", "virusinfect", "rage"]
+	var buffs := ["bless", "growth", "adrenaline", "platearmor", "wisdom", "momentum",
+		"enchant", "quint", "purify", "mend", "v_heal", "v_endow", "v_readiness",
+		"v_improve", "v_bblood", "v_dshield", "v_divinity", "v_stoneform", "mitosisspell", "gpullspell"]
+	var skills: Array[String] = []
+	# Catalogue skills are structured arrays. Live native cards instead provide a
+	# dictionary of event prose; their current Cast identities come from abilities.
+	var authored_skills: Variant = source.get("skills", [])
+	if authored_skills is Array:
+		for group: Dictionary in authored_skills:
+			if str(group.get("event", "")).to_lower() in ["cast", "active"]:
+				for skill: Dictionary in group.get("skills", []):
+					skills.append(str(skill.get("id", "")))
+	# Runtime instances can gain a different activation (mutation, copied abilities).
+	for ability: Dictionary in source.get("abilities", []):
+		if str(ability.get("event", "")).to_lower() == "cast":
+			skills.clear()
+			for name: String in ability.get("names", []):
+				var normalized := name.to_lower().replace(" ", "")
+				for candidate: String in damage + buffs + ["v_holylight"]:
+					var aliases := {"swave": "shockwave", "gpullspell": "gravitypull", "v_bblood": "basiliskblood"}
+					if str(aliases.get(candidate, candidate.trim_prefix("v_"))) == normalized:
+						skills.append(candidate)
+	for skill: String in skills:
+		if skill in damage:
+			return Color("ff7777")
+		if skill == "v_holylight":
+			return Color("ff7777") if "nocturnal" in target.get("flags", []) else Color("77dd83")
+	for skill: String in skills:
+		if skill in buffs:
+			return Color("77dd83")
+	return PLAYABLE_GOLD

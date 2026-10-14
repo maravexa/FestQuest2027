@@ -1,6 +1,7 @@
 ## CardDatabase — loads all CardDefinition .tres files at startup and provides query API.
 ## This autoload is the read-only source of card schema data.
 extends Node
+const ArtworkService = preload("res://icons_tcg/scripts/presentation/card_artwork_service.gd")
 
 const CARD_ART_BASE_PATH := "res://assets/card_art/"
 const CARD_DIR := "res://shared/data/cards/"
@@ -37,6 +38,7 @@ const MISSING_ART_SAMPLE: int = 5
 const MISSING_ART_FLUSH_DELAY: float = 1.0
 
 var _cards: Dictionary = {}  # StringName → CardDefinition
+var _reported_missing_art: Dictionary = {}
 
 ## Memoised results of the get_card() miss path: requested id → the CardDefinition a key-type
 ## mismatch resolved to, or null for a genuine miss. Both the O(cards) mismatch scan and the
@@ -44,23 +46,12 @@ var _cards: Dictionary = {}  # StringName → CardDefinition
 ## (a mod registering a card can turn a remembered miss into a hit).
 var _missing_id_resolutions: Dictionary = {}
 
-## Resident card textures, keyed by card id (base art) or "skin|card_id" (a skin), in
-## LEAST-RECENTLY-USED FIRST order. Godot Dictionaries preserve insertion order, so recency is
-## maintained by erasing and re-inserting on every hit, and eviction takes the first key.
-##
-## Bounded by BuildProfile.card_texture_cache_cap(). Card art decodes to uncompressed RGB8, so an
-## unbounded cache over the whole catalogue costs ~291 MiB resident — the single largest memory
-## item in the game, and most of a low-spec machine's budget spent before a match starts.
-## Misses are tracked separately (see _missing_texture_keys) so they never consume the cap.
+## Explicit editor preview overrides, retained for compatibility. Source artwork lives in the
+## shared artwork service's LRU; catalogue definitions do not retain decoded source textures.
 var _texture_cache: Dictionary = {}  # StringName → Texture2D (never null)
 
-## Cache keys already known to have no art, as a set { key: true }. Kept out of _texture_cache so
-## art-less cards cost a bool rather than an eviction slot, while still short-circuiting the disk
-## scan and the warning on every repeat lookup.
-var _missing_texture_keys: Dictionary = {}
-
-## Resolved art paths, keyed exactly like _texture_cache (card id, or "skin|card_id"). See
-## _default_texture_path for why this is separate from — and unbounded relative to — that cache.
+## Resolved art paths, keyed by card id or "skin|card_id". These contain no textures. See
+## _default_texture_path for the memoized, import-remap-safe source lookup.
 var _art_path_cache: Dictionary = {}
 
 ## Card ids found to have no art since the last flush. Art-less cards are legitimate — they fall
@@ -83,48 +74,28 @@ func _ready() -> void:
 	# get_card_texture_async() so their loads land off the main thread.
 
 # ---------------------------------------------------------------------------
-# Texture cache (bounded LRU)
+# Editor overrides (compatibility with authored-resource previews)
 # ---------------------------------------------------------------------------
 
-## True when [key] has already been resolved — either to a texture or to a known miss. Callers use
-## this to decide whether a lookup can be answered without touching the disk.
-func _cache_knows(key: StringName) -> bool:
-	return key in _texture_cache or key in _missing_texture_keys
-
-## The cached texture for [key], or null for both "not cached" and "cached miss" — the two are
-## distinguished by _cache_knows. A hit refreshes recency, so the cap evicts genuinely cold art.
-func _cache_fetch(key: StringName) -> Texture2D:
-	if key not in _texture_cache:
-		return null
-	var tex: Texture2D = _texture_cache[key]
-	# Re-insert to move this key to the most-recent end of the dictionary's insertion order.
-	_texture_cache.erase(key)
-	_texture_cache[key] = tex
-	return tex
-
-## Stores a resolved lookup. A null [tex] records a miss (costing no cache slot); a real texture
-## becomes the most-recently-used entry and may evict the coldest one.
-func _cache_store(key: StringName, tex: Texture2D) -> void:
-	if tex == null:
-		_missing_texture_keys[key] = true
-		return
-	_texture_cache.erase(key)
-	_texture_cache[key] = tex
+func set_card_texture_override(card_id: StringName, texture: Texture2D) -> void:
+	_texture_cache.erase(card_id)
+	if texture != null:
+		_texture_cache[card_id] = texture
 	var cap: int = BuildProfile.card_texture_cache_cap()
-	if cap <= 0:
-		return
-	while _texture_cache.size() > cap:
-		# keys()[0] is the least-recently-used entry: nothing has re-inserted it since it was added.
+	while cap > 0 and _texture_cache.size() > cap:
 		_texture_cache.erase(_texture_cache.keys()[0])
 
 ## Records that [card_id] has no art and schedules a single batched warning. Each id reaches here
-## at most once — the caller has already cached the miss — so the batch is the complete set of
+## at most once in the pending batch, so it is the complete set of
 ## art-less cards touched since the last flush, not a running tally of repeat lookups.
 ##
 ## The flush waits on a short timer rather than call_deferred: misses arrive a few per frame (the
 ## texture warmer walks the catalogue in batches), and deferring to end-of-frame would emit one
 ## warning per frame — 30-odd lines instead of the one this is for.
 func _note_missing_art(card_id: StringName) -> void:
+	if _reported_missing_art.has(card_id):
+		return
+	_reported_missing_art[card_id] = true
 	_missing_art.append(card_id)
 	if _missing_art_flush_queued:
 		return
@@ -376,58 +347,41 @@ func get_cards_by_creature(tag: StringName) -> Array[CardDefinition]:
 ##
 ## A mod-supplied texture counts, matching what get_card_texture would actually resolve.
 func has_card_art(card_id: StringName) -> bool:
-	var mod_loader: Node = get_node_or_null("/root/ModLoader")
-	if mod_loader and mod_loader.has_method("get_mod_texture") and mod_loader.get_mod_texture(card_id) != null:
-		return true
-	return _default_texture_path(card_id) != ""
+	return not get_card_artwork_reference(card_id).is_empty()
 
-## Returns a Texture2D for the given card id, using convention-based path lookup.
-## Searches s25/, s26/, s27/ subfolders in order, then the base folder.
-## Returns null if no image is found; callers should display a guild-colored fallback.
-##
-## `skin` selects an art skin: DEFAULT (the base art, the original behavior) or a registered
-## skin (see SKIN_DISPLAY_NAMES). A skinned image lives in a same-named subfolder; if the card
-## has no art for that skin, this falls back to the base art so the card always renders.
+## Metadata-only resolution, also used by detached browser renderers. Editor overrides remain
+## compatible; base/skin/mod paths otherwise share the artwork service's bounded cache.
+func get_card_artwork_reference(card_id: StringName, skin: StringName = DEFAULT_SKIN) -> Dictionary:
+	var key := card_id if skin == &"" or skin == DEFAULT_SKIN else StringName("%s|%s" % [skin, card_id])
+	if _texture_cache.has(key):
+		return {"texture": _texture_cache[key]}
+	var path := _skin_texture_path(card_id, skin) if skin != &"" and skin != DEFAULT_SKIN else ""
+	if path.is_empty():
+		if _texture_cache.has(card_id):
+			return {"texture": _texture_cache[card_id]}
+		var mod_loader := get_node_or_null("/root/ModLoader")
+		if mod_loader != null and mod_loader.has_method("get_mod_art_reference"):
+			var reference: Dictionary = mod_loader.get_mod_art_reference(card_id)
+			if not reference.is_empty():
+				return reference
+		if path.is_empty():
+			path = _default_texture_path(card_id)
+	return {"path": path} if not path.is_empty() else {}
+
+func get_active_card_artwork_reference(card_id: StringName) -> Dictionary:
+	var manager := get_node_or_null("/root/CardSkinMgr")
+	var skin: StringName = manager.get_active_skin(card_id) if manager != null and manager.has_method("get_active_skin") else DEFAULT_SKIN
+	return get_card_artwork_reference(card_id, skin)
+
 func get_card_texture(card_id: StringName, skin: StringName = DEFAULT_SKIN) -> Texture2D:
-	# DEFAULT skin keeps the original card_id-keyed cache + ModLoader path byte-for-byte unchanged.
-	if skin == &"" or skin == DEFAULT_SKIN:
-		return _get_default_texture(card_id)
+	var reference := get_card_artwork_reference(card_id, skin)
+	if reference.is_empty():
+		_note_missing_art(card_id)
+		return null
+	return ArtworkService.shared().load_now(reference) as Texture2D
 
-	var cache_key: StringName = StringName("%s|%s" % [skin, card_id])
-	if _cache_knows(cache_key):
-		return _cache_fetch(cache_key)
-	var skinned: Texture2D = _load_skin_texture(card_id, skin)
-	if skinned == null:
-		# Skinned art missing → fall back to the base art so the card never renders blank.
-		skinned = _get_default_texture(card_id)
-	_cache_store(cache_key, skinned)
-	return skinned
-
-## Base-art lookup (the DEFAULT skin). Preserves the original cache key (card_id) and ModLoader path.
 func _get_default_texture(card_id: StringName) -> Texture2D:
-	if _cache_knows(card_id):
-		return _cache_fetch(card_id)
-
-	# Check ModLoader for mod textures
-	var mod_loader: Node = get_node_or_null("/root/ModLoader")
-	if mod_loader and mod_loader.has_method("get_mod_texture"):
-		var mod_texture: Texture2D = mod_loader.get_mod_texture(card_id)
-		if mod_texture:
-			_cache_store(card_id, mod_texture)
-			return mod_texture
-
-	var art_path: String = _default_texture_path(card_id)
-	if art_path != "":
-		var texture: Texture2D = load(art_path) as Texture2D
-		if texture:
-			_cache_store(card_id, texture)
-			return texture
-
-	# Record the miss so art-less cards (graceful guild-color fallback) don't re-scan disk
-	# and re-warn on every board refresh. The top-of-function guard returns null next time.
-	_cache_store(card_id, null)
-	_note_missing_art(card_id)
-	return null
+	return get_card_texture(card_id)
 
 ## The on-disk res:// path of a card's base art, or "" when no image exists. Searches the
 ## season subfolders in order, then the flat base folder — the convention the sync and async
@@ -454,14 +408,6 @@ func _default_texture_path(card_id: StringName) -> String:
 			resolved = flat_path
 	_art_path_cache[card_id] = resolved
 	return resolved
-
-## Loads the skin image for a card, or null when none exists on disk (no fallback, no
-## warning — callers decide how to fall back). Not cached here; get_card_texture owns the cache.
-func _load_skin_texture(card_id: StringName, skin: StringName) -> Texture2D:
-	var path: String = _skin_texture_path(card_id, skin)
-	if path == "":
-		return null
-	return load(path) as Texture2D
 
 ## The on-disk res:// path of a card's skinned art, or "" when no such image exists. Mirrors the base
 ## season-folder search but inserts the skin subfolder (e.g. s26/halloween/<filename>.png).
@@ -534,56 +480,7 @@ func get_active_card_texture(card_id: StringName) -> Texture2D:
 ## Resolution order and cache keys match the sync getter exactly, so the two can be mixed —
 ## whichever resolves a card first primes the shared cache for the other.
 func get_card_texture_async(card_id: StringName, apply: Callable, skin: StringName = DEFAULT_SKIN) -> void:
-	var cache_key: StringName = card_id
-	if skin != &"" and skin != DEFAULT_SKIN:
-		cache_key = StringName("%s|%s" % [skin, card_id])
-	if _cache_knows(cache_key):
-		apply.call(_cache_fetch(cache_key))
-		return
-	# Mod textures are already in memory — resolve them synchronously, like the sync getter.
-	if skin == &"" or skin == DEFAULT_SKIN:
-		var mod_loader: Node = get_node_or_null("/root/ModLoader")
-		if mod_loader and mod_loader.has_method("get_mod_texture"):
-			var mod_texture: Texture2D = mod_loader.get_mod_texture(card_id)
-			if mod_texture:
-				_cache_store(card_id, mod_texture)
-				apply.call(mod_texture)
-				return
-	_load_texture_async(card_id, skin, cache_key, apply)
+	ArtworkService.shared().deliver(get_card_artwork_reference(card_id, skin), self, apply)
 
-## Async skin resolution point, mirroring get_active_card_texture.
 func get_active_card_texture_async(card_id: StringName, apply: Callable) -> void:
-	var skin: StringName = DEFAULT_SKIN
-	var mgr: Node = get_node_or_null("/root/CardSkinMgr")
-	if mgr != null and mgr.has_method("get_active_skin"):
-		skin = mgr.get_active_skin(card_id)
-	get_card_texture_async(card_id, apply, skin)
-
-## The background half of get_card_texture_async: resolves the on-disk path (skinned art falls
-## back to the base art, matching the sync getter), loads it off the main thread, fills the
-## shared cache, and delivers. Coroutine — fire-and-forget from get_card_texture_async.
-func _load_texture_async(card_id: StringName, skin: StringName, cache_key: StringName, apply: Callable) -> void:
-	var path: String
-	if skin == &"" or skin == DEFAULT_SKIN:
-		path = _default_texture_path(card_id)
-		if path == "":
-			_cache_store(cache_key, null)
-			_note_missing_art(card_id)
-			apply.call(null)
-			return
-	else:
-		path = _skin_texture_path(card_id, skin)
-		if path == "":
-			# Skinned art missing → fall back to the base art so the card never renders blank.
-			path = _default_texture_path(card_id)
-		if path == "":
-			_cache_store(cache_key, null)
-			apply.call(null)
-			return
-	var texture: Texture2D = await ThreadedLoads.load_async(get_tree(), path, "Texture2D") as Texture2D
-	# A concurrent request (sync or async) may have filled the cache first — first write wins,
-	# so every caller applies the same instance.
-	if not _cache_knows(cache_key):
-		_cache_store(cache_key, texture)
-	if apply.is_valid():
-		apply.call(_cache_fetch(cache_key))
+	ArtworkService.shared().deliver(get_active_card_artwork_reference(card_id), self, apply)

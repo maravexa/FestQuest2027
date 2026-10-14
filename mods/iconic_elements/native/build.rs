@@ -8,6 +8,7 @@ fn section<'a>(text: &'a str, start: &str) -> &'a str {
         .0
 }
 fn main() {
+    println!("cargo:rerun-if-env-changed=ICONIC_ELEMENTS_RULES_REVISION");
     let path = "../third_party/openetg/src/rs/src/game.rs";
     println!("cargo:rerun-if-changed={path}");
     println!("cargo:rerun-if-changed=../third_party/openetg/src/rs/src/skill.rs");

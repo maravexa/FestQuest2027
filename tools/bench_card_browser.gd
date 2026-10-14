@@ -166,6 +166,7 @@ func _setup() -> void:
 
 	var scene: PackedScene = load(BROWSER_SCENE)
 	_browser = scene.instantiate()
+	_browser.set_builtin_filters_enabled(false)
 	_browser.set_owns_hover_preview(false)
 	_host.add_child(_browser)
 	(_browser as Control).size = GRID_SIZE
@@ -375,10 +376,13 @@ func _end_phase(title: String, extra: Dictionary = {}) -> void:
 		print("  %-26s %s" % [key, data[key]])
 
 
-## In-flight async card-art loads, or null when CardDatabase carries no counter.
+## Shared queued/in-flight artwork; settle waits until the background work has drained.
 func _art_pending() -> Variant:
-	var db: Node = root.get_node_or_null("CardDatabase")
-	return db.get("bench_pending_async") if db != null else null
+	var service: Node = root.get_node_or_null("CardArtworkService")
+	if service == null:
+		return 0
+	var stats: Dictionary = service.statistics()
+	return int(stats.inflight) + int(stats.queued)
 
 
 func _counter_holder(where: String) -> Object:

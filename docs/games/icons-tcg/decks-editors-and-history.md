@@ -53,7 +53,10 @@ EtG collection adapter. Both hosts instantiate the shared
 filters/controls at left, the virtualized `CardBrowserController` inventory in
 the middle, and the deck grid or card detail/Buy/Sell area at right. Optional
 browser tile and copy-count callbacks supply mod presentation and ownership;
-core defaults remain unchanged. Original cards remain outside `CardDatabase`; player
+core defaults retain their presentation and ownership rules. Artwork scheduling/cache and tile
+cleanup belong to core; adapters provide metadata and source references. Inactive deck/editor
+panes mount on first use. [The browser adapter contract](presentation-and-input.md) defines the
+shared loading and release lifecycle. Original cards remain outside `CardDatabase`; player
 30–60-card lists, ownership, mark and portrait choices live in per-profile
 `iconic_elements_collection.json`. First entry uses the shared profile creator’s
 starter-menu layout to choose one Original starter without creating another core

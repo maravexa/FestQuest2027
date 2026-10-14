@@ -1171,7 +1171,7 @@ func _build_campaign_config(player_deck: DeckDefinition, opponent_deck: DeckDefi
 	var ai_personality: AIPersonality = AIPersonality.new()
 	var modes: Array = Constants.AIPersonalityMode.values()
 	ai_personality.mode = modes[randi() % modes.size()]
-	ai_personality.difficulty_tier = 2
+	ai_personality.difficulty_tier = AIPersonality.tier_for_deck(opponent_deck)
 	ai_personality.personality_id = &"campaign_ai"
 	return {
 		"player_deck": player_deck,
@@ -1401,7 +1401,7 @@ func _on_battle_finished(result: String, action: String) -> void:
 			var ai_personality: AIPersonality = AIPersonality.new()
 			var modes: Array = Constants.AIPersonalityMode.values()
 			ai_personality.mode = modes[randi() % modes.size()]
-			ai_personality.difficulty_tier = 2
+			ai_personality.difficulty_tier = AIPersonality.tier_for_deck(cfg.get("opponent_deck"))
 			ai_personality.personality_id = &"campaign_ai"
 			cfg["ai_personality"] = ai_personality
 			_last_match_config = cfg
@@ -1420,7 +1420,7 @@ func _on_battle_finished(result: String, action: String) -> void:
 			var ai_personality: AIPersonality = AIPersonality.new()
 			var modes: Array = Constants.AIPersonalityMode.values()
 			ai_personality.mode = modes[randi() % modes.size()]
-			ai_personality.difficulty_tier = 2
+			ai_personality.difficulty_tier = AIPersonality.tier_for_deck(config.get("opponent_deck"))
 			ai_personality.personality_id = &"quickplay_ai"
 			config["ai_personality"] = ai_personality
 			_last_match_config = config

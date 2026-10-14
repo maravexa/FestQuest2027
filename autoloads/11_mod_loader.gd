@@ -28,7 +28,9 @@ const RES_MODS_DIR := "res://mods/"
 const CUSTOM_MOD_ID := "_custom_cards"
 
 var _loaded_mods: Array[Dictionary] = []
-var _mod_textures: Dictionary = {}  # StringName → ImageTexture
+var _mod_textures: Dictionary = {}  # Compatibility for explicitly supplied runtime textures.
+var _mod_art_paths: Dictionary = {}  # StringName → path; discovery never decodes images.
+const ArtworkService = preload("res://icons_tcg/scripts/presentation/card_artwork_service.gd")
 
 ## mod_id (String) → true for every mod the player has toggled OFF (mirrors the active profile's
 ## PROFILE_MOD_PREFS_FILE, or LEGACY_MOD_PREFS_PATH when no profile is active).
@@ -142,6 +144,9 @@ func load_all_mods() -> void:
 		return
 	_loaded_mods.clear()
 	_mod_textures.clear()
+	for path: String in _mod_art_paths.values():
+		ArtworkService.shared().invalidate_path(path)
+	_mod_art_paths.clear()
 
 	# Bundled packs shipped in the repo (read-only), then user-installed mods. Target export filters
 	# decide which built-in packs are present; user-installed packs remain available in both products.
@@ -1170,30 +1175,43 @@ func _load_mod_art(art_path: String, mod_id: String) -> void:
 	dir.list_dir_begin()
 	var filename := dir.get_next()
 	while filename != "":
-		if not dir.current_is_dir() and (filename.ends_with(".png") or filename.ends_with(".jpg")):
+		if not dir.current_is_dir() and (filename.ends_with(".png") or filename.ends_with(".jpg") or filename.ends_with(".jpeg")):
 			var card_id_raw := filename.get_basename()
 			var full_id := StringName("mod_%s_%s" % [mod_id, card_id_raw])
 
-			var image := Image.new()
-			var err := image.load(art_path + filename)
-			if err == OK:
-				var texture := ImageTexture.create_from_image(image)
-				_mod_textures[full_id] = texture
-			else:
-				push_warning("ModLoader: Failed to load art '%s'" % filename)
+			_mod_art_paths[full_id] = art_path.path_join(filename)
 		filename = dir.get_next()
 	dir.list_dir_end()
 
 
+func get_mod_art_path(card_id: StringName) -> String:
+	return str(_mod_art_paths.get(card_id, ""))
+
+func get_mod_art_reference(card_id: StringName) -> Dictionary:
+	if _mod_textures.has(card_id):
+		return {"texture": _mod_textures[card_id]}
+	var path := get_mod_art_path(card_id)
+	return {"path": path} if not path.is_empty() else {}
+
+func get_mod_runtime_textures() -> Dictionary:
+	return _mod_textures.duplicate()
+
+func get_mod_art_paths() -> Dictionary:
+	return _mod_art_paths.duplicate()
+
 func get_mod_texture(card_id: StringName) -> Texture2D:
-	return _mod_textures.get(card_id, null)
+	if _mod_textures.has(card_id):
+		return _mod_textures[card_id]
+	var path := get_mod_art_path(card_id)
+	return ArtworkService.shared().load_now({"path": path}) as Texture2D if not path.is_empty() else null
 
-
-## All loaded mod textures, keyed by full id ("mod_<mod_id>_<basename>"). Read-only — AssetCatalog reads
-## this to surface runtime mod art (built in memory from user:// files, with no scannable res:// path) in
-## the IMAGE catalog. Returns the live dict; callers must NOT mutate it.
+## Legacy enumeration remains available to callers explicitly requesting textures. Asset discovery
+## uses get_mod_art_paths instead, and therefore does not load a pack's entire image catalogue.
 func get_mod_textures() -> Dictionary:
-	return _mod_textures
+	var textures := _mod_textures.duplicate()
+	for id: StringName in _mod_art_paths:
+		textures[id] = get_mod_texture(id)
+	return textures
 
 # ---------------------------------------------------------------------------
 # Enable / disable mods
@@ -1553,12 +1571,13 @@ func reload_profile_mod_prefs() -> void:
 
 func _remove_mod_textures(mod_id: String) -> void:
 	var prefix := "mod_%s_" % mod_id
-	var to_remove: Array = []
-	for key in _mod_textures.keys():
+	for key: StringName in _mod_art_paths.keys():
 		if str(key).begins_with(prefix):
-			to_remove.append(key)
-	for key in to_remove:
-		_mod_textures.erase(key)
+			ArtworkService.shared().invalidate_path(_mod_art_paths[key])
+			_mod_art_paths.erase(key)
+	for key: StringName in _mod_textures.keys():
+		if str(key).begins_with(prefix):
+			_mod_textures.erase(key)
 
 
 func get_loaded_mods() -> Array[Dictionary]:

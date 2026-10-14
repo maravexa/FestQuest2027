@@ -108,6 +108,7 @@ func configure_level(level: Dictionary) -> void:
 func _adopt_state(state: Dictionary) -> void:
 	var names: Array = players.map(func(p: Dictionary) -> String: return str(p.get("name", "Player")))
 	var portraits: Array = players.map(func(p: Dictionary) -> String: return str(p.get("portrait_card_id", "")))
+	var active_spells: Array = players.map(func(p: Dictionary) -> Array: return p.get("active_spells", []).duplicate(true))
 	var graveyards: Array = players.map(func(p: Dictionary) -> Array: return p.get("graveyard", []).duplicate(true))
 	var deck_names: Array = players.map(func(p: Dictionary) -> String: return str(p.get("deck_name", "")))
 	players.clear()
@@ -123,6 +124,14 @@ func _adopt_state(state: Dictionary) -> void:
 		player.name = names[side] if side < names.size() else "Player %d" % (side + 1)
 		player["portrait_card_id"] = portraits[side] if side < portraits.size() else ""
 		player["graveyard"] = graveyards[side] if side < graveyards.size() else []
+		player["active_spells"] = active_spells[side] if side < active_spells.size() else []
+		var sosa_turns := int(raw.get("status", {}).get("sosa", 0))
+		if sosa_turns == 0:
+			player.graveyard.append_array(player.active_spells)
+			player.active_spells = []
+		else:
+			for spell: Dictionary in player.active_spells:
+				spell["status"] = {"sosa": sosa_turns}
 		player["deck_name"] = deck_names[side] if side < deck_names.size() else ""
 		player["mark_power"] = int(raw.get("mark_power", 1))
 		player["draw_power"] = int(raw.get("draw_power", 1))
@@ -431,7 +440,12 @@ func _record_move(response: Dictionary, command: Dictionary, previous: Array, pr
 			_emit_event({"type": "play", "side": side, "source_uid": source_uid,
 				"card_id": str(played.id), "private": hidden})
 			if str(played.get("kind", "")) == "spell":
-				_add_to_graveyard(side, played)
+				if Presentation._has_skill(played, "sosa") and int(players[side].get("status", {}).get("sosa", 0)) > 0:
+					var active := played.duplicate(true)
+					active["status"] = {"sosa": int(players[side].status.sosa)}
+					players[side].active_spells.append(active)
+				else:
+					_add_to_graveyard(side, played)
 		else:
 			var source := _find_in_player(previous[side], source_uid)
 			var hidden_ability := bool(previous[side].get("cloaked", false))
@@ -494,6 +508,26 @@ func _record_move(response: Dictionary, command: Dictionary, previous: Array, pr
 				"source_card_id": str(after_source.get("id", "")), "damage": 0,
 				"element": int(after_source.get("element", 0)),
 				"presentation_id": "%d:buff" % revision})
+	# New creature UIDs from a cast are summons, excluding the played creature itself
+	# and native death replacements, which already own their impact boundary.
+	if kind == "cast" and side in [0, 1]:
+		var source := played if not played.is_empty() else _find_in_player(previous[side], source_uid)
+		var replaced: Dictionary = {}
+		for observation: Dictionary in state.get("observations", []):
+			if str(observation.get("type", "")) == "replace":
+				replaced[int(observation.get("uid", -1))] = true
+		for owner in 2:
+			for creature: Dictionary in players[owner].get("creatures", []):
+				var uid := int(creature.get("uid", -1))
+				if uid == source_uid or replaced.has(uid) or not _find_in_player(previous[0], uid).is_empty() or not _find_in_player(previous[1], uid).is_empty():
+					continue
+				var viewers: Array[int] = []
+				for viewer: int in [-1, 0, 1]:
+					if not _identity_hidden(owner, previous) or viewer == owner:
+						viewers.append(viewer)
+				_emit_event({"type": "summon", "side": owner, "target_uid": uid,
+					"element": int(source.get("element", 0)),
+					"presentation_id": "%d:summon" % revision, "visible_to": viewers})
 	if winner >= 0:
 		log.append("%s wins." % players[winner].name)
 
@@ -797,6 +831,7 @@ func visible_player(side: int, viewer: int) -> Dictionary:
 			backs.append({"id": "", "uid": int(uid), "hidden": true, "kind": "spell", "name": "Hidden card"})
 		player.hand_cards = backs
 	if not owns and player.get("cloaked", false):
+		player.active_spells = []
 		player.creatures = []
 		player.weapon = {}
 		player.shield = {}

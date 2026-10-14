@@ -682,7 +682,7 @@ func _build_ui() -> void:
 	# The Deck Stats tab's full-width analytics panel, a sibling of the three-column layout —
 	# shown alone (columns hidden) while that tab is active. Not built in roster mode (a mini-game
 	# roster is not a 40-card deck; the audit metrics would mislead there).
-	if not roster_mode:
+	if not roster_mode and start_tab == Tab.DECK_STATS:
 		_setup_stats_section(root_vbox)
 	# Lift the filters out of the inventory browser (its _ready() built the filter bar) into the
 	# shared side column, switching them to a vertical stack to suit the narrow column.
@@ -1030,10 +1030,11 @@ func _on_inventory_grid_refreshed(card_count: int) -> void:
 func _setup_right_column() -> void:
 	_right_col = _shell.detail_column
 
-	_setup_deck_section(_right_col)
+	if start_tab == Tab.DECK_BUILDER:
+		_setup_deck_section(_right_col)
 	_setup_shop_section(_right_col)
 	# The Deck Editor tab is a TCG-content developer tool — never built in roster mode.
-	if not roster_mode:
+	if not roster_mode and start_tab == Tab.DECK_EDITOR:
 		_setup_editor_section(_right_col)
 
 ## Far-left 20% column: a bordered panel hosting the card filter bar (reparented in by
@@ -1164,6 +1165,7 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 	# the tree so it never instantiates the full catalogue). No filter bar — a deck is small.
 	var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
 	_deck_grid_browser = browser_scene.instantiate()
+	_deck_grid_browser.set_builtin_filters_enabled(false)
 	_deck_grid_browser.set_card_source([])
 	_deck_grid_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_deck_grid_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1240,6 +1242,7 @@ func _setup_shop_section(parent: VBoxContainer) -> void:
 	preview_wrap.add_child(preview_aspect)
 
 	_shop_preview = CardDetailCreaturePanel.new()
+	_shop_preview.asynchronous_artwork = true
 	_shop_preview.visible = false
 	preview_aspect.add_child(_shop_preview)
 
@@ -1656,6 +1659,14 @@ func _tab_to_view(tab: int) -> int:
 ## the two editing tabs, 20/50/30 for the shop), and re-scopes the shared catalogue grid — owned
 ## cards (Deck Builder) or the full catalogue (Shop / Deck Editor, the latter across all seasons).
 func _set_active_tab(tab: Tab) -> void:
+	if tab == Tab.DECK_BUILDER and _deck_section == null:
+		_setup_deck_section(_right_col)
+	elif tab == Tab.DECK_EDITOR and not roster_mode and _editor_section == null:
+		_setup_editor_section(_right_col)
+	elif tab == Tab.DECK_STATS and not roster_mode and _stats_panel == null:
+		_setup_stats_section(_shell.root_column)
+	if _inventory_browser != null:
+		_inventory_browser.begin_update()
 	if _right_wrap != null:
 		_right_wrap.set_expanded(false)
 		_right_wrap.set_expansion_enabled(tab in [Tab.DECK_BUILDER, Tab.DECK_EDITOR])
@@ -1773,6 +1784,9 @@ func _set_active_tab(tab: Tab) -> void:
 			_selected_card_def = _inventory_browser.get_selected_card_def()
 		_refresh_shop_info()
 
+	if _inventory_browser != null:
+		_inventory_browser.end_update()
+
 # ---------------------------------------------------------------------------
 # Card selection / preview
 # ---------------------------------------------------------------------------
@@ -1841,6 +1855,10 @@ func _dismiss_preview_on_outside_click() -> void:
 ## with it — it is top_level, so it would otherwise keep drawing over whatever comes next.
 func _exit_tree() -> void:
 	_hide_detail_preview()
+	# Header pickers are prepared with controls, but remain unparented until their lazy pane opens.
+	for picker: Control in [_saved_decks_dropdown, _deck_picker]:
+		if is_instance_valid(picker) and picker.get_parent() == null:
+			picker.free()
 
 # ---------------------------------------------------------------------------
 # Deck editing (double-click to add / remove)
@@ -2044,6 +2062,8 @@ func _flag_class_overflow(card_class: Constants.CardClass, limit: int) -> void:
 
 ## Rebuilds the deck grid from _deck_card_ids and refreshes the count readout.
 func _refresh_deck_grid() -> void:
+	if _deck_section == null:
+		return
 	# Before the grid rebinds: _bind_tile asks _is_deck_card_violating per tile, and that reads the
 	# set computed here, so this has to be current by the time set_card_source lands.
 	_recompute_deck_violations()
@@ -2385,6 +2405,8 @@ func _on_active_deck_changed(_deck_name: StringName) -> void:
 
 ## Shows a transient status message. ok=true renders green, ok=false renders amber.
 func _show_status(message: String, ok: bool) -> void:
+	if _status_label == null:
+		return
 	_status_label.text = message
 	_status_label.add_theme_color_override(
 		"font_color", Color("#66CC66") if ok else Color("#CCAA33"))
@@ -2803,6 +2825,7 @@ func _setup_editor_section(parent: VBoxContainer) -> void:
 	# so it never instantiates the full catalogue). No filter bar — a deck is small.
 	var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
 	_editor_grid_browser = browser_scene.instantiate()
+	_editor_grid_browser.set_builtin_filters_enabled(false)
 	_editor_grid_browser.set_card_source([])
 	_editor_grid_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_editor_grid_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL

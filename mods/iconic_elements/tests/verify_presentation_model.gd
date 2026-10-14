@@ -45,6 +45,15 @@ func run() -> void:
 	check(Adapter.state_color("neuro") == Color("f2cc4d")
 		and Adapter.state_color("adrenaline") == Color("62d26f"),
 		"Neurotoxin is yellow and Adrenaline is green")
+	var effects := Adapter.gained_pip_effects({"poison": 1}, {"poison": 3, "status": {"adrenaline": 1}})
+	check(effects.size() == 2 and effects[0].particle == &"common_debuff_fall"
+		and effects[0].color == Adapter.element_color(2)
+		and effects[1].particle == &"common_buff_rise" and effects[1].color == Color("62d26f"),
+		"new poison uses purple debuff feedback and Adrenaline uses green buff feedback")
+	check(Adapter.gained_pip_effects({"poison": 3}, {"poison": 2}).is_empty(),
+		"unchanged or reduced counters do not replay status feedback")
+	check(not Adapter.status_lines({"charges": 3}).any(func(line: String) -> bool: return "Charges" in line),
+		"charge diagnostics are absent from card details")
 	var hidden: Variant = Adapter.presentation({"id": "secret", "name": "Secret", "hidden": true})
 	check(hidden.hidden and hidden.stable_id == &"" and hidden.title.is_empty(), "identity is redacted")
 	check(hidden.costs.is_empty() and hidden.ability_sections.is_empty(), "hidden details do not leak")

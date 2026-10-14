@@ -1,12 +1,15 @@
 extends CardDetailCreaturePanel
 ## Shared responsive detail panel displaying the native card's complete text and runtime state.
 const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
+const StatusPip = preload("res://mods/iconic_elements/scripts/status_pip.gd")
 const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 var _rules_bbcode := ""
 var _presentation: Variant
+var _art_stats: RichTextLabel
 ## Browser tiles render this panel at a fraction of its authored size. They crop
 ## overflowing prose instead of creating tiny nested scroll regions.
 var compact_mode := false
+var defer_artwork := false
 
 func update_card(card: TCGCardInstance, is_hand_card: bool = false, board_state: TCGBoardState = null, is_player: bool = true) -> void:
 	_presentation = null
@@ -34,6 +37,8 @@ func _apply_presentation(data: Dictionary) -> void:
 		var old_footer := _footer_panel.get_node_or_null("ElementsFooter")
 		if old_footer != null:
 			old_footer.hide()
+		if _art_stats != null:
+			_art_stats.hide()
 		_rules_bbcode = ""
 		_atk_ability_text.text = ""
 		_card_name_label.text = ""
@@ -51,9 +56,9 @@ func _apply_presentation(data: Dictionary) -> void:
 		frame_style.content_margin_top = 2
 		frame_style.content_margin_bottom = 2
 		frame.add_theme_stylebox_override("panel", frame_style)
-	var kind := str(data.get("kind", "creature"))
 	_configure_top_bar(data, color)
-	_configure_footer(data, element)
+	_configure_footer(data)
+	_configure_art_stats(data)
 	# The shared numeric/caption rows are replaced by the compact Elements header.
 	for label: Label in [_hp_stat, _dmg_stat, _shd_stat, _spd_stat, _hp_sub, _dmg_sub, _shd_sub, _spd_sub]:
 		label.hide()
@@ -88,7 +93,7 @@ func _apply_presentation(data: Dictionary) -> void:
 	_atk_ability_text.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_atk_ability_text.mouse_filter = Control.MOUSE_FILTER_IGNORE if compact_mode else Control.MOUSE_FILTER_STOP
 	_atk_ability_text.scroll_to_line(0)
-	var full_art := Adapter.detail_art(data)
+	var full_art := Adapter.detail_art(data) if not defer_artwork else null
 	if full_art == null:
 		_art_rect.texture = Adapter.element_icon(element)
 		_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -105,6 +110,23 @@ func _apply_presentation(data: Dictionary) -> void:
 		_art_fallback.hide()
 	_art_container_style.border_color = color
 	_scale_fonts()
+
+func apply_browser_artwork(texture: Texture2D) -> void:
+	if _presentation != null and _presentation.hidden:
+		_art_rect.texture = null
+		_art_rect.hide()
+		_art_fallback.hide()
+		return
+	_art_rect.texture = texture
+	_art_rect.visible = texture != null
+	_art_rect.material = null
+	_art_rect.self_modulate = Color.WHITE
+	_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_art_fallback.visible = texture == null
+
+func release_art() -> void:
+	_presentation = null
+	super.release_art()
 
 func _configure_top_bar(data: Dictionary, color: Color) -> void:
 	var bar := _stats_area.get_node_or_null("ElementsTopBar") as PanelContainer
@@ -140,13 +162,17 @@ func _configure_top_bar(data: Dictionary, color: Color) -> void:
 	name_label.add_theme_font_size_override("font_size", 28)
 	var cost_label := bar.get_node("Row/Cost") as RichTextLabel
 	cost_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	var has_cost := int(data.get("cost", 0)) > 0
-	cost_label.visible = has_cost
-	cost_label.text = Adapter.cost_bbcode(data).replace("14x14", "34x34") if has_cost else ""
-	cost_label.custom_minimum_size.x = 96 if has_cost else 0
+	var has_card := not data.is_empty()
+	cost_label.visible = has_card
+	var orb_path := Adapter.pip_path(Adapter.cost_element(data))
+	if orb_path.is_empty():
+		orb_path = "res://assets/element_symbols/svg/chroma.svg"
+	var amount := int(data.get("cost", 0))
+	cost_label.text = ("[color=#%s]%d[/color] " % [Adapter.element_text_color(Adapter.cost_element(data)).to_html(false), amount] if amount > 0 else "") + "[img=34x34]%s[/img]" % orb_path if has_card else ""
+	cost_label.custom_minimum_size.x = 96 if amount > 0 else 38
 	cost_label.add_theme_font_size_override("normal_font_size", 24)
 
-func _configure_footer(data: Dictionary, element: int) -> void:
+func _configure_footer(data: Dictionary) -> void:
 	for child: Node in _footer_panel.get_children():
 		if child is Control:
 			child.hide()
@@ -157,20 +183,12 @@ func _configure_footer(data: Dictionary, element: int) -> void:
 		footer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		footer.add_theme_constant_override("separation", 8)
 		_footer_panel.add_child(footer)
-		var pip := TextureRect.new()
-		pip.name = "ElementPip"
-		pip.custom_minimum_size = Vector2(34, 34)
-		pip.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		pip.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		footer.add_child(pip)
-		var summary := RichTextLabel.new()
-		summary.name = "Summary"
-		summary.bbcode_enabled = true
-		summary.scroll_active = false
-		summary.fit_content = true
-		summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		footer.add_child(summary)
+		var badges := HFlowContainer.new()
+		badges.name = "Badges"
+		badges.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		badges.add_theme_constant_override("h_separation", 4)
+		badges.add_theme_constant_override("v_separation", 4)
+		footer.add_child(badges)
 		var star := Label.new()
 		star.name = "UpgradeStar"
 		star.custom_minimum_size.x = 34
@@ -180,17 +198,38 @@ func _configure_footer(data: Dictionary, element: int) -> void:
 		star.add_theme_color_override("font_color", Color("ffd75a"))
 		footer.add_child(star)
 	footer.show()
-	var pip := footer.get_node("ElementPip") as TextureRect
-	pip.texture = Adapter.pip_texture(element)
-	var summary := footer.get_node("Summary") as RichTextLabel
-	var kind := str(data.get("kind", "creature")).capitalize()
-	if kind == "Creature":
-		summary.text = "[color=#ff7777]%d[/color][color=white]|[/color][color=#77dd83]%d[/color]" % [int(data.get("attack", 0)), int(data.get("hp", 0))]
-	else:
-		var stats := Adapter.stats_bbcode(data)
-		summary.text = stats if not stats.is_empty() else kind
-	summary.add_theme_font_size_override("normal_font_size", 22)
+	var badges := footer.get_node("Badges") as HFlowContainer
+	for child: Node in badges.get_children():
+		badges.remove_child(child)
+		child.queue_free()
+	for entry: Dictionary in Adapter.status_entries(data):
+		var badge := StatusPip.new()
+		badge.custom_minimum_size = Vector2(34, 34)
+		badges.add_child(badge)
+		var status: Dictionary = data.get("status", {})
+		badge.configure(str(entry.key), int(data.get(entry.key, status.get(entry.key, 1))))
+		badge.tooltip_text = str(entry.label)
 	(footer.get_node("UpgradeStar") as Label).text = "★" if bool(data.get("upgraded", false)) else ""
+
+func _configure_art_stats(data: Dictionary) -> void:
+	if _art_stats == null:
+		_art_stats = RichTextLabel.new()
+		_art_stats.name = "ElementsArtStats"
+		_art_stats.bbcode_enabled = true
+		_art_stats.scroll_active = false
+		_art_stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_art_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_art_stats.add_theme_color_override("font_outline_color", Color.BLACK)
+		_art_stats.add_theme_constant_override("outline_size", 4)
+		_art_rect.add_child(_art_stats)
+		_art_stats.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+		_art_stats.offset_left = -150
+		_art_stats.offset_top = -42
+		_art_stats.offset_right = -6
+		_art_stats.offset_bottom = -4
+	_art_stats.text = Adapter.stats_bbcode(data)
+	_art_stats.visible = not _art_stats.text.is_empty()
+	_art_stats.add_theme_font_size_override("normal_font_size", 28)
 
 func apply_guild_style(guild: Constants.GuildFaction) -> void:
 	if _current_card == null or not _current_card.definition.has_meta("iconic_elements"):
@@ -210,9 +249,12 @@ func _scale_fonts(explicit_height: float = -1.0) -> void:
 		header_name.add_theme_font_size_override("font_size", header_point)
 		header_cost.add_theme_font_size_override("normal_font_size", cost_point)
 		# Multi-digit and Chroma costs must remain one line even in a scaled Bazaar tile.
-		header_cost.custom_minimum_size.x = maxf(86.0, cost_point * 3.8) if header_cost.visible else 0.0
+		header_cost.custom_minimum_size.x = maxf(86.0, cost_point * 3.8) if not header_cost.text.begins_with("[img") else 38.0
 		var row := elements_bar.get_node("Row") as HBoxContainer
 		row.add_theme_constant_override("separation", maxi(3, roundi(8 * factor)))
+	if _art_stats != null:
+		_art_stats.add_theme_font_size_override("normal_font_size", roundi(28 * factor))
+		_art_stats.offset_top = -roundi(38 * factor)
 	for stat: Label in [_hp_stat, _dmg_stat, _shd_stat, _spd_stat]:
 		stat.add_theme_font_size_override("font_size", roundi(22 * factor))
 	for sub: Label in [_hp_sub, _dmg_sub, _shd_sub, _spd_sub]:
