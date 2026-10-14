@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -35,6 +36,9 @@ def main() -> int:
         output.mkdir(parents=True, exist_ok=False)
     else:
         output = Path(tempfile.mkdtemp(prefix="iconic-elements-integrity-"))
+    builder = runpy.run_path(str(NATIVE / "build_native.py"))
+    build_env = builder["build_environment"]()
+    build_env["ICONIC_ELEMENTS_RULES_REVISION"] = builder["build_version"]()
     stages = [
         ("native", [sys.executable, str(NATIVE / "build_native.py"), "--test"]),
         ("replays", ["cargo", "run", "--release", "--locked", "--manifest-path",
@@ -56,7 +60,8 @@ def main() -> int:
         with (output / f"{name}.log").open("w") as stream:
             try:
                 result = subprocess.run(command, cwd=ROOT, stdout=stream,
-                                        stderr=subprocess.STDOUT, timeout=args.timeout, check=False)
+                                        stderr=subprocess.STDOUT, timeout=args.timeout, check=False,
+                                        env=build_env)
                 returncode = result.returncode
             except subprocess.TimeoutExpired:
                 returncode = None

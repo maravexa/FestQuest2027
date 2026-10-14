@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import json
+import re
 
 HERE = Path(__file__).resolve().parent
 
@@ -32,15 +33,28 @@ def main() -> int:
     (scripts / "backend.gd").write_text(backend)
     incompatible = backend.replace(f"const RULES_REVISION := {version_literal}", 'const RULES_REVISION := "fixture-incompatible"')
     (scripts / "backend_incompatible.gd").write_text(incompatible)
+    metrics = temporary / "shared/util/runtime_work_metrics.gd"
+    metrics.parent.mkdir(parents=True)
+    shutil.copy2(HERE.parents[2] / "shared/util/runtime_work_metrics.gd", metrics)
     env = os.environ.copy()
     for key, directory in [("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache")]:
         env[key] = str(temporary / directory)
-    result = subprocess.run([args.godot, "--headless", "--path", str(temporary), "--script", str(temporary / "smoke.gd")], env=env, capture_output=True, text=True, timeout=60)
-    output = result.stdout + result.stderr
+    try:
+        result = subprocess.run([args.godot, "--headless", "--path", str(temporary), "--script", str(temporary / "smoke.gd")], env=env, capture_output=True, text=True, timeout=60)
+        returncode = result.returncode
+        output = result.stdout + result.stderr
+    except subprocess.TimeoutExpired as error:
+        returncode = None
+        stdout = error.stdout or b""
+        stderr = error.stderr or b""
+        output = (stdout.decode(errors="replace") if isinstance(stdout, bytes) else stdout) \
+            + (stderr.decode(errors="replace") if isinstance(stderr, bytes) else stderr) \
+            + "\nICONIC_ELEMENTS_NATIVE_GODOT_SMOKE TIMEOUT\n"
     (temporary / "run.log").write_text(output)
     print(output, end="")
     print(f"Evidence: {temporary / 'run.log'}")
-    return 0 if result.returncode == 0 and "ICONIC_ELEMENTS_NATIVE_GODOT_SMOKE PASS" in output and "SCRIPT ERROR" not in output else 1
+    errors = re.search(r"SCRIPT ERROR:|(?:^|\s)ERROR:|ObjectDB instances.*leaked at exit|Leaked instance:", output, re.M)
+    return 0 if returncode == 0 and "ICONIC_ELEMENTS_NATIVE_GODOT_SMOKE PASS" in output and errors is None else 1
 
 
 if __name__ == "__main__":
