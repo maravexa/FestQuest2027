@@ -65,6 +65,27 @@ func mount(catalog, engine) -> Control:
 	add_child(battle)
 	return battle
 
+func verify_empty_portrait_binding(battle: Control, engine: RefCounted) -> void:
+	# A missing portrait and a new identity both have a null source. Metadata must
+	# still be initialized, and later refreshes must preserve the empty binding.
+	var identity = battle._identities[1]
+	var had_portrait: bool = engine.players[1].has("portrait_card_id")
+	var previous_portrait: String = str(engine.players[1].get("portrait_card_id", ""))
+	engine.players[1]["portrait_card_id"] = ""
+	identity._profile_source = null
+	if identity.has_meta("elements_picture_focus"):
+		identity.remove_meta("elements_picture_focus")
+	battle.refresh()
+	check(identity.has_meta("elements_picture_focus"), "null portrait initializes focus metadata on first binding")
+	check(identity.get_meta("elements_picture_focus", []) == [] and identity._profile_source == null, "missing portrait has an explicit empty focus and null texture")
+	battle.refresh()
+	check(identity.has_meta("elements_picture_focus") and identity.get_meta("elements_picture_focus", []) == [], "repeated null portrait refresh retains initialized binding")
+	if had_portrait:
+		engine.players[1]["portrait_card_id"] = previous_portrait
+	else:
+		engine.players[1].erase("portrait_card_id")
+	battle.refresh()
+
 func verify_health_order(battle: Control, engine: RefCounted) -> void:
 	var history := Match.new()
 	for index in 300:
@@ -296,6 +317,7 @@ func run() -> void:
 	var engine := Match.new()
 	check(engine.start(catalog.cards, [deck, catalog.starter_deck(7)], [6, 7], 27, 0), "native match starts")
 	var battle := mount(catalog, engine)
+	verify_empty_portrait_binding(battle, engine)
 	var actions: Array = []
 	battle.action_requested.connect(func(action: Dictionary) -> void:
 		actions.append(action.duplicate())

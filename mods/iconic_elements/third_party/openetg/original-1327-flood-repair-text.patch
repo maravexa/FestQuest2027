@@ -1,0 +1,11 @@
+--- a/src/rs/src/text.rs
++++ b/src/rs/src/text.rs
+@@ -1280,7 +1280,7 @@
+ 					write!(ret, "{v} dive, ").ok();
+ 				}
+ 				Stat::flooding =>
+-					stext.push_str(if self.set() == CardSet::Original { "Non-Water, non-Chroma creatures beyond the first five slots (eight initially) die on turn end unless immaterial or burrowed. Consumes 1:7" } else { "Non-Water, non-Chroma creatures beyond the first six slots (eight initially) die on turn end unless immaterial or burrowed. Consumes 1:7" }),
++					stext.push_str(if self.set() == CardSet::Original { "Non-Water, non-Chroma creatures beyond the first five slots die on turn end unless immaterial or burrowed. Consumes 1:7" } else { "Non-Water, non-Chroma creatures beyond the first six slots (eight initially) die on turn end unless immaterial or burrowed. Consumes 1:7" }),
+ 				Stat::frozen => {
+ 					match *self {
+ 						Self::Thing(..) => write!(ret, "{v} frozen, "),

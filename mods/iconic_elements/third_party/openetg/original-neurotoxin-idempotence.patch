@@ -1,0 +1,16 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -1098,7 +1098,12 @@
+ 
+ 	pub fn add_neuro(&mut self, id: i16) {
+ 		self.set(id, Flag::neuro, true);
+-		self.incrStatus(id, Stat::neuro, 1);
++		if self.cardset() == CardSet::Original {
++			// Elements 1.327 sets neuro=1 on each hit; ordinary poison still accumulates.
++			self.set(id, Stat::neuro, 1);
++		} else {
++			self.incrStatus(id, Stat::neuro, 1);
++		}
+ 	}
+ 
+ 	pub fn clear_neuro(&mut self, id: i16) {

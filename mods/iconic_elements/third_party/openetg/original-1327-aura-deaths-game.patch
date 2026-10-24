@@ -1,0 +1,222 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -549,6 +549,8 @@
+ 	plprops: Vec<Rc<PlayerData>>,
+ 	props: Vec<Rc<ThingData>>,
+ 	attacks: Vec<(i16, i16)>,
++	// Cleared aura casualties still reserve their slots until their death dispatch.
++	aura_pending_slots: Vec<(i16, usize)>,
+ 	cards: &'static Cards,
+ 	card_overrides: Rc<Vec<Card>>,
+ 	fx: Option<Fxs>,
+@@ -570,6 +572,7 @@
+ 			plprops: self.plprops.clone(),
+ 			props: self.props.clone(),
+ 			attacks: self.attacks.clone(),
++			aura_pending_slots: self.aura_pending_slots.clone(),
+ 			cards: self.cards,
+ 			card_overrides: self.card_overrides.clone(),
+ 			fx: None,
+@@ -606,6 +609,7 @@
+ 			plprops,
+ 			props,
+ 			attacks: Vec::new(),
++			aura_pending_slots: Vec::new(),
+ 			cards: card::cardSetCards(set),
+ 			card_overrides: Rc::new(Vec::new()),
+ 			fx: None,
+@@ -784,6 +788,7 @@
+ 			k.hash(&mut hasher);
+ 			v.hash(&mut hasher);
+ 		}
++		if !self.aura_pending_slots.is_empty() { self.aura_pending_slots.hash(&mut hasher); }
+ 		let h64 = hasher.finish();
+ 		(h64 >> 32) as u32 ^ h64 as u32
+ 	}
+@@ -2138,13 +2143,12 @@
+ 	}
+ 
+ 	pub fn addCreaCore(&mut self, id: i16, crea: i16, fromhand: bool) {
+-		let pl = self.get_player_mut(id);
+-		for cr in pl.creatures.iter_mut() {
+-			if *cr == 0 {
+-				*cr = crea;
+-				self.place(Kind::Creature, id, crea, fromhand);
+-				return;
+-			}
++		let slot = self.get_player(id).creatures.iter().enumerate()
++			.find(|(slot, cr)| **cr == 0 && !self.aura_pending_slots.contains(&(id, *slot)))
++			.map(|(slot, _)| slot);
++		if let Some(slot) = slot {
++			self.get_player_mut(id).creatures[slot] = crea;
++			self.place(Kind::Creature, id, crea, fromhand);
+ 		}
+ 	}
+ 
+@@ -2293,9 +2297,19 @@
+ 		let owner = self.get_owner(c);
+ 		let foe = self.get_foe(owner);
+ 		self.trigger_data(Event::own(k), c, c, data);
++		let original_death = self.cardset() == CardSet::Original && k == Event::Death;
++		if original_death {
++			// A(96403):16253..16790: observers interleave seats within each slot.
++			for slot in 0..23 {
++				for seat in 1..=self.players_len() {
++					let cr = self.get_player(seat).creatures[slot];
++					if cr != 0 { self.trigger_data(k, cr, c, data); }
++				}
++			}
++		}
+ 		for pl in [owner, foe] {
+ 			self.trigger_data(k, pl, c, data);
+-			for cr in self.get_player(pl).creatures {
++			for cr in if original_death { [0; 23] } else { self.get_player(pl).creatures } {
+ 				if cr != 0 {
+ 					self.trigger_data(k, cr, c, data);
+ 				}
+@@ -2385,16 +2399,16 @@
+ 			let owner = self.get_owner(id);
+ 			// Original Nightfall withdrawal is real Voodoo damage, not merely a
+ 			// snapshot stat change. Capture slot-interleaved seats before unlinking.
+-			// Eclipse/other aura changes remain outside this narrowly evidenced path.
+-			let mut nightfall_dolls = Vec::new();
++			// Final Eclipse withdrawal uses the same health-loss path.
++			let mut aura_creatures = Vec::new();
+ 			if self.cardset() == CardSet::Original && self.get_kind(id) == Kind::Permanent
+-				&& self.get(id, Stat::card) == card::v_Nightfall
++				&& card::IsOf(self.get(id, Stat::card), card::v_Nightfall)
+ 				&& self.hasskill(id, Event::Hp, Skill::nightfall(1)) {
+ 				for slot in 0..23 {
+ 					for seat in 1..=self.players_len() {
+ 						let doll = self.get_player(seat).creatures[slot];
+-						if doll != 0 && self.get(doll, Flag::voodoo) {
+-							nightfall_dolls.push((doll, self.truehp(doll)));
++						if doll != 0 {
++							aura_creatures.push((doll, self.truehp(doll)));
+ 						}
+ 					}
+ 				}
+@@ -2419,13 +2433,38 @@
+ 				}
+ 				Kind::Player => (),
+ 			}
+-			for (doll, hp_before) in nightfall_dolls {
+-				let lost = hp_before - self.truehp(doll);
+-				if lost > 0 && self.getIndex(doll) >= 0 {
+-					let previous = self.presentation_context(doll, 3);
+-					self.dmg(self.get_foe(self.get_owner(doll)), lost);
+-					self.presentation_context(previous.0, previous.1);
+-				}
++			let mut casualties = Vec::new();
++			for (creature, hp_before) in aura_creatures {
++				let lost = hp_before - self.truehp(creature);
++				if lost > 0 && self.getIndex(creature) >= 0 {
++					if self.get(creature, Flag::voodoo) {
++						let previous = self.presentation_context(creature, 3);
++						self.dmg(self.get_foe(self.get_owner(creature)), lost);
++						self.presentation_context(previous.0, previous.1);
++					}
++					if self.truehp(creature) <= 0 && self.getIndex(creature) >= 0 {
++						let slot = self.remove(creature);
++						self.aura_pending_slots.push((self.get_owner(creature), slot as usize));
++						if self.observations.is_some() { self.last_damage_context.push((creature, id, 3)); }
++						casualties.push((creature, slot));
++					}
++				}
++			}
++			// Ruffle callbacks follow authored parent depth in the recorded cases.
++			// The nonmonotonic table is a scoped remaster inference for unprobed slots,
++			// NOT a general reverse-slot or universal Flash scheduling rule.
++			const DEPTH: [[u16; 23]; 2] = [
++				[6144,6444,5844,5994,6294,6594,5694,4644,4944,5244,5544,7957,8257,8557,8857,4494,4794,5094,5394,8107,8407,8707,9007],
++				[10862,11172,10552,10707,11017,11327,10397,9312,9622,9932,10242,11482,11792,12102,12412,9157,9467,9777,10087,11637,11947,12257,12567],
++			];
++			casualties.sort_by_key(|&(creature, slot)| core::cmp::Reverse(
++				DEPTH.get((self.get_owner(creature) - 1) as usize).map_or(0, |depths| depths[slot as usize])));
++			for (creature, slot) in casualties {
++				let reservation = (self.get_owner(creature), slot as usize);
++				if let Some(index) = self.aura_pending_slots.iter().position(|x| *x == reservation) {
++					self.aura_pending_slots.remove(index);
++				}
++				self.finish_creature_death(creature, slot);
+ 			}
+ 		}
+ 		index
+@@ -2476,36 +2515,7 @@
+ 		} else if kind == Kind::Spell {
+ 			self.proc(Event::Discard, id);
+ 		} else if kind == Kind::Creature {
+-			let mut data = ProcData::default();
+-			self.trigger_data(Event::Predeath, id, 0, &mut data);
+-			if !data.get(ProcData::evade) {
+-				let (source, cause) = if self.truehp(id) <= 0 {
+-					self.last_damage_context.iter().rev().find(|entry| entry.0 == id)
+-						.map(|entry| (entry.1, entry.2)).unwrap_or(self.presentation_context)
+-				} else { self.presentation_context };
+-				self.observe(2, id, source, cause, 0);
+-				if self.get(id, Flag::aflatoxin) {
+-					let card = self.get(id, Stat::card);
+-					let cellcode = if self.cards.set == CardSet::Open {
+-						card::As(card, card::MalignantCell)
+-					} else {
+-						card::v_MalignantCell
+-					};
+-					if card != cellcode {
+-						let owner = self.get_owner(id);
+-						let cell = self.new_thing(cellcode, owner);
+-						self.set_kind(cell, Kind::Creature);
+-						self.get_player_mut(owner).creatures[idx as usize] = cell;
+-					}
+-				}
+-				self.deatheffect(id, idx);
+-				let replacement = self.get_player(self.get_owner(id)).creatures[idx as usize];
+-				if replacement != 0 {
+-					// Death replacements are distinct instances. Report the replacement at the
+-					// same causal boundary so presentation can swap it into the vacated slot.
+-					self.observe(8, replacement, id, 3, 0);
+-				}
+-			}
++			self.finish_creature_death(id, idx);
+ 		} else if kind == Kind::Player {
+ 			if self.get(id, Flag::out) {
+ 				return;
+@@ -2527,6 +2537,39 @@
+ 					self.winner = winners;
+ 					self.phase = Phase::End;
+ 				}
++			}
++		}
++	}
++
++	fn finish_creature_death(&mut self, id: i16, idx: i32) {
++		let mut data = ProcData::default();
++		self.trigger_data(Event::Predeath, id, 0, &mut data);
++		if !data.get(ProcData::evade) {
++			let (source, cause) = if self.truehp(id) <= 0 {
++				self.last_damage_context.iter().rev().find(|entry| entry.0 == id)
++					.map(|entry| (entry.1, entry.2)).unwrap_or(self.presentation_context)
++			} else { self.presentation_context };
++			self.observe(2, id, source, cause, 0);
++			if self.get(id, Flag::aflatoxin) {
++				let card = self.get(id, Stat::card);
++				let cellcode = if self.cards.set == CardSet::Open {
++					card::As(card, card::MalignantCell)
++				} else {
++					card::v_MalignantCell
++				};
++				if card != cellcode {
++					let owner = self.get_owner(id);
++					let cell = self.new_thing(cellcode, owner);
++					self.set_kind(cell, Kind::Creature);
++					self.get_player_mut(owner).creatures[idx as usize] = cell;
++				}
++			}
++			self.deatheffect(id, idx);
++			let replacement = self.get_player(self.get_owner(id)).creatures[idx as usize];
++			if replacement != 0 {
++				// Death replacements are distinct instances. Report the replacement at the
++				// same causal boundary so presentation can swap it into the vacated slot.
++				self.observe(8, replacement, id, 3, 0);
+ 			}
+ 		}
+ 	}

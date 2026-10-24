@@ -549,6 +549,8 @@ pub struct Game {
 	plprops: Vec<Rc<PlayerData>>,
 	props: Vec<Rc<ThingData>>,
 	attacks: Vec<(i16, i16)>,
+	// Cleared aura casualties still reserve their slots until their death dispatch.
+	aura_pending_slots: Vec<(i16, usize)>,
 	cards: &'static Cards,
 	card_overrides: Rc<Vec<Card>>,
 	fx: Option<Fxs>,
@@ -570,6 +572,7 @@ impl Clone for Game {
 			plprops: self.plprops.clone(),
 			props: self.props.clone(),
 			attacks: self.attacks.clone(),
+			aura_pending_slots: self.aura_pending_slots.clone(),
 			cards: self.cards,
 			card_overrides: self.card_overrides.clone(),
 			fx: None,
@@ -606,6 +609,7 @@ impl Game {
 			plprops,
 			props,
 			attacks: Vec::new(),
+			aura_pending_slots: Vec::new(),
 			cards: card::cardSetCards(set),
 			card_overrides: Rc::new(Vec::new()),
 			fx: None,
@@ -784,6 +788,7 @@ impl Game {
 			k.hash(&mut hasher);
 			v.hash(&mut hasher);
 		}
+		if !self.aura_pending_slots.is_empty() { self.aura_pending_slots.hash(&mut hasher); }
 		let h64 = hasher.finish();
 		(h64 >> 32) as u32 ^ h64 as u32
 	}
@@ -1098,7 +1103,12 @@ impl Game {
 
 	pub fn add_neuro(&mut self, id: i16) {
 		self.set(id, Flag::neuro, true);
-		self.incrStatus(id, Stat::neuro, 1);
+		if self.cardset() == CardSet::Original {
+			// Elements 1.327 sets neuro=1 on each hit; ordinary poison still accumulates.
+			self.set(id, Stat::neuro, 1);
+		} else {
+			self.incrStatus(id, Stat::neuro, 1);
+		}
 	}
 
 	pub fn clear_neuro(&mut self, id: i16) {
@@ -2133,13 +2143,12 @@ impl Game {
 	}
 
 	pub fn addCreaCore(&mut self, id: i16, crea: i16, fromhand: bool) {
-		let pl = self.get_player_mut(id);
-		for cr in pl.creatures.iter_mut() {
-			if *cr == 0 {
-				*cr = crea;
-				self.place(Kind::Creature, id, crea, fromhand);
-				return;
-			}
+		let slot = self.get_player(id).creatures.iter().enumerate()
+			.find(|(slot, cr)| **cr == 0 && !self.aura_pending_slots.contains(&(id, *slot)))
+			.map(|(slot, _)| slot);
+		if let Some(slot) = slot {
+			self.get_player_mut(id).creatures[slot] = crea;
+			self.place(Kind::Creature, id, crea, fromhand);
 		}
 	}
 
@@ -2288,9 +2297,19 @@ impl Game {
 		let owner = self.get_owner(c);
 		let foe = self.get_foe(owner);
 		self.trigger_data(Event::own(k), c, c, data);
+		let original_death = self.cardset() == CardSet::Original && k == Event::Death;
+		if original_death {
+			// A(96403):16253..16790: observers interleave seats within each slot.
+			for slot in 0..23 {
+				for seat in 1..=self.players_len() {
+					let cr = self.get_player(seat).creatures[slot];
+					if cr != 0 { self.trigger_data(k, cr, c, data); }
+				}
+			}
+		}
 		for pl in [owner, foe] {
 			self.trigger_data(k, pl, c, data);
-			for cr in self.get_player(pl).creatures {
+			for cr in if original_death { [0; 23] } else { self.get_player(pl).creatures } {
 				if cr != 0 {
 					self.trigger_data(k, cr, c, data);
 				}
@@ -2378,6 +2397,22 @@ impl Game {
 		let index = self.getIndex(id);
 		if index != -1 {
 			let owner = self.get_owner(id);
+			// Original Nightfall withdrawal is real Voodoo damage, not merely a
+			// snapshot stat change. Capture slot-interleaved seats before unlinking.
+			// Final Eclipse withdrawal uses the same health-loss path.
+			let mut aura_creatures = Vec::new();
+			if self.cardset() == CardSet::Original && self.get_kind(id) == Kind::Permanent
+				&& card::IsOf(self.get(id, Stat::card), card::v_Nightfall)
+				&& self.hasskill(id, Event::Hp, Skill::nightfall(1)) {
+				for slot in 0..23 {
+					for seat in 1..=self.players_len() {
+						let doll = self.get_player(seat).creatures[slot];
+						if doll != 0 {
+							aura_creatures.push((doll, self.truehp(doll)));
+						}
+					}
+				}
+			}
 			match self.get_kind(id) {
 				Kind::Weapon => self.get_player_mut(owner).weapon = 0,
 				Kind::Shield => self.get_player_mut(owner).shield = 0,
@@ -2397,6 +2432,39 @@ impl Game {
 					self.get_player_mut(owner).hand_remove(index as usize);
 				}
 				Kind::Player => (),
+			}
+			let mut casualties = Vec::new();
+			for (creature, hp_before) in aura_creatures {
+				let lost = hp_before - self.truehp(creature);
+				if lost > 0 && self.getIndex(creature) >= 0 {
+					if self.get(creature, Flag::voodoo) {
+						let previous = self.presentation_context(creature, 3);
+						self.dmg(self.get_foe(self.get_owner(creature)), lost);
+						self.presentation_context(previous.0, previous.1);
+					}
+					if self.truehp(creature) <= 0 && self.getIndex(creature) >= 0 {
+						let slot = self.remove(creature);
+						self.aura_pending_slots.push((self.get_owner(creature), slot as usize));
+						if self.observations.is_some() { self.last_damage_context.push((creature, id, 3)); }
+						casualties.push((creature, slot));
+					}
+				}
+			}
+			// Ruffle callbacks follow authored parent depth in the recorded cases.
+			// The nonmonotonic table is a scoped remaster inference for unprobed slots,
+			// NOT a general reverse-slot or universal Flash scheduling rule.
+			const DEPTH: [[u16; 23]; 2] = [
+				[6144,6444,5844,5994,6294,6594,5694,4644,4944,5244,5544,7957,8257,8557,8857,4494,4794,5094,5394,8107,8407,8707,9007],
+				[10862,11172,10552,10707,11017,11327,10397,9312,9622,9932,10242,11482,11792,12102,12412,9157,9467,9777,10087,11637,11947,12257,12567],
+			];
+			casualties.sort_by_key(|&(creature, slot)| core::cmp::Reverse(
+				DEPTH.get((self.get_owner(creature) - 1) as usize).map_or(0, |depths| depths[slot as usize])));
+			for (creature, slot) in casualties {
+				let reservation = (self.get_owner(creature), slot as usize);
+				if let Some(index) = self.aura_pending_slots.iter().position(|x| *x == reservation) {
+					self.aura_pending_slots.remove(index);
+				}
+				self.finish_creature_death(creature, slot);
 			}
 		}
 		index
@@ -2447,36 +2515,7 @@ impl Game {
 		} else if kind == Kind::Spell {
 			self.proc(Event::Discard, id);
 		} else if kind == Kind::Creature {
-			let mut data = ProcData::default();
-			self.trigger_data(Event::Predeath, id, 0, &mut data);
-			if !data.get(ProcData::evade) {
-				let (source, cause) = if self.truehp(id) <= 0 {
-					self.last_damage_context.iter().rev().find(|entry| entry.0 == id)
-						.map(|entry| (entry.1, entry.2)).unwrap_or(self.presentation_context)
-				} else { self.presentation_context };
-				self.observe(2, id, source, cause, 0);
-				if self.get(id, Flag::aflatoxin) {
-					let card = self.get(id, Stat::card);
-					let cellcode = if self.cards.set == CardSet::Open {
-						card::As(card, card::MalignantCell)
-					} else {
-						card::v_MalignantCell
-					};
-					if card != cellcode {
-						let owner = self.get_owner(id);
-						let cell = self.new_thing(cellcode, owner);
-						self.set_kind(cell, Kind::Creature);
-						self.get_player_mut(owner).creatures[idx as usize] = cell;
-					}
-				}
-				self.deatheffect(id, idx);
-				let replacement = self.get_player(self.get_owner(id)).creatures[idx as usize];
-				if replacement != 0 {
-					// Death replacements are distinct instances. Report the replacement at the
-					// same causal boundary so presentation can swap it into the vacated slot.
-					self.observe(8, replacement, id, 3, 0);
-				}
-			}
+			self.finish_creature_death(id, idx);
 		} else if kind == Kind::Player {
 			if self.get(id, Flag::out) {
 				return;
@@ -2498,6 +2537,39 @@ impl Game {
 					self.winner = winners;
 					self.phase = Phase::End;
 				}
+			}
+		}
+	}
+
+	fn finish_creature_death(&mut self, id: i16, idx: i32) {
+		let mut data = ProcData::default();
+		self.trigger_data(Event::Predeath, id, 0, &mut data);
+		if !data.get(ProcData::evade) {
+			let (source, cause) = if self.truehp(id) <= 0 {
+				self.last_damage_context.iter().rev().find(|entry| entry.0 == id)
+					.map(|entry| (entry.1, entry.2)).unwrap_or(self.presentation_context)
+			} else { self.presentation_context };
+			self.observe(2, id, source, cause, 0);
+			if self.get(id, Flag::aflatoxin) {
+				let card = self.get(id, Stat::card);
+				let cellcode = if self.cards.set == CardSet::Open {
+					card::As(card, card::MalignantCell)
+				} else {
+					card::v_MalignantCell
+				};
+				if card != cellcode {
+					let owner = self.get_owner(id);
+					let cell = self.new_thing(cellcode, owner);
+					self.set_kind(cell, Kind::Creature);
+					self.get_player_mut(owner).creatures[idx as usize] = cell;
+				}
+			}
+			self.deatheffect(id, idx);
+			let replacement = self.get_player(self.get_owner(id)).creatures[idx as usize];
+			if replacement != 0 {
+				// Death replacements are distinct instances. Report the replacement at the
+				// same causal boundary so presentation can swap it into the vacated slot.
+				self.observe(8, replacement, id, 3, 0);
 			}
 		}
 	}
@@ -2528,6 +2600,11 @@ impl Game {
 	}
 
 	fn drawcore(&mut self, id: i16, isstep: bool) {
+		// 1.327 checks exhaustion before looking for an empty hand slot.
+		if self.cardset() == CardSet::Original && self.get_player(id).deck.is_empty() {
+			self.die(id);
+			return;
+		}
 		if !self.get_player(id).hand_full() {
 			let cardid = if self.get(id, Flag::drawlock) {
 				self.new_thing(card::Singularity, id)
@@ -2732,11 +2809,15 @@ impl Game {
 		let mut data = ProcData { flags: ProcData::attackphase, ..ProcData::default() };
 		let mut patienceFlag = false;
 		let mut floodingIndex = 23;
+		let mut flooding_upkeep = Vec::new();
 		self.proc_data(Event::Beginattack, id, &mut data);
 		for i in 0..16 {
 			let pr = self.get_player(id).permanents[i];
 			if pr != 0 {
 				let flooding = self.get(pr, Stat::flooding) as usize;
+				// Established 1.327 Flooding preserves five one-based positions.
+				// Original catalogue starts at five after completed placement.
+				let flooding = if flooding == 5 { 4 } else { flooding };
 				if flooding != 0 {
 					if flooding < floodingIndex {
 						floodingIndex = flooding;
@@ -2744,12 +2825,20 @@ impl Game {
 				} else if self.get(pr, Flag::patience) {
 					patienceFlag = true;
 				}
-				self.trigger_data(Event::OwnAttack, pr, 0, &mut data);
+				if flooding != 0 {
+					// Original creature traversal sees the source before failed upkeep.
+					flooding_upkeep.push(pr);
+				} else {
+					self.trigger_data(Event::OwnAttack, pr, 0, &mut data);
+				}
 				self.set(pr, Stat::casts, 1);
 			}
 			let pr = self.get_player(foe).permanents[i];
 			if pr != 0 {
 				let flooding = self.get(pr, Stat::flooding) as usize;
+				// Established 1.327 Flooding preserves five one-based positions.
+				// Original catalogue starts at five after completed placement.
+				let flooding = if flooding == 5 { 4 } else { flooding };
 				if flooding != 0 {
 					if flooding < floodingIndex {
 						floodingIndex = flooding;
@@ -2763,9 +2852,10 @@ impl Game {
 				let crcard = self.get_card(self.get(cr, Stat::card));
 				if patienceFlag {
 					let water = crcard.element == etg::Water as i8;
-					let bonus = if water { if i > floodingIndex { 4 } else { 2 } } else { 1 };
+					// 1.327 patience helpers: +2/+2 normally, +5/+5 for Water past slot five.
+					let bonus = if water && i >= 5 && floodingIndex < 23 { 5 } else { 2 };
 					self.incrAtk(cr, bonus);
-					if water { self.buffhp(cr, bonus); }
+					self.buffhp(cr, bonus);
 					if self.get(cr, Stat::delayed) == 0 {
 						self.delay(cr, 1)
 					}
@@ -2780,6 +2870,11 @@ impl Game {
 				{
 					self.die(cr);
 				}
+			}
+		}
+		for pr in flooding_upkeep {
+			if self.getIndex(pr) >= 0 {
+				self.trigger_data(Event::OwnAttack, pr, 0, &mut data);
 			}
 		}
 		let shield = self.get_shield(id);
@@ -2814,6 +2909,19 @@ impl Game {
 					for _ in 0..(-amt).min(1188) {
 						let q = &mut quanta[self.rng.upto(12) as usize];
 						*q += ((*q as i16) < cap) as u8;
+					}
+				} else if self.cardset() == CardSet::Original {
+					// 1.327 samples elements, rejecting empty pools, rather than
+					// weighting by individual quanta. Keep guaranteed full payment:
+					// the historical 200-attempt underpayment bug is not reproduced.
+					for _ in 0..amt {
+						loop {
+							let element = self.rng.upto(12) as usize;
+							if quanta[element] > 0 {
+								quanta[element] -= 1;
+								break;
+							}
+						}
 					}
 				} else {
 					let total: u32 = quanta.iter().map(|&q| q as u32).sum();
@@ -2912,6 +3020,13 @@ impl Game {
 		let kind = self.get_kind(c);
 		if kind == Kind::Spell {
 			if self.spend(cowner, self.get(c, Stat::costele), self.get(c, Stat::cost)) {
+				// Human 1.327 targeted self-Purify pays its Neurotoxin consequence
+				// before cure. Use that same completed-action rule for both seats.
+				if self.cardset() == CardSet::Original && t == cowner
+					&& self.getSkill(c, Event::Cast).iter().any(|s| matches!(s, Skill::purify(_))) {
+					let neuro = self.neuro_stacks(cowner);
+					if neuro > 0 { self.poison(cowner, neuro); }
+				}
 				self.play(c, t, true);
 				self.proc(Event::Cardplay, c);
 				let neuro = self.neuro_stacks(cowner);

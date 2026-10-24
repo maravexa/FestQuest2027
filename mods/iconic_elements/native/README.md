@@ -79,8 +79,7 @@ opponents including rares. The wiki does not establish their precise generator d
 local generator uses 16 Quantum Pillars plus 24 random nonresource cards in a 40-card deck, with a
 random mark. This distribution is an explicit reconstruction limit.
 
-Each native player snapshot exposes `flooding_safe_slots` (23 without Flooding; normally 8 initially,
-then 6), and field units expose `flooded` and `flooding_danger`. The latter excludes Water, Chroma,
+Each native player snapshot exposes `flooding_safe_slots` (23 without Flooding; 5 after completed placement), and field units expose `flooded` and `flooding_danger`. The latter excludes Water, Chroma,
 immaterial and burrowed creatures. These describe the current native slot boundary, not a new
 historical interpretation or a guarantee that later removal of Flooding will leave the boundary fixed.
 
@@ -112,3 +111,81 @@ bytes that do not match the target's recorded checksum before packaging. Missing
 older metadata disables the backend with a rebuild/restart message, including
 previously loaded stale extensions. Build metadata records this revision separately
 from immutable upstream provenance.
+
+`tests/flash1327_rules.rs` is part of the ordinary Cargo/native test suite. It covers the evidence-backed 1.327 gap fixes and explicitly named Open/retained-policy guards. See [implementation scope and evidence](../audit/IMPLEMENTATION_1327.md); passing these tests does not establish full original parity.
+
+## Combined headless validation
+
+Use the version pinned in the repository's `.godot-version` (currently 4.7.2).
+Both `run_integrity.py` and `run_godot_smoke.py` accept `GODOT_BIN`; an explicit
+`--godot` takes precedence. No global PATH replacement is needed. On Xena, the
+existing `/snap/bin/godot-4 --version` reports `4.7.2.stable.mono.official.ed1daf0bf`.
+The Snap version can load the native extension, but its launcher did not preserve
+the disposable XDG profile required by full integration tests on this host. The
+combined runner now probes isolation before loading the project and rejects such
+a launcher. Select a compatible standalone executable for the full suite; the
+repository installer specifies the official 4.7.2 Linux x86_64 build and checksum.
+The official standalone 4.7.2 build is now installed on Xena at
+`/home/mara/.local/opt/godot-4.7.2/godot`; the repository installer verified its
+pinned archive SHA-256 before execution. Its isolation probe and clean import pass.
+
+Run from the repository root with the existing Rust toolchain available, setting
+`GODOT_BIN` to the verified standalone executable:
+
+```sh
+test_root="$(mktemp -d "$HOME/iconic-elements-tests.XXXXXX")"
+TMPDIR="$test_root" GODOT_BIN="$HOME/.local/opt/godot-4.7.2/godot" CARGO_NET_OFFLINE=true \
+  python3 mods/iconic_elements/tests/run_integrity.py --output "$test_root/results"
+```
+
+Snap has a separate `/tmp` namespace, so use a disposable non-hidden directory
+under your home for both `TMPDIR` and evidence, as above. With an ordinary
+non-Snap executable, the default temporary directory is sufficient.
+This uses a fresh temporary evidence directory and runs the native behavioral
+regressions, upstream tests, release build, deterministic deck replays, isolated
+Godot extension smoke test, a clean-import disposable source snapshot using the
+existing CI preparation helper, and thirteen selected headless contract suites.
+The snapshot includes the built Linux extension, omits unavailable 3D source
+assets and strips their card-model references according to the existing CI rules;
+its preparation manifest records those limitations. The working checkout's class
+cache is not reused or changed. Import errors fail the run before contracts.
+Use `--output /path/to/new-directory` outside the repository to retain results at a chosen location.
+`--native-only` skips Godot; it does not establish integration coverage.
+The Snap launcher needs its normal user runtime directories available; do not
+change Snap security settings to run it inside a read-only sandbox.
+
+These checks exercise extension registration, scripted gameplay and selected UI,
+profile and presentation contracts. They do not establish rendered appearance,
+audible sound correctness, interactive input/device behavior, original Flash
+parity, or the unresolved timing rules in [the implementation ledger](../audit/IMPLEMENTATION_1327.md).
+
+Observed blockers from the first headless run: Snap's editor import emitted
+`EditorSettings not instantiated yet` for `export/android/shutdown_adb_on_exit`;
+the core Elements integration also reported two native/import catalogue cost
+mismatches for Nymph codes 1320 and 3320. These were recorded failures, not waived
+checks. Standalone Godot did not reproduce the import shutdown error. The two
+Nymph costs are corrected by the evidence-backed runtime catalogue overlay;
+focused catalogue tests cover defaults, rebuilds and customization reset. The
+earlier interrupted Snap run is not a successful thirteen-suite result.
+
+## Headless portrait and onboarding regressions
+
+The battle portrait binding treats absent `elements_picture_focus` metadata as an
+uninitialized binding, even when both the current and requested textures are
+null. It initializes the focus signature before later refresh comparisons;
+missing metadata is not read with a null default. The interaction suite checks
+first null-portrait binding and repeated refresh without engine errors.
+
+The onboarding suite calls the controller's current `_offer_ruleset_onboarding`
+route. Its existing cancellation, intentional re-entry, profile-switch and
+starter-allocation assertions remain in place; no compatibility stub or reduced
+assertions replace those behaviors. The complete integrity command above runs
+these checks with the same error-sensitive log validation as the other suites.
+These changes do not resolve the three outstanding original-engine timing/rule
+interpretations in the reconstruction ledger.
+
+Validated with standalone Godot 4.7.2: the complete gate passes 115 native/upstream
+tests, 130 deterministic duels, profile isolation, extension smoke, clean import
+and all thirteen selected headless suites. The interaction suite includes 186
+checks and onboarding completes 55 checks. This is scripted headless coverage,
+not rendered/audio/device acceptance or a claim of complete original parity.

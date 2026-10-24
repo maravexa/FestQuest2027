@@ -53,8 +53,15 @@ func _init() -> void:
 			for i: int in normalized[key].size():
 				normalized[key][i] = int(normalized[key][i])
 		decks[str(deck.id)] = normalized
+	_apply_fidelity_card_overlays()
 	_apply_fidelity_deck_overlays()
 	rules = {"mode": mode, "set": "Original", "revision": REVISION}
+
+func _apply_fidelity_card_overlays() -> void:
+	# Elements 1.327 A(5157852):215 and A(5302444):215: both Gravity Nymphs cost 9.
+	# Keep pinned import/raw fields intact; see audit/IMPLEMENTATION_1327.md G02.
+	for id: String in ["etg_v_1320", "etg_v_3320"]:
+		_original_cards[id]["cost"] = 9
 
 func _apply_fidelity_deck_overlays() -> void:
 	# Approved wiki correction; the imported Decks.json/catalog.json stay byte-for-byte pinned.

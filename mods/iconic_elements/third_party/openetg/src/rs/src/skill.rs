@@ -133,6 +133,89 @@ impl From<Skill> for ProcData {
 	}
 }
 
+// Original 1.327 Golem initialization: weighted stats and ordered overwrites.
+// A(6261394):2504-6035; shard consumption B payload6282876:13622-14315.
+fn original_integrity(ctx: &mut Game, c: i16) {
+	let code = ctx.get(c, Stat::card);
+	let owner = ctx.get_owner(c);
+	let mut counts = [0u8; 12];
+	counts[3] = 1;
+	let upgrade = i16::from(card::Upped(code));
+	let (mut atk, mut hp) = (1 + upgrade, 4 + upgrade);
+	let mut i = 0;
+	while i < ctx.get_player(owner).hand_len() {
+		let id = ctx.get_player(owner).hand[i];
+		let shard = ctx.get(id, Stat::card);
+		if etg::ShardList[1..].iter().any(|&s| card::IsOf(shard, s - 4000)) {
+			let element = ctx.get_card(shard).element as usize;
+			counts[element - 1] += 1;
+			let (a, h) = match element { 3 => (0, 6), 4 => (1, 4), 6 => (3, 0), _ => (2, 2) };
+			let upgrade = i16::from(card::Upped(shard));
+			atk += a + upgrade;
+			hp += h + upgrade;
+			ctx.get_player_mut(owner).hand_remove(i);
+		} else { i += 1; }
+	}
+	// Entries are in original assignment order, not highest-count priority.
+	let mut chosen = (Skill::burrow, 1, Event::Cast);
+	for (element, threshold, skill, cost, event) in [
+		(1,1,Skill::deadalive,1,Event::Cast), (2,1,Skill::poison(1),1,Event::Cast),
+		(5,1,Skill::growth(2,2),2,Event::Cast), (8,1,Skill::mend,1,Event::Cast),
+		(4,2,Skill::v_stoneform,1,Event::Cast), (1,2,Skill::v_mutation,2,Event::Cast),
+		(2,2,Skill::growth(1,1),0,Event::Death), (6,2,Skill::growth(2,0),1,Event::Cast),
+		(7,2,Skill::steam,2,Event::Cast), (9,2,Skill::summon(1908),2,Event::Cast),
+		(10,2,Skill::summon(2010),2,Event::Cast),
+		(1,3,Skill::paradox,2,Event::Cast), (6,3,Skill::fiery,0,Event::Buff),
+		(8,3,Skill::v_endow,2,Event::Cast), (9,3,Skill::snipe,2,Event::Cast),
+		(10,3,Skill::deja,4,Event::Cast), (11,3,Skill::vampire,0,Event::Hit),
+		(12,3,Skill::lobotomize,2,Event::Cast),
+		(4,4,Skill::guard,1,Event::Cast), (1,4,Skill::v_improve,2,Event::Cast),
+		(2,4,Skill::poison(1),0,Event::Hit), (7,4,Skill::freeze(3),3,Event::Cast),
+		(9,4,Skill::dive,2,Event::Cast), (10,4,Skill::neuro,0,Event::Hit),
+		(1,5,Skill::v_scramble,0,Event::Hit), (2,5,Skill::aflatoxin,2,Event::Cast),
+		(3,5,Skill::devour,3,Event::Cast), (5,5,Skill::adrenaline,2,Event::Cast),
+		(6,5,Skill::destroy,3,Event::Cast), (11,5,Skill::liquid,2,Event::Cast),
+		(4,6,Skill::v_bblood,2,Event::Cast), (1,6,Skill::antimatter,4,Event::Cast),
+		(2,6,Skill::poison(2),0,Event::Hit), (3,6,Skill::v_blackhole,4,Event::Cast),
+		(5,6,Skill::mitosis,4,Event::Cast), (6,6,Skill::rage,2,Event::Cast),
+		(7,6,Skill::v_nymph,4,Event::Cast), (8,6,Skill::luciferin,4,Event::Cast),
+		(9,6,Skill::gas,2,Event::Cast), (10,6,Skill::precognition,2,Event::Cast),
+		(11,6,Skill::v_steal,3,Event::Cast),
+		// Intentional remaster repair: original assigns "immortal", but its
+		// target dispatch accepts "immortality". Retain working Quint, not the defect.
+		(12,6,Skill::quint,2,Event::Cast),
+	] {
+		if counts[element - 1] >= threshold { chosen = (skill, cost, event); }
+	}
+	let golemcode = card::As(code, card::v_ShardGolem);
+	let mut template = ThingData::default();
+	for (stat, value) in [(Stat::atk,atk), (Stat::hp,hp), (Stat::maxhp,hp),
+		(Stat::card,golemcode), (Stat::cost,ctx.get_card(golemcode).cost as i16),
+		(Stat::costele,etg::Earth), (Stat::castele,etg::Earth), (Stat::cast,chosen.1)] {
+		template.status.insert(stat,value);
+	}
+	template.skill.insert(chosen.2,Cow::Owned(vec![chosen.0]));
+	if counts[8] > 0 { template.flag.0 |= Flag::airborne; }
+	if counts[10] >= 2 { template.flag.0 |= Flag::voodoo; }
+	else if counts[10] == 1 { template.skill.insert(Event::OwnAttack,Cow::Owned(vec![Skill::siphon])); }
+	if counts[11] >= 2 { template.flag.0 |= Flag::immaterial; }
+	if counts[2] >= 2 { template.flag.0 |= Flag::momentum; }
+	if counts[4] >= 2 { template.status.insert(Stat::adrenaline,1); }
+	let recipe = ctx.new_id(Rc::new(template));
+	ctx.set(owner,Stat::shardgolem,recipe);
+	let creature = ctx.new_thing(golemcode,owner);
+	ctx.addCreaCore(owner,creature,true);
+}
+
+// 1.327 updates its counter before the poison/neuro hit gate: first and last.
+// Other throttled abilities retain their existing behavior until independently mapped.
+fn poison_hit_throttle(ctx: &Game, data: &ProcData, c: i16) -> bool {
+	if ctx.cardset() != CardSet::Original { return throttle(ctx, data, c); }
+	let strike = ctx.get(c, Stat::adrenaline);
+	strike <= 1 || strike >= etg::countAdrenaline(ctx.trueatk_adrenaline(c, 0))
+		|| data.get(ProcData::nothrottle)
+}
+
 fn throttle(ctx: &Game, data: &ProcData, c: i16) -> bool {
 	ctx.get(c, Stat::adrenaline) < 3 || data.get(ProcData::nothrottle)
 }
@@ -3837,7 +3920,7 @@ impl Skill {
 				}
 			}
 			Self::neuro => {
-				if throttle(ctx, data, c) {
+				if poison_hit_throttle(ctx, data, c) {
 					ctx.poison(t, 1);
 					if ctx.cardset() == CardSet::Open || ctx.get_kind(t) == Kind::Player {
 						ctx.add_neuro(t);
@@ -4148,7 +4231,7 @@ impl Skill {
 				ctx.buffhp(t, x as i16);
 			}
 			Self::poison(amt) => {
-				if throttle(ctx, data, c) {
+				if poison_hit_throttle(ctx, data, c) {
 					ctx.poison(t, amt as i16);
 				}
 			}
@@ -5379,8 +5462,12 @@ impl Skill {
 			Self::v_icebolt(cost) => {
 				let owner = ctx.get_owner(c);
 				let bonus = (ctx.get_player(owner).quanta(etg::Water) + cost) as i16 / 10;
-				if (ctx.upto(20) as i16) < 7 + bonus * 2 {
-					ctx.freeze(t, if card::Upped(ctx.get(c, Stat::card)) { 4 } else { 3 });
+				// 1.327 own-target predicate: round(rand + 0.05 * damage) >= 1.
+				// Keep one symmetric rule; do not copy the opposing-target ==1 anomaly.
+				let roll = ctx.upto(20) as i16;
+				let original = ctx.cardset() == CardSet::Original;
+				if if original { roll >= (8 - bonus * 2).max(0) } else { roll < 7 + bonus * 2 } {
+					ctx.freeze(t, if !original && card::Upped(ctx.get(c, Stat::card)) { 4 } else { 3 });
 				}
 				ctx.spelldmg(t, 2 + bonus * 2);
 			}
@@ -5395,6 +5482,10 @@ impl Skill {
 				}
 			}
 			Self::v_integrity => {
+				if ctx.cardset() == CardSet::Original {
+					original_integrity(ctx, c);
+					return;
+				}
 				const shardSkills: [[Skill; 6]; 12] = [
 					[
 						Skill::deadalive,

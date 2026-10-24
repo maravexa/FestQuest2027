@@ -1,0 +1,20 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -2748,7 +2748,7 @@
+ 			if pr != 0 {
+ 				let flooding = self.get(pr, Stat::flooding) as usize;
+ 				// Established 1.327 Flooding preserves five one-based positions.
+-				// Retain the existing initial grace state pending its separate mapping.
++				// Original catalogue starts at five after completed placement.
+ 				let flooding = if flooding == 5 { 4 } else { flooding };
+ 				if flooding != 0 {
+ 					if flooding < floodingIndex {
+@@ -2764,7 +2764,7 @@
+ 			if pr != 0 {
+ 				let flooding = self.get(pr, Stat::flooding) as usize;
+ 				// Established 1.327 Flooding preserves five one-based positions.
+-				// Retain the existing initial grace state pending its separate mapping.
++				// Original catalogue starts at five after completed placement.
+ 				let flooding = if flooding == 5 { 4 } else { flooding };
+ 				if flooding != 0 {
+ 					if flooding < floodingIndex {

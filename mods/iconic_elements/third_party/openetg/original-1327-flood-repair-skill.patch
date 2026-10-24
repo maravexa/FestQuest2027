@@ -1,0 +1,13 @@
+--- a/src/rs/src/skill.rs
++++ b/src/rs/src/skill.rs
+@@ -181,8 +181,8 @@
+ 		(7,6,Skill::v_nymph,4,Event::Cast), (8,6,Skill::luciferin,4,Event::Cast),
+ 		(9,6,Skill::gas,2,Event::Cast), (10,6,Skill::precognition,2,Event::Cast),
+ 		(11,6,Skill::v_steal,3,Event::Cast),
+-		// Preserve the existing six-Aether interpretation; original "immortal"
+-		// dispatch spelling is unresolved and is not claimed as verified parity.
++		// Intentional remaster repair: original assigns "immortal", but its
++		// target dispatch accepts "immortality". Retain working Quint, not the defect.
+ 		(12,6,Skill::quint,2,Event::Cast),
+ 	] {
+ 		if counts[element - 1] >= threshold { chosen = (skill, cost, event); }

@@ -167,7 +167,7 @@ func settle() -> Dictionary:
 		return _settlement.duplicate(true)
 	if engine == null or engine.winner < 0 or engine.players.size() != 2:
 		return {}
-	_settlement = {"doubloons": 0, "spins": 0, "tier": 0, "fresh": false, "note": ""}
+	_settlement = {"doubloons": 0, "spins": 0, "tier": 0, "fresh": false, "note": "", "winner": int(engine.winner)}
 	if side not in [0, 1]:
 		_settlement.note = "Spectators do not receive match rewards."
 		return _settlement.duplicate(true)
@@ -208,6 +208,8 @@ func settle() -> Dictionary:
 			return _settlement.duplicate(true)
 		receipt = loaded
 	if receipt.matches.has(token):
+		if receipt.matches[token] is Dictionary:
+			_settlement.winner = int(receipt.matches[token].get("winner", engine.winner))
 		_settlement.note = "This match's rewards have already been settled."
 		return _settlement.duplicate(true)
 	if not _ensure_collection():
@@ -288,7 +290,7 @@ func present(parent: Node) -> PostGameController:
 		"reel_settled": _on_reel_settled})
 	parent.add_child(_screen)
 	_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var won: bool = side >= 0 and engine.winner == side
+	var won: bool = side >= 0 and int(settled.get("winner", engine.winner)) == side
 	_screen.show_results("victory" if won else "defeat", Constants.GuildFaction.MAGES_GUILD, Constants.GuildFaction.MAGES_GUILD,
 		int(engine.turn_number), null, {}, int(settled.doubloons), can_spin, int(settled.tier), reward_cards() if can_spin else [])
 	_build_review(_screen)

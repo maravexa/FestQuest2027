@@ -6,6 +6,11 @@ const Collection = preload("res://mods/iconic_elements/scripts/collection_servic
 const Rewards = preload("res://mods/iconic_elements/scripts/reward_flow.gd")
 const Progression = preload("res://mods/iconic_elements/scripts/progression_policy.gd")
 const ProfileGuard = preload("res://mods/iconic_elements/tests/test_profile_guard.gd")
+class WaitingBattle extends Control:
+	signal released
+	func wait_for_presentations() -> void:
+		await released
+
 var failures := 0
 var checks := 0
 var catalog = Catalog.new()
@@ -135,6 +140,18 @@ func run() -> void:
 	var receipt_path: String = profile.get_profile_path(Rewards.RECEIPT_FILE)
 	var stored: Variant = JSON.parse_string(FileAccess.get_file_as_string(receipt_path))
 	check(stored is Dictionary and stored.matches.has(engine.match_id), "receipt persisted under origin profile")
+	var receipt_before := FileAccess.get_file_as_string(receipt_path)
+	engine.winner = 1 # Model a stale presenter; persisted outcome remains authoritative.
+	var replay = flow(engine)
+	check(int(replay.settle().get("winner", -1)) == 0, "duplicate receipt retains first settled winner")
+	var replay_screen: PostGameController = replay.present(self)
+	check(replay_screen.title_label.text.to_upper().contains("VICTORY"), "reentered result displays persisted first winner")
+	check(replay.present(self) == replay_screen, "duplicate result entry reuses one screen")
+	replay.cancel()
+	replay_screen.queue_free()
+	await get_tree().process_frame
+	engine.winner = 0
+	check(FileAccess.get_file_as_string(receipt_path) == receipt_before, "duplicate result entry does not rewrite receipt")
 	for level: int in range(7):
 		var won = fresh()
 		won.winner = 0
@@ -385,6 +402,26 @@ func run() -> void:
 	await menu._overlay._slot_machine.finished
 	menu._overlay._on_action_pressed()
 	check(menu._overlay == null and menu._profile_bar.visible, "claiming win spins then Continue restores menu")
+	menu._start_level(0)
+	menu.match_state.winner = 1
+	menu._reward_flow.settle()
+	var old_board: Control = menu._overlay
+	menu.remove_child(old_board)
+	old_board.queue_free()
+	var waiting := WaitingBattle.new()
+	menu.add_child(waiting)
+	menu._overlay = waiting
+	menu._show_results()
+	check(menu._results_shown, "terminal presentation waits on the captured battle")
+	menu._close_overlay()
+	menu._start_level(0)
+	var replacement: Control = menu._overlay
+	var replacement_flow: RefCounted = menu._reward_flow
+	waiting.released.emit()
+	check(menu._overlay == replacement and menu._reward_flow == replacement_flow,
+		"cancelled terminal callback cannot replace or cancel the reentered battle")
+	check(menu.match_state.winner < 0, "reentered active match remains unsettled")
+	menu._close_overlay()
 	menu.queue_free()
 	await get_tree().process_frame
 	print("ICONIC ELEMENTS REWARDS: %s (%d checks; %d failures)" % ["PASS" if failures == 0 else "FAIL", checks, failures])

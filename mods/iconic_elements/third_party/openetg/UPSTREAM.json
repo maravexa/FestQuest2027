@@ -49,7 +49,9 @@
       "presentation-groups-skill.patch",
       "equipment-readiness-skill.patch",
       "original-neurotoxin-skill.patch",
-      "presentation-exhausted-shields-skill.patch"
+      "presentation-exhausted-shields-skill.patch",
+      "original-1327-abilities.patch",
+      "original-1327-flood-repair-skill.patch"
     ],
     "src/rs/src/deckgen.rs": [
       "native-deckgen.patch"
@@ -71,11 +73,22 @@
       "original-neurotoxin-game.patch",
       "original-gravity-pull-weapons.patch",
       "presentation-effective-hp.patch",
-      "presentation-exhausted-shields-game.patch"
+      "presentation-exhausted-shields-game.patch",
+      "original-neurotoxin-idempotence.patch",
+      "original-1327-actions.patch",
+      "original-1327-flood-repair-game.patch",
+      "original-1327-event-order-game.patch",
+      "original-1327-aura-deaths-game.patch"
     ],
     "src/rs/src/text.rs": [
       "custom-cards-text.patch",
-      "original-fidelity-text.patch"
+      "original-fidelity-text.patch",
+      "original-1327-rule-text.patch",
+      "original-1327-flood-repair-text.patch"
+    ],
+    "src/vanilla/cards.csv": [
+      "original-1327-catalogue.patch",
+      "original-1327-flood-repair-cards.patch"
     ]
   }
 }

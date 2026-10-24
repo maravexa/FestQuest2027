@@ -1177,9 +1177,11 @@ impl<'a> SkillThing<'a> {
 			Skill::v_hope => Cow::from(
 				"Blocks one additional damage for each creature you control that gain 1:8 when attacking",
 			),
-			Skill::v_icebolt(..) => Cow::from(
-				"Deal 2 damage to target, plus an additional 2 per 10:7 remaining. 25% plus 5% per point of damage chance to freeze target",
-			),
+			Skill::v_icebolt(..) => Cow::from(if self.set() == CardSet::Original {
+				"Deal 2 damage to target, plus an additional 2 per 10:7 before payment. 50% plus 5% per point of damage chance to freeze target for 3 turns"
+			} else {
+				"Deal 2 damage to target, plus an additional 2 per 10:7 remaining. 25% plus 5% per point of damage chance to freeze target"
+			}),
 			Skill::v_improve => Cow::from("Mutate target creature. It can activate immediately"),
 			Skill::v_integrity => Cow::from("Combine all shards in hand to form a Shard Golem"),
 			Skill::v_mutation => Cow::from(
@@ -1278,7 +1280,7 @@ impl<'a> SkillThing<'a> {
 					write!(ret, "{v} dive, ").ok();
 				}
 				Stat::flooding =>
-					stext.push_str("Non-Water, non-Chroma creatures beyond the first six slots (eight initially) die on turn end unless immaterial or burrowed. Consumes 1:7"),
+					stext.push_str(if self.set() == CardSet::Original { "Non-Water, non-Chroma creatures beyond the first five slots die on turn end unless immaterial or burrowed. Consumes 1:7" } else { "Non-Water, non-Chroma creatures beyond the first six slots (eight initially) die on turn end unless immaterial or burrowed. Consumes 1:7" }),
 				Stat::frozen => {
 					match *self {
 						Self::Thing(..) => write!(ret, "{v} frozen, "),
@@ -1312,7 +1314,7 @@ impl<'a> SkillThing<'a> {
 				Flag::cloak => ret.push_str("Cloaks your field. Opponent cannot see your actions or directly target your other cards.\n"),
 				Flag::tunnel => ret.push_str("Any of your creatures that are burrowed bypass shields & are immune to upkeep.\n"),
 				Flag::patience =>
-					ret.push_str("Each turn delay own creatures. Non-Water gain 1|0; Water gain 2|2, or 4|4 in flooded slots. Unique.\n"),
+					ret.push_str(if self.set() == CardSet::Original { "Each turn delay own creatures and give them 2|2. Water creatures beyond the first five slots gain 5|5 instead while Flooding is active. Unique.\n" } else { "Each turn delay own creatures. Non-Water gain 1|0; Water gain 2|2, or 4|4 in flooded slots. Unique.\n" }),
 				Flag::voodoo =>
 					ret.push_str("Whenever this creature takes non-lethal damage or is affected by any status, that status or damage is also applied to opponent.\n"),
 				Flag::additive => ret.push_str("additive, "),

@@ -1,0 +1,81 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -2533,6 +2533,11 @@
+ 	}
+ 
+ 	fn drawcore(&mut self, id: i16, isstep: bool) {
++		// 1.327 checks exhaustion before looking for an empty hand slot.
++		if self.cardset() == CardSet::Original && self.get_player(id).deck.is_empty() {
++			self.die(id);
++			return;
++		}
+ 		if !self.get_player(id).hand_full() {
+ 			let cardid = if self.get(id, Flag::drawlock) {
+ 				self.new_thing(card::Singularity, id)
+@@ -2742,6 +2747,9 @@
+ 			let pr = self.get_player(id).permanents[i];
+ 			if pr != 0 {
+ 				let flooding = self.get(pr, Stat::flooding) as usize;
++				// Established 1.327 Flooding preserves five one-based positions.
++				// Retain the existing initial grace state pending its separate mapping.
++				let flooding = if flooding == 5 { 4 } else { flooding };
+ 				if flooding != 0 {
+ 					if flooding < floodingIndex {
+ 						floodingIndex = flooding;
+@@ -2755,6 +2763,9 @@
+ 			let pr = self.get_player(foe).permanents[i];
+ 			if pr != 0 {
+ 				let flooding = self.get(pr, Stat::flooding) as usize;
++				// Established 1.327 Flooding preserves five one-based positions.
++				// Retain the existing initial grace state pending its separate mapping.
++				let flooding = if flooding == 5 { 4 } else { flooding };
+ 				if flooding != 0 {
+ 					if flooding < floodingIndex {
+ 						floodingIndex = flooding;
+@@ -2768,9 +2779,10 @@
+ 				let crcard = self.get_card(self.get(cr, Stat::card));
+ 				if patienceFlag {
+ 					let water = crcard.element == etg::Water as i8;
+-					let bonus = if water { if i > floodingIndex { 4 } else { 2 } } else { 1 };
++					// 1.327 patience helpers: +2/+2 normally, +5/+5 for Water past slot five.
++					let bonus = if water && i >= 5 && floodingIndex < 23 { 5 } else { 2 };
+ 					self.incrAtk(cr, bonus);
+-					if water { self.buffhp(cr, bonus); }
++					self.buffhp(cr, bonus);
+ 					if self.get(cr, Stat::delayed) == 0 {
+ 						self.delay(cr, 1)
+ 					}
+@@ -2820,6 +2832,19 @@
+ 						let q = &mut quanta[self.rng.upto(12) as usize];
+ 						*q += ((*q as i16) < cap) as u8;
+ 					}
++				} else if self.cardset() == CardSet::Original {
++					// 1.327 samples elements, rejecting empty pools, rather than
++					// weighting by individual quanta. Keep guaranteed full payment:
++					// the historical 200-attempt underpayment bug is not reproduced.
++					for _ in 0..amt {
++						loop {
++							let element = self.rng.upto(12) as usize;
++							if quanta[element] > 0 {
++								quanta[element] -= 1;
++								break;
++							}
++						}
++					}
+ 				} else {
+ 					let total: u32 = quanta.iter().map(|&q| q as u32).sum();
+ 					for n in 0..(amt as u32).min(1188) {
+@@ -2917,6 +2942,13 @@
+ 		let kind = self.get_kind(c);
+ 		if kind == Kind::Spell {
+ 			if self.spend(cowner, self.get(c, Stat::costele), self.get(c, Stat::cost)) {
++				// Human 1.327 targeted self-Purify pays its Neurotoxin consequence
++				// before cure. Use that same completed-action rule for both seats.
++				if self.cardset() == CardSet::Original && t == cowner
++					&& self.getSkill(c, Event::Cast).iter().any(|s| matches!(s, Skill::purify(_))) {
++					let neuro = self.neuro_stacks(cowner);
++					if neuro > 0 { self.poison(cowner, neuro); }
++				}
+ 				self.play(c, t, true);
+ 				self.proc(Event::Cardplay, c);
+ 				let neuro = self.neuro_stacks(cowner);

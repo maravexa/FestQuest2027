@@ -44,6 +44,11 @@ func run() -> void:
 	check(canonical.etg_v_1811.cost == 2 and canonical.etg_v_1811.cost_element == 0, "Chroma cost independent of card element")
 	check(canonical.etg_v_3002.skills.size() == 2 and canonical.etg_v_3002.skills[1].event == "ownplay", "multiple event triggers retained")
 	check(canonical.etg_v_3002.flags.has("pillar"), "resource flag retained")
+	# Independent 1.327 literal expectations, not equality against another catalogue.
+	for id: String in ["etg_v_1320", "etg_v_3320"]:
+		check(canonical[id].cost == 9 and canonical[id].cost_element == 3, "1.327 Gravity Nymph costs nine Gravity: " + id)
+		check(canonical[id].raw.split("|")[5] == "8", "pinned import remains historical source data: " + id)
+	check(canonical.etg_v_1420.cost == 8 and canonical.etg_v_3420.cost == 8, "Nymph overlay does not change other elements")
 	var first: String = canonical.keys()[0]
 	canonical[first].cost = 999
 	check(catalog.original_definitions()[first].cost != 999, "original definitions returned as independent copies")
@@ -53,6 +58,17 @@ func run() -> void:
 		source_before[str(source.id)] = [source.card_name, source.attack, source.hp, source.season, source.attack_ability]
 	catalog.rebuild(sources)
 	check(catalog.cards.size() == 478, "art attachment retains exactly the Original card set")
+	for id: String in ["etg_v_1320", "etg_v_3320"]:
+		check(catalog.cards[id].cost == 9, "rebuild retains corrected Nymph cost: " + id)
+		catalog.customizations[id] = {"cost": 5}
+	catalog.rebuild(sources)
+	for id: String in ["etg_v_1320", "etg_v_3320"]:
+		check(catalog.cards[id].cost == 5 and catalog.original_definitions()[id].cost == 9, "custom Nymph cost stays detached from corrected default: " + id)
+	catalog.customizations.clear()
+	catalog.rebuild(sources)
+	for id: String in ["etg_v_1320", "etg_v_3320"]:
+		check(catalog.cards[id].cost == 9, "clearing customization restores corrected Nymph cost: " + id)
+
 	for id: String in catalog.cards:
 		var card: Dictionary = catalog.cards[id]
 		var path := str(card.get("bundled_art_path", ""))

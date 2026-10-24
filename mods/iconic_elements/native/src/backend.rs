@@ -1066,12 +1066,12 @@ mod observation_tests {
         assert_eq!(flooding_safe_slots(&game),23);
         let flood=game.new_thing(1713,1);
         game.addPerm(1,flood);
-        assert_eq!(flooding_safe_slots(&game),8);
+        assert_eq!(flooding_safe_slots(&game),5);
         game.set(flood,Stat::flooding,5);
-        assert_eq!(flooding_safe_slots(&game),6);
+        assert_eq!(flooding_safe_slots(&game),5);
         let mut creatures=Vec::new();
         for _ in 0..9 { let uid=game.new_thing(1502,1); game.addCrea(1,uid); creatures.push(uid); }
-        assert_eq!(unit(&game,creatures[5],5,&[])["flooded"],false);
+        assert_eq!(unit(&game,creatures[4],4,&[])["flooded"],false);
         assert_eq!(unit(&game,creatures[6],6,&[])["flooding_danger"],true);
         game.set(creatures[7],Flag::immaterial,true);
         assert_eq!(unit(&game,creatures[7],7,&[])["flooded"],true);
@@ -1225,7 +1225,7 @@ mod observation_tests {
 fn flooding_safe_slots(g: &Game) -> i32 {
     (1..=2).flat_map(|side|g.get_player(side).permanents)
         .filter(|&uid|uid != 0).map(|uid|g.get(uid,Stat::flooding))
-        .filter(|&value|value > 0).min().map(|value|value as i32 + 1).unwrap_or(23)
+        .filter(|&value|value > 0).min().map(|value|if value == 5 { 5 } else { value as i32 + 1 }).unwrap_or(23)
 }
 
 fn unit(g: &Game, id: i16, slot: i32, live_targets: &[i16]) -> Value {

@@ -15,7 +15,8 @@ HERE = Path(__file__).resolve().parent
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--godot", default="godot")
+    parser.add_argument("--godot", default=os.environ.get("GODOT_BIN") or "godot",
+                        help="Godot executable; defaults to GODOT_BIN, then godot on PATH")
     args = parser.parse_args()
     if not (HERE / "bin/iconic_elements.gdextension").is_file():
         parser.error("Build the native extension first with build_native.py")

@@ -427,15 +427,15 @@ fn neurotoxin_requires_a_successful_hit_and_tracks_every_card_kind() {
 }
 
 #[test]
-fn repeated_neurotoxin_stacks_card_play_poison_and_purify_clears_it() {
+fn repeated_original_neurotoxin_is_idempotent_and_purify_clears_it() {
     let mut g = game(45);
     g.add_neuro(2);
     g.add_neuro(2);
-    assert_eq!(g.neuro_stacks(2), 2);
+    assert_eq!(g.neuro_stacks(2), 1);
     g.turn = 2;
     for element in 1..=12 { g.set_quanta(2, element, 75); }
     cast(&mut g, 1100, 0);
-    assert_eq!(g.get(2, Stat::poison), 2, "one card play applies every Neurotoxin stack");
+    assert_eq!(g.get(2, Stat::poison), 1, "Original applies one Neurotoxin penalty per card play");
     g.turn = 1;
     for element in 1..=12 { g.set_quanta(1, element, 75); }
     cast(&mut g, 1706, 2);
@@ -750,7 +750,7 @@ fn invalid_customization_cannot_replace_a_running_match() {
 }
 
 #[test]
-fn wiki_patience_bonuses_distinguish_water_and_flooded_slots() {
+fn flash1327_patience_bonuses_distinguish_water_and_flooded_slots() {
     let mut g = game(73);
     g.get_player_mut(1).quanta.fill(99);
     place(&mut g, 1730, 1);
@@ -768,17 +768,17 @@ fn wiki_patience_bonuses_distinguish_water_and_flooded_slots() {
         water.push(creature);
     }
     g.v_endturn(1);
-    assert_eq!((g.get(frog,Stat::atk),g.get(frog,Stat::hp)),(4,3));
+    assert_eq!((g.get(frog,Stat::atk),g.get(frog,Stat::hp)),(5,5));
     for (index, &creature) in water.iter().enumerate() {
-        let bonus = if index + 1 > 5 { 4 } else { 2 };
+        let bonus = if index + 1 >= 5 { 5 } else { 2 };
         assert_eq!((g.get(creature,Stat::atk),g.get(creature,Stat::hp)),(3+bonus,3+bonus));
     }
     assert_eq!(g.get(2,Stat::hp),100,"Patience delays all creature attacks");
 }
 
 #[test]
-fn flooding_preserves_existing_six_and_eight_slot_boundaries_and_immunities() {
-    for threshold in [5,7] {
+fn flooding_preserves_five_slots_and_existing_exemptions() {
+    for threshold in [5] {
         let mut g=game(17);
         g.get_player_mut(1).quanta.fill(99);
         let flooding=place(&mut g,1713,1);
@@ -790,7 +790,7 @@ fn flooding_preserves_existing_six_and_eight_slot_boundaries_and_immunities() {
         g.transform(creatures[11],1701); // Water survives.
         g.v_endturn(1);
         for (slot,&creature) in creatures.iter().enumerate() {
-            assert_eq!(g.getIndex(creature)>=0,slot<=threshold as usize || slot>=9,"slot {slot}, threshold {threshold}");
+            assert_eq!(g.getIndex(creature)>=0,slot < 5 || slot>=9,"slot {slot}, threshold {threshold}");
         }
     }
 }

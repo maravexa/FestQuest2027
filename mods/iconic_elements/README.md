@@ -1,5 +1,7 @@
 # Iconic Elements
 
+For the bounded original 1.327 rules mapping, stable evidence references and unresolved fidelity decisions, see the [engine reconstruction specification](ENGINE_RECONSTRUCTION.md) and [coverage ledger](ENGINE_EVIDENCE.md).
+
 Original Elements cards and rules inside the Godot Icons & Minions interface, illustrated only with bundled Iconic Elements artwork. The mod runs the pinned openEtG **Original** Rust engine with reviewed wiki-supported corrections. Converted Icons gameplay and saved mappings remain dormant while fidelity work continues.
 
 ## Build and play
@@ -73,7 +75,7 @@ Cards are square with top name bars, colored ATK/HP at bottom right and abilitie
 Creature abilities and activation costs remain visible inside each square above its stats. Adjacent board panels use one consistent gap. Creature cards are larger than permanents, while weapon, shield and Mark squares fill their support panel vertically. Permanent cards overlap on both axes while preserving a targetable center for every slot. Live spells retain their complete
 effect text beneath a bold `quanta cost : spell name` heading. Activated card rules use that same heading format; triggered rules use only the bold native ability name. Event labels such as Cast, Own Attack and Destroy are omitted. The compact caption below each field square uses the same native ability name. Random effects such as Chaos Seed and Pandemonium expose the selected ability on each affected creature and in attributed death log entries, distinguishing lethal damage from removal. Rules prose aligns left at the top of its section. Player HP
 follows native post-effect values through one healing/damage queue; Purify's tick
-precedes incoming attacks. Neurotoxin stacks, uses a yellow counted player/creature pip, and adds one poison per Neurotoxin stack for each card played, without doing immediate damage on that play; Adrenaline uses a green pip. The first lethal
+precedes incoming attacks. Original Neurotoxin is an on/off condition: repeated qualifying hits still add ordinary poison, but each affected card play adds only one poison without immediate damage. The existing yellow status pip displays the active condition; Adrenaline uses a green pip. The first lethal
 native result remains final even if a later committed effect heals that player.
 Blocking end-turn presentation retains the prior public turn, but cards already
 removed from a hand disappear immediately. The next draw, refreshed ability glows
@@ -362,3 +364,5 @@ default End Turn action. Mouse motion returns to pointer presentation. Touch pro
 Cancel Target while a target/discard is armed. Root dialogs and text input suppress board shortcuts;
 held directions require neutral after suspension. Existing native turn/presentation barriers remain
 unchanged, including manual actions overlapping cosmetic tails and LAN authoritative clocks.
+
+The [original-client gap audit](audit/ENGINE_GAP_AUDIT.md) provides the full structural/card/ability inventory, demonstrated differences and remaining coverage limits; [opt-in diagnostics](tests/audit_1327/README.md) preserve failing parity evidence without changing the normal suite.

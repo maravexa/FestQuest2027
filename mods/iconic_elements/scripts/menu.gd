@@ -684,9 +684,15 @@ func _show_results() -> void:
 	# Native resolution is atomic, but its retained board deliberately staggers the
 	# attack tracers. Keep the board mounted until the final hit (and negative HP)
 	# has actually been shown.
-	if _overlay.has_method("wait_for_presentations"):
-		await _overlay.wait_for_presentations()
-	if _overlay == null or not is_instance_valid(_overlay):
+	var result_view: Control = _overlay
+	var result_state: RefCounted = match_state
+	var result_rewards: RefCounted = _reward_flow
+	if result_view.has_method("wait_for_presentations"):
+		await result_view.wait_for_presentations()
+	if not is_inside_tree() or is_queued_for_deletion() or not is_instance_valid(result_view) \
+			or result_view.is_queued_for_deletion() or _overlay != result_view \
+			or match_state != result_state or _reward_flow != result_rewards \
+			or not result_rewards.profile_is_current():
 		return
 	_overlay.hide()
 	_overlay.process_mode = Node.PROCESS_MODE_DISABLED

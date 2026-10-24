@@ -1,0 +1,74 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -2383,6 +2383,22 @@
+ 		let index = self.getIndex(id);
+ 		if index != -1 {
+ 			let owner = self.get_owner(id);
++			// Original Nightfall withdrawal is real Voodoo damage, not merely a
++			// snapshot stat change. Capture slot-interleaved seats before unlinking.
++			// Eclipse/other aura changes remain outside this narrowly evidenced path.
++			let mut nightfall_dolls = Vec::new();
++			if self.cardset() == CardSet::Original && self.get_kind(id) == Kind::Permanent
++				&& self.get(id, Stat::card) == card::v_Nightfall
++				&& self.hasskill(id, Event::Hp, Skill::nightfall(1)) {
++				for slot in 0..23 {
++					for seat in 1..=self.players_len() {
++						let doll = self.get_player(seat).creatures[slot];
++						if doll != 0 && self.get(doll, Flag::voodoo) {
++							nightfall_dolls.push((doll, self.truehp(doll)));
++						}
++					}
++				}
++			}
+ 			match self.get_kind(id) {
+ 				Kind::Weapon => self.get_player_mut(owner).weapon = 0,
+ 				Kind::Shield => self.get_player_mut(owner).shield = 0,
+@@ -2402,6 +2418,14 @@
+ 					self.get_player_mut(owner).hand_remove(index as usize);
+ 				}
+ 				Kind::Player => (),
++			}
++			for (doll, hp_before) in nightfall_dolls {
++				let lost = hp_before - self.truehp(doll);
++				if lost > 0 && self.getIndex(doll) >= 0 {
++					let previous = self.presentation_context(doll, 3);
++					self.dmg(self.get_foe(self.get_owner(doll)), lost);
++					self.presentation_context(previous.0, previous.1);
++				}
+ 			}
+ 		}
+ 		index
+@@ -2742,6 +2766,7 @@
+ 		let mut data = ProcData { flags: ProcData::attackphase, ..ProcData::default() };
+ 		let mut patienceFlag = false;
+ 		let mut floodingIndex = 23;
++		let mut flooding_upkeep = Vec::new();
+ 		self.proc_data(Event::Beginattack, id, &mut data);
+ 		for i in 0..16 {
+ 			let pr = self.get_player(id).permanents[i];
+@@ -2757,7 +2782,12 @@
+ 				} else if self.get(pr, Flag::patience) {
+ 					patienceFlag = true;
+ 				}
+-				self.trigger_data(Event::OwnAttack, pr, 0, &mut data);
++				if flooding != 0 {
++					// Original creature traversal sees the source before failed upkeep.
++					flooding_upkeep.push(pr);
++				} else {
++					self.trigger_data(Event::OwnAttack, pr, 0, &mut data);
++				}
+ 				self.set(pr, Stat::casts, 1);
+ 			}
+ 			let pr = self.get_player(foe).permanents[i];
+@@ -2797,6 +2827,11 @@
+ 				{
+ 					self.die(cr);
+ 				}
++			}
++		}
++		for pr in flooding_upkeep {
++			if self.getIndex(pr) >= 0 {
++				self.trigger_data(Event::OwnAttack, pr, 0, &mut data);
+ 			}
+ 		}
+ 		let shield = self.get_shield(id);

@@ -1,0 +1,24 @@
+--- a/src/vanilla/cards.csv
++++ b/src/vanilla/cards.csv
+@@ -146,8 +146,8 @@
+ 3314|Overdrive|3|3|17|4|||acceleration|
+ 1315|Graviton Salvager|3|4|2|1|1|5|destroy=salvage|
+ 3315|Graviton Salvager|3|4|17|1|2|5|destroy=salvage|
+-1320|Amber Nymph|3|4|15|8|1|3|3=v_blackhole|
+-3320|Gravity Nymph|3|4|20|8|1|4|3=v_blackhole|
++1320|Amber Nymph|3|4|15|9|1|3|3=v_blackhole|
++3320|Gravity Nymph|3|4|20|9|1|4|3=v_blackhole|
+ 1330|Shard of Focus|3|4|6|6||1|0=accretion|
+ 3330|Shard of Focus|3|4|18|4||1|0=accretion|
+ 1350|Gravity Pendulum|3|2|0|0|||pend|pillar+stackable+additive+charges=1
+@@ -182,8 +182,8 @@
+ 3413|Basilisk Blood|4|3|17|1|||v_bblood|
+ 1414|Iridium Warden|4|4|2|1||3|1=guard|
+ 3414|Vanadium Warden|4|4|17|1||6|1=guard|
+-1415|Shard Golem|4|4|0|8||||token
+-3415|Shard Golem|4|4|0|8||||token
++1415|Shard Golem|4|4|0|8|||ownplay=shardgolem|token
++3415|Shard Golem|4|4|0|8|||ownplay=shardgolem|token
+ 1420|Auburn Nymph|4|4|15|8|4|8|3=v_bblood|
+ 3420|Earth Nymph|4|4|20|8|5|9|3=v_bblood|
+ 1430|Shard of Integrity|4|3|6|2|||v_integrity|

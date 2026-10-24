@@ -1,0 +1,13 @@
+--- a/src/vanilla/cards.csv
++++ b/src/vanilla/cards.csv
+@@ -286,8 +286,8 @@
+ 3711|Ulitharid|7|4|17|3|3|4|1:12=lobotomize|aquatic
+ 1712|Nymph's Tears|7|3|3|7|||v_nymph|
+ 3712|Nymph's Tears|7|3|17|6|||v_nymph|
+-1713|Flooding|7|2|3|3|||upkeep|flooding=7
+-3713|Flooding|7|2|17|2|||upkeep|flooding=7
++1713|Flooding|7|2|3|3|||upkeep|flooding=5
++3713|Flooding|7|2|17|2|||upkeep|flooding=5
+ 1714|Steam Machine|7|4|3|4||6|2:6=steam|aquatic
+ 3714|Steam Machine|7|4|17|5||15|2:6=steam|aquatic
+ 1715|Dry Spell|7|3|2|2|||dryspell|

@@ -156,7 +156,7 @@ func run() -> void:
 	await frames()
 	check(picker() == null and main._elements_instance == null and not FileAccess.file_exists(ProfileMgr.get_profile_path(Collection.FILE_NAME)), "cancel returns to main without allocating cards or a deck")
 	check(continuation_calls == [0, 1], "joined cancellation continuations run once without resuming canceled entries")
-	main._offer_elements_starter()
+	main._offer_ruleset_onboarding()
 	await frames()
 	check(picker() == null, "returning to main after cancel does not immediately reopen the picker")
 	main._campaign_btn.pressed.emit()

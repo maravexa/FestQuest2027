@@ -1629,7 +1629,7 @@ func _draw_player(side: int, rect: Rect2, friendly: bool) -> void:
 	# would rerun the shared font-size search, and repeating artwork binding would rebuild its atlas.
 	if identity.get_bottom_label() != name_text: identity.set_bottom_label(name_text)
 	var focus_signature: Array = [picture_focus.focal_point, picture_focus.zoom] if picture_focus != null else []
-	if identity._profile_source != picture_source or identity.get_meta("elements_picture_focus", null) != focus_signature:
+	if not identity.has_meta("elements_picture_focus") or identity._profile_source != picture_source or identity.get_meta("elements_picture_focus") != focus_signature:
 		identity.set_profile_texture(picture_source, picture_focus)
 		identity.set_meta("elements_picture_focus", focus_signature)
 	phase = _measure_bind_phase(&"elements.identity.portrait", phase)
