@@ -25,3 +25,15 @@ For **Icons & Minions TCG**, read [icons_tcg/AGENTS.md](icons_tcg/AGENTS.md), th
 - Use the smallest relevant existing check. For broad GDScript changes, follow [verification guidance](docs/systems/verification.md).
 - `docs/plans/` holds active work; remove completed plans after preserving durable outcomes. Git records development history.
 - `docs/archive/` contains other-domain history, not current TCG instructions. Exclude it from routine context searches. Dated reports and release history do not establish current behavior.
+
+## Local verification entry points
+
+Use the engine version pinned in [`.godot-version`](.godot-version) (currently
+4.7.2); `project.godot` declares the 4.7 feature line. From the repository root,
+`python3 tools/verify_tcg_docs.py` checks current documentation links/content and
+Git visibility without launching Godot. For behavior checks, select the smallest
+case via `python3 tools/run_tcg_contract_checks.py --godot godot --checks docs rules`
+and follow the prerequisites and isolation rules in the linked verification guide.
+Do not treat this example as a required full-game check for every edit. The runner
+writes disposable evidence/profiles; it does not prepare imports. Do not run builds,
+exports or integration workspaces as a side effect of instruction maintenance.

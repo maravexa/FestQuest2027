@@ -20,7 +20,7 @@ Classifications:
 
 | Document | Classification | Phase 2 disposition |
 | --- | --- | --- |
-| `CLAUDE.md` | Bridge | Preserve unchanged; extract durable knowledge over later phases. |
+| `CLAUDE.md` | Removed | Superseded by root/scoped AGENTS.md; see ADR 0112. |
 | `README.md` | Keep in place | Player/product entry point; remove its Claude-specific developer routing later. |
 | `CHANGELOG.md` | Keep in place | Release history. |
 | `KNOWN_ISSUES.md` | Keep in place | Current product issue tracking. |

@@ -16,7 +16,7 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 ENTRYPOINTS = (
-    "README.md", "AGENTS.md", "CLAUDE.md", "KNOWN_ISSUES.md",
+    "README.md", "AGENTS.md", "KNOWN_ISSUES.md",
     "icons_tcg/AGENTS.md", "docs/README.md", "docs/architecture/overview.md",
     "docs/systems/build-and-export.md", "docs/systems/verification.md",
     "docs/systems/combat/elements.md", "docs/systems/combat/README.md",
