@@ -2,6 +2,7 @@ extends Node
 const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 const Match = preload("res://mods/iconic_elements/scripts/match.gd")
 const Menu = preload("res://mods/iconic_elements/scripts/menu.gd")
+const Timing = preload("res://mods/iconic_elements/scripts/presentation_timing.gd")
 const Battle = preload("res://mods/iconic_elements/scripts/battle_view.gd")
 const LegacyLibrary = preload("res://mods/iconic_elements/scripts/card_editor.gd")
 const CollectionView = preload("res://mods/iconic_elements/scripts/collection_view.gd")
@@ -78,14 +79,13 @@ func run() -> void:
 	var view := ProbeView.new()
 	view.state = actual
 	menu._mount_overlay(view)
-	MiniGameSettings.set_video(&"tcg", &"animation_speed", 0)
+	MiniGameSettings.set_video(&"tcg", &"animation_speed", 2)
 	menu._on_action({"type": "end_turn"})
-	check(menu._play_pending and actual.turn == 1, "Instant still returns control before AI executes")
-	var budget := 600
-	while menu._play_pending and budget > 0:
+	check(menu._play_pending and actual.turn == 1, "Fastest still returns control before AI executes")
+	var deadline := Time.get_ticks_msec() + 10000
+	while menu._play_pending and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
-		budget -= 1
-	check(budget > 0 and actual.state_hash == expected.state_hash, "frame-paced AI reaches the same native state as synchronous reference")
+	check(not menu._play_pending and actual.state_hash == expected.state_hash, "frame-paced AI reaches the same native state as synchronous reference")
 	var yielded := view.frames.size() >= 2
 	for index: int in range(1, view.frames.size()):
 		yielded = yielded and view.frames[index] > view.frames[index - 1]
@@ -99,13 +99,13 @@ func run() -> void:
 	var accelerated_view := ProbeView.new()
 	accelerated_view.state = accelerated
 	menu._mount_overlay(accelerated_view)
-	MiniGameSettings.set_video(&"tcg", &"animation_speed", 2)
+	MiniGameSettings.set_video(&"tcg", &"animation_speed", 0)
 	menu._on_action({"type": "end_turn"})
 	var waiting_revision: int = accelerated.revision
 	await get_tree().process_frame
 	check(accelerated.revision == waiting_revision, "Slow keeps the AI waiting between visible actions")
 	MiniGameSettings.set_video(&"tcg", &"animation_speed", 2)
-	await get_tree().create_timer(0.08).timeout
+	await get_tree().create_timer(Timing.handoff_delay() + 0.2).timeout
 	check(accelerated.revision > waiting_revision, "speed change applies to the current pending delay")
 	menu._close_overlay()
 	await get_tree().process_frame
@@ -116,7 +116,7 @@ func run() -> void:
 	var closing_view := ProbeView.new()
 	closing_view.state = canceled
 	menu._mount_overlay(closing_view)
-	MiniGameSettings.set_video(&"tcg", &"animation_speed", 2)
+	MiniGameSettings.set_video(&"tcg", &"animation_speed", 0)
 	menu._on_action({"type": "end_turn"})
 	var before: int = canceled.revision
 	menu._close_overlay()
@@ -129,13 +129,13 @@ func run() -> void:
 	var pause_view := Battle.new()
 	pause_view.configure(catalog, paused)
 	menu._mount_overlay(pause_view)
-	MiniGameSettings.set_video(&"tcg", &"animation_speed", 0)
+	MiniGameSettings.set_video(&"tcg", &"animation_speed", 2)
 	menu._on_action({"type": "end_turn"})
 	pause_view._show_pause_overlay()
 	var paused_revision: int = paused.revision
 	for index: int in 5:
 		await get_tree().process_frame
-	check(paused.revision == paused_revision and menu._play_pending, "actual PauseOverlay suspends Instant AI without committing another action")
+	check(paused.revision == paused_revision and menu._play_pending, "actual PauseOverlay suspends fastest AI without committing another action")
 	check(pause_view.is_presenting_actions(), "pause fixture overlaps the real opening presentation")
 	# Opening presentation and pause are independent gates. Let the real coin
 	# finish while paused so resuming tests pause, not an unrelated frame budget.
@@ -145,7 +145,7 @@ func run() -> void:
 	check(not pause_view.is_presenting_actions(), "opening presentation completes within its bounded fixture deadline")
 	check(paused.revision == paused_revision and menu._play_pending, "finishing presentation does not release AI while pause remains open")
 	pause_view._pause_overlay._on_resume()
-	await get_tree().create_timer(0.8).timeout
+	await get_tree().create_timer(Timing.handoff_delay() + 0.2).timeout
 	check(paused.revision > paused_revision, "resuming the actual pause overlay releases pending AI")
 	# Hold a presentation tail through the production remove-child/queue-free close path.
 	pause_view._timeline.effects_active = func() -> bool: return true
