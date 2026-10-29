@@ -25,7 +25,7 @@ var _stack_count: Label
 var _title_band: ColorRect
 var _stat_band: ColorRect
 const COUNTED_STATES = ["poison", "adrenaline", "dive", "lives", "neuro", "sosa",
-	"steam", "storedpower", "swarmhp", "nova", "nova2", "gpull", "mode", "shardgolem"]
+	"steam", "storedpower", "nova", "nova2", "gpull", "mode", "shardgolem"]
 var _generation_orb: TextureRect
 var _status_pips: Dictionary = {}
 var _state_overlays: Dictionary = {}
@@ -139,7 +139,7 @@ func refresh_presentation() -> void:
 	var flags: Array = data.get("flags", []) if data.get("flags", []) is Array else []
 	var display_flags := ["immaterial", "momentum", "airborne", "aquatic", "nocturnal", "poisonous",
 		"ranged", "voodoo", "reflective", "cloak", "aflatoxin", "neuro", "psionic", "patience",
-		"appeased", "drawlock", "golem", "mutant", "pendstate", "precognition", "protectdeck",
+		"appeased", "drawlock", "golem", "mutant", "precognition", "protectdeck",
 		"ready", "sabbath", "sanctuary", "tunnel", "vindicated", "bug"]
 	for key: String in display_flags:
 		if key == "neuro" and int(data.get("neuro", native_status.get("neuro", 0))) != 0:

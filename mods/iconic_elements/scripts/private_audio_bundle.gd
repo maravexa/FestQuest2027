@@ -8,6 +8,19 @@ const MAX_BYTES := 2000000
 # Verified reference decode of the original 2475 MP3; bytes remain private.
 const PCM_SHA256 := {"2475": "d068a7cfda3b08fb2023d76351d6095cf84d63eadca6cbc4a71744c9bbb87288"}
 static var _pcm: Dictionary = {}
+static var _source_clips: Dictionary = {}
+const SOURCE := "res://mods/iconic_elements/private_source_audio/"
+static func source_enabled() -> bool:
+	return OS.has_feature("editor") and FileAccess.file_exists(SOURCE + "15.mp3")
+
+static func source_clip(id: String) -> PackedByteArray:
+	if not source_enabled() or not HASHES.SHA256.has(id): return PackedByteArray()
+	if _source_clips.has(id): return _source_clips[id]
+	var path := SOURCE + id + ".mp3"
+	if FileAccess.get_sha256(path) != HASHES.SHA256[id]: return PackedByteArray()
+	_source_clips[id] = FileAccess.get_file_as_bytes(path)
+	return _source_clips[id]
+
 const PACKAGED := "res://private_elements_audio/bundle.json"
 static var _clips: Dictionary = {}
 static var _packaged_clips: Dictionary = {}
@@ -141,6 +154,9 @@ static func clip(id: String) -> PackedByteArray:
 
 ## Optional verified decoder-normalized source; legacy bundles retain MP3 playback.
 static func reference_pcm(id: String) -> PackedByteArray:
+	if source_enabled() and PCM_SHA256.has(id) and not _pcm.has(id):
+		var path := SOURCE + id + ".reference.f32"
+		if FileAccess.get_sha256(path) == PCM_SHA256[id]: _pcm[id] = FileAccess.get_file_as_bytes(path)
 	if bundled_enabled():
 		bundled_clip(id)
 	elif OS.has_feature("editor") and OS.get_environment("ICONIC_PRIVATE_AUDIO") == "1":

@@ -502,7 +502,7 @@ impl NativeEngine {
 
     /// Preview the active side's automatic attacks without consuming authoritative RNG or state.
     /// `raw` is the visible, pre-defence sum (creatures plus weapon); `actual` comes from resolving
-    /// the same end-turn on a clone and therefore includes shields, dodges, gravity pull and other
+    /// the same end-turn on a clone and therefore includes deterministic shields, gravity pull and other
     /// Original rules which can redirect or prevent player HP loss.
     fn damage_forecast(&self, request: &Value) -> Result<Value, String> {
         let g = self.game.as_ref().ok_or("Match has not started")?;
@@ -526,7 +526,18 @@ impl NativeEngine {
         let mut preview = self.clone();
         // Forecast either board from the state visible now. Only the clone's turn pointer changes;
         // the authoritative current player and RNG remain untouched.
-        preview.game.as_mut().unwrap().turn = attacker;
+        let forecast_game = preview.game.as_mut().unwrap();
+        forecast_game.turn = attacker;
+        // A preview must not disclose the next random shield roll. Remove only probabilistic
+        // attack evasion on the clone; deterministic block and authoritative RNG are untouched.
+        let shield = forecast_game.get_player(target).shield;
+        if shield != 0 {
+            let stochastic: Vec<_> = forecast_game.iter_skills(shield)
+                .flat_map(|(event, skills)| skills.iter().copied().map(move |skill| (event, skill)))
+                .filter(|(_, skill)| matches!(skill, Skill::evade(chance) if *chance < 100))
+                .collect();
+            for (event, skill) in stochastic { forecast_game.rmskill(shield, event, skill); }
+        }
         preview.commit(GameMove::End(discard));
         let actual: i64 = preview.observations.iter()
             .filter(|event| event["type"] == "damage" && event["cause"] == "attack"
@@ -788,6 +799,54 @@ mod observation_tests {
         let rejected = NativeEngine::default().request(json!({"cmd":"start","seed":17,
             "decks":[vec![1600;30],vec![1700;30]],"marks":[6,7],"pets":[1100,0]}));
         assert_eq!(rejected["ok"], false, "non-creature Oracle pets are rejected");
+    }
+
+    #[test]
+    fn forecast_hides_random_dodge_without_changing_real_rng() {
+        for side in 0..2 { for seed in 1..25 {
+            let mut engine = NativeEngine::default();
+            engine.request(json!({"cmd":"start","starting_side":side,"seed":seed,
+                "decks":[vec![1600;30],vec![1700;30]],"marks":[6,7]}));
+            let g = engine.game.as_mut().unwrap();
+            let owner = side as i16 + 1; let foe = g.get_foe(owner);
+            let attacker = g.new_thing(1100,owner);
+            g.set_kind(attacker,Kind::Creature); g.set(attacker,Stat::atk,7); g.addCrea(owner,attacker);
+            let shield = g.new_thing(1904,foe); g.setShield(foe,shield);
+            g.set(shield,Stat::hp,2); g.setSkill(shield,Event::Shield,&[Skill::evade(50)]);
+            let before = g.hash(); let next = g.clone().next32();
+            let forecast = engine.request(json!({"cmd":"forecast","side":side}));
+            assert_eq!(forecast["actual"],5,"random dodge cannot affect displayed damage");
+            let g = engine.game.as_mut().unwrap();
+            assert_eq!(g.hash(),before); assert_eq!(g.clone().next32(),next);
+            g.setSkill(shield,Event::Shield,&[Skill::evade100]);
+            assert_eq!(engine.request(json!({"cmd":"forecast","side":side}))["actual"],0);
+        }}
+    }
+
+    #[test]
+    fn consecutive_generators_attribute_actual_gains_to_current_source() {
+        for side in 0..2 {
+            let mut engine = NativeEngine::default();
+            engine.request(json!({"cmd":"start","starting_side":side,"seed":19,
+                "decks":[vec![1600;30],vec![1700;30]],"marks":[6,7]}));
+            let mut sources = Vec::new();
+            for code in [1002,1150,1250,1350,1450,1550,1650,1750,1850,1950,2050,2150,2250] {
+                let result=engine.request(json!({"cmd":"sandbox","operation":"spawn","side":side,"zone":"permanent","code":code}));
+                assert_eq!(result["ok"],true,"spawn {code}: {result}");
+                let units=result["state"]["players"][side]["permanents"].as_array().unwrap();
+                sources.push(units.last().unwrap()["uid"].as_i64().unwrap());
+            }
+            for phase in 0..2 {
+                engine.game.as_mut().unwrap().turn = side as i16 + 1;
+                let result=engine.request(json!({"cmd":"action","type":"end_turn","side":side}));
+                assert_eq!(result["ok"],true);
+                let gains: Vec<_>=result["state"]["observations"].as_array().unwrap().iter()
+                    .filter(|e| e["type"]=="quanta" && e["amount"].as_i64().unwrap_or(0)>0).collect();
+                for source in &sources {
+                    assert!(gains.iter().any(|e| e["source_uid"].as_i64()==Some(*source)),"missing source {source}, phase {phase}: {gains:?}");
+                }
+            }
+        }
     }
 
     #[test]

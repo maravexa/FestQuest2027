@@ -86,7 +86,8 @@
       "presentation-semantic-av-game.patch",
       "patches/parity-timing-game.rs.patch",
       "patches/presentation-state-game.rs.patch",
-      "patches/ability-audio-game.rs.patch"
+      "patches/ability-audio-game.rs.patch",
+      "quanta-active-source-game.patch"
     ],
     "src/rs/src/text.rs": [
       "custom-cards-text.patch",

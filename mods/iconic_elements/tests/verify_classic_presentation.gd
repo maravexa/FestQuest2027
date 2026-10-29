@@ -3,6 +3,7 @@ extends Node
 const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 const Match = preload("res://mods/iconic_elements/scripts/match.gd")
 const Battle = preload("res://mods/iconic_elements/scripts/battle_view.gd")
+const AV = preload("res://mods/iconic_elements/scripts/semantic_av.gd")
 const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
 const ProfileGuard = preload("res://mods/iconic_elements/tests/test_profile_guard.gd")
 var failures := 0
@@ -211,6 +212,7 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 	var old_speed := MatchAnimation.speed_index()
 	var effect := {"type": "attack_target", "side": 0, "source_side": 0, "target_side": 1,
 		"source_uid": 1000, "target_uid": 1100, "source_kind": "creature", "target_kind": "creature", "damage": 8, "element": 7}
+	var impact_sound: StringName = &"elements_private/34" if AV.private_enabled() else &"attack_physical"
 	for level in [0, 1, 2]:
 		MiniGameSettings.set_video(&"tcg", &"animation_speed", level)
 		var trace: Dictionary = battle._combat_event_with_positions(effect.duplicate())
@@ -220,13 +222,13 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 			"target_uid": 1100, "target_kind": "creature", "amount": -8, "hp_after": 2,
 			"presentation_id": trace.presentation_id})
 		health.hp_after = hp_after
-		AudioMgr._last_played_ms.erase(&"attack_physical")
+		AudioMgr._last_played_ms.erase(impact_sound)
 		var beat: Array[Dictionary] = [trace, health]
 		battle._present_combat_beat(beat)
 		check(battle.is_presenting_actions(), "active causal beat locks input")
 		check(battle._ability_tracers._arrows.size() == 1 and battle._floating_health.is_empty(),
 			"tracer travels before damage text at every speed")
-		check(not AudioMgr._last_played_ms.has(&"attack_physical") and battle._unit_controls[1100].data.hp != hp_after,
+		check(not AudioMgr._last_played_ms.has(impact_sound) and battle._unit_controls[1100].data.hp != hp_after,
 			"impact sound and native health wait for tracer arrival")
 		if not battle._ability_tracers._arrows.is_empty():
 			var arrow: Dictionary = battle._ability_tracers._arrows[0]
@@ -235,7 +237,7 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 			check(arrow.color_override == Adapter.element_text_color(7), "native element colors the tracer")
 			battle._ability_tracers._process(arrow.travel_time + 0.001)
 		check(battle._floating_health.size() == 2 and battle._floating_health.any(func(label: Label) -> bool:
-				return label.text == "8") and AudioMgr._last_played_ms.has(&"attack_physical")
+				return label.text == "8") and AudioMgr._last_played_ms.has(impact_sound)
 			and battle._unit_controls[1100].data.hp == hp_after,
 			"source outcome, target damage, sound and HP update together at arrival")
 		check(is_equal_approx(Timing.step_delay(), Timing.STEP_SECONDS[level]), "Elements cadence uses 0.50, 0.25 and 0.05 second delays")
@@ -418,13 +420,15 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 	var dodge := effect.duplicate()
 	dodge.damage = 0
 	dodge.outcome = "dodge"
+	AudioMgr._last_played_ms.erase(&"elements_private/34")
 	AudioMgr._last_played_ms.erase(&"attack_miss")
 	AudioMgr._last_played_ms.erase(&"attack_physical")
 	battle._show_ability_tracer(battle._combat_event_with_positions(dodge))
 	if not battle._ability_tracers._arrows.is_empty():
 		battle._ability_tracers._process(1.0)
-	check(AudioMgr._last_played_ms.has(&"attack_miss") and not AudioMgr._last_played_ms.has(&"attack_physical"),
-		"dodge uses a distinct miss sound without a hit sound")
+	check(AudioMgr._last_played_ms.has(&"attack_miss") == not AV.private_enabled()
+		and not AudioMgr._last_played_ms.has(&"attack_physical") and not AudioMgr._last_played_ms.has(&"elements_private/34"),
+		"dodge preserves private original silence or public fallback miss, without a hit cue")
 	check(battle._floating_health[0].text == "MISS", "dodge displays MISS")
 	await await_cosmetics(battle)
 	var landed := effect.duplicate()

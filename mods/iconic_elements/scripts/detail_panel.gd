@@ -6,6 +6,8 @@ const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 var _rules_bbcode := ""
 var _presentation: Variant
 var _art_stats: RichTextLabel
+var _badge_row: RichTextLabel
+var _badge_text := ""
 ## Browser tiles render this panel at a fraction of its authored size. They crop
 ## overflowing prose instead of creating tiny nested scroll regions.
 var compact_mode := false
@@ -39,6 +41,7 @@ func _apply_presentation(data: Dictionary) -> void:
 			old_footer.hide()
 		if _art_stats != null:
 			_art_stats.hide()
+		if _badge_row != null: _badge_row.hide()
 		_rules_bbcode = ""
 		_atk_ability_text.text = ""
 		_card_name_label.text = ""
@@ -85,9 +88,24 @@ func _apply_presentation(data: Dictionary) -> void:
 	_atk_ability_cell.add_theme_stylebox_override("panel", ability_style)
 	_rules_bbcode = Adapter.formatted_rules(data)
 	var conditions := Adapter.status_lines_bbcode(data).filter(func(line: String) -> bool: return not line.contains("Charges "))
-	if not conditions.is_empty():
-		var status_text := "[color=#b9c4d4]%s[/color]" % "\n".join(conditions)
-		_rules_bbcode = status_text if _rules_bbcode.is_empty() else "%s\n%s" % [_rules_bbcode, status_text]
+	_badge_text = "  ".join(conditions)
+	if _badge_row == null:
+		var column := VBoxContainer.new()
+		_atk_ability_cell.remove_child(_atk_ability_text)
+		_atk_ability_cell.add_child(column)
+		column.add_child(_atk_ability_text)
+		_atk_ability_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_badge_row = RichTextLabel.new()
+		_badge_row.name = "ElementsStatusRow"
+		_badge_row.bbcode_enabled = true
+		_badge_row.autowrap_mode = TextServer.AUTOWRAP_OFF
+		_badge_row.scroll_active = false
+		_badge_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		column.add_child(_badge_row)
+		_badge_row.resized.connect(_fit_badges)
+	_badge_row.visible = not _badge_text.is_empty()
+	_badge_row.tooltip_text = " · ".join(Adapter.status_lines(data))
+	_fit_badges()
 	_atk_ability_text.scroll_active = not compact_mode
 	_atk_ability_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_atk_ability_text.vertical_alignment = VERTICAL_ALIGNMENT_TOP
@@ -202,13 +220,8 @@ func _configure_footer(data: Dictionary) -> void:
 	for child: Node in badges.get_children():
 		badges.remove_child(child)
 		child.queue_free()
-	for entry: Dictionary in Adapter.status_entries(data):
-		var badge := StatusPip.new()
-		badge.custom_minimum_size = Vector2(34, 34)
-		badges.add_child(badge)
-		var status: Dictionary = data.get("status", {})
-		badge.configure(str(entry.key), int(data.get(entry.key, status.get(entry.key, 1))))
-		badge.tooltip_text = str(entry.label)
+	# Status badges and labels live only in the description bottom row.
+	badges.hide()
 	(footer.get_node("UpgradeStar") as Label).text = "★" if bool(data.get("upgraded", false)) else ""
 
 func _configure_art_stats(data: Dictionary) -> void:
@@ -304,3 +317,13 @@ func _update_quanta_size(holder: Label, value: RichTextLabel) -> void:
 	var point := holder.get_theme_font_size("font_size")
 	value.add_theme_font_size_override("normal_font_size", point)
 	value.text = str(value.get_meta("quanta_bbcode", "")).replace("14x14", "%dx%d" % [maxi(14, point - 4), maxi(14, point - 4)])
+
+func _fit_badges() -> void:
+	if _badge_row == null or _badge_text.is_empty(): return
+	var point := 22
+	while point > 1:
+		_badge_row.add_theme_font_size_override("normal_font_size", point)
+		_badge_row.text = _badge_text.replace("14x14", "%dx%d" % [point, point])
+		if _badge_row.get_content_width() <= _badge_row.size.x: break
+		point -= 1
+	_badge_row.custom_minimum_size.y = point + 4

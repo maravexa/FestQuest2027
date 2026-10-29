@@ -91,7 +91,7 @@ static func placement_stream(row: Dictionary) -> AudioStream:
 	return result
 
 static func placement_for(id: String, key: String, target_kind: String = "creature") -> Dictionary:
-	var aliases := {"death": "die2", "snipe": "arrow", "sniper": "arrow", "antimatter": "entropy", "enchant": "immortal", "quint": "immortal", "dshield": "immortal", "precognition": "hasten", "evolve": "hatch", "rebirth": "hatch", "readiness": "hatch", "deadalive": "fakedeath", "stoneform": "stoneskin", "bless": "holy light", "shield_block": "stoneskin", "lobotomize": "parallel", "parallel_copy": "parallel", "reverse time": "hatch", "rewind": "hatch", "parallel universe": "parallel", "ice bolt": "icebolt", "fire bolt": "firebolt", "drain life": "drainlife", "poison_applied": "poison", "heal": "heal", "holylight": "holy light", "gpullspell": "gravity pull", "mitosisspell": "mitosis", "swave": "Shockwave", "sskin": "stoneskin"}
+	var aliases := {"death": "die2", "snipe": "arrow", "sniper": "arrow", "antimatter": "entropy", "enchant": "immortal", "quint": "immortal", "dshield": "immortal", "precognition": "hasten", "evolve": "hatch", "rebirth": "hatch", "readiness": "hatch", "deadalive": "fakedeath", "stoneform": "stoneskin", "bless": "holy light", "shield_block": "stoneskin", "lobotomize": "parallel", "parallel_copy": "parallel", "reverse time": "hasten", "rewind": "hasten", "parallel universe": "parallel", "ice bolt": "icebolt", "fire bolt": "firebolt", "drain life": "drainlife", "poison_applied": "poison", "heal": "heal", "holylight": "holy light", "gpullspell": "gravity pull", "mitosisspell": "mitosis", "swave": "Shockwave", "sskin": "stoneskin"}
 	key = str(aliases.get(key, key))
 	var nested := {"icebolt": "2420", "firebolt": "2424", "nova": "2700", "nova2": "2700", "blacknova": "2700", "drainlife": "2470"}
 	if nested.has(key):
@@ -253,7 +253,7 @@ static func cue(event: Dictionary) -> Dictionary:
 	return {"semantic": semantic, "sound": values[0], "original": values[1], "particle": values[2]}
 
 static func private_enabled() -> bool:
-	return Bundle.bundled_enabled() or (OS.get_environment("ICONIC_PRIVATE_AUDIO") == "1" \
+	return Bundle.source_enabled() or Bundle.bundled_enabled() or (OS.get_environment("ICONIC_PRIVATE_AUDIO") == "1" \
 		and (OS.has_feature("editor") or OS.has_feature("private_elements_audio")))
 
 static func external_root_allowed(root: String, resource_root: String, user_root: String) -> bool:
@@ -267,7 +267,7 @@ static func external_root_allowed(root: String, resource_root: String, user_root
 static func original_stream(id: String) -> AudioStreamMP3:
 	if id.is_empty() or not HASHES.SHA256.has(id):
 		return null
-	var imported := Bundle.bundled_clip(id) if Bundle.bundled_enabled() else Bundle.clip(id)
+	var imported := Bundle.bundled_clip(id) if Bundle.bundled_enabled() else Bundle.source_clip(id) if Bundle.source_enabled() else Bundle.clip(id)
 	if not imported.is_empty():
 		var stream := AudioStreamMP3.new()
 		stream.data = imported
@@ -296,7 +296,7 @@ const ABILITY_CLIPS := {
 	"precognition": ["2441"], "evolve": ["200", "2397"], "rebirth": ["200", "2397"],
 	"readiness": ["200", "2397"], "deadalive": ["2475"], "stoneform": ["2492"], "bless": ["37"],
 	"parallel": ["2427"], "parallel universe": ["2427"],
-	"adrenaline": ["2489"], "rewind": ["200", "2397"], "reverse time": ["200", "2397"],
+	"adrenaline": ["2489"], "rewind": ["2441"], "reverse time": ["2441"],
 	"hatch": ["200", "2397"], "deja": ["2400"], "dejavu": ["2400"],
 	"lightning": ["33"], "dive": ["2406"], "holylight": ["37"], "holy light": ["37"],
 	"hasten": ["2441"], "lobotomize": ["2427"], "immolate": ["2412"],
@@ -560,7 +560,7 @@ static func jukebox_entries() -> Array[Dictionary]:
 	for id: String in HASHES.SHA256:
 		if original_stream(id) == null: continue
 		result.append({"id": StringName("elements_private/" + id), "kind": "sfx",
-			"title": "Elements original " + id, "group": "Elements (private)",
+			"title": clip_title(id), "group": "Elements (private)",
 			"path": "", "elements_clip": id})
 	return result
 static func jukebox_stream(id: String) -> AudioStream:
@@ -591,3 +591,12 @@ static func _play_custom(event: Dictionary, card: Dictionary) -> bool:
 		if stream != null: AudioMgr.play_sfx_stream(StringName(id), stream, 0.0, 0.0, owner)
 	else: AudioMgr.play_sfx(StringName(id))
 	return true
+
+const CLIP_LABELS := {
+	"2397": "Fast ticking", "2441": "Slow ticking · Reverse Time",
+	"2479": "Explosion-like (tentative)", "2489": "Adrenaline · jungle-cat meow",
+	"2496": "Angry bull/cow (tentative)", "2520": "Water noises · flooding? (tentative)",
+	"36": "False God music", "37": "Soft healing", "39": "Original piano theme music",
+}
+static func clip_title(id: String) -> String:
+	return "Elements " + id + " · " + str(CLIP_LABELS[id]) if CLIP_LABELS.has(id) else "Elements original " + id

@@ -366,3 +366,21 @@ held directions require neutral after suspension. Existing native turn/presentat
 unchanged, including manual actions overlapping cosmetic tails and LAN authoritative clocks.
 
 The [original-client gap audit](audit/ENGINE_GAP_AUDIT.md) provides the full structural/card/ability inventory, demonstrated differences and remaining coverage limits; [opt-in diagnostics](tests/audit_1327/README.md) preserve failing parity evidence without changing the normal suite.
+
+## Private checkout audio
+
+This private repository includes all 33 original extracted sound/music definitions in
+`private_source_audio/`. Ordinary Godot editor play automatically resolves the verified
+files; no external launcher, import, or enable switch is needed. Developer jukebox and
+card-editor choices keep numeric IDs alongside descriptive labels. Tentative labels
+are descriptions, not assertions about original callers. Music 36 and 39 is available
+for preview/selection; this does not replace base-game background music.
+
+Reverse Time uses user-selected slow ticking **2441**. Precognition and Sundial retain
+2441: original action 96403 offsets 12360 and 3930 invoke `hasten`; its placement uses
+2441. Clip 2397 is labeled fast ticking without changing those original mappings.
+
+Public/default exports exclude the private source directory. The export plugin and
+artifact boundary check remain active; explicit private export injection is unchanged.
+Never make this repository/assets public. The completed seventh quest is the final
+campaign quest; no first-upgrade quest or changed achievement criteria were introduced.

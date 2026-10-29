@@ -57,7 +57,7 @@ func run() -> void:
 	check(AV.cue({"type":"quanta"}).sound == "", "no invented original quanta sound")
 	check(AV.original_ids({"type":"ability_used"}, {"skills":[{"event":"cast","skills":[{"id":"nova"}]}]}) == ["40"], "untargeted catalogue-array cast route")
 	check(AV.original_ids({"type":"ability_target","ability_name":"Ice Bolt"}) == ["2412","2413"], "native display-name shared Ice Bolt clips")
-	check(AV.original_ids({"type":"ability_target","ability_name":"Reverse Time"}) == ["200","2397"], "shared hatch cue for Reverse Time")
+	check(AV.original_ids({"type":"ability_target","ability_name":"Reverse Time"}) == ["2441"], "requested slow ticking cue for Reverse Time")
 	check(AV.original_ids({"type":"ability_target","ability_name":"Unmapped"}).is_empty(), "unknown original cue is not a generic replacement")
 	check(AV.cue({"type":"replace"}).original == "", "replacement remains explicit remaster cue")
 	check(AV.external_root_allowed("/private/sounds", "", "/profiles"), "empty packed resource root is not a universal prefix")

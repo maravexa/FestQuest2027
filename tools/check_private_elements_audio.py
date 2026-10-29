@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject recovered original MP3s in source, Git index, or a ZIP/APK artifact.
+"""Permit exact private source assets; reject misplaced payloads and public ZIP/APK artifacts.
 
 Fingerprints are public metadata, not assets. This is an accidental-inclusion
 check, not a DRM system: deliberate transcoding or bypassing Git hooks can evade it.
@@ -32,6 +32,14 @@ def inspect(data, name, forbidden):
             pass
     return []
 
+PRIVATE_SOURCE = "mods/iconic_elements/private_source_audio/"
+def approved_source(data, name):
+    # Path AND pinned identity must match. Artifact scans never use this exception.
+    expected=dict(re.findall(r'"(\d+)": "([0-9a-f]{64})"', FINGERPRINTS.read_text()))
+    allowed={PRIVATE_SOURCE+i+'.mp3':h for i,h in expected.items()}
+    allowed[PRIVATE_SOURCE+'2475.reference.f32']='d068a7cfda3b08fb2023d76351d6095cf84d63eadca6cbc4a71744c9bbb87288'
+    return name in allowed and hashlib.sha256(data).hexdigest()==allowed[name]
+
 def check_index(root=ROOT):
     bad=[]; forbidden=fingerprints()
     names=subprocess.check_output(['git','ls-files','-z'],cwd=root).split(b'\0')
@@ -40,7 +48,7 @@ def check_index(root=ROOT):
         name=raw.decode()
         # Read staged blobs, not just the working tree (staged deletions/replacements matter).
         p=subprocess.run(['git','show',':'+name],cwd=root,capture_output=True)
-        if p.returncode==0: bad+=inspect(p.stdout,name,forbidden)
+        if p.returncode==0 and not approved_source(p.stdout,name): bad+=inspect(p.stdout,name,forbidden)
     return bad
 
 def check_source(root=ROOT):
@@ -49,7 +57,8 @@ def check_source(root=ROOT):
         rel=p.relative_to(root)
         if any(n in {'.git','.godot','target','build'} for n in rel.parts):continue
         if p.is_file() and p.stat().st_size <= 32_000_000:
-            bad+=inspect(p.read_bytes(),str(rel),forbidden)
+            data=p.read_bytes()
+            if not approved_source(data,str(rel)):bad+=inspect(data,str(rel),forbidden)
     return bad
 
 

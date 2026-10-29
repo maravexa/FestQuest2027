@@ -1207,6 +1207,8 @@ func _show_ability_tracer(event: Dictionary, on_arrival: Callable = Callable()) 
 	var tracer_particle := AbilityPresentation.tracer(settings, ParticleDefaults.event_tracer(element, source_card, event))
 	if tracer_particle != &"__none__" and SharedParticlePresetLibrary.load_by_id(str(tracer_particle), &"iconic_elements") == null:
 		tracer_particle = ParticleDefaults.event_tracer(element, source_card, event)
+	var effect_only := ParticleDefaults.effect_only(event, source_card) and str(settings.get("projectile_style", "")).is_empty() and str(settings.get("tracer_particle_id", "")).is_empty()
+	if effect_only: tracer_particle = &""
 	var authored_impact := StringName(str(settings.get("impact_particle_id", "")))
 	var impact_particle := ParticleDefaults.impact_for(element, authored_impact)
 	if impact_particle != &"__none__" and SharedParticlePresetLibrary.load_by_id(
@@ -1217,7 +1219,7 @@ func _show_ability_tracer(event: Dictionary, on_arrival: Callable = Callable()) 
 	request.duration_scale = duration
 	var source_tile: Control = _unit_controls.get(int(event.get("source_uid", -1)))
 	request.vfx_scale = maxf(.3, source_tile.size.x / 100.0) if is_instance_valid(source_tile) else 1.0
-	request.attack_type = int(event.get("attack_type", Constants.AttackType.MELEE))
+	request.attack_type = Constants.AttackType.RANGED if effect_only else int(event.get("attack_type", Constants.AttackType.MELEE))
 	request.offset = event.get("tracer_offset", Vector2.ZERO)
 	request.color_override = Adapter.element_text_color(element)
 	request.tracer_particle_id = tracer_particle

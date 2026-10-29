@@ -4,7 +4,7 @@
     "iconic_elements_native.linux.x86_64.so": {
       "profile": "release",
       "rules_revision": "0.7.3-Alpha",
-      "sha256": "aec017b485a82faad270473551dfec4567b72f013f31052415ce61d2fa4e7fd5",
+      "sha256": "4fffab22a7e4dd27d4e670cebfbfe366198949bb39c00e96a10fe1ee7c32e788",
       "target": "x86_64-unknown-linux-gnu"
     },
     "libiconic_elements_native.android.arm64.so": {

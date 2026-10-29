@@ -1,0 +1,20 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -3044,7 +3044,7 @@
+ 	}
+ 
+ 	fn observe_quanta(&mut self, id: i16, element: i16, before: u8, after: u8) {
+-		let source = if self.quanta_source != 0 { self.quanta_source } else if self.presentation_context.0 != 0 { self.presentation_context.0 } else { id };
++		let source = if self.presentation_context.0 != 0 { self.presentation_context.0 } else if self.quanta_source != 0 { self.quanta_source } else { id };
+ 		self.observe(13, id, source, element, after as i16 - before as i16);
+ 		if let Some(events) = self.observations.as_mut() {
+ 			let n = events.len(); events[n - 6] = after as i16;
+@@ -3304,7 +3304,7 @@
+ 	}
+ 
+ 	pub fn fx(&mut self, id: i16, fx: Fx) {
+-		if matches!(fx, Fx::Quanta(n, _) if n > 0) { self.quanta_source = id; }
++		if self.presentation_context.0 == 0 && matches!(fx, Fx::Quanta(n, _) if n > 0) { self.quanta_source = id; }
+ 		// Keep visual-only skill triggers in the same causal stream. Mutations with
+ 		// dedicated observations must not emit a second generic impact.
+ 		if self.has_id(id) && !matches!(fx, Fx::Quanta(_, _) | Fx::Dmg(_) | Fx::Heal(_) | Fx::Death | Fx::Poison(_) | Fx::Freeze(_) | Fx::Delay(_) | Fx::Sfx(_) | Fx::StartPos(_) | Fx::EndPos(_)) {

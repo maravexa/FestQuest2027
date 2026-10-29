@@ -35,3 +35,15 @@ static func event_tracer(element: int, card: Dictionary, event: Dictionary, auth
 	if code in ELECTRIC_CAST_CODES and str(event.get("type", "")) in ["ability_target", "ability_name", "ability_resolved"]:
 		return &"common_lightning_bolt"
 	return tracer_for(element)
+
+# Direct damage remains a beam even when a shield absorbs it. Removal, poison,
+# healing and stat changes use the shared ranged darts, not a zero-damage heuristic.
+const DIRECT_DAMAGE := ["catapult", "devour", "dryspell", "ignite", "rage", "lightning", "snipe", "swave",
+	"blackhole", "dessication", "drainlife", "firebolt", "firewall", "holylight", "icebolt",
+	"storm", "thorn", "vampire", "obsession"]
+static func effect_only(event: Dictionary, card: Dictionary) -> bool:
+	if str(event.get("type", "")) != "ability_target": return false
+	var key := preload("res://mods/iconic_elements/scripts/ability_presentation.gd").key_for(event, card)
+	if int(event.get("damage", 0)) > 0: return false
+	var roles: Dictionary = preload("res://mods/iconic_elements/scripts/ability_audio_policy.gd").ROLES
+	return (roles.has(key) or roles.has("v_" + key)) and key not in DIRECT_DAMAGE

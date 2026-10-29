@@ -273,7 +273,7 @@ func _sound_choice(form: Node) -> void:
 	_add_choice(field, "None", "__none__")
 	if SemanticAV.private_enabled():
 		for id: String in SemanticAV.HASHES.SHA256:
-			_add_choice(field, "Elements original " + id, "elements_private/" + id)
+			_add_choice(field, SemanticAV.clip_title(id), "elements_private/" + id)
 	else:
 		for id: StringName in AudioMgr.sound_ids():
 			_add_choice(field, String(id).capitalize(), String(id))

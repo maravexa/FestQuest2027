@@ -405,11 +405,11 @@ static func has_cast(card: Dictionary) -> bool:
 	var skills: Variant = card.get("skills", [])
 	if skills is Array:
 		for group: Variant in skills:
-			if group is Dictionary and str(group.get("event", "")).to_lower() in ["cast", "active"]:
+			if group is Dictionary and str(group.get("event", "")).to_lower() in ["cast", "active"] and not group.get("skills", []).is_empty():
 				return true
 	elif skills is Dictionary:
 		for event: Variant in skills:
-			if str(event).to_lower() in ["cast", "active"]:
+			if str(event).to_lower() in ["cast", "active"] and not str(skills[event]).strip_edges().is_empty():
 				return true
 	return false
 
@@ -499,6 +499,8 @@ static func ability_caption(card: Dictionary) -> String:
 	var names: Array[String] = []
 	if skills is Dictionary:
 		for event: Variant in skills:
+			if str(skills[event]).strip_edges().is_empty():
+				continue
 			if str(event).to_lower() == "cast":
 				names.push_front(str(skills[event]))
 			else:
@@ -560,14 +562,14 @@ static func status_entries(card: Dictionary) -> Array[Dictionary]:
 		entries.append({"key": "aquatic", "label": "Flood danger: this creature will drown after attacking unless protected" if bool(card.get("flooding_danger", false)) else "Flooded position: this creature is protected from drowning"})
 	var status: Dictionary = card.get("status", {}) if card.get("status", {}) is Dictionary else {}
 	for key: String in ["poison", "frozen", "delayed", "adrenaline", "dive", "lives", "neuro",
-		"sosa", "steam", "storedpower", "swarmhp", "nova", "nova2", "gpull", "mode", "shardgolem"]:
+		"sosa", "steam", "storedpower", "nova", "nova2", "gpull", "mode", "shardgolem"]:
 		var value := int(card.get(key, status.get(key, 0)))
 		if value != 0:
 			entries.append({"key": key, "label": state_label(key, value)})
 	var flags: Variant = card.get("flags", [])
 	for flag: String in ["burrowed", "immaterial", "momentum", "airborne", "aquatic", "nocturnal",
 		"poisonous", "ranged", "voodoo", "reflective", "cloak", "aflatoxin", "neuro", "psionic",
-		"patience", "appeased", "drawlock", "golem", "mutant", "pendstate", "precognition",
+		"patience", "appeased", "drawlock", "golem", "mutant", "precognition",
 		"protectdeck", "ready", "sabbath", "sanctuary", "tunnel", "vindicated", "bug"]:
 		if bool(card.get(flag, status.get(flag, false))) or flags is Array and flag in flags:
 			if flag == "neuro" and int(card.get("neuro", status.get("neuro", 0))) != 0:
@@ -653,7 +655,7 @@ static func targeting_color(source: Dictionary, target: Dictionary = {}) -> Colo
 	var authored_skills: Variant = source.get("skills", [])
 	if authored_skills is Array:
 		for group: Dictionary in authored_skills:
-			if str(group.get("event", "")).to_lower() in ["cast", "active"]:
+			if str(group.get("event", "")).to_lower() in ["cast", "active"] and not group.get("skills", []).is_empty():
 				for skill: Dictionary in group.get("skills", []):
 					skills.append(str(skill.get("id", "")))
 	# Runtime instances can gain a different activation (mutation, copied abilities).

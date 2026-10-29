@@ -48,7 +48,7 @@ func run() -> void:
 	deck.resize(40)
 	deck.fill("etg_v_1600")
 	for side: int in [0, 1]:
-		for scenario: Array in [["Poison", ["38"], 1-side], ["Parallel Universe", ["2427"], side], ["Reverse Time", ["200", "2397"], side], ["Adrenaline", ["2489"], side], ["Ice Bolt", ["2412", "2413"], 1-side], ["Fire Bolt", ["2412"], 1-side], ["Drain Life", ["38"], 1-side], ["Nova", ["40"], side]]:
+		for scenario: Array in [["Poison", ["38"], 1-side], ["Parallel Universe", ["2427"], side], ["Reverse Time", ["2441"], side], ["Adrenaline", ["2489"], side], ["Ice Bolt", ["2412", "2413"], 1-side], ["Fire Bolt", ["2412"], 1-side], ["Drain Life", ["38"], 1-side], ["Nova", ["40"], side]]:
 			var card := {}
 			for entry: Dictionary in catalog.cards.values():
 				if entry.get("name", "") == scenario[0] and str(entry.get("id", "")).begins_with("etg_v_") and int(entry.get("code", 0)) < 3000:

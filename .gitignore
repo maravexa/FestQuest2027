@@ -51,6 +51,6 @@ tools/tcg_sim/xl/s25_cards.json
 *.dmg
 *.app/
 
-# Recovered original audio is external, opt-in development material.
+# Transport bundles stay external; verified private-source clips are deliberately tracked.
 /private_elements_audio/
 *.private-elements-audio/

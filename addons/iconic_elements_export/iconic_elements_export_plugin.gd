@@ -58,6 +58,9 @@ func _export_begin(features: PackedStringArray, _is_debug: bool, _path: String, 
 ## Default/resource enumeration always excludes private audio. Only the explicit
 ## private-build injection below can include a verified external bundle.
 func _export_file(path: String, type: String, _features: PackedStringArray) -> void:
+	if path.begins_with("res://mods/iconic_elements/private_source_audio/"):
+		skip()
+		return
 	var is_bundle := false
 	if path.ends_with(".json"):
 		var value: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))

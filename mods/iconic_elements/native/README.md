@@ -189,3 +189,13 @@ tests, 130 deterministic duels, profile isolation, extension smoke, clean import
 and all thirteen selected headless suites. The interaction suite includes 186
 checks and onboarding completes 55 checks. This is scripted headless coverage,
 not rendered/audio/device acceptance or a claim of complete original parity.
+
+### Local presentation and forecast contract
+
+Damage forecasts resolve on a clone with probabilistic shield `evade(chance < 100)`
+removed. Deterministic shield mitigation remains active. Reading the forecast does
+not change the authoritative state or RNG; actual attacks retain their normal rolls.
+Quanta observations use the active skill source ahead of presentation-only FX hints.
+Late generator FX must not attribute the next generator or mark gain to an old card.
+The native observation tests cover both seats, all thirteen generator families, both
+pendulum phases, deterministic blocking, and unchanged authoritative RNG.
