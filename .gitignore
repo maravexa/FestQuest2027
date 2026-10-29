@@ -50,3 +50,7 @@ tools/tcg_sim/xl/s25_cards.json
 *.exe
 *.dmg
 *.app/
+
+# Recovered original audio is external, opt-in development material.
+/private_elements_audio/
+*.private-elements-audio/

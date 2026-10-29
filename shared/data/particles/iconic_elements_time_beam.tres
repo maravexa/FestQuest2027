@@ -4,7 +4,7 @@
 script = ExtResource("1")
 preset_id = "iconic_elements_time_beam"
 display_name = "Iconic Elements · Time · Quanta Beam"
-path_bound_tracer = true
+path_bound_tracer = false
 amount = 72
 lifetime = 0.82
 explosiveness = 0.14
@@ -31,3 +31,6 @@ palette_colors = PackedColorArray(0.55, 0.35, 0.12, 1, 0.949, 0.8, 0.302, 1, 1, 
 texture_size = 34
 glow_power = 1.8
 texture_shape = 2
+
+path_style = 1
+inherit_element_color = true

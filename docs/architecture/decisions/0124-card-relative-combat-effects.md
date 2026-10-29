@@ -1,0 +1,7 @@
+# 0124 — Card-relative combat effects and ability presentation
+
+Particle presets may opt into a reference extent. Emitter footprint, particle size, motion and acceleration scale together from that logical card width; legacy resources retain fixed-pixel motion when the reference is zero. Preview and runtime consume the same preset and path renderer. Camera/canvas scale applies once after logical layout. Quanta generation uses a 300-pixel authoring card and smaller 16-pixel textures.
+
+Combat paths distinguish solid-core orbiting beams, dense fire beams, crackling lightning beams and branched lightning bolts. The renderer uses bounded deterministic cosmetic geometry, never gameplay RNG. Bolts replace the straight core. Automatic impacts use center-out, element-inheriting bursts. Authored selections and explicit none remain supported.
+
+Iconic Elements presentation overrides remain profile-local, additive and excluded from native rules overrides. A per-ability dictionary overlays card-wide defaults; unknown particle IDs are retained as bounded references and fall back locally. Sounds reference approved registered IDs or artifact-local private clip IDs, never paths or executable content. Private audio is resolved only inside private-enabled gameplay. Explicit ability presentation overrides replace automatic feedback at the existing causal event boundary, without repeating on derived-state refresh.

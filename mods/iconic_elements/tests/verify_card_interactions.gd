@@ -285,7 +285,10 @@ func verify_native_permanent_impacts(catalog: RefCounted, deck: Array) -> void:
 		var beat: Array[Dictionary] = timeline._take_next_beat()
 		check(timeline.pending.is_empty(), "native permanent removal belongs to one impact beat")
 		board._present_combat_beat(beat)
-		check(tile.visible, "permanent remains visible before impact")
+		if deflag:
+			check(tile.visible, "manual permanent target remains visible before tracer impact")
+		else:
+			check(tile.visible and board._death_effects.is_empty(), "automatic permanent remains until its traveling attack arrives")
 		board._ability_tracers._process(1.0)
 		if scenario == "deflag_stack":
 			check(tile.visible and tile._stack_count.text == "×2", "surviving Deflagration stack loses its charge at impact")
@@ -385,12 +388,11 @@ func run() -> void:
 	for side in 2:
 		var square = battle._unit_controls[9001 + side]
 		var poison = square._status_pips.poison
-		var frozen = square._status_pips.frozen
-		check(poison.count == 3 + side and poison._count_label.text == str(3 + side) and frozen.count == 2 + side and frozen._count_label.text == str(2 + side), "status circles contain exact poison and freeze counts")
-		check(poison.palette()[0] == Adapter.element_color(2) and frozen.palette()[0] == Adapter.element_color(7), "poison follows purple death palette and freeze follows water palette")
-		check(poison.size.x >= 12 and frozen.size.x >= 12 and poison.mouse_filter == Control.MOUSE_FILTER_IGNORE, "dense status pips remain readable and preserve card input")
-		check(not poison.get_rect().intersects(frozen.get_rect()) and poison.get_rect().end.y < square._stat_band.position.y and frozen.get_rect().end.y < square._stat_band.position.y
-			and square._stat_band.get_rect().encloses(square._status_pips.immaterial.get_rect()), "counted status circles stay separate above the trait badge band")
+		check(not square._status_pips.has("frozen"), "freeze overlay replaces redundant pip")
+		check(poison.count == 3 + side and poison._count_label.text == str(3 + side), "poison count remains exact")
+		check(poison.palette()[0] == Adapter.element_color(2), "poison follows death palette")
+		check(poison.size.x >= 12 and poison.mouse_filter == Control.MOUSE_FILTER_IGNORE, "pips preserve card input")
+		check(poison.get_rect().end.y < square._stat_band.position.y and square._stat_band.get_rect().encloses(square._status_pips.immaterial.get_rect()), "status and trait bands remain separate")
 		check(square._status_pips.has("adrenaline") and square._status_pips.has("lives")
 			and square._status_pips.has("immaterial") and square._status_pips.has("neuro"),
 			"adrenaline, immortal lives, Neurotoxin and immaterial receive colored pips")

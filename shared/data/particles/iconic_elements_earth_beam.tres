@@ -4,7 +4,7 @@
 script = ExtResource("1")
 preset_id = "iconic_elements_earth_beam"
 display_name = "Iconic Elements · Earth · Quanta Beam"
-path_bound_tracer = true
+path_bound_tracer = false
 amount = 64
 lifetime = 0.8
 explosiveness = 0.18
@@ -34,3 +34,6 @@ palette_colors = PackedColorArray(0.24, 0.11, 0.03, 1, 0.408, 0.251, 0.145, 1, 0
 texture_size = 34
 glow_power = 1.2
 texture_shape = 5
+
+path_style = 1
+inherit_element_color = true

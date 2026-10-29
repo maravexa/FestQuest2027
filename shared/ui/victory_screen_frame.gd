@@ -705,7 +705,7 @@ func column_content_height() -> float:
 	if total <= 0.0:
 		return 400.0
 	var used: float = float(SCREEN_MARGIN) * 2.0 + float(BAND_GAP) * 2.0
-	if _title_band != null:
+	if _title_band != null and _title_band.visible:
 		used += _title_band.get_combined_minimum_size().y
 	if _action_band != null:
 		used += _action_band.get_combined_minimum_size().y

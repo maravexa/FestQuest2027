@@ -4,7 +4,7 @@
 script = ExtResource("1")
 preset_id = "iconic_elements_entropy_beam"
 display_name = "Iconic Elements · Entropy · Quanta Beam"
-path_bound_tracer = true
+path_bound_tracer = false
 amount = 76
 lifetime = 0.76
 explosiveness = 0.16
@@ -29,3 +29,6 @@ palette_colors = PackedColorArray(0.286, 0.125, 0.431, 1, 0.827, 0.184, 0.745, 1
 texture_size = 36
 glow_power = 1.8
 texture_shape = 2
+
+path_style = 1
+inherit_element_color = true

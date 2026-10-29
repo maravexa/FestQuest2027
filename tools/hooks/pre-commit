@@ -1,0 +1,3 @@
+#!/bin/sh
+# Local accidental-inclusion guard; never copies or reads private bundle paths.
+exec python3 tools/check_private_elements_audio.py --index

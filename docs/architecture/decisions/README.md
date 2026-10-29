@@ -8,3 +8,13 @@ An Architecture Decision Record (ADR) captures a durable decision that constrain
 - Do not rewrite accepted ADRs. Create a later record that supersedes one when the decision changes.
 
 Copy [TEMPLATE.md](TEMPLATE.md) to begin a new record.
+
+- [0112: External, opt-in original Elements audio](0112-private-elements-audio.md)
+
+- [0113: Private audio mobile import](0113-private-audio-mobile-import.md)
+
+- [0114: Self-contained private audiovisual builds](0114-private-audio-bundled.md)
+
+- [0115: Original-only private match effects](0115-private-match-original-audio.md)
+
+- [0117 — Private reference PCM](0117-private-reference-pcm.md)

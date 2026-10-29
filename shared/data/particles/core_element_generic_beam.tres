@@ -6,7 +6,7 @@
 script = ExtResource("1")
 preset_id = "core_element_generic_beam"
 display_name = "Core Element · Generic Beam Motes"
-path_bound_tracer = true
+path_bound_tracer = false
 amount = 70
 lifetime = 0.78
 explosiveness = 0.15
@@ -33,3 +33,5 @@ inherit_element_color = true
 texture_size = 34
 glow_power = 1.75
 texture_shape = 2
+
+path_style = 1

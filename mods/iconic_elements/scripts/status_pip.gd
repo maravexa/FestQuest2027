@@ -17,7 +17,7 @@ func configure(kind: String, amount: int) -> void:
 		_orb.visible = orb_element >= 0
 		var glyph := Adapter.state_pip_glyph(status)
 		var amount_text := "+%d" % -count if status == "poison" and count < 0 else str(count)
-		_count_label.text = "" if orb_element >= 0 and absi(count) == 1 else amount_text if status in ["poison", "frozen"] else glyph if absi(count) == 1 else "%s%d" % [glyph, absi(count)]
+		_count_label.text = "" if status == "dive" or orb_element >= 0 and absi(count) == 1 else amount_text if status in ["poison", "frozen"] else glyph if absi(count) == 1 else "%s%d" % [glyph, absi(count)]
 		_layout()
 	queue_redraw()
 

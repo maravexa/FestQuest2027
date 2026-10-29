@@ -89,7 +89,8 @@ static func sanitise_id(value: String) -> String:
 static func _scan(path: String, scope: String, output: Array[Dictionary]) -> void:
 	if not DirAccess.dir_exists_absolute(path):
 		return
-	for file_name in DirAccess.get_files_at(path):
+	for exported_name in DirAccess.get_files_at(path):
+		var file_name: String = exported_name.trim_suffix(".remap")
 		if not file_name.ends_with(".tres") and not file_name.ends_with(".res"):
 			continue
 		var preset = ResourceLoader.load(path.path_join(file_name), "", ResourceLoader.CACHE_MODE_REPLACE) as Resource

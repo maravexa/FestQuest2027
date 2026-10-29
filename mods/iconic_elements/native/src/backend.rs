@@ -63,7 +63,7 @@ impl NativeEngine {
         match cmd {
             "catalog" => Ok(catalog(&parse_overrides(v)?)),
             "metadata" => Ok(
-                json!({"ok":true,"fx_names":FX_NAMES,"presentation_version":10,"rules_revision":env!("ICONIC_ELEMENTS_RULES_REVISION"),"upstream_revision":"1a86d6f81e020d781ad7c203cede320cced1ca64","set":"Original"}),
+                json!({"ok":true,"fx_names":FX_NAMES,"presentation_version":12,"rules_revision":env!("ICONIC_ELEMENTS_RULES_REVISION"),"upstream_revision":"1a86d6f81e020d781ad7c203cede320cced1ca64","set":"Original"}),
             ),
             "generate_deck" => {
                 let e1 = integer(v, "e1", 0, 12, None)? as i8;
@@ -418,6 +418,10 @@ impl NativeEngine {
         self.fx = g.next(raw[0], raw[1], raw[2], true).unwrap_or_default();
         let raw_observations = g.take_observations();
         let raw_abilities = g.take_observation_abilities();
+        let raw_states = g.take_observation_states();
+        let raw_flags = g.take_observation_flags();
+        let raw_units = g.take_observation_units();
+        let mut snapshot_game = g.clonegame();
         let mut sequence = 0;
         let mut groups: Vec<(i32, i32)> = Vec::new();
         self.observations = raw_observations.chunks_exact(15).enumerate().filter_map(|(index, event)| {
@@ -431,17 +435,38 @@ impl NativeEngine {
             let (group, parent) = if let Some(&(group, parent)) = groups.last() { (group, parent) } else if targeted_ability.is_some() {
                 (0, 0)
             } else { sequence += 1; (sequence, 0) };
-            Some(json!({"type":match event[0]{2=>"death",3=>"heal",4=>"attack",7=>"remove",8=>"replace",9=>"ability_effect",_=>"damage"},"uid":event[1],"source_uid":event[2],
+            let unit_after = if let Some(Some(thing)) = raw_units.get(index) {
+                *snapshot_game.get_thing_mut(event[1]) = thing.clone();
+                let mut value = unit(&snapshot_game, event[1], raw_states[index][5] as i32, &[]);
+                value["hp"] = json!(event[9]);
+                value["max_hp"] = json!(event[10]);
+                value["attack"] = json!(event[11]);
+                value["block"] = json!(raw_states[index][7]);
+                value
+            } else { Value::Null };
+            let mut observation = json!({"type":match event[0]{2=>"death",3=>"heal",4=>"attack",7=>"remove",8=>"replace",9=>"ability_effect",10=>"poison_applied",11=>"neuro_applied",12=>"cure",13=>"quanta",14=>"contributor",15=>"status_changed",16=>"effect_trigger",17=>"aura_changed",18=>"copy_appeared",19=>"state_changed",20=>"ability_resolved",_=>"damage"},"uid":event[1],"source_uid":event[2],
                 "presentation_id":format!("{}:{}", self.revision + 1, group),
                 "presentation_parent_id":if parent>0 {format!("{}:{}",self.revision+1,parent)} else {String::new()},
                 "presentation_depth":groups.len(),
+                "contribution_direction":if event[0]==14 && event[3]==4 {"source_to_recipient"} else {"contributor_to_source"},
                 "outcome":match event[3]{4=>"dodge",5=>"block",_=>"hit"},
                 "cause":match event[3]{1=>"attack",2=>"poison",3=>"ability",_=>"effect"},
                 "ability_name":raw_abilities.get(index).map(|name| display_skill_name(name)).unwrap_or_default(),
                 "amount":event[4],"side":event[5]-1,"code":event[6],"source_side":event[7]-1,"source_code":event[8],
                 "hp_after":event[9],"max_hp":event[10],"attack_after":event[11],
                 "source_frozen_after":event[12],"source_delayed_after":event[13],
-                "target_charges_after":event[14]}))
+                "target_charges_after":event[14],
+                "semantic":if event[0]==16 {FX_NAMES.get(event[3] as usize).unwrap_or(&"Unknown").to_ascii_lowercase()} else if event[0]==15 { if event[4]>=0 {if event[3]==1 {"freeze"} else {"delay"}} else if raw_states.get(index).map(|s|s[if event[3]==1 {1} else {2}]==0).unwrap_or(false) {if event[3]==1 {"unfrozen"} else {"undelay"}} else {"status_changed"}.to_string() } else {String::new()},
+                "target_slot":raw_states.get(index).map(|s|s[5]).unwrap_or(-1),"source_slot":raw_states.get(index).map(|s|s[6]).unwrap_or(-1),
+                "sequence":index,"element":if event[0]==13 {event[3]} else {0},
+                "quanta_after":if event[0]==13 {event[9]} else {0},
+                "unit_after":unit_after,"state_after":raw_states.get(index).map(|s| json!({"flags":flags(*raw_flags.get(index).unwrap_or(&0)),"poison":s[0],"frozen":s[1],"delayed":s[2],"charges":s[3],"neuro":s[4],"hp":event[9],"max_hp":event[10],"attack":event[11]})).unwrap_or(Value::Null)});
+            observation["skill_id"] = json!(raw_abilities.get(index).map(|name| name.split('(').next().unwrap_or(name)).unwrap_or(""));
+            if event[0] == 20 {
+                observation["audio_span_start"] = json!(event[4]);
+                observation["audio_changed"] = json!(event[3] == 1);
+            }
+            Some(observation)
         }).collect();
         // Shield callbacks are nested native groups, but their removal lands with
         // the owning attack rather than in an earlier or separately paced beat.
@@ -457,6 +482,10 @@ impl NativeEngine {
             }
         }
         if let Some(mut ability) = targeted_ability {
+            let target = ability["target_uid"].as_i64().unwrap_or(0) as i16;
+            if g.has_id(target) {
+                ability["state_after"] = json!({"hp":g.truehp(target),"max_hp":g.get(target,Stat::maxhp),"attack":g.trueatk(target),"charges":g.get(target,Stat::charges),"poison":g.get(target,Stat::poison),"frozen":g.get(target,Stat::frozen),"delayed":g.get(target,Stat::delayed),"flags":flags(g.get_thing(target).flag.0),"status":status(g,target)});
+            }
             let damage: i64 = self.observations.iter().filter(|event| event["type"]=="damage"
                 && event["source_uid"]==ability["source_uid"] && event["uid"]==ability["target_uid"])
                 .map(|event|event["amount"].as_i64().unwrap_or(0)).sum();
@@ -1258,7 +1287,7 @@ fn unit(g: &Game, id: i16, slot: i32, live_targets: &[i16]) -> Value {
     let flooding_danger = flooded && card.element != 7 && card.element != 0
         && !g.get(id, Flag::immaterial) && !g.get(id, Flag::burrowed);
     let text = g.thingText(id);
-    json!({"uid":id,"code":code,"owner":thing.owner-1,"slot":slot,"flooded":flooded,"flooding_danger":flooding_danger,"kind":kind(card.kind,card.flag()&Flag::pillar!=0),"runtime_kind":kind(thing.kind,thing.flag.get(Flag::pillar)),"name":card.name(),"element":card.element,"cost":g.get(id,Stat::cost),"cost_element":g.get(id,Stat::costele),"attack":g.trueatk(id),"hp":g.truehp(id),"max_hp":g.get(id,Stat::maxhp),"block":if card.kind==Kind::Shield{g.truedr(id,0)}else{0},"charges":g.get(id,Stat::charges),"poison":g.get(id,Stat::poison),"frozen":g.get(id,Stat::frozen),"delayed":g.get(id,Stat::delayed),"cast_cost":g.get(id,Stat::cast),"cast_element":g.get(id,Stat::castele),"can_activate":available,"used":!available,"requires_target":requires,"targets":targets,"legal_targets":targets,"flags":flags(thing.flag.0),"status":status(g,id),"skills":skills,"abilities":abilities(g,id),"text":text,"description":text,"instance_text":g.instance_text(id)})
+    json!({"contributors":g.derived_contributors(id),"uid":id,"code":code,"owner":thing.owner-1,"slot":slot,"flooded":flooded,"flooding_danger":flooding_danger,"kind":kind(card.kind,card.flag()&Flag::pillar!=0),"runtime_kind":kind(thing.kind,thing.flag.get(Flag::pillar)),"name":card.name(),"element":card.element,"cost":g.get(id,Stat::cost),"cost_element":g.get(id,Stat::costele),"attack":g.trueatk(id),"hp":g.truehp(id),"max_hp":g.get(id,Stat::maxhp),"block":if card.kind==Kind::Shield{g.truedr(id,0)}else{0},"charges":g.get(id,Stat::charges),"poison":g.get(id,Stat::poison),"frozen":g.get(id,Stat::frozen),"delayed":g.get(id,Stat::delayed),"cast_cost":g.get(id,Stat::cast),"cast_element":g.get(id,Stat::castele),"can_activate":available,"used":!available,"requires_target":requires,"targets":targets,"legal_targets":targets,"flags":flags(thing.flag.0),"status":status(g,id),"skills":skills,"abilities":abilities(g,id),"text":text,"description":text,"instance_text":g.instance_text(id)})
 }
 fn parse_overrides(v: &Value) -> Result<Vec<card::Card>, String> {
     let Some(value) = v.get("overrides") else { return Ok(Vec::new()); };

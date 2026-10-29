@@ -1,0 +1,123 @@
+--- a/src/rs/src/skill.rs
++++ b/src/rs/src/skill.rs
+@@ -1815,6 +1815,7 @@
+ 				let owner = ctx.get_owner(c);
+ 				let skele = ctx.new_thing(card::As(ccard, card::Skeleton), owner);
+ 				ctx.addCrea(owner, skele);
++					if ctx.getIndex(skele) >= 0 { ctx.observe_contributors(c, &[t]); ctx.observe_recipient(c, skele); }
+ 				let mut dmg = 0;
+ 				for cr in ctx.get_player(owner).creatures {
+ 					if cr != 0 {
+@@ -1944,6 +1945,7 @@
+ 							&& !ctx.hasskill(cr, Event::OwnAttack, Skill::quanta(etg::Light as i8))
+ 						{
+ 							ctx.addskills(cr, Event::OwnAttack, &[Skill::quanta(etg::Light as i8)]);
++							ctx.observe_recipient(c, cr);
+ 						}
+ 						if ctx.get(cr, Flag::golem) && !ctx.hasskill(cr, Event::Hit, Skill::reducemaxhp) {
+ 							ctx.addskills(cr, Event::Hit, &[Skill::reducemaxhp]);
+@@ -2129,6 +2131,8 @@
+ 					card::As(ctx.get(c, Stat::card), if is_open { card::Chimera } else { card::v_Chimera }),
+ 					owner,
+ 				);
++				let contributors: Vec<i16> = ctx.get_player(owner).creatures.iter().copied().filter(|&cr| cr != 0).collect();
++				ctx.observe_contributors(chim, &contributors);
+ 				ctx.set(chim, Stat::maxhp, hp);
+ 				ctx.set(chim, Stat::hp, hp);
+ 				ctx.set(chim, Stat::atk, atk);
+@@ -2674,6 +2678,8 @@
+ 			}
+ 			Self::empathy => {
+ 				let owner = ctx.get_owner(c);
++				let contributors: Vec<i16> = ctx.get_player(owner).creatures.iter().copied().filter(|&cr| cr != 0).collect();
++				if ctx.get(owner, Stat::hp) < ctx.get(owner, Stat::maxhp) { ctx.observe_contributors(c, &contributors); }
+ 				let heal = ctx.count_creatures(owner);
+ 				ctx.fx(c, Fx::Heal(heal));
+ 				ctx.dmg(owner, -heal);
+@@ -2977,15 +2983,11 @@
+ 				ctx.fx(t, Fx::Fractal);
+ 				let costele = ctx.get(c, Stat::costele);
+ 				let owner = ctx.get_owner(c);
+-				let copies = {
+-					let pl = ctx.get_player_mut(owner);
+-					if costele == etg::Chroma {
+-						pl.quanta.fill(0);
+-					} else {
+-						pl.quanta[etg::Aether as usize - 1] = 0;
+-					}
+-					8 - pl.hand_len()
+-				};
++				let copies = 8 - ctx.get_player(owner).hand_len();
++				if costele == etg::Chroma {
++					for element in 1..=12 { ctx.set_quanta(owner, element, 0); }
++				} else { ctx.set_quanta(owner, etg::Aether, 0); }
++
+ 				let code = ctx.get(t, Stat::card);
+ 				for _ in 0..copies {
+ 					let inst = ctx.new_thing(code, owner);
+@@ -3028,6 +3030,7 @@
+ 					&& !data.get(ProcData::freedom)
+ 					&& ctx.next32() & 3 == 0
+ 				{
++					ctx.observe_recipient(c, t);
+ 					ctx.fx(t, Fx::Free);
+ 					data.flags |= ProcData::freedom;
+ 				}
+@@ -3769,6 +3772,7 @@
+ 								|| v.iter().all(|&sk| sk.passive())
+ 						}) {
+ 							ctx.addskills(cr, Event::OwnAttack, &[Skill::quanta(etg::Light as i8)]);
++							ctx.observe_recipient(c, cr);
+ 						}
+ 					}
+ 				}
+@@ -4130,6 +4134,7 @@
+ 				let owner = ctx.get_owner(c);
+ 				ctx.fx(clone, Fx::StartPos(t));
+ 				ctx.addCrea(owner, clone);
++				if ctx.getIndex(clone) >= 0 { ctx.observe_copy(t, clone); }
+ 				if ctx.get(clone, Flag::mutant) {
+ 					let buff = ctx.upto(25) as i16;
+ 					ctx.buffhp(clone, buff / 5);
+@@ -4324,6 +4329,7 @@
+ 			Self::quadpillar(eles) => quadpillarcore(ctx, eles, c, ctx.get(c, Stat::charges)),
+ 			Self::quadpillar1(eles) => quadpillarcore(ctx, eles, c, 1),
+ 			Self::quanta(e) => {
++				if ctx.defer_attack_quanta == c { return; }
+ 				ctx.fx(c, Fx::Quanta(1, e));
+ 				ctx.spend(ctx.get_owner(c), e as i16, -1);
+ 			}
+@@ -4845,6 +4851,7 @@
+ 				}
+ 			}
+ 			Self::soulcatch => {
++				ctx.observe_contributors(c, &[t]);
+ 				let amt = if ctx.cardset() == CardSet::Original && !card::Upped(ctx.get(c, Stat::card)) {
+ 					2
+ 				} else {
+@@ -5415,6 +5422,7 @@
+ 					&& !data.get(ProcData::freedom)
+ 					&& ctx.next32() & 3 < (ctx.get(c, Stat::charges)) as u32
+ 				{
++					ctx.observe_recipient(c, t);
+ 					ctx.fx(t, Fx::Free);
+ 					data.flags |= ProcData::freedom;
+ 				}
+@@ -5430,6 +5438,7 @@
+ 						&& ctx.get_card(ctx.get(tgt, Stat::card)).element as i16 == etg::Air
+ 						&& ctx.next32() & 3 < ctx.get(c, Stat::charges) as u32
+ 					{
++						ctx.observe_recipient(c, tgt);
+ 						data.flags |= ProcData::evade;
+ 					}
+ 				}
+@@ -6063,7 +6072,8 @@
+ 				let mark = ctx.get_player(ctx.get_owner(c)).mark as i16;
+ 				(mark == etg::Death || mark == etg::Darkness) as i16
+ 			}
+-			Self::v_swarmhp => ctx.get(c, Stat::swarmhp),
++			Self::v_swarmhp => ctx.get_player(ctx.get_owner(c)).creatures.iter()
++				.filter(|&&cr| cr != 0 && cr != c && ctx.hasskill(cr, Event::OwnAttack, Skill::v_swarm)).count() as i16,
+ 			_ => 0,
+ 		}
+ 	}

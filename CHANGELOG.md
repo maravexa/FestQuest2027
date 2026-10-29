@@ -8,6 +8,10 @@ Player Profile → Settings → About.
 
 ## Unreleased
 
+## 0.7.3-Alpha
+
+## 0.7.2-Alpha
+
 ## 0.7.1-Alpha
 
 - Fix Beast Tamer Jason's DEFENSE stance preview failing while formatting Heavy Armor's resistance text.

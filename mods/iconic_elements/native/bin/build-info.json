@@ -1,0 +1,27 @@
+{
+  "api": "4.4",
+  "artifacts": {
+    "iconic_elements_native.linux.x86_64.so": {
+      "profile": "release",
+      "rules_revision": "0.7.3-Alpha",
+      "sha256": "aec017b485a82faad270473551dfec4567b72f013f31052415ce61d2fa4e7fd5",
+      "target": "x86_64-unknown-linux-gnu"
+    },
+    "libiconic_elements_native.android.arm64.so": {
+      "profile": "release",
+      "rules_revision": "0.7.3-Alpha",
+      "sha256": "85921331d8f8e9b53be57e2f03f52b62655e6b3afa408f81b45aab65e7d458ad",
+      "target": "aarch64-linux-android"
+    }
+  },
+  "godot-rust": "0.5.5",
+  "libraries": [
+    "iconic_elements_native.linux.x86_64.so",
+    "libiconic_elements_native.android.arm64.so"
+  ],
+  "library": "libiconic_elements_native.android.arm64.so",
+  "profile": "release",
+  "rules_revision": "0.7.3-Alpha",
+  "target": "aarch64-linux-android",
+  "upstream": "1a86d6f81e020d781ad7c203cede320cced1ca64"
+}

@@ -38,6 +38,7 @@ class FlashRequest extends RefCounted:
 	## Suppressed self-tracers can place their impact immediately while retaining
 	## the ordinary effect lifetime for completion and cleanup.
 	var instant_impact := false
+	var travel_seconds := -1.0
 	var _arrival_emitted := false
 
 	func emit_arrived() -> void:
@@ -125,6 +126,9 @@ static func parallel_offset(from_global: Vector2, to_global: Vector2, lane: int)
 
 static func parallel_count(attack_count: int) -> int:
 	return clampi(attack_count, 0, MAX_PARALLEL_TRACERS)
+
+## Opt-in batching preserves dart geometry and ordering; other consumers keep their existing path.
+var batch_dart_geometry := false
 
 func _ready() -> void:
 	if not MiniGameSettings.video_changed.is_connected(_on_video_changed):
@@ -217,12 +221,17 @@ func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, elem
 
 ## Preferred named request surface. Keep add_flash_arrow as a bounded compatibility adapter.
 func add_flash_request(request: FlashRequest) -> void:
+	if _particle_quality_game == &"tcg" and request.particle_context == &"core":
+		if request.tracer_particle_id == &"": request.tracer_particle_id = ElementDefaults.tracer_for(request.element)
+		if request.impact_particle_id == &"": request.impact_particle_id = ElementDefaults.impact_for(request.element)
 	_idle_notified = false
 	var inv := get_global_transform().affine_inverse()
 	var local_offset: Vector2 = inv.basis_xform(request.offset)
 	var life_scale: float = maxf(request.duration_scale, 0.05)
 	var tracer_preset: Resource = _particle_preset(request.tracer_particle_id, request.particle_context)
 	var impact_preset: Resource = _particle_preset(request.impact_particle_id, request.particle_context)
+	if _particle_effects.size() >= Quality.active_effect_cap(_particle_quality_game):
+		tracer_preset = null
 	if not Quality.enabled(_particle_quality_game):
 		tracer_preset = null
 		impact_preset = null
@@ -235,7 +244,7 @@ func add_flash_request(request: FlashRequest) -> void:
 		impact_preset.palette_colors = PackedColorArray([
 			request.impact_color_override.darkened(0.25), request.impact_color_override,
 			request.impact_color_override.lightened(0.28)])
-	var travel_time := 0.0 if request.instant_impact else TRAVEL_TIME * life_scale
+	var travel_time := 0.0 if request.instant_impact else (request.travel_seconds if request.travel_seconds >= 0.0 else TRAVEL_TIME * life_scale)
 	_arrows.append({
 		"request": request,
 		"from_pos": inv * request.from_global + local_offset,
@@ -319,7 +328,7 @@ func _spawn_particle_impact(arrow: Dictionary) -> void:
 	_track_particle_effect(effect)
 	var request: FlashRequest = arrow.get("request")
 	var element: int = int(request.element) if request != null else int(arrow.get("element", Constants.ElementType.PHYSICAL))
-	var override := request.impact_color_override if request != null else Color.TRANSPARENT
+	var override := (request.impact_color_override if request.impact_color_override.a > 0.0 else request.color_override) if request != null else Color.TRANSPARENT
 	effect.configure_impact(preset, arrow.to_pos,
 		maxf(0.08, float(arrow.total_lifetime) - float(arrow.age)), float(arrow.vfx_scale),
 		_particle_quality_game, _inherited_particle_colors(preset, element, override))
@@ -327,11 +336,11 @@ func _spawn_particle_impact(arrow: Dictionary) -> void:
 ## Plays a target-local authored effect without manufacturing a tracer. Icons TCG uses this for
 ## buff/debuff feedback; the overlay retains quality caps and completion ownership in one place.
 func play_particle_at(at_global: Vector2, particle_id: StringName, element: int,
-		color_override: Color = Color.TRANSPARENT, vfx_scale: float = 1.0) -> void:
+		color_override: Color = Color.TRANSPARENT, vfx_scale: float = 1.0, particle_context: StringName = &"core") -> void:
 	if not Quality.enabled(_particle_quality_game) \
 			or _particle_effects.size() >= Quality.active_effect_cap(_particle_quality_game):
 		return
-	var preset: Resource = _particle_preset(particle_id, &"core")
+	var preset: Resource = _particle_preset(particle_id, particle_context)
 	if preset == null:
 		return
 	_idle_notified = false
@@ -697,16 +706,26 @@ func _draw_dart_run(from: Vector2, to: Vector2, thickness: float, line_color: Co
 	# instead of pinching to nothing at the tip (which is what the single arrowhead gets away with).
 	var edge: float = maxf(thickness * 0.16, 1.5)
 	var d: float = fposmod(_clock * DART_SPEED, step) + depth
+	var vertices := PackedVector2Array()
+	var colors := PackedColorArray()
 	while d <= length:
 		var tip: Vector2 = from + dir * d
 		var back: Vector2 = tip - dir * depth
-		draw_colored_polygon(PackedVector2Array([
-			tip + dir * edge, back + perp * (wing + edge) - dir * edge, back - perp * (wing + edge) - dir * edge,
-		]), border_draw)
-		draw_colored_polygon(PackedVector2Array([
-			tip, back + perp * wing, back - perp * wing,
-		]), line_color)
+		var border_points := PackedVector2Array([
+			tip + dir * edge, back + perp * (wing + edge) - dir * edge, back - perp * (wing + edge) - dir * edge])
+		var fill_points := PackedVector2Array([tip, back + perp * wing, back - perp * wing])
+		if batch_dart_geometry:
+			vertices.append_array(border_points)
+			vertices.append_array(fill_points)
+			colors.append_array(PackedColorArray([border_draw, border_draw, border_draw, line_color, line_color, line_color]))
+		else:
+			draw_colored_polygon(border_points, border_draw)
+			draw_colored_polygon(fill_points, line_color)
 		d += step
+	if batch_dart_geometry and not vertices.is_empty():
+		# Each six vertices retain the border/fill draw order of one dart.
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),
+			PackedInt32Array(range(vertices.size())), vertices, colors)
 
 ## SPELL — a sine wave slithering toward the target like a snake. The wavelength is fixed in pixels
 ## (so a long tracer gets more crests, not stretched ones) and the phase runs with the clock, which

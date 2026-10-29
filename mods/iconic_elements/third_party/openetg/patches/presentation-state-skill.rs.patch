@@ -1,0 +1,12 @@
+--- a/src/rs/src/skill.rs
++++ b/src/rs/src/skill.rs
+@@ -1747,7 +1747,9 @@
+ 	pub fn proc(self, ctx: &mut Game, c: i16, t: i16, data: &mut ProcData) {
+ 		let previous = ctx.presentation_context(c, 3);
+ 		let previous_ability = ctx.presentation_ability(format!("{self:?}"));
++		let before = ctx.presentation_state();
+ 		self.proc_observed(ctx, c, t, data);
++		ctx.observe_state_changes(&before);
+ 		ctx.presentation_ability(previous_ability);
+ 		ctx.presentation_context(previous.0, previous.1);
+ 	}

@@ -78,7 +78,7 @@ static func pip_texture(element: int) -> Texture2D:
 
 static func state_pip_element(state: String) -> int:
 	return {
-		"immaterial": 10, "airborne": 9, "nocturnal": 11,
+		"immaterial": 10, "airborne": 9, "dive": 9, "nocturnal": 11,
 		"aquatic": 7, "poisonous": 2, "momentum": 3,
 		"reflective": 8, "cloak": 11, "psionic": 12,
 		"patience": 4, "tunnel": 4, "sanctuary": 8,
@@ -241,7 +241,7 @@ static func gained_pip_effects(before: Dictionary, after: Dictionary) -> Array[D
 			continue
 		var debuff := key in ["poison", "frozen", "delayed", "neuro", "sosa"] and value > 0
 		result.append({"particle": &"common_debuff_fall" if debuff else &"common_buff_rise",
-			"color": element_color(2 if value > 0 else 7) if key == "poison" else state_color(key)})
+			"color": element_color(2 if value > 0 else 7) if key == "poison" else state_color(key), "status_key": key})
 	return result
 
 static func state_overlay_shape(state: String) -> String:
@@ -441,6 +441,10 @@ static func stats_bbcode(card: Dictionary) -> String:
 		"creature": return "[color=#ff7777]%d[/color][color=white]|[/color][color=#77dd83]%d[/color]" % [int(card.get("attack", 0)), int(card.get("hp", 0))]
 		"weapon": return "[color=#ff7777]%d[/color]" % int(card.get("attack", 0))
 		"shield":
+			if bool(card.get("presentation_equipment", false)):
+				var count := maxi(1, int(card.get("charges", 1)))
+				var value := "∞" if _has_skill(card, "blockwithcharge") or _has_skill(card, "evade100") else str(int(card.get("block", 0)))
+				return ("[color=white]%dx | [/color]" % count if count > 1 or _has_skill(card, "losecharge") or _has_skill(card, "blockwithcharge") else "") + "[color=#82cfff]%s[/color]" % value
 			var block := "[color=#82cfff]%d[/color]" % int(card.get("block", 0))
 			return block + " [color=#77dd83]-1[/color]" if _has_skill(card, "firewall") else block
 	return ""

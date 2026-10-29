@@ -1,0 +1,83 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -556,7 +556,8 @@
+ 	fx: Option<Fxs>,
+ 	// Presentation-only observations; clones used by AI never collect them.
+ 	observations: Option<Vec<i16>>,
+-	observation_states: Vec<[i16; 7]>,
++	observation_states: Vec<[i16; 8]>,
++	observation_units: Vec<Option<ThingData>>,
+ 	observation_last_slots: Vec<(i16, i16)>,
+ 	observation_flags: Vec<u64>,
+ 	quanta_source: i16,
+@@ -583,6 +584,7 @@
+ 			fx: None,
+ 			observations: None,
+ 			observation_states: Vec::new(),
++			observation_units: Vec::new(),
+ 			observation_last_slots: Vec::new(),
+ 			observation_flags: Vec::new(),
+ 			quanta_source: 0,
+@@ -625,6 +627,7 @@
+ 			fx: None,
+ 			observations: None,
+ 			observation_states: Vec::new(),
++			observation_units: Vec::new(),
+ 			observation_last_slots: Vec::new(),
+ 			observation_flags: Vec::new(),
+ 			quanta_source: 0,
+@@ -1067,6 +1070,7 @@
+ 		self.presentation_ability.clear();
+ 		self.observation_abilities.clear();
+ 		self.observation_states.clear();
++		self.observation_units.clear();
+ 		self.observation_last_slots.clear();
+ 		self.observation_flags.clear();
+ 		self.quanta_source = 0;
+@@ -1081,7 +1085,33 @@
+ 
+ 	pub fn take_observation_flags(&mut self) -> Vec<u64> { core::mem::take(&mut self.observation_flags) }
+ 
+-	pub fn take_observation_states(&mut self) -> Vec<[i16; 7]> {
++	pub fn take_observation_units(&mut self) -> Vec<Option<ThingData>> {
++		core::mem::take(&mut self.observation_units)
++	}
++
++	// Presentation-only snapshots never mutate rules or RNG. Compare effective
++	// state so a contributor change also invalidates continuously derived values.
++	pub(crate) fn presentation_state(&self) -> Vec<(i16, u64)> {
++		if self.observations.is_none() { return Vec::new(); }
++		(3..=self.props.len() as i16).filter(|&id| self.getIndex(id) >= 0 && self.get_kind(id) != Kind::Spell).map(|id| {
++			let mut h = FxHasher64::default();
++			self.get_thing(id).hash(&mut h);
++			self.trueatk(id).hash(&mut h);
++			self.truehp(id).hash(&mut h);
++			if self.get_kind(id) == Kind::Shield { self.truedr(id, 0).hash(&mut h); }
++			(id, h.finish())
++		}).collect()
++	}
++
++	pub(crate) fn observe_state_changes(&mut self, before: &[(i16, u64)]) {
++		if self.observations.is_none() { return; }
++		for (id, hash) in self.presentation_state() {
++			if before.iter().any(|&(old, value)| old == id && value == hash) { continue; }
++			self.observe(19, id, self.presentation_context.0, 3, 0);
++		}
++	}
++
++	pub fn take_observation_states(&mut self) -> Vec<[i16; 8]> {
+ 		core::mem::take(&mut self.observation_states)
+ 	}
+ 
+@@ -1108,9 +1138,10 @@
+ 	fn observe(&mut self, kind: i16, target: i16, source: i16, cause: i16, amount: i16) {
+ 		if self.observations.is_none() { return; }
+ 		self.observation_abilities.push(self.presentation_ability.clone());
++		self.observation_units.push(if kind == 8 || kind == 19 { Some(self.get_thing(target).clone()) } else { None });
+ 		self.observation_flags.push(self.get_thing(target).flag.0);
+ 		self.observation_states.push([self.get(target, Stat::poison), self.get(target, Stat::frozen),
+-			self.get(target, Stat::delayed), self.get(target, Stat::charges), self.neuro_stacks(target), self.observed_slot(target), if self.has_id(source) {self.observed_slot(source)} else {-1}]);
++			self.get(target, Stat::delayed), self.get(target, Stat::charges), self.neuro_stacks(target), self.observed_slot(target), if self.has_id(source) {self.observed_slot(source)} else {-1}, if self.get_kind(target) == Kind::Shield {self.truedr(target, 0)} else {0}]);
+ 		let owner = self.get_owner(target);
+ 		let code = self.get(target, Stat::card);
+ 		let source_owner = if self.has_id(source) { self.get_owner(source) } else { 0 };

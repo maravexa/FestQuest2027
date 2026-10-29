@@ -305,6 +305,11 @@ func _ready() -> void:
 
 	_build_entries()
 	_build_ui()
+	for toggle: Signal in [DevTools.button_visible_changed, DevTools.deck_editor_enabled_changed, DevTools.card_editor_enabled_changed]:
+		toggle.connect(func(_enabled: bool) -> void:
+			if not DevTools.is_dev_tools_enabled() and str(_playing_id).begins_with("elements_private/"): stop_playback()
+			_build_entries()
+			_rebuild_list())
 	if radio_mode:
 		AudioMgr.music_changed.connect(_on_radio_music_changed)
 		_playing_id = AudioMgr.current_music()
@@ -325,6 +330,10 @@ func _exit_tree() -> void:
 ## Flattens AudioMgr's registry into the browser's rows. Music first (it is the default filter), then
 ## the sound effects in registry order — which is already grouped by folder, so the sections come out
 ## in a stable order without sorting.
+func _private_elements_provider() -> Script:
+	var path := "res://mods/iconic_elements/scripts/semantic_av.gd"
+	return load(path) if ResourceLoader.exists(path) else null
+
 func _build_entries() -> void:
 	_entries.clear()
 	for id: StringName in AudioMgr.music_ids(true):
@@ -340,6 +349,9 @@ func _build_entries() -> void:
 			# The folder under sfx/ is the grouping: assets/audio/sfx/<group>/<file>.ogg.
 			"group": path.get_base_dir().get_file(), "path": path,
 		})
+
+	var provider := _private_elements_provider()
+	if provider != null: _entries.append_array(provider.jukebox_entries())
 
 
 func _build_ui() -> void:
@@ -666,7 +678,12 @@ func play_entry(id: StringName) -> void:
 		AudioMgr.play_music(id, AMBIENT_FADE)
 		return
 	var is_music: bool = String(entry["kind"]) == "music"
-	var stream: AudioStream = AudioMgr.get_music_stream(id) if is_music else AudioMgr.get_sound_stream(id)
+	var stream: AudioStream
+	if entry.has("elements_clip"):
+		var provider := _private_elements_provider()
+		stream = provider.jukebox_stream(str(entry.elements_clip)) if provider != null else null
+	else:
+		stream = AudioMgr.get_music_stream(id) if is_music else AudioMgr.get_sound_stream(id)
 	if stream == null:
 		push_warning("JukeboxPanel: '%s' has no loadable stream" % id)
 		return
@@ -1160,6 +1177,8 @@ func _on_visibility_changed() -> void:
 ## palettes against the profile's season unlocks, install the analysis effects, and start feeding the
 ## visualiser.
 func _take_over() -> void:
+	_build_entries()
+	_rebuild_list()
 	if not radio_mode:
 		_restore_track = AudioMgr.current_music()
 	else:

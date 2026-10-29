@@ -73,6 +73,9 @@ func _make_profile_bar() -> ProfileBar:
 ## Asks before leaving the whole mini-game (the ✕ / Esc at the bare title). Menus inside it back
 ## out instantly; only the three big exits prompt (game / match / editor).
 func _confirm_exit_game() -> void:
+	if GameLayerMgr.standalone_return_scene == "res://icons_mini/scenes/mini_main.tscn":
+		GameLayerMgr.pop_layer()
+		return
 	var dialog: StyledConfirmDialog = StyledConfirmDialog.new()
 	dialog.setup("Leave Icon Brawl?", "Your roster and progress are already saved.", "Leave", "Stay")
 	dialog.confirmed.connect(func() -> void: GameLayerMgr.pop_layer())

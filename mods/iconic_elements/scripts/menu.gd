@@ -60,6 +60,10 @@ var _quest_reward_marker: Control
 var _oracle_reward_marker: Control
 
 func _ready() -> void:
+	if preload("res://mods/iconic_elements/scripts/semantic_av.gd").private_enabled():
+		AudioMgr.require_original_sfx(self)
+	if preload("res://mods/iconic_elements/scripts/semantic_av.gd").private_enabled():
+		DisplayServer.window_set_title("Iconic Elements — PRIVATE AUDIO DEVELOPMENT")
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var backdrop := ColorRect.new()
 	backdrop.color = Color("080b12")
@@ -167,6 +171,8 @@ func _build_menu() -> void:
 	_build_levels(row)
 	_status = Style.label(layout, "", 18, Style.MUTED)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if OS.has_feature("private_elements_audio") and not OS.has_feature("private_elements_audio_bundled"):
+		Style.button(layout, "PRIVATE AUDIO", _open_private_audio, Style.GOLD)
 
 func _build_levels(parent: Node) -> void:
 	level_buttons.clear()
@@ -657,7 +663,7 @@ func _run_ai_turn(view: WeakRef, state: RefCounted, profile_id: String, generati
 			if _overlay.has_method("is_presenting_actions") and _overlay.is_presenting_actions():
 				started = Time.get_ticks_msec()
 				continue
-			if float(Time.get_ticks_msec() - started) >= preload("res://mods/iconic_elements/scripts/presentation_timing.gd").step_delay() * 1000.0:
+			if float(Time.get_ticks_msec() - started) >= (preload("res://mods/iconic_elements/scripts/presentation_timing.gd").handoff_delay() if index == 0 else preload("res://mods/iconic_elements/scripts/presentation_timing.gd").step_delay()) * 1000.0:
 				break
 		if state.turn != 1 or state.winner >= 0:
 			break
@@ -919,3 +925,12 @@ func _register_music() -> void:
 	for track: Dictionary in MUSIC_TRACKS:
 		AudioMgr.register_music(track.id, track.path, track.title, "Iconic Elements", true,
 			float(track.get("gain_db", 0.0)))
+
+func _open_private_audio() -> void:
+	if not OS.has_feature("private_elements_audio") or OS.has_feature("private_elements_audio_bundled"):
+		return
+	var panel := preload("res://mods/iconic_elements/scripts/private_audio_panel.gd").new()
+	add_child(panel)
+	panel.close_requested.connect(panel.queue_free)
+	panel.confirmed.connect(panel.queue_free)
+	panel.popup_centered(Vector2i(540, 340))

@@ -3,6 +3,7 @@ extends Node2D
 ## Runs one authored ParticlePreset either along a tracer path or as a target impact.
 
 const Preset = preload("res://shared/types/particle_preset.gd")
+const PathVisual = preload("res://shared/vfx/combat_path_visual.gd")
 const Quality = preload("res://shared/vfx/particle_quality.gd")
 
 var _particles: CPUParticles2D
@@ -17,11 +18,24 @@ var _moving := false
 func configure_tracer(source: Resource, from_local: Vector2, to_local: Vector2,
 		travel_time: float, total_lifetime: float, vfx_scale: float = 1.0,
 		quality_game: StringName = &"tcg", colors: PackedColorArray = PackedColorArray()) -> void:
-	var preset: Resource = source.duplicate(true)
+	# Elements contributor fans share the read-only preset and its generated texture cache.
+	# Path fitting below changes only the per-effect particle node.
+	var preset: Resource = source if quality_game == &"iconic_elements" else source.duplicate(true)
 	_from = from_local
 	_to = to_local
 	_travel_time = maxf(0.01, travel_time)
 	_lifetime = maxf(_travel_time, total_lifetime)
+	if int(preset.path_style) != 0:
+		position = _from
+		rotation = (_to - _from).angle()
+		var path := PathVisual.new()
+		add_child(path)
+		path.configure(int(preset.path_style), _from.distance_to(_to), vfx_scale,
+			colors[mini(1, colors.size() - 1)] if not colors.is_empty() else preset.base_color,
+			_lifetime, Quality.tier(quality_game))
+		_companion = path
+		set_process(true)
+		return
 	var path_bound: bool = bool(preset.path_bound_tracer)
 	_moving = preset.emission_shape != Preset.EmissionShape.POINT and not path_bound
 	position = _from.lerp(_to, 0.5) if path_bound else _from
@@ -64,12 +78,18 @@ func configure_impact(source: Resource, at_local: Vector2, available_lifetime: f
 	var preset: Resource = source
 	position = at_local
 	_lifetime = maxf(0.08, available_lifetime)
-	_build(preset, 92.0 * maxf(0.1, vfx_scale), _lifetime, quality_game, colors)
+	_build(preset, (100.0 if int(preset.visual_mode) == Preset.VisualMode.CENTER_EXPLOSION else 92.0) * maxf(0.1, vfx_scale), _lifetime, quality_game, colors)
 	set_process(true)
 
 func _build(preset: Resource, extent: float, available_lifetime: float, quality_game: StringName,
 		colors: PackedColorArray = PackedColorArray()) -> void:
 	if not Quality.enabled(quality_game):
+		return
+	if int(preset.visual_mode) == Preset.VisualMode.CENTER_EXPLOSION:
+		var burst := PathVisual.new()
+		add_child(burst)
+		burst.configure(5, extent, extent / 100.0, colors[mini(1, colors.size() - 1)] if not colors.is_empty() else preset.base_color, minf(preset.lifetime, available_lifetime), Quality.tier(quality_game))
+		_companion = burst
 		return
 	_particles = CPUParticles2D.new()
 	_particles.z_index = 20
@@ -78,7 +98,7 @@ func _build(preset: Resource, extent: float, available_lifetime: float, quality_
 	preset.apply_to(_particles, extent, colors)
 	Quality.apply_to(_particles, quality_game)
 	_particles.lifetime = minf(_particles.lifetime, maxf(0.08, available_lifetime))
-	_companion = preset.make_companion(extent) if Quality.tier(quality_game) >= Quality.Tier.MEDIUM else null
+	_companion = preset.make_companion(extent, colors[mini(1, colors.size() - 1)] if not colors.is_empty() else Color.TRANSPARENT) if Quality.tier(quality_game) >= Quality.Tier.MEDIUM else null
 	if _companion != null:
 		_companion.z_index = 21
 		add_child(_companion)

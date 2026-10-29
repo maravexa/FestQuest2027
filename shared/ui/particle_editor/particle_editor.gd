@@ -239,6 +239,13 @@ func _build_controls(parent: SplitContainer) -> void:
 	_add_spin(form, "angle_max", "Starting angle maximum", -360, 360, 1)
 	_add_spin(form, "angular_velocity_min", "Rotation minimum (deg/sec)", -2000, 2000, 1)
 	_add_spin(form, "angular_velocity_max", "Rotation maximum (deg/sec)", -2000, 2000, 1)
+	_add_spin(form, "reference_extent", "Reference card width (0 = legacy)", 0, 1000, 1)
+	var path_style := ThemedDropdown.make(_dropdown_theme_context())
+	for label: String in ["Legacy particles", "Core + orbiting beam", "Dense fire beam", "Crackling lightning beam", "Branched lightning bolt"]:
+		path_style.add_item(label)
+	path_style.item_selected.connect(func(_index: int) -> void: _controls_changed())
+	_fields.path_style = path_style
+	form.add_child(EditorWidgets.labeled_row("Path family", path_style))
 	_add_spin(form, "scale_min", "Scale minimum", 0.01, 20, 0.01)
 	_add_spin(form, "scale_max", "Scale maximum", 0.01, 20, 0.01)
 	var scale_curve := ThemedDropdown.make(_dropdown_theme_context())
@@ -270,6 +277,7 @@ func _build_controls(parent: SplitContainer) -> void:
 	visual_mode.add_item("Animated lightning bolt", Preset.VisualMode.LIGHTNING_BOLT)
 	visual_mode.add_item("Electric scatter", Preset.VisualMode.ELECTRIC_SCATTER)
 	visual_mode.add_item("Electric spell ball", Preset.VisualMode.ELECTRIC_BALL)
+	visual_mode.add_item("Center explosion", Preset.VisualMode.CENTER_EXPLOSION)
 	visual_mode.item_selected.connect(func(_index: int) -> void: _controls_changed())
 	_fields.visual_mode = visual_mode
 	form.add_child(EditorWidgets.labeled_row("Visual mode", visual_mode))
@@ -363,6 +371,9 @@ func _layout_preview_canvas() -> void:
 	if _preview_canvas == null or _preview_stage == null:
 		return
 	_preview_canvas.position = _preview_stage.size * 0.5 + _preview_pan
+	var logical_extent := 360.0 if _uses_particle_backdrop() else 300.0
+	var fit := clampf(minf(_preview_stage.size.x, _preview_stage.size.y) * .78 / logical_extent, .1, 1.0)
+	_preview_canvas.scale = Vector2.ONE * fit
 
 func _apply_responsive_layout() -> void:
 	if _editor_split == null or _top_bar == null or _preview_stage == null:
@@ -595,7 +606,7 @@ func _read_controls_into_preset() -> void:
 	preset.display_name = _preset_name_edit.text.strip_edges()
 	for key in ["amount", "texture_size", "bolt_segments", "bolt_branches"]:
 		preset.set(key, int(_fields[key].value))
-	for key in ["lifetime", "explosiveness", "emission_width", "emission_height", "emission_inner_ratio", "origin_y",
+	for key in ["reference_extent", "lifetime", "explosiveness", "emission_width", "emission_height", "emission_inner_ratio", "origin_y",
 		"direction_degrees", "spread", "velocity_min", "velocity_max", "linear_accel_min", "linear_accel_max", "radial_accel_min",
 		"radial_accel_max", "tangential_accel_min", "tangential_accel_max", "damping_min",
 		"damping_max", "orbit_velocity_min", "orbit_velocity_max", "angle_min", "angle_max",
@@ -608,6 +619,7 @@ func _read_controls_into_preset() -> void:
 	preset.texture_shape = _fields.texture_shape.get_selected_id()
 	preset.scale_curve = _fields.scale_curve.get_selected_id()
 	preset.visual_mode = _fields.visual_mode.get_selected_id()
+	preset.path_style = _fields.path_style.get_selected_id()
 	preset.blend_mode = _fields.blend_mode.get_selected_id()
 	preset.base_color = _color_picker.color
 	if _rainbow.button_pressed:
@@ -620,7 +632,7 @@ func _sync_controls_from_preset() -> void:
 	_syncing = true
 	_fields.id.text = preset.preset_id
 	_preset_name_edit.text = preset.display_name
-	for key in ["amount", "lifetime", "explosiveness", "emission_width", "emission_height", "emission_inner_ratio", "origin_y",
+	for key in ["reference_extent", "amount", "lifetime", "explosiveness", "emission_width", "emission_height", "emission_inner_ratio", "origin_y",
 		"direction_degrees", "spread", "velocity_min", "velocity_max", "linear_accel_min", "linear_accel_max", "radial_accel_min",
 		"radial_accel_max", "tangential_accel_min", "tangential_accel_max", "damping_min",
 		"damping_max", "orbit_velocity_min", "orbit_velocity_max", "angle_min", "angle_max",
@@ -634,6 +646,7 @@ func _sync_controls_from_preset() -> void:
 	_fields.texture_shape.select(preset.texture_shape)
 	_fields.scale_curve.select(preset.scale_curve)
 	_fields.visual_mode.select(preset.visual_mode)
+	_fields.path_style.select(preset.path_style)
 	_fields.blend_mode.select(preset.blend_mode)
 	_color_picker.color = preset.base_color
 	_rainbow.set_pressed_no_signal(preset.palette_mode == Preset.Palette.RAINBOW)
@@ -650,6 +663,7 @@ func _refresh_preview() -> void:
 	if is_instance_valid(_particle_companion):
 		_particle_companion.free()
 	_particle_companion = preset.make_companion(extent)
+	_particles.emitting = preset.path_style == Preset.PathStyle.LEGACY
 	if _particle_companion != null:
 		_particle_companion.position = emitter_position
 		_particle_companion.z_index = 11

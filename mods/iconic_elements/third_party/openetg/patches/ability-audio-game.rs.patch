@@ -1,0 +1,30 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -1108,6 +1108,27 @@
+ 		for (id, hash) in self.presentation_state() {
+ 			if before.iter().any(|&(old, value)| old == id && value == hash) { continue; }
+ 			self.observe(19, id, self.presentation_context.0, 3, 0);
++		}
++	}
++
++	pub(crate) fn audio_observation_cursor(&self) -> usize {
++		self.observations.as_ref().map(|e| e.len() / 15).unwrap_or(0)
++	}
++
++	pub(crate) fn audio_observation_changed(&self, start: usize) -> bool {
++		self.observations.as_ref().map(|e| e[start * 15..].chunks_exact(15)
++			.any(|row| !matches!(row[0], 5 | 6 | 20))).unwrap_or(false)
++	}
++
++	pub(crate) fn observe_audio_resolution(&mut self, source: i16, target: i16, start: usize, changed: bool, source_code: i16) {
++		if self.observations.is_none() || !self.has_id(source) { return; }
++		let target = if self.has_id(target) { target } else { source };
++		// The range is presentation metadata, never a rules decision. Saturation
++		// fails conservatively toward broader duplicate suppression.
++		self.observe(20, target, source, if changed { 1 } else { 0 }, start.min(i16::MAX as usize) as i16);
++		if let Some(events) = self.observations.as_mut() {
++			let index = events.len() - 7;
++			events[index] = source_code;
+ 		}
+ 	}
+ 

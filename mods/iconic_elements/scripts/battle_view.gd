@@ -2,6 +2,7 @@ extends Control
 ## Alternate rules on the production match controls. Actions remain owned by the local/LAN engine.
 signal action_requested(action: Dictionary)
 signal exit_requested
+const SemanticAV = preload("res://mods/iconic_elements/scripts/semantic_av.gd")
 const Metrics = preload("res://shared/util/runtime_work_metrics.gd")
 const DeviceNavigation = preload("res://mods/iconic_elements/scripts/action_navigation.gd")
 const DirectionNavigation = preload("res://shared/util/action_navigation.gd")
@@ -23,6 +24,7 @@ const CoinFlip = preload("res://shared/ui/coin_flip_overlay.gd")
 const SharedParticlePreset = preload("res://shared/types/particle_preset.gd")
 const SharedParticlePresetLibrary = preload("res://shared/util/particle_preset_library.gd")
 const SharedParticleColorMappings = preload("res://shared/util/particle_color_mapping_library.gd")
+const AbilityPresentation = preload("res://mods/iconic_elements/scripts/ability_presentation.gd")
 const ParticleDefaults = preload("res://mods/iconic_elements/scripts/particle_defaults.gd")
 const ParticleQuality = preload("res://shared/vfx/particle_quality.gd")
 const ParticlePathEffect = preload("res://shared/vfx/particle_path_effect_2d.gd")
@@ -74,14 +76,23 @@ var _mark_centers: Dictionary = {}
 var _floating_quanta: Array[Label] = []
 var _floating_quanta_table: Array[Label] = []
 var _quanta_wipes: Array[CPUParticles2D] = []
+var _quanta_replay_until: Dictionary = {}
+var _custom_visual_actions: Dictionary = {}
 var _quanta_counts: Dictionary = {}
 var _floating_health: Array[Label] = []
 var _permanent_scrolls: Dictionary = {}
+var _permanent_group_slots: Dictionary = {0: {}, 1: {}}
+var _bond_shown: Dictionary = {}
 var _permanent_effects: Dictionary = {}
 var _refresh_generation := 0
 var _settled_generation := -1
 var _preview: Control
 var _pause_overlay: PauseOverlay
+var _presentation_epoch := 0
+var _progress_ms := 0
+var _active_beat: Array[Dictionary] = []
+const PRESENTATION_TIMEOUT_MS := 15000
+const Diagnostics = preload("res://mods/iconic_elements/scripts/presentation_diagnostics.gd")
 var _widgets: Dictionary = {}
 var _seen_widgets: Dictionary = {}
 var _previous_unit_centers: Dictionary = {}
@@ -130,12 +141,29 @@ func configure(p_catalog, p_engine, p_local_side: int = 0, p_multiplayer_mode: b
 			_last_event_id = maxi(_last_event_id, int(event.get("id", 0)))
 
 func _ready() -> void:
+	_progress_ms = Time.get_ticks_msec()
+	tree_exiting.connect(func() -> void:
+		_presentation_epoch += 1
+		_quanta_replay_until.clear()
+		_custom_visual_actions.clear()
+		SemanticAV.cancel_owner(get_instance_id()))
+	if SemanticAV.private_enabled():
+		AudioMgr.require_original_sfx(self)
 	MiniGameSettings.video_changed.connect(_on_particle_quality_changed)
 	_prepare_death_particle()
 	_sandbox = Sandbox.new(self)
 	add_child(_timeline)
-	_timeline.effects_active = _combat_effects_active
+	_timeline.effects_active = func() -> bool: return _coin_flip_presenting
 	_timeline.can_advance = func() -> bool: return not _beat_in_flight
+	_timeline.pre_weapon_permanent_count = func(side: int) -> int:
+		var count := 0
+		if side in [0, 1]:
+			# Original p4/p5 are fixed controllers and p10 is the weapon.
+			# The first seven ordinary permanent slots occur before p10.
+			for unit: Dictionary in _display_player(side).get("pillars", []):
+				if int(unit.get("slot", 16)) < 7:
+					count += 1
+		return count
 	_timeline.beat_started.connect(_present_combat_beat)
 	_timeline.finished.connect(_presentation_completed)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -172,10 +200,15 @@ func _on_particle_quality_changed(game: StringName, key: StringName) -> void:
 	if game != &"iconic_elements" or key not in [&"", &"particle_quality"]:
 		return
 	_prepare_death_particle()
+	for effect: Node2D in _death_effects.duplicate():
+		if is_instance_valid(effect): effect.call("cancel")
+	_death_effects.clear()
 	for particles: CPUParticles2D in _quanta_wipes.duplicate():
 		if is_instance_valid(particles):
 			particles.queue_free()
 	_quanta_wipes.clear()
+	_quanta_replay_until.clear()
+	_custom_visual_actions.clear()
 	# Cloak widgets are rebuilt immediately; their static masks always preserve concealment.
 	for widget_key: Variant in _widgets.keys():
 		if str(widget_key).begins_with("cloak_fog:"):
@@ -208,6 +241,10 @@ func _show_opening_coin_flip() -> void:
 	overlay.configure(CoinFlip.tcg_opening_request(first_side,
 		StringName("side_%d" % first_side), winner_text))
 	add_child(overlay)
+	if SemanticAV.private_enabled():
+		var owner := overlay.get_instance_id()
+		overlay.tree_exiting.connect(func() -> void: SemanticAV.cancel_owner(owner))
+		SemanticAV.play_opening(owner)
 	await overlay.finished
 	_coin_flip_presenting = false
 	_refresh_hand()
@@ -267,6 +304,7 @@ func _build_shared_controls() -> void:
 	var opponent_timer := _corner_host(_creature_grid_cell(opponent, 17), "OpponentTurnTimer")
 	_support.configure_hosts(null, opponent_flash, player_timer, opponent_timer)
 	_ability_tracers = AttackArrowsOverlay.new()
+	_ability_tracers.batch_dart_geometry = true
 	_ability_tracers.set_particle_quality_game(&"iconic_elements")
 	_ability_tracers.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# This sibling is created after the board, so z=0 still paints over its panels.
@@ -314,6 +352,12 @@ func refresh() -> void:
 	# replacements (notably Skull Shield's Skeleton) before the causal tracer.
 	if not _presentation_players.is_empty():
 		_retain_new_event_sources(unseen.sources)
+		for event: Dictionary in engine.visible_events(local_side):
+			if int(event.get("id", 0)) <= _last_event_id or bool(event.get("hidden", false)):
+				continue
+			var equipment: Dictionary = event.get("equipment_after", {})
+			if not equipment.is_empty():
+				_presentation_players[int(event.side)][str(equipment.kind)] = equipment.duplicate(true)
 		_retire_committed_hand_cards()
 	# Resolve privacy once per refresh, not once per tile and target affordance.
 	_visible_players.clear()
@@ -432,6 +476,10 @@ func _retire_committed_hand_cards() -> void:
 		retained["hand_count"] = kept_uids.size()
 
 func _process(_delta: float) -> void:
+	if is_match_paused() or not is_presenting_actions():
+		_progress_ms = Time.get_ticks_msec()
+	elif Time.get_ticks_msec() - _progress_ms > PRESENTATION_TIMEOUT_MS:
+		recover_presentation("presentation deadline")
 	_update_device_navigation(_delta)
 	if engine == null or _support == null:
 		return
@@ -525,19 +573,21 @@ func _draw_creatures(side: int) -> void:
 			water.name = "FloodedSlot%d_%d" % [side, slot]
 			water.z_index = 1
 	for index in creatures.size():
-		var unit: Dictionary = creatures[index]
-		var slot := clampi(int(unit.get("slot", index)), 0, 22)
-		var tile := _tile(unit, _creature_cell(side, slot), true)
-		tile._ability.show()
-		if not tile.has_meta("field_connected"):
-			tile.set_meta("field_connected", true)
-			tile.mouse_entered.connect(func() -> void: tile.z_index = 5)
-			tile.mouse_exited.connect(func() -> void: tile.z_index = 4 if tile.selected else 2)
-			tile.set_meta("side", side)
-		if tile.z_index != 5:
-			tile.z_index = 4 if tile.selected else 2
+		_draw_creature(side, creatures[index], index)
 	if bool(player.get("cloaked", false)) and side != local_side:
 		_draw_cloak_label(side, field.get_rect())
+
+func _draw_creature(side: int, unit: Dictionary, fallback_slot: int = 0) -> void:
+	var slot := clampi(int(unit.get("slot", fallback_slot)), 0, 22)
+	var tile := _tile(unit, _creature_cell(side, slot), true)
+	tile._ability.show()
+	if not tile.has_meta("field_connected"):
+		tile.set_meta("field_connected", true)
+		tile.mouse_entered.connect(func() -> void: tile.z_index = 5)
+		tile.mouse_exited.connect(func() -> void: tile.z_index = 4 if tile.selected else 2)
+		tile.set_meta("side", side)
+	if tile.z_index != 5:
+		tile.z_index = 4 if tile.selected else 2
 
 func _draw_cloak_fog(side: int, zone: StringName, rect: Rect2) -> void:
 	var key := "cloak_fog:%d:%s" % [side, str(zone)]
@@ -708,9 +758,25 @@ func _process_events() -> void:
 			continue
 		new_events.append(event)
 	for event: Dictionary in _presentation_ordered_events(new_events):
+		if str(event.get("type", "")) == "ability_resolved":
+			var custom := AbilityPresentation.resolve(_event_source_card(event), event)
+			if not str(custom.get("sound_effect_id", "")).is_empty() or not str(custom.get("impact_particle_id", "")).is_empty():
+				_queue_combat_event(event)
+				continue
+			if not SemanticAV.private_enabled():
+				continue
+			var offset := SemanticAV.enhancement_offset(event, _event_source_card(event), new_events, engine.cards)
+			if offset == 0:
+				continue
+			event["enhancement_offset"] = offset
+			_queue_combat_event(event)
+			continue
 		match str(event.get("type", "")):
-			"quanta": _queue_combat_event(event)
+			"quanta", "semantic_av", "contributor", "state_changed": _queue_combat_event(event)
 			"ability_used": _play_event_sound(event, &"attack_magic")
+			"ability_name":
+				if SemanticAV.private_enabled():
+					_queue_combat_event(event)
 			"ability_target": _queue_combat_event(event)
 			"attack_target": _queue_combat_event(event)
 			"health_change": _queue_combat_event(event)
@@ -719,49 +785,27 @@ func _process_events() -> void:
 			"replace", "summon": _queue_combat_event(event)
 			"play":
 				var id := str(event.get("card_id", ""))
-				if str(engine.cards.get(id, {}).get("kind", "")) == "spell":
-					_play_card_sound(engine.cards.get(id, {}), &"attack_magic")
+				var played_kind := str(engine.cards.get(id, {}).get("kind", ""))
+				if SemanticAV.private_enabled() and played_kind in ["creature", "pillar", "permanent", "weapon", "shield"]:
+					SemanticAV.play_field_card(played_kind, int(event.side), get_instance_id())
+				if played_kind == "spell":
+					if SemanticAV.private_enabled():
+						var has_effect := new_events.any(func(fx: Dictionary): return int(fx.get("source_uid", -1)) == int(event.get("source_uid", -2)) and str(fx.get("type", "")) in ["ability_target", "ability_name"])
+						if not has_effect:
+							SemanticAV.play({"type": "ability_used", "audio_owner": get_instance_id(), "source_uid": event.get("source_uid", -1), "presentation_id": str(event.get("sequence", engine.events.size()))}, engine.cards.get(id, {}))
+					else:
+						_play_card_sound(engine.cards.get(id, {}), &"attack_magic")
 				if int(event.side) != _shown_side and engine.cards.has(id):
 					_support.flash_presentation(Adapter.presentation(engine.cards[id]))
 	_unseen_combat_events = false
 	_unseen_face_attacks = false
 	_unseen_automatic_attacks = false
-	if not _draining_combat_events and _combat_effects_active():
+	if not _draining_combat_events and _coin_flip_presenting:
 		_drain_combat_events.call_deferred()
 
 func _presentation_ordered_events(source: Array[Dictionary]) -> Array[Dictionary]:
-	var ordered: Array[Dictionary] = []
-	var index := 0
-	while index < source.size():
-		var presentation_id := str(source[index].get("presentation_id", ""))
-		var action_id := presentation_id.get_slice(":", 0) if not presentation_id.is_empty() else ""
-		if action_id.is_empty():
-			ordered.append(source[index])
-			index += 1
-			continue
-		var group: Array[Dictionary] = []
-		while index < source.size() \
-				and str(source[index].get("presentation_id", "")).get_slice(":", 0) == action_id:
-			group.append(source[index])
-			index += 1
-		var automatic_attack := group.any(func(event: Dictionary) -> bool:
-			return str(event.get("type", "")) == "attack_target" \
-				and bool(event.get("blocks_input", true)))
-		if not automatic_attack:
-			ordered.append_array(group)
-			continue
-		# Original resolves Mark and permanent generation before its attacks. Presentation runs
-		# those phases in the requested visual order without changing authoritative resolution.
-		for event: Dictionary in group:
-			if str(event.get("type", "")) != "quanta":
-				ordered.append(event)
-		for event: Dictionary in group:
-			if str(event.get("type", "")) == "quanta" and int(event.get("uid", -1)) >= 0:
-				ordered.append(event)
-		for event: Dictionary in group:
-			if str(event.get("type", "")) == "quanta" and int(event.get("uid", -1)) < 0:
-				ordered.append(event)
-	return ordered
+	# Native observation order is causal, including resource mutations.
+	return source.duplicate()
 
 func _summarize_unseen_events() -> Dictionary:
 	var result := {"combat": false, "face": false, "automatic": false,
@@ -773,7 +817,7 @@ func _summarize_unseen_events() -> Dictionary:
 		if int(event.get("id", 0)) <= _last_event_id or bool(event.get("hidden", false)):
 			continue
 		var event_type := str(event.get("type", ""))
-		if event_type in ["attack_target", "health_change", "ability_target", "ability_name", "death", "remove", "replace", "summon", "quanta"]:
+		if event_type in ["attack_target", "health_change", "ability_target", "ability_name", "death", "remove", "replace", "summon", "quanta", "contributor", "state_changed", "semantic_av"]:
 			result.combat = true
 			result.blocking = bool(result.blocking) or bool(event.get("blocks_input", true))
 		if event_type == "health_change" and str(event.get("target_kind", "")) == "player":
@@ -804,6 +848,8 @@ func _queue_combat_event(source_event: Dictionary) -> void:
 
 func _combat_event_with_positions(source_event: Dictionary) -> Dictionary:
 	var event := source_event.duplicate(true)
+	if str(event.get("source_kind", "")).is_empty():
+		event["source_kind"] = str(_event_source_card(event).get("kind", ""))
 	var source := int(event.get("source_uid", -1))
 	var target := int(event.get("target_uid", -1))
 	if str(event.get("source_kind", "")) == "spell":
@@ -835,12 +881,25 @@ func _combat_event_with_positions(source_event: Dictionary) -> Dictionary:
 		event["target_position"] = _unit_controls[target].get_global_rect().get_center()
 	elif _previous_unit_centers.has(target):
 		event["target_position"] = _previous_unit_centers[target]
+	for role: String in ["source", "target"]:
+		var slot := int(event.get(role + "_slot", -1))
+		var side := int(event.get(role + "_side", -1))
+		if not event.has(role + "_position") and str(event.get(role + "_kind", "")) == "creature" and slot >= 0 and side in [0, 1]:
+			event[role + "_position"] = _content.get_global_transform() * _creature_cell(side, slot).get_center()
 	return event
 
 func _drain_combat_events() -> void:
+	# Several events may schedule a drain in one frame. Once the first drain
+	# settles, later empty callbacks must not finish/rebind the board again.
+	if _pending_combat_events.is_empty() and not _coin_flip_presenting:
+		return
 	_timeline.start()
 
 func _present_combat_beat(group: Array[Dictionary]) -> void:
+	_active_beat = group.duplicate(true)
+	_progress_ms = Time.get_ticks_msec()
+	Diagnostics.record("beat", {"match": engine.match_id, "revision": engine.revision,
+		"ids": group.map(func(e: Dictionary): return e.get("id", -1)), "pending": _pending_combat_events.size(), "epoch": _presentation_epoch})
 	# A beat owns one causal effect. State changes happen at tracer arrival; shield
 	# retaliation starts at that same boundary and returns to the original source.
 	_beat_in_flight = true
@@ -881,7 +940,7 @@ func _present_trace_arrival(group: Array[Dictionary], traces: Array[Dictionary])
 				_set_presented_unit_value(int(trace.get("target_side", -1)),
 					int(trace.get("target_uid", -1)), "charges", int(trace.target_charges_after))
 		elif int(trace.get("damage", 0)) == 0:
-			_apply_presented_unit_state(int(trace.get("target_side", -1)), int(trace.get("target_uid", -1)))
+			_apply_presented_unit_state(int(trace.get("target_side", -1)), int(trace.get("target_uid", -1)), [], trace.get("state_after", {}))
 	var primary: Array[Dictionary] = []
 	var returns: Array[Dictionary] = []
 	for event: Dictionary in group:
@@ -916,6 +975,7 @@ func _present_trace_arrival(group: Array[Dictionary], traces: Array[Dictionary])
 	var return_state := {"left": return_traces.size()}
 	for index in return_traces.size():
 		var return_trace: Dictionary = return_traces[index]
+		return_trace["automatic_attack_return"] = bool(return_trace.get("blocks_input", false))
 		# Reverse tracers share the attack path without painting directly over it or each other.
 		var from_position: Variant = return_trace.get("source_position")
 		var to_position: Variant = return_trace.get("target_position")
@@ -928,7 +988,7 @@ func _present_trace_arrival(group: Array[Dictionary], traces: Array[Dictionary])
 		_show_ability_tracer(return_trace, func() -> void:
 			if bool(return_trace.get("status_return", false)):
 				_apply_presented_unit_state(int(return_trace.get("target_side", -1)),
-					int(return_trace.get("target_uid", -1)), ["frozen", "delayed"])
+					int(return_trace.get("target_uid", -1)), ["frozen", "delayed"], {"frozen": int(return_trace.get("source_frozen_after", 0)), "delayed": int(return_trace.get("source_delayed_after", 0))})
 			return_state.left = int(return_state.left) - 1
 			if int(return_state.left) == 0:
 				_present_arrived_events(returns)
@@ -967,6 +1027,11 @@ func _shield_status_return_trace(attack: Dictionary) -> Dictionary:
 func _present_arrived_events(events: Array[Dictionary]) -> void:
 	var shown_effects: Dictionary = {}
 	for event: Dictionary in events:
+		if event.has("state_after") and str(event.get("type", "")) != "quanta":
+			_apply_presented_unit_state(int(event.get("target_side", event.get("side", -1))), int(event.get("target_uid", event.get("uid", -1))), [], event.state_after)
+		if str(event.get("type", "")) == "state_changed":
+			_present_unit_snapshot(event)
+		_present_semantic_av(event)
 		var ability_name := str(event.get("ability_name", ""))
 		var target_position: Variant = event.get("target_position")
 		var effect_key := "%d:%s" % [int(event.get("target_uid", -1)), ability_name]
@@ -980,12 +1045,92 @@ func _present_arrived_events(events: Array[Dictionary]) -> void:
 				_show_health_change(event)
 				_tick_presented_player_hp(event)
 				_tick_presented_unit_hp(event)
+				_present_bond_total(event)
 			"death", "remove": _present_death(event)
 			"replace": _present_replacement(event)
 			"summon": _present_summon(event)
 			"quanta": _show_quanta_change(event)
+			"contributor":
+				var link := event.duplicate(true)
+				link["attack_type"] = Constants.AttackType.RANGED
+				_show_ability_tracer(link)
+
+func _present_unit_snapshot(event: Dictionary) -> void:
+	var unit: Dictionary = event.get("unit_after", {})
+	var side := int(event.get("side", -1))
+	var uid := int(event.get("target_uid", -1))
+	if unit.is_empty() or side not in [0, 1] or uid < 0: return
+	var kind := str(unit.get("kind", ""))
+	if not _unit_controls.has(uid):
+		_unit_sides[uid] = side
+		if kind == "creature":
+			if _presentation_players.has(side): _presentation_players[side].creatures.append(unit.duplicate(true))
+			_visible_players[side].creatures.append(unit.duplicate(true))
+			_draw_creature(side, unit)
+		elif kind in ["weapon", "shield"]:
+			var old_uid := int(_visible_players[side].get(kind, {}).get("uid", -1))
+			var old: Control = _unit_controls.get(old_uid)
+			if is_instance_valid(old): old.hide()
+			_unit_controls.erase(old_uid)
+			if _presentation_players.has(side): _presentation_players[side][kind] = unit.duplicate(true)
+			_visible_players[side][kind] = unit.duplicate(true)
+			var panel: Control = _content.get_node_or_null("Equipment%d" % side)
+			if panel != null: _draw_equipment(side, panel.get_rect())
+		elif kind in ["permanent", "pillar"]:
+			if _presentation_players.has(side): _presentation_players[side].pillars.append(unit.duplicate(true))
+			_visible_players[side].pillars.append(unit.duplicate(true))
+			var panel: Control = _content.get_node_or_null("Permanents%d" % side)
+			if panel != null: _draw_permanents(side, panel.get_rect())
+	_apply_presented_unit_state(side, uid, unit.keys(), unit)
+
+func _present_bond_total(event: Dictionary) -> void:
+	if int(event.get("amount", 0)) <= 0 or str(event.get("target_kind", "")) != "player": return
+	var source := _event_source_card(event)
+	if not Adapter._has_skill(source, "empathy"): return
+	var revision_key := str(event.get("presentation_id", "")).get_slice(":", 0)
+	var key := "%s:%d" % [revision_key, int(event.get("source_uid", -1))]
+	if _bond_shown.has(key): return
+	var matching: Array = engine.events.filter(func(e: Dictionary): return str(e.get("type", "")) == "health_change" and int(e.get("amount", 0)) > 0 and str(e.get("target_kind", "")) == "player" and int(e.get("source_uid", -2)) == int(event.get("source_uid", -1)) and str(e.get("presentation_id", "")).get_slice(":", 0) == revision_key)
+	if not matching.is_empty() and int(matching[-1].get("id", -1)) != int(event.get("id", -2)): return
+	var total := 0
+	for healing: Dictionary in matching: total += int(healing.amount)
+	_bond_shown[key] = true
+	if _bond_shown.size() > 128: _bond_shown.erase(_bond_shown.keys()[0])
+	var tile: Control = _unit_controls.get(int(event.get("source_uid", -1)))
+	if is_instance_valid(tile):
+		_show_numeric_text(tile.get_global_rect().get_center(), "+%d" % total, Color("77dd83"), Timing.duration(1.0))
+
+func _present_semantic_av(event: Dictionary) -> void:
+	if str(event.get("type", "")) in ["attack_target", "ability_target"]:
+		return # The tracer owns this event's sound at arrival.
+	event["audio_owner"] = get_instance_id()
+	var source_card := _event_source_card(event)
+	var settings := AbilityPresentation.resolve(source_card, event)
+	var visual_key := _custom_visual_key(event, source_card)
+	var custom_impact := str(settings.get("impact_particle_id", ""))
+	if str(event.get("type", "")) == "ability_resolved" and not custom_impact.is_empty() and not _custom_visual_actions.has(visual_key):
+		_custom_visual_actions[visual_key] = true
+		if custom_impact != "__none__":
+			var at: Variant = event.get("target_position", event.get("source_position"))
+			if at is Vector2:
+				if SharedParticlePresetLibrary.load_by_id(custom_impact, &"iconic_elements") == null: custom_impact = "common_element_impact"
+				var source_tile: Control = _unit_controls.get(int(event.get("source_uid", -1)))
+				var scale_factor := maxf(.3, source_tile.size.x / 100.0) if is_instance_valid(source_tile) else 1.0
+				_ability_tracers.play_particle_at(at, StringName(custom_impact), Constants.ElementType.NONE, Adapter.element_text_color(int(source_card.get("element", 0))), scale_factor, &"iconic_elements")
+	var effect := SemanticAV.play(event, source_card)
+	if not custom_impact.is_empty(): return
+	if effect.is_empty() or str(effect.particle).is_empty() or not ParticleQuality.enabled(&"iconic_elements"):
+		return
+	var position: Variant = event.get("target_position", event.get("source_position"))
+	if position is Vector2 and _ability_tracers != null:
+		var color := Adapter.element_color(2 if str(effect.semantic) == "poison_applied" else 5)
+		if str(effect.semantic) == "neuro_applied":
+			color = Adapter.state_color("neuro")
+		_ability_tracers.play_particle_at(position, StringName(effect.particle), Constants.ElementType.NONE, color)
 
 func _presentation_completed() -> void:
+	_active_beat.clear()
+	_progress_ms = Time.get_ticks_msec()
 	_hold_presented_player_hp = false
 	_blocking_sequence_active = false
 	_presentation_players.clear()
@@ -1003,14 +1148,32 @@ func _combat_effects_active() -> bool:
 		or not _death_effects.is_empty() \
 		or (_ability_tracers != null and not _ability_tracers.is_idle())
 
-## Full-tail completion for AI, LAN acknowledgements and post-game mounting.
+## Causal completion for AI, LAN acknowledgements and post-game mounting. Cosmetic tails are independent.
 ## Manual player input uses the narrower blocking-sequence policy below.
 func is_presenting_actions() -> bool:
 	return _draining_combat_events or not _pending_combat_events.is_empty() \
-		or _unseen_combat_events or _combat_effects_active()
+		or _unseen_combat_events or _beat_in_flight or _coin_flip_presenting
 
 func _input_presentation_blocked() -> bool:
 	return _coin_flip_presenting or _blocking_sequence_active
+
+func recover_presentation(reason: String) -> void:
+	# Rules have already committed atomically. Reconcile display to that revision,
+	# never reissue a command or infer a winner/reward from a failed animation.
+	Diagnostics.record("presentation_reconcile", {"reason": reason, "match": engine.match_id,
+		"revision": engine.revision, "active": _active_beat, "pending": _pending_combat_events,
+		"effects": _ability_tracers._particle_effects.size() if _ability_tracers != null else 0})
+	Diagnostics.save()
+	_presentation_epoch += 1
+	_quanta_replay_until.clear()
+	_custom_visual_actions.clear()
+	SemanticAV.cancel_owner(get_instance_id())
+	_beat_in_flight = false
+	_coin_flip_presenting = false
+	if _ability_tracers != null: _ability_tracers.clear_all()
+	_timeline.cancel()
+	_presentation_completed()
+	_notice("Animation interrupted. The board was restored to the committed action; diagnostic saved.", "error")
 
 func wait_for_presentations() -> void:
 	while is_inside_tree() and is_presenting_actions():
@@ -1021,10 +1184,10 @@ func _show_ability_tracer(event: Dictionary, on_arrival: Callable = Callable()) 
 	# changes no HP. Automatic attacks also retain a zero-damage shield endpoint so
 	# a successful full block remains visible.
 	var event_type := str(event.get("type", ""))
-	var dodged := event_type == "attack_target" and str(event.get("outcome", "")) == "dodge"
+	var dodged := event_type == "attack_target" and str(event.get("outcome", "")) == "dodge" and not bool(event.get("shield_absorbed", false))
 	var duration := Timing.tracer_duration()
 	if duration <= 0.0:
-		if not dodged:
+		if not dodged and event_type != "contributor":
 			_play_event_sound(event, &"attack_magic" if event_type == "ability_target" else &"attack_physical")
 		if on_arrival.is_valid():
 			on_arrival.call()
@@ -1038,9 +1201,13 @@ func _show_ability_tracer(event: Dictionary, on_arrival: Callable = Callable()) 
 	var tracer_damage: int = maxi(0, int(event.get("damage", 0)))
 	var source_card := _event_source_card(event)
 	var element := int(event.get("element", 0))
-	var tracer_particle := ParticleDefaults.tracer_for(element,
-		StringName(str(source_card.get("tracer_particle_id", ""))))
-	var authored_impact := StringName(str(source_card.get("impact_particle_id", "")))
+	var settings := AbilityPresentation.resolve(source_card, event)
+	_custom_visual_actions[_custom_visual_key(event, source_card)] = true
+	if _custom_visual_actions.size() > 512: _custom_visual_actions.erase(_custom_visual_actions.keys()[0])
+	var tracer_particle := AbilityPresentation.tracer(settings, ParticleDefaults.event_tracer(element, source_card, event))
+	if tracer_particle != &"__none__" and SharedParticlePresetLibrary.load_by_id(str(tracer_particle), &"iconic_elements") == null:
+		tracer_particle = ParticleDefaults.event_tracer(element, source_card, event)
+	var authored_impact := StringName(str(settings.get("impact_particle_id", "")))
 	var impact_particle := ParticleDefaults.impact_for(element, authored_impact)
 	if impact_particle != &"__none__" and SharedParticlePresetLibrary.load_by_id(
 			str(impact_particle), &"iconic_elements") == null:
@@ -1048,23 +1215,33 @@ func _show_ability_tracer(event: Dictionary, on_arrival: Callable = Callable()) 
 	var request := AttackArrowsOverlay.FlashRequest.new(source_position, target_position,
 		tracer_damage, Constants.ElementType.NONE)
 	request.duration_scale = duration
+	var source_tile: Control = _unit_controls.get(int(event.get("source_uid", -1)))
+	request.vfx_scale = maxf(.3, source_tile.size.x / 100.0) if is_instance_valid(source_tile) else 1.0
 	request.attack_type = int(event.get("attack_type", Constants.AttackType.MELEE))
 	request.offset = event.get("tracer_offset", Vector2.ZERO)
 	request.color_override = Adapter.element_text_color(element)
 	request.tracer_particle_id = tracer_particle
 	request.impact_particle_id = impact_particle
 	request.particle_context = &"iconic_elements"
+	if (event_type == "attack_target" and bool(event.get("blocks_input", false))) or bool(event.get("automatic_attack_return", false)):
+		# A native tracer traverses within one original frame; launch deadlines
+		# remain independent of its cosmetic hold/fade lifetime.
+		request.travel_seconds = Timing.duration(1.0 / 21.0)
+	elif SemanticAV.ability_key(event, source_card) in ["lightning", "thunderstorm", "rain of fire"]:
+		request.instant_impact = true
 	if event_type == "ability_target" and int(event.get("source_uid", -1)) == int(event.get("target_uid", -2)) \
 			and tracer_damage == 0:
 		request.tracer_particle_id = &"__none__"
-		request.impact_particle_id = &"common_buff_rise"
+		request.impact_particle_id = &"common_buff_rise" if authored_impact == &"" else impact_particle
 		request.impact_color_override = Adapter.element_text_color(element)
 		request.instant_impact = true
+	var epoch := _presentation_epoch
 	request.arrived.connect(func() -> void:
-		if not dodged:
+		if epoch != _presentation_epoch or not is_inside_tree() or is_queued_for_deletion(): return
+		if not dodged and event_type != "contributor":
 			_play_event_sound(event, &"attack_magic" if event_type == "ability_target" else &"attack_physical")
 		if event_type == "attack_target" and str(event.get("source_kind", "")) == "creature":
-			_show_numeric_text(source_position, "MISS" if dodged or tracer_damage == 0 else str(tracer_damage), Color("ff7777"), duration)
+			_show_numeric_text(source_position, "BLOCK" if bool(event.get("shield_absorbed", false)) else "MISS" if dodged or tracer_damage == 0 else str(tracer_damage), Color("ff7777"), duration)
 			if dodged:
 				AudioMgr.play_sfx(&"attack_miss", 0.05)
 		if on_arrival.is_valid():
@@ -1122,15 +1299,20 @@ func _set_presented_unit_hp(uid: int, hp: int) -> void:
 	tile.data["hp"] = hp
 	tile.refresh_presentation()
 
-func _apply_presented_unit_state(side: int, uid: int, requested_keys: Array = []) -> void:
+func _apply_presented_unit_state(side: int, uid: int, requested_keys: Array = [], snapshot: Dictionary = {}) -> void:
 	var tile: Control = _unit_controls.get(uid)
 	if not is_instance_valid(tile) or side not in [0, 1] or not engine.has_method("find_unit"):
 		return
-	var current: Dictionary = engine.find_unit(side, uid)
+	var current: Dictionary = snapshot.duplicate(true)
 	if current.is_empty():
 		return
+	var status: Dictionary = tile.data.get("status", {}).duplicate(true)
+	for key: String in ["poison", "frozen", "delayed", "charges", "neuro"]:
+		if current.has(key):
+			status[key] = int(current[key])
+	current["status"] = status
 	var state_keys: Array = requested_keys if not requested_keys.is_empty() else \
-		["attack", "hp", "max_hp", "poison", "frozen", "delayed", "flags", "status", "description", "instance_text",
+		["attack", "hp", "max_hp", "block", "poison", "frozen", "delayed", "flags", "status", "description", "instance_text",
 		"charges", "skills", "abilities", "cast_cost", "cast_element", "can_activate", "requires_target", "legal_targets"]
 	if current.has("charges") and tile.data.has("presentation_group_uids"):
 		var old_charges := int(tile.data.get("charges", 0))
@@ -1160,12 +1342,32 @@ func _apply_presented_unit_state(side: int, uid: int, requested_keys: Array = []
 				for key: String in state_keys:
 					if current.has(key):
 						retained[key] = current[key]
+	for zone: String in ["creatures", "pillars"]:
+		for visible: Dictionary in _visible_players.get(side, {}).get(zone, []):
+			if int(visible.get("uid", -1)) == uid:
+				for key: String in state_keys:
+					if current.has(key): visible[key] = current[key]
+	for zone: String in ["weapon", "shield"]:
+		var visible: Dictionary = _visible_players.get(side, {}).get(zone, {})
+		if int(visible.get("uid", -1)) == uid:
+			for key: String in state_keys:
+				if current.has(key): visible[key] = current[key]
 	tile.refresh_presentation()
 
 func _show_gained_pips(tile: Control, next_state: Dictionary) -> void:
 	if str(next_state.get("kind", "")) != "creature" or _ability_tracers == null:
 		return
 	for effect: Dictionary in Adapter.gained_pip_effects(tile.data, next_state):
+		var status_key := str(effect.get("status_key", ""))
+		var explicit_application := false
+		if status_key in ["poison", "neuro"]:
+			for event: Dictionary in engine.get("events"):
+				if str(event.get("semantic", "")) == status_key + "_applied" \
+						and int(event.get("target_uid", -1)) == int(tile.data.get("uid", -2)) \
+						and str(event.get("presentation_id", "")).begins_with(str(engine.get("revision")) + ":"):
+					explicit_application = true
+		if explicit_application:
+			continue # Preserve snapshot-only feedback; do not double an explicit application.
 		_ability_tracers.play_particle_at(tile.get_global_rect().get_center(),
 			effect.particle, Constants.ElementType.NONE, effect.color)
 
@@ -1190,7 +1392,8 @@ func _present_summon(event: Dictionary) -> void:
 	var uid := int(event.get("target_uid", -1))
 	if side not in [0, 1] or not engine.has_method("find_unit"):
 		return
-	var summoned: Dictionary = engine.find_unit(side, uid)
+	var summoned: Dictionary = event.get("unit_after", {})
+	if summoned.is_empty(): summoned = engine.find_unit(side, uid)
 	if summoned.is_empty():
 		return
 	if _presentation_players.has(side):
@@ -1219,7 +1422,9 @@ func _present_replacement(event: Dictionary) -> void:
 	var new_uid := int(event.get("target_uid", -1))
 	if side not in [0, 1] or new_uid <= 0 or not engine.has_method("find_unit"):
 		return
-	var replacement: Dictionary = engine.find_unit(side, new_uid)
+	var replacement: Dictionary = event.get("unit_after", {})
+	if replacement.is_empty():
+		replacement = engine.find_unit(side, new_uid) # Legacy replay compatibility.
 	if replacement.is_empty():
 		return
 	if _presentation_players.has(side):
@@ -1229,7 +1434,17 @@ func _present_replacement(event: Dictionary) -> void:
 				creatures.remove_at(index)
 		creatures.append(replacement.duplicate(true))
 		_presentation_players[side]["creatures"] = creatures
-	refresh()
+		# Only the creature area changes at this causal replacement boundary.
+		# Keep unrelated intermediate quanta, health and hand presentation intact.
+		_visible_players[side]["creatures"] = creatures.duplicate(true)
+		_unit_sides[new_uid] = side
+		var previous_tile: Control = _unit_controls.get(old_uid)
+		if is_instance_valid(previous_tile):
+			previous_tile.hide()
+		_unit_controls.erase(old_uid)
+		_draw_creature(side, replacement)
+	else:
+		refresh()
 
 func _hide_presented_unit(uid: int) -> void:
 	var tile: Control = _unit_controls.get(uid)
@@ -1302,7 +1517,7 @@ func _show_health_change(event: Dictionary) -> void:
 	var duration := Timing.duration(1.0)
 	var amount := int(event.get("amount", 0))
 	var target_position: Variant = event.get("target_position")
-	if amount < 0 and str(event.get("source_card_id", "")).is_empty() \
+	if not SemanticAV.private_enabled() and amount < 0 and str(event.get("source_card_id", "")).is_empty() \
 			and str(event.get("cause", "")) != "ability":
 		AudioMgr.play_sfx(&"attack_physical", 0.05)
 	if duration <= 0.0 or amount == 0 or not target_position is Vector2:
@@ -1321,9 +1536,18 @@ func _event_source_card(event: Dictionary) -> Dictionary:
 	return {}
 
 func _play_event_sound(event: Dictionary, fallback: StringName) -> void:
+	event["audio_owner"] = get_instance_id()
+	if SemanticAV._play_custom(event, _event_source_card(event)):
+		return
+	if SemanticAV.private_enabled():
+		event["audio_owner"] = get_instance_id()
+		SemanticAV.play(event, _event_source_card(event))
+		return
 	_play_card_sound(_event_source_card(event), fallback)
 
 func _play_card_sound(card: Dictionary, fallback: StringName) -> void:
+	if SemanticAV.private_enabled():
+		return # Native effects own private playback; a card play is not an impact.
 	var sound_id := StringName(str(card.get("sound_effect_id", "")))
 	if sound_id == &"__none__":
 		return
@@ -1356,7 +1580,7 @@ func _show_quanta_change(event: Dictionary) -> void:
 	var amount := int(event.get("amount", 0))
 	if side in [0, 1] and element in range(1, 13) and _visible_players.has(side):
 		var quanta: Dictionary = _visible_players[side].get("quanta", {})
-		quanta[element] = clampi(int(quanta.get(element, 0)) + amount, 0, 75)
+		quanta[element] = clampi(int(event.get("quanta_after", int(quanta.get(element, 0)) + amount)), 0, 75)
 		var pip: Control = _widgets.get("quanta:%d:%d" % [side, element])
 		if is_instance_valid(pip):
 			pip.configure(element)
@@ -1371,6 +1595,10 @@ func _show_quanta_change(event: Dictionary) -> void:
 				Adapter.element_text_color(element) if int(quanta[element]) > 0 else MUTED.darkened(0.2))
 	_show_quanta_table_gain(event, duration)
 	if amount < 0:
+		var pip: Control = _widgets.get("quanta:%d:%d" % [side, element])
+		if is_instance_valid(pip) and _ability_tracers != null and ParticleQuality.enabled(&"iconic_elements"):
+			_ability_tracers.play_particle_at(pip.get_global_rect().get_center(), &"common_debuff_fall",
+				Constants.ElementType.NONE, Adapter.element_color(element))
 		return
 	_show_quanta_gain(event, duration)
 
@@ -1393,16 +1621,18 @@ func _show_quanta_gain(event: Dictionary, duration: float = -1.0) -> void:
 				return
 			effects_parent = clip.get_child(0)
 		position_hint = effects_parent.get_global_transform().affine_inverse() * global_center
-		_spawn_quanta_wipe(effects_parent,
-			effects_parent.get_global_transform().affine_inverse() * (tile.get_global_transform() * Vector2(tile.size.x * 0.5, tile.size.y)),
-			tile.size.x, int(event.get("element", 0)), duration)
-		var pulse := tile.create_tween().set_speed_scale(1.0 / duration)
-		pulse.tween_property(tile, "self_modulate", Color(1.8, 1.8, 1.8), 0.14)
-		pulse.tween_property(tile, "self_modulate", Color.WHITE, 0.45)
+		if _admit_quanta_replay("%d:%d:%d:%d" % [int(event.get("side", -1)), uid, int(tile.data.get("code", 0)), int(event.get("element", 0))], duration):
+			_spawn_quanta_wipe(effects_parent,
+				effects_parent.get_global_transform().affine_inverse() * (tile.get_global_transform() * Vector2(tile.size.x * 0.5, tile.size.y)),
+				tile.size.x, int(event.get("element", 0)), duration)
+			var pulse := tile.create_tween().set_speed_scale(1.0 / duration)
+			pulse.tween_property(tile, "self_modulate", Color(1.8, 1.8, 1.8), 0.14)
+			pulse.tween_property(tile, "self_modulate", Color.WHITE, 0.45)
 	elif uid < 0 and _mark_centers.has(int(event.get("side", -1))):
 		position_hint = _mark_centers[int(event.side)]
-		_spawn_quanta_wipe(_stage, position_hint + Vector2(0, 66), 132.0,
-			int(event.get("element", 0)), duration)
+		if _admit_quanta_replay("mark:%d:%d" % [int(event.side), int(event.get("element", 0))], duration):
+			_spawn_quanta_wipe(_stage, position_hint + Vector2(0, 66), 132.0,
+				int(event.get("element", 0)), duration)
 	else:
 		return
 	var label := _text(effects_parent, "+%d" % int(event.get("amount", 1)), Rect2(position_hint - Vector2(30, 16), Vector2(60, 36)), 30, Adapter.element_text_color(int(event.get("element", 4))))
@@ -1417,6 +1647,21 @@ func _show_quanta_gain(event: Dictionary, duration: float = -1.0) -> void:
 	tween.chain().tween_callback(func() -> void:
 		_floating_quanta.erase(label)
 		label.queue_free())
+
+func _quanta_replay_seconds(duration: float) -> float:
+	var preset: Resource = SharedParticlePresetLibrary.load_by_id("iconic_elements_quanta_generation", &"iconic_elements")
+	var lifetime := maxf(0.42, (preset.lifetime if preset != null else 1.44) * duration)
+	var spread: float = 2.0 - (preset.explosiveness if preset != null else 0.3)
+	# The last particles fade after one emission window plus one lifetime.
+	return maxf(0.12, duration * 0.3) + maxf(0.04, duration * 0.1) + lifetime * spread * 0.8
+
+func _admit_quanta_replay(key: String, duration: float) -> bool:
+	var now := Time.get_ticks_usec()
+	for expired: String in _quanta_replay_until.keys():
+		if int(_quanta_replay_until[expired]) <= now: _quanta_replay_until.erase(expired)
+	if _quanta_replay_until.has(key): return false
+	_quanta_replay_until[key] = now + int(_quanta_replay_seconds(duration) * 1000000.0)
+	return true
 
 func _spawn_quanta_wipe(parent: Control, bottom_center: Vector2, width: float,
 		element: int, duration: float) -> void:
@@ -1467,9 +1712,11 @@ func _spawn_quanta_wipe(parent: Control, bottom_center: Vector2, width: float,
 	wipe.tween_property(cover, "size:y", width, fill_time)
 	wipe.chain().tween_interval(hold_time)
 	if particles != null:
+		var particle_ref: WeakRef = weakref(particles)
 		wipe.chain().tween_callback(func() -> void:
-			if is_instance_valid(particles) and ParticleQuality.enabled(&"iconic_elements"):
-				particles.emitting = true)
+			var live_particles = particle_ref.get_ref()
+			if is_instance_valid(live_particles) and ParticleQuality.enabled(&"iconic_elements"):
+				live_particles.emitting = true)
 	wipe.chain().set_parallel(true)
 	wipe.tween_property(cover, "position:y", bottom_center.y - width * 1.35, clear_time)
 	wipe.tween_property(cover, "modulate:a", 0.0, clear_time)
@@ -1905,6 +2152,14 @@ func _draw_permanents(side: int, rect: Rect2) -> void:
 		groups[key].append(unit)
 	var available := rect.size - Vector2(8, 8)
 	row.custom_minimum_size = available
+	var assigned: Dictionary = _permanent_group_slots[side]
+	for key: String in assigned.keys():
+		if not groups.has(key): assigned.erase(key)
+	for key: String in groups:
+		if assigned.has(key): continue
+		var candidate := maxi(0, int(groups[key][0].get("slot", 0)))
+		while candidate in assigned.values(): candidate += 1
+		assigned[key] = candidate
 	var slot := 0
 	for members: Array in groups.values():
 		var unit: Dictionary = members[0].duplicate(true)
@@ -1917,7 +2172,7 @@ func _draw_permanents(side: int, rect: Rect2) -> void:
 		unit["presentation_stack_count"] = count
 		unit["presentation_group_uids"] = uids
 		unit["presentation_control_key"] = "group:%d:%s" % [side, str(unit.id)]
-		var cell := _permanent_cell(side, slot, available)
+		var cell := _permanent_cell(side, int(assigned[str(unit.id)]), available)
 		var tile := _tile(unit, cell, true, -1, row)
 		# Field cards remain legible over cloak fog while tracers pass beneath it.
 		tile.z_index = 2
@@ -1929,7 +2184,7 @@ func _draw_permanents(side: int, rect: Rect2) -> void:
 			tile.set_meta("group_connected", true)
 			tile.pressed.connect(func() -> void: _stack_selected(side, tile.data.presentation_group_uids))
 			tile.gui_input.connect(func(event: InputEvent) -> void: _scroll_permanents(event, scroll, side))
-		slot += 1
+		slot = maxi(slot, int(assigned[str(unit.id)]) + 1)
 	for spell: Dictionary in _display_player(side).get("active_spells", []):
 		var card := spell.duplicate(true)
 		card["presentation_active_spell"] = true
@@ -2040,8 +2295,9 @@ func _draw_equipment(side: int, rect: Rect2) -> void:
 			_place(mark_frame, pip, Rect2(Vector2.ZERO, cell.size))
 			_mark_centers[side] = cell.get_center()
 			continue
-		var unit: Dictionary = player[kind]
-		if not unit.is_empty():
+		var unit: Dictionary = player[kind].duplicate(true)
+		unit["presentation_equipment"] = true
+		if unit.has("uid"):
 			var equipment := _tile(unit, cell, true)
 			equipment._ability.hide()
 		else:
@@ -2321,7 +2577,10 @@ func _show_pause_overlay() -> void:
 	if _pause_overlay != null and is_instance_valid(_pause_overlay):
 		return
 	_direction_navigation.reset()
-	_clear_selection()
+	_pending_hand = -1
+	_pending_unit = -1
+	_discard_mode = false
+	_hide_hover_preview()
 	_pause_overlay = PauseOverlay.new()
 	_pause_overlay.setup(&"tcg_play", "Quit Match", true, &"iconic_elements", _particle_card_definitions,
 		func() -> HandCard: return HandTile.new(), Callable(),
@@ -2434,3 +2693,6 @@ func _measure_bind_phase(category: StringName, started: int) -> int:
 	var now: int = Time.get_ticks_usec()
 	Metrics.record(category, now - started)
 	return now
+
+func _custom_visual_key(event: Dictionary, card: Dictionary) -> String:
+	return "%s:%d:%s" % [str(event.get("presentation_id", event.get("sequence", ""))).get_slice(":", 0), int(event.get("source_uid", -1)), AbilityPresentation.key_for(event, card)]

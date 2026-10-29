@@ -117,17 +117,15 @@ func _ready() -> void:
 			&"iconic_elements_flame_beam", &"", &"iconic_elements")
 		var beam_arrow: Dictionary = beam_overlay._arrows[0]
 		var beam_effect: Node2D = beam_overlay._particle_effects[0]
-		var beam_particles: CPUParticles2D = beam_effect._particles
-		_check(bool(beam_arrow.path_bound_tracer) and bool(beam_arrow.custom_tracer),
-			"beam particles decorate the readable tracer core")
-		_check(beam_particles.emission_shape == CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-			and is_equal_approx(beam_particles.emission_rect_extents.x, 150.0)
-			and beam_particles.emission_rect_extents.y <= 5.0,
-			"beam particles occupy a narrow full-length band")
-		_check(beam_particles.initial_velocity_max <= 28.0,
-			"beam accent motion cannot widen into a source fan")
-		_check(beam_particles.scale_amount_max <= 0.55,
-			"beam accent textures keep only a small overflow")
+		var beam_visual: Node2D = beam_effect._companion
+		_check(bool(beam_arrow.custom_tracer) and not bool(beam_arrow.path_bound_tracer),
+			"native beam owns its glowing core without a duplicate classic bar")
+		_check(beam_visual != null and beam_effect._particles == null,
+			"beam uses bounded native shaft geometry")
+		_check(beam_visual.style == 2 and is_equal_approx(beam_visual.length, 300.0),
+			"fire beam spans the exact source-target path")
+		_check(beam_visual.count <= 64 and is_equal_approx(beam_visual.radius, 1.0),
+			"orbit/flame geometry has bounded density and card-relative width")
 		beam_overlay.queue_free()
 		MiniGameSettings.set_video(&"tcg", &"particle_quality", original)
 
@@ -137,7 +135,7 @@ func _ready() -> void:
 		and Overlay.parallel_offset(Vector2.ZERO, Vector2(100, 0), 2).y < 0.0,
 		"repeated attacks use centre/right/left lanes with a three-tracer cap")
 	_check(ElementDefaults.tracer_for(Constants.ElementType.FIRE) == &"iconic_elements_flame_beam"
-		and ElementDefaults.tracer_for(Constants.ElementType.STORM) == &"core_element_storm_beam"
+		and ElementDefaults.tracer_for(Constants.ElementType.STORM) == &"common_lightning_bolt"
 		and ElementDefaults.tracer_for(Constants.ElementType.MAGIC) == &"core_element_generic_beam"
 		and ElementDefaults.tracer_for(Constants.ElementType.NONE) == &"",
 		"Icons TCG automatic tracers select dedicated or generic element beams")

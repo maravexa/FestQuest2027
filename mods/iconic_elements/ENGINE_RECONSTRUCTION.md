@@ -239,3 +239,10 @@ See [CURRENT_SIGNOFF](audit/CURRENT_SIGNOFF.md) for source-to-test mappings, cor
 ## Implemented aura casualty boundary
 
 [AURA_DEATH_IMPLEMENTATION](audit/AURA_DEATH_IMPLEMENTATION.md) maps the original monitor/death-helper evidence and 18 Ruffle runs to two-stage casualty clearing, pending-slot reservations, explicit death dispatch and corrected observer traversal. It documents the placement-depth inference separately from observed behavior and retains first-winner completion. The Eclipse installation defect and broader interactions remain unresolved.
+
+The [private audiovisual milestone](audit/AUDIOVISUAL_MAPPING.md) adds semantic
+application notifications and opt-in external audio while retaining public
+replacement sounds. Original associations and remaster timing choices are
+explicitly separated; exhaustive audiovisual parity remains open.
+
+Private audio correction: [original inventory and limits](audit/ORIGINAL_AUDIO_INVENTORY.md), [current routing evidence](audit/AUDIOVISUAL_MAPPING.md). This does not establish exhaustive audiovisual parity.

@@ -484,6 +484,9 @@ func flash_opponent_card(card: TCGCardInstance) -> void:
 ## Flashes a square crop of a card one side just played in the empty space beside that side's deck.
 ## is_player picks which flash slot hosts it; each side tracks its own transient card + fade tween,
 ## so a multiplayer spectator can see both players' plays flash at the same time.
+func _flash_hold_duration() -> float: return MatchAnimation.duration(1.0)
+func _flash_fade_duration() -> float: return MatchAnimation.duration(1.0)
+
 func flash_card(is_player: bool, card: TCGCardInstance) -> void:
 	var flash_slot: Control = _player_card_flash_slot if is_player else _opp_card_flash_slot
 	if card == null or flash_slot == null:
@@ -497,7 +500,7 @@ func flash_card(is_player: bool, card: TCGCardInstance) -> void:
 	if prev_card != null and is_instance_valid(prev_card):
 		prev_card.queue_free()
 	_flash_cards[is_player] = null
-	if MatchAnimation.duration(1.0) <= 0.0:
+	if _flash_hold_duration() <= 0.0:
 		return
 
 	# Keep the crop square and centered inside the (possibly wider) host slot.
@@ -513,8 +516,8 @@ func flash_card(is_player: bool, card: TCGCardInstance) -> void:
 	_flash_cards[is_player] = frame
 	var tween: Tween = create_tween()
 	_flash_tweens[is_player] = tween
-	tween.tween_interval(MatchAnimation.duration(1.0))
-	tween.tween_property(frame, "modulate:a", 0.0, MatchAnimation.duration(1.0))
+	tween.tween_interval(_flash_hold_duration())
+	tween.tween_property(frame, "modulate:a", 0.0, _flash_fade_duration())
 	tween.tween_callback(func() -> void:
 		if is_instance_valid(frame):
 			frame.queue_free()

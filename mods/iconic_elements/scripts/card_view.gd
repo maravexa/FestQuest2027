@@ -24,12 +24,14 @@ var _status: Label
 var _stack_count: Label
 var _title_band: ColorRect
 var _stat_band: ColorRect
-const COUNTED_STATES = ["poison", "frozen", "adrenaline", "dive", "lives", "neuro", "sosa",
+const COUNTED_STATES = ["poison", "adrenaline", "dive", "lives", "neuro", "sosa",
 	"steam", "storedpower", "swarmhp", "nova", "nova2", "gpull", "mode", "shardgolem"]
 var _generation_orb: TextureRect
 var _status_pips: Dictionary = {}
 var _state_overlays: Dictionary = {}
 var _presentation_signature: int = -1
+var _style_signature: int = -1
+var _font_layout_signature := Vector2i(-1, -1)
 var _hovered := false
 var _active_touch_index := -1
 
@@ -92,12 +94,21 @@ func refresh_presentation() -> void:
 	_presentation_signature = signature
 	var hidden := bool(data.get("hidden", false))
 	var color := Adapter.element_color(0 if hidden else int(data.get("element", 0)))
-	var normal := Adapter.panel_style(Adapter.card_surface(0 if hidden else int(data.get("element", 0)), 1.0), color.darkened(0.3), 2, 1)
-	if ability_ready or selected or targetable:
-		normal.border_color = target_color if targetable else Color("ffe0a0") if selected else Adapter.PLAYABLE_GOLD
-		normal.set_border_width_all(3)
-	add_theme_stylebox_override("normal", normal)
-	add_theme_stylebox_override("hover", Adapter.panel_style(Adapter.card_surface(0 if hidden else int(data.get("element", 0)), 1.0).lightened(0.08), normal.border_color if ability_ready or selected or targetable else color.lightened(0.3), 2, 2))
+	var surface := Adapter.card_surface(0 if hidden else int(data.get("element", 0)), 1.0)
+	var style_signature := hash([surface, color, ability_ready, selected, targetable, target_color])
+	if style_signature != _style_signature:
+		_style_signature = style_signature
+		var normal := Adapter.panel_style(surface, color.darkened(0.3), 2, 1)
+		if ability_ready or selected or targetable:
+			normal.border_color = target_color if targetable else Color("ffe0a0") if selected else Adapter.PLAYABLE_GOLD
+			normal.set_border_width_all(5)
+			normal.shadow_color = Color(normal.border_color, 0.5)
+			normal.shadow_size = 5
+		add_theme_stylebox_override("normal", normal)
+		var hover := normal.duplicate() as StyleBoxFlat
+		hover.bg_color = surface.lightened(0.08)
+		if not (ability_ready or selected or targetable): hover.border_color = color.lightened(0.3)
+		add_theme_stylebox_override("hover", hover)
 	_title_band.color = Adapter.text_surface(0.88)
 	_stat_band.color = Adapter.text_surface(0.82)
 	_art.texture = Adapter.focused_card_art(data)
@@ -106,11 +117,11 @@ func refresh_presentation() -> void:
 	_title.add_theme_color_override("font_color", Adapter.PLAYABLE_GOLD if bool(data.get("presentation_playable", false)) else Adapter.element_text_color(int(data.get("element", 0))))
 	_stats.text = "" if hidden else Adapter.stats_bbcode(data)
 	_cost.text = "" if hidden or not show_cost or cost_outside and int(data.get("cost", 0)) == 0 else Adapter.cost_bbcode(data)
-	_ability.text = "" if hidden or str(data.get("kind", "")) == "pillar" else Adapter.ability_caption(data)
+	_ability.text = "" if hidden or str(data.get("kind", "")) == "pillar" or bool(data.get("presentation_equipment", false)) and str(data.get("kind", "")) == "shield" else Adapter.ability_caption(data)
 	_ability.visible = not _ability.text.is_empty()
 	_ability.add_theme_color_override("default_color", Color("dddddd") if playable else Color("999999"))
 	var count := 0 if hidden else int(data.get("presentation_stack_count", data.get("charges", 0)))
-	_stack_count.text = "×%d" % count if count > 1 else ""
+	_stack_count.text = "×%d" % count if count > 1 and not (bool(data.get("presentation_equipment", false)) and str(data.get("kind", "")) == "shield") else ""
 	var native_status: Dictionary = data.get("status", {}) if data.get("status", {}) is Dictionary else {}
 	for key: String in COUNTED_STATES:
 		var amount := 0 if hidden else int(data.get(key, native_status.get(key, 0)))
@@ -262,7 +273,6 @@ func _layout() -> void:
 	_title_band.size = Vector2(size.x - 4, title_height)
 	_title.position = Vector2(5, 2)
 	_title.size = Vector2(size.x - (55 if show_cost else 10), title_height)
-	_title.add_theme_font_size_override("font_size", point)
 	var stats_point := clampi(roundi(size.x * 0.24), 22, 34)
 	var stats_height := stats_point + 8
 	_stat_band.position = Vector2(2, size.y - stats_height - 2)
@@ -313,12 +323,16 @@ func _layout() -> void:
 	else:
 		_status.position = Vector2(5, title_height + 3)
 		_status.size = Vector2(size.x - 10 - (26 if not _stack_count.text.is_empty() else 0), maxi(0, pip_y - title_height - 4))
-	_status.add_theme_font_size_override("font_size", maxi(12, point - 1))
 	_stack_count.position = Vector2(3, title_height + 3)
 	_stack_count.size = Vector2(size.x - 9, 24)
-	_stack_count.add_theme_font_size_override("font_size", maxi(16, point))
-	for label: RichTextLabel in [_stats, _cost, _ability]:
-		label.add_theme_font_size_override("normal_font_size", stats_point if label == _stats else point if label == _cost else maxi(12, point - 1))
+	var font_signature := Vector2i(point, stats_point)
+	if font_signature != _font_layout_signature:
+		_font_layout_signature = font_signature
+		_title.add_theme_font_size_override("font_size", point)
+		_status.add_theme_font_size_override("font_size", maxi(12, point - 1))
+		_stack_count.add_theme_font_size_override("font_size", maxi(16, point))
+		for label: RichTextLabel in [_stats, _cost, _ability]:
+			label.add_theme_font_size_override("normal_font_size", stats_point if label == _stats else point if label == _cost else maxi(12, point - 1))
 	queue_redraw()
 
 func _process(_delta: float) -> void:

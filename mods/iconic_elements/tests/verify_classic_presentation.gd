@@ -22,6 +22,15 @@ func check(value: bool, label: String) -> void:
 		failures += 1
 		push_error("Classic Elements UI: " + label)
 
+## Visual fixtures explicitly drain art between cases. Production causal waits
+## intentionally release before cosmetic tails, asserted separately below.
+func await_cosmetics(battle: Control) -> void:
+	await battle.wait_for_presentations()
+	var started := Time.get_ticks_msec()
+	while battle._combat_effects_active() and Time.get_ticks_msec() - started < 10000:
+		await get_tree().process_frame
+	check(not battle._combat_effects_active(), "bounded cosmetic cleanup")
+
 func click_control(control: Control) -> void:
 	var motion := InputEventMouseMotion.new()
 	motion.position = control.get_global_rect().get_center()
@@ -119,7 +128,7 @@ func verify_retained_controls(battle: Control) -> void:
 	battle.refresh()
 
 func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	const Timing = preload("res://mods/iconic_elements/scripts/presentation_timing.gd")
 	check(battle._death_particle_preset != null
 		and battle._death_particle_preset._texture_cache != null,
@@ -132,9 +141,9 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 	]
 	var ordered_turn: Array[Dictionary] = battle._presentation_ordered_events(unordered_turn)
 	check(ordered_turn.map(func(event: Dictionary) -> String: return str(event.type)) \
-			== ["attack_target", "health_change", "quanta", "quanta"]
-		and int(ordered_turn[2].uid) == 2000 and int(ordered_turn[3].uid) == -1,
-		"automatic presentation runs attacks, permanent resources, then the Mark")
+			== ["quanta", "quanta", "attack_target", "health_change"]
+		and int(ordered_turn[0].uid) == -1 and int(ordered_turn[1].uid) == 2000,
+		"presentation retains authoritative resource and attack order without a resource tail")
 	var pendulum := preload("res://mods/iconic_elements/scripts/card_view.gd").new()
 	pendulum.size = Vector2(110, 110)
 	var pendulum_card := {"kind": "pillar", "element": 6, "presentation_mark": 7,
@@ -193,7 +202,7 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 	battle.refresh()
 	check(battle._unit_controls.has(9901) and battle._unit_controls[9901].visible,
 		"a second rapid creature play enters an already retained board pose immediately")
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	view.players[0].creatures.pop_back()
 	view.players[0].creatures.pop_back()
 	view.players[0].creatures.append(displaced_first)
@@ -231,8 +240,8 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 			"source outcome, target damage, sound and HP update together at arrival")
 		check(is_equal_approx(Timing.step_delay(), Timing.STEP_SECONDS[level]), "Elements cadence uses 0.50, 0.25 and 0.05 second delays")
 		await get_tree().create_timer(Timing.step_delay() + 0.02).timeout
-		check(battle.is_presenting_actions(), "queue exhaustion does not release the final tracer tail")
-		await battle.wait_for_presentations()
+		check(not battle.is_presenting_actions() and battle._combat_effects_active(), "causal completion releases input while the final tracer tail continues")
+		await await_cosmetics(battle)
 		check(battle._ability_tracers._arrows.is_empty() and battle._floating_health.is_empty(), "completion includes all combat effects")
 	MiniGameSettings.set_video(&"tcg", &"animation_speed", 0)
 	# A dying target supplies the queued tracer endpoint, then disappears in the same beat that
@@ -255,7 +264,7 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 	battle._ability_tracers._process(1.0)
 	check(not battle._unit_controls[1100].visible and not battle._death_effects.is_empty(),
 		"lethal impact removes the retained creature through the common smoke puff")
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	check(not battle._unit_controls.has(1100), "completed action reconciles native removal")
 	view.players[1].creatures.push_front(removed)
 	battle.refresh()
@@ -278,7 +287,7 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 	battle._ability_tracers._process(1.0)
 	check(not permanent_tile.visible and not battle._unit_controls.has(permanent_uid),
 		"Deflagration removes its permanent at tracer impact")
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	view.players[1].pillars.push_front(destroyed_permanent)
 	battle.refresh()
 	await get_tree().process_frame
@@ -305,7 +314,7 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 	check(battle._unit_controls.has(int(ash.uid)) and battle._unit_controls[int(ash.uid)].visible
 		and not battle._unit_controls.has(int(phoenix.uid)),
 		"Ash replaces Phoenix in the same impact callback without an empty field frame")
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	view.players[1].creatures[0] = phoenix
 	battle.refresh()
 	await get_tree().process_frame
@@ -333,9 +342,9 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 		"shield Freeze and Delay launch an offset ranged return tracer before changing the attacker")
 	battle._ability_tracers._process(1.0)
 	check(attacker_tile._state_overlays.frozen.visible and attacker_tile._state_overlays.delayed.visible
-		and int(attacker_tile.data.frozen) == 2 and int(attacker_tile.data.delayed) == 1,
+		and int(attacker_tile.data.frozen) == 3 and int(attacker_tile.data.delayed) == 2,
 		"Freeze and Delay overlays apply when the shield return tracer reaches the attacker")
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	var charge_shield: Control = battle._unit_controls[reactive_shield_uid]
 	charge_shield.data["charges"] = 4
 	charge_shield.refresh_presentation()
@@ -347,7 +356,7 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 		var charge_group: Array[Dictionary] = [charge_impact]
 		battle._present_trace_arrival(charge_group, charge_group)
 		check(int(charge_shield.data.charges) == expected_charges
-			and charge_shield._stack_count.text == "×%d" % expected_charges,
+			and charge_shield._stats.text.begins_with("[color=white]%dx | [/color]" % expected_charges),
 			"charge shields repaint count %d at that attack's impact" % expected_charges)
 	view.players[0].creatures[0] = attacker
 	battle.refresh()
@@ -374,7 +383,7 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 	for frame in 4:
 		await get_tree().process_frame
 	check(not battle._ability_tracers._arrows.is_empty(), "Skull Shield attack tracer starts while the original attacker is retained")
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	check(battle._unit_controls.has(9000) and not battle._unit_controls.has(int(original_attacker.uid)),
 		"Skeleton replacement reconciles after the attack presentation")
 	view.players[0].creatures[0] = original_attacker
@@ -403,7 +412,7 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 	battle._ability_tracers._process(1.0)
 	check(not battle._unit_controls[1000].visible and not battle._death_effects.is_empty(),
 		"retaliation arrival applies return damage and smoke death without an internal pacing delay")
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	battle.refresh()
 	await get_tree().process_frame
 	var dodge := effect.duplicate()
@@ -417,7 +426,7 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 	check(AudioMgr._last_played_ms.has(&"attack_miss") and not AudioMgr._last_played_ms.has(&"attack_physical"),
 		"dodge uses a distinct miss sound without a hit sound")
 	check(battle._floating_health[0].text == "MISS", "dodge displays MISS")
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	var landed := effect.duplicate()
 	landed.damage = 5
 	landed.outcome = "hit"
@@ -425,7 +434,7 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 	if not battle._ability_tracers._arrows.is_empty():
 		battle._ability_tracers._process(1.0)
 	check(battle._floating_health[0].text == "5", "attacking creature displays actual post-reduction damage")
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	var blocked := effect.duplicate()
 	blocked.damage = 0
 	blocked.outcome = "hit"
@@ -433,7 +442,7 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 	battle._show_ability_tracer(battle._combat_event_with_positions(blocked))
 	battle._ability_tracers._process(1.0)
 	check(battle._floating_health[0].text == "MISS", "full shield blocks display MISS on the attacking creature")
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	var creature: Control = battle._unit_controls[1000]
 	var saved: Dictionary = creature.data.duplicate(true)
 	var current: Dictionary = view.find_unit(0, 1000)
@@ -445,7 +454,7 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 	current["skills"] = {}
 	current["abilities"] = []
 	current["poison"] = int(creature.data.get("poison", 0)) + 2
-	battle._apply_presented_unit_state(0, 1000)
+	battle._apply_presented_unit_state(0, 1000, [], current.duplicate(true))
 	check(creature._ability.text.is_empty() and not creature._ability.visible,
 		"stripping native abilities clears the entire retained caption including its cost")
 	check(not battle._ability_tracers.is_idle(), "gained poison starts a target-local debuff animation")
@@ -453,13 +462,13 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 	current.merge(saved_current, true)
 	creature.configure(saved, true)
 	creature.refresh_presentation()
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	var nondamage := effect.duplicate()
 	nondamage.type = "ability_target"
 	nondamage.damage = 0
 	battle._show_ability_tracer(battle._combat_event_with_positions(nondamage))
 	check(battle._ability_tracers._arrows.size() == 1, "non-damaging abilities remain visible at every speed")
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	var self_buff := nondamage.duplicate()
 	self_buff.target_uid = self_buff.source_uid
 	self_buff.target_side = self_buff.source_side
@@ -476,7 +485,7 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 		"self-buff impact and stat reconciliation do not wait on an invisible tracer")
 	battle._blocking_sequence_active = false
 	check(battle._my_turn(), "manual animation tails leave the active player actionable")
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	var fan_source: Vector2 = battle._identities[0].get_global_rect().get_center()
 	var fan_group: Array[Dictionary] = [
 		{"type": "health_change", "cause": "ability", "amount": -3, "source_side": 0,
@@ -491,7 +500,7 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 		"AOE ability damage fans simultaneous tracers before showing damage")
 	battle._ability_tracers._process(1.0)
 	check(battle._floating_health.size() == 2, "AOE damage text appears when the fan-out tracers arrive")
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	var split_native_groups: Array[Dictionary] = []
 	for index in fan_group.size():
 		var split_event := fan_group[index].duplicate(true)
@@ -502,9 +511,9 @@ func verify_transient_presenters(battle: Control, view: RefCounted) -> void:
 	battle._drain_combat_events()
 	for frame in 4:
 		await get_tree().process_frame
-	check(battle._ability_tracers._arrows.size() == 2,
-		"one AOE action coalesces native per-victim groups into simultaneous damage tracers")
-	await battle.wait_for_presentations()
+	check(battle._ability_tracers._arrows.size() == 1,
+		"distinct native causal groups retain ordered arrivals rather than merging recursive effects")
+	await await_cosmetics(battle)
 	view._emit_event({"type": "play", "side": 0, "card_id": "etg_v_1603"})
 	view._emit_event({"type": "play", "side": 1, "card_id": "etg_v_1701"})
 	battle.refresh()
@@ -578,7 +587,7 @@ func run() -> void:
 		submitted.append(action.duplicate())
 		check(engine.apply_action(0, action), "visible hand/end input resolves through native legality")
 		battle.refresh())
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	await get_tree().process_frame
 	check(battle._combat_log is CombatLogController, "shared top bar remains")
 	check(battle._end_button.get_global_rect().position.x < 12 and battle._combat_log.get_global_rect().encloses(battle._end_button.get_global_rect()), "DONE action occupies the top-left of the shared bar")
@@ -852,7 +861,7 @@ func run() -> void:
 	check(engine.revision == opponent_revision, "Spacebar cannot act during the opponent turn")
 	engine.end_turn(1, 0)
 	battle.refresh()
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	var before_keyboard: int = engine.revision
 	var input := LineEdit.new()
 	battle.add_child(input)
@@ -886,7 +895,7 @@ func run() -> void:
 	check(engine.turn == 1 and submitted.back().type == "end_turn", "Spacebar routes DONE even when a hand card owns keyboard focus")
 	engine.end_turn(1, 0)
 	battle.refresh()
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	check(engine.players[0].hand.size() == 8, "native draw reaches full hand")
 	var revision: int = engine.revision
 	click_control(battle._end_button)
@@ -904,7 +913,7 @@ func run() -> void:
 	spectator.cards = engine.cards
 	spectator.receive_view(engine.view_for_side(-1))
 	battle = mount(spectator, -1)
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	await get_tree().process_frame
 	check(battle._end_button.disabled and battle._hands[0].get_card_control(0).data.hidden and battle._hands[1].get_card_control(0).data.hidden, "spectator corner hands remain opaque and noninteractive")
 	battle.queue_free()
@@ -913,7 +922,7 @@ func run() -> void:
 	mirror.cards = engine.cards
 	mirror.receive_view(engine.view_for_side(1))
 	battle = mount(mirror, 1)
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	await get_tree().process_frame
 	check(battle._hands[1].position.x > 1360 and battle._hands[0].position.x < 200 and battle._identities[1].position.y > 600, "guest gets the same bottom-seat orientation")
 	battle.queue_free()
@@ -960,7 +969,7 @@ func run() -> void:
 		snapshot.players[side].flooding_safe_slots = 6
 	view.receive_view(snapshot)
 	battle = mount(view, 0)
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	for tile: Control in battle._unit_controls.values():
@@ -1097,7 +1106,7 @@ func run() -> void:
 	var target_actions: Array = []
 	battle.action_requested.connect(func(action: Dictionary) -> void: target_actions.append(action))
 	var bounds_clear := true
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	for uid: int in targets:
 		var tile: Control = battle._unit_controls[uid]
 		if uid >= 2000 and uid < 3000:
@@ -1145,6 +1154,7 @@ func run() -> void:
 		"all twelve element particle palettes are fully saturated or intentionally achromatic")
 	if not battle._quanta_wipes.is_empty():
 		var particles: CPUParticles2D = battle._quanta_wipes[0]
+		var spatial_ratio: float = particles.emission_rect_extents.y * 2.0 / 300.0
 		var wipe_palette: Gradient = battle._quanta_wipes[0].color_initial_ramp
 		var fully_saturated := true
 		for color: Color in wipe_palette.colors:
@@ -1153,16 +1163,16 @@ func run() -> void:
 			and wipe_palette.colors[0].get_luminance() < wipe_palette.colors[2].get_luminance()
 			and wipe_palette.colors[3] != Color.WHITE and particles.amount == 99
 			and particles.emission_rect_extents.y > particles.emission_rect_extents.x
-			and particles.gravity == Vector2(0, -25)
-			and particles.initial_velocity_min == 50.0 and particles.initial_velocity_max == 70.0
-			and is_equal_approx(particles.scale_amount_min, 0.95) and particles.texture.get_width() == 36
+			and particles.gravity.is_equal_approx(Vector2(0, -25) * spatial_ratio)
+			and is_equal_approx(particles.initial_velocity_min, 50.0 * spatial_ratio) and is_equal_approx(particles.initial_velocity_max, 70.0 * spatial_ratio)
+			and is_equal_approx(particles.scale_amount_min, 0.45 * spatial_ratio) and particles.texture.get_width() == 16
 			and is_equal_approx(particles.explosiveness, 0.3) and particles.color_ramp.colors[0].a == 0.0
 			and is_equal_approx(particles.color_ramp.offsets[2], 0.51)
 			and particles.material.blend_mode == CanvasItemMaterial.BLEND_MODE_ADD
 			and is_equal_approx(particles.color.r, 0.77) and particles.color.a < 0.8
 			and wipe_palette.colors[3].get_luminance() > wipe_palette.colors[1].get_luminance()
 			and fully_saturated,
-			"generation particles use the promoted tuning and fully saturated element glow")
+			"generation particles use card-relative smaller pixels and fully saturated element glow")
 		var chroma_palette: Gradient = battle._quanta_wipes[2].color_initial_ramp
 		check(chroma_palette.colors.size() == 7
 			and chroma_palette.colors[1].r > chroma_palette.colors[1].g and chroma_palette.colors[1].r > chroma_palette.colors[1].b
@@ -1191,7 +1201,7 @@ func run() -> void:
 		for _frame: int in 3:
 			await get_tree().process_frame
 		check(battle._floating_quanta.size() == 4, "refresh neither loses active resource flashes nor replays their events")
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	var fire_pip: Control = battle._widgets["quanta:0:6"]
 	battle._visible_players[0].quanta[6] = 10
 	battle._show_quanta_change({"type": "quanta", "side": 0, "uid": 1,
@@ -1205,7 +1215,7 @@ func run() -> void:
 	check(battle._quanta_counts["0:6"].text == "7"
 		and is_equal_approx(battle._widgets["quanta_meter:0:6"].progress, 7.0 / 75.0),
 		"incremental quanta updates change the number and progress border together")
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	for uid: int in targets:
 		battle._hands[0].get_card_control(0).pressed.emit()
 		await get_tree().process_frame
@@ -1236,7 +1246,7 @@ func run() -> void:
 	battle.queue_free()
 	await get_tree().process_frame
 	battle = mount(view, 1)
-	await battle.wait_for_presentations()
+	await await_cosmetics(battle)
 	await get_tree().process_frame
 	for side in 2:
 		var rows: Dictionary = {}

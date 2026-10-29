@@ -556,6 +556,12 @@ pub struct Game {
 	fx: Option<Fxs>,
 	// Presentation-only observations; clones used by AI never collect them.
 	observations: Option<Vec<i16>>,
+	observation_states: Vec<[i16; 8]>,
+	observation_units: Vec<Option<ThingData>>,
+	observation_last_slots: Vec<(i16, i16)>,
+	observation_flags: Vec<u64>,
+	quanta_source: i16,
+	pub(crate) defer_attack_quanta: i16,
 	presentation_context: (i16, i16),
 	presentation_ability: String,
 	observation_abilities: Vec<String>,
@@ -577,6 +583,12 @@ impl Clone for Game {
 			card_overrides: self.card_overrides.clone(),
 			fx: None,
 			observations: None,
+			observation_states: Vec::new(),
+			observation_units: Vec::new(),
+			observation_last_slots: Vec::new(),
+			observation_flags: Vec::new(),
+			quanta_source: 0,
+			defer_attack_quanta: 0,
 			presentation_context: (0, 0),
 			presentation_ability: String::new(),
 			observation_abilities: Vec::new(),
@@ -614,6 +626,12 @@ impl Game {
 			card_overrides: Rc::new(Vec::new()),
 			fx: None,
 			observations: None,
+			observation_states: Vec::new(),
+			observation_units: Vec::new(),
+			observation_last_slots: Vec::new(),
+			observation_flags: Vec::new(),
+			quanta_source: 0,
+			defer_attack_quanta: 0,
 			presentation_context: (0, 0),
 			presentation_ability: String::new(),
 			observation_abilities: Vec::new(),
@@ -1051,6 +1069,11 @@ impl Game {
 		self.presentation_context = (0, 0);
 		self.presentation_ability.clear();
 		self.observation_abilities.clear();
+		self.observation_states.clear();
+		self.observation_units.clear();
+		self.observation_last_slots.clear();
+		self.observation_flags.clear();
+		self.quanta_source = 0;
 		self.last_damage_context.clear();
 		self.r#move([x, c, t].into());
 		self.fx.take().map(|fxs| fxs.js())
@@ -1058,6 +1081,59 @@ impl Game {
 
 	pub fn take_observations(&mut self) -> Vec<i16> {
 		self.observations.take().unwrap_or_default()
+	}
+
+	pub fn take_observation_flags(&mut self) -> Vec<u64> { core::mem::take(&mut self.observation_flags) }
+
+	pub fn take_observation_units(&mut self) -> Vec<Option<ThingData>> {
+		core::mem::take(&mut self.observation_units)
+	}
+
+	// Presentation-only snapshots never mutate rules or RNG. Compare effective
+	// state so a contributor change also invalidates continuously derived values.
+	pub(crate) fn presentation_state(&self) -> Vec<(i16, u64)> {
+		if self.observations.is_none() { return Vec::new(); }
+		(3..=self.props.len() as i16).filter(|&id| self.getIndex(id) >= 0 && self.get_kind(id) != Kind::Spell).map(|id| {
+			let mut h = FxHasher64::default();
+			self.get_thing(id).hash(&mut h);
+			self.trueatk(id).hash(&mut h);
+			self.truehp(id).hash(&mut h);
+			if self.get_kind(id) == Kind::Shield { self.truedr(id, 0).hash(&mut h); }
+			(id, h.finish())
+		}).collect()
+	}
+
+	pub(crate) fn observe_state_changes(&mut self, before: &[(i16, u64)]) {
+		if self.observations.is_none() { return; }
+		for (id, hash) in self.presentation_state() {
+			if before.iter().any(|&(old, value)| old == id && value == hash) { continue; }
+			self.observe(19, id, self.presentation_context.0, 3, 0);
+		}
+	}
+
+	pub(crate) fn audio_observation_cursor(&self) -> usize {
+		self.observations.as_ref().map(|e| e.len() / 15).unwrap_or(0)
+	}
+
+	pub(crate) fn audio_observation_changed(&self, start: usize) -> bool {
+		self.observations.as_ref().map(|e| e[start * 15..].chunks_exact(15)
+			.any(|row| !matches!(row[0], 5 | 6 | 20))).unwrap_or(false)
+	}
+
+	pub(crate) fn observe_audio_resolution(&mut self, source: i16, target: i16, start: usize, changed: bool, source_code: i16) {
+		if self.observations.is_none() || !self.has_id(source) { return; }
+		let target = if self.has_id(target) { target } else { source };
+		// The range is presentation metadata, never a rules decision. Saturation
+		// fails conservatively toward broader duplicate suppression.
+		self.observe(20, target, source, if changed { 1 } else { 0 }, start.min(i16::MAX as usize) as i16);
+		if let Some(events) = self.observations.as_mut() {
+			let index = events.len() - 7;
+			events[index] = source_code;
+		}
+	}
+
+	pub fn take_observation_states(&mut self) -> Vec<[i16; 8]> {
+		core::mem::take(&mut self.observation_states)
 	}
 
 	pub fn take_observation_abilities(&mut self) -> Vec<String> {
@@ -1075,9 +1151,18 @@ impl Game {
 		core::mem::replace(&mut self.presentation_ability, ability)
 	}
 
+	fn observed_slot(&self, id: i16) -> i16 {
+		let slot = self.getIndex(id) as i16;
+		if slot >= 0 { slot } else { self.observation_last_slots.iter().rev().find(|(uid, _)| *uid == id).map(|(_, slot)| *slot).unwrap_or(-1) }
+	}
+
 	fn observe(&mut self, kind: i16, target: i16, source: i16, cause: i16, amount: i16) {
 		if self.observations.is_none() { return; }
 		self.observation_abilities.push(self.presentation_ability.clone());
+		self.observation_units.push(if kind == 8 || kind == 19 { Some(self.get_thing(target).clone()) } else { None });
+		self.observation_flags.push(self.get_thing(target).flag.0);
+		self.observation_states.push([self.get(target, Stat::poison), self.get(target, Stat::frozen),
+			self.get(target, Stat::delayed), self.get(target, Stat::charges), self.neuro_stacks(target), self.observed_slot(target), if self.has_id(source) {self.observed_slot(source)} else {-1}, if self.get_kind(target) == Kind::Shield {self.truedr(target, 0)} else {0}]);
 		let owner = self.get_owner(target);
 		let code = self.get(target, Stat::card);
 		let source_owner = if self.has_id(source) { self.get_owner(source) } else { 0 };
@@ -1097,6 +1182,36 @@ impl Game {
 		}
 	}
 
+	pub(crate) fn observe_contributors(&mut self, source: i16, contributors: &[i16]) {
+		for &target in contributors { self.observe(14, target, source, 3, 1); }
+	}
+
+	fn aura_values(&self, source: i16) -> Vec<(i16, i16, i16)> {
+		if self.observations.is_none() || self.cardset() != CardSet::Original || !card::IsOf(self.get(source, Stat::card), card::v_Nightfall) { return Vec::new(); }
+		self.players().iter().flat_map(|p| p.creatures).filter(|&cr| cr != 0 && self.get(cr, Flag::nocturnal)).map(|cr| (cr, self.truehp(cr), self.trueatk(cr))).collect()
+	}
+
+	fn observe_aura_recipients(&mut self, source: i16, before: &[(i16, i16, i16)]) {
+		for &(cr, hp, atk) in before {
+			if self.truehp(cr) != hp || self.trueatk(cr) != atk { self.observe_recipient(source, cr); }
+		}
+	}
+
+	pub(crate) fn observe_copy(&mut self, source: i16, target: i16) { self.observe(18, target, source, 3, 0); }
+
+	pub(crate) fn observe_recipient(&mut self, source: i16, target: i16) {
+		self.observe(14, target, source, 4, 1);
+	}
+
+	pub fn derived_contributors(&self, id: i16) -> Vec<i16> {
+		let hope = self.hasskill(id, Event::OwnAttack, Skill::v_hope);
+		let swarm = self.hasskill(id, Event::OwnAttack, Skill::v_swarm);
+		if !hope && !swarm { return Vec::new(); }
+		self.get_player(self.get_owner(id)).creatures.iter().copied().filter(|&cr| cr != 0 &&
+			(if hope { self.hasskill(cr, Event::OwnAttack, Skill::quanta(etg::Light as i8)) }
+			else { cr != id && self.hasskill(cr, Event::OwnAttack, Skill::v_swarm) })).collect()
+	}
+
 	pub fn neuro_stacks(&self, id: i16) -> i16 {
 		if self.get(id, Flag::neuro) { self.get(id, Stat::neuro).max(1) } else { 0 }
 	}
@@ -1109,6 +1224,11 @@ impl Game {
 		} else {
 			self.incrStatus(id, Stat::neuro, 1);
 		}
+		self.observe(11, id, self.presentation_context.0, 2, 1);
+	}
+
+	pub(crate) fn observe_cure(&mut self, id: i16, source: i16) {
+		self.observe(12, id, source, 3, self.get(id, Stat::poison));
 	}
 
 	pub fn clear_neuro(&mut self, id: i16) {
@@ -1649,6 +1769,9 @@ impl Game {
 	}
 
 	pub fn truedr(&self, id: i16, t: i16) -> i16 {
+		if self.cardset() == CardSet::Original && self.hasskill(id, Event::OwnAttack, Skill::v_hope) {
+			return Skill::hope.proc_pure(self, id, id, &mut ProcData::default()) + card::Upped(self.get(id, Stat::card)) as i16;
+		}
 		self.get(id, Stat::hp) + self.proc_pure(Event::Dr, id, t)
 	}
 
@@ -1807,6 +1930,7 @@ impl Game {
 			if kind == Kind::Creature {
 				let poison = self.get(id, Stat::poison);
 				let previous = self.presentation_context(0, 2);
+				// Original poison reduces HP before the attack but resolves the casualty afterward.
 				self.dmg_die(id, poison, true);
 				self.presentation_context(previous.0, previous.1);
 			}
@@ -1819,7 +1943,10 @@ impl Game {
 					.iter()
 					.any(|&s| matches!(s, Skill::growth(_, _) | Skill::siphon))
 			{
+				let previous_deferred = self.defer_attack_quanta;
+				self.defer_attack_quanta = id;
 				self.proc_data(Event::Attack, id, &mut data);
+				self.defer_attack_quanta = previous_deferred;
 				if !data.get(ProcData::stasis) && frozen == 0 && self.get(id, Stat::delayed) == 0 {
 					let mut trueatk = self.trueatk(id);
 					if trueatk != 0 {
@@ -1886,6 +2013,11 @@ impl Game {
 			}
 			self.maybeDecrStatus(id, Stat::frozen);
 			self.maybeDecrStatus(id, Stat::delayed);
+			// A6268825: late generator after thaw, including zero/delayed attacks.
+			if self.get(id, Stat::frozen) == 0 {
+				let generators: Vec<Skill> = self.getSkill(id, Event::OwnAttack).iter().copied().filter(|s| matches!(s, Skill::quanta(_))).collect();
+				for skill in generators { skill.proc(self, id, 0, &mut data); }
+			}
 			self.set(id, Stat::dive, 0);
 			if self.getIndex(id) != -1 {
 				if self.get_kind(id) == Kind::Creature && self.truehp(id) <= 0 {
@@ -2157,6 +2289,7 @@ impl Game {
 	}
 
 	fn addPermCore(&mut self, id: i16, perm: i16, fromhand: bool) {
+		let aura_before = self.aura_values(perm);
 		if self.get(perm, Flag::additive) {
 			let code = card::AsShiny(self.get(perm, Stat::card), false);
 			for pr in self.get_player(id).permanents {
@@ -2174,6 +2307,10 @@ impl Game {
 			if *pr == 0 {
 				*pr = perm;
 				self.place(Kind::Permanent, id, perm, fromhand);
+				if card::IsOf(self.get(perm, Stat::card), card::v_Nightfall) {
+					self.observe(17, perm, perm, 3, 1);
+					self.observe_aura_recipients(perm, &aura_before);
+				}
 				return;
 			}
 		}
@@ -2209,6 +2346,7 @@ impl Game {
 			self.fx(id, Fx::Sfx(Sfx::stasis));
 		}
 		self.incrStatus(id, Stat::delayed, amt);
+		self.observe(15, id, self.presentation_context.0, 2, amt);
 		if self.get(id, Flag::voodoo) {
 			self.delay(self.get_foe(self.get_owner(id)), amt);
 		}
@@ -2234,6 +2372,7 @@ impl Game {
 				self.fx(id, Fx::Sfx(Sfx::freeze));
 			}
 			self.set(id, Stat::frozen, amt);
+			self.observe(15, id, self.presentation_context.0, 1, amt);
 			if self.get(id, Flag::voodoo) {
 				self.freeze(self.get_foe(self.get_owner(id)), amt);
 			}
@@ -2251,6 +2390,7 @@ impl Game {
 			self.trigger_data(Event::OwnPoison, id, 0, &mut data);
 			if data.amt > 0 {
 				self.incrStatus(id, Stat::poison, data.amt);
+				self.observe(10, id, self.presentation_context.0, 2, data.amt);
 				self.fx(id, Fx::Sfx(Sfx::poison));
 				if self.get(id, Flag::voodoo) {
 					self.poison(self.get_foe(self.get_owner(id)), data.amt);
@@ -2273,7 +2413,10 @@ impl Game {
 	pub fn trigger_data(&mut self, k: Event, c: i16, t: i16, data: &mut ProcData) {
 		if let Some(ss) = self.get_thing(c).skill.get(k) {
 			for s in ss.clone().into_iter() {
+				let explain = self.observations.is_some() && k == Event::Death && c != t;
+				let before = if explain { (self.truehp(c), self.trueatk(c), self.get(c, Stat::charges)) } else { (0,0,0) };
 				s.proc(self, c, t, data);
+				if explain && before != (self.truehp(c), self.trueatk(c), self.get(c, Stat::charges)) { self.observe_contributors(c, &[t]); }
 			}
 		}
 	}
@@ -2394,13 +2537,16 @@ impl Game {
 	}
 
 	pub fn remove(&mut self, id: i16) -> i32 {
+		let aura_before = self.aura_values(id);
 		let index = self.getIndex(id);
 		if index != -1 {
+			if self.observations.is_some() { self.observation_last_slots.push((id, index as i16)); }
 			let owner = self.get_owner(id);
 			// Original Nightfall withdrawal is real Voodoo damage, not merely a
 			// snapshot stat change. Capture slot-interleaved seats before unlinking.
 			// Final Eclipse withdrawal uses the same health-loss path.
 			let mut aura_creatures = Vec::new();
+			if card::IsOf(self.get(id, Stat::card), card::v_Nightfall) && self.get_kind(id) == Kind::Permanent { self.observe(17, id, id, 3, -1); }
 			if self.cardset() == CardSet::Original && self.get_kind(id) == Kind::Permanent
 				&& card::IsOf(self.get(id, Stat::card), card::v_Nightfall)
 				&& self.hasskill(id, Event::Hp, Skill::nightfall(1)) {
@@ -2433,6 +2579,7 @@ impl Game {
 				}
 				Kind::Player => (),
 			}
+			self.observe_aura_recipients(id, &aura_before);
 			let mut casualties = Vec::new();
 			for (creature, hp_before) in aura_creatures {
 				let lost = hp_before - self.truehp(creature);
@@ -2661,7 +2808,8 @@ impl Game {
 		let valref = self.get_mut(id, k);
 		let val = *valref;
 		if val > 0 {
-			*valref -= 1
+			*valref -= 1;
+			if matches!(k, Stat::frozen | Stat::delayed) { self.observe(15, id, id, if k == Stat::frozen {1} else {2}, -1); }
 		}
 		val
 	}
@@ -2808,6 +2956,8 @@ impl Game {
 		self.presentation_context(previous.0, previous.1);
 		let mut data = ProcData { flags: ProcData::attackphase, ..ProcData::default() };
 		let mut patienceFlag = false;
+		let mut patience_source = 0;
+		let mut flooding_source = 0;
 		let mut floodingIndex = 23;
 		let mut flooding_upkeep = Vec::new();
 		self.proc_data(Event::Beginattack, id, &mut data);
@@ -2821,11 +2971,13 @@ impl Game {
 				if flooding != 0 {
 					if flooding < floodingIndex {
 						floodingIndex = flooding;
+						flooding_source = pr;
 					}
 				} else if self.get(pr, Flag::patience) {
 					patienceFlag = true;
+					if patience_source == 0 { patience_source = pr; }
 				}
-				if flooding != 0 {
+				if flooding != 0 || self.hasskill(pr, Event::OwnAttack, Skill::empathy) {
 					// Original creature traversal sees the source before failed upkeep.
 					flooding_upkeep.push(pr);
 				} else {
@@ -2842,6 +2994,7 @@ impl Game {
 				if flooding != 0 {
 					if flooding < floodingIndex {
 						floodingIndex = flooding;
+						flooding_source = pr;
 					}
 					self.set(pr, Stat::flooding, 5);
 				}
@@ -2851,6 +3004,7 @@ impl Game {
 			if cr != 0 {
 				let crcard = self.get_card(self.get(cr, Stat::card));
 				if patienceFlag {
+					self.observe_recipient(patience_source, cr);
 					let water = crcard.element == etg::Water as i8;
 					// 1.327 patience helpers: +2/+2 normally, +5/+5 for Water past slot five.
 					let bonus = if water && i >= 5 && floodingIndex < 23 { 5 } else { 2 };
@@ -2868,6 +3022,7 @@ impl Game {
 					&& !self.get(cr, Flag::burrowed)
 					&& self.getIndex(cr) != -1
 				{
+					self.observe_recipient(flooding_source, cr);
 					self.die(cr);
 				}
 			}
@@ -2888,8 +3043,17 @@ impl Game {
 		self.set(id, Stat::casts, 1);
 	}
 
+	fn observe_quanta(&mut self, id: i16, element: i16, before: u8, after: u8) {
+		let source = if self.quanta_source != 0 { self.quanta_source } else if self.presentation_context.0 != 0 { self.presentation_context.0 } else { id };
+		self.observe(13, id, source, element, after as i16 - before as i16);
+		if let Some(events) = self.observations.as_mut() {
+			let n = events.len(); events[n - 6] = after as i16;
+		}
+	}
+
 	pub fn spend(&mut self, id: i16, qtype: i16, amt: i16) -> bool {
 		if amt < 0 && self.get(id, Flag::sabbath) {
+			self.quanta_source = 0;
 			return false;
 		}
 		self.spendscramble(id, qtype, amt)
@@ -2897,8 +3061,10 @@ impl Game {
 
 	pub fn spendscramble(&mut self, id: i16, qtype: i16, amt: i16) -> bool {
 		if amt == 0 {
+			self.quanta_source = 0;
 			true
 		} else if !self.canspend(id, qtype, amt) {
+			self.quanta_source = 0;
 			false
 		} else {
 			let before = self.get_player(id).quanta;
@@ -2949,16 +3115,22 @@ impl Game {
 			// consumed, including Chroma's randomized distribution, without adding RNG.
 			for element in 0..12 {
 				let delta = quanta[element] as i16 - before[element] as i16;
+				if delta != 0 || (amt < 0 && qtype == element as i16 + 1) {
+					self.observe_quanta(id, element as i16 + 1, before[element], quanta[element]);
+				}
 				if delta < 0 {
 					self.fx(id, Fx::Quanta(delta, element as i8 + 1));
 				}
 			}
+			self.quanta_source = 0;
 			true
 		}
 	}
 
 	pub fn set_quanta(&mut self, id: i16, qtype: i16, val: u8) {
+		let before = self.get_player(id).quanta[(qtype - 1) as usize];
 		self.get_player_mut(id).quanta[(qtype - 1) as usize] = val;
+		if before != val { self.observe_quanta(id, qtype, before, val); }
 	}
 
 	pub fn castSpell(&mut self, c: i16, t: i16, skill: Skill) {
@@ -3132,6 +3304,12 @@ impl Game {
 	}
 
 	pub fn fx(&mut self, id: i16, fx: Fx) {
+		if matches!(fx, Fx::Quanta(n, _) if n > 0) { self.quanta_source = id; }
+		// Keep visual-only skill triggers in the same causal stream. Mutations with
+		// dedicated observations must not emit a second generic impact.
+		if self.has_id(id) && !matches!(fx, Fx::Quanta(_, _) | Fx::Dmg(_) | Fx::Heal(_) | Fx::Death | Fx::Poison(_) | Fx::Freeze(_) | Fx::Delay(_) | Fx::Sfx(_) | Fx::StartPos(_) | Fx::EndPos(_)) {
+			self.observe(16, id, self.presentation_context.0, generated::id_fx(fx), 0);
+		}
 		if let Some(ref mut fxs) = self.fx {
 			fxs.push(id, fx);
 		}

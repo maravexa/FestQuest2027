@@ -4,7 +4,7 @@
 script = ExtResource("1")
 preset_id = "iconic_elements_gravity_beam"
 display_name = "Iconic Elements · Gravity · Quanta Beam"
-path_bound_tracer = true
+path_bound_tracer = false
 amount = 74
 lifetime = 0.74
 explosiveness = 0.2
@@ -31,3 +31,6 @@ palette_colors = PackedColorArray(0.412, 0.251, 0.145, 1, 0.941, 0.541, 0.212, 1
 texture_size = 34
 glow_power = 1.6
 texture_shape = 8
+
+path_style = 1
+inherit_element_color = true

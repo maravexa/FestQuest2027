@@ -146,8 +146,16 @@ func _verify_elements_grouping() -> void:
 		{"presentation_id": "a:2", "type": "health_change", "cause": "ability",
 			"amount": -2, "source_side": 0, "source_uid": 7, "target_uid": 12},
 	])
+	check(timeline._take_next_beat().size() == 1 and timeline.pending.size() == 1,
+		"Elements preserves distinct causal IDs even when they share an action prefix")
+	check(timeline._take_next_beat().size() == 1 and timeline.pending.is_empty(),
+		"the next causal target remains a separate arrival boundary")
+	timeline.pending.append_array([
+		{"presentation_id": "same", "type": "health_change", "amount": -2},
+		{"presentation_id": "same", "type": "death"},
+	])
 	check(timeline._take_next_beat().size() == 2 and timeline.pending.is_empty(),
-		"Elements retains native multi-target action grouping")
+		"events with the exact same causal ID remain grouped")
 	timeline.pending.append({"presentation_id": "manual", "type": "ability_target",
 		"blocks_input": false})
 	timeline._take_next_beat()

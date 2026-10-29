@@ -22,7 +22,7 @@ func _init() -> void:
 		error = "The Original rules engine did not register its Godot adapter. Rebuild the native extension."
 		return
 	var metadata: Dictionary = request({"cmd": "metadata"})
-	if not metadata.get("ok", false) or str(metadata.get("rules_revision", "")) != RULES_REVISION or int(metadata.get("presentation_version", 0)) != 10:
+	if not metadata.get("ok", false) or str(metadata.get("rules_revision", "")) != RULES_REVISION or int(metadata.get("presentation_version", 0)) != 12:
 		_native = null
 		error = "The native Elements engine is outdated. Rebuild it for this platform, then restart the game (required rules %s)." % RULES_REVISION
 

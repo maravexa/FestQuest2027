@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+[resource]
+script = ExtResource("1")
+preset_id = "common_lightning_bolt"
+display_name = "Element · Lightning Bolt"
+inherit_element_color = true
+path_style = 4
+lifetime = 0.5

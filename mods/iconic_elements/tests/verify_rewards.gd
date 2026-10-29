@@ -1,4 +1,5 @@
 extends Node
+const AV = preload("res://mods/iconic_elements/scripts/semantic_av.gd")
 const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 const Match = preload("res://mods/iconic_elements/scripts/match.gd")
 const Loot = preload("res://mods/iconic_elements/scripts/loot_policy.gd")
@@ -164,7 +165,12 @@ func run() -> void:
 	var lost = fresh()
 	lost.winner = 1
 	balance = CurrencyMgr.get_currency(Collection.CURRENCY_ID)
-	var loss: Dictionary = flow(lost, 6).settle()
+	var lost_flow = flow(lost, 6)
+	var loss: Dictionary = lost_flow.settle()
+	var loss_screen: PostGameController = lost_flow.present(self)
+	await get_tree().process_frame
+	check(loss_screen._slot_placeholder.text.is_empty(), "loss Spoils message is blank")
+	loss_screen.queue_free()
 	check(loss.fresh and loss.spins == 0 and loss.doubloons == 0 and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance, "defeat/concede no reward or currency penalty")
 	collection.load_profile()
 	var loss_point: Dictionary = collection.progression_state().score_history.back()
@@ -240,6 +246,7 @@ func run() -> void:
 		await get_tree().process_frame
 	check(result != null and result.visible and result._slot_machine._spins_remaining == 3, "shared PostGameController opens actual FalseGod spoils")
 	check(not result.note_label.visible, "Elements results omit the extra title-band note")
+	check(not result._title_band.visible, "Elements victory removes empty upper band")
 	check(result._spin_counter.visible and result._spin_counter_label.text == "SPINS\n3",
 		"Elements spins appear in the left Spoils square")
 	check(absf(result._spin_counter.get_global_rect().position.x
@@ -267,6 +274,9 @@ func run() -> void:
 	check(spoils_rect.encloses(result._spin_counter.get_global_rect())
 		and spoils_rect.encloses(result._reward_flash.get_global_rect()),
 		"1024x600 keeps both secondary Spoils panels contained around the reels")
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(OS.get_environment("PARITY_PCM_DIR").get_base_dir()+"/spoils-1024x600.png")
 	get_window().size = Vector2i(600, 900)
 	get_window().content_scale_size = Vector2i(600, 900)
 	for _frame: int in 5:
@@ -284,6 +294,9 @@ func run() -> void:
 		and not reel_rect.intersects(result._spin_counter.get_global_rect())
 		and not reel_rect.intersects(result._reward_flash.get_global_rect()),
 		"narrow Spoils geometry remains contained and non-overlapping")
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(OS.get_environment("PARITY_PCM_DIR").get_base_dir()+"/spoils-600x900.png")
 	get_window().size = original_window_size
 	get_window().content_scale_size = original_content_scale_size
 	for _frame: int in 5:
@@ -298,6 +311,12 @@ func run() -> void:
 	var copies := original_owned()
 	var icons_copies := total_owned()
 	var s27_copies := total_owned(Constants.Season.S27)
+	var private_reward_cues: Array[int] = []
+	var cue_listener := func(_id, stream, _voice) -> void:
+		var offset := int(stream.get_meta("original_placement", 0))
+		if offset in [6510321, 6510346]:
+			private_reward_cues.append(offset)
+	AudioMgr.sfx_started.connect(cue_listener)
 	result._on_action_pressed()
 	check(result._slot_machine.is_spinning(), "SPIN ALL starts real reward machine")
 	var flashed_cards: Array[String] = []
@@ -322,9 +341,14 @@ func run() -> void:
 	check(pair_balances == ["ELECTRUM: %d" % (base_match_reward + 5),
 		"ELECTRUM: %d" % (base_match_reward + 10), "ELECTRUM: %d" % (base_match_reward + 15)],
 		"every matching pair refreshes the Electrum caption exactly when its second reel locks")
-	check(pair_sound_times.size() == 3 and pair_sound_times[0] >= 0
-		and pair_sound_times[0] < pair_sound_times[1] and pair_sound_times[1] < pair_sound_times[2],
-		"every matching pair plays the spell sound on its second reel")
+	if AV.private_enabled():
+		check(private_reward_cues.count(6510321) == 3 and private_reward_cues.count(6510346) == 3,
+			"private pairs and triples dispatch their distinct original child frames exactly once")
+	else:
+		check(pair_sound_times.size() == 3 and pair_sound_times[0] >= 0
+			and pair_sound_times[0] < pair_sound_times[1] and pair_sound_times[1] < pair_sound_times[2],
+			"every matching pair plays the spell sound on its second reel")
+	AudioMgr.sfx_started.disconnect(cue_listener)
 	check(result._spin_counter_label.text == "SPINS\n0", "the left square tracks spins remaining through the sequence")
 	check(original_owned() == copies + 3, "three matching Relic outcomes persist in EtG collection")
 	check(total_owned() == icons_copies, "EtG rewards never write donor cards into core Icons collection")

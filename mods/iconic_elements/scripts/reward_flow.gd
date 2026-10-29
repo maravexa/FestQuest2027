@@ -7,6 +7,7 @@ const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
 const Collection = preload("res://mods/iconic_elements/scripts/collection_service.gd")
 const DetailPanel = preload("res://mods/iconic_elements/scripts/detail_panel.gd")
 const Loot = preload("res://mods/iconic_elements/scripts/loot_policy.gd")
+const SemanticAV = preload("res://mods/iconic_elements/scripts/semantic_av.gd")
 const RECEIPT_FILE := "iconic_elements_rewards.json"
 
 var engine: RefCounted
@@ -137,8 +138,11 @@ func _on_reel_settled(index: int) -> void:
 		_pair_reward_pending = 0
 		if is_instance_valid(_screen) and is_instance_valid(_screen._slot_machine):
 			_screen._slot_machine.refresh_status()
-		# Pair payouts use the same arcane shimmer as an Original spell resolving.
-		AudioMgr.play_sfx(&"attack_magic", 0.05)
+		# Original reel child 2848 enters frame 2 for a first-two match.
+		if SemanticAV.private_enabled():
+			SemanticAV.play_child_frame("2848", 2, get_instance_id())
+		else:
+			AudioMgr.play_sfx(&"attack_magic", 0.05)
 
 func _electrum_status() -> String:
 	return "ELECTRUM: %d" % _match_electrum_reward
@@ -148,6 +152,9 @@ func _award_card(card: CardDefinition) -> bool:
 	if not profile_is_current() or not card_allowed(card) or str(card.id) not in _committed_cards:
 		return false
 	_committed_cards.erase(str(card.id))
+	# The original triple branch enters child frame 4; it is not the pair tail.
+	if SemanticAV.private_enabled():
+		SemanticAV.play_child_frame("2848", 4, get_instance_id())
 	return true
 
 func _card_texture(card: CardDefinition) -> Texture2D:
@@ -284,6 +291,8 @@ func present(parent: Node) -> PostGameController:
 	_screen.viewer_mode = multiplayer_mode or side < 0
 	_screen.configure_reward_source({"award_card": _award_card, "preview": _card_preview,
 		"guard": profile_is_current, "filter": card_allowed, "spin": roll_spin,
+		"timing": {"manual": [25, 38, 64, 79], "all": [19, 26, 46, 57]},
+		"audio_cue": func(cue: String) -> void: SemanticAV.play_reel_cue(cue, get_instance_id()),
 		"currency": CurrencyMgr.get_currency_definition(CURRENCY_ID),
 		"spins": int(settled.spins), "texture": _card_texture, "color": _card_color,
 		"status": _electrum_status, "side_spin_counter": true, "floating_status": true,
@@ -297,13 +306,24 @@ func present(parent: Node) -> PostGameController:
 	_screen.set_subtitle_rich("")
 	var note: String = str(settled.note)
 	_screen.set_note("")
+	_screen._title_band.visible = _screen.title_label.visible
 	if bool(settled.get("full_health_bonus", false)):
 		_screen.set_rewards_note("Full-health victory: Electrum reward doubled.")
 	if side < 0:
 		_screen.title_label.text = "MATCH COMPLETE"
-	if not can_spin and not note.is_empty():
+	if not won and side >= 0:
+		_screen.set_spoils_note("")
+	elif not can_spin and not note.is_empty():
 		_screen.set_spoils_note(note if not bool(settled.fresh) else "No spoils — win a challenge to earn spins.")
-	AudioMgr.play_sfx(&"victory" if won or side < 0 else &"defeat")
+	if SemanticAV.private_enabled():
+		AudioMgr.require_original_sfx(_screen)
+		if side >= 0:
+			SemanticAV.play_timeline("root", "win" if won else "lose", _screen.get_instance_id())
+			_screen.tree_exiting.connect(func() -> void:
+				SemanticAV.cancel_owner(_screen.get_instance_id())
+				SemanticAV.cancel_owner(get_instance_id()))
+	else:
+		AudioMgr.play_sfx(&"victory" if won or side < 0 else &"defeat")
 	return _screen
 
 func _build_review(screen: PostGameController) -> void:

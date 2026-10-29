@@ -1,0 +1,17 @@
+--- a/src/rs/src/skill.rs
++++ b/src/rs/src/skill.rs
+@@ -1748,8 +1748,14 @@
+ 		let previous = ctx.presentation_context(c, 3);
+ 		let previous_ability = ctx.presentation_ability(format!("{self:?}"));
+ 		let before = ctx.presentation_state();
++		let cursor = ctx.audio_observation_cursor();
++		let audio_source_code = ctx.get(c, Stat::card);
++		let proc_before = (data.active, data.amt, data.blocked, data.dmg, data.tgt, data.index, data.flags);
+ 		self.proc_observed(ctx, c, t, data);
+ 		ctx.observe_state_changes(&before);
++		let changed = ctx.audio_observation_changed(cursor) || proc_before !=
++			(data.active, data.amt, data.blocked, data.dmg, data.tgt, data.index, data.flags);
++		ctx.observe_audio_resolution(c, t, cursor, changed, audio_source_code);
+ 		ctx.presentation_ability(previous_ability);
+ 		ctx.presentation_context(previous.0, previous.1);
+ 	}

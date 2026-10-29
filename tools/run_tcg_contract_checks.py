@@ -30,7 +30,9 @@ BUNDLED_MOD_CHECKS.add("iconic_elements_refresh_work")
 BUNDLED_MOD_CHECKS.add("card_browser_artwork")
 BUNDLED_MOD_CHECKS.add("gameplay_device_actions")
 # A zero exit alone cannot distinguish a complete GDScript check from an aborted section.
+BUNDLED_MOD_CHECKS.add("iconic_elements_av")
 CHECKS = {
+    "iconic_elements_av": (["mods/iconic_elements/tests/verify_semantic_av.tscn"], r"^SEMANTIC AV: PASS \([0-9]+ checks; 0 failures\)$"),
     "modpacks": (["tools/verify_modpacks.tscn"], r"^RESULT: PASS \([0-9]+ checks\)$"),
     "mod_extension_contracts": (["tools/verify_mod_extension_contracts.tscn"], r"^MOD EXTENSION CONTRACTS: PASS \(0 failures\)$"),
     "cross_game_settings_vfx": (["tools/verify_cross_game_settings_vfx.tscn"], r"^CROSS GAME SETTINGS VFX: PASS \(0 failures\)$"),

@@ -4,6 +4,8 @@ extends RefCounted
 const CORE_PROVIDER := preload("res://shared/util/tcg_core_ruleset_provider.gd")
 const OPTIONAL_PROVIDER_PATH := "res://mods/iconic_elements/scripts/ruleset_provider.gd"
 const API_VERSION := 1
+# Launch-scoped selection, never a persisted mod preference. Cleared by the launcher.
+static var launch_identity: StringName = &""
 static var _core: TCGRulesetProvider
 static var _registrations: Dictionary = {}
 static var _bootstrapped := false
@@ -73,6 +75,8 @@ static func _resolve(id: StringName) -> TCGRulesetProvider:
 
 static func active_provider(game_context: int = DevCheats.Game.ICONS_MINIONS) -> TCGRulesetProvider:
 	_bootstrap()
+	if launch_identity != &"" and game_context == DevCheats.Game.ICONS_MINIONS:
+		return provider_for_identity({"id": launch_identity})
 	var candidates: Array = _registrations.keys()
 	# Registration order breaks equal priorities, preserving the bundled provider's precedence.
 	candidates.sort_custom(func(a: StringName, b: StringName) -> bool:

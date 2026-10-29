@@ -82,7 +82,8 @@ func run() -> void:
 	var mark_events: Array = engine.events.filter(func(event: Dictionary) -> bool:
 		return event.type == "quanta" and int(event.get("uid", 0)) == -1)
 	check(mark_events.size() == 1 and mark_events[0].amount == 1 and mark_events[0].element == 6
-		and str(mark_events[0].get("presentation_id", "")).ends_with(":mark"),
+		and str(mark_events[0].get("presentation_id", "")).begins_with(str(engine.revision) + ":")
+		and int(mark_events[0].get("quanta_after", -1)) == 1,
 		"mark production emits a revision-scoped resource presentation event")
 	check(engine.events.any(func(e: Dictionary) -> bool: return e.type == "quanta" and e.uid == uid and e.amount == 2 and e.element == 6), "actual resource gain event identifies stacked pillar")
 	check(engine.players[1].hand.size() == 8 and not engine.end_turn(1), "full original hand requires discard")

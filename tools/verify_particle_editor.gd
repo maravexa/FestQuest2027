@@ -190,11 +190,12 @@ func run() -> void:
 		"CENTER targets the bounded left preview pane and the two editor panes share available width")
 	var editor_dropdowns: Array[Node] = editor.find_children("*", "ThemedDropdown", true, false)
 	check(editor._preset_choice.get_index() < editor._edit_name_button.get_index()
-		and editor_dropdowns.size() == 6
+		and editor_dropdowns.size() == 7
 		and editor_dropdowns.all(func(dropdown: ThemedDropdown) -> bool:
 			return dropdown.theme_context == &"tcg_menu")
 		and editor._fields.emission_shape.get_item_id(1) == Preset.EmissionShape.CIRCLE
-		and editor._fields.texture_shape.get_item_id(3) == Preset.TextureShape.FROST,
+		and editor._fields.texture_shape.get_item_id(3) == Preset.TextureShape.FROST
+		and editor._fields.path_style.get_item_id(4) == Preset.PathStyle.LIGHTNING_BOLT,
 		"particle value selectors use the searchable themed dropdown and retain stable enum IDs")
 	check(editor.find_child("LoadParticlePreset", true, false) == null
 		and editor.find_child("NewParticlePreset", true, false) != null

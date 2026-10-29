@@ -118,7 +118,7 @@ const TIER_SPINS: Dictionary = {
 const TOURNAMENT_TIER: int = 4
 
 ## Animation timing. The first face locks after SPIN_DURATION, the next two one second apart; the
-## final face therefore lands at four seconds and RESULT_HOLD completes the six-second spin.
+## final face lands at three seconds and RESULT_HOLD completes the four-second default spin.
 const SPIN_DURATION: float = 1.0
 const LOCK_DURATION: float = 2.0
 const REVEAL_GAP: float = LOCK_DURATION / 2.0
@@ -199,6 +199,28 @@ var reward_art_filter: Callable = Callable()
 ## Alternate rulesets may supply their own three faces and optional winning card, while sharing
 ## the reel animation. Unset leaves Campaign tables, RNG ordering and guarantees unchanged.
 var custom_spin_provider: Callable = Callable()
+## Optional mode-specific frame schedules; omitted keeps other games unchanged.
+var spin_timing_profile: Dictionary = {}
+var spin_audio_cue: Callable = Callable()
+var _spin_mode := "all"
+var _reel_audio_generation := 0
+
+func _timing_frames(mode: String) -> Array:
+	return spin_timing_profile.get(mode, [])
+
+func spin_once() -> void:
+	await _run_spins(false)
+
+func _loop_reel_audio(generation: int) -> void:
+	while generation == _reel_audio_generation and is_inside_tree():
+		await _wait(6.0 / 21.0)
+		if generation == _reel_audio_generation and is_inside_tree():
+			_play_spin_cue("reel_loop")
+
+func _play_spin_cue(cue: String) -> void:
+	if spin_audio_cue.is_valid():
+		spin_audio_cue.call(cue)
+
 var spin_count_override: int = -1
 var reward_card_texture: Callable = Callable()
 var reward_card_color: Callable = Callable()
@@ -480,8 +502,12 @@ func spin_all() -> void:
 	_on_spin_all_pressed()
 
 func _on_spin_all_pressed() -> void:
+	await _run_spins(true)
+
+func _run_spins(all_spins: bool) -> void:
 	if _spinning or _spins_remaining <= 0 or _pool.is_empty() or not _can_pay():
 		return
+	_spin_mode = "all" if all_spins else "manual"
 	_spinning = true
 	_spin_button.disabled = true
 	while _spins_remaining > 0:
@@ -501,9 +527,13 @@ func _on_spin_all_pressed() -> void:
 			_spins_remaining += 1
 			_update_status()
 			break
+		if not all_spins:
+			break
+	if _spins_remaining == 0 and not spin_timing_profile.is_empty() and all_spins:
+		await _wait(3.0 / 21.0)
 	_spinning = false
-	_spin_button.text = "Retry" if _custom_spin_failed else "All Spins Used"
-	_spin_button.disabled = not _custom_spin_failed
+	_spin_button.text = "Retry" if _custom_spin_failed else ("Spin All" if _spins_remaining > 0 else "All Spins Used")
+	_spin_button.disabled = not _custom_spin_failed and _spins_remaining <= 0
 	finished.emit()
 
 ## Runs one spin: blur all reels, then finalize them left → right. Returns when
@@ -518,6 +548,13 @@ func _do_spin() -> void:
 			_custom_spin_failed = true
 			return
 		await _animate_faces(faces, true)
+		var profile_frames := _timing_frames(_spin_mode)
+		if not profile_frames.is_empty():
+			var prize: CardDefinition = spin.get("card") as CardDefinition
+			if prize != null and _can_pay():
+				card_won.emit(prize)
+			await _wait(float(profile_frames[3] - profile_frames[2]) / 21.0)
+			return
 		var prize: CardDefinition = spin.get("card") as CardDefinition
 		if prize != null and _can_pay():
 			card_won.emit(prize)
@@ -604,6 +641,21 @@ func _animate_faces(faces: Array, caption: bool) -> void:
 		_reel_spinning[i] = true
 		_set_blur(i, true)
 		_set_reel_border(i, _NEUTRAL_BORDER)
+	var profile_frames := _timing_frames(_spin_mode)
+	if not profile_frames.is_empty():
+		_reel_audio_generation += 1
+		_loop_reel_audio(_reel_audio_generation)
+		var previous := 0
+		for i in range(3):
+			await _wait(float(int(profile_frames[i]) - previous) / 21.0)
+			previous = int(profile_frames[i])
+			if i == 0:
+				_reel_audio_generation += 1
+			if i == 2:
+				_play_spin_cue("reel_stop")
+			_finalize_reel(i, faces[i], caption)
+			_play_spin_cue(["reel_lock1", "reel_lock2", "reel_settle"][i])
+		return
 	await _wait(SPIN_DURATION)
 	for i: int in range(3):
 		_finalize_reel(i, faces[i], caption)

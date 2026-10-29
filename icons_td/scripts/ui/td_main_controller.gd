@@ -238,6 +238,9 @@ func _on_mods_pressed() -> void:
 ## Asks before leaving Icons TD, then leaves. Wired to the ✕, Esc at the bare title, and the
 ## EXIT menu item — one action, one behaviour.
 func _confirm_exit_game() -> void:
+	if GameLayerMgr.standalone_return_scene == "res://icons_mini/scenes/mini_main.tscn":
+		_on_back_pressed()
+		return
 	var dialog: StyledConfirmDialog = StyledConfirmDialog.new()
 	var detail: String = "Your committed roster and Campaign progress are saved."
 	if not IconsTDSaveManager.get_last_error().is_empty():

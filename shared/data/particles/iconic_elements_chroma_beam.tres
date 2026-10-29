@@ -6,7 +6,7 @@
 script = ExtResource("1")
 preset_id = "iconic_elements_chroma_beam"
 display_name = "Iconic Elements · Chroma · Quanta Beam"
-path_bound_tracer = true
+path_bound_tracer = false
 amount = 82
 lifetime = 0.78
 explosiveness = 0.16
@@ -32,3 +32,6 @@ palette_colors = PackedColorArray(0.827, 0.184, 0.745, 1, 1, 0.204, 0.149, 1, 0.
 texture_size = 36
 glow_power = 1.7
 texture_shape = 2
+
+path_style = 1
+inherit_element_color = true

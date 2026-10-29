@@ -6,7 +6,7 @@
 script = ExtResource("1")
 preset_id = "core_element_storm_beam"
 display_name = "Core Element · Storm · Beam"
-path_bound_tracer = true
+path_bound_tracer = false
 amount = 12
 lifetime = 0.72
 explosiveness = 0.2
@@ -39,3 +39,6 @@ bolt_jitter = 0.055
 bolt_arc = 0.06
 bolt_branches = 4
 bolt_refresh_rate = 14.0
+
+path_style = 3
+inherit_element_color = true

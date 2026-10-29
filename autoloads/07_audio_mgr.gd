@@ -32,6 +32,17 @@ const ProfileJSON = preload("res://shared/util/profile_json.gd")
 ## Emitted after any channel's volume or mute flag changes (including a reset), so an open audio
 ## settings panel can repaint. `channel` is one of CHANNELS.
 signal mix_changed(channel: StringName)
+## Emitted only after a voice starts; supports playback diagnostics without changing mixing.
+signal sfx_started(id: StringName, stream: AudioStream, voice: AudioStreamPlayer)
+var _original_sfx_scopes: Array[WeakRef] = []
+
+func require_original_sfx(owner: Node) -> void:
+	_original_sfx_scopes.append(weakref(owner))
+
+func _original_sfx_required() -> bool:
+	_original_sfx_scopes = _original_sfx_scopes.filter(func(ref: WeakRef): return is_instance_valid(ref.get_ref()) and ref.get_ref().is_inside_tree())
+	return not _original_sfx_scopes.is_empty()
+
 
 ## Emitted when the music track changes, with the new track id (&"" when music stopped).
 signal music_changed(track_id: StringName)
@@ -183,6 +194,8 @@ var _stream_cache: Dictionary = {}
 
 ## The SFX voice pool, round-robined by _next_voice().
 var _sfx_voices: Array[AudioStreamPlayer] = []
+## Private authored timelines retain independent overlapping voices until completion.
+var _private_sfx_voices: Array[AudioStreamPlayer] = []
 
 ## Index of the next voice to try in _sfx_voices.
 var _voice_cursor: int = 0
@@ -351,19 +364,54 @@ func play_sfx(sfx_id: StringName, pitch_variation: float = 0.0) -> void:
 	var stream: AudioStream = _load_stream(sfx_id)
 	if stream == null:
 		return
+	play_sfx_stream(sfx_id, stream, float((SOUNDS[sfx_id] as Dictionary).get("db", 0.0)), pitch_variation)
+
+
+## External development streams share the ordinary mixer, pool and repeat guard.
+func play_sfx_stream(sfx_id: StringName, stream: AudioStream, trim_db: float = 0.0, pitch_variation: float = 0.0, owner: int = 0) -> void:
+	if _quit_requested or stream == null or sfx_id == &"":
+		return
+	if _original_sfx_required() and not str(sfx_id).begins_with("elements_private/"):
+		return
 	# Collapse a burst of the same sound in the same instant into one play.
 	var now_ms: int = Time.get_ticks_msec()
 	var last_ms: int = int(_last_played_ms.get(sfx_id, -1000000))
-	if now_ms - last_ms < int(SFX_REPEAT_GUARD * 1000.0):
+	if not str(sfx_id).begins_with("elements_private/") and now_ms - last_ms < int(SFX_REPEAT_GUARD * 1000.0):
 		return
 	_last_played_ms[sfx_id] = now_ms
 
-	var voice: AudioStreamPlayer = _next_voice()
+	var voice: AudioStreamPlayer
+	if str(sfx_id).begins_with("elements_private/"):
+		voice = AudioStreamPlayer.new()
+		voice.bus = &"SFX"
+		voice.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(voice)
+		_private_sfx_voices.append(voice)
+		voice.finished.connect(func() -> void:
+			_private_sfx_voices.erase(voice)
+			voice.queue_free(), CONNECT_ONE_SHOT)
+	else:
+		voice = _next_voice()
 	voice.stream = stream
-	voice.volume_db = float((SOUNDS[sfx_id] as Dictionary).get("db", 0.0))
+	voice.set_meta("sfx_owner", owner)
+	voice.volume_db = clampf(trim_db, -80.0, 0.0)
 	voice.pitch_scale = 1.0 if pitch_variation <= 0.0 else randf_range(
 		maxf(0.01, 1.0 - pitch_variation), 1.0 + pitch_variation)
 	play_stream(voice)
+	sfx_started.emit(sfx_id, stream, voice)
+
+
+func stop_sfx_owner(owner: int) -> void:
+	if owner == 0:
+		return
+	for voice: AudioStreamPlayer in _sfx_voices:
+		if int(voice.get_meta("sfx_owner", 0)) == owner:
+			voice.stop()
+	for voice: AudioStreamPlayer in _private_sfx_voices.duplicate():
+		if is_instance_valid(voice) and int(voice.get_meta("sfx_owner", 0)) == owner:
+			voice.stop()
+			_private_sfx_voices.erase(voice)
+			voice.queue_free()
 
 
 ## Plays the attack sound for an element (Constants.ElementType). Falls back to the physical hit

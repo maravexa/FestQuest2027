@@ -1,0 +1,106 @@
+extends Node
+const AV=preload("res://mods/iconic_elements/scripts/semantic_av.gd")
+const Catalog=preload("res://mods/iconic_elements/scripts/catalog.gd")
+const Match=preload("res://mods/iconic_elements/scripts/match.gd")
+const Battle=preload("res://mods/iconic_elements/scripts/battle_view.gd")
+const Guard=preload("res://mods/iconic_elements/tests/test_profile_guard.gd")
+var heard:Array=[]
+var records:Array=[]
+var failures:=0
+var active_board:Control
+var peak_particles:=0
+var peak_arrows:=0
+var peak_quanta_wipes:=0
+var frame_times:Array=[]
+var last_tick:=0
+func _process(_delta):
+ var now:=Time.get_ticks_usec()
+ if is_instance_valid(active_board):
+  if last_tick>0:frame_times.append(float(now-last_tick)/1000.0)
+  peak_quanta_wipes=maxi(peak_quanta_wipes,active_board._quanta_wipes.size())
+  var overlay=active_board._ability_tracers
+  if overlay!=null:
+   peak_particles=maxi(peak_particles,overlay._particle_effects.size())
+   peak_arrows=maxi(peak_arrows,overlay._arrows.size())
+ last_tick=now
+func started(id,stream,_voice):
+ heard.append({"id":str(id),"placement":stream.get_meta("original_placement",0),"ms":Time.get_ticks_msec()})
+func _ready():
+ if not Guard.require_isolated("Natural AV"):AudioMgr.request_quit(2);return
+ run.call_deferred()
+func run():
+ AudioMgr.sfx_started.connect(started)
+ MiniGameSettings.set_video(&"iconic_elements",&"particle_quality",3)
+ var catalog=Catalog.new();catalog.rebuild(CardDatabase.get_all_cards())
+ var deck:Array=[];deck.resize(40);deck.fill("etg_v_1600")
+ var cards:Array=[]
+ var selected:=OS.get_environment("PARITY_SEAT")
+ var activations:=OS.get_environment("PARITY_ACTIVATIONS")=="1"
+ var selected_codes:=OS.get_environment("PARITY_CODES").split(",")
+ if selected_codes[0].is_empty():selected_codes=["1901","1600","1510","1607","1812"]
+ for c:Dictionary in catalog.cards.values():
+  if int(c.get("code",0))>0 and int(c.code)<5000 and ((str(c.get("kind",""))!="spell" and not activations) or (activations and str(c.get("kind",""))!="spell" and c.get("skills",[]).any(func(group):return str(group.get("event",""))=="cast"))):cards.append(c)
+ cards.sort_custom(func(a,b):return int(a.code)<int(b.code))
+ for side in [0,1]:
+  if not selected.is_empty() and side!=int(selected):continue
+  for card:Dictionary in cards:
+   if selected_codes.size()>0 and not selected_codes[0].is_empty() and not str(card.code) in selected_codes:continue
+   var model=Match.new()
+   if not model.start(catalog.cards,[deck,deck],[6,6],97,side):failures+=1;continue
+   for seat in [0,1]:
+    for setup in [{"zone":"creature","code":1101},{"zone":"creature","code":1101,"slot":1},{"zone":"creature","code":1101,"slot":2},{"zone":"permanent","code":1600},{"zone":"shield","code":1812},{"zone":"weapon","code":1607}]:
+     if not model.sandbox_edit({"operation":"spawn","side":seat,"zone":setup.zone,"slot":setup.get("slot",0),"code":setup.code}):failures+=1;push_error("Rejected fixture setup")
+    for element in range(1,13):model.sandbox_edit({"operation":"quanta","side":seat,"element":element,"value":75})
+   for seat in [0,1]:
+    model.sandbox_edit({"operation":"player","side":seat,"hp":60,"max_hp":100})
+    for unit:Dictionary in model.players[seat].creatures:model.sandbox_edit({"operation":"edit_card","uid":int(unit.uid),"attack":1,"hp":20,"max_hp":20})
+   if int(card.code)==2010:
+    for seat in [0,1]:model.sandbox_edit({"operation":"edit_card","uid":int(model.players[seat].creatures[0].uid),"hp":1,"max_hp":1,"attack":0})
+   model.sandbox_edit({"operation":"spawn","side":side,"zone":"hand","code":int(card.code)})
+   var index:int=model.players[side].hand_cards.size()-1
+   var source_uid:int=model.players[side].hand_cards[index].uid
+   if activations:
+    if not model.play(side,index):failures+=1;continue
+    model.sandbox_edit({"operation":"edit_card","uid":source_uid,"casts":1})
+    if int(card.code)==2010:model.sandbox_edit({"operation":"edit_card","uid":source_uid,"hp":5,"max_hp":5,"attack":5})
+   var source:Dictionary=model.find_unit(side,source_uid)
+   var target_side:=-1;var target_uid:=-1
+   var legal:bool=bool(source.get("can_activate",false)) and not bool(source.get("requires_target",false)) if activations else model.legal_play(side,index)
+   if not legal:
+    for seat in [1-side,side]:
+     var candidates:Array=[seat+1]
+     for zone in ["creatures","pillars"]:
+      for item:Dictionary in model.players[seat].get(zone,[]):candidates.append(int(item.uid))
+     for zone in ["shield","weapon"]:
+      var item:Dictionary=model.players[seat].get(zone,{})
+      if not item.is_empty():candidates.append(int(item.uid))
+     for uid:int in candidates:
+      if (model.can_target(side,source_uid,seat,uid) if activations else model.legal_play(side,index,seat,uid)):legal=true;target_side=seat;target_uid=uid;break
+     if legal:break
+   if not legal:
+    records.append({"code":card.code,"seat":side,"status":"no_legal_target_in_fixture"});continue
+   var board=Battle.new();board.configure(catalog,model,side,true);add_child(board)
+   await get_tree().process_frame;await board.wait_for_presentations()
+   heard.clear();peak_quanta_wipes=0;peak_particles=0;peak_arrows=0;frame_times.clear();active_board=board;last_tick=0
+   var prior_event_count:int=model.events.size()
+   var ok:bool=model.activate(side,source_uid,target_side,target_uid) if activations else model.play(side,index,target_side,target_uid)
+   if not ok:failures+=1
+   var events:Array=model.events.slice(prior_event_count)
+   board.refresh();await get_tree().process_frame;await board.wait_for_presentations()
+   await get_tree().create_timer(0.15).timeout
+   if heard.size()!=1 or int(heard[0].placement) not in [6261362,6344078,6209653,6178594]:failures+=1;push_error("Natural field play must emit one trimmed original2400")
+   if str(card.kind)!="pillar" and peak_particles<1:failures+=1;push_error("Natural field play missing native emission")
+   var revision_before:int=model.revision
+   var heard_before:int=heard.size()
+   if model.play(side,999):failures+=1;push_error("Invalid play unexpectedly accepted")
+   board.refresh();await get_tree().process_frame
+   if model.revision!=revision_before or heard.size()!=heard_before:failures+=1;push_error("Rejected play emitted state/audio")
+   var frames:=frame_times.duplicate();frames.sort()
+   var row:Dictionary={"code":card.code,"name":card.name,"seat":side,"status":"played" if ok else "failed","activation":activations,"events":events,"heard":heard.duplicate(true),"peak_particles":peak_particles,"peak_arrows":peak_arrows,"peak_quanta_wipes":peak_quanta_wipes,"particle_boundary":"Stacked pillar placement inventoried separately; no original particle omission proven" if str(card.kind)=="pillar" else "native overlay emitter observed","frames":frames.size(),"p95_ms":frames[int(frames.size()*.95)] if not frames.is_empty() else 0,"max_ms":frames[-1] if not frames.is_empty() else 0}
+   records.append(row)
+   var checkpoint=FileAccess.open(OS.get_environment("TCG_CONTRACT_USER_ROOT")+"/natural-av.json",FileAccess.WRITE);checkpoint.store_string(JSON.stringify(records,"\t"));checkpoint.close()
+   print("NATURAL_AV|",card.code,"|seat=",side,"|sounds=",heard.size(),"|particles=",peak_particles,"|arrows=",peak_arrows)
+   active_board=null;board.queue_free();await get_tree().process_frame
+ var file=FileAccess.open(OS.get_environment("TCG_CONTRACT_USER_ROOT")+"/natural-av.json",FileAccess.WRITE);file.store_string(JSON.stringify(records,"\t"));file.close()
+ print("NATURAL AV: ",records.size()," scenarios; ",failures," failures")
+ AudioMgr.request_quit(0 if failures==0 else 1)

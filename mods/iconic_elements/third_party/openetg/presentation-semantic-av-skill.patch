@@ -1,0 +1,10 @@
+--- a/src/rs/src/skill.rs
++++ b/src/rs/src/skill.rs
+@@ -4319,6 +4319,7 @@
+ 				if let Some(val) = thing.status.get_mut(Stat::sosa) {
+ 					*val = 0;
+ 				}
++				ctx.observe_cure(t, c);
+ 			}
+ 			Self::quadpillar(eles) => quadpillarcore(ctx, eles, c, ctx.get(c, Stat::charges)),
+ 			Self::quadpillar1(eles) => quadpillarcore(ctx, eles, c, 1),

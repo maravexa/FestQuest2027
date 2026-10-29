@@ -4,7 +4,7 @@
 script = ExtResource("1")
 preset_id = "iconic_elements_aether_beam"
 display_name = "Iconic Elements · Aether · Quanta Beam"
-path_bound_tracer = true
+path_bound_tracer = false
 amount = 78
 lifetime = 0.76
 explosiveness = 0.14
@@ -31,3 +31,6 @@ palette_colors = PackedColorArray(0, 0.22, 0.29, 1, 0, 0.545, 0.624, 1, 0.443, 0
 texture_size = 38
 glow_power = 1.8
 texture_shape = 0
+
+path_style = 1
+inherit_element_color = true

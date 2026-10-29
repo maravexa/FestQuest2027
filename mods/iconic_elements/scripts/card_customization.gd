@@ -1,7 +1,9 @@
 extends RefCounted
 ## The editable subset is shared by persistence, native setup and the LAN boundary.
 const RANGES := {"element": [0, 12], "attack": [-99, 99], "hp": [-99, 99], "block": [-99, 99], "cost": [0, 75], "cost_element": [0, 12], "cast_cost": [0, 75], "cast_element": [0, 12]}
-const PRESENTATION_KEYS := ["tracer_particle_id", "impact_particle_id", "sound_effect_id"]
+const Presentation = preload("res://mods/iconic_elements/scripts/ability_presentation.gd")
+const PrivateHashes = preload("res://mods/iconic_elements/scripts/private_audio_fingerprints.gd")
+const PRESENTATION_KEYS := ["tracer_particle_id", "impact_particle_id", "sound_effect_id", "projectile_style"]
 const ParticleLibrary = preload("res://shared/util/particle_preset_library.gd")
 
 static func valid(changes: Variant) -> bool:
@@ -23,6 +25,15 @@ static func valid(changes: Variant) -> bool:
 			if not is_finite(x) or not is_finite(y) or not is_finite(zoom) \
 					or x < 0.0 or x > 1.0 or y < 0.0 or y > 1.0 or zoom < 1.0 or zoom > 3.0:
 				return false
+		elif key == "ability_presentation":
+			var scopes: Variant = changes[key]
+			if not scopes is Dictionary or scopes.size() > 32: return false
+			for ability: Variant in scopes:
+				if not ability is String or ability.length() > 64 or ParticleLibrary.sanitise_id(ability) != ability: return false
+				if not scopes[ability] is Dictionary: return false
+				for field: Variant in scopes[ability]:
+					if field not in PRESENTATION_KEYS: return false
+				if not valid(scopes[ability]): return false
 		elif key in PRESENTATION_KEYS:
 			var id: Variant = changes[key]
 			if not id is String or id.length() > 64:
@@ -30,11 +41,13 @@ static func valid(changes: Variant) -> bool:
 			if id in ["", "__none__"]:
 				continue
 			if key == "sound_effect_id":
-				if AudioMgr.sound_path(StringName(id)) == "":
+				if AudioMgr.sound_path(StringName(id)) == "" and not (id.begins_with("elements_private/") and PrivateHashes.SHA256.has(id.trim_prefix("elements_private/"))):
 					return false
 			# Particle IDs are presentation references rather than transported resources. Accept a
 			# bounded canonical ID so a host's profile-local preset cannot invalidate the gameplay
 			# catalogue on a peer that lacks that preset; the renderer safely falls back there.
+			elif key == "projectile_style":
+				if id not in Presentation.STYLES: return false
 			elif ParticleLibrary.sanitise_id(id) != id:
 				return false
 		else:

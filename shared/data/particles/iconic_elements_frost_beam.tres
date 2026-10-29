@@ -6,7 +6,7 @@
 script = ExtResource("1")
 preset_id = "iconic_elements_frost_beam"
 display_name = "Iconic Elements · Frost · Beam"
-path_bound_tracer = true
+path_bound_tracer = false
 amount = 122
 lifetime = 0.9
 explosiveness = 0.18
@@ -34,3 +34,6 @@ base_color = Color(0.46, 0.86, 1, 1)
 texture_size = 55
 glow_power = 0.5
 texture_shape = 3
+
+path_style = 1
+inherit_element_color = true

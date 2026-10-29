@@ -1,0 +1,22 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -1109,6 +1109,11 @@
+ 		} else {
+ 			self.incrStatus(id, Stat::neuro, 1);
+ 		}
++		self.observe(11, id, self.presentation_context.0, 2, 1);
++	}
++
++	pub(crate) fn observe_cure(&mut self, id: i16, source: i16) {
++		self.observe(12, id, source, 3, self.get(id, Stat::poison));
+ 	}
+ 
+ 	pub fn clear_neuro(&mut self, id: i16) {
+@@ -2251,6 +2256,7 @@
+ 			self.trigger_data(Event::OwnPoison, id, 0, &mut data);
+ 			if data.amt > 0 {
+ 				self.incrStatus(id, Stat::poison, data.amt);
++				self.observe(10, id, self.presentation_context.0, 2, data.amt);
+ 				self.fx(id, Fx::Sfx(Sfx::poison));
+ 				if self.get(id, Flag::voodoo) {
+ 					self.poison(self.get_foe(self.get_owner(id)), data.amt);

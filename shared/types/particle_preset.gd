@@ -6,9 +6,16 @@ enum Blend { MIX, ADD }
 enum Palette { SINGLE, RAINBOW }
 enum EmissionShape { RECTANGLE, CIRCLE, POINT, RING }
 enum TextureShape { GLOW, FLAME, SPARK, FROST, SMOKE, SHARD, DROPLET, LEAF, STREAK }
-enum VisualMode { PARTICLES, LIGHTNING_BOLT, ELECTRIC_SCATTER, ELECTRIC_BALL }
+enum VisualMode { PARTICLES, LIGHTNING_BOLT, ELECTRIC_SCATTER, ELECTRIC_BALL, CENTER_EXPLOSION }
+enum PathStyle { LEGACY, BEAM, FIRE_BEAM, LIGHTNING_BEAM, LIGHTNING_BOLT }
+
+@export var path_style: PathStyle = PathStyle.LEGACY
+## Zero preserves older fixed-pixel resources; positive values normalize all spatial tuning.
+@export var reference_extent: float = 0.0
+
 enum ScaleCurve { CONSTANT, GROW, SHRINK, BURST }
 
+const PathVisual = preload("res://shared/vfx/combat_path_visual.gd")
 const LightningVisual = preload("res://shared/ui/particle_editor/particle_lightning_2d.gd")
 
 @export var preset_id: String = "new_particle"
@@ -120,6 +127,17 @@ func apply_to(particles: CPUParticles2D, extent: float, colors: PackedColorArray
 	var material := CanvasItemMaterial.new()
 	material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD if blend_mode == Blend.ADD else CanvasItemMaterial.BLEND_MODE_MIX
 	particles.material = material
+	var ratio := spatial_ratio(extent)
+	particles.scale_amount_min *= ratio
+	particles.scale_amount_max *= ratio
+	particles.gravity *= ratio
+	particles.initial_velocity_min *= ratio
+	particles.initial_velocity_max *= ratio
+	for key: String in ["linear_accel_min", "linear_accel_max", "radial_accel_min", "radial_accel_max", "tangential_accel_min", "tangential_accel_max", "damping_min", "damping_max"]:
+		particles.set(key, float(particles.get(key)) * ratio)
+
+func spatial_ratio(extent: float) -> float:
+	return maxf(0.01, extent / reference_extent) if reference_extent > 0.0 else 1.0
 
 func make_palette(override_colors: PackedColorArray = PackedColorArray()) -> Gradient:
 	var colors := override_colors if not override_colors.is_empty() else palette_colors
@@ -151,6 +169,15 @@ func make_texture() -> Texture2D:
 	return _texture_cache
 
 func make_companion(extent: float, color: Color = Color.TRANSPARENT) -> Node2D:
+	if path_style != PathStyle.LEGACY:
+		var path := PathVisual.new()
+		path.centered = true
+		path.configure(path_style, extent, extent / 100.0, base_color if color.a <= 0.0 else color, lifetime, 3)
+		return path
+	if visual_mode == VisualMode.CENTER_EXPLOSION:
+		var burst := PathVisual.new()
+		burst.configure(5, extent, extent / 100.0, base_color if color.a <= 0.0 else color, lifetime, 3)
+		return burst
 	if visual_mode == VisualMode.PARTICLES:
 		return null
 	var visual: Node2D = LightningVisual.new()

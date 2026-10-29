@@ -157,6 +157,8 @@ func _apply_reward_source() -> void:
 	_slot_machine.payout_guard = _reward_source.get("guard", Callable())
 	_slot_machine.reward_card_filter = _reward_source.get("filter", Callable())
 	_slot_machine.custom_spin_provider = _reward_source.get("spin", Callable())
+	_slot_machine.spin_timing_profile = _reward_source.get("timing", {})
+	_slot_machine.spin_audio_cue = _reward_source.get("audio_cue", Callable())
 	_slot_machine.spin_count_override = int(_reward_source.get("spins", -1))
 	_slot_machine.reward_card_texture = _reward_source.get("texture", Callable())
 	_slot_machine.reward_card_color = _reward_source.get("color", Callable())
@@ -192,6 +194,7 @@ var viewer_mode: bool = false
 ## The one action-bar button (SPIN ALL → CONTINUE), kept so its label and enabled state can follow
 ## the machine's spin count without rebuilding the bar.
 var _action_btn: Button = null
+var _manual_spin_btn: Button = null
 
 
 func _ready() -> void:
@@ -1051,6 +1054,13 @@ func _configure_actions() -> void:
 	clear_actions()
 	_action_btn = add_action("Continue", true)
 	_action_btn.pressed.connect(_on_action_pressed)
+	if not _reward_source.get("timing", {}).is_empty():
+		_manual_spin_btn = add_action("SPIN", false)
+		_manual_spin_btn.pressed.connect(func() -> void:
+			if _spins_pending():
+				set_active_tab(TAB_SPOILS)
+				_slot_machine.spin_once()
+				_refresh_action_button())
 	_refresh_action_button()
 
 
@@ -1061,6 +1071,9 @@ func _spins_pending() -> bool:
 
 
 func _refresh_action_button() -> void:
+	if is_instance_valid(_manual_spin_btn):
+		_manual_spin_btn.visible = _spins_pending()
+		_manual_spin_btn.disabled = _slot_machine.is_spinning()
 	if _action_btn == null or not is_instance_valid(_action_btn):
 		return
 	if _slot_machine != null and _slot_machine.is_spinning():

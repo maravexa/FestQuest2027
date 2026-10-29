@@ -20,7 +20,7 @@ CHECKS = [
     "iconic_elements_privacy", "iconic_elements_interactions", "iconic_elements_symbols",
     "iconic_elements_editing", "iconic_elements_rewards", "iconic_elements_collection",
     "iconic_elements_flow", "iconic_elements_onboarding", "iconic_elements_oracle",
-    "mod_presentation_api",
+    "mod_presentation_api", "iconic_elements_av",
 ]
 
 
@@ -43,6 +43,7 @@ def main() -> int:
     build_env = builder["build_environment"]()
     build_env["ICONIC_ELEMENTS_RULES_REVISION"] = builder["build_version"]()
     stages = [
+        ("private-audio-boundary", [sys.executable, str(ROOT / "tools/check_private_elements_audio.py")]),
         ("native", [sys.executable, str(NATIVE / "build_native.py"), "--test"]),
         ("replays", ["cargo", "run", "--release", "--locked", "--manifest-path",
                      str(NATIVE / "Cargo.toml"), "--example", "validate_decks", "--",

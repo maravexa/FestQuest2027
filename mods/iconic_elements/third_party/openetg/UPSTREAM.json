@@ -51,7 +51,11 @@
       "original-neurotoxin-skill.patch",
       "presentation-exhausted-shields-skill.patch",
       "original-1327-abilities.patch",
-      "original-1327-flood-repair-skill.patch"
+      "original-1327-flood-repair-skill.patch",
+      "presentation-semantic-av-skill.patch",
+      "patches/parity-timing-skill.rs.patch",
+      "patches/presentation-state-skill.rs.patch",
+      "patches/ability-audio-skill.rs.patch"
     ],
     "src/rs/src/deckgen.rs": [
       "native-deckgen.patch"
@@ -78,7 +82,11 @@
       "original-1327-actions.patch",
       "original-1327-flood-repair-game.patch",
       "original-1327-event-order-game.patch",
-      "original-1327-aura-deaths-game.patch"
+      "original-1327-aura-deaths-game.patch",
+      "presentation-semantic-av-game.patch",
+      "patches/parity-timing-game.rs.patch",
+      "patches/presentation-state-game.rs.patch",
+      "patches/ability-audio-game.rs.patch"
     ],
     "src/rs/src/text.rs": [
       "custom-cards-text.patch",

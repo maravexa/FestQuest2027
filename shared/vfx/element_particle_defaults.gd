@@ -6,7 +6,7 @@ const GENERIC_TRACER := "core_element_generic_beam"
 
 const TRACER_BY_ELEMENT := {
 	Constants.ElementType.FIRE: "iconic_elements_flame_beam",
-	Constants.ElementType.STORM: "core_element_storm_beam",
+	Constants.ElementType.STORM: "common_lightning_bolt",
 	Constants.ElementType.FROST: "iconic_elements_frost_beam",
 }
 
@@ -26,7 +26,7 @@ const IMPACT_BY_ELEMENT := {
 static func impact_for(element: int, authored: StringName = &"") -> StringName:
 	if authored != &"":
 		return authored
-	return StringName(str(IMPACT_BY_ELEMENT.get(element, "")))
+	return &"common_element_impact" if element != Constants.ElementType.NONE else &""
 
 ## Icons TCG keeps the readable damage tracer as the glowing base. Fire, Storm and Frost layer
 ## dedicated authored accents over it; every other real element uses one element-tinted mote beam.

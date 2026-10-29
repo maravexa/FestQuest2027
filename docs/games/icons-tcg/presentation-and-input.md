@@ -341,3 +341,9 @@ feedback with an individual lock without moving reward authority into the shared
 The three reels are the primary Spoils content: responsive fitting sizes their row before the side
 counter and latest-prize square, which shrink independently into the remaining gutters. The action
 bar and status remain contained without making secondary squares reserve two additional reel widths.
+
+## Elements causal replay and explanatory effects
+
+Presentation protocol 12 retains native mutation order, accepted quanta pool values and intermediate status snapshots. Resource updates stay with their generating attack; the renderer never reads a later authoritative status to animate an earlier arrival. Contributor fan-out has no per-edge pacing and uses eligible identities captured at calculation time. Hope and swarm continuously derive their values without repeating triggered healing or generation. See [ADR 0116](../../architecture/decisions/0116-elements-causal-presentation.md).
+
+Private Elements audio uses verified placement-level trimming, envelopes, loops, independent voices and presentation-owner cancellation. Public builds exclude the private payload. Particle preset discovery supports exported resource remaps; native effect quality and sound controls remain independent. Elements result screens offer Spin and Spin All with frame-derived mode schedules. Storage recovery retries reuse their precommitted receipt; original single-reel reroll economics are not introduced by a timing profile.

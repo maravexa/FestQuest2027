@@ -1,0 +1,4 @@
+[gd_scene load_steps=2 format=3]
+[ext_resource type="Script" path="res://mods/iconic_elements/tests/verify_storm_audio.gd" id="1"]
+[node name="StormAudio" type="Node"]
+script = ExtResource("1")

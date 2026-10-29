@@ -201,6 +201,14 @@ func verify_native_observations() -> void:
 		for viewer: int in [-1, 0, 1]:
 			var hidden := newer(engine.visible_events(viewer), before, "ability_target")
 			check(hidden.size() == 1 and hidden[0].get("hidden", false) and hidden[0].size() == 4, "two cloaked owners expose no cross-owner tracer identity")
+		for hidden_side in [0, 1]:
+			var contribution_previous: Array = engine.players.duplicate(true)
+			contribution_previous[hidden_side].cloaked = true
+			before = engine.event_sequence
+			engine._record_observations([{"type":"contributor", "source_side":0, "side":1, "source_code":2106, "source_uid":9001, "uid":9002, "presentation_id":"privacy:contributor", "contribution_direction":"source_to_recipient"}], contribution_previous)
+			for viewer in [-1, 0, 1]:
+				var contributions := newer(engine.visible_events(viewer), before, "contributor")
+				check(contributions.size()==1 and (viewer==hidden_side or (contributions[0].get("hidden",false) and not contributions[0].has("target_uid"))), "cross-owner contributor obeys both identity boundaries")
 		bridge.free()
 
 func finish() -> void:

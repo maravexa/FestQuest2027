@@ -5,6 +5,10 @@ signal saved
 signal faction_editor_requested
 signal particle_editor_requested
 const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
+const Presentation = preload("res://mods/iconic_elements/scripts/ability_presentation.gd")
+const SemanticAV = preload("res://mods/iconic_elements/scripts/semantic_av.gd")
+var _presentation_scope := ""
+var _scope_picker: OptionButton
 const Customization = preload("res://mods/iconic_elements/scripts/card_customization.gd")
 const Detail = preload("res://mods/iconic_elements/scripts/detail_panel.gd")
 const ModPopup = preload("res://mods/iconic_elements/scripts/popup.gd")
@@ -106,6 +110,8 @@ func _build_shop_layout() -> void:
 		_number(form, "cast_cost", "Ability cost")
 		_element(form, "cast_element", "Ability element")
 	form.add_child(EditorWidgets.section_header("ABILITY PRESENTATION", MenuStyle.POPUP_BORDER_GOLD))
+	_scope_choice(form)
+	_projectile_choice(form)
 	_particle_choice(form, "tracer_particle_id", "Tracer particles", "Classic tracer (default)")
 	_particle_choice(form, "impact_particle_id", "Impact particles", "Automatic element impact")
 	_sound_choice(form)
@@ -210,7 +216,7 @@ func _particle_choice(form: Node, key: String, title: String, automatic_label: S
 
 func _automatic_particle_id(key: String) -> StringName:
 	var element := int(draft.get("element", 0))
-	return ParticleDefaults.tracer_for(element) if key == "tracer_particle_id" \
+	return ParticleDefaults.event_tracer(element, draft, {"type":"attack_target" if _presentation_scope == "__attack__" or (_presentation_scope.is_empty() and str(draft.get("kind", "")) != "spell") else "ability_target"}) if key == "tracer_particle_id" \
 		else ParticleDefaults.impact_for(element)
 
 func _automatic_particle_label(key: String, fallback: String) -> String:
@@ -222,12 +228,20 @@ func _update_particle_profile(key: String, automatic_label: String = "Automatic"
 	if not _fields.has(key):
 		return
 	var field = _fields[key]
-	var authored := StringName(str(draft.get(key, "")))
+	var authored := StringName(_presentation_value(key))
 	var resolved := _automatic_particle_id(key) if authored == &"" else authored
+	if key == "tracer_particle_id":
+		resolved = Presentation.tracer({"tracer_particle_id": str(authored), "projectile_style": _presentation_value("projectile_style")}, resolved)
 	var source: Resource = null if resolved == &"__none__" else ParticleLibrary.load_by_id(
 		str(resolved), &"iconic_elements")
 	var label := "None" if authored == &"__none__" else _automatic_particle_label(key, automatic_label) \
 		if authored == &"" else str(source.display_name) if source != null else "Missing · " + str(authored)
+	if key == "tracer_particle_id" and not _presentation_value("projectile_style").is_empty():
+		label = "None" if resolved == &"__none__" else str(source.display_name) if source != null else "Missing · " + str(resolved)
+	if source != null and source.inherit_element_color:
+		source = source.duplicate(true)
+		source.base_color = Adapter.element_text_color(int(draft.get("element", 0)))
+		source.palette_colors = PackedColorArray([source.base_color])
 	field.configure(authored, label, source, true)
 
 func _refresh_particle_profiles() -> void:
@@ -238,10 +252,10 @@ func _open_particle_picker(key: String, automatic_label: String) -> void:
 	if is_instance_valid(_particle_popup):
 		return
 	var picker = ParticlePicker.new()
-	picker.configure(&"iconic_elements", StringName(str(draft.get(key, ""))),
+	picker.configure(&"iconic_elements", StringName(_presentation_value(key)),
 		_automatic_particle_id(key), _automatic_particle_label(key, automatic_label))
 	picker.preset_selected.connect(func(id: StringName) -> void:
-		draft[key] = str(id)
+		_set_presentation_value(key, str(id))
 		_update_particle_profile(key, automatic_label)
 		if is_instance_valid(_particle_popup):
 			_particle_popup.queue_free()
@@ -257,13 +271,19 @@ func _sound_choice(form: Node) -> void:
 	field.custom_minimum_size.y = 62
 	_add_choice(field, "Automatic element sound", "")
 	_add_choice(field, "None", "__none__")
-	for id: StringName in AudioMgr.sound_ids():
-		_add_choice(field, String(id).capitalize(), String(id))
-	_select_choice(field, str(draft.get(key, "")))
+	if SemanticAV.private_enabled():
+		for id: String in SemanticAV.HASHES.SHA256:
+			_add_choice(field, "Elements original " + id, "elements_private/" + id)
+	else:
+		for id: StringName in AudioMgr.sound_ids():
+			_add_choice(field, String(id).capitalize(), String(id))
+	_select_choice(field, _presentation_value(key))
 	field.item_selected.connect(func(_index: int) -> void:
 		var id := _choice_id(field)
-		draft[key] = id
-		if id not in ["", "__none__"]:
+		_set_presentation_value(key, id)
+		if id.begins_with("elements_private/") and SemanticAV.private_enabled():
+			SemanticAV.play_original(id.trim_prefix("elements_private/"))
+		elif id not in ["", "__none__"]:
 			AudioMgr.play_sfx(StringName(id)))
 	_fields[key] = field
 	form.add_child(_large_labeled_row("Impact sound", field))
@@ -335,6 +355,8 @@ func changes() -> Dictionary:
 			var value := str(draft.get(key, ""))
 			if not value.is_empty():
 				result[key] = value
+	if not draft.get("ability_presentation", {}).is_empty():
+		result["ability_presentation"] = draft.ability_presentation.duplicate(true)
 	if draft.get("art_focus", {}) is Dictionary and not draft.get("art_focus", {}).is_empty():
 		result["art_focus"] = draft.art_focus.duplicate(true)
 	return result
@@ -427,6 +449,8 @@ func _commit(value: Dictionary, message: String) -> void:
 		return
 	draft = catalog.cards[card_id].duplicate(true)
 	_initial = draft.duplicate(true)
+	_presentation_scope = ""
+	if is_instance_valid(_scope_picker): _scope_picker.select(0)
 	for key: String in _fields:
 		if _fields[key] is SpinBox:
 			_fields[key].set_value_no_signal(int(draft[key]))
@@ -458,3 +482,41 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"ui_cancel") and not is_instance_valid(_art_picker):
 		get_viewport().set_input_as_handled()
 		_request_close()
+
+func _presentation_value(key: String) -> String:
+	if _presentation_scope.is_empty(): return str(draft.get(key, ""))
+	return str(draft.get("ability_presentation", {}).get(_presentation_scope, {}).get(key, ""))
+
+func _set_presentation_value(key: String, value: String) -> void:
+	if _presentation_scope.is_empty(): draft[key] = value; return
+	if not draft.has("ability_presentation"): draft["ability_presentation"] = {}
+	if not draft.ability_presentation.has(_presentation_scope): draft.ability_presentation[_presentation_scope] = {}
+	if value.is_empty(): draft.ability_presentation[_presentation_scope].erase(key)
+	else: draft.ability_presentation[_presentation_scope][key] = value
+	if draft.ability_presentation[_presentation_scope].is_empty(): draft.ability_presentation.erase(_presentation_scope)
+
+func _scope_choice(form: Node) -> void:
+	var scope := ThemedDropdown.make(&"tcg_menu")
+	scope.name = "AbilityPresentationScope"
+	_scope_picker = scope
+	_add_choice(scope, "All abilities / card defaults", "")
+	for key: String in Presentation.keys_for(draft):
+		_add_choice(scope, "Normal attack" if key == "__attack__" else key.capitalize(), key)
+	scope.item_selected.connect(func(_index: int) -> void:
+		_presentation_scope = _choice_id(scope)
+		_refresh_particle_profiles()
+		for key: String in ["sound_effect_id", "projectile_style"]:
+			_select_choice(_fields[key], _presentation_value(key)))
+	form.add_child(_large_labeled_row("Apply to", scope))
+
+func _projectile_choice(form: Node) -> void:
+	var field := ThemedDropdown.make(&"tcg_menu")
+	field.custom_minimum_size.y = 62
+	for id: String in Presentation.STYLES:
+		_add_choice(field, "Automatic / selected particle" if id.is_empty() else "None" if id == "__none__" else id.replace("_", " ").capitalize(), id)
+	_select_choice(field, _presentation_value("projectile_style"))
+	field.item_selected.connect(func(_index: int) -> void:
+		_set_presentation_value("projectile_style", _choice_id(field))
+		_refresh_particle_profiles())
+	_fields.projectile_style = field
+	form.add_child(_large_labeled_row("Projectile family", field))

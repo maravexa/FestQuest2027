@@ -21,9 +21,17 @@ func _build_flash_content(frame: Control, card: TCGCardInstance) -> void:
 
 func _build_flash_presentation(frame: Control, data: Dictionary) -> void:
 	var tile := Tile.new()
-	tile.configure(data)
+	var shown := data.duplicate(true)
+	if int(shown.get("code", 0)) in [1408, 3408]:
+		shown["burrowed"] = false
+		if shown.get("flags") is Array: shown.flags.erase("burrowed")
+		if shown.get("status") is Dictionary: shown.status.erase("burrowed")
+	tile.configure(shown)
 	tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(tile)
+
+func _flash_hold_duration() -> float: return Timing.flash_hold()
+func _flash_fade_duration() -> float: return Timing.flash_fade()
 
 func flash_card(is_player: bool, card: TCGCardInstance) -> void:
 	if is_player or _opp_card_flash_slot == null:
@@ -48,8 +56,8 @@ func flash_presentation(model: Variant) -> void:
 	_build_flash_presentation(frame, model.payload)
 	_opponent_flash_stack.append(frame)
 	var tween := create_tween()
-	tween.tween_interval(Timing.duration(2.0))
-	tween.tween_property(frame, "modulate:a", 0.0, Timing.duration(1.0))
+	tween.tween_interval(Timing.flash_hold())
+	tween.tween_property(frame, "modulate:a", 0.0, Timing.flash_fade())
 	tween.tween_callback(func() -> void:
 		_opponent_flash_stack.erase(frame)
 		if is_instance_valid(frame):

@@ -4,7 +4,7 @@
 script = ExtResource("1")
 preset_id = "iconic_elements_darkness_beam"
 display_name = "Iconic Elements · Darkness · Quanta Beam"
-path_bound_tracer = true
+path_bound_tracer = false
 amount = 76
 lifetime = 0.84
 explosiveness = 0.13
@@ -29,3 +29,6 @@ palette_colors = PackedColorArray(0.01, 0.01, 0.015, 1, 0.18, 0.16, 0.24, 1, 0.4
 texture_size = 44
 glow_power = 1.1
 texture_shape = 4
+
+path_style = 1
+inherit_element_color = true

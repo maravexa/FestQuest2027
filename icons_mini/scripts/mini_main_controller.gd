@@ -32,8 +32,12 @@ var _leave_button: Button
 var _arrows: Array[Button] = []
 var _swipe_start := Vector2.ZERO
 var _swiping: bool = false
+var _launch_pending := false
+var _launch_generation := 0
+var _launch_resource: PackedScene
 
 func _ready() -> void:
+	TCGRulesetHost.launch_identity = &""
 	AudioMgr.play_music(&"menu")
 	MenuStyle.apply_black_background(self)
 	_reload_games()
@@ -62,6 +66,16 @@ func _ready() -> void:
 
 func _reload_games() -> void:
 	_games = PluginLoader.get_ui_descriptors(false)
+	var provider := TCGRulesetHost._optional_provider()
+	if provider != null and provider.is_active():
+		var info := PluginLoader.get_ui_descriptor(&"icons_and_minions", false)
+		if not info.is_empty():
+			info.game_id = &"iconic_elements"
+			info.display_name = "Iconic Elements"
+			info.icon_hint = "ELEMENTS"
+			info.dev_game_context = DevCheats.Game.ICONIC_ELEMENTS
+			info.achievement_game_id = &"iconic_elements"
+			_games.insert(1, info)
 	if _games.is_empty():
 		_active_page = 0
 	else:
@@ -138,18 +152,19 @@ func _build_menu() -> void:
 	_play_button.pressed.connect(func() -> void:
 		if not _games.is_empty():
 			_launch_game(_games[_active_page].game_id))
-	_details.add_child(_play_button)
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 12)
 	_column.add_child(footer)
+	footer.add_child(_play_button)
 	_mods_button = _button("MODS")
 	MenuStyle.style_mod_button(_mods_button)
 	_mods_button.pressed.connect(_show_mods)
 	footer.add_child(_mods_button)
-	_leave_button = _button("EXIT" if BuildProfile.is_icons_mini() else "BACK")
-	MenuStyle.style_exit_button(_leave_button)
-	_leave_button.pressed.connect(_leave)
-	footer.add_child(_leave_button)
+	if not BuildProfile.is_icons_mini():
+		_leave_button = _button("EXIT" if BuildProfile.is_icons_mini() else "BACK")
+		MenuStyle.style_exit_button(_leave_button)
+		_leave_button.pressed.connect(_leave)
+		footer.add_child(_leave_button)
 
 func _shortcode(info: Dictionary) -> String:
 	return str(info.get("icon_hint", "?"))
@@ -159,7 +174,7 @@ func _game_name(info: Dictionary) -> String:
 
 func _refresh_progress() -> void:
 	if _games.is_empty(): return
-	var info: Dictionary = PluginLoader.get_ui_descriptor(_games[_active_page].game_id)
+	var info: Dictionary = _games[_active_page].duplicate() if _games[_active_page].game_id == &"iconic_elements" else PluginLoader.get_ui_descriptor(_games[_active_page].game_id)
 	if info.is_empty():
 		_on_plugin_catalog_changed(&"")
 		return
@@ -202,13 +217,15 @@ func _layout_menu() -> void:
 	var play_font: int = roundi(title_font * 0.8)
 	_code_font = roundi(title_font * 0.67)
 	_play_button.add_theme_font_size_override("font_size", play_font)
-	_play_button.custom_minimum_size = Vector2(160 if short else minf(800, size.x - 32), maxi(48, roundi(play_font * 1.4 + 12)))
-	_play_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_play_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_play_button.custom_minimum_size = Vector2(0, maxi(48, roundi(play_font * 1.4 + 12)))
+	_play_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_play_button.size_flags_vertical = Control.SIZE_FILL
 	for button: Button in [_mods_button, _leave_button]:
+		if button == null: continue
 		button.add_theme_font_size_override("font_size", _code_font)
 		button.custom_minimum_size = Vector2(0, maxi(48, roundi(_code_font * 1.5 + 16)))
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.size_flags_vertical = Control.SIZE_FILL
 	for arrow: Button in _arrows:
 		arrow.add_theme_font_size_override("font_size", 28 if narrow or short else 48)
 		arrow.custom_minimum_size = Vector2(40 if narrow or short else 72, 56 if narrow or short else 88)
@@ -305,14 +322,41 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 func _launch_game(game_id: StringName) -> void:
+	if _launch_pending: return
+	_launch_pending = true
+	_launch_generation += 1
+	var generation := _launch_generation
+	_play_button.disabled = true
+	AudioMgr.play_sfx(&"ui_click")
+	var started := Time.get_ticks_usec()
+	# Present pressed/loading feedback before loading scene dependencies.
+	_play_button.text = "LOADING…"
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if generation != _launch_generation or not _launch_pending or not is_inside_tree() or is_queued_for_deletion(): return
+	var plugin_id := &"icons_and_minions" if game_id == &"iconic_elements" else game_id
+	var plugin := PluginLoader.get_plugin(plugin_id)
+	if plugin != null:
+		var path := str(plugin.get_script().get_script_constant_map().get("MAIN_SCENE", ""))
+		if not path.is_empty() and ResourceLoader.load_threaded_request(path) == OK:
+			while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+				await get_tree().process_frame
+				if generation != _launch_generation or not _launch_pending or not is_inside_tree() or is_queued_for_deletion(): return
+			if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_LOADED:
+				_launch_resource = ResourceLoader.load_threaded_get(path)
+	TCGRulesetHost.launch_identity = (&"iconic_elements" if game_id == &"iconic_elements" else &"core_tcg") if plugin_id == &"icons_and_minions" else &""
+	print("MINI_LAUNCH_PREP ", game_id, " ", (Time.get_ticks_usec() - started) / 1000.0)
 	var context := GameContext.new()
 	var seasons: Array[int] = []
 	seasons.assign(StatsMgr.get_unlocked_seasons())
 	context.season_filter = seasons
 	context.launch_mode = "standalone"
 	context.extras["return_scene"] = MINI_MAIN_SCENE
-	if not PluginLoader.start_game(game_id, context):
+	if not PluginLoader.start_game(plugin_id, context):
 		push_warning("MiniMainController: registered game '%s' could not start" % game_id)
+		_launch_pending = false
+		_play_button.disabled = false
+		_play_button.text = "PLAY"
 
 func handle_back() -> bool:
 	if _profile_bar != null and _profile_bar.handle_back(): return true
@@ -335,6 +379,7 @@ func _show_mods() -> void:
 	mods.back_requested.connect(_on_mods_back)
 
 func _on_mods_back() -> void:
+	_reload_games()
 	_mods_instance.queue_free()
 	_mods_instance = null
 	_menu_container.show()
@@ -342,6 +387,10 @@ func _on_mods_back() -> void:
 	_refresh_progress()
 
 func _leave() -> void:
+	_launch_generation += 1
+	_launch_pending = false
+	_play_button.disabled = false
+	_play_button.text = "PLAY"
 	if handle_back(): return
 	if not BuildProfile.is_icons_mini():
 		GameLayerMgr.launch_standalone(FULL_MAIN_SCENE, FULL_MAIN_SCENE)

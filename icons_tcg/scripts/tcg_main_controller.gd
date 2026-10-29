@@ -461,6 +461,9 @@ func _on_mods_pressed() -> void:
 ## screen's ✕ steps back one screen and is trivially undone, but from the title screen there is
 ## nothing above to return to, so the press ends the session and has to be confirmed.
 func _confirm_exit_game() -> void:
+	if GameLayerMgr.standalone_return_scene == "res://icons_mini/scenes/mini_main.tscn":
+		_on_back_pressed()
+		return
 	var dialog: StyledConfirmDialog = StyledConfirmDialog.new()
 	var leaving: String = "Exit Icons & Minions?" if BuildProfile.is_tcg_only() else "Leave Icons & Minions?"
 	dialog.setup(leaving, "Your profile and decks are already saved.", "Exit", "Stay")

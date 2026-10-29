@@ -14,6 +14,7 @@ func _get_name() -> String:
 	return "IconicElementsNativeExporter"
 
 func _export_begin(features: PackedStringArray, _is_debug: bool, _path: String, _flags: int) -> void:
+	_inject_private_audio(features)
 	var platform := ""
 	var arch := "x86_64"
 	var library_name := ""
@@ -53,3 +54,52 @@ func _export_begin(features: PackedStringArray, _is_debug: bool, _path: String, 
 	add_file(DESCRIPTOR, FileAccess.get_file_as_bytes(DESCRIPTOR), false)
 	add_shared_object(library, tags, "" if platform == "android" else EXPORT_TARGET)
 	print("[IconicElementsExport] Added %s and %s" % [DESCRIPTOR, library])
+
+## Default/resource enumeration always excludes private audio. Only the explicit
+## private-build injection below can include a verified external bundle.
+func _export_file(path: String, type: String, _features: PackedStringArray) -> void:
+	var is_bundle := false
+	if path.ends_with(".json"):
+		var value: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		is_bundle = value is Dictionary and value.get("format", "") == "iconic-elements-private-audio-v1"
+	var fingerprints = preload("res://mods/iconic_elements/scripts/private_audio_fingerprints.gd")
+	var prepared = preload("res://mods/iconic_elements/scripts/prepared_audio_fingerprints.gd")
+	var prepared_hashes: Array = prepared.ROWS.values().map(func(row):return row.sha256)
+	if prepared_hashes.has(FileAccess.get_sha256(path)) or (type == "AudioStreamMP3" and not path.begins_with("res://mods/iconic_elements/assets/music/")) \
+			or fingerprints.SHA256.values().has(FileAccess.get_sha256(path)) \
+			or preload("res://mods/iconic_elements/scripts/private_audio_bundle.gd").PCM_SHA256.values().has(FileAccess.get_sha256(path)) \
+			or path.contains("private_elements_audio") or is_bundle:
+		skip()
+		push_error("Private/unapproved original audio excluded from export: " + path)
+
+func _inject_private_audio(features: PackedStringArray) -> void:
+	var bundle = preload("res://mods/iconic_elements/scripts/private_audio_bundle.gd")
+	var explicit_switch := OS.get_environment("ICONIC_PRIVATE_AUDIO_EMBED")
+	if not bundle.export_requested(features, explicit_switch):
+		if explicit_switch == "1" or features.has("private_elements_audio_bundled"):
+			push_error("Private audio export requires both private feature tags and the explicit build switch.")
+		return
+	var path := OS.get_environment("ICONIC_PRIVATE_AUDIO_BUNDLE").simplify_path()
+	var source_root := ProjectSettings.globalize_path("res://").simplify_path().trim_suffix("/")
+	if not path.is_absolute_path() or path.begins_with("res://") or path.begins_with("user://") or path == source_root or path.begins_with(source_root + "/"):
+		push_error("Private export bundle must be an absolute path outside the source project.")
+		return
+	var data: PackedByteArray = bundle._read(path)
+	var result: Dictionary = bundle.validate(data)
+	if result.has("error"):
+		push_error("Private export bundle rejected: " + str(result.error))
+		return
+	var pcm_root := OS.get_environment("ICONIC_PRIVATE_PCM_DIR").simplify_path()
+	var index = preload("res://mods/iconic_elements/scripts/prepared_audio_fingerprints.gd")
+	if not pcm_root.is_absolute_path() or pcm_root == source_root or pcm_root.begins_with(source_root + "/"):
+		push_error("Private export requires verified prepared PCM outside source.")
+		return
+	for key: String in index.ROWS:
+		var file := pcm_root.path_join(key + ".wav")
+		if FileAccess.get_sha256(file) != str(index.ROWS[key].sha256):
+			push_error("Private prepared PCM rejected: " + key)
+			return
+	for key: String in index.ROWS:
+		add_file("res://private_elements_audio/placements/" + key + ".wav", FileAccess.get_file_as_bytes(pcm_root.path_join(key + ".wav")), false)
+	add_file(bundle.PACKAGED, data, false)
+	print("[IconicElementsExport] PRIVATE ONLY: included 33 fingerprint-verified sounds; default playback enabled.")

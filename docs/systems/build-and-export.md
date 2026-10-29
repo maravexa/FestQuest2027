@@ -55,3 +55,6 @@ the two-game 2D branch wraps the other game into both neighboring slots.
 profile action geometry and historic match captions. `-- --no-mods --capture` can render
 representative desktop, portrait and landscape layouts with disposable profile data. These
 source checks do not certify an exported APK or Android touch hardware.
+
+- [Icons Mini Android local update builds](build/icons-mini-android.md) — version,
+  signing identity, isolated export, and the Godot 4.7.2 packaging repair.
