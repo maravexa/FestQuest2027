@@ -311,7 +311,7 @@ func on_momentum_chain(attacker: TCGCardInstance, _killed_target: TCGCardInstanc
 func on_splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstance, splash_target: TCGCardInstance, result: Dictionary) -> void:
 	# Capture positions NOW before await — primary_target and splash_target may be removed
 	# from the board while we wait, causing get_card_global_center to return Vector2.ZERO.
-	var from_pos: Vector2 = _game_board.get_card_global_center(primary_target)
+	var from_pos: Vector2 = _game_board.get_card_global_center(attacker if int(result.get("area_pattern", 0)) == 3 else primary_target)
 	var to_pos: Vector2 = _game_board.get_card_global_center(splash_target)
 	# Names + squares captured before the await too — the splash target may leave the board mid-wait.
 	var splash_target_ref: String = _cref(splash_target)
@@ -625,6 +625,13 @@ func _add_authored_tracer(from_pos: Vector2, to_pos: Vector2, damage: int,
 	request.tracer_particle_id = tracer_id
 	request.impact_particle_id = impact_id
 	request.sound_effect_id = sound_id
+	var visual := preload("res://shared/vfx/tracer_configuration.gd").resolve(ability,element)
+	request.shape=visual.shape;request.vfx_scale=visual.vfx_scale
+	request.tracer_particle_id=visual.tracer_particle_id;request.impact_particle_id=visual.impact_particle_id
+	request.tracer_options=visual.tracer_options
+	if ability != null:
+		request.cast_sound_id=ability.cast_sound_id
+		request.authored_audio_at_impact=str(ability.sound_effect_id).begins_with("cc0_")
 	_attack_arrows_overlay.add_flash_request(request)
 
 func on_creature_state_changed(card: TCGCardInstance, new_state: Constants.CreatureState) -> void:

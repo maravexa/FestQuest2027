@@ -250,27 +250,27 @@ static func style_save_to_core_button(button: Button) -> void:
 ## clip_text = true so their own text never inflates their layout width.
 ## `scale` shrinks the fitted size by a final factor (e.g. 0.85 for 15% smaller) after the
 ## common fit is found, so the text stays proportional but reads smaller than full-fit.
-static func normalize_button_fonts(buttons: Array, max_size: int, min_size: int = 12, scale: float = 1.0) -> void:
+static func normalize_button_fonts(buttons: Array, max_size: int, min_size: int = 12, scale: float = 1.0, visible_only := false) -> void:
 	for b: Variant in buttons:
 		var btn: Button = b as Button
 		if btn != null:
-			var callback := _normalize_buttons_now.bind(buttons, max_size, min_size, scale)
+			var callback := _normalize_buttons_now.bind(buttons, max_size, min_size, scale, visible_only)
 			if not btn.resized.is_connected(callback):
 				btn.resized.connect(callback)
-	_normalize_buttons_now.bind(buttons, max_size, min_size, scale).call_deferred()
+	_normalize_buttons_now.bind(buttons, max_size, min_size, scale, visible_only).call_deferred()
 
 
 ## Picks the common font size that fits every button and applies it to all of them. The
 ## binding constraint is whichever button has the least room for its text; that button's
 ## best fit becomes the shared size so no button clips. Only writes the override when the
 ## size actually changes, so the relayout it triggers settles instead of looping.
-static func _normalize_buttons_now(buttons: Array, max_size: int, min_size: int, scale: float = 1.0) -> void:
+static func _normalize_buttons_now(buttons: Array, max_size: int, min_size: int, scale: float = 1.0, visible_only := false) -> void:
 	var common: int = max_size
 	for b: Variant in buttons:
 		if not is_instance_valid(b):
 			continue
 		var btn: Button = b as Button
-		if btn == null or btn.text.is_empty():
+		if btn == null or btn.has_meta("design_main_action") or btn.text.is_empty() or (visible_only and not btn.is_visible_in_tree()):
 			continue
 		var font: Font = btn.get_theme_font("font")
 		if font == null:
@@ -297,7 +297,7 @@ static func _normalize_buttons_now(buttons: Array, max_size: int, min_size: int,
 		if not is_instance_valid(b):
 			continue
 		var btn: Button = b as Button
-		if btn != null and btn.get_theme_font_size("font_size") != final_size:
+		if btn != null and not btn.has_meta("design_main_action") and btn.get_theme_font_size("font_size") != final_size:
 			btn.add_theme_font_size_override("font_size", final_size)
 
 

@@ -14,6 +14,11 @@ static func valid(changes: Variant) -> bool:
 			var value: Variant = changes[key]
 			if not (value is int or value is float) or not is_finite(float(value)) or float(value) != floorf(float(value)) or value < RANGES[key][0] or value > RANGES[key][1]:
 				return false
+		elif key == "beam_parameters":
+			if not changes[key] is Dictionary:return false
+			var bounds:=preload("res://shared/vfx/beam_parameters.gd").read(changes[key])
+			for field in changes[key]:
+				if not bounds.has(field) or changes[key][field]!=bounds[field]:return false
 		elif key == "art_focus":
 			var focus: Variant = changes[key]
 			if not focus is Dictionary or not focus.get("focal_point", []) is Array \
@@ -32,7 +37,7 @@ static func valid(changes: Variant) -> bool:
 				if not ability is String or ability.length() > 64 or ParticleLibrary.sanitise_id(ability) != ability: return false
 				if not scopes[ability] is Dictionary: return false
 				for field: Variant in scopes[ability]:
-					if field not in PRESENTATION_KEYS: return false
+					if field not in PRESENTATION_KEYS and field!="beam_parameters": return false
 				if not valid(scopes[ability]): return false
 		elif key in PRESENTATION_KEYS:
 			var id: Variant = changes[key]

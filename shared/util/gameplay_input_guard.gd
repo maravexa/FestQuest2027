@@ -34,7 +34,7 @@ static func _collect(node: Node, state: Dictionary) -> void:
 	for child: Node in node.get_children(): _collect(child, state)
 
 static func _candidate(node: Node) -> bool:
-	return node is StyledConfirmDialog or node is StyledPromptDialog or node is DevConsoleController or node is AudioSettingsPopup or node is MiniGameSettingsPopup or node is PauseOverlay or node is ProfileCreatorOverlay or node is ConjureSelectMenu
+	return node.has_meta("blocks_gameplay_input") or node is StyledConfirmDialog or node is StyledPromptDialog or node is DevConsoleController or node is AudioSettingsPopup or node is MiniGameSettingsPopup or node is PauseOverlay or node is ProfileCreatorOverlay or node is ConjureSelectMenu
 
 static func debug_snapshot(host: Node) -> Dictionary:
 	var state: Dictionary = _state(host.get_tree())

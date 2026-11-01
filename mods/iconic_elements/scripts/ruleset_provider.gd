@@ -150,3 +150,14 @@ func _complete_starter(picker: Node, layer: CanvasLayer, key: String) -> void:
 	layer.queue_free()
 	for continuation: Callable in picker.get_meta(key, []):
 		if continuation.is_valid(): continuation.call_deferred()
+
+func create_currency_tracker() -> Control:
+	preload("res://mods/iconic_elements/scripts/semantic_av.gd").play_menu_click()
+	var current := catalog()
+	var service: RefCounted = load(ROOT + "scripts/collection_service.gd").new(); service.configure(current)
+	if not service.load_profile(): return null
+	var progress: Dictionary = service.progression_state()
+	var tracker: Control = load(ROOT + "scripts/score_tracker.gd").new()
+	tracker.initial_currency = true
+	tracker.configure(load(ROOT + "scripts/progression_policy.gd").chart_entries(progress), int(progress.get("score", 0)), current)
+	return tracker

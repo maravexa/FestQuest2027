@@ -1385,7 +1385,7 @@ func _run_ai_play_phase(side: bool = false) -> void:
 				var special_target: TCGCardInstance = action.get("target") as TCGCardInstance
 				# UNTARGETABLE: mirror request_play_special — skip single-target specials aimed
 				# at an untargetable creature (AoE / face specials carry a null target).
-				if special_target != null and not special_target.is_targetable_by(false):
+				if special_target != null and not special_target.can_be_targeted_by(side):
 					continue
 				# The plan's optional single-instance aux pick (currently Regrowth). Dropped if it
 				# went untargetable since planning — the resolver then falls back to its auto-pick.
@@ -1393,7 +1393,7 @@ func _run_ai_play_phase(side: bool = false) -> void:
 				if special_aux != null and not board_state.find_card_position(special_aux).is_empty() \
 						and not special_aux.is_targetable_by(false):
 					special_aux = null
-				_resolve_special_play(card, special_target, side, true, ai_hand, idx, special_aux)
+				_resolve_special_play(card, special_target, side, true, ai_hand, idx, {"direction": int(action.area_direction)} if action.has("area_direction") else special_aux)
 
 	# Paid drawing is available to both seats. The AI buys once when no legal card play remains at
 	# its current SP, improving its next decision without automatically draining its entire bank.
@@ -1524,7 +1524,7 @@ func _get_ordered_attackers(is_player: bool) -> Array[TCGCardInstance]:
 ## Side-explicit, mutation-free combat admission. Transports keep authentication outside this
 ## rules query; UI callers can use the stable `reason` value for feedback.
 func validate_attack(side: bool, attacker: TCGCardInstance, chosen_stance: Constants.Stance,
-		target: TCGCardInstance, allow_direct: bool = true) -> Dictionary:
+		target: TCGCardInstance, allow_direct: bool = true, direction: int = 1) -> Dictionary:
 	if board_state == null:
 		return {"ok": false, "reason": &"no_match"}
 	if match_state != MatchState.IN_PROGRESS:
@@ -1566,7 +1566,7 @@ func validate_attack(side: bool, attacker: TCGCardInstance, chosen_stance: Const
 		"reason": &"" if heals_ally or cannibalizes_ally else &"invalid_target"}
 
 func _commit_attack(side: bool, attacker: TCGCardInstance, chosen_stance: Constants.Stance,
-		target: TCGCardInstance, allow_direct: bool = true) -> Dictionary:
+		target: TCGCardInstance, allow_direct: bool = true, direction: int = 1) -> Dictionary:
 	var admission: Dictionary = validate_attack(side, attacker, chosen_stance, target, allow_direct)
 	if not admission.ok:
 		return admission
@@ -1580,14 +1580,14 @@ func _commit_attack(side: bool, attacker: TCGCardInstance, chosen_stance: Consta
 	if target == null:
 		_resolve_direct_player_damage(attacker, not side)
 	else:
-		_resolve_attack(attacker, target)
+		_resolve_attack(attacker, target, 0, false, direction)
 	attacker.combat_turns_remaining -= 1
 	_cleanup_dead_creatures()
 	_state_revision += 1
 	return {"ok": true, "reason": &"", "match_ended": _check_hp_death()}
 
 ## Player request: attack with any valid player creature. No ordering is enforced.
-func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, target: TCGCardInstance) -> void:
+func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, target: TCGCardInstance, direction: int = 1) -> void:
 	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY or not _waiting_for_player_combat:
 		return
 	if not validate_attack(true, attacker, chosen_stance, target).ok:
@@ -1598,7 +1598,7 @@ func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, 
 	_current_combat_creature = null
 	var result: Dictionary = _commit_empower_icon(true, attacker, chosen_stance, target) \
 		if _is_valid_empower_icon_target(attacker, chosen_stance, target, true) else \
-		_commit_attack(true, attacker, chosen_stance, target)
+		_commit_attack(true, attacker, chosen_stance, target, true, direction)
 	if not result.ok:
 		return
 	if result.match_ended:
@@ -1984,10 +1984,11 @@ func apply_remote_end_play() -> bool:
 ## Remote opponent attacks a creature with the chosen stance. Mirrors request_attack for the
 ## `false` side (without the player-UI free-order re-prompt — the remote client drives ordering
 ## by submitting its next action).
-func apply_remote_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, target: TCGCardInstance) -> bool:
+func apply_remote_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, target: TCGCardInstance, direction: int = 1) -> bool:
+	if direction not in [-1, 1]: return false
 	if not _remote_turn_active() or current_phase != Constants.TurnPhase.PLAY or not awaiting_remote_play:
 		return false
-	return bool(_commit_attack(is_player_turn, attacker, chosen_stance, target, false).ok)
+	return bool(_commit_attack(is_player_turn, attacker, chosen_stance, target, false, direction).ok)
 
 ## Remote opponent flips an attacker's combat stance during planning, before committing the attack.
 ## Mirrors the host player's right-click-to-toggle-stance (card_battle_controller._toggle_stance),
@@ -2423,7 +2424,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 						break
 			# Ordinary AI swings use the same side-explicit admission and commit path as local and
 			# remote input. Specialized activations above retain their dedicated resolvers.
-			var attack_result: Dictionary = _commit_attack(side, attacker, attacker.stance, target, false)
+			var attack_result: Dictionary = _commit_attack(side, attacker, attacker.stance, target, false, preload("res://icons_tcg/scripts/effects/area_geometry.gd").best_direction(board_state, attacker, target))
 			if not attack_result.ok:
 				break
 			if attack_result.match_ended:
@@ -2701,7 +2702,7 @@ static func _make_preview(
 ##   ROTBORN → undead phys resist → take_damage → elements → LIFESTEAL →
 ##   PARRY → PIP_MELEE → kill/LOOT/momentum
 ## bonus_damage is added at step 3 for LAUNCHER launch attacks (sacrifice HP contribution).
-func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_damage: int = 0, is_counter: bool = false) -> void:
+func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_damage: int = 0, is_counter: bool = false, direction: int = 1) -> void:
 	board_state.bind_card(attacker)
 	board_state.bind_card(target)
 	# Every damage number below is computed from effective stats, so the aura caches must be current
@@ -3023,10 +3024,10 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		_record_healing(attacker, restored + overflow)
 		keyword_events.append({"keyword": "LIFESTEAL", "text": "LIFESTEAL: %s gains %d HP (including %d overheal)!" % [attacker.definition.card_name, restored + overflow, overflow]})
 
-	# Step 12b: SPLASH — deal floor(effective_damage/2) to creatures adjacent to the target.
+	# Step 12b: resolve the shared Splash/Sweep/Fan footprint around the primary.
 	# DODGE applies normally. SPLASH's authored percentage is also the pip chance for each neighbour.
-	if attacker.has_keyword(&"SPLASH") and effective_damage > 0:
-		_resolve_splash_damage(attacker, target, effective_damage, attack_element)
+	if preload("res://icons_tcg/scripts/effects/area_geometry.gd").pattern(attacker) > 0 and effective_damage > 0:
+		_resolve_splash_damage(attacker, target, effective_damage, attack_element, direction)
 
 	# A surviving defender takes one free normal attack in return. Counterattacks do not
 	# trigger another PARRY, but otherwise use the same damage, dodge, proc and kill paths.
@@ -3145,8 +3146,8 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 
 		# Capture killed target's board position BEFORE death removes it from the board.
 		# EffectMomentum.resolve_chain looks up the killed slot to find the next target in
-		# the same row; if the card is already gone the lookup returns empty and the chain
-		# skips every remaining creature and goes straight to player HP.
+		# the rank behind it; if the card is already gone the lookup returns empty and the effect
+		# cannot locate a follow-through recipient.
 		var pre_death_pos: Dictionary = {}
 		if attacker.is_alive() and attacker.has_keyword(&"MOMENTUM") and damage_result["overkill"] > 0:
 			pre_death_pos = board_state.find_card_position(target)
@@ -3246,18 +3247,18 @@ func _grant_kill_overshield(attacker: TCGCardInstance) -> void:
 ## SPLASH starts with half the primary effective damage, floored. Each adjacent target then
 ## resolves its own resistance, immunity and dodge. The attack retains its original melee type.
 
-func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardInstance, effective_damage: int, attack_element: Constants.ElementType) -> void:
+func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardInstance, effective_damage: int, attack_element: Constants.ElementType, direction: int = 1) -> void:
 	# int(x * 0.5) == int(x / 2.0) for the non-negative damage values used here.
-	var splash_pct: int = attacker.get_keyword_pct(&"SPLASH")
-	var splash_damage: int = int(effective_damage * float(splash_pct) / 100.0)
-	if splash_damage <= 0:
-		return
-	var adjacents: Array[TCGCardInstance] = board_state.get_adjacent_creatures(primary_target)
-	for adj: TCGCardInstance in adjacents:
-		# UNTARGETABLE (and STEALTH, UNTARGETABLE_UNTIL_LAST, spawn protection): a protected adjacent
-		# creature isn't caught by splash even though the primary target beside it was hit.
-		if not adj.can_be_targeted():
-			continue
+	var geometry = preload("res://icons_tcg/scripts/effects/area_geometry.gd")
+	var shape: int = geometry.pattern(attacker)
+	var ability := attacker.get_active_ability()
+	var splash_pct: int = attacker.get_keyword_pct(&"SPLASH") if shape == geometry.SPLASH else 100
+	for entry: Dictionary in geometry.attack_entries(board_state, attacker, primary_target, direction):
+		var adj: TCGCardInstance = entry.creature
+		if adj == primary_target: continue
+		var splash_damage := int(effective_damage * float(splash_pct) / 100.0)
+		if shape == geometry.SWEEP and ability != null: splash_damage = maxi(0, effective_damage - int(entry.distance) * ability.sweep_decay)
+		if splash_damage <= 0: continue
 		# DODGE check for each adjacent target
 		var dodge_chance: float = adj.get_dodge_chance()
 		if dodge_chance > 0.0 and board_state.match_rng.randf() < dodge_chance:
@@ -3267,7 +3268,7 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 				"killed": false, "overkill": 0, "total_damage": 0,
 				"keyword_events": [{"keyword": "DODGE", "text": "DODGE: %s evaded the splash!" % adj.definition.card_name}],
 			}
-			splash_resolved.emit(attacker, primary_target, adj, dodge_result)
+			_emit_area_hit(attacker, primary_target, adj, shape, dodge_result)
 			continue
 
 		# Resistance chain — the same helper the primary hit and every special go through.
@@ -3280,7 +3281,7 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 			var restored: int = adj.heal_up_to_max(splash_heal_back)
 			if restored > 0:
 				_record_healing(adj, restored)
-			splash_resolved.emit(attacker, primary_target, adj, {
+			_emit_area_hit(attacker, primary_target, adj, shape, {
 				"dodged": false, "shield_absorbed": 0, "hp_lost": 0, "killed": false,
 				"overkill": 0, "total_damage": 0, "immune": true, "healed": restored,
 				"keyword_events": [{"keyword": "ROTBORN", "text": "ROTBORN: %s transmutes the splashed poison!" % adj.definition.card_name}],
@@ -3290,7 +3291,7 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 		# Fully immune (undead vs poison, FIRE_IMMUNE vs fire): no damage, no stack, no proc.
 		if bool(splash_resolved_dmg.get("immune", false)):
 			_record_resisted(adj, splash_damage)
-			splash_resolved.emit(attacker, primary_target, adj, {
+			_emit_area_hit(attacker, primary_target, adj, shape, {
 				"dodged": false, "shield_absorbed": 0, "hp_lost": 0, "killed": false,
 				"overkill": 0, "total_damage": 0, "immune": true, "keyword_events": [],
 			})
@@ -3308,6 +3309,8 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 
 		var splash_result: Dictionary = adj.take_damage(splash_final)
 		splash_result["keyword_events"] = []
+		splash_result["area_pattern"] = shape
+		splash_result["element"] = attack_element
 		splash_result["resisted"] = splash_prevented
 
 		var dealt: int = splash_result.get("hp_lost", 0) + splash_result.get("shield_absorbed", 0)
@@ -3319,7 +3322,7 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 			var stack_count: int = adj.element_stacks.get(attack_element, 0)
 			_emit_element_stack(adj, attack_element, stack_count)
 
-		splash_resolved.emit(attacker, primary_target, adj, splash_result)
+		_emit_area_hit(attacker, primary_target, adj, shape, splash_result)
 
 		# Kill check for adjacent target
 		if splash_result["killed"]:
@@ -4297,3 +4300,7 @@ func _end_match(result: String, cause: String = "face_lethal") -> void:
 	stats.record_board_sample(current_turn, board_state)
 	match_ended.emit(result)
 	match_ended_detailed.emit(result, cause)
+
+func _emit_area_hit(attacker: TCGCardInstance, primary: TCGCardInstance, target: TCGCardInstance, shape: int, result: Dictionary) -> void:
+	result["area_pattern"] = shape
+	splash_resolved.emit(attacker, primary, target, result)

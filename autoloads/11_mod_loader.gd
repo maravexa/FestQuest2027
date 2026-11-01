@@ -1195,12 +1195,14 @@ func _vector3_array_from_json(value: Variant) -> Array[Vector3]:
 
 func _convert_mod_card(json_data: Dictionary, mod_id: String) -> CardDefinition:
 	if not _raw_valid("card", json_data, mod_id): return null
+	if not CustomCardCodec.validate_authored_json(json_data).is_empty(): return null
 	var raw_id: String = json_data.get("id", "")
 	if raw_id == "":
 		push_warning("ModLoader: Card missing 'id' field in mod '%s'" % mod_id)
 		return null
 
 	var card := CardDefinition.new()
+	CustomCardCodec.apply_card_metadata(card, json_data)
 	card.id = StringName("mod_%s_%s" % [mod_id, raw_id])
 	card.card_name = json_data.get("name", raw_id)
 	card.season = Constants.Season.MOD
@@ -1243,7 +1245,7 @@ func _convert_mod_card(json_data: Dictionary, mod_id: String) -> CardDefinition:
 	if json_data.has("special_ability") and json_data["special_ability"] is Dictionary:
 		card.special_ability = _convert_ability(json_data["special_ability"])
 
-	card.creature_tag = StringName("mod_%s_%s" % [mod_id, raw_id])
+	card.creature_tag = StringName(str(json_data.get("creature_tag", "mod_%s_%s" % [mod_id, raw_id])))
 
 	# Authored crop framing — only build an ArtFocus when the block is present.
 	# Omitted/null leaves card.art_focus null (centered identity crop).
@@ -1292,6 +1294,8 @@ func _convert_art_focus(json_focus: Dictionary) -> ArtFocus:
 
 func _convert_ability(json_ability: Dictionary) -> CardAbility:
 	var ability := CardAbility.new()
+	ability.set_meta("editor_source_json", json_ability.duplicate(true))
+	ability.overheals = bool(json_ability.get("overheals", false))
 	ability.ability_name = json_ability.get("name", "")
 	ability.description = json_ability.get("description", "")
 	ability.keyword = Constants.canonical_keyword(StringName(json_ability.get("keyword", "")))
@@ -1307,11 +1311,20 @@ func _convert_ability(json_ability: Dictionary) -> CardAbility:
 	ability.elemental_chance = json_ability.get("elemental_chance", 0)
 	ability.stack_count = json_ability.get("stack_count", 1)
 	# Unified projectile VFX (cosmetic). Shape may be a name ("BALL") or a raw int; default Auto (0).
+	ability.damage_pattern = clampi(int(json_ability.get("damage_pattern", 0)), 0, 3)
+	ability.area_radius = clampi(int(json_ability.get("area_radius", 1)), 1, 8)
+	ability.sweep_distance = clampi(int(json_ability.get("sweep_distance", 2)), 0, 8)
+	ability.sweep_decay = clampi(int(json_ability.get("sweep_decay", 0)), 0, 99)
+	ability.fan_width = clampi(int(json_ability.get("fan_width", 3)), 1, 9)
+	ability.fan_width = 1 + 2 * int((ability.fan_width - 1) / 2)
 	ability.projectile_shape = _parse_projectile_shape(json_ability.get("projectile_shape", 0))
 	ability.vfx_scale = float(json_ability.get("vfx_scale", 1.0))
 	ability.tracer_particle_id = StringName(str(json_ability.get("tracer_particle_id", "")))
 	ability.impact_particle_id = StringName(str(json_ability.get("impact_particle_id", "")))
 	ability.sound_effect_id = StringName(str(json_ability.get("sound_effect_id", "")))
+	ability.cast_sound_id = StringName(str(json_ability.get("cast_sound_id", "")))
+	ability.spawn_sound_id = StringName(str(json_ability.get("spawn_sound_id", "")))
+	preload("res://shared/vfx/beam_parameters.gd").apply(ability,json_ability)
 	# Standardized keyword parameter (0-100 / a count). The legacy 0.0-1.0 float keys are still
 	# accepted from mod JSON and folded into keyword_value here — CardAbility no longer has fields
 	# for them — so a mod authored before the parameter existed keeps its numbers.

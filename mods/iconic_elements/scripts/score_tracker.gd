@@ -5,7 +5,10 @@ extends "res://shared/ui/score_history_overlay.gd"
 const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
 const LEVEL_NAMES := ["Level 0", "Level 1", "Level 2", "Level 3", "Level 4", "Top 50", "False God"]
 
+var initial_currency := false
 var current_score := 0
+var _score_series: Dictionary = {}
+var _score_options: Dictionary = {}
 var catalog: RefCounted
 
 
@@ -22,6 +25,8 @@ func configure(entries: Array, score: int, source_catalog: RefCounted = null) ->
 		"empty_chart_text": "No campaign matches recorded yet.",
 		"empty_detail_text": "Select a graph point to inspect that match.\n\nMatch-by-match tracking starts with the next settled Campaign result.",
 	}, Callable(self, "_elements_detail"), Callable(self, "_elements_portrait"))
+	_score_series = series.duplicate(true)
+	_score_options = options.duplicate(true)
 
 
 func _elements_detail(sample: Dictionary, _index: int) -> Dictionary:
@@ -88,3 +93,42 @@ func _format_time(timestamp: int) -> String:
 		return "Unknown"
 	var date: Dictionary = Time.get_datetime_dict_from_unix_time(timestamp)
 	return "%04d-%02d-%02d %02d:%02d UTC" % [date.year, date.month, date.day, date.hour, date.minute]
+
+func _ready() -> void:
+	super._ready()
+	var tabs := HBoxContainer.new()
+	var column := _header.get_parent()
+	column.add_child(tabs)
+	column.move_child(tabs, _header.get_index() + 1)
+	var group := ButtonGroup.new()
+	for title in ["SCORE", "CURRENCY"]:
+		var button := Button.new()
+		button.text = title
+		button.toggle_mode = true
+		button.button_group = group
+		button.button_pressed = (title == "CURRENCY") == initial_currency
+		button.custom_minimum_size = Vector2(140, 44)
+		button.pressed.connect(_select_history.bind(title == "CURRENCY"))
+		tabs.add_child(button)
+	if initial_currency: _select_history(true)
+
+func _select_history(currency: bool) -> void:
+	if not currency:
+		set_series(_score_series, _score_options, _elements_detail, _elements_portrait)
+		return
+	const ID := "iconic_elements:electrum"
+	var result: Error = CurrencyMgr.ensure_currency_history(ID)
+	if result != OK:
+		_result_body.text = "Currency history could not be opened safely: " + error_string(result)
+		return
+	var entries: Array = CurrencyMgr.get_currency_history(ID)
+	set_series(HistoryModel.from_legacy(entries, CurrencyMgr.get_currency(ID), "Electrum"), {
+		"title": "CURRENCY HISTORY", "value_label": "Electrum", "axis_label": "TRANSACTION",
+		"theme_context": &"tcg_menu", "value_formatter": func(value: Variant) -> String: return str(int(value))
+	}, _currency_detail)
+
+func _currency_detail(sample: Dictionary, _index: int) -> Dictionary:
+	var row: Dictionary = HistoryModel.legacy_details(sample)
+	return {"heading": "OPENING BALANCE" if row.get("opening", false) else "TRANSACTION %d" % int(sample.x_end),
+		"body": "[b]%s[/b]\n\nChange: %+d Electrum\nBalance: %d → %d\nRecorded: %s" % [
+			Adapter.escaped(str(row.get("reason", "Balance adjustment"))), int(sample.delta), int(sample.open), int(sample.close), _format_time(int(sample.timestamp))]}

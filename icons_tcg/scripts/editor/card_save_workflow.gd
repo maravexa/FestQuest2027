@@ -3,7 +3,7 @@ extends RefCounted
 
 const CORE_FIELDS: Array[StringName] = [&"card_name", &"season", &"rarity", &"card_class",
 	&"subclass", &"faction", &"living_type", &"hp", &"attack", &"defense", &"speed",
-	&"flavor_text", &"creature_tag", &"art_focus", &"model_shape", &"model_scene", &"model_character_id"]
+	&"flavor_text", &"creature_tag", &"art_focus", &"model_shape", &"model_scene", &"model_character_id", &"special_target_type", &"splash_radius", &"splash_decay", &"doubloon_cost", &"companion_partner_ids", &"unlock_source", &"original_csv_id"]
 const ABILITY_FIELDS: Array[StringName] = [&"attack_ability", &"defense_ability",
 	&"passive_ability", &"gear_ability", &"special_ability"]
 
@@ -26,7 +26,7 @@ static func prepare_core_card(working: CardDefinition, existing: CardDefinition,
 	card.id = StringName(card_id)
 	for field: StringName in CORE_FIELDS:
 		var value: Variant = working.get(field)
-		card.set(field, value.duplicate(true) if value is ArtFocus else value)
+		card.set(field, value.duplicate(true) if value is ArtFocus or value is Array or value is Dictionary else value)
 	for field: StringName in ABILITY_FIELDS:
 		var ability: CardAbility = working.get(field)
 		card.set(field, ability.duplicate(true) if ability != null and field not in empty_slots else null)
@@ -38,7 +38,7 @@ static func prepare_core_card(working: CardDefinition, existing: CardDefinition,
 	if primary != &"attack_ability":
 		card.defense_ability = null
 		card.passive_ability = null
-	var keywords: Array[StringName] = []
+	var keywords: Array[StringName] = working.keywords.duplicate()
 	for ability: CardAbility in [card.get(primary), card.defense_ability, card.passive_ability]:
 		if ability != null and ability.keyword != &"" and ability.keyword not in keywords:
 			keywords.append(ability.keyword)
@@ -78,6 +78,8 @@ static func load_mod_cards(dir: String) -> Dictionary:
 static func save_mod(working: CardDefinition, art: Texture2D, mod_id: String, dir: String) -> Dictionary:
 	if working.card_name.strip_edges().is_empty():
 		return {"error": ERR_INVALID_DATA, "message": "Enter a card name before saving."}
+	var invalid := CustomCardCodec.validate_authored_json(CustomCardCodec.definition_to_json(working, "draft"))
+	if not invalid.is_empty(): return {"error": ERR_INVALID_DATA, "message": "; ".join(invalid)}
 	var loaded: Dictionary = load_mod_cards(dir)
 	if loaded.error != OK:
 		return loaded

@@ -573,9 +573,10 @@ static func _play_custom(event: Dictionary, card: Dictionary) -> bool:
 	if id.is_empty(): return false
 	var clip := id.trim_prefix("elements_private/")
 	var is_private := id.begins_with("elements_private/") and HASHES.SHA256.has(clip)
-	if private_enabled() != is_private: return false
+	var is_cc0 := id.begins_with("cc0_") and not AudioMgr.sound_path(StringName(id)).is_empty()
+	if private_enabled() != is_private and not is_cc0: return false
 	if not is_private and AudioMgr.sound_path(StringName(id)).is_empty(): return false
-	if not is_private and not card.has("ability_presentation"): return false # Preserve legacy card-wide public semantic routing.
+	if not is_private and not is_cc0 and not card.has("ability_presentation"): return false # Preserve legacy card-wide public semantic routing.
 	# Native ability_resolved is the single causal completion boundary, including no-target,
 	# passive and multi-target paths. Earlier descriptive events must not duplicate its cue.
 	if str(event.get("type", "")) not in ["attack_target", "ability_resolved"]: return true
@@ -589,7 +590,7 @@ static func _play_custom(event: Dictionary, card: Dictionary) -> bool:
 	if is_private:
 		var stream := original_stream(clip)
 		if stream != null: AudioMgr.play_sfx_stream(StringName(id), stream, 0.0, 0.0, owner)
-	else: AudioMgr.play_sfx(StringName(id))
+	else: AudioMgr.play_sfx(StringName(id),0.0,owner)
 	return true
 
 const CLIP_LABELS := {
@@ -600,3 +601,9 @@ const CLIP_LABELS := {
 }
 static func clip_title(id: String) -> String:
 	return "Elements " + id + " · " + str(CLIP_LABELS[id]) if CLIP_LABELS.has(id) else "Elements original " + id
+
+## Original button sound, borrowed for the remaster's menu feedback.
+static func play_menu_click() -> void:
+	if not private_enabled(): return
+	var stream := original_stream("15")
+	if stream != null: AudioMgr.play_sfx_stream(&"elements_private/15", stream)

@@ -134,6 +134,8 @@ func _open_tray(portrait: bool) -> void:
 		panel_style.bg_color.a = 0.98
 		_panel.add_theme_stylebox_override("panel", panel_style)
 		_overlay.add_child(_panel)
+		_panel.minimum_size_changed.connect(_layout_tray.call_deferred)
+		_panel.resized.connect(_layout_tray.call_deferred)
 		_content = VBoxContainer.new()
 		_content.add_theme_constant_override("separation", 14)
 		_panel.add_child(_content)
@@ -145,10 +147,8 @@ func _build_tray_content() -> void:
 	for child: Node in _content.get_children():
 		child.free()
 	_grid = null
-	var title := Label.new()
-	title.text = "Choose Deck Portrait" if _picking_portrait else "Deck Composition"
-	UITextStandard.apply(title, UITextStandard.Role.TITLE)
-	_content.add_child(title)
+	var header=preload("res://shared/ui/editor_popup_header.gd").new()
+	header.configure("CHOOSE DECK PORTRAIT" if _picking_portrait else "DECK COMPOSITION",close_tray);_content.add_child(header)
 	if _picking_portrait:
 		var scroll := ScrollContainer.new()
 		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -175,46 +175,19 @@ func _build_tray_content() -> void:
 			label.text = "%s: %d" % [name, counts[name]]
 			UITextStandard.apply(label, UITextStandard.Role.SUBTITLE)
 			_content.add_child(label)
-	var close := Button.new()
-	close.text = "Close"
-	MenuStyle.style_menu_button(close, 18, 0, 44)
-	close.pressed.connect(close_tray)
-	_content.add_child(close)
 	_layout_tray()
-	close.grab_focus()
+	header.close_button.grab_focus()
 
 func _portrait_tile(id: StringName) -> Button:
 	var card: CardDefinition = CardDatabase.get_card(id)
 	var button := Button.new()
-	button.custom_minimum_size = Vector2(160, 200)
-	button.tooltip_text = card.card_name
-	button.toggle_mode = true
-	button.button_pressed = _deck.get_profile_card_id(CardDatabase) == id
-	var column := VBoxContainer.new()
-	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	column.offset_left = 6
-	column.offset_top = 6
-	column.offset_right = -6
-	column.offset_bottom = -6
-	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	button.add_child(column)
-	var art := TextureRect.new()
-	art.custom_minimum_size.y = 140
-	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	art.texture = CardDatabase.get_card_texture(id)
-	if art.texture == null:
-		art.texture = DropdownBadgeFactory.color_swatch(Constants.GUILD_FILL_COLORS.get(card.faction, Color.GRAY))
-	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_child(art)
-	var caption := Label.new()
-	caption.text = card.card_name
-	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UITextStandard.apply(caption, UITextStandard.Role.BODY)
-	column.add_child(caption)
+	button.custom_minimum_size = Vector2(180,180)
+	button.tooltip_text=card.card_name;button.toggle_mode=true
+	button.button_pressed=_deck.get_profile_card_id(CardDatabase)==id
+	var display:DeckDefinition=_deck.duplicate(true)
+	display.profile_card_id=id;display.deck_name=card.card_name
+	display.set_meta("use_local_portrait",true)
+	preload("res://icons_tcg/ui/multiplayer_deck_portrait.gd").populate(button,display)
 	button.pressed.connect(func() -> void:
 		close_tray()
 		portrait_selected.emit(id))
@@ -228,4 +201,4 @@ func _layout_tray() -> void:
 	_panel.size = desired.min(viewport - Vector2(32, 32))
 	_panel.position = (viewport - _panel.size) * 0.5
 	if _grid != null:
-		_grid.columns = maxi(1, int((_panel.size.x - 32) / 172.0))
+		_grid.columns = maxi(1, int((_panel.size.x - 32) / 192.0))

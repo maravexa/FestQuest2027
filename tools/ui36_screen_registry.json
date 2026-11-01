@@ -1,0 +1,350 @@
+{
+  "version": 1,
+  "scope": [
+    "IconsTCG",
+    "IconicElements",
+    "IconsTD"
+  ],
+  "required_layout_states": [
+    "compact_portrait",
+    "short_landscape",
+    "desktop",
+    "long_content",
+    "focus_back",
+    "enlarged_ui"
+  ],
+  "families": [
+    {
+      "game": "Shared",
+      "family": "Sizing/themes/text/input",
+      "source_owners": [
+        "shared/ui/text/ui_text_standard.gd",
+        "shared/ui/touch_input.gd",
+        "shared/util/menu_style.gd",
+        "shared/util/responsive_font_group.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "Shared",
+      "family": "Profile bar",
+      "source_owners": [
+        "icons_tcg/scripts/profile_bar.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "Shared",
+      "family": "Buttons/faction filters",
+      "source_owners": [
+        "icons_tcg/ui/faction_filter_button.gd",
+        "shared/ui/filter_chip_layout.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "Shared",
+      "family": "Dialogs/prompts/pickers",
+      "source_owners": [
+        "shared/ui/styled_confirm_dialog.gd",
+        "shared/ui/styled_prompt_dialog.gd",
+        "icons_tcg/ui/saved_deck_picker_popup.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "Shared",
+      "family": "Catalogue/deck shell",
+      "source_owners": [
+        "shared/ui/catalogue_shell.gd",
+        "icons_tcg/ui/deck_shop_shell.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "Shared",
+      "family": "Score/currency charts",
+      "source_owners": [
+        "shared/ui/score_history_overlay.gd",
+        "shared/ui/charts/score_history_chart.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "Shared",
+      "family": "Results/slots",
+      "source_owners": [
+        "shared/ui/match_result_overlay.gd",
+        "icons_tcg/ui/slot_machine_controller.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "TCG",
+      "family": "Main menu",
+      "source_owners": [
+        "icons_tcg/scenes/tcg_main.tscn",
+        "icons_tcg/scripts/tcg_main_controller.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "TCG",
+      "family": "Deck/inventory",
+      "source_owners": [
+        "icons_tcg/scripts/deck_builder_controller.gd",
+        "icons_tcg/ui/card_browser_controller.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "TCG",
+      "family": "Shop",
+      "source_owners": [
+        "icons_tcg/scripts/deck_builder_controller.gd",
+        "shared/ui/catalogue_shell.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "TCG",
+      "family": "Saved/new/starter deck and config",
+      "source_owners": [
+        "icons_tcg/ui/deck_picker_grid.gd",
+        "icons_tcg/ui/saved_deck_picker_popup.gd",
+        "icons_tcg/scenes/guild_select.tscn"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "TCG",
+      "family": "Card editor",
+      "source_owners": [
+        "icons_tcg/scripts/card_editor_controller.gd",
+        "shared/ui/editor_workspace.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "TCG",
+      "family": "Campaign/bounty/bracket",
+      "source_owners": [
+        "icons_tcg/scenes/campaign_main.tscn",
+        "icons_tcg/scenes/bracket_selector.tscn",
+        "shared/ui/bounty_poster_visuals.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "TCG",
+      "family": "Battle/HUD/targeting/card details",
+      "source_owners": [
+        "icons_tcg/ui/card_detail_creature_panel.gd",
+        "icons_tcg/ui/card_preview_controller.gd",
+        "icons_tcg/ui/identity_square.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "TCG",
+      "family": "Multiplayer/profile/help",
+      "source_owners": [
+        "icons_tcg/scenes/multiplayer_browser.tscn",
+        "icons_tcg/scenes/multiplayer_lobby.tscn",
+        "icons_tcg/scenes/player_profile.tscn"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "Elements",
+      "family": "First-login starter",
+      "source_owners": [
+        "mods/iconic_elements/scripts/menu.gd",
+        "icons_tcg/ui/deck_picker_grid.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "Elements",
+      "family": "Established campaign",
+      "source_owners": [
+        "mods/iconic_elements/scripts/menu.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "Elements",
+      "family": "Shop",
+      "source_owners": [
+        "mods/iconic_elements/scripts/collection_view.gd",
+        "mods/iconic_elements/scripts/shop_card.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "Elements",
+      "family": "Deck/config",
+      "source_owners": [
+        "mods/iconic_elements/scripts/collection_view.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "Elements",
+      "family": "Card editor",
+      "source_owners": [
+        "mods/iconic_elements/scripts/card_settings_editor.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "Elements",
+      "family": "Battle/card detail/targeting",
+      "source_owners": [
+        "mods/iconic_elements/scripts/battle_view.gd",
+        "mods/iconic_elements/scripts/card_view.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "Elements",
+      "family": "Oracle/pet/reveal",
+      "source_owners": [
+        "mods/iconic_elements/scripts/oracle_view.gd",
+        "mods/iconic_elements/scripts/oracle_reward_card.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "Elements",
+      "family": "Rewards/slots/results",
+      "source_owners": [
+        "mods/iconic_elements/scripts/reward_flow.gd",
+        "shared/ui/match_result_overlay.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "Elements",
+      "family": "Score/currency",
+      "source_owners": [
+        "mods/iconic_elements/scripts/score_tracker.gd",
+        "shared/ui/score_history_overlay.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "Elements",
+      "family": "Quests/multiplayer/help",
+      "source_owners": [
+        "mods/iconic_elements/scripts/menu.gd",
+        "mods/iconic_elements/scripts/multiplayer_controller.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "TD",
+      "family": "Main menu",
+      "source_owners": [
+        "icons_td/scripts/ui/td_main_controller.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "TD",
+      "family": "Campaign/bounty",
+      "source_owners": [
+        "icons_td/scripts/ui/td_campaign_controller.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "TD",
+      "family": "Quickplay/level selection",
+      "source_owners": [
+        "icons_td/scripts/ui/td_level_select_controller.gd",
+        "icons_td/scripts/ui/td_level_card.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "TD",
+      "family": "Loadout/roster",
+      "source_owners": [
+        "icons_td/scripts/ui/td_main_controller.gd",
+        "icons_tcg/scripts/profile_bar.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "TD",
+      "family": "Battle HUD/tower palette/specials",
+      "source_owners": [
+        "icons_td/scripts/ui/td_battle_controller.gd",
+        "icons_td/scripts/ui/td_tower_palette.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "TD",
+      "family": "Results/spoils",
+      "source_owners": [
+        "icons_td/scripts/ui/td_result_overlay.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "TD",
+      "family": "Map/wave/card editors",
+      "source_owners": [
+        "icons_td/scripts/ui/td_map_editor.gd",
+        "icons_td/scripts/ui/td_map_tools_panel.gd",
+        "icons_td/scripts/ui/td_wave_editor_panel.gd",
+        "shared/ui/editor_tab_host.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    },
+    {
+      "game": "TD",
+      "family": "Help/preview/pause/error",
+      "source_owners": [
+        "icons_td/scripts/ui/td_help_menu.gd",
+        "icons_td/scripts/ui/td_preview_popup.gd"
+      ],
+      "review_contract": "docs/systems/ui/design-system.md",
+      "visual_review_required": true
+    }
+  ]
+}

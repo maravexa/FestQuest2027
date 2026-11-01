@@ -9,6 +9,9 @@ const KINDS = ["creature", "weapon", "shield", "permanent", "spell", "pillar"]
 const DATA_PATH := "res://mods/iconic_elements/data/vanilla/catalog.json"
 const REVISION := "1a86d6f81e020d781ad7c203cede320cced1ca64"
 const SAVE_PATH := "user://iconic_elements/overrides.json"
+static var _source_hash:=""
+static var _source_data:Dictionary={}
+static var _native_catalog_cache:Dictionary={}
 var rules: Dictionary = {}
 var overrides: Dictionary = {}
 var customizations: Dictionary = {}
@@ -17,6 +20,9 @@ var _customization_path := ""
 var _profile_scope := ""
 var cards: Dictionary = {}
 var decks: Dictionary = {}
+var _original_decks: Dictionary = {}
+var deck_customization_error := ""
+var _deck_profile_scope := ""
 var error := ""
 var read_only := false
 var mode := "original"
@@ -26,7 +32,13 @@ var _abilities: Dictionary = {}
 var _backend: RefCounted
 
 func _init() -> void:
-	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(DATA_PATH))
+	var source:String=FileAccess.get_file_as_string(DATA_PATH)
+	var signature:String=source.sha256_text()
+	if signature!=_source_hash:
+		var parsed:Variant=JSON.parse_string(source)
+		_source_data=parsed if parsed is Dictionary else {}
+		_source_hash=signature;_native_catalog_cache.clear()
+	var data:Variant=_source_data
 	if not data is Dictionary or data.get("revision") != REVISION or not data.get("cards") is Array or data.cards.size() != 478:
 		error = "The pinned Original catalogue is missing or invalid. Include the IconicElements vanilla data files in this build."
 		return
@@ -55,6 +67,7 @@ func _init() -> void:
 		decks[str(deck.id)] = normalized
 	_apply_fidelity_card_overlays()
 	_apply_fidelity_deck_overlays()
+	_original_decks=decks.duplicate(true)
 	rules = {"mode": mode, "set": "Original", "revision": REVISION}
 
 func _apply_fidelity_card_overlays() -> void:
@@ -118,7 +131,14 @@ func enrich_descriptions() -> bool:
 	if _descriptions.is_empty() or not customizations.is_empty():
 		if _backend == null:
 			_backend = Backend.new()
-		var response: Dictionary = _backend.request({"cmd": "catalog", "overrides": Customization.native_overrides(cards)})
+		var native_overrides:Array=Customization.native_overrides(cards)
+		var key:String=_source_hash+JSON.stringify(native_overrides).sha256_text()
+		var response:Dictionary=_native_catalog_cache.get(key,{})
+		if response.is_empty():
+			response=_backend.request({"cmd":"catalog","overrides":native_overrides})
+			if response.get("ok",false):
+				if _native_catalog_cache.size()>=4:_native_catalog_cache.clear()
+				_native_catalog_cache[key]=response.duplicate(true)
 		if not response.get("ok", false):
 			error = str(response.get("error", "The Original rules engine is unavailable."))
 			return false
@@ -138,6 +158,7 @@ func customization_path() -> String:
 	return ProfileMgr.get_profile_path("iconic_elements_cards.json") if ProfileMgr.has_profile() else ""
 
 func load_customizations(path: String = "") -> bool:
+	if path.is_empty():load_deck_customizations()
 	customizations.clear()
 	_descriptions.clear()
 	_abilities.clear()
@@ -292,3 +313,65 @@ func opponent_definition(level_id: int, element: int, seed_value: int = -1) -> D
 
 func level_deck(level_id: int, element: int) -> Array:
 	return opponent_definition(level_id, element).get("cards", [])
+
+## Core authoring is a profile-local mod overlay, separate from owned/player decks.
+func deck_customization_path() -> String:
+	return ProfileMgr.get_profile_path("iconic_elements_core_decks.json") if ProfileMgr.has_profile() else ""
+
+func validate_core_deck(id: String, draft: Dictionary) -> String:
+	if not _original_decks.has(id):return "Unknown core deck."
+	if not draft.get("name") is String or draft.name.strip_edges().is_empty() or draft.name.length()>120:return "Enter a deck name (up to 120 characters)."
+	var mark:Variant=draft.get("mark")
+	if not (mark is int or mark is float) or not is_finite(float(mark)) or float(mark)!=floorf(float(mark)) or mark<1 or mark>12:return "Select a valid Mark."
+	if not draft.get("cards") is Array or draft.cards.is_empty() or draft.cards.size()>256:return "Core decks need 1–256 cards."
+	for card in draft.cards:
+		if not card is String or not _original_cards.has(card):return "Unknown card in core deck."
+	var portrait:Variant=draft.get("portrait_card_id","")
+	if not portrait is String or (not portrait.is_empty() and not portrait in draft.cards):return "Choose a portrait from this deck."
+	return ""
+
+func _read_deck_customizations() -> Dictionary:
+	var path:=deck_customization_path()
+	if path.is_empty():return {"error":ERR_UNCONFIGURED,"data":{}}
+	var loaded:Dictionary=ProfileJSON.read(path,{"version":1,"decks":{}})
+	if loaded.error!=OK:return loaded
+	var value:Dictionary=loaded.data
+	if value.get("version")!=1 or not value.get("decks") is Dictionary:return {"error":ERR_FILE_CORRUPT,"data":{}}
+	for id in value.decks:
+		if not id is String or not value.decks[id] is Dictionary or not validate_core_deck(id,value.decks[id]).is_empty():return {"error":ERR_FILE_CORRUPT,"data":{}}
+	return loaded
+
+func load_deck_customizations() -> bool:
+	decks=_original_decks.duplicate(true)
+	_deck_profile_scope=ProfileMgr.get_profile_dir()
+	deck_customization_error=""
+	if deck_customization_path().is_empty():return true
+	var loaded:=_read_deck_customizations()
+	if loaded.error!=OK:
+		deck_customization_error="Core deck edits could not be read; the saved file was preserved."
+		return false
+	for id in loaded.data.decks:
+		var changes:Dictionary=loaded.data.decks[id]
+		for key in ["name","cards","mark","portrait_card_id"]:
+			if changes.has(key):decks[id][key]=changes[key].duplicate(true) if changes[key] is Array else changes[key]
+		decks[id].mark=int(decks[id].mark)
+		decks[id].codes=[]
+		for card in decks[id].cards:decks[id].codes.append(int(_original_cards[card].code))
+		decks[id].source_encoded=decks[id].get("encoded","");decks[id].erase("encoded")
+		decks[id].authored_wiki_code=preload("res://mods/iconic_elements/scripts/deck_code.gd").export_wiki(_original_cards,decks[id].cards)
+		decks[id].valid=true;decks[id].missing_codes=[];decks[id].incomplete=false
+		decks[id].mod_override=true
+	return true
+
+func save_core_deck(id: String, draft: Dictionary) -> Error:
+	if not DevTools.is_dev_tools_enabled() or _deck_profile_scope!=ProfileMgr.get_profile_dir():return ERR_UNAUTHORIZED
+	if not validate_core_deck(id,draft).is_empty():return ERR_INVALID_DATA
+	var loaded:=_read_deck_customizations()
+	if loaded.error!=OK:return loaded.error
+	var changes:Dictionary={}
+	for key in ["name","cards","mark","portrait_card_id"]:
+		changes[key]=draft.get(key,"").duplicate(true) if draft.get(key) is Array else draft.get(key,"")
+	loaded.data.decks[id]=changes
+	var result:=ProfileJSON.write(deck_customization_path(),loaded.data)
+	if result==OK:load_deck_customizations()
+	return result

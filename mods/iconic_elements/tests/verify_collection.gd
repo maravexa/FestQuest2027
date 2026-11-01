@@ -279,10 +279,12 @@ func run() -> void:
 	check(view._inventory_browser._columns < 4 and view._inventory_browser._card_size.x >= 168.0
 		and is_equal_approx(view._inventory_browser._card_size.y / view._inventory_browser._card_size.x, 340.0 / 240.0),
 		"1024x600 catalogue sheds columns before fixed-ratio cards become unreadably narrow")
+	view._shell.filter_scroll.ensure_control_visible(view._type_buttons.back())
+	await frames()
 	var filter_viewport: Rect2 = view._shell.filter_scroll.get_global_rect()
 	check(view._type_buttons.all(func(button: Button) -> bool:
 		return filter_viewport.encloses(button.get_global_rect())),
-		"mounted Elements type filters stay inside the scroll-owned sidebar at 1024x600 floor")
+		"Elements type filters are reachable through their sidebar scroller at 1024x600 floor")
 	check(not view._shell.filter_wrap.get_global_rect().intersects(view._shell.inventory_column.get_global_rect())
 		and not view._shell.inventory_column.get_global_rect().intersects(view._shell.detail_wrap.get_global_rect()),
 		"landscape filter, catalogue and detail regions remain separate siblings")
@@ -478,6 +480,7 @@ func verify_fidelity(service: RefCounted, catalog: RefCounted) -> void:
 	var upgraded: int = service.owned_count("etg_v_3600")
 	var funds := CurrencyMgr.get_currency(Collection.CURRENCY_ID)
 	check(service.upgrade_card(base) == OK and service.owned_count(base) == before - 1 and service.owned_count("etg_v_3600") == upgraded + 1 and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == funds - 1500, "upgrade converts exactly one owned copy for1500 Electrum")
+	check(CurrencyMgr.get_currency_history(Collection.CURRENCY_ID).back().reason.begins_with("Upgrade:") and int(CurrencyMgr.get_currency_history(Collection.CURRENCY_ID).back().score_delta) == -1500, "real upgrade ledger records one priced conversion")
 	check(service.saved_decks().all(func(deck: Dictionary) -> bool: return service.validate_deck(deck).is_empty()), "upgrading reserved pillar minimally repairs every saved deck")
 
 func _commit_match_progress(service: RefCounted, level: int) -> void:

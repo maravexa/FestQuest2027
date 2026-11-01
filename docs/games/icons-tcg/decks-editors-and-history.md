@@ -163,3 +163,9 @@ Card display snapshots use [`card_view_codec.gd`](../../../icons_tcg/scripts/pre
 The deck migration/selection/portrait and replay probes linked from [verification](verification.md) cover specific workflows. Complete save recovery, custom-mod round trips, and old-release replay compatibility require separate fixtures.
 
 Iconic Elements uses isolated Electrum, original rarity-based Bazaar eligibility and seven-quest progression. Base/upgraded copies share the six-copy player limit; generated tokens are unavailable for player decks. Legacy invalid decks remain editable. The mod editor imports/exports wiki deck codes and upgrades individual owned copies after quest completion. [The mod README](../../../mods/iconic_elements/README.md) owns exact policy and [the currency API](../../modding/mod_json_schema.md) owns registration, custom symbols and persistence.
+
+## Elements deck configuration
+
+Click anywhere on the scrollable deck header to configure the deck. Its unified popup contains the existing save/rename/new/import controls, saved decks, mark choices and portraits. The picture fills the left side; the selected mark colors the header gradient. The separate Controls tab is removed. Inventory sorts by quanta without changing ownership counts or physical-copy grouping. Click the profile currency widget to open the tracker on Currency; Back returns to the same menu.
+
+Original IconsTCG abilities additionally expose an Auto/Splash/Sweep/Fan damage footprint, radius, Sweep additional-cell distance and decay, and odd Fan width. JSON imports clamp ranges and normalize even Fan widths downward to the nearest odd width. Auto retains existing authored behavior. These fields do not change delivery type or IconicElements rules.

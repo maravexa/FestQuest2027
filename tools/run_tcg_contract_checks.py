@@ -31,7 +31,16 @@ BUNDLED_MOD_CHECKS.add("card_browser_artwork")
 BUNDLED_MOD_CHECKS.add("gameplay_device_actions")
 # A zero exit alone cannot distinguish a complete GDScript check from an aborted section.
 BUNDLED_MOD_CHECKS.add("iconic_elements_av")
+BUNDLED_MOD_CHECKS.add("iconic_elements_resume")
+BUNDLED_MOD_CHECKS.add("iconic_elements_ux29")
+BUNDLED_MOD_CHECKS.add("iconic_elements_ui32")
+BUNDLED_MOD_CHECKS.add("ui33")
 CHECKS = {
+    "area33": (["tools/verify_area33.tscn"], r"^AREA33: [0-9]+ checks; 0 failures$"),
+    "ui33": (["tools/verify_ui33.tscn"], r"^UI33: [0-9]+ checks; 0 failures$"),
+    "iconic_elements_ui32": (["tools/verify_elements_ui32.tscn"], r"^ELEMENTS UI32: [0-9]+ checks; 0 failures$"),
+    "iconic_elements_ux29": (["tools/verify_elements_ux29.tscn"], r"^ELEMENTS UX29: [0-9]+ checks; 0 failures$"),
+    "iconic_elements_resume": (["mods/iconic_elements/tests/verify_resume_lifecycle.tscn"], r"^RESUME LIFECYCLE: [0-9]+ checks, 0 failures$"),
     "iconic_elements_av": (["mods/iconic_elements/tests/verify_semantic_av.tscn"], r"^SEMANTIC AV: PASS \([0-9]+ checks; 0 failures\)$"),
     "modpacks": (["tools/verify_modpacks.tscn"], r"^RESULT: PASS \([0-9]+ checks\)$"),
     "mod_extension_contracts": (["tools/verify_mod_extension_contracts.tscn"], r"^MOD EXTENSION CONTRACTS: PASS \(0 failures\)$"),

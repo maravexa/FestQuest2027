@@ -13,6 +13,15 @@ damage_modifier = 4
 attack_type = 2
 element = 8
 elemental_chance = 100
+sound_effect_id = &"cc0_hex_attack_impact"
+cast_sound_id = &"cc0_hex_attack_cast"
+spawn_sound_id = &"cc0_hex_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 1
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="CardAbility_defense"]
 script = ExtResource("2_ability")
@@ -22,6 +31,15 @@ keyword = &"RECYCLE"
 shield_modifier = 4
 attack_type = 2
 element = 4
+sound_effect_id = &"cc0_magic_attack_impact"
+cast_sound_id = &"cc0_magic_attack_cast"
+spawn_sound_id = &"cc0_magic_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 1
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 1
 
 [sub_resource type="Resource" id="CardAbility_class"]
 script = ExtResource("2_ability")
@@ -29,6 +47,7 @@ ability_name = "Soul Trap"
 description = "On kill: gain SP equal to target's SP cost"
 keyword = &"SOUL_TRAP"
 element = 4
+sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")

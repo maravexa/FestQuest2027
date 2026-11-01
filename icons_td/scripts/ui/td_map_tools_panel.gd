@@ -40,6 +40,7 @@ func _init() -> void:
 	custom_minimum_size = Vector2(280, 0)
 	horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(_build())
+	preload("res://shared/ui/design/form_adapter.gd").apply.call_deferred(self)
 
 ## Points the panel at the document + canvas its settings mutate. Call before reflect().
 func bind(def: TDMapDef, grid: TDMapGrid) -> void:
@@ -152,8 +153,8 @@ func _section(text: String) -> Label:
 	return EditorWidgets.section_header(text, Color("#E0C341"))
 
 
-func _labeled(text: String, control: Control) -> HBoxContainer:
-	return EditorWidgets.labeled_row(text, control, 110)
+func _labeled(text: String, control: Control) -> BoxContainer:
+	return preload("res://shared/ui/editor_field_row.gd").create(text,control)
 
 func _int_spin(value: int, lo: int, hi: int, setter: Callable) -> SpinBox:
 	var s := SpinBox.new()

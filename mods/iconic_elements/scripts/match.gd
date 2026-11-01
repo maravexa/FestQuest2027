@@ -263,6 +263,8 @@ func action_unavailable_reason(side: int, uid: int) -> String:
 		return "This card is no longer available."
 	if bool(card.get("can_activate", false)):
 		return ""
+	if bool(card.get("capacity_blocked", false)):
+		return "No creature slot is available for this action."
 	var in_hand: bool = uid in players[side].get("hand_uids", [])
 	var status: Dictionary = card.get("status", {})
 	if in_hand:

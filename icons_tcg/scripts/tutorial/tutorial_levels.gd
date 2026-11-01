@@ -224,7 +224,7 @@ const LEVELS: Array[Dictionary] = [
 					"type": "momentum",
 				},
 				"title": "MOMENTUM",
-				"body": "MOMENTUM carries overkill along the target's row. The remaining damage can keep defeating neighbouring creatures, but an empty square stops the chain.\nSliding Christian gains 2 overheal at owner upkeep in DEFENSE. In ATTACK, Power Slide adds half his current HP, rounded down, to his normal damage.\nThe example starts with a grown Slider and adjacent enemies. The engine resolves the remaining damage at each target.",
+				"body": "MOMENTUM carries lethal overkill to the Icon behind the target. A center Minion chooses one of the two central Icons. It never hits player HP.\nSliding Christian gains 2 overheal at owner upkeep in DEFENSE. In ATTACK, Power Slide adds half his current HP, rounded down, to his normal damage.\nThe example starts with a grown Slider, a Minion and an Icon behind it.",
 				"demo": "t3_momentum",
 			},
 			{
@@ -233,7 +233,7 @@ const LEVELS: Array[Dictionary] = [
 					"type": "momentum",
 				},
 				"title": "SPACING",
-				"body": "Leave an empty square to break a MOMENTUM chain. Ordinary creature SPLASH also reaches only neighbouring occupied squares.\nThe example has a gap beside the first target, so the next creature is out of the chain.\nSpacing does not stop whole-side effects such as Blizzard. Read a Special's highlighted area rather than assuming every area effect has the same shape.",
+				"body": "Momentum stops when no eligible Icon stands behind the target. Splash reaches nearby cells on both ranks.\nThe example attacks an outer flank with no Icon behind it; the other creature survives.\nSpacing does not stop whole-side effects such as Blizzard. Read a Special's highlighted area rather than assuming every area effect has the same shape.",
 				"demo": "t3_spacing",
 			},
 		],

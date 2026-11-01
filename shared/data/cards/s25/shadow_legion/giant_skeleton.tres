@@ -12,6 +12,15 @@ keyword = &"STUN"
 damage_modifier = 4
 elemental_chance = 100
 keyword_value = 100
+sound_effect_id = &"cc0_unarmed_attack_impact"
+cast_sound_id = &"cc0_unarmed_attack_cast"
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 0.25
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="Resource_smoea"]
 script = ExtResource("1_v8ll7")
@@ -19,12 +28,22 @@ ability_name = "Boney Frame"
 keyword = &"RESIST_RANGED"
 shield_modifier = 2
 keyword_value = 50
+sound_effect_id = &"cc0_magic_buff"
+cast_sound_id = &""
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 0.25
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="Resource_l6gf7"]
 script = ExtResource("1_v8ll7")
 ability_name = "Restless Bones"
 description = "Pay this card's SP cost to respawn it from your graveyard."
 keyword = &"RESTLESS_BONES"
+sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("3_l6gf7")

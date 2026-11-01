@@ -195,6 +195,11 @@ func _selection_contract() -> void:
 	await get_tree().process_frame
 
 func _campaign_contract() -> void:
+	var prior_quick := TDLevelSelectController.new()
+	add_child(prior_quick)
+	var prior_ids: Array[String] = []
+	for entry in prior_quick._list.get_children(): prior_ids.append(str(entry.name))
+	prior_quick.queue_free()
 	var custom_map := _map()
 	custom_map.id = &"mod_td_ui_custom"
 	TDLevelLibrary.register_mod_level(custom_map, "td_ui_fixture")
@@ -206,7 +211,8 @@ func _campaign_contract() -> void:
 	check("Campaign includes only qualified built-in maps", campaign._poster_row.get_child_count() == IconsTDSaveManager.BUILT_IN_IDS.size() and campaign._poster_row.get_node_or_null("Level_mod_td_ui_custom") == null)
 	var quick := TDLevelSelectController.new()
 	add_child(quick)
-	check("Quick Play retains custom maps", quick._list.get_child_count() == 6 and quick._list.get_node_or_null("Level_mod_td_ui_custom") != null and quick._list.get_node_or_null("Level_" + str(TDCampaignCatalog.S26_IDS[0])) == null)
+	check("Quick Play retains custom maps", quick._list.get_child_count() == prior_ids.size() + 1 and quick._list.get_node_or_null("Level_mod_td_ui_custom") != null and quick._list.get_node_or_null("Level_" + str(TDCampaignCatalog.S26_IDS[0])) == null)
+	for id in prior_ids: check("Quick Play preserves existing map " + id, quick._list.get_node_or_null(id) != null)
 	quick.queue_free()
 	TDLevelLibrary.unregister_mod("td_ui_fixture")
 	var button := campaign._poster_row.get_child(0) as Button

@@ -6,6 +6,7 @@ const CONTROLS := 1
 const SHOP_ACTION_FONT_SIZE := 24
 ## Hosts reserve their own header clearance; the generic shell has no profile dependency.
 var header_clearance := 0.0
+var faction_catalogue := false
 var root_column: VBoxContainer
 var main_content: HBoxContainer
 var inventory_column: VBoxContainer
@@ -24,7 +25,9 @@ var _responsive_catalogue_enabled := false
 var _narrow_catalogue_layout := false
 var _responsive_update_pending := false
 var _filter_collapsed_before_narrow := false
-const NARROW_CATALOGUE_WIDTH := 760.0
+var _compact_nav: HFlowContainer
+var _compact_page := 1
+const NARROW_CATALOGUE_WIDTH := 1000.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -32,7 +35,16 @@ func _ready() -> void:
 		add_theme_constant_override("margin_" + side, 16)
 	add_theme_constant_override("margin_top", int(header_clearance + 16))
 	add_theme_constant_override("margin_bottom", 12)
-	root_column = _column(self, 8)
+	root_column = _column(self, 16)
+	_compact_nav = HFlowContainer.new()
+	_compact_nav.z_index = 2
+	_compact_nav.add_theme_constant_override("h_separation",8)
+	_compact_nav.add_theme_constant_override("v_separation",8)
+	root_column.add_child(_compact_nav)
+	for entry in [["Filters",0],["Cards",1],["Details",2]]:
+		var button := preload("res://shared/ui/design/kit.gd").button(entry[0],func(): _compact_page = entry[1]; _show_compact_page())
+		_compact_nav.add_child(button)
+	_compact_nav.hide()
 	main_content = HBoxContainer.new()
 	main_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	main_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -131,7 +143,7 @@ func set_mode(shop: bool) -> void:
 	if not _narrow_catalogue_layout:
 		inventory_column.size_flags_stretch_ratio = _wide_inventory_ratio()
 		detail_wrap.set_expanded_ratio(3.0 if shop else 2.0)
-		filter_wrap.set_expanded_ratio(2.0 if shop else 1.0)
+		filter_wrap.set_expanded_ratio(_wide_filter_ratio())
 	detail_wrap.set_expansion_enabled(not shop)
 	_queue_responsive_layout()
 
@@ -145,6 +157,12 @@ func set_responsive_catalogue_enabled(enabled: bool) -> void:
 		inventory_column.size_flags_stretch_ratio = _wide_inventory_ratio()
 	if is_inside_tree():
 		_queue_responsive_layout()
+
+func _wide_filter_ratio() -> float:
+	# One target width for Shop/Deck/Editor, independent of the inventory/detail ratio.
+	var target := 660.0 if size.x>=2100 or (get_window().size.x>=3000 and size.x>=1600) else (420.0 if size.x>=1600 else 300.0)
+	var other_shares := _wide_inventory_ratio()+(3.0 if _shop_mode else 2.0)
+	return other_shares*target/maxf(1.0,size.x-target)
 
 func _wide_inventory_ratio() -> float:
 	# The established shared shell stays 5:2:3 in shop mode. A host that explicitly opts into the
@@ -162,20 +180,24 @@ func _apply_responsive_layout() -> void:
 	_responsive_update_pending = false
 	if filter_wrap == null or detail_wrap == null:
 		return
-	var narrow: bool = _responsive_catalogue_enabled and size.x > 0.0 and size.x < NARROW_CATALOGUE_WIDTH
+	var narrow: bool = _responsive_catalogue_enabled and get_viewport_rect().size.x > 0.0 and minf(size.x,get_viewport_rect().size.x) < NARROW_CATALOGUE_WIDTH
 	if narrow == _narrow_catalogue_layout:
+		if not narrow:
+			filter_wrap.set_expanded_ratio(_wide_filter_ratio())
 		return
 	if narrow:
 		_filter_collapsed_before_narrow = filter_wrap.is_collapsed()
 	_narrow_catalogue_layout = narrow
-	filter_wrap.set_collapsed(true if narrow else _filter_collapsed_before_narrow)
+	filter_wrap.set_collapsed(false if narrow else _filter_collapsed_before_narrow)
+	_compact_nav.visible = narrow
+	_show_compact_page()
 	if narrow:
 		inventory_column.size_flags_stretch_ratio = 1.0
 		detail_wrap.set_expanded_ratio(1.25)
 	else:
 		inventory_column.size_flags_stretch_ratio = _wide_inventory_ratio()
 		detail_wrap.set_expanded_ratio(3.0 if _shop_mode else 2.0)
-		filter_wrap.set_expanded_ratio(2.0 if _shop_mode else 1.0)
+		filter_wrap.set_expanded_ratio(_wide_filter_ratio())
 
 static func make_shop_action(title: String, base_color: Color, on_press: Callable,
 		currency_definition: Dictionary = {}, on_disabled_press: Callable = Callable()) -> Array:
@@ -278,3 +300,9 @@ static func paint_shop_action(panel: PanelContainer, hovering: bool) -> void:
 	panel.add_theme_stylebox_override("panel", s)
 	panel.modulate = Color.WHITE if enabled else Color(1, 1, 1, 0.5)
 	panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if enabled else Control.CURSOR_ARROW
+
+func _show_compact_page() -> void:
+	if filter_wrap == null or detail_wrap == null: return
+	filter_wrap.visible = not _narrow_catalogue_layout or _compact_page == 0
+	inventory_column.visible = not _narrow_catalogue_layout or _compact_page == 1
+	detail_wrap.visible = not _narrow_catalogue_layout or _compact_page == 2

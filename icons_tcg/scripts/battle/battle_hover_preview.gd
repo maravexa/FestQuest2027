@@ -8,6 +8,9 @@
 class_name BattleHoverPreview
 extends RefCounted
 
+var _special_area: Dictionary = {}
+var _area_target: TCGCardInstance
+var _area_direction := 1
 var _bc: CardBattleController
 
 ## Caption painted above an enemy square when the selected attacker's swing would HEAL it instead of
@@ -80,6 +83,8 @@ func on_slot_hovered(slot_index: int, is_front_row: bool, is_player: bool) -> vo
 		_bc._card_preview.queue_preview(creature, slot_pos)
 
 func on_slot_hover_exited() -> void:
+	_special_area.clear()
+	_area_target = null
 	_bc._card_preview.hide_preview()
 	clear_hover_damage_preview()
 
@@ -132,7 +137,7 @@ func _update_face_hover_damage_preview() -> void:
 	# still reports every remaining swing when an unusually fast creature has more than three.
 	for lane: int in range(AttackArrowsOverlay.parallel_count(turns)):
 		arrows.append({
-			"from_global": attacker_pos, "to_global": face_pos,
+			"source": attacker, "from_global": attacker_pos, "to_global": face_pos,
 			"damage": damage, "element": element, "attack_type": attack_type,
 			"offset": AttackArrowsOverlay.parallel_offset(attacker_pos, face_pos, lane),
 		})
@@ -146,6 +151,8 @@ func _update_face_hover_damage_preview() -> void:
 ## a valid target for the current attacker.
 func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 	clear_hover_damage_preview()
+	_area_target = target
+	_area_direction = _bc.area_direction(target)
 	if _bc._attack_arrows_overlay == null or _bc.selected_attacker == null:
 		return
 	var attacker: TCGCardInstance = _bc.selected_attacker
@@ -181,7 +188,7 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 		for recipient: TCGCardInstance in preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").adjacent_heal_targets(attacker, _bc.match_manager.board_state):
 			var outcome: AttackPreview = _bc.match_manager.preview_attack(attacker, recipient)
 			var position: Vector2 = _bc._game_board.get_card_global_center(recipient)
-			area_arrows.append({"from_global": attacker_pos, "to_global": position,
+			area_arrows.append({"source": attacker, "from_global": attacker_pos, "to_global": position,
 				"damage": outcome.damage, "element": Constants.ElementType.HEAL})
 			area_hits.append({"creature": recipient, "pos": position, "amount": outcome.damage,
 				"is_heal": outcome.is_heal, "element": Constants.ElementType.HEAL})
@@ -202,7 +209,7 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 	# still sees "no effect". This also covers ROTBORN transmuting poison into healing.
 	if preview.is_heal:
 		arrows.append({
-			"from_global": attacker_pos, "to_global": target_pos,
+			"source": attacker, "from_global": attacker_pos, "to_global": target_pos,
 			"damage": preview.dealt, "element": Constants.ElementType.HEAL,
 		})
 		hits.append({"creature": target, "pos": target_pos, "amount": preview.dealt, "is_heal": true})
@@ -229,7 +236,7 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 	# chain, which consumes the overkill onward, so its primary stays capped to what lands here.
 	var primary_damage: int = preview.dealt if not momentum_chain.is_empty() else preview.damage
 	arrows.append({
-		"from_global": attacker_pos, "to_global": target_pos,
+		"source": attacker, "from_global": attacker_pos, "to_global": target_pos,
 		"damage": primary_damage, "element": element, "attack_type": attack_type,
 	})
 	hits.append({"creature": target, "pos": target_pos, "amount": primary_damage, "is_heal": false, "element": element})
@@ -239,19 +246,23 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 	# attack's element, so a fire-resistant or undead neighbour previews the reduced number it will
 	# actually take (0 when it is outright immune).
 	var full_dmg: int = preview.damage
-	if attacker.has_keyword(&"SPLASH") and full_dmg > 0:
-		var splash_damage: int = int(full_dmg * float(attacker.get_keyword_pct(&"SPLASH")) / 100.0)
+	if preload("res://icons_tcg/scripts/effects/area_geometry.gd").pattern(attacker) > 0 and full_dmg > 0:
+		var shape: int = preload("res://icons_tcg/scripts/effects/area_geometry.gd").pattern(attacker)
+		var splash_damage: int = int(full_dmg * float(attacker.get_keyword_pct(&"SPLASH")) / 100.0) if shape == 1 else full_dmg
 		if splash_damage > 0:
 			var splash_melee: bool = attacker.get_active_attack_type() == Constants.AttackType.MELEE
-			for adj: TCGCardInstance in _bc.match_manager.board_state.get_adjacent_creatures(target):
+			for entry: Dictionary in preload("res://icons_tcg/scripts/effects/area_geometry.gd").attack_entries(_bc.match_manager.board_state, attacker, target, _bc.area_direction(target)):
+				var adj: TCGCardInstance = entry.creature
+				if adj == target: continue
+				var raw := maxi(0, splash_damage - int(entry.distance) * attacker.get_active_ability().sweep_decay) if shape == 2 and attacker.get_active_ability() != null else splash_damage
 				var adj_pos: Vector2 = _bc._game_board.get_card_global_center(adj)
 				if adj_pos == Vector2.ZERO:
 					continue
-				var adj_resolved: Dictionary = adj.resolve_incoming_damage(element, splash_damage, splash_melee, attacker.get_active_attack_type())
+				var adj_resolved: Dictionary = adj.resolve_incoming_damage(element, raw, splash_melee, attacker.get_active_attack_type())
 				var adj_immune: bool = bool(adj_resolved.get("immune", false)) or int(adj_resolved.get("heal", 0)) > 0
 				var adj_damage: int = 0 if adj_immune else int(adj_resolved.get("damage", 0))
 				arrows.append({
-					"from_global": target_pos, "to_global": adj_pos,
+					"source": attacker, "from_global": attacker_pos if shape == 3 else target_pos, "to_global": adj_pos,
 					"damage": adj_damage, "element": element, "attack_type": attack_type,
 				})
 				hits.append({"creature": adj, "pos": adj_pos, "amount": adj_damage, "is_heal": false, "element": element})
@@ -267,7 +278,7 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 			continue
 		var hop_damage: int = hop.get("damage", 0)
 		arrows.append({
-			"from_global": hop_from, "to_global": hop_to,
+			"source": attacker, "from_global": target_pos if hop.get("possible", false) else hop_from, "to_global": hop_to,
 			"damage": hop_damage, "element": element, "attack_type": attack_type,
 		})
 		hits.append({"creature": hop_target, "pos": hop_to, "amount": hop_damage, "is_heal": false, "element": element})
@@ -281,7 +292,7 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 	for component_index: int in range(preview.return_components.size()):
 		var component: Dictionary = preview.return_components[component_index]
 		arrows.append({
-			"from_global": target_pos, "to_global": attacker_pos,
+			"source": target, "from_global": target_pos, "to_global": attacker_pos,
 			"damage": component["damage"], "element": component["element"],
 			"attack_type": component["attack_type"],
 			"offset": return_perpendicular * (20.0 + 16.0 * component_index),
@@ -293,13 +304,13 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 		})
 	if preview.return_pip_count > 0 and preview.return_pip_element >= 0 and preview.return_pip_chance > 0:
 		arrows.append({
-			"from_global": target_pos, "to_global": attacker_pos,
+			"source": target, "from_global": target_pos, "to_global": attacker_pos,
 			"damage": 0, "element": preview.return_pip_element,
 			"attack_type": preview.return_pip_attack_type,
 			"offset": return_perpendicular * (20.0 + 16.0 * preview.return_components.size()),
 		})
 
-	_apply_hover_preview(arrows, hits)
+	_apply_hover_preview(arrows, hits, "MOMENTUM: ONE POSSIBLE ICON" if momentum_chain.size() > 1 else "", target_pos)
 
 ## Pushes the computed hover preview to the overlays: translucent tracers, plus a red (damage) or
 ## green (healing) square highlight and a large element-/heal-coloured floating number on every
@@ -350,6 +361,8 @@ func _apply_hover_preview(arrows: Array[Dictionary], hits: Array[Dictionary], wa
 		_bc._floating_combat_text.set_preview_text(number_entries)
 
 func clear_hover_damage_preview() -> void:
+	_special_area.clear()
+	_area_target = null
 	# During the end-of-combat arrow preview there is no per-creature hover preview active, but the
 	# summed face-damage number lives in the same preview-text channel. Hover-exit fires constantly as
 	# the mouse crosses slots, so bail out here rather than wipe that number every time the mouse moves.
@@ -464,10 +477,11 @@ func _base_attack_highlight_map(attacker: TCGCardInstance) -> Dictionary:
 func _update_special_hover_preview(hovered: TCGCardInstance, card: TCGCardInstance,
 		board_state: TCGBoardState, caster_is_player: bool) -> void:
 	clear_hover_damage_preview()
+	_special_area = {"target": hovered, "card": card, "board": board_state, "side": caster_is_player, "direction": _bc.area_direction(hovered)}
 	if _bc._attack_arrows_overlay == null or card == null or board_state == null:
 		return
 	var entries: Array[Dictionary] = SpecialResolver.get_targeting_preview(
-		card.definition, hovered, board_state, caster_is_player)
+		card.definition, hovered, board_state, caster_is_player, _bc.area_direction(hovered))
 	if entries.is_empty():
 		return
 	var origin: Vector2 = _bc._game_board.get_identity_global_center(caster_is_player)
@@ -484,7 +498,7 @@ func _update_special_hover_preview(hovered: TCGCardInstance, card: TCGCardInstan
 	# the creature-attack hover uses. Viewers keep the simpler single-colour tracers below.
 	var preview_by_creature: Dictionary = {}
 	if not _bc.is_viewer:
-		for p: Dictionary in SpecialResolver.get_special_preview(card.definition, hovered, board_state, caster_is_player):
+		for p: Dictionary in SpecialResolver.get_special_preview(card.definition, hovered, board_state, caster_is_player, _bc.area_direction(hovered)):
 			if not p.get("face", false) and p.has("creature"):
 				preview_by_creature[p["creature"]] = p
 
@@ -546,7 +560,7 @@ func _update_special_hover_preview(hovered: TCGCardInstance, card: TCGCardInstan
 							"text": "+%d %s" % [int(hit["stacks"]), Constants.ElementType.keys()[hit_element].capitalize()],
 							"color": CombatTextPalette.floating_text_color(hit_element),
 						})
-		arrows.append({"from_global": origin, "to_global": to_pos, "damage": 0,
+		arrows.append({"source": card, "from_global": origin, "to_global": to_pos, "damage": int(preview_by_creature.get(entry.get("creature"),{}).get("amount",0)),
 			"element": tracer_element, "attack_type": tracer_type})
 	if not arrows.is_empty():
 		_bc._attack_arrows_overlay.set_preview_arrows(arrows)
@@ -650,7 +664,7 @@ func _update_gear_hover_preview(creature: TCGCardInstance) -> void:
 			segments.append({"text": "+%d/turn" % regen, "color": Color("#44FF44")})
 
 	var arrows: Array[Dictionary] = [
-		{"from_global": origin, "to_global": to_pos, "damage": 0, "element": tracer_element}]
+		{"source": ga, "from_global": origin, "to_global": to_pos, "damage": 0, "element": tracer_element}]
 	_bc._attack_arrows_overlay.set_preview_arrows(arrows)
 	if _bc._floating_combat_text != null and not segments.is_empty():
 		var number_entries: Array[Dictionary] = [{"global_pos": to_pos, "segments": segments}]
@@ -700,7 +714,7 @@ func _preview_research_buff(attacker: TCGCardInstance, target: TCGCardInstance) 
 	if attacker_pos == Vector2.ZERO or target_pos == Vector2.ZERO:
 		return
 	_bc._attack_arrows_overlay.set_preview_arrows([{
-		"from_global": attacker_pos, "to_global": target_pos,
+		"source": attacker, "from_global": attacker_pos, "to_global": target_pos,
 		"damage": 1, "element": Constants.ElementType.HEAL,
 	}])
 	_bc._game_board.highlight_valid_targets([target], "heal_living")
@@ -738,3 +752,14 @@ func _buff_stat_color(stat: String) -> Color:
 			return Constants.STAT_COLORS.spd
 		_:
 			return Color.WHITE
+
+func update_area_direction() -> void:
+	if not _special_area.is_empty() and _special_area.target != null and _special_area.card != null:
+		var ability: CardAbility = _special_area.card.definition.get_special_ability()
+		if ability != null and ability.damage_pattern == 2 and _bc.area_direction(_special_area.target) != int(_special_area.direction):
+			_update_special_hover_preview(_special_area.target, _special_area.card, _special_area.board, _special_area.side)
+
+	if _area_target == null or not _area_target.is_alive() or _bc.selected_attacker == null: return
+	if _bc.interaction_state != CardBattleController.InteractionState.COMBAT_ATTACKER_SELECTED: return
+	var direction := _bc.area_direction(_area_target)
+	if direction != _area_direction: _update_hover_damage_preview(_area_target)

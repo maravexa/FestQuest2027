@@ -8,8 +8,12 @@ static func open_content(parent: Node, title: String, content: Control, extent :
 	popup._cancel_button.hide()
 	popup.z_index = 120
 	parent.add_child(popup)
-	var available: Vector2 = popup.get_viewport_rect().size - Vector2(100, 160)
-	content.custom_minimum_size = Vector2(minf(extent.x, available.x), minf(extent.y, available.y))
+	var fit := func() -> void:
+		if not popup.is_inside_tree(): return
+		var available: Vector2 = (popup.get_viewport_rect().size - Vector2(64, 160)).max(Vector2.ONE)
+		content.custom_minimum_size = Vector2(minf(extent.x, available.x), minf(extent.y, available.y))
+	popup.resized.connect(fit)
+	fit.call()
 	popup.set_custom_content(content)
 	popup.confirmed.connect(popup.queue_free)
 	popup.canceled.connect(popup.queue_free)

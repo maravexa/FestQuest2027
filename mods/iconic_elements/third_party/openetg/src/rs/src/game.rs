@@ -1364,7 +1364,40 @@ impl Game {
 		!skill.is_empty() && skill[0].targeting(self.cardset()).is_some()
 	}
 
+	/// Capacity admission for explicit Original casts. Transformations and death
+	/// replacements retain their own slots; passive spawn overflow stays unchanged.
+	pub fn cast_has_space(&self, c: i16, t: i16) -> bool {
+		if self.cardset() != CardSet::Original { return true; }
+		let owner = self.get_owner(c);
+		let room = |side| self.get_player(side).creatures.iter().enumerate()
+			.any(|(slot, &id)| id == 0 && !self.aura_pending_slots.contains(&(side, slot)));
+		if self.get_kind(c) == Kind::Spell && self.get_card(self.get(c, Stat::card)).kind == Kind::Creature {
+			return room(owner);
+		}
+		self.getSkill(c, Event::Cast).iter().all(|skill| match skill {
+			Skill::summon(_) | Skill::mitosis | Skill::deja | Skill::v_integrity => room(owner),
+			Skill::v_flyingweapon => self.get_player(owner).weapon == 0 || room(owner),
+			Skill::nova => self.get(owner, Stat::nova) < 2 || room(owner),
+			Skill::nova2 => self.get(owner, Stat::nova2) < 1 || room(owner),
+			Skill::v_hatch => !self.get(c, Flag::ready) || room(owner),
+			Skill::parallel => {
+				room(owner) || if t != 0 {
+					card::IsOf(self.get(t, Stat::card), card::v_Chimera)
+				} else {
+					self.players().iter().flat_map(|pl| pl.creatures).any(|id|
+						id != 0 && card::IsOf(self.get(id, Stat::card), card::v_Chimera) && self.can_target(c, id))
+				}
+			},
+			Skill::v_nymph => if t != 0 { room(self.get_owner(t)) } else {
+				self.players().iter().flat_map(|pl| pl.permanents).any(|id|
+					id != 0 && room(self.get_owner(id)) && self.can_target(c, id))
+			},
+			_ => true,
+		})
+	}
+
 	pub fn can_target(&self, c: i16, t: i16) -> bool {
+		if !self.cast_has_space(c, t) { return false; }
 		self.getSkill(c, Event::Cast)
 			.first()
 			.and_then(|sk| sk.targeting(self.cardset()))
@@ -1387,6 +1420,7 @@ impl Game {
 		self.turn == owner
 			&& self.phase == Phase::Play
 			&& self.getIndex(id) != -1
+			&& self.cast_has_space(id, 0)
 			&& if self.get_kind(id) == Kind::Spell {
 				self.get(owner, Stat::casts) != 0
 					&& self.canspend(owner, self.get(id, Stat::costele), self.get(id, Stat::cost))

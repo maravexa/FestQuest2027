@@ -13,7 +13,10 @@ var current_key: String = ""
 var catalog_label: String = ""
 var entries_provider: Callable
 var _catalog_refresh_pending: bool = false
+var _center: CenterContainer
+var _keyboard_height := -1.0
 var _panel: PanelContainer
+var _return_focus: WeakRef
 var _grid: VBoxContainer
 
 func _init() -> void:
@@ -22,6 +25,8 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func _ready() -> void:
+	var focused := get_viewport().gui_get_focus_owner()
+	if focused != null: _return_focus = weakref(focused)
 	var catcher := ColorRect.new()
 	catcher.color = Color(0, 0, 0, 0.62)
 	catcher.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -30,6 +35,7 @@ func _ready() -> void:
 			dismissed.emit())
 	add_child(catcher)
 	var center := CenterContainer.new()
+	_center = center
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
@@ -40,11 +46,8 @@ func _ready() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)
 	_panel.add_child(column)
-	var title := Label.new()
-	title.text = "CHOOSE YOUR DECK"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITextStandard.attach(title, UITextStandard.Role.TITLE, {"base_size": 26, "color": MenuStyle.POPUP_BORDER_GOLD})
-	column.add_child(title)
+	var header=preload("res://shared/ui/editor_popup_header.gd").new()
+	header.configure("CHOOSE YOUR DECK",func():dismissed.emit());column.add_child(header)
 	_grid = GRID_SCRIPT.new()
 	_grid.catalog_label = catalog_label
 	_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -53,12 +56,6 @@ func _ready() -> void:
 		entry_picked.emit(entry)
 		deck_picked.emit(entry["deck"]))
 	column.add_child(_grid)
-	var close := Button.new()
-	close.text = "CLOSE"
-	MenuStyle.style_menu_button(close, 18, 180, 44)
-	MenuStyle.style_exit_button(close)
-	close.pressed.connect(func() -> void: dismissed.emit())
-	_grid.footer.add_child(close)
 	for changed: Signal in [DevTools.button_visible_changed, DevTools.deck_editor_enabled_changed, DevTools.card_editor_enabled_changed]:
 		changed.connect(func(_enabled: bool) -> void: _queue_catalog_refresh())
 	DeckMgr.deck_saved.connect(func(_deck: DeckDefinition) -> void: _queue_catalog_refresh())
@@ -99,7 +96,8 @@ static func deck_key(deck: DeckDefinition, xl: bool) -> String:
 func _resize_popup() -> void:
 	if _panel == null:
 		return
-	var available: Vector2 = size - Vector2(32, 32)
+	var available: Vector2 = (size - Vector2(32, 32 + maxf(0, _keyboard_height))).max(Vector2(1, 1))
+	_center.offset_bottom = -maxf(0, _keyboard_height)
 	_panel.custom_minimum_size = Vector2(minf(available.x, maxf(POPUP_MIN_SIZE.x, size.x * VIEWPORT_FILL)),
 		minf(available.y, maxf(POPUP_MIN_SIZE.y, size.y * VIEWPORT_FILL)))
 
@@ -122,3 +120,15 @@ static func available_decks(xl: bool = false) -> Array[DeckDefinition]:
 				legacy[core.deck_name] = core.card_ids
 	return decks.filter(func(deck: DeckDefinition) -> bool:
 		return not deck.has_meta("dev_source") and not (legacy.has(deck.deck_name) and legacy[deck.deck_name] == deck.card_ids))
+
+func _process(_delta: float) -> void:
+	var height: float = preload("res://shared/ui/keyboard_viewport.gd").covered_height(self)
+	if not is_equal_approx(height, _keyboard_height):
+		_keyboard_height = height
+		_resize_popup()
+
+func _exit_tree() -> void:
+	if _return_focus != null:
+		var previous = _return_focus.get_ref()
+		if is_instance_valid(previous) and previous.is_inside_tree() and previous.is_visible_in_tree():
+			previous.grab_focus.call_deferred()

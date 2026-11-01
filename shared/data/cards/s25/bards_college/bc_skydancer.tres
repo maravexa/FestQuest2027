@@ -15,6 +15,15 @@ ability_name = "Spin Kick"
 description = "MOMENTUM"
 keyword = &"MOMENTUM"
 damage_modifier = 3
+sound_effect_id = &"cc0_unarmed_attack_impact"
+cast_sound_id = &"cc0_unarmed_attack_cast"
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 0.25
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -22,12 +31,22 @@ ability_name = "Silk Climb"
 keyword = &"RESIST_MELEE"
 shield_modifier = 2
 keyword_value = 50
+sound_effect_id = &"cc0_magic_buff"
+cast_sound_id = &""
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 0.25
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Graceful Transitions"
 description = "Auto-switch to DEF stance each turn"
 keyword = &"AUTO_BRACE"
+sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")

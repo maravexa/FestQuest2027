@@ -82,3 +82,11 @@ Matches have no turn limit and never end in a draw. Play continues until one pla
 Emptying a deck is not an immediate loss. An unsuccessful draw attempt costs **5 player HP directly**, leaving shield unchanged. The penalty occurs once per failed draw call, including a multi-card request the deck can satisfy only partly. Drawing the last available card successfully causes no penalty by itself. Automatic DRAW checks an exhausted deck on every turn after the opening game turn, even with a full hand or a refill rule that would otherwise request zero cards. Requested draws consume cards from the deck even when the hand is full; overflow goes to the owner's graveyard. This keeps full hands from indefinitely preventing exhaustion. Opening deals suppress fatigue.
 
 The fatigue amount is fixed, and legacy serialized turn-limit or deck-out-damage settings cannot change these rules. A turn-clock timeout ends the active PLAY turn; it does not itself decide the match. Forfeit and referee paths reduce the losing player's HP to zero and use the same terminal result handling.
+
+## Rank-aware damage footprints
+
+Original IconsTCG uses physical board columns for Splash, Sweep, Fan and Momentum. The front rank has nine creature cells; the back rank has Icon cells at columns 2, 3, 5 and 6. Identity and support cells never receive these secondary hits. See [ADR 0128](../../architecture/decisions/0128-rank-area-damage-and-deck-config.md) for exact clipping, direction and authoring defaults. These changes do not alter IconicElements rules.
+
+Splash radii 1/2/3 cover nominal widths 3/5/7 on the primary rank and 1/3/5 on the other rank. Body Double prevents direct selection but permits collateral damage. Sweep includes the selected cell and its authored number of additional cells in the selected left/right direction; empty cells consume distance and decay. Fan 3 covers three centered same-rank cells with equal raw damage and source-to-recipient tracers. Defenses still apply per recipient.
+
+Momentum requires a lethal primary hit and carries its remaining damage to the Icon directly behind it. A center-front target chooses one eligible central Icon using match RNG. A flank without an Icon behind it, a back-rank target or an empty destination stops the effect. It never damages player HP. Preview shows possible center recipients without reading future rolls.

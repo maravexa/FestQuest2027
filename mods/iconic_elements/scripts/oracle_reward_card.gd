@@ -48,7 +48,7 @@ func reveal_pet(value: Dictionary) -> void:
 	_mode = DisplayMode.PET
 	_hide_currency_symbol()
 	_set_card(value)
-	tooltip_text = "Concealed Oracle pet"
+	tooltip_text = str(card.get("name", "Oracle pet"))
 	queue_redraw()
 
 func show_electrum(value: int, definition: Dictionary) -> void:
@@ -86,6 +86,9 @@ func _set_card(value: Dictionary) -> void:
 	_quanta = load("res://mods/iconic_elements/assets/quanta/%d.svg" % int(card.get("element", 0))) as Texture2D if face_up else null
 
 func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouse and event.device == -1:
+		accept_event()
+		return
 	if not face_up:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -101,7 +104,7 @@ func _draw() -> void:
 		DisplayMode.CARD:
 			_draw_front(bounds, false)
 		DisplayMode.PET:
-			_draw_front(bounds, true)
+			_draw_front(bounds, false)
 		DisplayMode.ELECTRUM:
 			_draw_electrum(bounds)
 		DisplayMode.PLACEHOLDER:

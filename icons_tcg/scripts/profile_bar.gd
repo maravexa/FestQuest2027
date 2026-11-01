@@ -10,6 +10,7 @@
 class_name ProfileBar
 extends Control
 
+var _currency_overlay: Control
 signal editor_closed
 
 ## Emitted when either first-run creation or Profile Manager creation chooses the tutorial route.
@@ -230,6 +231,7 @@ var _editor_overlay: Control = null
 var _dev_console_overlay: Control = null
 
 func _ready() -> void:
+	add_to_group("menu_quit_owners")
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# A selected mod cosmetic must resolve on the core menu immediately after restart,
@@ -664,7 +666,8 @@ func _build_doubloon_counter() -> void:
 	# count reads against the same solid background as every other chip on the bar.
 	var panel: PanelContainer = PanelContainer.new()
 	_counter_panel = panel
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.gui_input.connect(_currency_input)
 	panel.add_theme_stylebox_override("panel", _currency_style())
 	center.add_child(panel)
 
@@ -953,19 +956,40 @@ func activate_shop_button() -> void:
 ## one of these screens (shop_navigation_enabled = false) so the bar's own Shop button can't
 ## reopen the flow — navigation from within a view goes through the EditorNavBar, whose
 ## nav_requested reaches this host ProfileBar instead.
+var _editor_warmup: RefCounted
+
+## Called only by the core main menu after it is visible. One bounded likely-next resource.
+func prewarm_editor() -> void:
+	if ThreadedLoads.is_quitting(): return
+	if not is_inside_tree() or roster_mode or not shop_navigation_enabled: return
+	if TCGRulesetHost.active_provider(game_context) != TCGRulesetHost.core_provider(): return
+	if DisplayServer.get_name() == "headless": await get_tree().process_frame
+	else: await RenderingServer.frame_post_draw
+	if not is_inside_tree() or is_queued_for_deletion(): return
+	_editor_warmup = preload("res://shared/ui/menu_scene_warmup.gd").new()
+	_editor_warmup.start(get_tree(), DECK_BUILDER_PATH)
+
 func open_editor(view: int, preselect_card_id: StringName = &"") -> void:
+	if ThreadedLoads.is_quitting(): return
 	if not shop_navigation_enabled:
 		return
 	if not _profile().has_profile():
 		_show_first_run()
 		return
 	_close_editor()
+	var loading:=Control.new()
+	loading.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);loading.z_index=100
+	_editor_overlay=loading;add_child(loading)
+	var gate=preload("res://shared/ui/menu_readiness.gd").begin(loading,_close_editor)
+	await gate.painted()
+	if not is_inside_tree() or not is_instance_valid(loading) or loading.is_queued_for_deletion() or _editor_overlay!=loading:return
 	var provider := TCGRulesetHost.active_provider(game_context)
 	if provider != TCGRulesetHost.core_provider() and not roster_mode:
 		if not provider.ensure_entry(self, open_editor.bind(view, preselect_card_id)):
-			return
+			_close_editor();return
 		var elements: Control = provider.create_editor(view, preselect_card_id)
-		if elements == null: return
+		if elements == null:_close_editor();return
+		loading.queue_free()
 		elements.z_index = 100
 		_editor_overlay = elements
 		add_child(elements)
@@ -973,19 +997,24 @@ func open_editor(view: int, preselect_card_id: StringName = &"") -> void:
 		return
 
 	var path: String = _editor_scene_path(view)
-	var scene: PackedScene = load(path)
+	var scene: PackedScene
+	if _editor_warmup != null and _editor_warmup.path == path:
+		scene = await _editor_warmup.fetch()
+	else:
+		scene = await ThreadedLoads.load_async(get_tree(),path,"PackedScene")
+	if not is_inside_tree() or not is_instance_valid(loading) or loading.is_queued_for_deletion() or _editor_overlay!=loading:return
 	if scene == null:
 		push_warning("ProfileBar: could not load %s" % path)
-		return
+		_close_editor();return
 	var screen: Control = scene.instantiate()
 	# A hand-off may ask the card editor to open already focused on a specific card (set before
 	# add_child() so the editor's _ready() consumes it).
-	if screen is CardEditorController and preselect_card_id != &"":
-		(screen as CardEditorController).preselect_card_id = preselect_card_id
+	if "preselect_card_id" in screen and preselect_card_id != &"":
+		screen.set("preselect_card_id", preselect_card_id)
 	# The deck builder hosts the Shop, Deck Builder, and Deck Editor tabs — pick the tab to open on
 	# (set before add_child() so the builder's _ready() opens on the right tab).
-	if screen is DeckBuilderController:
-		var builder: DeckBuilderController = screen as DeckBuilderController
+	if "start_tab" in screen:
+		var builder: Variant = screen
 		builder.start_tab = _view_to_builder_tab(view)
 		builder.start_card_editor = view == EditorNavBar.View.CARD_EDITOR
 		builder.preselect_editor_card_id = preselect_card_id
@@ -1002,6 +1031,7 @@ func open_editor(view: int, preselect_card_id: StringName = &"") -> void:
 			builder.roster_eligibility = roster_eligibility
 			builder.roster_deck_library = roster_deck_library
 	screen.z_index = 100
+	loading.queue_free()
 	add_child(screen)
 	_editor_overlay = screen
 	# The view's nav bar bubbles navigation up through the controller; BACK closes the whole flow.
@@ -1015,13 +1045,19 @@ func _editor_scene_path(_view: int) -> String:
 ## Maps an EditorNavBar view to the DeckBuilderController tab it opens on (Shop / Deck Builder /
 ## Deck Editor all live in that one scene).
 func _view_to_builder_tab(view: int) -> int:
+	# Resolve the authoring contract only after the user opens it, not while parsing every menu.
+	var script: GDScript = load("res://icons_tcg/scripts/deck_builder_controller.gd")
+	var tabs: Dictionary = script.get_script_constant_map()["Tab"]
 	match view:
 		EditorNavBar.View.SHOP, EditorNavBar.View.CARD_EDITOR:
-			return DeckBuilderController.Tab.SHOP
+			return int(tabs.SHOP)
 		EditorNavBar.View.DECK_EDITOR:
-			return DeckBuilderController.Tab.DECK_EDITOR
+			return int(tabs.DECK_EDITOR)
 		_:
-			return DeckBuilderController.Tab.DECK_BUILDER
+			return int(tabs.DECK_BUILDER)
+
+func _cancel_navigation_for_quit() -> void:
+	_close_editor()
 
 func _close_editor() -> void:
 	if _editor_overlay != null:
@@ -1119,7 +1155,7 @@ func _show_first_run() -> void:
 		return
 	# The shared creation prompt (also behind the Profile Manager's "New Profile"). Not cancellable
 	# here: at first run there is no profile to fall back to.
-	var overlay := ProfileCreatorOverlay.new()
+	var overlay: Control = load("res://icons_tcg/ui/profile_creator_overlay.gd").new()
 	overlay.allow_cancel = false
 	overlay.created.connect(_on_first_run_created)
 	overlay.z_index = 100
@@ -1205,6 +1241,9 @@ func _close_player_profile() -> void:
 ## host can route ESC here before its own back-navigation. Returns true if it closed one. Lets ESC
 ## dismiss the shop or deck builder in the mini-games instead of dropping the whole layer.
 func handle_back() -> bool:
+	if is_instance_valid(_currency_overlay):
+		_currency_overlay.queue_free(); _currency_overlay = null
+		return true
 	if _player_profile_overlay != null:
 		_close_player_profile()
 		return true
@@ -1219,7 +1258,7 @@ func handle_back() -> bool:
 
 ## Lets host gestures defer to the bar's modal surfaces without dismissing them.
 func has_open_overlay() -> bool:
-	return _first_run_overlay != null or _player_profile_overlay != null or _editor_overlay != null or _dev_console_overlay != null or (_sound_button != null and is_instance_valid(_sound_button._popup))
+	return is_instance_valid(_currency_overlay) or _first_run_overlay != null or _player_profile_overlay != null or _editor_overlay != null or _dev_console_overlay != null or (_sound_button != null and is_instance_valid(_sound_button._popup))
 
 
 ## A full-width terminal prompt, independent of font spacing or baseline metrics.
@@ -1236,3 +1275,18 @@ class ConsoleGlyph:
 
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_RESIZED: queue_redraw()
+
+func _currency_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_open_currency_tracker(); accept_event()
+func _open_currency_tracker() -> void:
+	if is_instance_valid(_currency_overlay) or not _profile().has_profile(): return
+	var provider := TCGRulesetHost.active_provider(game_context)
+	if not provider.has_method("create_currency_tracker"): return
+	var screen: Control = provider.call("create_currency_tracker")
+	if screen == null: return
+	_currency_overlay = screen; screen.z_index = 130
+	add_child(screen)
+	screen.closed.connect(func() -> void:
+		if is_instance_valid(_currency_overlay): _currency_overlay.queue_free()
+		_currency_overlay = null)

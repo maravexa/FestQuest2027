@@ -99,16 +99,25 @@ func subscribe(reference: Dictionary, owner: Object, apply: Callable, priority :
 
 ## Legacy asynchronous getters have no subscription handle; keep their callback contract under
 ## backpressure while normal browser consumers own explicit cancellation/retry lifetimes.
+var _waiting_deliveries: Dictionary = {}
+var _delivery_serial := 0
+
 func deliver(reference: Dictionary, owner: Object, apply: Callable) -> void:
 	if owner == null or not apply.is_valid():
 		return
 	var weak_owner: WeakRef = weakref(owner)
+	_delivery_serial += 1
+	var delivery_id := _delivery_serial
+	_waiting_deliveries[delivery_id] = weak_owner
 	if not is_inside_tree():
 		await ready
 	while weak_owner.get_ref() != null and apply.is_valid():
 		if subscribe(reference, weak_owner.get_ref(), apply) >= 0:
+			_waiting_deliveries.erase(delivery_id)
 			return
 		await get_tree().process_frame
+
+	_waiting_deliveries.erase(delivery_id)
 
 func cancel(token: int) -> void:
 	if not _subscriptions.has(token):
@@ -146,10 +155,9 @@ func _process(_delta: float) -> void:
 		if not job.started:
 			continue
 		if job.path.begins_with("res://") and not job.ready:
-			var status := ResourceLoader.load_threaded_get_status(job.path)
-			if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			if not Loads.is_ready(job.path):
 				continue
-			job.texture = ResourceLoader.load_threaded_get(job.path) as Texture2D if status == ResourceLoader.THREAD_LOAD_LOADED else null
+			job.texture = Loads.take_result(job.path) as Texture2D
 			job.ready = true
 		if job.ready:
 			_complete(key)
@@ -240,3 +248,22 @@ func invalidate_path(path: String) -> void:
 func statistics() -> Dictionary:
 	return {"cached": _cache.size(), "bytes": _resident_bytes, "inflight": _inflight,
 		"queued": _jobs.size() - _inflight, "subscriptions": _subscriptions.size()}
+
+## Only work owned by a currently visible descendant delays this menu's art milestone.
+func visible_work_complete(root: Control) -> bool:
+	for subscription: Dictionary in _subscriptions.values():
+		if _visible_descendant(subscription.owner.get_ref(), root): return false
+	for owner_ref: WeakRef in _waiting_deliveries.values():
+		if _visible_descendant(owner_ref.get_ref(), root): return false
+	return true
+
+func _visible_descendant(owner: Object, root: Control) -> bool:
+	if not owner is Node or not (owner == root or root.is_ancestor_of(owner)): return false
+	if not owner is Control: return true
+	if not owner.is_visible_in_tree(): return false
+	var area: Rect2 = owner.get_global_rect().intersection(root.get_global_rect())
+	var ancestor: Node = owner.get_parent()
+	while ancestor != null and ancestor != root:
+		if ancestor is Control and ancestor.clip_contents: area = area.intersection(ancestor.get_global_rect())
+		ancestor = ancestor.get_parent()
+	return area.has_area()

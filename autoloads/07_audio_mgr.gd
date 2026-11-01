@@ -103,6 +103,188 @@ const SFX_REPEAT_GUARD: float = 0.05
 ## volume, so a clip that sits too loud or too quiet against the rest is balanced HERE and the
 ## file on disk stays the untouched normalised master (see assets/audio/LICENSES.md).
 const SOUNDS: Dictionary = {
+	&"cc0_entropy_quanta_gen": {"path": "res://shared/audio/cc0/cc0_entropy_quanta_gen.wav", "db": 0.0},
+	&"cc0_entropy_buff": {"path": "res://shared/audio/cc0/cc0_entropy_buff.wav", "db": 0.0},
+	&"cc0_entropy_debuff": {"path": "res://shared/audio/cc0/cc0_entropy_debuff.wav", "db": 0.0},
+	&"cc0_entropy_attack_cast": {"path": "res://shared/audio/cc0/cc0_entropy_attack_cast.wav", "db": 0.0},
+	&"cc0_entropy_attack_impact": {"path": "res://shared/audio/cc0/cc0_entropy_attack_impact.wav", "db": 0.0},
+	&"cc0_entropy_creature_spawn": {"path": "res://shared/audio/cc0/cc0_entropy_creature_spawn.wav", "db": 0.0},
+	&"cc0_entropy_ability_use": {"path": "res://shared/audio/cc0/cc0_entropy_ability_use.wav", "db": 0.0},
+	&"cc0_death_quanta_gen": {"path": "res://shared/audio/cc0/cc0_death_quanta_gen.wav", "db": 0.0},
+	&"cc0_death_buff": {"path": "res://shared/audio/cc0/cc0_death_buff.wav", "db": 0.0},
+	&"cc0_death_debuff": {"path": "res://shared/audio/cc0/cc0_death_debuff.wav", "db": 0.0},
+	&"cc0_death_attack_cast": {"path": "res://shared/audio/cc0/cc0_death_attack_cast.wav", "db": 0.0},
+	&"cc0_death_attack_impact": {"path": "res://shared/audio/cc0/cc0_death_attack_impact.wav", "db": 0.0},
+	&"cc0_death_creature_spawn": {"path": "res://shared/audio/cc0/cc0_death_creature_spawn.wav", "db": 0.0},
+	&"cc0_death_ability_use": {"path": "res://shared/audio/cc0/cc0_death_ability_use.wav", "db": 0.0},
+	&"cc0_gravity_quanta_gen": {"path": "res://shared/audio/cc0/cc0_gravity_quanta_gen.wav", "db": 0.0},
+	&"cc0_gravity_buff": {"path": "res://shared/audio/cc0/cc0_gravity_buff.wav", "db": 0.0},
+	&"cc0_gravity_debuff": {"path": "res://shared/audio/cc0/cc0_gravity_debuff.wav", "db": 0.0},
+	&"cc0_gravity_attack_cast": {"path": "res://shared/audio/cc0/cc0_gravity_attack_cast.wav", "db": 0.0},
+	&"cc0_gravity_attack_impact": {"path": "res://shared/audio/cc0/cc0_gravity_attack_impact.wav", "db": 0.0},
+	&"cc0_gravity_creature_spawn": {"path": "res://shared/audio/cc0/cc0_gravity_creature_spawn.wav", "db": 0.0},
+	&"cc0_gravity_ability_use": {"path": "res://shared/audio/cc0/cc0_gravity_ability_use.wav", "db": 0.0},
+	&"cc0_earth_quanta_gen": {"path": "res://shared/audio/cc0/cc0_earth_quanta_gen.wav", "db": 0.0},
+	&"cc0_earth_buff": {"path": "res://shared/audio/cc0/cc0_earth_buff.wav", "db": 0.0},
+	&"cc0_earth_debuff": {"path": "res://shared/audio/cc0/cc0_earth_debuff.wav", "db": 0.0},
+	&"cc0_earth_attack_cast": {"path": "res://shared/audio/cc0/cc0_earth_attack_cast.wav", "db": 0.0},
+	&"cc0_earth_attack_impact": {"path": "res://shared/audio/cc0/cc0_earth_attack_impact.wav", "db": 0.0},
+	&"cc0_earth_creature_spawn": {"path": "res://shared/audio/cc0/cc0_earth_creature_spawn.wav", "db": 0.0},
+	&"cc0_earth_ability_use": {"path": "res://shared/audio/cc0/cc0_earth_ability_use.wav", "db": 0.0},
+	&"cc0_life_quanta_gen": {"path": "res://shared/audio/cc0/cc0_life_quanta_gen.wav", "db": 0.0},
+	&"cc0_life_buff": {"path": "res://shared/audio/cc0/cc0_life_buff.wav", "db": 0.0},
+	&"cc0_life_debuff": {"path": "res://shared/audio/cc0/cc0_life_debuff.wav", "db": 0.0},
+	&"cc0_life_attack_cast": {"path": "res://shared/audio/cc0/cc0_life_attack_cast.wav", "db": 0.0},
+	&"cc0_life_attack_impact": {"path": "res://shared/audio/cc0/cc0_life_attack_impact.wav", "db": 0.0},
+	&"cc0_life_creature_spawn": {"path": "res://shared/audio/cc0/cc0_life_creature_spawn.wav", "db": 0.0},
+	&"cc0_life_ability_use": {"path": "res://shared/audio/cc0/cc0_life_ability_use.wav", "db": 0.0},
+	&"cc0_fire_quanta_gen": {"path": "res://shared/audio/cc0/cc0_fire_quanta_gen.wav", "db": 0.0},
+	&"cc0_fire_buff": {"path": "res://shared/audio/cc0/cc0_fire_buff.wav", "db": 0.0},
+	&"cc0_fire_debuff": {"path": "res://shared/audio/cc0/cc0_fire_debuff.wav", "db": 0.0},
+	&"cc0_fire_attack_cast": {"path": "res://shared/audio/cc0/cc0_fire_attack_cast.wav", "db": 0.0},
+	&"cc0_fire_attack_impact": {"path": "res://shared/audio/cc0/cc0_fire_attack_impact.wav", "db": 0.0},
+	&"cc0_fire_creature_spawn": {"path": "res://shared/audio/cc0/cc0_fire_creature_spawn.wav", "db": 0.0},
+	&"cc0_fire_ability_use": {"path": "res://shared/audio/cc0/cc0_fire_ability_use.wav", "db": 0.0},
+	&"cc0_water_quanta_gen": {"path": "res://shared/audio/cc0/cc0_water_quanta_gen.wav", "db": 0.0},
+	&"cc0_water_buff": {"path": "res://shared/audio/cc0/cc0_water_buff.wav", "db": 0.0},
+	&"cc0_water_debuff": {"path": "res://shared/audio/cc0/cc0_water_debuff.wav", "db": 0.0},
+	&"cc0_water_attack_cast": {"path": "res://shared/audio/cc0/cc0_water_attack_cast.wav", "db": 0.0},
+	&"cc0_water_attack_impact": {"path": "res://shared/audio/cc0/cc0_water_attack_impact.wav", "db": 0.0},
+	&"cc0_water_creature_spawn": {"path": "res://shared/audio/cc0/cc0_water_creature_spawn.wav", "db": 0.0},
+	&"cc0_water_ability_use": {"path": "res://shared/audio/cc0/cc0_water_ability_use.wav", "db": 0.0},
+	&"cc0_light_quanta_gen": {"path": "res://shared/audio/cc0/cc0_light_quanta_gen.wav", "db": 0.0},
+	&"cc0_light_buff": {"path": "res://shared/audio/cc0/cc0_light_buff.wav", "db": 0.0},
+	&"cc0_light_debuff": {"path": "res://shared/audio/cc0/cc0_light_debuff.wav", "db": 0.0},
+	&"cc0_light_attack_cast": {"path": "res://shared/audio/cc0/cc0_light_attack_cast.wav", "db": 0.0},
+	&"cc0_light_attack_impact": {"path": "res://shared/audio/cc0/cc0_light_attack_impact.wav", "db": 0.0},
+	&"cc0_light_creature_spawn": {"path": "res://shared/audio/cc0/cc0_light_creature_spawn.wav", "db": 0.0},
+	&"cc0_light_ability_use": {"path": "res://shared/audio/cc0/cc0_light_ability_use.wav", "db": 0.0},
+	&"cc0_air_quanta_gen": {"path": "res://shared/audio/cc0/cc0_air_quanta_gen.wav", "db": 0.0},
+	&"cc0_air_buff": {"path": "res://shared/audio/cc0/cc0_air_buff.wav", "db": 0.0},
+	&"cc0_air_debuff": {"path": "res://shared/audio/cc0/cc0_air_debuff.wav", "db": 0.0},
+	&"cc0_air_attack_cast": {"path": "res://shared/audio/cc0/cc0_air_attack_cast.wav", "db": 0.0},
+	&"cc0_air_attack_impact": {"path": "res://shared/audio/cc0/cc0_air_attack_impact.wav", "db": 0.0},
+	&"cc0_air_creature_spawn": {"path": "res://shared/audio/cc0/cc0_air_creature_spawn.wav", "db": 0.0},
+	&"cc0_air_ability_use": {"path": "res://shared/audio/cc0/cc0_air_ability_use.wav", "db": 0.0},
+	&"cc0_time_quanta_gen": {"path": "res://shared/audio/cc0/cc0_time_quanta_gen.wav", "db": 0.0},
+	&"cc0_time_buff": {"path": "res://shared/audio/cc0/cc0_time_buff.wav", "db": 0.0},
+	&"cc0_time_debuff": {"path": "res://shared/audio/cc0/cc0_time_debuff.wav", "db": 0.0},
+	&"cc0_time_attack_cast": {"path": "res://shared/audio/cc0/cc0_time_attack_cast.wav", "db": 0.0},
+	&"cc0_time_attack_impact": {"path": "res://shared/audio/cc0/cc0_time_attack_impact.wav", "db": 0.0},
+	&"cc0_time_creature_spawn": {"path": "res://shared/audio/cc0/cc0_time_creature_spawn.wav", "db": 0.0},
+	&"cc0_time_ability_use": {"path": "res://shared/audio/cc0/cc0_time_ability_use.wav", "db": 0.0},
+	&"cc0_darkness_quanta_gen": {"path": "res://shared/audio/cc0/cc0_darkness_quanta_gen.wav", "db": 0.0},
+	&"cc0_darkness_buff": {"path": "res://shared/audio/cc0/cc0_darkness_buff.wav", "db": 0.0},
+	&"cc0_darkness_debuff": {"path": "res://shared/audio/cc0/cc0_darkness_debuff.wav", "db": 0.0},
+	&"cc0_darkness_attack_cast": {"path": "res://shared/audio/cc0/cc0_darkness_attack_cast.wav", "db": 0.0},
+	&"cc0_darkness_attack_impact": {"path": "res://shared/audio/cc0/cc0_darkness_attack_impact.wav", "db": 0.0},
+	&"cc0_darkness_creature_spawn": {"path": "res://shared/audio/cc0/cc0_darkness_creature_spawn.wav", "db": 0.0},
+	&"cc0_darkness_ability_use": {"path": "res://shared/audio/cc0/cc0_darkness_ability_use.wav", "db": 0.0},
+	&"cc0_aether_quanta_gen": {"path": "res://shared/audio/cc0/cc0_aether_quanta_gen.wav", "db": 0.0},
+	&"cc0_aether_buff": {"path": "res://shared/audio/cc0/cc0_aether_buff.wav", "db": 0.0},
+	&"cc0_aether_debuff": {"path": "res://shared/audio/cc0/cc0_aether_debuff.wav", "db": 0.0},
+	&"cc0_aether_attack_cast": {"path": "res://shared/audio/cc0/cc0_aether_attack_cast.wav", "db": 0.0},
+	&"cc0_aether_attack_impact": {"path": "res://shared/audio/cc0/cc0_aether_attack_impact.wav", "db": 0.0},
+	&"cc0_aether_creature_spawn": {"path": "res://shared/audio/cc0/cc0_aether_creature_spawn.wav", "db": 0.0},
+	&"cc0_aether_ability_use": {"path": "res://shared/audio/cc0/cc0_aether_ability_use.wav", "db": 0.0},
+	&"cc0_storm_quanta_gen": {"path": "res://shared/audio/cc0/cc0_storm_quanta_gen.wav", "db": 0.0},
+	&"cc0_storm_buff": {"path": "res://shared/audio/cc0/cc0_storm_buff.wav", "db": 0.0},
+	&"cc0_storm_debuff": {"path": "res://shared/audio/cc0/cc0_storm_debuff.wav", "db": 0.0},
+	&"cc0_storm_attack_cast": {"path": "res://shared/audio/cc0/cc0_storm_attack_cast.wav", "db": 0.0},
+	&"cc0_storm_attack_impact": {"path": "res://shared/audio/cc0/cc0_storm_attack_impact.wav", "db": 0.0},
+	&"cc0_storm_creature_spawn": {"path": "res://shared/audio/cc0/cc0_storm_creature_spawn.wav", "db": 0.0},
+	&"cc0_storm_ability_use": {"path": "res://shared/audio/cc0/cc0_storm_ability_use.wav", "db": 0.0},
+	&"cc0_frost_quanta_gen": {"path": "res://shared/audio/cc0/cc0_frost_quanta_gen.wav", "db": 0.0},
+	&"cc0_frost_buff": {"path": "res://shared/audio/cc0/cc0_frost_buff.wav", "db": 0.0},
+	&"cc0_frost_debuff": {"path": "res://shared/audio/cc0/cc0_frost_debuff.wav", "db": 0.0},
+	&"cc0_frost_attack_cast": {"path": "res://shared/audio/cc0/cc0_frost_attack_cast.wav", "db": 0.0},
+	&"cc0_frost_attack_impact": {"path": "res://shared/audio/cc0/cc0_frost_attack_impact.wav", "db": 0.0},
+	&"cc0_frost_creature_spawn": {"path": "res://shared/audio/cc0/cc0_frost_creature_spawn.wav", "db": 0.0},
+	&"cc0_frost_ability_use": {"path": "res://shared/audio/cc0/cc0_frost_ability_use.wav", "db": 0.0},
+	&"cc0_poison_quanta_gen": {"path": "res://shared/audio/cc0/cc0_poison_quanta_gen.wav", "db": 0.0},
+	&"cc0_poison_buff": {"path": "res://shared/audio/cc0/cc0_poison_buff.wav", "db": 0.0},
+	&"cc0_poison_debuff": {"path": "res://shared/audio/cc0/cc0_poison_debuff.wav", "db": 0.0},
+	&"cc0_poison_attack_cast": {"path": "res://shared/audio/cc0/cc0_poison_attack_cast.wav", "db": 0.0},
+	&"cc0_poison_attack_impact": {"path": "res://shared/audio/cc0/cc0_poison_attack_impact.wav", "db": 0.0},
+	&"cc0_poison_creature_spawn": {"path": "res://shared/audio/cc0/cc0_poison_creature_spawn.wav", "db": 0.0},
+	&"cc0_poison_ability_use": {"path": "res://shared/audio/cc0/cc0_poison_ability_use.wav", "db": 0.0},
+	&"cc0_magic_quanta_gen": {"path": "res://shared/audio/cc0/cc0_magic_quanta_gen.wav", "db": 0.0},
+	&"cc0_magic_buff": {"path": "res://shared/audio/cc0/cc0_magic_buff.wav", "db": 0.0},
+	&"cc0_magic_debuff": {"path": "res://shared/audio/cc0/cc0_magic_debuff.wav", "db": 0.0},
+	&"cc0_magic_attack_cast": {"path": "res://shared/audio/cc0/cc0_magic_attack_cast.wav", "db": 0.0},
+	&"cc0_magic_attack_impact": {"path": "res://shared/audio/cc0/cc0_magic_attack_impact.wav", "db": 0.0},
+	&"cc0_magic_creature_spawn": {"path": "res://shared/audio/cc0/cc0_magic_creature_spawn.wav", "db": 0.0},
+	&"cc0_magic_ability_use": {"path": "res://shared/audio/cc0/cc0_magic_ability_use.wav", "db": 0.0},
+	&"cc0_physical_quanta_gen": {"path": "res://shared/audio/cc0/cc0_physical_quanta_gen.wav", "db": 0.0},
+	&"cc0_physical_buff": {"path": "res://shared/audio/cc0/cc0_physical_buff.wav", "db": 0.0},
+	&"cc0_physical_debuff": {"path": "res://shared/audio/cc0/cc0_physical_debuff.wav", "db": 0.0},
+	&"cc0_physical_attack_cast": {"path": "res://shared/audio/cc0/cc0_physical_attack_cast.wav", "db": 0.0},
+	&"cc0_physical_attack_impact": {"path": "res://shared/audio/cc0/cc0_physical_attack_impact.wav", "db": 0.0},
+	&"cc0_physical_creature_spawn": {"path": "res://shared/audio/cc0/cc0_physical_creature_spawn.wav", "db": 0.0},
+	&"cc0_physical_ability_use": {"path": "res://shared/audio/cc0/cc0_physical_ability_use.wav", "db": 0.0},
+	&"cc0_heal_quanta_gen": {"path": "res://shared/audio/cc0/cc0_heal_quanta_gen.wav", "db": 0.0},
+	&"cc0_heal_buff": {"path": "res://shared/audio/cc0/cc0_heal_buff.wav", "db": 0.0},
+	&"cc0_heal_debuff": {"path": "res://shared/audio/cc0/cc0_heal_debuff.wav", "db": 0.0},
+	&"cc0_heal_attack_cast": {"path": "res://shared/audio/cc0/cc0_heal_attack_cast.wav", "db": 0.0},
+	&"cc0_heal_attack_impact": {"path": "res://shared/audio/cc0/cc0_heal_attack_impact.wav", "db": 0.0},
+	&"cc0_heal_creature_spawn": {"path": "res://shared/audio/cc0/cc0_heal_creature_spawn.wav", "db": 0.0},
+	&"cc0_heal_ability_use": {"path": "res://shared/audio/cc0/cc0_heal_ability_use.wav", "db": 0.0},
+	&"cc0_sanguine_quanta_gen": {"path": "res://shared/audio/cc0/cc0_sanguine_quanta_gen.wav", "db": 0.0},
+	&"cc0_sanguine_buff": {"path": "res://shared/audio/cc0/cc0_sanguine_buff.wav", "db": 0.0},
+	&"cc0_sanguine_debuff": {"path": "res://shared/audio/cc0/cc0_sanguine_debuff.wav", "db": 0.0},
+	&"cc0_sanguine_attack_cast": {"path": "res://shared/audio/cc0/cc0_sanguine_attack_cast.wav", "db": 0.0},
+	&"cc0_sanguine_attack_impact": {"path": "res://shared/audio/cc0/cc0_sanguine_attack_impact.wav", "db": 0.0},
+	&"cc0_sanguine_creature_spawn": {"path": "res://shared/audio/cc0/cc0_sanguine_creature_spawn.wav", "db": 0.0},
+	&"cc0_sanguine_ability_use": {"path": "res://shared/audio/cc0/cc0_sanguine_ability_use.wav", "db": 0.0},
+	&"cc0_hex_quanta_gen": {"path": "res://shared/audio/cc0/cc0_hex_quanta_gen.wav", "db": 0.0},
+	&"cc0_hex_buff": {"path": "res://shared/audio/cc0/cc0_hex_buff.wav", "db": 0.0},
+	&"cc0_hex_debuff": {"path": "res://shared/audio/cc0/cc0_hex_debuff.wav", "db": 0.0},
+	&"cc0_hex_attack_cast": {"path": "res://shared/audio/cc0/cc0_hex_attack_cast.wav", "db": 0.0},
+	&"cc0_hex_attack_impact": {"path": "res://shared/audio/cc0/cc0_hex_attack_impact.wav", "db": 0.0},
+	&"cc0_hex_creature_spawn": {"path": "res://shared/audio/cc0/cc0_hex_creature_spawn.wav", "db": 0.0},
+	&"cc0_hex_ability_use": {"path": "res://shared/audio/cc0/cc0_hex_ability_use.wav", "db": 0.0},
+	&"cc0_shred_quanta_gen": {"path": "res://shared/audio/cc0/cc0_shred_quanta_gen.wav", "db": 0.0},
+	&"cc0_shred_buff": {"path": "res://shared/audio/cc0/cc0_shred_buff.wav", "db": 0.0},
+	&"cc0_shred_debuff": {"path": "res://shared/audio/cc0/cc0_shred_debuff.wav", "db": 0.0},
+	&"cc0_shred_attack_cast": {"path": "res://shared/audio/cc0/cc0_shred_attack_cast.wav", "db": 0.0},
+	&"cc0_shred_attack_impact": {"path": "res://shared/audio/cc0/cc0_shred_attack_impact.wav", "db": 0.0},
+	&"cc0_shred_creature_spawn": {"path": "res://shared/audio/cc0/cc0_shred_creature_spawn.wav", "db": 0.0},
+	&"cc0_shred_ability_use": {"path": "res://shared/audio/cc0/cc0_shred_ability_use.wav", "db": 0.0},
+	&"cc0_neutral_quanta_gen": {"path": "res://shared/audio/cc0/cc0_neutral_quanta_gen.wav", "db": 0.0},
+	&"cc0_neutral_buff": {"path": "res://shared/audio/cc0/cc0_neutral_buff.wav", "db": 0.0},
+	&"cc0_neutral_debuff": {"path": "res://shared/audio/cc0/cc0_neutral_debuff.wav", "db": 0.0},
+	&"cc0_neutral_attack_cast": {"path": "res://shared/audio/cc0/cc0_neutral_attack_cast.wav", "db": 0.0},
+	&"cc0_neutral_attack_impact": {"path": "res://shared/audio/cc0/cc0_neutral_attack_impact.wav", "db": 0.0},
+	&"cc0_neutral_creature_spawn": {"path": "res://shared/audio/cc0/cc0_neutral_creature_spawn.wav", "db": 0.0},
+	&"cc0_neutral_ability_use": {"path": "res://shared/audio/cc0/cc0_neutral_ability_use.wav", "db": 0.0},
+	&"cc0_arrow_quanta_gen": {"path": "res://shared/audio/cc0/cc0_arrow_quanta_gen.wav", "db": 0.0},
+	&"cc0_arrow_buff": {"path": "res://shared/audio/cc0/cc0_arrow_buff.wav", "db": 0.0},
+	&"cc0_arrow_debuff": {"path": "res://shared/audio/cc0/cc0_arrow_debuff.wav", "db": 0.0},
+	&"cc0_arrow_attack_cast": {"path": "res://shared/audio/cc0/cc0_arrow_attack_cast.wav", "db": 0.0},
+	&"cc0_arrow_attack_impact": {"path": "res://shared/audio/cc0/cc0_arrow_attack_impact.wav", "db": 0.0},
+	&"cc0_arrow_creature_spawn": {"path": "res://shared/audio/cc0/cc0_arrow_creature_spawn.wav", "db": 0.0},
+	&"cc0_arrow_ability_use": {"path": "res://shared/audio/cc0/cc0_arrow_ability_use.wav", "db": 0.0},
+	&"cc0_blade_quanta_gen": {"path": "res://shared/audio/cc0/cc0_blade_quanta_gen.wav", "db": 0.0},
+	&"cc0_blade_buff": {"path": "res://shared/audio/cc0/cc0_blade_buff.wav", "db": 0.0},
+	&"cc0_blade_debuff": {"path": "res://shared/audio/cc0/cc0_blade_debuff.wav", "db": 0.0},
+	&"cc0_blade_attack_cast": {"path": "res://shared/audio/cc0/cc0_blade_attack_cast.wav", "db": 0.0},
+	&"cc0_blade_attack_impact": {"path": "res://shared/audio/cc0/cc0_blade_attack_impact.wav", "db": 0.0},
+	&"cc0_blade_creature_spawn": {"path": "res://shared/audio/cc0/cc0_blade_creature_spawn.wav", "db": 0.0},
+	&"cc0_blade_ability_use": {"path": "res://shared/audio/cc0/cc0_blade_ability_use.wav", "db": 0.0},
+	&"cc0_unarmed_quanta_gen": {"path": "res://shared/audio/cc0/cc0_unarmed_quanta_gen.wav", "db": 0.0},
+	&"cc0_unarmed_buff": {"path": "res://shared/audio/cc0/cc0_unarmed_buff.wav", "db": 0.0},
+	&"cc0_unarmed_debuff": {"path": "res://shared/audio/cc0/cc0_unarmed_debuff.wav", "db": 0.0},
+	&"cc0_unarmed_attack_cast": {"path": "res://shared/audio/cc0/cc0_unarmed_attack_cast.wav", "db": 0.0},
+	&"cc0_unarmed_attack_impact": {"path": "res://shared/audio/cc0/cc0_unarmed_attack_impact.wav", "db": 0.0},
+	&"cc0_unarmed_creature_spawn": {"path": "res://shared/audio/cc0/cc0_unarmed_creature_spawn.wav", "db": 0.0},
+	&"cc0_unarmed_ability_use": {"path": "res://shared/audio/cc0/cc0_unarmed_ability_use.wav", "db": 0.0},
+	&"cc0_beast_quanta_gen": {"path": "res://shared/audio/cc0/cc0_beast_quanta_gen.wav", "db": 0.0},
+	&"cc0_beast_buff": {"path": "res://shared/audio/cc0/cc0_beast_buff.wav", "db": 0.0},
+	&"cc0_beast_debuff": {"path": "res://shared/audio/cc0/cc0_beast_debuff.wav", "db": 0.0},
+	&"cc0_beast_attack_cast": {"path": "res://shared/audio/cc0/cc0_beast_attack_cast.wav", "db": 0.0},
+	&"cc0_beast_attack_impact": {"path": "res://shared/audio/cc0/cc0_beast_attack_impact.wav", "db": 0.0},
+	&"cc0_beast_creature_spawn": {"path": "res://shared/audio/cc0/cc0_beast_creature_spawn.wav", "db": 0.0},
+	&"cc0_beast_ability_use": {"path": "res://shared/audio/cc0/cc0_beast_ability_use.wav", "db": 0.0},
 	# --- UI chrome -------------------------------------------------------------------
 	&"ui_click":   {"path": "res://assets/audio/sfx/ui/click.ogg",   "db": -6.0},
 	&"ui_back":    {"path": "res://assets/audio/sfx/ui/back.ogg",    "db": -6.0},
@@ -165,7 +347,7 @@ var MUSIC: Dictionary = {
 var _music_metadata: Dictionary = {
 	# Integrated loudness trims target roughly -19.5 LUFS without pushing any
 	# source above -1.5 dBTP. Player Music volume remains a separate bus setting.
-	&"menu": {"title": "Menu", "group": "FestQuest", "locked": false, "gain_db": -6.3},
+	&"menu": {"title": "The Bard's Tale (Loop)", "artist": "RandomMind", "group": "FestQuest", "locked": false, "gain_db": -6.3},
 	&"battle": {"title": "Battle", "group": "FestQuest", "locked": false, "gain_db": -9.4},
 }
 var _unlocked_music: Dictionary = {}
@@ -226,6 +408,7 @@ var _save_queued: bool = false
 var _playback_refs: Array[WeakRef] = []
 var _player_refs: Array[WeakRef] = []
 var _quit_requested: bool = false
+var _quit_notice: AcceptDialog
 var _quit_code: int = 0
 const AUDIO_DRAIN_TIMEOUT_MS: int = 2000
 
@@ -255,13 +438,34 @@ func request_quit(exit_code: int = 0) -> void:
 	if _quit_requested:
 		return
 	_quit_requested = true
+	if is_instance_valid(_quit_notice): _quit_notice.queue_free()
+	ThreadedLoads.begin_shutdown()
+	get_tree().call_group("menu_quit_owners", "_cancel_navigation_for_quit")
 	_finish_quit.call_deferred()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		request_quit()
 
-func _finish_quit() -> void:
+func is_quitting() -> bool:
+	return _quit_requested
+
+func _finish_quit(load_timeout_ms: int = 10000) -> void:
+	if not await ThreadedLoads.drain_pending(get_tree(), load_timeout_ms):
+		# Keep the tree and its collectors alive rather than tearing down under a worker.
+		_quit_requested = false
+		ThreadedLoads.abort_shutdown()
+		push_warning("Quit deferred: a menu resource is still loading.")
+		var notice := AcceptDialog.new()
+		_quit_notice = notice
+		notice.process_mode = Node.PROCESS_MODE_ALWAYS
+		notice.title = "Unable to quit yet"
+		notice.dialog_text = "A resource is still loading. The application has stayed open safely. Please try quitting again."
+		add_child(notice)
+		notice.confirmed.connect(notice.queue_free)
+		notice.canceled.connect(notice.queue_free)
+		notice.popup_centered()
+		return
 	_stop_all_players()
 	if _save_queued:
 		_flush_save()
@@ -358,20 +562,20 @@ func _build_players() -> void:
 ## `pitch_variation` randomises the pitch by ±that fraction (0.08 → ±8%), which stops a sound that
 ## fires repeatedly — a splash chain, a row of card plays — from sounding machine-gunned. Pass 0.0
 ## for anything that must sound identical every time (UI chrome).
-func play_sfx(sfx_id: StringName, pitch_variation: float = 0.0) -> void:
+func play_sfx(sfx_id: StringName, pitch_variation: float = 0.0, owner: int = 0) -> void:
 	if _quit_requested or sfx_id == &"":
 		return
 	var stream: AudioStream = _load_stream(sfx_id)
 	if stream == null:
 		return
-	play_sfx_stream(sfx_id, stream, float((SOUNDS[sfx_id] as Dictionary).get("db", 0.0)), pitch_variation)
+	play_sfx_stream(sfx_id, stream, float((SOUNDS[sfx_id] as Dictionary).get("db", 0.0)), pitch_variation, owner)
 
 
 ## External development streams share the ordinary mixer, pool and repeat guard.
 func play_sfx_stream(sfx_id: StringName, stream: AudioStream, trim_db: float = 0.0, pitch_variation: float = 0.0, owner: int = 0) -> void:
 	if _quit_requested or stream == null or sfx_id == &"":
 		return
-	if _original_sfx_required() and not str(sfx_id).begins_with("elements_private/"):
+	if _original_sfx_required() and not str(sfx_id).begins_with("elements_private/") and not str(sfx_id).begins_with("cc0_"):
 		return
 	# Collapse a burst of the same sound in the same instant into one play.
 	var now_ms: int = Time.get_ticks_msec()
@@ -447,9 +651,29 @@ func _next_voice() -> AudioStreamPlayer:
 ## Crossfades to a registered music track. Re-requesting the track already playing is a no-op, so a
 ## screen can call this unconditionally in _ready() and menu music rides across screen changes
 ## without restarting from the top.
+var music_paused := false
+
+func set_music_paused(value: bool) -> void:
+	if music_paused==value: return
+	music_paused=value
+	if _fade_tween != null and _fade_tween.is_valid():
+		if value: _fade_tween.pause()
+		else: _fade_tween.play()
+	for player: AudioStreamPlayer in _music_players: player.stream_paused=value
+	music_changed.emit(_current_track)
+
+func music_artist(track_id: StringName) -> String:
+	return str(_music_metadata.get(track_id, {}).get("artist", "Unknown artist"))
+
+func music_album(track_id: StringName) -> String:
+	return str(_music_metadata.get(track_id, {}).get("album", "Unknown album"))
+
 func play_music(track_id: StringName, fade_in: float = 0.5) -> void:
-	if _quit_requested or track_id == _current_track:
+	if _quit_requested: return
+	if track_id == _current_track:
+		set_music_paused(false)
 		return
+	set_music_paused(false)
 	if not MUSIC.has(track_id):
 		push_warning("AudioMgr: unknown music track '%s'" % track_id)
 		return
@@ -471,6 +695,7 @@ func play_music(track_id: StringName, fade_in: float = 0.5) -> void:
 
 ## Fades the current track out and stops it. Safe to call when nothing is playing.
 func stop_music(fade_out: float = 0.5) -> void:
+	set_music_paused(false)
 	if _current_track == &"":
 		return
 	_current_track = &""
@@ -486,13 +711,13 @@ func current_music() -> StringName:
 ## Adds a music track to the live registry. Namespaced ids let a mod register safely after startup;
 ## re-registering the same id refreshes its presentation metadata without restarting playback.
 func register_music(track_id: StringName, path: String, title: String, group: String = "Music",
-		locked: bool = true, gain_db: float = 0.0) -> void:
+		locked: bool = true, gain_db: float = 0.0, artist: String = "Unknown artist", album: String = "Unknown album") -> void:
 	if track_id == &"" or path.is_empty():
 		push_warning("AudioMgr: cannot register music without an id and path")
 		return
 	MUSIC[track_id] = path
 	_music_metadata[track_id] = {"title": title, "group": group, "locked": locked,
-		"gain_db": clampf(gain_db, MUSIC_SILENT_DB, 24.0)}
+		"gain_db": clampf(gain_db, MUSIC_SILENT_DB, 24.0), "artist": artist, "album": album}
 	_stream_cache.erase(StringName("music/" + str(track_id)))
 
 

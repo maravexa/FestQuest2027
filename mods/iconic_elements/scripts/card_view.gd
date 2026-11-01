@@ -29,6 +29,7 @@ const COUNTED_STATES = ["poison", "adrenaline", "dive", "lives", "neuro", "sosa"
 var _generation_orb: TextureRect
 var _status_pips: Dictionary = {}
 var _state_overlays: Dictionary = {}
+var battlefield_instance := false
 var _presentation_signature: int = -1
 var _style_signature: int = -1
 var _font_layout_signature := Vector2i(-1, -1)
@@ -156,6 +157,7 @@ func refresh_presentation() -> void:
 		var amount := int(data.get(key, native_status.get(key, 0))) if key != "burrowed" else int(key in flags or bool(data.get(key, false)))
 		if hidden:
 			amount = 0
+		if key == "burrowed" and not battlefield_instance: amount = 0
 		if amount != 0 and not _state_overlays.has(key):
 			var overlay := StateOverlay.new()
 			overlay.name = key.capitalize().replace(" ", "") + "Overlay"

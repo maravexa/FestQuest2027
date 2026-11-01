@@ -190,7 +190,7 @@ func run() -> void:
 		"CENTER targets the bounded left preview pane and the two editor panes share available width")
 	var editor_dropdowns: Array[Node] = editor.find_children("*", "ThemedDropdown", true, false)
 	check(editor._preset_choice.get_index() < editor._edit_name_button.get_index()
-		and editor_dropdowns.size() == 7
+		and editor_dropdowns.size() == 9
 		and editor_dropdowns.all(func(dropdown: ThemedDropdown) -> bool:
 			return dropdown.theme_context == &"tcg_menu")
 		and editor._fields.emission_shape.get_item_id(1) == Preset.EmissionShape.CIRCLE

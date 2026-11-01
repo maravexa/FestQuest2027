@@ -10,6 +10,15 @@ ability_name = "Backstab"
 description = "DIRECT"
 keyword = &"DIRECT"
 damage_modifier = 5
+sound_effect_id = &"cc0_blade_attack_impact"
+cast_sound_id = &"cc0_blade_attack_cast"
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 0.25
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -17,6 +26,15 @@ ability_name = "Pickpocket"
 description = "Steal 1 gear from target"
 keyword = &"PICKPOCKET"
 shield_modifier = 2
+sound_effect_id = &"cc0_unarmed_attack_impact"
+cast_sound_id = &"cc0_unarmed_attack_cast"
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 0.25
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -24,6 +42,7 @@ ability_name = "Vanish"
 description = ""
 keyword = &"DODGE"
 keyword_value = 30
+sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")

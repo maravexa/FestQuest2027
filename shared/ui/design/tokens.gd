@@ -1,0 +1,19 @@
+extends RefCounted
+const VERSION := 1
+const SPACE := [4, 8, 12, 16, 24, 32]
+const BACKGROUND := Color("10131b")
+const SURFACE := Color("1c2230")
+const TEXT := Color("f2f4fa")
+const MUTED := Color("bdc6d8")
+const ACCENT := Color("9dc8ff")
+const FOCUS := Color("ffe29a")
+const TILE_STEPS := [20, 22, 24, 28, 32]
+const BODY := 16
+const BODY_LINE := 24
+const ACTION := 18
+const TARGET := 48
+const PRIMARY_HEIGHT := 56
+const PANEL_COMPACT := 16
+const PANEL_ROOMY := 24
+const TILE_PADDING := 16
+const ORB_GAP := 16

@@ -84,7 +84,7 @@ func _ready() -> void:
 			_close_owned_popup())
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	tooltip_text = "Audio settings"
+	tooltip_text = "Battle radio"
 	size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	add_theme_stylebox_override("panel", _box(accent))
 
@@ -137,7 +137,8 @@ func open_popup() -> void:
 	if is_instance_valid(_popup):
 		return
 	var host: Node = popup_host if popup_host != null else get_tree().root
-	_popup = AudioSettingsPopup.open_over(host)
+	_popup = preload("res://shared/ui/radio_dropdown.gd").new()
+	host.add_child(_popup)
 	_popup.closed.connect(func() -> void: _popup = null)
 	popup_opened.emit(_popup)
 

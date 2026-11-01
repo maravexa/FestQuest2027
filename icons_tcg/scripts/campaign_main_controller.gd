@@ -301,8 +301,14 @@ var _populate_queued: bool = false
 ## True when a stats change arrived while this screen was hidden behind a match, so the posters are
 ## stale and must be rebuilt the next time the board is actually shown.
 var _populate_stale: bool = false
+var _dirty_seasons:Dictionary={}
+
+var _authored_snapshot = preload("res://shared/ui/authored_deck_snapshot.gd").new()
 
 func _ready() -> void:
+	var gate=preload("res://shared/ui/menu_readiness.gd").begin(self,back_requested.emit)
+	await gate.painted()
+	if not is_inside_tree() or is_queued_for_deletion():return
 	MenuStyle.apply_black_background(self)
 	# Decide which seasons get a page before anything builds one — _build_ui pages over this list.
 	_compute_visible_seasons()
@@ -310,8 +316,11 @@ func _ready() -> void:
 	_active_page = _tutorial_page_index() if start_on_tutorial_page else _default_page_index()
 	# Roll each bounty's opponent deck before building the posters so they can show the
 	# matching deck-preview art.
+	await _prepare_authored_snapshot()
+	if not is_inside_tree() or is_queued_for_deletion(): return
 	_roll_bounties()
-	_build_ui()
+	await _build_ui()
+	if not is_inside_tree() or is_queued_for_deletion(): return
 	# Winning a Campaign match advances the unlock track (including the Tournament gate of
 	# 10 Exotic wins); rebuild the posters so the menu reflects it immediately, even while
 	# this screen is hidden behind a match.
@@ -319,12 +328,16 @@ func _ready() -> void:
 	# ...but coalesced, and deferred entirely while hidden — see _populate_tiers.
 	visibility_changed.connect(_on_visibility_changed)
 	# Size the season pages to the viewport once it has a real size, and on every resize.
-	_season_area.resized.connect(_layout_season_pages)
-	_season_area.resized.connect(_refresh_page_arrows)
-	_layout_season_pages.call_deferred()
+	# Container layout must settle before focus can request scrolling.
+	await get_tree().process_frame
+	if not is_inside_tree() or is_queued_for_deletion(): return
+	_layout_season_pages()
+	_refresh_page_arrows.call_deferred()
+	_focus_first_poster.bind(_active_page).call_deferred()
 	_nav_input = "controller" if not Input.get_connected_joypads().is_empty() else ("touch" if UITouch.is_touch_device() else "keyboard")
 	Input.joy_connection_changed.connect(_on_nav_controller_changed)
 	_refresh_nav_hints()
+	gate.finish()
 
 ## Pages the bounty board left (Q) / right (E) between seasons, mirroring the CyberGIRL
 ## triptych. Handled as unhandled input so menu buttons keep first dibs on the event.
@@ -361,6 +374,7 @@ func _season_of(season_index: int) -> int:
 	return int(SEASONS[season_index].get("season", Constants.Season.S25))
 
 func _build_ui() -> void:
+	var phase_started := Time.get_ticks_usec()
 	# Outer margins frame the whole screen; the top margin clears the ProfileBar overlay.
 	var margin: MarginContainer = MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -375,6 +389,8 @@ func _build_ui() -> void:
 	margin.add_child(column)
 
 	column.add_child(_build_header_line())
+	if not await FrameWorkBudget.checkpoint(self, phase_started): return
+	phase_started = Time.get_ticks_usec()
 
 	# Season pages live in a clipped viewport so a paged-in board slides in from the side
 	# without spilling over the title or back button. It is a plain Control (not a
@@ -384,31 +400,43 @@ func _build_ui() -> void:
 	_season_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_season_area.clip_contents = true
 	column.add_child(_season_area)
+	_season_area.resized.connect(_layout_season_pages)
+	_season_area.resized.connect(_refresh_page_arrows)
 
 	# One page per VISIBLE season — its subtitle line (with Q/E hints) and its bounty board.
 	for page_index: int in _visible_seasons.size():
-		var page: Control = _build_season_page(_visible_seasons[page_index], page_index)
+		var page:Control=_build_season_page(_visible_seasons[page_index],page_index,false) if page_index==_active_page else Control.new()
+		page.set_meta("built",page_index==_active_page)
 		page.visible = (page_index == _active_page)
 		_season_area.add_child(page)
 		_season_pages.append(page)
+		page.size = _season_area.size
+		if not await FrameWorkBudget.checkpoint(self, phase_started): return
+		phase_started = Time.get_ticks_usec()
+		if page_index == _active_page:
+			await _fill_tiers(_live_boards[_visible_seasons[page_index]], _visible_seasons[page_index], true)
+			if not is_inside_tree() or is_queued_for_deletion(): return
+			phase_started = Time.get_ticks_usec()
 
 	# Skinny paging arrows, one per side. Added LAST so they draw over the pages, and parented to
 	# the screen root rather than into `column` so they occupy the 48 px outer margin that was
 	# already dead space — the bounty posters keep every pixel they had.
 	_build_page_arrows()
+	if not await FrameWorkBudget.checkpoint(self, phase_started): return
+	phase_started = Time.get_ticks_usec()
 
 	# Identical top bar (profile left, doubloons right) overlaid on top of the menu. Its red ✕ is
 	# this screen's back control — there is no bottom bar; see ExitButton.
 	var profile_bar: ProfileBar = ProfileBar.new()
 	profile_bar.exit_action = func() -> void: back_requested.emit()
 	add_child(profile_bar)
+	if not await FrameWorkBudget.checkpoint(self, phase_started): return
+	phase_started = Time.get_ticks_usec()
 
 
 	_refresh_season_caption()
 
-	# Select the first bounty on the opening page, so the board starts with a visible selection
-	# and the arrows / D-pad walk it immediately. Deferred: the posters must be in the tree first.
-	_focus_first_poster.bind(_active_page).call_deferred()
+	FrameWorkBudget.charge(phase_started)
 
 ## Builds one full-viewport season page: a subtitle line (Q-left / E-right hints framing the
 ## season label) above that season's bounty board. An unavailable season's
@@ -418,7 +446,7 @@ func _build_ui() -> void:
 ## `index` is the SEASONS index (what _live_boards and every bounty lookup is keyed by); `page_index`
 ## is its position among the VISIBLE pages, which is what the Q/E hints key off — a hidden season
 ## must not leave a paging arrow pointing at nothing.
-func _build_season_page(index: int, page_index: int) -> Control:
+func _build_season_page(index: int, page_index: int, populate: bool = true) -> Control:
 	var info: Dictionary = SEASONS[index]
 
 	var page: VBoxContainer = VBoxContainer.new()
@@ -440,16 +468,23 @@ func _build_season_page(index: int, page_index: int) -> Control:
 	board_margin.add_theme_constant_override("margin_bottom", 18)
 	board.add_child(board_margin)
 
-	var tiers_box: HBoxContainer = HBoxContainer.new()
-	tiers_box.add_theme_constant_override("separation", 18)
-	board_margin.add_child(tiers_box)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	board_margin.add_child(scroll)
+	var tiers_box := GridContainer.new()
+	tiers_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tiers_box.add_theme_constant_override("h_separation", 16)
+	tiers_box.add_theme_constant_override("v_separation", 16)
+	scroll.add_child(tiers_box)
+	scroll.resized.connect(_layout_tier_grid.bind(scroll, tiers_box))
 
 	# Register every page's board (live S25/S26 and the "Coming Soon" S27 alike) so a stats change
 	# rebuilds them in place. _fill_tiers reads the season's availability and lock state per poster.
 	_live_boards[index] = tiers_box
 	# The paging arrows line up with this row, so any relayout of it has to move them too.
 	tiers_box.resized.connect(_refresh_page_arrows)
-	_fill_tiers(tiers_box, index)
+	if populate: _fill_tiers(tiers_box, index)
 
 	return page
 
@@ -462,21 +497,24 @@ func _build_season_page(index: int, page_index: int) -> Control:
 ## season name has nowhere to push. Putting both labels in one HBox and letting them size to their
 ## text would have shifted the title every time the caption changed length.
 func _build_header_line() -> Control:
-	var line: HBoxContainer = HBoxContainer.new()
-	line.add_theme_constant_override("separation", 0)
+	var line := BoxContainer.new()
+	line.resized.connect(func() -> void: line.vertical = minf(line.size.x, get_viewport_rect().size.x) < 700)
+	line.add_theme_constant_override("separation", 8)
 	line.custom_minimum_size = Vector2(0, HEADER_LINE_HEIGHT)
 
 	var title: Label = Label.new()
 	# Gold, not the heading default's white — it matches the season caption beside it and the
 	# doubloon amounts the whole board is about. Passed to style_heading rather than overridden
 	# afterwards: UITextStandard owns the colour and re-applies it on every resize.
-	MenuStyle.style_heading(title, "BOUNTY BOARD", 72, MenuStyle.COIN_GOLD)
+	MenuStyle.style_heading(title, "BOUNTY BOARD", 32, MenuStyle.COIN_GOLD)
 	title.clip_text = true
 	line.add_child(_header_half(title))
 
 	_season_caption = _make_subtitle_label("", HORIZONTAL_ALIGNMENT_CENTER)
 	_season_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_season_caption.clip_text = true
+	_season_caption.clip_text = false
+	_season_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_season_caption.add_theme_font_size_override("font_size", 20)
 	line.add_child(_header_half(_season_caption))
 	return line
 
@@ -488,7 +526,7 @@ func _header_half(label: Label) -> Control:
 	var half: Control = Control.new()
 	half.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	half.size_flags_stretch_ratio = 1.0
-	half.custom_minimum_size = Vector2(0, HEADER_LINE_HEIGHT)
+	half.custom_minimum_size = Vector2(0, 64)
 	label.set_anchors_preset(Control.PRESET_FULL_RECT)
 	half.add_child(label)
 	return half
@@ -538,12 +576,23 @@ func _layout_season_pages() -> void:
 ## Pages to the VISIBLE page at `target` (an index into _visible_seasons / _season_pages), clamped to
 ## the valid range (no wrap — like the triptych, the ends are dead stops). The incoming page slides in
 ## from the side of travel while the outgoing one slides out the opposite way.
+func _ensure_season_page(index:int)->void:
+	var page:Control=_season_pages[index]
+	var season:int=_visible_seasons[index]
+	if not bool(page.get_meta("built",false)):
+		var replacement:Control=_build_season_page(season,index)
+		replacement.set_meta("built",true);_season_area.add_child(replacement);_season_area.move_child(replacement,index)
+		replacement.size=_season_area.size;replacement.hide();_season_pages[index]=replacement;page.queue_free()
+	elif _dirty_seasons.has(season):_fill_tiers(_live_boards[season],season)
+	_dirty_seasons.erase(season)
+
 func _change_season(target: int) -> void:
 	if _season_sliding:
 		return
 	if target < 0 or target >= _season_pages.size() or target == _active_page:
 		return
 
+	_ensure_season_page(target)
 	var dir: float = 1.0 if target > _active_page else -1.0
 	var outgoing: Control = _season_pages[_active_page]
 	var incoming: Control = _season_pages[target]
@@ -585,7 +634,7 @@ func _focus_first_poster(page_index: int) -> void:
 	var box: Variant = _live_boards.get(_visible_seasons[page_index], null)
 	if box == null:
 		return
-	for child: Node in (box as HBoxContainer).get_children():
+	for child: Node in (box as GridContainer).get_children():
 		var poster: Button = child as Button
 		if poster != null and not poster.disabled:
 			poster.grab_focus()
@@ -625,7 +674,8 @@ func _run_queued_populate_tiers() -> void:
 	if _live_boards.is_empty():
 		return
 	for season_index: int in _live_boards:
-		_fill_tiers(_live_boards[season_index], season_index)
+		if season_index==_visible_seasons[_active_page]:_fill_tiers(_live_boards[season_index],season_index)
+		else:_dirty_seasons[season_index]=true
 
 ## Rebuilds the posters when the board comes back into view carrying changes that arrived while it
 ## was hidden. A board shown with nothing pending does no work.
@@ -637,14 +687,23 @@ func _on_visibility_changed() -> void:
 ## (Re)builds one poster per tier into the given season's row. The poster reads its own lock state
 ## from the season: S25 follows the win-based track (Common always open), S26 is all-or-nothing on
 ## its cheat unlock, and an unreleased season renders every poster greyed-out as "Coming Soon".
-func _fill_tiers(box: HBoxContainer, season_index: int) -> void:
+func _layout_tier_grid(scroll: ScrollContainer, box: GridContainer) -> void:
+	box.columns = clampi(int((scroll.size.x+16) / 296),1,maxi(1,box.get_child_count()))
+	for poster in box.get_children():
+		poster.custom_minimum_size.y = maxf(520, scroll.size.y)
+
+func _fill_tiers(box: GridContainer, season_index: int, phased: bool = false) -> void:
+	var phase_started := Time.get_ticks_usec()
 	for child: Node in box.get_children():
 		box.remove_child(child)
 		child.queue_free()
 
 	# The Tutorial page fields the five lessons instead of the five rarity tiers.
 	if _is_tutorial_page(season_index):
-		_fill_tutorial_tiers(box, season_index)
+		if phased:
+			await _fill_tutorial_tiers(box, season_index, true)
+		else:
+			_fill_tutorial_tiers(box, season_index)
 		return
 
 	var title_labels: Array = []
@@ -652,6 +711,10 @@ func _fill_tiers(box: HBoxContainer, season_index: int) -> void:
 	var wins_labels: Array = []
 	for tier: Dictionary in TIERS:
 		box.add_child(_build_poster(tier, season_index, title_labels, spins_entries, wins_labels))
+		if phased:
+			_layout_tier_grid(box.get_parent() as ScrollContainer, box)
+			if not await FrameWorkBudget.checkpoint(self, phase_started): return
+			phase_started = Time.get_ticks_usec()
 	# Normalize every poster's title to one shared, responsive font size so they read at an
 	# identical size rather than each autoscaling independently.
 	MenuStyle.normalize_label_fonts(title_labels, TITLE_FONT_SIZE, 14)
@@ -679,6 +742,7 @@ func _fill_tiers(box: HBoxContainer, season_index: int) -> void:
 					lbl.custom_minimum_size = Vector2(0, resolved + 6)
 		spins_rich.theme_changed.connect(sync_wins, CONNECT_DEFERRED)
 		sync_wins.call_deferred()
+	if phased: FrameWorkBudget.charge(phase_started)
 
 ## Builds a single bounty poster: a clickable rectangle that fills the board vertically and
 ## shares the width equally with its siblings (20% each). Content is stacked top-to-bottom as
@@ -835,12 +899,18 @@ const TUTORIAL_BLURB_FONT: int = 15
 ## One poster per TutorialLevels lesson. Lesson one is always playable; every later lesson unlocks
 ## only after its immediate predecessor is complete, enforcing the left-to-right teaching order.
 ## The poster foot carries what the lesson teaches and whether this profile has beaten it.
-func _fill_tutorial_tiers(box: HBoxContainer, season_index: int) -> void:
+func _fill_tutorial_tiers(box: GridContainer, season_index: int, phased: bool = false) -> void:
+	var phase_started := Time.get_ticks_usec()
 	var title_labels: Array = []
 	for i: int in TutorialLevels.LEVELS.size():
 		box.add_child(_build_tutorial_poster(TutorialLevels.LEVELS[i], i, season_index, title_labels))
+		if phased:
+			_layout_tier_grid(box.get_parent() as ScrollContainer, box)
+			if not await FrameWorkBudget.checkpoint(self, phase_started): return
+			phase_started = Time.get_ticks_usec()
 	# Same shared-title-size rule as the bounty posters: five labels, one normalized font.
 	MenuStyle.normalize_label_fonts(title_labels, TITLE_FONT_SIZE, 14)
+	if phased: FrameWorkBudget.charge(phase_started)
 
 ## Builds a single lesson poster: the same clickable full-height rectangle as a bounty poster,
 ## themed in the guild colour of the guild the lesson teaches, with the lesson name up top, the
@@ -1233,6 +1303,7 @@ func _build_deck_preview(season_index: int, tier_id: String, text_color: Color, 
 ## (TCGMainController) after each Campaign match so returning to the board shows a fresh
 ## line-up of opponents.
 func reroll_bounties() -> void:
+	_authored_snapshot.clear()
 	_roll_bounties()
 	_populate_tiers()
 
@@ -1242,6 +1313,7 @@ func reroll_bounties() -> void:
 ## that Tournament group is empty. The host (TCGMainController) calls this while filling the
 ## bracket with opponents from the season the player chose.
 func roll_tournament_opponent() -> Dictionary:
+	_authored_snapshot.clear()
 	var deck: DeckDefinition = _pick_opponent_deck(_active_match_season, "tournament")
 	var card_id: StringName = _pick_representative_card(_active_match_season, "tournament", deck) if deck != null else &""
 	return {"deck": deck, "card_id": card_id}
@@ -1314,7 +1386,7 @@ func _append_dir_decks(dir_path: String, decks: Array[DeckDefinition]) -> void:
 		fname = dir.get_next()
 	dir.list_dir_end()
 	for name: String in names:
-		var deck: DeckDefinition = load(dir_path + name) as DeckDefinition
+		var deck: DeckDefinition = _authored_snapshot.get_deck(dir_path + name)
 		if deck != null:
 			decks.append(deck)
 
@@ -1401,6 +1473,7 @@ var _swipe_from: Variant = null
 var _nav_input: String = "keyboard"
 
 func _input(event: InputEvent) -> void:
+	if not bool(get_meta("menu_ready",true)):return
 	var mode: String = _nav_input
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
 		mode = "touch"
@@ -1521,7 +1594,7 @@ func _refresh_page_arrows() -> void:
 		var top: float = row.global_position.y
 		for btn: Button in [_arrow_left, _arrow_right]:
 			btn.offset_top = top - mid
-			btn.offset_bottom = (top + row.size.y) - mid
+			btn.offset_bottom = (top + minf(row.size.y, _season_area.size.y)) - mid
 	else:
 		var h: float = 220.0
 		if _season_area != null and _season_area.size.y > 0.0:
@@ -1571,3 +1644,23 @@ func _handle_swipe(event: InputEvent) -> bool:
 			_swipe_from = null
 			return true
 	return false
+
+## Validate files before drawing RNG. Yielding never changes the order of random draws.
+func _prepare_authored_snapshot() -> void:
+	_authored_snapshot.clear()
+	var directories: Dictionary = {}
+	for season_index in SEASONS.size():
+		if not _ships_season_at(season_index) or not bool(SEASONS[season_index].get("available", false)) or _is_tutorial_page(season_index): continue
+		for tier: Dictionary in TIERS:
+			for path: String in _tier_deck_dirs(season_index, tier["id"]): directories[path] = true
+	for path: String in directories:
+		var dir := DirAccess.open(path)
+		if dir == null: continue
+		for file: String in dir.get_files():
+			if not file.ends_with(".tres") and not file.ends_with(".tres.remap"): continue
+			while FrameWorkBudget.remaining_us() == 0:
+				await get_tree().process_frame
+				if not is_inside_tree() or is_queued_for_deletion(): return
+			var started := Time.get_ticks_usec()
+			_authored_snapshot.get_deck(path + file.trim_suffix(".remap"))
+			FrameWorkBudget.charge(started)

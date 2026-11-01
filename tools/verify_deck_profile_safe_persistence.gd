@@ -62,6 +62,7 @@ func _ready() -> void:
 	_clear_temporary_write_failure(disk_path)
 	var controller: Control = DeckBuilderController.new()
 	add_child(controller)
+	while not bool(controller.get_meta("menu_ready",true)):await get_tree().process_frame
 	await get_tree().process_frame
 	controller._set_xl_mode(true)
 	controller._deck_name_edit.text = "Old Profile Draft"

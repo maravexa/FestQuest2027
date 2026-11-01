@@ -18,7 +18,8 @@ func refresh_elements(deck: Dictionary, cards: Dictionary) -> void:
 	count_button.icon = Adapter.pip_texture(element)
 	count_button.expand_icon = true
 	count_button.custom_minimum_size = Vector2.ONE * portrait_size
-	count_button.add_theme_constant_override("icon_max_width", portrait_size - 24)
+	count_button.add_theme_constant_override("icon_max_width", portrait_size - 10)
+	MenuStyle.style_navigation_button(count_button, Adapter.element_text_color(element))
 	count_button.tooltip_text = "Deck element: %s" % Catalog.ELEMENTS[element]
 	var portrait_id := str(deck.get("portrait_card_id", ""))
 	_portrait.texture = _portrait_art(definitions.get(portrait_id, {}))

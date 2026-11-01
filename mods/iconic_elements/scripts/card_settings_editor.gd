@@ -13,7 +13,9 @@ const Customization = preload("res://mods/iconic_elements/scripts/card_customiza
 const Detail = preload("res://mods/iconic_elements/scripts/detail_panel.gd")
 const ModPopup = preload("res://mods/iconic_elements/scripts/popup.gd")
 const ArtPicker = preload("res://mods/iconic_elements/scripts/art_picker.gd")
-const Shell = preload("res://icons_tcg/ui/deck_shop_shell.gd")
+const Shell = preload("res://shared/ui/editor_workspace.gd")
+const EditorRow = preload("res://shared/ui/editor_field_row.gd")
+var _sections: Array[Control] = []
 const ParticleLibrary = preload("res://shared/util/particle_preset_library.gd")
 const ParticleDefaults = preload("res://mods/iconic_elements/scripts/particle_defaults.gd")
 const ParticleProfile = preload("res://shared/ui/particle_profile_button.gd")
@@ -32,6 +34,7 @@ var _crop_slider: HSlider
 var _crop_focus: ArtFocus
 var _crop_texture: Texture2D
 var _shell: Control
+var _stat_grid: GridContainer
 var _particle_popup: Control
 
 func configure(source, id: String) -> void:
@@ -46,9 +49,14 @@ func _ready() -> void:
 	MenuStyle.apply_black_background(self)
 	_shell = Shell.new()
 	add_child(_shell)
-	_shell.set_mode(true)
-	_shell.set_controls_available(false)
+	_shell.top_inset = ProfileBar.BAR_BOTTOM + 12
+	_shell.offset_left = 12; _shell.offset_right = -12; _shell.offset_bottom = -12
 	_build_shop_layout()
+	_shell.set_sections(["Stats & Costs", "Presentation", "Artwork"])
+	_shell.section_selected.connect(_show_section)
+	_shell.save_requested.connect(_save)
+	_shell.back_requested.connect(_request_close)
+	_show_section(0)
 	var profile_bar := ProfileBar.new()
 	profile_bar.game_context = DevCheats.Game.ICONIC_ELEMENTS
 	profile_bar.exit_action = _request_close
@@ -72,10 +80,10 @@ func _build_shop_layout() -> void:
 	var art := VBoxContainer.new()
 	art.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	art.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_shell.detail_column.add_child(art)
+	_shell.preview.add_child(art)
 	var aspect := AspectRatioContainer.new()
 	aspect.ratio = 5.0 / 7.0
-	aspect.custom_minimum_size = Vector2(360, 504)
+	aspect.custom_minimum_size = Vector2.ZERO
 	aspect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	aspect.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	art.add_child(aspect)
@@ -89,15 +97,20 @@ func _build_shop_layout() -> void:
 	form_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	form_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	form_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var title := EditorWidgets.title_label("ICONIC ELEMENTS · CARD EDITOR", MenuStyle.MOD_ORANGE)
+	var title := EditorWidgets.title_label(str(draft.name), MenuStyle.MOD_ORANGE)
+	title.add_theme_font_size_override("font_size", 22)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_shell.inventory_column.add_child(title)
-	_shell.inventory_column.add_child(form_scroll)
+	_shell.form.add_child(title)
+	_shell.form.add_child(form_scroll)
 	form_scroll.add_child(form)
+	var container := form
+	form = VBoxContainer.new(); container.add_child(form); _sections.append(form)
 	form.add_child(EditorWidgets.section_header(str(draft.name), MenuStyle.POPUP_BORDER_GOLD))
-	var crop_button := _button(form, "EDIT CARD CROP", _open_crop_editor)
+	var artwork := VBoxContainer.new()
+	var crop_button := _button(artwork, "EDIT CARD CROP", _open_crop_editor)
 	crop_button.tooltip_text = "Set the focal point and zoom used by square board and reward art."
 	_element(form, "element", "Element")
+	_stat_grid=preload("res://shared/ui/editor_stat.gd").grid();form.add_child(_stat_grid)
 	if draft.kind in ["creature", "weapon"]:
 		_number(form, "attack", "Attack")
 	if draft.kind == "creature":
@@ -109,19 +122,21 @@ func _build_shop_layout() -> void:
 	if Adapter.has_cast(draft):
 		_number(form, "cast_cost", "Ability cost")
 		_element(form, "cast_element", "Ability element")
+	form = VBoxContainer.new(); container.add_child(form); _sections.append(form)
 	form.add_child(EditorWidgets.section_header("ABILITY PRESENTATION", MenuStyle.POPUP_BORDER_GOLD))
 	_scope_choice(form)
 	_projectile_choice(form)
 	_particle_choice(form, "tracer_particle_id", "Tracer particles", "Classic tracer (default)")
 	_particle_choice(form, "impact_particle_id", "Impact particles", "Automatic element impact")
 	_sound_choice(form)
+	container.add_child(artwork); _sections.append(artwork)
 	var help := EditorWidgets.mini_label("Saved edits apply to new matches. In PVP, the host supplies the card settings.")
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	form.add_child(help)
 	var actions := VBoxContainer.new()
 	actions.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	actions.add_theme_constant_override("separation", 12)
-	_shell.filter_scroll.add_child(actions)
+	_shell.actions.add_child(actions)
 	actions.add_child(EditorWidgets.section_header("EDIT CARD", MenuStyle.POPUP_BORDER_GOLD))
 	var guidance := EditorWidgets.mini_label("Tune values in the wide center panel while the card detail remains visible on the right. Open the Faction Editor to customize element orbs and Mark sigils.")
 	guidance.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -136,27 +151,18 @@ func _build_shop_layout() -> void:
 	_build_bottom_bar_content(actions)
 
 func _number(form: Node, key: String, title: String) -> void:
-	var field := SpinBox.new()
-	field.min_value = Customization.RANGES[key][0]
-	field.max_value = Customization.RANGES[key][1]
-	field.step = 1
-	field.value = int(draft[key])
-	field.custom_minimum_size.y = 62
-	field.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	field.get_line_edit().context_menu_enabled = false
-	field.get_line_edit().add_theme_font_size_override("font_size", 24)
+	var cell: Dictionary=preload("res://shared/ui/editor_stat.gd").create(title,Color.WHITE,Customization.RANGES[key][0],Customization.RANGES[key][1],int(draft[key]))
+	var field: SpinBox=cell.spin
 	field.value_changed.connect(func(value: float) -> void:
 		draft[key] = int(value)
 		if key == "block":
 			draft.hp = int(value)
 		_update_preview())
 	_fields[key] = field
-	var row := _large_labeled_row(title, field)
-	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	form.add_child(row)
+	_stat_grid.add_child(cell.container)
 
 func _element(form: Node, key: String, title: String) -> void:
-	var field := ThemedDropdown.make(&"tcg_menu")
+	var field := preload("res://shared/ui/editor_asset_choice.gd").new()
 	field.custom_minimum_size.y = 62
 	field.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	for index in 13:
@@ -196,23 +202,9 @@ func _particle_choice(form: Node, key: String, title: String, automatic_label: S
 	field.pressed.connect(_open_particle_picker.bind(key, automatic_label))
 	_fields[key] = field
 	_update_particle_profile(key, automatic_label)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	var label := Label.new()
-	label.text = title
-	label.custom_minimum_size.x = 210
-	label.add_theme_font_size_override("font_size", 24)
-	label.add_theme_color_override("font_color", Color.WHITE)
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(label)
-	field.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	row.add_child(field)
-	var hint := EditorWidgets.mini_label("Click the animated profile to choose from the full particle grid.")
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(hint)
-	form.add_child(row)
+	field.tooltip_text = "Choose a reusable particle preset; automatic values follow this card's element."
+	form.add_child(EditorRow.create(title, preload("res://shared/ui/editor_particle_preview.gd").wrap(field,func() -> Dictionary:
+		return {"id":field.preset_id,"label":field.display_name,"preset":field.preset})))
 
 func _automatic_particle_id(key: String) -> StringName:
 	var element := int(draft.get("element", 0))
@@ -242,6 +234,9 @@ func _update_particle_profile(key: String, automatic_label: String = "Automatic"
 		source = source.duplicate(true)
 		source.base_color = Adapter.element_text_color(int(draft.get("element", 0)))
 		source.palette_colors = PackedColorArray([source.base_color])
+	if source!=null and key=="tracer_particle_id":
+		source=source.duplicate(true)
+		preload("res://shared/vfx/beam_parameters.gd").apply(source,_beam_values())
 	field.configure(authored, label, source, true)
 
 func _refresh_particle_profiles() -> void:
@@ -267,26 +262,23 @@ func _open_particle_picker(key: String, automatic_label: String) -> void:
 
 func _sound_choice(form: Node) -> void:
 	var key := "sound_effect_id"
-	var field := ThemedDropdown.make(&"tcg_menu")
+	var field := preload("res://shared/ui/editor_asset_choice.gd").new()
 	field.custom_minimum_size.y = 62
 	_add_choice(field, "Automatic element sound", "")
 	_add_choice(field, "None", "__none__")
 	if SemanticAV.private_enabled():
 		for id: String in SemanticAV.HASHES.SHA256:
 			_add_choice(field, SemanticAV.clip_title(id), "elements_private/" + id)
-	else:
-		for id: StringName in AudioMgr.sound_ids():
+	for id: StringName in AudioMgr.sound_ids():
+		if not SemanticAV.private_enabled() or str(id).begins_with("cc0_"):
 			_add_choice(field, String(id).capitalize(), String(id))
 	_select_choice(field, _presentation_value(key))
 	field.item_selected.connect(func(_index: int) -> void:
 		var id := _choice_id(field)
 		_set_presentation_value(key, id)
-		if id.begins_with("elements_private/") and SemanticAV.private_enabled():
-			SemanticAV.play_original(id.trim_prefix("elements_private/"))
-		elif id not in ["", "__none__"]:
-			AudioMgr.play_sfx(StringName(id)))
+)
 	_fields[key] = field
-	form.add_child(_large_labeled_row("Impact sound", field))
+	form.add_child(_large_labeled_row("Impact sound", preload("res://shared/ui/audio_clip_preview.gd").wrap(field)))
 
 func _build_bottom_bar_content(bar: BoxContainer) -> void:
 	_button(bar, "RESET CARD", _reset)
@@ -297,18 +289,8 @@ func _build_bottom_bar_content(bar: BoxContainer) -> void:
 	MenuStyle.style_start_button(_button(bar, "SAVE TO MOD", _save))
 
 
-func _large_labeled_row(title: String, field: Control) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	var label := Label.new()
-	label.text = title
-	label.custom_minimum_size.x = 210
-	label.add_theme_font_size_override("font_size", 24)
-	label.add_theme_color_override("font_color", Color.WHITE)
-	row.add_child(label)
-	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(field)
-	return row
+func _large_labeled_row(title: String, field: Control) -> BoxContainer:
+	return EditorRow.create(title, field)
 
 func _update_preview() -> void:
 	if _preview != null:
@@ -349,12 +331,14 @@ func _apply_uploaded_art(path: String) -> void:
 func changes() -> Dictionary:
 	var result: Dictionary = {}
 	for key: String in _fields:
+		if key == "beam_controls": continue
 		if Customization.RANGES.has(key):
 			result[key] = int(draft[key])
 		else:
 			var value := str(draft.get(key, ""))
 			if not value.is_empty():
 				result[key] = value
+	if draft.has("beam_parameters"): result.beam_parameters = draft.beam_parameters.duplicate(true)
 	if not draft.get("ability_presentation", {}).is_empty():
 		result["ability_presentation"] = draft.ability_presentation.duplicate(true)
 	if draft.get("art_focus", {}) is Dictionary and not draft.get("art_focus", {}).is_empty():
@@ -452,6 +436,9 @@ func _commit(value: Dictionary, message: String) -> void:
 	_presentation_scope = ""
 	if is_instance_valid(_scope_picker): _scope_picker.select(0)
 	for key: String in _fields:
+		if key == "beam_controls":
+			_fields[key].load_values(_beam_values())
+			continue
 		if _fields[key] is SpinBox:
 			_fields[key].set_value_no_signal(int(draft[key]))
 		elif key in ["tracer_particle_id", "impact_particle_id"]:
@@ -496,7 +483,7 @@ func _set_presentation_value(key: String, value: String) -> void:
 	if draft.ability_presentation[_presentation_scope].is_empty(): draft.ability_presentation.erase(_presentation_scope)
 
 func _scope_choice(form: Node) -> void:
-	var scope := ThemedDropdown.make(&"tcg_menu")
+	var scope := preload("res://shared/ui/editor_asset_choice.gd").new()
 	scope.name = "AbilityPresentationScope"
 	_scope_picker = scope
 	_add_choice(scope, "All abilities / card defaults", "")
@@ -504,13 +491,24 @@ func _scope_choice(form: Node) -> void:
 		_add_choice(scope, "Normal attack" if key == "__attack__" else key.capitalize(), key)
 	scope.item_selected.connect(func(_index: int) -> void:
 		_presentation_scope = _choice_id(scope)
+		if _fields.has("beam_controls"):_fields.beam_controls.load_values(_beam_values())
 		_refresh_particle_profiles()
 		for key: String in ["sound_effect_id", "projectile_style"]:
 			_select_choice(_fields[key], _presentation_value(key)))
 	form.add_child(_large_labeled_row("Apply to", scope))
 
 func _projectile_choice(form: Node) -> void:
-	var field := ThemedDropdown.make(&"tcg_menu")
+	_fields.beam_controls=preload("res://shared/ui/beam_parameter_editor.gd").new()
+	_fields.beam_controls.load_values(_beam_values())
+	form.add_child(_fields.beam_controls)
+	_fields.beam_controls.parameters_changed.connect(func(values:Dictionary):
+		if _presentation_scope.is_empty():draft.beam_parameters=values
+		else:
+			if not draft.has("ability_presentation"):draft.ability_presentation={}
+			if not draft.ability_presentation.has(_presentation_scope):draft.ability_presentation[_presentation_scope]={}
+			draft.ability_presentation[_presentation_scope].beam_parameters=values
+		_refresh_particle_profiles())
+	var field := preload("res://shared/ui/editor_asset_choice.gd").new()
 	field.custom_minimum_size.y = 62
 	for id: String in Presentation.STYLES:
 		_add_choice(field, "Automatic / selected particle" if id.is_empty() else "None" if id == "__none__" else id.replace("_", " ").capitalize(), id)
@@ -520,3 +518,10 @@ func _projectile_choice(form: Node) -> void:
 		_refresh_particle_profiles())
 	_fields.projectile_style = field
 	form.add_child(_large_labeled_row("Projectile family", field))
+
+func _show_section(index: int) -> void:
+	_shell.sections.select(index)
+	for i in _sections.size(): _sections[i].visible = i == index
+
+func _beam_values() -> Dictionary:
+	return draft.get("ability_presentation",{}).get(_presentation_scope,{}).get("beam_parameters",draft.get("beam_parameters",{}))

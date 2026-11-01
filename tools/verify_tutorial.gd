@@ -551,7 +551,7 @@ func _check_demo_outcome(id: String, demo: TutorialDemoBoard, frames: Array[Dict
 		"t2_frost":
 			ok = frames[0]["a2"].frozen and not cards["a2"].is_frozen
 		"t2_storm":
-			ok = cards["a2"].current_hp == 2 and cards["a2"].current_shield == 1
+			ok = cards["a2"].current_hp == 2 and cards["a2"].current_shield == 2
 		"t2_resist":
 			ok = int(hits[0].result.get("resisted", 0)) == 1 and int(hits[1].result.get("resisted", 0)) == 0
 		"t2_heal":

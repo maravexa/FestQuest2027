@@ -49,6 +49,8 @@ extends Control
 ## Audio popups use the panel as a radio: only unlocked music is listed and selection replaces the
 ## live soundtrack through AudioMgr. The profile Jukebox keeps its full audition/effects behavior.
 var radio_mode: bool = false
+var compact_radio := false
+var _transport_play: Button
 
 ## The 80 / 20 split, as BoxContainer stretch ratios (4 : 1).
 const STAGE_RATIO: float = 4.0
@@ -367,7 +369,8 @@ func _build_ui() -> void:
 	# width; its filter / playing state lives on this controller and survives the fold. The control
 	# block below the stage folds the same way (downward), so the two together hand the visualiser
 	# the whole tab — the point of both folds.
-	CollapsiblePanel.wrap(browser, false)
+	if compact_radio: browser.hide()
+	else: CollapsiblePanel.wrap(browser, false)
 
 	_build_palettes()
 	_select_palette(0, false)
@@ -394,7 +397,7 @@ func _build_stage() -> Control:
 	_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	# The stage is the only child of this column that expands, so it takes every pixel the
 	# now-playing line and the control grid do not — and never drops below STAGE_MIN_HEIGHT.
-	_stage.custom_minimum_size = Vector2(0, STAGE_MIN_HEIGHT)
+	_stage.custom_minimum_size = Vector2(0, 80 if compact_radio else STAGE_MIN_HEIGHT)
 	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(_stage)
 
@@ -418,8 +421,19 @@ func _build_stage() -> Control:
 	_now_playing.add_theme_color_override("font_color", MenuStyle.COIN_GOLD)
 	footer.add_child(_now_playing)
 
-	deck.add_child(_build_control_grid())
-	_controls_wrap = CollapsiblePanel.wrap_edge(deck, CollapsiblePanel.Edge.BOTTOM)
+	var controls := _build_control_grid()
+	deck.add_child(controls)
+	if compact_radio:
+		controls.hide()
+		var transport := HBoxContainer.new()
+		var chrome := preload("res://shared/ui/audio_transport.gd")
+		transport.add_child(chrome.button("◀", "Previous track", _step_track.bind(-1)))
+		_transport_play=chrome.button("▶", "Play / pause battle music", _toggle_music)
+		transport.add_child(_transport_play)
+		transport.add_child(chrome.button("▶|", "Next track", _step_track.bind(1)))
+		footer.add_child(transport)
+		_now_playing.add_theme_font_size_override("font_size",20)
+	else: _controls_wrap = CollapsiblePanel.wrap_edge(deck, CollapsiblePanel.Edge.BOTTOM)
 	return column
 
 
@@ -748,6 +762,11 @@ func _refresh_now_playing() -> void:
 		_now_playing.add_theme_color_override("font_color", Color(0.65, 0.65, 0.72))
 		return
 	var entry: Dictionary = _find_entry(_playing_id)
+	if compact_radio:
+		_now_playing.text = "%s\n%s · %s" % [AudioMgr.music_title(_playing_id), AudioMgr.music_artist(_playing_id), AudioMgr.music_album(_playing_id)]
+		_now_playing.tooltip_text = _now_playing.text
+		_transport_play.text = "▶" if AudioMgr.music_paused else "Ⅱ"
+		return
 	var suffix: String = "  (looping)" if String(entry.get("kind", "")) == "music" else ""
 	# "▶" rather than a music note: the project font has no ♪ glyph and renders it as tofu, while the
 	# triangle is the same one the visualiser selector's arrows already draw from.
@@ -1367,3 +1386,12 @@ func _read_bands() -> PackedFloat32Array:
 		out[i] = clampf((DB_FLOOR + linear_to_db(magnitude)) / DB_FLOOR, 0.0, 1.0)
 		low = high
 	return out
+
+func _step_track(direction: int) -> void:
+	var ids := AudioMgr.music_ids(true)
+	if ids.is_empty(): return
+	var index := ids.find(AudioMgr.current_music())
+	AudioMgr.play_music(ids[posmod(index+direction,ids.size())])
+func _toggle_music() -> void:
+	if AudioMgr.current_music()==&"": _step_track(1)
+	else: AudioMgr.set_music_paused(not AudioMgr.music_paused)

@@ -38,6 +38,15 @@ extends Resource
 ## other damage resistances and the covered stack immunities.
 @export var elemental_resistances: Array[Constants.ElementType] = []
 
+@export_group("Damage Footprint")
+## Auto preserves the authored keyword; explicit shapes affect damage, not delivery/resistance type.
+@export_enum("Auto", "Splash", "Sweep", "Fan") var damage_pattern: int = 0
+@export_range(1, 8) var area_radius: int = 1
+## Number of cells after the primary. Empty/identity cells consume distance and decay.
+@export_range(0, 8) var sweep_distance: int = 2
+@export_range(0, 99) var sweep_decay: int = 0
+@export_range(1, 9, 2) var fan_width: int = 3
+
 @export_group("VFX")
 ## The unified projectile SHAPE this ability fires (the element supplies the palette). Authored as an
 ## int matching ProjectileShape.Kind; 0 = Auto derives the shape from attack_type (SPELL→ball,
@@ -45,6 +54,12 @@ extends Resource
 @export_enum("Auto", "Ball", "Bolt", "Cone", "Beam", "Burst", "None") var projectile_shape: int = 0
 ## Size multiplier for this ability's projectile/impact VFX (1.0 = nominal). Cosmetic only.
 @export var vfx_scale: float = 1.0
+@export_enum("Static", "Forward", "Backward") var beam_flow: int = 0
+@export_range(0, 600, 5) var beam_flow_velocity: float = 60.0
+@export var beam_core_visible: bool = true
+@export_enum("Orbit", "Twisted pair") var beam_orbit_pattern: int = 0
+@export_range(0.25, 3.0, 0.25) var beam_density: float = 1.0
+
 ## Optional shared ParticlePreset id used for the projectile's travel path. Empty preserves the
 ## classic damage tracer; "__none__" explicitly hides it. Cosmetic only.
 @export var tracer_particle_id: StringName = &""
@@ -119,3 +134,6 @@ func get_keyword_count(fallback: int) -> int:
 ## Resist reduction as a 0.0-1.0 fraction, for damage-multiplier math: dmg * (1.0 - get_resist_fraction()).
 func get_resist_fraction() -> float:
 	return float(get_resist_pct()) / 100.0
+
+@export var cast_sound_id: StringName = &""
+@export var spawn_sound_id: StringName = &""

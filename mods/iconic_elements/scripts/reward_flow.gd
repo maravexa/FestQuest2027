@@ -262,7 +262,7 @@ func settle() -> Dictionary:
 			_settlement.note = error
 			return _settlement.duplicate(true)
 		files[achievements.ACHIEVEMENTS_FILE] = prepared.data
-	var saved: Error = _root().get_node("CurrencyMgr").apply_currency_transaction(CURRENCY_ID, "iconic_elements:reward:" + token, amount, files, profile_id)
+	var saved: Error = _root().get_node("CurrencyMgr").apply_currency_transaction(CURRENCY_ID, "iconic_elements:reward:" + token, amount, files, profile_id, false, "Campaign victory" if won else "Campaign defeat")
 	if saved != OK:
 		error = "Rewards could not finish saving (%s). Pending rewards will recover when storage is available." % error_string(saved)
 		_settlement.note = error

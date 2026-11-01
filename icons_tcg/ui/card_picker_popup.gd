@@ -80,6 +80,7 @@ func _build() -> void:
 	# A single click loads + closes (the sandbox spawn-menu pattern). SideFilterLayout inserts the grid
 	# + lifted filter column above Close.
 	_browser = _CARD_BROWSER_SCENE.instantiate()
+	_browser.menu_tiles = true
 	_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_browser.card_selected.connect(func(def: CardDefinition) -> void: card_picked.emit(def))

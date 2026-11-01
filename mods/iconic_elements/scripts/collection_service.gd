@@ -15,6 +15,10 @@ const CURRENCY_ID := Economy.CURRENCY_ID
 const INCOMPLETE_GROUP_KEY := 13
 const INCOMPLETE_GROUP_LABEL := "INCOMPLETE DECKS"
 const INCOMPLETE_GROUP_COLOR := Color("#E07A5F")
+static var _definition_scope:=""
+static var _definition_templates:Dictionary={}
+static var _definition_hits:=0
+static var _definition_misses:=0
 var catalog
 var error := ""
 var _scope := ""
@@ -168,7 +172,7 @@ func purchase(id: String, amount: int = 1) -> Error:
 	var candidate := _state.duplicate(true)
 	candidate.owned[id] = int(candidate.owned.get(id, 0)) + amount
 	candidate.progression.bought = true
-	return _exchange(candidate, -price)
+	return _exchange(candidate, -price, "Purchase: %s ×%d" % [catalog.cards[id].name, amount])
 
 func sell_price(id: String) -> int:
 	return Economy.sell_price(catalog.cards.get(id, {}))
@@ -209,11 +213,11 @@ func sell(id: String) -> Error:
 	var candidate := _state.duplicate(true)
 	candidate.owned[id] = owned_count(id) - 1
 	candidate.progression.sold = true
-	return _exchange(candidate, sell_price(id))
+	return _exchange(candidate, sell_price(id), "Sale: " + str(catalog.cards[id].name))
 
-func _exchange(candidate: Dictionary, amount: int) -> Error:
+func _exchange(candidate: Dictionary, amount: int, reason: String = "Collection transaction") -> Error:
 	var identity := "iconic_elements:collection:%s" % Crypto.new().generate_random_bytes(16).hex_encode()
-	var result: Error = CurrencyMgr.apply_currency_transaction(CURRENCY_ID, identity, amount, {FILE_NAME: candidate}, str(ProfileMgr.get_profile_id()))
+	var result: Error = CurrencyMgr.apply_currency_transaction(CURRENCY_ID, identity, amount, {FILE_NAME: candidate}, str(ProfileMgr.get_profile_id()), false, reason)
 	if result == OK:
 		_state = candidate
 		error = ""
@@ -298,16 +302,49 @@ func set_identity(id: String, mark: int, portrait_card_id: String) -> Error:
 		return _write(candidate)
 	return ERR_DOES_NOT_EXIST
 
-func card_definition(id: String, include_art := true) -> CardDefinition:
+# One active authored snapshot; menu resources are shared read-only, never player drafts.
+static var _menu_scope := ""
+static var _menu_cards: Dictionary = {}
+static var _menu_definitions: Dictionary = {}
+func menu_definition_snapshot() -> Dictionary:
+	var scope := ProfileMgr.get_profile_dir()
+	# Compare authored data once per view/rebuild, rather than hashing every visible definition
+	# on every open. Deep equality also detects direct in-memory customization edits.
+	if scope != _menu_scope or _menu_cards != catalog.cards:
+		_menu_scope = scope
+		_menu_cards = catalog.cards.duplicate(true)
+		_menu_definitions = {}
+	return _menu_definitions
+
+func card_definition(id: String, include_art := true, read_only_menu := false) -> CardDefinition:
 	if not catalog.cards.has(id):
 		return null
 	var card: Dictionary = catalog.cards[id]
-	var definition: CardDefinition = Adapter.make_definition(card, include_art)
+	var definition:CardDefinition
+	if include_art:
+		definition=Adapter.make_definition(card,true)
+	else:
+		var scope:String=ProfileMgr.get_profile_dir()
+		if _definition_scope!=scope:_definition_scope=scope;_definition_templates.clear()
+		var revision:String=JSON.stringify(card).sha256_text()
+		var cached:Dictionary=_definition_templates.get(id,{})
+		if str(cached.get("revision",""))==revision:
+			_definition_hits+=1
+			if read_only_menu: return cached.definition
+			definition=cached.definition.duplicate(true)
+		else:
+			_definition_misses+=1
+			definition=Adapter.make_definition(card,false)
+			_definition_templates[id]={"revision":revision,"definition":definition if read_only_menu else definition.duplicate(true)}
 	definition.id = StringName(id)
 	# The shared browser's grouped ordering uses this numeric field. In the
 	# Elements-only collection it represents the card's element, not a core guild.
 	definition.faction = int(card.get("element", 0))
 	definition.set_meta("season_label", SEASON)
+	if not include_art:
+		_definition_templates[id].definition.id = definition.id
+		_definition_templates[id].definition.faction = definition.faction
+		_definition_templates[id].definition.set_meta("season_label", SEASON)
 	return definition
 
 ## Converts one Original deck record into the shared picker-entry contract. The display resource
@@ -564,7 +601,7 @@ func claim_quest(rare_id: String = "") -> Error:
 		candidate.owned[rare_id] = int(candidate.owned.get(rare_id, 0)) + 1
 		candidate.progression.rare_weapon = rare_id
 	candidate.progression.quest = int(quest.index) + 1
-	return _exchange(candidate, int(quest.reward))
+	return _exchange(candidate, int(quest.reward), "Quest reward")
 
 func prepare_match_progress(won: bool, level: int, hp: int, max_hp: int, details: Dictionary = {}) -> Dictionary:
 	if not _current():
@@ -598,4 +635,4 @@ func upgrade_card(id: String) -> Error:
 			deck.cards[deck.cards.find(id)] = upgraded_id
 			if deck.portrait_card_id == id and not id in deck.cards:
 				deck.portrait_card_id = upgraded_id
-	return _exchange(candidate, -Economy.UPGRADE_COST)
+	return _exchange(candidate, -Economy.UPGRADE_COST, "Upgrade: " + str(catalog.cards[id].name))

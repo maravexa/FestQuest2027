@@ -66,16 +66,24 @@ func run() -> void:
 	check(not AV.external_root_allowed("relative/sounds", "/repo", "/profiles"), "relative bundle rejected")
 	var poison := {"type":"semantic_av","semantic":"poison_applied"}
 	var key := &"elements_private/38" if AV.original_stream("38") != null else &"attack_poison"
+	var emitted: Array = []
+	var listener := func(id: StringName, _stream: AudioStream, _voice: AudioStreamPlayer) -> void:
+		if id == key: emitted.append(id)
+	AudioMgr.sfx_started.connect(listener)
 	AudioMgr._last_played_ms.erase(key)
 	AV.play(poison, {"sound_effect_id":"__none__"})
 	check(not AudioMgr._last_played_ms.has(key), "explicit card silence")
 	AV.play(poison)
 	var first := int(AudioMgr._last_played_ms.get(key, -1))
 	AV.play(poison)
-	check(first >= 0 and int(AudioMgr._last_played_ms[key]) == first, "50ms guard coalesces immediate repeat")
+	# Original placements preserve overlapping voices; only generic fallback
+	# uses the repeat guard. Millisecond equality does not prove coalescing.
+	check(first >= 0 and emitted.size() == (2 if str(key).begins_with("elements_private/") else 1),
+		"private repeats preserve voices; generic repeats coalesce")
 	AudioMgr._last_played_ms[key] = Time.get_ticks_msec() - 51
 	AV.play(poison)
-	check(int(AudioMgr._last_played_ms[key]) > first - 51, "later repeat admitted")
+	check(emitted.size() == (3 if str(key).begins_with("elements_private/") else 2), "later repeat admitted")
+	AudioMgr.sfx_started.disconnect(listener)
 	AudioMgr.set_muted(&"sfx", true)
 	AV.play(poison)
 	check(AudioServer.is_bus_mute(AudioServer.get_bus_index("SFX")), "SFX mute applies to private and fallback players")

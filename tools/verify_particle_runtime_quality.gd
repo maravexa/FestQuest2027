@@ -124,8 +124,8 @@ func _ready() -> void:
 			"beam uses bounded native shaft geometry")
 		_check(beam_visual.style == 2 and is_equal_approx(beam_visual.length, 300.0),
 			"fire beam spans the exact source-target path")
-		_check(beam_visual.count <= 64 and is_equal_approx(beam_visual.radius, 1.0),
-			"orbit/flame geometry has bounded density and card-relative width")
+		_check(beam_visual.count <= 64 and is_equal_approx(beam_visual.radius, 2.5),
+			"orbit/flame geometry retains bounded density and damage-five classic scale")
 		beam_overlay.queue_free()
 		MiniGameSettings.set_video(&"tcg", &"particle_quality", original)
 

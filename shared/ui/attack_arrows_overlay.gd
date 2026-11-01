@@ -34,11 +34,15 @@ class FlashRequest extends RefCounted:
 	var impact_particle_id: StringName = &""
 	var particle_context: StringName = &"core"
 	var sound_effect_id: StringName = &""
+	var tracer_options: Dictionary = {}
+	var cast_sound_id: StringName = &""
+	var authored_audio_at_impact := false
 	var impact_color_override: Color = Color.TRANSPARENT
 	## Suppressed self-tracers can place their impact immediately while retaining
 	## the ordinary effect lifetime for completion and cleanup.
 	var instant_impact := false
 	var travel_seconds := -1.0
+	var source_occlusion := Rect2()
 	var _arrival_emitted := false
 
 	func emit_arrived() -> void:
@@ -54,6 +58,8 @@ class FlashRequest extends RefCounted:
 		damage = p_damage
 		element = p_element
 
+const TracerConfiguration = preload("res://shared/vfx/tracer_configuration.gd")
+const BeamParameters = preload("res://shared/vfx/beam_parameters.gd")
 const ParticleLibrary = preload("res://shared/util/particle_preset_library.gd")
 const ParticlePathEffect = preload("res://shared/vfx/particle_path_effect_2d.gd")
 const ElementDefaults = preload("res://shared/vfx/element_particle_defaults.gd")
@@ -74,6 +80,7 @@ const Quality = preload("res://shared/vfx/particle_quality.gd")
 ##   is_preview: bool,        # hover damage preview — static + translucent (a persistent subset)
 ##   attack_type: int,        # Constants.AttackType picking the silhouette; -1 = classic arrow
 ## }
+signal flash_request_added(request: FlashRequest)
 var _arrows: Array[Dictionary] = []
 var _particle_effects: Array[Node2D] = []
 var _particle_quality_game: StringName = &"tcg"
@@ -176,6 +183,7 @@ func _process(delta: float) -> void:
 			if arrow.age >= arrow.total_lifetime:
 				to_remove.append(i)
 		else:
+			_sync_planning_visual(arrow)
 			# Persistent arrows with a live source need a redraw every frame so that
 			# stance-dependent values (damage, element) are always current.
 			if arrow.has("source"):
@@ -220,10 +228,28 @@ func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, elem
 	add_flash_request(request)
 
 ## Preferred named request surface. Keep add_flash_arrow as a bounded compatibility adapter.
+## Keep source-card coverage while drawing arrivals above target cards. This
+## changes only visible geometry, never the request anchors or arrival deadline.
+static func _source_edge(origin: Vector2, target: Vector2, rect: Rect2) -> Vector2:
+	if not rect.has_area() or not rect.has_point(origin): return origin
+	if rect.has_point(target): return target
+	var direction := target - origin
+	var fraction := 1.0
+	if direction.x > 0: fraction = minf(fraction, (rect.end.x - origin.x) / direction.x)
+	elif direction.x < 0: fraction = minf(fraction, (rect.position.x - origin.x) / direction.x)
+	if direction.y > 0: fraction = minf(fraction, (rect.end.y - origin.y) / direction.y)
+	elif direction.y < 0: fraction = minf(fraction, (rect.position.y - origin.y) / direction.y)
+	return origin + direction * clampf(fraction, 0.0, 1.0)
+
 func add_flash_request(request: FlashRequest) -> void:
 	if _particle_quality_game == &"tcg" and request.particle_context == &"core":
 		if request.tracer_particle_id == &"": request.tracer_particle_id = ElementDefaults.tracer_for(request.element)
 		if request.impact_particle_id == &"": request.impact_particle_id = ElementDefaults.impact_for(request.element)
+	if request.cast_sound_id != &"": AudioMgr.play_sfx(request.cast_sound_id,0.0,get_instance_id())
+	if request.authored_audio_at_impact:
+		var impact_sound := request.sound_effect_id
+		var audio_owner := get_instance_id()
+		request.arrived.connect(func(): AudioMgr.play_sfx(impact_sound,0.0,audio_owner), CONNECT_ONE_SHOT)
 	_idle_notified = false
 	var inv := get_global_transform().affine_inverse()
 	var local_offset: Vector2 = inv.basis_xform(request.offset)
@@ -245,9 +271,10 @@ func add_flash_request(request: FlashRequest) -> void:
 			request.impact_color_override.darkened(0.25), request.impact_color_override,
 			request.impact_color_override.lightened(0.28)])
 	var travel_time := 0.0 if request.instant_impact else (request.travel_seconds if request.travel_seconds >= 0.0 else TRAVEL_TIME * life_scale)
+	var visible_from := _source_edge(request.from_global + request.offset, request.to_global + request.offset, request.source_occlusion) - request.offset
 	_arrows.append({
 		"request": request,
-		"from_pos": inv * request.from_global + local_offset,
+		"from_pos": inv * visible_from + local_offset,
 		"to_pos": inv * request.to_global + local_offset,
 		"damage": request.damage,
 		"element": request.element,
@@ -279,14 +306,15 @@ func add_flash_request(request: FlashRequest) -> void:
 		var effect: Node2D = ParticlePathEffect.new()
 		_track_particle_effect(effect)
 		effect.configure_tracer(tracer_preset, _arrows.back().from_pos, _arrows.back().to_pos,
-			_arrows.back().travel_time, _arrows.back().total_lifetime, _arrows.back().vfx_scale,
+			_arrows.back().travel_time, _arrows.back().total_lifetime, _arrows.back().vfx_scale * BeamParameters.damage_scale(request.damage),
 			_particle_quality_game, _inherited_particle_colors(tracer_preset, request.element,
-				request.color_override))
+				request.color_override), request.tracer_options)
 	elif tracer_preset != null:
 		# Budget pressure falls back to the readable classic line; never hide the action.
 		_arrows.back()["custom_tracer"] = false
 	set_process(true)
 	queue_redraw()
+	flash_request_added.emit(request)
 	flash_arrow_added.emit(request.from_global, request.to_global, request.damage, request.element,
 		request.attack_type, request.tracer_particle_id, request.impact_particle_id,
 		request.sound_effect_id)
@@ -368,6 +396,7 @@ func _inherited_particle_colors(preset: Resource, element: int,
 ## get_active_attack_type() for live updates (a stance flip can change all three).
 ## Optional: offset — a global-space perpendicular displacement for a parallel tracer lane.
 func set_persistent_arrows(arrow_data: Array[Dictionary]) -> void:
+	_clear_planning_visuals(false)
 	# Remove existing persistent arrows, keep flash arrows and translucent hover-preview arrows
 	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return not a.is_persistent or a.get("is_preview", false))
 
@@ -389,7 +418,9 @@ func set_persistent_arrows(arrow_data: Array[Dictionary]) -> void:
 		}
 		if data.has("source"):
 			entry["source"] = data["source"]
+		entry["presentation_data"] = data.duplicate()
 		_arrows.append(entry)
+		_sync_planning_visual(entry)
 
 	# Ensure _process is running so persistent arrows with live sources get redrawn each frame.
 	if not _arrows.is_empty():
@@ -398,6 +429,7 @@ func set_persistent_arrows(arrow_data: Array[Dictionary]) -> void:
 
 ## Clear persistent arrows only (flash arrows animate on their own; preview arrows persist).
 func clear_persistent_arrows() -> void:
+	_clear_planning_visuals(false)
 	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return not a.is_persistent or a.get("is_preview", false))
 	queue_redraw()
 
@@ -409,6 +441,7 @@ func clear_persistent_arrows() -> void:
 ## arrow), so a hover preview reads as the same melee bar / dart run / spell wave the hit will draw.
 ## Optional: offset — a global-space perpendicular displacement for parallel return tracers.
 func set_preview_arrows(arrow_data: Array[Dictionary]) -> void:
+	_clear_planning_visuals(true)
 	# Remove existing preview arrows, keep flash and end-of-combat persistent arrows
 	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return not a.get("is_preview", false))
 
@@ -427,20 +460,27 @@ func set_preview_arrows(arrow_data: Array[Dictionary]) -> void:
 			"hold_time": 0.0,
 			"is_persistent": true,
 			"is_preview": true,
+			"presentation_data": data.duplicate(),
 			"attack_type": int(data.get("attack_type", -1)),
 		})
 
+	for entry in _arrows:
+		if entry.get("is_preview",false):_sync_planning_visual(entry)
 	if not _arrows.is_empty():
 		set_process(true)
 	queue_redraw()
 
 ## Clear hover-preview arrows only (flash + persistent arrows are left untouched).
 func clear_preview_arrows() -> void:
+	_clear_planning_visuals(true)
 	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return not a.get("is_preview", false))
 	queue_redraw()
 
 ## Clear everything.
 func clear_all() -> void:
+	AudioMgr.stop_sfx_owner(get_instance_id())
+	_clear_planning_visuals(false)
+	_clear_planning_visuals(true)
 	var had_active := not is_idle()
 	var cancelled_generation := _generation
 	_generation += 1
@@ -875,3 +915,42 @@ func _motion_bias(motion: int) -> Vector2:
 			return Vector2(0.0, 1.0)
 		_:  # FLICKER / SWIRL / MIST / DUST / SPARK — outward
 			return Vector2.ZERO
+
+func _clear_planning_visuals(preview: bool) -> void:
+	for arrow in _arrows:
+		if not arrow.is_persistent or bool(arrow.get("is_preview",false))!=preview:continue
+		var visual: Node=arrow.get("planning_visual")
+		if is_instance_valid(visual):visual.queue_free()
+		arrow.erase("planning_visual");arrow.erase("planning_key")
+
+func _sync_planning_visual(arrow: Dictionary) -> void:
+	if _particle_quality_game!=&"tcg":return
+	var data: Dictionary=arrow.get("presentation_data",{})
+	var source: Object=data.get("source",arrow.get("source"))
+	var element: int=int(arrow.element)
+	var damage: int=int(arrow.damage)
+	if is_instance_valid(source) and not bool(arrow.get("is_preview",false)):
+		if source.has_method("get_active_element"):element=source.get_active_element()
+		if source.has_method("get_effective_attack"):damage=source.get_effective_attack()
+	var config:=TracerConfiguration.resolve(TracerConfiguration.ability_for(source),element)
+	for key in ["shape","vfx_scale","tracer_particle_id","impact_particle_id","tracer_options"]:
+		if data.has(key):config[key]=data[key]
+	var fingerprint := hash([config,element,damage,arrow.from_pos,arrow.to_pos,Quality.tier(_particle_quality_game)])
+	if arrow.get("planning_key")==fingerprint:return
+	var old: Node=arrow.get("planning_visual")
+	if is_instance_valid(old):old.queue_free()
+	arrow.erase("planning_visual");arrow["planning_key"]=fingerprint
+	arrow["shape"]=config.shape;arrow["vfx_scale"]=config.vfx_scale
+	arrow["custom_tracer"]=false;arrow["suppress_tracer"]=config.tracer_particle_id==&"__none__"
+	var preset: Resource=_particle_preset(config.tracer_particle_id,&"core") if Quality.enabled(_particle_quality_game) else null
+	if preset==null:return
+	var planning_count:=0
+	for entry in _arrows:
+		if is_instance_valid(entry.get("planning_visual")):planning_count+=1
+	if planning_count>=Quality.active_effect_cap(_particle_quality_game):return
+	var effect := ParticlePathEffect.new();add_child(effect)
+	effect.configure_tracer(preset,arrow.from_pos,arrow.to_pos,0.01,3600.0,config.vfx_scale*BeamParameters.damage_scale(damage),_particle_quality_game,_inherited_particle_colors(preset,element,Color.TRANSPARENT),config.tracer_options)
+	effect.make_persistent()
+	effect.modulate.a=PREVIEW_OPACITY if bool(arrow.get("is_preview",false)) else 1.0
+	arrow["planning_visual"]=effect;arrow["custom_tracer"]=true
+	arrow["path_bound_tracer"]=bool(preset.path_bound_tracer)

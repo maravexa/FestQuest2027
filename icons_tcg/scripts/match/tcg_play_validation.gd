@@ -41,7 +41,10 @@ static func equip(board: TCGBoardState, side: bool, index: int, points: int,
 static func special(board: TCGBoardState, side: bool, index: int, points: int,
 		target: TCGCardInstance, auxiliary: Variant) -> TCGCardInstance:
 	var card: TCGCardInstance = _hand_card(board, side, index, points, [Constants.CardClass.SPECIAL])
-	if card == null or (target != null and not target.is_targetable_by(side)):
+	if card == null or (target != null and not target.can_be_targeted_by(side)):
+		return null
+	var footprint := card.definition.get_special_ability()
+	if footprint != null and footprint.damage_pattern == 2 and auxiliary != null and (not auxiliary is Dictionary or typeof(auxiliary.get("direction")) != TYPE_INT or int(auxiliary.direction) not in [-1, 1]):
 		return null
 	# An explicit Regrowth identity is a strict choice, not a hint. Validate it before the resolver
 	# removes/spends the Special; null remains the legacy AI/older-peer fallback.

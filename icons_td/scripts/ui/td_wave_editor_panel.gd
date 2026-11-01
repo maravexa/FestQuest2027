@@ -31,6 +31,7 @@ func _init() -> void:
 	custom_minimum_size = Vector2(340, 0)
 	horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(_build())
+	preload("res://shared/ui/design/form_adapter.gd").apply.call_deferred(self)
 
 ## Points the panel at a freshly loaded map and rebuilds the UI from its waves. Call from the editor's
 ## _load_map (after the def is loaded).
@@ -44,6 +45,7 @@ func bind(def: TDMapDef) -> void:
 	_count_spin.tooltip_text = "Authored opening waves; generated waves continue indefinitely." if _def.endless else "Total waves to clear."
 	_count_spin.set_value_no_signal(_def.waves.size())
 	_rebuild_list()
+	preload("res://shared/ui/design/form_adapter.gd").apply.call_deferred(self)
 
 # ---------------------------------------------------------------------------
 # UI construction (static chrome)
@@ -52,7 +54,8 @@ func bind(def: TDMapDef) -> void:
 func _build() -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
-	box.custom_minimum_size = Vector2(320, 0)
+	box.custom_minimum_size = Vector2(0, 0)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	box.add_child(_section("Waves"))
 
@@ -117,6 +120,7 @@ func _set_wave_count(count: int) -> void:
 	while _def.waves.size() < count:
 		_def.waves.append(_default_wave())
 	_rebuild_list()
+	preload("res://shared/ui/design/form_adapter.gd").apply.call_deferred(self)
 
 func _rebuild_list() -> void:
 	for child: Node in _list.get_children():
@@ -163,7 +167,8 @@ func _build_wave_entry(index: int) -> Control:
 		var gs: Array = wave.get("groups", [])
 		gs.append({"rarity": Constants.Rarity.COMMON, "count": 6, "boss": false})
 		wave["groups"] = gs
-		_rebuild_list())
+		_rebuild_list()
+		preload("res://shared/ui/design/form_adapter.gd").apply.call_deferred(self))
 	col.add_child(add_btn)
 	return panel
 
@@ -171,7 +176,9 @@ func _build_wave_entry(index: int) -> Control:
 func _build_group_row(wave: Dictionary, g_idx: int) -> Control:
 	var groups: Array = wave.get("groups", [])
 	var g: Dictionary = groups[g_idx]
-	var row := HBoxContainer.new()
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation",8)
+	row.add_theme_constant_override("v_separation",8)
 	row.add_theme_constant_override("separation", 5)
 
 	var rarity_opt := ThemedDropdown.make(&"td_menu")
@@ -203,7 +210,8 @@ func _build_group_row(wave: Dictionary, g_idx: int) -> Control:
 	del.pressed.connect(func() -> void:
 		groups.remove_at(g_idx)
 		wave["groups"] = groups
-		_rebuild_list())
+		_rebuild_list()
+		preload("res://shared/ui/design/form_adapter.gd").apply.call_deferred(self))
 	row.add_child(del)
 	return row
 
@@ -251,8 +259,8 @@ func _section(text: String) -> Label:
 	return EditorWidgets.section_header(text, Color("#E0C341"))
 
 
-func _labeled(text: String, control: Control) -> HBoxContainer:
-	return EditorWidgets.labeled_row(text, control, 110)
+func _labeled(text: String, control: Control) -> BoxContainer:
+	return preload("res://shared/ui/editor_field_row.gd").create(text,control)
 
 func _float_spin(value: float, lo: float, hi: float, step: float, setter: Callable) -> SpinBox:
 	var s := SpinBox.new()

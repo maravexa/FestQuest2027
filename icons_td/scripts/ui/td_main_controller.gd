@@ -36,6 +36,7 @@ var _particle_editor_button: Button = null
 var _particle_editor_instance: Control = null
 
 func _ready() -> void:
+	preload("res://shared/ui/design/main_menu_layout.gd").install.call_deferred(self)
 	# Menu music, matching TCGMainController: this is the IconsTD root, the one screen every route
 	# into and back out of the layer passes through. play_music() no-ops on the track already
 	# playing, so the loop rides across the menus and across returning from a level rather than
@@ -137,7 +138,7 @@ func _add_particle_editor_button() -> void:
 	col.move_child(btn, _exit_btn.get_index())
 	btn.pressed.connect(_open_particle_editor)
 	MenuStyle.normalize_button_fonts([_campaign_btn, _quickplay_btn, _mods_btn,
-		_map_editor_button, btn, _exit_btn], 120, 16, 0.85)
+		_map_editor_button, btn, _exit_btn], 40, 20, 1.0, true)
 
 
 func _on_devtools_changed(_enabled: bool) -> void:
@@ -182,6 +183,7 @@ func _open_map_editor() -> void:
 		_profile_bar.visible = false
 	var host := EditorTabHost.new()
 	host.content_scale = 1.0
+	host.adaptive_tools = true
 	host.primary_editor = TDMapEditor.new()
 	host.primary_label = "MAP EDITOR"
 	# The unified top bar rides on the editor too (its ✕ = close); the host builds it

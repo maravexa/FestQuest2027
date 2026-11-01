@@ -18,6 +18,18 @@ var _art_subscriptions: Dictionary = {}
 var _pending_art: Dictionary = {}
 var _binding_generation := 0
 var _build_builtin_filters := true
+## Opt-in before mounting. Synchronous battle/popup consumers retain their immediate widget contract.
+var phased_initialization := false
+var initialized := false
+signal initialization_finished(success: bool)
+
+## Hosts must await this before accessing filter widgets or moving their containers.
+func wait_initialized() -> bool:
+	if initialized: return is_inside_tree() and not is_queued_for_deletion()
+	if not is_inside_tree() or is_queued_for_deletion(): return false
+	return await initialization_finished
+
+var _filter_accordion: Node
 var _update_depth := 0
 var _refresh_pending := false
 
@@ -69,6 +81,7 @@ signal filter_sync_toggled(enabled: bool)
 const NEUTRAL_FILL_META: StringName = FILTER_CHIPS.NEUTRAL_FILL_META
 
 ## Optional presentation/ownership seams for detached catalogues; defaults preserve core behavior.
+var menu_tiles := false
 var tile_factory: Callable
 var copy_count_provider: Callable
 ## Optional display-only binding. The catalogue still uses CardDefinition for identity/filtering.
@@ -90,6 +103,10 @@ var _filter_guild: int = -1         # -1 = all, or Constants.GuildFaction value
 var _filter_season: int = -1        # -1 = all, or Constants.Season value
 var _sort_field: String = "guild"   # name, guild, rarity, hp, dmg, shd, spd
 var _sort_ascending: bool = true
+var _stacked := false
+var _scroll_header: Control
+var _header_height_provider: Callable
+var _header_height := 0.0
 var _card_size: Vector2 = Vector2(240, 340)
 var _owned_only: bool = false       # when true, show only cards the player owns (deck builder)
 # When true the grid ignores the per-profile season unlock (StatsMgr.is_season_unlocked) and shows
@@ -209,7 +226,7 @@ var _filter_sync_available: bool = false
 
 ## The row holding GROUP / UNLOCKED / SYNC, and the separation it shares with the filter grids
 ## above so the toggles land in the same columns.
-var _toggle_row: HBoxContainer = null
+var _toggle_row: GridContainer = null
 const TOGGLE_ROW_SEPARATION: int = 4
 ## How much of the toggle line one toggle occupies — a quarter, matching the four-across filter
 ## grids. Three toggles therefore fill three quarters and the fourth column stays empty.
@@ -242,6 +259,8 @@ const VIEWPORT_BUFFER_ROWS: int = 2
 ## scrollbar across the whole catalogue asks for a completely fresh window at once — so that even
 ## then the frame stays inside its budget and the remainder lands on the next one.
 const BIND_BUDGET_MS: float = 5.0
+var _bind_budget_frame := -1
+var _bind_budget_used_us := 0
 
 ## Horizontal / vertical gap between tiles. Was a FlowContainer theme constant; the uniform grid
 ## computes positions itself, so it owns the spacing too.
@@ -299,6 +318,9 @@ var _sort_row: GridContainer = null
 # Card preview
 var _card_preview: CardPreviewController = null
 
+var _pending_guild_buttons: Array = []
+var _building_guild_buttons := false
+
 func _ready() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -308,10 +330,14 @@ func _ready() -> void:
 	var skins := get_node_or_null("/root/CardSkinMgr")
 	if skins != null and skins.has_signal("active_skin_changed"):
 		skins.active_skin_changed.connect(_on_active_art_changed)
-	_build_ui()
+	await _build_ui()
+	if not is_inside_tree() or is_queued_for_deletion(): return
+	initialized = true
+	var ready_started := Time.get_ticks_usec()
 	# The card list is ready in this one call — there is no progressive load any more, because the
 	# grid no longer needs a widget per card before it can show anything.
 	_reload_source_cards()
+	if phased_initialization: FrameWorkBudget.charge(ready_started)
 	_refresh_card_grid()
 	var mod_loader := get_node_or_null("/root/ModLoader")
 	if mod_loader:
@@ -321,9 +347,12 @@ func _ready() -> void:
 		mod_loader.mod_enabled_changed.connect(
 			func(_id: StringName, _on: bool) -> void: _on_mods_reloaded())
 
+	initialization_finished.emit(true)
+
 ## Drops the tiles when the parent (e.g. the deck builder) is closed, so a bind queued for this
 ## frame cannot resume against a freed grid.
 func _on_tree_exiting() -> void:
+	if not initialized: initialization_finished.emit(false)
 	for tile: HandCard in _tiles:
 		_park_tile(tile)
 	_pool_ready = false
@@ -411,6 +440,20 @@ func set_grouped(grouped: bool) -> void:
 	_refresh_card_grid()
 	if _group_toggle != null:
 		_set_filter_button_active(_group_toggle, grouped)
+
+func set_stacked(enabled: bool) -> void:
+	_stacked = enabled
+	_relayout_grid()
+
+func is_stacked() -> bool:
+	return _stacked
+
+func set_scroll_header(header: Control, height_provider: Callable = Callable()) -> void:
+	_scroll_header = header
+	_header_height_provider = height_provider
+	if header.get_parent() != null: header.reparent(_card_grid)
+	else: _card_grid.add_child(header)
+	_relayout_grid()
 
 func is_grouped() -> bool:
 	return _grouped
@@ -726,12 +769,16 @@ func _relayout_grid() -> void:
 		_columns = maxi(1, int(floorf((avail + TILE_H_SEPARATION) / (_card_size.x + TILE_H_SEPARATION))))
 	else:
 		_columns = maxi(1, _columns)
-	_row_stride = _card_size.y + TILE_V_SEPARATION
+	_row_stride = maxf(48.0, _card_size.y * 0.28) if _stacked else _card_size.y + TILE_V_SEPARATION
+	_header_height = maxf(0.0, float(_header_height_provider.call()) if _header_height_provider.is_valid() else _card_size.y) if is_instance_valid(_scroll_header) else 0.0
+	if is_instance_valid(_scroll_header):
+		_scroll_header.position = Vector2.ZERO
+		_scroll_header.size = Vector2(avail, _header_height)
 
 	var rows: int = int(ceilf(float(_slots.size()) / float(_columns)))
 	# The surface reports the height of the WHOLE list even though it holds a screenful of tiles —
 	# that is what gives the scrollbar an honest range to travel over.
-	var content_h: float = maxf(0.0, float(rows) * _row_stride - TILE_V_SEPARATION)
+	var content_h: float = _header_height + (float(rows - 1) * _row_stride + _card_size.y if rows > 0 else 0.0)
 	_card_grid.custom_minimum_size = Vector2(0, content_h)
 	_window_dirty = true
 	set_process(true)
@@ -741,7 +788,7 @@ func _relayout_grid() -> void:
 func _slot_position(index: int) -> Vector2:
 	var col: int = index % _columns
 	var row: int = index / _columns
-	return Vector2(float(col) * (_card_size.x + TILE_H_SEPARATION), float(row) * _row_stride)
+	return Vector2(float(col) * (_card_size.x + TILE_H_SEPARATION), _header_height + float(row) * _row_stride)
 
 
 ## The half-open slot range the viewport covers. `pad` adds VIEWPORT_BUFFER_ROWS either side — the
@@ -750,7 +797,8 @@ func _window_slot_range(pad: bool = true) -> Vector2i:
 	if _slots.is_empty() or _row_stride <= 0.0:
 		return Vector2i(0, 0)
 	var buffer: int = VIEWPORT_BUFFER_ROWS if pad else 0
-	var view_top: float = float(_card_grid_scroll.scroll_vertical)
+	var view_top: float = float(_card_grid_scroll.scroll_vertical) - _header_height
+	if _stacked: buffer += ceili(_card_size.y / _row_stride)
 	var view_h: float = maxf(_card_grid_scroll.size.y, _row_stride)
 	var first_row: int = maxi(0, int(floorf(view_top / _row_stride)) - buffer)
 	var last_row: int = int(floorf((view_top + view_h) / _row_stride)) + buffer
@@ -791,11 +839,27 @@ func _update_window() -> void:
 	# order matters exactly when the budget runs out — a scrollbar thrown down the list — and binding
 	# the buffer first would spend that frame's whole budget above the viewport, leaving the rows
 	# under the cursor blank for another frame.
-	var deadline_us: int = Time.get_ticks_usec() + int(BIND_BUDGET_MS * 1000.0)
+	# Resizes/filter refreshes can invoke this several times in one frame. They
+	# share the same budget rather than each granting another five milliseconds.
+	var frame := Engine.get_process_frames()
+	if frame != _bind_budget_frame:
+		_bind_budget_frame = frame
+		_bind_budget_used_us = 0
+	var binding_started := Time.get_ticks_usec()
+	var deadline_us: int = binding_started + mini(FrameWorkBudget.remaining_us(), maxi(0, int(BIND_BUDGET_MS * 1000.0) - _bind_budget_used_us))
 	var visible: Vector2i = _window_slot_range(false)
 	var pending: bool = _bind_range(visible.x, visible.y, deadline_us)
 	if not pending:
-		pending = _bind_range(window.x, window.y, deadline_us)
+		if _menu_loading():
+			pending = window != visible
+		else:
+			pending = _bind_range(window.x, window.y, deadline_us)
+	_bind_budget_used_us += Time.get_ticks_usec() - binding_started
+	FrameWorkBudget.charge(binding_started)
+	if _stacked:
+		var indices := _bound.keys()
+		indices.sort()
+		for index: int in indices: _card_grid.move_child(_bound[index], -1)
 	_window_dirty = pending or not _pending_art.is_empty()
 	set_process(_window_dirty)
 
@@ -863,6 +927,7 @@ func _bind_tile(tile: HandCard, index: int) -> void:
 	_binding_generation += 1
 	var generation := _binding_generation
 	tile.set_meta("browser_art_generation", generation)
+	tile.set_meta("browser_art_complete", false)
 	var reference: Dictionary = {}
 	if model == null:
 		reference = CardDatabase.get_active_card_artwork_reference(card_def.id)
@@ -878,7 +943,8 @@ func _request_tile_art(tile: HandCard, reference: Dictionary, generation: int, p
 		func(texture: Texture2D) -> void:
 			var current: HandCard = weak_tile.get_ref()
 			if current != null and current.is_inside_tree() and int(current.get_meta("browser_art_generation", -1)) == generation:
-				current.apply_browser_artwork(texture), priority)
+				current.apply_browser_artwork(texture)
+				current.set_meta("browser_art_complete", true), priority)
 	if token < 0:
 		_pending_art[tile] = {"reference": reference, "generation": generation, "priority": priority}
 	else:
@@ -948,11 +1014,13 @@ func _process(_delta: float) -> void:
 
 func _build_ui() -> void:
 	if _build_builtin_filters:
-		_setup_filter_bar()
+		await _setup_filter_bar()
+		if not is_inside_tree() or is_queued_for_deletion(): return
 	else:
 		_filter_bar_container = Control.new()
 		add_child(_filter_bar_container)
 
+	var grid_started := Time.get_ticks_usec()
 	# Count label between filter bar and grid
 	_count_label = Label.new()
 	_count_label.add_theme_font_size_override("font_size", UITouch.font_px(14))
@@ -978,9 +1046,6 @@ func _build_ui() -> void:
 	_card_grid_scroll.get_v_scroll_bar().value_changed.connect(_on_scroll_changed)
 	_card_grid_scroll.resized.connect(_relayout_grid)
 
-	if _own_preview_enabled:
-		_card_preview = CardPreviewController.new()
-		add_child(_card_preview)
 
 	# Honour a target-columns request made before the node entered the tree (e.g. the deck
 	# grid sets it right after instantiation, when _card_grid_scroll didn't exist yet). Now
@@ -993,8 +1058,12 @@ func _build_ui() -> void:
 	# its filter bar and count label before being parented in).
 	_filter_bar_container.visible = _filter_bar_visible
 	_count_label.visible = _count_label_visible
+	if phased_initialization: FrameWorkBudget.charge(grid_started)
 
 func _setup_filter_bar() -> void:
+	var phase_started := Time.get_ticks_usec()
+	_filter_accordion=preload("res://shared/ui/design/filter_accordion.gd").new()
+	add_child(_filter_accordion)
 	# A plain BoxContainer (not HBoxContainer): Godot's BoxContainer.set_vertical() refuses to
 	# flip the orientation of an HBoxContainer/VBoxContainer, so set_filter_bar_vertical() can
 	# only take effect on a base BoxContainer. Defaults to horizontal (two side-by-side columns
@@ -1030,6 +1099,10 @@ func _setup_filter_bar() -> void:
 	_source_row = source_section[1]
 	_rebuild_source_buttons()
 
+	if phased_initialization:
+		if not await FrameWorkBudget.checkpoint(self, phase_started): return
+		phase_started = Time.get_ticks_usec()
+
 	# TYPE — the "Type" title doubles as the "All" toggle; its four buttons fill one grid line.
 	var type_section: Array = _add_filter_grid_section(left_col, "Type", func(): _set_type_filter(-1))
 	_type_title = type_section[0]
@@ -1039,6 +1112,10 @@ func _setup_filter_bar() -> void:
 	_add_filter_button(_type_row, "Gear", func(): _set_type_filter(Constants.CardClass.GEAR))
 	_add_filter_button(_type_row, "Special", func(): _set_type_filter(Constants.CardClass.SPECIAL))
 
+	if phased_initialization:
+		if not await FrameWorkBudget.checkpoint(self, phase_started): return
+		phase_started = Time.get_ticks_usec()
+
 	# RARITY — the "Rarity" title doubles as the "All" toggle; its four buttons fill one grid line.
 	var rarity_section: Array = _add_filter_grid_section(left_col, "Rarity", func(): _set_rarity_filter(-1))
 	_rarity_title = rarity_section[0]
@@ -1047,6 +1124,10 @@ func _setup_filter_bar() -> void:
 	_add_rarity_button(_rarity_row, "Odd", Constants.Rarity.ODD, Color("#999999"))
 	_add_rarity_button(_rarity_row, "Rare", Constants.Rarity.RARE, Color("#CCAC00"))
 	_add_rarity_button(_rarity_row, "Exotic", Constants.Rarity.EXOTIC, Color("#7C26CC"))
+
+	if phased_initialization:
+		if not await FrameWorkBudget.checkpoint(self, phase_started): return
+		phase_started = Time.get_ticks_usec()
 
 	# SORT — no "All" concept, so its title is a static toggle that simply re-applies the current
 	# sort. Eight options fill two grid lines: Name/Guild/Rarity/Subclass, then the four stat
@@ -1061,6 +1142,10 @@ func _setup_filter_bar() -> void:
 		["SHD", "shd", stat_colors["shd"]], ["SPD", "spd", stat_colors["spd"]],
 	]:
 		_add_sort_button(sort_opt[0], sort_opt[1], sort_opt[2])
+
+	if phased_initialization:
+		if not await FrameWorkBudget.checkpoint(self, phase_started): return
+		phase_started = Time.get_ticks_usec()
 
 	# GROUP + UNLOCKED + SYNC — the lone toggles. None of them is a filter GROUP (no title line, no
 	# "All"), so they share ONE line instead of taking a titled section each: three stacked rows of
@@ -1080,11 +1165,12 @@ func _setup_filter_bar() -> void:
 	# would move with the host's configuration and line up with nothing above it. A 4-column grid
 	# has the same problem from the other side: a hidden child takes no cell, so the survivors slide
 	# left into the wrong columns.
-	var toggle_row: HBoxContainer = HBoxContainer.new()
+	var toggle_row: GridContainer = GridContainer.new()
 	toggle_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	toggle_row.add_theme_constant_override("separation", TOGGLE_ROW_SEPARATION)
 	toggle_row.resized.connect(_resize_lone_toggles)
 	_toggle_row = toggle_row
+	preload("res://shared/ui/design/filter_grid.gd").attach(toggle_row,12,_sort_row)
 	left_col.add_child(toggle_row)
 
 	_group_toggle = _add_filter_button(toggle_row, "Group", _toggle_grouped)
@@ -1099,6 +1185,10 @@ func _setup_filter_bar() -> void:
 	_sync_toggle.tooltip_text = ("On: these filters also apply to the deck panel, so the deck can\n"
 		+ "be sliced the same way for analysis.\n"
 		+ "Off: the deck panel always shows the whole deck.")
+
+	if phased_initialization:
+		if not await FrameWorkBudget.checkpoint(self, phase_started): return
+		phase_started = Time.get_ticks_usec()
 
 	# Right column: Guild header + per-season sections (title line + 3-wide guild grid).
 	var right_col: VBoxContainer = VBoxContainer.new()
@@ -1144,6 +1234,29 @@ func _setup_filter_bar() -> void:
 	# Drop the season sections the profile hasn't unlocked out of the bar (S26 until the Tournament
 	# bounty tier, S27 until the `opensesame` cheat) so no filter advertises hidden content.
 	_refresh_season_filter_visibility()
+	for entry in [[_source_title,"Source"],[_type_title,"Type"],[_rarity_title,"Rarity"],[_sort_row.get_parent().get_child(0),"Sort"]]:
+		_filter_accordion.add_section(entry[0].get_parent(),entry[1],_accordion_summary.bind(entry[1]),entry[0])
+	_filter_accordion.add_section(right_col,"Guilds",_accordion_summary.bind("Guilds"),_guild_header)
+	var display_section := VBoxContainer.new()
+	left_col.add_child(display_section)
+	_toggle_row.reparent(display_section,false)
+	_filter_accordion.add_section(display_section,"Display",_accordion_summary.bind("Display"))
+	filters_changed.connect(_filter_accordion.refresh)
+	_filter_accordion.mount.call_deferred()
+	if phased_initialization: FrameWorkBudget.charge(phase_started)
+
+func _accordion_summary(section: String) -> String:
+	match section:
+		"Source":return "All sources" if _filter_source=="all" else _filter_source.capitalize()
+		"Type":return "All types" if _filter_type<0 else str({Constants.CardClass.ICON:"Icon",Constants.CardClass.MINION:"Minion",Constants.CardClass.GEAR:"Gear",Constants.CardClass.SPECIAL:"Special"}.get(_filter_type,"Selected"))
+		"Rarity":return "All rarities" if _filter_rarity<0 else str({Constants.Rarity.COMMON:"Common",Constants.Rarity.ODD:"Odd",Constants.Rarity.RARE:"Rare",Constants.Rarity.EXOTIC:"Exotic"}.get(_filter_rarity,"Selected"))
+		"Sort":return _sort_field.capitalize()+(" ↑" if _sort_ascending else " ↓")
+		"Guilds":
+			var guild := "All guilds" if _filter_guild<0 else str(Constants.GUILD_DISPLAY_NAMES.get(_filter_guild,"Selected guild"))
+			var season := str({Constants.Season.S25:"S25",Constants.Season.S26:"S26",Constants.Season.S27:"S27"}.get(_filter_season,""))
+			return guild+(" · "+season if not season.is_empty() else "")
+		"Display":return ("Grouped" if _grouped else "Every copy")+(" · unlocked only" if _unlocked_only and _unlocked_toggle.visible else "")+(" · synced" if _filter_sync else "")
+	return "All"
 
 # ---------------------------------------------------------------------------
 # Filter button helpers
@@ -1208,19 +1321,26 @@ func _rebuild_source_buttons() -> void:
 ## buttons four across on the lines below. Returns [title_button, button_grid] so the caller can
 ## track the title for highlighting and append buttons to the grid.
 func _add_filter_grid_section(parent: VBoxContainer, title_text: String, all_callback: Callable) -> Array:
-	return FILTER_CHIPS.create_section(parent, title_text, all_callback)
+	var section := FILTER_CHIPS.create_section(parent, title_text, all_callback)
+	preload("res://shared/ui/design/filter_grid.gd").attach(section[1])
+	preload("res://shared/ui/design/filter_grid.gd").chip(section[0])
+	return section
 
 ## A label-styled button used as a filter group's title (Source/Type/Rarity/Sort) and for the
 ## season toggles + "Guild" master toggle. It sits on its own line above the button grid — never
 ## inside it — so the highlight helpers, which only walk the grid's children, never restyle it.
 func _make_label_button(text: String, font_size: int, font_color: Color, callback: Callable) -> Button:
-	return FILTER_CHIPS.create_heading(text, font_size, font_color, callback)
+	var heading := FILTER_CHIPS.create_heading(text, maxi(18,font_size), font_color, callback)
+	heading.custom_minimum_size.y = 56
+	return heading
 
 ## Adds one filter button to `row` and returns it. `row` is a Container rather than a GridContainer
 ## so the lone GROUP / UNLOCKED toggles can share the exact look of the grouped filter buttons while
 ## sitting in their own horizontal row.
 func _add_filter_button(row: Container, text: String, callback: Callable) -> Button:
-	return FILTER_CHIPS.create_button(row, text, callback)
+	var button := FILTER_CHIPS.create_button(row, text, callback)
+	preload("res://shared/ui/design/filter_grid.gd").chip(button)
+	return button
 
 ## True when this loaded mod declares Icons & Minions among its target games — or declares none at
 ## all, which the loader treats as "applies to every game".
@@ -1250,11 +1370,11 @@ func _tint_filter_button(button: Button, color: Color) -> void:
 func _add_rarity_button(row: GridContainer, text: String, rarity: int, rarity_color: Color) -> void:
 	var button: Button = Button.new()
 	button.text = text.to_upper()
-	button.add_theme_font_size_override("font_size", UITouch.font_px(12))
+	button.add_theme_font_size_override("font_size", 18)
 	# Equal width across the 4-column grid; clip rather than stretch the column.
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.clip_text = true
-	button.custom_minimum_size = Vector2(0, UITouch.button_height(30))
+	button.custom_minimum_size = Vector2(56,56)
 	button.pressed.connect(func(): _set_rarity_filter(rarity))
 
 	var style: StyleBoxFlat = StyleBoxFlat.new()
@@ -1309,8 +1429,34 @@ func _add_guild_filter_section(parent: VBoxContainer, season_label: String, seas
 			continue
 		var guild_name: String = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
 		var guild_color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
-		_add_guild_button(grid, guild_name, guild, guild_color, season)
+		_pending_guild_buttons.append([grid, guild_name, guild, guild_color, season])
+	if not _building_guild_buttons:
+		_building_guild_buttons = true
+		_build_guild_buttons.call_deferred()
 	return grid
+
+# Keep synchronous browser/container setup compatible with its owners. Only expensive
+# faction tiles are phased; the readiness contract includes this queue even when collapsed.
+func _build_guild_buttons() -> void:
+	while not _pending_guild_buttons.is_empty():
+		if not is_inside_tree() or is_queued_for_deletion(): return
+		while FrameWorkBudget.remaining_us() == 0:
+			await get_tree().process_frame
+			if not is_inside_tree() or is_queued_for_deletion(): return
+		var started := Time.get_ticks_usec()
+		while not _pending_guild_buttons.is_empty():
+			var entry: Array = _pending_guild_buttons.pop_front()
+			if is_instance_valid(entry[0]):
+				_add_guild_button(entry[0], entry[1], entry[2], entry[3], entry[4])
+			FrameWorkBudget.charge(started)
+			started = Time.get_ticks_usec()
+			if FrameWorkBudget.remaining_us() == 0: break
+		_highlight_guild_rows()
+		if not _pending_guild_buttons.is_empty(): await get_tree().process_frame
+	_building_guild_buttons = false
+	for grid in [_guild_row_s25, _guild_row_s26, _guild_row_s27]:
+		if is_instance_valid(grid): grid.resized.emit()
+	if _filter_accordion != null: _filter_accordion.refresh()
 
 ## season: the season this guild belongs to, applied to the season filter when
 ## the button is pressed so an S26/S27 guild click isn't silently rejected by a
@@ -1329,11 +1475,11 @@ func _add_guild_button(row: Container, text: String, guild: int, guild_color: Co
 ## without re-deriving it, and append the ascending/descending arrow to the active button.
 func _add_sort_button(label: String, field: String, accent: Color) -> void:
 	var button: Button = Button.new()
-	button.add_theme_font_size_override("font_size", UITouch.font_px(12))
+	button.add_theme_font_size_override("font_size", 18)
 	# Equal width across the 4-column grid; clip rather than stretch the column.
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.clip_text = true
-	button.custom_minimum_size = Vector2(0, UITouch.button_height(30))
+	button.custom_minimum_size = Vector2(56,56)
 	button.set_meta("sort_field", field)
 	button.set_meta("sort_label", label.to_upper())
 	button.set_meta("accent", accent)
@@ -1372,7 +1518,10 @@ func _highlight_active_filter(grid: GridContainer, active_index: int) -> void:
 ## buttons (rarity, sort) as well as the plain ones, and re-applying it is idempotent — duplicate()
 ## carries the border colour forward untouched.
 func _set_filter_button_active(button: Button, active: bool) -> void:
-	FILTER_CHIPS.set_active(button, active)
+	if button != null and button in [_group_toggle,_unlocked_toggle,_sync_toggle]:
+		preload("res://shared/ui/design/filter_choice.gd").apply(button,active,_SORT_NEUTRAL_COLOR)
+	else:
+		FILTER_CHIPS.set_active(button, active)
 
 ## Guild buttons keep their faction primary fill as the background regardless of
 ## selection state — unlike _highlight_active_filter, which derives the fill from
@@ -1410,22 +1559,7 @@ func _highlight_active_sort() -> void:
 		var accent: Color = b.get_meta("accent", _SORT_NEUTRAL_COLOR)
 		var active: bool = field == _sort_field
 
-		var style: StyleBoxFlat = StyleBoxFlat.new()
-		style.bg_color = accent.lerp(Color.BLACK, 0.3 if active else 0.65)
-		style.border_color = accent
-		style.set_border_width_all(2 if active else 1)
-		style.set_corner_radius_all(4)
-		style.content_margin_left = 6
-		style.content_margin_right = 6
-		style.content_margin_top = 4
-		style.content_margin_bottom = 4
-		b.add_theme_stylebox_override("normal", style)
-
-		var hover: StyleBoxFlat = style.duplicate()
-		hover.bg_color = accent.lerp(Color.BLACK, 0.15 if active else 0.45)
-		b.add_theme_stylebox_override("hover", hover)
-
-		b.add_theme_color_override("font_color", Color.WHITE)
+		preload("res://shared/ui/design/filter_choice.gd").apply(b,active,accent)
 		b.text = label + (" ▲" if _sort_ascending else " ▼") if active else label
 
 # ---------------------------------------------------------------------------
@@ -1536,7 +1670,7 @@ func _guild_index_in_season(guild: int, season: int) -> int:
 ## click of whatever card the tile shows NOW to whatever card it showed when it was built. The tile
 ## reports which card it is currently displaying instead — see HandCard.get_card_def.
 func _make_card_tile() -> HandCard:
-	var hand_card: HandCard = tile_factory.call() if tile_factory.is_valid() else preload("res://icons_tcg/ui/hand_card.tscn").instantiate()
+	var hand_card: HandCard = tile_factory.call() if tile_factory.is_valid() else preload("res://icons_tcg/ui/menu_card_view.gd").new() if menu_tiles else preload("res://icons_tcg/ui/hand_card.tscn").instantiate()
 	hand_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	hand_card.visible = false
 	hand_card.browser_art_managed = true
@@ -1586,24 +1720,9 @@ func _toggle_filter_sync() -> void:
 ## filter grids above. Re-run whenever the row is resized and whenever a toggle is shown or hidden,
 ## so the chips never resize themselves to share out the line between however many are visible.
 func _resize_lone_toggles() -> void:
-	if _toggle_row == null:
-		return
-	var width: float = _toggle_row.size.x
-	if width <= 0.0:
-		return  # not laid out yet; the resized signal brings us back
-	# The grids above split their width into four columns with the same separation between them,
-	# so a toggle matches a grid cell exactly.
-	var cell: float = (width - 3.0 * float(TOGGLE_ROW_SEPARATION)) * TOGGLE_WIDTH_FRACTION
-	if cell <= 0.0:
-		return
-	for toggle: Button in [_group_toggle, _unlocked_toggle, _sync_toggle]:
-		if toggle == null:
-			continue
-		# SIZE_FILL, never EXPAND: leftover width must stay as the empty fourth column instead of
-		# being handed to the toggles.
-		toggle.size_flags_horizontal = Control.SIZE_FILL
-		if absf(toggle.custom_minimum_size.x - cell) > 0.5:
-			toggle.custom_minimum_size.x = cell
+	if _toggle_row == null:return
+	for toggle: Button in [_group_toggle,_unlocked_toggle,_sync_toggle]:
+		if toggle != null:toggle.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 
 
 ## Hides the lone toggles that can do nothing on this grid, because a control that can never change
@@ -1775,6 +1894,9 @@ func _on_tile_hovered(_index: int, tile: HandCard) -> void:
 	if inst == null:
 		return
 	card_hovered.emit(inst, tile)
+	if _own_preview_enabled and _card_preview == null:
+		_card_preview = CardPreviewController.new()
+		add_child(_card_preview)
 	if _card_preview == null:
 		return
 	_card_preview.queue_preview(inst, tile.global_position, true)
@@ -1917,3 +2039,28 @@ func set_season_visibility(predicate: Callable) -> void:
 	_season_visibility = predicate
 	_refresh_season_filter_visibility()
 	_refresh_card_grid()
+
+## Initial menu readiness includes every visible card widget, but not offscreen overscan or art.
+func menu_content_ready() -> bool:
+	if not is_visible_in_tree(): return true
+	if not initialized or _building_guild_buttons or _card_grid_scroll == null or _update_depth > 0: return false
+	var window := _window_slot_range(false)
+	for index in range(window.x, window.y):
+		if not _bound.has(index): return false
+	return true
+
+## Completion includes resolved missing art, but excludes offscreen overscan.
+func menu_visible_art_ready() -> bool:
+	if not menu_content_ready(): return false
+	var window := _window_slot_range(false)
+	for index in range(window.x, window.y):
+		if not bool(_bound[index].get_meta("browser_art_complete", false)): return false
+	return true
+
+## Offscreen overscan never competes with another browser's visible startup work.
+func _menu_loading() -> bool:
+	var ancestor: Node = get_parent()
+	while ancestor != null:
+		if ancestor.has_meta("menu_ready") and not bool(ancestor.get_meta("menu_ready")): return true
+		ancestor = ancestor.get_parent()
+	return false

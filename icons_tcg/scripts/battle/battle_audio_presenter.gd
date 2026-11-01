@@ -65,7 +65,11 @@ func on_turn_started(_turn_num: int, _is_player: bool) -> void:
 # ---------------------------------------------------------------------------
 
 func on_creature_spawned(_card: TCGCardInstance, _row: Constants.BoardRow, _slot: int) -> void:
-	AudioMgr.play_sfx(&"card_play", 0.05)
+	var ability: CardAbility = _card.definition.attack_ability if _card != null and _card.definition != null else null
+	if ability != null and AudioMgr.sound_path(ability.spawn_sound_id) != "":
+		AudioMgr.play_sfx(ability.spawn_sound_id)
+	else:
+		AudioMgr.play_sfx(&"card_play", 0.05)
 
 
 func on_gear_equipped(_creature: TCGCardInstance, _gear: TCGCardInstance) -> void:
@@ -146,6 +150,8 @@ func _presentation_ability(attacker: TCGCardInstance) -> CardAbility:
 func _play_authored_hit(attacker: TCGCardInstance, element: int) -> void:
 	var ability := _presentation_ability(attacker)
 	var sound_id: StringName = ability.sound_effect_id if ability != null else &""
+	# Explicit CC0 attacks are scheduled at their visual arrival, not engine mutation.
+	if str(sound_id).begins_with("cc0_"): return
 	if sound_id == &"__none__":
 		return
 	if sound_id != &"" and AudioMgr.sound_path(sound_id) != "":
@@ -156,3 +162,19 @@ func _play_authored_hit(attacker: TCGCardInstance, element: int) -> void:
 
 func on_creature_killed(_card: TCGCardInstance) -> void:
 	AudioMgr.play_sfx(&"creature_death", 0.08)
+
+## Discrete resolved keyword events only. Derived stat refreshes never call this.
+func on_keyword_resolved(card: TCGCardInstance, keyword: StringName) -> void:
+	if card == null or card.definition == null:return
+	for ability: CardAbility in [card.get_active_ability(),card.definition.passive_ability]:
+		if ability == null or ability.keyword != keyword:continue
+		if str(ability.sound_effect_id).begins_with("cc0_"):
+			var owner:int=_bc._attack_arrows_overlay.get_instance_id() if _bc != null and _bc._attack_arrows_overlay != null else 0
+			AudioMgr.play_sfx(ability.sound_effect_id,0.0,owner)
+			return
+
+func on_upkeep_audio(card: TCGCardInstance, keyword: StringName, healed: int, damaged: int, overheal: int) -> void:
+	if healed+damaged+overheal>0:on_keyword_resolved(card,keyword)
+
+func on_recovery_audio(card: TCGCardInstance, result: Dictionary, keyword: StringName) -> void:
+	if not result.get("targets_hit",[]).is_empty():on_keyword_resolved(card,keyword)

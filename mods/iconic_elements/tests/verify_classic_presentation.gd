@@ -634,8 +634,8 @@ func run() -> void:
 		and fog_particles.scale_amount_min >= 5.0
 		and fog_particles.material.blend_mode == CanvasItemMaterial.BLEND_MODE_MIX,
 		"Cloak fills both concealed field zones with persistent giant Darkness-particle fog")
-	check(battle._ability_tracers.z_index < creature_fog.z_index,
-		"damage tracers pass beneath Cloak fog so their concealed origin emerges at its edge")
+	check(battle._tracer_source_occlusion({"source_side":1,"source_position":creature_fog.get_global_rect().get_center()}) == creature_fog.get_global_rect(),
+		"damage tracer geometry hides the concealed origin until the Cloak zone edge")
 	engine.players[1]["cloaked"] = false
 	battle.refresh()
 	await get_tree().process_frame
@@ -1079,6 +1079,9 @@ func run() -> void:
 		and buff_notation.contains("75% chance") and buff_notation.contains("33% chance")
 		and not buff_notation.contains("Gain 2|0") and not buff_notation.contains("3/4 chance"),
 		"rule buffs use signed colored ATK|HP notation and fractional chances use percentages")
+	check(Adapter.state_pip_element("mutant") == 1, "mutant badge uses Entropy orb")
+	check(Adapter.formatted_rules({"description": "Airborne immaterial mutant.\nGain airborne while attacking."}) == "Gain airborne while attacking.", "badge-only prose is removed while conditional rules remain")
+	check(Adapter.formatted_rules({"description": "Traits: airborne, immaterial, mutant."}).is_empty(), "explicit trait metadata is not duplicated above badges")
 	var parasite := Adapter.formatted_rules({"kind": "creature", "description": "1|1/1\n1 casts, nocturnal, poisonous.\n1:2 Poison target 1."})
 	check(parasite.begins_with("[img=") and parasite.ends_with("Poison target 1.") and not parasite.contains("/1") and not parasite.contains("casts"), "live Parasite rules omit duplicate stats, activation counters and trait metadata")
 	check(Adapter.formatted_rules({"kind": "shield", "description": "0\nDeal 1 damage to each attacking creature."}) == "Deal 1 damage to each attacking creature.", "shield rules retain quantified retaliation without a redundant block header")

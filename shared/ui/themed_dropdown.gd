@@ -312,6 +312,10 @@ func _gui_input(event: InputEvent) -> void:
 			_show_custom_popup(String.chr(event.unicode))
 
 func _input(event: InputEvent) -> void:
+	if _custom_popup_open and event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+		if _custom_panel.get_global_rect().has_point(event.position) or _search.get_global_rect().has_point(event.position):
+			_scroll.scroll_vertical += (-1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1)*maxi(48,_custom_list_font_size()*3)
+			get_viewport().set_input_as_handled();return
 	if not _custom_popup_open or not event is InputEventKey or not event.pressed:
 		return
 	match event.keycode:
@@ -407,7 +411,7 @@ func _ensure_custom_nodes() -> void:
 	_custom_root.mouse_filter = Control.MOUSE_FILTER_STOP
 	_custom_root.visible = false
 	_custom_root.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseButton and (e as InputEventMouseButton).pressed:
+		if e is InputEventMouseButton and (e as InputEventMouseButton).pressed and e.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
 			_hide_custom_popup())
 	_custom_layer.add_child(_custom_root)
 

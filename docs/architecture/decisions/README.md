@@ -18,3 +18,13 @@ Copy [TEMPLATE.md](TEMPLATE.md) to begin a new record.
 - [0115: Original-only private match effects](0115-private-match-original-audio.md)
 
 - [0117 — Private reference PCM](0117-private-reference-pcm.md)
+
+- [0125: Elements capacity and transition admission](0125-elements-capacity-and-transition-admission.md)
+
+- [0126: Score navigation and Oracle feedback](0126-score-navigation-and-oracle-feedback.md)
+
+- [0127: Currency history and stacked browser](0127-currency-history-and-stacked-browser.md)
+
+- [0128: Rank-aware damage and deck configuration](0128-rank-area-damage-and-deck-config.md)
+
+- [0132: Menu readiness and bounded presentation](0132-menu-readiness-and-bounded-presentation.md)

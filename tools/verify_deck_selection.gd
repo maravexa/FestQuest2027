@@ -15,7 +15,10 @@ func _ready() -> void:
 	DevTools.set_deck_editor_enabled(true)
 	var builder: Control = load("res://icons_tcg/scenes/deck_builder.tscn").instantiate()
 	add_child(builder)
+	while not bool(builder.get_meta("menu_ready",true)):await get_tree().process_frame
 	await get_tree().process_frame
+	await get_tree().process_frame
+	builder._set_active_tab(builder.Tab.DECK_EDITOR)
 	await get_tree().process_frame
 	check("saved picker lives in deck header", builder._deck_section.is_ancestor_of(builder._saved_decks_dropdown))
 	check("editor picker lives in deck header", builder._editor_section.is_ancestor_of(builder._deck_picker))
@@ -50,8 +53,8 @@ func _ready() -> void:
 	check("deck count is a compact button", builder._deck_header.count_button.text == "40/40")
 	await get_tree().process_frame
 	await get_tree().process_frame
-	check("saved picker stays usable beside counts", builder._saved_decks_dropdown.size.x >= 100)
-	check("header fits deck panel", builder._saved_decks_dropdown.get_parent().size.x <= builder._deck_section.size.x + 1)
+	check("unified pinned bar remains usable", builder._deck_bar.size.x >= 100 and builder._deck_bar.size.y >= 104)
+	check("header fits deck panel", builder._deck_bar.size.x <= builder._deck_section.size.x + 1)
 	if OS.get_cmdline_user_args().has("--capture"):
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("/tmp/ra-deck-menu.png")

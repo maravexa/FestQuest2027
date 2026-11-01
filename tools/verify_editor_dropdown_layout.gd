@@ -31,13 +31,22 @@ func _run() -> void:
 				if not dropdown.is_visible_in_tree():
 					continue
 				heights[roundi(dropdown.size.y)] = true
+				if roundi(dropdown.size.y)!=62:print("FIELD HEIGHT ",dropdown.get_path()," height=",dropdown.size.y," minimum=",dropdown.get_combined_minimum_size()," row=",dropdown.get_parent().size)
 				fonts[dropdown.get_theme_font_size("font_size")] = true
-				var row: BoxContainer = dropdown.get_parent() as BoxContainer
-				var label: Label = row.get_child(0) as Label
-				horizontal = horizontal and label.autowrap_mode == TextServer.AUTOWRAP_OFF and label.get_line_count() == 1
+				var row: Node=dropdown.get_parent()
+				while row != null and not row.get_script()==preload("res://shared/ui/editor_field_row.gd"):row=row.get_parent()
+				if row != null:
+					var label:Label=row.get_child(0)
+					horizontal=horizontal and (row.vertical or label.get_global_rect().end.x <= row.get_child(1).get_global_rect().position.x+1)
+				if dropdown.get_global_rect().end.x > editor._edit_host.get_global_rect().end.x + 1:
+					print("OVERFLOW ",dropdown.get_path()," rect=",dropdown.get_global_rect()," host=",editor._edit_host.get_global_rect())
+					var node:Node=dropdown
+					while node!=editor._edit_host and node!=null:
+						if node is Control:print("ANCESTOR ",node.get_class()," ",node.get_script()," min=",node.get_combined_minimum_size()," size=",node.size)
+						node=node.get_parent()
 				contained = contained and dropdown.get_global_rect().end.x <= editor._edit_host.get_global_rect().end.x + 1
 			check(heights.size() == 1 and fonts.size() == 1, "uniform fields at width %d mode %d: heights %s fonts %s" % [width, mode, heights.keys(), fonts.keys()])
-			check(contained and horizontal, "horizontal labels and contained fields at width %d mode %d" % [width, mode])
+			check(contained and horizontal, "responsive labels and contained fields at width %d mode %d" % [width, mode])
 		if "--capture" in OS.get_cmdline_user_args() and DisplayServer.get_name() != "headless":
 			editor._show_edit_mode(editor.EditMode.IDENTITY)
 			await get_tree().process_frame

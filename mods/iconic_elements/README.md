@@ -384,3 +384,28 @@ Public/default exports exclude the private source directory. The export plugin a
 artifact boundary check remain active; explicit private export injection is unchanged.
 Never make this repository/assets public. The completed seventh quest is the final
 campaign quest; no first-upgrade quest or changed achievement criteria were introduced.
+
+### Application background/resume
+
+Focus-loss and mobile pause notifications close the local AI gate immediately and
+coalesce one deferred pause-menu mount. Never add the menu during propagated
+notifications: Godot locks the traversed children and rejects that attachment.
+Only a mounted, live modal holds the menu pause gate. Returning to the application
+retains the visible Resume/Quit menu, resets the presentation watchdog clock, and
+preserves pending causal events; it does not replay native actions or reset RNG.
+A queued scene exit cancels the deferred mount. Existing LAN authority is unchanged.
+
+`iconic_elements_resume` in `tools/run_tcg_contract_checks.py` propagates the actual
+SceneTree notifications and checks repeated cycles, both seats, quality modes,
+menu recovery and successive owner AI coroutines against uninterrupted native
+state. It simulates lifecycle delivery on desktop, not Android surface recreation,
+OS process death or physical touch input. Device acceptance remains separate.
+
+### Capacity and menu transitions
+
+Creature plays and explicit summoning casts require native destination capacity
+before payment. UI legal flags/targets come from that same native guard; Nymph
+uses the destination owner's board, while in-place transformations and Chimera
+consolidation remain valid. Campaign portraits select from metadata and load only
+the chosen illustrations. A painted-frame/quiet-release gate prevents queued
+launch taps from hitting the destination menu. See [ADR 0125](../../docs/architecture/decisions/0125-elements-capacity-and-transition-admission.md).

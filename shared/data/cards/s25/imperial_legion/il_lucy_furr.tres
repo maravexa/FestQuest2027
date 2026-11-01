@@ -17,6 +17,15 @@ description = "LAUNCHABLE. 50% chance to STUN."
 keyword = &"STUN"
 damage_modifier = 5
 keyword_value = 50
+sound_effect_id = &"cc0_beast_attack_impact"
+cast_sound_id = &"cc0_beast_attack_cast"
+spawn_sound_id = &"cc0_beast_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 0.25
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="Resource_vaxto"]
 script = ExtResource("2_ability")
@@ -25,6 +34,15 @@ description = "Counter all melee attackers"
 keyword = &"PARRY"
 shield_modifier = 3
 keyword_value = 100
+sound_effect_id = &"cc0_beast_attack_impact"
+cast_sound_id = &"cc0_beast_attack_cast"
+spawn_sound_id = &"cc0_beast_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 0.25
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="Resource_fmv38"]
 script = ExtResource("2_ability")
@@ -32,6 +50,7 @@ ability_name = "Companion"
 description = "+3 DMG with Empress Rachel"
 keyword = &"COMPANION"
 keyword_value = 3
+sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")

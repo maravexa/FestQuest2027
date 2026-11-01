@@ -44,6 +44,11 @@ var selected_deck_name := "Fire Starter"
 var _deck_options: Array[Dictionary] = []
 var level_buttons: Array[Button] = []
 var _menu: Control
+var _transition_gate: Control
+var _transition_generation := 0
+var _transition_last_input_ms := 0
+var _menu_accepting_input := true
+var _transition_touches: Dictionary = {}
 var _profile_bar: ProfileBar
 var _overlay: Control
 var _status: Label
@@ -60,6 +65,9 @@ var _quest_reward_marker: Control
 var _oracle_reward_marker: Control
 
 func _ready() -> void:
+	var gate=preload("res://shared/ui/menu_readiness.gd").begin(self,closed.emit)
+	await gate.painted()
+	if not is_inside_tree() or is_queued_for_deletion():return
 	if preload("res://mods/iconic_elements/scripts/semantic_av.gd").private_enabled():
 		AudioMgr.require_original_sfx(self)
 	if preload("res://mods/iconic_elements/scripts/semantic_av.gd").private_enabled():
@@ -74,14 +82,17 @@ func _ready() -> void:
 		var error_label := Style.label(error_column, catalog.error, 26, MenuStyle.MOD_ORANGE)
 		error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		Style.button(error_column, "BACK TO MODS", _close, Style.MUTED)
+		gate.finish()
 		return
 	catalog.load_overrides()
 	catalog.load_customizations()
 	catalog.rebuild(CardDatabase.get_all_cards())
 	collection.configure(catalog)
 	if not TCGModContext.ensure_elements_starter(self, _finish_ready, _close):
+		gate.finish()
 		return
 	_finish_ready()
+	gate.finish()
 
 func _finish_ready() -> void:
 	if not TCGModContext.ensure_elements_starter(self, _finish_ready, _close):
@@ -100,8 +111,6 @@ func _finish_ready() -> void:
 	_profile_bar.exit_action = _close
 	_profile_bar.editor_closed.connect(_reload_profile)
 	add_child(_profile_bar)
-	_preview = Preview.new()
-	add_child(_preview)
 	if launch_mode == "quickplay":
 		_start_quickplay.call_deferred()
 	if not catalog.error.is_empty():
@@ -126,7 +135,53 @@ func _reload_profile() -> void:
 	_refresh_menu()
 	_status.text = catalog.customization_error
 
+func _begin_menu_transition() -> void:
+	# Initial construction already has the shared painted/released-input gate.
+	# Keep the legacy barrier for later in-place returns, without stacking two gates.
+	if not bool(get_meta("menu_ready",true)):
+		_menu_accepting_input=true
+		return
+	_menu_accepting_input = false
+	_transition_generation += 1
+	_transition_last_input_ms = Time.get_ticks_msec()
+	if not is_instance_valid(_transition_gate):
+		_transition_gate = Control.new()
+		_transition_gate.name = "CampaignTransitionInputGate"
+		_transition_gate.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_transition_gate.mouse_filter = Control.MOUSE_FILTER_STOP
+		_transition_gate.z_index = 4095
+		add_child(_transition_gate)
+	_finish_menu_transition.call_deferred(_transition_generation)
+
+func _input(event: InputEvent) -> void:
+	if _menu_accepting_input: return
+	if event is InputEventScreenTouch:
+		if event.pressed and not event.canceled: _transition_touches[event.index] = true
+		else: _transition_touches.erase(event.index)
+	if event is InputEventMouseButton or event is InputEventScreenTouch or event is InputEventKey or event is InputEventJoypadButton:
+		_transition_last_input_ms = Time.get_ticks_msec()
+		get_viewport().set_input_as_handled()
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		_transition_touches.clear()
+
+func _finish_menu_transition(generation: int) -> void:
+	# Drain input queued during synchronous construction, then require a painted
+	# destination and a quiet release interval before accepting a fresh press.
+	await get_tree().process_frame
+	if DisplayServer.get_name() != "headless": await RenderingServer.frame_post_draw
+	else: await get_tree().process_frame
+	while is_inside_tree() and not is_queued_for_deletion() and generation == _transition_generation:
+		if menu_content_ready() and Time.get_ticks_msec() - _transition_last_input_ms >= 180 and _transition_touches.is_empty() and not Input.is_anything_pressed():
+			_menu_accepting_input = true
+			if is_instance_valid(_transition_gate): _transition_gate.queue_free()
+			_transition_gate = null
+			return
+		await get_tree().process_frame
+
 func _build_menu() -> void:
+	_begin_menu_transition()
 	collection.load_profile()
 	_menu = Style.margin(self, int(ProfileBar.BAR_BOTTOM + 24))
 	var layout := Style.column(_menu, 18)
@@ -175,6 +230,8 @@ func _build_menu() -> void:
 		Style.button(layout, "PRIVATE AUDIO", _open_private_audio, Style.GOLD)
 
 func _build_levels(parent: Node) -> void:
+	_poster_generation += 1
+	_pending_posters.clear()
 	level_buttons.clear()
 	var column := Style.column(parent, 9)
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -195,145 +252,10 @@ func _build_levels(parent: Node) -> void:
 		var unlocked := collection.level_unlocked(id)
 		var identity := _campaign_identity(level, opponent, unlocked)
 		_level_opponents[id] = opponent.duplicate(true)
-		var button := Button.new()
-		button.pressed.connect(_start_level.bind(id, opponent.duplicate(true)))
-		levels.add_child(button)
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		button.custom_minimum_size = Vector2(150, UITouch.min_target(120))
-		button.clip_text = true
-		button.tooltip_text = str(level.description)
-		button.disabled = not level.get("available", true) or opponent.is_empty() or not unlocked
-		if not unlocked:
-			button.tooltip_text = "Complete the seven quests to unlock False Gods."
-		BountyVisuals.style_button(button, accent, not button.disabled)
-		level_buttons.append(button)
-		var inset := MarginContainer.new()
-		inset.set_anchors_preset(Control.PRESET_FULL_RECT)
-		for margin: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-			inset.add_theme_constant_override(margin, 14)
-		inset.clip_contents = true
-		BountyVisuals.ignore_mouse(inset)
-		button.add_child(inset)
-		var contents := VBoxContainer.new()
-		contents.add_theme_constant_override("separation", 10)
-		BountyVisuals.ignore_mouse(contents)
-		inset.add_child(contents)
-
-		# The level name stands alone; the outline keeps each tier color readable on its dark band.
-		var title_box := PanelContainer.new()
-		title_box.add_theme_stylebox_override("panel", BountyVisuals.title_style(accent))
-		BountyVisuals.ignore_mouse(title_box)
-		contents.add_child(title_box)
-		var title := Style.label(title_box, str(identity.title).to_upper(), 30, accent)
-		title.name = "LevelTitle"
-		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		title.clip_text = true
-		title.add_theme_color_override("font_outline_color", Color.BLACK)
-		title.add_theme_constant_override("outline_size", 8)
-		BountyVisuals.embolden_label(title, 0.6)
-
-		# Rarity owns a separate band and divider, matching the campaign poster hierarchy.
-		var rarity_box := PanelContainer.new()
-		rarity_box.add_theme_stylebox_override("panel", BountyVisuals.title_style(accent))
-		BountyVisuals.ignore_mouse(rarity_box)
-		contents.add_child(rarity_box)
-		var rarity := Style.label(rarity_box, str(identity.rarity), 21, accent)
-		rarity.name = "RarityLabel"
-		rarity.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		rarity.clip_text = true
-
-		# The campaign portrait component owns responsive framing and the caption; Elements requests
-		# the complete uncropped source image and captions it with the rolled opponent deck name.
+		# Resolve all RNG-dependent selections before yielding any presentation work.
 		var art_id := _representative_art_id(opponent, campaign_tier)
-		var border_elements := _deck_border_elements(opponent)
-		var border_colors: Array[Color] = []
-		if identity.concealed:
-			border_colors.append(LOCKED_FALSE_GOD_COLOR)
-		else:
-			for element: int in border_elements:
-				border_colors.append(Adapter.element_color(element))
-		var portrait := BountyVisuals.portrait(art_id, accent, not button.disabled, button, true,
-			str(identity.caption), _campaign_portrait_texture(opponent, art_id), border_colors,
-			not identity.concealed and border_elements.size() > 3)
-		if identity.concealed:
-			_redact_campaign_portrait(portrait)
-		portrait.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		var portrait_holder := portrait.get_child(0) as Control
-		portrait_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		contents.add_child(portrait)
-		contents.add_child(_poster_divider(accent))
-
-		# Rewards consume the poster's remaining lower third inside one translucent campaign cell.
-		var reward_panel := PanelContainer.new()
-		reward_panel.name = "RewardPanel"
-		reward_panel.size_flags_vertical = Control.SIZE_SHRINK_END
-		var reward_style := StyleBoxFlat.new()
-		reward_style.bg_color = Color(0.12, 0.12, 0.14, 0.76)
-		reward_style.border_color = accent
-		reward_style.set_border_width_all(1)
-		reward_style.set_corner_radius_all(5)
-		reward_style.set_content_margin_all(10)
-		reward_panel.add_theme_stylebox_override("panel", reward_style)
-		BountyVisuals.ignore_mouse(reward_panel)
-		contents.add_child(reward_panel)
-		var button_ref: WeakRef = weakref(button)
-		var reward_panel_ref: WeakRef = weakref(reward_panel)
-		var size_rewards := func() -> void:
-			var current_button: Button = button_ref.get_ref()
-			var current_panel: PanelContainer = reward_panel_ref.get_ref()
-			if current_button != null and current_panel != null:
-				current_panel.custom_minimum_size.y = maxf(150.0, current_button.size.y * 0.32)
-		button.resized.connect(size_rewards)
-		size_rewards.call_deferred()
-		var rewards := VBoxContainer.new()
-		rewards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		rewards.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		rewards.add_theme_constant_override("separation", 2)
-		BountyVisuals.ignore_mouse(rewards)
-		reward_panel.add_child(rewards)
-		for entry: Array in [["MASTERY", str(Loot.currency(id, 100, 100)), MenuStyle.COIN_GOLD, true], ["COST", "FREE" if Loot.LEVEL_COSTS[id] == 0 else str(Loot.LEVEL_COSTS[id]), MenuStyle.COIN_GOLD, Loot.LEVEL_COSTS[id] != 0], ["SPINS", "3 ★" if id == 6 else str(Loot.LEVEL_SPINS[id]), MenuStyle.COIN_GOLD if id == 6 else Color.WHITE, false], ["HP", str(level.hp), Color("67d47a"), false]]:
-			if rewards.get_child_count() > 0:
-				var divider := ColorRect.new()
-				divider.color = accent
-				divider.custom_minimum_size.y = 1
-				BountyVisuals.ignore_mouse(divider)
-				rewards.add_child(divider)
-			var reward_row := HBoxContainer.new()
-			reward_row.name = str(entry[0])
-			reward_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-			reward_row.add_theme_constant_override("separation", 8)
-			BountyVisuals.ignore_mouse(reward_row)
-			rewards.add_child(reward_row)
-			var key := Style.label(reward_row, entry[0], 21, entry[2])
-			key.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			key.size_flags_vertical = Control.SIZE_EXPAND_FILL
-			key.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			key.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-			var amount := HBoxContainer.new()
-			amount.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			amount.size_flags_vertical = Control.SIZE_EXPAND_FILL
-			amount.add_theme_constant_override("separation", 4)
-			BountyVisuals.ignore_mouse(amount)
-			reward_row.add_child(amount)
-			if entry[3]:
-				var coin := CurrencySymbol.new()
-				coin.configure(CurrencyMgr.get_currency_definition(Collection.CURRENCY_ID))
-				coin.custom_minimum_size = Vector2(21, 21)
-				coin.name = "ElectrumIcon"
-				coin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-				amount.add_child(coin)
-			var value := Style.label(amount, entry[1], 21, entry[2])
-			value.name = "Value"
-			value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			value.size_flags_vertical = Control.SIZE_EXPAND_FILL
-			value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			value.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-			MenuStyle.autoscale_label(key, 21, 15)
-			MenuStyle.autoscale_label(value, 21, 15)
-		BountyVisuals.fit_content(button, inset, contents, false)
+		_pending_posters.append([levels, level, id, campaign_tier, accent, opponent, unlocked, identity, art_id])
+	_build_posters.call_deferred(_poster_generation)
 	var spacer := Control.new()
 	spacer.custom_minimum_size.y = 14
 	column.add_child(spacer)
@@ -362,6 +284,164 @@ func _build_levels(parent: Node) -> void:
 		# A campaign refresh appends its menu after the profile bar; restore the
 		# bar's draw/input priority so Deck, Shop, and Exit remain clickable.
 		move_child(_profile_bar, get_child_count() - 1)
+
+var _pending_posters: Array = []
+var _poster_generation := 0
+
+func menu_content_ready() -> bool:
+	return _pending_posters.is_empty()
+
+func _build_posters(generation: int) -> void:
+	while not _pending_posters.is_empty():
+		if not is_inside_tree() or is_queued_for_deletion() or generation != _poster_generation: return
+		var record: Array = _pending_posters.pop_front()
+		if is_instance_valid(record[0]) and not record[0].is_queued_for_deletion():
+			_build_poster.callv(record)
+		if not _pending_posters.is_empty(): await get_tree().process_frame
+
+func _build_poster(levels: Node, level: Dictionary, id: int, campaign_tier: int, accent: Color,
+		opponent: Dictionary, unlocked: bool, identity: Dictionary, art_id: String) -> void:
+	var button := Button.new()
+	button.pressed.connect(func() -> void:
+		if _menu_accepting_input:
+			preload("res://mods/iconic_elements/scripts/semantic_av.gd").play_menu_click()
+		_request_start_level(id, opponent.duplicate(true)))
+	levels.add_child(button)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	button.custom_minimum_size = Vector2(150, UITouch.min_target(120))
+	button.clip_text = true
+	button.tooltip_text = str(level.description)
+	button.disabled = not level.get("available", true) or opponent.is_empty() or not unlocked
+	if not unlocked:
+		button.tooltip_text = "Complete the seven quests to unlock False Gods."
+	BountyVisuals.style_button(button, accent, not button.disabled)
+	level_buttons.append(button)
+	var inset := MarginContainer.new()
+	inset.set_anchors_preset(Control.PRESET_FULL_RECT)
+	for margin: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		inset.add_theme_constant_override(margin, 14)
+	inset.clip_contents = true
+	BountyVisuals.ignore_mouse(inset)
+	button.add_child(inset)
+	var contents := VBoxContainer.new()
+	contents.add_theme_constant_override("separation", 10)
+	BountyVisuals.ignore_mouse(contents)
+	inset.add_child(contents)
+
+	# The level name stands alone; the outline keeps each tier color readable on its dark band.
+	var title_box := PanelContainer.new()
+	title_box.add_theme_stylebox_override("panel", BountyVisuals.title_style(accent))
+	BountyVisuals.ignore_mouse(title_box)
+	contents.add_child(title_box)
+	var title := Style.label(title_box, str(identity.title).to_upper(), 30, accent)
+	title.name = "LevelTitle"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.clip_text = true
+	title.add_theme_color_override("font_outline_color", Color.BLACK)
+	title.add_theme_constant_override("outline_size", 8)
+	BountyVisuals.embolden_label(title, 0.6)
+
+	# Rarity owns a separate band and divider, matching the campaign poster hierarchy.
+	var rarity_box := PanelContainer.new()
+	rarity_box.add_theme_stylebox_override("panel", BountyVisuals.title_style(accent))
+	BountyVisuals.ignore_mouse(rarity_box)
+	contents.add_child(rarity_box)
+	var rarity := Style.label(rarity_box, str(identity.rarity), 21, accent)
+	rarity.name = "RarityLabel"
+	rarity.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rarity.clip_text = true
+
+	# The campaign portrait component owns responsive framing and the caption; Elements requests
+	# the complete uncropped source image and captions it with the rolled opponent deck name.
+	var border_elements := _deck_border_elements(opponent)
+	var border_colors: Array[Color] = []
+	if identity.concealed:
+		border_colors.append(LOCKED_FALSE_GOD_COLOR)
+	else:
+		for element: int in border_elements:
+			border_colors.append(Adapter.element_color(element))
+	var portrait := BountyVisuals.portrait(art_id, accent, not button.disabled, button, true,
+		str(identity.caption), null, border_colors,
+		not identity.concealed and border_elements.size() > 3,Adapter.artwork_reference(catalog.cards.get(str(art_id),{})))
+	if identity.concealed:
+		_redact_campaign_portrait(portrait)
+	portrait.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var portrait_holder := portrait.get_child(0) as Control
+	portrait_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	contents.add_child(portrait)
+	contents.add_child(_poster_divider(accent))
+
+	# Rewards consume the poster's remaining lower third inside one translucent campaign cell.
+	var reward_panel := PanelContainer.new()
+	reward_panel.name = "RewardPanel"
+	reward_panel.size_flags_vertical = Control.SIZE_SHRINK_END
+	var reward_style := StyleBoxFlat.new()
+	reward_style.bg_color = Color(0.12, 0.12, 0.14, 0.76)
+	reward_style.border_color = accent
+	reward_style.set_border_width_all(1)
+	reward_style.set_corner_radius_all(5)
+	reward_style.set_content_margin_all(10)
+	reward_panel.add_theme_stylebox_override("panel", reward_style)
+	BountyVisuals.ignore_mouse(reward_panel)
+	contents.add_child(reward_panel)
+	var button_ref: WeakRef = weakref(button)
+	var reward_panel_ref: WeakRef = weakref(reward_panel)
+	var size_rewards := func() -> void:
+		var current_button: Button = button_ref.get_ref()
+		var current_panel: PanelContainer = reward_panel_ref.get_ref()
+		if current_button != null and current_panel != null:
+			current_panel.custom_minimum_size.y = maxf(150.0, current_button.size.y * 0.32)
+	button.resized.connect(size_rewards)
+	size_rewards.call_deferred()
+	var rewards := VBoxContainer.new()
+	rewards.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rewards.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rewards.add_theme_constant_override("separation", 2)
+	BountyVisuals.ignore_mouse(rewards)
+	reward_panel.add_child(rewards)
+	for entry: Array in [["MASTERY", str(Loot.currency(id, 100, 100)), MenuStyle.COIN_GOLD, true], ["COST", "FREE" if Loot.LEVEL_COSTS[id] == 0 else str(Loot.LEVEL_COSTS[id]), MenuStyle.COIN_GOLD, Loot.LEVEL_COSTS[id] != 0], ["SPINS", "3 ★" if id == 6 else str(Loot.LEVEL_SPINS[id]), MenuStyle.COIN_GOLD if id == 6 else Color.WHITE, false], ["HP", str(level.hp), Color("67d47a"), false]]:
+		if rewards.get_child_count() > 0:
+			var divider := ColorRect.new()
+			divider.color = accent
+			divider.custom_minimum_size.y = 1
+			BountyVisuals.ignore_mouse(divider)
+			rewards.add_child(divider)
+		var reward_row := HBoxContainer.new()
+		reward_row.name = str(entry[0])
+		reward_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		reward_row.add_theme_constant_override("separation", 8)
+		BountyVisuals.ignore_mouse(reward_row)
+		rewards.add_child(reward_row)
+		var key := Style.label(reward_row, entry[0], 21, entry[2])
+		key.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		key.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		key.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		key.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var amount := HBoxContainer.new()
+		amount.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		amount.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		amount.add_theme_constant_override("separation", 4)
+		BountyVisuals.ignore_mouse(amount)
+		reward_row.add_child(amount)
+		if entry[3]:
+			var coin := CurrencySymbol.new()
+			coin.configure(CurrencyMgr.get_currency_definition(Collection.CURRENCY_ID))
+			coin.custom_minimum_size = Vector2(21, 21)
+			coin.name = "ElectrumIcon"
+			coin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			amount.add_child(coin)
+		var value := Style.label(amount, entry[1], 21, entry[2])
+		value.name = "Value"
+		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		value.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		MenuStyle.autoscale_label(key, 21, 15)
+		MenuStyle.autoscale_label(value, 21, 15)
+	BountyVisuals.fit_content(button, inset, contents, false)
 
 func _campaign_identity(level: Dictionary, opponent: Dictionary, unlocked: bool) -> Dictionary:
 	var concealed := int(level.get("id", -1)) == 6 and not unlocked
@@ -434,7 +514,7 @@ func _representative_art_id(deck: Dictionary, level_id: int = -1) -> StringName:
 			continue
 		var card: Dictionary = catalog.cards[id]
 		var creature := str(card.get("kind", "")) == "creature"
-		var has_art := Adapter.card_art(card) != null
+		var has_art := Adapter.has_card_art(card)
 		if has_art and not deck_name.is_empty():
 			var card_name := ArtMapping.normalized_name(str(card.get("name", "")))
 			if card_name == deck_name:
@@ -562,6 +642,11 @@ func _start_quickplay() -> void:
 	_mount_overlay(battle)
 	battle.refresh()
 	_begin_ai_if_needed()
+
+func _request_start_level(level_id: int, preset_foe: Dictionary = {}) -> void:
+	if not _menu_accepting_input or _overlay != null: return
+	_begin_menu_transition()
+	_start_level(level_id, preset_foe)
 
 func _start_level(level_id: int, preset_foe: Dictionary = {}) -> void:
 	if _overlay != null:
@@ -816,7 +901,7 @@ func _mount_overlay(control: Control) -> void:
 	if _overlay != null:
 		control.queue_free()
 		return
-	_preview.hide_preview()
+	if _preview != null: _preview.hide_preview()
 	_menu.hide()
 	_profile_bar.hide()
 	_profile_bar.process_mode = Node.PROCESS_MODE_DISABLED

@@ -17,6 +17,15 @@ description = "DMG equals current HP"
 keyword = &"ATTACK_EQUALS_HP"
 attack_type = 2
 element = 4
+sound_effect_id = &"cc0_magic_attack_impact"
+cast_sound_id = &"cc0_magic_attack_cast"
+spawn_sound_id = &"cc0_magic_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 1
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 1
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -26,12 +35,22 @@ keyword = &"OVERHEAL_PER_UNSPENT_TURN"
 shield_modifier = 3
 attack_type = 2
 keyword_value = 1
+sound_effect_id = &"cc0_magic_buff"
+cast_sound_id = &""
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 1
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Transmutation Ward"
 description = "Turns 1 DMG from every hit into +1 HP"
 keyword = &"HEAL_ON_DMG"
+sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")

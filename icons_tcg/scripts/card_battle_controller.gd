@@ -502,7 +502,7 @@ func _build_layout() -> void:
 	_attack_arrows_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_attack_arrows_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_attack_arrows_overlay.z_index = 5
-	_attack_arrows_overlay.flash_arrow_added_with_offset.connect(_on_flash_arrow_added)
+	_attack_arrows_overlay.flash_request_added.connect(_on_authored_flash_request)
 	add_child(_attack_arrows_overlay)
 
 	# Floating combat text — renders above arrows, below UI panels
@@ -886,9 +886,15 @@ func _present_viewer_opening(snapshot: Dictionary) -> void:
 ## (0..1) fractions and re-emit so the multiplayer host controller can relay them to viewers, who
 ## map the fractions back onto their own (possibly vertically mirrored) board. No-op unless the LAN
 ## host enabled relaying.
+func _on_authored_flash_request(request: AttackArrowsOverlay.FlashRequest) -> void:
+	_on_flash_arrow_added(request.from_global,request.to_global,request.damage,request.element,
+		request.attack_type,request.tracer_particle_id,request.impact_particle_id,request.sound_effect_id,request.offset,
+		{"shape":request.shape,"scale":request.vfx_scale,"beam":request.tracer_options,
+		"cast":str(request.cast_sound_id),"impact_audio":request.authored_audio_at_impact})
+
 func _on_flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int,
 		element: Constants.ElementType, attack_type: int, tracer_particle_id: StringName,
-		impact_particle_id: StringName, sound_effect_id: StringName, offset: Vector2) -> void:
+		impact_particle_id: StringName, sound_effect_id: StringName, offset: Vector2, visual: Dictionary = {}) -> void:
 	# Fires for the LAN host (emit_net_tracers) AND whenever a replay recorder is listening — the
 	# recorder consumes the same board-relative tracer events the LAN viewers do.
 	if (not emit_net_tracers and _replay_recorder == null) or _game_board == null:
@@ -913,6 +919,7 @@ func _on_flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int
 		"tp": str(tracer_particle_id),
 		"ip": str(impact_particle_id),
 		"sfx": str(sound_effect_id),
+		"visual": visual.duplicate(true),
 	})
 
 # --- Turn-clock readout (host + viewers) -------------------------------------
@@ -934,6 +941,7 @@ func _update_timer_label() -> void:
 	_game_board.set_turn_timer(_mp_turn_seconds_left, active_is_player)
 
 func _process(delta: float) -> void:
+	if _hover != null: _hover.update_area_direction()
 	if is_viewer:
 		# Tick the clock down locally between snapshots for a smooth countdown; each snapshot
 		# resyncs it to the host's authoritative value.
@@ -1064,6 +1072,16 @@ func _connect_signals() -> void:
 	match_manager.splash_resolved.connect(_audio.on_splash_resolved)
 	match_manager.direct_damage_dealt.connect(_audio.on_direct_damage_dealt)
 	match_manager.creature_killed.connect(_audio.on_creature_killed)
+	match_manager.upkeep_resolved.connect(_audio.on_upkeep_audio)
+	match_manager.bloodlust_triggered.connect(func(card):_audio.on_keyword_resolved(card,&"BLOODLUST"))
+	match_manager.soul_trap_triggered.connect(func(card,amount):
+		if amount>0:_audio.on_keyword_resolved(card,&"SOUL_TRAP"))
+	match_manager.bonehunter_triggered.connect(func(card):_audio.on_keyword_resolved(card,&"OVERSHIELD_ON_DEATH"))
+	match_manager.take_root_banked.connect(func(card,amount):
+		if amount>0:_audio.on_keyword_resolved(card,&"OVERHEAL_PER_UNSPENT_TURN"))
+	match_manager.conjure_resolved.connect(func(card,result):_audio.on_recovery_audio(card,result,&"RAISE_DEAD"))
+	match_manager.recycle_resolved.connect(func(card,result):_audio.on_recovery_audio(card,result,&"RECYCLE"))
+
 
 # ---------------------------------------------------------------------------
 # Refresh helpers
@@ -1272,6 +1290,7 @@ func _cancel_current_selection() -> void:
 
 ## Returns true if any debug/editor popup is currently open, so hotkeys don't fire behind it.
 func _is_popup_open() -> bool:
+	if not get_tree().get_nodes_in_group("audio_radio_dropdown").is_empty(): return true
 	if _opening_presentation != null and is_instance_valid(_opening_presentation) \
 			and _opening_presentation.is_presenting():
 		return true
@@ -2281,7 +2300,7 @@ func _fire_whole_side_special(side_is_player: bool) -> bool:
 	# off the creature it is handed, so it gets whichever one is standing there.
 	var special_target: TCGCardInstance = \
 		null if SpecialResolver.is_aoe(_special_target_type) else first
-	if match_manager.request_play_special(selected_hand_index, special_target):
+	if match_manager.request_play_special(selected_hand_index, special_target, _special_direction_aux(special_target)):
 		_cancel_current_selection()
 		_refresh_after_action()
 	else:
@@ -2344,7 +2363,7 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 		# AoE specials hit a whole side — the specific creature is irrelevant, so resolve with no
 		# explicit target (the resolver iterates the side). Single / splash pass the clicked creature.
 		var special_target: TCGCardInstance = null if SpecialResolver.is_aoe(tt) else clicked
-		var success: bool = match_manager.request_play_special(selected_hand_index, special_target)
+		var success: bool = match_manager.request_play_special(selected_hand_index, special_target, _special_direction_aux(special_target))
 		if success:
 			_cancel_current_selection()
 			_refresh_after_action()
@@ -2728,7 +2747,7 @@ func _execute_player_attack(target: TCGCardInstance) -> void:
 			_cname(attacker), _cname(sacrifice), bonus], "combat", "launcher")
 		match_manager.request_launch_attack(attacker, attack_stance, sacrifice, target)
 	else:
-		match_manager.request_attack(attacker, attack_stance, target)
+		match_manager.request_attack(attacker, attack_stance, target, area_direction(target))
 
 	_game_board.refresh_full_board()
 
@@ -4060,3 +4079,12 @@ func _on_dev_command(command: String) -> void:
 				_sandbox_engaged = true
 		_:
 			_combat_log.add_event("unknown command \"/%s\". Type /help for the list." % command, "warning", "dev")
+
+## Touch uses the tapped half of the square, the same convention as mouse hover/commit.
+func area_direction(target: TCGCardInstance) -> int:
+	return -1 if target != null and get_global_mouse_position().x < _game_board.get_card_global_center(target).x else 1
+
+func _special_direction_aux(target: TCGCardInstance) -> Variant:
+	if selected_hand_index < 0 or selected_hand_index >= match_manager.board_state.player_hand.size(): return null
+	var ability := match_manager.board_state.player_hand[selected_hand_index].definition.get_special_ability()
+	return {"direction": area_direction(target)} if ability != null and ability.damage_pattern == 2 else null

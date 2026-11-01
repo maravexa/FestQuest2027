@@ -116,18 +116,22 @@ func run() -> void:
 	var before: int = shared_loader.statistics().cached
 	var view := View.new()
 	view.configure(catalog, true)
-	check(shared_loader.statistics().cached == before and view._definitions.size() == 478,
-		"preparing a complete mod catalogue loads metadata without warming artwork")
+	check(shared_loader.statistics().cached == before and catalog.cards.size() == 478 and view._definitions.is_empty(),
+		"complete mod metadata is available without eagerly constructing display models or artwork")
+	var fixture_id:String=str(catalog.cards.keys()[0])
+	var requested:CardDefinition=view._definition(fixture_id)
+	check(requested!=null and view._definitions.size()==1 and shared_loader.statistics().cached==before,"only the requested display definition is materialized without decoding art")
 	check(view._definitions.values().all(func(definition: CardDefinition) -> bool:
 		return definition.art_battle == null and definition.art_thumbnail == null), "browser definitions do not pin decoded artwork")
 	add_child(view)
+	while not bool(view.get_meta("menu_ready",true)):await get_tree().process_frame
 	await frames(30)
 	check(view._deck_browser == null and view._deck_picker == null, "Shop defers its unused deck picker and grid")
 	check(view._inventory_browser._source_row == null, "mod filters omit unused core filter construction")
 	var tile: HandCard = view._inventory_browser._tiles[0]
 	view._inventory_browser._park_tile(tile)
-	check(tile._detail.get_presentation() == null and tile._detail._art_rect.texture == null,
-		"parking a shop tile releases its nested art and model")
+	check(tile.get_presentation() == null and tile._art_rect.texture == null,
+		"parking a menu tile releases its art and model")
 	# Test the actual browser generation guard: block dispatch, rebind an existing tile, then drain.
 	print("Artwork check: stale tile delivery")
 	shared_loader.max_inflight = 0
@@ -156,6 +160,7 @@ func run() -> void:
 	check(browser._bound.is_empty() and rebound._detail._art_rect.texture == null,
 		"hidden browsers suspend binding and release renderer artwork")
 	browser.queue_free()
+	await verify_lightweight_stale(shared_loader)
 	view._switch_mode(false)
 	await frames()
 	check(view._deck_browser != null and view._deck_picker != null, "entering Deck builds deferred controls")
@@ -179,3 +184,33 @@ func run() -> void:
 	await drain(shared_loader)
 	print("CARD BROWSER ARTWORK: %s (%d checks; %d failures)" % ["PASS" if failures == 0 else "FAIL", checks, failures])
 	AudioMgr.request_quit(0 if failures == 0 else 1)
+
+func verify_lightweight_stale(shared_loader: Node) -> void:
+	# Test the actual browser generation guard: block dispatch, rebind an existing tile, then drain.
+	print("Artwork check: stale tile delivery")
+	shared_loader.max_inflight = 0
+	var browser: CardBrowserController = preload("res://icons_tcg/ui/card_browser.tscn").instantiate()
+	browser.set_builtin_filters_enabled(false)
+	browser.set_owns_hover_preview(false)
+	browser.set_card_source([])
+	browser.tile_factory = func() -> HandCard: return preload("res://mods/iconic_elements/scripts/menu_card_view.gd").create(true)
+	var current := {"id": "fixture", "name": "Fixture", "kind": "spell", "element": 8,
+		"bundled_art_path": ART + "ie_sanctuary.png"}
+	var adapter: GDScript = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
+	browser.set_presentation_provider(func(_definition: CardDefinition) -> Variant: return adapter.presentation(current, false))
+	add_child(browser)
+	browser.size = Vector2(600, 500)
+	browser.set_card_source([adapter.make_definition(current, false)])
+	await frames()
+	current.bundled_art_path = ART + "ie_hope_upgraded.png"
+	browser.refresh_visibility()
+	await frames()
+	shared_loader.max_inflight = 4
+	await drain(shared_loader)
+	var rebound: HandCard = browser._tiles[0]
+	check(rebound._art_rect.texture == shared_loader.load_now({"path": current.bundled_art_path}),
+		"lightweight same-ID rebinding cannot repaint the tile with stale artwork")
+	browser.hide()
+	check(browser._bound.is_empty() and rebound._art_rect.texture == null,
+		"lightweight hidden browsers suspend binding and release renderer artwork")
+	browser.queue_free()

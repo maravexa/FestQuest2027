@@ -3,6 +3,7 @@ extends CardPreviewController
 const ElementsDetail = preload("res://mods/iconic_elements/scripts/detail_panel.gd")
 const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
 var _click_preview := false
+var _touch_dismiss_until := 0
 ## Match details remain inspectable while the board beneath accepts play and target clicks.
 var input_passthrough := false
 var _pending_presentation: Variant
@@ -129,16 +130,26 @@ func _notification(what: int) -> void:
 		hide_preview()
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouse and event.device == -1 and not input_passthrough and ((_preview_visible and _click_preview) or Time.get_ticks_msec() < _touch_dismiss_until):
+		get_viewport().set_input_as_handled()
+		return
 	if not _preview_visible or _static_mode:
 		return
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		hide_preview()
 		get_viewport().set_input_as_handled()
 		return
+	if event is InputEventScreenTouch and event.pressed and _click_preview and not input_passthrough:
+		if not get_preview_rect().has_point(event.position):
+			_touch_dismiss_until = Time.get_ticks_msec() + 250
+			hide_preview()
+			get_viewport().set_input_as_handled()
+		return
 	if not event is InputEventMouseButton or not event.pressed:
 		return
 	if _click_preview and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT] and not get_preview_rect().has_point(event.position):
 		hide_preview()
+		if not input_passthrough: get_viewport().set_input_as_handled()
 		return
 	if event.button_index not in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		return

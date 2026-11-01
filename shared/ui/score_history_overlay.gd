@@ -31,8 +31,14 @@ var _content: BoxContainer
 var _details: PanelContainer
 var _chart_panel: PanelContainer
 var _chart_scroll: ScrollContainer
+var _header: Control
+var _close_button: Button
 var _title: UIText
 var _value_readout: UIText
+var _period_days := 0
+var _filter_note: Label
+var _visible_samples: Array = []
+var _closed := false
 var _theme_context: StringName = &""
 
 
@@ -84,7 +90,7 @@ func _build_ui() -> void:
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side: String in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 24)
+		margin.add_theme_constant_override("margin_" + side, 12)
 	add_child(margin)
 	var shell := PanelContainer.new()
 	shell.name = "ScoreHistoryShell"
@@ -92,40 +98,48 @@ func _build_ui() -> void:
 	margin.add_child(shell)
 	var shell_margin := MarginContainer.new()
 	for side: String in ["left", "right", "top", "bottom"]:
-		shell_margin.add_theme_constant_override("margin_" + side, 18)
+		shell_margin.add_theme_constant_override("margin_" + side, 12)
 	shell.add_child(shell_margin)
 	var layout := VBoxContainer.new()
-	layout.add_theme_constant_override("separation", 14)
-	shell_margin.add_child(layout)
+	layout.add_theme_constant_override("separation", 8)
+	var outer_scroll := ScrollContainer.new()
+	outer_scroll.name = "HistoryScreenScroll"
+	outer_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer_scroll.follow_focus = true
+	shell_margin.add_child(outer_scroll)
+	layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.custom_minimum_size.y = 520
+	outer_scroll.add_child(layout)
 
 	var header := Control.new()
-	header.custom_minimum_size.y = 58
+	_header = header
+	header.resized.connect(_layout_responsive)
+	header.custom_minimum_size.y = 48
 	layout.add_child(header)
 	_title = UIText.make(UITextStandard.Role.TITLE, str(options.get("title", "SCORE HISTORY")),
 		{"context": _theme_context, "color": options.get("accent", GOLD)})
-	_title.anchor_right = 1.0 / 3.0
-	_title.anchor_bottom = 1.0
+	_title.custom_minimum_size = Vector2.ZERO
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_title)
 	_value_readout = UIText.make(UITextStandard.Role.STAT, "", {"context": _theme_context,
 		"color": options.get("accent", GOLD)})
 	_value_readout.name = "ScoreReadout"
-	_value_readout.anchor_left = 1.0 / 3.0
-	_value_readout.anchor_right = 2.0 / 3.0
-	_value_readout.anchor_bottom = 1.0
+	_value_readout.custom_minimum_size = Vector2.ZERO
+	_value_readout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_value_readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_value_readout.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_value_readout)
 	var close := Button.new()
+	_close_button = close
 	close.name = "CloseButton"
 	close.text = str(options.get("close_label", "CLOSE"))
-	close.anchor_left = 2.0 / 3.0
-	close.anchor_right = 1.0
-	close.anchor_bottom = 1.0
-	close.offset_left = 12
+	close.custom_minimum_size = Vector2(150, 56)
 	close.size_flags_horizontal = Control.SIZE_SHRINK_END
 	MenuStyle.style_menu_button(close, 20, 150, 48)
 	MenuStyle.style_back_button(close)
+	preload("res://shared/ui/design/compatibility.gd").action(close)
 	close.pressed.connect(_close)
 	header.add_child(close)
 
@@ -145,8 +159,7 @@ func _build_ui() -> void:
 	var chart_column := VBoxContainer.new()
 	chart_column.add_theme_constant_override("separation", 8)
 	chart_margin.add_child(chart_column)
-	var chart_controls := HBoxContainer.new()
-	chart_controls.alignment = BoxContainer.ALIGNMENT_END
+	var chart_controls := HFlowContainer.new()
 	chart_controls.add_theme_constant_override("separation", 10)
 	chart_column.add_child(chart_controls)
 	var type_label := UIText.make(UITextStandard.Role.SECTION, "CHART", {"context": _theme_context})
@@ -154,14 +167,36 @@ func _build_ui() -> void:
 	chart_controls.add_child(type_label)
 	var chart_type := ThemedDropdown.make(_theme_context)
 	chart_type.name = "ChartType"
-	chart_type.custom_minimum_size = Vector2(150, 44)
+	chart_type.custom_minimum_size = Vector2(150, 56)
 	for label: String in ["Line", "Candle", "Points"]:
 		chart_type.add_item(label)
 	chart_type.item_selected.connect(_on_chart_type_selected)
 	chart_controls.add_child(chart_type)
+	var period := ThemedDropdown.make(_theme_context)
+	period.name = "HistoryPeriod"
+	period.custom_minimum_size = Vector2(180, 56)
+	for label: String in ["All history", "Past 24 hours", "Past 7 days", "Past 30 days", "Past 90 days"]: period.add_item(label)
+	period.item_selected.connect(func(index: int) -> void:
+		_period_days = [0, 1, 7, 30, 90][index]
+		_apply_period())
+	chart_controls.add_child(period)
+	for label: String in ["−", "+", "Fit"]:
+		var button := Button.new()
+		button.text = label
+		button.custom_minimum_size = Vector2(56, 56)
+		button.pressed.connect(func() -> void:
+			if label == "Fit": _chart.reset_view()
+			else: _chart.zoom_at(1.5 if label == "+" else 1.0 / 1.5, _chart.size * 0.5))
+		chart_controls.add_child(button)
+	_filter_note = Label.new()
+	_filter_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_filter_note.add_theme_font_size_override("font_size", 14)
+	_filter_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chart_column.add_child(_filter_note)
+
 	_chart_scroll = ScrollContainer.new()
 	_chart_scroll.name = "ChartScroll"
-	_chart_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_chart_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_chart_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_chart_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_chart_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -216,19 +251,34 @@ func _refresh_view() -> void:
 	_value_readout.text = "%s: %s" % [value_label, _format_value(series.get("current_value", 0))]
 	var samples: Array = series.get("samples", [])
 	_chart.empty_text = str(options.get("empty_chart_text", "No score history recorded yet."))
+	_chart.axis_label = str(options.get("axis_label", "MATCH"))
 	_chart.gain_color = options.get("gain_color", Chart.WIN)
 	_chart.loss_color = options.get("loss_color", Chart.LOSS)
 	_chart.neutral_color = options.get("neutral_color", Chart.GOLD)
-	_chart.custom_minimum_size = Vector2(maxi(520, int(series.get("represented_count", samples.size())) * 12 + 104), 320)
-	_chart.set_entries(samples)
-	if samples.is_empty():
-		_result_heading.text = str(options.get("detail_title", "DETAILS"))
-		_result_body.text = str(options.get("empty_detail_text", "Select a graph point to inspect it."))
-		_portrait.visible = false
-	else:
-		_show_result(samples.size() - 1)
-		_chart_scroll.set_deferred("scroll_horizontal", int(_chart.custom_minimum_size.x))
+	_chart.custom_minimum_size = Vector2(0, 180)
+	_apply_period()
 	_layout_responsive()
+
+
+func _apply_period(now: int = -1) -> void:
+	if _chart == null: return
+	if now < 0: now = int(Time.get_unix_time_from_system())
+	_visible_samples = []
+	var undated := 0
+	for sample: Dictionary in series.get("samples", []):
+		var timestamp := int(sample.get("timestamp", 0))
+		if timestamp <= 0: undated += 1
+		if _period_days == 0 or (timestamp > 0 and timestamp >= now - _period_days * 86400 and timestamp <= now):
+			_visible_samples.append(sample)
+	_chart.set_entries(_visible_samples)
+	_filter_note.text = "Wheel / pinch: zoom · Drag: pan · Tap: details · Double-click / Fit: reset"
+	if undated > 0:
+		_filter_note.text += "\n%d undated older samples %s; no dates inferred." % [undated, "shown" if _period_days == 0 else "excluded"]
+	if _visible_samples.is_empty():
+		_result_heading.text = str(options.get("detail_title", "DETAILS"))
+		_result_body.text = "No dated matches in this period." if _period_days > 0 else str(options.get("empty_detail_text", "Select a graph point to inspect it."))
+		_portrait.visible = false
+	else: _show_result(_visible_samples.size() - 1)
 
 
 func _format_value(value: Variant) -> String:
@@ -239,7 +289,9 @@ func _format_value(value: Variant) -> String:
 
 
 func _show_result(index: int) -> void:
-	var samples: Array = series.get("samples", [])
+	var samples: Array = _chart.entries if _chart != null else _visible_samples
+	if not samples.is_empty() and not samples[0].has("close"):
+		samples = HistoryModel.from_legacy(samples, samples.back().get("score_after", 0)).samples
 	# Compatibility with consumers that replace `history` and drive the public chart directly.
 	if index >= samples.size() and index < history.size():
 		samples = HistoryModel.from_legacy(history, history.back().get("score_after", 0)).samples
@@ -285,12 +337,22 @@ func _on_chart_type_selected(index: int) -> void:
 func _layout_responsive() -> void:
 	if _content == null:
 		return
-	var stacked := size.x < float(options.get("stack_breakpoint", 820.0)) or size.y < 680.0
+	if _header != null and _close_button != null:
+		var width := _header.size.x
+		var narrow := size.x < 820.0
+		_header.custom_minimum_size.y = 184 if narrow else 56
+		_title.position = Vector2.ZERO
+		_title.size = Vector2(width if narrow else width / 3.0, 44)
+		_value_readout.position = Vector2(0, 64) if narrow else Vector2(width / 3.0, 0)
+		_value_readout.size = Vector2(width if narrow else width / 3.0, 44)
+		_close_button.position = Vector2(0, 128) if narrow else Vector2(width * 2.0 / 3.0 + 12, 0)
+		_close_button.size = Vector2(width if narrow else width / 3.0 - 12, 56)
+	var stacked := size.x < float(options.get("stack_breakpoint", 820.0)) and size.y >= 480
 	_content.vertical = stacked
-	_details.custom_minimum_size = Vector2(0, 170) if stacked else Vector2(300, 0)
-	_chart_panel.custom_minimum_size.y = 260 if stacked else 0
+	_details.custom_minimum_size = Vector2(0, 170) if stacked else Vector2(minf(260,size.x*0.3), 0)
+	_chart_panel.custom_minimum_size.y = 0
 	if _chart != null:
-		_chart.custom_minimum_size.y = 240 if stacked else maxf(280.0, size.y - 220.0)
+		_chart.custom_minimum_size.y = (150 if size.y < 640 else 220) if stacked else (220 if size.y < 640 else 280)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -300,4 +362,6 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _close() -> void:
+	if _closed: return
+	_closed = true
 	closed.emit()

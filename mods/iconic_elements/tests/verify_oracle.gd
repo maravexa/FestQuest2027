@@ -9,6 +9,7 @@ const Match = preload("res://mods/iconic_elements/scripts/match.gd")
 const ProfileGuard = preload("res://mods/iconic_elements/tests/test_profile_guard.gd")
 var checks := 0
 var failures := 0
+var audio_ids: Array[String] = []
 
 func check(value: bool, message: String) -> void:
 	checks += 1
@@ -32,6 +33,7 @@ func run() -> void:
 	check(collection.choose_starter(6) == OK, "starter foundation")
 	var oracle := Oracle.new()
 	oracle.configure(catalog)
+	AudioMgr.sfx_started.connect(func(id: StringName, _stream: AudioStream, _voice: AudioStreamPlayer) -> void: audio_ids.append(str(id)))
 	var core_money := CurrencyMgr.get_doubloons_raw()
 	var before: Dictionary = collection.owned_cards()
 	var today := Oracle.utc_day()
@@ -72,7 +74,7 @@ func run() -> void:
 		"Oracle uses a twelve-sector quanta and zodiac wheel")
 	check(OracleWheel.ORACLE_ART.resource_path.ends_with("ie_psion_upgraded.png"),
 		"Oracle wheel centers the upgraded Psion artwork")
-	check(view._wheel_holder.get_parent() is HBoxContainer
+	check(view._wheel_holder.get_parent() is BoxContainer
 		and view._wheel_holder is not PanelContainer,
 		"Oracle wheel floats directly over the screen background without panel chrome")
 	check(view._title.position.y < ProfileBar.BAR_BOTTOM
@@ -113,6 +115,20 @@ func run() -> void:
 	check(view._back_button.get_theme_color("font_color") == ExitButton.EXIT_RED
 		and back_style != null and back_style.border_color == ExitButton.EXIT_RED,
 		"Oracle Back button uses red text and border")
+	view._pet_display.pressed.emit()
+	check(view._preview.is_preview_visible(), "pet tap opens existing detail preview")
+	var dismiss := InputEventKey.new()
+	dismiss.keycode = KEY_ESCAPE; dismiss.pressed = true
+	get_viewport().push_input(dismiss, true)
+	await get_tree().process_frame
+	check(not view._preview.is_preview_visible(), "pet detail Escape dismisses without leaving Oracle")
+	view._pet_display.pressed.emit()
+	var outside := InputEventScreenTouch.new()
+	outside.index = 0; outside.position = Vector2(4, 4); outside.pressed = true
+	get_viewport().push_input(outside, true)
+	await get_tree().process_frame
+	check(not view._preview.is_preview_visible() and not view._closed, "outside touch dismisses pet detail without closing Oracle")
+	check(audio_ids.is_empty(), "saved fortune reopen does not replay spin or award audio")
 	var oracle_closed: Array[bool] = [false]
 	view.closed.connect(func() -> void: oracle_closed[0] = true)
 	var cancel := InputEventKey.new()
@@ -132,8 +148,8 @@ func run() -> void:
 		and view._electrum_display._mode == IconicElementsOracleRewardCard.DisplayMode.ELECTRUM
 		and view._pet_display.face_up
 		and str(view._pet_display.card.get("id", "")) == str(fortune.pet_id)
-		and view._pet_display.tooltip_text == "Concealed Oracle pet",
-		"right panel shows fortune, gold-framed Electrum, the concealed pet artwork and card")
+		and view._pet_display.tooltip_text == str(pet_card.name),
+		"right panel shows fortune, gold-framed Electrum, the named pet artwork and card")
 	check(view._pet_display._card_rect().size.is_equal_approx(view.reward_card._card_rect().size)
 		and view._pet_display.display_border_color() == Adapter.element_text_color(int(pet_card.element))
 		and view._electrum_display.display_border_color() == Color("e8c45d")
@@ -149,8 +165,14 @@ func run() -> void:
 			await get_tree().process_frame
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(arg.trim_prefix("--capture-oracle="))
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(OS.get_environment("PARITY_PCM_DIR").get_base_dir() + "/oracle-named-pet.png")
 	view._reveal()
-	check(view._preview.visible, "saved reward can be inspected")
+	if DisplayServer.get_name() != "headless":
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(OS.get_environment("PARITY_PCM_DIR").get_base_dir() + "/oracle-detail.png")
+	check(view._preview.is_preview_visible(), "saved reward can be inspected")
 	view.queue_free()
 	await get_tree().process_frame
 	var pet_match := Match.new()
@@ -192,8 +214,11 @@ func run() -> void:
 	var tomorrow_view := OracleView.new()
 	tomorrow_view.configure(catalog)
 	add_child(tomorrow_view)
+	audio_ids.clear()
 	tomorrow_view._reveal()
 	await tomorrow_view.reveal_finished
+	print("ORACLE AUDIO: ", audio_ids)
+	check(audio_ids.count("elements_private/2860") == 1 and audio_ids.count("elements_private/2867") == 1, "fresh reveal plays one spin and one award cue")
 	check(not tomorrow_view._action.disabled and tomorrow_view._action.text == "VIEW CARD", "new UTC day completes the wheel reveal")
 	check(other_oracle.current_fortune().last_day == today, "animated reveal saves today before showing reward")
 	check(tomorrow_view.wheel.selected_element == int(tomorrow_view._fortune.element)
@@ -212,6 +237,24 @@ func run() -> void:
 	check(CurrencyMgr.get_currency(Oracle.CURRENCY_ID) == balance_before_failure + int(recovered_fortune.electrum), "Oracle interrupted currency and card settle together once")
 	check(not tomorrow_view.service.claim(today + 1, 999).fresh, "recovered Oracle cannot reroll")
 	tomorrow_view.queue_free()
+	await get_tree().process_frame
+	ProfileMgr.create_profile("Oracle interrupted", "res://icons_tcg/data/test/test_player_deck.tres")
+	var cancel_collection := Collection.new()
+	cancel_collection.configure(catalog)
+	check(cancel_collection.choose_starter(6) == OK, "interrupted reveal starter")
+	var interrupted := OracleView.new()
+	interrupted.configure(catalog)
+	add_child(interrupted)
+	audio_ids.clear()
+	interrupted._reveal()
+	var committed: Dictionary = interrupted.service.current_fortune().duplicate(true)
+	interrupted._close()
+	check(not AudioMgr._private_sfx_voices.any(func(voice: AudioStreamPlayer) -> bool: return int(voice.get_meta("sfx_owner", 0)) == interrupted.get_instance_id()), "closing spin removes owned audio voices immediately")
+	await interrupted.wheel.spin_finished
+	await get_tree().process_frame
+	check(audio_ids.count("elements_private/2860") == 1 and not "elements_private/2867" in audio_ids, "closing spin cancels late award audio")
+	check(interrupted.service.current_fortune() == committed and not interrupted.service.claim(Oracle.utc_day()).fresh, "closing spin retains exactly one committed reward")
+	interrupted.queue_free()
 	await get_tree().process_frame
 	print("ICONIC ELEMENTS ORACLE: %s (%d checks; %d failures)" % ["PASS" if failures == 0 else "FAIL", checks, failures])
 	get_tree().quit(0 if failures == 0 else 1)

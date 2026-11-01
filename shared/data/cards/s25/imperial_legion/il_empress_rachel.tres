@@ -17,6 +17,15 @@ description = "+1 DMG to all allies"
 keyword = &"VALOR"
 damage_modifier = 3
 keyword_value = 1
+sound_effect_id = &"cc0_unarmed_attack_impact"
+cast_sound_id = &"cc0_unarmed_attack_cast"
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 0.25
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -25,12 +34,22 @@ description = "-1 SP cost for Imperial Legion Minions"
 keyword = &"RECRUIT_IMPERIAL"
 shield_modifier = 4
 keyword_value = 1
+sound_effect_id = &"cc0_unarmed_attack_impact"
+cast_sound_id = &"cc0_unarmed_attack_cast"
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 0.25
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Body Double"
 description = "Untargetable until she is last in play"
 keyword = &"UNTARGETABLE_UNTIL_LAST"
+sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")

@@ -183,6 +183,8 @@ var _landing_picture_button: Button = null
 var _landing_picture: TextureRect = null
 var _landing_name_button: Button = null
 var _landing_name_label: Label = null
+var _compact_profile_actions: ScrollContainer
+var _compact_profile_name: Label
 var _landing_banner_button: Button = null
 var _landing_board_frame: AspectRatioContainer = null
 var _landing_board_button: Button = null
@@ -339,7 +341,7 @@ func _build_header() -> Control:
 	var group: HBoxContainer = HBoxContainer.new()
 	group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	group.alignment = BoxContainer.ALIGNMENT_CENTER
-	group.add_theme_constant_override("separation", 28)
+	group.add_theme_constant_override("separation", 16)
 	for i: int in TABS.size():
 		var btn: Button = _make_tab_button(i)
 		_tab_buttons.append(btn)
@@ -352,7 +354,7 @@ func _build_header() -> Control:
 ## A fixed-width end slot holding a dim Q/E paging hint, aligned to its outer edge.
 func _make_hint(text: String, align: HorizontalAlignment) -> Control:
 	var slot: Control = Control.new()
-	slot.custom_minimum_size = Vector2(120, 0)
+	slot.custom_minimum_size = Vector2(48, 56)
 	var hint: Label = Label.new()
 	hint.text = text
 	hint.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -369,12 +371,12 @@ func _make_tab_button(index: int) -> Button:
 	var btn: Button = Button.new()
 	btn.text = TABS[index]
 	btn.flat = true
-	btn.add_theme_font_size_override("font_size", 32)
+	btn.add_theme_font_size_override("font_size", 24)
 	btn.add_theme_constant_override("outline_size", 3)
 	btn.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	# Flat tab headers have only their glyphs as a hit area; on touch, floor the height so a
 	# short word ("Stats") is as tappable as a long one (identity on desktop).
-	btn.custom_minimum_size.y = UITouch.button_height(0)
+	btn.custom_minimum_size.y = maxf(56, UITouch.button_height(0))
 	var idx: int = index
 	btn.pressed.connect(func() -> void:
 		var dir: float = 1.0 if idx > _active_tab else -1.0
@@ -478,6 +480,7 @@ func _build_profile_page() -> Control:
 	_landing_page.resized.connect(_layout_profile_landing)
 	_landing_page.add_child(_build_profile_landing_banner())
 	_landing_page.add_child(_build_profile_landing_board())
+	_build_compact_profile_actions()
 	_refresh_landing_banner()
 	_refresh_landing_board()
 	_layout_profile_landing.call_deferred()
@@ -677,6 +680,13 @@ func _layout_profile_landing() -> void:
 	if not is_instance_valid(_landing_page) or not is_instance_valid(_landing_banner_frame) \
 			or not is_instance_valid(_landing_board_frame):
 		return
+	var compact := _landing_page.size.x < 700
+	if _compact_profile_actions != null:
+		_compact_profile_actions.visible = compact
+		_landing_banner_frame.visible = not compact
+		if not _board_preview_in_popup: _landing_board_frame.visible = not compact
+		_compact_profile_name.text = _profile().get_username()
+		if compact: return
 	var available: Vector2 = _landing_page.size
 	var reciprocal_height: float = 1.0 / BANNER_RATIO + 1.0 / PLAYER_SIDE_BOARD_RATIO
 	var height_limited_width: float = maxf(0.0, available.y - LANDING_SECTION_GAP) / reciprocal_height
@@ -2189,3 +2199,20 @@ func _rebuild_data_tabs() -> void:
 		_tab_pages[index] = new_page
 		old_page.queue_free()
 	_layout_tab_pages()
+
+func _build_compact_profile_actions() -> void:
+	_compact_profile_actions = ScrollContainer.new()
+	_compact_profile_actions.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_compact_profile_actions.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_compact_profile_actions.follow_focus = true
+	_landing_page.add_child(_compact_profile_actions)
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation",16)
+	_compact_profile_actions.add_child(column)
+	var kit = preload("res://shared/ui/design/kit.gd")
+	_compact_profile_name = kit.label(_profile().get_username(),"heading")
+	column.add_child(_compact_profile_name)
+	for item in [["Profile picture",_landing_picture_button],["Banner text",_landing_name_button],["Banner colors",_landing_banner_button],["Board appearance",_landing_board_button]]:
+		var source: Button = item[1]
+		column.add_child(kit.button(item[0],func() -> void: source.pressed.emit()))

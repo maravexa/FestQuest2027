@@ -41,7 +41,7 @@ func get_lifetime_currency(currency_id: String) -> int:
 	_recover_pending_read()
 	return int(_custom_currencies.get(currency_id, {}).get("lifetime", 0))
 
-func apply_currency_transaction(currency_id: String, identity: String, delta: int, files: Dictionary, profile_id: String, refund_on_interrupt: bool = false) -> Error:
+func apply_currency_transaction(currency_id: String, identity: String, delta: int, files: Dictionary, profile_id: String, refund_on_interrupt: bool = false, reason: String = "") -> Error:
 	if not _currency_definitions.has(currency_id):
 		return ERR_UNCONFIGURED
 	if identity.is_empty() or not _profile().has_profile() or str(_profile().get_profile_id()) != profile_id:
@@ -58,6 +58,11 @@ func apply_currency_transaction(currency_id: String, identity: String, delta: in
 		return ERR_INVALID_PARAMETER
 	if int(entry.balance) + delta < 0:
 		return ERR_UNAVAILABLE
+	var before := int(entry.balance)
+	if not entry.has("history"):
+		entry.history = [_history_row(currency_id, "opening", before, 0, "Opening balance — tracking began", true)]
+	if delta != 0:
+		entry.history.append(_history_row(currency_id, identity, before, delta, reason if not reason.is_empty() else _transaction_reason(identity)))
 	entry.balance = int(entry.balance) + delta
 	entry.lifetime = int(entry.lifetime) + maxi(delta, 0)
 	entry.transactions[identity] = true
@@ -70,6 +75,28 @@ func apply_currency_transaction(currency_id: String, identity: String, delta: in
 	if result == OK:
 		reload_from_disk()
 	return result
+
+## The opening balance is observed now, never backdated into fabricated history.
+func ensure_currency_history(currency_id: String) -> Error:
+	if not _profile().has_profile(): return ERR_UNAUTHORIZED
+	return apply_currency_transaction(currency_id, "currency-history-opening:v1", 0, {}, str(_profile().get_profile_id()))
+
+func get_currency_history(currency_id: String) -> Array:
+	_recover_pending_read()
+	return _custom_currencies.get(currency_id, {}).get("history", []).duplicate(true)
+
+func _history_row(currency_id: String, identity: String, before: int, delta: int, reason: String, opening := false) -> Dictionary:
+	return {"kind": "detail", "match_id": identity, "match_count": 1, "settled_at": int(Time.get_unix_time_from_system()),
+		"score_before": before, "score_delta": delta, "score_after": before + delta,
+		"won": delta >= 0, "reason": reason, "opening": opening, "currency_id": currency_id}
+
+func _transaction_reason(identity: String) -> String:
+	if identity.begins_with("oracle:"): return "Oracle reward"
+	if identity.begins_with("iconic_elements:entry:"): return "Campaign entry fee"
+	if identity.begins_with("iconic_elements:spin:"): return "Spoils of War reel reward"
+	if identity.begins_with("iconic_elements:reward:"): return "Campaign reward"
+	if identity.begins_with("iconic_elements:dev:"): return "Developer balance adjustment"
+	return "Balance adjustment"
 
 func _valid_currency_id(currency_id: String) -> bool:
 	var parts := currency_id.split(":")
@@ -153,6 +180,19 @@ func _valid_currency(value: Dictionary) -> bool:
 				return false
 		if not entry.get("transactions") is Dictionary:
 			return false
+		if entry.has("history"):
+			if not entry.history is Array or entry.history.is_empty(): return false
+			if not entry.history[0] is Dictionary or not entry.history[0].get("opening", false) or int(entry.history[0].get("score_delta", 1)) != 0: return false
+			var previous := -1
+			for row: Variant in entry.history:
+				if not row is Dictionary or str(row.get("currency_id", "")) != currency_id or not row.get("reason") is String: return false
+				for field in ["score_before", "score_after", "score_delta", "settled_at"]:
+					var number: Variant = row.get(field)
+					if not (number is int or number is float) or not is_finite(float(number)) or float(number) != floor(float(number)): return false
+				if int(row.score_before) < 0 or int(row.score_after) < 0 or int(row.settled_at) <= 0 or int(row.score_before) + int(row.score_delta) != int(row.score_after): return false
+				if previous >= 0 and int(row.score_before) != previous: return false
+				previous = int(row.score_after)
+			if previous != int(entry.balance): return false
 		for identity: Variant in entry.transactions:
 			if not identity is String or entry.transactions[identity] != true:
 				return false

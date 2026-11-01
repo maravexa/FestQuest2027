@@ -11,8 +11,8 @@
 ## The active stance's column is highlighted (a ● and full-bright heading) and updates live as the
 ## player right-clicks to toggle. A CREEP is shown as a single column of live HP / stats / status.
 ##
-## Purely a display widget: it never captures input (mouse_filter IGNORE throughout) so clicks and
-## hovers keep flowing to the TDField underneath. TDField owns positioning and visibility.
+## Hover is transparent. A pinned inspector accepts scrolling while retaining readable text.
+## TDField owns target selection, positioning and visibility; inspection never mutates combat.
 class_name TDPreviewPopup
 extends PanelContainer
 
@@ -37,6 +37,8 @@ const STUN_COLOR: Color = Color("#FFD54F")
 const CRIT_COLOR: Color = Color("#FF7043")
 const MUTED_COLOR: Color = UITextStandard.COLOR_MUTED
 
+var _content_scroll: ScrollContainer
+var _content_column: VBoxContainer
 var _title: Label = null
 var _subtitle: Label = null
 var _rows: VBoxContainer = null
@@ -70,17 +72,26 @@ func _init() -> void:
 	var vb: VBoxContainer = VBoxContainer.new()
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_theme_constant_override("separation", 3)
-	add_child(vb)
+	_content_column = vb
+	_content_scroll = ScrollContainer.new()
+	_content_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_content_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_content_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_content_scroll.follow_focus = true
+	add_child(_content_scroll)
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_content_scroll.add_child(vb)
 
 	_title = Label.new()
 	_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UITextStandard.attach(_title, UITextStandard.Role.TITLE, {"context": TEXT_CONTEXT, "base_size": TITLE_BASE_PX, "keep_color": true})
+	_role_text(_title, UITextStandard.Role.TITLE, {"context": TEXT_CONTEXT, "base_size": TITLE_BASE_PX, "keep_color": true})
 	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(_title)
 
 	_subtitle = Label.new()
+	_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_subtitle.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UITextStandard.attach(_subtitle, SUB_ROLE, {"context": TEXT_CONTEXT, "color": Color(0.75, 0.78, 0.85), "outlined": true})
+	_role_text(_subtitle, SUB_ROLE, {"context": TEXT_CONTEXT, "color": Color(0.75, 0.78, 0.85), "outlined": true})
 	vb.add_child(_subtitle)
 
 	var sep: HSeparator = HSeparator.new()
@@ -125,7 +136,7 @@ func display_tower(t: TDTower) -> void:
 	var facts_label: Label = Label.new()
 	facts_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	facts_label.text = " · ".join(facts)
-	UITextStandard.attach(facts_label, SUB_ROLE, {"context": TEXT_CONTEXT, "color": Color(0.75, 0.78, 0.85), "outlined": true})
+	_role_text(facts_label, SUB_ROLE, {"context": TEXT_CONTEXT, "color": Color(0.75, 0.78, 0.85), "outlined": true})
 	facts_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	facts_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_rows.add_child(facts_label)
@@ -207,7 +218,7 @@ func _build_stance_column(parent: HBoxContainer, t: TDTower, s: Constants.Stance
 	# live stance's heading.
 	var heading: Label = Label.new()
 	heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UITextStandard.attach(heading, ROW_ROLE, {"context": TEXT_CONTEXT, "keep_color": true, "outlined": true})
+	_role_text(heading, ROW_ROLE, {"context": TEXT_CONTEXT, "keep_color": true, "outlined": true})
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(heading)
 
@@ -216,7 +227,7 @@ func _build_stance_column(parent: HBoxContainer, t: TDTower, s: Constants.Stance
 	var name_label: Label = Label.new()
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	name_label.text = ab_name if ab_name != "" else "—"
-	UITextStandard.attach(name_label, SUB_ROLE, {
+	_role_text(name_label, SUB_ROLE, {
 		"context": TEXT_CONTEXT, "outlined": true,
 		"color": Color(0.84, 0.87, 0.93) if ab_name != "" else MUTED_COLOR})
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -299,7 +310,7 @@ func display_special(card: CardDefinition, info: Dictionary, preview: Dictionary
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	text.custom_minimum_size.x = 280
 	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UITextStandard.attach(text, SUB_ROLE, {"context": TEXT_CONTEXT, "outlined": true})
+	_role_text(text, SUB_ROLE, {"context": TEXT_CONTEXT, "outlined": true})
 	_rows.add_child(text)
 
 
@@ -380,14 +391,14 @@ func _add_row_to(parent: Container, key: String, value: String, value_color: Col
 	var key_label: Label = Label.new()
 	key_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	key_label.text = key
-	UITextStandard.attach(key_label, role, {"context": TEXT_CONTEXT, "color": Color(0.70, 0.73, 0.80), "outlined": true})
+	_role_text(key_label, role, {"context": TEXT_CONTEXT, "color": Color(0.70, 0.73, 0.80), "outlined": true})
 	key_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(key_label)
 
 	var val_label: Label = Label.new()
 	val_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	val_label.text = value
-	UITextStandard.attach(val_label, role, {"context": TEXT_CONTEXT, "color": value_color, "outlined": true})
+	_role_text(val_label, role, {"context": TEXT_CONTEXT, "color": value_color, "outlined": true})
 	val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(val_label)
 	return val_label
@@ -401,7 +412,7 @@ func _add_keywords(keywords: Array[StringName]) -> void:
 	var note: Label = Label.new()
 	note.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	note.text = ", ".join(parts)
-	UITextStandard.attach(note, SUB_ROLE, {"context": TEXT_CONTEXT, "color": Color(0.65, 0.80, 0.95), "outlined": true})
+	_role_text(note, SUB_ROLE, {"context": TEXT_CONTEXT, "color": Color(0.65, 0.80, 0.95), "outlined": true})
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.custom_minimum_size = Vector2(200.0, 0.0)
 	_rows.add_child(note)
@@ -437,3 +448,23 @@ func _creep_status_text(e: TDEnemy) -> String:
 	if parts.is_empty():
 		return "—"
 	return ", ".join(parts)
+
+## Hover remains transparent; clicking the inspected entity pins a scrollable readable card.
+func constrain_to(available:Vector2, pinned:bool) -> Vector2:
+	var width := minf(360,maxf(1,available.x))
+	custom_minimum_size.x = width
+	mouse_filter = Control.MOUSE_FILTER_STOP if pinned else Control.MOUSE_FILTER_IGNORE
+	_content_scroll.mouse_filter = Control.MOUSE_FILTER_STOP if pinned else Control.MOUSE_FILTER_IGNORE
+	_content_scroll.focus_mode = Control.FOCUS_ALL if pinned else Control.FOCUS_NONE
+	tooltip_text = "Scroll to inspect" if pinned else "Click the tower or creep to pin and scroll details"
+	var natural := _content_column.get_combined_minimum_size().y + 32
+	return Vector2(width,minf(maxf(96,natural),maxf(1,available.y)))
+
+func _role_text(label:Control, role:UITextStandard.Role, options:Dictionary) -> void:
+	var settings := options.duplicate()
+	settings["keep_size"] = true
+	var points := 24 if role == UITextStandard.Role.TITLE else 18
+	var authored := UIThemeMgr.get_text_style(TEXT_CONTEXT,UITextStandard.ROLE_STYLE_KEYS[role])
+	if authored != null and authored.font_size > 0: points = authored.font_size
+	label.add_theme_font_size_override("font_size",points)
+	UITextStandard.attach(label,role,settings)

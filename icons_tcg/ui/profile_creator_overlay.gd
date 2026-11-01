@@ -52,7 +52,7 @@ const CARD_ASPECT: float = 5.0 / 7.0
 ## The detail column reads at double the base size. It is the panel a new player spends the most
 ## time on — the blurb is the only prose on the screen that explains what a deck DOES — and the
 ## sizes it inherited from the old grid prompt were tuned for a caption, not for reading.
-const DETAIL_TEXT_SCALE: float = 2.0
+const DETAIL_TEXT_SCALE: float = 1.0
 
 ## The minion-pillar graph is scaled harder than the text. It is a SHAPE readout, and at base size
 ## its squares are 11px — legible, but not something a player reads the silhouette of across a
@@ -63,14 +63,14 @@ const PILLAR_GRAPH_SCALE: float = 3.0
 ## The deck-stats strip renders at double its deck-builder size here, and its meters are doubled
 ## again inside DeckPillarStrip — the strip is a nine-cell readout crammed into a narrow builder
 ## column by origin, and this screen gives it a whole one.
-const DECK_STATS_SCALE: float = 2.0
+const DECK_STATS_SCALE: float = 1.0
 
 ## Inset around the detail column's content, and the gap between its stacked blocks.
 const DETAIL_PADDING: int = 18
 const DETAIL_SEPARATION: int = 18
 
 ## Height of the translucent band the deck name sits in, at the bottom of each picker button.
-const NAME_BAND_HEIGHT: float = 44.0
+const NAME_BAND_HEIGHT: float = 56.0
 
 ## Mini-preview tiles at the bottom of the detail column.
 ##
@@ -134,6 +134,7 @@ var _deck_buttons: Dictionary = {}   # stem -> Button
 var _preview_column: VBoxContainer = null
 var _preview_panel: CardDetailCreaturePanel = null
 var _preview_aspect: AspectRatioContainer = null
+var _preview_host: Control
 var _stats_scroll: ScrollContainer = null
 var _stats_column: VBoxContainer = null
 
@@ -145,6 +146,14 @@ var _first_card: CardDefinition = null
 func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+
+var _adaptive_split: HBoxContainer
+var _adaptive_detail: ScrollContainer
+var _adaptive_scroll: ScrollContainer
+var _adaptive_margin: MarginContainer
+var _pane_nav: HFlowContainer
+var _selected_pane := 0
+var _keyboard_height := -1.0
 
 func _ready() -> void:
 	_guilds = _s25_guilds()
@@ -196,9 +205,10 @@ func _build_ui() -> void:
 	add_child(bg)
 
 	var margin: MarginContainer = MarginContainer.new()
+	_adaptive_margin = margin
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	for side: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(side, 40)
+		margin.add_theme_constant_override(side, 16)
 	add_child(margin)
 
 	var content: VBoxContainer = VBoxContainer.new()
@@ -212,29 +222,45 @@ func _build_ui() -> void:
 
 	# ── Carousel header: ◀  FACTION  ▶ ────────────────────────────────────────
 	var carousel: HBoxContainer = HBoxContainer.new()
-	carousel.add_theme_constant_override("separation", 20)
+	carousel.add_theme_constant_override("separation", 8)
 	carousel.alignment = BoxContainer.ALIGNMENT_CENTER
 	content.add_child(carousel)
 
 	carousel.add_child(_make_arrow("◀", -1))
 
 	_faction_title = Label.new()
-	_faction_title.add_theme_font_size_override("font_size", 34)
+	_faction_title.add_theme_font_size_override("font_size", 24)
 	_faction_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_faction_title.custom_minimum_size = Vector2(460, 0)
+	_faction_title.custom_minimum_size = Vector2(0, 56)
+	_faction_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_faction_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	carousel.add_child(_faction_title)
 
 	carousel.add_child(_make_arrow("▶", 1))
 
 	# ── Faction page: 20% picker | 80% detail ─────────────────────────────────
+	_pane_nav = HFlowContainer.new()
+	content.add_child(_pane_nav)
+	for entry in [["Decks",0],["Details",1],["Preview",2]]:
+		var index: int = entry[1]
+		_pane_nav.add_child(preload("res://shared/ui/design/kit.gd").tab(entry[0],func() -> void: _selected_pane = index; _fit_adaptive_starter()))
 	_faction_panel = PanelContainer.new()
 	_faction_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_faction_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(_faction_panel)
 
 	var split: HBoxContainer = HBoxContainer.new()
+	_adaptive_split = split
 	split.add_theme_constant_override("separation", 14)
-	_faction_panel.add_child(split)
+	split.custom_minimum_size.x = 820
+	split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var page_scroll := ScrollContainer.new()
+	_adaptive_scroll = page_scroll
+	page_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	page_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_faction_panel.add_child(page_scroll)
+	page_scroll.add_child(split)
 
 	_picker_column = VBoxContainer.new()
 	_picker_column.add_theme_constant_override("separation", 10)
@@ -247,6 +273,7 @@ func _build_ui() -> void:
 	# — it pushes its siblings out of the frame, which cost the card grid and the third picker
 	# button. Scrolling keeps the requested sizes AND keeps everything reachable.
 	var detail_scroll := ScrollContainer.new()
+	_adaptive_detail = detail_scroll
 	detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	detail_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -289,7 +316,14 @@ func _build_ui() -> void:
 	_preview_column.add_child(aspect)
 
 	_preview_panel = preview_factory.call() if preview_factory.is_valid() else CardDetailCreaturePanel.new()
-	aspect.add_child(_preview_panel)
+	# A plain host prevents the card face's font/minimum-size changes from feeding
+	# back into the aspect container at narrow portrait widths.
+	_preview_host = Control.new()
+	_preview_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	aspect.add_child(_preview_host)
+	_preview_host.add_child(_preview_panel)
+	_preview_host.resized.connect(_layout_starter_preview)
+	_layout_starter_preview.call_deferred()
 
 	# The third column's second face, hidden until the deck-stats strip is clicked.
 	_stats_scroll = ScrollContainer.new()
@@ -308,9 +342,10 @@ func _build_ui() -> void:
 	# One bottom bar: the username field on the left, the actions floated hard right. Both of the
 	# screen's remaining inputs live on the same line, so nothing above the faction panel competes
 	# with it for height.
-	var action_row: HBoxContainer = HBoxContainer.new()
+	var action_row := HFlowContainer.new()
 	action_row.add_theme_constant_override("separation", 16)
 	content.add_child(action_row)
+	content.move_child(action_row, 0)
 
 	var name_label: Label = Label.new()
 	name_label.text = "Username"
@@ -326,7 +361,7 @@ func _build_ui() -> void:
 	_name_edit.placeholder_text = "Enter a username"
 	_name_edit.max_length = 24
 	_name_edit.add_theme_font_size_override("font_size", 22)
-	_name_edit.custom_minimum_size = Vector2(360, 0)
+	_name_edit.custom_minimum_size = Vector2(200, 56)
 	_name_edit.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_name_edit.text_changed.connect(func(_t: String) -> void: _refresh_confirm())
 	action_row.add_child(_name_edit)
@@ -341,7 +376,7 @@ func _build_ui() -> void:
 	if allow_cancel:
 		var cancel: Button = Button.new()
 		cancel.text = "Cancel"
-		MenuStyle.style_menu_button(cancel, 24, 200, 52)
+		MenuStyle.style_menu_button(cancel, 18, 100, 56)
 		MenuStyle.style_exit_button(cancel)
 		cancel.pressed.connect(func() -> void: canceled.emit())
 		action_row.add_child(cancel)
@@ -352,6 +387,8 @@ func _build_ui() -> void:
 	_confirm.pressed.connect(_on_confirm)
 	action_row.add_child(_confirm)
 	_style_confirm(false)
+	resized.connect(_fit_adaptive_starter)
+	_fit_adaptive_starter.call_deferred()
 
 func _make_arrow(glyph: String, step: int) -> Button:
 	var btn: Button = Button.new()
@@ -465,6 +502,7 @@ func _search_distinct(options: Array[Array], index: int, taken: Array, out: Arra
 ## _assign_face_icons, so no two decks on a page wear the same one.
 func _make_deck_button(stem: String, deck: DeckDefinition, guild: int, face_def: CardDefinition) -> Button:
 	var btn: Button = Button.new()
+	btn.custom_minimum_size.y = 96
 	btn.toggle_mode = true
 	btn.clip_contents = true
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -505,10 +543,11 @@ func _make_deck_button(stem: String, deck: DeckDefinition, guild: int, face_def:
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	name_label.add_theme_font_size_override("font_size", 30)
+	name_label.add_theme_font_size_override("font_size", 20)
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	name_label.add_theme_color_override("font_color", Color.WHITE)
 	name_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	name_label.add_theme_constant_override("outline_size", 6)
+	name_label.add_theme_constant_override("outline_size", 2)
 	name_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	name_label.anchor_top = 1.0
 	name_label.offset_top = -NAME_BAND_HEIGHT
@@ -542,6 +581,7 @@ func _rebuild_detail(stem: String) -> void:
 
 	var name_label: Label = Label.new()
 	name_label.text = _deck_display_name(deck, stem)
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	name_label.add_theme_font_size_override("font_size", int(26 * DETAIL_TEXT_SCALE))
 	name_label.add_theme_color_override("font_color", Color.WHITE)
 	_detail_column.add_child(name_label)
@@ -560,6 +600,7 @@ func _rebuild_detail(stem: String) -> void:
 	if not tagline.is_empty():
 		var tag: Label = Label.new()
 		tag.text = tagline
+		tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		tag.add_theme_font_size_override("font_size", int(16 * DETAIL_TEXT_SCALE))
 		tag.add_theme_color_override("font_color", LABEL_COLOR)
 		_detail_column.add_child(tag)
@@ -826,7 +867,7 @@ func _style_confirm(ready: bool) -> void:
 	# style_start_button is the project's existing green-primary treatment (it recolours border and
 	# text over the shared menu-button shape), so this matches every other "go" button in the game
 	# rather than inventing a second green.
-	MenuStyle.style_menu_button(_confirm, 24, 300, 52)
+	MenuStyle.style_menu_button(_confirm, 18, 140, 56)
 	if ready:
 		MenuStyle.style_start_button(_confirm)
 
@@ -999,3 +1040,28 @@ func _faction_stylebox(bg: Color, border: Color) -> StyleBoxFlat:
 	s.content_margin_left = 8
 	s.content_margin_right = 8
 	return s
+
+func _layout_starter_preview() -> void:
+	if not is_instance_valid(_preview_panel) or not is_instance_valid(_preview_host): return
+	const DESIGN_SIZE := Vector2(600, 840)
+	_preview_panel.size = DESIGN_SIZE
+	_preview_panel.scale = Vector2.ONE * minf(_preview_host.size.x / DESIGN_SIZE.x, _preview_host.size.y / DESIGN_SIZE.y)
+
+func _fit_adaptive_starter() -> void:
+	if _adaptive_split == null: return
+	var compact := minf(size.x,get_viewport_rect().size.x) < 840
+	_adaptive_split.custom_minimum_size.x = 0 if compact else 820
+	_adaptive_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_pane_nav.visible = compact
+	_picker_column.visible = not compact or _selected_pane == 0
+	_adaptive_detail.visible = not compact or _selected_pane == 1
+	_preview_column.visible = not compact or _selected_pane == 2
+	_adaptive_margin.add_theme_constant_override("margin_bottom",16 + int(maxf(0,_keyboard_height)))
+	for i in _pane_nav.get_child_count():
+		_pane_nav.get_child(i).button_pressed = i == _selected_pane
+
+func _process(_delta: float) -> void:
+	var covered: float = preload("res://shared/ui/keyboard_viewport.gd").covered_height(self)
+	if not is_equal_approx(covered,_keyboard_height):
+		_keyboard_height = covered
+		_fit_adaptive_starter()

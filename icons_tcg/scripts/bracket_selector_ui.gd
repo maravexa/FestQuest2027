@@ -34,6 +34,9 @@ var _selector: BracketSelector = BracketSelector.new()
 
 func _ready() -> void:
 	_begin_btn.pressed.connect(_on_begin_round_pressed)
+	preload("res://shared/ui/design/compatibility.gd").action(_begin_btn)
+	_bracket_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	# The unified top bar, same as every other mini-game screen; its red ✕ is this screen's back
 	# control (it replaced a full-width "< Back to Icons TCG" button along the bottom, then a
 	# floating ✕). The scene's column drops below the bar's band.
@@ -109,7 +112,8 @@ func _create_bracket_entry(bracket: TournamentBracket) -> void:
 	var status: String = _bracket_status(progress)
 
 	btn.text = "%s — %s Bracket  %s" % [act_label, type_label, status]
-	btn.custom_minimum_size = Vector2(0, 44)
+	preload("res://shared/ui/design/compatibility.gd").action(btn)
+	btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	btn.pressed.connect(_on_bracket_selected.bind(bracket))
 	_bracket_list.add_child(btn)
 

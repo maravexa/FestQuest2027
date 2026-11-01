@@ -75,14 +75,22 @@ func replay_tracers(events: Array) -> void:
 			float(ev.get("oy", 0.0)) * rect.size.y)
 		# viewer_tracer_scale is 1.0 for live LAN; replay playback shortens tracer lifetimes with
 		# its speed control so a fast replay isn't buried under stale arrows.
-		_bc._attack_arrows_overlay.add_flash_arrow(from_global, to_global, dmg, element,
-			offset, _bc.viewer_tracer_scale, ProjectileShape.Kind.BOLT, 1.0, attack_type,
-			Color.TRANSPARENT, tracer_id, impact_id, &"core", sound_id)
+		var visual: Dictionary=ev.get("visual",{})
+		var request:=AttackArrowsOverlay.FlashRequest.new(from_global,to_global,dmg,element)
+		request.offset=offset;request.duration_scale=_bc.viewer_tracer_scale
+		request.shape=clampi(int(visual.get("shape",ProjectileShape.Kind.BOLT)),0,6)
+		request.vfx_scale=clampf(float(visual.get("scale",1.0)),.05,4.0)
+		request.attack_type=attack_type;request.tracer_particle_id=tracer_id;request.impact_particle_id=impact_id
+		request.tracer_options=preload("res://shared/vfx/beam_parameters.gd").read(visual.get("beam",{}))
+		request.sound_effect_id=sound_id
+		request.authored_audio_at_impact=bool(visual.get("impact_audio",false)) and not _bc.viewer_audio_muted
+		request.cast_sound_id=StringName(str(visual.get("cast",""))) if not _bc.viewer_audio_muted else &""
+		_bc._attack_arrows_overlay.add_flash_request(request)
 		# Every tracer is a landed hit / heal (a dodge draws no arrow on the host either), so it is
 		# also the viewer's element-hit sound — the same element-keyed noise the host's
 		# BattleAudioPresenter makes off attack_resolved. AudioMgr's repeat guard folds a splash
 		# batch replayed in one frame into a single impact, exactly as it does live.
-		if dmg > 0 and sound_id != &"__none__":
+		if dmg > 0 and sound_id != &"__none__" and not bool(visual.get("impact_audio",false)):
 			if sound_id != &"" and AudioMgr.sound_path(sound_id) != "":
 				if not _bc.viewer_audio_muted:
 					AudioMgr.play_sfx(sound_id, BattleAudioPresenter.HIT_PITCH_VARIATION)
@@ -165,6 +173,13 @@ func repaint_idle_highlights() -> void:
 	_bc._paint_attacker_highlights(get_selectable_attackers())
 
 func submit(action: Dictionary) -> void:
+	if str(action.get("type", "")) == "special" and _bc._v_hand_index >= 0 and _bc._v_hand_index < _bc._viewer_hand_cards.size():
+		var ability := _bc._viewer_hand_cards[_bc._v_hand_index].definition.get_special_ability()
+		if ability != null and ability.damage_pattern == 2:
+			for side in [true, false]:
+				for target: TCGCardInstance in all_creatures(side):
+					if target.net_id == int(action.get("target_inst", -1)): action["direction"] = _bc.area_direction(target)
+
 	if _bc.viewer_action_submitter.is_valid():
 		_bc.viewer_action_submitter.call(action)
 	var action_type: String = String(action.get("type", ""))
@@ -343,7 +358,7 @@ func _handle_attacker_state_click(slot_index: int, is_front_row: bool, is_player
 		if selected != null and selected.can_attack() and clicked.is_alive() \
 				and selected.get_element_for_stance(_bc._v_stance) == Constants.ElementType.HEAL:
 			submit({"type": "attack", "attacker_inst": _bc._v_attacker_inst,
-				"stance": int(_bc._v_stance), "target_inst": clicked.net_id})
+				"stance": int(_bc._v_stance), "target_inst": clicked.net_id, "direction": _bc.area_direction(clicked)})
 			return
 		if selected != null and selected.can_attack() and clicked.is_alive() \
 				and clicked.definition.card_class == Constants.CardClass.ICON \
@@ -361,7 +376,7 @@ func _handle_attacker_state_click(slot_index: int, is_front_row: bool, is_player
 	# taunt…) and a rejected swing simply re-syncs on the next snapshot, selection preserved.
 	if clicked != null:
 		submit({"type": "attack", "attacker_inst": _bc._v_attacker_inst,
-			"stance": int(_bc._v_stance), "target_inst": clicked.net_id})
+			"stance": int(_bc._v_stance), "target_inst": clicked.net_id, "direction": _bc.area_direction(clicked)})
 		return
 	# An empty enemy square is a click away — cancel, as the host's handler does.
 	cancel_selection()
@@ -420,7 +435,7 @@ func _handle_launcher_sacrifice_click(slot: int, front: bool, player_side: bool)
 	if not player_side:
 		if clicked in _bc._game_board.board_state.get_valid_targets(launcher, true):
 			submit({"type": "attack", "attacker_inst": launcher.net_id,
-				"stance": int(_bc._v_stance), "target_inst": clicked.net_id})
+				"stance": int(_bc._v_stance), "target_inst": clicked.net_id, "direction": _bc.area_direction(clicked)})
 		return
 	if clicked == launcher or not clicked.is_alive() \
 			or not TCGMatchManager.is_valid_launch_sacrifice(launcher, clicked):

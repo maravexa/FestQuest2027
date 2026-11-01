@@ -58,7 +58,7 @@ static func definition_to_json(def: CardDefinition, card_id: String) -> Dictiona
 	json["model_shape"] = def.model_shape
 	if def.model_character_id != &"":
 		json["model_character_id"] = String(def.model_character_id)
-	elif def.model_scene != null and def.model_scene.resource_path != "":
+	if def.model_scene != null and def.model_scene.resource_path != "":
 		json["model_scene"] = def.model_scene.resource_path
 
 	# Collect keywords from all abilities
@@ -68,11 +68,30 @@ static func definition_to_json(def: CardDefinition, card_id: String) -> Dictiona
 			if kw_str not in json["keywords"]:
 				json["keywords"].append(kw_str)
 
-	return json
+	for field in ["special_target_type", "splash_radius", "splash_decay", "doubloon_cost", "companion_partner_ids", "unlock_source", "original_csv_id"]:
+		json[field] = def.get(field)
+	json.companion_partner_ids = []
+	for partner in def.companion_partner_ids: json.companion_partner_ids.append(str(partner))
+	json.unlock_source = str(def.unlock_source)
+	for keyword in def.keywords:
+		if str(keyword) not in json.keywords: json.keywords.append(str(keyword))
+	for field in ["art_battle", "art_thumbnail"]:
+		var texture: Texture2D = def.get(field)
+		if texture != null and not texture.resource_path.is_empty(): json[field] = texture.resource_path
+	var preserved: Dictionary = def.get_meta("editor_source_json", {}).duplicate(true)
+	for keyword in preserved.get("keywords", []):
+		if not Constants.is_keyword_known(StringName(str(keyword))) and str(keyword) not in json.keywords:
+			json.keywords.append(str(keyword))
+	preserved.merge(json, true)
+	for optional in ["model_scene", "model_character_id", "art_focus", "art_battle", "art_thumbnail"]:
+		if not json.has(optional): preserved.erase(optional)
+	for slot in ["attack_ability", "defense_ability", "passive_ability", "gear_ability", "special_ability"]:
+		if def.get(slot) == null: preserved.erase(slot)
+	return preserved
 
 
 static func ability_to_json(ability: CardAbility) -> Dictionary:
-	return {
+	var data := {
 		"name": ability.ability_name,
 		"description": ability.description,
 		"keyword": str(ability.keyword) if ability.keyword != &"" else "",
@@ -81,6 +100,7 @@ static func ability_to_json(ability: CardAbility) -> Dictionary:
 		"shield_modifier": ability.shield_modifier,
 		"speed_modifier": ability.speed_modifier,
 		"health_modifier": ability.health_modifier,
+		"overheals": ability.overheals,
 		"attack_type": Constants.AttackType.keys()[ability.attack_type],
 		"element": Constants.ElementType.keys()[ability.element],
 		"elemental_chance": ability.elemental_chance,
@@ -92,11 +112,24 @@ static func ability_to_json(ability: CardAbility) -> Dictionary:
 		# Unified projectile VFX (palette × shape). Written as an int matching ProjectileShape.Kind so
 		# it round-trips straight back into the editor dropdown; ModLoader also accepts shape names.
 		"projectile_shape": ability.projectile_shape,
+		"damage_pattern": ability.damage_pattern,
+		"area_radius": ability.area_radius,
+		"sweep_distance": ability.sweep_distance,
+		"sweep_decay": ability.sweep_decay,
+		"fan_width": ability.fan_width,
+
 		"vfx_scale": ability.vfx_scale,
 		"tracer_particle_id": str(ability.tracer_particle_id),
 		"impact_particle_id": str(ability.impact_particle_id),
 		"sound_effect_id": str(ability.sound_effect_id),
+		"cast_sound_id": str(ability.cast_sound_id),
+		"spawn_sound_id": str(ability.spawn_sound_id),
 	}
+	data.merge(preload("res://shared/vfx/beam_parameters.gd").read(ability),true)
+	var preserved: Dictionary = ability.get_meta("editor_source_json", {}).duplicate(true)
+	preserved.merge(data, true)
+	return preserved
+
 
 
 ## Rebuilds a CardAbility from a cards.json ability block (the reverse of ability_to_json) — used for
@@ -105,6 +138,8 @@ static func ability_from_json(d: Dictionary) -> CardAbility:
 	if d == null or d.is_empty():
 		return null
 	var a := CardAbility.new()
+	a.set_meta("editor_source_json", d.duplicate(true))
+	a.overheals = bool(d.get("overheals", false))
 	a.ability_name = d.get("name", "")
 	a.description = d.get("description", "")
 	var kw: String = d.get("keyword", "")
@@ -129,11 +164,20 @@ static func ability_from_json(d: Dictionary) -> CardAbility:
 	for r: Variant in d.get("elemental_resistances", []):
 		if ModLoader.ELEMENT_MAP.has(str(r)):
 			a.elemental_resistances.append(ModLoader.ELEMENT_MAP[str(r)])
+	a.damage_pattern = clampi(int(d.get("damage_pattern", 0)), 0, 3)
+	a.area_radius = clampi(int(d.get("area_radius", 1)), 1, 8)
+	a.sweep_distance = clampi(int(d.get("sweep_distance", 2)), 0, 8)
+	a.sweep_decay = clampi(int(d.get("sweep_decay", 0)), 0, 99)
+	a.fan_width = clampi(int(d.get("fan_width", 3)), 1, 9)
+	a.fan_width = 1 + 2 * int((a.fan_width - 1) / 2)
 	a.projectile_shape = ModLoader._parse_projectile_shape(d.get("projectile_shape", 0))
 	a.vfx_scale = float(d.get("vfx_scale", 1.0))
 	a.tracer_particle_id = StringName(str(d.get("tracer_particle_id", "")))
 	a.impact_particle_id = StringName(str(d.get("impact_particle_id", "")))
 	a.sound_effect_id = StringName(str(d.get("sound_effect_id", "")))
+	a.cast_sound_id = StringName(str(d.get("cast_sound_id", "")))
+	a.spawn_sound_id = StringName(str(d.get("spawn_sound_id", "")))
+	preload("res://shared/vfx/beam_parameters.gd").apply(a,d)
 	return a
 
 
@@ -145,3 +189,49 @@ static func art_focus_from_json(json_focus: Dictionary) -> ArtFocus:
 		focus.focal_point = Vector2(float(fp[0]), float(fp[1]))
 	focus.zoom = float(json_focus.get("zoom", 1.0))
 	return focus
+
+## Carry non-form fields and opaque forward-compatible JSON without executing it.
+static func apply_card_metadata(card: CardDefinition, data: Dictionary) -> void:
+	card.set_meta("editor_source_json", data.duplicate(true))
+	card.special_target_type = clampi(int(data.get("special_target_type", Constants.SpecialTarget.ALL_ENEMIES)), 0, Constants.SpecialTarget.size() - 1)
+	card.splash_radius = maxi(0, int(data.get("splash_radius", 0)))
+	card.splash_decay = maxi(0, int(data.get("splash_decay", 0)))
+	card.doubloon_cost = maxi(0, int(data.get("doubloon_cost", 0)))
+	card.companion_partner_ids = []
+	for value in data.get("companion_partner_ids", []): card.companion_partner_ids.append(StringName(str(value)))
+	card.unlock_source = StringName(str(data.get("unlock_source", "")))
+	card.original_csv_id = str(data.get("original_csv_id", ""))
+	for field in ["art_battle", "art_thumbnail"]:
+		card.set(field, null)
+		var path := str(data.get(field, ""))
+		if (path.begins_with("res://") or path.begins_with("user://")) and ResourceLoader.exists(path): card.set(field, load(path) as Texture2D)
+
+static func remember_innate_keywords(card: CardDefinition) -> void:
+	var innate: Array[StringName] = card.keywords.duplicate()
+	for ability in [card.attack_ability, card.defense_ability, card.passive_ability, card.gear_ability, card.special_ability]:
+		if ability != null: innate.erase(ability.keyword)
+	card.set_meta("editor_innate_keywords", innate)
+
+static func validate_authored_json(data: Dictionary) -> PackedStringArray:
+	var errors := PackedStringArray()
+	for field in ["special_target_type", "splash_radius", "splash_decay", "doubloon_cost"]:
+		if not data.has(field): continue
+		var value: Variant = data[field]
+		if not (value is int or value is float) or not is_finite(float(value)) or float(value) != floorf(float(value)) or float(value) < 0:
+			errors.append("Invalid " + field)
+		elif field == "special_target_type" and int(value) >= Constants.SpecialTarget.size(): errors.append("Invalid target type")
+	if data.has("companion_partner_ids"):
+		if not data.companion_partner_ids is Array: errors.append("Companion IDs must be a list")
+		else:
+			for id in data.companion_partner_ids:
+				if not (id is String or id is StringName): errors.append("Invalid companion ID")
+	for slot in ["attack_ability", "defense_ability", "passive_ability", "gear_ability", "special_ability"]:
+		if not data.has(slot) or data[slot] == null: continue
+		if not data[slot] is Dictionary: errors.append("Invalid ability block"); continue
+		var ability: Dictionary = data[slot]
+		if ability.has("overheals") and not ability.overheals is bool: errors.append("Overheals must be boolean")
+		for field in ["damage_pattern", "area_radius", "sweep_distance", "sweep_decay", "fan_width"]:
+			if not ability.has(field): continue
+			var value: Variant = ability[field]
+			if not (value is int or value is float) or not is_finite(float(value)) or float(value) != floorf(float(value)): errors.append("Invalid " + field)
+	return errors

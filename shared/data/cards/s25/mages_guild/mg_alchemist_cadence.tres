@@ -16,6 +16,15 @@ damage_modifier = 4
 attack_type = 2
 element = 8
 elemental_chance = 150
+sound_effect_id = &"cc0_hex_attack_impact"
+cast_sound_id = &"cc0_hex_attack_cast"
+spawn_sound_id = &"cc0_hex_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 1
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="Resource_3lgg7"]
 script = ExtResource("2_ability")
@@ -27,6 +36,15 @@ attack_type = 2
 element = 3
 elemental_chance = 150
 keyword_value = 0
+sound_effect_id = &"cc0_poison_attack_impact"
+cast_sound_id = &"cc0_poison_attack_cast"
+spawn_sound_id = &"cc0_poison_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 1
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="Resource_ulumv"]
 script = ExtResource("2_ability")
@@ -35,6 +53,7 @@ description = "Immune to POISON DMG"
 keyword = &"ANTIDOTE"
 elemental_resistances = Array[int]([3])
 keyword_value = 50
+sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")

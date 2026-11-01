@@ -15,6 +15,15 @@ script = ExtResource("2_ability")
 ability_name = "Golden Arrows"
 damage_modifier = 5
 attack_type = 1
+sound_effect_id = &"cc0_arrow_attack_impact"
+cast_sound_id = &"cc0_arrow_attack_cast"
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"common_physical_arrow"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -22,6 +31,15 @@ ability_name = "Inspire"
 description = "+1 SHD to all allies"
 keyword = &"INSPIRE"
 shield_modifier = 2
+sound_effect_id = &"cc0_magic_buff"
+cast_sound_id = &""
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 0.25
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -29,6 +47,7 @@ ability_name = "Parry"
 description = "Counter all melee attackers"
 keyword = &"PARRY"
 keyword_value = 100
+sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")

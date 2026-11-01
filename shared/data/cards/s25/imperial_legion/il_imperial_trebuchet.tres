@@ -17,12 +17,30 @@ keyword = &"RECOIL"
 damage_modifier = 9
 attack_type = 1
 element = 0
+sound_effect_id = &"cc0_fire_attack_impact"
+cast_sound_id = &"cc0_fire_attack_cast"
+spawn_sound_id = &"cc0_fire_creature_spawn"
+tracer_particle_id = &"iconic_elements_flame_beam"
+impact_particle_id = &"iconic_elements_flame_scatter"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 1.5
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Repair"
 description = "Restore 1 HP/turn (MECH)"
 keyword = &"REPAIR"
+sound_effect_id = &"cc0_magic_buff"
+cast_sound_id = &""
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 0.25
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -30,6 +48,7 @@ ability_name = "Launcher"
 description = "DIRECT
 Sacrifice an ally to add its HP as DMG."
 keyword = &"LAUNCHER"
+sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")

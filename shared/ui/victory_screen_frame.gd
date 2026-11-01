@@ -121,7 +121,7 @@ var note_label: Label = null
 var column_bodies: Array[VBoxContainer] = []
 var column_headers: Array[Label] = []
 ## The bottom band's button row. Populate with add_action().
-var button_row: HBoxContainer = null
+var button_row: BoxContainer = null
 
 var _columns_row: HBoxContainer = null
 ## The title and action bands, kept so the column height budget can be derived from what they
@@ -165,6 +165,7 @@ func _frame_resized() -> void:
 		return
 	# Order matters: the title band is what decides how much height the columns get, so it is
 	# fitted BEFORE the subclass sizes anything to column_content_height().
+	_adapt_actions()
 	_fit_title_band()
 	_on_frame_resized()
 
@@ -221,12 +222,23 @@ func build_frame(column_titles: PackedStringArray, accents: Array[Color] = [],
 
 	var root: VBoxContainer = VBoxContainer.new()
 	root.add_theme_constant_override("separation", BAND_GAP)
-	margin.add_child(root)
+	if text_context() in [&"tcg_play", &"td_play"]:
+		var scroll := ScrollContainer.new()
+		scroll.name = "ResultScroll"
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.follow_focus = true
+		margin.add_child(scroll)
+		root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		root.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		scroll.add_child(root)
+	else:
+		margin.add_child(root)
 
 	_build_title_band(root)
 
 	_columns_row = HBoxContainer.new()
 	_columns_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	if text_context() in [&"tcg_play", &"td_play"]: _columns_row.custom_minimum_size.y = 320
 	_columns_row.add_theme_constant_override("separation", BAND_GAP)
 	root.add_child(_columns_row)
 	for i: int in range(column_titles.size()):
@@ -241,7 +253,7 @@ func build_frame(column_titles: PackedStringArray, accents: Array[Color] = [],
 	band.add_theme_stylebox_override("panel", band_style())
 	root.add_child(band)
 	_action_band = band
-	button_row = HBoxContainer.new()
+	button_row = BoxContainer.new()
 	button_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	button_row.add_theme_constant_override("separation", BAND_GAP)
 	band.add_child(button_row)
@@ -346,7 +358,7 @@ func _build_tabbed_body(titles: PackedStringArray) -> void:
 	vbox.add_theme_constant_override("separation", 8)
 	panel.add_child(vbox)
 
-	var strip: HBoxContainer = HBoxContainer.new()
+	var strip: HFlowContainer = HFlowContainer.new()
 	strip.add_theme_constant_override("separation", 8)
 	vbox.add_child(strip)
 	for i: int in range(titles.size()):
@@ -354,8 +366,10 @@ func _build_tabbed_body(titles: PackedStringArray) -> void:
 		btn.text = titles[i]
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.custom_minimum_size = Vector2(0, UITouch.button_height(TAB_HEIGHT))
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.clip_text = true
+		btn.focus_mode = Control.FOCUS_ALL
+		btn.clip_text = false
+		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		btn.custom_minimum_size.x = 160
 		# Bound per-button rather than through the loop variable: a lambda captures `i` by value in
 		# GDScript, but binding is the form the rest of this file uses for indexed handlers.
 		btn.pressed.connect(_on_tab_pressed.bind(i))
@@ -643,6 +657,7 @@ func add_action(text: String, primary: bool = true) -> Button:
 	UITextStandard.attach(btn, UITextStandard.Role.TITLE,
 		{"context": text_context(), "base_size": ACTION_FONT_PX, "keep_color": true})
 	button_row.add_child(btn)
+	_adapt_actions.call_deferred()
 	# Seed keyboard / controller focus on the action the player is most likely to want: the primary
 	# button, or the first one added when there is no primary. Godot's directional focus walk only
 	# moves from an existing focus owner and ui_focus_next has no default pad binding, so a results
@@ -737,6 +752,10 @@ func _fit_title_band() -> void:
 	if note_label != null and note_label.visible:
 		natural += float(NOTE_PX) * 1.3 + 4.0
 	var next: float = clampf(budget / natural, TITLE_MIN_SCALE, 1.0)
+	if text_context() in [&"tcg_play", &"td_play"]:
+		var available := maxf(1, minf(size.x, get_viewport_rect().size.x) - SCREEN_MARGIN * 2 - PANEL_PADDING * 2 - 16)
+		var natural_width := title_label.get_theme_font("font").get_string_size(title_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, TITLE_BASE_PX).x
+		if natural_width > 0: next = minf(next, maxf(32.0 / TITLE_BASE_PX, available / natural_width))
 	if is_equal_approx(next, _title_scale):
 		return
 	_title_scale = next
@@ -763,3 +782,16 @@ func _reattach_title_text() -> void:
 		if col.a > 0.0:
 			opts["color"] = col
 		UITextStandard.attach(note_label, UITextStandard.Role.SUBTITLE, opts)
+
+## Adapt action geometry without rebuilding bodies or replaying reward callbacks.
+func _adapt_actions() -> void:
+	if not is_inside_tree(): return
+	if button_row == null or text_context() not in [&"tcg_play", &"td_play"]:
+		return
+	var available := minf(size.x, get_viewport_rect().size.x) - SCREEN_MARGIN * 2 - PANEL_PADDING * 2
+	button_row.vertical = available < 600 and button_row.get_child_count() > 1
+	for child in button_row.get_children():
+		if child is Button:
+			child.custom_minimum_size = Vector2(0, 56 if available < 840 else 72)
+			child.add_theme_font_size_override("font_size", 18 if available < 600 else 24)
+			child.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

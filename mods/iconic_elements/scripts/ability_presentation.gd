@@ -38,6 +38,7 @@ static func resolve(card: Dictionary, event: Dictionary) -> Dictionary:
  var scoped: Dictionary=scopes.get(key_for(event,card),{})
  for key: String in KEYS:
   if scoped.has(key) and not str(scoped[key]).is_empty():result[key]=str(scoped[key])
+ result["beam_parameters"]=preload("res://shared/vfx/beam_parameters.gd").read(scoped.get("beam_parameters",card.get("beam_parameters",{})))
  return result
 
 static func tracer(settings: Dictionary, automatic: StringName) -> StringName:

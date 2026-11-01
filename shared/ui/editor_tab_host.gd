@@ -44,7 +44,8 @@ var _scale_host: Control = null
 
 var _content: Control = null
 var _card_editor: Control = null
-var _bar: HBoxContainer = null
+var _bar: Container = null
+var adaptive_tools := false
 # Parallel registries of every tab's button + its content control (primary, extras…, card).
 var _tab_buttons: Array[Button] = []
 var _tab_panes: Array[Control] = []
@@ -169,7 +170,7 @@ func _build_tab_bar() -> Control:
 	sb.content_margin_bottom = 8
 	panel.add_theme_stylebox_override("panel", sb)
 
-	_bar = HBoxContainer.new()
+	_bar = HFlowContainer.new() if adaptive_tools else HBoxContainer.new()
 	_bar.add_theme_constant_override("separation", 8)
 	panel.add_child(_bar)
 	return panel
@@ -179,6 +180,9 @@ func _make_tab(text: String) -> Button:
 	var btn := Button.new()
 	btn.text = text
 	MenuStyle.style_menu_button(btn, 18, 180, 40)
+	if adaptive_tools:
+		preload("res://shared/ui/design/compatibility.gd").action(btn)
+		btn.custom_minimum_size.x = 120
 	btn.clip_text = true
 	return btn
 

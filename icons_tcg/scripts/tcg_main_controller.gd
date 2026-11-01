@@ -104,7 +104,7 @@ var _tournament_round: int = 0
 ## auto-resolved. The bracket view is shown between matches; the run reports each player result
 ## back through the reward provider. Null outside a tournament.
 var _tournament_run: TournamentRun = null
-var _tournament_view: TournamentBracketView = null
+var _tournament_view: Control = null
 var _tournament_current_match_id: StringName = &""
 ## Guards against folding the same match's result into the bracket twice (the reward provider
 ## can be reached once per match, but be defensive).
@@ -169,6 +169,7 @@ var _mp_tournament_bridge: Node = null  # NetTournamentBridge; see NET_TOURNAMEN
 var _mp_tournament_instance: Control = null
 
 func _ready() -> void:
+	preload("res://shared/ui/design/main_menu_layout.gd").install.call_deferred(self)
 	_setup_tcg_menu_styling()
 	# Menu music. Unconditional on purpose: this controller is the Icons TCG root, so it is the one
 	# screen every route into the game passes through — the standalone build boots straight here,
@@ -185,6 +186,7 @@ func _ready() -> void:
 	if BuildProfile.can_quit():
 		_profile_bar.exit_action = _confirm_exit_game
 	add_child(_profile_bar)
+	_profile_bar.prewarm_editor.call_deferred()
 
 	# The achievement-unlock popup floats above every Icons & Minions screen. Mounting it once
 	# here (the Icons TCG root) covers the menus, the Campaign board, battles, the shop / deck
@@ -290,7 +292,7 @@ func _setup_tcg_menu_styling() -> void:
 
 	# Normalize the text to one responsive size shared by every button, scaled to 85%
 	# (15% smaller than the previous full-size fit).
-	MenuStyle.normalize_button_fonts(buttons, 120, 16, 0.85)
+	MenuStyle.normalize_button_fonts(buttons, 40, 20, 1.0, true)
 
 
 ## Re-themes the menu (background + plain buttons) from the tcg_menu UITheme. Exit keeps its
@@ -777,6 +779,7 @@ func _on_mp_tournament_exit() -> void:
 # ---------------------------------------------------------------------------
 
 func _show_campaign(open_tutorial: bool = false) -> void:
+	if is_instance_valid(_campaign_instance) and not _campaign_instance.is_queued_for_deletion():return
 	_menu_container.visible = false
 
 	var camp_scene: PackedScene = load(CAMPAIGN_PATH)
@@ -1036,7 +1039,7 @@ func _show_tournament_bracket() -> void:
 		_battle_instance.queue_free()
 		_battle_instance = null
 	if _tournament_view == null:
-		_tournament_view = TournamentBracketView.new()
+		_tournament_view = load("res://icons_tcg/scripts/tournament_bracket_view.gd").new()
 		add_child(_tournament_view)
 		_tournament_view.next_match_requested.connect(_on_tournament_next_match)
 		_tournament_view.back_requested.connect(_on_tournament_back)
@@ -1213,6 +1216,7 @@ func _campaign_opponent_faction() -> int:
 # ---------------------------------------------------------------------------
 
 func _show_guild_select() -> void:
+	if is_instance_valid(_guild_select_instance) and not _guild_select_instance.is_queued_for_deletion():return
 	var provider := TCGRulesetHost.active_provider()
 	if not provider.ensure_entry(self, _show_guild_select):
 		return
@@ -1294,7 +1298,7 @@ func _start_battle(config: Dictionary) -> void:
 
 	# TUTORIAL: must be assigned BEFORE setup_match — it decides the match manager's scripted-deck
 	# flags, which have to exist before the decks are shuffled.
-	(_battle_instance as CardBattleController).tutorial_level = config.get("tutorial_level", {})
+	_battle_instance.set("tutorial_level", config.get("tutorial_level", {}))
 
 	_battle_instance.setup_match(
 		player_deck, opponent_deck, ai_personality, sf,
@@ -1308,7 +1312,7 @@ func _start_battle(config: Dictionary) -> void:
 	# this path. The active multiplier (1.0 for Quickplay, the tier multiplier for Campaign)
 	# is applied in the provider. A match in which the player engages the in-match Sandbox dev
 	# tool clears its own reward_provider, so it never pays out (see CardBattleController).
-	var battle: CardBattleController = _battle_instance as CardBattleController
+	var battle: Variant = _battle_instance
 	battle.reward_provider = _award_match_doubloons
 	# Campaign wins open the post-game slot machine, scaled by the active tier.
 	battle.is_campaign_mode = _campaign_mode

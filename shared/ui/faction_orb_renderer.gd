@@ -4,8 +4,32 @@ extends RefCounted
 const COLOR_KEYS := ["primary", "alt", "highlight", "lowlight"]
 
 static func make_texture(config: Dictionary, mark_crop: bool, fallback: Texture2D) -> Texture2D:
-	const EDGE := 256
-	var image := Image.create(EDGE, EDGE, false, Image.FORMAT_RGBA8)
+	var path := str(config.get("sigil_path", ""))
+	var custom := not path.is_empty() and (FileAccess.file_exists(path) or ResourceLoader.exists(path))
+	return ImageTexture.create_from_image(_compose_image(config, mark_crop, _sigil_image(path, fallback), custom, 256))
+
+## Menus get an immediate low-resolution composition, then the identical full-resolution image.
+## Resource loading and texture uploads stay on the main thread; only private Image data is composed
+## in the worker. The returned texture identity is stable, so already mounted tiles update in place.
+static func request_texture(config: Dictionary, mark_crop: bool, fallback: Texture2D) -> Texture2D:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null: return make_texture(config, mark_crop, fallback)
+	var path := str(config.get("sigil_path", ""))
+	var custom := not path.is_empty() and (FileAccess.file_exists(path) or ResourceLoader.exists(path))
+	var sigil := _sigil_image(path, fallback)
+	var preview := _compose_image(config, mark_crop, sigil, custom, 32)
+	preview.resize(256, 256, Image.INTERPOLATE_BILINEAR)
+	var texture := ImageTexture.create_from_image(preview)
+	var service := tree.root.get_node_or_null("FactionOrbCompositor")
+	if service == null:
+		service = load("res://shared/ui/faction_orb_queue.gd").new()
+		service.name = "FactionOrbCompositor"
+		tree.root.add_child(service)
+	service.enqueue(texture, _compose_image.bind(config.duplicate(true), mark_crop, sigil.duplicate() if sigil != null else null, custom, 256))
+	return texture
+
+static func _compose_image(config: Dictionary, mark_crop: bool, sigil: Image, custom_sigil: bool, edge: int) -> Image:
+	var image := Image.create(edge, edge, false, Image.FORMAT_RGBA8)
 	image.fill(Color.TRANSPARENT)
 	var colors: Array[Color] = []
 	var selected: Array = config.get("gradient_stops", ["primary", "alt"])
@@ -16,20 +40,18 @@ static func make_texture(config: Dictionary, mark_crop: bool, fallback: Texture2
 	if colors.is_empty():
 		colors.append(Color.from_string(str(config.get("primary", "ffffff")), Color.WHITE))
 	var direction := str(config.get("gradient", "diagonal"))
-	for y in EDGE:
-		for x in EDGE:
-			var uv := Vector2((x + 0.5) / EDGE, (y + 0.5) / EDGE)
+	for y in edge:
+		for x in edge:
+			var uv := Vector2((x + 0.5) / edge, (y + 0.5) / edge)
 			var centered := uv - Vector2(0.5, 0.5)
 			if not mark_crop and centered.length_squared() > 0.25:
 				continue
 			var t := _gradient_amount(uv, direction)
 			image.set_pixel(x, y, _sample_gradient(colors, t))
-	var custom_path := str(config.get("sigil_path", ""))
-	var custom_sigil := not custom_path.is_empty() and (FileAccess.file_exists(custom_path) or ResourceLoader.exists(custom_path))
-	var sigil := _sigil_image(custom_path, fallback)
 	if sigil != null and not sigil.is_empty():
+		sigil = sigil.duplicate()
 		var scale := clampf(float(config.get("mark_scale" if mark_crop else "orb_scale", 0.75)), 0.2, 1.5)
-		var target := maxi(1, roundi(EDGE * scale))
+		var target := maxi(1, roundi(edge * scale))
 		sigil.resize(target, target, Image.INTERPOLATE_LANCZOS)
 		# Complete fallback orbs retain their color; explicit PNG/SVG sigils
 		# (bundled templates or uploads) take the selected tint.
@@ -39,9 +61,9 @@ static func make_texture(config: Dictionary, mark_crop: bool, fallback: Texture2
 				for x in sigil.get_width():
 					var source := sigil.get_pixel(x, y)
 					sigil.set_pixel(x, y, Color(tint.r, tint.g, tint.b, source.a * tint.a))
-		var origin := Vector2i((EDGE - sigil.get_width()) / 2, (EDGE - sigil.get_height()) / 2)
+		var origin := Vector2i((edge - sigil.get_width()) / 2, (edge - sigil.get_height()) / 2)
 		image.blend_rect(sigil, Rect2i(Vector2i.ZERO, sigil.get_size()), origin)
-	return ImageTexture.create_from_image(image)
+	return image
 
 
 static func _gradient_amount(uv: Vector2, direction: String) -> float:

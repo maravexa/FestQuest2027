@@ -1,5 +1,5 @@
 ## Resolves momentum follow-through using each recipient's defensive chain.
-## Remaining overkill continues after resistance, immunity, dodge and return effects.
+## One behind-rank recipient receives the primary kill's remaining damage.
 ## Secondary hits do not apply element stacks or Lifesteal.
 
 class_name EffectMomentum
@@ -9,7 +9,7 @@ extends RefCounted
 ## Returns Array[Dictionary] of chain results.
 ## Each result: {target: TCGCardInstance or null, damage: int, hp_lost: int,
 ##               shield_absorbed: int, killed: bool, type: String}
-## type is "creature" or "player_hp"
+## type is "creature"; player HP is never a recipient.
 ## pre_death_pos must be captured from board_state BEFORE _handle_creature_death removes the card.
 static func resolve_chain(
 	attacker: TCGCardInstance,
@@ -28,87 +28,24 @@ static func resolve_chain(
 	var chain_attack_type: int = attacker.get_active_attack_type()
 
 	# Use the pre-captured position if provided; fall back to a live lookup otherwise.
-	# The live lookup fails once the card has been moved to the graveyard, which causes
-	# an empty dict and bypasses all creatures straight to player HP — the core bug.
+	# A removed primary needs its captured position; unknown positions stop follow-through.
 	var killed_pos: Dictionary = pre_death_pos if not pre_death_pos.is_empty() else board_state.find_card_position(killed_target)
 	if killed_pos.is_empty():
 		# Position truly unknown — momentum is lost
 		return chain_results
 
-	var front: Array = board_state.get_front_row(target_is_player)
-	var back: Array = board_state.get_back_row(target_is_player)
-
-	# 1. Front row — slots to the RIGHT of killed slot.
-	# Momentum only travels to the ADJACENT square: a blank slot stops the chain.
-	if killed_pos["row"] == Constants.BoardRow.FRONT:
-		for i: int in range(killed_pos["slot"] + 1, front.size()):
-			if remaining_damage <= 0:
-				break
-			var chain_target: TCGCardInstance = front[i]
-			if chain_target == null or not chain_target.is_alive():
-				break  # adjacent square is blank — momentum stops
-
-			# Check dodge
-			if _check_dodge(chain_target):
-				chain_results.append(_dodge_result(chain_target))
-				return chain_results  # Chain ends on dodge
-
-			# Check PARRY
-			var parried: int = _check_parry(chain_target, remaining_damage)
-			remaining_damage -= parried
-
-			var hop: Dictionary = _apply_hop(chain_target, remaining_damage, chain_element, chain_is_melee, chain_attack_type)
-			chain_results.append(hop["result"])
-			remaining_damage = int(hop["overkill"])
-
-	# 2. Back row (Icon rank).
-	# Momentum may only reach the icon rank when NO minions remain in play. When the
-	# killed target was a minion, chaining into the icons is blocked while any minion
-	# is still alive on that side of the board.
-	if remaining_damage > 0:
-		var from_front: bool = killed_pos["row"] == Constants.BoardRow.FRONT
-		if from_front and _row_has_alive(front):
-			# Minions still in play — momentum cannot pass to the icon rank.
-			return chain_results
-
-		# Entering the icon rank from the front row begins at the nearest icon (leading
-		# blanks are skipped). Icon→icon chaining starts at the adjacent slot to the
-		# right and stops at the first blank square.
-		var start_slot: int = 0 if from_front else killed_pos["slot"] + 1
-		var entered_rank: bool = false
-		for i: int in range(start_slot, back.size()):
-			if remaining_damage <= 0:
-				break
-			var chain_target: TCGCardInstance = back[i]
-			if chain_target == null or not chain_target.is_alive():
-				if from_front and not entered_rank:
-					continue  # still searching for the nearest icon to enter the rank
-				break  # adjacent square is blank — momentum stops
-			entered_rank = true
-
-			if _check_dodge(chain_target):
-				chain_results.append(_dodge_result(chain_target))
-				return chain_results
-
-			var parried: int = _check_parry(chain_target, remaining_damage)
-			remaining_damage -= parried
-
-			var hop: Dictionary = _apply_hop(chain_target, remaining_damage, chain_element, chain_is_melee, chain_attack_type)
-			chain_results.append(hop["result"])
-			remaining_damage = int(hop["overkill"])
-
-	# Momentum is exhausted — remaining overkill is lost (never passes to player HP).
+	var candidates: Array[TCGCardInstance] = preload("res://icons_tcg/scripts/effects/area_geometry.gd").momentum_candidates(board_state, killed_pos)
+	if candidates.is_empty() or remaining_damage <= 0: return chain_results
+	var recipient := candidates[board_state.match_rng.randi_range(0, candidates.size() - 1)] if candidates.size() > 1 else candidates[0]
+	board_state.bind_card(recipient)
+	if _check_dodge(recipient): return [_dodge_result(recipient)]
+	remaining_damage = maxi(0, remaining_damage - _check_parry(recipient, remaining_damage))
+	chain_results.append(_apply_hop(recipient, remaining_damage, chain_element, chain_is_melee, chain_attack_type).result)
 
 	return chain_results
 
-## Non-destructive preview of the momentum chain, for the hover damage tracer.
-## Mirrors resolve_chain's slot-walking and overkill math but mutates NOTHING and
-## ignores RNG (DODGE is not predicted; the chain is shown as if every hop lands).
-## REFLECT_MELEE_2 still ends the chain (the reflecting creature takes no chain damage);
-## PARRY still shaves 2 off the carried-over damage. Each hop's per-target resistance chain IS
-## predicted (resolve_incoming_damage is side-effect free), so the tracer shows the same reduced
-## number the hop will actually land — matching _apply_hop on the commit path.
-## Returns Array of {target: TCGCardInstance, damage: int} for each predicted hop.
+## Non-destructive possible-recipient preview. Both center candidates are labelled possible;
+## exactly one is selected at commit. No peek at or consumption of the match RNG.
 static func preview_chain(
 	attacker: TCGCardInstance,
 	killed_target: TCGCardInstance,
@@ -127,56 +64,11 @@ static func preview_chain(
 	if killed_pos.is_empty():
 		return results
 
-	var front: Array = board_state.get_front_row(target_is_player)
-	var back: Array = board_state.get_back_row(target_is_player)
-
-	# 1. Front row — slots to the RIGHT of the killed slot (a blank slot stops the chain).
-	if killed_pos["row"] == Constants.BoardRow.FRONT:
-		for i: int in range(killed_pos["slot"] + 1, front.size()):
-			if remaining <= 0:
-				break
-			var chain_target: TCGCardInstance = front[i]
-			if chain_target == null or not chain_target.is_alive():
-				break
-			if chain_target.has_keyword(&"PARRY"):
-				remaining -= 2
-			if remaining <= 0:
-				break
-			var landed: int = _preview_hop_damage(chain_target, remaining, chain_element, chain_is_melee, chain_attack_type)
-			if landed <= 0:
-				results.append({"target": chain_target, "damage": 0})
-				break  # resisted / immune hop absorbs the blow — the chain stops here
-			var pool: int = chain_target.current_shield + chain_target.current_hp
-			results.append({"target": chain_target, "damage": mini(landed, pool)})
-			remaining = maxi(0, landed - pool)
-
-	# 2. Back row (Icon rank) — only when no minions remain in play.
-	if remaining > 0:
-		var from_front: bool = killed_pos["row"] == Constants.BoardRow.FRONT
-		if from_front and _row_has_alive(front):
-			return results
-		var start_slot: int = 0 if from_front else killed_pos["slot"] + 1
-		var entered_rank: bool = false
-		for i: int in range(start_slot, back.size()):
-			if remaining <= 0:
-				break
-			var chain_target: TCGCardInstance = back[i]
-			if chain_target == null or not chain_target.is_alive():
-				if from_front and not entered_rank:
-					continue
-				break
-			entered_rank = true
-			if chain_target.has_keyword(&"PARRY"):
-				remaining -= 2
-			if remaining <= 0:
-				break
-			var landed: int = _preview_hop_damage(chain_target, remaining, chain_element, chain_is_melee, chain_attack_type)
-			if landed <= 0:
-				results.append({"target": chain_target, "damage": 0})
-				break  # resisted / immune hop absorbs the blow — the chain stops here
-			var pool: int = chain_target.current_shield + chain_target.current_hp
-			results.append({"target": chain_target, "damage": mini(landed, pool)})
-			remaining = maxi(0, landed - pool)
+	var candidates: Array[TCGCardInstance] = preload("res://icons_tcg/scripts/effects/area_geometry.gd").momentum_candidates(board_state, killed_pos)
+	for recipient in candidates:
+		var carried := maxi(0, remaining - (2 if recipient.has_keyword(&"PARRY") else 0))
+		var landed := _preview_hop_damage(recipient, carried, chain_element, chain_is_melee, chain_attack_type)
+		results.append({"target": recipient, "damage": mini(landed, recipient.current_shield + recipient.current_hp), "possible": candidates.size() > 1})
 
 	return results
 

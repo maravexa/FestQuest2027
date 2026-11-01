@@ -44,6 +44,8 @@ var _speed_btn: Button = null
 ## speed / start-wave controls — the old top status strip + bottom bar, consolidated.
 var _right_column: PanelContainer = null
 var _right_content: VBoxContainer = null
+var _right_wrapper: CollapsiblePanel = null
+var _compact_hud := false
 var _palette: TDTowerPalette = null
 ## Player-chosen play speed (1x / 2x / 3x). The pause menu freezes the sim to 0x without changing it.
 var _selected_speed: float = 1.0
@@ -93,6 +95,8 @@ func setup(def: TDMapDef, deck: Array[CardDefinition], run_session: TDRunSession
 	_quit_confirm = null
 	_pause_overlay = null
 	_right_column = null
+	_right_wrapper = null
+	_compact_hud = false
 	_audio = TDBattleAudioPresenter.new()
 
 	MenuStyle.apply_black_background(self)
@@ -177,7 +181,7 @@ func _build_hud() -> void:
 	# The column folds to a slim slice (see CollapsiblePanel), handing the field its full width —
 	# SPACE still starts waves while it is away. Its width clamp keeps writing the CONTENT's
 	# minimum size, which the wrapper forwards while expanded.
-	CollapsiblePanel.wrap(_right_column, false)
+	_right_wrapper = CollapsiblePanel.wrap(_right_column, false)
 
 	# --- Overlay layer hosting the combat log's expandable panel so it floats over the field/column
 	# instead of being force-fit full-screen by this PanelContainer. ---
@@ -210,7 +214,14 @@ func _build_right_column() -> PanelContainer:
 	var col: VBoxContainer = VBoxContainer.new()
 	_right_content = col
 	col.add_theme_constant_override("separation", 10)
-	margin.add_child(col)
+	var hud_scroll := ScrollContainer.new()
+	hud_scroll.name = "HUDScroll"
+	hud_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	hud_scroll.follow_focus = true
+	hud_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	margin.add_child(hud_scroll)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hud_scroll.add_child(col)
 
 	# 1. Wave progress.
 	_wave_label = _stat_label("WAVE - / -", Color.WHITE, 26)
@@ -220,7 +231,7 @@ func _build_right_column() -> PanelContainer:
 	# 2. Essence + Health.
 	var stats: HBoxContainer = HBoxContainer.new()
 	stats.alignment = BoxContainer.ALIGNMENT_CENTER
-	stats.add_theme_constant_override("separation", 20)
+	stats.add_theme_constant_override("separation", 8)
 	col.add_child(stats)
 	_essence_label = _stat_label("⬡ 0", Color("#9CE0FF"), 26)
 	stats.add_child(_essence_label)
@@ -242,7 +253,7 @@ func _build_right_column() -> PanelContainer:
 	# 3. Game speed — above the tower spawn buttons, below the essence/health line.
 	_speed_btn = Button.new()
 	_speed_btn.text = "1x"
-	MenuStyle.style_menu_button(_speed_btn, 20, 0, 44)
+	MenuStyle.style_menu_button(_speed_btn, 18, 0, 56)
 	_speed_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_speed_btn.custom_minimum_size.x = 0
 	_speed_btn.pressed.connect(_on_toggle_speed)
@@ -303,9 +314,12 @@ func _start_line_label(text: String, font_size: int, color: Color, outline: int)
 	var l: Label = Label.new()
 	l.text = text
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITextStandard.attach(l, UITextStandard.Role.CAPTION, {
-		"context": TEXT_CONTEXT, "base_size": font_size, "color": color,
-	})
+	l.add_theme_font_size_override("font_size", font_size)
+	var authored := UIThemeMgr.get_text_style(TEXT_CONTEXT, &"text_stat")
+	if authored != null and authored.font_size > 0: l.add_theme_font_size_override("font_size",authored.font_size)
+	l.add_theme_color_override("font_color", color)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l.add_theme_constant_override("outline_size", outline)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
@@ -313,11 +327,16 @@ func _start_line_label(text: String, font_size: int, color: Color, outline: int)
 ## Sizes the right column to a clamped fraction of the screen width; the field fills the rest.
 func _update_right_column_width() -> void:
 	if _right_column != null:
-		_right_column.custom_minimum_size.x = clampf(size.x * RIGHT_COL_FRAC, RIGHT_COL_MIN, RIGHT_COL_MAX)
+		var usable_width := minf(size.x, get_viewport_rect().size.x)
+		_right_column.custom_minimum_size.x = minf(maxf(192, usable_width - 64), clampf(usable_width * RIGHT_COL_FRAC, RIGHT_COL_MIN, RIGHT_COL_MAX))
+		var compact := usable_width < 600
+		if compact != _compact_hud and is_instance_valid(_right_wrapper):
+			_compact_hud = compact
+			_right_wrapper.set_collapsed(compact)
 	if _start_btn != null:
-		_start_btn.custom_minimum_size.y = 64.0 if size.y < 720.0 else 104.0
+		_start_btn.custom_minimum_size.y = 96.0 if size.y < 720.0 else 104.0
 	if _right_content != null:
-		_right_content.add_theme_constant_override("separation", 6 if size.y < 720.0 else 10)
+		_right_content.add_theme_constant_override("separation", 8 if size.y < 720.0 else 16)
 
 # ---------------------------------------------------------------------------
 # Engine wiring
@@ -702,9 +721,13 @@ func _stat_label(text: String, color: Color, font_size: int = 30) -> Label:
 	var l: Label = Label.new()
 	l.text = text
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	UITextStandard.attach(l, UITextStandard.Role.STAT, {
-		"base_size": font_size, "color": color, "context": TEXT_CONTEXT,
-	})
+	# UI36 HUD uses actual allocated canvas units, without 1080p compensation twice.
+	l.add_theme_font_size_override("font_size", font_size)
+	var authored := UIThemeMgr.get_text_style(TEXT_CONTEXT, &"text_stat")
+	if authored != null and authored.font_size > 0: l.add_theme_font_size_override("font_size",authored.font_size)
+	l.add_theme_color_override("font_color", color)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return l
 
 

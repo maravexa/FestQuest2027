@@ -12,6 +12,15 @@ keyword = &"DIRECT"
 damage_modifier = 4
 element = 1
 elemental_chance = 100
+sound_effect_id = &"cc0_storm_attack_impact"
+cast_sound_id = &"cc0_storm_attack_cast"
+spawn_sound_id = &"cc0_storm_creature_spawn"
+tracer_particle_id = &"common_lightning_bolt"
+impact_particle_id = &"iconic_elements_spark_scatter"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -19,6 +28,15 @@ ability_name = "Shadowlurk"
 keyword = &"DODGE"
 shield_modifier = 2
 keyword_value = 30
+sound_effect_id = &"cc0_magic_buff"
+cast_sound_id = &""
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 0.25
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -26,6 +44,7 @@ ability_name = "Poison Blades"
 description = "Successful Attacks +1 poison"
 keyword = &"POISON_BLADES"
 keyword_value = 100
+sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")

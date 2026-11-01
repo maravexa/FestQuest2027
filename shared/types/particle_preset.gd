@@ -7,9 +7,15 @@ enum Palette { SINGLE, RAINBOW }
 enum EmissionShape { RECTANGLE, CIRCLE, POINT, RING }
 enum TextureShape { GLOW, FLAME, SPARK, FROST, SMOKE, SHARD, DROPLET, LEAF, STREAK }
 enum VisualMode { PARTICLES, LIGHTNING_BOLT, ELECTRIC_SCATTER, ELECTRIC_BALL, CENTER_EXPLOSION }
-enum PathStyle { LEGACY, BEAM, FIRE_BEAM, LIGHTNING_BEAM, LIGHTNING_BOLT }
+enum PathStyle { LEGACY, BEAM, FIRE_BEAM, LIGHTNING_BEAM, LIGHTNING_BOLT, CENTER_IMPACT, ARROW }
 
 @export var path_style: PathStyle = PathStyle.LEGACY
+@export_enum("Static", "Forward", "Backward") var beam_flow: int = 0
+@export_range(0, 600, 5) var beam_flow_velocity: float = 60.0
+@export var beam_core_visible: bool = true
+@export_enum("Orbit", "Twisted pair") var beam_orbit_pattern: int = 0
+@export_range(0.25, 3.0, 0.25) var beam_density: float = 1.0
+
 ## Zero preserves older fixed-pixel resources; positive values normalize all spatial tuning.
 @export var reference_extent: float = 0.0
 
@@ -172,11 +178,11 @@ func make_companion(extent: float, color: Color = Color.TRANSPARENT) -> Node2D:
 	if path_style != PathStyle.LEGACY:
 		var path := PathVisual.new()
 		path.centered = true
-		path.configure(path_style, extent, extent / 100.0, base_color if color.a <= 0.0 else color, lifetime, 3)
+		path.configure(path_style, extent, extent / 100.0, base_color if color.a <= 0.0 else color, lifetime, 3, preload("res://shared/vfx/beam_parameters.gd").read(self))
 		return path
 	if visual_mode == VisualMode.CENTER_EXPLOSION:
 		var burst := PathVisual.new()
-		burst.configure(5, extent, extent / 100.0, base_color if color.a <= 0.0 else color, lifetime, 3)
+		burst.configure(5, extent, extent / 100.0, base_color if color.a <= 0.0 else color, lifetime, 3, preload("res://shared/vfx/beam_parameters.gd").read(self))
 		return burst
 	if visual_mode == VisualMode.PARTICLES:
 		return null

@@ -64,7 +64,7 @@ static func open_for(host: Node) -> TDMapEditor:
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build_ui()
@@ -118,6 +118,11 @@ func _build_ui() -> void:
 	# Both sidebars fold to slim slices (see CollapsiblePanel) — together they pin 620 px of
 	# width, and the grid is what an editor session actually needs room for.
 	_sidebars.assign([CollapsiblePanel.wrap(_tools, true), CollapsiblePanel.wrap(_wave_editor, false)])
+	for index in 2:
+		var selected: int = index
+		_sidebars[index]._toggle.pressed.connect(func() -> void:
+			if minf(size.x,get_viewport_rect().size.x) < 700 and not _sidebars[selected].is_collapsed():
+				_sidebars[1-selected].set_collapsed(true))
 
 
 ## Builds the editor's outer container and returns the node the content VBox should be parented to.
@@ -126,7 +131,7 @@ func _build_ui() -> void:
 func _build_chrome() -> Control:
 	if embedded:
 		var panel := PanelContainer.new()
-		panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+		panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		var esb := StyleBoxFlat.new()
 		esb.bg_color = Color(0.09, 0.10, 0.13, 1.0)
 		esb.set_content_margin_all(14)
@@ -136,11 +141,11 @@ func _build_chrome() -> Control:
 
 	var backdrop := ColorRect.new()
 	backdrop.color = Color(0.04, 0.05, 0.07, 0.92)
-	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(backdrop)
 
 	var frame := PanelContainer.new()
-	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	frame.offset_left = 24
 	frame.offset_top = 24
 	frame.offset_right = -24
@@ -153,6 +158,11 @@ func _build_chrome() -> Control:
 	sb.set_content_margin_all(14)
 	frame.add_theme_stylebox_override("panel", sb)
 	add_child(frame)
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	frame.offset_left = 16
+	frame.offset_top = 16
+	frame.offset_right = -16
+	frame.offset_bottom = -16
 	return frame
 
 
@@ -162,9 +172,12 @@ func _build_top_bar() -> Control:
 	bar.add_theme_constant_override("v_separation", 8)
 
 	var title := EditorWidgets.title_label("MAP EDITOR", Color("#3FE0B0"))
+	title.custom_minimum_size = Vector2(220,56)
 	bar.add_child(title)
 
-	bar.add_child(_mini_label("Map:"))
+	var map_caption := _mini_label("Map:")
+	map_caption.custom_minimum_size.x = 56
+	bar.add_child(map_caption)
 	_map_opt = ThemedDropdown.make(&"td_menu")
 	_map_opt.custom_minimum_size = Vector2(220, 0)
 	_map_opt.item_selected.connect(_on_map_selected)
@@ -191,6 +204,7 @@ func _build_top_bar() -> Control:
 		close.text = "Close (Esc)"
 		close.pressed.connect(_on_close_pressed)
 		bar.add_child(close)
+	preload("res://shared/ui/design/form_adapter.gd").apply.call_deferred(bar)
 	return bar
 
 
@@ -252,7 +266,10 @@ func _document_snapshot() -> Dictionary:
 
 
 func _adapt_layout() -> void:
-	var compact: bool = size.x < 1050.0
+	var available := minf(size.x,get_viewport_rect().size.x)
+	if _wave_editor != null: _wave_editor.custom_minimum_size.x = clampf(available-112,240,340)
+	if _tools != null: _tools.custom_minimum_size.x = clampf(available-112,240,280)
+	var compact: bool = available < 1050.0
 	if compact == _compact_layout:
 		return
 	_compact_layout = compact

@@ -19,6 +19,15 @@ damage_modifier = 3
 attack_type = 2
 element = 6
 keyword_value = 50
+sound_effect_id = &"cc0_heal_buff"
+cast_sound_id = &""
+spawn_sound_id = &"cc0_heal_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 1
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -28,6 +37,15 @@ shield_modifier = 3
 attack_type = 2
 element = 4
 keyword_value = 50
+sound_effect_id = &"cc0_magic_buff"
+cast_sound_id = &""
+spawn_sound_id = &"cc0_magic_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 1
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -35,6 +53,7 @@ ability_name = "Magic Circle"
 description = "+1 DMG per ally Mage ICON"
 keyword = &"ATTACK_PER_MAGE"
 keyword_value = 1
+sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")

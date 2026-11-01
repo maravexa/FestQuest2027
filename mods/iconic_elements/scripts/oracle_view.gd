@@ -2,6 +2,7 @@ extends Control
 signal closed
 signal reveal_finished
 
+const AV = preload("res://mods/iconic_elements/scripts/semantic_av.gd")
 const Oracle = preload("res://mods/iconic_elements/scripts/oracle_service.gd")
 const Style = preload("res://mods/iconic_elements/scripts/menu_style.gd")
 const Preview = preload("res://mods/iconic_elements/scripts/preview_controller.gd")
@@ -17,8 +18,11 @@ var reward_card: IconicElementsOracleRewardCard
 var _electrum_display: IconicElementsOracleRewardCard
 var _pet_display: IconicElementsOracleRewardCard
 var _title: Label
+var _adaptive_split: BoxContainer
+var _adaptive_scroll: ScrollContainer
 var _wheel_holder: Control
-var _reward_columns: HBoxContainer
+var _adaptive_actions: BoxContainer
+var _reward_columns: BoxContainer
 var _fortune_label: Label
 var _status: Label
 var _reset_label: Label
@@ -27,25 +31,31 @@ var _back_button: Button
 var _preview: Control
 var _fortune: Dictionary = {}
 var _revealing := false
+var _closed := false
 
 func configure(source: RefCounted) -> void:
 	catalog = source
 	service.configure(source)
 
 func _ready() -> void:
+	if AV.private_enabled(): AudioMgr.require_original_sfx(self)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var background := ColorRect.new()
 	background.color = Color("080b12")
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(background)
 	var margin := Style.margin(self, 12, 16)
-	var page := Style.column(margin, 10)
+	_adaptive_scroll = ScrollContainer.new()
+	_adaptive_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	margin.add_child(_adaptive_scroll)
+	var page := Style.column(_adaptive_scroll, 16)
 	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_title = Style.label(page, "ORACLE", 42, AETHER_CYAN)
 	_title.custom_minimum_size.y = maxf(64.0, ProfileBar.BAR_BOTTOM - 24.0)
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	var split := HBoxContainer.new()
+	var split := BoxContainer.new()
+	_adaptive_split = split
 	split.add_theme_constant_override("separation", 16)
 	split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -88,7 +98,7 @@ func _ready() -> void:
 	var reward_panel := Style.panel(content, AETHER_CYAN.darkened(0.35), 12)
 	reward_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	reward_panel.size_flags_stretch_ratio = 2.0
-	_reward_columns = HBoxContainer.new()
+	_reward_columns = BoxContainer.new()
 	_reward_columns.add_theme_constant_override("separation", 12)
 	_reward_columns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_reward_columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -102,6 +112,7 @@ func _ready() -> void:
 	reward_card.pressed.connect(_inspect_reward)
 	var pet_column := _reward_column(_reward_columns, "PET")
 	_pet_display = _reward_display(pet_column, "PetReward")
+	_pet_display.pressed.connect(_inspect_pet)
 
 	_reset_label = Style.label(right, "", 20, ELECTRUM_GOLD)
 	_reset_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -111,7 +122,8 @@ func _ready() -> void:
 	reset_timer.autostart = true
 	reset_timer.timeout.connect(_update_reset_countdown)
 	add_child(reset_timer)
-	var actions := HBoxContainer.new()
+	var actions := BoxContainer.new()
+	_adaptive_actions = actions
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
 	actions.add_theme_constant_override("separation", 12)
 	right.add_child(actions)
@@ -135,13 +147,21 @@ func _ready() -> void:
 		_clear_result()
 		_fortune_label.text = "Ask the wheel to reveal today's fortune."
 	_wheel_holder.resized.connect(_fit_wheel)
+	resized.connect(_adaptive_layout)
+	_adaptive_layout.call_deferred()
 	_fit_wheel.call_deferred()
 	_fit_reward_displays.call_deferred()
 	ProfileMgr.profile_switched.connect(func(_id: String, _name: String) -> void: closed.emit())
 	ProfileMgr.profile_created.connect(func(_name: String) -> void: closed.emit())
 	ProfileMgr.profile_deleted.connect(func() -> void: closed.emit())
 
+func _exit_tree() -> void:
+	AV.cancel_owner(get_instance_id())
+
 func _close() -> void:
+	if _closed: return
+	_closed = true
+	AV.cancel_owner(get_instance_id())
 	closed.emit()
 
 func _reward_column(parent: Node, caption: String) -> VBoxContainer:
@@ -243,13 +263,22 @@ func _reveal() -> void:
 	_action.disabled = true
 	_clear_result()
 	_fortune_label.text = "The wheel is turning…"
+	AV.play_reel_cue("reel_loop", get_instance_id())
 	wheel.spin_to(int(_fortune.element))
 	await wheel.spin_finished
-	if not is_inside_tree():
+	if not is_inside_tree() or _closed:
 		return
 	_revealing = false
+	AV.play_reel_cue("reel_stop", get_instance_id())
 	_finished()
+	AV.play_reel_cue("reel_settle", get_instance_id())
 	reveal_finished.emit()
+
+func _inspect_pet() -> void:
+	if _fortune.is_empty() or _revealing: return
+	var pet: Dictionary = catalog.cards.get(str(_fortune.get("pet_id", "")), {})
+	if int(_fortune.get("pet_battles", 0)) > 0 and not pet.is_empty():
+		_preview.show_elements_card(pet, _pet_display.get_global_rect().get_center())
 
 func _inspect_reward() -> void:
 	if _fortune.is_empty() or _revealing:
@@ -274,3 +303,12 @@ func _finished() -> void:
 	_action.text = "VIEW CARD"
 	var card: Dictionary = catalog.cards.get(str(_fortune.get("card_id", "")), {})
 	_status.text = "%s added to your collection." % str(card.get("name", "Card"))
+
+func _adaptive_layout() -> void:
+	if _adaptive_split == null: return
+	var width := minf(size.x,get_viewport_rect().size.x)
+	_adaptive_split.vertical = width < 840
+	_reward_columns.vertical = width < 700
+	_adaptive_actions.vertical = width < 500
+	_wheel_holder.custom_minimum_size = Vector2(0,280 if width < 840 else 360)
+	_adaptive_split.custom_minimum_size.y = 800 if width < 840 else 500

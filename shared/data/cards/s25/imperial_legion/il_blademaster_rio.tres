@@ -15,6 +15,13 @@ script = ExtResource("2_ability")
 ability_name = "Flurry of Blades"
 description = "Attack 2 times per turn"
 speed_modifier = 1
+beam_flow_velocity = 90.0
+beam_density = 0.25
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+sound_effect_id = &"cc0_blade_attack_impact"
+cast_sound_id = &"cc0_blade_attack_cast"
+spawn_sound_id = &"cc0_physical_creature_spawn"
 
 [sub_resource type="Resource" id="Resource_chh62"]
 script = ExtResource("2_ability")
@@ -22,13 +29,21 @@ ability_name = "Parry"
 description = "Counter all melee attackers"
 keyword = &"PARRY"
 shield_modifier = 2
+beam_flow_velocity = 90.0
+beam_density = 0.25
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+sound_effect_id = &"cc0_unarmed_attack_impact"
 keyword_value = 100
+cast_sound_id = &"cc0_unarmed_attack_cast"
+spawn_sound_id = &"cc0_physical_creature_spawn"
 
 [sub_resource type="Resource" id="Resource_blmi2"]
 script = ExtResource("2_ability")
 ability_name = "Duelist"
 description = "RESIST 50% MELEE"
 keyword = &"RESIST_MELEE"
+sound_effect_id = &"cc0_magic_buff"
 keyword_value = 50
 
 [resource]
@@ -47,4 +62,4 @@ passive_ability = SubResource("Resource_blmi2")
 creature_tag = &"il_blademaster_rio"
 art_focus = SubResource("Resource_qf85r")
 model_scene = ExtResource("3_superhero_model")
-flavor_text = "His blades dance until his enemies do not."
+flavor_text = "His blades dance until his enemies do not"

@@ -304,6 +304,9 @@ var _editor_picker_entries: Array[Dictionary] = []
 var _catalog_refresh_pending: bool = false
 
 func _ready() -> void:
+	var gate=preload("res://shared/ui/menu_readiness.gd").begin(self,back_requested.emit)
+	await gate.painted()
+	if not is_inside_tree() or is_queued_for_deletion():return
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	MenuStyle.apply_black_background(self)
 	if roster_mode and roster_deck_library != null:
@@ -316,7 +319,8 @@ func _ready() -> void:
 		add_child(_roster_workflow)
 		if roster_deck_library.has_signal("progress_changed"):
 			roster_deck_library.connect("progress_changed", _refresh_roster_shop)
-	_build_ui()
+	await _build_ui()
+	if not is_inside_tree() or is_queued_for_deletion():return
 	if _roster_workflow != null:
 		_roster_workflow.reload_profile()
 	if roster_mode:
@@ -341,6 +345,7 @@ func _ready() -> void:
 		changed.connect(func(_enabled: bool) -> void: _queue_catalog_refresh())
 	DeckMgr.deck_saved.connect(func(_deck: DeckDefinition) -> void: _on_active_deck_changed.call_deferred(&""))
 	DeckMgr.xl_deck_saved.connect(func(_deck: DeckDefinition) -> void: _on_active_deck_changed.call_deferred(&""))
+	gate.finish()
 
 
 ## Esc / pad-B backs out of the builder. Separate from _input (which owns the grid cursor keys):
@@ -422,6 +427,7 @@ func _is_roster_card(card_def: CardDefinition) -> bool:
 ## of the default focus traversal) so a focused tab button can't swallow the arrows — but skipped
 ## while a text field or dropdown holds focus so they keep their native arrow/TAB behaviour.
 func _input(event: InputEvent) -> void:
+	if not bool(get_meta("menu_ready",true)):return
 	if _roster_workflow != null and _roster_workflow.is_modal_open():
 		return
 	if (_deck_header != null and _deck_header.is_tray_open()) or (_editor_header != null and _editor_header.is_tray_open()):
@@ -669,8 +675,10 @@ func _save_active_tab() -> bool:
 # ---------------------------------------------------------------------------
 
 func _build_ui() -> void:
+	var setup_started := Time.get_ticks_usec()
 	_shell = DeckShopShell.new()
-	_shell.set_responsive_catalogue_enabled(_uses_responsive_catalogue())
+	_shell.faction_catalogue = true
+	_shell.set_responsive_catalogue_enabled(true)
 	add_child(_shell)
 	var root_vbox: VBoxContainer = _shell.root_column
 
@@ -678,7 +686,9 @@ func _build_ui() -> void:
 	# assembles) and MOUNTED afterwards, once the left column that hosts them exists — see
 	# _setup_top_panel / _mount_controls.
 	_setup_top_panel()
-	_setup_main_content(root_vbox)
+	if not await FrameWorkBudget.checkpoint(self, setup_started): return
+	await _setup_main_content(root_vbox)
+	if not is_inside_tree() or is_queued_for_deletion():return
 	# The Deck Stats tab's full-width analytics panel, a sibling of the three-column layout —
 	# shown alone (columns hidden) while that tab is active. Not built in roster mode (a mini-game
 	# roster is not a 40-card deck; the audit metrics would mislead there).
@@ -706,12 +716,11 @@ func _build_ui() -> void:
 
 	# Floating right-click detail preview, overlaid above everything (it covers the full viewport
 	# rect at z_index 100 and ignores mouse input, so it never blocks the grids beneath it).
-	_detail_preview = CardPreviewController.new()
-	add_child(_detail_preview)
 
 	# Open on whichever tab the launcher requested (Shop button → Shop, Deck Editor nav → Deck
 	# Editor, otherwise Deck Builder).
 	_set_active_tab(start_tab)
+	_inventory_browser.end_update()
 
 ## The two mutually-exclusive deck-controls stacks (the Deck Builder's and the Deck Editor's; one is
 ## shown per tab, neither on Shop), built into the left column's CONTROLS page.
@@ -896,9 +905,17 @@ func _setup_main_content(_parent: VBoxContainer) -> void:
 
 	# Filter column first so it sits on the far left, with the inventory and deck/shop
 	# columns shifted to its right.
+	var phase_started := Time.get_ticks_usec()
 	_setup_filter_column()
-	_setup_left_column()
-	_setup_right_column()
+	if not await FrameWorkBudget.checkpoint(self, phase_started): return
+	await _setup_left_column()
+	if not is_inside_tree() or is_queued_for_deletion(): return
+	# Browser phases charged their own CPU time; do not charge their suspended wall time.
+	if FrameWorkBudget.remaining_us() == 0:
+		await get_tree().process_frame
+		if not is_inside_tree() or is_queued_for_deletion(): return
+	await _setup_right_column()
+	if not is_inside_tree() or is_queued_for_deletion(): return
 	# Filters retain their slim collapse; the deck panel expands over the inventory.
 	# Both wrappers preserve the columns' layout slots and per-tab stretch ratios.
 	_filter_wrap = _shell.filter_wrap
@@ -908,6 +925,7 @@ func _setup_main_content(_parent: VBoxContainer) -> void:
 ## Left column: the shared card grid — owned cards (Deck Builder tab) or the full catalogue
 ## (Shop tab). Carries its own floating hover preview, the same as the card-battle scenes.
 func _setup_left_column() -> void:
+	var host_started := Time.get_ticks_usec()
 	_left_col = _shell.inventory_column
 
 	# Header mirrors the Current Deck panel: a title with the card count beside it. Both the
@@ -938,6 +956,9 @@ func _setup_left_column() -> void:
 
 	var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
 	_inventory_browser = browser_scene.instantiate()
+	_inventory_browser.menu_tiles = true
+	_inventory_browser.phased_initialization = true
+	_inventory_browser.begin_update()
 	_inventory_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_inventory_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	# No floating hover preview — card details show in the Shop tab's embedded preview, and the
@@ -955,7 +976,10 @@ func _setup_left_column() -> void:
 	# title (matching Current Deck), fed by the browser's grid_refreshed signal.
 	_inventory_browser.set_count_label_visible(false)
 	_inventory_browser.grid_refreshed.connect(_on_inventory_grid_refreshed)
+	FrameWorkBudget.charge(host_started)
 	_left_col.add_child(_inventory_browser)
+	if not await _inventory_browser.wait_initialized(): return
+	host_started = Time.get_ticks_usec()
 	# No season pin: the shelf carries everything the player has actually reached. The browser's own
 	# season gate (_season_visible → StatsMgr.is_season_unlocked) already keeps a locked season and
 	# its filter chips invisible, so "all" here means "all UNLOCKED", not "all authored".
@@ -973,6 +997,7 @@ func _setup_left_column() -> void:
 	# cannot be bought is a pack that does nothing, and hiding them behind a filter most players
 	# never press is what made installed content look broken.
 	_inventory_browser.set_source_filter("all")
+	FrameWorkBudget.charge(host_started)
 
 ## Keeps the inventory/catalogue panel's count readout (beside the title) in sync with the
 ## number of cards currently visible in the grid.
@@ -1029,13 +1054,19 @@ func _on_inventory_grid_refreshed(card_count: int) -> void:
 ## swapped by visibility in _set_active_tab.
 func _setup_right_column() -> void:
 	_right_col = _shell.detail_column
-
+	var phase_started := Time.get_ticks_usec()
 	if start_tab == Tab.DECK_BUILDER:
-		_setup_deck_section(_right_col)
-	_setup_shop_section(_right_col)
+		await _setup_deck_section(_right_col, true)
+		if not is_inside_tree() or is_queued_for_deletion(): return
+		phase_started = Time.get_ticks_usec()
+	if start_tab == Tab.SHOP:
+		_setup_shop_section(_right_col)
+	if not await FrameWorkBudget.checkpoint(self, phase_started): return
+	phase_started = Time.get_ticks_usec()
 	# The Deck Editor tab is a TCG-content developer tool — never built in roster mode.
 	if not roster_mode and start_tab == Tab.DECK_EDITOR:
 		_setup_editor_section(_right_col)
+	FrameWorkBudget.charge(phase_started)
 
 ## Far-left 20% column: a bordered panel hosting the card filter bar (reparented in by
 ## _relocate_filter_bar). The bar wraps its rows to fit this narrow column and scrolls
@@ -1083,6 +1114,11 @@ func _refresh_controls_tab_visibility() -> void:
 	if _controls_tab_btn == null or _controls_host == null:
 		return
 	var has_content: bool = false
+	if _active_tab == Tab.DECK_EDITOR:
+		_controls_tab_btn.hide()
+		if _filters_tab_btn != null: _filters_tab_btn.hide()
+		_set_side_page(SidePage.FILTERS)
+		return
 	for child: Node in _controls_host.get_children():
 		if _has_visible_content(child as Control):
 			has_content = true
@@ -1118,11 +1154,13 @@ func _refresh_side_tabs() -> void:
 
 ## Deck Builder tab's right panel: a live grid of the cards in the current deck. Double-click
 ## a card here to remove a copy.
-func _setup_deck_section(parent: VBoxContainer) -> void:
+func _setup_deck_section(parent: VBoxContainer, phased: bool = false) -> void:
+	var phase_started := Time.get_ticks_usec()
 	_deck_section = VBoxContainer.new()
 	_deck_section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_deck_section.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_deck_section.add_theme_constant_override("separation", 4)
+	parent.add_child(_deck_section)
 
 	var header: BoxContainer = VBoxContainer.new() if roster_mode else HBoxContainer.new()
 	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1153,6 +1191,10 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 		header.add_child(_deck_header)
 
 	_deck_section.add_child(header)
+	if not roster_mode:
+		header.hide()
+		_deck_bar=preload("res://shared/ui/unified_deck_bar.gd").new();_deck_section.add_child(_deck_bar)
+		_deck_bar.pressed.connect(_open_unified_config.bind(false))
 
 	if roster_mode:
 		var hint: Label = Label.new()
@@ -1161,10 +1203,16 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 		UITextStandard.attach(hint, UITextStandard.Role.CAPTION)
 		_deck_section.add_child(hint)
 
+
+	if phased:
+		if not await FrameWorkBudget.checkpoint(self, phase_started): return
+		phase_started = Time.get_ticks_usec()
+
 	# The deck grid: a card browser seeded with just the deck's cards (set before it enters
 	# the tree so it never instantiates the full catalogue). No filter bar — a deck is small.
 	var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
 	_deck_grid_browser = browser_scene.instantiate()
+	_deck_grid_browser.menu_tiles = true
 	_deck_grid_browser.set_builtin_filters_enabled(false)
 	_deck_grid_browser.set_card_source([])
 	_deck_grid_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1184,6 +1232,10 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 	# Size deck cards to fit 4 across this 40%-wide panel.
 	_deck_grid_browser.set_target_columns(4)
 
+	if phased:
+		if not await FrameWorkBudget.checkpoint(self, phase_started): return
+		phase_started = Time.get_ticks_usec()
+
 	_status_label = Label.new()
 	# keep_color: status messages carry their own success/error colour.
 	UITextStandard.attach(_status_label, UITextStandard.Role.CAPTION,
@@ -1198,9 +1250,13 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 	# balance-audit pillars would be measuring the wrong thing.
 	if not roster_mode:
 		_pillar_strip = DeckPillarStrip.new()
-		_deck_section.add_child(_pillar_strip)
+		_deck_section.add_child(_pillar_strip);_pillar_strip.hide()
 
-	parent.add_child(_deck_section)
+
+	if phased:
+		if not await FrameWorkBudget.checkpoint(self, phase_started): return
+		phase_started = Time.get_ticks_usec()
+
 
 	# Roster mode seeds the working list from the game's saved roster; TCG mode lists saved decks and
 	# opens on the player's ACTIVE deck rather than an empty grid — editing the deck you actually play
@@ -1214,10 +1270,13 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 		if active_deck != null:
 			_apply_loaded_deck(active_deck)
 	_refresh_deck_grid()
+	if phased: FrameWorkBudget.charge(phase_started)
 
 ## Shop tab's right panel, top to bottom: an embedded card-detail preview filling the remaining
 ## space, an "Owned: N" readout directly above the tall Buy / Sell buttons (each with a doubloon-
 ## cost subtitle), and a transient status line.
+var _shop_scroll: ScrollContainer
+
 func _setup_shop_section(parent: VBoxContainer) -> void:
 	_shop_section = VBoxContainer.new()
 	_shop_section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1233,18 +1292,27 @@ func _setup_shop_section(parent: VBoxContainer) -> void:
 	var preview_wrap: Control = Control.new()
 	preview_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	preview_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	preview_wrap.custom_minimum_size.y = 280
 	_shop_section.add_child(preview_wrap)
 
-	var preview_aspect: AspectRatioContainer = AspectRatioContainer.new()
-	preview_aspect.ratio = 5.0 / 7.0
-	preview_aspect.stretch_mode = AspectRatioContainer.STRETCH_FIT
-	preview_aspect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# Fixed card canvas: font/container minimums cannot feed back into the allocated
+	# shop column. Scale the artwork uniformly; surrounding controls stay UI-sized.
+	var preview_aspect := Control.new()
+	preview_aspect.size = Vector2(500,700)
 	preview_wrap.add_child(preview_aspect)
-
 	_shop_preview = CardDetailCreaturePanel.new()
 	_shop_preview.asynchronous_artwork = true
 	_shop_preview.visible = false
 	preview_aspect.add_child(_shop_preview)
+	_shop_preview.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_shop_preview.scale_to_height(700)
+	var fit_preview := func() -> void:
+		var factor := maxf(0.01,minf(preview_wrap.size.x/500.0,preview_wrap.size.y/700.0))
+		preview_aspect.scale = Vector2.ONE * factor
+		preview_aspect.position = (preview_wrap.size - Vector2(500,700)*factor)*0.5
+		_sync_shop_gear_position()
+	preview_wrap.resized.connect(fit_preview)
+	fit_preview.call_deferred()
 
 	# CARD EDITOR chip, pinned to the CARD's top-right corner — not the wrapper's. The card is
 	# aspect-fitted and so is letterboxed inside the wrapper; anchoring to the wrapper would float the
@@ -1331,7 +1399,13 @@ func _setup_shop_section(parent: VBoxContainer) -> void:
 	_shop_status_label.custom_minimum_size.y = 26
 	_shop_section.add_child(_shop_status_label)
 
-	parent.add_child(_shop_section)
+	_shop_scroll = ScrollContainer.new()
+	_shop_scroll.name = "ShopDetailScroll"
+	_shop_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_shop_scroll.follow_focus = true
+	_shop_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(_shop_scroll)
+	_shop_scroll.add_child(_shop_section)
 
 ## A tall Buy/Sell action button: a clickable PanelContainer with a big title and, beneath it, a
 ## smaller cost line (number + gold-with-black-border coin). Returns [panel, cost_label] so the
@@ -1379,7 +1453,8 @@ func _sync_shop_gear_position() -> void:
 	var card: Rect2 = Rect2(_shop_preview.position, _shop_preview.size)
 	var aspect: Control = _shop_preview.get_parent() as Control
 	if aspect != null:
-		card.position += aspect.position
+		card.position = card.position * aspect.scale + aspect.position
+		card.size *= aspect.scale
 	var chip: Vector2 = _shop_gear.size
 	var target: Vector2 = Vector2(
 		card.position.x + card.size.x - chip.x - GEAR_CHIP_MARGIN,
@@ -1577,7 +1652,7 @@ func _stats_working_deck_ids() -> Array:
 ## Opens the Deck Stats tab from either editing tab's "Deck Stats" button.
 func _on_deck_stats_pressed() -> void:
 	if _stats_panel == null:
-		return
+		_setup_stats_section(_shell.root_column)
 	if _active_tab == Tab.DECK_BUILDER or _active_tab == Tab.DECK_EDITOR:
 		_stats_return_tab = _active_tab
 	_stats_panel.working_deck_label = "Current Deck (Deck Editor)" \
@@ -1659,6 +1734,8 @@ func _tab_to_view(tab: int) -> int:
 ## the two editing tabs, 20/50/30 for the shop), and re-scopes the shared catalogue grid — owned
 ## cards (Deck Builder) or the full catalogue (Shop / Deck Editor, the latter across all seasons).
 func _set_active_tab(tab: Tab) -> void:
+	if tab == Tab.SHOP and _shop_section == null:
+		_setup_shop_section(_right_col)
 	if tab == Tab.DECK_BUILDER and _deck_section == null:
 		_setup_deck_section(_right_col)
 	elif tab == Tab.DECK_EDITOR and not roster_mode and _editor_section == null:
@@ -1701,6 +1778,7 @@ func _set_active_tab(tab: Tab) -> void:
 		_deck_section.visible = is_builder
 	if _shop_section != null:
 		_shop_section.visible = is_shop
+		if _shop_scroll != null: _shop_scroll.visible = is_shop
 	# CARD EDITOR mode belongs to the Shop tab alone: the editor sits in the shared left column, so
 	# leaving the tab without dropping the mode would leave it covering another tab's card grid.
 	if not is_shop and _shop_editor_mode:
@@ -1764,6 +1842,7 @@ func _set_active_tab(tab: Tab) -> void:
 	if _inventory_title_label != null:
 		var builder_title: String = "Your Roster Cards" if roster_mode else "Inventory"
 		_inventory_title_label.text = builder_title if is_builder else ("Shop" if is_shop else "Inventory")
+		_inventory_title_label.get_parent().visible = _active_tab != Tab.DECK_EDITOR
 	if _inventory_hint_label != null:
 		_inventory_hint_label.text = "Click a card to buy or sell it." if is_shop \
 			else "(Double-click a card to Add/Remove)"
@@ -1817,7 +1896,8 @@ func _on_card_right_clicked(card_def: CardDefinition) -> void:
 	if _active_tab == Tab.SHOP or card_def == null:
 		return
 	if _detail_preview == null:
-		return
+		_detail_preview = CardPreviewController.new()
+		add_child(_detail_preview)
 	if _detail_preview.is_preview_visible() and _preview_card_id == card_def.id:
 		_hide_detail_preview()
 		return
@@ -1855,8 +1935,8 @@ func _dismiss_preview_on_outside_click() -> void:
 ## with it — it is top_level, so it would otherwise keep drawing over whatever comes next.
 func _exit_tree() -> void:
 	_hide_detail_preview()
-	# Header pickers are prepared with controls, but remain unparented until their lazy pane opens.
-	for picker: Control in [_saved_decks_dropdown, _deck_picker]:
+	# Header pickers and staged controls can remain unparented when construction is canceled.
+	for picker: Control in [_saved_decks_dropdown, _deck_picker, _nav_bar, _deck_controls_row, _editor_controls_row]:
 		if is_instance_valid(picker) and picker.get_parent() == null:
 			picker.free()
 
@@ -2148,7 +2228,7 @@ func _set_xl_mode(enabled: bool) -> void:
 		return
 	_player_deck_session.set_format(enabled)
 	if _xl_toggle_button != null:
-		_xl_toggle_button.text = "Format: XL" if _xl_mode else "Format: Standard"
+		_xl_toggle_button.text = "FORMAT: XL" if _xl_mode else "FORMAT: STANDARD"
 	_refresh_saved_decks_dropdown()
 	if not roster_mode:
 		_refresh_deck_grid()
@@ -2794,13 +2874,13 @@ func _setup_editor_controls_row() -> void:
 
 	_normalize_controls_row(_editor_controls_row)
 
-	# Populate the picker with every shipped deck; nothing loads until the developer picks one.
-	_refresh_editor_deck_picker()
+	# Core metadata is loaded only when its picker/editor is requested.
 
 ## Deck Editor tab's right panel: a live grid of the cards in the shipped deck being edited.
 ## Double-click a card here to remove a copy. Separate from the Deck Builder's deck grid so each
 ## tab keeps its own working deck.
 func _setup_editor_section(parent: VBoxContainer) -> void:
+	if _editor_picker_entries.is_empty():_refresh_editor_deck_picker()
 	_editor_section = VBoxContainer.new()
 	_editor_section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_editor_section.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2819,12 +2899,16 @@ func _setup_editor_section(parent: VBoxContainer) -> void:
 	header.add_child(_editor_header)
 
 	_editor_section.add_child(header)
+	header.hide()
+	_editor_bar=preload("res://shared/ui/unified_deck_bar.gd").new();_editor_section.add_child(_editor_bar)
+	_editor_bar.pressed.connect(_open_unified_config.bind(true))
 
 
 	# The deck grid: a card browser seeded with just the deck's cards (set before it enters the tree
 	# so it never instantiates the full catalogue). No filter bar — a deck is small.
 	var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
 	_editor_grid_browser = browser_scene.instantiate()
+	_editor_grid_browser.menu_tiles = true
 	_editor_grid_browser.set_builtin_filters_enabled(false)
 	_editor_grid_browser.set_card_source([])
 	_editor_grid_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2853,7 +2937,7 @@ func _setup_editor_section(parent: VBoxContainer) -> void:
 	# This tab's own pillar readout, pinned to the bottom of its deck panel — independent of the
 	# Deck Builder tab's, because the two tabs hold independent working decks.
 	_editor_pillar_strip = DeckPillarStrip.new()
-	_editor_section.add_child(_editor_pillar_strip)
+	_editor_section.add_child(_editor_pillar_strip);_editor_pillar_strip.hide()
 
 	parent.add_child(_editor_section)
 
@@ -2864,7 +2948,7 @@ func _setup_editor_section(parent: VBoxContainer) -> void:
 func _add_card_to_editor_deck(card_def: CardDefinition) -> void:
 	if card_def == null:
 		return
-	if _editor_deck_path.is_empty():
+	if _editor_deck_path.is_empty() and _editor_saved_source == null:
 		_show_editor_status("Pick a deck to edit first.", false)
 		return
 	if _reject_generated_s25_edit():
@@ -2905,7 +2989,7 @@ func _refresh_editor_deck_grid() -> void:
 
 	_refresh_deck_headers()
 
-	var has_deck: bool = not _editor_deck_path.is_empty()
+	var has_deck: bool = not _editor_deck_path.is_empty() or _editor_saved_source != null
 	if _editor_clear_button != null:
 		_editor_clear_button.disabled = _editor_deck_card_ids.is_empty()
 	if _editor_save_button != null:
@@ -2983,6 +3067,7 @@ func _load_editor_deck_from_path(path: String, force_disk: bool = false) -> void
 	if deck == null:
 		_show_editor_status("Could not load %s." % path.get_file(), false)
 		return
+	_editor_saved_source=null
 	_activate_editor_deck(deck)
 	_editor_deck_path = path
 	_editor_deck_card_ids = deck.card_ids.duplicate()
@@ -2998,6 +3083,15 @@ func _load_editor_deck_from_path(path: String, force_disk: bool = false) -> void
 		_show_editor_status("Editing '%s' (%s)." % [deck.deck_name, path.get_file()], true)
 
 func _on_editor_save_pressed() -> void:
+	if _editor_saved_source != null:
+		var draft: DeckDefinition=_editor_saved_source.duplicate(true)
+		draft.deck_name=_editor_deck_name_edit.text.strip_edges()
+		if draft.deck_name.is_empty():_show_editor_status("Enter a deck name before saving.",false);return
+		draft.card_ids=_editor_deck_card_ids.duplicate()
+		var error: int=DeckMgr.save_xl_deck(draft) if _editor_saved_xl else DeckMgr.save_deck(draft)
+		if error==OK:_editor_saved_source=draft;_refresh_saved_decks_dropdown()
+		_show_editor_status("Saved player deck." if error==OK else "Save failed.",error==OK)
+		return
 	if _editor_deck_path.is_empty():
 		_show_editor_status("Pick a deck to edit before saving.", false)
 		return
@@ -3042,6 +3136,9 @@ func _reject_generated_s25_edit() -> bool:
 	return true
 
 func _on_editor_reload_pressed() -> void:
+	if _editor_saved_source != null:
+		_editor_deck_card_ids=_editor_saved_source.card_ids.duplicate();_editor_deck_name_edit.text=_editor_saved_source.deck_name
+		_refresh_editor_deck_grid();return
 	if _editor_deck_path.is_empty():
 		_show_editor_status("Pick a deck to edit first.", false)
 		return
@@ -3065,6 +3162,7 @@ func _style_deck_entry(picker: DeckPickerButton, deck: DeckDefinition) -> void:
 
 ## Portrait choices belong to the saved active selection, independent of pending card edits.
 func _portrait_source(editor: bool) -> DeckDefinition:
+	if editor and _editor_saved_source != null:return _editor_saved_source
 	if editor:
 		if _editor_deck_path.is_empty():
 			return null
@@ -3086,6 +3184,14 @@ func _refresh_deck_headers() -> void:
 		var source: DeckDefinition = _portrait_source(true)
 		var limit: int = DECK_SIZE * 2 if source != null and source.card_ids.size() > DECK_SIZE else DECK_SIZE
 		_editor_header.refresh(_editor_deck_card_ids, limit, source)
+
+	if is_instance_valid(_deck_bar):
+		var deck: DeckDefinition=_portrait_source(false)
+		_deck_bar.display(deck.deck_name if deck != null else "Choose deck",_deck_header._portrait.texture,Color("7f8399"))
+	if is_instance_valid(_editor_bar):
+		_editor_bar.display(_editor_deck_name_edit.text if not _editor_deck_name_edit.text.is_empty() else "Choose deck",_editor_header._portrait.texture,Color("7f8399"))
+
+	_refresh_config_composition()
 
 func _on_deck_portrait_selected(card_id: StringName, editor: bool) -> void:
 	var deck: DeckDefinition = _portrait_source(editor)
@@ -3133,3 +3239,125 @@ func _refresh_roster_shop() -> void:
 		_inventory_browser.set_season_visibility(roster_deck_library.is_season_unlocked)
 	_inventory_browser.refresh_visibility()
 	_refresh_shop_info()
+
+var _deck_bar: Button
+var _editor_bar: Button
+var _unified_config: Control
+var _config_moved: Array=[]
+var _editor_saved_source: DeckDefinition
+var _editor_saved_xl:=false
+
+var _config_identity:DeckHeader
+var _composition_labels:Dictionary={}
+var _config_format:Button
+var _config_is_editor:=false
+
+func _move_config_node(node:Control,parent:Node)->void:
+	_config_moved.append([node,node.get_parent(),node.get_index(),node.visible,node.has_meta("design_main_action"),node.custom_minimum_size,node.size_flags_vertical])
+	if node is Button:node.set_meta("design_main_action",true)
+	node.reparent(parent);node.show()
+
+func _open_unified_config(editor: bool) -> void:
+	if is_instance_valid(_unified_config):return
+	_config_is_editor=editor
+	_unified_config=preload("res://shared/ui/deck_config_popup.gd").new();add_child(_unified_config)
+	_unified_config.closed.connect(_close_unified_config)
+	var controls:Control=_editor_controls_row if editor else _deck_controls_row
+	var stats:Control=_editor_pillar_strip if editor else _pillar_strip
+	var identity:DeckHeader=_editor_header if editor else _deck_header
+	_config_identity=identity
+	var name_field:LineEdit=_editor_deck_name_edit if editor else _deck_name_edit
+	var save:Button=_editor_save_button if editor else _save_button
+	var clear:Button=_editor_clear_button if editor else _clear_button
+	_move_config_node(identity,_unified_config.body)
+	_move_config_node(identity.count_button,_unified_config.body);identity.count_button.hide()
+	var name_row:=HBoxContainer.new();name_row.add_theme_constant_override("separation",16);_unified_config.controls.add_child(name_row)
+	_move_config_node(identity.portrait_button,name_row);_move_config_node(name_field,name_row)
+	_unified_config.large_portrait=identity.portrait_button
+	_unified_config._layout()
+	name_field.custom_minimum_size=Vector2(0,62);name_field.add_theme_font_size_override("font_size",26)
+	name_field.size_flags_horizontal=Control.SIZE_EXPAND_FILL;name_field.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	if not editor:
+		_move_config_node(_xl_toggle_button,_unified_config.controls)
+		MenuStyle.style_menu_button(_xl_toggle_button,24,0,62)
+	else:
+		_config_format=Button.new();_config_format.disabled=true
+		MenuStyle.style_menu_button(_config_format,24,0,62);_unified_config.controls.add_child(_config_format)
+		_config_format.text="Format: XL" if (_editor_saved_xl if _editor_saved_source!=null else _editor_deck_card_ids.size()>DECK_SIZE) else "Format: Standard"
+	var stats_button:=Button.new();stats_button.text="Deck Stats";MenuStyle.style_menu_button(stats_button,24,0,62)
+	stats_button.pressed.connect(func():_close_unified_config();_on_deck_stats_pressed());_unified_config.controls.add_child(stats_button)
+	for button:Button in [save,clear]:
+		_move_config_node(button,_unified_config.controls);MenuStyle.style_menu_button(button,24,0,62)
+	MenuStyle.apply_button_palette(save,Color("2e8b2e"),Color("36a336"),Color("236b23"),Color("2a4a2a"))
+	MenuStyle.apply_button_palette(clear,Color("a02323"),Color("c62f2f"),Color("7a1a1a"),Color("5a2a2a"))
+	var load_button:=Button.new();load_button.text="LOAD DECK";MenuStyle.style_menu_button(load_button,24,0,62)
+	_unified_config.controls.add_child(load_button);load_button.pressed.connect(_open_unified_saved.bind(editor))
+	# Other authoring actions remain on the right; no action is discarded.
+	for node in controls.get_children().duplicate():
+		if node is Button and node.text!="Deck Stats":
+			_move_config_node(node,_unified_config.body);MenuStyle.style_menu_button(node,24,0,62)
+	var title:=Label.new();title.text="DECK COMPOSITION";title.add_theme_font_size_override("font_size",26)
+	title.add_theme_color_override("font_color",MenuStyle.POPUP_BORDER_GOLD);_unified_config.body.add_child(title)
+	_composition_labels.clear()
+	for key in identity.class_counts():
+		var row:=HBoxContainer.new();var label:=Label.new();label.text=key;label.size_flags_horizontal=Control.SIZE_EXPAND_FILL;label.add_theme_font_size_override("font_size",24);row.add_child(label)
+		var value:=Label.new();value.add_theme_font_size_override("font_size",26);row.add_child(value)
+		_composition_labels[key]=value;_unified_config.body.add_child(row)
+	if stats!=null:_move_config_node(stats,_unified_config.body)
+	for node in _unified_config.controls.get_children():
+		if node is Button:
+			node.text=node.text.to_upper();node.size_flags_horizontal=Control.SIZE_EXPAND_FILL;node.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	for node in _unified_config.body.get_children():
+		if node is Button:
+			node.text=node.text.to_upper();node.size_flags_horizontal=Control.SIZE_EXPAND_FILL;node.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	_unified_config.columns.custom_minimum_size.y=maxf(0,_unified_config.panel.size.y-88)
+	_refresh_config_composition()
+
+func _refresh_config_composition()->void:
+	if not is_instance_valid(_unified_config) or not is_instance_valid(_config_identity):return
+	var counts:Dictionary=_config_identity.class_counts()
+	for key in _composition_labels:
+		var label:Label=_composition_labels[key]
+		if is_instance_valid(label):label.text=str(counts.get(key,0))
+
+func _close_unified_config() -> void:
+	if not is_instance_valid(_unified_config):return
+	for record: Array in _config_moved:
+		var node: Control=record[0]
+		if node is Button and not record[4]:node.remove_meta("design_main_action")
+		node.custom_minimum_size=record[5];node.size_flags_vertical=record[6]
+		node.reparent(record[1]);record[1].move_child(node,mini(record[2],record[1].get_child_count()-1));node.visible=record[3]
+	_config_moved.clear();_composition_labels.clear();_config_identity=null;_config_format=null;_unified_config.queue_free();_unified_config=null
+
+func _unified_entries() -> Array:
+	if _editor_picker_entries.is_empty():_refresh_editor_deck_picker()
+	var entries: Array=[]
+	for xl: bool in [false,true]:
+		var decks: Array=DeckMgr.get_all_xl_decks() if xl else DeckMgr.get_all_decks()
+		for deck: DeckDefinition in decks:
+			if deck.has_meta("dev_source"):continue
+			entries.append({"key":"saved:"+str(xl)+":"+deck.deck_name,"label":deck.deck_name,"deck":deck,"is_core":false,"xl":xl})
+	for entry: Dictionary in _deck_picker._catalog_entries():
+		var core: Dictionary=entry.duplicate();core.is_core=true;core.key="core:"+core.deck.resource_path;entries.append(core)
+	return entries
+
+func _open_unified_saved(editor: bool) -> void:
+	_unified_config.open_saved(_unified_entries(),"",func(entry):_choose_unified(entry,editor),func(entry):_choose_unified(entry,true),"IconsTCG")
+
+func _choose_unified(entry: Dictionary, editor: bool) -> void:
+	if editor and not DevTools.is_dev_tools_enabled():return
+	var action:=func():
+		_close_unified_config()
+		var deck: DeckDefinition=entry.deck
+		if not editor:_apply_loaded_deck(deck);return
+		_set_active_tab(Tab.DECK_EDITOR)
+		if bool(entry.is_core):_load_editor_deck_from_path(deck.resource_path)
+		else:
+			_activate_saved_deck(StringName(deck.deck_name),bool(entry.xl))
+			_editor_saved_source=deck.duplicate(true);_editor_saved_xl=bool(entry.xl);_editor_deck_path=""
+			_editor_deck_card_ids=deck.card_ids.duplicate();_editor_deck_name_edit.text=deck.deck_name;_refresh_editor_deck_grid()
+	var source: DeckDefinition=_portrait_source(true)
+	if editor and source!=null and (_editor_deck_card_ids!=source.card_ids or _editor_deck_name_edit.text!=source.deck_name):
+		var dialog:=StyledConfirmDialog.new();add_child(dialog);dialog.setup("UNSAVED DECK","Discard the current deck edits?","DISCARD","KEEP EDITING")
+		dialog.confirmed.connect(func():dialog.queue_free();action.call());dialog.canceled.connect(dialog.queue_free);dialog.popup()
+	else:action.call()

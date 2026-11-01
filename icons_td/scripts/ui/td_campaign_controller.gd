@@ -53,15 +53,17 @@ func _build_ui() -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)
 	frame.add_child(column)
-	var heading := HBoxContainer.new()
+	var heading := BoxContainer.new()
+	heading.resized.connect(func() -> void: heading.vertical = minf(heading.size.x, get_viewport_rect().size.x) < 600)
 	heading.add_theme_constant_override("separation", 16)
 	column.add_child(heading)
 	var title := Label.new()
 	title.name = "BountyTitle"
 	title.text = "BOUNTY BOARD"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.clip_text = true
-	MenuStyle.autoscale_label(title, 48, 24)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	preload("res://shared/ui/design/compatibility.gd").body(title, true)
+	title.custom_minimum_size.y = 48
 	heading.add_child(title)
 	var subtitle := Label.new()
 	_subtitle = subtitle

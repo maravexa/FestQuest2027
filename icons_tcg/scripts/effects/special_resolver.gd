@@ -101,6 +101,18 @@ static func resolve_special(
 		"splash_pattern": [] as Array[Dictionary],
 	}
 
+	if target != null and special_ability != null and special_ability.damage_pattern > 0:
+		if not target.can_be_targeted_by(is_player): return results
+		var direction: int = int(aux.get("direction", 1)) if aux is Dictionary else 1
+		var raw := maxi(0, int(profile.get("damage", special_ability.damage_modifier)))
+		for entry: Dictionary in preload("res://icons_tcg/scripts/effects/area_geometry.gd").entries(board_state, target, special_ability.damage_pattern, special_ability.area_radius, special_ability.sweep_distance, special_ability.fan_width, direction):
+			var amount := maxi(0, raw - int(entry.distance) * special_ability.sweep_decay) if special_ability.damage_pattern == 2 else raw
+			_single_damage(entry.creature, special_element, amount, int(profile.get("stacks", 0)), results, special_attack_type)
+			if not results.targets_hit.is_empty():
+				results.targets_hit[-1].result["area_pattern"] = special_ability.damage_pattern
+		results.special_effect = "aoe_damage"
+		return results
+
 	match card_def.id:
 
 		# ── Imperial Legion ────────────────────────────────────────────────
@@ -315,8 +327,9 @@ static func resolve_special(
 			if target:
 				_single_damage(target, special_element, int(profile["damage"]), int(profile.get("stacks", 0)), results, special_attack_type)
 				target.apply_stun(card_def.card_name, EffectSource.SPECIAL, int(profile["stun_turns"]))
-				for adj: TCGCardInstance in _get_adjacent_in_row(target, board_state, not is_player):
-					if not adj.is_alive() or not adj.can_be_targeted():
+				for area_entry: Dictionary in _get_row_band(target, board_state, not is_player, maxi(1, card_def.splash_radius)):
+					var adj: TCGCardInstance = area_entry.creature
+					if adj == target:
 						continue
 					var adj_dr: Dictionary = _apply_resisted_damage(
 						adj, special_element, int(profile["splash_damage"]), special_attack_type)
@@ -787,8 +800,9 @@ static func resolve_special(
 		&"s26_ra_special_chainball_cannon":
 			if target:
 				_single_damage(target, special_element, int(profile["damage"]), int(profile.get("stacks", 0)), results, special_attack_type)
-				for adj: TCGCardInstance in _get_adjacent_in_row(target, board_state, not is_player):
-					if not adj.is_alive() or not adj.can_be_targeted():
+				for area_entry: Dictionary in _get_row_band(target, board_state, not is_player, maxi(1, card_def.splash_radius)):
+					var adj: TCGCardInstance = area_entry.creature
+					if adj == target:
 						continue
 					var hit: Dictionary = _apply_resisted_damage(adj, special_element, int(profile["damage"] * Constants.SPLASH_FRACTION), special_attack_type)
 					if not hit["immune"] and not hit["dodged"]:
@@ -1106,9 +1120,17 @@ static func get_targeting_preview(
 	card_def: CardDefinition,
 	hovered: TCGCardInstance,
 	board_state: TCGBoardState,
-	is_player: bool
+	is_player: bool, direction: int = 1
 ) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
+	var ability := card_def.get_special_ability()
+	if ability != null and ability.damage_pattern > 0:
+		if hovered == null or not hovered.can_be_targeted_by(is_player): return out
+		var enemy: bool = highlights_enemy_creatures(card_def.special_target_type)
+		if hovered.controller_is_player == is_player and not highlights_ally_creatures(card_def.special_target_type): return out
+		if hovered.controller_is_player != is_player and not enemy: return out
+		return preload("res://icons_tcg/scripts/effects/area_geometry.gd").entries(board_state, hovered, ability.damage_pattern, ability.area_radius, ability.sweep_distance, ability.fan_width, direction)
+
 	# Mirror resolve_special: untargetable creatures are not part of any whole-side or splash set,
 	# so their tracers never draw.
 	var allies: Array[TCGCardInstance] = _targetable_only(board_state.get_all_creatures(is_player), is_player)
@@ -1156,12 +1178,12 @@ static func get_targeting_preview(
 				var r_e: int = maxi(1, card_def.splash_radius)
 				for e: Dictionary in _get_row_band(hovered, board_state, not is_player, r_e):
 					var c_e: TCGCardInstance = e["creature"]
-					if c_e == hovered or c_e.can_be_targeted():
+					if c_e == hovered or preload("res://icons_tcg/scripts/effects/area_geometry.gd").collateral(c_e, is_player):
 						out.append({"creature": c_e, "distance": e["distance"]})
 		Constants.SpecialTarget.SPLASH_ALLY:
 			if hovered != null and hovered.is_alive() and allies.has(hovered):
 				var r_a: int = maxi(1, card_def.splash_radius)
-				for e: Dictionary in _get_row_band(hovered, board_state, is_player, r_a):
+				for e: Dictionary in _get_heal_row_band(hovered, board_state, is_player, r_a):
 					var c_a: TCGCardInstance = e["creature"]
 					if c_a == hovered or c_a.can_be_targeted():
 						out.append({"creature": c_a, "distance": e["distance"]})
@@ -1191,15 +1213,17 @@ static func get_special_preview(
 	card_def: CardDefinition,
 	hovered: TCGCardInstance,
 	board_state: TCGBoardState,
-	is_player: bool
+	is_player: bool, direction: int = 1
 ) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	var affected: Array[Dictionary] = get_targeting_preview(card_def, hovered, board_state, is_player)
+	var affected: Array[Dictionary] = get_targeting_preview(card_def, hovered, board_state, is_player, direction)
 	var profile: Dictionary = effect_profile(card_def)
 	var tt: Constants.SpecialTarget = card_def.special_target_type
 	var is_splash: bool = tt in [Constants.SpecialTarget.SPLASH_ENEMY, Constants.SpecialTarget.SPLASH_ALLY]
 	var heals: bool = profile.has("heal") or profile.get("heal_to_full", false)
 	var base_damage: int = int(profile.get("damage", 0))
+	var footprint_ability := card_def.get_special_ability()
+	if footprint_ability != null and footprint_ability.damage_pattern > 0: base_damage = int(profile.get("damage", footprint_ability.damage_modifier))
 	var element: Constants.ElementType = profile.get("element", Constants.ElementType.PHYSICAL)
 	var buffs: Array = profile.get("buffs", [])
 	var minions_only: bool = profile.get("minions_only", false)
@@ -1215,6 +1239,14 @@ static func get_special_preview(
 	if special_ability != null:
 		element = special_ability.element
 	var stack_element: Constants.ElementType = profile.get("stack_element", element)
+
+	if special_ability != null and special_ability.damage_pattern > 0:
+		for entry: Dictionary in affected:
+			var creature: TCGCardInstance = entry.creature
+			var raw := maxi(0, base_damage - int(entry.distance) * special_ability.sweep_decay) if special_ability.damage_pattern == 2 else base_damage
+			var resolved := creature.resolve_incoming_damage(element, raw, special_attack_type == Constants.AttackType.MELEE, special_attack_type)
+			out.append({"creature": creature, "amount": int(resolved.get("heal", 0)) if int(resolved.get("heal", 0)) > 0 else int(resolved.get("damage", 0)), "is_heal": int(resolved.get("heal", 0)) > 0, "element": element})
+		return out
 
 	for entry: Dictionary in affected:
 		if entry.get("face", false):
@@ -1403,44 +1435,13 @@ static func get_splash_preview(
 	var full_radius: int = int(profile.get("splash_full_radius", -1))
 	var falloff: Array[int] = SpecialEffects.splash_falloff(profile)
 
-	var center_pos: Dictionary = board_state.find_card_position(center_target)
-	if center_pos.is_empty():
-		return preview
 
-	var row_array: Array
-	if center_pos["row"] == Constants.BoardRow.FRONT:
-		row_array = board_state.get_front_row(not is_player)
-	else:
-		row_array = board_state.get_back_row(not is_player)
-
-	var center_slot: int = center_pos["slot"]
-
-	for distance: int in range(0, radius + 1):
-		var value_at_distance: int
-		if not falloff.is_empty():
-			value_at_distance = falloff[mini(distance, falloff.size() - 1)]
-		elif full_radius >= 0:
-			value_at_distance = base_value if distance <= full_radius else int(base_value * Constants.SPLASH_FRACTION)
-		else:
-			value_at_distance = maxi(0, base_value - (decay * distance))
-		if value_at_distance <= 0:
-			break
-		var slots_to_check: Array[int] = []
-		if distance == 0:
-			slots_to_check.append(center_slot)
-		else:
-			if center_slot - distance >= 0:
-				slots_to_check.append(center_slot - distance)
-			if center_slot + distance < row_array.size():
-				slots_to_check.append(center_slot + distance)
-		for slot: int in slots_to_check:
-			if row_array[slot] != null:
-				preview.append({
-					"slot": slot,
-					"row": center_pos["row"],
-					"distance": distance,
-					"damage": value_at_distance,
-				})
+	for entry: Dictionary in preload("res://icons_tcg/scripts/effects/area_geometry.gd").entries(board_state, center_target, 1, radius):
+		var distance := int(entry.distance)
+		var value_at_distance := maxi(0, base_value - decay * distance)
+		if not falloff.is_empty(): value_at_distance = falloff[mini(distance, falloff.size() - 1)]
+		elif full_radius >= 0: value_at_distance = base_value if distance <= full_radius else int(base_value * Constants.SPLASH_FRACTION)
+		preview.append({"slot": entry.slot, "row": entry.row, "distance": distance, "damage": value_at_distance})
 
 	return preview
 
@@ -1720,6 +1721,15 @@ static func _aoe_heal(
 ## The radius-aware generalisation of _get_adjacent_in_row below, which stays as-is because Chain
 ## Lightning and Ring Toss both want exactly the one-hop neighbours and read better saying so.
 static func _get_row_band(
+	center: TCGCardInstance,
+	board_state: TCGBoardState,
+	target_is_player: bool,
+	radius: int
+) -> Array[Dictionary]:
+	return preload("res://icons_tcg/scripts/effects/area_geometry.gd").entries(board_state, center, 1, radius)
+
+
+static func _get_heal_row_band(
 	center: TCGCardInstance,
 	board_state: TCGBoardState,
 	target_is_player: bool,

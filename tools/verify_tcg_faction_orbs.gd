@@ -52,23 +52,23 @@ func run() -> void:
 	check(panel._guild_orb.get_parent().get_child(0) == panel._guild_orb
 		and panel._guild_orb.get_parent().get_child(1) == panel._guild_label,
 		"detail footer places orb directly left of faction text")
-	var original := button.icon.get_image().get_data()
+	var original: PackedByteArray = button._orb.texture.get_image().get_data()
 	doc.factions["0"].primary = "123456"
 	check(ThemeData.save_profile(doc, scope_a) == OK, "core theme saves in its owning profile")
-	check(button.icon.get_image().get_data() != original
-		and panel._guild_orb.texture == button.icon, "live filter and detail refresh to the same saved orb")
+	check(button._orb.texture.get_image().get_data() != original
+		and panel._guild_orb.texture == button._orb.texture, "live filter and detail refresh to the same saved orb")
 	check(ThemeData.load_profile(true).factions["0"].primary == "123456", "saved core theme reloads")
 	doc.enabled = false
-	check(ThemeData.save_profile(doc, scope_a) == OK and button.icon.get_image().get_data() == original,
+	check(ThemeData.save_profile(doc, scope_a) == OK and button._orb.texture.get_image().get_data() == original,
 		"disabling overrides restores the initialized faction orb")
 	doc.enabled = true
 	ThemeData.save_profile(doc, scope_a)
 	ProfileMgr.create_profile("Faction B", STARTER)
-	check(button.icon.get_image().get_data() == original, "profile switch restores second profile defaults")
+	check(button._orb.texture.get_image().get_data() == original, "profile switch restores second profile defaults")
 	check(ThemeData.save_profile(doc, scope_a) == ERR_UNAUTHORIZED, "stale profile draft cannot save")
 	check(not FileAccess.file_exists(ThemeData.path()), "rejected save does not create second-profile settings")
 	ProfileMgr.switch_profile(id_a)
-	check(button.icon.get_image().get_data() != original, "returning to first profile restores its overrides")
+	check(button._orb.texture.get_image().get_data() != original, "returning to first profile restores its overrides")
 	var invalid := doc.duplicate(true)
 	invalid.factions["0"].gradient_stops = []
 	check(ThemeData.save_profile(invalid, scope_a) == ERR_INVALID_DATA, "empty gradient is rejected without replacing saved settings")
@@ -105,10 +105,13 @@ func run() -> void:
 		get_viewport().size = dimensions
 		get_viewport().content_scale_size = dimensions
 		await frames()
-		check(editor._quick_grid.columns == (2 if dimensions.x < 760 else 3), "sigil choices adapt to the form width at %s" % dimensions)
+		editor._shell._compact_page = 2
+		editor._shell._show_compact_page()
+		await frames()
+		check(editor._quick_grid.columns == (2 if editor._shell.detail_column.size.x < 330 else 3), "sigil choices adapt to the form width at %s" % dimensions)
 		var preview_rect: Rect2 = editor._shell.inventory_column.get_global_rect()
 		var form_rect: Rect2 = editor._shell.detail_column.get_global_rect()
-		check(not preview_rect.intersects(form_rect), "editor preview and form stay separate at %s" % dimensions)
+		check(not editor._shell.inventory_column.is_visible_in_tree() or not preview_rect.intersects(form_rect), "editor preview and form stay separate at %s" % dimensions)
 		check(Rect2(Vector2.ZERO, dimensions).encloses(form_rect), "editor form stays within viewport at %s" % dimensions)
 		if "--capture" in OS.get_cmdline_user_args():
 			await RenderingServer.frame_post_draw

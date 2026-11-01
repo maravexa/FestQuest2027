@@ -24,6 +24,9 @@ signal canceled
 ## field (which also disables the confirm button). Runs on every keystroke, so keep it cheap.
 var validator: Callable = Callable()
 
+var _button_row: BoxContainer
+var _keyboard_frame: ScrollContainer
+var _keyboard_height := -1.0
 var _panel: PanelContainer = null
 var _title_label: Label = null
 var _message_label: Label = null
@@ -47,10 +50,15 @@ func _build_ui() -> void:
 	catcher.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(catcher)
 
+	_keyboard_frame = ScrollContainer.new()
+	_keyboard_frame.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_keyboard_frame.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	add_child(_keyboard_frame)
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
+	_keyboard_frame.add_child(center)
 
 	_panel = PanelContainer.new()
 	_panel.custom_minimum_size = Vector2(480, 0)
@@ -70,12 +78,12 @@ func _build_ui() -> void:
 	_message_label = Label.new()
 	_message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_message_label.custom_minimum_size = Vector2(440, 0)
+	_message_label.custom_minimum_size = Vector2(0, 0)
 	_message_label.add_theme_font_size_override("font_size", UITouch.font_px(16))
 	col.add_child(_message_label)
 
 	_line_edit = LineEdit.new()
-	_line_edit.custom_minimum_size = Vector2(440, UITouch.button_height(36))
+	_line_edit.custom_minimum_size = Vector2(0, UITouch.button_height(36))
 	_line_edit.add_theme_font_size_override("font_size", UITouch.font_px(18))
 	_line_edit.text_changed.connect(_on_text_changed)
 	_line_edit.text_submitted.connect(func(_t: String) -> void: _on_ok())
@@ -88,7 +96,8 @@ func _build_ui() -> void:
 	_error_label.visible = false
 	col.add_child(_error_label)
 
-	var row := HBoxContainer.new()
+	var row := BoxContainer.new()
+	_button_row = row
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 16)
 	col.add_child(row)
@@ -159,3 +168,30 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"ui_cancel"):
 		accept_event()
 		_on_cancel()
+
+func _ready() -> void:
+	resized.connect(func() -> void: _layout_keyboard())
+	_layout_keyboard()
+
+func _process(_delta: float) -> void:
+	var height: float = preload("res://shared/ui/keyboard_viewport.gd").covered_height(self)
+	if not is_equal_approx(height, _keyboard_height): _layout_keyboard(height)
+
+func _layout_keyboard(covered: float = -1.0) -> void:
+	if _keyboard_frame == null: return
+	_keyboard_height = preload("res://shared/ui/keyboard_viewport.gd").covered_height(self) if covered < 0 else covered
+	var safe := preload("res://shared/ui/design/safe_region.gd").insets(self)
+	_keyboard_frame.position = Vector2(16 + safe.x, 16 + safe.y)
+	_keyboard_frame.size = Vector2(maxf(1, size.x - 32 - safe.x - safe.z), maxf(1, size.y - maxf(safe.w, _keyboard_height) - safe.y - 32))
+	_panel.custom_minimum_size.x = minf(480, maxf(1, size.x - 32))
+
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_RESIZED or _button_row == null: return
+	_button_row.vertical = size.x < 480
+	_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_error_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for button in [_ok_button,_cancel_button]:
+		button.custom_minimum_size.x = 0
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		preload("res://shared/ui/design/compatibility.gd").action(button)
+	preload("res://shared/ui/design/compatibility.gd").field(_line_edit)

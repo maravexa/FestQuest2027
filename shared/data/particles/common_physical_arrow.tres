@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="ParticlePreset" load_steps=2 format=3]
+[ext_resource type="Script" path="res://shared/types/particle_preset.gd" id="1"]
+[resource]
+script = ExtResource("1")
+preset_id = "common_physical_arrow"
+display_name = "Physical · Arrow"
+path_style = 6
+path_bound_tracer = true
+inherit_element_color = true

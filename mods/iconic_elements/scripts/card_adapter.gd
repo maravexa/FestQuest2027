@@ -81,7 +81,7 @@ static func state_pip_element(state: String) -> int:
 		"immaterial": 10, "airborne": 9, "dive": 9, "nocturnal": 11,
 		"aquatic": 7, "poisonous": 2, "momentum": 3,
 		"reflective": 8, "cloak": 11, "psionic": 12,
-		"patience": 4, "tunnel": 4, "sanctuary": 8,
+		"patience": 4, "tunnel": 4, "sanctuary": 8, "mutant": 1,
 	}.get(state, -1)
 
 static func element_icon(element: int) -> Texture2D:
@@ -110,6 +110,13 @@ static func icon_material() -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = _icon_shader
 	return material
+
+## Selection must not decode every candidate merely to find one portrait.
+static func has_card_art(card: Dictionary) -> bool:
+	if bool(card.get("hidden", false)): return false
+	var path := str(card.get("bundled_art_path", ""))
+	return (not path.is_empty() and ResourceLoader.exists(path)) or card.get("art") is Texture2D \
+		or str(card.get("kind", "")) == "pillar" or "pillar" in card.get("flags", [])
 
 static func card_art(card: Dictionary) -> Texture2D:
 	if bool(card.get("hidden", false)):
@@ -288,7 +295,7 @@ static func formatted_rules(card: Dictionary) -> String:
 	text = text.replace("Additive.", "").replace("additive.", "")
 	# Traits are rendered once, consistently, by status_lines().  Their native prose
 	# duplicates that footer (and can leave a leading empty line on permanents).
-	var trait_names := ["airborne", "aquatic", "burrowed", "immaterial", "momentum", "nocturnal", "poisonous", "ranged", "voodoo", "reflective", "cloak", "aflatoxin", "neuro", "psionic", "patience", "token"]
+	var trait_names := ["airborne", "aquatic", "burrowed", "immaterial", "momentum", "nocturnal", "poisonous", "ranged", "voodoo", "reflective", "cloak", "aflatoxin", "neuro", "psionic", "patience", "token", "mutant"]
 	var diagnostic_token := RegEx.new()
 	diagnostic_token.compile("^-?[0-9]+ casts$")
 	var stat_line := RegEx.new()
@@ -296,13 +303,17 @@ static func formatted_rules(card: Dictionary) -> String:
 	var kept_lines: Array[String] = []
 	for source_line: String in text.split("\n"):
 		var line := source_line.strip_edges()
-		var normalized := line.to_lower().trim_suffix(".")
-		if line.is_empty() or normalized.begins_with("traits:") or stat_line.search(line) != null:
+		var normalized := line.to_lower().trim_suffix(".").trim_prefix("traits:").strip_edges()
+		if line.is_empty() or diagnostic_token.search(normalized) != null or stat_line.search(line) != null:
 			continue
 		# Live shield text starts with the block value, already shown in its stats.
 		if kept_lines.is_empty() and str(card.get("kind", "")) == "shield" and line.is_valid_int():
 			continue
-		var parts := normalized.split(",", false)
+		var keyword_list := RegEx.new()
+		keyword_list.compile("[,;/\\s]+")
+		var diagnostic_list := RegEx.new()
+		diagnostic_list.compile("(?:^|,\\s*)-?[0-9]+ casts(?=,|$)")
+		var parts := keyword_list.sub(diagnostic_list.sub(normalized, "", true), ",", true).split(",", false)
 		var traits_only := not parts.is_empty()
 		for part: String in parts:
 			if part.strip_edges() not in trait_names and diagnostic_token.search(part.strip_edges()) == null:

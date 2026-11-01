@@ -81,6 +81,10 @@ var _preview_host: AspectRatioContainer # left — full-height card-detail previ
 var _editor_panel: VBoxContainer        # right — the live edit container (buttons live in the controls column)
 var _edit_host: Control                 # right — the swappable "live edit container"
 # -- ASSETS panel (the 2D/3D static selector) --
+var _asset_frame_scroll: ScrollContainer
+var _asset_browser_scroll: ScrollContainer
+var _asset_frame_requested := false
+var _asset_boxes: HBoxContainer
 var _mode_assets: VBoxContainer         # row 1: [2D crop framing | 3D object] · row 2: the asset grid
 var _box_2d: PanelContainer             # clickable "2D" box hosting the crop-framing editor
 var _box_3d: PanelContainer             # clickable "3D" box hosting the turntable preview
@@ -99,6 +103,12 @@ var _asset_mode: int = 0                # 0 = 2D (card art), 1 = 3D (models)
 ##   PASSIVE  — the passive-ability editor + flavor text.              ← the PASSIVE cell
 ##   SUMMARY  — the stat overview / comparison (opened by the top-bar Summary button, not a card region).
 ## Base stats are ALSO edited inline on the card's top bar (compact stat-coloured textboxes + −/+).
+var _workspace
+var _editor_saved_snapshot := ""
+var _extra_fields: Dictionary = {}
+const EditorRow = preload("res://shared/ui/editor_field_row.gd")
+const EditorSection = preload("res://shared/ui/editor_section.gd")
+
 enum EditMode { STATS, ASSETS, IDENTITY, ABILITY_ATK, ABILITY_DEF, PASSIVE, SUMMARY }
 var _edit_mode: int = EditMode.ASSETS
 var _mode_stats: ScrollContainer
@@ -268,12 +278,9 @@ var _creature_tag_input: LineEdit = null
 var _flavor_input: TextEdit
 
 # -- Responsive fonts --
-## Form-column controls' fonts scale with the column's live width via the reusable ResponsiveFontGroup.
-## Reference width 740 = the form's width at 1920×1080 (registered controls show their base size there);
-## the 0.74 flat shrink makes the rows (dropdowns, stat spinners, labels) fit inside the 40% form column
-## without clipping off its right edge. _reg_font registers into it; _apply_responsive_fonts drives it
-## from the live edit-host width.
-var _fonts := ResponsiveFontGroup.new(740.0, 0.74)
+## Semantic form roles stay readable as columns narrow; containers reflow the fields.
+## _reg_font maps authored role constants to the shared field/heading/hint hierarchy.
+var _fonts := preload("res://shared/ui/design/semantic_font_group.gd").new()
 
 ## Every ThemedDropdown in the form, collected by _field. A dropdown derives its face padding and icon
 ## cap from the size its face draws at, but this screen OWNS that size (manage_font_size = false, so
@@ -291,13 +298,12 @@ var _form_text_boxes: Array[Dictionary] = []   # {node: TextEdit, lines: int}
 ## these numbers, and nothing in the form sets its own. They previously diverged — the registered base
 ## sizes ran 18 / 22 / 24 / 26 across fields that sit in the same column, and the spinners drew smaller
 ## still because a SpinBox's font override never reaches its inner LineEdit (see _field_text_node). The
-## sizes are the base at the responsive group's reference width; the group scales them together, so the
-## whole form stays proportional in the Shop's narrow column as well as the standalone editor's wide one.
+## constants identify authored roles; _reg_font resolves them to semantic sizes in both hosts.
 const FIELD_FONT_SIZE: int = 24
 ## Field-name column. One width for every labelled row keeps the controls left-aligned down the form.
 const FIELD_LABEL_WIDTH: float = 96.0
 ## Minimum control height, floored to the touch target on touch devices by UITouch.min_target.
-const FIELD_MIN_HEIGHT: float = 34.0
+const FIELD_MIN_HEIGHT: float = 48.0
 ## Gap between a field's label and its control.
 const FIELD_ROW_SEPARATION: int = 8
 ## Field-name colour — quieter than the value it labels.
@@ -401,12 +407,12 @@ func _ready() -> void:
 	_build_layout()
 	_save_btn.pressed.connect(_on_save_pressed)
 	_save_core_btn.pressed.connect(_on_save_to_core_pressed)
-	_reload_button.pressed.connect(_on_reload_pressed)
-	_clear_button.pressed.connect(_on_clear_pressed)
+	_reload_button.pressed.connect(func() -> void: _confirm_editor_replace(_on_reload_pressed))
+	_clear_button.pressed.connect(func() -> void: _confirm_editor_replace(_on_clear_pressed))
 	_load_card_btn.pressed.connect(_on_load_card_pressed)
 	_summary_btn.pressed.connect(_on_summary_pressed)
 	_delete_btn.pressed.connect(_on_delete_pressed)
-	_new_btn.pressed.connect(_on_new_pressed)
+	_new_btn.pressed.connect(func() -> void: _confirm_editor_replace(_on_new_pressed))
 	_init_preview_data()
 	_build_edit_modes()
 	_setup_previews()
@@ -417,12 +423,14 @@ func _ready() -> void:
 	_show_edit_mode(EditMode.ASSETS)
 	_active_region = &"art"
 	_apply_region_highlight.call_deferred()
-	# Size the form text to the edit container's first laid-out width (resized keeps it proportional).
+	# Apply stable form roles after the edit container is laid out.
 	_apply_responsive_fonts.call_deferred()
 	# Hand-off from another tool (e.g. the Empire Icon Faction Editor): open already focused on a card.
 	if preselect_card_id != &"":
 		select_core_card(preselect_card_id)
 		preselect_card_id = &""
+	_install_workspace()
+	_remember_editor_snapshot.call_deferred()
 
 # ===========================================================================
 # Layout construction
@@ -477,10 +485,10 @@ func _build_layout() -> void:
 	if not embedded and not panel_only:
 		var profile_bar := ProfileBar.new()
 		profile_bar.shop_navigation_enabled = false
-		profile_bar.shop_button_action = func() -> void: nav_requested.emit(EditorNavBar.View.SHOP)
-		profile_bar.deck_button_action = func() -> void: nav_requested.emit(EditorNavBar.View.DECK_BUILDER)
+		profile_bar.shop_button_action = func() -> void: _confirm_editor_replace(func() -> void: nav_requested.emit(EditorNavBar.View.SHOP))
+		profile_bar.deck_button_action = func() -> void: _confirm_editor_replace(func() -> void: nav_requested.emit(EditorNavBar.View.DECK_BUILDER))
 		# The bar's red ✕ leaves the editor — what the bottom bar's BACK used to do.
-		profile_bar.exit_action = func() -> void: back_requested.emit()
+		profile_bar.exit_action = _request_editor_close
 		add_child(profile_bar)
 
 ## Width of the standalone CONTROLS column. Wide enough for "Save to Core" at the shared font size
@@ -488,7 +496,7 @@ func _build_layout() -> void:
 const CONTROLS_PANEL_WIDTH: int = 190
 ## One control button's height. Every button in the column is this tall, so the panel reads as one
 ## stack of equals rather than a pile of differently-weighted actions.
-const CONTROL_BUTTON_HEIGHT: int = 40
+const CONTROL_BUTTON_HEIGHT: int = 48
 
 ## The far-LEFT controls column: every button this screen has, in one vertical stack — the two
 ## developer nav chips (DECK EDITOR / CARD EDITOR), the two panel switches (Load card / Summary),
@@ -691,6 +699,7 @@ func _setup_main_content(parent: VBoxContainer) -> void:
 ## no more of the row than the card needs (the editor takes the rest). Driven by the host's resized
 ## signal; guarded so the custom_minimum_size write it triggers settles instead of looping.
 func _resize_preview_host() -> void:
+	if _workspace != null: return
 	if _preview_host == null:
 		return
 	var want: float = floorf(_preview_host.size.y * (5.0 / 7.0))
@@ -812,13 +821,23 @@ func _build_assets_panel(parent: Control) -> void:
 	_mode_assets.add_theme_constant_override("separation", 8)
 	parent.add_child(_mode_assets)
 
+	var tabs := HBoxContainer.new(); _mode_assets.add_child(tabs)
+	for mode in [0, 1]:
+		var button := Button.new(); button.text = "Images" if mode == 0 else "Models"
+		_style_control_button(button); button.pressed.connect(func() -> void: _asset_frame_requested = false; _set_asset_mode(mode)); tabs.add_child(button)
+	var frame := Button.new(); frame.text = "Frame"; _style_control_button(frame)
+	frame.pressed.connect(func() -> void: _asset_frame_requested = not _asset_frame_requested; _layout_asset_panes()); tabs.add_child(frame)
+	_asset_frame_scroll = ScrollContainer.new(); _asset_frame_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_asset_frame_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL; _mode_assets.add_child(_asset_frame_scroll)
+	_mode_assets.resized.connect(_layout_asset_panes)
 	# Row 1 — the two selectable preview boxes.
 	var boxes := HBoxContainer.new()
 	boxes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	boxes.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	boxes.size_flags_stretch_ratio = 1.0
 	boxes.add_theme_constant_override("separation", 8)
-	_mode_assets.add_child(boxes)
+	_asset_boxes = boxes; boxes.custom_minimum_size.y = 320
+	_asset_frame_scroll.add_child(boxes)
 
 	# 2D box — header + the crop-framing editor.
 	_box_2d = _make_asset_box("2D — Card Art", boxes, 0)
@@ -834,6 +853,7 @@ func _build_assets_panel(parent: Control) -> void:
 	# wraps to the column width and only grows downward. The scroll claims row 2's height (stretch 1.1);
 	# the grid inside it takes its natural content height and overflows into the scroll.
 	var grid_scroll := ScrollContainer.new()
+	_asset_browser_scroll = grid_scroll
 	grid_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	grid_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -895,6 +915,7 @@ func _make_asset_box(title: String, parent: HBoxContainer, mode: int) -> PanelCo
 	header.focus_mode = Control.FOCUS_NONE
 	header.clip_text = true
 	header.add_theme_font_size_override("font_size", 15)
+	header.custom_minimum_size.y = 48
 	header.pressed.connect(func() -> void: _set_asset_mode(mode))
 	body.add_child(header)
 
@@ -918,7 +939,7 @@ func _make_asset_box(title: String, parent: HBoxContainer, mode: int) -> PanelCo
 	fullscreen_btn.expand_icon = true
 	fullscreen_btn.tooltip_text = "Fullscreen this panel"
 	fullscreen_btn.focus_mode = Control.FOCUS_NONE
-	fullscreen_btn.custom_minimum_size = Vector2(28, 28)
+	fullscreen_btn.custom_minimum_size = Vector2(48, 48)
 	fullscreen_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	fullscreen_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	fullscreen_btn.pressed.connect(func() -> void: _open_asset_fullscreen(mode))
@@ -946,6 +967,7 @@ func _art_subpanel_style() -> StyleBoxFlat:
 ## golden border, configures the shared grid for that asset type, and runs the 3D turntable only in 3D.
 func _set_asset_mode(mode: int) -> void:
 	_asset_mode = mode
+	_layout_asset_panes()
 	_highlight_asset_box()
 	_apply_asset_box_interactivity()
 	if _asset_grid != null:
@@ -966,7 +988,7 @@ func _set_asset_mode(mode: int) -> void:
 	# selection. That is what lets a card load refresh the 3D object even though the 2D box is the
 	# default selection. It only auto-SPINS while the 3D box itself is active (mode == 1), so the
 	# turntable doesn't distract while the 2D crop box is being edited.
-	var show_3d: bool = _edit_mode == EditMode.ASSETS
+	var show_3d: bool = _edit_mode == EditMode.ASSETS and _asset_frame_scroll.visible and _box_3d.visible
 	if show_3d:
 		_refresh_card3d_preview()
 	if _turntable_viewer != null:
@@ -1249,7 +1271,7 @@ func _build_nav_bar() -> void:
 		return
 	_nav_bar = EditorNavBar.new()
 	_nav_bar.set_current_view(EditorNavBar.View.CARD_EDITOR)
-	_nav_bar.nav_requested.connect(func(view: int) -> void: nav_requested.emit(view))
+	_nav_bar.nav_requested.connect(func(view: int) -> void: _confirm_editor_replace(func() -> void: nav_requested.emit(view)))
 
 # ===========================================================================
 # Preview setup
@@ -1578,6 +1600,7 @@ func _build_name_row() -> BoxContainer:
 ## editor and re-applies the active 2D/3D sub-mode (which drives the turntable on/off); leaving ASSETS
 ## parks the viewport so it stops rendering. The turntable only processes while ASSETS is showing.
 func _show_edit_mode(mode: int) -> void:
+	if _workspace != null: _workspace.sections.select(mode)
 	_edit_mode = mode
 	if _mode_stats != null:
 		_mode_stats.visible = mode == EditMode.STATS
@@ -1635,6 +1658,7 @@ func _build_card3d_viewer(parent: Control) -> void:
 
 	var hint := Label.new()
 	hint.text = "Drag to orbit · wheel to zoom · double-click to reset"
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	_reg_font(hint, HINT_FONT_SIZE)
 	parent.add_child(hint)
@@ -1665,7 +1689,7 @@ func _build_identity_section() -> VBoxContainer:
 	# Two columns to use the space to the right of a single column: Guild / Type / Rarity / Living on
 	# the left, Season / Subclass / Tag on the right.
 	var cols := BoxContainer.new()
-	cols.resized.connect(func() -> void: cols.vertical = cols.size.x < 660.0)
+	cols.vertical = true # One aligned label / field pair per row across identity.
 	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cols.add_theme_constant_override("separation", 16)
 	section.add_child(cols)
@@ -1808,10 +1832,7 @@ func _build_stats_section() -> VBoxContainer:
 
 	# A FlowContainer (not an HBox) so the four stat spinners wrap onto a second line when the form
 	# column is too narrow to hold them all, rather than overflowing and clipping off the right edge.
-	var stats_row := FlowContainer.new()
-	stats_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stats_row.add_theme_constant_override("h_separation", 16)
-	stats_row.add_theme_constant_override("v_separation", 8)
+	var stats_row := preload("res://shared/ui/editor_stat.gd").grid()
 
 	# Minimums are 0 (not 1) so loading GEAR/SPECIAL core cards — which carry hp=0 / speed=0 — and
 	# re-saving them doesn't clamp those stats up to 1. Maxima sit above the highest shipped values.
@@ -1829,28 +1850,9 @@ func _build_stats_section() -> VBoxContainer:
 	return section
 
 func _make_stat_spin(label_text: String, color: Color, min_val: int, max_val: int, default_val: int) -> Dictionary:
-	var container := HBoxContainer.new()
-	container.add_theme_constant_override("separation", 4)
-
-	# Label width 0: a stat label sits tight against its value inside a wrapping FlowContainer, not in
-	# the labelled-row name column.
-	container.add_child(_field_label(label_text + ":", color, 0.0))
-
-	var spin := SpinBox.new()
-	spin.min_value = min_val
-	spin.max_value = max_val
-	spin.value = default_val
-	spin.custom_minimum_size.x = 74
-	# expand = false: these wrap in a FlowContainer, where filling would stretch each onto its own line.
-	# The colour goes through _field so it lands on the inner LineEdit that draws the number.
-	_field(spin, false, color)
-	spin.value_changed.connect(func(_val: float):
-		_apply_stats()
-		_refresh_all_previews()
-	)
-	container.add_child(spin)
-
-	return {container = container, spin = spin}
+	var data := preload("res://shared/ui/editor_stat.gd").create(label_text,color,min_val,max_val,default_val)
+	data.spin.value_changed.connect(func(_v):_apply_stats();_refresh_all_previews())
+	return data
 
 func _apply_stats() -> void:
 	_preview_definition.hp = int(_hp_spin.spin.value)
@@ -1956,11 +1958,10 @@ func _build_ability_section(is_attack: bool) -> Control:
 
 	# Projectile VFX — the unified (element palette × shape) look this stance fires. The element above
 	# supplies the colour/particles; this authors the silhouette + size. Cosmetic only.
-	_add_projectile_controls(section, data, func(): _apply_ability(is_attack, data); _refresh_all_previews())
 
 	# Modifier row — a FlowContainer so the DMG / SHD / SPD spinners wrap instead of overflowing the
 	# narrow half-width stance panel and clipping off its right edge.
-	var mod_row := FlowContainer.new()
+	var mod_row := preload("res://shared/ui/editor_stat.gd").grid()
 	mod_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mod_row.add_theme_constant_override("h_separation", 12)
 	mod_row.add_theme_constant_override("v_separation", 6)
@@ -2006,7 +2007,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	# name column, because the checkboxes it labels wrap on the line beneath instead of beside it.
 	section.add_child(_field_label("Resistances:", FIELD_LABEL_COLOR, 0.0))
 
-	var resist_flow := FlowContainer.new()
+	var resist_flow := preload("res://shared/ui/editor_stat.gd").grid(220)
 	resist_flow.add_theme_constant_override("h_separation", 4)
 	resist_flow.add_theme_constant_override("v_separation", 2)
 	data.resist_checks = []
@@ -2018,11 +2019,13 @@ func _build_ability_section(is_attack: bool) -> Control:
 		# Element-coloured label with a white outline so dark element colours (POISON = black, …) read.
 		_apply_element_text_style(cb, elem)
 		_field(cb, false)
+		preload("res://shared/ui/editor_field_row.gd").style_checkbox(cb,Constants.ELEMENT_COLORS.get(elem,Color.GRAY))
 		cb.toggled.connect(func(_on: bool): _apply_ability(is_attack, data); _refresh_all_previews())
 		resist_flow.add_child(cb)
 		data.resist_checks.append(cb)
 	section.add_child(resist_flow)
 
+	_add_projectile_controls(section, data, func(): _apply_ability(is_attack, data); _refresh_all_previews())
 	if is_attack:
 		_atk_data = data
 	else:
@@ -2036,7 +2039,30 @@ func _build_ability_section(is_attack: bool) -> Control:
 ## apply+refresh closure (differs for ATK/DEF vs PASSIVE). The chosen element supplies the palette, so
 ## only the silhouette + size are authored here — cosmetic, never affecting damage or economy.
 func _add_projectile_controls(section: VBoxContainer, data: Dictionary, on_change: Callable) -> void:
-	data.projectile = ThemedDropdown.new()
+	data.beam_controls=preload("res://shared/ui/beam_parameter_editor.gd").new()
+	section.add_child(data.beam_controls)
+	data.beam_controls.parameters_changed.connect(func(_values):on_change.call())
+	var outer := section
+	section = EditorSection.add(outer, "Damage Geometry & Dynamic Parameters")
+	data.overheals = CheckBox.new(); data.overheals.text = "Allow overhealing"; _field(data.overheals)
+	data.overheals.toggled.connect(func(_on: bool) -> void: on_change.call()); section.add_child(data.overheals)
+	data.footprint_rows = {}
+	data.damage_pattern = ThemedDropdown.new()
+	for label in ["Auto", "Splash", "Sweep", "Fan"]: data.damage_pattern.add_item(label)
+	data.damage_pattern.item_selected.connect(func(_i: int) -> void: _refresh_footprint(data); on_change.call())
+	section.add_child(_make_labeled_row("Damage footprint:", data.damage_pattern))
+	for spec in [["area_radius", "Splash radius:", 1, 8], ["sweep_distance", "Sweep hops:", 0, 8], ["sweep_decay", "Damage lost / hop:", 0, 99], ["fan_width", "Fan total width (odd):", 1, 9]]:
+		var value := SpinBox.new(); value.min_value = spec[2]; value.max_value = spec[3]
+		value.step = 2 if spec[0] == "fan_width" else 1
+		value.value_changed.connect(func(_v: float) -> void: on_change.call())
+		data[spec[0]] = value
+		var row := _make_labeled_row(spec[1], value); data.footprint_rows[spec[0]] = row; section.add_child(row)
+
+	var help := Label.new(); help.text = "Sweep starts at the target and uses additional cells; direction is chosen at runtime. Momentum carries lethal remainder behind the target."
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; section.add_child(help)
+	_refresh_footprint(data)
+	section = EditorSection.add(outer, "Projectiles, Particles & Audio")
+	data.projectile = preload("res://shared/ui/editor_asset_choice.gd").new()
 	data.projectile.add_item("Auto", ProjectileShape.Kind.AUTO)
 	data.projectile.add_item("Ball", ProjectileShape.Kind.BALL)
 	data.projectile.add_item("Bolt", ProjectileShape.Kind.BOLT)
@@ -2048,35 +2074,39 @@ func _add_projectile_controls(section: VBoxContainer, data: Dictionary, on_chang
 	data.projectile.item_selected.connect(func(_idx: int): on_change.call())
 	section.add_child(_make_labeled_row("Projectile:", data.projectile))
 
-	data.tracer_particle = ThemedDropdown.new()
+	data.tracer_particle = preload("res://shared/ui/editor_asset_choice.gd").new()
 	_add_named_choice(data.tracer_particle, "Classic tracer (default)", "")
 	_add_named_choice(data.tracer_particle, "None", "__none__")
 	_populate_particle_choices(data.tracer_particle)
 	_field(data.tracer_particle)
 	data.tracer_particle.item_selected.connect(func(_idx: int): on_change.call())
-	section.add_child(_make_labeled_row("Tracer particles:", data.tracer_particle))
+	section.add_child(_make_labeled_row("Tracer particles:", _particle_preview_choice(data.tracer_particle,data,false)))
 
-	data.impact_particle = ThemedDropdown.new()
+	data.impact_particle = preload("res://shared/ui/editor_asset_choice.gd").new()
 	_add_named_choice(data.impact_particle, "Automatic element impact", "")
 	_add_named_choice(data.impact_particle, "None", "__none__")
 	_populate_particle_choices(data.impact_particle)
 	_field(data.impact_particle)
 	data.impact_particle.item_selected.connect(func(_idx: int): on_change.call())
-	section.add_child(_make_labeled_row("Impact particles:", data.impact_particle))
+	section.add_child(_make_labeled_row("Impact particles:", _particle_preview_choice(data.impact_particle,data,true)))
 
-	data.sound_effect = ThemedDropdown.new()
+	data.sound_effect = preload("res://shared/ui/editor_asset_choice.gd").new()
 	_add_named_choice(data.sound_effect, "Automatic element sound", "")
 	_add_named_choice(data.sound_effect, "None", "__none__")
 	for sound_id: StringName in AudioMgr.sound_ids():
 		_add_named_choice(data.sound_effect, String(sound_id).capitalize(), String(sound_id))
 	_field(data.sound_effect)
-	data.sound_effect.item_selected.connect(func(index: int):
-		var sound_id := StringName(str(data.sound_effect.get_item_metadata(index)))
-		if sound_id != &"" and sound_id != &"__none__" and AudioMgr.sound_path(sound_id) != "":
-			AudioMgr.play_sfx(sound_id)
-		on_change.call()
-	)
-	section.add_child(_make_labeled_row("Impact sound:", data.sound_effect))
+	data.sound_effect.item_selected.connect(func(_index: int): on_change.call())
+	section.add_child(_make_labeled_row("Impact sound:", preload("res://shared/ui/audio_clip_preview.gd").wrap(data.sound_effect)))
+	for spec in [["cast_sound_id", "Cast / ability launch sound:"], ["spawn_sound_id", "Creature spawn sound:"]]:
+		var choice := preload("res://shared/ui/editor_asset_choice.gd").new()
+		_add_named_choice(choice, "No additional cue", "")
+		for id: StringName in AudioMgr.sound_ids(): _add_named_choice(choice, String(id).capitalize(), str(id))
+		data[spec[0]] = choice
+		choice.item_selected.connect(func(_index: int):
+			on_change.call())
+		section.add_child(_make_labeled_row(spec[1], preload("res://shared/ui/audio_clip_preview.gd").wrap(choice)))
+
 
 	data.vfx_scale = SpinBox.new()
 	data.vfx_scale.min_value = 0.25
@@ -2086,7 +2116,7 @@ func _add_projectile_controls(section: VBoxContainer, data: Dictionary, on_chang
 	data.vfx_scale.custom_minimum_size.x = 78
 	_field(data.vfx_scale)
 	data.vfx_scale.value_changed.connect(func(_v: float): on_change.call())
-	section.add_child(_make_labeled_row("VFX Size:", data.vfx_scale))
+	section.add_child(_make_labeled_row("VFX Size:", preload("res://shared/ui/editor_range.gd").wrap(data.vfx_scale)))
 
 func _add_named_choice(dropdown: OptionButton, label: String, value: String) -> void:
 	dropdown.add_item(label)
@@ -2121,6 +2151,14 @@ func _select_named_choice(dropdown: OptionButton, value: StringName) -> void:
 ## Reads the projectile controls from a form block into an ability (no-op when the block predates the
 ## controls). Kept beside the builder so the widget keys live in one place.
 func _apply_projectile_controls(ability: CardAbility, data: Dictionary) -> void:
+	for key in ["cast_sound_id", "spawn_sound_id"]:
+		if data.has(key): ability.set(key, _selected_named_choice(data[key]))
+	if data.has("beam_controls"):preload("res://shared/vfx/beam_parameters.gd").apply(ability,data.beam_controls.values())
+	_refresh_footprint(data)
+	if data.has("overheals"): ability.overheals = data.overheals.button_pressed
+	if data.has("damage_pattern"):
+		ability.damage_pattern = data.damage_pattern.selected
+		for key in ["area_radius", "sweep_distance", "sweep_decay", "fan_width"]: ability.set(key, int(data[key].value))
 	if data.has("projectile"):
 		ability.projectile_shape = data.projectile.get_selected_id()
 	if data.has("vfx_scale"):
@@ -2134,6 +2172,18 @@ func _apply_projectile_controls(ability: CardAbility, data: Dictionary) -> void:
 
 ## Loads an ability's projectile shape + vfx scale back into a form block (defaults to Auto / 1.0).
 func _load_projectile_controls(ability: CardAbility, data: Dictionary) -> void:
+	for key in ["cast_sound_id", "spawn_sound_id"]:
+		if data.has(key): _select_named_choice(data[key], ability.get(key) if ability != null else &"")
+	if data.has("beam_controls"):data.beam_controls.load_values(ability)
+	if data.has("overheals"): data.overheals.set_pressed_no_signal(ability.overheals if ability != null else false)
+	_refresh_footprint.call_deferred(data)
+	if data.has("damage_pattern"):
+		data.damage_pattern.select(ability.damage_pattern if ability != null else 0)
+		data.area_radius.value = ability.area_radius if ability != null else 1
+		data.sweep_distance.value = ability.sweep_distance if ability != null else 2
+		data.sweep_decay.value = ability.sweep_decay if ability != null else 0
+		data.fan_width.value = ability.fan_width if ability != null else 3
+
 	if data.has("projectile"):
 		_select_dropdown_by_id(data.projectile, ability.projectile_shape if ability != null else ProjectileShape.Kind.AUTO)
 	if data.has("vfx_scale"):
@@ -2262,11 +2312,10 @@ func _build_passive_ability_section() -> VBoxContainer:
 	section.add_child(_make_labeled_row("Type:", _passive_data.atk_type))
 
 	# Projectile VFX — same unified (palette × shape) controls as the ATK/DEF stances.
-	_add_projectile_controls(section, _passive_data, func(): _apply_passive_ability(); _refresh_all_previews())
 
 	# Modifier row — a FlowContainer so the DMG / SHD / SPD spinners wrap instead of overflowing the
 	# narrow half-width stance panel and clipping off its right edge.
-	var mod_row := FlowContainer.new()
+	var mod_row := preload("res://shared/ui/editor_stat.gd").grid()
 	mod_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mod_row.add_theme_constant_override("h_separation", 12)
 	mod_row.add_theme_constant_override("v_separation", 6)
@@ -2309,7 +2358,7 @@ func _build_passive_ability_section() -> VBoxContainer:
 	# name column, because the checkboxes it labels wrap on the line beneath instead of beside it.
 	section.add_child(_field_label("Resistances:", FIELD_LABEL_COLOR, 0.0))
 
-	var resist_flow := FlowContainer.new()
+	var resist_flow := preload("res://shared/ui/editor_stat.gd").grid(220)
 	resist_flow.add_theme_constant_override("h_separation", 4)
 	resist_flow.add_theme_constant_override("v_separation", 2)
 	_passive_data.resist_checks = []
@@ -2321,11 +2370,13 @@ func _build_passive_ability_section() -> VBoxContainer:
 		# Element-coloured label with a white outline so dark element colours (POISON = black, …) read.
 		_apply_element_text_style(cb, elem)
 		_field(cb, false)
+		preload("res://shared/ui/editor_field_row.gd").style_checkbox(cb,Constants.ELEMENT_COLORS.get(elem,Color.GRAY))
 		cb.toggled.connect(func(_on: bool): _apply_passive_ability(); _refresh_all_previews())
 		resist_flow.add_child(cb)
 		_passive_data.resist_checks.append(cb)
 	section.add_child(resist_flow)
 
+	_add_projectile_controls(section, _passive_data, func(): _apply_passive_ability(); _refresh_all_previews())
 	return section
 
 func _apply_passive_ability() -> void:
@@ -2384,7 +2435,7 @@ func _build_flavor_section() -> VBoxContainer:
 # ---------------------------------------------------------------------------
 
 func _rebuild_keywords_from_abilities() -> void:
-	_preview_definition.keywords.clear()
+	_preview_definition.keywords.assign(_preview_definition.get_meta("editor_innate_keywords", []))
 	for ability: CardAbility in [_preview_definition.attack_ability, _preview_definition.defense_ability, _preview_definition.passive_ability]:
 		if ability and ability.keyword != &"":
 			if ability.keyword not in _preview_definition.keywords:
@@ -2438,9 +2489,10 @@ func _add_element_proc_controls(section: VBoxContainer, data: Dictionary, on_cha
 	data.stack_count_row = _make_labeled_row("Pip count:", data.stack_count)
 	section.add_child(data.stack_count_row)
 	data.use_proc_standard = CheckBox.new()
-	data.use_proc_standard.text = "Use class standard (Minion 50/100%, Icon 150%)"
+	data.use_proc_standard.text = "Use class standard"
 	data.use_proc_standard.button_pressed = true
 	data.use_proc_standard.toggled.connect(func(_enabled: bool): on_change.call())
+	_field(data.use_proc_standard)
 	section.add_child(data.use_proc_standard)
 	data.ele_chance.tooltip_text = "Each 100% guarantees one application; the remainder rolls one extra. Disable the class standard to override a creature's chance. Gear always uses its authored chance."
 	data.elemental_chance_bonus = SpinBox.new()
@@ -2452,9 +2504,11 @@ func _add_element_proc_controls(section: VBoxContainer, data: Dictionary, on_cha
 	data.elemental_chance_bonus_row = _make_labeled_row("Ele chance bonus:", data.elemental_chance_bonus)
 	section.add_child(data.elemental_chance_bonus_row)
 	data.elemental_stack_immunity = CheckBox.new()
-	data.elemental_stack_immunity.text = "Immune to elemental stacks"
+	data.elemental_stack_immunity.text = "Stack immunity"
+	data.elemental_stack_immunity.tooltip_text = "Immune to elemental stacks"
 	data.elemental_stack_immunity.tooltip_text = "Blocks new stacks from all elements and sources. Does not prevent direct damage or clear existing stacks."
 	data.elemental_stack_immunity.toggled.connect(func(_enabled: bool): on_change.call())
+	_field(data.elemental_stack_immunity)
 	section.add_child(data.elemental_stack_immunity)
 
 ## Shows / hides an ability section's keyword-parameter row based on whether the selected keyword takes
@@ -2545,11 +2599,9 @@ func _make_section_header(text: String, color: Color = Color(0.78, 0.80, 0.92)) 
 # Responsive fonts + dynamic color coding
 # ---------------------------------------------------------------------------
 
-## Registers a form control with the responsive font group so its font scales with the form column's
-## width (and applies the base size right away). Returns the node so calls can be chained. base_size is
-## the size at the group's reference width (the form's width at 1920×1080).
+## Registers one semantic font owner; width changes reflow rather than shrink text.
 func _reg_font(node: Control, base_size: int) -> Control:
-	return _fonts.register(node, base_size)
+	return _fonts.register(node, 24 if base_size == SECTION_HEADER_FONT_SIZE else (16 if base_size == HINT_FONT_SIZE else 18))
 
 ## The text node a form control actually DRAWS its value in.
 ##
@@ -2583,13 +2635,14 @@ func _field(control: Control, expand: bool = true, color: Color = Color(0, 0, 0,
 	if expand:
 		control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	# maxf so a taller authored field (the multi-line description / flavor boxes) keeps its own height.
-	control.custom_minimum_size.y = maxf(control.custom_minimum_size.y, UITouch.min_target(FIELD_MIN_HEIGHT))
+	control.custom_minimum_size.y = maxf(control.custom_minimum_size.y, maxf(56, UITouch.min_target(FIELD_MIN_HEIGHT)))
 	var text_node: Control = _field_text_node(control)
 	_reg_font(text_node, FIELD_FONT_SIZE)
 	if color.a > 0.0:
 		text_node.add_theme_color_override("font_color", color)
 	if control is OptionButton:
 		_configure_option_field(control as OptionButton)
+	if control is CheckBox: preload("res://shared/ui/editor_field_row.gd").style_field(control)
 	return control
 
 ## Fills a keyword dropdown: "(none)" pinned first, then every registered keyword A→Z.
@@ -2618,6 +2671,8 @@ func _multiline_field(box: TextEdit, lines: int = DESCRIPTION_LINES) -> TextEdit
 	# Wrap at the field's edge so long text stays inside the form column instead of scrolling sideways.
 	box.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	_field(box)
+	box.set_meta("editor_semantic_size",true)
+	box.add_theme_font_size_override("font_size",24)
 	_form_text_boxes.append({"node": box, "lines": lines})
 	_apply_text_box_height(box, lines)
 	return box
@@ -2654,8 +2709,7 @@ func _configure_option_field(ob: OptionButton) -> void:
 		if not td.popup_closed.is_connected(_pop_highlight_suppress):
 			td.popup_closed.connect(_pop_highlight_suppress)
 
-## Re-scales every registered control's font to the live edit container's current width, so all form
-## text stays proportional as the window resizes and respects the shared physical text floor.
+## Reapply role fonts and their dependent dropdown/text-box metrics after layout changes.
 func _apply_responsive_fonts() -> void:
 	if _edit_host == null:
 		return
@@ -2722,12 +2776,8 @@ func _field_label(text: String, color: Color = FIELD_LABEL_COLOR, min_width: flo
 ## A labelled field row — the shape most of the form is built from. Both halves go through the shared
 ## path, so the label and the control it names are always the same size as every other row.
 func _make_labeled_row(label_text: String, control: Control) -> BoxContainer:
-	var row := BoxContainer.new()
-	row.add_theme_constant_override("separation", FIELD_ROW_SEPARATION)
-	row.add_child(_field_label(label_text))
-	row.add_child(_field(control))
-	row.resized.connect(_layout_field_row.bind(row))
-	return row
+	return EditorRow.create(label_text, _field(control))
+
 
 func _layout_field_row(row: BoxContainer) -> void:
 	var label: Label = row.get_child(0) as Label
@@ -2738,18 +2788,7 @@ func _layout_field_row(row: BoxContainer) -> void:
 
 
 func _make_small_spin(label_text: String, color: Color, min_val: int, max_val: int, default_val: int) -> Dictionary:
-	var container := HBoxContainer.new()
-	container.add_theme_constant_override("separation", 2)
-	container.add_child(_field_label(label_text, color, 0.0))
-	var spin := SpinBox.new()
-	spin.min_value = min_val
-	spin.max_value = max_val
-	spin.value = default_val
-	spin.custom_minimum_size.x = 64
-	# Same shape as the base-stat spinners: wrapping FlowContainer, colour applied to the drawing node.
-	_field(spin, false, color)
-	container.add_child(spin)
-	return {container = container, spin = spin}
+	return preload("res://shared/ui/editor_stat.gd").create(label_text,color,min_val,max_val,default_val)
 
 # ===========================================================================
 # Apply all form fields to the preview definition
@@ -2822,6 +2861,7 @@ func _save_mod_card_to(mod_id: String, dir: String) -> void:
 	_refresh_card_picker()
 
 	_set_save_status("Saved mod card '%s'." % _name_input.text, true)
+	_remember_editor_snapshot()
 	push_warning("Card Editor: Saved card '%s' (id: %s)" % [_name_input.text, card_id])
 
 
@@ -2847,11 +2887,15 @@ func _save_json_file(path: String, data: Variant) -> void:
 # ===========================================================================
 
 func _load_card_for_editing(card_data: Dictionary) -> void:
+	var invalid := CustomCardCodec.validate_authored_json(card_data)
+	if not invalid.is_empty(): _set_save_status("; ".join(invalid), false); return
 	# Loading a custom (mod) card clears any loaded-core state, so a subsequent "Save to Core"
 	# treats it as a new core card (deriving a fresh id + path) rather than overwriting whatever
 	# core card was open before.
 	_clear_core_loaded()
 	_editing_card_id = card_data.get("id", "")
+	CustomCardCodec.apply_card_metadata(_preview_definition, card_data)
+	_preview_definition.keywords.assign(card_data.get("keywords", []))
 	_populating_form = true
 
 	_name_input.text = card_data.get("name", "")
@@ -2906,6 +2950,8 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 	_preview_definition.passive_ability = CustomCardCodec.ability_from_json(card_data.get("passive_ability", {}))
 	_preview_definition.gear_ability = CustomCardCodec.ability_from_json(card_data.get("gear_ability", {}))
 	_preview_definition.special_ability = CustomCardCodec.ability_from_json(card_data.get("special_ability", {}))
+	CustomCardCodec.remember_innate_keywords(_preview_definition)
+	_load_extra_fields()
 
 	# Abilities — the primary form takes the slot this class actually uses (attack / gear / special).
 	var primary_key: String = {
@@ -2956,6 +3002,8 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 
 
 func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
+	if ui_data.has("overheals"): ui_data.overheals.set_pressed_no_signal(bool(ability_data.get("overheals", false)))
+	_refresh_footprint.call_deferred(ui_data)
 	if ability_data.is_empty():
 		ui_data.ability_name_input.text = ""
 		ui_data.description_input.text = ""
@@ -3038,6 +3086,14 @@ func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
 	for i: int in range(ui_data.resist_checks.size()):
 		ui_data.resist_checks[i].button_pressed = (Constants.ElementType.keys()[i] in resist_keys)
 
+	if ui_data.has("damage_pattern"):
+		ui_data.damage_pattern.select(clampi(int(ability_data.get("damage_pattern", 0)), 0, 3))
+		ui_data.area_radius.value = int(ability_data.get("area_radius", 1))
+		ui_data.sweep_distance.value = int(ability_data.get("sweep_distance", 2))
+		ui_data.sweep_decay.value = int(ability_data.get("sweep_decay", 0))
+		ui_data.fan_width.value = int(ability_data.get("fan_width", 3))
+
+	if ui_data.has("beam_controls"):ui_data.beam_controls.load_values(ability_data)
 	# Projectile VFX — the editor writes projectile_shape as an int; a non-numeric legacy value falls
 	# back to Auto (0). vfx_scale defaults to 1.0.
 	if ui_data.has("projectile"):
@@ -3048,6 +3104,8 @@ func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
 		_select_named_choice(ui_data.tracer_particle, StringName(str(ability_data.get("tracer_particle_id", ""))))
 	if ui_data.has("impact_particle"):
 		_select_named_choice(ui_data.impact_particle, StringName(str(ability_data.get("impact_particle_id", ""))))
+	for key in ["cast_sound_id", "spawn_sound_id"]:
+		if ui_data.has(key): _select_named_choice(ui_data[key], StringName(str(ability_data.get(key, ""))))
 	if ui_data.has("sound_effect"):
 		_select_named_choice(ui_data.sound_effect, StringName(str(ability_data.get("sound_effect_id", ""))))
 
@@ -3094,6 +3152,9 @@ func _on_reload_pressed() -> void:
 ## editor becomes a clean slate. Unlike New (which seeds a Basic Attack/Defense template), Clear All
 ## wipes the ability blocks entirely.
 func _on_clear_pressed() -> void:
+	CustomCardCodec.apply_card_metadata(_preview_definition, {})
+	_preview_definition.set_meta("editor_innate_keywords", [])
+	_load_extra_fields()
 	_card_preview.cancel_inline_edit()
 	_clear_core_loaded()
 	_editing_card_id = ""
@@ -3142,6 +3203,9 @@ func _on_clear_pressed() -> void:
 # ===========================================================================
 
 func _on_new_pressed() -> void:
+	CustomCardCodec.apply_card_metadata(_preview_definition, {})
+	_preview_definition.set_meta("editor_innate_keywords", [])
+	_load_extra_fields()
 	_card_preview.cancel_inline_edit()
 	_clear_core_loaded()
 	_editing_card_id = ""
@@ -3350,6 +3414,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 ## A card was clicked in the picker grid. In "load" mode it loads into the editor; in "compare" mode
 ## it becomes the summary panel's second card (leaving the edited card untouched).
 func _on_picker_card_selected(card_def: CardDefinition) -> void:
+	if _picker_mode == "compare": _commit_picker_card_selected(card_def)
+	else: _confirm_editor_replace(_commit_picker_card_selected.bind(card_def))
+
+func _commit_picker_card_selected(card_def: CardDefinition) -> void:
 	if card_def == null:
 		return
 	if _picker_mode == "compare":
@@ -3402,6 +3470,10 @@ func _load_core_card_for_editing(card_def: CardDefinition) -> void:
 	_preview_definition.passive_ability = _duplicate_ability(card_def.passive_ability)
 	_preview_definition.gear_ability = _duplicate_ability(card_def.gear_ability)
 	_preview_definition.special_ability = _duplicate_ability(card_def.special_ability)
+	for field in ["special_target_type", "splash_radius", "splash_decay", "doubloon_cost", "companion_partner_ids", "unlock_source", "original_csv_id", "keywords"]:
+		_preview_definition.set(field, card_def.get(field))
+	CustomCardCodec.remember_innate_keywords(_preview_definition)
+	_load_extra_fields()
 
 	_name_input.text = card_def.card_name
 	_select_dropdown_by_id(_guild_dropdown, card_def.faction)
@@ -3450,6 +3522,7 @@ func _load_core_card_for_editing(card_def: CardDefinition) -> void:
 	_refresh_all_previews()
 	_refresh_focus_editor()
 	_set_save_status("Editing core card '%s'." % card_def.card_name, true)
+	_remember_editor_snapshot.call_deferred()
 
 ## Populates a stance/passive ability UI block from a CardAbility resource (or clears it when null).
 func _load_ability_from_resource(ability: CardAbility, ui_data: Dictionary) -> void:
@@ -3547,6 +3620,7 @@ func _on_save_to_core_pressed() -> void:
 	_editing_card_id = ""
 	_refresh_card_picker()
 	_set_save_status("Saved core card '%s' → %s" % [card.card_name, path.get_file()], true)
+	_remember_editor_snapshot()
 	push_warning("Card Editor: saved core card '%s' → %s" % [card.card_name, path])
 
 ## Derives a filesystem-safe card id from the current name (mirrors the mod-save id generator).
@@ -3609,3 +3683,101 @@ func _set_save_status(message: String, ok: bool) -> void:
 	_save_status_label.text = message
 	_save_status_label.add_theme_color_override(
 		"font_color", Color("#66CC66") if ok else Color("#CCAA33"))
+
+func _refresh_footprint(data: Dictionary) -> void:
+	if not data.has("footprint_rows"): return
+	var shape: int = data.damage_pattern.selected
+	if shape == 0 and data.has("keyword"):
+		shape = {&"SPLASH": 1, &"SWEEP": 2, &"FAN": 3}.get(_selected_ability_keyword(data), 0)
+	for key: String in data.footprint_rows:
+		data.footprint_rows[key].visible = (shape == 1 and key == "area_radius") or (shape == 2 and key in ["sweep_distance", "sweep_decay"]) or (shape == 3 and key == "fan_width")
+
+func _install_workspace() -> void:
+	if panel_only: return
+	_workspace = preload("res://shared/ui/editor_workspace.gd").new()
+	_main_content.get_parent().add_child(_workspace)
+	_controls_panel.reparent(_workspace.actions); _controls_panel.custom_minimum_size.x = 0; _controls_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_editor_panel.reparent(_workspace.form)
+	_preview_host.reparent(_workspace.preview); _preview_host.custom_minimum_size.x = 0
+	_preview_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_main_content.hide()
+	_workspace.set_sections(["Stats & Economy", "Art & Models", "Identity & Keywords", "Attack / Primary Ability", "Defense Ability", "Passive Ability", "Review & Compare"])
+	_workspace.section_selected.connect(func(mode: int) -> void:
+		_show_edit_mode(mode)
+		_active_region = [&"stats", &"art", &"name", &"atk", &"def", &"passive", &""][mode]
+		_apply_region_highlight())
+	_workspace.save_requested.connect(_on_save_pressed)
+	_workspace.back_requested.connect(_request_editor_close)
+	_show_edit_mode(EditMode.IDENTITY)
+	var extra := EditorSection.add(_mode_stats.get_child(0), "Targeting & Card Parameters")
+	for spec in [["doubloon_cost", "Purchase cost", 0, 99999], ["splash_radius", "Card Splash radius", 0, 8], ["splash_decay", "Card Splash decay", 0, 99]]:
+		var field := SpinBox.new(); field.min_value = spec[2]; field.max_value = spec[3]
+		_extra_fields[spec[0]] = field
+		field.value_changed.connect(func(value: float) -> void: if not _populating_form: _preview_definition.set(spec[0], int(value)))
+		extra.add_child(EditorRow.create(spec[1], field))
+	var target := preload("res://shared/ui/editor_asset_choice.gd").new()
+	for key in Constants.SpecialTarget.keys(): target.add_item(key.capitalize())
+	_extra_fields.special_target_type = target
+	target.item_selected.connect(func(index: int) -> void: if not _populating_form: _preview_definition.special_target_type = index)
+	extra.add_child(EditorRow.create("Special targeting", target))
+	for spec in [["companion_partner_ids", "Companion card IDs (comma separated)"], ["unlock_source", "Unlock source ID"], ["original_csv_id", "Source reference"]]:
+		var field := LineEdit.new(); _extra_fields[spec[0]] = field
+		field.text_changed.connect(func(value: String) -> void:
+			if _populating_form: return
+			if spec[0] == "companion_partner_ids":
+				var ids: Array[StringName] = []
+				for entry in value.split(",", false):
+					if not entry.strip_edges().is_empty(): ids.append(StringName(entry.strip_edges()))
+				_preview_definition.companion_partner_ids = ids
+			else: _preview_definition.set(spec[0], value))
+		extra.add_child(EditorRow.create(spec[1], field))
+	_load_extra_fields()
+
+func _load_extra_fields() -> void:
+	for key in _extra_fields:
+		var field: Control = _extra_fields[key]
+		if field is SpinBox: field.set_value_no_signal(_preview_definition.get(key))
+		elif field is OptionButton: field.select(int(_preview_definition.get(key)))
+		elif field is LineEdit: field.text = ", ".join(_preview_definition.companion_partner_ids) if key == "companion_partner_ids" else str(_preview_definition.get(key))
+
+func _editor_snapshot() -> String:
+	return JSON.stringify(CustomCardCodec.definition_to_json(_preview_definition, "draft")) + str(_selected_art_id)
+func _remember_editor_snapshot() -> void:
+	_editor_saved_snapshot = _editor_snapshot()
+func _request_editor_close() -> void:
+	if _editor_saved_snapshot == _editor_snapshot(): back_requested.emit(); return
+	var dialog := StyledConfirmDialog.new()
+	dialog.setup("UNSAVED CARD", "Discard unsaved card changes?", "DISCARD", "KEEP EDITING")
+	dialog.confirmed.connect(func() -> void: dialog.queue_free(); back_requested.emit())
+	dialog.canceled.connect(dialog.queue_free); add_child(dialog); dialog.popup()
+
+func _confirm_editor_replace(action: Callable) -> void:
+	if _editor_saved_snapshot == _editor_snapshot(): action.call(); _remember_editor_snapshot.call_deferred(); return
+	var dialog := StyledConfirmDialog.new()
+	dialog.setup("UNSAVED CARD", "Discard unsaved card changes?", "DISCARD", "KEEP EDITING")
+	dialog.confirmed.connect(func() -> void: dialog.queue_free(); action.call(); _remember_editor_snapshot.call_deferred())
+	dialog.canceled.connect(dialog.queue_free); add_child(dialog); dialog.popup()
+
+func _layout_asset_panes() -> void:
+	if _asset_browser_scroll == null or _box_2d == null or _box_3d == null: return
+	var compact := _edit_host.size.x < 760 or _edit_host.size.y < 500
+	_asset_frame_scroll.visible = not compact or _asset_frame_requested
+	_asset_browser_scroll.visible = not compact or not _asset_frame_requested
+	_box_2d.visible = not compact or _asset_mode == 0
+	_box_3d.visible = not compact or _asset_mode == 1
+	if _turntable_viewer != null:
+		_turntable_viewer.set_active(_edit_mode == EditMode.ASSETS and _asset_frame_scroll.visible and _box_3d.visible, _asset_mode == 1)
+
+func _particle_preview_choice(choice: OptionButton, data: Dictionary, impact: bool) -> Control:
+	return preload("res://shared/ui/editor_particle_preview.gd").wrap(choice,func() -> Dictionary:
+		var id:=_selected_named_choice(choice)
+		if id==&"":
+			id=ElementParticleDefaults.impact_for(data.element.get_selected_id()) if impact else ElementParticleDefaults.tracer_for(data.element.get_selected_id())
+		var preset=ParticlePresetLibrary.load_by_id(str(id),&"core") if id not in [&"",&"__none__"] else null
+		if preset!=null:
+			preset=preset.duplicate(true)
+			if preset.inherit_element_color:
+				preset.base_color=Constants.ELEMENT_COLORS.get(data.element.get_selected_id(),Color.WHITE)
+				preset.palette_colors=PackedColorArray([preset.base_color])
+			if not impact and data.has("beam_controls"):preload("res://shared/vfx/beam_parameters.gd").apply(preset,data.beam_controls.values())
+		return {"id":id,"label":choice.get_item_text(choice.selected),"preset":preset})

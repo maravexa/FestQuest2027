@@ -47,7 +47,8 @@ func _ready() -> void:
 
 	var header: Label = Label.new()
 	header.text = "Match History"
-	header.add_theme_font_size_override("font_size", 36)
+	header.add_theme_font_size_override("font_size", 24)
+	header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	header.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
 	content.add_child(header)
 
@@ -71,7 +72,7 @@ func _rebuild() -> void:
 	if entries.is_empty():
 		var empty: Label = Label.new()
 		empty.text = "No matches recorded yet — finish a match and it will appear here."
-		empty.add_theme_font_size_override("font_size", 24)
+		empty.add_theme_font_size_override("font_size", 18)
 		empty.add_theme_color_override("font_color", MUTED)
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_list.add_child(empty)
@@ -114,7 +115,9 @@ func _build_row(entry: Dictionary) -> Control:
 	row.mouse_exited.connect(func() -> void: row.modulate = Color.WHITE)
 	box.add_child(row)
 
-	var line: HBoxContainer = HBoxContainer.new()
+	var line := BoxContainer.new()
+	var fit := func() -> void: line.vertical = minf(line.size.x,get_viewport_rect().size.x) < 700 if is_inside_tree() else line.vertical
+	line.resized.connect(fit);fit.call_deferred()
 	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.add_theme_constant_override("separation", 18)
 	row.add_child(line)
@@ -231,8 +234,8 @@ func _build_detail(entry: Dictionary) -> Control:
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = Color(0.10, 0.10, 0.15)
 	style.set_corner_radius_all(6)
-	style.content_margin_left = 26
-	style.content_margin_right = 26
+	style.content_margin_left = 16
+	style.content_margin_right = 16
 	style.content_margin_top = 12
 	style.content_margin_bottom = 14
 	pane.add_theme_stylebox_override("panel", style)
@@ -270,7 +273,7 @@ func _build_detail(entry: Dictionary) -> Control:
 		meta_bits.append("Decks: %s vs %s" % [player_deck, opp_deck])
 	col.add_child(_muted_cell(" · ".join(meta_bits), 22))
 
-	var actions: HBoxContainer = HBoxContainer.new()
+	var actions := HFlowContainer.new()
 	actions.add_theme_constant_override("separation", 16)
 	col.add_child(actions)
 

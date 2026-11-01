@@ -532,6 +532,9 @@ func _on_remote_action(action: Dictionary, sender_id: int) -> void:
 					graveyard_choices.append(grave_card)
 			var special_aux: Variant = regrowth_choice if action.has("regrowth_inst") else (graveyard_choices \
 				if action.has("necromancy_insts") or action.has("grave_rob_insts") else null)
+			if action.has("direction"):
+				if typeof(action.direction) != TYPE_INT or int(action.direction) not in [-1, 1] or special_aux != null: return
+				special_aux = {"direction": int(action.direction)}
 			mm.apply_remote_special(
 				int(action.get("hand_index", -1)),
 				_resolve_inst(int(action.get("target_inst", -1))),
@@ -552,10 +555,11 @@ func _on_remote_action(action: Dictionary, sender_id: int) -> void:
 			) and _host_battle != null:
 				_host_battle.refresh_board_display()
 		"attack":
+			if action.has("direction") and (typeof(action.direction) != TYPE_INT or int(action.direction) not in [-1, 1]): return
 			mm.apply_remote_attack(
 				_resolve_inst(int(action.get("attacker_inst", 0))),
 				action.get("stance", Constants.Stance.ATTACK),
-				_resolve_inst(int(action.get("target_inst", 0)))
+				_resolve_inst(int(action.get("target_inst", 0))), int(action.get("direction", 1))
 			)
 		"conjure_minion", "recycle_gear":
 			# Missing or wrongly typed values reject before resolution. A missing grave choice must

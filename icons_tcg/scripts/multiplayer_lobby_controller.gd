@@ -88,27 +88,28 @@ func _make_action_button(text: String) -> Button:
 	MenuStyle.style_menu_button(btn, 24, 0, ACTION_BUTTON_HEIGHT)
 	# style_menu_button centres its buttons; in a column they should fill it instead.
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.clip_text = true
+	btn.clip_text = false
+	btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return btn
 
 func _layout_controls() -> void:
 	var compact: bool = size.y < 720
 	if _actions == null:
 		return
-	_actions.add_theme_constant_override("separation", 6 if compact else 12)
+	_actions.add_theme_constant_override("separation", 8 if compact else 16)
 	_heading.add_theme_font_size_override("font_size", UITouch.font_px(32 if compact else 56))
 	for button: Button in [_ready_btn, _start_btn, _tournament_btn, _rules_btn]:
-		button.custom_minimum_size.y = UITouch.button_height(40 if compact else ACTION_BUTTON_HEIGHT)
+		button.custom_minimum_size.y = UITouch.button_height(56 if compact else ACTION_BUTTON_HEIGHT)
 		button.add_theme_font_size_override("font_size", UITouch.font_px(18 if compact else 24))
 
 
 func _build_ui() -> void:
 	var margin: MarginContainer = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 48)
+	margin.add_theme_constant_override("margin_left", 16)
 	# Clears the ProfileBar this screen now carries (ProfileBar.BAR_BOTTOM = 134).
 	margin.add_theme_constant_override("margin_top", TOP_BAR_CLEARANCE)
-	margin.add_theme_constant_override("margin_right", 48)
-	margin.add_theme_constant_override("margin_bottom", 40)
+	margin.add_theme_constant_override("margin_right", 16)
+	margin.add_theme_constant_override("margin_bottom", 16)
 	add_child(margin)
 
 	var column: VBoxContainer = VBoxContainer.new()
@@ -135,7 +136,7 @@ func _build_ui() -> void:
 	actions.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_child(actions)
 	# The action column folds to a slim slice (see CollapsiblePanel), giving the list the width.
-	CollapsiblePanel.wrap(actions, true)
+	preload("res://shared/ui/design/action_rail.gd").wrap(actions, true)
 
 	# Not a subtitle: it carries live information ("You are the HOST") that appears nowhere else,
 	# so it moves into the action column rather than being dropped like the browser's was.

@@ -5,6 +5,7 @@ const Opponents = preload("res://icons_td/scripts/data/td_opponent_catalog.gd")
 const Thumbnail = preload("res://icons_td/scripts/ui/td_map_thumbnail.gd")
 var map: TDMapDef
 var _content: MarginContainer
+var _row: BoxContainer
 
 func _ready() -> void:
 	clip_contents = true
@@ -17,8 +18,9 @@ func _ready() -> void:
 	_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for edge: String in ["left", "right", "top", "bottom"]: _content.add_theme_constant_override("margin_" + edge, 16)
 	add_child(_content)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 20)
+	var row := BoxContainer.new()
+	_row = row
+	row.add_theme_constant_override("separation", 16)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_content.add_child(row)
 	var thumbnail := Thumbnail.new()
@@ -69,4 +71,5 @@ func _label(parent: Control, value: String, font_size: int) -> void:
 
 func _fit() -> void:
 	if _content == null: return
+	_row.vertical = size.x < 560
 	custom_minimum_size.y = maxf(210.0, _content.get_combined_minimum_size().y)

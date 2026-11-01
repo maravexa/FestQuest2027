@@ -71,6 +71,9 @@ static func create_button(parent: Container, text: String, action: Callable) -> 
 static func set_active(button: Button, active: bool) -> void:
 	if button == null:
 		return
+	if button.has_meta("shared_filter_choice"):
+		preload("res://shared/ui/design/filter_choice.gd").apply(button,active,button.get_meta("shared_filter_choice"))
+		return
 	var base_style := button.get_theme_stylebox("normal") as StyleBoxFlat
 	if base_style == null:
 		return

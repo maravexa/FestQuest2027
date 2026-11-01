@@ -4,7 +4,7 @@ const INK := Color("11141e")
 const MUTED := Color("aeb7c9")
 const GOLD := Color("e8c77c")
 
-static func panel(parent: Node, accent: Color = Color("434b60"), padding: int = 18) -> PanelContainer:
+static func panel(parent: Node, accent: Color = Color("434b60"), padding: int = 16) -> PanelContainer:
 	var node := PanelContainer.new()
 	var style := StyleBoxFlat.new()
 	style.bg_color = INK
@@ -16,26 +16,32 @@ static func panel(parent: Node, accent: Color = Color("434b60"), padding: int = 
 	parent.add_child(node)
 	return node
 
-static func label(parent: Node, text: String, font_size: int = 20, color: Color = Color.WHITE) -> Label:
+static func label(parent: Node, text: String, font_size: int = 16, color: Color = Color.WHITE) -> Label:
 	var node := Label.new()
 	node.text = text
 	node.add_theme_font_size_override("font_size", font_size)
+	node.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	node.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	node.add_theme_constant_override("line_spacing", 4)
 	node.add_theme_color_override("font_color", color)
 	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(node)
 	return node
 
-static func button(parent: Node, text: String, callback: Callable, accent: Color = Color("8997af"), height: int = 50) -> Button:
+static func button(parent: Node, text: String, callback: Callable, accent: Color = Color("8997af"), height: int = 56) -> Button:
 	var node := Button.new()
 	node.text = text
 	MenuStyle.style_menu_button(node, 28, 0, height)
 	MenuStyle.style_navigation_button(node, accent)
+	preload("res://shared/ui/design/compatibility.gd").action(node)
 	node.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	node.pressed.connect(callback)
+	node.pressed.connect(func() -> void:
+		preload("res://mods/iconic_elements/scripts/semantic_av.gd").play_menu_click()
+		callback.call())
 	parent.add_child(node)
 	return node
 
-static func margin(parent: Node, top: int = 20, edge: int = 28) -> MarginContainer:
+static func margin(parent: Node, top: int = 20, edge: int = 24) -> MarginContainer:
 	var node := MarginContainer.new()
 	node.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side: String in ["left", "right", "bottom"]:

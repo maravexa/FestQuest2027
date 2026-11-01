@@ -256,7 +256,7 @@ func _build_ui() -> void:
 	_preview_label = Label.new()
 	_preview_label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if left_action != null else Control.SIZE_EXPAND_FILL
 	if left_action != null:
-		_preview_label.custom_minimum_size.x = 560
+		_preview_label.custom_minimum_size.x = 0
 	_preview_label.add_theme_font_size_override("font_size", 24)
 	_preview_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	_preview_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -341,6 +341,8 @@ func _build_ui() -> void:
 	right_bar.add_child(_exit_btn)
 	if center_action != null:
 		_layout_center_action.call_deferred()
+	resized.connect(_fit_ui36_chrome)
+	_fit_ui36_chrome.call_deferred()
 
 	# LogPanel — overlay, attached to parent CardBattleController via attach_overlay().
 	# NOT added to self (VBoxContainer) — attaching here would push the board.
@@ -749,3 +751,13 @@ func _on_filter_changed(index: int) -> void:
 ## Hosts suspend world input while the expanded log owns the interaction.
 func is_expanded() -> bool:
 	return _is_expanded
+
+## Keep the escape/sound/speed cluster reachable; history is still available in the log panel.
+func _fit_ui36_chrome() -> void:
+	if game_context not in [DevCheats.Game.ICONS_MINIONS,DevCheats.Game.ICONIC_ELEMENTS,DevCheats.Game.ICONS_TD]: return
+	if _preview_label == null: return
+	var compact := minf(size.x,get_viewport_rect().size.x) < 1000
+	_preview_label.visible = not compact
+	_toggle_btn.text = "▼" if compact else "▼ LOG"
+	_toggle_btn.tooltip_text = "Open or close combat log"
+	_toggle_btn.custom_minimum_size.x = 40 if compact else 76

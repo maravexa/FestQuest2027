@@ -792,6 +792,20 @@ static func _score_special(
 			"score": score,
 		}
 
+
+	var footprint := card.definition.get_special_ability()
+	if footprint != null and footprint.damage_pattern > 0 and SpecialResolver.is_targeted(target_type):
+		var best_area := -1.0; var best_direction := 1
+		for candidate: TCGCardInstance in board_state.get_all_creatures(enemy_side):
+			if not candidate.can_be_targeted_by(own_side): continue
+			for direction in [1, -1] if footprint.damage_pattern == 2 else [1]:
+				var value := 0.0
+				for entry: Dictionary in SpecialResolver.get_special_preview(card.definition, candidate, board_state, own_side, direction):
+					if not entry.get("is_heal", false): value += float(entry.get("amount", 0))
+				if value > best_area: best_area = value; best_target = candidate; best_direction = direction
+		if best_target == null: return {}
+		return {"type": "special", "card": card, "card_index": hand_index, "target": best_target,
+			"area_direction": best_direction, "row": Constants.BoardRow.FRONT, "slot": 0, "score": score + best_area * DAMAGE_PER_POINT}
 	if SpecialResolver.is_targeted(target_type):
 		var candidates: Array[TCGCardInstance]
 		if SpecialResolver.targets_both_sides(target_type):
@@ -805,7 +819,7 @@ static func _score_special(
 		# untargetable creatures from the candidate pool before scoring/picking.
 		var targetable: Array[TCGCardInstance] = []
 		for c: TCGCardInstance in candidates:
-			if not c.is_untargetable():
+			if c.can_be_targeted_by(own_side):
 				targetable.append(c)
 		candidates = targetable
 		if candidates.is_empty():

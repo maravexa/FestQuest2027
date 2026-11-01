@@ -101,7 +101,7 @@ static func texture(faction: int) -> Texture2D:
 	var config := settings(faction) if enabled(faction) else default_faction(faction)
 	var cache_key := "%d:%s" % [faction, JSON.stringify(config)]
 	if not _textures.has(cache_key):
-		_textures[cache_key] = make_texture(config, false, load(sigil_path(faction)) as Texture2D)
+		_textures[cache_key] = OrbRenderer.request_texture(config, false, load(sigil_path(faction)) as Texture2D)
 	return _textures[cache_key]
 
 

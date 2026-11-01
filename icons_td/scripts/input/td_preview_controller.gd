@@ -1,4 +1,4 @@
-## Owns field inspection and bounds the non-interactive popup to the available play area.
+## Owns field inspection. Hover is transparent; pinned details scroll within the play area.
 class_name TDPreviewController
 extends RefCounted
 
@@ -131,11 +131,10 @@ func _place_bounded(host: Control, anchor: Vector2, gap: float) -> void:
 	_placement_host = weakref(host)
 	_placement_anchor = anchor
 	_placement_gap = gap
-	var sz: Vector2 = _popup.get_combined_minimum_size()
-	var available: Vector2 = (host.size - Vector2(16, 16)).max(Vector2.ONE)
-	var fit: float = minf(1.0, minf(available.x / maxf(sz.x, 1), available.y / maxf(sz.y, 1)))
-	_popup.scale = Vector2.ONE * fit
-	var footprint: Vector2 = sz * fit
+	var available: Vector2 = (host.size - Vector2(16,16)).max(Vector2.ONE)
+	var sz := _popup.constrain_to(available,_pinned_target != null)
+	_popup.scale = Vector2.ONE
+	var footprint := sz
 	var px: float = anchor.x + gap
 	if px + footprint.x > host.size.x - 8.0:
 		px = anchor.x - gap - footprint.x

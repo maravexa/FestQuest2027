@@ -468,6 +468,10 @@ func _update_preview_size() -> void:
 	var min_padding: float = 20.0
 	var target_height: float = min(viewport.y * 0.825, 750.0)
 	target_height = min(target_height, viewport.y - min_padding * 2)
+	# A single-card inspection keeps its portrait aspect within the available width.
+	# Flanked battle inspections retain their separate active-effects/equipment contract.
+	if not _aura_panel_container.visible and not _gear_panel_container.visible:
+		target_height = minf(target_height, (viewport.x - min_padding * 2) / CARD_ASPECT)
 
 	# Card detail column: fixed 5:7 portrait ratio, never expands beyond this width.
 	var creature_width: float = target_height * CARD_ASPECT

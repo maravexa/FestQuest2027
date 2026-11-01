@@ -171,11 +171,11 @@ static func embolden_label(label: Label, amount: float) -> void:
 static func portrait(card_id: StringName, text_color: Color, unlocked: bool, poster: Control,
 		preserve_full_art: bool = false, caption_override: String = "",
 		texture_override: Texture2D = null, portrait_border_colors: Array[Color] = [],
-		rainbow_border: bool = false) -> Control:
+		rainbow_border: bool = false, artwork_reference:Dictionary={}) -> Control:
 	# A caller-owned texture can represent an isolated catalogue whose IDs are
 	# deliberately absent from CardDatabase, so do not query the global registry.
 	var card: CardDefinition = null
-	if texture_override == null and card_id != &"":
+	if texture_override == null and artwork_reference.is_empty() and card_id != &"":
 		card = CardDatabase.get_card(card_id)
 	var faction: Constants.GuildFaction = card.faction if card != null else Constants.GuildFaction.IMPERIAL_LEGION
 	var border_color: Color = Constants.GUILD_FILL_COLORS.get(faction, Color.WHITE)
@@ -214,27 +214,15 @@ static func portrait(card_id: StringName, text_color: Color, unlocked: bool, pos
 	if rainbow_border or resolved_border_colors.size() > 1:
 		border.add_child(_gradient_border(resolved_border_colors, rainbow_border))
 
-	var tex: Texture2D = texture_override
-	if tex == null and card_id != &"":
-		tex = CardDatabase.get_card_texture(card_id)
-	if tex != null:
-		var art: TextureRect = TextureRect.new()
-		art.name = "CardArt"
-		art.texture = tex
-		# Campaign keeps its established square crop. Alternate rulesets can request the complete
-		# horizontal illustration while retaining the same responsive frame/caption component.
-		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED if preserve_full_art else TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		art.clip_contents = true
-		ignore_mouse(art)
-		border.add_child(art)
-	else:
-		# Art-less cards fall back to a flat guild-colored square, matching the board's
-		# graceful fallback convention.
-		var fallback: ColorRect = ColorRect.new()
-		fallback.color = Constants.GUILD_COLORS.get(faction, Color(0.08, 0.08, 0.12))
-		ignore_mouse(fallback)
-		border.add_child(fallback)
+	var reference:Dictionary=artwork_reference
+	if texture_override!=null:reference={"texture":texture_override}
+	elif reference.is_empty() and card_id!=&"":reference=CardDatabase.get_card_artwork_reference(card_id)
+	var fallback:=ColorRect.new();fallback.color=Constants.GUILD_COLORS.get(faction,Color(0.08,0.08,0.12));ignore_mouse(fallback);border.add_child(fallback)
+	var art=preload("res://shared/ui/async_artwork_view.gd").new()
+	art.name="CardArt";art.reference=reference
+	art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED if preserve_full_art else TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;art.clip_contents=true;ignore_mouse(art);border.add_child(art)
+	var art_ref:WeakRef=weakref(art)
 
 	# Re-run on every resize so the campaign keeps its square crop while callers requesting full
 	# art receive a frame with the texture's own aspect ratio and no letterboxing.
@@ -250,6 +238,8 @@ static func portrait(card_id: StringName, text_color: Color, unlocked: bool, pos
 			return
 		var max_height: float = maxf(24.0, current_poster.size.y * 0.42)
 		var frame_size := Vector2(minf(current_holder.size.x, max_height), minf(current_holder.size.x, max_height))
+		var current_art:TextureRect=art_ref.get_ref()
+		var tex:Texture2D=current_art.texture if current_art!=null else null
 		if preserve_full_art and tex != null and tex.get_width() > 0 and tex.get_height() > 0:
 			frame_size = Vector2(current_holder.size.x, current_holder.size.x * float(tex.get_height()) / float(tex.get_width()))
 			if frame_size.y > max_height:
@@ -259,6 +249,7 @@ static func portrait(card_id: StringName, text_color: Color, unlocked: bool, pos
 		current_border.size = frame_size
 		current_border.position = Vector2((current_holder.size.x - frame_size.x) * 0.5,
 			maxf(0.0, (current_holder.size.y - frame_size.y) * 0.5))
+	art.artwork_ready.connect(fit_frame)
 	holder.resized.connect(fit_frame)
 	block.tree_entered.connect(func() -> void:
 		var current_poster: Control = poster_ref.get_ref()

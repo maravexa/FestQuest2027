@@ -39,6 +39,12 @@ func _ready() -> void:
 	engine.enemies[0].inst.current_hp -= 1
 	preview.refresh(host, engine, false)
 	check(preview._popup._hp_value.text != original_hp, "pinned live HP refresh is preserved")
+	host.size = Vector2(400,220)
+	preview.refresh(host,engine,false)
+	check(preview._popup.scale == Vector2.ONE,"short inspector preserves readable text scale")
+	check(preview._popup.size.y <= host.size.y-16,"pinned inspector bounds its scroll viewport")
+	check(preview._popup._content_scroll.mouse_filter == Control.MOUSE_FILTER_STOP,"pinned details accept scrolling")
+	host.size = Vector2(100000,100000)
 	preview.pin(null)
 	preview.hit_tests = 0
 	preview.refresh(host, engine, false)

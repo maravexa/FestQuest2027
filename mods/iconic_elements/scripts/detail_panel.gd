@@ -12,6 +12,7 @@ var _badge_text := ""
 ## overflowing prose instead of creating tiny nested scroll regions.
 var compact_mode := false
 var defer_artwork := false
+var _elements_scaled_height := -1.0
 
 func update_card(card: TCGCardInstance, is_hand_card: bool = false, board_state: TCGBoardState = null, is_player: bool = true) -> void:
 	_presentation = null
@@ -32,6 +33,7 @@ func get_presentation() -> Variant:
 	return _presentation
 
 func _apply_presentation(data: Dictionary) -> void:
+	_elements_scaled_height = -1.0
 	var element := int(data.get("element", 4))
 	var color := Adapter.element_text_color(element)
 	if bool(data.get("hidden", false)):
@@ -249,9 +251,15 @@ func apply_guild_style(guild: Constants.GuildFaction) -> void:
 		super.apply_guild_style(guild)
 
 func _scale_fonts(explicit_height: float = -1.0) -> void:
+	# The compact face receives resize and deferred callbacks for the same height.
+	# A new presentation invalidates this guard, including newly created quanta labels.
+	if _presentation == null and _current_card == null: return
+	var height := explicit_height if explicit_height > 0 else size.y
+	if height <= 0 or height == _elements_scaled_height: return
 	super._scale_fonts(explicit_height)
 	if _atk_ability_text == null:
 		return
+	_elements_scaled_height = height
 	var factor := clampf((explicit_height if explicit_height > 0 else size.y) / 420.0, 0.8, 1.5)
 	var elements_bar := _stats_area.get_node_or_null("ElementsTopBar") as PanelContainer
 	if elements_bar != null:

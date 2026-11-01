@@ -365,7 +365,7 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"TAUNT_ON_HIT", "family": &"TARGETING", "param": &"none", "grantable": true,
 		"rule": "The enemy this creature last hit may only attack this creature back."},
 	{"id": &"MOMENTUM", "family": &"OFFENSE", "param": &"none", "grantable": true,
-		"rule": "Overkill damage from a kill chains into the next creature along the row."},
+		"rule": "After a kill, overkill reaches the Icon directly behind the target. The center minion chooses one occupied central Icon; flank and Icon kills stop. Player HP is never reached."},
 	# UNTARGETABLE — while live, nothing may target the carrier AND it cannot attack (the two halves
 	# of one contract: nothing untouchable gets to swing from behind its cover). Stance-gated by
 	# the slot it is printed on, so Scraphopper's defense-slot Burrow hides it only while braced.
@@ -482,8 +482,12 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# resists and were left alone.
 	{"id": &"RESIST_SPELL", "family": &"MITIGATION", "param": &"pct", "grantable": false,
 		"rule": "Takes keyword_value% less damage from spell attacks of any element."},
+	{"id": &"SWEEP", "family": &"OFFENSE", "param": &"none", "grantable": false,
+		"rule": "Damage travels left or right along board cells; authored hop distance and per-hop decay apply."},
+	{"id": &"FAN", "family": &"OFFENSE", "param": &"none", "grantable": false,
+		"rule": "Equal raw damage fans from one source onto the authored total width of same-rank cells."},
 	{"id": &"SPLASH", "family": &"OFFENSE", "param": &"pct", "default": 50, "grantable": false,
-		"rule": "keyword_value% of the damage or heal (default 50) also lands on the target's neighbours; the same percentage is the pip chance."},
+		"rule": "Damage spreads across ranks in a stepped-circle footprint at keyword_value% (default 50); healing remains adjacent. The same percentage is the pip chance."},
 	{"id": &"ANTIDOTE", "family": &"MITIGATION", "param": &"pct", "default": 50, "grantable": false,
 		"rule": "Immune to poison damage; takes keyword_value% less damage (default 50) from its other covered elements and never accrues covered pips."},
 	{"id": &"CLEANSE", "family": &"SUPPORT", "param": &"count", "default": 1, "grantable": false,

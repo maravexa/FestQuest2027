@@ -17,7 +17,7 @@ var _moving := false
 
 func configure_tracer(source: Resource, from_local: Vector2, to_local: Vector2,
 		travel_time: float, total_lifetime: float, vfx_scale: float = 1.0,
-		quality_game: StringName = &"tcg", colors: PackedColorArray = PackedColorArray()) -> void:
+		quality_game: StringName = &"tcg", colors: PackedColorArray = PackedColorArray(), options: Dictionary = {}) -> void:
 	# Elements contributor fans share the read-only preset and its generated texture cache.
 	# Path fitting below changes only the per-effect particle node.
 	var preset: Resource = source if quality_game == &"iconic_elements" else source.duplicate(true)
@@ -32,7 +32,8 @@ func configure_tracer(source: Resource, from_local: Vector2, to_local: Vector2,
 		add_child(path)
 		path.configure(int(preset.path_style), _from.distance_to(_to), vfx_scale,
 			colors[mini(1, colors.size() - 1)] if not colors.is_empty() else preset.base_color,
-			_lifetime, Quality.tier(quality_game))
+			_lifetime, Quality.tier(quality_game), options if not options.is_empty() else preload("res://shared/vfx/beam_parameters.gd").read(preset))
+		path.travel_duration = _travel_time
 		_companion = path
 		set_process(true)
 		return
@@ -116,3 +117,10 @@ func _process(delta: float) -> void:
 
 func cancel() -> void:
 	queue_free()
+
+func make_persistent() -> void:
+	set_process(false)
+	if _particles != null:
+		_particles.one_shot=false;_particles.emitting=true
+	if _companion != null:
+		if _companion is PathVisual:_companion.persistent=true

@@ -17,10 +17,19 @@ const POINTS := &"points"
 var entries: Array = []
 var selected_index := -1
 var chart_type: StringName = LINE
+var axis_label := "MATCH"
 var empty_text := "No score history recorded yet."
 var gain_color := WIN
 var loss_color := LOSS
 var neutral_color := GOLD
+var view_start := 0.0
+var view_end := 1.0
+var _dragging := false
+var _drag_origin := Vector2.ZERO
+var _drag_distance := 0.0
+var _touches: Dictionary = {}
+var _touch_gesture := false
+
 var _points := PackedVector2Array()
 var _x_ranges: Array[Vector2] = []
 
@@ -29,13 +38,50 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	focus_mode = Control.FOCUS_ALL
 	resized.connect(queue_redraw)
+	clip_contents = true
 
 
 func set_entries(value: Array) -> void:
 	entries = value.duplicate(true)
 	selected_index = entries.size() - 1
+	reset_view()
+
+
+func extent() -> float:
+	var total := 0.0
+	for entry: Dictionary in entries:
+		total = maxf(total + float(_count(entry)) if not entry.has("x_end") else float(entry.x_end), total)
+	return maxf(1.0, total)
+
+func domain_start() -> float:
+	return maxf(0.0, float(entries[0].get("x_start", 1)) - 1.0) if not entries.is_empty() else 0.0
+
+func reset_view() -> void:
+	view_start = domain_start()
+	view_end = extent()
+	_dragging = false
+	_touches.clear()
+	_touch_gesture = false
 	queue_redraw()
 
+func zoom_at(factor: float, position: Vector2) -> void:
+	var plot := _plot_rect()
+	var ratio := clampf((position.x - plot.position.x) / plot.size.x, 0.0, 1.0)
+	var span := view_end - view_start
+	var anchor := view_start + ratio * span
+	var next_span := clampf(span / maxf(factor, 0.01), minf(2.0, extent() - domain_start()), extent() - domain_start())
+	view_start = clampf(anchor - ratio * next_span, domain_start(), extent() - next_span)
+	view_end = view_start + next_span
+	queue_redraw()
+
+func pan_pixels(distance: float) -> void:
+	var span := view_end - view_start
+	view_start = clampf(view_start - distance / _plot_rect().size.x * span, domain_start(), extent() - span)
+	view_end = view_start + span
+	queue_redraw()
+
+func _visible_point(index: int) -> bool:
+	return index >= 0 and index < _points.size() and _plot_rect().grow(0.5).has_point(_points[index])
 
 func set_chart_type(value: StringName) -> void:
 	if value not in [LINE, CANDLE, POINTS]:
@@ -109,11 +155,11 @@ func _rebuild_points(plot: Rect2, bounds: Vector2) -> void:
 		var x_end := float(entry.get("x_end", cursor + count))
 		# Use the represented interval midpoint so rollups occupy their honest place on the match axis.
 		var midpoint := (x_start + x_end) * 0.5
-		var ratio_x := midpoint / maxf(1.0, float(total))
+		var ratio_x := (midpoint - view_start) / maxf(0.001, view_end - view_start)
 		var px := plot.position.x + plot.size.x * ratio_x
 		_points.append(Vector2(px, _score_y(_after(entry), plot, bounds)))
-		var left := plot.position.x + plot.size.x * ((x_start - 1.0) / maxf(1.0, float(total)))
-		var right := plot.position.x + plot.size.x * (x_end / maxf(1.0, float(total)))
+		var left := plot.position.x + plot.size.x * ((x_start - 1.0 - view_start) / maxf(0.001, view_end - view_start))
+		var right := plot.position.x + plot.size.x * ((x_end - view_start) / maxf(0.001, view_end - view_start))
 		_x_ranges.append(Vector2(left, right))
 		cursor += count
 
@@ -145,11 +191,13 @@ func _draw() -> void:
 	if chart_type == CANDLE:
 		_draw_candles(plot, bounds)
 	elif chart_type == LINE:
-		var previous := Vector2(plot.position.x, _score_y(_before(entries[0]), plot, bounds))
+		var initial_x := plot.position.x + plot.size.x * ((domain_start() - view_start) / maxf(0.001, view_end - view_start))
+		var previous := Vector2(initial_x, _score_y(_before(entries[0]), plot, bounds))
 		for index: int in _points.size():
-			draw_line(previous, _points[index], _entry_color(entries[index]), 3.0, true)
+			_draw_segment(previous, _points[index], _entry_color(entries[index]), plot)
 			previous = _points[index]
 	for index: int in _points.size():
+		if not _visible_point(index): continue
 		var radius := 9.0 if index == selected_index else 6.0
 		if index == selected_index:
 			draw_circle(_points[index], radius + 4.0, Color.WHITE)
@@ -157,12 +205,21 @@ func _draw() -> void:
 	var total_matches := 0
 	for entry: Dictionary in entries:
 		total_matches += _count(entry)
-	draw_string(font, Vector2(plot.position.x, plot.end.y + 30), "MATCH 1", HORIZONTAL_ALIGNMENT_LEFT, 120, font_size, UITextStandard.COLOR_MUTED)
-	draw_string(font, Vector2(plot.end.x - 160, plot.end.y + 30), "MATCH %d" % total_matches, HORIZONTAL_ALIGNMENT_RIGHT, 160, font_size, UITextStandard.COLOR_MUTED)
+	var label := "" if plot.size.x < 300 else ("TXN" if axis_label == "TRANSACTION" and plot.size.x < 400 else axis_label)
+	draw_string(font, Vector2(plot.position.x, plot.end.y + 30), "%s %d" % [label, maxi(1, ceili(view_start))], HORIZONTAL_ALIGNMENT_LEFT, minf(200, plot.size.x * 0.5), font_size, UITextStandard.COLOR_MUTED)
+	draw_string(font, Vector2(plot.get_center().x, plot.end.y + 30), "%s %d" % [label, ceili(view_end)], HORIZONTAL_ALIGNMENT_RIGHT, plot.size.x * 0.5, font_size, UITextStandard.COLOR_MUTED)
 
+
+func _draw_segment(a: Vector2, b: Vector2, color: Color, plot: Rect2) -> void:
+	if b.x < plot.position.x or a.x > plot.end.x: return
+	var dx := maxf(0.001, b.x - a.x)
+	var left := a.lerp(b, clampf((plot.position.x - a.x) / dx, 0.0, 1.0))
+	var right := a.lerp(b, clampf((plot.end.x - a.x) / dx, 0.0, 1.0))
+	draw_line(left, right, color, 3.0, true)
 
 func _draw_candles(_plot: Rect2, bounds: Vector2) -> void:
 	for index: int in entries.size():
+		if not _visible_point(index): continue
 		var entry: Dictionary = entries[index]
 		var color := _entry_color(entry)
 		var x := _points[index].x
@@ -178,12 +235,51 @@ func _draw_candles(_plot: Rect2, bounds: Vector2) -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion:
-		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if _nearest_point(event.position, 18.0) >= 0 else Control.CURSOR_ARROW
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		_select_at(event.position)
-	elif event is InputEventScreenTouch and event.pressed:
-		_select_at(event.position)
+	# Native touch events own gestures; ignore their synthesized mouse duplicate.
+	if event is InputEventMouse and event.device == -1: return
+	if event is InputEventMagnifyGesture:
+		zoom_at(event.factor, event.position); accept_event()
+	elif event is InputEventPanGesture:
+		pan_pixels(-event.delta.x * 32.0); accept_event()
+	elif event is InputEventMouseButton:
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and event.pressed:
+			zoom_at(1.25 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 0.8, event.position); accept_event()
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			if event.double_click:
+				reset_view()
+			elif event.pressed:
+				_dragging = true; _drag_origin = event.position; _drag_distance = 0.0
+			else:
+				if _dragging and _drag_distance < 8.0: _select_at(event.position)
+				_dragging = false
+			accept_event()
+	elif event is InputEventMouseMotion:
+		if _dragging:
+			_drag_distance += event.relative.length()
+			pan_pixels(event.relative.x); accept_event()
+		else:
+			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if _nearest_point(event.position, 18.0) >= 0 else Control.CURSOR_DRAG
+	elif event is InputEventScreenTouch:
+		if event.pressed:
+			_touches[event.index] = event.position
+			if _touches.size() == 1: _drag_origin = event.position; _drag_distance = 0.0; _touch_gesture = false
+			else: _touch_gesture = true
+		else:
+			if _touches.size() == 1 and not _touch_gesture and not event.canceled and _drag_distance < 8.0: _select_at(event.position)
+			_touches.erase(event.index)
+		accept_event()
+	elif event is InputEventScreenDrag and _touches.has(event.index):
+		var before: Array = _touches.values()
+		_touches[event.index] = event.position
+		var after: Array = _touches.values()
+		_drag_distance += event.relative.length()
+		if before.size() >= 2:
+			var old_distance: float = before[0].distance_to(before[1])
+			var new_distance: float = after[0].distance_to(after[1])
+			if old_distance > 2.0: zoom_at(new_distance / old_distance, (after[0] + after[1]) * 0.5)
+			pan_pixels(((after[0] + after[1]) * 0.5 - (before[0] + before[1]) * 0.5).x)
+		else: pan_pixels(event.relative.x)
+		accept_event()
 	elif event.is_action_pressed(&"ui_left"):
 		select_point(maxi(0, selected_index - 1)); accept_event()
 	elif event.is_action_pressed(&"ui_right"):
@@ -206,9 +302,15 @@ func _nearest_point(position: Vector2, radius: float) -> int:
 	var nearest := -1
 	var distance := radius
 	for index: int in _points.size():
+		if not _visible_point(index): continue
 		var candidate := position.distance_to(_points[index])
 		if candidate <= distance:
 			distance = candidate
 			nearest = index
 	return nearest
 
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		_dragging = false
+		_touches.clear()

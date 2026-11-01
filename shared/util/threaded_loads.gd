@@ -16,38 +16,83 @@ class_name ThreadedLoads
 extends RefCounted
 
 
-## Kicks off a background load of `path`. Returns false (with a warning) when the request
-## could not be queued. Pair with await_result() — every successful request must be
-## collected exactly once, or the loader keeps the task alive.
+## Requests are owned here until exactly one native collection completes. Callers may
+## share a path, but each successful request still pairs with one await_result.
+static var _jobs: Dictionary = {}
+static var _quitting := false
+
+static func is_quitting() -> bool:
+	return _quitting
+
+static func begin_shutdown() -> void:
+	_quitting = true
+
+static func abort_shutdown() -> void:
+	_quitting = false
+
+static func pending_count() -> int:
+	var count := 0
+	for job: Dictionary in _jobs.values():
+		if not job.done: count += 1
+	return count
+
 static func request(path: String, type_hint: String = "") -> bool:
-	if path.is_empty():
-		return false
-	var err: Error = ResourceLoader.load_threaded_request(path, type_hint, false)
+	if _quitting or path.is_empty(): return false
+	if _jobs.has(path):
+		_jobs[path].users += 1
+		return true
+	var err := ResourceLoader.load_threaded_request(path, type_hint, false)
 	if err != OK:
-		push_warning("ThreadedLoads: threaded request for '%s' failed (%s)" % [path, error_string(err)])
+		push_warning("ThreadedLoads: request failed for %s (%s)" % [path, error_string(err)])
 		return false
+	_jobs[path] = {"done":false, "result":null, "users":1}
 	return true
 
+static func _collect_if_ready(path: String, job: Dictionary) -> void:
+	if job.done: return
+	var status := ResourceLoader.load_threaded_get_status(path)
+	if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS: return
+	# Failed tasks also need collection. Never get an in-progress task: it blocks.
+	if status == ResourceLoader.THREAD_LOAD_LOADED or status == ResourceLoader.THREAD_LOAD_FAILED:
+		job.result = ResourceLoader.load_threaded_get(path)
+	job.done = true
 
-## Waits (yielding a frame between polls) for a previously request()ed path and returns the
-## loaded Resource, or null on failure. Coroutine — callers must await, and after the await
-## must re-validate their own state (is_instance_valid / is_inside_tree / a generation
-## counter) before using the result: the caller's world may have changed during the load.
 static func await_result(tree: SceneTree, path: String) -> Resource:
+	if not _jobs.has(path): return null
+	var job: Dictionary = _jobs[path]
+	while not job.done:
+		_collect_if_ready(path, job)
+		if not job.done: await tree.process_frame
+	return _take_result(path, job)
+
+## Nonblocking counterpart for frame-budgeted menu artwork consumers.
+static func is_ready(path: String) -> bool:
+	if not _jobs.has(path): return true
+	_collect_if_ready(path, _jobs[path])
+	return _jobs[path].done
+
+static func take_result(path: String) -> Resource:
+	if not _jobs.has(path) or not is_ready(path): return null
+	return _take_result(path, _jobs[path])
+
+static func _take_result(path: String, job: Dictionary) -> Resource:
+	job.users -= 1
+	if job.users <= 0 and _jobs.get(path) == job: _jobs.erase(path)
+	return null if _quitting else job.result
+
+## On timeout the caller must keep the tree alive; native requests cannot be canceled.
+## Successful completion clears abandoned callers' references without opening their UI.
+static func drain_pending(tree: SceneTree, timeout_ms: int = 10000) -> bool:
+	var deadline := Time.get_ticks_msec() + maxi(0, timeout_ms)
 	while true:
-		var status: ResourceLoader.ThreadLoadStatus = ResourceLoader.load_threaded_get_status(path)
-		if status == ResourceLoader.THREAD_LOAD_LOADED:
-			# Only safe after LOADED — called mid-load, load_threaded_get would block.
-			return ResourceLoader.load_threaded_get(path)
-		if status != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			push_warning("ThreadedLoads: threaded load of '%s' failed" % path)
-			return null
+		for path: String in _jobs.keys(): _collect_if_ready(path, _jobs[path])
+		if pending_count() == 0:
+			_jobs.clear()
+			return true
+		if Time.get_ticks_msec() >= deadline: return false
 		await tree.process_frame
-	return null
+	return false
 
-
-## request() + await_result() in one call, for callers with no work to overlap with the load.
 static func load_async(tree: SceneTree, path: String, type_hint: String = "") -> Resource:
-	if not request(path, type_hint):
-		return null
+	if not request(path, type_hint): return null
 	return await await_result(tree, path)

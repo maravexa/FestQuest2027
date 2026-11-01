@@ -190,6 +190,7 @@ func _ready() -> void:
 	call_deferred("_scale_fonts")
 	# ESC-to-cancel for the inline editor is only needed in editable mode; set_editable() turns it on.
 	set_process_unhandled_key_input(false)
+	set_process(false)
 
 ## Builds the golden region-highlight overlay (a top_level Panel floating over the card, like the
 ## inline editor). Hidden until a region is highlighted via set_highlighted_region().
@@ -334,6 +335,7 @@ func _on_region_gui_input(event: InputEvent, region: StringName) -> void:
 ## the card shows which area the right-hand panel is editing.
 func set_highlighted_region(region: StringName) -> void:
 	_highlighted_region = region
+	set_process(not region.is_empty())
 	_reposition_region_highlight()
 
 ## Repositions the highlight overlay over the currently-highlighted region's on-screen rect, or hides
@@ -350,7 +352,7 @@ func _reposition_region_highlight() -> void:
 		_region_highlight.visible = false
 		return
 	_region_highlight.global_position = r.position
-	_region_highlight.size = r.size
+	_region_highlight.size = r.size / _region_highlight.get_global_transform().get_scale().abs()
 	_region_highlight.visible = true
 
 # ---------------------------------------------------------------------------
@@ -1544,3 +1546,8 @@ func _style_passive_ability_cell(cell: PanelContainer, text_label: RichTextLabel
 func _refresh_faction_orb(_profile_id := "", _username := "") -> void:
 	if _guild_orb != null:
 		_guild_orb.texture = FactionTheme.texture(_orb_faction)
+
+func _process(_delta: float) -> void:
+	# Only the editor's active highlight runs this: nested containers settle after
+	# the outer preview resize, so follow the final region rectangle.
+	_reposition_region_highlight()

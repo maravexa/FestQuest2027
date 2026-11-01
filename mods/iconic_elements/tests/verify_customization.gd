@@ -134,6 +134,7 @@ func run() -> void:
 	check(FileAccess.get_file_as_string(catalog.customization_path()) == before, "invalid edits preserve saved file")
 	var menu := Menu.new()
 	add_child(menu)
+	while not bool(menu.get_meta("menu_ready",true)):await get_tree().process_frame
 	await frames()
 	await capture("menu")
 	menu._choose_deck()
@@ -158,6 +159,7 @@ func run() -> void:
 	await frames()
 	menu._open_editor()
 	var library: Control = menu._overlay
+	while not bool(library.get_meta("menu_ready",true)):await get_tree().process_frame
 	library._select_card("etg_v_1603")
 	await capture("library")
 	library._edit_button.pressed.emit()
@@ -169,12 +171,11 @@ func run() -> void:
 		"library gear opens a card editor with independent tracer, impact and sound pickers")
 	var close_buttons := editor.find_children("*", "Button", true, false).filter(
 		func(button: Button) -> bool: return button.text == "CLOSE")
-	var editor_title: Label = editor._shell.inventory_column.get_child(0)
-	check(close_buttons.is_empty() and editor_title.text == "ICONIC ELEMENTS · CARD EDITOR",
-		"card editor relies on the profile-bar X and places its title atop the wide center panel")
-	check(editor._shell.detail_column.is_ancestor_of(editor._preview)
-		and editor._shell.inventory_column.size.x > editor._shell.detail_column.size.x,
-		"card editor keeps the card preview on the narrow right and tuning controls in the wider center")
+	var editor_title: Label = editor._shell.form.get_child(0)
+	check(close_buttons.is_empty() and not editor_title.text.is_empty() and editor._shell.sections.item_count == 3,
+		"card editor exposes named sections and shared Save/Back navigation")
+	check(editor._shell.preview.is_ancestor_of(editor._preview) and editor._shell.form.size.x > 150,
+		"card editor uses shared responsive form and preview panes")
 	check(editor._fields.tracer_particle_id is ParticleProfile
 		and editor._fields.impact_particle_id is ParticleProfile,
 		"particle choices use square live profiles instead of dropdowns")
@@ -192,10 +193,11 @@ func run() -> void:
 	editor._particle_popup.queue_free()
 	editor._particle_popup = null
 	await frames()
-	var attack_row := (editor._fields.attack as SpinBox).get_parent() as HBoxContainer
-	check((attack_row.get_child(0) as Label).get_theme_font_size("font_size") == 24
-		and (editor._fields.attack as SpinBox).get_line_edit().get_theme_font_size("font_size") == 24,
-		"card editor labels and numeric values use the normalized editing size")
+	var attack_cell:Control=(editor._fields.attack as SpinBox).get_parent()
+	var value:Label=attack_cell.get_child(1).get_child(1)
+	var caption:Label=attack_cell.get_child(2)
+	check(value.get_theme_font_size("font_size") >= 30 and caption.get_theme_font_size("font_size") >= 22,
+		"card editor stat arrows expose bright large values and readable captions")
 	editor._fields.attack.value = 11
 	editor._open_crop_editor()
 	await frames()
@@ -279,6 +281,7 @@ func verify_readable_previews(catalog) -> void:
 	var shop := CollectionView.new()
 	shop.configure(catalog, true)
 	add_child(shop)
+	while not bool(shop.get_meta("menu_ready",true)):await get_tree().process_frame
 	shop._select_card("etg_v_1603")
 	await frames()
 	var panel = shop._detail
@@ -325,6 +328,8 @@ func verify_readable_previews(catalog) -> void:
 	panel.scroll_rules(1)
 	check(panel._atk_ability_text.get_v_scroll_bar().value > 0, "scroll exposes overflowing rules")
 	check("[img=%dx%d]" % [font_before - 2, font_before - 2] in panel._atk_ability_text.text, "rules pips scale with doubled text")
+	# Open through the real inspection action before exercising the long-rules fixture.
+	shop._inventory_browser.card_right_clicked.emit(shop._definition("etg_v_1603"))
 	shop._preview.show_card_floating(Adapter.make_instance(long_card), Vector2(200, 200))
 	await frames()
 	var floating = shop._preview._creature_panel

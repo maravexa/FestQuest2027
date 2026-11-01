@@ -48,6 +48,7 @@ func _ready() -> void:
 	var view := CollectionView.new()
 	view.configure(catalog, true)
 	add_child(view)
+	while not bool(view.get_meta("menu_ready",true)):await get_tree().process_frame
 	await frames()
 
 	var old_size := get_window().size
@@ -107,10 +108,14 @@ func verify_size(view: Control, logical_size: Vector2i, narrow: bool, capture_na
 	var inventory_rect: Rect2 = view._shell.inventory_column.get_global_rect()
 	var detail_rect: Rect2 = view._shell.detail_wrap.get_global_rect()
 	if narrow:
-		check(view._shell._narrow_catalogue_layout and view._shell.filter_wrap.is_collapsed()
-			and filter_rect.end.x <= inventory_rect.position.x
-			and inventory_rect.end.x <= detail_rect.position.x,
-			"narrow filter slice, catalogue and detail remain separate siblings")
+		check(view._shell._narrow_catalogue_layout and view._shell._compact_nav.visible
+			and view._shell.inventory_column.visible and not view._shell.detail_wrap.visible,
+			"narrow catalogue opens readable Cards pane with navigation")
+		view._shell._compact_nav.get_child(2).pressed.emit()
+		await frames()
+		detail_rect = view._shell.detail_wrap.get_global_rect()
+		check(view._shell.detail_wrap.visible and not view._shell.inventory_column.visible,
+			"Details navigation exposes shop without overlapping card pane")
 	else:
 		check(not view._shell._narrow_catalogue_layout and filter_rect.end.x <= inventory_rect.position.x
 			and inventory_rect.end.x <= detail_rect.position.x,
@@ -129,12 +134,12 @@ func verify_size(view: Control, logical_size: Vector2i, narrow: bool, capture_na
 		and detail_rect.encloses(view._detail._atk_ability_text.get_global_rect()),
 		"%s keeps complete rules in the detail scroller" % capture_name)
 	if narrow:
-		view._shell.filter_wrap.set_collapsed(false)
+		view._shell._compact_nav.get_child(0).pressed.emit()
 		await frames()
-		check(view._shell.filter_scroll.visible and view._shell.filter_wrap._toggle.visible,
-			"narrow filter slice reopens its scroll-owned controls")
-		view._shell.filter_wrap._toggle.pressed.emit()
+		check(view._shell.filter_wrap.visible and view._shell.filter_scroll.is_visible_in_tree(),
+			"Filters navigation exposes scroll-owned controls")
+		view._shell._compact_nav.get_child(1).pressed.emit()
 		await frames()
-		check(view._shell.filter_wrap.is_collapsed(),
-			"narrow filter controls return to a reachable catalogue/detail allocation")
+		check(view._shell.inventory_column.visible and not view._shell.filter_wrap.visible,
+			"Cards navigation restores catalogue without rebuilding selection")
 	await capture(capture_name)

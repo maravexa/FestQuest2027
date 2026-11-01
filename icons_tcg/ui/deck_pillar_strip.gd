@@ -73,7 +73,11 @@ var _element_hist: ElementHistogram = null
 var _element_value: Label = null
 var _element_cell: Control = null
 
+var _pending_ids: Array = []
+var _pending_update := false
+
 func _ready() -> void:
+	visibility_changed.connect(_flush_visible_update)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.1, 0.1, 0.14, 0.6)
 	style.border_color = Color(0.3, 0.3, 0.4, 0.6)
@@ -130,6 +134,7 @@ func _ready() -> void:
 	# Blank slots up front, so a strip that is shown before it has seen a deck reads as a strip
 	# rather than as a missing widget.
 	_update_minion_pillars([])
+	_flush_visible_update()
 
 ## The strip's cell grid: TCGDeckMetrics.PILLAR_ROWS with ELEMENTS_KEY appended to the last row.
 ## Copied rather than mutated in place — PILLAR_ROWS is a shared const, and appending to the live
@@ -487,6 +492,16 @@ func _gui_input(event: InputEvent) -> void:
 		strip_clicked.emit()
 
 func update_from_ids(card_ids: Array) -> void:
+	_pending_ids = card_ids.duplicate()
+	_pending_update = true
+	_flush_visible_update()
+
+func _flush_visible_update() -> void:
+	if not _pending_update or not is_visible_in_tree() or _pillar_section == null: return
+	_pending_update = false
+	_render_ids(_pending_ids)
+
+func _render_ids(card_ids: Array) -> void:
 	var analysis: Dictionary = TCGDeckMetrics.analyze_ids(card_ids, CardDatabase)
 	_update_minion_pillars(card_ids)
 	var values: Array[float] = TCGDeckMetrics.pillar_values(analysis)

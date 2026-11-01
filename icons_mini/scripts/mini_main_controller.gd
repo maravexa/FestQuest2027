@@ -37,6 +37,7 @@ var _launch_generation := 0
 var _launch_resource: PackedScene
 
 func _ready() -> void:
+	add_to_group("menu_quit_owners")
 	TCGRulesetHost.launch_identity = &""
 	AudioMgr.play_music(&"menu")
 	MenuStyle.apply_black_background(self)
@@ -155,16 +156,11 @@ func _build_menu() -> void:
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 12)
 	_column.add_child(footer)
-	footer.add_child(_play_button)
 	_mods_button = _button("MODS")
 	MenuStyle.style_mod_button(_mods_button)
 	_mods_button.pressed.connect(_show_mods)
 	footer.add_child(_mods_button)
-	if not BuildProfile.is_icons_mini():
-		_leave_button = _button("EXIT" if BuildProfile.is_icons_mini() else "BACK")
-		MenuStyle.style_exit_button(_leave_button)
-		_leave_button.pressed.connect(_leave)
-		footer.add_child(_leave_button)
+	footer.add_child(_play_button)
 
 func _shortcode(info: Dictionary) -> String:
 	return str(info.get("icon_hint", "?"))
@@ -321,8 +317,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			_select_page(_active_page + (-1 if event.keycode in [KEY_Q, KEY_LEFT] else 1))
 			get_viewport().set_input_as_handled()
 
+func _cancel_navigation_for_quit() -> void:
+	_launch_generation += 1
+	_launch_pending = false
+	_launch_resource = null
+	if is_instance_valid(_play_button):
+		_play_button.disabled = false
+		_play_button.text = "PLAY"
+
 func _launch_game(game_id: StringName) -> void:
-	if _launch_pending: return
+	if _launch_pending or ThreadedLoads.is_quitting(): return
 	_launch_pending = true
 	_launch_generation += 1
 	var generation := _launch_generation
@@ -338,12 +342,9 @@ func _launch_game(game_id: StringName) -> void:
 	var plugin := PluginLoader.get_plugin(plugin_id)
 	if plugin != null:
 		var path := str(plugin.get_script().get_script_constant_map().get("MAIN_SCENE", ""))
-		if not path.is_empty() and ResourceLoader.load_threaded_request(path) == OK:
-			while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-				await get_tree().process_frame
-				if generation != _launch_generation or not _launch_pending or not is_inside_tree() or is_queued_for_deletion(): return
-			if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_LOADED:
-				_launch_resource = ResourceLoader.load_threaded_get(path)
+		if not path.is_empty():
+			_launch_resource = await ThreadedLoads.load_async(get_tree(), path)
+	if ThreadedLoads.is_quitting() or generation != _launch_generation or not _launch_pending or not is_inside_tree() or is_queued_for_deletion(): return
 	TCGRulesetHost.launch_identity = (&"iconic_elements" if game_id == &"iconic_elements" else &"core_tcg") if plugin_id == &"icons_and_minions" else &""
 	print("MINI_LAUNCH_PREP ", game_id, " ", (Time.get_ticks_usec() - started) / 1000.0)
 	var context := GameContext.new()

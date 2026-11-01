@@ -18,6 +18,7 @@ const DEFAULT_ALT: Array[Color] = [
 static var _scope := ""
 static var _data: Dictionary = {}
 static var _textures: Dictionary = {}
+static var _revision := 0
 
 static func path() -> String:
 	return ProfileMgr.get_profile_path("iconic_elements_factions.json") if ProfileMgr.has_profile() else ""
@@ -54,6 +55,7 @@ static func load_profile(force := false) -> Dictionary:
 	if not force and current_scope == _scope and not _data.is_empty():
 		return _data.duplicate(true)
 	_scope = current_scope
+	_revision += 1
 	_data = defaults()
 	_textures.clear()
 	var file_path := path()
@@ -81,6 +83,7 @@ static func save_profile(value: Dictionary, expected_scope: String = "") -> Erro
 		return ERR_INVALID_DATA
 	var status: Error = ProfileStore.write(current_scope.path_join("iconic_elements_factions.json"), value)
 	if status == OK:
+		_revision += 1
 		_scope = current_scope
 		_data = value.duplicate(true)
 		_textures.clear()
@@ -104,7 +107,7 @@ static func texture(element: int, mark_crop: bool, fallback: Texture2D) -> Textu
 	var cache_key := "%d:%s:%s" % [element, str(mark_crop), JSON.stringify(config)]
 	if _textures.has(cache_key):
 		return _textures[cache_key]
-	var rendered := make_texture(config, mark_crop, fallback)
+	var rendered := OrbRenderer.request_texture(config, mark_crop, fallback)
 	_textures[cache_key] = rendered
 	return rendered
 
@@ -144,3 +147,9 @@ static func _valid_document(value: Variant, accepted_version := VERSION) -> bool
 		if not sigil_path is String:
 			return false
 	return true
+
+## Monotonic process-local revision; avoids copying the complete theme on every binding.
+static func revision() -> int:
+	var scope := ProfileMgr.get_profile_dir() if ProfileMgr.has_profile() else ""
+	if scope != _scope or _data.is_empty(): load_profile()
+	return _revision

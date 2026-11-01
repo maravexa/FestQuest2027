@@ -864,3 +864,88 @@ fn random_opening_seat_is_seeded_and_rebuild_preserves_seats_and_difficulty() {
     }
     assert_eq!(seen,[true,true]);
 }
+
+#[test]
+fn original_full_board_cast_admission_preserves_replacements_and_rng() {
+    for side in [1, 2] {
+        let mut g = game(773);
+        g.turn = side;
+        for e in 1..=12 { g.spend(side,e,-75); g.spend(3-side,e,-75); }
+        g.get_player_mut(side).hand = [0;8];
+        place(&mut g,1028,side);
+        let queen = place(&mut g,1907,side);
+        g.set(queen,Stat::casts,1);
+        while g.get_player(side).creatures.contains(&0) { place(&mut g,1901,side); }
+        let before = g.hash(); let mut control = g.clone();
+        assert!(!g.canactive(queen));
+        for code in [1901,3901,1430,3430,2203,4203,1906,3906] {
+            let id=g.new_thing(code,side); g.addCard(side,id);
+            assert!(!g.canactive(id), "full board admits {code}");
+            g.remove(id);
+        }
+        // Admission does not draw random values; hand fixture changes are separate.
+        assert_eq!(g.next32(),control.next32());
+        assert_ne!(before,0);
+        let egg=g.get_player(side).creatures[1];
+        for code in [2001,4001] {
+            g.transform(egg,code);g.set(egg,Stat::casts,1);
+            let snapshot=g.hash();
+            assert!(!g.canactive(egg),"Déjà Vu clone must not consume its one-shot ability on a full board");
+            assert_eq!(snapshot,g.hash());
+        }
+        g.transform(egg,2002);g.set(egg,Stat::casts,1);
+        assert!(g.canactive(egg),"in-place hatch remains legal");
+        g.set(egg,Flag::ready,true);
+        assert!(!g.canactive(egg),"Ready hatch also clones and requires another slot");
+        g.set(egg,Flag::ready,false);
+        for (code, counter, threshold) in [(1107,Stat::nova,2),(3107,Stat::nova2,1)] {
+            let nova=g.new_thing(code,side);g.addCard(side,nova);
+            g.set(side,counter,threshold-1);
+            assert!(g.canactive(nova),"non-spawning Nova remains legal");
+            g.set(side,counter,threshold);
+            assert!(!g.canactive(nova),"Singularity-producing Nova requires space");
+            g.remove(nova);
+        }
+        let chim=g.new_thing(1312,side);g.addCard(side,chim);
+        assert!(g.canactive(chim),"consolidation frees slots before its replacement");g.remove(chim);
+        let twin=g.new_thing(2203,side);g.addCard(side,twin);
+        let target=g.get_player(side).creatures[2];
+        // Use the named native identity rather than a fixture's guessed code.
+        g.transform(target,etg::card::v_Chimera);
+        assert!(g.canactive(twin) && g.can_target(twin,target),"Parallel Chimera consolidates at full capacity");
+        let other=g.get_player(side).creatures[3];
+        assert!(!g.can_target(twin,other),"ordinary clone target remains unavailable");
+        let tears=g.new_thing(1712,side);g.addCard(side,tears);
+        let own=place(&mut g,1600,side);let foe=place(&mut g,1600,3-side);
+        assert!(!g.can_target(tears,own));assert!(g.can_target(tears,foe));
+        assert!(g.canactive(tears),"target owner, not caster, determines Nymph capacity");
+        g.remove(other);
+        assert!(g.canactive(queen) && g.can_target(twin,egg));
+    }
+}
+
+#[test]
+fn native_full_board_rejection_is_atomic() {
+    for side in [0,1] {
+        let mut e=NativeEngine::default();
+        ok(e.request(json!({"cmd":"start","starting_side":side,"seed":773,"decks":[vec![1901;30],vec![1901;30]],"marks":[9,9],"overrides":[{"code":1901,"cost":0}]})));
+        for slot in 0..23 {ok(e.request(json!({"cmd":"sandbox","operation":"spawn","side":side,"zone":"creature","slot":slot,"code":1901})));}
+        let before=ok(e.request(json!({"cmd":"state"})));
+        let source=before["state"]["players"][side]["hand"][0]["uid"].clone();
+        assert_eq!(before["state"]["players"][side]["hand"][0]["can_activate"],false);
+        let result=e.request(json!({"cmd":"action","side":side,"type":"cast","source_uid":source,"target_uid":0}));
+        assert_eq!(result["ok"],false);
+        assert_eq!(ok(e.request(json!({"cmd":"state"}))),before,"rejection preserves full snapshot including quanta, hand, observations and hash");
+        for code in [2001,4001] {
+            let old=ok(e.request(json!({"cmd":"state"})))["state"]["players"][side]["creatures"][0]["uid"].clone();
+            ok(e.request(json!({"cmd":"sandbox","operation":"remove","uid":old})));
+            ok(e.request(json!({"cmd":"sandbox","operation":"spawn","side":side,"zone":"creature","slot":0,"code":code})));
+            ok(e.request(json!({"cmd":"sandbox","operation":"quanta","side":side,"element":10,"value":75})));
+            let before=ok(e.request(json!({"cmd":"state"})));
+            let source=before["state"]["players"][side]["creatures"][0]["uid"].clone();
+            let result=e.request(json!({"cmd":"action","side":side,"type":"cast","source_uid":source,"target_uid":0}));
+            assert_eq!(result["ok"],false);
+            assert_eq!(ok(e.request(json!({"cmd":"state"}))),before,"rejected Déjà Vu preserves its one-shot ability, cost and RNG");
+        }
+    }
+}

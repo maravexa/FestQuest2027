@@ -132,6 +132,7 @@ func _check_live_match() -> void:
 	mm.active_spawn_points = 4
 	var minion: CardDefinition = CardDatabase.get_card(&"sl_pirate_grunt")
 	var foe_inst: TCGCardInstance = TCGCardInstance.create_from_definition(minion, false)
+	foe_inst.creature_state = Constants.CreatureState.AWAKE
 	mm.board_state.get_front_row(false)[0] = foe_inst
 	var volley: CardDefinition = CardDatabase.get_card(&"il_special_arrow_volley")
 	var hand: Array = mm.board_state.get_hand(true)
@@ -182,6 +183,7 @@ func _check_live_match() -> void:
 	foe_inst = TCGCardInstance.create_from_definition(protected_definition, false)
 	mm.board_state.place_creature(foe_inst, Constants.BoardRow.FRONT, 0, false)
 	var visible_foe := TCGCardInstance.create_from_definition(minion, false)
+	visible_foe.creature_state = Constants.CreatureState.AWAKE
 	mm.board_state.place_creature(visible_foe, Constants.BoardRow.FRONT, 1, false)
 	var visible_hp_before: int = visible_foe.current_hp
 	_ok("protected occupant rejects individual enemy targeting", not foe_inst.is_targetable_by(true))

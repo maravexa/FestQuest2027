@@ -88,6 +88,8 @@ var _refresh_generation := 0
 var _settled_generation := -1
 var _preview: Control
 var _pause_overlay: PauseOverlay
+var _lifecycle_pause_pending := false
+var _application_suspended := false
 var _presentation_epoch := 0
 var _progress_ms := 0
 var _active_beat: Array[Dictionary] = []
@@ -307,10 +309,9 @@ func _build_shared_controls() -> void:
 	_ability_tracers.batch_dart_geometry = true
 	_ability_tracers.set_particle_quality_game(&"iconic_elements")
 	_ability_tracers.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# This sibling is created after the board, so z=0 still paints over its panels.
-	# Cloak fog uses z=1 and therefore masks the source end of a tracer while the
-	# exposed portion can emerge from the fog toward its target.
-	_ability_tracers.z_index = 0
+	# Effects land over target cards. Per-request source occlusion preserves the
+	# launch beneath the source footprint without raising any source/target cards.
+	_ability_tracers.z_index = 25
 	_stage.add_child(_ability_tracers)
 
 func _corner_host(rect: Rect2, node_name: String) -> Control:
@@ -1179,6 +1180,16 @@ func wait_for_presentations() -> void:
 	while is_inside_tree() and is_presenting_actions():
 		await get_tree().process_frame
 
+func _tracer_source_occlusion(event: Dictionary) -> Rect2:
+	var origin: Vector2 = event.get("source_position", Vector2.ZERO)
+	var side := int(event.get("source_side", -1))
+	for zone: String in ["creatures", "permanents"]:
+		var fog: Control = _widgets.get("cloak_fog:%d:%s" % [side, zone])
+		if is_instance_valid(fog) and fog.is_visible_in_tree() and fog.get_global_rect().has_point(origin):
+			return fog.get_global_rect()
+	var tile: Control = _unit_controls.get(int(event.get("source_uid", -1)))
+	return tile.get_global_rect() if is_instance_valid(tile) else Rect2()
+
 func _show_ability_tracer(event: Dictionary, on_arrival: Callable = Callable()) -> void:
 	# Targeted casts describe an interaction even when it buffs, freezes or otherwise
 	# changes no HP. Automatic attacks also retain a zero-damage shield endpoint so
@@ -1210,7 +1221,7 @@ func _show_ability_tracer(event: Dictionary, on_arrival: Callable = Callable()) 
 	var effect_only := ParticleDefaults.effect_only(event, source_card) and str(settings.get("projectile_style", "")).is_empty() and str(settings.get("tracer_particle_id", "")).is_empty()
 	if effect_only: tracer_particle = &""
 	var authored_impact := StringName(str(settings.get("impact_particle_id", "")))
-	var impact_particle := ParticleDefaults.impact_for(element, authored_impact)
+	var impact_particle := &"common_hit_sparks" if authored_impact == &"" and tracer_particle in [&"common_lightning_bolt", &"core_element_storm_beam"] else ParticleDefaults.impact_for(element, authored_impact)
 	if impact_particle != &"__none__" and SharedParticlePresetLibrary.load_by_id(
 			str(impact_particle), &"iconic_elements") == null:
 		impact_particle = ParticleDefaults.impact_for(element)
@@ -1219,12 +1230,16 @@ func _show_ability_tracer(event: Dictionary, on_arrival: Callable = Callable()) 
 	request.duration_scale = duration
 	var source_tile: Control = _unit_controls.get(int(event.get("source_uid", -1)))
 	request.vfx_scale = maxf(.3, source_tile.size.x / 100.0) if is_instance_valid(source_tile) else 1.0
+	request.source_occlusion = _tracer_source_occlusion(event)
 	request.attack_type = Constants.AttackType.RANGED if effect_only else int(event.get("attack_type", Constants.AttackType.MELEE))
 	request.offset = event.get("tracer_offset", Vector2.ZERO)
 	request.color_override = Adapter.element_text_color(element)
 	request.tracer_particle_id = tracer_particle
 	request.impact_particle_id = impact_particle
+	if authored_impact == &"" and impact_particle == &"common_hit_sparks":
+		request.impact_color_override = Adapter.element_text_color(element)
 	request.particle_context = &"iconic_elements"
+	request.tracer_options = settings.get("beam_parameters",{})
 	if (event_type == "attack_target" and bool(event.get("blocks_input", false))) or bool(event.get("automatic_attack_return", false)):
 		# A native tracer traverses within one original frame; launch deadlines
 		# remain independent of its cosmetic hold/fade lifetime.
@@ -1782,6 +1797,7 @@ func _tile(card: Dictionary, rect: Rect2, small: bool, hand_index: int = -1, par
 	_seen_widgets[key] = true
 	if not fresh and hand_index < 0:
 		_show_gained_pips(tile, card)
+	tile.battlefield_instance = hand_index < 0 and not bool(card.get("presentation_active_spell", false))
 	tile.configure(card, small)
 	tile.show_cost = hand_index >= 0
 	var uid := -1 if bool(card.get("presentation_active_spell", false)) else int(card.get("uid", -1))
@@ -2496,12 +2512,29 @@ func _mark_preview_card(side: int) -> Dictionary:
 	return engine.cards.get("etg_v_%d" % (1010 + mark), {})
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		_application_suspended = true
 		_mark_touch_index = -1
 		_mark_touch_frame = null
 		_hide_hover_preview()
 		_direction_navigation.reset()
-		if is_inside_tree() and engine != null and not _board_hotkeys_blocked(): _show_pause_overlay()
+		# Android propagates lifecycle notifications while Node's children are
+		# locked. Creating a modal here leaves an orphan that blocks AI and X.
+		if is_inside_tree() and engine != null and not _lifecycle_pause_pending:
+			_lifecycle_pause_pending = true
+			_apply_lifecycle_pause.call_deferred()
+	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
+		_application_suspended = false
+		# Background wall time is not a stalled presentation deadline.
+		_progress_ms = Time.get_ticks_msec()
+
+func _apply_lifecycle_pause() -> void:
+	_lifecycle_pause_pending = false
+	if not is_inside_tree() or is_queued_for_deletion() or engine == null:
+		return
+	if not _board_hotkeys_blocked():
+		_show_pause_overlay()
+
 
 func _input(event: InputEvent) -> void:
 	if _mark_touch_index >= 0:
@@ -2573,11 +2606,18 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Local match owners suspend AI while this overlay (or its Settings child) is open.
 ## LAN owners keep authoritative clocks and remote actions running independently.
 func is_match_paused() -> bool:
-	return is_instance_valid(_pause_overlay) or _sandbox != null and _sandbox.debug_menu_open
+	return _application_suspended or _lifecycle_pause_pending \
+		or is_instance_valid(_pause_overlay) and _pause_overlay.is_inside_tree() and not _pause_overlay.is_queued_for_deletion() \
+		or _sandbox != null and _sandbox.debug_menu_open
 
 func _show_pause_overlay() -> void:
-	if _pause_overlay != null and is_instance_valid(_pause_overlay):
-		return
+	if is_instance_valid(_pause_overlay):
+		if _pause_overlay.is_inside_tree() and not _pause_overlay.is_queued_for_deletion():
+			return
+		# An unmounted modal cannot receive input and must not trap this match.
+		if not _pause_overlay.is_queued_for_deletion():
+			_pause_overlay.free()
+		_pause_overlay = null
 	_direction_navigation.reset()
 	_pending_hand = -1
 	_pending_unit = -1

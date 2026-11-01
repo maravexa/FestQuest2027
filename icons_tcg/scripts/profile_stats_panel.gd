@@ -52,8 +52,8 @@ func _ready() -> void:
 
 	var margin: MarginContainer = MarginContainer.new()
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	margin.add_theme_constant_override("margin_left", 40)
-	margin.add_theme_constant_override("margin_right", 40)
+	margin.add_theme_constant_override("margin_left", 16)
+	margin.add_theme_constant_override("margin_right", 16)
 	margin.add_theme_constant_override("margin_bottom", 24)
 	scroll.add_child(margin)
 
@@ -82,7 +82,7 @@ func _ready() -> void:
 ## Wraps a left stat panel (60%) and a right charts column (40%) into the shared 3 : 2 split used
 ## by every section of the Stats tab.
 func _build_section_split(left_panel: Control, right_charts: Control) -> Control:
-	var split: HBoxContainer = HBoxContainer.new()
+	var split := BoxContainer.new()
 	split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	split.add_theme_constant_override("separation", 24)
 
@@ -94,6 +94,8 @@ func _build_section_split(left_panel: Control, right_charts: Control) -> Control
 	right_charts.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_charts.size_flags_stretch_ratio = 2.0
 	split.add_child(right_charts)
+	var fit := func() -> void: split.vertical = minf(split.size.x,get_viewport_rect().size.x) < 840 if is_inside_tree() else split.vertical
+	split.resized.connect(fit);fit.call_deferred()
 	return split
 
 ## Stats section: the summary panel beside the WINS / LOSSES donut charts.
@@ -176,7 +178,7 @@ func _build_stats_summary_panel() -> Control:
 
 	var grid: GridContainer = GridContainer.new()
 	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 60)
+	grid.add_theme_constant_override("h_separation", 16)
 	grid.add_theme_constant_override("v_separation", 12)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_child(grid)
@@ -226,8 +228,8 @@ func _build_winloss_panel(title: String, accent: Color, is_wins: bool) -> Contro
 	style.border_color = accent
 	style.set_border_width_all(2)
 	style.set_corner_radius_all(8)
-	style.content_margin_left = 20
-	style.content_margin_right = 20
+	style.content_margin_left = 16
+	style.content_margin_right = 16
 	style.content_margin_top = 16
 	style.content_margin_bottom = 16
 	panel.add_theme_stylebox_override("panel", style)
@@ -314,6 +316,7 @@ func _build_chart_section(title: String, body: Control, caption_color: Color = C
 	box.add_theme_constant_override("separation", 6)
 	var cap: Label = Label.new()
 	cap.text = title
+	cap.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cap.add_theme_font_size_override("font_size", 22)
 	cap.add_theme_color_override("font_color", caption_color)
@@ -330,7 +333,9 @@ func _build_donut_charts(rows: Array) -> Control:
 	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_theme_constant_override("separation", 18)
 	for row_specs: Array in rows:
-		var row: HBoxContainer = HBoxContainer.new()
+		var row := BoxContainer.new()
+		var fit := func() -> void: row.vertical = minf(row.size.x,get_viewport_rect().size.x) < 700 if is_inside_tree() else row.vertical
+		row.resized.connect(fit);fit.call_deferred()
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		row.add_theme_constant_override("separation", 24)
@@ -351,8 +356,8 @@ func _build_donut_panel(title: String, total: int, segments: Array, accent: Colo
 	style.border_color = accent
 	style.set_border_width_all(2)
 	style.set_corner_radius_all(8)
-	style.content_margin_left = 20
-	style.content_margin_right = 20
+	style.content_margin_left = 16
+	style.content_margin_right = 16
 	style.content_margin_top = 16
 	style.content_margin_bottom = 16
 	panel.add_theme_stylebox_override("panel", style)
@@ -396,13 +401,14 @@ func _build_panel_title_row(text: String, total: int, accent: Color, font_size: 
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var name_lbl: Label = Label.new()
 	name_lbl.text = text
-	name_lbl.add_theme_font_size_override("font_size", font_size)
+	name_lbl.add_theme_font_size_override("font_size", 24)
+	name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	name_lbl.add_theme_color_override("font_color", accent)
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(name_lbl)
 	var count_lbl: Label = Label.new()
 	count_lbl.text = str(total)
-	count_lbl.add_theme_font_size_override("font_size", font_size)
+	count_lbl.add_theme_font_size_override("font_size", 24)
 	count_lbl.add_theme_color_override("font_color", accent)
 	count_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(count_lbl)
@@ -521,7 +527,7 @@ func _build_special_panel() -> Control:
 	# Specials played sits on its own row above the gear breakdown.
 	var top_grid: GridContainer = GridContainer.new()
 	top_grid.columns = 2
-	top_grid.add_theme_constant_override("h_separation", 60)
+	top_grid.add_theme_constant_override("h_separation", 16)
 	top_grid.add_theme_constant_override("v_separation", 12)
 	top_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_child(top_grid)
@@ -541,7 +547,7 @@ func _build_special_panel() -> Control:
 func _build_gear_table() -> Control:
 	var grid: GridContainer = GridContainer.new()
 	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 60)
+	grid.add_theme_constant_override("h_separation", 16)
 	grid.add_theme_constant_override("v_separation", 8)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
@@ -586,7 +592,8 @@ func _add_self_enemy_row(grid: GridContainer, label: String, self_val: int, enem
 func _make_subheading(text: String) -> Label:
 	var lbl: Label = Label.new()
 	lbl.text = text
-	lbl.add_theme_font_size_override("font_size", 26)
+	lbl.add_theme_font_size_override("font_size", 24)
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl.add_theme_color_override("font_color", Color(0.85, 0.85, 0.92))
 	return lbl
 
@@ -608,8 +615,8 @@ func _build_titled_panel(title_text: String) -> Dictionary:
 	style.border_color = Color(0.4, 0.4, 0.5, 0.9)
 	style.set_border_width_all(2)
 	style.set_corner_radius_all(8)
-	style.content_margin_left = 20
-	style.content_margin_right = 20
+	style.content_margin_left = 16
+	style.content_margin_right = 16
 	style.content_margin_top = 16
 	style.content_margin_bottom = 16
 	panel.add_theme_stylebox_override("panel", style)
@@ -620,7 +627,8 @@ func _build_titled_panel(title_text: String) -> Dictionary:
 
 	var header: Label = Label.new()
 	header.text = title_text
-	header.add_theme_font_size_override("font_size", 36)
+	header.add_theme_font_size_override("font_size", 24)
+	header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	header.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
 	content.add_child(header)
 
@@ -630,16 +638,18 @@ func _build_titled_panel(title_text: String) -> Dictionary:
 func _add_stat_row(grid: GridContainer, label_text: String, value_text: String) -> void:
 	var name_lbl: Label = Label.new()
 	name_lbl.text = label_text
-	name_lbl.add_theme_font_size_override("font_size", 30)
+	name_lbl.add_theme_font_size_override("font_size", 18)
+	name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_lbl.add_theme_color_override("font_color", Color(0.8, 0.8, 0.85))
 	grid.add_child(name_lbl)
 
 	var value_lbl: Label = Label.new()
 	value_lbl.text = value_text
-	value_lbl.add_theme_font_size_override("font_size", 30)
+	value_lbl.add_theme_font_size_override("font_size", 18)
 	value_lbl.add_theme_color_override("font_color", Color.WHITE)
 	value_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	value_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	value_lbl.size_flags_horizontal = Control.SIZE_SHRINK_END
 	grid.add_child(value_lbl)
 
 ## Appends one table cell label, coloured and aligned. Right-aligned cells expand to push their
@@ -647,7 +657,9 @@ func _add_stat_row(grid: GridContainer, label_text: String, value_text: String) 
 func _add_table_cell(grid: GridContainer, text: String, color: Color, align: HorizontalAlignment, font_size: int) -> void:
 	var label: Label = Label.new()
 	label.text = text
-	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_font_size_override("font_size", mini(18,font_size))
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.add_theme_color_override("font_color", color)
 	label.horizontal_alignment = align
 	if align == HORIZONTAL_ALIGNMENT_RIGHT:

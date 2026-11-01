@@ -19,6 +19,7 @@ func _ready() -> void:
 	margin.add_child(column)
 	var title := Label.new()
 	title.text = "IconsTD Help"
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	UITextStandard.attach(title, UITextStandard.Role.HEADER, {"base_size": 30, "context": &"td_play"})
 	column.add_child(title)
 	var body := RichTextLabel.new()
@@ -29,7 +30,7 @@ func _ready() -> void:
 	column.add_child(body)
 	var back := Button.new()
 	back.text = "Back"
-	back.custom_minimum_size.y = 48
+	preload("res://shared/ui/design/compatibility.gd").action(back)
 	back.pressed.connect(queue_free)
 	column.add_child(back)
 	back.grab_focus()
