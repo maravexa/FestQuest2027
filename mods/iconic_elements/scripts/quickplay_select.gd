@@ -21,7 +21,8 @@ func _finish_ready() -> void:
 		return
 	collection.load_profile()
 	season_filter = [Constants.Season.MOD]
-	super._ready()
+	await super._ready()
+	if not is_inside_tree() or is_queued_for_deletion(): return
 	_rules_btn.text = "HOW TO PLAY"
 	ProfileMgr.profile_switched.connect(func(_id: String, _name: String) -> void: _reload_elements())
 	ProfileMgr.profile_created.connect(func(_name: String) -> void: _reload_elements())

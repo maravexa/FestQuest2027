@@ -216,6 +216,7 @@ func _make_action_button(text: String) -> Button:
 ## Rebuilds the roster from ProfileMgr.list_profiles(). Called on open and on every
 ## profile_list_changed, so the list is never stale after a create / import / delete.
 func _rebuild_list() -> void:
+	if not is_inside_tree() or is_queued_for_deletion(): return
 	if _list_column == null:
 		return
 	for child: Node in _list_column.get_children():
@@ -536,15 +537,18 @@ func _on_delete() -> void:
 	dialog.popup()
 
 func _do_delete(profile_id: String, name: String, was_active: bool) -> void:
-	if not _profile().delete_profile(profile_id):
+	var manager := _profile()
+	if not manager.delete_profile(profile_id):
 		_flash("That profile could not be deleted.")
 		return
+	if not is_inside_tree() or is_queued_for_deletion(): return
 	if was_active:
 		active_profile_changed.emit()
+		if not is_inside_tree() or is_queued_for_deletion(): return
 		# With no profile left the game is at first run; this screen (and the profile screen under
 		# it) has nothing to describe, so it closes itself rather than showing an empty roster over
 		# the first-run prompt the ProfileBar has just raised.
-		if not _profile().has_profile():
+		if not manager.has_profile():
 			back_requested.emit()
 			return
 	_flash("Deleted '%s'." % name)

@@ -106,7 +106,7 @@ func _give_loot() -> void:
 	if credits > 0:
 		# Greed GOLD_FIND scales coin from this loot source (×1.0 with no perk).
 		var granted_credits: int = int(round(credits * SkillEffects.get_mult(SkillEffectDef.Channel.GOLD_FIND)))
-		CurrencyMgr.add_credits(granted_credits)
+		CurrencyMgr.add_credits(granted_credits, "Loot reward", "ff27")
 		lines.append("%d Credits" % granted_credits)
 	# Greed LOOT_QUANTITY scales each rolled item stack (×1.0 with no perk; a real stack never drops below 1).
 	var loot_mult: float = SkillEffects.get_mult(SkillEffectDef.Channel.LOOT_QUANTITY)

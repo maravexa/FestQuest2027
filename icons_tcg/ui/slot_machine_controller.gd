@@ -190,6 +190,7 @@ var _spins_remaining: int = 0
 var _spinning: bool = false
 ## True once configure() has run. Until then the pool and the spin count are both meaningless, and
 ## the caption says so rather than reporting a zero it does not actually know yet.
+var reward_game_id := "icons_and_minions"
 var _configured: bool = false
 ## Optional host guard for rewards bound to an initiating profile.
 var payout_guard: Callable = Callable()
@@ -624,7 +625,7 @@ func _do_spin() -> void:
 			await _flash_outcome(COLLECTABLE_BORDER)
 			await _wait(RESULT_HOLD - WIN_FLASH_DURATION)
 		"jackpot":
-			CurrencyMgr.add_doubloons(JACKPOT_DOUBLOONS)
+			CurrencyMgr.add_doubloons(JACKPOT_DOUBLOONS, "Reel jackpot", reward_game_id)
 			jackpot_won.emit(JACKPOT_DOUBLOONS)
 			await _flash_outcome(JACKPOT_BORDER)
 			await _wait(RESULT_HOLD - WIN_FLASH_DURATION)

@@ -89,6 +89,10 @@ func _ready() -> void:
 	for dimensions: Vector2i in [Vector2i(1920,1080), Vector2i(960,540), Vector2i(480,800), Vector2i(800,450)]:
 		viewport.size = dimensions
 		await frames(12)
+		if profile._compact_profile_actions.visible:
+			check("compact profile actions stay inside viewport " + str(dimensions), viewport.get_visible_rect().encloses(profile._compact_profile_actions.get_global_rect()))
+			check("compact profile retains four customization actions", profile._compact_profile_actions.get_child(0).get_child_count() == 5)
+			continue
 		var banner_ratio: float = profile._landing_banner_panel.size.x / maxf(profile._landing_banner_panel.size.y, 1.0)
 		check("profile banner keeps fixed ratio " + str(dimensions), absf(banner_ratio - 5.14) < 0.08)
 		var board_rect: Rect2 = profile._landing_board_button.get_global_rect()
@@ -209,9 +213,9 @@ func _ready() -> void:
 		var title_font: int = mini._title.get_theme_font_size("font_size")
 		var play_font: int = mini._play_button.get_theme_font_size("font_size")
 		check("title leads Play and progress type " + str(dimensions), title_font > play_font and play_font > mini._description.get_theme_font_size("font_size") and play_font > mini._achievements.get_theme_font_size("font_size"))
-		for control: Control in [mini._title, mini._description, mini._achievements, mini._play_button, mini._mods_button, mini._leave_button]:
+		for control: Control in [mini._title, mini._description, mini._achievements, mini._play_button, mini._mods_button]:
 			check("launcher text and actions stay visible " + str(dimensions), viewport.get_visible_rect().encloses(control.get_global_rect()) and control.get_global_rect().position.y >= ProfileBar.BAR_BOTTOM)
-		for button: Button in [mini._mods_button, mini._leave_button]:
+		for button: Button in [mini._mods_button]:
 			check("footer matches preview type " + str(dimensions), button.get_theme_font_size("font_size") == mini._code_font and button.size.y >= 48)
 		for index: int in mini._games.size():
 			mini._select_page(index)

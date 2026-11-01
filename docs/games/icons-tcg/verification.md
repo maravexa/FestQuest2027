@@ -46,7 +46,7 @@ input release, and mounted hover preview. It checks generated resistance text fo
 implicit single-element and explicit multi-element coverage without changing authored data.
 
 `ui_consistency` mounts core and TD shops at logical 1024×600 and 600×900,
-checks responsive inventory geometry while preserving exact deck columns, and
+checks responsive inventory geometry and exact deck columns after navigating to the visible Details pane, and
 checks achievement filter identity and combat-log popup lifetime/theme contexts.
 
 `faction_orbs` checks all core faction defaults, circular transparency, live filter/detail
@@ -82,7 +82,7 @@ the helper owns presentation, not filtering policy or card data.
 `iconic_elements_collection_layout` checks the opted-in responsive catalogue at
 logical 1024×600 and 600×900 sizes: fewer fixed-ratio columns, separate regions,
 a restorable narrow filter panel, reachable Buy/Sell tabs and shop actions, and
-scroll-owned detail rules. Exact-column core and mini-game deck panes retain their existing layout.
+scroll-owned detail rules. Exact-column core and mini-game deck panes retain their existing layout; narrow screens navigate between Filters, Cards and Details rather than showing three simultaneous columns.
 Rendered inspection remains separate from these geometry assertions.
 
 `ruleset_host` checks core/Elements provider selection, host identities, optional-pack
@@ -262,7 +262,7 @@ actual EtG collection writes without core card grants.
 `iconic_elements_onboarding` exercises first-entry starter selection with the real
 shared profile-creator component, cancellation without allocation, per-profile
 persistence, existing-save migration and the common entry gate. Collection checks
-cover the larger three-by-four element filters with a separate Chroma control.
+cover adaptive element-filter columns, a separate Chroma control and scroll reachability through the filter accordion.
 Profile-writing fixtures use the runner's disposable XDG directories.
 
 `iconic_elements_interactions` uses actual viewport clicks for play/activation,

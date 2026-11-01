@@ -1356,9 +1356,9 @@ func _on_battle_finished(result: String, action: String) -> void:
 			# dodge the cost of losing, which is exactly what this penalty discourages. The player
 			# was warned of the cost on the quit-confirmation dialog. Clamped to their balance so it
 			# can never push doubloons negative.
-			var penalty: int = mini(_compute_loss_penalty(), CurrencyMgr.get_doubloons_raw())
+			var penalty: int = mini(_compute_loss_penalty(), CurrencyMgr.get_currency(str(preload("res://shared/util/game_currency.gd").for_context(0).currency_id)))
 			if penalty > 0:
-				CurrencyMgr.spend_doubloons(penalty)
+				CurrencyMgr.spend_doubloons(penalty, "Match loss penalty", "icons_and_minions")
 
 	# Exiting a gamemode after a win or loss is a checkpoint for new achievements and banners: by
 	# now the match's wins/losses (including the per-faction win tally that unlocks faction
@@ -1481,7 +1481,7 @@ func _award_match_doubloons(_result: String, match_manager: TCGMatchManager) -> 
 		if not tutorial_won:
 			return 0
 		_stats().record_tutorial_completed(_tutorial_level_id)
-		CurrencyMgr.add_doubloons(TutorialLevels.COMPLETION_DOUBLOONS)
+		CurrencyMgr.add_doubloons(TutorialLevels.COMPLETION_DOUBLOONS, "Tutorial completion", "icons_and_minions")
 		return TutorialLevels.COMPLETION_DOUBLOONS
 
 	# Tournament rewards depend on the completed bracket, on their own track — handle it first.
@@ -1514,13 +1514,13 @@ func _award_match_doubloons(_result: String, match_manager: TCGMatchManager) -> 
 		# negative amount actually deducted is returned so the defeat screen can display it.
 		if _campaign_mode and match_manager != null \
 				and match_manager.match_state == TCGMatchManager.MatchState.DEFEAT:
-			var penalty: int = mini(_compute_loss_penalty(), CurrencyMgr.get_doubloons_raw())
+			var penalty: int = mini(_compute_loss_penalty(), CurrencyMgr.get_currency(str(preload("res://shared/util/game_currency.gd").for_context(0).currency_id)))
 			if penalty > 0:
-				CurrencyMgr.spend_doubloons(penalty)
+				CurrencyMgr.spend_doubloons(penalty, "Match loss penalty", "icons_and_minions")
 				return -penalty
 		return 0
 	var reward: int = maxi(int(round(base * _reward_multiplier)), 0)
-	CurrencyMgr.add_doubloons(reward)
+	CurrencyMgr.add_doubloons(reward, "Match reward", "icons_and_minions")
 	return reward
 
 ## Settles one double-elimination match, enforcing the all-or-nothing reward rule, and folds the
@@ -1568,7 +1568,7 @@ func _award_tournament_match(match_manager: TCGMatchManager) -> int:
 	var base: int = _compute_base_reward(match_manager)
 	var reward: int = maxi(int(round(base * _reward_multiplier)), 0)
 	if reward > 0:
-		CurrencyMgr.add_doubloons(reward)
+		CurrencyMgr.add_doubloons(reward, "Match reward", "icons_and_minions")
 	return reward
 
 ## Rolls the doubloon penalty for a lost Campaign match: a random value across 40% of the

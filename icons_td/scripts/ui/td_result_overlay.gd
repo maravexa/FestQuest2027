@@ -17,6 +17,7 @@ func configure_spoils(run: Dictionary, tier: int) -> void:
 		body.remove_child(child)
 		child.queue_free()
 	slot_machine = SlotMachineController.new()
+	slot_machine.reward_game_id = "icons_td"
 	slot_machine.show_header = false
 	slot_machine.show_spin_button = false
 	slot_machine.size_flags_horizontal = Control.SIZE_SHRINK_CENTER

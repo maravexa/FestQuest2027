@@ -58,7 +58,7 @@ func buy_hull(hull_id: StringName, ship_name: String) -> StringName:
 	if hull == null:
 		purchase_failed.emit("That hull no longer exists.")
 		return &""
-	if not CurrencyMgr.spend_credits(hull.cost):
+	if not CurrencyMgr.spend_credits(hull.cost, "Shipyard purchase", "ff27"):
 		purchase_failed.emit("Not enough Credits — the %s costs %d." % [hull.display_name, hull.cost])
 		return &""
 
@@ -142,7 +142,7 @@ func install_part(ship_id: StringName, socket_id: String, part_id: StringName) -
 		return false
 	if bp.part_for(socket_id) == String(part_id):
 		return false  # already installed — no charge, no change.
-	if part.cost > 0 and not CurrencyMgr.spend_credits(part.cost):
+	if part.cost > 0 and not CurrencyMgr.spend_credits(part.cost, "Shipyard purchase", "ff27"):
 		purchase_failed.emit("Not enough Credits — %s costs %d." % [part.display_name, part.cost])
 		return false
 	bp.parts[socket_id] = String(part_id)

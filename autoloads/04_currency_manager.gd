@@ -14,6 +14,8 @@ const CURRENCY_FILE := "currency.json"
 # Profile JSON round-trips numbers through IEEE doubles. Keep exact whole-unit balances.
 const MAX_CUSTOM_CURRENCY := 9007199254740991
 const ProfileJSON = preload("res://shared/util/profile_json.gd")
+var _core_history: Dictionary = {}
+var _account_transactions: Dictionary = {}
 var _transactions: Dictionary = {}
 var _storage_revision := -1
 var _storage_scope := ""
@@ -22,7 +24,7 @@ var _currency_definitions: Dictionary = {}
 
 ## Definitions are runtime presentation metadata; profile balances live independently of enabled mods.
 func register_currency(currency_id: String, definition: Dictionary) -> Error:
-	if not _valid_currency_id(currency_id) or str(definition.get("name", "")).is_empty():
+	if currency_id in ["doubloons", "credits"] or not _valid_currency_id(currency_id) or str(definition.get("name", "")).is_empty():
 		return ERR_INVALID_PARAMETER
 	for key: String in ["name", "icon_path", "symbol_overlay"]:
 		if definition.has(key) and not definition[key] is String:
@@ -31,17 +33,24 @@ func register_currency(currency_id: String, definition: Dictionary) -> Error:
 	return OK
 
 func get_currency_definition(currency_id: String) -> Dictionary:
+	if currency_id == "doubloons": return {"name": "Doubloons"}
+	if currency_id == "credits": return {"name": "Credits", "symbol_overlay": "C"}
 	return _currency_definitions.get(currency_id, {}).duplicate(true)
 
 func get_currency(currency_id: String) -> int:
 	_recover_pending_read()
+	if currency_id == "doubloons": return _doubloons
+	if currency_id == "credits": return _credits
 	return int(_custom_currencies.get(currency_id, {}).get("balance", 0))
 
 func get_lifetime_currency(currency_id: String) -> int:
 	_recover_pending_read()
+	if currency_id == "doubloons": return _lifetime_doubloons
 	return int(_custom_currencies.get(currency_id, {}).get("lifetime", 0))
 
-func apply_currency_transaction(currency_id: String, identity: String, delta: int, files: Dictionary, profile_id: String, refund_on_interrupt: bool = false, reason: String = "") -> Error:
+func apply_currency_transaction(currency_id: String, identity: String, delta: int, files: Dictionary, profile_id: String, refund_on_interrupt: bool = false, reason: String = "", game_id: String = "") -> Error:
+	if currency_id in ["doubloons", "credits"]:
+		return apply_profile_transaction(identity, delta, files, profile_id, refund_on_interrupt, false, reason, game_id, currency_id)
 	if not _currency_definitions.has(currency_id):
 		return ERR_UNCONFIGURED
 	if identity.is_empty() or not _profile().has_profile() or str(_profile().get_profile_id()) != profile_id:
@@ -62,7 +71,7 @@ func apply_currency_transaction(currency_id: String, identity: String, delta: in
 	if not entry.has("history"):
 		entry.history = [_history_row(currency_id, "opening", before, 0, "Opening balance — tracking began", true)]
 	if delta != 0:
-		entry.history.append(_history_row(currency_id, identity, before, delta, reason if not reason.is_empty() else _transaction_reason(identity)))
+		entry.history.append(_history_row(currency_id, identity, before, delta, reason if not reason.is_empty() else _transaction_reason(identity), false, game_id))
 	entry.balance = int(entry.balance) + delta
 	entry.lifetime = int(entry.lifetime) + maxi(delta, 0)
 	entry.transactions[identity] = true
@@ -79,15 +88,21 @@ func apply_currency_transaction(currency_id: String, identity: String, delta: in
 ## The opening balance is observed now, never backdated into fabricated history.
 func ensure_currency_history(currency_id: String) -> Error:
 	if not _profile().has_profile(): return ERR_UNAUTHORIZED
+	if currency_id in ["doubloons", "credits"]:
+		if _prepare_mutation() != OK: return ERR_CANT_OPEN
+		_record_core(currency_id, get_currency(currency_id), 0, "Opening balance — earlier reasons unknown", "", "opening")
+		return _save_to_disk()
 	return apply_currency_transaction(currency_id, "currency-history-opening:v1", 0, {}, str(_profile().get_profile_id()))
 
 func get_currency_history(currency_id: String) -> Array:
 	_recover_pending_read()
+	if currency_id in ["doubloons", "credits"]: return _core_history.get(currency_id, []).duplicate(true)
 	return _custom_currencies.get(currency_id, {}).get("history", []).duplicate(true)
 
-func _history_row(currency_id: String, identity: String, before: int, delta: int, reason: String, opening := false) -> Dictionary:
+func _history_row(currency_id: String, identity: String, before: int, delta: int, reason: String, opening := false, game_id := "") -> Dictionary:
 	return {"kind": "detail", "match_id": identity, "match_count": 1, "settled_at": int(Time.get_unix_time_from_system()),
 		"score_before": before, "score_delta": delta, "score_after": before + delta,
+		"game_id": game_id if not game_id.is_empty() else ("iconic_elements" if currency_id.begins_with("iconic_elements:") and not opening else ""),
 		"won": delta >= 0, "reason": reason, "opening": opening, "currency_id": currency_id}
 
 func _transaction_reason(identity: String) -> String:
@@ -96,15 +111,26 @@ func _transaction_reason(identity: String) -> String:
 	if identity.begins_with("iconic_elements:spin:"): return "Spoils of War reel reward"
 	if identity.begins_with("iconic_elements:reward:"): return "Campaign reward"
 	if identity.begins_with("iconic_elements:dev:"): return "Developer balance adjustment"
-	return "Balance adjustment"
+	return "Balance adjustment — reason unspecified"
 
 func _valid_currency_id(currency_id: String) -> bool:
-	var parts := currency_id.split(":")
-	return parts.size() == 2 and not parts[0].is_empty() and not parts[1].is_empty()
+	var legacy_parts := currency_id.split(":")
+	if legacy_parts.size() == 2 and not legacy_parts[0].is_empty() and not legacy_parts[1].is_empty(): return true
+	if currency_id.is_empty(): return false
+	for character: String in currency_id:
+		if not (character.to_lower() in "abcdefghijklmnopqrstuvwxyz0123456789_:-"): return false
+	return true
 
 ## Atomically coordinates profile documents with an idempotent currency mutation.
 ## A non-OK result can leave a committed journal: retry the SAME identity.
-func apply_profile_transaction(identity: String, delta: int, files: Dictionary, profile_id: String, refund_on_interrupt: bool = false, defer_publish: bool = false) -> Error:
+func apply_profile_transaction(identity: String, delta: int, files: Dictionary, profile_id: String, refund_on_interrupt: bool = false, defer_publish: bool = false, reason: String = "", game_id: String = "", account_id: String = "doubloons") -> Error:
+	var declared := _declared_currency(game_id, account_id)
+	if declared not in ["doubloons", "credits"]:
+		return apply_currency_transaction(declared, identity, delta, files, profile_id, refund_on_interrupt, reason, game_id)
+	account_id = declared
+
+	if account_id not in ["doubloons", "credits"]: return ERR_INVALID_PARAMETER
+	if identity.is_empty(): return ERR_INVALID_PARAMETER
 	if identity.is_empty() or not _profile().has_profile() or str(_profile().get_profile_id()) != profile_id:
 		return ERR_UNAUTHORIZED
 	if files.has(CURRENCY_FILE):
@@ -114,15 +140,26 @@ func apply_profile_transaction(identity: String, delta: int, files: Dictionary, 
 	var recovered := _prepare_mutation()
 	if recovered != OK:
 		return recovered
-	if _transactions.has(identity):
+	var receipts: Dictionary = _transactions if account_id == "doubloons" else _account_transactions.get(account_id, {})
+	if receipts.has(identity):
 		return OK
-	if _doubloons + delta < 0:
+	var balance := get_currency(account_id)
+	if delta > 0 and balance > MAX_CUSTOM_CURRENCY - delta: return ERR_INVALID_PARAMETER
+	if balance + delta < 0:
 		return ERR_UNAVAILABLE
 	var value := serialize()
-	value.doubloons += delta
-	value.lifetime_doubloons += maxi(delta, 0)
-	value.transactions = _transactions.duplicate(true)
-	value.transactions[identity] = true
+	var rows: Array = value.core_history.get(account_id, []).duplicate(true)
+	if rows.is_empty(): rows.append(_history_row(account_id, "opening", balance, 0, "Opening balance — earlier reasons unknown", true))
+	if delta != 0: rows.append(_history_row(account_id, identity, balance, delta, reason if not reason.is_empty() else "Balance adjustment — reason unspecified", false, game_id))
+	value.core_history[account_id] = rows
+	value[account_id] += delta
+	if account_id == "doubloons": value.lifetime_doubloons += maxi(delta, 0)
+	if account_id == "doubloons":
+		value.transactions = _transactions.duplicate(true)
+		value.transactions[identity] = true
+	else:
+		value.account_transactions[account_id] = receipts.duplicate(true)
+		value.account_transactions[account_id][identity] = true
 	var documents := files.duplicate(true)
 	documents[CURRENCY_FILE] = value
 	var rollback := {CURRENCY_FILE: serialize()} if refund_on_interrupt else {}
@@ -167,11 +204,22 @@ func _valid_currency(value: Dictionary) -> bool:
 	for identity: Variant in value.get("transactions", {}):
 		if not identity is String or value.transactions[identity] != true:
 			return false
+	var account_receipts: Variant = value.get("account_transactions", {})
+	if not account_receipts is Dictionary: return false
+	for account: Variant in account_receipts:
+		if account != "credits" or not account_receipts[account] is Dictionary: return false
+		for identity: Variant in account_receipts[account]:
+			if not identity is String or account_receipts[account][identity] != true: return false
+	var core: Variant = value.get("core_history", {})
+	if not core is Dictionary: return false
+	for id: Variant in core:
+		if id not in ["doubloons", "credits"] or not core[id] is Array: return false
+		if not preload("res://shared/util/currency_ledger.gd").reconcile(core[id], str(id), int(value[id])).is_empty(): return false
 	var custom: Variant = value.get("custom_currencies", {})
 	if not custom is Dictionary:
 		return false
 	for currency_id: Variant in custom:
-		if not currency_id is String or not _valid_currency_id(currency_id) or not custom[currency_id] is Dictionary:
+		if not currency_id is String or not _valid_currency_id(currency_id) or currency_id in ["doubloons", "credits"] or not custom[currency_id] is Dictionary:
 			return false
 		var entry: Dictionary = custom[currency_id]
 		for key: String in ["balance", "lifetime"]:
@@ -224,6 +272,8 @@ func _profile() -> Node:
 ## Resets currency for a freshly created (or deleted) profile and persists it.
 ## Called by ProfileMgr; starting_doubloons seeds the new profile's purse.
 func reset_for_new_profile(starting_doubloons: int) -> void:
+	_core_history.clear()
+	_account_transactions.clear()
 	_transactions.clear()
 	_custom_currencies.clear()
 	_storage_scope = str(_profile().get_profile_dir()) if _profile().has_profile() else ""
@@ -237,9 +287,10 @@ func reset_for_new_profile(starting_doubloons: int) -> void:
 
 ## Directly sets the doubloon total (dev/testing tool — used by the splash-screen
 ## doubloon editor to exercise currency-gated features on a fresh save).
-func set_doubloons(copper_amount: int) -> void:
+func set_doubloons(copper_amount: int, reason: String = "Developer balance adjustment", game_id: String = "") -> void:
 	if _prepare_mutation() != OK:
 		return
+	_record_core("doubloons", _doubloons, maxi(copper_amount, 0) - _doubloons, reason, game_id)
 	_doubloons = maxi(copper_amount, 0)
 	if _save_to_disk() != OK:
 		_load_from_disk()
@@ -250,11 +301,17 @@ func set_doubloons(copper_amount: int) -> void:
 # Doubloons
 # ---------------------------------------------------------------------------
 
-func add_doubloons(copper_amount: int) -> void:
+func add_doubloons(copper_amount: int, reason: String = "Balance adjustment — reason unspecified", game_id: String = "") -> void:
+	var declared := _declared_currency(game_id, "doubloons")
+	if declared != "doubloons":
+		apply_currency_transaction(declared, Crypto.new().generate_random_bytes(16).hex_encode(), copper_amount, {}, str(_profile().get_profile_id()), false, reason, game_id)
+		return
+
 	if _prepare_mutation() != OK:
 		return
 	if _doubloons + copper_amount < 0:
 		return
+	_record_core("doubloons", _doubloons, copper_amount, reason, game_id)
 	_doubloons += copper_amount
 	if copper_amount > 0:
 		_lifetime_doubloons += copper_amount
@@ -264,11 +321,18 @@ func add_doubloons(copper_amount: int) -> void:
 	doubloons_changed.emit(_doubloons)
 
 ## Attempts to spend copper_amount doubloons. Returns false if insufficient.
-func spend_doubloons(copper_amount: int) -> bool:
+func spend_doubloons(copper_amount: int, reason: String = "Balance adjustment — reason unspecified", game_id: String = "") -> bool:
+	var declared := _declared_currency(game_id, "doubloons")
+	if declared != "doubloons":
+		if copper_amount < 0: return false
+		var result := apply_currency_transaction(declared, Crypto.new().generate_random_bytes(16).hex_encode(), -copper_amount, {}, str(_profile().get_profile_id()), false, reason, game_id)
+		return result == OK
+
 	if copper_amount < 0 or _prepare_mutation() != OK:
 		return false
 	if _doubloons < copper_amount:
 		return false
+	_record_core("doubloons", _doubloons, -copper_amount, reason, game_id)
 	_doubloons -= copper_amount
 	if _save_to_disk() != OK:
 		_load_from_disk()
@@ -300,11 +364,17 @@ func get_doubloons_display() -> Dictionary:
 # Credits
 # ---------------------------------------------------------------------------
 
-func add_credits(amount: int) -> void:
+func add_credits(amount: int, reason: String = "Balance adjustment — reason unspecified", game_id: String = "") -> void:
+	var declared := _declared_currency(game_id, "credits")
+	if declared != "credits":
+		apply_currency_transaction(declared, Crypto.new().generate_random_bytes(16).hex_encode(), amount, {}, str(_profile().get_profile_id()), false, reason, game_id)
+		return
+
 	if _prepare_mutation() != OK:
 		return
 	if _credits + amount < 0:
 		return
+	_record_core("credits", _credits, amount, reason, game_id)
 	_credits += amount
 	if _save_to_disk() != OK:
 		_load_from_disk()
@@ -312,11 +382,18 @@ func add_credits(amount: int) -> void:
 	credits_changed.emit(_credits)
 
 ## Attempts to spend credits. Returns false if insufficient.
-func spend_credits(amount: int) -> bool:
+func spend_credits(amount: int, reason: String = "Balance adjustment — reason unspecified", game_id: String = "") -> bool:
+	var declared := _declared_currency(game_id, "credits")
+	if declared != "credits":
+		if amount < 0: return false
+		var result := apply_currency_transaction(declared, Crypto.new().generate_random_bytes(16).hex_encode(), -amount, {}, str(_profile().get_profile_id()), false, reason, game_id)
+		return result == OK
+
 	if amount < 0 or _prepare_mutation() != OK:
 		return false
 	if _credits < amount:
 		return false
+	_record_core("credits", _credits, -amount, reason, game_id)
 	_credits -= amount
 	if _save_to_disk() != OK:
 		_load_from_disk()
@@ -347,11 +424,15 @@ func serialize() -> Dictionary:
 		"lifetime_doubloons": _lifetime_doubloons,
 		"transactions": _transactions.duplicate(true),
 		"custom_currencies": _custom_currencies.duplicate(true),
+		"core_history": _core_history.duplicate(true),
+		"account_transactions": _account_transactions.duplicate(true),
 	}
 
 func deserialize(data: Dictionary) -> void:
 	if not _valid_currency(data) or _prepare_mutation() != OK:
 		return
+	_record_core("doubloons", _doubloons, int(data.get("doubloons", 0)) - _doubloons, "Save-slot balance restore", "")
+	_record_core("credits", _credits, int(data.get("credits", 0)) - _credits, "Save-slot balance restore", "")
 	_doubloons = data.get("doubloons", 0)
 	_credits = data.get("credits", 0)
 	# Legacy saves predate lifetime tracking — seed it from the current balance so the
@@ -406,6 +487,8 @@ func _ensure_storage_scope(scope: String) -> void:
 		return
 	_storage_scope = scope
 	_storage_revision = -1
+	_core_history.clear()
+	_account_transactions.clear()
 	_transactions.clear()
 	_custom_currencies.clear()
 	_doubloons = 0
@@ -434,6 +517,8 @@ func _load_from_disk() -> void:
 	var parsed: Variant = JSON.parse_string(text)
 	if parsed is Dictionary and _valid_currency(parsed):
 		_storage_revision = ProfileJSON.revision(str(_profile().get_profile_dir()))
+		_account_transactions = parsed.get("account_transactions", {}).duplicate(true)
+		_core_history = parsed.get("core_history", {}).duplicate(true)
 		_custom_currencies = parsed.get("custom_currencies", {}).duplicate(true)
 		_transactions = parsed.get("transactions", {}).duplicate(true) if parsed.get("transactions", {}) is Dictionary else {}
 		_doubloons = int((parsed as Dictionary).get("doubloons", 0))
@@ -441,3 +526,28 @@ func _load_from_disk() -> void:
 		_lifetime_doubloons = int((parsed as Dictionary).get("lifetime_doubloons", _doubloons))
 	# [PERSIST-DIAG] Parsed values actually applied to runtime state.
 	DebugLog.persist("[PERSIST-DIAG] CurrencyMgr load applied — doubloons=%d credits=%d lifetime=%d" % [_doubloons, _credits, _lifetime_doubloons])
+
+func _record_core(id: String, before: int, delta: int, reason: String, game_id: String, identity := "") -> void:
+	if not _core_history.has(id): _core_history[id] = [_history_row(id, "opening", before, 0, "Opening balance — earlier reasons unknown", true)]
+	if delta == 0: return
+	_core_history[id].append(_history_row(id, identity if not identity.is_empty() else Crypto.new().generate_random_bytes(16).hex_encode(), before, delta, reason, false, game_id))
+
+func account_ids() -> Array:
+	_recover_pending_read()
+	var ids: Array = ["doubloons", "credits"]
+	for id: String in _currency_definitions:
+		if id not in ids: ids.append(id)
+	for id: String in _custom_currencies:
+		if id not in ids: ids.append(id)
+	return ids
+
+## Resolve presentation declarations at the mutation boundary without changing callers' pricing.
+func _declared_currency(game_id: String, fallback: String) -> String:
+	if game_id.is_empty(): return fallback
+	var loader := get_node_or_null("/root/PluginLoader")
+	if loader == null or loader.get_plugin(StringName(game_id)) == null: return fallback
+	var info: Dictionary = loader.get_ui_descriptor(StringName(game_id), false)
+	var id := str(info.get("currency_id", fallback))
+	if id not in ["doubloons", "credits"]:
+		register_currency(id, {"name": str(info.currency_label), "icon_path": str(info.currency_icon)})
+	return id

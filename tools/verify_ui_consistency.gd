@@ -116,6 +116,10 @@ func _check_builder(td_mode: bool, logical_size: Vector2i, capture_name: String)
 	await frames(4)
 	check(builder._deck_grid_browser._columns == 4,
 		"%s deck pane retains exact four-column mode" % capture_name)
+	if builder._shell._narrow_catalogue_layout:
+		builder._shell._compact_page = 2
+		builder._shell._show_compact_page()
+		await frames(4)
 	builder._shell.detail_wrap.set_expanded(true)
 	await frames(4)
 	check(builder._deck_grid_browser._columns == 8,

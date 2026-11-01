@@ -6,6 +6,7 @@ const FILE_NAME := "iconic_elements_oracle.json"
 const CURRENCY_ID := "iconic_elements:electrum"
 const ZODIAC := ["", "Capricorn", "Scorpio", "Libra", "Taurus", "Aries", "Leo", "Pisces", "Virgo", "Aquarius", "Sagittarius", "Cancer", "Gemini"]
 const PET_BATTLES := 3
+const VISION_MATCHES := 7
 const FORTUNE_OPENINGS := [
 	"The sign of %s turns toward %s.",
 	"Under %s, the Oracle draws %s from the dark.",
@@ -65,6 +66,8 @@ func load_record() -> bool:
 		_record[key] = int(_record.get(key, 0))
 	_record["fortune_text"] = str(_record.get("fortune_text", ""))
 	_record["pet_id"] = str(_record.get("pet_id", ""))
+	_record["vision_matches"] = int(_record.get("vision_matches", 0))
+	_record["vision_receipts"] = _record.get("vision_receipts", {}).duplicate(true)
 	if not _record.card_id.is_empty() and _record.fortune_text.is_empty():
 		_record.fortune_text = _fallback_fortune(_record)
 	return true
@@ -80,6 +83,13 @@ func _valid(value: Dictionary) -> bool:
 			return false
 	if not value.get("fortune_text", "") is String or not value.get("pet_id", "") is String:
 		return false
+	var vision: Variant = value.get("vision_matches", 0)
+	if not (vision is int or vision is float) or not is_finite(float(vision)) or float(vision) != floorf(float(vision)) or int(vision) < 0 or int(vision) > VISION_MATCHES:
+		return false
+	var receipts: Variant = value.get("vision_receipts", {})
+	if not receipts is Dictionary: return false
+	for identity: Variant in receipts:
+		if not identity is String or identity.is_empty() or not receipts[identity] is bool: return false
 	var pet_id := str(value.get("pet_id", ""))
 	var pet_battles := int(value.get("pet_battles", 0))
 	if pet_battles < 0 or pet_battles > PET_BATTLES or pet_id.is_empty() != (pet_battles == 0):
@@ -125,6 +135,26 @@ func consume_pet_battle(expected_id: String) -> bool:
 		return false
 	_record = candidate
 	return true
+
+## Durable admission receipt; even an unassisted match is recorded so a later spin cannot
+## retroactively spend a charge when that same match resumes.
+func vision_remaining() -> int:
+	return int(_record.get("vision_matches", 0)) if load_record() else 0
+
+func consume_vision_match(identity: String) -> Error:
+	if identity.is_empty(): return ERR_INVALID_PARAMETER
+	if not load_record(): return ERR_CANT_OPEN
+	if _record.vision_receipts.has(identity): return OK
+	var candidate := _record.duplicate(true)
+	var used: bool = int(candidate.vision_matches) > 0
+	candidate.vision_receipts[identity] = used
+	if used: candidate.vision_matches = int(candidate.vision_matches) - 1
+	var result := ProfileJSON.write(_scope.path_join(FILE_NAME), candidate)
+	if result != OK:
+		error = "Oracle could not record this match. Retry or exit before playing."
+		return result
+	_record = candidate
+	return OK
 
 func eligible_cards(element: int, nymph: bool) -> Array[String]:
 	var result: Array[String] = []
@@ -201,7 +231,8 @@ func claim(day: int = -1, seed_value: int = -1) -> Dictionary:
 	var electrum: int = collection.sell_price(id)
 	var fortune := {"version": 1, "last_day": today, "card_id": id, "element": element,
 		"electrum": electrum, "fortune_text": _roll_fortune(catalog.cards[id], element, rng),
-		"pet_id": pet_id, "pet_battles": PET_BATTLES}
+		"pet_id": pet_id, "pet_battles": PET_BATTLES,
+		"vision_matches": VISION_MATCHES, "vision_receipts": _record.get("vision_receipts", {}).duplicate(true)}
 	var status := CurrencyMgr.apply_currency_transaction(CURRENCY_ID, "oracle:%d" % today, electrum,
 		{FILE_NAME: fortune, Collection.FILE_NAME: prepared.data}, _profile_id)
 	if status != OK:

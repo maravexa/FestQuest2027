@@ -10,6 +10,7 @@ const GOLD := Color("e8c77c")
 const GRID := Color(0.55, 0.60, 0.70, 0.22)
 const WIN := Color("67d47a")
 const LOSS := Color("e5484d")
+var axis_font_size := 17
 const LINE := &"line"
 const CANDLE := &"candle"
 const POINTS := &"points"
@@ -120,7 +121,8 @@ func _count(entry: Dictionary) -> int:
 
 
 func _plot_rect() -> Rect2:
-	return Rect2(Vector2(76, 28), Vector2(maxf(1.0, size.x - 104.0), maxf(1.0, size.y - 92.0)))
+	var left := maxf(76.0, axis_font_size * 4.5)
+	return Rect2(Vector2(left, 28), Vector2(maxf(1.0, size.x - left - 28.0), maxf(1.0, size.y - 92.0)))
 
 
 func _score_bounds() -> Vector2:
@@ -174,13 +176,13 @@ func _draw() -> void:
 	var plot := _plot_rect()
 	var bounds := _score_bounds()
 	var font := get_theme_default_font()
-	var font_size := 17
+	var font_size := axis_font_size
 	for step: int in 5:
 		var ratio := float(step) / 4.0
 		var y := plot.end.y - plot.size.y * ratio
 		draw_line(Vector2(plot.position.x, y), Vector2(plot.end.x, y), GRID, 1.0)
 		var score := lerpf(bounds.x, bounds.y, ratio)
-		draw_string(font, Vector2(8, y + 6), str(roundi(score)), HORIZONTAL_ALIGNMENT_RIGHT, 56, font_size, UITextStandard.COLOR_MUTED)
+		draw_string(font, Vector2(8, y + 6), str(roundi(score)), HORIZONTAL_ALIGNMENT_RIGHT, plot.position.x - 20, font_size, UITextStandard.COLOR_MUTED)
 	draw_line(plot.position, Vector2(plot.position.x, plot.end.y), GOLD, 2.0)
 	draw_line(Vector2(plot.position.x, plot.end.y), plot.end, GOLD, 2.0)
 	_rebuild_points(plot, bounds)
@@ -206,7 +208,7 @@ func _draw() -> void:
 	for entry: Dictionary in entries:
 		total_matches += _count(entry)
 	var label := "" if plot.size.x < 300 else ("TXN" if axis_label == "TRANSACTION" and plot.size.x < 400 else axis_label)
-	draw_string(font, Vector2(plot.position.x, plot.end.y + 30), "%s %d" % [label, maxi(1, ceili(view_start))], HORIZONTAL_ALIGNMENT_LEFT, minf(200, plot.size.x * 0.5), font_size, UITextStandard.COLOR_MUTED)
+	draw_string(font, Vector2(plot.position.x, plot.end.y + 30), "%s %d" % [label, maxi(1, ceili(view_start))], HORIZONTAL_ALIGNMENT_LEFT, minf(maxf(200, font_size * 14), plot.size.x * 0.5), font_size, UITextStandard.COLOR_MUTED)
 	draw_string(font, Vector2(plot.get_center().x, plot.end.y + 30), "%s %d" % [label, ceili(view_end)], HORIZONTAL_ALIGNMENT_RIGHT, plot.size.x * 0.5, font_size, UITextStandard.COLOR_MUTED)
 
 

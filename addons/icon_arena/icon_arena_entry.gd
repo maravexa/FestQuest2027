@@ -20,6 +20,7 @@ func get_game_id() -> StringName:
 
 func get_ui_descriptor() -> Dictionary:
 	return {
+		"currency_id": "doubloons", "currency_label": "Doubloons", "currency_icon": "",
 		"display_name": get_display_name(),
 		"description": "",
 		"icon_hint": get_icon_hint(),

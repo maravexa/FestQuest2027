@@ -408,6 +408,10 @@ func run() -> void:
 	check(retry_flow.roll_spin().faces.is_empty() and original_owned() == before_retry + 1, "retry did not create an additional spin entitlement")
 	var menu: Control = load("res://mods/iconic_elements/scenes/main_menu.tscn").instantiate()
 	add_child(menu)
+	var menu_deadline := Time.get_ticks_msec() + 10000
+	while not menu.get_meta("menu_ready", false) and Time.get_ticks_msec() < menu_deadline:
+		await get_tree().process_frame
+	check(menu.get_meta("menu_ready", false), "campaign ready before match input")
 	menu._start_level(0)
 	menu.match_state.winner = 1
 	menu._reward_flow.settle()

@@ -20,6 +20,12 @@ func check(value: bool, message: String) -> void:
 		failures += 1
 		push_error("Elements collection: " + message)
 
+func ready_menu(menu: Control) -> void:
+	var deadline := Time.get_ticks_msec() + 10000
+	while not menu.get_meta("menu_ready", false) and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	check(menu.get_meta("menu_ready", false), "mounted menu reaches readiness before interactions")
+
 func frames() -> void:
 	for index in 5:
 		await get_tree().process_frame
@@ -130,6 +136,7 @@ func run() -> void:
 		check(AchievementMgr.is_unlocked(StringName("mod:iconic_elements:" + suffix)), "collection condition unlocks " + suffix)
 	var core := preload("res://icons_tcg/scenes/deck_builder.tscn").instantiate() as DeckBuilderController
 	add_child(core)
+	await ready_menu(core)
 	await frames()
 	check(core._shell.get_script() == preload("res://icons_tcg/ui/deck_shop_shell.gd"), "core deck builder uses the same extracted shell")
 	core._shell.controls_button.pressed.emit()
@@ -146,6 +153,7 @@ func run() -> void:
 	var view := CollectionView.new()
 	view.configure(catalog, true)
 	add_child(view)
+	await ready_menu(view)
 	await frames()
 	view._open_particle_editor()
 	await frames()
@@ -181,9 +189,9 @@ func run() -> void:
 			and service.can_purchase(str(card.id)))),
 		"shop definitions are purchasable and carry their Original element as the shared grouping key")
 	var compact_tile = view._inventory_browser._tiles[0]
-	var compact_cost := compact_tile._detail._stats_area.get_node("ElementsTopBar/Row/Cost") as RichTextLabel
-	check(compact_tile._detail.compact_mode and not compact_tile._detail._atk_ability_text.scroll_active
-		and compact_tile._detail._atk_ability_text.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+	var compact_cost := compact_tile._cost as RichTextLabel
+	check(compact_tile.compact_face and not compact_tile._rules.scroll_active
+		and compact_tile._rules.mouse_filter == Control.MOUSE_FILTER_IGNORE,
 		"tiny shop detail cards crop overflowing rules without nested scrolling")
 	check(compact_cost.autowrap_mode == TextServer.AUTOWRAP_OFF,
 		"tiny shop detail-card quanta costs stay on one line")
@@ -231,8 +239,8 @@ func run() -> void:
 	for count: Variant in view.service.owned_cards().values():
 		owned_total += int(count)
 	check(not view._shop_buy_scope and not view._inventory_browser._grouped
-		and view._inventory_browser._sort_field == "name" and view._inventory_browser._slots.size() == owned_total,
-		"Sell tab opens the alphabetical inventory with one tile per owned card instance")
+		and view._inventory_browser._sort_field == "guild" and view._inventory_browser._slots.size() == owned_total,
+		"Sell tab opens the element-sorted inventory with one tile per owned card instance")
 	check(view._inventory_count.text == "(%d cards)" % owned_total,
 		"Sell inventory count reports physical copies rather than grouped identities")
 	check(view.card_ids.all(func(card_id: String) -> bool: return view.service.owned_count(card_id) > 0)
@@ -268,7 +276,7 @@ func run() -> void:
 		"Buy tab restores the grouped Bazaar offer scope")
 	check(view._stat_filter.item_count == 6 and view._element_buttons.size() == 13, "stat and element filters use Elements fields")
 	var elements_grid: Node = view._element_buttons[1].get_parent()
-	check(elements_grid is GridContainer and elements_grid.columns == 3 and elements_grid.get_child_count() == 12, "twelve elements use three columns and four rows")
+	check(elements_grid is GridContainer and elements_grid.columns >= 1 and elements_grid.columns <= 12 and elements_grid.get_child_count() == 12, "twelve elements retain adaptive columns")
 	var previous_window_size := get_window().size
 	var previous_content_scale_size := get_window().content_scale_size
 	get_window().size = Vector2i(1024, 600)
@@ -279,12 +287,14 @@ func run() -> void:
 	check(view._inventory_browser._columns < 4 and view._inventory_browser._card_size.x >= 168.0
 		and is_equal_approx(view._inventory_browser._card_size.y / view._inventory_browser._card_size.x, 340.0 / 240.0),
 		"1024x600 catalogue sheds columns before fixed-ratio cards become unreadably narrow")
-	view._shell.filter_scroll.ensure_control_visible(view._type_buttons.back())
+	for section: Dictionary in view._filter_accordion.sections:
+		if section.title == "Types" and not section.open:
+			section.header.pressed.emit()
 	await frames()
-	var filter_viewport: Rect2 = view._shell.filter_scroll.get_global_rect()
-	check(view._type_buttons.all(func(button: Button) -> bool:
-		return filter_viewport.encloses(button.get_global_rect())),
-		"Elements type filters are reachable through their sidebar scroller at 1024x600 floor")
+	for button: Button in view._type_buttons:
+		view._shell.filter_scroll.ensure_control_visible(button)
+		await frames()
+		check(button.is_visible_in_tree() and view._shell.filter_scroll.get_global_rect().encloses(button.get_global_rect()), "each Elements type filter is reachable through its sidebar scroller")
 	check(not view._shell.filter_wrap.get_global_rect().intersects(view._shell.inventory_column.get_global_rect())
 		and not view._shell.inventory_column.get_global_rect().intersects(view._shell.detail_wrap.get_global_rect()),
 		"landscape filter, catalogue and detail regions remain separate siblings")
@@ -294,10 +304,10 @@ func run() -> void:
 	await frames()
 	check(get_viewport().get_visible_rect().size == Vector2(600, 900),
 		"Elements filter fixture applies its narrow logical viewport")
-	check(view._shell._narrow_catalogue_layout and view._shell.filter_wrap.is_collapsed()
-		and view._shell.filter_wrap.get_global_rect().end.x <= view._shell.inventory_column.get_global_rect().position.x
-		and view._shell.inventory_column.get_global_rect().end.x <= view._shell.detail_wrap.get_global_rect().position.x,
-		"narrow Elements filter slice, catalogue and detail remain separate siblings")
+	check(view._shell._narrow_catalogue_layout and view._shell._compact_nav.visible, "narrow Elements exposes pane navigation")
+	view._shell._compact_nav.get_child(2).pressed.emit()
+	await frames()
+	check(view._shell.detail_wrap.visible and not view._shell.inventory_column.visible, "narrow Details pane is separate from Cards")
 	var narrow_viewport := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
 	check(narrow_viewport.encloses(view._buy_tab.get_global_rect())
 		and narrow_viewport.encloses(view._sell_tab.get_global_rect())
@@ -328,7 +338,7 @@ func run() -> void:
 	view._filter_cards()
 	view._select_card(id)
 	view._bar.activate_deck_button()
-	check(not view.shop_mode and not view._buy.is_visible_in_tree() and view._inventory_browser._sort_field == "name", "profile deck button switches in place with alphabetical inventory")
+	check(not view.shop_mode and not view._buy.is_visible_in_tree() and view._inventory_browser._sort_field == "guild", "profile deck button switches in place with element-sorted inventory")
 	check(not view._inventory_browser._grouped and not view._deck_browser._grouped and not view._group_button.visible,
 		"deck building always shows individual inventory and deck copies")
 	check(view._deck_browser._slots.size() == view.working_deck.cards.size(),
@@ -390,6 +400,7 @@ func run() -> void:
 	var builder := CollectionView.new()
 	builder.configure(catalog, false)
 	add_child(builder)
+	await ready_menu(builder)
 	await frames()
 	check(builder.card_ids.all(func(card_id: String) -> bool: return service.owned_count(card_id) > 0) and not builder._buy.is_visible_in_tree(), "deck builder filters to owned EtG cards")
 	await capture("deck")

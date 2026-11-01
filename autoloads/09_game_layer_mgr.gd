@@ -343,7 +343,7 @@ func upgrade_decryption() -> bool:
 	if decryption_level >= 4:
 		return false
 	var cost: int = get_upgrade_cost()
-	if cost > 0 and not CurrencyMgr.spend_credits(cost):
+	if cost > 0 and not CurrencyMgr.spend_credits(cost, "Layer entry", "ff27"):
 		return false
 	decryption_level += 1
 	decryption_upgraded.emit(decryption_level)

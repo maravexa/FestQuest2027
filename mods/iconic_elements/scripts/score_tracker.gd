@@ -110,6 +110,15 @@ func _ready() -> void:
 		button.custom_minimum_size = Vector2(140, 44)
 		button.pressed.connect(_select_history.bind(title == "CURRENCY"))
 		tabs.add_child(button)
+	var accounts := Button.new()
+	accounts.text = "ACCOUNTS"
+	accounts.custom_minimum_size = Vector2(140, 44)
+	accounts.pressed.connect(func() -> void:
+		var screen: Control = preload("res://shared/ui/currency_accounts.gd").new()
+		screen.configure(preload("res://shared/util/game_currency.gd").for_context(5))
+		add_child(screen)
+		screen.closed.connect(screen.queue_free))
+	tabs.add_child(accounts)
 	if initial_currency: _select_history(true)
 
 func _select_history(currency: bool) -> void:

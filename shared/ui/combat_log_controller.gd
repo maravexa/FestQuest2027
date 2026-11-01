@@ -754,6 +754,7 @@ func is_expanded() -> bool:
 
 ## Keep the escape/sound/speed cluster reachable; history is still available in the log panel.
 func _fit_ui36_chrome() -> void:
+	if not is_inside_tree(): return
 	if game_context not in [DevCheats.Game.ICONS_MINIONS,DevCheats.Game.ICONIC_ELEMENTS,DevCheats.Game.ICONS_TD]: return
 	if _preview_label == null: return
 	var compact := minf(size.x,get_viewport_rect().size.x) < 1000

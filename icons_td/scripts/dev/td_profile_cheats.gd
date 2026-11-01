@@ -64,7 +64,7 @@ static func run(command: String, args: PackedStringArray) -> Array:
 				if not IconsTDSaveManager.dev_unlock_tier(IconsTDSaveManager.ENDLESS_ID): return _out(IconsTDSaveManager.get_last_error(), false)
 				if IconsTDSaveManager.is_season_unlocked(Constants.Season.S26):
 					IconsTDSaveManager.dev_unlock_tier(TDCampaignCatalog.S26_IDS[4])
-				CurrencyMgr.add_doubloons(1000000)
+				CurrencyMgr.add_doubloons(1000000, "Developer cheat", "icons_td")
 				run("achieve", PackedStringArray(["all"]))
 			return _out("Saved %d TD pillar loadouts%s." % [saved, "; unlocked TD tiers, achievements and doubloons" if command == "opensesame" else ""])
 	return _out("Unknown TD profile command.", false)

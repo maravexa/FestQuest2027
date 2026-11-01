@@ -28,3 +28,7 @@ Copy [TEMPLATE.md](TEMPLATE.md) to begin a new record.
 - [0128: Rank-aware damage and deck configuration](0128-rank-area-damage-and-deck-config.md)
 
 - [0132: Menu readiness and bounded presentation](0132-menu-readiness-and-bounded-presentation.md)
+
+- [0140: Static campaign menus and Oracle foresight](0140-campaign-foresight-and-static-menus.md)
+
+- [0141: Currency identity and account ledgers](0141-currency-identity-and-account-ledgers.md)

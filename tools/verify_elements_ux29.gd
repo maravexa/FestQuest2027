@@ -37,6 +37,9 @@ func run():
  for round in 3:
   var m=Menu.new();add_child(m);m.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);m.catalog=c;m.collection.configure(c)
   m._build_menu()
+  var construction_deadline=Time.get_ticks_msec()+10000
+  while not m.menu_content_ready() and Time.get_ticks_msec()<construction_deadline:await get_tree().process_frame
+  check(m.menu_content_ready(),"campaign buttons finish construction")
   check(not m._menu_accepting_input,"destination initially gated")
   for i in 5:
    m.level_buttons[0].pressed.emit()

@@ -12,7 +12,7 @@ const _KNOWN_KEYS: Array[String] = [
 	"dimension_tag", "sort_order", "launcher_visible", "achievement_game_id",
 	"settings_game_id", "mod_game_id", "pause_context_ids", "help_scene_path",
 	"credits_scene_path", "theme_contexts",
-	"dev_game_context",
+	"dev_game_context", "currency_id", "currency_label", "currency_icon",
 ]
 
 
@@ -39,6 +39,9 @@ static func normalize(game_id: StringName, raw: Dictionary) -> Dictionary:
 		"credits_scene_path": str(raw.get("credits_scene_path", "")),
 		"theme_contexts": _string_name_array(raw.get("theme_contexts", [])),
 		"dev_game_context": int(raw.get("dev_game_context", 0)),
+		"currency_id": str(raw.get("currency_id", "doubloons")),
+		"currency_label": str(raw.get("currency_label", "Doubloons")),
+		"currency_icon": str(raw.get("currency_icon", "")),
 	}
 	if str(descriptor.icon_hint).is_empty():
 		descriptor.icon_hint = "?"
@@ -59,7 +62,7 @@ static func validate(game_id: StringName, raw: Variant) -> PackedStringArray:
 	if value.has("game_id") and StringName(value["game_id"]) != game_id:
 		errors.append("game_id must match IMiniGame.get_game_id()")
 	for key: String in ["display_name", "description", "icon_hint", "dimension_tag",
-			"help_scene_path", "credits_scene_path"]:
+			"help_scene_path", "credits_scene_path", "currency_id", "currency_label", "currency_icon"]:
 		if value.has(key) and not value[key] is String:
 			errors.append("%s must be a String" % key)
 	for key: String in ["achievement_game_id", "settings_game_id", "mod_game_id"]:

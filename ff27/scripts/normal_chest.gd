@@ -85,7 +85,7 @@ func _give_loot() -> void:
 
 	# Currency reward (e.g. a gold cache) — granted as Credits, the FF27 / shipyard currency.
 	if credits_reward > 0:
-		CurrencyMgr.add_credits(credits_reward)
+		CurrencyMgr.add_credits(credits_reward, "Chest reward", "ff27")
 		loot_text += "%s Credits\n" % _format_thousands(credits_reward)
 		any = true
 

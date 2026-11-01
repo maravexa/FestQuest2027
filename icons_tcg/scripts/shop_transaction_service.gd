@@ -23,7 +23,7 @@ static func buy(card_id: StringName, price: int, profile_id: String, identity: S
 	if candidate.is_empty():
 		return ERR_INVALID_DATA
 	var result := CurrencyMgr.apply_profile_transaction(operation_id, -price,
-		{CardCollectionMgr.COLLECTION_FILE: candidate}, profile_id, false, true)
+		{CardCollectionMgr.COLLECTION_FILE: candidate}, profile_id, false, true, "Card purchase", "icons_and_minions")
 	if result == OK:
 		CardCollectionMgr.accept_shop_transaction(candidate, card_id, 1, COLLECTION_SOURCE)
 		CurrencyMgr.publish_profile_transaction()
@@ -50,7 +50,7 @@ static func sell(card_id: StringName, price: int, profile_id: String, identity: 
 	if candidate.is_empty():
 		return ERR_INVALID_DATA
 	var result := CurrencyMgr.apply_profile_transaction(operation_id, price,
-		{CardCollectionMgr.COLLECTION_FILE: candidate}, profile_id, false, true)
+		{CardCollectionMgr.COLLECTION_FILE: candidate}, profile_id, false, true, "Card sale", "icons_and_minions")
 	if result == OK:
 		CardCollectionMgr.accept_shop_transaction(candidate, card_id, -1, COLLECTION_SOURCE)
 		CurrencyMgr.publish_profile_transaction()
@@ -65,7 +65,7 @@ static func unlock(card_id: StringName, cost: int, profile_id: String) -> Error:
 		return prepared.error
 	var identity := "core_shop:unlock:%s" % str(card_id)
 	var result := CurrencyMgr.apply_profile_transaction(identity, -cost,
-		{StatsMgr.STATS_FILE: prepared.candidate}, profile_id, false, true)
+		{StatsMgr.STATS_FILE: prepared.candidate}, profile_id, false, true, "Card unlock", "icons_and_minions")
 	if result == OK:
 		StatsMgr.accept_shop_unlock_transaction(prepared.candidate)
 		CurrencyMgr.publish_profile_transaction()

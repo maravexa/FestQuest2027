@@ -1698,7 +1698,7 @@ func _currency_balance() -> int:
 
 func _spend_currency(amount: int) -> bool:
 	if _trade_currency == "credits":
-		return CurrencyMgr.spend_credits(amount)
+		return CurrencyMgr.spend_credits(amount, "Inventory purchase", "ff27")
 	return InventoryManager.spend_gold(amount)
 
 

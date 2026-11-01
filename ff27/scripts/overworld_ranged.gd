@@ -278,7 +278,7 @@ func _fire() -> void:
 	# still fires (the economic pressure is on acquiring ammo + this per-shot tax, not a hard block).
 	# Skipped under ineedammo — infinite ammo shouldn't bleed credits.
 	if ammo.credit_cost > 0 and not CheatState.ammo_free():
-		CurrencyMgr.spend_credits(ammo.credit_cost)
+		CurrencyMgr.spend_credits(ammo.credit_cost, "Ammunition", "ff27")
 	var origin: Vector3 = _muzzle_origin()
 	_spawn_shot(bp, arch, ammo, origin, _aim_direction(origin))
 	_cooldown = FIRE_COOLDOWN
@@ -349,7 +349,7 @@ func _fire_scatter(iid: StringName, bp: WeaponBlueprint, arch: Dictionary) -> vo
 		if ammo == null:
 			continue
 		if ammo.credit_cost > 0 and not CheatState.ammo_free():
-			CurrencyMgr.spend_credits(ammo.credit_cost)
+			CurrencyMgr.spend_credits(ammo.credit_cost, "Ammunition", "ff27")
 		_spawn_shot(bp, arch, ammo, origin, _spread_dir(base_dir, spread), 1.0 / float(capacity))
 		pellets += 1
 	_cooldown = FIRE_COOLDOWN
@@ -373,7 +373,7 @@ func _fire_cone(iid: StringName, bp: WeaponBlueprint, _arch: Dictionary) -> void
 		RangedStateStore.pop_round(iid)
 		_rum_fuel_accum -= RangedConstants.RUM_SECONDS_PER_UNIT
 		if ammo != null and ammo.credit_cost > 0 and not CheatState.ammo_free():
-			CurrencyMgr.spend_credits(ammo.credit_cost)
+			CurrencyMgr.spend_credits(ammo.credit_cost, "Ammunition", "ff27")
 	_action_timer = FIRE_SHOW_TIME
 	if _animator != null:
 		_animator.request_action(_fire_anim_state(bp), 0.0)

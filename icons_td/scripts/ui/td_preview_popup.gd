@@ -74,7 +74,7 @@ func _init() -> void:
 	vb.add_theme_constant_override("separation", 3)
 	_content_column = vb
 	_content_scroll = ScrollContainer.new()
-	_content_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_content_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	_content_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_content_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_content_scroll.follow_focus = true
@@ -308,7 +308,7 @@ func display_special(card: CardDefinition, info: Dictionary, preview: Dictionary
 	elif not bool(preview.get("valid", false)):
 		text.text += "\n" + String(preview.get("reason", "No eligible target."))
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	text.custom_minimum_size.x = 280
+	text.custom_minimum_size.x = 0
 	text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_role_text(text, SUB_ROLE, {"context": TEXT_CONTEXT, "outlined": true})
 	_rows.add_child(text)

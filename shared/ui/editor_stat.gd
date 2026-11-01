@@ -20,13 +20,16 @@ static func create(title: String, color: Color, low: float, high: float, initial
 static func grid(min_width: float = 180) -> GridContainer:
 	var grid := GridContainer.new();grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation",12);grid.add_theme_constant_override("v_separation",12)
+	var grid_ref: WeakRef = weakref(grid)
 	var adapt:=func():
-		var available:float=grid.size.x
-		var ancestor:Node=grid.get_parent()
+		var live_grid := grid_ref.get_ref() as GridContainer
+		if live_grid == null or not live_grid.is_inside_tree(): return
+		var available:float=live_grid.size.x
+		var ancestor:Node=live_grid.get_parent()
 		while ancestor!=null:
 			if ancestor is Control and ancestor.size.x>0:available=minf(available,maxf(1,ancestor.size.x-24))
 			ancestor=ancestor.get_parent()
-		grid.columns=mini(maxi(1,grid.get_child_count()),clampi(int((available+12)/(min_width+12)),1,4))
+		live_grid.columns=mini(maxi(1,live_grid.get_child_count()),clampi(int((available+12)/(min_width+12)),1,4))
 	grid.resized.connect(adapt)
 	var observed:Array[Control]=[]
 	grid.tree_exiting.connect(func():

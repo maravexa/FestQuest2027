@@ -67,8 +67,15 @@ func cycle(view, paused_only: bool = false) -> void:
  await get_tree().process_frame
  check(not view.is_match_paused(), "Resume releases the local AI gate")
 func run() -> void:
+ ProfileMgr.create_profile("Resume foresight", "res://icons_tcg/data/test/test_player_deck.tres")
  catalog = Catalog.new()
  catalog.rebuild(CardDatabase.get_all_cards())
+ var collection = preload("res://mods/iconic_elements/scripts/collection_service.gd").new()
+ collection.configure(catalog)
+ check(collection.choose_starter(6) == OK, "profile-backed resume fixture")
+ var oracle = preload("res://mods/iconic_elements/scripts/oracle_service.gd").new()
+ oracle.configure(catalog)
+ check(oracle.claim().get("fresh", false), "resume fixture earns vision")
  deck.resize(40)
  deck.fill("etg_v_1600")
  for side in [0, 1]:
@@ -113,6 +120,7 @@ func run() -> void:
   owner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
   var v = Battle.new()
   v.configure(catalog, m, 0, true)
+  owner.catalog = catalog
   owner.match_state = m
   owner._overlay = v
   owner.add_child(v)
@@ -120,6 +128,7 @@ func run() -> void:
   await settle(v)
   owner._begin_ai_if_needed()
   await cycle(v)
+  check(oracle.vision_remaining() == 6 - repeat, "pause/resume consumes no additional foresight")
   var until := Time.get_ticks_msec() + 15000
   while owner._play_pending and Time.get_ticks_msec() < until:
    await get_tree().process_frame

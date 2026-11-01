@@ -705,9 +705,10 @@ func _on_custom_currency_changed(_currency_id: String, _new_amount: int) -> void
 
 func _refresh_doubloon_display() -> void:
 	if _doubloon_count_label != null:
-		var currency_id := TCGRulesetHost.active_provider(game_context).currency_id()
-		_doubloon_count_label.text = str(CurrencyMgr.get_doubloons_raw() if currency_id.is_empty() else CurrencyMgr.get_currency(currency_id))
-		_counter_coin.configure(CurrencyMgr.get_currency_definition(currency_id))
+		var info := preload("res://shared/util/game_currency.gd").for_context(game_context)
+		_doubloon_count_label.text = str(CurrencyMgr.get_currency(info.currency_id))
+		_counter_coin.configure({"name": info.currency_label, "icon_path": info.currency_icon, "symbol_overlay": info.get("symbol_overlay", "")})
+		_counter_panel.tooltip_text = "%s — %s • Account history" % [info.currency_label, info.currency_id]
 		_queue_header_layout()
 
 ## An outlined label used for the Shop button's "SHOP" text and doubloon count. The fill
@@ -1078,28 +1079,34 @@ func _refresh_profile_display() -> void:
 		_profile_pic.texture = null
 
 func _on_profile_changed(_username: String) -> void:
+	if not is_inside_tree() or is_queued_for_deletion(): return
 	_close_first_run()
 	_refresh_top_bar()
 
 ## A different profile is now active (Profile Manager → Switch, or an import). Everything on the bar
 ## is profile-derived — name, picture, banner, doubloons — so the whole thing repaints.
 func _on_profile_switched(_profile_id: String, _username: String) -> void:
+	if not is_inside_tree() or is_queued_for_deletion(): return
 	_close_first_run()
 	_refresh_top_bar()
 
 func _on_profile_deleted() -> void:
+	if not is_inside_tree() or is_queued_for_deletion(): return
 	_refresh_top_bar()
 	# The last profile is gone, so the game is back at first-run: prompt for a fresh account.
 	# (Deleting a profile while others remain hands play to one of them and never reaches here.)
 	_show_first_run()
 
 func _on_profile_picture_changed(_card_id: StringName) -> void:
+	if not is_inside_tree() or is_queued_for_deletion(): return
 	_refresh_profile_display()
 
 func _on_banner_changed(_banner_id: StringName) -> void:
+	if not is_inside_tree() or is_queued_for_deletion(): return
 	_refresh_banner()
 
 func _on_banner_text_style_changed(_style: Dictionary) -> void:
+	if not is_inside_tree() or is_queued_for_deletion(): return
 	_apply_banner_text_style()
 
 ## Uses the same formatter as the Banner Text tab's live sample, so what the player edits is exactly
@@ -1281,10 +1288,8 @@ func _currency_input(event: InputEvent) -> void:
 		_open_currency_tracker(); accept_event()
 func _open_currency_tracker() -> void:
 	if is_instance_valid(_currency_overlay) or not _profile().has_profile(): return
-	var provider := TCGRulesetHost.active_provider(game_context)
-	if not provider.has_method("create_currency_tracker"): return
-	var screen: Control = provider.call("create_currency_tracker")
-	if screen == null: return
+	var screen: Control = preload("res://shared/ui/currency_accounts.gd").new()
+	screen.configure(preload("res://shared/util/game_currency.gd").for_context(game_context))
 	_currency_overlay = screen; screen.z_index = 130
 	add_child(screen)
 	screen.closed.connect(func() -> void:

@@ -1,5 +1,5 @@
 extends Control
-## A scene-owned input barrier with explicit feedback and interactive milestones.
+## A transparent scene-owned input barrier with cancellation and readiness milestones.
 signal canceled
 var _touches:Dictionary={}
 var _last_input:=0
@@ -22,11 +22,6 @@ func _ready()->void:
 	process_mode=Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);z_index=4095
 	mouse_filter=Control.MOUSE_FILTER_STOP
-	var shade:=ColorRect.new();shade.color=Color(0.025,0.03,0.045,0.96)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);shade.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(shade)
-	var label:=Label.new();label.text="LOADING…";label.add_theme_font_size_override("font_size",28)
-	label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);label.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(label)
 	_close=Button.new();_close.text="×";_close.tooltip_text="Cancel loading"
 	_close.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT);_close.position=Vector2(-72,16);_close.size=Vector2(56,56)
 	MenuStyle.style_exit_button(_close);_close.pressed.connect(_cancel);add_child(_close)

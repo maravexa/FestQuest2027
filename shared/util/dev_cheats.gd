@@ -91,7 +91,7 @@ static func run(raw: String, game: int, extra_help: Array = []) -> Array:
 		"help":
 			return _cmd_help(game, extra_help)
 		"ilovemoney":
-			return _cmd_ilovemoney(args)
+			return _cmd_ilovemoney(args, game)
 		"bighead":
 			return _cmd_bighead(args)
 		"cardcollector":
@@ -138,13 +138,13 @@ static func _cmd_help(game: int, extra_help: Array) -> Array:
 	return lines
 
 ## /ilovemoney <amount> — add <amount> doubloons (in copper units) to the purse.
-static func _cmd_ilovemoney(args: PackedStringArray) -> Array:
+static func _cmd_ilovemoney(args: PackedStringArray, game: int = Game.ICONS_MINIONS) -> Array:
 	if args.is_empty():
 		return [_err("usage: /ilovemoney <amount>")]
 	if not args[0].is_valid_int():
 		return [_err("'%s' is not a whole number." % args[0])]
 	var amount: int = args[0].to_int()
-	CurrencyMgr.add_doubloons(amount)
+	CurrencyMgr.add_doubloons(amount, "Developer cheat /ilovemoney", str(preload("res://shared/util/game_currency.gd").for_context(game).game_id))
 	var d: Dictionary = CurrencyMgr.get_doubloons_display()
 	return [_ok("added %d doubloons. Balance: %d (%dg %ds %dc)." % [
 		amount, CurrencyMgr.get_doubloons_raw(), d["gold"], d["silver"], d["copper"]])]
@@ -245,7 +245,7 @@ static func _cmd_opensesame() -> Array:
 		for tier: String in UNLOCKABLE_TIERS:
 			stats.unlock_campaign_tier(tier, season)
 	var granted: int = CardCollectionMgr.grant_all_cards(CARD_COLLECTOR_COPIES, SOURCE)
-	CurrencyMgr.add_doubloons(OPENSESAME_DOUBLOONS)
+	CurrencyMgr.add_doubloons(OPENSESAME_DOUBLOONS, "Developer cheat /opensesame", "icons_and_minions")
 	var decks_added: int = _grant_default_decks()
 	var achievements_unlocked: int = achievements.unlock_all()
 	var banners_unlocked: int = profile.unlock_all_banners()

@@ -43,6 +43,8 @@ var selected_deck_id := "etg_starter_6"
 var selected_deck_name := "Fire Starter"
 var _deck_options: Array[Dictionary] = []
 var level_buttons: Array[Button] = []
+var _campaign_vision_remaining := 0
+var _vision_admitted_match := ""
 var _menu: Control
 var _transition_gate: Control
 var _transition_generation := 0
@@ -230,8 +232,9 @@ func _build_menu() -> void:
 		Style.button(layout, "PRIVATE AUDIO", _open_private_audio, Style.GOLD)
 
 func _build_levels(parent: Node) -> void:
-	_poster_generation += 1
-	_pending_posters.clear()
+	var vision := Oracle.new()
+	vision.configure(catalog)
+	_campaign_vision_remaining = vision.vision_remaining()
 	level_buttons.clear()
 	var column := Style.column(parent, 9)
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -253,9 +256,8 @@ func _build_levels(parent: Node) -> void:
 		var identity := _campaign_identity(level, opponent, unlocked)
 		_level_opponents[id] = opponent.duplicate(true)
 		# Resolve all RNG-dependent selections before yielding any presentation work.
-		var art_id := _representative_art_id(opponent, campaign_tier)
-		_pending_posters.append([levels, level, id, campaign_tier, accent, opponent, unlocked, identity, art_id])
-	_build_posters.call_deferred(_poster_generation)
+		var art_id: StringName = _representative_art_id(opponent, campaign_tier) if _campaign_vision_remaining > 0 and not identity.concealed else &""
+		_build_poster(levels, level, id, campaign_tier, accent, opponent, unlocked, identity, str(art_id))
 	var spacer := Control.new()
 	spacer.custom_minimum_size.y = 14
 	column.add_child(spacer)
@@ -273,6 +275,13 @@ func _build_levels(parent: Node) -> void:
 	_quest_reward_marker = RewardNotificationMarker.attach_to(_quest_button)
 	_oracle_button = Style.button(actions, "ORACLE", _open_oracle, Color("61a9e8"), 64)
 	_oracle_button.name = "OracleButton"
+	_oracle_button.text = "%d  ORACLE" % _campaign_vision_remaining
+	_oracle_button.icon = _foresight_icon()
+	_oracle_button.add_theme_constant_override("icon_max_width", 38)
+	_oracle_button.expand_icon = true
+	_oracle_button.tooltip_text = "Foresight: %d Campaign matches remaining. A fresh daily spin refreshes it to 7." % _campaign_vision_remaining
+	MenuStyle.normalize_button_fonts([pvp, editor, _quest_button, _oracle_button], 32, 24)
+	MenuStyle.normalize_button_fonts([_score_button], 32, 24)
 	_oracle_reward_marker = RewardNotificationMarker.attach_to(_oracle_button)
 	var quest: Dictionary = collection.quest_status()
 	_quest_button.tooltip_text = str(quest.get("text", ""))
@@ -285,19 +294,8 @@ func _build_levels(parent: Node) -> void:
 		# bar's draw/input priority so Deck, Shop, and Exit remain clickable.
 		move_child(_profile_bar, get_child_count() - 1)
 
-var _pending_posters: Array = []
-var _poster_generation := 0
-
 func menu_content_ready() -> bool:
-	return _pending_posters.is_empty()
-
-func _build_posters(generation: int) -> void:
-	while not _pending_posters.is_empty():
-		if not is_inside_tree() or is_queued_for_deletion() or generation != _poster_generation: return
-		var record: Array = _pending_posters.pop_front()
-		if is_instance_valid(record[0]) and not record[0].is_queued_for_deletion():
-			_build_poster.callv(record)
-		if not _pending_posters.is_empty(): await get_tree().process_frame
+	return level_buttons.size() == 6
 
 func _build_poster(levels: Node, level: Dictionary, id: int, campaign_tier: int, accent: Color,
 		opponent: Dictionary, unlocked: bool, identity: Dictionary, art_id: String) -> void:
@@ -336,6 +334,8 @@ func _build_poster(levels: Node, level: Dictionary, id: int, campaign_tier: int,
 	contents.add_child(title_box)
 	var title := Style.label(title_box, str(identity.title).to_upper(), 30, accent)
 	title.name = "LevelTitle"
+	title.autowrap_mode = TextServer.AUTOWRAP_OFF
+	title.custom_minimum_size.y = 44
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -351,23 +351,40 @@ func _build_poster(levels: Node, level: Dictionary, id: int, campaign_tier: int,
 	contents.add_child(rarity_box)
 	var rarity := Style.label(rarity_box, str(identity.rarity), 21, accent)
 	rarity.name = "RarityLabel"
+	rarity.autowrap_mode = TextServer.AUTOWRAP_OFF
+	rarity.custom_minimum_size.y = 32
 	rarity.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	rarity.clip_text = true
 
 	# The campaign portrait component owns responsive framing and the caption; Elements requests
 	# the complete uncropped source image and captions it with the rolled opponent deck name.
-	var border_elements := _deck_border_elements(opponent)
+	var can_reveal: bool = _campaign_vision_remaining > 0 and not identity.concealed
+	var border_elements: Array[int] = []
+	if can_reveal: border_elements = _deck_border_elements(opponent)
 	var border_colors: Array[Color] = []
-	if identity.concealed:
-		border_colors.append(LOCKED_FALSE_GOD_COLOR)
+	for element: int in border_elements: border_colors.append(Adapter.element_color(element))
+	if border_colors.is_empty(): border_colors.append(LOCKED_FALSE_GOD_COLOR)
+	var portrait_reference: Dictionary = {}
+	if can_reveal:
+		portrait_reference = Adapter.artwork_reference(catalog.cards.get(str(art_id), {}))
+		if portrait_reference.is_empty(): portrait_reference = {"texture": Adapter.pip_texture(int(opponent.get("mark", 0)))}
+	var portrait := BountyVisuals.portrait(StringName(art_id), accent, not button.disabled, button, true,
+		"???", null, border_colors, can_reveal and border_elements.size() > 3, portrait_reference)
+	_redact_campaign_portrait(portrait)
+	var portrait_art := portrait.find_child("CardArt", true, false) as TextureRect
+	if can_reveal:
+		portrait_art.show()
+		var portrait_ref: WeakRef = weakref(portrait)
+		portrait_art.artwork_ready.connect(func() -> void:
+			var current: Control = portrait_ref.get_ref()
+			if current == null or not current.is_inside_tree(): return
+			var image := current.find_child("CardArt", true, false) as TextureRect
+			if image.texture == null: return
+			current.find_child("RedactedArt", true, false).hide()
+			current.find_child("RedactedCaption", true, false).hide()
+			(current.get_child(current.get_child_count() - 1) as Label).text = str(identity.caption))
 	else:
-		for element: int in border_elements:
-			border_colors.append(Adapter.element_color(element))
-	var portrait := BountyVisuals.portrait(art_id, accent, not button.disabled, button, true,
-		str(identity.caption), null, border_colors,
-		not identity.concealed and border_elements.size() > 3,Adapter.artwork_reference(catalog.cards.get(str(art_id),{})))
-	if identity.concealed:
-		_redact_campaign_portrait(portrait)
+		portrait_art.set_process(false)
 	portrait.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var portrait_holder := portrait.get_child(0) as Control
 	portrait_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -464,7 +481,7 @@ func _redact_campaign_portrait(portrait: Control) -> void:
 		art.hide()
 	if caption != null:
 		# Preserve the shared caption row's minimum height so this portrait aligns with every other tier.
-		caption.text = ""
+		caption.text = "???"
 	var redaction := ColorRect.new()
 	redaction.name = "RedactedArt"
 	redaction.color = LOCKED_FALSE_GOD_COLOR
@@ -472,7 +489,7 @@ func _redact_campaign_portrait(portrait: Control) -> void:
 	frame.add_child(redaction)
 	var redacted_caption := Label.new()
 	redacted_caption.name = "RedactedCaption"
-	redacted_caption.text = "???"
+	redacted_caption.text = "?"
 	redacted_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	redacted_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	redacted_caption.add_theme_color_override("font_color", Color.BLACK)
@@ -709,9 +726,39 @@ func _start_level(level_id: int, preset_foe: Dictionary = {}) -> void:
 	battle.refresh()
 	_begin_ai_if_needed()
 
+func _foresight_icon() -> Texture2D:
+	var image := Image.new()
+	image.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="32" viewBox="0 0 48 32"><path d="M2 16 Q24 -8 46 16 Q24 40 2 16Z" fill="none" stroke="#61a9ff" stroke-width="3"/><circle cx="24" cy="16" r="7" fill="#61a9ff"/></svg>')
+	return ImageTexture.create_from_image(image)
+
+func _admit_vision_match() -> bool:
+	if launch_mode == "quickplay" or match_state == null or _overlay == null: return true
+	if _vision_admitted_match == str(match_state.match_id): return true
+	var oracle := Oracle.new()
+	oracle.configure(catalog)
+	if oracle.consume_vision_match(str(match_state.match_id)) != OK:
+		if _overlay.has_method("_notice"): _overlay._notice(oracle.error)
+		if _overlay.get_node_or_null("RetryForesightSave") == null:
+			var retry := Button.new()
+			retry.name = "RetryForesightSave"
+			retry.text = "RETRY SAVE"
+			retry.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+			retry.position = Vector2(-110, 80)
+			retry.custom_minimum_size = Vector2(220, 56)
+			_overlay.add_child(retry)
+			retry.pressed.connect(_begin_ai_if_needed)
+		return false
+	var retry := _overlay.get_node_or_null("RetryForesightSave")
+	if retry != null:
+		_overlay.remove_child(retry)
+		retry.queue_free()
+	_vision_admitted_match = str(match_state.match_id)
+	return true
+
 func _on_action(action: Dictionary) -> void:
 	if _play_pending or _results_shown or _overlay == null:
 		return
+	if not _admit_vision_match(): return
 	if not match_state.apply_action(0, action):
 		_overlay.refresh()
 		_overlay._notice(match_state.error if not match_state.error.is_empty() else "That action is no longer legal. Choose a valid card or target.", "error")
@@ -724,6 +771,7 @@ func _on_action(action: Dictionary) -> void:
 	_begin_ai_if_needed()
 
 func _begin_ai_if_needed() -> void:
+	if not _admit_vision_match(): return
 	if _overlay != null and not _play_pending and match_state.turn == 1 and match_state.winner < 0:
 		_play_pending = true
 		_ai_generation += 1

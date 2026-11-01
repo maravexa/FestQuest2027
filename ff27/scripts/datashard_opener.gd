@@ -34,7 +34,7 @@ func open_shard(shard: Datashard) -> DatashardContents:
 	var base_credits: int = [0, 50, 150, 400][shard.rarity]
 	if base_credits > 0:
 		contents.credits = base_credits + randi() % (base_credits / 2 + 1)
-		CurrencyMgr.add_credits(contents.credits)
+		CurrencyMgr.add_credits(contents.credits, "Datashard reward", "ff27")
 
 	# Resolve code snippets (the cyber-loot that replaced pre-made hacks). Gated by shard
 	# rarity: a shard only yields snippets of its rarity or lower (invariant #9 — rarity

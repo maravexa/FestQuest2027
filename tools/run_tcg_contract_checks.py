@@ -23,6 +23,7 @@ BUNDLED_MOD_CHECKS.add("profile_lifecycle")
 BUNDLED_MOD_CHECKS.add("mod_achievements")
 BUNDLED_MOD_CHECKS.add("mod_presentation_api")
 BUNDLED_MOD_CHECKS.add("iconic_elements_oracle")
+BUNDLED_MOD_CHECKS.add("campaign_foresight")
 BUNDLED_MOD_CHECKS.add("presentation_model")
 BUNDLED_MOD_CHECKS.add("ruleset_host")
 BUNDLED_MOD_CHECKS.add("iconic_elements_collection_layout")
@@ -36,6 +37,8 @@ BUNDLED_MOD_CHECKS.add("iconic_elements_ux29")
 BUNDLED_MOD_CHECKS.add("iconic_elements_ui32")
 BUNDLED_MOD_CHECKS.add("ui33")
 CHECKS = {
+    "currency_accounts": (["tools/verify_currency_accounts.tscn"], r"^CURRENCY ACCOUNTS: [0-9]+ checks; 0 failures$"),
+    "campaign_foresight": (["mods/iconic_elements/tests/verify_campaign_foresight.tscn"], r"^CAMPAIGN FORESIGHT: [0-9]+ checks; 0 failures$"),
     "area33": (["tools/verify_area33.tscn"], r"^AREA33: [0-9]+ checks; 0 failures$"),
     "ui33": (["tools/verify_ui33.tscn"], r"^UI33: [0-9]+ checks; 0 failures$"),
     "iconic_elements_ui32": (["tools/verify_elements_ui32.tscn"], r"^ELEMENTS UI32: [0-9]+ checks; 0 failures$"),

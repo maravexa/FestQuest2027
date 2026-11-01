@@ -162,9 +162,9 @@ func run() -> void:
 		var locked_frame_style := locked_frame.get_theme_stylebox("panel") as StyleBoxFlat
 		var revealed_identity: Dictionary = campaign._campaign_identity(
 			campaign.catalog.level_definitions()[6], campaign._level_opponents[6], true)
-		check(locked_title.text == "???" and locked_rarity.text == "???" and locked_caption.text.is_empty()
+		check(locked_title.text == "???" and locked_rarity.text == "???" and locked_caption.text == "???"
 			and locked_caption.visible and locked_caption.custom_minimum_size.y > 0.0
-			and locked_art_caption.text == "???"
+			and locked_art_caption.text == "?"
 			and locked_art_caption.get_theme_color("font_color") == Color.BLACK,
 			"locked False God identity is redacted while retaining the shared caption spacing")
 		check(locked_fill != null and locked_fill.color == campaign.LOCKED_FALSE_GOD_COLOR
@@ -200,6 +200,11 @@ func run() -> void:
 			and int(progression_after_forfeit.score) == int(progression_before_forfeit.score) - 5,
 			"quitting a live Campaign match records one immediate loss and score deduction")
 		check(not has_label_text(menu._elements_instance, "CHOOSE YOUR CHALLENGER"), "Elements campaign does not reserve a challenger heading row")
+		var foresight := preload("res://mods/iconic_elements/scripts/oracle_service.gd").new()
+		foresight.configure(campaign.catalog)
+		check(foresight.claim().get("fresh", false), "revealed portrait fixture earns Oracle foresight")
+		campaign._refresh_menu()
+		await frames()
 		var first_poster: Button = menu._elements_instance.level_buttons[0]
 		check(first_poster.find_child("LevelIcon", true, false) == null,
 			"campaign level headers contain text without level icons")
@@ -209,6 +214,8 @@ func run() -> void:
 			"campaign level text uses a bold black outline")
 		var art := first_poster.find_child("CardArt", true, false) as TextureRect
 		var frame := first_poster.find_child("ArtFrame", true, false) as Control
+		var first_art_deadline := Time.get_ticks_msec() + 10000
+		while art.texture == null and Time.get_ticks_msec() < first_art_deadline: await get_tree().process_frame
 		var full_art_ratio := float(art.texture.get_width()) / float(art.texture.get_height()) if art != null and art.texture != null else 0.0
 		var frame_ratio := frame.size.x / frame.size.y if frame != null and frame.size.y > 0.0 else 0.0
 		check(art != null and art.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_CENTERED and is_equal_approx(frame_ratio, full_art_ratio), "Elements bounty posters reuse the shared portrait with an uncropped source-art frame")
@@ -250,8 +257,11 @@ func run() -> void:
 			else:
 				for element: int in border_elements:
 					expected_colors.append(Adapter.element_color(element))
-			check(portrait_art != null and portrait_art.texture == expected_portrait
-				and (Adapter.card_art(pictured_card) != null or portrait_art.texture == Adapter.pip_texture(int(opponent.mark))),
+			var art_deadline := Time.get_ticks_msec() + 10000
+			while not concealed and portrait_art != null and portrait_art.texture == null and Time.get_ticks_msec() < art_deadline:
+				await get_tree().process_frame
+			check(portrait_art != null and ((concealed and not portrait_art.visible) or (portrait_art.texture == expected_portrait
+				and (Adapter.card_art(pictured_card) != null or portrait_art.texture == Adapter.pip_texture(int(opponent.mark))))),
 				"campaign poster uses bundled card art or its opponent quanta fallback")
 			check(actual_colors == expected_colors and bool(portrait.get_meta("rainbow_border", false)) == (not concealed and border_elements.size() > 3)
 				and ((poster.find_child("GradientBorder", true, false) != null) == (not concealed and border_elements.size() > 1)),
@@ -299,6 +309,10 @@ func run() -> void:
 	var picker: Control = menu._guild_select_instance
 	check(picker != null and picker.scene_file_path == PICKER_SCENE and script_path(picker) == MOD_PICKER, "QUICKPLAY reuses the shared two-seat picker scene with the mod controller")
 	if picker != null:
+		var picker_deadline := Time.get_ticks_msec() + 10000
+		while not picker.get_meta("menu_ready", false) and Time.get_ticks_msec() < picker_deadline:
+			await get_tree().process_frame
+		check(picker.get_meta("menu_ready", false), "Quickplay reaches interactive readiness")
 		check(picker.season_filter == [Constants.Season.MOD] and picker._visible_seasons() == [Constants.Season.MOD], "Quickplay exposes only the EtG mod season")
 		var only_original: bool = not picker._original_decks.is_empty()
 		for deck: Dictionary in picker._original_decks.values():
@@ -311,8 +325,14 @@ func run() -> void:
 			var entries: Array = grid._entries.filter(func(entry: Dictionary) -> bool: return entry.key == key)
 			check(entries.size() == 1, "original starter is selectable from the shared grid")
 			if not entries.is_empty():
+				grid._scroll.scroll_vertical = int(grid._entry_rects[key].position.y)
+				grid._update_virtual_window()
+				await frames()
 				var tile: Button = grid._deck_tiles.filter(func(button: Button) -> bool:
 					return str(button.get_meta("entry").key) == key)[0]
+				var tile_deadline := Time.get_ticks_msec() + 10000
+				while (tile.get_child(0) as TextureRect).texture == null and Time.get_ticks_msec() < tile_deadline:
+					await get_tree().process_frame
 				check((tile.get_child(0) as TextureRect).texture != null,
 					"Quickplay shared deck tiles resolve the Original deck portrait")
 				grid.entry_picked.emit(entries[0])
@@ -354,6 +374,9 @@ func run() -> void:
 			"PVP deck square opens the shared saved-deck picker")
 		if pvp.browser._deck_popup != null:
 			var popup_tile: Button = pvp.browser._deck_popup._grid._deck_tiles[0]
+			var popup_art_deadline := Time.get_ticks_msec() + 10000
+			while (popup_tile.get_child(0) as TextureRect).texture == null and Time.get_ticks_msec() < popup_art_deadline:
+				await get_tree().process_frame
 			check((popup_tile.get_child(0) as TextureRect).texture != null,
 				"PVP saved-deck picker uses the same Original portrait flow")
 			pvp.browser._deck_popup.dismissed.emit()

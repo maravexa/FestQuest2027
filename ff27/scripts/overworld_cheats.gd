@@ -160,7 +160,7 @@ static func _cmd_speech100(args: PackedStringArray) -> Array:
 
 static func _cmd_ilovemoney() -> Array:
 	const AMOUNT: int = 100000000
-	CurrencyMgr.add_credits(AMOUNT)
+	CurrencyMgr.add_credits(AMOUNT, "Developer cheat", "ff27")
 	return [_ok("+%d credits. Balance: %d." % [AMOUNT, CurrencyMgr.get_credits()])]
 
 
