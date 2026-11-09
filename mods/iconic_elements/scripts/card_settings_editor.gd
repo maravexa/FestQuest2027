@@ -282,6 +282,7 @@ func _sound_choice(form: Node) -> void:
 
 func _build_bottom_bar_content(bar: BoxContainer) -> void:
 	_button(bar, "RESET CARD", _reset)
+	_button(bar, "MOD OVERLAY", _open_mod_overlay)
 	_status = EditorWidgets.status_label()
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -431,6 +432,9 @@ func _commit(value: Dictionary, message: String) -> void:
 	if result != OK:
 		EditorWidgets.set_status(_status, "Could not save card: " + error_string(result), false)
 		return
+	_refresh_saved_card(message)
+
+func _refresh_saved_card(message: String) -> void:
 	draft = catalog.cards[card_id].duplicate(true)
 	_initial = draft.duplicate(true)
 	_presentation_scope = ""
@@ -450,6 +454,16 @@ func _commit(value: Dictionary, message: String) -> void:
 	_update_preview()
 	EditorWidgets.set_status(_status, message)
 	saved.emit()
+
+func _open_mod_overlay() -> void:
+	if draft != _initial:
+		EditorWidgets.set_status(_status, "Save the current card before opening Mod Overlay.", false)
+		return
+	var panel := preload("res://mods/iconic_elements/scripts/customization_overlay_panel.gd").new()
+	panel.name = "CustomizationOverlayPanel"
+	panel.configure(catalog)
+	panel.imported.connect(func() -> void: _refresh_saved_card("Overlay imported for new matches."))
+	ModPopup.open_content(self, "MOD OVERLAY", panel, Vector2(900, 650))
 
 func _request_close() -> void:
 	if draft == _initial:

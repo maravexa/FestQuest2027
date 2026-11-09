@@ -7,6 +7,7 @@ Start at [the TCG index](../docs/games/icons-tcg/README.md), then read only the 
 - Current authored card descriptions define intended card behavior. Check them against engine actions; repair stale tests, and fix implementation discrepancies instead of rewriting card text to conceal them.
 - Preserve save keys, card IDs, wire fields, enum values, RNG ordering, and event order unless the task deliberately changes the contract. Apparently unused enum values and aliases can be compatibility surfaces.
 - Check `BuildProfile` before assuming a native, web, full-project, or standalone capability. A runtime-disabled feature can still be a parse/export dependency.
+- For UI changes, follow the [shared acceptance standard](../docs/systems/ui/themes.md#ui-change-acceptance). Compare component widths and occupied area with the established TCG UI; viewport containment alone does not establish usability.
 - Reuse existing resolvers, battle presenters, shared UI, and tool checks. Extract a component when responsibility or duplication warrants it; file length alone is not a refactor specification.
 - Describe the game's own mechanics. Remove borrowed product comparisons; keep accurate dependency names, attribution, and license records.
 - State the current invariant in comments. Retain non-obvious rationale and ordering constraints; omit prompt history, tuning diaries, and obsolete descriptions of old code.

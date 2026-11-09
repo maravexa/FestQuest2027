@@ -68,6 +68,7 @@ func load_record() -> bool:
 	_record["pet_id"] = str(_record.get("pet_id", ""))
 	_record["vision_matches"] = int(_record.get("vision_matches", 0))
 	_record["vision_receipts"] = _record.get("vision_receipts", {}).duplicate(true)
+	_record["pet_receipts"] = _record.get("pet_receipts", {}).duplicate(true)
 	if not _record.card_id.is_empty() and _record.fortune_text.is_empty():
 		_record.fortune_text = _fallback_fortune(_record)
 	return true
@@ -90,6 +91,10 @@ func _valid(value: Dictionary) -> bool:
 	if not receipts is Dictionary: return false
 	for identity: Variant in receipts:
 		if not identity is String or identity.is_empty() or not receipts[identity] is bool: return false
+	var pet_receipts: Variant = value.get("pet_receipts", {})
+	if not pet_receipts is Dictionary: return false
+	for identity: Variant in pet_receipts:
+		if not identity is String or identity.is_empty() or not pet_receipts[identity] is String or pet_receipts[identity].is_empty(): return false
 	var pet_id := str(value.get("pet_id", ""))
 	var pet_battles := int(value.get("pet_battles", 0))
 	if pet_battles < 0 or pet_battles > PET_BATTLES or pet_id.is_empty() != (pet_battles == 0):
@@ -119,21 +124,30 @@ func active_pet() -> Dictionary:
 
 ## Consume only after a non-PvP native match has successfully started. The expected id prevents a
 ## stale menu from spending a replacement pet rolled by another Oracle view.
-func consume_pet_battle(expected_id: String) -> bool:
-	if not load_record() or expected_id.is_empty() or str(_record.get("pet_id", "")) != expected_id:
-		return false
-	var battles := int(_record.get("pet_battles", 0))
-	if battles <= 0:
-		return false
+func prepare_pet_admission(expected_id: String, match_identity: String = "") -> Dictionary:
+	if not load_record() or expected_id.is_empty():
+		return {"error": ERR_INVALID_DATA}
+	if not match_identity.is_empty() and _record.pet_receipts.has(match_identity):
+		return {"error": OK, "data": _record.duplicate(true), "already_applied": true} if str(_record.pet_receipts[match_identity]) == expected_id else {"error": ERR_INVALID_DATA}
+	if str(_record.get("pet_id", "")) != expected_id or int(_record.get("pet_battles", 0)) <= 0:
+		return {"error": ERR_UNAVAILABLE}
 	var candidate := _record.duplicate(true)
-	candidate.pet_battles = battles - 1
+	if not match_identity.is_empty():
+		candidate.pet_receipts[match_identity] = expected_id
+	candidate.pet_battles = int(candidate.pet_battles) - 1
 	if int(candidate.pet_battles) == 0:
 		candidate.pet_id = ""
-	var result := ProfileJSON.write(_scope.path_join(FILE_NAME), candidate)
+	return {"error": OK, "data": candidate}
+
+func consume_pet_battle(expected_id: String, match_identity: String = "") -> bool:
+	var prepared := prepare_pet_admission(expected_id, match_identity)
+	if int(prepared.error) != OK: return false
+	if bool(prepared.get("already_applied", false)): return true
+	var result := ProfileJSON.write(_scope.path_join(FILE_NAME), prepared.data)
 	if result != OK:
 		error = "Oracle could not record the pet battle (%s)." % error_string(result)
 		return false
-	_record = candidate
+	_record = prepared.data
 	return true
 
 ## Durable admission receipt; even an unassisted match is recorded so a later spin cannot
@@ -232,7 +246,8 @@ func claim(day: int = -1, seed_value: int = -1) -> Dictionary:
 	var fortune := {"version": 1, "last_day": today, "card_id": id, "element": element,
 		"electrum": electrum, "fortune_text": _roll_fortune(catalog.cards[id], element, rng),
 		"pet_id": pet_id, "pet_battles": PET_BATTLES,
-		"vision_matches": VISION_MATCHES, "vision_receipts": _record.get("vision_receipts", {}).duplicate(true)}
+		"vision_matches": VISION_MATCHES, "vision_receipts": _record.get("vision_receipts", {}).duplicate(true),
+		"pet_receipts": _record.get("pet_receipts", {}).duplicate(true)}
 	var status := CurrencyMgr.apply_currency_transaction(CURRENCY_ID, "oracle:%d" % today, electrum,
 		{FILE_NAME: fortune, Collection.FILE_NAME: prepared.data}, _profile_id)
 	if status != OK:

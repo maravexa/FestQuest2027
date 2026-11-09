@@ -43,6 +43,17 @@ portrait/narrow layout. Checks should assert sibling separation, parent/viewport
 important aspect ratios—not only that nodes exist. Hover/focus chrome may extend visually outside a
 base rectangle only when it does not obscure another control or intercept that control's input.
 
+## UI change acceptance
+
+These criteria apply by default to new and revised UI in every game and mod, including shared components:
+
+- Use the [responsive text roles](text.md) and their resize/theme bindings. Reflow real identifying names, long descriptions and localized-length text inside the intended component width; do not compensate for wrapping by expanding a small panel across the screen or shrinking readable text below its role floor.
+- Start from the existing component's proportions. Preserve each component's intended dimensions and a bounded preferred width. Card inspection side panels remain narrow and span the full adjacent card height; TCG gear slots retain empty placeholders. Check their occupied area and the host controls they obscure, as well as containment and aspect ratio. Do not change a card flank's established height to fit sparse content.
+- Exercise the actual production entry points and their surrounding screen. A card inspection change must be checked in matches and Oracle/reward views, not only in a standalone fixture. Review whole-screen screenshots with the triggering card, relevant controls and dismiss action visible; cropped component shots are supplementary.
+- Check widescreen by default (for example 1280×720 and 1920×1080), the supported 1024×600 landscape floor, and 4:3 as the narrowest target (1024×768), with normal/enlarged or handheld text settings using the project's real stretch/canvas policy. Portrait is not a supported acceptance target; any exceptional portrait probe must be clearly marked supplemental and must not drive production layout. Record actual canvas/rendered dimensions: a portrait-sized window may still letterbox a landscape canvas. Include sparse and dense data, long labels, repeated opens and supported aspect changes. Assert concrete dimensions, text wrapping, content fit and control accessibility. Node existence and viewport containment alone are insufficient.
+- Keep help and interactions appropriate to mouse, controller and touch. Verify focus/confirm/cancel, tap/release, drag cancellation and dismiss behavior as applicable; transient hover content must not depend on touch scrolling. Use shared semantic action styling for equivalent controls.
+- Report separately what passed static checks, synthetic input, rendered context review, exported runtime and physical-device testing. A passing fixture or desktop screenshot does not certify phone readability or gestures. Record missing device acceptance rather than claiming it passed. If an existing check accepts an unusable layout, strengthen the acceptance check against the intended UI contract before treating the work as complete.
+
 ## Menu chrome lifetime
 
 Collapse/expand arrows stay in their owning screen's canvas and sibling draw order, not an

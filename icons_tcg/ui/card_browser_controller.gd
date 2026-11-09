@@ -1234,9 +1234,12 @@ func _setup_filter_bar() -> void:
 	# Drop the season sections the profile hasn't unlocked out of the bar (S26 until the Tournament
 	# bounty tier, S27 until the `opensesame` cheat) so no filter advertises hidden content.
 	_refresh_season_filter_visibility()
-	for entry in [[_source_title,"Source"],[_type_title,"Type"],[_rarity_title,"Rarity"],[_sort_row.get_parent().get_child(0),"Sort"]]:
-		_filter_accordion.add_section(entry[0].get_parent(),entry[1],_accordion_summary.bind(entry[1]),entry[0])
+	right_col.reparent(left_col, false)
+	left_col.move_child(right_col, _source_title.get_parent().get_index() + 1)
+	_filter_accordion.add_section(_source_title.get_parent(),"Source",_accordion_summary.bind("Source"),_source_title)
 	_filter_accordion.add_section(right_col,"Guilds",_accordion_summary.bind("Guilds"),_guild_header)
+	for entry in [[_type_title,"Type"],[_rarity_title,"Rarity"],[_sort_row.get_parent().get_child(0),"Sort"]]:
+		_filter_accordion.add_section(entry[0].get_parent(),entry[1],_accordion_summary.bind(entry[1]),entry[0])
 	var display_section := VBoxContainer.new()
 	left_col.add_child(display_section)
 	_toggle_row.reparent(display_section,false)
@@ -1418,7 +1421,8 @@ func _add_guild_filter_section(parent: VBoxContainer, season_label: String, seas
 
 	# Guild buttons: three across, equal width, on the line below the season title.
 	var grid: GridContainer = GridContainer.new()
-	grid.columns = 3
+	grid.columns = 2
+	grid.set_meta("minimum_columns", 2)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 4)
 	grid.add_theme_constant_override("v_separation", 4)

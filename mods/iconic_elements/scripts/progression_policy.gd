@@ -12,7 +12,7 @@ const HISTORY_LIMIT := DETAIL_LIMIT + POINT_LIMIT
 
 static func initial() -> Dictionary:
 	return {"score": 0, "score_history": [], "score_archive": [], "match_count": 0,
-		"quest": 0, "wins": {}, "deck_improved": false, "bought": false, "sold": false, "rare_weapon": ""}
+		"quest": 0, "quest_times": {"0": {"unlocked_at": int(Time.get_unix_time_from_system())}}, "wins": {}, "deck_improved": false, "bought": false, "sold": false, "rare_weapon": ""}
 
 static func valid(value: Variant) -> bool:
 	if not value is Dictionary:
@@ -24,6 +24,13 @@ static func valid(value: Variant) -> bool:
 			return false
 	if int(value.quest) < 0 or int(value.quest) > 7 or not value.get("wins") is Dictionary:
 		return false
+	var times: Variant = value.get("quest_times", {})
+	if not times is Dictionary: return false
+	for key: Variant in times:
+		if not key is String or not key.is_valid_int() or int(key) < 0 or int(key) > 6 or not times[key] is Dictionary: return false
+		for field: String in ["unlocked_at", "completed_at"]:
+			var stamp: Variant = times[key].get(field, 0)
+			if not (stamp is int or stamp is float) or not is_finite(float(stamp)) or float(stamp) != floor(float(stamp)) or stamp < 0: return false
 	for key: Variant in value.wins:
 		if not key is String or key not in ["0", "1", "2", "3", "4", "5", "6"]:
 			return false

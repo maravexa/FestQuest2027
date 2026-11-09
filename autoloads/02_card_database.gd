@@ -38,6 +38,7 @@ const MISSING_ART_SAMPLE: int = 5
 const MISSING_ART_FLUSH_DELAY: float = 1.0
 
 var _cards: Dictionary = {}  # StringName → CardDefinition
+var _mod_card_owners: Dictionary = {}
 var _reported_missing_art: Dictionary = {}
 
 ## Memoised results of the get_card() miss path: requested id → the CardDefinition a key-type
@@ -294,32 +295,31 @@ func query(
 		result.append(card)
 	return result
 
-## Registers a single mod card into the database. The card's id should follow
-## the convention "mod_{mod_id}_{card_name}" so unregister_mod_cards can remove it.
-##
-## A mod may never REPLACE a shipped card. The mod_ prefix is only a naming convention, so before
-## this guard a colliding id silently swapped a shipped definition for the rest of the session —
-## invisible to a seeded balance diff, because both runs then measure the same wrong card.
-func register_mod_card(card_def: CardDefinition) -> void:
-	var existing: CardDefinition = _cards.get(card_def.id, null)
-	if existing != null and not str(card_def.id).begins_with("mod_"):
-		push_warning("CardDatabase: mod card '%s' refused — that id belongs to a shipped card. Mod card ids must start with 'mod_'." % card_def.id)
-		return
+## Public IDs retain their historical spelling; ownership is never inferred from prefixes.
+
+func can_register_mod_card(card_id: StringName, mod_id: String) -> bool:
+	if mod_id.is_empty() or not str(card_id).begins_with("mod_%s_" % mod_id): return false
+	return not _cards.has(card_id) or _mod_card_owners.get(card_id, "") == mod_id
+
+## Explicit owner is required; ambiguous legacy IDs cannot safely recover pack identity.
+func register_mod_card(card_def: CardDefinition, mod_id: String) -> bool:
+	if card_def == null or not can_register_mod_card(card_def.id, mod_id):
+		push_warning("CardDatabase: mod card registration refused: identity belongs to another source.")
+		return false
 	card_def.canonicalize_keywords()
 	_cards[card_def.id] = card_def
+	_mod_card_owners[card_def.id] = mod_id
 	_missing_id_resolutions.clear()
+	return true
 
-## Removes all cards whose id starts with "mod_{mod_id}_".
 func unregister_mod_cards(mod_id: String) -> void:
-	var prefix := "mod_%s_" % mod_id
-	var to_remove: Array[StringName] = []
-	for key: StringName in _cards.keys():
-		if str(key).begins_with(prefix):
-			to_remove.append(key)
-	for key: StringName in to_remove:
-		_cards.erase(key)
-	if not to_remove.is_empty():
-		_missing_id_resolutions.clear()
+	var removed := false
+	for key: StringName in _mod_card_owners.keys():
+		if _mod_card_owners[key] == mod_id:
+			_cards.erase(key)
+			_mod_card_owners.erase(key)
+			removed = true
+	if removed: _missing_id_resolutions.clear()
 
 ## Returns the exotic card associated with a specific Icon character.
 func get_exotic_for_character(char_id: StringName) -> CardDefinition:

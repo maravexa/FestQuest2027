@@ -9,6 +9,7 @@ var initial_currency := false
 var current_score := 0
 var _score_series: Dictionary = {}
 var _score_options: Dictionary = {}
+var _history_buttons: Dictionary = {}
 var catalog: RefCounted
 
 
@@ -104,37 +105,32 @@ func _ready() -> void:
 	for title in ["SCORE", "CURRENCY"]:
 		var button := Button.new()
 		button.text = title
+		_history_buttons[title] = button
 		button.toggle_mode = true
 		button.button_group = group
 		button.button_pressed = (title == "CURRENCY") == initial_currency
 		button.custom_minimum_size = Vector2(140, 44)
 		button.pressed.connect(_select_history.bind(title == "CURRENCY"))
 		tabs.add_child(button)
-	var accounts := Button.new()
-	accounts.text = "ACCOUNTS"
-	accounts.custom_minimum_size = Vector2(140, 44)
-	accounts.pressed.connect(func() -> void:
-		var screen: Control = preload("res://shared/ui/currency_accounts.gd").new()
-		screen.configure(preload("res://shared/util/game_currency.gd").for_context(5))
-		add_child(screen)
-		screen.closed.connect(screen.queue_free))
-	tabs.add_child(accounts)
+
 	if initial_currency: _select_history(true)
 
 func _select_history(currency: bool) -> void:
+	for title: String in _history_buttons:
+		_history_buttons[title].button_pressed = (title == "CURRENCY") == currency
 	if not currency:
 		set_series(_score_series, _score_options, _elements_detail, _elements_portrait)
 		return
-	const ID := "iconic_elements:electrum"
-	var result: Error = CurrencyMgr.ensure_currency_history(ID)
-	if result != OK:
-		_result_body.text = "Currency history could not be opened safely: " + error_string(result)
-		return
-	var entries: Array = CurrencyMgr.get_currency_history(ID)
-	set_series(HistoryModel.from_legacy(entries, CurrencyMgr.get_currency(ID), "Electrum"), {
-		"title": "CURRENCY HISTORY", "value_label": "Electrum", "axis_label": "TRANSACTION",
-		"theme_context": &"tcg_menu", "value_formatter": func(value: Variant) -> String: return str(int(value))
-	}, _currency_detail)
+	if is_instance_valid(get_node_or_null("CurrencyView")): return
+	var screen: Control = preload("res://shared/ui/currency_accounts.gd").new()
+	screen.name = "CurrencyView"
+	screen.show_score_tab = true
+	screen.configure(preload("res://shared/util/game_currency.gd").for_context(5))
+	screen.score_requested.connect(func() -> void:
+		screen.queue_free()
+		_select_history(false))
+	screen.closed.connect(_close)
+	add_child(screen)
 
 func _currency_detail(sample: Dictionary, _index: int) -> Dictionary:
 	var row: Dictionary = HistoryModel.legacy_details(sample)

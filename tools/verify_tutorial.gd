@@ -316,8 +316,12 @@ func _check_campaign_board() -> void:
 	print("\n-- campaign board --")
 	var board: CampaignMainController = load("res://icons_tcg/scenes/campaign_main.tscn").instantiate()
 	add_child(board)
-	await get_tree().process_frame
-	await get_tree().process_frame
+	# Campaign pages materialize on navigation; wait for the visible landing page
+	# before exercising the same page change used by Q / the previous-page arrow.
+	var ready_deadline := Time.get_ticks_msec() + 10000
+	while not bool(board.get_meta("menu_ready", false)) and Time.get_ticks_msec() < ready_deadline:
+		await get_tree().process_frame
+	_ok("campaign landing page becomes ready", bool(board.get_meta("menu_ready", false)))
 
 	_ok("tutorial page is the FIRST visible page",
 		not board._visible_seasons.is_empty()
@@ -325,8 +329,13 @@ func _check_campaign_board() -> void:
 	_ok("board lands on the page AFTER the tutorial (Q reaches it)",
 		board._active_page == 1, "active page %d" % board._active_page)
 
-	var tiers_box: Variant = board._live_boards.get(board._visible_seasons[0], null)
-	var posters: Array = (tiers_box as HBoxContainer).get_children() if tiers_box != null else []
+	board._change_season(0)
+	var page_deadline := Time.get_ticks_msec() + 10000
+	while board._season_sliding and Time.get_ticks_msec() < page_deadline:
+		await get_tree().process_frame
+	_ok("tutorial navigation materializes its page", board._active_page == 0 and not board._season_sliding)
+	var tiers_box := board._live_boards.get(board._visible_seasons[0], null) as GridContainer
+	var posters: Array = tiers_box.get_children() if tiers_box != null else []
 	_ok("tutorial page fields five lesson posters", posters.size() == 5, str(posters.size()))
 
 	var selected: Array = []

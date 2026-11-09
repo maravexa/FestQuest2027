@@ -13,6 +13,9 @@
 ## Persistence mirrors CurrencyMgr/CardCollectionMgr: an immediate per-profile disk write (independent
 ## of save slots) AND serialization into save slots via SaveManager.
 extends Node
+const ProfileJSON = preload("res://shared/util/profile_json.gd")
+var _storage_scope := ""
+var _storage_revision := -1
 
 ## Emitted when a card's active skin changes (so previews/board art can refresh).
 signal active_skin_changed(card_id: StringName, skin: StringName)
@@ -61,6 +64,8 @@ const EARNED_SKINS: Array[StringName] = [&"conceptart"]
 ## Marks every registered skin as unlocked if it isn't already (placeholder unlock policy — see
 ## _unlocked_skins), EXCEPT the ones with a real source. Saves once if anything changed.
 func _ensure_registered_unlocked() -> void:
+	if _prepare_mutation() != OK: return
+	var before := serialize()
 	var changed: bool = false
 	for skin: StringName in CardDatabase.get_registered_skins():
 		if skin in EARNED_SKINS:
@@ -68,8 +73,8 @@ func _ensure_registered_unlocked() -> void:
 		if not _unlocked_skins.get(skin, false):
 			_unlocked_skins[skin] = true
 			changed = true
-	if changed:
-		_save_to_disk()
+	if changed and _save_to_disk() != OK:
+		_apply_payload(before)
 
 # ---------------------------------------------------------------------------
 # Unlock state
@@ -83,11 +88,14 @@ func is_skin_unlocked(skin: StringName) -> bool:
 
 ## Unlocks a skin for the player. No-op for DEFAULT or an already-unlocked skin.
 func unlock_skin(skin: StringName) -> void:
+	if _prepare_mutation() != OK: return
 	if skin == &"" or skin == CardDatabase.DEFAULT_SKIN:
 		return
 	if not _unlocked_skins.get(skin, false):
 		_unlocked_skins[skin] = true
-		_save_to_disk()
+		if _save_to_disk() != OK:
+			_unlocked_skins.erase(skin)
+			return
 		skin_unlocked.emit(skin)
 
 ## All currently-unlocked (non-default) skins.
@@ -123,6 +131,8 @@ func get_active_skin(card_id: StringName) -> StringName:
 
 ## Sets a card's active skin. A locked skin is ignored; DEFAULT clears the stored selection.
 func set_active_skin(card_id: StringName, skin: StringName) -> void:
+	if _prepare_mutation() != OK: return
+	var before := serialize()
 	var resolved: StringName = skin if skin != &"" else CardDatabase.DEFAULT_SKIN
 	if resolved != CardDatabase.DEFAULT_SKIN and not is_skin_unlocked(resolved):
 		return
@@ -134,7 +144,9 @@ func set_active_skin(card_id: StringName, skin: StringName) -> void:
 		if _active_skin.get(card_id, CardDatabase.DEFAULT_SKIN) == resolved:
 			return
 		_active_skin[card_id] = resolved
-	_save_to_disk()
+	if _save_to_disk() != OK:
+		_apply_payload(before)
+		return
 	active_skin_changed.emit(card_id, resolved)
 
 # ---------------------------------------------------------------------------
@@ -152,9 +164,11 @@ func serialize() -> Dictionary:
 	return {"unlocked_skins": unlocked, "active_skin": active}
 
 func deserialize(data: Dictionary) -> void:
+	if not _valid_payload(data) or _prepare_mutation() != OK: return
+	var before := serialize()
 	_apply_payload(data)
-	_ensure_registered_unlocked()
-	_save_to_disk()
+	_top_up_registered()
+	if _save_to_disk() != OK: _apply_payload(before)
 
 ## Reads either payload shape into memory. The `unlocked_themes`/`active_theme` keys are the
 ## pre-rename names and are accepted so a save slot or profile file written before the rename still
@@ -189,36 +203,89 @@ func reload_from_disk() -> void:
 ## reset_for_new_profile; the registered skins are re-seeded as unlocked (the current unlock policy)
 ## and persisted into the new profile's directory.
 func reset_for_new_profile() -> void:
+	if _prepare_mutation() != OK: return
+	var before := serialize()
 	_unlocked_skins.clear()
 	_active_skin.clear()
-	_ensure_registered_unlocked()
-	_save_to_disk()
+	_top_up_registered()
+	if _save_to_disk() != OK: _apply_payload(before)
 
-func _save_to_disk() -> void:
-	if not _profile().has_profile():
-		return
-	var path: String = _profile().get_profile_path(SKINS_FILE)
-	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
-	if file == null:
-		push_warning("CardSkinMgr: cannot write skins to profile dir")
-		return
-	file.store_string(JSON.stringify(serialize(), "\t"))
-	file.close()
+func _valid_payload(data: Dictionary) -> bool:
+	var unlocked: Variant = data.get("unlocked_skins", data.get("unlocked_themes", []))
+	var active: Variant = data.get("active_skin", data.get("active_theme", {}))
+	if not unlocked is Array or not active is Dictionary: return false
+	for value: Variant in unlocked:
+		if not (value is String or value is StringName) or str(value).is_empty(): return false
+	for key: Variant in active:
+		if not (key is String or key is StringName) or not (active[key] is String or active[key] is StringName): return false
+	return true
 
-func _load_from_disk() -> void:
-	var path: String = _profile().get_profile_path(SKINS_FILE)
-	if not FileAccess.file_exists(path):
-		# Profile predates the skins rename — fall back to the old file name once. Nothing writes it
-		# again, so the next _save_to_disk leaves the profile on SKINS_FILE.
-		path = _profile().get_profile_path(LEGACY_SKINS_FILE)
-		if not FileAccess.file_exists(path):
-			return
-	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
-	if file == null:
-		push_warning("CardSkinMgr: cannot read skins from profile dir")
-		return
-	var text: String = file.get_as_text()
-	file.close()
-	var parsed: Variant = JSON.parse_string(text)
-	if parsed is Dictionary:
-		_apply_payload(parsed)
+func _top_up_registered() -> void:
+	for skin: StringName in CardDatabase.get_registered_skins():
+		if skin not in EARNED_SKINS: _unlocked_skins[skin] = true
+
+func _read_payload(scope: String) -> Dictionary:
+	var path := scope.path_join(SKINS_FILE)
+	if not FileAccess.file_exists(path): path = scope.path_join(LEGACY_SKINS_FILE)
+	var loaded := ProfileJSON.read(path, {})
+	if loaded.error == OK and not _valid_payload(loaded.data): loaded.error = ERR_FILE_CORRUPT
+	return loaded
+
+func _prepare_mutation() -> Error:
+	if not _profile().has_profile(): return OK
+	var scope: String = _profile().get_profile_dir()
+	var recovered := ProfileJSON.recover(scope)
+	if recovered != OK: return recovered
+	var loaded := _read_payload(scope)
+	if loaded.error != OK: return loaded.error
+	if _storage_scope != scope or _storage_revision != ProfileJSON.revision(scope):
+		_apply_payload(loaded.data)
+		_storage_scope = scope
+		_storage_revision = ProfileJSON.revision(scope)
+	return OK
+
+func _save_to_disk() -> Error:
+	if not _profile().has_profile(): return OK
+	var scope: String = _profile().get_profile_dir()
+	if FileAccess.file_exists(scope.path_join(ProfileJSON.JOURNAL)): return ERR_BUSY
+	var result := ProfileJSON.write(scope.path_join(SKINS_FILE), serialize())
+	if result == OK:
+		_storage_scope = scope
+		_storage_revision = ProfileJSON.revision(scope)
+	return result
+
+func _load_from_disk() -> Error:
+	var scope: String = _profile().get_profile_dir()
+	var result := ProfileJSON.recover(scope)
+	if result != OK: return result
+	var loaded := _read_payload(scope)
+	if loaded.error != OK: return loaded.error
+	_apply_payload(loaded.data)
+	_storage_scope = scope
+	_storage_revision = ProfileJSON.revision(scope)
+	return OK
+
+## Builds a detached transaction participant; the caller commits it with the reward receipt.
+func prepare_reward_unlock(profile_id: String, skin: StringName) -> Dictionary:
+	if not _profile().has_profile() or str(_profile().get_profile_id()) != profile_id:
+		return {"error": ERR_UNAUTHORIZED, "candidate": {}}
+	if skin not in EARNED_SKINS or skin not in CardDatabase.get_registered_skins():
+		return {"error": ERR_INVALID_PARAMETER, "candidate": {}}
+	var scope: String = _profile().get_profile_dir()
+	var result := ProfileJSON.recover(scope)
+	if result != OK: return {"error": result, "candidate": {}}
+	var loaded := _read_payload(scope)
+	if loaded.error != OK: return {"error": loaded.error, "candidate": {}}
+	var unlocked: Array = loaded.data.get("unlocked_skins", loaded.data.get("unlocked_themes", [])).duplicate()
+	for registered: StringName in CardDatabase.get_registered_skins():
+		if registered not in EARNED_SKINS and str(registered) not in unlocked: unlocked.append(str(registered))
+	if str(skin) not in unlocked: unlocked.append(str(skin))
+	var active: Dictionary = loaded.data.get("active_skin", loaded.data.get("active_theme", {})).duplicate(true)
+	return {"error": OK, "candidate": {"unlocked_skins": unlocked, "active_skin": active}}
+
+## Publish only committed state. Repeated publication does not duplicate the unlock signal.
+func accept_reward_unlock(skin: StringName) -> void:
+	if not _profile().has_profile(): return
+	var was_unlocked := bool(_unlocked_skins.get(skin, false))
+	if _load_from_disk() == OK and not was_unlocked and _unlocked_skins.get(skin, false):
+		skin_unlocked.emit(skin)

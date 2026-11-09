@@ -5,6 +5,7 @@ const ArtworkService = preload("res://icons_tcg/scripts/presentation/card_artwor
 var _detail_art_subscription := 0
 
 func _exit_tree() -> void:
+	_autosave_deck()
 	ArtworkService.shared().cancel(_detail_art_subscription)
 
 const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
@@ -53,6 +54,9 @@ var _buy: PanelContainer
 var _sell: PanelContainer
 var _buy_cost: Label
 var _sell_cost: Label
+var _upgrade_tab: Button
+var _upgrade_label: Label
+var _shop_upgrade_scope := false
 var _buy_tab: Button
 var _sell_tab: Button
 var _upgrade: PanelContainer
@@ -162,6 +166,7 @@ func _ready() -> void:
 	if _deck_browser != null:
 		_deck_browser.begin_update()
 	_load_working_deck(working_deck, false)
+	_restore_draft()
 	await _prime_visible_definitions()
 	if not is_inside_tree() or is_queued_for_deletion(): return
 	_switch_mode(shop_mode)
@@ -216,7 +221,9 @@ func _build_inventory() -> void:
 	_inventory_browser.card_double_clicked.connect(func(card: CardDefinition) -> void:
 		_select_card(str(card.id))
 		if shop_mode:
-			if _shop_buy_scope:
+			if _shop_upgrade_scope:
+				_upgrade_selected()
+			elif _shop_buy_scope:
 				_buy_selected()
 			else:
 				_sell_requested()
@@ -467,6 +474,12 @@ func _build_shop_section() -> void:
 	_shop_section.add_child(tabs)
 	_buy_tab = _shop_scope_tab(tabs, "BUY", true)
 	_sell_tab = _shop_scope_tab(tabs, "SELL", false)
+	_upgrade_tab = Button.new()
+	_upgrade_tab.text = "UPGRADE"
+	_upgrade_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	MenuStyle.style_menu_button_colored(_upgrade_tab, Color("d87a21"), 18, 0, 42)
+	_upgrade_tab.pressed.connect(_set_upgrade_scope)
+	tabs.add_child(_upgrade_tab)
 	var preview_wrap := Control.new()
 	preview_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	preview_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -504,6 +517,7 @@ func _build_shop_section() -> void:
 	var upgrade: Array = Shell.make_shop_action("UPGRADE", Color("d87a21"), _upgrade_selected, CurrencyMgr.get_currency_definition(Collection.CURRENCY_ID))
 	_upgrade = upgrade[0]
 	_upgrade_cost = upgrade[1]
+	_upgrade_label = _upgrade.get_child(0).get_child(0) as Label
 	_upgrade_cost.text = "1,500"
 	buttons.add_child(_upgrade)
 	_shop_status = Style.label(_shop_section, "", 12, Style.MUTED)
@@ -594,7 +608,7 @@ func _select_card(id: String) -> void:
 	if not catalog.cards.has(id):
 		return
 	selected_id = id
-	var card: Dictionary = catalog.cards[id]
+	var card: Dictionary = _selected_detail_card()
 	# Selection signals can repeat while filters, ownership, currency, or the deck refresh.
 	# Keep the action controls live, but avoid rebuilding the unchanged detail tree. The
 	# profile theme is part of the visible input because it owns colors and custom marks.
@@ -609,13 +623,19 @@ func _select_card(id: String) -> void:
 			get_tree().process_frame.connect(_retry_detail_art, CONNECT_ONE_SHOT)
 	_update_actions()
 
+func _selected_detail_card() -> Dictionary:
+	var card: Dictionary = catalog.cards.get(selected_id, {})
+	if shop_mode and _shop_upgrade_scope and not card.is_empty() and not bool(card.get("upgraded", false)):
+		return catalog.cards.get("etg_v_%d" % (int(card.code)+2000),card)
+	return card
+
 func _apply_detail_art(texture: Texture2D, key: String) -> void:
 	if key == _detail_presentation_key and is_instance_valid(_detail):
 		_detail.apply_browser_artwork(texture)
 
 func _retry_detail_art() -> void:
 	if _detail_art_subscription < 0 and catalog.cards.has(selected_id):
-		_detail_art_subscription = ArtworkService.shared().subscribe(Adapter.artwork_reference(catalog.cards[selected_id]), self,
+		_detail_art_subscription = ArtworkService.shared().subscribe(Adapter.artwork_reference(_selected_detail_card()), self,
 			_apply_detail_art.bind(_detail_presentation_key), 20)
 		if _detail_art_subscription < 0:
 			get_tree().process_frame.connect(_retry_detail_art, CONNECT_ONE_SHOT)
@@ -680,19 +700,24 @@ func _refresh_deck() -> void:
 func _update_actions() -> void:
 	if _buy == null or _save == null:
 		return
-	var id := selected_id
-	_owned.text = "Owned: %d" % service.owned_count(id) if not id.is_empty() else ""
-	var price: int = service.card_price(id)
-	_buy_cost.text = str(price) if service.can_purchase(id) else "—"
-	_sell_cost.text = str(service.sell_price(id))
-	_buy.set_meta("enabled", service.can_purchase(id) and CurrencyMgr.get_currency(Collection.CURRENCY_ID) >= price)
-	_sell.set_meta("enabled", service.sellable_count(id) > 0)
-	Shell.paint_shop_action(_buy, false)
-	Shell.paint_shop_action(_sell, false)
-	var card: Dictionary = catalog.cards.get(id, {})
-	_upgrade.set_meta("enabled", not (card.is_empty() or bool(card.get("upgraded", false)) or bool(card.get("token", false)) or service.owned_count(id) == 0 or not service.level_unlocked(6) or CurrencyMgr.get_currency(Collection.CURRENCY_ID) < Collection.Economy.UPGRADE_COST))
-	Shell.paint_shop_action(_upgrade, false)
-	_upgrade.tooltip_text = "Upgrade one owned copy. Saved decks replace the converted copy if needed." if service.level_unlocked(6) else "Complete all seven quests to unlock upgrades."
+	if shop_mode:
+		var id := selected_id
+		_owned.text = "Owned: %d" % service.owned_count(id) if not id.is_empty() else ""
+		var price: int = service.card_price(id)
+		_buy_cost.text = str(price) if service.can_purchase(id) else "—"
+		_sell_cost.text = str(service.sell_price(id))
+		_buy.set_meta("enabled", service.can_purchase(id) and CurrencyMgr.get_currency(Collection.CURRENCY_ID) >= price)
+		_sell.set_meta("enabled", service.sellable_count(id) > 0)
+		Shell.paint_shop_action(_buy, false)
+		Shell.paint_shop_action(_sell, false)
+		var card: Dictionary = catalog.cards.get(id, {})
+		var already := bool(card.get("upgraded", false))
+		_upgrade_label.text = "ALREADY UPGRADED" if already else "UPGRADE"
+		_upgrade_label.add_theme_font_size_override("font_size", 20 if already else Shell.SHOP_ACTION_FONT_SIZE)
+		_upgrade_cost.get_parent().visible = not already
+		_upgrade.set_meta("enabled", not (card.is_empty() or bool(card.get("upgraded", false)) or bool(card.get("token", false)) or service.owned_count(id) == 0 or not service.level_unlocked(6) or CurrencyMgr.get_currency(Collection.CURRENCY_ID) < Collection.Economy.UPGRADE_COST))
+		Shell.paint_shop_action(_upgrade, false)
+		_upgrade.tooltip_text = "Upgrade one owned copy. Saved decks replace the converted copy if needed." if service.level_unlocked(6) else "Complete all seven quests to unlock upgrades."
 	var structural_error: String = service.validate_deck(working_deck, false) if _core_deck_id.is_empty() else catalog.validate_core_deck(_core_deck_id,working_deck)
 	_save.text="Save Core Override" if not _core_deck_id.is_empty() else "Save Deck"
 	_save.disabled = not structural_error.is_empty() or (not _core_deck_id.is_empty() and not DevTools.is_dev_tools_enabled())
@@ -780,6 +805,8 @@ func _save_deck() -> void:
 	if service.save_deck(working_deck) == OK:
 		working_deck = service.active_deck()
 		_dirty = false
+		var path := ProfileMgr.get_profile_path(DRAFT_FILE)
+		if FileAccess.file_exists(path): preload("res://shared/util/profile_json.gd").write(path, {"version": 1, "pending": false})
 		_status.text = "Deck saved."
 		_refresh_picker()
 		_refresh_deck()
@@ -889,7 +916,7 @@ func _prompt_deck_name(title: String, initial: String) -> void:
 	prompt.popup()
 
 func _request_close() -> void:
-	_confirm_discard(func() -> void: closed.emit())
+	if _autosave_deck(): closed.emit()
 
 func _confirm_discard(action: Callable) -> void:
 	if not _dirty:
@@ -916,9 +943,11 @@ func _switch_mode(is_shop: bool) -> void:
 	shop_mode = is_shop
 	if shop_mode:
 		_shop_buy_scope = true
+		_shop_upgrade_scope = false
 	_apply_shop_scope()
 	if not shop_mode:
 		_ensure_deck_content()
+		if not _dirty: _restore_draft()
 		_deck_browser.set_grouped(false)
 		_refresh_picker()
 		_refresh_deck()
@@ -949,6 +978,7 @@ func _set_shop_scope(buy_scope: bool) -> void:
 		return
 	_inventory_browser.begin_update()
 	_shop_buy_scope = buy_scope
+	_shop_upgrade_scope = false
 	_upgraded_only = false
 	_show_all_shop_cards = false
 	_shop_status.text = ""
@@ -957,6 +987,13 @@ func _set_shop_scope(buy_scope: bool) -> void:
 	_filter_cards()
 	_update_actions()
 	_inventory_browser.end_update()
+
+func _set_upgrade_scope() -> void:
+	_set_shop_scope(false)
+	_shop_upgrade_scope = true
+	_apply_shop_scope()
+	_select_card(selected_id)
+	_update_actions()
 
 func _apply_shop_scope() -> void:
 	var buying := shop_mode and _shop_buy_scope
@@ -968,11 +1005,14 @@ func _apply_shop_scope() -> void:
 	_inventory_title.text = "" if buying else "Inventory"
 	if _buy != null:
 		_buy.visible = buying
-		_sell.visible = shop_mode and not buying
+		_sell.visible = shop_mode and not buying and not _shop_upgrade_scope
+		_upgrade.visible = shop_mode and _shop_upgrade_scope
+		_upgrade_tab.visible = shop_mode
+		MenuStyle.style_tab_state(_upgrade_tab, shop_mode and _shop_upgrade_scope)
 		_buy_tab.visible = shop_mode
 		_sell_tab.visible = shop_mode
 		MenuStyle.style_tab_state(_buy_tab, buying)
-		MenuStyle.style_tab_state(_sell_tab, shop_mode and not buying)
+		MenuStyle.style_tab_state(_sell_tab, shop_mode and not buying and not _shop_upgrade_scope)
 
 func _on_dev_tools_changed(_enabled: bool) -> void:
 	_sync_dev_shop_filter()
@@ -1017,6 +1057,8 @@ func _unhandled_input(event: InputEvent) -> void:
 func _upgrade_selected() -> void:
 	if service.upgrade_card(selected_id) == OK:
 		_shop_status.text = "Upgraded one %s." % catalog.cards[selected_id].name
+		if service.owned_count(selected_id) == 0:
+			selected_id = "etg_v_%d" % (int(catalog.cards[selected_id].code)+2000)
 		if not _dirty:
 			working_deck = service.active_deck()
 			_refresh_deck()
@@ -1125,3 +1167,40 @@ func _show_card_preview(card: CardDefinition) -> void:
 		_preview = Preview.new()
 		add_child(_preview)
 	_preview.show_presentation(Adapter.presentation(catalog.cards[str(card.id)]), get_global_mouse_position())
+
+
+const DRAFT_FILE := "iconic_elements_deck_draft.json"
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_CLOSE_REQUEST]:
+		_autosave_deck()
+
+func _autosave_deck() -> bool:
+	if not _dirty or working_deck.is_empty() or not _core_deck_id.is_empty(): return true
+	if service == null or _profile_scope != ProfileMgr.get_profile_dir(): return false
+	var json_store = preload("res://shared/util/profile_json.gd")
+	var path := ProfileMgr.get_profile_path(DRAFT_FILE)
+	if service.validate_deck(working_deck, false).is_empty():
+		if service.save_deck(working_deck) != OK:
+			if is_instance_valid(_status): _status.text = service.error
+			return false
+		working_deck = service.active_deck()
+		_dirty = false
+		if FileAccess.file_exists(path): return json_store.write(path, {"version": 1, "pending": false}) == OK
+		return true
+	var draft := {"version": 1, "pending": true, "deck": working_deck}
+	var existing: Dictionary = json_store.read(path)
+	if existing.error == OK and existing.data == draft: return true
+	var status: int = json_store.write(path, draft)
+	if status != OK and is_instance_valid(_status): _status.text = "Deck draft could not be saved. Retry before leaving."
+	return status == OK
+
+func _restore_draft() -> void:
+	if shop_mode: return
+	var loaded := preload("res://shared/util/profile_json.gd").read(ProfileMgr.get_profile_path(DRAFT_FILE))
+	if loaded.error != OK or loaded.data.get("version") != 1 or not loaded.data.get("pending", false): return
+	var draft: Variant = loaded.data.get("deck")
+	if not draft is Dictionary or not service._valid_saved_deck(draft): return
+	for id in draft.cards:
+		if not id is String or not catalog.cards.has(id): return
+	_load_working_deck(draft, false)
+	_dirty = true

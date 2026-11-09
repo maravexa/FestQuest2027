@@ -6,6 +6,75 @@ class_name CardBattleController
 extends Control
 
 signal match_finished(result: String, action: String)
+const SessionCoordinator = preload("res://icons_tcg/scripts/persistence/tcg_session_coordinator.gd")
+var recovery_session: RefCounted = null
+var _recovery_dialog: StyledConfirmDialog = null
+var _terminal_result_settled := false
+var _terminal_result_presenting := false
+
+func enable_session_recovery(launch_context: Dictionary, loaded: Dictionary = {}) -> void:
+	recovery_session = SessionCoordinator.new()
+	recovery_session.attach(self, launch_context, loaded)
+	recovery_session.checkpoint_write_failed.connect(_on_checkpoint_write_failed)
+	recovery_session.request_checkpoint()
+
+## The store can fail during an OS notification. Hold gameplay immediately, but
+## mount controls only after notification propagation has released tree locks.
+func _on_checkpoint_write_failed(_message: String) -> void:
+	if not is_inside_tree() or is_queued_for_deletion():
+		return
+	_set_local_pause(true)
+	_show_checkpoint_write_failure.call_deferred()
+
+func _show_checkpoint_write_failure() -> void:
+	if not is_inside_tree() or is_queued_for_deletion() or recovery_session == null or recovery_session.write_error.is_empty():
+		return
+	_show_pause_overlay()
+	if is_instance_valid(_recovery_dialog):
+		_recovery_dialog.queue_free()
+	_recovery_dialog = StyledConfirmDialog.new()
+	_recovery_dialog.process_mode = Node.PROCESS_MODE_ALWAYS
+	var recovery_status := "The previous checkpoint is retained." if recovery_session.has_checkpoint else "No checkpoint has been saved yet."
+	_recovery_dialog.setup("Match not saved", recovery_session.write_error + "\nRetry saving, or resume without saving. " + recovery_status, "Retry Save", "Resume without saving")
+	_recovery_dialog.confirmed.connect(_retry_checkpoint_save)
+	_recovery_dialog.canceled.connect(_close_pause_overlay)
+	add_child(_recovery_dialog)
+	_recovery_dialog.popup()
+
+func _retry_checkpoint_save() -> void:
+	if recovery_session != null and recovery_session.checkpoint():
+		if is_instance_valid(_recovery_dialog):
+			_recovery_dialog.queue_free()
+		return
+	_show_checkpoint_write_failure.call_deferred()
+
+func _request_checkpoint() -> void:
+	if recovery_session != null:
+		recovery_session.request_checkpoint()
+
+func _recovery_notice(message: String, retry: Callable = Callable()) -> void:
+	if is_instance_valid(_recovery_dialog):
+		_recovery_dialog.queue_free()
+	_recovery_dialog = StyledConfirmDialog.new()
+	_recovery_dialog.process_mode = Node.PROCESS_MODE_ALWAYS
+	_recovery_dialog.setup("Match recovery", message, "Retry" if retry.is_valid() else "OK", "Close")
+	if retry.is_valid():
+		_recovery_dialog.confirmed.connect(retry)
+	add_child(_recovery_dialog)
+	_recovery_dialog.popup()
+
+func _retire_recovery(retry: Callable) -> bool:
+	if recovery_session == null or recovery_session.retire():
+		return true
+	_recovery_notice("Result not settled. " + recovery_session.last_error, retry)
+	return false
+
+func _save_and_return() -> void:
+	if recovery_session == null or not recovery_session.checkpoint():
+		_recovery_notice(recovery_session.last_error if recovery_session != null else "Recovery is unavailable for this match.")
+		return
+	match_finished.emit("suspended", "back")
+
 
 # ---------------------------------------------------------------------------
 # Interaction state machine
@@ -134,6 +203,8 @@ var match_manager: TCGMatchManager = null
 ## expected to return the number of doubloons awarded, which the post-game screen
 ## displays. Left unset (and thus skipped) for Sandbox and other modes.
 var reward_provider: Callable = Callable()
+var reward_batch_provider: Callable = Callable()
+var postmatch_batch: RefCounted
 ## Set by the launcher (TCGMainController) for Campaign matches. When true, a
 ## victory opens the post-game slot machine seeded from the defeated AI's deck,
 ## scaled by campaign_tier (a Constants.Rarity value).
@@ -330,6 +401,7 @@ static func animation_delay() -> float:
 # ---------------------------------------------------------------------------
 
 func _ready() -> void:
+	add_to_group(&"minigame_back_owners")
 	# Force the absolute root rendering background black before any UI draws on top.
 	RenderingServer.set_default_clear_color(Color.BLACK)
 	_sandbox = BattleSandboxController.new(self)
@@ -341,7 +413,7 @@ func _ready() -> void:
 	_nav = BattleKeyboardNav.new(self)
 	_build_layout()
 	_results = BattleResultsPresenter.new(_game_board, _combat_log, _attack_arrows_overlay,
-		_floating_combat_text, _cref, _refresh_all, animation_delay)
+		_floating_combat_text, _cref, _refresh_all, animation_delay, _refresh_presentation_only)
 	_graveyard_menus.setup_conjure_menu()
 
 ## Hands music back to the menu loop when the battle screen goes away, whichever way it went —
@@ -352,6 +424,10 @@ func _ready() -> void:
 ## it: it is a RefCounted with no tree notifications of its own, so the one node that reliably
 ## learns the screen is gone is this controller.
 func _exit_tree() -> void:
+	_flush_post_match_rewards()
+	if recovery_session != null and not recovery_session.retired:
+		recovery_session.checkpoint()
+	_set_local_pause(false)
 	if _results != null:
 		_results.cancel_presentations()
 	AudioMgr.play_music(&"menu")
@@ -389,7 +465,7 @@ func _build_layout() -> void:
 	# Animation speed is the one setting players reach for mid-match, so it gets a one-press cycler on
 	# the top bar instead of living only in Settings → Video.
 	_combat_log.show_speed_button = true
-	_combat_log.show_info_button = UITouch.is_touch_device()
+	_combat_log.show_info_button = true
 	_combat_log.extra_command_help = ["  /sandbox               toggle in-match Sandbox tools (Dev Tools)"]
 	_combat_log.exit_requested.connect(_on_exit_button_pressed)
 	_combat_log.command_submitted.connect(_on_dev_command)
@@ -490,7 +566,7 @@ func _build_layout() -> void:
 	# (6) and the hover preview (100). The results screen is modal and must have
 	# nothing painted over it, so it takes the top z_index of all battle overlays —
 	# expressed against the pause menu's own z rather than as a literal, because the
-	# tree is not paused while that menu is open and a match can therefore END underneath it.
+	# LAN authority keeps running while a local menu is open and can end the match beneath it.
 	_post_game = PostGameController.new()
 	_post_game.z_index = PauseOverlay.OVERLAY_Z_INDEX + 100
 	_post_game.visible = false
@@ -520,6 +596,8 @@ func _build_layout() -> void:
 
 	# Card preview overlay — floats over everything, ignores all mouse input
 	_card_preview = CardPreviewController.new()
+	_card_preview.match_context = true
+	_card_preview.hand_rect_provider = func() -> Rect2: return _hand_area.get_global_rect() if is_instance_valid(_hand_area) else Rect2()
 	add_child(_card_preview)
 
 	# Wire board and hand hover signals to the preview
@@ -546,7 +624,9 @@ func setup_match(
 	p_remote_player_one: bool = false,
 	p_rules: TCGMatchRules = null,
 	player_board_background: StringName = &"none",
-	opponent_board_background: StringName = &"none"
+	opponent_board_background: StringName = &"none",
+	restored_manager: TCGMatchManager = null,
+	restored_tutorial_state: Dictionary = {}
 ) -> void:
 	_player_guild = player_guild
 	_opponent_guild = opponent_guild
@@ -554,7 +634,7 @@ func setup_match(
 	_apply_board_theme(board_theme)
 	_apply_half_board_backgrounds(player_board_background, opponent_board_background)
 
-	match_manager = TCGMatchManager.new()
+	match_manager = restored_manager if restored_manager != null else TCGMatchManager.new()
 	add_child(match_manager)
 	# TUTORIAL: the scripted-deck flags must be set BEFORE match_manager.setup_match() below —
 	# that call is what shuffles (or, scripted, reverses) the opponent's deck and would otherwise
@@ -574,8 +654,9 @@ func setup_match(
 		MiniGameSettings.video_changed.connect(_on_minigame_video_changed)
 
 	_connect_signals()
-	match_manager.setup_match(player_deck, opponent_deck, ai_personality, p_season_filter,
-		p_remote_opponent, p_seed, p_remote_player_one, p_rules)
+	if restored_manager == null:
+		match_manager.setup_match(player_deck, opponent_deck, ai_personality, p_season_filter,
+			p_remote_opponent, p_seed, p_remote_player_one, p_rules)
 	# Kept for the in-match Deck / Player info popups: the decks each side brought and the size each
 	# draw pile started at (read now, before start_match deals the opening hands out of them).
 	_deck_defs = {true: player_deck, false: opponent_deck}
@@ -588,11 +669,14 @@ func setup_match(
 	# up quickly, and stand up the hint director now that the match manager and board exist. The
 	# player keeps the normal 100 HP — the lessons are forgiving in exactly one direction.
 	if not tutorial_level.is_empty():
-		match_manager.board_state.opponent_hp = TutorialLevels.AI_HP
-		match_manager.board_state.opponent_max_hp = TutorialLevels.AI_HP
+		if restored_manager == null:
+			match_manager.board_state.opponent_hp = TutorialLevels.AI_HP
+			match_manager.board_state.opponent_max_hp = TutorialLevels.AI_HP
 		_tutorial = TutorialDirector.new()
 		add_child(_tutorial)
 		_tutorial.setup(self, tutorial_level)
+		if not restored_tutorial_state.is_empty(): _tutorial.restore_recovery(restored_tutorial_state)
+		_tutorial.recovery_changed.connect(_request_checkpoint)
 
 	# opponent_profile_card_id (when set, e.g. a Campaign bounty) pins the AI identity square to
 	# the exact card art the player saw on the poster; otherwise the board derives its own.
@@ -613,7 +697,17 @@ func setup_match(
 		_replay_recorder = MatchReplayRecorder.new()
 		_replay_recorder.setup(self)
 
-	call_deferred("_start_match")
+	if restored_manager == null:
+		call_deferred("_start_match")
+	else:
+		_starting_deck_size = {true: player_deck.card_ids.size(), false: opponent_deck.card_ids.size()}
+		if match_manager.match_state in [TCGMatchManager.MatchState.VICTORY, TCGMatchManager.MatchState.DEFEAT]:
+			_on_match_ended.call_deferred("victory" if match_manager.match_state == TCGMatchManager.MatchState.VICTORY else "defeat")
+		else:
+			_on_phase_changed(match_manager.current_phase)
+			_on_play_phase_started(match_manager.active_spawn_points)
+			_show_pause_overlay.call_deferred()
+			AudioMgr.play_music(&"battle", 0.8)
 
 func _start_match() -> void:
 	if match_manager == null or match_manager.match_state != TCGMatchManager.MatchState.SETUP:
@@ -995,6 +1089,8 @@ func _make_transparent_recursive(node: Node) -> void:
 ## elements, direct damage. Despite sitting under the viewer banner above, none of this is
 ## viewer-specific.
 func _connect_signals() -> void:
+	match_manager.direct_volley_hit_started.connect(func(card: TCGCardInstance) -> void: _game_board.highlight_valid_targets([card], "selected"))
+	match_manager.direct_volley_hit_completed.connect(func(_card: TCGCardInstance) -> void: _game_board.clear_all_highlights())
 	# Phase flow
 	match_manager.phase_changed.connect(_on_phase_changed)
 	match_manager.turn_started.connect(_on_turn_started)
@@ -1089,6 +1185,7 @@ func _connect_signals() -> void:
 
 ## True between a _refresh_all() request and the coalesced repaint that serves it. See _refresh_all.
 var _refresh_all_queued: bool = false
+var _refresh_requires_checkpoint := false
 
 ## Requests a full board + hand-count repaint, COALESCED to one per frame.
 ##
@@ -1107,8 +1204,16 @@ var _refresh_all_queued: bool = false
 ## Callers needing a guaranteed-synchronous repaint (the click handlers, which repaint mid-sequence)
 ## still call _game_board.refresh_full_board() directly, exactly as before.
 func _refresh_all() -> void:
+	_queue_board_refresh(true)
+
+func _refresh_presentation_only() -> void:
+	_queue_board_refresh(false)
+
+func _queue_board_refresh(requires_checkpoint: bool) -> void:
 	if match_manager == null or match_manager.board_state == null or _game_board == null:
 		return
+	# A genuine state refresh upgrades queued cosmetic work in either arrival order.
+	_refresh_requires_checkpoint = _refresh_requires_checkpoint or requires_checkpoint
 	if _refresh_all_queued:
 		return
 	_refresh_all_queued = true
@@ -1152,7 +1257,10 @@ func _warm_deck_art(player_deck: DeckDefinition, opponent_deck: DeckDefinition) 
 ## The coalesced body of _refresh_all(). Re-checks the same guards: a match can be torn down between
 ## the request and the flush.
 func _run_queued_refresh_all() -> void:
+	var requires_checkpoint := _refresh_requires_checkpoint
+	_refresh_requires_checkpoint = false
 	_refresh_all_queued = false
+	if requires_checkpoint: _request_checkpoint()
 	if match_manager == null or match_manager.board_state == null or _game_board == null:
 		return
 	_game_board.refresh_full_board()
@@ -1183,6 +1291,7 @@ func _refresh_hand() -> void:
 		match_manager.hand_spawn_costs(true))
 
 func _refresh_after_action() -> void:
+	_request_checkpoint()
 	if match_manager == null or match_manager.board_state == null:
 		return
 	_game_board.refresh_full_board()
@@ -1321,6 +1430,33 @@ func _is_popup_open() -> bool:
 ## system cycles focus between UI elements.
 ## The shared pause overlay (Resume / Theme / Quit), shown on Escape during an active match.
 var _pause_overlay: PauseOverlay = null
+var _lifecycle_pause_pending := false
+
+func _set_local_pause(held: bool) -> void:
+	if is_instance_valid(match_manager) and not is_viewer:
+		match_manager.set_local_pause(self, held)
+
+## Notification propagation locks children: hold now, mount the menu after dispatch.
+func request_system_pause() -> void:
+	if not is_inside_tree() or is_queued_for_deletion() or not is_visible_in_tree() or replay_mode:
+		return
+	_set_local_pause(true)
+	if recovery_session != null:
+		if not _flush_post_match_rewards(): _on_checkpoint_write_failed(recovery_session.last_error)
+		recovery_session.checkpoint()
+	if not _lifecycle_pause_pending:
+		_lifecycle_pause_pending = true
+		_apply_system_pause.call_deferred()
+
+func _apply_system_pause() -> void:
+	_lifecycle_pause_pending = false
+	if is_inside_tree() and not is_queued_for_deletion():
+		_show_pause_overlay()
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		request_system_pause()
+
 
 func _input(event: InputEvent) -> void:
 	# Keys and gamepad buttons only — pressed, no key echo (joypad events have no echo flag).
@@ -1331,7 +1467,7 @@ func _input(event: InputEvent) -> void:
 
 	# Don't fire hotkeys when a text input or spinbox has keyboard focus
 	var focused: Control = get_viewport().gui_get_focus_owner()
-	if focused is LineEdit or focused is TextEdit or focused is SpinBox:
+	if focused is LineEdit or focused is TextEdit or focused is SpinBox or focused is SpeedButton:
 		return
 
 	# ESCAPE (or the pad's cancel button) is handled first, even while an overlay menu is open,
@@ -1665,8 +1801,28 @@ func _on_coin_flip_resolved(player_goes_first: bool) -> void:
 		_combat_log.add_event("Coin flip: opponent wins the toss and goes first!", "normal", "match")
 
 func _on_match_ended(result: String) -> void:
+	if _terminal_result_settled or _terminal_result_presenting:
+		return
 	if _leaving_via_concession:
 		return  # The confirmed-leave path saves history and settles its existing forfeit policy once.
+	_terminal_result_presenting = true
+	if recovery_session != null or (reward_provider.is_valid() and reward_batch_provider.is_valid()):
+		# End signals are synchronous; capture only after the engine's final cascade.
+		await get_tree().process_frame
+		if not is_inside_tree() or is_queued_for_deletion():
+			_terminal_result_presenting = false
+			return
+		if recovery_session != null and not recovery_session.prepare_terminal(match_manager, reward_provider.is_valid() and not _sandbox_engaged):
+			_terminal_result_presenting = false
+			_recovery_notice("Result not settled. " + recovery_session.last_error, _on_match_ended.bind(result))
+			return
+	if recovery_session == null and reward_provider.is_valid() and reward_batch_provider.is_valid():
+		var staged: Dictionary = reward_batch_provider.call(result, match_manager, _collect_opponent_cards())
+		if int(staged.get("error", FAILED)) != OK:
+			_terminal_result_presenting = false
+			_recovery_notice(str(staged.get("message", "Rewards could not be preserved.")), _on_match_ended.bind(result))
+			return
+		postmatch_batch = staged.flow
 	interaction_state = InteractionState.WAITING
 	selected_attacker = null
 	# The post-game screen owns the input from here; a selector left pulsing over a dead board would
@@ -1682,17 +1838,25 @@ func _on_match_ended(result: String) -> void:
 	# intentionally staggered. Keep the board visible until the committed volley finishes.
 	if _results != null:
 		if not await _results.wait_for_face_hits():
+			_terminal_result_presenting = false
 			return
 	if not is_inside_tree() or is_queued_for_deletion():
+		_terminal_result_presenting = false
 		return
 	_clear_attack_arrows()
-
-	# Pay out any match-end reward (Quickplay doubloons) now, while the match
-	# manager still holds final HP, so the post-game screen can display it. The
-	# reward provider itself withholds doubloons for an unfinished Tournament gauntlet
-	# (returning 0 until the final match is won), so this honours the all-or-nothing rule.
 	var doubloons_won: int = 0
-	if reward_provider.is_valid():
+	if recovery_session != null:
+		var settlement: Dictionary = recovery_session.stage_terminal()
+		if settlement.error != OK:
+			_terminal_result_presenting = false
+			_recovery_notice(str(settlement.get("message", "Result settlement is pending.")), _on_match_ended.bind(result))
+			return
+		doubloons_won = int(settlement.reward)
+		_terminal_result_settled = true
+	elif postmatch_batch != null:
+		doubloons_won = int(postmatch_batch.terminal.reward)
+	elif reward_provider.is_valid():
+		_terminal_result_settled = true
 		# The provider records three or four stats back to back (match detail stats, win/loss, then
 		# the campaign tier or tournament outcome), and each one used to be its own full
 		# JSON.stringify-and-write of the whole profile — several synchronous disk writes in the one
@@ -1709,6 +1873,9 @@ func _on_match_ended(result: String) -> void:
 		doubloons_won = reward_provider.call(result, match_manager)
 		if stats != null:
 			stats.end_batch()
+
+	_terminal_result_settled = true
+	_terminal_result_presenting = false
 
 	# Only the settled bracket knows whether this result crowned or eliminated the player.
 	# Missing context must not accidentally authorize championship rewards.
@@ -1728,6 +1895,14 @@ func _on_match_ended(result: String) -> void:
 			and bool(tournament_info.get("champion", false))))
 	var reward_cards: Array = _collect_opponent_cards() if show_rewards else []
 
+	if recovery_session != null and recovery_session.context.get("terminal", {}).has("campaign"):
+		_post_game.configure_reward_source({"spin": recovery_session.claim_spin, "finish": _flush_post_match_rewards,
+			"spins": recovery_session.remaining_spins(), "award_card": func(_card: CardDefinition) -> bool: return true,
+			"guard": func() -> bool: return str(ProfileMgr.get_profile_id()) == recovery_session.profile_id})
+
+	if postmatch_batch != null:
+		_post_game.configure_reward_source(postmatch_batch.source(_flush_post_match_rewards))
+
 	# Show post-game results. On a Campaign win the slot machine draws its reward
 	# pool from the deck we just defeated.
 	_post_game.show_results(
@@ -1745,9 +1920,12 @@ func _on_match_ended(result: String) -> void:
 		campaign_season
 	)
 
+	if recovery_session != null and recovery_session.context.get("terminal", {}).has("campaign"):
+		_post_game.restore_committed_rewards(recovery_session.context.terminal.spins.slice(0, recovery_session.spin_index))
+
 	# Write the finished match into the profile's Match History. Deferred so the trailing signal
 	# cascade (the final log lines, the recorder's last snapshot flush) is captured first.
-	_save_match_history.call_deferred(result)
+	_pending_history_result = result
 
 ## Reconstructs the defeated AI's full deck (every card it held in any zone) as a
 ## flat list of CardDefinitions for the slot machine to draw rewards from.
@@ -3449,25 +3627,14 @@ func _resolve_sequential_attacks(end_turn_after: bool = false) -> void:
 			_end_turn_or_return_to_idle()
 		return
 
-	# Sequential resolution — each hit is a separate damage event
-	for i: int in range(attackers.size()):
-		var creature: TCGCardInstance = attackers[i]
-		while creature.is_alive() and creature.can_attack():
-			# Highlight the attacking creature briefly
-			_game_board.highlight_valid_targets([creature], "selected")
-
-			var result: Dictionary = match_manager.request_resolve_single_direct_attack(creature)
-
-			_game_board.clear_all_highlights()
-
-			# Pause before the next hit (skipped after the last one, and at Instant speed).
-			var hit_delay: float = animation_delay()
-			if hit_delay > 0.0 and (creature.can_attack() or i < attackers.size() - 1):
-				await get_tree().create_timer(hit_delay).timeout
-
-	# The selected arrows are one committed volley. Only now publish its terminal
-	# result, after every hit and its negative-health overkill have been presented.
-	if match_manager._check_hp_death():
+	# The engine owns one bounded action and its final HP check. Cosmetic pacing
+	# still honors the player's animation setting; no checkpoint lands mid-volley.
+	var volley: Dictionary = await match_manager.request_direct_volley_paced(attackers, animation_delay())
+	_game_board.clear_all_highlights()
+	if not is_inside_tree() or is_queued_for_deletion(): return
+	if bool(volley.get("ended", false)): return
+	if not bool(volley.get("ok", false)):
+		_end_turn_or_return_to_idle()
 		return
 
 	if end_turn_after:
@@ -3843,6 +4010,19 @@ func _show_quit_confirmation() -> void:
 ## Finish the authoritative match before leaving. The engine signal still reaches
 ## replay/network observers; the menu owns the established forfeit economy and run-abandon policy.
 func _confirm_match_forfeit() -> void:
+	if recovery_session != null:
+		if _terminal_result_presenting or _terminal_result_settled:
+			return
+		recovery_session.context["forfeit"] = true
+		_leaving_via_concession = true
+		match_manager.concede(true, "forfeit")
+		_leaving_via_concession = false
+		await _on_match_ended("victory" if match_manager.match_state == TCGMatchManager.MatchState.VICTORY else "defeat")
+		if _terminal_result_settled:
+			match_finished.emit("exit", "back")
+		return
+	if not _retire_recovery(_confirm_match_forfeit):
+		return
 	if _leaving_via_concession:
 		return
 	if match_manager == null or match_manager.match_state != TCGMatchManager.MatchState.IN_PROGRESS:
@@ -3867,21 +4047,24 @@ func _confirm_match_forfeit() -> void:
 ## Shows the shared pause overlay (Resume / Theme / Quit) for the Icons TCG play context.
 ## Quit routes to the normal exit flow so the campaign defeat warning still appears.
 func _show_pause_overlay() -> void:
+	_set_local_pause(true)
+	_request_checkpoint()
 	if _pause_overlay != null and is_instance_valid(_pause_overlay):
 		return
 	var overlay := PauseOverlay.new()
 	overlay.setup(&"tcg_play", "Quit Match", true, &"core",
 		func() -> Array: return CardDatabase.get_all_cards())
 	overlay.process_mode = Node.PROCESS_MODE_ALWAYS
-	overlay.resumed.connect(func() -> void: _pause_overlay = null)
+	overlay.resumed.connect(_close_pause_overlay)
 	overlay.quit_requested.connect(func() -> void:
-		_pause_overlay = null
+		_close_pause_overlay()
 		_on_exit_requested()
 	)
 	add_child(overlay)
 	_pause_overlay = overlay
 
 func _close_pause_overlay() -> void:
+	_set_local_pause(false)
 	if _pause_overlay != null and is_instance_valid(_pause_overlay):
 		_pause_overlay.queue_free()
 	_pause_overlay = null
@@ -3968,6 +4151,13 @@ func _set_end_button_visible(visible_now: bool) -> void:
 # ---------------------------------------------------------------------------
 
 func _on_back_to_menu() -> void:
+	if postmatch_batch != null and (postmatch_batch.remaining() > 0 or not _flush_post_match_rewards()):
+		_recovery_notice(postmatch_batch.error if not postmatch_batch.error.is_empty() else "Finish the remaining spins before returning.", _on_back_to_menu)
+		return
+	if recovery_session != null and not recovery_session.retired and recovery_session.context.has("terminal"):
+		if not recovery_session.finish_rewards():
+			_recovery_notice(recovery_session.last_error, _on_back_to_menu)
+			return
 	match_finished.emit("done", "back")
 
 # ---------------------------------------------------------------------------
@@ -4088,3 +4278,12 @@ func _special_direction_aux(target: TCGCardInstance) -> Variant:
 	if selected_hand_index < 0 or selected_hand_index >= match_manager.board_state.player_hand.size(): return null
 	var ability := match_manager.board_state.player_hand[selected_hand_index].definition.get_special_ability()
 	return {"direction": area_direction(target)} if ability != null and ability.damage_pattern == 2 else null
+
+
+var _pending_history_result := ""
+func _flush_post_match_rewards() -> bool:
+	if postmatch_batch != null and not postmatch_batch.flush(): return false
+	if recovery_session != null and not recovery_session.flush_rewards(): return false
+	if not _pending_history_result.is_empty():
+		_save_match_history(_pending_history_result)
+	return true

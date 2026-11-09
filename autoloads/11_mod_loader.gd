@@ -57,6 +57,7 @@ const CUSTOM_MOD_ID := "_custom_cards"
 
 var _loaded_mods: Array[Dictionary] = []
 var _mod_textures: Dictionary = {}  # Compatibility for explicitly supplied runtime textures.
+var _mod_art_owners: Dictionary = {}
 var _mod_art_paths: Dictionary = {}  # StringName → path; discovery never decodes images.
 const ArtworkService = preload("res://icons_tcg/scripts/presentation/card_artwork_service.gd")
 
@@ -170,11 +171,15 @@ func _ensure_dirs_exist() -> void:
 func load_all_mods() -> void:
 	if mods_disabled:
 		return
+	# Remove prior registrations before rebuilding discovery and ownership tables.
+	for mod: Dictionary in _loaded_mods:
+		_unregister_mod_content(str(mod.mod_id))
 	_loaded_mods.clear()
 	_mod_textures.clear()
 	for path: String in _mod_art_paths.values():
 		ArtworkService.shared().invalidate_path(path)
 	_mod_art_paths.clear()
+	_mod_art_owners.clear()
 
 	# Bundled packs shipped in the repo (read-only), then user-installed mods. Target export filters
 	# decide which built-in packs are present; user-installed packs remain available in both products.
@@ -250,6 +255,9 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 		return
 
 	var mod_id: String = manifest.get("mod_id", folder_name)
+	if _get_mod_by_id(mod_id) != null:
+		_content_error(mod_id, "Duplicate manifest identity; existing pack retained")
+		return
 	_content_errors[mod_id] = []
 	var games: Array[String] = []
 	for game: Variant in manifest.get("games", []):
@@ -272,6 +280,7 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 	if FileAccess.file_exists(cards_path):
 		var cards_json: Variant = _read_json_file(cards_path)
 		var staged_cards: Array[CardDefinition] = []
+		var staged_ids: Dictionary = {}
 		var valid_cards := cards_json is Array
 		if cards_json is Array:
 			for card_data: Variant in cards_json:
@@ -283,9 +292,14 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 				if card_def == null:
 					valid_cards = false
 					break
+				if staged_ids.has(card_def.id) or not CardDatabase.can_register_mod_card(card_def.id, mod_id) or (_mod_art_owners.has(card_def.id) and _mod_art_owners[card_def.id] != mod_id):
+					_content_error(mod_id, "cards.json duplicate or conflicting ID: " + str(card_def.id))
+					valid_cards = false
+					break
+				staged_ids[card_def.id] = true
 				staged_cards.append(card_def)
 		if valid_cards:
-			for card: CardDefinition in staged_cards: CardDatabase.register_mod_card(card)
+			for card: CardDefinition in staged_cards: CardDatabase.register_mod_card(card, mod_id)
 			card_count = staged_cards.size()
 		else:
 			_content_error(mod_id, "cards.json rejected as a complete file")
@@ -1359,6 +1373,11 @@ func _load_mod_art(art_path: String, mod_id: String) -> void:
 			var card_id_raw := filename.get_basename()
 			var full_id := StringName("mod_%s_%s" % [mod_id, card_id_raw])
 
+			if not CardDatabase.can_register_mod_card(full_id, mod_id) or (_mod_art_owners.has(full_id) and _mod_art_owners[full_id] != mod_id):
+				_content_error(mod_id, "Artwork identity belongs to another pack: " + str(full_id))
+				filename = dir.get_next()
+				continue
+			_mod_art_owners[full_id] = mod_id
 			_mod_art_paths[full_id] = art_path.path_join(filename)
 		filename = dir.get_next()
 	dir.list_dir_end()
@@ -1752,14 +1771,13 @@ func reload_profile_mod_prefs() -> void:
 
 
 func _remove_mod_textures(mod_id: String) -> void:
-	var prefix := "mod_%s_" % mod_id
-	for key: StringName in _mod_art_paths.keys():
-		if str(key).begins_with(prefix):
+	for key: StringName in _mod_art_owners.keys():
+		if _mod_art_owners[key] != mod_id: continue
+		if _mod_art_paths.has(key):
 			ArtworkService.shared().invalidate_path(_mod_art_paths[key])
 			_mod_art_paths.erase(key)
-	for key: StringName in _mod_textures.keys():
-		if str(key).begins_with(prefix):
-			_mod_textures.erase(key)
+		_mod_textures.erase(key)
+		_mod_art_owners.erase(key)
 
 
 func get_loaded_mods() -> Array[Dictionary]:

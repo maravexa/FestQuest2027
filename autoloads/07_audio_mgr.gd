@@ -426,6 +426,7 @@ func _ready() -> void:
 	get_tree().node_added.connect(_on_node_added)
 	_hook_existing_buttons(get_tree().root)
 	get_tree().auto_accept_quit = false
+	add_child(preload("res://shared/util/minigame_back_router.gd").new())
 	ProfileMgr.profile_switched.connect(func(_id: String, _name: String) -> void: _load_music_unlocks())
 	ProfileMgr.profile_created.connect(func(_name: String) -> void: _load_music_unlocks())
 	ProfileMgr.profile_deleted.connect(_load_music_unlocks)
@@ -618,17 +619,33 @@ func stop_sfx_owner(owner: int) -> void:
 			voice.queue_free()
 
 
+## Only registered authored CC0 hits defer playback to visual arrival. Unknown IDs
+## retain the element fallback instead of disappearing between the two presenters.
+func hit_sound_uses_arrival(sound_id: StringName) -> bool:
+	return str(sound_id).begins_with("cc0_") and sound_path(sound_id) != ""
+
+
+## Shared authored-hit policy for live presenters and relayed visual arrivals.
+func play_ability_hit(sound_id: StringName, element: int, pitch_variation: float = 0.0, owner: int = 0) -> void:
+	if sound_id == &"__none__":
+		return
+	if sound_id != &"" and sound_path(sound_id) != "":
+		play_sfx(sound_id, pitch_variation, owner)
+	else:
+		play_element_sfx(element, pitch_variation, owner)
+
+
 ## Plays the attack sound for an element (Constants.ElementType). Falls back to the physical hit
 ## for an element with no row in ELEMENT_SFX, warning once, so a newly added element is audible
 ## rather than silent.
-func play_element_sfx(element: int, pitch_variation: float = 0.06) -> void:
+func play_element_sfx(element: int, pitch_variation: float = 0.06, owner: int = 0) -> void:
 	var sfx_id: StringName = ELEMENT_SFX.get(element, &"")
 	if sfx_id == &"":
 		if not _warned_elements.has(element):
 			_warned_elements[element] = true
 			push_warning("AudioMgr: no attack sound registered for element %d — using physical" % element)
 		sfx_id = &"attack_physical"
-	play_sfx(sfx_id, pitch_variation)
+	play_sfx(sfx_id, pitch_variation, owner)
 
 
 ## The next SFX voice to use: the first idle one from the round-robin cursor, else the one the

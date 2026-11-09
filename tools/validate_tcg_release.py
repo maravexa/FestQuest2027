@@ -60,6 +60,7 @@ def source_manifest(project: Path) -> dict[str, str]:
 def check_iconic_elements_artifact(executable: Path, destination: Path, target: str) -> dict:
     entries = {path for path, _size in read_pck(executable)}
     required = {
+        "shared/persistence/recovery-build.json",
         "mods/iconic_elements/mod.json",
         "mods/iconic_elements/scripts/backend.gdc",
         "mods/iconic_elements/native/bin/iconic_elements.gdextension",

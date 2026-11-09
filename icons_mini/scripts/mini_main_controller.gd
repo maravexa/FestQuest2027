@@ -75,7 +75,7 @@ func _reload_games() -> void:
 			info.display_name = "Iconic Elements"
 			info.icon_hint = "ELEMENTS"
 			info.dev_game_context = DevCheats.Game.ICONIC_ELEMENTS
-			info.achievement_game_id = &"iconic_elements"
+			info.achievement_game_id = &"mod:iconic_elements"
 			_games.insert(1, info)
 	if _games.is_empty():
 		_active_page = 0

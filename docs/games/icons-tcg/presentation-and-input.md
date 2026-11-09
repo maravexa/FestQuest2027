@@ -131,8 +131,8 @@ per refresh. Focus, hover and support scrolling survive ordinary updates; hidden
 data clears all previously visible card details. Shared flash-content and tracer
 color hooks support the alternate presentation without replacing core lifecycles.
 Iconic Elements uses the shared anchor-adjacent preview placement, preferring the right side,
-flipping left when needed and clamping at viewport edges while keeping the pointer or held touch
-clear. Desktop pointer hover and touch press share this transient path; releasing or cancelling the
+flipping left when needed and clamping at viewport edges. When neither side fits, the bounded
+inspection may overlap its source to preserve readable text. Desktop pointer hover and touch press share this transient path; releasing or cancelling the
 touch retires the preview before its play/target action. Persistent, scrollable inspection belongs
 to explicit browser and reward-detail actions rather than battlefield card taps. Its interaction tracers cover creature,
 weapon and player-square endpoints; a spell played from hand originates at its
@@ -347,3 +347,13 @@ bar and status remain contained without making secondary squares reserve two add
 Presentation protocol 12 retains native mutation order, accepted quanta pool values and intermediate status snapshots. Resource updates stay with their generating attack; the renderer never reads a later authoritative status to animate an earlier arrival. Contributor fan-out has no per-edge pacing and uses eligible identities captured at calculation time. Hope and swarm continuously derive their values without repeating triggered healing or generation. See [ADR 0116](../../architecture/decisions/0116-elements-causal-presentation.md).
 
 Private Elements audio uses verified placement-level trimming, envelopes, loops, independent voices and presentation-owner cancellation. Public builds exclude the private payload. Particle preset discovery supports exported resource remaps; native effect quality and sound controls remain independent. Elements result screens offer Spin and Spin All with frame-derived mode schedules. Storage recovery retries reuse their precommitted receipt; original single-reel reroll economics are not introduced by a timing profile.
+
+## Shared card inspection
+
+TCG and Elements share side-panel and portrait components. Only match hosts enable status/equipment. The top-bar question mark cycles Off (struck ?), Card (?), and Card + status (??), using one existing `tcg.hover_info` preference; legacy on/off values retain their meaning. Oracle and other menu View Card actions always show only card details. The original TCG effect/equipment components define the compact layout reference. Elements scalar statuses use aligned key/value columns, with separate ATK, Max ATK, HP, and Max HP rows; only passive abilities carry a category label. Its status width follows content within the original TCG width cap. Narrow status/equipment panels span the full adjacent card height, TCG gear retains all five empty-slot placeholders, and hover surfaces never scroll. Supported acceptance targets are widescreen and 4:3, with portrait excluded. Match previews reserve the player hand: left of the vertical Elements hand and above the full-width TCG hand. Card descriptions match the effective status-caption size, and element titles choose contrast against their actual surface. See [ADR 0159](../../architecture/decisions/0159-match-inspection-modes-and-aligned-status.md).
+
+Ruleset adapters own status meaning and hidden-information redaction. Native Elements retains current/full/base/printed ATK in its display payload; status UI presents current/max ATK and HP as separate keys, plus counters, traits and abilities. Native Skill::passive identifies Lobotomize-resistant passives; other automatic skills are Triggered and Cast skills Active. Original player weapons/shields are not fabricated as creature attachments.
+
+Permanent groups submit one legal native target or the next available native activation per tap. Native destruction and charges are unchanged. Their ready number follows native availability; ordinary support squares show art/counters while weapon/shield titles remain. Touch swipes do not activate squares. Tracker help follows the current input mode; cluster links and transaction accordions expose retained details. See [ADR 0157](../../architecture/decisions/0157-touch-first-inspection-and-ledger-details.md).
+
+Compact inspection dimensions and real-context acceptance are established by [ADR 0158](../../architecture/decisions/0158-compact-inspection-context-acceptance.md) and the [shared UI acceptance criteria](../../systems/ui/themes.md#ui-change-acceptance). Both score and currency tracker Close actions use the shared red exit style.

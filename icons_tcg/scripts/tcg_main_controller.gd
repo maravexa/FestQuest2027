@@ -23,6 +23,11 @@ func _profile() -> Node:
 	return get_node("/root/ProfileMgr")
 
 const BRACKET_SELECTOR_PATH: String = "res://icons_tcg/scenes/bracket_selector.tscn"
+const PostMatchBatch = preload("res://icons_tcg/scripts/persistence/tcg_postmatch_batch.gd")
+const SessionRecovery = preload("res://icons_tcg/scripts/persistence/tcg_session_coordinator.gd")
+const SessionCodec = preload("res://icons_tcg/scripts/persistence/tcg_match_snapshot_codec.gd")
+var _resume_match_button: Button
+
 const CARD_BATTLE_PATH: String = "res://icons_tcg/scenes/card_battle.tscn"
 const GUILD_SELECT_PATH: String = "res://icons_tcg/scenes/guild_select.tscn"
 const CAMPAIGN_PATH: String = "res://icons_tcg/scenes/campaign_main.tscn"
@@ -171,6 +176,16 @@ var _mp_tournament_instance: Control = null
 func _ready() -> void:
 	preload("res://shared/ui/design/main_menu_layout.gd").install.call_deferred(self)
 	_setup_tcg_menu_styling()
+	_resume_match_button = Button.new()
+	_resume_match_button.name = "ResumeMatchButton"
+	_resume_match_button.text = "RESUME MATCH"
+	_resume_match_button.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_quickplay_btn.get_parent().add_child(_resume_match_button)
+	_quickplay_btn.get_parent().move_child(_resume_match_button, _quickplay_btn.get_index())
+	_resume_match_button.pressed.connect(_resume_saved_match)
+	_refresh_resume_entry.call_deferred()
+	_profile().profile_switched.connect(func(_id: String, _name: String): _refresh_resume_entry())
+	_profile().profile_created.connect(func(_name: String): _refresh_resume_entry())
 	# Menu music. Unconditional on purpose: this controller is the Icons TCG root, so it is the one
 	# screen every route into the game passes through — the standalone build boots straight here,
 	# and returning from a battle or the CyberGIRL lands here too. play_music() no-ops on the track
@@ -305,8 +320,9 @@ func _on_theme_changed(context_id: StringName) -> void:
 func _apply_theme() -> void:
 	var t: UITheme = UIThemeMgr.get_theme(&"tcg_menu")
 	MenuStyle.apply_themed_background(self, t)
-	for btn: Button in [_campaign_btn, _quickplay_btn, _multiplayer_btn, _mods_btn]:
-		MenuStyle.apply_button_theme(btn, t)
+	for btn: Button in [_campaign_btn, _quickplay_btn, _multiplayer_btn, _mods_btn, _resume_match_button]:
+		if is_instance_valid(btn):
+			MenuStyle.apply_button_theme(btn, t)
 	# Title words (ICONS / & / MINIONS) restyle from the per-word title_word_<i> styles.
 	for i: int in _title_words.size():
 		MenuStyle.apply_title_word_theme(_title_words[i], UIThemeMgr.get_text_style(&"tcg_menu", StringName("title_word_%d" % i)))
@@ -432,13 +448,26 @@ func _open_provider_screen(mode: String, config: Dictionary = {}, provider: TCGR
 		return
 	if _elements_instance != null:
 		return
-	_elements_instance = provider.create_route(mode, config)
-	if _elements_instance == null:
+	var screen: Control = provider.create_route(mode, config)
+	if screen == null:
 		return
+	var contract_error := TCGRulesetProvider.screen_contract_error(screen)
+	if not contract_error.is_empty():
+		push_warning("Ruleset '%s' route '%s' %s." % [provider.ruleset_id(), mode, contract_error])
+		TCGRulesetProvider.release_rejected_screen(screen)
+		return
+	_elements_instance = screen
+	screen.closed.connect(_close_provider_screen.bind(screen.get_instance_id()), CONNECT_DEFERRED)
+	if _guild_select_instance != null:
+		_guild_select_instance.hide()
+		_guild_select_instance.process_mode = Node.PROCESS_MODE_DISABLED
 	_hide_current_menu()
 	_profile_bar.hide()
-	_elements_instance.closed.connect(_close_elements_screen)
-	add_child(_elements_instance)
+	add_child(screen)
+
+func _close_provider_screen(screen_id: int) -> void:
+	if is_instance_valid(_elements_instance) and _elements_instance.get_instance_id() == screen_id:
+		_close_elements_screen()
 
 func _close_elements_screen() -> void:
 	if _elements_instance != null:
@@ -486,6 +515,9 @@ func _on_back_pressed() -> void:
 ## (matching the Exit button). A live battle owns its own Esc (selection cancel), so while one is
 ## running this reports the event consumed without navigating away.
 func handle_back() -> bool:
+	if is_instance_valid(_resumed_rewards):
+		_close_resumed_rewards()
+		return true
 	if _elements_instance != null:
 		return true # Its own shared controls own match exit and nested overlays.
 	if _battle_instance != null:
@@ -533,6 +565,7 @@ func _hide_current_menu() -> void:
 		_menu_container.visible = false
 
 func _restore_after_submenu() -> void:
+	_refresh_resume_entry()
 	if _profile_bar != null:
 		_profile_bar.visible = _mods_instance == null
 	if _mods_instance != null:
@@ -1247,8 +1280,6 @@ func _on_guild_select_back() -> void:
 func _on_guild_select_start(config: Dictionary) -> void:
 	var provider := TCGRulesetHost.active_provider()
 	if provider.owns_match_config(config):
-		_guild_select_instance.hide()
-		_guild_select_instance.process_mode = Node.PROCESS_MODE_DISABLED
 		_open_provider_screen("quickplay", config, provider)
 		return
 	_last_match_config = config
@@ -1264,6 +1295,10 @@ func _on_guild_select_start(config: Dictionary) -> void:
 # ---------------------------------------------------------------------------
 
 func _start_battle(config: Dictionary) -> void:
+	var ordinary: bool = not _tournament_active and (not _campaign_mode or not _campaign_tier_id.is_empty())
+	var resumed: Dictionary = config.get("recovery_record", {})
+	if resumed.is_empty() and not _allow_new_recovery_match(config, ordinary):
+		return
 	# Loading a new gamemode is one of the checkpoints where new achievements can surface.
 	_achievements().check_all()
 	_profile().check_banner_unlocks()
@@ -1303,9 +1338,31 @@ func _start_battle(config: Dictionary) -> void:
 	_battle_instance.setup_match(
 		player_deck, opponent_deck, ai_personality, sf,
 		player_guild, opponent_guild, board_theme, opponent_profile_card_id,
-		false, 0, false, match_rules, _profile().get_board_background(), &"none"
+		false, 0, false, match_rules, _profile().get_board_background(), &"none",
+		config.get("restored_manager"), config.get("restored_tutorial_state", {})
 	)
 	_battle_instance.match_finished.connect(_on_battle_finished)
+	if ordinary and ProfileMgr.has_profile():
+		var recovery_context := {
+			"mode": "quickplay", "player_deck": SessionRecovery.deck_data(player_deck),
+			"opponent_deck": SessionRecovery.deck_data(opponent_deck),
+			"player_guild": int(player_guild), "opponent_guild": int(opponent_guild),
+			"season_filter": sf, "opponent_profile_card_id": str(opponent_profile_card_id),
+			"board_theme": board_theme,
+		}
+		if _campaign_mode:
+			recovery_context.mode = "campaign"
+			recovery_context.campaign = {"tier": _campaign_tier_id, "season": _campaign_season, "faction": int(opponent_guild), "multiplier": _reward_multiplier}
+		if not config.get("tutorial_level", {}).is_empty():
+			recovery_context.mode = "tutorial"
+			recovery_context.tutorial_id = str(config.tutorial_level.id)
+		if not resumed.is_empty(): recovery_context = resumed.session.context.duplicate(true)
+		_battle_instance.enable_session_recovery(recovery_context, resumed)
+	# Runtime-only restored nodes/records must never leak into rematch configuration.
+	_last_match_config = config.duplicate()
+	_last_match_config.erase("restored_manager")
+	_last_match_config.erase("restored_tutorial_state")
+	_last_match_config.erase("recovery_record")
 
 	# Quickplay/Campaign wins pay out doubloons at match-end; the battle invokes this
 	# provider and shows the amount on its post-game screen. Tournament matches never reach
@@ -1314,6 +1371,7 @@ func _start_battle(config: Dictionary) -> void:
 	# tool clears its own reward_provider, so it never pays out (see CardBattleController).
 	var battle: Variant = _battle_instance
 	battle.reward_provider = _award_match_doubloons
+	if ProfileMgr.has_profile(): battle.reward_batch_provider = _prepare_postmatch_rewards
 	# Campaign wins open the post-game slot machine, scaled by the active tier.
 	battle.is_campaign_mode = _campaign_mode
 	battle.campaign_tier = _tier_id_to_rarity(_campaign_tier_id)
@@ -1587,3 +1645,198 @@ func _offer_ruleset_onboarding(intentional_entry: bool = false) -> void:
 	var provider := TCGRulesetHost.active_provider()
 	if bool(provider.capabilities().get("onboarding", false)) and _profile().has_profile():
 		provider.offer_onboarding(self, intentional_entry)
+
+
+func _refresh_resume_entry() -> void:
+	if not is_instance_valid(_resume_match_button):
+		return
+	var pending := PostMatchBatch.read_current()
+	if pending.error != OK or pending.get("found", false):
+		_resume_match_button.visible = true
+		_resume_match_button.text = "FINISH REWARDS" if pending.error == OK else "REWARD RECOVERY"
+		return
+	var record: Dictionary = SessionRecovery.read_current()
+	_resume_match_button.visible = bool(record.get("found", false)) or int(record.get("error", OK)) != OK
+	_resume_match_button.text = ("FINISH MATCH" if record.get("session", {}).get("context", {}).has("terminal") else "RESUME MATCH") if int(record.get("error", OK)) == OK else "MATCH RECOVERY"
+
+func _session_notice(message: String) -> void:
+	var dialog := StyledConfirmDialog.new()
+	dialog.setup("Match recovery", message, "OK", "Close")
+	add_child(dialog)
+	dialog.popup()
+
+func _allow_new_recovery_match(config: Dictionary, require_empty: bool = true) -> bool:
+	var rewards := PostMatchBatch.read_current()
+	if rewards.error != OK or rewards.get("found", false):
+		_session_notice("Finish the pending match rewards before starting another match." if rewards.error == OK else "Pending rewards could not be read; the saved file is preserved.")
+		_restore_after_submenu()
+		return false
+	var record: Dictionary = SessionRecovery.read_current()
+	if int(record.get("error", OK)) != OK:
+		_session_notice("The existing recovery save could not be read and has been preserved. " + str(record.get("message", "")))
+		_restore_after_submenu()
+		return false
+	if not bool(record.get("found", false)):
+		return true
+	if record.session.context.has("terminal"):
+		var pending := StyledConfirmDialog.new()
+		pending.name = "PendingMatchSettlement"
+		pending.setup("Finish match", "This match has a pending result. Finish its saved settlement before starting another match.", "Finish Match", "Cancel")
+		pending.confirmed.connect(_resume_saved_match)
+		add_child(pending)
+		pending.popup()
+		_restore_after_submenu()
+		return false
+	if not require_empty:
+		return true
+	var dialog := StyledConfirmDialog.new()
+	dialog.setup("Saved match", "A local Quickplay match is saved. Resume it, or discard its checkpoint before starting another match.", "Resume", "Cancel")
+	dialog.setup_alt("Discard & Start")
+	dialog.confirmed.connect(_resume_saved_match)
+	var saved_profile := str(ProfileMgr.get_profile_id())
+	dialog.alt_chosen.connect(func():
+		if str(ProfileMgr.get_profile_id()) != saved_profile:
+			_session_notice("The profile changed. Reopen recovery for the active profile.")
+			return
+		var store = SessionRecovery.Store.new(str(ProfileMgr.get_profile_id()), ProfileMgr.get_profile_dir(), "icons_tcg")
+		var result: Dictionary = store.retire(str(record.session.session_id), int(record.revision))
+		if int(result.error) == OK:
+			_start_battle(config)
+		else:
+			_session_notice(str(result.get("message", "Could not discard saved match."))))
+	add_child(dialog)
+	dialog.popup()
+	_restore_after_submenu()
+	return false
+
+func _resume_saved_match() -> void:
+	var rewards := PostMatchBatch.read_current()
+	if rewards.error != OK:
+		_session_notice("Pending reward recovery is unavailable; saved files are preserved.")
+		return
+	if rewards.get("found", false):
+		_resume_postmatch_rewards(rewards.data)
+		return
+	if is_instance_valid(_battle_instance):
+		return
+	var record: Dictionary = SessionRecovery.read_current()
+	if int(record.get("error", OK)) != OK or not bool(record.get("found", false)):
+		_session_notice(str(record.get("message", "No saved match is available.")))
+		_refresh_resume_entry()
+		return
+	if not SessionRecovery.valid_launch_context(record.session.context):
+		_session_notice("The saved match launch settings are unsupported or missing content. The save has been preserved.")
+		return
+	var recovered: Dictionary = SessionRecovery.restore_payload(record.session.payload)
+	if not bool(recovered.get("ok", false)):
+		_session_notice("The saved match is preserved but cannot be resumed. " + str(recovered.get("error", "")))
+		return
+	var launch: Dictionary = record.session.context
+	if str(recovered.get("tutorial_id", "")) != str(launch.get("tutorial_id", "")) or (launch.has("terminal") and str(launch.terminal.get("tutorial_id", "")) != str(launch.get("tutorial_id", ""))):
+		recovered.manager.free()
+		_session_notice("The saved tutorial identity and result disagree; recovery is preserved.")
+		return
+	if launch.has("terminal") and launch.get("campaign", {}) != launch.terminal.get("campaign", {}):
+		recovered.manager.free()
+		_session_notice("The saved Campaign context and result disagree; recovery is preserved.")
+		return
+	if bool(recovered.get("terminal", false)) != launch.has("terminal"):
+		recovered.manager.free()
+		_session_notice("The saved terminal state and result metadata disagree; recovery is preserved.")
+		return
+	if str(launch.get("mode", "")) not in ["quickplay", "campaign", "tutorial"]:
+		recovered.manager.free()
+		_session_notice("This saved match mode is unsupported and has been preserved.")
+		return
+	_campaign_mode = launch.mode == "campaign"
+	_campaign_tier_id = str(launch.get("campaign", {}).get("tier", ""))
+	_campaign_season = int(launch.get("campaign", {}).get("season", Constants.Season.S25))
+	_tournament_active = false
+	_tutorial_level_id = str(launch.get("tutorial_id", ""))
+	_reward_multiplier = float(launch.get("campaign", {}).get("multiplier", 1.0))
+	var config := {
+		"player_deck": SessionRecovery.deck_from(launch.get("player_deck", {})),
+		"opponent_deck": SessionRecovery.deck_from(launch.get("opponent_deck", {})),
+		"player_guild": int(launch.get("player_guild", 0)),
+		"opponent_guild": int(launch.get("opponent_guild", 0)),
+		"ai_personality": recovered.manager.ai_controller.personality,
+		"season_filter": launch.get("season_filter", []),
+		"opponent_profile_card_id": StringName(str(launch.get("opponent_profile_card_id", ""))),
+		"tutorial_level": TutorialLevels.get_level(_tutorial_level_id),
+		"restored_tutorial_state": recovered.get("tutorial_state", {}),
+		"restored_manager": recovered.manager,
+		"recovery_record": record,
+	}
+	_start_battle(config)
+
+
+var _staged_reward_manager := 0
+var _staged_reward_batch: RefCounted
+var _resumed_reward_batch: RefCounted
+var _resumed_rewards: PostGameController
+
+## Advance the live bracket in memory for presentation; profile participants wait for the final reels.
+func _prepare_postmatch_rewards(result: String, manager: TCGMatchManager, cards: Array) -> Dictionary:
+	if _staged_reward_manager != manager.get_instance_id():
+		var pending := PostMatchBatch.read_current()
+		if pending.error != OK or pending.get("found", false): return {"error": ERR_BUSY, "message": "Finish the previous reward plan first."}
+		var won := result == "victory"
+		if _tournament_active and _tournament_run != null and not _tournament_reported:
+			_tournament_run.report_player_result(_tournament_current_match_id, won)
+			_tournament_reported = true
+		var champion := _tournament_active and _tournament_run != null and _tournament_run.player_won_tournament()
+		var eliminated := _tournament_active and _tournament_run != null and _tournament_run.player_eliminated()
+		var reward := 0
+		if not _tutorial_level_id.is_empty(): reward = TutorialLevels.COMPLETION_DOUBLOONS if won else 0
+		elif won and (not _tournament_active or champion): reward = maxi(roundi(_compute_base_reward(manager)*_reward_multiplier),0)
+		elif not won and _campaign_mode and not _tournament_active: reward = -mini(_compute_loss_penalty(),CurrencyMgr.get_currency(str(preload("res://shared/util/game_currency.gd").for_context(0).currency_id)))
+		var terminal := {"version": 1, "result": result, "reward": reward, "eligible": true,
+			"currency_id": str(preload("res://shared/util/game_currency.gd").for_context(0).currency_id),
+			"stats": JSON.parse_string(JSON.stringify(manager.get_match_stats())), "postgame": {"tournament": _tournament_active, "champion": champion}, "spins": []}
+		if not _tutorial_level_id.is_empty(): terminal.tutorial_id = _tutorial_level_id
+		elif _campaign_mode and (not _tournament_active or champion or eliminated):
+			terminal.campaign = {"tier": _campaign_tier_id, "season": _campaign_season, "faction": int(_campaign_opponent_faction()), "multiplier": _reward_multiplier}
+		_staged_reward_batch = PostMatchBatch.new()
+		_staged_reward_manager = manager.get_instance_id()
+		var tier := _tier_id_to_rarity(_campaign_tier_id)
+		if won and _campaign_mode and _tutorial_level_id.is_empty() and (not _tournament_active or champion):
+			terminal.spins = preload("res://icons_tcg/scripts/persistence/tcg_campaign_rewards.gd").freeze(_staged_reward_batch.session_id, {"tier": _campaign_tier_id, "season": _campaign_season}, cards, tier, _tournament_bounty_card_id, _tournament_run.player_came_through_losers() if _tournament_active else false)
+		_staged_reward_batch.terminal = terminal
+		_staged_reward_batch.presentation = {"player_guild": int(_battle_instance._player_guild) if is_instance_valid(_battle_instance) else 0,
+			"opponent_guild": int(_campaign_opponent_faction()), "turns": manager.current_turn,
+			"tier": tier, "season": _campaign_season, "campaign": _campaign_mode}
+	if not _staged_reward_batch.stage(): return {"error": ERR_CANT_CREATE, "message": _staged_reward_batch.error}
+	return {"error": OK, "flow": _staged_reward_batch}
+
+func _resume_postmatch_rewards(data: Dictionary) -> void:
+	if is_instance_valid(_resumed_rewards) or is_instance_valid(_battle_instance): return
+	var batch := PostMatchBatch.new()
+	if not batch.restore(data): _session_notice(batch.error); return
+	_resumed_reward_batch = batch
+	_resumed_rewards = PostGameController.new()
+	_resumed_rewards.configure_reward_source(batch.source())
+	_hide_current_menu()
+	if _profile_bar != null: _profile_bar.hide()
+	add_child(_resumed_rewards)
+	var cards: Array = []
+	for spin: Dictionary in batch.terminal.spins:
+		for id: String in spin.faces:
+			var card := CardDatabase.get_card(StringName(id))
+			if card != null: cards.append(card)
+	var info: Dictionary = batch.presentation
+	_resumed_rewards.show_results(str(batch.terminal.result),int(info.get("player_guild",0)),int(info.get("opponent_guild",0)),int(info.get("turns",0)),null,batch.terminal.stats,int(batch.terminal.reward),bool(info.get("campaign",false)),int(info.get("tier",0)),cards,{},int(info.get("season",-1)))
+	_resumed_rewards.restore_committed_rewards(batch.terminal.spins.slice(0,batch.index))
+	_resumed_rewards.back_requested.connect(_close_resumed_rewards)
+
+func _close_resumed_rewards() -> void:
+	if _resumed_reward_batch == null or _resumed_reward_batch.remaining() > 0: return
+	if not _resumed_reward_batch.flush(): _resumed_rewards.set_rewards_note(_resumed_reward_batch.error); return
+	_resumed_rewards.queue_free(); _resumed_rewards = null; _resumed_reward_batch = null
+	_restore_after_submenu()
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_CLOSE_REQUEST] and _resumed_reward_batch != null:
+		_resumed_reward_batch.flush()
+
+func _exit_tree() -> void:
+	if _resumed_reward_batch != null and _resumed_reward_batch.is_current(): _resumed_reward_batch.flush()

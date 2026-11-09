@@ -48,14 +48,14 @@ func get_lifetime_currency(currency_id: String) -> int:
 	if currency_id == "doubloons": return _lifetime_doubloons
 	return int(_custom_currencies.get(currency_id, {}).get("lifetime", 0))
 
-func apply_currency_transaction(currency_id: String, identity: String, delta: int, files: Dictionary, profile_id: String, refund_on_interrupt: bool = false, reason: String = "", game_id: String = "") -> Error:
+func apply_currency_transaction(currency_id: String, identity: String, delta: int, files: Dictionary, profile_id: String, refund_on_interrupt: bool = false, reason: String = "", game_id: String = "", defer_publish: bool = false) -> Error:
 	if currency_id in ["doubloons", "credits"]:
-		return apply_profile_transaction(identity, delta, files, profile_id, refund_on_interrupt, false, reason, game_id, currency_id)
+		return apply_profile_transaction(identity, delta, files, profile_id, refund_on_interrupt, defer_publish, reason, game_id, currency_id)
 	if not _currency_definitions.has(currency_id):
 		return ERR_UNCONFIGURED
 	if identity.is_empty() or not _profile().has_profile() or str(_profile().get_profile_id()) != profile_id:
 		return ERR_UNAUTHORIZED
-	if files.has(CURRENCY_FILE) or (refund_on_interrupt and (not files.is_empty() or delta > 0)):
+	if files.has(CURRENCY_FILE) or (refund_on_interrupt and delta > 0):
 		return ERR_INVALID_PARAMETER
 	var recovered := _prepare_mutation()
 	if recovered != OK:
@@ -79,10 +79,24 @@ func apply_currency_transaction(currency_id: String, identity: String, delta: in
 	value.custom_currencies[currency_id] = entry
 	var documents := files.duplicate(true)
 	documents[CURRENCY_FILE] = value
-	var rollback := {CURRENCY_FILE: serialize()} if refund_on_interrupt else {}
+	var rollback: Dictionary = {}
+	if refund_on_interrupt:
+		# Refundable admission may couple existing profile documents with the debit.
+		# Preserve exact before images and insertion order; never invent missing state.
+		for name: Variant in files:
+			if not ProfileJSON.valid_name(name): return ERR_INVALID_PARAMETER
+			var path: String = str(_profile().get_profile_dir()).path_join(name)
+			if not FileAccess.file_exists(path): return ERR_FILE_NOT_FOUND
+			var before_file: Dictionary = ProfileJSON.read(path)
+			if int(before_file.error) != OK: return before_file.error
+			rollback[name] = before_file.data
+		rollback[CURRENCY_FILE] = serialize()
 	var result := ProfileJSON.commit(str(_profile().get_profile_dir()), documents, rollback)
 	if result == OK:
-		reload_from_disk()
+		if defer_publish:
+			_load_from_disk()
+		else:
+			reload_from_disk()
 	return result
 
 ## The opening balance is observed now, never backdated into fabricated history.
@@ -126,7 +140,7 @@ func _valid_currency_id(currency_id: String) -> bool:
 func apply_profile_transaction(identity: String, delta: int, files: Dictionary, profile_id: String, refund_on_interrupt: bool = false, defer_publish: bool = false, reason: String = "", game_id: String = "", account_id: String = "doubloons") -> Error:
 	var declared := _declared_currency(game_id, account_id)
 	if declared not in ["doubloons", "credits"]:
-		return apply_currency_transaction(declared, identity, delta, files, profile_id, refund_on_interrupt, reason, game_id)
+		return apply_currency_transaction(declared, identity, delta, files, profile_id, refund_on_interrupt, reason, game_id, defer_publish)
 	account_id = declared
 
 	if account_id not in ["doubloons", "credits"]: return ERR_INVALID_PARAMETER
@@ -171,11 +185,23 @@ func apply_profile_transaction(identity: String, delta: int, files: Dictionary, 
 			reload_from_disk()
 	return result
 
+## Read a profile transaction receipt only after pending journals and cached state
+## are reconciled. Settlement services use this to detect inconsistent participants.
+func profile_transaction_status(identity: String, profile_id: String, currency_id: String = "doubloons") -> Dictionary:
+	if not _profile().has_profile() or str(_profile().get_profile_id()) != profile_id:
+		return {"error": ERR_UNAUTHORIZED, "applied": false}
+	var result := _prepare_mutation()
+	if result != OK: return {"error": result, "applied": false}
+	var receipts: Dictionary = _transactions if currency_id == "doubloons" else (_account_transactions.get(currency_id, {}) if currency_id == "credits" else _custom_currencies.get(currency_id, {}).get("transactions", {}))
+	return {"error": OK, "applied": receipts.has(identity)}
+
 ## Emits the already-loaded core currency state after another transaction participant has
 ## published its committed after-image. This keeps Shop observers from seeing half-published state.
 func publish_profile_transaction() -> void:
 	doubloons_changed.emit(_doubloons)
 	credits_changed.emit(_credits)
+	for currency_id: String in _currency_definitions:
+		currency_changed.emit(currency_id, get_currency(currency_id))
 
 func _prepare_mutation() -> Error:
 	if not _profile().has_profile():

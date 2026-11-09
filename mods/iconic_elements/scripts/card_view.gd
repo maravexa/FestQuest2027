@@ -21,6 +21,7 @@ var _stats: RichTextLabel
 var _cost: RichTextLabel
 var _ability: RichTextLabel
 var _status: Label
+var _active_count: Label
 var _stack_count: Label
 var _title_band: ColorRect
 var _stat_band: ColorRect
@@ -34,14 +35,22 @@ var _presentation_signature: int = -1
 var _style_signature: int = -1
 var _font_layout_signature := Vector2i(-1, -1)
 var _hovered := false
+var _touch_origin := Vector2.ZERO
+var _touch_dragged := false
 var _active_touch_index := -1
 
+func pointer_activation_allowed() -> bool:
+	return not _touch_dragged
+
 func _gui_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"ui_accept"): _touch_dragged = false
 	# Touch mirrors desktop hover for exactly the lifetime of the press. Do not
 	# accept the event: Button still owns the release-driven play/target action.
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
 		if touch.pressed and _active_touch_index < 0:
+			_touch_dragged = false
+			_touch_origin = get_global_transform()*touch.position
 			_active_touch_index = touch.index
 			_hovered = true
 			_emit_hover_preview(get_global_transform() * touch.position)
@@ -52,6 +61,7 @@ func _gui_input(event: InputEvent) -> void:
 		if drag.index == _active_touch_index and not Rect2(Vector2.ZERO, size).has_point(drag.position):
 			_end_touch_hover()
 	elif event is InputEventMouseButton and event.pressed and _active_touch_index < 0:
+		if event.device != -1: _touch_dragged = false
 		# A quick click after crossing a card must not leave a delayed hover card behind.
 		_hovered = false
 		hover_preview_ended.emit()
@@ -70,8 +80,11 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch and event.index == _active_touch_index and (not event.pressed or event.canceled):
 		_end_touch_hover()
-	elif event is InputEventScreenDrag and event.index == _active_touch_index and not get_global_rect().has_point(event.position):
-		_end_touch_hover()
+	elif event is InputEventScreenDrag and event.index == _active_touch_index:
+		if event.position.distance_to(_touch_origin) > UITouch.LONG_PRESS_SLOP_PX:
+			_touch_dragged = true
+			_end_touch_hover()
+		if _active_touch_index >= 0 and not get_global_rect().has_point(event.position): _end_touch_hover()
 
 func _exit_tree() -> void:
 	if _hovered:
@@ -110,12 +123,15 @@ func refresh_presentation() -> void:
 		hover.bg_color = surface.lightened(0.08)
 		if not (ability_ready or selected or targetable): hover.border_color = color.lightened(0.3)
 		add_theme_stylebox_override("hover", hover)
-	_title_band.color = Adapter.text_surface(0.88)
+	_title_band.color = Adapter.title_surface(int(data.get("element",0)))
 	_stat_band.color = Adapter.text_surface(0.82)
 	_art.texture = Adapter.focused_card_art(data)
 	_art.self_modulate = Color.WHITE if playable else Color(0.5, 0.5, 0.5)
+	var permanent_square := bool(data.get("presentation_permanent_square", false))
+	_title.visible = not permanent_square
+	_title_band.visible = not permanent_square
 	_title.text = "" if hidden else str(data.get("name", ""))
-	_title.add_theme_color_override("font_color", Adapter.PLAYABLE_GOLD if bool(data.get("presentation_playable", false)) else Adapter.element_text_color(int(data.get("element", 0))))
+	_title.add_theme_color_override("font_color", Adapter.title_color(_title_band.color,Adapter.PLAYABLE_GOLD if bool(data.get("presentation_playable", false)) else Adapter.element_text_color(int(data.get("element", 0)))))
 	_stats.text = "" if hidden else Adapter.stats_bbcode(data)
 	_cost.text = "" if hidden or not show_cost or cost_outside and int(data.get("cost", 0)) == 0 else Adapter.cost_bbcode(data)
 	_ability.text = "" if hidden or str(data.get("kind", "")) == "pillar" or bool(data.get("presentation_equipment", false)) and str(data.get("kind", "")) == "shield" else Adapter.ability_caption(data)
@@ -123,6 +139,9 @@ func refresh_presentation() -> void:
 	_ability.add_theme_color_override("default_color", Color("dddddd") if playable else Color("999999"))
 	var count := 0 if hidden else int(data.get("presentation_stack_count", data.get("charges", 0)))
 	_stack_count.text = "×%d" % count if count > 1 and not (bool(data.get("presentation_equipment", false)) and str(data.get("kind", "")) == "shield") else ""
+	_active_count.visible = not hidden and permanent_square and bool(data.get("presentation_has_activation", false))
+	_active_count.text = str(int(data.get("presentation_active_count", 0)))
+	_active_count.modulate.a = 1.0 if int(data.get("presentation_active_count", 0)) > 0 else 0.45
 	var native_status: Dictionary = data.get("status", {}) if data.get("status", {}) is Dictionary else {}
 	for key: String in COUNTED_STATES:
 		var amount := 0 if hidden else int(data.get(key, native_status.get(key, 0)))
@@ -139,7 +158,7 @@ func refresh_presentation() -> void:
 	_generation_orb.tooltip_text = "Next generation: " + Adapter.Catalog.ELEMENTS[next_element]
 	var flags: Array = data.get("flags", []) if data.get("flags", []) is Array else []
 	var display_flags := ["immaterial", "momentum", "airborne", "aquatic", "nocturnal", "poisonous",
-		"ranged", "voodoo", "reflective", "cloak", "aflatoxin", "neuro", "psionic", "patience",
+		"ranged", "gravity_pull", "reflective", "cloak", "aflatoxin", "neuro", "psionic", "patience",
 		"appeased", "drawlock", "golem", "mutant", "precognition", "protectdeck",
 		"ready", "sabbath", "sanctuary", "tunnel", "vindicated", "bug"]
 	for key: String in display_flags:
@@ -231,6 +250,14 @@ func _ready() -> void:
 	_status.clip_text = true
 	_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	add_child(_status)
+	_active_count = Label.new()
+	_active_count.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_active_count.add_theme_color_override("font_color", Adapter.PLAYABLE_GOLD)
+	_active_count.add_theme_color_override("font_outline_color", Color("6b4900"))
+	_active_count.add_theme_constant_override("outline_size", 5)
+	_active_count.add_theme_color_override("font_shadow_color", Color("e8bd49"))
+	_active_count.add_theme_constant_override("shadow_outline_size", 4)
+	add_child(_active_count)
 	_stack_count = Label.new()
 	_stack_count.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stack_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -268,7 +295,7 @@ func _layout() -> void:
 	if _title == null:
 		return
 	var point := clampi(roundi(size.x * 0.115), 13, 17)
-	var title_height := maxi(19, point + 5)
+	var title_height := 0 if bool(data.get("presentation_permanent_square", false)) else maxi(19, point + 5)
 	_art.position = Vector2(2, 2)
 	_art.size = size - Vector2(4, 4)
 	_title_band.position = Vector2(2, 2)
@@ -325,6 +352,9 @@ func _layout() -> void:
 	else:
 		_status.position = Vector2(5, title_height + 3)
 		_status.size = Vector2(size.x - 10 - (26 if not _stack_count.text.is_empty() else 0), maxi(0, pip_y - title_height - 4))
+	_active_count.position = Vector2(5, size.y - 32)
+	_active_count.size = Vector2(size.x - 10, 30)
+	_active_count.add_theme_font_size_override("font_size", maxi(22, point + 5))
 	_stack_count.position = Vector2(3, title_height + 3)
 	_stack_count.size = Vector2(size.x - 9, 24)
 	var font_signature := Vector2i(point, stats_point)

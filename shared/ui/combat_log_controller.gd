@@ -93,7 +93,7 @@ var speed_display_names: Array[String] = []
 var _speed_btn: SpeedButton = null
 ## Whether to show the "?" hover-info toggle (the battle enables it on touch devices only).
 var show_info_button: bool = false
-var _info_btn: Button = null
+var _info_btn: SpeedButton = null
 var _exit_btn: Button = null
 ## Optional match action supplied before add_child(). It stays at the exact horizontal center;
 ## the log/preview use the left half and presentation controls remain at the right edge.
@@ -290,21 +290,14 @@ func _build_ui() -> void:
 		_speed_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		right_bar.add_child(_speed_btn)
 
-	# The "?" toggle — hover card-info previews on/off, persisted as Settings -> Video ->
-	# Card Hover Info (read by CardPreviewController). Enabled on touch devices only: there a
-	# tap is hover and click at once, so the preview panel can cover the squares the player is
-	# about to play, and this is the on-board escape hatch.
+	# Three-way hover control shares the speed button's touch/focus behavior.
 	if show_info_button:
-		_info_btn = Button.new()
-		_info_btn.text = "?"
-		_info_btn.toggle_mode = true
-		_info_btn.button_pressed = bool(MiniGameSettings.video_value(&"tcg", &"hover_info"))
-		_info_btn.add_theme_font_size_override("font_size", UITouch.font_px(20))
-		_info_btn.custom_minimum_size = Vector2(control_height(), control_height())
+		_info_btn = preload("res://shared/ui/hover_preview_button.gd").new()
+		_info_btn.name = "HoverPreviewMode"
+		_info_btn.square_size = control_height()
+		_info_btn.margin_h = SpeedButton.SQUARE_MARGIN; _info_btn.margin_v = SpeedButton.SQUARE_MARGIN
+		_info_btn.custom_minimum_size = Vector2(control_height(),control_height())
 		_info_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-		_info_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		_info_btn.tooltip_text = "Card hover info on/off"
-		_info_btn.toggled.connect(func(on: bool) -> void: MiniGameSettings.set_video(&"tcg", &"hover_info", on))
 		right_bar.add_child(_info_btn)
 
 	# The audio button sits immediately left of the Exit X, so the mixer is reachable mid-match

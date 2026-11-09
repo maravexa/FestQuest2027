@@ -43,7 +43,8 @@ func _apply_elements_style(data: Dictionary) -> void:
 	_base_style.border_color = tint
 	_stats_panel_style.bg_color = Adapter.text_surface(0.82)
 	_stats_panel_style.border_color = tint
-	_name_panel_style.bg_color = Adapter.text_surface(0.86)
+	_name_panel_style.bg_color = Adapter.title_surface(int(data.get("element", 0)))
+	_name_label.add_theme_color_override("font_color", Adapter.title_color(_name_panel_style.bg_color))
 	_name_panel_style.border_color = tint
 	_art_panel.add_theme_stylebox_override("panel", Adapter.panel_style(Color(0, 0, 0, 0.1), tint, 3))
 

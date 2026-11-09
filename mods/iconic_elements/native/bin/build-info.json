@@ -4,13 +4,13 @@
     "iconic_elements_native.linux.x86_64.so": {
       "profile": "release",
       "rules_revision": "0.7.4-Alpha",
-      "sha256": "7139379526a7632b6679f5ac0ef3a55e21db8c10cade67ba2e513172d72bc1a4",
+      "sha256": "79f33bfdebdf09937430ed48a31e5f3a9ced3035116735c1f75cfcd5956ec9dd",
       "target": "x86_64-unknown-linux-gnu"
     },
     "libiconic_elements_native.android.arm64.so": {
       "profile": "release",
       "rules_revision": "0.7.4-Alpha",
-      "sha256": "e86dcfd5d83c1b1bd9dd4ce1b63200bc6a039dbbcb555d80a252b6820a9848a6",
+      "sha256": "8cff63677827398f76341d6661fa1a662a5400dd9f925023fcec9c519f6882aa",
       "target": "aarch64-linux-android"
     }
   },

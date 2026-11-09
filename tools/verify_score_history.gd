@@ -154,7 +154,7 @@ func _ready() -> void:
 	overlay.set_series(dated)
 	overlay._period_days = 1
 	overlay._apply_period(1000001)
-	check("date filter excludes undated rollup without inventing dates", overlay._chart.entries.size() == 1 and overlay._chart.entries[0].timestamp == 1000000 and overlay._filter_note.text.contains("excluded"))
+	check("date filter excludes undated rollup without inventing dates", overlay._chart.entries.size() == 1 and overlay._chart.entries[0].timestamp == 1000000 and not overlay._filter_note.visible)
 	check("filtered details preserve original match identity", overlay._result_heading.text == "MATCH 5")
 	overlay._apply_period(2000000)
 	check("empty period clears details", overlay._chart.entries.is_empty() and overlay._result_body.text.contains("No dated"))

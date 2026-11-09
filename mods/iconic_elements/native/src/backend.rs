@@ -766,8 +766,10 @@ fn display_skill_name(raw: &str) -> String {
 }
 
 fn abilities(g: &Game, id: i16) -> Vec<Value> {
-    g.iter_skills(id).map(|(event, skills)| json!({
+    g.iter_skills(id).filter(|(_, skills)| !skills.is_empty()).map(|(event, skills)| json!({
         "event": event_name(event),
+        "classification": if event == Event::Cast { "active" } else if skills.iter().all(|skill| skill.passive()) { "passive" } else { "triggered" },
+        "passive_names": skills.iter().filter(|skill| skill.passive()).map(skill_name).collect::<Vec<_>>(),
         "names": skills.iter().map(skill_name).filter(|name| !name.is_empty()).collect::<Vec<_>>(),
         "text": g.skill_text(id, event).map(|text| text.to_string()).unwrap_or_default(),
     })).collect()
@@ -782,6 +784,24 @@ fn requires_target(g: &Game, id: i16) -> bool {
 mod observation_tests {
     use super::*;
     use etg::skill::Skill;
+
+    #[test]
+    fn inspection_classifies_native_passives_and_preserves_full_attack() {
+        let mut g = Game::new(1,CardSet::Original,2,0);
+        for side in 1..=2 { g.set_leader(side,side); g.init_player(side,100,100,1,1,1,1,vec![1100;30]); }
+        let id = g.new_thing(2102,1);
+        g.addCrea(1,id);
+        let groups = abilities(&g,id);
+        assert!(groups.iter().any(|a| a["classification"] == "active" && a["names"].to_string().to_lowercase().contains("burrow")));
+        assert!(groups.iter().any(|a| a["classification"] == "passive" && a["names"].to_string().to_lowercase().contains("siphon")));
+        g.lobo(id);
+        assert!(abilities(&g,id).iter().all(|a| a["classification"] == "passive"));
+        g.set(id,Stat::atk,10); g.set(id,Stat::adrenaline,2);
+        let data = unit(&g,id,0,&[]);
+        assert_eq!(data["full_attack"],g.trueatk_adrenaline(id,0));
+        assert_eq!(data["attack"],g.trueatk(id));
+        assert_eq!(data["base_attack"],10);
+    }
 
     #[test]
     fn oracle_pet_occupies_last_creature_slot_and_survives_configuration() {
@@ -1346,7 +1366,7 @@ fn unit(g: &Game, id: i16, slot: i32, live_targets: &[i16]) -> Value {
     let flooding_danger = flooded && card.element != 7 && card.element != 0
         && !g.get(id, Flag::immaterial) && !g.get(id, Flag::burrowed);
     let text = g.thingText(id);
-    json!({"contributors":g.derived_contributors(id),"uid":id,"code":code,"owner":thing.owner-1,"slot":slot,"flooded":flooded,"flooding_danger":flooding_danger,"kind":kind(card.kind,card.flag()&Flag::pillar!=0),"runtime_kind":kind(thing.kind,thing.flag.get(Flag::pillar)),"name":card.name(),"element":card.element,"cost":g.get(id,Stat::cost),"cost_element":g.get(id,Stat::costele),"attack":g.trueatk(id),"hp":g.truehp(id),"max_hp":g.get(id,Stat::maxhp),"block":if card.kind==Kind::Shield{g.truedr(id,0)}else{0},"charges":g.get(id,Stat::charges),"poison":g.get(id,Stat::poison),"frozen":g.get(id,Stat::frozen),"delayed":g.get(id,Stat::delayed),"cast_cost":g.get(id,Stat::cast),"cast_element":g.get(id,Stat::castele),"can_activate":available,"capacity_blocked":!g.cast_has_space(id,0),"used":!available,"requires_target":requires,"targets":targets,"legal_targets":targets,"flags":flags(thing.flag.0),"status":status(g,id),"skills":skills,"abilities":abilities(g,id),"text":text,"description":text,"instance_text":g.instance_text(id)})
+    json!({"contributors":g.derived_contributors(id),"uid":id,"code":code,"owner":thing.owner-1,"slot":slot,"flooded":flooded,"flooding_danger":flooding_danger,"kind":kind(card.kind,card.flag()&Flag::pillar!=0),"runtime_kind":kind(thing.kind,thing.flag.get(Flag::pillar)),"name":card.name(),"element":card.element,"cost":g.get(id,Stat::cost),"cost_element":g.get(id,Stat::costele),"attack":g.trueatk(id),"full_attack":g.trueatk_adrenaline(id,0),"base_attack":g.get(id,Stat::atk),"printed_attack":card.attack,"printed_hp":card.health,"hp":g.truehp(id),"max_hp":g.get(id,Stat::maxhp),"block":if card.kind==Kind::Shield{g.truedr(id,0)}else{0},"charges":g.get(id,Stat::charges),"poison":g.get(id,Stat::poison),"frozen":g.get(id,Stat::frozen),"delayed":g.get(id,Stat::delayed),"cast_cost":g.get(id,Stat::cast),"cast_element":g.get(id,Stat::castele),"can_activate":available,"capacity_blocked":!g.cast_has_space(id,0),"used":!available,"requires_target":requires,"targets":targets,"legal_targets":targets,"flags":flags(thing.flag.0),"status":status(g,id),"skills":skills,"abilities":abilities(g,id),"text":text,"description":text,"instance_text":g.instance_text(id)})
 }
 fn parse_overrides(v: &Value) -> Result<Vec<card::Card>, String> {
     let Some(value) = v.get("overrides") else { return Ok(Vec::new()); };

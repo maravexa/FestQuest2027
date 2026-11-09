@@ -748,6 +748,8 @@ func switch_profile(profile_id: String) -> bool:
 func delete_profile(profile_id: String) -> bool:
 	if profile_id == "" or not DirAccess.dir_exists_absolute(dir_for_id(profile_id)):
 		return false
+	# Recovery workers must finish before removing either an active or inactive scope.
+	preload("res://shared/persistence/async_session_writer.gd").drain_profile(profile_id, dir_for_id(profile_id))
 	var was_active: bool = (profile_id == _profile_id)
 	if not was_active:
 		_remove_dir_recursive(dir_for_id(profile_id))

@@ -304,3 +304,125 @@ presentation still refresh. Rendered Instant AI may yield between
 committed actions after 2 ms, with existing generation/turn checks on resumption. Headless defaults
 to synchronous scheduling. Atomic scoring and native calls remain main-thread work; no mutable
 match graph is submitted to workers and an atomic operation can exceed the cooperative budget.
+
+## Foundation hardening
+
+`mod_extension_contracts` covers overlapping pack identities, whole-file duplicate
+card rejection, card/art collision protection and owner-scoped unload.
+`ability_hit_audio` exercises real presenter and arrival playback: missing authored
+IDs fall back by element, registered CC0 hits wait for arrival, and `__none__`
+remains silent. These checks do not establish durable match recovery; see
+[ADR 0142](../../architecture/decisions/0142-minigame-foundation-hardening.md).
+
+`minigame_pause_lifecycle` verifies Back routing, local clock/AI holds, independent
+pause owners, tutorial composition, LAN non-pausing and rematch cancellation.
+`iconic_elements_resume` additionally propagates Android Back through the live
+scene tree. These are headless lifecycle checks, not physical Android acceptance.
+
+## Authoritative recovery checks
+
+`active_session_store` runs paired fresh processes with a disposable profile and
+checks exact numeric preservation, abandoned temporary files, stale revisions,
+failed writes, corruption/future-schema preservation and terminal tombstones.
+`tcg_match_checkpoint` round-trips a complete local human-PLAY graph, equipped
+cards and private zones, verifies exact RNG streams and compares the next real
+randomized action in another process. `tcg_session_recovery` mounts the actual
+menu/battle resume flow, verifies no repeat deal/coin flip, Save & Return, visible
+write failures and terminal retirement retry.
+
+`elements_match_recovery` replays accepted native commands into a detached engine,
+compares full responses and subsequent randomized actions, and restores in a fresh
+process. `elements_session_recovery` checks interrupted admission, idempotent
+entry/pet usage, blocked play after failed saves and receipt-backed retirement.
+Both require the existing native Elements library.
+
+Additional recovery and authoring selectors run through the same isolated runner:
+
+| Selector | Executed contract | Limits |
+| --- | --- | --- |
+| `tcg_command_journal` | Paired fresh processes write and replay an untimed command journal, comparing stance changes, randomized attack, a complete AI turn, concession and expanded special-action fixtures. Rejected commands/corrupt prefixes must not publish partial recovered state. | Opt-in adapter; not complete production autosave, timed/direct-volley command capture or arbitrary mid-coroutine recovery. |
+| `tcg_settlement_restart` | Paired fresh processes interrupt a stats/currency/receipt transaction, recover the journal, assert one payout and one stats application, reject changed receipt outcomes, and check defeat/ineligible handling. | Quick Play terminal settlement only; not campaign/tutorial/LAN/tournament/reel acceptance. |
+| `recovery_build_identity` | Checksummed provenance, missing-source fallback, readable-source mismatch, schema/traversal/native-target rejection and actual source/native manifest generation. An optional fixture compares Python/Godot canonical manifests. | Source-workspace contract fixtures do not alone establish stripped-export or Android acceptance. |
+| `elements_customization_overlay` | Data-only overlay JSON round trip, strict validation, profile-bound atomic edits, retained live-match state, shared editor controls and disabled reviewed-provider scaffold. | Assets are referenced, not bundled; no executable discovery or automatically playable new ruleset. |
+| `async_session_writer` | Detached single-job storage, polling, failure/barrier behavior and draining matching work before actual profile-directory deletion. | Main-thread capture remains separate; no device, multi-process or fsync guarantee. |
+| `tcg_timer_restart` | Paired fresh processes preserve the exact remaining clock and RNG, compare timeout/AI continuation and exercise mounted pause ownership. | Local supported checkpoints; not timed production command-journal coverage. |
+| `tcg_campaign_restart` | Paired fresh processes recover graded Campaign settlement and claim card, art, skin, jackpot and miss outcomes through per-spin receipts. | Standard/XL local Campaign only; tutorial, tournament and LAN remain outside recovery scope. |
+| `card_skin_transactions` | Transaction-backed earned-skin mutations, durable failure/recovery and notification behavior with isolated profiles. | A storage/receipt check, not rendered skin or export validation. |
+| `elements_recovery_performance` | Chunk binding/hash/corruption, publication failure, cancellation/profile changes, retry parity and growing synthetic-journal measurements. | Use `--timeout 240`; 2,048 accepted configure commands are a synthetic fixture, not typical gameplay. Native replay remains linear with synchronous preparation and non-preemptible individual calls. |
+| `tutorial_director_recovery` | Authored-lesson digest, fired/pending hint ordering, immediate restored gate and deferred unread popup behavior. | Director state only; requires integrated codec/controller/settlement checks for playable recovery. |
+| `tcg_tournament_checkpoint` | Paired processes reconstruct built-in 8/16/32 single-human brackets from explicit results, preserve exact RNG/decks and compare next AI outcomes. | Prerequisite codec only; tournament recovery UI remains blocked on atomic bracket/stats/championship entitlements. |
+| `tcg_engine_journal` | Authoritative command envelopes, atomic direct-volley validation/order including post-lethal hits, exact clocks/timeouts and pause/cancellation. | Engine boundary check; production persistence requires the mounted restart selector. |
+| `elements_chunk_cleanup` | Both-generation reachability, validated orphan removal, corruption/unknown/foreign/link preservation and revision/profile cancellation. | Above 4,096 entries the preflight aborts without deletion; manual investigation is required. Cleanup is not an archive-retention feature. |
+| `tcg_live_journal_restart` | Paired processes mount the production controller/coordinator, save and resume a verified command segment with checkpoint fallback. | Segments rebase at 32 commands; not complete lifetime history. Replay verification remains synchronous and must be measured. |
+| `tcg_tutorial_recovery` | Three phases capture tutorial recovery, finish a lesson and recover terminal settlement across fresh processes. | Tutorial codec/director/controller/receipt integration; not tournament or LAN acceptance. |
+| `tcg_journal_state_equality` | Exact bounded structural comparison, near-equal floats, large integers, ordered arrays/encoded pairs and deep changes; only observational event timestamps are ignored. | Must not rely on native container equality or drop authoritative fields. |
+| `tcg_event_encoding` | Typed event encoder byte/tag/reference/budget parity with fresh recursive data and representative encoding timings. | Component benchmark, not total UI or device latency. |
+| `tcg_live_journal_timed` | Paired mounted UI restart with timed command capture and strict recovered clock/state parity. | Supported production command boundaries, not wall-clock playback or coroutine restoration. |
+| `tcg_journal_rollback` | Rejected speculative commands preserve accepted tape/live state and rebuild the private verifier safely for later work. | Checkpoint fallback remains explicit; rejection is not successful journaling. |
+| `tcg_journal_performance` | Comparable rich 32-action preparation/capture/export/replay measurements with strict parity checks. | Include initialization and flush separately; no mobile budget follows from mean desktop timings. |
+| `tcg_journal_precision` | Paired durable full-precision journal v2 round trip, distinct close floats and preserved rejection of inner v1. | Outer wrapper/store schema and generic ProfileJSON contracts remain unchanged. |
+| `tcg_live_journal_performance` | Paired actual-UI 32/33-command rollover, fresh-process parity and preparation/verification/flush/barrier instrumentation. | Segments bound commands, not cumulative history; report synchronous long-tail costs rather than only warm averages. |
+| `tcg_event_rows` | Codec v3/event-schema v1 fixed-row ordering, exact scalar/integer grammar, recursive data/reference parity, malformed rejection and old-codec preservation. | Every historical event is freshly captured; no event-count cache or silent migration. |
+| `tcg_event_rows_performance` | Representative event-row payload, copy/hash and encoder comparisons with semantic and structural-budget parity. | Component/footprint benchmark, not end-to-end UI or device acceptance. |
+| `tcg_live_journal_autosave` | Paired production autosave/restart across a growing 33-action workload, queue tokens, receipt-only paths and blocked/durable timing attribution. | Whole-queue wait differs from the last job's main-thread/observed timings; cumulative multi-job main-thread cost is not measured. |
+
+The checkpoint codec additionally covers timed local human PLAY state and explicit
+terminal snapshots. Snapshot recovery retains the previous human checkpoint during
+AI work. Local Quick Play and graded Standard/XL Campaign are the prior verified
+production scope. Tutorial and production timed/direct-volley journal integration
+must be assessed through their newer mounted selectors, not inferred from an
+isolated command-adapter test. Tournament remains a prerequisite-only codec and
+LAN is unsupported. No selector establishes every event or match mode. These
+fixtures do not certify all card interactions, Android
+power-loss durability, every stripped export or long-match frame budgets. See
+[ADR 0143](../../architecture/decisions/0143-authoritative-mini-game-sessions.md)
+and its refinements in
+[ADR 0144](../../architecture/decisions/0144-card-session-recovery-refinements.md),
+[ADR 0145](../../architecture/decisions/0145-asynchronous-session-persistence.md)
+and [ADR 0146](../../architecture/decisions/0146-production-command-recovery-and-chunk-retention.md).
+
+
+`android_feedback` verifies deferred recoverable TCG/Elements profile writes, one final reward
+batch, failed-write retry, real deck exit/draft restoration, campaign poster and reward-label
+geometry at Android landscape sizes, guild filter order/columns, actual Elements achievement
+counts in IconsMini, and radio metadata/volume routing. It uses disposable profiles and headless
+geometry. Physical Android rendering/performance and standard tournament save timing remain
+outside this check. See [ADR 0152](../../architecture/decisions/0152-android-save-boundaries.md).
+
+`championship_rewards` covers the standard/tournament pending-plan owner, ten frozen spins,
+original bounty guarantees, final-write interruption/restart, actual Finish Rewards routing,
+partial background flush and duplicate protection. See [ADR 0153](../../architecture/decisions/0153-standard-and-championship-reward-batches.md), which supersedes the tournament exclusion in ADR 0152.
+
+### Android dialog, tracker and shield regression
+
+`android_bugs` checks shield count zero, optional quest timestamps and legacy preservation,
+active/completed ordering and color, bounded dialog bodies, shared currency tracker
+navigation, newest-first transaction text and escaping, adaptive OHLC display, round ticks,
+exact range selection, and the radio footer at landscape and portrait widths.
+Use `--capture-dir` with the scene in an isolated rendered run for screenshots.
+`score_history`, `currency_accounts`, `audio`, and `iconic_elements_rewards` cover
+shared consumers. The native `adrenaline_damage_curve_actual_volley_and_observations_both_seats`
+fixture checks independent expected hits and actual HP/UI observations across 18 attack
+values, both seats, a frog and three dragons. It does not certify every buff or historical variant.
+
+### Elements combat indicators and Upgrade tab
+
+`elements_polish` exercises Gravity Pull retarget badges, Voodoo passive presentation,
+native Silence duration and hand markers, native Cloak volleys toward player/shield
+and from concealed creatures, masked LAN event validation, tracer/fog geometry,
+owned-copy upgrade conversion, already-upgraded preview, responsive tabs and reel stars.
+The Original native fixtures also verify Voodoo surviving Lobotomize and Gravity
+Pull clearing only with its selected creature. See
+[ADR 0155](../../architecture/decisions/0155-public-cloaked-attack-paths.md) for
+the public-path/private-identity contract. Capture the focused scene with an isolated
+profile for rendered evidence; this does not replace physical Android acceptance.
+
+`card_inspection` verifies fixed TCG/Elements side panels at supported widescreen and 4:3 sizes with isolated profiles. It checks 5:7 portrait geometry, sibling containment, all 26 compact effect rows, wrapping, native ability labels, current/full attack, HP/counters, hidden rebind cleanup, fitted equipment thumbnails and the absence of hover scrolling. Native inspection fixtures verify Devourer classification and passive retention after Lobotomize. Compiled/rendered source checks remain distinct from physical Android acceptance.
+
+`android_round33` covers native permanent-stack targeting (both owners, base/upgraded cards), one action per touch, ready-copy selection, touch help scrolling, chart gesture ownership, aligned cluster statistics and drilldown, transaction metadata accordions, continuous display candles, and Oracle deadline indicators. `card_inspection` now checks fixed side panels without hover scrolling; this supersedes its earlier scrolling-list contract. These checks use isolated profiles and desktop-simulated touch streams. Physical Android density, gesture comfort and performance require device acceptance.
+
+`inspection_context` checks compact TCG-width, full-card-height flanks and retained gear placeholders in the production Oracle and both battle screens, with whole-screen captures under the project canvas policy, handheld text simulation, and tracker Close consistency. Width/content/obscured-control assertions supplement containment. Physical Android acceptance remains separate; follow the [shared UI acceptance standard](../../systems/ui/themes.md#ui-change-acceptance).
+
+`hover_modes` verifies legacy preference migration and reload, all three preview modes, mouse/focus cycling, menu-only card inspection, and element title contrast. `inspection_context` additionally checks real Oracle/match mode behavior, aligned values, description/status font agreement, and hand exclusion. Its optional rendered reference harness loads captured original TCG components without altering their behavior. Whole-screen rendered touch checks remain simulated acceptance; physical Android review is required.
+
+The current inspection acceptance matrix is widescreen 1280×720 and 1920×1080, the 1024×600 landscape floor, and 1024×768 (4:3) as the narrowest aspect. Prior 600×900/640×1080 portrait probes are supplemental historical diagnostics, not supported targets or production layout requirements. Record the canvas and image dimensions and scale for each run.

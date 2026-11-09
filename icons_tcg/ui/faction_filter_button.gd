@@ -39,7 +39,7 @@ func _ready() -> void:
 	if grid != null and not grid.has_meta("faction_responsive"):
 		grid.set_meta("faction_responsive",true)
 		var adapt := func() -> void:
-			grid.columns = clampi(int((grid.size.x+8)/200),1,maxi(1,grid.get_child_count()))
+			grid.columns = clampi(int((grid.size.x+8)/200),mini(int(grid.get_meta("minimum_columns", 1)), maxi(1,grid.get_child_count())),maxi(1,grid.get_child_count()))
 			_fit_siblings.call_deferred(grid)
 		grid.resized.connect(adapt); get_viewport().size_changed.connect(adapt); adapt.call_deferred()
 func _fit_siblings(grid: GridContainer) -> void:
@@ -48,3 +48,6 @@ func _fit_siblings(grid: GridContainer) -> void:
 		if tile.has_method("preferred_font") and tile.visible: common = mini(common,tile.preferred_font())
 	for tile in grid.get_children():
 		if tile.has_method("arrange"): tile.common_font = common; tile.arrange()
+
+func _short_catalogue() -> bool:
+	return super._short_catalogue() and size.x >= 180

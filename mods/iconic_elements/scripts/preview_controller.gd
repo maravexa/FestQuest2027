@@ -91,13 +91,24 @@ func _show_pending() -> void:
 	_after_preview_shown()
 
 func _show_presentation(model: Variant, at: Vector2) -> void:
+	if match_context and not hover_info_enabled():
+		hide_preview()
+		return
+	_pending_pos = at
 	_pending_presentation = null
 	_pending_card = null
 	_hover_timer = 0.0
 	_apply_flank_widths()
 	_creature_panel.update_presentation(model)
-	_aura_panel_container.hide()
+	var effects: Array[Dictionary] = []
+	if show_match_status(): effects.assign(model.inspection_effects)
+	populate_inspection_effects(effects)
 	_gear_panel_container.hide()
+	var element := int(model.payload.get("element", 0))
+	var flank_style := Adapter.panel_style(Adapter.card_surface(element), Adapter.element_text_color(element), 6)
+	flank_style.content_margin_left = 10
+	flank_style.content_margin_right = 10
+	_aura_panel_container.add_theme_stylebox_override("panel", flank_style)
 	_update_preview_size()
 	_position_preview(at)
 	_preview_panel.show()
@@ -109,6 +120,7 @@ func _after_preview_shown() -> void:
 		# Population can reveal scrolling/detail descendants after _ready(). Reapply
 		# the board's click-through contract whenever a preview is shown.
 		_make_preview_passthrough(_preview_panel)
+	set_inspection_interactive(_click_preview and not input_passthrough)
 	# Automatic previews must not steal hover from the source when screen clamping
 	# places them underneath the cursor. Their wheel is routed below instead.
 	_creature_panel._atk_ability_text.mouse_filter = Control.MOUSE_FILTER_STOP if _click_preview and not input_passthrough else Control.MOUSE_FILTER_IGNORE
@@ -116,7 +128,7 @@ func _after_preview_shown() -> void:
 func _position_preview(hovered_card_global_pos: Vector2) -> void:
 	# Deliberate browser-style inspection remains centered. Desktop hover and a
 	# held touch share the cursor/finger-adjacent placement and edge flipping.
-	if _click_preview:
+	if _click_preview and not match_context:
 		var viewport := get_viewport_rect().size
 		if viewport.x < 10.0 or viewport.y < 10.0:
 			return
@@ -130,6 +142,9 @@ func _notification(what: int) -> void:
 		hide_preview()
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventPanGesture:
+		super._input(event)
+		return
 	if event is InputEventMouse and event.device == -1 and not input_passthrough and ((_preview_visible and _click_preview) or Time.get_ticks_msec() < _touch_dismiss_until):
 		get_viewport().set_input_as_handled()
 		return
@@ -151,13 +166,18 @@ func _input(event: InputEvent) -> void:
 		hide_preview()
 		if not input_passthrough: get_viewport().set_input_as_handled()
 		return
+	if not _click_preview: return
 	if event.button_index not in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		return
-	# Hover previews disappear when leaving their source card, so their wheel works
-	# there. Click-open previews scroll only over the preview and leave browsers free.
+	# Click-open previews scroll only over the preview and leave browsers free.
 	if _click_preview and not get_preview_rect().has_point(event.position):
 		return
-	_creature_panel.scroll_rules(1.0 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1.0)
+	var direction := 1.0 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1.0
+	if not scroll_inspection(direction, event.position):
+		if not _click_preview and not _creature_panel.get_global_rect().has_point(event.position):
+			scroll_primary_inspection(direction, event.shift_pressed)
+		else:
+			_creature_panel.scroll_rules(direction)
 	get_viewport().set_input_as_handled()
 
 func _create_detail_panel() -> CardDetailCreaturePanel:
@@ -169,3 +189,6 @@ func _populate_aura_panel(_card: TCGCardInstance, _board_state: TCGBoardState, _
 
 func _populate_gear_slots(_card: TCGCardInstance) -> void:
 	_gear_panel_container.hide()
+
+func _uses_key_value_effects() -> bool:
+	return true

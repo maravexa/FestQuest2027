@@ -600,7 +600,15 @@ func claim_quest(rare_id: String = "") -> Error:
 			return ERR_INVALID_PARAMETER
 		candidate.owned[rare_id] = int(candidate.owned.get(rare_id, 0)) + 1
 		candidate.progression.rare_weapon = rare_id
+	var now := int(Time.get_unix_time_from_system())
+	var times: Dictionary = candidate.progression.get("quest_times", {}).duplicate(true)
+	var completed: Dictionary = times.get(str(quest.index), {})
+	completed["completed_at"] = now
+	times[str(quest.index)] = completed
 	candidate.progression.quest = int(quest.index) + 1
+	if int(candidate.progression.quest) < 7:
+		times[str(candidate.progression.quest)] = {"unlocked_at": now}
+	candidate.progression["quest_times"] = times
 	return _exchange(candidate, int(quest.reward), "Quest reward")
 
 func prepare_match_progress(won: bool, level: int, hp: int, max_hp: int, details: Dictionary = {}) -> Dictionary:

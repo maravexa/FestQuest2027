@@ -25,8 +25,12 @@ var _closed := false
 var _screen: PostGameController
 var _collection: RefCounted
 var _definitions: Dictionary = {}
-var _committed_cards: Array[String] = []
-var _retry_spin_index := -1
+var _presented_cards: Array[String] = []
+var _pending_files: Dictionary = {}
+var _pending_delta := 0
+var _pending_dirty := false
+var _committed_once := false
+var _flush_failed := false
 var _pair_reward_pending := 0
 var _match_electrum_reward := 0
 const CURRENCY_ID := Collection.CURRENCY_ID
@@ -56,6 +60,26 @@ func profile_is_current() -> bool:
 func cancel() -> void:
 	_closed = true
 
+## One transaction at reel completion, or the explicit background/exit safety boundary.
+func flush() -> bool:
+	if not _pending_dirty: return true
+	if not profile_is_current(): return false
+	var token := str(engine.match_id)
+	var record: Dictionary = _pending_files[RECEIPT_FILE].matches[token]
+	var identity := "iconic_elements:reward:" + token
+	if _committed_once: identity = "iconic_elements:reward-batch:%s:%d" % [token, int(record.get("consumed_spins", 0))]
+	var status: int = CurrencyMgr.apply_currency_transaction(CURRENCY_ID, identity, _pending_delta, _pending_files, profile_id, false, "Campaign rewards")
+	if status != OK:
+		_flush_failed = true
+		error = "Rewards could not be saved. Retry before leaving Elements."
+		return false
+	_pending_delta = 0
+	_pending_dirty = false
+	_committed_once = true
+	_flush_failed = false
+	AchievementMgr.accept_profile_transaction()
+	return true
+
 static func card_allowed(card: CardDefinition) -> bool:
 	return card != null and str(card.id).begins_with("etg_v_") and card.has_meta("iconic_elements")
 
@@ -82,49 +106,39 @@ func reward_cards() -> Array[CardDefinition]:
 	return out
 
 func roll_spin() -> Dictionary:
-	if not profile_is_current() or not _ensure_collection() or not _collection.load_profile() or _settlement.is_empty() or not bool(_settlement.get("fresh", false)):
+	# Finish the exact interrupted after-image before a later spin can extend the batch.
+	if _flush_failed and not flush(): return {"faces": [], "card": null}
+	if not profile_is_current() or not _ensure_collection() or _pending_files.is_empty() or _settlement.is_empty() or not bool(_settlement.get("fresh", false)):
 		return {"faces": [], "card": null}
 	var token := str(engine.get("match_id"))
-	var parser := JSON.new()
-	if parser.parse(FileAccess.get_file_as_string(profile_path)) != OK or not parser.data is Dictionary:
-		return {"faces": [], "card": null}
-	var receipt: Dictionary = parser.data
+	var receipt: Dictionary = _pending_files[RECEIPT_FILE]
 	if not receipt.get("matches") is Dictionary or not receipt.matches.get(token) is Dictionary:
 		return {"faces": [], "card": null}
 	var record: Dictionary = receipt.matches[token]
 	var spin_index := int(record.get("consumed_spins", 0))
-	if _retry_spin_index >= 0 and spin_index > _retry_spin_index:
-		var recovered_roll: Dictionary = record.get("spin_results", [])[_retry_spin_index]
-		_retry_spin_index = -1
-		return _present_roll(recovered_roll)
 	if spin_index >= int(record.get("spins", 0)):
 		return {"faces": [], "card": null}
-	var rolled := Loot.roll(engine.cards, opponent_ids, Callable(), level in [4, 6], level == 6)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = ("elements-reels-v1:%s:%d" % [token, spin_index]).hash()
+	var rolled := Loot.roll(engine.cards, opponent_ids, func(count: int) -> int: return rng.randi_range(0, count - 1), level in [4, 6], level == 6)
 	if rolled.faces.is_empty():
 		return {"faces": [], "card": null}
 	var prize_id := str(rolled.card_id)
-	var prepared: Dictionary = _collection.prepare_grant([] if prize_id.is_empty() else [prize_id])
-	if prepared.error != OK:
-		return {"faces": [], "card": null}
+	var candidate: Dictionary = _pending_files[Collection.FILE_NAME].duplicate(true)
+	if not prize_id.is_empty(): candidate.owned[prize_id] = int(candidate.owned.get(prize_id, 0)) + 1
 	record.consumed_spins = spin_index + 1
 	if not record.has("spin_results"):
 		record.spin_results = []
 	record.spin_results.append(rolled.duplicate(true))
-	var files := {RECEIPT_FILE: receipt, Collection.FILE_NAME: prepared.data}
-	_retry_spin_index = spin_index
-	var saved: Error = CurrencyMgr.apply_currency_transaction(CURRENCY_ID, "iconic_elements:spin:%s:%d" % [token, spin_index], int(rolled.electrum), files, profile_id)
-	if saved != OK:
-		error = "The spin could not be saved. Reopen Elements to recover pending rewards."
-		if is_instance_valid(_screen):
-			_screen.set_rewards_note(error)
-		return {"faces": [], "card": null}
-	_retry_spin_index = -1
+	_pending_files[Collection.FILE_NAME] = candidate
+	_pending_delta += int(rolled.electrum)
+	_pending_dirty = true
 	return _present_roll(rolled)
 
 func _present_roll(rolled: Dictionary) -> Dictionary:
 	var prize_id := str(rolled.card_id)
 	if not prize_id.is_empty():
-		_committed_cards.append(prize_id)
+		_presented_cards.append(prize_id)
 	var faces: Array = []
 	for id: String in rolled.faces:
 		faces.append(_definition(id))
@@ -148,10 +162,10 @@ func _electrum_status() -> String:
 	return "ELECTRUM: %d" % _match_electrum_reward
 
 func _award_card(card: CardDefinition) -> bool:
-	# The collection, pair payment and spin receipt committed before animation began.
-	if not profile_is_current() or not card_allowed(card) or str(card.id) not in _committed_cards:
+	# The staged collection, pair payment and spin receipt share the final batch.
+	if not profile_is_current() or not card_allowed(card) or str(card.id) not in _presented_cards:
 		return false
-	_committed_cards.erase(str(card.id))
+	_presented_cards.erase(str(card.id))
 	# The original triple branch enters child frame 4; it is not the pair tail.
 	if SemanticAV.private_enabled():
 		SemanticAV.play_child_frame("2848", 4, get_instance_id())
@@ -262,13 +276,9 @@ func settle() -> Dictionary:
 			_settlement.note = error
 			return _settlement.duplicate(true)
 		files[achievements.ACHIEVEMENTS_FILE] = prepared.data
-	var saved: Error = _root().get_node("CurrencyMgr").apply_currency_transaction(CURRENCY_ID, "iconic_elements:reward:" + token, amount, files, profile_id, false, "Campaign victory" if won else "Campaign defeat")
-	if saved != OK:
-		error = "Rewards could not finish saving (%s). Pending rewards will recover when storage is available." % error_string(saved)
-		_settlement.note = error
-		return _settlement.duplicate(true)
-	if won:
-		_root().get_node("AchievementMgr").accept_profile_transaction()
+	_pending_files = files
+	_pending_delta = amount
+	_pending_dirty = true
 	_settlement.merge({"doubloons": amount, "spins": spins, "fresh": true,
 		"full_health_bonus": full_health}, true)
 	return _settlement.duplicate(true)
@@ -289,7 +299,7 @@ func present(parent: Node) -> PostGameController:
 	_screen = PostGameController.new()
 	_screen.name = "IconicElementsResults"
 	_screen.viewer_mode = multiplayer_mode or side < 0
-	_screen.configure_reward_source({"award_card": _award_card, "preview": _card_preview,
+	_screen.configure_reward_source({"award_card": _award_card, "preview": _card_preview, "finish": flush,
 		"guard": profile_is_current, "filter": card_allowed, "spin": roll_spin,
 		"timing": {"manual": [25, 38, 64, 79], "all": [19, 26, 46, 57]},
 		"audio_cue": func(cue: String) -> void: SemanticAV.play_reel_cue(cue, get_instance_id()),

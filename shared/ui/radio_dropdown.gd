@@ -24,14 +24,26 @@ func _build() -> void:
 	var header := HBoxContainer.new();box.add_child(header)
 	var title := Label.new();title.text="BATTLE RADIO";title.add_theme_font_size_override("font_size",26)
 	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL;header.add_child(title)
-	var volume := HSlider.new()
-	volume.min_value=0;volume.max_value=1;volume.step=0.01
-	volume.value=AudioMgr.get_volume(&"music");volume.custom_minimum_size=Vector2(140,56)
-	volume.tooltip_text="Music volume"
-	volume.value_changed.connect(func(value: float): AudioMgr.set_volume(&"music",value))
-	header.add_child(volume)
 	close_button=preload("res://shared/ui/audio_transport.gd").button("×","Close radio",_close)
 	header.add_child(close_button)
+	var mixer := HBoxContainer.new()
+	mixer.add_theme_constant_override("separation", 12)
+	box.add_child(mixer)
+	for channel: StringName in [&"master", &"music", &"sfx"]:
+		var row := VBoxContainer.new()
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mixer.add_child(row)
+		var label := Label.new()
+		label.text = "Effects" if channel == &"sfx" else str(channel).capitalize()
+		row.add_child(label)
+		var slider := HSlider.new()
+		slider.name = str(channel) + "_volume"
+		slider.min_value = 0; slider.max_value = 1; slider.step = 0.01
+		slider.value = AudioMgr.get_volume(channel)
+		slider.custom_minimum_size = Vector2(0, 48)
+		slider.tooltip_text = label.text + " volume"
+		slider.value_changed.connect(func(value: float): AudioMgr.set_volume(channel, value))
+		row.add_child(slider)
 	_radio=JukeboxPanel.new();_radio.radio_mode=true;_radio.compact_radio=true
 	_radio.size_flags_vertical=Control.SIZE_EXPAND_FILL;box.add_child(_radio)
 func _arrange() -> void:

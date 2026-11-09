@@ -146,6 +146,14 @@ var current_phase: Constants.TurnPhase = Constants.TurnPhase.DRAW
 ## Invalidates deferred/planned work across rematches and authoritative mutations. Planning is
 ## currently atomic on the main thread; the tokens are still checked at the commit boundary so a
 ## future yielding implementation cannot accidentally accept a plan for an older match state.
+signal direct_volley_hit_started(card: TCGCardInstance)
+signal direct_volley_hit_completed(card: TCGCardInstance)
+signal recovery_command_started(command: Dictionary)
+signal recovery_command_completed(command: Dictionary)
+signal recovery_command_rejected(command: Dictionary)
+var _recovery_pending_command: Dictionary = {}
+var _recovery_command_depth := 0
+var _direct_volley_active := false
 var _match_generation: int = 0
 var _state_revision: int = 0
 
@@ -234,6 +242,35 @@ var ai_max_spawns_per_turn: int = -1
 var action_gate: Callable = Callable()
 signal action_gate_released
 
+## Independent local pause owners compose with tutorial gates; LAN authority never pauses.
+var _local_pause_owners: Dictionary = {}
+
+func set_local_pause(owner: Node, held: bool) -> void:
+	if owner == null:
+		return
+	var key := owner.get_instance_id()
+	if held and not remote_opponent and not remote_player_one:
+		_local_pause_owners[key] = weakref(owner)
+		var release := _release_local_pause.bind(key)
+		if not owner.tree_exiting.is_connected(release):
+			owner.tree_exiting.connect(release, CONNECT_ONE_SHOT)
+	else:
+		_release_local_pause(key)
+
+func _release_local_pause(key: int) -> void:
+	_local_pause_owners.erase(key)
+	action_gate_released.emit()
+
+func is_local_paused() -> bool:
+	if remote_opponent or remote_player_one:
+		return false
+	for key: int in _local_pause_owners.keys():
+		var owner: Node = _local_pause_owners[key].get_ref()
+		if owner == null or owner.is_queued_for_deletion():
+			_local_pause_owners.erase(key)
+	return not _local_pause_owners.is_empty()
+
+
 ## LAN multiplayer: when true, the opponent (the `false` side) is a remote human, not the AI.
 ## Its PLAY and COMBAT phases pause for relayed, validated actions (apply_remote_*) instead of
 ## running the synchronous AIController. Default false, so single-player / AI matches are
@@ -307,6 +344,11 @@ func setup_match(
 	p_rules: TCGMatchRules = null
 ) -> void:
 	_match_generation += 1
+	_recovery_pending_command.clear()
+	_recovery_command_depth = 0
+	_direct_volley_active = false
+	_local_pause_owners.clear()
+	action_gate_released.emit.call_deferred()
 	_state_revision = 0
 	match_state = MatchState.SETUP
 	season_filter = p_season_filter
@@ -520,6 +562,8 @@ func get_turn_time_left() -> float:
 	return _turn_time_left if turn_time_limit > 0.0 else -1.0
 
 func _process(delta: float) -> void:
+	if is_local_paused() or _direct_volley_active:
+		return
 	if turn_time_limit <= 0.0 or not _turn_timing_active:
 		return
 	if match_state != MatchState.IN_PROGRESS:
@@ -538,7 +582,7 @@ func _process(delta: float) -> void:
 ## Force-ends the current turn when its clock runs out, reusing the already-guarded phase
 ## transitions so the same path runs whether it's the local player's turn or the remote opponent's.
 ## A timeout mid-PLAY skips straight through combat to the end phase.
-func force_end_turn() -> void:
+func _recovery_impl_force_end_turn() -> void:
 	if match_state != MatchState.IN_PROGRESS:
 		return
 	# A locally-driven player-1 turn (single-player / 1v1 host) ends through the UI request_* path;
@@ -801,6 +845,7 @@ func _execute_play_phase() -> void:
 		# says so via request_end_play_phase().
 		_waiting_for_player_combat = true
 		_current_combat_creature = null
+		_recovery_complete_if_safe()
 		player_play_phase_started.emit(active_spawn_points)
 	elif is_player_turn or remote_opponent:
 		# A remote human side (the `false` opponent in 1v1, or EITHER side in a tournament refereed
@@ -977,13 +1022,13 @@ func get_player_board_aura_effects(side: bool) -> Array[Dictionary]:
 	return out
 
 ## Local player request from the Deck popup.
-func request_purchase_draw() -> bool:
+func _recovery_impl_request_purchase_draw() -> bool:
 	if not is_player_turn or remote_player_one:
 		return false
 	return _purchase_draw(true)
 
 ## Player request: spawn a creature from hand.
-func request_spawn(hand_index: int, row: Constants.BoardRow, slot: int) -> bool:
+func _recovery_impl_request_spawn(hand_index: int, row: Constants.BoardRow, slot: int) -> bool:
 	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY or match_state != MatchState.IN_PROGRESS:
 		return false
 	var candidate: Dictionary = PlayValidation.spawn(board_state, true, hand_index, active_spawn_points)
@@ -997,7 +1042,7 @@ func request_spawn(hand_index: int, row: Constants.BoardRow, slot: int) -> bool:
 	return true
 
 ## Player request: equip gear from hand onto a creature.
-func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bool:
+func _recovery_impl_request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bool:
 	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY or match_state != MatchState.IN_PROGRESS:
 		return false
 	var card: TCGCardInstance = PlayValidation.equip(board_state, true, hand_index, active_spawn_points, target_creature)
@@ -1132,7 +1177,7 @@ func _do_equip(
 ## Pass target=null for untargeted (AoE/buff) specials; pass a TCGCardInstance for targeted ones.
 ## `aux` carries optional graveyard choices: one instance for Regrowth or an instance Array for
 ## Necromancy / Grave Robbing. Null keeps the resolver's automatic pick.
-func request_play_special(hand_index: int, target: Variant = null, aux: Variant = null) -> bool:
+func _recovery_impl_request_play_special(hand_index: int, target: Variant = null, aux: Variant = null) -> bool:
 	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY or match_state != MatchState.IN_PROGRESS:
 		return false
 	if target != null and not target is TCGCardInstance:
@@ -1284,7 +1329,7 @@ func _resolve_special_play(
 
 
 ## Player request: end the one free-form PLAY phase and run END-phase actions.
-func request_end_play_phase() -> void:
+func _recovery_impl_request_end_play_phase() -> void:
 	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY:
 		return
 	_waiting_for_player_combat = false
@@ -1300,6 +1345,9 @@ func request_end_play_phase() -> void:
 func _run_ai_play_phase(side: bool = false) -> void:
 	var generation: int = _match_generation
 	var turn: int = current_turn
+	await _await_action_gate(generation)
+	if not _ai_turn_is_current(generation, turn, side):
+		return
 	# A Restless body is another live SP purchase, so resolve it before planning the hand. The hand
 	# scorer then sees the reduced pool and the occupied front slot instead of producing a stale plan.
 	# Freshly returned Skeletons stay Sleeping, making them the preferred Cannabilize fuel below;
@@ -1322,12 +1370,14 @@ func _run_ai_play_phase(side: bool = false) -> void:
 			continue
 
 		# TUTORIAL: park here while a tutorial popup is up. No-op when no gate is installed.
-		await _await_action_gate()
+		await _await_action_gate(generation)
 		await _await_ai_frame_budget()
+		await _await_action_gate(generation)
 		if not _ai_turn_is_current(generation, turn, side):
 			return
 		if ai_action_delay > 0.0 and is_inside_tree():
 			await get_tree().create_timer(ai_action_delay).timeout
+			await _await_action_gate(generation)
 			if not _ai_turn_is_current(generation, turn, side):
 				return
 
@@ -1400,12 +1450,14 @@ func _run_ai_play_phase(side: bool = false) -> void:
 	var remaining_hand: Array[TCGCardInstance] = board_state.get_hand(side)
 	if can_purchase_draw(side) and TurnActionAvailability.playable_card_count(
 			board_state, remaining_hand, side, active_spawn_points) == 0:
-		await _await_action_gate()
+		await _await_action_gate(generation)
 		await _await_ai_frame_budget()
+		await _await_action_gate(generation)
 		if not _ai_turn_is_current(generation, turn, side):
 			return
 		if ai_action_delay > 0.0 and is_inside_tree():
 			await get_tree().create_timer(ai_action_delay).timeout
+			await _await_action_gate(generation)
 			if not _ai_turn_is_current(generation, turn, side):
 				return
 		_purchase_draw(side)
@@ -1451,11 +1503,13 @@ func _run_ai_restless_bones(side: bool) -> void:
 		if not _commit_restless_bones(side, best):
 			return
 
-## TUTORIAL: parks the calling AI loop while the action gate reports held. Loops rather than
-## awaiting once so a gate re-closed by a second queued popup keeps holding. Completes
-## synchronously when no gate is installed (the default), so non-tutorial matches never yield here.
-func _await_action_gate() -> void:
-	while action_gate.is_valid() and bool(action_gate.call()):
+## Holds between atomic actions for local menus and tutorials. A rematch cannot retain an old
+## continuation behind a new match's hold; callers also check their generation before mutation.
+func _await_action_gate(generation: int = -1) -> void:
+	if generation < 0:
+		generation = _match_generation
+	while generation == _match_generation and not is_queued_for_deletion() \
+			and (is_local_paused() or (action_gate.is_valid() and bool(action_gate.call()))):
 		await action_gate_released
 
 ## Cooperative scheduling never splits scoring or a committed action and consumes no RNG.
@@ -1587,7 +1641,7 @@ func _commit_attack(side: bool, attacker: TCGCardInstance, chosen_stance: Consta
 	return {"ok": true, "reason": &"", "match_ended": _check_hp_death()}
 
 ## Player request: attack with any valid player creature. No ordering is enforced.
-func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, target: TCGCardInstance, direction: int = 1) -> void:
+func _recovery_impl_request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, target: TCGCardInstance, direction: int = 1) -> void:
 	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY or not _waiting_for_player_combat:
 		return
 	if not validate_attack(true, attacker, chosen_stance, target).ok:
@@ -1613,7 +1667,7 @@ func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, 
 ## graveyard (true = player's, false = opponent's). chosen is the specific minion the player picked
 ## from the conjure menu (null falls back to a random minion). Returns true if the conjure was
 ## performed (and a combat turn consumed).
-func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.Stance, source_is_player: bool, chosen: TCGCardInstance = null) -> bool:
+func _recovery_impl_request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.Stance, source_is_player: bool, chosen: TCGCardInstance = null) -> bool:
 	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY:
 		return false
 	if not _waiting_for_player_combat:
@@ -1695,7 +1749,7 @@ func _resolve_conjure_minion(attacker: TCGCardInstance, is_player: bool, source_
 ## selects which graveyard (true = player's, false = opponent's). chosen is the specific card the
 ## player picked from the recycle menu (null falls back to a random card). Returns true if the
 ## recycle was performed (and a combat turn consumed).
-func request_recycle_gear(attacker: TCGCardInstance, chosen_stance: Constants.Stance, source_is_player: bool, chosen: TCGCardInstance = null) -> bool:
+func _recovery_impl_request_recycle_gear(attacker: TCGCardInstance, chosen_stance: Constants.Stance, source_is_player: bool, chosen: TCGCardInstance = null) -> bool:
 	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY:
 		return false
 	if not _waiting_for_player_combat:
@@ -1780,7 +1834,7 @@ func _resolve_recycle_gear(attacker: TCGCardInstance, is_player: bool, source_is
 ## Restless Bones is paid from the live turn economy, including Recruit Skeleton's captured
 ## turn-start discount. It is a PLAY action, not an attack: the fresh body returns Sleeping and
 ## consumes no existing creature's combat turn.
-func request_restless_bones(creature: TCGCardInstance) -> bool:
+func _recovery_impl_request_restless_bones(creature: TCGCardInstance) -> bool:
 	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY or not _waiting_for_player_combat:
 		return false
 	return _commit_restless_bones(true, creature)
@@ -1829,6 +1883,9 @@ func _commit_restless_bones(side: bool, creature: TCGCardInstance) -> bool:
 ## Returns {"damage": int, "dead": bool}. The caller is responsible for looping
 ## over selected attackers and inserting delays between hits.
 func request_resolve_single_direct_attack(attacker: TCGCardInstance) -> Dictionary:
+	return _recovery_impl_single_direct_attack(attacker)
+
+func _recovery_impl_single_direct_attack(attacker: TCGCardInstance) -> Dictionary:
 	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY:
 		return {"damage": 0, "dead": false}
 	if AuthoredActions.has_adjacent_heal(attacker) or board_state.has_face_blocker(false):
@@ -1844,7 +1901,7 @@ func request_resolve_single_direct_attack(attacker: TCGCardInstance) -> Dictiona
 	return {"damage": damage, "dead": false}
 
 ## Player request: skip remaining combat actions.
-func request_skip_combat() -> void:
+func _recovery_impl_request_skip_combat() -> void:
 	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY:
 		return
 	_waiting_for_player_combat = false
@@ -1854,7 +1911,7 @@ func request_skip_combat() -> void:
 ## Battle controller request: advance to END after all attacks and card actions are exhausted.
 ## Called in response to the player_all_attacks_resolved signal so the battle controller
 ## controls when phase advancement happens, not the attack resolution path.
-func request_advance_to_end_phase() -> void:
+func _recovery_impl_request_advance_to_end_phase() -> void:
 	if current_phase != Constants.TurnPhase.PLAY:
 		return
 	_execute_end_phase()
@@ -2023,7 +2080,7 @@ func validate_stance(side: bool, attacker: TCGCardInstance, chosen_stance: Const
 	return {"ok": true, "reason": &""}
 
 ## Authoritative stance mutation used by local UI and remote dispatch alike.
-func request_stance(side: bool, attacker: TCGCardInstance, chosen_stance: Constants.Stance) -> Dictionary:
+func _recovery_impl_request_stance(side: bool, attacker: TCGCardInstance, chosen_stance: Constants.Stance) -> Dictionary:
 	var admission: Dictionary = validate_stance(side, attacker, chosen_stance)
 	if not admission.ok:
 		return admission
@@ -2089,7 +2146,7 @@ func referee_end_phase() -> void:
 
 ## Concessions resolve through the same HP-loss rule as combat. First lethal resolution wins,
 ## including when a disconnect or referee request arrives after the match has already concluded.
-func concede(losing_side: bool, cause: String = "forfeit") -> void:
+func _recovery_impl_concede(losing_side: bool, cause: String = "forfeit") -> void:
 	if match_state != MatchState.IN_PROGRESS:
 		return
 	# A lethal effect may have fixed the defeated side before its deferred end check runs. Settle
@@ -2176,6 +2233,9 @@ func _get_all_remaining_attackers() -> Array[TCGCardInstance]:
 func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> void:
 	var generation: int = _match_generation
 	var turn: int = current_turn
+	await _await_action_gate(generation)
+	if not _ai_turn_is_current(generation, turn, side):
+		return
 	var controller: AIController = _controller_for_side(side)
 	for attacker: TCGCardInstance in attackers:
 		# Per-activation burrow bookkeeping: `surfaced` stops the creature from surfacing twice in
@@ -2184,8 +2244,9 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 		var surfaced: bool = false
 		while attacker.can_act_in_combat():
 			# TUTORIAL: park between swings while a tutorial popup is up (no-op without a gate).
-			await _await_action_gate()
+			await _await_action_gate(generation)
 			await _await_ai_frame_budget()
+			await _await_action_gate(generation)
 			if not _ai_turn_is_current(generation, turn, side):
 				return
 			# Only a stance-gated UNTARGETABLE is holding this creature back (can_surface_to_attack()).
@@ -2241,6 +2302,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 			if attacker.has_intrinsic_keyword(&"RAISE_DEAD") and GraveyardResolver.can_conjure_from_graveyard(board_state, side, active_spawn_points):
 				if ai_action_delay > 0.0 and is_inside_tree():
 					await get_tree().create_timer(ai_action_delay).timeout
+					await _await_action_gate(generation)
 					if not _ai_turn_is_current(generation, turn, side):
 						return
 				# Prefer the opponent's graveyard, fall back to its own. Written as an explicit
@@ -2266,6 +2328,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 				if research_target != null:
 					if ai_action_delay > 0.0 and is_inside_tree():
 						await get_tree().create_timer(ai_action_delay).timeout
+						await _await_action_gate(generation)
 						if not _ai_turn_is_current(generation, turn, side):
 							return
 					var amplify_result: Dictionary = _commit_empower_icon(
@@ -2299,6 +2362,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 							return
 						if ai_action_delay > 0.0 and is_inside_tree():
 							await get_tree().create_timer(ai_action_delay).timeout
+							await _await_action_gate(generation)
 							if not _ai_turn_is_current(generation, turn, side):
 								return
 						continue
@@ -2326,6 +2390,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 							break
 						if ai_action_delay > 0.0 and is_inside_tree():
 							await get_tree().create_timer(ai_action_delay).timeout
+							await _await_action_gate(generation)
 							if not _ai_turn_is_current(generation, turn, side):
 								return
 						continue
@@ -2348,12 +2413,14 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 				attacker.combat_turns_remaining -= 1
 				if ai_action_delay > 0.0 and is_inside_tree():
 					await get_tree().create_timer(ai_action_delay).timeout
+					await _await_action_gate(generation)
 					if not _ai_turn_is_current(generation, turn, side):
 						return
 				continue
 
 			if ai_action_delay > 0.0 and is_inside_tree():
 				await get_tree().create_timer(ai_action_delay).timeout
+				await _await_action_gate(generation)
 				if not _ai_turn_is_current(generation, turn, side):
 					return
 
@@ -3481,7 +3548,7 @@ func _apply_launch_recoil(launcher: TCGCardInstance) -> void:
 ## Player request: execute a launch attack. Validates that it is the player's combat turn,
 ## kills or preserves the sacrifice, resolves the boosted attack, then stuns the launcher
 ## for 2 turns (lost_turn_count) before resuming free-order combat.
-func request_launch_attack(launcher: TCGCardInstance, stance: Constants.Stance,
+func _recovery_impl_request_launch_attack(launcher: TCGCardInstance, stance: Constants.Stance,
 		sacrifice: TCGCardInstance, target: TCGCardInstance) -> void:
 	if not _waiting_for_player_combat \
 			or not validate_launcher(true, launcher, stance, sacrifice, target).ok:
@@ -4298,9 +4365,230 @@ func _end_match(result: String, cause: String = "face_lethal") -> void:
 	last_end_cause = cause
 	stats.record_match_outcome(cause, result == "victory", player_goes_first)
 	stats.record_board_sample(current_turn, board_state)
+	_recovery_complete_if_safe()
 	match_ended.emit(result)
 	match_ended_detailed.emit(result, cause)
 
 func _emit_area_hit(attacker: TCGCardInstance, primary: TCGCardInstance, target: TCGCardInstance, shape: int, result: Dictionary) -> void:
 	result["area_pattern"] = shape
 	splash_resolved.emit(attacker, primary, target, result)
+
+# Completed-action recovery observation; observers never drive gameplay.
+func request_purchase_draw() -> bool:
+	var tracked := _recovery_begin({"type": "paid_draw"}, true)
+	var result: bool = _recovery_impl_request_purchase_draw()
+	_recovery_finish(tracked, result)
+	return result
+
+func request_spawn(hand_index: int, row: Constants.BoardRow, slot: int) -> bool:
+	var tracked := _recovery_begin({"type": "spawn", "card": _recovery_hand_reference(hand_index), "slot": slot}, true)
+	var result: bool = _recovery_impl_request_spawn(hand_index, row, slot)
+	_recovery_finish(tracked, result)
+	return result
+
+func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bool:
+	var tracked := _recovery_begin({"type": "equip", "card": _recovery_hand_reference(hand_index), "target": _recovery_card_reference(target_creature)}, true)
+	var result: bool = _recovery_impl_request_equip_gear(hand_index, target_creature)
+	_recovery_finish(tracked, result)
+	return result
+
+func request_play_special(hand_index: int, target: Variant = null, aux: Variant = null) -> bool:
+	var tracked := _recovery_begin({"type": "special", "card": _recovery_hand_reference(hand_index), "target": _recovery_card_reference(target) if target is TCGCardInstance else null, "aux": _recovery_auxiliary(aux)}, true)
+	var result: bool = _recovery_impl_request_play_special(hand_index, target, aux)
+	_recovery_finish(tracked, result)
+	return result
+
+func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, target: TCGCardInstance, direction: int = 1) -> void:
+	var tracked := _recovery_begin({"type": "attack", "actor": _recovery_card_reference(attacker), "stance": chosen_stance, "target": _recovery_card_reference(target) if target != null else null, "direction": direction}, true)
+	var revision := _state_revision
+	var previous_state := match_state
+	_recovery_impl_request_attack(attacker, chosen_stance, target, direction)
+	_recovery_finish(tracked, _state_revision != revision or match_state != previous_state)
+
+func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.Stance, source_is_player: bool, chosen: TCGCardInstance = null) -> bool:
+	var tracked := _recovery_begin({"type": "conjure", "actor": _recovery_card_reference(attacker), "stance": chosen_stance, "source_side": source_is_player, "chosen": _recovery_card_reference(chosen) if chosen != null else null}, true)
+	var result: bool = _recovery_impl_request_conjure_minion(attacker, chosen_stance, source_is_player, chosen)
+	_recovery_finish(tracked, result)
+	return result
+
+func request_recycle_gear(attacker: TCGCardInstance, chosen_stance: Constants.Stance, source_is_player: bool, chosen: TCGCardInstance = null) -> bool:
+	var tracked := _recovery_begin({"type": "recycle", "actor": _recovery_card_reference(attacker), "stance": chosen_stance, "source_side": source_is_player, "chosen": _recovery_card_reference(chosen) if chosen != null else null}, true)
+	var result: bool = _recovery_impl_request_recycle_gear(attacker, chosen_stance, source_is_player, chosen)
+	_recovery_finish(tracked, result)
+	return result
+
+func request_restless_bones(creature: TCGCardInstance) -> bool:
+	var tracked := _recovery_begin({"type": "restless", "actor": _recovery_card_reference(creature)}, true)
+	var result: bool = _recovery_impl_request_restless_bones(creature)
+	_recovery_finish(tracked, result)
+	return result
+
+func request_launch_attack(launcher: TCGCardInstance, stance: Constants.Stance, sacrifice: TCGCardInstance, target: TCGCardInstance) -> void:
+	var tracked := _recovery_begin({"type": "launch", "actor": _recovery_card_reference(launcher), "stance": stance, "sacrifice": _recovery_card_reference(sacrifice), "target": _recovery_card_reference(target)}, true)
+	var revision := _state_revision
+	var previous_state := match_state
+	_recovery_impl_request_launch_attack(launcher, stance, sacrifice, target)
+	_recovery_finish(tracked, _state_revision != revision or match_state != previous_state)
+
+func request_stance(side: bool, attacker: TCGCardInstance, chosen_stance: Constants.Stance) -> Dictionary:
+	var tracked := _recovery_begin({"type": "stance", "actor": _recovery_card_reference(attacker), "stance": chosen_stance}, side)
+	var result: Dictionary = _recovery_impl_request_stance(side, attacker, chosen_stance)
+	_recovery_finish(tracked, result.get("ok", false))
+	return result
+
+func request_end_play_phase() -> void:
+	var tracked := _recovery_begin({"type": "end_turn"}, true)
+	_recovery_impl_request_end_play_phase()
+	_recovery_finish(tracked, true)
+
+func request_skip_combat() -> void:
+	var tracked := _recovery_begin({"type": "end_turn"}, true)
+	_recovery_impl_request_skip_combat()
+	_recovery_finish(tracked, true)
+
+func request_advance_to_end_phase() -> void:
+	var tracked := _recovery_begin({"type": "end_turn"}, true)
+	_recovery_impl_request_advance_to_end_phase()
+	_recovery_finish(tracked, true)
+
+func concede(losing_side: bool, cause: String = "forfeit") -> void:
+	var tracked := _recovery_begin({"type": "concede", "cause": cause}, losing_side)
+	var previous_state := match_state
+	_recovery_impl_concede(losing_side, cause)
+	_recovery_finish(tracked, match_state != previous_state)
+
+func force_end_turn() -> void:
+	var tracked := _recovery_begin({"type": "timeout"}, true)
+	_recovery_impl_force_end_turn()
+	_recovery_finish(tracked, true)
+
+func _recovery_card_reference(card: TCGCardInstance) -> Dictionary:
+	if card == null or board_state == null: return {}
+	for side: bool in [true, false]:
+		for zone: String in ["front_row", "back_row", "hand", "deck", "graveyard"]:
+			var cards: Array = board_state.get(("player_" if side else "opponent_") + zone)
+			var index := cards.find(card)
+			if index >= 0: return {"side": side, "zone": zone, "index": index, "definition": str(card.definition.id)}
+	return {}
+
+func _recovery_hand_reference(index: int) -> Dictionary:
+	return _recovery_card_reference(board_state.player_hand[index]) if board_state != null and index >= 0 and index < board_state.player_hand.size() else {}
+
+func _recovery_auxiliary(value: Variant) -> Variant:
+	if value == null: return null
+	if value is TCGCardInstance: return {"kind": "card", "value": _recovery_card_reference(value)}
+	if value is Array:
+		var references := []
+		for card: Variant in value:
+			if not card is TCGCardInstance: return {"kind": "unsupported", "value": null}
+			references.append(_recovery_card_reference(card))
+		return {"kind": "cards", "value": references}
+	if value is Dictionary and value.size() == 1 and value.has("direction"):
+		return {"kind": "direction", "value": value.direction}
+	return {"kind": "unsupported", "value": null}
+
+func _recovery_begin(command: Dictionary, player_side: bool = true) -> bool:
+	if not player_side or not _recovery_pending_command.is_empty() or remote_opponent or remote_player_one or player_ai != null or action_gate.is_valid(): return false
+	if match_state != MatchState.IN_PROGRESS or not is_player_turn or current_phase != Constants.TurnPhase.PLAY or not _waiting_for_player_combat: return false
+	# Observers opt in; detached verifier managers carry no observer and incur no tape allocation.
+	if recovery_command_started.get_connections().is_empty() and recovery_command_completed.get_connections().is_empty(): return false
+	_recovery_pending_command = command.duplicate(true)
+	_recovery_pending_command.clock_before = {"remaining": _turn_time_left, "active": _turn_timing_active}
+	_recovery_command_depth = 1
+	recovery_command_started.emit(_recovery_pending_command.duplicate(true))
+	return true
+
+func _recovery_finish(tracked: bool, accepted: bool) -> void:
+	if accepted: _settle_human_action_boundary()
+	if not tracked: return
+	_recovery_command_depth = 0
+	if not accepted:
+		var rejected := _recovery_pending_command
+		_recovery_pending_command = {}
+		recovery_command_rejected.emit(rejected)
+		return
+	_recovery_complete_if_safe()
+
+func _recovery_complete_if_safe() -> void:
+	if _recovery_command_depth > 0 or _direct_volley_active: return
+	_settle_human_action_boundary()
+	if _recovery_pending_command.is_empty(): return
+	if match_state == MatchState.IN_PROGRESS and (not is_player_turn or current_phase != Constants.TurnPhase.PLAY or not _waiting_for_player_combat): return
+	if match_state not in [MatchState.IN_PROGRESS, MatchState.VICTORY, MatchState.DEFEAT]: return
+	var command := _recovery_pending_command
+	_recovery_pending_command = {}
+	command.clock_after = {"remaining": _turn_time_left, "active": _turn_timing_active}
+	recovery_command_completed.emit(command)
+
+## One authoritative selected volley. Presentation may request pacing, but no save/input boundary
+## exists between hits. All selected swings land before the terminal check, including overkill.
+func _begin_direct_volley(selected: Array[TCGCardInstance]) -> Dictionary:
+	if match_state != MatchState.IN_PROGRESS or not is_player_turn or current_phase != Constants.TurnPhase.PLAY or not _waiting_for_player_combat or _direct_volley_active or remote_player_one or is_local_paused():
+		return {"ok": false, "reason": "not_waiting"}
+	if board_state.has_face_blocker(false) or (action_gate.is_valid() and bool(action_gate.call())): return {"ok": false, "reason": "blocked"}
+	var ordered: Array[TCGCardInstance] = []
+	for card: TCGCardInstance in selected:
+		if card == null or ordered.has(card) or not board_state.get_all_creatures(true).has(card) or not card.can_attack() or not AttackerCapabilities.can_attack_face(card) or AuthoredActions.has_adjacent_heal(card):
+			return {"ok": false, "reason": "invalid_attacker"}
+		ordered.append(card)
+	ordered.clear()
+	for card: TCGCardInstance in board_state.get_all_creatures(true):
+		if selected.has(card): ordered.append(card)
+	if ordered.is_empty(): return {"ok": false, "reason": "empty"}
+	var references := []
+	for card: TCGCardInstance in ordered: references.append(_recovery_card_reference(card))
+	var tracked := _recovery_begin({"type": "direct_volley", "actors": references})
+	_direct_volley_active = true
+	_waiting_for_player_combat = false
+	_current_combat_creature = null
+	return {"ok": true, "ordered": ordered, "tracked": tracked, "generation": _match_generation}
+
+func _finish_direct_volley(plan: Dictionary, hits: int) -> Dictionary:
+	if int(plan.generation) != _match_generation or is_queued_for_deletion(): return {"ok": false, "reason": "cancelled"}
+	_direct_volley_active = false
+	_state_revision += 1
+	var ended := _check_hp_death()
+	if not ended: _waiting_for_player_combat = true
+	_recovery_finish(plan.tracked, true)
+	return {"ok": true, "hits": hits, "ended": ended}
+
+## Synchronous authoritative transaction used by Instant mode and detached replay.
+func request_direct_volley(selected: Array[TCGCardInstance]) -> Dictionary:
+	var plan := _begin_direct_volley(selected)
+	if not plan.ok: return plan
+	var hits := 0
+	for card: TCGCardInstance in plan.ordered:
+		while card.is_alive() and card.can_attack():
+			direct_volley_hit_started.emit(card)
+			_recovery_impl_single_direct_attack(card)
+			direct_volley_hit_completed.emit(card)
+			hits += 1
+	return _finish_direct_volley(plan, hits)
+
+## Same transaction with presentation delays; clock/input/checkpoints stay held until completion.
+func request_direct_volley_paced(selected: Array[TCGCardInstance], hit_delay: float) -> Dictionary:
+	if not is_finite(hit_delay) or hit_delay < 0.0: return {"ok": false, "reason": "invalid_delay"}
+	if hit_delay == 0.0 or not is_inside_tree(): return request_direct_volley(selected)
+	var plan := _begin_direct_volley(selected)
+	if not plan.ok: return plan
+	var hits := 0
+	var ordered: Array = plan.ordered
+	for index in ordered.size():
+		var card: TCGCardInstance = ordered[index]
+		while card.is_alive() and card.can_attack():
+			await _await_action_gate(int(plan.generation))
+			if int(plan.generation) != _match_generation or is_queued_for_deletion(): return {"ok": false, "reason": "cancelled"}
+			direct_volley_hit_started.emit(card)
+			_recovery_impl_single_direct_attack(card)
+			direct_volley_hit_completed.emit(card)
+			hits += 1
+			if card.can_attack() or index < ordered.size() - 1:
+				await get_tree().create_timer(hit_delay).timeout
+				if int(plan.generation) != _match_generation or is_queued_for_deletion(): return {"ok": false, "reason": "cancelled"}
+	return _finish_direct_volley(plan, hits)
+
+## Dirty aura reconciliation can change shields as well as display projections. Complete it at the
+## authoritative human boundary so observing UI refreshes cannot alter a recorded action afterward.
+func _settle_human_action_boundary() -> void:
+	if board_state != null and match_state == MatchState.IN_PROGRESS and is_player_turn and current_phase == Constants.TurnPhase.PLAY and _waiting_for_player_combat and not _direct_volley_active:
+		board_state.refresh_all_auras()

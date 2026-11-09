@@ -3,7 +3,7 @@
 ##
 ## Why this exists: a creature's modifiers live in nine separate places on TCGCardInstance
 ## (aura caches, the buffs array, the dodge/resist scalar triples, kill-trigger bonuses, status
-## flags) and only auras had a description API. Without this, a player who sees creatures
+## flags). A player who sees creatures
 ## suddenly dodging after a Fog of War has to read the combat log to find out why.
 ##
 ## The goal is that the panel, not the card text, is the authority on what is true right now: what
@@ -30,10 +30,8 @@ class_name ActiveEffectCollector
 ## board and the last few turns have done to it. Emitted in that order so a row's position tells you
 ## which of the two it is before you read it.
 ##
-## Within the situational half the HARMFUL, time-critical rows come first (a stun, a burn draining
-## HP every turn) ahead of the standing bonuses. The column truncates at MAX_AURA_ROWS with a
-## "+N more" line, so emission order decides what survives on a crowded creature — and a poison tick
-## the player needs to plan around must never be the row that falls off in favour of a +1 DMG aura.
+## Within the situational half harmful, time-critical conditions precede standing
+## bonuses. The inspection list retains all rows and scrolls when necessary.
 const CAT_TYPE: String = "TYPE"
 const CAT_ABILITY: String = "ABILITY"
 const CAT_DEFENSE: String = "DEFENSE"

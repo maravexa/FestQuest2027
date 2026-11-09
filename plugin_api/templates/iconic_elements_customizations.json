@@ -1,0 +1,15 @@
+{
+  "format": "iconic_elements.customizations",
+  "version": 1,
+  "ruleset": "iconic_elements_original",
+  "catalog_revision": "1a86d6f81e020d781ad7c203cede320cced1ca64",
+  "cards": [
+    {
+      "id": "etg_v_1600",
+      "changes": {
+        "tracer_particle_id": "__none__",
+        "sound_effect_id": "__none__"
+      }
+    }
+  ]
+}

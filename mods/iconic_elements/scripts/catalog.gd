@@ -4,6 +4,7 @@ const ProfileJSON = preload("res://shared/util/profile_json.gd")
 const Backend = preload("res://mods/iconic_elements/scripts/backend.gd")
 const ArtMapping = preload("res://mods/iconic_elements/scripts/art_mapping.gd")
 const Customization = preload("res://mods/iconic_elements/scripts/card_customization.gd")
+const CustomizationOverlay = preload("res://mods/iconic_elements/scripts/customization_overlay.gd")
 const ELEMENTS = ["Chroma", "Entropy", "Death", "Gravity", "Earth", "Life", "Fire", "Water", "Light", "Air", "Time", "Darkness", "Aether"]
 const KINDS = ["creature", "weapon", "shield", "permanent", "spell", "pillar"]
 const DATA_PATH := "res://mods/iconic_elements/data/vanilla/catalog.json"
@@ -224,6 +225,58 @@ func save_card(id: String, changes: Dictionary) -> Error:
 		_abilities.clear()
 		rebuild(CardDatabase.get_all_cards())
 	return status
+
+## Export only committed edits; the source resource and any open draft stay unchanged.
+func export_customization_overlay() -> Dictionary:
+	if not _profile_scope.is_empty() and _profile_scope != ProfileMgr.get_profile_dir():
+		return {"error": ERR_UNAUTHORIZED, "message": "Reopen the editor for the current profile."}
+	var path := _customization_path if not _customization_path.is_empty() else customization_path()
+	if path.is_empty(): return {"error": ERR_UNCONFIGURED, "message": "Choose a profile first."}
+	var loaded := _read_overlay_target(path)
+	if int(loaded.error) != OK: return loaded
+	return CustomizationOverlay.encode(loaded.cards, _original_cards, REVISION)
+
+## Replace the listed cards' edits, retaining every unlisted card from the latest disk state.
+## The caller captures profile scope when presenting import, never after confirmation.
+func import_customization_overlay(text: String, expected_profile_scope: String) -> Dictionary:
+	if read_only or expected_profile_scope.is_empty() or expected_profile_scope != ProfileMgr.get_profile_dir() \
+			or not _profile_scope.is_empty() and _profile_scope != expected_profile_scope:
+		return {"error": ERR_UNAUTHORIZED, "message": "The profile changed or this catalogue is read-only. Reopen the editor."}
+	var checked := CustomizationOverlay.parse(text, _original_cards, REVISION)
+	if int(checked.error) != OK: return checked
+	var path := _customization_path if not _customization_path.is_empty() else customization_path()
+	if path.is_empty(): return {"error": ERR_UNCONFIGURED, "message": "Choose a profile first."}
+	var loaded := _read_overlay_target(path)
+	if int(loaded.error) != OK: return loaded
+	var candidate: Dictionary = loaded.cards.duplicate(true)
+	for id: String in checked.cards:
+		var delta: Dictionary = {}
+		for key: String in checked.cards[id]:
+			if checked.cards[id][key] != _original_cards[id].get(key, null):
+				delta[key] = checked.cards[id][key]
+		if delta.is_empty(): candidate.erase(id)
+		else: candidate[id] = delta
+	var status := ProfileJSON.write(path, {"version": 1, "cards": candidate})
+	if status != OK: return {"error": status, "message": "Overlay could not be saved; existing edits were preserved."}
+	customizations = candidate
+	_descriptions.clear()
+	_abilities.clear()
+	customization_error = ""
+	rebuild(CardDatabase.get_all_cards())
+	return {"error": OK, "count": checked.cards.size(), "message": "Overlay imported for new matches."}
+
+func _read_overlay_target(path: String) -> Dictionary:
+	var loaded := ProfileJSON.read(path, {"version": 1, "cards": {}})
+	if int(loaded.error) != OK or loaded.data.get("version") != 1 or not loaded.data.get("cards") is Dictionary:
+		return {"error": ERR_FILE_CORRUPT, "message": "Existing card edits are unreadable or unsupported; the file was preserved."}
+	var values: Dictionary = loaded.data.cards.duplicate(true)
+	for id: Variant in values:
+		if values[id] is Dictionary:
+			values[id].erase("art_source_id")
+			values[id].erase("art_file")
+		if not id is String or not _original_cards.has(id) or not Customization.valid(values[id]):
+			return {"error": ERR_FILE_CORRUPT, "message": "Existing card edits are invalid; the file was preserved."}
+	return {"error": OK, "cards": values}
 
 func original_definitions() -> Dictionary:
 	return _original_cards.duplicate(true)

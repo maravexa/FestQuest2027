@@ -31,6 +31,7 @@ static func presentation(card: Dictionary, include_art := true) -> Variant:
 		model.stat_rows = status_entries(data)
 		model.ability_sections = [{"heading": rules_heading(data), "text": rules_text(data)}]
 		model.badges = status_entries(data)
+		model.inspection_effects = inspection_effects(data)
 	model.accessibility_text = model.title
 	model.capabilities = {"native_rules": true, "upgraded": bool(data.get("upgraded", false))}
 	# Adapter-owned payload is also a presentation boundary. Never retain secret native fields.
@@ -64,6 +65,19 @@ static func text_surface(opacity: float = 0.78) -> Color:
 	# to remain visible while restoring contrast over busy illustrations.
 	return Color(0.055, 0.06, 0.075, opacity * 0.78)
 
+static func title_surface(element: int) -> Color:
+	var surface:=card_surface(element,1.0)
+	return surface
+
+static func contrast_ratio(a: Color,b: Color) -> float:
+	var first:=a.srgb_to_linear().get_luminance();var second:=b.srgb_to_linear().get_luminance()
+	return (maxf(first,second)+.05)/(minf(first,second)+.05)
+
+static func title_color(background: Color,preferred:=Color.WHITE) -> Color:
+	if contrast_ratio(background,preferred)>=4.5:return preferred
+	var dark:=Color("111218")
+	return Color.WHITE if contrast_ratio(background,Color.WHITE)>contrast_ratio(background,dark) else dark
+
 static func pip_path(element: int) -> String:
 	var index := clampi(element, 0, 12)
 	if index == 0:
@@ -79,7 +93,7 @@ static func pip_texture(element: int) -> Texture2D:
 static func state_pip_element(state: String) -> int:
 	return {
 		"immaterial": 10, "airborne": 9, "dive": 9, "nocturnal": 11,
-		"aquatic": 7, "poisonous": 2, "momentum": 3,
+		"aquatic": 7, "poisonous": 2, "momentum": 3, "gravity_pull": 3,
 		"reflective": 8, "cloak": 11, "psionic": 12,
 		"patience": 4, "tunnel": 4, "sanctuary": 8, "mutant": 1,
 	}.get(state, -1)
@@ -229,7 +243,7 @@ static func state_color(state: String) -> Color:
 		"delayed": Color("dc8c2d"), "immaterial": Color("bd7cff"),
 		"lives": Color("f4d35e"), "adrenaline": Color("62d26f"),
 		"dive": Color("38bdf8"), "poison": Color("8e44ad"),
-		"momentum": Color("ff7b00"), "airborne": Color("8bd3dd"),
+		"gravity_pull": element_color(3), "momentum": Color("ff7b00"), "airborne": Color("8bd3dd"),
 		"aquatic": Color("2878c8"), "nocturnal": Color("5b4b8a"),
 		"reflective": Color("d8e2ff"), "cloak": Color("555b6e"),
 		"psionic": Color("e056fd"), "patience": Color("70a37f"),
@@ -271,6 +285,7 @@ static func state_label(state: String, amount: int = 1) -> String:
 		return "Immortal · %d extra life%s" % [amount, "" if amount == 1 else "s"]
 	if state == "neuro":
 		return "Neurotoxin %d" % amount
+	if state == "gravity_pull": return "Gravity Pull · intercepts physical creature attacks"
 	var label := state.replace("_", " ").capitalize()
 	return "%s %d" % [label, amount] if absi(amount) > 1 or state in ["frozen", "delayed", "adrenaline", "dive"] else label
 
@@ -304,6 +319,7 @@ static func formatted_rules(card: Dictionary) -> String:
 	for source_line: String in text.split("\n"):
 		var line := source_line.strip_edges()
 		var normalized := line.to_lower().trim_suffix(".").trim_prefix("traits:").strip_edges()
+		if "voodoo" in card.get("flags", []) and normalized.begins_with("whenever this creature takes non-lethal damage"): continue
 		if line.is_empty() or diagnostic_token.search(normalized) != null or stat_line.search(line) != null:
 			continue
 		# Live shield text starts with the block value, already shown in its stats.
@@ -338,7 +354,7 @@ static func formatted_rules(card: Dictionary) -> String:
 				continue
 			described_skill_count += line_count
 			named_abilities.append({
-				"event": str(ability.get("event", "")), "names": names, "line_count": line_count})
+				"event": str(ability.get("event", "")), "classification": ability_classification(ability), "names": names, "line_count": line_count})
 	# Native prose lists persistent rules first and one description per named skill
 	# afterward. Keep that prose, but pair each ability name with the lines it owns.
 	var formatted_lines: Array[String] = []
@@ -354,6 +370,8 @@ static func formatted_rules(card: Dictionary) -> String:
 			heading = "%s : %s" % [cost_bbcode(card), heading]
 		elif event in ["cast", "active"]:
 			heading = "%s : %s" % [cost_bbcode(card, true), heading]
+		if str(ability.classification) == "passive":
+			heading += " · Passive"
 		formatted_lines.append("[b]%s[/b]" % heading)
 		for _line in int(ability.line_count):
 			if rule_line < kept_lines.size():
@@ -368,6 +386,8 @@ static func formatted_rules(card: Dictionary) -> String:
 		rule_line += 1
 	if named_abilities.is_empty() and str(card.get("kind", "")) == "spell":
 		formatted_lines.push_front("[b]%s : %s[/b]" % [cost_bbcode(card), escaped(str(card.get("name", "Spell")))])
+	if "voodoo" in card.get("flags", []):
+		formatted_lines.append("[b]Voodoo · Passive[/b]\nNonlethal damage and poison are relayed to the opponent. Freeze and delay affect their weapon. Lobotomize does not remove Voodoo.")
 	text = "\n".join(formatted_lines)
 	# Express buffs with the same compact, color-coded ATK|HP notation used by cards.
 	var gain_stats := RegEx.new()
@@ -453,7 +473,7 @@ static func stats_bbcode(card: Dictionary) -> String:
 		"weapon": return "[color=#ff7777]%d[/color]" % int(card.get("attack", 0))
 		"shield":
 			if bool(card.get("presentation_equipment", false)):
-				var count := maxi(1, int(card.get("charges", 1)))
+				var count := maxi(0, int(card.get("charges", 1)))
 				var value := "∞" if _has_skill(card, "blockwithcharge") or _has_skill(card, "evade100") else str(int(card.get("block", 0)))
 				return ("[color=white]%dx | [/color]" % count if count > 1 or _has_skill(card, "losecharge") or _has_skill(card, "blockwithcharge") else "") + "[color=#82cfff]%s[/color]" % value
 			var block := "[color=#82cfff]%d[/color]" % int(card.get("block", 0))
@@ -523,7 +543,7 @@ static func ability_caption(card: Dictionary) -> String:
 				if not value.is_empty():
 					names.append(value)
 	if names.is_empty():
-		return ""
+		return "Voodoo · Passive" if "voodoo" in card.get("flags", []) else ""
 	var skill_id := names[0].get_slice(" ", 0).trim_prefix("v_")
 	var caption := str({"poisonfoe": "Poison", "quanta": "Generate", "cold": "Freeze", "firewall": "Burn", "ownplay": "On play"}.get(skill_id, skill_id.replace("_", " ").capitalize()))
 	if caption.begins_with("Pillar") or caption.begins_with("Pend"):
@@ -579,7 +599,7 @@ static func status_entries(card: Dictionary) -> Array[Dictionary]:
 			entries.append({"key": key, "label": state_label(key, value)})
 	var flags: Variant = card.get("flags", [])
 	for flag: String in ["burrowed", "immaterial", "momentum", "airborne", "aquatic", "nocturnal",
-		"poisonous", "ranged", "voodoo", "reflective", "cloak", "aflatoxin", "neuro", "psionic",
+		"poisonous", "ranged", "gravity_pull", "reflective", "cloak", "aflatoxin", "neuro", "psionic",
 		"patience", "appeased", "drawlock", "golem", "mutant", "precognition",
 		"protectdeck", "ready", "sabbath", "sanctuary", "tunnel", "vindicated", "bug"]:
 		if bool(card.get(flag, status.get(flag, false))) or flags is Array and flag in flags:
@@ -587,6 +607,75 @@ static func status_entries(card: Dictionary) -> Array[Dictionary]:
 				continue
 			entries.append({"key": flag, "label": flag.capitalize()})
 	return entries
+
+## Classification is native rule metadata, not an inference from trigger timing.
+## Older payloads can still distinguish activated and automatic skills without
+## claiming that every automatic trigger survives Lobotomize.
+static func ability_classification(ability: Dictionary) -> String:
+	var category := str(ability.get("classification", ""))
+	if category in ["active", "passive", "triggered"]: return category
+	return "active" if str(ability.get("event", "")).to_lower() in ["cast", "active"] else "triggered"
+
+static func inspection_status_label(key: String) -> String:
+	return str({"casts": "Casts", "charges": "Charges", "storedpower": "Stored power", "swarmhp": "Swarm HP", "nova2": "Supernova count", "gpull": "Gravity Pull", "castele": "Activation element", "sosa": "Soul Catcher reversal", "neuro": "Neurotoxin"}.get(key, key.replace("_", " ").capitalize()))
+
+static func inspection_effects(card: Dictionary) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	if bool(card.get("hidden", false)): return rows
+	var live := int(card.get("uid", 0)) > 0 and not bool(card.get("presentation_in_hand", false))
+	var kind := str(card.get("kind", ""))
+	if kind in ["creature", "weapon"]:
+		rows.append({"category":"STAT","label":"ATK","detail":str(int(card.get("attack",0))),"value":str(int(card.get("attack",0)))})
+		rows.append({"category":"STAT","label":"Max ATK","detail":str(int(card.full_attack)) if card.has("full_attack") else "—","value":str(int(card.full_attack)) if card.has("full_attack") else "—"})
+	if kind == "creature":
+		rows.append({"category":"STAT","label":"HP","detail":str(int(card.get("hp",0))),"value":str(int(card.get("hp",0)))})
+		rows.append({"category":"STAT","label":"Max HP","detail":str(int(card.get("max_hp",card.get("hp",0)))),"value":str(int(card.get("max_hp",card.get("hp",0))))})
+	if kind == "shield": rows.append({"category": "DEFENSE", "label": "Block", "detail": str(card.get("block", 0))})
+	var represented: Dictionary = {}
+	for entry: Dictionary in status_entries(card):
+		var key := str(entry.key)
+		represented[key] = true
+		var effect := {"category": "STATUS", "label": inspection_status_label(key), "detail": str(entry.label)}
+		if key in ["frozen", "delayed"]:
+			effect.turns = int(card.get(key, card.get("status", {}).get(key, 0)))
+		rows.append(effect)
+	# Native status/flag vocabularies can grow without silently dropping inspection
+	# data. Structural/cost fields already displayed on the portrait are excluded.
+	var status: Dictionary = card.get("status", {}) if card.get("status", {}) is Dictionary else {}
+	var structural := ["card", "cost", "costele", "cast", "castele", "atk", "hp", "maxhp"]
+	var keys := status.keys(); keys.sort()
+	for raw: Variant in keys:
+		var key := str(raw)
+		if key in structural or represented.has(key) or int(status[key]) == 0: continue
+		rows.append({"category": "STATUS", "label": inspection_status_label(key), "detail": str(status[key])})
+	for raw: Variant in card.get("flags", []):
+		var key := str(raw)
+		if key == "voodoo" or represented.has(key): continue
+		rows.append({"category": "TYPE", "label": inspection_status_label(key), "detail": "Trait"})
+	for ability: Dictionary in card.get("abilities", []):
+		var names: Array[String] = []
+		for name: Variant in ability.get("names", []): names.append(str(name))
+		if names.is_empty(): continue
+		var category := ability_classification(ability)
+		var detail := str(ability.get("text", ""))
+		if category == "passive": detail += "\nLobotomize does not remove this passive."
+		rows.append({"category": category.to_upper(), "label": " / ".join(names), "detail": escaped(detail)})
+	if "voodoo" in card.get("flags", []):
+		rows.append({"category": "PASSIVE", "label": "Voodoo", "detail": "Relays nonlethal damage, poison, freeze and delay. Lobotomize does not remove Voodoo."})
+	if live:
+		rows.append({"category": "ABILITY", "label": "Ready", "value": "Yes" if bool(card.get("can_activate", false)) else "No", "detail": "Yes" if bool(card.get("can_activate", false)) else "No"})
+	for row: Dictionary in rows:
+		var category := str(row.get("category",""))
+		if category in ["ACTIVE","PASSIVE","TRIGGERED"]:
+			row.compact_label = "Passive" if category == "PASSIVE" else str(row.label)
+			row.value = str(row.label) if category == "PASSIVE" else "On"
+		elif category == "TYPE": row.value = "On"
+		elif category == "STATUS":
+			row.value = str(row.detail).trim_prefix(str(row.label)).strip_edges()
+			if row.value.is_empty(): row.value = "On"
+		elif not row.has("value"): row.value = str(row.detail).replace("Current ","").replace("maximum ","max ").replace("printed ","print ")
+
+	return rows
 
 static func short_rules(card: Dictionary) -> String:
 	if bool(card.get("hidden", false)):

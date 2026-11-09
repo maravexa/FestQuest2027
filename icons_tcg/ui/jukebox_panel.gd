@@ -315,6 +315,8 @@ func _ready() -> void:
 	if radio_mode:
 		AudioMgr.music_changed.connect(_on_radio_music_changed)
 		_playing_id = AudioMgr.current_music()
+		_refresh_entry_highlight()
+		_refresh_now_playing()
 
 	visibility_changed.connect(_on_visibility_changed)
 	# Pages are built up front and toggled by the host, so the tab that happens to be active at build
@@ -369,7 +371,11 @@ func _build_ui() -> void:
 	# width; its filter / playing state lives on this controller and survives the fold. The control
 	# block below the stage folds the same way (downward), so the two together hand the visualiser
 	# the whole tab — the point of both folds.
-	if compact_radio: browser.hide()
+	if compact_radio:
+		browser.hide()
+		var fit := func() -> void: custom_minimum_size.y = root.get_combined_minimum_size().y
+		root.minimum_size_changed.connect(fit)
+		fit.call_deferred()
 	else: CollapsiblePanel.wrap(browser, false)
 
 	_build_palettes()
@@ -421,20 +427,62 @@ func _build_stage() -> Control:
 	_now_playing.add_theme_color_override("font_color", MenuStyle.COIN_GOLD)
 	footer.add_child(_now_playing)
 
-	var controls := _build_control_grid()
-	deck.add_child(controls)
 	if compact_radio:
-		controls.hide()
+		var row := Control.new()
+		row.name = "RadioFooter"
+		deck.add_child(row)
+		var center := CenterContainer.new()
+		center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(center)
 		var transport := HBoxContainer.new()
+		transport.name = "RadioTransport"
+		center.add_child(transport)
 		var chrome := preload("res://shared/ui/audio_transport.gd")
 		transport.add_child(chrome.button("◀", "Previous track", _step_track.bind(-1)))
-		_transport_play=chrome.button("▶", "Play / pause battle music", _toggle_music)
+		_transport_play = chrome.button("▶", "Play / pause battle music", _toggle_music)
 		transport.add_child(_transport_play)
 		transport.add_child(chrome.button("▶|", "Next track", _step_track.bind(1)))
-		footer.add_child(transport)
-		_now_playing.add_theme_font_size_override("font_size",20)
-	else: _controls_wrap = CollapsiblePanel.wrap_edge(deck, CollapsiblePanel.Edge.BOTTOM)
+		var selectors := VBoxContainer.new()
+		selectors.name = "RadioSelectors"
+		selectors.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(selectors)
+		_visualizer_label = _radio_selector(selectors, "Visualization", _step_visualizer)
+		_palette_label = _radio_selector(selectors, "Palette", _step_palette)
+		var arrange := func() -> void:
+			var narrow := row.size.x < 600
+			row.custom_minimum_size.y = 168 if narrow else 112
+			center.position = Vector2.ZERO
+			center.size = Vector2(row.size.x, 56)
+			var width := minf(280, row.size.x if narrow else row.size.x / 3.0)
+			selectors.position = Vector2(row.size.x-width, 56 if narrow else 0)
+			selectors.size = Vector2(width,112)
+		row.resized.connect(arrange)
+		arrange.call_deferred()
+		_now_playing.add_theme_font_size_override("font_size", 20)
+	else:
+		var controls := _build_control_grid()
+		deck.add_child(controls)
+		_controls_wrap = CollapsiblePanel.wrap_edge(deck, CollapsiblePanel.Edge.BOTTOM)
 	return column
+
+
+func _radio_selector(parent: Control, caption: String, step: Callable) -> Label:
+	var row := HBoxContainer.new()
+	row.name = caption + "Selector"
+	row.add_theme_constant_override("separation", 4)
+	parent.add_child(row)
+	var chrome := preload("res://shared/ui/audio_transport.gd")
+	row.add_child(chrome.button("◀", "Previous " + caption.to_lower(), step.bind(-1)))
+	var label := Label.new()
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.clip_text = true
+	label.tooltip_text = caption
+	label.add_theme_font_size_override("font_size", 18)
+	row.add_child(label)
+	row.add_child(chrome.button("▶", "Next " + caption.to_lower(), step.bind(1)))
+	return label
 
 
 ## The stage footer's control block: every switch the jukebox offers, in a THREE-COLUMN grid of

@@ -50,7 +50,7 @@ Mini-games can supply an optional named roster library through `ProfileBar.confi
 When Iconic Elements is enabled, the TCG profile bar routes Deck/Shop to its
 EtG collection adapter. Both hosts instantiate the shared
 [`DeckShopShell`](../../../icons_tcg/ui/deck_shop_shell.gd): collapsible
-filters/controls at left, the virtualized `CardBrowserController` inventory in
+filters at left, the virtualized `CardBrowserController` inventory in
 the middle, and the deck grid or card detail/Buy/Sell area at right. Optional
 browser tile and copy-count callbacks supply mod presentation and ownership;
 core defaults retain their presentation and ownership rules. Artwork scheduling/cache and tile
@@ -169,3 +169,10 @@ Iconic Elements uses isolated Electrum, original rarity-based Bazaar eligibility
 Click anywhere on the scrollable deck header to configure the deck. Its unified popup contains the existing save/rename/new/import controls, saved decks, mark choices and portraits. The picture fills the left side; the selected mark colors the header gradient. The separate Controls tab is removed. Inventory sorts by quanta without changing ownership counts or physical-copy grouping. Click the profile currency widget to open the tracker on Currency; Back returns to the same menu.
 
 Original IconsTCG abilities additionally expose an Auto/Splash/Sweep/Fan damage footprint, radius, Sweep additional-cell distance and decay, and odd Fan width. JSON imports clamp ranges and normalize even Fan widths downward to the nearest odd width. Auto retains existing authored behavior. These fields do not change delivery type or IconicElements rules.
+
+
+Player deck edits stay in memory until an explicit save, exit or application background.
+Legal lists save through the existing deck manager. Unfinished lists survive in profile-local
+`tcg_deck_draft.json` / `iconic_elements_deck_draft.json` records without replacing a playable deck.
+Reopening restores that draft; an explicit successful save clears it. Core resource authoring
+remains explicit. See [ADR 0152](../../architecture/decisions/0152-android-save-boundaries.md).

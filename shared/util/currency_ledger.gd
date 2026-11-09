@@ -45,11 +45,12 @@ static func candles(rows: Array, id: String, bundle: int = 1, seconds: int = 0) 
 		if result.is_empty() or key != last_key:
 			result.append({"id": "%s:%d" % [id, ordinal], "kind": "rollup", "count": 0, "x_start": ordinal + 1, "x_end": ordinal + 1,
 				"open": before, "close": after, "high": maxi(before, after), "low": mini(before, after), "timestamp": timestamp,
-				"currency_id": id, "details": {"rows": []}})
+				"timestamp_start": timestamp, "timestamp_end": timestamp, "currency_id": id, "details": {"rows": []}})
 		var candle: Dictionary = result.back()
 		candle.count += 1
 		candle.x_end = ordinal + 1
 		candle.close = after
+		candle.timestamp_end = timestamp
 		candle.high = maxi(int(candle.high), maxi(before, after))
 		candle.low = mini(int(candle.low), mini(before, after))
 		candle.delta = int(candle.close) - int(candle.open)

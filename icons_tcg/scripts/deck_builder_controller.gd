@@ -345,6 +345,7 @@ func _ready() -> void:
 		changed.connect(func(_enabled: bool) -> void: _queue_catalog_refresh())
 	DeckMgr.deck_saved.connect(func(_deck: DeckDefinition) -> void: _on_active_deck_changed.call_deferred(&""))
 	DeckMgr.xl_deck_saved.connect(func(_deck: DeckDefinition) -> void: _on_active_deck_changed.call_deferred(&""))
+	_restore_player_draft()
 	gate.finish()
 
 
@@ -1111,25 +1112,8 @@ func _set_side_page(page: int) -> void:
 ## Called on every tab change and whenever a DevTools toggle flips (the chips can appear or vanish
 ## under a screen that is already open).
 func _refresh_controls_tab_visibility() -> void:
-	if _controls_tab_btn == null or _controls_host == null:
-		return
-	var has_content: bool = false
-	if _active_tab == Tab.DECK_EDITOR:
-		_controls_tab_btn.hide()
-		if _filters_tab_btn != null: _filters_tab_btn.hide()
-		_set_side_page(SidePage.FILTERS)
-		return
-	for child: Node in _controls_host.get_children():
-		if _has_visible_content(child as Control):
-			has_content = true
-			break
-	_controls_tab_btn.visible = has_content
-	# The tab row is pointless with one tab left; hide the FILTERS chip too so the column just shows
-	# its filters, exactly as it did before it was paged.
-	if _filters_tab_btn != null:
-		_filters_tab_btn.visible = has_content
-	if not has_content and _side_page == SidePage.CONTROLS:
-		_set_side_page(SidePage.FILTERS)
+	_shell.set_controls_available(false)
+	_set_side_page(SidePage.FILTERS)
 
 ## Whether `control` puts anything on screen: it must be visible, and — if it is a container — hold
 ## something that is itself visible content.
@@ -1934,6 +1918,7 @@ func _dismiss_preview_on_outside_click() -> void:
 ## Leaving the screen (freed, reparented, or merely hidden by a host) takes the floating preview
 ## with it — it is top_level, so it would otherwise keep drawing over whatever comes next.
 func _exit_tree() -> void:
+	_autosave_player_deck()
 	_hide_detail_preview()
 	# Header pickers and staged controls can remain unparented when construction is canceled.
 	for picker: Control in [_saved_decks_dropdown, _deck_picker, _nav_bar, _deck_controls_row, _editor_controls_row]:
@@ -2312,6 +2297,8 @@ func _on_save_pressed() -> void:
 	# pointing at what was just written, so a further edit + Save keeps overwriting the same deck.
 	_refresh_saved_decks_dropdown()
 	_select_deck_in_dropdown(StringName(deck_name))
+	var draft_path := ProfileMgr.get_profile_path(PLAYER_DRAFT_FILE)
+	if FileAccess.file_exists(draft_path): preload("res://shared/util/profile_json.gd").write(draft_path, {"version": 1, "pending": false})
 	_activate_saved_deck(StringName(deck_name), _xl_mode)
 	_refresh_deck_headers()
 	_show_status("Saved deck '%s' (%d cards)." % [deck_name, deck.card_ids.size()], true)
@@ -2805,6 +2792,7 @@ func _show_shop_status(message: String, ok: bool) -> void:
 # ---------------------------------------------------------------------------
 
 func _on_back_pressed() -> void:
+	if not _autosave_player_deck(): return
 	_hide_detail_preview()
 	back_requested.emit()
 
@@ -3361,3 +3349,45 @@ func _choose_unified(entry: Dictionary, editor: bool) -> void:
 		var dialog:=StyledConfirmDialog.new();add_child(dialog);dialog.setup("UNSAVED DECK","Discard the current deck edits?","DISCARD","KEEP EDITING")
 		dialog.confirmed.connect(func():dialog.queue_free();action.call());dialog.canceled.connect(dialog.queue_free);dialog.popup()
 	else:action.call()
+
+
+const PLAYER_DRAFT_FILE := "tcg_deck_draft.json"
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_CLOSE_REQUEST]:
+		_autosave_player_deck()
+
+## Card mutations remain in memory. Boundary saves preserve unfinished lists as a recoverable draft.
+func _autosave_player_deck() -> bool:
+	if roster_mode or _deck_name_edit == null or not is_instance_valid(_deck_name_edit) or not _player_deck_session.dirty: return true
+	if not _player_deck_session.valid or _player_deck_session.profile_id != str(ProfileMgr.get_profile_id()): return false
+	var json_store = preload("res://shared/util/profile_json.gd")
+	var draft_path := ProfileMgr.get_profile_path(PLAYER_DRAFT_FILE)
+	if _deck_save_blockers().is_empty():
+		var source := _portrait_source(false)
+		var saved: DeckDefinition = _player_deck_session.save(_deck_name_edit.text.strip_edges(), source.profile_card_id if source != null else &"", DeckMgr, ProfileMgr.get_profile_id())
+		if saved == null:
+			_show_status("Deck could not be saved. Please retry before leaving.", false)
+			return false
+		if FileAccess.file_exists(draft_path): return json_store.write(draft_path, {"version": 1, "pending": false}) == OK
+		return true
+	var draft := {"version": 1, "pending": true, "name": _deck_name_edit.text, "xl": _xl_mode, "cards": Array(_deck_card_ids)}
+	var existing: Dictionary = json_store.read(draft_path)
+	if existing.error == OK and existing.data == draft: return true
+	var result: int = json_store.write(draft_path, draft)
+	if result != OK: _show_status("Deck draft could not be saved. Please retry before leaving.", false)
+	return result == OK
+
+func _restore_player_draft() -> void:
+	if roster_mode or _deck_name_edit == null: return
+	var loaded := preload("res://shared/util/profile_json.gd").read(ProfileMgr.get_profile_path(PLAYER_DRAFT_FILE))
+	if loaded.error != OK or loaded.data.get("version") != 1 or not loaded.data.get("pending", false): return
+	var draft: Dictionary = loaded.data
+	if not draft.get("cards") is Array or not draft.get("name") is String or not draft.get("xl") is bool: return
+	var ids: Array[StringName] = []
+	for id in draft.cards:
+		if not id is String or CardDatabase.get_card(StringName(id)) == null: return
+		ids.append(StringName(id))
+	_set_xl_mode(draft.xl)
+	_player_deck_session.replace(ids)
+	_deck_name_edit.text = draft.name
+	_refresh_deck_grid()

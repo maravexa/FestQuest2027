@@ -4,6 +4,8 @@ extends EditorExportPlugin
 ## products with a built native engine. Desktop libraries remain real files beside the executable;
 ## Android libraries are stored in the APK's ABI directory.
 
+const RecoveryIdentity = preload("res://shared/persistence/recovery_build_identity.gd")
+
 const BIN_ROOT := "res://mods/iconic_elements/native/bin/"
 const DESCRIPTOR := BIN_ROOT + "iconic_elements.gdextension"
 const BUILD_INFO := BIN_ROOT + "build-info.json"
@@ -33,6 +35,7 @@ func _export_begin(features: PackedStringArray, _is_debug: bool, _path: String, 
 		library_name = "iconic_elements_native.windows.x86_64.dll"
 		tags = PackedStringArray([platform, arch])
 	else:
+		_inject_recovery_manifest([])
 		return
 	var build_info: Variant = JSON.parse_string(FileAccess.get_file_as_string(BUILD_INFO))
 	var mod_manifest: Variant = JSON.parse_string(FileAccess.get_file_as_string(MOD_MANIFEST))
@@ -51,6 +54,7 @@ func _export_begin(features: PackedStringArray, _is_debug: bool, _path: String, 
 	if str(artifact_info.get("sha256", "")) != FileAccess.get_sha256(ProjectSettings.globalize_path(library)):
 		push_error("Iconic Elements %s engine differs from its build metadata; rebuild that native target before exporting." % platform)
 		return
+	if not _inject_recovery_manifest([library_name]): return
 	add_file(DESCRIPTOR, FileAccess.get_file_as_bytes(DESCRIPTOR), false)
 	add_shared_object(library, tags, "" if platform == "android" else EXPORT_TARGET)
 	print("[IconicElementsExport] Added %s and %s" % [DESCRIPTOR, library])
@@ -58,6 +62,9 @@ func _export_begin(features: PackedStringArray, _is_debug: bool, _path: String, 
 ## Default/resource enumeration always excludes private audio. Only the explicit
 ## private-build injection below can include a verified external bundle.
 func _export_file(path: String, type: String, _features: PackedStringArray) -> void:
+	if path == RecoveryIdentity.MANIFEST_PATH:
+		skip()  # Only the freshly generated _export_begin payload may enter the pack.
+		return
 	if path.begins_with("res://mods/iconic_elements/private_source_audio/"):
 		skip()
 		return
@@ -106,3 +113,14 @@ func _inject_private_audio(features: PackedStringArray) -> void:
 		add_file("res://private_elements_audio/placements/" + key + ".wav", FileAccess.get_file_as_bytes(pcm_root.path_join(key + ".wav")), false)
 	add_file(bundle.PACKAGED, data, false)
 	print("[IconicElementsExport] PRIVATE ONLY: included 33 fingerprint-verified sounds; default playback enabled.")
+
+## This export-time file binds stripped scripts and packaged native bytes to their real inputs.
+## Never read a previously generated source-tree manifest here: it could be stale.
+func _inject_recovery_manifest(native_names: Array) -> bool:
+	var payload := RecoveryIdentity.build_manifest(native_names)
+	if payload.is_empty():
+		push_error("Recovery export provenance is incomplete; inspect source dependencies and native build metadata.")
+		return false
+	add_file(RecoveryIdentity.MANIFEST_PATH, JSON.stringify(payload).to_utf8_buffer(), false)
+	print("[RecoveryIdentity] Injected %d source fingerprints and %d native artifacts" % [payload.record.sources.size(), payload.record.native.size()])
+	return true

@@ -104,7 +104,7 @@ func run() -> void:
 	var first_portrait: Node = menu.level_buttons[0].find_child("BountyPortrait", true, false)
 	check(first_art.texture != null and not menu.level_buttons[0].find_child("RedactedArt", true, false).visible, "vision reveals opponent artwork")
 	check((first_portrait.get_child(first_portrait.get_child_count()-1) as Label).text != "???", "vision reveals deck identity after artwork resolves")
-	check(menu._oracle_button.icon != null and menu._oracle_button.text == "7  ORACLE", "eye and counter precede Oracle")
+	check(menu._oracle_button.find_child("OracleEye",true,false).texture != null and menu._oracle_button.find_child("OracleVisions",true,false).text == "7", "eye and counter precede Oracle")
 	for button: Button in menu.level_buttons:
 		var revealed_art: TextureRect = button.find_child("CardArt", true, false)
 		if revealed_art.reference.is_empty(): continue
@@ -116,9 +116,17 @@ func run() -> void:
 		get_viewport().get_texture().get_image().save_png(captures.path_join("campaign-revealed.png"))
 	menu._start_level(6)
 	check(reloaded.vision_remaining() == 7 and menu._overlay == null, "locked setup consumes nothing")
+	# Isolate the vision admission seam: pet admission now precedes mounting the board.
+	var pet_id := str(reloaded.active_pet().get("id", ""))
+	for _battle in 3:
+		check(reloaded.consume_pet_battle(pet_id), "prepare vision-only failure without an active pet")
+	check(reloaded.active_pet().is_empty() and reloaded.vision_remaining() == 7, "pet exhaustion does not spend foresight")
 	check(DirAccess.make_dir_recursive_absolute(blocker) == OK, "block gameplay admission receipt")
 	menu._start_level(0)
 	check(menu._overlay != null and reloaded.vision_remaining() == 7, "failed admission preserves charge")
+	if menu._overlay == null:
+		AudioMgr.request_quit(1)
+		return
 	var before_revision: int = menu.match_state.revision
 	menu._on_action({"type": "end_turn"})
 	check(menu.match_state.revision == before_revision, "failed receipt blocks player and AI gameplay")

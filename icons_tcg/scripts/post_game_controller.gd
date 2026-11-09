@@ -304,6 +304,7 @@ func _build_spoils_column() -> void:
 	# Every spin resolved: the one button stops saying SPIN ALL and becomes the way out.
 	_slot_machine.finished.connect(func() -> void:
 		_clear_reward_flash()
+		if not _spins_pending(): _finish_reward_batch()
 		_refresh_action_button())
 	_slot_machine.visible = false
 	stack.add_child(_slot_machine)
@@ -1098,7 +1099,14 @@ func _on_action_pressed() -> void:
 		_slot_machine.spin_all()
 		_refresh_action_button()
 		return
-	back_requested.emit()
+	if _finish_reward_batch(): back_requested.emit()
+
+func _finish_reward_batch() -> bool:
+	var finish: Callable = _reward_source.get("finish", Callable())
+	if finish.is_valid() and not bool(finish.call()):
+		set_rewards_note("Rewards could not be saved. Press Continue to retry.")
+		return false
+	return true
 
 
 ## Shows the host's settled bracket status; neither path has a fixed win-count target.
@@ -1466,3 +1474,11 @@ func _close_reward_preview() -> void:
 	if _reward_preview != null and is_instance_valid(_reward_preview):
 		_reward_preview.queue_free()
 	_reward_preview = null
+
+## Restores receipt-backed presentation only; resources were committed before any animation.
+func restore_committed_rewards(spins: Array) -> void:
+	for spin: Dictionary in spins:
+		match str(spin.kind):
+			"card": _on_slot_card_won(CardDatabase.get_card(StringName(spin.card)))
+			"art": _on_slot_collectable_won(str(spin.path))
+			"jackpot": _on_slot_jackpot_won(SlotMachineController.JACKPOT_DOUBLOONS)

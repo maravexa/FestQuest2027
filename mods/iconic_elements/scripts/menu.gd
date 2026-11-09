@@ -9,6 +9,7 @@ const ArtMapping = preload("res://mods/iconic_elements/scripts/art_mapping.gd")
 const Battle = preload("res://mods/iconic_elements/scripts/battle_view.gd")
 const CollectionView = preload("res://mods/iconic_elements/scripts/collection_view.gd")
 const Preview = preload("res://mods/iconic_elements/scripts/preview_controller.gd")
+const Recovery = preload("res://mods/iconic_elements/scripts/recovery_coordinator.gd")
 const Rewards = preload("res://mods/iconic_elements/scripts/reward_flow.gd")
 const Loot = preload("res://mods/iconic_elements/scripts/loot_policy.gd")
 const BountyVisuals = preload("res://shared/ui/bounty_poster_visuals.gd")
@@ -59,12 +60,21 @@ var _play_pending: bool = false
 var _ai_generation := 0
 var _reward_flow: RefCounted
 var _results_shown := false
+var _recovery: RefCounted
+var _recovery_blocked := false
+var _recovery_enabled := true
+var _recovery_restoring := false
+var _recovery_restore_generation := 0
+var _recovery_cancel: Button
+var _recovery_retry: Button
 var _level_opponents: Dictionary = {}
 var _quest_button: Button
 var _oracle_button: Button
 var _score_button: Button
 var _quest_reward_marker: Control
-var _oracle_reward_marker: Control
+var _oracle_clock: Variant
+var _oracle_tick := 0
+var _oracle_reward_marker: RewardNotificationMarker
 
 func _ready() -> void:
 	var gate=preload("res://shared/ui/menu_readiness.gd").begin(self,closed.emit)
@@ -93,6 +103,7 @@ func _ready() -> void:
 	if not TCGModContext.ensure_elements_starter(self, _finish_ready, _close):
 		gate.finish()
 		return
+	resized.connect(_layout_campaign)
 	_finish_ready()
 	gate.finish()
 
@@ -107,13 +118,14 @@ func _finish_ready() -> void:
 	var active: Dictionary = collection.active_deck()
 	if not active.is_empty():
 		_select_deck(str(active.id))
+	_recovery = Recovery.new()
 	_build_menu()
 	_profile_bar = ProfileBar.new()
 	_profile_bar.game_context = DevCheats.Game.ICONIC_ELEMENTS
 	_profile_bar.exit_action = _close
 	_profile_bar.editor_closed.connect(_reload_profile)
 	add_child(_profile_bar)
-	if launch_mode == "quickplay":
+	if launch_mode == "quickplay" and _recovery.error.is_empty() and _recovery.session.is_empty():
 		_start_quickplay.call_deferred()
 	if not catalog.error.is_empty():
 		_status.text = catalog.error
@@ -123,10 +135,13 @@ func _finish_ready() -> void:
 	ProfileMgr.profile_deleted.connect(_reload_profile, CONNECT_DEFERRED)
 
 func _reload_profile() -> void:
+	_cancel_recovery_restore()
 	if not TCGModContext.ensure_elements_starter(self, _reload_profile, _close):
 		return
 	if _overlay != null:
 		_close_overlay()
+	_recovery = Recovery.new()
+	_recovery_blocked = false
 	catalog.load_customizations()
 	catalog.rebuild(CardDatabase.get_all_cards())
 	collection.configure(catalog)
@@ -135,7 +150,7 @@ func _reload_profile() -> void:
 	var active: Dictionary = collection.active_deck()
 	_select_deck(str(active.get("id", "etg_starter_6")))
 	_refresh_menu()
-	_status.text = catalog.customization_error
+	if not catalog.customization_error.is_empty(): _status.text = catalog.customization_error
 
 func _begin_menu_transition() -> void:
 	# Initial construction already has the shared painted/released-input gate.
@@ -167,6 +182,9 @@ func _input(event: InputEvent) -> void:
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 		_transition_touches.clear()
+		if _reward_flow != null and _results_shown: _reward_flow.flush()
+		if _recovery_enabled and _recovery != null and _reward_flow != null and _overlay != null and not _results_shown:
+			if not _recovery.save(match_state): _on_recovery_failure()
 
 func _finish_menu_transition(generation: int) -> void:
 	# Drain input queued during synchronous construction, then require a painted
@@ -187,7 +205,9 @@ func _build_menu() -> void:
 	collection.load_profile()
 	_menu = Style.margin(self, int(ProfileBar.BAR_BOTTOM + 24))
 	var layout := Style.column(_menu, 18)
+	layout.name = "CampaignLayout"
 	var title_row := Control.new()
+	title_row.name = "CampaignTitle"
 	title_row.custom_minimum_size.y = 72
 	title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	layout.add_child(title_row)
@@ -196,6 +216,7 @@ func _build_menu() -> void:
 	heading_slot.anchor_bottom = 1.0
 	title_row.add_child(heading_slot)
 	var heading := ElementGradientLabel.new()
+	heading.name = "CampaignHeading"
 	heading.text = "ICONIC ELEMENTS"
 	heading.add_theme_font_size_override("font_size", 54)
 	heading.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -228,6 +249,8 @@ func _build_menu() -> void:
 	_build_levels(row)
 	_status = Style.label(layout, "", 18, Style.MUTED)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_build_recovery_controls(layout)
+	_layout_campaign.call_deferred()
 	if OS.has_feature("private_elements_audio") and not OS.has_feature("private_elements_audio_bundled"):
 		Style.button(layout, "PRIVATE AUDIO", _open_private_audio, Style.GOLD)
 
@@ -275,20 +298,44 @@ func _build_levels(parent: Node) -> void:
 	_quest_reward_marker = RewardNotificationMarker.attach_to(_quest_button)
 	_oracle_button = Style.button(actions, "ORACLE", _open_oracle, Color("61a9e8"), 64)
 	_oracle_button.name = "OracleButton"
-	_oracle_button.text = "%d  ORACLE" % _campaign_vision_remaining
-	_oracle_button.icon = _foresight_icon()
-	_oracle_button.add_theme_constant_override("icon_max_width", 38)
-	_oracle_button.expand_icon = true
+	_oracle_button.text = ""
+	var oracle_row := HBoxContainer.new()
+	oracle_row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	oracle_row.offset_left = 8; oracle_row.offset_right = -8; oracle_row.offset_top = 8; oracle_row.offset_bottom = -8
+	oracle_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_oracle_button.add_child(oracle_row)
+	var eye := TextureRect.new(); eye.name = "OracleEye"; eye.texture = _foresight_icon(); eye.custom_minimum_size = Vector2(32,32)
+	eye.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; eye.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	eye.mouse_filter = Control.MOUSE_FILTER_IGNORE; oracle_row.add_child(eye)
+	var visions := Label.new(); visions.name = "OracleVisions"; visions.text = str(_campaign_vision_remaining)
+	visions.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; visions.add_theme_font_size_override("font_size",24)
+	visions.mouse_filter = Control.MOUSE_FILTER_IGNORE; oracle_row.add_child(visions)
+	var oracle_title := Label.new(); oracle_title.text = "ORACLE"; oracle_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	oracle_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; oracle_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	oracle_title.add_theme_font_size_override("font_size",24); oracle_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	oracle_row.add_child(oracle_title)
+	var clock_host := Control.new(); clock_host.custom_minimum_size = Vector2(44,44); clock_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	oracle_row.add_child(clock_host)
+	_oracle_clock = preload("res://shared/ui/radial_countdown.gd").new()
+	_oracle_clock.name = "OracleCountdown"; _oracle_clock.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	clock_host.add_child(_oracle_clock)
+	_oracle_button.custom_minimum_size.x = oracle_row.get_combined_minimum_size().x+16
 	_oracle_button.tooltip_text = "Foresight: %d Campaign matches remaining. A fresh daily spin refreshes it to 7." % _campaign_vision_remaining
 	MenuStyle.normalize_button_fonts([pvp, editor, _quest_button, _oracle_button], 32, 24)
 	MenuStyle.normalize_button_fonts([_score_button], 32, 24)
-	_oracle_reward_marker = RewardNotificationMarker.attach_to(_oracle_button)
+	_oracle_reward_marker = RewardNotificationMarker.new()
+	_oracle_reward_marker.marker_color = Color("61a9e8")
+	clock_host.add_child(_oracle_reward_marker)
+	_oracle_reward_marker.position = Vector2(10,10); _oracle_reward_marker.size = Vector2(24,24)
 	var quest: Dictionary = collection.quest_status()
 	_quest_button.tooltip_text = str(quest.get("text", ""))
 	_quest_reward_marker.visible = bool(quest.get("ready", false))
 	var oracle_service := Oracle.new()
 	oracle_service.configure(catalog)
 	_oracle_reward_marker.visible = oracle_service.available()
+	_oracle_clock.deadline = (int(oracle_service.current_fortune().get("last_day",oracle_service.utc_day()))+1)*86400
+	_oracle_clock.visible = not _oracle_reward_marker.visible
+	_oracle_clock.tick()
 	if _profile_bar != null and is_instance_valid(_profile_bar):
 		# A campaign refresh appends its menu after the profile bar; restore the
 		# bar's draw/input priority so Deck, Shop, and Exit remain clickable.
@@ -410,7 +457,7 @@ func _build_poster(levels: Node, level: Dictionary, id: int, campaign_tier: int,
 		var current_button: Button = button_ref.get_ref()
 		var current_panel: PanelContainer = reward_panel_ref.get_ref()
 		if current_button != null and current_panel != null:
-			current_panel.custom_minimum_size.y = maxf(150.0, current_button.size.y * 0.32)
+			current_panel.custom_minimum_size.y = 112.0 if get_viewport_rect().size.y < 700 else maxf(150.0, current_button.size.y * 0.32)
 	button.resized.connect(size_rewards)
 	size_rewards.call_deferred()
 	var rewards := VBoxContainer.new()
@@ -456,8 +503,10 @@ func _build_poster(levels: Node, level: Dictionary, id: int, campaign_tier: int,
 		value.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		MenuStyle.autoscale_label(key, 21, 15)
-		MenuStyle.autoscale_label(value, 21, 15)
+		key.clip_text = true
+		value.clip_text = true
+		key.autowrap_mode = TextServer.AUTOWRAP_OFF
+		value.autowrap_mode = TextServer.AUTOWRAP_OFF
 	BountyVisuals.fit_content(button, inset, contents, false)
 
 func _campaign_identity(level: Dictionary, opponent: Dictionary, unlocked: bool) -> Dictionary:
@@ -625,7 +674,218 @@ func _selected_definition() -> Dictionary:
 			return deck
 	return {}
 
+func _build_recovery_controls(parent: Node) -> void:
+	if _recovery == null: return
+	if not _recovery.load_pending():
+		_status.text = "Saved match unavailable: " + _recovery.error
+		return
+	if _recovery.session.is_empty(): return
+	var row := HBoxContainer.new()
+	parent.add_child(row)
+	Style.button(row, "RESUME SAVED MATCH", _resume_saved_match, Style.GOLD)
+	Style.button(row, "DISCARD SAVED MATCH", _confirm_discard_session, Style.MUTED)
+	_recovery_cancel = Style.button(row, "CANCEL RESUME", _cancel_recovery_restore, Style.MUTED)
+	_recovery_cancel.hide()
+	_status.text = "A match is saved for this profile. Resume it or discard it before starting another."
+
+func _can_start_recoverable_match() -> bool:
+	if _recovery_restoring:
+		_status.text = "Restoring the saved match. Cancel resume before starting another."
+		return false
+	if _recovery == null: _recovery = Recovery.new()
+	if not _recovery.load_pending():
+		_status.text = "Saved match unavailable: " + _recovery.error
+		return false
+	if not _recovery.session.is_empty():
+		_status.text = "Resume or discard your saved match before starting another."
+		return false
+	return true
+
+func _prepare_recovery(level: int, cost: int, pet: Dictionary, opponent_ids: Array, opponent_name: String) -> bool:
+	var context := {"mode": launch_mode, "entry_cost": cost, "level": level,
+		"pet_id": str(pet.get("id", "")), "opponent_ids": opponent_ids.duplicate(), "opponent_name": opponent_name}
+	_recovery_enabled = true
+	var capability: Dictionary = match_state.recovery_capability()
+	if not bool(capability.get("ok", false)):
+		var launch_state: RefCounted = match_state
+		var launch_recovery: RefCounted = _recovery
+		var launch_binding := _capture_recovery_confirmation()
+		var dialog := StyledConfirmDialog.new()
+		dialog.setup("Recovery unavailable", "This build cannot safely restore a saved match. Continue without crash recovery? " + str(capability.get("error", "")), "Play Without Recovery", "Cancel")
+		add_child(dialog)
+		var choice := {"accepted": false}
+		dialog.confirmed.connect(func() -> void:
+			choice.accepted = true
+			dialog.queue_free())
+		dialog.canceled.connect(dialog.queue_free)
+		dialog.popup()
+		await dialog.tree_exited
+		if not is_inside_tree() or is_queued_for_deletion() or not choice.accepted: return false
+		if match_state != launch_state or _recovery != launch_recovery or not _recovery_confirmation_current(launch_binding):
+			if is_instance_valid(_status): _status.text = "The profile or saved match changed. Reopen the match to continue."
+			return false
+		if not _recovery.admit_without_recovery(match_state, catalog, context):
+			_status.text = _recovery.error
+			return false
+		_recovery_enabled = false
+		_recovery_blocked = false
+		return true
+	if not _recovery.begin(match_state, context) or not _recovery.admit(match_state, catalog):
+		var message: String = _recovery.error
+		_rebuild_recovery_menu()
+		_status.text = message
+		return false
+	_recovery_blocked = false
+	match_state.recovery_changed.connect(_on_recovery_changed)
+	return true
+
+func _wire_recovery_battle(battle: Control) -> void:
+	if not _recovery_enabled: return
+	battle.recovery_gate = func() -> bool: return _recovery_blocked
+	battle.action_gate = func() -> bool: return _recovery_blocked
+	battle.suspend_requested.connect(_save_and_return)
+
+func _on_recovery_changed() -> void:
+	if _recovery == null: return
+	if not _recovery.save(match_state):
+		_on_recovery_failure()
+
+func _on_recovery_failure() -> void:
+	_recovery_blocked = true
+	_show_recovery_failure.call_deferred()
+
+func _show_recovery_failure() -> void:
+	if not _recovery_blocked or _recovery == null: return
+	if _overlay == null or not _overlay.has_method("_notice"):
+		if _status != null: _status.text = _recovery.error
+		return
+	_overlay._notice("Progress could not be saved. Play is paused. " + _recovery.error, "error")
+	if is_instance_valid(_recovery_retry): return
+	_recovery_retry = Button.new()
+	_recovery_retry.name = "RetrySessionSave"
+	_recovery_retry.text = "RETRY SAVE"
+	_recovery_retry.custom_minimum_size = Vector2(220, 56)
+	_recovery_retry.z_index = 4094
+	_overlay.add_child(_recovery_retry)
+	_recovery_retry.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_recovery_retry.position = Vector2(-110, 80)
+	_recovery_retry.pressed.connect(_retry_recovery_save)
+
+func _retry_recovery_save() -> void:
+	if _recovery == null or not _recovery.save(match_state):
+		_on_recovery_failure()
+		return
+	_recovery_blocked = false
+	if is_instance_valid(_recovery_retry): _recovery_retry.queue_free()
+	_recovery_retry = null
+	if match_state.winner >= 0:
+		_reward_flow.settle()
+		_show_results.call_deferred()
+	else:
+		_begin_ai_if_needed()
+
+func _save_and_return() -> void:
+	if _recovery == null or not _recovery.save(match_state):
+		_on_recovery_failure()
+		return
+	_close_overlay()
+
+func _cancel_recovery_restore() -> void:
+	if not _recovery_restoring: return
+	_recovery_restoring = false
+	_recovery_restore_generation += 1
+	if is_instance_valid(_recovery_cancel): _recovery_cancel.hide()
+	if is_instance_valid(_status): _status.text = "Resume canceled. The saved match is unchanged."
+
+func _resume_saved_match() -> void:
+	if _overlay != null or _recovery_restoring: return
+	_recovery_restoring = true
+	_recovery_restore_generation += 1
+	var generation := _recovery_restore_generation
+	var coordinator: RefCounted = _recovery
+	var owner: WeakRef = weakref(self)
+	var current := func() -> bool:
+		var node: Node = owner.get_ref()
+		return node != null and node.is_inside_tree() and not node.is_queued_for_deletion() and node._recovery_restoring and node._recovery_restore_generation == generation and node._recovery == coordinator and node._overlay == null
+	if is_instance_valid(_status): _status.text = "Restoring saved match…"
+	if is_instance_valid(_recovery_cancel): _recovery_cancel.show()
+	var restored = Match.new()
+	var success: bool = await coordinator.restore_async(restored, catalog, current)
+	if not current.call(): return
+	_recovery_restoring = false
+	if is_instance_valid(_recovery_cancel): _recovery_cancel.hide()
+	if not success:
+		_status.text = coordinator.error
+		return
+	match_state = restored
+	_recovery_enabled = true
+	launch_mode = str(_recovery.context.mode)
+	_vision_admitted_match = ""
+	_recovery_blocked = false
+	_reward_flow = Rewards.new()
+	_reward_flow.configure(match_state, 0, int(_recovery.context.level), false,
+		_recovery.context.opponent_ids, str(_recovery.context.opponent_name))
+	match_state.recovery_changed.connect(_on_recovery_changed)
+	_results_shown = false
+	_play_pending = false
+	var recovered_catalog = Catalog.new()
+	recovered_catalog.cards = match_state.cards.duplicate(true)
+	var battle := Battle.new()
+	battle.configure(recovered_catalog, match_state)
+	battle.action_requested.connect(_on_action)
+	battle.exit_requested.connect(_on_battle_exit_requested)
+	_wire_recovery_battle(battle)
+	_mount_overlay(battle)
+	battle.refresh()
+	if match_state.winner >= 0:
+		_reward_flow.settle()
+		_show_results.call_deferred()
+	else:
+		_begin_ai_if_needed()
+
+func _confirm_discard_session() -> void:
+	if _recovery_restoring:
+		_status.text = "Cancel resume before discarding the saved match."
+		return
+	var binding := _capture_recovery_confirmation()
+	var dialog := StyledConfirmDialog.new()
+	dialog.setup("Discard saved match?", "This permanently removes the saved match. Entry fees and used Oracle pets are not refunded.", "Discard", "Keep Match")
+	add_child(dialog)
+	dialog.confirmed.connect(func() -> void:
+		if not _recovery_confirmation_current(binding):
+			if is_instance_valid(_status): _status.text = "The profile or saved match changed. Reopen Discard Saved Match to continue."
+			dialog.queue_free()
+			return
+		if not _recovery.discard():
+			_status.text = _recovery.error
+		else:
+			_rebuild_recovery_menu()
+		dialog.queue_free())
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup()
+
+func _capture_recovery_confirmation() -> Dictionary:
+	return {"owner": _recovery, "profile": str(_recovery.profile_id), "path": str(_recovery.profile_dir),
+		"session": str(_recovery.session.get("session_id", "")), "revision": int(_recovery.revision)}
+
+func _recovery_confirmation_current(binding: Dictionary) -> bool:
+	var owner: RefCounted = binding.owner
+	if _recovery != owner or not owner.is_current() or str(owner.profile_id) != binding.profile or str(owner.profile_dir) != binding.path:
+		return false
+	# A different writer can advance the slot while a dialog is open, even when this
+	# menu still holds the same coordinator. Re-read before applying that approval.
+	if not owner.load_pending(): return false
+	return int(owner.revision) == int(binding.revision) and str(owner.session.get("session_id", "")) == str(binding.session)
+
+func _rebuild_recovery_menu() -> void:
+	if is_instance_valid(_menu):
+		remove_child(_menu)
+		_menu.queue_free()
+	_build_menu()
+
 func _start_quickplay() -> void:
+	if not _can_start_recoverable_match(): return
+	launch_mode = "quickplay"
 	var player: Dictionary = quickplay_config.get("player_definition", {})
 	var opponent: Dictionary = quickplay_config.get("opponent_definition", {})
 	if player.is_empty() or opponent.is_empty():
@@ -639,8 +899,6 @@ func _start_quickplay() -> void:
 	if not match_state.start(catalog.cards, [player.cards, opponent.cards], [int(player.mark), int(opponent.mark)], Time.get_ticks_usec(), -1, pets):
 		_status.text = str(match_state.error)
 		return
-	if not pet.is_empty():
-		oracle.consume_pet_battle(str(pet.id))
 	for side: int in range(2):
 		var deck: Dictionary = player if side == 0 else opponent
 		match_state.players[side]["name"] = str(deck.name)
@@ -651,11 +909,13 @@ func _start_quickplay() -> void:
 	_reward_flow = Rewards.new()
 	match_state.set_meta("iconic_elements_practice", true)
 	_reward_flow.configure(match_state, 0, 0, false, opponent.cards)
+	if not await _prepare_recovery(0, 0, pet, opponent.cards, str(opponent.name)): return
 	_results_shown = false
 	var battle := Battle.new()
 	battle.configure(catalog, match_state)
 	battle.action_requested.connect(_on_action)
 	battle.exit_requested.connect(_on_battle_exit_requested)
+	_wire_recovery_battle(battle)
 	_mount_overlay(battle)
 	battle.refresh()
 	_begin_ai_if_needed()
@@ -666,8 +926,10 @@ func _request_start_level(level_id: int, preset_foe: Dictionary = {}) -> void:
 	_start_level(level_id, preset_foe)
 
 func _start_level(level_id: int, preset_foe: Dictionary = {}) -> void:
+	if not _can_start_recoverable_match(): return
 	if _overlay != null:
 		return
+	launch_mode = "campaign"
 	collection.load_profile()
 	if not collection.level_unlocked(level_id):
 		_status.text = "Complete the seven quests to unlock False Gods."
@@ -702,23 +964,16 @@ func _start_level(level_id: int, preset_foe: Dictionary = {}) -> void:
 	if not match_state.error.is_empty():
 		_status.text = "Unable to configure an Original match. " + match_state.error
 		return
-	# Charge only once the native match is ready; failed setup must not consume entry.
-	if cost > 0:
-		var paid: Error = CurrencyMgr.apply_currency_transaction(Collection.CURRENCY_ID, "iconic_elements:entry:" + str(match_state.match_id),
-			-cost, {}, ProfileMgr.get_profile_id(), true)
-		if paid != OK:
-			_status.text = "Unable to save challenge entry. Any interrupted charge will be refunded when storage recovers."
-			return
-	if not pet.is_empty():
-		oracle.consume_pet_battle(str(pet.id))
 	_reward_flow = Rewards.new()
 	match_state.set_meta("iconic_elements_entry_cost", cost)
 	_reward_flow.configure(match_state, 0, level_id, false, foe_deck, str(foe.get("name", "Unknown Deck")))
+	if not await _prepare_recovery(level_id, cost, pet, foe_deck, str(foe.get("name", "Unknown Deck"))): return
 	_results_shown = false
 	var battle := Battle.new()
 	battle.configure(catalog, match_state)
 	battle.action_requested.connect(_on_action)
 	battle.exit_requested.connect(_on_battle_exit_requested)
+	_wire_recovery_battle(battle)
 	_mount_overlay(battle)
 	if level_id == 6:
 		AudioMgr.play_music(MUSIC_FALSE_GOD, 0.8)
@@ -756,7 +1011,7 @@ func _admit_vision_match() -> bool:
 	return true
 
 func _on_action(action: Dictionary) -> void:
-	if _play_pending or _results_shown or _overlay == null:
+	if _play_pending or _results_shown or _overlay == null or _recovery_blocked:
 		return
 	if not _admit_vision_match(): return
 	if not match_state.apply_action(0, action):
@@ -764,6 +1019,7 @@ func _on_action(action: Dictionary) -> void:
 		_overlay._notice(match_state.error if not match_state.error.is_empty() else "That action is no longer legal. Choose a valid card or target.", "error")
 		return
 	_overlay.refresh()
+	if _recovery_blocked: return
 	if match_state.winner >= 0:
 		_reward_flow.settle()
 		_show_results.call_deferred()
@@ -771,6 +1027,7 @@ func _on_action(action: Dictionary) -> void:
 	_begin_ai_if_needed()
 
 func _begin_ai_if_needed() -> void:
+	if _recovery_blocked: return
 	if not _admit_vision_match(): return
 	if _overlay != null and not _play_pending and match_state.turn == 1 and match_state.winner < 0:
 		_play_pending = true
@@ -790,6 +1047,9 @@ func _run_ai_turn(view: WeakRef, state: RefCounted, profile_id: String, generati
 			await get_tree().process_frame
 			if not _ai_context_current(view, state, profile_id, generation):
 				return
+			if _recovery_blocked:
+				_play_pending = false
+				return
 			if _overlay.has_method("is_match_paused") and _overlay.is_match_paused():
 				started = Time.get_ticks_msec()
 				continue
@@ -805,6 +1065,9 @@ func _run_ai_turn(view: WeakRef, state: RefCounted, profile_id: String, generati
 			_overlay.refresh()
 			break
 		_overlay.refresh()
+		if _recovery_blocked:
+			_play_pending = false
+			return
 		if state.turn != 1 or state.winner >= 0:
 			break
 		if index == 255:
@@ -812,14 +1075,16 @@ func _run_ai_turn(view: WeakRef, state: RefCounted, profile_id: String, generati
 			_overlay.refresh()
 	if _ai_context_current(view, state, profile_id, generation):
 		_play_pending = false
-		if state.winner >= 0:
+		if state.winner >= 0 and not _recovery_blocked:
 			_reward_flow.settle()
 			_show_results.call_deferred()
 
 func _show_results() -> void:
 	if _results_shown or _overlay == null or _reward_flow == null or match_state.winner < 0:
 		return
+	if _recovery_blocked: return
 	_results_shown = true
+	if _recovery != null: _recovery.retire_if_settled(match_state)
 	# Native resolution is atomic, but its retained board deliberately staggers the
 	# attack tracers. Keep the board mounted until the final hit (and negative HP)
 	# has actually been shown.
@@ -881,8 +1146,12 @@ func _open_quests() -> void:
 	var quest: Dictionary = collection.quest_status()
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 16)
-	var description := Style.label(content, str(quest.get("text", "All quests complete.")), 34, Style.GOLD)
-	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var progress := collection.progression_state()
+	Style.label(content, "ACTIVE", 26, Style.GOLD)
+	if not bool(quest.get("complete", false)):
+		_quest_row(content, progress, int(quest.index), false)
+	else:
+		Style.label(content, "No active quests.", 22, Style.MUTED)
 	Style.label(content, "Score: %d" % int(collection.progression_state().get("score", 0)), 22, Style.MUTED)
 	var feedback := Style.label(content, "", 20, Style.MUTED)
 	feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -903,8 +1172,7 @@ func _open_quests() -> void:
 		var scroll := ScrollContainer.new()
 		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		content.add_child(scroll)
-		var grid := GridContainer.new()
-		grid.columns = 3
+		var grid := HFlowContainer.new()
 		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		scroll.add_child(grid)
 		for id: String in collection.rare_weapon_ids():
@@ -919,6 +1187,28 @@ func _open_quests() -> void:
 		var collect := Style.button(content, "CLAIM REWARD", claim, Style.GOLD, 58)
 		collect.disabled = not bool(quest.get("ready", false))
 
+	Style.label(content, "COMPLETED", 26, Color("67d47a"))
+	if int(quest.index) == 0:
+		Style.label(content, "No completed quests yet.", 22, Style.MUTED)
+	for index: int in range(int(quest.index) - 1, -1, -1):
+		_quest_row(content, progress, index, true)
+
+func _quest_row(parent: Control, progress: Dictionary, index: int, completed: bool) -> void:
+	var row := VBoxContainer.new()
+	row.name = "CompletedQuest%d" % index if completed else "ActiveQuest%d" % index
+	parent.add_child(row)
+	var text := Style.label(row, "%d. %s" % [index + 1, Progression.QUEST_TEXT[index]], 24, Color("67d47a") if completed else Style.GOLD)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var times: Dictionary = progress.get("quest_times", {}).get(str(index), {})
+	var stamp := int(times.get("unlocked_at", 0))
+	var unlocked := Time.get_datetime_string_from_unix_time(stamp, true) + " UTC" if stamp > 0 else "Unknown (older save)"
+	var dates := "Unlocked: " + unlocked
+	if completed:
+		stamp = int(times.get("completed_at", 0))
+		dates += " • Completed: " + (Time.get_datetime_string_from_unix_time(stamp, true) + " UTC" if stamp > 0 else "Unknown (older save)")
+	var detail := Style.label(row, dates, 18, Style.MUTED)
+	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
 func _refresh_menu() -> void:
 	if _menu != null and is_instance_valid(_menu):
 		remove_child(_menu)
@@ -927,6 +1217,7 @@ func _refresh_menu() -> void:
 	_build_menu()
 
 func _open_multiplayer() -> void:
+	if _recovery_restoring: return
 	if _overlay != null:
 		return
 	if not BuildProfile.has_lan_multiplayer() or not ResourceLoader.exists(MULTIPLAYER_PATH):
@@ -946,6 +1237,7 @@ func _open_multiplayer() -> void:
 	_mount_overlay(controller)
 
 func _mount_overlay(control: Control) -> void:
+	_cancel_recovery_restore()
 	if _overlay != null:
 		control.queue_free()
 		return
@@ -962,17 +1254,32 @@ func _mount_overlay(control: Control) -> void:
 ## that is being removed cannot safely wait for that turn boundary. Practice matches retain their
 ## existing no-progression exit, and sandbox/profile guards remain owned by RewardFlow.
 func _on_battle_exit_requested() -> void:
+	if _recovery_blocked: return
 	if launch_mode == "campaign" and match_state != null and match_state.winner < 0 \
 			and _reward_flow != null:
 		if not match_state.disconnect_side(0):
 			if _overlay != null and _overlay.has_method("_notice"):
 				_overlay._notice("The match could not be forfeited. Try again.", "error")
 			return
+		if _recovery_blocked: return
 		_reward_flow.settle()
+		if _recovery != null: _recovery.retire_if_settled(match_state)
+	elif _recovery != null and not _recovery.session.is_empty():
+		if not _recovery.discard():
+			_on_recovery_failure()
+			return
 	_close_overlay()
 
 func _close_overlay() -> void:
+	if _reward_flow != null and _reward_flow.profile_is_current() and not _reward_flow.flush():
+		if _overlay != null and _overlay.has_method("set_rewards_note"): _overlay.set_rewards_note(_reward_flow.error)
+		return
+	if _recovery != null and match_state.winner >= 0: _recovery.retire_if_settled(match_state)
 	_ai_generation += 1
+	if match_state != null and match_state.recovery_changed.is_connected(_on_recovery_changed):
+		match_state.recovery_changed.disconnect(_on_recovery_changed)
+	_recovery_blocked = false
+	_recovery_retry = null
 	if _reward_flow != null:
 		_reward_flow.cancel()
 		_reward_flow = null
@@ -1045,6 +1352,7 @@ func _show_help() -> void:
 	ModPopup.information(self, "HOW TO PLAY", "[b]Build quanta[/b]\nYour mark and resources produce quanta. Costs use the printed element; Chroma can use any available quanta.\n\n[b]Play and activate[/b]\nGold hand titles indicate playable cards. Gold field borders indicate available activations. Click a card, then choose a highlighted target if required. Creatures and weapons attack at the end of the turn. A full hand requires a discard.\n\n[b]Win the duel[/b]\nReduce the opponent to zero health or force an empty-deck draw. Challenges use Electrum. More remaining health earns more; finishing at full health doubles your reward. Victory also refunds entry. Matching the first two prize reels earns 5 Electrum. LAN is free and grants no rewards.\n\n[b]Choose a challenger[/b]\nLevel 0 is 50-HP training; Level 1 uses a random opponent. Halfbloods have 64 cards and draw twice only with at most two cards in hand. Complete quests to unlock upgrades and False Gods. The opening player is chosen randomly.\n\n[b]Customize cards[/b]\nOpen the library and select the gear beside a card to edit its stats or artwork. Saved edits apply to new matches for this profile. In multiplayer, the host supplies the card settings.")
 
 func _close() -> void:
+	_cancel_recovery_restore()
 	if _overlay != null:
 		_close_overlay()
 	elif get_parent() == get_tree().root:
@@ -1067,3 +1375,50 @@ func _open_private_audio() -> void:
 	panel.close_requested.connect(panel.queue_free)
 	panel.confirmed.connect(panel.queue_free)
 	panel.popup_centered(Vector2i(540, 340))
+
+
+## Short landscape screens reserve readable reward rows before decorative portrait space.
+func _layout_campaign() -> void:
+	if not is_instance_valid(_menu): return
+	var compact := get_viewport_rect().size.y < 700
+	_menu.add_theme_constant_override("margin_top", 64 if compact else int(ProfileBar.BAR_BOTTOM + 24))
+	var layout := _menu.find_child("CampaignLayout", true, false) as VBoxContainer
+	if layout == null: return
+	layout.add_theme_constant_override("separation", 8 if compact else 18)
+	var heading := _menu.find_child("CampaignHeading", true, false) as Label
+	var title_row := _menu.find_child("CampaignTitle", true, false) as Control
+	title_row.custom_minimum_size.y = 48 if compact else 72
+	heading.add_theme_font_size_override("font_size", 28 if compact else 54)
+	for button in level_buttons:
+		button.custom_minimum_size.x = 0 if compact else 150
+		button.set_meta("portrait_height_ratio", 0.20 if compact else 0.42)
+		var title := button.find_child("LevelTitle", true, false) as Label
+		title.custom_minimum_size.y = 30 if compact else 44
+		title.add_theme_font_size_override("font_size", 20 if compact else 30)
+		var rarity := button.find_child("RarityLabel", true, false) as Label
+		rarity.custom_minimum_size.y = 22 if compact else 32
+		rarity.add_theme_font_size_override("font_size", 14 if compact else 21)
+		var art := button.find_child("CardArt", true, false) as Control
+		if art != null:
+			var portrait := art.get_parent().get_parent().get_parent()
+			var caption := portrait.get_child(portrait.get_child_count()-1) as Label
+			if caption != null: caption.visible = not compact
+		var panel := button.find_child("RewardPanel", true, false) as PanelContainer
+		panel.custom_minimum_size.y = 112 if compact else maxf(150, button.size.y * 0.32)
+		var style := panel.get_theme_stylebox("panel") as StyleBoxFlat
+		style.set_content_margin_all(4 if compact else 10)
+		for label: Label in panel.find_children("*", "Label", true, false):
+			label.add_theme_font_size_override("font_size", 14 if compact else 21)
+
+
+func _process(_delta: float) -> void:
+	var now := int(Time.get_unix_time_from_system())
+	if now == _oracle_tick or not is_instance_valid(_oracle_clock): return
+	_oracle_tick = now
+	_oracle_clock.tick(now)
+	var ready: bool = _oracle_clock.remaining == 0
+	_oracle_clock.visible = not ready
+	if is_instance_valid(_oracle_reward_marker): _oracle_reward_marker.visible = ready
+
+func _exit_tree() -> void:
+	if _reward_flow != null and _reward_flow.profile_is_current(): _reward_flow.flush()

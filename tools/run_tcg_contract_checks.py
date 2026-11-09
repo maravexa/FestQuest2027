@@ -36,7 +36,63 @@ BUNDLED_MOD_CHECKS.add("iconic_elements_resume")
 BUNDLED_MOD_CHECKS.add("iconic_elements_ux29")
 BUNDLED_MOD_CHECKS.add("iconic_elements_ui32")
 BUNDLED_MOD_CHECKS.add("ui33")
+BUNDLED_MOD_CHECKS.add("elements_customization_overlay")
+BUNDLED_MOD_CHECKS.add("elements_recovery_performance")
+BUNDLED_MOD_CHECKS.add("elements_chunk_cleanup")
+BUNDLED_MOD_CHECKS.update({"elements_match_recovery", "elements_session_recovery", "elements_unsaved_admission"})
+BUNDLED_MOD_CHECKS.add("android_feedback")
+BUNDLED_MOD_CHECKS.add("android_bugs")
+BUNDLED_MOD_CHECKS.add("elements_polish")
+BUNDLED_MOD_CHECKS.add("card_inspection")
+BUNDLED_MOD_CHECKS.add("android_round33")
+BUNDLED_MOD_CHECKS.add("inspection_context")
+BUNDLED_MOD_CHECKS.add("hover_modes")
 CHECKS = {
+    "hover_modes": (["tools/verify_hover_modes.tscn"], r"^HOVER MODES: [0-9]+ checks; 0 failures$"),
+    "android_round33": (["tools/verify_android_round33.tscn"], r"^ANDROID ROUND33: [0-9]+ checks; 0 failures$"),
+    "card_inspection": (["tools/verify_card_inspection.tscn"], r"^CARD INSPECTION: [0-9]+ checks; 0 failures$"),
+    "elements_polish": (["tools/verify_elements_polish.tscn"], r"^ELEMENTS POLISH: [0-9]+ checks; 0 failures$"),
+    "android_bugs": (["tools/verify_android_bugs.tscn"], r"^ANDROID BUGS: [0-9]+ checks; 0 failures$"),
+    "championship_rewards": ([["tools/verify_championship_rewards.tscn"], ["tools/verify_championship_rewards.tscn", "--", "--recover"]], r"^CHAMPIONSHIP REWARDS: PASS \([0-9]+ checks; 0 failures\)$"),
+    "reward_batch_restart": ([["tools/verify_reward_batch_restart.tscn"], ["tools/verify_reward_batch_restart.tscn", "--", "--recover"]], r"^REWARD BATCH RESTART: PASS \(0 failures\)$"),
+    "android_feedback": (["tools/verify_android_feedback.tscn"], r"^ANDROID FEEDBACK: [0-9]+ checks; 0 failures$"),
+    "tcg_event_rows": (["tools/verify_tcg_event_rows.tscn"], r"^TCG EVENT ROW CONTRACT: PASS$"),
+    "tcg_event_rows_performance": (["tools/bench_tcg_event_rows.tscn"], r"^TCG EVENT ROWS: PASS$"),
+    "tcg_live_journal_autosave": ([["tools/verify_tcg_live_journal_performance.tscn", "--", "--autosave-only"], ["tools/verify_tcg_live_journal_performance.tscn", "--", "--autosave-only", "--recover"]], r"^TCG LIVE JOURNAL PERFORMANCE: PASS \(0 failures\)$"),
+    "tcg_journal_state_equality": (["tools/verify_tcg_journal_state_equality.tscn"], r"^TCG JOURNAL STATE EQUALITY: PASS$"),
+    "tcg_snapshot_operations": (["tools/verify_tcg_snapshot_operations.tscn"], r"^TCG SNAPSHOT OPERATIONS: PASS$"),
+    "tcg_journal_export_cache": (["tools/verify_tcg_journal_export_cache.tscn"], r"^TCG JOURNAL EXPORT CACHE: PASS$"),
+    "tcg_event_encoding": (["tools/bench_tcg_event_encoding.tscn"], r"^TCG EVENT ENCODING: PASS$"),
+    "tcg_live_journal_timed": ([["tools/verify_tcg_live_journal_restart.tscn", "--", "--timed"], ["tools/verify_tcg_live_journal_restart.tscn", "--", "--timed", "--recover"]], r"^TCG LIVE JOURNAL RESTART: PASS \(0 failures\)$"),
+    "tcg_journal_rollback": (["tools/verify_tcg_journal_rollback.tscn"], r"^TCG JOURNAL ROLLBACK: PASS$"),
+    "tcg_journal_performance": (["tools/bench_tcg_command_journal.tscn"], r"^TCG JOURNAL PERFORMANCE: PASS$"),
+    "tcg_journal_precision": ([["tools/verify_tcg_journal_precision.tscn"], ["tools/verify_tcg_journal_precision.tscn", "--", "--precision-read"]], r"^TCG JOURNAL PRECISION: PASS \(0 failures\)$"),
+    "tcg_live_journal_performance": ([["tools/verify_tcg_live_journal_performance.tscn"], ["tools/verify_tcg_live_journal_performance.tscn", "--", "--recover"]], r"^TCG LIVE JOURNAL PERFORMANCE: PASS \(0 failures\)$"),
+    "tcg_tutorial_recovery": ([["tools/verify_tcg_tutorial_recovery.tscn"], ["tools/verify_tcg_tutorial_recovery.tscn", "--", "--finish"], ["tools/verify_tcg_tutorial_recovery.tscn", "--", "--recover"]], r"^TCG TUTORIAL RECOVERY: PASS \(0 failures\)$"),
+    "tcg_live_journal_restart": ([["tools/verify_tcg_live_journal_restart.tscn"], ["tools/verify_tcg_live_journal_restart.tscn", "--", "--recover"]], r"^TCG LIVE JOURNAL RESTART: PASS \(0 failures\)$"),
+    "tcg_tournament_checkpoint": ([["tools/verify_tcg_tournament_checkpoint.tscn"], ["tools/verify_tcg_tournament_checkpoint.tscn", "--", "--tournament-read"]], r"^TCG TOURNAMENT CHECKPOINT: PASS \([0-9]+ checks; 0 failures\)$"),
+    "tcg_engine_journal": ([["tools/verify_tcg_engine_journal.tscn"]], r"^TCG ENGINE JOURNAL: PASS$"),
+    "elements_chunk_cleanup": ([["tools/verify_elements_chunk_cleanup.tscn"]], r"^ELEMENTS CHUNK CLEANUP: [0-9]+ checks; 0 failures$"),
+    "tutorial_director_recovery": ([["tools/verify_tutorial_director_recovery.tscn"]], r"^TUTORIAL DIRECTOR RECOVERY: PASS \(0 failures\)$"),
+    "elements_recovery_performance": ([["tools/verify_elements_recovery_performance.tscn"]], r"^ELEMENTS RECOVERY PERFORMANCE: [0-9]+ checks; 0 failures$"),
+    "tcg_campaign_restart": ([["tools/verify_tcg_campaign_restart.tscn"], ["tools/verify_tcg_campaign_restart.tscn", "--", "--recover"]], r"^TCG CAMPAIGN RESTART: PASS \(0 failures\)$"),
+    "card_skin_transactions": ([["tools/verify_card_skin_transactions.tscn"]], r"^CARD SKIN TRANSACTIONS: PASS$"),
+    "tcg_timer_restart": ([["tools/verify_tcg_timer_restart.tscn"], ["tools/verify_tcg_timer_restart.tscn", "--", "--timer-read"]], r"^TCG TIMER RESTART: PASS \(0 failures\)$"),
+    "async_session_writer": ([["tools/verify_async_session_writer.tscn"]], r"^ASYNC SESSION WRITER: PASS \(0 failures\)$"),
+    "tcg_command_journal": ([["tools/verify_tcg_command_journal.tscn"], ["tools/verify_tcg_command_journal.tscn", "--", "--journal-read"]], r"^TCG COMMAND JOURNAL: PASS$"),
+    "recovery_build_identity": ([["tools/verify_recovery_build_identity.tscn"]], r"^RECOVERY BUILD IDENTITY: [0-9]+ checks; 0 failures$"),
+    "elements_customization_overlay": ([["tools/verify_elements_customization_overlay.tscn"]], r"^ELEMENTS CUSTOMIZATION OVERLAY: [0-9]+ checks; 0 failures$"),
+    "tcg_settlement_restart": ([["tools/verify_tcg_settlement_restart.tscn"], ["tools/verify_tcg_settlement_restart.tscn", "--", "--recover"]], r"^TCG SETTLEMENT RESTART: PASS \(0 failures\)$"),
+    "elements_unsaved_admission": ([["tools/verify_elements_unsaved_admission.tscn", "--", "--write"], ["tools/verify_elements_unsaved_admission.tscn"]], r"(?s)^ELEMENTS UNSAVED ADMISSION WRITE: PASS \(0 failures\)$.*^ELEMENTS UNSAVED ADMISSION RESTART: PASS \(0 failures\)$"),
+    "tcg_match_checkpoint": ([["tools/verify_tcg_match_checkpoint.tscn"], ["tools/verify_tcg_match_checkpoint.tscn", "--", "--checkpoint-read"]], r"(?s)^TCG MATCH CHECKPOINT: PASS \(0 failures\)$.*^TCG MATCH CHECKPOINT: PASS \(0 failures\)$"),
+    "elements_match_recovery": ([["mods/iconic_elements/tests/verify_match_recovery.tscn"], ["mods/iconic_elements/tests/verify_match_recovery.tscn", "--", "--recover"]], r"(?s)^ELEMENTS AUTHORITATIVE RECOVERY: [0-9]+ checks; 0 failures$.*^ELEMENTS AUTHORITATIVE RECOVERY: [0-9]+ checks; 0 failures$"),
+    "elements_session_recovery": ([["tools/verify_elements_session_recovery.tscn", "--", "--write"], ["tools/verify_elements_session_recovery.tscn"]], r"(?s)^ELEMENTS SESSION WRITE: PASS \(0 failures\)$.*^ELEMENTS SESSION RESTART: PASS \(0 failures\)$"),
+
+    "tcg_session_recovery": (["tools/verify_tcg_session_recovery.tscn"], r"^TCG SESSION RECOVERY: PASS \(0 failures\)$"),
+    "active_session_store": ([["tools/verify_active_session_store.tscn", "--", "--write"], ["tools/verify_active_session_store.tscn"]], r"(?s)^ACTIVE SESSION WRITE: PASS \(0 failures\)$.*^ACTIVE SESSION RESTART: PASS \(0 failures\)$"),
+    "minigame_pause_lifecycle": (["tools/verify_minigame_pause_lifecycle.tscn"], r"^MINIGAME PAUSE LIFECYCLE: PASS \(0 failures\)$"),
+    "ability_hit_audio": (["tools/verify_ability_hit_audio.tscn"], r"^ABILITY HIT AUDIO: PASS \(0 failures\)$"),
+    "inspection_context": (["tools/verify_inspection_context.tscn"], r"^INSPECTION CONTEXT: [0-9]+ checks; 0 failures$"),
     "currency_accounts": (["tools/verify_currency_accounts.tscn"], r"^CURRENCY ACCOUNTS: [0-9]+ checks; 0 failures$"),
     "campaign_foresight": (["mods/iconic_elements/tests/verify_campaign_foresight.tscn"], r"^CAMPAIGN FORESIGHT: [0-9]+ checks; 0 failures$"),
     "area33": (["tools/verify_area33.tscn"], r"^AREA33: [0-9]+ checks; 0 failures$"),
@@ -47,6 +103,7 @@ CHECKS = {
     "iconic_elements_av": (["mods/iconic_elements/tests/verify_semantic_av.tscn"], r"^SEMANTIC AV: PASS \([0-9]+ checks; 0 failures\)$"),
     "modpacks": (["tools/verify_modpacks.tscn"], r"^RESULT: PASS \([0-9]+ checks\)$"),
     "mod_extension_contracts": (["tools/verify_mod_extension_contracts.tscn"], r"^MOD EXTENSION CONTRACTS: PASS \(0 failures\)$"),
+    "ruleset_host_lifecycle": (["tools/verify_ruleset_host_lifecycle.tscn"], r"^RULESET HOST LIFECYCLE: PASS \(0 failures\)$"),
     "cross_game_settings_vfx": (["tools/verify_cross_game_settings_vfx.tscn"], r"^CROSS GAME SETTINGS VFX: PASS \(0 failures\)$"),
     "mini_game_slot_versions": (["tools/verify_mini_game_slot_versions.tscn"], r"^MINI GAME SLOT VERSIONS: PASS \(0 failures\)$"),
     "mini_game_progress_restart": ([["tools/verify_mini_game_progress_restart.tscn", "--", "--write"], ["tools/verify_mini_game_progress_restart.tscn"]], r"(?s)^MINI GAME PROGRESS WRITE: PASS \(0 failures\)$.*^MINI GAME PROGRESS RESTART: PASS \(0 failures\)$"),

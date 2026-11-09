@@ -179,11 +179,12 @@ func _draw_front(bounds: Rect2, conceal_identity: bool) -> void:
 	var pad := bounds.size.x * 0.055
 	var title_height := bounds.size.y * 0.12
 	var title_rect := Rect2(bounds.position + Vector2(pad, pad), Vector2(bounds.size.x - pad * 2.0, title_height))
-	draw_rect(title_rect, Color(0.035, 0.04, 0.055, 0.93), true)
+	var title_bg:=Adapter.title_surface(int(card.get("element",0)))
+	draw_rect(title_rect, title_bg, true)
 	var font := ThemeDB.fallback_font
 	var font_size := clampi(roundi(bounds.size.x * 0.09), 13, 22)
 	var title := "???" if conceal_identity else str(card.get("name", "Card"))
-	draw_string(font, title_rect.position + Vector2(0, title_rect.size.y * 0.72), title, HORIZONTAL_ALIGNMENT_CENTER, title_rect.size.x, font_size, accent)
+	draw_string(font, title_rect.position + Vector2(0, title_rect.size.y * 0.72), title, HORIZONTAL_ALIGNMENT_CENTER, title_rect.size.x, font_size, Adapter.title_color(title_bg,accent))
 	var art_rect := Rect2(bounds.position + Vector2(pad, pad + title_height + 3.0), Vector2(bounds.size.x - pad * 2.0, bounds.size.x - pad * 2.0))
 	if _art != null:
 		draw_texture_rect(_art, art_rect, false)

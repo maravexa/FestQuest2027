@@ -167,6 +167,16 @@ var _editable_wired: bool = false
 ## The card currently shown — the inline stat editor reads the BASE value from its definition (the
 ## visible stat text is effective cur/max, so we can't parse the edit target out of the label).
 var _current_card: TCGCardInstance = null
+## Inspection uses UI text floors; compact authored card faces keep geometric sizing.
+var inspection_font_roles := false
+var inspection_render_scale := 1.0
+
+func set_inspection_scale(value: float) -> void:
+	if is_equal_approx(value,inspection_render_scale): return
+	inspection_render_scale = maxf(.01,value)
+	_last_scaled_height = -1
+	_scale_fonts()
+
 ## The active transient inline stat editor overlay (the −/+ textbox HBox), or null.
 var _inline_editor: Control = null
 
@@ -616,7 +626,7 @@ func _build_detail_vbox() -> VBoxContainer:
 	_top_section = top_half
 	top_half.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_half.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	top_half.size_flags_stretch_ratio = 1.5
+	top_half.size_flags_stretch_ratio = 0.8 if inspection_font_roles else 1.5
 	top_half.add_theme_constant_override("separation", 4)
 	top_half.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_vbox.add_child(top_half)
@@ -704,7 +714,7 @@ func _build_detail_vbox() -> VBoxContainer:
 	_bottom_section = bottom_half
 	bottom_half.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bottom_half.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	bottom_half.size_flags_stretch_ratio = 1.0
+	bottom_half.size_flags_stretch_ratio = 1.2 if inspection_font_roles else 1.0
 	bottom_half.add_theme_constant_override("separation", 2)
 	bottom_half.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_vbox.add_child(bottom_half)
@@ -977,20 +987,22 @@ func _scale_fonts(explicit_height: float = -1.0) -> void:
 		return
 	_last_scaled_height = card_height
 
+	var caption_floor := UITextStandard.size_for(UITextStandard.Role.CAPTION, self) if inspection_font_roles else 0
+	var body_floor := UITextStandard.size_for(UITextStandard.Role.BODY, self) if inspection_font_roles else 0
 	# Stat numbers (large colored values)
-	var stat_size: int = int(card_height * 0.028)
+	var stat_size: int = maxi(body_floor, int(card_height * 0.028))
 	for lbl: Label in [_hp_stat, _dmg_stat, _shd_stat, _spd_stat]:
 		if lbl:
 			lbl.add_theme_font_size_override("font_size", stat_size)
 
 	# Sub-labels (HP, DMG, SHD, SPD)
-	var sub_size: int = int(card_height * 0.020)
+	var sub_size: int = maxi(caption_floor, int(card_height * 0.020))
 	for lbl: Label in [_hp_sub, _dmg_sub, _shd_sub, _spd_sub]:
 		if lbl:
 			lbl.add_theme_font_size_override("font_size", sub_size)
 
 	# Card name
-	var name_size: int = int(card_height * 0.035)
+	var name_size: int = maxi(body_floor, int(card_height * 0.035))
 	if _card_name_label:
 		_card_name_label.add_theme_font_size_override("font_size", name_size)
 
@@ -1018,10 +1030,11 @@ func _scale_fonts(explicit_height: float = -1.0) -> void:
 			_season_spacer.custom_minimum_size = Vector2(season_w, 0.0)
 
 	# Ability text (RichTextLabel uses normal_font_size)
-	var ability_size: int = int(card_height * 0.022)
+	var ability_size: int = ceili(UITextStandard.size_for(UITextStandard.Role.CAPTION,self)/inspection_render_scale) if inspection_font_roles else maxi(caption_floor, int(card_height * 0.022))
 	for rtl: RichTextLabel in [_atk_ability_text, _def_ability_text, _passive_ability_text]:
 		if rtl:
-			rtl.add_theme_font_size_override("normal_font_size", ability_size)
+			for font_key: String in (["normal_font_size", "bold_font_size", "italics_font_size", "bold_italics_font_size"] if inspection_font_roles else ["normal_font_size"]):
+				rtl.add_theme_font_size_override(font_key, ability_size)
 
 	# Attack-type icon overlays — sized to span ~two lines of ability text,
 	# anchored to the top-right corner of each ability cell.
@@ -1037,23 +1050,23 @@ func _scale_fonts(explicit_height: float = -1.0) -> void:
 
 	# Aura and flavor (smaller contextual text)
 	if _aura_text:
-		_aura_text.add_theme_font_size_override("font_size", int(card_height * 0.018))
+		_aura_text.add_theme_font_size_override("font_size", maxi(caption_floor, int(card_height * 0.018)))
 	if _flavor_text_label:
-		_flavor_text_label.add_theme_font_size_override("font_size", int(card_height * 0.016))
+		_flavor_text_label.add_theme_font_size_override("font_size", maxi(caption_floor, int(card_height * 0.016)))
 
 	# Card type label fills the footer cell vertically (~double the old badge size)
 	if _type_label:
-		_type_label.add_theme_font_size_override("font_size", int(card_height * 0.040))
+		_type_label.add_theme_font_size_override("font_size", maxi(body_floor, int(card_height * 0.040)))
 	# Guild / subclass flank the type at a smaller size so the centered type stays dominant.
 	if _guild_orb:
 		_guild_orb.custom_minimum_size = Vector2.ONE * clampf(card_height * 0.035, 10.0, 32.0)
-	var footer_flank_size: int = int(card_height * 0.026)
+	var footer_flank_size: int = maxi(caption_floor, int(card_height * 0.026))
 	if _guild_label:
 		_guild_label.add_theme_font_size_override("font_size", footer_flank_size)
 	if _subclass_label:
 		_subclass_label.add_theme_font_size_override("font_size", footer_flank_size)
 	if _rarity_label:
-		_rarity_label.add_theme_font_size_override("font_size", int(card_height * 0.020))
+		_rarity_label.add_theme_font_size_override("font_size", maxi(caption_floor, int(card_height * 0.020)))
 
 # ---------------------------------------------------------------------------
 # Populate
@@ -1096,6 +1109,9 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 
 	# Card name
 	_card_name_label.text = card.definition.card_name
+	if inspection_font_roles:
+		_living_type_spacer.hide()
+		_season_spacer.hide()
 	_update_living_type_icon(card)
 	_update_season_badge(card)
 
@@ -1141,6 +1157,8 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 			_style_ability_cell(_def_ability_cell, _def_ability_text, _def_attack_icon, card.definition.defense_ability, "DEF", "def", card.definition)
 			_style_passive_ability_cell(_passive_ability_cell, _passive_ability_text, card.definition.passive_ability, card.definition.faction, "passive")
 
+	if inspection_font_roles:
+		_primary_ability_row.visible = _atk_ability_cell.visible or _def_ability_cell.visible
 	_update_flavor_text(card)
 	_update_type_rarity(card)
 
@@ -1157,7 +1175,7 @@ func _update_living_type_icon(card: TCGCardInstance) -> void:
 	_living_type_icon.texture = tex
 	_living_type_icon_bg.visible = tex != null
 	if _living_type_spacer != null:
-		_living_type_spacer.visible = tex != null
+		_living_type_spacer.visible = tex != null and not inspection_font_roles
 
 ## Sets the season chip at the far left of the name line (S25 / S26 / S27 / MOD). Its mirror spacer's
 ## visibility tracks the chip so the centered card name stays centered across the whole line.
@@ -1295,7 +1313,7 @@ func _format_modifier(value: int) -> String:
 func _make_ability_label() -> RichTextLabel:
 	var rtl: RichTextLabel = RichTextLabel.new()
 	rtl.bbcode_enabled = true
-	rtl.scroll_active = false
+	rtl.scroll_active = inspection_font_roles
 	rtl.fit_content = false
 	rtl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rtl.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1305,6 +1323,12 @@ func _make_ability_label() -> RichTextLabel:
 	# ability settings); ability fields are edited there, not inline on the card.
 	rtl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return rtl
+
+## Long authored rules remain readable without reducing the shared font floor.
+func scroll_rules(direction: float) -> void:
+	for label: RichTextLabel in [_atk_ability_text, _def_ability_text, _passive_ability_text]:
+		if label != null and label.is_visible_in_tree():
+			label.get_v_scroll_bar().value += direction * label.get_theme_font_size("normal_font_size") * 3
 
 ## Show or hide the ATK/DEF ability cell.
 ## Hidden when ability is null or has neither a name nor a description.
@@ -1406,7 +1430,7 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack
 	# the panel used to show: the DEF stance line drew a blue "+1 SHD" from shield_modifier while a
 	# passive whose printed text says "+1 SHD" rendered it in plain white. Mod-authored text is plain
 	# strings too, so it inherits the same treatment with nothing for the author to do.
-	text_label.bbcode_text = CardTextMarkup.colorize(lines)
+	text_label.text = CardTextMarkup.colorize(lines)
 
 ## Hides an ability cell and its attack-type icon overlay.
 func _hide_ability_cell(cell: PanelContainer, attack_icon: TextureRect) -> void:
@@ -1498,7 +1522,7 @@ func _style_gear_cell(cell: PanelContainer, text_label: RichTextLabel, attack_ic
 	# before its effect.
 	if TCGCardInstance.is_consumable_gear(card_def):
 		lines = lines.strip_edges() + "\nLasts %d turns" % Constants.POTION_DURATION_TURNS
-	text_label.bbcode_text = CardTextMarkup.colorize(lines.strip_edges())
+	text_label.text = CardTextMarkup.colorize(lines.strip_edges())
 
 ## Show or hide the PASSIVE ability cell.
 ## Hidden when ability is null — passive ability is optional per the card schema.
@@ -1540,7 +1564,7 @@ func _style_passive_ability_cell(cell: PanelContainer, text_label: RichTextLabel
 		lines = "[b]PASSIVE[/b]: %s" % ability.ability_name
 		if ability.description != "":
 			lines += "\n%s" % ability.description
-	text_label.bbcode_text = CardTextMarkup.colorize(lines)
+	text_label.text = CardTextMarkup.colorize(lines)
 
 
 func _refresh_faction_orb(_profile_id := "", _username := "") -> void:

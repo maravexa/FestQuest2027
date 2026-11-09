@@ -292,6 +292,8 @@ static func _tier_key(tier_id: String, season: int) -> String:
 
 func record_campaign_win(tier_id: String, opponent_faction: int = -1,
 		season: int = Constants.Season.S25) -> void:
+	if not _prepare_stats_mutation():
+		return
 	if tier_id == "":
 		return
 	_campaign_wins[_tier_key(tier_id, season)] = get_campaign_wins(tier_id, season) + 1
@@ -305,6 +307,8 @@ func record_campaign_win(tier_id: String, opponent_faction: int = -1,
 ## tier unlocks.
 func record_campaign_loss(tier_id: String, opponent_faction: int = -1,
 		season: int = Constants.Season.S25) -> void:
+	if not _prepare_stats_mutation():
+		return
 	if tier_id == "":
 		return
 	_campaign_losses[_tier_key(tier_id, season)] = get_campaign_losses(tier_id, season) + 1
@@ -372,37 +376,57 @@ func _sum_values(d: Dictionary) -> int:
 ## counters: damage dealt/taken by element and enemy/ally creatures slain by rarity and class.
 ## Sandbox matches must not call this — only competitive matches (Quickplay / Campaign /
 ## Tournament) feed the profile. Persists once for the whole batch.
+## Pure after-image shared by legacy aggregation and journaled match settlement.
+static func match_statistics_candidate(before: Dictionary, match_stats: Dictionary) -> Dictionary:
+	var candidate := before.duplicate(true)
+	_merge_candidate_counts(candidate, "damage_dealt_by_element", match_stats.get("player_damage_by_element", {}))
+	_merge_candidate_counts(candidate, "damage_taken_by_element", match_stats.get("opponent_damage_by_element", {}))
+	_merge_candidate_counts(candidate, "enemy_slain_by_rarity", match_stats.get("enemy_slain_by_rarity", {}))
+	_merge_candidate_counts(candidate, "enemy_slain_by_class", match_stats.get("enemy_slain_by_class", {}))
+	_merge_candidate_counts(candidate, "ally_slain_by_rarity", match_stats.get("ally_slain_by_rarity", {}))
+	_merge_candidate_counts(candidate, "ally_slain_by_class", match_stats.get("ally_slain_by_class", {}))
+	_merge_candidate_counts(candidate, "elements_inflicted", match_stats.get("elements_inflicted", {}))
+	_merge_candidate_counts(candidate, "elements_taken", match_stats.get("elements_taken", {}))
+	_merge_candidate_counts(candidate, "enemy_resurrected_by_rarity", match_stats.get("enemy_resurrected_by_rarity", {}))
+	_merge_candidate_counts(candidate, "enemy_resurrected_by_class", match_stats.get("enemy_resurrected_by_class", {}))
+	_merge_candidate_counts(candidate, "ally_resurrected_by_rarity", match_stats.get("ally_resurrected_by_rarity", {}))
+	_merge_candidate_counts(candidate, "ally_resurrected_by_class", match_stats.get("ally_resurrected_by_class", {}))
+	_merge_candidate_counts(candidate, "gear_equipped_by_subclass", match_stats.get("gear_equipped_by_subclass", {}))
+	candidate["total_healing"] = int(candidate.get("total_healing", 0)) + int(match_stats.get("player_healing", 0))
+	candidate["total_damage_resisted"] = int(candidate.get("total_damage_resisted", 0)) + int(match_stats.get("player_damage_resisted", 0))
+	candidate["specials_played"] = int(candidate.get("specials_played", 0)) + int(match_stats.get("player_specials_used", 0))
+	candidate["dodges_self"] = int(candidate.get("dodges_self", 0)) + int(match_stats.get("dodges_self", 0))
+	candidate["dodges_enemy"] = int(candidate.get("dodges_enemy", 0)) + int(match_stats.get("dodges_enemy", 0))
+	candidate["stuns_self"] = int(candidate.get("stuns_self", 0)) + int(match_stats.get("stuns_self", 0))
+	candidate["stuns_enemy"] = int(candidate.get("stuns_enemy", 0)) + int(match_stats.get("stuns_enemy", 0))
+	candidate["steals_self"] = int(candidate.get("steals_self", 0)) + int(match_stats.get("steals_self", 0))
+	candidate["steals_enemy"] = int(candidate.get("steals_enemy", 0)) + int(match_stats.get("steals_enemy", 0))
+	candidate["gear_destroyed_self"] = int(candidate.get("gear_destroyed_self", 0)) + int(match_stats.get("gear_destroyed_self", 0))
+	candidate["gear_destroyed_enemy"] = int(candidate.get("gear_destroyed_enemy", 0)) + int(match_stats.get("gear_destroyed_enemy", 0))
+	return candidate
+
+static func _merge_candidate_counts(candidate: Dictionary, key: String, amounts: Dictionary) -> void:
+	var merged: Dictionary = candidate.get(key, {}).duplicate(true)
+	# Normalize JSON keys; int and string enum keys must never become duplicate buckets.
+	var normalized: Dictionary = {}
+	for existing: Variant in merged:
+		normalized[str(existing)] = int(merged[existing])
+	for id: Variant in amounts:
+		normalized[str(id)] = int(normalized.get(str(id), 0)) + int(amounts[id])
+	candidate[key] = normalized
+
 func record_match_stats(match_stats: Dictionary) -> void:
-	_merge_int_dict(_damage_dealt_by_element, match_stats.get("player_damage_by_element", {}))
-	_merge_int_dict(_damage_taken_by_element, match_stats.get("opponent_damage_by_element", {}))
-	_merge_int_dict(_enemy_slain_by_rarity, match_stats.get("enemy_slain_by_rarity", {}))
-	_merge_int_dict(_enemy_slain_by_class, match_stats.get("enemy_slain_by_class", {}))
-	_merge_int_dict(_ally_slain_by_rarity, match_stats.get("ally_slain_by_rarity", {}))
-	_merge_int_dict(_ally_slain_by_class, match_stats.get("ally_slain_by_class", {}))
-	_merge_int_dict(_elements_inflicted, match_stats.get("elements_inflicted", {}))
-	_merge_int_dict(_elements_taken, match_stats.get("elements_taken", {}))
-	_merge_int_dict(_enemy_resurrected_by_rarity, match_stats.get("enemy_resurrected_by_rarity", {}))
-	_merge_int_dict(_enemy_resurrected_by_class, match_stats.get("enemy_resurrected_by_class", {}))
-	_merge_int_dict(_ally_resurrected_by_rarity, match_stats.get("ally_resurrected_by_rarity", {}))
-	_merge_int_dict(_ally_resurrected_by_class, match_stats.get("ally_resurrected_by_class", {}))
-	_merge_string_dict(_gear_equipped_by_subclass, match_stats.get("gear_equipped_by_subclass", {}))
-	_total_healing += int(match_stats.get("player_healing", 0))
-	_total_damage_resisted += int(match_stats.get("player_damage_resisted", 0))
-	_specials_played += int(match_stats.get("player_specials_used", 0))
-	_dodges_self += int(match_stats.get("dodges_self", 0))
-	_dodges_enemy += int(match_stats.get("dodges_enemy", 0))
-	_stuns_self += int(match_stats.get("stuns_self", 0))
-	_stuns_enemy += int(match_stats.get("stuns_enemy", 0))
-	_steals_self += int(match_stats.get("steals_self", 0))
-	_steals_enemy += int(match_stats.get("steals_enemy", 0))
-	_gear_destroyed_self += int(match_stats.get("gear_destroyed_self", 0))
-	_gear_destroyed_enemy += int(match_stats.get("gear_destroyed_enemy", 0))
+	if not _prepare_stats_mutation():
+		return
+	_load_from_data(match_statistics_candidate(serialize(), match_stats))
 	_save_to_disk()
 	stats_changed.emit()
 
 ## Records a finished competitive match's outcome for win-streak tracking. A win extends the
 ## current streak (and the longest if it sets a new high); any other result breaks it.
 func record_match_result(won: bool) -> void:
+	if not _prepare_stats_mutation():
+		return
 	if won:
 		_current_win_streak += 1
 		_longest_win_streak = maxi(_longest_win_streak, _current_win_streak)
@@ -413,6 +437,8 @@ func record_match_result(won: bool) -> void:
 
 ## Records a tournament victory — one bracket half (Winners or Losers) fully cleared.
 func record_tournament_won() -> void:
+	if not _prepare_stats_mutation():
+		return
 	_tournaments_won += 1
 	_save_to_disk()
 	stats_changed.emit()
@@ -599,6 +625,8 @@ func get_gear_destroyed_enemy() -> int:
 ## lesson persists and announces nothing new. Fires stats_changed so the Campaign board's
 ## Tutorial page can flip its completion mark without leaving the menu.
 func record_tutorial_completed(level_id: String) -> void:
+	if not _prepare_stats_mutation():
+		return
 	if level_id == "" or bool(_completed_tutorials.get(level_id, false)):
 		return
 	_completed_tutorials[level_id] = true
@@ -654,6 +682,8 @@ func is_s26_campaign_unlocked() -> bool:
 ## Idempotent: persists and emits stats_changed only when the flag actually flips, so a repeat call
 ## is a no-op.
 func unlock_s26_campaign() -> void:
+	if not _prepare_stats_mutation():
+		return
 	if _s26_campaign_unlocked:
 		return
 	_s26_campaign_unlocked = true
@@ -668,6 +698,8 @@ func is_s27_unlocked() -> bool:
 ## Dev/cheat: reveals Season 27 across the shop, the guild filters, the bounty board and every
 ## season list. Invoked by the Dev Console's `opensesame` command — the only unlock path. Idempotent.
 func unlock_s27() -> void:
+	if not _prepare_stats_mutation():
+		return
 	if _s27_unlocked:
 		return
 	_s27_unlocked = true
@@ -739,6 +771,8 @@ func filter_unlocked_seasons(seasons: Array) -> Array:
 ## wins above a threshold are left untouched. Used by the dev console; unknown tier_ids
 ## are ignored. Persists once and emits stats_changed.
 func unlock_campaign_tier(tier_id: String, season: int = Constants.Season.S25) -> void:
+	if not _prepare_stats_mutation():
+		return
 	const ORDER: Array[String] = ["common", "odd", "rare", "exotic", "tournament"]
 	var target_index: int = ORDER.find(tier_id)
 	if target_index < 0:
@@ -812,6 +846,8 @@ func is_card_unlock_purchased(card_id: StringName) -> bool:
 ## unlocked, so a caller never charges twice for the same card. The CALLER spends the doubloons —
 ## this only records the result, keeping the currency transaction in one place (the shop).
 func mark_card_unlock_purchased(card_id: StringName) -> bool:
+	if not _prepare_stats_mutation():
+		return false
 	if card_id == &"" or is_card_unlock_purchased(card_id):
 		return false
 	_purchased_card_unlocks[str(card_id)] = true
@@ -843,6 +879,82 @@ func prepare_shop_unlock_transaction(card_id: StringName, profile_id: String) ->
 	var candidate := serialize()
 	candidate.purchased_card_unlocks.append(str(card_id))
 	return {"error": OK, "candidate": candidate}
+
+## Read authoritative stats after recovering a pending transaction. No live mutation
+## or signal is allowed until every participant and the receipt have committed.
+func prepare_match_result_transaction(match_stats: Dictionary, won: bool, profile_id: String, campaign: Dictionary = {}, tutorial_id: String = "") -> Dictionary:
+	if not _profile().has_profile() or str(_profile().get_profile_id()) != profile_id or _batch_depth != 0:
+		return {"error": ERR_UNAUTHORIZED, "candidate": {}}
+	var scope: String = _profile().get_profile_dir()
+	var recovered := ProfileJSON.recover(scope)
+	if recovered != OK:
+		return {"error": recovered, "candidate": {}}
+	var loaded := ProfileJSON.read(scope.path_join(STATS_FILE), serialize())
+	if loaded.error != OK or not _valid_stats_document(loaded.data) or not _valid_match_counts(match_stats):
+		return {"error": loaded.error if loaded.error != OK else ERR_FILE_CORRUPT, "candidate": {}}
+	var candidate := match_statistics_candidate(loaded.data, match_stats)
+	candidate.current_win_streak = int(candidate.get("current_win_streak", 0)) + 1 if won else 0
+	candidate.longest_win_streak = maxi(int(candidate.get("longest_win_streak", 0)), candidate.current_win_streak)
+	if not campaign.is_empty():
+		var tally := "campaign_wins" if won else "campaign_losses"
+		candidate[tally] = candidate.get(tally, {}).duplicate()
+		var key := _tier_key(str(campaign.tier), int(campaign.season))
+		candidate[tally][key] = int(candidate[tally].get(key, 0)) + 1
+		var factions := "wins_by_faction" if won else "losses_by_faction"
+		candidate[factions] = JSON.parse_string(JSON.stringify(candidate.get(factions, {})))
+		var faction := str(int(campaign.faction))
+		candidate[factions][faction] = int(candidate[factions].get(faction, 0)) + 1
+	if won and not tutorial_id.is_empty():
+		candidate.completed_tutorials = candidate.get("completed_tutorials", []).duplicate()
+		if not candidate.completed_tutorials.has(tutorial_id): candidate.completed_tutorials.append(tutorial_id)
+	return {"error": OK if _valid_stats_candidate(candidate) else ERR_INVALID_DATA, "candidate": candidate}
+
+func _valid_stats_document(data: Dictionary) -> bool:
+	var defaults := serialize()
+	for key: String in defaults:
+		if not data.has(key): continue
+		var expected: Variant = defaults[key]
+		var actual: Variant = data[key]
+		if expected is Dictionary:
+			if not actual is Dictionary: return false
+			for amount: Variant in actual.values():
+				if not _valid_counter(amount): return false
+		elif expected is Array:
+			if not actual is Array or not actual.all(func(item: Variant) -> bool: return item is String): return false
+		elif expected is bool:
+			if not actual is bool: return false
+		elif not _valid_counter(actual): return false
+	return true
+
+static func _valid_counter(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and value == floor(value) and absf(float(value)) <= 9007199254740991.0
+
+static func _valid_match_counts(data: Dictionary) -> bool:
+	for key: String in ["player_damage_by_element", "opponent_damage_by_element", "enemy_slain_by_rarity", "enemy_slain_by_class", "ally_slain_by_rarity", "ally_slain_by_class", "elements_inflicted", "elements_taken", "enemy_resurrected_by_rarity", "enemy_resurrected_by_class", "ally_resurrected_by_rarity", "ally_resurrected_by_class", "gear_equipped_by_subclass"]:
+		if not data.get(key, {}) is Dictionary: return false
+		for amount: Variant in data.get(key, {}).values():
+			if not _valid_counter(amount): return false
+	for key: String in ["player_healing", "player_damage_resisted", "player_specials_used", "dodges_self", "dodges_enemy", "stuns_self", "stuns_enemy", "steals_self", "steals_enemy", "gear_destroyed_self", "gear_destroyed_enemy"]:
+		if not _valid_counter(data.get(key, 0)): return false
+	return true
+
+static func _valid_stats_candidate(value: Variant, depth: int = 0) -> bool:
+	if depth > 16: return false
+	if value is Dictionary:
+		for key: Variant in value:
+			if not (key is String or key is StringName or key is int) or not _valid_stats_candidate(value[key], depth + 1): return false
+		return true
+	if value is Array:
+		for item: Variant in value:
+			if not _valid_stats_candidate(item, depth + 1): return false
+		return true
+	if value is int or value is float:
+		return is_finite(float(value)) and float(value) == floor(float(value)) and absf(float(value)) <= 9007199254740991.0
+	return value is String or value is StringName or value is bool or value == null
+
+func accept_match_result_transaction() -> void:
+	_load_from_disk()
+	stats_changed.emit()
 
 ## Publishes the detached stats after-image after the shared journal commits.
 func accept_shop_unlock_transaction(candidate: Dictionary) -> void:
@@ -898,6 +1010,8 @@ func locked_collectables() -> PackedStringArray:
 ## Records a won collectable and persists it. Returns false when the path is empty or was already
 ## unlocked, so a caller can tell a fresh unlock from a duplicate.
 func unlock_collectable(art_path: String) -> bool:
+	if not _prepare_stats_mutation():
+		return false
 	if art_path == "" or _unlocked_collectables.has(art_path):
 		return false
 	# A skin collectable is owned by CardSkinMgr, not by the gallery set — record it there and let
@@ -1036,6 +1150,8 @@ func serialize() -> Dictionary:
 	}
 
 func deserialize(data: Dictionary) -> void:
+	if not _prepare_stats_mutation():
+		return
 	_load_from_data(data)
 	_save_to_disk()
 	stats_changed.emit()
@@ -1141,19 +1257,36 @@ func end_batch() -> void:
 	_batch_dirty = false
 	_save_to_disk()
 
+## Legacy stats mutations must not overwrite one participant of a pending journal.
+## Recover and refresh first, or refuse the mutation before changing live state.
+func _prepare_stats_mutation() -> bool:
+	if not _profile().has_profile(): return true
+	var scope: String = _profile().get_profile_dir()
+	var result := ProfileJSON.recover(scope)
+	if result != OK:
+		push_warning("StatsMgr: pending profile transaction blocks statistics changes")
+		return false
+	if _storage_scope != scope or _storage_revision != ProfileJSON.revision(scope):
+		_load_from_disk()
+	return true
+
 func _save_to_disk() -> void:
 	if _batch_depth > 0:
 		_batch_dirty = true
 		return
-	if not _profile().has_profile():
+	if not _profile().has_profile(): return
+	var scope: String = _profile().get_profile_dir()
+	# Mutators already recovered before changing memory. Never replay a newly pending
+	# transaction here and overwrite its after-image with stale live statistics.
+	if FileAccess.file_exists(scope.path_join(ProfileJSON.JOURNAL)):
+		push_warning("StatsMgr: pending profile transaction blocks statistics write")
 		return
-	var path: String = _profile().get_profile_path(STATS_FILE)
-	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
-	if file == null:
-		push_warning("StatsMgr: cannot write stats to '%s'" % path)
-		return
-	file.store_string(JSON.stringify(serialize(), "\t"))
-	file.close()
+	var result := ProfileJSON.write(scope.path_join(STATS_FILE), serialize())
+	if result != OK:
+		push_warning("StatsMgr: cannot commit statistics")
+	else:
+		_storage_scope = scope
+		_storage_revision = ProfileJSON.revision(scope)
 
 ## Public recovery entry point: re-reads this profile's stats from disk. Used by the
 ## Settings → Refresh Profile button. No-op without an active profile.

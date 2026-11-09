@@ -249,7 +249,8 @@ func add_flash_request(request: FlashRequest) -> void:
 	if request.authored_audio_at_impact:
 		var impact_sound := request.sound_effect_id
 		var audio_owner := get_instance_id()
-		request.arrived.connect(func(): AudioMgr.play_sfx(impact_sound,0.0,audio_owner), CONNECT_ONE_SHOT)
+		var impact_element := int(request.element)
+		request.arrived.connect(func(): AudioMgr.play_ability_hit(impact_sound, impact_element, 0.0, audio_owner), CONNECT_ONE_SHOT)
 	_idle_notified = false
 	var inv := get_global_transform().affine_inverse()
 	var local_offset: Vector2 = inv.basis_xform(request.offset)

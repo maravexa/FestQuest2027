@@ -121,6 +121,8 @@ func run() -> void:
 	engine.winner = 0
 	var doubloons_before := CurrencyMgr.get_doubloons_raw()
 	var paid: Dictionary = rewards.settle()
+	check(CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance, "result preview does not save match payout")
+	check(rewards.flush(), "no-spin result saves at completion")
 	check(CurrencyMgr.get_doubloons_raw() == doubloons_before, "Elements rewards leave shared Doubloons untouched")
 	check(paid.fresh and paid.doubloons == 2 and paid.spins == 0 and paid.full_health_bonus,
 		"Level 0 doubles Electrum for a full-health victory without adding spins")
@@ -161,12 +163,14 @@ func run() -> void:
 		if level == 6:
 			level_flow.opponent_ids = ["etg_v_3620"]
 		var grant: Dictionary = level_flow.settle()
+		check(level_flow.flush(), "explicit result exit commits staged match")
 		check(grant.spins == expected[level], "level %d uses its configured Spoils of War spins" % level)
 	var lost = fresh()
 	lost.winner = 1
 	balance = CurrencyMgr.get_currency(Collection.CURRENCY_ID)
 	var lost_flow = flow(lost, 6)
 	var loss: Dictionary = lost_flow.settle()
+	check(lost_flow.flush(), "no-spin defeat commits at completion")
 	var loss_screen: PostGameController = lost_flow.present(self)
 	await get_tree().process_frame
 	check(loss_screen._slot_placeholder.text.is_empty(), "loss Spoils message is blank")
@@ -334,7 +338,7 @@ func run() -> void:
 			flashed_cards.append(card.card_name))
 	await result._slot_machine.finished
 	check(not result._slot_machine.has_spins_remaining() and result._slot_machine._spins_remaining == 0, "all three Original FalseGod spins consumed")
-	check(CurrencyMgr.get_currency(Collection.CURRENCY_ID) == spin_balance + 15, "three triples also receive their first-two matching5 Electrum each")
+	check(CurrencyMgr.get_currency(Collection.CURRENCY_ID) == spin_balance + base_match_reward + 15, "match and three triples also receive their first-two matching5 Electrum each")
 	check(pair_pre_balances == ["ELECTRUM: %d" % base_match_reward,
 		"ELECTRUM: %d" % (base_match_reward + 5), "ELECTRUM: %d" % (base_match_reward + 10)],
 		"matching Electrum remains presentation-latched while the second reel is still spinning")
@@ -387,9 +391,10 @@ func run() -> void:
 	abandoned_flow.opponent_ids = ["etg_v_1620"]
 	var abandoned_result: PostGameController = abandoned_flow.present(self)
 	abandoned_result._on_action_pressed()
+	check(abandoned_flow.flush(), "explicit exit flushes the started spin")
 	abandoned_flow.cancel()
 	await abandoned_result._slot_machine.finished
-	check(original_owned() == after_cards + 1, "spin commits one card before reveal; closing forfeits only unstarted spins")
+	check(original_owned() == after_cards + 1, "exit retains the staged started spin and forfeits unstarted spins")
 	abandoned_result.queue_free()
 	await get_tree().process_frame
 	var retry_engine = fresh()
@@ -401,10 +406,10 @@ func run() -> void:
 	var retry_balance := CurrencyMgr.get_currency(Collection.CURRENCY_ID)
 	var blocker := ProfileMgr.get_profile_path(Collection.FILE_NAME) + ".tmp"
 	check(DirAccess.make_dir_recursive_absolute(blocker) == OK, "inject spin participant failure")
-	check(retry_flow.roll_spin().faces.is_empty(), "uncommitted spin is not revealed")
-	check(DirAccess.remove_absolute(blocker) == OK, "release spin participant failure")
 	var retried: Dictionary = retry_flow.roll_spin()
-	check(retried.faces.size() == 3 and retried.card != null and original_owned() == before_retry + 1 and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == retry_balance + 5, "live retry recovers and reveals the same paid spin exactly once")
+	check(retried.faces.size() == 3 and not retry_flow.flush(), "revealed batch remains pending on write failure")
+	check(DirAccess.remove_absolute(blocker) == OK, "release spin participant failure")
+	check(retry_flow.flush() and retried.card != null and original_owned() == before_retry + 1 and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == retry_balance + retry_flow._base_reward() + 5, "live retry commits the same result and spin exactly once")
 	check(retry_flow.roll_spin().faces.is_empty() and original_owned() == before_retry + 1, "retry did not create an additional spin entitlement")
 	var menu: Control = load("res://mods/iconic_elements/scenes/main_menu.tscn").instantiate()
 	add_child(menu)
@@ -425,7 +430,7 @@ func run() -> void:
 	menu._reward_flow.settle()
 	await menu._show_results()
 	check(menu._overlay is PostGameController and menu._overlay._slot_machine.has_spins_remaining(), "resolved Original match automatically opens Spoils of War")
-	check(CurrencyMgr.get_currency(Collection.CURRENCY_ID) > balance, "normal winning action awards legitimate currency")
+	check(CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance, "normal winning action defers payout until spins finish")
 	menu._overlay._on_action_pressed()
 	await menu._overlay._slot_machine.finished
 	menu._overlay._on_action_pressed()

@@ -7,8 +7,8 @@
 ## release still flow to the GUI unchanged, so a still gesture remains a tap / long-press and the
 ## controls' existing drift cancellation suppresses a tap once that finger moves.
 ##
-## Additional fingers are ignored and consumed while the primary gesture is live, so they cannot
-## press a second button or make the scroll run at a different speed.
+## Additional fingers are consumed only while a scrollable owns the gesture. Controls with
+## owns_touch_gestures retain every finger, including pinch releases.
 ##
 ## Scroll targets are resolved from the control under the pointer, walking up to the nearest
 ## ScrollContainer (or any control exposing get_v_scroll_bar(): RichTextLabel, ItemList, Tree).
@@ -36,14 +36,16 @@ func _input(event: InputEvent) -> void:
 				_pan_target = null
 				_pan_target_resolved = false
 			else:
-				get_viewport().set_input_as_handled()
+				if not _pan_target_resolved:
+					_pan_target = _scrollable_under_pointer(); _pan_target_resolved = true
+				if is_instance_valid(_pan_target): get_viewport().set_input_as_handled()
 		elif st.index == _active_touch_index:
 			_active_touch_index = -1
 			_pan_target = null
 			_pan_target_resolved = false
 		else:
-			# A secondary release belongs to the ignored secondary press above.
-			get_viewport().set_input_as_handled()
+			# Only consume secondary fingers owned by this scrolling gesture.
+			if is_instance_valid(_pan_target): get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag:
 		var sd: InputEventScreenDrag = event as InputEventScreenDrag
 		if sd.index == _active_touch_index:
@@ -61,21 +63,24 @@ func _input(event: InputEvent) -> void:
 		else:
 			# Only the first finger owns this gesture. Consuming later drags keeps multi-touch
 			# from activating unrelated controls while preserving one consistent scroll speed.
-			get_viewport().set_input_as_handled()
+			if is_instance_valid(_pan_target): get_viewport().set_input_as_handled()
 
 ## The nearest scrollable ancestor of the control the GUI pointer is over, or null.
 func _scrollable_under_pointer() -> Control:
 	var ctrl: Control = get_viewport().gui_get_hovered_control()
 	while ctrl != null:
+		if bool(ctrl.get_meta("owns_touch_gestures", false)): return null
 		if ctrl is ScrollContainer:
 			var sc: ScrollContainer = ctrl as ScrollContainer
 			# Only a container that actually overflows is a pan target; otherwise keep
 			# walking so a full-size inner container doesn't shadow the scrolling outer one.
 			var inner: Vector2 = _content_size(sc)
-			if inner.y > sc.size.y + 1.0 or inner.x > sc.size.x + 1.0:
+			if sc.vertical_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED and inner.y > sc.size.y + 1.0 or sc.horizontal_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED and inner.x > sc.size.x + 1.0:
 				return sc
 		elif ctrl.has_method("get_v_scroll_bar"):
-			return ctrl
+			var bar: VScrollBar = ctrl.call("get_v_scroll_bar")
+			if bar != null and bar.visible and bar.max_value > bar.page:
+				return ctrl
 		ctrl = ctrl.get_parent() as Control
 	return null
 

@@ -364,8 +364,13 @@ func _apply_reel_scale() -> void:
 	for reel: Dictionary in _reels:
 		var panel: Control = reel["panel"]
 		panel.custom_minimum_size = REEL_SIZE * reel_scale
+		var star: Label = reel["upgrade_star"]
+		star.offset_left = -38.0 * reel_scale; star.offset_top = -38.0 * reel_scale
+		star.offset_right = -4.0 * reel_scale; star.offset_bottom = -4.0 * reel_scale
+		star.add_theme_font_size_override("font_size", roundi(28*reel_scale))
 		var name_label: Label = reel["name"]
 		name_label.offset_top = -22.0 * reel_scale
+		name_label.offset_right = -42.0 * reel_scale if star.visible else 0.0
 		UITextStandard.attach(name_label, UITextStandard.Role.CAPTION,
 			{"context": TEXT_CONTEXT, "color": Color.WHITE, "outlined": true, "scale": reel_scale})
 	if _spin_button != null:
@@ -418,7 +423,19 @@ func _build_reel() -> Dictionary:
 	# Size, caption font and vertical offset all come from _apply_reel_scale().
 	root.add_child(name_label)
 
-	return {"panel": panel, "bg": bg, "tex": tex, "mat": mat, "name": name_label, "style": style}
+	var star := Label.new()
+	star.name = "UpgradeStar"
+	star.text = "★"
+	star.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	star.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	star.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	star.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	star.add_theme_color_override("font_color", Color("ffd75a"))
+	star.add_theme_color_override("font_outline_color", Color.BLACK)
+	star.add_theme_constant_override("outline_size", 3)
+	star.hide()
+	root.add_child(star)
+	return {"panel": panel, "bg": bg, "tex": tex, "mat": mat, "name": name_label, "style": style, "upgrade_star": star}
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -549,6 +566,10 @@ func _do_spin() -> void:
 			_custom_spin_failed = true
 			return
 		await _animate_faces(faces, true)
+		# Custom providers commit before animation; these signals only present their receipt.
+		if _can_pay():
+			if spin.has("art"): collectable_won.emit(str(spin.art))
+			if spin.has("jackpot"): jackpot_won.emit(int(spin.jackpot))
 		var profile_frames := _timing_frames(_spin_mode)
 		if not profile_frames.is_empty():
 			var prize: CardDefinition = spin.get("card") as CardDefinition
@@ -721,6 +742,8 @@ func _set_reel_card(index: int, card: CardDefinition, blurred: bool, show_name: 
 	tex.stretch_mode = TextureRect.STRETCH_SCALE
 	tex.texture = ArtFocus.make_atlas(texture, card.art_focus) if texture != null else null
 	tex.visible = texture != null
+	(reel["upgrade_star"] as Label).visible = card != null and bool(card.get_meta("iconic_elements", {}).get("upgraded", false)) and not blurred
+	name_label.offset_right = -42.0 * reel_scale if (reel["upgrade_star"] as Label).visible else 0.0
 	name_label.text = card.card_name if (card != null and show_name) else ""
 	# A settled reel borders its card in the rarity color (bronze/silver/gold/purple);
 	# while blurred-and-cycling it stays neutral, since the image is a passing blur.
@@ -750,6 +773,8 @@ func _set_reel_face(index: int, face: Variant, blurred: bool, caption: bool = fa
 		return
 	var reel: Dictionary = _reels[index]
 	var tex: TextureRect = reel["tex"]
+	(reel["upgrade_star"] as Label).hide()
+	(reel["name"] as Label).offset_right = 0.0
 	if face is Dictionary:
 		var texture: Texture2D = face.get("texture") as Texture2D
 		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED

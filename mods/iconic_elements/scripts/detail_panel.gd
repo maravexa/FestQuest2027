@@ -54,7 +54,7 @@ func _apply_presentation(data: Dictionary) -> void:
 		_art_fallback.hide()
 		return
 	# Original cards may carry several triggers; prose has the larger share of the card.
-	set_section_proportions(1.2, 0.8, 1.0)
+	set_section_proportions(0.9 if inspection_font_roles else 1.2, 1.1 if inspection_font_roles else 0.8, 1.0)
 	add_theme_stylebox_override("panel", Adapter.panel_style(Adapter.card_surface(element, 0.94), color, 9, 2))
 	for frame: PanelContainer in [_name_panel, _footer_panel]:
 		var frame_style := Adapter.panel_style(Adapter.text_surface(0.88), color.darkened(0.3), 3)
@@ -105,7 +105,7 @@ func _apply_presentation(data: Dictionary) -> void:
 		_badge_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		column.add_child(_badge_row)
 		_badge_row.resized.connect(_fit_badges)
-	_badge_row.visible = not _badge_text.is_empty()
+	_badge_row.visible = not inspection_font_roles and not _badge_text.is_empty()
 	_badge_row.tooltip_text = " · ".join(Adapter.status_lines(data))
 	_fit_badges()
 	_atk_ability_text.scroll_active = not compact_mode
@@ -175,10 +175,10 @@ func _configure_top_bar(data: Dictionary, color: Color) -> void:
 		cost.custom_minimum_size.x = 96
 		row.add_child(cost)
 		_stats_area.add_child(bar)
-	bar.add_theme_stylebox_override("panel", Adapter.panel_style(Adapter.text_surface(0.88), color.darkened(0.3), 3))
+	bar.add_theme_stylebox_override("panel", Adapter.panel_style(Adapter.title_surface(int(data.get("element",0))), color.darkened(0.3), 3))
 	var name_label := bar.get_node("Row/Name") as Label
 	name_label.text = str(data.get("name", ""))
-	name_label.add_theme_color_override("font_color", Color.WHITE)
+	name_label.add_theme_color_override("font_color", Adapter.title_color(Adapter.title_surface(int(data.get("element",0)))))
 	name_label.add_theme_font_size_override("font_size", 28)
 	var cost_label := bar.get_node("Row/Cost") as RichTextLabel
 	cost_label.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -284,7 +284,7 @@ func _scale_fonts(explicit_height: float = -1.0) -> void:
 	for footer: Label in [_guild_label, _type_label, _subclass_label]:
 		footer.add_theme_font_size_override("font_size", roundi(26 * factor))
 	# Keep dense Original rule prose one step below the card-name scale.
-	var point := 2 * mini(17, roundi(14 * factor))
+	var point := ceili(UITextStandard.size_for(UITextStandard.Role.CAPTION,self)/maxf(.01,inspection_render_scale)) if inspection_font_roles else 2 * mini(17, roundi(14 * factor))
 	for key: String in ["normal_font_size", "bold_font_size"]:
 		_atk_ability_text.add_theme_font_size_override(key, point)
 	var rules := _rules_bbcode.replace("14x14", "%dx%d" % [point - 2, point - 2])
@@ -335,3 +335,8 @@ func _fit_badges() -> void:
 		if _badge_row.get_content_width() <= _badge_row.size.x: break
 		point -= 1
 	_badge_row.custom_minimum_size.y = point + 4
+
+func set_inspection_scale(value: float) -> void:
+	if is_equal_approx(value,inspection_render_scale): return
+	_elements_scaled_height = -1
+	super.set_inspection_scale(value)

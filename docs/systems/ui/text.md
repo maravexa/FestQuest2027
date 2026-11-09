@@ -28,6 +28,10 @@ Use `UITextStandard` in `shared/ui/text/` for all player-facing UI text. New UI 
 - Player-facing controls must remain reachable at the supported 1024×600 landscape floor. Avoid
   fixed-width footer rows whose combined minimums exceed the viewport; use equal expanding cells.
 
+Key/value lists use shared key and value columns across their rows. Measure their contents, reserve padding after rounding, and wrap at word boundaries; do not size each row's value position independently. Separate maxima and other named statistics into their own keys.
+
+Responsive text is a default implementation requirement, not a follow-up polish task. Use resize/theme-aware bindings (`attach()` or `UIText`/`UIRichText`) for live layouts. Verify actual wrapping inside the intended panel width and the complete host screen; follow the [UI change acceptance criteria](themes.md#ui-change-acceptance).
+
 ## Usage and verification
 
 Use `UITextStandard.apply()`, `attach()`, or `UIText` / `UIRichText`; per-context overrides use `UIThemeMgr` `text_<role>` styles.

@@ -70,11 +70,11 @@ func prepare(operation: String, cut: int) -> void:
 		expected.progress = 1
 		expected.identity = "iconic_elements:reward:" + str(engine.match_id)
 		if operation == "spin":
-			check(rewards.settle().fresh, "settle prerequisite match before interrupting spin")
-			files = [Rewards.RECEIPT_FILE, Collection.FILE_NAME, CurrencyMgr.CURRENCY_FILE]
+			check(rewards.settle().fresh, "stage prerequisite match before interrupting batch")
+			check(rewards.roll_spin().faces.size() == 3, "stage one deterministic spin")
 			expected.balance += 5
 			expected.owned += 1
-			expected.identity = "iconic_elements:spin:%s:0" % str(engine.match_id)
+			expected.identity = "iconic_elements:reward:" + str(engine.match_id)
 	elif operation == "entry":
 		files = [CurrencyMgr.CURRENCY_FILE]
 	var blocked_name: String = files[mini(cut, files.size() - 1)]
@@ -85,10 +85,10 @@ func prepare(operation: String, cut: int) -> void:
 		"purchase": result = collection.purchase(CARD)
 		"sale": result = collection.sell(CARD)
 		"reward":
-			check(not rewards.settle().fresh, "interrupted reward does not claim success")
+			check(rewards.settle().fresh and not rewards.flush(), "interrupted reward batch does not claim persistence")
 			result = ERR_CANT_CREATE
 		"spin":
-			check(rewards.roll_spin().faces.is_empty(), "interrupted spin does not reveal uncommitted outcome")
+			check(not rewards.flush(), "interrupted result and spin batch remains pending")
 			result = ERR_CANT_CREATE
 		"entry": result = CurrencyMgr.apply_currency_transaction(Collection.CURRENCY_ID, expected.identity, -25, {}, str(ProfileMgr.get_profile_id()), true)
 	check(result != OK, "interrupted mutation reports failure")

@@ -150,14 +150,10 @@ func _presentation_ability(attacker: TCGCardInstance) -> CardAbility:
 func _play_authored_hit(attacker: TCGCardInstance, element: int) -> void:
 	var ability := _presentation_ability(attacker)
 	var sound_id: StringName = ability.sound_effect_id if ability != null else &""
-	# Explicit CC0 attacks are scheduled at their visual arrival, not engine mutation.
-	if str(sound_id).begins_with("cc0_"): return
-	if sound_id == &"__none__":
+	# Registered CC0 attacks are scheduled at visual arrival, not engine mutation.
+	if AudioMgr.hit_sound_uses_arrival(sound_id):
 		return
-	if sound_id != &"" and AudioMgr.sound_path(sound_id) != "":
-		AudioMgr.play_sfx(sound_id, HIT_PITCH_VARIATION)
-		return
-	AudioMgr.play_element_sfx(element, HIT_PITCH_VARIATION)
+	AudioMgr.play_ability_hit(sound_id, element, HIT_PITCH_VARIATION)
 
 
 func on_creature_killed(_card: TCGCardInstance) -> void:

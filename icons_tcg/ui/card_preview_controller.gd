@@ -3,20 +3,9 @@
 ## Add as a child of CardBattleController (covers the full viewport rect, z_index 100).
 ## All children use MOUSE_FILTER_IGNORE so the preview never blocks board interaction.
 ##
-## Layout:
-##   Left:   Guild-styled Active Effects panel — auras, temporary buffs, kill bonuses and
-##           status, each with its remaining duration. BOARD PREVIEWS ONLY: hidden entirely for
-##           hand cards and the static/embedded detail view, and for a board creature with none.
-##   Centre: CardDetailCreaturePanel at a fixed 5:7 portrait aspect ratio
-##   Right:  Guild-styled gear panel with 5 slots — hidden when no gear is equipped
-##
-## The two flanking columns share their guild styling and row-widget shape, but not their width:
-## the gear side is five fixed slot rows, while the effects side carries wrapping prose and is 20%
-## wider for it (see AURA_PANEL_WIDTH). _update_preview_size sums the two independently, so the
-## card column stays at its own fixed ratio between them either way. The outer container is
-## transparent; all visual styling lives on the flanks.
-## For contexts that only need the creature view (e.g. card editor), use
-## CardDetailCreaturePanel directly instead of this wrapper.
+## Shared inspection layout: a 5:7 portrait with fixed status/equipment side
+## columns. Narrow windows scale the portrait while retaining text roles. Adapters supply
+## presentation rows; rules, equipment ownership and hidden information remain upstream.
 class_name CardPreviewController
 extends Control
 
@@ -26,30 +15,16 @@ const TEXT_CONTEXT: StringName = &"tcg_play"
 const HOVER_DELAY: float = 0.3
 ## Portrait card width-to-height ratio.
 const CARD_ASPECT: float = 5.0 / 7.0
-## Minimum width reserved for the gear column when it is visible. Both flank widths are authored
-## at the 1080p reference and multiplied by UITextStandard.growth_for_role in _apply_flank_widths,
-## tracking the responsive fonts the flank rows now use.
+## Authored TCG flank widths at 1080p; track role growth, never fill spare viewport width.
 const GEAR_PANEL_WIDTH: float = 200.0
-## Minimum width reserved for the Active Effects column when it is visible. 20% wider than the gear
-## column: the gear side is five fixed slot rows, while this side carries wrapping prose — the
-## Living-type rules, a resist's real coverage — and every pixel it lacks becomes another wrapped
-## line. The two flanks are therefore deliberately unequal, and _update_preview_size already sums
-## them independently, so the card still sits between them without either being clipped.
 const AURA_PANEL_WIDTH: float = 240.0
-## Gap between the three columns. Used both as the HBox separation constant and in the width
-## math in _update_preview_size — they must stay identical, hence the single constant.
+## Separation between adjacent inspection regions.
 const SPLIT_SEPARATION: float = 8.0
 ## Horizontal chrome between a flank column's outer width and the text inside it: the guild panel's
 ## 10px content margins plus a row plate's 6px ones, both sides.
 const FLANK_TEXT_INSET: float = 32.0
-## Most effect rows the Active Effects column will render. The column cannot scroll (every node
-## is MOUSE_FILTER_IGNORE), so anything beyond this collapses into a "+N more" line.
-##
-## Raised from 8 when the collector grew past auras and buffs to also state the creature's Living-
-## type rules, its live stance ability, its passive, every damage reduction and its dodge total: a
-## geared-up Icon under two auras now routinely produces a dozen rows, and at 8 the situational
-## half — the buffs and status a player is actually checking for — was the half that fell off.
-const MAX_AURA_ROWS: int = 14
+## Initial row pool. Additional rows are retained in the compact grid as needed.
+const INITIAL_AURA_ROWS: int = 14
 
 # ---------------------------------------------------------------------------
 # Pending hover state
@@ -73,11 +48,20 @@ var _static_mode: bool = false
 
 var _preview_panel: PanelContainer = null
 var _creature_panel: CardDetailCreaturePanel = null
+var _aura_scroll: ScrollContainer
+var _gear_scroll: ScrollContainer
+var _inspection_layout_queued := false
+var _inspection_interactive := false
+## Hosts opt in; browsing/Oracle views never acquire live match flanks.
+var match_context := false
+var hand_rect_provider: Callable
+var _split_host: Control
 
 # Aura side: styled PanelContainer wrapping a variable-length list of effect rows. Rows are
 # pooled (built once, then shown/hidden) rather than freed and rebuilt on every hover.
 var _aura_panel_container: PanelContainer = null
 var _aura_side: VBoxContainer = null
+var _aura_grid: GridContainer
 var _aura_rows: Array[AuraSlotDisplay] = []
 var _aura_overflow_label: Label = null
 
@@ -119,6 +103,12 @@ func _ready() -> void:
 	# the parent chain, so this catches the host's hide as well as our own.
 	visibility_changed.connect(_on_visibility_changed)
 	tree_exiting.connect(_on_tree_exiting)
+	get_viewport().size_changed.connect(_on_inspection_viewport_resized)
+
+func _on_inspection_viewport_resized() -> void:
+	if _preview_visible and not _static_mode:
+		_update_preview_size()
+		_position_preview(_pending_pos)
 
 func _process(delta: float) -> void:
 	if _pending_card != null and not _preview_visible:
@@ -157,6 +147,7 @@ func queue_preview(card_instance: TCGCardInstance, hover_global_pos: Vector2, is
 	# static embed) are not gated.
 	if not hover_info_enabled():
 		return
+	set_inspection_interactive(false)
 	_pending_card = card_instance
 	_pending_pos = hover_global_pos
 	_pending_is_hand = is_hand_card
@@ -169,12 +160,21 @@ func queue_preview(card_instance: TCGCardInstance, hover_global_pos: Vector2, is
 		_hover_timer = 0.0
 
 func _on_video_setting_changed(game: StringName, key: StringName) -> void:
-	if game == &"tcg" and key == &"hover_info" and not hover_info_enabled():
+	if game == &"tcg" and key in [&"hover_info",&""]:
 		hide_preview()
 
 ## Whether the hover-driven previews are enabled (Settings -> Video -> Card Hover Info).
 static func hover_info_enabled() -> bool:
-	return bool(MiniGameSettings.video_value(&"tcg", &"hover_info"))
+	return MiniGameSettings.video_index(&"tcg", &"hover_info")>0
+
+func show_match_status() -> bool:
+	return match_context and MiniGameSettings.video_index(&"tcg",&"hover_info")==2
+
+func _uses_key_value_effects() -> bool:
+	return false
+
+func _hand_avoid_rect() -> Rect2:
+	return hand_rect_provider.call() if match_context and hand_rect_provider.is_valid() else Rect2()
 
 ## Hide the preview and cancel any pending hover timer.
 func hide_preview() -> void:
@@ -200,6 +200,7 @@ func get_preview_rect() -> Rect2:
 ## Show the floating detail preview immediately (no hover delay) for a card, positioned at the
 ## given cursor location. Used by the deck builder's right-click toggle.
 func show_card_floating(card_instance: TCGCardInstance, hover_global_pos: Vector2) -> void:
+	set_inspection_interactive(true)
 	_pending_card = card_instance
 	_pending_pos = hover_global_pos
 	_pending_is_hand = true
@@ -212,18 +213,22 @@ func show_card_floating(card_instance: TCGCardInstance, hover_global_pos: Vector
 ## Used to embed this as a static detail view — no hover delay, no absolute positioning.
 ## Call again whenever the card data changes.
 func show_card_static(card: TCGCardInstance) -> void:
+	set_inspection_interactive(true)
 	_static_mode = true
 	_creature_panel.apply_guild_style(card.definition.faction)
 	_creature_panel.update_card(card, false, null, true)
 	_populate_gear_slots(card)
 	# No board state in the static/embedded view, so auras cannot be derived — column stays hidden.
 	_populate_aura_panel(card, null, true, true)
+	if not show_match_status():
+		_aura_panel_container.hide();_gear_panel_container.hide()
 	_style_preview_for_guild(card.definition.faction)
 	# Remove absolute sizing/positioning so the panel fills its parent container naturally.
 	_preview_panel.custom_minimum_size = Vector2.ZERO
 	_preview_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_preview_panel.visible = true
 	_preview_visible = true
+	_layout_preview_columns()
 
 # ---------------------------------------------------------------------------
 # Build
@@ -245,66 +250,44 @@ func _build_preview_panel() -> void:
 	_preview_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	add_child(_preview_panel)
 
-	# A plain Control between the panel and the columns, for the same reason card_slot.gd keeps a
-	# `_frame_host`: Control::get_minimum_size() ignores children — only Containers aggregate them —
-	# so this host reports zero and the columns can no longer inflate the panel that frames them.
-	#
-	# They used to. Wrapping text cannot report its true height until it has been laid out once at
-	# its real width, so on the frame a column was filled it measured every line as if the column
-	# were zero-wide: the Active Effects side asked for 1162 px where it truly needed 271, and the
-	# card column 1124 against 356. PanelContainer honoured those minimums, which is exactly why the
-	# first hover of a match covered the screen and then shrank over the next two hovers as the
-	# columns gradually retained a laid-out width. Deferring the reveal cannot fix it — a hidden
-	# control never lays out, so the inflation simply moved to the moment it was shown.
-	#
-	# The panel's size is therefore authoritative (_update_preview_size sets it outright) and the
-	# columns fit inside it. That is the intended design anyway: the effects column caps itself at
-	# MAX_AURA_ROWS and folds the rest into a "+N more" line rather than growing.
-	var split_host: Control = Control.new()
-	split_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	split_host.clip_contents = true
-	split_host.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_preview_panel.add_child(split_host)
-
-	var split: HBoxContainer = HBoxContainer.new()
-	split.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	split.add_theme_constant_override("separation", int(SPLIT_SEPARATION))
-	split.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	split.set_anchors_preset(Control.PRESET_FULL_RECT)
-	split_host.add_child(split)
-
-	# Left column: active effects — added to the HBox FIRST, which is what puts it on the left
-	# of the card. Hidden until the creature actually has something active.
+	# A plain host prevents wrapping content from inflating the bounded outer panel.
+	_split_host = Control.new()
+	_split_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_split_host.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_preview_panel.add_child(_split_host)
 	_aura_panel_container = PanelContainer.new()
-	_aura_panel_container.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_aura_panel_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_aura_panel_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_aura_panel_container.visible = false
-	split.add_child(_aura_panel_container)
-
-	_aura_side = _build_aura_panel()
-	_aura_panel_container.add_child(_aura_side)
-
-	# Centre column: creature detail at a fixed 5:7 portrait aspect ratio.
-	# Width is set in _update_preview_size; does not expand to fill spare space.
-	_creature_panel = _create_detail_panel()
-	_creature_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_creature_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_creature_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	split.add_child(_creature_panel)
-
-	# Right column: gear slots inside a guild-styled panel — hidden until gear is equipped.
-	# Mirror of the aura column above.
 	_gear_panel_container = PanelContainer.new()
-	_gear_panel_container.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_gear_panel_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_gear_panel_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_gear_panel_container.visible = false
-	split.add_child(_gear_panel_container)
-
+	for flank: PanelContainer in [_aura_panel_container, _gear_panel_container]:
+		flank.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		flank.hide()
+		_split_host.add_child(flank)
+	_aura_side = _build_aura_panel()
 	_gear_side = _build_gear_panel()
-	_gear_panel_container.add_child(_gear_side)
+	_aura_scroll = _wrap_inspection_list(_aura_panel_container, _aura_side)
+	_gear_scroll = _wrap_inspection_list(_gear_panel_container, _gear_side)
+	_gear_side.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_creature_panel = _create_detail_panel()
+	_creature_panel.inspection_font_roles = true
+	_creature_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	_split_host.add_child(_creature_panel)
+	_preview_panel.resized.connect(_layout_preview_columns)
+	_creature_panel.minimum_size_changed.connect(_queue_inspection_layout)
+	_aura_panel_container.minimum_size_changed.connect(_queue_inspection_layout)
+	_gear_panel_container.minimum_size_changed.connect(_queue_inspection_layout)
+	_aura_side.minimum_size_changed.connect(_queue_inspection_layout)
+	_gear_side.minimum_size_changed.connect(_queue_inspection_layout)
+
+func _wrap_inspection_list(panel: PanelContainer, body: VBoxContainer) -> ScrollContainer:
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	# Height is supplied from visible content; do not let cached scroll minima
+	# enlarge a flank beyond the card. No gesture is routed here.
+	scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(scroll)
+	body.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	scroll.add_child(body)
+	return scroll
 
 ## Alternate rulesets provide their detail view without replacing an initialized child.
 func _create_detail_panel() -> CardDetailCreaturePanel:
@@ -318,19 +301,25 @@ func _build_aura_panel() -> VBoxContainer:
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var header: Label = Label.new()
-	header.text = "ACTIVE EFFECTS"
+	header.text = "STATUS" if _uses_key_value_effects() else "ACTIVE EFFECTS"
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UITextStandard.attach(header, UITextStandard.Role.SECTION, {"context": TEXT_CONTEXT})
 	vbox.add_child(header)
 
+	_aura_grid = GridContainer.new()
+	_aura_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_aura_grid.add_theme_constant_override("h_separation",4)
+	_aura_grid.add_theme_constant_override("v_separation",2)
+	vbox.add_child(_aura_grid)
 	# Pool the rows up front so a hover never allocates. Unused rows are simply hidden.
-	for _i: int in range(MAX_AURA_ROWS):
+	for _i: int in range(INITIAL_AURA_ROWS):
 		var row: AuraSlotDisplay = AuraSlotDisplay.new()
+		row.compact_inspection = _uses_key_value_effects()
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		row.visible = false
 		_aura_rows.append(row)
-		vbox.add_child(row)
+		_aura_grid.add_child(row)
 
 	_aura_overflow_label = Label.new()
 	_aura_overflow_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -350,7 +339,7 @@ func _build_gear_panel() -> VBoxContainer:
 	# Row 1: Elemental Pips — shows active stacking elements on this card.
 	_elemental_pips_row = PanelContainer.new()
 	_elemental_pips_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_elemental_pips_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_elemental_pips_row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_elemental_pips_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var pips_style: StyleBoxFlat = StyleBoxFlat.new()
 	pips_style.bg_color = Color(0.0, 0.0, 0.0, 0.0)
@@ -390,6 +379,7 @@ func _build_gear_panel() -> VBoxContainer:
 	_potion_slot = GearSlotDisplay.new()
 
 	for slot: GearSlotDisplay in [_amulet_slot, _armor_slot, _weapon_slot, _shield_slot, _potion_slot]:
+		slot.compact_inspection = true
 		slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		vbox.add_child(slot)
@@ -422,35 +412,34 @@ func _show_pending() -> void:
 	_creature_panel.update_card(card, is_hand, board_state, is_player)
 	_populate_gear_slots(card)
 	_populate_aura_panel(card, board_state, is_player, is_hand)
+	if not show_match_status():
+		_aura_panel_container.hide();_gear_panel_container.hide()
 	_style_preview_for_guild(card.definition.faction)
 	_update_preview_size()
 	_position_preview(pos)
 	_preview_panel.visible = true
 	_preview_visible = true
 
-## Pins both flank columns to their target width. Called before the columns are populated (see
-## _show_pending) and again from _ready, so a fit_content label never measures its text in a
-## zero-width column. The widths depend only on the window, never on the card being shown.
-##
-## The flanks' text is UITextStandard-responsive, so the columns track the same growth their text
-## sees — a fixed-width column holding grown text would just wrap more, which is the original
-## "unreadable on some screens" defect in a new shape. BODY is the role the flank rows headline
-## with, so it sets the pace for the column.
+## Seed wrapping widths before population; layout replaces them with allocated widths.
 func _apply_flank_widths() -> void:
-	var growth: float = UITextStandard.growth_for_role(UITextStandard.Role.BODY, self)
-	var aura_w: float = AURA_PANEL_WIDTH * growth
-	var gear_w: float = GEAR_PANEL_WIDTH * growth
-	if _aura_panel_container != null:
-		_aura_panel_container.custom_minimum_size = Vector2(aura_w, 0)
-	if _gear_panel_container != null:
-		_gear_panel_container.custom_minimum_size = Vector2(gear_w, 0)
+	if _aura_grid != null: _aura_grid.columns = 1
+	var growth := UITextStandard.growth_for_role(UITextStandard.Role.BODY,self)
+	_set_flank_text_widths(AURA_PANEL_WIDTH*growth,GEAR_PANEL_WIDTH*growth)
 
-	# Pinning the COLUMN is not enough: the wrapping labels inside it are what get measured, and
-	# they are still at zero width until a layout pass runs. Push the usable width down to each of
-	# them too, so their first measurement is already the right one.
-	_aura_text_width = aura_w - FLANK_TEXT_INSET
-	_gear_text_width = gear_w - FLANK_TEXT_INSET
+func _set_flank_text_widths(aura_width: float, gear_width: float) -> void:
+	# Reserve panel and row padding before dividing the compact grid.
+	var columns := _aura_grid.columns if _aura_grid != null else 1
+	var key_width := 0.0
+	var value_width := 0.0
 	for row: AuraSlotDisplay in _aura_rows:
+		if row.visible and row.compact_inspection:
+			key_width = maxf(key_width,row.natural_key_width())
+			value_width = maxf(value_width,row.natural_value_width())
+	_aura_text_width = maxf(48.0,(aura_width-FLANK_TEXT_INSET-4.0*(columns-1))/columns)
+	_gear_text_width = maxf(48.0, gear_width-FLANK_TEXT_INSET)
+	for row: AuraSlotDisplay in _aura_rows:
+		row.key_column_width = key_width
+		row.value_column_width = value_width
 		row.set_content_width(_aura_text_width)
 	for slot: GearSlotDisplay in [_amulet_slot, _armor_slot, _weapon_slot, _shield_slot, _potion_slot]:
 		if slot != null:
@@ -461,44 +450,119 @@ func _apply_flank_widths() -> void:
 
 func _update_preview_size() -> void:
 	_preview_panel.scale = Vector2.ONE
-	var viewport: Vector2 = get_viewport_rect().size
-	if viewport.y < 100:
-		viewport = Vector2(1280.0, 720.0)
+	_layout_preview_columns()
 
-	var min_padding: float = 20.0
-	var target_height: float = min(viewport.y * 0.825, 750.0)
-	target_height = min(target_height, viewport.y - min_padding * 2)
-	# A single-card inspection keeps its portrait aspect within the available width.
-	# Flanked battle inspections retain their separate active-effects/equipment contract.
-	if not _aura_panel_container.visible and not _gear_panel_container.visible:
-		target_height = minf(target_height, (viewport.x - min_padding * 2) / CARD_ASPECT)
+## Rich text settles its minimum after first show. Reapply the allocated portrait
+## rectangle when that happens; a stale minimum must not leave it oversized.
+func _queue_inspection_layout() -> void:
+	if _inspection_layout_queued: return
+	_inspection_layout_queued = true
+	_settle_inspection_layout.call_deferred()
 
-	# Card detail column: fixed 5:7 portrait ratio, never expands beyond this width.
-	var creature_width: float = target_height * CARD_ASPECT
+func _settle_inspection_layout() -> void:
+	_inspection_layout_queued = false
+	if _preview_visible:
+		_layout_preview_columns()
+		if not _static_mode: _position_preview(_pending_pos)
 
-	# Already applied by _apply_flank_widths() before the columns were filled; re-derived here only
-	# to add them up.
-	var aura_width: float = _aura_panel_container.custom_minimum_size.x
-	var gear_width: float = _gear_panel_container.custom_minimum_size.x
+func _layout_preview_columns() -> void:
+	if _creature_panel == null: return
+	var viewport := _preview_panel.size if _static_mode else get_viewport_rect().size
+	var available := Vector2(maxf(1.0,viewport.x-32.0),maxf(1.0,viewport.y-32.0))
+	var hand := _hand_avoid_rect()
+	if hand.has_area():
+		if hand.size.y>hand.size.x: available.x = minf(available.x,maxf(1,hand.position.x-32))
+		else: available.y = minf(available.y,maxf(1,hand.position.y-24))
+	var top_margin := float(CombatLogController.bar_height()+8) if match_context else 16.0
+	available.y = maxf(1,available.y-maxf(0,top_margin-16))
+	var growth := UITextStandard.growth_for_role(UITextStandard.Role.BODY,self)
+	var aura_width := _preferred_status_width(growth) if _aura_panel_container.visible else 0.0
+	var gear_width := GEAR_PANEL_WIDTH*growth if _gear_panel_container.visible else 0.0
+	var gaps := SPLIT_SEPARATION*(int(aura_width>0)+int(gear_width>0))
+	var flank_budget := maxf(0.0,available.x-gaps-minf(128.0,available.x*.25))
+	var flank_total := aura_width+gear_width
+	if flank_total>flank_budget and flank_total>0:
+		aura_width *= flank_budget/flank_total
+		gear_width *= flank_budget/flank_total
+	_set_flank_text_widths(aura_width,gear_width)
+	var height_limit := minf(available.y,viewport.y*.825)
+	# Once a dense list needs two tables, preserve both widths on deferred relayout.
+	if _uses_key_value_effects() and _aura_panel_container.visible and (_aura_grid.columns==2 or _aura_side.get_combined_minimum_size().y+20.0>height_limit):
+		_aura_grid.columns = 2
+		aura_width = minf(maxf(AURA_PANEL_WIDTH*growth,_preferred_status_width(growth,false))*2+4,flank_budget)
+		_set_flank_text_widths(aura_width,gear_width)
+	if aura_width>0:aura_width=maxf(aura_width,_aura_panel_container.get_combined_minimum_size().x)
+	if gear_width>0:gear_width=maxf(gear_width,_gear_panel_container.get_combined_minimum_size().x)
+	var flank_span := aura_width+gear_width
+	var card_height := minf(minf(viewport.y*.825,750.0),(available.x-flank_span-gaps)/CARD_ASPECT)
+	card_height = maxf(1.0,minf(card_height,available.y))
+	var card_width := card_height*CARD_ASPECT
+	# Card composition has its own reference canvas; fit it uniformly so child
+	# minimum sizes cannot distort the portrait in a narrow two-panel inspection.
+	var logical_height := maxf(750.0,card_height)
+	_creature_panel.custom_minimum_size = Vector2.ZERO
+	_creature_panel.set_inspection_scale(card_height/logical_height)
+	_creature_panel.scale_to_height(logical_height)
+	_creature_panel.size = Vector2(logical_height*CARD_ASPECT,logical_height)
+	_creature_panel.scale = Vector2.ONE*(card_height/logical_height)
+	# Match flanks retain the original card-height silhouette, including empty gear slots.
+	if not _static_mode:
+		_preview_panel.custom_minimum_size = Vector2.ZERO
+		_preview_panel.size = Vector2(card_width+flank_span+gaps,card_height)
+	var card_x := aura_width+SPLIT_SEPARATION if aura_width>0 else 0.0
+	_creature_panel.position = Vector2(card_x,0)
+	if aura_width>0:
+		_aura_panel_container.position = Vector2.ZERO
+		_aura_panel_container.size = Vector2(aura_width,card_height)
+	if gear_width>0:
+		_gear_panel_container.position = Vector2(card_x+card_width+SPLIT_SEPARATION,0)
+		_gear_panel_container.size = Vector2(gear_width,card_height)
 
-	# Total panel width includes each flanking column only when that column is visible.
-	var total_width: float = creature_width
-	if _aura_panel_container != null and _aura_panel_container.visible:
-		total_width += SPLIT_SEPARATION + aura_width
-	if _gear_panel_container != null and _gear_panel_container.visible:
-		total_width += SPLIT_SEPARATION + gear_width
-	total_width = min(total_width, viewport.x - min_padding * 2)
+func _preferred_status_width(growth: float, enforce_limit := true) -> float:
+	var limit := AURA_PANEL_WIDTH*growth
+	if not _uses_key_value_effects():return limit
+	var keys := 0.0;var values := 0.0
+	for row: AuraSlotDisplay in _aura_rows:
+		if not row.visible:continue
+		keys=maxf(keys,row.natural_key_width());values=maxf(values,row.natural_value_width())
+	var header := _aura_side.get_child(0) as Label
+	var heading := header.get_theme_font("font").get_string_size(header.text,HORIZONTAL_ALIGNMENT_LEFT,-1,header.get_theme_font_size("font_size")).x+20
+	var desired := maxf(heading,keys+values+FLANK_TEXT_INSET+12)
+	return minf(limit,desired) if enforce_limit else desired
 
-	_creature_panel.custom_minimum_size = Vector2(creature_width, 0)
+func _inspection_content_height(panel: PanelContainer, body: VBoxContainer) -> float:
+	var chrome := panel.get_theme_stylebox("panel").get_minimum_size().y
+	return body.get_combined_minimum_size().y+chrome
 
-	_preview_panel.custom_minimum_size = Vector2(total_width, target_height)
-	_preview_panel.size = Vector2(total_width, target_height)
+## Battle inspection remains transparent. Only deliberate card-rule reading scrolls.
+func set_inspection_interactive(enabled: bool) -> void:
+	_inspection_interactive = enabled
+	if _creature_panel != null:
+		for label: RichTextLabel in [_creature_panel._atk_ability_text,_creature_panel._def_ability_text,_creature_panel._passive_ability_text]:
+			if label != null: label.scroll_active = enabled
+	for scroll: ScrollContainer in [_aura_scroll, _gear_scroll]:
+		scroll.mouse_filter = Control.MOUSE_FILTER_STOP if enabled else Control.MOUSE_FILTER_IGNORE
+		scroll.get_v_scroll_bar().mouse_filter = scroll.mouse_filter
 
-	# Scale the creature panel's fonts to the final height *now*, before the container lays it
-	# out. The creature panel expand-fills to ~target_height inside the HBox, so this matches its
-	# laid-out height and keeps its minimum size correct on the first show — preventing the
-	# intermittent oversize/stretch that happened when the deferred resized scaling ran first.
-	_creature_panel.scale_to_height(target_height)
+func scroll_inspection(_direction: float, _at: Vector2) -> bool:
+	# Status/equipment are fixed inspection surfaces; keep the existing call seam.
+	return false
+
+func scroll_primary_inspection(direction: float, _prefer_equipment := false) -> void:
+	if _inspection_interactive: _creature_panel.scroll_rules(direction)
+
+func _input(event: InputEvent) -> void:
+	if not _preview_visible or _static_mode or not _inspection_interactive: return
+	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		var direction := 1.0 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1.0
+		if scroll_inspection(direction, event.position):
+			get_viewport().set_input_as_handled()
+		elif _creature_panel.get_global_rect().has_point(event.position):
+			_creature_panel.scroll_rules(direction)
+			get_viewport().set_input_as_handled()
+
+	elif event is InputEventPanGesture and scroll_inspection(event.delta.y, event.position):
+		get_viewport().set_input_as_handled()
 
 func _position_preview(hovered_card_global_pos: Vector2) -> void:
 	var viewport_size: Vector2 = get_viewport_rect().size
@@ -524,19 +588,24 @@ func _position_preview(hovered_card_global_pos: Vector2) -> void:
 	panel_size.x = minf(panel_size.x, viewport_size.x - margin * 2.0)
 	panel_size.y = minf(panel_size.y, viewport_size.y - margin * 2.0)
 
+	var hand := _hand_avoid_rect()
+	if hand.has_area():
+		_preview_panel.scale = Vector2.ONE
+		var top := maxf(margin,CombatLogController.bar_height()+8)
+		var right := hand.position.x-16 if hand.size.y>hand.size.x else viewport_size.x-margin
+		var bottom := viewport_size.y-margin if hand.size.y>hand.size.x else hand.position.y-16
+		var x := right-panel_size.x if hand.size.y>hand.size.x else hovered_card_global_pos.x-panel_size.x-20
+		_preview_panel.position=Vector2(clampf(x,margin,maxf(margin,right-panel_size.x)),clampf(hovered_card_global_pos.y-panel_size.y*.5,top,maxf(top,bottom-panel_size.y)))
+		return
 	var cursor: Vector2 = hovered_card_global_pos
 	var cursor_offset: float = 20.0
 	var right_space: float = viewport_size.x - margin - cursor.x - cursor_offset
 	var left_space: float = cursor.x - cursor_offset - margin
 	var place_right: bool = panel_size.x <= right_space \
 		or (panel_size.x > left_space and right_space >= left_space)
-	var side_space: float = right_space if place_right else left_space
-	# On a genuinely narrow layout neither side can hold the authored card. Scale
-	# the complete preview uniformly rather than stretching it or covering the
-	# finger/source point. Ordinary landscape windows remain at scale 1.
-	var preview_scale: float = minf(1.0, maxf(0.1, side_space) / panel_size.x)
-	_preview_panel.scale = Vector2.ONE * preview_scale
-	panel_size *= preview_scale
+	# Preserve readable UI font floors. When neither side fits, the bounded preview
+	# overlaps the source and is clamped to the screen rather than shrinking all text.
+	_preview_panel.scale = Vector2.ONE
 
 	# Float beside the source and vertically centre it. This keeps the field above
 	# and below the pressed card readable while horizontal flipping avoids the edge.
@@ -578,9 +647,9 @@ func _populate_elemental_pips(card: TCGCardInstance) -> void:
 			var elem_name: String = Constants.ElementType.keys()[element]
 			parts.append("[color=#%s]%s %d[/color]" % [hex, elem_name, count])
 	if parts.is_empty():
-		_elemental_pips_text.bbcode_text = "[color=#8A90A2]—[/color]"
+		_elemental_pips_text.text = "[color=#8A90A2]—[/color]"
 	else:
-		_elemental_pips_text.bbcode_text = "  ".join(parts)
+		_elemental_pips_text.text = "  ".join(parts)
 
 ## Fills the left column from ActiveEffectCollector and hides it when there is nothing to show.
 ## board_state may be null (hand cards, deck builder) — auras need the live board, so without it
@@ -601,26 +670,32 @@ func _populate_aura_panel(card: TCGCardInstance, board_state: TCGBoardState, is_
 		return
 
 	var effects: Array[Dictionary] = ActiveEffectCollector.collect(card, board_state, is_player)
-	var shown: int = mini(effects.size(), MAX_AURA_ROWS)
+	populate_inspection_effects(effects)
 
-	for i: int in range(_aura_rows.size()):
-		var row: AuraSlotDisplay = _aura_rows[i]
-		if i < shown:
-			row.visible = true
+## Shared row schema; adapters own the meaning and redaction of their data.
+func populate_inspection_effects(effects: Array[Dictionary]) -> void:
+	while _aura_rows.size() < effects.size():
+		var row := AuraSlotDisplay.new()
+		row.compact_inspection = _uses_key_value_effects()
+		_aura_grid.add_child(row)
+		_aura_rows.append(row)
+	for index: int in _aura_rows.size():
+		var row := _aura_rows[index]
+		row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.visible = index < effects.size()
+		if row.visible:
 			row.set_content_width(_aura_text_width)
-			row.update_effect(effects[i])
-		else:
-			row.visible = false
-
-	var hidden: int = effects.size() - shown
-	_aura_overflow_label.text = "+%d more" % hidden
-	_aura_overflow_label.visible = hidden > 0
-
+			row.update_effect(effects[index])
+	_aura_overflow_label.hide()
 	_aura_panel_container.visible = not effects.is_empty()
+	_aura_scroll.scroll_vertical = 0
 
 func _populate_gear_slots(card: TCGCardInstance) -> void:
+	_gear_scroll.scroll_vertical = 0
 	for slot: GearSlotDisplay in [_amulet_slot, _armor_slot, _weapon_slot, _shield_slot, _potion_slot]:
 		slot.set_content_width(_gear_text_width)
+		slot.show()
+	_elemental_pips_row.show()
 	_populate_elemental_pips(card)
 	_amulet_slot.update_slot(card.equipped_amulet, "Amulet", "")
 	_armor_slot.update_slot(card.equipped_armor, "Armor", "")

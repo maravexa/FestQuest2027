@@ -990,11 +990,17 @@ func open_editor(view: int, preselect_card_id: StringName = &"") -> void:
 			_close_editor();return
 		var elements: Control = provider.create_editor(view, preselect_card_id)
 		if elements == null:_close_editor();return
+		var contract_error := TCGRulesetProvider.screen_contract_error(elements)
+		if not contract_error.is_empty():
+			push_warning("Ruleset '%s' editor '%s' %s." % [provider.ruleset_id(), view, contract_error])
+			TCGRulesetProvider.release_rejected_screen(elements)
+			_close_editor()
+			return
 		loading.queue_free()
 		elements.z_index = 100
 		_editor_overlay = elements
+		elements.closed.connect(_close_provider_editor.bind(elements.get_instance_id()), CONNECT_DEFERRED)
 		add_child(elements)
-		elements.closed.connect(_close_editor)
 		return
 
 	var path: String = _editor_scene_path(view)
@@ -1059,6 +1065,10 @@ func _view_to_builder_tab(view: int) -> int:
 
 func _cancel_navigation_for_quit() -> void:
 	_close_editor()
+
+func _close_provider_editor(screen_id: int) -> void:
+	if is_instance_valid(_editor_overlay) and _editor_overlay.get_instance_id() == screen_id:
+		_close_editor()
 
 func _close_editor() -> void:
 	if _editor_overlay != null:

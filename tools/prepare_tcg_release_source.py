@@ -11,6 +11,8 @@ import re
 import shutil
 import subprocess
 
+import recovery_build_manifest
+
 
 ROOT = Path(__file__).resolve().parents[1]
 # These asset trees must also be excluded by every selected TCG export preset.
@@ -47,6 +49,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, default=ROOT)
     parser.add_argument('--output', type=Path, required=True, help='New disposable directory')
+    parser.add_argument('--native-targets', nargs='+', choices=['linux', 'windows', 'android'], default=['linux', 'windows', 'android'], help='Explicit targeted staging; default requires every supported native artifact')
     args = parser.parse_args()
     source = args.source.resolve()
     output = args.output.resolve()
@@ -79,6 +82,8 @@ def main() -> int:
     staged: dict[str, str] = {}
     stripped = []
     for name in sorted(set(paths)):
+        if name == recovery_build_manifest.MANIFEST.as_posix():
+            continue  # Regenerated below; a stale generated file is never a release input.
         if not name or any(name == p or name.startswith(p + '/') for p in EXCLUDED_IMPORT_ROOTS):
             continue
         path = source / name
@@ -100,13 +105,9 @@ def main() -> int:
     # ignored by Git. Copy them explicitly so a clean release tree cannot silently export the UI
     # without its Original rules engine.
     native_payload = source / NATIVE_MOD_PAYLOAD
-    required_native = (
-        "build-info.json",
-        "iconic_elements.gdextension",
-        "iconic_elements_native.linux.x86_64.so",
-        "iconic_elements_native.windows.x86_64.dll",
-        "libiconic_elements_native.android.arm64.so",
-    )
+    required_native = ["build-info.json", "iconic_elements.gdextension"] + [
+        recovery_build_manifest.NATIVE_LIBRARIES[target] for target in dict.fromkeys(args.native_targets)
+    ]
     for filename in required_native:
         path = native_payload / filename
         if not path.is_file() or path.stat().st_size == 0:
@@ -119,12 +120,16 @@ def main() -> int:
         shutil.copymode(path, dest)
         originals[name] = digest(data)
         staged[name] = digest(data)
+    recovery_manifest = recovery_build_manifest.write(output, args.native_targets)
+    generated_name = recovery_manifest.relative_to(output).as_posix()
+    staged[generated_name] = digest(recovery_manifest.read_bytes())
     templates = source / 'build/templates'
     if templates.is_dir():
         shutil.copytree(templates, output / 'build/templates')
         (output / 'build/.gdignore').touch()
     report = {
         'source': str(source), 'output': str(output), 'presets': selected,
+        'native_targets': args.native_targets, 'generated_recovery_manifest': generated_name,
         'omitted_asset_roots': list(EXCLUDED_IMPORT_ROOTS), 'stripped_card_models': stripped,
         'source_sha256': originals, 'staged_sha256': staged,
     }

@@ -380,12 +380,12 @@ func _build_ui() -> void:
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 48)
 	margin.add_theme_constant_override("margin_right", 48)
-	margin.add_theme_constant_override("margin_top", int(ProfileBar.BAR_BOTTOM + 16))
-	margin.add_theme_constant_override("margin_bottom", 40)
+	margin.add_theme_constant_override("margin_top", int(ProfileBar.BAR_BOTTOM + 8))
+	margin.add_theme_constant_override("margin_bottom", 12)
 	add_child(margin)
 
 	var column: VBoxContainer = VBoxContainer.new()
-	column.add_theme_constant_override("separation", 20)
+	column.add_theme_constant_override("separation", 8)
 	margin.add_child(column)
 
 	column.add_child(_build_header_line())
@@ -474,6 +474,7 @@ func _build_season_page(index: int, page_index: int, populate: bool = true) -> C
 	board_margin.add_child(scroll)
 	var tiers_box := GridContainer.new()
 	tiers_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tiers_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tiers_box.add_theme_constant_override("h_separation", 16)
 	tiers_box.add_theme_constant_override("v_separation", 16)
 	scroll.add_child(tiers_box)
@@ -500,7 +501,7 @@ func _build_header_line() -> Control:
 	var line := BoxContainer.new()
 	line.resized.connect(func() -> void: line.vertical = minf(line.size.x, get_viewport_rect().size.x) < 700)
 	line.add_theme_constant_override("separation", 8)
-	line.custom_minimum_size = Vector2(0, HEADER_LINE_HEIGHT)
+	line.custom_minimum_size = Vector2(0, 48)
 
 	var title: Label = Label.new()
 	# Gold, not the heading default's white — it matches the season caption beside it and the
@@ -508,6 +509,7 @@ func _build_header_line() -> Control:
 	# afterwards: UITextStandard owns the colour and re-applies it on every resize.
 	MenuStyle.style_heading(title, "BOUNTY BOARD", 32, MenuStyle.COIN_GOLD)
 	title.clip_text = true
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	line.add_child(_header_half(title))
 
 	_season_caption = _make_subtitle_label("", HORIZONTAL_ALIGNMENT_CENTER)
@@ -526,7 +528,7 @@ func _header_half(label: Label) -> Control:
 	var half: Control = Control.new()
 	half.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	half.size_flags_stretch_ratio = 1.0
-	half.custom_minimum_size = Vector2(0, 64)
+	half.custom_minimum_size = Vector2(0, 48)
 	label.set_anchors_preset(Control.PRESET_FULL_RECT)
 	half.add_child(label)
 	return half
@@ -688,9 +690,11 @@ func _on_visibility_changed() -> void:
 ## from the season: S25 follows the win-based track (Common always open), S26 is all-or-nothing on
 ## its cheat unlock, and an unreleased season renders every poster greyed-out as "Coming Soon".
 func _layout_tier_grid(scroll: ScrollContainer, box: GridContainer) -> void:
-	box.columns = clampi(int((scroll.size.x+16) / 296),1,maxi(1,box.get_child_count()))
+	var landscape := get_viewport_rect().size.x >= get_viewport_rect().size.y
+	box.columns = maxi(1, box.get_child_count()) if landscape else mini(2, maxi(1, box.get_child_count()))
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED if landscape else ScrollContainer.SCROLL_MODE_AUTO
 	for poster in box.get_children():
-		poster.custom_minimum_size.y = maxf(520, scroll.size.y)
+		poster.custom_minimum_size = Vector2(0, maxf(0, scroll.size.y - 2) if landscape else 420)
 
 func _fill_tiers(box: GridContainer, season_index: int, phased: bool = false) -> void:
 	var phase_started := Time.get_ticks_usec()

@@ -4,6 +4,14 @@ const Metrics = preload("res://shared/util/runtime_work_metrics.gd")
 const Backend = preload("res://mods/iconic_elements/scripts/backend.gd")
 const Presentation = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
 const Customization = preload("res://mods/iconic_elements/scripts/card_customization.gd")
+const Recovery = preload("res://mods/iconic_elements/scripts/match_recovery.gd")
+signal recovery_changed
+var _recovery_setup: Dictionary = {}
+var _recovery_journal: Array[Dictionary] = []
+var _recovery_initial_digest := ""
+var _recovery_error := ""
+var _recovery_bytes := 0
+var _recovery_replaying := false
 var cards: Dictionary = {}
 var players: Array = []
 var turn := 0
@@ -70,6 +78,16 @@ func start(catalogue: Dictionary, decks: Array, marks: Array, seed_value: int = 
 	if not response.get("ok", false):
 		error = str(response.get("error", "Unable to start Original rules."))
 		return false
+	_recovery_setup = {"decks": decks.duplicate(true), "marks": marks.duplicate(), "seed": seed_value & 0xffffffff,
+		"starting_side": starting_side if starting_side in [0, 1] else -1, "pets": starting_pets.duplicate(), "customizations": {}}
+	for id: String in catalogue:
+		var changes: Dictionary = catalogue[id].get("mod_override", {})
+		if not changes.is_empty(): _recovery_setup.customizations[id] = changes.duplicate(true)
+	_recovery_journal.clear()
+	_recovery_error = ""
+	_recovery_bytes = 0
+	_recovery_initial_digest = Recovery.digest(response)
+	remove_meta("iconic_elements_sandbox_used")
 	cards = catalogue.duplicate(true)
 	players.clear()
 	log.clear()
@@ -90,20 +108,24 @@ func start(catalogue: Dictionary, decks: Array, marks: Array, seed_value: int = 
 	for side in 2:
 		players[side]["portrait_card_id"] = str(Presentation.deck_portrait_id(cards, decks[side]))
 	log.append("Original Elements match started.")
+	if not _recovery_replaying: recovery_changed.emit()
 	return players.size() == 2
 
 func configure_level(level: Dictionary) -> void:
 	if _backend == null or players.size() != 2:
 		return
-	var response: Dictionary = _backend.request({"cmd": "configure", "side": 1,
+	var command := {"cmd": "configure", "side": 1,
 		"hp": int(level.get("hp", 100)), "mark_power": int(level.get("mark_power", 1)),
 		"draw_power": int(level.get("draw_power", 1)), "deck_power": int(level.get("deck_power", 1)),
-		"low_hand_draw": bool(level.get("low_hand_draw", false))})
+		"low_hand_draw": bool(level.get("low_hand_draw", false))}
+	var response: Dictionary = _backend.request(command)
 	if response.get("ok", false):
 		_adopt_state(response.state)
 		level_id = int(level.get("id", 1))
 		players[1].name = str(level.get("opponent_name", level.get("name", "Opponent")))
 		players[1]["deck_name"] = str(level.get("deck_name", players[1].name))
+		_record_recovery(command, response)
+		if not _recovery_replaying: recovery_changed.emit()
 	else:
 		error = str(response.get("error", "Unable to configure Original challenge."))
 
@@ -361,6 +383,8 @@ func sandbox_edit(change: Dictionary) -> bool:
 		return false
 	_adopt_state(response.get("state", {}))
 	set_meta("iconic_elements_sandbox_used", true)
+	_record_recovery(command, response)
+	if not _recovery_replaying: recovery_changed.emit()
 	error = ""
 	return true
 
@@ -410,6 +434,8 @@ func _commit(command: Dictionary) -> bool:
 	for event: Dictionary in events:
 		if int(event.get("id", 0)) > previous_event_sequence:
 			event["blocks_input"] = blocks_input
+	_record_recovery(command, response)
+	if not _recovery_replaying: recovery_changed.emit()
 	Metrics.record(&"elements.commit", Time.get_ticks_usec() - commit_started, {"accepted": true})
 	error = ""
 	return true
@@ -693,12 +719,9 @@ func _record_observations(observations: Array, previous: Array) -> void:
 			if observation.has("hp_after"):
 				event["hp_after"] = int(observation.hp_after)
 				event["max_hp"] = int(observation.get("max_hp", 100))
-			var viewers: Array[int] = []
-			for viewer: int in [-1, 0, 1]:
-				if (_identity_hidden(source_side, previous) and viewer != source_side) or (_identity_hidden(target_side, previous) and viewer != target_side):
-					continue
-				viewers.append(viewer)
-			event["visible_to"] = viewers
+			event["source_cloaked"] = _identity_hidden(source_side, previous)
+			event["target_cloaked"] = _identity_hidden(target_side, previous)
+			event["visible_to"] = [-1, 0, 1]
 			_emit_event(event)
 		elif observation.get("type") == "ability_target":
 			var event := observation.duplicate(true)
@@ -783,7 +806,7 @@ func _record_observations(observations: Array, previous: Array) -> void:
 				event["attack_after"] = int(observation.attack_after)
 			var viewers: Array[int] = []
 			for viewer: int in [-1, 0, 1]:
-				if not _identity_hidden(target_side, previous) or viewer == target_side:
+				if str(event.get("target_kind", "")) == "player" or not _identity_hidden(target_side, previous) or viewer == target_side:
 					viewers.append(viewer)
 			if _identity_hidden(int(event.get("source_side", -1)), previous):
 				# Health can be public while its source remains cloaked.
@@ -995,10 +1018,29 @@ func visible_events(viewer: int) -> Array:
 		var visible: Dictionary = event.duplicate(true)
 		if (visible.get("private", false) and int(visible.get("side", -1)) != viewer) or (visible.has("visible_to") and viewer not in visible.visible_to):
 			visible = {"id": event.id, "type": event.type, "side": event.side, "hidden": true}
+		if str(visible.get("type", "")) == "attack_target" and not bool(visible.get("hidden", false)):
+			visible = _public_attack(visible, viewer)
 		visible.erase("private")
 		visible.erase("visible_to")
 		result.append(visible)
 	return result
+
+func _public_attack(event: Dictionary, viewer: int) -> Dictionary:
+	for role: String in ["source", "target"]:
+		var hidden: bool = bool(event.get(role + "_cloaked", false)) and int(event.get(role + "_side", -1)) != viewer and str(event.get(role + "_kind", "")) != "player"
+		event[role + "_hidden"] = hidden
+		if hidden:
+			event[role + "_uid"] = -1
+			event[role + "_slot"] = -1
+			event.erase(role + "_card_id")
+			if role == "source":
+				event["element"] = 0
+				event.erase("source_frozen_after")
+				event.erase("source_delayed_after")
+			else:
+				for key: String in ["state_after", "hp_after", "max_hp", "target_charges_after"]: event.erase(key)
+		event.erase(role + "_cloaked")
+	return event
 
 func view_for_side(side: int) -> Dictionary:
 	var visible_players: Array = []
@@ -1026,6 +1068,9 @@ func view_for_side(side: int) -> Dictionary:
 		"timer_seconds": timer_seconds, "timer_duration": timer_duration}
 
 func receive_view(snapshot: Dictionary) -> void:
+	# A remote display never becomes an authoritative recovery source.
+	_recovery_setup.clear()
+	_recovery_journal.clear()
 	players = snapshot.get("players", []).duplicate(true)
 	turn = int(snapshot.get("turn", 0))
 	opening_side = int(snapshot.get("opening_side", opening_side if opening_side in [0, 1] else turn))
@@ -1062,3 +1107,42 @@ func _wire_value(value: Variant) -> Variant:
 			result.append(_wire_value(item))
 		return result
 	return null if value is Object else value
+
+func _record_recovery(command: Dictionary, response: Dictionary) -> void:
+	if not _recovery_error.is_empty(): return
+	if _recovery_journal.size() >= Recovery.MAX_COMMANDS:
+		_recovery_error = "Recovery command limit reached; the previous save is retained."
+		return
+	var resolved: Dictionary = Recovery.resolved(command, response)
+	if resolved.is_empty():
+		_recovery_error = "This native action cannot be recovered by this adapter version."
+		return
+	var bytes: int = JSON.stringify(resolved).length() + 128
+	if not Recovery.bounded(resolved) or bytes > 65536 or _recovery_bytes + bytes > Recovery.MAX_BYTES / 2:
+		_recovery_error = "Recovery command size limit reached; the previous save is retained."
+		return
+	_recovery_bytes += bytes
+	_recovery_journal.append({"command": resolved, "digest": Recovery.digest(response)})
+
+func export_recovery_header(include_base: bool = true) -> Dictionary:
+	return Recovery.export_header(self, include_base)
+
+func export_recovery_commands(first: int, count: int) -> Dictionary:
+	return Recovery.export_commands(self, first, count)
+
+func export_recovery() -> Dictionary:
+	return Recovery.export_match(self)
+
+func restore_recovery(payload: Dictionary) -> Dictionary:
+	return Recovery.restore_match(self, payload)
+
+func restore_recovery_async(payload: Dictionary, guard: Callable = Callable()) -> Dictionary:
+	return await Recovery.restore_match_async(self, payload, guard)
+
+## Missing export fingerprints disable durable recovery, never ordinary match play.
+func recovery_capability() -> Dictionary:
+	var backend: RefCounted = _backend if _backend != null else Backend.new()
+	if not backend.is_available(): return Recovery.failure(backend.error)
+	if Recovery.identity(backend).is_empty():
+		return Recovery.failure("Durable recovery is unavailable in this build. Existing saved matches are preserved.")
+	return {"ok": true}

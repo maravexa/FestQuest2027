@@ -33,6 +33,7 @@ func _ready() -> void:
 	if not ProfileGuard.require_isolated("Mod extension contracts"):
 		get_tree().quit(2)
 		return
+	_test_pack_identity_ownership()
 	var registry: Node = Registry.new()
 	var hook := Hook.new()
 	registry.register_mod(hook)
@@ -77,7 +78,7 @@ func _ready() -> void:
 	check(not Validation.errors("brawl_stage", bad_stage).is_empty(), "shared stage editor/import validator rejects negative platform extent")
 
 	var special: CardDefinition = ModLoader._convert_mod_card({"id": "pulse", "card_class": "SPECIAL", "base_health": 1}, "contract_fixture")
-	CardDatabase.register_mod_card(special)
+	CardDatabase.register_mod_card(special, "contract_fixture")
 	check(not TDRosterPolicy.supports(special) and not TDSpecialCatalog.support_error(special).is_empty(), "installed unsupported Special exposes a useful eligibility reason")
 	check(TDSpecialCatalog.register_profile(special, {"kind": "damage", "damage": 3, "radius_cells": 1.5}, &"contract_fixture") and TDRosterPolicy.is_eligible(special, false), "registered MOD Special is selectable through the normal TD roster policy")
 	check(TDSpecialCatalog.describe(special).damage == 3, "normal TD runtime receives registered effect profile")
@@ -171,3 +172,50 @@ func write_json(path: String, value: Variant) -> void:
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	file.store_string(JSON.stringify(value))
 	file.close()
+
+func _test_pack_identity_ownership() -> void:
+	var root := "user://mods/ownership_fixture/"
+	var packs := ["ownership", "ownership_child", "ownership_duplicate"]
+	var image := Image.create(2, 2, false, Image.FORMAT_RGBA8)
+	image.fill(Color.RED)
+	for pack: String in packs:
+		var folder := root.path_join(pack) + "/"
+		DirAccess.make_dir_recursive_absolute(folder + "art")
+		write_json(folder + "mod.json", {"mod_id": pack, "name": pack, "version": "1"})
+	write_json(root + "ownership/cards.json", [{"id": "child_shared", "base_health": 7}])
+	image.save_png(root + "ownership/art/child_shared.png")
+	ModLoader._load_mod(root + "ownership/", "ownership")
+	write_json(root + "ownership_child/cards.json", [{"id": "unique", "base_health": 8}])
+	image.save_png(root + "ownership_child/art/unique.png")
+	ModLoader._load_mod(root + "ownership_child/", "ownership_child")
+	check(CardDatabase.get_card(&"mod_ownership_child_unique") != null, "overlapping pack names can coexist without renaming public IDs")
+	ModLoader.unregister_mod("ownership")
+	check(CardDatabase.get_card(&"mod_ownership_child_unique") != null and not ModLoader.get_mod_art_path(&"mod_ownership_child_unique").is_empty(), "unloading shorter pack retains longer pack cards and artwork")
+	ModLoader._load_mod(root + "ownership/", "ownership")
+	write_json(root + "ownership_child/cards.json", [{"id": "shared", "base_health": 99}, {"id": "sibling"}])
+	image.save_png(root + "ownership_child/art/shared.png")
+	ModLoader.reload_mod("ownership_child")
+	check(CardDatabase.get_card(&"mod_ownership_child_shared").hp == 7 and CardDatabase.get_card(&"mod_ownership_child_sibling") == null, "colliding public ID rejects whole incoming card file and preserves existing source")
+	check(ModLoader.get_mod_art_path(&"mod_ownership_child_shared") == root + "ownership/art/child_shared.png", "conflicting artwork cannot replace another pack's art")
+	ModLoader.unregister_mod("ownership_child")
+	check(CardDatabase.get_card(&"mod_ownership_child_shared").hp == 7, "unloading rejected pack cannot remove original owner")
+	# Art-only content also owns its identity before any matching card is installed.
+	image.save_png(root + "ownership/art/child_art_only.png")
+	ModLoader._load_mod_art(root + "ownership/art/", "ownership")
+	write_json(root + "ownership_child/cards.json", [{"id": "art_only"}])
+	ModLoader._load_mod(root + "ownership_child/", "ownership_child")
+	check(CardDatabase.get_card(&"mod_ownership_child_art_only") == null and ModLoader.get_mod_art_path(&"mod_ownership_child_art_only") == root + "ownership/art/child_art_only.png", "art-only owner prevents a later pack's colliding card import")
+	write_json(root + "ownership_duplicate/cards.json", [{"id": "twice"}, {"id": "twice"}])
+	ModLoader._load_mod(root + "ownership_duplicate/", "ownership_duplicate")
+	check(CardDatabase.get_card(&"mod_ownership_duplicate_twice") == null, "duplicate row IDs reject the entire authored file")
+	write_json(root + "ownership_duplicate/mod.json", {"mod_id": "ownership", "name": "Collision", "version": "1"})
+	ModLoader._load_mod(root + "ownership_duplicate/", "ownership_duplicate")
+	check(CardDatabase.get_card(&"mod_ownership_child_shared").hp == 7 and ModLoader._get_mod_by_id("ownership").path == root + "ownership/", "duplicate manifest identity retains first pack and its source path")
+	for pack: String in packs:
+		ModLoader.unregister_mod(pack)
+		var folder := root.path_join(pack) + "/"
+		for name: String in DirAccess.get_files_at(folder + "art"): DirAccess.remove_absolute(folder + "art/" + name)
+		DirAccess.remove_absolute(folder + "art")
+		for name: String in DirAccess.get_files_at(folder): DirAccess.remove_absolute(folder + name)
+		DirAccess.remove_absolute(folder)
+	DirAccess.remove_absolute(root)

@@ -19,6 +19,7 @@ For **Icons & Minions TCG**, read [icons_tcg/AGENTS.md](icons_tcg/AGENTS.md), th
 
 - Keep work scoped; preserve unrelated changes and cross-game consumers.
 - Menu titles stand alone: do not add subtitles or taglines beneath them. Put necessary guidance in help or beside the relevant control; follow the [shared UI standard](docs/systems/ui/themes.md).
+- UI changes follow the [responsive UI acceptance standard](docs/systems/ui/themes.md#ui-change-acceptance): use responsive text roles, preserve sensible component dimensions, and review whole-screen production contexts with touch/controller behavior. Record simulated checks separately from physical-device acceptance.
 - Read the nearest relevant implementation and documentation before broader context.
 - Keep instructions concise and tool-neutral. Link to a contract's owner instead of copying it.
 - Record durable cross-domain decisions in `docs/architecture/decisions/` before relying on them. Supersede accepted decisions rather than rewriting them.

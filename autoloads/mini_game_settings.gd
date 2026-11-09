@@ -217,7 +217,7 @@ const VIDEO: Dictionary = {
 		# Read by CardPreviewController.hover_info_enabled(): whether hovering (or, on touch,
 		# holding) a card/creature pops the floating info preview. The match top bar's "?"
 		# toggle writes it; touch detail lasts only for the lifetime of the press.
-		{"key": &"hover_info", "label": "Card Hover Info", "type": "toggle", "default": true},
+		{"key": &"hover_info", "label": "Card Hover Info", "type": "enum", "options": ["Off", "Card", "Card + status"], "default": 2},
 		# Classic prints four coloured numbers (HP/DMG/SHD/SPD) across the top of every board card;
 		# Simple keeps DMG and SPD as numbers at the outer edges and turns HP and SHIELD into stacked
 		# segment bars, so "how much is left, and what does this hit take" is a shape rather than
@@ -232,6 +232,7 @@ const VIDEO: Dictionary = {
 		{"key": &"particle_quality", "label": "Particles", "type": "enum", "options": ["Off", "Low", "Medium", "High"], "default": 3},
 	],
 	&"iconic_elements": [
+		{"key": &"hover_info", "label": "Card Hover Info", "type": "enum", "options": ["Off", "Card", "Card + status"], "default": 2, "owner": &"tcg"},
 		# Elements uses the core match pacing. `owner` keeps one value/save while exposing the row
 		# from its independently scoped graphics panel.
 		{"key": &"animation_speed", "label": "Animation Speed", "type": "enum",
@@ -355,6 +356,8 @@ func _load_overrides(game: StringName) -> void:
 ## Coerces a loaded video value to the type its spec declares (toggles stay bools; enums become
 ## ints clamped to the option range), so a JSON-roundtripped or hand-edited file lands back safely.
 func _coerce_video(game: StringName, key: StringName, value: Variant) -> Variant:
+	# Preserve the saved key and the meaning of legacy on/off preferences.
+	if key == &"hover_info" and value is bool: return 2 if value else 0
 	var spec: Dictionary = _video_spec(game, key)
 	if spec.is_empty():
 		return value

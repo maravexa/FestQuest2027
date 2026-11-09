@@ -2,7 +2,7 @@ extends Node
 ## Host-authoritative alternate engine. RPC node lives at /root/IconicElementsBridge.
 ## Client requests never include a trusted seat, state, card definition or random seed.
 const NODE_NAME: StringName = &"IconicElementsBridge"
-const RULESET = {"id": "iconic_elements", "name": "Iconic Elements", "version": Constants.BUILD_VERSION + ".presentation6"}
+const RULESET = {"id": "iconic_elements", "name": "Iconic Elements", "version": Constants.BUILD_VERSION + ".presentation7"}
 const CLOCK_SYNC_INTERVAL: float = 0.25
 const STANDARD_TURN_SECONDS: float = MultiplayerBattleViewController.MP_TURN_SECONDS
 const DeckRules = preload("res://mods/iconic_elements/scripts/deck_rules.gd")
@@ -301,7 +301,7 @@ func valid_snapshot_cards(snapshot: Dictionary, definitions: Dictionary) -> bool
 	for event: Variant in events:
 		if not event is Dictionary:
 			return false
-		if event.has("private") or event.has("visible_to"):
+		if event.has("private") or event.has("visible_to") or event.has("source_cloaked") or event.has("target_cloaked"):
 			return false
 		if event.has("presentation_id") and (not event.presentation_id is String or event.presentation_id.length() > 64):
 			return false
@@ -316,14 +316,22 @@ func valid_snapshot_cards(snapshot: Dictionary, definitions: Dictionary) -> bool
 		if event.get("type", "") == "attack_target" and not event.get("hidden", false):
 			if str(event.get("outcome", "hit")) not in ["hit", "block", "dodge"]:
 				return false
-			for field: String in ["source_uid", "target_uid"]:
-				if not _bounded_event_integer(event.get(field), 1, 32767):
-					return false
-			if not _bounded_event_integer(event.get("damage"), -1000000, 1000000):
-				return false
-			for field: String in ["source_frozen_after", "source_delayed_after"]:
-				if not _bounded_event_integer(event.get(field), 0, 32767):
-					return false
+			for role: String in ["source", "target"]:
+				if event.has(role+"_hidden") and not event[role+"_hidden"] is bool: return false
+				var masked: bool = event.get(role+"_hidden", false)
+				if masked:
+					if event.get(role+"_uid") != -1 or event.get(role+"_slot") != -1 or event.has(role+"_card_id"): return false
+					if not _bounded_event_integer(event.get(role+"_side"), 0, 1) or event.get(role+"_kind") not in ["creature", "weapon", "shield", "permanent", "pillar"]: return false
+					if role == "source":
+						if event.get("element") != 0 or event.has("source_frozen_after") or event.has("source_delayed_after"): return false
+					else:
+						for key: String in ["state_after", "hp_after", "max_hp", "target_charges_after"]:
+							if event.has(key): return false
+				elif not _bounded_event_integer(event.get(role+"_uid"), 1, 32767): return false
+			if not _bounded_event_integer(event.get("damage"), -1000000, 1000000): return false
+			if not bool(event.get("source_hidden", false)):
+				for field: String in ["source_frozen_after", "source_delayed_after"]:
+					if not _bounded_event_integer(event.get(field), 0, 32767): return false
 		if event.get("type", "") in ["death", "remove"] and not event.get("hidden", false):
 			if not _bounded_event_integer(event.get("target_uid"), 1, 32767) or not _bounded_event_integer(event.get("side"), 0, 1):
 				return false

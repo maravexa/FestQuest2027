@@ -236,7 +236,7 @@ static func portrait(card_id: StringName, text_color: Color, unlocked: bool, pos
 		var current_poster: Control = poster_ref.get_ref()
 		if current_holder == null or current_border == null or current_poster == null:
 			return
-		var max_height: float = maxf(24.0, current_poster.size.y * 0.42)
+		var max_height: float = maxf(24.0, current_poster.size.y * float(current_poster.get_meta("portrait_height_ratio", 0.42)))
 		var frame_size := Vector2(minf(current_holder.size.x, max_height), minf(current_holder.size.x, max_height))
 		var current_art:TextureRect=art_ref.get_ref()
 		var tex:Texture2D=current_art.texture if current_art!=null else null

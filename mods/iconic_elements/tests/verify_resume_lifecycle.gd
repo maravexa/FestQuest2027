@@ -41,6 +41,8 @@ func cycle(view, paused_only: bool = false) -> void:
  var hash_before: int = view.engine.state_hash
  var rev_before: int = view.engine.revision
  if not paused_only:
+  get_tree().root.propagate_notification(NOTIFICATION_WM_GO_BACK_REQUEST)
+  check(view.is_match_paused(), "Android Back closes the pause gate synchronously")
   get_tree().root.propagate_notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
  get_tree().root.propagate_notification(NOTIFICATION_APPLICATION_PAUSED)
  check(view.is_match_paused(), "pause gate closes before deferred modal mount")

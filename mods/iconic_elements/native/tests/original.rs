@@ -949,3 +949,75 @@ fn native_full_board_rejection_is_atomic() {
         }
     }
 }
+
+#[test]
+fn adrenaline_damage_curve_actual_volley_and_observations_both_seats() {
+    // Independent expected Original attack table, not values calculated by the function under test.
+    let cases: &[(i16, &[i16])] = &[
+        (1,&[1,1,1,1]),(2,&[2,2,2,2]),(3,&[3,3,3,3]),
+        (4,&[4,3,2]),(5,&[5,4,2]),(6,&[6,4,2]),(7,&[7,5,3]),
+        (8,&[8,6,3]),(9,&[9,3]),(10,&[10,4]),(11,&[11,4]),
+        (12,&[12,4]),(13,&[13,5]),(14,&[14,5]),(15,&[15,5]),(16,&[16]),
+        (-4,&[-4,-3,-2]),(-10,&[-10,-4]),
+    ];
+    for owner in [1,2] {
+        for &(attack, expected) in cases {
+            for code in [1502,1103,1501,1602] {
+            let mut g = game(932);
+            if owner == 2 { g.r#move(GameMove::End(0)); }
+            let target = g.get_foe(owner);
+            g.set(target,Stat::maxhp,1000);
+            g.set(target,Stat::hp,500);
+            let creature = place(&mut g,code,owner);
+            g.set(creature,Stat::atk,attack);
+            g.set(creature,Stat::adrenaline,1);
+            for (index, &value) in expected.iter().enumerate() {
+                assert_eq!(g.trueatk_adrenaline(creature,index as i16+1),value);
+            }
+            let raw: [i16;3] = GameMove::End(0).into();
+            g.next(raw[0],raw[1],raw[2],true);
+            assert_eq!(500-g.get(target,Stat::hp),expected.iter().sum::<i16>(),"owner={owner}, attack={attack}");
+            let raw = g.take_observations();
+            let hits: Vec<i16> = raw.chunks_exact(15).filter(|e|e[0]==4 && e[2]==creature).map(|e|e[4]).collect();
+            assert_eq!(hits,expected,"UI must receive the curved hits: owner={owner}, attack={attack}, code={code}");
+            }
+        }
+    }
+}
+
+#[test]
+fn original_voodoo_survives_lobotomy_and_relays_nonlethal_damage() {
+    for owner in [1,2] {
+        for code in [2112,4112] {
+            let mut g=game(944);
+            let doll=place(&mut g,code,owner);
+            g.set(doll,Flag::momentum,true);
+            g.setSkill(doll,Event::Cast,&[Skill::growth(2,2)]);
+            Skill::lobotomize.proc(&mut g,doll,doll,&mut Default::default());
+            assert!(g.get(doll,Flag::voodoo),"Voodoo remains an innate passive");
+            assert!(!g.get(doll,Flag::momentum),"Original Lobotomize still removes Momentum");
+            assert!(g.getSkill(doll,Event::Cast).is_empty(),"a granted active skill is removed");
+            let foe=g.get_foe(owner);
+            let before=g.get(foe,Stat::hp);
+            g.dmg(doll,3);
+            assert_eq!(g.get(foe,Stat::hp),before-3,"Voodoo keeps working after Lobotomize");
+        }
+    }
+}
+
+#[test]
+fn original_gravity_pull_retargets_and_clears_with_its_selected_creature() {
+    for owner in [1,2] {
+        let mut g=game(945);
+        let first=place(&mut g,1302,owner);
+        let second=place(&mut g,2112,owner);
+        Skill::gpullspell.proc(&mut g,first,first,&mut Default::default());
+        assert_eq!(g.get(owner,Stat::gpull),first);
+        Skill::gpullspell.proc(&mut g,first,second,&mut Default::default());
+        assert_eq!(g.get(owner,Stat::gpull),second,"only the currently selected creature has Gravity Pull");
+        g.die(first);
+        assert_eq!(g.get(owner,Stat::gpull),second,"removing the old guard does not clear the new one");
+        g.die(second);
+        assert_eq!(g.get(owner,Stat::gpull),0,"removing the active guard clears Gravity Pull");
+    }
+}

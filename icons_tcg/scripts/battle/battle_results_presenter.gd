@@ -14,6 +14,7 @@ var _attack_arrows_overlay: AttackArrowsOverlay
 var _floating_combat_text: FloatingCombatText
 var _card_reference: Callable
 var _refresh: Callable
+var _cosmetic_refresh: Callable
 var _animation_delay: Callable
 var _face_hit_lifecycle: Node
 var _generation: int = 0
@@ -24,13 +25,15 @@ var _face_hit_tracer_counts: Dictionary = {}
 
 func _init(board: GameBoardController, combat_log: CombatLogController,
 		arrows: AttackArrowsOverlay, floating_text: FloatingCombatText,
-		card_reference: Callable, refresh: Callable, animation_delay: Callable) -> void:
+		card_reference: Callable, refresh: Callable, animation_delay: Callable,
+		cosmetic_refresh: Callable = Callable()) -> void:
 	_game_board = board
 	_combat_log = combat_log
 	_attack_arrows_overlay = arrows
 	_floating_combat_text = floating_text
 	_card_reference = card_reference
 	_refresh = refresh
+	_cosmetic_refresh = cosmetic_refresh if cosmetic_refresh.is_valid() else refresh
 	_animation_delay = animation_delay
 	_face_hit_lifecycle = PresentationLifecycleScript.new()
 	_face_hit_lifecycle.name = "FaceHitPresentationLifecycle"
@@ -529,7 +532,9 @@ func _on_face_hits_finished() -> void:
 			and not _game_board.is_queued_for_deletion():
 		_game_board.clear_presented_identity_hp(true)
 		_game_board.clear_presented_identity_hp(false)
-		_refresh_all()
+		# This retires visual HP overrides only; committed gameplay was refreshed by
+		# its resolver. Do not manufacture another recovery request after animation.
+		if _cosmetic_refresh.is_valid(): _cosmetic_refresh.call()
 
 func wait_for_face_hits() -> bool:
 	var generation := _generation
@@ -631,7 +636,7 @@ func _add_authored_tracer(from_pos: Vector2, to_pos: Vector2, damage: int,
 	request.tracer_options=visual.tracer_options
 	if ability != null:
 		request.cast_sound_id=ability.cast_sound_id
-		request.authored_audio_at_impact=str(ability.sound_effect_id).begins_with("cc0_")
+		request.authored_audio_at_impact = AudioMgr.hit_sound_uses_arrival(ability.sound_effect_id)
 	_attack_arrows_overlay.add_flash_request(request)
 
 func on_creature_state_changed(card: TCGCardInstance, new_state: Constants.CreatureState) -> void:

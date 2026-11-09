@@ -422,8 +422,9 @@ func run() -> void:
 	await frames()
 	var touch_preview_rect: Rect2 = battle._preview.get_preview_rect()
 	check(battle._preview.is_preview_visible()
-		and (touch_preview_rect.end.x <= touch_point.x or touch_preview_rect.position.x >= touch_point.x),
-		"touch-down opens a side-floating transient detail without covering the pressed point")
+		and Rect2(Vector2.ZERO,battle.get_viewport_rect().size).encloses(touch_preview_rect)
+		and battle._preview._preview_panel.mouse_filter == Control.MOUSE_FILTER_IGNORE,
+		"touch-down opens a bounded, click-through transient detail with fixed side panels")
 	var second_touch := touch_event(touch_target, true, 5, touch_point)
 	touch_target._gui_input(second_touch)
 	touch_target._gui_input(touch_event(touch_target, false, 5, touch_point))

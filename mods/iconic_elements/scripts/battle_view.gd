@@ -2,6 +2,7 @@ extends Control
 ## Alternate rules on the production match controls. Actions remain owned by the local/LAN engine.
 signal action_requested(action: Dictionary)
 signal exit_requested
+signal suspend_requested
 const SemanticAV = preload("res://mods/iconic_elements/scripts/semantic_av.gd")
 const Metrics = preload("res://shared/util/runtime_work_metrics.gd")
 const DeviceNavigation = preload("res://mods/iconic_elements/scripts/action_navigation.gd")
@@ -55,6 +56,7 @@ var engine
 var local_side: int = 0
 var multiplayer_mode: bool = false
 var action_gate: Callable
+var recovery_gate: Callable
 var _stage: Control
 var _content: Control
 var _combat_log: CombatLogController
@@ -143,6 +145,7 @@ func configure(p_catalog, p_engine, p_local_side: int = 0, p_multiplayer_mode: b
 			_last_event_id = maxi(_last_event_id, int(event.get("id", 0)))
 
 func _ready() -> void:
+	add_to_group(&"minigame_back_owners")
 	_progress_ms = Time.get_ticks_msec()
 	tree_exiting.connect(func() -> void:
 		_presentation_epoch += 1
@@ -185,6 +188,8 @@ func _ready() -> void:
 	_stage.add_child(_content)
 	_build_shared_controls()
 	_preview = Preview.new()
+	_preview.match_context = true
+	_preview.hand_rect_provider = func() -> Rect2: return _hand_area.get_global_rect() if is_instance_valid(_hand_area) else Rect2()
 	_preview.input_passthrough = true
 	add_child(_preview)
 	resized.connect(_fit)
@@ -258,7 +263,7 @@ func _build_shared_controls() -> void:
 	_combat_log.speed_descending_cycle = false
 	_combat_log.speed_glyphs = {0: ">", 1: ">>", 2: ">>>"}
 	_combat_log.speed_display_names = ["1 · 0.50s", "2 · 0.25s", "3 · 0.05s"]
-	_combat_log.show_info_button = UITouch.is_touch_device()
+	_combat_log.show_info_button = true
 	_combat_log.game_context = DevCheats.Game.ICONIC_ELEMENTS
 	_combat_log.card_row_height = CombatLogController.CARD_ROW_HEIGHT
 	_combat_log.card_reference_resolver = _log_card_reference
@@ -516,6 +521,9 @@ func _notice(message: String, event_type: String = "normal") -> void:
 func _on_dev_command(command: String) -> void:
 	var first := command.strip_edges().to_lower().split(" ", false)[0] if not command.strip_edges().is_empty() else ""
 	if first == "sandbox":
+		if recovery_gate.is_valid():
+			_notice("Sandbox edits are unavailable in recoverable matches.", "warning")
+			return
 		_sandbox.toggle_sandbox_mode()
 	else:
 		_combat_log.add_event("unknown command \"/%s\". Type /help for the list." % command, "warning", "dev")
@@ -580,7 +588,9 @@ func _draw_creatures(side: int) -> void:
 
 func _draw_creature(side: int, unit: Dictionary, fallback_slot: int = 0) -> void:
 	var slot := clampi(int(unit.get("slot", fallback_slot)), 0, 22)
-	var tile := _tile(unit, _creature_cell(side, slot), true)
+	var shown := unit.duplicate(true)
+	shown["gravity_pull"] = int(_display_player(side).get("status", {}).get("gpull", 0)) == int(unit.get("uid", -1))
+	var tile := _tile(shown, _creature_cell(side, slot), true)
 	tile._ability.show()
 	if not tile.has_meta("field_connected"):
 		tile.set_meta("field_connected", true)
@@ -598,7 +608,7 @@ func _draw_cloak_fog(side: int, zone: StringName, rect: Rect2) -> void:
 		fog.name = "CloakFog%d%s" % [side, str(zone).capitalize()]
 		fog.clip_contents = true
 		fog.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		fog.z_index = 1
+		fog.z_index = 26
 		_widgets[key] = fog
 		var mask := ColorRect.new()
 		mask.name = "DarknessMask"
@@ -653,7 +663,7 @@ func _draw_cloak_label(side: int, rect: Rect2) -> void:
 		label.add_theme_color_override("font_shadow_color", Color(1, 1, 1, 0.72))
 		label.add_theme_constant_override("outline_size", 10)
 		label.add_theme_constant_override("shadow_outline_size", 16)
-		label.z_index = 6
+		label.z_index = 28
 		_widgets[key] = label
 	_seen_widgets[key] = true
 	label.text = "CLOAKED"
@@ -662,6 +672,28 @@ func _draw_cloak_label(side: int, rect: Rect2) -> void:
 
 func _draw_hand(side: int, rect: Rect2) -> void:
 	_panel(_content, rect, PANEL_FILL, PANEL_EDGE).name = "HandSection%d" % side
+	var key := "silence:%d" % side
+	var silence: PanelContainer = _widgets.get(key)
+	if silence == null:
+		silence = PanelContainer.new()
+		silence.name = "SilencedHand%d" % side
+		silence.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		silence.z_index = 12
+		silence.add_theme_stylebox_override("panel", Adapter.panel_style(Color(0.18,0.03,0.28,0.25), Adapter.element_color(12), 2))
+		var label := Label.new()
+		label.text = "SILENCED"
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.add_theme_color_override("font_color", Adapter.element_text_color(12))
+		label.add_theme_color_override("font_outline_color", Color.BLACK)
+		label.add_theme_constant_override("outline_size", 4)
+		label.add_theme_font_size_override("font_size", 25)
+		silence.add_child(label)
+		_widgets[key] = silence
+	_seen_widgets[key] = true
+	_place(_content, silence, Rect2(rect.position+Vector2(4,4), Vector2(rect.size.x-8,44)))
+	# Native status serializes only nonzero entries; omitted casts is exactly zero.
+	silence.visible = int(_display_player(side).get("status", {}).get("casts", 0)) == 0
 	if _hands.has(side):
 		return
 	var hand := ElementsHand.new()
@@ -699,6 +731,8 @@ func _refresh_hand() -> void:
 		# sequence releases rather than disclosing the next turn's draw early.
 		var visible: Dictionary = _visible_players.get(side, {}) if _blocking_sequence_active \
 			else _live_players.get(side, _visible_players.get(side, {}))
+		var silence: Control = _widgets.get("silence:%d" % side)
+		if is_instance_valid(silence): silence.visible = int(visible.get("status", {}).get("casts", 0)) == 0
 		var data: Array = []
 		for index in visible.get("hand_cards", []).size():
 			var card: Dictionary = visible.hand_cards[index].duplicate(true)
@@ -885,7 +919,15 @@ func _combat_event_with_positions(source_event: Dictionary) -> Dictionary:
 	for role: String in ["source", "target"]:
 		var slot := int(event.get(role + "_slot", -1))
 		var side := int(event.get(role + "_side", -1))
-		if not event.has(role + "_position") and str(event.get(role + "_kind", "")) == "creature" and slot >= 0 and side in [0, 1]:
+		var kind := str(event.get(role + "_kind", ""))
+		if not event.has(role + "_position") and side in [0,1]:
+			if kind in ["shield", "weapon"]:
+				event[role+"_position"] = _content.get_global_transform() * _equipment_cell(side, kind).get_center()
+			elif bool(event.get(role+"_hidden", false)):
+				var zone := "creatures" if kind == "creature" else "permanents"
+				var fog: Control = _widgets.get("cloak_fog:%d:%s" % [side,zone])
+				if is_instance_valid(fog): event[role+"_position"] = fog.get_global_rect().get_center()
+		if not event.has(role + "_position") and kind == "creature" and slot >= 0 and side in [0, 1]:
 			event[role + "_position"] = _content.get_global_transform() * _creature_cell(side, slot).get_center()
 	return event
 
@@ -1815,7 +1857,8 @@ func _tile(card: Dictionary, rect: Rect2, small: bool, hand_index: int = -1, par
 		tile.hover_preview_requested.connect(_show_hover_preview)
 		tile.hover_preview_ended.connect(_hide_hover_preview)
 		if uid >= 0 and not card.has("presentation_group_uids"):
-			tile.pressed.connect(func() -> void: _board_selected(int(tile.get_meta("side")), int(tile.data.uid)))
+			tile.pressed.connect(func() -> void:
+				if tile.pointer_activation_allowed(): _board_selected(int(tile.get_meta("side")), int(tile.data.uid)))
 	_place(_content if parent == null else parent, tile, rect)
 	if not fresh:
 		tile.refresh_presentation()
@@ -1832,7 +1875,7 @@ func _ability_is_ready(uid: int) -> bool:
 
 func _show_hover_preview(card: Dictionary, global_position_hint: Vector2) -> void:
 	if _preview != null and not bool(card.get("hidden", false)):
-		var anchor := get_viewport_rect().get_center() if bool(card.get("presentation_in_hand", false)) and int(card.get("presentation_side", local_side)) == local_side else global_position_hint
+		var anchor := global_position_hint
 		_preview.show_elements_hover(card, anchor)
 
 func _hide_hover_preview() -> void:
@@ -2160,6 +2203,7 @@ func _draw_permanents(side: int, rect: Rect2) -> void:
 		scroll.add_child(content_row)
 		scroll.set_meta("cards_row", content_row)
 		scroll.gui_input.connect(func(event: InputEvent) -> void: _scroll_permanents(event, scroll, side))
+	scroll.z_index = 27 if bool(_display_player(side).get("cloaked", false)) and side != local_side else 0
 	var row: Control = scroll.get_meta("cards_row")
 	var pillars: Array = _display_player(side).get("pillars", [])
 	var groups: Dictionary = {}
@@ -2188,6 +2232,9 @@ func _draw_permanents(side: int, rect: Rect2) -> void:
 			uids.append(int(member.uid))
 		unit["presentation_mark"] = int(_display_player(side).get("mark", 0))
 		unit["presentation_stack_count"] = count
+		unit["presentation_permanent_square"] = true
+		unit["presentation_active_count"] = members.filter(func(member: Dictionary) -> bool: return bool(engine.find_unit(side,int(member.uid)).get("can_activate",false))).size()
+		unit["presentation_has_activation"] = members.any(func(member: Dictionary) -> bool: return Adapter.has_cast(member))
 		unit["presentation_group_uids"] = uids
 		unit["presentation_control_key"] = "group:%d:%s" % [side, str(unit.id)]
 		var cell := _permanent_cell(side, int(assigned[str(unit.id)]), available)
@@ -2200,12 +2247,14 @@ func _draw_permanents(side: int, rect: Rect2) -> void:
 			_unit_controls[uid] = tile
 		if not tile.has_meta("group_connected"):
 			tile.set_meta("group_connected", true)
-			tile.pressed.connect(func() -> void: _stack_selected(side, tile.data.presentation_group_uids))
+			tile.pressed.connect(func() -> void:
+				if tile.pointer_activation_allowed(): _stack_selected(side, tile.data.presentation_group_uids))
 			tile.gui_input.connect(func(event: InputEvent) -> void: _scroll_permanents(event, scroll, side))
 		slot = maxi(slot, int(assigned[str(unit.id)]) + 1)
 	for spell: Dictionary in _display_player(side).get("active_spells", []):
 		var card := spell.duplicate(true)
 		card["presentation_active_spell"] = true
+		card["presentation_permanent_square"] = true
 		card["presentation_control_key"] = "active:%d:%d" % [side, int(spell.uid)]
 		var tile := _tile(card, _permanent_cell(side, slot, available), true, -1, row)
 		tile.z_index = 2
@@ -2236,34 +2285,27 @@ func _stack_selected(side: int, uids: Array[int]) -> void:
 		if not _sandbox.debug_menu_open:
 			_sandbox.open_zone_editor(side, "permanent")
 		return
-	if uids.size() == 1:
-		_board_selected(side, uids[0])
+	# A visual group still represents distinct native objects. Submit exactly one
+	# legal target or one available activation; native destroy/charge rules decide
+	# what is removed. A fresh tap then selects the next available object.
+	if _pending_hand >= 0 or _pending_unit >= 0:
+		for uid: int in uids:
+			if _can_target(side, uid):
+				_board_selected(side, uid)
+				return
 		return
-	var choices: Array[int] = []
 	for uid: int in uids:
-		if _pending_hand < 0 and _pending_unit < 0 or _can_target(side, uid):
-			choices.append(uid)
-	if choices.size() == 1:
-		_board_selected(side, choices[0])
-		return
-	if choices.is_empty():
-		return
-	var column := VBoxContainer.new()
-	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	column.add_theme_constant_override("separation", 10)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.add_child(column)
-	var popup = preload("res://mods/iconic_elements/scripts/popup.gd").open_content(self, "CHOOSE PERMANENT", scroll, Vector2(600, 400))
-	for uid: int in choices:
-		var card: Dictionary = engine.find_unit(side, uid)
-		var button := Button.new()
-		button.text = "%s · slot %d · ×%d%s" % [card.name, int(card.get("slot", 0)) + 1, maxi(1, int(card.get("charges", 0))), " · ready" if card.get("can_activate", false) else ""]
-		MenuStyle.style_menu_button(button, 20, 0, 46)
-		button.pressed.connect(func() -> void:
-			popup.queue_free()
-			_board_selected(side, uid))
-		column.add_child(button)
+		if _ability_is_ready(uid):
+			_board_selected(side, uid)
+			return
+	if not uids.is_empty(): _board_selected(side, uids[0])
+
+func _equipment_cell(side: int, kind: String) -> Rect2:
+	var left := OPPONENT_FIELD_X if side != _shown_side else PLAYER_FIELD_X
+	var rect := Rect2(left + CREATURE_FIELD_WIDTH-EQUIPMENT_WIDTH, 0 if side != _shown_side else 832, EQUIPMENT_WIDTH, SUPPORT_HEIGHT)
+	var edge := rect.size.y-8.0
+	var index := ["shield", "weapon", "mark"].find(kind)
+	return Rect2(Vector2(rect.position.x+(rect.size.x-(edge*3+12))*0.5+index*(edge+6),rect.position.y+4),Vector2.ONE*edge)
 
 func _draw_equipment(side: int, rect: Rect2) -> void:
 	_panel(_content, rect, PANEL_FILL, PANEL_EDGE).name = "Equipment%d" % side
@@ -2496,11 +2538,11 @@ func _identity_selected(side: int, inspect_only: bool = false) -> void:
 		"YOUR PROFILE" if side == local_side else "OPPONENT PROFILE", content, Vector2(620, 260))
 
 func _show_help() -> void:
-	preload("res://mods/iconic_elements/scripts/popup.gd").information(self, "HOW TO PLAY", "Gold hand titles indicate playable cards; gold field borders indicate available activations. Click a card and choose a highlighted target if needed.\n\nYour mark and permanents generate quanta. Creatures and weapons attack when you press DONE or Spacebar. DONE requests a discard when your hand is full.\n\nClick a card for its complete rules. Hover a creature or Mark to inspect it. Scroll the permanent band to reach every support card. Click a permanent stack to choose an individual target or activation when needed.\n\nBlue outlined creature positions are flooded. FLOOD DANGER marks an unprotected creature that will drown after attacking; Water, Chroma, burrowed and immaterial creatures are protected. The safe positions follow native slot order, not the drawn rows.\n\nController: directions or left stick move the gold focus frame among available cards and native legal targets. A selects/plays/activates/confirms, X inspects without spending an action, B cancels a detail/armed target/discard before opening pause, left-stick press toggles free inspection, Start ends the turn and Back pauses. Y toggles the log. Keyboard uses arrows, configured Select/Inspect/Cancel/Free Inspection/End Turn actions from Settings; Spacebar retains DONE until directional navigation is engaged. Touch has a visible Cancel Target button while a target or discard is armed.")
+	preload("res://mods/iconic_elements/scripts/popup.gd").information(self, "HOW TO PLAY", "Gold hand titles indicate playable cards; gold field borders indicate available activations. Click a card and choose a highlighted target if needed.\n\nYour mark and permanents generate quanta. Creatures and weapons attack when you press DONE or Spacebar. DONE requests a discard when your hand is full.\n\nClick a card for its complete rules. Hover a creature or Mark to inspect it. Scroll the permanent band to reach every support card. Tap a permanent to activate the next ready copy. The glowing number shows ready copies; × shows the total stack.\n\nBlue outlined creature positions are flooded. FLOOD DANGER marks an unprotected creature that will drown after attacking; Water, Chroma, burrowed and immaterial creatures are protected. The safe positions follow native slot order, not the drawn rows.\n\nController: directions or left stick move the gold focus frame among available cards and native legal targets. A selects/plays/activates/confirms, X inspects without spending an action, B cancels a detail/armed target/discard before opening pause, left-stick press toggles free inspection, Start ends the turn and Back pauses. Y toggles the log. Keyboard uses arrows, configured Select/Inspect/Cancel/Free Inspection/End Turn actions from Settings; Spacebar retains DONE until directional navigation is engaged. Touch has a visible Cancel Target button while a target or discard is armed.")
 
 func _board_hotkeys_blocked() -> bool:
 	var focused := get_viewport().gui_get_focus_owner()
-	if focused is LineEdit or focused is TextEdit or focused is SpinBox:
+	if focused is LineEdit or focused is TextEdit or focused is SpinBox or focused is SpeedButton:
 		return true
 	# PVP and shared audio settings can mount modal siblings or root overlays.
 	return InputGuard.blocked(self)
@@ -2527,6 +2569,14 @@ func _notification(what: int) -> void:
 		_application_suspended = false
 		# Background wall time is not a stalled presentation deadline.
 		_progress_ms = Time.get_ticks_msec()
+
+## Shared Android Back routing coalesces with background notifications.
+func request_system_pause() -> void:
+	if not is_inside_tree() or is_queued_for_deletion() or engine == null:
+		return
+	if not _lifecycle_pause_pending:
+		_lifecycle_pause_pending = true
+		_apply_lifecycle_pause.call_deferred()
 
 func _apply_lifecycle_pause() -> void:
 	_lifecycle_pause_pending = false
@@ -2606,7 +2656,7 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Local match owners suspend AI while this overlay (or its Settings child) is open.
 ## LAN owners keep authoritative clocks and remote actions running independently.
 func is_match_paused() -> bool:
-	return _application_suspended or _lifecycle_pause_pending \
+	return (recovery_gate.is_valid() and recovery_gate.call()) or _application_suspended or _lifecycle_pause_pending \
 		or is_instance_valid(_pause_overlay) and _pause_overlay.is_inside_tree() and not _pause_overlay.is_queued_for_deletion() \
 		or _sandbox != null and _sandbox.debug_menu_open
 

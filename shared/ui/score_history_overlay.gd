@@ -40,6 +40,12 @@ var _filter_note: Label
 var _visible_samples: Array = []
 var _closed := false
 var _theme_context: StringName = &""
+var _hint_popup: StyledConfirmDialog
+var _help_mode := "auto"
+var _detail_column: VBoxContainer
+var _cluster_summary: GridContainer
+var _cluster_scroll: ScrollContainer
+var _cluster_matches: VBoxContainer
 
 
 func set_series(
@@ -138,8 +144,9 @@ func _build_ui() -> void:
 	close.custom_minimum_size = Vector2(150, 56)
 	close.size_flags_horizontal = Control.SIZE_SHRINK_END
 	MenuStyle.style_menu_button(close, 20, 150, 48)
-	MenuStyle.style_back_button(close)
 	preload("res://shared/ui/design/compatibility.gd").action(close)
+	MenuStyle.style_exit_button(close)
+	UITextStandard.attach(close,UITextStandard.Role.BODY,{"context":_theme_context,"base_size":20,"keep_color":true})
 	close.pressed.connect(_close)
 	header.add_child(close)
 
@@ -193,6 +200,14 @@ func _build_ui() -> void:
 	_filter_note.add_theme_font_size_override("font_size", 14)
 	_filter_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chart_column.add_child(_filter_note)
+	_filter_note.hide()
+	var hint := Button.new()
+	hint.name = "HistoryHint"
+	hint.text = "?"
+	hint.tooltip_text = "Chart help"
+	hint.custom_minimum_size = Vector2(56, 56)
+	hint.pressed.connect(_show_hint)
+	chart_controls.add_child(hint)
 
 	_chart_scroll = ScrollContainer.new()
 	_chart_scroll.name = "ChartScroll"
@@ -206,6 +221,8 @@ func _build_ui() -> void:
 	_chart.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_chart.point_selected.connect(_show_result)
+	_chart.bucket_selected.connect(_show_bucket)
+
 	_chart.sample_selected.connect(func(id: String) -> void: sample_selected.emit(id))
 	_chart_scroll.add_child(_chart)
 
@@ -219,12 +236,29 @@ func _build_ui() -> void:
 		detail_margin.add_theme_constant_override("margin_" + side, 14)
 	_details.add_child(detail_margin)
 	var detail_column := VBoxContainer.new()
+	_detail_column = detail_column
 	detail_column.add_theme_constant_override("separation", 12)
 	detail_margin.add_child(detail_column)
 	_result_heading = UIText.make(UITextStandard.Role.TITLE, str(options.get("detail_title", "DETAILS")),
 		{"context": _theme_context, "color": options.get("accent", GOLD)})
 	_result_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	detail_column.add_child(_result_heading)
+	_cluster_summary = GridContainer.new()
+	_cluster_summary.name = "ClusterStats"
+	_cluster_summary.columns = 2
+	_cluster_summary.add_theme_constant_override("h_separation", 16)
+	_cluster_summary.hide()
+	detail_column.add_child(_cluster_summary)
+	_cluster_scroll = ScrollContainer.new()
+	_cluster_scroll.name = "ClusterMatches"
+	_cluster_scroll.custom_minimum_size.y = 130
+	_cluster_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_cluster_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_cluster_scroll.hide()
+	detail_column.add_child(_cluster_scroll)
+	_cluster_matches = VBoxContainer.new()
+	_cluster_matches.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cluster_scroll.add_child(_cluster_matches)
 	_portrait = TextureRect.new()
 	_portrait.name = "DetailPortrait"
 	_portrait.custom_minimum_size = Vector2(0, 116)
@@ -270,10 +304,9 @@ func _apply_period(now: int = -1) -> void:
 		if timestamp <= 0: undated += 1
 		if _period_days == 0 or (timestamp > 0 and timestamp >= now - _period_days * 86400 and timestamp <= now):
 			_visible_samples.append(sample)
+	_chart.time_axis = true
 	_chart.set_entries(_visible_samples)
-	_filter_note.text = "Wheel / pinch: zoom · Drag: pan · Tap: details · Double-click / Fit: reset"
-	if undated > 0:
-		_filter_note.text += "\n%d undated older samples %s; no dates inferred." % [undated, "shown" if _period_days == 0 else "excluded"]
+	_filter_note.hide()
 	if _visible_samples.is_empty():
 		_result_heading.text = str(options.get("detail_title", "DETAILS"))
 		_result_body.text = "No dated matches in this period." if _period_days > 0 else str(options.get("empty_detail_text", "Select a graph point to inspect it."))
@@ -297,6 +330,9 @@ func _show_result(index: int) -> void:
 		samples = HistoryModel.from_legacy(history, history.back().get("score_after", 0)).samples
 	if index < 0 or index >= samples.size():
 		return
+	_cluster_summary.hide()
+	_cluster_scroll.hide()
+	_result_body.show()
 	var sample: Dictionary = samples[index]
 	var presentation: Dictionary = _default_detail(sample)
 	if detail_provider.is_valid():
@@ -313,7 +349,7 @@ func _default_detail(sample: Dictionary) -> Dictionary:
 	var sign := "+" if delta >= 0 else ""
 	return {
 		"heading": "MATCH %d" % int(sample.get("x_end", 1)),
-		"body": "[b]%s[/b]\n\n%s change: %s%s\n%s: %s → %s" % [
+		"body": "[b]%s[/b]\n\n%s Δ: %s%s\n%s: %s → %s" % [
 			str(sample.get("outcome", "result")).to_upper(),
 			str(options.get("value_label", "Score")), sign, _format_value(delta),
 			str(options.get("value_label", "Score")), _format_value(sample.open), _format_value(sample.close),
@@ -365,3 +401,59 @@ func _close() -> void:
 	if _closed: return
 	_closed = true
 	closed.emit()
+
+
+func _show_hint() -> void:
+	var popup := StyledConfirmDialog.new()
+	_hint_popup = popup
+	popup.setup("CHART HELP", _chart_help_text(), "CLOSE")
+	popup._cancel_button.hide()
+	popup._panel.custom_minimum_size.x = minf(660, maxf(1, size.x-64))
+	MenuStyle.style_exit_button(popup._ok_button)
+	UITextStandard.attach(popup._ok_button,UITextStandard.Role.BODY,{"context":_theme_context,"base_size":20,"keep_color":true})
+	add_child(popup)
+	popup.z_index = 140
+	popup.confirmed.connect(popup.queue_free)
+	popup.canceled.connect(popup.queue_free)
+	popup.popup()
+
+
+func _chart_help_text() -> String:
+	var controls: String = preload("res://shared/ui/input_help.gd").chart(_help_mode)
+	var extra := str(options.get("chart_help", ""))
+	return controls + ("\n\n"+extra if not extra.is_empty() else "")
+
+func _input(event: InputEvent) -> void:
+	var previous := _help_mode
+	if event is InputEventScreenTouch or event is InputEventScreenDrag: _help_mode = "touch"
+	elif event is InputEventJoypadButton or event is InputEventJoypadMotion and absf(event.axis_value) > .25: _help_mode = "controller"
+	elif event is InputEventKey or event is InputEventMouse and event.device != -1: _help_mode = "mouse"
+	if previous != _help_mode and is_instance_valid(_hint_popup) and _hint_popup.visible:
+		_hint_popup._message_label.text = _chart_help_text()
+
+func _show_cluster_stats(sample: Dictionary) -> void:
+	for child: Node in _cluster_summary.get_children(): child.free()
+	for pair: Array in [["Open", "open"], ["High", "high"], ["Low", "low"], ["Close", "close"], ["Δ Delta", "delta"]]:
+		var key := UIText.make(UITextStandard.Role.CAPTION, pair[0], {"context": _theme_context})
+		var value := UIText.make(UITextStandard.Role.BODY, _format_value(sample.get(pair[1],0)), {"context": _theme_context})
+		value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_cluster_summary.add_child(key); _cluster_summary.add_child(value)
+	_cluster_summary.show()
+
+func _show_bucket(sample: Dictionary) -> void:
+	_result_heading.text = "%d OBSERVATIONS" % int(sample.count)
+	_show_cluster_stats(sample)
+	_portrait.hide(); _result_body.hide()
+	for child: Node in _cluster_matches.get_children(): child.free()
+	for index: int in sample.get("source_indices", []):
+		var entry: Dictionary = _chart.entries[index]
+		var button := Button.new()
+		button.text = "MATCH %d" % int(entry.get("x_end", index+1)) if int(entry.get("count",1)) == 1 else "%d MATCHES" % int(entry.count)
+		button.custom_minimum_size.y = 44
+		button.pressed.connect(func() -> void:
+			_chart.select_point(index)
+			_show_cluster_stats(sample)
+			_cluster_scroll.show())
+		_cluster_matches.add_child(button)
+	_cluster_scroll.show()

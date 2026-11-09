@@ -12,6 +12,8 @@ var costs: Array = []
 var stat_rows: Array = []
 var ability_sections: Array = []
 var badges: Array = []
+## Already-redacted shared inspection rows supplied by the ruleset adapter.
+var inspection_effects: Array[Dictionary] = []
 var accessibility_text: String
 var hidden := false
 var capabilities: Dictionary = {}

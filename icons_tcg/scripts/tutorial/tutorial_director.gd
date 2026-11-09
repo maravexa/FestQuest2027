@@ -13,12 +13,16 @@
 class_name TutorialDirector
 extends Node
 
+signal recovery_changed
+
 var _bc: CardBattleController = null
 var _mm: TCGMatchManager = null
 
 ## The lesson's hint dictionaries, in authored order (which is also the tie-break when several
 ## trigger off one event — they queue in script order).
 var _hints: Array = []
+var _lesson: Dictionary = {}
+var _popup_hint_id := ""
 
 ## Hint ids already fired this match: { id: true }.
 var _fired: Dictionary = {}
@@ -37,7 +41,8 @@ var _match_over: bool = false
 func setup(bc: CardBattleController, level: Dictionary) -> void:
 	_bc = bc
 	_mm = bc.match_manager
-	_hints = level.get("hints", [])
+	_lesson = level.duplicate(true)
+	_hints = _lesson.get("hints", [])
 
 	# The gate holds while anything is showing OR still queued, so a burst of triggers freezes
 	# the AI until the player has read the whole chain.
@@ -61,6 +66,62 @@ func setup(bc: CardBattleController, level: Dictionary) -> void:
 	_mm.splash_heal_resolved.connect(_on_splash_heal_resolved)
 	_mm.consumable_healed.connect(_on_consumable_healed)
 
+## Durable lesson progress is separate from the authoritative board. Pending hints
+## remain unread on resume; only authored IDs are interpreted, never saved UI data.
+static func _lesson_digest(level: Dictionary) -> String:
+	return JSON.stringify(JSON.parse_string(JSON.stringify(level, "", true, true)), "", true, true).sha256_text()
+
+static func validate_recovery(state: Dictionary, level: Dictionary) -> Dictionary:
+	if state.size() != 6 or state.get("version") != 1 or not state.get("lesson_id") is String or state.lesson_id != str(level.get("id", "")) or state.lesson_id.is_empty() or state.get("lesson_digest") != _lesson_digest(level):
+		return {"ok": false, "error": "Tutorial lesson version or authored content differs."}
+	var hints: Variant = level.get("hints")
+	if not hints is Array or hints.size() > 256: return {"ok": false, "error": "Invalid authored tutorial hints."}
+	var known := {}
+	for hint: Variant in hints:
+		if not hint is Dictionary or not hint.get("id") is String or hint.id.is_empty() or known.has(hint.id):
+			return {"ok": false, "error": "Invalid authored tutorial hint identity."}
+		known[hint.id] = true
+	if not state.get("fired") is Array or not state.get("pending") is Array or not state.get("match_over") is bool or state.fired.size() > known.size() or state.pending.size() > state.fired.size():
+		return {"ok": false, "error": "Malformed tutorial progress."}
+	var seen := {}
+	for id: Variant in state.fired:
+		if not id is String or not known.has(id) or seen.has(id): return {"ok": false, "error": "Invalid or repeated tutorial hint."}
+		seen[id] = true
+	# Dismissal only removes the front of the queue; the remainder must be its suffix.
+	if state.pending != state.fired.slice(state.fired.size() - state.pending.size()) or (state.match_over and not state.pending.is_empty()):
+		return {"ok": false, "error": "Tutorial hint queue order is inconsistent."}
+	return {"ok": true}
+
+func capture_recovery() -> Dictionary:
+	if _mm == null or _mm.match_state not in [TCGMatchManager.MatchState.IN_PROGRESS, TCGMatchManager.MatchState.VICTORY, TCGMatchManager.MatchState.DEFEAT] or (_mm.match_state == TCGMatchManager.MatchState.IN_PROGRESS and (not _mm.is_player_turn or _mm.current_phase != Constants.TurnPhase.PLAY or not _ai_attack_counts.is_empty())):
+		return {"ok": false, "error": "Tutorial recovery requires a completed human play boundary."}
+	var pending: Array = []
+	if _popup != null: pending.append(_popup_hint_id)
+	for hint: Dictionary in _queue: pending.append(str(hint.id))
+	var state := {"version": 1, "lesson_id": str(_lesson.get("id", "")), "lesson_digest": _lesson_digest(_lesson),
+		"fired": _fired.keys(), "pending": pending, "match_over": _match_over}
+	var valid := validate_recovery(state, _lesson)
+	if not valid.ok: return valid
+	return {"ok": true, "state": state}
+
+func restore_recovery(state: Dictionary) -> Dictionary:
+	var valid := validate_recovery(state, _lesson)
+	if not valid.ok: return valid
+	if _popup != null or not _queue.is_empty() or not _fired.is_empty(): return {"ok": false, "error": "Tutorial recovery requires a fresh lesson director."}
+	var terminal := _mm.match_state in [TCGMatchManager.MatchState.VICTORY, TCGMatchManager.MatchState.DEFEAT]
+	if state.match_over != terminal: return {"ok": false, "error": "Tutorial outcome and hint progress disagree."}
+	for id: String in state.fired: _fired[id] = true
+	for id: String in state.pending:
+		for hint: Dictionary in _hints:
+			if hint.id == id:
+				_queue.append(hint)
+				break
+	_match_over = state.match_over
+	_ai_attack_counts.clear()
+	# The queue holds the gate immediately, before the deferred popup is mounted.
+	_show_next_if_idle.call_deferred()
+	return {"ok": true}
+
 ## True while the AI should stay parked (read by the match manager's action gate).
 func _gate_held() -> bool:
 	return _popup != null or not _queue.is_empty()
@@ -83,6 +144,7 @@ func dismiss_current_popup() -> void:
 func _fire_matching(trigger_type: String, check: Callable = Callable()) -> void:
 	if _match_over:
 		return
+	var fired_before := _fired.size()
 	for hint: Dictionary in _hints:
 		var hint_id: String = str(hint.get("id", ""))
 		if _fired.has(hint_id):
@@ -95,6 +157,7 @@ func _fire_matching(trigger_type: String, check: Callable = Callable()) -> void:
 		_fired[hint_id] = true
 		_queue.append(hint)
 	_show_next_if_idle()
+	if _fired.size() != fired_before: recovery_changed.emit()
 
 ## True when the `when` dictionary's `cards` list names this card id (or lists nothing).
 static func _when_lists_card(when: Dictionary, card_id: StringName) -> bool:
@@ -273,9 +336,10 @@ func _on_creature_killed(_card: TCGCardInstance) -> void:
 # ---------------------------------------------------------------------------
 
 func _show_next_if_idle() -> void:
-	if _popup != null or _queue.is_empty():
+	if _popup != null or _queue.is_empty() or _match_over or not is_instance_valid(_bc) or not _bc.is_inside_tree():
 		return
 	var hint: Dictionary = _queue.pop_front()
+	_popup_hint_id = str(hint.id)
 	_popup = TutorialPopup.new()
 	_bc.add_child(_popup)
 	_popup.setup(hint)
@@ -283,9 +347,12 @@ func _show_next_if_idle() -> void:
 
 func _on_popup_dismissed() -> void:
 	_popup = null
+	_popup_hint_id = ""
 	if not _queue.is_empty():
 		_show_next_if_idle()
+		recovery_changed.emit()
 		return
+	recovery_changed.emit()
 	# Chain drained — wake any AI loop parked on the gate.
 	if _mm != null:
 		_mm.action_gate_released.emit()

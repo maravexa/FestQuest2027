@@ -8,6 +8,9 @@ extends PanelContainer
 ## Theme context for this widget's text roles (Unified Theme Editor → "Icons TCG — In-Match").
 const TEXT_CONTEXT: StringName = &"tcg_play"
 
+var compact_inspection := false
+var _compact_turns: Label
+var _art_host: Control
 var _slot_icon_label: Label = null
 var _gear_name_label: Label = null
 var _modifier_text: RichTextLabel = null  # BBCode for per-stat color (DMG red, SHD blue, HP green)
@@ -51,7 +54,7 @@ func _build_ui() -> void:
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(content)
 
-	var header: HBoxContainer = HBoxContainer.new()
+	var header: VBoxContainer = VBoxContainer.new()
 	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_theme_constant_override("separation", 6)
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -68,10 +71,9 @@ func _build_ui() -> void:
 
 	_gear_name_label = Label.new()
 	_gear_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_gear_name_label.clip_text = true
-	_gear_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_gear_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_gear_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UITextStandard.attach(_gear_name_label, UITextStandard.Role.BODY, {"context": TEXT_CONTEXT, "outlined": true, "keep_color": true})
+	UITextStandard.attach(_gear_name_label, UITextStandard.Role.CAPTION if compact_inspection else UITextStandard.Role.BODY, {"context": TEXT_CONTEXT, "outlined": true, "keep_color": true})
 	header.add_child(_gear_name_label)
 
 	_modifier_text = RichTextLabel.new()
@@ -100,7 +102,7 @@ func _build_ui() -> void:
 	_art_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_art_rect.custom_minimum_size.y = 24.0
 	_art_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_art_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_art_rect.visible = false
 	content.add_child(_art_rect)
@@ -109,6 +111,23 @@ func _build_ui() -> void:
 	# hidden, so the row's layout is unchanged for permanent gear.
 	_turn_badge = TurnCounterBadge.build()
 	content.add_child(_turn_badge)
+	if compact_inspection:
+		var split := HBoxContainer.new()
+		remove_child(content); add_child(split)
+		_art_host = Control.new(); _art_host.custom_minimum_size = Vector2(60,60)
+		_art_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		split.add_child(_art_host)
+		for art: Control in [_art_rect,_art_fallback]:
+			art.reparent(_art_host)
+			art.custom_minimum_size = Vector2.ZERO
+			art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		split.add_child(content)
+		content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		content.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_compact_turns = Label.new()
+		_compact_turns.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		UITextStandard.attach(_compact_turns,UITextStandard.Role.CAPTION,{"context":TEXT_CONTEXT})
+		_compact_turns.hide(); content.add_child(_compact_turns)
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -117,8 +136,19 @@ func _build_ui() -> void:
 ## Pins the wrapping modifier line to the width this row will actually get. See
 ## AuraSlotDisplay.set_content_width for why this must happen before the text is set.
 func set_content_width(px: float) -> void:
+	if compact_inspection and _modifier_text != null:
+		var art_edge := clampf(px*.28,24.0,60.0)
+		_art_host.custom_minimum_size = Vector2.ONE*art_edge
+		var text_width := maxf(24.0,px-art_edge-8.0)
+		_gear_name_label.custom_minimum_size.x = text_width; _gear_name_label.size.x = text_width
+		_modifier_text.custom_minimum_size.x = text_width; _modifier_text.size.x = text_width
+		return
 	if _modifier_text == null or px <= 0.0:
 		return
+	_gear_name_label.custom_minimum_size.x = px
+	_gear_name_label.size.x = px
+	_art_rect.custom_minimum_size.y = clampf(px * 0.65, 72.0, 180.0)
+	_art_fallback.custom_minimum_size.y = _art_rect.custom_minimum_size.y
 	_modifier_text.custom_minimum_size.x = px
 	_modifier_text.size.x = px
 
@@ -139,10 +169,11 @@ func update_slot(gear_card: TCGCardInstance, slot_label: String, _slot_icon: Str
 		add_theme_stylebox_override("panel", _empty_style)
 	else:
 		_gear_name_label.text = gear_card.definition.card_name
+		_gear_name_label.tooltip_text = gear_card.definition.card_name
 		_gear_name_label.add_theme_color_override("font_color", Color.WHITE)
 		var mod_text: String = _format_gear_mods(gear_card)
 		if mod_text != "":
-			_modifier_text.bbcode_text = mod_text
+			_modifier_text.text = mod_text
 			_modifier_text.visible = true
 		else:
 			_modifier_text.visible = false
@@ -164,7 +195,11 @@ func update_slot(gear_card: TCGCardInstance, slot_label: String, _slot_icon: Str
 ## has no duration and never calls this. `turns` of 0 or less hides the badge.
 ## Call this AFTER update_slot(), which resets the badge when the slot is empty.
 func set_turn_counter(turns: int) -> void:
-	TurnCounterBadge.set_value(_turn_badge, turns)
+	if compact_inspection:
+		_turn_badge.hide()
+		_compact_turns.text = "%d turns" % turns
+		_compact_turns.visible = turns > 0
+	else: TurnCounterBadge.set_value(_turn_badge, turns)
 
 # ---------------------------------------------------------------------------
 # Helpers

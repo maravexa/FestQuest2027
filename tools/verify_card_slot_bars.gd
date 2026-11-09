@@ -254,8 +254,8 @@ func _run() -> void:
 		await get_tree().process_frame
 		_expect(gear_slot._art_rect.visible and gear_slot._art_rect.texture != null,
 			"equipped gear shows its card art beneath the label and modifiers")
-		_expect(gear_slot._art_rect.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_COVERED,
-			"gear art fills its landscape strip without changing the slot width")
+		_expect(gear_slot._art_rect.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_CENTERED,
+			"gear illustration fits without cropping or changing the slot width")
 
 	print("---")
 	if _fail == 0:
