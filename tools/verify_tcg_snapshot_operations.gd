@@ -32,10 +32,15 @@ func compare_parity(left: Dictionary, right: Dictionary, expected: bool, label: 
 	var generic: bool = Journal._exact_state_equal(Journal._observational_state(left), Journal._observational_state(right))
 	check(generic == expected, label + " generic oracle")
 	check(Journal._exact_snapshot_equal(left, right) == generic and Journal._exact_snapshot_equal(right, left) == generic, label + " specialized parity both directions")
+	for pair: Array in [[left, right], [right, left]]:
+		var fused: Variant = Journal._matching_snapshot(pair[0], pair[1])
+		var canonical_expected: Variant = Journal._plain(Journal._observational_state(pair[0])) if generic else null
+		check(same_value(fused, canonical_expected), label + " fused comparison/canonical-copy parity")
 
 func malformed(state: Dictionary, label: String) -> void:
 	check(not Journal._exact_snapshot_equal(state, state), label + " comparison fails closed")
 	check(Journal._plain_snapshot(state) == null and Journal._plain_snapshot(state, true) == null, label + " copy fails closed")
+	check(Journal._matching_snapshot(state, state) == null, label + " fused traversal fails closed")
 
 func chain(depth: int, leaf: Variant) -> Variant:
 	var result: Variant = leaf
@@ -145,6 +150,9 @@ func run() -> void:
 		var generic: Variant = Journal._plain_value(state, 0, generic_status)
 		var specialized: Variant = Journal._plain_snapshot_with_status(state, false, fast_status)
 		check(generic_status == fast_status and same_value(generic if generic_status[0] else null, specialized), "exact node budget remaining%d" % remaining)
+		var fused_status := [true, limit - remaining]
+		var fused: Variant = Journal._matching_snapshot_with_status(state, state, fused_status)
+		check(fused_status == generic_status and same_value(fused, Journal._plain(Journal._observational_state(state)) if generic_status[0] else null), "fused shared node budget remaining%d" % remaining)
 		check(bool(fast_status[0]) == (remaining == 23), "node budget acceptance remaining%d" % remaining)
 	var invalid_status := [false, 0]
 	check(Journal._plain_snapshot_with_status(state, false, invalid_status) == null and invalid_status == [false, 0], "pre-failed copy budget stays failed")
@@ -162,7 +170,7 @@ func run() -> void:
 	cyclic.self = cyclic
 	var cyclic_state := fixture()
 	cyclic_state.events[0][Codec.EVENT_DATA_INDEX] = cyclic
-	check(Journal._plain_snapshot(cyclic_state) == null and not Journal._exact_snapshot_equal(cyclic_state, cyclic_state), "cyclic overflow fails closed")
+	check(Journal._plain_snapshot(cyclic_state) == null and not Journal._exact_snapshot_equal(cyclic_state, cyclic_state) and Journal._matching_snapshot(cyclic_state, cyclic_state) == null, "cyclic overflow fails closed")
 	cyclic.erase("self")
 	# One real engine snapshot exercises graph/card/RNG fields beyond the small row fixture.
 	var factory := preload("res://tools/verify_tcg_match_checkpoint.gd").new()
@@ -182,6 +190,22 @@ func run() -> void:
 		compare_parity(actual, changed, false, "actual exact RNG identity")
 		var generic_digest := JSON.stringify(Journal._plain(Journal._observational_state(actual)), "", true, true).sha256_text()
 		check(Journal.state_digest(actual) == generic_digest, "durable digest remains byte-identical to generic canonicalization")
+		var first_input: Dictionary = Codec.new().snapshot(manager).state
+		first_input.events[0][Codec.EVENT_DATA_INDEX].d.append(["normalization", {"a": [{"f": 42.0}, {"f": -0.0}, {"f": 1.234567890123451}, {"i": "9223372036854775807"}]}])
+		var second_input: Dictionary = Journal._plain(first_input)
+		second_input.events[0][Codec.EVENT_TIME_INDEX] = "changed observational time"
+		var first_before := JSON.stringify(first_input, "", true, true)
+		var second_before := JSON.stringify(second_input, "", true, true)
+		var fused: Dictionary = Journal._matching_snapshot(first_input, second_input)
+		check(JSON.stringify(fused, "", true, true) == JSON.stringify(Journal._plain(Journal._observational_state(first_input)), "", true, true), "fused exact floats/signed64 retain generic canonical bytes")
+		fused.events[0][Codec.EVENT_DATA_INDEX].d[-1][1].a[0].f = 999
+		check(JSON.stringify(first_input, "", true, true) == first_before and JSON.stringify(second_input, "", true, true) == second_before, "fused output owns nested data independently of both inputs")
+		var fused_boundary := fixture()
+		fused_boundary.events[0][Codec.EVENT_DATA_INDEX] = chain(253, 42.0)
+		check(Journal._matching_snapshot(fused_boundary, fused_boundary) is Dictionary, "fused traversal accepts exact depth256")
+		fused_boundary = fixture()
+		fused_boundary.events[0][Codec.EVENT_DATA_INDEX] = chain(254, 42.0)
+		check(Journal._matching_snapshot(fused_boundary, fused_boundary) == null, "fused traversal rejects depth257")
 	manager.free()
 	print("TCG SNAPSHOT OPERATIONS CHECKS: %d; FAILURES: %d" % [checks, failures])
 	print("TCG SNAPSHOT OPERATIONS: " + ("PASS" if failures == 0 else "FAIL"))

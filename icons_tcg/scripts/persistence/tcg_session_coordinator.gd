@@ -9,6 +9,7 @@ var _journal: RefCounted = Journal.new()
 var _journal_active := false
 var _journal_command: Dictionary = {}
 var _journal_payload: Dictionary = {}
+var _journal_json := ""
 var _journal_sequence := 0
 var journal_fallback_reason := ""
 var last_journal_capture_usec := 0
@@ -69,8 +70,12 @@ func attach(battle: Node, launch_context: Dictionary, loaded: Dictionary = {}) -
 		var resumed: Dictionary = _journal.resume(loaded.session.payload.journal)
 		_journal_active = bool(resumed.get("ok", false))
 		if _journal_active:
-			_journal_payload = _journal.export_journal().payload
-			_journal_sequence = _journal_payload.entries.size()
+			var exported: Dictionary = _journal.export_serialized_journal()
+			_journal_active = bool(exported.get("ok", false))
+			if _journal_active:
+				_journal_payload = exported.payload
+				_journal_json = exported.payload_json
+				_journal_sequence = _journal_payload.entries.size()
 	if loaded.is_empty():
 		var current: Dictionary = store.load_session()
 		revision = int(current.get("revision", 0))
@@ -120,7 +125,7 @@ func _flush_deferred(generation: int) -> void:
 		autosave_totals.main_blocked_usec += Time.get_ticks_usec() - autosave_started
 		return
 	var submit_started := Time.get_ticks_usec()
-	var error: int = _writer.submit_receipt(session_id, snapshot.state, context, revision)
+	var error: int = _writer.submit_json_receipt(session_id, snapshot.payload_json, context, revision) if snapshot.has("payload_json") else _writer.submit_receipt(session_id, snapshot.state, context, revision)
 	last_autosave_timings_us = {"scheduling": scheduling_usec, "scheduling_frames": scheduling_frames, "capture": last_checkpoint_capture_usec, "match": _last_match_usec, "submit": Time.get_ticks_usec() - submit_started, "main_blocked": Time.get_ticks_usec() - autosave_started}
 	autosave_totals.submit_usec += last_autosave_timings_us.submit
 	autosave_totals.main_blocked_usec += last_autosave_timings_us.main_blocked
@@ -223,7 +228,7 @@ func _checkpoint_fresh() -> bool:
 		last_error = str(snapshot.get("error", "A checkpoint is available only between actions on your play turn."))
 		return false
 	var commit_started := Time.get_ticks_usec()
-	var result: Dictionary = store.commit_receipt(session_id, snapshot.state, context, revision)
+	var result: Dictionary = store.commit_json_receipt(session_id, snapshot.payload_json, context, revision) if snapshot.has("payload_json") else store.commit_receipt(session_id, snapshot.state, context, revision)
 	last_checkpoint_timings_us.commit = Time.get_ticks_usec() - commit_started
 	last_checkpoint_timings_us.store = result.get("_timing_us", {})
 	var accepted := _accept_write(result)
@@ -426,6 +431,7 @@ func _on_command_started(command: Dictionary) -> void:
 		if _journal_active:
 			_journal_sequence = 0
 			_journal_payload = {} # export only after a completed accepted command
+			_journal_json = ""
 		else:
 			journal_fallback_reason = str(begun.get("error", "Unsupported command boundary."))
 	last_journal_prepare_usec = Time.get_ticks_usec() - started_usec
@@ -448,12 +454,13 @@ func _on_command_completed(command: Dictionary) -> void:
 		if live.get("ok", false): last_journal_completed_timings_us.validation_stages = _journal.last_capture_timings_us.duplicate()
 		if captured.get("ok", false):
 			phase_started = Time.get_ticks_usec()
-			var exported: Dictionary = _journal.export_journal()
+			var exported: Dictionary = _journal.export_serialized_journal()
 			last_journal_completed_timings_us.export = Time.get_ticks_usec() - phase_started
 			last_journal_completed_timings_us.export_stages = _journal.last_export_timings_us.duplicate()
 			_journal_active = bool(exported.get("ok", false))
 			if _journal_active:
 				_journal_payload = exported.payload
+				_journal_json = exported.payload_json
 				_journal_sequence = int(captured.sequence)
 				journal_fallback_reason = ""
 			else:
@@ -493,9 +500,12 @@ func _capture_payload_fresh(manager: TCGMatchManager, terminal: bool = false) ->
 	var captured: Dictionary = Codec.new().snapshot_terminal(manager) if terminal else Codec.new().snapshot(manager)
 	if not captured.get("ok", false): return captured
 	if _journal_matches(captured.state):
-		# Exported payloads are immutable here; the writer owns safe detachment before
-		# background use. Native deep duplicate can truncate legal nested event data.
-		return {"ok": true, "state": {"recovery_kind": "command_journal", "version": 1, "journal": _journal_payload}}
+		# Fresh capture and exact continuity remain mandatory. Text is frozen only at
+		# accepted export; a worker parses/validates a new graph, never this live one.
+		var result := {"ok": true, "state": {"recovery_kind": "command_journal", "version": 1, "journal": _journal_payload}}
+		if not _journal_json.is_empty():
+			result["payload_json"] = '{"journal":' + _journal_json + ',"recovery_kind":"command_journal","version":1}'
+		return result
 	# Unknown action adapters, timed matches, or verification failure preserve the
 	# authoritative checkpoint instead of replaying a misleading command prefix.
 	_journal_active = false

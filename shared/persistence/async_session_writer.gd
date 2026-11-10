@@ -45,6 +45,23 @@ func submit(session_id: String, payload: Dictionary, context: Dictionary, expect
 func submit_receipt(session_id: String, payload: Dictionary, context: Dictionary, expected_revision: int) -> Error:
 	return _submit(session_id, payload, context, expected_revision, true)
 
+func submit_json(session_id: String, payload_json: String, context: Dictionary, expected_revision: int) -> Error:
+	return _submit_json(session_id, payload_json, context, expected_revision, false)
+
+func submit_json_receipt(session_id: String, payload_json: String, context: Dictionary, expected_revision: int) -> Error:
+	return _submit_json(session_id, payload_json, context, expected_revision, true)
+
+func _submit_json(session_id: String, payload_json: String, context: Dictionary, expected_revision: int, receipt: bool) -> Error:
+	var started_usec := Time.get_ticks_usec()
+	if _busy: return ERR_BUSY
+	if _worker_store == null:
+		_worker_store = Store.new(_profile_id, _profile_dir, _game_id)
+	var prepared: Error = _worker_store.prepare_json_commit(session_id, payload_json, context, expected_revision, receipt)
+	if prepared != OK:
+		last_submit_usec = Time.get_ticks_usec() - started_usec
+		return prepared
+	return _start_prepared(started_usec)
+
 func _submit(session_id: String, payload: Dictionary, context: Dictionary, expected_revision: int, receipt: bool) -> Error:
 	var started_usec := Time.get_ticks_usec()
 	if _busy: return ERR_BUSY
@@ -54,6 +71,9 @@ func _submit(session_id: String, payload: Dictionary, context: Dictionary, expec
 	if prepared != OK:
 		last_submit_usec = Time.get_ticks_usec() - started_usec
 		return prepared
+	return _start_prepared(started_usec)
+
+func _start_prepared(started_usec: int) -> Error:
 	_busy = true
 	var operation: Callable = _worker_store.consume_prepared
 	if _use_threads:

@@ -25,6 +25,8 @@ func verify_export(journal: RefCounted, label: String) -> Dictionary:
 	check(exported.get("ok", false), label + " exports")
 	if not exported.get("ok", false): return {}
 	var payload: Dictionary = exported.payload
+	var text_export: Dictionary = journal.export_serialized_journal()
+	check(text_export.get("ok", false) and text_export.payload_json == JSON.stringify(payload, "", true, true), label + " frozen text equals ordinary full-precision sorted JSON")
 	# The unchanged generic canonicalizer is the oracle, not the cached byte builder.
 	var expected := {"version": Journal.VERSION, "base": Journal._plain(journal._canonical_base), "entries": Journal._plain(journal._entries)}
 	var canonical := JSON.stringify(expected, "", true, true)
@@ -85,9 +87,18 @@ func run() -> void:
 	var saved_tape := verify_export(journal, "accepted command")
 	check(saved_tape.entries.size() == 1 and journal._base_json == initial_signature.base_json, "accepted command retains immutable baseline cache")
 	var current: Dictionary = Codec.new().snapshot(manager).state
+	current.events[0][Codec.EVENT_TIME_INDEX] = "987654"
 	check(journal.rebase_verified_from_state(current).ok, "successful rollover reuses verified current state")
-	verify_export(journal, "rebased current checkpoint")
+	var retained: Dictionary = verify_export(journal, "rebased current checkpoint")
+	check(retained.base.events[0][Codec.EVENT_TIME_INDEX] == "987654", "retained rollover preserves fresh observational timestamp strings")
 	check(journal._base_json != initial_signature.base_json and journal._entries.is_empty(), "successful rollover refreshes baseline bytes and resets entries")
+	var retained_json: String = journal._base_json
+	var next_stance: Constants.Stance = Constants.Stance.ATTACK if actor.stance == Constants.Stance.DEFENSE else Constants.Stance.DEFENSE
+	var next_command := {"type": "stance", "actor": Journal.card_reference(manager, actor), "stance": next_stance}
+	check(manager.request_stance(true, actor, next_stance).get("ok", false) and journal.capture_completed(next_command, manager).ok, "new command after retained rollover verifies")
+	check(journal._base_json == retained_json and JSON.stringify(Journal._plain(journal.export_journal().payload.base), "", true, true) == retained_json, "later fused capture cannot mutate retained baseline graph")
+	check(journal._base_native_copy_safe == Journal._native_snapshot_depth_safe(journal._canonical_base), "retained baseline depth proof agrees with independent full traversal")
+	verify_export(journal, "command after retained rollover")
 	var rebased_signature := signature(journal)
 	current.events[0][5] = "post-rebase caller mutation"
 	check(signature(journal) == rebased_signature, "rebase owns detached baseline")
@@ -115,6 +126,11 @@ func run() -> void:
 	manager.event_recorder.events[0].data["deep"] = chain(20, "deep 雪 escaped")
 	var deep_state: Dictionary = Codec.new().snapshot(manager).state
 	check(journal.begin_from_state(deep_state).ok and not journal._base_native_copy_safe, "actual deep checkpoint selects bounded fallback")
+	next_stance = Constants.Stance.ATTACK if actor.stance == Constants.Stance.DEFENSE else Constants.Stance.DEFENSE
+	next_command = {"type": "stance", "actor": Journal.card_reference(manager, actor), "stance": next_stance}
+	check(manager.request_stance(true, actor, next_stance).get("ok", false) and journal.capture_completed(next_command, manager).ok, "deep canonical after-image verifies a real command")
+	check(journal.rebase_verified_from_state(Codec.new().snapshot(manager).state).ok and not journal._base_native_copy_safe, "deep retained rollover establishes its bounded-copy proof")
+	deep_state = Codec.new().snapshot(manager).state
 	var deep_payload := verify_export(journal, "deep fallback")
 	var deep_signature := signature(journal)
 	deep_payload.base.events[0][5] = "deep output changed"

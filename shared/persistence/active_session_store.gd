@@ -57,25 +57,48 @@ static func copy_plain(value: Variant, initial_depth: int = 0) -> Dictionary:
 
 static func _plain_depth(value: Variant, depth: int = 0) -> int:
 	if depth < 0 or depth > MAX_DEPTH: return -1
-	match typeof(value):
-		TYPE_NIL, TYPE_BOOL, TYPE_STRING, TYPE_STRING_NAME: return depth
-		TYPE_INT: return depth if value >= -MAX_SAFE_INTEGER and value <= MAX_SAFE_INTEGER else -1
-		TYPE_FLOAT: return depth if is_finite(value) and absf(value) <= MAX_SAFE_INTEGER else -1
-		TYPE_ARRAY:
-			var maximum := depth
-			for entry: Variant in value:
-				var child := _plain_depth(entry, depth + 1)
-				if child < 0: return -1
-				maximum = maxi(maximum, child)
-			return maximum
-		TYPE_DICTIONARY:
-			var maximum := depth
-			for key: Variant in value:
-				if not (key is String or key is StringName): return -1
-				var child := _plain_depth(value[key], depth + 1)
-				if child < 0: return -1
-				maximum = maxi(maximum, child)
-			return maximum
+	var kind := typeof(value)
+	if kind == TYPE_STRING or kind == TYPE_NIL or kind == TYPE_BOOL or kind == TYPE_STRING_NAME: return depth
+	if kind == TYPE_INT: return depth if value >= -MAX_SAFE_INTEGER and value <= MAX_SAFE_INTEGER else -1
+	if kind == TYPE_FLOAT: return depth if is_finite(value) and absf(value) <= MAX_SAFE_INTEGER else -1
+	if kind == TYPE_ARRAY:
+		if value.is_empty(): return depth
+		if depth == MAX_DEPTH: return -1
+		var maximum := depth + 1
+		for entry: Variant in value:
+			var child_kind := typeof(entry)
+			if child_kind == TYPE_STRING or child_kind == TYPE_NIL or child_kind == TYPE_BOOL or child_kind == TYPE_STRING_NAME: continue
+			if child_kind == TYPE_INT:
+				if entry < -MAX_SAFE_INTEGER or entry > MAX_SAFE_INTEGER: return -1
+				continue
+			if child_kind == TYPE_FLOAT:
+				if not is_finite(entry) or absf(entry) > MAX_SAFE_INTEGER: return -1
+				continue
+			if child_kind != TYPE_ARRAY and child_kind != TYPE_DICTIONARY: return -1
+			var child := _plain_depth(entry, depth + 1)
+			if child < 0: return -1
+			maximum = maxi(maximum, child)
+		return maximum
+	if kind == TYPE_DICTIONARY:
+		if value.is_empty(): return depth
+		if depth == MAX_DEPTH: return -1
+		var maximum := depth + 1
+		for key: Variant in value:
+			if not (key is String or key is StringName): return -1
+			var entry: Variant = value[key]
+			var child_kind := typeof(entry)
+			if child_kind == TYPE_STRING or child_kind == TYPE_NIL or child_kind == TYPE_BOOL or child_kind == TYPE_STRING_NAME: continue
+			if child_kind == TYPE_INT:
+				if entry < -MAX_SAFE_INTEGER or entry > MAX_SAFE_INTEGER: return -1
+				continue
+			if child_kind == TYPE_FLOAT:
+				if not is_finite(entry) or absf(entry) > MAX_SAFE_INTEGER: return -1
+				continue
+			if child_kind != TYPE_ARRAY and child_kind != TYPE_DICTIONARY: return -1
+			var child := _plain_depth(entry, depth + 1)
+			if child < 0: return -1
+			maximum = maxi(maximum, child)
+		return maximum
 	return -1
 
 static func _copy_validated(value: Variant) -> Variant:
@@ -217,6 +240,59 @@ func commit(session_id: String, payload: Dictionary, context: Dictionary = {}, e
 func commit_receipt(session_id: String, payload: Dictionary, context: Dictionary = {}, expected_revision: int = -1) -> Dictionary:
 	return _commit(session_id, payload, context, expected_revision, false, true)
 
+## Text inputs contain no game objects. Parse a new owned graph and validate it before
+## the ordinary durable operation; graph APIs keep their existing admission semantics.
+func commit_json(session_id: String, payload_json: String, context: Dictionary = {}, expected_revision: int = -1) -> Dictionary:
+	return _commit_json(session_id, payload_json, context, expected_revision, false)
+
+func commit_json_receipt(session_id: String, payload_json: String, context: Dictionary = {}, expected_revision: int = -1) -> Dictionary:
+	return _commit_json(session_id, payload_json, context, expected_revision, true)
+
+func _commit_json(session_id: String, payload_json: String, context: Dictionary, expected_revision: int, receipt: bool) -> Dictionary:
+	if not _begin_operation(): return _result(ERR_BUSY, "Recovery store has a pending operation.")
+	var started := Time.get_ticks_usec()
+	var timings := {}
+	var code := _json_admission(session_id, payload_json, context)
+	if code != OK:
+		var rejected := _complete(_private_result(code, "Recovery text or context exceeds its plain-data contract."), receipt, timings, started)
+		_end_operation()
+		return rejected
+	var context_json := JSON.stringify(context, "", true, true)
+	timings.context_prepare = Time.get_ticks_usec() - started
+	var decoded := _decode_json_candidate(session_id, payload_json, context_json)
+	timings.merge(decoded.timings)
+	var result: Dictionary
+	if decoded.error != OK:
+		result = _complete(_private_result(decoded.error, decoded.message), receipt, timings, started)
+	else:
+		result = _commit_parsed(decoded.record, decoded.maximum_depth, expected_revision, receipt, timings, started)
+	_end_operation()
+	return result
+
+func _json_admission(session_id: String, payload_json: String, context: Dictionary) -> Error:
+	if not _valid_identity(session_id) or not _valid_binding() or not _json_safe(context, 1): return ERR_INVALID_PARAMETER
+	if payload_json.length() > MAX_BYTES: return ERR_OUT_OF_MEMORY
+	return OK
+
+## Each parsed graph is new and private. The envelope comes from this bound Store,
+## never from text-supplied profile/game/session/revision fields.
+func _decode_json_candidate(session_id: String, payload_json: String, context_json: String) -> Dictionary:
+	var started := Time.get_ticks_usec()
+	var payload := JSON.new()
+	var context := JSON.new()
+	if payload.parse(payload_json) != OK or not payload.data is Dictionary or context.parse(context_json) != OK or not context.data is Dictionary:
+		return {"error": ERR_INVALID_PARAMETER, "message": "Recovery text must contain plain JSON dictionaries.", "timings": {"parse": Time.get_ticks_usec() - started}}
+	# JSON.parse supplies floats for numbers. Match the legacy normalized envelope.
+	var record := {"schema": float(SCHEMA), "profile_id": _profile_id, "game_id": _game_id,
+		"session_id": session_id, "revision": 0.0, "retired": false, "payload": payload.data, "context": context.data}
+	var timings := {"parse": Time.get_ticks_usec() - started}
+	var phase := Time.get_ticks_usec()
+	var maximum_depth := _plain_depth(record)
+	timings.validate = Time.get_ticks_usec() - phase
+	if maximum_depth < 0:
+		return {"error": ERR_INVALID_PARAMETER, "message": "Recovery contains unsupported values; 64-bit state must use decimal strings.", "timings": timings}
+	return {"error": OK, "record": record, "maximum_depth": maximum_depth, "timings": timings}
+
 func retire(session_id: String, expected_revision: int = -1) -> Dictionary:
 	return _commit(session_id, {}, {}, expected_revision, true, false)
 
@@ -254,6 +330,12 @@ func _commit_fresh(session_id: String, payload: Dictionary, context: Dictionary,
 ## Only fresh validated input or the store's private prepared job reaches this body.
 ## Public callers cannot submit a borrowed "validated" token or record reference.
 func _commit_validated(record: Dictionary, maximum_depth: int, expected_revision: int, receipt: bool, timings: Dictionary, started: int) -> Dictionary:
+	return _commit_record(record, maximum_depth, expected_revision, receipt, timings, started, false)
+
+func _commit_parsed(record: Dictionary, maximum_depth: int, expected_revision: int, receipt: bool, timings: Dictionary, started: int) -> Dictionary:
+	return _commit_record(record, maximum_depth, expected_revision, receipt, timings, started, true)
+
+func _commit_record(record: Dictionary, maximum_depth: int, expected_revision: int, receipt: bool, timings: Dictionary, started: int, normalized: bool) -> Dictionary:
 	var session_id: String = str(record.session_id)
 	var retired: bool = bool(record.retired)
 	var phase := Time.get_ticks_usec()
@@ -269,11 +351,13 @@ func _commit_validated(record: Dictionary, maximum_depth: int, expected_revision
 		return _complete(_private_result(ERR_ALREADY_IN_USE, "Another unfinished match must be resumed or explicitly discarded first."), receipt, timings, started)
 	if retired and (previous.session.is_empty() or previous.session.session_id != session_id):
 		return _complete(_private_result(ERR_DOES_NOT_EXIST, "Cannot retire a different or missing match."), receipt, timings, started)
-	record.revision = previous.revision + 1
+	if normalized: record.revision = float(previous.revision + 1)
+	else: record.revision = previous.revision + 1
 	phase = Time.get_ticks_usec()
-	# Numeric normalization also detaches caller containers from the private cache.
-	record = JSON.parse_string(JSON.stringify(record, "", true, true))
-	timings["normalize"] = Time.get_ticks_usec() - phase
+	# Graph callers still normalize/detach here. Text jobs already own their parsed,
+	# normalized graph; their parse/validation costs remain separate timing stages.
+	if not normalized: record = JSON.parse_string(JSON.stringify(record, "", true, true))
+	timings["normalize"] = 0 if normalized else Time.get_ticks_usec() - phase
 	phase = Time.get_ticks_usec()
 	var unchanged := false
 	if previous.found and not retired:
@@ -355,6 +439,26 @@ func prepare_commit(session_id: String, payload: Dictionary, context: Dictionary
 	last_prepare_usec = Time.get_ticks_usec() - started
 	return OK
 
+## Only immutable text and scalar metadata enter this prepared job. Context is validated
+## before serialization; the payload's newly parsed graph is validated by its consumer.
+func prepare_json_commit(session_id: String, payload_json: String, context: Dictionary = {}, expected_revision: int = -1, receipt: bool = false) -> Error:
+	var started := Time.get_ticks_usec()
+	_job_lock.lock()
+	if _job_state != JobState.IDLE:
+		_job_lock.unlock()
+		return ERR_BUSY
+	var code := _json_admission(session_id, payload_json, context)
+	if code != OK:
+		_job_lock.unlock()
+		last_prepare_usec = Time.get_ticks_usec() - started
+		return code
+	_prepared_job = {"encoding": "json", "session_id": session_id, "payload_json": payload_json,
+		"context_json": JSON.stringify(context, "", true, true), "expected_revision": expected_revision, "receipt": receipt}
+	_job_state = JobState.READY
+	_job_lock.unlock()
+	last_prepare_usec = Time.get_ticks_usec() - started
+	return OK
+
 ## Cancellation can discard an unstarted job, never interrupt an atomic durable operation.
 func cancel_prepared() -> Error:
 	_job_lock.lock()
@@ -382,7 +486,16 @@ func consume_prepared() -> Dictionary:
 	_prepared_job = {}
 	_job_state = JobState.RUNNING
 	_job_lock.unlock()
-	# Validation time belongs to prepare_commit/submit on the main thread, not worker time.
-	var result := _commit_validated(job.record, int(job.maximum_depth), int(job.expected_revision), bool(job.receipt), {"validate": 0}, started)
+	var result: Dictionary
+	if job.get("encoding", "graph") == "json":
+		var decoded := _decode_json_candidate(job.session_id, job.payload_json, job.context_json)
+		if decoded.error != OK:
+			result = _complete(_private_result(decoded.error, decoded.message), bool(job.receipt), decoded.timings, started)
+		else:
+			result = _commit_parsed(decoded.record, decoded.maximum_depth, int(job.expected_revision), bool(job.receipt), decoded.timings, started)
+	else:
+		# Graph validation belongs to main-thread preparation; text parsing creates and
+		# validates a new graph here. These are different measured admission paths.
+		result = _commit_validated(job.record, int(job.maximum_depth), int(job.expected_revision), bool(job.receipt), {"validate": 0}, started)
 	_end_operation()
 	return result

@@ -48,6 +48,10 @@ BUNDLED_MOD_CHECKS.add("android_round33")
 BUNDLED_MOD_CHECKS.add("inspection_context")
 BUNDLED_MOD_CHECKS.add("hover_modes")
 CHECKS = {
+    "tcg_save_transport": (["tools/verify_tcg_save_transport.tscn"], r"^TCG SAVE TRANSPORT: PASS$"),
+    "session_json_writer": (["tools/verify_session_json_writer.tscn"], r"^SESSION JSON WRITER: PASS$"),
+    "session_plain_data": (["tools/verify_session_plain_data.tscn"], r"^SESSION PLAIN DATA: PASS$"),
+    "tcg_recovery_compatibility": (["tools/verify_tcg_recovery_compatibility.tscn"], r"^TCG RECOVERY COMPATIBILITY: PASS$"),
     "hover_modes": (["tools/verify_hover_modes.tscn"], r"^HOVER MODES: [0-9]+ checks; 0 failures$"),
     "android_round33": (["tools/verify_android_round33.tscn"], r"^ANDROID ROUND33: [0-9]+ checks; 0 failures$"),
     "card_inspection": (["tools/verify_card_inspection.tscn"], r"^CARD INSPECTION: [0-9]+ checks; 0 failures$"),

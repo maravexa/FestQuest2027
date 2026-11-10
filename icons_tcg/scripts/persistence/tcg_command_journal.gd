@@ -100,9 +100,16 @@ func rebase_verified_from_state(state: Dictionary) -> Dictionary:
 		return _failure("Verified segment no longer matches the requested baseline.")
 	last_prepare_timings_us.compare = Time.get_ticks_usec() - phase
 	phase = Time.get_ticks_usec()
-	var copied: Variant = _plain_snapshot(state)
-	last_prepare_timings_us.canonical_copy = Time.get_ticks_usec() - phase
-	if not copied is Dictionary: return _failure("Checkpoint contains unsupported or cyclic structure.")
+	# Continuity proves equality except observational time. Reuse only privately owned
+	# canonical after-image data; import the fresh timestamp strings through new row shells.
+	var copied := _verified_state.duplicate()
+	var rows := []
+	for index in state.events.size():
+		var row: Array = _verified_state.events[index].duplicate()
+		row[Codec.EVENT_TIME_INDEX] = state.events[index][Codec.EVENT_TIME_INDEX]
+		rows.append(row)
+	copied["events"] = rows
+	last_prepare_timings_us.retained_copy = Time.get_ticks_usec() - phase
 	var metadata := _base_metadata(copied)
 	last_prepare_timings_us.cache_json = metadata.json_usec
 	last_prepare_timings_us.native_depth = metadata.depth_usec
@@ -194,19 +201,17 @@ func capture_completed_state(command: Dictionary, state: Dictionary) -> Dictiona
 	phase = Time.get_ticks_usec()
 	var unchanged := _exact_snapshot_equal(replayed.state, _verified_state)
 	last_capture_timings_us.compare_noop = Time.get_ticks_usec() - phase
-	phase = Time.get_ticks_usec()
-	# Retain short-circuit evaluation: a no-op never needs the second comparison.
-	var differs := not unchanged and not _exact_snapshot_equal(replayed.state, state)
-	last_capture_timings_us.compare_live = Time.get_ticks_usec() - phase
-	if unchanged or differs:
+	if unchanged:
 		_discard_verifier()
 		return _failure("The completed action differs from deterministic replay or made no change; the command was not recorded.")
 	phase = Time.get_ticks_usec()
-	var canonical: Variant = _plain_snapshot(replayed.state, true)
-	last_capture_timings_us.plain_copy = Time.get_ticks_usec() - phase
+	# Compare every field and construct its canonical detached copy in one traversal.
+	# Neither the live caller snapshot nor an earlier accepted after-image is mutated.
+	var canonical: Variant = _matching_snapshot(replayed.state, state)
+	last_capture_timings_us.compare_and_copy = Time.get_ticks_usec() - phase
 	if not canonical is Dictionary:
 		_discard_verifier()
-		return _failure("Verified snapshot cannot be canonicalized.")
+		return _failure("The completed action differs from deterministic replay or cannot be canonicalized; the command was not recorded.")
 	phase = Time.get_ticks_usec()
 	var serialized := JSON.stringify(canonical, "", true, true)
 	last_capture_timings_us.json = Time.get_ticks_usec() - phase
@@ -222,12 +227,19 @@ func capture_completed_state(command: Dictionary, state: Dictionary) -> Dictiona
 		return _failure("Command journal exceeds its supported size.")
 	_entries.append(entry)
 	_encoded_size += entry_size
-	_verified_state = replayed.state
+	_verified_state = canonical
 	_verified_digest = digest
 	last_capture_timings_us.total = Time.get_ticks_usec() - started
 	return {"ok": true, "sequence": _entries.size(), "digest": digest}
 
 func export_journal() -> Dictionary:
+	return _export_journal(false)
+
+## Frozen text describes this export, never subsequent mutations of returned containers.
+func export_serialized_journal() -> Dictionary:
+	return _export_journal(true)
+
+func _export_journal(include_json: bool) -> Dictionary:
 	var started := Time.get_ticks_usec()
 	var phase := started
 	last_export_timings_us = {}
@@ -246,12 +258,22 @@ func export_journal() -> Dictionary:
 	phase = Time.get_ticks_usec()
 	payload["checksum"] = serialized.sha256_text()
 	last_export_timings_us.hash = Time.get_ticks_usec() - phase
+	var result := {"ok": true, "payload": payload}
+	if include_json:
+		phase = Time.get_ticks_usec()
+		# The canonical base is the first field. String indices and length both use
+		# codepoints, so Unicode/escapes retain the exact ordinary sorted JSON bytes.
+		result["payload_json"] = serialized.insert('{"base":'.length() + _base_json.length(), ',"checksum":"' + str(payload.checksum) + '"')
+		last_export_timings_us.json_envelope = Time.get_ticks_usec() - phase
 	last_export_timings_us.total = Time.get_ticks_usec() - started
-	return {"ok": true, "payload": payload}
+	return result
 
 ## All commands and state digests validate on a detached manager. Publication happens only after the
 ## final entry, and no failed prefix can replace a caller's live game or dispatch progression.
 func replay(raw: Dictionary) -> Dictionary:
+	return _replay(raw, false)
+
+func _replay(raw: Dictionary, retain_canonical: bool) -> Dictionary:
 	error = ""
 	if raw.size() != 4 or raw.get("version") != VERSION or not raw.get("base") is Dictionary or not raw.get("entries") is Array or not raw.get("checksum") is String:
 		return _failure("Malformed command journal.")
@@ -270,7 +292,11 @@ func replay(raw: Dictionary) -> Dictionary:
 	if loaded.terminal or not str(loaded.get("tutorial_id", "")).is_empty():
 		candidate.free()
 		return _failure("Command journals require a live starting checkpoint.")
-	var previous_digest := state_digest(payload.base)
+	var canonical_state: Variant = _plain_snapshot(payload.base, true)
+	if not canonical_state is Dictionary:
+		candidate.free()
+		return _failure("Journal baseline cannot be canonicalized.")
+	var previous_digest := JSON.stringify(canonical_state, "", true, true).sha256_text()
 	var final_state: Dictionary = payload.base
 	for entry: Variant in payload.entries:
 		if not entry is Dictionary or entry.size() != 2 or not entry.get("command") is Dictionary or not entry.get("digest") is String:
@@ -280,13 +306,16 @@ func replay(raw: Dictionary) -> Dictionary:
 			candidate.free()
 			return {"ok": false, "error": error}
 		var captured := _capture(candidate)
-		var digest := state_digest(captured.get("state", {})) if captured.ok else ""
+		canonical_state = _plain_snapshot(captured.state, true) if captured.ok else null
+		var digest := JSON.stringify(canonical_state, "", true, true).sha256_text() if canonical_state is Dictionary else ""
 		if not captured.ok or digest == previous_digest or digest != entry.digest:
 			candidate.free()
 			return _failure("Command replay diverged from the recorded state.")
 		previous_digest = digest
 		final_state = captured.state
-	return {"ok": true, "manager": candidate, "commands": payload.entries.size(), "state": final_state, "digest": previous_digest}
+	var result := {"ok": true, "manager": candidate, "commands": payload.entries.size(), "state": final_state, "digest": previous_digest}
+	if retain_canonical: result.canonical_state = canonical_state
+	return result
 
 ## Exact structural equality of trusted codec after-images. Dictionary key order is immaterial;
 ## array order, types encoded by the codec, close floats, clocks and all RNG state remain compared.
@@ -379,19 +408,113 @@ static func _plain_snapshot_with_status(state: Dictionary, normalize_time: bool,
 			if status[1] > Codec.MAX_VALUES * 8 or not raw is Array or raw.size() != Codec.EVENT_FIELDS.size():
 				status[0] = false
 				return null
-			var row := []
+			# Validate all fixed scalars, then copy them natively at one container level.
+			# Near the budget limit retain the generic visit/failure position exactly.
+			var remaining: int = Codec.MAX_VALUES * 8 - status[1]
 			for column in Codec.EVENT_DATA_INDEX:
-				# Scalars are at depth three; their logical visit budget remains unchanged.
-				status[1] += 1
-				if status[1] > Codec.MAX_VALUES * 8 or not raw[column] is String:
+				if column >= remaining or not raw[column] is String:
+					status[1] += column + 1
 					status[0] = false
 					return null
-				row.append("0" if normalize_time and column == Codec.EVENT_TIME_INDEX else raw[column])
-			row.append(_plain_value(raw[Codec.EVENT_DATA_INDEX], 3, status))
+			status[1] += Codec.EVENT_DATA_INDEX
+			var row: Array = raw.duplicate() # shallow; overflow receives a bounded detached copy
+			if normalize_time: row[Codec.EVENT_TIME_INDEX] = "0"
+			row[Codec.EVENT_DATA_INDEX] = _plain_value(raw[Codec.EVENT_DATA_INDEX], 3, status)
 			if not status[0]: return null
 			rows.append(row)
 		result["events"] = rows
 	return result
+
+## Fused equivalent of exact snapshot comparison followed by normalized bounded copy.
+## It accepts only the same exact fields/types as the comparator and returns no borrowed data.
+static func _matching_snapshot(left: Dictionary, right: Dictionary) -> Variant:
+	var status := [true, 0]
+	return _matching_snapshot_with_status(left, right, status)
+
+static func _matching_snapshot_with_status(left: Dictionary, right: Dictionary, status: Array) -> Variant:
+	if not status[0] or not _snapshot_shape(left) or not _snapshot_shape(right) or left.size() != right.size():
+		status[0] = false
+		return null
+	status[1] += 1
+	if status[1] > Codec.MAX_VALUES * 8:
+		status[0] = false
+		return null
+	var result := {}
+	for key: Variant in left:
+		if not key is String or not right.has(key):
+			status[0] = false
+			return null
+		if key != "events":
+			result[key] = _matching_value(left[key], right[key], 1, status)
+			if not status[0]: return null
+			continue
+		var lhs: Array = left.events
+		var rhs: Array = right.events
+		status[1] += 1
+		if status[1] > Codec.MAX_VALUES * 8 or lhs.size() != rhs.size():
+			status[0] = false
+			return null
+		var rows := []
+		for index in lhs.size():
+			status[1] += 1
+			var a: Variant = lhs[index]
+			var b: Variant = rhs[index]
+			if status[1] > Codec.MAX_VALUES * 8 or not a is Array or not b is Array or a.size() != Codec.EVENT_FIELDS.size() or b.size() != Codec.EVENT_FIELDS.size():
+				status[0] = false
+				return null
+			var remaining: int = Codec.MAX_VALUES * 8 - status[1]
+			for column in Codec.EVENT_DATA_INDEX:
+				if column >= remaining or not a[column] is String or not b[column] is String or (column != Codec.EVENT_TIME_INDEX and a[column] != b[column]):
+					status[1] += column + 1
+					status[0] = false
+					return null
+			status[1] += Codec.EVENT_DATA_INDEX
+			var row: Array = a.duplicate() # shallow shell; nested data is copied below
+			row[Codec.EVENT_TIME_INDEX] = "0"
+			row[Codec.EVENT_DATA_INDEX] = _matching_value(a[Codec.EVENT_DATA_INDEX], b[Codec.EVENT_DATA_INDEX], 3, status)
+			if not status[0]: return null
+			rows.append(row)
+		result["events"] = rows
+	return result
+
+static func _matching_value(left: Variant, right: Variant, depth: int, status: Array) -> Variant:
+	status[1] += 1
+	if depth > 256 or status[1] > Codec.MAX_VALUES * 8:
+		status[0] = false
+		return null
+	var kind := typeof(left)
+	var other := typeof(right)
+	if kind != other:
+		if kind == TYPE_INT and other == TYPE_FLOAT and is_finite(right) and abs(right) <= 9007199254740991.0 and right == floor(right) and left == int(right): return left
+		if kind == TYPE_FLOAT and other == TYPE_INT and is_finite(left) and abs(left) <= 9007199254740991.0 and left == floor(left) and int(left) == right: return int(left)
+		status[0] = false
+		return null
+	if kind == TYPE_DICTIONARY:
+		if left.size() != right.size():
+			status[0] = false
+			return null
+		var result := {}
+		for key: Variant in left:
+			if not key is String or not right.has(key):
+				status[0] = false
+				return null
+			result[key] = _matching_value(left[key], right[key], depth + 1, status)
+			if not status[0]: return null
+		return result
+	if kind == TYPE_ARRAY:
+		if left.size() != right.size():
+			status[0] = false
+			return null
+		var result := []
+		for index in left.size():
+			result.append(_matching_value(left[index], right[index], depth + 1, status))
+			if not status[0]: return null
+		return result
+	if kind not in [TYPE_NIL, TYPE_BOOL, TYPE_STRING, TYPE_INT, TYPE_FLOAT] or left != right or (kind == TYPE_FLOAT and not is_finite(left)):
+		status[0] = false
+		return null
+	if kind == TYPE_FLOAT and left == floor(left) and abs(left) <= 9007199254740991.0: return int(left)
+	return left
 
 static func state_digest(state: Dictionary) -> String:
 	# Retain the public generic digest helper used for independent precision proofs.
@@ -648,7 +771,7 @@ func resume(raw: Dictionary) -> Dictionary:
 	var started := Time.get_ticks_usec()
 	var phase := started
 	last_resume_timings_us = {}
-	var loaded := replay(raw)
+	var loaded := _replay(raw, true)
 	last_resume_timings_us.replay = Time.get_ticks_usec() - phase
 	if not loaded.ok: return loaded
 	phase = Time.get_ticks_usec()
@@ -669,7 +792,7 @@ func resume(raw: Dictionary) -> Dictionary:
 	_verified = loaded.manager
 	_install_base(copied, metadata)
 	_entries = entries
-	_verified_state = loaded.state
+	_verified_state = loaded.canonical_state
 	_verified_digest = loaded.digest
 	_encoded_size = encoded_size
 	last_resume_timings_us.total = Time.get_ticks_usec() - started

@@ -1,0 +1,4 @@
+[gd_resource type="Resource" format=3]
+
+[resource]
+metadata/policy = {"checksum":"e219d1d88926debe8614bf8318338464dc320f033bffb1a6f9c2bd32dcc6bf5b","record":{"bindings":[{"compatible_rules":"ca2aa9bceadd1863f7bb3f7fbb810b01bb47d37bd6152c28aedb23cd3199335c","implementation":"8328bf1c23bc1e480512efe2bb05f5bd34d53479cdec81d4992f6263293a709c"},{"compatible_rules":"ca2aa9bceadd1863f7bb3f7fbb810b01bb47d37bd6152c28aedb23cd3199335c","implementation":"d4f9b1a46b5c3810234bbd21dd3d4bc02812ab54b9e3f597b722daf0a2d29621"}],"version":1}}
