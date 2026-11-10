@@ -19,6 +19,9 @@ from pck_contents import read_pck
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = {
+    'mod-hierarchy': ('verify_mod_hierarchy', None, r'^MOD HIERARCHY: [0-9]+ checks; 0 failures$'),
+    'active-tournament': ('verify_tcg_tournament_recovery', [['--phase=admit'], ['--phase=play'], ['--phase=settle'], ['--phase=forfeit']], r'^TCG TOURNAMENT RECOVERY: PASS$'),
+    'tournament-transactions': ('verify_tcg_tournament_transactions', None, r'^TCG TOURNAMENT TRANSACTIONS: [0-9]+ checks; 0 failures$'),
     'journal-export-cache': ('verify_tcg_journal_export_cache', None, r'^TCG JOURNAL EXPORT CACHE: PASS$'),
     'provider-lifecycle': ('verify_ruleset_host_lifecycle', None, r'^RULESET HOST LIFECYCLE: PASS \(0 failures\)$'),
     'snapshot-operations': ('verify_tcg_snapshot_operations', None, r'^TCG SNAPSHOT OPERATIONS: PASS$'),
@@ -45,7 +48,7 @@ func _ready() -> void:
   get_tree().quit(2)
   return
  print("EXPORTED TCG VALIDATION: stripped code and packaged provenance verified")
- var cases := {"journal-export-cache":"verify_tcg_journal_export_cache", "provider-lifecycle":"verify_ruleset_host_lifecycle", "snapshot-operations":"verify_tcg_snapshot_operations", "event-rows":"verify_tcg_event_rows", "precision":"verify_tcg_journal_precision", "tutorial":"verify_tcg_tutorial_recovery", "live-journal":"verify_tcg_live_journal_restart", "tournament":"verify_tcg_tournament_checkpoint", "campaign":"verify_tcg_campaign_restart", "timer":"verify_tcg_timer_restart", "checkpoint":"verify_tcg_match_checkpoint", "session":"verify_tcg_session_recovery", "journal":"verify_tcg_command_journal", "settlement":"verify_tcg_settlement_restart"}
+ var cases := {"mod-hierarchy":"verify_mod_hierarchy", "active-tournament":"verify_tcg_tournament_recovery", "tournament-transactions":"verify_tcg_tournament_transactions", "journal-export-cache":"verify_tcg_journal_export_cache", "provider-lifecycle":"verify_ruleset_host_lifecycle", "snapshot-operations":"verify_tcg_snapshot_operations", "event-rows":"verify_tcg_event_rows", "precision":"verify_tcg_journal_precision", "tutorial":"verify_tcg_tutorial_recovery", "live-journal":"verify_tcg_live_journal_restart", "tournament":"verify_tcg_tournament_checkpoint", "campaign":"verify_tcg_campaign_restart", "timer":"verify_tcg_timer_restart", "checkpoint":"verify_tcg_match_checkpoint", "session":"verify_tcg_session_recovery", "journal":"verify_tcg_command_journal", "settlement":"verify_tcg_settlement_restart"}
  var selected := ""
  for argument in OS.get_cmdline_user_args():
   if argument.begins_with("--case="): selected = argument.trim_prefix("--case=")
@@ -152,6 +155,11 @@ def main() -> int:
     if not run('export', [str(args.godot), '--headless', '--path', str(prepared), '--export-release', 'Icons TCG — Linux', str(binary)]): return 1
     entries = {path for path, _size in read_pck(binary)}
     required = {'shared/persistence/recovery-build.json', 'icons_tcg/scripts/persistence/tcg_match_snapshot_codec.gdc', 'icons_tcg/scripts/persistence/tcg_session_coordinator.gdc', 'recovery_validation/boot.gdc', 'recovery_validation/fixtures/reviewed_lifecycle_provider.gdc', 'plugin_api/templates/reviewed_ruleset_provider.gdc'}
+    required.update({'shared/util/mod_hierarchy.gdc', 'mods/iconic_elements/scripts/mod_catalog_layers.gdc',
+                     'icons_tcg/scripts/persistence/tcg_tournament_progress.gdc',
+                     'plugin_api/templates/mods/example_elements_tuning/elements_overlay.json'})
+    required.update('plugin_api/templates/mods/' + name + '/mod.json' for name in
+                    ['example_overworld', 'example_minigame', 'example_tcg_tuning', 'example_elements_tuning'])
     if not required <= entries or 'icons_tcg/scripts/persistence/tcg_match_snapshot_codec.gd' in entries:
         report['pack_error'] = {'missing': sorted(required-entries), 'raw_codec_present': 'icons_tcg/scripts/persistence/tcg_match_snapshot_codec.gd' in entries}
         save_report(); return 1
@@ -163,7 +171,7 @@ def main() -> int:
         for key, dirname in [('XDG_DATA_HOME','data'),('XDG_CONFIG_HOME','config'),('XDG_CACHE_HOME','cache')]:
             directory=output/case/dirname; directory.mkdir(parents=True); case_env[key]=str(directory)
         case_env['TCG_CONTRACT_USER_ROOT']=str(output/case/'data')
-        command=[str(binary),'--headless','--','--case='+case,'--no-mods']
+        command=[str(binary),'--headless','--','--case='+case]+([] if case=='mod-hierarchy' else ['--no-mods'])
         if not run(case+'-write',command,case_env,marker): return 1
         if restart:
             phases = restart if isinstance(restart[0], list) else [restart]

@@ -1,0 +1,14 @@
+{
+  "mod_id": "example_tcg_tuning",
+  "name": "Example Tcg Tuning",
+  "author": "Player",
+  "version": "1.0.0",
+  "games": [
+    "icons_and_minions"
+  ],
+  "extension": {
+    "version": 1,
+    "kind": "tuning",
+    "parent": "icons_and_minions"
+  }
+}

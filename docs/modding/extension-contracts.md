@@ -5,6 +5,8 @@ trusted code, not a sandbox. Rules, RNG, action validation and terminal outcomes
 games. Installing a card, making it playable and qualifying a run for progression are separate
 boundaries; an installed object may still be unsupported by a game.
 
+See [mod hierarchy and templates](mod-hierarchy.md) for versioned parent identities, scoped menus, dependency lifecycle, native tuning and available/planned seasons. Legacy packs retain their existing targeting.
+
 ## Hooks, API version 1
 
 `IModHook.get_hook_names()` may declare `card_loaded` and `mini_game_result`. Unsupported names are
@@ -54,7 +56,7 @@ resolved; the bundled Elements path is registered only when present and mods are
 
 Providers retain existing catalogue/editor/route, selector, theme, settings, currency and onboarding
 adapters. They implement their own rule engine and profile isolation. Registering another provider
-does not require another shell switch or a TCG match instance. The focused fixture registers a
+does not require another shell switch or a TCG match instance. A launcher entry also requires an enabled `minigame` manifest with the same ID and supported parent. The TCG integration resolves that exact provider before and after scene loading; unknown/unregistered IDs cannot fall back to core under a mod label. The focused fixture registers a
 second provider, resolves it by context and identity and mounts its editor adapter.
 
 ## Data-only gameplay adapters
@@ -92,7 +94,7 @@ ordinary JSON map packs choose registered mode identities and cannot execute an 
 
 `mod.json.games` scopes game-specific file loading before conversion/registration. Shared cards,
 characters and common overworld content remain cross-game data. Empty/absent games means all games;
-unknown target names warn, and a non-array `games` is rejected. This boundary is separate from
+unknown legacy target names warn, and a non-array `games` is rejected. Versioned hierarchy declarations instead require exactly their declared parent and an available minigame dependency. This boundary is separate from
 catalogue discovery and progression eligibility.
 
 JSON files are capped at 2 MiB and 1024 top-level rows. Game-definition files and effect/move

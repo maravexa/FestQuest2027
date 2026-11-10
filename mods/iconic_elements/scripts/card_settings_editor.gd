@@ -425,13 +425,14 @@ func _save() -> void:
 	_commit(changes(), "Card saved for new matches.")
 
 func _reset() -> void:
-	_commit({}, "Original stats and automatic artwork restored.")
+	_commit({}, "Profile card edits cleared.")
 
 func _commit(value: Dictionary, message: String) -> void:
 	var result: Error = catalog.save_card(card_id, value)
 	if result != OK:
 		EditorWidgets.set_status(_status, "Could not save card: " + error_string(result), false)
 		return
+	preload("res://mods/iconic_elements/scripts/mod_catalog_layers.gd").apply(catalog)
 	_refresh_saved_card(message)
 
 func _refresh_saved_card(message: String) -> void:

@@ -353,7 +353,7 @@ Additional recovery and authoring selectors run through the same isolated runner
 | `card_skin_transactions` | Transaction-backed earned-skin mutations, durable failure/recovery and notification behavior with isolated profiles. | A storage/receipt check, not rendered skin or export validation. |
 | `elements_recovery_performance` | Chunk binding/hash/corruption, publication failure, cancellation/profile changes, retry parity and growing synthetic-journal measurements. | Use `--timeout 240`; 2,048 accepted configure commands are a synthetic fixture, not typical gameplay. Native replay remains linear with synchronous preparation and non-preemptible individual calls. |
 | `tutorial_director_recovery` | Authored-lesson digest, fired/pending hint ordering, immediate restored gate and deferred unread popup behavior. | Director state only; requires integrated codec/controller/settlement checks for playable recovery. |
-| `tcg_tournament_checkpoint` | Paired processes reconstruct built-in 8/16/32 single-human brackets from explicit results, preserve exact RNG/decks and compare next AI outcomes. | Prerequisite codec only; active match/bracket recovery remains unsupported. Finished championship reward recovery is checked separately under ADR 0153. |
+| `tcg_tournament_checkpoint` | Paired processes reconstruct built-in 8/16/32 single-human brackets from explicit results, preserve exact RNG/decks and compare next AI outcomes. | Bracket codec prerequisite; production active/between-round integration is checked by `tcg_tournament_recovery` and atomic progression by `tcg_tournament_transactions` under ADR 0164. Finished-result entitlement remains separately checked under ADR 0153. |
 | `tcg_engine_journal` | Authoritative command envelopes, atomic direct-volley validation/order including post-lethal hits, exact clocks/timeouts and pause/cancellation. | Engine boundary check; production persistence requires the mounted restart selector. |
 | `elements_chunk_cleanup` | Both-generation reachability, validated orphan removal, corruption/unknown/foreign/link preservation and revision/profile cancellation. | Above 4,096 entries the preflight aborts without deletion; manual investigation is required. Cleanup is not an archive-retention feature. |
 | `tcg_live_journal_restart` | Paired processes mount the production controller/coordinator, save and resume a verified command segment with checkpoint fallback. | Segments rebase at 32 commands; not complete lifetime history. Replay verification remains synchronous and must be measured. |
@@ -431,3 +431,28 @@ profile for rendered evidence; this does not replace physical Android acceptance
 `hover_modes` verifies legacy preference migration and reload, all three preview modes, mouse/focus cycling, menu-only card inspection, and element title contrast. `inspection_context` additionally checks real Oracle/match mode behavior, aligned values, description/status font agreement, and hand exclusion. Its optional rendered reference harness loads captured original TCG components without altering their behavior. Whole-screen rendered touch checks remain simulated acceptance; physical Android review is required.
 
 The current inspection acceptance matrix is widescreen 1280×720 and 1920×1080, the 1024×600 landscape floor, and 1024×768 (4:3) as the narrowest aspect. Prior 600×900/640×1080 portrait probes are supplemental historical diagnostics, not supported targets or production layout requirements. Record the canvas and image dimensions and scale for each run.
+
+## Cross-ruleset foundation conformance
+
+This matrix describes supported TCG/Elements contracts, not arbitrary engines or
+private asset bundles. Run selectors through the isolated runner above. The
+[foundation batch report](../../audit/2026-11-10-tcg-foundation-conformance.md)
+records source identity, exact executions, failures and platform limits.
+
+| Contract | Selectors and checked boundary |
+| --- | --- |
+| Hierarchy, discovery, import and ownership | `mod_hierarchy`, `modpacks`, `mod_extension_contracts`: strict declarations/templates, duplicate/collision and malformed rejection, missing/disabled/reloaded parent, scoped authoring, owner unload, reviewed non-Elements launcher and no executable manifest discovery. |
+| Editing and portable data | `elements_customization_overlay`, `editor_data_roundtrip`, `cross_ruleset_conformance`: strict native overlay versus generic unknown-field retention, save/cancel/dirty draft, pack save destination/profile guard, missing asset references, repeated actual asset-grid rebuild, shared workspace and scoped Mods. No general private-asset bundling claim. |
+| Profile and mounted lifecycle | `profile_lifecycle`, `profile_bound_persistence`, `ruleset_host`, `ruleset_host_lifecycle`, `minigame_pause_lifecycle`: profile isolation, cache invalidation, fresh parentless adapters, ownership/double-close/reentrancy, editor and route close/back/pause. |
+| Artwork, audio and particles | `card_browser_artwork`, `asset_picker_virtualization`, `asset_picker_filters`, `ability_hit_audio`, `audio_lifecycle`, `particle_runtime_quality`, `cross_game_settings_vfx`, `mod_presentation_api`, `presentation_lifecycle`, `presentation_model`, `iconic_elements_av`: registered-asset references, missing-hit fallback, mute/settings, effect ownership/quality/cleanup. Dummy audio does not certify audible hardware output. |
+| Touch/controller and UI | `gameplay_device_actions`, `iconic_elements_editing`, `cross_ruleset_conformance`, `menu_standards`: production action routing, hover/click/touch scrolling, focus and supported landscape editor/Mods geometry. Optional `TCG_CONFORMANCE_CAPTURE_DIR` saves rendered editor/Mods captures; tournament recovery's initial phase captures the production bracket. Simulated input and Linux rendering do not establish Android acceptance. |
+| Active local tournament | `tcg_tournament_progress`, `tcg_tournament_transactions`, `tcg_tournament_recovery`, `tcg_tournament_checkpoint`: 8/16/32 bracket parity and championships, five-process real-menu admission/active/between-round/failed-transaction/forfeit recovery, exact RNG/IDs, duplicate and stale receipts, ineligible results, corruption/profile preservation. Legacy `championship_rewards` still checks finished-result entitlement separately. |
+| Existing recovery and compatibility | `tcg_recovery_compatibility`, ordinary checkpoint/journal/timer/Campaign/tutorial/settlement and Elements session/match checks: exact source binding, unsupported identity rejection and existing authoritative save boundaries. New tournament mode and terminal v2 deliberately reject in older readers. Cross-version ordinary saves require independent paired-process evidence. |
+
+Rendered landscape contexts are 1280×720, 1920×1080, 1024×600 and 1024×768 with
+the production 1920×1080 canvas. Review occupied area/readability, focus and
+whole screens; containment assertions alone are insufficient. A stripped Linux
+export additionally checks compiled-code dependency/provenance and packaged
+recovery. Physical Android lifecycle, actual touch/controller/audio, thermal and
+long-match latency checks follow this batch. Windows/toolchain and general
+cross-game adoption remain separate.

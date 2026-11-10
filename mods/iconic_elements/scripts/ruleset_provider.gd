@@ -7,8 +7,10 @@ const CURRENCY_ID := "iconic_elements:electrum"
 static var _starter_canceled_profile := ""
 var _catalog: RefCounted
 var _catalog_scope := ""
+var _catalog_mod_revision := -1
 var _profile_service: RefCounted
 var _profile_scope := ""
+var _profile_mod_revision := -1
 var _native_available := -1
 
 func ruleset_id() -> StringName: return ID
@@ -45,19 +47,22 @@ func currency_id() -> String:
 
 func catalog() -> RefCounted:
 	var scope := ProfileMgr.get_profile_dir() if ProfileMgr.has_profile() else ""
-	if _catalog != null and _catalog_scope == scope: return _catalog
+	var revision: int = Engine.get_main_loop().root.get_node("ModLoader").content_revision
+	if _catalog != null and _catalog_scope == scope and _catalog_mod_revision == revision: return _catalog
 	var result: RefCounted = load(ROOT + "scripts/catalog.gd").new()
 	result.load_customizations()
-	result.rebuild(CardDatabase.get_all_cards())
+	preload("res://mods/iconic_elements/scripts/mod_catalog_layers.gd").rebuild(result, CardDatabase.get_all_cards())
 	if result.error.is_empty() and not result.cards.is_empty():
 		_catalog = result
 		_catalog_scope = scope
+		_catalog_mod_revision = revision
 	return result
 
 func ensure_profile_cosmetics() -> void:
 	if not ProfileMgr.has_profile() or not is_active(): return
 	var scope := ProfileMgr.get_profile_dir()
-	if _profile_service != null and _profile_scope == scope:
+	var revision: int=Engine.get_main_loop().root.get_node("ModLoader").content_revision
+	if _profile_service != null and _profile_scope == scope and _profile_mod_revision==revision:
 		_profile_service.register_profile_providers()
 		return
 	var current := catalog()
@@ -67,6 +72,7 @@ func ensure_profile_cosmetics() -> void:
 	if service.error.is_empty():
 		_profile_service = service
 		_profile_scope = scope
+		_profile_mod_revision=revision
 
 func ensure_entry(parent: Node, resume: Callable = Callable(), canceled: Callable = Callable()) -> bool:
 	if not ProfileMgr.has_profile() or not is_active():

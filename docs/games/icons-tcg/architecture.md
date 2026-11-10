@@ -25,7 +25,22 @@ Definitions describe authored cards; instances hold mutable HP, shields, status,
 
 [`BuildProfile`](../../../shared/util/build_profile.gd) controls product and platform capabilities; [`StatsMgr`](../../../autoloads/stats_manager.gd) combines build availability with release/profile season gates at read boundaries. Shared data, collection, and profile services serve other games too. Preserve their contracts and [accepted decisions](../../architecture/decisions/) when changing the TCG consumer.
 
-The board is match-scoped, not a resumable saved game. [`card_view_codec.gd`](../../../icons_tcg/scripts/presentation/card_view_codec.gd) owns card display encoding/decoding behind the existing instance methods. Profile managers persist progression/decks independently of save slots; replay records reconstruct presentation from snapshots instead of restoring a running engine. LAN likewise sends authoritative views instead of simulating on every client. See [networking](networking.md) and [decks/editors/history](decks-editors-and-history.md) for their limits.
+The live board is match-scoped. Supported local recovery uses the authoritative
+match snapshot/journal and session coordinator, rather than presentation replay.
+Quick Play, Standard/XL Campaign, tutorials and local tournament matches have
+explicit safe checkpoint boundaries. The tournament progress service additionally
+persists run/match identity, seeded admission and between-round bracket/RNG.
+[ADR 0164](../../architecture/decisions/0164-active-tournament-recovery.md) owns
+atomic bracket advancement with result/profile receipts. LAN and arbitrary
+coroutine restoration remain unsupported.
+
+[`card_view_codec.gd`](../../../icons_tcg/scripts/presentation/card_view_codec.gd)
+owns card display encoding/decoding. Replay records and LAN views remain
+presentation data and do not restore the engine. Profile managers persist
+progression/decks independently of save slots. See [networking](networking.md),
+[decks/editors/history](decks-editors-and-history.md) and the
+[verification matrix](verification.md#cross-ruleset-foundation-conformance).
+
 
 ## Source checks and limits
 

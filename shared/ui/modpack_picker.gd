@@ -33,6 +33,8 @@ const PANEL_WIDTH: int = 760
 ## pack folder and the file), which is the half that identifies the destination.
 const PATH_MAX_CHARS: int = 64
 
+var scope: StringName = &""
+var include_profile_pack := true
 var _panel: PanelContainer = null
 var _title_label: Label = null
 var _list: VBoxContainer = null
@@ -115,12 +117,12 @@ func _rebuild() -> void:
 		child.queue_free()
 
 	var profile: Node = Engine.get_main_loop().root.get_node_or_null("ProfileMgr")
-	if profile != null and profile.has_method("get_custom_cards_dir"):
+	if include_profile_pack and profile != null and profile.has_method("get_custom_cards_dir"):
 		var custom_dir: String = String(profile.call("get_custom_cards_dir"))
 		_add_row(ModLoader.CUSTOM_MOD_ID, "My Custom Content", custom_dir,
 			"The per-profile pack the editors have always written to.")
 
-	for pack: Dictionary in ModLoader.get_writable_modpacks():
+	for pack: Dictionary in ModLoader.get_writable_modpacks(scope):
 		_add_row(str(pack["mod_id"]), str(pack["name"]), str(pack["path"]), "")
 
 	if _list.get_child_count() == 0:

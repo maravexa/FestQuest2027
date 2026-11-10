@@ -5,5 +5,21 @@
   "author": "FestQuest",
   "games": [
     "icons_and_minions"
-  ]
+  ],
+  "extension": {
+    "version": 1,
+    "kind": "minigame",
+    "parent": "icons_and_minions"
+  },
+  "content_contract": {
+    "version": 1,
+    "base": "original",
+    "available": [
+      "original"
+    ],
+    "planned_unlockable": [
+      "s25",
+      "s26"
+    ]
+  }
 }

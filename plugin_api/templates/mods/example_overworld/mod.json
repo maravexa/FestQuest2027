@@ -1,0 +1,14 @@
+{
+  "mod_id": "example_overworld",
+  "name": "Example Overworld",
+  "author": "Player",
+  "version": "1.0.0",
+  "games": [
+    "overworld"
+  ],
+  "extension": {
+    "version": 1,
+    "kind": "overworld",
+    "parent": "overworld"
+  }
+}

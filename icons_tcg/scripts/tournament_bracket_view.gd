@@ -37,7 +37,7 @@
 ## host. It exposes two signals and is driven entirely through setup(run):
 ##   - next_match_requested — the player pressed "Next Match" (host launches the next battle).
 ##   - back_requested        — the player pressed Back/Done (host leaves the tournament). While the
-##     run is still live this is gated behind an "are you sure" confirm, since leaving abandons it.
+##     non-resumable run is still live this confirms abandonment. Durable hosts opt into resumable Back.
 class_name TournamentBracketView
 extends Control
 
@@ -165,6 +165,9 @@ var run: TournamentRun = null
 ## who follow the leader's authoritative bracket and cannot advance it themselves. Q/E paging stays
 ## live for them: looking around the bracket isn't driving it.
 var read_only: bool = false
+## Local durable runs can leave the view without abandoning their progress.
+var resumable := false
+var top_inset := 0.0
 
 var _built: bool = false
 var _view_area: Control = null
@@ -208,7 +211,7 @@ func _build_chrome() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_theme_constant_override("separation", 8)
 	root.offset_left = 16
-	root.offset_top = 12
+	root.offset_top = top_inset + 12
 	root.offset_right = -16
 	root.offset_bottom = -12
 	add_child(root)
@@ -224,29 +227,31 @@ func _build_chrome() -> void:
 	var title: Label = Label.new()
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	title.text = "TOURNAMENT — One Grand Final"
+	title.text = "TOURNAMENT"
 	title.tooltip_text = "Winners and Losers brackets feed one final. The final's loser is eliminated, even without an earlier loss."
 	# The chrome sits OUTSIDE the scaled canvas, so these are literal on-screen pixels — unlike the
 	# node fonts, which are in the canvas's natural units.
 	title.add_theme_font_size_override("font_size", 32)
 	title.add_theme_color_override("font_color", Color.WHITE)
 	title_row.add_child(title)
+	UITextStandard.attach(title,UITextStandard.Role.TITLE,{"base_size":32,"keep_color":true})
 
 	_back_btn = Button.new()
 	_back_btn.text = "Exit to Campaign"
-	_back_btn.custom_minimum_size = Vector2(200, 44)
+	_back_btn.custom_minimum_size = Vector2(200, 48)
 	_back_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	# Red: leaving forfeits the run, the same semantic every other BACK/EXIT in the game carries.
 	# style_menu_button first — style_exit_button recolours the button's EXISTING stylebox, so it
 	# needs the shared StyleBoxFlat in place to duplicate rather than the engine default.
-	MenuStyle.style_menu_button(_back_btn, 20, 200, 44)
+	MenuStyle.style_menu_button(_back_btn, 20, 200, 48)
 	MenuStyle.style_exit_button(_back_btn)
+	UITextStandard.attach(_back_btn,UITextStandard.Role.BODY,{"base_size":20,"keep_color":true})
 	_back_btn.pressed.connect(_on_back_pressed)
 	title_row.add_child(_back_btn)
 
 	_status_label = Label.new()
 	_status_label.add_theme_font_size_override("font_size", 20)
-	root.add_child(_status_label)
+	UITextStandard.attach(_status_label,UITextStandard.Role.CAPTION,{"base_size":20,"keep_color":true})
 
 	root.add_child(_build_tab_header())
 
@@ -282,6 +287,8 @@ func _build_chrome() -> void:
 	footer.alignment = BoxContainer.ALIGNMENT_CENTER
 	footer.add_theme_constant_override("separation", 16)
 	root.add_child(footer)
+	_status_label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	footer.add_child(_status_label)
 
 	_next_btn = Button.new()
 	_next_btn.text = "Next Match"
@@ -1024,14 +1031,14 @@ func _refresh_buttons() -> void:
 	var finished: bool = run.is_player_finished()
 	_next_btn.disabled = finished or run.next_player_match().is_empty()
 	_next_btn.visible = not finished
-	_back_btn.text = "Done" if finished else "Exit to Campaign"
+	_back_btn.text = "Done" if finished else ("Return to Campaign" if resumable else "Exit to Campaign")
 
 ## Leaving mid-run abandons the tournament, so it is gated behind a confirmation — the bracket is
 ## several matches of progress and the button sits in a corner that is easy to hit by accident.
 ## Once the run is finished the button is just "Done" and closes straight out: there is nothing
 ## left to lose at that point, and a prompt would only be in the way.
 func _on_back_pressed() -> void:
-	if run != null and run.is_player_finished():
+	if resumable or run != null and run.is_player_finished():
 		back_requested.emit()
 		return
 	if _exit_confirm == null:

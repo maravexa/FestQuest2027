@@ -2,7 +2,7 @@
 
 This is the authoritative reference for the JSON files a FestQuest mod ships. Every field below is read
 by `ModLoader` (`autoloads/11_mod_loader.gd`), `AchievementMgr`, or by the `from_json` converter of the resource it builds —
-nothing here is aspirational. If a key isn't listed, the loader ignores it.
+nothing here is aspirational. Unknown legacy top-level keys warn; versioned extension objects reject unsupported fields.
 
 For the *conceptual* overview (scan roots, the `mod_` id prefix, per-game content) see
 `docs/CORE_DATA_SPINE.md` → "Modding Pipeline". For hands-on outfit/head/tattoo authoring see the sibling
@@ -42,12 +42,12 @@ See [extension-contracts.md](extension-contracts.md) for supported versioned hoo
 
 `ModLoader` scans two roots at startup, in order:
 
-1. `res://mods/` — read-only packs bundled in the repo (flagged `builtin`, can never be disabled). The repo
+1. `res://mods/` — read-only packs bundled in the repo (flagged `builtin`; enable preferences remain profile-bound, deletion/editing is unavailable). The repo
    ships a starter pack for the mini-games that have one: `example_td` (IconsTD) and `example_ei`
    (Empire Icon). The Icons & Minions pack (`example_im`) was retired — the two remaining packs
    cover the same pipeline, and the in-game Card Editor's **Save Mod** writes real Icons & Minions
    mod content, which is a better worked example than a stub.
-2. `user://mods/` — user-installed packs (enable/disable moves them to/from `user://mods/_disabled/`).
+2. `user://mods/` — user-installed packs. Enable/disable preferences are profile-bound; disabling does not move or delete their folders. The legacy `_disabled` scan root remains supported.
 
 A mod is a **folder** containing a `mod.json` manifest plus any of the optional per-content JSON files and
 an `art/` folder. Folders beginning with `.`, and the reserved `_disabled` / `_custom_cards` names, are
@@ -103,9 +103,11 @@ present and non-empty — a manifest missing any of them is skipped.**
 | `version` | String | yes* | `"0.0.1"` | Free-form version string. |
 | `author` | String | no | `"Unknown"` | Shown in Mods screens. |
 | `games` | Array of String | no | `[]` (all) | Which mini-game(s) this pack targets. Empty/absent = applies to all. Known values: `icons_and_minions`, `icons_td`, `empire_icon`, `icon_brawl`, `icon_arena`. Unknown values load anyway but log a warning. |
+| `extension` | Object | no | absent | Strict version-1 hierarchy: `version`, `kind`, `parent`; explicit `games` must equal `[parent]`. See [hierarchy](mod-hierarchy.md). |
+| `content_contract` | Object | no | absent | Strict version-1 `base`, `available`, `planned_unlockable`; descriptive content identities, no automatic unlock/install. |
 
 \* Required by `_validate_manifest`, which skips the mod (with a `push_warning`) if the field is
-missing/empty. Unknown top-level keys and unknown `games` values only warn — the mod still loads.
+missing/empty. Unknown legacy top-level keys and unknown legacy `games` values warn. Hierarchical parents/targets and versioned metadata must pass [the strict contract](mod-hierarchy.md); invalid declarations are skipped.
 
 ```json
 {

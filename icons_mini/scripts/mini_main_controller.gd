@@ -57,6 +57,7 @@ func _ready() -> void:
 	IconsTDSaveManager.progress_changed.connect(_refresh_progress)
 	PluginLoader.plugin_registered.connect(_on_plugin_catalog_changed)
 	PluginLoader.plugin_unregistered.connect(_on_plugin_catalog_changed)
+	ModLoader.mod_list_changed.connect(_on_plugin_catalog_changed)
 	resized.connect(_layout_menu)
 	_refresh_progress()
 	_layout_menu.call_deferred()
@@ -67,23 +68,42 @@ func _ready() -> void:
 
 func _reload_games() -> void:
 	_games = PluginLoader.get_ui_descriptors(false)
-	var provider := TCGRulesetHost._optional_provider()
-	if provider != null and provider.is_active():
-		var info := PluginLoader.get_ui_descriptor(&"icons_and_minions", false)
-		if not info.is_empty():
-			info.game_id = &"iconic_elements"
-			info.display_name = "Iconic Elements"
-			info.icon_hint = "ELEMENTS"
-			info.dev_game_context = DevCheats.Game.ICONIC_ELEMENTS
-			info.achievement_game_id = &"mod:iconic_elements"
-			_games.insert(1, info)
+	# Manifests describe hierarchy; only an explicitly reviewed host provider can launch.
+	var insertion := 1
+	for mod: Dictionary in ModLoader.get_mods_for_game(&"icons_mini"):
+		var id := StringName(mod.mod_id)
+		var selection := _launch_selection(id)
+		if selection.is_empty(): continue
+		var provider := TCGRulesetHost.provider_for_identity({"id": id})
+		var info := PluginLoader.get_ui_descriptor(selection.plugin_id, false)
+		if info.is_empty(): continue
+		info.game_id = id
+		info.display_name = str(provider.display_identity().get("name", mod.get("name", id)))
+		info.icon_hint = "ELEMENTS" if id == &"iconic_elements" else info.display_name.to_upper()
+		info.dev_game_context = provider.console_game(DevCheats.Game.ICONS_MINIONS)
+		info.achievement_game_id = StringName("mod:" + str(id))
+		_games.insert(mini(insertion, _games.size()), info)
+		insertion += 1
 	if _games.is_empty():
 		_active_page = 0
 	else:
 		_active_page = clampi(_active_page, 0, _games.size() - 1)
 
 
-func _on_plugin_catalog_changed(_game_id: StringName) -> void:
+## Resolve again after asynchronous loading: a disabled or removed extension cannot launch.
+func _launch_selection(game_id: StringName) -> Dictionary:
+	for mod: Dictionary in ModLoader.get_mods_for_game(&"icons_mini"):
+		if StringName(mod.mod_id) != game_id: continue
+		var extension: Dictionary = mod.get("extension", {})
+		# Other engines need their own reviewed host integration before becoming playable.
+		if extension.get("parent", "") != "icons_and_minions" or not ModLoader.is_mod_enabled(str(game_id)): return {}
+		var provider := TCGRulesetHost.provider_for_identity({"id": game_id})
+		if provider.ruleset_id() != game_id or not provider.is_active(): return {}
+		return {"plugin_id": &"icons_and_minions", "ruleset_id": game_id}
+	if PluginLoader.get_plugin(game_id) == null: return {}
+	return {"plugin_id": game_id, "ruleset_id": &"core_tcg" if game_id == &"icons_and_minions" else &""}
+
+func _on_plugin_catalog_changed(_game_id: StringName = &"") -> void:
 	var selected_id: StringName = &""
 	if not _games.is_empty():
 		selected_id = _games[_active_page].game_id
@@ -338,14 +358,18 @@ func _launch_game(game_id: StringName) -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	if generation != _launch_generation or not _launch_pending or not is_inside_tree() or is_queued_for_deletion(): return
-	var plugin_id := &"icons_and_minions" if game_id == &"iconic_elements" else game_id
+	var selection := _launch_selection(game_id)
+	var plugin_id := StringName(selection.get("plugin_id", &""))
 	var plugin := PluginLoader.get_plugin(plugin_id)
 	if plugin != null:
 		var path := str(plugin.get_script().get_script_constant_map().get("MAIN_SCENE", ""))
 		if not path.is_empty():
 			_launch_resource = await ThreadedLoads.load_async(get_tree(), path)
 	if ThreadedLoads.is_quitting() or generation != _launch_generation or not _launch_pending or not is_inside_tree() or is_queued_for_deletion(): return
-	TCGRulesetHost.launch_identity = (&"iconic_elements" if game_id == &"iconic_elements" else &"core_tcg") if plugin_id == &"icons_and_minions" else &""
+	if selection.is_empty() or selection != _launch_selection(game_id):
+		_cancel_navigation_for_quit()
+		return
+	TCGRulesetHost.launch_identity = selection.ruleset_id
 	print("MINI_LAUNCH_PREP ", game_id, " ", (Time.get_ticks_usec() - started) / 1000.0)
 	var context := GameContext.new()
 	var seasons: Array[int] = []
@@ -371,9 +395,10 @@ func _show_mods() -> void:
 	_menu_container.hide()
 	_profile_bar.hide()
 	var mods := UnifiedMods.new()
+	mods.game_id = &"icons_mini"
 	if not _games.is_empty():
 		var descriptor: Dictionary = _games[_active_page]
-		mods.game_id = descriptor.mod_game_id
+		mods.creation_parent = descriptor.mod_game_id
 		mods.game_context = int(descriptor.dev_game_context)
 	_mods_instance = mods
 	add_child(mods)

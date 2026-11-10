@@ -47,7 +47,15 @@ BUNDLED_MOD_CHECKS.add("card_inspection")
 BUNDLED_MOD_CHECKS.add("android_round33")
 BUNDLED_MOD_CHECKS.add("inspection_context")
 BUNDLED_MOD_CHECKS.add("hover_modes")
+BUNDLED_MOD_CHECKS.add("mod_hierarchy")
+BUNDLED_MOD_CHECKS.add("cross_ruleset_conformance")
 CHECKS = {
+    "tcg_tournament_transactions": (["tools/verify_tcg_tournament_transactions.tscn"], r"^TCG TOURNAMENT TRANSACTIONS: [0-9]+ checks; 0 failures$"),
+    "tcg_tournament_recovery": ([["tools/verify_tcg_tournament_recovery.tscn", "--", "--phase=bracket"], ["tools/verify_tcg_tournament_recovery.tscn", "--", "--phase=admit"], ["tools/verify_tcg_tournament_recovery.tscn", "--", "--phase=play"], ["tools/verify_tcg_tournament_recovery.tscn", "--", "--phase=settle"], ["tools/verify_tcg_tournament_recovery.tscn", "--", "--phase=forfeit"]], r"(?s)(?:^TCG TOURNAMENT RECOVERY: PASS$.*){5}"),
+    "tcg_tournament_progress": (["tools/verify_tcg_tournament_progress.tscn"], r"^TCG TOURNAMENT PROGRESS: PASS$"),
+    "cross_ruleset_conformance": (["tools/verify_cross_ruleset_conformance.tscn"], r"^CROSS RULESET CONFORMANCE: [0-9]+ checks; 0 failures$"),
+    "editor_data_roundtrip": (["tools/verify_editor35_data.tscn"], r"^EDITOR35 DATA: [0-9]+ checks; 0 failures$"),
+    "mod_hierarchy": (["tools/verify_mod_hierarchy.tscn"], r"^MOD HIERARCHY: [0-9]+ checks; 0 failures$"),
     "tcg_save_transport": (["tools/verify_tcg_save_transport.tscn"], r"^TCG SAVE TRANSPORT: PASS$"),
     "session_json_writer": (["tools/verify_session_json_writer.tscn"], r"^SESSION JSON WRITER: PASS$"),
     "session_plain_data": (["tools/verify_session_plain_data.tscn"], r"^SESSION PLAIN DATA: PASS$"),

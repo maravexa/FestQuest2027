@@ -14,6 +14,6 @@ Read the smallest relevant topic. Runtime implementation is under `icons_tcg/`; 
 | Verify a claim or change | [Verification](verification.md) |
 | Export a product | [TCG builds](../../systems/build/icons-tcg.md), [web](../../systems/build/web.md) |
 | Play or test the Original element mod | [IconicElements](../../../mods/iconic_elements/README.md) |
-| Author mods or analyze balance | [Mod schema](../../modding/mod_json_schema.md), [simulator guide](../../../tools/tcg_sim/README.md) |
+| Author mods or analyze balance | [Mod hierarchy/templates](../../modding/mod-hierarchy.md), [mod schema](../../modding/mod_json_schema.md), [simulator guide](../../../tools/tcg_sim/README.md) |
 
 [Local engineering instructions](../../../icons_tcg/AGENTS.md) cover compatibility and workflow. [Known issues](../../../KNOWN_ISSUES.md) distinguish verified limitations from open questions. Historical audits are optional evidence, not current rules.

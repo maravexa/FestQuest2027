@@ -35,7 +35,7 @@ def select(paths: list[str], *, force_all: bool = False) -> dict[str, bool]:
             continue
         if path == "tools/run_td_contract_checks.py" or path.startswith("icons_td/"):
             selected["td"] = True
-        if path.startswith("icons_tcg/"):
+        if path.startswith(("icons_tcg/", "icons_mini/", "plugin_api/templates/mods/")):
             # TCG controllers, profile/navigation surfaces, and battle presenters are
             # reused by TD and alternate-rules hosts. Stay conservative until those
             # dependencies have a machine-readable owner map.

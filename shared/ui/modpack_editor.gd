@@ -120,6 +120,7 @@ func _build_ui() -> void:
 	scroll.add_child(_body)
 
 	_build_cards_section()
+	_build_elements_overlay_section()
 	for entry: Dictionary in CONTENT_FILES:
 		_build_json_section(String(entry["file"]), String(entry["label"]))
 	_build_art_section()
@@ -247,6 +248,27 @@ func _pack_cards() -> Array:
 		if String(card.id).begins_with(prefix):
 			out.append(card)
 	return out
+
+
+## Inspect the native overlay as data, without importing its optional rules engine
+## into every game or exposing generic row renames that would damage this schema.
+func _build_elements_overlay_section() -> void:
+	var path:=_dir.path_join("elements_overlay.json")
+	if not FileAccess.file_exists(path):return
+	var file:=FileAccess.open(path,FileAccess.READ)
+	if file==null or file.get_length()>1024*1024:
+		_add_note("Elements tuning file cannot be read. The original file is preserved.")
+		return
+	var parsed: Variant=JSON.parse_string(file.get_as_text());file.close()
+	if not parsed is Dictionary or parsed.get("format")!="iconic_elements.customizations" or parsed.get("version")!=1 or not parsed.get("cards") is Array or parsed.cards.size()>478:
+		_add_note("Unsupported Elements tuning file. The original file is preserved.")
+		return
+	_add_header("Elements Tuning",parsed.cards.size())
+	_add_note("Edit card settings in Iconic Elements, then use Mod Overlay to save the validated changes to this pack.")
+	for row: Variant in parsed.cards.slice(0,32):
+		if row is Dictionary and row.get("id") is String and row.get("changes") is Dictionary:
+			_add_note(str(row.id)+": "+", ".join(row.changes.keys()))
+	if parsed.cards.size()>32:_add_note("Showing the first 32 edited cards.")
 
 
 ## One section per JSON content file the pack carries, listing each entry's readable name.

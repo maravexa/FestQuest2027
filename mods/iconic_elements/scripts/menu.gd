@@ -98,7 +98,7 @@ func _ready() -> void:
 		return
 	catalog.load_overrides()
 	catalog.load_customizations()
-	catalog.rebuild(CardDatabase.get_all_cards())
+	preload("res://mods/iconic_elements/scripts/mod_catalog_layers.gd").rebuild(catalog, CardDatabase.get_all_cards())
 	collection.configure(catalog)
 	if not TCGModContext.ensure_elements_starter(self, _finish_ready, _close):
 		gate.finish()
@@ -143,7 +143,7 @@ func _reload_profile() -> void:
 	_recovery = Recovery.new()
 	_recovery_blocked = false
 	catalog.load_customizations()
-	catalog.rebuild(CardDatabase.get_all_cards())
+	preload("res://mods/iconic_elements/scripts/mod_catalog_layers.gd").rebuild(catalog, CardDatabase.get_all_cards())
 	collection.configure(catalog)
 	_register_music()
 	_deck_options = _all_decks()
@@ -939,7 +939,7 @@ func _start_level(level_id: int, preset_foe: Dictionary = {}) -> void:
 	if not legal.is_empty():
 		_status.text = legal
 		return
-	catalog.rebuild(CardDatabase.get_all_cards())
+	preload("res://mods/iconic_elements/scripts/mod_catalog_layers.gd").rebuild(catalog, CardDatabase.get_all_cards())
 	var cost := Loot.LEVEL_COSTS[clampi(level_id, 0, Loot.LEVEL_COSTS.size() - 1)]
 	if cost > CurrencyMgr.get_currency(Collection.CURRENCY_ID):
 		_status.text = "You need %d Electrum for this challenge." % cost

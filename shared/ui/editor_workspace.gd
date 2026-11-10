@@ -34,6 +34,7 @@ func _ready() -> void:
 func _button(parent: Node, title: String, action: Callable) -> void:
 	var button := Button.new(); button.text = title; button.size_flags_horizontal = SIZE_EXPAND_FILL
 	MenuStyle.style_menu_button(button, 18, 0, 56); preload("res://shared/ui/design/compatibility.gd").action(button); button.pressed.connect(action); parent.add_child(button)
+	UITextStandard.attach(button, UITextStandard.Role.BODY, {"base_size": 18, "keep_color": true})
 func set_sections(labels: Array) -> void:
 	sections.clear()
 	for label in labels: sections.add_item(label)
@@ -44,7 +45,7 @@ func layout() -> void:
 	if _toolbar.get_parent() != toolbar_parent:
 		_toolbar.reparent(toolbar_parent, false)
 		if not one_row: _root.move_child(_toolbar, 1)
-	sections.add_theme_font_size_override("font_size", 18)
+	_bind_action_text(actions)
 	var compact := size.x < 760 or size.y - top_inset - maxf(0, _keyboard) < 480
 	var wide := size.x >= 1200 and not compact
 	actions.visible = _actions_requested or wide
@@ -70,3 +71,9 @@ func _reveal_focus() -> void:
 	while parent != null and parent != self:
 		if parent is ScrollContainer: parent.ensure_control_visible(focus); return
 		parent = parent.get_parent()
+
+func _bind_action_text(node: Node) -> void:
+	for child: Node in node.get_children():
+		if child is Button and not child is OptionButton:
+			UITextStandard.attach(child, UITextStandard.Role.BODY, {"base_size": 18, "keep_color": true})
+		_bind_action_text(child)

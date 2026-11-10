@@ -57,6 +57,7 @@ var game_context: int = DevCheats.Game.ICONS_MINIONS
 ## Stable id of the host mini-game (e.g. &"icons_td"). Set by the host before add_child(); used to
 ## list only the content packs targeting this game under the DEV TOOLS toggle.
 var game_id: StringName = &""
+var creation_parent: StringName = &"icons_and_minions"
 
 ## Configures the top bar (SHOP / DECK) for the host mini-game's roster. Call before add_child().
 func configure_roster(get_cb: Callable, set_cb: Callable, limit: int, title: String, seasons: Array,
@@ -218,6 +219,10 @@ func _make_action_button(text: String, stretch: float, on_pressed: Callable) -> 
 func _rebuild_mod_rows() -> void:
 	if _mod_list == null:
 		return
+	for child: Node in _mod_list.get_children():
+		if child.has_meta("mod_feedback"):
+			_mod_list.remove_child(child)
+			child.queue_free()
 	for entry: Array in _mod_indicators:
 		var indicator: Label = entry[1]
 		if is_instance_valid(indicator):
@@ -251,7 +256,7 @@ func _on_create_pressed() -> void:
 			return "A modpack called '%s' already exists." % slug
 		return ""
 	prompt.submitted.connect(func(text: String) -> void:
-		var created: String = ModLoader.create_modpack(text)
+		var created: String = ModLoader.create_modpack(text, creation_parent if game_id == &"icons_mini" else game_id, "minigame" if game_id == &"icons_mini" else ("overworld" if game_id == &"overworld" else "tuning"))
 		if created == "":
 			push_warning("UnifiedMods: could not create modpack '%s'" % text)
 		prompt.queue_free())
@@ -264,6 +269,8 @@ func _on_create_pressed() -> void:
 ## opens the folder up section by section, with the pack's own cards in a real card grid.
 func _on_edit_pressed() -> void:
 	var picker := ModpackPicker.new()
+	picker.scope = game_id
+	picker.include_profile_pack = false
 	picker.setup("Edit Which Modpack?")
 	picker.chosen.connect(func(mod_id: String, dir: String) -> void:
 		picker.queue_free()
@@ -303,7 +310,7 @@ func _pack_display_name(mod_id: String) -> String:
 ## "Delete Modpack" — pick a user pack, confirm, remove it from disk. Bundled res:// packs and the
 ## profile's own custom-content pack are never offered (ModLoader refuses both anyway).
 func _on_delete_pressed() -> void:
-	var packs: Array[Dictionary] = ModLoader.get_writable_modpacks()
+	var packs: Array[Dictionary] = ModLoader.get_writable_modpacks(game_id)
 	if packs.is_empty():
 		var none := StyledConfirmDialog.new()
 		none.setup("No Modpacks", "There are no user modpacks to delete. Bundled packs cannot be removed.", "OK", "")
@@ -313,6 +320,8 @@ func _on_delete_pressed() -> void:
 		none.popup()
 		return
 	var picker := ModpackPicker.new()
+	picker.scope = game_id
+	picker.include_profile_pack = false
 	picker.setup("Delete Which Modpack?")
 	picker.chosen.connect(func(mod_id: String, _dir: String) -> void:
 		picker.queue_free()
@@ -361,10 +370,12 @@ func _build_mod_rows() -> Array[Button]:
 		btn.resized.connect(func() -> void: _sync_indicator_font(btn, indicator))
 		_sync_indicator_font.call_deferred(btn, indicator)
 		_mod_indicators.append([mod_id, indicator])
-		var issues: Array = mod.get("content_errors", [])
+		var issues: Array = mod.get("content_errors", []).duplicate()
+		if not str(mod.get("dependency_error", "")).is_empty(): issues.append(str(mod.dependency_error))
 		if not issues.is_empty():
 			btn.tooltip_text = "\n".join(issues)
 			var feedback := Label.new()
+			feedback.set_meta("mod_feedback",true)
 			feedback.text = "\n".join(issues.slice(0, 8))
 			feedback.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			feedback.size_flags_horizontal = Control.SIZE_EXPAND_FILL

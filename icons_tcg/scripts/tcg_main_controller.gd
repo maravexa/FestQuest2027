@@ -24,6 +24,8 @@ func _profile() -> Node:
 
 const BRACKET_SELECTOR_PATH: String = "res://icons_tcg/scenes/bracket_selector.tscn"
 const PostMatchBatch = preload("res://icons_tcg/scripts/persistence/tcg_postmatch_batch.gd")
+const TournamentRecovery = preload("res://icons_tcg/scripts/persistence/tcg_tournament_progress.gd")
+var _tournament_record: Dictionary = {}
 const SessionRecovery = preload("res://icons_tcg/scripts/persistence/tcg_session_coordinator.gd")
 const SessionCodec = preload("res://icons_tcg/scripts/persistence/tcg_match_snapshot_codec.gd")
 var _resume_match_button: Button
@@ -594,7 +596,8 @@ func _show_mods() -> void:
 		_profile_bar.visible = false  # UnifiedMods hosts its own bar; avoid a double bar.
 	var mods: Control = mods_script.new()
 	mods.game_context = DevCheats.Game.ICONS_MINIONS
-	mods.game_id = &"icons_and_minions"
+	var ruleset := TCGRulesetHost.active_provider().ruleset_id()
+	mods.game_id = &"icons_and_minions" if ruleset == &"core_tcg" else ruleset
 	_mods_instance = mods
 	add_child(_mods_instance)
 	_mods_instance.back_requested.connect(_on_mods_back)
@@ -960,6 +963,12 @@ func _return_to_campaign() -> void:
 ## shows the bracket. The single opponent the Campaign screen already rolled for the Tournament
 ## tier becomes the first rival; the rest are rolled from the same Tournament deck group.
 func _begin_tournament(player_deck: DeckDefinition, first_opp_deck: DeckDefinition, first_profile_id: StringName) -> void:
+	var existing:=TournamentRecovery.read_current()
+	var live:=SessionRecovery.read_current()
+	var rewards:=PostMatchBatch.read_current()
+	if existing.error!=OK or live.get("error",OK)!=OK or rewards.error!=OK or existing.get("found",false) or live.get("found",false) or rewards.get("found",false):
+		_session_notice("Resume or finish the existing recovery before starting another tournament. Saved files are preserved.")
+		return
 	_tournament_active = true
 	_tournament_round = 0
 	_tournament_current_match_id = &""
@@ -969,6 +978,12 @@ func _begin_tournament(player_deck: DeckDefinition, first_opp_deck: DeckDefiniti
 
 	_tournament_run = TournamentRun.new()
 	_tournament_run.seed(_build_tournament_entrants(player_deck, first_opp_deck, first_profile_id))
+	var saved:=TournamentRecovery.start(_tournament_run,{"campaign":{"tier":_campaign_tier_id,"season":_campaign_season,"multiplier":_reward_multiplier},"bounty":str(_tournament_bounty_card_id),"season_filter":[Constants.Season.S25]})
+	if saved.error!=OK:
+		_session_notice(str(saved.message))
+		_exit_tournament()
+		return
+	_tournament_record=saved.record
 	_show_tournament_bracket()
 
 ## Builds the 8 bracket entrants: the player at seed 0, then 7 AI rivals (the pre-rolled first
@@ -1073,16 +1088,43 @@ func _show_tournament_bracket() -> void:
 		_battle_instance = null
 	if _tournament_view == null:
 		_tournament_view = load("res://icons_tcg/scripts/tournament_bracket_view.gd").new()
+		_tournament_view.top_inset=ProfileBar.BAR_BOTTOM
 		add_child(_tournament_view)
 		_tournament_view.next_match_requested.connect(_on_tournament_next_match)
 		_tournament_view.back_requested.connect(_on_tournament_back)
 	_tournament_view.visible = true
 	if _profile_bar != null:
 		_profile_bar.visible = true
+		move_child(_profile_bar, get_child_count()-1)
+	_tournament_view.resumable=not _tournament_record.is_empty()
 	_tournament_view.setup(_tournament_run)
 
 ## "Next Match" from the bracket overview (or the post-game screen) — launches the player's next
 ## pending match as a real battle.
+func _load_tournament_record(record: Dictionary) -> bool:
+	var checked:=TournamentRecovery.validate(record)
+	if checked.error!=OK:_session_notice(str(checked.message));return false
+	_tournament_record=record.duplicate(true);_tournament_run=checked.run
+	_tournament_active=true;_campaign_mode=true
+	_campaign_tier_id=str(record.context.campaign.tier);_campaign_season=int(record.context.campaign.season)
+	_reward_multiplier=float(record.context.campaign.multiplier);_tournament_bounty_card_id=StringName(record.context.bounty)
+	_tournament_current_match_id=StringName(record.launch.get("tournament",{}).get("match_id",""))
+	_tournament_round=_tournament_run.player_matches_played()+(1 if record.phase=="match" else 0)
+	_tournament_reported=false
+	return true
+
+func _tournament_config(record: Dictionary) -> Dictionary:
+	var launch: Dictionary=record.launch
+	var ai:=AIPersonality.new();ai.mode=int(launch.ai_mode);ai.personality_id=&"campaign_ai"
+	var opponent:=SessionRecovery.deck_from(launch.opponent_deck);ai.difficulty_tier=AIPersonality.tier_for_deck(opponent)
+	return {"player_deck":SessionRecovery.deck_from(launch.player_deck),"opponent_deck":opponent,"ai_personality":ai,"player_guild":int(launch.player_guild),"opponent_guild":int(launch.opponent_guild),"season_filter":launch.season_filter,"opponent_profile_card_id":StringName(launch.get("opponent_profile_card_id","")),"recovery_seed":str(launch.seed).to_int(),"tournament_run_id":record.run_id}
+
+func _resume_tournament_record(record: Dictionary) -> void:
+	if not _load_tournament_record(record):return
+	_hide_current_menu()
+	if record.phase=="bracket":_show_tournament_bracket()
+	elif record.phase=="match":_start_battle(_tournament_config(record))
+
 func _on_tournament_next_match() -> void:
 	_begin_tournament_match()
 
@@ -1100,7 +1142,7 @@ func _begin_tournament_match() -> void:
 	if m.is_empty():
 		_exit_tournament()
 		return
-	var player_deck: DeckDefinition = _resolve_player_deck()
+	var player_deck: DeckDefinition = _tournament_run.entrants[int(m.a) if _tournament_run.entrants[int(m.a)].is_player else int(m.b)].deck if not _tournament_record.is_empty() else _resolve_player_deck()
 	if player_deck == null:
 		push_warning("TCGMainController: no player deck for Tournament match")
 		_exit_tournament()
@@ -1116,6 +1158,12 @@ func _begin_tournament_match() -> void:
 	_tournament_round = _tournament_run.player_matches_played() + 1
 
 	var config: Dictionary = _build_campaign_config(player_deck, opp["deck"], opp.get("profile_card_id", &""))
+	if not _tournament_record.is_empty():
+		var launch:={"mode":"tournament","player_deck":SessionRecovery.deck_data(player_deck),"opponent_deck":SessionRecovery.deck_data(opp.deck),"player_guild":int(config.player_guild),"opponent_guild":int(config.opponent_guild),"season_filter":config.season_filter,"opponent_profile_card_id":str(config.opponent_profile_card_id),"board_theme":"parchment","campaign":{"tier":_campaign_tier_id,"season":_campaign_season,"faction":int(config.opponent_guild),"multiplier":_reward_multiplier}}
+		var admitted:=TournamentRecovery.begin_match(str(_tournament_record.run_id),launch,int(config.ai_personality.mode))
+		if admitted.error!=OK:_session_notice(str(admitted.message));return
+		_tournament_record=admitted.record
+		config=_tournament_config(admitted.record)
 	_last_match_config = config
 	if _tournament_view != null:
 		_tournament_view.visible = false
@@ -1124,6 +1172,7 @@ func _begin_tournament_match() -> void:
 ## Leaves the tournament entirely — after the run concludes, an elimination, a forfeit, or the
 ## player backing out — clearing all run state and returning to the Campaign bounty board.
 func _exit_tournament() -> void:
+	_tournament_record={}
 	_tournament_active = false
 	_tournament_round = 0
 	_tournament_current_match_id = &""
@@ -1138,6 +1187,13 @@ func _exit_tournament() -> void:
 ## AFTER the reward provider has folded this match's result into the bracket, so champion /
 ## elimination / "dropped to losers" all read correctly.
 func _tournament_postgame_info(result: String) -> Dictionary:
+	if is_instance_valid(_battle_instance) and _battle_instance.recovery_session!=null:
+		var transition: Dictionary=_battle_instance.recovery_session.context.get("terminal",{}).get("tournament_transition",{})
+		if not transition.is_empty():
+			var checked:=TournamentRecovery.validate(transition.after)
+			if checked.error==OK:
+				_tournament_run=checked.run
+				_tournament_reported=true
 	var won: bool = result == "victory"
 	var info: Dictionary = {
 		"active": true,
@@ -1295,7 +1351,8 @@ func _on_guild_select_start(config: Dictionary) -> void:
 # ---------------------------------------------------------------------------
 
 func _start_battle(config: Dictionary) -> void:
-	var ordinary: bool = not _tournament_active and (not _campaign_mode or not _campaign_tier_id.is_empty())
+	var recoverable_tournament:=_tournament_active and not _tournament_record.is_empty()
+	var ordinary: bool = recoverable_tournament or not _tournament_active and (not _campaign_mode or not _campaign_tier_id.is_empty())
 	var resumed: Dictionary = config.get("recovery_record", {})
 	if resumed.is_empty() and not _allow_new_recovery_match(config, ordinary):
 		return
@@ -1338,7 +1395,7 @@ func _start_battle(config: Dictionary) -> void:
 	_battle_instance.setup_match(
 		player_deck, opponent_deck, ai_personality, sf,
 		player_guild, opponent_guild, board_theme, opponent_profile_card_id,
-		false, 0, false, match_rules, _profile().get_board_background(), &"none",
+		false, int(config.get("recovery_seed",0)), false, match_rules, _profile().get_board_background(), &"none",
 		config.get("restored_manager"), config.get("restored_tutorial_state", {})
 	)
 	_battle_instance.match_finished.connect(_on_battle_finished)
@@ -1356,6 +1413,7 @@ func _start_battle(config: Dictionary) -> void:
 		if not config.get("tutorial_level", {}).is_empty():
 			recovery_context.mode = "tutorial"
 			recovery_context.tutorial_id = str(config.tutorial_level.id)
+		if recoverable_tournament:recovery_context=_tournament_record.launch.duplicate(true)
 		if not resumed.is_empty(): recovery_context = resumed.session.context.duplicate(true)
 		_battle_instance.enable_session_recovery(recovery_context, resumed)
 	# Runtime-only restored nodes/records must never leak into rematch configuration.
@@ -1386,10 +1444,21 @@ func _start_battle(config: Dictionary) -> void:
 		battle.tournament_info_provider = _tournament_postgame_info
 
 func _on_battle_finished(result: String, action: String) -> void:
+	var recovered_tournament: bool=_tournament_active and is_instance_valid(_battle_instance) and _battle_instance.recovery_session!=null
+	if recovered_tournament:
+		var recovery: RefCounted=_battle_instance.recovery_session
+		if recovery.context.has("terminal"):
+			if not recovery.finish_rewards():
+				_battle_instance._recovery_notice(recovery.last_error,_on_battle_finished.bind(result,action))
+				return
+			var advanced:=TournamentRecovery.read_current()
+			if advanced.error!=OK:_session_notice(str(advanced.message));return
+			_tournament_record=advanced.get("record",{})
+			if advanced.get("run")!=null:_tournament_run=advanced.run
 	# Ordinary results settle through reward_provider at match end. Confirmed Leave first
 	# concedes the engine to HP zero, but bypasses that provider so this established forfeit
 	# policy owns its one settlement (including tutorial mercy and tournament abandonment).
-	if result == "forfeit":
+	if result == "forfeit" and not recovered_tournament:
 		# A local leave bypasses the reward provider, so its loss is recorded here. It breaks
 		# the win streak (Quickplay and Campaign) and, in Campaign, counts against the bounty.
 		# A tutorial forfeit is the one free walk-away: quitting a lesson mid-read must not
@@ -1450,7 +1519,7 @@ func _on_battle_finished(result: String, action: String) -> void:
 	# reveals the round it completed; the player launches the next match from there. Handled before
 	# the generic Campaign branch since both set _campaign_mode.
 	if _tournament_active:
-		if result == "forfeit":
+		if result in ["forfeit","suspended"] or not _tournament_record.is_empty() and _tournament_record.phase in ["complete","abandoned"]:
 			_exit_tournament()
 		else:
 			_show_tournament_bracket()
@@ -1656,6 +1725,12 @@ func _refresh_resume_entry() -> void:
 		_resume_match_button.text = "FINISH REWARDS" if pending.error == OK else "REWARD RECOVERY"
 		return
 	var record: Dictionary = SessionRecovery.read_current()
+	if record.get("error",OK)==OK and not record.get("found",false):
+		var bracket:=TournamentRecovery.read_current()
+		if bracket.error!=OK or bracket.get("found",false):
+			_resume_match_button.visible=true
+			_resume_match_button.text="RESUME TOURNAMENT" if bracket.error==OK else "TOURNAMENT RECOVERY"
+			return
 	_resume_match_button.visible = bool(record.get("found", false)) or int(record.get("error", OK)) != OK
 	_resume_match_button.text = ("FINISH MATCH" if record.get("session", {}).get("context", {}).has("terminal") else "RESUME MATCH") if int(record.get("error", OK)) == OK else "MATCH RECOVERY"
 
@@ -1671,6 +1746,22 @@ func _allow_new_recovery_match(config: Dictionary, require_empty: bool = true) -
 		_session_notice("Finish the pending match rewards before starting another match." if rewards.error == OK else "Pending rewards could not be read; the saved file is preserved.")
 		_restore_after_submenu()
 		return false
+	var bracket:=TournamentRecovery.read_current()
+	if bracket.error!=OK:
+		_session_notice(str(bracket.message));return false
+	if bracket.get("found",false) and config.get("tournament_run_id")!=bracket.record.run_id:
+		var notice:=StyledConfirmDialog.new()
+		notice.setup("Saved tournament","Resume the saved tournament before starting another match.","Resume","Cancel")
+		notice.confirmed.connect(_resume_saved_match)
+		if bracket.record.phase=="bracket":
+			notice.setup_alt("Abandon & Start")
+			var profile:=str(ProfileMgr.get_profile_id())
+			notice.alt_chosen.connect(func():
+				if str(ProfileMgr.get_profile_id())!=profile:return
+				var abandoned:=TournamentRecovery.abandon(str(bracket.record.run_id),int(bracket.record.revision))
+				if abandoned.error==OK:_start_battle(config)
+				else:_session_notice(str(abandoned.message)))
+		add_child(notice);notice.popup();return false
 	var record: Dictionary = SessionRecovery.read_current()
 	if int(record.get("error", OK)) != OK:
 		_session_notice("The existing recovery save could not be read and has been preserved. " + str(record.get("message", "")))
@@ -1721,6 +1812,10 @@ func _resume_saved_match() -> void:
 		return
 	var record: Dictionary = SessionRecovery.read_current()
 	if int(record.get("error", OK)) != OK or not bool(record.get("found", false)):
+		if record.get("error",OK)==OK:
+			var bracket:=TournamentRecovery.read_current()
+			if bracket.error!=OK:_session_notice(str(bracket.message));return
+			if bracket.get("found",false):_resume_tournament_record(bracket.record);return
 		_session_notice(str(record.get("message", "No saved match is available.")))
 		_refresh_resume_entry()
 		return
@@ -1736,7 +1831,7 @@ func _resume_saved_match() -> void:
 		recovered.manager.free()
 		_session_notice("The saved tutorial identity and result disagree; recovery is preserved.")
 		return
-	if launch.has("terminal") and launch.get("campaign", {}) != launch.terminal.get("campaign", {}):
+	if launch.mode!="tournament" and launch.has("terminal") and launch.get("campaign", {}) != launch.terminal.get("campaign", {}):
 		recovered.manager.free()
 		_session_notice("The saved Campaign context and result disagree; recovery is preserved.")
 		return
@@ -1744,14 +1839,27 @@ func _resume_saved_match() -> void:
 		recovered.manager.free()
 		_session_notice("The saved terminal state and result metadata disagree; recovery is preserved.")
 		return
-	if str(launch.get("mode", "")) not in ["quickplay", "campaign", "tutorial"]:
+	if str(launch.get("mode", "")) not in ["quickplay", "campaign", "tutorial", "tournament"]:
 		recovered.manager.free()
 		_session_notice("This saved match mode is unsupported and has been preserved.")
 		return
-	_campaign_mode = launch.mode == "campaign"
+	if launch.mode=="tournament":
+		var valid: Dictionary
+		if launch.has("terminal"):
+			var status:=CurrencyMgr.profile_transaction_status("tcg-match:v1:"+str(record.session.session_id),str(ProfileMgr.get_profile_id()),str(launch.terminal.currency_id))
+			valid=TournamentRecovery.prepare_transaction(launch.terminal,str(record.session.session_id),{},bool(status.get("applied",false))) if status.error==OK else status
+		else:valid=TournamentRecovery.check_match(launch,str(record.session.session_id))
+		if valid.error!=OK:
+			recovered.manager.free();_session_notice(str(valid.get("message","Tournament recovery identity differs.")));return
+		var durable:=TournamentRecovery.read_current()
+		var state: Dictionary=launch.terminal.tournament_transition.after if launch.has("terminal") else durable.record
+		if not _load_tournament_record(state):recovered.manager.free();return
+		_tournament_current_match_id=StringName(launch.tournament.match_id)
+		_tournament_reported=launch.has("terminal")
+	_campaign_mode = launch.mode in ["campaign","tournament"]
 	_campaign_tier_id = str(launch.get("campaign", {}).get("tier", ""))
 	_campaign_season = int(launch.get("campaign", {}).get("season", Constants.Season.S25))
-	_tournament_active = false
+	_tournament_active = launch.mode=="tournament"
 	_tutorial_level_id = str(launch.get("tutorial_id", ""))
 	_reward_multiplier = float(launch.get("campaign", {}).get("multiplier", 1.0))
 	var config := {
@@ -1767,6 +1875,7 @@ func _resume_saved_match() -> void:
 		"restored_manager": recovered.manager,
 		"recovery_record": record,
 	}
+	if launch.mode=="tournament":config["tournament_run_id"]=launch.tournament.run_id
 	_start_battle(config)
 
 

@@ -333,7 +333,7 @@ func verify_readable_previews(catalog) -> void:
 	shop._preview.show_card_floating(Adapter.make_instance(long_card), Vector2(200, 200))
 	await frames()
 	var floating = shop._preview._creature_panel
-	check(floating._art_rect.texture == artwork and floating._atk_ability_text.get_theme_font_size("normal_font_size") >= 24, "floating preview uses bundled art and readable rules")
+	check(floating._art_rect.texture == artwork and floating._atk_ability_text.get_theme_font_size("normal_font_size") * floating.inspection_render_scale >= UITextStandard.size_for(UITextStandard.Role.CAPTION, floating), "floating preview uses bundled art and readable rules")
 	var wheel := InputEventMouseButton.new()
 	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
 	wheel.pressed = true

@@ -46,7 +46,8 @@ class SelectContractJobsTest(unittest.TestCase):
     def test_cross_game_tcg_surfaces_select_consumers(self):
         for path in ("icons_tcg/ui/card_view.gd", "icons_tcg/scripts/deck_builder_controller.gd",
                      "icons_tcg/scripts/editor/player_deck_editing_session.gd",
-                     "icons_tcg/presentation/card_presenter.gd"):
+                     "icons_tcg/presentation/card_presenter.gd", "icons_mini/scripts/mini_main_controller.gd",
+                     "plugin_api/templates/mods/example_elements_tuning/mod.json"):
             with self.subTest(path=path):
                 self.assertTrue(all(selector.select([path]).values()))
 

@@ -46,7 +46,14 @@ func run() -> void:
 	menu._profile_bar._close_player_profile()
 	await frames()
 	menu._open_editor()
-	await frames()
+	# Production construction deliberately yields to the frame budget. Wait for its
+	# published readiness contract instead of assuming a fixed four-frame duration.
+	for index in 1200:
+		if menu._overlay!=null and bool(menu._overlay.get_meta("menu_ready",false)):break
+		await get_tree().process_frame
+	check(menu._overlay!=null and bool(menu._overlay.get_meta("menu_ready",false)),"collection reaches bounded production readiness")
+	if menu._overlay==null or menu._overlay._bar==null:
+		AudioMgr.request_quit(1);return
 	check(menu._overlay != null, "campaign collection overlay mounted")
 	menu._overlay._bar._open_player_profile()
 	await frames()

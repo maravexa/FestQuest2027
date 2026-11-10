@@ -166,7 +166,6 @@ func _input(event: InputEvent) -> void:
 		hide_preview()
 		if not input_passthrough: get_viewport().set_input_as_handled()
 		return
-	if not _click_preview: return
 	if event.button_index not in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		return
 	# Click-open previews scroll only over the preview and leave browsers free.
@@ -174,10 +173,9 @@ func _input(event: InputEvent) -> void:
 		return
 	var direction := 1.0 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1.0
 	if not scroll_inspection(direction, event.position):
-		if not _click_preview and not _creature_panel.get_global_rect().has_point(event.position):
-			scroll_primary_inspection(direction, event.shift_pressed)
-		else:
-			_creature_panel.scroll_rules(direction)
+		# Hover cards remain mouse-passive, but their source can route wheel input
+		# here. The shared primary-scroll helper requires click inspection ownership.
+		_creature_panel.scroll_rules(direction)
 	get_viewport().set_input_as_handled()
 
 func _create_detail_panel() -> CardDetailCreaturePanel:

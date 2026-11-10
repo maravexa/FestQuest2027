@@ -93,7 +93,14 @@ func refresh() -> void:
 
 func _build() -> void:
 	if _grid != null and is_instance_valid(_grid):
+		_grid.set_process(false)
 		_grid._apply_window(Vector2i.ZERO)
+		# A queued old grid must not bind cells into the replacement picker while
+		# layout/visibility callbacks run before deletion at the end of the frame.
+		_grid.cell_bound.disconnect(_bind_cell)
+		_grid.cell_released.disconnect(_release_cell)
+		_grid.window_changed.disconnect(_highlight)
+		_grid.item_pressed.disconnect(_on_cell_pressed)
 	if _loader != null:
 		_loader.reset()
 	# Free only the visual (Control) children — the rebuilt header / upload / grid. Non-Control helper
@@ -295,9 +302,9 @@ func _on_cell_pressed(entry: AssetEntry) -> void:
 ## original feel).
 func _highlight() -> void:
 	for cell: Dictionary in _cells:
-		var btn: Button = cell["button"]
-		if not is_instance_valid(btn):
+		if not is_instance_valid(cell.get("button")):
 			continue
+		var btn: Button = cell["button"]
 		if _selected_path == "" or String(cell["path"]) == _selected_path:
 			btn.modulate = Color(1.0, 1.0, 1.0, 1.0)
 		else:

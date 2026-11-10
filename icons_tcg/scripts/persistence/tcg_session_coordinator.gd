@@ -25,6 +25,7 @@ var _autosave_expected_revision := 0
 ## Scalar totals are bounded telemetry; differences delimit an action without retaining saves.
 var autosave_totals: Dictionary = {"requests": 0, "pending_coalesced": 0, "busy_coalesced": 0, "stale_callbacks": 0, "capture_attempts": 0, "unsupported_captures": 0, "submitted": 0, "completed": 0, "noops": 0, "errors": 0, "capture_usec": 0, "match_usec": 0, "submit_usec": 0, "finish_usec": 0, "main_blocked_usec": 0, "durable_observed_usec": 0, "worker_total_usec": 0, "scheduling_usec": 0, "scheduling_frames": 0}
 
+const Tournament = preload("res://icons_tcg/scripts/persistence/tcg_tournament_progress.gd")
 const Campaign = preload("res://icons_tcg/scripts/persistence/tcg_campaign_rewards.gd")
 const Writer = preload("res://shared/persistence/async_session_writer.gd")
 var _writer: RefCounted
@@ -80,6 +81,7 @@ func attach(battle: Node, launch_context: Dictionary, loaded: Dictionary = {}) -
 		var current: Dictionary = store.load_session()
 		revision = int(current.get("revision", 0))
 		session_id = "%s-%s" % [Time.get_ticks_usec(), Crypto.new().generate_random_bytes(12).hex_encode()]
+		if context.get("mode")=="tournament":session_id=str(context.tournament.session)
 	else:
 		revision = int(loaded.revision)
 		session_id = str(loaded.session.session_id)
@@ -123,6 +125,9 @@ func _flush_deferred(generation: int) -> void:
 	if not snapshot.get("ok", false):
 		autosave_totals.unsupported_captures += 1
 		autosave_totals.main_blocked_usec += Time.get_ticks_usec() - autosave_started
+		if snapshot.has("storage_error"):
+			autosave_totals.errors+=1
+			_accept_write({"error":int(snapshot.storage_error),"message":str(snapshot.error)})
 		return
 	var submit_started := Time.get_ticks_usec()
 	var error: int = _writer.submit_json_receipt(session_id, snapshot.payload_json, context, revision) if snapshot.has("payload_json") else _writer.submit_receipt(session_id, snapshot.state, context, revision)
@@ -248,8 +253,15 @@ func prepare_terminal(manager: TCGMatchManager, eligible: bool) -> bool:
 		last_error = str(encoded.get("error", "Could not capture the finished match."))
 		return false
 	var candidate := context.duplicate(true)
-	candidate.terminal = Settlement.frozen_result(session_id, manager, eligible and not (context.get("mode") == "tutorial" and context.get("forfeit", false)), context.get("campaign", {}), _battle.get_ref()._collect_opponent_cards() if context.has("campaign") else [], str(context.get("tutorial_id", "")))
-	if bool(context.get("forfeit", false)):
+	var tournament: bool=context.get("mode")=="tournament"
+	candidate.terminal = Settlement.frozen_result(session_id, manager, eligible and not (context.get("mode") == "tutorial" and context.get("forfeit", false)), {} if tournament else context.get("campaign", {}), _battle.get_ref()._collect_opponent_cards() if context.has("campaign") and not tournament else [], str(context.get("tutorial_id", "")))
+	if tournament:
+		var frozen:=Tournament.freeze(context,session_id,manager,candidate.terminal,_battle.get_ref()._collect_opponent_cards(),eligible)
+		if frozen.error!=OK:
+			last_error=str(frozen.message)
+			return false
+		candidate.terminal=frozen.terminal
+	if bool(context.get("forfeit", false)) and not tournament:
 		candidate.terminal.stats = {}
 	var result: Dictionary = store.commit_receipt(session_id, encoded.state, candidate, revision)
 	if result.error != OK:
@@ -336,8 +348,10 @@ static func deck_from(data: Dictionary) -> DeckDefinition:
 
 
 static func valid_launch_context(data: Dictionary) -> bool:
-	if data.get("mode") not in ["quickplay", "campaign", "tutorial"]:
+	if data.has("terminal") and (not data.terminal is Dictionary or not Settlement.valid_terminal(data.terminal)):return false
+	if data.get("mode") not in ["quickplay", "campaign", "tutorial", "tournament"]:
 		return false
+	if data.mode == "tournament" and not Tournament.valid_launch(data):return false
 	if data.mode == "tutorial" and (not data.get("tutorial_id") is String or TutorialLevels.get_level(data.tutorial_id).is_empty() or data.has("campaign")): return false
 	if data.mode == "campaign" and (not data.get("campaign") is Dictionary or not Campaign.valid_campaign(data.campaign)): return false
 	for key: String in ["player_deck", "opponent_deck"]:
@@ -489,6 +503,9 @@ func _capture_payload(manager: TCGMatchManager, terminal: bool = false) -> Dicti
 	return captured
 
 func _capture_payload_fresh(manager: TCGMatchManager, terminal: bool = false) -> Dictionary:
+	if context.get("mode")=="tournament" and not context.has("terminal"):
+		var binding:=Tournament.check_match(context,session_id)
+		if binding.error!=OK:return {"ok":false,"error":str(binding.message),"storage_error":int(binding.error)}
 	if context.get("mode") == "tutorial":
 		var battle: Node = _battle.get_ref()
 		if not is_instance_valid(battle) or battle._tutorial == null: return {"ok": false, "error": "Tutorial hint recovery is unavailable."}

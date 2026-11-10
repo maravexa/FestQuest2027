@@ -3,6 +3,7 @@ extends RefCounted
 ## receipt, detailed stats and result receipt become one recoverable transaction.
 const ProfileJSON = preload("res://shared/util/profile_json.gd")
 const RECEIPTS_FILE := "tcg_settlements.json"
+const Tournament = preload("res://icons_tcg/scripts/persistence/tcg_tournament_progress.gd")
 const VERSION := 1
 const Campaign = preload("res://icons_tcg/scripts/persistence/tcg_campaign_rewards.gd")
 
@@ -38,7 +39,10 @@ static func frozen_result(session_id: String, manager: TCGMatchManager, eligible
 	return terminal
 
 static func valid_terminal(terminal: Dictionary) -> bool:
-	if terminal.get("version") != VERSION or terminal.get("result") not in ["victory", "defeat"] or not terminal.get("stats") is Dictionary or not terminal.get("eligible") is bool: return false
+	if terminal.has("tournament_transition"):
+		var postgame: Variant=terminal.get("postgame")
+		if not postgame is Dictionary or not postgame.get("tournament",false) or not Tournament.valid_transition(terminal.tournament_transition) or terminal.tournament_transition.result!=terminal.get("result"):return false
+	if terminal.get("version") != (2 if terminal.has("tournament_transition") else VERSION) or terminal.get("result") not in ["victory", "defeat"] or not terminal.get("stats") is Dictionary or not terminal.get("eligible") is bool: return false
 	if not (terminal.get("reward") is int or terminal.get("reward") is float) or terminal.reward != floor(terminal.reward): return false
 	if not terminal.get("currency_id") is String or terminal.currency_id.is_empty() or (not terminal.eligible and terminal.reward != 0): return false
 	if terminal.has("postgame"):
@@ -85,6 +89,9 @@ static func settle(profile_id: String, session_id: String, terminal: Dictionary,
 		var receipt: Variant = receipts[session_id]
 		if not receipt is Dictionary or receipt.get("fingerprint") != fingerprint or not status.applied:
 			return _failure(ERR_FILE_CORRUPT, "The result and currency receipts disagree; files preserved.")
+		if terminal.has("tournament_transition"):
+			var progression:=Tournament.prepare_transaction(terminal,session_id,{},true)
+			if progression.error!=OK:return _failure(progression.error,progression.message)
 		var paid: Variant = receipt.get("reward")
 		if not (paid is int or paid is float) or paid != floor(paid) or (terminal.reward >= 0 and paid != terminal.reward) or (terminal.reward < 0 and (paid < terminal.reward or paid > 0)):
 			return _failure(ERR_FILE_CORRUPT, "The payout receipt is invalid; files preserved.")
@@ -117,6 +124,9 @@ static func settle(profile_id: String, session_id: String, terminal: Dictionary,
 		batch = Campaign.prepare_batch(profile_id, session_id, terminal, 0, claimed, documents)
 		if batch.error != OK: return _failure(batch.error, "Campaign rewards could not be prepared; retry.")
 		spin_delta = int(batch.delta)
+	if terminal.has("tournament_transition"):
+		var progression:=Tournament.prepare_transaction(terminal,session_id,documents)
+		if progression.error!=OK:return _failure(progression.error,progression.message)
 	var result := CurrencyMgr.apply_profile_transaction(identity, effective_reward + spin_delta, documents,
 		profile_id, false, true, "Tutorial completion" if terminal.has("tutorial_id") else ("Campaign match result" if terminal.has("campaign") else "Quickplay match reward"), "icons_and_minions", currency)
 	if result != OK:

@@ -10,6 +10,20 @@ The selected tier carries its season, deck, opponent portrait, and payout multip
 
 Campaign tournaments use an eight-entrant [`TournamentRun`](../../../icons_tcg/scripts/tournament_run.gd). Human matches run through the engine; other bracket matches are resolved by the bracket's RNG. The approved format has winners/losers paths and **one grand final without a reset**. A winners-side loss before the final can continue through the losers side; losing the final ends the tournament even for an otherwise undefeated entrant. Currency and tournament completion rewards are awarded on winning the whole bracket, not intermediate wins. Progress and completion come from the bracket rather than a fixed match count. LAN tournament authority is covered in [networking](networking.md).
 
+Local tournament admission persists a run ID, frozen entrants, bracket/RNG and
+match ID before mounting the battle. Back from its bracket leaves that run
+resumable; explicit abandonment and confirmed match forfeit are separate actions.
+Before a safe checkpoint, restart recreates the same seeded admitted match. Later
+restart restores the authoritative match checkpoint. A terminal result freezes
+its bracket after-image and rewards before presentation; bracket advancement,
+statistics, currency/inventory and receipts commit through one recoverable profile
+transaction. Failed writes retain the terminal and retry ownership. Intermediate
+wins grant no championship payout, and retries cannot advance or pay twice.
+Malformed/unknown run data blocks admission and is preserved. See
+[ADR 0164](../../architecture/decisions/0164-active-tournament-recovery.md) and
+[focused recovery checks](verification.md#cross-ruleset-foundation-conformance).
+The older pending finished-result reward plan remains supported independently.
+
 [`SlotMachineController`](../../../icons_tcg/ui/slot_machine_controller.gd) owns post-game reward tables and reel outcomes, while collection/currency managers apply acquisitions. Read the current tables when changing rewards instead of copying odds into another document. Tutorial matches and sandbox do not use normal reward reels.
 Each shared Spoils of War spin lasts six seconds: two seconds of cycling, two seconds locking the
 three reels from left to right, and two seconds holding the completed result. A won card flashes to

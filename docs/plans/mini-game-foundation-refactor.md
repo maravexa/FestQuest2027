@@ -1,17 +1,18 @@
 # Mini-game foundation audit and refactor
 
-Status: active; Mara's authorized TCG capture and autosave/barrier latency
-batches are implemented and verified within scope. Core acceptance remains open;
-IconsTD and Empire Icon adoption remain blocked. The requested product follow-ups
-are queued below; their implementation has not started.
+Status: active; the performance batch is committed at `68d1b785`. Mara's selected
+cross-ruleset conformance, mod/template hierarchy and active local bracket
+recovery batch is implemented and verified within the bounded source/Linux scope.
+Android acceptance follows these three. Core acceptance and downstream adoption
+remain open. Separate product follow-ups remain queued.
 
 Reconciled on 2026-11-09 against committed `main`
 `4def3d4881ea384c9087670ea9ad9489475e9141`. The recovery and Android feedback
 work is committed and pushed; earlier isolated-checkout/uncommitted descriptions
 are historical. The capture and autosave/barrier work is integrated and included
 in the performance commit accompanying this plan. Updated on 2026-11-10; dated
-reports retain the source state at measurement time. No push, release, export or
-tracker publication is part of this commit.
+reports retain the source state at measurement time. No push, release or tracker publication is part of this work. Disposable Linux
+validation exports for the selected foundation batch are recorded separately.
 
 Scope: IconsTCG and IconicElements first, then IconsTD and Empire Icon. The
 overworld remains a future embedding consumer, not an implementation dependency.
@@ -28,13 +29,13 @@ Android latency budget; do not combine historical and fresh baselines.
 Implemented means the named bounded contract exists; it does not mean the whole
 foundation gate, every mode, or physical Android acceptance is complete.
 
-| Area | Committed baseline outcome | Remaining boundary |
+| Area | Current implementation | Remaining boundary |
 | --- | --- | --- |
-| Shared foundation | Provider-owned rules engines, shared editor workspace, catalogue/artwork and presentation services remain the owners. Mod card/art provenance, collision/duplicate rejection and owner-scoped unload are implemented. Back/local pause and missing-hit audio fallback are implemented. | Cross-game asset/editor/presentation acceptance matrix is incomplete. Do not replace the native Elements Original engine or merge its catalogue into standard CardDatabase. |
+| Shared foundation | Provider-owned rules engines, shared editor workspace, catalogue/artwork and presentation services remain the owners. Mod card/art provenance, collision/duplicate rejection and owner-scoped unload are implemented. Back/local pause and missing-hit audio fallback are implemented. | The bounded TCG/Elements matrix is implemented; final evidence is recorded below. General cross-game adoption and physical-device acceptance remain open. Native Elements Original keeps its own engine/catalogue. |
 | Shared session store | Checksummed two-generation, profile/game/version-bound storage; stale revisions, failed writes, terminal tombstones, detached single-job writer and lifecycle barriers. | Corrupt committed generations fail closed and preserve evidence. Explicit repair, multi-process writers and power-loss/fsync guarantees are absent. |
 | Local TCG recovery | Quick Play, graded Standard/XL Campaign and tutorial safe checkpoints; exact clocks/RNG; production timed/direct-volley command boundaries with verified 32-command segments and snapshot fallback. Tutorial recovery uses engine/director snapshots. | No arbitrary coroutine restore, LAN recovery or complete lifetime command tape. A bounded segment still contains growing event history; long-match main-thread budgets remain open. |
 | Local TCG settlement | Frozen terminal intent, recoverable profile transactions/receipts, Campaign reel outcomes and tutorial completion. Later Android changes batch profile writes at finish/background/exit and preserve retry ownership. | Profile settlement and active-engine checkpointing have different save boundaries. Passing result/reward checks does not certify all interruption points or devices. |
-| Standard/championship results | ADR 0153's profile-bound pending plan freezes rewards before presentation; Finish Rewards, partial background flush, restart cursor and once-only championship/stat/currency/inventory settlement are implemented. | Active tournament match/bracket recovery is still unsupported. The live bracket advances in memory; the finished-result entitlement survives separately. |
+| Standard/championship results | ADR 0153's profile-bound pending plan freezes rewards before presentation; Finish Rewards, partial background flush, restart cursor and once-only championship/stat/currency/inventory settlement are implemented. | ADR 0164 adds durable local run/admission/live-match recovery and atomic progression; ADR 0153 finished-result plans remain supported. LAN recovery and arbitrary interruption boundaries remain outside scope. |
 | Elements recovery | Resolved native command journal, exact build/catalogue identity, bounded chunk publication, cooperative materialization/replay and guarded two-generation orphan cleanup. | Native replay is linear; synchronous preparation and individual native calls are not preemptible. No native authoritative snapshot or Android long-match budget is established. |
 | Providers and customization | Versioned data-only Elements overlay/template; deliberately disabled shipped scaffold; independent enabled fixtures and mounted route/editor close, priority/tie/lazy-unload contracts are implemented. | Mounted-host gap is closed within ADR 0151's tested scope. Arbitrary provider rules/assets and bundled private artwork/audio/particle export are not certified. |
 | Platform acceptance | Earlier task evidence includes 27 stripped Linux stages and six unsigned Android build/static stages at the session9 source checkpoint. | These are historical source-checkpoint results, not a new proof for `4def3d48`. Physical Android lifecycle/render/performance acceptance and Windows native/toolchain validation remain open. |
@@ -112,35 +113,57 @@ individual phases, repeat ranges, compatibility and recovery evidence. This
 improves the checked desktop workload but does not establish an Android or core
 acceptance budget. Previous capture/reconciliation evidence remains intact.
 
-## Remaining foundation work and dependencies
+## Selected foundation batch
 
-The next acceptance work should establish a current product/device baseline and
-close the bounded asset/editor/presentation matrix. The shared ruleset host,
-editor, storage and mounted-screen seams already exist; do not propose another
-parallel foundation or reopen ADR 0151's checked host lifecycle as missing work.
+Mara selected cross-ruleset conformance, mod/template contracts and active bracket
+recovery on 2026-11-10. Implement in dependency order: versioned hierarchy and
+scoped templates (ADR 0163), conformance of those seams and existing editors/
+presentation, then run/match recovery and atomic progression (ADR 0164). Android
+device acceptance follows completion of all three. Previous priority numbering
+below is historical guidance, superseded by this selected order.
 
-| Priority / area | Concrete remaining work | Dependency and completion evidence |
+Iconic Elements is a minigame extension of the core card-game host, listed in
+Icons Mini Mods; its own list contains only its tuning children. Keep the faithful
+Original base available and S25/S26 declared as later unlockable seasons, without
+claiming or shipping their full future card content in this batch. Button-template,
+Battle Radio and reward-text follow-ups remain separate queued work.
+
+## Completed scope and remaining boundaries
+
+The selected batch follows [ADR 0163](../architecture/decisions/0163-mod-hierarchy-and-ruleset-conformance.md)
+and [ADR 0164](../architecture/decisions/0164-active-tournament-recovery.md).
+The [conformance matrix](../games/icons-tcg/verification.md#cross-ruleset-foundation-conformance)
+and [batch evidence](../audit/2026-11-10-tcg-foundation-conformance.md) are the
+acceptance owners; a generic private-asset bundle or arbitrary engine is not implied.
+
+| Selected area | Implemented contract | Remaining boundary |
 | --- | --- | --- |
-| 1 — Current product and Android acceptance | Exercise Quick Play, timed play, Standard/XL Campaign, tutorial, Elements and finished championship rewards through Back, background/foreground, OS termination/relaunch, profile switch and failed-write retry. Measure representative long matches and input/save latency. | Fresh stripped-product checks must correspond to the current source; physical Android needs device access. Record rendered/simulated, package/static and real-device results separately. Earlier session9 exports and current headless tests do not establish this acceptance. |
-| 2 — Asset/editor/presentation conformance | Complete a cross-ruleset matrix for card/art/audio/particle ownership, import/enable/disable/reload, edit/save/cancel/profile switch, mute/quality and effect lifecycle. Audit concrete failures against existing schema/presentation owners. | Use the current provider/template and both editor adapters. Verify unknown-field retention where supported, deliberate rejection where strict, owner-scoped unload, same-card semantics, touch/controller behavior and package asset availability. Existing partial fixtures are starting evidence, not a complete matrix. |
-| 3 — Mod/template scope closure | State and test what a compatible reviewed ruleset adapter and data overlay can actually import/export. Decide the schema/version/ownership contract before expanding to general mod packages, extension fields or bundled private assets. | The reviewed provider template is deliberately disabled and has no automatic executable discovery. Elements overlay v1 is strict and references existing assets. Its current round trip is implemented; broader export and the requested hierarchy/seasons are additional design work. |
-| 4 — Remaining measured performance | Define a target budget from representative product/device workloads. Fresh TCG capture/continuity is still about 91 ms at the long fixture's turn 33; journal callbacks total about 329 ms across two windows. Elements restoration still replays linearly. | The TCG worker handoff is now about 0.4 ms in that sample. A further history-ownership/chunk/native-snapshot design needs explicit mutation, ordering, compatibility and versioning contracts. Keep old-event/nested mutation detection, rollback, fallback, 32/33 rebasing and fresh-process parity. Do not infer a mobile budget from these desktop intervals. |
+| Cross-ruleset conformance | Actual shared editor adapters, data retention/strict rejection, ownership/unload, profile/lifecycle, asset grid, audio/particle owners and touch/controller routes have focused checks. Concrete stale-grid and Elements hover-scroll defects are fixed; existing responsive text roles cover workspace actions. | Source, rendered Linux and stripped Linux package checks pass within the documented matrix. Linux simulation and dummy audio cannot establish Android touch, audible output or performance. |
+| Mod/template hierarchy | Overworld packs, minigames extending core games and tuning children have strict versioned parent identities, scoped menus/authoring and dependency lifecycle. Reviewed third-party TCG providers launch without Elements-specific routing. Native Elements overlay layers have deterministic ownership, profile precedence and frozen recovery. Four templates and the supported import/export contract are documented. | Manifests do not register code. Other core engines need explicit reviewed host integration. Private assets/arbitrary rules remain unsupported. Faithful Original is available; full S25/S26 content and future unlock behavior remain later work. |
+| Active local bracket recovery | Durable exact run/bracket/RNG and entrant decks; seeded admission before mount; authoritative live checkpoint; frozen terminal after-image and atomic profile advancement/rewards. New terminal v2 protects older readers; ordinary save compatibility is exact-bound and checked separately. | Supported local safe boundaries only. LAN, coroutine restoration, corruption repair, multiple-process writers and stronger power-loss guarantees remain unsupported. |
 
-Active tournament match/bracket recovery remains a separate recovery capability
-gap. The existing 8/16/32 bracket codec is a prerequisite; production live
-recovery explicitly excludes `_tournament_active`. Implementing it requires a
-reviewed run/match/bracket identity and atomic progression boundary, with
-between-round restart, forfeit/elimination, championship and duplicate/failed
-settlement checks. ADR 0153 already protects the finished result entitlement and
-must be preserved. Reward recovery does not establish active-bracket recovery.
+## Next priorities and dependencies
 
-Explicit corruption repair, Windows native/toolchain verification and broader
-native snapshot/versioning work remain separately scoped. LAN, arbitrary
-coroutine restoration, multi-process writes and stronger power-loss guarantees
-are documented unsupported contracts, not outcomes of this performance batch.
-A new capability choice does not automatically close the core acceptance gate.
+| Order | Action | Completion evidence |
+| --- | --- | --- |
+| Next — Android acceptance | Use the final source after these three pass. Exercise Quick Play, timed play, Standard/XL, tutorials, Elements and local brackets through Back, background/foreground, OS termination/relaunch, profile switch and failed-write retry. Measure representative long matches and input/save latency. | Physical device access, fresh corresponding APK, real touch/controller/audio and lifecycle evidence. Record package/static, simulated and physical results separately. Historical session9 Android builds do not certify this batch. |
+| After device evidence — performance budget | Decide an actual device budget before another history-ownership/native snapshot batch. TCG fresh capture still traverses growing history; Elements replay remains linear. | Preserve mutation detection, exact ordering/RNG, 32/33 rebase, rollback/fallback and cross-version fail-closed identities. Do not infer mobile budgets from desktop intervals. |
+| Separate product follow-ups | Button template, Battle Radio layout and reward-text investigation remain queued below. Full S25/S26 content/unlock design is later. | Use the user's requested examples and owning UI/policy contracts before implementation. |
+| Downstream adoption | IconsTD, then Empire Icon, follow core acceptance. | Cross-game presentation/simulation and consumer checks, rather than assuming TCG fixtures certify other engines. |
+
+Explicit corruption repair and Windows native/toolchain validation remain separate.
+No capability addition automatically closes the core acceptance gate.
 
 ## Verification status and blockers
+
+The selected foundation batch has 64 distinct passing selectors across the broad
+recovery/conformance and final scoped UI/hierarchy runs, 16 old/new ordinary save
+cases, 1,273-script parsing and 24 Python checks. A fresh stripped Linux product
+passes all 22 preparation/import/export/runtime stages, including native tuning
+and active tournament restart. Final production code matches its package inputs;
+actual-context rendered checks cover the supported landscape sizes. See the
+[batch report](../audit/2026-11-10-tcg-foundation-conformance.md) for exact fixture,
+source, failure and platform distinctions. This is not physical Android acceptance.
 
 The performance code/resources exactly match the successful final regression
 source manifest: 32 distinct selectors, 14 old/new cases in both directions,
@@ -157,27 +180,30 @@ logs), followed by evidence-upload failures. This is an incomplete CI check,
 not a demonstrated behavior failure or a green result. A local commit without a
 push does not launch fresh remote CI. Rerunning that workflow or changing its
 installation/evidence handling requires a separately scoped action; no repair
-was bundled here. Physical Android/device access, fresh current-product exports
-and Windows prerequisites remain acceptance blockers. The historical headless
+was bundled here. Physical Android/device access and Windows prerequisites remain acceptance
+blockers. The installed SDK's `adb devices -l` lists no connected Android device
+at this batch's handoff, so physical acceptance cannot start. No APK was installed.
+Fresh Linux source/package evidence for this batch is recorded separately
+in its report; it is not Android or Windows acceptance. The historical headless
 dummy-texture/RID failure remains unexplained despite clean current runs.
 
 ## Requested follow-ups — queued after performance
 
-These are recorded requests, not implemented or verified by this commit. Keep
+These are recorded follow-ups, distinct from this selected foundation batch. Keep
 them separate from completed recovery/performance work. Before implementation,
 use Mara's requested examples and the current screens to settle concrete
-behavior; do not invent missing hierarchy, layout or reward semantics.
+behavior; do not invent missing layout or reward semantics.
 
 | Follow-up | Starting point and next action | Dependencies and acceptance |
 | --- | --- | --- |
 | Shared button template | Audit [MenuStyle](../../shared/util/menu_style.gd) button variants, responsive text roles and existing shared controls; define the requested reusable template and migrate a bounded set of real IconsTCG/Elements screens. | Preserve useful dimensions, focus/disabled/pressed states, touch/controller actions and title-only menus. Follow the shared UI acceptance standard and review whole screens. Settle this before using the template in the queued layout work. |
-| Mod hierarchy and seasons | Inspect the [manifest/loader](../../autoloads/11_mod_loader.gd), editor round trips and build/release/profile season gates. Specify the requested hierarchy, identities, precedence and season visibility before changing the schema. | Current TCG mod IDs are owner-namespaced and loaded cards use `Season.MOD`; season visibility belongs at read boundaries. Preserve IDs, content/save compatibility and owner-scoped unload. Add versioned schema/migration rules only where required, then test collisions, enable/disable/reload, both editors and season filtering. This is broader than Elements overlay v1. |
+| Later Elements seasons | The selected batch delivers hierarchy, scopes, strict native tuning and templates. Preserve Original; design and author full S25/S26 content and earned unlock behavior in a later batch. | Metadata declares planned seasons without installing/unlocking them. New content must preserve IDs, native mechanics, profile/reward gates and recovery compatibility. |
 | Battle Radio layout | Review the requested layout in the [radio sheet](../../shared/ui/radio_dropdown.gd) and the compact-radio branch of the [jukebox panel](../../icons_tcg/ui/jukebox_panel.gd); agree the arrangement and adjust those owners. | Reuse the button/text standard. Check whole-screen narrow/wide and handheld layouts, transport/focus/navigation, mixer controls, scrolling/obscured content and dismissal while music continues. Current radio functionality is not evidence that the requested layout has been delivered. |
 | Reward text investigation | Reproduce the reported text in its actual result/mode, trace its display inputs through the [results presenter](../../icons_tcg/scripts/battle/battle_results_presenter.gd) and [frozen reward plan](../../icons_tcg/scripts/persistence/tcg_campaign_rewards.gd), and compare it with the authored reward policy. | Distinguish wording/display data from payout logic. Preserve ADR 0153 and frozen RNG/receipt/cursor behavior; check affected modes and interrupted/resumed results. The reported mismatch remains unverified here; no payout-policy change is implied. |
 
 The button template is the clearest shared dependency for subsequent UI changes.
-The reward investigation can be bounded independently. Hierarchy/seasons needs a
-schema decision before loader/editor implementation; Battle Radio needs its
+The reward investigation can be bounded independently. The foundational hierarchy/schema is delivered in the selected batch; future
+season content remains separate. Battle Radio needs its
 requested layout and responsive review. These priorities are an outline, not
 implementation performed by the performance commit.
 

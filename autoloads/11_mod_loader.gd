@@ -2,6 +2,8 @@
 ## and registers them with CardDatabase.
 extends Node
 const ContentValidation = preload("res://shared/util/mod_content_validation.gd")
+const Hierarchy = preload("res://shared/util/mod_hierarchy.gd")
+var content_revision := 0
 var _content_errors: Dictionary = {}
 
 func get_content_errors(mod_id: String) -> Array[String]:
@@ -14,6 +16,13 @@ func _content_error(mod_id: String, message: String) -> void:
 	_content_errors[mod_id].append(message)
 	mod_error.emit(mod_id, message)
 	push_warning("ModLoader: %s: %s" % [mod_id, message])
+
+func report_content_issue(mod_id: String, message: String) -> void:
+	if message in _content_errors.get(mod_id,[]):return
+	_content_error(mod_id,message)
+	var mod: Variant=_get_mod_by_id(mod_id)
+	if mod!=null:mod["content_errors"]=get_content_errors(mod_id)
+	mod_list_changed.emit.call_deferred()
 
 func _raw_valid(kind: String, data: Dictionary, mod_id: String) -> bool:
 	var issues: Array[String] = ContentValidation.raw_errors(kind, data)
@@ -187,6 +196,9 @@ func load_all_mods() -> void:
 		_scan_mods_dir(RES_MODS_DIR, true)
 	_scan_mods_dir(MODS_DIR, false)
 
+	content_revision += 1
+	_reconcile_hierarchy()
+
 	# Load the active profile's Card Editor custom cards (if any).
 	reload_profile_custom_cards()
 
@@ -265,10 +277,21 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 
 	# A mod the player has toggled OFF loads as a stub: the manifest is read so the Mods screens
 	# can still list (and re-enable) it, but no content is registered and its hook never runs.
-	if _disabled_ids.has(mod_id):
-		_loaded_mods.append(_make_disabled_entry(manifest, mod_id, mod_path, builtin))
+	var dependency := Hierarchy.dependency_error(manifest, _loaded_mods)
+	if _disabled_ids.has(mod_id) or not dependency.is_empty():
+		var blocked := _make_disabled_entry(manifest, mod_id, mod_path, builtin)
+		blocked["dependency_error"] = dependency
+		_loaded_mods.append(blocked)
 		return
 
+	if manifest.get("extension", {}).get("parent") == "iconic_elements":
+		for filename: String in DirAccess.get_files_at(mod_path):
+			if filename == "hook.gd" or filename.ends_with(".json") and filename not in ["mod.json", "elements_overlay.json"]:
+				_content_error(mod_id, "Elements tuning supports only elements_overlay.json data: " + filename)
+				var rejected := _make_disabled_entry(manifest, mod_id, mod_path, builtin)
+				rejected["content_rejected"] = true
+				_loaded_mods.append(rejected)
+				return
 	# Hook identity is registered before detached card conversion; supported transforms
 	# cannot alter identities or geometry and are validated before content registration.
 	_load_mod_hook(mod_path, mod_id)
@@ -351,6 +374,8 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 		"author": manifest.get("author", "Unknown"),
 		"version": manifest.get("version", "0.0.1"),
 		"games": games,
+		"extension": manifest.get("extension", {}).duplicate(true),
+		"content_contract": manifest.get("content_contract", {}).duplicate(true),
 		"content_errors": get_content_errors(mod_id),
 		"td_special_count": td_special_count,
 		"brawl_move_count": brawl_move_count,
@@ -398,7 +423,7 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 # ---------------------------------------------------------------------------
 
 ## Known top-level mod.json keys (everything _load_mod reads). Unknown keys are warned about but ignored.
-const KNOWN_MANIFEST_KEYS := ["mod_id", "name", "author", "version", "games"]
+const KNOWN_MANIFEST_KEYS := ["mod_id", "name", "author", "version", "games", "extension", "content_contract"]
 
 ## Known mini-game ids a pack may target in its "games" list (mirrors the registered plugin GAME_ IDs).
 ## Unknown values are warned about but tolerated (empty/absent games = applies to all games).
@@ -415,6 +440,11 @@ func _validate_manifest(data: Dictionary, folder_name: String) -> bool:
 			push_warning("ModLoader: Skipping '%s' — mod.json missing required '%s'" % [folder_name, key])
 			return false
 
+	var hierarchy_errors := Hierarchy.errors(data)
+	if not hierarchy_errors.is_empty():
+		push_warning("ModLoader: " + "; ".join(hierarchy_errors))
+		return false
+
 	for key: Variant in data.keys():
 		if not KNOWN_MANIFEST_KEYS.has(String(key)):
 			push_warning("ModLoader: Unknown mod.json key '%s' in mod '%s' (ignored)" % [String(key), folder_name])
@@ -422,7 +452,7 @@ func _validate_manifest(data: Dictionary, folder_name: String) -> bool:
 	var games: Variant = data.get("games", [])
 	if games is Array:
 		for g: Variant in games:
-			if not KNOWN_GAME_IDS.has(String(g)):
+			if not KNOWN_GAME_IDS.has(String(g)) and str(g) != str(data.get("extension", {}).get("parent", "")):
 				push_warning("ModLoader: Unknown game target '%s' in mod '%s'" % [String(g), folder_name])
 	elif data.has("games"):
 		push_warning("ModLoader: mod.json 'games' should be an array in mod '%s'" % folder_name)
@@ -1448,8 +1478,26 @@ func set_mod_enabled(mod_id: String, enabled: bool) -> void:
 		_disabled_ids[mod_id] = true
 		_unregister_mod_content(mod_id)
 		mod["enabled"] = false
+	content_revision += 1
+	_reconcile_hierarchy()
 	_save_mod_prefs()
-	mod_enabled_changed.emit(StringName(mod_id), enabled)
+	mod_enabled_changed.emit(StringName(mod_id), is_mod_enabled(mod_id))
+
+
+## Reconcile only declared children. Effective dependency state never changes user prefs.
+func _reconcile_hierarchy() -> void:
+	for mod: Dictionary in _loaded_mods.duplicate():
+		if mod.get("extension", {}).get("kind") != "tuning": continue
+		var dependency := Hierarchy.dependency_error(mod, _loaded_mods)
+		if not dependency.is_empty() and bool(mod.get("enabled", false)):
+			_unregister_mod_content(str(mod.mod_id))
+			mod.enabled = false
+			mod["dependency_error"] = dependency
+			mod_enabled_changed.emit(StringName(mod.mod_id), false)
+		elif dependency.is_empty() and not bool(mod.get("enabled", false)) and not _disabled_ids.has(str(mod.mod_id)) and not mod.get("content_rejected", false):
+			_loaded_mods.erase(mod)
+			_load_mod(str(mod.path), str(mod.mod_id), bool(mod.builtin))
+			mod_enabled_changed.emit(StringName(mod.mod_id), is_mod_enabled(str(mod.mod_id)))
 
 
 ## Unregisters one mod's content from every registry (cards, characters, outfits, layer
@@ -1480,6 +1528,8 @@ func _unregister_mod_content(mod_id: String) -> void:
 func unregister_mod(mod_id: String) -> void:
 	_unregister_mod_content(mod_id)
 	_loaded_mods = _loaded_mods.filter(func(m: Dictionary) -> bool: return m.mod_id != mod_id)
+	content_revision += 1
+	_reconcile_hierarchy()
 	mod_list_changed.emit()
 
 
@@ -1509,6 +1559,8 @@ func reload_mod(mod_id: String, path: String = "") -> void:
 		builtin = bool(prior.get("builtin", false))
 	unregister_mod(mod_id)
 	_load_mod(resolved, mod_id, builtin)
+	content_revision += 1
+	_reconcile_hierarchy()
 	AssetCatalog.invalidate()
 	mods_loaded.emit()
 
@@ -1550,15 +1602,11 @@ func mod_id_taken(mod_id: String) -> bool:
 ## carry extras and log "Unknown mod.json key" on every load; a pack created here does not.
 ## `games` is left empty, which means "targets every mini-game", so the pack shows on every Mods
 ## screen until its author narrows it.
-func create_modpack(display_name: String) -> String:
+func create_modpack(display_name: String, scope: StringName = &"", kind: String = "tuning") -> String:
 	var mod_id: String = slugify_mod_id(display_name)
 	if mod_id == "" or mod_id_taken(mod_id):
 		return ""
 	var path: String = MODS_DIR + mod_id + "/"
-	if DirAccess.make_dir_recursive_absolute(path) != OK:
-		push_warning("ModLoader: could not create modpack directory '%s'" % path)
-		return ""
-	DirAccess.make_dir_recursive_absolute(path + "art/")
 	var manifest: Dictionary = {
 		"mod_id": mod_id,
 		"name": display_name.strip_edges(),
@@ -1566,6 +1614,15 @@ func create_modpack(display_name: String) -> String:
 		"version": "1.0.0",
 		"games": [],
 	}
+	if scope != &"":
+		manifest["extension"] = {"version": 1, "kind": kind, "parent": str(scope)}
+		manifest.games = [str(scope)]
+		if not Hierarchy.errors(manifest).is_empty(): return ""
+	if not Hierarchy.dependency_error(manifest, _loaded_mods).is_empty(): return ""
+	if DirAccess.make_dir_recursive_absolute(path) != OK:
+		push_warning("ModLoader: could not create modpack directory '%s'" % path)
+		return ""
+	DirAccess.make_dir_recursive_absolute(path + "art/")
 	var file: FileAccess = FileAccess.open(path + "mod.json", FileAccess.WRITE)
 	if file == null:
 		push_warning("ModLoader: could not write mod.json for '%s'" % mod_id)
@@ -1607,9 +1664,10 @@ func delete_modpack(mod_id: String) -> bool:
 ## Every user modpack that can be a SAVE TARGET, newest-listed-last: `{mod_id, name, path}`. Builtin
 ## res:// packs are excluded — res:// is read-only in an exported build, so offering one as a save
 ## destination would be offering a write that cannot happen.
-func get_writable_modpacks() -> Array[Dictionary]:
+func get_writable_modpacks(scope: StringName = &"") -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for mod: Dictionary in _loaded_mods:
+		if not Hierarchy.visible_in(mod, scope): continue
 		if bool(mod.get("builtin", false)):
 			continue
 		if str(mod.get("mod_id", "")) == CUSTOM_MOD_ID:
@@ -1665,8 +1723,11 @@ func _make_disabled_entry(manifest: Dictionary, mod_id: String, mod_path: String
 		"author": manifest.get("author", "Unknown"),
 		"version": manifest.get("version", "0.0.1"),
 		"games": games,
+		"extension": manifest.get("extension", {}).duplicate(true),
+		"content_contract": manifest.get("content_contract", {}).duplicate(true),
 		"builtin": builtin,
 		"enabled": false,
+		"content_errors": get_content_errors(mod_id),
 		"card_count": 0,
 		"character_count": 0,
 		"outfit_count": 0,
@@ -1791,8 +1852,7 @@ func get_mods_for_game(game_id: StringName) -> Array[Dictionary]:
 	for mod: Dictionary in _loaded_mods:
 		if str(mod.get("mod_id", "")) == CUSTOM_MOD_ID:
 			continue
-		var games: Array = mod.get("games", [])
-		if games.is_empty() or games.has(String(game_id)):
+		if Hierarchy.visible_in(mod, game_id):
 			out.append(mod)
 	return out
 

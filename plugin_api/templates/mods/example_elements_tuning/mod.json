@@ -1,0 +1,14 @@
+{
+  "mod_id": "example_elements_tuning",
+  "name": "Example Elements Tuning",
+  "author": "Player",
+  "version": "1.0.0",
+  "games": [
+    "iconic_elements"
+  ],
+  "extension": {
+    "version": 1,
+    "kind": "tuning",
+    "parent": "iconic_elements"
+  }
+}
