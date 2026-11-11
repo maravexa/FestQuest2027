@@ -59,7 +59,8 @@
       "iconic-s25-skill.patch",
       "iconic-s25-effects-skill.patch",
       "iconic-s25-graves-skill.patch",
-      "iconic-s25-equipment-skill.patch"
+      "iconic-s25-equipment-skill.patch",
+      "iconic-s25-paid-healing-target.patch"
     ],
     "src/rs/src/deckgen.rs": [
       "native-deckgen.patch"

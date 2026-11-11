@@ -77,23 +77,19 @@ fn momentum_uses_original_shield_bypass() {
     assert_eq!(g.get(2, Stat::hp), 100 - attack);
 }
 #[test]
-fn both_recruiters_create_their_named_minions_without_cost_discounts() {
-    for (recruiter, minion) in [
-        ("sl_bonehunter_squatch", "sl_skeleton_warrior"),
-        ("il_empress_rachel", "il_legion_recruit"),
-    ] {
-        let mut g = game();
-        place(&mut g, recruiter, 1);
-        s::owner_start(&mut g, 1);
-        let units = g.get_player(1).creatures;
-        assert_eq!(units.iter().filter(|id| **id != 0).count(), 2);
-        assert!(
-            units
-                .into_iter()
-                .any(|id| id != 0 && g.get(id, Stat::card) == code(minion))
-        );
-        assert!(g.s25.cost_scopes.is_empty());
-    }
+fn recruiters_use_paid_native_summon_and_never_free_upkeep() {
+ for (recruiter,minion,element) in [("sl_bonehunter_squatch","sl_skeleton_warrior",2),("il_empress_rachel","il_legion_recruit",4)] {
+  let mut g=game();let actor=place(&mut g,recruiter,1);
+  s::owner_start(&mut g,1);
+  assert_eq!(g.get_player(1).creatures.iter().filter(|id|**id!=0).count(),1);
+  assert!(!g.canactive(actor));assert_eq!(g.get(actor,Stat::cast),2);
+  assert_eq!(g.get(actor,Stat::castele),element);
+  g.get_player_mut(1).quanta[(element-1) as usize]=2;
+  assert!(g.canactive(actor));g.next(1,actor,0,true);
+  assert_eq!(g.get_player(1).quanta[(element-1) as usize],0);
+  assert!(!g.canactive(actor));
+  assert!(g.get_player(1).creatures.into_iter().any(|id|id!=0 && g.get(id,Stat::card)==code(minion)));
+ }
 }
 #[test]
 fn recyclers_install_and_execute_original_salvage() {
@@ -125,32 +121,16 @@ fn catapult_matches_original_formula_and_launchable_lucy_survives() {
     }
 }
 #[test]
-fn pickpocket_transfers_an_existing_random_hand_uid_without_copying_or_discarding_when_full() {
-    let mut g = game();
-    let actor = place(&mut g, "sl_bandit_chris", 1);
-    g.get_player_mut(1).hand = [0; 8];
-    let before = g.get_player(2).hand;
-    for _ in 0..100 {
-        s::special_actions::hit_riders(&mut g, actor, 2);
-        if g.get_player(1).hand_len() > 0 {
-            break;
-        }
-    }
-    let stolen = g.get_player(1).hand_iter().next().unwrap();
-    assert!(before.contains(&stolen));
-    assert!(!g.get_player(2).hand.contains(&stolen));
-    assert_eq!(g.get_owner(stolen), 1);
-    let mut full = game();
-    let actor = place(&mut full, "sl_bandit_chris", 1);
-    while full.get_player(1).hand_len() < 8 {
-        let card = full.new_thing(1400, 1);
-        full.addCard(1, card);
-    }
-    let before = full.get_player(2).hand;
-    for _ in 0..100 {
-        s::special_actions::hit_riders(&mut full, actor, 2);
-    }
-    assert_eq!(full.get_player(2).hand, before);
+fn pickpocket_is_a_paid_activation_and_never_a_free_hit_rider() {
+ let mut g=game();let actor=place(&mut g,"sl_bandit_chris",1);g.get_player_mut(1).hand=[0;8];
+ let before=g.get_player(2).hand;
+ for _ in 0..10{s::special_actions::hit_riders(&mut g,actor,2);}
+ assert_eq!(g.get_player(2).hand,before);assert!(!s::refinement::can_choose_pickpocket(&g,actor,0));
+ g.get_player_mut(1).quanta[10]=4;
+ assert!(s::refinement::can_choose_pickpocket(&g,actor,0));s::refinement::choose_pickpocket(&mut g,actor,0);
+ let stolen=g.get_player(1).hand_iter().next().unwrap();assert!(before.contains(&stolen));
+ assert_eq!(g.get_player(1).quanta[10],0);assert!(!s::refinement::can_choose_pickpocket(&g,actor,0));
+ assert_eq!(g.get_owner(stolen),1);
 }
 #[test]
 fn mage_profiles_have_one_elemental_identity_without_defense_or_mage_count_passives() {
@@ -170,16 +150,11 @@ fn prepare_pick() -> (Game, i16) {
     let mut g = game();
     let actor = place(&mut g, "sl_bandit_chris", 1);
     g.get_player_mut(1).hand = [0; 8];
+    g.get_player_mut(1).quanta[10]=4;
     (g, actor)
 }
-fn hit_until_stolen(g: &mut Game, actor: i16) -> i16 {
-    for _ in 0..100 {
-        s::refinement::steal_hand(g, actor);
-        if let Some(uid) = g.get_player(1).hand_iter().next() {
-            return uid;
-        }
-    }
-    panic!("deterministic fixture never proc'd");
+fn hit_until_stolen(g: &mut Game, _actor: i16) -> i16 {
+ g.get_player(1).hand_iter().next().expect("paid theft resolved immediately")
 }
 #[test]
 fn precognition_selects_an_exact_existing_enemy_card() {
@@ -219,25 +194,13 @@ fn mixed_visibility_allows_exact_visible_selection_and_hidden_clicks_share_one_r
     assert_eq!(a.next32(), b.next32());
 }
 #[test]
-fn visibility_is_rechecked_at_theft_time_and_a_departed_card_never_reappears() {
-    let (mut base, actor) = prepare_pick();
-    base.set(1, Flag::precognition, true);
-    let chosen = base.get_player(2).hand[0];
-    s::refinement::choose_pickpocket(&mut base, actor, chosen);
-    base.set(1, Flag::precognition, false);
-    let mut random = base.clonegame();
-    s::refinement::choose_pickpocket(&mut random, actor, 0);
-    assert_eq!(
-        hit_until_stolen(&mut base, actor),
-        hit_until_stolen(&mut random, actor)
-    );
-    let (mut stale, actor) = prepare_pick();
-    stale.set(chosen, Flag::precognition, true);
-    s::refinement::choose_pickpocket(&mut stale, actor, chosen);
-    stale.remove(chosen);
-    let uid = hit_until_stolen(&mut stale, actor);
-    assert_ne!(uid, chosen);
-    assert_eq!(stale.get_player(1).hand_len(), 1);
+fn theft_uses_visibility_at_atomic_activation_and_rejects_departed_cards() {
+ let (mut base,actor)=prepare_pick();let chosen=base.get_player(2).hand[0];
+ base.set(1,Flag::precognition,true);base.set(1,Flag::precognition,false);
+ let mut random=base.clonegame();s::refinement::choose_pickpocket(&mut base,actor,chosen);s::refinement::choose_pickpocket(&mut random,actor,0);
+ assert_eq!(hit_until_stolen(&mut base,actor),hit_until_stolen(&mut random,actor));assert_eq!(base.next32(),random.next32());
+ let (mut stale,actor)=prepare_pick();stale.remove(chosen);
+ assert!(!s::refinement::can_choose_pickpocket(&stale,actor,chosen));assert_eq!(stale.get_player(1).quanta[10],4);
 }
 #[test]
 fn choose_pickpocket_rejects_opponent_actor_and_unknown_or_friendly_hand_uids() {
@@ -251,14 +214,12 @@ fn choose_pickpocket_rejects_opponent_actor_and_unknown_or_friendly_hand_uids() 
 }
 
 #[test]
-fn gravity_healer_can_restore_the_player_with_double_healing() {
-    let mut g = game();
-    let id = place(&mut g, "gg_chef_liz", 1);
-    g.set(1, Stat::hp, 70);
-    let amount = g.trueatk(id).max(1) * 2;
-    assert!(s::actions::can_attack(&g, id, 1));
-    s::actions::attack(&mut g, id, 1);
-    assert_eq!(g.get(1, Stat::hp), (70 + amount).min(100));
+fn gravity_healer_uses_paid_native_cast_and_has_no_automatic_upkeep_heal() {
+ let mut g=game();let id=place(&mut g,"gg_chef_liz",1);g.set(1,Stat::hp,70);
+ let amount=g.trueatk(id).max(1)*2;assert!(!g.canactive(id));g.get_player_mut(1).quanta[2]=2;
+ assert!(g.canactive(id) && g.can_target(id,1));g.next(1,id,1,true);
+ assert_eq!(g.get(1,Stat::hp),(70+amount).min(100));assert_eq!(g.get_player(1).quanta[2],0);assert!(!g.canactive(id));
+ g.set(1,Stat::hp,70);s::refinement::attack(&mut g,id,&ProcData::default());assert_eq!(g.get(1,Stat::hp),70);
 }
 #[test]
 fn earth_catapult_requires_two_earth_and_has_original_three_attack() {
@@ -313,7 +274,8 @@ fn cloak_overrides_whole_hand_and_partial_reveals() {
     g.addPerm(2, cloak);
     assert!(!s::refinement::hand_visible(&g, 1, uid));
     s::refinement::choose_pickpocket(&mut g, actor, uid);
-    assert_eq!(g.s25.pickpocket_choices[0].1, 0);
+    assert!(g.s25.pickpocket_choices.is_empty());
+    assert_eq!(g.get_player(1).hand_len(),1);
 }
 #[test]
 fn burn_deals_its_full_sum_through_creature_armor_then_loses_one_stack() {
@@ -345,4 +307,19 @@ fn all_extension_creatures_follow_original_first_free_slot_order() {
     }
     let extra=g.new_thing(code("mg_fire_mage_mik"),1);
     assert!(!s::creatures::spawn(&mut g,extra,1));
+}
+
+#[test]
+fn current_profiles_drop_auto_brace_and_every_active_has_a_positive_cost() {
+ let mut g=game();let mut active=0;
+ for d in s::DEFINITIONS {
+  assert!(d.cost>=2 && d.cost<=15,"{} cost {}",d.name,d.cost);
+  if let Some(b)=d.body {
+   assert!(b.defense_ability.is_none());assert!(!d.text.to_lowercase().contains("brace"));
+   for a in [b.attack_ability,b.passive_ability].into_iter().flatten(){assert_ne!(a.keyword,"AUTO_BRACE");}
+   let id=g.new_thing(d.code,1);
+   if !g.getSkill(id,Event::Cast).is_empty(){active+=1;assert!(g.get(id,Stat::cast)>0);}
+  }
+ }
+ assert!(active>10);
 }

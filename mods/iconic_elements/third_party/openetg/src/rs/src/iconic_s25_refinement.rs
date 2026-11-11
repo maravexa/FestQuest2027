@@ -27,24 +27,6 @@ pub fn hit(g: &mut Game, id: i16, target: i16) {
 	equipment::on_hit(g, id, target, false);
 	super::special_actions::hit_riders(g, id, target);
 }
-pub fn recruit(g: &mut Game, owner: i16) {
-	let sources = g.get_player(owner).creatures;
-	for actor in sources.into_iter().filter(|id| *id != 0) {
-		for (key, name) in
-			[("RECRUIT_SKELETON", "sl_skeleton_warrior"), ("RECRUIT_IMPERIAL", "il_legion_recruit")]
-		{
-			if creatures::own_keyword(g, actor, key) <= 0 || !creatures::live(g, actor) {
-				continue;
-			}
-			if let Some(d) = super::DEFINITIONS.iter().find(|d| d.source_id == name) {
-				if g.get_player(owner).creatures.contains(&0) {
-					let uid = g.new_thing(d.code, owner);
-					creatures::spawn(g, uid, owner);
-				}
-			}
-		}
-	}
-}
 pub fn player_burn(g: &mut Game, owner: i16) {
 	let count = super::stacks(g, owner, Element::Fire);
 	if count > 0 {
@@ -62,15 +44,7 @@ pub fn attack(g: &mut Game, id: i16, data: &ProcData) {
 		return;
 	}
 	if equipment::active_element(g, id) == equipment::DamageElement::Heal {
-		if super::actions::ready(g, id) {
-			let owner = g.get_owner(id);
-			let target = super::actions::automatic_target(g, id).or_else(|| {
-				if g.get(owner, Stat::hp) < g.get(owner, Stat::maxhp) { Some(owner) } else { None }
-			});
-			if let Some(target) = target {
-				super::actions::attack(g, id, target);
-			}
-		}
+		// Healing is an explicit paid activation; upkeep only advances its statuses.
 		g.maybeDecrStatus(id, Stat::frozen);
 		g.maybeDecrStatus(id, Stat::delayed);
 	} else {
@@ -80,6 +54,7 @@ pub fn attack(g: &mut Game, id: i16, data: &ProcData) {
 pub fn catapult(g: &mut Game, actor: i16, payload: i16) {
 	assert!(g.spend(g.get_owner(actor), 4, 2));
 	super::actions::spend(g, actor);
+    g.set(actor,Stat::casts,0);
 	if creatures::own_keyword(g, payload, "LAUNCHABLE") == 0 {
 		Skill::catapult.proc(g, actor, payload, &mut ProcData::default());
 		return;
@@ -118,6 +93,7 @@ pub fn can_choose_pickpocket(g: &Game, actor: i16, target: i16) -> bool {
 		&& creatures::live(g, actor)
 		&& g.get_owner(actor) == g.turn
 		&& super::actions::ready(g, actor)
+        && g.get(actor,Stat::casts)>0 && g.canspend(g.turn,g.get(actor,Stat::castele),g.get(actor,Stat::cast))
 		&& creatures::own_keyword(g, actor, "PICKPOCKET") > 0
 		&& g.get_player(g.turn).hand_len() < 8
 		&& g.get_player(g.get_foe(g.turn)).hand_len() > 0
@@ -130,6 +106,8 @@ pub fn choose_pickpocket(g: &mut Game, actor: i16, target: i16) {
 	let state = Rc::make_mut(&mut g.s25);
 	state.pickpocket_choices.retain(|r| r.0 != actor);
 	state.pickpocket_choices.push((actor, target, epoch));
+    let owner=g.get_owner(actor);assert!(g.spend(owner,g.get(actor,Stat::castele),g.get(actor,Stat::cast)));
+    g.set(actor,Stat::casts,0);super::actions::spend(g,actor);steal_hand(g,actor);
 }
 pub fn steal_hand(g: &mut Game, actor: i16) {
 	let chance = creatures::own_keyword(g, actor, "PICKPOCKET");
@@ -140,7 +118,6 @@ pub fn steal_hand(g: &mut Game, actor: i16) {
 	if chance <= 0
 		|| g.get_player(owner).hand_len() >= 8
 		|| choices.is_empty()
-		|| g.upto(100) >= chance as u32
 	{
 		return;
 	}

@@ -1517,7 +1517,7 @@ fn unit(g: &Game, id: i16, slot: i32, live_targets: &[i16]) -> Value {
         value["cost"]=json!(iconic_s25::creatures::cost(g,id));
         value["native_activation"]=json!(iconic_s25::refinement::enabled(g) && g.get_kind(id)==Kind::Creature && !g.getSkill(id,Event::Cast).is_empty());
         if g.get_kind(id)==Kind::Creature && iconic_s25::creatures::profile(g,id).is_some() && !(iconic_s25::refinement::enabled(g) && !g.getSkill(id,Event::Cast).is_empty()){
-            let available=iconic_s25::actions::ready(g,id) && (!iconic_s25::refinement::enabled(g) || iconic_s25::equipment::active_element(g,id)==iconic_s25::equipment::DamageElement::Heal || iconic_s25::creatures::own_keyword(g,id,"LAUNCHER")>0 || iconic_s25::creatures::own_keyword(g,id,"RAISE_DEAD")>0 || iconic_s25::refinement::can_choose_pickpocket(g,id,0));
+            let available=iconic_s25::actions::ready(g,id) && (!iconic_s25::refinement::enabled(g) || g.get(id,Stat::casts)>0 && g.canspend(g.get_owner(id),g.get(id,Stat::castele),g.get(id,Stat::cast))) && (!iconic_s25::refinement::enabled(g) || iconic_s25::equipment::active_element(g,id)==iconic_s25::equipment::DamageElement::Heal || iconic_s25::creatures::own_keyword(g,id,"LAUNCHER")>0 || iconic_s25::creatures::own_keyword(g,id,"RAISE_DEAD")>0 || iconic_s25::refinement::can_choose_pickpocket(g,id,0));
             let targets:Vec<_>=live_targets.iter().copied().filter(|target|iconic_s25::actions::can_attack(g,id,*target) || iconic_s25::special_actions::can_launch(g,id,*target)).collect();
             value["can_activate"]=json!(available);value["used"]=json!(!available);value["requires_target"]=json!(true);value["targets"]=json!(targets);value["legal_targets"]=json!(targets);
             value["s25_stance_attack"]=json!(iconic_s25::actions::can_change(g,id,false));value["s25_stance_defense"]=json!(iconic_s25::actions::can_change(g,id,true));
@@ -1531,7 +1531,12 @@ fn unit(g: &Game, id: i16, slot: i32, live_targets: &[i16]) -> Value {
  }
  if iconic_s25::refinement::enabled(g) && iconic_s25::creatures::profile(g,id).is_some() && g.getSkill(id,Event::Cast).is_empty() {
   let label=if iconic_s25::creatures::own_keyword(g,id,"LAUNCHER")>0 {"Catapult"} else if iconic_s25::equipment::active_element(g,id)==iconic_s25::equipment::DamageElement::Heal {"Heal"} else {""};
+  let label=if label.is_empty() && iconic_s25::creatures::own_keyword(g,id,"RAISE_DEAD")>0 {"Raise Dead"}else if label.is_empty() && iconic_s25::creatures::own_keyword(g,id,"PICKPOCKET")>0 {"Pickpocket"}else{label};
   if !label.is_empty(){value["skills"]["Cast"]=json!(label.to_ascii_lowercase());value["abilities"]=json!([{"event":"Cast","names":[label]}]);}
+ }
+ if iconic_s25::refinement::enabled(g) && value["native_activation"]==true {
+  if iconic_s25::equipment::active_element(g,id)==iconic_s25::equipment::DamageElement::Heal {value["abilities"]=json!([{"event":"Cast","names":["Heal"]}]);}
+  for (key,label) in [("RECRUIT_SKELETON","Recruit Skeleton"),("RECRUIT_IMPERIAL","Recruit Legion Recruit")] {if iconic_s25::creatures::own_keyword(g,id,key)>0 {value["abilities"]=json!([{"event":"Cast","names":[label]}]);}}
  }
  if let Some(d)=iconic_s25::definition(code){value["source_id"]=json!(d.source_id);if d.gear.is_some(){value["kind"]=json!("gear");}}
 

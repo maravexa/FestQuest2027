@@ -56,7 +56,9 @@ BUNDLED_MOD_CHECKS.add("elements_s25_native")
 BUNDLED_MOD_CHECKS.add("elements_s25_refinement")
 BUNDLED_MOD_CHECKS.add("elements_extension")
 BUNDLED_MOD_CHECKS.add("elements_oracle_extension")
+BUNDLED_MOD_CHECKS.add("elements_s25_quanta")
 CHECKS = {
+    "elements_s25_quanta": (["tools/verify_elements_s25_quanta.tscn"], r"^ELEMENTS S25 QUANTA: [0-9]+ checks; 0 failures$"),
     "elements_oracle_extension": (["tools/verify_elements_oracle_extension.tscn"], r"^ELEMENTS ORACLE EXTENSION: [0-9]+ checks; 0 failures$"),
     "tcg_turn_checkpoint_policy": ([["tools/verify_tcg_turn_checkpoint_policy.tscn"], ["tools/verify_tcg_turn_checkpoint_policy.tscn", "--", "--recover"]], r"^TCG TURN CHECKPOINT POLICY: PASS \(0 failures\)$"),
     "tcg_turn_checkpoint_performance": ([["tools/verify_tcg_turn_checkpoint_performance.tscn", "--", "--autosave-only"], ["tools/verify_tcg_turn_checkpoint_performance.tscn", "--", "--autosave-only", "--recover"]], r"^TCG TURN CHECKPOINT PERFORMANCE: PASS \(0 failures\)$"),

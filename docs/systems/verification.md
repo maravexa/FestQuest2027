@@ -119,3 +119,11 @@ malformed-state rejection. `tcg_turn_checkpoint_performance` runs the actual
 `tcg_live_journal_*` selectors explicitly opt into the legacy journal diagnostic;
 they do not describe the production default. Report cold startup, automatic-save
 main-thread work and observed durable completion separately from command time.
+
+
+`elements_s25_quanta` compares all 197 printed costs and active prices with generated
+Classic evidence, checks six legacy mark repairs and real elemental income, explicit
+Chroma preservation, the actual shared reel machine, all atomic replacement boundaries,
+repeat-payment refusal and Oracle coverage. With `--visible` and
+`TCG_CONFORMANCE_CAPTURE_DIR`, it captures the real starter Mark squares and shared
+S25 reels. It requires current retained native artifacts and isolated imports.

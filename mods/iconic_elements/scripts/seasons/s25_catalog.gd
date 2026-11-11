@@ -53,7 +53,7 @@ func _init(frozen:Dictionary={},snapshot:Dictionary={})->void:
    card.source_id="pillar_%d"%int(card.code);card.source_class="RESOURCE";card.source_rarity=0
   var id:="etg_v_%d"%int(card.code)
   if cards.has(id) or _source_ids.has(str(card.source_id)):error="The S25 catalogue has duplicate identities.";cards.clear();return
-  card.id=id;card.season="s25";card.elements_adaptation=int(native.get("refinement_version",0))==1;card.rarity=int(card.source_rarity)+1
+  card.id=id;card.season="s25";card.elements_adaptation=int(native.get("refinement_version",0))==1;card.rarity=0 if resource else int(card.source_rarity)+1
   card.block=0;card.skills_raw={};card.status_raw={};card.skill_text=str(card.get("description",card.get("text","")))
   var faction:int=0 if resource else 2 if card.source_id=="giant_skeleton" else int(SOURCE_FACTIONS.get(str(card.source_id).get_slice("_",0),-1))
   if faction<0:error="S25 source faction is unknown.";cards.clear();return

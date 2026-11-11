@@ -1488,7 +1488,7 @@ impl Skill {
 
 	pub fn targeting(self, set: CardSet) -> Option<Tgt> {
 		Some(match self {
-			Self::iconic_s25(index) => match crate::iconic_s25::DEFINITIONS[index as usize].target {crate::iconic_s25::Target::Either=>tgt!(crea),crate::iconic_s25::Target::Enemy=>tgt!(and crea not own),crate::iconic_s25::Target::Ally|crate::iconic_s25::Target::OwnGrave=>tgt!(and crea own),_=>return None},
+			Self::iconic_s25(index) => {let d=&crate::iconic_s25::DEFINITIONS[index as usize];if d.body.is_some_and(|b|b.attack_ability.is_some_and(|a|a.element==crate::iconic_s25::equipment::DamageElement::Heal)){return Some(tgt!(and own or crea play));} match d.target {crate::iconic_s25::Target::Either=>tgt!(crea),crate::iconic_s25::Target::Enemy=>tgt!(and crea not own),crate::iconic_s25::Target::Ally|crate::iconic_s25::Target::OwnGrave=>tgt!(and crea own),_=>return None}},
 			Self::acceleration => Tgt::crea,
 			Self::accretion => {
 				if set == CardSet::Open {

@@ -198,6 +198,21 @@ func load_profile()->bool:
  if not _account_consistent(value):error="S25 account and collection receipts disagree or storage needs recovery. Existing files were preserved.";return false
  _state=value.duplicate(true);_disk_sha=FileAccess.get_sha256(path) if FileAccess.file_exists(path) else ""
  if did_migrate:CurrencyMgr.call_deferred("reload_from_disk")
+ if bool(_state.starter_selected) and not _account().get("transactions",{}).has("iconic_elements_s25:starter-marks:v1"):
+  var marked:Dictionary=_state.duplicate(true);var changed:=false
+  for deck:Dictionary in marked.decks:
+   var key:String=str(deck.id)
+   if not key.begins_with("s25_starter_") or int(deck.mark)!=0:continue
+   var faction:int=int(key.trim_prefix("s25_starter_"))
+   if faction<1 or faction>6:continue
+   var standard:Dictionary=catalog.starter_definition(faction)
+   var original_name:String="Grill Guild Starter" if faction==5 else str(standard.name)
+   if str(deck.name) not in [str(standard.name),original_name]:continue
+   var old_cards:Array=deck.cards.filter(func(id:String)->bool:return int(catalog.cards[id].code) not in catalog.RESOURCE_CODES)
+   var expected_cards:Array=standard.cards.filter(func(id:String)->bool:return int(catalog.cards[id].code) not in catalog.RESOURCE_CODES)
+   if count_cards(old_cards)!=count_cards(expected_cards):continue
+   deck.mark=int(standard.mark);changed=true
+  if changed and _commit(marked,{}, {"identity":"iconic_elements_s25:starter-marks:v1","delta":0,"reason":"S25 starter elemental marks"})!=OK:return false
  if bool(_state.starter_selected) and catalog.cards.has("etg_v_1002") and not _account().get("transactions",{}).has("iconic_elements_s25:starter-resources:v1"):
   var candidate:Dictionary=_state.duplicate(true)
   var active:Dictionary=active_deck()
@@ -287,7 +302,9 @@ func save_deck(id:String,name:String,mark:int,ids:Array)->Error:
  for index in candidate.decks.size():
   if candidate.decks[index].id==id:candidate.decks[index]={"id":id,"name":name.strip_edges(),"mark":mark,"cards":ids.duplicate()};replaced=true;break
  if not replaced:candidate.decks.append({"id":id,"name":name.strip_edges(),"mark":mark,"cards":ids.duplicate()})
- candidate.active=id;return _commit(candidate)
+ candidate.active=id
+ var exchange:Dictionary={} if _account().get("transactions",{}).has("iconic_elements_s25:starter-marks:v1") else {"identity":"iconic_elements_s25:starter-marks:v1","delta":0,"reason":"Explicit S25 deck mark choice"}
+ return _commit(candidate,{},exchange)
 func select_deck(id:String)->Error:
  if not _current():return ERR_UNAUTHORIZED
  if not _state.decks.any(func(deck:Dictionary)->bool:return deck.id==id):return ERR_INVALID_PARAMETER

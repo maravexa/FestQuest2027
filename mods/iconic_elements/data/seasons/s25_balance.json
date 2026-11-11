@@ -1,0 +1,4167 @@
+{
+  "activation_references": {
+    "Catapult": {
+      "attack": 0,
+      "code": 1313,
+      "cost": 3,
+      "hp": 0,
+      "kind": 2,
+      "name": "Catapult"
+    },
+    "Fire Bolt": {
+      "attack": 0,
+      "code": 1604,
+      "cost": 3,
+      "hp": 0,
+      "kind": 3,
+      "name": "Fire Bolt"
+    },
+    "Firefly Queen": {
+      "attack": 3,
+      "code": 1907,
+      "cost": 6,
+      "hp": 7,
+      "kind": 4,
+      "name": "Firefly Queen"
+    },
+    "Minor Vampire": {
+      "attack": 2,
+      "code": 2109,
+      "cost": 3,
+      "hp": 2,
+      "kind": 4,
+      "name": "Minor Vampire"
+    },
+    "Pharaoh": {
+      "attack": 4,
+      "code": 2012,
+      "cost": 9,
+      "hp": 9,
+      "kind": 4,
+      "name": "Pharaoh"
+    },
+    "Skeleton": {
+      "attack": 1,
+      "code": 1206,
+      "cost": 1,
+      "hp": 1,
+      "kind": 4,
+      "name": "Skeleton"
+    },
+    "Steal": {
+      "attack": 0,
+      "code": 2105,
+      "cost": 4,
+      "hp": 0,
+      "kind": 3,
+      "name": "Steal"
+    }
+  },
+  "cards": [
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        },
+        {
+          "attack": 1,
+          "code": 1512,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Forest Scorpion"
+        },
+        {
+          "attack": 1,
+          "code": 1707,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Arctic Squid"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "bc_common_bard"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "bc_dj_ghot"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "bc_dj_trebor"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 4,
+      "old_cost": 1,
+      "source_id": "bc_enchanted_poi"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        },
+        {
+          "attack": 1,
+          "code": 1512,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Forest Scorpion"
+        },
+        {
+          "attack": 1,
+          "code": 1707,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Arctic Squid"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "bc_firebreather"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        },
+        {
+          "attack": 1,
+          "code": 1320,
+          "cost": 9,
+          "hp": 3,
+          "kind": 4,
+          "name": "Amber Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 2,
+      "source_id": "bc_firedancer"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 3,
+          "code": 1303,
+          "cost": 3,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Mercenary"
+        }
+      ],
+      "cost": 7,
+      "old_cost": 3,
+      "source_id": "bc_firedancer_angie"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        },
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        }
+      ],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "bc_firedancer_michelena"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "bc_flame_baton"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "bc_flaming_corset"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "bc_flaming_knives"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        },
+        {
+          "attack": 1,
+          "code": 1320,
+          "cost": 9,
+          "hp": 3,
+          "kind": 4,
+          "name": "Amber Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 2,
+      "source_id": "bc_flowdancer"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 3,
+          "code": 1303,
+          "cost": 3,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Mercenary"
+        },
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        }
+      ],
+      "cost": 7,
+      "old_cost": 3,
+      "source_id": "bc_flowdancer_alexis"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "bc_flowdancer_natalie"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 3,
+          "code": 1303,
+          "cost": 3,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Mercenary"
+        },
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        }
+      ],
+      "cost": 7,
+      "old_cost": 3,
+      "source_id": "bc_harlequin_jo"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        },
+        {
+          "attack": 1,
+          "code": 1512,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Forest Scorpion"
+        },
+        {
+          "attack": 1,
+          "code": 1707,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Arctic Squid"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "bc_jester"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "bc_light_whip"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "bc_minstrel_austin"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "bc_minstrel_libby"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 2,
+      "old_cost": 1,
+      "source_id": "bc_murkwater_amulet"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "bc_murkwater_wine"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        },
+        {
+          "attack": 1,
+          "code": 1320,
+          "cost": 9,
+          "hp": 3,
+          "kind": 4,
+          "name": "Amber Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 2,
+      "source_id": "bc_skydancer"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "bc_skydancer_janelle"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "bc_skydancer_rachel"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 3,
+          "code": 1303,
+          "cost": 3,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Mercenary"
+        }
+      ],
+      "cost": 7,
+      "old_cost": 3,
+      "source_id": "bc_skydancer_ruby"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "bc_special_encore"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 5,
+      "old_cost": 4,
+      "source_id": "bc_special_fire_dance"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "bc_special_lullaby"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 6,
+      "old_cost": 5,
+      "source_id": "bc_special_pyrotechnics"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 5,
+      "old_cost": 4,
+      "source_id": "bc_special_ring_toss"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 5,
+      "old_cost": 4,
+      "source_id": "bc_special_showstopper"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 2,
+      "source_id": "bc_special_tangled_silks"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 5,
+      "old_cost": 4,
+      "source_id": "bc_special_war_drums"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 3,
+        "name": "Heal"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        },
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        }
+      ],
+      "cost": 5,
+      "old_cost": 3,
+      "source_id": "gg_baker_elle"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 3,
+        "name": "Heal"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        },
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        }
+      ],
+      "cost": 5,
+      "old_cost": 3,
+      "source_id": "gg_baker_julie"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        },
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 2,
+      "source_id": "gg_barkeep"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "gg_cast_iron_lid"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 3,
+        "name": "Heal"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 4,
+          "code": 2012,
+          "cost": 9,
+          "hp": 9,
+          "kind": 4,
+          "name": "Pharaoh"
+        },
+        {
+          "attack": 4,
+          "code": 1420,
+          "cost": 8,
+          "hp": 8,
+          "kind": 4,
+          "name": "Auburn Nymph"
+        }
+      ],
+      "cost": 10,
+      "old_cost": 3,
+      "source_id": "gg_cheese_artisan_natalie"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 2,
+      "old_cost": 1,
+      "source_id": "gg_chef_hat"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 4,
+          "code": 2012,
+          "cost": 9,
+          "hp": 9,
+          "kind": 4,
+          "name": "Pharaoh"
+        },
+        {
+          "attack": 4,
+          "code": 1420,
+          "cost": 8,
+          "hp": 8,
+          "kind": 4,
+          "name": "Auburn Nymph"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "gg_chef_julia"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 3,
+        "name": "Heal"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 4,
+          "code": 2012,
+          "cost": 9,
+          "hp": 9,
+          "kind": 4,
+          "name": "Pharaoh"
+        },
+        {
+          "attack": 4,
+          "code": 1420,
+          "cost": 8,
+          "hp": 8,
+          "kind": 4,
+          "name": "Auburn Nymph"
+        }
+      ],
+      "cost": 10,
+      "old_cost": 3,
+      "source_id": "gg_chef_liz"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 3,
+        "name": "Heal"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 4,
+          "code": 2012,
+          "cost": 9,
+          "hp": 9,
+          "kind": 4,
+          "name": "Pharaoh"
+        },
+        {
+          "attack": 4,
+          "code": 1420,
+          "cost": 8,
+          "hp": 8,
+          "kind": 4,
+          "name": "Auburn Nymph"
+        }
+      ],
+      "cost": 10,
+      "old_cost": 3,
+      "source_id": "gg_chef_morel"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        },
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        }
+      ],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "gg_chef_ram"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 2,
+      "old_cost": 1,
+      "source_id": "gg_emberheart_amulet"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 3,
+        "name": "Heal"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 4,
+          "code": 1420,
+          "cost": 8,
+          "hp": 8,
+          "kind": 4,
+          "name": "Auburn Nymph"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        }
+      ],
+      "cost": 10,
+      "old_cost": 3,
+      "source_id": "gg_forager_jerren"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "gg_garden_shovel"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 4,
+      "old_cost": 1,
+      "source_id": "gg_gourmet_cleaver"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 3,
+        "name": "Heal"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        },
+        {
+          "attack": 1,
+          "code": 1320,
+          "cost": 9,
+          "hp": 3,
+          "kind": 4,
+          "name": "Amber Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        }
+      ],
+      "cost": 2,
+      "old_cost": 1,
+      "source_id": "gg_gourmet_forager"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "gg_grill_fork"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        },
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        }
+      ],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "gg_grilldaddy_keen"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 3,
+        "name": "Heal"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        },
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        }
+      ],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "gg_grilldaddy_seth"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        },
+        {
+          "attack": 1,
+          "code": 1320,
+          "cost": 9,
+          "hp": 3,
+          "kind": 4,
+          "name": "Amber Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        }
+      ],
+      "cost": 2,
+      "old_cost": 1,
+      "source_id": "gg_griller_apprentice"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 2,
+      "old_cost": 1,
+      "source_id": "gg_hearty_mead"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 3,
+        "name": "Heal"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        },
+        {
+          "attack": 1,
+          "code": 1320,
+          "cost": 9,
+          "hp": 3,
+          "kind": 4,
+          "name": "Amber Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        }
+      ],
+      "cost": 2,
+      "old_cost": 1,
+      "source_id": "gg_line_cook"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        },
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 2,
+      "source_id": "gg_pit_boss"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 8,
+      "old_cost": 2,
+      "source_id": "gg_sous_chef"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 7,
+      "old_cost": 6,
+      "source_id": "gg_special_feast_of_champions"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 2,
+      "source_id": "gg_special_food_coma"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 5,
+      "old_cost": 4,
+      "source_id": "gg_special_iron_chef"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 5,
+      "old_cost": 4,
+      "source_id": "gg_special_kitchen_fire"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 15,
+      "old_cost": 4,
+      "source_id": "gg_special_liquid_courage"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 6,
+      "old_cost": 5,
+      "source_id": "gg_special_royal_feast"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "gg_special_soothing_broth"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 6,
+      "old_cost": 5,
+      "source_id": "gg_special_spice_bomb"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 2,
+      "old_cost": 1,
+      "source_id": "gg_vitality_amulet"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        },
+        {
+          "attack": 1,
+          "code": 1320,
+          "cost": 9,
+          "hp": 3,
+          "kind": 4,
+          "name": "Amber Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 2,
+      "source_id": "giant_skeleton"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "il_amulet_of_the_empress"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 4,
+          "code": 1420,
+          "cost": 8,
+          "hp": 8,
+          "kind": 4,
+          "name": "Auburn Nymph"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "il_appa_goldfang"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "il_beast_tamer_jason"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 4,
+          "code": 1402,
+          "cost": 4,
+          "hp": 6,
+          "kind": 4,
+          "name": "Hematite Golem"
+        },
+        {
+          "attack": 4,
+          "code": 1420,
+          "cost": 8,
+          "hp": 8,
+          "kind": 4,
+          "name": "Auburn Nymph"
+        },
+        {
+          "attack": 4,
+          "code": 1301,
+          "cost": 5,
+          "hp": 5,
+          "kind": 4,
+          "name": "Sapphire Charger"
+        }
+      ],
+      "cost": 6,
+      "old_cost": 3,
+      "source_id": "il_blademaster_rio"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 4,
+        "name": "Recruit Legion Recruit"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        },
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        }
+      ],
+      "cost": 5,
+      "old_cost": 3,
+      "source_id": "il_empress_rachel"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "il_fairy_princess_crissi"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 4,
+          "code": 1420,
+          "cost": 8,
+          "hp": 8,
+          "kind": 4,
+          "name": "Auburn Nymph"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "il_gem_and_zozo"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 2,
+      "old_cost": 1,
+      "source_id": "il_health_potion"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        },
+        {
+          "attack": 1,
+          "code": 1512,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Forest Scorpion"
+        },
+        {
+          "attack": 1,
+          "code": 1707,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Arctic Squid"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "il_huntress"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "il_imperial_armor"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 2,
+      "old_cost": 1,
+      "source_id": "il_imperial_bow"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "il_imperial_shield"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "il_imperial_sword"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 4,
+        "name": "Catapult"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 0,
+          "code": 1714,
+          "cost": 4,
+          "hp": 6,
+          "kind": 4,
+          "name": "Steam Machine"
+        },
+        {
+          "attack": 0,
+          "code": 1310,
+          "cost": 2,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Fire Eater"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        }
+      ],
+      "cost": 5,
+      "old_cost": 3,
+      "source_id": "il_imperial_trebuchet"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1320,
+          "cost": 9,
+          "hp": 3,
+          "kind": 4,
+          "name": "Amber Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        },
+        {
+          "attack": 1,
+          "code": 1512,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Forest Scorpion"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "il_legion_recruit"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 3,
+          "code": 1303,
+          "cost": 3,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Mercenary"
+        }
+      ],
+      "cost": 7,
+      "old_cost": 3,
+      "source_id": "il_lucy_furr"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "il_mercenary_charlie"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 4,
+          "code": 1420,
+          "cost": 8,
+          "hp": 8,
+          "kind": 4,
+          "name": "Auburn Nymph"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "il_royal_captain_tony"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 4,
+          "code": 2012,
+          "cost": 9,
+          "hp": 9,
+          "kind": 4,
+          "name": "Pharaoh"
+        },
+        {
+          "attack": 4,
+          "code": 1420,
+          "cost": 8,
+          "hp": 8,
+          "kind": 4,
+          "name": "Auburn Nymph"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "il_royal_general_daniel"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1203,
+          "cost": 3,
+          "hp": 3,
+          "kind": 4,
+          "name": "Flesh Spider"
+        },
+        {
+          "attack": 3,
+          "code": 1303,
+          "cost": 3,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Mercenary"
+        },
+        {
+          "attack": 3,
+          "code": 1502,
+          "cost": 2,
+          "hp": 3,
+          "kind": 4,
+          "name": "Horned Frog"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 2,
+      "source_id": "il_royal_guard"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 2,
+          "code": 1813,
+          "cost": 5,
+          "hp": 4,
+          "kind": 4,
+          "name": "Crusader"
+        },
+        {
+          "attack": 3,
+          "code": 1303,
+          "cost": 3,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Mercenary"
+        },
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 2,
+      "source_id": "il_sellsword"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 5,
+      "old_cost": 4,
+      "source_id": "il_special_arrow_volley"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 5,
+      "old_cost": 4,
+      "source_id": "il_special_bombard"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "il_special_conscription"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "il_special_fire_bomb"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 15,
+      "old_cost": 5,
+      "source_id": "il_special_fortify"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 5,
+      "old_cost": 4,
+      "source_id": "il_special_rally_the_banner"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "il_special_shield_wall"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 6,
+      "old_cost": 5,
+      "source_id": "il_special_siege_volley"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1320,
+          "cost": 9,
+          "hp": 3,
+          "kind": 4,
+          "name": "Amber Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        },
+        {
+          "attack": 1,
+          "code": 1512,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Forest Scorpion"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "il_vampire_hunter"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1203,
+          "cost": 3,
+          "hp": 3,
+          "kind": 4,
+          "name": "Flesh Spider"
+        },
+        {
+          "attack": 3,
+          "code": 1303,
+          "cost": 3,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Mercenary"
+        },
+        {
+          "attack": 3,
+          "code": 1502,
+          "cost": 2,
+          "hp": 3,
+          "kind": 4,
+          "name": "Horned Frog"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 2,
+      "source_id": "il_vampire_slayer"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 12,
+        "name": "Heal"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 10,
+      "old_cost": 3,
+      "source_id": "mg_alchemist_alicia"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "mg_alchemist_cadence"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 12,
+        "name": "Lightning"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 5,
+      "old_cost": 3,
+      "source_id": "mg_arch_mage_mara"
+    },
+    {
+      "activation": {
+        "cost": 3,
+        "element": 2,
+        "name": "Raise Dead"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        },
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        }
+      ],
+      "cost": 5,
+      "old_cost": 3,
+      "source_id": "mg_conjurer_michael"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "mg_enchanter_luke"
+    },
+    {
+      "activation": {
+        "cost": 3,
+        "element": 6,
+        "name": "Fire Bolt"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 5,
+      "old_cost": 3,
+      "source_id": "mg_fire_mage_mik"
+    },
+    {
+      "activation": {
+        "cost": 3,
+        "element": 6,
+        "name": "Fire Bolt"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1320,
+          "cost": 9,
+          "hp": 3,
+          "kind": 4,
+          "name": "Amber Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        },
+        {
+          "attack": 1,
+          "code": 1512,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Forest Scorpion"
+        }
+      ],
+      "cost": 5,
+      "old_cost": 2,
+      "source_id": "mg_flame_elemental"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "mg_flame_staff"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 7,
+        "name": "Ice Bolt"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1320,
+          "cost": 9,
+          "hp": 3,
+          "kind": 4,
+          "name": "Amber Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        },
+        {
+          "attack": 1,
+          "code": 1512,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Forest Scorpion"
+        }
+      ],
+      "cost": 5,
+      "old_cost": 2,
+      "source_id": "mg_frost_elemental"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "mg_frost_staff"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 12,
+        "name": "Heal"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 10,
+      "old_cost": 3,
+      "source_id": "mg_heal_mage_misha"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "mg_heal_staff"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 7,
+        "name": "Ice Bolt"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 5,
+      "old_cost": 3,
+      "source_id": "mg_ice_mage_ram"
+    },
+    {
+      "activation": {
+        "cost": 4,
+        "element": 1,
+        "name": "Pickpocket"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 3,
+          "code": 1303,
+          "cost": 3,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Mercenary"
+        },
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        }
+      ],
+      "cost": 8,
+      "old_cost": 3,
+      "source_id": "mg_luna_starpaw"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 2,
+      "old_cost": 1,
+      "source_id": "mg_magic_potion"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "mg_maras_amulet"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "mg_mishas_amulet"
+    },
+    {
+      "activation": {
+        "cost": 3,
+        "element": 6,
+        "name": "Fire Bolt"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        },
+        {
+          "attack": 1,
+          "code": 1512,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Forest Scorpion"
+        },
+        {
+          "attack": 1,
+          "code": 1707,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Arctic Squid"
+        }
+      ],
+      "cost": 4,
+      "old_cost": 1,
+      "source_id": "mg_novice_flame_mage"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 7,
+        "name": "Ice Bolt"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        },
+        {
+          "attack": 1,
+          "code": 1512,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Forest Scorpion"
+        },
+        {
+          "attack": 1,
+          "code": 1707,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Arctic Squid"
+        }
+      ],
+      "cost": 4,
+      "old_cost": 1,
+      "source_id": "mg_novice_frost_mage"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 12,
+        "name": "Lightning"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        },
+        {
+          "attack": 1,
+          "code": 1512,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Forest Scorpion"
+        },
+        {
+          "attack": 1,
+          "code": 1707,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Arctic Squid"
+        }
+      ],
+      "cost": 4,
+      "old_cost": 1,
+      "source_id": "mg_novice_storm_mage"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 2,
+      "old_cost": 1,
+      "source_id": "mg_rainbow_corset"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 4,
+      "old_cost": 1,
+      "source_id": "mg_ring_of_warding"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 15,
+      "old_cost": 4,
+      "source_id": "mg_special_arcane_barrier"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 6,
+      "old_cost": 5,
+      "source_id": "mg_special_ball_lightning"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 6,
+      "old_cost": 5,
+      "source_id": "mg_special_blizzard"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 6,
+      "old_cost": 5,
+      "source_id": "mg_special_firestorm"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 5,
+      "old_cost": 4,
+      "source_id": "mg_special_magic_surge"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "mg_special_mass_dispel"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 2,
+      "source_id": "mg_special_recall"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 6,
+      "old_cost": 5,
+      "source_id": "mg_special_thunderstorm"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "mg_spellweaver_jess"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 12,
+        "name": "Lightning"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1320,
+          "cost": 9,
+          "hp": 3,
+          "kind": 4,
+          "name": "Amber Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        },
+        {
+          "attack": 1,
+          "code": 1512,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Forest Scorpion"
+        }
+      ],
+      "cost": 5,
+      "old_cost": 2,
+      "source_id": "mg_storm_elemental"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "mg_storm_staff"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 12,
+        "name": "Lightning"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 5,
+      "old_cost": 3,
+      "source_id": "mg_stormy_darkcloud"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        },
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        }
+      ],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "sl_assassin_elite_jenna"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        },
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        }
+      ],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "sl_assassin_elite_zia"
+    },
+    {
+      "activation": {
+        "cost": 4,
+        "element": 11,
+        "name": "Pickpocket"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 10,
+      "old_cost": 3,
+      "source_id": "sl_bandit_chris"
+    },
+    {
+      "activation": {
+        "cost": 4,
+        "element": 11,
+        "name": "Pickpocket"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 10,
+      "old_cost": 3,
+      "source_id": "sl_bandit_morel"
+    },
+    {
+      "activation": {
+        "cost": 4,
+        "element": 11,
+        "name": "Pickpocket"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 10,
+      "old_cost": 3,
+      "source_id": "sl_bandit_neal"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "sl_beast_tamer_sky"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "sl_bone_shield"
+    },
+    {
+      "activation": {
+        "cost": 2,
+        "element": 2,
+        "name": "Recruit Skeleton"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 4,
+          "code": 2012,
+          "cost": 9,
+          "hp": 9,
+          "kind": 4,
+          "name": "Pharaoh"
+        },
+        {
+          "attack": 4,
+          "code": 1420,
+          "cost": 8,
+          "hp": 8,
+          "kind": 4,
+          "name": "Auburn Nymph"
+        }
+      ],
+      "cost": 10,
+      "old_cost": 3,
+      "source_id": "sl_bonehunter_squatch"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        },
+        {
+          "attack": 1,
+          "code": 1320,
+          "cost": 9,
+          "hp": 3,
+          "kind": 4,
+          "name": "Amber Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 2,
+      "source_id": "sl_giant_skeleton"
+    },
+    {
+      "activation": {
+        "cost": 4,
+        "element": 11,
+        "name": "Pickpocket"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        },
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        }
+      ],
+      "cost": 5,
+      "old_cost": 3,
+      "source_id": "sl_gray_fox_cadi"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 2,
+      "old_cost": 1,
+      "source_id": "sl_health_poison"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "sl_luna_bloodhound"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1320,
+          "cost": 9,
+          "hp": 3,
+          "kind": 4,
+          "name": "Amber Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        },
+        {
+          "attack": 1,
+          "code": 1512,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Forest Scorpion"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "sl_minor_vampire"
+    },
+    {
+      "activation": {
+        "cost": 3,
+        "element": 11,
+        "name": "Raise Dead"
+      },
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        }
+      ],
+      "cost": 10,
+      "old_cost": 3,
+      "source_id": "sl_mushroom_spirit_taylor"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1203,
+          "cost": 3,
+          "hp": 3,
+          "kind": 4,
+          "name": "Flesh Spider"
+        },
+        {
+          "attack": 3,
+          "code": 1303,
+          "cost": 3,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Mercenary"
+        },
+        {
+          "attack": 3,
+          "code": 1502,
+          "cost": 2,
+          "hp": 3,
+          "kind": 4,
+          "name": "Horned Frog"
+        }
+      ],
+      "cost": 4,
+      "old_cost": 2,
+      "source_id": "sl_pirate_corsair"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "sl_pirate_cutlass"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "sl_pirate_frankie"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        },
+        {
+          "attack": 1,
+          "code": 1512,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Forest Scorpion"
+        },
+        {
+          "attack": 1,
+          "code": 1707,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Arctic Squid"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "sl_pirate_grunt"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "sl_pirate_hudson"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "sl_poison_knives"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "sl_ring_of_shadows"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 2,
+      "old_cost": 1,
+      "source_id": "sl_rotborn_amulet"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        },
+        {
+          "attack": 1,
+          "code": 1320,
+          "cost": 9,
+          "hp": 3,
+          "kind": 4,
+          "name": "Amber Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 2,
+      "source_id": "sl_shadow_assassin"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 4,
+      "old_cost": 1,
+      "source_id": "sl_shadow_cloak"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        },
+        {
+          "attack": 1,
+          "code": 1512,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Forest Scorpion"
+        },
+        {
+          "attack": 1,
+          "code": 1707,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Arctic Squid"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "sl_skeleton_warrior"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 5,
+      "old_cost": 4,
+      "source_id": "sl_special_assassinate"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "sl_special_blight_spores"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "sl_special_blood_ritual"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "sl_special_eclipse"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 15,
+      "old_cost": 4,
+      "source_id": "sl_special_fog_of_war"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "sl_special_grave_robbing"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 5,
+      "old_cost": 4,
+      "source_id": "sl_special_necromancy"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 2,
+      "source_id": "sl_special_steal"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 2,
+          "code": 1813,
+          "cost": 5,
+          "hp": 4,
+          "kind": 4,
+          "name": "Crusader"
+        },
+        {
+          "attack": 2,
+          "code": 1401,
+          "cost": 2,
+          "hp": 3,
+          "kind": 4,
+          "name": "Antlion"
+        },
+        {
+          "attack": 2,
+          "code": 1408,
+          "cost": 3,
+          "hp": 3,
+          "kind": 4,
+          "name": "Graboid"
+        }
+      ],
+      "cost": 4,
+      "old_cost": 2,
+      "source_id": "tf_armored_wolf"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "tf_beast_herder_arty"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "tf_broken_sword"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        },
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        }
+      ],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "tf_chef_ironhide"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1320,
+          "cost": 9,
+          "hp": 3,
+          "kind": 4,
+          "name": "Amber Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        },
+        {
+          "attack": 1,
+          "code": 1512,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Forest Scorpion"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "tf_deer_herd"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "tf_earth_witch_kat"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "tf_enchanted_earth_corset"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 2,
+      "old_cost": 1,
+      "source_id": "tf_fury_amulet"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 2,
+      "old_cost": 1,
+      "source_id": "tf_jagged_armor"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 2,
+          "code": 1813,
+          "cost": 5,
+          "hp": 4,
+          "kind": 4,
+          "name": "Crusader"
+        },
+        {
+          "attack": 3,
+          "code": 1303,
+          "cost": 3,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Mercenary"
+        },
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 2,
+      "source_id": "tf_mama_trash_cat"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "tf_oak_witch_hannah"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        },
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        }
+      ],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "tf_ranger_matt"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1907,
+          "cost": 6,
+          "hp": 7,
+          "kind": 4,
+          "name": "Firefly Queen"
+        },
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "tf_recycler_angie"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "tf_recycler_crow"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 3,
+          "code": 1520,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Green Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 9,
+      "old_cost": 3,
+      "source_id": "tf_recycler_julia"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1320,
+          "cost": 9,
+          "hp": 3,
+          "kind": 4,
+          "name": "Amber Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        },
+        {
+          "attack": 1,
+          "code": 1512,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Forest Scorpion"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "tf_rotborn_possum"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "tf_rusted_knives"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "tf_rusty_axes"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 2,
+      "old_cost": 1,
+      "source_id": "tf_scrap_shield"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 2,
+          "code": 1711,
+          "cost": 2,
+          "hp": 2,
+          "kind": 4,
+          "name": "Mind Flayer"
+        },
+        {
+          "attack": 2,
+          "code": 2109,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Minor Vampire"
+        },
+        {
+          "attack": 2,
+          "code": 1401,
+          "cost": 2,
+          "hp": 3,
+          "kind": 4,
+          "name": "Antlion"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 1,
+      "source_id": "tf_scraphopper"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 5,
+      "old_cost": 3,
+      "source_id": "tf_sliding_christian"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        },
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        }
+      ],
+      "cost": 5,
+      "old_cost": 3,
+      "source_id": "tf_slippin_cyd"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 6,
+      "old_cost": 5,
+      "source_id": "tf_special_feral_rage"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "tf_special_forest_stampede"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 5,
+      "old_cost": 4,
+      "source_id": "tf_special_horn_of_fury"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 3,
+      "old_cost": 2,
+      "source_id": "tf_special_natures_mending"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 5,
+      "old_cost": 4,
+      "source_id": "tf_special_noxmist"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 5,
+      "old_cost": 4,
+      "source_id": "tf_special_overgrowth"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 5,
+      "old_cost": 4,
+      "source_id": "tf_special_regrowth"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "tf_special_rusted_chains"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [],
+      "cost": 2,
+      "old_cost": 1,
+      "source_id": "tf_stamina_potion"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1320,
+          "cost": 9,
+          "hp": 3,
+          "kind": 4,
+          "name": "Amber Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1406,
+          "cost": 1,
+          "hp": 2,
+          "kind": 4,
+          "name": "Gnome Rider"
+        },
+        {
+          "attack": 1,
+          "code": 1512,
+          "cost": 3,
+          "hp": 2,
+          "kind": 4,
+          "name": "Forest Scorpion"
+        }
+      ],
+      "cost": 3,
+      "old_cost": 2,
+      "source_id": "tf_trashcat_litter"
+    },
+    {
+      "activation": null,
+      "classic_stat_neighbors": [
+        {
+          "attack": 1,
+          "code": 1620,
+          "cost": 8,
+          "hp": 6,
+          "kind": 4,
+          "name": "Red Nymph"
+        },
+        {
+          "attack": 1,
+          "code": 1806,
+          "cost": 3,
+          "hp": 6,
+          "kind": 4,
+          "name": "Guardian Angel"
+        },
+        {
+          "attack": 1,
+          "code": 1315,
+          "cost": 1,
+          "hp": 5,
+          "kind": 4,
+          "name": "Graviton Salvager"
+        }
+      ],
+      "cost": 4,
+      "old_cost": 3,
+      "source_id": "tf_wild_beast_crispy"
+    }
+  ],
+  "classic_sha256": "1c1bba77d6338d385947e081733c161074c816a4cd2df10dc302954cb5517606",
+  "version": 1
+}

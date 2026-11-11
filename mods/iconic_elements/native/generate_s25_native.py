@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compile the sealed S25 development definitions; never invent missing mappings."""
 from __future__ import annotations
-import argparse, copy, hashlib, json, re
+import argparse, copy, hashlib, json, re, functools
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 DATA = ROOT / 'mods/iconic_elements/data/seasons'
@@ -79,6 +79,8 @@ def refined_body(row):
         passive=next(copy.deepcopy(a) for a in body.values() if a and a['keyword']=='RECYCLE')
     elif row['id'].startswith('gg_') and body['defense_ability'] and body['defense_ability']['element']=='HEAL':
         attack=copy.deepcopy(body['defense_ability']);attack['damage_modifier']=max(1,attack['shield_modifier']);attack['shield_modifier']=0
+    if row['id'] in ('mg_conjurer_michael','sl_mushroom_spirit_taylor'):
+        attack['keyword']='RAISE_DEAD';passive=None
     if row['id']=='il_imperial_trebuchet':
         attack['element']='PHYSICAL';attack['keyword']='';attack['damage_modifier']=3
     if passive and passive['keyword'] in ('RECRUIT_SKELETON','RECRUIT_IMPERIAL'):
@@ -86,7 +88,7 @@ def refined_body(row):
     if row['id'].startswith('mg_') and not (passive and passive['keyword']=='PICKPOCKET'):
         # The caster's element/heal identifies the card; remove repetitive mage-count defenses.
         passive=None
-    elif passive and passive['keyword'] in ('RESIST_ALL','RESIST_MELEE','RESIST_RANGED','RESIST_SPELL','RESIST','COMPANION','FORMATION','OVERSHIELD_ON_DEATH'):
+    elif passive and passive['keyword'] in ('RESIST_ALL','RESIST_MELEE','RESIST_RANGED','RESIST_SPELL','RESIST','COMPANION','FORMATION','OVERSHIELD_ON_DEATH','AUTO_BRACE'):
         passive=None
     if row['id'].startswith('mg_') and attack and attack['keyword']=='SPLASH':attack['keyword']=''
     return {'attack_ability':attack,'defense_ability':None,'passive_ability':passive}
@@ -104,7 +106,7 @@ def body_rust(row,identity,refined=False):
     traits=next(r['traits'] for r in identity['cards'] if r['id']==row['id'])
     for k in ('attack','hp','armor','speed'):fields.append(f'{k}:{traits[k]}')
     fields.append(f'faction:{json.dumps(traits["faction"])}')
-    bare=sorted(k for k,t in row['source_keyword_treatments'].items() if t['mode']=='native_keyword')
+    bare=sorted(k for k,t in row['source_keyword_treatments'].items() if t['mode']=='native_keyword' and (not refined or k!='AUTO_BRACE'))
     if refined and row['id']=='il_lucy_furr':bare.append('LAUNCHABLE')
     fields.append(f'bare_keywords:&[{",".join(json.dumps(k) for k in bare)}]')
     fields.extend([f'subclass:{json.dumps(traits["subclass"])}',f'companions:&[{",".join(json.dumps(x) for x in traits["companions"])}]'])
@@ -223,6 +225,64 @@ def load():
     data['cards'].sort(key=lambda row:row['code'])
     return identity,data
 
+@functools.lru_cache(maxsize=1)
+def source_traits():
+    return {r['id']:r['traits'] for r in read_json(DATA/'s25_identity.json')['cards']}
+
+@functools.lru_cache(maxsize=1)
+def source_codes():
+    return {r['id']:r['code'] for r in read_json(DATA/'s25_identity.json')['cards']}
+
+@functools.lru_cache(maxsize=1)
+def classic_rows():
+    rows=[]
+    for line in (ROOT/'mods/iconic_elements/third_party/openetg/src/vanilla/cards.csv').read_text().splitlines():
+        c=line.split('|')
+        if int(c[0])>=3000 or 'token' in c[-1] or c[1].startswith('Mark of '):continue
+        rows.append({'code':int(c[0]),'name':c[1],'kind':int(c[3]),'cost':int(c[5].split(':')[0]),'attack':int(c[6] or 0),'hp':int(c[7] or 0)})
+    return rows
+
+def balanced_cost(row):
+    # The source game's 1/2/3 creature and flat-1 gear prices are not quanta prices.
+    if row['kind']=='creature':
+        a,h=source_traits()[row['id']]['attack'],source_traits()[row['id']]['hp']
+        peers=sorted((c for c in classic_rows() if c['kind']==4),key=lambda c:(abs(c['attack']-a)*2+abs(c['hp']-h),c['code']))[:3]
+        base=sorted(c['cost'] for c in peers)[1]
+        armor=source_traits()[row['id']]['armor']
+        premium=(armor+1)//2 + int(bool(activation(row)))
+        return min(13,max(row['cost']+1,base+premium))
+    if row['kind']=='gear':
+        g=row['gear'];budget=g['attack']+g['damage_modifier']+g['hp']/2+g['armor']*2
+        return min(7,max(2,1+int((budget+2)//3)+int(bool(g['keyword']))))
+    # Whole-board effects get the same higher-cost treatment as Classic sweep spells.
+    strength=sum(e.get('amount',e.get('core',0)) for e in row['effects'])
+    mass=row['target'] in ('all_creatures','enemy_creatures','ally_creatures')
+    return min(15,max(row['cost']+1,(strength+2)//3+int(mass)*2))
+
+def activation(row):
+    if row['kind']!='creature':return None
+    codes=source_codes()
+    if row['id']=='sl_bonehunter_squatch':return ('summon('+str(codes['sl_skeleton_warrior'])+')',2,2,'Recruit Skeleton')
+    if row['id']=='il_empress_rachel':return ('summon('+str(codes['il_legion_recruit'])+')',2,4,'Recruit Legion Recruit')
+    a=refined_body(row)['attack_ability']
+    if a and a['element']=='HEAL':return ('iconic_s25',2,3 if row['id'].startswith('gg_') else row['element'],'Heal')
+    if any(a and a['keyword']=='RAISE_DEAD' for a in refined_body(row).values()):return ('raise',3,row['element'],'Raise Dead')
+    if row['id']=='il_imperial_trebuchet':return ('catapult',2,4,'Catapult')
+    if any(a and a['keyword']=='PICKPOCKET' for a in refined_body(row).values()):return ('pickpocket',4,row['element'],'Pickpocket')
+    return mage_cast(row)
+
+def balance_metadata(identity,data):
+    classic=classic_rows();rows=[]
+    for r in data['cards']:
+        peers=[]
+        if r['kind']=='creature':
+            a,h=source_traits()[r['id']]['attack'],source_traits()[r['id']]['hp']
+            peers=sorted((c for c in classic if c['kind']==4),key=lambda c:(abs(c['attack']-a)*2+abs(c['hp']-h),c['code']))[:3]
+        cast=activation(r)
+        rows.append({'source_id':r['id'],'old_cost':r['cost'],'cost':balanced_cost(r),'classic_stat_neighbors':peers,'activation':{'name':cast[3],'cost':cast[1],'element':cast[2]} if cast else None})
+    refs={c['name']:c for c in classic if c['name'] in ['Firefly Queen','Pharaoh','Catapult','Fire Bolt','Steal','Skeleton','Minor Vampire']}
+    return json.dumps({'version':1,'classic_sha256':hashlib.sha256((ROOT/'mods/iconic_elements/third_party/openetg/src/vanilla/cards.csv').read_bytes()).hexdigest(),'activation_references':refs,'cards':rows},ensure_ascii=False,sort_keys=True,indent=2)+'\n'
+
 def mage_cast(row):
     if row['kind']!='creature' or not row['id'].startswith('mg_'):return None
     a=refined_body(row)['attack_ability']
@@ -235,11 +295,11 @@ def refined_text(row):
         for old,new in [('fire pips','Burn stacks'),('poison pips','poison stacks'),('frost pips','frozen stacks')]:text=re.sub(old,new,text,flags=re.IGNORECASE)
         return text
     body=refined_body(row);a=body['attack_ability'];parts=[]
-    cast=mage_cast(row)
-    if cast:parts.append(cast[3]+' ('+str(cast[1])+' '+{6:'Fire',7:'Water',12:'Aether'}[cast[2]]+')')
+    cast=activation(row)
+    if cast:parts.append(cast[3]+' ('+str(cast[1])+' '+{1:'Entropy',2:'Death',3:'Gravity',4:'Earth',5:'Life',6:'Fire',7:'Water',8:'Light',9:'Air',10:'Time',11:'Darkness',12:'Aether'}[cast[2]]+')')
     names={'FIRE':'Burn','FROST':'Freeze','POISON':'Poison','STORM':'Storm','HEX':'Hex','HEAL':'Heal','SHRED':'Shred','SANGUINE':'Bleed'}
     if a and a['element'] in names:parts.append(names[a['element']]+' '+str(max(1,a['stack_count'])) if a['element']!='HEAL' else 'Heal allies')
-    descriptions={'MOMENTUM':'Momentum: bypass shields','LAUNCHER':'Catapult (2 Earth): launch an ally using its HP, poison and frozen state; Launchable allies survive','RECYCLE':'Salvage destroyed enemy permanents once per opposing turn','PICKPOCKET':'Pickpocket: steal a random enemy hand card on hit; choose a specific card only while it is visible','RECRUIT_SKELETON':'Recruit a Skeleton Warrior at the start of your turn','RECRUIT_IMPERIAL':'Recruit a Legion Recruit at the start of your turn','SPLASH':'Splash','DOUBLE_HEALING':'Double healing'}
+    descriptions={'MOMENTUM':'Momentum: bypass shields','LAUNCHER':'Catapult (2 Earth): launch an ally using its HP, poison and frozen state; Launchable allies survive','RECYCLE':'Salvage destroyed enemy permanents once per opposing turn','PICKPOCKET':'Steal a random enemy hand card; choose a specific card only while it is visible','RECRUIT_SKELETON':'Summon a Skeleton Warrior','RECRUIT_IMPERIAL':'Summon a Legion Recruit','SPLASH':'Splash','DOUBLE_HEALING':'Double healing'}
     for ability in body.values():
         if ability and ability['keyword']:
             k=ability['keyword']
@@ -279,21 +339,24 @@ def render(identity,data):
         attack_type=row.get('attack_type','MELEE').title()
         body=body_rust(row,identity)
         if row['kind']=='creature':
-            cast=mage_cast(row)
+            cast=activation(row)
             hit=f'Skill::iconic_s25({index})'
             if any(a and a['keyword']=='LIFESTEAL' for a in refined_body(row).values()):hit+=',Skill::vampire'
-            activations=f'(Event::Cast,&[Skill::{cast[0]}]),' if cast else ''
+            native_cast=cast and cast[0] not in ('raise','catapult','pickpocket')
+            skill=(f'iconic_s25({index})' if cast and cast[0]=='iconic_s25' else cast[0]) if cast else ''
+            activations=f'(Event::Cast,&[Skill::{skill}]),' if native_cast else ''
+            if cast and cast[3]=='Heal':hit=''
             skills=f'if cfg!(feature="iconic-s25-runtime") {{&[{activations}(Event::Hit,&[{hit}])]}}else{{&[]}}'
         else:skills=f'&[(Event::Cast,&[Skill::iconic_s25({index})])]'
 
-        out.append(f'Definition {{ code:{row["code"]}, source_id:{quoted(row["id"])}, name:{quoted(row["name"])}, element:{row["element"]}, cost:{row["cost"]}, upgrade_cost:{row["upgrade_cost"]}, target:Target::{target}, gear:{gear}, body:{body}, damage_element:equipment::DamageElement::{damage_element}, attack_type:equipment::AttackType::{attack_type}, globals:&[{global_ops}], effects:&[{effects}], text:if cfg!(feature="iconic-s25-runtime") {{{quoted(refined_text(row))}}}else{{{quoted(row["text"])}}}, skills:{skills} }},')
+        out.append(f'Definition {{ code:{row["code"]}, source_id:{quoted(row["id"])}, name:{quoted(row["name"])}, element:{row["element"]}, cost:if cfg!(feature="iconic-s25-runtime") {{{balanced_cost(row)}}}else{{{row["cost"]}}}, upgrade_cost:{row["upgrade_cost"]}, target:Target::{target}, gear:{gear}, body:{body}, damage_element:equipment::DamageElement::{damage_element}, attack_type:equipment::AttackType::{attack_type}, globals:&[{global_ops}], effects:&[{effects}], text:if cfg!(feature="iconic-s25-runtime") {{{quoted(refined_text(row))}}}else{{{quoted(row["text"])}}}, skills:{skills} }},')
     out += ['];', 'pub static SOURCE_LIFE: &[(i16,Life)] = &[']
     out += [f'({row["code"]},Life::{ {"LIVING":"Living","UNDEAD":"Undead","MECH":"Mech"}[row["traits"]["life"]] }),' for row in identity['cards']]
     out += ['];', 'pub static SOURCE_META: &[(i16,SourceClass,i8,i16)] = &[']
     out += [f'({row["code"]},SourceClass::{ {"ICON":"Icon","MINION":"Minion","GEAR":"Gear","SPECIAL":"Special"}[row["card_class"]] },{ {"COMMON":0,"ODD":1,"RARE":2,"EXOTIC":3}[row["traits"]["rarity"]] },{row["traits"]["armor"]}),' for row in identity['cards']]
     out += ['];', 'pub static SOURCE_SHADOW: &[i16] = &[', ','.join(str(row['code']) for row in identity['cards'] if row['traits']['faction']=='SHADOW_LEGION'), '];', 'pub static SOURCE_SPEED: &[(i16,i16,bool)] = &[']
     out += [f'({row["code"]},{row["traits"]["speed"]},{str(row["traits"]["spell_attack"]).lower()}),' for row in identity['cards']]
-    casts=[(row['code'],mage_cast(row)) for row in data['cards'] if mage_cast(row)]
+    casts=[(row['code'],activation(row)) for row in data['cards'] if activation(row)]
     cast_cost='match d.code {'+','.join(str(code)+'=>'+str(c[1]) for code,c in casts)+',_=>0}'
     cast_element='match d.code {'+','.join(str(code)+'=>'+str(c[2]) for code,c in casts)+',_=>0}'
     out += ['];', f'const CARD_COUNT: usize = {len(data["cards"])*2};', 'const fn compile_cards() -> [Card; CARD_COUNT] {',
@@ -314,16 +377,16 @@ def reward_metadata(identity,data):
     rows=[]
     for row in data['cards']:
         source=sources[row['code']];traits=source['traits'];body=refined_body(row) if row.get('body') else None
-        item={'code':row['code'],'source_id':row['id'],'source_class':source['card_class'],'source_rarity':['COMMON','ODD','RARE','EXOTIC'].index(traits['rarity']),'name':row['name'],'kind':'creature' if body else 'gear' if row.get('gear') else 'spell','element':row['element'],'cost':row['cost'],'cost_element':row['element'],'attack':traits['attack'] if body else 0,'hp':traits['hp'] if body else 0,'life':traits['life'],'description':refined_text(row),'text':refined_text(row),'flags':[],'skills':{},'abilities':[],'cast_cost':0,'cast_element':0}
+        item={'code':row['code'],'source_id':row['id'],'source_class':source['card_class'],'source_rarity':['COMMON','ODD','RARE','EXOTIC'].index(traits['rarity']),'name':row['name'],'kind':'creature' if body else 'gear' if row.get('gear') else 'spell','element':row['element'],'cost':balanced_cost(row),'cost_element':row['element'],'attack':traits['attack'] if body else 0,'hp':traits['hp'] if body else 0,'life':traits['life'],'description':refined_text(row),'text':refined_text(row),'flags':[],'skills':{},'abilities':[],'cast_cost':0,'cast_element':0}
         if body:
             body.update({key:copy.deepcopy(traits[key]) for key in ['attack','hp','armor','speed','faction','subclass','companions']})
-            body['bare_keywords']=sorted(key for key,treatment in row['source_keyword_treatments'].items() if treatment['mode']=='native_keyword')
+            body['bare_keywords']=sorted(key for key,treatment in row['source_keyword_treatments'].items() if treatment['mode']=='native_keyword' and key!='AUTO_BRACE')
             if row['id']=='il_lucy_furr':body['bare_keywords'].append('LAUNCHABLE')
             item['body_profile']=body
         if row.get('gear'):
             item['gear_profile']=copy.deepcopy(row['gear']);item['gear_profile']['slot']=item['gear_profile']['slot'].upper()
         if not body and not row.get('gear'):item['special_profile']={'damage_element':row['damage_element'],'attack_type':row['attack_type']}
-        cast=mage_cast(row)
+        cast=activation(row)
         if cast:
             item['cast_cost'],item['cast_element']=cast[1:3]
             name=cast[3]
@@ -334,9 +397,10 @@ def reward_metadata(identity,data):
     return json.dumps({'version':1,'source_digest':identity['source_digest'],'cards':rows},ensure_ascii=False,sort_keys=True,indent=2)+'\n'
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',type=Path);parser.add_argument('--reward-output',type=Path);args=parser.parse_args()
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',type=Path);parser.add_argument('--reward-output',type=Path);parser.add_argument('--balance-output',type=Path);args=parser.parse_args()
     identity,data=load();result=render(identity,data)
     if args.reward_output:args.reward_output.write_text(reward_metadata(identity,data))
+    if args.balance_output:args.balance_output.write_text(balance_metadata(identity,data))
     if args.output:
         args.output.write_text(result)
         for path in list(identity['dependencies'])+list(KERNEL_FILES):

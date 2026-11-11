@@ -16,6 +16,7 @@ static func _target(engine:RefCounted,side:int,source:Dictionary)->int:
    var body:Dictionary=engine.players[owner] if uid in [1,2] else unit
    var undead:bool=str(body.get("s25",{}).get("life",""))=="Undead"
    if owner!=side and not undead or owner==side and undead:continue
+   if int(source.get("cast_cost",0))>0 and owner==side and int(body.get("hp",0))>=int(body.get("max_hp",0)):continue
    score=(int(body.get("max_hp",0))-int(body.get("hp",0)))*4 if owner==side else 100
   elif owner!=side:
    score=50 if uid in [1,2] else 100-mini(100,int(unit.get("hp",0)))
@@ -38,6 +39,9 @@ static func step(engine:RefCounted,side:int)->bool:
    if quote.has("target_uid"):action.target_uid=int(quote.target_uid)
    if engine.apply_action(side,action):return true
  var choices:Dictionary=engine.choices()
+ for option:Dictionary in choices.get("pickpocket",[]):
+  if int(engine.find_unit(side,int(option.source_uid)).get("cast_cost",0))==0:continue
+  if engine.apply_action(side,{"type":"choose_pickpocket","source_uid":int(option.source_uid),"target_uid":0}):return true
  for selected:Dictionary in choices.get("selected_launch",[]):
   var source:Dictionary=engine.find_unit(side,int(selected.source_uid))
   if source.is_empty() or not source.get("can_activate",false):continue
@@ -52,6 +56,9 @@ static func step(engine:RefCounted,side:int)->bool:
    if engine.apply_action(side,{"type":"stance","source_uid":int(unit.uid),"stance":0}):return true
   if not unit.get("can_activate",false):continue
   var target:int=_target(engine,side,unit)
+  if unit.get("native_activation",false) and not unit.get("requires_target",false):
+   if engine.activate(side,int(unit.uid)):return true
+   continue
   if target>0 and unit.get("native_activation",false):
    if engine.activate(side,int(unit.uid),target-1 if target in [1,2] else -1,-1 if target in [1,2] else target):return true
    continue

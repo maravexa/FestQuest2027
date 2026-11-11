@@ -37,6 +37,9 @@ def main() -> int:
     reward_path=generate_s25_native.DATA / "s25_rewards.json"
     if not reward_path.is_file() or reward_path.read_text()!=generate_s25_native.reward_metadata(identity,data):
         raise SystemExit("S25 Oracle reward metadata is stale; regenerate with --reward-output")
+    balance_path=generate_s25_native.DATA / "s25_balance.json"
+    if not balance_path.is_file() or balance_path.read_text()!=generate_s25_native.balance_metadata(identity,data):
+        raise SystemExit("S25 balance evidence is stale; regenerate with --balance-output")
     generated = generate_s25_native.render(identity, data)
     content_digest = re.search(r'pub const CONTENT_DIGEST: &str = "([0-9a-f]{64})";', generated).group(1)
     triple = args.target or next(line.split(': ', 1)[1] for line in subprocess.check_output(['rustc', '-vV'], text=True, env=environment).splitlines() if line.startswith('host: '))

@@ -102,3 +102,5 @@ Copy [TEMPLATE.md](TEMPLATE.md) to begin a new record.
 - [0185 — S25 Elements identities and shared collection components](0185-elements-s25-refined-identities.md)
 
 - [0186 — Shared Elements progression and turn checkpoints](0186-elements-extension-and-turn-checkpoints.md)
+
+- [0187: S25 quanta and defeated-deck spoils](0187-elements-quanta-and-season-spoils.md)

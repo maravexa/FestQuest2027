@@ -10,6 +10,10 @@ const Loot = preload("res://mods/iconic_elements/scripts/loot_policy.gd")
 const SemanticAV = preload("res://mods/iconic_elements/scripts/semantic_av.gd")
 const RECEIPT_FILE := "iconic_elements_rewards.json"
 
+var _season_session:RefCounted
+var _season_collection:RefCounted
+var _season_disk_sha:=""
+var _season_owned_file:=""
 var engine: RefCounted
 var side: int = 0
 var level: int = 0
@@ -53,6 +57,14 @@ func configure(p_engine: RefCounted, p_side: int = 0, p_level: int = 0, p_multip
 	profile_id = str(engine.get_meta("iconic_elements_reward_profile"))
 	profile_path = str(engine.get_meta("iconic_elements_reward_path"))
 
+## Season admission/terminal payout remains authoritative; only reels use this shared flow.
+func configure_season(p_engine:RefCounted,p_session:RefCounted,p_collection:RefCounted)->void:
+	var policy=preload("res://mods/iconic_elements/scripts/seasons/s25_policy.gd")
+	configure(p_engine,0,policy.LEGACY_LEVELS[int(p_engine.level_id)],false,p_engine._s25_setup.card_ids[1],str(p_engine.players[1].name))
+	_season_session=p_session;_season_collection=p_collection;_collection=p_collection
+	_season_owned_file=str(p_collection.FILE_NAME)
+	_season_disk_sha=FileAccess.get_sha256(profile_path.get_base_dir().path_join(_season_owned_file))
+
 func _root() -> Window:
 	return (Engine.get_main_loop() as SceneTree).root
 
@@ -67,6 +79,8 @@ func cancel() -> void:
 func flush() -> bool:
 	if not _pending_dirty: return true
 	if not profile_is_current(): return false
+	if _season_collection!=null and not _flush_failed and FileAccess.get_sha256(profile_path.get_base_dir().path_join(_season_owned_file))!=_season_disk_sha:
+		error="The S25 collection changed before its reel rewards could save.";return false
 	var token := str(engine.match_id)
 	var record: Dictionary = _pending_files[RECEIPT_FILE].matches[token]
 	var identity := "iconic_elements:reward:" + token
@@ -81,6 +95,9 @@ func flush() -> bool:
 	_committed_once = true
 	_flush_failed = false
 	AchievementMgr.accept_profile_transaction()
+	if _season_collection!=null:
+		if not _season_collection.load_profile():error=_season_collection.error;return false
+		_season_disk_sha=FileAccess.get_sha256(profile_path.get_base_dir().path_join(_season_owned_file))
 	return true
 
 static func card_allowed(card: CardDefinition) -> bool:
@@ -102,7 +119,7 @@ func _definition(id: String) -> CardDefinition:
 
 func reward_cards() -> Array[CardDefinition]:
 	var out: Array[CardDefinition] = []
-	for id: String in Loot.pool(engine.cards, opponent_ids, level in [4, 6], level == 6):
+	for id: String in Loot.pool(engine.cards, opponent_ids, level in [4, 6] and _season_collection==null, level == 6 and _season_collection==null):
 		var card := _definition(id)
 		if card != null:
 			out.append(card)
@@ -123,17 +140,19 @@ func roll_spin() -> Dictionary:
 		return {"faces": [], "card": null}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = ("elements-reels-v1:%s:%d" % [token, spin_index]).hash()
-	var rolled := Loot.roll(engine.cards, opponent_ids, func(count: int) -> int: return rng.randi_range(0, count - 1), level in [4, 6], level == 6)
+	var rolled := Loot.roll(engine.cards, opponent_ids, func(count: int) -> int: return rng.randi_range(0, count - 1), level in [4, 6] and _season_collection==null, level == 6 and _season_collection==null)
 	if rolled.faces.is_empty():
 		return {"faces": [], "card": null}
 	var prize_id := str(rolled.card_id)
-	var candidate: Dictionary = _pending_files[Collection.FILE_NAME].duplicate(true)
+	var owned_file:String=_season_owned_file if _season_collection!=null else Collection.FILE_NAME
+	var candidate: Dictionary = _pending_files[owned_file].duplicate(true)
 	if not prize_id.is_empty(): candidate.owned[prize_id] = int(candidate.owned.get(prize_id, 0)) + 1
 	record.consumed_spins = spin_index + 1
 	if not record.has("spin_results"):
 		record.spin_results = []
 	record.spin_results.append(rolled.duplicate(true))
-	_pending_files[Collection.FILE_NAME] = candidate
+	if _season_collection!=null:candidate.revision=int(candidate.revision)+1
+	_pending_files[owned_file] = candidate
 	_pending_delta += int(rolled.electrum)
 	_pending_dirty = true
 	return _present_roll(rolled)
@@ -197,6 +216,7 @@ func _card_preview(holder: Control, card: CardDefinition) -> void:
 func settle() -> Dictionary:
 	if not _settlement.is_empty():
 		return _settlement.duplicate(true)
+	if _season_session!=null:return _settle_season_reels()
 	if engine == null or engine.winner < 0 or engine.players.size() != 2:
 		return {}
 	_settlement = {"doubloons": 0, "spins": 0, "tier": 0, "fresh": false, "note": "", "winner": int(engine.winner)}
@@ -294,6 +314,27 @@ func settle() -> Dictionary:
 	_pending_dirty = true
 	_settlement.merge({"doubloons": amount, "spins": spins, "fresh": true,
 		"full_health_bonus": full_health}, true)
+	return _settlement.duplicate(true)
+
+func _settle_season_reels()->Dictionary:
+	_settlement={"doubloons":0,"spins":0,"tier":0,"fresh":false,"note":"","winner":int(engine.winner)}
+	if not profile_is_current() or not _season_session.current() or not _season_collection.load_profile():
+		_settlement.note="These rewards belong to the profile that started the match.";return _settlement.duplicate(true)
+	if _season_session.document.get("status")!="settled" or _season_session.document.get("match_id")!=engine.match_id:
+		_settlement.note="The authoritative season result must settle before reels.";return _settlement.duplicate(true)
+	var loaded:Dictionary=ProfileJSON.read(profile_path,{"version":1,"matches":{}})
+	if loaded.error!=OK or loaded.data.get("version")!=1 or not loaded.data.get("matches") is Dictionary:
+		_settlement.note="Reward receipts could not be read; saved files were preserved.";return _settlement.duplicate(true)
+	var receipt:Dictionary=loaded.data;var token:String=str(engine.match_id)
+	if receipt.matches.has(token):_settlement.note="This match's rewards have already been settled.";return _settlement.duplicate(true)
+	var reward:Dictionary=_season_session.document.reward
+	var won:bool=bool(reward.won)
+	var spins:int=Loot.LEVEL_SPINS[level] if won and not reward_cards().is_empty() else 0
+	receipt.matches[token]={"doubloons":int(reward.electrum),"spins":spins,"level":level,"winner":int(engine.winner),"full_health_bonus":bool(reward.mastery),"settled_at":Time.get_unix_time_from_system(),"season":"s25","consumed_spins":0}
+	_pending_files={RECEIPT_FILE:receipt,_season_owned_file:_season_collection.state()}
+	_pending_delta=0;_pending_dirty=true
+	_win_reward=int(reward.electrum);_entry_refund=0
+	_settlement.merge({"doubloons":int(reward.electrum),"spins":spins,"fresh":true,"full_health_bonus":bool(reward.mastery)},true)
 	return _settlement.duplicate(true)
 
 func _base_reward() -> int:

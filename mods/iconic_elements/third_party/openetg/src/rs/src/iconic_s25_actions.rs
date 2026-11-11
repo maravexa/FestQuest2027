@@ -75,7 +75,7 @@ pub fn can_attack(game: &Game, id: i16, target: i16) -> bool {
 	}
 	let own = game.get_owner(id) == game.get_owner(target);
 	let healing = super::equipment::active_element(game, id) == super::equipment::DamageElement::Heal;
- if super::refinement::enabled(game) && !healing{return false;}
+ if super::refinement::enabled(game){return false;}
 	if healing && game.get_kind(target) == Kind::Player && !super::refinement::enabled(game) {
 		return false;
 	}
@@ -122,6 +122,13 @@ pub fn attack_direction(game: &mut Game, id: i16, target: i16, direction: i16) {
 	} else {
 		resolve_hit(game, id, target, false, direction);
 	}
+}
+/// The native Cast path already admitted targets and paid the printed activation cost.
+pub fn heal_activation(game:&mut Game,id:i16,target:i16) {
+    if game.get_kind(target)==Kind::Player {
+        let multiplier=if super::creatures::own_keyword(game,id,"DOUBLE_HEALING")>0{2}else{1};
+        super::heal(game,target,game.trueatk(id).max(1)*multiplier);
+    } else {resolve_hit(game,id,target,false,1);}
 }
 fn resolve_hit(game: &mut Game, id: i16, target: i16, counter: bool, direction: i16) {
 	if game.getIndex(id) < 0

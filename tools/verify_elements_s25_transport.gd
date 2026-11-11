@@ -85,7 +85,7 @@ func run()->void:
   var state:Dictionary=pick.native_state()
   check(not pick.apply_action(0,{"type":"choose_pickpocket","source_uid":int(quote.source_uid),"target_uid":hidden_uid,"visible":true}) and pick.native_state()==state,"a client cannot claim a hidden card is visible")
   check(pick.apply_action(0,{"type":"choose_pickpocket","source_uid":int(quote.source_uid),"target_uid":hidden_uid}),"clicking a hidden card is a valid native random-theft choice")
-  check(pick.choices().selected_pickpocket[0].target_uid==0,"native authority normalizes a hidden selection to random")
+  check(pick.choices().selected_pickpocket.is_empty() and pick.players[0].hand_cards.size()==state.players[0].hand.size()+1,"paid hidden-card theft resolves immediately without a private pending choice")
   check(pick.view_for_side(-1).s25_choices.is_empty() and pick.view_for_side(1).s25_choices.is_empty(),"pending hand choices stay private to the acting seat")
   var exported:Dictionary=pick.export_recovery()
   var restored:Dictionary=Match.new().restore_recovery(JSON.parse_string(JSON.stringify(exported.payload)))

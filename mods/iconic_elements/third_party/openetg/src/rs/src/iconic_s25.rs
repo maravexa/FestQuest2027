@@ -179,7 +179,10 @@ pub fn legal_target(game: &Game, source: i16, target: i16) -> bool {
 	let Some(Skill::iconic_s25(index)) = game.getSkill(source, Event::Cast).first() else {
 		return true;
 	};
-	if DEFINITIONS[*index as usize].gear.is_some() {
+	if refinement::enabled(game) && game.get_kind(source)==Kind::Creature && equipment::active_element(game,source)==equipment::DamageElement::Heal {
+  return game.has_id(target) && game.get_owner(target)==game.get_owner(source) && matches!(game.get_kind(target),Kind::Creature|Kind::Player);
+ }
+ if DEFINITIONS[*index as usize].gear.is_some() {
 		return equipment::equip_legal(game, source, target);
 	}
 	if DEFINITIONS[*index as usize].effects.iter().any(|op| matches!(op, Op::Recall(_))) {
@@ -238,7 +241,10 @@ pub fn targeted(index: i16) -> bool {
 }
 pub fn resolve(index: i16, game: &mut Game, source: i16, target: i16) {
 	let definition = &DEFINITIONS[index as usize];
- if refinement::enabled(game) && definition.body.is_some() && game.get_kind(source)==Kind::Creature {refinement::hit(game,source,target);return;}
+ if refinement::enabled(game) && definition.body.is_some() && game.get_kind(source)==Kind::Creature {
+  if equipment::active_element(game,source)==equipment::DamageElement::Heal {actions::heal_activation(game,source,target);}else{refinement::hit(game,source,target);}
+  return;
+ }
 	if definition.gear.is_some() {
 		equipment::equip(game, source, target);
 		return;
@@ -785,7 +791,7 @@ pub fn owner_start(game: &mut Game, owner: i16) {
 		}
 	}
 	upkeep::owner_start(game, owner);
- if refinement::enabled(game){refinement::player_burn(game,owner);refinement::recruit(game,owner);}
+ if refinement::enabled(game){refinement::player_burn(game,owner);}
 	game.presentation_context(previous.0, previous.1);
 }
 pub fn pulse(

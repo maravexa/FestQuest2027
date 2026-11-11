@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "6eda0f6791ab30adf98b0291e6085966eaf06288feb7f18627c179c6c328a25d"
+      "sha256": "5df46779163b65be2b7a8ea28f31a8a5d748c5a7b46e874fcca8fd51e02e3c33"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -15,6 +15,23 @@
     }
   },
   "entries": [
+    {
+      "id": "tcg:elements_s25_quanta",
+      "runner": "tcg",
+      "selector": "elements_s25_quanta",
+      "label": "Elements s25 quanta",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_s25_quanta.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS S25 QUANTA: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1,
+      "prerequisites": "Requires build_s25_native.py and the retained Original engine on this platform. Sealed S25 uses its own checksum-named adapter; this is not physical Android acceptance."
+    },
     {
       "id": "tcg:elements_oracle_extension",
       "runner": "tcg",

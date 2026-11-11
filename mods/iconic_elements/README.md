@@ -476,20 +476,40 @@ from source, simulation and exported-runtime checks.
 New S25 games use [the Elements identity contract](../../docs/architecture/decisions/0185-elements-s25-refined-identities.md).
 The roster contains the 197 source cards plus thirteen base pillars. Each starter
 has 48 cards, including eighteen resources that cover its costs, and a faction
-mark. Existing resource-free starters receive a once-only resource allowance;
-older active S25 games retain their frozen engine until finished.
+mark. Existing resource-free starters receive a once-only resource allowance. Recognizable
+untouched starters with mark 0 receive their real faction mark; explicit saved
+Chroma choices remain valid. Older active S25 games retain their frozen engine
+until finished.
 
 Starter selection, Deck and Shop reuse the Classic components with S25 data.
 Gourmet Guild is the Gravity faction. Ordinary attacks use Elements combat;
 Momentum bypasses shields, poison/frost/stun use poison/frozen/delay, and red
 Burn deals its current count before losing one stack. Recyclers Salvage,
-Bonehunter Squatch recruits Skeleton Warriors, and Empress Rachel recruits
-Legion Recruits. Imperial Trebuchet uses Catapult for 2 Earth; Lucy Furr survives
+Bonehunter Squatch and Empress Rachel use paid native summons (2 Death / 2 Earth)
+for Skeleton Warriors and Legion Recruits. Healing is an explicit paid activation
+(2 Gravity for Gourmets); it does not fire freely during upkeep. Resurrection costs
+3 of its printed affinity. Removed defense moves, including Auto Brace, are absent
+from current profiles and descriptions. Imperial Trebuchet uses Catapult for 2 Earth; Lucy Furr survives
 as its Launchable payload. Elemental mages use existing Fire Bolt, Ice Bolt and
-Lightning abilities. Pickpocket chooses randomly from hidden hands, or can
-select an actually visible card; hidden clicks remain random and visibility is
-rechecked on resolution. Precognition, partial reveals and Cloak follow the same
+Lightning abilities. Pickpocket is a paid 4-quanta hand-theft activation in its
+printed affinity, matching Classic Steal's price. It resolves immediately: an
+actually visible card can be selected; hidden clicks draw randomly from the whole
+hand. Visibility is checked by native authority at that activation. Precognition, partial reveals and Cloak follow the same
 native authority and private recipient views. Balance and physical Android
 acceptance remain separate from the focused checks.
 
 Current integration findings and verification limits: [Elements integration audit](../../docs/audit/2026-11-11-elements-integration.md).
+
+Current pricing and spoils follow [ADR 0187](../../docs/architecture/decisions/0187-elements-quanta-and-season-spoils.md).
+The compiler records every cost and its Classic comparisons in
+[data/seasons/s25_balance.json](data/seasons/s25_balance.json). New non-resource
+printed prices span 2–10 for creatures, 2–4 for gear and 3–15 for Specials. Resources
+stay free. These are an initial comparison-based pricing pass, not exhaustive
+balance certification.
+
+S25 campaign results use the existing Elements reel flow and Classic spin counts.
+Every candidate and face comes from the frozen defeated opponent loadout, retaining
+duplicate weighting. Base S25 cards remain eligible for Void Mother. Card awards,
+pair Electrum and consumed-spin receipts save atomically; reopened results cannot
+repay them. Original campaign reels use only their own defeated decks and never
+the expanded Oracle pool. See the [quanta/spoils audit](../../docs/audit/2026-11-11-elements-quanta-and-spoils.md).

@@ -68,3 +68,9 @@ combat dispatch plus complete profile descriptions. `iconic_s25_creatures.rs`
 is a recorded local addition with immutable source stance/passive profiles.
 The earlier 65 patch applications remain unchanged. [ADR0173](../../../../docs/architecture/decisions/0173-elements-s25-source-creature-profiles.md)
 records the native geometry/combat adaptation and inactive legacy-keyword case.
+
+
+`iconic-s25-paid-healing-target.patch` gives the optional S25 native healing cast
+its own-side player/creature target policy. The ordinary card set and retained
+published binaries remain unchanged. See [ADR 0187](../../../../docs/architecture/decisions/0187-elements-quanta-and-season-spoils.md)
+for current season quanta and activation semantics.

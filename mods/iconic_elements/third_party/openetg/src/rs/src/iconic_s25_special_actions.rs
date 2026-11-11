@@ -32,10 +32,12 @@ pub fn fresh_income(g: &Game, owner: i16, amount: i16) -> i16 {
 	(amount - tax).max(0)
 }
 pub fn raise_cost(g: &Game, target: i16) -> i16 {
+    if super::refinement::enabled(g){return 3;}
 	(g.get(target, Stat::cost) - 1).max(0)
 }
 pub fn can_raise(g: &Game, actor: i16, target: i16) -> bool {
 	actions::ready(g, actor)
+        && (!super::refinement::enabled(g) || g.get(actor,Stat::casts)>0)
 		&& creatures::own_keyword(g, actor, "RAISE_DEAD") > 0
 		&& grave::contains(g, target)
 		&& matches!(grave::class(g, target), SourceClass::Minion | SourceClass::Icon)
@@ -51,6 +53,7 @@ pub fn raise(g: &mut Game, actor: i16, target: i16) {
 	let element = g.get(actor, Stat::costele);
 	if g.spend(owner, element, cost) {
 		actions::spend(g, actor);
+        if super::refinement::enabled(g){g.set(actor,Stat::casts,0);}
 		assert!(grave::raise(g, owner, target, Life::Undead));
 	}
 }
@@ -75,7 +78,7 @@ pub fn launch_payload(g: &Game, actor: i16) -> Option<i16> {
 	g.s25.launch_choices.iter().find(|r| r.0 == actor && super::incarnation(g, r.1) == r.2).map(|r| r.1)
 }
 pub fn can_launch(g: &Game, actor: i16, target: i16) -> bool {
- if super::refinement::enabled(g){return g.canspend(g.get_owner(actor),4,2) && target==g.get_foe(g.get_owner(actor)) && launch_payload(g,actor).is_some_and(|p|can_choose_launch(g,actor,p));}
+ if super::refinement::enabled(g){return g.get(actor,Stat::casts)>0 && g.canspend(g.get_owner(actor),4,2) && target==g.get_foe(g.get_owner(actor)) && launch_payload(g,actor).is_some_and(|p|can_choose_launch(g,actor,p));}
 	launch_payload(g, actor).is_some_and(|payload| can_choose_launch(g, actor, payload))
 		&& actions::can_attack(g, actor, target)
 		&& g.get_owner(actor) != g.get_owner(target)
@@ -203,7 +206,7 @@ pub fn hit_riders(g: &mut Game, actor: i16, target: i16) {
 		gear::discard(g, item);
 	}
  let chance = creatures::own_keyword(g, actor, "PICKPOCKET");
- if super::refinement::enabled(g){super::refinement::steal_hand(g,actor);return;}
+ if super::refinement::enabled(g){return;}
 
 	if chance > 0 && g.upto(100) < chance as u32 {
 		let items = gear::pieces(g, target, true);

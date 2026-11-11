@@ -24,6 +24,7 @@ var _kind:=""
 var _starter_popup:Control
 var _generation:=0
 var _busy:=false
+var _reward_flow:RefCounted
 var _saved_turn:=-1
 var _blocked:=false
 var _restoring:=false
@@ -80,7 +81,7 @@ func build_level_page()->Control:
   var display:Dictionary=level.duplicate(true);display.description="Season 25";display.rarity="SEASON 25"
   var identity:Dictionary={"title":str(level.name),"rarity":"SEASON 25","caption":str(opponent.name),"concealed":false}
   var reward:Dictionary=Policy.reward(tier,100,100,true)
-  var rows:Array=[["WIN",str(reward.electrum),MenuStyle.COIN_GOLD,true],["COST","FREE" if Policy.entry_cost(tier)==0 else str(Policy.entry_cost(tier)),MenuStyle.COIN_GOLD,Policy.entry_cost(tier)>0],["SPINS","0",Color.WHITE,false],["HP",str(level.hp),Color("67d47a"),false]]
+  var rows:Array=[["WIN",str(reward.electrum),MenuStyle.COIN_GOLD,true],["COST","FREE" if Policy.entry_cost(tier)==0 else str(Policy.entry_cost(tier)),MenuStyle.COIN_GOLD,Policy.entry_cost(tier)>0],["SPINS",str(Policy.Loot.LEVEL_SPINS[Policy.LEGACY_LEVELS[tier]]),Color.WHITE,false],["HP",str(level.hp),Color("67d47a"),false]]
   var button:Button=owner._build_poster(row,display,Policy.LEGACY_LEVELS[tier],tier,owner._level_accent(tier),opponent,true,identity,art_id,{"action":start_level.bind(tier),"register":false,"cards":catalog.cards,"rewards":rows})
   button.name="S25Level%dButton"%tier;_posters.append(button)
  refresh_controls()
@@ -197,6 +198,7 @@ func _finish_match(generation:int)->void:
  var owner:=owner_menu()
  var result:Control=preload("res://mods/iconic_elements/scripts/seasons/s25_results.gd").present(owner,engine,session,collection)
  if result==null:_busy=false;_fail("The S25 result could not be displayed. Its receipt was preserved.");close_overlay();return
+ _reward_flow=result.get_meta("iconic_elements_season_rewards",null)
  _overlay=result;_kind="results";owner._overlay=result;result.back_requested.connect(close_overlay);_busy=false
 func forfeit()->void:
  if _blocked or not current() or engine==null or _kind!="battle":return
@@ -210,6 +212,8 @@ func _detach_overlay()->void:
  if is_instance_valid(previous):
   previous.get_parent().remove_child(previous);previous.queue_free()
 func close_overlay()->void:
+ if _reward_flow!=null and _reward_flow.profile_is_current() and not _reward_flow.flush():_fail(_reward_flow.error);return
+ if _reward_flow!=null:_reward_flow.cancel();_reward_flow=null
  if _kind=="battle" and current() and engine!=null:
   if _blocked or not session.save(engine):_blocked=true;_fail(session.error);return
  _generation+=1;_busy=false;_restoring=false
@@ -250,7 +254,10 @@ func add_recovery_controls(parent:Node)->void:
  Style.action_button(row,"RESUME S25 MATCH",resume,Style.GOLD,48)
  Style.action_button(row,"DISCARD S25 MATCH",discard_saved,Color("bf4545"),48)
  if _restoring:Style.action_button(row,"CANCEL RESUME",cancel_resume,Style.MUTED,48)
+func _notification(what:int)->void:
+ if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED] and _reward_flow!=null and _reward_flow.profile_is_current():_reward_flow.flush()
 func _exit_tree()->void:
+ if _reward_flow!=null and _reward_flow.profile_is_current():_reward_flow.flush()
  _generation+=1
  if current() and _kind=="battle" and engine!=null and session!=null:session.save(engine)
 
