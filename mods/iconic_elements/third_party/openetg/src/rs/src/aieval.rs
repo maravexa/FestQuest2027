@@ -178,6 +178,7 @@ fn eval_skill(
 	skills
 		.iter()
 		.map(|&sk| match sk {
+			Skill::iconic_s25(index) => crate::iconic_s25::ai_value(index)*PREC,
 			Skill::acceleration => 5 * PREC,
 			Skill::accretion => 8 * PREC,
 			Skill::adrenaline => 8 * PREC,

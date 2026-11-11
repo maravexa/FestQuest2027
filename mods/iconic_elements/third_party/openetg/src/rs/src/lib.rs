@@ -13,6 +13,7 @@ pub mod card;
 pub mod deckgen;
 pub mod etg;
 pub mod game;
+pub mod iconic_s25;
 #[rustfmt::skip]
 pub mod generated;
 pub mod rng;

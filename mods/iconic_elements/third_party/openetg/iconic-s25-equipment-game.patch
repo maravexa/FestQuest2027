@@ -1,0 +1,22 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -164,0 +165,2 @@
++    S25Stance(i16,bool),
++ S25Attack(i16,i16),
+@@ -176,0 +179,2 @@
++            GameMove::S25Stance(c,defense)=>[7,c,i16::from(defense)],
++ GameMove::S25Attack(c,t)=>[8,c,t],
+@@ -190,0 +195,2 @@
++            7 => GameMove::S25Stance(cmd[1],cmd[2]!=0),
++ 8 => GameMove::S25Attack(cmd[1],cmd[2]),
+@@ -2111,0 +2118 @@
++ pub fn s25_pending_damage(&mut self,id:i16,dmg:i16)->i16 {self.s25_dmg_impl(id,dmg,true,true)}
+@@ -2113 +2120 @@
+-        if self.is_iconic_s25() && dmg>0 && self.presentation_context.1==1 && crate::iconic_s25::roll_dodge(self,id) {return 0;}
++        if self.is_iconic_s25() && !direct && dmg>0 && self.presentation_context.1==1 && crate::iconic_s25::roll_dodge(self,id) {return 0;}
+@@ -2756 +2763 @@
+-            if self.is_iconic_s25() {crate::iconic_s25::grave::record(self,id);}
++            if self.is_iconic_s25() {crate::iconic_s25::equipment::discard_all(self,id,false);crate::iconic_s25::grave::record(self,id);}
+@@ -3322,0 +3330,2 @@
++            GameMove::S25Attack(c,t)=>{crate::iconic_s25::actions::attack(self,c,t);},
++ GameMove::S25Stance(c,defense)=>{if self.is_iconic_s25() && crate::iconic_s25::actions::can_change(self,c,defense) {crate::iconic_s25::actions::set_stance(self,c,defense);}},

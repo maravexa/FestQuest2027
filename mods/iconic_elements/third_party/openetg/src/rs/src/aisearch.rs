@@ -9,6 +9,8 @@ use crate::card;
 use crate::game::{Flag, Game, GameMove, Kind, Phase, Stat};
 use crate::skill::{Event, Skill, Tgt};
 
+fn legal_target(ctx:&Game,source:i16,target:i16,policy:Tgt)->bool {policy.full_check(ctx,source,target) && (!ctx.is_iconic_s25() || ctx.can_target(source,target))}
+
 fn has_sopa(ctx: &Game, id: i16) -> bool {
 	ctx.get_kind(id) == Kind::Permanent
 		&& ctx.hasskill(id, Event::Cast, Skill::die)
@@ -65,7 +67,7 @@ fn lethal(ctx: &Game) -> Option<GameMove> {
 						if (pl.shield != 0 && ctx.get(pl.shield, Flag::reflective))
 							|| active == Skill::pandemonium
 						{
-							if tgting.full_check(ctx, id, turn) {
+							if legal_target(ctx,id,turn,tgting) {
 								tgts.push(turn);
 							}
 						}
@@ -73,16 +75,16 @@ fn lethal(ctx: &Game) -> Option<GameMove> {
 							tgts.extend(
 								pl.creatures
 									.into_iter()
-									.filter(|&t| t != 0 && tgting.full_check(ctx, id, t)),
+									.filter(|&t| t != 0 && legal_target(ctx,id,t,tgting)),
 							);
 						} else {
 							tgts.extend(pl.creatures.into_iter().filter(|&t| {
-								t != 0 && ctx.get(t, Flag::voodoo) && tgting.full_check(ctx, id, t)
+								t != 0 && ctx.get(t, Flag::voodoo) && legal_target(ctx,id,t,tgting)
 							}));
 						}
 					} else {
 						tgts.extend(
-							once(turn).chain(pl.hand_iter()).filter(|&t| tgting.full_check(ctx, id, t)),
+							once(turn).chain(pl.hand_iter()).filter(|&t| legal_target(ctx,id,t,tgting)),
 						)
 					}
 				}
@@ -190,8 +192,11 @@ where
 }
 
 fn scantgt(ctx: &Game, depth: i32, candy: &mut Candidate, limit: &mut u32, id: i16, tgt: Tgt) {
+    if ctx.is_iconic_s25() && crate::iconic_s25::grave_selection(ctx,id) {
+        for target in crate::iconic_s25::grave::candidates(ctx,id) {scancore(ctx,depth,candy,limit,GameMove::Cast(id,target));}return;
+    }
 	alltgts(ctx, |ctx, t| {
-		if tgt.full_check(ctx, id, t) {
+		if legal_target(ctx,id,t,tgt) {
 			scancore(ctx, depth, candy, limit, GameMove::Cast(id, t));
 		}
 	});

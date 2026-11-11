@@ -6,7 +6,7 @@ const Collection = preload("res://mods/iconic_elements/scripts/collection_servic
 const CollectionView = preload("res://mods/iconic_elements/scripts/collection_view.gd")
 const ProfileGuard = preload("res://mods/iconic_elements/tests/test_profile_guard.gd")
 var failures := 0
-var capture_dir := ""
+var capture_dir := OS.get_environment("TCG_CONFORMANCE_CAPTURE_DIR")
 
 
 func check(value: bool, message: String) -> void:
@@ -120,16 +120,22 @@ func verify_size(view: Control, logical_size: Vector2i, narrow: bool, capture_na
 		check(not view._shell._narrow_catalogue_layout and filter_rect.end.x <= inventory_rect.position.x
 			and inventory_rect.end.x <= detail_rect.position.x,
 			"landscape regions remain separate horizontal siblings")
-	check(viewport_rect.encloses(view._buy_tab.get_global_rect())
-		and viewport_rect.encloses(view._sell_tab.get_global_rect())
-		and viewport_rect.encloses(view._buy.get_global_rect())
-		and viewport_rect.encloses(view._upgrade.get_global_rect()),
-		"%s keeps Buy/Sell tabs and the active Buy/Upgrade actions reachable" % capture_name)
-	var tab_strip: Rect2 = view._buy_tab.get_parent().get_global_rect()
-	check(is_equal_approx(view._buy_tab.get_global_rect().position.x, tab_strip.position.x)
-		and is_equal_approx(view._sell_tab.get_global_rect().end.x, tab_strip.end.x)
-		and is_equal_approx(view._buy_tab.size.x, view._sell_tab.size.x),
-		"%s Buy and Sell tabs divide the full shop-panel width" % capture_name)
+	var tabs: Array[Button] = [view._buy_tab,view._sell_tab,view._upgrade_tab]
+	var tab_strip: Rect2 = tabs[0].get_parent().get_global_rect()
+	var tabs_fit: bool = is_equal_approx(tabs[0].get_global_rect().position.x,tab_strip.position.x) and is_equal_approx(tabs[-1].get_global_rect().end.x,tab_strip.end.x)
+	for index in tabs.size():
+		tabs_fit = tabs_fit and tabs[index].is_visible_in_tree() and viewport_rect.encloses(tabs[index].get_global_rect())
+		if index>0:tabs_fit = tabs_fit and tabs[index-1].get_global_rect().end.x<=tabs[index].get_global_rect().position.x
+	check(tabs_fit, "%s Buy, Sell and Upgrade tabs fill their strip without overlap" % capture_name)
+	for pair: Array in [["buy",view._buy_tab,view._buy],["sell",view._sell_tab,view._sell],["upgrade",view._upgrade_tab,view._upgrade]]:
+		pair[1].pressed.emit()
+		await frames()
+		var active: Control = pair[2]
+		check(active.is_visible_in_tree() and viewport_rect.encloses(active.get_global_rect()) and active.size.y>=48,
+			"%s keeps the selected %s action reachable" % [capture_name,pair[0]])
+		await capture(capture_name + "-" + str(pair[0]))
+	view._buy_tab.pressed.emit()
+	await frames()
 	check(view._detail._atk_ability_text.scroll_active
 		and detail_rect.encloses(view._detail._atk_ability_text.get_global_rect()),
 		"%s keeps complete rules in the detail scroller" % capture_name)

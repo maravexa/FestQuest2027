@@ -1,0 +1,27 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -169,0 +170,4 @@
++ S25Raise(i16,i16),
++ S25ChooseLaunch(i16,i16),
++ S25Launch(i16,i16),
++ S25ChooseDisable(i16,i16),
+@@ -186,0 +191,4 @@
++ GameMove::S25Raise(c,t)=>[12,c,t],
++ GameMove::S25ChooseLaunch(c,t)=>[13,c,t],
++ GameMove::S25Launch(c,t)=>[14,c,t],
++ GameMove::S25ChooseDisable(c,t)=>[15,c,t],
+@@ -205,0 +214,4 @@
++ 12=>GameMove::S25Raise(cmd[1],cmd[2]),
++ 13=>GameMove::S25ChooseLaunch(cmd[1],cmd[2]),
++ 14=>GameMove::S25Launch(cmd[1],cmd[2]),
++ 15=>GameMove::S25ChooseDisable(cmd[1],cmd[2]),
+@@ -2994 +3006,3 @@
+-		self.spend(id, mark, markpower * if mark > 0 { -1 } else { -3 });
++		let income=markpower * if mark>0{1}else{3};
++ let income=if self.is_iconic_s25(){crate::iconic_s25::special_actions::fresh_income(self,id,income)}else{income};
++ self.spend(id,mark,-income);
+@@ -3346,0 +3361,4 @@
++ GameMove::S25Raise(c,t)=>{crate::iconic_s25::special_actions::raise(self,c,t);},
++ GameMove::S25ChooseLaunch(c,t)=>{crate::iconic_s25::special_actions::choose_launch(self,c,t);},
++ GameMove::S25Launch(c,t)=>{crate::iconic_s25::special_actions::launch(self,c,t);},
++ GameMove::S25ChooseDisable(c,t)=>{crate::iconic_s25::special_actions::choose_disable(self,c,t);},

@@ -33,3 +33,62 @@ replace rendered, device, LAN or release/export acceptance. See
 - [Icons TCG landing page](../games/icons-tcg/README.md)
 - [IconsTD contract verification](../games/icons-td/verification.md) — isolated TD runner, restart checks and coverage limits
 - [FestQuest overworld landing page](../games/festquest-overworld/README.md)
+
+## Testing Editor playlists
+
+In a Linux source checkout using pinned Godot, enable DEV TOOLS in Mods and open
+**>_ → EDITORS → TESTING EDITOR**. It lists all shared/TCG and TD selectors plus
+retained UI verification scenes; select a test or filter/group and play the actual
+fixtures in separate windows. Logs, results, profiles and captures remain in a
+new per-playlist evidence directory. Stop/Close cancel only owned child processes.
+The shipped mobile/exported product does not advertise this desktop source tool.
+
+`python3 tools/ui_test_catalog.py --check` detects a stale catalogue; regenerate
+with `python3 tools/ui_test_catalog.py` after changing a runner. New reusable UI
+checks belong in a runner so agents and the editor use the same command/conditions.
+Retained `verify_ui*.tscn` cases use `tools/run_ui_contract_checks.py`; rendering-only
+fixtures require `--visible`. This opt-in runner flag retains strict results and
+isolated profiles while using compatibility rendering with Dummy audio. Always
+prepare imports first. A listed case is not evidence that it passes on current
+source. See [ADR 0167](../architecture/decisions/0167-testing-editor-playlists.md)
+and [feature evidence](../audit/2026-11-10-testing-editor.md).
+
+For S25 preparation, `elements_s25_inventory` inventories complete source cards,
+`elements_season_contract` checks sealed admission/frozen installed-content rules,
+and `elements_season_pages` checks the actual Original campaign region plus a
+layout-only fixture. These selectors do not certify a playable S25 catalogue.
+See [the preparation report](../audit/2026-11-10-elements-s25-preparation.md).
+
+`elements_s25_native` requires an isolated `build_native.py --s25-development`
+build and exercises real partial native programs through Godot. It is not a
+complete-season check. The Testing Editor shows that prerequisite; ordinary
+production native builds intentionally reject its development catalogue.
+
+`elements_s25_runtime`, `elements_s25_collection`, `elements_s25_match`,
+`elements_s25_session` and `elements_s25_restart` require a separate retained
+`build_s25_native.py` artifact on the current platform. They cover the sealed
+catalogue, owned progression and typed replay; the restart selector runs four
+processes against its single disposable profile, including cancellation,
+continuation, terminal settlement and later-profile isolation. These logic checks
+do not certify season UI, physical LAN, stripped exports or Android devices.
+Original recovery selectors remain separate and must continue to pass.
+
+`elements_s25_account` covers namespaced shared currency, schema-1 atomic wallet
+migration, interrupted transactions and coherent signal publication.
+`elements_s25_player` mounts shared collection/battle components and tests typed
+source profiles, code/draft handling, sealed editing, exact native grave choices
+and replay. `elements_s25_transport` validates full rules identity, local-catalogue
+printed fields, private seat views and allowed payloads.
+`elements_s25_flow` exercises the campaign host; `elements_s25_admission` uses the
+actual production registry/menu for quest-6/7 gating and disabled-child recovery.
+`elements_s25_rendered --visible` captures whole source screens at landscape/4:3
+sizes with simulated touch/Select and Effects Off. These require prepared imports
+and both independent native slots; they do not require a development Original
+binary. Rendered fixtures are excluded from the headless default.
+
+For real local ENet, run `python3 mods/iconic_elements/tests/run_s25_network_checks.py --godot <pinned-godot>`.
+It creates disposable profiles and checks actual browser/lobby/deck/battle/results,
+spectator privacy, content mismatch, forbidden payloads and disconnect scenarios.
+These are local processes, not two physical devices. See [current S25 evidence](../audit/2026-11-11-elements-s25-player-integration.md)
+for retained-artifact restart, stripped export and APK structure checks. Do not
+install the internal code27 diagnostic over the published code35 build.

@@ -1,0 +1,10 @@
+--- a/src/rs/src/card.rs
++++ b/src/rs/src/card.rs
+@@ -90,0 +91 @@
++		if crate::iconic_s25::definition(self.code).is_some() { return 0; }
+@@ -94,0 +96 @@
++		if crate::iconic_s25::definition(self.code).is_some() { return &[]; }
+@@ -100,0 +103 @@
++		if let Some(definition)=crate::iconic_s25::definition(self.code) { return definition.skills; }
+@@ -107,0 +111 @@
++		if let Some(definition)=crate::iconic_s25::definition(self.code) { return definition.name; }

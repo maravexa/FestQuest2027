@@ -29,7 +29,7 @@ Health observations include HP and maximum HP captured immediately after each ef
 
 Run `python3 mods/iconic_elements/native/verify_vendor.py` from the repository root to reverse these patches in memory and verify every bundled source hash. The native build runs this check automatically. Generated `src/rs/src/generated.rs` and `src/enum.json` are build outputs and are not upstream inputs.
 
-The Godot-facing wrapper lives in `../../native/`; no approximate or substitute ability implementation is present here. The authored Akebono deck references unavailable Original code `3042` twice; the adapter rejects that missing card explicitly.
+The Godot-facing wrapper lives in `../../native/`; the Original path has no approximate or substitute ability implementation. The authored Akebono deck references unavailable Original code `3042` twice; the adapter rejects that missing card explicitly.
 
 Exhausted Dissipation Shield and Dissipation Field removals emit exact-UID observations
 through [presentation-exhausted-shields-game.patch](presentation-exhausted-shields-game.patch)
@@ -46,3 +46,25 @@ The later `original-1327-flood-repair-{cards,game,skill,text}.patch` chain super
 [original-1327-aura-deaths-game.patch](original-1327-aura-deaths-game.patch) extends final aura withdrawal to Eclipse, clears all aura casualties before death observers, reserves pending slots, and uses authored depths for explicit dispatch. Original creature death observers traverse interleaved seats by slot; Open rules remain outside those branches. See [implementation/evidence](../../audit/AURA_DEATH_IMPLEMENTATION.md) for the scope, depth inference and regression mapping.
 
 `cast-capacity-game.patch` rejects explicit Original creature placement and summoning casts when their destination has no slot, before payment. Nymph targets use the target owner; Chimera consolidation and in-place transformations remain legal. Passive death/replacement overflow is unchanged.
+
+The opt-in S25 development extension is separately owned local code, not upstream
+Original content. `iconic-s25-{Cargo,build,lib,card,game,skill,text,aieval}.patch`
+adds an append-only skill variant, explicit immutable development pool, native
+program/text/target/AI dispatch and feature-gated generation. `src/rs/src/iconic_s25.rs`
+is a recorded local addition; Original tables and source CSVs are unchanged. The
+normal feature-free build excludes partial season data. See
+[ADR0169](../../../../docs/architecture/decisions/0169-elements-native-season-authoring.md).
+
+`iconic-s25-equipment-{game,skill}.patch` appends development stance/attack moves,
+owned equipment lifecycle hooks and explicit either-side Poison-potion targeting.
+`iconic_s25_actions.rs` and `iconic_s25_equipment.rs` are recorded local additions.
+All earlier first-program, timed-spell and grave patch layers remain separately
+reviewable. [ADR0172](../../../../docs/architecture/decisions/0172-elements-s25-equipment-and-actions.md)
+records native adaptations and named source discrepancies. The opt-in feature
+remains release-ineligible and does not activate a player season.
+
+`iconic-s25-creatures-{game,text}.patch` adds gated source-body placement/cost and
+combat dispatch plus complete profile descriptions. `iconic_s25_creatures.rs`
+is a recorded local addition with immutable source stance/passive profiles.
+The earlier 65 patch applications remain unchanged. [ADR0173](../../../../docs/architecture/decisions/0173-elements-s25-source-creature-profiles.md)
+records the native geometry/combat adaptation and inactive legacy-keyword case.

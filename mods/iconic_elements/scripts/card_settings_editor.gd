@@ -48,6 +48,7 @@ func _ready() -> void:
 	z_index = 100
 	MenuStyle.apply_black_background(self)
 	_shell = Shell.new()
+	_shell.theme_context = &"iconic_elements"
 	add_child(_shell)
 	_shell.top_inset = ProfileBar.BAR_BOTTOM + 12
 	_shell.offset_left = 12; _shell.offset_right = -12; _shell.offset_bottom = -12

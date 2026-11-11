@@ -56,7 +56,7 @@ func _ready() -> void:
 		return
 	session = MultiplayerSession.new()
 	session.name = MultiplayerSession.SESSION_NODE_NAME
-	session.mod_identity = BridgeScript.RULESET.duplicate(true)
+	session.mod_identity = _ruleset_identity()
 	var active: Dictionary = deck_identity.duplicate(true)
 	active["cards"] = _deck.duplicate()
 	active["mark"] = _mark
@@ -64,9 +64,9 @@ func _ready() -> void:
 	if str(active.get("id", "")).is_empty():
 		active["id"] = "session"
 	if str(active.get("name", "")).is_empty():
-		active["name"] = "%s Original deck" % CatalogScript.ELEMENTS[_mark]
+		active["name"] = _default_deck_name()
 	var selected: Dictionary = collection.deck_picker_entry(active)
-	var available: Array = collection.deck_entries().filter(func(entry: Dictionary) -> bool:
+	var available: Array = _deck_entries().filter(func(entry: Dictionary) -> bool:
 		return bool(entry.get("playable", false)))
 	if not available.any(func(entry: Dictionary) -> bool: return str(entry.key) == str(selected.key)):
 		available.append(selected)
@@ -79,6 +79,21 @@ func _ready() -> void:
 	session.connection_failed.connect(func(reason: String) -> void: _failure = reason)
 	session.server_disconnected.connect(_on_host_disconnected)
 	_show_browser.call_deferred()
+
+func _ruleset_identity() -> Dictionary:
+	return BridgeScript.RULESET.duplicate(true)
+
+func _new_bridge() -> Node:
+	return BridgeScript.new()
+
+func _default_deck_name() -> String:
+	return "%s Original deck" % CatalogScript.ELEMENTS[_mark]
+
+func _deck_entries() -> Array:
+	return collection.deck_entries()
+
+func _battle_script() -> GDScript:
+	return load("res://mods/iconic_elements/scripts/battle_view.gd")
 
 func _replace_screen(next: Control) -> void:
 	if is_instance_valid(_screen):
@@ -115,7 +130,7 @@ func _leave_lobby() -> void:
 func _on_match_starting(config: Dictionary) -> void:
 	if is_instance_valid(bridge):
 		return
-	bridge = BridgeScript.new()
+	bridge = _new_bridge()
 	bridge.name = BridgeScript.NODE_NAME
 	if not bridge.configure(session, catalog, config):
 		_failure = bridge.error
@@ -155,7 +170,7 @@ func _acknowledge_presentation(revision: int) -> void:
 func _mount_battle() -> void:
 	if not is_instance_valid(bridge) or bridge.engine.players.size() != 2:
 		return
-	var battle_script: GDScript = load("res://mods/iconic_elements/scripts/battle_view.gd")
+	var battle_script: GDScript = _battle_script()
 	battle = battle_script.new()
 	battle.configure(catalog, bridge.engine, bridge.local_side, true)
 	battle.action_gate = bridge.presentation_pending

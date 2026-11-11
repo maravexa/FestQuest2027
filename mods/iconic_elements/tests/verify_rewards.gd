@@ -73,6 +73,7 @@ func check_loot_policy() -> void:
 	check(choices.is_empty() and rolled.faces == ["etg_v_1604", "etg_v_1604", "etg_v_1604"] and rolled.card_id == "etg_v_1604", "four weighted candidates and three draws with replacement pay only an exact match")
 	check(Loot.roll(catalog.cards, ["etg_v_1600"]).faces.is_empty(), "all-free deck has no reward fallback into Icons")
 	check(Loot.currency(0, 75, 100) == 1 and Loot.currency(3, 100, 100) == 40 and Loot.currency(4, 100, 100) == 80 and Loot.currency(6, 100, 100) == 120, "level rows apply full-health mastery to independent base+HP rewards")
+	check(Loot.currency(3,150,100)==50, "overhealing is preserved: level-3 win50 plus refund10 can also produce60")
 
 func check_score_consolidation() -> void:
 	var state := Progression.initial()
@@ -305,8 +306,8 @@ func run() -> void:
 	get_window().content_scale_size = original_content_scale_size
 	for _frame: int in 5:
 		await get_tree().process_frame
-	check(result._rewards_note_label.visible and result._rewards_note_label.text.contains("Electrum reward doubled"),
-		"Rewards tab explicitly reports the full-health Electrum multiplier")
+	check(result._rewards_note_label.visible and result._rewards_note_label.text.contains("Win (full HP ×2)") and result._rewards_note_label.text.contains("Entry refund:") and result._rewards_note_label.text.contains("Reel bonuses: 0"),
+		"Rewards tab separates full-health win, refund and reel bonuses")
 	var spin_balance := CurrencyMgr.get_currency(Collection.CURRENCY_ID)
 	check(result._slot_machine._status_label.text == "ELECTRUM: %d" % base_match_reward,
 		"the gold reel caption starts with this match's Electrum reward rather than the profile balance")
@@ -353,6 +354,8 @@ func run() -> void:
 			and pair_sound_times[0] < pair_sound_times[1] and pair_sound_times[1] < pair_sound_times[2],
 			"every matching pair plays the spell sound on its second reel")
 	AudioMgr.sfx_started.disconnect(cue_listener)
+	check(result._rewards_doubloon_label.text=="Match credit: +%d Electrum" % (base_match_reward+15), "Rewards summary includes the same latched reel credit")
+	check(result._rewards_note_label.text.contains("Reel bonuses: 15") and result._rewards_note_label.text.ends_with("Total credit: %d" % (base_match_reward+15)), "reward breakdown follows the same second-reel latch and exact paid total")
 	check(result._spin_counter_label.text == "SPINS\n0", "the left square tracks spins remaining through the sequence")
 	check(original_owned() == copies + 3, "three matching Relic outcomes persist in EtG collection")
 	check(total_owned() == icons_copies, "EtG rewards never write donor cards into core Icons collection")

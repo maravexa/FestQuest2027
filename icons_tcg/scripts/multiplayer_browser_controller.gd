@@ -11,6 +11,9 @@
 class_name MultiplayerBrowserController
 extends PanelContainer
 
+## Optional ruleset-owned header; default consumers keep the shared ProfileBar.
+var profile_bar_factory: Callable
+
 const SAVED_DECK_PICKER_SCRIPT: GDScript = preload("res://icons_tcg/ui/saved_deck_picker_popup.gd")
 
 ## Step back to the Icons & Minions main menu.
@@ -242,7 +245,7 @@ func _build_ui() -> void:
 
 	# The same top bar every other menu carries — this screen never had one. Its red ✕ is the
 	# BACK button that used to sit in the action row.
-	var profile_bar: ProfileBar = ProfileBar.new()
+	var profile_bar: ProfileBar = profile_bar_factory.call() if profile_bar_factory.is_valid() else ProfileBar.new()
 	profile_bar.exit_action = _on_back_pressed
 	add_child(profile_bar)
 
@@ -567,7 +570,7 @@ func _player_name() -> String:
 ## the handshake so the opponent and spectators can paint this player's identity square with the
 ## account avatar instead of the deck's faction face.
 func _player_pic() -> String:
-	if session != null and str(session.mod_identity.get("id", "")) == "iconic_elements":
+	if session != null and str(session.mod_identity.get("id", "")) in ["iconic_elements", "iconic_elements_s25"]:
 		var deck := session.mod_loadout.get("display_deck") as DeckDefinition
 		if deck != null:
 			# Original identities intentionally are not registered in CardDatabase. Keep

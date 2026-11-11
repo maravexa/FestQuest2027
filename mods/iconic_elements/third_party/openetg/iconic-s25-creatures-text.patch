@@ -1,0 +1,4 @@
+--- a/src/rs/src/text.rs
++++ b/src/rs/src/text.rs
+@@ -1402,0 +1403 @@
++ if let Some(d)=crate::iconic_s25::definition(card.code){if d.body.is_some(){return d.text.into();}}

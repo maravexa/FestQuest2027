@@ -43,6 +43,14 @@ func _export_begin(features: PackedStringArray, _is_debug: bool, _path: String, 
 	if not artifact_info is Dictionary or str(artifact_info.get("rules_revision", "")) != Constants.BUILD_VERSION:
 		push_error("Iconic Elements %s engine does not match build %s; rebuild that native target before exporting." % [platform, Constants.BUILD_VERSION])
 		return
+	var development: Variant = artifact_info.get("s25_development", false)
+	if not development is bool or development:
+		push_error("Iconic Elements development catalogue binaries cannot be exported; rebuild this target without --s25-development.")
+		return
+	var season_runtime: Variant = artifact_info.get("s25_runtime", false)
+	if not season_runtime is bool or season_runtime:
+		push_error("The sealed S25 adapter cannot replace the Original native library; build it through its separate S25 artifact slot.")
+		return
 	if not mod_manifest is Dictionary or str(mod_manifest.get("version", "")) != Constants.BUILD_VERSION:
 		push_error("Iconic Elements manifest does not match build %s." % Constants.BUILD_VERSION)
 		return
@@ -58,6 +66,7 @@ func _export_begin(features: PackedStringArray, _is_debug: bool, _path: String, 
 	add_file(DESCRIPTOR, FileAccess.get_file_as_bytes(DESCRIPTOR), false)
 	add_shared_object(library, tags, "" if platform == "android" else EXPORT_TARGET)
 	print("[IconicElementsExport] Added %s and %s" % [DESCRIPTOR, library])
+	_inject_s25(platform, arch, tags)
 
 ## Default/resource enumeration always excludes private audio. Only the explicit
 ## private-build injection below can include a verified external bundle.
@@ -124,3 +133,17 @@ func _inject_recovery_manifest(native_names: Array) -> bool:
 	add_file(RecoveryIdentity.MANIFEST_PATH, JSON.stringify(payload).to_utf8_buffer(), false)
 	print("[RecoveryIdentity] Injected %d source fingerprints and %d native artifacts" % [payload.record.sources.size(), payload.record.native.size()])
 	return true
+
+func _inject_s25(platform:String,arch:String,tags:PackedStringArray)->void:
+	var result:Dictionary=preload("res://addons/iconic_elements_export/s25_export_plan.gd").prepare(platform,arch)
+	if not result.get("ok",false):push_error(str(result.get("error","S25 export preparation failed.")));return
+	if not result.get("available",false):return
+	for record:Dictionary in result.artifacts:
+		add_file(record.descriptor,FileAccess.get_file_as_bytes(record.descriptor),false)
+		add_file(str(record.descriptor).get_base_dir()+"/build-info.json",JSON.stringify(record).to_utf8_buffer(),false)
+		if platform=="android":
+			# Asset copy permits pre-load hashing; the APK check must compare it to the ABI copy.
+			add_file(str(record.library).get_base_dir()+"/library-hash-input.bin",FileAccess.get_file_as_bytes(record.library),false)
+		add_shared_object(record.library,tags,"" if platform=="android" else str(record.library).trim_prefix("res://").get_base_dir())
+	add_file(preload("res://mods/iconic_elements/scripts/seasons/s25_backend.gd").INDEX_PATH,JSON.stringify(result.index).to_utf8_buffer(),false)
+	print("[S25Export] Added %d retained %s release artifacts; debug and foreign targets excluded."%[result.artifacts.size(),platform])

@@ -1,0 +1,9 @@
+{
+  "mod_id": "iconic_elements_s25",
+  "name": "Iconic Elements Season 25",
+  "version": "0.7.4-Alpha",
+  "author": "FestQuest",
+  "games": ["iconic_elements"],
+  "extension": {"version": 1, "kind": "tuning", "parent": "iconic_elements"},
+  "content_contract": {"version": 1, "base": "s25", "available": ["s25"], "planned_unlockable": []}
+}

@@ -369,10 +369,14 @@ func run() -> void:
 	var selected: String = menu.selected_deck_id
 	var selected_mark: int = menu.selected_mark
 	menu._open_editor()
-	await get_tree().process_frame
+	var library_deadline: int = Time.get_ticks_msec() + 15000
+	while Time.get_ticks_msec() < library_deadline and menu._overlay != null and not bool(menu._overlay.get_meta("menu_ready", false)):
+		await get_tree().process_frame
+	check(menu._overlay != null and bool(menu._overlay.get_meta("menu_ready", false)), "shared library reaches its actual interactive readiness boundary")
 	check(menu._overlay.get_script() == preload("res://mods/iconic_elements/scripts/collection_view.gd") and menu._overlay._shell != null, "card library reuses the shared responsive Deck/Shop shell")
 	var owned_id: String = str(collection.active_deck().cards[0])
-	menu._overlay._select_card(owned_id)
+	if menu._overlay._detail != null:
+		menu._overlay._select_card(owned_id)
 	check(menu._overlay.selected_id == owned_id and menu._overlay._detail != null, "library inspects an owned Original card in the shared detail component")
 	menu._close_overlay()
 	await get_tree().process_frame

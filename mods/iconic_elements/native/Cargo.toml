@@ -7,6 +7,10 @@ license = "MIT"
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+iconic-s25-development = ["etg/iconic-s25-development"]
+iconic-s25-runtime = ["iconic-s25-development", "etg/iconic-s25-runtime"]
+
 [dependencies]
 etg = { path = "../third_party/openetg/src/rs" }
 godot = { version = "=0.5.5", default-features = false, features = ["api-4-4", "lazy-function-tables"] }

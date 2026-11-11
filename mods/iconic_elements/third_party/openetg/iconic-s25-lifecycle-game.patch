@@ -1,0 +1,18 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -2130,4 +2130,5 @@
+-    pub fn dmg_die(&mut self,id:i16,dmg:i16,dontdie:bool)->i16 {self.s25_dmg_impl(id,dmg,dontdie,false)}
+-    pub fn s25_direct_damage(&mut self,id:i16,dmg:i16)->i16 {self.s25_dmg_impl(id,dmg,false,true)}
+- pub fn s25_pending_damage(&mut self,id:i16,dmg:i16)->i16 {self.s25_dmg_impl(id,dmg,true,true)}
+-    fn s25_dmg_impl(&mut self,mut id:i16,dmg:i16,dontdie:bool,direct:bool)->i16 {
++    pub fn dmg_die(&mut self,id:i16,dmg:i16,dontdie:bool)->i16 {self.s25_dmg_impl(id,dmg,dontdie,false,false)}
++    pub fn s25_direct_damage(&mut self,id:i16,dmg:i16)->i16 {self.s25_dmg_impl(id,dmg,false,true,false)}
++ pub fn s25_pending_damage(&mut self,id:i16,dmg:i16)->i16 {self.s25_dmg_impl(id,dmg,true,true,false)}
++    pub fn s25_resolved_damage(&mut self,id:i16,dmg:i16,pending:bool)->i16 {self.s25_dmg_impl(id,dmg,pending,true,true)}
++    fn s25_dmg_impl(&mut self,mut id:i16,dmg:i16,dontdie:bool,direct:bool,resolved:bool)->i16 {
+@@ -2135 +2136 @@
+-        let dmg=if self.is_iconic_s25() && !direct {crate::iconic_s25::modify_damage(self,id,dmg,self.presentation_context.1==2)}else{dmg};
++        let dmg=if self.is_iconic_s25() && !direct {crate::iconic_s25::lifecycle::normal_damage(self,id,dmg,self.presentation_context.1==2)}else if self.is_iconic_s25() && !resolved && dmg>0 {crate::iconic_s25::lifecycle::ward(self,id,dmg)}else{dmg};
+@@ -2777 +2778 @@
+-            if self.is_iconic_s25() {crate::iconic_s25::equipment::discard_all(self,id,false);crate::iconic_s25::grave::record(self,id);}
++            if self.is_iconic_s25() {crate::iconic_s25::lifecycle::on_death(self,id);crate::iconic_s25::equipment::discard_all(self,id,false);crate::iconic_s25::grave::record(self,id);}

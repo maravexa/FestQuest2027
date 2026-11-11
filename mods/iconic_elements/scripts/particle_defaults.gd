@@ -29,6 +29,8 @@ const ELECTRIC_ATTACK_CODES := [2201, 4201, 4206]
 const ELECTRIC_CAST_CODES := [1905, 3905, 2202, 4202]
 static func event_tracer(element: int, card: Dictionary, event: Dictionary, authored: StringName = &"") -> StringName:
 	if authored != &"": return authored
+	if event.get("s25_damage_element") is String:
+		return preload("res://mods/iconic_elements/scripts/seasons/s25_effects.gd").tracer(event.s25_damage_element)
 	var code := int(card.get("code", 0))
 	if str(event.get("type", "")) == "attack_target" and code in ELECTRIC_ATTACK_CODES:
 		return &"common_lightning_bolt"

@@ -1,0 +1,12 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -792,0 +793 @@
++		if core::ptr::eq(self.cards, &crate::iconic_s25::DEVELOPMENT_SET) { crate::iconic_s25::CONTENT_DIGEST.hash(&mut hasher); }
+@@ -1645,0 +1647,7 @@
++	}
++
++	// Install the sealed development pool before deck initialization; Original is still the rules family.
++	pub fn use_iconic_s25_development(&mut self) {
++		assert!(cfg!(feature="iconic-s25-development"), "S25 development support is not compiled");
++		assert!(self.props.len()==self.plprops.len() && self.card_overrides.is_empty(), "Install the catalogue before creating cards");
++		self.cards=&crate::iconic_s25::DEVELOPMENT_SET;

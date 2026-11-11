@@ -91,7 +91,7 @@ Independent fixtures cover Patience's three bonuses, mutation readiness, the Flo
 immunities, Halfblood hand-size thresholds, seeded opening seats and preserved difficulty identity.
 
 Native `metadata.rules_revision` must match `Constants.BUILD_VERSION`.
-`metadata.presentation_version` must also be 10; it identifies grouped attack
+`metadata.presentation_version` must also be 12; it identifies grouped attack
 observations, resolved dodge outcomes, post-shield damage and reactive Freeze/Delay state,
 signed quanta presentation, effective intermediate HP, combat stats and charge counts, explicit removals, exact death replacements and the selected native ability name for each observed effect. LAN advertises this presentation
 protocol in its ruleset identity and requires both seated presenters to finish
@@ -199,3 +199,152 @@ Quanta observations use the active skill source ahead of presentation-only FX hi
 Late generator FX must not attribute the next generator or mark gain to an old card.
 The native observation tests cover both seats, all thirteen generator families, both
 pendulum phases, deterministic blocking, and unchanged authoritative RNG.
+
+## S25 development catalogue
+
+Original remains the default. The optional source-only prototype compiles with:
+
+```sh
+python3 mods/iconic_elements/native/build_native.py --s25-development --test
+python3 -m unittest discover -s mods/iconic_elements/native/tests -p test_s25_authoring.py -v
+```
+
+Use an isolated source/build workspace: exact native bytes bind active recovery.
+Do not overwrite the installed tested library to try partial season work. Ordinary
+builds exclude these programs and do not require the unfinished S25 source roster.
+No development artifact can be exported or enter a release recovery manifest.
+
+197 of 197 source cards currently have development programs (394 base/paired
+entries): all 48 Specials, 45 Gear and 104 creatures. The production season integration
+and complete interaction coverage remain open.
+The feature adds `catalog_id:"iconic_s25_development_v1"` to explicit `catalog` and
+`start` requests and `s25_status` reports coverage/digests with readiness false.
+The default `catalog` remains the same 478 Original rows. Unknown/production S25
+IDs are rejected. The mixed development pool is for native tests; no player-facing
+S25 season, deck legality, rewards or portable recovery is implied.
+
+`data/seasons/s25_identity.json` reserves source identity and frozen resource hashes;
+`s25_native.json` holds explicit mappings and source-slot treatments. The generator
+rejects unsupported effects/card shapes, stale source, missing treatment and ID
+collisions, then emits immutable Rust data. Direct Cargo feature builds require
+Python3; `ICONIC_ELEMENTS_PYTHON` selects the interpreter. The gated programs and their authoritative state
+are native engine extensions, while faithful Original still uses pinned upstream
+behavior. See [ADR0169](../../../docs/architecture/decisions/0169-elements-native-season-authoring.md)
+and [evidence/remaining work](../../../docs/audit/2026-11-10-elements-s25-native-port.md).
+
+[ADR0170](../../../docs/architecture/decisions/0170-elements-s25-stateful-spells.md)
+records timer/healing/pip/resource semantics, native armor and row adaptations,
+and the explicitly tested source Feast/Mech discrepancy. Source-creature on-hit
+paths now consume Surge proc bonuses; complete creature coverage and player-facing admission remain open.
+
+[ADR0171](../../../docs/architecture/decisions/0171-elements-s25-authoritative-graves.md)
+adds ordered native graves, exact Regrowth targets and optional Necromancy
+`grave_choices` (omitted means automatic; an explicit empty array means no picks).
+These commands are development-only; player pickers, portable recovery and LAN
+transport are still pending.
+
+[ADR0172](../../../docs/architecture/decisions/0172-elements-s25-equipment-and-actions.md)
+adds authoritative gear attachments, potion lifetimes, ownership-safe replacement,
+Recall returns and the remaining four Specials. Development `attack` and `stance`
+actions append opcodes 8/7 without changing Original 0–6. Manual and outgoing
+attacks share a spent-action budget. `grave_choices` also supports ordered Grave
+Robbing selections; the whole selection must be legal before payment. These
+native APIs do not yet establish player controls, complete creature targeting or
+portable command/recovery transport. See the [equipment evidence](../../../docs/audit/2026-11-11-elements-s25-equipment.md).
+
+[ADR0173](../../../docs/architecture/decisions/0173-elements-s25-source-creature-profiles.md)
+adds explicit source creature stance/passive profiles and class-aware normal
+spawning. Converted bodies share manual/automatic actions, front screening,
+Parry and elemental riders. Left Sweep appends opcode 9; default/right stays 8.
+Development `s25_preview_damage` is read-only, bounded and enum-typed; it accepts
+`target_uid`, integer `amount`, uppercase source `element` and `attack_type` and
+reports effective damage plus native per-hit armor/HP damage. It is a fidelity
+seam, not a scripting/program input. See [creature evidence](../../../docs/audit/2026-11-11-elements-s25-creatures.md).
+
+The [elemental/healing extension](../../../docs/audit/2026-11-11-elements-s25-elemental-creatures.md) adds nine creatures and checks actual committed HEAL attacks, source proc standards, typed wards and elemental pip reductions. These remain development programs, not player season admission.
+
+[ADR0174](../../../docs/architecture/decisions/0174-elements-s25-creature-upkeep.md)
+records source-ordered creature/gear regeneration and melee wards, adjacent/team
+healing and outgoing automatic bracing. The source-first rule prevents duplicate
+payments from worn gear. Native Heal immunity and Fire-suppression rules remain
+explicit corrections to narrow source helper inconsistencies. See the
+[upkeep evidence](../../../docs/audit/2026-11-11-elements-s25-upkeep.md).
+
+
+[ADR0175](../../../docs/architecture/decisions/0175-elements-s25-body-contracts.md)
+adds source HP-based attack, healing mastery, scoped Antidote and melee stun,
+plus direct targeting and burrow/haste transitions. A reviewed operative top-level
+HP keyword is compiled separately from inactive legacy metadata; arbitrary
+orphan grants remain rejected. See the [body-contract evidence](../../../docs/audit/2026-11-11-elements-s25-body-contracts.md), including the source healing-text discrepancy.
+
+
+[ADR0176](../../../docs/architecture/decisions/0176-elements-s25-area-and-scaling.md)
+records source-qualified mage/caster scaling, captured splash recipients and
+shared collateral selection for Splash, Sweep and banded Specials. Damage splash
+uses the native three-row neighbourhood; healing splash stays same-row and keeps
+its distinct source life/defense pipeline. See [area/scaling evidence](../../../docs/audit/2026-11-11-elements-s25-area-and-scaling.md).
+
+
+[ADR0177](../../../docs/architecture/decisions/0177-elements-s25-grave-actions.md)
+adds exact `restless` and `recycle` actions (appended opcodes 10/11) and pure
+`s25_grave_actions` legal quotes. Restless is paid from its owner's grave and
+returns the same printed body Sleeping; Recycle spends a shared combat action
+and homes chosen gear from either grave to the actor's hand. No automatic
+respawn or random fallback is implied. See [grave-action evidence](../../../docs/audit/2026-11-11-elements-s25-grave-actions.md).
+
+
+[ADR0178](../../../docs/architecture/decisions/0178-elements-s25-lifecycle-accruals.md)
+adds captured recruit prices, eroding bonus shield, life/death payouts, HP-based
+Herd action budgets and defensive growth banking. Recruit prices are captured
+before owner upkeep and remain stable through later stance changes or deaths.
+Damage previews resolve on a clone, including ward healing/buffer consumption.
+See [lifecycle evidence](../../../docs/audit/2026-11-11-elements-s25-lifecycle.md).
+
+
+[ADR0179](../../../docs/architecture/decisions/0179-elements-s25-final-creature-actions.md)
+completes explicit programs for all 197 source cards. Raise Dead, Launcher choices,
+Dispel/Cleanse, Pickpocket/Disable Gear, Momentum, Spellweave and fresh-income tax
+have committed native cases and targeted actual-source comparisons. Compilation
+coverage is distinct from production admission: the development catalogue remains
+gated, paired forms provisional and Original the only player-facing season.
+See [program-completion evidence](../../../docs/audit/2026-11-11-elements-s25-program-completion.md).
+
+
+## Separate sealed S25 adapter
+
+`python3 mods/iconic_elements/native/build_s25_native.py --test` builds the sealed
+197-base-card S25 adapter, `IconicElementsS25Native`, into immutable checksum-named
+`s25-bin/` paths. It never writes the Original `bin/` destination and retains prior
+S25 artifacts. `--debug` and `--target` have the same host/cross-build conditions
+as the Original builder. The build validates all source programs; the sealed API
+rejects Original/development IDs, provisional pairs, sandbox mutations and numeric
+overrides. Source slot/life/equipment metadata and exact hexadecimal hashes are
+public presentation/recovery data. Cross-target compilation does not establish
+physical-device support.
+
+The new loader checks local artifact/descriptor checksums and frozen native
+content/protocol. It records the actual loaded artifact when compatible bytes are
+already loaded; incompatible content fails current admission while an explicitly
+retained matching run remains recoverable. Source-only runtime tests and immutable
+mini-project coexistence checks are described in [ADR0180](../../../docs/architecture/decisions/0180-elements-s25-separate-runtime.md)
+and its [evidence](../../../docs/audit/2026-11-11-elements-s25-separate-runtime.md).
+The parent-owned S25 child/season integration now uses this sealed adapter;
+see [player integration evidence](../../../docs/audit/2026-11-11-elements-s25-player-integration.md).
+The dedicated `elements_s25_runtime` selector requires this separate platform
+build plus retained Original. Testing Editor lists that prerequisite explicitly.
+
+Release staging validates the full current source/content contract before resource
+model stripping, then explicitly copies selected release and retained artifacts
+through `tools/s25_artifact_payload.py`. Source preparation copies Original and
+S25 slots separately. Debug/foreign records never enter the selected export index.
+Desktop libraries stay beside the pack; Android uses checksum-qualified ABI
+names plus byte-identical `library-hash-input.bin` witnesses for pre-load checks.
+Packaging must verify each witness against its ABI library and retained record.
+This duplicates the packaged S25 library bytes and does not hash post-install ABI
+files. Loaded metadata is still checked. Keep matching older Android content when
+old Linux runs must recover on Android; never substitute a newer engine.
+
+The normal headless runner excludes the explicitly selected development fixture
+`elements_s25_native` and visible-only cases. CI builds and checks the development
+fixture separately, then uses the sealed S25 slot for production checks. Do not
+replace Original's production library to satisfy a development prerequisite.

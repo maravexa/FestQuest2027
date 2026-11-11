@@ -1,0 +1,5 @@
+--- a/src/rs/build.rs
++++ b/src/rs/build.rs
+@@ -317 +317 @@
+-        pub static SOURCE_SHADOW:&[i16]=&[]; pub static SOURCE_SPEED:&[(i16,i16,bool)]=&[]; pub static SOURCE_LIFE:&[(i16,Life)]=&[]; pub static DEFINITIONS:&[Definition]=&[]; pub static CARDS:[Card;0]=[];
++        pub static SOURCE_META:&[(i16,SourceClass,i8,i16)]=&[]; pub static SOURCE_SHADOW:&[i16]=&[]; pub static SOURCE_SPEED:&[(i16,i16,bool)]=&[]; pub static SOURCE_LIFE:&[(i16,Life)]=&[]; pub static DEFINITIONS:&[Definition]=&[]; pub static CARDS:[Card;0]=[];

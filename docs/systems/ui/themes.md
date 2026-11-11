@@ -287,3 +287,20 @@ Face and list use the same font metrics by default. Taller faces can grow their
 text; hosts with responsive font ownership call `refresh_face_metrics()` after
 resizing. Custom popup lifecycle signals are `popup_opened` / `popup_closed`.
 See [the shared selector decision](../../architecture/decisions/0007-shared-searchable-dropdown.md).
+
+## Shared action button
+
+Use [MenuActionButton](../../../shared/ui/menu_action_button.gd) or its
+[scene](../../../shared/ui/menu_action_button.tscn) for ordinary menu/editor
+actions. `make(label, callable, options)` accepts context, intent, accent, font and
+minimum dimensions, alignment, sound identity/handler or opt-out, and optional
+start/end widgets. Keep the owning screen's theme context explicit. The default
+label is centered; equal margins reserve the larger end widget's width. Natural
+width follows responsive text metrics; `minimum_width` is a lower bound and
+`max_label_width` bounds unusually long labels. Slots own
+only fresh parentless passive controls and reject foreign ownership. Put separate
+interactive controls beside the action. The shared AudioMgr hook remains the
+only click owner. Native UI pad fallbacks preserve existing key/pad mappings.
+See [ADR 0165](../../architecture/decisions/0165-shared-action-button-contract.md),
+[ADR 0166](../../architecture/decisions/0166-native-menu-pad-fallbacks.md) and the
+[bounded migration evidence](../../audit/2026-11-10-action-ui-followups.md).

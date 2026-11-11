@@ -1,0 +1,13 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -1690 +1690 @@
+-    pub fn is_iconic_s25(&self)->bool {core::ptr::eq(self.cards,&crate::iconic_s25::DEVELOPMENT_SET)}
++    pub fn is_iconic_s25(&self)->bool {core::ptr::eq(self.cards,&crate::iconic_s25::DEVELOPMENT_SET) || core::ptr::eq(self.cards,&crate::iconic_s25::SEALED_SET)}
+@@ -1695,0 +1696,7 @@
++
++ pub fn use_iconic_s25_runtime(&mut self){
++ assert!(cfg!(feature="iconic-s25-runtime"),"S25 runtime support is not compiled");
++ assert!(self.props.len()==self.plprops.len() && self.card_overrides.is_empty(),"Install the catalogue before creating cards");
++ assert!(crate::iconic_s25::DEFINITIONS.len()==crate::iconic_s25::SOURCE_COUNT,"S25 requires complete programs");
++ self.cards=&crate::iconic_s25::SEALED_SET;
++ }

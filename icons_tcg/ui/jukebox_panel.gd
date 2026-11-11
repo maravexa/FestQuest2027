@@ -448,17 +448,23 @@ func _build_stage() -> Control:
 		row.add_child(selectors)
 		_visualizer_label = _radio_selector(selectors, "Visualization", _step_visualizer)
 		_palette_label = _radio_selector(selectors, "Palette", _step_palette)
+		selectors.add_theme_constant_override("separation", 4)
 		var arrange := func() -> void:
+			# Two measured selector rows; transport shares the palette's baseline.
+			var selector_height := selectors.get_combined_minimum_size().y
+			var transport_height := transport.get_combined_minimum_size().y
 			var narrow := row.size.x < 600
-			row.custom_minimum_size.y = 168 if narrow else 112
-			center.position = Vector2.ZERO
-			center.size = Vector2(row.size.x, 56)
-			var width := minf(280, row.size.x if narrow else row.size.x / 3.0)
-			selectors.position = Vector2(row.size.x-width, 56 if narrow else 0)
-			selectors.size = Vector2(width,112)
+			row.custom_minimum_size.y = selector_height + (transport_height + 4 if narrow else 0)
+			center.position = Vector2(0, 0 if narrow else selector_height-transport_height)
+			center.size = Vector2(row.size.x, transport_height)
+			var width := minf(436, row.size.x if narrow else row.size.x / 3.0)
+			selectors.position = Vector2(row.size.x-width, transport_height+4 if narrow else 0)
+			selectors.size = Vector2(width,selector_height)
 		row.resized.connect(arrange)
+		selectors.minimum_size_changed.connect(arrange)
+		transport.minimum_size_changed.connect(arrange)
 		arrange.call_deferred()
-		_now_playing.add_theme_font_size_override("font_size", 20)
+		UITextStandard.attach(_now_playing, UITextStandard.Role.BODY, {"base_size":20,"keep_color":true})
 	else:
 		var controls := _build_control_grid()
 		deck.add_child(controls)
@@ -479,7 +485,7 @@ func _radio_selector(parent: Control, caption: String, step: Callable) -> Label:
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.clip_text = true
 	label.tooltip_text = caption
-	label.add_theme_font_size_override("font_size", 18)
+	UITextStandard.attach(label, UITextStandard.Role.BODY, {"base_size":18,"keep_color":true})
 	row.add_child(label)
 	row.add_child(chrome.button("▶", "Next " + caption.to_lower(), step.bind(1)))
 	return label
@@ -811,7 +817,7 @@ func _refresh_now_playing() -> void:
 		return
 	var entry: Dictionary = _find_entry(_playing_id)
 	if compact_radio:
-		_now_playing.text = "%s\n%s · %s" % [AudioMgr.music_title(_playing_id), AudioMgr.music_artist(_playing_id), AudioMgr.music_album(_playing_id)]
+		_now_playing.text = "%s · %s · %s" % [AudioMgr.music_title(_playing_id), AudioMgr.music_artist(_playing_id), AudioMgr.music_album(_playing_id)]
 		_now_playing.tooltip_text = _now_playing.text
 		_transport_play.text = "▶" if AudioMgr.music_paused else "Ⅱ"
 		return

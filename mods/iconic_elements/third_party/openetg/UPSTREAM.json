@@ -55,7 +55,11 @@
       "presentation-semantic-av-skill.patch",
       "patches/parity-timing-skill.rs.patch",
       "patches/presentation-state-skill.rs.patch",
-      "patches/ability-audio-skill.rs.patch"
+      "patches/ability-audio-skill.rs.patch",
+      "iconic-s25-skill.patch",
+      "iconic-s25-effects-skill.patch",
+      "iconic-s25-graves-skill.patch",
+      "iconic-s25-equipment-skill.patch"
     ],
     "src/rs/src/deckgen.rs": [
       "native-deckgen.patch"
@@ -88,17 +92,62 @@
       "patches/presentation-state-game.rs.patch",
       "patches/ability-audio-game.rs.patch",
       "quanta-active-source-game.patch",
-      "cast-capacity-game.patch"
+      "cast-capacity-game.patch",
+      "iconic-s25-game.patch",
+      "iconic-s25-effects-game.patch",
+      "iconic-s25-graves-game.patch",
+      "iconic-s25-equipment-game.patch",
+      "iconic-s25-creatures-game.patch",
+      "iconic-s25-grave-actions-game.patch",
+      "iconic-s25-lifecycle-game.patch",
+      "iconic-s25-completion-game.patch",
+      "iconic-s25-runtime-game.patch"
     ],
     "src/rs/src/text.rs": [
       "custom-cards-text.patch",
       "original-fidelity-text.patch",
       "original-1327-rule-text.patch",
-      "original-1327-flood-repair-text.patch"
+      "original-1327-flood-repair-text.patch",
+      "iconic-s25-text.patch",
+      "iconic-s25-creatures-text.patch"
     ],
     "src/vanilla/cards.csv": [
       "original-1327-catalogue.patch",
       "original-1327-flood-repair-cards.patch"
+    ],
+    "src/rs/Cargo.toml": [
+      "iconic-s25-Cargo.patch",
+      "iconic-s25-runtime-Cargo.patch"
+    ],
+    "src/rs/build.rs": [
+      "iconic-s25-build.patch",
+      "iconic-s25-effects-build.patch",
+      "iconic-s25-graves-build.patch",
+      "iconic-s25-runtime-build.patch"
+    ],
+    "src/rs/src/lib.rs": [
+      "iconic-s25-lib.patch"
+    ],
+    "src/rs/src/card.rs": [
+      "iconic-s25-card.patch"
+    ],
+    "src/rs/src/aieval.rs": [
+      "iconic-s25-aieval.patch"
+    ],
+    "src/rs/src/aisearch.rs": [
+      "iconic-s25-graves-aisearch.patch"
     ]
-  }
+  },
+  "local_additions": [
+    "src/rs/src/iconic_s25.rs",
+    "src/rs/src/iconic_s25_graves.rs",
+    "src/rs/src/iconic_s25_actions.rs",
+    "src/rs/src/iconic_s25_equipment.rs",
+    "src/rs/src/iconic_s25_creatures.rs",
+    "src/rs/src/iconic_s25_upkeep.rs",
+    "src/rs/src/iconic_s25_area.rs",
+    "src/rs/src/iconic_s25_grave_actions.rs",
+    "src/rs/src/iconic_s25_lifecycle.rs",
+    "src/rs/src/iconic_s25_special_actions.rs"
+  ]
 }

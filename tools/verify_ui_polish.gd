@@ -1,5 +1,5 @@
 ## Isolated integration checks for shared deck picking and profile polish.
-## XDG_DATA_HOME=/tmp/fq-polish FQ_TEST_DATA=1 godot --headless tools/verify_ui_polish.tscn -- --no-mods
+## Run via tools/run_ui_contract_checks.py --checks ui_polish for disposable profiles.
 extends Node
 var failures: int = 0
 
@@ -16,9 +16,8 @@ func _ready() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
-	if OS.get_environment("FQ_TEST_DATA") != "1" or not OS.get_environment("XDG_DATA_HOME").begins_with("/tmp/"):
-		push_error("Use isolated /tmp XDG_DATA_HOME and FQ_TEST_DATA=1.")
-		get_tree().quit(1)
+	if not preload("res://mods/iconic_elements/tests/test_profile_guard.gd").require_isolated("UI polish"):
+		AudioMgr.request_quit(2)
 		return
 	ProfileMgr.create_profile("UI polish probe", "res://shared/data/decks/s26_starter_decks/redfang_armada_starter.tres")
 	DevTools.set_button_visible(true)
@@ -37,7 +36,7 @@ func _run() -> void:
 	check(picker._grid._entries.size() == DeckMgr.get_all_decks().size(), "DEV picker reveals core decks without unlock command")
 	if "--capture" in OS.get_cmdline_user_args():
 		await RenderingServer.frame_post_draw
-		get_viewport().get_texture().get_image().save_png("/tmp/fq-polish-picker.png")
+		get_viewport().get_texture().get_image().save_png(OS.get_user_data_dir().path_join("fq-polish-picker.png"))
 	var gallery := ConceptArtGallery.new()
 	gallery._entries = [{"path": "res://locked-probe.png"}]
 	check(gallery._is_unlocked(0), "DEV can view locked concept art")
@@ -80,11 +79,19 @@ func _run() -> void:
 	var history: Node = get_node("/root/MatchHistoryMgr")
 	history._entries.clear()
 	var deck: DeckDefinition = added[0]
+	var portrait: StringName = &""
+	for candidate: DeckDefinition in added:
+		var resolved := DeckMgr.resolve_profile_card_id(candidate, false)
+		if resolved != &"" and CardDatabase.get_card_texture(resolved) != null:
+			deck = candidate
+			portrait = resolved
+			break
+	check(portrait != &"", "history fixture has an available authored portrait")
 	for i: int in 8:
 		history._entries.append({"id": str(i), "player_name": "Player", "opponent_name": "Opponent",
 			"player_deck": deck.deck_name, "opponent_deck": deck.deck_name,
-			"player_deck_pic": str(deck.get_profile_card_id(CardDatabase)),
-			"opponent_deck_pic": str(deck.get_profile_card_id(CardDatabase)),
+			"player_deck_pic": str(portrait),
+			"opponent_deck_pic": str(portrait),
 			"result": "victory" if i % 2 == 0 else "defeat", "mode": "campaign",
 			"campaign_tier": Constants.Rarity.EXOTIC})
 	var panel := MatchHistoryPanel.new()
@@ -95,7 +102,10 @@ func _run() -> void:
 	check(panel._list.get_child_count() == 5 and history._entries.size() == 8, "history shows only latest five without deleting older matches")
 	for i: int in 5:
 		var row: PanelContainer = panel._list.get_child(i).get_child(0)
-		var line: HBoxContainer = row.find_children("*", "HBoxContainer", false, false)[0]
+		var lines := row.find_children("*", "BoxContainer", false, false)
+		check(lines.size() == 1, "history has one adaptive identity row")
+		if lines.is_empty(): continue
+		var line: BoxContainer = lines[0]
 		var expected := Color("#4CAF50") if i % 2 == 0 else Color("#E24B4B")
 		check(row.get_theme_stylebox("panel").border_color == expected, "match %d border follows win/loss" % i)
 		check(line.get_child(1).get_child(0).text == "vs" and line.get_child(1).get_child(0).get_theme_color("font_color") == Color.WHITE, "white vs sits between player and opponent")
@@ -103,7 +113,7 @@ func _run() -> void:
 		check(line.get_child(0).get_child(0).get_child(0).texture != null, "history renders player deck portrait")
 	if "--capture" in OS.get_cmdline_user_args():
 		await RenderingServer.frame_post_draw
-		get_viewport().get_texture().get_image().save_png("/tmp/fq-polish-history.png")
+		get_viewport().get_texture().get_image().save_png(OS.get_user_data_dir().path_join("fq-polish-history.png"))
 	panel._toggle_expanded("0")
 	check(panel._list.get_child(0).get_child_count() == 2, "match details remain expandable")
 	panel.queue_free()

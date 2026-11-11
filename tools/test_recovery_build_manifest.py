@@ -34,6 +34,26 @@ class RecoveryManifestTests(unittest.TestCase):
         self.assertEqual(first['checksum'], hashlib.sha256(manifest.canonical(first['record'])).hexdigest())
         self.assertEqual(first['record']['sources']['res://rules.gd'], manifest.sha(self.root / 'rules.gd'))
         self.assertEqual(first['record']['native'][self.binary.name]['sha256'], manifest.sha(self.binary))
+    def test_development_native_artifact_cannot_be_packaged(self):
+        for value in [True, "false", 0, None]:
+            info = json.loads(self.info.read_text())
+            info['artifacts'][self.binary.name]['s25_development'] = value
+            self.info.write_text(json.dumps(info))
+            with self.assertRaisesRegex(ValueError, 'Development S25'):
+                manifest.generate(self.root, ['linux'])
+        info['artifacts'][self.binary.name]['s25_development'] = False
+        self.info.write_text(json.dumps(info))
+        self.assertIn(self.binary.name, manifest.generate(self.root, ['linux'])['record']['native'])
+    def test_sealed_s25_adapter_cannot_replace_the_original_slot(self):
+        for value in [True, "false", 0, None]:
+            info = json.loads(self.info.read_text())
+            info['artifacts'][self.binary.name]['s25_runtime'] = value
+            self.info.write_text(json.dumps(info))
+            with self.assertRaisesRegex(ValueError, 'Sealed S25'):
+                manifest.generate(self.root, ['linux'])
+        info['artifacts'][self.binary.name]['s25_runtime'] = False
+        self.info.write_text(json.dumps(info))
+        self.assertIn(self.binary.name, manifest.generate(self.root, ['linux'])['record']['native'])
     def test_source_change_replaces_stale_manifest(self):
         path = manifest.write(self.root, ['linux'])
         before = path.read_text()

@@ -18,6 +18,7 @@ on:
       - 'addons/**'
       - 'plugin_api/**'
       - 'mods/iconic_elements/**'
+      - 'mods/iconic_elements_s25/**'
       - 'tools/**'
       - '.github/workflows/shared-contracts.yml'
   push:
@@ -37,6 +38,7 @@ on:
       - 'addons/**'
       - 'plugin_api/**'
       - 'mods/iconic_elements/**'
+      - 'mods/iconic_elements_s25/**'
       - 'tools/**'
       - '.github/workflows/shared-contracts.yml'
   workflow_dispatch:
@@ -139,19 +141,26 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
       - name: Initialize evidence directory
         run: mkdir -p build/ci/elements
+      - name: Verify Testing Editor catalogue and worker
+        run: |
+          python3 tools/ui_test_catalog.py --check
+          python3 -m unittest discover -s mods/iconic_elements/native/tests -p test_s25_authoring.py -v
+          python3 -m unittest discover -s tools/tests -p test_ui_test_worker.py -v
       - name: Install pinned Godot editor
         run: |
           tools/ci/install_pinned_godot.sh "$RUNNER_TEMP/godot"
           echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
       - name: Build the native Elements prerequisite
-        run: python3 mods/iconic_elements/native/build_native.py
+        run: |
+          python3 mods/iconic_elements/native/build_native.py --s25-development --test
+          python3 mods/iconic_elements/native/build_s25_native.py --test
       - name: Import project with disposable editor directories
         run: |
           tools/ci/bootstrap_contract_project.sh "$RUNNER_TEMP/contract-project" "$GITHUB_WORKSPACE/build/ci/elements/bootstrap" --native-linux
       - name: Run bounded Elements integration contracts
         run: |
           python3 "$RUNNER_TEMP/contract-project/tools/run_tcg_contract_checks.py" --godot godot --timeout 180 --output "$GITHUB_WORKSPACE/build/ci/elements/contracts" \
-            --checks iconic_elements_ux29 iconic_elements_resume gameplay_device_actions card_browser_artwork iconic_elements_ui iconic_elements_editing iconic_elements_collection iconic_elements_collection_layout iconic_elements_refresh_work iconic_elements_flow iconic_elements_rewards presentation_model mod_presentation_api profile_lifecycle ruleset_host mod_hierarchy cross_ruleset_conformance editor_data_roundtrip
+            --checks iconic_elements_ux29 iconic_elements_resume gameplay_device_actions card_browser_artwork iconic_elements_ui iconic_elements_editing iconic_elements_collection iconic_elements_collection_layout iconic_elements_refresh_work iconic_elements_flow iconic_elements_rewards presentation_model mod_presentation_api profile_lifecycle ruleset_host mod_hierarchy cross_ruleset_conformance editor_data_roundtrip menu_action_button action_ui_context testing_editor elements_season_contract elements_s25_inventory elements_season_pages elements_s25_native elements_s25_runtime elements_s25_collection elements_s25_match elements_s25_session elements_s25_restart elements_s25_account elements_s25_player elements_s25_flow elements_s25_transport elements_s25_admission
       - name: Retain Elements evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

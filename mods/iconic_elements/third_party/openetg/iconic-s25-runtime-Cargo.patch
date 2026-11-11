@@ -1,0 +1,4 @@
+--- a/src/rs/Cargo.toml
++++ b/src/rs/Cargo.toml
+@@ -14,0 +15 @@
++iconic-s25-runtime = ["iconic-s25-development"]

@@ -61,6 +61,10 @@ def generate(root: Path, native_targets: list[str]) -> dict:
         artifact = info.get('artifacts', {}).get(name, {})
         if artifact.get('sha256') != digest or artifact.get('rules_revision') != version[1]:
             raise ValueError(f'Native recovery fingerprint does not match build metadata: {name}')
+        if artifact.get('s25_development', False) is not False:
+            raise ValueError(f'Development S25 native artifact cannot enter a release: {name}')
+        if artifact.get('s25_runtime', False) is not False:
+            raise ValueError(f'Sealed S25 artifact cannot replace the Original native slot: {name}')
         native[name] = {'sha256': digest, 'rules_revision': artifact['rules_revision']}
     record = {'schema': 1, 'sources': sources, 'native': native}
     return {'record': record, 'checksum': hashlib.sha256(canonical(record)).hexdigest()}

@@ -33,6 +33,11 @@ const MUSIC_TRACKS: Array[Dictionary] = [
 	{"id": MUSIC_FALSE_GOD, "path": "res://mods/iconic_elements/assets/music/etg_false_god.mp3", "title": "False God", "gain_db": -5.9},
 ]
 
+var _season_id:StringName=&"original"
+var _season_pages:Control
+var _s25_host:Node
+var _season_label:Label
+
 var launch_mode := "campaign"
 var quickplay_config: Dictionary = {}
 var collection = Collection.new()
@@ -120,11 +125,17 @@ func _finish_ready() -> void:
 		_select_deck(str(active.id))
 	_recovery = Recovery.new()
 	_build_menu()
-	_profile_bar = ProfileBar.new()
+	_profile_bar = preload("res://mods/iconic_elements/scripts/seasons/s25_profile_bar.gd").new()
+	_profile_bar.wallet_provider = _season_wallet
+	_profile_bar.deck_button_action = _open_season_deck
+	_profile_bar.shop_button_action = _open_season_shop
 	_profile_bar.game_context = DevCheats.Game.ICONIC_ELEMENTS
 	_profile_bar.exit_action = _close
 	_profile_bar.editor_closed.connect(_reload_profile)
 	add_child(_profile_bar)
+	_refresh_season_controls()
+	ModLoader.mod_enabled_changed.connect(func(_id:StringName,_enabled:bool)->void:
+		if _overlay==null:_refresh_menu.call_deferred())
 	if launch_mode == "quickplay" and _recovery.error.is_empty() and _recovery.session.is_empty():
 		_start_quickplay.call_deferred()
 	if not catalog.error.is_empty():
@@ -136,6 +147,9 @@ func _finish_ready() -> void:
 
 func _reload_profile() -> void:
 	_cancel_recovery_restore()
+	if _s25_host!=null and _s25_host.owns_overlay(_overlay):_s25_host.close_overlay()
+	if _s25_host!=null:_s25_host.invalidate()
+	_season_id=&"original"
 	if not TCGModContext.ensure_elements_starter(self, _reload_profile, _close):
 		return
 	if _overlay != null:
@@ -249,7 +263,10 @@ func _build_menu() -> void:
 	_build_levels(row)
 	_status = Style.label(layout, "", 18, Style.MUTED)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if _s25_host!=null and not str(_s25_host.error).is_empty():_status.text=str(_s25_host.error)
 	_build_recovery_controls(layout)
+	_get_s25_host().add_recovery_controls(layout)
+	_refresh_season_controls()
 	_layout_campaign.call_deferred()
 	if OS.has_feature("private_elements_audio") and not OS.has_feature("private_elements_audio_bundled"):
 		Style.button(layout, "PRIVATE AUDIO", _open_private_audio, Style.GOLD)
@@ -262,10 +279,17 @@ func _build_levels(parent: Node) -> void:
 	var column := Style.column(parent, 9)
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var pages := preload("res://shared/ui/campaign_season_pages.gd").new()
+	pages.name = "CampaignSeasonPages"
+	pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pages.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(pages)
+	_season_pages=pages
 	var levels := HBoxContainer.new()
+	levels.name = "OriginalLevelButtons"
 	levels.add_theme_constant_override("separation", 10)
 	levels.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	column.add_child(levels)
+	pages.add_page(&"original", levels)
 	_level_opponents.clear()
 	for level: Dictionary in catalog.level_definitions():
 		var id := int(level.id)
@@ -281,47 +305,54 @@ func _build_levels(parent: Node) -> void:
 		# Resolve all RNG-dependent selections before yielding any presentation work.
 		var art_id: StringName = _representative_art_id(opponent, campaign_tier) if _campaign_vision_remaining > 0 and not identity.concealed else &""
 		_build_poster(levels, level, id, campaign_tier, accent, opponent, unlocked, identity, str(art_id))
+	var admission:Dictionary=_s25_admission()
+	if admission.get("ok",false):
+		var host:Node=_get_s25_host()
+		if host.ensure_loaded():
+			pages.add_page(&"s25",host.build_level_page())
+			var navigation:=HBoxContainer.new();navigation.name="SeasonNavigation";navigation.add_theme_constant_override("separation",12);column.add_child(navigation)
+			Style.action_button(navigation,"‹",_cycle_season.bind(-1),Style.GOLD,48)
+			_season_label=Style.label(navigation,"",22);_season_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+			UITextStandard.attach(_season_label,UITextStandard.Role.HEADER,{"base_size":22,"keep_color":true})
+			Style.action_button(navigation,"›",_cycle_season.bind(1),Style.GOLD,48)
+			pages.page_changed.connect(_season_changed)
+		else:_season_id=&"original"
+	else:_season_id=&"original"
+	pages.show_page(_season_id,false)
+	if is_instance_valid(_season_label):_season_label.text="SEASON 25" if _season_id==&"s25" else "ORIGINAL"
 	var spacer := Control.new()
 	spacer.custom_minimum_size.y = 14
 	column.add_child(spacer)
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 12)
 	column.add_child(actions)
-	var pvp := Style.button(actions, "PVP", _open_multiplayer, Color("be91ec"), 64)
+	var pvp := Style.action_button(actions, "PVP", _open_multiplayer, Color("be91ec"), 64)
 	pvp.name = "PVPButton"
 	pvp.disabled = not BuildProfile.has_lan_multiplayer()
 	pvp.tooltip_text = "Play IconicElements on LAN." if not pvp.disabled else "LAN multiplayer is available in native builds."
-	var editor := Style.button(actions, "CARD LIBRARY", _open_editor, Color("67d47a"), 64)
+	var editor := Style.action_button(actions, "CARD LIBRARY", _open_editor, Color("67d47a"), 64)
 	editor.name = "CardEditorButton"
-	_quest_button = Style.button(actions, "QUESTS", _open_quests, Style.GOLD, 64)
+	_quest_button = Style.action_button(actions, "QUESTS", _open_quests, Style.GOLD, 64)
 	_quest_button.name = "QuestsButton"
 	_quest_reward_marker = RewardNotificationMarker.attach_to(_quest_button)
-	_oracle_button = Style.button(actions, "ORACLE", _open_oracle, Color("61a9e8"), 64)
+	_oracle_button = Style.action_button(actions, "ORACLE", _open_oracle, Color("61a9e8"), 64)
 	_oracle_button.name = "OracleButton"
-	_oracle_button.text = ""
-	var oracle_row := HBoxContainer.new()
-	oracle_row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	oracle_row.offset_left = 8; oracle_row.offset_right = -8; oracle_row.offset_top = 8; oracle_row.offset_bottom = -8
-	oracle_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_oracle_button.add_child(oracle_row)
-	var eye := TextureRect.new(); eye.name = "OracleEye"; eye.texture = _foresight_icon(); eye.custom_minimum_size = Vector2(32,32)
-	eye.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; eye.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	eye.mouse_filter = Control.MOUSE_FILTER_IGNORE; oracle_row.add_child(eye)
-	var visions := Label.new(); visions.name = "OracleVisions"; visions.text = str(_campaign_vision_remaining)
-	visions.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; visions.add_theme_font_size_override("font_size",24)
-	visions.mouse_filter = Control.MOUSE_FILTER_IGNORE; oracle_row.add_child(visions)
-	var oracle_title := Label.new(); oracle_title.text = "ORACLE"; oracle_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	oracle_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER; oracle_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	oracle_title.add_theme_font_size_override("font_size",24); oracle_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	oracle_row.add_child(oracle_title)
-	var clock_host := Control.new(); clock_host.custom_minimum_size = Vector2(44,44); clock_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	oracle_row.add_child(clock_host)
-	_oracle_clock = preload("res://shared/ui/radial_countdown.gd").new()
-	_oracle_clock.name = "OracleCountdown"; _oracle_clock.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var oracle_start := HBoxContainer.new()
+	oracle_start.add_theme_constant_override("separation",8)
+	var eye := TextureRect.new(); eye.name="OracleEye";eye.texture=_foresight_icon();eye.custom_minimum_size=Vector2(32,32)
+	eye.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;eye.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	oracle_start.add_child(eye)
+	var visions:=Label.new();visions.name="OracleVisions";visions.text=str(_campaign_vision_remaining);visions.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	UITextStandard.attach(visions,UITextStandard.Role.BODY,{"base_size":24,"keep_color":true})
+	if admission.get("ok",false):visions.custom_minimum_size.x=32
+	oracle_start.add_child(visions)
+	(_oracle_button as MenuActionButton).set_start_widget(oracle_start)
+	var clock_host:=Control.new();clock_host.custom_minimum_size=Vector2(44,44)
+	(_oracle_button as MenuActionButton).set_end_widget(clock_host)
+	_oracle_clock=preload("res://shared/ui/radial_countdown.gd").new()
+	_oracle_clock.name="OracleCountdown";_oracle_clock.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	clock_host.add_child(_oracle_clock)
-	_oracle_button.custom_minimum_size.x = oracle_row.get_combined_minimum_size().x+16
 	_oracle_button.tooltip_text = "Foresight: %d Campaign matches remaining. A fresh daily spin refreshes it to 7." % _campaign_vision_remaining
-	MenuStyle.normalize_button_fonts([pvp, editor, _quest_button, _oracle_button], 32, 24)
 	MenuStyle.normalize_button_fonts([_score_button], 32, 24)
 	_oracle_reward_marker = RewardNotificationMarker.new()
 	_oracle_reward_marker.marker_color = Color("61a9e8")
@@ -356,7 +387,7 @@ func _build_poster(levels: Node, level: Dictionary, id: int, campaign_tier: int,
 	button.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	button.custom_minimum_size = Vector2(150, UITouch.min_target(120))
 	button.clip_text = true
-	button.tooltip_text = str(level.description)
+	button.tooltip_text = str(level.description) + "\nWIN: at 100/100 player HP; entry refund and reel bonuses are additional. HP is opponent health."
 	button.disabled = not level.get("available", true) or opponent.is_empty() or not unlocked
 	if not unlocked:
 		button.tooltip_text = "Complete the seven quests to unlock False Gods."
@@ -466,7 +497,7 @@ func _build_poster(levels: Node, level: Dictionary, id: int, campaign_tier: int,
 	rewards.add_theme_constant_override("separation", 2)
 	BountyVisuals.ignore_mouse(rewards)
 	reward_panel.add_child(rewards)
-	for entry: Array in [["MASTERY", str(Loot.currency(id, 100, 100)), MenuStyle.COIN_GOLD, true], ["COST", "FREE" if Loot.LEVEL_COSTS[id] == 0 else str(Loot.LEVEL_COSTS[id]), MenuStyle.COIN_GOLD, Loot.LEVEL_COSTS[id] != 0], ["SPINS", "3 ★" if id == 6 else str(Loot.LEVEL_SPINS[id]), MenuStyle.COIN_GOLD if id == 6 else Color.WHITE, false], ["HP", str(level.hp), Color("67d47a"), false]]:
+	for entry: Array in [["WIN", str(Loot.currency(id, 100, 100)), MenuStyle.COIN_GOLD, true], ["COST", "FREE" if Loot.LEVEL_COSTS[id] == 0 else str(Loot.LEVEL_COSTS[id]), MenuStyle.COIN_GOLD, Loot.LEVEL_COSTS[id] != 0], ["SPINS", "3 ★" if id == 6 else str(Loot.LEVEL_SPINS[id]), MenuStyle.COIN_GOLD if id == 6 else Color.WHITE, false], ["HP", str(level.hp), Color("67d47a"), false]]:
 		if rewards.get_child_count() > 0:
 			var divider := ColorRect.new()
 			divider.color = accent
@@ -1109,6 +1140,7 @@ func _show_results() -> void:
 		_close_overlay()
 
 func _open_editor() -> void:
+	if _season_id==&"s25":_get_s25_host().open_collection("library");return
 	if _overlay != null:
 		return
 	# Reuse the production Deck/Shop shell and its in-game popup components rather
@@ -1119,6 +1151,7 @@ func _open_editor() -> void:
 	_mount_overlay(editor)
 
 func _open_oracle() -> void:
+	if _season_id==&"s25":_status.text="Oracle is available in Original.";return
 	if _overlay != null:
 		return
 	var oracle := OracleView.new()
@@ -1127,6 +1160,7 @@ func _open_oracle() -> void:
 	_mount_overlay(oracle)
 
 func _open_score_tracker() -> void:
+	if _season_id==&"s25":_get_s25_host().open_score();return
 	if _overlay != null:
 		return
 	if not collection.load_profile():
@@ -1139,6 +1173,7 @@ func _open_score_tracker() -> void:
 	_mount_overlay(tracker)
 
 func _open_quests() -> void:
+	if _season_id==&"s25":_get_s25_host().open_challenges();return
 	if not collection.load_profile():
 		_status.text = collection.error
 		return
@@ -1217,6 +1252,7 @@ func _refresh_menu() -> void:
 	_build_menu()
 
 func _open_multiplayer() -> void:
+	if _season_id==&"s25":_get_s25_host().open_multiplayer();return
 	if _recovery_restoring: return
 	if _overlay != null:
 		return
@@ -1271,6 +1307,7 @@ func _on_battle_exit_requested() -> void:
 	_close_overlay()
 
 func _close_overlay() -> void:
+	if _s25_host!=null and _s25_host.owns_overlay(_overlay):_s25_host.close_overlay();return
 	if _reward_flow != null and _reward_flow.profile_is_current() and not _reward_flow.flush():
 		if _overlay != null and _overlay.has_method("set_rewards_note"): _overlay.set_rewards_note(_reward_flow.error)
 		return
@@ -1349,7 +1386,8 @@ func _show_deck() -> void:
 	ModPopup.open_content(self, selected_deck_name, list, Vector2(850, 660))
 
 func _show_help() -> void:
-	ModPopup.information(self, "HOW TO PLAY", "[b]Build quanta[/b]\nYour mark and resources produce quanta. Costs use the printed element; Chroma can use any available quanta.\n\n[b]Play and activate[/b]\nGold hand titles indicate playable cards. Gold field borders indicate available activations. Click a card, then choose a highlighted target if required. Creatures and weapons attack at the end of the turn. A full hand requires a discard.\n\n[b]Win the duel[/b]\nReduce the opponent to zero health or force an empty-deck draw. Challenges use Electrum. More remaining health earns more; finishing at full health doubles your reward. Victory also refunds entry. Matching the first two prize reels earns 5 Electrum. LAN is free and grants no rewards.\n\n[b]Choose a challenger[/b]\nLevel 0 is 50-HP training; Level 1 uses a random opponent. Halfbloods have 64 cards and draw twice only with at most two cards in hand. Complete quests to unlock upgrades and False Gods. The opening player is chosen randomly.\n\n[b]Customize cards[/b]\nOpen the library and select the gear beside a card to edit its stats or artwork. Saved edits apply to new matches for this profile. In multiplayer, the host supplies the card settings.")
+	if _season_id==&"s25":_get_s25_host().show_help();return
+	ModPopup.information(self, "HOW TO PLAY", "[b]Build quanta[/b]\nYour mark and resources produce quanta. Costs use the printed element; Chroma can use any available quanta.\n\n[b]Play and activate[/b]\nGold hand titles indicate playable cards. Gold field borders indicate available activations. Click a card, then choose a highlighted target if required. Creatures and weapons attack at the end of the turn. A full hand requires a discard.\n\n[b]Win the duel[/b]\nReduce the opponent to zero health or force an empty-deck draw. Challenges use Electrum. WIN on each poster shows the win reward at 100/100 player HP. More remaining health earns more; finishing at or above your maximum health doubles the win reward. Overhealing can raise it further. Victory also refunds entry. Each match of the first two prize reels adds 5 Electrum. These amounts are listed separately on the results screen. LAN is free and grants no rewards.\n\n[b]Choose a challenger[/b]\nLevel 0 is 50-HP training; Level 1 uses a random opponent. Halfbloods have 64 cards and draw twice only with at most two cards in hand. Complete quests to unlock upgrades and False Gods. The opening player is chosen randomly.\n\n[b]Customize cards[/b]\nOpen the library and select the gear beside a card to edit its stats or artwork. Saved edits apply to new matches for this profile. In multiplayer, the host supplies the card settings.")
 
 func _close() -> void:
 	_cancel_recovery_restore()
@@ -1412,6 +1450,7 @@ func _layout_campaign() -> void:
 
 
 func _process(_delta: float) -> void:
+	if _season_id==&"s25":return
 	var now := int(Time.get_unix_time_from_system())
 	if now == _oracle_tick or not is_instance_valid(_oracle_clock): return
 	_oracle_tick = now
@@ -1422,3 +1461,60 @@ func _process(_delta: float) -> void:
 
 func _exit_tree() -> void:
 	if _reward_flow != null and _reward_flow.profile_is_current(): _reward_flow.flush()
+
+func _get_s25_host()->Node:
+	if _s25_host==null:
+		_s25_host=preload("res://mods/iconic_elements/scripts/seasons/s25_campaign_host.gd").new(self);add_child(_s25_host)
+	return _s25_host
+func _s25_admission()->Dictionary:
+	return preload("res://mods/iconic_elements/scripts/seasons/s25_registry.gd").admission(collection.progression_state())
+func _season_wallet()->Dictionary:
+	return _get_s25_host().wallet() if _season_id==&"s25" else {}
+func _cycle_season(direction:int)->void:
+	if not is_instance_valid(_season_pages) or _overlay!=null:return
+	var ids:Array=_season_pages.page_ids()
+	if ids.size()<2:return
+	var index:int=ids.find(_season_pages.active_id())
+	var target:StringName=ids[posmod(index+direction,ids.size())]
+	_season_id=target;_refresh_season_controls()
+	_season_pages.show_page(target)
+func _season_changed(id:StringName)->void:
+	_season_id=id
+	if is_instance_valid(_season_label):_season_label.text="SEASON 25" if id==&"s25" else "ORIGINAL"
+	_refresh_season_controls()
+	if id==&"s25":_offer_s25_starter.call_deferred()
+func _refresh_season_controls()->void:
+	var source:bool=_season_id==&"s25"
+	if is_instance_valid(_score_button):_score_button.text="SCORE: %d"%int(_get_s25_host().wallet().get("score",0) if source else collection.progression_state().get("score",0))
+	if is_instance_valid(_oracle_button):
+		_oracle_button.disabled=source
+		if source:_oracle_button.tooltip_text="Oracle is available in Original."
+	if source:
+		if is_instance_valid(_oracle_clock):_oracle_clock.hide()
+		if is_instance_valid(_oracle_reward_marker):_oracle_reward_marker.hide()
+		if is_instance_valid(_quest_reward_marker):_quest_reward_marker.hide()
+		if is_instance_valid(_quest_button):_quest_button.tooltip_text="Review wins across the six S25 challenges."
+	else:
+		var oracle:=Oracle.new();oracle.configure(catalog)
+		if is_instance_valid(_oracle_reward_marker):_oracle_reward_marker.visible=oracle.available()
+		if is_instance_valid(_oracle_clock):_oracle_clock.visible=not oracle.available()
+		if is_instance_valid(_oracle_button):_oracle_button.tooltip_text="Foresight: %d Campaign matches remaining. A fresh daily spin refreshes it to 7."%_campaign_vision_remaining
+		var quest:Dictionary=collection.quest_status()
+		if is_instance_valid(_quest_reward_marker):_quest_reward_marker.visible=bool(quest.get("ready",false))
+		if is_instance_valid(_quest_button):_quest_button.tooltip_text=str(quest.get("text",""))
+	var visions:Label=_oracle_button.find_child("OracleVisions",true,false) as Label if is_instance_valid(_oracle_button) else null
+	if visions!=null:visions.text="—" if source else str(_campaign_vision_remaining)
+	var pvp:Button=_menu.find_child("PVPButton",true,false) as Button if is_instance_valid(_menu) else null
+	if pvp!=null:
+		pvp.disabled=not BuildProfile.has_lan_multiplayer()
+		pvp.tooltip_text="Play S25 on LAN with matching sealed content." if source else "Play IconicElements on LAN."
+	if is_instance_valid(_profile_bar):_profile_bar._refresh_doubloon_display()
+func _open_season_deck()->void:
+	if _season_id==&"s25":_get_s25_host().open_collection("deck")
+	else:_profile_bar.open_editor(EditorNavBar.View.DECK_BUILDER)
+func _open_season_shop()->void:
+	if _season_id==&"s25":_get_s25_host().open_collection("shop")
+	else:_profile_bar.open_editor(EditorNavBar.View.SHOP)
+
+func _offer_s25_starter()->void:
+	if _season_id==&"s25" and _overlay==null:_get_s25_host().ensure_starter()

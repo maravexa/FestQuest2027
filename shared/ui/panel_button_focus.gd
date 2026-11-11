@@ -77,6 +77,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	preload("res://shared/ui/menu_input_defaults.gd").ensure_pad_defaults()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	if _host == null:
 		return

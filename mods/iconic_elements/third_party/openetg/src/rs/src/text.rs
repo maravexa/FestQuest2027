@@ -144,6 +144,7 @@ impl<'a> SkillThing<'a> {
 
 	fn sktext(&self, ev: Event, sk: Skill) -> Option<Cow<'static, str>> {
 		Some(match sk {
+			Skill::iconic_s25(index) => Cow::from(crate::iconic_s25::DEFINITIONS[index as usize].text),
 			Skill::abomination => {
 				Cow::from("Passive: if targeted with mutation, this will always become an improved mutant")
 			}
@@ -1399,6 +1400,7 @@ pub fn card_text(set: CardSet, idx: u16) -> String {
 }
 
 pub fn rawCardText(cards: Cards, card: &Card) -> String {
+ if let Some(d)=crate::iconic_s25::definition(card.code){if d.body.is_some(){return d.text.into();}}
 	if card.kind == Kind::Spell {
 		SkillThing::Card(cards, *card).info()
 	} else {

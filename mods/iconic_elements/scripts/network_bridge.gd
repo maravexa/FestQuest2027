@@ -66,10 +66,10 @@ func presentation_pending() -> bool:
 func configure(p_session: MultiplayerSession, p_catalog: RefCounted, config: Dictionary) -> bool:
 	session = p_session
 	catalog = p_catalog
-	engine = MatchScript.new()
+	engine = _new_engine()
 	_build_allowed_ids()
 	_opponent_id = int(config.get("client_peer_id", 0))
-	if not MultiplayerSession.BuildIdentity.same_mod({"mod": RULESET}, config):
+	if not MultiplayerSession.BuildIdentity.same_mod({"mod": ruleset_identity()}, config):
 		error = "The server is not running the matching IconicElements ruleset."
 		return false
 	if session.role == MultiplayerSession.Role.HOST:
@@ -101,6 +101,12 @@ func configure(p_session: MultiplayerSession, p_catalog: RefCounted, config: Dic
 	else:
 		local_side = 1 if session.role == MultiplayerSession.Role.PLAYER else -1
 	return true
+
+func ruleset_identity() -> Dictionary:
+	return RULESET.duplicate(true)
+
+func _new_engine() -> RefCounted:
+	return MatchScript.new()
 
 func valid_deck(deck: Variant, mark: int) -> bool:
 	if not deck is Array or deck.size() < 30 or deck.size() > 60 or mark < 1 or mark > 12:

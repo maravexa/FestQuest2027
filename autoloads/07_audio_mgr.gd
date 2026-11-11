@@ -364,6 +364,8 @@ const NO_CLICK_META: StringName = &"no_click_sound"
 ## Internal marker set on a button once the click hook is attached, so re-parenting it (which
 ## re-fires node_added) cannot connect the same handler twice.
 const HOOKED_META: StringName = &"_audio_click_hooked"
+const CLICK_SOUND_META: StringName = &"button_click_sound"
+const CLICK_HANDLER_META: StringName = &"button_click_handler"
 
 ## channel → linear volume in 0..1.
 var _volume: Dictionary = {}
@@ -1154,13 +1156,25 @@ func _hook_button(button: BaseButton) -> void:
 	button.pressed.connect(_on_button_pressed.bind(button))
 
 
+## Configure the existing single hook; custom handlers receive the resolved sound identity.
+func configure_button_click(button: BaseButton, enabled: bool = true, sound: StringName = &"", handler: Callable = Callable()) -> void:
+	button.set_meta(NO_CLICK_META, not enabled)
+	button.set_meta(CLICK_SOUND_META, sound)
+	button.set_meta(CLICK_HANDLER_META, handler)
+	_hook_button(button)
+
 func _on_button_pressed(button: BaseButton) -> void:
-	if not is_instance_valid(button):
+	if not is_instance_valid(button) or button.disabled or bool(button.get_meta(NO_CLICK_META, false)):
 		return
-	play_sfx(_click_sound_for(button))
+	var sound := _click_sound_for(button)
+	var handler: Variant = button.get_meta(CLICK_HANDLER_META, Callable())
+	if handler is Callable and handler.is_valid(): handler.call(sound)
+	else: play_sfx(sound)
 
 
 func _click_sound_for(button: BaseButton) -> StringName:
+	var override: Variant=button.get_meta(CLICK_SOUND_META, &"")
+	if (override is String or override is StringName) and not str(override).is_empty(): return StringName(override)
 	if button is CheckBox or button is CheckButton:
 		return &"ui_toggle"
 	var text: String = ""

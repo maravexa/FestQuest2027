@@ -68,3 +68,33 @@ Copy [TEMPLATE.md](TEMPLATE.md) to begin a new record.
 - [0158: Compact inspection and context acceptance](0158-compact-inspection-context-acceptance.md)
 
 - [0159: Match inspection modes and aligned status](0159-match-inspection-modes-and-aligned-status.md)
+
+- [0165: Shared action buttons](0165-shared-action-button-contract.md)
+
+- [0166: Native menu pad fallbacks](0166-native-menu-pad-fallbacks.md)
+
+- [0167: Testing Editor playlists](0167-testing-editor-playlists.md)
+
+- [0168: Elements season content and admission boundary](0168-elements-season-content-boundary.md) — sealed native catalogue identity, False Gods unlock and fixed campaign surroundings; the completed S25 port uses this boundary.
+
+- [0169: Native S25 authoring and development boundary](0169-elements-native-season-authoring.md) — operative source mechanics, explicit partial builds and release exclusion; supersedes the earlier broad pending-policy question.
+
+- [0170: Stateful native S25 spell programs](0170-elements-s25-stateful-spells.md) — gated timers, healing/pips, spatial spells and temporary resources; full S25 remains open.
+
+- [0171: Authoritative S25 graves and exact resurrection choices](0171-elements-s25-authoritative-graves.md) — ordered membership, UID/life/ownership, atomic selections and next-owner readiness in gated development.
+
+- [0172: Native S25 equipment and shared combat actions](0172-elements-s25-equipment-and-actions.md) — accepted for gated development; owns attachments and the remaining Specials.
+
+- [0173: Native S25 source creature profiles](0173-elements-s25-source-creature-profiles.md) — accepted for gated development; preserves stance/passive roles and native class combat.
+
+- [ADR0178: S25 lifecycle accruals and captured turn boundaries](0178-elements-s25-lifecycle-accruals.md).
+
+- [ADR0179: Final S25 creature actions and source-program coverage](0179-elements-s25-final-creature-actions.md).
+
+- [ADR0180: Separate sealed S25 runtime and retained Original identity](0180-elements-s25-separate-runtime.md).
+
+- [ADR0181: S25 ownership, challenges and atomic settlement](0181-elements-s25-owned-progression.md).
+
+- [ADR0182: S25 player admission and presentation ownership](0182-elements-s25-player-integration.md).
+- [ADR0183: S25 shared currency account and atomic wallet migration](0183-elements-s25-shared-currency-account.md).
+- [ADR0184: Retained S25 export payloads and Android ABI names](0184-elements-s25-retained-export-payloads.md).

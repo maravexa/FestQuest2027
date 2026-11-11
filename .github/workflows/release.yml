@@ -62,8 +62,12 @@ jobs:
           rustup target add aarch64-linux-android
           python3 mods/iconic_elements/native/build_native.py
           python3 mods/iconic_elements/native/build_native.py --target x86_64-pc-windows-gnu
+          python3 mods/iconic_elements/native/build_s25_native.py --test
+          python3 mods/iconic_elements/native/build_s25_native.py --target x86_64-pc-windows-gnu
           ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" \
             python3 mods/iconic_elements/native/build_native.py --target aarch64-linux-android
+          ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" \
+            python3 mods/iconic_elements/native/build_s25_native.py --target aarch64-linux-android
 
       - name: Prepare a clean TCG source snapshot
         run: python3 tools/prepare_tcg_release_source.py --output "$RUNNER_TEMP/tcg-source"

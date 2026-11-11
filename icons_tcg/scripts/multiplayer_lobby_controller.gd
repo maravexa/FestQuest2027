@@ -13,6 +13,9 @@
 class_name MultiplayerLobbyController
 extends PanelContainer
 
+## Optional ruleset-owned header; default consumers keep the shared ProfileBar.
+var profile_bar_factory: Callable
+
 const SAVED_DECK_PICKER_SCRIPT: GDScript = preload("res://icons_tcg/ui/saved_deck_picker_popup.gd")
 
 ## Leave the lobby (disconnect) and return to the browser.
@@ -229,7 +232,7 @@ func _build_ui() -> void:
 
 	# The same top bar every other menu carries — this screen never had one. Its red ✕ is the
 	# LEAVE button that used to sit in the action row.
-	var profile_bar: ProfileBar = ProfileBar.new()
+	var profile_bar: ProfileBar = profile_bar_factory.call() if profile_bar_factory.is_valid() else ProfileBar.new()
 	profile_bar.exit_action = _on_back_pressed
 	add_child(profile_bar)
 

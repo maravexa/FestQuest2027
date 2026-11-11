@@ -1,0 +1,6 @@
+--- a/src/rs/Cargo.toml
++++ b/src/rs/Cargo.toml
+@@ -11,0 +12,3 @@
++
++[features]
++iconic-s25-development = []

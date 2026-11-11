@@ -1,0 +1,3461 @@
+{
+  "version": 1,
+  "runners": {
+    "tcg": {
+      "path": "tools/run_tcg_contract_checks.py",
+      "sha256": "585283037c6e6ba7a5c13891971a722fe3b7a00f475acec3e3fcb943c89dd233"
+    },
+    "td": {
+      "path": "tools/run_td_contract_checks.py",
+      "sha256": "8bed1c51a045f11b9283b387c87e26f5959d7d6c8ee4bbb541fd1b005808583d"
+    },
+    "ui": {
+      "path": "tools/run_ui_contract_checks.py",
+      "sha256": "f67a5fdbdf9ce2256821a31f456f521bbe3e4b3334507b2995d89fd037e87cbd"
+    }
+  },
+  "entries": [
+    {
+      "id": "tcg:elements_s25_transport",
+      "runner": "tcg",
+      "selector": "elements_s25_transport",
+      "label": "Elements s25 transport",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_s25_transport.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS S25 TRANSPORT: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1,
+      "prerequisites": "Requires build_s25_native.py and the retained Original engine on this platform. Sealed S25 uses its own checksum-named adapter; this is not physical Android acceptance."
+    },
+    {
+      "id": "tcg:elements_s25_rendered",
+      "runner": "tcg",
+      "selector": "elements_s25_rendered",
+      "label": "Elements s25 rendered",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_s25_rendered.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS S25 RENDERED: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1,
+      "prerequisites": "Requires build_s25_native.py and the retained Original engine on this platform. Sealed S25 uses its own checksum-named adapter; this is not physical Android acceptance."
+    },
+    {
+      "id": "tcg:elements_s25_admission",
+      "runner": "tcg",
+      "selector": "elements_s25_admission",
+      "label": "Elements s25 admission",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_s25_admission.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS S25 ADMISSION: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1,
+      "prerequisites": "Requires build_s25_native.py and the retained Original engine on this platform. Sealed S25 uses its own checksum-named adapter; this is not physical Android acceptance."
+    },
+    {
+      "id": "tcg:elements_s25_flow",
+      "runner": "tcg",
+      "selector": "elements_s25_flow",
+      "label": "Elements s25 flow",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_s25_flow.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS S25 FLOW: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1,
+      "prerequisites": "Requires build_s25_native.py and the retained Original engine on this platform. Sealed S25 uses its own checksum-named adapter; this is not physical Android acceptance."
+    },
+    {
+      "id": "tcg:elements_s25_account",
+      "runner": "tcg",
+      "selector": "elements_s25_account",
+      "label": "Elements s25 account",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_s25_account.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS S25 ACCOUNT: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1,
+      "prerequisites": "Requires build_s25_native.py and the retained Original engine on this platform. Sealed S25 uses its own checksum-named adapter; this is not physical Android acceptance."
+    },
+    {
+      "id": "tcg:elements_s25_player",
+      "runner": "tcg",
+      "selector": "elements_s25_player",
+      "label": "Elements s25 player",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_s25_player.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS S25 PLAYER: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1,
+      "prerequisites": "Requires build_s25_native.py and the retained Original engine on this platform. Sealed S25 uses its own checksum-named adapter; this is not physical Android acceptance."
+    },
+    {
+      "id": "tcg:elements_s25_restart",
+      "runner": "tcg",
+      "selector": "elements_s25_restart",
+      "label": "Elements s25 restart",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_elements_s25_restart.tscn",
+          "--",
+          "--s25-restart=prepare"
+        ],
+        [
+          "tools/verify_elements_s25_restart.tscn",
+          "--",
+          "--s25-restart=recover"
+        ],
+        [
+          "tools/verify_elements_s25_restart.tscn",
+          "--",
+          "--s25-restart=settle"
+        ],
+        [
+          "tools/verify_elements_s25_restart.tscn",
+          "--",
+          "--s25-restart=receipt"
+        ]
+      ],
+      "marker": "^ELEMENTS S25 RESTART: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 4,
+      "prerequisites": "Requires build_s25_native.py and the retained Original engine on this platform. Sealed S25 uses its own checksum-named adapter; this is not physical Android acceptance."
+    },
+    {
+      "id": "tcg:elements_s25_session",
+      "runner": "tcg",
+      "selector": "elements_s25_session",
+      "label": "Elements s25 session",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_elements_s25_session.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS S25 SESSION: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1,
+      "prerequisites": "Requires build_s25_native.py and the retained Original engine on this platform. Sealed S25 uses its own checksum-named adapter; this is not physical Android acceptance."
+    },
+    {
+      "id": "tcg:elements_s25_match",
+      "runner": "tcg",
+      "selector": "elements_s25_match",
+      "label": "Elements s25 match",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_s25_match.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS S25 MATCH: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1,
+      "prerequisites": "Requires build_s25_native.py and the retained Original engine on this platform. Sealed S25 uses its own checksum-named adapter; this is not physical Android acceptance."
+    },
+    {
+      "id": "tcg:elements_s25_collection",
+      "runner": "tcg",
+      "selector": "elements_s25_collection",
+      "label": "Elements s25 collection",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_s25_collection.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS S25 COLLECTION: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1,
+      "prerequisites": "Requires build_s25_native.py and the retained Original engine on this platform. Sealed S25 uses its own checksum-named adapter; this is not physical Android acceptance."
+    },
+    {
+      "id": "tcg:elements_s25_runtime",
+      "runner": "tcg",
+      "selector": "elements_s25_runtime",
+      "label": "Elements s25 runtime",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_s25_runtime.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS S25 RUNTIME: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1,
+      "prerequisites": "Requires build_s25_native.py and the retained Original engine on this platform. Sealed S25 uses its own checksum-named adapter; this is not physical Android acceptance."
+    },
+    {
+      "id": "tcg:tcg_tournament_transactions",
+      "runner": "tcg",
+      "selector": "tcg_tournament_transactions",
+      "label": "Tcg tournament transactions",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "tools/verify_tcg_tournament_transactions.tscn"
+        ]
+      ],
+      "marker": "^TCG TOURNAMENT TRANSACTIONS: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tcg_tournament_recovery",
+      "runner": "tcg",
+      "selector": "tcg_tournament_recovery",
+      "label": "Tcg tournament recovery",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "tools/verify_tcg_tournament_recovery.tscn",
+          "--",
+          "--phase=bracket"
+        ],
+        [
+          "tools/verify_tcg_tournament_recovery.tscn",
+          "--",
+          "--phase=admit"
+        ],
+        [
+          "tools/verify_tcg_tournament_recovery.tscn",
+          "--",
+          "--phase=play"
+        ],
+        [
+          "tools/verify_tcg_tournament_recovery.tscn",
+          "--",
+          "--phase=settle"
+        ],
+        [
+          "tools/verify_tcg_tournament_recovery.tscn",
+          "--",
+          "--phase=forfeit"
+        ]
+      ],
+      "marker": "(?s)(?:^TCG TOURNAMENT RECOVERY: PASS$.*){5}",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 5
+    },
+    {
+      "id": "tcg:tcg_tournament_progress",
+      "runner": "tcg",
+      "selector": "tcg_tournament_progress",
+      "label": "Tcg tournament progress",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "tools/verify_tcg_tournament_progress.tscn"
+        ]
+      ],
+      "marker": "^TCG TOURNAMENT PROGRESS: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:cross_ruleset_conformance",
+      "runner": "tcg",
+      "selector": "cross_ruleset_conformance",
+      "label": "Cross ruleset conformance",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_cross_ruleset_conformance.tscn"
+        ]
+      ],
+      "marker": "^CROSS RULESET CONFORMANCE: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:editor_data_roundtrip",
+      "runner": "tcg",
+      "selector": "editor_data_roundtrip",
+      "label": "Editor data roundtrip",
+      "group": "Editors and mods",
+      "stages": [
+        [
+          "tools/verify_editor35_data.tscn"
+        ]
+      ],
+      "marker": "^EDITOR35 DATA: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:mod_hierarchy",
+      "runner": "tcg",
+      "selector": "mod_hierarchy",
+      "label": "Mod hierarchy",
+      "group": "Editors and mods",
+      "stages": [
+        [
+          "tools/verify_mod_hierarchy.tscn"
+        ]
+      ],
+      "marker": "^MOD HIERARCHY: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tcg_save_transport",
+      "runner": "tcg",
+      "selector": "tcg_save_transport",
+      "label": "Tcg save transport",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_tcg_save_transport.tscn"
+        ]
+      ],
+      "marker": "^TCG SAVE TRANSPORT: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:session_json_writer",
+      "runner": "tcg",
+      "selector": "session_json_writer",
+      "label": "Session json writer",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_session_json_writer.tscn"
+        ]
+      ],
+      "marker": "^SESSION JSON WRITER: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:session_plain_data",
+      "runner": "tcg",
+      "selector": "session_plain_data",
+      "label": "Session plain data",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_session_plain_data.tscn"
+        ]
+      ],
+      "marker": "^SESSION PLAIN DATA: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tcg_recovery_compatibility",
+      "runner": "tcg",
+      "selector": "tcg_recovery_compatibility",
+      "label": "Tcg recovery compatibility",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_tcg_recovery_compatibility.tscn"
+        ]
+      ],
+      "marker": "^TCG RECOVERY COMPATIBILITY: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:hover_modes",
+      "runner": "tcg",
+      "selector": "hover_modes",
+      "label": "Hover modes",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_hover_modes.tscn"
+        ]
+      ],
+      "marker": "^HOVER MODES: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:android_round33",
+      "runner": "tcg",
+      "selector": "android_round33",
+      "label": "Android round33",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_android_round33.tscn"
+        ]
+      ],
+      "marker": "^ANDROID ROUND33: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:card_inspection",
+      "runner": "tcg",
+      "selector": "card_inspection",
+      "label": "Card inspection",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_card_inspection.tscn"
+        ]
+      ],
+      "marker": "^CARD INSPECTION: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:elements_polish",
+      "runner": "tcg",
+      "selector": "elements_polish",
+      "label": "Elements polish",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_polish.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS POLISH: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:android_bugs",
+      "runner": "tcg",
+      "selector": "android_bugs",
+      "label": "Android bugs",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_android_bugs.tscn"
+        ]
+      ],
+      "marker": "^ANDROID BUGS: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:championship_rewards",
+      "runner": "tcg",
+      "selector": "championship_rewards",
+      "label": "Championship rewards",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "tools/verify_championship_rewards.tscn"
+        ],
+        [
+          "tools/verify_championship_rewards.tscn",
+          "--",
+          "--recover"
+        ]
+      ],
+      "marker": "^CHAMPIONSHIP REWARDS: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:reward_batch_restart",
+      "runner": "tcg",
+      "selector": "reward_batch_restart",
+      "label": "Reward batch restart",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "tools/verify_reward_batch_restart.tscn"
+        ],
+        [
+          "tools/verify_reward_batch_restart.tscn",
+          "--",
+          "--recover"
+        ]
+      ],
+      "marker": "^REWARD BATCH RESTART: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:android_feedback",
+      "runner": "tcg",
+      "selector": "android_feedback",
+      "label": "Android feedback",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_android_feedback.tscn"
+        ]
+      ],
+      "marker": "^ANDROID FEEDBACK: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tcg_event_rows",
+      "runner": "tcg",
+      "selector": "tcg_event_rows",
+      "label": "Tcg event rows",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_event_rows.tscn"
+        ]
+      ],
+      "marker": "^TCG EVENT ROW CONTRACT: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tcg_event_rows_performance",
+      "runner": "tcg",
+      "selector": "tcg_event_rows_performance",
+      "label": "Tcg event rows performance",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/bench_tcg_event_rows.tscn"
+        ]
+      ],
+      "marker": "^TCG EVENT ROWS: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tcg_live_journal_autosave",
+      "runner": "tcg",
+      "selector": "tcg_live_journal_autosave",
+      "label": "Tcg live journal autosave",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_tcg_live_journal_performance.tscn",
+          "--",
+          "--autosave-only"
+        ],
+        [
+          "tools/verify_tcg_live_journal_performance.tscn",
+          "--",
+          "--autosave-only",
+          "--recover"
+        ]
+      ],
+      "marker": "^TCG LIVE JOURNAL PERFORMANCE: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:tcg_journal_state_equality",
+      "runner": "tcg",
+      "selector": "tcg_journal_state_equality",
+      "label": "Tcg journal state equality",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_tcg_journal_state_equality.tscn"
+        ]
+      ],
+      "marker": "^TCG JOURNAL STATE EQUALITY: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tcg_snapshot_operations",
+      "runner": "tcg",
+      "selector": "tcg_snapshot_operations",
+      "label": "Tcg snapshot operations",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_snapshot_operations.tscn"
+        ]
+      ],
+      "marker": "^TCG SNAPSHOT OPERATIONS: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tcg_journal_export_cache",
+      "runner": "tcg",
+      "selector": "tcg_journal_export_cache",
+      "label": "Tcg journal export cache",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_tcg_journal_export_cache.tscn"
+        ]
+      ],
+      "marker": "^TCG JOURNAL EXPORT CACHE: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tcg_event_encoding",
+      "runner": "tcg",
+      "selector": "tcg_event_encoding",
+      "label": "Tcg event encoding",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/bench_tcg_event_encoding.tscn"
+        ]
+      ],
+      "marker": "^TCG EVENT ENCODING: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tcg_live_journal_timed",
+      "runner": "tcg",
+      "selector": "tcg_live_journal_timed",
+      "label": "Tcg live journal timed",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_tcg_live_journal_restart.tscn",
+          "--",
+          "--timed"
+        ],
+        [
+          "tools/verify_tcg_live_journal_restart.tscn",
+          "--",
+          "--timed",
+          "--recover"
+        ]
+      ],
+      "marker": "^TCG LIVE JOURNAL RESTART: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:tcg_journal_rollback",
+      "runner": "tcg",
+      "selector": "tcg_journal_rollback",
+      "label": "Tcg journal rollback",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_tcg_journal_rollback.tscn"
+        ]
+      ],
+      "marker": "^TCG JOURNAL ROLLBACK: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tcg_journal_performance",
+      "runner": "tcg",
+      "selector": "tcg_journal_performance",
+      "label": "Tcg journal performance",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/bench_tcg_command_journal.tscn"
+        ]
+      ],
+      "marker": "^TCG JOURNAL PERFORMANCE: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tcg_journal_precision",
+      "runner": "tcg",
+      "selector": "tcg_journal_precision",
+      "label": "Tcg journal precision",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_tcg_journal_precision.tscn"
+        ],
+        [
+          "tools/verify_tcg_journal_precision.tscn",
+          "--",
+          "--precision-read"
+        ]
+      ],
+      "marker": "^TCG JOURNAL PRECISION: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:tcg_live_journal_performance",
+      "runner": "tcg",
+      "selector": "tcg_live_journal_performance",
+      "label": "Tcg live journal performance",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_tcg_live_journal_performance.tscn"
+        ],
+        [
+          "tools/verify_tcg_live_journal_performance.tscn",
+          "--",
+          "--recover"
+        ]
+      ],
+      "marker": "^TCG LIVE JOURNAL PERFORMANCE: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:tcg_tutorial_recovery",
+      "runner": "tcg",
+      "selector": "tcg_tutorial_recovery",
+      "label": "Tcg tutorial recovery",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "tools/verify_tcg_tutorial_recovery.tscn"
+        ],
+        [
+          "tools/verify_tcg_tutorial_recovery.tscn",
+          "--",
+          "--finish"
+        ],
+        [
+          "tools/verify_tcg_tutorial_recovery.tscn",
+          "--",
+          "--recover"
+        ]
+      ],
+      "marker": "^TCG TUTORIAL RECOVERY: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 3
+    },
+    {
+      "id": "tcg:tcg_live_journal_restart",
+      "runner": "tcg",
+      "selector": "tcg_live_journal_restart",
+      "label": "Tcg live journal restart",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_tcg_live_journal_restart.tscn"
+        ],
+        [
+          "tools/verify_tcg_live_journal_restart.tscn",
+          "--",
+          "--recover"
+        ]
+      ],
+      "marker": "^TCG LIVE JOURNAL RESTART: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:tcg_tournament_checkpoint",
+      "runner": "tcg",
+      "selector": "tcg_tournament_checkpoint",
+      "label": "Tcg tournament checkpoint",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "tools/verify_tcg_tournament_checkpoint.tscn"
+        ],
+        [
+          "tools/verify_tcg_tournament_checkpoint.tscn",
+          "--",
+          "--tournament-read"
+        ]
+      ],
+      "marker": "^TCG TOURNAMENT CHECKPOINT: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:tcg_engine_journal",
+      "runner": "tcg",
+      "selector": "tcg_engine_journal",
+      "label": "Tcg engine journal",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_tcg_engine_journal.tscn"
+        ]
+      ],
+      "marker": "^TCG ENGINE JOURNAL: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:elements_chunk_cleanup",
+      "runner": "tcg",
+      "selector": "elements_chunk_cleanup",
+      "label": "Elements chunk cleanup",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_chunk_cleanup.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS CHUNK CLEANUP: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tutorial_director_recovery",
+      "runner": "tcg",
+      "selector": "tutorial_director_recovery",
+      "label": "Tutorial director recovery",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "tools/verify_tutorial_director_recovery.tscn"
+        ]
+      ],
+      "marker": "^TUTORIAL DIRECTOR RECOVERY: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:elements_recovery_performance",
+      "runner": "tcg",
+      "selector": "elements_recovery_performance",
+      "label": "Elements recovery performance",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_elements_recovery_performance.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS RECOVERY PERFORMANCE: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tcg_campaign_restart",
+      "runner": "tcg",
+      "selector": "tcg_campaign_restart",
+      "label": "Tcg campaign restart",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "tools/verify_tcg_campaign_restart.tscn"
+        ],
+        [
+          "tools/verify_tcg_campaign_restart.tscn",
+          "--",
+          "--recover"
+        ]
+      ],
+      "marker": "^TCG CAMPAIGN RESTART: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:card_skin_transactions",
+      "runner": "tcg",
+      "selector": "card_skin_transactions",
+      "label": "Card skin transactions",
+      "group": "Editors and mods",
+      "stages": [
+        [
+          "tools/verify_card_skin_transactions.tscn"
+        ]
+      ],
+      "marker": "^CARD SKIN TRANSACTIONS: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tcg_timer_restart",
+      "runner": "tcg",
+      "selector": "tcg_timer_restart",
+      "label": "Tcg timer restart",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_tcg_timer_restart.tscn"
+        ],
+        [
+          "tools/verify_tcg_timer_restart.tscn",
+          "--",
+          "--timer-read"
+        ]
+      ],
+      "marker": "^TCG TIMER RESTART: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:async_session_writer",
+      "runner": "tcg",
+      "selector": "async_session_writer",
+      "label": "Async session writer",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_async_session_writer.tscn"
+        ]
+      ],
+      "marker": "^ASYNC SESSION WRITER: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tcg_command_journal",
+      "runner": "tcg",
+      "selector": "tcg_command_journal",
+      "label": "Tcg command journal",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_tcg_command_journal.tscn"
+        ],
+        [
+          "tools/verify_tcg_command_journal.tscn",
+          "--",
+          "--journal-read"
+        ]
+      ],
+      "marker": "^TCG COMMAND JOURNAL: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:recovery_build_identity",
+      "runner": "tcg",
+      "selector": "recovery_build_identity",
+      "label": "Recovery build identity",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_recovery_build_identity.tscn"
+        ]
+      ],
+      "marker": "^RECOVERY BUILD IDENTITY: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:elements_customization_overlay",
+      "runner": "tcg",
+      "selector": "elements_customization_overlay",
+      "label": "Elements customization overlay",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_customization_overlay.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS CUSTOMIZATION OVERLAY: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tcg_settlement_restart",
+      "runner": "tcg",
+      "selector": "tcg_settlement_restart",
+      "label": "Tcg settlement restart",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_tcg_settlement_restart.tscn"
+        ],
+        [
+          "tools/verify_tcg_settlement_restart.tscn",
+          "--",
+          "--recover"
+        ]
+      ],
+      "marker": "^TCG SETTLEMENT RESTART: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:elements_unsaved_admission",
+      "runner": "tcg",
+      "selector": "elements_unsaved_admission",
+      "label": "Elements unsaved admission",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_elements_unsaved_admission.tscn",
+          "--",
+          "--write"
+        ],
+        [
+          "tools/verify_elements_unsaved_admission.tscn"
+        ]
+      ],
+      "marker": "(?s)^ELEMENTS UNSAVED ADMISSION WRITE: PASS \\(0 failures\\)$.*^ELEMENTS UNSAVED ADMISSION RESTART: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:tcg_match_checkpoint",
+      "runner": "tcg",
+      "selector": "tcg_match_checkpoint",
+      "label": "Tcg match checkpoint",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_tcg_match_checkpoint.tscn"
+        ],
+        [
+          "tools/verify_tcg_match_checkpoint.tscn",
+          "--",
+          "--checkpoint-read"
+        ]
+      ],
+      "marker": "(?s)^TCG MATCH CHECKPOINT: PASS \\(0 failures\\)$.*^TCG MATCH CHECKPOINT: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:elements_match_recovery",
+      "runner": "tcg",
+      "selector": "elements_match_recovery",
+      "label": "Elements match recovery",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "mods/iconic_elements/tests/verify_match_recovery.tscn"
+        ],
+        [
+          "mods/iconic_elements/tests/verify_match_recovery.tscn",
+          "--",
+          "--recover"
+        ]
+      ],
+      "marker": "(?s)^ELEMENTS AUTHORITATIVE RECOVERY: [0-9]+ checks; 0 failures$.*^ELEMENTS AUTHORITATIVE RECOVERY: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:elements_session_recovery",
+      "runner": "tcg",
+      "selector": "elements_session_recovery",
+      "label": "Elements session recovery",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_elements_session_recovery.tscn",
+          "--",
+          "--write"
+        ],
+        [
+          "tools/verify_elements_session_recovery.tscn"
+        ]
+      ],
+      "marker": "(?s)^ELEMENTS SESSION WRITE: PASS \\(0 failures\\)$.*^ELEMENTS SESSION RESTART: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:tcg_session_recovery",
+      "runner": "tcg",
+      "selector": "tcg_session_recovery",
+      "label": "Tcg session recovery",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_tcg_session_recovery.tscn"
+        ]
+      ],
+      "marker": "^TCG SESSION RECOVERY: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:active_session_store",
+      "runner": "tcg",
+      "selector": "active_session_store",
+      "label": "Active session store",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_active_session_store.tscn",
+          "--",
+          "--write"
+        ],
+        [
+          "tools/verify_active_session_store.tscn"
+        ]
+      ],
+      "marker": "(?s)^ACTIVE SESSION WRITE: PASS \\(0 failures\\)$.*^ACTIVE SESSION RESTART: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:minigame_pause_lifecycle",
+      "runner": "tcg",
+      "selector": "minigame_pause_lifecycle",
+      "label": "Minigame pause lifecycle",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_minigame_pause_lifecycle.tscn"
+        ]
+      ],
+      "marker": "^MINIGAME PAUSE LIFECYCLE: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:ability_hit_audio",
+      "runner": "tcg",
+      "selector": "ability_hit_audio",
+      "label": "Ability hit audio",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_ability_hit_audio.tscn"
+        ]
+      ],
+      "marker": "^ABILITY HIT AUDIO: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:inspection_context",
+      "runner": "tcg",
+      "selector": "inspection_context",
+      "label": "Inspection context",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_inspection_context.tscn"
+        ]
+      ],
+      "marker": "^INSPECTION CONTEXT: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:currency_accounts",
+      "runner": "tcg",
+      "selector": "currency_accounts",
+      "label": "Currency accounts",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_currency_accounts.tscn"
+        ]
+      ],
+      "marker": "^CURRENCY ACCOUNTS: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:campaign_foresight",
+      "runner": "tcg",
+      "selector": "campaign_foresight",
+      "label": "Campaign foresight",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "mods/iconic_elements/tests/verify_campaign_foresight.tscn"
+        ]
+      ],
+      "marker": "^CAMPAIGN FORESIGHT: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:area33",
+      "runner": "tcg",
+      "selector": "area33",
+      "label": "Area33",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_area33.tscn"
+        ]
+      ],
+      "marker": "^AREA33: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:ui33",
+      "runner": "tcg",
+      "selector": "ui33",
+      "label": "Ui33",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_ui33.tscn"
+        ]
+      ],
+      "marker": "^UI33: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:iconic_elements_ui32",
+      "runner": "tcg",
+      "selector": "iconic_elements_ui32",
+      "label": "Iconic elements ui32",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_elements_ui32.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS UI32: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:iconic_elements_ux29",
+      "runner": "tcg",
+      "selector": "iconic_elements_ux29",
+      "label": "Iconic elements ux29",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_ux29.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS UX29: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:iconic_elements_resume",
+      "runner": "tcg",
+      "selector": "iconic_elements_resume",
+      "label": "Iconic elements resume",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "mods/iconic_elements/tests/verify_resume_lifecycle.tscn"
+        ]
+      ],
+      "marker": "^RESUME LIFECYCLE: [0-9]+ checks, 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:iconic_elements_av",
+      "runner": "tcg",
+      "selector": "iconic_elements_av",
+      "label": "Iconic elements av",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "mods/iconic_elements/tests/verify_semantic_av.tscn"
+        ]
+      ],
+      "marker": "^SEMANTIC AV: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:modpacks",
+      "runner": "tcg",
+      "selector": "modpacks",
+      "label": "Modpacks",
+      "group": "Editors and mods",
+      "stages": [
+        [
+          "tools/verify_modpacks.tscn"
+        ]
+      ],
+      "marker": "^RESULT: PASS \\([0-9]+ checks\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:mod_extension_contracts",
+      "runner": "tcg",
+      "selector": "mod_extension_contracts",
+      "label": "Mod extension contracts",
+      "group": "Editors and mods",
+      "stages": [
+        [
+          "tools/verify_mod_extension_contracts.tscn"
+        ]
+      ],
+      "marker": "^MOD EXTENSION CONTRACTS: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:ruleset_host_lifecycle",
+      "runner": "tcg",
+      "selector": "ruleset_host_lifecycle",
+      "label": "Ruleset host lifecycle",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_ruleset_host_lifecycle.tscn"
+        ]
+      ],
+      "marker": "^RULESET HOST LIFECYCLE: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:cross_game_settings_vfx",
+      "runner": "tcg",
+      "selector": "cross_game_settings_vfx",
+      "label": "Cross game settings vfx",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_cross_game_settings_vfx.tscn"
+        ]
+      ],
+      "marker": "^CROSS GAME SETTINGS VFX: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:mini_game_slot_versions",
+      "runner": "tcg",
+      "selector": "mini_game_slot_versions",
+      "label": "Mini game slot versions",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_mini_game_slot_versions.tscn"
+        ]
+      ],
+      "marker": "^MINI GAME SLOT VERSIONS: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:mini_game_progress_restart",
+      "runner": "tcg",
+      "selector": "mini_game_progress_restart",
+      "label": "Mini game progress restart",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_mini_game_progress_restart.tscn",
+          "--",
+          "--write"
+        ],
+        [
+          "tools/verify_mini_game_progress_restart.tscn"
+        ]
+      ],
+      "marker": "(?s)^MINI GAME PROGRESS WRITE: PASS \\(0 failures\\)$.*^MINI GAME PROGRESS RESTART: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:asset_picker_virtualization",
+      "runner": "tcg",
+      "selector": "asset_picker_virtualization",
+      "label": "Asset picker virtualization",
+      "group": "Editors and mods",
+      "stages": [
+        [
+          "tools/verify_asset_picker_virtualization.tscn"
+        ]
+      ],
+      "marker": "^ASSET PICKER VIRTUALIZATION: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:arena_brawl_runtime",
+      "runner": "tcg",
+      "selector": "arena_brawl_runtime",
+      "label": "Arena brawl runtime",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_arena_brawl_runtime.tscn"
+        ]
+      ],
+      "marker": "^ARENA BRAWL RUNTIME: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:empire_runtime",
+      "runner": "tcg",
+      "selector": "empire_runtime",
+      "label": "Empire runtime",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_empire_runtime.tscn"
+        ]
+      ],
+      "marker": "^EMPIRE RUNTIME: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:gameplay_device_actions",
+      "runner": "tcg",
+      "selector": "gameplay_device_actions",
+      "label": "Gameplay device actions",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_gameplay_device_actions.tscn"
+        ]
+      ],
+      "marker": "^GAMEPLAY DEVICE ACTIONS: PASS \\(0 failures; native=true\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:mini_game_progress",
+      "runner": "tcg",
+      "selector": "mini_game_progress",
+      "label": "Mini game progress",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_mini_game_progress.tscn"
+        ]
+      ],
+      "marker": "^MINI GAME PROGRESS: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:runtime_work_budget",
+      "runner": "tcg",
+      "selector": "runtime_work_budget",
+      "label": "Runtime work budget",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_runtime_work_budget.tscn"
+        ]
+      ],
+      "marker": "^RUNTIME WORK BUDGET: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:card_browser_artwork",
+      "runner": "tcg",
+      "selector": "card_browser_artwork",
+      "label": "Card browser artwork",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_card_browser_artwork.tscn"
+        ]
+      ],
+      "marker": "^CARD BROWSER ARTWORK: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:mini_game_ui",
+      "runner": "tcg",
+      "selector": "mini_game_ui",
+      "label": "Mini game ui",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_mini_game_ui_descriptors.tscn"
+        ]
+      ],
+      "marker": "^MINI GAME UI DESCRIPTORS: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:minigame_rebinding",
+      "runner": "tcg",
+      "selector": "minigame_rebinding",
+      "label": "Minigame rebinding",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_minigame_rebinding.tscn"
+        ]
+      ],
+      "marker": "^MINIGAME REBINDING: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:coin_flip",
+      "runner": "tcg",
+      "selector": "coin_flip",
+      "label": "Coin flip",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_coin_flip_contract.tscn"
+        ]
+      ],
+      "marker": "^COIN FLIP CONTRACT: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:score_history",
+      "runner": "tcg",
+      "selector": "score_history",
+      "label": "Score history",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "tools/verify_score_history.tscn"
+        ]
+      ],
+      "marker": "^SCORE HISTORY: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:iconic_elements_refresh_work",
+      "runner": "tcg",
+      "selector": "iconic_elements_refresh_work",
+      "label": "Iconic elements refresh work",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_iconic_elements_refresh_work.tscn"
+        ]
+      ],
+      "marker": "^ICONIC ELEMENTS REFRESH WORK: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:ui_consistency",
+      "runner": "tcg",
+      "selector": "ui_consistency",
+      "label": "Ui consistency",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_ui_consistency.tscn"
+        ]
+      ],
+      "marker": "^UI CONSISTENCY: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:faction_orbs",
+      "runner": "tcg",
+      "selector": "faction_orbs",
+      "label": "Faction orbs",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_faction_orbs.tscn"
+        ]
+      ],
+      "marker": "^TCG FACTION ORBS: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:profile_bound_persistence",
+      "runner": "tcg",
+      "selector": "profile_bound_persistence",
+      "label": "Profile bound persistence",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_profile_bound_persistence.tscn"
+        ]
+      ],
+      "marker": "^PROFILE-BOUND PERSISTENCE: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:raise_dead_picker",
+      "runner": "tcg",
+      "selector": "raise_dead_picker",
+      "label": "Raise dead picker",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_raise_dead_picker.tscn"
+        ]
+      ],
+      "marker": "^RAISE DEAD PICKER: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:specialized_action_admission",
+      "runner": "tcg",
+      "selector": "specialized_action_admission",
+      "label": "Specialized action admission",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_specialized_action_admission.tscn"
+        ]
+      ],
+      "marker": "^TCG SPECIALIZED ACTION ADMISSION: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:specialized_action_transport",
+      "runner": "tcg",
+      "selector": "specialized_action_transport",
+      "label": "Specialized action transport",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_specialized_action_transport.tscn"
+        ]
+      ],
+      "marker": "^TCG SPECIALIZED ACTION TRANSPORT: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:asset_picker_filters",
+      "runner": "tcg",
+      "selector": "asset_picker_filters",
+      "label": "Asset picker filters",
+      "group": "Editors and mods",
+      "stages": [
+        [
+          "tools/verify_asset_picker_filters.tscn"
+        ]
+      ],
+      "marker": "^ASSET PICKER FILTERS: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:iconic_elements_collection_layout",
+      "runner": "tcg",
+      "selector": "iconic_elements_collection_layout",
+      "label": "Iconic elements collection layout",
+      "group": "UI and input",
+      "stages": [
+        [
+          "mods/iconic_elements/tests/verify_collection_layout.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS COLLECTION LAYOUT: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:grave_action_transport",
+      "runner": "tcg",
+      "selector": "grave_action_transport",
+      "label": "Grave action transport",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_grave_action_transport.tscn"
+        ]
+      ],
+      "marker": "^TCG GRAVE ACTION TRANSPORT: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:graveyard_action_admission",
+      "runner": "tcg",
+      "selector": "graveyard_action_admission",
+      "label": "Graveyard action admission",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_graveyard_action_admission.tscn"
+        ]
+      ],
+      "marker": "^TCG GRAVEYARD ACTION ADMISSION: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:restless_bones_admission",
+      "runner": "tcg",
+      "selector": "restless_bones_admission",
+      "label": "Restless bones admission",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_restless_bones_admission.tscn"
+        ]
+      ],
+      "marker": "^TCG RESTLESS BONES ADMISSION: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:deck_profile_safety",
+      "runner": "tcg",
+      "selector": "deck_profile_safety",
+      "label": "Deck profile safety",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_deck_profile_safe_persistence.tscn"
+        ]
+      ],
+      "marker": "^RESULT: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:filter_chip_layout",
+      "runner": "tcg",
+      "selector": "filter_chip_layout",
+      "label": "Filter chip layout",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_filter_chip_layout.tscn"
+        ]
+      ],
+      "marker": "^RESULT: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:deck_xl",
+      "runner": "tcg",
+      "selector": "deck_xl",
+      "label": "Deck xl",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_deckxl.tscn"
+        ]
+      ],
+      "marker": "^RESULT: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:deck_portrait",
+      "runner": "tcg",
+      "selector": "deck_portrait",
+      "label": "Deck portrait",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_deck_portrait.tscn"
+        ]
+      ],
+      "marker": "^Deck portrait verification: 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:deck_selection",
+      "runner": "tcg",
+      "selector": "deck_selection",
+      "label": "Deck selection",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_deck_selection.tscn"
+        ]
+      ],
+      "marker": "^RESULT: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:deck_edit_session",
+      "runner": "tcg",
+      "selector": "deck_edit_session",
+      "label": "Deck edit session",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_player_deck_editing_session.tscn"
+        ]
+      ],
+      "marker": "^RESULT: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:ruleset_host",
+      "runner": "tcg",
+      "selector": "ruleset_host",
+      "label": "Ruleset host",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "mods/iconic_elements/tests/verify_ruleset_host.tscn"
+        ]
+      ],
+      "marker": "^Ruleset host: [0-9]+ checks, 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:presentation_lifecycle",
+      "runner": "tcg",
+      "selector": "presentation_lifecycle",
+      "label": "Presentation lifecycle",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_presentation_lifecycle.tscn"
+        ]
+      ],
+      "marker": "^PRESENTATION LIFECYCLE CHECKS PASSED$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:particle_runtime_quality",
+      "runner": "tcg",
+      "selector": "particle_runtime_quality",
+      "label": "Particle runtime quality",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_particle_runtime_quality.tscn"
+        ]
+      ],
+      "marker": "^PARTICLE RUNTIME QUALITY: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:presentation_model",
+      "runner": "tcg",
+      "selector": "presentation_model",
+      "label": "Presentation model",
+      "group": "UI and input",
+      "stages": [
+        [
+          "mods/iconic_elements/tests/verify_presentation_model.tscn"
+        ]
+      ],
+      "marker": "^Presentation model checks: 0 failure\\(s\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:core_shop_restart",
+      "runner": "tcg",
+      "selector": "core_shop_restart",
+      "label": "Core shop restart",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_core_shop_restart.tscn",
+          "--",
+          "--shop-transaction-phase=prepare"
+        ],
+        [
+          "tools/verify_core_shop_restart.tscn",
+          "--",
+          "--shop-transaction-phase=recover"
+        ]
+      ],
+      "marker": "^CORE SHOP RESTART: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:core_shop_transactions",
+      "runner": "tcg",
+      "selector": "core_shop_transactions",
+      "label": "Core shop transactions",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_core_shop_transactions.tscn"
+        ]
+      ],
+      "marker": "^CORE SHOP TRANSACTIONS: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:dropdown",
+      "runner": "tcg",
+      "selector": "dropdown",
+      "label": "Dropdown",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_dropdown.tscn"
+        ]
+      ],
+      "marker": "^Dropdown verification: 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:editor_dropdown",
+      "runner": "tcg",
+      "selector": "editor_dropdown",
+      "label": "Editor dropdown",
+      "group": "Editors and mods",
+      "stages": [
+        [
+          "tools/verify_editor_dropdown_layout.tscn"
+        ]
+      ],
+      "marker": "^Editor dropdown layout: 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:particle_editor",
+      "runner": "tcg",
+      "selector": "particle_editor",
+      "label": "Particle editor",
+      "group": "Editors and mods",
+      "stages": [
+        [
+          "tools/verify_particle_editor.tscn"
+        ]
+      ],
+      "marker": "^PARTICLE EDITOR: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:mod_currencies",
+      "runner": "tcg",
+      "selector": "mod_currencies",
+      "label": "Mod currencies",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_mod_currencies.tscn"
+        ]
+      ],
+      "marker": "^MOD CURRENCIES: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:iconic_elements_oracle",
+      "runner": "tcg",
+      "selector": "iconic_elements_oracle",
+      "label": "Iconic elements oracle",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "mods/iconic_elements/tests/verify_oracle.tscn"
+        ]
+      ],
+      "marker": "^ICONIC ELEMENTS ORACLE: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:mod_presentation_api",
+      "runner": "tcg",
+      "selector": "mod_presentation_api",
+      "label": "Mod presentation api",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_mod_presentation_api.tscn"
+        ]
+      ],
+      "marker": "^MOD PRESENTATION API: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:mod_achievements",
+      "runner": "tcg",
+      "selector": "mod_achievements",
+      "label": "Mod achievements",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_mod_achievements.tscn"
+        ]
+      ],
+      "marker": "^MOD ACHIEVEMENTS: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:profile_lifecycle",
+      "runner": "tcg",
+      "selector": "profile_lifecycle",
+      "label": "Profile lifecycle",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_profile_lifecycle.tscn"
+        ]
+      ],
+      "marker": "^PROFILE LIFECYCLE: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:illustrated_log",
+      "runner": "tcg",
+      "selector": "illustrated_log",
+      "label": "Illustrated log",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_illustrated_combat_log.tscn"
+        ]
+      ],
+      "marker": "^ILLUSTRATED COMBAT LOG: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:iconic_elements_interactions",
+      "runner": "tcg",
+      "selector": "iconic_elements_interactions",
+      "label": "Iconic elements interactions",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "mods/iconic_elements/tests/verify_card_interactions.tscn"
+        ]
+      ],
+      "marker": "^ICONIC ELEMENTS CARD INTERACTIONS: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:iconic_elements_onboarding",
+      "runner": "tcg",
+      "selector": "iconic_elements_onboarding",
+      "label": "Iconic elements onboarding",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "mods/iconic_elements/tests/verify_onboarding.tscn"
+        ]
+      ],
+      "marker": "^ICONIC ELEMENTS ONBOARDING: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:iconic_elements_symbols",
+      "runner": "tcg",
+      "selector": "iconic_elements_symbols",
+      "label": "Iconic elements symbols",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "mods/iconic_elements/tests/verify_symbols.tscn"
+        ]
+      ],
+      "marker": "^ICONIC ELEMENTS SYMBOLS: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:iconic_elements_collection",
+      "runner": "tcg",
+      "selector": "iconic_elements_collection",
+      "label": "Iconic elements collection",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "mods/iconic_elements/tests/verify_collection.tscn"
+        ]
+      ],
+      "marker": "^ICONIC ELEMENTS COLLECTION: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:iconic_elements_flow",
+      "runner": "tcg",
+      "selector": "iconic_elements_flow",
+      "label": "Iconic elements flow",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "mods/iconic_elements/tests/verify_season_flow.tscn"
+        ]
+      ],
+      "marker": "^ICONIC ELEMENTS SEASON FLOW: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:iconic_elements_editing",
+      "runner": "tcg",
+      "selector": "iconic_elements_editing",
+      "label": "Iconic elements editing",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "mods/iconic_elements/tests/verify_customization.tscn"
+        ]
+      ],
+      "marker": "^ICONIC ELEMENTS EDITING: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:iconic_elements_ui",
+      "runner": "tcg",
+      "selector": "iconic_elements_ui",
+      "label": "Iconic elements ui",
+      "group": "UI and input",
+      "stages": [
+        [
+          "mods/iconic_elements/tests/verify_classic_presentation.tscn"
+        ]
+      ],
+      "marker": "^ICONIC ELEMENTS CLASSIC UI: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:iconic_elements_privacy",
+      "runner": "tcg",
+      "selector": "iconic_elements_privacy",
+      "label": "Iconic elements privacy",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "mods/iconic_elements/tests/verify_privacy.tscn"
+        ]
+      ],
+      "marker": "^ICONIC ELEMENTS PRIVACY: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:iconic_elements_catalogue",
+      "runner": "tcg",
+      "selector": "iconic_elements_catalogue",
+      "label": "Iconic elements catalogue",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "mods/iconic_elements/tests/verify_vanilla_catalog.tscn"
+        ]
+      ],
+      "marker": "^ICONIC ELEMENTS ORIGINAL CATALOGUE: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:iconic_elements_rewards",
+      "runner": "tcg",
+      "selector": "iconic_elements_rewards",
+      "label": "Iconic elements rewards",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "mods/iconic_elements/tests/verify_rewards.tscn"
+        ]
+      ],
+      "marker": "^ICONIC ELEMENTS REWARDS: PASS \\([0-9]+ checks; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:iconic_elements",
+      "runner": "tcg",
+      "selector": "iconic_elements",
+      "label": "Iconic elements",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "mods/iconic_elements/tests/verify.tscn"
+        ]
+      ],
+      "marker": "^ICONIC ELEMENTS: PASS \\([0-9]+ checks; [0-9]+ core cards; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:menu_standards",
+      "runner": "tcg",
+      "selector": "menu_standards",
+      "label": "Menu standards",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_menu_standards.tscn"
+        ]
+      ],
+      "marker": "^MENU STANDARDS: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:menu_layout",
+      "runner": "tcg",
+      "selector": "menu_layout",
+      "label": "Menu layout",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_tcg_menu_layout.tscn"
+        ]
+      ],
+      "marker": "^TCG MENU LAYOUT: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:asset_manifest",
+      "runner": "tcg",
+      "selector": "asset_manifest",
+      "label": "Asset manifest",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_asset_manifest.tscn"
+        ]
+      ],
+      "marker": "^TCG ASSET MANIFEST: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:audio",
+      "runner": "tcg",
+      "selector": "audio",
+      "label": "Audio",
+      "group": "UI and input",
+      "stages": [
+        [
+          "--script",
+          "tools/verify_audio.gd"
+        ]
+      ],
+      "marker": "^=== PASSED ===$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 0
+    },
+    {
+      "id": "tcg:action_ui_context",
+      "runner": "tcg",
+      "selector": "action_ui_context",
+      "label": "Action ui context",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_action_ui_context.tscn"
+        ]
+      ],
+      "marker": "^ACTION UI CONTEXT: [0-9]+ checks; 0 failures$",
+      "tags": "Buttons Battle Radio reward contexts",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:elements_season_pages",
+      "runner": "tcg",
+      "selector": "elements_season_pages",
+      "label": "Elements season pages",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_season_pages.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS SEASON PAGES: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:elements_season_contract",
+      "runner": "tcg",
+      "selector": "elements_season_contract",
+      "label": "Elements season contract",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_season_contract.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS SEASON CONTRACT: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:elements_s25_native",
+      "runner": "tcg",
+      "selector": "elements_s25_native",
+      "label": "Elements s25 native",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_s25_native.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS S25 NATIVE: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1,
+      "prerequisites": "Requires an isolated native build with build_native.py --s25-development. Development binaries cannot be exported."
+    },
+    {
+      "id": "tcg:elements_s25_inventory",
+      "runner": "tcg",
+      "selector": "elements_s25_inventory",
+      "label": "Elements s25 inventory",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_s25_inventory.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS S25 INVENTORY: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:testing_editor",
+      "runner": "tcg",
+      "selector": "testing_editor",
+      "label": "Testing editor",
+      "group": "Editors and mods",
+      "stages": [
+        [
+          "tools/verify_testing_editor.tscn"
+        ]
+      ],
+      "marker": "^TESTING EDITOR: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:menu_action_button",
+      "runner": "tcg",
+      "selector": "menu_action_button",
+      "label": "Menu action button",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_menu_action_button.tscn"
+        ]
+      ],
+      "marker": "^MENU ACTION BUTTON: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:audio_lifecycle",
+      "runner": "tcg",
+      "selector": "audio_lifecycle",
+      "label": "Audio lifecycle",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_audio_lifecycle.tscn"
+        ]
+      ],
+      "marker": "^AUDIO LIFECYCLE: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:reveal",
+      "runner": "tcg",
+      "selector": "reveal",
+      "label": "Reveal",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_private_reveal.tscn"
+        ]
+      ],
+      "marker": "^TCG PRIVATE REVEAL: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:outcomes",
+      "runner": "tcg",
+      "selector": "outcomes",
+      "label": "Outcomes",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_attack_outcomes.tscn"
+        ]
+      ],
+      "marker": "^TCG ATTACK OUTCOMES: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:specials",
+      "runner": "tcg",
+      "selector": "specials",
+      "label": "Specials",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_special_effects.tscn"
+        ]
+      ],
+      "marker": "^TCG SPECIAL EFFECTS: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:lessons",
+      "runner": "tcg",
+      "selector": "lessons",
+      "label": "Lessons",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "tools/verify_tcg_tutorial_contracts.tscn"
+        ]
+      ],
+      "marker": "^TCG TUTORIAL CONTRACTS: PASS \\(0 failures; 5/5 sections\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tournament",
+      "runner": "tcg",
+      "selector": "tournament",
+      "label": "Tournament",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "tools/verify_tcg_tournament_contracts.tscn"
+        ]
+      ],
+      "marker": "^TCG TOURNAMENT CONTRACTS: PASS \\(0 failures; 3/3 sections\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:actions_rng",
+      "runner": "tcg",
+      "selector": "actions_rng",
+      "label": "Actions rng",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_action_rng_contracts.tscn"
+        ]
+      ],
+      "marker": "^TCG ACTION/RNG CONTRACTS: PASS \\(0 failures; 2/2 sections\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:presentation",
+      "runner": "tcg",
+      "selector": "presentation",
+      "label": "Presentation",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_tcg_presentation_persistence.tscn"
+        ]
+      ],
+      "marker": "^TCG PRESENTATION/PERSISTENCE: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:docs",
+      "runner": "tcg",
+      "selector": "docs",
+      "label": "Docs",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_doc_contracts.tscn"
+        ]
+      ],
+      "marker": "^TCG DOC CONTRACTS: PASS \\(0 failures; 6/6 sections\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:ward",
+      "runner": "tcg",
+      "selector": "ward",
+      "label": "Ward",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_preview_ward_contract.tscn"
+        ]
+      ],
+      "marker": "^TCG WARD PREVIEW CONTRACT: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:rules",
+      "runner": "tcg",
+      "selector": "rules",
+      "label": "Rules",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "--script",
+          "tools/verify_tcg_rules.gd"
+        ]
+      ],
+      "marker": "^FAILURES: none$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 0
+    },
+    {
+      "id": "tcg:canon",
+      "runner": "tcg",
+      "selector": "canon",
+      "label": "Canon",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_card_canon.tscn"
+        ]
+      ],
+      "marker": "^RESULT: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:undead",
+      "runner": "tcg",
+      "selector": "undead",
+      "label": "Undead",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_undead_rules.tscn"
+        ]
+      ],
+      "marker": "^Undead failures: 0$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:mending",
+      "runner": "tcg",
+      "selector": "mending",
+      "label": "Mending",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_mending_lifesteal.tscn"
+        ]
+      ],
+      "marker": "^Mending/Lifesteal failures: 0$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:parry",
+      "runner": "tcg",
+      "selector": "parry",
+      "label": "Parry",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_parry_counterattack.tscn"
+        ]
+      ],
+      "marker": "^Parry counterattack verification: 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:sanguine",
+      "runner": "tcg",
+      "selector": "sanguine",
+      "label": "Sanguine",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_sanguine_cap.tscn"
+        ]
+      ],
+      "marker": "^Sanguine/AI/UI failures: 0$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:elements",
+      "runner": "tcg",
+      "selector": "elements",
+      "label": "Elements",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "--script",
+          "tools/test_element_ticks.gd"
+        ]
+      ],
+      "marker": "^ALL PASS \\(failures=0\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 0
+    },
+    {
+      "id": "tcg:bars",
+      "runner": "tcg",
+      "selector": "bars",
+      "label": "Bars",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_card_slot_bars.tscn"
+        ]
+      ],
+      "marker": "^RESULT: PASS \\([0-9]+ checks\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:stance_preview",
+      "runner": "tcg",
+      "selector": "stance_preview",
+      "label": "Stance preview",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_tcg_stance_preview.tscn"
+        ]
+      ],
+      "marker": "^TCG STANCE PREVIEW: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:aoe",
+      "runner": "tcg",
+      "selector": "aoe",
+      "label": "Aoe",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_aoe_targeting.tscn"
+        ]
+      ],
+      "marker": "^RESULT: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:lan",
+      "runner": "tcg",
+      "selector": "lan",
+      "label": "Lan",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_multiplayer_versions.tscn"
+        ]
+      ],
+      "marker": "^MULTIPLAYER VERSIONS: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tutorial",
+      "runner": "tcg",
+      "selector": "tutorial",
+      "label": "Tutorial",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "tools/verify_tutorial.tscn"
+        ]
+      ],
+      "marker": "^RESULT: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:help",
+      "runner": "tcg",
+      "selector": "help",
+      "label": "Help",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_help_menu.tscn"
+        ]
+      ],
+      "marker": "^RESULT: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "td:hover_work",
+      "runner": "td",
+      "selector": "hover_work",
+      "label": "Hover work",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_td_hover_work.tscn"
+        ]
+      ],
+      "marker": "^TD HOVER WORK: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "td:season_build",
+      "runner": "td",
+      "selector": "season_build",
+      "label": "Season build",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_td_seasons.tscn",
+          "--seasons=s25"
+        ]
+      ],
+      "marker": "^TD SEASON BUILD: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "td:seasons",
+      "runner": "td",
+      "selector": "seasons",
+      "label": "Seasons",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_td_seasons.tscn"
+        ],
+        [
+          "tools/verify_td_seasons_restart.tscn"
+        ]
+      ],
+      "marker": "(?s)^TD SEASONS: PASS \\(0 failures\\)$.*^TD SEASONS RESTART: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "td:rewards",
+      "runner": "td",
+      "selector": "rewards",
+      "label": "Rewards",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "tools/verify_td_rewards.tscn"
+        ]
+      ],
+      "marker": "^TD REWARDS: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "td:default_startup",
+      "runner": "td",
+      "selector": "default_startup",
+      "label": "Default startup",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_td_bounties.tscn"
+        ]
+      ],
+      "marker": "^TD BOUNTIES: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "td:cheats",
+      "runner": "td",
+      "selector": "cheats",
+      "label": "Cheats",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_td_cheats.tscn"
+        ]
+      ],
+      "marker": "^TD CHEATS: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "td:waves",
+      "runner": "td",
+      "selector": "waves",
+      "label": "Waves",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_td_wave_flow.tscn"
+        ]
+      ],
+      "marker": "^TD WAVES: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "td:range",
+      "runner": "td",
+      "selector": "range",
+      "label": "Range",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_td_range.tscn"
+        ]
+      ],
+      "marker": "^TD RANGE: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "td:combat",
+      "runner": "td",
+      "selector": "combat",
+      "label": "Combat",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_td_combat.tscn"
+        ]
+      ],
+      "marker": "^TD COMBAT: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "td:specials",
+      "runner": "td",
+      "selector": "specials",
+      "label": "Specials",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_td_specials.tscn"
+        ]
+      ],
+      "marker": "^TD SPECIALS: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "td:progress",
+      "runner": "td",
+      "selector": "progress",
+      "label": "Progress",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_td_progress.tscn"
+        ]
+      ],
+      "marker": "^TD PROGRESS: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "td:progress_restart",
+      "runner": "td",
+      "selector": "progress_restart",
+      "label": "Progress restart",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_td_progress_restart_write.tscn"
+        ],
+        [
+          "tools/verify_td_progress_restart_read.tscn"
+        ]
+      ],
+      "marker": "(?s)^TD PROGRESS WRITE: PASS \\(0 failures\\)$.*^TD PROGRESS RESTART: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "td:roster",
+      "runner": "td",
+      "selector": "roster",
+      "label": "Roster",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_td_roster.tscn"
+        ]
+      ],
+      "marker": "^TD ROSTER: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "td:named_decks",
+      "runner": "td",
+      "selector": "named_decks",
+      "label": "Named decks",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_td_named_decks.tscn"
+        ]
+      ],
+      "marker": "^TD NAMED DECKS: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "td:named_decks_restart",
+      "runner": "td",
+      "selector": "named_decks_restart",
+      "label": "Named decks restart",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_td_named_decks_restart_write.tscn"
+        ],
+        [
+          "tools/verify_td_named_decks_restart_read.tscn"
+        ]
+      ],
+      "marker": "(?s)^TD NAMED DECKS WRITE: PASS \\(0 failures\\)$.*^TD NAMED DECKS RESTART: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "td:campaign",
+      "runner": "td",
+      "selector": "campaign",
+      "label": "Campaign",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "tools/verify_td_campaign.tscn"
+        ]
+      ],
+      "marker": "^TD CAMPAIGN: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "td:ui",
+      "runner": "td",
+      "selector": "ui",
+      "label": "Ui",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_td_ui.tscn"
+        ]
+      ],
+      "marker": "^TD UI: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "td:battle",
+      "runner": "td",
+      "selector": "battle",
+      "label": "Battle",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_td_battle.tscn"
+        ]
+      ],
+      "marker": "^TD BATTLE: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "td:parse",
+      "runner": "td",
+      "selector": "parse",
+      "label": "Parse",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_scripts_parse.tscn"
+        ]
+      ],
+      "marker": "^RESULT: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "ui:ui34",
+      "runner": "ui",
+      "selector": "ui34",
+      "label": "Ui34",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_ui34.tscn"
+        ]
+      ],
+      "marker": "^UI34: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "ui:ui36_migration",
+      "runner": "ui",
+      "selector": "ui36_migration",
+      "label": "Ui36 migration",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_ui36_migration.tscn"
+        ]
+      ],
+      "marker": "^UI36 MIGRATION: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "ui:ui37",
+      "runner": "ui",
+      "selector": "ui37",
+      "label": "Ui37",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_ui37.tscn"
+        ]
+      ],
+      "marker": "^UI37: [0-9]+ checks, 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "ui:ui38",
+      "runner": "ui",
+      "selector": "ui38",
+      "label": "Ui38",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_ui38.tscn"
+        ]
+      ],
+      "marker": "^UI38: [0-9]+ checks, 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "ui:ui39",
+      "runner": "ui",
+      "selector": "ui39",
+      "label": "Ui39",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_ui39.tscn"
+        ]
+      ],
+      "marker": "^UI39: [0-9]+ checks, 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "ui:ui41",
+      "runner": "ui",
+      "selector": "ui41",
+      "label": "Ui41",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_ui41.tscn"
+        ]
+      ],
+      "marker": "^UI41 checks=[0-9]+ failures=0$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "ui:ui41_editors",
+      "runner": "ui",
+      "selector": "ui41_editors",
+      "label": "Ui41 editors",
+      "group": "Editors and mods",
+      "stages": [
+        [
+          "tools/verify_ui41_editors.tscn"
+        ]
+      ],
+      "marker": "^UI41 PRODUCTION ROUTES COMPLETE$",
+      "tags": "",
+      "requires_visible": true,
+      "scene_stages": 1
+    },
+    {
+      "id": "ui:ui41_filters",
+      "runner": "ui",
+      "selector": "ui41_filters",
+      "label": "Ui41 filters",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_ui41_filters.tscn"
+        ]
+      ],
+      "marker": "^UI41 GUI INTERACTION: 0 failures$",
+      "tags": "",
+      "requires_visible": true,
+      "scene_stages": 1
+    },
+    {
+      "id": "ui:ui41_render",
+      "runner": "ui",
+      "selector": "ui41_render",
+      "label": "Ui41 render",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_ui41_render.tscn"
+        ]
+      ],
+      "marker": "^UI41 PRODUCTION ROUTES COMPLETE$",
+      "tags": "",
+      "requires_visible": true,
+      "scene_stages": 1
+    },
+    {
+      "id": "ui:ui42",
+      "runner": "ui",
+      "selector": "ui42",
+      "label": "Ui42",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_ui42.tscn"
+        ]
+      ],
+      "marker": "^UI42: [0-9]+ checks, 0 failures$",
+      "tags": "",
+      "requires_visible": true,
+      "scene_stages": 1
+    },
+    {
+      "id": "ui:ui42_core",
+      "runner": "ui",
+      "selector": "ui42_core",
+      "label": "Ui42 core",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_ui42_core.tscn"
+        ]
+      ],
+      "marker": "^UI42 CORE: [0-9]+ checks, 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "ui:ui43",
+      "runner": "ui",
+      "selector": "ui43",
+      "label": "Ui43",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_ui43.tscn"
+        ]
+      ],
+      "marker": "^UI43: [0-9]+ checks, 0 failures$",
+      "tags": "",
+      "requires_visible": true,
+      "scene_stages": 1
+    },
+    {
+      "id": "ui:ui44",
+      "runner": "ui",
+      "selector": "ui44",
+      "label": "Ui44",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_ui44.tscn"
+        ]
+      ],
+      "marker": "^UI44: [0-9]+ checks, 0 failures$",
+      "tags": "",
+      "requires_visible": true,
+      "scene_stages": 1
+    },
+    {
+      "id": "ui:ui45",
+      "runner": "ui",
+      "selector": "ui45",
+      "label": "Ui45",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_ui45.tscn"
+        ]
+      ],
+      "marker": "^UI45: [0-9]+ checks, 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "ui:ui50",
+      "runner": "ui",
+      "selector": "ui50",
+      "label": "Ui50",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_ui50.tscn"
+        ]
+      ],
+      "marker": "^UI50 focused: [0-9]+ checks, 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "ui:ui_polish",
+      "runner": "ui",
+      "selector": "ui_polish",
+      "label": "Ui polish",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_ui_polish.tscn"
+        ]
+      ],
+      "marker": "^UI polish verification: 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "ui:dev_editor_menu",
+      "runner": "ui",
+      "selector": "dev_editor_menu",
+      "label": "Dev editor menu",
+      "group": "Editors and mods",
+      "stages": [
+        [
+          "tools/verify_dev_editor_menu.tscn"
+        ]
+      ],
+      "marker": "^RESULT: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    }
+  ],
+  "conditions": "Linux source checkout; separate processes; disposable profiles per check; restart stages share their check profile. Fixtures choose sizes, input and timing. Some logic checks have no visual UI. Visible runs use compatibility rendering and Dummy audio."
+}

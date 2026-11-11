@@ -1,0 +1,16 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -167,0 +168,2 @@
++ S25Restless(i16),
++ S25Recycle(i16,i16),
+@@ -182,0 +185,2 @@
++ GameMove::S25Restless(c)=>[10,c,0],
++ GameMove::S25Recycle(c,t)=>[11,c,t],
+@@ -199,0 +204,2 @@
++ 10=>GameMove::S25Restless(cmd[1]),
++ 11=>GameMove::S25Recycle(cmd[1],cmd[2]),
+@@ -3338 +3344,3 @@
+-            GameMove::S25Attack(c,t)=>{crate::iconic_s25::actions::attack(self,c,t);},
++            GameMove::S25Restless(c)=>{crate::iconic_s25::grave_actions::restless(self,c);},
++ GameMove::S25Recycle(c,t)=>{crate::iconic_s25::grave_actions::recycle(self,c,t);},
++ GameMove::S25Attack(c,t)=>{crate::iconic_s25::actions::attack(self,c,t);},

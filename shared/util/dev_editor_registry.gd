@@ -42,6 +42,10 @@ static func entries(game_context: int) -> Array[Dictionary]:
 			_add(out, "ib_stage_editor", "STAGE EDITOR", "script", "res://icon_brawl/scripts/ui/ib_stage_editor.gd")
 			_add(out, "card_editor", "CARD EDITOR", "card", "res://icons_tcg/scenes/deck_builder.tscn")
 
+	# Automated fixtures need a source checkout and isolated desktop child processes.
+	if OS.get_name() == "Linux" and not OS.has_feature("template") and FileAccess.file_exists(ProjectSettings.globalize_path("res://tools/ui_test_worker.py")):
+		_add(out, "testing_editor", "TESTING EDITOR", "script", "res://shared/ui/testing_editor/testing_editor.gd")
+
 	# The Mods screen's EDIT flow is shared by every native mini-game context.
 	if BuildProfile.has_mods_menu() and ResourceLoader.exists(MODPACK_PICKER_PATH):
 		_add(out, "modpack_editor", "MODPACK EDITOR", "modpack", MODPACK_EDITOR_PATH)

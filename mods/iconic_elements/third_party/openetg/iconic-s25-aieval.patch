@@ -1,0 +1,4 @@
+--- a/src/rs/src/aieval.rs
++++ b/src/rs/src/aieval.rs
+@@ -180,0 +181 @@
++			Skill::iconic_s25(index) => crate::iconic_s25::ai_value(index)*PREC,

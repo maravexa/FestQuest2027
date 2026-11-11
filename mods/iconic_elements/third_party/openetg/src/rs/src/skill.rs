@@ -731,6 +731,7 @@ pub enum Skill {
 	v_swarmhp,
 	v_thorn,
 	v_virusplague,
+	iconic_s25(i16),
 }
 
 #[derive(Clone, Copy)]
@@ -1030,6 +1031,7 @@ impl<'a> Display for SkillName<'a> {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		let &SkillName { sk, ctx, id } = self;
 		match sk {
+			Skill::iconic_s25(index) => f.write_str(crate::iconic_s25::DEFINITIONS[index as usize].name),
 			Skill::r#_tracedeath => Ok(()),
 			Skill::abomination => Ok(()),
 			Skill::absorbdmg => f.write_str("absorbdmg"),
@@ -1486,6 +1488,7 @@ impl Skill {
 
 	pub fn targeting(self, set: CardSet) -> Option<Tgt> {
 		Some(match self {
+			Self::iconic_s25(index) => match crate::iconic_s25::DEFINITIONS[index as usize].target {crate::iconic_s25::Target::Either=>tgt!(crea),crate::iconic_s25::Target::Enemy=>tgt!(and crea not own),crate::iconic_s25::Target::Ally|crate::iconic_s25::Target::OwnGrave=>tgt!(and crea own),_=>return None},
 			Self::acceleration => Tgt::crea,
 			Self::accretion => {
 				if set == CardSet::Open {
@@ -1762,6 +1765,7 @@ impl Skill {
 
 	fn proc_observed(self, ctx: &mut Game, c: i16, t: i16, data: &mut ProcData) {
 		match self {
+			Self::iconic_s25(index) => crate::iconic_s25::resolve(index,ctx,c,t),
 			Self::r#_tracedeath => {
 				ctx.incrStatus(ctx.turn, Stat::lives, 1);
 			}

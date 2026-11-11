@@ -1,17 +1,26 @@
 # Mini-game foundation audit and refactor
 
-Status: active; the performance batch is committed at `68d1b785`. Mara's selected
+Status: active. Performance is committed at `68d1b785`; the tested
 cross-ruleset conformance, mod/template hierarchy and active local bracket
-recovery batch is implemented and verified within the bounded source/Linux scope.
-Android acceptance follows these three. Core acceptance and downstream adoption
-remain open. Separate product follow-ups remain queued.
+recovery foundation is committed at `cac36638`. The shared action UI and source Testing Editor phases are included in this
+source sync batch. S25
+now has all 197 base programs, a separate sealed runtime and the actual player
+campaign, ownership/shop/deck/library, exact choice UI, six-tier progression,
+shared account, typed LAN and retained replay integration. Production admission
+requires the enabled child, installed platform engine and Original quest >=7.
+Source and export evidence is recorded in the [player integration audit](../audit/2026-11-11-elements-s25-player-integration.md);
+physical acceptance and broader balance/interaction acceptance remain open. Mara's code35 Android smoke
+report is positive so far. The signed [code36 S25 acceptance package](../audit/2026-11-11-elements-s25-android-acceptance.md)
+is published with all17 older builds retained; physical code36 acceptance remains open.
 
 Reconciled on 2026-11-09 against committed `main`
 `4def3d4881ea384c9087670ea9ad9489475e9141`. The recovery and Android feedback
 work is committed and pushed; earlier isolated-checkout/uncommitted descriptions
 are historical. The capture and autosave/barrier work is integrated and included
-in the performance commit accompanying this plan. Updated on 2026-11-10; dated
-reports retain the source state at measurement time. No push, release or tracker publication is part of this work. Disposable Linux
+in the performance commit accompanying this plan. Updated on 2026-11-11; dated
+reports retain the source state at measurement time. Source commit/push sync was authorized on 2026-11-11; no GitHub release is part
+of this work. Authorized versioned Android LAN publication is tracked in the
+acceptance report. Disposable Linux
 validation exports for the selected foundation batch are recorded separately.
 
 Scope: IconsTCG and IconicElements first, then IconsTD and Empire Icon. The
@@ -126,7 +135,8 @@ Iconic Elements is a minigame extension of the core card-game host, listed in
 Icons Mini Mods; its own list contains only its tuning children. Keep the faithful
 Original base available and S25/S26 declared as later unlockable seasons, without
 claiming or shipping their full future card content in this batch. Button-template,
-Battle Radio and reward-text follow-ups remain separate queued work.
+Battle Radio and reward-text follow-ups were subsequently implemented in the
+separate authorized UI phase described below.
 
 ## Completed scope and remaining boundaries
 
@@ -139,16 +149,16 @@ acceptance owners; a generic private-asset bundle or arbitrary engine is not imp
 | Selected area | Implemented contract | Remaining boundary |
 | --- | --- | --- |
 | Cross-ruleset conformance | Actual shared editor adapters, data retention/strict rejection, ownership/unload, profile/lifecycle, asset grid, audio/particle owners and touch/controller routes have focused checks. Concrete stale-grid and Elements hover-scroll defects are fixed; existing responsive text roles cover workspace actions. | Source, rendered Linux and stripped Linux package checks pass within the documented matrix. Linux simulation and dummy audio cannot establish Android touch, audible output or performance. |
-| Mod/template hierarchy | Overworld packs, minigames extending core games and tuning children have strict versioned parent identities, scoped menus/authoring and dependency lifecycle. Reviewed third-party TCG providers launch without Elements-specific routing. Native Elements overlay layers have deterministic ownership, profile precedence and frozen recovery. Four templates and the supported import/export contract are documented. | Manifests do not register code. Other core engines need explicit reviewed host integration. Private assets/arbitrary rules remain unsupported. Faithful Original is available; full S25/S26 content and future unlock behavior remain later work. |
+| Mod/template hierarchy | Overworld packs, minigames extending core games and tuning children have strict versioned parent identities, scoped menus/authoring and dependency lifecycle. Reviewed third-party TCG providers launch without Elements-specific routing. Native Elements overlay layers have deterministic ownership, profile precedence and frozen recovery. Four templates and the supported import/export contract are documented. | Manifests do not register code. Other core engines need explicit reviewed host integration. Private assets/arbitrary rules remain unsupported. Faithful Original is available; S25 is integrated as a sealed child with the availability unlock; S26 remains later work. |
 | Active local bracket recovery | Durable exact run/bracket/RNG and entrant decks; seeded admission before mount; authoritative live checkpoint; frozen terminal after-image and atomic profile advancement/rewards. New terminal v2 protects older readers; ordinary save compatibility is exact-bound and checked separately. | Supported local safe boundaries only. LAN, coroutine restoration, corruption repair, multiple-process writers and stronger power-loss guarantees remain unsupported. |
 
 ## Next priorities and dependencies
 
 | Order | Action | Completion evidence |
 | --- | --- | --- |
-| Next — Android acceptance | Use the final source after these three pass. Exercise Quick Play, timed play, Standard/XL, tutorials, Elements and local brackets through Back, background/foreground, OS termination/relaunch, profile switch and failed-write retry. Measure representative long matches and input/save latency. | Physical device access, fresh corresponding APK, real touch/controller/audio and lifecycle evidence. Record package/static, simulated and physical results separately. Historical session9 Android builds do not certify this batch. |
+| Device acceptance — remaining | Use the final source after these three pass. Exercise Quick Play, timed play, Standard/XL, tutorials, Elements and local brackets through Back, background/foreground, OS termination/relaunch, profile switch and failed-write retry. Measure representative long matches and input/save latency. | Physical device access, fresh corresponding APK, real touch/controller/audio and lifecycle evidence. Record package/static, simulated and physical results separately. Historical session9 Android builds do not certify this batch. |
 | After device evidence — performance budget | Decide an actual device budget before another history-ownership/native snapshot batch. TCG fresh capture still traverses growing history; Elements replay remains linear. | Preserve mutation detection, exact ordering/RNG, 32/33 rebase, rollback/fallback and cross-version fail-closed identities. Do not infer mobile budgets from desktop intervals. |
-| Separate product follow-ups | Button template, Battle Radio layout and reward-text investigation remain queued below. Full S25/S26 content/unlock design is later. | Use the user's requested examples and owning UI/policy contracts before implementation. |
+| Current authorized sequence | Shared buttons, Battle Radio and reward wording; then Testing Editor; then full S25 conversion/unlock/carousel. | Keep phases and evidence separate. The UI batch is described below. S26 remains later. |
 | Downstream adoption | IconsTD, then Empire Icon, follow core acceptance. | Cross-game presentation/simulation and consumer checks, rather than assuming TCG fixtures certify other engines. |
 
 Explicit corruption repair and Windows native/toolchain validation remain separate.
@@ -181,31 +191,52 @@ not a demonstrated behavior failure or a green result. A local commit without a
 push does not launch fresh remote CI. Rerunning that workflow or changing its
 installation/evidence handling requires a separately scoped action; no repair
 was bundled here. Physical Android/device access and Windows prerequisites remain acceptance
-blockers. The installed SDK's `adb devices -l` lists no connected Android device
-at this batch's handoff, so physical acceptance cannot start. No APK was installed.
+blockers for agent-observed acceptance. The installed SDK's `adb devices -l` listed no connected Android device at handoff; no APK was installed through ADB. Mara's subsequent code35 smoke report is recorded below, separately from exhaustive acceptance.
 Fresh Linux source/package evidence for this batch is recorded separately
 in its report; it is not Android or Windows acceptance. The historical headless
 dummy-texture/RID failure remains unexplained despite clean current runs.
 
-## Requested follow-ups — queued after performance
+## Authorized UI, Testing Editor and S25 sequence
 
-These are recorded follow-ups, distinct from this selected foundation batch. Keep
-them separate from completed recovery/performance work. Before implementation,
-use Mara's requested examples and the current screens to settle concrete
-behavior; do not invent missing layout or reward semantics.
+The foundation is preserved in local commit `cac36638642215dac75e5457dea3c604a6d7804f`,
+without a push. Code35 Android0.7.11 was published with previous builds retained;
+Mara reports it looks good so far. That smoke report does not close the broader
+physical acceptance matrix. The agent still has no connected ADB device.
 
-| Follow-up | Starting point and next action | Dependencies and acceptance |
+| Phase | Current state and next action | Dependencies and acceptance |
 | --- | --- | --- |
-| Shared button template | Audit [MenuStyle](../../shared/util/menu_style.gd) button variants, responsive text roles and existing shared controls; define the requested reusable template and migrate a bounded set of real IconsTCG/Elements screens. | Preserve useful dimensions, focus/disabled/pressed states, touch/controller actions and title-only menus. Follow the shared UI acceptance standard and review whole screens. Settle this before using the template in the queued layout work. |
-| Later Elements seasons | The selected batch delivers hierarchy, scopes, strict native tuning and templates. Preserve Original; design and author full S25/S26 content and earned unlock behavior in a later batch. | Metadata declares planned seasons without installing/unlocking them. New content must preserve IDs, native mechanics, profile/reward gates and recovery compatibility. |
-| Battle Radio layout | Review the requested layout in the [radio sheet](../../shared/ui/radio_dropdown.gd) and the compact-radio branch of the [jukebox panel](../../icons_tcg/ui/jukebox_panel.gd); agree the arrangement and adjust those owners. | Reuse the button/text standard. Check whole-screen narrow/wide and handheld layouts, transport/focus/navigation, mixer controls, scrolling/obscured content and dismissal while music continues. Current radio functionality is not evidence that the requested layout has been delivered. |
-| Reward text investigation | Reproduce the reported text in its actual result/mode, trace its display inputs through the [results presenter](../../icons_tcg/scripts/battle/battle_results_presenter.gd) and [frozen reward plan](../../icons_tcg/scripts/persistence/tcg_campaign_rewards.gd), and compare it with the authored reward policy. | Distinguish wording/display data from payout logic. Preserve ADR 0153 and frozen RNG/receipt/cursor behavior; check affected modes and interrupted/resumed results. The reported mismatch remains unverified here; no payout-policy change is implied. |
+| Shared action UI | Bounded button migration, Radio footer and reward breakdown implemented; see [batch evidence](../audit/2026-11-10-action-ui-followups.md), ADR0165/0166 and focused checks. | Native focus/disabled/release behavior, one click owner, semantic colors, passive widget ownership, true landscape/4:3 rendered context, unchanged reward settlement. Physical device acceptance remains separate. |
+| Testing Editor | Implemented as a source-only desktop developer editor with 204 current/retained selectors, search/groups, isolated child playback, logs, cancellation and evidence. See [feature evidence](../audit/2026-11-10-testing-editor.md). | Prepared imports/native prerequisites and pinned Linux Godot/Python; strict results and host-profile isolation. Source rendering is separate from physical Android. Catalogue presence does not imply all listed tests pass. |
+| Iconic Elements S25 | All 197 base cards have native programs and a playable child season. Actual quest-7 admission, fixed-surroundings carousel, shared deck/shop/library/results, typed battle choices, six tiers and atomic ownership/account/replay are implemented. See [current evidence](../audit/2026-11-11-elements-s25-player-integration.md), ADR0182–0184. | Retained Original inputs are unchanged; legacy S25 schema-1 runs migrate their wallet once and replay the retained engine. Linux production-template runtime and internal Android packaging are checked separately. Physical Android/LAN, Windows runtime and broad balance/interaction acceptance remain open. No release or push is implied. |
+| S26 — later | Planned extension after S25; no current full-content completion claim. | Retain the hierarchy and strict native tuning/template boundary already delivered. |
 
-The button template is the clearest shared dependency for subsequent UI changes.
-The reward investigation can be bounded independently. The foundational hierarchy/schema is delivered in the selected batch; future
-season content remains separate. Battle Radio needs its
-requested layout and responsive review. These priorities are an outline, not
-implementation performed by the performance commit.
+### S25 acceptance priorities
+
+The completed port covers 67 Icons, 37 Minions, 45 Gear and 48 Specials across
+six factions, with all 71 source keywords mapped under ADR0169–0179. Source
+inventory, explicit mappings and executable golden tests are distinct evidence.
+The dormant converter is not used. Full pairwise interaction/balance certification
+is not implied by complete program coverage.
+
+1. Use the properly versioned, signed Android acceptance update for device tests.
+   This is complete as [0.7.12/code36](../audit/2026-11-11-elements-s25-android-acceptance.md):
+   matching signer, verified full downloads and17 retained previous APKs. Finish
+   active games before updating: code35 Original checkpoints cannot resume on
+   code36; byte-preserving rejection was verified. Root source stamps/native
+   slots remain unchanged; no package was automatically installed.
+2. On physical Android, check quest-6/7 availability, child toggles and frozen
+   recovery, six-tier poster navigation, deck drafts/code/shop/account/results,
+   exact grave/launch/Disable controls, pause/background/restart and touch/audio/
+   Effects Off across landscape and 4:3 contexts. Simulated Linux input/rendering
+   and cross-compilation do not close this gate.
+3. Run two-device LAN acceptance: both seats/spectator privacy, exact choices,
+   presentation barrier, disconnect and mixed season/content rejection. Current
+   checks use real ENet on one Linux host; Windows is packaging-supported but
+   unbuilt/unexecuted locally. Preserve matching old platform artifacts for recovery.
+4. Tune provisional costs, six-faction starters/opponents and challenge balance
+   from play evidence. Add targeted interaction fixtures where play exposes gaps;
+   preserve source/native/RNG/replay identity when changing rules. No unresolved
+   broad mapping-policy question blocks this phase. S26 remains later.
 
 ## Downstream gates
 

@@ -176,7 +176,7 @@ func _build_ui() -> void:
 	add_child(bar)
 
 
-## The fixed bottom actions: CREATE (green) on the left half, EDIT then DELETE (red) splitting the
+## The fixed bottom mod actions: CREATE on the left half, EDIT then DELETE splitting the
 ## right half. They live OUTSIDE the ScrollContainer deliberately — with many packs installed the
 ## list scrolls, and the three actions that manage the list must not scroll away with it.
 ##
@@ -188,14 +188,12 @@ func _build_action_row() -> Control:
 	row.add_theme_constant_override("separation", 16)
 
 	_create_btn = _make_action_button("CREATE", CREATE_STRETCH, _on_create_pressed)
-	MenuStyle.style_start_button(_create_btn)
 	row.add_child(_create_btn)
 
 	_edit_btn = _make_action_button("EDIT", HALF_STRETCH, _on_edit_pressed)
 	row.add_child(_edit_btn)
 
 	_delete_btn = _make_action_button("DELETE", HALF_STRETCH, _on_delete_pressed)
-	MenuStyle.style_exit_button(_delete_btn)
 	row.add_child(_delete_btn)
 
 	return row
@@ -204,15 +202,12 @@ func _build_action_row() -> Control:
 ## One action button. Size flags are set AFTER MenuStyle, which writes size_flags_horizontal itself —
 ## setting them first is silently overwritten and leaves the button at its text width.
 func _make_action_button(text: String, stretch: float, on_pressed: Callable) -> Button:
-	var btn := Button.new()
-	btn.text = text
-	MenuStyle.style_menu_button(btn, 20, 0, BUTTON_MIN_HEIGHT)
+	var btn := MenuActionButton.make(text, on_pressed, {"intent":MenuActionButton.Intent.MOD,"font_size":20,"min_height":BUTTON_MIN_HEIGHT})
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.size_flags_stretch_ratio = stretch
-	btn.clip_text = true
-	btn.pressed.connect(on_pressed)
 	_sized_buttons.append(btn)
 	return btn
+
 
 
 ## Rebuilds just the pack rows, leaving the DEV TOOLS toggle at the top of the list in place.
@@ -398,7 +393,10 @@ func _apply_button_heights() -> void:
 	var h: int = maxi(BUTTON_MIN_HEIGHT, int(round(size.y * BUTTON_HEIGHT_RATIO)))
 	for b: Button in _sized_buttons:
 		if is_instance_valid(b) and b.custom_minimum_size.y != float(h):
-			b.custom_minimum_size.y = h
+			if b is MenuActionButton:
+				b.minimum_height = h
+				b._queue_layout()
+			else: b.custom_minimum_size.y = h
 
 
 func _apply_indicator(indicator: Label, on: bool) -> void:

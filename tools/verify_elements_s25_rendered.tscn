@@ -1,0 +1,4 @@
+[gd_scene load_steps=2 format=3]
+[ext_resource type="Script" path="res://tools/verify_elements_s25_rendered.gd" id="1"]
+[node name="S25Rendered" type="Node"]
+script = ExtResource("1")

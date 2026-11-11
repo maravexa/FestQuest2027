@@ -1,0 +1,46 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -555,0 +556 @@
++    pub s25: Rc<crate::iconic_s25::State>,
+@@ -583,0 +585 @@
++            s25:self.s25.clone(),
+@@ -626,0 +629 @@
++            s25:Rc::new(Default::default()),
+@@ -793,0 +797 @@
++		if !self.s25.is_empty() {self.s25.hash(&mut hasher);}
+@@ -1400,0 +1405 @@
++        if self.is_iconic_s25() && !crate::iconic_s25::legal_target(self,c,t) {return false;}
+@@ -1649,0 +1655 @@
++    pub fn is_iconic_s25(&self)->bool {core::ptr::eq(self.cards,&crate::iconic_s25::DEVELOPMENT_SET)}
+@@ -1832 +1838,2 @@
+-			.saturating_add(self.proc_pure(Event::Buff, id, 0));
++			.saturating_add(self.proc_pure(Event::Buff, id, 0))
++            .saturating_add(if self.is_iconic_s25() {crate::iconic_s25::attack_adjustment(self,id)}else{0});
+@@ -2100 +2107,5 @@
+-	pub fn dmg_die(&mut self, mut id: i16, dmg: i16, dontdie: bool) -> i16 {
++    pub fn dmg_die(&mut self,id:i16,dmg:i16,dontdie:bool)->i16 {self.s25_dmg_impl(id,dmg,dontdie,false)}
++    pub fn s25_direct_damage(&mut self,id:i16,dmg:i16)->i16 {self.s25_dmg_impl(id,dmg,false,true)}
++    fn s25_dmg_impl(&mut self,mut id:i16,dmg:i16,dontdie:bool,direct:bool)->i16 {
++        if self.is_iconic_s25() && dmg>0 && self.presentation_context.1==1 && crate::iconic_s25::roll_dodge(self,id) {return 0;}
++        let dmg=if self.is_iconic_s25() && !direct {crate::iconic_s25::modify_damage(self,id,dmg,self.presentation_context.1==2)}else{dmg};
+@@ -2120,0 +2132 @@
++        if self.is_iconic_s25() && realdmg>0 {crate::iconic_s25::erode_overheal(self,id,realdmg);}
+@@ -2195 +2207,3 @@
+-	pub fn new_thing(&mut self, code: i16, owner: i16) -> i16 {
++    pub fn new_thing(&mut self,code:i16,owner:i16)->i16 {let thing=self.printed_thing(code,owner);self.new_id(Rc::new(thing))}
++    pub fn reset_card(&mut self,id:i16) {let fresh=self.printed_thing(self.get(id,Stat::card),self.get_owner(id));*self.get_thing_mut(id)=fresh;}
++    fn printed_thing(&self,code:i16,owner:i16)->ThingData {
+@@ -2213 +2227 @@
+-		self.new_id(Rc::new(thing))
++		thing
+@@ -2933,0 +2948 @@
++            if self.is_iconic_s25() {crate::iconic_s25::owner_start(self,next);}
+@@ -3059 +3074,3 @@
+-				self.v_attack(cr, &data);
++                if self.is_iconic_s25() {
++                    crate::iconic_s25::attack_unit(self,cr,&data);
++                } else {self.v_attack(cr,&data);}
+@@ -3163,0 +3181 @@
++                    if self.is_iconic_s25() {crate::iconic_s25::consume_temporary(self,id,element as i8+1,-delta);}
+@@ -3293,0 +3312 @@
++                if self.is_iconic_s25() {crate::iconic_s25::begin_handoff(self);}

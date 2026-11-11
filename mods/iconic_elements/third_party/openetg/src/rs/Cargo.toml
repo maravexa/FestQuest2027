@@ -10,6 +10,10 @@ repository = "https://github.com/serprex/openEtG"
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+iconic-s25-development = []
+iconic-s25-runtime = ["iconic-s25-development"]
+
 [dependencies]
 fxhash = "0.2"
 

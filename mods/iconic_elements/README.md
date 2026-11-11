@@ -2,7 +2,7 @@
 
 For the bounded original 1.327 rules mapping, stable evidence references and unresolved fidelity decisions, see the [engine reconstruction specification](ENGINE_RECONSTRUCTION.md) and [coverage ledger](ENGINE_EVIDENCE.md).
 
-Original Elements cards and rules inside the Godot Icons & Minions interface, illustrated only with bundled Iconic Elements artwork. The mod runs the pinned openEtG **Original** Rust engine with reviewed wiki-supported corrections. Converted Icons gameplay and saved mappings remain dormant while fidelity work continues.
+Original Elements cards and rules inside the Godot Icons & Minions interface, illustrated only with bundled Iconic Elements artwork. The mod runs the pinned openEtG **Original** Rust engine with reviewed wiki-supported corrections. S25 is a separate sealed season of converted source cards; the dormant generic converter is not used. Original remains the faithful base.
 
 ## Build and play
 
@@ -24,7 +24,7 @@ gradient. Campaign uses saved player decks and exposes **QUESTS**, **ORACLE**,
 
 For development, `godot --path . res://mods/iconic_elements/scenes/main_menu.tscn` opens the menu directly. This uses normal user data; use the isolated runners below for automated checks.
 
-The extension loads only when this mod requests it. A missing platform binary produces a build message, with no approximate rules fallback. Linux x86_64 source execution has been tested. Windows/macOS/arm64 build targets exist but have not been exercised; this native adapter does not support Web exports. Existing export presets exclude bundled mod content. Publishing requires packaging the mod and its matching native artifact. See [native build/API details](native/README.md).
+The extension loads only when this mod requests it. A missing platform binary produces a build message, with no approximate rules fallback. Linux x86_64 source and stripped production-template execution are checked. Android arm64 cross-compilation and APK packaging are checked; S25 physical-device execution remains open. Windows packaging is supported when built but has not been exercised locally; this native adapter does not support Web exports. Supported native products explicitly package the matching Original artifact and the separate selected/retained sealed S25 payload. Publishing remains a separate action. See [native build/API details](native/README.md).
 
 ## Content and rules
 
@@ -275,7 +275,7 @@ the latest card remains through misses until another card replaces it or the spi
 | Level 4 | 20 | 15 | 25 | 80 | 3 |
 | False God | 30 | 30 | 30 | 120 | 3 |
 
-Electrum victory reward is `floor((base + HP reward × remaining HP / 100) × mastery)`, where mastery is 2 at or above maximum health and 1 otherwise. The mastery column assumes 100 maximum HP, and the Rewards tab explicitly reports the doubled full-health payout. Successful setup charges entry once; victory returns the amount actually paid in addition to the reward. Defeat loses that entry without another currency charge. Levels 2–4/6 follow pinned Original reward parameters; levels 0–1 use explicit local parameters. [Loot policy](scripts/loot_policy.gd) owns these values. [ADR 0046](../../docs/architecture/decisions/0046-elements-fidelity-and-mod-currencies.md) supersedes the former fixed shared-currency policy in ADR 0041.
+Electrum victory reward is `floor((base + HP reward × remaining HP / 100) × mastery)`, where mastery is 2 at or above maximum health and 1 otherwise. The table's mastery column and campaign poster WIN assume100/100 player HP. How to Play explains that reference; overhealing can increase the actual win reward. The Rewards tab separates the frozen win amount, actual paid-entry refund, reel bonuses and total match credit; the summary and reel total update together when the second reel locks. Successful setup charges entry once; victory returns the amount actually paid in addition to the reward. Defeat loses that entry without another currency charge. Levels 2–4/6 follow pinned Original reward parameters; levels 0–1 use explicit local parameters. [Loot policy](scripts/loot_policy.gd) owns these values. [ADR 0046](../../docs/architecture/decisions/0046-elements-fidelity-and-mod-currencies.md) supersedes the former fixed shared-currency policy in ADR 0041.
 
 Match receipts, score/quest events, achievements and Electrum commit together. Each reel outcome commits its card, pair payment and receipt before animation; recovery reveals an already committed outcome without paying again. Closing results preserves committed rewards and forfeits unstarted spins. Quickplay practice, LAN and spectators award no Electrum, cards, score or quest progress. CONTINUE restores the menu.
 
@@ -409,3 +409,51 @@ uses the destination owner's board, while in-place transformations and Chimera
 consolidation remain valid. Campaign portraits select from metadata and load only
 the chosen illustrations. A painted-frame/quiet-release gate prevents queued
 launch taps from hitting the destination menu. See [ADR 0125](../../docs/architecture/decisions/0125-elements-capacity-and-transition-admission.md).
+
+## S25 season
+
+Enable the **S25** tuning child inside Iconic Elements' mod list. Its campaign
+region unlocks at Original `quest >= 7`, when False Gods becomes available; no
+False Gods win is required. Only the level region rotates. The fixed profile,
+Deck/Shop, library, PVP and result actions route through the selected season.
+S26 remains a future season. Missing platform-native support fails closed.
+
+All 197 base cards (67 Icons, 37 Minions, 45 Gear, 48 Specials) have explicit
+native programs, typed source elements and operative stance/passive/equipment
+mechanics. Provisional upgraded pairs are excluded. Inspect full compiled rules;
+live numeric editing is unavailable for sealed S25. Creature actions offer current
+native stance, attack, exact Raise/Recycle, launch payload and Disable choices.
+Regrowth opens an exact owned grave chooser; the grave browser also offers paid
+Restless Bones. Touch and controller use those same visible choices.
+
+Choose one of six owned starters. Decks require 30–60 owned cards, at most six of
+an identity, and a mark from Chroma through the twelve affinities. Season-specific
+`S25:1:` codes and recoverable incomplete drafts never grant cards or change the
+playable deck until an owned legal save succeeds. S25 Electrum is the shared
+account `iconic_elements_s25:electrum`, separate from Original and core money;
+the normal account tracker shows its ledger. Challenge entry and terminal payout
+are atomic and once-only. The six tiers are Legend, Demi God, Younger God, Neo
+God, Elder God and Void Mother. Friendly S25 LAN pays no campaign reward.
+
+An active run binds its exact content/rules/protocol and originating artifact.
+Resume can use installed matching retained content even after the child is
+disabled; missing/incompatible bytes preserve the run instead of resetting it.
+Legacy S25 schema-1 embedded wallets migrate once to the shared account in the
+same atomic write as their collection/session. Conflicting accounts fail closed.
+Original persistence/native inputs remain separate.
+
+Build the sealed adapter using `python3 mods/iconic_elements/native/build_s25_native.py --test`.
+It retains release artifacts in `native/s25-bin/`, independently of Original's
+`native/bin/`. See [native packaging details](native/README.md),
+[the player integration contract](../../docs/architecture/decisions/0182-elements-s25-player-integration.md)
+and [dated verification/limitations](../../docs/audit/2026-11-11-elements-s25-player-integration.md).
+Complete program coverage does not establish exhaustive card interactions,
+balance, physical Android or two-device network acceptance.
+
+The [code36 Android acceptance package and checks](../../docs/audit/2026-11-11-elements-s25-android-acceptance.md)
+are available on the existing LAN page, with older builds retained. Finish active
+games before updating; Original active saves remain exact-build-bound. S25 frozen
+replay can use retained content/rules, while new campaign/LAN admission requires
+the full current catalogue/content/source/rules/protocol identity. After finishing
+a retained older revision, restart to load current rules before starting another
+game. Physical Android acceptance remains pending.

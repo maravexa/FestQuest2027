@@ -15,6 +15,7 @@ var _preview_requested := false
 var _actions_requested := false
 var _keyboard := -1.0
 var top_inset := 0.0
+var theme_context: StringName = &"tcg_menu"
 func _ready() -> void:
 	size_flags_horizontal = SIZE_EXPAND_FILL; size_flags_vertical = SIZE_EXPAND_FILL
 	_root = VBoxContainer.new(); _root.set_anchors_and_offsets_preset(PRESET_FULL_RECT); _root.add_theme_constant_override("separation", 16); add_child(_root)
@@ -32,9 +33,9 @@ func _ready() -> void:
 	preview = VBoxContainer.new(); preview.size_flags_horizontal = SIZE_EXPAND_FILL; preview.size_flags_vertical = SIZE_EXPAND_FILL; _content.add_child(preview)
 	resized.connect(layout); layout()
 func _button(parent: Node, title: String, action: Callable) -> void:
-	var button := Button.new(); button.text = title; button.size_flags_horizontal = SIZE_EXPAND_FILL
-	MenuStyle.style_menu_button(button, 18, 0, 56); preload("res://shared/ui/design/compatibility.gd").action(button); button.pressed.connect(action); parent.add_child(button)
-	UITextStandard.attach(button, UITextStandard.Role.BODY, {"base_size": 18, "keep_color": true})
+	var button := MenuActionButton.make(title, action, {"context":theme_context,"font_size":18,"min_height":56})
+	parent.add_child(button)
+
 func set_sections(labels: Array) -> void:
 	sections.clear()
 	for label in labels: sections.add_item(label)
@@ -75,5 +76,5 @@ func _reveal_focus() -> void:
 func _bind_action_text(node: Node) -> void:
 	for child: Node in node.get_children():
 		if child is Button and not child is OptionButton:
-			UITextStandard.attach(child, UITextStandard.Role.BODY, {"base_size": 18, "keep_color": true})
+			UITextStandard.attach(child, UITextStandard.Role.BODY, {"context":theme_context,"base_size": 18, "keep_color": true})
 		_bind_action_text(child)

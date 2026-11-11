@@ -19,6 +19,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 # Each enabled check still receives empty, disposable user directories.
 BUNDLED_MOD_CHECKS: set[str] = {"iconic_elements", "iconic_elements_rewards", "iconic_elements_catalogue", "iconic_elements_privacy", "iconic_elements_ui", "iconic_elements_editing", "iconic_elements_flow", "iconic_elements_collection", "iconic_elements_symbols", "iconic_elements_onboarding", "iconic_elements_interactions", "illustrated_log"}
+BUNDLED_MOD_CHECKS.update({"elements_s25_flow", "elements_s25_rendered", "elements_s25_admission"})
 BUNDLED_MOD_CHECKS.add("profile_lifecycle")
 BUNDLED_MOD_CHECKS.add("mod_achievements")
 BUNDLED_MOD_CHECKS.add("mod_presentation_api")
@@ -49,7 +50,21 @@ BUNDLED_MOD_CHECKS.add("inspection_context")
 BUNDLED_MOD_CHECKS.add("hover_modes")
 BUNDLED_MOD_CHECKS.add("mod_hierarchy")
 BUNDLED_MOD_CHECKS.add("cross_ruleset_conformance")
+BUNDLED_MOD_CHECKS.add("action_ui_context")
+BUNDLED_MOD_CHECKS.add("elements_season_pages")
+BUNDLED_MOD_CHECKS.add("elements_s25_native")
 CHECKS = {
+    "elements_s25_transport": (["tools/verify_elements_s25_transport.tscn"], r"^ELEMENTS S25 TRANSPORT: [0-9]+ checks; 0 failures$"),
+    "elements_s25_rendered": (["tools/verify_elements_s25_rendered.tscn"], r"^ELEMENTS S25 RENDERED: [0-9]+ checks; 0 failures$"),
+    "elements_s25_admission": (["tools/verify_elements_s25_admission.tscn"], r"^ELEMENTS S25 ADMISSION: [0-9]+ checks; 0 failures$"),
+    "elements_s25_flow": (["tools/verify_elements_s25_flow.tscn"], r"^ELEMENTS S25 FLOW: [0-9]+ checks; 0 failures$"),
+    "elements_s25_account": (["tools/verify_elements_s25_account.tscn"], r"^ELEMENTS S25 ACCOUNT: [0-9]+ checks; 0 failures$"),
+    "elements_s25_player": (["tools/verify_elements_s25_player.tscn"], r"^ELEMENTS S25 PLAYER: [0-9]+ checks; 0 failures$"),
+    "elements_s25_restart": ([["tools/verify_elements_s25_restart.tscn", "--", "--s25-restart=prepare"], ["tools/verify_elements_s25_restart.tscn", "--", "--s25-restart=recover"], ["tools/verify_elements_s25_restart.tscn", "--", "--s25-restart=settle"], ["tools/verify_elements_s25_restart.tscn", "--", "--s25-restart=receipt"]], r"^ELEMENTS S25 RESTART: [0-9]+ checks; 0 failures$"),
+    "elements_s25_session": (["tools/verify_elements_s25_session.tscn"], r"^ELEMENTS S25 SESSION: [0-9]+ checks; 0 failures$"),
+    "elements_s25_match": (["tools/verify_elements_s25_match.tscn"], r"^ELEMENTS S25 MATCH: [0-9]+ checks; 0 failures$"),
+    "elements_s25_collection": (["tools/verify_elements_s25_collection.tscn"], r"^ELEMENTS S25 COLLECTION: [0-9]+ checks; 0 failures$"),
+    "elements_s25_runtime": (["tools/verify_elements_s25_runtime.tscn"], r"^ELEMENTS S25 RUNTIME: [0-9]+ checks; 0 failures$"),
     "tcg_tournament_transactions": (["tools/verify_tcg_tournament_transactions.tscn"], r"^TCG TOURNAMENT TRANSACTIONS: [0-9]+ checks; 0 failures$"),
     "tcg_tournament_recovery": ([["tools/verify_tcg_tournament_recovery.tscn", "--", "--phase=bracket"], ["tools/verify_tcg_tournament_recovery.tscn", "--", "--phase=admit"], ["tools/verify_tcg_tournament_recovery.tscn", "--", "--phase=play"], ["tools/verify_tcg_tournament_recovery.tscn", "--", "--phase=settle"], ["tools/verify_tcg_tournament_recovery.tscn", "--", "--phase=forfeit"]], r"(?s)(?:^TCG TOURNAMENT RECOVERY: PASS$.*){5}"),
     "tcg_tournament_progress": (["tools/verify_tcg_tournament_progress.tscn"], r"^TCG TOURNAMENT PROGRESS: PASS$"),
@@ -179,6 +194,13 @@ CHECKS = {
     "menu_layout": (["tools/verify_tcg_menu_layout.tscn"], r"^TCG MENU LAYOUT: PASS \(0 failures\)$"),
     "asset_manifest": (["tools/verify_tcg_asset_manifest.tscn"], r"^TCG ASSET MANIFEST: PASS \(0 failures\)$"),
     "audio": (["--script", "tools/verify_audio.gd"], r"^=== PASSED ===$"),
+    "action_ui_context": (["tools/verify_action_ui_context.tscn"], r"^ACTION UI CONTEXT: [0-9]+ checks; 0 failures$"),
+    "elements_season_pages": (["tools/verify_elements_season_pages.tscn"], r"^ELEMENTS SEASON PAGES: [0-9]+ checks; 0 failures$"),
+    "elements_season_contract": (["tools/verify_elements_season_contract.tscn"], r"^ELEMENTS SEASON CONTRACT: [0-9]+ checks; 0 failures$"),
+    "elements_s25_native": (["tools/verify_elements_s25_native.tscn"], r"^ELEMENTS S25 NATIVE: [0-9]+ checks; 0 failures$"),
+    "elements_s25_inventory": (["tools/verify_elements_s25_inventory.tscn"], r"^ELEMENTS S25 INVENTORY: PASS$"),
+    "testing_editor": (["tools/verify_testing_editor.tscn"], r"^TESTING EDITOR: [0-9]+ checks; 0 failures$"),
+    "menu_action_button": (["tools/verify_menu_action_button.tscn"], r"^MENU ACTION BUTTON: [0-9]+ checks; 0 failures$"),
     "audio_lifecycle": (["tools/verify_audio_lifecycle.tscn"], r"^AUDIO LIFECYCLE: PASS \(0 failures\)$"),
     "reveal": (["tools/verify_tcg_private_reveal.tscn"], r"^TCG PRIVATE REVEAL: PASS \(0 failures\)$"),
     "outcomes": (["tools/verify_tcg_attack_outcomes.tscn"], r"^TCG ATTACK OUTCOMES: PASS \(0 failures\)$"),
@@ -203,6 +225,7 @@ CHECKS = {
     "tutorial": (["tools/verify_tutorial.tscn"], r"^RESULT: PASS$"),
     "help": (["tools/verify_help_menu.tscn"], r"^RESULT: PASS$"),
 }
+VISIBLE_ONLY_CHECKS: set[str] = {"elements_s25_rendered"}
 ERROR_LINE = re.compile(r"(?:SCRIPT ERROR:|(?:^|\s)ERROR:|^\s*FAIL\b|^RESULT: FAIL)", re.MULTILINE)
 
 
@@ -229,10 +252,13 @@ def source_manifest() -> dict[str, str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", default="godot", help="Godot executable (project requires 4.7)")
-    parser.add_argument("--checks", nargs="+", choices=CHECKS, default=list(CHECKS))
+    parser.add_argument("--checks", nargs="+", choices=CHECKS, default=[name for name in CHECKS if name not in VISIBLE_ONLY_CHECKS and name != "elements_s25_native"])
     parser.add_argument("--timeout", type=float, default=180, help="Maximum seconds per scene")
     parser.add_argument("--output", type=Path, help="New evidence directory; defaults to /tmp")
+    parser.add_argument("--visible", action="store_true", help="Show fixture windows with compatibility rendering and Dummy audio; retain isolation and strict result checks")
     args = parser.parse_args()
+    if not args.visible and any(name in VISIBLE_ONLY_CHECKS for name in args.checks):
+        parser.error("Selected fixture requires a visible window; use --visible")
     if not sys.platform.startswith("linux"):
         parser.error("Profile isolation currently supports Linux XDG directories only")
     if args.timeout <= 0:
@@ -259,7 +285,7 @@ def main() -> int:
     status = subprocess.check_output(["git", "status", "--short"], cwd=ROOT, text=True) if has_git else \
         "Unavailable: source snapshot has no Git metadata; see source-sha256.json.\n"
     (output / "git-status.txt").write_text(status)
-    report = {"engine": version, "head": head, "git_metadata_available": has_git,
+    report = {"visible": args.visible, "audio": "Dummy" if args.visible else "runner default", "engine": version, "head": head, "git_metadata_available": has_git,
               "project": str(ROOT), "mods": "bundled packs enabled only for: " + ", ".join(sorted(BUNDLED_MOD_CHECKS)) if BUNDLED_MOD_CHECKS else "disabled (--no-mods)",
               "profile": "new XDG directories per check; no real profile copied", "checks": []}
     print(f"Evidence: {output}\nEngine: {version}", flush=True)
@@ -273,9 +299,13 @@ def main() -> int:
             directory.mkdir()
             env[key] = str(directory)
         env["TCG_CONTRACT_USER_ROOT"] = str(work / "data")
+        captures = work / "captures"
+        (captures / "pcm").mkdir(parents=True)
+        env.setdefault("PARITY_PCM_DIR", str(captures / "pcm"))
+        env.setdefault("TCG_CONFORMANCE_CAPTURE_DIR", str(captures))
         # A restart contract runs multiple processes against this one disposable profile.
         stages = command_args if command_args and isinstance(command_args[0], list) else [command_args]
-        commands = [[executable, "--headless", "--path", str(ROOT), *stage, *([] if name in BUNDLED_MOD_CHECKS else ["--", "--no-mods"])]
+        commands = [[executable, *(["--rendering-method", "gl_compatibility", "--audio-driver", "Dummy"] if args.visible else ["--headless"]), "--path", str(ROOT), *stage, *([] if name in BUNDLED_MOD_CHECKS else ["--", "--no-mods"])]
                     for stage in stages]
         log = work / "output.log"
         start = time.monotonic()

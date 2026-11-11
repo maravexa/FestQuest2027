@@ -5,3 +5,5 @@
 /bin/build-info.json
 /bin/*.gdextension
 /__pycache__/
+
+/s25-bin/

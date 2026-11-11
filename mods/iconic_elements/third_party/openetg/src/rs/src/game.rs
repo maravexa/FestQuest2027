@@ -162,6 +162,15 @@ pub enum GameMove {
 	Shuffle(i16),
 	Foe(i16),
 	Resign(i16),
+    S25Stance(i16,bool),
+ S25Attack(i16,i16),
+ S25SweepLeft(i16,i16),
+ S25Restless(i16),
+ S25Recycle(i16,i16),
+ S25Raise(i16,i16),
+ S25ChooseLaunch(i16,i16),
+ S25Launch(i16,i16),
+ S25ChooseDisable(i16,i16),
 }
 
 impl From<GameMove> for [i16; 3] {
@@ -174,6 +183,15 @@ impl From<GameMove> for [i16; 3] {
 			GameMove::Shuffle(t) => [4, 0, t],
 			GameMove::Foe(t) => [5, 0, t],
 			GameMove::Resign(c) => [6, c, 0],
+            GameMove::S25Stance(c,defense)=>[7,c,i16::from(defense)],
+ GameMove::S25Attack(c,t)=>[8,c,t],
+ GameMove::S25SweepLeft(c,t)=>[9,c,t],
+ GameMove::S25Restless(c)=>[10,c,0],
+ GameMove::S25Recycle(c,t)=>[11,c,t],
+ GameMove::S25Raise(c,t)=>[12,c,t],
+ GameMove::S25ChooseLaunch(c,t)=>[13,c,t],
+ GameMove::S25Launch(c,t)=>[14,c,t],
+ GameMove::S25ChooseDisable(c,t)=>[15,c,t],
 		}
 	}
 }
@@ -188,6 +206,15 @@ impl From<[i16; 3]> for GameMove {
 			4 => GameMove::Shuffle(cmd[2]),
 			5 => GameMove::Foe(cmd[2]),
 			6 => GameMove::Resign(cmd[1]),
+            7 => GameMove::S25Stance(cmd[1],cmd[2]!=0),
+ 8 => GameMove::S25Attack(cmd[1],cmd[2]),
+ 9 => GameMove::S25SweepLeft(cmd[1],cmd[2]),
+ 10=>GameMove::S25Restless(cmd[1]),
+ 11=>GameMove::S25Recycle(cmd[1],cmd[2]),
+ 12=>GameMove::S25Raise(cmd[1],cmd[2]),
+ 13=>GameMove::S25ChooseLaunch(cmd[1],cmd[2]),
+ 14=>GameMove::S25Launch(cmd[1],cmd[2]),
+ 15=>GameMove::S25ChooseDisable(cmd[1],cmd[2]),
 			_ => GameMove::Mulligan,
 		}
 	}
@@ -553,6 +580,7 @@ pub struct Game {
 	aura_pending_slots: Vec<(i16, usize)>,
 	cards: &'static Cards,
 	card_overrides: Rc<Vec<Card>>,
+    pub s25: Rc<crate::iconic_s25::State>,
 	fx: Option<Fxs>,
 	// Presentation-only observations; clones used by AI never collect them.
 	observations: Option<Vec<i16>>,
@@ -581,6 +609,7 @@ impl Clone for Game {
 			aura_pending_slots: self.aura_pending_slots.clone(),
 			cards: self.cards,
 			card_overrides: self.card_overrides.clone(),
+            s25:self.s25.clone(),
 			fx: None,
 			observations: None,
 			observation_states: Vec::new(),
@@ -624,6 +653,7 @@ impl Game {
 			aura_pending_slots: Vec::new(),
 			cards: card::cardSetCards(set),
 			card_overrides: Rc::new(Vec::new()),
+            s25:Rc::new(Default::default()),
 			fx: None,
 			observations: None,
 			observation_states: Vec::new(),
@@ -790,6 +820,8 @@ impl Game {
 		self.turn.hash(&mut hasher);
 		self.winner.hash(&mut hasher);
 		self.cards.set.hash(&mut hasher);
+		if core::ptr::eq(self.cards, &crate::iconic_s25::DEVELOPMENT_SET) { crate::iconic_s25::CONTENT_DIGEST.hash(&mut hasher); }
+		if !self.s25.is_empty() {self.s25.hash(&mut hasher);}
 		for card in self.card_overrides.iter() {
 			(card.code, card.element, card.attack, card.health, card.cost, card.costele, card.cast, card.castele).hash(&mut hasher);
 		}
@@ -940,6 +972,7 @@ impl Game {
 	}
 
 	pub fn instance_text(&self, id: i16) -> String {
+ if self.is_iconic_s25(){if let Some(d)=crate::iconic_s25::definition(self.get(id,Stat::card)){if d.body.is_some(){return format!("{}\n{}\n{} ATK | {} HP | {} Armor | {} Actions",d.name,d.text,self.trueatk(id),self.truehp(id),crate::iconic_s25::armor_value(self,id),crate::iconic_s25::attack_steps(self,id));}}}
 		let thing = self.get_thing(id);
 		let card = self.get_card(thing.status.get(Stat::card));
 		if thing.kind == Kind::Spell {
@@ -1246,6 +1279,8 @@ impl Game {
 		self.observe(4, target, source, 1, amount);
 	}
 
+ pub(crate) fn s25_attack_boundary(&mut self,source:i16,target:i16,amount:i16,begin:bool){if begin{self.observe(5,source,source,1,0);self.observe_attack(source,target,amount);}else{self.observe(6,source,source,1,0);}}
+
 	pub fn getIndex(&self, id: i16) -> i32 {
 		if !self.has_id(id) {
 			return -1;
@@ -1367,6 +1402,8 @@ impl Game {
 	/// Capacity admission for explicit Original casts. Transformations and death
 	/// replacements retain their own slots; passive spawn overflow stays unchanged.
 	pub fn cast_has_space(&self, c: i16, t: i16) -> bool {
+ if self.is_iconic_s25() && self.get_kind(c)==Kind::Spell && crate::iconic_s25::creatures::profile(self,c).is_some(){return crate::iconic_s25::grave::open_slot(self,self.get_owner(c),c).is_some();}
+
 		if self.cardset() != CardSet::Original { return true; }
 		let owner = self.get_owner(c);
 		let room = |side| self.get_player(side).creatures.iter().enumerate()
@@ -1397,6 +1434,9 @@ impl Game {
 	}
 
 	pub fn can_target(&self, c: i16, t: i16) -> bool {
+        if self.is_iconic_s25() && crate::iconic_s25::grave_selection(self,c) {return crate::iconic_s25::grave::regrowth_target(self,c,t);}
+        if self.is_iconic_s25() && !crate::iconic_s25::targetable(self,c,t) {return false;}
+        if self.is_iconic_s25() && !crate::iconic_s25::legal_target(self,c,t) {return false;}
 		if !self.cast_has_space(c, t) { return false; }
 		self.getSkill(c, Event::Cast)
 			.first()
@@ -1416,6 +1456,7 @@ impl Game {
 	}
 
 	pub fn canactive(&self, id: i16) -> bool {
+        if self.is_iconic_s25() && (self.s25.awakening.contains(&id) || self.s25.frost_flags.contains(&id)) {return false;}
 		let owner = self.get_owner(id);
 		self.turn == owner
 			&& self.phase == Phase::Play
@@ -1423,7 +1464,7 @@ impl Game {
 			&& self.cast_has_space(id, 0)
 			&& if self.get_kind(id) == Kind::Spell {
 				self.get(owner, Stat::casts) != 0
-					&& self.canspend(owner, self.get(id, Stat::costele), self.get(id, Stat::cost))
+					&& self.canspend(owner, self.get(id, Stat::costele), if self.is_iconic_s25(){crate::iconic_s25::creatures::cost(self,id)}else{self.get(id,Stat::cost)})
 			} else {
 				!self.getSkill(id, Event::Cast).is_empty()
 					&& self.get(id, Stat::casts) != 0
@@ -1645,6 +1686,21 @@ impl Game {
 		self.get_thing_mut(id).status.entry(k).or_insert(0)
 	}
 
+	// Install the sealed development pool before deck initialization; Original is still the rules family.
+    pub fn is_iconic_s25(&self)->bool {core::ptr::eq(self.cards,&crate::iconic_s25::DEVELOPMENT_SET) || core::ptr::eq(self.cards,&crate::iconic_s25::SEALED_SET)}
+	pub fn use_iconic_s25_development(&mut self) {
+		assert!(cfg!(feature="iconic-s25-development"), "S25 development support is not compiled");
+		assert!(self.props.len()==self.plprops.len() && self.card_overrides.is_empty(), "Install the catalogue before creating cards");
+		self.cards=&crate::iconic_s25::DEVELOPMENT_SET;
+	}
+
+ pub fn use_iconic_s25_runtime(&mut self){
+ assert!(cfg!(feature="iconic-s25-runtime"),"S25 runtime support is not compiled");
+ assert!(self.props.len()==self.plprops.len() && self.card_overrides.is_empty(),"Install the catalogue before creating cards");
+ assert!(crate::iconic_s25::DEFINITIONS.len()==crate::iconic_s25::SOURCE_COUNT,"S25 requires complete programs");
+ self.cards=&crate::iconic_s25::SEALED_SET;
+ }
+
 	pub fn get_cards(&self) -> Cards {
 		*self.cards
 	}
@@ -1821,7 +1877,8 @@ impl Game {
 		let dmg = self
 			.get(id, Stat::atk)
 			.saturating_add(self.get(id, Stat::dive))
-			.saturating_add(self.proc_pure(Event::Buff, id, 0));
+			.saturating_add(self.proc_pure(Event::Buff, id, 0))
+            .saturating_add(if self.is_iconic_s25() {crate::iconic_s25::attack_adjustment(self,id)}else{0});
 		etg::calcAdrenaline(
 			adrenaline,
 			if self.get(id, Flag::burrowed) {
@@ -2089,7 +2146,13 @@ impl Game {
 		if dmgdata.get(ProcData::evade) { 0 } else { self.dmg(id, dmgdata.dmg) }
 	}
 
-	pub fn dmg_die(&mut self, mut id: i16, dmg: i16, dontdie: bool) -> i16 {
+    pub fn dmg_die(&mut self,id:i16,dmg:i16,dontdie:bool)->i16 {self.s25_dmg_impl(id,dmg,dontdie,false,false)}
+    pub fn s25_direct_damage(&mut self,id:i16,dmg:i16)->i16 {self.s25_dmg_impl(id,dmg,false,true,false)}
+ pub fn s25_pending_damage(&mut self,id:i16,dmg:i16)->i16 {self.s25_dmg_impl(id,dmg,true,true,false)}
+    pub fn s25_resolved_damage(&mut self,id:i16,dmg:i16,pending:bool)->i16 {self.s25_dmg_impl(id,dmg,pending,true,true)}
+    fn s25_dmg_impl(&mut self,mut id:i16,dmg:i16,dontdie:bool,direct:bool,resolved:bool)->i16 {
+        if self.is_iconic_s25() && !direct && dmg>0 && self.presentation_context.1==1 && crate::iconic_s25::roll_dodge(self,id) {return 0;}
+        let dmg=if self.is_iconic_s25() && !direct {crate::iconic_s25::lifecycle::normal_damage(self,id,dmg,self.presentation_context.1==2)}else if self.is_iconic_s25() && !resolved && dmg>0 {crate::iconic_s25::lifecycle::ward(self,id,dmg)}else{dmg};
 		if dmg == 0 {
 			return 0;
 		}
@@ -2110,6 +2173,7 @@ impl Game {
 		};
 		let hp = self.get_mut(id, Stat::hp);
 		*hp = hp.saturating_sub(realdmg);
+        if self.is_iconic_s25() && realdmg>0 {crate::iconic_s25::erode_overheal(self,id,realdmg);}
 		if realdmg > 0 && self.observations.is_some() {
 			let (source, cause) = self.presentation_context;
 			self.last_damage_context.push((id, source, cause));
@@ -2184,7 +2248,9 @@ impl Game {
 		self.get_thing(id).skill.iter()
 	}
 
-	pub fn new_thing(&mut self, code: i16, owner: i16) -> i16 {
+    pub fn new_thing(&mut self,code:i16,owner:i16)->i16 {let thing=self.printed_thing(code,owner);self.new_id(Rc::new(thing))}
+    pub fn reset_card(&mut self,id:i16) {let fresh=self.printed_thing(self.get(id,Stat::card),self.get_owner(id));*self.get_thing_mut(id)=fresh;}
+    fn printed_thing(&self,code:i16,owner:i16)->ThingData {
 		let mut thing = ThingData::default();
 		thing.owner = owner;
 		thing.status.insert(Stat::card, code);
@@ -2202,7 +2268,7 @@ impl Game {
 		}
 		thing.skill =
 			Skills::from(card.skill().iter().map(|&(k, v)| (k, Cow::Borrowed(v))).collect::<Vec<_>>());
-		self.new_id(Rc::new(thing))
+		thing
 	}
 
 	pub fn transform(&mut self, c: i16, code: i16) {
@@ -2693,8 +2759,10 @@ impl Game {
 			let (source, cause) = self.presentation_context;
 			self.observe(7, id, source, cause, 0);
 			self.proc(Event::Destroy, id);
+            if self.is_iconic_s25() {crate::iconic_s25::grave::record(self,id);}
 		} else if kind == Kind::Spell {
 			self.proc(Event::Discard, id);
+            if self.is_iconic_s25() {crate::iconic_s25::grave::record(self,id);}
 		} else if kind == Kind::Creature {
 			self.finish_creature_death(id, idx);
 		} else if kind == Kind::Player {
@@ -2726,6 +2794,7 @@ impl Game {
 		let mut data = ProcData::default();
 		self.trigger_data(Event::Predeath, id, 0, &mut data);
 		if !data.get(ProcData::evade) {
+            if self.is_iconic_s25() {crate::iconic_s25::lifecycle::on_death(self,id);crate::iconic_s25::equipment::discard_all(self,id,false);crate::iconic_s25::grave::record(self,id);}
 			let (source, cause) = if self.truehp(id) <= 0 {
 				self.last_damage_context.iter().rev().find(|entry| entry.0 == id)
 					.map(|entry| (entry.1, entry.2)).unwrap_or(self.presentation_context)
@@ -2746,6 +2815,7 @@ impl Game {
 				}
 			}
 			self.deatheffect(id, idx);
+            if self.is_iconic_s25() {crate::iconic_s25::grave::forget_live(self,id);}
 			let replacement = self.get_player(self.get_owner(id)).creatures[idx as usize];
 			if replacement != 0 {
 				// Death replacements are distinct instances. Report the replacement at the
@@ -2923,6 +2993,7 @@ impl Game {
 				continue;
 			}
 			self.turn = next;
+            if self.is_iconic_s25() {crate::iconic_s25::owner_start(self,next);}
 			self.proc(Event::Turnstart, next);
 			if self.get(next, Flag::resigned) {
 				self.die(next);
@@ -2939,7 +3010,9 @@ impl Game {
 			let pl = self.get_player(id);
 			(pl.mark as i16, pl.markpower as i16)
 		};
-		self.spend(id, mark, markpower * if mark > 0 { -1 } else { -3 });
+		let income=markpower * if mark>0{1}else{3};
+ let income=if self.is_iconic_s25(){crate::iconic_s25::special_actions::fresh_income(self,id,income)}else{income};
+ self.spend(id,mark,-income);
 	}
 
 	pub fn nextPlayer(&self, id: i16) -> i16 {
@@ -3048,7 +3121,9 @@ impl Game {
 						self.delay(cr, 1)
 					}
 				}
-				self.v_attack(cr, &data);
+                if self.is_iconic_s25() {
+                    crate::iconic_s25::attack_unit(self,cr,&data);
+                } else {self.v_attack(cr,&data);}
 				if i > floodingIndex
 					&& crcard.element != etg::Water as i8
 					&& crcard.element != etg::Chroma as i8
@@ -3153,6 +3228,7 @@ impl Game {
 					self.observe_quanta(id, element as i16 + 1, before[element], quanta[element]);
 				}
 				if delta < 0 {
+                    if self.is_iconic_s25() {crate::iconic_s25::consume_temporary(self,id,element as i8+1,-delta);}
 					self.fx(id, Fx::Quanta(delta, element as i8 + 1));
 				}
 			}
@@ -3199,6 +3275,7 @@ impl Game {
 			if let Some(spell) = self.getSkill(c, Event::Cast).first().cloned() {
 				self.castSpell(c, t, spell)
 			}
+            if self.is_iconic_s25() {crate::iconic_s25::grave::record(self,c);}
 		} else {
 			let owner = self.get_owner(c);
 			self.set(c, Stat::casts, 0);
@@ -3211,7 +3288,7 @@ impl Game {
 				Kind::Weapon => self.setWeaponCore(owner, c, fromhand),
 				Kind::Shield => self.setShieldCore(owner, c, fromhand),
 				Kind::Permanent => self.addPermCore(owner, c, fromhand),
-				Kind::Creature => self.addCreaCore(owner, c, fromhand),
+				Kind::Creature => {if self.is_iconic_s25() && crate::iconic_s25::creatures::profile(self,c).is_some(){crate::iconic_s25::creatures::spawn(self,c,owner);}else{self.addCreaCore(owner,c,fromhand);}},
 				_ => unsafe { core::hint::unreachable_unchecked() },
 			}
 			// Equipment is ready when equipped; only creatures have summoning sickness.
@@ -3225,7 +3302,7 @@ impl Game {
 		let cowner = self.get_owner(c);
 		let kind = self.get_kind(c);
 		if kind == Kind::Spell {
-			if self.spend(cowner, self.get(c, Stat::costele), self.get(c, Stat::cost)) {
+			if self.spend(cowner, self.get(c, Stat::costele), if self.is_iconic_s25(){crate::iconic_s25::creatures::cost(self,c)}else{self.get(c,Stat::cost)}) {
 				// Human 1.327 targeted self-Purify pays its Neurotoxin consequence
 				// before cure. Use that same completed-action rule for both seats.
 				if self.cardset() == CardSet::Original && t == cowner
@@ -3283,8 +3360,18 @@ impl Game {
 					self.v_endturn(self.turn)
 				}
 				self.flush_attacks();
+                if self.is_iconic_s25() {crate::iconic_s25::begin_handoff(self);}
 				self.nextTurn();
 			}
+            GameMove::S25Restless(c)=>{crate::iconic_s25::grave_actions::restless(self,c);},
+ GameMove::S25Recycle(c,t)=>{crate::iconic_s25::grave_actions::recycle(self,c,t);},
+ GameMove::S25Raise(c,t)=>{crate::iconic_s25::special_actions::raise(self,c,t);},
+ GameMove::S25ChooseLaunch(c,t)=>{crate::iconic_s25::special_actions::choose_launch(self,c,t);},
+ GameMove::S25Launch(c,t)=>{crate::iconic_s25::special_actions::launch(self,c,t);},
+ GameMove::S25ChooseDisable(c,t)=>{crate::iconic_s25::special_actions::choose_disable(self,c,t);},
+ GameMove::S25Attack(c,t)=>{crate::iconic_s25::actions::attack(self,c,t);},
+ GameMove::S25SweepLeft(c,t)=>{crate::iconic_s25::actions::attack_direction(self,c,t,-1);},
+ GameMove::S25Stance(c,defense)=>{if self.is_iconic_s25() && crate::iconic_s25::actions::can_change(self,c,defense) {crate::iconic_s25::actions::set_stance(self,c,defense);}},
 			GameMove::Cast(c, t) => {
 				self.useactive(c, t);
 				self.flush_attacks();
@@ -3348,4 +3435,9 @@ impl Game {
 			fxs.push(id, fx);
 		}
 	}
+}
+
+impl Game {
+    pub(crate) fn s25_slot_available(&self,owner:i16,slot:usize)->bool {slot<23 && self.get_player(owner).creatures[slot]==0 && !self.aura_pending_slots.contains(&(owner,slot))}
+    pub(crate) fn s25_place_raised(&mut self,owner:i16,id:i16,slot:usize) {assert!(self.s25_slot_available(owner,slot));self.set_owner(id,owner);self.set_kind(id,Kind::Creature);self.set(id,Stat::casts,0);self.get_player_mut(owner).creatures[slot]=id;self.observe(8,id,0,3,0);}
 }

@@ -12,6 +12,7 @@ import shutil
 import subprocess
 
 import recovery_build_manifest
+from s25_artifact_payload import copy_release_payload, source_contract
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -120,6 +121,11 @@ def main() -> int:
         shutil.copymode(path, dest)
         originals[name] = digest(data)
         staged[name] = digest(data)
+    # Player S25 is a separate sealed release input. Preserve every retained selected-target
+    # artifact; never copy development binaries into its production index.
+    s25_hashes = copy_release_payload(source, output, args.native_targets, required=True, expected_current=source_contract(source))
+    originals.update({name: digest((source / name).read_bytes()) for name in s25_hashes})
+    staged.update(s25_hashes)
     recovery_manifest = recovery_build_manifest.write(output, args.native_targets)
     generated_name = recovery_manifest.relative_to(output).as_posix()
     staged[generated_name] = digest(recovery_manifest.read_bytes())

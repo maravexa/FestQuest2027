@@ -1232,6 +1232,9 @@ func _tracer_source_occlusion(event: Dictionary) -> Rect2:
 	var tile: Control = _unit_controls.get(int(event.get("source_uid", -1)))
 	return tile.get_global_rect() if is_instance_valid(tile) else Rect2()
 
+func _tracer_color(_event: Dictionary, element: int) -> Color:
+	return Adapter.element_text_color(element)
+
 func _show_ability_tracer(event: Dictionary, on_arrival: Callable = Callable()) -> void:
 	# Targeted casts describe an interaction even when it buffs, freezes or otherwise
 	# changes no HP. Automatic attacks also retain a zero-damage shield endpoint so
@@ -1275,11 +1278,11 @@ func _show_ability_tracer(event: Dictionary, on_arrival: Callable = Callable()) 
 	request.source_occlusion = _tracer_source_occlusion(event)
 	request.attack_type = Constants.AttackType.RANGED if effect_only else int(event.get("attack_type", Constants.AttackType.MELEE))
 	request.offset = event.get("tracer_offset", Vector2.ZERO)
-	request.color_override = Adapter.element_text_color(element)
+	request.color_override = _tracer_color(event, element)
 	request.tracer_particle_id = tracer_particle
 	request.impact_particle_id = impact_particle
 	if authored_impact == &"" and impact_particle == &"common_hit_sparks":
-		request.impact_color_override = Adapter.element_text_color(element)
+		request.impact_color_override = _tracer_color(event, element)
 	request.particle_context = &"iconic_elements"
 	request.tracer_options = settings.get("beam_parameters",{})
 	if (event_type == "attack_target" and bool(event.get("blocks_input", false))) or bool(event.get("automatic_attack_return", false)):
@@ -1292,7 +1295,7 @@ func _show_ability_tracer(event: Dictionary, on_arrival: Callable = Callable()) 
 			and tracer_damage == 0:
 		request.tracer_particle_id = &"__none__"
 		request.impact_particle_id = &"common_buff_rise" if authored_impact == &"" else impact_particle
-		request.impact_color_override = Adapter.element_text_color(element)
+		request.impact_color_override = _tracer_color(event, element)
 		request.instant_impact = true
 	var epoch := _presentation_epoch
 	request.arrived.connect(func() -> void:

@@ -1,0 +1,24 @@
+--- a/src/rs/src/aisearch.rs
++++ b/src/rs/src/aisearch.rs
+@@ -10,0 +11,2 @@
++
++fn legal_target(ctx:&Game,source:i16,target:i16,policy:Tgt)->bool {policy.full_check(ctx,source,target) && (!ctx.is_iconic_s25() || ctx.can_target(source,target))}
+@@ -68 +70 @@
+-							if tgting.full_check(ctx, id, turn) {
++							if legal_target(ctx,id,turn,tgting) {
+@@ -76 +78 @@
+-									.filter(|&t| t != 0 && tgting.full_check(ctx, id, t)),
++									.filter(|&t| t != 0 && legal_target(ctx,id,t,tgting)),
+@@ -80 +82 @@
+-								t != 0 && ctx.get(t, Flag::voodoo) && tgting.full_check(ctx, id, t)
++								t != 0 && ctx.get(t, Flag::voodoo) && legal_target(ctx,id,t,tgting)
+@@ -85 +87 @@
+-							once(turn).chain(pl.hand_iter()).filter(|&t| tgting.full_check(ctx, id, t)),
++							once(turn).chain(pl.hand_iter()).filter(|&t| legal_target(ctx,id,t,tgting)),
+@@ -192,0 +195,3 @@
++    if ctx.is_iconic_s25() && crate::iconic_s25::grave_selection(ctx,id) {
++        for target in crate::iconic_s25::grave::candidates(ctx,id) {scancore(ctx,depth,candy,limit,GameMove::Cast(id,target));}return;
++    }
+@@ -194 +199 @@
+-		if tgt.full_check(ctx, id, t) {
++		if legal_target(ctx,id,t,tgt) {

@@ -238,6 +238,10 @@ static func ability_name(ability: String) -> String:
 	return ability.replace("_", " ").capitalize()
 
 static func state_color(state: String) -> Color:
+	if state.begins_with("s25_"):
+		var element: String = ("SANGUINE" if state=="s25_bleed" else state.trim_prefix("s25_").to_upper())
+		var effects = preload("res://mods/iconic_elements/scripts/seasons/s25_effects.gd")
+		if effects.ELEMENTS.has(element): return effects.color(element)
 	return {
 		"burrowed": Color("8b5a2b"), "frozen": Color("2589d8"),
 		"delayed": Color("dc8c2d"), "immaterial": Color("bd7cff"),
@@ -253,6 +257,12 @@ static func state_color(state: String) -> Color:
 
 static func gained_pip_effects(before: Dictionary, after: Dictionary) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
+	if after.get("s25") is Dictionary:
+		var old_pips: Dictionary = before.get("s25", {}).get("pips", {})
+		for element: String in after.s25.get("pips", {}):
+			if int(after.s25.pips[element]) > int(old_pips.get(element, 0)):
+				result.append({"particle": &"common_debuff_fall", "color": state_color("s25_"+element.to_lower()), "status_key": "s25_"+element.to_lower()})
+		return result
 	var old_status: Dictionary = before.get("status", {})
 	var new_status: Dictionary = after.get("status", {})
 	for key: String in ["poison", "frozen", "delayed", "neuro", "sosa", "adrenaline", "dive", "lives", "steam", "storedpower", "swarmhp"]:
@@ -272,6 +282,8 @@ static func state_overlay_glyph(state: String) -> String:
 	return {"burrowed": "O", "frozen": "F", "delayed": "D"}.get(state, state.left(1).to_upper())
 
 static func state_pip_glyph(state: String) -> String:
+	if state.begins_with("s25_"):
+		return {"fire":"F","storm":"↯","frost":"❄","poison":"P","hex":"H","shred":"S","sanguine":"B","bleed":"B","life":"L","armor":"A","speed":"↑","stance":"D","actions":"A","sleep":"Z","freeze":"❄","overheal":"+","overshield":"O","kill_attack":"K"}.get(state.trim_prefix("s25_"),"•")
 	return {"immaterial": "I", "lives": "L", "adrenaline": "A", "dive": "D",
 		"momentum": "M", "airborne": "↑", "aquatic": "W", "nocturnal": "N",
 		"poisonous": "P", "ranged": "R", "voodoo": "V", "reflective": "↔",
@@ -508,6 +520,11 @@ static func status_lines_bbcode(card: Dictionary, edge: int = 14) -> Array[Strin
 	return result
 
 static func ability_caption(card: Dictionary) -> String:
+	if str(card.get("season", "")) == "s25" and not bool(card.get("hidden", false)):
+		var runtime: Dictionary = card.get("s25", {})
+		if runtime.has("stance"):
+			return "%s · %s · %d left" % ["DEF" if int(runtime.stance) == 1 else "ATK", str(runtime.get("damage_element", "")), int(runtime.get("actions_remaining", 0))]
+		return str(card.get("source_class", card.get("kind", ""))).capitalize()
 	if bool(card.get("hidden", false)):
 		return ""
 	var abilities: Variant = card.get("abilities", [])
@@ -586,6 +603,8 @@ static func status_lines(card: Dictionary) -> Array[String]:
 	return result
 
 static func status_entries(card: Dictionary) -> Array[Dictionary]:
+	if str(card.get("season", "")) == "s25" and not bool(card.get("hidden", false)):
+		return _s25_status_entries(card)
 	if bool(card.get("hidden", false)):
 		return []
 	var entries: Array[Dictionary] = []
@@ -620,6 +639,8 @@ static func inspection_status_label(key: String) -> String:
 	return str({"casts": "Casts", "charges": "Charges", "storedpower": "Stored power", "swarmhp": "Swarm HP", "nova2": "Supernova count", "gpull": "Gravity Pull", "castele": "Activation element", "sosa": "Soul Catcher reversal", "neuro": "Neurotoxin"}.get(key, key.replace("_", " ").capitalize()))
 
 static func inspection_effects(card: Dictionary) -> Array[Dictionary]:
+	if str(card.get("season", "")) == "s25" and not bool(card.get("hidden", false)):
+		return _s25_inspection_effects(card)
 	var rows: Array[Dictionary] = []
 	if bool(card.get("hidden", false)): return rows
 	var live := int(card.get("uid", 0)) > 0 and not bool(card.get("presentation_in_hand", false))
@@ -706,6 +727,8 @@ static func make_definition(card: Dictionary, include_art := true) -> CardDefini
 		"permanent": Constants.CardClass.SPECIAL,
 		"pillar": Constants.CardClass.SPECIAL,
 	}.get(kind, Constants.CardClass.SPECIAL)
+	if str(card.get("season", "")) == "s25":
+		definition.card_class = {"ICON": Constants.CardClass.ICON, "MINION": Constants.CardClass.MINION, "GEAR": Constants.CardClass.GEAR, "SPECIAL": Constants.CardClass.SPECIAL}.get(str(card.get("source_class", "")), definition.card_class)
 	definition.subclass = kind.capitalize()
 	definition.hp = int(card.get("max_hp", card.get("hp", 1)))
 	definition.attack = int(card.get("attack", 0))
@@ -719,6 +742,8 @@ static func make_definition(card: Dictionary, include_art := true) -> CardDefini
 	ability.description = rules_text(card)
 	ability.use_proc_standard = false
 	definition.attack_ability = ability
+	if str(card.get("season", "")) == "s25":
+		_apply_s25_definition(definition, card)
 	definition.set_meta("iconic_elements", card.duplicate())
 	return definition
 
@@ -777,3 +802,81 @@ static func targeting_color(source: Dictionary, target: Dictionary = {}) -> Colo
 		if skill in buffs:
 			return Color("77dd83")
 	return PLAYABLE_GOLD
+
+static func _s25_status_entries(card: Dictionary) -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	var runtime: Dictionary = card.get("s25", {})
+	var body: Dictionary = card.get("body_profile", {})
+	if str(card.get("kind", "")) == "creature":
+		entries.append({"key":"s25_life","label":"Life: " + str(runtime.get("life", card.get("life", "Living")))})
+		entries.append({"key":"s25_armor","label":"Armor: %d" % int(runtime.get("armor", body.get("armor", 0)))})
+		entries.append({"key":"s25_speed","label":"Speed: %d" % int(runtime.get("speed", body.get("speed", 0)))})
+		if runtime.has("stance"):
+			entries.append({"key":"s25_stance","label":"Stance: " + ("Defense" if int(runtime.stance) == 1 else "Attack")})
+			entries.append({"key":"s25_actions","label":"Actions: %d remaining / %d spent" % [int(runtime.get("actions_remaining", 0)), int(runtime.get("actions_spent", 0))]})
+		if bool(runtime.get("sleeping", false)): entries.append({"key":"s25_sleep","label":"Sleeping until next owner start"})
+		if bool(runtime.get("frost_freeze", false)): entries.append({"key":"s25_freeze","label":"Frozen by Frost"})
+	for key: String in ["overheal", "overshield", "kill_attack"]:
+		if int(runtime.get(key, 0)) > 0: entries.append({"key":"s25_" + key,"label":"%s: %d" % [key.capitalize(), int(runtime[key])]})
+	for element: String in ["Fire", "Frost", "Storm", "Poison", "Hex", "Shred", "Bleed"]:
+		var amount: int = int(runtime.get("pips", {}).get(element, 0))
+		if amount > 0: entries.append({"key":"s25_" + element.to_lower(),"label":"%s: %d" % [element, amount]})
+	return entries
+
+static func _s25_inspection_effects(card: Dictionary) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	for entry: Dictionary in _s25_status_entries(card): rows.append({"category":"STATUS","label":str(entry.label).get_slice(":", 0),"detail":str(entry.label),"value":str(entry.label).get_slice(":", 1).strip_edges()})
+	var body: Dictionary = card.get("body_profile", {})
+	for role: String in ["attack_ability", "defense_ability", "passive_ability"]:
+		var ability: Variant = body.get(role)
+		if not ability is Dictionary: continue
+		var label: String = {"attack_ability":"Attack stance","defense_ability":"Defense stance","passive_ability":"Passive"}[role]
+		var value: String = "%s · %s · %s" % [str(ability.get("element", "")), str(ability.get("attack_type", "")), str(ability.get("keyword", ""))]
+		rows.append({"category":"PASSIVE" if role == "passive_ability" else "ACTIVE","label":label,"value":value,"detail":value})
+	var gear: Dictionary = card.get("gear_profile", {})
+	if not gear.is_empty():
+		rows.append({"category":"TYPE","label":"Gear slot","value":str(gear.get("slot", "")),"detail":str(gear.get("slot", ""))})
+		for key: String in ["attack", "hp", "armor", "speed"]:
+			rows.append({"category":"STAT","label":key.capitalize(),"value":str(gear.get(key, 0)),"detail":str(gear.get(key, 0))})
+	return rows
+
+static func _s25_ability(raw: Variant, label: String, text: String) -> CardAbility:
+	if not raw is Dictionary: return null
+	var ability := CardAbility.new()
+	ability.ability_name = label
+	ability.description = text
+	ability.keyword = StringName(str(raw.get("keyword", "")))
+	ability.attack_type = {"MELEE":Constants.AttackType.MELEE,"RANGED":Constants.AttackType.RANGED,"SPELL":Constants.AttackType.SPELL}.get(str(raw.get("attack_type", "MELEE")), Constants.AttackType.MELEE)
+	var elements = preload("res://mods/iconic_elements/scripts/seasons/s25_effects.gd").ELEMENTS
+	ability.element = int(elements.get(str(raw.get("element", raw.get("damage_element", "NONE"))), Constants.ElementType.NONE))
+	for key: String in ["damage_modifier","shield_modifier","speed_modifier","health_modifier","keyword_value","elemental_chance","elemental_chance_bonus","stack_count","damage_pattern","area_radius","fan_width","sweep_distance","sweep_decay"]:
+		if raw.has(key): ability.set(key, int(raw[key]))
+	for key: String in ["overheals","use_proc_standard","elemental_stack_immunity"]:
+		if raw.has(key): ability.set(key, bool(raw[key]))
+	for element: String in raw.get("elemental_resistances", []):
+		ability.elemental_resistances.append(int(elements.get(element, Constants.ElementType.NONE)))
+	return ability
+
+static func _apply_s25_definition(definition: CardDefinition, card: Dictionary) -> void:
+	var body: Dictionary = card.get("body_profile", {})
+	var runtime: Dictionary = card.get("s25", {})
+	definition.season = Constants.Season.S25
+	definition.rarity = clampi(int(card.get("source_rarity", 0)), 0, 3)
+	definition.living_type = {"LIVING":Constants.LivingType.LIVING,"UNDEAD":Constants.LivingType.UNDEAD,"MECH":Constants.LivingType.MECH}.get(str(runtime.get("life", card.get("life", "LIVING"))).to_upper(), Constants.LivingType.LIVING)
+	var factions: Dictionary = {1:Constants.GuildFaction.BARDS_COLLEGE,2:Constants.GuildFaction.SHADOW_LEGION,3:Constants.GuildFaction.TRASHFIGHTERS,4:Constants.GuildFaction.IMPERIAL_LEGION,5:Constants.GuildFaction.GOURMET_GUILD,6:Constants.GuildFaction.MAGES_GUILD}
+	definition.faction = int(factions.get(int(card.get("source_faction", 0)), Constants.GuildFaction.IMPERIAL_LEGION))
+	definition.defense = int(runtime.get("armor", body.get("armor", 0)))
+	definition.speed = int(runtime.get("speed", body.get("speed", 0)))
+	definition.subclass = str(body.get("subclass", card.get("source_class", ""))).capitalize()
+	var text := rules_text(card)
+	if not body.is_empty():
+		definition.attack_ability = _s25_ability(body.get("attack_ability"), "Attack stance", text)
+		definition.defense_ability = _s25_ability(body.get("defense_ability"), "Defense stance", text)
+		definition.passive_ability = _s25_ability(body.get("passive_ability"), "Passive", text)
+		for keyword: String in body.get("bare_keywords", []): definition.keywords.append(StringName(keyword))
+	elif card.get("gear_profile") is Dictionary:
+		definition.gear_ability = _s25_ability(card.gear_profile, "Gear", text)
+		definition.attack_ability = definition.gear_ability
+	elif card.get("special_profile") is Dictionary:
+		definition.special_ability = _s25_ability(card.special_profile, "Special", text)
+		definition.attack_ability = definition.special_ability

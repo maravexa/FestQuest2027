@@ -88,16 +88,19 @@ impl Card {
 	}
 
 	pub fn flag(&self) -> u64 {
+		if crate::iconic_s25::definition(self.code).is_some() { return 0; }
 		unsafe { *FlagTable.get_unchecked(self.flagidx as usize) }
 	}
 
 	pub fn status(&self) -> &'static [(Stat, i16)] {
+		if crate::iconic_s25::definition(self.code).is_some() { return &[]; }
 		unsafe {
 			StatTable.get_unchecked(self.statidx as usize..self.statidx as usize + self.statlen as usize)
 		}
 	}
 
 	pub fn skill(&self) -> &'static [(Event, &'static [Skill])] {
+		if let Some(definition)=crate::iconic_s25::definition(self.code) { return definition.skills; }
 		unsafe {
 			SkillTable
 				.get_unchecked(self.skillidx as usize..self.skillidx as usize + self.skilllen as usize)
@@ -105,6 +108,7 @@ impl Card {
 	}
 
 	pub fn name(&self) -> &'static str {
+		if let Some(definition)=crate::iconic_s25::definition(self.code) { return definition.name; }
 		unsafe {
 			NameTable.get_unchecked(self.nameidx as usize..self.nameidx as usize + self.namelen as usize)
 		}

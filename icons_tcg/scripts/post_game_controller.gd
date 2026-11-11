@@ -183,6 +183,10 @@ func set_summary_rows(rows: Array[Dictionary], clear_details: bool = true) -> vo
 func set_spoils_note(message: String) -> void:
 	_slot_placeholder.text = message
 
+## Host-supplied presentation total; currency writes remain with the reward source.
+func set_match_currency_credit(amount: int) -> void:
+	_set_doubloon_line("Match credit: +%d Doubloons" % amount, Color("#FFD24A"))
+
 func set_rewards_note(message: String) -> void:
 	_rewards_note_label.text = message
 	_rewards_note_label.visible = not message.is_empty()

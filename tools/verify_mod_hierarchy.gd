@@ -38,7 +38,7 @@ func run() -> void:
 	check(not Hierarchy.errors({"mod_id":"unsafe-parent","games":["icons_and_minions"],"extension":{"version":1,"kind":"minigame","parent":"icons_and_minions"}}).is_empty(),"new hierarchical identity must remain usable as a safe child parent")
 	var shipped: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://mods/iconic_elements/mod.json"))
 	check(not Hierarchy.errors({"mod_id":"wrong_target","games":["icons_td"],"extension":{"version":1,"kind":"tuning","parent":"iconic_elements"}}).is_empty(),"hierarchy cannot mislabel a different content target")
-	check(Hierarchy.errors(shipped).is_empty() and shipped.content_contract.available == ["original"] and shipped.content_contract.planned_unlockable == ["s25", "s26"], "faithful base available; future seasons declared without unlocking content")
+	check(Hierarchy.errors(shipped).is_empty() and shipped.content_contract.available == ["original", "s25"] and shipped.content_contract.planned_unlockable == ["s26"], "faithful Original base and completed S25 available; S26 remains future content")
 	for folder: String in DirAccess.get_directories_at("res://plugin_api/templates/mods"):
 		var manifest: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://plugin_api/templates/mods/" + folder + "/mod.json"))
 		check(Hierarchy.errors(manifest).is_empty() and ModLoader._validate_manifest(manifest, folder), "published data template validates: " + folder)

@@ -41,6 +41,17 @@ static func button(parent: Node, text: String, callback: Callable, accent: Color
 	parent.add_child(node)
 	return node
 
+## Shared campaign actions use the same native component and single AudioMgr hook.
+static func action_button(parent: Node, text: String, callback: Callable, accent: Color, height: int = 64) -> MenuActionButton:
+	var node := MenuActionButton.make(text, callback, {"context":&"iconic_elements","intent":MenuActionButton.Intent.NAVIGATION,"accent":accent,"font_size":28,"min_height":height,"click_handler":_action_click})
+	parent.add_child(node)
+	return node
+
+static func _action_click(sound: StringName) -> void:
+	var av=preload("res://mods/iconic_elements/scripts/semantic_av.gd")
+	if av.private_enabled(): av.play_menu_click()
+	else: AudioMgr.play_sfx(sound)
+
 static func margin(parent: Node, top: int = 20, edge: int = 24) -> MarginContainer:
 	var node := MarginContainer.new()
 	node.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

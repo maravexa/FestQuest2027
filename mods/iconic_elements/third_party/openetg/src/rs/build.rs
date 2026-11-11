@@ -302,6 +302,21 @@ fn process_cards(
 }
 
 fn main() {
+    let output = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("iconic_s25.rs");
+    if std::env::var_os("CARGO_FEATURE_ICONIC_S25_DEVELOPMENT").is_some() {
+        let generator = "../../../../native/generate_s25_native.py";
+        println!("cargo:rerun-if-env-changed=ICONIC_ELEMENTS_PYTHON");
+        for file in [generator, "../../../../data/seasons/s25_native.json", "../../../../data/seasons/s25_identity.json"] { println!("cargo:rerun-if-changed={file}"); }
+        let python = std::env::var("ICONIC_ELEMENTS_PYTHON").unwrap_or_else(|_|"python3".to_string());
+        let status = std::process::Command::new(python).args([generator, "--output"]).arg(output).status().expect("Python is required for sealed S25 generation");
+        assert!(status.success(), "S25 native data validation failed");
+    } else {
+        // Original-only builds do not read or require an unfinished season's source roster.
+        std::fs::write(output, r#"pub const SOURCE_DIGEST:&str=""; pub const CONTENT_DIGEST:&str="";
+        pub const SOURCE_COUNT:usize=197; pub const CATALOG_ID:&str="iconic_s25_development_v1";
+        pub static SOURCE_META:&[(i16,SourceClass,i8,i16)]=&[]; pub static SOURCE_SHADOW:&[i16]=&[]; pub static SOURCE_SPEED:&[(i16,i16,bool)]=&[]; pub static SOURCE_LIFE:&[(i16,Life)]=&[]; pub static DEFINITIONS:&[Definition]=&[]; pub static CARDS:[Card;0]=[];
+        pub static DEVELOPMENT_SET:Cards=crate::card::OrigSet; pub static SEALED_SET:Cards=crate::card::OrigSet;"#).unwrap();
+    }
 	println!("cargo:rerun-if-changed=../cards.csv");
 	println!("cargo:rerun-if-changed=../vanilla/cards.csv");
 	println!("cargo:rerun-if-changed=./src/game.rs");

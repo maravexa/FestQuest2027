@@ -1,0 +1,5 @@
+--- a/src/rs/src/skill.rs
++++ b/src/rs/src/skill.rs
+@@ -1491 +1491 @@
+-			Self::iconic_s25(index) => { if crate::iconic_s25::targeted(index) { tgt!(and crea not own) } else { return None; } },
++			Self::iconic_s25(index) => match crate::iconic_s25::DEFINITIONS[index as usize].target {crate::iconic_s25::Target::Enemy=>tgt!(and crea not own),crate::iconic_s25::Target::Ally=>tgt!(and crea own),_=>return None},

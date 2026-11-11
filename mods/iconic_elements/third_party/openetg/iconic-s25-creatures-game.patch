@@ -1,0 +1,27 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -166,0 +167 @@
++ S25SweepLeft(i16,i16),
+@@ -180,0 +182 @@
++ GameMove::S25SweepLeft(c,t)=>[9,c,t],
+@@ -196,0 +199 @@
++ 9 => GameMove::S25SweepLeft(cmd[1],cmd[2]),
+@@ -953,0 +957 @@
++ if self.is_iconic_s25(){if let Some(d)=crate::iconic_s25::definition(self.get(id,Stat::card)){if d.body.is_some(){return format!("{}\n{}\n{} ATK | {} HP | {} Armor | {} Actions",d.name,d.text,self.trueatk(id),self.truehp(id),crate::iconic_s25::armor_value(self,id),crate::iconic_s25::attack_steps(self,id));}}}
+@@ -1259,0 +1264,2 @@
++ pub(crate) fn s25_attack_boundary(&mut self,source:i16,target:i16,amount:i16,begin:bool){if begin{self.observe(5,source,source,1,0);self.observe_attack(source,target,amount);}else{self.observe(6,source,source,1,0);}}
++
+@@ -1380,0 +1387,2 @@
++ if self.is_iconic_s25() && self.get_kind(c)==Kind::Spell && crate::iconic_s25::creatures::profile(self,c).is_some(){return crate::iconic_s25::grave::open_slot(self,self.get_owner(c),c).is_some();}
++
+@@ -1441 +1449 @@
+-					&& self.canspend(owner, self.get(id, Stat::costele), self.get(id, Stat::cost))
++					&& self.canspend(owner, self.get(id, Stat::costele), if self.is_iconic_s25(){crate::iconic_s25::creatures::cost(self,id)}else{self.get(id,Stat::cost)})
+@@ -3255 +3263 @@
+-				Kind::Creature => self.addCreaCore(owner, c, fromhand),
++				Kind::Creature => {if self.is_iconic_s25() && crate::iconic_s25::creatures::profile(self,c).is_some(){crate::iconic_s25::creatures::spawn(self,c,owner);}else{self.addCreaCore(owner,c,fromhand);}},
+@@ -3269 +3277 @@
+-			if self.spend(cowner, self.get(c, Stat::costele), self.get(c, Stat::cost)) {
++			if self.spend(cowner, self.get(c, Stat::costele), if self.is_iconic_s25(){crate::iconic_s25::creatures::cost(self,c)}else{self.get(c,Stat::cost)}) {
+@@ -3330,0 +3339 @@
++ GameMove::S25SweepLeft(c,t)=>{crate::iconic_s25::actions::attack_direction(self,c,t,-1);},

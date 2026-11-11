@@ -1,0 +1,10 @@
+--- a/src/rs/src/skill.rs
++++ b/src/rs/src/skill.rs
+@@ -733,0 +734 @@
++	iconic_s25(i16),
+@@ -1032,0 +1034 @@
++			Skill::iconic_s25(index) => f.write_str(crate::iconic_s25::DEFINITIONS[index as usize].name),
+@@ -1488,0 +1491 @@
++			Self::iconic_s25(index) => { if crate::iconic_s25::targeted(index) { tgt!(and crea not own) } else { return None; } },
+@@ -1764,0 +1768 @@
++			Self::iconic_s25(index) => crate::iconic_s25::resolve(index,ctx,c,t),

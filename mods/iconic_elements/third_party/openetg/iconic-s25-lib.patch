@@ -1,0 +1,4 @@
+--- a/src/rs/src/lib.rs
++++ b/src/rs/src/lib.rs
+@@ -15,0 +16 @@
++pub mod iconic_s25;

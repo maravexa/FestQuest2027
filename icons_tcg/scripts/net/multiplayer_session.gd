@@ -273,7 +273,7 @@ func select_mod_deck_entry(entry: Dictionary, update_registration: bool = false)
 	var deck: DeckDefinition = entry.get("deck") as DeckDefinition
 	var ids: Array = (entry.get("wire_deck_ids", []) as Array).duplicate()
 	var guild: int = int(entry.get("wire_guild", entry.get("guild", 0)))
-	if deck == null or ids.is_empty() or guild <= 0:
+	if deck == null or ids.is_empty() or guild < (0 if mod_identity.get("id") == "iconic_elements_s25" else 1) or guild > 12:
 		return false
 	var picture := str(deck.profile_card_id)
 	if picture.is_empty() or not picture in ids:

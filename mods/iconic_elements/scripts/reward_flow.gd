@@ -33,6 +33,9 @@ var _committed_once := false
 var _flush_failed := false
 var _pair_reward_pending := 0
 var _match_electrum_reward := 0
+# Presentation-only frozen components. Receipts and payout remain owned by settle/flush.
+var _entry_refund := 0
+var _win_reward := 0
 const CURRENCY_ID := Collection.CURRENCY_ID
 
 func configure(p_engine: RefCounted, p_side: int = 0, p_level: int = 0, p_multiplayer: bool = false, p_opponent_ids: Array = [], p_opponent_name: String = "") -> void:
@@ -150,6 +153,7 @@ func _on_reel_settled(index: int) -> void:
 	if index == 1 and _pair_reward_pending > 0:
 		_match_electrum_reward += _pair_reward_pending
 		_pair_reward_pending = 0
+		_refresh_reward_breakdown()
 		if is_instance_valid(_screen) and is_instance_valid(_screen._slot_machine):
 			_screen._slot_machine.refresh_status()
 		# Original reel child 2848 enters frame 2 for a first-two match.
@@ -157,6 +161,13 @@ func _on_reel_settled(index: int) -> void:
 			SemanticAV.play_child_frame("2848", 2, get_instance_id())
 		else:
 			AudioMgr.play_sfx(&"attack_magic", 0.05)
+
+func _refresh_reward_breakdown() -> void:
+	if not is_instance_valid(_screen) or not bool(_settlement.get("fresh", false)): return
+	_screen.set_match_currency_credit(_match_electrum_reward)
+	var win_label := "Win (full HP ×2)" if bool(_settlement.get("full_health_bonus", false)) else "Win"
+	var reels := maxi(0, _match_electrum_reward-int(_settlement.doubloons))
+	_screen.set_rewards_note("%s: %d Electrum · Entry refund: %d\nReel bonuses: %d · Total credit: %d" % [win_label, _win_reward, _entry_refund, reels, _match_electrum_reward])
 
 func _electrum_status() -> String:
 	return "ELECTRUM: %d" % _match_electrum_reward
@@ -240,6 +251,8 @@ func settle() -> Dictionary:
 	var won: bool = engine.winner == side
 	var full_health: bool = won and int(engine.players[side].hp) >= int(engine.players[side].get("max_hp", 100))
 	var amount := _base_reward() + int(engine.get_meta("iconic_elements_entry_cost", 0)) if won else 0
+	_entry_refund = int(engine.get_meta("iconic_elements_entry_cost", 0)) if won else 0
+	_win_reward = amount - _entry_refund
 	var cards := reward_cards()
 	var spins: int = Loot.LEVEL_SPINS[level] if won and not cards.is_empty() else 0
 	receipt.matches[token] = {"doubloons": amount, "spins": spins, "level": level,
@@ -317,8 +330,7 @@ func present(parent: Node) -> PostGameController:
 	var note: String = str(settled.note)
 	_screen.set_note("")
 	_screen._title_band.visible = _screen.title_label.visible
-	if bool(settled.get("full_health_bonus", false)):
-		_screen.set_rewards_note("Full-health victory: Electrum reward doubled.")
+	_refresh_reward_breakdown()
 	if side < 0:
 		_screen.title_label.text = "MATCH COMPLETE"
 	if not won and side >= 0:

@@ -6,7 +6,7 @@ const Adapter = preload("res://mods/iconic_elements/scripts/card_adapter.gd")
 const ProfileGuard = preload("res://mods/iconic_elements/tests/test_profile_guard.gd")
 var checks := 0
 var failures := 0
-var capture_dir := ""
+var capture_dir := OS.get_environment("TCG_CONFORMANCE_CAPTURE_DIR")
 
 func _ready() -> void:
 	if not ProfileGuard.require_isolated("Elements collection"):
@@ -26,8 +26,8 @@ func ready_menu(menu: Control) -> void:
 		await get_tree().process_frame
 	check(menu.get_meta("menu_ready", false), "mounted menu reaches readiness before interactions")
 
-func frames() -> void:
-	for index in 5:
+func frames(count: int = 5) -> void:
+	for index in count:
 		await get_tree().process_frame
 
 func capture(name: String) -> void:
@@ -309,15 +309,19 @@ func run() -> void:
 	await frames()
 	check(view._shell.detail_wrap.visible and not view._shell.inventory_column.visible, "narrow Details pane is separate from Cards")
 	var narrow_viewport := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
-	check(narrow_viewport.encloses(view._buy_tab.get_global_rect())
-		and narrow_viewport.encloses(view._sell_tab.get_global_rect())
-		and narrow_viewport.encloses(view._buy.get_global_rect())
-		and narrow_viewport.encloses(view._upgrade.get_global_rect()),
-		"narrow shop keeps Buy/Sell tabs and the active Buy/Upgrade actions reachable")
+	# Portrait is a supplemental probe. Hidden controls retain old rectangles; test
+	# each active scope after its real container layout instead of measuring hidden siblings.
+	await verify_shop_scopes(view, "supplemental-portrait")
 	check(view._detail._atk_ability_text.scroll_active
 		and view._detail.get_global_rect().encloses(view._detail._atk_ability_text.get_global_rect()),
 		"narrow detail keeps complete rules in its owned text scroller")
 	await capture("filters-narrow")
+	for extent: Vector2i in [Vector2i(1280,720), Vector2i(1920,1080), Vector2i(1024,600), Vector2i(1024,768)]:
+		get_window().size = extent
+		get_window().content_scale_size = Vector2i(roundi(float(extent.x)/extent.y*1080),1080)
+		get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP_HEIGHT
+		await frames(15)
+		await verify_shop_scopes(view, "%dx%d" % [extent.x,extent.y])
 	get_window().size = previous_window_size
 	get_window().content_scale_size = previous_content_scale_size
 	await frames()
@@ -499,3 +503,19 @@ func _commit_match_progress(service: RefCounted, level: int) -> void:
 	check(prepared.error == OK, "prepare progression event")
 	var status := CurrencyMgr.apply_currency_transaction(Collection.CURRENCY_ID, "fixture:progress:" + Crypto.new().generate_random_bytes(8).hex_encode(), 0, {Collection.FILE_NAME: prepared.data}, str(ProfileMgr.get_profile_id()))
 	check(status == OK and service.load_profile(), "persist progression atomically")
+
+func verify_shop_scopes(view: Control, label: String) -> void:
+	for pair: Array in [["buy",view._buy_tab,view._buy],["sell",view._sell_tab,view._sell],["upgrade",view._upgrade_tab,view._upgrade]]:
+		pair[1].pressed.emit()
+		await frames()
+		var bounds := get_viewport().get_visible_rect()
+		for tab: Button in [view._buy_tab,view._sell_tab,view._upgrade_tab]:
+			check(tab.is_visible_in_tree() and bounds.encloses(tab.get_global_rect()), "shop scope tab reachable " + label + " " + tab.text)
+		var action: Control = pair[2]
+		check(action.is_visible_in_tree() and bounds.encloses(action.get_global_rect()) and action.size.y >= 48,
+			"active shop action is reachable at its intended height " + label + " " + str(pair[0]))
+		check([view._buy,view._sell,view._upgrade].filter(func(control: Control) -> bool: return control.is_visible_in_tree()).size() == 1,
+			"only the selected shop action owns visible layout " + label + " " + str(pair[0]))
+		await capture("shop-" + label + "-" + str(pair[0]))
+	view._buy_tab.pressed.emit()
+	await frames()

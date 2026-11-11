@@ -42,7 +42,7 @@ def select(paths: list[str], *, force_all: bool = False) -> dict[str, bool]:
             selected = {job: True for job in JOBS}
         if path.startswith(("empire_icon/", "icon_arena/", "icon_brawl/", "addons/", "plugin_api/")):
             selected["mini_games"] = True
-        if path.startswith("mods/iconic_elements/"):
+        if path.startswith(("mods/iconic_elements/", "mods/iconic_elements_s25/")):
             selected["elements"] = True
     return selected
 

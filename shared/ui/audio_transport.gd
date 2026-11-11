@@ -1,8 +1,7 @@
 extends HBoxContainer
-## Shared compact transport chrome. Playback ownership stays with its controller.
-static func button(label: String, hint: String, action: Callable) -> Button:
-	var b := Button.new()
-	b.text = label; b.tooltip_text = hint; b.custom_minimum_size = Vector2(56,56)
-	b.add_theme_font_size_override("font_size",24)
-	b.pressed.connect(action)
-	return b
+## Shared native action chrome. Playback ownership stays with its controller.
+static func button(label: String, hint: String, action: Callable, intent: MenuActionButton.Intent = MenuActionButton.Intent.AUTO) -> Button:
+	var control := MenuActionButton.make(label,action,{"context":&"tcg_menu","intent":intent,"min_width":48,"min_height":48,"font_size":20,"compact":true})
+	control.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	control.tooltip_text=hint
+	return control

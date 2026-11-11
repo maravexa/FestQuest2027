@@ -14,6 +14,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from prepare_tcg_release_source import EXCLUDED_IMPORT_ROOTS, digest, strip_card_model  # noqa: E402
+from s25_artifact_payload import copy_release_payload, source_contract  # noqa: E402
 
 
 def main() -> int:
@@ -59,6 +60,8 @@ def main() -> int:
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, destination)
             manifest[destination.relative_to(output).as_posix()] = digest(destination.read_bytes())
+    if args.native_linux:
+        manifest.update(copy_release_payload(source, output, ["linux"], required=True, expected_current=source_contract(source)))
     report = {
         "source": str(source), "output": str(output),
         "omitted_asset_roots": list(EXCLUDED_IMPORT_ROOTS),

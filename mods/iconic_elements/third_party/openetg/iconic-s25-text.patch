@@ -1,0 +1,4 @@
+--- a/src/rs/src/text.rs
++++ b/src/rs/src/text.rs
+@@ -146,0 +147 @@
++			Skill::iconic_s25(index) => Cow::from(crate::iconic_s25::DEFINITIONS[index as usize].text),

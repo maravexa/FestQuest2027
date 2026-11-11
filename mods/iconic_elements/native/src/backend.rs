@@ -1,4 +1,5 @@
-//! JSON and Godot-independent adapter. All simulation, skills, targeting, text and AI are upstream.
+//! JSON and Godot-independent adapter. Original uses the pinned upstream engine.
+//! Explicit development catalogues add source-owned native programs without changing the default.
 use etg::{
     card::{self, CardSet},
     game::{Flag, Game, GameMove, Kind, Phase, Stat},
@@ -6,6 +7,28 @@ use etg::{
 };
 use serde_json::{Map, Value, json};
 include!(concat!(env!("OUT_DIR"), "/metadata.rs"));
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DeckCatalog { Original, S25Development, S25Runtime }
+impl DeckCatalog {
+    fn request(value:&Value)->Result<Self,String> {
+        if cfg!(feature="iconic-s25-runtime") {
+            return match value.get("catalog_id") {None=>Ok(Self::S25Runtime),Some(Value::String(id)) if id=="iconic_s25_v1"=>Ok(Self::S25Runtime),_=>Err("This runtime admits only iconic_s25_v1; no cross-season fallback".into())};
+        }
+        match value.get("catalog_id") {
+            None=>Ok(Self::Original),
+            Some(Value::String(id)) if id=="original"=>Ok(Self::Original),
+            Some(Value::String(id)) if cfg!(feature="iconic-s25-development") && id==etg::iconic_s25::CATALOG_ID=>Ok(Self::S25Development),
+            _=>Err("Unsupported catalogue identity; no fallback is available".into()),
+        }
+    }
+    fn cards(self)->&'static card::Cards { match self {Self::Original=>&card::OrigSet,Self::S25Development=>&etg::iconic_s25::DEVELOPMENT_SET,Self::S25Runtime=>&etg::iconic_s25::SEALED_SET} }
+    fn card(self,code:i16)->Result<&'static card::Card,String> {
+        if self==Self::Original {return original_card(code);}
+        self.cards().data.iter().find(|card|card.code==code).ok_or_else(||format!("Unknown card code {code} in the selected catalogue; no substitute is available"))
+    }
+    fn install(self,game:&mut Game) { match self{Self::Original=>{},Self::S25Development=>game.use_iconic_s25_development(),Self::S25Runtime=>game.use_iconic_s25_runtime()} }
+}
 
 #[derive(Clone)]
 struct PlayerSetup {
@@ -24,6 +47,7 @@ struct Setup {
     starting_side: Option<i16>,
     players: [PlayerSetup; 2],
     overrides: Vec<card::Card>,
+    catalog: DeckCatalog,
 }
 #[derive(Default, Clone)]
 pub struct NativeEngine {
@@ -40,7 +64,7 @@ impl NativeEngine {
         // Restore the last valid engine if an upstream assertion fails. Never substitute a skill.
         // These commands operate only on immutable state or independent local games.
         let read_only = matches!(value.get("cmd").or_else(|| value.get("op")).and_then(Value::as_str),
-            Some("state" | "forecast" | "metadata" | "catalog" | "generate_deck"));
+            Some("state" | "forecast" | "metadata" | "catalog" | "generate_deck" | "s25_status" | "s25_preview_damage" | "s25_grave_actions" | "s25_choices"));
         let previous = if read_only { None } else { Some(self.clone()) };
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.dispatch(&value))) {
             Ok(Ok(reply)) => reply,
@@ -55,17 +79,25 @@ impl NativeEngine {
         }
     }
     fn dispatch(&mut self, v: &Value) -> Result<Value, String> {
+        if cfg!(feature="iconic-s25-runtime") && v.get("catalog_id").is_some_and(|value|value.as_str()!=Some("iconic_s25_v1")){return Err("Cross-season command identity is not admitted by this runtime".into());}
+
         let cmd = v
             .get("cmd")
             .or_else(|| v.get("op"))
             .and_then(Value::as_str)
             .ok_or("Missing command")?;
         match cmd {
-            "catalog" => Ok(catalog(&parse_overrides(v)?)),
-            "metadata" => Ok(
-                json!({"ok":true,"fx_names":FX_NAMES,"presentation_version":12,"rules_revision":env!("ICONIC_ELEMENTS_RULES_REVISION"),"upstream_revision":"1a86d6f81e020d781ad7c203cede320cced1ca64","set":"Original"}),
-            ),
+            "catalog" => { let selected=DeckCatalog::request(v)?; Ok(catalog_for(selected,&parse_overrides(v)?)) },
+            "s25_status" => {
+                if !cfg!(feature="iconic-s25-development") {return Err("S25 development support is not compiled; rebuild with --s25-development".into());}
+                Ok(json!({"ok":true,"catalog_id":if cfg!(feature="iconic-s25-runtime"){"iconic_s25_v1"}else{etg::iconic_s25::CATALOG_ID},"source_count":etg::iconic_s25::SOURCE_COUNT,"mapped_count":etg::iconic_s25::DEFINITIONS.len(),"source_digest":etg::iconic_s25::SOURCE_DIGEST,"content_digest":etg::iconic_s25::CONTENT_DIGEST,"ready_for_play":cfg!(feature="iconic-s25-runtime") && etg::iconic_s25::DEFINITIONS.len()==197})) },
+            "metadata" => {
+                let mut meta=json!({"ok":true,"fx_names":FX_NAMES,"presentation_version":12,"rules_revision":env!("ICONIC_ELEMENTS_RULES_REVISION"),"upstream_revision":"1a86d6f81e020d781ad7c203cede320cced1ca64","set":"Original"});
+                if cfg!(feature="iconic-s25-runtime"){meta["runtime_class"]=json!("IconicElementsS25Native");meta["native_catalogs"]=json!({"iconic_s25_v1":{"version":1,"family":"original","source_count":197,"source_digest":etg::iconic_s25::SOURCE_DIGEST,"content_digest":etg::iconic_s25::CONTENT_DIGEST,"ready_for_play":etg::iconic_s25::DEFINITIONS.len()==197,"base_only":true,"protocol_version":1,"card_count":etg::iconic_s25::SEALED_SET.data.len()}});}
+                Ok(meta)
+            },
             "generate_deck" => {
+                if DeckCatalog::request(v)?!=DeckCatalog::Original { return Err("Development S25 has no production deck generator".into()); }
                 let e1 = integer(v, "e1", 0, 12, None)? as i8;
                 let e2 = integer(v, "e2", 0, 12, None)? as i8;
                 let seed = integer(v, "seed", 0, u32::MAX as i64, Some(2027))? as u32;
@@ -85,6 +117,39 @@ impl NativeEngine {
                 self.configure(v)?;
                 self.reply(v)
             }
+            "s25_grave_actions"=>{
+                use etg::iconic_s25::grave_actions as ga;
+                let g=self.game.as_ref().ok_or("No game")?;
+                if !g.is_iconic_s25(){return Err("Grave actions require S25 content".into());}
+                let restless:Vec<Value>=g.s25.graves.iter().copied().filter(|id|ga::can_restless(g,*id)).map(|id|json!({"source_uid":id,"cost":ga::restless_cost(g,id),"cost_element":g.get(id,Stat::costele)})).collect();
+                let mut recycle=Vec::new();
+                for actor in g.get_player(g.turn).creatures.into_iter().filter(|id|*id!=0){for target in g.s25.graves.iter().copied(){if ga::can_recycle(g,actor,target){recycle.push(json!({"source_uid":actor,"target_uid":target}));}}}
+                let mut raise=Vec::new();for actor in g.get_player(g.turn).creatures.into_iter().filter(|id|*id!=0){for target in g.s25.graves.iter().copied(){if etg::iconic_s25::special_actions::can_raise(g,actor,target){raise.push(json!({"source_uid":actor,"target_uid":target,"cost":etg::iconic_s25::special_actions::raise_cost(g,target),"cost_element":g.get(actor,Stat::costele)}));}}}
+                Ok(json!({"ok":true,"version":1,"side":g.turn-1,"hash":g.hash(),"revision":self.revision,"restless":restless,"recycle":recycle,"raise":raise}))
+            }
+            "s25_choices"=>{
+                use etg::iconic_s25::special_actions as sa;
+                let g=self.game.as_ref().ok_or("No game")?;if !g.is_iconic_s25(){return Err("Choices require S25 content".into());}
+                let mut launch=Vec::new();let mut disable=Vec::new();
+                for actor in g.get_player(g.turn).creatures.into_iter().filter(|id|*id!=0){
+                    for payload in g.get_player(g.turn).creatures.into_iter().filter(|id|*id!=0){if sa::can_choose_launch(g,actor,payload){launch.push(json!({"source_uid":actor,"payload_uid":payload}));}}
+                    for item in g.s25.attachments.iter().map(|a|a.uid){if sa::can_choose_disable(g,actor,item){disable.push(json!({"source_uid":actor,"gear_uid":item}));}}
+                }
+                Ok(json!({"ok":true,"version":1,"side":g.turn-1,"hash":g.hash(),"revision":self.revision,"launch":launch,"disable":disable,"selected_launch":g.s25.launch_choices.iter().map(|r|json!({"source_uid":r.0,"payload_uid":r.1})).collect::<Vec<_>>(),"selected_disable":g.s25.disable_choices.iter().map(|r|json!({"source_uid":r.0,"gear_uid":r.1})).collect::<Vec<_>>() }))
+            }
+            "s25_preview_damage"=>{
+                use etg::iconic_s25::{self,equipment::{DamageElement as E,AttackType as A}};
+                let g=self.game.as_ref().ok_or("No game")?;
+                if !g.is_iconic_s25(){return Err("Typed preview requires S25 development".into());}
+                let id=integer(v,"target_uid",3,i16::MAX as i64,None)? as i16;
+                if !g.has_id(id) || g.get_kind(id)!=Kind::Creature || g.getIndex(id)<0{return Err("Preview needs a live creature".into());}
+                let amount=integer(v,"amount",0,999,None)? as i16;
+                let element=match v.get("element").and_then(Value::as_str){Some("PHYSICAL")=>E::Physical,Some("MAGIC")=>E::Magic,Some("FIRE")=>E::Fire,Some("FROST")=>E::Frost,Some("STORM")=>E::Storm,Some("POISON")=>E::Poison,Some("SHRED")=>E::Shred,Some("HEX")=>E::Hex,Some("SANGUINE")=>E::Sanguine,Some("HEAL")=>E::Heal,_=>return Err("Unsupported preview element".into())};
+                let attack=match v.get("attack_type").and_then(Value::as_str){Some("MELEE")=>A::Melee,Some("RANGED")=>A::Ranged,Some("SPELL")=>A::Spell,_=>return Err("Unsupported preview attack type".into())};
+                let effective=iconic_s25::equipment::pre_armor_damage(g,id,amount,element,attack);
+                let mut preview=g.clonegame();iconic_s25::equipment::attack_damage(&mut preview,id,amount,element,attack);
+                Ok(json!({"ok":true,"effective_damage":effective,"hp_damage":(g.truehp(id)-preview.truehp(id)).max(0),"hp_after":preview.truehp(id),"overheal_after":iconic_s25::overheal_value(&preview,id),"overshield_after":iconic_s25::lifecycle::overshield(&preview,id),"armor":iconic_s25::armor_value(g,id)}))
+            },
             "state" => self.reply(v),
             "forecast" => self.damage_forecast(v),
             "action" => {
@@ -102,6 +167,15 @@ impl NativeEngine {
                         integer(action, "source_uid", 1, i16::MAX as i64, None)? as i16,
                         integer(action, "target_uid", 0, i16::MAX as i64, Some(0))? as i16,
                     ),
+                    "attack"=>{let c=integer(action,"source_uid",3,i16::MAX as i64,None)? as i16;let t=integer(action,"target_uid",1,i16::MAX as i64,None)? as i16;let direction=integer(action,"direction",-1,1,Some(1))?;match direction{-1=>GameMove::S25SweepLeft(c,t),1=>GameMove::S25Attack(c,t),_=>return Err("Attack direction must be -1 or 1".into())}},
+ "stance"=>GameMove::S25Stance(integer(action,"source_uid",3,i16::MAX as i64,None)? as i16,integer(action,"stance",0,1,None)?==1),
+                    "restless"=>GameMove::S25Restless(integer(action,"source_uid",3,i16::MAX as i64,None)? as i16),
+                    "recycle"=>GameMove::S25Recycle(integer(action,"source_uid",3,i16::MAX as i64,None)? as i16,integer(action,"target_uid",3,i16::MAX as i64,None)? as i16),
+"raise"=>GameMove::S25Raise(integer(action,"source_uid",3,i16::MAX as i64,None)? as i16,integer(action,"target_uid",3,i16::MAX as i64,None)? as i16),
+"choose_launch"=>GameMove::S25ChooseLaunch(integer(action,"source_uid",3,i16::MAX as i64,None)? as i16,integer(action,"payload_uid",3,i16::MAX as i64,None)? as i16),
+"launch"=>GameMove::S25Launch(integer(action,"source_uid",3,i16::MAX as i64,None)? as i16,integer(action,"target_uid",1,i16::MAX as i64,None)? as i16),
+"choose_disable"=>GameMove::S25ChooseDisable(integer(action,"source_uid",3,i16::MAX as i64,None)? as i16,integer(action,"gear_uid",0,i16::MAX as i64,None)? as i16),
+
                     "end_turn" => {
                         GameMove::End(
                             integer(action, "discard_uid", 0, i16::MAX as i64, Some(0))? as i16
@@ -111,7 +185,18 @@ impl NativeEngine {
                     _ => return Err("Unknown original-engine action".into()),
                 };
                 validate_move(game, side, movement)?;
+                let choices=if let Some(value)=action.get("grave_choices") {
+                    if !game.is_iconic_s25() {return Err("Grave choices require S25 content".into());}
+                    let GameMove::Cast(source,_)=movement else {return Err("Grave choices require a resurrection cast".into());};
+                    let values=value.as_array().filter(|values|values.len()<=8).ok_or("Expected at most eight exact grave UIDs")?;
+                    let selected=values.iter().map(|value|value.as_i64().filter(|uid|(3..=i16::MAX as i64).contains(uid)).map(|uid|uid as i16).ok_or("Invalid grave UID")).collect::<Result<Vec<_>,_>>()?;
+                    if !etg::iconic_s25::grave::valid_choices(game,source,&selected) {return Err("Stale, duplicate, ineligible or blocked grave choices".into());}
+                    Some(selected)
+                }else{None};
+                if let Some(selected)=&choices {std::rc::Rc::make_mut(&mut self.game.as_mut().unwrap().s25).pending_grave_choices=Some(selected.clone());}
                 self.commit(movement);
+                if let Some(selected)=choices {self.last_move["grave_choices"]=json!(selected);}
+
                 self.reply(v)
             }
             "ai" => {
@@ -145,6 +230,7 @@ impl NativeEngine {
                 self.reply(v)
             }
             "sandbox" => {
+                if cfg!(feature="iconic-s25-runtime"){return Err("The sealed season has no sandbox mutation API".into());}
                 self.sandbox(v)?;
                 self.revision += 1;
                 self.fx.clear();
@@ -161,6 +247,7 @@ impl NativeEngine {
     /// next AI search, target query and snapshot all observe the edited state.
     fn sandbox(&mut self, v: &Value) -> Result<(), String> {
         let operation = v.get("operation").and_then(Value::as_str).ok_or("Missing sandbox operation")?;
+        let selected=self.setup.as_ref().ok_or("Match has not started")?.catalog;
         let g = self.game.as_mut().ok_or("Match has not started")?;
         match operation {
             "quanta" => {
@@ -195,7 +282,7 @@ impl NativeEngine {
             "spawn" => {
                 let side = integer(v, "side", 0, 1, None)? as i16 + 1;
                 let code = integer(v, "code", 1, i16::MAX as i64, None)? as i16;
-                let card = *original_card(code)?;
+                let card = *selected.card(code)?;
                 let zone = v.get("zone").and_then(Value::as_str).ok_or("Missing sandbox zone")?;
                 let id = g.new_thing(code, side);
                 match zone {
@@ -229,6 +316,12 @@ impl NativeEngine {
                     _ => return Err("Unknown sandbox zone".into()),
                 }
             }
+            "s25_destroy" => {
+                if selected!=DeckCatalog::S25Development {return Err("Grave mutation requires S25 development".into());}
+                let uid=integer(v,"uid",3,i16::MAX as i64,None)? as i16;
+                if !g.has_id(uid) || g.getIndex(uid)<0 {return Err("That card is no longer live".into());}
+                g.die(uid);
+            }
             "remove" => {
                 let uid = integer(v, "uid", 3, i16::MAX as i64, None)? as i16;
                 sandbox_unlink(g, uid)?;
@@ -236,6 +329,11 @@ impl NativeEngine {
             "edit_card" => {
                 let uid = integer(v, "uid", 3, i16::MAX as i64, None)? as i16;
                 if !g.has_id(uid) || g.getIndex(uid) < 0 { return Err("That card is no longer in play".into()); }
+                if v.get("s25_life").is_some() {
+                    if selected!=DeckCatalog::S25Development {return Err("Life-state editing requires S25 development".into());}
+                    let state=integer(v,"s25_life",0,2,None)?;
+                    etg::iconic_s25::set_life(g,uid,match state {0=>etg::iconic_s25::Life::Living,1=>etg::iconic_s25::Life::Undead,_=>etg::iconic_s25::Life::Mech});
+                }
                 for (key, stat, min, max) in [
                     ("attack", Stat::atk, -999, 999), ("hp", Stat::hp, -999, 999),
                     ("max_hp", Stat::maxhp, -999, 999), ("cost", Stat::cost, 0, 255),
@@ -254,7 +352,7 @@ impl NativeEngine {
                     if code == 0 {
                         g.get_thing_mut(uid).skill.clear();
                     } else {
-                        original_card(code)?;
+                        selected.card(code)?;
                         let template = g.new_thing(code, g.get_owner(uid));
                         let skills = g.get_thing(template).skill.clone();
                         g.get_thing_mut(uid).skill = skills;
@@ -266,6 +364,7 @@ impl NativeEngine {
         Ok(())
     }
     fn start(&mut self, v: &Value) -> Result<(), String> {
+        let selected=DeckCatalog::request(v)?;
         let decks = v
             .get("decks")
             .and_then(Value::as_array)
@@ -295,7 +394,7 @@ impl NativeEngine {
                     .as_i64()
                     .filter(|n| (1..=i16::MAX as i64).contains(n))
                     .ok_or("Invalid numeric card code")? as i16;
-                original_card(code)?;
+                selected.card(code)?;
                 deck.push(code);
             }
             let mark = marks[i]
@@ -311,7 +410,7 @@ impl NativeEngine {
                         return Err("Invalid Oracle pet code".into());
                     }
                     let code = code as i16;
-                    if original_card(code)?.kind != Kind::Creature {
+                    if selected.card(code)?.kind != Kind::Creature {
                         return Err("Oracle pets must be creatures".into());
                     }
                     Some(code)
@@ -324,7 +423,7 @@ impl NativeEngine {
                 hp: 100,
                 draw: 1,
                 power: 1,
-                income: 1,
+                income: if selected==DeckCatalog::S25Runtime {3}else{1},
                 low_hand_draw: false,
             });
         }
@@ -335,6 +434,7 @@ impl NativeEngine {
             starting_side,
             players: [setups.remove(0), setups.remove(0)],
             overrides: parse_overrides(v)?,
+            catalog:selected,
         });
         self.rebuild();
         Ok(())
@@ -359,6 +459,7 @@ impl NativeEngine {
     fn rebuild(&mut self) {
         let setup = self.setup.as_ref().unwrap();
         let mut g = Game::new(setup.seed, CardSet::Original, 2, 0);
+        setup.catalog.install(&mut g);
         g.set_card_overrides(setup.overrides.clone());
         // Draw once from the match RNG before shuffling; rebuilding difficulty preserves the toss.
         let opening = g.upto(2) as i16;
@@ -401,6 +502,16 @@ impl NativeEngine {
             }
             GameMove::End(c) => json!({"type":"end_turn","side":side,"discard_uid":c}),
             GameMove::Resign(c) => json!({"type":"concede","side":c-1}),
+            GameMove::S25SweepLeft(c,t)=>json!({"type":"attack","side":side,"source_uid":c,"target_uid":t,"direction":-1}),
+ GameMove::S25Attack(c,t)=>json!({"type":"attack","side":side,"source_uid":c,"target_uid":t}),
+ GameMove::S25Restless(c)=>json!({"type":"restless","side":side,"source_uid":c}),
+ GameMove::S25Recycle(c,t)=>json!({"type":"recycle","side":side,"source_uid":c,"target_uid":t}),
+ GameMove::S25Raise(c,t)=>json!({"type":"raise","side":side,"source_uid":c,"target_uid":t}),
+ GameMove::S25ChooseLaunch(c,t)=>json!({"type":"choose_launch","side":side,"source_uid":c,"payload_uid":t}),
+ GameMove::S25Launch(c,t)=>json!({"type":"launch","side":side,"source_uid":c,"target_uid":t}),
+ GameMove::S25ChooseDisable(c,t)=>json!({"type":"choose_disable","side":side,"source_uid":c,"gear_uid":t}),
+
+ GameMove::S25Stance(c,defense)=>json!({"type":"stance","side":side,"source_uid":c,"stance":i16::from(defense)}),
             _ => json!({"type":"upstream","raw":raw}),
         };
         let targeted_ability = if let GameMove::Cast(c, t) = movement {
@@ -559,6 +670,7 @@ impl NativeEngine {
             live_targets.extend(player.permanents.iter().copied().filter(|&id| id != 0));
             live_targets.extend([player.weapon, player.shield].into_iter().filter(|&id| id != 0));
         }
+        if g.is_iconic_s25() {live_targets.extend(g.s25.graves.iter().copied());}
         live_targets.sort_unstable();
         live_targets.dedup();
         let mut players = Vec::new();
@@ -595,12 +707,16 @@ impl NativeEngine {
                 .enumerate()
                 .map(|(i, &n)| ((i + 1).to_string(), json!(n)))
                 .collect();
-            players.push(json!({"uid":id,"hp":g.get(id,Stat::hp),"max_hp":g.get(id,Stat::maxhp),"mark":p.mark,"mark_power":p.markpower,"draw_power":p.drawpower,"low_hand_draw":p.low_hand_draw,"flooding_safe_slots":flooding_safe_slots(g),"deck_power":p.deckpower,"poison":g.get(id,Stat::poison),"quanta":q,"hand":hand,"hand_uids":p.hand_iter().collect::<Vec<_>>(),"hand_codes":p.hand_iter().map(|c|g.get(c,Stat::card)).collect::<Vec<_>>(),"deck":deck,"deck_codes":p.deck.iter().map(|&c|g.get(c,Stat::card)).collect::<Vec<_>>(),"creatures":creatures,"permanents":permanents,"weapon":if p.weapon==0{json!({})}else{unit(g,p.weapon,0,&live_targets)},"shield":if p.shield==0{json!({})}else{unit(g,p.shield,0,&live_targets)},"flags":flags(g.get_thing(id).flag.0),"status":status(g,id),"cloaked":g.is_cloaked(id),"precognition":g.get(id,Flag::precognition),"resigned":g.get(id,Flag::resigned)}));
+            let mut entry=json!({"uid":id,"hp":g.get(id,Stat::hp),"max_hp":g.get(id,Stat::maxhp),"mark":p.mark,"mark_power":p.markpower,"draw_power":p.drawpower,"low_hand_draw":p.low_hand_draw,"flooding_safe_slots":flooding_safe_slots(g),"deck_power":p.deckpower,"poison":g.get(id,Stat::poison),"quanta":q,"hand":hand,"hand_uids":p.hand_iter().collect::<Vec<_>>(),"hand_codes":p.hand_iter().map(|c|g.get(c,Stat::card)).collect::<Vec<_>>(),"deck":deck,"deck_codes":p.deck.iter().map(|&c|g.get(c,Stat::card)).collect::<Vec<_>>(),"creatures":creatures,"permanents":permanents,"weapon":if p.weapon==0{json!({})}else{unit(g,p.weapon,0,&live_targets)},"shield":if p.shield==0{json!({})}else{unit(g,p.shield,0,&live_targets)},"flags":flags(g.get_thing(id).flag.0),"status":status(g,id),"cloaked":g.is_cloaked(id),"precognition":g.get(id,Flag::precognition),"resigned":g.get(id,Flag::resigned)});
+            if g.is_iconic_s25() {
+                entry["graveyard"]=json!(g.s25.graves.iter().copied().filter(|uid|g.get_owner(*uid)==id && etg::iconic_s25::grave::contains(g,*uid)).enumerate().map(|(index,uid)|unit(g,uid,index as i32,&live_targets)).collect::<Vec<_>>());
+            }
+            players.push(entry);
         }
         let fx:Vec<_>=self.fx.chunks_exact(4).map(|q|json!({"type":FX_NAMES.get(q[0] as usize).unwrap_or(&"Unknown").to_ascii_lowercase(),"uid":q[1],"amount":q[2],"element":q[3],"raw":q})).collect();
-        Ok(
-            json!({"ok":true,"state":{"turn":g.turn-1,"winner":if g.winner==0{-1}else{g.winner-1},"phase":phase(g.phase),"players":players,"revision":self.revision,"turn_number":self.turn_number,"last_move":self.last_move,"observations":self.observations,"fx":fx,"fx_raw":self.fx,"raw_fx":self.fx,"hash":g.hash()},"action":self.last_move}),
-        )
+        let mut response=json!({"ok":true,"state":{"turn":g.turn-1,"winner":if g.winner==0{-1}else{g.winner-1},"phase":phase(g.phase),"players":players,"revision":self.revision,"turn_number":self.turn_number,"last_move":self.last_move,"observations":self.observations,"fx":fx,"fx_raw":self.fx,"raw_fx":self.fx,"hash":g.hash()},"action":self.last_move});
+        if g.is_iconic_s25(){response["state"]["hash_hex"]=json!(format!("{:016x}",g.hash()));}
+        Ok(response)
     }
 }
 fn integer(v: &Value, key: &str, min: i64, max: i64, default: Option<i64>) -> Result<i64, String> {
@@ -664,6 +780,15 @@ fn validate_move(g: &Game, side: i16, m: GameMove) -> Result<(), String> {
         return Err("This player is not active".into());
     }
     match m {
+        GameMove::S25Restless(c)=>{if !etg::iconic_s25::grave_actions::can_restless(g,c){return Err("Restless Bones is not available".into());}},
+GameMove::S25Raise(c,t)=>{if !etg::iconic_s25::special_actions::can_raise(g,c,t){return Err("S25Raise is not available".into());}},
+GameMove::S25ChooseLaunch(c,t)=>{if !etg::iconic_s25::special_actions::can_choose_launch(g,c,t){return Err("S25ChooseLaunch is not available".into());}},
+GameMove::S25Launch(c,t)=>{if !etg::iconic_s25::special_actions::can_launch(g,c,t){return Err("S25Launch is not available".into());}},
+GameMove::S25ChooseDisable(c,t)=>{if !etg::iconic_s25::special_actions::can_choose_disable(g,c,t){return Err("S25ChooseDisable is not available".into());}},
+
+        GameMove::S25Recycle(c,t)=>{if !etg::iconic_s25::grave_actions::can_recycle(g,c,t){return Err("Recycle is not available".into());}},
+        GameMove::S25Attack(c,t)|GameMove::S25SweepLeft(c,t)=>{if !etg::iconic_s25::actions::can_attack(g,c,t){return Err("Attack is not available".into());}},
+ GameMove::S25Stance(c,defense)=>{if !g.is_iconic_s25() || !etg::iconic_s25::actions::can_change(g,c,defense) {return Err("Stance change is not available".into());}},
         GameMove::End(c) => {
             let full = g.full_hand(side);
             if (full && (c == 0 || !g.get_player(side).hand_iter().any(|id| id == c)))
@@ -677,7 +802,7 @@ fn validate_move(g: &Game, side: i16, m: GameMove) -> Result<(), String> {
                 return Err("Source is not an available owned card or ability".into());
             }
             if requires_target(g, c) {
-                if !g.has_id(t) || g.getIndex(t) < 0 || !g.can_target(c, t) {
+                if !g.has_id(t) || (!g.is_iconic_s25() && g.getIndex(t)<0) || !g.can_target(c, t) {
                     return Err("Target is not legal for this original ability".into());
                 }
             } else if t != 0 {
@@ -740,10 +865,14 @@ fn event_name(e: Event) -> &'static str {
 }
 
 fn skill_name(skill: &Skill) -> String {
+    if let Skill::iconic_s25(index)=skill { return etg::iconic_s25::DEFINITIONS[*index as usize].name.into(); }
     display_skill_name(&format!("{skill:?}"))
 }
 
 fn display_skill_name(raw: &str) -> String {
+    if let Some(index)=raw.strip_prefix("iconic_s25(").and_then(|s|s.strip_suffix(')')).and_then(|s|s.parse::<usize>().ok()) {
+        if let Some(definition)=etg::iconic_s25::DEFINITIONS.get(index) {return definition.name.into();}
+    }
     let id = raw.split('(').next().unwrap_or(raw).trim_start_matches("v_");
     match id {
         "bblood" => "Basilisk Blood".into(),
@@ -1366,12 +1495,35 @@ fn unit(g: &Game, id: i16, slot: i32, live_targets: &[i16]) -> Value {
     let flooding_danger = flooded && card.element != 7 && card.element != 0
         && !g.get(id, Flag::immaterial) && !g.get(id, Flag::burrowed);
     let text = g.thingText(id);
-    json!({"contributors":g.derived_contributors(id),"uid":id,"code":code,"owner":thing.owner-1,"slot":slot,"flooded":flooded,"flooding_danger":flooding_danger,"kind":kind(card.kind,card.flag()&Flag::pillar!=0),"runtime_kind":kind(thing.kind,thing.flag.get(Flag::pillar)),"name":card.name(),"element":card.element,"cost":g.get(id,Stat::cost),"cost_element":g.get(id,Stat::costele),"attack":g.trueatk(id),"full_attack":g.trueatk_adrenaline(id,0),"base_attack":g.get(id,Stat::atk),"printed_attack":card.attack,"printed_hp":card.health,"hp":g.truehp(id),"max_hp":g.get(id,Stat::maxhp),"block":if card.kind==Kind::Shield{g.truedr(id,0)}else{0},"charges":g.get(id,Stat::charges),"poison":g.get(id,Stat::poison),"frozen":g.get(id,Stat::frozen),"delayed":g.get(id,Stat::delayed),"cast_cost":g.get(id,Stat::cast),"cast_element":g.get(id,Stat::castele),"can_activate":available,"capacity_blocked":!g.cast_has_space(id,0),"used":!available,"requires_target":requires,"targets":targets,"legal_targets":targets,"flags":flags(thing.flag.0),"status":status(g,id),"skills":skills,"abilities":abilities(g,id),"text":text,"description":text,"instance_text":g.instance_text(id)})
+    let mut value=json!({"contributors":g.derived_contributors(id),"uid":id,"code":code,"owner":thing.owner-1,"slot":slot,"flooded":flooded,"flooding_danger":flooding_danger,"kind":kind(card.kind,card.flag()&Flag::pillar!=0),"runtime_kind":kind(thing.kind,thing.flag.get(Flag::pillar)),"name":card.name(),"element":card.element,"cost":g.get(id,Stat::cost),"cost_element":g.get(id,Stat::costele),"attack":g.trueatk(id),"full_attack":g.trueatk_adrenaline(id,0),"base_attack":g.get(id,Stat::atk),"printed_attack":card.attack,"printed_hp":card.health,"hp":g.truehp(id),"max_hp":g.get(id,Stat::maxhp),"block":if card.kind==Kind::Shield{g.truedr(id,0)}else{0},"charges":g.get(id,Stat::charges),"poison":g.get(id,Stat::poison),"frozen":g.get(id,Stat::frozen),"delayed":g.get(id,Stat::delayed),"cast_cost":g.get(id,Stat::cast),"cast_element":g.get(id,Stat::castele),"can_activate":available,"capacity_blocked":!g.cast_has_space(id,0),"used":!available,"requires_target":requires,"targets":targets,"legal_targets":targets,"flags":flags(thing.flag.0),"status":status(g,id),"skills":skills,"abilities":abilities(g,id),"text":text,"description":text,"instance_text":g.instance_text(id)});
+    if g.is_iconic_s25() {
+        use etg::iconic_s25::{self,Element,BuffKind};
+        let pips:Map<String,Value>=[Element::Fire,Element::Frost,Element::Storm,Element::Poison,Element::Hex,Element::Shred,Element::Bleed].into_iter().map(|element|(format!("{element:?}"),json!(iconic_s25::stacks(g,id,element)))).collect();
+        value["cost"]=json!(iconic_s25::creatures::cost(g,id));
+        if g.get_kind(id)==Kind::Creature && iconic_s25::creatures::profile(g,id).is_some(){
+            let available=iconic_s25::actions::ready(g,id);
+            let targets:Vec<_>=live_targets.iter().copied().filter(|target|iconic_s25::actions::can_attack(g,id,*target)).collect();
+            value["can_activate"]=json!(available);value["used"]=json!(!available);value["requires_target"]=json!(true);value["targets"]=json!(targets);value["legal_targets"]=json!(targets);
+            value["s25_stance_attack"]=json!(iconic_s25::actions::can_change(g,id,false));value["s25_stance_defense"]=json!(iconic_s25::actions::can_change(g,id,true));
+        }
+
+ if let Some(d)=iconic_s25::definition(code){value["source_id"]=json!(d.source_id);if d.gear.is_some(){value["kind"]=json!("gear");}}
+
+ let (presentation_element,presentation_attack_type)=if iconic_s25::creatures::profile(g,id).is_some(){(iconic_s25::equipment::active_element(g,id),iconic_s25::equipment::active_attack_type(g,id))}else if let Some(d)=iconic_s25::definition(code){d.gear.map(|s|(s.element,s.attack_type)).unwrap_or((d.damage_element,d.attack_type))}else{(iconic_s25::equipment::DamageElement::Physical,iconic_s25::equipment::AttackType::Melee)};
+ let equipment_cards:Vec<Value>=iconic_s25::equipment::pieces(g,id,false).iter().map(|uid|{
+     let code=g.get(*uid,Stat::card);let c=g.get_card(code);let gear=iconic_s25::equipment::spec(g,*uid).unwrap();
+     json!({"uid":uid,"code":code,"owner":g.get_owner(*uid)-1,"kind":"gear","runtime_kind":"spell","name":c.name(),"source_id":iconic_s25::definition(code).map(|d|d.source_id).unwrap_or(""),"slot":-1,"holder_uid":id,"gear_slot":format!("{:?}",gear.slot).to_ascii_uppercase(),"potion_ticks":g.s25.attachments.iter().find(|a|a.uid==*uid).map(|a|a.left).unwrap_or(0),"cost":iconic_s25::creatures::cost(g,*uid),"cost_element":g.get(*uid,Stat::costele),"can_activate":false,"requires_target":false,"used":true,"targets":[],"legal_targets":[],"text":etg::text::rawCardText(g.get_cards(),&c)})
+ }).collect();
+ value["s25"]=json!({"life":format!("{:?}",iconic_s25::life(g,id)),"overheal":iconic_s25::overheal_value(g,id),"overshield":iconic_s25::lifecycle::overshield(g,id),"kill_attack":iconic_s25::lifecycle::permanent_attack(g,id),"sleeping":g.s25.awakening.contains(&id),"incarnation":iconic_s25::incarnation(g,id),"actions_spent":iconic_s25::actions::spent(g,id),"actions_remaining":iconic_s25::actions::remaining(g,id),"equipment":iconic_s25::equipment::pieces(g,id,false),"equipment_cards":equipment_cards,"stance":i16::from(iconic_s25::actions::defending(g,id)),"speed":iconic_s25::attack_steps(g,id),"damage_element":format!("{:?}",presentation_element).to_ascii_uppercase(),"attack_type":format!("{:?}",presentation_attack_type).to_ascii_uppercase(),"spellweave_active":iconic_s25::special_actions::woven(g,id),"armor":iconic_s25::armor_value(g,id),"dodge":iconic_s25::dodge_chance(g,id),"resist":iconic_s25::buff_value(g,id,BuffKind::Resist),"pips":pips,"frost_freeze":g.s25.frost_flags.contains(&id)});
+    }
+    value
 }
 fn parse_overrides(v: &Value) -> Result<Vec<card::Card>, String> {
+    let selected=DeckCatalog::request(v)?;
     let Some(value) = v.get("overrides") else { return Ok(Vec::new()); };
     let entries = value.as_array().ok_or("Card overrides must be an array")?;
-    if entries.len() > card::OrigSet.data.len() { return Err("Too many card overrides".into()); }
+    if selected==DeckCatalog::S25Runtime && !entries.is_empty(){return Err("Sealed S25 rules do not accept numeric card overrides".into());}
+    if entries.len() > selected.cards().data.len() { return Err("Too many card overrides".into()); }
     let mut cards = Vec::new();
     for entry in entries {
         let object = entry.as_object().ok_or("Invalid card override")?;
@@ -1381,7 +1533,7 @@ fn parse_overrides(v: &Value) -> Result<Vec<card::Card>, String> {
             }
         }
         let code = integer(entry, "code", 1, 4999, None)? as i16;
-        let mut c = *original_card(code)?;
+        let mut c = *selected.card(code)?;
         if cards.iter().any(|other: &card::Card| other.code == code) { return Err("Duplicate card override".into()); }
         c.element = integer(entry, "element", 0, 12, Some(c.element as i64))? as i8;
         c.attack = integer(entry, "attack", -99, 99, Some(c.attack as i64))? as i8;
@@ -1396,15 +1548,35 @@ fn parse_overrides(v: &Value) -> Result<Vec<card::Card>, String> {
     Ok(cards)
 }
 
-fn catalog(overrides: &[card::Card]) -> Value {
+fn s25_ability_metadata(a:Option<etg::iconic_s25::creatures::Ability>)->Value {
+    let Some(a)=a else{return Value::Null;};
+    json!({"attack_type":format!("{:?}",a.attack_type).to_ascii_uppercase(),"element":format!("{:?}",a.element).to_ascii_uppercase(),"keyword":a.keyword,"keyword_value":a.keyword_value,"damage_modifier":a.damage_modifier,"shield_modifier":a.shield_modifier,"speed_modifier":a.speed_modifier,"health_modifier":a.health_modifier,"elemental_chance":a.elemental_chance,"elemental_chance_bonus":a.elemental_chance_bonus,"elemental_resistances":a.resistances.iter().map(|e|format!("{e:?}").to_ascii_uppercase()).collect::<Vec<_>>(),"elemental_stack_immunity":a.elemental_stack_immunity,"stack_count":a.stack_count,"use_proc_standard":a.use_proc_standard,"overheals":a.overheals,"area_radius":a.area_radius,"fan_width":a.fan_width,"sweep_distance":a.sweep_distance,"sweep_decay":a.sweep_decay,"damage_pattern":a.damage_pattern})
+}
+fn s25_definition_metadata(value:&mut Value,d:&etg::iconic_s25::Definition) {
+    if d.body.is_none() && d.gear.is_none(){value["special_profile"]=json!({"damage_element":format!("{:?}",d.damage_element).to_ascii_uppercase(),"attack_type":format!("{:?}",d.attack_type).to_ascii_uppercase()});}
+    value["life"]=json!(etg::iconic_s25::SOURCE_LIFE.iter().find(|row|row.0==d.code).map(|row|format!("{:?}",row.1).to_ascii_uppercase()).unwrap_or_else(||"LIVING".into()));
+    if let Some(p)=d.body.as_ref(){
+        value["body_profile"]=json!({"attack":p.attack,"hp":p.hp,"armor":p.armor,"speed":p.speed,"faction":p.faction,"subclass":p.subclass,"companions":p.companions,"bare_keywords":p.bare_keywords,"attack_ability":s25_ability_metadata(p.attack_ability),"defense_ability":s25_ability_metadata(p.defense_ability),"passive_ability":s25_ability_metadata(p.passive_ability)});
+    }
+    if let Some(p)=d.gear.as_ref(){
+        value["gear_profile"]=json!({"slot":format!("{:?}",p.slot).to_ascii_uppercase(),"attack_type":format!("{:?}",p.attack_type).to_ascii_uppercase(),"element":format!("{:?}",p.element).to_ascii_uppercase(),"keyword":p.keyword,"keyword_value":p.keyword_value,"attack":p.attack,"hp":p.hp,"armor":p.armor,"speed":p.speed,"damage_modifier":p.damage_modifier,"health_modifier":p.health_modifier,"elemental_chance_bonus":p.elemental_chance_bonus,"elemental_stack_immunity":p.elemental_stack_immunity,"stack_count":p.stack_count,"overheals":p.overheals});
+    }
+}
+fn catalog_for(selected:DeckCatalog,overrides: &[card::Card]) -> Value {
     let mut g = Game::new(0, CardSet::Original, 2, 0);
+    selected.install(&mut g);
     g.set_card_overrides(overrides.to_vec());
-    let cards:Vec<_>=card::OrigSet.data.iter().map(|c|{
+    let cards:Vec<_>=selected.cards().data.iter().map(|c|{
         let c = g.get_card(c.code);
         let id=g.new_thing(c.code,1);
         let skills:Map<String,Value>=g.iter_skills(id).map(|(e,_)|(event_name(e).to_string(),json!(g.skill_text(id,e).map(|x|x.to_string()).unwrap_or_default()))).collect();
-        let text=etg::text::rawCardText(card::OrigSet,&c);
-        json!({"code":c.code,"name":c.name(),"kind":kind(c.kind,c.flag()&Flag::pillar!=0),"element":c.element,"rarity":c.rarity,"attack":c.attack,"hp":c.health,"cost":c.cost,"cost_element":c.costele,"cast_cost":c.cast,"cast_element":c.castele,"upgraded":c.upped(),"token":c.flag()&Flag::token!=0,"flags":flags(c.flag()),"status":status(&g,id),"skills":skills,"abilities":abilities(&g,id),"description":text,"text":text})
+        let text=etg::text::rawCardText(*selected.cards(),&c);
+        let mut value=json!({"code":c.code,"name":c.name(),"kind":kind(c.kind,c.flag()&Flag::pillar!=0),"element":c.element,"rarity":c.rarity,"attack":c.attack,"hp":c.health,"cost":c.cost,"cost_element":c.costele,"cast_cost":c.cast,"cast_element":c.castele,"upgraded":c.upped(),"token":c.flag()&Flag::token!=0,"flags":flags(c.flag()),"status":status(&g,id),"skills":skills,"abilities":abilities(&g,id),"description":text,"text":text});
+        if selected!=DeckCatalog::Original {if let Some(definition)=etg::iconic_s25::definition(c.code) {value["source_id"]=json!(definition.source_id);s25_definition_metadata(&mut value,definition);value["id"]=json!(format!("etg_v_{}",c.code));if let Some(row)=etg::iconic_s25::SOURCE_META.iter().find(|row|row.0==c.code){value["source_class"]=json!(match row.1{etg::iconic_s25::SourceClass::Icon=>"ICON",etg::iconic_s25::SourceClass::Minion=>"MINION",etg::iconic_s25::SourceClass::Gear=>"GEAR",etg::iconic_s25::SourceClass::Special=>"SPECIAL"});value["source_rarity"]=json!(row.2);if row.1==etg::iconic_s25::SourceClass::Gear{value["kind"]=json!("gear");}}}}
+        value
     }).collect();
-    json!({"ok":true,"count":cards.len(),"set":"Original","cards":cards})
+    let mut result=json!({"ok":true,"count":cards.len(),"set":"Original","cards":cards});
+    if selected==DeckCatalog::S25Runtime {result["catalog_id"]=json!("iconic_s25_v1");result["ready_for_play"]=json!(etg::iconic_s25::DEFINITIONS.len()==197);result["content_digest"]=json!(etg::iconic_s25::CONTENT_DIGEST);result["source_digest"]=json!(etg::iconic_s25::SOURCE_DIGEST);result["base_only"]=json!(true);}
+    if selected==DeckCatalog::S25Development {result["catalog_id"]=json!(etg::iconic_s25::CATALOG_ID);result["ready_for_play"]=json!(false);result["content_digest"]=json!(etg::iconic_s25::CONTENT_DIGEST);}
+    result
 }

@@ -287,16 +287,16 @@ func run() -> void:
 					and separator.size.x > separator.size.y * 10 and separator.color.a >= 0.9
 					and contrast_ratio(separator.color, reward_background) >= 1.5,
 					"reward separators remain thin visible horizontal lines across the rarity palettes")
-			for row_name: String in ["MASTERY", "COST", "SPINS", "HP"]:
+			for row_name: String in ["WIN", "COST", "SPINS", "HP"]:
 				var reward_row := reward_rows.get_node(row_name)
 				var value := reward_row.find_child("Value", true, false) as Label
 				var text_color := value.get_theme_color("font_color")
-				var semantic_color := text_color == MenuStyle.COIN_GOLD if row_name in ["MASTERY", "COST"] else (text_color.g > text_color.r and text_color.g > text_color.b if row_name == "HP" else true)
+				var semantic_color := text_color == MenuStyle.COIN_GOLD if row_name in ["WIN", "COST"] else (text_color.g > text_color.r and text_color.g > text_color.b if row_name == "HP" else true)
 				check(semantic_color and reward_row.get_child(0).get_theme_color("font_color") == text_color
 					and text_color.a >= 0.9 and contrast_ratio(text_color, reward_background) >= 4.5,
 					"reward labels and values share readable colors, with gold currency and green health")
 				var coin := reward_row.find_child("ElectrumIcon", true, false) as Control
-				check((coin != null) == (row_name == "MASTERY" or row_name == "COST" and value.text != "FREE"), "Electrum symbol precedes paid values and leaves FREE alone")
+				check((coin != null) == (row_name == "WIN" or row_name == "COST" and value.text != "FREE"), "Electrum symbol precedes paid values and leaves FREE alone")
 				check(not "DB" in value.text, "reward amounts omit the DB suffix")
 		check(poster_bands_valid, "level posters use the blue-to-red campaign colors with one line beneath each subtitle and separate expanding reward bands")
 		await capture("campaign")

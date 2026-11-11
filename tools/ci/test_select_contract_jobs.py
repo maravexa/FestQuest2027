@@ -31,6 +31,10 @@ class SelectContractJobsTest(unittest.TestCase):
         self.assertEqual(selector.select(["mods/iconic_elements/ui/menu.gd"]),
                          {"tcg": False, "td": False, "elements": True, "mini_games": False})
 
+    def test_s25_child_manifest_selects_its_parent_contracts(self):
+        self.assertEqual(selector.select(["mods/iconic_elements_s25/mod.json"]),
+                         {"tcg": False, "td": False, "elements": True, "mini_games": False})
+
     def test_native_elements_change_also_exercises_godot_bridge(self):
         self.assertEqual(selector.select(["mods/iconic_elements/native/src/lib.rs"]),
                          {"tcg": False, "td": False, "elements": True, "mini_games": False})

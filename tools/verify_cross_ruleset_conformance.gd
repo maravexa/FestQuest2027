@@ -80,7 +80,8 @@ func run() -> void:
 		check(mods!=null and mods.game_id==scope,"actual menu opens the owning Mods scope "+str(scope))
 		if scope==&"iconic_elements":
 			var listed: Array=mods._mod_indicators.map(func(pair: Array):return str(pair[0]))
-			check(listed==["conformance_native_tuning"],"actual native Mods shows its tuning child rather than itself or siblings")
+			listed.sort()
+			check(listed==["conformance_native_tuning","iconic_elements_s25"],"actual native Mods shows its authored S25 and local tuning children, excluding itself and siblings")
 		for extent in [Vector2i(1280,720),Vector2i(1024,600),Vector2i(1024,768)]:
 			get_window().size=extent;await frames(12)
 			check(mods.size.x>=get_viewport().get_visible_rect().size.x-1 and get_viewport().get_visible_rect().encloses(mods._create_btn.get_global_rect()) and mods._create_btn.size.y>=48 and mods._create_btn.focus_mode==Control.FOCUS_ALL,"scoped Mods actions fit and retain controller focus "+str(scope)+str(extent))

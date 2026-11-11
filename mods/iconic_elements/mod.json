@@ -15,10 +15,10 @@
     "version": 1,
     "base": "original",
     "available": [
-      "original"
+      "original",
+      "s25"
     ],
     "planned_unlockable": [
-      "s25",
       "s26"
     ]
   }

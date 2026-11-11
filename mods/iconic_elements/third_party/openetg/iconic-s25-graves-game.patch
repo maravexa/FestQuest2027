@@ -1,0 +1,23 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -1404,0 +1405,2 @@
++        if self.is_iconic_s25() && crate::iconic_s25::grave_selection(self,c) {return crate::iconic_s25::grave::regrowth_target(self,c,t);}
++        if self.is_iconic_s25() && !crate::iconic_s25::targetable(self,c,t) {return false;}
+@@ -1424,0 +1427 @@
++        if self.is_iconic_s25() && (self.s25.awakening.contains(&id) || self.s25.frost_flags.contains(&id)) {return false;}
+@@ -2717,0 +2721 @@
++            if self.is_iconic_s25() {crate::iconic_s25::grave::record(self,id);}
+@@ -2719,0 +2724 @@
++            if self.is_iconic_s25() {crate::iconic_s25::grave::record(self,id);}
+@@ -2750,0 +2756 @@
++            if self.is_iconic_s25() {crate::iconic_s25::grave::record(self,id);}
+@@ -2770,0 +2777 @@
++            if self.is_iconic_s25() {crate::iconic_s25::grave::forget_live(self,id);}
+@@ -3227,0 +3235 @@
++            if self.is_iconic_s25() {crate::iconic_s25::grave::record(self,c);}
+@@ -3378,0 +3387,5 @@
++
++impl Game {
++    pub(crate) fn s25_slot_available(&self,owner:i16,slot:usize)->bool {slot<23 && self.get_player(owner).creatures[slot]==0 && !self.aura_pending_slots.contains(&(owner,slot))}
++    pub(crate) fn s25_place_raised(&mut self,owner:i16,id:i16,slot:usize) {assert!(self.s25_slot_available(owner,slot));self.set_owner(id,owner);self.set_kind(id,Kind::Creature);self.set(id,Stat::casts,0);self.get_player_mut(owner).creatures[slot]=id;self.observe(8,id,0,3,0);}
++}

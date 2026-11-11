@@ -1,0 +1,5 @@
+--- a/src/rs/build.rs
++++ b/src/rs/build.rs
+@@ -318 +318 @@
+-        pub static DEVELOPMENT_SET:Cards=crate::card::OrigSet;"#).unwrap();
++        pub static DEVELOPMENT_SET:Cards=crate::card::OrigSet; pub static SEALED_SET:Cards=crate::card::OrigSet;"#).unwrap();

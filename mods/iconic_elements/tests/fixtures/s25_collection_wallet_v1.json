@@ -1,0 +1,108 @@
+{
+  "active": "s25_starter_4",
+  "admissions": {
+    "4f9d1ac8e2121cb70bea80af78ccfc3b": {
+      "cost": 0.0,
+      "tier": 0.0
+    },
+    "735b5532f80b2c6e74031c22881bb13b": {
+      "cost": 0.0,
+      "tier": 0.0
+    }
+  },
+  "decks": [
+    {
+      "cards": [
+        "etg_v_2574",
+        "etg_v_2574",
+        "etg_v_2574",
+        "etg_v_2574",
+        "etg_v_2574",
+        "etg_v_2574",
+        "etg_v_2580",
+        "etg_v_2580",
+        "etg_v_2580",
+        "etg_v_2580",
+        "etg_v_2580",
+        "etg_v_2580",
+        "etg_v_2567",
+        "etg_v_2567",
+        "etg_v_2568",
+        "etg_v_2568",
+        "etg_v_2569",
+        "etg_v_2569",
+        "etg_v_2573",
+        "etg_v_2573",
+        "etg_v_2575",
+        "etg_v_2575",
+        "etg_v_2576",
+        "etg_v_2576",
+        "etg_v_2587",
+        "etg_v_2587",
+        "etg_v_2589",
+        "etg_v_2589",
+        "etg_v_2590",
+        "etg_v_2590"
+      ],
+      "id": "s25_starter_4",
+      "mark": 0.0,
+      "name": "Imperial Legion Starter"
+    }
+  ],
+  "electrum": 1.0,
+  "history": [
+    {
+      "base": 1.0,
+      "electrum": 1.0,
+      "hp": 94.0,
+      "hp_bonus": 0.0,
+      "label": "Legend",
+      "mastery": false,
+      "match_id": "4f9d1ac8e2121cb70bea80af78ccfc3b",
+      "max_hp": 100.0,
+      "score_delta": 1.0,
+      "settled_at": 1794374927.0,
+      "tier": 0.0,
+      "version": 1.0,
+      "won": true
+    }
+  ],
+  "owned": {
+    "etg_v_2567": 2.0,
+    "etg_v_2568": 2.0,
+    "etg_v_2569": 2.0,
+    "etg_v_2573": 2.0,
+    "etg_v_2574": 6.0,
+    "etg_v_2575": 2.0,
+    "etg_v_2576": 2.0,
+    "etg_v_2580": 6.0,
+    "etg_v_2587": 2.0,
+    "etg_v_2589": 2.0,
+    "etg_v_2590": 2.0
+  },
+  "receipts": {
+    "4f9d1ac8e2121cb70bea80af78ccfc3b": {
+      "base": 1.0,
+      "electrum": 1.0,
+      "hp": 94.0,
+      "hp_bonus": 0.0,
+      "label": "Legend",
+      "mastery": false,
+      "match_id": "4f9d1ac8e2121cb70bea80af78ccfc3b",
+      "max_hp": 100.0,
+      "score_delta": 1.0,
+      "settled_at": 1794374927.0,
+      "tier": 0.0,
+      "version": 1.0,
+      "won": true
+    }
+  },
+  "revision": 4.0,
+  "score": 1.0,
+  "season": "s25",
+  "starter_selected": true,
+  "version": 1.0,
+  "wins": {
+    "0": 1.0
+  }
+}

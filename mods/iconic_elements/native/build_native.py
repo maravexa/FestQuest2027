@@ -29,6 +29,7 @@ def build_version() -> str:
 
 def build_environment() -> dict[str, str]:
     environment = os.environ.copy()
+    environment["ICONIC_ELEMENTS_PYTHON"] = sys.executable
     # Noninteractive shells can omit rustup even when its cross targets are installed.
     rustup_bin = Path.home() / ".cargo/bin"
     if shutil.which("rustup") is None and (rustup_bin / "rustup").is_file():
@@ -56,6 +57,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", help="Rust target triple; the matching Rust/linker toolchain must already be installed")
     parser.add_argument("--debug", action="store_true")
+    parser.add_argument("--s25-development", action="store_true", help="Compile partial S25 native programs for isolated development tests; not a playable season")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--test", action="store_true", help="Run wrapper fixtures and the original upstream unit tests before building")
     args = parser.parse_args()
@@ -78,6 +80,7 @@ def main() -> int:
         parser.error(f"Unsupported architecture: {triple}")
     manifest = HERE / "Cargo.toml"
     common = ["--manifest-path", str(manifest), "--locked", "-j", str(args.jobs)]
+    feature_args = ["--features", "iconic-s25-development"] if args.s25_development else []
     target = ["--target", args.target] if args.target else []
     mode = [] if args.debug else ["--release"]
     build_env["ICONIC_ELEMENTS_RULES_REVISION"] = rules_revision
@@ -87,9 +90,9 @@ def main() -> int:
         build_env[f"CARGO_TARGET_{env_triple}_LINKER"] = str(linker)
         build_env[f"CC_{triple.replace('-', '_')}"] = str(linker)
     if args.test:
-        subprocess.run(["cargo", "test", *common, *mode], check=True, cwd=HERE, env=build_env)
+        subprocess.run(["cargo", "test", *common, *feature_args, *mode], check=True, cwd=HERE, env=build_env)
         subprocess.run(["cargo", "test", *common, "-p", "etg", *mode], check=True, cwd=HERE, env=build_env)
-    subprocess.run(["cargo", "build", *common, *mode, *target], check=True, cwd=HERE, env=build_env)
+    subprocess.run(["cargo", "build", *common, *feature_args, *mode, *target], check=True, cwd=HERE, env=build_env)
     source = HERE / "target"
     if args.target:
         source /= args.target
@@ -107,6 +110,7 @@ def main() -> int:
         "target": triple,
         "profile": "debug" if args.debug else "release",
         "rules_revision": rules_revision,
+        "s25_development": args.s25_development,
         "sha256": hashlib.sha256(installed_library.read_bytes()).hexdigest(),
     }
     lines = ['[configuration]', 'entry_symbol = "gdext_rust_init"', 'compatibility_minimum = "4.4"', 'reloadable = false', '', '[libraries]']

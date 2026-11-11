@@ -49,8 +49,20 @@ static func mod_info(info: Dictionary) -> Dictionary:
 	var mod_id: String = str(value.get("id", "")).strip_edges().left(64)
 	if mod_id.is_empty():
 		return {}
-	return {"id": mod_id, "name": str(value.get("name", mod_id)).strip_edges().left(64),
+	var result := {"id": mod_id, "name": str(value.get("name", mod_id)).strip_edges().left(64),
 		"version": str(value.get("version", "")).strip_edges().left(32)}
+	if mod_id == "iconic_elements_s25":
+		# Full sealed identities are mandatory; build-version consent cannot override content.
+		for key: String in ["content_digest", "source_digest"]:
+			var digest: Variant = value.get(key)
+			if not digest is String or digest.length() != 64: return {}
+			for character: String in digest:
+				if character not in "0123456789abcdef": return {}
+			result[key] = digest
+		if not value.get("rules_revision") is String or value.rules_revision.is_empty() or value.rules_revision.length() > 128 or not (value.get("protocol_version") is int or value.get("protocol_version") is float) or not is_finite(float(value.protocol_version)) or float(value.protocol_version) != 1.0: return {}
+		result["rules_revision"] = value.rules_revision
+		result["protocol_version"] = 1
+	return result
 
 
 static func mod_suffix(info: Dictionary) -> String:
@@ -61,8 +73,14 @@ static func mod_suffix(info: Dictionary) -> String:
 static func same_mod(a: Dictionary, b: Dictionary) -> bool:
 	var left: Dictionary = mod_info(a)
 	var right: Dictionary = mod_info(b)
-	return str(left.get("id", "")) == str(right.get("id", "")) \
-		and str(left.get("version", "")) == str(right.get("version", ""))
+	if str(left.get("id", "")) != str(right.get("id", "")) or str(left.get("version", "")) != str(right.get("version", "")): return false
+	# A malformed S25 envelope must never normalize into a matching standard peer.
+	for raw: Dictionary in [a, b]:
+		if raw.get("mod") is Dictionary and raw.mod.get("id") == "iconic_elements_s25" and mod_info(raw).is_empty(): return false
+	if left.get("id") == "iconic_elements_s25":
+		for key: String in ["content_digest", "source_digest", "rules_revision", "protocol_version"]:
+			if left.get(key) != right.get(key): return false
+	return true
 
 ## Empty means compatible. Standard rules fail closed on missing/malformed/required capability
 ## lists; alternate rulesets remain governed by their exact mod id/version contract.
