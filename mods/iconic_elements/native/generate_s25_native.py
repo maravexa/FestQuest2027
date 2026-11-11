@@ -309,9 +309,34 @@ def render(identity,data):
             'pub static SEALED_SET:Cards=Cards{set:CardSet::Original,data:&sealed_cards()};']
     return ('\n'.join(out)+'\n').replace('CAST_COST','if cfg!(feature="iconic-s25-runtime") {'+cast_cost+'}else{0}').replace('CAST_ELEMENT','if cfg!(feature="iconic-s25-runtime") {'+cast_element+'}else{0}')
 
+def reward_metadata(identity,data):
+    sources={row['code']:row for row in identity['cards']}
+    rows=[]
+    for row in data['cards']:
+        source=sources[row['code']];traits=source['traits'];body=refined_body(row) if row.get('body') else None
+        item={'code':row['code'],'source_id':row['id'],'source_class':source['card_class'],'source_rarity':['COMMON','ODD','RARE','EXOTIC'].index(traits['rarity']),'name':row['name'],'kind':'creature' if body else 'gear' if row.get('gear') else 'spell','element':row['element'],'cost':row['cost'],'cost_element':row['element'],'attack':traits['attack'] if body else 0,'hp':traits['hp'] if body else 0,'life':traits['life'],'description':refined_text(row),'text':refined_text(row),'flags':[],'skills':{},'abilities':[],'cast_cost':0,'cast_element':0}
+        if body:
+            body.update({key:copy.deepcopy(traits[key]) for key in ['attack','hp','armor','speed','faction','subclass','companions']})
+            body['bare_keywords']=sorted(key for key,treatment in row['source_keyword_treatments'].items() if treatment['mode']=='native_keyword')
+            if row['id']=='il_lucy_furr':body['bare_keywords'].append('LAUNCHABLE')
+            item['body_profile']=body
+        if row.get('gear'):
+            item['gear_profile']=copy.deepcopy(row['gear']);item['gear_profile']['slot']=item['gear_profile']['slot'].upper()
+        if not body and not row.get('gear'):item['special_profile']={'damage_element':row['damage_element'],'attack_type':row['attack_type']}
+        cast=mage_cast(row)
+        if cast:
+            item['cast_cost'],item['cast_element']=cast[1:3]
+            name=cast[3]
+            item['skills']={'Cast':cast[0]};item['abilities']=[{'event':'Cast','names':[name]}]
+        if row['id']=='il_imperial_trebuchet':
+            item['cast_cost']=2;item['cast_element']=4;item['skills']={'Cast':'catapult'};item['abilities']=[{'event':'Cast','names':['Catapult']}]
+        rows.append(item)
+    return json.dumps({'version':1,'source_digest':identity['source_digest'],'cards':rows},ensure_ascii=False,sort_keys=True,indent=2)+'\n'
+
 def main():
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',type=Path);args=parser.parse_args()
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',type=Path);parser.add_argument('--reward-output',type=Path);args=parser.parse_args()
     identity,data=load();result=render(identity,data)
+    if args.reward_output:args.reward_output.write_text(reward_metadata(identity,data))
     if args.output:
         args.output.write_text(result)
         for path in list(identity['dependencies'])+list(KERNEL_FILES):

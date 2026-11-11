@@ -18,6 +18,7 @@ func _ready() -> void:
 		return
 	run.call_deferred()
 func run() -> void:
+	Coordinator.legacy_journal_diagnostics=true
 	var recovering := "--recover" in OS.get_cmdline_user_args()
 	var timed := "--timed" in OS.get_cmdline_user_args()
 	if not recovering:
@@ -43,6 +44,7 @@ func run() -> void:
 		actor.stance = Constants.Stance.ATTACK
 		actor.prepare_for_combat()
 		var coordinator := Coordinator.new()
+		coordinator.use_command_journal=true
 		coordinator.attach(fixture, {"mode": "quickplay", "player_deck": Coordinator.deck_data(deck), "opponent_deck": Coordinator.deck_data(deck), "player_guild": 0, "opponent_guild": 1, "season_filter": []})
 		check("initial checkpoint commits", coordinator.checkpoint())
 		fixture.free()
@@ -53,6 +55,7 @@ func run() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var battle: CardBattleController = menu._battle_instance
+	if battle!=null:battle.recovery_session.use_command_journal=true
 	check("real menu restores detached recovery", battle != null and battle._opening_presentation == null)
 	if battle == null:
 		AudioMgr.request_quit(1)
@@ -93,6 +96,9 @@ func run() -> void:
 		check("restarted UI has exact replayed state", Journal.state_digest(Codec.new().snapshot(battle.match_manager).state) == metadata.expected)
 		check("replay has no payout or duplicate direct damage", CurrencyMgr.get_currency("doubloons") == int(metadata.balance) and battle.match_manager.board_state.opponent_hp == int(metadata.hp))
 		var damaged: Dictionary = Coordinator.read_current().session.payload.duplicate(true)
+		if not damaged.has("journal"):
+			check("legacy diagnostic retains a journal before corruption test",false)
+			menu.queue_free();await get_tree().process_frame;AudioMgr.request_quit(1);return
 		damaged.journal.entries[0].digest = "wrong"
 		check("corrupted command tape fails before publication", not Coordinator.restore_payload(damaged).get("ok", false))
 		battle.match_manager.active_spawn_points += 1 # unknown external change must not enter the tape

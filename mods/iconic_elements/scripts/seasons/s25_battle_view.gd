@@ -37,6 +37,7 @@ func _board_selected(side:int,uid:int)->void:
  if _pending_hand>=0 or _pending_unit>=0:super._board_selected(side,uid);return
  var unit:Dictionary=engine.find_unit(side,uid)
  if side!=local_side or unit.is_empty():return
+ if unit.get("elements_adaptation",false) and unit.get("native_activation",false):super._board_selected(side,uid);return
  if not _my_turn():_notice(engine.action_unavailable_reason(local_side,uid),"error");return
  _open_unit_actions(unit)
 func _open_unit_actions(unit:Dictionary)->void:

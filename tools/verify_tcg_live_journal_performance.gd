@@ -18,6 +18,7 @@ func _ready() -> void:
 		return
 	run.call_deferred()
 func run() -> void:
+	Coordinator.legacy_journal_diagnostics=true
 	var recovering := "--recover" in OS.get_cmdline_user_args()
 	var autosave_only := "--autosave-only" in OS.get_cmdline_user_args()
 	MiniGameSettings.set_video(&"tcg", &"animation_speed", 0) # persisted UI preference, not a manager-only override
@@ -47,6 +48,7 @@ func run() -> void:
 		fixture.match_manager.board_state.opponent_hp = 10000
 		fixture.match_manager.board_state.opponent_max_hp = 10000
 		var coordinator := Coordinator.new()
+		coordinator.use_command_journal=true
 		coordinator.attach(fixture, {"mode": "quickplay", "player_deck": Coordinator.deck_data(deck), "opponent_deck": Coordinator.deck_data(deck), "player_guild": 0, "opponent_guild": 1, "season_filter": []})
 		check("long fixture checkpoint commits", coordinator.checkpoint())
 		fixture.free()
@@ -57,6 +59,7 @@ func run() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var battle: CardBattleController = menu._battle_instance
+	if battle!=null:battle.recovery_session.use_command_journal=true
 	check("actual UI mounts long fixture", battle != null)
 	if battle == null:
 		AudioMgr.request_quit(1)

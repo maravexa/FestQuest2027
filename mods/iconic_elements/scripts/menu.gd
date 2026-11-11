@@ -37,6 +37,7 @@ var _season_id:StringName=&"original"
 var _season_pages:Control
 var _s25_host:Node
 var _season_label:Label
+var _season_arrows:Control
 
 var launch_mode := "campaign"
 var quickplay_config: Dictionary = {}
@@ -67,6 +68,7 @@ var _reward_flow: RefCounted
 var _results_shown := false
 var _recovery: RefCounted
 var _recovery_blocked := false
+var _recovery_saved_turn := -1
 var _recovery_enabled := true
 var _recovery_restoring := false
 var _recovery_restore_generation := 0
@@ -125,8 +127,7 @@ func _finish_ready() -> void:
 		_select_deck(str(active.id))
 	_recovery = Recovery.new()
 	_build_menu()
-	_profile_bar = preload("res://mods/iconic_elements/scripts/seasons/s25_profile_bar.gd").new()
-	_profile_bar.wallet_provider = _season_wallet
+	_profile_bar = ProfileBar.new()
 	_profile_bar.deck_button_action = _open_season_deck
 	_profile_bar.shop_button_action = _open_season_shop
 	_profile_bar.game_context = DevCheats.Game.ICONIC_ELEMENTS
@@ -285,11 +286,11 @@ func _build_levels(parent: Node) -> void:
 	pages.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(pages)
 	_season_pages=pages
-	var levels := HBoxContainer.new()
-	levels.name = "OriginalLevelButtons"
-	levels.add_theme_constant_override("separation", 10)
-	levels.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	pages.add_page(&"original", levels)
+	pages.navigation_requested.connect(_cycle_season)
+	pages.navigation_gate=func()->bool:return _overlay==null and _menu_accepting_input and (_s25_host==null or not is_instance_valid(_s25_host._starter_popup))
+	var board=preload("res://shared/ui/campaign_board.gd").new();board.inset=0;board.gap=10;board.framed=false
+	var levels:GridContainer=board.items;levels.name="OriginalLevelButtons"
+	pages.add_page(&"original", board)
 	_level_opponents.clear()
 	for level: Dictionary in catalog.level_definitions():
 		var id := int(level.id)
@@ -310,11 +311,14 @@ func _build_levels(parent: Node) -> void:
 		var host:Node=_get_s25_host()
 		if host.ensure_loaded():
 			pages.add_page(&"s25",host.build_level_page())
-			var navigation:=HBoxContainer.new();navigation.name="SeasonNavigation";navigation.add_theme_constant_override("separation",12);column.add_child(navigation)
-			Style.action_button(navigation,"‹",_cycle_season.bind(-1),Style.GOLD,48)
-			_season_label=Style.label(navigation,"",22);_season_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-			UITextStandard.attach(_season_label,UITextStandard.Role.HEADER,{"base_size":22,"keep_color":true})
-			Style.action_button(navigation,"›",_cycle_season.bind(1),Style.GOLD,48)
+			_season_arrows=Control.new();_season_arrows.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);_season_arrows.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(_season_arrows)
+			for direction:int in [-1,1]:
+				var arrow:Button=preload("res://shared/ui/campaign_page_arrows.gd").make("◄" if direction<0 else "►",direction,direction<0,"Q" if direction<0 else "E",_cycle_season)
+				arrow.name="PreviousSeason" if direction<0 else "NextSeason";_season_arrows.add_child(arrow)
+			pages.resized.connect(_layout_season_arrows)
+			pages.input_mode_changed.connect(func(mode:String)->void:preload("res://shared/ui/campaign_page_arrows.gd").update_hints(_season_arrows.get_children(),mode))
+			preload("res://shared/ui/campaign_page_arrows.gd").update_hints(_season_arrows.get_children(),pages.input_mode())
+			_layout_season_arrows.call_deferred()
 			pages.page_changed.connect(_season_changed)
 		else:_season_id=&"original"
 	else:_season_id=&"original"
@@ -376,12 +380,13 @@ func menu_content_ready() -> bool:
 	return level_buttons.size() == 6
 
 func _build_poster(levels: Node, level: Dictionary, id: int, campaign_tier: int, accent: Color,
-		opponent: Dictionary, unlocked: bool, identity: Dictionary, art_id: String) -> void:
+		opponent: Dictionary, unlocked: bool, identity: Dictionary, art_id: String, options:Dictionary={}) -> Button:
 	var button := Button.new()
 	button.pressed.connect(func() -> void:
 		if _menu_accepting_input:
 			preload("res://mods/iconic_elements/scripts/semantic_av.gd").play_menu_click()
-		_request_start_level(id, opponent.duplicate(true)))
+		if options.get("action") is Callable:options.action.call()
+		else:_request_start_level(id, opponent.duplicate(true)))
 	levels.add_child(button)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -392,7 +397,7 @@ func _build_poster(levels: Node, level: Dictionary, id: int, campaign_tier: int,
 	if not unlocked:
 		button.tooltip_text = "Complete the seven quests to unlock False Gods."
 	BountyVisuals.style_button(button, accent, not button.disabled)
-	level_buttons.append(button)
+	if options.get("register",true):level_buttons.append(button)
 	var inset := MarginContainer.new()
 	inset.set_anchors_preset(Control.PRESET_FULL_RECT)
 	for margin: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
@@ -412,7 +417,7 @@ func _build_poster(levels: Node, level: Dictionary, id: int, campaign_tier: int,
 	contents.add_child(title_box)
 	var title := Style.label(title_box, str(identity.title).to_upper(), 30, accent)
 	title.name = "LevelTitle"
-	title.autowrap_mode = TextServer.AUTOWRAP_OFF
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.custom_minimum_size.y = 44
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -444,7 +449,7 @@ func _build_poster(levels: Node, level: Dictionary, id: int, campaign_tier: int,
 	if border_colors.is_empty(): border_colors.append(LOCKED_FALSE_GOD_COLOR)
 	var portrait_reference: Dictionary = {}
 	if can_reveal:
-		portrait_reference = Adapter.artwork_reference(catalog.cards.get(str(art_id), {}))
+		portrait_reference = Adapter.artwork_reference(options.get("cards",catalog.cards).get(str(art_id), {}))
 		if portrait_reference.is_empty(): portrait_reference = {"texture": Adapter.pip_texture(int(opponent.get("mark", 0)))}
 	var portrait := BountyVisuals.portrait(StringName(art_id), accent, not button.disabled, button, true,
 		"???", null, border_colors, can_reveal and border_elements.size() > 3, portrait_reference)
@@ -497,7 +502,7 @@ func _build_poster(levels: Node, level: Dictionary, id: int, campaign_tier: int,
 	rewards.add_theme_constant_override("separation", 2)
 	BountyVisuals.ignore_mouse(rewards)
 	reward_panel.add_child(rewards)
-	for entry: Array in [["WIN", str(Loot.currency(id, 100, 100)), MenuStyle.COIN_GOLD, true], ["COST", "FREE" if Loot.LEVEL_COSTS[id] == 0 else str(Loot.LEVEL_COSTS[id]), MenuStyle.COIN_GOLD, Loot.LEVEL_COSTS[id] != 0], ["SPINS", "3 ★" if id == 6 else str(Loot.LEVEL_SPINS[id]), MenuStyle.COIN_GOLD if id == 6 else Color.WHITE, false], ["HP", str(level.hp), Color("67d47a"), false]]:
+	for entry: Array in options.get("rewards",[["WIN", str(Loot.currency(id, 100, 100)), MenuStyle.COIN_GOLD, true], ["COST", "FREE" if Loot.LEVEL_COSTS[id] == 0 else str(Loot.LEVEL_COSTS[id]), MenuStyle.COIN_GOLD, Loot.LEVEL_COSTS[id] != 0], ["SPINS", "3 ★" if id == 6 else str(Loot.LEVEL_SPINS[id]), MenuStyle.COIN_GOLD if id == 6 else Color.WHITE, false], ["HP", str(level.hp), Color("67d47a"), false]]):
 		if rewards.get_child_count() > 0:
 			var divider := ColorRect.new()
 			divider.color = accent
@@ -539,6 +544,7 @@ func _build_poster(levels: Node, level: Dictionary, id: int, campaign_tier: int,
 		key.autowrap_mode = TextServer.AUTOWRAP_OFF
 		value.autowrap_mode = TextServer.AUTOWRAP_OFF
 	BountyVisuals.fit_content(button, inset, contents, false)
+	return button
 
 func _campaign_identity(level: Dictionary, opponent: Dictionary, unlocked: bool) -> Dictionary:
 	var concealed := int(level.get("id", -1)) == 6 and not unlocked
@@ -767,6 +773,7 @@ func _prepare_recovery(level: int, cost: int, pet: Dictionary, opponent_ids: Arr
 		_status.text = message
 		return false
 	_recovery_blocked = false
+	_recovery_saved_turn=match_state.turn_number
 	match_state.recovery_changed.connect(_on_recovery_changed)
 	return true
 
@@ -778,8 +785,10 @@ func _wire_recovery_battle(battle: Control) -> void:
 
 func _on_recovery_changed() -> void:
 	if _recovery == null: return
+	if match_state.winner<0 and match_state.turn_number==_recovery_saved_turn:return
 	if not _recovery.save(match_state):
 		_on_recovery_failure()
+	else:_recovery_saved_turn=match_state.turn_number
 
 func _on_recovery_failure() -> void:
 	_recovery_blocked = true
@@ -856,6 +865,7 @@ func _resume_saved_match() -> void:
 	_reward_flow = Rewards.new()
 	_reward_flow.configure(match_state, 0, int(_recovery.context.level), false,
 		_recovery.context.opponent_ids, str(_recovery.context.opponent_name))
+	_recovery_saved_turn=match_state.turn_number
 	match_state.recovery_changed.connect(_on_recovery_changed)
 	_results_shown = false
 	_play_pending = false
@@ -912,6 +922,7 @@ func _rebuild_recovery_menu() -> void:
 	if is_instance_valid(_menu):
 		remove_child(_menu)
 		_menu.queue_free()
+	if is_instance_valid(_season_arrows):_season_arrows.queue_free();_season_arrows=null
 	_build_menu()
 
 func _start_quickplay() -> void:
@@ -1071,44 +1082,15 @@ func _ai_context_current(view: WeakRef, state: RefCounted, profile_id: String, g
 		and not _overlay.is_queued_for_deletion() and ProfileMgr.get_profile_id() == profile_id
 
 func _run_ai_turn(view: WeakRef, state: RefCounted, profile_id: String, generation: int) -> void:
-	# One authoritative action per frame; no native state is shared with workers.
-	for index: int in 256:
-		var started := Time.get_ticks_msec()
-		while true:
-			await get_tree().process_frame
-			if not _ai_context_current(view, state, profile_id, generation):
-				return
-			if _recovery_blocked:
-				_play_pending = false
-				return
-			if _overlay.has_method("is_match_paused") and _overlay.is_match_paused():
-				started = Time.get_ticks_msec()
-				continue
-			if _overlay.has_method("is_presenting_actions") and _overlay.is_presenting_actions():
-				started = Time.get_ticks_msec()
-				continue
-			if float(Time.get_ticks_msec() - started) >= (preload("res://mods/iconic_elements/scripts/presentation_timing.gd").handoff_delay() if index == 0 else preload("res://mods/iconic_elements/scripts/presentation_timing.gd").step_delay()) * 1000.0:
-				break
-		if state.turn != 1 or state.winner >= 0:
-			break
-		if not state.ai_step(1):
-			state.end_turn(1, 0 if state.players[1].hand.size() >= 8 else -1)
-			_overlay.refresh()
-			break
-		_overlay.refresh()
-		if _recovery_blocked:
-			_play_pending = false
-			return
-		if state.turn != 1 or state.winner >= 0:
-			break
-		if index == 255:
-			state.end_turn(1, 0 if state.players[1].hand.size() >= 8 else -1)
-			_overlay.refresh()
-	if _ai_context_current(view, state, profile_id, generation):
-		_play_pending = false
-		if state.winner >= 0 and not _recovery_blocked:
-			_reward_flow.settle()
-			_show_results.call_deferred()
+	var result:Dictionary=await preload("res://mods/iconic_elements/scripts/native_ai_turn.gd").run(get_tree(),state,view,func()->bool:return _ai_context_current(view,state,profile_id,generation),func()->bool:return _recovery_blocked)
+	if not result.current:return
+	_play_pending=false
+	if not str(result.error).is_empty():
+		_status.text=str(result.error)
+		return
+	if state.winner>=0 and not _recovery_blocked:
+		_reward_flow.settle()
+		_show_results.call_deferred()
 
 func _show_results() -> void:
 	if _results_shown or _overlay == null or _reward_flow == null or match_state.winner < 0:
@@ -1151,7 +1133,6 @@ func _open_editor() -> void:
 	_mount_overlay(editor)
 
 func _open_oracle() -> void:
-	if _season_id==&"s25":_status.text="Oracle is available in Original.";return
 	if _overlay != null:
 		return
 	var oracle := OracleView.new()
@@ -1160,7 +1141,6 @@ func _open_oracle() -> void:
 	_mount_overlay(oracle)
 
 func _open_score_tracker() -> void:
-	if _season_id==&"s25":_get_s25_host().open_score();return
 	if _overlay != null:
 		return
 	if not collection.load_profile():
@@ -1173,7 +1153,6 @@ func _open_score_tracker() -> void:
 	_mount_overlay(tracker)
 
 func _open_quests() -> void:
-	if _season_id==&"s25":_get_s25_host().open_challenges();return
 	if not collection.load_profile():
 		_status.text = collection.error
 		return
@@ -1248,6 +1227,7 @@ func _refresh_menu() -> void:
 	if _menu != null and is_instance_valid(_menu):
 		remove_child(_menu)
 		_menu.queue_free()
+	if is_instance_valid(_season_arrows):_season_arrows.queue_free();_season_arrows=null
 	_select_deck(selected_deck_id)
 	_build_menu()
 
@@ -1334,6 +1314,7 @@ func _close_overlay() -> void:
 	if _menu != null and is_instance_valid(_menu):
 		remove_child(_menu)
 		_menu.queue_free()
+	if is_instance_valid(_season_arrows):_season_arrows.queue_free();_season_arrows=null
 	_build_menu()
 	_menu.show()
 	_profile_bar.show()
@@ -1427,11 +1408,14 @@ func _layout_campaign() -> void:
 	var title_row := _menu.find_child("CampaignTitle", true, false) as Control
 	title_row.custom_minimum_size.y = 48 if compact else 72
 	heading.add_theme_font_size_override("font_size", 28 if compact else 54)
-	for button in level_buttons:
+	var posters:Array=level_buttons.duplicate()
+	if _s25_host!=null:posters.append_array(_s25_host._posters)
+	for button in posters:
+		if not is_instance_valid(button) or button.is_queued_for_deletion():continue
 		button.custom_minimum_size.x = 0 if compact else 150
 		button.set_meta("portrait_height_ratio", 0.20 if compact else 0.42)
 		var title := button.find_child("LevelTitle", true, false) as Label
-		title.custom_minimum_size.y = 30 if compact else 44
+		title.custom_minimum_size.y = 60 if compact else 88
 		title.add_theme_font_size_override("font_size", 20 if compact else 30)
 		var rarity := button.find_child("RarityLabel", true, false) as Label
 		rarity.custom_minimum_size.y = 22 if compact else 32
@@ -1450,7 +1434,6 @@ func _layout_campaign() -> void:
 
 
 func _process(_delta: float) -> void:
-	if _season_id==&"s25":return
 	var now := int(Time.get_unix_time_from_system())
 	if now == _oracle_tick or not is_instance_valid(_oracle_clock): return
 	_oracle_tick = now
@@ -1469,41 +1452,40 @@ func _get_s25_host()->Node:
 func _s25_admission()->Dictionary:
 	return preload("res://mods/iconic_elements/scripts/seasons/s25_registry.gd").admission(collection.progression_state())
 func _season_wallet()->Dictionary:
-	return _get_s25_host().wallet() if _season_id==&"s25" else {}
+	return {}
+func _layout_season_arrows()->void:
+	if not is_instance_valid(_season_arrows) or not is_instance_valid(_season_pages):return
+	var top:float=_season_pages.global_position.y-_season_arrows.global_position.y
+	var ids:Array=_season_pages.page_ids();var index:int=ids.find(_season_pages.active_id())
+	for i in _season_arrows.get_child_count():
+		var arrow:Button=_season_arrows.get_child(i)
+		arrow.anchor_top=0;arrow.anchor_bottom=0;arrow.offset_top=top;arrow.offset_bottom=top+_season_pages.size.y
+		arrow.disabled=index<=0 if i==0 else index>=ids.size()-1
 func _cycle_season(direction:int)->void:
 	if not is_instance_valid(_season_pages) or _overlay!=null:return
 	var ids:Array=_season_pages.page_ids()
 	if ids.size()<2:return
 	var index:int=ids.find(_season_pages.active_id())
-	var target:StringName=ids[posmod(index+direction,ids.size())]
+	var target:StringName=ids[clampi(index+direction,0,ids.size()-1)]
 	_season_id=target;_refresh_season_controls()
 	_season_pages.show_page(target)
 func _season_changed(id:StringName)->void:
 	_season_id=id
 	if is_instance_valid(_season_label):_season_label.text="SEASON 25" if id==&"s25" else "ORIGINAL"
 	_refresh_season_controls()
+	_layout_season_arrows()
 	if id==&"s25":_offer_s25_starter.call_deferred()
 func _refresh_season_controls()->void:
+	collection.load_profile()
 	var source:bool=_season_id==&"s25"
-	if is_instance_valid(_score_button):_score_button.text="SCORE: %d"%int(_get_s25_host().wallet().get("score",0) if source else collection.progression_state().get("score",0))
-	if is_instance_valid(_oracle_button):
-		_oracle_button.disabled=source
-		if source:_oracle_button.tooltip_text="Oracle is available in Original."
-	if source:
-		if is_instance_valid(_oracle_clock):_oracle_clock.hide()
-		if is_instance_valid(_oracle_reward_marker):_oracle_reward_marker.hide()
-		if is_instance_valid(_quest_reward_marker):_quest_reward_marker.hide()
-		if is_instance_valid(_quest_button):_quest_button.tooltip_text="Review wins across the six S25 challenges."
-	else:
-		var oracle:=Oracle.new();oracle.configure(catalog)
-		if is_instance_valid(_oracle_reward_marker):_oracle_reward_marker.visible=oracle.available()
-		if is_instance_valid(_oracle_clock):_oracle_clock.visible=not oracle.available()
-		if is_instance_valid(_oracle_button):_oracle_button.tooltip_text="Foresight: %d Campaign matches remaining. A fresh daily spin refreshes it to 7."%_campaign_vision_remaining
-		var quest:Dictionary=collection.quest_status()
-		if is_instance_valid(_quest_reward_marker):_quest_reward_marker.visible=bool(quest.get("ready",false))
-		if is_instance_valid(_quest_button):_quest_button.tooltip_text=str(quest.get("text",""))
-	var visions:Label=_oracle_button.find_child("OracleVisions",true,false) as Label if is_instance_valid(_oracle_button) else null
-	if visions!=null:visions.text="—" if source else str(_campaign_vision_remaining)
+	if is_instance_valid(_score_button):_score_button.text="SCORE: %d"%int(collection.progression_state().get("score",0))
+	var oracle:=Oracle.new();oracle.configure(catalog)
+	if is_instance_valid(_oracle_button):_oracle_button.disabled=false
+	if is_instance_valid(_oracle_reward_marker):_oracle_reward_marker.visible=oracle.available()
+	if is_instance_valid(_oracle_clock):_oracle_clock.visible=not oracle.available()
+	var quest:Dictionary=collection.quest_status()
+	if is_instance_valid(_quest_reward_marker):_quest_reward_marker.visible=bool(quest.get("ready",false))
+	if is_instance_valid(_quest_button):_quest_button.tooltip_text=str(quest.get("text",""))
 	var pvp:Button=_menu.find_child("PVPButton",true,false) as Button if is_instance_valid(_menu) else null
 	if pvp!=null:
 		pvp.disabled=not BuildProfile.has_lan_multiplayer()

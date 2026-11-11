@@ -71,7 +71,7 @@ func run()->void:
  ui._open_deck_config();await get_tree().process_frame
  check(ui._config_popup!=null and ui._controls.get_parent()==ui._config_popup.controls,"shared deck config contains S25 controls")
  ui._close_deck_config();ui.set_mode("shop");ui._select_card(str(clean.cards[0]))
- check(not ui._buy.get_meta("enabled",false) and ui._bar._doubloon_count_label.text=="0","shop and fixed header read the independent S25 balance")
+ check(not ui._buy.get_meta("enabled",false) and ui._bar._doubloon_count_label.text=="0","shop and fixed header read the shared Elements balance")
  ui.queue_free();await get_tree().process_frame
  var engine:=Match.new();check(engine.start(catalog.cards,[clean.cards,catalog.starter_deck(2)],[0,0],73,0),"native battle fixture")
  engine.configure_level(catalog.level_definitions()[0])

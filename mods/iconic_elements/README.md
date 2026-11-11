@@ -2,7 +2,7 @@
 
 For the bounded original 1.327 rules mapping, stable evidence references and unresolved fidelity decisions, see the [engine reconstruction specification](ENGINE_RECONSTRUCTION.md) and [coverage ledger](ENGINE_EVIDENCE.md).
 
-Original Elements cards and rules inside the Godot Icons & Minions interface, illustrated only with bundled Iconic Elements artwork. The mod runs the pinned openEtG **Original** Rust engine with reviewed wiki-supported corrections. S25 is a separate sealed season of converted source cards; the dormant generic converter is not used. Original remains the faithful base.
+Original Elements cards and rules inside the Godot Icons & Minions interface, illustrated only with bundled Iconic Elements artwork. The mod runs the pinned openEtG **Original** Rust engine with reviewed wiki-supported corrections. S25 is an optional season of additional native cards; it shares Elements presentation, economy and progression. The dormant generic converter is not used. Original remains the faithful base.
 
 ## Build and play
 
@@ -339,7 +339,7 @@ Future conversion should use the original 0–15 cost distribution and comparabl
 | `native/`, `third_party/openetg/` | Original rules, AI, legality, source provenance and build |
 | `scripts/backend.gd`, `scripts/match.gd` | Explicit extension loading; Godot state/action/privacy/event adapters |
 | `scripts/catalog.gd`, `data/vanilla/`, `tools/import_vanilla.py` | Immutable import, per-profile overrides and temporary art assignment |
-| `scripts/menu.gd`, `quickplay_select.gd` | Challenge/Quickplay routing, original deck selection and frame-paced AI |
+| `scripts/menu.gd`, `quickplay_select.gd`, `native_ai_turn.gd` | Challenge/Quickplay routing, deck selection and shared frame-paced native AI |
 | `scripts/card_editor.gd` | Compatibility path delegating to the active shared collection browser |
 | `scripts/collection_service.gd`, `collection_view.gd`, `deck_header.gd`, `dev_cheats.gd` | Profile-owned EtG collection, Shop, player decks and scoped commands |
 | `scripts/battle_view.gd`, `vertical_hand.gd`, card/detail adapters | Shared presentation and native target input |
@@ -419,28 +419,41 @@ Deck/Shop, library, PVP and result actions route through the selected season.
 S26 remains a future season. Missing platform-native support fails closed.
 
 All 197 base cards (67 Icons, 37 Minions, 45 Gear, 48 Specials) have explicit
-native programs, typed source elements and operative stance/passive/equipment
-mechanics. Provisional upgraded pairs are excluded. Inspect full compiled rules;
-live numeric editing is unavailable for sealed S25. Creature actions offer current
-native stance, attack, exact Raise/Recycle, launch payload and Disable choices.
-Regrowth opens an exact owned grave chooser; the grave browser also offers paid
-Restless Bones. Touch and controller use those same visible choices.
+native programs. New S25 games use Elements combat, first-free-slot creature
+placement, normal mark income and native ability cost/target controls. Source
+classes remain card metadata rather than separate battlefield rows. Passives
+remain passives; extension choices such as Pickpocket visibility, Catapult payloads
+and grave targets use the same board and exact native legality. Retained older
+engines keep their recorded rules.
 
-Choose one of six owned starters. Decks require 30–60 owned cards, at most six of
-an identity, and a mark from Chroma through the twelve affinities. Season-specific
-`S25:1:` codes and recoverable incomplete drafts never grant cards or change the
-playable deck until an owned legal save succeeds. S25 Electrum is the shared
-account `iconic_elements_s25:electrum`, separate from Original and core money;
-the normal account tracker shows its ledger. Challenge entry and terminal payout
-are atomic and once-only. The six tiers are Legend, Demi God, Younger God, Neo
-God, Elder God and Void Mother. Friendly S25 LAN pays no campaign reward.
+Choose one of six starters containing 30 faction cards and eighteen resources.
+Decks require 30–60 owned cards and a mark from Chroma through the twelve
+affinities. Season-specific `S25:1:` codes and recoverable incomplete drafts do
+not grant cards or replace a playable deck until an owned legal save succeeds.
+The campaign uses the Classic poster builder and reward table, the same edge-arrow
+style as IconsTCG, and shared season board/carousel components. The six tiers are
+Legend, Demi God, Younger God, Neo God, Elder God and Void Mother. Friendly LAN
+pays no campaign reward.
+
+Both seasons use **Electrum**, account `iconic_elements:electrum`, and one common
+score history, quest screen, currency tracker and daily Oracle. Existing S25
+schema-1 and schema-2 wallets join the common balance and score atomically and
+exactly once; their transaction receipts, cards, decks and old history are retained.
+The obsolete account is archived, with no second live tracker. New settlements
+update common progress. Enabled S25 base cards join Oracle's normal loot table,
+without another spin or separate daily state. Pets and Foresight retain their
+existing rules. A saved S25 fortune remains readable after disabling the child.
+Oracle reward metadata is generated by the same card compiler and does not load
+a native engine that could conflict with a retained active run.
 
 An active run binds its exact content/rules/protocol and originating artifact.
-Resume can use installed matching retained content even after the child is
-disabled; missing/incompatible bytes preserve the run instead of resetting it.
-Legacy S25 schema-1 embedded wallets migrate once to the shared account in the
-same atomic write as their collection/session. Conflicting accounts fail closed.
-Original persistence/native inputs remain separate.
+Resume can use installed matching retained content after disabling the child;
+missing/incompatible bytes preserve the run instead of resetting it. New games
+use current content after a restart if an older native class was already loaded.
+The shared-progression and checkpoint contract is
+[ADR 0186](../../docs/architecture/decisions/0186-elements-extension-and-turn-checkpoints.md).
+Actual implementation provenance remains recorded; exact installed save aliases
+require independent paired recovery evidence, rather than changing the fingerprint.
 
 Build the sealed adapter using `python3 mods/iconic_elements/native/build_s25_native.py --test`.
 It retains release artifacts in `native/s25-bin/`, independently of Original's
@@ -450,13 +463,12 @@ and [dated verification/limitations](../../docs/audit/2026-11-11-elements-s25-pl
 Complete program coverage does not establish exhaustive card interactions,
 balance, physical Android or two-device network acceptance.
 
-The [code36 Android acceptance package and checks](../../docs/audit/2026-11-11-elements-s25-android-acceptance.md)
-are available on the existing LAN page, with older builds retained. Finish active
-games before updating; Original active saves remain exact-build-bound. S25 frozen
-replay can use retained content/rules, while new campaign/LAN admission requires
-the full current catalogue/content/source/rules/protocol identity. After finishing
-a retained older revision, restart to load current rules before starting another
-game. Physical Android acceptance remains pending.
+The [code36 report](../../docs/audit/2026-11-11-elements-s25-android-acceptance.md)
+records the initial package. Later release verification and remaining physical
+acceptance are recorded in dated audits. Existing S25 runs keep their frozen
+engine; finish or discard that run and restart to use current content. Physical
+Android, hardware audio/controller and two-device LAN acceptance remain separate
+from source, simulation and exported-runtime checks.
 
 
 ### S25 refinement
@@ -479,3 +491,5 @@ select an actually visible card; hidden clicks remain random and visibility is
 rechecked on resolution. Precognition, partial reveals and Cloak follow the same
 native authority and private recipient views. Balance and physical Android
 acceptance remain separate from the focused checks.
+
+Current integration findings and verification limits: [Elements integration audit](../../docs/audit/2026-11-11-elements-integration.md).

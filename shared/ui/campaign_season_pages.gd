@@ -1,6 +1,11 @@
 extends Control
 ## Own only the rotating level-button region. Header/footer/navigation stay with the host.
 signal page_changed(id:StringName)
+signal navigation_requested(direction:int)
+signal input_mode_changed(mode:String)
+var navigation_gate:Callable
+var _swipe_from:Variant
+var _input_mode:="keyboard"
 var _pages:Dictionary={}
 var _active:StringName=&""
 var _tween:Tween
@@ -10,6 +15,8 @@ var _moving:=false
 var _return_focus:=false
 func _ready()->void:
  clip_contents=true;mouse_filter=Control.MOUSE_FILTER_PASS
+ _input_mode="controller" if not Input.get_connected_joypads().is_empty() else "touch" if UITouch.is_touch_device() else "keyboard"
+ Input.joy_connection_changed.connect(_controller_changed)
  resized.connect(_resize_pages);_resize_pages()
 func add_page(id:StringName,page:Control)->bool:
  if id==&"" or _pages.has(id) or page==null or page.get_parent()!=null or page==self:return false
@@ -18,6 +25,9 @@ func add_page(id:StringName,page:Control)->bool:
   if id==_active:_fit_minimum())
  if _active==&"":_active=id
  _resize_pages();return true
+func replace_page(id:StringName,page:Control)->bool:
+ if not _pages.has(id) or page==null or page.get_parent()!=null:return false
+ var old:Control=_pages[id];remove_child(old);old.queue_free();_pages[id]=page;add_child(page);_resize_pages();return true
 func page_ids()->Array:
  return _pages.keys().duplicate()
 func active_id()->StringName:return _active
@@ -51,7 +61,8 @@ func show_page(id:StringName,animate:=true)->bool:
  _tween.finished.connect(_finish.bind(generation,restore_focus),CONNECT_ONE_SHOT)
  return true
 func _fit_minimum()->void:
- if _pages.has(_active):custom_minimum_size=(_pages[_active] as Control).get_combined_minimum_size()
+ # The host owns available space; a tall lazy page must not enlarge the viewport.
+ custom_minimum_size=Vector2.ZERO
 func _resize_pages()->void:
  if _moving:
   _generation+=1
@@ -74,4 +85,30 @@ func _focus_first(node:Node)->bool:
   node.grab_focus();return true
  for child:Node in node.get_children():
   if _focus_first(child):return true
+ return false
+
+func _controller_changed(_device:int,connected:bool)->void:
+ _input_mode="controller" if connected or not Input.get_connected_joypads().is_empty() else "touch" if UITouch.is_touch_device() else "keyboard"
+ input_mode_changed.emit(_input_mode)
+func input_mode()->String:return _input_mode
+func _input(event:InputEvent)->void:
+ if not is_visible_in_tree():return
+ var mode:String=_input_mode
+ if event is InputEventScreenTouch or event is InputEventScreenDrag:mode="touch"
+ elif event is InputEventJoypadButton or event is InputEventJoypadMotion and absf(event.axis_value)>.3:mode="controller"
+ elif event is InputEventKey or event is InputEventMouseButton and event.device!=InputEvent.DEVICE_ID_EMULATION:mode="keyboard"
+ if mode!=_input_mode:_input_mode=mode;input_mode_changed.emit(mode)
+func _unhandled_input(event:InputEvent)->void:
+ if not is_visible_in_tree() or _moving or _pages.size()<2 or navigation_gate.is_valid() and not navigation_gate.call():return
+ if event.is_action_pressed("cybergirl_tab_left"):navigation_requested.emit(-1);get_viewport().set_input_as_handled()
+ elif event.is_action_pressed("cybergirl_tab_right"):navigation_requested.emit(1);get_viewport().set_input_as_handled()
+ elif handle_swipe(event):get_viewport().set_input_as_handled()
+func handle_swipe(event:InputEvent)->bool:
+ if event is InputEventScreenTouch:
+  _swipe_from=event.position if event.pressed else null
+ elif event is InputEventScreenDrag and _swipe_from!=null:
+  var delta:Vector2=event.position-(_swipe_from as Vector2)
+  if absf(delta.y)>70:_swipe_from=null;return false
+  if absf(delta.x)>=90:
+   navigation_requested.emit(1 if delta.x<0 else -1);_swipe_from=null;return true
  return false

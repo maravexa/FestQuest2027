@@ -30,10 +30,21 @@ static func plain(value:Variant)->Variant:
  if value is float and is_finite(value) and value==floorf(value):return int(value)
  return value
 
-func _init(frozen:Dictionary={})->void:
- _backend=BackendScript.new(frozen)
- if not _backend.is_available():error=_backend.error;return
- var native:Dictionary=plain(_backend.request({"cmd":"catalog"}))
+static func for_rewards(original_cards:Dictionary)->RefCounted:
+ var payload:Variant=JSON.parse_string(FileAccess.get_file_as_string("res://mods/iconic_elements/data/seasons/s25_rewards.json"))
+ if not payload is Dictionary or payload.get("version")!=1:return null
+ var snapshot:Dictionary={"ok":true,"cards":payload.cards.duplicate(true),"count":210,"base_only":true,"refinement_version":1}
+ for code:int in RESOURCE_CODES:
+  var resource:Dictionary=original_cards.get("etg_v_%d"%code,{})
+  if resource.is_empty():return null
+  snapshot.cards.append(resource.duplicate(true))
+ return load("res://mods/iconic_elements/scripts/seasons/s25_catalog.gd").new({},snapshot)
+func _init(frozen:Dictionary={},snapshot:Dictionary={})->void:
+ var native:Dictionary=plain(snapshot)
+ if snapshot.is_empty():
+  _backend=BackendScript.new(frozen)
+  if not _backend.is_available():error=_backend.error;return
+  native=plain(_backend.request({"cmd":"catalog"}))
  if not native.get("ok",false) or native.get("count") not in [197,210] or native.get("base_only")!=true:error="The installed S25 catalogue is incomplete.";return
  for raw:Dictionary in native.cards:
   var card:Dictionary=raw.duplicate(true)
@@ -49,7 +60,7 @@ func _init(frozen:Dictionary={})->void:
   card.source_faction=faction;card.faction=LABELS[faction]
   card.token=false;card.upgraded=false
   cards[id]=card;_source_ids[str(card.source_id)]=id
- rules={"mode":"s25","native_catalog":BackendScript.CATALOG,"version":1,"source_digest":_backend.artifact.source_digest,"content_digest":_backend.artifact.content_digest,"base_only":true}
+ rules={"mode":"s25","native_catalog":BackendScript.CATALOG,"version":1,"source_digest":str(_backend.artifact.source_digest) if _backend!=null else "","content_digest":str(_backend.artifact.content_digest) if _backend!=null else "","base_only":true}
  _build_starters()
 
 func enrich_descriptions()->bool:return error.is_empty() and cards.size() in [197,210]

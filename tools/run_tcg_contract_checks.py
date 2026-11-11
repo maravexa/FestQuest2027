@@ -54,7 +54,13 @@ BUNDLED_MOD_CHECKS.add("action_ui_context")
 BUNDLED_MOD_CHECKS.add("elements_season_pages")
 BUNDLED_MOD_CHECKS.add("elements_s25_native")
 BUNDLED_MOD_CHECKS.add("elements_s25_refinement")
+BUNDLED_MOD_CHECKS.add("elements_extension")
+BUNDLED_MOD_CHECKS.add("elements_oracle_extension")
 CHECKS = {
+    "elements_oracle_extension": (["tools/verify_elements_oracle_extension.tscn"], r"^ELEMENTS ORACLE EXTENSION: [0-9]+ checks; 0 failures$"),
+    "tcg_turn_checkpoint_policy": ([["tools/verify_tcg_turn_checkpoint_policy.tscn"], ["tools/verify_tcg_turn_checkpoint_policy.tscn", "--", "--recover"]], r"^TCG TURN CHECKPOINT POLICY: PASS \(0 failures\)$"),
+    "tcg_turn_checkpoint_performance": ([["tools/verify_tcg_turn_checkpoint_performance.tscn", "--", "--autosave-only"], ["tools/verify_tcg_turn_checkpoint_performance.tscn", "--", "--autosave-only", "--recover"]], r"^TCG TURN CHECKPOINT PERFORMANCE: PASS \(0 failures\)$"),
+    "elements_extension": (["tools/verify_elements_extension.tscn"], r"^ELEMENTS EXTENSION: [0-9]+ checks; 0 failures$"),
     "elements_s25_refinement": (["tools/verify_elements_s25_refinement.tscn"], r"^ELEMENTS S25 REFINEMENT: [0-9]+ checks; 0 failures$"),
     "elements_s25_transport": (["tools/verify_elements_s25_transport.tscn"], r"^ELEMENTS S25 TRANSPORT: [0-9]+ checks; 0 failures$"),
     "elements_s25_rendered": (["tools/verify_elements_s25_rendered.tscn"], r"^ELEMENTS S25 RENDERED: [0-9]+ checks; 0 failures$"),

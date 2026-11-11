@@ -100,3 +100,5 @@ Copy [TEMPLATE.md](TEMPLATE.md) to begin a new record.
 - [ADR0184: Retained S25 export payloads and Android ABI names](0184-elements-s25-retained-export-payloads.md).
 
 - [0185 — S25 Elements identities and shared collection components](0185-elements-s25-refined-identities.md)
+
+- [0186 — Shared Elements progression and turn checkpoints](0186-elements-extension-and-turn-checkpoints.md)

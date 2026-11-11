@@ -24,6 +24,7 @@ func _ready() -> void:
 	run.call_deferred()
 
 func run() -> void:
+	ModLoader.set_mod_enabled("iconic_elements_s25",false) # Baseline Original pool; extension coverage has its own fixture.
 	ProfileMgr.create_profile("Oracle audit", "res://icons_tcg/data/test/test_player_deck.tres")
 	var profile := str(ProfileMgr.get_profile_id())
 	var catalog := Catalog.new()

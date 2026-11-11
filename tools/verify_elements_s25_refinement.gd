@@ -50,7 +50,7 @@ func run()->void:
  if editor!=null:
   check(editor._deck_browser!=null and editor._inventory_browser!=null,"shared deck and inventory browsers are ready")
   editor.set_mode("shop");await frames(10)
-  check(editor.shop_mode and not editor._upgrade_tab.visible and editor.currency_id==host.collection.CURRENCY_ID,"Shop retains sealed policy and independent currency")
+  check(editor.shop_mode and not editor._upgrade_tab.visible and editor.currency_id==host.collection.CURRENCY_ID,"Shop retains season deck policy and shared currency")
   editor._request_close();await frames(20)
  for faction in range(1,7):
   var deck:Dictionary=host.collection.active_deck()

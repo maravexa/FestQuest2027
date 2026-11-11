@@ -125,6 +125,18 @@ static func failure(message: String) -> Dictionary:
 	return {"ok": false, "error": message}
 
 ## Replay is entirely detached. A failed/corrupt/incompatible payload cannot replace a live engine.
+static func compatible_identity(saved:Variant,current:Dictionary)->bool:
+	if not saved is Dictionary:return false
+	if saved==current:return true
+	var old:Dictionary=saved.duplicate(true);var installed:Dictionary=current.duplicate(true)
+	var old_sources:Variant=old.get("adapter_sources");var installed_sources:Variant=installed.get("adapter_sources")
+	if not old_sources is Dictionary or not installed_sources is Dictionary:return false
+	old.erase("adapter_sources");installed.erase("adapter_sources")
+	if old!=installed:return false
+	# Only exact independently checked source pairs are installed product policy.
+	var policy=preload("res://icons_tcg/scripts/persistence/tcg_recovery_compatibility.gd")
+	return policy.current(digest(old_sources))==policy.current(digest(installed_sources))
+
 static func _prepare_restore(target: RefCounted, raw: Dictionary) -> Dictionary:
 	if not bounded(raw) or JSON.stringify(raw).length() > MAX_BYTES: return failure("Malformed or oversized recovery data.")
 	var payload: Dictionary = plain(raw)
@@ -134,7 +146,7 @@ static func _prepare_restore(target: RefCounted, raw: Dictionary) -> Dictionary:
 	if payload.get("version") != VERSION or not payload.get("setup") is Dictionary or not payload.get("journal") is Array: return failure("Unsupported recovery format.")
 	var candidate: RefCounted = target.get_script().new()
 	var backend: RefCounted = Backend.new()
-	if payload.get("identity") != identity(backend) or not backend.is_available(): return failure("Recovery belongs to a different or unavailable native build.")
+	if not compatible_identity(payload.get("identity"),identity(backend)) or not backend.is_available(): return failure("Recovery belongs to a different or unavailable native build.")
 	var setup: Dictionary = payload.setup
 	if not setup.get("decks") is Array or not setup.get("marks") is Array or not setup.get("pets") is Array or not setup.get("customizations") is Dictionary or not setup.get("seed") is int or not setup.get("starting_side") is int: return failure("Malformed recovery setup.")
 	if setup.seed < 0 or setup.seed > 4294967295 or setup.starting_side not in [-1, 0, 1]: return failure("Invalid recovery seed or opening side.")

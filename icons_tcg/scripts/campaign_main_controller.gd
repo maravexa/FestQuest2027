@@ -334,25 +334,14 @@ func _ready() -> void:
 	_layout_season_pages()
 	_refresh_page_arrows.call_deferred()
 	_focus_first_poster.bind(_active_page).call_deferred()
-	_nav_input = "controller" if not Input.get_connected_joypads().is_empty() else ("touch" if UITouch.is_touch_device() else "keyboard")
-	Input.joy_connection_changed.connect(_on_nav_controller_changed)
-	_refresh_nav_hints()
+	_season_area.input_mode_changed.connect(_refresh_nav_hints)
+	_refresh_nav_hints(_season_area.input_mode())
 	gate.finish()
 
 ## Pages the bounty board left (Q) / right (E) between seasons, mirroring the CyberGIRL
 ## triptych. Handled as unhandled input so menu buttons keep first dibs on the event.
 func _unhandled_input(event: InputEvent) -> void:
-	if _handle_swipe(event):
-		get_viewport().set_input_as_handled()
-		return
-	if event.is_action_pressed("cybergirl_tab_left"):
-		_change_season(_active_page - 1)
-		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed("cybergirl_tab_right"):
-		_change_season(_active_page + 1)
-		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed(&"ui_cancel"):
-		# Consumed before leaving: backing out frees this screen, after which get_viewport() is null.
+	if event.is_action_pressed(&"ui_cancel"):
 		get_viewport().set_input_as_handled()
 		back_requested.emit()
 
@@ -395,7 +384,9 @@ func _build_ui() -> void:
 	# Season pages live in a clipped viewport so a paged-in board slides in from the side
 	# without spilling over the title or back button. It is a plain Control (not a
 	# container) so each page can be positioned/sized manually for the slide.
-	_season_area = Control.new()
+	_season_area = preload("res://shared/ui/campaign_season_pages.gd").new()
+	_season_area.navigation_requested.connect(func(direction:int)->void:_change_season(_active_page+direction))
+	_season_area.navigation_gate=func()->bool:return bool(get_meta("menu_ready",true))
 	_season_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_season_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_season_area.clip_contents = true
@@ -408,7 +399,7 @@ func _build_ui() -> void:
 		var page:Control=_build_season_page(_visible_seasons[page_index],page_index,false) if page_index==_active_page else Control.new()
 		page.set_meta("built",page_index==_active_page)
 		page.visible = (page_index == _active_page)
-		_season_area.add_child(page)
+		_season_area.add_page(StringName(str(page_index)),page)
 		_season_pages.append(page)
 		page.size = _season_area.size
 		if not await FrameWorkBudget.checkpoint(self, phase_started): return
@@ -421,6 +412,8 @@ func _build_ui() -> void:
 	# Skinny paging arrows, one per side. Added LAST so they draw over the pages, and parented to
 	# the screen root rather than into `column` so they occupy the 48 px outer margin that was
 	# already dead space — the bounty posters keep every pixel they had.
+	_season_area.show_page(StringName(str(_active_page)),false)
+	_season_area.page_changed.connect(func(_id:StringName)->void:_season_sliding=false)
 	_build_page_arrows()
 	if not await FrameWorkBudget.checkpoint(self, phase_started): return
 	phase_started = Time.get_ticks_usec()
@@ -456,29 +449,10 @@ func _build_season_page(index: int, page_index: int, populate: bool = true) -> C
 	page.name = "Season%s" % str(info["label"]).replace("Season ", "")
 	page.add_theme_constant_override("separation", 20)
 
-	var board: PanelContainer = PanelContainer.new()
-	board.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	board.add_theme_stylebox_override("panel", _make_board_style())
+	var board=preload("res://shared/ui/campaign_board.gd").new()
+	board.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	page.add_child(board)
-
-	var board_margin: MarginContainer = MarginContainer.new()
-	board_margin.add_theme_constant_override("margin_left", 18)
-	board_margin.add_theme_constant_override("margin_right", 18)
-	board_margin.add_theme_constant_override("margin_top", 18)
-	board_margin.add_theme_constant_override("margin_bottom", 18)
-	board.add_child(board_margin)
-
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.follow_focus = true
-	board_margin.add_child(scroll)
-	var tiers_box := GridContainer.new()
-	tiers_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tiers_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	tiers_box.add_theme_constant_override("h_separation", 16)
-	tiers_box.add_theme_constant_override("v_separation", 16)
-	scroll.add_child(tiers_box)
-	scroll.resized.connect(_layout_tier_grid.bind(scroll, tiers_box))
+	var tiers_box:GridContainer=board.items
 
 	# Register every page's board (live S25/S26 and the "Coming Soon" S27 alike) so a stats change
 	# rebuilds them in place. _fill_tiers reads the season's availability and lock state per poster.
@@ -583,8 +557,8 @@ func _ensure_season_page(index:int)->void:
 	var season:int=_visible_seasons[index]
 	if not bool(page.get_meta("built",false)):
 		var replacement:Control=_build_season_page(season,index)
-		replacement.set_meta("built",true);_season_area.add_child(replacement);_season_area.move_child(replacement,index)
-		replacement.size=_season_area.size;replacement.hide();_season_pages[index]=replacement;page.queue_free()
+		replacement.set_meta("built",true);_season_area.replace_page(StringName(str(index)),replacement)
+		replacement.size=_season_area.size;replacement.hide();_season_pages[index]=replacement
 	elif _dirty_seasons.has(season):_fill_tiers(_live_boards[season],season)
 	_dirty_seasons.erase(season)
 
@@ -595,35 +569,12 @@ func _change_season(target: int) -> void:
 		return
 
 	_ensure_season_page(target)
-	var dir: float = 1.0 if target > _active_page else -1.0
-	var outgoing: Control = _season_pages[_active_page]
-	var incoming: Control = _season_pages[target]
 	_active_page = target
 	_season_sliding = true
 	_refresh_season_caption()
 	_refresh_page_arrows()
-	# Carry the selection onto the incoming page — leaving it on the page that just slid away
-	# would show the white selection frame on a poster the player can no longer see.
+	_season_area.show_page(StringName(str(target)))
 	_focus_first_poster(target)
-
-	incoming.size = _season_area.size
-	incoming.position = Vector2(dir * SEASON_SLIDE_OFFSET, 0.0)
-	incoming.modulate.a = 0.0
-	incoming.visible = true
-
-	var tween: Tween = create_tween().set_parallel(true)
-	tween.tween_property(incoming, "position:x", 0.0, SEASON_SLIDE_DURATION) \
-		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tween.tween_property(incoming, "modulate:a", 1.0, SEASON_SLIDE_DURATION)
-	tween.tween_property(outgoing, "position:x", -dir * SEASON_SLIDE_OFFSET, SEASON_SLIDE_DURATION) \
-		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tween.tween_property(outgoing, "modulate:a", 0.0, SEASON_SLIDE_DURATION)
-	tween.chain().tween_callback(func() -> void:
-		outgoing.visible = false
-		outgoing.position = Vector2.ZERO
-		outgoing.modulate.a = 1.0
-		_season_sliding = false
-	)
 
 ## Selects (focuses) the first unlocked poster on the page at `page_index`, so the white selection
 ## frame always sits on a bounty the player can see and pick. Locked posters are disabled and
@@ -689,12 +640,10 @@ func _on_visibility_changed() -> void:
 ## (Re)builds one poster per tier into the given season's row. The poster reads its own lock state
 ## from the season: S25 follows the win-based track (Common always open), S26 is all-or-nothing on
 ## its cheat unlock, and an unreleased season renders every poster greyed-out as "Coming Soon".
-func _layout_tier_grid(scroll: ScrollContainer, box: GridContainer) -> void:
-	var landscape := get_viewport_rect().size.x >= get_viewport_rect().size.y
-	box.columns = maxi(1, box.get_child_count()) if landscape else mini(2, maxi(1, box.get_child_count()))
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED if landscape else ScrollContainer.SCROLL_MODE_AUTO
-	for poster in box.get_children():
-		poster.custom_minimum_size = Vector2(0, maxf(0, scroll.size.y - 2) if landscape else 420)
+func _layout_tier_grid(_scroll: ScrollContainer, box: GridContainer) -> void:
+	var board:Node=box.get_parent().get_parent().get_parent()
+	if board!=null and board.has_method("layout_items"):board.layout_items()
+
 
 func _fill_tiers(box: GridContainer, season_index: int, phased: bool = false) -> void:
 	var phase_started := Time.get_ticks_usec()
@@ -716,7 +665,7 @@ func _fill_tiers(box: GridContainer, season_index: int, phased: bool = false) ->
 	for tier: Dictionary in TIERS:
 		box.add_child(_build_poster(tier, season_index, title_labels, spins_entries, wins_labels))
 		if phased:
-			_layout_tier_grid(box.get_parent() as ScrollContainer, box)
+			_layout_tier_grid(null, box)
 			if not await FrameWorkBudget.checkpoint(self, phase_started): return
 			phase_started = Time.get_ticks_usec()
 	# Normalize every poster's title to one shared, responsive font size so they read at an
@@ -909,7 +858,7 @@ func _fill_tutorial_tiers(box: GridContainer, season_index: int, phased: bool = 
 	for i: int in TutorialLevels.LEVELS.size():
 		box.add_child(_build_tutorial_poster(TutorialLevels.LEVELS[i], i, season_index, title_labels))
 		if phased:
-			_layout_tier_grid(box.get_parent() as ScrollContainer, box)
+			_layout_tier_grid(null, box)
 			if not await FrameWorkBudget.checkpoint(self, phase_started): return
 			phase_started = Time.get_ticks_usec()
 	# Same shared-title-size rule as the bounty posters: five labels, one normalized font.
@@ -1441,28 +1390,7 @@ func _ignore_mouse(control: Control) -> void:
 # Paging arrows + swipe
 # ---------------------------------------------------------------------------
 
-## Width of a paging arrow. Deliberately narrow — it lives inside the screen's existing 48 px side
-## margin, so it costs the bounty board nothing. UITouch.min_target lifts it to the 48 px touch
-## floor on a phone, which still fits that margin exactly.
-const ARROW_WIDTH: float = 40.0
-## Fallback arrow height, as a fraction of the season area, used only before the poster row has
-## been laid out (first frame) or on a page that has no posters at all. Once the row has a real
-## rect the arrows copy it exactly — see _refresh_page_arrows().
 const ARROW_HEIGHT_RATIO: float = 0.55
-## Height of the key-hint band under a paging arrow's glyph, and how far below the button's centre
-## it starts. The arrow glyph is centred in a button as tall as a bounty poster, so anchoring the
-## hint to the button's FOOT put it hundreds of pixels away from the thing it labels and left it
-## hard to read; it sits just under the glyph instead. GLYPH_DROP clears the glyph's descender at
-## ARROW_FONT_PX.
-const ARROW_HINT_BAND: float = 22.0
-const ARROW_HINT_GLYPH_DROP: float = 15.0
-## Font size of the arrow glyph itself, so the hint's offset stays correct if this is retuned.
-const ARROW_FONT_PX: int = 26
-## A horizontal drag must travel at least this far (canvas px) before it counts as a page swipe,
-## and must stay within SWIPE_MAX_DRIFT vertically — otherwise a diagonal scroll of the board would
-## also flip the page.
-const SWIPE_MIN_DISTANCE: float = 90.0
-const SWIPE_MAX_DRIFT: float = 70.0
 
 ## The header's season caption — the right half of the header line. Its TEXT changes on a page turn;
 ## nothing about its geometry does. See _build_header_line().
@@ -1472,35 +1400,8 @@ var _season_caption: Label = null
 var _arrow_layer: Control = null
 var _arrow_left: Button = null
 var _arrow_right: Button = null
-## Origin of the touch/drag currently being measured, or null while no drag is in flight.
-var _swipe_from: Variant = null
-var _nav_input: String = "keyboard"
-
-func _input(event: InputEvent) -> void:
-	if not bool(get_meta("menu_ready",true)):return
-	var mode: String = _nav_input
-	if event is InputEventScreenTouch or event is InputEventScreenDrag:
-		mode = "touch"
-	elif event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.3):
-		mode = "controller"
-	elif event is InputEventKey or (event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION):
-		mode = "keyboard"
-	if mode != _nav_input:
-		_nav_input = mode
-		_refresh_nav_hints()
-
-func _on_nav_controller_changed(_device: int, connected: bool) -> void:
-	_nav_input = "controller" if connected or not Input.get_connected_joypads().is_empty() else ("touch" if UITouch.is_touch_device() else "keyboard")
-	_refresh_nav_hints()
-
-func _refresh_nav_hints() -> void:
-	for i: int in 2:
-		var arrow: Button = _arrow_left if i == 0 else _arrow_right
-		if arrow == null:
-			continue
-		var hint: Label = arrow.get_node("InputHint") as Label
-		hint.text = (["L", "R"] if _nav_input == "controller" else ["Q", "E"])[i]
-		hint.visible = _nav_input != "touch"
+func _refresh_nav_hints(mode:String) -> void:
+	preload("res://shared/ui/campaign_page_arrows.gd").update_hints([_arrow_left,_arrow_right],mode)
 
 ## Builds the two edge arrows. They are plain Buttons so they inherit focus, hover and the touch
 ## target floor for free.
@@ -1522,63 +1423,7 @@ func _build_page_arrows() -> void:
 	_refresh_page_arrows()
 
 func _make_page_arrow(glyph: String, step: int, on_left: bool, key_hint: String) -> Button:
-	var btn: Button = Button.new()
-	btn.text = glyph
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.custom_minimum_size = Vector2(UITouch.min_target(ARROW_WIDTH), 0.0)
-	# Anchored to one edge and vertically centred, so the arrows track any window size without
-	# taking part in the column's layout at all.
-	btn.anchor_left = 0.0 if on_left else 1.0
-	btn.anchor_right = 0.0 if on_left else 1.0
-	btn.anchor_top = 0.5
-	btn.anchor_bottom = 0.5
-	btn.grow_horizontal = Control.GROW_DIRECTION_END if on_left else Control.GROW_DIRECTION_BEGIN
-	btn.grow_vertical = Control.GROW_DIRECTION_BOTH
-	var w: float = UITouch.min_target(ARROW_WIDTH)
-	btn.offset_left = 4.0 if on_left else -(w + 4.0)
-	btn.offset_right = (w + 4.0) if on_left else -4.0
-	btn.pressed.connect(func() -> void: _change_season(_active_page + step))
-	_style_page_arrow(btn)
-
-	# The keyboard shortcut, on the control it triggers. It used to sit at the far ends of the
-	# subtitle line — the same information, half a screen away from the button it described, and
-	# printed twice per page. A child Label rather than a newline in btn.text so the hint can be
-	# smaller and dimmer than the arrow, which one Button font size could not do.
-	var hint: Label = _make_nav_hint(key_hint)
-	hint.name = "InputHint"
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	# Anchored to the button's vertical CENTRE — where the glyph is — and dropped just below it,
-	# rather than to the button's bottom edge, which on a poster-height button is far off the glyph.
-	hint.anchor_left = 0.0
-	hint.anchor_right = 1.0
-	hint.anchor_top = 0.5
-	hint.anchor_bottom = 0.5
-	hint.offset_top = ARROW_HINT_GLYPH_DROP
-	hint.offset_bottom = ARROW_HINT_GLYPH_DROP + ARROW_HINT_BAND
-	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	btn.add_child(hint)
-	return btn
-
-func _style_page_arrow(btn: Button) -> void:
-	var normal: StyleBoxFlat = StyleBoxFlat.new()
-	normal.bg_color = Color(0.09, 0.09, 0.14, 0.72)
-	normal.set_border_width_all(2)
-	normal.border_color = SUBTITLE_COLOR.darkened(0.4)
-	normal.set_corner_radius_all(6)
-	var hover: StyleBoxFlat = normal.duplicate()
-	hover.bg_color = Color(0.17, 0.17, 0.26, 0.92)
-	hover.border_color = SUBTITLE_COLOR
-	var pressed: StyleBoxFlat = normal.duplicate()
-	pressed.bg_color = Color(0.05, 0.05, 0.08, 0.95)
-	btn.add_theme_stylebox_override("normal", normal)
-	btn.add_theme_stylebox_override("hover", hover)
-	btn.add_theme_stylebox_override("pressed", pressed)
-	btn.add_theme_stylebox_override("disabled", normal)
-	btn.add_theme_font_size_override("font_size", UITouch.font_px(ARROW_FONT_PX))
-	btn.add_theme_color_override("font_color", SUBTITLE_COLOR)
-	btn.add_theme_color_override("font_hover_color", Color.WHITE)
-	btn.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.15))
+	return preload("res://shared/ui/campaign_page_arrows.gd").make(glyph,step,on_left,key_hint,func(direction:int)->void:_change_season(_active_page+direction))
 
 ## Height-tracks the arrows to the ACTIVE PAGE'S BOUNTY POSTER ROW — same top, same bottom, so a
 ## paging arrow is exactly as tall as the bounty buttons it pages between and lines up with them
@@ -1620,34 +1465,6 @@ func _active_poster_row() -> Control:
 	if _active_page < 0 or _active_page >= _visible_seasons.size():
 		return null
 	return _live_boards.get(_visible_seasons[_active_page], null) as Control
-
-## One-finger horizontal swipe across the board pages.
-##
-## Handled from _unhandled_input for the same reason Q/E is: a poster button that the finger landed
-## on gets first refusal, so tapping a bounty still selects it and only a real drag pages. Screen
-## drag events are what a touchscreen sends; a mouse never produces them, so this cannot fire on
-## desktop and does not need a platform test.
-func _handle_swipe(event: InputEvent) -> bool:
-	if event is InputEventScreenTouch:
-		var touch := event as InputEventScreenTouch
-		if touch.pressed:
-			_swipe_from = touch.position
-		else:
-			_swipe_from = null
-		return false
-	if event is InputEventScreenDrag and _swipe_from != null:
-		var drag := event as InputEventScreenDrag
-		var delta: Vector2 = drag.position - (_swipe_from as Vector2)
-		if absf(delta.y) > SWIPE_MAX_DRIFT:
-			_swipe_from = null  # a vertical gesture; stop measuring so it cannot later qualify
-			return false
-		if absf(delta.x) >= SWIPE_MIN_DISTANCE:
-			# Swiping LEFT (negative x) pulls the next page in from the right, matching the
-			# direction the page physically travels.
-			_change_season(_active_page + (1 if delta.x < 0.0 else -1))
-			_swipe_from = null
-			return true
-	return false
 
 ## Validate files before drawing RNG. Yielding never changes the order of random draws.
 func _prepare_authored_snapshot() -> void:

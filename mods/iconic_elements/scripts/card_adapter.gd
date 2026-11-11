@@ -520,7 +520,7 @@ static func status_lines_bbcode(card: Dictionary, edge: int = 14) -> Array[Strin
 	return result
 
 static func ability_caption(card: Dictionary) -> String:
-	if str(card.get("season", "")) == "s25" and not bool(card.get("hidden", false)):
+	if str(card.get("season", "")) == "s25" and not card.get("elements_adaptation",false) and not bool(card.get("hidden", false)):
 		var runtime: Dictionary = card.get("s25", {})
 		if runtime.has("stance") and not card.get("elements_adaptation",false):
 			return "%s · %s · %d left" % ["DEF" if int(runtime.stance) == 1 else "ATK", str(runtime.get("damage_element", "")), int(runtime.get("actions_remaining", 0))]

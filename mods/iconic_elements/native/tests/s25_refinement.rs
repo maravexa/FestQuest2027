@@ -327,3 +327,22 @@ fn burn_deals_its_full_sum_through_creature_armor_then_loses_one_stack() {
     assert_eq!(g.get(id, Stat::hp), 47);
     assert_eq!(s::stacks(&g, id, Element::Fire), 2);
 }
+
+#[test]
+fn all_extension_creatures_follow_original_first_free_slot_order() {
+    let mut g=game();
+    let icon=place(&mut g,"mg_fire_mage_mik",1);
+    let minion=place(&mut g,"il_legion_recruit",1);
+    assert_eq!(g.get_player(1).creatures[0],icon);
+    assert_eq!(g.get_player(1).creatures[1],minion);
+    g.remove(icon);
+    let replacement=place(&mut g,"sl_skeleton_warrior",1);
+    assert_eq!(g.get_player(1).creatures[0],replacement);
+    assert_eq!(g.get_player(1).creatures[1],minion);
+    for slot in 2..23 {
+        let id=place(&mut g,"il_legion_recruit",1);
+        assert_eq!(g.get_player(1).creatures[slot],id);
+    }
+    let extra=g.new_thing(code("mg_fire_mage_mik"),1);
+    assert!(!s::creatures::spawn(&mut g,extra,1));
+}

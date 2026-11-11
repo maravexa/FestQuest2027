@@ -1,0 +1,4 @@
+[gd_scene load_steps=2 format=3]
+[ext_resource type="Script" path="res://tools/verify_elements_oracle_extension.gd" id="1"]
+[node name="ElementsOracleExtension" type="Node"]
+script = ExtResource("1")

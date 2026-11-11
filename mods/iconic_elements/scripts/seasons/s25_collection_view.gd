@@ -17,10 +17,7 @@ func configure(source, data = null, initial_mode="deck")->void:
 func _ready()->void:
  await super._ready()
  if is_inside_tree() and _initial_mode=="library":set_mode("library")
-func _make_profile_bar()->ProfileBar:
- var bar=preload("res://mods/iconic_elements/scripts/seasons/s25_profile_bar.gd").new()
- bar.wallet_provider=func()->Dictionary:return {"amount":collection.balance(),"score":collection.score(),"history":collection.state().get("history",[])}
- return bar
+func _make_profile_bar()->ProfileBar:return ProfileBar.new()
 func _filter_kind(card:Dictionary)->String:return str(card.get("source_class",""))
 func _build_controls()->void:
  super._build_controls()

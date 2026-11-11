@@ -5,6 +5,10 @@ signal checkpoint_write_failed(message: String)
 
 const Journal = preload("res://icons_tcg/scripts/persistence/tcg_command_journal.gd")
 const JOURNAL_SEGMENT_LIMIT := 32
+## Retained diagnostic/legacy mode. Production captures once per human turn.
+static var legacy_journal_diagnostics := false
+var use_command_journal := legacy_journal_diagnostics
+var _autosaved_turn := -1
 var _journal: RefCounted = Journal.new()
 var _journal_active := false
 var _journal_command: Dictionary = {}
@@ -67,7 +71,7 @@ func attach(battle: Node, launch_context: Dictionary, loaded: Dictionary = {}) -
 	battle.match_manager.recovery_command_started.connect(_on_command_started)
 	battle.match_manager.recovery_command_completed.connect(_on_command_completed)
 	battle.match_manager.recovery_command_rejected.connect(_on_command_rejected)
-	if not loaded.is_empty() and loaded.session.payload.get("recovery_kind") == "command_journal":
+	if use_command_journal and not loaded.is_empty() and loaded.session.payload.get("recovery_kind") == "command_journal":
 		var resumed: Dictionary = _journal.resume(loaded.session.payload.journal)
 		_journal_active = bool(resumed.get("ok", false))
 		if _journal_active:
@@ -88,6 +92,7 @@ func attach(battle: Node, launch_context: Dictionary, loaded: Dictionary = {}) -
 		has_checkpoint = true
 
 func request_checkpoint() -> void:
+	if not use_command_journal and not _automatic_boundary(): return
 	autosave_totals.requests += 1
 	if _pending: autosave_totals.pending_coalesced += 1
 	if _closed or _pending or retired:
@@ -99,6 +104,12 @@ func request_checkpoint() -> void:
 	_request_frame = Engine.get_process_frames()
 	_request_started_usec = Time.get_ticks_usec()
 
+func _automatic_boundary() -> bool:
+	var battle: Node = _battle.get_ref() if _battle != null else null
+	if not is_instance_valid(battle) or battle.match_manager == null: return false
+	var manager: TCGMatchManager = battle.match_manager
+	return manager.current_turn != _autosaved_turn and manager.is_player_turn and manager._waiting_for_player_combat and manager.match_state == TCGMatchManager.MatchState.IN_PROGRESS and manager.current_phase == Constants.TurnPhase.PLAY and manager._recovery_pending_command.is_empty()
+
 func _flush_deferred(generation: int) -> void:
 	# A stale callback must not clear a newer request queued after a durable barrier.
 	if generation != _request_generation:
@@ -106,6 +117,7 @@ func _flush_deferred(generation: int) -> void:
 		return
 	_pending = false
 	if _closed: return
+	if not use_command_journal and not _automatic_boundary(): return
 	if _writer.has_work():
 		autosave_totals.busy_coalesced += 1
 		_queued_again = true
@@ -136,6 +148,7 @@ func _flush_deferred(generation: int) -> void:
 	autosave_totals.main_blocked_usec += last_autosave_timings_us.main_blocked
 	if error == OK:
 		autosave_totals.submitted += 1
+		if not use_command_journal: _autosaved_turn = battle.match_manager.current_turn
 		_autosave_started_usec = autosave_started
 		_autosave_expected_revision = revision
 	else:
@@ -146,6 +159,7 @@ func _accept_write(result: Dictionary) -> bool:
 	if int(result.error) != OK:
 		last_error = str(result.get("message", "Could not save match."))
 		write_error = last_error
+		_autosaved_turn = -1
 		if not _closed and not _write_failure_reported and str(ProfileMgr.get_profile_id()) == profile_id:
 			_write_failure_reported = true
 			checkpoint_write_failed.emit(write_error)
@@ -208,6 +222,9 @@ func checkpoint() -> bool:
 	var started := Time.get_ticks_usec()
 	last_checkpoint_timings_us = {}
 	var saved := _checkpoint_fresh()
+	if saved and not use_command_journal:
+		var battle:Node=_battle.get_ref() if _battle!=null else null
+		if is_instance_valid(battle):_autosaved_turn=battle.match_manager.current_turn
 	last_checkpoint_timings_us.total = Time.get_ticks_usec() - started
 	last_checkpoint_timings_us.saved = saved
 	return saved
@@ -399,6 +416,7 @@ func finish_rewards() -> bool:
 ## Engine commands are observed only after admission and after their full synchronous
 ## cascade / opponent turn. Board refreshes never invent command history.
 func _on_command_started(command: Dictionary) -> void:
+	if not use_command_journal: return
 	var started_usec := Time.get_ticks_usec()
 	last_journal_prepare_timings_us = {}
 	if _closed or retired or context.has("terminal"): return
@@ -452,6 +470,9 @@ func _on_command_started(command: Dictionary) -> void:
 	last_journal_prepare_timings_us.total = last_journal_prepare_usec
 
 func _on_command_completed(command: Dictionary) -> void:
+	if not use_command_journal:
+		request_checkpoint()
+		return
 	var started_usec := Time.get_ticks_usec()
 	last_journal_completed_timings_us = {}
 	if _closed or retired: return
@@ -491,7 +512,7 @@ func _on_command_completed(command: Dictionary) -> void:
 
 func _journal_matches(state: Dictionary) -> bool:
 	var started := Time.get_ticks_usec()
-	var matched: bool = _journal_active and not _journal_payload.is_empty() and _journal.matches_state(state)
+	var matched: bool = use_command_journal and _journal_active and not _journal_payload.is_empty() and _journal.matches_state(state)
 	_last_match_usec = Time.get_ticks_usec() - started
 	return matched
 

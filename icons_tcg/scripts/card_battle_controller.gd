@@ -4048,7 +4048,9 @@ func _confirm_match_forfeit() -> void:
 ## Quit routes to the normal exit flow so the campaign defeat warning still appears.
 func _show_pause_overlay() -> void:
 	_set_local_pause(true)
-	_request_checkpoint()
+	if recovery_session != null:
+		if recovery_session.use_command_journal: _request_checkpoint()
+		else: recovery_session.checkpoint()
 	if _pause_overlay != null and is_instance_valid(_pause_overlay):
 		return
 	var overlay := PauseOverlay.new()

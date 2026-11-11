@@ -19,12 +19,12 @@ fn runtime_metadata_binds_full_content_class_protocol_and_base_only_admission(){
  let mut e=NativeEngine::default();let meta=e.request(json!({"cmd":"metadata"}));assert_eq!(meta["runtime_class"],"IconicElementsS25Native");let c=&meta["native_catalogs"]["iconic_s25_v1"];assert_eq!(c["source_count"],197);assert_eq!(c["card_count"],210);assert_eq!(c["base_only"],true);assert_eq!(c["protocol_version"],1);assert_eq!(c["ready_for_play"],true);assert_eq!(c["content_digest"],etg::iconic_s25::CONTENT_DIGEST);assert_eq!(c["source_digest"],etg::iconic_s25::SOURCE_DIGEST);assert_eq!(e.request(json!({"cmd":"s25_status"}))["ready_for_play"],true);
 }
 #[test]
-fn a_sealed_normal_match_gets_three_fresh_faction_income_and_replays_live_body_choices_without_sandbox(){
+fn a_season_match_uses_classic_mark_income_and_replays_native_body_actions_without_sandbox(){
  let mut e=NativeEngine::default();assert_eq!(e.request(start())["ok"],true);let mut commands=Vec::new();let mut spawned=false;let mut activated=false;
  for _ in 0..12{let state=e.request(json!({"cmd":"state"}));let side=state["state"]["turn"].as_u64().unwrap() as usize;let player=&state["state"]["players"][side];if let Some(body)=player["creatures"].as_array().unwrap().iter().find(|r|r["can_activate"]==true && !r["legal_targets"].as_array().unwrap().is_empty()){let cmd=json!({"cmd":"action","side":side,"type":"attack","source_uid":body["uid"],"target_uid":body["legal_targets"][0]});assert_eq!(e.request(cmd.clone())["ok"],true);commands.push(cmd);activated=true;break;}
   if side==0{if let Some(card)=player["hand"].as_array().unwrap().iter().find(|r|r["can_activate"]==true){let cmd=json!({"cmd":"action","side":side,"type":"cast","source_uid":card["uid"]});assert_eq!(e.request(cmd.clone())["ok"],true);commands.push(cmd);spawned=true;}}
   let state=e.request(json!({"cmd":"state"}));let hand=state["state"]["players"][side]["hand"].as_array().unwrap();let discard=if hand.len()==8{hand[0]["uid"].as_i64().unwrap()}else{0};let cmd=json!({"cmd":"action","type":"end_turn","side":side,"discard_uid":discard});assert_eq!(e.request(cmd.clone())["ok"],true);commands.push(cmd);
-  if commands.len()==1{assert_eq!(e.request(json!({"cmd":"state"}))["state"]["players"][0]["quanta"]["4"],3);}
+  if commands.len()==1{assert_eq!(e.request(json!({"cmd":"state"}))["state"]["players"][0]["quanta"]["4"],1);}
  }
  assert!(spawned && (activated || e.request(json!({"cmd":"state"}))["state"]["players"][1]["hp"].as_i64().unwrap()<100));let final_state=e.request(json!({"cmd":"state"}));let mut replay=NativeEngine::default();assert_eq!(replay.request(start())["ok"],true);for cmd in commands{assert_eq!(replay.request(cmd)["ok"],true);}assert_eq!(replay.request(json!({"cmd":"state"})),final_state);
 }

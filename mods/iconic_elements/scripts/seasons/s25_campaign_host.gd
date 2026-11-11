@@ -24,6 +24,7 @@ var _kind:=""
 var _starter_popup:Control
 var _generation:=0
 var _busy:=false
+var _saved_turn:=-1
 var _blocked:=false
 var _restoring:=false
 var _posters:Array[Button]=[]
@@ -65,32 +66,25 @@ func wallet()->Dictionary:
  var state:Dictionary=collection.state()
  return {"amount":collection.balance(),"score":collection.score(),"history":state.get("history",[])}
 func build_level_page()->Control:
- var row:=HBoxContainer.new();row.name="S25LevelButtons";row.add_theme_constant_override("separation",10);row.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ var board=preload("res://shared/ui/campaign_board.gd").new();board.inset=0;board.gap=10;board.framed=false
+ var row:GridContainer=board.items;row.name="S25LevelButtons"
  _posters.clear();_opponents.clear()
- if not ensure_loaded():Style.label(row,error,22);return row
+ if not ensure_loaded():Style.label(row,error,22);return board
+ var owner:=owner_menu()
  for level:Dictionary in catalog.level_definitions():
   var tier:int=int(level.id);var faction:int=_rng.randi_range(1,6)
-  var opponent:Dictionary=catalog.opponent_definition(tier,faction,int(_rng.randi()))
-  _opponents[tier]=opponent.duplicate(true)
-  var button:=Style.action_button(row,"",start_level.bind(tier),Color("e8c77c"),64)
-  button.name="S25Level%dButton"%tier;button.size_flags_vertical=Control.SIZE_EXPAND_FILL;button.custom_minimum_size.x=0
-  var margin:=MarginContainer.new();margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);margin.mouse_filter=Control.MOUSE_FILTER_IGNORE
-  for edge:String in ["left","right","top","bottom"]:margin.add_theme_constant_override("margin_"+edge,10)
-  button.add_child(margin)
-  var column:=VBoxContainer.new();column.mouse_filter=Control.MOUSE_FILTER_IGNORE;column.add_theme_constant_override("separation",8);margin.add_child(column)
-  var title:=Style.label(column,str(level.name).to_upper(),28);title.name="S25LevelTitle";title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;title.custom_minimum_size.y=72
-  UITextStandard.attach(title,UITextStandard.Role.HEADER,{"base_size":28,"keep_color":true})
-  var art:=TextureRect.new();art.name="S25OpponentArt";art.mouse_filter=Control.MOUSE_FILTER_IGNORE;art.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;art.size_flags_vertical=Control.SIZE_EXPAND_FILL
+  var opponent:Dictionary=catalog.opponent_definition(tier,faction,int(_rng.randi()));_opponents[tier]=opponent.duplicate(true)
+  var art_id:String=""
   for id:String in opponent.cards:
-   if catalog.cards[id].source_class=="ICON":art.texture=Adapter.card_art(catalog.cards[id]);break
-  column.add_child(art)
+   if catalog.cards[id].source_class=="ICON":art_id=id;break
+  var display:Dictionary=level.duplicate(true);display.description="Season 25";display.rarity="SEASON 25"
+  var identity:Dictionary={"title":str(level.name),"rarity":"SEASON 25","caption":str(opponent.name),"concealed":false}
   var reward:Dictionary=Policy.reward(tier,100,100,true)
-  var detail:=Style.label(column,"%d HP\nWIN %d e\nENTRY %d e"%[int(level.hp),int(reward.electrum),Policy.entry_cost(tier)],22);detail.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-  UITextStandard.attach(detail,UITextStandard.Role.BODY,{"base_size":22,"keep_color":true})
-  button.tooltip_text="%s · %s\nWin credit shown at 100/100 HP. Entry is spent once. Exact HP/mastery credit is shown in results."%[str(level.name),Catalog.LABELS[faction]]
-  _posters.append(button)
+  var rows:Array=[["WIN",str(reward.electrum),MenuStyle.COIN_GOLD,true],["COST","FREE" if Policy.entry_cost(tier)==0 else str(Policy.entry_cost(tier)),MenuStyle.COIN_GOLD,Policy.entry_cost(tier)>0],["SPINS","0",Color.WHITE,false],["HP",str(level.hp),Color("67d47a"),false]]
+  var button:Button=owner._build_poster(row,display,Policy.LEGACY_LEVELS[tier],tier,owner._level_accent(tier),opponent,true,identity,art_id,{"action":start_level.bind(tier),"register":false,"cards":catalog.cards,"rewards":rows})
+  button.name="S25Level%dButton"%tier;_posters.append(button)
  refresh_controls()
- return row
+ return board
 func refresh_controls()->void:
  if collection==null:return
  for tier in _posters.size():
@@ -118,13 +112,9 @@ func open_collection(mode:String="library")->void:
  var view:=Library.new();view.configure(catalog,collection,mode);view.closed.connect(close_overlay)
  _mount(view,"library")
 func open_score()->void:
- if not ensure_loaded() or owner_menu()._overlay!=null:return
- var tracker:=preload("res://mods/iconic_elements/scripts/seasons/s25_score_tracker.gd").new();tracker.configure(collection);tracker.closed.connect(close_overlay);_mount(tracker,"score")
+ if owner_menu()!=null:owner_menu()._open_score_tracker()
 func open_challenges()->void:
- if not ensure_loaded():return
- var state:Dictionary=collection.state();var message:=""
- for tier in 6:message+="%s · %d wins\n"%[Policy.LEVEL_NAMES[tier],int(state.get("wins",{}).get(str(tier),0))]
- Modal.information(owner_menu(),"S25 CHALLENGES",message)
+ if owner_menu()!=null:owner_menu()._open_quests()
 func start_level(tier:int)->void:
  var owner:=owner_menu()
  if owner==null or owner._overlay!=null or _busy or _restoring:return
@@ -148,6 +138,7 @@ func _mount(control:Control,kind:String)->void:
  if owner==null or owner._overlay!=null:control.queue_free();return
  _overlay=control;_kind=kind;owner._mount_overlay(control)
 func _mount_battle()->void:
+ _saved_turn=engine.turn_number
  var battle:=Battle.new();battle.configure(catalog,engine,0)
  battle.action_gate=func()->bool:return _blocked or _busy or _restoring or not current()
  battle.recovery_gate=func()->bool:return _blocked or not current()
@@ -158,7 +149,9 @@ func _mount_battle()->void:
  else:_begin_ai()
 func _save_changed()->void:
  if not current() or engine==null or _kind!="battle":return
+ if engine.winner<0 and engine.turn_number==_saved_turn:return
  if not session.save(engine):_blocked=true;_fail(session.error);_show_retry()
+ else:_saved_turn=engine.turn_number
 func _show_retry()->void:
  if not is_instance_valid(_overlay) or _overlay.get_node_or_null("S25RetrySave")!=null:return
  var retry:=MenuActionButton.make("RETRY S25 SAVE",retry_save,{"intent":MenuActionButton.Intent.MOD,"min_height":56})
@@ -185,21 +178,11 @@ func _begin_ai()->void:
  if _busy or _blocked or engine==null or engine.winner>=0 or engine.turn!=1 or _kind!="battle":return
  _busy=true;_run_ai(_generation,weakref(_overlay))
 func _run_ai(generation:int,view:WeakRef)->void:
- var steps:=0
- while steps<256:
-  await get_tree().process_frame
-  if generation!=_generation:return
-  if not current() or _blocked or view.get_ref()!=_overlay or not is_instance_valid(_overlay):_busy=false;return
-  if _overlay.is_match_paused() or _overlay.is_presenting_actions():continue
-  if engine.winner>=0 or engine.turn!=1:break
-  if not engine.ai_step(1):
-   if not engine.end_turn(1,0 if engine.players[1].hand.size()>=8 else -1):_blocked=true;_fail(engine.error)
-   _overlay.refresh();break
-  steps+=1;_overlay.refresh()
- if generation!=_generation or not current():return
- if steps==256 and engine.turn==1 and engine.winner<0:
-  engine.end_turn(1,0 if engine.players[1].hand.size()>=8 else -1);_overlay.refresh()
+ var result:Dictionary=await preload("res://mods/iconic_elements/scripts/native_ai_turn.gd").run(get_tree(),engine,view,func()->bool:return generation==_generation and current() and view.get_ref()==_overlay and is_instance_valid(_overlay),func()->bool:return _blocked)
+ if generation!=_generation:return
  _busy=false
+ if not result.current:return
+ if not str(result.error).is_empty():_blocked=true;_fail(str(result.error));return
  if _blocked:return
  if engine.winner>=0:_finish_match(generation)
 func _finish_match(generation:int)->void:
@@ -272,7 +255,7 @@ func _exit_tree()->void:
  if current() and _kind=="battle" and engine!=null and session!=null:session.save(engine)
 
 func show_help()->void:
- Modal.information(owner_menu(),"HOW TO PLAY","""S25 has its own cards, decks, Electrum account and score. Choose a starter once, then use the shared Deck and Shop controls. Cost affinity and attack element are separate. Chroma grants mixed resources across twelve affinities.
+ Modal.information(owner_menu(),"HOW TO PLAY","""S25 adds cards and challenges to Elements, sharing its Electrum, score, quests and Oracle. Choose a starter once, then use the shared Deck and Shop controls. Cost affinity and attack element are separate. Chroma grants mixed resources across twelve affinities.
 
 Select a creature for its current native stance, attack, grave and equipment choices. DONE advances the turn and resolves remaining automatic actions. Inspect the complete rules, life, armor, speed and elemental pips.
 

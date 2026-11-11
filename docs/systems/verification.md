@@ -73,8 +73,9 @@ continuation, terminal settlement and later-profile isolation. These logic check
 do not certify season UI, physical LAN, stripped exports or Android devices.
 Original recovery selectors remain separate and must continue to pass.
 
-`elements_s25_account` covers namespaced shared currency, schema-1 atomic wallet
-migration, interrupted transactions and coherent signal publication.
+`elements_s25_account` covers schema-1/schema-2 S25 wallet and score migration
+into common Elements, all atomic replacement boundaries, once-only recovery and
+byte preservation when an old receipt is missing.
 `elements_s25_player` mounts shared collection/battle components and tests typed
 source profiles, code/draft handling, sealed editing, exact native grave choices
 and replay. `elements_s25_transport` validates full rules identity, local-catalogue
@@ -102,3 +103,19 @@ Catapult and visibility-sensitive Pickpocket contracts. The transport selector
 also checks mixed-hand privacy and typed choice replay; rendered checks include
 the actual starter carousel and enlarged text. These do not certify Android
 hardware behavior or exhaustive card balance.
+
+`elements_extension` exercises common Electrum/score, the shared campaign poster
+and reward table, edge arrows, actual native mage cost/target controls, temporal
+quanta/mark presentation and standard/XL poster dimensions at four landscape
+sizes. Use `--visible` plus `TCG_CONFORMANCE_CAPTURE_DIR` for rendered evidence.
+`elements_oracle_extension` checks a single daily Oracle with S25 loot, no native
+engine loading from reward display, pre-starter award retention, disabled-content
+reading and exact continuation of an older frozen match after a reward.
+
+`tcg_turn_checkpoint_policy` checks ordinary spawn/draw/attack without synchronous
+journal work or mid-turn autosaves, explicit checkpoint/restart parity and
+malformed-state rejection. `tcg_turn_checkpoint_performance` runs the actual
+33-turn UI/async-save/restart workload under the default cadence. Retained
+`tcg_live_journal_*` selectors explicitly opt into the legacy journal diagnostic;
+they do not describe the production default. Report cold startup, automatic-save
+main-thread work and observed durable completion separately from command time.

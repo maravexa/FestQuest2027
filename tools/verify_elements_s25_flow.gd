@@ -5,6 +5,7 @@ const OriginalCollection=preload("res://mods/iconic_elements/scripts/collection_
 const Backend=preload("res://mods/iconic_elements/scripts/seasons/s25_backend.gd")
 const Session=preload("res://mods/iconic_elements/scripts/seasons/s25_session.gd")
 const Catalog=preload("res://mods/iconic_elements/scripts/seasons/s25_catalog.gd")
+const ScoreTracker=preload("res://mods/iconic_elements/scripts/score_tracker.gd")
 const Registry=preload("res://mods/iconic_elements/scripts/seasons/s25_registry.gd")
 class CandidateMenu extends "res://mods/iconic_elements/scripts/menu.gd":
  var fixture_available:=true
@@ -33,7 +34,7 @@ func run()->void:
  var fixture:Dictionary=original._state.duplicate(true);fixture.progression.quest=7
  check(original._write(fixture)==OK,"prepare isolated False Gods-available profile")
  check(CurrencyMgr.apply_currency_transaction(OriginalCollection.CURRENCY_ID,"original-flow-balance",37,{},str(ProfileMgr.get_profile_id()))==OK,"distinct Original balance makes routing observable")
- var original_sha:String=FileAccess.get_sha256(ProfileMgr.get_profile_path(OriginalCollection.FILE_NAME))
+ var original_state:Dictionary=original._state.duplicate(true)
  var before_accounts:Dictionary=Catalog.plain(CurrencyMgr.serialize())
  check(Registry.admission({"quest":7}).get("ok",false),"complete production integration admits the available season")
  var menu:=CandidateMenu.new();menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);add_child(menu);await frames(40)
@@ -48,7 +49,7 @@ func run()->void:
  check(host._posters.size()==6 and host.collection.needs_starter(),"all six requested S25 tiers exist before starter selection")
  check(not FileAccess.file_exists(ProfileMgr.get_profile_path(host.collection.FILE_NAME)),"browsing the S25 page creates no collection save")
  menu._cycle_season(1)
- check(menu._season_id==&"s25" and menu._oracle_button.disabled,"incoming season owns fixed actions during the transition")
+ check(menu._season_id==&"s25" and not menu._oracle_button.disabled,"Oracle remains the shared action during a season transition")
  await get_tree().create_timer(.25).timeout;await frames()
  check(title.get_global_rect()==title_rect and footer.get_global_rect()==footer_rect,"level-only rotation leaves header/footer rectangles fixed")
  var after_rects:Array=[]
@@ -61,7 +62,7 @@ func run()->void:
   host._starter_popup._on_confirm()
  await frames()
  check(not host.collection.needs_starter() and host.collection.active_deck().cards.size()==48,"starter grants only the chosen S25 deck")
- check(menu._profile_bar._doubloon_count_label.text=="0" and CurrencyMgr.get_currency(OriginalCollection.CURRENCY_ID)==37,"fixed profile bar routes to S25 without changing Original")
+ check(menu._profile_bar._doubloon_count_label.text=="37" and CurrencyMgr.get_currency(OriginalCollection.CURRENCY_ID)==37,"both pages show the same Elements Electrum")
  menu._profile_bar.activate_deck_button();await frames(25)
  check(menu._overlay!=null and host._kind=="library" and menu._overlay.mode=="deck","fixed Deck action opens the season-owned shared builder")
  if menu._overlay!=null:menu._overlay._request_close()
@@ -89,17 +90,19 @@ func run()->void:
  while Time.get_ticks_msec()<deadline and host._kind!="results":
   await get_tree().process_frame
  check(host._kind=="results" and host.session.document.status=="settled","native forfeit reaches shared result presentation and once-only settlement: %s / %s"%[str(host._kind),str(host.error)])
- check(host.collection.state().receipts.has(id) and host.collection.balance()==0,"defeat records its receipt without currency payout")
+ check(host.collection.state().receipts.has(id) and host.collection.balance()==37,"defeat records its receipt without currency payout")
  if host._kind=="results":host.close_overlay()
  await frames(20)
  menu.fixture_available=true;menu._refresh_menu();await frames(20);menu._cycle_season(1);await get_tree().create_timer(.25).timeout;await frames()
  host.open_score();await frames(20)
- check(menu._overlay!=null and host._kind=="score","season score uses the shared recorded-history screen")
- if menu._overlay!=null:host.close_overlay()
+ check(menu._overlay!=null and menu._overlay is ScoreTracker,"season score uses the shared recorded-history screen")
+ if menu._overlay!=null:menu._close_overlay()
  await frames(20)
- check(FileAccess.get_sha256(ProfileMgr.get_profile_path(OriginalCollection.FILE_NAME))==original_sha,"complete S25 flow preserves Original collection/progression bytes")
+ original.load_profile()
+ check(Catalog.plain(original._state.owned)==Catalog.plain(original_state.owned) and Catalog.plain(original._state.decks)==Catalog.plain(original_state.decks) and original.progression_state().score==-1,"S25 defeat updates the common score while preserving Original cards and decks")
  var after_accounts:Dictionary=Catalog.plain(CurrencyMgr.serialize());after_accounts.custom_currencies.erase(host.collection.CURRENCY_ID)
- check(after_accounts==before_accounts,"complete S25 flow preserves every prior account")
+ before_accounts.custom_currencies.erase(host.collection.CURRENCY_ID)
+ check(after_accounts==before_accounts and host.collection.balance()==37,"season receipts preserve all funds and unrelated accounts")
  menu.queue_free();await frames()
  finish()
 func finish()->void:

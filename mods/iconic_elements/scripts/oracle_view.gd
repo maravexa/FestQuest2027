@@ -234,8 +234,8 @@ func _clear_result() -> void:
 func _show_fortune(fortune: Dictionary) -> void:
 	if fortune.is_empty() or int(fortune.get("element", 0)) not in range(1, 13):
 		return
-	var card: Dictionary = catalog.cards.get(str(fortune.card_id), {})
-	var pet: Dictionary = catalog.cards.get(str(fortune.get("pet_id", "")), {})
+	var card: Dictionary = service.reward_card(str(fortune.card_id))
+	var pet: Dictionary = service.reward_card(str(fortune.get("pet_id", "")))
 	wheel.show_element(int(fortune.element))
 	reward_card.reveal(card)
 	_fortune_label.text = service.fortune_text(fortune)
@@ -276,14 +276,14 @@ func _reveal() -> void:
 
 func _inspect_pet() -> void:
 	if _fortune.is_empty() or _revealing: return
-	var pet: Dictionary = catalog.cards.get(str(_fortune.get("pet_id", "")), {})
+	var pet: Dictionary = service.reward_card(str(_fortune.get("pet_id", "")))
 	if int(_fortune.get("pet_battles", 0)) > 0 and not pet.is_empty():
 		_preview.show_elements_card(pet, _pet_display.get_global_rect().get_center())
 
 func _inspect_reward() -> void:
 	if _fortune.is_empty() or _revealing:
 		return
-	var card: Dictionary = catalog.cards.get(str(_fortune.get("card_id", "")), {})
+	var card: Dictionary = service.reward_card(str(_fortune.get("card_id", "")))
 	if not card.is_empty():
 		_preview.show_elements_card(card, reward_card.get_global_rect().get_center())
 
@@ -301,7 +301,7 @@ func _finished() -> void:
 		return
 	_show_fortune(_fortune)
 	_action.text = "VIEW CARD"
-	var card: Dictionary = catalog.cards.get(str(_fortune.get("card_id", "")), {})
+	var card: Dictionary = service.reward_card(str(_fortune.get("card_id", "")))
 	_status.text = "%s added to your collection." % str(card.get("name", "Card"))
 
 func _adaptive_layout() -> void:

@@ -437,7 +437,7 @@ impl NativeEngine {
                 hp: 100,
                 draw: 1,
                 power: 1,
-                income: if selected==DeckCatalog::S25Runtime {3}else{1},
+                income: 1,
                 low_hand_draw: false,
             });
         }
@@ -1523,6 +1523,16 @@ fn unit(g: &Game, id: i16, slot: i32, live_targets: &[i16]) -> Value {
             value["s25_stance_attack"]=json!(iconic_s25::actions::can_change(g,id,false));value["s25_stance_defense"]=json!(iconic_s25::actions::can_change(g,id,true));
         }
 
+ if iconic_s25::refinement::enabled(g) && iconic_s25::creatures::profile(g,id).is_some() {
+  if let Some(skills)=value["skills"].as_object_mut(){skills.remove("Attack");}
+  if let Some(abilities)=value["abilities"].as_array_mut(){abilities.retain(|row|row["event"]!="Attack");}
+  let passive=[("RECRUIT_SKELETON","Recruit Skeleton"),("RECRUIT_IMPERIAL","Recruit Legion Recruit"),("PICKPOCKET","Pickpocket"),("MOMENTUM","Momentum"),("LAUNCHABLE","Launchable")].into_iter().find(|(keyword,_)|iconic_s25::creatures::own_keyword(g,id,keyword)>0);
+  if let Some((_,label))=passive {if let Some(rows)=value["abilities"].as_array_mut(){rows.push(json!({"event":"Passive","names":[label]}));}}
+ }
+ if iconic_s25::refinement::enabled(g) && iconic_s25::creatures::profile(g,id).is_some() && g.getSkill(id,Event::Cast).is_empty() {
+  let label=if iconic_s25::creatures::own_keyword(g,id,"LAUNCHER")>0 {"Catapult"} else if iconic_s25::equipment::active_element(g,id)==iconic_s25::equipment::DamageElement::Heal {"Heal"} else {""};
+  if !label.is_empty(){value["skills"]["Cast"]=json!(label.to_ascii_lowercase());value["abilities"]=json!([{"event":"Cast","names":[label]}]);}
+ }
  if let Some(d)=iconic_s25::definition(code){value["source_id"]=json!(d.source_id);if d.gear.is_some(){value["kind"]=json!("gear");}}
 
  let (presentation_element,presentation_attack_type)=if iconic_s25::creatures::profile(g,id).is_some(){(iconic_s25::equipment::active_element(g,id),iconic_s25::equipment::active_attack_type(g,id))}else if let Some(d)=iconic_s25::definition(code){d.gear.map(|s|(s.element,s.attack_type)).unwrap_or((d.damage_element,d.attack_type))}else{(iconic_s25::equipment::DamageElement::Physical,iconic_s25::equipment::AttackType::Melee)};

@@ -36,6 +36,7 @@ func run() -> void:
 	var actor: TCGCardInstance = manager.board_state.player_front_row[2]
 	actor.mesmerized_by = null
 	var coordinator := Coordinator.new()
+	coordinator.use_command_journal=true # Retained verified-text transport, not the production save cadence.
 	coordinator.attach(battle, {"mode": "quickplay"})
 	check("initial graph checkpoint durable", coordinator.checkpoint())
 	manager.request_stance(true, actor, Constants.Stance.ATTACK)

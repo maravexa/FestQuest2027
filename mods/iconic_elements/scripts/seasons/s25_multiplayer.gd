@@ -42,8 +42,8 @@ func _replace_screen(next:Control)->void:
  if next is MultiplayerBrowserController or next is MultiplayerLobbyController:next.profile_bar_factory=_new_profile_bar
  super._replace_screen(next)
 func _new_profile_bar()->ProfileBar:
- var bar:=preload("res://mods/iconic_elements/scripts/seasons/s25_profile_bar.gd").new()
- bar.show_dev_console_button=false;bar.wallet_provider=func()->Dictionary:return {"amount":collection.balance(),"score":collection.score()}
+ var bar:=ProfileBar.new()
+ bar.show_dev_console_button=false;bar.game_context=DevCheats.Game.ICONIC_ELEMENTS
  bar.deck_button_action=func()->void:_open_owned_collection("deck")
  bar.shop_button_action=func()->void:_open_owned_collection("shop")
  return bar

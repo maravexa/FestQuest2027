@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "7c91e1c376e283cd689342e37f794009be703b28070fd7d2bdbbb6aa4441cd22"
+      "sha256": "6eda0f6791ab30adf98b0291e6085966eaf06288feb7f18627c179c6c328a25d"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -15,6 +15,83 @@
     }
   },
   "entries": [
+    {
+      "id": "tcg:elements_oracle_extension",
+      "runner": "tcg",
+      "selector": "elements_oracle_extension",
+      "label": "Elements oracle extension",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "tools/verify_elements_oracle_extension.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS ORACLE EXTENSION: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:tcg_turn_checkpoint_policy",
+      "runner": "tcg",
+      "selector": "tcg_turn_checkpoint_policy",
+      "label": "Tcg turn checkpoint policy",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_tcg_turn_checkpoint_policy.tscn"
+        ],
+        [
+          "tools/verify_tcg_turn_checkpoint_policy.tscn",
+          "--",
+          "--recover"
+        ]
+      ],
+      "marker": "^TCG TURN CHECKPOINT POLICY: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:tcg_turn_checkpoint_performance",
+      "runner": "tcg",
+      "selector": "tcg_turn_checkpoint_performance",
+      "label": "Tcg turn checkpoint performance",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_tcg_turn_checkpoint_performance.tscn",
+          "--",
+          "--autosave-only"
+        ],
+        [
+          "tools/verify_tcg_turn_checkpoint_performance.tscn",
+          "--",
+          "--autosave-only",
+          "--recover"
+        ]
+      ],
+      "marker": "^TCG TURN CHECKPOINT PERFORMANCE: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
+    {
+      "id": "tcg:elements_extension",
+      "runner": "tcg",
+      "selector": "elements_extension",
+      "label": "Elements extension",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_extension.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS EXTENSION: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
     {
       "id": "tcg:elements_s25_refinement",
       "runner": "tcg",

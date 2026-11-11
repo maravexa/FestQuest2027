@@ -564,6 +564,9 @@ func account_ids() -> Array:
 	for id: String in _currency_definitions:
 		if id not in ids: ids.append(id)
 	for id: String in _custom_currencies:
+		if not str(_custom_currencies[id].get("merged_into", "")).is_empty():
+			ids.erase(id)
+			continue
 		if id not in ids: ids.append(id)
 	return ids
 

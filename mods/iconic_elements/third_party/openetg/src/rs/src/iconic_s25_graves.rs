@@ -47,7 +47,7 @@ pub fn forget_live(game: &mut Game, id: i16) {
 	}
 }
 pub fn open_slot(game: &Game, owner: i16, id: i16) -> Option<usize> {
-	let (start, end) = if class(game, id) == SourceClass::Icon { (7, 23) } else { (0, 7) };
+	let (start, end) = if super::refinement::enabled(game) { (0,23) } else if class(game, id) == SourceClass::Icon { (7, 23) } else { (0, 7) };
 	(start..end).find(|slot| game.s25_slot_available(owner, *slot))
 }
 pub fn regrowth_target(game: &Game, source: i16, target: i16) -> bool {
