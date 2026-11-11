@@ -92,3 +92,13 @@ spectator privacy, content mismatch, forbidden payloads and disconnect scenarios
 These are local processes, not two physical devices. See [current S25 evidence](../audit/2026-11-11-elements-s25-player-integration.md)
 for retained-artifact restart, stripped export and APK structure checks. Do not
 install the internal code27 diagnostic over the published code35 build.
+
+
+`elements_s25_refinement` checks all six playable starter resource sets, the
+once-only legacy resource allowance, representative affinities, the shared Classic
+collection component and six forced AI-first production openings. Native
+`s25_refinement` fixtures verify the adapted status/combat, recruiters, salvage,
+Catapult and visibility-sensitive Pickpocket contracts. The transport selector
+also checks mixed-hand privacy and typed choice replay; rendered checks include
+the actual starter carousel and enlarged text. These do not certify Android
+hardware behavior or exhaustive card balance.

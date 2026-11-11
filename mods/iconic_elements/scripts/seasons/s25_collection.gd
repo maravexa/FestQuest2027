@@ -137,6 +137,20 @@ func load_profile()->bool:
  if not _account_consistent(value):error="S25 account and collection receipts disagree or storage needs recovery. Existing files were preserved.";return false
  _state=value.duplicate(true);_disk_sha=FileAccess.get_sha256(path) if FileAccess.file_exists(path) else ""
  if did_migrate:CurrencyMgr.call_deferred("reload_from_disk")
+ if bool(_state.starter_selected) and catalog.cards.has("etg_v_1002") and not _account().get("transactions",{}).has("iconic_elements_s25:starter-resources:v1"):
+  var candidate:Dictionary=_state.duplicate(true)
+  var active:Dictionary=active_deck()
+  var faction:int=1
+  if str(active.get("id","")).begins_with("s25_starter_"):faction=int(str(active.id).trim_prefix("s25_starter_"))
+  var grant:Array=catalog.starter_deck(clampi(faction,1,6)).filter(func(id:String)->bool:return int(catalog.cards[id].code) in catalog.RESOURCE_CODES)
+  var has_resources:bool=candidate.owned.keys().any(func(id:Variant)->bool:return int(catalog.cards[id].code) in catalog.RESOURCE_CODES and int(candidate.owned[id])>0)
+  if has_resources:return true
+  if not has_resources:
+   for id:String in grant:candidate.owned[id]=int(candidate.owned.get(id,0))+1
+   for deck:Dictionary in candidate.decks:
+    if deck.id=="s25_starter_5" and deck.name=="Grill Guild Starter":deck.name="Gourmet Guild Starter"
+    if str(deck.id).begins_with("s25_starter_") and deck.cards.size()<60:deck.cards.append_array(grant.slice(0,60-deck.cards.size()))
+  if _commit(candidate,{}, {"identity":"iconic_elements_s25:starter-resources:v1","delta":0,"reason":"S25 starter resource allowance"})!=OK:return false
  return true
 func _commit(candidate:Dictionary,extra_files:Dictionary={},exchange:Dictionary={})->Error:
  if not _current():error="The active profile changed or a save needs recovery.";return ERR_UNAUTHORIZED
@@ -161,6 +175,8 @@ func _commit(candidate:Dictionary,extra_files:Dictionary={},exchange:Dictionary=
  _state=candidate;_disk_sha=FileAccess.get_sha256(path);error=""
  if not exchange.is_empty():CurrencyMgr.call_deferred("reload_from_disk")
  return OK
+func card_definition(id:String)->CardDefinition:
+ return preload("res://mods/iconic_elements/scripts/card_adapter.gd").make_definition(catalog.cards.get(id,{}))
 func needs_starter()->bool:return _current() and not bool(_state.starter_selected)
 func choose_starter(faction:int)->Error:
  if not needs_starter():return ERR_UNAUTHORIZED
@@ -168,6 +184,7 @@ func choose_starter(faction:int)->Error:
  if starter.is_empty():return ERR_INVALID_PARAMETER
  var candidate:=_state.duplicate(true);candidate.starter_selected=true;candidate.owned=count_cards(starter.cards)
  candidate.decks=[{"id":str(starter.id),"name":str(starter.name),"mark":int(starter.mark),"cards":starter.cards.duplicate()}];candidate.active=str(starter.id)
+ if catalog.cards.has("etg_v_1002"):return _commit(candidate,{}, {"identity":"iconic_elements_s25:starter-resources:v1","delta":0,"reason":"S25 starter resource allowance"})
  return _commit(candidate)
 func state()->Dictionary:return _state.duplicate(true) if _current() else {}
 func owned_count(id:String)->int:return int(_state.get("owned",{}).get(id,0)) if _current() else 0
@@ -263,4 +280,4 @@ func deck_picker_entry(source:Dictionary,label:String="")->Dictionary:
  var art:Texture2D=adapter.focused_card_art(catalog.cards.get(portrait,{}))
  if art==null:art=adapter.pip_texture(mark)
  preload("res://icons_tcg/ui/deck_profile_picture.gd").configure(display,art,mark)
- return {"key":str(source.get("id","")),"deck":display,"xl":false,"label":display.deck_name if label.is_empty() else label,"guild":mark,"group_key":mark,"group_label":"Chroma" if mark==0 else "Affinity %d"%mark,"accent":adapter.element_text_color(mark),"wire_deck_ids":source.get("cards",[]).duplicate(),"wire_guild":mark,"playable":validate_owned_deck(source.get("cards",[])).is_empty()}
+ return {"key":str(source.get("id","")),"deck":display,"xl":false,"label":display.deck_name if label.is_empty() else label,"guild":mark,"group_key":mark,"group_label":adapter.Catalog.ELEMENTS[mark],"accent":adapter.element_text_color(mark),"wire_deck_ids":source.get("cards",[]).duplicate(),"wire_guild":mark,"playable":validate_owned_deck(source.get("cards",[])).is_empty()}

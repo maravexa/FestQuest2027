@@ -148,6 +148,7 @@
     "src/rs/src/iconic_s25_area.rs",
     "src/rs/src/iconic_s25_grave_actions.rs",
     "src/rs/src/iconic_s25_lifecycle.rs",
-    "src/rs/src/iconic_s25_special_actions.rs"
+    "src/rs/src/iconic_s25_special_actions.rs",
+    "src/rs/src/iconic_s25_refinement.rs"
   ]
 }

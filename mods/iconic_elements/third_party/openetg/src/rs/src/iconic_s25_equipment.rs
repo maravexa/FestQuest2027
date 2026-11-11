@@ -351,7 +351,7 @@ fn resolve_damage(
 	game.s25_resolved_damage(target, amount, defer_death)
 }
 pub fn on_hit(game: &mut Game, attacker: i16, target: i16, melee: bool) {
-	if game.get_kind(target) != Kind::Creature || game.getIndex(target) < 0 {
+	if (game.get_kind(target) != Kind::Creature && !(super::refinement::enabled(game) && game.get_kind(target)==Kind::Player)) || game.getIndex(target) < 0 {
 		return;
 	}
 	for (key, element) in [

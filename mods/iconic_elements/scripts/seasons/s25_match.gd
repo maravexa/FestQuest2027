@@ -4,7 +4,7 @@ const SeasonBackend=preload("res://mods/iconic_elements/scripts/seasons/s25_back
 const SeasonCatalog=preload("res://mods/iconic_elements/scripts/seasons/s25_catalog.gd")
 const SeasonPolicy=preload("res://mods/iconic_elements/scripts/seasons/s25_policy.gd")
 const REPLAY_VERSION=1
-const ACTION_FIELDS={"cast":["source_uid","target_uid"],"attack":["source_uid","target_uid","direction"],"stance":["source_uid","stance"],"restless":["source_uid"],"recycle":["source_uid","target_uid"],"raise":["source_uid","target_uid"],"choose_launch":["source_uid","payload_uid"],"launch":["source_uid","target_uid"],"choose_disable":["source_uid","gear_uid"],"end_turn":["discard_uid"],"concede":[]}
+const ACTION_FIELDS={"choose_pickpocket":["source_uid","target_uid"],"cast":["source_uid","target_uid"],"attack":["source_uid","target_uid","direction"],"stance":["source_uid","stance"],"restless":["source_uid"],"recycle":["source_uid","target_uid"],"raise":["source_uid","target_uid"],"choose_launch":["source_uid","payload_uid"],"launch":["source_uid","target_uid"],"choose_disable":["source_uid","gear_uid"],"end_turn":["discard_uid"],"concede":[]}
 var _frozen:Dictionary={}
 var _raw_state:Dictionary={}
 var _s25_setup:Dictionary={}
@@ -13,6 +13,8 @@ var _s25_journal:Array[Dictionary]=[]
 var _s25_error:=""
 var _remote_grave_actions:Dictionary={}
 var _remote_choices:Dictionary={}
+static func valid_code(code:Variant)->bool:
+ return SeasonPolicy.whole(code,2500,2696) or SeasonPolicy.whole(code,1002,2200) and int(code) in SeasonCatalog.RESOURCE_CODES
 func _init(frozen:Dictionary={})->void:_frozen=frozen.duplicate(true)
 func start(catalogue:Dictionary,decks:Array,marks:Array,seed_value:int=2027,starting_side:int=-1,starting_pets:Array=[])->bool:
  if decks.size()!=2 or marks.size()!=2 or not starting_pets.is_empty():error="S25 requires two base-card decks and no Oracle pets.";return false
@@ -23,7 +25,7 @@ func start(catalogue:Dictionary,decks:Array,marks:Array,seed_value:int=2027,star
   if not invalid.is_empty():error=invalid;return false
   var deck:Array=[]
   for id:Variant in decks[side]:
-   if not id is String or not catalogue.has(id) or catalogue[id].get("season")!="s25" or not SeasonPolicy.whole(catalogue[id].get("code"),2500,2696):error="This loadout contains content outside S25.";return false
+   if not id is String or not catalogue.has(id) or catalogue[id].get("season")!="s25" or not valid_code(catalogue[id].get("code")):error="This loadout contains content outside S25.";return false
    deck.append(int(catalogue[id].code))
   codes.append(deck)
  var backend:=SeasonBackend.new(_frozen)
@@ -53,6 +55,7 @@ func _sync_graves()->void:
   var grave:Array=[]
   for raw:Dictionary in _raw_state.get("players",[])[side].get("graveyard",[]):grave.append(_normalize_unit(raw))
   players[side].graveyard=grave;players[side].active_spells=[]
+  players[side].burn=int(_raw_state.get("players",[])[side].get("burn",0))
 func _normalize_unit(raw:Dictionary)->Dictionary:
  var result:Dictionary=super._normalize_unit(raw.duplicate(true))
  # Native thingText is a compact live stat line; retain the compiled printed rules beside it.
@@ -78,6 +81,13 @@ func _record_move(response:Dictionary,command:Dictionary,previous:Array,previous
  super._record_move(response,command,previous,previous_turn)
  _sync_graves()
 func activate(side:int,source_uid:int,target_side:int=-1,target_uid:int=-1)->bool:
+ if find_unit(side,source_uid).get("native_activation",false):
+  if target_side<0 and target_uid>0:
+   if target_uid in [1,2]:target_side=target_uid-1;target_uid=-1
+   else:
+    for owner in 2:
+     if not find_unit(owner,target_uid).is_empty():target_side=owner;break
+  return super.activate(side,source_uid,target_side,target_uid)
  return apply_action(side,{"type":"attack","source_uid":source_uid,"target_uid":target_side+1 if target_uid==-1 and target_side>=0 else target_uid})
 func apply_action(side:int,action:Dictionary)->bool:
  var kind:Variant=action.get("type","")
@@ -102,6 +112,7 @@ func action_unavailable_reason(side:int,uid:int)->String:
  if card.is_empty():return "This card is no longer available."
  if bool(card.get("can_activate",false)):return ""
  if uid in players[side].hand_uids:return super.action_unavailable_reason(side,uid)
+ if card.get("elements_adaptation",false):return "No ability is available. Check quanta, sleep, frozen and delay counters."
  return "This stance has no available action or legal target. Check sleep, action budget and elemental conditions."
 func grave_actions()->Dictionary:return SeasonCatalog.plain(_backend.request({"cmd":"s25_grave_actions"})) if _backend!=null else _remote_grave_actions.duplicate(true)
 func choices()->Dictionary:return SeasonCatalog.plain(_backend.request({"cmd":"s25_choices"})) if _backend!=null else _remote_choices.duplicate(true)
@@ -210,7 +221,7 @@ static func _validate_payload(payload:Dictionary)->String:
  for codes:Variant in setup.decks:
   if not codes is Array or codes.size()<30 or codes.size()>60:return "Invalid S25 opening codes."
   for code:Variant in codes:
-   if not SeasonPolicy.whole(code,2500,2696):return "Invalid S25 opening code."
+   if not valid_code(code):return "Invalid S25 opening code."
  if not setup.get("card_ids") is Array or setup.card_ids.size()!=2 or not setup.get("marks") is Array or setup.marks.size()!=2 or not SeasonPolicy.whole(setup.get("seed"),0,4294967295):return "Invalid S25 opening input."
  for row:Variant in payload.journal:
   if not row is Dictionary or row.size()!=2 or not row.get("command") is Dictionary or not _valid_command(row.command) or not row.get("digest") is String or row.digest.length()!=64 or not row.digest.is_valid_hex_number(false):return "Invalid S25 replay command."
@@ -284,3 +295,13 @@ func _emit_event(event:Dictionary)->void:
    var kind:String=str(profile.get("attack_type",""))
    if kind in ["MELEE","RANGED","SPELL"]:event["attack_type"]={"MELEE":Constants.AttackType.MELEE,"RANGED":Constants.AttackType.RANGED,"SPELL":Constants.AttackType.SPELL}[kind]
  super._emit_event(event)
+
+func visible_player(side:int,viewer:int)->Dictionary:
+ var result:Dictionary=super.visible_player(side,viewer)
+ if side not in [0,1] or viewer not in [0,1] or viewer==side or bool(players[side].get("cloaked",false)):return result
+ # Match the native card-local visibility rule. Spectators retain the normal backs.
+ for index in players[side].hand_cards.size():
+  var card:Dictionary=players[side].hand_cards[index]
+  if "precognition" in card.get("flags",[]):
+   result.hand_cards[index]=card.duplicate(true);result.hand[index]=str(card.id)
+ return result

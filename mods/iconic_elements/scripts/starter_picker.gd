@@ -10,8 +10,12 @@ var catalog
 var service
 var profile_scope := ""
 var _chosen_element := 1
+var starter_choices:Array = range(1,13)
+var starter_labels:Array = Catalog.ELEMENTS
 
-func configure(source_catalog, source_service) -> void:
+func configure(source_catalog, source_service, choices:Array = [], labels:Array = []) -> void:
+	if not choices.is_empty():starter_choices=choices.duplicate()
+	if not labels.is_empty():starter_labels=labels.duplicate()
 	catalog = source_catalog
 	service = source_service
 	profile_scope = ProfileMgr.get_profile_dir()
@@ -19,9 +23,10 @@ func configure(source_catalog, source_service) -> void:
 	collect_username = false
 	confirm_text = "CHOOSE STARTER"
 	preview_factory = func() -> CardDetailCreaturePanel: return Detail.new()
+	deck_art_provider = func(definition:CardDefinition)->Texture2D:return Adapter.focused_card_art(definition.get_meta("iconic_elements",{}))
 
 func _ready() -> void:
-	for element: int in range(1, 13):
+	for element: int in starter_choices:
 		_guilds.append(element)
 	_build_ui()
 	_show_page(0)
@@ -36,12 +41,13 @@ func _ready() -> void:
 				canceled.emit())
 
 func _show_page(index: int) -> void:
-	_page = posmod(index, 12)
-	_chosen_element = _page + 1
+	_page = posmod(index, starter_choices.size())
+	_chosen_element = int(starter_choices[_page])
 	var source: Dictionary = catalog.starter_definition(_chosen_element)
 	_selected_stem = str(source.id)
-	_faction_title.text = "%s   (%d / 12)" % [Catalog.ELEMENTS[_chosen_element], _chosen_element]
-	var color := Adapter.element_text_color(_chosen_element)
+	_faction_title.text = "%s   (%d / %d)" % [starter_labels[_chosen_element], _page+1, starter_choices.size()]
+	var mark:int=int(source.mark)
+	var color := Adapter.element_text_color(mark)
 	_faction_title.add_theme_color_override("font_color", color)
 	MenuStyle.apply_popup_panel(_faction_panel, color)
 	_clear(_picker_column)
@@ -67,7 +73,7 @@ func _show_page(index: int) -> void:
 	summary.fit_content = true
 	summary.scroll_active = false
 	summary.add_theme_font_size_override("normal_font_size", 24)
-	summary.text = "%d cards · Mark %s" % [source.cards.size(), Adapter.quanta_bbcode(1, _chosen_element)]
+	summary.text = "%d cards · Mark %s" % [source.cards.size(), Adapter.quanta_bbcode(1, mark)]
 	_detail_column.add_child(summary)
 	var counts: Dictionary = service.count_cards(source.cards)
 	var grid := HFlowContainer.new()

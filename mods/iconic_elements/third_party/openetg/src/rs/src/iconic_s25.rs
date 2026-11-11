@@ -18,6 +18,8 @@ pub mod lifecycle;
 pub mod special_actions;
 #[path = "iconic_s25_upkeep.rs"]
 pub mod upkeep;
+#[path="iconic_s25_refinement.rs"]
+pub mod refinement;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SourceClass {
@@ -78,6 +80,7 @@ pub struct State {
  pub weaving:alloc::vec::Vec<i16>,
  pub launch_choices:alloc::vec::Vec<(i16,i16,u64)>,
  pub disable_choices:alloc::vec::Vec<(i16,i16)>,
+ pub pickpocket_choices:alloc::vec::Vec<(i16,i16,u64)>,
 	pub clock: u32,
 	pub overshield: alloc::vec::Vec<(i16, i16)>,
 	pub kill_attack: alloc::vec::Vec<(i16, i16)>,
@@ -104,7 +107,7 @@ pub struct State {
 impl State {
 	pub fn is_empty(&self) -> bool {
 		self.clock == 0
- && self.weaving.is_empty() && self.launch_choices.is_empty() && self.disable_choices.is_empty()
+ && self.weaving.is_empty() && self.launch_choices.is_empty() && self.disable_choices.is_empty() && self.pickpocket_choices.is_empty()
 			&& self.overshield.is_empty()
 			&& self.kill_attack.is_empty()
 			&& self.herd_budgets.is_empty()
@@ -235,6 +238,7 @@ pub fn targeted(index: i16) -> bool {
 }
 pub fn resolve(index: i16, game: &mut Game, source: i16, target: i16) {
 	let definition = &DEFINITIONS[index as usize];
+ if refinement::enabled(game) && definition.body.is_some() && game.get_kind(source)==Kind::Creature {refinement::hit(game,source,target);return;}
 	if definition.gear.is_some() {
 		equipment::equip(game, source, target);
 		return;
@@ -591,6 +595,10 @@ pub fn add_pips(game: &mut Game, id: i16, element: Element, amount: i16, chance:
 	apply_stacks(game, id, element, amount.saturating_mul(applications));
 }
 pub fn apply_stacks(game: &mut Game, id: i16, element: Element, count: i16) {
+ if refinement::enabled(game) && count>0 {
+  if element==Element::Poison {game.poison(id,count);return;}
+  if element==Element::Frost {game.freeze(id,game.get(id,Stat::frozen).saturating_add(count));return;}
+ }
 	if count <= 0
 		|| (equipment::stack_immune(game, id)
 			|| creatures::stack_immune(game, id)
@@ -683,7 +691,7 @@ pub fn owner_start(game: &mut Game, owner: i16) {
 						} else {
 							equipment::DamageElement::Storm
 						};
-						game.dmg(id, creatures::tick_damage(game, id, e, count));
+						if refinement::enabled(game) && element==Element::Fire{game.s25_direct_damage(id,count);}else{game.dmg(id, creatures::tick_damage(game, id, e, count));}
 					}
 				}
 				Element::Poison => {
@@ -777,6 +785,7 @@ pub fn owner_start(game: &mut Game, owner: i16) {
 		}
 	}
 	upkeep::owner_start(game, owner);
+ if refinement::enabled(game){refinement::player_burn(game,owner);refinement::recruit(game,owner);}
 	game.presentation_context(previous.0, previous.1);
 }
 pub fn pulse(
@@ -1002,6 +1011,7 @@ pub fn consume_temporary(game: &mut Game, owner: i16, element: i8, mut amount: i
 
 /// Source stun taxes action steps. Existing native freeze remains a separate native lock.
 pub fn attack_unit(game: &mut Game, id: i16, data: &crate::skill::ProcData) {
+ if refinement::enabled(game) && creatures::profile(game,id).is_some(){refinement::attack(game,id,data);return;}
 	if creatures::profile(game, id).is_some() {
 		while actions::ready(game, id) {
 			let Some(target) = actions::automatic_target(game, id) else {

@@ -457,3 +457,25 @@ replay can use retained content/rules, while new campaign/LAN admission requires
 the full current catalogue/content/source/rules/protocol identity. After finishing
 a retained older revision, restart to load current rules before starting another
 game. Physical Android acceptance remains pending.
+
+
+### S25 refinement
+
+New S25 games use [the Elements identity contract](../../docs/architecture/decisions/0185-elements-s25-refined-identities.md).
+The roster contains the 197 source cards plus thirteen base pillars. Each starter
+has 48 cards, including eighteen resources that cover its costs, and a faction
+mark. Existing resource-free starters receive a once-only resource allowance;
+older active S25 games retain their frozen engine until finished.
+
+Starter selection, Deck and Shop reuse the Classic components with S25 data.
+Gourmet Guild is the Gravity faction. Ordinary attacks use Elements combat;
+Momentum bypasses shields, poison/frost/stun use poison/frozen/delay, and red
+Burn deals its current count before losing one stack. Recyclers Salvage,
+Bonehunter Squatch recruits Skeleton Warriors, and Empress Rachel recruits
+Legion Recruits. Imperial Trebuchet uses Catapult for 2 Earth; Lucy Furr survives
+as its Launchable payload. Elemental mages use existing Fire Bolt, Ice Bolt and
+Lightning abilities. Pickpocket chooses randomly from hidden hands, or can
+select an actually visible card; hidden clicks remain random and visibility is
+rechecked on resolution. Precognition, partial reveals and Cloak follow the same
+native authority and private recipient views. Balance and physical Android
+acceptance remain separate from the focused checks.

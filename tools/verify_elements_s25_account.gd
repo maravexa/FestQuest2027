@@ -28,12 +28,17 @@ func run()->void:
   check(service.error.is_empty() and service.state().version==2 and service.balance()==1,"migrate exact legacy balance through shared account: "+service.error)
   var state:Dictionary=service.state()
   check(not state.has("electrum") and state.currency_id==Collection.CURRENCY_ID,"schema two has no shadow wallet")
-  check(state.owned==legacy.owned and state.decks==legacy.decks and state.history==legacy.history and state.receipts==legacy.receipts and state.score==legacy.score,"migration preserves ownership/decks/history/score and identities")
+  var original_owned:Dictionary=state.owned.duplicate(true)
+  for id:String in state.owned:
+   if int(catalog.cards[id].code) in catalog.RESOURCE_CODES:original_owned.erase(id)
+  var original_decks:Array=state.decks.duplicate(true)
+  for deck:Dictionary in original_decks:deck.cards=deck.cards.filter(func(id:String)->bool:return int(catalog.cards[id].code) not in catalog.RESOURCE_CODES)
+  check(original_owned==legacy.owned and original_decks==legacy.decks and state.history==legacy.history and state.receipts==legacy.receipts and state.score==legacy.score,"migration preserves every existing card/deck/history/score identity alongside the starter resource allowance")
   for id:String in state.admissions:
    check(state.admissions[id].currency_receipt==state.wallet_migration and state.admissions[id].legacy_settled==legacy.receipts.has(id),"legacy admission binds the one migration receipt")
   var after_currency:Dictionary=Catalog.plain(Store.read(scope.path_join("currency.json")).data)
   var source_account:Dictionary=after_currency.custom_currencies[Collection.CURRENCY_ID]
-  check(source_account.balance==1 and source_account.transactions.size()==1 and source_account.transactions.has(state.wallet_migration),"migration credits once with its persistent account receipt")
+  check(source_account.balance==1 and source_account.transactions.size()==2 and source_account.transactions.has(state.wallet_migration) and source_account.transactions.has("iconic_elements_s25:starter-resources:v1"),"migration credits once and separately records the zero-currency resource allowance")
   var histories:Array=CurrencyMgr.get_currency_history(Collection.CURRENCY_ID)
   check(histories.size()==2 and histories[0].opening and histories[1].score_delta==1 and histories[1].game_id=="iconic_elements","history records an opening migration without inventing past individual transactions")
   var existing:Dictionary=after_currency.duplicate(true);existing.custom_currencies.erase(Collection.CURRENCY_ID)

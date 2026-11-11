@@ -30,7 +30,7 @@ func run()->void:
   if arg.begins_with("--ie-role="):role_name=arg.trim_prefix("--ie-role=")
  ProfileMgr.create_profile("S25 LAN "+role_name,"res://icons_tcg/data/test/test_player_deck.tres")
  var catalog:=Catalog.new();catalog.attach_checked_artwork()
- var collection:=Collection.new();collection.configure(catalog);check(collection.choose_starter(4)==OK,"owned S25 starter")
+ var collection:=Collection.new();collection.configure(catalog);check(collection.choose_starter(6)==OK,"owned S25 starter")
  var collection_sha:String=FileAccess.get_sha256(ProfileMgr.get_profile_path(Collection.FILE_NAME));var currency_before:Dictionary=Catalog.plain(CurrencyMgr.serialize())
  var owned:Dictionary=collection.active_deck()
  controller=Controller.new();controller.configure(catalog,0,owned.cards);controller.deck_identity=owned
@@ -70,25 +70,26 @@ func run()->void:
     if controller.bridge.engine.winner>=0:break
     var unit:Dictionary={}
     for body:Dictionary in controller.bridge.engine.players[1].creatures:
-     if body.get("s25_stance_attack",false) or body.get("s25_stance_defense",false):unit=body;break
+     if body.get("native_activation",false) and body.get("can_activate",false):unit=body;break
     if not unit.is_empty():
      controller.battle._board_selected(1,int(unit.uid));await get_tree().process_frame
-     var options:Array=controller.battle._choice_popup.find_children("*","Button",true,false).filter(func(button:Button)->bool:return button.text in ["ATTACK STANCE","DEFENSE STANCE"])
+     var options:Array=controller.battle._choice_popup.find_children("*","Button",true,false).filter(func(button:Button)->bool:return button.text=="CHOOSE ABILITY TARGET")
      if not options.is_empty():
-      print("S25 UI choosing stance")
+      print("S25 UI choosing native mage ability")
       var revision:int=controller.bridge.engine.revision;options[0].pressed.emit()
+      controller.battle._target(0,-1)
       typed=await wait_for(func()->bool:return controller.bridge.engine.revision==revision+1)
       break
     var hand:Array=controller.bridge.engine.players[1].hand_cards;var played:=false
     for index in hand.size():
-     if hand[index].get("can_play",false) and hand[index].kind=="creature":
+     if hand[index].get("can_play",false) and not hand[index].get("requires_target",false):
       print("S25 UI playing "+str(hand[index].id))
       var revision:int=controller.bridge.engine.revision;controller.battle._hand_selected(index)
       played=await wait_for(func()->bool:return controller.bridge.engine.revision==revision+1);break
     if played:await wait_for(ready_actions)
     controller.bridge.submit_action({"type":"end_turn","discard_index":0 if controller.bridge.engine.players[1].hand.size()>=8 else -1})
     await get_tree().create_timer(.04).timeout
-   check(typed,"guest exact stance button commits one host-authoritative typed action over ENet")
+   check(typed,"guest mage ability and exact target commit one host-authoritative native action over ENet")
    await wait_for(ready_actions);await get_tree().create_timer(.04).timeout
    controller.bridge.submit_action({"type":"concede"});await wait_for(func()->bool:return controller.bridge.engine.winner==0)
  if await wait_for(func()->bool:return is_instance_valid(controller.post_game)):

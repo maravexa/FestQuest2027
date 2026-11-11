@@ -193,6 +193,7 @@ pub fn spawn(game: &mut Game, id: i16, owner: i16) -> bool {
 	};
 	game.s25_place_raised(owner, id, slot);
 	grave::forget_live(game, id);
+ if super::refinement::enabled(game){super::refinement::spawn(game,id);}
 	if own_keyword(game, id, "HASTE") == 0 {
 		alloc::rc::Rc::make_mut(&mut game.s25).awakening.push(id);
 	}

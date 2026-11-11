@@ -50,6 +50,7 @@ pub fn owner_start(game: &mut Game, owner: i16) {
 	]
 	.into_iter()
 	.filter_map(|(key, scope)| {
+  if super::refinement::enabled(game) && key!="SP_COST_REDUCTION_GEAR" {return None;}
 		let amount = game
 			.get_player(owner)
 			.creatures

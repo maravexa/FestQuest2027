@@ -53,7 +53,9 @@ BUNDLED_MOD_CHECKS.add("cross_ruleset_conformance")
 BUNDLED_MOD_CHECKS.add("action_ui_context")
 BUNDLED_MOD_CHECKS.add("elements_season_pages")
 BUNDLED_MOD_CHECKS.add("elements_s25_native")
+BUNDLED_MOD_CHECKS.add("elements_s25_refinement")
 CHECKS = {
+    "elements_s25_refinement": (["tools/verify_elements_s25_refinement.tscn"], r"^ELEMENTS S25 REFINEMENT: [0-9]+ checks; 0 failures$"),
     "elements_s25_transport": (["tools/verify_elements_s25_transport.tscn"], r"^ELEMENTS S25 TRANSPORT: [0-9]+ checks; 0 failures$"),
     "elements_s25_rendered": (["tools/verify_elements_s25_rendered.tscn"], r"^ELEMENTS S25 RENDERED: [0-9]+ checks; 0 failures$"),
     "elements_s25_admission": (["tools/verify_elements_s25_admission.tscn"], r"^ELEMENTS S25 ADMISSION: [0-9]+ checks; 0 failures$"),

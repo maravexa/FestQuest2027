@@ -16,8 +16,8 @@ func _ready()->void:
 func run()->void:
  ProfileMgr.create_profile("S25 Collection Test","res://icons_tcg/data/test/test_player_deck.tres")
  var catalog:=Catalog.new()
- check(catalog.error.is_empty() and catalog.cards.size()==197,"compiled catalogue: "+catalog.error)
- if not catalog.error.is_empty() or catalog.cards.size()!=197:finish();return
+ check(catalog.error.is_empty() and catalog.cards.size()==210,"compiled catalogue: "+catalog.error)
+ if not catalog.error.is_empty() or catalog.cards.size()!=210:finish();return
  var source:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(Catalog.IDENTITY_PATH))
  var faction_names:Dictionary={"BARDS_COLLEGE":1,"SHADOW_LEGION":2,"TRASHFIGHTERS":3,"IMPERIAL_LEGION":4,"GOURMET_GUILD":5,"MAGES_GUILD":6}
  for row:Dictionary in source.cards:
@@ -31,12 +31,12 @@ func run()->void:
  check(service.needs_starter() and not FileAccess.file_exists(scope.path_join(Collection.FILE_NAME)),"browsing starts without a disk write")
  for faction in range(1,7):
   var starter:Dictionary=catalog.starter_definition(faction)
-  check(starter.get("cards",[]).size()==30 and catalog.validate_deck(starter.cards).is_empty(),"faction %d starter is a legal 30-card deck"%faction)
+  check(starter.get("cards",[]).size()==48 and catalog.validate_deck(starter.cards).is_empty(),"faction %d starter is a legal 48-card deck"%faction)
   for tier in 6:
    var opponent:Dictionary=catalog.opponent_definition(tier,faction,101)
-   check(opponent.get("valid",false) and opponent.cards.size()==30 and opponent==catalog.opponent_definition(tier,faction,101),"faction %d tier %d is reproducible and admitted"%[faction,tier])
+   check(opponent.get("valid",false) and opponent.cards.size()==48 and opponent==catalog.opponent_definition(tier,faction,101),"faction %d tier %d is reproducible and admitted"%[faction,tier])
  check(catalog.level_definitions().map(func(row:Dictionary)->String:return row.name)==Policy.LEVEL_NAMES,"six requested challenge labels")
- check(service.choose_starter(1)==OK and service.active_deck().cards.size()==30,"starter grants season-owned cards and deck")
+ check(service.choose_starter(1)==OK and service.active_deck().cards.size()==48,"starter grants season-owned cards and deck")
  check(service.choose_starter(2)==ERR_UNAUTHORIZED,"starter selection cannot grant twice")
  check(service.balance()==0 and service.score()==0,"new season wallet and score are independent")
  var deck:Dictionary=service.active_deck()

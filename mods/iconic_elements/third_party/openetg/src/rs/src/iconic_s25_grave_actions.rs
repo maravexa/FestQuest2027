@@ -41,6 +41,7 @@ pub fn restless(game: &mut Game, id: i16) {
 	}
 }
 pub fn can_recycle(game: &Game, actor: i16, target: i16) -> bool {
+ if super::refinement::enabled(game){return false;}
 	active(game)
 		&& actions::ready(game, actor)
 		&& creatures::own_keyword(game, actor, "RECYCLE") > 0

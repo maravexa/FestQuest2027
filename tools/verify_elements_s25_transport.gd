@@ -18,7 +18,7 @@ func run()->void:
  var catalog:=Catalog.new();catalog.attach_checked_artwork()
  check(catalog.error.is_empty(),"sealed catalogue loads")
  var collection:=Collection.new();collection.configure(catalog);check(collection.choose_starter(4)==OK,"owned loadout")
- var owned:Dictionary=collection.active_deck();var entry:Dictionary=collection.deck_picker_entry(owned)
+ var owned:Dictionary=collection.active_deck();owned.mark=0;var entry:Dictionary=collection.deck_picker_entry(owned)
  var session:=MultiplayerSession.new();session.mod_identity=Bridge.identity(catalog)
  check(session.select_mod_deck_entry(entry) and session.mod_loadout.mark==0,"shared picker accepts S25 Chroma without changing Original mark contract")
  var identity:Dictionary={"mod":Bridge.identity(catalog)}
@@ -36,7 +36,7 @@ func run()->void:
  bridge.local_side=1
  var bad:Dictionary=bridge.recipient_view(1);bad.s25_identity.content_digest="0".repeat(64)
  check(not bridge.valid_snapshot_cards(bad,catalog.cards),"foreign content view rejected")
- bad=bridge.recipient_view(1);bad.players[1].hand[0]="etg_v_1600"
+ bad=bridge.recipient_view(1);bad.players[1].hand[0]="etg_v_1601"
  check(not bridge.valid_snapshot_cards(bad,catalog.cards),"Original identity cannot enter S25 view")
  bad=bridge.recipient_view(1);bad.players[0].deck[0]=owned.cards[0]
  check(not bridge.valid_snapshot_cards(bad,catalog.cards),"deck order cannot enter recipient view")
@@ -58,5 +58,37 @@ func run()->void:
   if engine.winner>=0:break
   if not engine.ai_step():all_views=false;break
  check(all_views,"sixty ordinary native actions retain valid player/spectator views, including source-zero summons")
+ # Presentation-only mixed-hand fixture; native visibility/steal authority is checked in Rust.
+ var privacy:=Match.new();check(privacy.start(catalog.cards,[owned.cards,catalog.starter_deck(2)],[4,11],73,0),"visibility fixture starts")
+ var revealed:Dictionary=privacy.players[1].hand_cards[0]
+ revealed.flags.append("precognition")
+ var mixed:Dictionary=privacy.visible_player(1,0)
+ check(not mixed.hand_cards[0].get("hidden",false) and mixed.hand_cards.slice(1).all(func(card:Dictionary)->bool:return card.get("hidden",false)),"one revealed card does not disclose the rest of a mixed hand")
+ check(privacy.visible_player(1,-1).hand_cards.all(func(card:Dictionary)->bool:return card.get("hidden",false)),"spectators receive backs even for an opponent-only reveal")
+ privacy.players[0].precognition=true
+ check(privacy.visible_player(1,0).hand_cards.all(func(card:Dictionary)->bool:return not card.get("hidden",false)),"Precognition reveals the hand to its owner")
+ privacy.players[1].cloaked=true
+ check(privacy.visible_player(1,0).hand_cards.all(func(card:Dictionary)->bool:return card.get("hidden",false)),"Cloak suppresses both whole-hand and card-local visibility")
+ # Submit and replay a real native hidden-card choice, without trusting UI visibility assertions.
+ var bandits:Array=[]
+ for copy in 6:bandits.append(catalog.id_for_source("sl_bandit_chris"))
+ for copy in 24:bandits.append("etg_v_2100")
+ var pick:=Match.new();check(pick.start(catalog.cards,[bandits,catalog.starter_deck(4)],[11,4],41,0),"Pickpocket native action fixture")
+ var quote:Dictionary={}
+ for step in 100:
+  if pick.winner>=0:break
+  if pick.turn==0 and not pick.choices().get("pickpocket",[]).is_empty():quote=pick.choices().pickpocket[0];break
+  if not pick.ai_step():break
+ check(not quote.is_empty(),"ordinary native play offers Pickpocket while a hand slot is free")
+ if not quote.is_empty():
+  var hidden_uid:int=int(pick.players[1].hand_cards[0].uid)
+  var state:Dictionary=pick.native_state()
+  check(not pick.apply_action(0,{"type":"choose_pickpocket","source_uid":int(quote.source_uid),"target_uid":hidden_uid,"visible":true}) and pick.native_state()==state,"a client cannot claim a hidden card is visible")
+  check(pick.apply_action(0,{"type":"choose_pickpocket","source_uid":int(quote.source_uid),"target_uid":hidden_uid}),"clicking a hidden card is a valid native random-theft choice")
+  check(pick.choices().selected_pickpocket[0].target_uid==0,"native authority normalizes a hidden selection to random")
+  check(pick.view_for_side(-1).s25_choices.is_empty() and pick.view_for_side(1).s25_choices.is_empty(),"pending hand choices stay private to the acting seat")
+  var exported:Dictionary=pick.export_recovery()
+  var restored:Dictionary=Match.new().restore_recovery(JSON.parse_string(JSON.stringify(exported.payload)))
+  check(restored.get("ok",false) and restored.match._digest(restored.match.native_state())==pick._digest(pick.native_state()),"Pickpocket target selection survives exact typed JSON replay")
  controller.free();bridge.free();session.free()
  print("ELEMENTS S25 TRANSPORT: %d checks; %d failures"%[checks,failures]);AudioMgr.request_quit(1 if failures else 0)

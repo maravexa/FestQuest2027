@@ -52,6 +52,9 @@ static func step(engine:RefCounted,side:int)->bool:
    if engine.apply_action(side,{"type":"stance","source_uid":int(unit.uid),"stance":0}):return true
   if not unit.get("can_activate",false):continue
   var target:int=_target(engine,side,unit)
+  if target>0 and unit.get("native_activation",false):
+   if engine.activate(side,int(unit.uid),target-1 if target in [1,2] else -1,-1 if target in [1,2] else target):return true
+   continue
   if target>0 and engine.apply_action(side,{"type":"attack","source_uid":int(unit.uid),"target_uid":target}):return true
  for quote:Dictionary in graves.get("recycle",[]):
   if engine.apply_action(side,{"type":"recycle","source_uid":int(quote.source_uid),"target_uid":int(quote.target_uid)}):return true

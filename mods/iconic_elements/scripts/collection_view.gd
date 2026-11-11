@@ -32,6 +32,13 @@ const TYPE_KEYS := ["creature", "weapon", "shield", "spell", "permanent"]
 const ELEMENT_FILTER_HEIGHT := 60
 const BUY_COLOR := Color("#2E8B2E")
 const SELL_COLOR := Color("#A02323")
+var currency_id := Collection.CURRENCY_ID
+var supports_upgrades := true
+var allow_rule_editing := true
+var allow_portrait_editing := true
+var mark_choices:Array = range(1,13)
+var type_keys:Array = TYPE_KEYS
+var type_labels:Array = TYPE_LABELS
 var catalog
 var service
 var shop_mode := false
@@ -99,13 +106,15 @@ var _bar: ProfileBar
 var _definitions: Dictionary = {}
 var _detail_presentation_key := ""
 
-func configure(source_catalog, is_shop: bool = false) -> void:
+func configure(source_catalog, is_shop: bool = false, supplied_service = null) -> void:
 	catalog = source_catalog
-	catalog.load_deck_customizations()
+	if catalog.has_method("load_deck_customizations"):catalog.load_deck_customizations()
 	shop_mode = is_shop
 	_ownership = "all" if is_shop else "owned"
-	service = Collection.new()
-	service.configure(catalog)
+	service = supplied_service
+	if service == null:
+		service = Collection.new()
+		service.configure(catalog)
 	working_deck = service.active_deck()
 	_profile_scope = ProfileMgr.get_profile_dir()
 	_rebuild_definitions()
@@ -145,7 +154,7 @@ func _ready() -> void:
 		if _deck_browser != null:
 			_deck_browser.set_target_columns(8 if expanded else 4, 2.0 if expanded else 1.0))
 	phase_started = Time.get_ticks_usec()
-	_bar = ProfileBar.new()
+	_bar = _make_profile_bar()
 	_bar.exit_action = _request_close
 	_bar.escape_enabled = false
 	_bar.game_context = DevCheats.Game.ICONIC_ELEMENTS
@@ -155,7 +164,7 @@ func _ready() -> void:
 	add_child(_bar)
 	if not await FrameWorkBudget.checkpoint(self, phase_started): return
 	CurrencyMgr.currency_changed.connect(func(currency_id: String, _value: int) -> void:
-		if currency_id == Collection.CURRENCY_ID: _update_actions())
+		if currency_id == self.currency_id: _update_actions())
 	ProfileMgr.profile_switched.connect(func(_id: String, _username: String) -> void: _profile_changed())
 	ProfileMgr.profile_created.connect(func(_id: String) -> void: _profile_changed())
 	ProfileMgr.profile_deleted.connect(func() -> void: _profile_changed())
@@ -271,8 +280,8 @@ func _build_filters() -> void:
 		filter_started = Time.get_ticks_usec()
 	var types: Array = FilterChips.create_section(column, "Types", func() -> void: set_filter("kind", ""), 2)
 	var type_grid: GridContainer = types[1]
-	for index: int in TYPE_KEYS.size():
-		_type_buttons.append(FilterChips.create_button(type_grid, TYPE_LABELS[index], set_filter.bind("kind", TYPE_KEYS[index])))
+	for index: int in type_keys.size():
+		_type_buttons.append(FilterChips.create_button(type_grid, type_labels[index], set_filter.bind("kind", type_keys[index])))
 	if not await FrameWorkBudget.checkpoint(self, filter_started): return
 	filter_started = Time.get_ticks_usec()
 	var stat_section := VBoxContainer.new()
@@ -401,10 +410,7 @@ func _build_controls() -> void:
 	_controls.add_child(_code_edit)
 	_control_button("Import Deck Code", _import_code)
 	_control_button("Copy Deck Code", func() -> void:
-		var code := DeckCode.export_wiki(catalog.cards, working_deck.cards)
-		_code_edit.text = code
-		DisplayServer.clipboard_set(code)
-		_status.text = "Deck code copied. Wiki codes do not include your mark.")
+		_copy_code())
 
 func _control_button(text: String, action: Callable) -> Button:
 	var button := Button.new()
@@ -574,8 +580,8 @@ func _filtered_card_ids() -> Array[String]:
 			continue
 		if _element >= 0 and int(card.element) != _element:
 			continue
-		var kind := "permanent" if card.kind == "pillar" else str(card.kind)
-		if not kind in TYPE_KEYS or not _type.is_empty() and kind != _type:
+		var kind := _filter_kind(card)
+		if not kind in type_keys or not _type.is_empty() and kind != _type:
 			continue
 		if not stat_key.is_empty():
 			if stat_key in ["attack", "hp"] and card.kind != "creature" and not (stat_key == "attack" and card.kind == "weapon"):
@@ -595,7 +601,7 @@ func _filter_cards() -> void:
 	var definitions: Array = []
 	for id: String in card_ids: definitions.append(_definition(id))
 	for index: int in _type_buttons.size():
-		_inventory_browser.set_filter_button_active(_type_buttons[index], _type == TYPE_KEYS[index])
+		_inventory_browser.set_filter_button_active(_type_buttons[index], _type == type_keys[index])
 	for element: int in _element_buttons.size():
 		_inventory_browser.set_filter_button_active(_element_buttons[element], _element == element)
 	_inventory_browser.set_filter_button_active(_upgraded_button, _upgraded_only)
@@ -706,7 +712,7 @@ func _update_actions() -> void:
 		var price: int = service.card_price(id)
 		_buy_cost.text = str(price) if service.can_purchase(id) else "—"
 		_sell_cost.text = str(service.sell_price(id))
-		_buy.set_meta("enabled", service.can_purchase(id) and CurrencyMgr.get_currency(Collection.CURRENCY_ID) >= price)
+		_buy.set_meta("enabled", service.can_purchase(id) and CurrencyMgr.get_currency(currency_id) >= price)
 		_sell.set_meta("enabled", service.sellable_count(id) > 0)
 		Shell.paint_shop_action(_buy, false)
 		Shell.paint_shop_action(_sell, false)
@@ -715,7 +721,7 @@ func _update_actions() -> void:
 		_upgrade_label.text = "ALREADY UPGRADED" if already else "UPGRADE"
 		_upgrade_label.add_theme_font_size_override("font_size", 20 if already else Shell.SHOP_ACTION_FONT_SIZE)
 		_upgrade_cost.get_parent().visible = not already
-		_upgrade.set_meta("enabled", not (card.is_empty() or bool(card.get("upgraded", false)) or bool(card.get("token", false)) or service.owned_count(id) == 0 or not service.level_unlocked(6) or CurrencyMgr.get_currency(Collection.CURRENCY_ID) < Collection.Economy.UPGRADE_COST))
+		_upgrade.set_meta("enabled", supports_upgrades and not (card.is_empty() or bool(card.get("upgraded", false)) or bool(card.get("token", false)) or service.owned_count(id) == 0 or not service.level_unlocked(6) or CurrencyMgr.get_currency(currency_id) < Collection.Economy.UPGRADE_COST))
 		Shell.paint_shop_action(_upgrade, false)
 		_upgrade.tooltip_text = "Upgrade one owned copy. Saved decks replace the converted copy if needed." if service.level_unlocked(6) else "Complete all seven quests to unlock upgrades."
 	var structural_error: String = service.validate_deck(working_deck, false) if _core_deck_id.is_empty() else catalog.validate_core_deck(_core_deck_id,working_deck)
@@ -836,6 +842,7 @@ func _save_identity() -> void:
 	_refresh_deck()
 
 func _open_card_editor() -> void:
+	if not allow_rule_editing:return
 	if selected_id.is_empty() or is_instance_valid(_mod_editor):
 		return
 	_show_card_editor()
@@ -858,6 +865,7 @@ func _show_card_editor() -> void:
 
 
 func _show_faction_editor() -> void:
+	if not allow_rule_editing:return
 	_close_mod_editor()
 	var editor := FactionEditor.new()
 	editor.card_editor_requested.connect(_show_card_editor)
@@ -1007,7 +1015,7 @@ func _apply_shop_scope() -> void:
 		_buy.visible = buying
 		_sell.visible = shop_mode and not buying and not _shop_upgrade_scope
 		_upgrade.visible = shop_mode and _shop_upgrade_scope
-		_upgrade_tab.visible = shop_mode
+		_upgrade_tab.visible = supports_upgrades and shop_mode
 		MenuStyle.style_tab_state(_upgrade_tab, shop_mode and _shop_upgrade_scope)
 		_buy_tab.visible = shop_mode
 		_sell_tab.visible = shop_mode
@@ -1055,6 +1063,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 func _upgrade_selected() -> void:
+	if not supports_upgrades:return
 	if service.upgrade_card(selected_id) == OK:
 		_shop_status.text = "Upgraded one %s." % catalog.cards[selected_id].name
 		if service.owned_count(selected_id) == 0:
@@ -1111,18 +1120,19 @@ func _open_deck_config() -> void:
 	saved.pressed.connect(_open_saved_config); _config_popup.body.add_child(saved)
 	Style.label(_config_popup.body, "MARK", 22, Style.GOLD)
 	var marks := HFlowContainer.new(); _config_popup.body.add_child(marks)
-	for element in range(1, 13):
+	for element in mark_choices:
 		var mark := Button.new(); mark.text = Catalog.ELEMENTS[element]; mark.icon = Adapter.pip_texture(element)
 		mark.expand_icon = true; mark.add_theme_constant_override("icon_max_width", 30)
 		MenuStyle.style_menu_button(mark, 16, 160, 48)
 		MenuStyle.style_navigation_button(mark, Adapter.element_text_color(element))
 		mark.pressed.connect(func() -> void: _change_mark(element))
 		marks.add_child(mark)
-	Style.label(_config_popup.body, "DECK PICTURE", 22, Style.GOLD)
-	var portraits := HFlowContainer.new(); _config_popup.body.add_child(portraits)
-	for id: StringName in _identity.icon_choices():
-		var tile: Button = _identity._portrait_tile(id)
-		portraits.add_child(tile)
+	if allow_portrait_editing:
+		Style.label(_config_popup.body, "DECK PICTURE", 22, Style.GOLD)
+		var portraits := HFlowContainer.new(); _config_popup.body.add_child(portraits)
+		for id: StringName in _identity.icon_choices():
+			var tile: Button = _identity._portrait_tile(id)
+			portraits.add_child(tile)
 	_name_edit.grab_focus.call_deferred()
 
 func _close_deck_config() -> void:
@@ -1204,3 +1214,12 @@ func _restore_draft() -> void:
 		if not id is String or not catalog.cards.has(id): return
 	_load_working_deck(draft, false)
 	_dirty = true
+
+func _make_profile_bar() -> ProfileBar:
+	return ProfileBar.new()
+func _filter_kind(card:Dictionary)->String:
+	return "permanent" if card.kind=="pillar" else str(card.kind)
+func _copy_code()->void:
+	var code:=DeckCode.export_wiki(catalog.cards,working_deck.cards)
+	_code_edit.text=code;DisplayServer.clipboard_set(code)
+	_status.text="Deck code copied. Wiki codes do not include your mark."

@@ -103,15 +103,14 @@ func ensure_starter(after:Callable=Callable())->bool:
  if not ensure_loaded():return false
  if not collection.needs_starter():return true
  if is_instance_valid(_starter_popup):return false
- var column:=VBoxContainer.new();column.add_theme_constant_override("separation",10)
- for faction in range(1,7):
-  Style.action_button(column,Catalog.LABELS[faction],func()->void:
-   if not current():return
-   if collection.choose_starter(faction)!=OK:_fail(collection.error);return
-   if is_instance_valid(_starter_popup):_starter_popup.queue_free()
-   _starter_popup=null;refresh_controls()
-   if after.is_valid():after.call(),Color("67d47a"),56)
- _starter_popup=Modal.open_content(owner_menu(),"CHOOSE S25 STARTER",column)
+ var picker:=preload("res://mods/iconic_elements/scripts/starter_picker.gd").new()
+ picker.configure(catalog,collection,range(1,7),Catalog.LABELS)
+ picker.starter_chosen.connect(func(_faction:int)->void:
+  picker.queue_free();_starter_popup=null;refresh_controls()
+  if after.is_valid():after.call())
+ picker.canceled.connect(func()->void:picker.queue_free();_starter_popup=null)
+ picker.profile_invalidated.connect(func()->void:picker.queue_free();_starter_popup=null)
+ _starter_popup=picker;owner_menu().add_child(picker)
  return false
 func open_collection(mode:String="library")->void:
  if owner_menu()._overlay!=null:return

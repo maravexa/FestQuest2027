@@ -13,7 +13,7 @@ func _new_engine()->RefCounted:return SeasonMatch.new(catalog.backend_identity()
 func _build_allowed_ids()->void:_allowed_ids=catalog.original_definitions()
 func valid_definitions(definitions:Dictionary)->bool:
  # No peer definitions are installed. This also validates the host's local complete catalogue.
- return definitions==catalog.cards and definitions.size()==197
+ return definitions==catalog.cards and definitions.size() in [197,210]
 func valid_deck(deck:Variant,mark:int)->bool:
  return deck is Array and mark>=0 and mark<=12 and catalog.validate_deck(deck).is_empty()
 func configure(p_session:MultiplayerSession,p_catalog:RefCounted,config:Dictionary)->bool:
@@ -47,7 +47,10 @@ func valid_snapshot_cards(snapshot:Dictionary,definitions:Dictionary)->bool:
  if local_side==-1 or snapshot.turn!=local_side or snapshot.winner>=0:
   if not snapshot.s25_grave_actions.is_empty() or not snapshot.s25_choices.is_empty():return false
  if not snapshot.s25_grave_actions.is_empty() and not _valid_quotes(snapshot.s25_grave_actions,{"restless":["source_uid","cost","cost_element"],"recycle":["source_uid","target_uid"],"raise":["source_uid","target_uid","cost","cost_element"]},snapshot.turn,snapshot.revision):return false
- if not snapshot.s25_choices.is_empty() and not _valid_quotes(snapshot.s25_choices,{"launch":["source_uid","payload_uid"],"disable":["source_uid","gear_uid"],"selected_launch":["source_uid","payload_uid"],"selected_disable":["source_uid","gear_uid"]},snapshot.turn,snapshot.revision):return false
+ var groups:Dictionary={"launch":["source_uid","payload_uid"],"disable":["source_uid","gear_uid"],"selected_launch":["source_uid","payload_uid"],"selected_disable":["source_uid","gear_uid"]}
+ if catalog.cards.values().any(func(card:Dictionary)->bool:return card.get("elements_adaptation",false)):
+  groups.pickpocket=["source_uid"];groups.selected_pickpocket=["source_uid","target_uid"]
+ if not snapshot.s25_choices.is_empty() and not _valid_quotes(snapshot.s25_choices,groups,snapshot.turn,snapshot.revision):return false
  if not super.valid_snapshot_cards(snapshot,definitions):return false
  for event:Dictionary in snapshot.get("events",[]):
   if event.get("type")=="summon" and (not _bounded_event_integer(event.get("target_uid"),3,32767) or not _bounded_event_integer(event.get("side"),0,1)):return false
@@ -114,7 +117,7 @@ static func _valid_quotes(query:Dictionary,groups:Dictionary,side:int,revision:i
   for row:Variant in query[group]:
    if not row is Dictionary or row.size()!=groups[group].size():return false
    for field:String in groups[group]:
-    if not SeasonPolicy.whole(row.get(field),0 if field=="cost" else 1 if field=="cost_element" else 3,75 if field=="cost" else 12 if field=="cost_element" else 32767):return false
+    if not SeasonPolicy.whole(row.get(field),0 if field in ["cost","target_uid"] else 1 if field=="cost_element" else 3,75 if field=="cost" else 12 if field=="cost_element" else 32767):return false
  return true
 
 const COSMETICS=["art","art_path","art_file","bundled_art_path","art_focus"]

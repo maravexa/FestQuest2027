@@ -58,7 +58,7 @@ def main() -> int:
     if args.test:
         if args.target:
             raise SystemExit('Cross-target test execution is not supported; run host checks first')
-        subprocess.run(['cargo', 'test', *common, *mode, '--test', 's25_runtime'], cwd=HERE, env=environment, check=True)
+        subprocess.run(['cargo', 'test', *common, *mode, '--test', 's25_runtime', '--test', 's25_refinement'], cwd=HERE, env=environment, check=True)
     target = ['--target', triple] if args.target else []
     subprocess.run(['cargo', 'build', *common, *mode, *target], cwd=HERE, env=environment, check=True)
     source = HERE/'target'

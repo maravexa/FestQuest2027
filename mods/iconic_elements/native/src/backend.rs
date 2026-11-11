@@ -130,12 +130,15 @@ impl NativeEngine {
             "s25_choices"=>{
                 use etg::iconic_s25::special_actions as sa;
                 let g=self.game.as_ref().ok_or("No game")?;if !g.is_iconic_s25(){return Err("Choices require S25 content".into());}
-                let mut launch=Vec::new();let mut disable=Vec::new();
+                let mut launch=Vec::new();let mut disable=Vec::new();let mut pickpocket=Vec::new();
                 for actor in g.get_player(g.turn).creatures.into_iter().filter(|id|*id!=0){
+                    if etg::iconic_s25::refinement::can_choose_pickpocket(g,actor,0){pickpocket.push(json!({"source_uid":actor}));}
                     for payload in g.get_player(g.turn).creatures.into_iter().filter(|id|*id!=0){if sa::can_choose_launch(g,actor,payload){launch.push(json!({"source_uid":actor,"payload_uid":payload}));}}
                     for item in g.s25.attachments.iter().map(|a|a.uid){if sa::can_choose_disable(g,actor,item){disable.push(json!({"source_uid":actor,"gear_uid":item}));}}
                 }
-                Ok(json!({"ok":true,"version":1,"side":g.turn-1,"hash":g.hash(),"revision":self.revision,"launch":launch,"disable":disable,"selected_launch":g.s25.launch_choices.iter().map(|r|json!({"source_uid":r.0,"payload_uid":r.1})).collect::<Vec<_>>(),"selected_disable":g.s25.disable_choices.iter().map(|r|json!({"source_uid":r.0,"gear_uid":r.1})).collect::<Vec<_>>() }))
+                let mut result=json!({"ok":true,"version":1,"side":g.turn-1,"hash":g.hash(),"revision":self.revision,"launch":launch,"disable":disable,"selected_launch":g.s25.launch_choices.iter().map(|r|json!({"source_uid":r.0,"payload_uid":r.1})).collect::<Vec<_>>(),"selected_disable":g.s25.disable_choices.iter().map(|r|json!({"source_uid":r.0,"gear_uid":r.1})).collect::<Vec<_>>() });
+                if etg::iconic_s25::refinement::enabled(g){result["pickpocket"]=json!(pickpocket);result["selected_pickpocket"]=json!(g.s25.pickpocket_choices.iter().filter(|r|g.get_owner(r.0)==g.turn).map(|r|json!({"source_uid":r.0,"target_uid":r.1})).collect::<Vec<_>>());}
+                Ok(result)
             }
             "s25_preview_damage"=>{
                 use etg::iconic_s25::{self,equipment::{DamageElement as E,AttackType as A}};
@@ -162,6 +165,17 @@ impl NativeEngine {
                     .get("type")
                     .and_then(Value::as_str)
                     .ok_or("Missing action type")?;
+                if kind=="choose_pickpocket" {
+                    for key in action.as_object().ok_or("Expected action object")?.keys(){if !["cmd","catalog_id","compact","type","side","source_uid","target_uid"].contains(&key.as_str()){return Err("Unsupported Pickpocket choice field".into());}}
+                    let actor=integer(action,"source_uid",3,i16::MAX as i64,None)? as i16;
+                    let target=integer(action,"target_uid",0,i16::MAX as i64,None)? as i16;
+                    if action.get("compact").is_some_and(|value|!value.is_boolean()){return Err("Invalid compact snapshot flag".into());}
+                    if side!=game.turn || !etg::iconic_s25::refinement::can_choose_pickpocket(game,actor,target){return Err("Stale or unavailable Pickpocket choice".into());}
+                    etg::iconic_s25::refinement::choose_pickpocket(self.game.as_mut().unwrap(),actor,target);
+                    self.revision+=1;self.fx.clear();self.observations.clear();
+                    self.last_move=json!({"type":"choose_pickpocket","side":side-1,"source_uid":actor,"target_uid":target});
+                    return self.reply(v);
+                }
                 let movement = match kind {
                     "cast" | "play" | "activate" => GameMove::Cast(
                         integer(action, "source_uid", 1, i16::MAX as i64, None)? as i16,
@@ -709,6 +723,7 @@ impl NativeEngine {
                 .collect();
             let mut entry=json!({"uid":id,"hp":g.get(id,Stat::hp),"max_hp":g.get(id,Stat::maxhp),"mark":p.mark,"mark_power":p.markpower,"draw_power":p.drawpower,"low_hand_draw":p.low_hand_draw,"flooding_safe_slots":flooding_safe_slots(g),"deck_power":p.deckpower,"poison":g.get(id,Stat::poison),"quanta":q,"hand":hand,"hand_uids":p.hand_iter().collect::<Vec<_>>(),"hand_codes":p.hand_iter().map(|c|g.get(c,Stat::card)).collect::<Vec<_>>(),"deck":deck,"deck_codes":p.deck.iter().map(|&c|g.get(c,Stat::card)).collect::<Vec<_>>(),"creatures":creatures,"permanents":permanents,"weapon":if p.weapon==0{json!({})}else{unit(g,p.weapon,0,&live_targets)},"shield":if p.shield==0{json!({})}else{unit(g,p.shield,0,&live_targets)},"flags":flags(g.get_thing(id).flag.0),"status":status(g,id),"cloaked":g.is_cloaked(id),"precognition":g.get(id,Flag::precognition),"resigned":g.get(id,Flag::resigned)});
             if g.is_iconic_s25() {
+                if etg::iconic_s25::refinement::enabled(g){entry["burn"]=json!(etg::iconic_s25::stacks(g,id,etg::iconic_s25::Element::Fire));}
                 entry["graveyard"]=json!(g.s25.graves.iter().copied().filter(|uid|g.get_owner(*uid)==id && etg::iconic_s25::grave::contains(g,*uid)).enumerate().map(|(index,uid)|unit(g,uid,index as i32,&live_targets)).collect::<Vec<_>>());
             }
             players.push(entry);
@@ -1500,9 +1515,10 @@ fn unit(g: &Game, id: i16, slot: i32, live_targets: &[i16]) -> Value {
         use etg::iconic_s25::{self,Element,BuffKind};
         let pips:Map<String,Value>=[Element::Fire,Element::Frost,Element::Storm,Element::Poison,Element::Hex,Element::Shred,Element::Bleed].into_iter().map(|element|(format!("{element:?}"),json!(iconic_s25::stacks(g,id,element)))).collect();
         value["cost"]=json!(iconic_s25::creatures::cost(g,id));
-        if g.get_kind(id)==Kind::Creature && iconic_s25::creatures::profile(g,id).is_some(){
-            let available=iconic_s25::actions::ready(g,id);
-            let targets:Vec<_>=live_targets.iter().copied().filter(|target|iconic_s25::actions::can_attack(g,id,*target)).collect();
+        value["native_activation"]=json!(iconic_s25::refinement::enabled(g) && g.get_kind(id)==Kind::Creature && !g.getSkill(id,Event::Cast).is_empty());
+        if g.get_kind(id)==Kind::Creature && iconic_s25::creatures::profile(g,id).is_some() && !(iconic_s25::refinement::enabled(g) && !g.getSkill(id,Event::Cast).is_empty()){
+            let available=iconic_s25::actions::ready(g,id) && (!iconic_s25::refinement::enabled(g) || iconic_s25::equipment::active_element(g,id)==iconic_s25::equipment::DamageElement::Heal || iconic_s25::creatures::own_keyword(g,id,"LAUNCHER")>0 || iconic_s25::creatures::own_keyword(g,id,"RAISE_DEAD")>0 || iconic_s25::refinement::can_choose_pickpocket(g,id,0));
+            let targets:Vec<_>=live_targets.iter().copied().filter(|target|iconic_s25::actions::can_attack(g,id,*target) || iconic_s25::special_actions::can_launch(g,id,*target)).collect();
             value["can_activate"]=json!(available);value["used"]=json!(!available);value["requires_target"]=json!(true);value["targets"]=json!(targets);value["legal_targets"]=json!(targets);
             value["s25_stance_attack"]=json!(iconic_s25::actions::can_change(g,id,false));value["s25_stance_defense"]=json!(iconic_s25::actions::can_change(g,id,true));
         }
@@ -1572,11 +1588,12 @@ fn catalog_for(selected:DeckCatalog,overrides: &[card::Card]) -> Value {
         let skills:Map<String,Value>=g.iter_skills(id).map(|(e,_)|(event_name(e).to_string(),json!(g.skill_text(id,e).map(|x|x.to_string()).unwrap_or_default()))).collect();
         let text=etg::text::rawCardText(*selected.cards(),&c);
         let mut value=json!({"code":c.code,"name":c.name(),"kind":kind(c.kind,c.flag()&Flag::pillar!=0),"element":c.element,"rarity":c.rarity,"attack":c.attack,"hp":c.health,"cost":c.cost,"cost_element":c.costele,"cast_cost":c.cast,"cast_element":c.castele,"upgraded":c.upped(),"token":c.flag()&Flag::token!=0,"flags":flags(c.flag()),"status":status(&g,id),"skills":skills,"abilities":abilities(&g,id),"description":text,"text":text});
-        if selected!=DeckCatalog::Original {if let Some(definition)=etg::iconic_s25::definition(c.code) {value["source_id"]=json!(definition.source_id);s25_definition_metadata(&mut value,definition);value["id"]=json!(format!("etg_v_{}",c.code));if let Some(row)=etg::iconic_s25::SOURCE_META.iter().find(|row|row.0==c.code){value["source_class"]=json!(match row.1{etg::iconic_s25::SourceClass::Icon=>"ICON",etg::iconic_s25::SourceClass::Minion=>"MINION",etg::iconic_s25::SourceClass::Gear=>"GEAR",etg::iconic_s25::SourceClass::Special=>"SPECIAL"});value["source_rarity"]=json!(row.2);if row.1==etg::iconic_s25::SourceClass::Gear{value["kind"]=json!("gear");}}}}
+        if selected!=DeckCatalog::Original {if let Some(definition)=etg::iconic_s25::definition(c.code) {value["source_id"]=json!(definition.source_id);s25_definition_metadata(&mut value,definition);if selected==DeckCatalog::S25Runtime && definition.source_id=="il_imperial_trebuchet"{value["cast_cost"]=json!(2);value["cast_element"]=json!(4);}value["id"]=json!(format!("etg_v_{}",c.code));if let Some(row)=etg::iconic_s25::SOURCE_META.iter().find(|row|row.0==c.code){value["source_class"]=json!(match row.1{etg::iconic_s25::SourceClass::Icon=>"ICON",etg::iconic_s25::SourceClass::Minion=>"MINION",etg::iconic_s25::SourceClass::Gear=>"GEAR",etg::iconic_s25::SourceClass::Special=>"SPECIAL"});value["source_rarity"]=json!(row.2);if row.1==etg::iconic_s25::SourceClass::Gear{value["kind"]=json!("gear");}}}}
+        if selected==DeckCatalog::S25Runtime && etg::iconic_s25::RESOURCE_CODES.contains(&c.code) {value["source_id"]=json!(format!("pillar_{}",c.code));value["source_class"]=json!("RESOURCE");value["source_rarity"]=json!(0);}
         value
     }).collect();
     let mut result=json!({"ok":true,"count":cards.len(),"set":"Original","cards":cards});
-    if selected==DeckCatalog::S25Runtime {result["catalog_id"]=json!("iconic_s25_v1");result["ready_for_play"]=json!(etg::iconic_s25::DEFINITIONS.len()==197);result["content_digest"]=json!(etg::iconic_s25::CONTENT_DIGEST);result["source_digest"]=json!(etg::iconic_s25::SOURCE_DIGEST);result["base_only"]=json!(true);}
+    if selected==DeckCatalog::S25Runtime {result["refinement_version"]=json!(1);result["catalog_id"]=json!("iconic_s25_v1");result["ready_for_play"]=json!(etg::iconic_s25::DEFINITIONS.len()==197);result["content_digest"]=json!(etg::iconic_s25::CONTENT_DIGEST);result["source_digest"]=json!(etg::iconic_s25::SOURCE_DIGEST);result["base_only"]=json!(true);}
     if selected==DeckCatalog::S25Development {result["catalog_id"]=json!(etg::iconic_s25::CATALOG_ID);result["ready_for_play"]=json!(false);result["content_digest"]=json!(etg::iconic_s25::CONTENT_DIGEST);}
     result
 }

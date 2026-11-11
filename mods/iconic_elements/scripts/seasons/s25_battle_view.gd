@@ -43,12 +43,12 @@ func _open_unit_actions(unit:Dictionary)->void:
  _close_choices()
  var column:=VBoxContainer.new();column.add_theme_constant_override("separation",10)
  var runtime:Dictionary=unit.get("s25",{})
- SeasonStyle.label(column,"%s · %s · %d actions left"%["DEF" if int(runtime.get("stance",1))==1 else "ATK",str(runtime.get("damage_element","")),int(runtime.get("actions_remaining",0))],22)
+ if not unit.get("elements_adaptation",false):SeasonStyle.label(column,"%s · %s · %d actions left"%["DEF" if int(runtime.get("stance",1))==1 else "ATK",str(runtime.get("damage_element","")),int(runtime.get("actions_remaining",0))],22)
  for stance in 2:
   var key:String="s25_stance_defense" if stance==1 else "s25_stance_attack"
   if unit.get(key,false):_action_button(column,"DEFENSE STANCE" if stance==1 else "ATTACK STANCE",{"type":"stance","source_uid":int(unit.uid),"stance":stance})
- if unit.get("can_activate",false) and not unit.get("legal_targets",[]).is_empty():
-  _target_button(column,"CHOOSE ATTACK TARGET",int(unit.uid),"attack")
+ if unit.get("can_activate",false) and not unit.get("legal_targets",[]).is_empty() and (not unit.get("elements_adaptation",false) or str(runtime.get("damage_element",""))=="HEAL" or unit.get("native_activation",false)):
+  _target_button(column,"CHOOSE ABILITY TARGET" if unit.get("native_activation",false) else "CHOOSE ATTACK TARGET",int(unit.uid),"activate" if unit.get("native_activation",false) else "attack")
   var profile:Dictionary=unit.get("body_profile",{})
   var active:Variant=profile.get("defense_ability" if int(runtime.get("stance",1))==1 else "attack_ability")
   if active is Dictionary and str(active.get("keyword",""))=="SWEEP":_target_button(column,"SWEEP LEFT",int(unit.uid),"attack",-1)
@@ -60,6 +60,8 @@ func _open_unit_actions(unit:Dictionary)->void:
    if quote.has("cost"):label+=" · %d quanta"%int(quote.cost)
    _action_button(column,label,{"type":kind,"source_uid":int(unit.uid),"target_uid":int(quote.target_uid)})
  var choices:Dictionary=engine.choices()
+ for option:Dictionary in choices.get("pickpocket",[]):
+  if int(option.source_uid)==int(unit.uid):SeasonStyle.action_button(column,"PICKPOCKET TARGET",_open_pickpocket_hand.bind(int(unit.uid)),Color("67d47a"),48)
  for option:Dictionary in choices.get("launch",[]):
   if int(option.source_uid)==int(unit.uid):_action_button(column,"LAUNCH PAYLOAD · "+_card_label(int(option.payload_uid)),{"type":"choose_launch","source_uid":int(unit.uid),"payload_uid":int(option.payload_uid)})
  for selected:Dictionary in choices.get("selected_launch",[]):
@@ -108,6 +110,9 @@ func _open_graveyard(side:int)->void:
 func _close_graveyard()->void:
  _close_choices();super._close_graveyard()
 func _show_help()->void:
+ if catalog.cards.values().any(func(card:Dictionary)->bool:return card.get("elements_adaptation",false)):
+  SeasonPopup.information(self,"HOW TO PLAY","Play matching pillars and Quantum Pillars to generate quanta when you press DONE. Your mark supplies extra income. Gold borders identify cards and abilities you can use.\n\nCreatures attack automatically at the end of your turn. Select a creature to use its available ability or inspect it. Elemental mages use Fire Bolt, Ice Bolt or Lightning; healers can heal allies or your identity. Gear attaches to a creature.\n\nMomentum bypasses shields. Poison persists; Burn deals its current total and then loses one stack. Frozen and delay counters stop attacks and wear off normally. Bonehunter Squatch and Empress Rachel recruit allies at the start of your turn. Recyclers salvage destroyed enemy permanents.\n\nImperial Trebuchet spends 2 Earth to catapult an ally using its HP, poison and frozen state. Launchable Lucy Furr survives. Pickpocket steals a random enemy hand card on a successful hit. You may select a specific visible card; clicking a hidden card chooses random theft from the whole hand. Visibility is checked again when the theft happens.\n\nController: directions move focus, Select opens or confirms an action, Inspect shows the card, Cancel closes the popup or target, and Start ends the turn. Touch uses the same visible controls. A full hand requires a discard before ending the turn.")
+  return
  SeasonPopup.information(self,"HOW TO PLAY","Play gold-highlighted hand cards with native quanta. Your mark generates quanta when you end the turn; Chroma spreads income across all twelve affinities.\n\nSelect one of your creatures to choose a stance, attack, exact grave target, launch payload or worn Gear. All offered actions come from the current native state. New creatures normally sleep until their next owner start. DONE resolves remaining automatic actions and advances the turn; a full hand requires a discard.\n\nThe graveyard lists actual cards and offers paid Restless Bones when available. Raise and Recycle choices appear on their acting creature. A launch payload and a Disable choice remain selected until used, cleared or invalidated; stale choices are rejected.\n\nController: directions move the focus frame; Select opens a creature's actions or confirms a highlighted target. Inspect shows complete rules, Cancel closes a popup or armed target, Start ends the turn and Back pauses. Touch uses the same visible action buttons and Cancel Target control.\n\nCard cost affinity is separate from attack element. Inspect stance, life, armor, speed, action budget, equipment and elemental pips. S25 rules are sealed; live numeric editing is unavailable.")
 
 func _ability_is_ready(uid:int)->bool:
@@ -137,3 +142,23 @@ func _input(event:InputEvent)->void:
    if focused is BaseButton and _choice_popup.is_ancestor_of(focused) and not focused.disabled:
     focused.pressed.emit();get_viewport().set_input_as_handled();return
  super._input(event)
+
+func _draw_player(side:int,rect:Rect2,friendly:bool)->void:
+ super._draw_player(side,rect,friendly)
+ var identity:Control=_identities.get(side)
+ if identity==null:return
+ var layer:Control=identity.get_meta("status_layer")
+ var burn:Control=layer.get_node_or_null("Burn")
+ if burn==null:
+  burn=StatusPip.new();burn.name="Burn";_place(layer,burn,Rect2(50,99,38,38))
+ burn.configure("s25_fire",int(_display_player(side).get("burn",0)))
+
+func _open_pickpocket_hand(source_uid:int)->void:
+ _close_choices()
+ var column:=VBoxContainer.new();column.add_theme_constant_override("separation",10)
+ SeasonStyle.label(column,"Choose a visible card for the next Pickpocket hit. Choosing a hidden card steals randomly.",22)
+ _action_button(column,"RANDOM CARD",{"type":"choose_pickpocket","source_uid":source_uid,"target_uid":0})
+ for card:Dictionary in engine.visible_player(1-local_side,local_side).get("hand_cards",[]):
+  var hidden:bool=bool(card.get("hidden",false))
+  _action_button(column,"HIDDEN CARD · RANDOM THEFT" if hidden else str(card.get("name","Card")),{"type":"choose_pickpocket","source_uid":source_uid,"target_uid":int(card.uid)})
+ _choice_popup=SeasonPopup.open_content(self,"PICKPOCKET",column)

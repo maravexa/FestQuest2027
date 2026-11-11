@@ -2,6 +2,7 @@
 use crate::game::{Game, Kind, Phase, Stat};
 use alloc::rc::Rc;
 pub fn defending(game: &Game, id: i16) -> bool {
+ if super::refinement::enabled(game){return false;}
 	game.s25
 		.stances
 		.iter()
@@ -10,6 +11,7 @@ pub fn defending(game: &Game, id: i16) -> bool {
 		.unwrap_or(super::creatures::profile(game, id).is_some())
 }
 pub fn can_change(game: &Game, id: i16, defense: bool) -> bool {
+ if super::refinement::enabled(game){return false;}
 	if !game.is_iconic_s25()
 		|| game.phase != Phase::Play
 		|| game.winner != 0
@@ -73,11 +75,12 @@ pub fn can_attack(game: &Game, id: i16, target: i16) -> bool {
 	}
 	let own = game.get_owner(id) == game.get_owner(target);
 	let healing = super::equipment::active_element(game, id) == super::equipment::DamageElement::Heal;
-	if healing && game.get_kind(target) == Kind::Player {
+ if super::refinement::enabled(game) && !healing{return false;}
+	if healing && game.get_kind(target) == Kind::Player && !super::refinement::enabled(game) {
 		return false;
 	}
 	if healing && own {
-		return own && game.get_kind(target) == Kind::Creature;
+		return own && (game.get_kind(target) == Kind::Creature || super::refinement::enabled(game) && game.get_kind(target)==Kind::Player);
 	}
 	!own && super::special_actions::disable_choice_valid(game,id,target) && matches!(game.get_kind(target), Kind::Creature | Kind::Player)
 		&& if super::creatures::profile(game, id).is_some() {
@@ -111,6 +114,7 @@ pub fn attack_direction(game: &mut Game, id: i16, target: i16, direction: i16) {
 	super::lifecycle::commit_herd(game, id);
 	spend(game, id);
 	if game.get_kind(target) == Kind::Player {
+ if super::refinement::enabled(game) && super::equipment::active_element(game,id)==super::equipment::DamageElement::Heal {let multiplier=if super::creatures::own_keyword(game,id,"DOUBLE_HEALING")>0{2}else{1};super::heal(game,target,game.trueatk(id).max(1)*multiplier);return;}
  super::special_actions::recoil(game,id);
 		let before = game.presentation_context(id, 1);
 		game.v_attack(id, &crate::skill::ProcData::default());

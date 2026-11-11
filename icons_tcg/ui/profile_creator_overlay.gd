@@ -95,6 +95,7 @@ var allow_cancel: bool = false
 var collect_username: bool = true
 var confirm_text: String = "Start Playing"
 var preview_factory: Callable
+var deck_art_provider: Callable
 
 ## Heading and blurb. Overridable so "Welcome, Challenger" can become "New Profile" when this is
 ## opened from the Profile Manager rather than at first run.
@@ -554,8 +555,9 @@ func _make_deck_button(stem: String, deck: DeckDefinition, guild: int, face_def:
 	btn.add_child(name_label)
 
 	var db: Node = get_node_or_null("/root/CardDatabase")
-	if face_def != null and db != null:
-		art.texture = db.get_card_texture(face_def.id)
+	if face_def != null:
+		if deck_art_provider.is_valid():art.texture=deck_art_provider.call(face_def)
+		elif db!=null:art.texture = db.get_card_texture(face_def.id)
 		btn.tooltip_text = "%s — %s" % [_deck_display_name(deck, stem), face_def.card_name]
 
 	btn.pressed.connect(func() -> void: _select_deck(stem))

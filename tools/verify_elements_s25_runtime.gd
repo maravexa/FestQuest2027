@@ -22,11 +22,11 @@ func run()->void:
  if not backend.is_available():finish();return
  check(original.request({"cmd":"catalog"})==before and before.get("count")==478,"S25 loader leaves Original catalogue unchanged")
  var catalog:Dictionary=backend.request({"cmd":"catalog"})
- check(catalog.get("count")==197 and catalog.get("base_only")==true,"sealed catalogue admits exactly the 197 base cards")
+ check(catalog.get("count")==210 and catalog.get("base_only")==true,"sealed catalogue admits exactly the 197 base cards plus 13 resources")
  var classes:Dictionary={}
  for card:Dictionary in catalog.cards:
   classes[card.source_class]=int(classes.get(card.source_class,0))+1
- check(classes=={"ICON":67,"MINION":37,"GEAR":45,"SPECIAL":48},"sealed source classes match full authored season")
+ check(classes=={"ICON":67,"MINION":37,"GEAR":45,"SPECIAL":48,"RESOURCE":13},"sealed source classes match full authored season")
  var frozen:Dictionary=backend.frozen_identity()
  check(not frozen.is_empty() and not Backend.installed_record(frozen).is_empty(),"frozen runtime resolves exact installed local bytes")
  var metadata:Dictionary=backend.request({"cmd":"metadata"})

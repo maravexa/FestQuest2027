@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compile the sealed S25 development definitions; never invent missing mappings."""
 from __future__ import annotations
-import argparse, hashlib, json, re
+import argparse, copy, hashlib, json, re
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 DATA = ROOT / 'mods/iconic_elements/data/seasons'
@@ -65,10 +65,36 @@ def validate_body(body):
         for f in ('elemental_stack_immunity','use_proc_standard','overheals'):
             if type(ability[f]) is not bool:raise ValueError('Invalid creature flag')
         if not isinstance(ability['elemental_resistances'],list) or any(x not in ('PHYSICAL','MAGIC','FIRE','FROST','STORM','POISON','HEX','SHRED','HEAL','SANGUINE','NONE') for x in ability['elemental_resistances']):raise ValueError('Unsupported creature resist profile')
-def body_rust(row,identity):
+def refined_body(row):
+    body=copy.deepcopy(row['body'])
+    attack=body['attack_ability'] or body['defense_ability']
+    passive=body['passive_ability']
+    # Recruitment, recycling and healing are the identifying mechanic on these bodies.
+    special={'sl_bonehunter_squatch':'RECRUIT_SKELETON','il_empress_rachel':'RECRUIT_IMPERIAL'}
+    if row['id'] in special:
+        passive=next(copy.deepcopy(a) for a in body.values() if a and a['keyword']==special[row['id']])
+    elif any(a and a['keyword']=='PICKPOCKET' for a in body.values()):
+        passive=next(copy.deepcopy(a) for a in body.values() if a and a['keyword']=='PICKPOCKET')
+    elif row['id'].startswith('tf_recycler_'):
+        passive=next(copy.deepcopy(a) for a in body.values() if a and a['keyword']=='RECYCLE')
+    elif row['id'].startswith('gg_') and body['defense_ability'] and body['defense_ability']['element']=='HEAL':
+        attack=copy.deepcopy(body['defense_ability']);attack['damage_modifier']=max(1,attack['shield_modifier']);attack['shield_modifier']=0
+    if row['id']=='il_imperial_trebuchet':
+        attack['element']='PHYSICAL';attack['keyword']='';attack['damage_modifier']=3
+    if passive and passive['keyword'] in ('RECRUIT_SKELETON','RECRUIT_IMPERIAL'):
+        passive['shield_modifier']=0;passive['damage_modifier']=0;passive['speed_modifier']=0
+    if row['id'].startswith('mg_') and not (passive and passive['keyword']=='PICKPOCKET'):
+        # The caster's element/heal identifies the card; remove repetitive mage-count defenses.
+        passive=None
+    elif passive and passive['keyword'] in ('RESIST_ALL','RESIST_MELEE','RESIST_RANGED','RESIST_SPELL','RESIST','COMPANION','FORMATION','OVERSHIELD_ON_DEATH'):
+        passive=None
+    if row['id'].startswith('mg_') and attack and attack['keyword']=='SPLASH':attack['keyword']=''
+    return {'attack_ability':attack,'defense_ability':None,'passive_ability':passive}
+
+def body_rust(row,identity,refined=False):
     if row['kind']!='creature':return 'None'
     fields=[]
-    for key,a in row['body'].items():
+    for key,a in (refined_body(row) if refined else row['body']).items():
         if a is None:render='None'
         else:
             values=[f'attack_type:equipment::AttackType::{a["attack_type"].title()}',f'element:equipment::DamageElement::{a["element"].title()}',f'keyword:{json.dumps(a["keyword"])}',f'resistances:&[{",".join("equipment::DamageElement::"+x.title() for x in a["elemental_resistances"])}]']
@@ -79,9 +105,12 @@ def body_rust(row,identity):
     for k in ('attack','hp','armor','speed'):fields.append(f'{k}:{traits[k]}')
     fields.append(f'faction:{json.dumps(traits["faction"])}')
     bare=sorted(k for k,t in row['source_keyword_treatments'].items() if t['mode']=='native_keyword')
+    if refined and row['id']=='il_lucy_furr':bare.append('LAUNCHABLE')
     fields.append(f'bare_keywords:&[{",".join(json.dumps(k) for k in bare)}]')
     fields.extend([f'subclass:{json.dumps(traits["subclass"])}',f'companions:&[{",".join(json.dumps(x) for x in traits["companions"])}]'])
-    return 'Some(creatures::Profile {'+', '.join(fields)+'})'
+    result='Some(creatures::Profile {'+', '.join(fields)+'})'
+    if not refined:return 'if cfg!(feature="iconic-s25-runtime") {'+body_rust(row,identity,True)+'}else{'+result+'}'
+    return result
 
 def load():
     identity=read_json(DATA/'s25_identity.json')
@@ -194,6 +223,30 @@ def load():
     data['cards'].sort(key=lambda row:row['code'])
     return identity,data
 
+def mage_cast(row):
+    if row['kind']!='creature' or not row['id'].startswith('mg_'):return None
+    a=refined_body(row)['attack_ability']
+    if not a:return None
+    return {'FIRE':('v_firebolt(3)',3,6,'Fire Bolt'),'FROST':('v_icebolt(2)',2,7,'Ice Bolt'),'STORM':('lightning',2,12,'Lightning')}.get(a['element'])
+
+def refined_text(row):
+    if row['kind']!='creature':
+        text=row['text']
+        for old,new in [('fire pips','Burn stacks'),('poison pips','poison stacks'),('frost pips','frozen stacks')]:text=re.sub(old,new,text,flags=re.IGNORECASE)
+        return text
+    body=refined_body(row);a=body['attack_ability'];parts=[]
+    cast=mage_cast(row)
+    if cast:parts.append(cast[3]+' ('+str(cast[1])+' '+{6:'Fire',7:'Water',12:'Aether'}[cast[2]]+')')
+    names={'FIRE':'Burn','FROST':'Freeze','POISON':'Poison','STORM':'Storm','HEX':'Hex','HEAL':'Heal','SHRED':'Shred','SANGUINE':'Bleed'}
+    if a and a['element'] in names:parts.append(names[a['element']]+' '+str(max(1,a['stack_count'])) if a['element']!='HEAL' else 'Heal allies')
+    descriptions={'MOMENTUM':'Momentum: bypass shields','LAUNCHER':'Catapult (2 Earth): launch an ally using its HP, poison and frozen state; Launchable allies survive','RECYCLE':'Salvage destroyed enemy permanents once per opposing turn','PICKPOCKET':'Pickpocket: steal a random enemy hand card on hit; choose a specific card only while it is visible','RECRUIT_SKELETON':'Recruit a Skeleton Warrior at the start of your turn','RECRUIT_IMPERIAL':'Recruit a Legion Recruit at the start of your turn','SPLASH':'Splash','DOUBLE_HEALING':'Double healing'}
+    for ability in body.values():
+        if ability and ability['keyword']:
+            k=ability['keyword']
+            if row['id'].startswith('mg_') and k=='SPLASH':continue
+            if k not in ('RECOIL','REPAIR'):parts.append(descriptions.get(k,k.replace('_',' ').title()))
+    return '; '.join(dict.fromkeys(parts)) or 'Creature'
+
 def render(identity,data):
     canonical=json.dumps({'definitions':data,'engine_sources':kernel_hashes()},ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()
     content_digest=hashlib.sha256(canonical).hexdigest()
@@ -225,25 +278,36 @@ def render(identity,data):
         damage_element=row.get('damage_element','PHYSICAL').title()
         attack_type=row.get('attack_type','MELEE').title()
         body=body_rust(row,identity)
-        skills='&[]' if row['kind']=='creature' else f'&[(Event::Cast,&[Skill::iconic_s25({index})])]'
-        out.append(f'Definition {{ code:{row["code"]}, source_id:{quoted(row["id"])}, name:{quoted(row["name"])}, element:{row["element"]}, cost:{row["cost"]}, upgrade_cost:{row["upgrade_cost"]}, target:Target::{target}, gear:{gear}, body:{body}, damage_element:equipment::DamageElement::{damage_element}, attack_type:equipment::AttackType::{attack_type}, globals:&[{global_ops}], effects:&[{effects}], text:{quoted(row["text"])}, skills:{skills} }},')
+        if row['kind']=='creature':
+            cast=mage_cast(row)
+            hit=f'Skill::iconic_s25({index})'
+            if any(a and a['keyword']=='LIFESTEAL' for a in refined_body(row).values()):hit+=',Skill::vampire'
+            activations=f'(Event::Cast,&[Skill::{cast[0]}]),' if cast else ''
+            skills=f'if cfg!(feature="iconic-s25-runtime") {{&[{activations}(Event::Hit,&[{hit}])]}}else{{&[]}}'
+        else:skills=f'&[(Event::Cast,&[Skill::iconic_s25({index})])]'
+
+        out.append(f'Definition {{ code:{row["code"]}, source_id:{quoted(row["id"])}, name:{quoted(row["name"])}, element:{row["element"]}, cost:{row["cost"]}, upgrade_cost:{row["upgrade_cost"]}, target:Target::{target}, gear:{gear}, body:{body}, damage_element:equipment::DamageElement::{damage_element}, attack_type:equipment::AttackType::{attack_type}, globals:&[{global_ops}], effects:&[{effects}], text:if cfg!(feature="iconic-s25-runtime") {{{quoted(refined_text(row))}}}else{{{quoted(row["text"])}}}, skills:{skills} }},')
     out += ['];', 'pub static SOURCE_LIFE: &[(i16,Life)] = &[']
     out += [f'({row["code"]},Life::{ {"LIVING":"Living","UNDEAD":"Undead","MECH":"Mech"}[row["traits"]["life"]] }),' for row in identity['cards']]
     out += ['];', 'pub static SOURCE_META: &[(i16,SourceClass,i8,i16)] = &[']
     out += [f'({row["code"]},SourceClass::{ {"ICON":"Icon","MINION":"Minion","GEAR":"Gear","SPECIAL":"Special"}[row["card_class"]] },{ {"COMMON":0,"ODD":1,"RARE":2,"EXOTIC":3}[row["traits"]["rarity"]] },{row["traits"]["armor"]}),' for row in identity['cards']]
     out += ['];', 'pub static SOURCE_SHADOW: &[i16] = &[', ','.join(str(row['code']) for row in identity['cards'] if row['traits']['faction']=='SHADOW_LEGION'), '];', 'pub static SOURCE_SPEED: &[(i16,i16,bool)] = &[']
     out += [f'({row["code"]},{row["traits"]["speed"]},{str(row["traits"]["spell_attack"]).lower()}),' for row in identity['cards']]
+    casts=[(row['code'],mage_cast(row)) for row in data['cards'] if mage_cast(row)]
+    cast_cost='match d.code {'+','.join(str(code)+'=>'+str(c[1]) for code,c in casts)+',_=>0}'
+    cast_element='match d.code {'+','.join(str(code)+'=>'+str(c[2]) for code,c in casts)+',_=>0}'
     out += ['];', f'const CARD_COUNT: usize = {len(data["cards"])*2};', 'const fn compile_cards() -> [Card; CARD_COUNT] {',
             'let mut cards = [crate::card::OrigSet.data[0]; CARD_COUNT]; let mut i=0;',
-            'while i<DEFINITIONS.len() { let d=&DEFINITIONS[i]; let base=Card { code:d.code,nameidx:0,namelen:0,kind:if d.body.is_some() {Kind::Creature}else{Kind::Spell},element:d.element,rarity:2,attack:if let Some(b)=d.body {b.attack as i8}else{0},health:if let Some(b)=d.body {b.hp as i8}else{0},cost:d.cost,costele:d.element,cast:0,castele:0,flagidx:0,statidx:0,statlen:0,skillidx:0,skilllen:0 }; cards[i]=base; cards[i+DEFINITIONS.len()]=Card {code:d.code+2000,cost:d.upgrade_cost,..base}; i+=1; } cards }',
+            'while i<DEFINITIONS.len() { let d=&DEFINITIONS[i]; let base=Card { code:d.code,nameidx:0,namelen:0,kind:if d.body.is_some() {Kind::Creature}else{Kind::Spell},element:d.element,rarity:2,attack:if let Some(b)=d.body {b.attack as i8}else{0},health:if let Some(b)=d.body {b.hp as i8}else{0},cost:d.cost,costele:d.element,cast:CAST_COST,castele:CAST_ELEMENT,flagidx:0,statidx:0,statlen:0,skillidx:0,skilllen:0 }; cards[i]=base; cards[i+DEFINITIONS.len()]=Card {code:d.code+2000,cost:d.upgrade_cost,..base}; i+=1; } cards }',
             'pub static CARDS: [Card; CARD_COUNT] = compile_cards();',
             'const TOTAL_COUNT: usize = crate::card::OrigSet.data.len()+CARD_COUNT;',
             'const fn combined_cards() -> [Card; TOTAL_COUNT] {',
             'let mut out=[crate::card::OrigSet.data[0]; TOTAL_COUNT]; let mut i=0; while i<crate::card::OrigSet.data.len(){out[i]=crate::card::OrigSet.data[i];i+=1;} let mut j=0;while j<CARD_COUNT {out[i+j]=CARDS[j];j+=1;} i=1;while i<TOTAL_COUNT {let row=out[i];let mut j=i;while j>0 && out[j-1].code>row.code {out[j]=out[j-1];j-=1;}out[j]=row;i+=1;} out }',
             'pub static DEVELOPMENT_SET: Cards = Cards { set:CardSet::Original, data:&combined_cards() };',
-            'const fn sealed_cards()->[Card;DEFINITIONS.len()] { let mut out=[crate::card::OrigSet.data[0];DEFINITIONS.len()];let mut i=0;while i<DEFINITIONS.len(){out[i]=CARDS[i];i+=1;}i=1;while i<out.len(){let row=out[i];let mut j=i;while j>0 && out[j-1].code>row.code{out[j]=out[j-1];j-=1;}out[j]=row;i+=1;}out }',
+            'pub const RESOURCE_CODES:[i16;13]=[1002,1100,1200,1300,1400,1500,1600,1700,1800,1900,2000,2100,2200];',
+            'const fn sealed_cards()->[Card;DEFINITIONS.len()+13] { let mut out=[crate::card::OrigSet.data[0];DEFINITIONS.len()+13];let mut i=0;while i<DEFINITIONS.len(){out[i]=CARDS[i];i+=1;}let mut j=0;while j<crate::card::OrigSet.data.len(){let c=crate::card::OrigSet.data[j];let mut k=0;while k<13{if c.code==RESOURCE_CODES[k]{out[i]=c;i+=1;break;}k+=1;}j+=1;}i=1;while i<out.len(){let row=out[i];let mut j=i;while j>0 && out[j-1].code>row.code{out[j]=out[j-1];j-=1;}out[j]=row;i+=1;}out }',
             'pub static SEALED_SET:Cards=Cards{set:CardSet::Original,data:&sealed_cards()};']
-    return '\n'.join(out)+'\n'
+    return ('\n'.join(out)+'\n').replace('CAST_COST','if cfg!(feature="iconic-s25-runtime") {'+cast_cost+'}else{0}').replace('CAST_ELEMENT','if cfg!(feature="iconic-s25-runtime") {'+cast_element+'}else{0}')
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',type=Path);args=parser.parse_args()

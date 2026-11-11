@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "585283037c6e6ba7a5c13891971a722fe3b7a00f475acec3e3fcb943c89dd233"
+      "sha256": "7c91e1c376e283cd689342e37f794009be703b28070fd7d2bdbbb6aa4441cd22"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -15,6 +15,23 @@
     }
   },
   "entries": [
+    {
+      "id": "tcg:elements_s25_refinement",
+      "runner": "tcg",
+      "selector": "elements_s25_refinement",
+      "label": "Elements s25 refinement",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_s25_refinement.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS S25 REFINEMENT: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1,
+      "prerequisites": "Requires build_s25_native.py and the retained Original engine on this platform. Sealed S25 uses its own checksum-named adapter; this is not physical Android acceptance."
+    },
     {
       "id": "tcg:elements_s25_transport",
       "runner": "tcg",

@@ -522,7 +522,7 @@ static func status_lines_bbcode(card: Dictionary, edge: int = 14) -> Array[Strin
 static func ability_caption(card: Dictionary) -> String:
 	if str(card.get("season", "")) == "s25" and not bool(card.get("hidden", false)):
 		var runtime: Dictionary = card.get("s25", {})
-		if runtime.has("stance"):
+		if runtime.has("stance") and not card.get("elements_adaptation",false):
 			return "%s · %s · %d left" % ["DEF" if int(runtime.stance) == 1 else "ATK", str(runtime.get("damage_element", "")), int(runtime.get("actions_remaining", 0))]
 		return str(card.get("source_class", card.get("kind", ""))).capitalize()
 	if bool(card.get("hidden", false)):
@@ -805,6 +805,9 @@ static func targeting_color(source: Dictionary, target: Dictionary = {}) -> Colo
 
 static func _s25_status_entries(card: Dictionary) -> Array[Dictionary]:
 	var entries: Array[Dictionary] = []
+	for key:String in ["poison","frozen","delayed"]:
+		var count:int=int(card.get(key,0))
+		if count!=0:entries.append({"key":key,"label":state_label(key,count)})
 	var runtime: Dictionary = card.get("s25", {})
 	var body: Dictionary = card.get("body_profile", {})
 	if str(card.get("kind", "")) == "creature":
@@ -830,7 +833,7 @@ static func _s25_inspection_effects(card: Dictionary) -> Array[Dictionary]:
 	for role: String in ["attack_ability", "defense_ability", "passive_ability"]:
 		var ability: Variant = body.get(role)
 		if not ability is Dictionary: continue
-		var label: String = {"attack_ability":"Attack stance","defense_ability":"Defense stance","passive_ability":"Passive"}[role]
+		var label: String = {"attack_ability":"Ability" if card.get("elements_adaptation",false) else "Attack stance","defense_ability":"Defense stance","passive_ability":"Passive"}[role]
 		var value: String = "%s · %s · %s" % [str(ability.get("element", "")), str(ability.get("attack_type", "")), str(ability.get("keyword", ""))]
 		rows.append({"category":"PASSIVE" if role == "passive_ability" else "ACTIVE","label":label,"value":value,"detail":value})
 	var gear: Dictionary = card.get("gear_profile", {})

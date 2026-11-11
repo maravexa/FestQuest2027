@@ -46,7 +46,7 @@ def catalogue() -> dict:
                             "requires_visible":name in visible_only_for(path),
                             "scene_stages":sum(any(str(a).endswith(".tscn") for a in stage) for stage in stages)})
     for entry in entries:
-        if entry["selector"] in ("elements_s25_runtime", "elements_s25_collection", "elements_s25_match", "elements_s25_session", "elements_s25_restart", "elements_s25_player", "elements_s25_flow", "elements_s25_account", "elements_s25_transport", "elements_s25_rendered", "elements_s25_admission"):
+        if entry["selector"] in ("elements_s25_refinement", "elements_s25_runtime", "elements_s25_collection", "elements_s25_match", "elements_s25_session", "elements_s25_restart", "elements_s25_player", "elements_s25_flow", "elements_s25_account", "elements_s25_transport", "elements_s25_rendered", "elements_s25_admission"):
             entry["prerequisites"] = "Requires build_s25_native.py and the retained Original engine on this platform. Sealed S25 uses its own checksum-named adapter; this is not physical Android acceptance."
         if entry["selector"] == "elements_s25_native":
             entry["prerequisites"] = "Requires an isolated native build with build_native.py --s25-development. Development binaries cannot be exported."

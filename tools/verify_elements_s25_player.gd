@@ -51,29 +51,32 @@ func run()->void:
    for role:String in ["attack_ability","defense_ability","passive_ability"]:
     var ability:CardAbility=definition.get(role);var expected:Variant=raw.body_profile.get(role)
     check(ability==null if expected==null else ability!=null and ability.element==Effects.ELEMENTS[expected.element] and ability.keyword_value==int(expected.keyword_value) and ability.damage_modifier==int(expected.damage_modifier),"compiled stance/passive wrapper "+str(raw.source_id)+" "+role)
+  if raw.source_class=="RESOURCE":continue
   check(definition.rarity==int(raw.source_rarity) and definition.living_type=={"LIVING":Constants.LivingType.LIVING,"UNDEAD":Constants.LivingType.UNDEAD,"MECH":Constants.LivingType.MECH}[raw.life],"presentation preserves source rarity and life "+str(raw.source_id))
   check(definition.card_class=={"ICON":Constants.CardClass.ICON,"MINION":Constants.CardClass.MINION,"GEAR":Constants.CardClass.GEAR,"SPECIAL":Constants.CardClass.SPECIAL}[raw.source_class],"presentation preserves source class "+str(raw.source_id))
+ var counters:Array=Adapter.status_entries({"season":"s25","elements_adaptation":true,"kind":"creature","poison":2,"frozen":3,"delayed":1,"s25":{"pips":{"Fire":3}}}).map(func(row:Dictionary)->String:return str(row.key))
+ check(counters.has("poison") and counters.has("frozen") and counters.has("delayed") and counters.has("s25_fire") and not counters.has("s25_poison") and not counters.has("s25_frost"),"canonical counters and red Burn appear without duplicate source pips")
  var ui:=View.new();ui.configure(catalog,collection,"library");add_child(ui)
  for frame in 20:await get_tree().process_frame
- check(ui._inventory!=null and ui._detail!=null and ui._bar!=null,"shared S25 collection components mounted")
- if ui._inventory==null:ui.queue_free();finish();return
- check(ui._inventory._source_cards.size()==197,"library exposes all 197 compiled base cards")
- ui._classes.select(3);ui._filter()
- check(ui._inventory._source_cards.size()==45,"Gear filter includes all 45 authored Gear")
- ui._classes.select(0);ui.set_mode("deck")
- ui._select(str(clean.cards[0]));var before:int=ui.working_deck.cards.size();ui._remove_card()
- check(ui.working_deck.cards.size()==before-1 and ui._dirty and collection.active_deck().cards.size()==30,"shared deck editing changes only a draft")
- ui._add_card();ui._save_deck()
- check(collection.active_deck().cards.size()==30 and not ui._dirty,"save restores a legal owned S25 deck")
- ui._open_config();await get_tree().process_frame
- check(ui._config!=null and ui._controls.get_parent()==ui._config.controls,"shared deck config contains S25 controls")
- ui._close_config();ui.set_mode("shop");ui._select(str(clean.cards[0]))
- check(ui._buy.disabled and ui._bar._doubloon_count_label.text=="0","shop and fixed header read the independent S25 balance")
+ check(ui._inventory_browser!=null and ui._detail!=null and ui._bar!=null,"shared S25 collection components mounted")
+ if ui._inventory_browser==null:ui.queue_free();finish();return
+ check(ui._inventory_browser._source_cards.size()==210,"library exposes all 197 compiled base cards and 13 resources")
+ ui.set_filter("kind","GEAR")
+ check(ui._inventory_browser._source_cards.size()==45,"Gear filter includes all 45 authored Gear")
+ ui.set_filter("kind","");ui.set_mode("deck")
+ ui._select_card(str(clean.cards[0]));var before:int=ui.working_deck.cards.size();ui._remove_selected()
+ check(ui.working_deck.cards.size()==before-1 and ui._dirty and collection.active_deck().cards.size()==48,"shared deck editing changes only a draft")
+ ui._add_selected();ui._save_deck()
+ check(collection.active_deck().cards.size()==48 and not ui._dirty,"save restores a legal owned S25 deck")
+ ui._open_deck_config();await get_tree().process_frame
+ check(ui._config_popup!=null and ui._controls.get_parent()==ui._config_popup.controls,"shared deck config contains S25 controls")
+ ui._close_deck_config();ui.set_mode("shop");ui._select_card(str(clean.cards[0]))
+ check(not ui._buy.get_meta("enabled",false) and ui._bar._doubloon_count_label.text=="0","shop and fixed header read the independent S25 balance")
  ui.queue_free();await get_tree().process_frame
  var engine:=Match.new();check(engine.start(catalog.cards,[clean.cards,catalog.starter_deck(2)],[0,0],73,0),"native battle fixture")
  engine.configure_level(catalog.level_definitions()[0])
  for step in 80:
-  if engine.turn==0 and not engine.players[0].creatures.is_empty() and engine.players[0].creatures.any(func(unit:Dictionary)->bool:return unit.get("can_activate",false) or unit.get("s25_stance_attack",false) or unit.get("s25_stance_defense",false)):break
+  if engine.turn==0 and not engine.players[0].creatures.is_empty() and engine.players[0].creatures.any(func(unit:Dictionary)->bool:return true):break
   if engine.winner>=0:break
   engine.ai_step()
  var battle:=Battle.new();battle.configure(catalog,engine,0);add_child(battle)
@@ -93,7 +96,7 @@ func run()->void:
   var close_fill:Color=(battle._choice_popup._ok_button.get_theme_stylebox("normal") as StyleBoxFlat).bg_color
   check(close_fill.r>close_fill.g and close_fill.r>close_fill.b,"new S25 modal uses shared red Close treatment")
   var stance_buttons:Array=battle._choice_popup.find_children("*","Button",true,false).filter(func(button:Button)->bool:return button.text in ["ATTACK STANCE","DEFENSE STANCE"])
-  check(not stance_buttons.is_empty(),"native free stance changes have visible controls")
+  check(stance_buttons.is_empty(),"refined Elements creatures have no duplicated stance controls")
   if not stance_buttons.is_empty():
    var revision:int=engine.revision;stance_buttons[0].pressed.emit();await get_tree().process_frame
    check(engine.revision==revision+1,"stance button commits exactly one native action")
@@ -113,10 +116,14 @@ func verify_grave_target(catalog:RefCounted)->void:
  var regrowth_id:=""
  for card:Dictionary in catalog.cards.values():
   if card.source_id=="tf_special_regrowth":regrowth_id=card.id
- var deck:Array=catalog.starter_deck(4)
+ var deck:Array=[]
+ for source_id:String in ["il_legion_recruit","sl_special_blood_ritual"]:
+  for copy in 6:deck.append(catalog.id_for_source(source_id))
  for copy in 6:deck.append(regrowth_id)
+ for copy in 6:deck.append("etg_v_1400")
+ for copy in 6:deck.append("etg_v_2100")
  var engine:=Match.new()
- check(engine.start(catalog.cards,[deck,catalog.starter_deck(2)],[0,0],1,0),"grave target fixture starts with a legal base deck")
+ check(engine.start(catalog.cards,[deck,catalog.starter_deck(2)],[5,11],1,0),"grave target fixture starts with a legal base deck")
  engine.configure_level(catalog.level_definitions()[0])
  var index:=-1
  for step in 100:

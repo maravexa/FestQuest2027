@@ -13,6 +13,7 @@ pub fn owner_start(g: &mut Game, owner: i16) {
 	state.weaving.retain(|id| !ids.contains(id));
 	state.launch_choices.retain(|r| !choices.contains(&r.0));
 	state.disable_choices.retain(|r| !ids.contains(&r.0));
+ state.pickpocket_choices.retain(|r| !ids.contains(&r.0));
 	for id in ids.into_iter().filter(|id| *id != 0) {
 		let n = creatures::own_keyword(g, id, "DOUBLE_ABILITY");
 		if creatures::live(g, id) && n > 0 && g.upto(100) < n as u32 {
@@ -74,6 +75,7 @@ pub fn launch_payload(g: &Game, actor: i16) -> Option<i16> {
 	g.s25.launch_choices.iter().find(|r| r.0 == actor && super::incarnation(g, r.1) == r.2).map(|r| r.1)
 }
 pub fn can_launch(g: &Game, actor: i16, target: i16) -> bool {
+ if super::refinement::enabled(g){return g.canspend(g.get_owner(actor),4,2) && target==g.get_foe(g.get_owner(actor)) && launch_payload(g,actor).is_some_and(|p|can_choose_launch(g,actor,p));}
 	launch_payload(g, actor).is_some_and(|payload| can_choose_launch(g, actor, payload))
 		&& actions::can_attack(g, actor, target)
 		&& g.get_owner(actor) != g.get_owner(target)
@@ -83,6 +85,7 @@ pub fn launch(g: &mut Game, actor: i16, target: i16) {
 		return;
 	}
 	let payload = launch_payload(g, actor).unwrap();
+ if super::refinement::enabled(g){Rc::make_mut(&mut g.s25).launch_choices.retain(|r|r.0!=actor);super::refinement::catapult(g,actor,payload);return;}
 	let hp = g.truehp(payload);
 	let recoil = creatures::own_keyword(g, actor, "LAUNCHER").max(2);
 	Rc::make_mut(&mut g.s25).launch_choices.retain(|r| r.0 != actor);
@@ -199,7 +202,9 @@ pub fn hit_riders(g: &mut Game, actor: i16, target: i16) {
 		items.retain(|x| *x != item);
 		gear::discard(g, item);
 	}
-	let chance = creatures::own_keyword(g, actor, "PICKPOCKET");
+ let chance = creatures::own_keyword(g, actor, "PICKPOCKET");
+ if super::refinement::enabled(g){super::refinement::steal_hand(g,actor);return;}
+
 	if chance > 0 && g.upto(100) < chance as u32 {
 		let items = gear::pieces(g, target, true);
 		if !items.is_empty() {
@@ -221,6 +226,7 @@ pub fn soul_trap(g: &mut Game, actor: i16, cost: i16) {
 	}
 }
 pub fn momentum_capture(g: &Game, actor: i16, target: i16) -> Vec<(i16, u64)> {
+ if super::refinement::enabled(g){return Vec::new();}
 	if creatures::own_keyword(g, actor, "MOMENTUM") == 0
 		|| g.getIndex(target) < 0
 		|| g.getIndex(target) >= 7

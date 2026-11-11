@@ -98,3 +98,5 @@ Copy [TEMPLATE.md](TEMPLATE.md) to begin a new record.
 - [ADR0182: S25 player admission and presentation ownership](0182-elements-s25-player-integration.md).
 - [ADR0183: S25 shared currency account and atomic wallet migration](0183-elements-s25-shared-currency-account.md).
 - [ADR0184: Retained S25 export payloads and Android ABI names](0184-elements-s25-retained-export-payloads.md).
+
+- [0185 — S25 Elements identities and shared collection components](0185-elements-s25-refined-identities.md)
