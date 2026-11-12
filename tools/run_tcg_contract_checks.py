@@ -52,6 +52,7 @@ BUNDLED_MOD_CHECKS.add("mod_hierarchy")
 BUNDLED_MOD_CHECKS.add("cross_ruleset_conformance")
 BUNDLED_MOD_CHECKS.add("action_ui_context")
 BUNDLED_MOD_CHECKS.add("elements_season_pages")
+BUNDLED_MOD_CHECKS.add("elements_inventory_upgrade")
 BUNDLED_MOD_CHECKS.add("elements_s25_native")
 BUNDLED_MOD_CHECKS.add("elements_s25_refinement")
 BUNDLED_MOD_CHECKS.add("elements_extension")
@@ -59,6 +60,7 @@ BUNDLED_MOD_CHECKS.add("elements_oracle_extension")
 BUNDLED_MOD_CHECKS.add("elements_s25_quanta")
 CHECKS = {
     "campaign_arrow_gutters": (["tools/verify_campaign_arrow_gutters.tscn"], r"^CAMPAIGN ARROW GUTTERS: [0-9]+ checks; 0 failures$"),
+    "elements_inventory_upgrade": (["tools/verify_elements_inventory_upgrade.tscn"], r"^ELEMENTS INVENTORY UPGRADE: [0-9]+ checks; 0 failures$"),
     "elements_shared_inventory": (["tools/verify_elements_shared_inventory.tscn"], r"^ELEMENTS SHARED INVENTORY: [0-9]+ checks; 0 failures$"),
     "elements_s25_quanta": (["tools/verify_elements_s25_quanta.tscn"], r"^ELEMENTS S25 QUANTA: [0-9]+ checks; 0 failures$"),
     "elements_oracle_extension": (["tools/verify_elements_oracle_extension.tscn"], r"^ELEMENTS ORACLE EXTENSION: [0-9]+ checks; 0 failures$"),

@@ -517,3 +517,6 @@ the expanded Oracle pool. See the [quanta/spoils audit](../../docs/audit/2026-11
 Shared ownership, mixed Classic/season play, native active abilities and the durable
 result-save gate now follow [ADR 0188](../../docs/architecture/decisions/0188-elements-shared-inventory-and-native-activations.md).
 The canonical inventory retains season cards when the extension is disabled.
+Settled legacy receipts are normalized through the season decoder before shared
+import, preserving the retained source and balances; failed imports block mutation
+and can be retried after storage recovery. See [ADR 0189](../../docs/architecture/decisions/0189-inventory-upgrade-validation-and-menu-entrypoints.md).

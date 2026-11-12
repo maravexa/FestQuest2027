@@ -28,7 +28,6 @@ const TournamentRecovery = preload("res://icons_tcg/scripts/persistence/tcg_tour
 var _tournament_record: Dictionary = {}
 const SessionRecovery = preload("res://icons_tcg/scripts/persistence/tcg_session_coordinator.gd")
 const SessionCodec = preload("res://icons_tcg/scripts/persistence/tcg_match_snapshot_codec.gd")
-var _resume_match_button: Button
 
 const CARD_BATTLE_PATH: String = "res://icons_tcg/scenes/card_battle.tscn"
 const GUILD_SELECT_PATH: String = "res://icons_tcg/scenes/guild_select.tscn"
@@ -178,16 +177,6 @@ var _mp_tournament_instance: Control = null
 func _ready() -> void:
 	preload("res://shared/ui/design/main_menu_layout.gd").install.call_deferred(self)
 	_setup_tcg_menu_styling()
-	_resume_match_button = Button.new()
-	_resume_match_button.name = "ResumeMatchButton"
-	_resume_match_button.text = "RESUME MATCH"
-	_resume_match_button.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_quickplay_btn.get_parent().add_child(_resume_match_button)
-	_quickplay_btn.get_parent().move_child(_resume_match_button, _quickplay_btn.get_index())
-	_resume_match_button.pressed.connect(_resume_saved_match)
-	_refresh_resume_entry.call_deferred()
-	_profile().profile_switched.connect(func(_id: String, _name: String): _refresh_resume_entry())
-	_profile().profile_created.connect(func(_name: String): _refresh_resume_entry())
 	# Menu music. Unconditional on purpose: this controller is the Icons TCG root, so it is the one
 	# screen every route into the game passes through — the standalone build boots straight here,
 	# and returning from a battle or the CyberGIRL lands here too. play_music() no-ops on the track
@@ -322,7 +311,7 @@ func _on_theme_changed(context_id: StringName) -> void:
 func _apply_theme() -> void:
 	var t: UITheme = UIThemeMgr.get_theme(&"tcg_menu")
 	MenuStyle.apply_themed_background(self, t)
-	for btn: Button in [_campaign_btn, _quickplay_btn, _multiplayer_btn, _mods_btn, _resume_match_button]:
+	for btn: Button in [_campaign_btn, _quickplay_btn, _multiplayer_btn, _mods_btn]:
 		if is_instance_valid(btn):
 			MenuStyle.apply_button_theme(btn, t)
 	# Title words (ICONS / & / MINIONS) restyle from the per-word title_word_<i> styles.
@@ -567,7 +556,6 @@ func _hide_current_menu() -> void:
 		_menu_container.visible = false
 
 func _restore_after_submenu() -> void:
-	_refresh_resume_entry()
 	if _profile_bar != null:
 		_profile_bar.visible = _mods_instance == null
 	if _mods_instance != null:
@@ -1716,24 +1704,6 @@ func _offer_ruleset_onboarding(intentional_entry: bool = false) -> void:
 		provider.offer_onboarding(self, intentional_entry)
 
 
-func _refresh_resume_entry() -> void:
-	if not is_instance_valid(_resume_match_button):
-		return
-	var pending := PostMatchBatch.read_current()
-	if pending.error != OK or pending.get("found", false):
-		_resume_match_button.visible = true
-		_resume_match_button.text = "FINISH REWARDS" if pending.error == OK else "REWARD RECOVERY"
-		return
-	var record: Dictionary = SessionRecovery.read_current()
-	if record.get("error",OK)==OK and not record.get("found",false):
-		var bracket:=TournamentRecovery.read_current()
-		if bracket.error!=OK or bracket.get("found",false):
-			_resume_match_button.visible=true
-			_resume_match_button.text="RESUME TOURNAMENT" if bracket.error==OK else "TOURNAMENT RECOVERY"
-			return
-	_resume_match_button.visible = bool(record.get("found", false)) or int(record.get("error", OK)) != OK
-	_resume_match_button.text = ("FINISH MATCH" if record.get("session", {}).get("context", {}).has("terminal") else "RESUME MATCH") if int(record.get("error", OK)) == OK else "MATCH RECOVERY"
-
 func _session_notice(message: String) -> void:
 	var dialog := StyledConfirmDialog.new()
 	dialog.setup("Match recovery", message, "OK", "Close")
@@ -1743,7 +1713,14 @@ func _session_notice(message: String) -> void:
 func _allow_new_recovery_match(config: Dictionary, require_empty: bool = true) -> bool:
 	var rewards := PostMatchBatch.read_current()
 	if rewards.error != OK or rewards.get("found", false):
-		_session_notice("Finish the pending match rewards before starting another match." if rewards.error == OK else "Pending rewards could not be read; the saved file is preserved.")
+		if rewards.error != OK:
+			_session_notice("Pending rewards could not be read; the saved file is preserved.")
+		else:
+			var dialog:=StyledConfirmDialog.new()
+			dialog.name="PendingRewardRecovery"
+			dialog.setup("Saved rewards", "Finish the pending match rewards before starting another match.", "Finish Rewards", "Cancel")
+			dialog.confirmed.connect(_resume_saved_match)
+			add_child(dialog);dialog.popup()
 		_restore_after_submenu()
 		return false
 	var bracket:=TournamentRecovery.read_current()
@@ -1817,7 +1794,6 @@ func _resume_saved_match() -> void:
 			if bracket.error!=OK:_session_notice(str(bracket.message));return
 			if bracket.get("found",false):_resume_tournament_record(bracket.record);return
 		_session_notice(str(record.get("message", "No saved match is available.")))
-		_refresh_resume_entry()
 		return
 	if not SessionRecovery.valid_launch_context(record.session.context):
 		_session_notice("The saved match launch settings are unsupported or missing content. The save has been preserved.")

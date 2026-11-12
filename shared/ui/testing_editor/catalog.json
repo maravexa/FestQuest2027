@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "5df46779163b65be2b7a8ea28f31a8a5d748c5a7b46e874fcca8fd51e02e3c33"
+      "sha256": "27ad67ca95e723d5f621e7cdec3b24bf27349ea6cc4266e44bbe049de7dfd26a"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -15,6 +15,54 @@
     }
   },
   "entries": [
+    {
+      "id": "tcg:campaign_arrow_gutters",
+      "runner": "tcg",
+      "selector": "campaign_arrow_gutters",
+      "label": "Campaign arrow gutters",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "tools/verify_campaign_arrow_gutters.tscn"
+        ]
+      ],
+      "marker": "^CAMPAIGN ARROW GUTTERS: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:elements_inventory_upgrade",
+      "runner": "tcg",
+      "selector": "elements_inventory_upgrade",
+      "label": "Elements inventory upgrade",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_inventory_upgrade.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS INVENTORY UPGRADE: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:elements_shared_inventory",
+      "runner": "tcg",
+      "selector": "elements_shared_inventory",
+      "label": "Elements shared inventory",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_shared_inventory.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS SHARED INVENTORY: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
     {
       "id": "tcg:elements_s25_quanta",
       "runner": "tcg",

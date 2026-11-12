@@ -139,6 +139,11 @@ Season gating narrows what menus expose at read boundaries; it must not delete o
 
 `IconsSaveManager` owns current jukebox preferences and delegates old save-slot history/sandbox fields to [`legacy_plugin_state.gd`](../../../icons_tcg/scripts/persistence/legacy_plugin_state.gd). Compatibility methods and payload keys remain loadable, but they do not record into or restore the active profile's `MatchHistoryMgr` history.
 
+Saved match, tournament and pending reward recovery is offered within existing play
+flows. Recovery state does not add top-level menu buttons. Pending rewards must
+finish before a new match can replace them; unreadable saves are preserved and
+block replacement. See [ADR 0189](../../architecture/decisions/0189-inventory-upgrade-validation-and-menu-entrypoints.md).
+
 ## Match history and replay
 
 [`MatchReplayRecorder`](../../../icons_tcg/scripts/match/match_replay_recorder.gd) records spectator-perspective snapshots, rendered log lines, and structured combat events. Its version-1 record is `{header, log, events, snapshots}`; the header includes build/version/result and timing. Replay IDs come from a private map rather than mutating LAN IDs. Playback renders snapshots and is not engine resimulation or a resumable match save.

@@ -127,3 +127,9 @@ Chroma preservation, the actual shared reel machine, all atomic replacement boun
 repeat-payment refusal and Oracle coverage. With `--visible` and
 `TCG_CONFORMANCE_CAPTURE_DIR`, it captures the real starter Mark squares and shared
 S25 reels. It requires current retained native artifacts and isolated imports.
+
+`elements_inventory_upgrade` exercises nonempty settled S25 JSON receipts through
+shared inventory import, schema-one compatibility, once-only ownership, malformed
+receipt rejection, failed atomic writes, retry, both campaign seasons and absence
+of injected main-menu recovery buttons. `championship_rewards` also checks pending
+reward recovery from the existing play flow after a process restart.

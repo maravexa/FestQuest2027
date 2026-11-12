@@ -395,7 +395,7 @@ geometry. Physical Android rendering/performance and standard tournament save ti
 outside this check. See [ADR 0152](../../architecture/decisions/0152-android-save-boundaries.md).
 
 `championship_rewards` covers the standard/tournament pending-plan owner, ten frozen spins,
-original bounty guarantees, final-write interruption/restart, actual Finish Rewards routing,
+original bounty guarantees, final-write interruption/restart, Finish Rewards routing through an existing play flow without injecting a main-menu button,
 partial background flush and duplicate protection. See [ADR 0153](../../architecture/decisions/0153-standard-and-championship-reward-batches.md), which supersedes the tournament exclusion in ADR 0152.
 
 ### Android dialog, tracker and shield regression

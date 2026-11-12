@@ -669,7 +669,7 @@ func _merge_season_inventory() -> bool:
 	var season_catalog=load("res://mods/iconic_elements/scripts/seasons/s25_catalog.gd").for_rewards(_persisted_cards())
 	var validator=load("res://mods/iconic_elements/scripts/seasons/s25_collection.gd").new()
 	validator.catalog=season_catalog
-	if season_catalog==null or not validator._valid(read.data):error="The season inventory is unsupported. Its files were preserved.";return false
+	if season_catalog==null or not validator._valid(season_catalog.plain(read.data)):error="The season inventory is unsupported. Its files were preserved.";return false
 	var candidate:Dictionary=_state.duplicate(true)
 	for id:String in read.data.owned:candidate.owned[id]=int(candidate.owned.get(id,0))+int(read.data.owned[id])
 	var ids:Dictionary={}
