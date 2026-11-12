@@ -94,4 +94,10 @@ func run()->void:
  check(screen._save_complete and screen._action_btn.text=="CONTINUE" and Store.read(ProfileMgr.get_profile_path("durable-fixture.json")).data.get("complete",false),"Continue appears only after successful durable write")
  screen._on_action_pressed();check(sound_count==1,"Continue invokes its audible confirmation exactly once")
  screen.queue_free();await frames()
+ var calls:=[0]
+ var retired:=PostGameController.new();retired.configure_reward_source({"finish":func()->bool:calls[0]+=1;return true});add_child(retired);await frames(3)
+ retired._configure_actions();retired._begin_reward_save();remove_child(retired)
+ await frames(4)
+ check(calls[0]==0,"retiring the results view during the painted save boundary cannot invoke a stale finisher")
+ retired.queue_free();await frames()
  print("ELEMENTS SHARED INVENTORY: %d checks; %d failures"%[checks,failures]);AudioMgr.request_quit(1 if failures else 0)

@@ -5,6 +5,8 @@ const ROOT := "res://mods/iconic_elements/native/s25-bin/"
 const CLASS_NAME := &"IconicElementsS25Native"
 const CATALOG := "iconic_s25_v1"
 const SeasonContract = preload("res://mods/iconic_elements/scripts/seasons/season_content_contract.gd")
+static var _pack_hashes:Dictionary={}
+static var _pack_revision:=-1
 var error := ""
 var artifact: Dictionary = {}
 var _native: Object
@@ -76,6 +78,7 @@ static func installed_record(frozen: Dictionary = {}) -> Dictionary:
 	return record.duplicate(true)
 
 static func library_hash(path:String)->String:
+	RuntimeWorkMetrics.record(&"s25.library_hash", 0)
 	# Desktop extensions are real siblings of the pack. Check the actual external input first.
 	if OS.get_name()!="Android" and not OS.has_feature("editor"):
 		var external:String=OS.get_executable_path().get_base_dir().path_join(path.trim_prefix("res://"))
@@ -84,8 +87,22 @@ static func library_hash(path:String)->String:
 	# ABI library normally, rather than copying a resource-path .so into its dynamic cache. APK validation
 	# separately checks those bytes against the ABI library; loaded metadata confirms content.
 	var input:String=path.get_base_dir()+"/library-hash-input.bin"
-	if OS.get_name()=="Android" and FileAccess.file_exists(input):return FileAccess.get_sha256(input)
-	return FileAccess.get_sha256(path) if FileAccess.file_exists(path) else ""
+	if OS.get_name()=="Android" and FileAccess.file_exists(input):return _hash_input(input,true)
+	return _hash_input(path,false) if FileAccess.file_exists(path) else ""
+
+## APK resources are immutable between content mounts. Desktop/source checks stay live.
+static func _hash_input(path:String,immutable_pack:bool)->String:
+	if not immutable_pack:
+		RuntimeWorkMetrics.record(&"s25.hash_read",0)
+		return FileAccess.get_sha256(path)
+	var revision:int=ModLoader.content_revision
+	if revision!=_pack_revision:_pack_hashes.clear();_pack_revision=revision
+	if not _pack_hashes.has(path):
+		RuntimeWorkMetrics.record(&"s25.hash_read",0)
+		var digest:String=FileAccess.get_sha256(path)
+		if digest.is_empty():return ""
+		_pack_hashes[path]=digest
+	return str(_pack_hashes[path])
 
 static func declaration(record: Dictionary) -> Dictionary:
 	if not valid_record(record): return {}

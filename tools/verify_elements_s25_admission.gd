@@ -30,7 +30,7 @@ func run()->void:
  check(Registry.admission({"quest":7}).get("ok",false),"availability unlocks without a False Gods victory")
  menu=load("res://mods/iconic_elements/scenes/main_menu.tscn").instantiate();add_child(menu);await frames(35)
  check(menu.find_child("CampaignSeasonPages",true,false).page_ids()==[&"original",&"s25"],"actual production registry adds the complete S25 region")
- var host:Node=menu._get_s25_host();check(host.collection.choose_starter(4)==OK,"S25 owned starter")
+ var host:Node=menu._get_s25_host();check(host.ensure_loaded(),"explicit fixture loads the optional host");check(host.collection.choose_starter(4)==OK,"S25 owned starter")
  menu._cycle_season(1);await get_tree().create_timer(.25).timeout;await frames()
  host.start_level(0);await frames(3)
  check(host.engine!=null and host.session.has_active(),"production level starts through owned atomic admission")

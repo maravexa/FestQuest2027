@@ -29,7 +29,7 @@ def main() -> int:
     parser.add_argument('--jobs', type=int, default=2)
     args = parser.parse_args()
     environment = build_native.build_environment()
-    environment['ICONIC_ELEMENTS_RULES_REVISION'] = build_native.build_version()
+    environment['ICONIC_ELEMENTS_RULES_REVISION'] = json.loads((HERE.parent/'data/seasons/s25_rules_revision.json').read_text())['rules_revision']
     subprocess.run([sys.executable, str(HERE/'verify_vendor.py')], check=True)
     identity, data = generate_s25_native.load()
     if len(data['cards']) != 197:

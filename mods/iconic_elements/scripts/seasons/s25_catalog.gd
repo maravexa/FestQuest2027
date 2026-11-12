@@ -9,6 +9,7 @@ const SOURCE_FACTIONS={"bc":1,"sl":2,"tf":3,"il":4,"gg":5,"mg":6}
 const LEVEL_NAMES=["Legend","Demi God","Younger God","Neo God","Elder God","Void Mother"]
 const LEGACY_LEVELS=[0,1,2,3,4,6]
 const IDENTITY_PATH="res://mods/iconic_elements/data/seasons/s25_identity.json"
+static var _reward_templates:Array[Dictionary]=[]
 var cards:Dictionary={}
 var decks:Dictionary={}
 var rules:Dictionary={}
@@ -18,6 +19,7 @@ var read_only:=true
 var _native_count:=0
 var _backend:RefCounted
 var _source_ids:Dictionary={}
+var _deferred_starters:=false
 
 static func plain(value:Variant)->Variant:
  if value is Dictionary:
@@ -32,15 +34,28 @@ static func plain(value:Variant)->Variant:
  return value
 
 static func for_rewards(original_cards:Dictionary)->RefCounted:
- var payload:Variant=JSON.parse_string(FileAccess.get_file_as_string("res://mods/iconic_elements/data/seasons/s25_rewards.json"))
+ var source:String=FileAccess.get_file_as_string("res://mods/iconic_elements/data/seasons/s25_rewards.json")
+ var signature:String=source.sha256_text()
+ for entry:Dictionary in _reward_templates:
+  if signature==entry.signature and original_cards==entry.originals:
+   return load("res://mods/iconic_elements/scripts/seasons/s25_catalog.gd").new({}, {}, original_cards, entry.template)
+ var payload:Variant=JSON.parse_string(source)
  if not payload is Dictionary or payload.get("version")!=1:return null
  var snapshot:Dictionary={"ok":true,"cards":payload.cards.duplicate(true),"count":210,"base_only":true,"refinement_version":1}
  for code:int in RESOURCE_CODES:
   var resource:Dictionary=original_cards.get("etg_v_%d"%code,{})
   if resource.is_empty():return null
   snapshot.cards.append(resource.duplicate(true))
- return load("res://mods/iconic_elements/scripts/seasons/s25_catalog.gd").new({},snapshot)
-func _init(frozen:Dictionary={},snapshot:Dictionary={})->void:
+ var result:RefCounted=load("res://mods/iconic_elements/scripts/seasons/s25_catalog.gd").new({},snapshot,original_cards)
+ if result.error.is_empty():
+  _reward_templates.append({"signature":signature,"originals":original_cards.duplicate(true),"template":{"cards":result.cards.duplicate(true),"sources":result._source_ids.duplicate(),"rules":result.rules.duplicate(true)}})
+  if _reward_templates.size()>4:_reward_templates.pop_front()
+ return result
+func _init(frozen:Dictionary={},snapshot:Dictionary={},reward_originals:Dictionary={},reward_template:Dictionary={})->void:
+ if not reward_template.is_empty():
+  cards=reward_template.cards.duplicate(true);_source_ids=reward_template.sources.duplicate();rules=reward_template.rules.duplicate(true)
+  _native_count=210;_deferred_starters=true
+  return
  var native:Dictionary=plain(snapshot)
  if snapshot.is_empty():
   _backend=BackendScript.new(frozen)
@@ -48,13 +63,15 @@ func _init(frozen:Dictionary={},snapshot:Dictionary={})->void:
   native=plain(_backend.request({"cmd":"catalog"}))
  if not native.get("ok",false) or native.get("count") not in [197,210,675] or native.get("base_only")!=true:error="The installed S25 catalogue is incomplete.";return
  _native_count=int(native.count)
- var classic_catalog=preload("res://mods/iconic_elements/scripts/catalog.gd").new()
+ var originals:Dictionary=reward_originals
+ if originals.is_empty():originals=preload("res://mods/iconic_elements/scripts/catalog.gd").new()._original_cards
+ _deferred_starters=not reward_originals.is_empty()
  for raw:Dictionary in native.cards:
   var card:Dictionary=raw.duplicate(true)
   if int(card.code) < 2500 or int(card.code) >= 3000:
    if int(card.code) not in RESOURCE_CODES:
     var original_id:String="etg_v_%d"%int(card.code)
-    var classic:Dictionary=classic_catalog._original_cards.get(original_id,{}).duplicate(true)
+    var classic:Dictionary=originals.get(original_id,{}).duplicate(true)
     if classic.is_empty():error="The extension contains an unknown Classic card.";return
     classic.merge(card,true);classic.id=original_id
     classic.source_faction=0;classic.source_class="CLASSIC";classic.source_rarity=int(classic.rarity)
@@ -74,13 +91,13 @@ func _init(frozen:Dictionary={},snapshot:Dictionary={})->void:
   cards[id]=card;_source_ids[str(card.source_id)]=id
  # Read-only inventory presentation includes Classic even for an older frozen match.
  # Native start still checks its own exact retained card membership.
- for id:String in classic_catalog._original_cards:
+ for id:String in originals:
   if cards.has(id):continue
-  var card:Dictionary=classic_catalog._original_cards[id].duplicate(true)
+  var card:Dictionary=originals[id].duplicate(true)
   card.source_faction=0;card.source_class="CLASSIC";card.source_rarity=int(card.rarity)
   cards[id]=card
  rules={"mode":"s25","native_catalog":BackendScript.CATALOG,"version":1,"source_digest":str(_backend.artifact.source_digest) if _backend!=null else "","content_digest":str(_backend.artifact.content_digest) if _backend!=null else "","base_only":true}
- _build_starters()
+ if not _deferred_starters:_build_starters()
 
 func enrich_descriptions()->bool:return error.is_empty() and cards.size() in [197,210,675]
 func original_definitions()->Dictionary:return cards.duplicate(true)
@@ -99,6 +116,7 @@ func _pool(faction:int,kind:String)->Array:
  result.sort_custom(func(a:Dictionary,b:Dictionary)->bool:return int(a.source_rarity)<int(b.source_rarity) if a.source_rarity!=b.source_rarity else str(a.source_id)<str(b.source_id))
  return result
 func _build_starters()->void:
+ _deferred_starters=false
  for faction in range(1,7):
   var ids:Array=[]
   for rule:Array in [["MINION",2,6],["ICON",3,2],["GEAR",3,2],["SPECIAL",3,2]]:
@@ -118,10 +136,15 @@ func _build_starters()->void:
   if not invalid.is_empty():error=invalid;return
   var id:="s25_starter_%d"%faction
   decks[id]={"id":id,"name":LABELS[faction]+" Starter","mark":FACTION_MARKS[faction],"cards":ids,"valid":true,"season":"s25","group":"starter"}
-func starter_definition(faction:int)->Dictionary:return decks.get("s25_starter_%d"%faction,{}).duplicate(true)
+func starter_definition(faction:int)->Dictionary:
+ if _deferred_starters:_build_starters()
+ return decks.get("s25_starter_%d"%faction,{}).duplicate(true)
 func starter_deck(faction:int)->Array:return starter_definition(faction).get("cards",[]).duplicate()
-func deck_definition(id:String)->Dictionary:return decks.get(id,{}).duplicate(true)
+func deck_definition(id:String)->Dictionary:
+ if _deferred_starters:_build_starters()
+ return decks.get(id,{}).duplicate(true)
 func deck_definitions(group:String="")->Array[Dictionary]:
+ if _deferred_starters:_build_starters()
  var result:Array[Dictionary]=[]
  for deck:Dictionary in decks.values():
   if group.is_empty() or deck.group==group:result.append(deck.duplicate(true))

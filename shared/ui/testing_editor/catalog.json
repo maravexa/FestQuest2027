@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "27ad67ca95e723d5f621e7cdec3b24bf27349ea6cc4266e44bbe049de7dfd26a"
+      "sha256": "fede57523fb54282f30518fe2f41bd416f12253ac3f218896e849a980fff8a25"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -27,6 +27,22 @@
         ]
       ],
       "marker": "^CAMPAIGN ARROW GUTTERS: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:elements_navigation_performance",
+      "runner": "tcg",
+      "selector": "elements_navigation_performance",
+      "label": "Elements navigation performance",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_elements_navigation_performance.tscn"
+        ]
+      ],
+      "marker": "^ELEMENTS NAVIGATION PERFORMANCE: [0-9]+ checks; 0 failures$",
       "tags": "",
       "requires_visible": false,
       "scene_stages": 1

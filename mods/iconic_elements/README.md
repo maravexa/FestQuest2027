@@ -520,3 +520,5 @@ The canonical inventory retains season cards when the extension is disabled.
 Settled legacy receipts are normalized through the season decoder before shared
 import, preserving the retained source and balances; failed imports block mutation
 and can be retried after storage recovery. See [ADR 0189](../../docs/architecture/decisions/0189-inventory-upgrade-validation-and-menu-entrypoints.md).
+
+Navigation work follows [ADR 0190](../../docs/architecture/decisions/0190-elements-navigation-work-and-spawn-timing.md): optional season pages build when selected, Oracle inspection retains its board, and loading gates show a painted veil/spinner. Navigation does not add saves; terminal rewards still commit before Continue. New refined S25 creatures have Classic spawn timing without awakening immunity. Older runs keep their exact retained engine.

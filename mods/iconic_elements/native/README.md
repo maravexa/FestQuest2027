@@ -348,3 +348,5 @@ The normal headless runner excludes the explicitly selected development fixture
 `elements_s25_native` and visible-only cases. CI builds and checks the development
 fixture separately, then uses the sealed S25 slot for production checks. Do not
 replace Original's production library to satisfy a development prerequisite.
+
+The sealed S25 builder owns its independent rules revision in `../data/seasons/s25_rules_revision.json`. Its revision is checked by release payload preparation; it does not retag the Original binary. Current refined spawn timing and retained-engine boundaries are recorded in [ADR 0190](../../../docs/architecture/decisions/0190-elements-navigation-work-and-spawn-timing.md).

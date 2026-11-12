@@ -1135,7 +1135,7 @@ func _on_action_pressed() -> void:
 	back_requested.emit()
 
 func _begin_reward_save() -> void:
-	if _saving or _save_complete or _spins_pending(): return
+	if not is_inside_tree() or _saving or _save_complete or _spins_pending(): return
 	_saving = true
 	var generation := _save_generation
 	_save_failed = false
@@ -1148,8 +1148,11 @@ func _begin_reward_save() -> void:
 	_save_spinner.show()
 	_refresh_action_button()
 	# Paint SAVING before the durable transaction; never advertise success speculatively.
-	await get_tree().process_frame
-	await get_tree().process_frame
+	var tree:=get_tree()
+	await tree.process_frame
+	if not is_inside_tree() or generation!=_save_generation:return
+	await tree.process_frame
+	if not is_inside_tree() or generation!=_save_generation:return
 	var finish: Callable = _reward_source.get("finish", Callable())
 	var saved: bool = bool(await finish.call()) if finish.is_valid() else true
 	if not is_inside_tree() or generation != _save_generation: return

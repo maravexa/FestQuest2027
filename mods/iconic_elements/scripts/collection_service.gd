@@ -27,6 +27,7 @@ var _inventory_cards:Dictionary={}
 
 func configure(source_catalog) -> void:
 	catalog = source_catalog
+	_inventory_cards = {}
 	CurrencyMgr.register_currency(CURRENCY_ID, {"name": "Electrum", "symbol_overlay": "e"})
 	_register_profile_providers()
 	load_profile()
@@ -42,7 +43,8 @@ func register_profile_providers() -> void:
 	_register_profile_providers()
 
 func load_profile() -> bool:
-	_inventory_cards = catalog.inventory_definitions() if catalog.has_method("inventory_definitions") else catalog.cards
+	if _inventory_cards.is_empty():
+		_inventory_cards = catalog.inventory_definitions() if catalog.has_method("inventory_definitions") else catalog.cards
 	_scope = ProfileMgr.get_profile_dir()
 	error = ""
 	_state = {}

@@ -35,9 +35,12 @@ var _closed := false
 
 func configure(source: RefCounted) -> void:
 	catalog = source
-	service.configure(source)
 
 func _ready() -> void:
+	var gate=preload("res://shared/ui/menu_readiness.gd").begin(self,_close)
+	await gate.painted()
+	if not is_inside_tree() or is_queued_for_deletion():return
+	service.configure(catalog)
 	if AV.private_enabled(): AudioMgr.require_original_sfx(self)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var background := ColorRect.new()
@@ -154,6 +157,8 @@ func _ready() -> void:
 	ProfileMgr.profile_switched.connect(func(_id: String, _name: String) -> void: closed.emit())
 	ProfileMgr.profile_created.connect(func(_name: String) -> void: closed.emit())
 	ProfileMgr.profile_deleted.connect(func() -> void: closed.emit())
+
+	gate.finish()
 
 func _exit_tree() -> void:
 	AV.cancel_owner(get_instance_id())

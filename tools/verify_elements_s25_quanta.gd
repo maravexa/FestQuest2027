@@ -30,6 +30,7 @@ func profile(label:String,classic:RefCounted)->void:
  ProfileMgr.create_profile(label,"res://icons_tcg/data/test/test_player_deck.tres")
  var common:=Common.new();common.configure(classic);check(common.choose_starter(6)==OK,"Classic profile starter")
 func run()->void:
+ ModLoader.set_mod_enabled("iconic_elements",true);ModLoader.set_mod_enabled("iconic_elements_s25",true)
  var classic:=Classic.new();classic.rebuild(CardDatabase.get_all_cards())
  var catalog:=Catalog.new();catalog.attach_checked_artwork()
  check(catalog.error.is_empty(),"current native catalogue")
@@ -45,7 +46,13 @@ func run()->void:
   profile("Starter mark %d"%faction,classic)
   var service:=Collection.new();service.configure(catalog);check(service.choose_starter(faction)==OK,"playable elemental starter %d"%faction)
   var standard:Dictionary=service.active_deck();var marked:int=Catalog.FACTION_MARKS[faction]
-  var broken:Dictionary=service.state();broken.decks[0].mark=0
+  var broken:Dictionary=service.state()
+  for row:Dictionary in broken.decks:
+   if row.id==standard.id:row.mark=0
+  var common_image:Dictionary=Store.read(ProfileMgr.get_profile_path(Common.FILE_NAME)).data
+  common_image.decks=broken.decks.duplicate(true)
+  common_image.s25_inventory_import.legacy_inventory_digest=Common.inventory_digest(broken)
+  check(Store.write(ProfileMgr.get_profile_path(Common.FILE_NAME),common_image)==OK,"consistent captured shared zero-mark inventory")
   check(Store.write(ProfileMgr.get_profile_path(Collection.FILE_NAME),broken)==OK,"captured untouched zero-mark starter")
   check(service.load_profile() and int(service.active_deck().mark)==marked,"legacy starter repairs to its real faction mark")
   check(service.state().owned==broken.owned and service.active_deck().cards==standard.cards,"mark repair preserves ownership and card order")
@@ -89,6 +96,10 @@ func run()->void:
  screen._on_action_pressed()
  check(screen._slot_machine.is_spinning() and service.balance()==paid and service.state().owned==before,"actual reel machine starts with rewards staged")
  await screen._slot_machine.finished
+ var save_deadline:int=Time.get_ticks_msec()+8000
+ while not screen._save_complete and not screen._save_failed and Time.get_ticks_msec()<save_deadline:await get_tree().process_frame
+ check(screen._save_complete,"reel completion waits for the actual durable result")
+ if not screen._save_complete:screen.queue_free();AudioMgr.request_quit(1);return
  var saved:Dictionary=Store.read(scope.path_join(Flow.RECEIPT_FILE)).data.matches[engine.match_id]
  var roll:Dictionary=saved.spin_results[0];var prize_id:String=str(roll.card_id)
  check(prizes.size()==1 and str(prizes[0].id)==prize_id and prize_id in eligible,"real reel triple awards its defeated S25 card")
@@ -116,6 +127,6 @@ func run()->void:
  var oracle:=Oracle.new();oracle.configure(classic)
  var oracle_pool:Array=[]
  for element in range(1,13):oracle_pool.append_array(oracle.eligible_cards(element,false))
- check(catalog.cards.values().filter(func(card:Dictionary)->bool:return int(card.code)>=2500).all(func(card:Dictionary)->bool:return str(card.id) in oracle_pool),"one existing Oracle pool includes all 197 enabled S25 cards")
+ check(catalog.cards.values().filter(func(card:Dictionary)->bool:return int(card.code) in range(2500,2697)).all(func(card:Dictionary)->bool:return str(card.id) in oracle_pool),"one existing Oracle pool includes all 197 enabled S25 cards")
  check(FileAccess.get_sha256(ProfileMgr.get_profile_path(Common.FILE_NAME))!=original_sha,"shared progression receives the authoritative win")
  print("ELEMENTS S25 QUANTA: %d checks; %d failures"%[checks,failures]);AudioMgr.request_quit(1 if failures else 0)

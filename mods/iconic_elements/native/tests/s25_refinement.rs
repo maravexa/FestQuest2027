@@ -375,3 +375,26 @@ fn pinned_classic_cards_keep_their_combat_and_rng_in_the_extension_runtime() {
   assert_eq!(original.upto(1000000),extended.upto(1000000));
  }
 }
+
+#[test]
+fn fresh_refined_creatures_are_targetable_and_attack_without_an_extra_sleep_turn() {
+ let mut g=game();g.get_player_mut(1).quanta=[30;12];
+ let target=g.new_thing(code("il_legion_recruit"),2);
+ assert!(s::creatures::spawn(&mut g,target,2));
+ assert!(!g.s25.awakening.contains(&target));
+ let spell_code=etg::card::OrigSet.data.iter().find(|c|c.name()=="Fire Bolt" && !c.upped()).unwrap().code;
+ let spell=g.new_thing(spell_code,1);assert!(g.addCard(1,spell)>=0);
+ assert!(g.canactive(spell));assert!(g.can_target(spell,target));
+ let hp=g.truehp(target);g.next(1,spell,target,true);
+ assert!(g.getIndex(target)<0 || g.truehp(target)<hp);
+ let fresh=g.new_thing(code("il_legion_recruit"),1);
+ assert!(s::creatures::spawn(&mut g,fresh,1));
+ assert!(!g.s25.awakening.contains(&fresh));
+ assert_eq!(g.get(fresh,Stat::casts),0); // Preserve Classic's activation readiness.
+ let before=g.get(2,Stat::hp);let damage=g.trueatk(fresh);
+ s::refinement::attack(&mut g,fresh,&ProcData::default());
+ assert_eq!(g.get(2,Stat::hp),before-damage);
+ g.set(fresh,Flag::immaterial,true);
+ let enemy_spell=g.new_thing(spell_code,2);assert!(g.addCard(2,enemy_spell)>=0);
+ assert!(!g.can_target(enemy_spell,fresh)); // Genuine protection still applies.
+}

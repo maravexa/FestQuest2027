@@ -403,7 +403,7 @@ func _build_review(screen: PostGameController) -> void:
 
 func engine_catalog()->RefCounted:
 	var source=preload("res://mods/iconic_elements/scripts/catalog.gd").new()
-	source.rebuild(CardDatabase.get_all_cards());source.enable_season_inventory()
+	source.cards=engine.cards.duplicate(true)
 	return source
 
 func _continue_sound()->void:

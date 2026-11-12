@@ -33,6 +33,9 @@ const MUSIC_TRACKS: Array[Dictionary] = [
 	{"id": MUSIC_FALSE_GOD, "path": "res://mods/iconic_elements/assets/music/etg_false_god.mp3", "title": "False God", "gain_db": -5.9},
 ]
 
+var _menu_rebuilding:=false
+var _menu_oracle:RefCounted
+var _oracle_revision:=-1
 var _season_id:StringName=&"original"
 var _season_pages:Control
 var _s25_host:Node
@@ -147,6 +150,7 @@ func _finish_ready() -> void:
 	ProfileMgr.profile_deleted.connect(_reload_profile, CONNECT_DEFERRED)
 
 func _reload_profile() -> void:
+	_menu_oracle=null
 	_cancel_recovery_restore()
 	if _s25_host!=null and _s25_host.owns_overlay(_overlay):_s25_host.close_overlay()
 	if _s25_host!=null:_s25_host.invalidate()
@@ -216,6 +220,7 @@ func _finish_menu_transition(generation: int) -> void:
 		await get_tree().process_frame
 
 func _build_menu() -> void:
+	var phase_started:=Time.get_ticks_usec()
 	_begin_menu_transition()
 	collection.load_profile()
 	_menu = Style.margin(self, int(ProfileBar.BAR_BOTTOM + 24))
@@ -273,8 +278,10 @@ func _build_menu() -> void:
 	_layout_campaign.call_deferred()
 	if OS.has_feature("private_elements_audio") and not OS.has_feature("private_elements_audio_bundled"):
 		Style.button(layout, "PRIVATE AUDIO", _open_private_audio, Style.GOLD)
+	RuntimeWorkMetrics.record(&"elements.menu.build",Time.get_ticks_usec()-phase_started)
 
 func _build_levels(parent: Node) -> void:
+	var phase_started:=Time.get_ticks_usec()
 	var vision := Oracle.new()
 	vision.configure(catalog)
 	_campaign_vision_remaining = vision.vision_remaining()
@@ -310,19 +317,18 @@ func _build_levels(parent: Node) -> void:
 		_build_poster(levels, level, id, campaign_tier, accent, opponent, unlocked, identity, str(art_id))
 	var admission:Dictionary=_s25_admission()
 	if admission.get("ok",false):
-		var host:Node=_get_s25_host()
-		if host.ensure_loaded():
-			pages.add_page(&"s25",host.build_level_page())
-			_season_arrows=Control.new();_season_arrows.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);_season_arrows.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(_season_arrows)
-			for direction:int in [-1,1]:
-				var arrow:Button=preload("res://shared/ui/campaign_page_arrows.gd").make("◄" if direction<0 else "►",direction,direction<0,"Q" if direction<0 else "E",_cycle_season)
-				arrow.name="PreviousSeason" if direction<0 else "NextSeason";_season_arrows.add_child(arrow)
-			pages.resized.connect(_layout_season_arrows)
-			pages.input_mode_changed.connect(func(mode:String)->void:preload("res://shared/ui/campaign_page_arrows.gd").update_hints(_season_arrows.get_children(),mode))
-			preload("res://shared/ui/campaign_page_arrows.gd").update_hints(_season_arrows.get_children(),pages.input_mode())
-			_layout_season_arrows.call_deferred()
-			pages.page_changed.connect(_season_changed)
-		else:_season_id=&"original"
+		var lazy=preload("res://shared/ui/lazy_campaign_page.gd").new()
+		lazy.factory=_build_s25_page;lazy.canceled=_close;lazy.content_ready.connect(_offer_s25_starter)
+		pages.add_page(&"s25",lazy)
+		_season_arrows=Control.new();_season_arrows.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);_season_arrows.mouse_filter=Control.MOUSE_FILTER_IGNORE;add_child(_season_arrows)
+		for direction:int in [-1,1]:
+			var arrow:Button=preload("res://shared/ui/campaign_page_arrows.gd").make("◄" if direction<0 else "►",direction,direction<0,"Q" if direction<0 else "E",_cycle_season)
+			arrow.name="PreviousSeason" if direction<0 else "NextSeason";_season_arrows.add_child(arrow)
+		pages.resized.connect(_layout_season_arrows)
+		pages.input_mode_changed.connect(func(mode:String)->void:preload("res://shared/ui/campaign_page_arrows.gd").update_hints(_season_arrows.get_children(),mode))
+		preload("res://shared/ui/campaign_page_arrows.gd").update_hints(_season_arrows.get_children(),pages.input_mode())
+		_layout_season_arrows.call_deferred()
+		pages.page_changed.connect(_season_changed)
 	else:_season_id=&"original"
 	pages.show_page(_season_id,false)
 	if is_instance_valid(_season_label):_season_label.text="SEASON 25" if _season_id==&"s25" else "ORIGINAL"
@@ -377,6 +383,7 @@ func _build_levels(parent: Node) -> void:
 		# A campaign refresh appends its menu after the profile bar; restore the
 		# bar's draw/input priority so Deck, Shop, and Exit remain clickable.
 		move_child(_profile_bar, get_child_count() - 1)
+	RuntimeWorkMetrics.record(&"elements.menu.levels",Time.get_ticks_usec()-phase_started)
 
 func menu_content_ready() -> bool:
 	return level_buttons.size() == 6
@@ -453,7 +460,7 @@ func _build_poster(levels: Node, level: Dictionary, id: int, campaign_tier: int,
 	if can_reveal:
 		portrait_reference = Adapter.artwork_reference(options.get("cards",catalog.cards).get(str(art_id), {}))
 		if portrait_reference.is_empty(): portrait_reference = {"texture": Adapter.pip_texture(int(opponent.get("mark", 0)))}
-	var portrait := BountyVisuals.portrait(StringName(art_id), accent, not button.disabled, button, true,
+	var portrait := BountyVisuals.portrait(StringName(art_id) if can_reveal else &"", accent, not button.disabled, button, true,
 		"???", null, border_colors, can_reveal and border_elements.size() > 3, portrait_reference)
 	_redact_campaign_portrait(portrait)
 	var portrait_art := portrait.find_child("CardArt", true, false) as TextureRect
@@ -1229,12 +1236,19 @@ func _quest_row(parent: Control, progress: Dictionary, index: int, completed: bo
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 func _refresh_menu() -> void:
+	if _menu_rebuilding:return
+	_menu_rebuilding=true
+	var gate=preload("res://shared/ui/menu_readiness.gd").begin(self,_close)
+	await gate.painted()
+	if not is_inside_tree() or is_queued_for_deletion():return
 	if _menu != null and is_instance_valid(_menu):
 		remove_child(_menu)
 		_menu.queue_free()
 	if is_instance_valid(_season_arrows):_season_arrows.queue_free();_season_arrows=null
 	_select_deck(selected_deck_id)
 	_build_menu()
+	_menu_rebuilding=false
+	gate.finish()
 
 func _open_multiplayer() -> void:
 	if _season_id==&"s25":_get_s25_host().open_multiplayer();return
@@ -1300,6 +1314,8 @@ func _on_battle_exit_requested() -> void:
 	_close_overlay()
 
 func _close_overlay() -> void:
+	var oracle_only:bool=_overlay is OracleView and _reward_flow==null
+	var oracle_vision:int=int(_overlay.service.vision_remaining()) if oracle_only else -1
 	if _s25_host!=null and _s25_host.owns_overlay(_overlay):_s25_host.close_overlay();return
 	if _reward_flow != null and _reward_flow.profile_is_current() and not _reward_flow.flush():
 		if _overlay != null and _overlay.has_method("set_rewards_note"): _overlay.set_rewards_note(_reward_flow.error)
@@ -1322,13 +1338,11 @@ func _close_overlay() -> void:
 		_close()
 		return
 	AudioMgr.play_music(MUSIC_INTRO_EXTENDED, 0.6)
-	# Match Campaign's bounty-board lifecycle: returning to the board rolls the next opponent,
-	# rebuilds its shared poster, and keeps the pictured deck bound to that poster's next launch.
-	if _menu != null and is_instance_valid(_menu):
-		remove_child(_menu)
-		_menu.queue_free()
-	if is_instance_valid(_season_arrows):_season_arrows.queue_free();_season_arrows=null
-	_build_menu()
+	# Oracle inspection leaves the pictured opponents intact; an awarded vision changes them.
+	if oracle_only and oracle_vision==_campaign_vision_remaining:
+		_refresh_season_controls()
+	else:
+		_refresh_menu()
 	_menu.show()
 	_profile_bar.show()
 	_profile_bar.process_mode = Node.PROCESS_MODE_INHERIT
@@ -1458,6 +1472,21 @@ func _process(_delta: float) -> void:
 func _exit_tree() -> void:
 	if _reward_flow != null and _reward_flow.profile_is_current(): _reward_flow.flush()
 
+func _refresh_completed_season()->void:
+	if _season_id!=&"s25" or not is_instance_valid(_season_pages) or not _season_pages.page_ids().has(&"s25") or not _s25_admission().get("ok",false):
+		_refresh_menu();return
+	var lazy=preload("res://shared/ui/lazy_campaign_page.gd").new()
+	lazy.factory=_build_s25_page;lazy.canceled=_close;lazy.content_ready.connect(_offer_s25_starter)
+	_season_pages.replace_page(&"s25",lazy)
+	_refresh_season_controls()
+
+func _build_s25_page()->Control:
+	var host:Node=_get_s25_host()
+	if host.ensure_loaded():return host.build_level_page()
+	var message:=Label.new();message.text=host.error;message.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	UITextStandard.attach(message,UITextStandard.Role.BODY)
+	return message
+
 func _get_s25_host()->Node:
 	if _s25_host==null:
 		_s25_host=preload("res://mods/iconic_elements/scripts/seasons/s25_campaign_host.gd").new(self);add_child(_s25_host)
@@ -1492,10 +1521,13 @@ func _refresh_season_controls()->void:
 	collection.load_profile()
 	var source:bool=_season_id==&"s25"
 	if is_instance_valid(_score_button):_score_button.text="SCORE: %d"%int(collection.progression_state().get("score",0))
-	var oracle:=Oracle.new();oracle.configure(catalog)
+	if _menu_oracle==null or _oracle_revision!=ModLoader.content_revision:
+		_menu_oracle=Oracle.new();_menu_oracle.configure(catalog);_oracle_revision=ModLoader.content_revision
+	var oracle:RefCounted=_menu_oracle
+	var fortune_available:bool=oracle.available()
 	if is_instance_valid(_oracle_button):_oracle_button.disabled=false
-	if is_instance_valid(_oracle_reward_marker):_oracle_reward_marker.visible=oracle.available()
-	if is_instance_valid(_oracle_clock):_oracle_clock.visible=not oracle.available()
+	if is_instance_valid(_oracle_reward_marker):_oracle_reward_marker.visible=fortune_available
+	if is_instance_valid(_oracle_clock):_oracle_clock.visible=not fortune_available
 	var quest:Dictionary=collection.quest_status()
 	if is_instance_valid(_quest_reward_marker):_quest_reward_marker.visible=bool(quest.get("ready",false))
 	if is_instance_valid(_quest_button):_quest_button.tooltip_text=str(quest.get("text",""))
@@ -1512,6 +1544,7 @@ func _open_season_shop()->void:
 	else:_profile_bar.open_editor(EditorNavBar.View.SHOP)
 
 func _offer_s25_starter()->void:
+	if _s25_host==null or _s25_host.catalog==null:return
 	if _season_id==&"s25" and _overlay==null:_get_s25_host().ensure_starter()
 
 func _match_catalog(loadouts:Array)->Dictionary:

@@ -46,11 +46,12 @@ func run()->void:
  var title_rect:Rect2=title.get_global_rect();var footer_rect:Rect2=footer.get_global_rect();var rects:Array=[]
  for child:Control in footer.get_children():rects.append(child.get_global_rect())
  var host:Node=menu._get_s25_host()
- check(host._posters.size()==6 and host.collection.needs_starter(),"all six requested S25 tiers exist before starter selection")
- check(not FileAccess.file_exists(ProfileMgr.get_profile_path(host.collection.FILE_NAME)),"browsing the S25 page creates no collection save")
+ check(host._posters.is_empty() and host.collection==null,"hidden S25 page does not construct its engine or posters")
  menu._cycle_season(1)
  check(menu._season_id==&"s25" and not menu._oracle_button.disabled,"Oracle remains the shared action during a season transition")
  await get_tree().create_timer(.25).timeout;await frames()
+ check(host._posters.size()==6 and host.collection.needs_starter(),"all six S25 tiers appear before starter selection")
+ check(not FileAccess.file_exists(ProfileMgr.get_profile_path(host.collection.FILE_NAME)),"browsing S25 creates no collection save")
  check(title.get_global_rect()==title_rect and footer.get_global_rect()==footer_rect,"level-only rotation leaves header/footer rectangles fixed")
  var after_rects:Array=[]
  for child:Control in footer.get_children():after_rects.append(child.get_global_rect())
@@ -99,7 +100,12 @@ func run()->void:
  if menu._overlay!=null:menu._close_overlay()
  await frames(20)
  original.load_profile()
- check(Catalog.plain(original._state.owned)==Catalog.plain(original_state.owned) and Catalog.plain(original._state.decks)==Catalog.plain(original_state.decks) and original.progression_state().score==-1,"S25 defeat updates the common score while preserving Original cards and decks")
+ var preserved:=true
+ for key:String in original_state.owned:
+  preserved=preserved and int(original._state.owned.get(key,0))>=int(original_state.owned[key])
+ for deck:Dictionary in original_state.decks:
+  preserved=preserved and original._state.decks.any(func(actual:Dictionary)->bool:return Catalog.plain(actual)==Catalog.plain(deck))
+ check(preserved and original.progression_state().score==-1,"S25 defeat updates common score while preserving Original cards/decks and shared S25 additions")
  var after_accounts:Dictionary=Catalog.plain(CurrencyMgr.serialize());after_accounts.custom_currencies.erase(host.collection.CURRENCY_ID)
  before_accounts.custom_currencies.erase(host.collection.CURRENCY_ID)
  check(after_accounts==before_accounts and host.collection.balance()==37,"season receipts preserve all funds and unrelated accounts")

@@ -40,7 +40,7 @@ def source_contract(source: Path) -> dict:
     if match is None:
         raise ValueError('Current S25 content identity is unavailable')
     return {'source_digest': identity['source_digest'], 'content_digest': match[1],
-            'rules_revision': builder.build_version(), 'protocol_version': 1}
+            'rules_revision': read_json(source / 'mods/iconic_elements/data/seasons/s25_rules_revision.json')['rules_revision'], 'protocol_version': 1}
 
 def release_payload(source: Path, targets: list[str], *, required: bool = False, expected_current: dict | None = None) -> tuple[dict, dict[str, bytes]]:
     """Select only requested release platforms; retained content/revisions remain distinct."""

@@ -1,5 +1,5 @@
 extends Control
-## A transparent scene-owned input barrier with cancellation and readiness milestones.
+## A scene-owned loading veil with cancellation and readiness milestones.
 signal canceled
 var _touches:Dictionary={}
 var _last_input:=0
@@ -7,6 +7,7 @@ var _finishing:=false
 var _owner_ref:WeakRef
 var _started:int
 var _close:Button
+var _spinner_angle:=0.0
 
 static func begin(owner:Control, cancel:Callable=Callable())->Control:
 	var gate=load("res://shared/ui/menu_readiness.gd").new()
@@ -23,12 +24,25 @@ func _ready()->void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);z_index=4095
 	mouse_filter=Control.MOUSE_FILTER_STOP
 	_close=Button.new();_close.text="×";_close.tooltip_text="Cancel loading"
-	_close.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT);_close.position=Vector2(-72,16);_close.size=Vector2(56,56)
+	var edge:=UITouch.min_target(56)
+	_close.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT);_close.position=Vector2(-edge-16,16);_close.size=Vector2(edge,edge)
 	MenuStyle.style_exit_button(_close);_close.pressed.connect(_cancel);add_child(_close)
 	ProfileMgr.profile_switched.connect(_profile_changed)
 	ProfileMgr.profile_created.connect(func(_username:String)->void:_cancel())
 	ProfileMgr.profile_deleted.connect(_cancel)
+	var label:=Label.new();label.text="LOADING…";label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	label.set_anchors_and_offsets_preset(Control.PRESET_CENTER);label.offset_left=-180;label.offset_right=180;label.offset_top=44;label.offset_bottom=96
+	label.mouse_filter=Control.MOUSE_FILTER_IGNORE;UITextStandard.attach(label,UITextStandard.Role.BODY);add_child(label)
 	_feedback.call_deferred()
+
+func _process(delta:float)->void:
+	_spinner_angle=fmod(_spinner_angle+delta*4.5,TAU)
+	queue_redraw()
+
+func _draw()->void:
+	draw_rect(Rect2(Vector2.ZERO,size),Color(0.02,0.03,0.05,0.78))
+	var center:=size*0.5
+	draw_arc(center,26,_spinner_angle,_spinner_angle+TAU*0.72,32,Color("e8c45d"),5,true)
 
 func _feedback()->void:
 	await painted()

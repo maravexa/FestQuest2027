@@ -133,3 +133,12 @@ shared inventory import, schema-one compatibility, once-only ownership, malforme
 receipt rejection, failed atomic writes, retry, both campaign seasons and absence
 of injected main-menu recovery buttons. `championship_rewards` also checks pending
 reward recovery from the existing play flow after a process restart.
+
+`elements_navigation_performance` measures unchanged inventory reads, actual
+campaign/Oracle opening and Oracle return, checks no inspection saves, deferred
+optional-season construction, isolated metadata copies and content-revision hash
+cache invalidation. Timings are desktop/source diagnostics; use the stripped
+production-template proof and physical hardware separately. The S25 native
+`fresh_refined_creatures_are_targetable_and_attack_without_an_extra_sleep_turn`
+fixture checks immediate Fire Bolt targeting, normal attack timing, Classic
+activation readiness and genuine protection.

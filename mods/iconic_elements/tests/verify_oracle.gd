@@ -23,6 +23,12 @@ func _ready() -> void:
 		return
 	run.call_deferred()
 
+func wait_view(view:Control)->void:
+	var deadline:=Time.get_ticks_msec()+15000
+	while not bool(view.get_meta("menu_ready",false)) and Time.get_ticks_msec()<deadline:
+		await get_tree().process_frame
+	check(bool(view.get_meta("menu_ready",false)),"Oracle's visible content reaches the production ready state")
+
 func run() -> void:
 	ModLoader.set_mod_enabled("iconic_elements_s25",false) # Baseline Original pool; extension coverage has its own fixture.
 	ProfileMgr.create_profile("Oracle audit", "res://icons_tcg/data/test/test_player_deck.tres")
@@ -70,7 +76,7 @@ func run() -> void:
 	var view := OracleView.new()
 	view.configure(catalog)
 	add_child(view)
-	await get_tree().process_frame
+	await wait_view(view)
 	check(view.wheel is IconicElementsOracleWheel and view.wheel.ELEMENT_ORDER.size() == 12,
 		"Oracle uses a twelve-sector quanta and zodiac wheel")
 	check(OracleWheel.ORACLE_ART.resource_path.ends_with("ie_psion_upgraded.png"),
@@ -215,6 +221,7 @@ func run() -> void:
 	var tomorrow_view := OracleView.new()
 	tomorrow_view.configure(catalog)
 	add_child(tomorrow_view)
+	await wait_view(tomorrow_view)
 	audio_ids.clear()
 	tomorrow_view._reveal()
 	await tomorrow_view.reveal_finished
@@ -246,6 +253,7 @@ func run() -> void:
 	var interrupted := OracleView.new()
 	interrupted.configure(catalog)
 	add_child(interrupted)
+	await wait_view(interrupted)
 	audio_ids.clear()
 	interrupted._reveal()
 	var committed: Dictionary = interrupted.service.current_fortune().duplicate(true)

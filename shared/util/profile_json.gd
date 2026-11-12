@@ -7,6 +7,7 @@ static func revision(scope: String) -> int:
 	return int(_revisions.get(scope, 0))
 
 static func read(path: String, fallback: Dictionary = {}) -> Dictionary:
+	RuntimeWorkMetrics.record(&"profile.read", 0)
 	if not FileAccess.file_exists(path):
 		return {"error": OK, "data": fallback.duplicate(true)}
 	var file := FileAccess.open(path, FileAccess.READ)
@@ -19,6 +20,8 @@ static func read(path: String, fallback: Dictionary = {}) -> Dictionary:
 	return {"error": OK, "data": parser.data}
 
 static func write(path: String, value: Dictionary) -> Error:
+	RuntimeWorkMetrics.record(&"profile.write", 0)
+	RuntimeWorkMetrics.record(StringName("profile.write:"+path.get_file()),0)
 	# Never replace an unreadable existing document, including during journal replay.
 	var previous := read(path)
 	if previous.error != OK:

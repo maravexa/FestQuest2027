@@ -222,7 +222,7 @@ func close_overlay()->void:
  var owner:=owner_menu()
  if owner!=null and owner.is_inside_tree() and not owner.is_queued_for_deletion():
   if collection!=null and current():collection.load_profile()
-  owner._refresh_menu();owner._menu.show();owner._profile_bar.show();owner._profile_bar.process_mode=Node.PROCESS_MODE_INHERIT
+  owner._refresh_completed_season();owner._menu.show();owner._profile_bar.show();owner._profile_bar.process_mode=Node.PROCESS_MODE_INHERIT
 func cancel_resume()->void:
  _generation+=1;_restoring=false;_busy=false
  var owner:=owner_menu()
