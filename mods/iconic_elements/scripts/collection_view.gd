@@ -108,6 +108,9 @@ var _detail_presentation_key := ""
 
 func configure(source_catalog, is_shop: bool = false, supplied_service = null) -> void:
 	catalog = source_catalog
+	if not "gear" in type_keys and catalog.cards.values().any(func(card:Dictionary)->bool:return card.get("kind","")=="gear"):
+		type_keys=type_keys.duplicate();type_keys.append("gear")
+		type_labels=type_labels.duplicate();type_labels.append("GEAR")
 	if catalog.has_method("load_deck_customizations"):catalog.load_deck_customizations()
 	shop_mode = is_shop
 	_ownership = "all" if is_shop else "owned"

@@ -4,19 +4,19 @@ use serde_json::{json,Value};
 fn start()->Value{let code=etg::iconic_s25::DEFINITIONS.iter().find(|d|d.source_id=="il_legion_recruit").unwrap().code;json!({"cmd":"start","catalog_id":"iconic_s25_v1","decks":[vec![code;40],vec![code;40]],"marks":[4,4],"seed":73,"starting_side":0})}
 #[test]
 fn sealed_catalogue_has_exactly_197_base_identities_and_preserves_source_class_rarity_and_all_programs(){
- let mut e=NativeEngine::default();let catalog=e.request(json!({"cmd":"catalog"}));assert_eq!(catalog["ok"],true);assert_eq!(catalog["count"],210);assert_eq!(catalog["catalog_id"],"iconic_s25_v1");assert_eq!(catalog["base_only"],true);assert_eq!(catalog["ready_for_play"],true);let rows=catalog["cards"].as_array().unwrap();assert!(rows.iter().all(|r|r["upgraded"]==false && r["source_id"].is_string() && r["source_class"].is_string() && r["source_rarity"].is_i64()));for kind in ["ICON","MINION","GEAR","SPECIAL"]{assert!(rows.iter().any(|r|r["source_class"]==kind));}assert_eq!(rows.iter().filter(|r|r["kind"]=="gear").count(),45);
- for row in rows{if ["ICON","MINION"].contains(&row["source_class"].as_str().unwrap()){assert!(row["body_profile"]["attack_ability"].is_object() || row["body_profile"]["defense_ability"].is_object());assert!(row["body_profile"]["faction"].is_string());}if row["source_class"]=="GEAR"{assert!(row["gear_profile"]["slot"].is_string());}}
+ let mut e=NativeEngine::default();let catalog=e.request(json!({"cmd":"catalog"}));assert_eq!(catalog["ok"],true);assert_eq!(catalog["count"],675);assert_eq!(catalog["catalog_id"],"iconic_s25_v1");assert_eq!(catalog["base_only"],true);assert_eq!(catalog["ready_for_play"],true);let rows=catalog["cards"].as_array().unwrap();assert_eq!(rows.iter().filter(|r|r["code"].as_i64().is_some_and(|c|(2500..2697).contains(&c))).count(),197);for kind in ["ICON","MINION","GEAR","SPECIAL"]{assert!(rows.iter().any(|r|r["source_class"]==kind));}assert_eq!(rows.iter().filter(|r|r["kind"]=="gear").count(),45);
+ for row in rows{if ["ICON","MINION"].contains(&row["source_class"].as_str().unwrap_or("")){assert!(row["body_profile"]["attack_ability"].is_object() || row["body_profile"]["defense_ability"].is_object());assert!(row["body_profile"]["faction"].is_string());}if row["source_class"]=="GEAR"{assert!(row["gear_profile"]["slot"].is_string());}}
 
 }
 #[test]
 fn sealed_adapter_rejects_original_development_paired_unknown_and_override_inputs_without_fallback(){
  let mut e=NativeEngine::default();assert_eq!(e.request(start())["ok"],true);let before=e.request(json!({"cmd":"state"}));for catalog in ["original","iconic_s25_development_v1","future"]{assert_eq!(e.request(json!({"cmd":"catalog","catalog_id":catalog}))["ok"],false);let mut cmd=start();cmd["catalog_id"]=json!(catalog);assert_eq!(e.request(cmd)["ok"],false);assert_eq!(e.request(json!({"cmd":"state"})),before);}
- for code in [1502,4500,2697,0]{let mut cmd=start();cmd["decks"]=json!([vec![code;40],vec![code;40]]);assert_eq!(e.request(cmd)["ok"],false);assert_eq!(e.request(json!({"cmd":"state"})),before);}
+ for code in [4500,2697,0]{let mut cmd=start();cmd["decks"]=json!([vec![code;40],vec![code;40]]);assert_eq!(e.request(cmd)["ok"],false);assert_eq!(e.request(json!({"cmd":"state"})),before);}
  let mut cmd=start();cmd["overrides"]=json!([{"code":2500,"attack":10}]);assert_eq!(e.request(cmd)["ok"],false);assert_eq!(e.request(json!({"cmd":"state"})),before);assert_eq!(e.request(json!({"cmd":"sandbox","operation":"quanta","side":0,"element":4,"value":75}))["ok"],false);assert_eq!(e.request(json!({"cmd":"state"})),before);
 }
 #[test]
 fn runtime_metadata_binds_full_content_class_protocol_and_base_only_admission(){
- let mut e=NativeEngine::default();let meta=e.request(json!({"cmd":"metadata"}));assert_eq!(meta["runtime_class"],"IconicElementsS25Native");let c=&meta["native_catalogs"]["iconic_s25_v1"];assert_eq!(c["source_count"],197);assert_eq!(c["card_count"],210);assert_eq!(c["base_only"],true);assert_eq!(c["protocol_version"],1);assert_eq!(c["ready_for_play"],true);assert_eq!(c["content_digest"],etg::iconic_s25::CONTENT_DIGEST);assert_eq!(c["source_digest"],etg::iconic_s25::SOURCE_DIGEST);assert_eq!(e.request(json!({"cmd":"s25_status"}))["ready_for_play"],true);
+ let mut e=NativeEngine::default();let meta=e.request(json!({"cmd":"metadata"}));assert_eq!(meta["runtime_class"],"IconicElementsS25Native");let c=&meta["native_catalogs"]["iconic_s25_v1"];assert_eq!(c["source_count"],197);assert_eq!(c["card_count"],675);assert_eq!(c["base_only"],true);assert_eq!(c["protocol_version"],1);assert_eq!(c["ready_for_play"],true);assert_eq!(c["content_digest"],etg::iconic_s25::CONTENT_DIGEST);assert_eq!(c["source_digest"],etg::iconic_s25::SOURCE_DIGEST);assert_eq!(e.request(json!({"cmd":"s25_status"}))["ready_for_play"],true);
 }
 #[test]
 fn a_season_match_uses_classic_mark_income_and_replays_native_body_actions_without_sandbox(){
@@ -48,4 +48,9 @@ fn sealed_special_and_gear_metadata_exposes_typed_effects_separately_from_cost_a
  for row in catalog["cards"].as_array().unwrap(){let code=row["code"].as_i64().unwrap() as i16;let Some(d)=etg::iconic_s25::definition(code) else {continue;};if d.body.is_none() && d.gear.is_none(){assert_eq!(row["special_profile"]["damage_element"],format!("{:?}",d.damage_element).to_ascii_uppercase());assert_eq!(row["special_profile"]["attack_type"],format!("{:?}",d.attack_type).to_ascii_uppercase());count+=1;}}
  assert_eq!(count,48);
  for source in ["bc_special_fire_dance","il_imperial_sword"]{let d=etg::iconic_s25::DEFINITIONS.iter().find(|d|d.source_id==source).unwrap();assert_eq!(e.request(json!({"cmd":"start","decks":[vec![d.code;40],vec![d.code;40]],"marks":[0,0],"seed":73,"starting_side":0}))["ok"],true);let state=e.request(json!({"cmd":"state"}));let card=&state["state"]["players"][0]["hand"][0];let (element,attack)=d.gear.map(|s|(s.element,s.attack_type)).unwrap_or((d.damage_element,d.attack_type));assert_eq!(card["s25"]["damage_element"],format!("{:?}",element).to_ascii_uppercase());assert_eq!(card["s25"]["attack_type"],format!("{:?}",attack).to_ascii_uppercase());}
+}
+#[test]
+fn mixed_decks_keep_classic_numeric_customization_and_reject_source_card_mutation() {
+ let mut e=NativeEngine::default();let mut cmd=start();cmd["pets"]=json!([1502,0]);cmd["overrides"]=json!([{"code":1502,"attack":7}]);assert_eq!(e.request(cmd)["ok"],true);
+ let state=e.request(json!({"cmd":"state"}));assert_eq!(state["state"]["players"][0]["creatures"].as_array().unwrap().last().unwrap()["attack"],7);
 }

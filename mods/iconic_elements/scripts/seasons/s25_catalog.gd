@@ -15,6 +15,7 @@ var rules:Dictionary={}
 var mode:="s25"
 var error:=""
 var read_only:=true
+var _native_count:=0
 var _backend:RefCounted
 var _source_ids:Dictionary={}
 
@@ -45,25 +46,43 @@ func _init(frozen:Dictionary={},snapshot:Dictionary={})->void:
   _backend=BackendScript.new(frozen)
   if not _backend.is_available():error=_backend.error;return
   native=plain(_backend.request({"cmd":"catalog"}))
- if not native.get("ok",false) or native.get("count") not in [197,210] or native.get("base_only")!=true:error="The installed S25 catalogue is incomplete.";return
+ if not native.get("ok",false) or native.get("count") not in [197,210,675] or native.get("base_only")!=true:error="The installed S25 catalogue is incomplete.";return
+ _native_count=int(native.count)
+ var classic_catalog=preload("res://mods/iconic_elements/scripts/catalog.gd").new()
  for raw:Dictionary in native.cards:
   var card:Dictionary=raw.duplicate(true)
+  if int(card.code) < 2500 or int(card.code) >= 3000:
+   if int(card.code) not in RESOURCE_CODES:
+    var original_id:String="etg_v_%d"%int(card.code)
+    var classic:Dictionary=classic_catalog._original_cards.get(original_id,{}).duplicate(true)
+    if classic.is_empty():error="The extension contains an unknown Classic card.";return
+    classic.merge(card,true);classic.id=original_id
+    classic.source_faction=0;classic.source_class="CLASSIC";classic.source_rarity=int(classic.rarity)
+    cards[original_id]=classic;continue
   var resource:bool=int(card.code) in RESOURCE_CODES
   if resource:
    card.source_id="pillar_%d"%int(card.code);card.source_class="RESOURCE";card.source_rarity=0
   var id:="etg_v_%d"%int(card.code)
   if cards.has(id) or _source_ids.has(str(card.source_id)):error="The S25 catalogue has duplicate identities.";cards.clear();return
   card.id=id;card.season="s25";card.elements_adaptation=int(native.get("refinement_version",0))==1;card.rarity=0 if resource else int(card.source_rarity)+1
+  if str(card.source_id).begins_with("mg_novice_") and not "psionic" in card.get("flags",[]):card.flags.append("psionic")
   card.block=0;card.skills_raw={};card.status_raw={};card.skill_text=str(card.get("description",card.get("text","")))
   var faction:int=0 if resource else 2 if card.source_id=="giant_skeleton" else int(SOURCE_FACTIONS.get(str(card.source_id).get_slice("_",0),-1))
   if faction<0:error="S25 source faction is unknown.";cards.clear();return
   card.source_faction=faction;card.faction=LABELS[faction]
   card.token=false;card.upgraded=false
   cards[id]=card;_source_ids[str(card.source_id)]=id
+ # Read-only inventory presentation includes Classic even for an older frozen match.
+ # Native start still checks its own exact retained card membership.
+ for id:String in classic_catalog._original_cards:
+  if cards.has(id):continue
+  var card:Dictionary=classic_catalog._original_cards[id].duplicate(true)
+  card.source_faction=0;card.source_class="CLASSIC";card.source_rarity=int(card.rarity)
+  cards[id]=card
  rules={"mode":"s25","native_catalog":BackendScript.CATALOG,"version":1,"source_digest":str(_backend.artifact.source_digest) if _backend!=null else "","content_digest":str(_backend.artifact.content_digest) if _backend!=null else "","base_only":true}
  _build_starters()
 
-func enrich_descriptions()->bool:return error.is_empty() and cards.size() in [197,210]
+func enrich_descriptions()->bool:return error.is_empty() and cards.size() in [197,210,675]
 func original_definitions()->Dictionary:return cards.duplicate(true)
 func original_supported_id(id:String)->bool:return cards.has(id)
 func source_art_id(id:String)->String:return str(cards.get(id,{}).get("source_id",""))
@@ -76,7 +95,7 @@ func validate_deck(ids:Array,require_size:=true)->String:
  return Rules.validate_cards(cards,ids,require_size)
 
 func _pool(faction:int,kind:String)->Array:
- var result:Array=cards.values().filter(func(card:Dictionary)->bool:return int(card.source_faction)==faction and str(card.source_class)==kind)
+ var result:Array=cards.values().filter(func(card:Dictionary)->bool:return int(card.get("source_faction",0))==faction and str(card.source_class)==kind)
  result.sort_custom(func(a:Dictionary,b:Dictionary)->bool:return int(a.source_rarity)<int(b.source_rarity) if a.source_rarity!=b.source_rarity else str(a.source_id)<str(b.source_id))
  return result
 func _build_starters()->void:
@@ -87,7 +106,7 @@ func _build_starters()->void:
    if pool.size()<int(rule[1]):error="S25 starter content is missing for "+LABELS[faction];return
    for index in int(rule[1]):
     for copy in int(rule[2]):ids.append(str(pool[index].id))
-  if cards.has("etg_v_1002"):
+  if cards.has("etg_v_1002") and _native_count!=197:
    # Matching pillars cover every printed affinity; Quantum supplements the off-colors.
    var affinities:Array=[]
    for id:String in ids:
@@ -118,13 +137,13 @@ func opponent_definition(level:int,faction:int,seed_value:int=-1)->Dictionary:
  var result:=starter_definition(faction)
  if result.is_empty():return {}
  if level>=2:
-  var pool:Array=cards.values().filter(func(card:Dictionary)->bool:return int(card.source_faction)==faction)
+  var pool:Array=cards.values().filter(func(card:Dictionary)->bool:return int(card.get("source_faction",0))==faction)
   var rng:=RandomNumberGenerator.new();rng.seed=seed_value if seed_value>=0 else 2027+level*17+faction
   for index in range(pool.size()-1,0,-1):
    var swap:=rng.randi_range(0,index);var value:Variant=pool[index];pool[index]=pool[swap];pool[swap]=value
   var ids:Array=[]
   for card:Dictionary in pool.slice(0,30):ids.append(str(card.id))
-  if cards.has("etg_v_1002"):
+  if cards.has("etg_v_1002") and _native_count!=197:
    var resources:Array=starter_deck(faction).filter(func(id:String)->bool:return int(cards[id].code) in RESOURCE_CODES)
    ids.append_array(resources)
   result.cards=ids
@@ -133,15 +152,25 @@ func opponent_definition(level:int,faction:int,seed_value:int=-1)->Dictionary:
 func level_deck(level:int,faction:int)->Array:return opponent_definition(level,faction).get("cards",[]).duplicate()
 
 func attach_checked_artwork()->void:
+ preload("res://mods/iconic_elements/scripts/art_mapping.gd").assign(cards,[])
  # Cosmetics resolve through explicit source identities, independently of stripped .tres bytes.
  # No source resource stat, cost, ability or rule enters the sealed catalogue.
  for id:String in cards:
   if str(cards[id].get("source_class",""))=="RESOURCE":
    cards[id].bundled_art_path=preload("res://mods/iconic_elements/scripts/art_mapping.gd")._direct_art_path(cards[id])
    continue
+  if str(cards[id].get("source_class",""))=="CLASSIC":continue
   var source_id:String=str(cards[id].source_id)
   var image_id:String="sl_giant_skeleton" if source_id=="giant_skeleton" else source_id
   var path:String="res://assets/card_art/s25/"+image_id+".png"
   if ResourceLoader.exists(path):cards[id].bundled_art_path=path
   var source:CardDefinition=CardDatabase.get_card(StringName(source_id))
   if source!=null and source.art_focus!=null:cards[id].art_focus={"focal_point":[source.art_focus.focal_point.x,source.art_focus.focal_point.y],"zoom":source.art_focus.zoom}
+
+func accepts_loadout_digest(digest:String)->bool:
+ if digest==str(rules.get("content_digest","")):return true
+ var index:Variant=JSON.parse_string(FileAccess.get_file_as_string(BackendScript.INDEX_PATH))
+ if not index is Dictionary:return false
+ for row:Variant in index.get("retained",{}).values():
+  if BackendScript.valid_record(row) and row.content_digest==digest and row.source_digest==rules.get("source_digest",""):return true
+ return false

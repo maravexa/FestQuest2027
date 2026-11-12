@@ -219,6 +219,8 @@ func _build_menu() -> void:
 	_begin_menu_transition()
 	collection.load_profile()
 	_menu = Style.margin(self, int(ProfileBar.BAR_BOTTOM + 24))
+	_menu.add_theme_constant_override("margin_left", int(UITouch.min_target(64) + 16))
+	_menu.add_theme_constant_override("margin_right", int(UITouch.min_target(64) + 16))
 	var layout := Style.column(_menu, 18)
 	layout.name = "CampaignLayout"
 	var title_row := Control.new()
@@ -741,6 +743,7 @@ func _can_start_recoverable_match() -> bool:
 func _prepare_recovery(level: int, cost: int, pet: Dictionary, opponent_ids: Array, opponent_name: String) -> bool:
 	var context := {"mode": launch_mode, "entry_cost": cost, "level": level,
 		"pet_id": str(pet.get("id", "")), "opponent_ids": opponent_ids.duplicate(), "opponent_name": opponent_name}
+	if match_state.get_script()==preload("res://mods/iconic_elements/scripts/seasons/mixed_match.gd"): context.engine_family="extended"
 	_recovery_enabled = true
 	var capability: Dictionary = match_state.recovery_capability()
 	if not bool(capability.get("ok", false)):
@@ -849,7 +852,7 @@ func _resume_saved_match() -> void:
 		return node != null and node.is_inside_tree() and not node.is_queued_for_deletion() and node._recovery_restoring and node._recovery_restore_generation == generation and node._recovery == coordinator and node._overlay == null
 	if is_instance_valid(_status): _status.text = "Restoring saved match…"
 	if is_instance_valid(_recovery_cancel): _recovery_cancel.show()
-	var restored = Match.new()
+	var restored = preload("res://mods/iconic_elements/scripts/seasons/mixed_match.gd").new() if coordinator.context.get("engine_family","")=="extended" else Match.new()
 	var success: bool = await coordinator.restore_async(restored, catalog, current)
 	if not current.call(): return
 	_recovery_restoring = false
@@ -871,7 +874,7 @@ func _resume_saved_match() -> void:
 	_play_pending = false
 	var recovered_catalog = Catalog.new()
 	recovered_catalog.cards = match_state.cards.duplicate(true)
-	var battle := Battle.new()
+	var battle = preload("res://mods/iconic_elements/scripts/seasons/s25_battle_view.gd").new() if match_state.get_script()==preload("res://mods/iconic_elements/scripts/seasons/mixed_match.gd") else Battle.new()
 	battle.configure(recovered_catalog, match_state)
 	battle.action_requested.connect(_on_action)
 	battle.exit_requested.connect(_on_battle_exit_requested)
@@ -937,8 +940,9 @@ func _start_quickplay() -> void:
 	oracle.configure(catalog)
 	var pet: Dictionary = oracle.active_pet()
 	var pets: Array = [str(pet.get("id", "")), ""] if not pet.is_empty() else []
-	match_state = Match.new()
-	if not match_state.start(catalog.cards, [player.cards, opponent.cards], [int(player.mark), int(opponent.mark)], Time.get_ticks_usec(), -1, pets):
+	var match_catalog:Dictionary=_match_catalog([player.cards,opponent.cards])
+	if match_catalog.is_empty():return
+	if not match_state.start(match_catalog, [player.cards, opponent.cards], [int(player.mark), int(opponent.mark)], Time.get_ticks_usec(), -1, pets):
 		_status.text = str(match_state.error)
 		return
 	for side: int in range(2):
@@ -953,7 +957,7 @@ func _start_quickplay() -> void:
 	_reward_flow.configure(match_state, 0, 0, false, opponent.cards)
 	if not await _prepare_recovery(0, 0, pet, opponent.cards, str(opponent.name)): return
 	_results_shown = false
-	var battle := Battle.new()
+	var battle = preload("res://mods/iconic_elements/scripts/seasons/s25_battle_view.gd").new() if match_state.get_script()==preload("res://mods/iconic_elements/scripts/seasons/mixed_match.gd") else Battle.new()
 	battle.configure(catalog, match_state)
 	battle.action_requested.connect(_on_action)
 	battle.exit_requested.connect(_on_battle_exit_requested)
@@ -997,8 +1001,9 @@ func _start_level(level_id: int, preset_foe: Dictionary = {}) -> void:
 	oracle.configure(catalog)
 	var pet: Dictionary = oracle.active_pet()
 	var pets: Array = [str(pet.get("id", "")), ""] if not pet.is_empty() else []
-	match_state = Match.new()
-	if not match_state.start(catalog.cards, [selected_deck, foe_deck], [selected_mark, int(foe.mark)], Time.get_ticks_usec(), -1, pets):
+	var match_catalog:Dictionary=_match_catalog([selected_deck,foe_deck])
+	if match_catalog.is_empty():return
+	if not match_state.start(match_catalog, [selected_deck, foe_deck], [selected_mark, int(foe.mark)], Time.get_ticks_usec(), -1, pets):
 		_status.text = "Unable to create an Original match. " + str(match_state.error)
 		return
 	match_state.players[0]["deck_name"] = selected_deck_name
@@ -1011,7 +1016,7 @@ func _start_level(level_id: int, preset_foe: Dictionary = {}) -> void:
 	_reward_flow.configure(match_state, 0, level_id, false, foe_deck, str(foe.get("name", "Unknown Deck")))
 	if not await _prepare_recovery(level_id, cost, pet, foe_deck, str(foe.get("name", "Unknown Deck"))): return
 	_results_shown = false
-	var battle := Battle.new()
+	var battle = preload("res://mods/iconic_elements/scripts/seasons/s25_battle_view.gd").new() if match_state.get_script()==preload("res://mods/iconic_elements/scripts/seasons/mixed_match.gd") else Battle.new()
 	battle.configure(catalog, match_state)
 	battle.action_requested.connect(_on_action)
 	battle.exit_requested.connect(_on_battle_exit_requested)
@@ -1246,8 +1251,16 @@ func _open_multiplayer() -> void:
 		_status.text = legal
 		return
 	var script := load(MULTIPLAYER_PATH) as GDScript
-	var controller: Control = script.new()
-	controller.configure(catalog, selected_mark, selected_deck)
+	var controller: Control
+	if selected_deck.any(func(id:String)->bool:return int(catalog.cards[id].code) in range(2500,2697)):
+		var extended=preload("res://mods/iconic_elements/scripts/seasons/s25_catalog.gd").new()
+		if not extended.error.is_empty():_status.text=extended.error;return
+		controller=preload("res://mods/iconic_elements/scripts/seasons/s25_multiplayer.gd").new()
+		controller.configure(extended,selected_mark,selected_deck)
+	else:
+		var original=Catalog.new();original.rebuild(CardDatabase.get_all_cards())
+		preload("res://mods/iconic_elements/scripts/mod_catalog_layers.gd").apply(original)
+		controller=script.new();controller.configure(original, selected_mark, selected_deck)
 	controller.deck_identity = _selected_definition()
 	controller.closed.connect(_close_overlay)
 	_mount_overlay(controller)
@@ -1500,3 +1513,16 @@ func _open_season_shop()->void:
 
 func _offer_s25_starter()->void:
 	if _season_id==&"s25" and _overlay==null:_get_s25_host().ensure_starter()
+
+func _match_catalog(loadouts:Array)->Dictionary:
+	var uses_extension:bool=loadouts.any(func(ids:Array)->bool:return ids.any(func(id:String)->bool:return int(catalog.cards.get(id,{}).get("code",0)) in range(2500,2697)))
+	if not uses_extension:match_state=Match.new();return catalog.cards
+	var extended=preload("res://mods/iconic_elements/scripts/seasons/s25_catalog.gd").new()
+	if not extended.error.is_empty() or extended.cards.size()!=675:
+		_status.text="An updated extension runtime is required for this deck. "+extended.error
+		return {}
+	var result:Dictionary=extended.cards.duplicate(true)
+	for id:String in catalog.cards:
+		if not int(catalog.cards[id].code) in range(2500,2697):result[id]=catalog.cards[id].duplicate(true)
+	match_state=preload("res://mods/iconic_elements/scripts/seasons/mixed_match.gd").new()
+	return result

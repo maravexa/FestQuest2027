@@ -31,13 +31,10 @@ fn place(g: &mut Game, name: &str, side: i16) -> i16 {
     id
 }
 #[test]
-fn original_resources_are_explicitly_bounded_to_thirteen_unupgraded_pillars() {
-    assert_eq!(s::SEALED_SET.data.len(), 210);
-    for c in s::SEALED_SET.data.iter().filter(|c| c.code < 2500) {
-        assert!(s::RESOURCE_CODES.contains(&c.code));
-        assert_eq!(c.cost, 0);
-        assert!(c.flag() & Flag::pillar != 0);
-    }
+fn extension_adds_197_base_cards_to_the_exact_pinned_classic_catalogue() {
+    assert_eq!(s::SEALED_SET.data.len(), 675);
+    for c in etg::card::OrigSet.data {assert!(s::SEALED_SET.data.iter().any(|r|r.code==c.code && r.cost==c.cost && r.skill()==c.skill()));}
+    for c in s::SEALED_SET.data.iter().filter(|c|(2500..2697).contains(&c.code)){assert!(!c.upped());}
     assert_eq!(s::RESOURCE_CODES.len(), 13);
 }
 #[test]
@@ -241,7 +238,7 @@ fn elemental_mages_cast_existing_original_skills_with_their_real_cost_and_cooldo
     for (name, skill, cost, element) in [
         ("mg_fire_mage_mik", Skill::v_firebolt(3), 3, 6),
         ("mg_ice_mage_ram", Skill::v_icebolt(2), 2, 7),
-        ("mg_novice_storm_mage", Skill::lightning, 2, 12),
+
     ] {
         let mut g = game();
         let actor = place(&mut g, name, 1);
@@ -322,4 +319,59 @@ fn current_profiles_drop_auto_brace_and_every_active_has_a_positive_cost() {
   }
  }
  assert!(active>10);
+}
+
+#[test]
+fn novices_have_psionic_printed_traits_and_no_paid_activation() {
+ for name in ["mg_novice_flame_mage","mg_novice_frost_mage","mg_novice_storm_mage"] {
+  let mut g=game();let id=place(&mut g,name,1);
+  assert!(g.get(id,Flag::psionic));assert!(g.getSkill(id,Event::Cast).is_empty());assert_eq!(g.get(id,Stat::cast),0);
+  let fresh=g.new_thing(code(name),1);assert!(g.get(fresh,Flag::psionic));
+ }
+}
+#[test]
+fn rio_and_jason_pay_three_earth_and_do_not_gain_free_hit_riders() {
+ let mut g=game();g.get_player_mut(1).quanta=[10;12];
+ let rio=place(&mut g,"il_blademaster_rio",1);let jason=place(&mut g,"il_beast_tamer_jason",1);let target=place(&mut g,"il_legion_recruit",2);
+ assert!(g.getSkill(rio,Event::Hit).is_empty());assert!(g.getSkill(jason,Event::Hit).is_empty());
+ for id in [rio,jason] {assert_eq!(g.get(id,Stat::cast),3);assert_eq!(g.get(id,Stat::castele),4);}
+ g.next(1,rio,0,true);assert_eq!(g.get_player(1).quanta[3],7);assert_eq!(g.get(rio,Stat::adrenaline),1);
+ g.next(1,jason,target,true);assert_eq!(g.get_player(1).quanta[3],4);assert_eq!(g.get(target,Stat::delayed),1);
+ s::refinement::owner_start(&mut g,2);assert_eq!(g.get(rio,Stat::adrenaline),1);
+ s::refinement::owner_start(&mut g,1);assert_eq!(g.get(rio,Stat::adrenaline),0);
+}
+#[test]
+fn staffs_grant_and_restore_native_activations_without_recoloring_normal_attacks() {
+ for (name,skill,cost,element) in [("mg_flame_staff",Skill::v_firebolt(3),3,6),("mg_storm_staff",Skill::lightning,2,12),("mg_frost_staff",Skill::v_icebolt(2),2,7),("mg_heal_staff",Skill::mend,1,8)] {
+  let mut g=game();let id=place(&mut g,"il_empress_rachel",1);let before=g.getSkill(id,Event::Cast).to_vec();let old_cost=g.get(id,Stat::cast);let old_element=g.get(id,Stat::castele);let trace=s::equipment::active_element(&g,id);
+  let item=g.new_thing(code(name),1);s::equipment::equip(&mut g,item,id);
+  assert_eq!(g.getSkill(id,Event::Cast),&[skill]);assert_eq!(g.get(id,Stat::cast),cost);assert_eq!(g.get(id,Stat::castele),element);assert_eq!(s::equipment::active_element(&g,id),trace);
+  s::equipment::detach(&mut g,item);assert_eq!(g.getSkill(id,Event::Cast),&before);assert_eq!(g.get(id,Stat::cast),old_cost);assert_eq!(g.get(id,Stat::castele),old_element);
+ }
+}
+#[test]
+fn barrier_expires_after_two_owner_upkeeps_preserving_permanent_traits_and_corset_overlap() {
+ let mut g=game();let a=place(&mut g,"il_legion_recruit",1);let b=place(&mut g,"il_legion_recruit",1);let enemy=place(&mut g,"il_legion_recruit",2);g.set(b,Flag::immaterial,true);
+ let barrier=s::DEFINITIONS.iter().position(|d|d.source_id=="mg_special_arcane_barrier").unwrap() as i16;let spell=g.new_thing(code("mg_special_arcane_barrier"),1);s::resolve(barrier,&mut g,spell,0);
+ assert!(g.get(a,Flag::immaterial));assert!(g.get(b,Flag::immaterial));assert!(!g.get(enemy,Flag::immaterial));
+ s::refinement::owner_start(&mut g,2);assert!(g.get(a,Flag::immaterial));s::refinement::owner_start(&mut g,1);assert!(g.get(a,Flag::immaterial));s::refinement::owner_start(&mut g,1);assert!(!g.get(a,Flag::immaterial));assert!(g.get(b,Flag::immaterial));
+ let item=g.new_thing(code("tf_enchanted_earth_corset"),1);s::equipment::equip(&mut g,item,a);assert!(g.get(a,Flag::immaterial));s::refinement::immaterial(&mut g,a,2);s::equipment::detach(&mut g,item);assert!(g.get(a,Flag::immaterial));s::refinement::owner_start(&mut g,1);s::refinement::owner_start(&mut g,1);assert!(!g.get(a,Flag::immaterial));
+}
+#[test]
+fn pinned_classic_cards_keep_their_combat_and_rng_in_the_extension_runtime() {
+ use etg::game::{GameMove,Phase};
+ let mut original=Game::new(1327,CardSet::Original,2,0);let mut extended=Game::new(1327,CardSet::Original,2,0);extended.use_iconic_s25_runtime();
+ for g in [&mut original,&mut extended] {
+  for owner in 1..=2 {g.set_leader(owner,owner);g.init_player(owner,100,100,6,1,1,1,vec![1600;40]);}
+  g.phase=Phase::Play;
+  for (owner,card) in [(1,1502),(2,1602),(1,1320),(2,1301)] {let uid=g.new_thing(card,owner);g.addCrea(owner,uid);}
+ }
+ for _ in 0..6 {
+  for g in [&mut original,&mut extended] {g.r#move(GameMove::End(0));}
+  assert_eq!(original.turn,extended.turn);assert_eq!(original.winner,extended.winner);
+  for owner in 1..=2 {
+   assert_eq!(original.get(owner,Stat::hp),extended.get(owner,Stat::hp));assert_eq!(original.get_player(owner).quanta,extended.get_player(owner).quanta);assert_eq!(original.get_player(owner).creatures,extended.get_player(owner).creatures);
+  }
+  assert_eq!(original.upto(1000000),extended.upto(1000000));
+ }
 }

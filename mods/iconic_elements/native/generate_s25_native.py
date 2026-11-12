@@ -91,6 +91,10 @@ def refined_body(row):
     elif passive and passive['keyword'] in ('RESIST_ALL','RESIST_MELEE','RESIST_RANGED','RESIST_SPELL','RESIST','COMPANION','FORMATION','OVERSHIELD_ON_DEATH','AUTO_BRACE'):
         passive=None
     if row['id'].startswith('mg_') and attack and attack['keyword']=='SPLASH':attack['keyword']=''
+    if row['id'].startswith('mg_novice_'):
+        attack['element']='MAGIC';attack['keyword']='';attack['stack_count']=0
+    if row['id'] in ('il_blademaster_rio','il_beast_tamer_jason'):
+        attack['keyword']='';passive=None
     return {'attack_ability':attack,'defense_ability':None,'passive_ability':passive}
 
 def body_rust(row,identity,refined=False):
@@ -264,6 +268,8 @@ def activation(row):
     codes=source_codes()
     if row['id']=='sl_bonehunter_squatch':return ('summon('+str(codes['sl_skeleton_warrior'])+')',2,2,'Recruit Skeleton')
     if row['id']=='il_empress_rachel':return ('summon('+str(codes['il_legion_recruit'])+')',2,4,'Recruit Legion Recruit')
+    if row['id'].startswith('mg_novice_'):return None
+    if row['id'] in ('il_blademaster_rio','il_beast_tamer_jason'):return ('iconic_s25',3,4,'Bladestorm' if row['id']=='il_blademaster_rio' else 'Whip')
     a=refined_body(row)['attack_ability']
     if a and a['element']=='HEAL':return ('iconic_s25',2,3 if row['id'].startswith('gg_') else row['element'],'Heal')
     if any(a and a['keyword']=='RAISE_DEAD' for a in refined_body(row).values()):return ('raise',3,row['element'],'Raise Dead')
@@ -290,6 +296,11 @@ def mage_cast(row):
     return {'FIRE':('v_firebolt(3)',3,6,'Fire Bolt'),'FROST':('v_icebolt(2)',2,7,'Ice Bolt'),'STORM':('lightning',2,12,'Lightning')}.get(a['element'])
 
 def refined_text(row):
+    if row['id']=='mg_special_arcane_barrier':return 'All allied creatures gain immaterial for two of their owner turns.'
+    if row['id']=='tf_enchanted_earth_corset':return 'Wearer gains immaterial while equipped.'
+    staff={'mg_flame_staff':'Fire Bolt (3 Fire)','mg_storm_staff':'Lightning Bolt (2 Aether)','mg_frost_staff':'Ice Lance (2 Water)','mg_heal_staff':'Mend (1 Light)'}
+    if row['id'] in staff:return 'Wearer gains '+staff[row['id']]+'.'
+    if row['id'].startswith('mg_novice_'):return 'Psionic: attack deals spell damage, bypassing shields.'
     if row['kind']!='creature':
         text=row['text']
         for old,new in [('fire pips','Burn stacks'),('poison pips','poison stacks'),('frost pips','frozen stacks')]:text=re.sub(old,new,text,flags=re.IGNORECASE)
@@ -345,7 +356,7 @@ def render(identity,data):
             native_cast=cast and cast[0] not in ('raise','catapult','pickpocket')
             skill=(f'iconic_s25({index})' if cast and cast[0]=='iconic_s25' else cast[0]) if cast else ''
             activations=f'(Event::Cast,&[Skill::{skill}]),' if native_cast else ''
-            if cast and cast[3]=='Heal':hit=''
+            if cast and cast[3] in ('Heal','Bladestorm','Whip'):hit=''
             skills=f'if cfg!(feature="iconic-s25-runtime") {{&[{activations}(Event::Hit,&[{hit}])]}}else{{&[]}}'
         else:skills=f'&[(Event::Cast,&[Skill::iconic_s25({index})])]'
 
@@ -368,7 +379,7 @@ def render(identity,data):
             'let mut out=[crate::card::OrigSet.data[0]; TOTAL_COUNT]; let mut i=0; while i<crate::card::OrigSet.data.len(){out[i]=crate::card::OrigSet.data[i];i+=1;} let mut j=0;while j<CARD_COUNT {out[i+j]=CARDS[j];j+=1;} i=1;while i<TOTAL_COUNT {let row=out[i];let mut j=i;while j>0 && out[j-1].code>row.code {out[j]=out[j-1];j-=1;}out[j]=row;i+=1;} out }',
             'pub static DEVELOPMENT_SET: Cards = Cards { set:CardSet::Original, data:&combined_cards() };',
             'pub const RESOURCE_CODES:[i16;13]=[1002,1100,1200,1300,1400,1500,1600,1700,1800,1900,2000,2100,2200];',
-            'const fn sealed_cards()->[Card;DEFINITIONS.len()+13] { let mut out=[crate::card::OrigSet.data[0];DEFINITIONS.len()+13];let mut i=0;while i<DEFINITIONS.len(){out[i]=CARDS[i];i+=1;}let mut j=0;while j<crate::card::OrigSet.data.len(){let c=crate::card::OrigSet.data[j];let mut k=0;while k<13{if c.code==RESOURCE_CODES[k]{out[i]=c;i+=1;break;}k+=1;}j+=1;}i=1;while i<out.len(){let row=out[i];let mut j=i;while j>0 && out[j-1].code>row.code{out[j]=out[j-1];j-=1;}out[j]=row;i+=1;}out }',
+            'const fn sealed_cards()->[Card;DEFINITIONS.len()+crate::card::OrigSet.data.len()] { let mut out=[crate::card::OrigSet.data[0];DEFINITIONS.len()+crate::card::OrigSet.data.len()];let mut i=0;while i<DEFINITIONS.len(){out[i]=CARDS[i];i+=1;}let mut j=0;while j<crate::card::OrigSet.data.len(){let c=crate::card::OrigSet.data[j];out[i]=c;i+=1;j+=1;}i=1;while i<out.len(){let row=out[i];let mut j=i;while j>0 && out[j-1].code>row.code{out[j]=out[j-1];j-=1;}out[j]=row;i+=1;}out }',
             'pub static SEALED_SET:Cards=Cards{set:CardSet::Original,data:&sealed_cards()};']
     return ('\n'.join(out)+'\n').replace('CAST_COST','if cfg!(feature="iconic-s25-runtime") {'+cast_cost+'}else{0}').replace('CAST_ELEMENT','if cfg!(feature="iconic-s25-runtime") {'+cast_element+'}else{0}')
 

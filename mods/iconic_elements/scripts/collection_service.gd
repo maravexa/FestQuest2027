@@ -23,6 +23,7 @@ var catalog
 var error := ""
 var _scope := ""
 var _state: Dictionary = {}
+var _inventory_cards:Dictionary={}
 
 func configure(source_catalog) -> void:
 	catalog = source_catalog
@@ -41,6 +42,7 @@ func register_profile_providers() -> void:
 	_register_profile_providers()
 
 func load_profile() -> bool:
+	_inventory_cards = catalog.inventory_definitions() if catalog.has_method("inventory_definitions") else catalog.cards
 	_scope = ProfileMgr.get_profile_dir()
 	error = ""
 	_state = {}
@@ -57,6 +59,7 @@ func load_profile() -> bool:
 	var path := ProfileMgr.get_profile_path(FILE_NAME)
 	if not FileAccess.file_exists(path):
 		_state = _initial_state()
+		if not _merge_season_inventory(): return false
 		_register_profile_providers()
 		return true
 	var parser := JSON.new()
@@ -71,6 +74,7 @@ func load_profile() -> bool:
 		value.progression = Progression.initial()
 		return _write(value) == OK
 	_state = value
+	if not _merge_season_inventory(): return false
 	if not _state.has("progression"):
 		_state.progression = Progression.initial()
 	_register_profile_providers()
@@ -232,8 +236,8 @@ func validate_deck(deck: Dictionary, require_owned: bool = true) -> String:
 		return "Choose cards for this deck."
 	if deck.cards.size() < MIN_CARDS or deck.cards.size() > MAX_CARDS:
 		return "Elements decks need 30–60 cards."
-	if int(deck.get("mark", 0)) < 1 or int(deck.get("mark", 0)) > 12:
-		return "Choose one of the twelve deck elements."
+	if int(deck.get("mark", 0)) < 0 or int(deck.get("mark", 0)) > 12:
+		return "Choose a deck mark."
 	if str(deck.get("name", "")).strip_edges().is_empty():
 		return "Give this deck a name."
 	for id: Variant in deck.cards:
@@ -421,7 +425,7 @@ func _valid_state(value: Variant) -> bool:
 	if not (version is int or version is float) or float(version) not in [1.0, 2.0]:
 		return false
 	for id: Variant in value.owned:
-		if not id is String or not catalog.cards.has(id):
+		if not id is String or not _persisted_cards().has(id):
 			return false
 		var count: Variant = value.owned[id]
 		if not (count is int or count is float) or not is_finite(float(count)) or float(count) != floor(float(count)) or int(count) < 0:
@@ -551,10 +555,10 @@ func _evaluate_collection_unlocks() -> void:
 
 func _valid_saved_deck(deck: Dictionary) -> bool:
 	# Legacy decks may violate restored player rules; preserve them for inspection/repair.
-	if not deck.get("cards") is Array or not deck.get("name") is String or int(deck.get("mark", 0)) not in range(1, 13):
+	if not deck.get("cards") is Array or not deck.get("name") is String or int(deck.get("mark", 0)) not in range(0, 13):
 		return false
 	for id: Variant in deck.cards:
-		if not id is String or not catalog.cards.has(id):
+		if not id is String or not _persisted_cards().has(id):
 			return false
 	return true
 
@@ -563,7 +567,7 @@ func prepare_grant(ids: Array) -> Dictionary:
 		return {"error": ERR_UNAUTHORIZED, "data": {}}
 	var candidate := _state.duplicate(true)
 	for id: Variant in ids:
-		if not id is String or not catalog.cards.has(id) or bool(catalog.cards[id].get("token", false)):
+		if not id is String or not _persisted_cards().has(id) or bool(_persisted_cards()[id].get("token", false)):
 			return {"error": ERR_INVALID_DATA, "data": {}}
 		candidate.owned[id] = int(candidate.owned.get(id, 0)) + 1
 	return {"error": OK, "data": candidate}
@@ -644,3 +648,46 @@ func upgrade_card(id: String) -> Error:
 			if deck.portrait_card_id == id and not id in deck.cards:
 				deck.portrait_card_id = upgraded_id
 	return _exchange(candidate, -Economy.UPGRADE_COST, "Upgrade: " + str(catalog.cards[id].name))
+
+func _persisted_cards() -> Dictionary:
+	if _inventory_cards.is_empty():_inventory_cards=catalog.inventory_definitions() if catalog.has_method("inventory_definitions") else catalog.cards
+	return _inventory_cards
+
+## One atomic import, with source bytes retained and a durable once-only receipt.
+func _merge_season_inventory() -> bool:
+	var source:String=_scope.path_join("iconic_elements_s25_collection.json")
+	if not FileAccess.file_exists(source):return true
+	if _state.has("s25_inventory_import"):
+		var archived:Dictionary=ProfileJSON.read(source)
+		if archived.error!=OK or not archived.data.get("owned") is Dictionary or not archived.data.get("decks") is Array or not archived.data.get("active") is String:
+			error="The retained season inventory is unreadable. Both files were preserved.";return false
+		if str(_state.s25_inventory_import.get("legacy_inventory_digest",""))!=inventory_digest(archived.data):
+			error="The retained season inventory changed outside this shared inventory. Both files were preserved for recovery.";return false
+		return true
+	var read:Dictionary=ProfileJSON.read(source)
+	if read.error!=OK:error="The season inventory needs recovery. Its files were preserved.";return false
+	var season_catalog=load("res://mods/iconic_elements/scripts/seasons/s25_catalog.gd").for_rewards(_persisted_cards())
+	var validator=load("res://mods/iconic_elements/scripts/seasons/s25_collection.gd").new()
+	validator.catalog=season_catalog
+	if season_catalog==null or not validator._valid(read.data):error="The season inventory is unsupported. Its files were preserved.";return false
+	var candidate:Dictionary=_state.duplicate(true)
+	for id:String in read.data.owned:candidate.owned[id]=int(candidate.owned.get(id,0))+int(read.data.owned[id])
+	var ids:Dictionary={}
+	for deck:Dictionary in candidate.decks:ids[str(deck.id)]=true
+	var imported:Dictionary={}
+	for deck:Dictionary in read.data.decks:
+		var copy:Dictionary=deck.duplicate(true);var id:String=str(copy.id)
+		var collision:int=0
+		while ids.has(id):
+			collision+=1;id=str(copy.id).left(96)+"_s25_"+str(collision)
+		imported[str(copy.id)]=id;copy.id=id;ids[id]=true;candidate.decks.append(copy)
+	if str(candidate.active).is_empty():candidate.active=imported.get(str(read.data.active),"")
+	candidate.s25_inventory_import={"version":1,"source_sha256":FileAccess.get_sha256(source),"deck_ids":imported,"legacy_inventory_digest":inventory_digest(read.data)}
+	if not _valid_state(candidate):error="The combined inventory could not be validated. Both source files were preserved.";return false
+	return _write(candidate)==OK
+
+func state()->Dictionary:return _state.duplicate(true)
+
+static func inventory_digest(value:Dictionary)->String:
+	var inventory:Dictionary={"owned":value.get("owned",{}),"decks":value.get("decks",[]),"active":value.get("active","")}
+	return JSON.stringify(JSON.parse_string(JSON.stringify(inventory)),"",true).sha256_text()

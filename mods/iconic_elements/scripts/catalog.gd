@@ -428,3 +428,14 @@ func save_core_deck(id: String, draft: Dictionary) -> Error:
 	var result:=ProfileJSON.write(deck_customization_path(),loaded.data)
 	if result==OK:load_deck_customizations()
 	return result
+
+## Persisted ownership remains readable when the optional extension is switched off.
+func inventory_definitions() -> Dictionary:
+	var result:Dictionary=_original_cards.duplicate(true)
+	var season=load("res://mods/iconic_elements/scripts/seasons/s25_catalog.gd").for_rewards(result)
+	if season!=null and season.error.is_empty():result.merge(season.cards,false)
+	return result
+func enable_season_inventory() -> void:
+	var season=load("res://mods/iconic_elements/scripts/seasons/s25_catalog.gd").for_rewards(_original_cards)
+	if season!=null and season.error.is_empty():
+		season.attach_checked_artwork();cards.merge(season.cards,false)

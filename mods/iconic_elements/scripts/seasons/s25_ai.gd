@@ -3,7 +3,11 @@ extends RefCounted
 static func _target(engine:RefCounted,side:int,source:Dictionary)->int:
  var targets:Array=source.get("legal_targets",[])
  if targets.is_empty():return 0
- var healing:bool=str(source.get("s25",{}).get("damage_element",source.get("damage_element","")))=="HEAL"
+ var active_names:Array=[]
+ for ability:Dictionary in source.get("abilities",[]):
+  if str(ability.get("event","")).to_lower()=="cast":active_names.append_array(ability.get("names",[]))
+ var mend:bool="Mend" in active_names
+ var healing:bool=mend or "Heal" in active_names if not active_names.is_empty() else str(source.get("s25",{}).get("damage_element",source.get("damage_element","")))=="HEAL"
  var best:int=0;var best_score:=-1000000
  for value:Variant in targets:
   var uid:int=int(value);var owner:int=uid-1 if uid in [1,2] else -1;var unit:Dictionary={}
@@ -14,8 +18,8 @@ static func _target(engine:RefCounted,side:int,source:Dictionary)->int:
   var score:int=0
   if healing:
    var body:Dictionary=engine.players[owner] if uid in [1,2] else unit
-   var undead:bool=str(body.get("s25",{}).get("life",""))=="Undead"
-   if owner!=side and not undead or owner==side and undead:continue
+   var undead:bool=not mend and str(body.get("s25",{}).get("life",""))=="Undead"
+   if mend and owner!=side or owner!=side and not undead or owner==side and undead:continue
    if int(source.get("cast_cost",0))>0 and owner==side and int(body.get("hp",0))>=int(body.get("max_hp",0)):continue
    score=(int(body.get("max_hp",0))-int(body.get("hp",0)))*4 if owner==side else 100
   elif owner!=side:

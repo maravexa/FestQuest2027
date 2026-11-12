@@ -62,7 +62,7 @@ func configure_season(p_engine:RefCounted,p_session:RefCounted,p_collection:RefC
 	var policy=preload("res://mods/iconic_elements/scripts/seasons/s25_policy.gd")
 	configure(p_engine,0,policy.LEGACY_LEVELS[int(p_engine.level_id)],false,p_engine._s25_setup.card_ids[1],str(p_engine.players[1].name))
 	_season_session=p_session;_season_collection=p_collection;_collection=p_collection
-	_season_owned_file=str(p_collection.FILE_NAME)
+	_season_owned_file=Collection.FILE_NAME
 	_season_disk_sha=FileAccess.get_sha256(profile_path.get_base_dir().path_join(_season_owned_file))
 
 func _root() -> Window:
@@ -151,7 +151,7 @@ func roll_spin() -> Dictionary:
 	if not record.has("spin_results"):
 		record.spin_results = []
 	record.spin_results.append(rolled.duplicate(true))
-	if _season_collection!=null:candidate.revision=int(candidate.revision)+1
+
 	_pending_files[owned_file] = candidate
 	_pending_delta += int(rolled.electrum)
 	_pending_dirty = true
@@ -331,7 +331,8 @@ func _settle_season_reels()->Dictionary:
 	var won:bool=bool(reward.won)
 	var spins:int=Loot.LEVEL_SPINS[level] if won and not reward_cards().is_empty() else 0
 	receipt.matches[token]={"doubloons":int(reward.electrum),"spins":spins,"level":level,"winner":int(engine.winner),"full_health_bonus":bool(reward.mastery),"settled_at":Time.get_unix_time_from_system(),"season":"s25","consumed_spins":0}
-	_pending_files={RECEIPT_FILE:receipt,_season_owned_file:_season_collection.state()}
+	var shared=Collection.new();shared.configure(engine_catalog())
+	_pending_files={RECEIPT_FILE:receipt,_season_owned_file:shared.state()}
 	_pending_delta=0;_pending_dirty=true
 	_win_reward=int(reward.electrum);_entry_refund=0
 	_settlement.merge({"doubloons":int(reward.electrum),"spins":spins,"fresh":true,"full_health_bonus":bool(reward.mastery)},true)
@@ -353,7 +354,7 @@ func present(parent: Node) -> PostGameController:
 	_screen = PostGameController.new()
 	_screen.name = "IconicElementsResults"
 	_screen.viewer_mode = multiplayer_mode or side < 0
-	_screen.configure_reward_source({"award_card": _award_card, "preview": _card_preview, "finish": flush,
+	_screen.configure_reward_source({"award_card": _award_card, "preview": _card_preview, "finish": flush, "continue_sound": _continue_sound,
 		"guard": profile_is_current, "filter": card_allowed, "spin": roll_spin,
 		"timing": {"manual": [25, 38, 64, 79], "all": [19, 26, 46, 57]},
 		"audio_cue": func(cue: String) -> void: SemanticAV.play_reel_cue(cue, get_instance_id()),
@@ -399,3 +400,12 @@ func _build_review(screen: PostGameController) -> void:
 		{"label": "Cards Remaining", "player": str(a.get("deck_count", a.deck.size())), "opponent": str(b.get("deck_count", b.deck.size()))},
 		{"label": "Creatures on field", "player": str(a.creatures.size()), "opponent": str(b.creatures.size())},
 		{"label": "Pillars on field", "player": str(a.pillars.size()), "opponent": str(b.pillars.size())}])
+
+func engine_catalog()->RefCounted:
+	var source=preload("res://mods/iconic_elements/scripts/catalog.gd").new()
+	source.rebuild(CardDatabase.get_all_cards());source.enable_season_inventory()
+	return source
+
+func _continue_sound()->void:
+	if SemanticAV.private_enabled():SemanticAV.play_menu_click()
+	else:AudioMgr.play_sfx(&"ui_confirm")

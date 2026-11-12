@@ -28,7 +28,7 @@ static func decode(catalog:RefCounted,code:String)->Dictionary:
  if not raw is Dictionary or raw.size()!=6:return {"ok":false,"error":"Invalid S25 deck code."}
  for key:Variant in raw:
   if key not in ["version","season","content_digest","name","mark","cards"]:return {"ok":false,"error":"Unsupported S25 deck code field."}
- if not Policy.whole(raw.get("version"),1,1) or not raw.get("season") is String or raw.season!="s25" or not raw.get("content_digest") is String or raw.content_digest!=catalog.rules.content_digest:return {"ok":false,"error":"This code belongs to different season content. Its cards were not imported."}
+ if not Policy.whole(raw.get("version"),1,1) or not raw.get("season") is String or raw.season!="s25" or not raw.get("content_digest") is String or not catalog.accepts_loadout_digest(raw.content_digest):return {"ok":false,"error":"This code belongs to different season content. Its cards were not imported."}
  var deck:Dictionary={"id":"","name":raw.get("name"),"mark":raw.get("mark"),"cards":raw.get("cards")}
  if not valid_deck(catalog,deck,true):return {"ok":false,"error":"The S25 deck code has invalid cards or copy counts."}
  return {"ok":true,"deck":Catalog.plain(deck)}

@@ -322,6 +322,7 @@ func run() -> void:
 		if offset in [6510321, 6510346]:
 			private_reward_cues.append(offset)
 	AudioMgr.sfx_started.connect(cue_listener)
+	await wait_save(result)
 	result._on_action_pressed()
 	check(result._slot_machine.is_spinning(), "SPIN ALL starts real reward machine")
 	var flashed_cards: Array[String] = []
@@ -338,6 +339,7 @@ func run() -> void:
 		if result._reward_flash_texture.texture != null and result._reward_flash_name.text == card.card_name:
 			flashed_cards.append(card.card_name))
 	await result._slot_machine.finished
+	await wait_save(result)
 	check(not result._slot_machine.has_spins_remaining() and result._slot_machine._spins_remaining == 0, "all three Original FalseGod spins consumed")
 	check(CurrencyMgr.get_currency(Collection.CURRENCY_ID) == spin_balance + base_match_reward + 15, "match and three triples also receive their first-two matching5 Electrum each")
 	check(pair_pre_balances == ["ELECTRUM: %d" % base_match_reward,
@@ -381,6 +383,7 @@ func run() -> void:
 	check(not result._slot_machine.is_spinning() and original_owned() == after_cards and CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance, "spent spins cannot be replayed")
 	var back := [false]
 	result.back_requested.connect(func() -> void: back[0] = true)
+	await wait_save(result)
 	result._on_action_pressed()
 	check(back[0], "CONTINUE emits menu dismissal")
 	prize_flow.cancel()
@@ -425,6 +428,7 @@ func run() -> void:
 	menu._reward_flow.settle()
 	await menu._show_results()
 	check(menu._overlay is PostGameController and menu._overlay.visible, "normal terminal action replaces board with postgame")
+	await wait_save(menu._overlay)
 	menu._overlay._on_action_pressed()
 	check(menu._overlay == null and menu._profile_bar.visible and menu._menu.visible, "result dismissal restores usable menu and ProfileBar")
 	menu._start_level(1)
@@ -434,8 +438,10 @@ func run() -> void:
 	await menu._show_results()
 	check(menu._overlay is PostGameController and menu._overlay._slot_machine.has_spins_remaining(), "resolved Original match automatically opens Spoils of War")
 	check(CurrencyMgr.get_currency(Collection.CURRENCY_ID) == balance, "normal winning action defers payout until spins finish")
+	await wait_save(menu._overlay)
 	menu._overlay._on_action_pressed()
 	await menu._overlay._slot_machine.finished
+	await wait_save(menu._overlay)
 	menu._overlay._on_action_pressed()
 	check(menu._overlay == null and menu._profile_bar.visible, "claiming win spins then Continue restores menu")
 	menu._start_level(0)
@@ -462,3 +468,10 @@ func run() -> void:
 	await get_tree().process_frame
 	print("ICONIC ELEMENTS REWARDS: %s (%d checks; %d failures)" % ["PASS" if failures == 0 else "FAIL", checks, failures])
 	AudioMgr.request_quit(0 if failures == 0 else 1)
+
+func wait_save(screen:PostGameController)->void:
+	if screen._spins_pending():return
+	if not screen._saving and not screen._save_complete:screen._begin_reward_save()
+	var deadline:int=Time.get_ticks_msec()+5000
+	while screen._saving and Time.get_ticks_msec()<deadline:await get_tree().process_frame
+	check(screen._save_complete,"durable result save finishes before Continue")

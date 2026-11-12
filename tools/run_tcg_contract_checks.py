@@ -58,6 +58,8 @@ BUNDLED_MOD_CHECKS.add("elements_extension")
 BUNDLED_MOD_CHECKS.add("elements_oracle_extension")
 BUNDLED_MOD_CHECKS.add("elements_s25_quanta")
 CHECKS = {
+    "campaign_arrow_gutters": (["tools/verify_campaign_arrow_gutters.tscn"], r"^CAMPAIGN ARROW GUTTERS: [0-9]+ checks; 0 failures$"),
+    "elements_shared_inventory": (["tools/verify_elements_shared_inventory.tscn"], r"^ELEMENTS SHARED INVENTORY: [0-9]+ checks; 0 failures$"),
     "elements_s25_quanta": (["tools/verify_elements_s25_quanta.tscn"], r"^ELEMENTS S25 QUANTA: [0-9]+ checks; 0 failures$"),
     "elements_oracle_extension": (["tools/verify_elements_oracle_extension.tscn"], r"^ELEMENTS ORACLE EXTENSION: [0-9]+ checks; 0 failures$"),
     "tcg_turn_checkpoint_policy": ([["tools/verify_tcg_turn_checkpoint_policy.tscn"], ["tools/verify_tcg_turn_checkpoint_policy.tscn", "--", "--recover"]], r"^TCG TURN CHECKPOINT POLICY: PASS \(0 failures\)$"),

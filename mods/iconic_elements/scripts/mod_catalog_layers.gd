@@ -6,7 +6,9 @@ const Customization = preload("res://mods/iconic_elements/scripts/card_customiza
 
 static func rebuild(catalog: RefCounted, sources: Array) -> Dictionary:
 	catalog.rebuild(sources)
-	return apply(catalog)
+	var result:=apply(catalog)
+	if ModLoader.is_mod_enabled("iconic_elements_s25"): catalog.enable_season_inventory()
+	return result
 
 static func apply(catalog: RefCounted) -> Dictionary:
 	var loader: Node = Engine.get_main_loop().root.get_node_or_null("ModLoader")

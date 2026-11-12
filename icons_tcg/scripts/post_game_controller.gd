@@ -198,6 +198,12 @@ var viewer_mode: bool = false
 ## The one action-bar button (SPIN ALL → CONTINUE), kept so its label and enabled state can follow
 ## the machine's spin count without rebuilding the bar.
 var _action_btn: Button = null
+var _save_generation := 0
+var _saving := false
+var _save_complete := false
+var _save_failed := false
+var _save_spinner: Label
+var _spinner_elapsed := 0.0
 var _manual_spin_btn: Button = null
 
 
@@ -308,7 +314,7 @@ func _build_spoils_column() -> void:
 	# Every spin resolved: the one button stops saying SPIN ALL and becomes the way out.
 	_slot_machine.finished.connect(func() -> void:
 		_clear_reward_flash()
-		if not _spins_pending(): _finish_reward_batch()
+		if not _spins_pending(): _begin_reward_save()
 		_refresh_action_button())
 	_slot_machine.visible = false
 	stack.add_child(_slot_machine)
@@ -1056,6 +1062,10 @@ static func _rarity_name(rarity: int) -> String:
 ## Continue emits back_requested; the host routes it: a Tournament match returns to the bracket
 ## overview, a Campaign match to the bounty board, a Quickplay match to the main menu.
 func _configure_actions() -> void:
+	_save_generation += 1
+	_saving = false
+	_save_complete = false
+	_save_failed = false
 	clear_actions()
 	_action_btn = add_action("Continue", true)
 	_action_btn.pressed.connect(_on_action_pressed)
@@ -1067,6 +1077,7 @@ func _configure_actions() -> void:
 				_slot_machine.spin_once()
 				_refresh_action_button())
 	_refresh_action_button()
+	if not _spins_pending(): _begin_reward_save.call_deferred()
 
 
 ## True while the one button should offer a spin rather than an exit.
@@ -1081,6 +1092,17 @@ func _refresh_action_button() -> void:
 		_manual_spin_btn.disabled = _slot_machine.is_spinning()
 	if _action_btn == null or not is_instance_valid(_action_btn):
 		return
+	if _saving:
+		_action_btn.text = "SAVING…"
+		_action_btn.disabled = true
+		_style_action(_action_btn, false)
+		return
+	if _save_failed:
+		_action_btn.text = "RETRY SAVE"
+		_action_btn.disabled = false
+		_style_action(_action_btn, false)
+		return
+	_style_action(_action_btn, not _spins_pending() and _save_complete)
 	if _slot_machine != null and _slot_machine.is_spinning():
 		_action_btn.text = "SPINNING…"
 		_action_btn.disabled = true
@@ -1093,6 +1115,7 @@ func _refresh_action_button() -> void:
 
 
 func _on_action_pressed() -> void:
+	if _saving: return
 	if _spins_pending():
 		# Show what the button is about to do: spinning while the Rewards or Review tab is up would
 		# rattle reels the player cannot see.
@@ -1103,12 +1126,49 @@ func _on_action_pressed() -> void:
 		_slot_machine.spin_all()
 		_refresh_action_button()
 		return
-	if _finish_reward_batch(): back_requested.emit()
+	if not _save_complete:
+		_begin_reward_save()
+		return
+	var sound: Callable = _reward_source.get("continue_sound", Callable())
+	if sound.is_valid(): sound.call()
+	else: AudioMgr.play_sfx(&"ui_confirm")
+	back_requested.emit()
+
+func _begin_reward_save() -> void:
+	if _saving or _save_complete or _spins_pending(): return
+	_saving = true
+	var generation := _save_generation
+	_save_failed = false
+	if not is_instance_valid(_save_spinner):
+		_save_spinner = Label.new()
+		_save_spinner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_save_spinner.position = Vector2(18, 8)
+		UITextStandard.attach(_save_spinner, UITextStandard.Role.TITLE)
+		_action_btn.add_child(_save_spinner)
+	_save_spinner.show()
+	_refresh_action_button()
+	# Paint SAVING before the durable transaction; never advertise success speculatively.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var finish: Callable = _reward_source.get("finish", Callable())
+	var saved: bool = bool(await finish.call()) if finish.is_valid() else true
+	if not is_inside_tree() or generation != _save_generation: return
+	_saving = false
+	_save_complete = saved
+	_save_failed = not saved
+	_save_spinner.hide()
+	if not saved: set_rewards_note("Rewards could not be saved. Press Retry Save to try again.")
+	_refresh_action_button()
+
+func _process(delta: float) -> void:
+	if _saving and is_instance_valid(_save_spinner):
+		_spinner_elapsed += delta
+		_save_spinner.text = ["◴", "◷", "◶", "◵"][int(_spinner_elapsed * 8) % 4]
 
 func _finish_reward_batch() -> bool:
 	var finish: Callable = _reward_source.get("finish", Callable())
 	if finish.is_valid() and not bool(finish.call()):
-		set_rewards_note("Rewards could not be saved. Press Continue to retry.")
+		set_rewards_note("Rewards could not be saved. Press Retry Save to try again.")
 		return false
 	return true
 

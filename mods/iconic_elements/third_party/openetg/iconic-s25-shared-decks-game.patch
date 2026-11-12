@@ -1,0 +1,37 @@
+--- a/src/rs/src/game.rs
++++ b/src/rs/src/game.rs
+@@ -2220,6 +2220,10 @@
+ 		self.get_thing(id).skill.get(k).map(|v| &v[..]).unwrap_or(&[])
+ 	}
+ 
++	pub fn set_owned_skill(&mut self, id:i16, k:Event, skills:alloc::vec::Vec<Skill>) {
++		self.get_thing_mut(id).skill.insert(k, Cow::Owned(skills));
++	}
++
+ 	pub fn setSkill(&mut self, id: i16, k: Event, val: &'static [Skill]) {
+ 		self.get_thing_mut(id).skill.insert(k, Cow::Borrowed(val));
+ 	}
+@@ -2263,6 +2267,7 @@
+ 		thing.status.insert(Stat::maxhp, card.health as i16);
+ 		thing.status.insert(Stat::atk, card.attack as i16);
+ 		thing.flag.0 |= card.flag();
++        if crate::iconic_s25::refinement::enabled(self) && crate::iconic_s25::definition(code).is_some_and(|d|d.source_id.starts_with("mg_novice_")) {thing.flag.0 |= Flag::psionic;}
+ 		for &(k, v) in card.status().iter() {
+ 			thing.status.insert(k, v);
+ 		}
+@@ -2272,6 +2277,7 @@
+ 	}
+ 
+ 	pub fn transform(&mut self, c: i16, code: i16) {
++        let refined=crate::iconic_s25::refinement::enabled(self);
+ 		let card = self.get_card(code);
+ 		let thing = self.get_thing_mut(c);
+ 		thing.status.insert(Stat::card, code);
+@@ -2293,6 +2299,7 @@
+ 			| Flag::tunnel
+ 			| Flag::voodoo);
+ 		thing.flag.0 |= card.flag();
++        if refined && crate::iconic_s25::definition(code).is_some_and(|d|d.source_id.starts_with("mg_novice_")) {thing.flag.0 |= Flag::psionic;}
+ 		for &(k, v) in card.status() {
+ 			thing.status.insert(k, v);
+ 		}

@@ -114,6 +114,7 @@ func restore()->Dictionary:
  return restored
 func settle(engine:RefCounted)->bool:
  if not _same_disk():return false
+ if not _collection.load_profile():return _fail(_collection.error)
  if document.get("match_id")!=engine.match_id or document.get("status") not in ["active","settled"]:return _fail("This S25 match is not eligible for settlement.")
  var state:Dictionary=engine.native_state()
  if state.get("winner",-1) not in [0,1] or engine.level_id!=int(document.tier):return _fail("Only the authoritative terminal S25 result can settle.")

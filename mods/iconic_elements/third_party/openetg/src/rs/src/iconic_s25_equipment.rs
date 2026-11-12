@@ -1,6 +1,7 @@
 //! Source-owned equipment and its authoritative attachment lifecycle.
 use super::{actions, grave, BuffKind, Element, Life};
-use crate::game::{Game, Kind, Stat};
+use crate::game::{Game, Kind, Stat, Flag};
+use crate::skill::{Event,Skill};
 use alloc::{rc::Rc, vec::Vec};
 #[derive(Clone, Copy, Hash, PartialEq, Eq, Debug)]
 pub enum Slot {
@@ -53,6 +54,8 @@ pub struct Attachment {
 	pub holder: i16,
 	pub uid: i16,
 	pub left: u8,
+ pub prior_cast:Option<(Vec<Skill>,i16,i16)>,
+ pub prior_immaterial:bool,
 }
 pub fn spec(game: &Game, id: i16) -> Option<&'static Spec> {
 	if !game.has_id(id) {
@@ -143,6 +146,10 @@ pub fn detach(game: &mut Game, uid: i16) -> Option<i16> {
 	let entry = game.s25.attachments.iter().find(|a| a.uid == uid)?.clone();
 	let s = *spec(game, uid)?;
 	Rc::make_mut(&mut game.s25).attachments.retain(|a| a.uid != uid);
+ if super::refinement::enabled(game) {
+  if let Some((skills,cost,element))=entry.prior_cast {game.set_owned_skill(entry.holder,Event::Cast,skills);game.set(entry.holder,Stat::cast,cost);game.set(entry.holder,Stat::castele,element);}
+  if source_name(game,uid)=="tf_enchanted_earth_corset" {game.set(entry.holder,Flag::immaterial,entry.prior_immaterial || game.s25.leases_active(entry.holder));}
+ }
 	game.incrAtk(entry.holder, -s.attack);
 	hp_change(game, entry.holder, -(s.hp + s.health_modifier));
 	Some(entry.holder)
@@ -165,7 +172,11 @@ pub fn equip(game: &mut Game, uid: i16, target: i16) {
 	if let Some(old) = worn(game, target, s.slot) {
 		discard(game, old);
 	}
-	Rc::make_mut(&mut game.s25).attachments.push(Attachment {
+	let grant=if super::refinement::enabled(game) {staff(game,uid)} else {None};
+ let prior_cast=grant.map(|_|(game.getSkill(target,Event::Cast).to_vec(),game.get(target,Stat::cast),game.get(target,Stat::castele)));
+ let prior_immaterial=super::refinement::base_immaterial(game,target);
+ Rc::make_mut(&mut game.s25).attachments.push(Attachment {
+  prior_cast,prior_immaterial,
 		holder: target,
 		uid,
 		left: if s.slot == Slot::Potion { 2 } else { 0 },
@@ -173,6 +184,8 @@ pub fn equip(game: &mut Game, uid: i16, target: i16) {
 	Rc::make_mut(&mut game.s25).graves.retain(|id| *id != uid);
 	game.incrAtk(target, s.attack);
 	hp_change(game, target, s.hp + s.health_modifier);
+ if let Some((skills,cost,element))=grant {game.setSkill(target,Event::Cast,skills);game.set(target,Stat::cast,cost);game.set(target,Stat::castele,element);}
+ if super::refinement::enabled(game) && source_name(game,uid)=="tf_enchanted_earth_corset" {game.set(target,Flag::immaterial,true);}
 	if s.slot == Slot::Potion {
 		potion(game, uid, target);
 	} else if s.element == DamageElement::Poison && s.damage_modifier > 0 {
@@ -250,7 +263,7 @@ pub fn active_attack_type(game: &Game, id: i16) -> AttackType {
 pub fn active_element(game: &Game, id: i16) -> DamageElement {
 	if !actions::defending(game, id) {
 		if let Some(s) = worn(game, id, Slot::Weapon).and_then(|uid| spec(game, uid)) {
-			if s.element != DamageElement::Physical {
+			if s.element != DamageElement::Physical && !(super::refinement::enabled(game) && worn(game,id,Slot::Weapon).is_some_and(|uid|staff(game,uid).is_some())) {
 				return s.element;
 			}
 		}
@@ -621,3 +634,15 @@ pub fn stun_on_hit(game: &mut Game, attacker: i16, target: i16) {
 		game.delay(target, 1);
 	}
 }
+
+fn source_name(game:&Game,id:i16)->&'static str {super::definition(game.get(id,Stat::card)).map(|d|d.source_id).unwrap_or("")}
+pub fn corset(game:&Game,id:i16)->bool {pieces(game,id,true).into_iter().any(|uid|source_name(game,uid)=="tf_enchanted_earth_corset")}
+pub fn staff(game:&Game,id:i16)->Option<(&'static [Skill],i16,i16)> {
+ match source_name(game,id) {
+ "mg_flame_staff"=>Some((&[Skill::v_firebolt(3)],3,6)),
+ "mg_storm_staff"=>Some((&[Skill::lightning],2,12)),
+ "mg_frost_staff"=>Some((&[Skill::v_icebolt(2)],2,7)),
+ "mg_heal_staff"=>Some((&[Skill::mend],1,8)),_=>None}
+}
+
+pub fn is_corset(game:&Game,id:i16)->bool {source_name(game,id)=="tf_enchanted_earth_corset"}

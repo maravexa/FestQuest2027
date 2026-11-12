@@ -533,15 +533,13 @@ static func ability_caption(card: Dictionary) -> String:
 		for ability: Dictionary in abilities:
 			if str(ability.get("event", "")).to_lower() in ["cast", "active"]:
 				preferred.append(ability)
-		if preferred.is_empty() and not abilities.is_empty():
-			preferred.append(abilities[0])
 		if not preferred.is_empty():
 			var labels: Array[String] = []
 			for name: Variant in preferred[0].get("names", []):
 				if not str(name).is_empty() and str(name) not in labels:
 					labels.append(str(name))
 			if not labels.is_empty():
-				var show_named_cost := has_cast(card) and int(card.get("cast_cost", 0)) > 0
+				var show_named_cost := int(card.get("cast_cost", 0)) > 0
 				return (cost_bbcode(card, true) + " " if show_named_cost else "") + escaped(" / ".join(labels))
 	var skills: Variant = card.get("skills", [])
 	var names: Array[String] = []
@@ -551,16 +549,15 @@ static func ability_caption(card: Dictionary) -> String:
 				continue
 			if str(event).to_lower() == "cast":
 				names.push_front(str(skills[event]))
-			else:
-				names.append(str(skills[event]))
 	elif skills is Array:
 		for group: Dictionary in skills:
+			if str(group.get("event", "")).to_lower() != "cast": continue
 			for skill: Dictionary in group.get("skills", []):
 				var value := str(skill.get("raw", skill.get("id", "")))
 				if not value.is_empty():
 					names.append(value)
 	if names.is_empty():
-		return "Voodoo · Passive" if "voodoo" in card.get("flags", []) else ""
+		return ""
 	var skill_id := names[0].get_slice(" ", 0).trim_prefix("v_")
 	var caption := str({"poisonfoe": "Poison", "quanta": "Generate", "cold": "Freeze", "firewall": "Burn", "ownplay": "On play"}.get(skill_id, skill_id.replace("_", " ").capitalize()))
 	if caption.begins_with("Pillar") or caption.begins_with("Pend"):

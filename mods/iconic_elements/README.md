@@ -513,3 +513,7 @@ duplicate weighting. Base S25 cards remain eligible for Void Mother. Card awards
 pair Electrum and consumed-spin receipts save atomically; reopened results cannot
 repay them. Original campaign reels use only their own defeated decks and never
 the expanded Oracle pool. See the [quanta/spoils audit](../../docs/audit/2026-11-11-elements-quanta-and-spoils.md).
+
+Shared ownership, mixed Classic/season play, native active abilities and the durable
+result-save gate now follow [ADR 0188](../../docs/architecture/decisions/0188-elements-shared-inventory-and-native-activations.md).
+The canonical inventory retains season cards when the extension is disabled.

@@ -22,11 +22,11 @@ func run()->void:
  if not backend.is_available():finish();return
  check(original.request({"cmd":"catalog"})==before and before.get("count")==478,"S25 loader leaves Original catalogue unchanged")
  var catalog:Dictionary=backend.request({"cmd":"catalog"})
- check(catalog.get("count")==210 and catalog.get("base_only")==true,"sealed catalogue admits exactly the 197 base cards plus 13 resources")
+ check(catalog.get("count")==675 and catalog.get("base_only")==true,"sealed catalogue admits exactly the 197 base cards plus the pinned 478 Classic cards")
  var classes:Dictionary={}
  for card:Dictionary in catalog.cards:
-  classes[card.source_class]=int(classes.get(card.source_class,0))+1
- check(classes=={"ICON":67,"MINION":37,"GEAR":45,"SPECIAL":48,"RESOURCE":13},"sealed source classes match full authored season")
+  var kind:String=str(card.get("source_class","CLASSIC"));classes[kind]=int(classes.get(kind,0))+1
+ check(classes=={"ICON":67,"MINION":37,"GEAR":45,"SPECIAL":48,"RESOURCE":13,"CLASSIC":465},"sealed source classes match full authored season")
  var frozen:Dictionary=backend.frozen_identity()
  check(not frozen.is_empty() and not Backend.installed_record(frozen).is_empty(),"frozen runtime resolves exact installed local bytes")
  var metadata:Dictionary=backend.request({"cmd":"metadata"})
@@ -47,7 +47,7 @@ func run()->void:
  check(not backend.request({"cmd":"catalog","catalog_id":"original"}).get("ok",false),"public sealed backend rejects cross-season calls")
  var cards:Array=[]
  for card:Dictionary in catalog.cards:
-  if card.source_id=="il_legion_recruit":
+  if card.get("source_id","")=="il_legion_recruit":
    for index in 40:cards.append(int(card.code))
  var started:Dictionary=backend.request({"cmd":"start","decks":[cards,cards],"marks":[4,4],"seed":73,"starting_side":0})
  check(started.get("ok",false) and started.state.hash_hex is String and started.state.hash_hex.length()==16,"sealed match exposes exact native hash for portable JSON recovery")

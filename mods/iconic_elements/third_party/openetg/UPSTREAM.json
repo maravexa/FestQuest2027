@@ -60,7 +60,8 @@
       "iconic-s25-effects-skill.patch",
       "iconic-s25-graves-skill.patch",
       "iconic-s25-equipment-skill.patch",
-      "iconic-s25-paid-healing-target.patch"
+      "iconic-s25-paid-healing-target.patch",
+      "iconic-s25-shared-decks-skill.patch"
     ],
     "src/rs/src/deckgen.rs": [
       "native-deckgen.patch"
@@ -102,7 +103,8 @@
       "iconic-s25-grave-actions-game.patch",
       "iconic-s25-lifecycle-game.patch",
       "iconic-s25-completion-game.patch",
-      "iconic-s25-runtime-game.patch"
+      "iconic-s25-runtime-game.patch",
+      "iconic-s25-shared-decks-game.patch"
     ],
     "src/rs/src/text.rs": [
       "custom-cards-text.patch",

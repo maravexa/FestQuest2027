@@ -200,7 +200,7 @@ func eligible_pets() -> Array[String]:
 	var result: Array[String] = []
 	for id: String in catalog.cards:
 		var card: Dictionary = catalog.cards[id]
-		if str(card.get("kind", "")) == "creature" and not bool(card.get("upgraded", false)) and not bool(card.get("token", false)):
+		if str(card.get("season", "")) != "s25" and str(card.get("kind", "")) == "creature" and not bool(card.get("upgraded", false)) and not bool(card.get("token", false)):
 			result.append(id)
 	result.sort()
 	return result
@@ -255,10 +255,6 @@ func claim(day: int = -1, seed_value: int = -1) -> Dictionary:
 	var is_season:bool=str(reward_card(id).get("season",""))=="s25"
 	var reward_collection:RefCounted=collection
 	var reward_file:String=Collection.FILE_NAME
-	if is_season:
-		reward_collection=preload("res://mods/iconic_elements/scripts/seasons/s25_collection.gd").new()
-		reward_collection.configure(_season_catalog)
-		reward_file=reward_collection.FILE_NAME
 	var prepared: Dictionary = reward_collection.prepare_grant([id])
 	if prepared.error != OK:
 		return {"ok": false, "error": "Oracle could not prepare your card reward."}

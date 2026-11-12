@@ -880,7 +880,7 @@ fn event_name(e: Event) -> &'static str {
 }
 
 fn skill_name(skill: &Skill) -> String {
-    if let Skill::iconic_s25(index)=skill { return etg::iconic_s25::DEFINITIONS[*index as usize].name.into(); }
+    if let Skill::iconic_s25(index)=skill { let d=&etg::iconic_s25::DEFINITIONS[*index as usize];return match d.source_id {"il_blademaster_rio"=>"Bladestorm","il_beast_tamer_jason"=>"Whip",_=>d.name}.into(); }
     display_skill_name(&format!("{skill:?}"))
 }
 
@@ -1535,8 +1535,13 @@ fn unit(g: &Game, id: i16, slot: i32, live_targets: &[i16]) -> Value {
   if !label.is_empty(){value["skills"]["Cast"]=json!(label.to_ascii_lowercase());value["abilities"]=json!([{"event":"Cast","names":[label]}]);}
  }
  if iconic_s25::refinement::enabled(g) && value["native_activation"]==true {
-  if iconic_s25::equipment::active_element(g,id)==iconic_s25::equipment::DamageElement::Heal {value["abilities"]=json!([{"event":"Cast","names":["Heal"]}]);}
-  for (key,label) in [("RECRUIT_SKELETON","Recruit Skeleton"),("RECRUIT_IMPERIAL","Recruit Legion Recruit")] {if iconic_s25::creatures::own_keyword(g,id,key)>0 {value["abilities"]=json!([{"event":"Cast","names":[label]}]);}}
+  if let Some(staff)=iconic_s25::equipment::worn(g,id,iconic_s25::equipment::Slot::Weapon).and_then(|uid|iconic_s25::definition(g.get(uid,Stat::card))) {
+   let label=match staff.source_id {"mg_flame_staff"=>"Fire Bolt","mg_storm_staff"=>"Lightning Bolt","mg_frost_staff"=>"Ice Lance","mg_heal_staff"=>"Mend",_=>""};
+   if !label.is_empty(){value["abilities"]=json!([{"event":"Cast","names":[label]}]);}
+  }
+
+  if iconic_s25::equipment::worn(g,id,iconic_s25::equipment::Slot::Weapon).and_then(|uid|iconic_s25::equipment::staff(g,uid)).is_none() && iconic_s25::equipment::active_element(g,id)==iconic_s25::equipment::DamageElement::Heal {value["abilities"]=json!([{"event":"Cast","names":["Heal"]}]);}
+  for (key,label) in [("RECRUIT_SKELETON","Recruit Skeleton"),("RECRUIT_IMPERIAL","Recruit Legion Recruit")] {if iconic_s25::equipment::worn(g,id,iconic_s25::equipment::Slot::Weapon).and_then(|uid|iconic_s25::equipment::staff(g,uid)).is_none() && iconic_s25::creatures::own_keyword(g,id,key)>0 {value["abilities"]=json!([{"event":"Cast","names":[label]}]);}}
  }
  if let Some(d)=iconic_s25::definition(code){value["source_id"]=json!(d.source_id);if d.gear.is_some(){value["kind"]=json!("gear");}}
 
@@ -1553,7 +1558,7 @@ fn parse_overrides(v: &Value) -> Result<Vec<card::Card>, String> {
     let selected=DeckCatalog::request(v)?;
     let Some(value) = v.get("overrides") else { return Ok(Vec::new()); };
     let entries = value.as_array().ok_or("Card overrides must be an array")?;
-    if selected==DeckCatalog::S25Runtime && !entries.is_empty(){return Err("Sealed S25 rules do not accept numeric card overrides".into());}
+
     if entries.len() > selected.cards().data.len() { return Err("Too many card overrides".into()); }
     let mut cards = Vec::new();
     for entry in entries {
@@ -1564,6 +1569,7 @@ fn parse_overrides(v: &Value) -> Result<Vec<card::Card>, String> {
             }
         }
         let code = integer(entry, "code", 1, 4999, None)? as i16;
+        if selected==DeckCatalog::S25Runtime && etg::iconic_s25::definition(code).is_some() {return Err("Source-owned S25 cards do not accept numeric overrides".into());}
         let mut c = *selected.card(code)?;
         if cards.iter().any(|other: &card::Card| other.code == code) { return Err("Duplicate card override".into()); }
         c.element = integer(entry, "element", 0, 12, Some(c.element as i64))? as i8;

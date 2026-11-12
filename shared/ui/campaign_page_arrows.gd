@@ -1,7 +1,7 @@
 extends RefCounted
 ## Campaign edge arrows retain the core style without consuming poster height.
 const SUBTITLE_COLOR:=Color(0.82,0.78,0.55)
-const ARROW_WIDTH: float = 40.0
+const ARROW_WIDTH: float = 64.0
 ## Fallback arrow height, as a fraction of the season area, used only before the poster row has
 ## been laid out (first frame) or on a page that has no posters at all. Once the row has a real
 ## rect the arrows copy it exactly — see _refresh_page_arrows().

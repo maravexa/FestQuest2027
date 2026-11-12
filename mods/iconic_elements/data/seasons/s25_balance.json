@@ -1471,7 +1471,11 @@
       "source_id": "il_appa_goldfang"
     },
     {
-      "activation": null,
+      "activation": {
+        "cost": 3,
+        "element": 4,
+        "name": "Whip"
+      },
       "classic_stat_neighbors": [
         {
           "attack": 3,
@@ -1498,12 +1502,16 @@
           "name": "Red Nymph"
         }
       ],
-      "cost": 9,
+      "cost": 10,
       "old_cost": 3,
       "source_id": "il_beast_tamer_jason"
     },
     {
-      "activation": null,
+      "activation": {
+        "cost": 3,
+        "element": 4,
+        "name": "Bladestorm"
+      },
       "classic_stat_neighbors": [
         {
           "attack": 4,
@@ -1530,7 +1538,7 @@
           "name": "Sapphire Charger"
         }
       ],
-      "cost": 6,
+      "cost": 7,
       "old_cost": 3,
       "source_id": "il_blademaster_rio"
     },
@@ -2512,11 +2520,7 @@
       "source_id": "mg_mishas_amulet"
     },
     {
-      "activation": {
-        "cost": 3,
-        "element": 6,
-        "name": "Fire Bolt"
-      },
+      "activation": null,
       "classic_stat_neighbors": [
         {
           "attack": 1,
@@ -2543,16 +2547,12 @@
           "name": "Arctic Squid"
         }
       ],
-      "cost": 4,
+      "cost": 3,
       "old_cost": 1,
       "source_id": "mg_novice_flame_mage"
     },
     {
-      "activation": {
-        "cost": 2,
-        "element": 7,
-        "name": "Ice Bolt"
-      },
+      "activation": null,
       "classic_stat_neighbors": [
         {
           "attack": 1,
@@ -2579,16 +2579,12 @@
           "name": "Arctic Squid"
         }
       ],
-      "cost": 4,
+      "cost": 3,
       "old_cost": 1,
       "source_id": "mg_novice_frost_mage"
     },
     {
-      "activation": {
-        "cost": 2,
-        "element": 12,
-        "name": "Lightning"
-      },
+      "activation": null,
       "classic_stat_neighbors": [
         {
           "attack": 1,
@@ -2615,7 +2611,7 @@
           "name": "Arctic Squid"
         }
       ],
-      "cost": 4,
+      "cost": 3,
       "old_cost": 1,
       "source_id": "mg_novice_storm_mage"
     },

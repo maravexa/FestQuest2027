@@ -10,7 +10,7 @@ func _init(source:RefCounted,data:RefCounted)->void:catalog=source;collection=da
 func _deck(value:Dictionary)->Dictionary:
  var result:=value.duplicate(true)
  if result.is_empty():return result
- result.portrait_card_id=Adapter.deck_portrait_id(catalog.cards,result.cards)
+ if str(result.get("portrait_card_id","")) not in result.cards:result.portrait_card_id=Adapter.deck_portrait_id(catalog.cards,result.cards)
  return result
 func active_deck()->Dictionary:return _deck(collection.active_deck())
 func saved_decks()->Array[Dictionary]:

@@ -14,10 +14,10 @@ var _s25_error:=""
 var _remote_grave_actions:Dictionary={}
 var _remote_choices:Dictionary={}
 static func valid_code(code:Variant)->bool:
- return SeasonPolicy.whole(code,2500,2696) or SeasonPolicy.whole(code,1002,2200) and int(code) in SeasonCatalog.RESOURCE_CODES
+ return SeasonPolicy.whole(code,1000,4999)
 func _init(frozen:Dictionary={})->void:_frozen=frozen.duplicate(true)
-func start(catalogue:Dictionary,decks:Array,marks:Array,seed_value:int=2027,starting_side:int=-1,starting_pets:Array=[])->bool:
- if decks.size()!=2 or marks.size()!=2 or not starting_pets.is_empty():error="S25 requires two base-card decks and no Oracle pets.";return false
+func start(catalogue:Dictionary,decks:Array,marks:Array,seed_value:int=2027,starting_side:int=-1,starting_pets:Array=[],frozen_overrides:Array=[])->bool:
+ if decks.size()!=2 or marks.size()!=2:error="Elements requires two decks.";return false
  var codes:Array=[]
  for side in 2:
   if not marks[side] is int or marks[side]<0 or marks[side]>12 or not decks[side] is Array:error="Invalid S25 loadout.";return false
@@ -25,13 +25,23 @@ func start(catalogue:Dictionary,decks:Array,marks:Array,seed_value:int=2027,star
   if not invalid.is_empty():error=invalid;return false
   var deck:Array=[]
   for id:Variant in decks[side]:
-   if not id is String or not catalogue.has(id) or catalogue[id].get("season")!="s25" or not valid_code(catalogue[id].get("code")):error="This loadout contains content outside S25.";return false
+   if not id is String or not catalogue.has(id) or not valid_code(catalogue[id].get("code")):error="This loadout contains content outside S25.";return false
    deck.append(int(catalogue[id].code))
   codes.append(deck)
  var backend:=SeasonBackend.new(_frozen)
  if not backend.is_available():error=backend.error;return false
  var command:Dictionary={"cmd":"start","decks":codes,"marks":marks,"seed":seed_value & 0xffffffff}
  if starting_side in [0,1]:command.starting_side=starting_side
+ if not starting_pets.is_empty():
+  if catalogue.size()!=675 or starting_pets.size()!=2:error="This retained runtime does not admit Oracle pets.";return false
+  var pets:Array=[]
+  for id:Variant in starting_pets:
+   if str(id).is_empty():pets.append(0)
+   elif catalogue.has(str(id)):pets.append(int(catalogue[str(id)].code))
+   else:error="The Oracle pet is unavailable.";return false
+  command.pets=pets
+ var numeric:Array=frozen_overrides if not frozen_overrides.is_empty() else Customization.native_overrides(catalogue)
+ if not numeric.is_empty():command.overrides=numeric.duplicate(true)
  var response:Dictionary=backend.request(command)
  if not response.get("ok",false):error=str(response.get("error","S25 start failed."));return false
  _backend=backend;_frozen=backend.frozen_identity() if _frozen.is_empty() else _frozen.duplicate(true);cards=catalogue.duplicate(true)
@@ -81,7 +91,7 @@ func _record_move(response:Dictionary,command:Dictionary,previous:Array,previous
  super._record_move(response,command,previous,previous_turn)
  _sync_graves()
 func activate(side:int,source_uid:int,target_side:int=-1,target_uid:int=-1)->bool:
- if find_unit(side,source_uid).get("native_activation",false):
+ if find_unit(side,source_uid).get("native_activation",false) or not find_unit(side,source_uid).get("elements_adaptation",false):
   if target_side<0 and target_uid>0:
    if target_uid in [1,2]:target_side=target_uid-1;target_uid=-1
    else:
@@ -141,6 +151,7 @@ static func _valid_command(command:Dictionary)->bool:
   for key:String in ["side","hp","mark_power","draw_power","deck_power"]:
    if not SeasonPolicy.whole(command.get(key),0,2000):return false
   return command.get("low_hand_draw") is bool
+ if command.cmd=="ai":return command.size()==2 and SeasonPolicy.whole(command.get("side"),0,1)
  if command.cmd=="disconnect":return command.size()==2 and SeasonPolicy.whole(command.get("side"),0,1)
  if command.cmd!="action" or not command.get("type") is String or not ACTION_FIELDS.has(command.type) or not SeasonPolicy.whole(command.get("side"),0,1):return false
  for key:Variant in command:
@@ -154,7 +165,7 @@ func _begin_replay(payload:Dictionary)->Dictionary:
  var catalog:=SeasonCatalog.new(payload.identity)
  if not catalog.error.is_empty():return {"ok":false,"error":catalog.error}
  var setup:Dictionary=SeasonCatalog.plain(payload.setup)
- if not candidate.start(catalog.cards,setup.card_ids,setup.marks,int(setup.seed),int(setup.get("starting_side",-1))):return {"ok":false,"error":candidate.error}
+ if not candidate.start(catalog.cards,setup.card_ids,setup.marks,int(setup.seed),int(setup.get("starting_side",-1)),setup.get("pets",[]).map(func(code:Variant)->String:return "" if code==0 else "etg_v_%d"%int(code)),setup.get("overrides",[])):return {"ok":false,"error":candidate.error}
  if candidate._s25_setup!=setup or candidate._s25_initial!=payload.initial_digest:return {"ok":false,"error":"S25 opening replay does not match the saved input."}
  candidate._recovery_replaying=true
  for side in 2:
@@ -207,15 +218,17 @@ static func _validate_payload(payload:Dictionary)->String:
  if payload.size()!=keys.size():return "Unsupported S25 replay schema."
  for key:Variant in payload:
   if key not in keys:return "Unknown S25 replay field."
- if not SeasonPolicy.whole(payload.get("version"),1,1) or not payload.get("season") is String or payload.season!="s25" or not payload.get("identity") is Dictionary or not payload.get("match_id") is String or payload.match_id.is_empty() or payload.match_id.length()>128 or not payload.get("setup") is Dictionary or not payload.get("journal") is Array or payload.journal.size()>20000 or not SeasonPolicy.whole(payload.get("level_id"),0,5):return "Invalid S25 replay header."
+ if not SeasonPolicy.whole(payload.get("version"),1,1) or not payload.get("season") is String or payload.season!="s25" or not payload.get("identity") is Dictionary or not payload.get("match_id") is String or payload.match_id.is_empty() or payload.match_id.length()>128 or not payload.get("setup") is Dictionary or not payload.get("journal") is Array or payload.journal.size()>20000 or not SeasonPolicy.whole(payload.get("level_id"),0,6):return "Invalid S25 replay header."
  for key:String in ["initial_digest","final_digest"]:
   if not payload.get(key) is String or not payload[key].is_valid_hex_number(false) or payload[key].length()!=64:return "Invalid S25 replay digest."
  if payload.identity.size()!=6:return "Invalid S25 runtime identity."
  var setup:Dictionary=payload.setup
- var setup_keys:Array=["cmd","decks","marks","seed","card_ids","starting_side"]
- if setup.size()<5 or setup.size()>6 or not setup.get("cmd") is String or setup.cmd!="start":return "Invalid S25 opening command."
+ var setup_keys:Array=["cmd","decks","marks","seed","card_ids","starting_side","pets","overrides"]
+ if setup.size()<5 or setup.size()>8 or not setup.get("cmd") is String or setup.cmd!="start":return "Invalid S25 opening command."
  for key:Variant in setup:
   if key not in setup_keys:return "Unknown S25 opening field."
+ if setup.has("overrides") and not setup.overrides is Array:return "Invalid frozen card overrides."
+ if setup.has("pets") and not setup.pets is Array:return "Invalid frozen Oracle pets."
  if setup.has("starting_side") and not SeasonPolicy.whole(setup.starting_side,0,1):return "Invalid S25 opening side."
  if not setup.get("decks") is Array or setup.decks.size()!=2:return "Invalid S25 opening codes."
  for codes:Variant in setup.decks:
@@ -236,6 +249,8 @@ static func _validate_payload(payload:Dictionary)->String:
  return ""
 func ai_step(side:int=-1)->bool:
  if side<0:side=turn
+ if _raw_state.players[side].deck_codes.all(func(code:Variant)->bool:return int(code) not in range(2500,2697)) and players[side].hand_cards.all(func(card:Dictionary)->bool:return int(card.code) not in range(2500,2697)):
+  return super.ai_step(side)
  return preload("res://mods/iconic_elements/scripts/seasons/s25_ai.gd").step(self,side)
 func export_recovery_header(include_base:bool=true)->Dictionary:
  if not recovery_capability().get("ok",false):return recovery_capability()

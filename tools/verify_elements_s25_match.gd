@@ -13,8 +13,8 @@ func _ready()->void:
  run.call_deferred()
 func run()->void:
  var catalog:=Catalog.new()
- check(catalog.error.is_empty() and catalog.cards.size()==210,"compiled catalogue available")
- if not catalog.error.is_empty() or catalog.cards.size()!=210:finish();return
+ check(catalog.error.is_empty() and catalog.cards.size()==675,"compiled catalogue available")
+ if not catalog.error.is_empty() or catalog.cards.size()!=675:finish();return
  var engine:=Match.new()
  var decks:Array=[catalog.starter_deck(4),catalog.starter_deck(2)]
  check(engine.start(catalog.cards,decks,[0,0],73,0),"start legal S25 match")

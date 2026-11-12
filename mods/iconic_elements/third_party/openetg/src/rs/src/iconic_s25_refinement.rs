@@ -9,6 +9,7 @@ pub fn enabled(g: &Game) -> bool {
 	core::ptr::eq(g.get_cards().data, super::SEALED_SET.data)
 }
 pub fn spawn(g: &mut Game, id: i16) {
+ if super::definition(g.get(id,Stat::card)).is_some_and(|d|d.source_id.starts_with("mg_novice_")) {g.set(id,Flag::psionic,true);}
 	if creatures::own_keyword(g, id, "HASTE") > 0 {
 		g.set(id, Stat::casts, 1);
 	}
@@ -133,4 +134,34 @@ pub fn steal_hand(g: &mut Game, actor: i16) {
 	g.remove(uid);
 	g.set_owner(uid, owner);
 	g.addCard(owner, uid);
+}
+
+/// A lease belongs to an incarnation, and expires at an owner upkeep. Existing traits survive.
+#[derive(Clone,Hash)]
+pub struct Lease {uid:i16,birth:u64,owner:i16,left:u8,adrenaline:bool,prior:i16}
+pub fn immaterial(g:&mut Game,id:i16,turns:u8) {
+ if let Some(lease)=Rc::make_mut(&mut g.s25).leases.iter_mut().find(|l|l.uid==id && !l.adrenaline) {lease.left=lease.left.max(turns);}
+ else {let lease=Lease{uid:id,birth:super::incarnation(g,id),owner:g.get_owner(id),left:turns,adrenaline:false,prior:base_immaterial(g,id) as i16};Rc::make_mut(&mut g.s25).leases.push(lease);}
+ g.set(id,Flag::immaterial,true);
+}
+pub fn adrenaline(g:&mut Game,id:i16) {
+ if !g.s25.leases.iter().any(|l|l.uid==id && l.adrenaline) {let lease=Lease{uid:id,birth:super::incarnation(g,id),owner:g.get_owner(id),left:1,adrenaline:true,prior:g.get(id,Stat::adrenaline)};Rc::make_mut(&mut g.s25).leases.push(lease);}
+ g.set(id,Stat::adrenaline,1);
+}
+pub fn owner_start(g:&mut Game,owner:i16) {
+ for lease in Rc::make_mut(&mut g.s25).leases.iter_mut().filter(|l|l.owner==owner) {lease.left=lease.left.saturating_sub(1);}
+ let expired:alloc::vec::Vec<_>=g.s25.leases.iter().filter(|l|l.left==0).cloned().collect();
+ Rc::make_mut(&mut g.s25).leases.retain(|l|l.left>0);
+ for l in expired {if g.has_id(l.uid) && super::incarnation(g,l.uid)==l.birth {
+  if l.adrenaline {g.set(l.uid,Stat::adrenaline,l.prior);}
+  else {g.set(l.uid,Flag::immaterial,l.prior!=0 || equipment::corset(g,l.uid));}
+ }}
+}
+
+impl Lease {pub fn is_immaterial(&self,id:i16)->bool {self.uid==id && !self.adrenaline && self.left>0}}
+
+pub fn base_immaterial(g:&Game,id:i16)->bool {
+ if let Some(l)=g.s25.leases.iter().find(|l|l.uid==id && !l.adrenaline) {return l.prior!=0;}
+ if let Some(a)=g.s25.attachments.iter().find(|a|a.holder==id && equipment::is_corset(g,a.uid)) {return a.prior_immaterial;}
+ g.get(id,Flag::immaterial)
 }

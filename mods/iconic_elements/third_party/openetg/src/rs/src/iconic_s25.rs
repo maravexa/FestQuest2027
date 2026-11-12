@@ -77,6 +77,7 @@ pub enum Life {
 }
 #[derive(Clone, Default, Hash)]
 pub struct State {
+ pub leases:alloc::vec::Vec<refinement::Lease>,
  pub weaving:alloc::vec::Vec<i16>,
  pub launch_choices:alloc::vec::Vec<(i16,i16,u64)>,
  pub disable_choices:alloc::vec::Vec<(i16,i16)>,
@@ -105,8 +106,9 @@ pub struct State {
 	pub stances: alloc::vec::Vec<(i16, bool)>,
 }
 impl State {
+ pub fn leases_active(&self,id:i16)->bool {self.leases.iter().any(|l|l.is_immaterial(id))}
 	pub fn is_empty(&self) -> bool {
-		self.clock == 0
+		self.leases.is_empty() && self.clock == 0
  && self.weaving.is_empty() && self.launch_choices.is_empty() && self.disable_choices.is_empty() && self.pickpocket_choices.is_empty()
 			&& self.overshield.is_empty()
 			&& self.kill_attack.is_empty()
@@ -241,8 +243,14 @@ pub fn targeted(index: i16) -> bool {
 }
 pub fn resolve(index: i16, game: &mut Game, source: i16, target: i16) {
 	let definition = &DEFINITIONS[index as usize];
+ if refinement::enabled(game) && definition.source_id=="mg_special_arcane_barrier" {
+  for id in game.get_player(game.get_owner(source)).creatures.into_iter().filter(|id|*id!=0) {refinement::immaterial(game,id,2);}
+  return;
+ }
  if refinement::enabled(game) && definition.body.is_some() && game.get_kind(source)==Kind::Creature {
-  if equipment::active_element(game,source)==equipment::DamageElement::Heal {actions::heal_activation(game,source,target);}else{refinement::hit(game,source,target);}
+  if definition.source_id=="il_blademaster_rio" {refinement::adrenaline(game,source);}
+  else if definition.source_id=="il_beast_tamer_jason" {game.delay(target,1);}
+  else if equipment::active_element(game,source)==equipment::DamageElement::Heal {actions::heal_activation(game,source,target);}else{refinement::hit(game,source,target);}
   return;
  }
 	if definition.gear.is_some() {
@@ -663,6 +671,7 @@ pub fn begin_handoff(game: &mut Game) {
 	}
 }
 pub fn owner_start(game: &mut Game, owner: i16) {
+ if refinement::enabled(game) {refinement::owner_start(game,owner);}
 	let previous = game.presentation_context(0, 2);
 	lifecycle::owner_start(game, owner);
  special_actions::owner_start(game,owner);

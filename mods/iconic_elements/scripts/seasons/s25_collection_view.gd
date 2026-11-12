@@ -9,8 +9,8 @@ var _season_draft:RefCounted
 func configure(source, data = null, initial_mode="deck")->void:
  collection=data;mode=initial_mode;_initial_mode=initial_mode
  currency_id=collection.CURRENCY_ID;supports_upgrades=false;allow_rule_editing=false;allow_portrait_editing=false;mark_choices=range(0,13)
- type_keys=["ICON","MINION","GEAR","SPECIAL","RESOURCE"]
- type_labels=["ICONS","MINIONS","GEAR","SPECIALS","PILLARS"]
+ type_keys=["creature","weapon","shield","permanent","spell","pillar","gear"]
+ type_labels=["CREATURES","WEAPONS","SHIELDS","PERMANENTS","SPELLS","PILLARS","GEAR"]
  var bridge=preload("res://mods/iconic_elements/scripts/seasons/s25_collection_adapter.gd").new(source,data)
  super.configure(source,mode!="deck",bridge)
  _season_draft=SeasonDraft.new()
@@ -18,7 +18,7 @@ func _ready()->void:
  await super._ready()
  if is_inside_tree() and _initial_mode=="library":set_mode("library")
 func _make_profile_bar()->ProfileBar:return ProfileBar.new()
-func _filter_kind(card:Dictionary)->String:return str(card.get("source_class",""))
+func _filter_kind(card:Dictionary)->String:return str(card.get("kind",""))
 func _build_controls()->void:
  super._build_controls()
  _code_edit.placeholder_text="Season 25 deck code";_code_edit.tooltip_text="S25 codes include the mark and sealed content identity."

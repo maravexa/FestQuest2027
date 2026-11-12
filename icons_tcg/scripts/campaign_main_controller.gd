@@ -367,8 +367,8 @@ func _build_ui() -> void:
 	# Outer margins frame the whole screen; the top margin clears the ProfileBar overlay.
 	var margin: MarginContainer = MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 48)
-	margin.add_theme_constant_override("margin_right", 48)
+	margin.add_theme_constant_override("margin_left", int(UITouch.min_target(64) + 16))
+	margin.add_theme_constant_override("margin_right", int(UITouch.min_target(64) + 16))
 	margin.add_theme_constant_override("margin_top", int(ProfileBar.BAR_BOTTOM + 8))
 	margin.add_theme_constant_override("margin_bottom", 12)
 	add_child(margin)

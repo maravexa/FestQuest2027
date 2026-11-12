@@ -46,7 +46,7 @@ func run()->void:
  for extent:Vector2i in [Vector2i(1280,720),Vector2i(1920,1080),Vector2i(1024,600),Vector2i(1024,768)]:
   get_window().size=extent;get_window().content_scale_size=Vector2i(roundi(float(extent.x)/extent.y*1080),1080);get_window().content_scale_aspect=Window.CONTENT_SCALE_ASPECT_KEEP_HEIGHT;await frames(25)
   var bounds:=get_viewport().get_visible_rect()
-  check(bounds.grow(1).encloses(pages.get_global_rect()) and pages.size.x>=1300,"level region respects actual campaign aspect "+str(extent))
+  check(bounds.grow(1).encloses(pages.get_global_rect()) and pages.size.x>=bounds.size.x-2*(UITouch.min_target(64)+16)-1,"level region respects actual campaign aspect "+str(extent))
   check(pages.show_page(&"original",false) and pages.active_id()==&"original","Original restores without rebuilding opponent definitions")
   if DisplayServer.get_name()!="headless":
    for arg:String in OS.get_cmdline_user_args():

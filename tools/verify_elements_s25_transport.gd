@@ -37,7 +37,7 @@ func run()->void:
  var bad:Dictionary=bridge.recipient_view(1);bad.s25_identity.content_digest="0".repeat(64)
  check(not bridge.valid_snapshot_cards(bad,catalog.cards),"foreign content view rejected")
  bad=bridge.recipient_view(1);bad.players[1].hand[0]="etg_v_1601"
- check(not bridge.valid_snapshot_cards(bad,catalog.cards),"Original identity cannot enter S25 view")
+ check(not bridge.valid_snapshot_cards(bad,catalog.cards),"inconsistent public hand identity is rejected")
  bad=bridge.recipient_view(1);bad.players[0].deck[0]=owned.cards[0]
  check(not bridge.valid_snapshot_cards(bad,catalog.cards),"deck order cannot enter recipient view")
  bad=bridge.recipient_view(1);bad.players[1].hand_cards[0].body_profile={"invented":true}
@@ -90,5 +90,11 @@ func run()->void:
   var exported:Dictionary=pick.export_recovery()
   var restored:Dictionary=Match.new().restore_recovery(JSON.parse_string(JSON.stringify(exported.payload)))
   check(restored.get("ok",false) and restored.match._digest(restored.match.native_state())==pick._digest(pick.native_state()),"Pickpocket target selection survives exact typed JSON replay")
+ var classic=preload("res://mods/iconic_elements/scripts/catalog.gd").new();classic.rebuild(CardDatabase.get_all_cards())
+ var mixed_engine:=Match.new();check(mixed_engine.start(catalog.cards,[owned.cards,classic.starter_deck(6)],[4,6],89,1),"mixed-season transport fixture")
+ bridge.engine=mixed_engine
+ for viewer in [-1,0,1]:
+  bridge.local_side=viewer
+  check(bridge.valid_snapshot_cards(bridge.recipient_view(viewer),catalog.cards),"mixed Classic/S25 hand and recipient view validates for seat "+str(viewer))
  controller.free();bridge.free();session.free()
  print("ELEMENTS S25 TRANSPORT: %d checks; %d failures"%[checks,failures]);AudioMgr.request_quit(1 if failures else 0)

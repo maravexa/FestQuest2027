@@ -13,7 +13,7 @@ func _new_engine()->RefCounted:return SeasonMatch.new(catalog.backend_identity()
 func _build_allowed_ids()->void:_allowed_ids=catalog.original_definitions()
 func valid_definitions(definitions:Dictionary)->bool:
  # No peer definitions are installed. This also validates the host's local complete catalogue.
- return definitions==catalog.cards and definitions.size() in [197,210]
+ return definitions==catalog.cards and definitions.size() in [197,210,675]
 func valid_deck(deck:Variant,mark:int)->bool:
  return deck is Array and mark>=0 and mark<=12 and catalog.validate_deck(deck).is_empty()
 func configure(p_session:MultiplayerSession,p_catalog:RefCounted,config:Dictionary)->bool:
@@ -56,6 +56,9 @@ func valid_snapshot_cards(snapshot:Dictionary,definitions:Dictionary)->bool:
   if event.get("type")=="summon" and (not _bounded_event_integer(event.get("target_uid"),3,32767) or not _bounded_event_integer(event.get("side"),0,1)):return false
   if event.get("unit_after") is Dictionary and event.unit_after.has("id") and not _valid_view_unit(event.unit_after,definitions):return false
  for player:Dictionary in snapshot.players:
+  if player.hand.size()!=player.hand_cards.size():return false
+  for index in player.hand.size():
+   if str(player.hand[index])!=str(player.hand_cards[index].get("id","")):return false
   if not player.get("graveyard") is Array or player.graveyard.size()>4096:return false
   for card:Variant in player.graveyard:
    if not _valid_view_unit(card,definitions):return false

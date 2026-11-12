@@ -19,7 +19,9 @@ var _scope:=""
 var _state:Dictionary={}
 var _disk_sha:=""
 var _blocked:=false
+var _common_sha:=""
 static var _shared_catalog:RefCounted
+static var _known_inventory:Dictionary={}
 
 func configure(source:RefCounted)->void:
  catalog=source
@@ -43,18 +45,20 @@ func _valid(value:Variant)->bool:
  for key:Variant in value:
   if key not in keys:return false
  if not Policy.whole(value.version,1,2) or not value.season is String or value.season!="s25" or not Policy.whole(value.revision,0,2147483647) or not value.starter_selected is bool:return false
- if not value.owned is Dictionary or not value.decks is Array or value.decks.size()>100 or not value.active is String or not Policy.whole(value.score,-1000000000,1000000000):return false
+ if not value.owned is Dictionary or not value.decks is Array or value.decks.size()>10000 or not value.active is String or not Policy.whole(value.score,-1000000000,1000000000):return false
  if legacy:
   if not Policy.whole(value.electrum,0,1000000000):return false
  else:
   if not value.currency_id is String or value.currency_id not in [CURRENCY_ID,LEGACY_CURRENCY_ID] or not value.wallet_migration is String:return false
   if not value.wallet_migration.is_empty() and (not value.wallet_migration.begins_with(MIGRATION_PREFIX) or not _digest_valid(value.wallet_migration.trim_prefix(MIGRATION_PREFIX))):return false
  for id:Variant in value.owned:
-  if not id is String or not catalog.cards.has(id) or not Policy.whole(value.owned[id],0,1000000):return false
+  if not id is String or not _known_cards().has(id) or not Policy.whole(value.owned[id],0,1000000):return false
  var seen:Dictionary={}
  for deck:Variant in value.decks:
-  if not deck is Dictionary or deck.size()!=4 or not deck.get("id") is String or deck.id.is_empty() or deck.id.length()>128 or seen.has(deck.id) or not deck.get("name") is String or deck.name.is_empty() or deck.name.length()>128 or not Policy.whole(deck.get("mark"),0,12) or not deck.get("cards") is Array:return false
-  if not catalog.validate_deck(deck.cards).is_empty():return false
+  if not deck is Dictionary  or not deck.get("id") is String or deck.id.is_empty() or deck.id.length()>128 or seen.has(deck.id) or not deck.get("name") is String or deck.name.is_empty() or deck.name.length()>128 or not Policy.whole(deck.get("mark"),0,12) or not deck.get("cards") is Array:return false
+  # Preserve repairable legacy lists; admission owns current deck legality.
+  for card_id:Variant in deck.cards:
+   if not card_id is String or not _known_cards().has(card_id):return false
   seen[deck.id]=true
  if not value.active.is_empty() and not seen.has(value.active):return false
  if not value.admissions is Dictionary or value.admissions.size()>20000:return false
@@ -198,6 +202,7 @@ func load_profile()->bool:
  if not _account_consistent(value):error="S25 account and collection receipts disagree or storage needs recovery. Existing files were preserved.";return false
  _state=value.duplicate(true);_disk_sha=FileAccess.get_sha256(path) if FileAccess.file_exists(path) else ""
  if did_migrate:CurrencyMgr.call_deferred("reload_from_disk")
+ if not _join_inventory():return false
  if bool(_state.starter_selected) and not _account().get("transactions",{}).has("iconic_elements_s25:starter-marks:v1"):
   var marked:Dictionary=_state.duplicate(true);var changed:=false
   for deck:Dictionary in marked.decks:
@@ -215,19 +220,18 @@ func load_profile()->bool:
   if changed and _commit(marked,{}, {"identity":"iconic_elements_s25:starter-marks:v1","delta":0,"reason":"S25 starter elemental marks"})!=OK:return false
  if bool(_state.starter_selected) and catalog.cards.has("etg_v_1002") and not _account().get("transactions",{}).has("iconic_elements_s25:starter-resources:v1"):
   var candidate:Dictionary=_state.duplicate(true)
-  var active:Dictionary=active_deck()
   var faction:int=1
-  if str(active.get("id","")).begins_with("s25_starter_"):faction=int(str(active.id).trim_prefix("s25_starter_"))
+  if str(value.active).begins_with("s25_starter_"):faction=int(str(value.active).trim_prefix("s25_starter_"))
   var grant:Array=catalog.starter_deck(clampi(faction,1,6)).filter(func(id:String)->bool:return int(catalog.cards[id].code) in catalog.RESOURCE_CODES)
-  var has_resources:bool=candidate.owned.keys().any(func(id:Variant)->bool:return int(catalog.cards[id].code) in catalog.RESOURCE_CODES and int(candidate.owned[id])>0)
-  if has_resources:return true
+  var has_resources:bool=value.owned.keys().any(func(id:Variant)->bool:return int(catalog.cards[id].code) in catalog.RESOURCE_CODES and int(value.owned[id])>0)
+  if has_resources:return _join_inventory()
   if not has_resources:
    for id:String in grant:candidate.owned[id]=int(candidate.owned.get(id,0))+1
    for deck:Dictionary in candidate.decks:
     if deck.id=="s25_starter_5" and deck.name=="Grill Guild Starter":deck.name="Gourmet Guild Starter"
     if str(deck.id).begins_with("s25_starter_") and deck.cards.size()<60:deck.cards.append_array(grant.slice(0,60-deck.cards.size()))
   if _commit(candidate,{}, {"identity":"iconic_elements_s25:starter-resources:v1","delta":0,"reason":"S25 starter resource allowance"})!=OK:return false
- return true
+ return _join_inventory()
 func _commit(candidate:Dictionary,extra_files:Dictionary={},exchange:Dictionary={})->Error:
  if not _current():error="The active profile changed or a save needs recovery.";return ERR_UNAUTHORIZED
  var path:=_scope.path_join(FILE_NAME)
@@ -240,6 +244,16 @@ func _commit(candidate:Dictionary,extra_files:Dictionary={},exchange:Dictionary=
  if files.has(FILE_NAME):return ERR_INVALID_PARAMETER
  for filename:Variant in files:
   if filename not in [SESSION_FILE_NAME,Common.FILE_NAME] or not files[filename] is Dictionary:return ERR_INVALID_PARAMETER
+ var common:Dictionary=_common_state()
+ var common_path:String=_scope.path_join(Common.FILE_NAME)
+ if not _common_sha.is_empty() and FileAccess.get_sha256(common_path)!=_common_sha:error="The shared inventory changed. Reload before saving.";return ERR_BUSY
+ if common.is_empty():return ERR_INVALID_DATA
+ # Preserve score writes supplied by settlement, then replace only the shared inventory fields.
+ if files.has(Common.FILE_NAME):common=files[Common.FILE_NAME].duplicate(true)
+ for field:String in ["owned","decks","active"]:common[field]=candidate[field].duplicate(true) if candidate[field] is Array or candidate[field] is Dictionary else candidate[field]
+ if not common.has("s25_inventory_import"):common.s25_inventory_import={"version":1,"source_sha256":_disk_sha,"deck_ids":{}}
+ common.s25_inventory_import.legacy_inventory_digest=Common.inventory_digest(candidate)
+ files[Common.FILE_NAME]=common
  files[FILE_NAME]=candidate
  var status:int
  if exchange.is_empty():status=ProfileJSON.commit(_scope,files)
@@ -248,7 +262,7 @@ func _commit(candidate:Dictionary,extra_files:Dictionary={},exchange:Dictionary=
   if _account().get("transactions",{}).has(str(exchange.identity)):error="S25 account and participant receipts disagree. Existing files were preserved.";return ERR_INVALID_DATA
   status=CurrencyMgr.apply_currency_transaction(CURRENCY_ID,str(exchange.identity),int(exchange.delta),files,str(ProfileMgr.get_profile_id()),false,str(exchange.reason),"iconic_elements",true)
  if status!=OK:error="The S25 save could not complete. Retry recovery before making another change.";_blocked=true;return status as Error
- _state=candidate;_disk_sha=FileAccess.get_sha256(path);error=""
+ _state=candidate;_disk_sha=FileAccess.get_sha256(path);_common_sha=FileAccess.get_sha256(_scope.path_join(Common.FILE_NAME));error=""
  if not exchange.is_empty():CurrencyMgr.call_deferred("reload_from_disk")
  return OK
 func prepare_grant(ids:Array)->Dictionary:
@@ -268,7 +282,7 @@ func choose_starter(faction:int)->Error:
  if starter.is_empty():return ERR_INVALID_PARAMETER
  var candidate:Dictionary=_state.duplicate(true);candidate.starter_selected=true
  for id:String in starter.cards:candidate.owned[id]=int(candidate.owned.get(id,0))+1
- candidate.decks=[{"id":str(starter.id),"name":str(starter.name),"mark":int(starter.mark),"cards":starter.cards.duplicate()}];candidate.active=str(starter.id)
+ candidate.decks.append({"id":str(starter.id),"name":str(starter.name),"mark":int(starter.mark),"cards":starter.cards.duplicate()});candidate.active=str(starter.id)
  if catalog.cards.has("etg_v_1002"):return _commit(candidate,{}, {"identity":"iconic_elements_s25:starter-resources:v1","delta":0,"reason":"S25 starter resource allowance"})
  return _commit(candidate)
 func state()->Dictionary:return _state.duplicate(true) if _current() else {}
@@ -300,7 +314,11 @@ func save_deck(id:String,name:String,mark:int,ids:Array)->Error:
  if not error.is_empty():return ERR_INVALID_DATA
  var candidate:=_state.duplicate(true);var replaced:=false
  for index in candidate.decks.size():
-  if candidate.decks[index].id==id:candidate.decks[index]={"id":id,"name":name.strip_edges(),"mark":mark,"cards":ids.duplicate()};replaced=true;break
+  if candidate.decks[index].id==id:
+   var updated:Dictionary=candidate.decks[index].duplicate(true)
+   updated.merge({"id":id,"name":name.strip_edges(),"mark":mark,"cards":ids.duplicate()},true)
+   if updated.has("portrait_card_id") and not str(updated.portrait_card_id) in ids:updated.portrait_card_id=preload("res://mods/iconic_elements/scripts/card_adapter.gd").deck_portrait_id(catalog.cards,ids)
+   candidate.decks[index]=updated;replaced=true;break
  if not replaced:candidate.decks.append({"id":id,"name":name.strip_edges(),"mark":mark,"cards":ids.duplicate()})
  candidate.active=id
  var exchange:Dictionary={} if _account().get("transactions",{}).has("iconic_elements_s25:starter-marks:v1") else {"identity":"iconic_elements_s25:starter-marks:v1","delta":0,"reason":"Explicit S25 deck mark choice"}
@@ -321,6 +339,7 @@ func sell(id:String,count:int=1)->Error:
  var candidate:=_state.duplicate(true);candidate.owned[id]=int(candidate.owned.get(id,0))-count
  var playable:=false
  for deck:Dictionary in candidate.decks:
+  if not catalog.validate_deck(deck.cards).is_empty():continue
   var counts:=count_cards(deck.cards);var enough:=true
   for card_id:String in counts:
    if int(candidate.owned.get(card_id,0))<int(counts[card_id]):enough=false
@@ -371,3 +390,17 @@ func deck_picker_entry(source:Dictionary,label:String="")->Dictionary:
  if art==null:art=adapter.pip_texture(mark)
  preload("res://icons_tcg/ui/deck_profile_picture.gd").configure(display,art,mark)
  return {"key":str(source.get("id","")),"deck":display,"xl":false,"label":display.deck_name if label.is_empty() else label,"guild":mark,"group_key":mark,"group_label":adapter.Catalog.ELEMENTS[mark],"accent":adapter.element_text_color(mark),"wire_deck_ids":source.get("cards",[]).duplicate(),"wire_guild":mark,"playable":validate_owned_deck(source.get("cards",[])).is_empty()}
+
+func _known_cards()->Dictionary:
+ if _known_inventory.is_empty():
+  var original=preload("res://mods/iconic_elements/scripts/catalog.gd").new()
+  _known_inventory=original.inventory_definitions()
+ return _known_inventory
+func _join_inventory()->bool:
+ var original=preload("res://mods/iconic_elements/scripts/catalog.gd").new()
+ original.rebuild(CardDatabase.get_all_cards())
+ var common=Common.new();common.catalog=original
+ if not common.load_profile():error=common.error;return false
+ for field:String in ["owned","decks","active"]:_state[field]=catalog.plain(common._state[field])
+ _common_sha=FileAccess.get_sha256(_scope.path_join(Common.FILE_NAME))
+ return true

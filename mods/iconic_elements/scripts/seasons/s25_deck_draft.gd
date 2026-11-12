@@ -30,7 +30,7 @@ func _valid(value:Variant)->bool:
  if not value is Dictionary or value.size()!=7:return false
  for key:Variant in value:
   if key not in ["version","season","profile_id","content_digest","pending","deck","checksum"]:return false
- if not Policy.whole(value.get("version"),1,1) or not value.get("season") is String or value.season!="s25" or not value.get("profile_id") is String or value.profile_id!=_profile or not value.get("content_digest") is String or value.content_digest!=_catalog.rules.content_digest or not value.get("pending") is bool or not value.get("checksum") is String:return false
+ if not Policy.whole(value.get("version"),1,1) or not value.get("season") is String or value.season!="s25" or not value.get("profile_id") is String or value.profile_id!=_profile or not value.get("content_digest") is String or not _catalog.accepts_loadout_digest(value.content_digest) or not value.get("pending") is bool or not value.get("checksum") is String:return false
  if not DeckCode.valid_deck(_catalog,value.get("deck"),false):return false
  return value.checksum==_checksum(value)
 static func _checksum(value:Dictionary)->String:

@@ -19,7 +19,7 @@ func run()->void:
  var oc=load("res://mods/iconic_elements/scripts/catalog.gd").new();oc.rebuild(CardDatabase.get_all_cards())
  var osvc=load("res://mods/iconic_elements/scripts/collection_service.gd").new();osvc.configure(oc);osvc.choose_starter(6)
  var fixture:Dictionary=osvc._state.duplicate(true);fixture.progression.quest=7;osvc._write(fixture)
- var original_sha:String=FileAccess.get_sha256(ProfileMgr.get_profile_path(osvc.FILE_NAME))
+ var original_owned:Dictionary=osvc.state().owned.duplicate(true)
  var menu:=Flow.CandidateMenu.new();add_child(menu);await frames(50)
  var host=menu._get_s25_host()
  check(host.ensure_loaded(),"load the production S25 host: "+host.error)
@@ -36,7 +36,7 @@ func run()->void:
  legacy.starter_selected=true;legacy.owned=host.collection.count_cards(legacy_cards);legacy.active=starter.id
  legacy.decks=[{"id":starter.id,"name":starter.name,"mark":0,"cards":legacy_cards}]
  check(Store.write(ProfileMgr.get_profile_path(host.collection.FILE_NAME),legacy)==OK and host.collection.load_profile(),"load and atomically repair an actual legacy resource-free starter")
- check(host.collection.active_deck().cards.size()==48 and host.collection.balance()==0,"repair adds resources without spending or granting currency")
+ check(host.collection.select_deck("s25_starter_4")==OK and host.collection.active_deck().cards.size()==48 and host.collection.balance()==0,"repair adds resources without spending or granting currency")
  var repaired_sha:String=FileAccess.get_sha256(ProfileMgr.get_profile_path(host.collection.FILE_NAME))
  check(host.collection.load_profile() and repaired_sha==FileAccess.get_sha256(ProfileMgr.get_profile_path(host.collection.FILE_NAME)),"reloading cannot grant the repair twice")
  for pair:Array in [["tf_recycler_angie",5],["il_legion_recruit",4],["mg_conjurer_michael",2],["mg_alchemist_cadence",1],["sl_bonehunter_squatch",2],["il_empress_rachel",4],["il_imperial_trebuchet",4],["bc_skydancer",9],["mg_fire_mage_mik",6],["mg_ice_mage_ram",7],["tf_earth_witch_kat",4],["gg_chef_liz",3]]:
@@ -66,7 +66,9 @@ func run()->void:
   check(host.engine.players[1].pillars.size()>0 or host.engine.players[1].quanta.values().any(func(n:Variant)->bool:return int(n)>0),"opponent %d develops resources"%faction)
   host.close_overlay();await frames(5)
   check(host.session.abandon(),"clear only this isolated test match")
- check(original_sha==FileAccess.get_sha256(ProfileMgr.get_profile_path(osvc.FILE_NAME)),"Original collection remains byte-identical")
+ check(osvc.load_profile() and original_owned.keys().all(func(id:String)->bool:return osvc.owned_count(id)>=int(original_owned[id])) and Catalog_plain(osvc.state().owned)==Catalog_plain(host.collection.state().owned),"Classic ownership is preserved in the same shared inventory")
  menu.queue_free();await frames(10);finish()
 func finish()->void:
  print("ELEMENTS S25 REFINEMENT: %d checks; %d failures"%[checks,failures]);AudioMgr.request_quit(1 if failures else 0)
+
+func Catalog_plain(value:Variant)->Variant:return preload("res://mods/iconic_elements/scripts/seasons/s25_catalog.gd").plain(value)

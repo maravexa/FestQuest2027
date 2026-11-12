@@ -3349,7 +3349,14 @@
       "text": "Shred 1"
     },
     {
-      "abilities": [],
+      "abilities": [
+        {
+          "event": "Cast",
+          "names": [
+            "Whip"
+          ]
+        }
+      ],
       "attack": 2,
       "body_profile": {
         "armor": 1,
@@ -3366,7 +3373,7 @@
           "elemental_stack_immunity": false,
           "fan_width": 3,
           "health_modifier": 0,
-          "keyword": "STUN",
+          "keyword": "",
           "keyword_value": 50,
           "overheals": false,
           "shield_modifier": 0,
@@ -3381,51 +3388,39 @@
         "defense_ability": null,
         "faction": "IMPERIAL_LEGION",
         "hp": 7,
-        "passive_ability": {
-          "area_radius": 1,
-          "attack_type": "MELEE",
-          "damage_modifier": 0,
-          "damage_pattern": 0,
-          "element": "PHYSICAL",
-          "elemental_chance": 0,
-          "elemental_chance_bonus": 0,
-          "elemental_resistances": [],
-          "elemental_stack_immunity": false,
-          "fan_width": 3,
-          "health_modifier": 0,
-          "keyword": "RESIST_BEAST",
-          "keyword_value": 50,
-          "overheals": false,
-          "shield_modifier": 0,
-          "speed_modifier": 0,
-          "stack_count": 1,
-          "sweep_decay": 0,
-          "sweep_distance": 2,
-          "use_proc_standard": true
-        },
+        "passive_ability": null,
         "speed": 1,
         "subclass": "Beast Tamer"
       },
-      "cast_cost": 0,
-      "cast_element": 0,
+      "cast_cost": 3,
+      "cast_element": 4,
       "code": 2568,
-      "cost": 9,
+      "cost": 10,
       "cost_element": 4,
-      "description": "Stun; Resist Beast",
+      "description": "Whip (3 Earth)",
       "element": 4,
       "flags": [],
       "hp": 7,
       "kind": "creature",
       "life": "LIVING",
       "name": "Beast Tamer Jason",
-      "skills": {},
+      "skills": {
+        "Cast": "iconic_s25"
+      },
       "source_class": "ICON",
       "source_id": "il_beast_tamer_jason",
       "source_rarity": 2,
-      "text": "Stun; Resist Beast"
+      "text": "Whip (3 Earth)"
     },
     {
-      "abilities": [],
+      "abilities": [
+        {
+          "event": "Cast",
+          "names": [
+            "Bladestorm"
+          ]
+        }
+      ],
       "attack": 4,
       "body_profile": {
         "armor": 1,
@@ -3461,23 +3456,25 @@
         "speed": 1,
         "subclass": "Duelist"
       },
-      "cast_cost": 0,
-      "cast_element": 0,
+      "cast_cost": 3,
+      "cast_element": 4,
       "code": 2569,
-      "cost": 6,
+      "cost": 7,
       "cost_element": 4,
-      "description": "Creature",
+      "description": "Bladestorm (3 Earth)",
       "element": 4,
       "flags": [],
       "hp": 7,
       "kind": "creature",
       "life": "LIVING",
       "name": "Blademaster Rio",
-      "skills": {},
+      "skills": {
+        "Cast": "iconic_s25"
+      },
       "source_class": "ICON",
       "source_id": "il_blademaster_rio",
       "source_rarity": 2,
-      "text": "Creature"
+      "text": "Bladestorm (3 Earth)"
     },
     {
       "abilities": [
@@ -5290,7 +5287,7 @@
       "code": 2604,
       "cost": 3,
       "cost_element": 6,
-      "description": "Attacks deal FIRE; +150% elemental chance.",
+      "description": "Wearer gains Fire Bolt (3 Fire).",
       "element": 6,
       "flags": [],
       "gear_profile": {
@@ -5318,7 +5315,7 @@
       "source_class": "GEAR",
       "source_id": "mg_flame_staff",
       "source_rarity": 1,
-      "text": "Attacks deal FIRE; +150% elemental chance."
+      "text": "Wearer gains Fire Bolt (3 Fire)."
     },
     {
       "abilities": [
@@ -5392,7 +5389,7 @@
       "code": 2606,
       "cost": 3,
       "cost_element": 7,
-      "description": "Attacks deal FROST; +150% elemental chance.",
+      "description": "Wearer gains Ice Lance (2 Water).",
       "element": 7,
       "flags": [],
       "gear_profile": {
@@ -5420,7 +5417,7 @@
       "source_class": "GEAR",
       "source_id": "mg_frost_staff",
       "source_rarity": 1,
-      "text": "Attacks deal FROST; +150% elemental chance."
+      "text": "Wearer gains Ice Lance (2 Water)."
     },
     {
       "abilities": [
@@ -5494,7 +5491,7 @@
       "code": 2608,
       "cost": 3,
       "cost_element": 12,
-      "description": "attacks heal instead",
+      "description": "Wearer gains Mend (1 Light).",
       "element": 12,
       "flags": [],
       "gear_profile": {
@@ -5522,7 +5519,7 @@
       "source_class": "GEAR",
       "source_id": "mg_heal_staff",
       "source_rarity": 1,
-      "text": "attacks heal instead"
+      "text": "Wearer gains Mend (1 Light)."
     },
     {
       "abilities": [
@@ -5791,14 +5788,7 @@
       "text": "Equipment: Misha's Amulet"
     },
     {
-      "abilities": [
-        {
-          "event": "Cast",
-          "names": [
-            "Fire Bolt"
-          ]
-        }
-      ],
+      "abilities": [],
       "attack": 1,
       "body_profile": {
         "armor": 0,
@@ -5808,7 +5798,7 @@
           "attack_type": "SPELL",
           "damage_modifier": 2,
           "damage_pattern": 0,
-          "element": "FIRE",
+          "element": "MAGIC",
           "elemental_chance": 100,
           "elemental_chance_bonus": 0,
           "elemental_resistances": [],
@@ -5820,7 +5810,7 @@
           "overheals": false,
           "shield_modifier": 0,
           "speed_modifier": 0,
-          "stack_count": 1,
+          "stack_count": 0,
           "sweep_decay": 0,
           "sweep_distance": 2,
           "use_proc_standard": true
@@ -5834,35 +5824,26 @@
         "speed": 1,
         "subclass": "Mage"
       },
-      "cast_cost": 3,
-      "cast_element": 6,
+      "cast_cost": 0,
+      "cast_element": 0,
       "code": 2614,
-      "cost": 4,
+      "cost": 3,
       "cost_element": 6,
-      "description": "Fire Bolt (3 Fire); Burn 1",
+      "description": "Psionic: attack deals spell damage, bypassing shields.",
       "element": 6,
       "flags": [],
       "hp": 2,
       "kind": "creature",
       "life": "LIVING",
       "name": "Novice Flame Mage",
-      "skills": {
-        "Cast": "v_firebolt(3)"
-      },
+      "skills": {},
       "source_class": "MINION",
       "source_id": "mg_novice_flame_mage",
       "source_rarity": 0,
-      "text": "Fire Bolt (3 Fire); Burn 1"
+      "text": "Psionic: attack deals spell damage, bypassing shields."
     },
     {
-      "abilities": [
-        {
-          "event": "Cast",
-          "names": [
-            "Ice Bolt"
-          ]
-        }
-      ],
+      "abilities": [],
       "attack": 1,
       "body_profile": {
         "armor": 0,
@@ -5872,7 +5853,7 @@
           "attack_type": "SPELL",
           "damage_modifier": 2,
           "damage_pattern": 0,
-          "element": "FROST",
+          "element": "MAGIC",
           "elemental_chance": 50,
           "elemental_chance_bonus": 0,
           "elemental_resistances": [],
@@ -5884,7 +5865,7 @@
           "overheals": false,
           "shield_modifier": 0,
           "speed_modifier": 0,
-          "stack_count": 1,
+          "stack_count": 0,
           "sweep_decay": 0,
           "sweep_distance": 2,
           "use_proc_standard": true
@@ -5898,35 +5879,26 @@
         "speed": 1,
         "subclass": "Mage"
       },
-      "cast_cost": 2,
-      "cast_element": 7,
+      "cast_cost": 0,
+      "cast_element": 0,
       "code": 2615,
-      "cost": 4,
+      "cost": 3,
       "cost_element": 7,
-      "description": "Ice Bolt (2 Water); Freeze 1",
+      "description": "Psionic: attack deals spell damage, bypassing shields.",
       "element": 7,
       "flags": [],
       "hp": 2,
       "kind": "creature",
       "life": "LIVING",
       "name": "Novice Frost Mage",
-      "skills": {
-        "Cast": "v_icebolt(2)"
-      },
+      "skills": {},
       "source_class": "MINION",
       "source_id": "mg_novice_frost_mage",
       "source_rarity": 0,
-      "text": "Ice Bolt (2 Water); Freeze 1"
+      "text": "Psionic: attack deals spell damage, bypassing shields."
     },
     {
-      "abilities": [
-        {
-          "event": "Cast",
-          "names": [
-            "Lightning"
-          ]
-        }
-      ],
+      "abilities": [],
       "attack": 1,
       "body_profile": {
         "armor": 0,
@@ -5936,7 +5908,7 @@
           "attack_type": "SPELL",
           "damage_modifier": 2,
           "damage_pattern": 0,
-          "element": "STORM",
+          "element": "MAGIC",
           "elemental_chance": 50,
           "elemental_chance_bonus": 0,
           "elemental_resistances": [],
@@ -5948,7 +5920,7 @@
           "overheals": false,
           "shield_modifier": 0,
           "speed_modifier": 0,
-          "stack_count": 1,
+          "stack_count": 0,
           "sweep_decay": 0,
           "sweep_distance": 2,
           "use_proc_standard": true
@@ -5962,25 +5934,23 @@
         "speed": 1,
         "subclass": "Mage"
       },
-      "cast_cost": 2,
-      "cast_element": 12,
+      "cast_cost": 0,
+      "cast_element": 0,
       "code": 2616,
-      "cost": 4,
+      "cost": 3,
       "cost_element": 12,
-      "description": "Lightning (2 Aether); Storm 1",
+      "description": "Psionic: attack deals spell damage, bypassing shields.",
       "element": 12,
       "flags": [],
       "hp": 2,
       "kind": "creature",
       "life": "LIVING",
       "name": "Novice Storm Mage",
-      "skills": {
-        "Cast": "lightning"
-      },
+      "skills": {},
       "source_class": "MINION",
       "source_id": "mg_novice_storm_mage",
       "source_rarity": 0,
-      "text": "Lightning (2 Aether); Storm 1"
+      "text": "Psionic: attack deals spell damage, bypassing shields."
     },
     {
       "abilities": [],
@@ -6066,7 +6036,7 @@
       "code": 2619,
       "cost": 15,
       "cost_element": 12,
-      "description": "All allies gain 50% damage resistance for two rounds.",
+      "description": "All allied creatures gain immaterial for two of their owner turns.",
       "element": 12,
       "flags": [],
       "hp": 0,
@@ -6081,7 +6051,7 @@
         "attack_type": "SPELL",
         "damage_element": "MAGIC"
       },
-      "text": "All allies gain 50% damage resistance for two rounds."
+      "text": "All allied creatures gain immaterial for two of their owner turns."
     },
     {
       "abilities": [],
@@ -6385,7 +6355,7 @@
       "code": 2629,
       "cost": 3,
       "cost_element": 12,
-      "description": "Attacks deal STORM; +150% elemental chance.",
+      "description": "Wearer gains Lightning Bolt (2 Aether).",
       "element": 12,
       "flags": [],
       "gear_profile": {
@@ -6413,7 +6383,7 @@
       "source_class": "GEAR",
       "source_id": "mg_storm_staff",
       "source_rarity": 1,
-      "text": "Attacks deal STORM; +150% elemental chance."
+      "text": "Wearer gains Lightning Bolt (2 Aether)."
     },
     {
       "abilities": [
@@ -8736,7 +8706,7 @@
       "code": 2670,
       "cost": 3,
       "cost_element": 4,
-      "description": "Equipment: Enchanted Earth Corset",
+      "description": "Wearer gains immaterial while equipped.",
       "element": 4,
       "flags": [],
       "gear_profile": {
@@ -8764,7 +8734,7 @@
       "source_class": "GEAR",
       "source_id": "tf_enchanted_earth_corset",
       "source_rarity": 1,
-      "text": "Equipment: Enchanted Earth Corset"
+      "text": "Wearer gains immaterial while equipped."
     },
     {
       "abilities": [],
