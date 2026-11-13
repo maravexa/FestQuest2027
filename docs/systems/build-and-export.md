@@ -65,3 +65,11 @@ Packed manifests and referenced imports still require inspection in the actual e
 
 - [Icons Mini Android local update builds](build/icons-mini-android.md) — version,
   signing identity, isolated export, and the Godot 4.7.2 packaging repair.
+
+Full Empire acceptance uses the ordinary Mini3D product plus a separately instrumented
+full-product sibling, following [ADR 0196](../architecture/decisions/0196-empire-product-export-acceptance.md).
+`tools/verify_empire_product_export.py prepare` instruments a plain disposable copy;
+it records the import/export commands without running them. After exporting both
+products, `verify` checks production script equality, manifests, the real launcher/Play
+route and restart fixtures with disposable profiles. Source probes and Android package
+inspection remain separate from compiled Linux execution and physical-device acceptance.

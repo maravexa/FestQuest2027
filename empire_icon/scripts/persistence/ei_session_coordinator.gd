@@ -2,7 +2,10 @@ extends RefCounted
 ## Main-thread completed-tick captures; at most one detached storage job is in flight.
 signal checkpoint_write_failed(message: String)
 const Store = preload("res://shared/persistence/active_session_store.gd")
-const Writer = preload("res://shared/persistence/async_session_writer.gd")
+const Writer = preload("res://empire_icon/scripts/persistence/ei_owned_session_writer.gd")
+const ContentIdentity = preload("res://empire_icon/scripts/persistence/ei_content_identity.gd")
+const ContentPacket = preload("res://empire_icon/scripts/persistence/ei_content_packet.gd")
+const CapturePacket = preload("res://empire_icon/scripts/persistence/ei_capture_packet.gd")
 const Codec = preload("res://empire_icon/scripts/persistence/ei_world_codec.gd")
 const VERSION := 1
 const AUTOSAVE_TICKS := 1800
@@ -18,6 +21,8 @@ var _store: RefCounted
 var _writer: RefCounted
 var _last_tick := -1
 var _closed := false
+var _capture_packet := CapturePacket.new()
+var last_autosave_timings_usec: Dictionary = {}
 
 static func read_current() -> Dictionary:
 	if not ProfileMgr.has_profile(): return {"error": OK, "found": false, "revision": 0}
@@ -118,6 +123,7 @@ func attach(world: Node, config: Dictionary, receipt: Dictionary, loaded: Dictio
 		context = loaded.session.context.duplicate(true)
 		session_id = str(loaded.session.session_id)
 		has_checkpoint = true
+		_capture_packet.prime(world, loaded.session.payload)
 	else:
 		var current: Dictionary = _store.load_session()
 		if int(current.error) != OK: return _fail(str(current.get("message", "Empire recovery could not be read.")))
@@ -154,9 +160,36 @@ func poll() -> void:
 	var world: Node = _world.get_ref()
 	if not is_instance_valid(world) or not world.simulation_enabled or int(world.tick_index) - _last_tick < AUTOSAVE_TICKS: return
 	if _writer.has_work() or not last_error.is_empty(): return
+	var began := Time.get_ticks_usec()
+	# Fast packets are exact-source adapters. Unknown schemas/subclasses keep
+	# the ordinary capture path rather than silently omitting future fields.
+	if CapturePacket.supports(world):
+		var receipt: Dictionary = EmpireIconSaveManager.snapshot_run_receipt(context.receipt)
+		if receipt.is_empty():
+			_fail("Empire attempt identity is unavailable.")
+			return
+		var content_began := Time.get_ticks_usec()
+		var content: Dictionary = ContentPacket.capture()
+		var content_usec := Time.get_ticks_usec() - content_began
+		if content.supported:
+			var capture_began := Time.get_ticks_usec()
+			var captured: Dictionary = _capture_packet.capture(world)
+			var capture_usec := Time.get_ticks_usec() - capture_began
+			if captured.supported:
+				if not payload_matches_launch(captured.header, context):
+					_fail("Empire world cannot be captured with its frozen launch identity.")
+					return
+				context.receipt = receipt
+				var submit_began := Time.get_ticks_usec()
+				var result: int = _writer.submit_checkpoint_packet(session_id, captured.bytes, content.bytes, context, revision)
+				last_autosave_timings_usec = {"packet": true, "content_capture": content_usec, "world_capture": capture_usec, "submit": Time.get_ticks_usec() - submit_began, "total": Time.get_ticks_usec() - began}
+				if result == OK: _last_tick = int(captured.header.tick)
+				else: _fail("Empire automatic checkpoint could not start.")
+				return
 	var payload := _capture()
 	if payload.is_empty(): return
-	var result: int = _writer.submit_receipt(session_id, payload, context, revision)
+	var result: int = _writer.submit_captured_receipt(session_id, payload, context, revision)
+	last_autosave_timings_usec = {"packet": false, "total": Time.get_ticks_usec() - began}
 	if result == OK: _last_tick = int(world.tick_index)
 	else: _fail("Empire automatic checkpoint could not start.")
 
@@ -164,7 +197,7 @@ func _capture() -> Dictionary:
 	if not _current():
 		_fail("Switch back to the Empire match's profile before saving.")
 		return {}
-	if context.content != EIWorld.recovery_content_signature():
+	if context.content != ContentIdentity.content_signature():
 		_fail("Empire content changed during this match; the previous checkpoint is preserved.")
 		return {}
 	var receipt: Dictionary = EmpireIconSaveManager.snapshot_run_receipt(context.receipt)
@@ -187,7 +220,9 @@ func checkpoint() -> bool:
 	var payload := _capture()
 	if payload.is_empty() or not payload_matches_launch(payload, context): return _fail("Empire active checkpoint has an unexpected terminal result.")
 	var saved := _accept(_store.commit_receipt(session_id, payload, context, revision))
-	if saved: _last_tick = int(_world.get_ref().tick_index)
+	if saved:
+		_last_tick = int(_world.get_ref().tick_index)
+		_capture_packet.prime(_world.get_ref(), payload)
 	return saved
 
 ## Persist outcome and frozen qualification before progression is allowed to change.

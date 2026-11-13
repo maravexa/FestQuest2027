@@ -1,6 +1,7 @@
 # Empire foundation verification
 
-Current contract: [ADR 0193](../../architecture/decisions/0193-empire-authoritative-world-foundation.md).
+Current contracts: [ADR 0193](../../architecture/decisions/0193-empire-authoritative-world-foundation.md) and
+[save handoff ADR 0195](../../architecture/decisions/0195-empire-save-handoff-performance.md).
 Use pinned Godot 4.7.2 and [shared verification](../../systems/verification.md).
 Every new fixture refuses to run without the runner's disposable
 `TCG_CONTRACT_USER_ROOT`; never point it at a player profile.
@@ -41,21 +42,74 @@ version bind compatibility. Float fields use finite IEEE754 hexadecimal leaves;
 preserves existing TCG/Elements identities. Runtime acceptance of a new stripped
 Empire product remains separate from its build-time manifest check.
 
-Observed source diagnostics on 2026-11-13 (pinned Linux desktop, six factions):
+The performance continuation leaves every rules/source identity owner, the codec,
+world and shared persistence owners byte-identical to `07a70b5c`. Original saves
+retain their identity and JSON format. Only exact-source adapters use private native
+byte packets; unknown sources/layouts/subclasses use the safe canonical path.
+Every autosave still reads mutable content afresh. Empty compiled script source
+requires a validated packaged manifest outside editor/source runtime, exact hashes,
+and runtime layout/property guards. Product acceptance must explicitly prove the
+packet path was selected; source timings alone do not establish compiled behavior.
 
-| Map | Resource nodes | Payload | Cold capture | Warm capture | Identity check | Async submit, main thread | JSON encode | Synchronous commit | Async completion observed |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Verdant Isle | 1,858 | 1,032,488 bytes | 164 ms | 50 ms | 211 ms | 104 ms | 54 ms | 284 ms | 220 ms |
-| Open Meadows | 2,196 | 1,175,977 bytes | 161 ms | 54 ms | 236 ms | 108 ms | 63 ms | 336 ms | 463 ms |
+Additional focused scenes (the runner registers matching selectors):
 
-Resource metadata is cached behind admission and deep-copied into each snapshot.
-Every capture compares detached prior identity, position, type, name and visual
-configuration, invalidating the cache on a change; live amount/knowledge are always
-captured afresh. Full mutable-content identity
-validation remains enabled. These measured main-thread costs can cause a visible
-hitch even with the 30-second cadence. Reducing capture/validation/submission cost
-remains performance work. Worker completion, synchronous barriers, rendered frame
-latency and device latency are distinct measurements.
+| Selector | Checked behavior |
+| --- | --- |
+| `empire_content_identity` | Original signature parity, direct/nested edits, library/schema reload and unknown/dynamic fallback. |
+| `empire_content_packet` | All definitions, Resource sharing, direct edits, source/compiled admission policy, detached pure Thread expansion, malformed/bounded packets. |
+| `empire_capture_packet` | Every-field canonical parity including yaw/float bits, resource metadata/amount/knowledge changes, live-array ownership, unknown-world fallback, original restore/next outcome and truncated-core rejection. |
+| `empire_owned_writer` | Detached bytes/context, full Store admission/CAS, changed/malformed content/world refusal before Store, alias isolation, registry/profile deletion and pause/predelete/fallback barriers. |
+| `empire_save_performance` | Production six-faction world and actual frame-loop coordinator callback; asserts guarded packets, separate phase costs, explicit latest barrier and direct live-content mutation preserving both save generations. |
+
+The performance fixture also has manual fresh-process `seed`, `continue`,
+`legacy-verify` and `canonical-yaw` stages. The retained-baseline proof starts with
+an actual original 07a `seed` profile, resumes/writes in the new runtime, then loads
+an exact `git show 07a70b5c` coordinator script in a separate process. Its initial
+restored graph is exact. Original direct codec capture/restore independently shows
+an existing next-step decorative yaw ULP difference for unit 1875:
+`00000060f2e8c13f` versus `00000080f2e8c13f`. Only `units[*].yaw`, which simulation
+never reads, is masked in this longer cross-restoration next-outcome comparison.
+Same-world packet/canonical parity still checks every field exactly. Failed initial
+whole-graph evidence remains retained alongside the explicit limitation.
+
+Observed pinned Linux desktop diagnostics (2026-11-13), Verdant Isle, six factions,
+1,858 resources and a 1,032,990-byte payload: the original coordinator capture plus
+async submission consumed 268 + 106 ms on main. The packet callback samples and
+separate explicit barriers are recorded below. Worker elapsed time is asynchronous
+and distinct from main callback duration. These costs remain a material desktop
+stall above a 16.7 ms frame budget; no Android or rendered-latency pass is claimed.
+
+| Final sample | Main-thread cost | Separate asynchronous observation |
+| --- | ---: | ---: |
+| Actual autosave callback, five sequential samples | median 93.041 ms; min 89.644 ms; max 98.394 ms | worker completion 553.438–587.800 ms after callback |
+| Fresh content packet capture | 55.566–62.763 ms | original identity expansion/hash is performed on worker |
+| World packet capture | 26.012–28.040 ms | legacy full graph is reconstructed on worker |
+| Registered writer submission | 0.150–0.167 ms | full Store validation/CAS/checksum/write remains on worker |
+| Explicit initial durable barrier | 562.911 ms | synchronous |
+| Explicit latest-state durable barrier | 761.860 ms | synchronous |
+
+This is roughly a 75% reduction from the original 374.732 ms combined main-thread
+capture/submission diagnostic, with a remaining 90–98 ms callback stall. Samples
+use the production coordinator from the fixture's actual `_process` loop, force
+the normal cadence boundary for five repeats, and disable simulation while awaiting
+worker completion. They are headless callback diagnostics, not rendered frame-time
+or device acceptance. The final run also retains canonical capture (36.018 ms),
+canonical coordinator capture/content check (116.573 ms), and native fallback submit
+(27.896 ms) as separate diagnostics. Do not add worker time to main-thread cost or
+claim the explicit barriers are asynchronous.
+
+The frozen 16-check source regression reports zero errors and source drift in
+`empire-save-frozen-final/results.json` under the coordinated task evidence root.
+The original 07a seed, two-direction fresh-process continuation, unchanged-owner
+hash manifest and canonical yaw witness are retained in separate evidence folders.
+Compiled-product packet selection is checked separately by the full-product export
+harness; physical-device performance remains unverified.
+
+Resource metadata compares detached prior identity, exact position bytes, type,
+name and visual configuration before cache reuse. Amount/knowledge and all content
+values are read afresh. Initial admission, explicit barriers and loaded checkpoints
+prime the metadata adapter without skipping validation. Further reduction of content
+capture remains performance work; the 30-second cadence and durable barriers stay.
 
 The rendered Fastest8 contexts show an oversized landmark tree crossing the
 foreground at the initial HQ focus. The authored landmark scale and camera

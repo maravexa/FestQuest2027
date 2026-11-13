@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "4b569188e484b0ef9260b9b174420230916ae118235878c5b0fbb9987763eff9"
+      "sha256": "5d21656ae04c3f74bc19524b208e8f0374d8290f0730392f7bc5825a68f147b3"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -1656,6 +1656,88 @@
       "marker": "^EMPIRE RENDERED: PASS \\(0 failures\\)$",
       "tags": "",
       "requires_visible": true,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:empire_content_identity",
+      "runner": "tcg",
+      "selector": "empire_content_identity",
+      "label": "Empire content identity",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_empire_content_identity.tscn"
+        ]
+      ],
+      "marker": "^EMPIRE CONTENT IDENTITY: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:empire_content_packet",
+      "runner": "tcg",
+      "selector": "empire_content_packet",
+      "label": "Empire content packet",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_empire_content_packet.tscn"
+        ]
+      ],
+      "marker": "^EMPIRE CONTENT PACKET: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:empire_capture_packet",
+      "runner": "tcg",
+      "selector": "empire_capture_packet",
+      "label": "Empire capture packet",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_empire_capture_packet.tscn"
+        ]
+      ],
+      "marker": "^EMPIRE CAPTURE PACKET: PASS \\([0-9]+ checks, 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:empire_owned_writer",
+      "runner": "tcg",
+      "selector": "empire_owned_writer",
+      "label": "Empire owned writer",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_empire_owned_writer.tscn"
+        ]
+      ],
+      "marker": "^EMPIRE OWNED WRITER: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:empire_save_performance",
+      "runner": "tcg",
+      "selector": "empire_save_performance",
+      "label": "Empire save performance",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_empire_save_performance.tscn",
+          "--",
+          "--ei-save-performance=profile"
+        ]
+      ],
+      "marker": "^EMPIRE SAVE PERFORMANCE: PASS \\[profile\\] \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
       "scene_stages": 1
     },
     {
