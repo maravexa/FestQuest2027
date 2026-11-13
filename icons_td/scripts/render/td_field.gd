@@ -23,6 +23,9 @@ const TDPresentation = preload("res://icons_td/scripts/render/td_authored_presen
 ## `tower_placed`: both refresh the HUD identically, but they are opposite actions and a presenter
 ## that sounds a deployment must not also sound the sale that undid it.
 signal tower_placed
+## Presentation payload for a successful player deployment; the existing board-change
+## signal keeps its zero-argument contract for HUD consumers.
+signal tower_deployed(card: CardDefinition)
 signal tower_sold
 ## Emitted when a right-click flips a placed tower's stance (ATTACK ⇄ DEFENSE). Right-click is not a
 ## Button, so nothing else would make the flip audible.
@@ -160,11 +163,18 @@ func _on_special_cast(info: Dictionary) -> void:
 		return
 	var xform: Transform2D = get_global_transform()
 	var point: Vector2 = xform * (info.get("position", Vector2.ZERO) as Vector2)
-	_attack_arrows.add_flash_arrow(point, point, 0, Constants.ElementType.PHYSICAL,
-		Vector2.ZERO, TRACER_DURATION_SCALE, ProjectileShape.Kind.BURST, 1.0, -1,
-		Color.TRANSPARENT, &"__none__", TDPresentation.resolved_impact(
-			info.get("impact_particle_id", &""), int(info.get("element", Constants.ElementType.PHYSICAL))),
-		TDPresentation.PRESET_CONTEXT, info.get("sound_effect_id", &""))
+	var request := AttackArrowsOverlay.FlashRequest.new(point, point, 0,
+		info.get("element", Constants.ElementType.PHYSICAL))
+	request.duration_scale = TRACER_DURATION_SCALE
+	request.shape = ProjectileShape.Kind.BURST
+	request.vfx_scale = float(info.get("vfx_scale", 1.0))
+	request.tracer_particle_id = &"__none__"
+	request.impact_particle_id = info.get("impact_particle_id", &"")
+	request.particle_context = TDPresentation.PRESET_CONTEXT
+	request.sound_effect_id = info.get("sound_effect_id", &"")
+	request.tracer_options = (info.get("tracer_options", {}) as Dictionary).duplicate()
+	request.instant_impact = true
+	_attack_arrows.add_flash_request(request)
 
 ## Drives the shared overlays from one resolved tower hit: a flash tracer (thickness ∝ damage) plus a
 ## floating number on the creep that spells out the outcome, so a tracer that lands no damage is never
@@ -182,11 +192,19 @@ func _on_hit_landed(info: Dictionary) -> void:
 		# behaviour) fell back to the overlay's -1 classic arrow, so every tower drew the same line
 		# whatever it fired.
 		var attack_type: int = int(info.get("attack_type", -1))
-		_attack_arrows.add_flash_arrow(from_g, to_g, int(info.get("damage", 0)), element,
-			Vector2.ZERO, TRACER_DURATION_SCALE, shape, vfx_scale, attack_type, Color.TRANSPARENT,
-			info.get("tracer_particle_id", &""), TDPresentation.resolved_impact(
-				info.get("impact_particle_id", &""), int(element)),
-			TDPresentation.PRESET_CONTEXT, info.get("sound_effect_id", &""))
+		var request := AttackArrowsOverlay.FlashRequest.new(from_g, to_g, int(info.get("damage", 0)), element)
+		request.duration_scale = TRACER_DURATION_SCALE
+		request.shape = shape
+		request.vfx_scale = vfx_scale
+		request.attack_type = attack_type
+		request.tracer_particle_id = info.get("tracer_particle_id", &"")
+		request.impact_particle_id = info.get("impact_particle_id", &"")
+		request.particle_context = TDPresentation.PRESET_CONTEXT
+		request.sound_effect_id = info.get("sound_effect_id", &"")
+		request.tracer_options = (info.get("tracer_options", {}) as Dictionary).duplicate()
+		# TD damage and audio are already resolved. Visual arrival never delays rules
+		# or schedules a second hit/cast cue.
+		_attack_arrows.add_flash_request(request)
 	if _floating_text == null:
 		return
 	if bool(info.get("dodged", false)):
@@ -302,6 +320,7 @@ func _handle_left_click(cell: Vector2i, pos: Vector2) -> void:
 	if selected_card != null:
 		if engine.try_place_tower(cell, selected_card):
 			tower_placed.emit()
+			tower_deployed.emit(selected_card)
 			# One of each Icon per match — the just-placed Icon can't be deployed again, so disarm it
 			# (the palette also greys it out once it's on the field).
 			set_selected_card(null)

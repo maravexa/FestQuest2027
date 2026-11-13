@@ -121,7 +121,7 @@ func setup(def: TDMapDef, deck: Array[CardDefinition], run_session: TDRunSession
 	# Board actions the player takes with the MOUSE ON THE FIELD — placing, selling, flipping a
 	# stance, a refused placement. None of them is a Button, so AudioMgr's global click hook never
 	# sees them and they would otherwise be the only silent controls in the match.
-	_field.tower_placed.connect(_audio.on_tower_placed)
+	_field.tower_deployed.connect(_audio.on_tower_placed)
 	_field.tower_sold.connect(_audio.on_tower_sold)
 	_field.tower_stance_toggled.connect(_audio.on_tower_stance_toggled)
 	_field.placement_rejected.connect(_audio.on_placement_rejected)
@@ -261,6 +261,9 @@ func _build_right_column() -> PanelContainer:
 
 	# 4. Tower palette — the card-art roster widget. Arming an Icon routes straight to the play field.
 	_palette = TDTowerPalette.new()
+	# HUDScroll owns vertical scrolling. A nested scrolling palette otherwise
+	# reports zero minimum height inside its unconstrained VBox and hides every card.
+	_palette.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_palette.setup(_deck)
 	_palette.icon_armed.connect(func(card: CardDefinition) -> void: _field.set_selected_card(card))
 	col.add_child(_palette)

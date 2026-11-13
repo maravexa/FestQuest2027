@@ -1,6 +1,7 @@
 ## Production TD combat, loadout, timing, resize and terminal-state contracts.
 extends Node
 const EngineScript = preload("res://icons_td/scripts/sim/td_engine.gd")
+const Beam = preload("res://shared/vfx/beam_parameters.gd")
 var failures: int = 0
 
 func check(label: String, ok: bool) -> void:
@@ -58,6 +59,9 @@ func _resistance() -> void:
 		shooter.attack_ability.tracer_particle_id = &"td_fixture_tracer"
 		shooter.attack_ability.impact_particle_id = &"td_fixture_impact"
 		shooter.attack_ability.sound_effect_id = &"td_fixture_sound"
+		shooter.attack_ability.cast_sound_id = &"td_fixture_cast"
+		var beam := {"beam_flow": 2, "beam_flow_velocity": 123.0, "beam_core_visible": false, "beam_orbit_pattern": 1, "beam_density": 2.5}
+		Beam.apply(shooter.attack_ability, beam)
 		shooter.splash_radius = 1
 		var engine := engine_fixture([shooter])
 		check("typed fixture placement", engine.try_place_tower(Vector2i(3, 2), shooter))
@@ -77,20 +81,26 @@ func _resistance() -> void:
 			authored_presentation_ok = authored_presentation_ok \
 				and hit.tracer_particle_id == &"td_fixture_tracer" \
 				and hit.impact_particle_id == &"td_fixture_impact" \
-				and hit.sound_effect_id == &"td_fixture_sound"
+				and hit.sound_effect_id == &"td_fixture_sound" \
+				and hit.tracer_options == beam
 		check("authored tower presentation reaches primary and splash outcomes", authored_presentation_ok)
+		check("tower cast belongs only to primary delivery", hits[0].cast_sound_id == &"td_fixture_cast" and hits[1].cast_sound_id == &"")
 
 func _healing() -> void:
-	var chef: CardDefinition = CardDatabase.get_card(&"gg_chef_liz")
+	var chef: CardDefinition = CardDatabase.get_card(&"gg_chef_liz").duplicate(true)
 	var engine := engine_fixture([chef])
 	check("place healer beside base", engine.try_place_tower(Vector2i(11, 2), chef))
 	var tower: TDTower = engine.towers[0]
 	tower.stance = Constants.Stance.DEFENSE
+	var healing_ability := tower._firing_ability_for_stance(tower.stance)
+	healing_ability.cast_sound_id = &"td_fixture_healing_cast"
+	healing_ability.beam_flow_velocity = 147.0
 	engine.base_hp = 15
 	var hits: Array[Dictionary] = []
 	engine.hit_landed.connect(func(hit: Dictionary) -> void: hits.append(hit))
 	engine._update_towers(0.01)
 	check("HEAL tower heals base using doubled authored healing", engine.base_hp == 19 and hits.size() == 1 and hits[0].heal == 4 and hits[0].damage == 0 and not hits[0].immune)
+	check("base healing retains one cast cue and shared beam configuration", hits[0].cast_sound_id == &"td_fixture_healing_cast" and hits[0].tracer_options == Beam.read(healing_ability))
 	engine.base_hp = 20
 	var living := enemy_fixture(engine, null, Vector2(11.5, 3.5))
 	var mech_def := definition(&"mech")

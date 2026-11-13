@@ -19,6 +19,7 @@ A successful check requires exit zero, its completion marker and no engine/scrip
 | `cheats` | [verify_td_cheats.gd](../../../tools/verify_td_cheats.gd): TD command availability/gating, invalid-input purity, actual console routing, profile/TCG isolation, runtime creature/tower/Special/timing controls, idle-field cooldowns and assisted terminal results |
 | `range` | [verify_td_range.gd](../../../tools/verify_td_range.gd): three types, both stances, body boundaries, cell sizes and adjacent-lane motion at several cadences |
 | `combat` | [verify_td_combat.gd](../../../tools/verify_td_combat.gd): typed primary/splash resistance, initial adjacent splash and body boundaries, cadence and wave-durability limits, healing recipients, authored proc derivation, resize/path progress, timing and terminal guards |
+| `presentation` | [verify_td_presentation.gd](../../../tools/verify_td_presentation.gd): production named requests and beam controls, cast/spawn/hit semantics, explicit hit/shield silence, missing-ID fallback, live quality/Effects Off readability, and fixed-seed authoritative event/state/RNG parity with mounted presenters. With `TD_PRESENTATION_CAPTURE_DIR` and `--visible`, captures actual battle controllers at asserted 1280×720 and 1024×768 canvas sizes and checks usable palette/focus/scroll behavior. |
 | `waves` | [verify_td_wave_flow.gd](../../../tools/verify_td_wave_flow.gd): tier lengths, first-Icon purchase guard and independent 100/150/200/250 purchases, overlapping survivors and rewards, old-wave kill prices, finite termination and Endless beyond wave 100 |
 | `season_build` | The season fixture with `--seasons=s25`: missing Season 26 resources cannot expose its maps, opponents, rewards or tab. |
 | `seasons` | [verify_td_seasons.gd](../../../tools/verify_td_seasons.gd): all ten Redfang opponent decks/eight Special payloads, wave 68/69 production signals, practice exclusion, season-owned counters, live Shop/loadouts/spoils, poster alignment, profile switching and process restart. `TD_SEASON_CAPTURE_DIR` enables rendered season captures. |
@@ -34,6 +35,41 @@ A successful check requires exit zero, its completion marker and no engine/scrip
 | `parse` | [verify_scripts_parse.tscn](../../../tools/verify_scripts_parse.tscn): project-wide GDScript loadability |
 
 Fixtures use production owners and small controlled scenarios. The Special sweep proves an exercised outcome for each registered card; it does not exhaust every combination of buffs, simultaneous effects, authored maps or mod content.
+
+## Foundation adoption evidence — 2026-11-13
+
+The [ADR 0192 adoption](../../architecture/decisions/0192-td-shared-presentation-adoption.md)
+was checked from the accepted `e6b05cf5` baseline with pinned
+`4.7.2.stable.official.ed1daf0bf`. Nine isolated selectors passed: `presentation`,
+`combat`, `specials`, `battle`, `range`, `waves`, `progress`, `progress_restart`
+and `parse` (1,340 scripts, zero failures). Every process exited zero, emitted
+its completion marker and had no engine/script errors; source drift was empty.
+
+Mounted High/decorated and Off/suppressed runs matched 26 ordered authoritative
+events and eight complete mutable TD state boundaries, including owned RNG,
+private wave timing, Special zones/buffs, cooldowns, reward fractions and economy.
+Normalization removes only named cosmetic fields and uses stable definition IDs
+and deterministic object-reference ordinals. The compared trace/state SHA256 was
+`bb2b5f7071d9f8393a658eed44d5496c48e129a64f653cd3e5e1827a60f82e62`.
+
+A separate compatibility-rendered/Dummy-audio run passed the same focused
+presentation fixture. Six whole-screen captures use actual 1280×720 and 1024×768
+SubViewports containing the production battle controller, avoiding desktop window
+stretch/clipping. They cover High, Off and the touch-scrolled sidebar bottom.
+The ordinary owned Trashfighters four-Icon/four-Special roster and Harbor's normal
+100 Essence exercise keyboard deployment, visible portrait dimensions, focus
+following to the last card and Start Wave, and the shipped shared touch-scroll
+owner through simulated input. Touch drags beginning on a card route to the outer
+HUD and do not spend Essence or select a card. This caught and fixed the baseline
+zero-height nested-scroll palette. Controlled stationary targets and frozen visual
+time isolate tracer readability; they do not establish Campaign viability.
+
+The final headless and rendered executable source manifests match. Results, logs,
+source hashes and captures are retained under the task workspace's
+`downstream-foundation/evidence/iconstd-{final,rendered,captures}`. These are Linux
+source/desktop simulations, not physical touch/controller/audio, device lifecycle,
+exported-runtime or performance acceptance. Existing narrow portrait captions
+retain their prior ellipsis behavior.
 
 ## Performance and release limits
 

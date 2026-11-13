@@ -36,9 +36,12 @@ func on_wave_started(_index: int, _total: int) -> void:
 # Building
 # ---------------------------------------------------------------------------
 
-## Deploying an Icon is the same beat as playing a creature card, so it gets the same sound.
-func on_tower_placed() -> void:
-	AudioMgr.play_sfx(&"card_play", 0.05)
+## Successful player deployment uses its authored spawn cue or the shared card-play fallback.
+func on_tower_placed(card: CardDefinition = null) -> void:
+	var ability: CardAbility = card.attack_ability if card != null else null
+	var sound_id: StringName = ability.spawn_sound_id if ability != null else &""
+	if sound_id == &"__none__": return
+	AudioMgr.play_sfx(sound_id if sound_id != &"" and AudioMgr.sound_path(sound_id) != "" else &"card_play", 0.05)
 
 
 ## Selling a tower — the undo of a deployment, so it takes the softer "back" click rather than the
@@ -73,28 +76,34 @@ func on_tower_leveled(_pos: Vector2, _new_level: int) -> void:
 ## hit are silent on purpose, exactly as in the card game: TDField already floats the "DODGE" / "0"
 ## label, and a shot that connected with nothing must not sound like one that did.
 func on_hit_landed(info: Dictionary) -> void:
+	_play_cast(info)
 	if bool(info.get("dodged", false)) or bool(info.get("immune", false)):
 		return
 	var sound_id: StringName = info.get("sound_effect_id", &"")
 	if sound_id == &"__none__":
+		# Explicit hit silence also silences its shield-break layer (ADR 0192).
 		return
-	if sound_id != &"" and AudioMgr.sound_path(sound_id) != "":
-		AudioMgr.play_sfx(sound_id, HIT_PITCH_VARIATION)
-	else:
-		AudioMgr.play_element_sfx(int(info.get("element", Constants.ElementType.PHYSICAL)), HIT_PITCH_VARIATION)
+	AudioMgr.play_ability_hit(sound_id, int(info.get("element", Constants.ElementType.PHYSICAL)), HIT_PITCH_VARIATION)
 	_play_shield_break(info)
 
-## Specials that do not generate hit_landed still get their authored cast sound once.
+## Every committed Special has one cast cue. Utility Specials also resolve their
+## impact sound here because they have no per-target hit_landed notification.
 func on_special_cast(info: Dictionary) -> void:
+	_play_cast(info)
 	if bool(info.get("presents_on_hit", false)):
 		return
 	var sound_id: StringName = info.get("sound_effect_id", &"")
 	if sound_id == &"__none__":
 		return
-	if sound_id != &"" and AudioMgr.sound_path(sound_id) != "":
+	AudioMgr.play_ability_hit(sound_id, int(info.get("element", Constants.ElementType.PHYSICAL)), HIT_PITCH_VARIATION)
+
+
+## Cast is independent of hit success and explicit hit silence. Unset, missing
+## and __none__ cast IDs add no cue; they never borrow the impact fallback.
+func _play_cast(info: Dictionary) -> void:
+	var sound_id: StringName = info.get("cast_sound_id", &"")
+	if sound_id not in [&"", &"__none__"] and AudioMgr.sound_path(sound_id) != "":
 		AudioMgr.play_sfx(sound_id, HIT_PITCH_VARIATION)
-	else:
-		AudioMgr.play_element_sfx(int(info.get("element", Constants.ElementType.PHYSICAL)), HIT_PITCH_VARIATION)
 
 
 ## Layers the glass tink over the hit when this shot broke through a creep's shield.

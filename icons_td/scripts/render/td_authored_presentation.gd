@@ -5,25 +5,14 @@ class_name TDAuthoredPresentation
 extends RefCounted
 
 const PRESET_CONTEXT: StringName = &"icons_td"
-const ElementDefaults = preload("res://shared/vfx/element_particle_defaults.gd")
+const TracerConfiguration = preload("res://shared/vfx/tracer_configuration.gd")
 
-static func from_ability(ability: CardAbility) -> Dictionary:
-	if ability == null:
-		return {
-			"tracer_particle_id": &"",
-			"impact_particle_id": &"",
-			"sound_effect_id": &"",
-		}
-	return {
-		"tracer_particle_id": ability.tracer_particle_id,
-		"impact_particle_id": ability.impact_particle_id,
-		"sound_effect_id": ability.sound_effect_id,
-	}
+static func from_ability(ability: CardAbility, element: int = -1) -> Dictionary:
+	var resolved_element: int = element if element >= 0 else (int(ability.element) if ability != null else int(Constants.ElementType.PHYSICAL))
+	var visual: Dictionary = TracerConfiguration.resolve(ability, resolved_element)
+	visual["cast_sound_id"] = ability.cast_sound_id if ability != null else &""
+	visual["spawn_sound_id"] = ability.spawn_sound_id if ability != null else &""
+	return visual
 
-static func for_special(card: CardDefinition) -> Dictionary:
-	return from_ability(card.get_special_ability() if card != null else null)
-
-## ADR 0068's empty impact means the element default; resolve it before the
-## context-specific lookup because the shared overlay treats empty as no preset.
-static func resolved_impact(authored: StringName, element: int) -> StringName:
-	return ElementDefaults.impact_for(element, authored)
+static func for_special(card: CardDefinition, element: int = -1) -> Dictionary:
+	return from_ability(card.get_special_ability() if card != null else null, element)

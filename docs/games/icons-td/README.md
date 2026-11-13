@@ -42,13 +42,30 @@ Left-click places the armed Icon, aims a Special or selects an existing tower/cr
 
 Campaign, Quick Play, palette and editor surfaces use shared text/theme helpers and bounded or scrolling layouts. Previews explain TD range, cadence and casting rules. Developer tools gate the Map Editor entry. [TDMapEditor](../../../icons_td/scripts/ui/td_map_editor.gd) validates the complete map before writing, preserves edits on failure and confirms replacement of a dirty document. Authored overrides are saved as `icons_td/data/maps/<id>.tres`.
 
+The battle sidebar's outer `HUDScroll` owns vertical overflow, including the tower/Special grid.
+The embedded palette exposes its natural card dimensions rather than a second vertical scroll
+area; keyboard focus follows through the sidebar and touch can scroll to later controls.
+
 The live battle pause menu's **Dev Settings → Particles** entry opens the shared Particle Editor in the `icons_td` context. It browses every loaded Icon and can toggle a production-coloured three-by-three tower grid with the chosen Icon rendered in the center square; particle origin and extent then use that square context instead of the full-card preview. TD-context saves are reusable mod overrides under `user://mods/particles/icons_td/`, while shipped presets remain in the shared core catalogue.
 
 Tower attacks, healing, splash and Specials carry the active `CardAbility` tracer, impact and sound
 IDs into the battle presenters. Presets resolve in the `icons_td` context, so those overrides affect
-live play; TD retains its shorter tracer timing. These fields remain cosmetic and cannot affect the
-fixed-step simulation, RNG or results. [ADR 0073](../../architecture/decisions/0073-td-authored-ability-presentation.md)
-defines the boundary.
+live play. The shared `TracerConfiguration` and named `FlashRequest` also carry beam flow,
+velocity, core visibility, orbit and density; TD retains its shorter tracer timing. Utility Specials
+burst immediately at their aimed point using the adapted element and authored scale. Effects Off
+removes decorative particles while retaining classic tracers and floating combat outcomes, unless
+an author explicitly suppresses that visual with `__none__`.
+
+Each tower shot has one authored cast cue on its primary delivery, including healing; splash does
+not repeat it. Each committed Special has one cast cue, with per-target hits and delayed pulses
+remaining separate resolved outcomes. Hits use the shared authored-sound/element fallback on TD's
+existing immediate timeline. `sound_effect_id = __none__` silences both hit and shield-break audio;
+an independently authored cast cue can still sound. Successful player tower deployment uses its
+attack ability's spawn sound, with `card_play` for empty/missing IDs and silence for `__none__`.
+Rejected placement and sale do not trigger spawn audio. These fields remain cosmetic and cannot
+affect fixed-step simulation, RNG, cooldowns, economy or results.
+[ADR 0192](../../architecture/decisions/0192-td-shared-presentation-adoption.md) defines this adoption
+and its relationship to [ADR 0073](../../architecture/decisions/0073-td-authored-ability-presentation.md).
 
 ## Profile progress and settlement
 

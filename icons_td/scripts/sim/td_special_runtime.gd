@@ -140,12 +140,15 @@ func cast(engine: Variant, card: CardDefinition, position: Vector2, aux: Diction
 	cast_records[cast_id] = {"kills": 0, "card_id": card.id}
 	if card.id not in cast_ids: cast_ids.append(card.id)
 	_apply(engine, card, data, selection, position, cast_id)
-	var presentation: Dictionary = TDPresentation.for_special(card)
+	var presentation: Dictionary = TDPresentation.for_special(card, int(data.element))
 	return {"card_id": card.id, "card_name": card.card_name, "position": position, "radius_cells": data.radius_cells, "targets_hit": selection.enemies.size() + selection.towers.size() + (1 if selection.base else 0), "kills": int(cast_records[cast_id].kills), "description": data.description,
 		"element": int(data.element), "presents_on_hit": String(data.kind) in ["damage", "feast", "noxmist"],
 		"tracer_particle_id": presentation.tracer_particle_id,
 		"impact_particle_id": presentation.impact_particle_id,
-		"sound_effect_id": presentation.sound_effect_id}
+		"sound_effect_id": presentation.sound_effect_id,
+		"cast_sound_id": presentation.cast_sound_id,
+		"shape": presentation.shape, "vfx_scale": presentation.vfx_scale,
+		"tracer_options": presentation.tracer_options}
 
 func _apply(engine: Variant, card: CardDefinition, data: Dictionary, selection: Dictionary, position: Vector2, cast_id: int) -> void:
 	match String(data.kind):
@@ -185,7 +188,7 @@ func _apply(engine: Variant, card: CardDefinition, data: Dictionary, selection: 
 			var ability: CardAbility = card.get_special_ability()
 			var zone: Dictionary = {"kind": data.kind, "center": (position - engine.origin) / engine.cell_size, "radius": data.radius_cells, "pulses": 3 if data.kind == "feast" else 2, "until_pulse": 0.0, "cast_id": cast_id,
 				"shape": AbilityFx.shape_2d_for_ability(ability), "vfx_scale": ability.vfx_scale if ability != null else 1.0,
-				"presentation": TDPresentation.for_special(card)}
+				"presentation": TDPresentation.for_special(card, int(data.element))}
 			if data.kind == "noxmist" and selection.base:
 				base_buffs.append({"dodge": 0.3, "remaining": 10.0})
 			if data.kind == "feast":
@@ -260,7 +263,7 @@ func _damage(engine: Variant, card: CardDefinition, data: Dictionary, enemy: TDE
 	var ability: CardAbility = card.get_special_ability()
 	engine._emit_hit(center, enemy.world_pos, data.element, hit, false,
 		AbilityFx.shape_2d_for_ability(ability), ability.vfx_scale if ability != null else 1.0,
-		data.attack_type, TDPresentation.for_special(card))
+		data.attack_type, TDPresentation.for_special(card, int(data.element)))
 	if not enemy.is_alive(): engine._on_enemy_killed(enemy, cast_id)
 
 func _pulse(engine: Variant, zone: Dictionary) -> void:
