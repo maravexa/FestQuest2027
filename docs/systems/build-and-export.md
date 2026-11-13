@@ -56,5 +56,12 @@ profile action geometry and historic match captions. `-- --no-mods --capture` ca
 representative desktop, portrait and landscape layouts with disposable profile data. These
 source checks do not certify an exported APK or Android touch hardware.
 
+The Mini3D generic image/model manifest follows the target's season features and actual preset
+exclusion globs, in addition to the fixed product exclusions owned by `BuildProfile`. This keeps
+S25 art, Empire models, shared card rigs and terrain discoverable without listing stripped later
+seasons or overworld asset roots. The existing `asset_manifest` selector checks all current TCG and
+Mini3D presets from source scans; Mini2D's generic-manifest behavior is unchanged by this adoption.
+Packed manifests and referenced imports still require inspection in the actual exported product.
+
 - [Icons Mini Android local update builds](build/icons-mini-android.md) — version,
   signing identity, isolated export, and the Godot 4.7.2 packaging repair.
