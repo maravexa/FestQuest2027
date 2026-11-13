@@ -105,6 +105,20 @@ hash manifest and canonical yaw witness are retained in separate evidence folder
 Compiled-product packet selection is checked separately by the full-product export
 harness; physical-device performance remains unverified.
 
+Full-product acceptance now uses the existing Mini3D Linux product and a separate
+instrumented sibling, per [ADR 0196](../../architecture/decisions/0196-empire-product-export-acceptance.md).
+The final 11-stage run passes ordinary launcher/native close, compiled provenance,
+actual Play/pause/Resume, world/terminal restart and explicit packet selection in all
+five frame callbacks. All 919 production bytecode payloads match across both builds;
+140 provenance sources and all 1,224 advertised imports resolve. Compiled callback
+median is 104.390 ms (103.269–109.692 ms), with 519.662/731.383 ms initial/latest
+barriers. These remain material stalls. The repaired/signed full Android debug APK
+passes payload, signature and ZIP/ELF 16 KB static checks; it was not installed or
+published and retains configured code14 metadata. Source/export identities are
+validated within each runtime; cross-product profile portability is not certified.
+The [acceptance report](../../audit/2026-11-13-empire-save-export-acceptance.md)
+records artifacts, hashes, evidence and remaining limits.
+
 Resource metadata compares detached prior identity, exact position bytes, type,
 name and visual configuration before cache reuse. Amount/knowledge and all content
 values are read afresh. Initial admission, explicit barriers and loaded checkpoints

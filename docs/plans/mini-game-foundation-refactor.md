@@ -21,18 +21,24 @@ local tournament recovery and retained saves.
 | Shared integration | Export provenance adds consumers without changing retained card-game identity; existing runner/Testing Editor/CI registers the new contracts. | [ADR 0194](../architecture/decisions/0194-consumer-export-provenance.md) |
 
 The [downstream report](../audit/2026-11-13-downstream-foundation-adoption.md)
-records signed implementation commits, bounded source/rendered/CI/stripped-fixture
-results and exact limitations. No new main-menu buttons or Android package were
-added. Existing player data, unrelated work and prior builds are preserved.
+records the initial source/rendered/CI/stripped-fixture results. The follow-up
+[save and full-product acceptance](../audit/2026-11-13-empire-save-export-acceptance.md)
+records compatible packet adapters, both-direction 07a recovery, full compiled
+Mini3D acceptance and a repaired/signed local Android debug package. No main-menu
+controls were added. Existing player data, unrelated work and prior builds are
+preserved; the debug acceptance APK is not a published release upgrade.
 
 ## Remaining work
 
-- Empire's 30-second autosave cadence retains explicit barriers, but measured
-  identity/capture/submission main work can still hitch. Establish device budgets
-  before changing capture ownership or caching mutable gameplay content.
-- Physical Android touch/audio/lifecycle/performance, full stripped Empire product,
-  Windows and two-device LAN acceptance need their own corresponding build/device
-  evidence. No attached Android device was available during this batch.
+- Empire's 30-second autosave now has a median 93 ms source / 104 ms compiled
+  callback, substantially reduced from the prior 375 ms capture/submission reference.
+  It remains a material stall; explicit barriers still block roughly 0.5–0.8 seconds.
+  Further content/native serialization design and actual device budgets remain work;
+  do not replace fresh mutable-content admission with an unsafe cache.
+- Full Mini3D Linux export/11-stage acceptance and Android debug/static inspection
+  now pass. Physical Android touch/audio/lifecycle/performance, Windows and two-device
+  LAN acceptance still need corresponding hardware/runtime evidence. No Android device
+  was connected. Reconcile release version/signing before distributing the debug build.
 - Fastest8's unchanged foreground-landmark/default-close-camera obstruction is a
   composition follow-up. Large-map thermal/rendering limits remain unmeasured.
 
