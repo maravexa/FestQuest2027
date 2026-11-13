@@ -38,8 +38,10 @@ func fixture() -> EIWorld:
 	world._instantiate_node({"res": 1, "x": -12.0, "z": -12.0, "amount": 123, "visual": {}})
 	world._resource_nodes.back().amount = 122.75
 	var tree_entry := {"res": EILibrary.ResourceKind.WOOD, "x": -16.0, "z": -14.0, "amount": 120, "visual": EILibrary.large_resource_visual(EILibrary.ResourceKind.WOOD)}
-	world._forest.build_from_plan([tree_entry])
+	var missing_tree_entry := {"res": EILibrary.ResourceKind.WOOD, "x": -18.0, "z": -14.0, "amount": 120, "visual": {"tree": true, "tree_scene": EILibrary.TERRAIN_BASE + "absent_recovery_fixture.glb", "foliage_color": Color.DARK_GREEN}}
+	world._forest.build_from_plan([tree_entry, missing_tree_entry])
 	world._instantiate_node(tree_entry)
+	world._instantiate_node(missing_tree_entry)
 	world._units[0].command_gather(world._resource_nodes[0])
 	world._units[0].carried[1] = 2.5
 	world._units[0]._harvest_frac = 0.45
@@ -112,6 +114,9 @@ func _verify() -> void:
 	_check(clone.player_economy().spend({1: 3}), "Restored integer-key stock spends through real owner")
 	clone.deposit(0, 1, 3)
 	_check(clone.player_economy().get_amount(1) == stock, "Restored integer-key stock deposits through real owner")
+	var fallback_tree: EIResourceNode = clone._resource_nodes[2]
+	_check(fallback_tree._forest_handle.is_empty() and fallback_tree._model != null and fallback_tree._model.get_child_count() >= 2, "Absent tree GLB restores through procedural fallback without loading a missing asset")
+	_check(fallback_tree.amount == world._resource_nodes[2].amount and fallback_tree.resource_type == world._resource_nodes[2].resource_type and fallback_tree.visible, "Missing optional visual preserves resource amount/type/explored visibility")
 	var before_hp: int = clone._units[3].current_hp
 	world.step_simulation()
 	clone.step_simulation()

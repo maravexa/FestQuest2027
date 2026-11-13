@@ -22,7 +22,8 @@ A terminal event stops remaining phases. Each callback runs at most eight steps
 and retains the entire remainder. Balanced terrain samples own height/land rules;
 Terrain Density only rebuilds the displayed mesh. Resource depletion and building
 clearance remove authoritative roster/grid/blocker ownership immediately, before
-deferred visual freeing.
+deferred visual freeing. Missing optional tree/prop scenes use existing procedural
+fallbacks without attempting to load absent files, including clean CI snapshots.
 
 Recovery restores a completed checkpoint, not every intervening command. The
 normal automatic cadence is 1,800 simulation ticks (30 seconds). Initial admission,

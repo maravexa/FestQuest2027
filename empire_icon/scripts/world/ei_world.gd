@@ -77,6 +77,8 @@ var _map_type: int = EITerrain.MapType.ISLAND
 var terminal_outcome: int = -1
 var _over: bool = false
 var presenter: Node = null
+## The committed Special already owns its semantic cue; victim damage remains authoritative.
+var _area_hit_presentation_depth: int = 0
 ## Dead HERO units queued to respawn after EILibrary.HERO_RESPAWN_SECONDS. Each entry is
 ## {faction:int, card:CardDefinition, remaining:float}; ticked down by the world clock and, on expiry,
 ## re-summoned fresh at level 1 via EIFactionState.respawn_hero. Only heroes respawn (villagers /
@@ -993,6 +995,7 @@ func find_barracks(faction: int) -> EIBuilding:
 func apply_area_effect(caster_faction: int, pos: Vector3, def: EIGodAbilityDef) -> void:
 	if presenter != null: presenter.on_ability_cast(caster_faction, pos, def)
 	_spawn_blast_fx(pos, def.radius, def.is_heal)
+	_area_hit_presentation_depth += 1
 	for u in _units:
 		if not is_instance_valid(u) or not u.is_alive():
 			continue
@@ -1009,6 +1012,7 @@ func apply_area_effect(caster_faction: int, pos: Vector3, def: EIGodAbilityDef) 
 		for b in _buildings:
 			if is_instance_valid(b) and b.faction != caster_faction and b.global_position.distance_to(pos) <= def.radius:
 				b.take_hit(int(def.power / 2), null)
+	_area_hit_presentation_depth -= 1
 
 
 func _spawn_blast_fx(pos: Vector3, radius: float, is_heal: bool) -> void:
@@ -1262,7 +1266,7 @@ func simulation_random() -> float:
 	return _simulation_rng.randf()
 
 func notify_hit(subject: Node3D, amount: int, source) -> void:
-	if presenter != null: presenter.on_hit(subject, amount, source)
+	if presenter != null and _area_hit_presentation_depth == 0: presenter.on_hit(subject, amount, source)
 
 func capture_state() -> Dictionary:
 	return load("res://empire_icon/scripts/persistence/ei_world_codec.gd").capture(self)

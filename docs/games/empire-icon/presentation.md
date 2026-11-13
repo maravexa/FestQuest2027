@@ -25,6 +25,11 @@ The normal `EIProjectile` mesh remains visible with Effects Off; a separate
 accent follows the existing projectile. No decorative node replaces travel,
 chooses targets, changes damage, rolls simulation RNG or invokes a hit callback.
 Hit audio runs from the resolved hit event, so ranged impacts sound on arrival.
+A committed god Special owns one semantic event at its area center. Its synchronous
+victim damage does not also emit the generic source-less physical presenter hit;
+otherwise authored cues and explicit silence would acquire a second physical
+layer. Existing damage/area feedback remains, and normal generic hits after the
+Special plus independent terminal cues retain their ordinary presentation.
 `AudioMgr.play_ability_hit` owns empty/missing ID fallback and explicit `__none__`
 silence. Optional cast/spawn clips play only registered IDs; empty, missing and
 `__none__` stay quiet. Projectile metadata retains the launch configuration when
@@ -41,7 +46,8 @@ owns effect caps and removal when quality changes.
 `tools/verify_empire_presentation.tscn` probes authored configuration, real shared
 3D effects and captured `AudioMgr.sfx_started` events, hit-time playback, override
 fallback/silence, independent travel/impact suppression, freed shooters and pooled
-reuse, fog, restore suppression, Effects Off readability and owner cleanup. Run
+reuse, the actual god-cast → world → unit/building damage chain (including explicit
+silence and terminal cues), fog, restore suppression, Effects Off readability and owner cleanup. Run
 with pinned Godot and disposable XDG data/config/cache directories, setting
 `TCG_CONTRACT_USER_ROOT` to that disposable XDG data root, after imports are
 prepared. It is headless event evidence, not physical touch,

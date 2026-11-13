@@ -113,7 +113,7 @@ func _register_in_forest() -> bool:
 ## Returns false (→ fallback built tree) if no scene is configured or it can't be loaded.
 func _build_tree_model_visual() -> bool:
 	var scene_path: String = String(_visual_cfg.get("tree_scene", ""))
-	if scene_path.is_empty():
+	if scene_path.is_empty() or not ResourceLoader.exists(scene_path):
 		return false
 	var packed: PackedScene = load(scene_path) as PackedScene
 	if packed == null:
@@ -217,7 +217,7 @@ static func _shared_foliage_mat(color: Color) -> StandardMaterial3D:
 ## no scene configured or it can't be loaded.
 func _build_prop_visual() -> bool:
 	var scene_path: String = String(_visual_cfg.get("scene", ""))
-	if scene_path.is_empty():
+	if scene_path.is_empty() or not ResourceLoader.exists(scene_path):
 		return false
 	var packed: PackedScene = load(scene_path) as PackedScene
 	if packed == null:
