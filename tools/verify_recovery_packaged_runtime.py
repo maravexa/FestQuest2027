@@ -29,6 +29,8 @@ func _ready() -> void:
  check(not FileAccess.file_exists(SOURCES[0]) and ResourceLoader.exists(SOURCES[0]), "production backend source is stripped and remapped")
  var packaged: Dictionary = Identity.packaged_manifest()
  check(not packaged.is_empty(), "packaged provenance validates")
+ var all_sources: Array = packaged.get("sources", {}).keys()
+ check(not all_sources.is_empty() and Identity.source_hashes(all_sources) == packaged.sources, "every packaged consumer resolves its complete pre-strip source provenance")
  var source_id: String = Identity.source_identity(SOURCES)
  check(not source_id.is_empty(), "compiled runtime resolves pre-strip source identity")
  var native_hash: String = Identity.native_hash(LIBRARY, Backend.RULES_REVISION)

@@ -34,6 +34,25 @@ class RecoveryManifestTests(unittest.TestCase):
         self.assertEqual(first['checksum'], hashlib.sha256(manifest.canonical(first['record'])).hexdigest())
         self.assertEqual(first['record']['sources']['res://rules.gd'], manifest.sha(self.root / 'rules.gd'))
         self.assertEqual(first['record']['native'][self.binary.name]['sha256'], manifest.sha(self.binary))
+    def test_optional_empire_sources_preserve_existing_hashes(self):
+        before = manifest.generate(self.root, [])['record']['sources']
+        codec = self.root / manifest.EMPIRE_CODEC
+        codec.parent.mkdir(parents=True)
+        codec.write_text('const RULES_SOURCES := ["res://empire_rules.gd"]\n')
+        rules = self.root / 'empire_rules.gd'
+        rules.write_text('extends RefCounted\n')
+        after = manifest.generate(self.root, [])['record']['sources']
+        self.assertEqual({path: after[path] for path in before}, before)
+        self.assertEqual(after['res://empire_rules.gd'], manifest.sha(rules))
+        rules.unlink()
+        with self.assertRaisesRegex(ValueError, 'regular file'):
+            manifest.generate(self.root, [])
+    def test_present_empire_codec_requires_declared_sources(self):
+        codec = self.root / manifest.EMPIRE_CODEC
+        codec.parent.mkdir(parents=True)
+        codec.write_text('extends RefCounted\n')
+        with self.assertRaisesRegex(ValueError, 'RULES_SOURCES'):
+            manifest.generate(self.root, [])
     def test_development_native_artifact_cannot_be_packaged(self):
         for value in [True, "false", 0, None]:
             info = json.loads(self.info.read_text())

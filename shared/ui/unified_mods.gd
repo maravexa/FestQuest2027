@@ -180,8 +180,9 @@ func _build_ui() -> void:
 ## right half. They live OUTSIDE the ScrollContainer deliberately — with many packs installed the
 ## list scrolls, and the three actions that manage the list must not scroll away with it.
 ##
-## All three join _sized_buttons, so they take the same height and font size as the mod rows above
-## and the row reads as part of the same menu rather than a separate toolbar.
+## All three join _sized_buttons for the same height as the mod rows above.
+## MenuActionButton keeps its responsive text role; legacy full-menu font fitting
+## deliberately excludes those semantic actions (ADR 0165).
 func _build_action_row() -> Control:
 	var row := HBoxContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL

@@ -2,12 +2,14 @@ extends Node
 
 ## Exercises ModLoader's modpack authoring API end to end: create, list, reject duplicates and
 ## illegal names, refuse the packs that must not be deletable, then delete and confirm the folder is
-## gone. Run headless:
+## gone. Run with a disposable profile through the shared runner:
 ##
-##     godot --headless tools/verify_modpacks.tscn
+##     python3 tools/run_tcg_contract_checks.py --checks modpacks
 ##
 ## Autoload _ready() runs after SceneTree._initialize(), so this is a SCENE rather than a --script
 ## tool (see tools/tcg_sim/README.md), and the work is deferred a frame so ModLoader has scanned.
+
+const Guard = preload("res://mods/iconic_elements/tests/test_profile_guard.gd")
 
 const TEST_NAME: String = "Zz Verify Pack"
 const TEST_ID: String = "zz_verify_pack"
@@ -17,6 +19,9 @@ var _checks: int = 0
 
 
 func _ready() -> void:
+	if not Guard.require_isolated("Modpack authoring"):
+		AudioMgr.request_quit(2)
+		return
 	call_deferred("_run")
 
 
@@ -154,11 +159,20 @@ func _check_ui_builds() -> void:
 			"CREATE takes the left half (%d vs %d)" % [int(create.size.x), int(edit.size.x + del.size.x)])
 		_expect(absf(edit.size.x - del.size.x) <= 2.0, "EDIT and DELETE split the right half evenly")
 		var row_h: float = rows[0].size.y
-		var row_font: int = rows[0].get_theme_font_size("font_size")
 		for b: Button in [create, edit, del]:
 			_expect(absf(b.size.y - row_h) <= 1.0, "'%s' matches the list button height (%d)" % [b.text, int(row_h)])
-			_expect(b.get_theme_font_size("font_size") == row_font,
-				"'%s' matches the list button font size (%d)" % [b.text, row_font])
+			_expect(b is MenuActionButton, "'%s' uses the shared semantic action owner" % b.text)
+			if b is MenuActionButton:
+				var action := b as MenuActionButton
+				var expected := UITextStandard.size_for(action.text_role, action, 1.0, action.base_font_size)
+				var themed: UITextStyle = UIThemeMgr.get_text_style(action.theme_context, UITextStandard.ROLE_STYLE_KEYS[action.text_role])
+				if themed != null and themed.font_size > 0: expected = themed.font_size
+				_expect(b.get_theme_font_size("font_size") == expected,
+					"'%s' retains responsive role text instead of legacy full-menu fitting" % b.text)
+				var style := b.get_theme_stylebox("normal")
+				var text_width := b.get_theme_font("font").get_string_size(b.text, HORIZONTAL_ALIGNMENT_LEFT, -1, b.get_theme_font_size("font_size")).x
+				_expect(text_width <= b.size.x - style.content_margin_left - style.content_margin_right + 1,
+					"'%s' action label fits its preserved component width" % b.text)
 
 
 ## Splits the Mods screen's buttons into the three actions and the scrolled mod rows.

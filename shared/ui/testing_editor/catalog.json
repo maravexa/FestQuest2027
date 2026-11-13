@@ -3,11 +3,11 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "fede57523fb54282f30518fe2f41bd416f12253ac3f218896e849a980fff8a25"
+      "sha256": "4b569188e484b0ef9260b9b174420230916ae118235878c5b0fbb9987763eff9"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
-      "sha256": "8bed1c51a045f11b9283b387c87e26f5959d7d6c8ee4bbb541fd1b005808583d"
+      "sha256": "778e38a90899903533586286132b810c77f9a4ad049fdce36309904a8faaab2c"
     },
     "ui": {
       "path": "tools/run_ui_contract_checks.py",
@@ -220,7 +220,7 @@
       ],
       "marker": "^ELEMENTS S25 RENDERED: [0-9]+ checks; 0 failures$",
       "tags": "",
-      "requires_visible": false,
+      "requires_visible": true,
       "scene_stages": 1,
       "prerequisites": "Requires build_s25_native.py and the retained Original engine on this platform. Sealed S25 uses its own checksum-named adapter; this is not physical Android acceptance."
     },
@@ -1643,6 +1643,38 @@
       "scene_stages": 1
     },
     {
+      "id": "tcg:empire_rendered",
+      "runner": "tcg",
+      "selector": "empire_rendered",
+      "label": "Empire rendered",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_empire_rendered.tscn"
+        ]
+      ],
+      "marker": "^EMPIRE RENDERED: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": true,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:empire_world_budget",
+      "runner": "tcg",
+      "selector": "empire_world_budget",
+      "label": "Empire world budget",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_empire_world_budget.tscn"
+        ]
+      ],
+      "marker": "^EMPIRE WORLD BUDGET: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
       "id": "tcg:empire_runtime",
       "runner": "tcg",
       "selector": "empire_runtime",
@@ -1657,6 +1689,115 @@
       "tags": "",
       "requires_visible": false,
       "scene_stages": 1
+    },
+    {
+      "id": "tcg:empire_recovery",
+      "runner": "tcg",
+      "selector": "empire_recovery",
+      "label": "Empire recovery",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_empire_recovery.tscn"
+        ]
+      ],
+      "marker": "^EMPIRE RECOVERY: PASS \\([0-9]+ checks, 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:empire_restart",
+      "runner": "tcg",
+      "selector": "empire_restart",
+      "label": "Empire restart",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_empire_restart.tscn",
+          "--",
+          "--ei-restart=seed"
+        ],
+        [
+          "tools/verify_empire_restart.tscn",
+          "--",
+          "--ei-restart=continue"
+        ],
+        [
+          "tools/verify_empire_restart.tscn",
+          "--",
+          "--ei-restart=compare"
+        ]
+      ],
+      "marker": "(?s)^EMPIRE RESTART: PASS \\[seed\\] \\([0-9]+ checks, 0 failures\\)$.*^EMPIRE RESTART: PASS \\[continue\\] \\([0-9]+ checks, 0 failures\\)$.*^EMPIRE RESTART: PASS \\[compare\\] \\([0-9]+ checks, 0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 3
+    },
+    {
+      "id": "tcg:empire_session",
+      "runner": "tcg",
+      "selector": "empire_session",
+      "label": "Empire session",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_empire_session.tscn"
+        ]
+      ],
+      "marker": "^EMPIRE SESSION: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:empire_presentation",
+      "runner": "tcg",
+      "selector": "empire_presentation",
+      "label": "Empire presentation",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_empire_presentation.tscn"
+        ]
+      ],
+      "marker": "^EMPIRE PRESENTATION: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:empire_session_restart",
+      "runner": "tcg",
+      "selector": "empire_session_restart",
+      "label": "Empire session restart",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_empire_session_restart.tscn",
+          "--",
+          "--ei-session-restart=seed"
+        ],
+        [
+          "tools/verify_empire_session_restart.tscn",
+          "--",
+          "--ei-session-restart=terminal"
+        ],
+        [
+          "tools/verify_empire_session_restart.tscn",
+          "--",
+          "--ei-session-restart=settle"
+        ],
+        [
+          "tools/verify_empire_session_restart.tscn",
+          "--",
+          "--ei-session-restart=verify"
+        ]
+      ],
+      "marker": "(?s)^EMPIRE SESSION RESTART: PASS \\[seed\\] \\(0 failures\\)$.*^EMPIRE SESSION RESTART: PASS \\[terminal\\] \\(0 failures\\)$.*^EMPIRE SESSION RESTART: PASS \\[settle\\] \\(0 failures\\)$.*^EMPIRE SESSION RESTART: PASS \\[verify\\] \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 4
     },
     {
       "id": "tcg:gameplay_device_actions",
@@ -3041,6 +3182,22 @@
         ]
       ],
       "marker": "^RESULT: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "td:presentation",
+      "runner": "td",
+      "selector": "presentation",
+      "label": "Presentation",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_td_presentation.tscn"
+        ]
+      ],
+      "marker": "^TD PRESENTATION: PASS \\(0 failures\\)$",
       "tags": "",
       "requires_visible": false,
       "scene_stages": 1

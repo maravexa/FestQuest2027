@@ -7,12 +7,11 @@ presenter that decides what makes a noise.
 audio chosen to be roughly right rather than authored for this game. Swapping a clip is a file
 overwrite — see "Replacing a sound" at the end.
 
-**Scope: Icons TCG and Icons TD.** Those two layers are wired for match audio, from one shared sound
-vocabulary — the same element hits, the same card-on-table, death, shield-break and victory/defeat
-clips — so the two read as the same game. Menu music plays on the title screen and both layers'
-menus, and the global button-click hook covers the entire game (overworld included) because it costs
-nothing to have it there. The overworld, Empire Icon, Icon Brawl and Icon Arena have no music or
-gameplay SFX yet; adopting them is a call into `AudioMgr`, not new plumbing.
+Icons TCG and IconsTD share match music and the same element, deployment, death,
+shield-break and terminal clips. Empire Icon consumes shared spawn/cast/impact and
+terminal cues through its scene-owned presenter; its simulation owns hit timing.
+Menu music and the global button-click hook cover the host menus. The overworld,
+Icon Brawl and Icon Arena have not adopted gameplay SFX or match music.
 
 ## Pieces
 
@@ -32,6 +31,7 @@ hit sound for the missed attack. Damage sounds start with their presentation bea
 | `JukeboxVisualizer` | `icons_tcg/ui/jukebox/jukebox_visualizer.gd` | Base class for visualisations, and the seam mods plug into. |
 | `BattleAudioPresenter` | `icons_tcg/scripts/battle/battle_audio_presenter.gd` | Turns `TCGMatchManager` signals into sound. The audio sibling of `BattleResultsPresenter`. |
 | `TDBattleAudioPresenter` | `icons_td/scripts/ui/td_battle_audio_presenter.gd` | The same, for `TDEngine` — IconsTD's match audio, on the same clips. |
+| `EIBattlePresenter` | `empire_icon/scripts/ui/ei_battle_presenter.gd` | Visible Empire battle cues; restoration and scene cleanup suppress playback. |
 | Assets | `assets/audio/` | `music/`, `sfx/ui/`, `sfx/element/`, `sfx/match/`, plus `LICENSES.md`. |
 | Verifier | `tools/verify_audio.gd` | Headless smoke test — buses, registry, element coverage, loops, mix round-trip, playback, settings UI. |
 
@@ -171,7 +171,7 @@ tower zap and a card-game attack are the one sound; only the signal that trigger
 |---|---|---|
 | match start | battle music takes over the menu loop | `match_started` |
 | `wave_changed` | soft bell — a wave is IconsTD's turn boundary | `turn_started` |
-| `TDField.tower_placed` | card hitting the table | `creature_spawned` |
+| `TDField.tower_deployed(card)` | authored spawn cue; empty/missing falls back to card-on-table, `__none__` is silent | `creature_spawned` |
 | `hit_landed` | the hit's **element**, plus a glass tink if a shield broke | `attack_resolved` |
 | `creep_killed` | death sound | `creature_killed` |
 | `base_leaked` | the leaking creep's **element** | `direct_damage_dealt` |
@@ -182,7 +182,18 @@ that are **not** `BaseButton` presses and would otherwise be the only silent con
 selling a tower (back click), flipping its stance (toggle tick), a refused placement (error), and a
 tower levelling up (confirm chime — a reward, not an impact).
 
-The same deliberate silences apply (dodge, immune). Two derivations specific to this engine:
+TD audio consumes committed outcomes immediately. Named visual requests carry the
+presentation metadata but do not schedule another sound at visual arrival or delay
+rules. A primary tower delivery plays its authored cast cue once; splash recipients
+do not repeat it. Specials use `special_cast` once, including delayed pulse zones.
+Empty, missing or `__none__` cast IDs add no cast cue. Hit cues use
+`AudioMgr.play_ability_hit`: empty/missing uses the resolved element fallback;
+explicit `__none__` silences both the hit and its shield-break layer. This preserves
+the existing TD silence policy; a separately authored cast cue remains independent.
+See [ADR 0192](../architecture/decisions/0192-td-shared-presentation-adoption.md).
+
+Dodge/immune outcomes keep their impact silent; an independently authored cast
+can still sound. Two derivations specific to this engine:
 
 - **Deaths come from `creep_killed`, not `hit_landed`'s `killed` flag.** A creep that burns down on
   an element damage-over-time tick dies with no hit to hang the sound on, and a poisoned wave
@@ -206,6 +217,15 @@ Two derivations that are easy to get wrong, both handled in the presenter:
 Battle music is started by the presenter but stopped by `CardBattleController._exit_tree()` — the
 presenter is a `RefCounted` with no tree notifications, and `_exit_tree` covers the exits that never
 produce a match result (surrender, the CyberGIRL popping the layer) as well as the ones that do.
+
+## Empire battle cues
+
+[Empire presentation](../games/empire-icon/presentation.md) owns the consumer
+contract. It calls the existing semantic AudioMgr API only from committed visible
+events, including ranged impacts at authoritative arrival. Fog gates foreign
+sounds as well as decoration. Restore suppression and scene-owner cleanup prevent
+replayed cues and voices surviving the match; presentation never advances combat
+or consumes the simulation RNG.
 
 ## The global button-click hook
 

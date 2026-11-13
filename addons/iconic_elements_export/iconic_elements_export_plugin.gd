@@ -126,7 +126,7 @@ func _inject_private_audio(features: PackedStringArray) -> void:
 ## This export-time file binds stripped scripts and packaged native bytes to their real inputs.
 ## Never read a previously generated source-tree manifest here: it could be stale.
 func _inject_recovery_manifest(native_names: Array) -> bool:
-	var payload := RecoveryIdentity.build_manifest(native_names)
+	var payload := preload("res://addons/iconic_elements_export/recovery_manifest_sources.gd").augment(RecoveryIdentity.build_manifest(native_names))
 	if payload.is_empty():
 		push_error("Recovery export provenance is incomplete; inspect source dependencies and native build metadata.")
 		return false

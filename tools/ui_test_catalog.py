@@ -17,7 +17,9 @@ def checks_for(path: Path) -> dict:
 
 def visible_only_for(path: Path) -> set[str]:
     for node in ast.parse(path.read_text()).body:
-        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Attribute) and t.attr == "VISIBLE_ONLY_CHECKS" for t in node.targets):
+        targets = node.targets if isinstance(node, ast.Assign) else ([node.target] if isinstance(node, ast.AnnAssign) else [])
+        if any((isinstance(t, ast.Attribute) and t.attr == "VISIBLE_ONLY_CHECKS") or
+               (isinstance(t, ast.Name) and t.id == "VISIBLE_ONLY_CHECKS") for t in targets):
             return set(ast.literal_eval(node.value))
     return set()
 

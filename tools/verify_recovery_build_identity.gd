@@ -33,7 +33,7 @@ func _ready() -> void:
 	damaged.record.native["unexpected.so"] = {"sha256": hash_a, "rules_revision": "1"}
 	damaged.checksum = Identity.checksum(damaged.record)
 	check(Identity.validate(damaged).is_empty(), "unknown native target rejected")
-	var actual := Identity.build_manifest(["iconic_elements_native.linux.x86_64.so"])
+	var actual := preload("res://addons/iconic_elements_export/recovery_manifest_sources.gd").augment(Identity.build_manifest(["iconic_elements_native.linux.x86_64.so"]))
 	check(not actual.is_empty() and not Identity.validate(actual).is_empty(), "actual source and verified native artifact generate valid manifest")
 	check(not Identity.source_identity([Identity.SELF_PATH]).is_empty(), "development hashes actual helper source")
 	check(Identity.packaged_manifest().is_empty(), "development runtime never trusts generated fallback")

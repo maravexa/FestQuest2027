@@ -43,8 +43,10 @@ class WorkerTests(unittest.TestCase):
  def test_all_retained_ui_scenes_are_catalogued_and_window_prerequisite_is_enforced(self):
   cat=catalog.catalogue();scenes={arg for e in cat['entries'] for stage in e['stages'] for arg in stage if arg.endswith('.tscn')}
   for path in TOOLS.glob('verify_ui*.tscn'):self.assertIn(path.relative_to(catalog.ROOT).as_posix(),scenes)
-  result=self.invoke(self.root/'headless-render','ui:ui41_render')
-  self.assertEqual(result.returncode,2);self.assertIn('requires a visible window',result.stderr);self.assertFalse((self.root/'children.jsonl').exists())
+  for index,selector in enumerate(('ui:ui41_render','tcg:elements_s25_rendered','tcg:empire_rendered')):
+   with self.subTest(selector=selector):
+    result=self.invoke(self.root/f'headless-render-{index}',selector)
+    self.assertEqual(result.returncode,2);self.assertIn('requires a visible window',result.stderr);self.assertFalse((self.root/'children.jsonl').exists())
  def test_playlist_order_restart_isolation_and_host_preservation(self):
   output=self.root/'run';result=self.invoke(output,'tcg:menu_action_button','td:progress_restart')
   self.assertEqual(result.returncode,0,result.stderr)

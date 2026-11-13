@@ -32,6 +32,7 @@ replace rendered, device, LAN or release/export acceptance. See
 - [Icons TCG contract verification](../games/icons-tcg/verification.md) — isolated runner, observed results, and gaps
 - [Icons TCG landing page](../games/icons-tcg/README.md)
 - [IconsTD contract verification](../games/icons-td/verification.md) — isolated TD runner, restart checks and coverage limits
+- [Empire Icon contract verification](../games/empire-icon/verification.md) — authoritative world/session/restart and presentation checks
 - [FestQuest overworld landing page](../games/festquest-overworld/README.md)
 
 ## Testing Editor playlists

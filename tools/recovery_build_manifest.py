@@ -9,6 +9,7 @@ import re
 MANIFEST = Path('shared/persistence/recovery-build.json')
 HELPER = Path('shared/persistence/recovery_build_identity.gd')
 CODEC = Path('icons_tcg/scripts/persistence/tcg_match_snapshot_codec.gd')
+EMPIRE_CODEC = Path('empire_icon/scripts/persistence/ei_world_codec.gd')
 ELEMENTS = Path('mods/iconic_elements')
 NATIVE_LIBRARIES = {
     'linux': 'iconic_elements_native.linux.x86_64.so',
@@ -36,6 +37,10 @@ def source_paths(root: Path) -> list[str]:
     names = constant_array(root / HELPER, 'ELEMENTS_SOURCES')
     paths += ['res://' + (ELEMENTS / 'scripts' / name).as_posix() for name in names]
     paths += ['res://' + HELPER.as_posix()]
+    # Optional consumers extend export provenance, never the shared runtime helper's
+    # own bytes: that helper already participates in retained TCG/Elements identities.
+    if (root / EMPIRE_CODEC).is_file():
+        paths += constant_array(root / EMPIRE_CODEC, 'RULES_SOURCES')
     return list(dict.fromkeys(paths))
 
 

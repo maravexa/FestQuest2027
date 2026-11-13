@@ -1,61 +1,49 @@
 # Mini-game foundation refactor
 
-Status: active downstream implementation (2026-11-13). Mara accepted the code42
-IconsTCG/IconicElements refinement and authorized closing that foundation phase,
-then proceeding with IconsTD and Empire Icon using parallel Sol 6.1 agents.
+Status: downstream implementation delivered (2026-11-13); active only for the
+remaining performance/platform acceptance work below. Mara accepted the code42
+IconsTCG/IconicElements closeout and authorized parallel Sol 6.1 downstream work.
 [ADR 0191](../architecture/decisions/0191-downstream-foundation-admission.md)
-supersedes the earlier downstream wait. This admission does not claim completion
-of the separate physical-device acceptance matrix.
+supersedes the earlier implementation wait; it does not certify unseen hardware.
 
-## Accepted foundation
+## Delivered implementation
 
-The six refinement commits `1c81b755` through `e035fd4e` are synchronized by
-fast-forward from main `5420d0b4`. They preserve Original rules/saves and refine
-S25 starters, shared menus/progression, abilities/costs, inventory migration,
-rewards and navigation/spawn timing. Code42 is the accepted Android checkpoint.
-The [current-head closeout](../audit/2026-11-13-mini-game-foundation-closeout.md)
-records 11 passing shared-contract/recovery selectors, including profile switching,
-interrupted rewards, local tournament recovery and retained saves.
+The six accepted refinements `1c81b755` through `e035fd4e` were fast-forwarded
+into main and synchronized through SSH. The
+[card-game closeout](../audit/2026-11-13-mini-game-foundation-closeout.md) records
+11 passing current-head checks covering profile switching, interrupted rewards,
+local tournament recovery and retained saves.
 
-Durable contract owners remain [shared runtime ADR 0109](../architecture/decisions/0109-cross-mini-game-runtime-contracts.md),
-[authoritative sessions ADR 0143](../architecture/decisions/0143-authoritative-mini-game-sessions.md),
-[async storage ADR 0145](../architecture/decisions/0145-asynchronous-session-persistence.md),
-[active bracket recovery ADR 0164](../architecture/decisions/0164-active-tournament-recovery.md)
-and the later game-specific ADRs. Earlier measurements and completed phase details
-remain in their linked audit/ADR owners and Git history, rather than defining the
-current implementation gate.
-
-## Authorized downstream work
-
-| Consumer | Work | Required evidence |
+| Consumer | Delivered contract | Evidence owner |
 | --- | --- | --- |
-| IconsTD | Propagate complete shared tracer configuration; replace positional flash adapters with named requests; preserve cast/spawn/hit and explicit-silence semantics. | Primary, splash, heal and Specials; all authoritative damage/RNG/cooldowns/economy unchanged; Effects Off readability and live transitions; actual field/audio consumer checks. |
-| Empire Icon | Own fixed simulation ticks, stable IDs and gameplay RNG; durable validated authoritative world recovery; then shared decorative effects/semantic audio and touch selection/rotation. | Uninterrupted vs fresh-process continuation including next outcome; queues/economy/fog/AI/projectiles/cooldowns; failure/profile/terminal settlement boundaries; effects/audio isolation and simulated whole-screen touch checks. |
+| IconsTD | Shared complete tracer configuration/named requests, cast/spawn/hit semantics, explicit silence and readable Effects Off; fixed hidden deployment palette using existing outer scroll. Authority/RNG/progression preserved. | [ADR 0192](../architecture/decisions/0192-td-shared-presentation-adoption.md), [TD verification](../games/icons-td/verification.md) |
+| Empire Icon | Owned fixed ticks/stable IDs/RNG, validated authoritative world recovery and once-only settlement; existing Play recovery, shared decoration/audio and touch/rotation; responsive HUD and optional-visual fallback. | [ADR 0193](../architecture/decisions/0193-empire-authoritative-world-foundation.md), [Empire verification](../games/empire-icon/verification.md) |
+| Shared integration | Export provenance adds consumers without changing retained card-game identity; existing runner/Testing Editor/CI registers the new contracts. | [ADR 0194](../architecture/decisions/0194-consumer-export-provenance.md) |
 
-Implementation runs in isolated worktrees from the accepted foundation. Shared
-API, runners and integration remain coordinated centrally. Preserve unrelated
-work, existing player files and retained builds. Recovery uses existing play
-routes; no unsolicited main-menu buttons. Restore must not rewind profile
-progression, silently discard unsupported saves or repeat settlement. Do not
-replace authoritative projectile timing while adopting decoration.
+The [downstream report](../audit/2026-11-13-downstream-foundation-adoption.md)
+records signed implementation commits, bounded source/rendered/CI/stripped-fixture
+results and exact limitations. No new main-menu buttons or Android package were
+added. Existing player data, unrelated work and prior builds are preserved.
 
-## Acceptance boundaries and tracking
+## Remaining work
 
-Use [shared verification](../systems/verification.md), the
-[TCG verification owner](../games/icons-tcg/verification.md) and
-[TD verification owner](../games/icons-td/verification.md): pinned Godot 4.7.2,
-prepared imports, disposable profiles, source-drift detection and the narrowest
-meaningful checks. Register new reusable cases in the shared test tooling.
+- Empire's 30-second autosave cadence retains explicit barriers, but measured
+  identity/capture/submission main work can still hitch. Establish device budgets
+  before changing capture ownership or caching mutable gameplay content.
+- Physical Android touch/audio/lifecycle/performance, full stripped Empire product,
+  Windows and two-device LAN acceptance need their own corresponding build/device
+  evidence. No attached Android device was available during this batch.
+- Fastest8's unchanged foreground-landmark/default-close-camera obstruction is a
+  composition follow-up. Large-map thermal/rendering limits remain unmeasured.
 
-Physical Android touch/audio/lifecycle and performance, large-map Empire load,
-two-device LAN and Windows native/toolchain acceptance remain separately measured.
-Linux source, simulated input, package/static and hardware results must be labeled
-independently. No desktop timing establishes a mobile latency budget. Stronger
-power-loss guarantees, multi-process writers, corruption repair, arbitrary mod
-assets/rules and S26 content remain outside this bounded foundation adoption.
+These boundaries do not reopen the accepted code42 downstream admission decision.
+No generic corruption repair, multi-process writers, stronger power-loss guarantee,
+arbitrary packaged mod/rules support or S26 content is claimed. Continue using
+[shared verification](../systems/verification.md), pinned Godot 4.7.2, prepared
+imports and disposable profiles. Keep source, simulated, rendered, exported and
+physical evidence separate. Remove this active plan once the remaining outcomes
+are preserved in their durable owners.
 
 The [existing epic](https://tasks.maravexa.com/items/dde31549-c34c-4965-b22e-e5d5b39ec661)
 and [historical core gate](https://tasks.maravexa.com/items/2e6272c3-9d1e-4ac8-93b0-6f65aa788659)
-are tracker references only; this reconciliation does not change remote statuses.
-Remove this active plan after preserving the completed downstream contracts and
-evidence in their durable owners.
+remain tracker references; no remote task status was changed here.

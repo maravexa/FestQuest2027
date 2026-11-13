@@ -152,7 +152,14 @@ CHECKS = {
     "mini_game_progress_restart": ([["tools/verify_mini_game_progress_restart.tscn", "--", "--write"], ["tools/verify_mini_game_progress_restart.tscn"]], r"(?s)^MINI GAME PROGRESS WRITE: PASS \(0 failures\)$.*^MINI GAME PROGRESS RESTART: PASS \(0 failures\)$"),
     "asset_picker_virtualization": (["tools/verify_asset_picker_virtualization.tscn"], r"^ASSET PICKER VIRTUALIZATION: PASS \(0 failures\)$"),
     "arena_brawl_runtime": (["tools/verify_arena_brawl_runtime.tscn"], r"^ARENA BRAWL RUNTIME: PASS \(0 failures\)$"),
+    "empire_rendered": (["tools/verify_empire_rendered.tscn"], r"^EMPIRE RENDERED: PASS \(0 failures\)$"),
+    "empire_world_budget": (["tools/verify_empire_world_budget.tscn"], r"^EMPIRE WORLD BUDGET: PASS \(0 failures\)$"),
     "empire_runtime": (["tools/verify_empire_runtime.tscn"], r"^EMPIRE RUNTIME: PASS \(0 failures\)$"),
+    "empire_recovery": (["tools/verify_empire_recovery.tscn"], r"^EMPIRE RECOVERY: PASS \([0-9]+ checks, 0 failures\)$"),
+    "empire_restart": ([["tools/verify_empire_restart.tscn", "--", "--ei-restart=seed"], ["tools/verify_empire_restart.tscn", "--", "--ei-restart=continue"], ["tools/verify_empire_restart.tscn", "--", "--ei-restart=compare"]], r"(?s)^EMPIRE RESTART: PASS \[seed\] \([0-9]+ checks, 0 failures\)$.*^EMPIRE RESTART: PASS \[continue\] \([0-9]+ checks, 0 failures\)$.*^EMPIRE RESTART: PASS \[compare\] \([0-9]+ checks, 0 failures\)$"),
+    "empire_session": (["tools/verify_empire_session.tscn"], r"^EMPIRE SESSION: PASS \(0 failures\)$"),
+    "empire_presentation": (["tools/verify_empire_presentation.tscn"], r"^EMPIRE PRESENTATION: PASS \(0 failures\)$"),
+    "empire_session_restart": ([["tools/verify_empire_session_restart.tscn", "--", "--ei-session-restart=seed"], ["tools/verify_empire_session_restart.tscn", "--", "--ei-session-restart=terminal"], ["tools/verify_empire_session_restart.tscn", "--", "--ei-session-restart=settle"], ["tools/verify_empire_session_restart.tscn", "--", "--ei-session-restart=verify"]], r"(?s)^EMPIRE SESSION RESTART: PASS \[seed\] \(0 failures\)$.*^EMPIRE SESSION RESTART: PASS \[terminal\] \(0 failures\)$.*^EMPIRE SESSION RESTART: PASS \[settle\] \(0 failures\)$.*^EMPIRE SESSION RESTART: PASS \[verify\] \(0 failures\)$"),
     "gameplay_device_actions": (["tools/verify_gameplay_device_actions.tscn"], r"^GAMEPLAY DEVICE ACTIONS: PASS \(0 failures; native=true\)$"),
     "mini_game_progress": (["tools/verify_mini_game_progress.tscn"], r"^MINI GAME PROGRESS: PASS \(0 failures\)$"),
     "runtime_work_budget": (["tools/verify_runtime_work_budget.tscn"], r"^RUNTIME WORK BUDGET: PASS \(0 failures\)$"),
@@ -241,7 +248,7 @@ CHECKS = {
     "tutorial": (["tools/verify_tutorial.tscn"], r"^RESULT: PASS$"),
     "help": (["tools/verify_help_menu.tscn"], r"^RESULT: PASS$"),
 }
-VISIBLE_ONLY_CHECKS: set[str] = {"elements_s25_rendered"}
+VISIBLE_ONLY_CHECKS: set[str] = {"elements_s25_rendered", "empire_rendered"}
 ERROR_LINE = re.compile(r"(?:SCRIPT ERROR:|(?:^|\s)ERROR:|^\s*FAIL\b|^RESULT: FAIL)", re.MULTILINE)
 
 
