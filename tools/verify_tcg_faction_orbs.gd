@@ -1,5 +1,6 @@
 extends Node
 
+const OrbRenderer = preload("res://shared/ui/faction_orb_renderer.gd")
 const ThemeData = preload("res://icons_tcg/scripts/faction_theme.gd")
 const Editor = preload("res://icons_tcg/ui/faction_settings_editor.gd")
 const Filter = preload("res://icons_tcg/ui/faction_filter_button.gd")
@@ -19,6 +20,9 @@ func _ready() -> void:
 		push_error("Faction checks require disposable storage")
 		get_tree().quit(2)
 		return
+	# Exercise the same root-mount boundary as first-run profile previews.
+	OrbRenderer.request_texture({"primary": "123456"}, false, null)
+	OrbRenderer.request_texture({"primary": "abcdef"}, false, null)
 	run.call_deferred()
 
 func frames() -> void:
@@ -26,6 +30,8 @@ func frames() -> void:
 		await get_tree().process_frame
 
 func run() -> void:
+	check(get_tree().root.get_children().filter(func(child: Node) -> bool: return child.name == "FactionOrbCompositor").size() == 1,
+		"requests during root mounting share one deferred compositor")
 	ProfileMgr.create_profile("Faction A", STARTER)
 	var scope_a: String = ProfileMgr.get_profile_dir()
 	var id_a: String = str(ProfileMgr.get_profile_id())

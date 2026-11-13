@@ -2,6 +2,7 @@ extends RefCounted
 ## Gradient and transparent-sigil compositor shared by core factions and Original elements.
 
 const COLOR_KEYS := ["primary", "alt", "highlight", "lowlight"]
+static var _shared_service: WeakRef
 
 static func make_texture(config: Dictionary, mark_crop: bool, fallback: Texture2D) -> Texture2D:
 	var path := str(config.get("sigil_path", ""))
@@ -21,10 +22,15 @@ static func request_texture(config: Dictionary, mark_crop: bool, fallback: Textu
 	preview.resize(256, 256, Image.INTERPOLATE_BILINEAR)
 	var texture := ImageTexture.create_from_image(preview)
 	var service := tree.root.get_node_or_null("FactionOrbCompositor")
-	if service == null:
+	if service == null and _shared_service != null:
+		service = _shared_service.get_ref() as Node
+	if not is_instance_valid(service):
 		service = load("res://shared/ui/faction_orb_queue.gd").new()
 		service.name = "FactionOrbCompositor"
-		tree.root.add_child(service)
+		# First-run previews can request several orbs while the root is mounting.
+		# Share the pending service before its deferred mount, without retaining it.
+		_shared_service = weakref(service)
+		tree.root.add_child.call_deferred(service)
 	service.enqueue(texture, _compose_image.bind(config.duplicate(true), mark_crop, sigil.duplicate() if sigil != null else null, custom, 256))
 	return texture
 
