@@ -107,7 +107,7 @@ func _build_group(scene_path: String, count: int) -> void:
 	# `xforms` holds each tree's world transform (written by add_tree, applied to the MultiMesh on reveal).
 	var group: Dictionary = {"submeshes": [], "mmis": [], "cursor": 0, "capacity": count, "fallback": true, "xforms": []}
 	_groups[scene_path] = group
-	if count <= 0:
+	if count <= 0 or not ResourceLoader.exists(scene_path):
 		return
 	var packed: PackedScene = load(scene_path) as PackedScene
 	if packed == null:
