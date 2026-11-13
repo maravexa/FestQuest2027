@@ -13,13 +13,19 @@ Verification artifacts live primarily in `tools/`: Godot verification scenes, pr
 
 ## Primary locations
 
-[Shared game contract CI](../../.github/workflows/shared-contracts.yml) selects bounded
-TCG, TD and Elements checks from changed dependencies, including deleted files.
-Jobs clean-import disposable source snapshots and retain preparation manifests and
-fail-closed runner evidence. The Elements job builds its Linux native prerequisite;
-the separate integrity workflow retains native-engine checks. These jobs do not
-replace rendered, device, LAN or release/export acceptance. See
-[ADR 0077](../architecture/decisions/0077-dependency-aware-shared-contract-ci.md).
+GitHub Actions workflows are disabled for this private repository. Run all checks
+applicable to a change locally before committing; retain evidence and disclose any
+failed or unavailable stage. Do not rely on a GitHub check to validate a commit.
+
+The retained [shared-contract reference](../../.github/workflows/shared-contracts.yml.disabled)
+lists bounded TCG, TD, Elements and mini-game commands. The native integrity and
+release templates are also retained with `.disabled` suffixes. They cannot be
+triggered by GitHub Actions. Existing `tools/ci/` selectors and preparation tools
+remain available for local use; their directory name does not imply hosted CI.
+Use `python3 tools/ci/select_contract_jobs.py --base <base> --head <head>` to select
+changed dependency groups, then run their existing commands locally with the pinned
+engine and disposable profiles. These checks do not replace rendered, device, LAN
+or release/export acceptance. See [ADR 0197](../architecture/decisions/0197-local-only-verification.md).
 
 - `tools/verify_*.tscn` and `tools/verify_*.gd`: focused checks
 - `tools/probe_*.tscn` and `tools/probe_*.gd`: diagnostic/manual probes

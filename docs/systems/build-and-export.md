@@ -9,7 +9,7 @@ This system covers Godot project configuration, export products, feature-tag beh
 - `project.godot`: project features and feature-specific boot scenes.
 - `export_presets.cfg`: export presets, filters, and custom features.
 - `addons/`: export-time transforms and manifests.
-- `.github/workflows/`: automated release behavior.
+- `.github/workflows/*.yml.disabled`: inactive reference templates; run release validation locally.
 
 ## Working constraints
 

@@ -89,11 +89,12 @@ Rendered inspection remains separate from these geometry assertions.
 gating and route/editor factories in a disposable profile. Keep `iconic_elements_flow`
 and `profile_lifecycle` for onboarding and profile-switch integration.
 
-The [shared contract workflow](../../../.github/workflows/shared-contracts.yml)
-selects bounded TCG, TD and Elements jobs from changed dependencies. Each job imports
-a fresh prepared snapshot with disposable editor directories before running focused
-checks; Elements builds its Linux native prerequisite. Source preparation and strict
-logs are retained as artifacts. See [ADR 0077](../../architecture/decisions/0077-dependency-aware-shared-contract-ci.md).
+The [inactive shared-contract template](../../../.github/workflows/shared-contracts.yml.disabled)
+retains bounded TCG, TD and Elements commands for local execution. Run applicable
+checks before committing, with a fresh prepared snapshot and disposable profiles;
+Elements requires its Linux native prerequisite. Retain preparation and strict-log
+evidence locally. Hosted CI is disabled under
+[ADR 0197](../../architecture/decisions/0197-local-only-verification.md).
 
 `core_shop_transactions` exercises committed buy/sell/unlock state, duplicate
 identities, coherent signal observations, failed writes, journal recovery and

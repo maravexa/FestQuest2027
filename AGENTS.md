@@ -27,6 +27,10 @@ For **Icons & Minions TCG**, read [icons_tcg/AGENTS.md](icons_tcg/AGENTS.md), th
 - `docs/plans/` holds active work; remove completed plans after preserving durable outcomes. Git records development history.
 - `docs/archive/` contains other-domain history, not current TCG instructions. Exclude it from routine context searches. Dated reports and release history do not establish current behavior.
 
+## Local verification policy
+
+GitHub Actions is disabled for this private repository to avoid consuming hosted CI minutes. Run all checks applicable to the change locally **before committing**, and report passed, failed, and unavailable checks accurately. Do not add or reactivate hosted workflows without Mara's explicit request. Retained `.github/workflows/*.yml.disabled` files are reference templates, not executable workflows. See [verification guidance](docs/systems/verification.md).
+
 ## Local verification entry points
 
 Use the engine version pinned in [`.godot-version`](.godot-version) (currently

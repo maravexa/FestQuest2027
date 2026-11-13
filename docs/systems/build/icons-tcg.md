@@ -99,8 +99,12 @@ python3 tools/validate_tcg_release.py \
 
 Before distributing a target, check its actual boot scene, included card seasons, card/model/art resolution, profile persistence, relevant menu capability gates, and in-game licenses/notices. Native LAN needs real host/guest testing on the target network/platform. Browser behavior has [separate constraints](web.md).
 
-[`release.yml`](../../../.github/workflows/release.yml) runs this TCG path on manual dispatch or version tags. It downloads the pinned editor with a checksum, builds/caches matching templates, and uploads Linux, Windows and Web candidate packages plus evidence with read-only repository permissions. It does not publish a release or deploy a website. Android remains a separate SDK/device workflow; the presence of a platform label in multiplayer does not establish a release target.
+The [inactive release template](../../../.github/workflows/release.yml.disabled)
+retains the former build sequence as reference. It does not run on tags, pushes or
+manual dispatch. Run validation and packaging locally before committing release
+changes; publishing remains a separate authorized action. Android requires its
+SDK/device checks. See [ADR 0197](../../architecture/decisions/0197-local-only-verification.md).
 
-CI also runs [`smoke_tcg_export.py`](../../../tools/smoke_tcg_export.py) against the packaged Linux executable with a fresh home/profile, Xvfb and software OpenGL. It observes TCG scene/menu-audio loading, sends `WM_DELETE_WINDOW` to that process's window, and checks the complete exit/error log. This covers graphical startup and production window-close shutdown, not visual quality or packaged gameplay/persistence. It requires Xvfb, libX11 and Mesa. Shipping templates retain Godot's disabled external-script/path overrides; source gameplay and persistence fixtures do not establish those same behaviors in an exported artifact.
+Locally run [`smoke_tcg_export.py`](../../../tools/smoke_tcg_export.py) against the packaged Linux executable with a fresh home/profile, Xvfb and software OpenGL. It observes TCG scene/menu-audio loading, sends `WM_DELETE_WINDOW` to that process's window, and checks the complete exit/error log. This covers graphical startup and production window-close shutdown, not visual quality or packaged gameplay/persistence. It requires Xvfb, libX11 and Mesa. Shipping templates retain Godot's disabled external-script/path overrides; source gameplay and persistence fixtures do not establish those same behaviors in an exported artifact.
 
 Use [TCG verification](../../games/icons-tcg/verification.md) for engine checks. Record exported-artifact results separately: parser/headless source checks do not validate custom templates, export filters, notices in the pack, or graphics/platform behavior. Build sizes and minimum-hardware claims require dated measurements of the actual target.
