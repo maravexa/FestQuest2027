@@ -50,8 +50,11 @@ func _run() -> void:
 	if failures > 0:
 		_finish("provenance")
 		return
-	if selected in ["world-restart", "session-restart"]:
-		var path := FIXTURE_ROOT + ("verify_empire_restart.tscn" if selected == "world-restart" else "verify_empire_session_restart.tscn")
+	var fixture_scenes := {"world-restart": "verify_empire_restart.tscn",
+		"session-restart": "verify_empire_session_restart.tscn",
+		"save-performance": "verify_empire_save_performance.tscn"}
+	if selected in fixture_scenes:
+		var path: String = FIXTURE_ROOT + str(fixture_scenes[selected])
 		var error := get_tree().change_scene_to_file(path)
 		_check(error == OK, "included exported recovery fixture starts")
 		if error != OK: _finish(selected)

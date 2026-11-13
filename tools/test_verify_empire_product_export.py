@@ -44,7 +44,7 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(presets, (project / "export_presets.cfg").read_bytes())
         self.assertIn('run/main_scene.tcg_only="res://icons_tcg/scenes/tcg_main.tscn"', (project / "project.godot").read_text())
         self.assertEqual(self.original.encode(), (self.output / "project.godot.original").read_bytes())
-        self.assertEqual(len(plan["fixtures"]), 11)
+        self.assertEqual(len(plan["fixtures"]), 13)
         self.assertNotIn("res://tools/", (project / harness.FIXTURE_ROOT / "verify_empire_restart.gd").read_text())
         self.assertTrue(all(not argument.startswith("HOME=") for command in plan["commands"].values() for argument in command))
 
@@ -116,6 +116,31 @@ class HarnessTests(unittest.TestCase):
         path = self.root / "artifact"
         with self.assertRaisesRegex(ValueError, "separate files"):
             harness.inspect_pair(path, path, self.project)
+
+    def test_save_performance_is_an_explicit_default_profile_case(self):
+        self.assertIn("verify_empire_save_performance", harness.FIXTURES)
+        self.assertEqual(harness.CASES["save-performance"], [
+            ("--ei-save-performance=profile", r"^EMPIRE SAVE PERFORMANCE: PASS \[profile\] \(0 failures\)$")])
+        path = self.prepare()
+        plan, project = harness.check_plan(path)
+        self.assertIn("verify_empire_save_performance.gd", plan["fixtures"])
+        self.assertIn("verify_empire_save_performance.tscn", plan["fixtures"])
+        self.assertTrue((project / harness.FIXTURE_ROOT / "verify_empire_save_performance.tscn").is_file())
+
+    def test_save_case_requires_fixture_owned_packet_path_proof(self):
+        class RecordingRun:
+            output = self.root / "case-evidence"
+            calls = []
+            def stage(self, label, command, _env, markers):
+                self.calls.append((label, command, markers))
+                return True
+        run = RecordingRun()
+        self.assertTrue(harness.run_cases(run, Path("/not/executed/product"), None, ["save-performance"]))
+        label, command, markers = run.calls[0]
+        self.assertEqual(label, "save-performance-1")
+        self.assertIn("--ei-save-performance=profile", command)
+        self.assertIn(r"^PASS production autosave selects guarded packet fast path$", markers)
+        self.assertIn(r"^PASS frame-loop autosave retains guarded packet fast path$", markers)
 
 
 if __name__ == "__main__": unittest.main()

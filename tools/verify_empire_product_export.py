@@ -33,12 +33,13 @@ CODEC = "empire_icon/scripts/persistence/ei_world_codec.gd"
 HELPER = "shared/persistence/recovery_build_identity.gd"
 ERRORS = re.compile(r"SCRIPT ERROR:|(?:^|\s)ERROR:|^\s*FAIL\b|ObjectDB instances.*leaked at exit|Leaked instance:", re.M)
 PROVENANCE = r"^EMPIRE PRODUCT PROVENANCE: PASS \(0 failures; compiled export\)$"
-FIXTURES = ("verify_empire_recovery", "verify_empire_restart", "verify_empire_session", "verify_empire_session_restart")
+FIXTURES = ("verify_empire_recovery", "verify_empire_restart", "verify_empire_session", "verify_empire_session_restart", "verify_empire_save_performance")
 CASES = {
     "provenance": [(None, r"^EMPIRE PRODUCT PROVENANCE: PASS \(0 failures\)$")],
     "launch": [(None, r"^EMPIRE PRODUCT LAUNCH: PASS \(0 failures\)$")],
     "world-restart": [("--ei-restart=" + stage, rf"^EMPIRE RESTART: PASS \[{stage}\] \([0-9]+ checks, 0 failures\)$") for stage in ("seed", "continue", "compare")],
     "session-restart": [("--ei-session-restart=" + stage, rf"^EMPIRE SESSION RESTART: PASS \[{stage}\] \(0 failures\)$") for stage in ("seed", "terminal", "settle", "verify")],
+    "save-performance": [("--ei-save-performance=profile", r"^EMPIRE SAVE PERFORMANCE: PASS \[profile\] \(0 failures\)$")],
 }
 
 
@@ -242,7 +243,7 @@ class Run:
         self.output, self.timeout = output, timeout
         self.tooling = {str(Path(__file__).with_name(name)): sha(Path(__file__).with_name(name)) for name in
                         ("verify_empire_product_export.py", "empire_export_pack.py", "smoke_tcg_export.py")}
-        self.report = {"pass": False, "stages": [], "coverage": {"normal": "Unmodified Mini3D launcher startup/native-close, fresh profile", "diagnostic": "Separate full product: compiled provenance, real launcher/Play/resume, actual-world three-process continuation, FixtureWorld four-process terminal receipts"},
+        self.report = {"pass": False, "stages": [], "coverage": {"normal": "Unmodified Mini3D launcher startup/native-close, fresh profile", "diagnostic": "Separate full product: compiled provenance, real launcher/Play/resume, actual-world three-process continuation, FixtureWorld four-process terminal receipts, six-faction save profiling with fixture-owned packet-path assertions"},
                        "tooling_sha256": self.tooling,
                        "limits": "Linux package acceptance only; no physical device/touch/audio, Android runtime, performance or power-loss guarantee"}
 
@@ -313,7 +314,14 @@ def run_cases(run: Run, executable: Path, project: Path | None, cases: list[str]
             if source: command += ["--icons-mini", "--seasons=s25", "--empire-product-source-check"]
             if argument: command.append(argument)
             provenance = r"^EMPIRE PRODUCT PROVENANCE: PASS \(0 failures; source probe\)$" if source else PROVENANCE
-            if not run.stage(case + "-" + str(index + 1), command, env, [provenance, marker]): return False
+            markers = [provenance, marker]
+            if case == "save-performance":
+                # An older profile fixture can print its final PASS while using a
+                # fallback. Require the frozen owner's explicit packet-path proof.
+                markers += [r"^PASS production autosave selects guarded packet fast path$",
+                            r"^PASS frame-loop autosave retains guarded packet fast path$",
+                            r"^EMPIRE SAVE FRAME SAMPLES: "]
+            if not run.stage(case + "-" + str(index + 1), command, env, markers): return False
     return True
 
 
