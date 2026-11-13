@@ -278,6 +278,7 @@ func _add_btn_name_strip(content: Control) -> Label:
 	var strip := PanelContainer.new()
 	strip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	strip.offset_top = -BTN_NAME_STRIP_H
+	strip.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var strip_style := StyleBoxFlat.new()
 	strip_style.bg_color = Color(0.0, 0.0, 0.0, 0.5)
@@ -293,6 +294,29 @@ func _add_btn_name_strip(content: Control) -> Label:
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	strip.add_child(name_label)
 	return name_label
+
+
+## Responsive caption minima grow upward inside the clipped button, reserving the
+## same measured space from art/costs. Keep both default rows visible before scrolling.
+func _fit_btn_name_strip(button: Button, name_label: Label, icon: Control, cost: RichTextLabel = null, cost_lines: int = 1) -> void:
+	var fit := func() -> void:
+		if not is_instance_valid(button) or not is_instance_valid(name_label): return
+		var strip := name_label.get_parent() as PanelContainer
+		var height := maxf(BTN_NAME_STRIP_H, strip.get_combined_minimum_size().y)
+		strip.offset_top = -height
+		icon.offset_bottom = -height
+		if cost != null:
+			cost.offset_bottom = -height
+			var line_height: float = cost.get_theme_font("normal_font").get_height(cost.get_theme_font_size("normal_font_size"))
+			button.custom_minimum_size.y = maxf(66.0, BUILD_COST_TOP_OFFSET + line_height * maxi(1, cost_lines) + height + 4.0)
+			var grid := button.get_parent() as GridContainer
+			if grid != null and grid.get_parent() is ScrollContainer:
+				var row_height := 66.0
+				for cell: Control in grid.get_children(): row_height = maxf(row_height, cell.get_combined_minimum_size().y)
+				(grid.get_parent() as ScrollContainer).custom_minimum_size.y = row_height * 2.0 + grid.get_theme_constant("v_separation")
+	name_label.minimum_size_changed.connect(fit)
+	if cost != null: cost.theme_changed.connect(fit)
+	fit.call_deferred()
 
 
 ## A building button's contents: the building image anchored LEFT, the faction-resolved name along the
@@ -367,6 +391,7 @@ func _make_ability_btn_content(b: Button) -> Dictionary:
 	content.add_child(icon)
 
 	var name_label := _add_btn_name_strip(content)
+	_fit_btn_name_strip(b, name_label, icon)
 	return {"icon": icon, "name_label": name_label, "content": content}
 
 
@@ -423,6 +448,7 @@ func _make_building_cell(spec: Dictionary) -> Control:
 	var name_lbl: Label = parts["name_label"]
 	name_lbl.text = def.display_name
 	var cost: RichTextLabel = parts["cost_label"]
+	_fit_btn_name_strip(b, name_lbl, icon, cost, def.cost.size())
 	_cost_rows.append({"label": cost, "cost": (func() -> Dictionary: return def.cost), "multiline": true})
 	_add_hotkey_badge(b, spec["badge"], true)
 	b.mouse_entered.connect(_show_build_detail.bind(def, b))

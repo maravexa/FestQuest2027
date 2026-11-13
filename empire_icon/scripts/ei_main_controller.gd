@@ -7,6 +7,8 @@
 class_name EIMainController
 extends PanelContainer
 
+const Session = preload("res://empire_icon/scripts/persistence/ei_session_coordinator.gd")
+
 const MATCH_PATH: String = "res://empire_icon/scenes/ei_match.tscn"
 
 ## The six Season 25 playable guilds.
@@ -31,6 +33,7 @@ var _profile_bar: ProfileBar = null
 var _mods_instance: Control = null
 var _match_instance: Control = null
 var _help_instance: Control = null
+var _recovery_dialog: StyledConfirmDialog
 ## The tabbed Faction Editor / Research Trees / Card Editor screen (EditorTabHost), full-screen sub-screen.
 var _editor_instance: Control = null
 ## Main-menu plain buttons (skirmish, mods) re-themed from the empire_menu UITheme.
@@ -316,6 +319,47 @@ func open_card_editor(card_id: StringName) -> void:
 # ---------------------------------------------------------------------------
 
 func _on_play_pressed() -> void:
+	if is_instance_valid(_recovery_dialog) or is_instance_valid(_match_instance): return
+	if not ProfileMgr.has_profile():
+		_show_recovery_notice("Select a profile before starting an Empire skirmish.")
+		return
+	var loaded: Dictionary = Session.read_current()
+	if int(loaded.get("error", FAILED)) != OK:
+		_show_recovery_notice(str(loaded.get("message", "Empire recovery could not be read. Its files have been preserved.")))
+		return
+	if not bool(loaded.get("found", false)):
+		_launch_new_match()
+		return
+	var valid: Dictionary = Session.validate_loaded(loaded)
+	if not valid.ok:
+		_show_recovery_notice(str(valid.error))
+		return
+	var dialog := StyledConfirmDialog.new()
+	_recovery_dialog = dialog
+	dialog.setup("Resume Empire skirmish?", "A saved skirmish is available for this profile. Resume it, or discard it and start with the current setup.", "Discard and Start", "Cancel")
+	dialog.setup_alt("Resume")
+	add_child(dialog)
+	dialog.alt_chosen.connect(func() -> void:
+		dialog.queue_free()
+		_start_match({"recovery": loaded}))
+	dialog.confirmed.connect(func() -> void:
+		dialog.queue_free()
+		var discarded: Dictionary = Session.discard(loaded)
+		if int(discarded.get("error", FAILED)) == OK: _launch_new_match()
+		else: _show_recovery_notice(str(discarded.get("message", "Empire recovery could not be discarded."))))
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup()
+
+func _show_recovery_notice(message: String) -> void:
+	var dialog := StyledConfirmDialog.new()
+	_recovery_dialog = dialog
+	dialog.setup("Empire recovery", message, "Close", "Close")
+	add_child(dialog)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup()
+
+func _launch_new_match() -> void:
 	var player_faction: int = S25_GUILDS[clampi(_faction_opt.selected, 0, S25_GUILDS.size() - 1)]
 	EmpireIconSaveManager.set_faction(player_faction)
 	var maps: Array = EILibrary.maps()
@@ -358,9 +402,17 @@ func _start_match(config: Dictionary) -> void:
 		_profile_bar.visible = false
 	_match_instance = scene.instantiate()
 	add_child(_match_instance)
-	_match_instance.setup(config)
 	_match_instance.match_finished.connect(_on_match_finished)
+	_match_instance.setup_failed.connect(_on_match_setup_failed)
+	_match_instance.setup(config)
 
+
+func _on_match_setup_failed(message: String) -> void:
+	if _match_instance != null:
+		_match_instance.queue_free()
+		_match_instance = null
+	_show_setup()
+	_show_recovery_notice(message)
 
 func _on_match_finished(_map_id: StringName, _won: bool) -> void:
 	if _match_instance != null:
@@ -388,6 +440,9 @@ func _unhandled_input(event: InputEvent) -> void:
 ## deepest open screen first; returns false only at the bare main menu so the caller pops the whole
 ## Empire Icon layer.
 func handle_back() -> bool:
+	if is_instance_valid(_recovery_dialog) and _recovery_dialog.visible:
+		_recovery_dialog.queue_free()
+		return true
 	if is_instance_valid(_help_instance):
 		_help_instance.queue_free()
 		_help_instance = null

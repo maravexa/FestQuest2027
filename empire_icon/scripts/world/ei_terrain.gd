@@ -3,8 +3,8 @@
 ## Unlike the FF27 overworld (a streamed/zone-driven world coupled to ZoneData), an RTS match
 ## needs a small BOUNDED map of a chosen TYPE. This generator bakes an elevation grid from a
 ## map-type formula + seed, builds a single vertex-colored terrain mesh (one draw call) plus a
-## water plane, and answers height/land queries by bilinear-sampling the same grid the mesh is
-## built from (so units stand and the cursor picks exactly on the visible surface).
+## water plane, and answers height/land queries by bilinear-sampling its grid. Callers may pin sampling spacing for authority
+## and configure a separate instance for display tessellation.
 ##
 ## Mirrors TerrainGenerator's shape (resolution grid, vertex colors, get_height_at) without its
 ## ZoneData coupling, so Empire Icon stays self-contained and deletable.
@@ -65,10 +65,10 @@ var _noise2 := FastNoiseLite.new()
 var _elev: PackedFloat32Array = PackedFloat32Array()
 
 
-func configure(type: int, seed: int, map_half_size: float) -> void:
+func configure(type: int, seed: int, map_half_size: float, sampling_spacing: float = 0.0) -> void:
 	map_type = type
 	half_size = map_half_size
-	res = clampi(int(half_size * 2.0 / _target_spacing()), MIN_RES, MAX_RES)
+	res = clampi(int(half_size * 2.0 / (sampling_spacing if sampling_spacing > 0.0 else _target_spacing())), MIN_RES, MAX_RES)
 	step = (half_size * 2.0) / float(res)
 
 	_noise.seed = seed

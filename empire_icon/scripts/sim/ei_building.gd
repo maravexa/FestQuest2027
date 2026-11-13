@@ -10,6 +10,9 @@
 class_name EIBuilding
 extends Node3D
 
+## Stable identity within the owned match; never a process instance ID.
+var sim_id: int = 0
+
 ## Gap (world units) between the building's footprint and its faction-colored perimeter border. Units
 ## stop here (instead of clipping toward the centre) when attacking / dropping resources / building, so
 ## the border ring also marks where interactions land.
@@ -372,6 +375,7 @@ func take_hit(dmg: int, attacker = null) -> void:
 	if dmg > 0 and world != null and world.has_method("spawn_hit_spark"):
 		world.spawn_hit_spark(global_position + Vector3(0.0, _model_height * 0.5, 0.0))
 	var dealt: int = clampi(maxi(dmg, 0), 0, maxi(current_hp, 0))  # damage that actually landed (no overkill)
+	if world != null and world.has_method("notify_hit"): world.notify_hit(self, dealt, attacker)
 	_damage += maxi(dmg, 0)
 	_credit_attacker(attacker, dealt)
 	_apply_hp()
@@ -388,14 +392,14 @@ func _credit_attacker(attacker, dealt: int) -> void:
 		return
 	if dealt > 0:
 		attacker.record_damage(dealt)
-	_damage_contributors[attacker.get_instance_id()] = attacker
+	_damage_contributors[attacker.sim_id] = attacker
 
 
 ## Register a unit as a construction contributor (called each frame a builder adds labour while this
 ## building is a ghost) so it earns construct XP when the building finishes.
 func register_builder(unit) -> void:
 	if under_construction and unit != null and is_instance_valid(unit) and unit is EIUnit:
-		_build_contributors[unit.get_instance_id()] = unit
+		_build_contributors[unit.sim_id] = unit
 
 
 ## Award the construct-help XP to every still-living unit that helped build this building (called once on
@@ -856,7 +860,7 @@ func release_unit(unit) -> bool:
 		return false
 	garrisoned.remove_at(idx)
 	if unit != null and is_instance_valid(unit):
-		var ang: float = randf() * TAU
+		var ang: float = world.simulation_random() * TAU
 		var ring: float = def.footprint + 1.6
 		unit.leave_garrison(global_position + Vector3(cos(ang) * ring, 0.0, sin(ang) * ring))
 	return true
@@ -960,7 +964,7 @@ func _advance_queue() -> void:
 # Tick
 # ---------------------------------------------------------------------------
 
-func _process(delta: float) -> void:
+func simulation_tick(delta: float) -> void:
 	if under_construction:
 		# Builders drive add_build_progress(); nothing auto-advances here, but keep the orange
 		# construction donut current as their labour raises build_fraction().
@@ -1212,3 +1216,20 @@ func _spawn_produced_ship(sdef: EIShipDef) -> void:
 func _apply_finished() -> void:
 	if world != null and world.has_method("on_building_finished"):
 		world.on_building_finished(self)
+
+
+## Rebuild derived art after a checkpoint without granting population or completion XP.
+func restore_presentation() -> void:
+	if _skin != null and _skin_level_applied != _skin_level(): _apply_model_skin()
+	if under_construction:
+		_begin_construction_visual()
+	else:
+		_construct_mat = null
+		if _body != null:
+			_body.material_override = _orig_body_mat
+			_body.visible = _skin == null
+		if _outline != null: _outline.visible = _skin == null
+		if _skin != null: _skin.scale.y = 1.0
+	_update_damage_overlay()
+	_refresh_aura_visual()
+	_refresh_world_progress()
