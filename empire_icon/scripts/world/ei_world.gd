@@ -3,15 +3,14 @@
 ## acquisition, area effects, win/lose). Lives inside the match's own SubViewport (own_world_3d)
 ## so it never touches the FF27 base world.
 ##
-## Terrain is a flat ground plane for this bootstrap (robust + consistent picking; the editor
-## isn't available to bake a TerrainGenerator collider here). get_height_at() is the seam to swap
-## in real heightmapped terrain later. Resource nodes are tinted primitives (EIResourceNode) — the
-## seam to swap in the FF27 harvestable prop scenes.
+## EITerrain owns the fixed authoritative terrain samples; display tessellation is separate.
+## The world also owns fixed simulation ticks, stable entity IDs, gameplay RNG and recovery.
 class_name EIWorld
 extends Node3D
 
 signal match_over(player_won: bool)
 signal factions_ready
+signal simulation_stepped(tick: int)
 
 var half_size: float = 60.0
 var player_faction: int = Constants.GuildFaction.IMPERIAL_LEGION
@@ -27,7 +26,15 @@ const VISION_HERO: float = 26.0
 const VISION_BUILDING: float = 26.0
 const VISION_HQ: float = 34.0
 
-var _rng := RandomNumberGenerator.new()
+const SIM_STEP: float = 1.0 / 60.0
+const MAX_STEPS_PER_FRAME: int = 8
+var tick_index: int = 0
+var simulation_enabled: bool = false
+var _sim_accumulator: float = 0.0
+var _next_entity_id: int = 1
+var _simulation_rng := RandomNumberGenerator.new()
+var _map_config: Dictionary = {}
+var _content_signature: String = ""
 var _units: Array[EIUnit] = []
 var _buildings: Array[EIBuilding] = []
 var _resource_nodes: Array[EIResourceNode] = []
@@ -38,8 +45,8 @@ var _blocking_nodes: Array[EIResourceNode] = []
 ## queries (gather target, cursor hover/pick) stay cheap with 12 000+ trees instead of O(n).
 const NODE_CELL: float = 8.0
 var _node_grid: Dictionary = {}
-## Uniform spatial hash over LIVE units (cell → Array[EIUnit]), rebuilt at most once per physics frame
-## (keyed by frame number, so the first query that frame rebuilds it and the rest reuse it). Units
+## Uniform spatial hash over LIVE units (cell → Array[EIUnit]), rebuilt at most once per owned simulation step
+## (keyed by simulation tick, so the first query that step rebuilds it and the rest reuse it). Units
 ## move, so unlike the static resource grid it can't be maintained incrementally — but rebuilding it
 ## once and reading it turns the per-unit separation/target-acquisition queries from O(n) each (O(n²)
 ## across all units) into a local-cell scan.
@@ -50,7 +57,7 @@ var _faction_states: Dictionary = {}  # faction int → EIFactionState
 ## classic 1v1 maps). Kept distinct from player_faction. enemy_faction stays the "primary" enemy (the
 ## first of these) for the handful of legacy single-enemy references.
 var _enemy_factions: Array[int] = []
-## One AI controller per enemy faction (was a single _ai). Ticked together in _process.
+## One AI controller per enemy faction, advanced by the owned simulation step.
 var _ai_controllers: Array[EIAIController] = []
 var _content_root: Node3D = null
 var _terrain: EITerrain = null
@@ -67,11 +74,13 @@ var _resource_fog_count: int = -1
 var _forest: EIForest = null
 ## EITerrain.MapType for the active map — selects which biome props the resource nodes render as.
 var _map_type: int = EITerrain.MapType.ISLAND
+var terminal_outcome: int = -1
 var _over: bool = false
+var presenter: Node = null
 ## Dead HERO units queued to respawn after EILibrary.HERO_RESPAWN_SECONDS. Each entry is
-## {faction:int, card:CardDefinition, remaining:float}; ticked down in _process and, on expiry,
+## {faction:int, card:CardDefinition, remaining:float}; ticked down by the world clock and, on expiry,
 ## re-summoned fresh at level 1 via EIFactionState.respawn_hero. Only heroes respawn (villagers /
-## fighters / ships do not). Frozen once the match ends (_process early-returns on _over).
+## fighters / ships do not). Frozen once the match ends.
 var _hero_respawns: Array = []
 
 
@@ -83,11 +92,14 @@ var _hero_respawns: Array = []
 ## faction on each spoke; the classic maps pass a single guild). ai_personalities: aligned personality
 ## per enemy (falls back to the first / ATTRITION when short). A single-int enemy_guilds / int
 ## ai_personalities is accepted too, so older single-enemy callers keep working.
-func build_match(map: Dictionary, player_guild: int, enemy_guilds, hero_deck: Array, ai_personalities) -> void:
+func build_match(map: Dictionary, player_guild: int, enemy_guilds, hero_deck: Array, ai_personalities, recovering: bool = false) -> void:
+	simulation_enabled = false
+	_map_config = map.duplicate(true)
+	_content_signature = recovery_content_signature()
 	half_size = float(map.get("half_size", 60.0))
 	player_faction = player_guild
 	_map_seed = int(map.get("seed", 12345))
-	_rng.seed = _map_seed
+	_simulation_rng.seed = _map_seed ^ 0x45494d50
 	_map_type = int(map.get("map_type", EITerrain.MapType.ISLAND))
 
 	# Build the distinct enemy roster (guilds ≠ player, deduped). Accept either an Array or a lone int.
@@ -111,7 +123,7 @@ func build_match(map: Dictionary, player_guild: int, enemy_guilds, hero_deck: Ar
 	# Bounded, typed terrain (island / meadows / archipelago / highlands / fastest8). A map may override
 	# the water-plane look (FASTEST8 renders a glowing lava sea) — apply that before building the water.
 	_terrain = EITerrain.new()
-	_terrain.configure(_map_type, _map_seed, half_size)
+	_terrain.configure(_map_type, _map_seed, half_size, EITerrain.SPACING_BY_DENSITY[1])
 	if map.has("water_albedo"):
 		_terrain.water_albedo = map["water_albedo"]
 	if map.has("water_emission"):
@@ -120,7 +132,7 @@ func build_match(map: Dictionary, player_guild: int, enemy_guilds, hero_deck: Ar
 		_terrain.water_emission_energy = float(map["water_emission_energy"])
 	if map.has("water_roughness"):
 		_terrain.water_roughness = float(map["water_roughness"])
-	_terrain_mesh = _terrain.build_terrain_mesh()
+	_terrain_mesh = _build_terrain_visual()
 	_content_root.add_child(_terrain_mesh)
 	_content_root.add_child(_terrain.build_water())
 	# Re-tessellate the battlefield when the player changes the Terrain Density video setting.
@@ -143,7 +155,7 @@ func build_match(map: Dictionary, player_guild: int, enemy_guilds, hero_deck: Ar
 	# main thread (Godot's scene tree is not thread-safe), so the heavy part is amortized behind the
 	# loading veil — whose spinner keeps animating because we yield each batch — exactly like the FF27
 	# overworld defers a finite map's WorldBuilder pass across frames.
-	var plan: Array = await _plan_scatter_threaded(map, bases)
+	var plan: Array = [] if recovering else await _plan_scatter_threaded(map, bases)
 	# Presize the batched forest from the plan (one MultiMesh per tree-GLB sub-mesh) before the nodes
 	# are instantiated, so each tree can register its visual instead of building its own meshes.
 	_forest = EIForest.new()
@@ -151,6 +163,9 @@ func build_match(map: Dictionary, player_guild: int, enemy_guilds, hero_deck: Ar
 	_content_root.add_child(_forest)
 	_forest.build_from_plan(plan)
 	await _instantiate_scatter(plan)
+
+	if recovering:
+		return
 
 	# Player on the first base, each AI enemy on the next. One AI controller per enemy faction.
 	_setup_faction(player_faction, true, hero_deck, bases[0])
@@ -162,6 +177,7 @@ func build_match(map: Dictionary, player_guild: int, enemy_guilds, hero_deck: Ar
 		var ai := EIAIController.new()
 		ai.setup(_faction_states[guild], self, pers)
 		_ai_controllers.append(ai)
+	_update_fog()
 	factions_ready.emit()
 
 
@@ -189,24 +205,18 @@ func _compute_base_positions(count: int, cc_foot: float) -> Array:
 	return out
 
 
-## Re-bakes the terrain at the new Terrain Density and swaps the battlefield mesh in place. The bake
-## is deterministic from (map_type, seed), so the terrain shape is unchanged — only its tessellation
-## (and thus how low-poly it reads) changes. The water plane is resolution-independent, so it stays.
-## Unit/building Y positions are queried from get_height_at, which now reads the re-baked grid; any
-## sub-unit shift from the finer sampling is imperceptible at the isometric match camera distance.
+## Display tessellation is independent of the fixed authoritative terrain sampler.
 func _on_video_setting_changed(key: StringName) -> void:
-	if key != &"terrain_density" and key != &"":
-		return
-	if _terrain == null or _content_root == null:
-		return
-	var old_res: int = _terrain.res
-	_terrain.configure(_map_type, _map_seed, half_size)
-	if _terrain.res == old_res:
-		return  # density tier didn't change this map's grid
-	if is_instance_valid(_terrain_mesh):
-		_terrain_mesh.queue_free()
-	_terrain_mesh = _terrain.build_terrain_mesh()
+	if key != &"terrain_density" and key != &"": return
+	if _terrain == null or _content_root == null: return
+	if is_instance_valid(_terrain_mesh): _terrain_mesh.queue_free()
+	_terrain_mesh = _build_terrain_visual()
 	_content_root.add_child(_terrain_mesh)
+
+func _build_terrain_visual() -> MeshInstance3D:
+	var visual := EITerrain.new()
+	visual.configure(_map_type, _map_seed, half_size)
+	return visual.build_terrain_mesh()
 
 
 func _build_environment() -> void:
@@ -240,14 +250,16 @@ const SCATTER_FRAME_BUDGET_MS: float = 6.0
 ## Plans the whole resource scatter off the main thread on JobSystem's MINIGAME lane (idle
 ## during Empire Icon world generation — no AI decisions are in flight yet), yielding frames
 ## until it finishes so the loading veil animates. The compute only reads the (already-baked)
-## terrain grid + a local RNG and builds plain data, so it never touches the scene tree, and
+## copied terrain grid + a private planner RNG and builds plain data; it never reads the live world, and
 ## the result is handed back on the main thread by JobSystem.pump() — no member is ever
 ## written from a worker. Returns the plan: Array of {res, x, z, amount, visual}.
 func _plan_scatter_threaded(map: Dictionary, avoid: Array) -> Array:
 	# A Dictionary, not two locals: GDScript lambdas capture by value, but a captured
 	# Dictionary is a shared reference, so the on_done mutation is visible to this loop.
 	var state: Dictionary = {&"done": false, &"plan": []}
-	JobSystem.submit_minigame(_plan_scatter.bind(map, avoid), func(result: Variant) -> void:
+	var planner = load("res://empire_icon/scripts/world/ei_scatter_planner.gd").new()
+	planner.configure(map, _terrain)
+	JobSystem.submit_minigame(planner.plan.bind(map.duplicate(true), avoid.duplicate(true)), func(result: Variant) -> void:
 		state[&"plan"] = result
 		state[&"done"] = true)
 	while not state[&"done"]:
@@ -257,140 +269,6 @@ func _plan_scatter_threaded(map: Dictionary, avoid: Array) -> Array:
 	return state[&"plan"]
 
 
-## Build the scatter plan (thread-safe — no scene access). Trees and food scatter in GROVES with open
-## ground between them (so the map reads as forests/meadows with clearings, not a uniform fill);
-## stone/metal scatter in tight clusters. Each entry carries its rolled yield + biome visual config.
-func _plan_scatter(map: Dictionary, avoid: Array) -> Array:
-	var plan: Array = []
-	# FASTEST8: the OVERSIZED landmark resources ringing every spoke's command center are the real
-	# economy; plan them first (avoid list keeps the scatter off the bases too).
-	if _map_type == EITerrain.MapType.FASTEST8:
-		_plan_fastest8_landmarks(plan)
-	_plan_groves(plan, EILibrary.ResourceKind.WOOD, int(map.get("tree_count", 1500)), avoid, -1.0, 10.0, 40)
-	_plan_groves(plan, EILibrary.ResourceKind.FOOD, int(map.get("food_count", 260)), avoid, 2.5, 6.0, 18)
-	_plan_clusters(plan, EILibrary.ResourceKind.STONE, int(map.get("stone_clusters", 14)), avoid)
-	_plan_clusters(plan, EILibrary.ResourceKind.METAL, int(map.get("metal_clusters", 10)), avoid)
-	return plan
-
-
-## Ring each of the FASTEST8 spoke pads with four huge landmark resources — one per side: a large tree
-## (Wood, +Z), berry bush (Food, −Z), boulder (Stone, +X) and gold-ore vein (Metal, −X), each holding
-## LARGE_RESOURCE_AMOUNT. Placed at EVERY spoke (not just occupied ones) so the arena is symmetric and
-## any spoke is playable. Thread-safe: only reads the baked terrain grid + appends plain data.
-func _plan_fastest8_landmarks(plan: Array) -> void:
-	const RING: float = 14.0  # distance from the command center; well inside the pad, clear of its footprint
-	var sides: Array = [
-		{"res": EILibrary.ResourceKind.WOOD, "off": Vector3(0.0, 0.0, RING)},
-		{"res": EILibrary.ResourceKind.FOOD, "off": Vector3(0.0, 0.0, -RING)},
-		{"res": EILibrary.ResourceKind.STONE, "off": Vector3(RING, 0.0, 0.0)},
-		{"res": EILibrary.ResourceKind.METAL, "off": Vector3(-RING, 0.0, 0.0)},
-	]
-	for center: Vector3 in _terrain.fastest8_base_positions():
-		for side: Dictionary in sides:
-			var off: Vector3 = side["off"]
-			var x: float = center.x + off.x
-			var z: float = center.z + off.z
-			plan.append({
-				"res": int(side["res"]),
-				"x": x,
-				"z": z,
-				"amount": EILibrary.LARGE_RESOURCE_AMOUNT,
-				"visual": EILibrary.large_resource_visual(int(side["res"])),
-			})
-
-
-## Plan `total` nodes of `res` distributed across spaced-out groves (so open "fields" of bare ground
-## remain between them). grove_radius is each grove's spread; per_grove the target nodes per grove.
-## max_height < 0 = any elevation; otherwise nodes above that height are skipped (keeps food coastal).
-func _plan_groves(plan: Array, res: int, total: int, avoid: Array, max_height: float,
-		grove_radius: float, per_grove: int) -> void:
-	if total <= 0:
-		return
-	var grove_count: int = maxi(1, int(ceil(float(total) / float(maxi(per_grove, 1)))))
-	# Pick spaced grove centres on land; the min-spacing leaves clearings between groves.
-	var centers: Array = []
-	var c_attempts: int = 0
-	var max_c_attempts: int = grove_count * 50
-	while centers.size() < grove_count and c_attempts < max_c_attempts:
-		c_attempts += 1
-		var cx: float = _rng.randf_range(-half_size, half_size)
-		var cz: float = _rng.randf_range(-half_size, half_size)
-		if not _terrain.is_land(cx, cz) or _too_close(cx, cz, avoid, 14.0):
-			continue
-		if _too_close(cx, cz, centers, grove_radius * 2.4):
-			continue
-		centers.append(Vector3(cx, 0.0, cz))
-	if centers.is_empty():
-		return
-	var per: int = maxi(1, int(round(float(total) / float(centers.size()))))
-	var placed: int = 0
-	for c in centers:
-		var made: int = 0
-		var attempts: int = 0
-		var max_attempts: int = per * 6
-		while made < per and placed < total and attempts < max_attempts:
-			attempts += 1
-			var ang: float = _rng.randf() * TAU
-			var rr: float = sqrt(_rng.randf()) * grove_radius
-			var x: float = c.x + cos(ang) * rr
-			var z: float = c.z + sin(ang) * rr
-			if absf(x) > half_size or absf(z) > half_size or not _terrain.is_land(x, z):
-				continue
-			if max_height >= 0.0 and _terrain.height_at(x, z) > max_height:
-				continue
-			if _too_close(x, z, avoid, 9.0):
-				continue
-			plan.append(_plan_entry(res, x, z))
-			made += 1
-			placed += 1
-
-
-## Plan `cluster_count` tight clusters of `res` (CLUSTER_MIN..MAX nodes each), away from the bases.
-func _plan_clusters(plan: Array, res: int, cluster_count: int, avoid: Array) -> void:
-	var made: int = 0
-	var attempts: int = 0
-	var max_attempts: int = cluster_count * 30
-	while made < cluster_count and attempts < max_attempts:
-		attempts += 1
-		var cx: float = _rng.randf_range(-half_size, half_size)
-		var cz: float = _rng.randf_range(-half_size, half_size)
-		if not _terrain.is_land(cx, cz) or _too_close(cx, cz, avoid, 16.0):
-			continue
-		var size: int = _rng.randi_range(EILibrary.CLUSTER_MIN, EILibrary.CLUSTER_MAX)
-		var radius: float = 1.4 + float(size) * 0.45
-		for i in range(size):
-			var ang: float = _rng.randf() * TAU
-			var rr: float = sqrt(_rng.randf()) * radius
-			var rx: float = cx + cos(ang) * rr
-			var rz: float = cz + sin(ang) * rr
-			if _terrain.is_land(rx, rz):
-				plan.append(_plan_entry(res, rx, rz))
-		made += 1
-
-
-## One scatter-plan entry: position + rolled yield + biome visual config (all thread-safe data).
-func _plan_entry(res: int, x: float, z: float) -> Dictionary:
-	return {
-		"res": res,
-		"x": x,
-		"z": z,
-		"amount": EILibrary.roll_node_amount(res, _rng),
-		"visual": EILibrary.resource_visual(_map_type, res, _rng),
-	}
-
-
-func _too_close(x: float, z: float, avoid: Array, min_dist: float) -> bool:
-	for a in avoid:
-		if Vector2(x - a.x, z - a.z).length() < min_dist:
-			return true
-	return false
-
-
-## Instantiate the planned scatter on the main thread, yielding a frame whenever this frame's
-## instantiation has spent SCATTER_FRAME_BUDGET_MS, so the loading veil's spinner keeps animating
-## instead of freezing during the multi-thousand-node build. Node creation can't leave the main
-## thread (Godot's scene tree isn't thread-safe), so only the cheap-but-numerous node creation is
-## amortized here — the heavy planning already ran on a worker (_plan_scatter_threaded).
 func _instantiate_scatter(plan: Array) -> void:
 	var frame_start: int = Time.get_ticks_usec()
 	for entry: Dictionary in plan:
@@ -409,6 +287,8 @@ func _instantiate_node(entry: Dictionary) -> void:
 	node.forest = _forest  # tree nodes register their visual in the batched forest instead of self-building
 	_content_root.add_child(node)
 	node.global_position = Vector3(x, get_height_at(x, z), z)
+	node.sim_id = _allocate_entity_id()
+	node.world = self
 	node.setup(res, int(entry["amount"]), entry["visual"])
 	var is_blocker: bool = res == EILibrary.ResourceKind.STONE or res == EILibrary.ResourceKind.METAL
 	var cell: Vector2i = _cell_of(node.global_position)
@@ -513,16 +393,7 @@ func _setup_faction(guild: int, is_player: bool, hero_deck: Array, hq_pos: Vecto
 		var barracks_gap: float = hq.def.footprint + bdef.footprint + 3.0
 		place_building(bdef, guild, is_player, hq_pos + to_hub * barracks_gap, true)
 
-	# Wire civ-tier listeners: each level-up summons a hero, and (only when the faction did NOT author
-	# god-unlock research) reveals the next two god abilities. Research-gated factions instead unlock
-	# their abilities by researching the SPECIAL cards at the command center (EIFactionState).
-	fs.civ.levelup_finished.connect(func(tier: int):
-		if not fs.god.research_gated:
-			fs.god.unlock_for_tier(tier)
-		fs.summon_hero_for_tier(tier))
-
-	# A completed research item re-applies the faction's buffs to its whole standing army immediately.
-	fs.civ.research_changed.connect(fs.reapply_research_all)
+	_wire_faction_signals(fs)
 
 	# Three starting villagers, spawned toward the map center (inland from a coastal HQ).
 	var to_center := Vector3(-hq_pos.x, 0.0, -hq_pos.z)
@@ -552,11 +423,14 @@ func spawn_unit(card: CardDefinition, faction: int, is_player: bool, pos: Vector
 	var u := EIUnit.new()
 	_content_root.add_child(u)
 	u.global_position = Vector3(pos.x, get_height_at(pos.x, pos.z), pos.z)
+	u.sim_id = _allocate_entity_id()
 	u.setup(card, faction, is_player, self)
 	var fs = faction_state(faction)
 	if fs != null:
 		fs.apply_research_to_unit(u)
 	_units.append(u)
+	_unit_grid_frame = -1
+	if presenter != null: presenter.on_spawn(u)
 	return u
 
 
@@ -569,6 +443,7 @@ func place_building(def: EIBuildingDef, faction: int, is_player: bool, pos: Vect
 	# half-submerged. Everything else stands on the sampled ground.
 	var by: float = (EITerrain.WATER_LEVEL + EITerrain.LAND_MARGIN) if def.is_dock else get_height_at(pos.x, pos.z)
 	b.global_position = Vector3(pos.x, by, pos.z)
+	b.sim_id = _allocate_entity_id()
 	b.setup(def, faction, is_player, self, instant)
 	if def.is_dock and _terrain != null:
 		# Face the water and remember a seaward water point where produced ships appear.
@@ -578,6 +453,7 @@ func place_building(def: EIBuildingDef, faction: int, is_player: bool, pos: Vect
 		var sz: float = pos.z + wdir.z * (def.footprint + 2.0)
 		b.set_water_spawn(_terrain.nearest_water(sx, sz))
 	_buildings.append(b)
+	if presenter != null: presenter.on_spawn(b)
 	return b
 
 
@@ -587,11 +463,14 @@ func spawn_ship(sdef: EIShipDef, faction: int, is_player: bool, pos: Vector3) ->
 	var u := EIUnit.new()
 	_content_root.add_child(u)
 	u.global_position = Vector3(pos.x, EITerrain.WATER_LEVEL, pos.z)
+	u.sim_id = _allocate_entity_id()
 	u.setup_ship(sdef, faction, is_player, self)
 	var fs = faction_state(faction)
 	if fs != null:
 		fs.apply_research_to_unit(u)
 	_units.append(u)
+	_unit_grid_frame = -1
+	if presenter != null: presenter.on_spawn(u)
 	return u
 
 
@@ -623,7 +502,7 @@ func find_nearest_dock(faction: int, from_pos: Vector3):
 func _clear_vegetation_at(pos: Vector3, radius: float) -> void:
 	for n in nodes_near(pos, radius):
 		if n.resource_type == EILibrary.ResourceKind.WOOD or n.resource_type == EILibrary.ResourceKind.FOOD:
-			n.queue_free()
+			n._deplete()
 
 
 # ---------------------------------------------------------------------------
@@ -861,7 +740,7 @@ func fishing_spot_clear(asker, pos: Vector3, radius: float) -> bool:
 ## Rebuild the unit spatial hash if it hasn't been built yet this physics frame. Cheap (one O(n) pass)
 ## and amortized across every unit query that frame.
 func _ensure_unit_grid() -> void:
-	var frame: int = Engine.get_physics_frames()
+	var frame: int = tick_index
 	if _unit_grid_frame == frame:
 		return
 	_unit_grid_frame = frame
@@ -926,6 +805,7 @@ func acquire_enemy_unit(faction: int, from_pos: Vector3, radius: float):
 
 ## Free list of spent projectiles, reused so continuous ranged/ship/outpost fire doesn't churn nodes.
 var _projectile_pool: Array[EIProjectile] = []
+var _projectiles: Array[EIProjectile] = []
 
 
 ## Spawn an outpost projectile that homes to `target` and deals `damage` on arrival. Reuses a pooled
@@ -941,14 +821,19 @@ func spawn_projectile(from_pos: Vector3, target, damage: int, color: Color, sour
 		p = _projectile_pool.pop_back()
 		p.visible = true
 		p.set_physics_process(true)
+	p.sim_id = _allocate_entity_id()
+	p.world = self
 	p.global_position = from_pos
 	p.setup(target, damage, color, source)
+	_projectiles.append(p)
+	if presenter != null: presenter.on_projectile_fired(p, source, target)
 
 
 ## Return a spent bolt to the pool (called by EIProjectile._expire) instead of freeing it.
 func _recycle_projectile(p: EIProjectile) -> void:
 	if not is_instance_valid(p):
 		return
+	_projectiles.erase(p)
 	p.visible = false
 	p.set_physics_process(false)
 	_projectile_pool.append(p)
@@ -1106,6 +991,7 @@ func find_barracks(faction: int) -> EIBuilding:
 
 ## Damage enemies (or heal friendlies) within def.radius of pos.
 func apply_area_effect(caster_faction: int, pos: Vector3, def: EIGodAbilityDef) -> void:
+	if presenter != null: presenter.on_ability_cast(caster_faction, pos, def)
 	_spawn_blast_fx(pos, def.radius, def.is_heal)
 	for u in _units:
 		if not is_instance_valid(u) or not u.is_alive():
@@ -1154,6 +1040,7 @@ func _spawn_blast_fx(pos: Vector3, radius: float, is_heal: bool) -> void:
 
 func report_unit_died(unit: EIUnit) -> void:
 	_units.erase(unit)
+	_unit_grid_frame = -1
 	var eco: EIEconomy = economy(unit.faction)
 	if eco != null:
 		eco.add_pop_used(-unit.pop_cost)
@@ -1252,9 +1139,11 @@ func _check_victory() -> void:
 			enemy_has_hq = true
 	if not enemy_has_hq:
 		_over = true
+		terminal_outcome = 1
 		match_over.emit(true)
 	elif not player_has_hq:
 		_over = true
+		terminal_outcome = 0
 		match_over.emit(false)
 
 
@@ -1262,7 +1151,7 @@ func _check_victory() -> void:
 # Tick
 # ---------------------------------------------------------------------------
 
-func _process(delta: float) -> void:
+func _tick_metadata(delta: float) -> void:
 	if _over:
 		return
 	for fs in _faction_states.values():
@@ -1333,3 +1222,86 @@ func _apply_fog_visibility() -> void:
 ## Read-only fog accessor (the match controller uses it to filter hover/target picks).
 func fog() -> EIFogOfWar:
 	return _fog
+
+
+## One owner advances all authoritative timers and projectiles in a fixed, stable order.
+## A shot fired during a step begins flight on the following step, never on a render frame.
+func _physics_process(delta: float) -> void:
+	if not simulation_enabled or _over:
+		return
+	_sim_accumulator += delta
+	var steps := 0
+	while _sim_accumulator + 0.000000001 >= SIM_STEP and steps < MAX_STEPS_PER_FRAME:
+		_sim_accumulator = maxf(0.0, _sim_accumulator - SIM_STEP)
+		step_simulation()
+		steps += 1
+		if _over or not simulation_enabled: break
+
+func step_simulation() -> void:
+	if _over: return
+	tick_index += 1
+	var bolts: Array = _projectiles.duplicate()
+	_tick_metadata(SIM_STEP)
+	for b in _buildings.duplicate():
+		if _over: break
+		if is_instance_valid(b) and b.is_alive(): b.simulation_tick(SIM_STEP)
+	for u in _units.duplicate():
+		if _over: break
+		if is_instance_valid(u) and u.is_alive(): u.simulation_tick(SIM_STEP)
+	for p in bolts:
+		if _over: break
+		if is_instance_valid(p) and p in _projectiles: p.simulation_tick(SIM_STEP)
+	simulation_stepped.emit(tick_index)
+
+func _allocate_entity_id() -> int:
+	var id := _next_entity_id
+	_next_entity_id += 1
+	return id
+
+func simulation_random() -> float:
+	return _simulation_rng.randf()
+
+func notify_hit(subject: Node3D, amount: int, source) -> void:
+	if presenter != null: presenter.on_hit(subject, amount, source)
+
+func capture_state() -> Dictionary:
+	return load("res://empire_icon/scripts/persistence/ei_world_codec.gd").capture(self)
+
+func restore_state(state: Dictionary) -> Dictionary:
+	return await load("res://empire_icon/scripts/persistence/ei_world_codec.gd").restore(self, state)
+
+static func recovery_content_signature() -> String:
+	return load("res://empire_icon/scripts/persistence/ei_world_codec.gd").content_signature()
+
+
+func _wire_faction_signals(fs: EIFactionState) -> void:
+	# Wire civ-tier listeners: each level-up summons a hero, and (only when the faction did NOT author
+	# god-unlock research) reveals the next two god abilities. Research-gated factions instead unlock
+	# their abilities by researching the SPECIAL cards at the command center (EIFactionState).
+	fs.civ.levelup_finished.connect(_on_civ_tier_finished.bind(weakref(fs)))
+
+	# A completed research item re-applies the faction's buffs to its whole standing army immediately.
+	fs.civ.research_changed.connect(fs.reapply_research_all)
+
+
+
+## Explicit player forfeit uses the same durable terminal representation as combat.
+func freeze_result(player_won: bool) -> void:
+	if not _over:
+		_over = true
+		terminal_outcome = 1 if player_won else 0
+	simulation_enabled = false
+
+
+func _on_civ_tier_finished(tier: int, owner: WeakRef) -> void:
+	var fs: EIFactionState = owner.get_ref()
+	if fs == null: return
+	if not fs.god.research_gated: fs.god.unlock_for_tier(tier)
+	fs.summon_hero_for_tier(tier)
+
+
+## Authoritative removal is immediate; freeing the decorative node can wait for frame end.
+func remove_resource_node(node: EIResourceNode) -> void:
+	_resource_nodes.erase(node)
+	_blocking_nodes.erase(node)
+	_grid_remove(node, _cell_of(node.global_position))

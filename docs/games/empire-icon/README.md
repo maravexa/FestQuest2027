@@ -9,6 +9,9 @@ You are the **deity** watching over a civilization drawn from one of the six S25
 Gather resources, build camps and a command center, research a gear tech-tree, level your
 civilization through the rarity tiers, summon hero Icons, and crush a rival faction.
 
+Current foundation contracts and checks: [verification](verification.md),
+[effects/audio](presentation.md), and [authoritative world decision](../../architecture/decisions/0193-empire-authoritative-world-foundation.md).
+
 ## Where it lives (mirrors IconsTD)
 
 - `addons/empire_icon/` — the plugin: `plugin.cfg`, `plugin.gd` (`EditorPlugin` that
@@ -499,7 +502,7 @@ banked through a fractional accumulator so sub-whole awards aren't lost):
   through `EIUnit._harvest_frac` — exactly like XP — since a single frame's gather is a sub-1 sliver.)
 - **Hero respawn:** when a **Hero** unit dies it **respawns fresh at level 1** (all accumulated levels/XP
   lost) after `EILibrary.HERO_RESPAWN_SECONDS` (**60 s**). `EIWorld.report_unit_died` queues the dead
-  hero's card on `_hero_respawns`; `EIWorld._tick_hero_respawns` (in `_process`, so it freezes when the
+  hero's card on `_hero_respawns`; `EIWorld._tick_hero_respawns` (on the owned fixed tick, so it freezes when the
   match is over) counts it down and calls `EIFactionState.respawn_hero`, which re-summons the same card
   at the HQ (re-charging `pop_used` only — the pop-cap headroom from the first summon persists). Only
   heroes respawn; villagers, fighters, and ships do not.
@@ -558,7 +561,7 @@ drives each rival faction (economy → army → attack loop, flavored by `AIPers
 **Multiple opponents.** The skirmish setup carries an **Opponents** selector; `EIWorld.build_match`
 takes an **array** of enemy guilds (and aligned personalities) and seats **one AI-driven faction per
 base** — so Fastest8 can host a faction on each spoke. `_faction_states` is keyed by guild int and each
-enemy gets its own `EIAIController` (all ticked in `_process`); victory is generalized to "player wins
+enemy gets its own `EIAIController` (all ticked by the owned world clock); victory is generalized to "player wins
 when NO non-player command center remains, loses when it has none". Because each faction is a distinct
 **guild**, the count is capped at the guild total — up to **5 rivals (6 factions)** even though the
 Fastest8 arena draws all 8 spokes. `EIWorld.get_enemy_units()` / `all_enemy_factions()` expose the full
@@ -690,13 +693,13 @@ is now a true RTS fog of war: you see only around your own units and buildings.
 ## Engine layout
 
 - `ei_match.tscn` / `EIMatchController` — the match root (Control → nested `SubViewport`
-  `own_world_3d` holding the 3D world + `RTSCameraRig`, plus the HUD). Owns the sim tick,
-  input routing, win/lose, and reports `match_finished(map_id, won)`.
+  `own_world_3d` holding the 3D world + `RTSCameraRig`, plus the HUD). Owns
+  input routing, recovery admission and win/lose presentation, and reports `match_finished(map_id, won)`.
 - `ei_terrain.gd` (`EITerrain`, RefCounted) — bounded procedural map generator: bakes the elevation
   grid per map type, builds the terrain mesh + water, and answers height/land/nearest-land queries.
 - `ei_world.gd` (`EIWorld`, Node3D) — builds the field (via `EITerrain`) + lighting + resource scatter
   + buildings + units, and serves the sim helper API (height, spawn, camps, target acquisition, area
-  effects, win/lose).
+  effects, win/lose). Owns the fixed simulation clock, RNG and authoritative world checkpoint.
 - `EIEconomy`, `EIFactionState`, `EICivProgression`, `EIUnit`, `EIBuilding`, `EIGodAbilities`,
   `EIAIController` — the RefCounted/Node sim classes.
 - `EIFireControl` (`scripts/sim/ei_fire_control.gd`, RefCounted) — the shared "banked shot" accumulator

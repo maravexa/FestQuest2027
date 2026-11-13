@@ -8,6 +8,8 @@ class_name EIMatchController
 extends Control
 
 signal match_finished(map_id: StringName, won: bool)
+signal setup_failed(message: String)
+const Session = preload("res://empire_icon/scripts/persistence/ei_session_coordinator.gd")
 
 ## Height of the shared combat-log top bar; the resource-readout strip sits just below it.
 const COMBAT_LOG_BAR_HEIGHT: float = 34.0
@@ -82,10 +84,15 @@ var _building: bool = false
 var _touch_controls: Control
 var _cursor_marker: Label
 var _controller_cursor: bool = false
+var _device_select_dragging := false
 var _window_focused: bool = true
 var _require_neutral: bool = false
 var _run_receipt: Dictionary = {}
 var _settlement: Dictionary = {}
+var _session: RefCounted
+var _setup_profile := ""
+var _setup_cancelled := false
+var _profile_suspended := false
 var _cancel_consumed_frame: int = -1
 
 
@@ -98,6 +105,8 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	_build_viewport()
 	_build_hud()
+	tree_exiting.connect(_close_session)
+	ProfileMgr.profile_switched.connect(_on_session_profile_switched)
 
 
 func _build_viewport() -> void:
@@ -131,17 +140,30 @@ func _build_viewport() -> void:
 
 ## Called by EIMainController after instantiation (mirrors TD's battle setup contract).
 func setup(cfg: Dictionary) -> void:
-	config = cfg
-	EmpireIconSaveManager.set_faction(int(cfg.get("player_faction", Constants.GuildFaction.IMPERIAL_LEGION)))
-	config["hero_deck"] = EmpireIconSaveManager.resolve_roster()
-	map = EILibrary.get_map(StringName(cfg.get("map_id", &"ei_m1_twin_harbors")))
+	_setup_profile = str(ProfileMgr.get_profile_id())
+	var loaded: Dictionary = cfg.get("recovery", {})
+	if not loaded.is_empty():
+		var valid: Dictionary = Session.validate_loaded(loaded)
+		if not valid.ok:
+			_abort_setup(str(valid.error))
+			return
+		config = loaded.session.context.config.duplicate(true)
+		_run_receipt = loaded.session.context.receipt.duplicate(true)
+		var heroes: Array = []
+		for id: String in config.hero_deck: heroes.append(CardDatabase.get_card(StringName(id)))
+		config.hero_deck = heroes
+	else:
+		config = cfg.duplicate()
+		EmpireIconSaveManager.set_faction(int(cfg.get("player_faction", Constants.GuildFaction.IMPERIAL_LEGION)))
+		config["hero_deck"] = EmpireIconSaveManager.resolve_roster()
+		var practice: bool = bool(cfg.get("practice", false)) or int(cfg.get("player_faction", Constants.GuildFaction.IMPERIAL_LEGION)) not in EILibrary.S25_GUILDS
+		for enemy: Variant in cfg.get("enemy_factions", [cfg.get("enemy_faction", Constants.GuildFaction.SHADOW_LEGION)]):
+			if int(enemy) not in EILibrary.S25_GUILDS: practice = true
+		_run_receipt = EmpireIconSaveManager.begin_run(StringName(cfg.get("map_id", &"")), practice)
+	map = EILibrary.get_map(StringName(config.get("map_id", &"ei_m1_twin_harbors")))
 	if map.is_empty():
-		map = EILibrary.maps()[0]
-
-	var practice: bool = bool(cfg.get("practice", false)) or int(cfg.get("player_faction", Constants.GuildFaction.IMPERIAL_LEGION)) not in EILibrary.S25_GUILDS
-	for enemy: Variant in cfg.get("enemy_factions", [cfg.get("enemy_faction", Constants.GuildFaction.SHADOW_LEGION)]):
-		if int(enemy) not in EILibrary.S25_GUILDS: practice = true
-	_run_receipt = EmpireIconSaveManager.begin_run(StringName(map.get("id", &"")), practice)
+		_abort_setup("The Empire map is unavailable. Recovery files have been preserved.")
+		return
 
 	_world = EIWorld.new()
 	_vp.add_child(_world)
@@ -182,18 +204,42 @@ func setup(cfg: Dictionary) -> void:
 	_loading_veil = EILoadingVeil.new()
 	add_child(_loading_veil)
 	await _loading_veil.fade_in()
-	# Enemies can be a list (FASTEST8 seats one faction per spoke) or the classic single guild. Prefer
-	# the "enemy_factions"/"ai_personalities" arrays when present, else fall back to the single-enemy keys.
-	var enemy_factions: Array = cfg.get("enemy_factions",
-		[int(cfg.get("enemy_faction", Constants.GuildFaction.SHADOW_LEGION))])
-	var ai_personalities: Array = cfg.get("ai_personalities",
-		[int(cfg.get("ai_personality", Constants.AIPersonalityMode.ATTRITION))])
-	await _world.build_match(
-		map,
-		int(cfg.get("player_faction", Constants.GuildFaction.IMPERIAL_LEGION)),
-		enemy_factions,
-		config.get("hero_deck", []),
-		ai_personalities)
+	if not _setup_active():
+		_abort_setup("The profile changed while the Empire world was loading.")
+		return
+	if not loaded.is_empty():
+		var restored: Dictionary = await _world.restore_state(loaded.session.payload)
+		if not _setup_active():
+			_abort_setup("The profile changed while Empire recovery was loading.")
+			return
+		if not bool(restored.get("ok", false)):
+			_abort_setup(str(restored.get("error", "Empire world could not be restored. Recovery files have been preserved.")))
+			return
+		if not Session.loaded_is_current(loaded):
+			_abort_setup("Empire recovery changed while loading. Reopen Play to retry.")
+			return
+		var adopted: Dictionary = EmpireIconSaveManager.adopt_session_receipt(_run_receipt, loaded.session.context.get("terminal", {}))
+		if not adopted.ok:
+			_abort_setup(str(adopted.error))
+			return
+	else:
+		var enemy_factions: Array = config.get("enemy_factions", [int(config.get("enemy_faction", Constants.GuildFaction.SHADOW_LEGION))])
+		var ai_personalities: Array = config.get("ai_personalities", [int(config.get("ai_personality", Constants.AIPersonalityMode.ATTRITION))])
+		config.enemy_factions = enemy_factions
+		config.ai_personalities = ai_personalities
+		await _world.build_match(map, int(config.get("player_faction", Constants.GuildFaction.IMPERIAL_LEGION)), enemy_factions, config.get("hero_deck", []), ai_personalities)
+	if not _setup_active():
+		_abort_setup("The profile changed while the Empire world was loading.")
+		return
+	config.hero_deck = _world.player_state()._hero_deck.duplicate()
+	_session = Session.new()
+	_session.checkpoint_write_failed.connect(func(message: String) -> void: _flash(message))
+	if not _session.attach(_world, config, _run_receipt, loaded):
+		_abort_setup(_session.last_error)
+		return
+	if loaded.is_empty() and not _session.checkpoint():
+		_abort_setup(_session.last_error)
+		return
 
 	_rig.bounds_half = _world.half_size
 	# hq is the untyped EIBuilding cross-reference on EIFactionState (see `var hq = null`
@@ -206,10 +252,45 @@ func setup(cfg: Dictionary) -> void:
 	# Keep _building true through the reveal so the match can't be exited (and freed) mid fade-out,
 	# which would resume this coroutine on a freed node. Cleared once the veil is gone.
 	await _loading_veil.fade_out()
+	if not _setup_active():
+		_abort_setup("The profile changed while the Empire world was loading.")
+		return
 	_loading_veil.queue_free()
 	_loading_veil = null
 	_building = false
 	load("res://shared/util/mini_game_renderer_settings.gd").attach(_world, _vp, &"empire")
+	var presenter := preload("res://empire_icon/scripts/ui/ei_battle_presenter.gd").new()
+	_world._content_root.add_child(presenter)
+	_world.presenter = presenter
+	presenter.configure(_world)
+	presenter.on_match_started()
+	if _session.context.has("terminal"):
+		_show_end_overlay(bool(_session.context.terminal.won))
+	elif not _window_focused:
+		_show_pause_menu()
+	else:
+		_world.simulation_enabled = true
+
+func _setup_active() -> bool:
+	return not _setup_cancelled and is_inside_tree() and not is_queued_for_deletion() and ProfileMgr.has_profile() and str(ProfileMgr.get_profile_id()) == _setup_profile
+
+func _abort_setup(message: String) -> void:
+	_building = false
+	if _world != null: _world.simulation_enabled = false
+	_close_session()
+	setup_failed.emit(message)
+
+func _on_session_profile_switched(_profile_id: String, _username: String) -> void:
+	if _setup_profile.is_empty() or _setup_active(): return
+	_profile_suspended = true
+	if _building: _setup_cancelled = true
+	if _world != null: _world.simulation_enabled = false
+	_reset_device_input()
+	if not _building and _end_overlay == null: _show_pause_menu()
+
+func _close_session() -> void:
+	if _session != null: _session.close()
+
 
 
 # ---------------------------------------------------------------------------
@@ -283,7 +364,8 @@ func _build_hud() -> void:
 	_touch_controls.setup(
 		move_actions,
 		{&"ei_select": "Select", &"ei_command": "Command", &"ei_cancel": "Cancel",
-		 &"ei_select_next": "Next", &"ei_zoom_in": "+", &"ei_zoom_out": "−"},
+		 &"ei_select_next": "Next", &"ei_zoom_in": "+", &"ei_zoom_out": "−",
+		 &"ei_rotate_left": "↶", &"ei_rotate_right": "↷"},
 		aim_actions)
 	_layout_touch_controls()
 	resized.connect(_layout_touch_controls)
@@ -1048,6 +1130,13 @@ func _pick_resource(camera: Camera3D, mouse_local: Vector2):
 # ---------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
+	if _session != null:
+		_session.poll()
+		if not _setup_active() and not _profile_suspended:
+			_profile_suspended = true
+			if _world != null: _world.simulation_enabled = false
+			_show_pause_menu()
+			_flash("Switch back to this match's profile before continuing or saving.")
 	_drive_device_input(delta)
 	if _world == null or _building or _pause_overlay != null or _end_overlay != null:
 		return
@@ -1091,13 +1180,14 @@ func _process(delta: float) -> void:
 
 
 func _on_match_over(player_won: bool) -> void:
-	if _end_overlay != null:
+	if _building or _end_overlay != null:
 		return
 	if _combat_log != null:
 		_combat_log.add_event(
 			"VICTORY — the map is yours!" if player_won else "DEFEAT — your empire has fallen.",
 			"keywords" if player_won else "error", "result")
-	_show_end_overlay(player_won)
+	_world.simulation_enabled = false
+	_show_end_overlay.call_deferred(player_won)
 
 
 func _show_end_overlay(player_won: bool) -> void:
@@ -1105,9 +1195,15 @@ func _show_end_overlay(player_won: bool) -> void:
 	if _pause_overlay != null:
 		_pause_overlay.queue_free()
 		_pause_overlay = null
+	_world.freeze_result(player_won)
+	player_won = _world.terminal_outcome == 1
 	_ended_won = player_won
+	if _world.presenter != null: _world.presenter.on_match_ended(player_won)
 	_world.process_mode = Node.PROCESS_MODE_DISABLED
-	_settlement = EmpireIconSaveManager.settle_run(_run_receipt, player_won)
+	if _session != null and _session.prepare_terminal(player_won):
+		_settlement = _session.settle_terminal()
+	else:
+		_settlement = {"saved": false, "qualified": false, "error": _session.last_error if _session != null else "Empire recovery is unavailable."}
 	# The shared end-of-match screen. A skirmish cannot be replayed from here (the map is rebuilt
 	# from the menu), so it shows only the Return button.
 	var overlay := MatchResultOverlay.new()
@@ -1210,13 +1306,15 @@ func handle_back() -> bool:
 # ---------------------------------------------------------------------------
 
 func _show_pause_menu() -> void:
-	if _pause_overlay != null:
+	if is_instance_valid(_pause_overlay):
 		return
 	_reset_device_input()
 	# Freeze the simulation while the menu is up (a true RTS pause). The camera rig and this
 	# controller live outside _world, so the menu stays responsive and the view still pans.
 	if _world != null:
+		_world.simulation_enabled = false
 		_world.process_mode = Node.PROCESS_MODE_DISABLED
+	if _session != null and _setup_active(): _session.checkpoint()
 
 	# The shared pause menu (Resume / Settings / Theme / 3D Objects / Quit). This screen used to
 	# hand-roll the same dimmer, panel and buttons; see PauseOverlay.add_extra for what actually
@@ -1231,6 +1329,12 @@ func _show_pause_menu() -> void:
 
 
 func _resume_from_pause() -> void:
+	if _session != null and not _setup_active():
+		if is_instance_valid(_pause_overlay): _pause_overlay.queue_free()
+		_pause_overlay = null
+		_show_pause_menu.call_deferred()
+		_flash("Switch back to this match's profile before continuing.")
+		return
 	if _pause_overlay == null:
 		return
 	# PauseOverlay frees itself when its own Resume/Quit/Esc fires, but handle_back() also routes
@@ -1240,6 +1344,8 @@ func _resume_from_pause() -> void:
 	_pause_overlay = null
 	if _world != null:
 		_world.process_mode = Node.PROCESS_MODE_INHERIT
+		_world.simulation_enabled = true
+	_profile_suspended = false
 
 
 func _make_menu_button(text: String) -> Button:
@@ -1255,9 +1361,29 @@ func _layout_touch_controls() -> void:
 	_touch_controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_touch_controls.offset_top = COMBAT_LOG_BAR_HEIGHT
 	_touch_controls.offset_bottom = -_hud_component.reserved_height if _hud_component != null else -EIHud.BOTTOM_BAR_HEIGHT
+	var field_size: Vector2 = _touch_controls.size
+	if field_size.x <= 0.0 or field_size.y <= 0.0: return
+	var actions: Array[Dictionary] = []
+	for region: Dictionary in _touch_controls._regions:
+		if region.has("action"): actions.append(region)
+	if field_size.y * 0.14 >= 44.0:
+		# Restore the shared geometry after a short window is enlarged again.
+		for i: int in actions.size():
+			actions[i].rect = Rect2(0.65 + float(i % 3) * 0.115, 0.36 + float(i / 3) * 0.15, 0.105, 0.14)
+	else:
+		var available_width := field_size.x * 0.35 - 8.0
+		var maximum_columns := maxi(1, int((available_width + 4.0) / 48.0))
+		var maximum_rows := maxi(1, int((field_size.y - 8.0 + 4.0) / 48.0))
+		var columns := mini(maximum_columns, maxi(3, ceili(float(actions.size()) / maximum_rows)))
+		var rows := ceili(float(actions.size()) / columns)
+		var button_width := maxf(44.0, minf(field_size.x * 0.105, (available_width - 4.0 * (columns - 1)) / columns))
+		var top := maxf(0.0, field_size.y - 8.0 - rows * 44.0 - (rows - 1) * 4.0)
+		for i: int in actions.size():
+			actions[i].rect = Rect2(Vector2(field_size.x * 0.65 + (i % columns) * (button_width + 4.0), top + (i / columns) * 48.0) / field_size, Vector2(button_width, 44.0) / field_size)
+	_touch_controls.queue_redraw()
 
 func _gameplay_input_enabled() -> bool:
-	if _world == null or _rig == null or _building or not _window_focused or _pause_overlay != null or _end_overlay != null:
+	if _world == null or _rig == null or _building or not _window_focused or _pause_overlay != null or _end_overlay != null or _profile_suspended:
 		return false
 	if _research_popup != null and _research_popup.is_open(): return false
 	if _combat_log != null and _combat_log.is_expanded(): return false
@@ -1265,6 +1391,7 @@ func _gameplay_input_enabled() -> bool:
 	return not (owner is LineEdit or owner is TextEdit)
 
 func _reset_device_input() -> void:
+	_device_select_dragging = false
 	_left_dragging = false
 	_selection.marquee_active = false
 	_require_neutral = true
@@ -1325,19 +1452,40 @@ func _drive_device_input(delta: float) -> void:
 			if focus_owner != null: focus_owner.release_focus()
 			_selection.select_only(unit)
 			_rig.set_focus(unit.global_position)
-	if Input.is_action_just_pressed("ei_select") and not (get_viewport().gui_get_focus_owner() is BaseButton): _activate_at_cursor(false)
+	# Hold Select while moving the aim stick to box-select; release commits the
+	# same marquee used by mouse drag. A tap still selects once.
+	if Input.is_action_pressed("ei_select"):
+		if not _device_select_dragging and not (get_viewport().gui_get_focus_owner() is BaseButton):
+			_device_select_dragging = true
+			_send_device_selection(true)
+	elif _device_select_dragging:
+		_device_select_dragging = false
+		_send_device_selection(false)
 	if Input.is_action_just_pressed("ei_command"): _activate_at_cursor(true)
+
+func _send_device_selection(pressed: bool) -> void:
+	var button := InputEventMouseButton.new()
+	button.button_index = MOUSE_BUTTON_LEFT
+	button.pressed = pressed
+	_handle_mouse_button(button, _rig.get_camera(), _last_mouse_local)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_window_focused = false
 		_reset_device_input()
 		if _world != null and not _building and _end_overlay == null: _show_pause_menu()
+	elif what == NOTIFICATION_APPLICATION_PAUSED:
+		_window_focused = false
+		_reset_device_input()
+		if _world != null and not _building and _end_overlay == null: _show_pause_menu()
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		_window_focused = true
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		_window_focused = true
 
 
 func _retry_terminal_save() -> void:
+	if bool(_settlement.get("saved", false)): return
 	if _end_overlay != null:
 		_end_overlay.queue_free()
 		_end_overlay = null

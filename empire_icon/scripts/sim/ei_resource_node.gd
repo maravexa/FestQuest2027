@@ -9,6 +9,13 @@
 class_name EIResourceNode
 extends Node3D
 
+## Stable identity within the owned match; never a process instance ID.
+var sim_id: int = 0
+var world = null
+## Detached metadata cache; native comparisons invalidate every mutable input.
+var _recovery_cache: Dictionary = {}
+var _recovery_metadata: Array = []
+
 ## EILibrary.ResourceKind int.
 var resource_type: int = EILibrary.ResourceKind.WOOD
 var amount: float = 0.0
@@ -53,7 +60,9 @@ var _highlight_tween: Tween = null
 func setup(res: int, total: int, visual: Dictionary = {}) -> void:
 	resource_type = res
 	amount = float(total)
-	_visual_cfg = visual
+	_visual_cfg = visual.duplicate(true)
+	_recovery_cache = {}
+	_recovery_metadata = []
 	ore_name = String(visual.get("ore_name", ""))
 	_build_visual()
 
@@ -370,6 +379,8 @@ func harvest(want: float) -> float:
 
 
 func _deplete() -> void:
+	amount = 0.0
+	if world != null: world.remove_resource_node(self)
 	# Hide the batched tree instance (if any), shrink a self-built model to signal depletion, then remove.
 	if not _forest_handle.is_empty() and forest != null:
 		forest.remove(_forest_handle)

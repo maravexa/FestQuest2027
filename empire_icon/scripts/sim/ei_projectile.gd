@@ -7,6 +7,9 @@
 class_name EIProjectile
 extends Node3D
 
+## Stable identity within the owned match; never a process instance ID.
+var sim_id: int = 0
+
 const SPEED: float = 24.0
 const LIFETIME: float = 3.0
 const HIT_DISTANCE: float = 0.5
@@ -17,6 +20,8 @@ const HIT_DISTANCE: float = 0.5
 static var _shared_mesh: SphereMesh = null
 static var _mats: Dictionary = {}  # color rgba32 int → StandardMaterial3D
 
+var world = null
+var _color: Color = Color.WHITE
 var _target = null            # EIUnit
 var _damage: int = 0
 ## Who fired this bolt (an EIUnit or EIBuilding), passed to the target's take_hit so combat XP is
@@ -30,6 +35,7 @@ var recycler: Callable = Callable()
 
 
 func setup(target, damage: int, color: Color, source = null) -> void:
+	_color = color
 	_target = target
 	_damage = damage
 	_source = source
@@ -81,7 +87,7 @@ func _expire() -> void:
 		queue_free()
 
 
-func _physics_process(delta: float) -> void:
+func simulation_tick(delta: float) -> void:
 	_life -= delta
 	if _life <= 0.0:
 		_expire()

@@ -12,6 +12,9 @@
 class_name EIUnit
 extends Node3D
 
+## Stable identity within the owned match; never a process instance ID.
+var sim_id: int = 0
+
 enum Role { VILLAGER, FIGHTER, HERO, SHIP }
 enum State { IDLE, MOVE, GATHER, RETURN, ATTACK, DEAD, GARRISON, BUILD, FISH }
 
@@ -587,6 +590,7 @@ func take_hit(dmg: int, attacker = null) -> void:
 	if net > 0 and world != null and world.has_method("spawn_hit_spark"):
 		world.spawn_hit_spark(global_position + Vector3(0.0, 0.7, 0.0))
 	var dealt: int = clampi(net, 0, maxi(current_hp, 0))  # credit damage actually inflicted (no overkill)
+	if world != null and world.has_method("notify_hit"): world.notify_hit(self, dealt, attacker)
 	current_hp -= maxi(net, 0)
 	_credit_combat_xp(attacker, dealt, current_hp <= 0)
 	if current_hp <= 0:
@@ -928,7 +932,7 @@ func release_unit(unit) -> bool:
 		return false
 	hosted.remove_at(idx)
 	if unit != null and is_instance_valid(unit):
-		var ang: float = randf() * TAU
+		var ang: float = world.simulation_random() * TAU
 		var ring: float = ship_radius + 1.2
 		unit.leave_garrison(global_position + Vector3(cos(ang) * ring, 0.0, sin(ang) * ring))
 	return true
@@ -1043,7 +1047,7 @@ func _die() -> void:
 # Tick
 # ---------------------------------------------------------------------------
 
-func _physics_process(delta: float) -> void:
+func simulation_tick(delta: float) -> void:
 	if state == State.DEAD or garrisoned:
 		return
 	if is_ship:
@@ -1118,8 +1122,8 @@ func _apply_separation(delta: float) -> void:
 			# Stronger the closer they are (linear falloff to 0 at SEPARATION_RADIUS).
 			push += Vector3(ox / d, 0.0, oz / d) * ((SEPARATION_RADIUS - d) / SEPARATION_RADIUS)
 		else:
-			# Exactly coincident: pick a stable direction from the instance id so the pair splits apart.
-			var a: float = deg_to_rad(float(get_instance_id() % 360))
+			# Exactly coincident: pick a stable direction from the match entity ID so the pair splits apart.
+			var a: float = deg_to_rad(float(sim_id % 360))
 			push += Vector3(cos(a), 0.0, sin(a))
 	if push.length_squared() < 0.000001:
 		return
@@ -1142,7 +1146,7 @@ func _tick_idle() -> void:
 		return
 	if _aggro_cd > 0.0:
 		return
-	_aggro_cd = 0.2 + randf() * 0.05  # ~5 Hz, jittered so units don't scan in lockstep
+	_aggro_cd = 0.2 + world.simulation_random() * 0.05  # ~5 Hz, jittered so units don't scan in lockstep
 	if world != null and world.has_method("acquire_target"):
 		var t = world.acquire_target(self, AGGRO_RADIUS)
 		if t != null:
