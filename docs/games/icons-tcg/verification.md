@@ -469,3 +469,19 @@ and portrait sizes, checks all side cells, Effects Off/High, late spawns and cos
 RNG purity, and captures whole screens. These are simulated checks; portrait density
 and physical touch/controller acceptance remain separate. `deck_profile_safety`
 includes flavored-name/difficulty/active-selection disk reload and legacy fallback.
+
+## Line of sight and forward orders
+
+`forward_combat` checks both-seat rational ray geometry, open diagonals, exact cell
+boundaries, DIRECT/Taunt, pure queries, contact Momentum and formation sampled before
+Splash, surviving/dead Recruits, center-column non-propagation, sequential target
+replacement, repeated paid Stampedes, bonus versus normal attack allowances,
+sleep/freeze/Barrier exclusion, ordinary counters, actors killed before their turn,
+multiple nonrecursive Rachels, public readiness defaults, and real installed-card
+checkpoint/RNG continuation and primitive replay events.
+
+`forward_rendered --visible` mounts the production battle and captures targeting,
+Command and Stampede at 1280×720, 1920×1080, 1024×600 and 1024×768. A 600×900 probe
+is supplemental, unsupported portrait evidence. It exercises the actual controller's
+self-confirm gesture and checks preview RNG purity. These are Linux rendering and
+simulated input checks, not physical touch/controller or Android acceptance.

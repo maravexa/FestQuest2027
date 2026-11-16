@@ -60,3 +60,17 @@ friendly offense. These are heuristics, not certified optimal play. Storm stacks
 no longer imply guaranteed self-lethal damage in target ranking, because the shock
 can arc to a neighbour. All neighbour choices use the board RNG; previews and
 cosmetic environment particles do not advance it.
+
+## Line of sight and forward orders
+
+Target scoring uses the board's ordinary legal-target query, including clear diagonal
+rays to back Icons, DIRECT, Taunt and fixation. Efficient-trade scores add expected
+same-column Momentum damage, including both dodge chances and a surviving formed
+Recruit's cancellation. Preview queries do not roll future RNG.
+
+Canonical Rachel's ATTACK action is a self-targeted Command. The AI values the current
+friendly forward lanes and uses the normal admitted action. Stampede's score includes
+ready friendly Beast strikes instead of the retired enemy stance-flip bonus. Current
+lane values are heuristics: they do not project every earlier death, future proc or
+new aura after a stance change. Healing an opposing creature subtracts value.
+See [the combat contract](turns-and-combat.md) and [ADR 0203](../../architecture/decisions/0203-tcg-line-of-sight-and-orders.md).

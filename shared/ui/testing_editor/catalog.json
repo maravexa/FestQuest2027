@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "cd28467ff731656443d2b5e18c29ab5eb72a29a4674c242b05ceb040c2a9e8e5"
+      "sha256": "bcedb2bb5f68a7389dfc03087f63a41f72167fef0ecfb6f97a462e5d7d1aa516"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -3184,6 +3184,38 @@
       "marker": "^TCG ENVIRONMENTS RENDERED: [0-9]+ checks; 0 failures$",
       "tags": "",
       "requires_visible": true,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:forward_rendered",
+      "runner": "tcg",
+      "selector": "forward_rendered",
+      "label": "Forward rendered",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_forward_rendered.tscn"
+        ]
+      ],
+      "marker": "^TCG FORWARD RENDERED: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": true,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:forward_combat",
+      "runner": "tcg",
+      "selector": "forward_combat",
+      "label": "Forward combat",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_forward_combat.tscn"
+        ]
+      ],
+      "marker": "^TCG FORWARD COMBAT: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
       "scene_stages": 1
     },
     {

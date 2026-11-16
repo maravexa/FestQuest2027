@@ -199,14 +199,9 @@ func on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, resu
 				target_pos = _game_board.get_card_global_center(target)
 		else:
 			target_pos = _game_board.get_identity_global_center(false)
-		# The tracer number/width reflects the attack's full post-resist punch including
-		# wasted overkill (matching the hover preview and the SPLASH tracer), so a small
-		# number reads as resistance rather than the target merely being low on HP. MOMENTUM
-		# is the exception: its overkill isn't wasted — it chains onward as its own hop
-		# arrows (see on_momentum_chain) — so the primary stays capped to what landed here.
+		# Show the full post-resistance punch; Momentum has a separate rear tracer.
 		var flash_damage: int = total_dmg
-		if not (attacker.has_keyword(&"MOMENTUM") and result.get("overkill", 0) > 0):
-			flash_damage = result.get("total_damage", total_dmg)
+		flash_damage = result.get("total_damage", total_dmg)
 		# Specials stamp their element into the result (their card instance reports PHYSICAL from
 		# get_active_element()); creature attacks carry no "element" key and fall back correctly.
 		var element: Constants.ElementType = result.get("element", attacker.get_active_element())
@@ -270,8 +265,7 @@ func on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, resu
 func on_momentum_chain(attacker: TCGCardInstance, _killed_target: TCGCardInstance, killed_pos: Dictionary, chain_results: Array[Dictionary]) -> void:
 	if not await _await_delay(0.6):
 		return
-	# Resolve origin from the killed slot position — the card is already gone from the board
-	# by the time this handler runs, so get_card_global_center would return zero.
+	# Resolve the captured primary slot even when reactions have removed the defender.
 	var chain_from: Vector2 = Vector2.ZERO
 	if not killed_pos.is_empty():
 		var is_front: bool = killed_pos["row"] == Constants.BoardRow.FRONT
@@ -281,6 +275,7 @@ func on_momentum_chain(attacker: TCGCardInstance, _killed_target: TCGCardInstanc
 	# Momentum inherits the element of the attack that triggered it.
 	var attacker_element: Constants.ElementType = attacker.get_active_element()
 	for cr: Dictionary in chain_results:
+		attacker_element = int(cr.get("element", attacker_element))
 		var t: TCGCardInstance = cr.get("target")
 		if t != null:
 			_combat_log.add_event("MOMENTUM: %s %s %s (%d)" % [
@@ -296,7 +291,7 @@ func on_momentum_chain(attacker: TCGCardInstance, _killed_target: TCGCardInstanc
 			else:
 				hop_target_pos = _game_board.get_identity_global_center(false)
 			var hop_damage: int = cr.get("damage", 0)
-			_add_authored_tracer(chain_from, hop_target_pos, hop_damage, attacker_element, attacker)
+			_add_authored_tracer(chain_from, hop_target_pos, hop_damage, attacker_element, attacker, Vector2.ZERO, int(cr.get("attack_type", -1)))
 			# Each hop originates from the previous target
 			if t != null:
 				chain_from = hop_target_pos
@@ -620,7 +615,7 @@ func _tracer_vfx_scale(attacker: TCGCardInstance) -> float:
 
 func _add_authored_tracer(from_pos: Vector2, to_pos: Vector2, damage: int,
 		element: Constants.ElementType, attacker: TCGCardInstance,
-		offset: Vector2 = Vector2.ZERO) -> void:
+		offset: Vector2 = Vector2.ZERO, attack_type_override: int = -1) -> void:
 	if _attack_arrows_overlay == null:
 		return
 	var ability: CardAbility = _tracer_ability(attacker)
@@ -633,7 +628,7 @@ func _add_authored_tracer(from_pos: Vector2, to_pos: Vector2, damage: int,
 	request.offset = offset
 	request.shape = _tracer_shape(attacker)
 	request.vfx_scale = _tracer_vfx_scale(attacker)
-	request.attack_type = _tracer_attack_type(attacker)
+	request.attack_type = _tracer_attack_type(attacker) if attack_type_override < 0 else attack_type_override
 	request.tracer_particle_id = tracer_id
 	request.impact_particle_id = impact_id
 	request.sound_effect_id = sound_id
@@ -838,3 +833,6 @@ func on_environment_pulse(side: bool, effect: Dictionary, results: Dictionary) -
 		if _floating_combat_text != null and amount > 0:
 			_floating_combat_text.spawn_text(_game_board.get_card_global_center(creature), str(amount), CombatTextPalette.floating_text_color(int(effect.element)), 0.9)
 	_refresh_all()
+
+func on_forward_order_started(source: TCGCardInstance, kind: StringName, participants: int) -> void:
+	_combat_log.add_event("%s: %s orders %d ready creature(s) forward" % [kind, _cname(source), participants], "combat", "forward_order")

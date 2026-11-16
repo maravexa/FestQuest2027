@@ -36,17 +36,16 @@ func run() -> void:
 		for x in 9:
 			var target: TCGCardInstance = board.get_front_row(not side)[x]
 			var preview := EffectMomentum.preview_chain(attacker, target, 7, board)
-			check(preview.size() == (2 if x == 4 else 1 if x in [2,3,5,6] else 0), "momentum behind-only candidates")
+			check(preview.size() == (1 if x in [2,3,5,6] else 0), "momentum behind-only candidates")
 		check(board.match_rng.state == rng, "momentum preview never consumes or reveals RNG")
 		var middle: TCGCardInstance = board.get_front_row(not side)[4]
 		board.match_rng.seed = 4421
 		var state := board.match_rng.state
 		var result := EffectMomentum.resolve_chain(attacker, middle, 7, board)
-		check(result.size() == 1 and result[0].target in [board.get_back_row(not side)[1], board.get_back_row(not side)[2]] and result[0].damage == 7, "center momentum chooses one central Icon")
-		result[0].target.current_hp = 100
-		board.match_rng.state = state
-		var replay := EffectMomentum.resolve_chain(attacker, middle, 7, board)
-		check(replay[0].target == result[0].target, "deterministic momentum replay")
+		check(result.is_empty() and board.match_rng.state == state, "center momentum has no same-column Icon and consumes no RNG")
+		var aligned: TCGCardInstance = board.get_front_row(not side)[3]
+		result = EffectMomentum.resolve_chain(attacker, aligned, 7, board)
+		check(result.size() == 1 and result[0].target == board.get_back_row(not side)[1] and result[0].damage == 7, "aligned momentum has one deterministic Icon")
 		check(board.get_hp(not side) == Constants.PLAYER_MAX_HP, "momentum never damages player")
 		var empress: TCGCardInstance = board.get_back_row(not side)[1]
 		empress.definition.keywords = [&"UNTARGETABLE_UNTIL_LAST"]; empress.invalidate_printed_keywords(); empress._has_friendly_allies = true
@@ -100,7 +99,7 @@ func run() -> void:
 		manager.board_state.place_creature(lateral, Constants.BoardRow.FRONT, 3, not side)
 		manager.board_state.place_creature(behind, Constants.BoardRow.BACK, 0, not side)
 		manager._resolve_attack(source, primary)
-		check(behind.current_hp == 98 and behind.current_shield == 0 and lateral.current_hp == 100, "real kill carries remainder through behind shield only")
+		check(behind.current_hp == 95 and behind.current_shield == 0 and lateral.current_hp == 100, "landed hit continues through behind shield only")
 		manager.free()
 		var direction_board := TCGBoardState.new(); populate(direction_board, not side)
 		var sweep := body(side); sweep.definition.attack_ability.damage_pattern = Geometry.SWEEP

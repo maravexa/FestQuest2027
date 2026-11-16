@@ -25,9 +25,21 @@ See [ADR 0079](../../architecture/decisions/0079-tcg-graveyard-action-wire-verbs
 
 PLAY is the full interactive phase. The timer decreases only in PLAY; `TCGMatchManager.force_end_turn()` closes that turn when it expires. `referee_end_phase()` currently ends PLAY as well. The retained COMBAT enum/legacy action names do not create a second interactive phase.
 
+Rachel's Command uses the existing `attack` packet with her own instance as target
+and ATTACK as the stance. The host validates it and resolves the complete order
+atomically. Ordered children do not submit packets or recursively activate Command.
+
 ## Views, tournament, and disconnects
 
 `TCGBoardState.build_side_view()` and `TCGCardInstance.to_net_view()` serialize per-recipient state. Players receive their own hand face-up; the opponent's hand is hidden. Spectator board snapshots hide both hands. Viewers reconstruct display instances using `from_net_view()`. Snapshot shape, defaults, stance/status fields, board effects, and instance IDs must be changed together with consumers; the version constant alone does not prove compatibility.
+
+Standard board snapshot version 5 adds host-computed `order_ready` to public card
+views. A creature can be ready for a bonus order after spending its ordinary attack;
+viewers must not infer that readiness from `can_attack`. Missing fields in older
+presentation replays default to false. This is not a claim of cross-version live
+match or active-checkpoint compatibility. Typed replay records the order followed
+by its ordinary child hits; checkpoints resume at committed action boundaries.
+See [ADR 0203](../../architecture/decisions/0203-tcg-line-of-sight-and-orders.md).
 
 Snapshots contain full board state and buffered damage tracers/card flashes. Tracer entries may add
 normalized `ox`/`oy` vectors for parallel lanes; missing fields mean the original center lane, and

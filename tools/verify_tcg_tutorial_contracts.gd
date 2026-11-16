@@ -319,7 +319,7 @@ func _speed_and_spacing() -> void:
 		place(mm, first, 0 if gap else 2)
 		place(mm, second, 0, Constants.BoardRow.BACK)
 		mm._resolve_attack(slider, first)
-		check("t3_momentum t3_spacing gap=%s controls behind-rank overkill" % gap, not first.is_alive() and (second.current_hp == 3 if gap else not second.is_alive()))
+		check("t3_momentum t3_spacing gap=%s controls straight-back follow-through" % gap, not first.is_alive() and (second.current_hp == 3 if gap else not second.is_alive()))
 		mm.free()
 	mm = manager()
 	var slider := authored(&"tf_sliding_christian", true)

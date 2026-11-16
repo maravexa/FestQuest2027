@@ -363,7 +363,9 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"TAUNT_ON_HIT", "family": &"TARGETING", "param": &"none", "grantable": true,
 		"rule": "The enemy this creature last hit may only attack this creature back."},
 	{"id": &"MOMENTUM", "family": &"OFFENSE", "param": &"none", "grantable": true,
-		"rule": "After a kill, overkill reaches the Icon directly behind the target. The center minion chooses one occupied central Icon; flank and Icon kills stop. Player HP is never reached."},
+		"rule": "A landed hit continues once to the Icon in the same column, carrying damage after the front defender's resistance. A surviving formed Momentum Cancel carrier stops it. No diagonals or player HP."},
+	{"id": &"MOMENTUM_CANCEL", "family": &"MITIGATION", "param": &"count", "default": 2, "grantable": false,
+		"rule": "With at least keyword_value adjacent friendlies (default 2), a surviving carrier stops Momentum. A lethal hit still continues."},
 	# UNTARGETABLE — while live, nothing may target the carrier AND it cannot attack (the two halves
 	# of one contract: nothing untouchable gets to swing from behind its cover). Stance-gated by
 	# the slot it is printed on, so Scraphopper's defense-slot Burrow hides it only while braced.

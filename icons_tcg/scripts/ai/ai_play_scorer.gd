@@ -770,12 +770,7 @@ static func _score_special(
 		score += board_bonus
 
 	if card.definition.id == &"tf_special_forest_stampede":
-		var braced_enemies: int = 0
-		for enemy: TCGCardInstance in board_state.get_all_creatures(enemy_side):
-			if enemy != null and enemy.is_alive() and enemy.can_be_targeted_by(own_side) \
-					and enemy.stance == Constants.Stance.DEFENSE:
-				braced_enemies += 1
-		score += float(braced_enemies) * FOREST_STAMPEDE_DEFENDER_VALUE
+		score += preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").forward_value(board_state, own_side, true) * DAMAGE_PER_POINT
 
 	# Board-clearing sweepers are the momentum answer, not a damage filler — hold them until the
 	# board is actually getting away from this side. Applied to every whole-enemy-side special

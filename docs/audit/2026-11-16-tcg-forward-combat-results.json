@@ -1,0 +1,736 @@
+{
+  "scope": "TCG line of sight, contact Momentum, Recruit cancellation, Stampede and Rachel forward orders",
+  "engine": "4.7.2.stable.official.ed1daf0bf",
+  "base_commit": "c47eeb49511e0af704939f49b8de3b1aeb4b5729",
+  "forward_combat_checks": 53,
+  "rendered_checks": 13,
+  "rendered_sizes": [
+    [
+      1280,
+      720
+    ],
+    [
+      1920,
+      1080
+    ],
+    [
+      1024,
+      600
+    ],
+    [
+      1024,
+      768
+    ],
+    [
+      600,
+      900
+    ]
+  ],
+  "portrait": "supplemental unsupported diagnostic",
+  "batches": {
+    "tcg-forward-resumed-core": {
+      "visible": false,
+      "audio": "runner default",
+      "engine": "4.7.2.stable.official.ed1daf0bf",
+      "head": "c47eeb49511e0af704939f49b8de3b1aeb4b5729",
+      "git_metadata_available": true,
+      "project": "/home/mara/git/FestQuest2027",
+      "mods": "bundled packs enabled only for: action_ui_context, android_bugs, android_feedback, android_round33, campaign_foresight, card_browser_artwork, card_inspection, cross_ruleset_conformance, elements_chunk_cleanup, elements_customization_overlay, elements_extension, elements_inventory_upgrade, elements_match_recovery, elements_navigation_performance, elements_oracle_extension, elements_polish, elements_recovery_performance, elements_s25_admission, elements_s25_flow, elements_s25_native, elements_s25_quanta, elements_s25_refinement, elements_s25_rendered, elements_season_pages, elements_session_recovery, elements_unsaved_admission, gameplay_device_actions, hover_modes, iconic_elements, iconic_elements_av, iconic_elements_catalogue, iconic_elements_collection, iconic_elements_collection_layout, iconic_elements_editing, iconic_elements_flow, iconic_elements_interactions, iconic_elements_onboarding, iconic_elements_oracle, iconic_elements_privacy, iconic_elements_refresh_work, iconic_elements_resume, iconic_elements_rewards, iconic_elements_symbols, iconic_elements_ui, iconic_elements_ui32, iconic_elements_ux29, illustrated_log, inspection_context, mini_ui_round2, mod_achievements, mod_hierarchy, mod_presentation_api, owned_ui_battles, presentation_model, profile_lifecycle, ruleset_host, ui33",
+      "profile": "new XDG directories per check; no real profile copied",
+      "checks": [
+        {
+          "name": "forward_combat",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 7.28,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_forward_combat.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "forward_combat/output.log",
+          "sha256": "b8fa34f365bb5666f7f46eaa54e427e7dfd6d2b487941f9da7f2063aa7df2e9b"
+        },
+        {
+          "name": "rules",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 5.08,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "--script",
+            "tools/verify_tcg_rules.gd",
+            "--",
+            "--no-mods"
+          ],
+          "log": "rules/output.log",
+          "sha256": "8afefc7cf1ff6b590938b03dd90c2922e77fec0b7331be3b81f880d22193a622"
+        },
+        {
+          "name": "area33",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 4.68,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_area33.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "area33/output.log",
+          "sha256": "93caafb53e1aec0c8da62d2d7748af4af11db484b51187d2876326ed62fdfb93"
+        },
+        {
+          "name": "actions_rng",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 4.93,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_action_rng_contracts.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "actions_rng/output.log",
+          "sha256": "50676bb7afa96ea05c73cabb23de86e56da2ef8327c00d68b5faede1adf92c38"
+        }
+      ],
+      "sources_changed_during_run": [],
+      "pass": true
+    },
+    "tcg-forward-resumed-rendered": {
+      "visible": true,
+      "audio": "Dummy",
+      "engine": "4.7.2.stable.official.ed1daf0bf",
+      "head": "c47eeb49511e0af704939f49b8de3b1aeb4b5729",
+      "git_metadata_available": true,
+      "project": "/home/mara/git/FestQuest2027",
+      "mods": "bundled packs enabled only for: action_ui_context, android_bugs, android_feedback, android_round33, campaign_foresight, card_browser_artwork, card_inspection, cross_ruleset_conformance, elements_chunk_cleanup, elements_customization_overlay, elements_extension, elements_inventory_upgrade, elements_match_recovery, elements_navigation_performance, elements_oracle_extension, elements_polish, elements_recovery_performance, elements_s25_admission, elements_s25_flow, elements_s25_native, elements_s25_quanta, elements_s25_refinement, elements_s25_rendered, elements_season_pages, elements_session_recovery, elements_unsaved_admission, gameplay_device_actions, hover_modes, iconic_elements, iconic_elements_av, iconic_elements_catalogue, iconic_elements_collection, iconic_elements_collection_layout, iconic_elements_editing, iconic_elements_flow, iconic_elements_interactions, iconic_elements_onboarding, iconic_elements_oracle, iconic_elements_privacy, iconic_elements_refresh_work, iconic_elements_resume, iconic_elements_rewards, iconic_elements_symbols, iconic_elements_ui, iconic_elements_ui32, iconic_elements_ux29, illustrated_log, inspection_context, mini_ui_round2, mod_achievements, mod_hierarchy, mod_presentation_api, owned_ui_battles, presentation_model, profile_lifecycle, ruleset_host, ui33",
+      "profile": "new XDG directories per check; no real profile copied",
+      "checks": [
+        {
+          "name": "forward_rendered",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 11.74,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--rendering-method",
+            "gl_compatibility",
+            "--audio-driver",
+            "Dummy",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_forward_rendered.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "forward_rendered/output.log",
+          "sha256": "e0234e89abc39dcba3a095da494efd13836743f256dfc59cdc19d4f1c7b3c34d"
+        }
+      ],
+      "sources_changed_during_run": [],
+      "pass": true
+    },
+    "tcg-forward-resumed-regressions": {
+      "visible": false,
+      "audio": "runner default",
+      "engine": "4.7.2.stable.official.ed1daf0bf",
+      "head": "c47eeb49511e0af704939f49b8de3b1aeb4b5729",
+      "git_metadata_available": true,
+      "project": "/home/mara/git/FestQuest2027",
+      "mods": "bundled packs enabled only for: action_ui_context, android_bugs, android_feedback, android_round33, campaign_foresight, card_browser_artwork, card_inspection, cross_ruleset_conformance, elements_chunk_cleanup, elements_customization_overlay, elements_extension, elements_inventory_upgrade, elements_match_recovery, elements_navigation_performance, elements_oracle_extension, elements_polish, elements_recovery_performance, elements_s25_admission, elements_s25_flow, elements_s25_native, elements_s25_quanta, elements_s25_refinement, elements_s25_rendered, elements_season_pages, elements_session_recovery, elements_unsaved_admission, gameplay_device_actions, hover_modes, iconic_elements, iconic_elements_av, iconic_elements_catalogue, iconic_elements_collection, iconic_elements_collection_layout, iconic_elements_editing, iconic_elements_flow, iconic_elements_interactions, iconic_elements_onboarding, iconic_elements_oracle, iconic_elements_privacy, iconic_elements_refresh_work, iconic_elements_resume, iconic_elements_rewards, iconic_elements_symbols, iconic_elements_ui, iconic_elements_ui32, iconic_elements_ux29, illustrated_log, inspection_context, mini_ui_round2, mod_achievements, mod_hierarchy, mod_presentation_api, owned_ui_battles, presentation_model, profile_lifecycle, ruleset_host, ui33",
+      "profile": "new XDG directories per check; no real profile copied",
+      "checks": [
+        {
+          "name": "forward_combat",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 7.93,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_forward_combat.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "forward_combat/output.log",
+          "sha256": "b8fa34f365bb5666f7f46eaa54e427e7dfd6d2b487941f9da7f2063aa7df2e9b"
+        },
+        {
+          "name": "s25_balance",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 7.48,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_s25_balance.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "s25_balance/output.log",
+          "sha256": "13d4dcea0093d44806e82f5a33ab8781292c82878ac19814ce042e38fd172225"
+        },
+        {
+          "name": "lessons",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 4.78,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_tutorial_contracts.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "lessons/output.log",
+          "sha256": "d8676da71bb335bfda17a5e6f491a4c48fd9e7ea3047b394808156b06a00216a"
+        },
+        {
+          "name": "tcg_match_checkpoint",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 16.17,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_match_checkpoint.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "tcg_match_checkpoint/output.log",
+          "sha256": "7f11d8bec51348569da8bd486e4643e87d855b3b80b06ad54a6194f36b0cd208",
+          "commands": [
+            [
+              "/home/mara/.local/opt/godot-4.7.2/godot",
+              "--headless",
+              "--path",
+              "/home/mara/git/FestQuest2027",
+              "tools/verify_tcg_match_checkpoint.tscn",
+              "--",
+              "--no-mods"
+            ],
+            [
+              "/home/mara/.local/opt/godot-4.7.2/godot",
+              "--headless",
+              "--path",
+              "/home/mara/git/FestQuest2027",
+              "tools/verify_tcg_match_checkpoint.tscn",
+              "--",
+              "--checkpoint-read",
+              "--",
+              "--no-mods"
+            ]
+          ],
+          "stage_returncodes": [
+            0,
+            0
+          ]
+        },
+        {
+          "name": "tcg_save_transport",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 9.24,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_save_transport.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "tcg_save_transport/output.log",
+          "sha256": "03723d8967b0d4b4791d3359abc006054ef837a3878833710cdafca610c7338d"
+        },
+        {
+          "name": "tcg_turn_checkpoint_policy",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 19.78,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_turn_checkpoint_policy.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "tcg_turn_checkpoint_policy/output.log",
+          "sha256": "c1cf8c1700c466273b6fecd66a47258cb664567c8093327d663722f755890722",
+          "commands": [
+            [
+              "/home/mara/.local/opt/godot-4.7.2/godot",
+              "--headless",
+              "--path",
+              "/home/mara/git/FestQuest2027",
+              "tools/verify_tcg_turn_checkpoint_policy.tscn",
+              "--",
+              "--no-mods"
+            ],
+            [
+              "/home/mara/.local/opt/godot-4.7.2/godot",
+              "--headless",
+              "--path",
+              "/home/mara/git/FestQuest2027",
+              "tools/verify_tcg_turn_checkpoint_policy.tscn",
+              "--",
+              "--recover",
+              "--",
+              "--no-mods"
+            ]
+          ],
+          "stage_returncodes": [
+            0,
+            0
+          ]
+        },
+        {
+          "name": "specialized_action_transport",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 7.48,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_specialized_action_transport.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "specialized_action_transport/output.log",
+          "sha256": "f259f6c183b86c199cd38a4b683ac5b56f6cb40d5a204f0022a9cba6f0c57ec6"
+        },
+        {
+          "name": "grave_action_transport",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 7.68,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_grave_action_transport.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "grave_action_transport/output.log",
+          "sha256": "7242fa6cdb88da17c37578387e1b277206ce741b630eb293d6eb6b8754eb8f67"
+        },
+        {
+          "name": "tcg_recovery_compatibility",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 7.48,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_recovery_compatibility.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "tcg_recovery_compatibility/output.log",
+          "sha256": "4d22756077c568faa86313148ea048027d565f861bf2e98f03ac6498452b9233"
+        },
+        {
+          "name": "gameplay_device_actions",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 14.95,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_gameplay_device_actions.tscn"
+          ],
+          "log": "gameplay_device_actions/output.log",
+          "sha256": "292d61d1106cbc113878257834176e7cc29d007bf6fdec22fd46b1ec966781c2"
+        },
+        {
+          "name": "environments",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 7.48,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_environments.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "environments/output.log",
+          "sha256": "28dd89bcaa890dbc37b64d5d8f980ac67f20c5f7b3242610347e00cfbb59c71a"
+        }
+      ],
+      "sources_changed_during_run": [],
+      "pass": true
+    },
+    "tcg-forward-resumed-td": {
+      "visible": false,
+      "audio": "runner default",
+      "engine": "4.7.2.stable.official.ed1daf0bf",
+      "head": "c47eeb49511e0af704939f49b8de3b1aeb4b5729",
+      "git_metadata_available": true,
+      "project": "/home/mara/git/FestQuest2027",
+      "mods": "bundled packs enabled only for: default_startup",
+      "profile": "new XDG directories per check; no real profile copied",
+      "checks": [
+        {
+          "name": "parse",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 40.5,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_scripts_parse.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "parse/output.log",
+          "sha256": "5013746fe6da4a3d26e45342cda670fc4920694a612415c01844f84764e1b0b7"
+        },
+        {
+          "name": "combat",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 4.28,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_td_combat.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "combat/output.log",
+          "sha256": "6eec2840ea0f6b6052124f8d542cb7884d2307d1befd0f6d2e88272abff9d25b"
+        },
+        {
+          "name": "specials",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 4.68,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_td_specials.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "specials/output.log",
+          "sha256": "ebd7a1ade902638abf5059bfbdf53a205d1e03b0a3d6f64331a3c049259af086"
+        },
+        {
+          "name": "waves",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 4.17,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_td_wave_flow.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "waves/output.log",
+          "sha256": "c678d429d665ce68cd642282096707b69db5de694a0cddd3891bee462a18f5c9"
+        }
+      ],
+      "sources_changed_during_run": [],
+      "pass": true
+    },
+    "tcg-forward-shared": {
+      "visible": false,
+      "audio": "runner default",
+      "engine": "4.7.2.stable.official.ed1daf0bf",
+      "head": "c47eeb49511e0af704939f49b8de3b1aeb4b5729",
+      "git_metadata_available": true,
+      "project": "/home/mara/git/FestQuest2027",
+      "mods": "bundled packs enabled only for: action_ui_context, android_bugs, android_feedback, android_round33, campaign_foresight, card_browser_artwork, card_inspection, cross_ruleset_conformance, elements_chunk_cleanup, elements_customization_overlay, elements_extension, elements_inventory_upgrade, elements_match_recovery, elements_navigation_performance, elements_oracle_extension, elements_polish, elements_recovery_performance, elements_s25_admission, elements_s25_flow, elements_s25_native, elements_s25_quanta, elements_s25_refinement, elements_s25_rendered, elements_season_pages, elements_session_recovery, elements_unsaved_admission, gameplay_device_actions, hover_modes, iconic_elements, iconic_elements_av, iconic_elements_catalogue, iconic_elements_collection, iconic_elements_collection_layout, iconic_elements_editing, iconic_elements_flow, iconic_elements_interactions, iconic_elements_onboarding, iconic_elements_oracle, iconic_elements_privacy, iconic_elements_refresh_work, iconic_elements_resume, iconic_elements_rewards, iconic_elements_symbols, iconic_elements_ui, iconic_elements_ui32, iconic_elements_ux29, illustrated_log, inspection_context, mini_ui_round2, mod_achievements, mod_hierarchy, mod_presentation_api, owned_ui_battles, presentation_model, profile_lifecycle, ruleset_host, ui33",
+      "profile": "new XDG directories per check; no real profile copied",
+      "checks": [
+        {
+          "name": "forward_combat",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 7.48,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_forward_combat.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "forward_combat/output.log",
+          "sha256": "74ee041d806d8bb68ad37ce08a1a318bd38ec293126a789806acdcbb204c7613"
+        },
+        {
+          "name": "s25_balance",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 7.28,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_s25_balance.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "s25_balance/output.log",
+          "sha256": "13d4dcea0093d44806e82f5a33ab8781292c82878ac19814ce042e38fd172225"
+        },
+        {
+          "name": "elements_s25_runtime",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 3.92,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_elements_s25_runtime.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "elements_s25_runtime/output.log",
+          "sha256": "56b9951390dbde88244e6aea6ebbbd0323fa434675dc254d2d9f5e764e115c22"
+        },
+        {
+          "name": "elements_s25_inventory",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 4.38,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_elements_s25_inventory.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "elements_s25_inventory/output.log",
+          "sha256": "8334250a70c1e301b78827d0fab6cea48f0bf7f3d19e7707443d0e3383b09f27"
+        },
+        {
+          "name": "elements_s25_match",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 8.79,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_elements_s25_match.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "elements_s25_match/output.log",
+          "sha256": "3055b490216fa3f9c641080e87f10299d1690f68f1f0b2c8fdfefdf8b5a5f574"
+        },
+        {
+          "name": "elements_s25_restart",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 27.68,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_elements_s25_restart.tscn",
+            "--",
+            "--s25-restart=prepare",
+            "--",
+            "--no-mods"
+          ],
+          "log": "elements_s25_restart/output.log",
+          "sha256": "922399faf900df5c2cf058619d68321c2f64ee26ae451c588350aaf4b1555ee0",
+          "commands": [
+            [
+              "/home/mara/.local/opt/godot-4.7.2/godot",
+              "--headless",
+              "--path",
+              "/home/mara/git/FestQuest2027",
+              "tools/verify_elements_s25_restart.tscn",
+              "--",
+              "--s25-restart=prepare",
+              "--",
+              "--no-mods"
+            ],
+            [
+              "/home/mara/.local/opt/godot-4.7.2/godot",
+              "--headless",
+              "--path",
+              "/home/mara/git/FestQuest2027",
+              "tools/verify_elements_s25_restart.tscn",
+              "--",
+              "--s25-restart=recover",
+              "--",
+              "--no-mods"
+            ],
+            [
+              "/home/mara/.local/opt/godot-4.7.2/godot",
+              "--headless",
+              "--path",
+              "/home/mara/git/FestQuest2027",
+              "tools/verify_elements_s25_restart.tscn",
+              "--",
+              "--s25-restart=settle",
+              "--",
+              "--no-mods"
+            ],
+            [
+              "/home/mara/.local/opt/godot-4.7.2/godot",
+              "--headless",
+              "--path",
+              "/home/mara/git/FestQuest2027",
+              "tools/verify_elements_s25_restart.tscn",
+              "--",
+              "--s25-restart=receipt",
+              "--",
+              "--no-mods"
+            ]
+          ],
+          "stage_returncodes": [
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "sources_changed_during_run": [],
+      "pass": true
+    }
+  },
+  "remaining": [
+    "Full-field simulation and final outcome report",
+    "Optional fresh Linux export",
+    "Physical Android/touch/controller acceptance",
+    "Development-only Elements native selector requires separate development artifact"
+  ]
+}

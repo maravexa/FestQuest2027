@@ -112,3 +112,5 @@ Copy [TEMPLATE.md](TEMPLATE.md) to begin a new record.
 - [0201: Sealed Elements S25 source snapshot](0201-sealed-elements-source-snapshot.md).
 
 - [0202: TCG side environments and upkeep pulses](0202-tcg-side-environments.md).
+
+- [0203: TCG line of sight and forward orders](0203-tcg-line-of-sight-and-orders.md)

@@ -29,6 +29,9 @@ func _ready() -> void:
 	draft.spawn_point_cost = 4
 	draft.defense_ability.keyword = &"RESIST_RANGED"
 	draft.defense_ability.keyword_value = 33
+	draft.passive_ability.keyword = &"MOMENTUM_CANCEL"
+	draft.passive_ability.keyword_value = 2
+	draft.keywords.append(&"MOMENTUM_CANCEL")
 	var workflow = preload("res://icons_tcg/scripts/editor/card_save_workflow.gd")
 	var saved: Dictionary = workflow.save_mod(draft, null, "balance_test", "user://balance_test_mod")
 	check("editor saves custom card to disk", saved.error == OK)
@@ -36,11 +39,13 @@ func _ready() -> void:
 	check("editor reopens one custom card", loaded.error == OK and loaded.cards.size() == 1)
 	var converted: CardDefinition = ModLoader._convert_mod_card(loaded.cards[0], "balance_test")
 	check("ModLoader preserves authored price and resistance", converted != null and converted.spawn_point_cost == 4 and converted.defense_ability.keyword == &"RESIST_RANGED" and converted.defense_ability.keyword_value == 33)
+	check("custom Momentum Cancel keyword/count survives real mod save/reopen", converted.passive_ability.keyword == &"MOMENTUM_CANCEL" and converted.passive_ability.keyword_value == 2)
 	var prepared: CardDefinition = workflow.prepare_core_card(draft, draft, "balance_round_trip", [])
 	check("core editor copy preserves authored price", prepared.spawn_point_cost == 4)
 	check("core workflow saves a detached resource in the test profile", workflow.save_core(prepared, "user://balance_core_card.tres") == OK)
 	var core_reloaded: CardDefinition = load("user://balance_core_card.tres")
 	check("core resource reload preserves price and resistance", core_reloaded.spawn_point_cost == 4 and core_reloaded.defense_ability.keyword == &"RESIST_RANGED" and core_reloaded.defense_ability.keyword_value == 33)
+	check("custom Momentum Cancel keyword/count survives core save/reopen", core_reloaded.passive_ability.keyword == &"MOMENTUM_CANCEL" and core_reloaded.passive_ability.keyword_value == 2)
 	var payload: Dictionary = loaded.cards[0].duplicate(true)
 	payload.spawn_point_cost = 99
 	check("invalid custom price rejected", not CustomCardCodec.validate_authored_json(payload).is_empty())

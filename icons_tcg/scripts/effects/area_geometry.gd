@@ -38,10 +38,8 @@ static func entries(board: TCGBoardState, center: TCGCardInstance, pattern: int,
 static func momentum_candidates(board: TCGBoardState, pos: Dictionary) -> Array[TCGCardInstance]:
 	var out: Array[TCGCardInstance] = []
 	if pos.is_empty() or int(pos.row) != Constants.BoardRow.FRONT: return out
-	var columns: Array = [3, 5] if int(pos.slot) == 4 else [int(pos.slot)]
-	for x: int in columns:
-		var card := occupant(board, bool(pos.is_player), Constants.BoardRow.BACK, x)
-		if collateral(card, not bool(pos.is_player)): out.append(card)
+	var card := occupant(board, bool(pos.is_player), Constants.BoardRow.BACK, int(pos.slot))
+	if collateral(card, not bool(pos.is_player)): out.append(card)
 	return out
 static func pattern(attacker: TCGCardInstance) -> int:
 	var ability := attacker.get_active_ability()
@@ -63,3 +61,67 @@ static func best_direction(board: TCGBoardState, attacker: TCGCardInstance, targ
 			score += minf(float(resolved.get("damage", 0)), entry.creature.current_hp + entry.creature.current_shield)
 		if score > best_score: best_score = score; best = direction
 	return best
+
+## Opposing front bodies occlude rays to the back rank. Source front/back depths are 1/0,
+## defending front/back depths 2/3. Friendly bodies do not occlude outgoing attacks.
+## At an exact boundary either open neighbouring cell supplies a clear diagonal lane.
+static func has_line_of_sight(board: TCGBoardState, attacker: TCGCardInstance, target: TCGCardInstance) -> bool:
+	var destination := board.find_card_position(target)
+	if destination.is_empty() or int(destination.row) == Constants.BoardRow.FRONT:
+		return true
+	var defending_side: bool = bool(destination.is_player)
+	var origin := board.find_card_position(attacker)
+	if origin.is_empty():
+		# Off-board analysis has no ray origin; do not promise a lane past an occupied front.
+		for x: int in range(9):
+			if _screens_lane(board, defending_side, x, attacker.controller_is_player): return false
+		return true
+	var origin_depth: int = 1 if int(origin.row) == Constants.BoardRow.FRONT else 0
+	var denominator: int = 3 - origin_depth
+	var numerator: int = column(int(origin.row), int(origin.slot)) + (2 - origin_depth) * column(int(destination.row), int(destination.slot))
+	var nearest: int = (2 * numerator + denominator) / (2 * denominator)
+	if 2 * numerator % (2 * denominator) == denominator:
+		return not _screens_lane(board, defending_side, nearest - 1, attacker.controller_is_player) or not _screens_lane(board, defending_side, nearest, attacker.controller_is_player)
+	return not _screens_lane(board, defending_side, nearest, attacker.controller_is_player)
+
+static func _screens_lane(board: TCGBoardState, side: bool, x: int, actor: bool) -> bool:
+	var card := occupant(board, side, Constants.BoardRow.FRONT, x)
+	return card != null and card.is_alive() and card.can_be_targeted_by(actor)
+
+## A fixed-column strike never jumps to another lane or the player identity. Taunt/fixation
+## may prevent a strike but never redirect an order sideways. DIRECT cannot skip a near body.
+static func forward_target(board: TCGBoardState, actor: TCGCardInstance) -> TCGCardInstance:
+	var origin := board.find_card_position(actor)
+	if origin.is_empty(): return null
+	var x := column(int(origin.row), int(origin.slot))
+	for rank: int in [Constants.BoardRow.FRONT, Constants.BoardRow.BACK]:
+		var target := occupant(board, not actor.controller_is_player, rank, x)
+		if target == null or not target.is_alive() or not target.can_be_targeted_by(actor.controller_is_player): continue
+		return target if target in board.get_ordinary_attack_targets(actor, actor.controller_is_player) else null
+	return null
+
+static func can_take_order(creature: TCGCardInstance) -> bool:
+	if creature != null and creature.net_display: return creature.net_order_ready
+	return creature != null and creature.is_alive() and creature.creature_state == Constants.CreatureState.AWAKE and not creature.environment_protected and not creature.is_frozen and not creature.has_active_stance_keyword(&"UNTARGETABLE") and creature.get_effective_speed() > 0
+
+static func ordered_actors(board: TCGBoardState, side: bool, beasts_only := false) -> Array[TCGCardInstance]:
+	var result: Array[TCGCardInstance] = []
+	for row: Array in [board.get_front_row(side), board.get_back_row(side)]:
+		for creature: TCGCardInstance in row:
+			if not can_take_order(creature): continue
+			if beasts_only and creature.definition.subclass.to_lower() != "beast": continue
+			result.append(creature)
+	return result
+
+## Formation is sampled before the hit. A lethal primary never cancels follow-through.
+static func adjacent_friend_count(board: TCGBoardState, target: TCGCardInstance) -> int:
+	var pos := board.find_card_position(target)
+	if pos.is_empty(): return 0
+	var count := 0
+	for ally: TCGCardInstance in board.get_adjacent_creatures(target):
+		var other := board.find_card_position(ally)
+		if ally.is_alive() and ally.controller_is_player == target.controller_is_player and not other.is_empty() and absi(column(int(other.row), int(other.slot)) - column(int(pos.row), int(pos.slot))) == 1: count += 1
+	return count
+
+static func cancels_momentum(board: TCGBoardState, target: TCGCardInstance) -> bool:
+	return target != null and target.is_alive() and target.has_keyword(&"MOMENTUM_CANCEL") and adjacent_friend_count(board, target) >= maxi(1, target.get_keyword_count(&"MOMENTUM_CANCEL"))

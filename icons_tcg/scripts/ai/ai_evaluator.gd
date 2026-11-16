@@ -230,3 +230,13 @@ static func evaluate_element_target_priority(target: TCGCardInstance) -> float:
 	if tick_damage > 0 and tick_damage >= target.current_hp:
 		return -5.0  # Will die to ticks, don't waste an attack
 	return 0.0
+
+static func momentum_value(attacker: TCGCardInstance, target: TCGCardInstance, board: TCGBoardState) -> float:
+	if board == null or not attacker.has_keyword(&"MOMENTUM"): return 0.0
+	var primary: Dictionary = AttackOutcome.predict(attacker, target, board)
+	if primary.is_heal or int(primary.damage) <= 0: return 0.0
+	var value := 0.0
+	for hop: Dictionary in EffectMomentum.preview_chain(attacker, target, int(primary.damage), board, board.find_card_position(target), not bool(primary.kills)):
+		var recipient: TCGCardInstance = hop.target
+		value += float(hop.damage) * (1.0 - float(primary.dodge)) * (1.0 - recipient.get_dodge_chance())
+	return value

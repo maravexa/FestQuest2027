@@ -1128,6 +1128,7 @@ func _connect_signals() -> void:
 	match_manager.poison_tick.connect(_results.on_poison_tick)
 	match_manager.storm_tick.connect(_results.on_storm_tick)
 	match_manager.environment_pulse.connect(_results.on_environment_pulse)
+	match_manager.forward_order_started.connect(_results.on_forward_order_started)
 	match_manager.sanguine_drain.connect(_results.on_sanguine_drain)
 
 	# Direct player damage
@@ -2741,6 +2742,9 @@ func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_playe
 	# the only natural self-target gesture. Ask explicitly so mouse, controller, and touchscreen users
 	# can heal the caster without losing the safe deselect path.
 	if creature == selected_attacker:
+		if preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").has_forward_command(creature) and match_manager.validate_attack(true, creature, creature.stance, creature).ok:
+			_execute_player_attack(creature)
+			return
 		if creature != null and creature.can_attack() \
 				and creature.get_active_element() == Constants.ElementType.HEAL \
 				and creature in preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").friendly_heal_targets(creature, match_manager.board_state):
@@ -3121,6 +3125,10 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 		var idx: int = slot_info["index"]
 		if idx >= 0 and idx < slots.size():
 			slots[idx].set_highlight("selected")
+
+	if preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").has_forward_command(attacker):
+		if preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").can_command(attacker, match_manager.board_state): _game_board.highlight_valid_targets([attacker], "has_ability")
+		return
 
 	var valid_targets: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(attacker, true)
 	var all_enemies: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(false)

@@ -73,6 +73,7 @@ signal direct_damage_dealt(attacker: TCGCardInstance, target_is_player: bool, da
 signal burn_tick(creature: TCGCardInstance, stacks: int, result: Dictionary)
 signal poison_tick(creature: TCGCardInstance, stacks: int, result: Dictionary)
 signal storm_tick(creature: TCGCardInstance, stacks: int, result: Dictionary)
+signal forward_order_started(source: TCGCardInstance, kind: StringName, participants: int)
 signal environment_pulse(side: bool, effect: Dictionary, results: Dictionary)
 signal sanguine_drain(creature: TCGCardInstance, stacks: int)
 signal deckout_damage(is_player: bool, damage: int)
@@ -1341,6 +1342,10 @@ func _resolve_special_play(
 		if splash_target != null and splash.get("result", {}).get("killed", false):
 			_handle_creature_death(splash_target)
 
+	# The flat wave and ordinary death triggers settle before fixed-column Beast strikes.
+	if bool(results.get("forward_beasts", false)):
+		_resolve_forward_order(special_card, true)
+
 	hand.remove_at(hand_index)
 	var cost: int = spawn_cost_for(special_card, side)
 	active_spawn_points -= cost
@@ -1647,6 +1652,8 @@ func validate_attack(side: bool, attacker: TCGCardInstance, chosen_stance: Const
 		return {"ok": false, "reason": &"invalid_stance"}
 	if not attacker.can_attack():
 		return {"ok": false, "reason": &"attacker_unavailable"}
+	if AuthoredActions.has_forward_command(attacker, chosen_stance):
+		return {"ok": target == attacker and AuthoredActions.can_command(attacker, board_state), "reason": &"" if target == attacker and AuthoredActions.can_command(attacker, board_state) else &"invalid_command"}
 	# A null target means "attack the undefended opponent face" — the player manually directs an
 	# attacker (e.g. a healer or RAISE_DEAD creature held in COMBAT_IDLE) at the player square instead
 	# of using its non-damage action. Only legal when no creature can defend, so a stray null can't
@@ -1661,7 +1668,7 @@ func validate_attack(side: bool, attacker: TCGCardInstance, chosen_stance: Const
 		return {"ok": true, "reason": &""}
 	var authored_heal: bool = AuthoredActions.has_adjacent_heal(attacker, chosen_stance)
 	var valid_targets: Array[TCGCardInstance] = AuthoredActions.adjacent_heal_targets(attacker, board_state) \
-		if authored_heal else board_state.get_ordinary_attack_targets(attacker, side)
+		if authored_heal else board_state.get_ordinary_attack_targets(attacker, side, chosen_stance)
 	if valid_targets.has(target):
 		return {"ok": true, "reason": &""}
 	if authored_heal:
@@ -2393,6 +2400,10 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 					if amplify_result.ok:
 						continue
 
+			if AuthoredActions.has_forward_command(attacker, Constants.Stance.ATTACK) and AuthoredActions.can_command(attacker, board_state) and AuthoredActions.command_value(attacker, board_state) > 0.0:
+				var commanded: Dictionary = _commit_attack(side, attacker, Constants.Stance.ATTACK, attacker, false)
+				if commanded.ok: continue
+
 			# The Medic's weapon can change a friendly area heal into an enemy attack.
 			# Select its planned stance before collecting that action's legal target scope.
 			if AuthoredActions.is_adjacent_healer(attacker):
@@ -2449,6 +2460,8 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 							if not _ai_turn_is_current(generation, turn, side):
 								return
 						continue
+
+				if AuthoredActions.has_forward_command(attacker, Constants.Stance.ATTACK): break
 
 				# No target usually means an open face, unless another targetable body still screens it
 				# under the row rule. Protected creatures never block the identity square.
@@ -2824,7 +2837,7 @@ static func _make_preview(
 ##   ROTBORN → undead phys resist → take_damage → elements → LIFESTEAL →
 ##   PARRY → PIP_MELEE → kill/LOOT/momentum
 ## bonus_damage is added at step 3 for LAUNCHER launch attacks (sacrifice HP contribution).
-func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_damage: int = 0, is_counter: bool = false, direction: int = 1) -> void:
+func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_damage: int = 0, is_counter: bool = false, direction: int = 1, allow_command: bool = true) -> void:
 	board_state.bind_card(attacker)
 	board_state.bind_card(target)
 	# Every damage number below is computed from effective stats, so the aura caches must be current
@@ -2833,7 +2846,15 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# stance change can add or remove a stance-gated aura on the whole side.
 	board_state.refresh_all_auras()
 
+	if allow_command and not is_counter and AuthoredActions.has_forward_command(attacker) and target == attacker:
+		_resolve_forward_order(attacker, false)
+		return
+
 	var attack_element: Constants.ElementType = attacker.get_active_element()
+	var momentum_active: bool = attacker.has_keyword(&"MOMENTUM")
+	var momentum_pos: Dictionary = board_state.find_card_position(target)
+	var momentum_canceled: bool = preload("res://icons_tcg/scripts/effects/area_geometry.gd").cancels_momentum(board_state, target)
+	var momentum_type: int = attacker.get_active_attack_type()
 	var action_ability: CardAbility = attacker.get_active_ability()
 	_grant_attack_turn_buffs(attacker)
 	if AuthoredActions.has_adjacent_heal(attacker):
@@ -3266,31 +3287,12 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		if attacker.has_keyword(&"LOOT"):
 			_resolve_loot(attacker, target)
 
-		# Capture killed target's board position BEFORE death removes it from the board.
-		# EffectMomentum.resolve_chain looks up the killed slot to find the next target in
-		# the rank behind it; if the card is already gone the lookup returns empty and the effect
-		# cannot locate a follow-through recipient.
-		var pre_death_pos: Dictionary = {}
-		if attacker.is_alive() and attacker.has_keyword(&"MOMENTUM") and damage_result["overkill"] > 0:
-			pre_death_pos = board_state.find_card_position(target)
-
 		# Soul Trap is priced from the defeated body, before its death removes it from the board.
 		# This is the same visible card cost a player paid (common minion 1, odd 2, Icon 3), not
 		# an arbitrary reward scale and not a delayed next-turn bonus.
 		var defeated_spawn_cost: int = target.get_spawn_cost()
 		_handle_creature_death(target)
 		_grant_kill_overshield(attacker)
-
-		# MOMENTUM chain
-		if attacker.is_alive() and attacker.has_keyword(&"MOMENTUM") and damage_result["overkill"] > 0:
-			var chain_results: Array[Dictionary] = EffectMomentum.resolve_chain(
-				attacker, target, damage_result["overkill"], board_state, pre_death_pos
-			)
-			for cr: Dictionary in chain_results:
-				if cr.get("killed", false) and cr["target"] != null:
-					_handle_creature_death(cr["target"])
-					_grant_kill_overshield(attacker)
-			momentum_chain.emit(attacker, target, pre_death_pos, chain_results)
 
 		# BLOODLUST: authored permanent attack on kill (survives aura recalculation)
 		if attacker.is_alive() and attacker.has_keyword(&"BLOODLUST"):
@@ -3331,6 +3333,20 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			if reaped > 0:
 				_record_healing(attacker, reaped)
 			soul_reaper_triggered.emit(attacker, reaped)
+
+	# A formed surviving carrier stops this hit; other landed hits continue one rank.
+	# Capture and use the original attack element/type, even if defensive reactions changed gear.
+	if attacker.is_alive() and momentum_active and effective_damage > 0 and (not momentum_canceled or bool(damage_result["killed"])):
+		var chain_results: Array[Dictionary] = EffectMomentum.resolve_chain(attacker, target, effective_damage, board_state, momentum_pos, int(attack_element), momentum_type)
+		for cr: Dictionary in chain_results:
+			var recipient: TCGCardInstance = cr.get("target")
+			if recipient == null: continue
+			stats.record_damage_dealt(attacker.controller_is_player, attack_element, int(cr.get("damage", 0)))
+			_record_resisted(recipient, int(cr.get("resisted", 0)))
+			if bool(cr.get("killed", false)):
+				_handle_creature_death(recipient)
+				_grant_kill_overshield(attacker)
+		if not chain_results.is_empty(): momentum_chain.emit(attacker, target, momentum_pos, chain_results)
 
 	# Step 16: STUN — on-hit stun proc (only if target survived the attack)
 	if target.is_alive():
@@ -3488,6 +3504,7 @@ func _resolve_splash_heal(attacker: TCGCardInstance, primary_target: TCGCardInst
 
 ## Resolves direct damage to player HP when no creatures to target.
 func _resolve_direct_player_damage(attacker: TCGCardInstance, target_is_player: bool) -> int:
+	if AuthoredActions.has_forward_command(attacker): return 0
 	_grant_attack_turn_buffs(attacker)
 	var effective_attack: int = attacker.get_effective_attack()
 	var element: Constants.ElementType = attacker.get_active_element()
@@ -4689,3 +4706,18 @@ func _resolve_storm_arc(source: TCGCardInstance) -> void:
 	result["arc_target"] = target
 	result["consumed"] = 1
 	storm_tick.emit(target, stacks, result)
+
+## Orders are atomic, nonrecursive bonus strikes. Snapshot actors once, then recheck live
+## readiness/ownership and choose each nearest same-column target after earlier deaths.
+func _resolve_forward_order(source: TCGCardInstance, beasts_only: bool) -> void:
+	var side: bool = source.controller_is_player
+	var geometry = preload("res://icons_tcg/scripts/effects/area_geometry.gd")
+	var actors: Array[TCGCardInstance] = geometry.ordered_actors(board_state, side, beasts_only)
+	forward_order_started.emit(source, &"STAMPEDE" if beasts_only else &"COMMAND", actors.size())
+	for actor: TCGCardInstance in actors:
+		if match_state != MatchState.IN_PROGRESS or not board_state.get_all_creatures(side).has(actor) or not geometry.can_take_order(actor): continue
+		var target: TCGCardInstance = geometry.forward_target(board_state, actor)
+		if target == null: continue
+		_resolve_attack(actor, target, 0, false, 1, false)
+		_cleanup_dead_creatures()
+		if _check_hp_death(): return

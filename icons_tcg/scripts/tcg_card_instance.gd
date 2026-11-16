@@ -343,6 +343,7 @@ var net_display: bool = false
 var net_attack: int = 0      ## Authoritative effective attack (display mode)
 var net_shield: int = 0      ## Authoritative effective shield (display mode)
 var net_speed: int = 0       ## Authoritative effective speed (display mode)
+var net_order_ready: bool = false
 var net_can_attack: bool = false  ## Authoritative can_attack() (display mode)
 var net_can_surface: bool = false  ## Authoritative can_surface_to_attack() (display mode)
 var net_spawn_cost: int = -1      ## Authoritative turn price for a revealed hand card

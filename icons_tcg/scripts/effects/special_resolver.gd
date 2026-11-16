@@ -20,7 +20,10 @@ static func effect_profile(card_def: CardDefinition) -> Dictionary:
 	var profile: Dictionary = SpecialEffects.profile(card_def)
 	if card_def == null:
 		return profile
-	if card_def.id == &"mg_special_arcane_barrier":
+	if card_def.id == &"tf_special_forest_stampede":
+		profile.erase("force_attack_stance")
+		profile["forward_beasts"] = true
+	elif card_def.id == &"mg_special_arcane_barrier":
 		profile.erase("buffs")
 		profile["environment_turns"] = 2
 	elif card_def.id in [&"mg_special_blizzard", &"mg_special_firestorm", &"mg_special_thunderstorm"]:
@@ -455,12 +458,8 @@ static func resolve_special(
 
 		# ── Trashfighters ──────────────────────────────────────────────────
 		&"tf_special_forest_stampede":
-			# Reverse Graceful Transitions: the melee wave hits first, then surviving defenders are
-			# driven into ATTACK stance so the caster's following combat wave finds their guard down.
 			_aoe_damage(enemies, special_element, int(profile["damage"]), int(profile.get("stacks", 0)), results, special_attack_type)
-			for enemy: TCGCardInstance in enemies:
-				if enemy.is_alive() and enemy.stance == Constants.Stance.DEFENSE:
-					enemy.switch_stance(Constants.Stance.ATTACK)
+			results["forward_beasts"] = true
 			results["special_effect"] = "forest_stampede"
 
 		&"tf_special_noxmist":

@@ -693,20 +693,24 @@ func has_face_blocker(defending_player: bool) -> bool:
 	return false
 
 ## Returns valid attack targets for the given attacker.
-## Front-row-first rule: back row only targetable if front empty or attacker has DIRECT.
+## Back-rank access follows attacker-to-target line of sight; DIRECT bypasses cover.
 ## DIRECT attackers can target any creature on the field (bypasses front-row-first rule).
 ## PORTAL creatures, spawn-protected creatures, UNTARGETABLE creatures, and
 ## STEALTH_100 (first turn) creatures are invisible to targeting (see can_be_targeted()).
 ## TAUNT creatures must be targeted first if present.
 ## Board awareness (UNTARGETABLE_UNTIL_LAST etc.) is refreshed here so game logic and AI see correct state.
 func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> Array[TCGCardInstance]:
+	if preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").has_forward_command(attacker):
+		var commands: Array[TCGCardInstance] = []
+		if preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").can_command(attacker, self): commands.append(attacker)
+		return commands
 	if preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").has_adjacent_heal(attacker):
 		return preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").adjacent_heal_targets(attacker, self)
 	return get_ordinary_attack_targets(attacker, is_player_attacking)
 
 
 ## Enemy creature targets for a normal attack, before authored friendly-action overrides.
-func get_ordinary_attack_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> Array[TCGCardInstance]:
+func get_ordinary_attack_targets(attacker: TCGCardInstance, is_player_attacking: bool, chosen_stance: int = -1) -> Array[TCGCardInstance]:
 	var defending_player: bool = not is_player_attacking
 
 	# Refresh board awareness for all defending creatures so UNTARGETABLE_UNTIL_LAST and similar
@@ -714,6 +718,11 @@ func get_ordinary_attack_targets(attacker: TCGCardInstance, is_player_attacking:
 	# the UI board controller hasn't had a chance to push an update (e.g. AI targeting).
 	for card: TCGCardInstance in _creatures_for(defending_player):
 		card.update_board_awareness(self, defending_player)
+
+	var prior_stance: int = attacker.stance
+	if chosen_stance >= 0: attacker.stance = chosen_stance
+	var has_direct: bool = attacker.has_keyword(&"DIRECT")
+	attacker.stance = prior_stance
 
 	# TAUNT_ON_HIT — a transfixed attacker must spend its attack on the creature that mesmerized it.
 	# Checked FIRST, ahead of both the front-row rule and DIRECT: the lock is on this one attacker
@@ -724,12 +733,12 @@ func get_ordinary_attack_targets(attacker: TCGCardInstance, is_player_attacking:
 	if attacker.mesmerized_by != null:
 		var mesmerizer: TCGCardInstance = attacker.mesmerized_by
 		if mesmerizer.is_alive() and _can_attacker_target(attacker, mesmerizer) \
-				and _creatures_for(defending_player).has(mesmerizer):
+				and _creatures_for(defending_player).has(mesmerizer) \
+				and (has_direct or preload("res://icons_tcg/scripts/effects/area_geometry.gd").has_line_of_sight(self, attacker, mesmerizer)):
 			var transfixed: Array[TCGCardInstance] = [mesmerizer]
 			return transfixed
 		attacker.mesmerized_by = null
 
-	var has_direct: bool = attacker.has_keyword(&"DIRECT")
 
 	var front: Array = _front(defending_player)
 	var back: Array = _back(defending_player)
@@ -741,7 +750,7 @@ func get_ordinary_attack_targets(attacker: TCGCardInstance, is_player_attacking:
 
 	var back_targets: Array[TCGCardInstance] = []
 	for card in back:
-		if card != null and _can_attacker_target(attacker, card):
+		if card != null and _can_attacker_target(attacker, card) and (has_direct or preload("res://icons_tcg/scripts/effects/area_geometry.gd").has_line_of_sight(self, attacker, card)):
 			back_targets.append(card)
 
 	# DIRECT keyword bypasses the front-row-first rule — the attacker may target any
@@ -763,14 +772,10 @@ func get_ordinary_attack_targets(attacker: TCGCardInstance, is_player_attacking:
 		# row-aware has_face_blocker() query. A protected creature cannot also screen the identity.
 		return all_targets
 
-	# Front row first: only target back row if front is empty
-	if not front_targets.is_empty():
-		# Check for TAUNT within front row targets
-		var taunt_targets: Array[TCGCardInstance] = front_targets.filter(func(c: TCGCardInstance) -> bool: return c.has_keyword(&"TAUNT"))
-		if not taunt_targets.is_empty():
-			return taunt_targets  # MUST target a TAUNT creature
-		return front_targets
-	return back_targets
+	var visible: Array[TCGCardInstance] = front_targets + back_targets
+	var taunts: Array[TCGCardInstance] = visible.filter(func(c: TCGCardInstance) -> bool: return c.has_keyword(&"TAUNT"))
+	return taunts if not taunts.is_empty() else visible
+
 
 
 ## Attacker-specific target restrictions belong here, beside front-rank and DIRECT resolution, so

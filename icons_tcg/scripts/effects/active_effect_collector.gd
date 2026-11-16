@@ -93,6 +93,11 @@ static func collect(creature: TCGCardInstance, board_state: TCGBoardState, is_pl
 	_collect_living_type(creature, effects)
 	_collect_abilities(creature, effects)
 	_collect_mitigation(creature, effects)
+	if creature.has_keyword(&"MOMENTUM_CANCEL"):
+		var threshold: int = maxi(1, creature.get_keyword_count(&"MOMENTUM_CANCEL"))
+		var active: bool = board_state != null and preload("res://icons_tcg/scripts/effects/area_geometry.gd").cancels_momentum(board_state, creature)
+		effects.append(_entry(CAT_DEFENSE, "Momentum Cancel", "Active: stops Momentum if this creature survives" if active else "Requires %d adjacent friendlies; a lethal hit continues" % threshold, NO_DURATION, creature.definition.card_name, EffectSource.SELF))
+
 	_collect_derived_stats(creature, effects)
 	_collect_status(creature, effects)
 	_collect_element_stacks(creature, effects)

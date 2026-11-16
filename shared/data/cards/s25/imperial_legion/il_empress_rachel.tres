@@ -13,7 +13,7 @@ zoom = 1.4
 [sub_resource type="Resource" id="Resource_qo4he"]
 script = ExtResource("2_ability")
 ability_name = "Command"
-description = "+1 DMG to all allies"
+description = "Command: select Rachel again in ATTACK to order all ready friendly creatures forward once in their columns. Rachel spends one action; allies gain bonus attacks. +1 DMG to allies."
 keyword = &"VALOR"
 damage_modifier = 3
 keyword_value = 1

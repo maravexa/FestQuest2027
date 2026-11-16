@@ -58,6 +58,7 @@ func setup(mm: TCGMatchManager) -> void:
 	mm.poison_tick.connect(_on_poison_tick)
 	mm.storm_tick.connect(_on_storm_tick)
 	mm.environment_pulse.connect(_on_environment_pulse)
+	mm.forward_order_started.connect(_on_forward_order_started)
 	mm.sanguine_drain.connect(_on_sanguine_drain)
 	mm.deckout_damage.connect(_on_deckout_damage)
 	mm.despawn_applied.connect(_on_despawn_applied)
@@ -324,3 +325,6 @@ func _on_stun_keyword_triggered(attacker: TCGCardInstance, target: TCGCardInstan
 func _on_environment_pulse(_side: bool, effect: Dictionary, results: Dictionary) -> void:
 	for hit: Dictionary in results.get("targets_hit", []):
 		_record(&"special", null, hit.get("creature"), StringName(effect.id), int(hit.get("damage", 0)), int(effect.element), {"environment": str(effect.name), "upkeep": true, "result": hit.get("result", {})})
+
+func _on_forward_order_started(source: TCGCardInstance, kind: StringName, participants: int) -> void:
+	_record(&"forward_order", source, null, &"", participants, -1, {"order_kind": str(kind)})

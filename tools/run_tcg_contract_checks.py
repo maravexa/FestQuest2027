@@ -249,6 +249,8 @@ CHECKS = {
     "ward": (["tools/verify_tcg_preview_ward_contract.tscn"], r"^TCG WARD PREVIEW CONTRACT: PASS \(0 failures\)$"),
     "s25_balance_editor": (["tools/verify_tcg_balance_editor.tscn"], r"^TCG BALANCE EDITOR: PASS \(0 failures\)$"),
     "environments_rendered": (["tools/verify_tcg_environments_rendered.tscn"], r"^TCG ENVIRONMENTS RENDERED: [0-9]+ checks; 0 failures$"),
+    "forward_rendered": (["tools/verify_tcg_forward_rendered.tscn"], r"^TCG FORWARD RENDERED: [0-9]+ checks; 0 failures$"),
+    "forward_combat": (["tools/verify_tcg_forward_combat.tscn"], r"^TCG FORWARD COMBAT: [0-9]+ checks; 0 failures$"),
     "environments": (["tools/verify_tcg_environments.tscn"], r"^TCG ENVIRONMENTS: [0-9]+ checks; 0 failures$"),
     "s25_balance": (["tools/verify_tcg_s25_balance.tscn"], r"^TCG S25 BALANCE: PASS \(0 failures\)$"),
     "rules": (["--script", "tools/verify_tcg_rules.gd"], r"^FAILURES: none$"),
@@ -265,7 +267,7 @@ CHECKS = {
     "tutorial": (["tools/verify_tutorial.tscn"], r"^RESULT: PASS$"),
     "help": (["tools/verify_help_menu.tscn"], r"^RESULT: PASS$"),
 }
-VISIBLE_ONLY_CHECKS: set[str] = {"environments_rendered", "brawl_rendered", "elements_s25_rendered", "empire_rendered"}
+VISIBLE_ONLY_CHECKS: set[str] = {"forward_rendered", "environments_rendered", "brawl_rendered", "elements_s25_rendered", "empire_rendered"}
 ERROR_LINE = re.compile(r"(?:SCRIPT ERROR:|(?:^|\s)ERROR:|^\s*FAIL\b|^RESULT: FAIL)", re.MULTILINE)
 
 

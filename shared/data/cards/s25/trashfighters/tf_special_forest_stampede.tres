@@ -10,8 +10,10 @@ focal_point = Vector2(0.34791562, 0.7359556)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "3 PHYSICAL MELEE DMG to all enemies
-DEF stance targets switch to ATTACK stance"
+description = "3 PHYSICAL MELEE DMG to all enemy creatures, then each ready friendly Beast makes one bonus attack straight forward in its column. Normal attack allowance is unchanged."
+damage_modifier = 3
+element = 5
+stack_count = 0
 
 [resource]
 script = ExtResource("1_carddef")

@@ -627,6 +627,7 @@ func creature_completion_goldens(backend:RefCounted,definitions:Array)->void:
  victim=TCGCardInstance.create_from_definition(definition,false);victim.current_hp=1;victim.creature_state=Constants.CreatureState.AWAKE
  var rear:=TCGCardInstance.create_from_definition(definition,false);rear.creature_state=Constants.CreatureState.AWAKE
  manager.board_state.place_creature(victim,Constants.BoardRow.FRONT,3,false);manager.board_state.place_creature(rear,Constants.BoardRow.BACK,1,false)
+ var source_carry:int=manager.preview_attack(acrobat,victim,false).damage
  manager._resolve_attack(acrobat,victim)
  mapping=completion_mapping(definitions,"bc_skydancer");completion_start(backend,int(mapping.code),1)
  actor=completion_spawn(backend,int(mapping.code),0,7);body=completion_spawn(backend,1502,1,0);foe=completion_spawn(backend,1502,1,7)
@@ -634,5 +635,6 @@ func creature_completion_goldens(backend:RefCounted,definitions:Array)->void:
  backend.request({"cmd":"sandbox","operation":"edit_card","uid":foe,"hp":30,"max_hp":30,"attack":0})
  backend.request({"cmd":"action","type":"stance","side":0,"source_uid":actor,"stance":0})
  var momentum:Dictionary=backend.request({"cmd":"action","type":"attack","side":0,"source_uid":actor,"target_uid":body})
- check(momentum.get("ok",false) and int(momentum.state.players[1].creatures[0].hp)==rear.current_hp and rear.current_hp==27,"actual source/native one-recipient Momentum overkill agrees at matched front/back columns")
+ check(momentum.get("ok",false) and int(momentum.state.players[1].creatures[0].hp)==27,"sealed native retains its frozen one-recipient overkill Momentum")
+ check(rear.current_hp==30-source_carry,"TCG contact Momentum deliberately retains its separate full-hit rule")
  manager.free()

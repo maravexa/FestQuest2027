@@ -127,7 +127,7 @@ const SCENARIOS: Dictionary = {
 		"ally": [{"slot": 2, "card": "il_huntress", "stance": Constants.Stance.ATTACK}],
 		"ally_back": [{"slot": 0, "card": "mg_heal_mage_misha", "stance": Constants.Stance.ATTACK}],
 		"enemy": [],
-		"steps": [{"do": "attack", "from": "b0", "to": "a2"}, {"do": "caption", "text": "The remaining damage reaches only the Icon behind the defeated Minion."}],
+		"steps": [{"do": "attack", "from": "b0", "to": "a2"}, {"do": "caption", "text": "Momentum carries the hit straight back to the Icon in the same column."}],
 		"enemy_back": [{"slot": 0, "card": "tf_sliding_christian", "stance": Constants.Stance.ATTACK, "overheal": 4}],
 		"side": false,
 	},

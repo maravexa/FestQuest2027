@@ -998,7 +998,7 @@ func _test_trashfighter_weapons_and_return_preview() -> void:
 	_ok("Overgrowth SPD expires after three turns", overgrowth_target.get_effective_speed(), overgrowth_speed)
 
 	# Forest Stampede is authored PHYSICAL/MELEE and uses both halves at runtime: Tall Stage reduces
-	# the hit, then the surviving defender is forced out of DEF stance before the attack wave.
+	# the flat hit; ready friendly Beasts are ordered separately by the manager.
 	var stampede_def: Object = db.get_card(&"tf_special_forest_stampede")
 	_ok("Forest Stampede is authored PHYSICAL", stampede_def.special_ability.element,
 		Constants.ElementType.PHYSICAL)
@@ -1018,8 +1018,8 @@ func _test_trashfighter_weapons_and_return_preview() -> void:
 	var stampede_result: Dictionary = special_resolver.resolve_special(
 		_make("tf_special_forest_stampede"), null, stampede_board, true)
 	_ok("Forest Stampede applies MELEE resist at commit", stampede_result.get("total_damage"), 2)
-	_ok("Forest Stampede forces surviving DEF target to ATTACK", melee_resister.stance,
-		Constants.Stance.ATTACK)
+	_ok("Forest Stampede preserves surviving DEF stance", melee_resister.stance,
+		Constants.Stance.DEFENSE)
 
 	# A Special rolls DODGE per target before damage/stacks/procs. Find a deterministic seed whose
 	# first match-stream roll lands inside the 80% cap, then replay it through the resolver.

@@ -2,6 +2,14 @@
 
 Presentation reads production match state and submits legal actions through the controller/manager seams. It must not become a second combat engine. [Architecture](architecture.md) describes those boundaries; [networking](networking.md) describes viewer snapshots.
 
+In ATTACK stance, select Empress Rachel and confirm her own highlighted square to
+issue Command. The preview draws current forward lanes for eligible allies. Stampede
+previews its flat wave and current friendly Beast lanes. Resolution recomputes lanes
+after deaths, so previews do not promise later recipients or future proc rolls.
+Momentum draws a separate straight-back tracer using the original attack's element
+and type; inspection reports whether Momentum Cancel has enough live neighbours.
+The same admitted self-target action serves local input and LAN viewers.
+
 Quick Play and saved-deck popups share [`DeckPickerGrid`](../../../icons_tcg/ui/deck_picker_grid.gd): the art grid adapts its columns to available space, Random remains a compact action, and full-name faction/season controls open through **Show filters**. Collapsing filters preserves the selected filter and its summary. LAN browser build/platform text has its own full-width footer, and lobby identities appear below participant names so metadata can wrap without compressing into a narrow side column.
 
 Reusable browsers and deck pickers expose public sort/group, filter-control, entry-metadata,

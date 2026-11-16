@@ -49,7 +49,7 @@ EMPOWER_ICON is the compatibility Tutelage action: an ATTACK-slot carrier may sp
 
 Each side has nine front slots and four back slots. Normal Minion placement uses the front; Icon placement uses the back. Both normally enter DEFENSE, sleep for one owner-turn interval, then wake. Intrinsic/passive HASTE bypasses this delay. Under the core preset, spawning Icons and Minions cannot be targeted by the enemy; their controller may still target them, and spawning is not general damage immunity. Custom match rules expose independent enemy-targetability toggles for the two classes.
 
-[`TCGBoardState.get_valid_targets()`](../../../icons_tcg/scripts/tcg_board_state.gd) owns row access, DIRECT, taunt, and target protections. `has_face_blocker()` is the separate face-screening predicate: a living, enemy-targetable front creature blocks immediately; a back creature must also be awake. An untargetable creature does not screen its player. DIRECT bypasses the front-row creature order, not this face predicate.
+[`TCGBoardState.get_valid_targets()`](../../../icons_tcg/scripts/tcg_board_state.gd) owns column line of sight, DIRECT, taunt, and target protections. Back Icons require a clear attacker-to-target ray through the opposing front rank; unrelated Minions do not create a global wall. `has_face_blocker()` is the separate face-screening predicate: a living, enemy-targetable front creature blocks immediately; a back creature must also be awake. An untargetable creature does not screen its player. DIRECT bypasses the front-row creature order, not this face predicate.
 
 [`TCGCardInstance`](../../../icons_tcg/scripts/tcg_card_instance.gd) owns effective speed, stance abilities, gear, status, and attack allowance. Attacks spend the current allowance; changing stance recalculates remaining speed without restoring attacks already spent. `TCGMatchManager.validate_attack()` / `validate_stance()` provide side-explicit structured admission, and the manager owns the corresponding mutations for local UI, remote dispatch, and ordinary AI swings. Frozen creatures cannot act; stun taxes speed rather than necessarily disabling every action. Entering DEFENSE immediately adds the effective stance SHD modifier to current shield, even from zero; leaving DEFENSE removes it, floored at zero. For example, a +2 modifier changes 2/5 SHD to 4/7, or 0/5 to 2/7. Selecting the current stance again has no effect. Overshield is not scaled by stance changes. Passive, active-stance, gear, temporary, and aura-granted keywords have different activation sources: use `has_keyword()` and the appropriate ability lookup, not an inspection of printed keywords alone.
 
@@ -89,7 +89,23 @@ Original IconsTCG uses physical board columns for Splash, Sweep, Fan and Momentu
 
 Splash radii 1/2/3 cover nominal widths 3/5/7 on the primary rank and 1/3/5 on the other rank. Body Double prevents direct selection but permits collateral damage. Sweep includes the selected cell and its authored number of additional cells in the selected left/right direction; empty cells consume distance and decay. Fan 3 covers three centered same-rank cells with equal raw damage and source-to-recipient tracers. Defenses still apply per recipient.
 
-Momentum requires a lethal primary hit and carries its remaining damage to the Icon directly behind it. A center-front target chooses one eligible central Icon using match RNG. A flank without an Icon behind it, a back-rank target or an empty destination stops the effect. It never damages player HP. Preview shows possible center recipients without reading future rolls.
+Momentum carries a landed hit's post-primary-resistance damage one rank straight
+back in the same column, even through an ordinary survivor. There is no diagonal
+center fallback, third rank or player damage. A surviving Momentum Cancel carrier
+with two adjacent friendlies stops it; a lethal hit proceeds. Formation is sampled
+before the hit, so independent Splash damage does not retroactively change its
+cancel. See [ADR 0203](../../architecture/decisions/0203-tcg-line-of-sight-and-orders.md).
+
+Stampede deals three Physical/MELEE damage to enemy creatures, then each ready
+friendly Beast makes one bonus forward strike. Rachel's ATTACK Command is confirmed
+by selecting Rachel again: all ready friendlies, including Rachel, strike forward
+once. Rachel spends one action; allied normal attack budgets remain. Readiness,
+Barrier, fixed columns, taunt and ordinary reactions still apply. No target in a
+column means no strike, never a face fallback. Orders are nonrecursive and process
+front then back, left to right, recomputing targets after deaths. Current-stance
+HEAL can heal a Living opponent. Previews show current lanes; they do not predict
+later deaths or random rolls.
+
 
 Authored S25 prices and named campaign encounters follow the [balance playtest contract](balance-playtest.md).
 

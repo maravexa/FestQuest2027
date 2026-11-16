@@ -436,14 +436,14 @@ func _find_highest_threat_target(targets: Array[TCGCardInstance]) -> TCGCardInst
 func _efficient_trade_score(attacker: TCGCardInstance, t: TCGCardInstance) -> float:
 	if not features.preview_targeting:
 		if attacker.get_effective_attack() >= t.current_hp + t.current_shield:
-			return 10.0 + float(t.get_effective_attack())
-		return float(attacker.get_effective_attack()) - float(t.current_shield) * 0.5
+			return 10.0 + float(t.get_effective_attack()) + AIEvaluator.momentum_value(attacker, t, board_state)
+		return float(attacker.get_effective_attack()) - float(t.current_shield) * 0.5 + AIEvaluator.momentum_value(attacker, t, board_state)
 
 	var expected: Dictionary = AIEvaluator.expected_damage(attacker, t, board_state)
 	var connects: float = 1.0 - float(expected["dodge"])
 	if bool(expected["kills"]):
-		return (10.0 + float(t.get_effective_attack())) * connects
-	return float(int(expected["damage"])) * connects - float(t.current_shield) * 0.5
+		return (10.0 + float(t.get_effective_attack())) * connects + AIEvaluator.momentum_value(attacker, t, board_state)
+	return float(int(expected["damage"])) * connects - float(t.current_shield) * 0.5 + AIEvaluator.momentum_value(attacker, t, board_state)
 
 func _find_most_efficient_target(attacker: TCGCardInstance, targets: Array[TCGCardInstance]) -> TCGCardInstance:
 	var best: TCGCardInstance = targets[0]

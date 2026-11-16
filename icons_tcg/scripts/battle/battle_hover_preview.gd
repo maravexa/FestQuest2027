@@ -182,6 +182,13 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 	if attacker_pos == Vector2.ZERO or target_pos == Vector2.ZERO:
 		return
 
+	if preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").has_forward_command(attacker):
+		var forward_arrows: Array[Dictionary] = []
+		for hit: Dictionary in preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").forward_preview(_bc.match_manager.board_state, true):
+			forward_arrows.append({"source": hit.attacker, "from_global": _bc._game_board.get_card_global_center(hit.attacker), "to_global": _bc._game_board.get_card_global_center(hit.target), "damage": 0, "element": int(hit.outcome.element), "attack_type": int(hit.attacker.get_active_attack_type())})
+		_apply_hover_preview(forward_arrows, [], "COMMAND", target_pos)
+		return
+
 	if preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").has_adjacent_heal(attacker):
 		var area_arrows: Array[Dictionary] = []
 		var area_hits: Array[Dictionary] = []
@@ -219,22 +226,16 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 		_apply_hover_preview(arrows, hits, HEAL_ENEMY_WARNING if preview.heals_enemy else "", target_pos)
 		return
 
-	# MOMENTUM redistributes a killing blow's overkill onto the next creature(s) instead
-	# of wasting it, so resolve the chain first. When it carries the overkill onward we
-	# keep the primary tracer capped to the killing amount (the hops below show where the
-	# rest lands); without a chain the overkill is simply wasted.
+	# Momentum copies a landed hit straight back; a surviving formed Recruit cancels it.
 	var momentum_chain: Array[Dictionary] = []
-	if attacker.has_keyword(&"MOMENTUM") and preview.kills and preview.overkill > 0:
+	if attacker.has_keyword(&"MOMENTUM") and preview.damage > 0:
 		var killed_pos: Dictionary = _bc.match_manager.board_state.find_card_position(target)
 		momentum_chain = EffectMomentum.preview_chain(
-			attacker, target, preview.overkill, _bc.match_manager.board_state, killed_pos
+			attacker, target, preview.damage, _bc.match_manager.board_state, killed_pos, not preview.kills
 		)
 
-	# Primary tracer. Show the full post-resist damage including wasted overkill so a low
-	# number reads as resistance (a real reduction) rather than the target merely being low
-	# on HP — an attack of 6 into a 2-HP creature shows 6, not 2. The exception is a MOMENTUM
-	# chain, which consumes the overkill onward, so its primary stays capped to what lands here.
-	var primary_damage: int = preview.dealt if not momentum_chain.is_empty() else preview.damage
+	# Show the primary post-resistance punch, even when the target has fewer HP.
+	var primary_damage: int = preview.damage
 	arrows.append({
 		"source": attacker, "from_global": attacker_pos, "to_global": target_pos,
 		"damage": primary_damage, "element": element, "attack_type": attack_type,
@@ -310,7 +311,7 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 			"offset": return_perpendicular * (20.0 + 16.0 * preview.return_components.size()),
 		})
 
-	_apply_hover_preview(arrows, hits, "MOMENTUM: ONE POSSIBLE ICON" if momentum_chain.size() > 1 else "", target_pos)
+	_apply_hover_preview(arrows, hits, "", target_pos)
 
 ## Pushes the computed hover preview to the overlays: translucent tracers, plus a red (damage) or
 ## green (healing) square highlight and a large element-/heal-coloured floating number on every
@@ -562,6 +563,9 @@ func _update_special_hover_preview(hovered: TCGCardInstance, card: TCGCardInstan
 						})
 		arrows.append({"source": card, "from_global": origin, "to_global": to_pos, "damage": int(preview_by_creature.get(entry.get("creature"),{}).get("amount",0)),
 			"element": tracer_element, "attack_type": tracer_type})
+	if card.definition.id == &"tf_special_forest_stampede":
+		for hit: Dictionary in preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").forward_preview(board_state, caster_is_player, true):
+			arrows.append({"source": hit.attacker, "from_global": _bc._game_board.get_card_global_center(hit.attacker), "to_global": _bc._game_board.get_card_global_center(hit.target), "damage": 0, "element": int(hit.outcome.element), "attack_type": int(hit.attacker.get_active_attack_type())})
 	if not arrows.is_empty():
 		_bc._attack_arrows_overlay.set_preview_arrows(arrows)
 	if _bc._floating_combat_text != null and not number_entries.is_empty():

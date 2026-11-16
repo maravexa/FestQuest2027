@@ -126,6 +126,7 @@ static func _can_damage_face_in_either_stance(creature: TCGCardInstance) -> bool
 
 static func _has_nondamage_action(creature: TCGCardInstance, board_state: TCGBoardState,
 		side: bool, spawn_points: int) -> bool:
+	if preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").has_forward_command(creature, Constants.Stance.ATTACK) and preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").can_command(creature, board_state): return true
 	if creature.has_intrinsic_keyword(&"RAISE_DEAD"):
 		if GraveyardResolver.can_place_conjured_creature(
 				board_state, side, not side, spawn_points):

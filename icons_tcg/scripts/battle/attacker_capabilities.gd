@@ -56,7 +56,7 @@ static func creature_attacks_with_heal(creature: TCGCardInstance) -> bool:
 ## element, swapping a fire staff onto a healer (now a face attacker) or a heal staff onto a fighter
 ## (no longer one) takes effect at once, as does a stance flip mid-preview.
 static func can_attack_face(creature: TCGCardInstance) -> bool:
-	return creature != null and creature.is_alive() and not creature_attacks_with_heal(creature)
+	return creature != null and creature.is_alive() and not creature_attacks_with_heal(creature) and not preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").has_forward_command(creature)
 
 
 ## True if the creature carries an EMPOWER_ICON (Tutelage) attack ability — it can "attack" a
@@ -92,7 +92,8 @@ static func is_cannibalize_target(attacker: TCGCardInstance, target: TCGCardInst
 static func creature_has_nondamage_ability(creature: TCGCardInstance) -> bool:
 	if creature == null:
 		return false
-	return creature_has_heal_ability(creature) \
+	return preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").has_forward_command(creature, Constants.Stance.ATTACK) \
+		or creature_has_heal_ability(creature) \
 		or creature_has_research_ability(creature) \
 		or creature_has_cannibalize_ability(creature) \
 		or creature.has_intrinsic_keyword(&"RAISE_DEAD") \
@@ -125,6 +126,7 @@ static func attacker_has_research_target(attacker: TCGCardInstance, board_state:
 static func attacker_has_ally_or_graveyard_action(attacker: TCGCardInstance, board_state: TCGBoardState) -> bool:
 	if board_state == null:
 		return false
+	if preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").has_forward_command(attacker, Constants.Stance.ATTACK) and preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").can_command(attacker, board_state): return true
 	# Conjure Minion — raise from the opponent's graveyard.
 	if attacker.has_intrinsic_keyword(&"RAISE_DEAD") and GraveyardResolver.can_conjure_from_graveyard(board_state, true):
 		return true

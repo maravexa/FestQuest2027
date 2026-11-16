@@ -334,6 +334,9 @@ func _handle_attacker_state_click(slot_index: int, is_front_row: bool, is_player
 		# A selected HEAL caster may target itself. Use the same explicit confirmation as the host so
 		# the tap is not mistaken for the historical deselect gesture on touchscreens.
 		if clicked.net_id == _bc._v_attacker_inst:
+			if selected != null and selected.can_attack() and preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").has_forward_command(selected, _bc._v_stance) and preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").can_command(selected, _bc._game_board.board_state):
+				submit({"type": "attack", "attacker_inst": _bc._v_attacker_inst, "stance": int(_bc._v_stance), "target_inst": clicked.net_id})
+				return
 			if selected != null and selected.can_attack() \
 					and selected.get_element_for_stance(_bc._v_stance) == Constants.ElementType.HEAL:
 				var self_heal_action: Dictionary = {
@@ -472,6 +475,9 @@ func highlight_attacker_selection(atk: TCGCardInstance) -> void:
 	# A burrowed selection shows the ring alone — painting targets would promise attacks the
 	# engine refuses from underground (mirrors the host's _select_attacker).
 	if not atk.can_attack():
+		return
+	if preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").has_forward_command(atk, _bc._v_stance):
+		if preload("res://icons_tcg/scripts/effects/authored_creature_actions.gd").can_command(atk, _bc._game_board.board_state): _bc._game_board.highlight_valid_targets([atk], "has_ability")
 		return
 	var enemies: Array[TCGCardInstance] = all_creatures(false)
 	var valid: Array[TCGCardInstance] = _bc._game_board.board_state.get_valid_targets(atk, true)

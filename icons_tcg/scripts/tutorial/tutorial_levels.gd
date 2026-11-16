@@ -224,7 +224,7 @@ const LEVELS: Array[Dictionary] = [
 					"type": "momentum",
 				},
 				"title": "MOMENTUM",
-				"body": "MOMENTUM carries lethal overkill to the Icon behind the target. A center Minion chooses one of the two central Icons. It never hits player HP.\nSliding Christian gains 2 overheal at owner upkeep in DEFENSE. In ATTACK, Power Slide adds half his current HP, rounded down, to his normal damage.\nThe example starts with a grown Slider, a Minion and an Icon behind it.",
+				"body": "MOMENTUM repeats a landed hit straight back to the Icon in the same column. It stops at the center gap or an empty back cell, never diagonally or at player HP. A Recruit with two adjacent friendlies stops it if the Recruit survives.\nSliding Christian gains 2 overheal at owner upkeep in DEFENSE. In ATTACK, Power Slide adds half his current HP, rounded down, to his normal damage.\nThe example starts with a grown Slider, a Minion and an Icon behind it.",
 				"demo": "t3_momentum",
 			},
 			{
