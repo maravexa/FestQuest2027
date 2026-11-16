@@ -24,14 +24,15 @@ const CODEC_SOURCE_HASH := "88994347100d149892afffbd9e8f2fb9b6e9b9e9a0bf1529544a
 const BUILD_SOURCE_HASH := "f9a6950747efb222240176370e9b07739f6edfb6a88398fc416c1ee027fac100"
 const VISUAL := ["art_battle", "art_thumbnail", "art_focus", "model_scene", "model_character_id", "model_shape", "model_path", "thumbnail_path", "icon_path", "building_model_overrides", "building_thumb_overrides"]
 
-# Exact source/layout baseline: 07a70b5c. These guards never replace any hash
+# Exact source/layout baseline: 07a70b5c, with CardDefinition spawn_point_cost
+# admitted from f20804e2 and checked against the current canonical identity. These guards never replace any hash
 # in Codec.RULES_SOURCES. Nonempty live source text is rehashed on every capture,
 # even after same-object editing/reload. Compiled text may be empty only in a
 # non-editor product with freshly validated, exactly matching package provenance.
 const LAYOUTS := [
-	["res://shared/types/card_definition.gd", "cdca1ba3cabae6003edd1c86efe20b73e95384f642abf03bf6d12c893e796a22",
-		["id", "card_name", "season", "rarity", "card_class", "subclass", "faction", "living_type", "hp", "attack", "defense", "speed", "keywords", "companion_partner_ids", "attack_ability", "defense_ability", "passive_ability", "gear_ability", "special_ability", "unlock_source", "creature_tag", "doubloon_cost", "special_target_type", "splash_radius", "splash_decay", "flavor_text", "original_csv_id"],
-		[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 3, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]],
+	["res://shared/types/card_definition.gd", "b4b7edd6e701d8172813a8efabb37b1674b84bdf388f19c156d9648af1888c9f",
+		["id", "card_name", "season", "rarity", "card_class", "subclass", "faction", "living_type", "hp", "attack", "defense", "speed", "keywords", "companion_partner_ids", "attack_ability", "defense_ability", "passive_ability", "gear_ability", "special_ability", "unlock_source", "creature_tag", "doubloon_cost", "spawn_point_cost", "special_target_type", "splash_radius", "splash_decay", "flavor_text", "original_csv_id"],
+		[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 3, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]],
 	["res://shared/types/card_ability.gd", "bc51960545d6131bd60776963b814a11725f5b7ce2f601ab693a9f809165a4ae",
 		["ability_name", "description", "keyword", "damage_modifier", "shield_modifier", "speed_modifier", "health_modifier", "overheals", "attack_type", "element", "elemental_chance", "use_proc_standard", "elemental_chance_bonus", "elemental_stack_immunity", "stack_count", "elemental_resistances", "damage_pattern", "area_radius", "sweep_distance", "sweep_decay", "fan_width", "projectile_shape", "vfx_scale", "beam_flow", "beam_flow_velocity", "beam_core_visible", "beam_orbit_pattern", "beam_density", "tracer_particle_id", "impact_particle_id", "sound_effect_id", "keyword_value", "cast_sound_id", "spawn_sound_id"],
 		[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]],

@@ -56,6 +56,12 @@ func _run() -> void:
 	_check(Packet.resolve(changed.bytes).signature != baseline, "scalar mutation does not reuse a revision/cache value")
 	_check(Packet.resolve(captured.bytes).signature == baseline, "native packet remains detached after live scalar mutation")
 	card.attack = attack
+	var spawn_cost := card.spawn_point_cost
+	card.spawn_point_cost = 5 if spawn_cost != 5 else 1
+	var spawn_changed := _same("direct spawn-point cost mutation")
+	_check(Packet.resolve(spawn_changed.bytes).signature != baseline, "spawn-point cost participates in fresh content admission")
+	_check(Packet.resolve(captured.bytes).signature == baseline, "native packet stays detached after spawn-point cost mutation")
+	card.spawn_point_cost = spawn_cost
 	var faction: EIFactionDef = EILibrary.faction_def(0)
 	var faction_name := faction.display_name
 	faction.display_name += " live mutation"
