@@ -7,7 +7,7 @@
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
-      "sha256": "778e38a90899903533586286132b810c77f9a4ad049fdce36309904a8faaab2c"
+      "sha256": "35f7232478d170b695853e3d37027c0ba7383e08fe42aa9be148c109c1a82eea"
     },
     "ui": {
       "path": "tools/run_ui_contract_checks.py",
@@ -3488,6 +3488,38 @@
         ]
       ],
       "marker": "^RESULT: PASS$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "td:stance_ui",
+      "runner": "td",
+      "selector": "stance_ui",
+      "label": "Stance ui",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_td_stance_ui.tscn"
+        ]
+      ],
+      "marker": "^TD STANCE UI: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "td:stances",
+      "runner": "td",
+      "selector": "stances",
+      "label": "Stances",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_td_stances.tscn"
+        ]
+      ],
+      "marker": "^TD STANCES: PASS \\(0 failures\\)$",
       "tags": "",
       "requires_visible": false,
       "scene_stages": 1

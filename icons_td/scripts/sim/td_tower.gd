@@ -14,6 +14,7 @@ var definition: CardDefinition = null
 var cell: Vector2i = Vector2i.ZERO
 var world_pos: Vector2 = Vector2.ZERO
 var cooldown_remaining: float = 0.0
+var stance_switch_remaining: float = 0.0
 ## Lifetime kills, for a little post-match flavour / scoring.
 var kills: int = 0
 ## Essence actually paid to place this tower, banked at placement (the price escalates with how many
@@ -33,10 +34,8 @@ var level: int = 1
 var xp: int = 0
 var _xp_accum: float = 0.0
 
-## Current stance, mirroring the card game's ATTACK/DEFENSE split. The tower FIRES in both stances;
-## the stance only reshapes its profile (ATTACK = more damage / weaker control; DEFENSE = base damage
-## / doubled control). Towers spawn in ATTACK (a tower should shoot the moment it's placed);
-## right-clicking the tower toggles it.
+## Attack covers the path; defense interrupts, executes or focuses a local threat.
+## Healing and active-slot Lifesteal retain their authored stance ownership.
 var stance: Constants.Stance = Constants.Stance.ATTACK
 
 func _init(card_def: CardDefinition) -> void:
@@ -46,10 +45,17 @@ func _init(card_def: CardDefinition) -> void:
 # Stance
 # ---------------------------------------------------------------------------
 
-## Flips ATTACK ⇄ DEFENSE. Both stances fire; the stance reshapes damage/shield/speed and the
+## Flips ATTACK ⇄ DEFENSE. Both stances fire; the stance reshapes damage/range/cadence and the
 ## damage-triangle special (see the per-stance helpers below).
-func toggle_stance() -> void:
+func toggle_stance() -> bool:
+	if stance_switch_remaining > 0.000001:
+		return false
+	var old_interval := get_cooldown()
 	stance = Constants.Stance.DEFENSE if stance == Constants.Stance.ATTACK else Constants.Stance.ATTACK
+	# Preserve recharge progress, including the fixed-step overshoot of a ready shot.
+	cooldown_remaining *= get_cooldown() / old_interval
+	stance_switch_remaining = Constants.TD_STANCE_SWITCH_SECONDS
+	return true
 
 ## True when the tower is in ATTACK stance. (Both stances fire — this is just the stance query.)
 func is_attacking() -> bool:
@@ -91,11 +97,11 @@ func get_defense_name() -> String:
 func get_attack_type() -> Constants.AttackType:
 	return CardStatProfile.attack_type(definition)
 
-## Range in grid cells in the tower's current stance (DEFENSE covers only half — see range_mult).
+## Range in grid cells in the tower's current stance.
 func get_range_cells() -> float:
 	return range_cells_for_stance(stance)
 
-## Range multiplier for a stance: full in ATTACK, halved in DEFENSE (trades reach for control).
+## Defense sacrifices coverage for a local benefit.
 func range_mult_for_stance(s: Constants.Stance) -> float:
 	return Constants.TD_DEFENSE_RANGE_MULT if s == Constants.Stance.DEFENSE else 1.0
 
@@ -119,7 +125,7 @@ static func range_cells_for(card_def: CardDefinition) -> float:
 static func range_px_for(card_def: CardDefinition, cell_size: float) -> float:
 	return range_cells_for(card_def) * cell_size
 
-## Range in pixels in the tower's current stance (DEFENSE halves it), from the field's cell size.
+## Range in pixels in the tower's current stance, from the field's cell size.
 func get_range_px(cell_size: float) -> float:
 	return get_range_cells() * cell_size
 
@@ -183,6 +189,11 @@ func get_authored_presentation() -> Dictionary:
 
 ## Splash radius in cells. SPELL has a TD minimum; larger authored splash is preserved.
 func get_splash_radius_cells() -> int:
+	return splash_radius_for_stance(stance)
+
+func splash_radius_for_stance(s: Constants.Stance) -> int:
+	if s == Constants.Stance.DEFENSE and get_attack_type() == Constants.AttackType.SPELL and element_for_stance(s) != Constants.ElementType.HEAL:
+		return 0
 	var authored: int = definition.splash_radius if definition != null else 0
 	if get_attack_type() == Constants.AttackType.SPELL:
 		return maxi(authored, Constants.TD_SPELL_INHERENT_SPLASH_CELLS)
@@ -198,11 +209,16 @@ func get_splash_radius_px(cell_size: float) -> float:
 # Per-stance stats (mirror TCGCardInstance's effective-stat model)
 # ---------------------------------------------------------------------------
 
-## Per-hit damage for a given stance. ATTACK adds the attack ability's damage_modifier (the offensive
-## bonus is attack-stance-only, like the card game); DEFENSE fires for base attack only. The tower's
-## level multiplier is folded in last (so leveling scales whichever stance is active), floored at 1.
+## TD defense conversion uses unbuffed card stats. Element-specific buffs and levels apply once,
+## after conversion. Attack healing cannot inflate the opposite stance's offensive reference.
 func damage_for_stance(s: Constants.Stance) -> int:
-	var base: int = CardStatProfile.attack_for_stance(definition, s) + _buff_total("attack", element_for_stance(s))
+	var base := CardStatProfile.attack_for_stance(definition, s)
+	if s == Constants.Stance.DEFENSE and element_for_stance(s) != Constants.ElementType.HEAL:
+		var reference := CardStatProfile.attack_for_stance(definition, Constants.Stance.ATTACK)
+		if element_for_stance(Constants.Stance.ATTACK) == Constants.ElementType.HEAL:
+			reference = base
+		base = maxi(base, ceili(float(reference) * float(Constants.TD_DEFENSE_DAMAGE_MULT.get(get_attack_type(), 1.0))))
+	base += _buff_total("attack", element_for_stance(s))
 	return maxi(1, int(round(float(base) * level_damage_mult())))
 
 ## Per-hit damage in the tower's current stance.
@@ -210,7 +226,7 @@ func get_damage() -> int:
 	return damage_for_stance(stance)
 
 ## Shield for a given stance. DEFENSE adds the defense ability's shield_modifier (the ward), like the
-## card game. Towers are never attacked, so shield is informational (surfaced in the hover popup).
+## card game. Towers are never attacked; this compatibility getter is not shown as TD protection.
 func shield_for_stance(s: Constants.Stance) -> int:
 	return CardStatProfile.shield_for_stance(definition, s)
 
@@ -233,7 +249,7 @@ func get_effective_speed() -> int:
 
 ## Chance (0..1) a connecting hit STUNS the creep, for a given stance. Melee only; 0 otherwise.
 func stun_chance_for_stance(s: Constants.Stance) -> float:
-	if get_attack_type() != Constants.AttackType.MELEE:
+	if get_attack_type() != Constants.AttackType.MELEE or element_for_stance(s) == Constants.ElementType.HEAL:
 		return 0.0
 	return Constants.TD_MELEE_STUN_CHANCE_DEFENSE if s == Constants.Stance.DEFENSE \
 		else Constants.TD_MELEE_STUN_CHANCE_ATTACK
@@ -242,9 +258,13 @@ func stun_chance_for_stance(s: Constants.Stance) -> float:
 func get_stun_chance() -> float:
 	return stun_chance_for_stance(stance)
 
+func stun_seconds_for_stance(s: Constants.Stance) -> float:
+	if stun_chance_for_stance(s) <= 0.0: return 0.0
+	return Constants.TD_MELEE_STUN_SECONDS_DEFENSE if s == Constants.Stance.DEFENSE else Constants.TD_MELEE_STUN_SECONDS_ATTACK
+
 ## Chance (0..1) a shot CRITS (+CRIT_DAMAGE_MULT damage), for a given stance. Ranged only; 0 otherwise.
 func crit_chance_for_stance(s: Constants.Stance) -> float:
-	if get_attack_type() != Constants.AttackType.RANGED:
+	if get_attack_type() != Constants.AttackType.RANGED or element_for_stance(s) == Constants.ElementType.HEAL:
 		return 0.0
 	return Constants.TD_RANGED_CRIT_CHANCE_DEFENSE if s == Constants.Stance.DEFENSE \
 		else Constants.TD_RANGED_CRIT_CHANCE_ATTACK
@@ -252,6 +272,14 @@ func crit_chance_for_stance(s: Constants.Stance) -> float:
 ## Crit chance in the tower's current stance.
 func get_crit_chance() -> float:
 	return crit_chance_for_stance(stance)
+
+func execution_for_stance(s: Constants.Stance) -> bool:
+	return s == Constants.Stance.DEFENSE and get_attack_type() == Constants.AttackType.RANGED and element_for_stance(s) != Constants.ElementType.HEAL
+
+func execution_applies(target: TDEnemy) -> bool:
+	return execution_for_stance(stance) and target != null and target.is_alive() \
+		and target.inst.current_shield <= 0 and target.inst.overshield <= 0 \
+		and target.hp_fraction() <= Constants.TD_EXECUTION_HP_FRACTION
 
 # ---------------------------------------------------------------------------
 # Fire cadence
@@ -261,7 +289,10 @@ func get_crit_chance() -> float:
 func cooldown_for_stance(s: Constants.Stance) -> float:
 	var mult: float = Constants.TD_COOLDOWN_MULT.get(get_attack_type(), 1.0)
 	var spd: int = maxi(speed_for_stance(s), 1)
-	return Constants.TD_BASE_COOLDOWN * mult / float(spd)
+	var interval := Constants.TD_BASE_COOLDOWN * mult / float(spd)
+	if s == Constants.Stance.DEFENSE:
+		interval = minf(interval, cooldown_for_stance(Constants.Stance.ATTACK) * Constants.TD_DEFENSE_COOLDOWN_LIMIT)
+	return interval
 
 ## Fire cooldown in the tower's current stance.
 func get_cooldown() -> float:
@@ -343,6 +374,7 @@ func add_timed_buff(values: Dictionary, duration: float) -> void:
 	timed_buffs.append(entry)
 
 func tick_effects(delta: float) -> void:
+	stance_switch_remaining = maxf(0.0, stance_switch_remaining - delta)
 	for index: int in range(timed_buffs.size() - 1, -1, -1):
 		timed_buffs[index]["remaining"] -= delta
 		if float(timed_buffs[index]["remaining"]) <= 0.000001:
@@ -359,15 +391,31 @@ func _buff_total(stat: String, element: int = -1) -> int:
 	return total
 
 func heal_power() -> int:
-	var power: int = get_damage()
+	return heal_power_for_stance(stance)
+
+func heal_power_for_stance(s: Constants.Stance) -> int:
+	var power: int = damage_for_stance(s)
 	if definition.passive_ability != null and definition.passive_ability.keyword == &"DOUBLE_HEALING":
 		power *= Constants.CHEF_MASTERY_HEAL_MULT
 	return power
 
+## One resolved read model for combat-facing previews; getters remain the simulation owners.
+func profile_for_stance(s: Constants.Stance) -> Dictionary:
+	var healing := element_for_stance(s) == Constants.ElementType.HEAL
+	return {"damage": heal_power_for_stance(s) if healing else damage_for_stance(s),
+		"healing": healing, "element": element_for_stance(s), "proc": proc_chance_for_stance(s),
+		"range": range_cells_for_stance(s), "cooldown": cooldown_for_stance(s),
+		"splash": splash_radius_for_stance(s), "stun": stun_chance_for_stance(s),
+		"stun_seconds": stun_seconds_for_stance(s), "crit": crit_chance_for_stance(s),
+		"execution": execution_for_stance(s), "lifesteal": lifesteal_for_stance(s)}
+
 ## Towers have no personal HP; active Lifesteal restores the base's normal HP.
 func lifesteal_amount() -> int:
+	return lifesteal_for_stance(stance)
+
+func lifesteal_for_stance(s: Constants.Stance) -> int:
 	var amount: int = 0
-	var active: CardAbility = _attack_ability() if is_attacking() else _defense_ability()
+	var active: CardAbility = _attack_ability() if s == Constants.Stance.ATTACK else _defense_ability()
 	for ability: CardAbility in [active, definition.passive_ability]:
 		if ability != null and ability.keyword == &"LIFESTEAL":
 			amount = maxi(amount, ability.get_keyword_count(Constants.keyword_default(&"LIFESTEAL")))

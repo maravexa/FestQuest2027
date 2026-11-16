@@ -322,7 +322,9 @@ func toggle_tower_stance(cell: Vector2i) -> bool:
 	var t: TDTower = get_tower_at(cell)
 	if t == null:
 		return false
-	t.toggle_stance()
+	if not t.toggle_stance():
+		status_message.emit("Stance ready in %.1f s" % t.stance_switch_remaining)
+		return false
 	towers_changed.emit()
 	return true
 
@@ -448,8 +450,13 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 	var stun_chance: float = 0.0 if element == Constants.ElementType.HEAL else t.get_stun_chance()
 	var crit_chance: float = 0.0 if element == Constants.ElementType.HEAL else t.get_crit_chance()
 	var is_crit: bool = crit_chance > 0.0 and match_rng.randf() < crit_chance
+	var primary_dmg: int = dmg
+	var execution: bool = t.execution_applies(target)
+	if execution:
+		primary_dmg = maxi(1, roundi(float(primary_dmg) * Constants.TD_EXECUTION_DAMAGE_MULT))
 	if is_crit:
 		dmg = maxi(1, int(round(float(dmg) * Constants.TD_CRIT_DAMAGE_MULT)))
+		primary_dmg = maxi(1, roundi(float(primary_dmg) * Constants.TD_CRIT_DAMAGE_MULT))
 
 	# Capture the impact point before the hit (a killed creep is cleaned up later, but its world_pos
 	# stays valid this frame) so the tracer + floating number land on the square the creep occupied.
@@ -460,7 +467,9 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 	# It is the SAME get_attack_type() the damage triangle above keys off, so what the tracer draws is
 	# what the shot actually rolled — a stun-rolling melee tower can never draw as a spell.
 	var attack_type: int = int(t.get_attack_type())
-	var primary: Dictionary = target.apply_hit(dmg, element, is_melee, proc, stacks, stun_chance, attack_type)
+	var stun_seconds := t.stun_seconds_for_stance(t.stance)
+	var primary: Dictionary = target.apply_hit(primary_dmg, element, is_melee, proc, stacks, stun_chance, attack_type, false, 0, stun_seconds)
+	primary["execution"] = execution
 	var presentation: Dictionary = t.get_authored_presentation()
 	_emit_hit(t.world_pos, impact, element, primary, is_crit, shape, vfx_scale, attack_type, presentation, true)
 	if game_over: return
@@ -480,7 +489,7 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 			if element == Constants.ElementType.HEAL and not e.inst.is_undead(): continue
 			if e.overlaps_circle(impact, splash_px, cell_size):
 				var splash_impact: Vector2 = e.world_pos
-				var hit: Dictionary = e.apply_hit(splash_dmg, element, is_melee, proc, stacks, stun_chance, attack_type)
+				var hit: Dictionary = e.apply_hit(splash_dmg, element, is_melee, proc, stacks, stun_chance, attack_type, false, 0, stun_seconds)
 				# Splash radiates from the primary impact to each neighbour, mirroring the card game.
 				# The CRIT callout stays on the primary target to keep the splash numbers uncluttered.
 				_emit_hit(impact, splash_impact, element, hit, false, shape, vfx_scale, attack_type, presentation)

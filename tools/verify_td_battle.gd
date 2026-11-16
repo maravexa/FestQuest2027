@@ -95,9 +95,16 @@ func _launch_contract() -> void:
 	var launch: TDMainController = load("res://icons_td/scenes/td_main.tscn").instantiate()
 	add_child(launch)
 	await get_tree().process_frame
-	check("TD title menu exposes the context-specific Particle Editor beside Map Editor",
-		launch._particle_editor_button != null and launch._particle_editor_button.visible)
-	launch._open_particle_editor()
+	check("TD title menu exposes its unified Editor action",
+		launch._map_editor_button != null and launch._map_editor_button.visible)
+	launch._map_editor_button.pressed.emit()
+	await get_tree().process_frame
+	var particle_action: Button = null
+	for button: Node in launch._editor_menu.find_children("*", "Button", true, false):
+		if (button as Button).text == "PARTICLE EDITOR": particle_action = button as Button
+	check("Editor chooser exposes the Particle Editor", particle_action != null)
+	if particle_action != null: particle_action.pressed.emit()
+	await get_tree().process_frame
 	await get_tree().process_frame
 	check("TD title menu opens the editor in TD context",
 		launch._particle_editor_instance != null and launch._particle_editor_instance.context == &"icons_td")

@@ -17,6 +17,8 @@ A successful check requires exit zero, its completion marker and no engine/scrip
 | `default_startup` | [verify_td_bounties.gd](../../../tools/verify_td_bounties.gd): real bundled-pack startup plus an unrestricted user card pack, actual menu signal launch and a complete 30-wave Harbor fight with normal starting resources, five persisted Harbor wins, exact 5/10/15/25 gates, every authored commander’s deck/spawns, rotation, per-opponent records, legacy unlock migration and other-game mod isolation |
 | `rewards` | [verify_td_rewards.gd](../../../tools/verify_td_rewards.gd): commander/deck caption order, large stars, TCG subtitle/red styling, Quick Play preview-to-spawn agreement, stable sidebar geometry, shared tier spin counts, real reel card payout, failed claims, profile isolation and durable one-time entitlement. `TD_REWARDS_CAPTURE_DIR` enables rendered captures. |
 | `cheats` | [verify_td_cheats.gd](../../../tools/verify_td_cheats.gd): TD command availability/gating, invalid-input purity, actual console routing, profile/TCG isolation, runtime creature/tower/Special/timing controls, idle-field cooldowns and assisted terminal results |
+| `stances` | [verify_td_stances.gd](../../../tools/verify_td_stances.gd): all 77 shipped Icon profiles at levels 1–4, measured coverage/local outcomes, damage conversion, healing exceptions, interruption/recovery, execution, cooldown-preserving switches, utility retention and deterministic schedules |
+| `stance_ui` | [verify_td_stance_ui.gd](../../../tools/verify_td_stance_ui.gd): actual battle scene, normal-cost placement, controller inspection, visible stance lock, bounded readable previews, pause and cancel. With `--visible` and `TD_STANCE_CAPTURE_DIR`, captures 1280×720, 1920×1080, 1024×600 and 1024×768 contexts with normal/enlarged text |
 | `range` | [verify_td_range.gd](../../../tools/verify_td_range.gd): three types, both stances, body boundaries, cell sizes and adjacent-lane motion at several cadences |
 | `combat` | [verify_td_combat.gd](../../../tools/verify_td_combat.gd): typed primary/splash resistance, initial adjacent splash and body boundaries, cadence and wave-durability limits, healing recipients, authored proc derivation, resize/path progress, timing and terminal guards |
 | `presentation` | [verify_td_presentation.gd](../../../tools/verify_td_presentation.gd): production named requests and beam controls, cast/spawn/hit semantics, explicit hit/shield silence, missing-ID fallback, live quality/Effects Off readability, and fixed-seed authoritative event/state/RNG parity with mounted presenters. With `TD_PRESENTATION_CAPTURE_DIR` and `--visible`, captures actual battle controllers at asserted 1280×720 and 1024×768 canvas sizes and checks usable palette/focus/scroll behavior. |
@@ -35,6 +37,11 @@ A successful check requires exit zero, its completion marker and no engine/scrip
 | `parse` | [verify_scripts_parse.tscn](../../../tools/verify_scripts_parse.tscn): project-wide GDScript loadability |
 
 Fixtures use production owners and small controlled scenarios. The Special sweep proves an exercised outcome for each registered card; it does not exhaust every combination of buffs, simultaneous effects, authored maps or mod content.
+
+## Stance implementation evidence — 2026-11-16
+
+The [stance report](../../audit/2026-11-16-td-stances.md) records the full-roster contracts,
+rendered contexts, campaign comparisons, failed strategies and verification limitations.
 
 ## Foundation adoption evidence — 2026-11-13
 
@@ -92,6 +99,30 @@ python3 tools/run_td_balance_probe.py --maps 1 --seeds 1729 --cohorts prior_opti
 ```
 
 The default uses the library maps' ordinary faction pools. Supply `--opponents` with catalogue Icon IDs to exercise the new Campaign decks; every selected map/seed/loadout is run against each selected opponent. The default is 120 full attempts: six authored starter loadouts, one mixed Rare loadout and one strong spell loadout, across four finite maps plus Endless and three fixed seeds. Starter loadouts use their four Icons and up to four distinct authored Specials. Placement chooses coverage, prioritizes an available offensive opener and positions healers near the base; casting buys reusable Specials after the Icon layout is complete (or HP is low) and uses a fixed, inspectable heuristic. This baseline waits for wave clears instead of using early dispatch. Output records placements, starting-wave checkpoints at 10/20/30/31/33/36/40/50/60/80/100, terminal wave, leaks, kills and HP. No starting Essence, HP, XP or damage is injected. Completion means the attempts ran without errors; it does not require every strategy to win or establish that all loadouts are balanced.
+
+The stance-aware probe also accepts `--policies attack,defense,wave,tactical`, `--seasons 25,26`,
+`--cohorts roster` and `--early-dispatch`. The `roster` cohort partitions every eligible Icon into
+four-Icon groups (the final group may be smaller), with the same four supported S25 Specials.
+`redfang` uses four owned-in-starter Redfang Icons and four Redfang Specials. These diagnostic
+loadouts assume ownership/unlock eligibility; the probe does not grant a collection or alter starting
+combat resources. All policies retain the same attack-coverage-based placement heuristic, so an
+always-defense loss does not establish that defense-aware placement cannot work.
+
+```sh
+python3 tools/run_td_balance_probe.py --godot /path/to/godot --maps 1,4 --seeds 1729,2027,3301 --cohorts mixed_rare --policies attack,tactical --output /tmp/td-stance-balance
+python3 tools/run_td_balance_probe.py --godot /path/to/godot --maps 1 --cohorts roster --policies attack,tactical --output /tmp/td-stance-roster
+TD_STANCE_ROSTER_PATH=/tmp/td-profiles.json python3 tools/run_td_contract_checks.py --godot /path/to/godot --checks stances --output /tmp/td-stance-contract
+TD_STANCE_CAPTURE_DIR=/tmp/td-captures python3 tools/run_td_contract_checks.py --godot /path/to/godot --checks stance_ui --visible --output /tmp/td-stance-ui
+```
+
+Tactical policy reads live range, durability, resistance, healing need and nearby allies. It uses a
+simple direct-damage estimate and allows at most four mid-wave switches across the whole board;
+it does not optimize future DoT, dodge, placement or Special selection. Wave policy changes roles
+at a wave boundary, favoring melee/ranged defense on Icon waves. The output includes seed/policy,
+stance seconds, switches, maximum mid-wave switches, resolved hit damage, triangle interruption
+seconds and per-tower XP/levels/kills. `base_hp_gained` counts positive base HP changes, including
+healing and temporary buffers; it is not a pure healing metric. Hit damage excludes separate DoT
+and passive pool clamps. Report these limits when interpreting comparisons.
 
 The cross-game `runtime_work_budget` selector in `tools/run_tcg_contract_checks.py` checks retained
 TD fixed-step time and identical ordered state under a one-microsecond test budget. Mobile defaults

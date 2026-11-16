@@ -68,6 +68,7 @@ var _pause_overlay: PauseOverlay = null
 var _run_session: TDRunSession = null
 var _settlement: Dictionary = {}
 var _tower_actions: HBoxContainer = null
+var _system_pause_pending := false
 var _base_effects_label: Label = null
 var _navigation_requested: bool = false
 var _unsaved_confirm: StyledConfirmDialog = null
@@ -382,6 +383,12 @@ func _process(_delta: float) -> void:
 		var direction: Vector2i = _navigation.step(_delta)
 		if direction != Vector2i.ZERO: _field.move_controller_cursor(direction)
 	if _cancel_target != null: _cancel_target.visible = _field.selected_card != null
+	if _tower_actions != null and _tower_actions.visible:
+		var selected: TDTower = _field.get_selected_tower()
+		var stance_button := _tower_actions.get_child(0) as Button
+		var locked := selected != null and selected.stance_switch_remaining > 0.000001
+		stance_button.disabled = blocked or locked
+		stance_button.text = "Stance %.1fs" % selected.stance_switch_remaining if locked else "Switch Stance"
 	_start_btn.disabled = not _engine.can_start_wave() or blocked
 	_palette.update_state(_engine.essence, _engine.placed_card_ids(), _engine.next_tower_cost(), _engine)
 	var bonus: int = _engine.early_wave_bonus()
@@ -405,7 +412,7 @@ func _apply_time_scale() -> void:
 ## True while a blocking overlay (pause menu / quit-confirm / end-of-match) is up — the sim freezes
 ## and the SPACEBAR Start-Wave hotkey is suppressed.
 func _is_blocked() -> bool:
-	return InputGuard.blocked(self) or _overlay != null \
+	return _system_pause_pending or InputGuard.blocked(self) or _overlay != null \
 		or (_pause_overlay != null and is_instance_valid(_pause_overlay)) \
 		or (_quit_confirm != null and is_instance_valid(_quit_confirm) and _quit_confirm.visible)
 
@@ -521,6 +528,8 @@ func _unhandled_input(event: InputEvent) -> void:
 ## _apply_time_scale() freezes the simulation to 0x (a real pause); Resume restores the chosen speed.
 ## Quit forfeits the level through the same confirm dialog the X button uses.
 func _show_pause_overlay() -> void:
+	_system_pause_pending = false
+	if not is_inside_tree(): return
 	if _pause_overlay != null and is_instance_valid(_pause_overlay): return
 	_navigation.reset()
 	if _field != null: _field.suspend_input()
@@ -736,4 +745,7 @@ func _stat_label(text: String, color: Color, font_size: int = 30) -> Label:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_inside_tree() and _engine != null and not _is_blocked():
-		_show_pause_overlay()
+		# Focus can leave during scene-tree entry. Freeze now and mount after child setup.
+		_system_pause_pending = true
+		_apply_time_scale()
+		_show_pause_overlay.call_deferred()

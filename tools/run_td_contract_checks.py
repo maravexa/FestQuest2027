@@ -5,6 +5,8 @@ import run_tcg_contract_checks as runner
 
 runner.BUNDLED_MOD_CHECKS = {"default_startup"}
 runner.CHECKS = {
+    "stance_ui": (["tools/verify_td_stance_ui.tscn"], r"^TD STANCE UI: PASS \(0 failures\)$"),
+    "stances": (["tools/verify_td_stances.tscn"], r"^TD STANCES: PASS \(0 failures\)$"),
     "presentation": (["tools/verify_td_presentation.tscn"], r"^TD PRESENTATION: PASS \(0 failures\)$"),
     "hover_work": (["tools/verify_td_hover_work.tscn"], r"^TD HOVER WORK: PASS \(0 failures\)$"),
     "season_build": (["tools/verify_td_seasons.tscn", "--seasons=s25"], r"^TD SEASON BUILD: PASS \(0 failures\)$"),

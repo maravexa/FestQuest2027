@@ -17,9 +17,20 @@ const RANGE_MULTIPLIER: float = 1.05
 const RANGE_MELEE_CELLS: float = 2.0 * RANGE_MULTIPLIER
 const RANGE_RANGED_CELLS: float = 3.5 * RANGE_MULTIPLIER
 const RANGE_SPELL_CELLS: float = 5.0 * RANGE_MULTIPLIER
-## DEFENSE stance trades reach for control: a defending tower covers only HALF its attack-type range
-## (the range ring + the engine's targeting both honour this, so flipping a tower live shrinks its ring).
-const DEFENSE_RANGE_MULT: float = 0.5
+## Defense gives up coverage for interruption, execution or focused damage.
+const DEFENSE_RANGE_MULT: float = 0.65
+const STANCE_SWITCH_SECONDS: float = 2.0
+const DEFENSE_DAMAGE_MULT: Dictionary = {
+	_Core.AttackType.MELEE: 0.65,
+	_Core.AttackType.RANGED: 0.85,
+	_Core.AttackType.SPELL: 1.25,
+}
+const DEFENSE_COOLDOWN_LIMIT: float = 1.25
+const MELEE_STUN_SECONDS_ATTACK: float = 0.25
+const MELEE_STUN_SECONDS_DEFENSE: float = 0.60
+const MELEE_STUN_RECOVERY_SECONDS: float = 0.40
+const EXECUTION_HP_FRACTION: float = 0.35
+const EXECUTION_DAMAGE_MULT: float = 1.5
 
 # --- Tower leveling (per-tower XP progression, mirrors Empire Icon's unit levels) -----------
 ## Towers level 1→4 on the rarity ladder (Common→Exotic) by EARNING XP in the field — dealing damage
@@ -93,13 +104,12 @@ const KILL_ESSENCE_BLOCK_WAVES: int = 10
 # --- Damage triangle: per-stance control (stun) + crit -------------------------------------
 ## The attack ability's AttackType drives a stance-modulated special on every connecting hit. Both
 ## stances fire now (the stance reshapes the profile, not whether the tower shoots):
-##   MELEE  → STUN chance: halts the creep until the next element tick. Status-immune creeps (Mech)
-##            never stun. Stronger in DEFENSE stance so a melee tower locks the lane down.
+##   MELEE  → timed interruption with shared per-creep recovery. Mech never stun.
 ##   RANGED → CRIT chance: a crit multiplies the shot's damage by CRIT_DAMAGE_MULT. Stronger in
 ##            DEFENSE stance.
-##   SPELL  → no special modifier (it trades the control for the longest range + inherent splash).
-## ATTACK keeps the attack ability's damage_modifier (more raw damage, weaker control); DEFENSE
-## fires for base attack only (less damage, doubled control) — a genuine ATK↔DEF tradeoff.
+##   SPELL  → ATTACK splash / DEFENSE focused single-target damage.
+## Ranged DEFENSE also executes wounded, shieldless primary targets. HEAL shots have neither
+## triangle bonus nor execution; their existing healing magnitude and recipient rules apply.
 const MELEE_STUN_CHANCE_ATTACK: float = 0.5
 const MELEE_STUN_CHANCE_DEFENSE: float = 1.0
 const RANGED_CRIT_CHANCE_ATTACK: float = 0.25

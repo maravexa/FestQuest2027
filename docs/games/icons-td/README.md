@@ -18,17 +18,19 @@ Clear every finite wave and its remaining creeps to win; zero base HP or forfeit
 
 ## Simulation and combat
 
-Towers start in ATTACK and fire in both stances. ATTACK adds the attack ability's damage modifier; DEFENSE uses base attack. The active stance contributes its speed modifier. A non-physical defense ability supplies the DEFENSE firing element, otherwise the attack ability does. Proc chance uses the shared card-derived calculation. Tower shields are informational because creeps do not attack towers; protective Specials instead affect an enclosed base.
+Towers start in ATTACK and fire in both stances. ATTACK emphasizes coverage and crowd damage;
+DEFENSE uses 65% range for local interruption (melee), wounded-target execution (ranged), or
+stronger single-target damage (spell). TD-specific damage floors and a defense cadence limit
+preserve each tower's offensive identity. Switching preserves shot recharge and has a two-second
+simulation-time lock. [Tower stances](stances.md) owns the exact formulas, counters, healing
+exceptions, input behavior and shared-card adaptation boundaries.
 
-| Attack type | ATTACK radius, in cells | ATTACK effect | DEFENSE effect |
-| --- | --- | --- | --- |
-| Melee | 2.1 | 50% stun chance | 100% stun chance |
-| Ranged | 3.675 | 25% critical chance | 50% critical chance |
-| Spell | 5.25 | At least 2-cell splash | Same splash rule |
-
-DEFENSE halves each targeting radius. Acquisition and splash intersect their circles with the visible creep body, whose radius is **0.32 cells**. Rendering and hit tests share `TDEnemy.body_radius_px`; a creep can therefore be hit before its centre enters the circle. Spell splash preserves any larger authored radius and deals 50% damage to secondary targets before their own defenses. Its two-cell minimum reaches adjacent wave-one minions, whose initial centre spacing is 1.87 cells. Targets are ordered by path progress, including progress within a segment. Resizing reprojects creeps along the path.
-
-Fire cooldown is `1.3 seconds × attack-type multiplier ÷ active speed`: Melee uses 0.8, Ranged 1.0 and Spell 1.55. At speed one these are 1.04, 1.3 and 2.015 seconds. Both stances use this formula; attack type, proc chance, typed resistance and the shared card's authored stats retain their existing contracts.
+Attack radii are 2.1 / 3.675 / 5.25 cells for melee / ranged / spell. Circles include the visible
+creep body's 0.32-cell radius. Spell ATTACK splash reaches at least two cells, preserves larger
+authored radii and deals 50% secondary damage before each target's defenses. Damaging spell
+DEFENSE focuses on one target. Targets are ordered by path progress, including within a segment;
+resizing reprojects creeps along the path. Tower shields do not protect the base because creeps do
+not attack towers.
 
 [TDEnemy](../../../icons_td/scripts/sim/td_enemy.gd) handles typed resistance, shields, healing, status immunity and elements using shared card-instance helpers. HEAL towers prioritize an injured base in range; otherwise they target Undead. Living creeps are not attacked by healing towers and Mech are immune to healing. Tower healing against Undead uses shielded damage; Feast of Champions explicitly uses true damage. TD does not execute the entire TCG keyword, gear or turn lifecycle.
 

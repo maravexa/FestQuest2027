@@ -9,8 +9,8 @@
 ##   * damage-over-time (burn/poison/sanguine), freeze, and shock reuse
 ##     EffectElements.resolve_element_ticks / resolve_poison_tick on a real-time tick
 ##
-## STORM shock (stun) and FROST freeze are repurposed for TD: a stunned/frozen creep
-## halts on the path until the status clears on the next element tick.
+## FROST freeze halts movement; Storm uses the shared legacy damage tick.
+## Melee interruption has its own duration/recovery, independent of element ticks.
 class_name TDEnemy
 extends RefCounted
 
@@ -36,6 +36,8 @@ var is_boss: bool = false
 var _tick_accum: float = 0.0
 var _reached_end: bool = false
 var stun_remaining: float = 0.0
+var triangle_stun_remaining: float = 0.0
+var triangle_recovery_remaining: float = 0.0
 var positive_effects: Array[Dictionary] = []
 var bounty_bonus_remaining: float = 0.0
 var dot_cast_by_element: Dictionary = {}
@@ -125,7 +127,7 @@ func shield_max() -> int:
 	return _max_shield
 
 func is_halted() -> bool:
-	return inst != null and (stun_remaining > 0.000001 or inst.is_stunned or inst.is_frozen)
+	return inst != null and (stun_remaining > 0.000001 or triangle_stun_remaining > 0.000001 or inst.is_stunned or inst.is_frozen)
 
 ## The element this creep attacks WITH — the same get_active_element() the card game asks, resolved
 ## from the card's active (DEFENSE) stance so gear/ward overrides are honoured. Creeps never attack a
@@ -157,7 +159,7 @@ func dominant_status_color(fallback: Color) -> Color:
 func advance(delta: float, cell_size: float) -> bool:
 	if _reached_end or not is_alive():
 		return false
-	# Stunned (STORM shock) or frozen (FROST) creeps hold position until the status clears.
+	# Timed interruptions and Frost hold position until their respective timers clear.
 	if is_halted():
 		return false
 	if _target_index >= _path_points.size():
@@ -194,7 +196,7 @@ func advance(delta: float, cell_size: float) -> bool:
 ## where `damage` is the post-resistance amount the tracer thickness reflects, `resisted` is the
 ## amount the creep's defences prevented, `heal` is ROTBORN transmuting a poison hit, and `stunned`
 ## is whether this hit halted the creep.
-func apply_hit(damage: int, element: Constants.ElementType, is_melee: bool, proc_chance: int, stacks: int, stun_chance: float, attack_type: int = -1, true_damage: bool = false, cast_id: int = 0) -> Dictionary:
+func apply_hit(damage: int, element: Constants.ElementType, is_melee: bool, proc_chance: int, stacks: int, stun_chance: float, attack_type: int = -1, true_damage: bool = false, cast_id: int = 0, stun_seconds: float = Constants.TD_MELEE_STUN_SECONDS_ATTACK) -> Dictionary:
 	if not is_alive():
 		return _hit_result()
 	if element == Constants.ElementType.HEAL:
@@ -228,21 +230,20 @@ func apply_hit(damage: int, element: Constants.ElementType, is_melee: bool, proc
 			dot_cast_by_element[element] = cast_id
 	# Damage-triangle stun (melee only): roll the tower's stance-dependent stun chance to halt the
 	# creep on the path. Independent of element procs; rolled after damage so a killed creep can't stun.
-	var stunned: bool = _roll_stun(stun_chance)
+	var stunned: bool = _roll_stun(stun_chance, stun_seconds)
 	return _hit_result(bool(result["killed"]), false, false, 0, dmg,
 		int(result.get("shield_absorbed", 0)), int(result.get("hp_lost", 0)), resisted, stunned)
 
-## Rolls a connecting hit's stun chance and applies it. The chance is the tower's stance-dependent
-## melee stun (Constants.TD_MELEE_STUN_CHANCE_ATTACK / _DEFENSE; 0 for ranged/spell towers, which crit
-## instead). Skipped for a dead or status-immune (Mech) creep. On success sets inst.is_stunned so the
-## creep halts until the next element tick clears it (the same transient halt STORM shock uses).
-func _roll_stun(chance: float) -> bool:
+## Triangle interruption cannot refresh itself or bypass another tower's recovery window.
+func _roll_stun(chance: float, seconds: float = Constants.TD_MELEE_STUN_SECONDS_ATTACK) -> bool:
 	if inst == null or not inst.is_alive():
 		return false
 	if inst.get_effective_living_type() == Constants.LivingType.MECH:
-		return false  # Mech is immune to status effects.
-	if chance > 0.0 and inst.random_float() < chance:
-		inst.is_stunned = true
+		return false
+	if triangle_stun_remaining > 0.000001 or triangle_recovery_remaining > 0.000001:
+		return false
+	if chance > 0.0 and seconds > 0.0 and inst.random_float() < chance:
+		triangle_stun_remaining = seconds
 		return true
 	return false
 
@@ -268,6 +269,15 @@ func tick_elements(delta: float) -> bool:
 	if not is_alive():
 		return false
 	stun_remaining = maxf(0.0, stun_remaining - delta)
+	# Apply any overshoot to recovery so a large update has the same elapsed-time result.
+	var recovery_delta := delta
+	if triangle_stun_remaining > 0.0:
+		recovery_delta = maxf(0.0, delta - triangle_stun_remaining)
+		triangle_stun_remaining = maxf(0.0, triangle_stun_remaining - delta)
+		if triangle_stun_remaining <= 0.000001:
+			triangle_stun_remaining = 0.0
+			triangle_recovery_remaining = Constants.TD_MELEE_STUN_RECOVERY_SECONDS
+	triangle_recovery_remaining = maxf(0.0, triangle_recovery_remaining - recovery_delta)
 	bounty_bonus_remaining = maxf(0.0, bounty_bonus_remaining - delta)
 	for index: int in range(positive_effects.size() - 1, -1, -1):
 		positive_effects[index]["remaining"] -= delta

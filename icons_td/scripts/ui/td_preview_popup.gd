@@ -6,7 +6,7 @@
 ## numbers match exactly what the engine simulates.
 ##
 ## A TOWER is shown as a side-by-side stance comparison: a red-bordered ATTACK column on the left and
-## a blue-bordered DEFENSE column on the right, each spelling out what the tower's damage / shield /
+## a blue-bordered DEFENSE column on the right, each spelling out what the tower's damage / range /
 ## fire-rate and damage-triangle special (stun for melee, crit for ranged) would be in that stance.
 ## The active stance's column is highlighted (a ● and full-bright heading) and updates live as the
 ## player right-clicks to toggle. A CREEP is shown as a single column of live HP / stats / status.
@@ -131,8 +131,6 @@ func display_tower(t: TDTower) -> void:
 	var facts: PackedStringArray = [
 		"%s · %.1f cells" % [TDFormat.attack_type_name(t.get_attack_type()), TDTower.range_cells_for(def)],
 	]
-	if t.has_splash():
-		facts.append("splash %d" % t.get_splash_radius_cells())
 	var facts_label: Label = Label.new()
 	facts_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	facts_label.text = " · ".join(facts)
@@ -167,7 +165,12 @@ func display_tower(t: TDTower) -> void:
 	_rows.add_child(_xp_widget)
 	_xp_widget.set_progress(t.level, t.xp, t.xp_to_next(), t.is_max_level())
 
-	_add_keywords(def.keywords)
+	if t.element_for_stance(Constants.Stance.ATTACK) == Constants.ElementType.HEAL or t.element_for_stance(Constants.Stance.DEFENSE) == Constants.ElementType.HEAL:
+		var healing_note := Label.new()
+		healing_note.text = "Healing: injured base in range first, otherwise Undead."
+		healing_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_role_text(healing_note, SUB_ROLE, {"context": TEXT_CONTEXT})
+		_rows.add_child(healing_note)
 	_update_tower_active(t)
 
 ## Refreshes only the live fields of an already-shown tower: the active-stance highlight (it moves
@@ -191,9 +194,7 @@ func update_tower_dynamic(t: TDTower) -> void:
 func _tower_stats(t: TDTower) -> Array:
 	var values: Array = []
 	for stance: Constants.Stance in [Constants.Stance.ATTACK, Constants.Stance.DEFENSE]:
-		values.append_array([t.damage_for_stance(stance), t.shield_for_stance(stance),
-			t.cooldown_for_stance(stance), t.element_for_stance(stance), t.range_cells_for_stance(stance),
-			t.stun_chance_for_stance(stance), t.crit_chance_for_stance(stance)])
+		values.append(t.profile_for_stance(stance))
 	return values
 
 
@@ -238,14 +239,19 @@ func _build_stance_column(parent: HBoxContainer, t: TDTower, s: Constants.Stance
 	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(sep)
 
-	# Per-stance stats: damage, the on-hit element, range (DEFENSE = half), shield, fire rate, and the
+	# Per-stance stats: damage, the on-hit element, range, fire rate, and the
 	# special (stun/crit). The element row is the element THIS stance fires with (ATTACK uses the weapon;
 	# DEFENSE an elemental ward, else the weapon) — the per-stance elements the player asked to see.
-	_add_row_to(col, "DMG", str(t.damage_for_stance(s)), Constants.STAT_COLORS["dmg"], COL_ROW_ROLE)
+	var profile := t.profile_for_stance(s)
+	_add_row_to(col, "HEAL" if profile.healing else "DMG", str(profile.damage), Constants.STAT_COLORS["dmg"], COL_ROW_ROLE)
 	var el: Constants.ElementType = t.element_for_stance(s)
 	_add_row_to(col, "ELEM", TDFormat.element_name(el), TDFormat.element_color(el), COL_ROW_ROLE)
-	_add_row_to(col, "RNG", "%.1f" % t.range_cells_for_stance(s), Color("#9CE0FF"), COL_ROW_ROLE)
-	_add_row_to(col, "SHLD", str(t.shield_for_stance(s)), Constants.STAT_COLORS["shd"], COL_ROW_ROLE)
+	_add_row_to(col, "RNG", "%.2f" % profile.range, Color("#9CE0FF"), COL_ROW_ROLE)
+	if int(profile.proc) > 0:
+		_add_row_to(col, "PROC", "%d%%" % profile.proc, TDFormat.element_color(el), COL_ROW_ROLE)
+	_add_row_to(col, "AREA", "%d cells" % profile.splash if int(profile.splash) > 0 else "Single", MUTED_COLOR, COL_ROW_ROLE)
+	if int(profile.lifesteal) > 0:
+		_add_row_to(col, "Drain", "%d HP/hit" % profile.lifesteal, Color("#9CE0FF"), COL_ROW_ROLE)
 	var cd: float = t.cooldown_for_stance(s)
 	var rate: String = ("%.2f/s" % (1.0 / cd)) if cd > 0.0 else "—"
 	_add_row_to(col, "RATE", rate, Constants.STAT_COLORS["spd"], COL_ROW_ROLE)
@@ -253,8 +259,14 @@ func _build_stance_column(parent: HBoxContainer, t: TDTower, s: Constants.Stance
 	var crit: float = t.crit_chance_for_stance(s)
 	if stun > 0.0:
 		_add_row_to(col, "Stun", "%d%%" % roundi(stun * 100.0), STUN_COLOR, COL_ROW_ROLE)
+		_add_row_to(col, "Hold", "%.2fs" % profile.stun_seconds, STUN_COLOR, COL_ROW_ROLE)
+		_add_row_to(col, "Recover", "%.2fs" % Constants.TD_MELEE_STUN_RECOVERY_SECONDS, MUTED_COLOR, COL_ROW_ROLE)
 	elif crit > 0.0:
 		_add_row_to(col, "Crit", "%d%% +50%%" % roundi(crit * 100.0), CRIT_COLOR, COL_ROW_ROLE)
+		if profile.execution:
+			_add_row_to(col, "Finish", "+%d%%" % roundi((Constants.TD_EXECUTION_DAMAGE_MULT - 1.0) * 100.0), CRIT_COLOR, COL_ROW_ROLE)
+			_add_row_to(col, "At HP", "≤%d%%" % roundi(Constants.TD_EXECUTION_HP_FRACTION * 100.0), MUTED_COLOR, COL_ROW_ROLE)
+			_add_row_to(col, "Shield", "Empty", MUTED_COLOR, COL_ROW_ROLE)
 	else:
 		_add_row_to(col, "Special", "—", MUTED_COLOR, COL_ROW_ROLE)
 	return heading
@@ -392,7 +404,7 @@ func _add_row_to(parent: Container, key: String, value: String, value_color: Col
 	key_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	key_label.text = key
 	_role_text(key_label, role, {"context": TEXT_CONTEXT, "color": Color(0.70, 0.73, 0.80), "outlined": true})
-	key_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	key_label.size_flags_horizontal = Control.SIZE_FILL
 	row.add_child(key_label)
 
 	var val_label: Label = Label.new()
@@ -400,6 +412,8 @@ func _add_row_to(parent: Container, key: String, value: String, value_color: Col
 	val_label.text = value
 	_role_text(val_label, role, {"context": TEXT_CONTEXT, "color": value_color, "outlined": true})
 	val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	val_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	val_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	row.add_child(val_label)
 	return val_label
 
@@ -439,8 +453,12 @@ func _creep_status_text(e: TDEnemy) -> String:
 	var parts: PackedStringArray = []
 	if inst.is_frozen:
 		parts.append("Frozen")
-	if inst.is_stunned:
-		parts.append("Shocked")
+	if e.triangle_stun_remaining > 0.000001:
+		parts.append("Interrupted %.1fs" % e.triangle_stun_remaining)
+	elif e.triangle_recovery_remaining > 0.000001:
+		parts.append("Recovering %.1fs" % e.triangle_recovery_remaining)
+	if inst.is_stunned or e.stun_remaining > 0.000001:
+		parts.append("Stunned")
 	for el: int in inst.element_stacks:
 		var n: int = int(inst.element_stacks[el])
 		if n > 0:
@@ -460,11 +478,7 @@ func constrain_to(available:Vector2, pinned:bool) -> Vector2:
 	var natural := _content_column.get_combined_minimum_size().y + 32
 	return Vector2(width,minf(maxf(96,natural),maxf(1,available.y)))
 
-func _role_text(label:Control, role:UITextStandard.Role, options:Dictionary) -> void:
+func _role_text(label: Control, role: UITextStandard.Role, options: Dictionary) -> void:
 	var settings := options.duplicate()
-	settings["keep_size"] = true
-	var points := 24 if role == UITextStandard.Role.TITLE else 18
-	var authored := UIThemeMgr.get_text_style(TEXT_CONTEXT,UITextStandard.ROLE_STYLE_KEYS[role])
-	if authored != null and authored.font_size > 0: points = authored.font_size
-	label.add_theme_font_size_override("font_size",points)
-	UITextStandard.attach(label,role,settings)
+	settings["base_size"] = 24 if role == UITextStandard.Role.TITLE else 18
+	UITextStandard.attach(label, role, settings)

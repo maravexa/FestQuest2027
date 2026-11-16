@@ -567,7 +567,15 @@ func _draw_placement_preview(cs: float) -> void:
 	draw_rect(Rect2(center - Vector2(half, half), Vector2(cs, cs)), COLOR_VALID if valid else COLOR_INVALID, true)
 	if valid:
 		# Preview the range a tower of this card would project (no throwaway tower per frame).
-		draw_arc(center, TDTower.range_px_for(selected_card, cs), 0.0, TAU, 48, COLOR_RANGE, 1.5)
+		var attack_radius := TDTower.range_px_for(selected_card, cs)
+		draw_arc(center, attack_radius, 0.0, TAU, 48, COLOR_RANGE, 1.5)
+		draw_arc(center, attack_radius * Constants.TD_DEFENSE_RANGE_MULT, 0.0, TAU, 48, COLOR_DEFENSE, 1.5)
+		var attack_heals := selected_card.attack_ability != null and selected_card.attack_ability.element == Constants.ElementType.HEAL
+		var defense_heals := selected_card.defense_ability != null and selected_card.defense_ability.element == Constants.ElementType.HEAL
+		if attack_heals or defense_heals:
+			var heal_radius := attack_radius if attack_heals else attack_radius * Constants.TD_DEFENSE_RANGE_MULT
+			var reaches_base := center.distance_to(engine.base_position()) <= heal_radius + TDEnemy.body_radius_px(cs)
+			draw_arc(engine.base_position(), cs * 0.4, 0.0, TAU, 32, COLOR_VALID if reaches_base else COLOR_INVALID, 3.0)
 
 # ---------------------------------------------------------------------------
 # Helpers
