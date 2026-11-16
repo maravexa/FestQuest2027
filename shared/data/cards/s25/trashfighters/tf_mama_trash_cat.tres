@@ -29,7 +29,7 @@ script = ExtResource("2_ability")
 ability_name = "Night Mist"
 keyword = &"RESIST_RANGED"
 shield_modifier = 2
-keyword_value = 50
+keyword_value = 33
 sound_effect_id = &"cc0_magic_buff"
 cast_sound_id = &""
 spawn_sound_id = &"cc0_physical_creature_spawn"
@@ -50,13 +50,14 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"tf_mama_trash_cat"
 card_name = "Mama Trash Cat"
 rarity = 1
 subclass = "Beast"
 faction = 2
-hp = 5
-attack = 2
+hp = 4
+attack = 1
 defense = 0
 keywords = Array[StringName]([&"RESIST_RANGED", &"FERAL_VENGEANCE"])
 attack_ability = SubResource("Resource_l01dl")

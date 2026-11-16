@@ -14,6 +14,7 @@ element = 10
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 3
 id = &"tf_special_overgrowth"
 card_name = "Overgrowth"
 rarity = 2

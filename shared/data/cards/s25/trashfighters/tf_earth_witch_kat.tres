@@ -48,6 +48,7 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 5
 id = &"tf_earth_witch_kat"
 card_name = "Earth Witch Kat"
 rarity = 3

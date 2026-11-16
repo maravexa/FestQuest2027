@@ -4,5 +4,6 @@
 
 [resource]
 script = ExtResource("1_deckdef")
-deck_name = "Bardic Flames"
+campaign_difficulty = 1
+deck_name = "COMMON - Bardic Flames"
 card_ids = Array[StringName]([&"bc_firedancer_angie", &"bc_minstrel_libby", &"bc_harlequin_jo", &"bc_murkwater_wine", &"bc_murkwater_wine", &"bc_murkwater_wine", &"bc_murkwater_wine", &"bc_flaming_corset", &"bc_flame_baton", &"bc_flame_baton", &"bc_enchanted_poi", &"bc_flaming_knives", &"bc_special_fire_dance", &"bc_special_fire_dance", &"bc_special_fire_dance", &"bc_special_showstopper", &"bc_special_tangled_silks", &"bc_special_tangled_silks", &"bc_special_ring_toss", &"bc_special_showstopper", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_common_bard", &"bc_common_bard", &"bc_common_bard", &"bc_common_bard", &"bc_common_bard", &"bc_common_bard", &"bc_common_bard", &"bc_common_bard", &"bc_common_bard", &"bc_common_bard"])

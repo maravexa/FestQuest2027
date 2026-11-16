@@ -21,6 +21,7 @@ attack_type = 1
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"il_special_arrow_volley"
 card_name = "Arrow Volley"
 rarity = 1

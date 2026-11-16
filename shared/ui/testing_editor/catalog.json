@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "1a927592451c17361e9fd77fec748772ba37d7b15f0e0af19d7cfa3ee7c4c43a"
+      "sha256": "e083ce0370cc9dba64b4f27c7302f3c6b7045bee87c8e53e7c9d31cf75646dba"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -3150,6 +3150,38 @@
         ]
       ],
       "marker": "^TCG WARD PREVIEW CONTRACT: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:s25_balance_editor",
+      "runner": "tcg",
+      "selector": "s25_balance_editor",
+      "label": "S25 balance editor",
+      "group": "Editors and mods",
+      "stages": [
+        [
+          "tools/verify_tcg_balance_editor.tscn"
+        ]
+      ],
+      "marker": "^TCG BALANCE EDITOR: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:s25_balance",
+      "runner": "tcg",
+      "selector": "s25_balance",
+      "label": "S25 balance",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_s25_balance.tscn"
+        ]
+      ],
+      "marker": "^TCG S25 BALANCE: PASS \\(0 failures\\)$",
       "tags": "",
       "requires_visible": false,
       "scene_stages": 1

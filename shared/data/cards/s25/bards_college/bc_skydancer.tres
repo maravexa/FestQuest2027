@@ -50,6 +50,7 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"bc_skydancer"
 card_name = "Skydancer"
 rarity = 1

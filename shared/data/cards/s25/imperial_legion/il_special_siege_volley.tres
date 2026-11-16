@@ -19,6 +19,7 @@ elemental_chance = 0
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 3
 id = &"il_special_siege_volley"
 card_name = "Siege Volley"
 rarity = 2

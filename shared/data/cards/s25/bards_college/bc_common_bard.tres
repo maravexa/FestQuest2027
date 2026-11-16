@@ -13,7 +13,7 @@ zoom = 1.1
 [sub_resource type="Resource" id="Resource_igbfr"]
 script = ExtResource("2_ability")
 ability_name = "Mockery"
-damage_modifier = 2
+damage_modifier = 1
 attack_type = 2
 element = 8
 elemental_chance = 50
@@ -55,6 +55,7 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 1
 id = &"bc_common_bard"
 card_name = "Common Bard"
 subclass = "Minstrel"

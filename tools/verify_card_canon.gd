@@ -333,11 +333,11 @@ func _check_named_cards() -> void:
 		manager._resolve_attack(arty, victim)
 		_ok("Arty's committed attack does not invent a stun", victim.lost_turn_count == 0)
 		arty.switch_stance(Constants.Stance.DEFENSE)
-		_ok("Hide Armor grants +2 SHD; Adrenaline ends", arty.get_effective_shield() == 4 and arty.get_effective_speed() == 1 and arty.get_dodge_chance() == 0.0)
+		_ok("Scrap Ward grants +2 SHD; Adrenaline ends", arty.get_effective_shield() == 4 and arty.get_effective_speed() == 1 and arty.get_dodge_chance() == 0.0)
 		arty.current_shield = 0
 		var before: int = arty.current_hp
 		manager._resolve_attack(victim, arty)
-		_ok("Hide Armor halves actual ranged damage", arty.current_hp == before - 3)
+		_ok("Scrap Ward leaves actual ranged damage unchanged", arty.current_hp == before - 6)
 		manager.free()
 		arty = _spawn(&"tf_beast_herder_arty")
 		arty.current_shield = 0
@@ -345,7 +345,7 @@ func _check_named_cards() -> void:
 		manager = _combat_fixture(arty, melee)
 		before = arty.current_hp
 		manager._resolve_attack(melee, arty)
-		_ok("Hide Armor does not resist actual melee damage", arty.current_hp == before - 6)
+		_ok("Scrap Ward does not resist actual melee damage", arty.current_hp == before - 6)
 		manager.free()
 
 	# The pirates' REGENERATE amount survived the move off damage_modifier.

@@ -11,6 +11,7 @@ shield_modifier = 2
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"gg_cast_iron_lid"
 card_name = "Cast Iron Lid"
 season = 0

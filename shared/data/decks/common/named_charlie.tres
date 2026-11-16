@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="DeckDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+deck_name = "COMMON - Mercenary Charlie"
+campaign_difficulty = 1
+profile_card_id = &"il_mercenary_charlie"
+card_ids = Array[StringName]([&"il_mercenary_charlie", &"il_blademaster_rio", &"il_beast_tamer_jason", &"il_huntress", &"il_huntress", &"il_huntress", &"il_huntress", &"il_huntress", &"il_huntress", &"il_huntress", &"il_huntress", &"il_huntress", &"il_huntress", &"il_sellsword", &"il_sellsword", &"il_sellsword", &"il_sellsword", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_imperial_bow", &"il_imperial_bow", &"il_imperial_bow", &"il_imperial_sword", &"il_imperial_sword", &"il_imperial_armor", &"il_imperial_shield", &"il_health_potion", &"il_special_arrow_volley", &"il_special_arrow_volley", &"il_special_fire_bomb", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_imperial_sword", &"il_imperial_armor"])

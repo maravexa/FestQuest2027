@@ -126,6 +126,8 @@ var _next_board_aura_id: int = 1
 
 ## The match-aware price of a card for `side`, floored at zero. Static deck metrics intentionally
 ## continue to use the printed price; all live-play consumers use this one turn snapshot.
+var recruit_savings_remaining: Dictionary = {true: 2, false: 2}
+
 func spawn_cost_for(card: TCGCardInstance, side: bool) -> int:
 	if card == null or card.definition == null:
 		return 0
@@ -141,7 +143,17 @@ func spawn_cost_for(card: TCGCardInstance, side: bool) -> int:
 				and str(scope["subclass"]).to_lower() != card.definition.subclass.to_lower():
 			continue
 		reduction += int(scope.get("amount", 0))
+	if card.definition.season == Constants.Season.S25 and card.definition.spawn_point_cost > 0 and card.definition.card_class == Constants.CardClass.MINION:
+		reduction = mini(reduction, int(recruit_savings_remaining.get(side, 2)))
+		return maxi(card.get_spawn_cost() - reduction, 1)
 	return maxi(card.get_spawn_cost() - reduction, 0)
+
+## Consume savings only after a successful paid deployment or Restless Bones activation.
+func consume_recruit_savings(card: TCGCardInstance, side: bool, live_price: int) -> void:
+	if card.definition.season != Constants.Season.S25 or card.definition.spawn_point_cost <= 0 or card.definition.card_class != Constants.CardClass.MINION:
+		return
+	var saved: int = maxi(0, card.get_spawn_cost() - live_price)
+	recruit_savings_remaining[side] = maxi(0, int(recruit_savings_remaining.get(side, 2)) - saved)
 
 # ---------------------------------------------------------------------------
 # Elemental surge (the Mages Guild sweep trio)

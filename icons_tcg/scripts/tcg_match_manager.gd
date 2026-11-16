@@ -648,6 +648,7 @@ func _execute_draw_phase() -> void:
 	phase_changed.emit(current_phase)
 	# Price auras are earned from the stance held at the exact turn boundary and remain fixed until
 	# this side's next turn. Julia entering DEFENSE later in PLAY therefore cannot discount that turn.
+	board_state.recruit_savings_remaining[is_player_turn] = 2
 	board_state.turn_spawn_cost_reductions[is_player_turn] = \
 		_turn_start_cost_reductions(is_player_turn)
 
@@ -770,6 +771,13 @@ func _execute_draw_phase() -> void:
 	var one_shot: int = int(pending_sp_penalty.get(is_player_turn, 0))
 	pending_sp_penalty[is_player_turn] = 0
 	despawn += one_shot
+	# S25 tax carriers and one-shots share one base-income interruption.
+	var s25_tax: bool = one_shot > 0
+	for carrier: TCGCardInstance in board_state.get_all_creatures(not is_player_turn):
+		if carrier.is_alive() and carrier.has_keyword(&"SP_DRAIN") and carrier.definition.season == Constants.Season.S25:
+			s25_tax = true
+	if s25_tax:
+		despawn = mini(despawn, mini(1, maxi(0, rules.spawn_points_per_turn - 1)))
 	var received_this_turn: int = maxi(0, rules.spawn_points_per_turn - despawn)
 	active_spawn_points = int(spawn_point_banks.get(is_player_turn, 0)) + received_this_turn
 	if despawn > 0:
@@ -964,11 +972,17 @@ func current_paid_draw_cost() -> int:
 func get_player_economy_effects(side: bool) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var standing_drain: int = _despawn_penalty_against(side)
-	if standing_drain > 0:
-		out.append({"source": "Spore Blight", "amount": -standing_drain, "turns_remaining": -1})
 	var penalty: int = int(pending_sp_penalty.get(side, 0))
-	if penalty > 0:
-		out.append({"source": "Blight Spores", "amount": -penalty, "turns_remaining": 1})
+	var capped: bool = penalty > 0
+	if board_state != null:
+		for carrier: TCGCardInstance in board_state.get_all_creatures(not side):
+			if carrier.is_alive() and carrier.has_keyword(&"SP_DRAIN") and carrier.definition.season == Constants.Season.S25: capped = true
+	if capped:
+		var applied: int = mini(standing_drain + penalty, mini(1, maxi(0, rules.spawn_points_per_turn - 1)))
+		if applied > 0:
+			out.append({"source": "Next refresh SP tax (maximum 1)", "amount": -applied, "turns_remaining": -1 if standing_drain > 0 else 1})
+	elif standing_drain > 0:
+		out.append({"source": "Spore Blight", "amount": -standing_drain, "turns_remaining": -1})
 	var grouped: Dictionary = {}
 	for raw: Variant in sp_bonus_effects.get(side, []):
 		var effect: Dictionary = raw as Dictionary
@@ -986,7 +1000,10 @@ func get_player_economy_effects(side: bool) -> Array[Dictionary]:
 		out.append({"source": "Recruit", "amount": recruit_bonus, "turns_remaining": -1})
 	if board_state != null:
 		for raw: Variant in board_state.turn_spawn_cost_reduction_effects.get(side, []):
-			out.append((raw as Dictionary).duplicate())
+			var effect: Dictionary = (raw as Dictionary).duplicate()
+			if str(effect.get("scope", "")).contains("Minion"):
+				effect["scope"] = str(effect["scope"]) + " (min 1 SP; %d savings left)" % int(board_state.recruit_savings_remaining.get(side, 2))
+			out.append(effect)
 	return out
 
 ## Side-owned timed Specials shown at the bottom of the identity popup. The board record is the
@@ -1091,6 +1108,7 @@ func _do_spawn(
 	# Priced and charged through the one helper, in the shared tail every spawn path funnels through,
 	# so a card can never be quoted one price and charged another.
 	var cost: int = spawn_cost_for(card, side)
+	board_state.consume_recruit_savings(card, side, cost)
 	active_spawn_points -= cost
 	stats.record_sp_spent(side, cost)
 	# The turn's combat window is already open (see _execute_play_phase), so a body arriving mid
@@ -1235,7 +1253,7 @@ func _resolve_special_play(
 	# Spawn-point BONUS for the caster: the first turn lands in
 	# the CURRENT pool — spendable this very phase — and the remaining turns queue against the
 	# caster's upcoming refreshes. This runs BEFORE the card's own cost is deducted below, so
-	# Conscription's first +1 pays for the card and its next two +1 ticks are pure advantage.
+	# Conscription's first +1 offsets part of its price; later ticks repay the investment.
 	var sp_bonus: int = int(results.get("ally_sp_bonus", 0))
 	if sp_bonus > 0:
 		active_spawn_points += sp_bonus
@@ -1448,7 +1466,7 @@ func _run_ai_play_phase(side: bool = false) -> void:
 	# Paid drawing is available to both seats. The AI buys once when no legal card play remains at
 	# its current SP, improving its next decision without automatically draining its entire bank.
 	var remaining_hand: Array[TCGCardInstance] = board_state.get_hand(side)
-	if can_purchase_draw(side) and TurnActionAvailability.playable_card_count(
+	if can_purchase_draw(side) and active_spawn_points - _ai_icon_reserve(remaining_hand, side) >= current_paid_draw_cost() and TurnActionAvailability.playable_card_count(
 			board_state, remaining_hand, side, active_spawn_points) == 0:
 		await _await_action_gate(generation)
 		await _await_ai_frame_budget()
@@ -1484,7 +1502,7 @@ func _ai_turn_is_current(generation: int, turn: int, side: bool) -> bool:
 func _run_ai_restless_bones(side: bool) -> void:
 	while true:
 		var candidates: Array[TCGCardInstance] = GraveyardResolver.restless_bones_candidates(
-			board_state, side, active_spawn_points)
+			board_state, side, maxi(0, active_spawn_points - _ai_icon_reserve(board_state.get_hand(side), side)))
 		if candidates.is_empty():
 			return
 		var best: TCGCardInstance = candidates[0]
@@ -1527,6 +1545,27 @@ func _await_ai_frame_budget() -> void:
 ## Computes a plan and tags it with the authoritative generation/revision used for scoring. The
 ## caller rejects mismatched tokens before committing any entry, then every entry is revalidated
 ## against live affordability, ownership, targets and slots as it is applied.
+## Strong S25 opponents save for an Icon after establishing a board. This pure hand/board
+## decision adds no persisted state or RNG draws; emergency defense releases the reserve.
+func _ai_icon_goal(hand: Array[TCGCardInstance], side: bool) -> TCGCardInstance:
+	var controller: AIController = _controller_for_side(side)
+	if controller == null or controller.personality.difficulty_tier < 3 or (scripted_opponent_deck and not side): return null
+	if board_state.get_all_creatures(side).is_empty() or board_state.get_first_empty_slot(side, Constants.BoardRow.BACK) < 0: return null
+	if (board_state.player_hp if side else board_state.opponent_hp) <= 25: return null
+	var goal: TCGCardInstance = null
+	for card: TCGCardInstance in hand:
+		if card.definition.card_class != Constants.CardClass.ICON or card.definition.season != Constants.Season.S25 or card.definition.spawn_point_cost < 4: continue
+		if goal == null or spawn_cost_for(card, side) < spawn_cost_for(goal, side): goal = card
+	return goal
+
+func _ai_icon_reserve(hand: Array[TCGCardInstance], side: bool) -> int:
+	var goal: TCGCardInstance = _ai_icon_goal(hand, side)
+	if goal == null: return 0
+	var price: int = spawn_cost_for(goal, side)
+	if price <= active_spawn_points: return price
+	var next_income: int = maxi(1, rules.spawn_points_per_turn - mini(1, _despawn_penalty_against(side)))
+	return mini(active_spawn_points, maxi(0, price - next_income))
+
 func _decide_ai_play(hand: Array[TCGCardInstance], side: bool = false) -> Dictionary:
 	var controller: AIController = _controller_for_side(side)
 	var generation: int = _match_generation
@@ -1536,8 +1575,16 @@ func _decide_ai_play(hand: Array[TCGCardInstance], side: bool = false) -> Dictio
 	# only a worker result does not suspend timers, developer tools, teardown, or other main-thread
 	# writers and therefore is not an ownership boundary.
 	var started := Time.get_ticks_usec()
-	var actions: Array[Dictionary] = controller.decide_play_phase(
-		hand, active_spawn_points, active_specials_played, board_state)
+	var goal: TCGCardInstance = _ai_icon_goal(hand, side)
+	var reserve: int = _ai_icon_reserve(hand, side)
+	var planning_hand: Array[TCGCardInstance] = hand.duplicate()
+	var actions: Array[Dictionary] = []
+	if goal != null and spawn_cost_for(goal, side) <= active_spawn_points:
+		# Commit the affordable saving goal before optional support can spend its bank.
+		actions.append({"type": "spawn", "card": goal, "row": Constants.BoardRow.BACK})
+		planning_hand.erase(goal)
+	actions.append_array(controller.decide_play_phase(
+		planning_hand, maxi(0, active_spawn_points - reserve), active_specials_played, board_state))
 	WorkMetrics.record(&"tcg.ai_plan", Time.get_ticks_usec() - started, {"hand": hand.size(), "actions": actions.size()})
 	return {"actions": actions, "generation": generation, "revision": revision}
 
@@ -1869,6 +1916,7 @@ func _commit_restless_bones(side: bool, creature: TCGCardInstance) -> bool:
 	if results.get("targets_hit", []).is_empty():
 		return false
 	var cost: int = int(results.get("resurrect_cost", 0))
+	board_state.consume_recruit_savings(creature, side, maxi(0, cost - 1))
 	active_spawn_points -= cost
 	stats.record_sp_spent(side, cost)
 	_count_resurrections(results)
@@ -4279,10 +4327,15 @@ func _resolve_bonehunter(dead_card: TCGCardInstance) -> void:
 				continue
 			if not creature.has_keyword(&"OVERSHIELD_ON_DEATH"):
 				continue
+			if creature.definition.id == &"sl_bonehunter_squatch":
+				if dead_card.controller_is_player != creature.controller_is_player or dead_card.definition.subclass.to_lower() != "skeleton" or creature.overshield >= 4:
+					continue
 			var src: Dictionary = EffectSource.describe_keyword_source(creature, &"OVERSHIELD_ON_DEATH")
 			# add_overshield raises the buffer AND its cap together, so the point is live for the
 			# rest of the current combat without a separate current_shield bump.
-			creature.add_overshield(creature.get_keyword_count(&"OVERSHIELD_ON_DEATH"), str(src["name"]), str(src["kind"]))
+			var grant: int = creature.get_keyword_count(&"OVERSHIELD_ON_DEATH")
+			if creature.definition.id == &"sl_bonehunter_squatch": grant = mini(grant, 4 - creature.overshield)
+			creature.add_overshield(grant, str(src["name"]), str(src["kind"]))
 			bonehunter_triggered.emit(creature)
 
 ## Board positions of dead creatures, captured in _handle_creature_death just before the corpse

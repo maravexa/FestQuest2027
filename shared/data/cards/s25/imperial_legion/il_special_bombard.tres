@@ -16,6 +16,7 @@ attack_type = 1
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 3
 id = &"il_special_bombard"
 card_name = "Bombard"
 rarity = 3

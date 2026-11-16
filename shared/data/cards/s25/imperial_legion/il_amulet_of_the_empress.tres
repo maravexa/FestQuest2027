@@ -22,6 +22,7 @@ damage_modifier = 1
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"il_amulet_of_the_empress"
 card_name = "Amulet Of the Empress"
 rarity = 3

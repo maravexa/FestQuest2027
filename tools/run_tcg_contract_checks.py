@@ -247,6 +247,8 @@ CHECKS = {
     "presentation": (["tools/verify_tcg_presentation_persistence.tscn"], r"^TCG PRESENTATION/PERSISTENCE: PASS \(0 failures\)$"),
     "docs": (["tools/verify_tcg_doc_contracts.tscn"], r"^TCG DOC CONTRACTS: PASS \(0 failures; 6/6 sections\)$"),
     "ward": (["tools/verify_tcg_preview_ward_contract.tscn"], r"^TCG WARD PREVIEW CONTRACT: PASS \(0 failures\)$"),
+    "s25_balance_editor": (["tools/verify_tcg_balance_editor.tscn"], r"^TCG BALANCE EDITOR: PASS \(0 failures\)$"),
+    "s25_balance": (["tools/verify_tcg_s25_balance.tscn"], r"^TCG S25 BALANCE: PASS \(0 failures\)$"),
     "rules": (["--script", "tools/verify_tcg_rules.gd"], r"^FAILURES: none$"),
     "canon": (["tools/verify_card_canon.tscn"], r"^RESULT: PASS$"),
     "undead": (["tools/verify_undead_rules.tscn"], r"^Undead failures: 0$"),

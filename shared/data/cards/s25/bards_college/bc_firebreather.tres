@@ -12,7 +12,7 @@ focal_point = Vector2(0.53870255, 0.5347788)
 [sub_resource type="Resource" id="Resource_w7o5d"]
 script = ExtResource("2_ability")
 ability_name = "Firebreath"
-damage_modifier = 2
+damage_modifier = 1
 attack_type = 1
 element = 0
 sound_effect_id = &"cc0_fire_attack_impact"
@@ -54,6 +54,7 @@ sound_effect_id = &"cc0_fire_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 1
 id = &"bc_firebreather"
 card_name = "Firebreather"
 subclass = "Firebreather"

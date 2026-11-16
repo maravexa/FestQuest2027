@@ -9,7 +9,7 @@ script = ExtResource("2_ability")
 ability_name = "Vampiric Bite"
 description = "Turn target UNDEAD"
 keyword = &"TURN_UNDEAD"
-damage_modifier = 2
+damage_modifier = 1
 element = 7
 elemental_chance = 50
 sound_effect_id = &"cc0_sanguine_attack_impact"
@@ -49,6 +49,7 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 1
 id = &"sl_minor_vampire"
 card_name = "Minor Vampire"
 subclass = "Vampire"

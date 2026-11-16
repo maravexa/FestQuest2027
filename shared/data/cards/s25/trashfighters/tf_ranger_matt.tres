@@ -54,6 +54,7 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 4
 id = &"tf_ranger_matt"
 card_name = "Ranger Matt"
 rarity = 2

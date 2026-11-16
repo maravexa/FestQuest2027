@@ -1,0 +1,58 @@
+{
+  "ram": [
+    "mg",
+    "ice_mage_ram alchemist_cadence spellweaver_jess enchanter_luke",
+    "novice_frost_mage:8 frost_elemental:6 novice_storm_mage:4 storm_elemental:2",
+    "frost_staff:2 storm_staff:1 mishas_amulet:1 rainbow_corset:1 ring_of_warding:2 magic_potion:1",
+    "blizzard:2 arcane_barrier:2 thunderstorm:1 mass_dispel:1 recall:1 magic_surge:1"
+  ],
+  "mik": [
+    "mg",
+    "fire_mage_mik arch_mage_mara stormy_darkcloud enchanter_luke",
+    "novice_flame_mage:9 flame_elemental:7 novice_storm_mage:4 storm_elemental:2",
+    "flame_staff:2 storm_staff:1 ring_of_warding:1 magic_potion:2",
+    "firestorm:2 thunderstorm:2 ball_lightning:1 magic_surge:1 mass_dispel:1 arcane_barrier:1"
+  ],
+  "mara": [
+    "mg",
+    "arch_mage_mara stormy_darkcloud heal_mage_misha alchemist_alicia enchanter_luke",
+    "novice_storm_mage:8 storm_elemental:6 novice_frost_mage:4",
+    "storm_staff:2 heal_staff:1 mishas_amulet:1 ring_of_warding:2 rainbow_corset:1 magic_potion:1",
+    "thunderstorm:2 arcane_barrier:2 blizzard:1 ball_lightning:1 mass_dispel:1 recall:1 magic_surge:1"
+  ],
+  "misha": [
+    "mg",
+    "heal_mage_misha alchemist_alicia spellweaver_jess enchanter_luke",
+    "novice_frost_mage:8 novice_storm_mage:4 frost_elemental:4 storm_elemental:4",
+    "heal_staff:3 ring_of_warding:2 mishas_amulet:1 rainbow_corset:1 magic_potion:2",
+    "arcane_barrier:2 blizzard:1 thunderstorm:1 mass_dispel:1 recall:1 magic_surge:1"
+  ],
+  "rachel": [
+    "il",
+    "empress_rachel royal_general_daniel royal_captain_tony gem_and_zozo lucy_furr",
+    "legion_recruit:8 royal_guard:8 huntress:2",
+    "imperial_sword:1 imperial_bow:1 imperial_armor:1 imperial_shield:2 amulet_of_the_empress:1 health_potion:1",
+    "conscription:2 arrow_volley:2 shield_wall:2 rally_the_banner:1 fortify:1 bombard:1 siege_volley:1"
+  ],
+  "charlie": [
+    "il",
+    "mercenary_charlie blademaster_rio beast_tamer_jason appa_goldfang",
+    "huntress:10 sellsword:8 vampire_hunter:4",
+    "imperial_bow:3 imperial_sword:2 imperial_armor:1 imperial_shield:1 health_potion:1",
+    "arrow_volley:2 fire_bomb:1 bombard:1 siege_volley:1 rally_the_banner:1"
+  ],
+  "rio": [
+    "il",
+    "blademaster_rio royal_general_daniel royal_captain_tony fairy_princess_crissi",
+    "royal_guard:10 legion_recruit:6 huntress:4",
+    "imperial_sword:3 imperial_bow:2 imperial_armor:2 imperial_shield:1 amulet_of_the_empress:1 health_potion:1",
+    "rally_the_banner:1 conscription:1 shield_wall:1 fortify:1 arrow_volley:1 fire_bomb:1"
+  ],
+  "squatch": [
+    "sl",
+    "bonehunter_squatch mushroom_spirit_taylor beast_tamer_sky",
+    "skeleton_warrior:10 giant_skeleton:10 pirate_grunt:4",
+    "bone_shield:2 poison_knives:1 ring_of_shadows:1 shadow_cloak:1",
+    "blight_spores:2 eclipse:2 necromancy:1 assassinate:1 blood_ritual:1 fog_of_war:1"
+  ]
+}

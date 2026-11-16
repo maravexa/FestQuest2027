@@ -51,6 +51,7 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 4
 id = &"mg_enchanter_luke"
 card_name = "Enchanter Luke"
 rarity = 2

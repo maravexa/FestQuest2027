@@ -44,13 +44,14 @@ beam_orbit_pattern = 0
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"gg_line_cook"
 card_name = "Line Cook"
 subclass = "Chef"
 faction = 4
-hp = 4
+hp = 6
 defense = 0
-attack = 1
+attack = 2
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

@@ -22,6 +22,7 @@ damage_modifier = 3
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 3
 id = &"mg_maras_amulet"
 card_name = "Mara's Amulet"
 rarity = 3

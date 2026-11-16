@@ -47,6 +47,7 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("3_l6gf7")
+spawn_point_cost = 2
 id = &"giant_skeleton"
 card_name = "Giant Skeleton"
 rarity = 1

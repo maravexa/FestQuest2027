@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="DeckDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+deck_name = "COMMON - Empress Rachel"
+campaign_difficulty = 1
+profile_card_id = &"il_empress_rachel"
+card_ids = Array[StringName]([&"il_empress_rachel", &"il_royal_captain_tony", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_royal_guard", &"il_royal_guard", &"il_royal_guard", &"il_royal_guard", &"il_huntress", &"il_huntress", &"il_imperial_sword", &"il_imperial_bow", &"il_imperial_armor", &"il_imperial_shield", &"il_imperial_shield", &"il_health_potion", &"il_special_conscription", &"il_special_conscription", &"il_special_arrow_volley", &"il_special_arrow_volley", &"il_special_shield_wall", &"il_special_shield_wall", &"il_legion_recruit", &"il_legion_recruit", &"il_huntress", &"il_huntress", &"il_huntress", &"il_huntress", &"il_huntress", &"il_huntress", &"il_huntress", &"il_huntress", &"il_imperial_sword", &"il_imperial_sword"])

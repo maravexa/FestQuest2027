@@ -562,3 +562,7 @@ Iconic Elements registers `iconic_elements:electrum` with name `Electrum` and
 through `TCGModContext.currency_id()`; an empty ID retains the host Doubloon display.
 Verification: `tools/verify_mod_currencies.tscn` requires isolated XDG directories
 because it creates fixture profiles.
+
+### Authored TCG spawn price
+
+Card JSON accepts optional `spawn_point_cost`, an integer 0–5. Positive values set the printed TCG SP cost independently of acquisition rarity and doubloon price; zero or omission retains legacy pricing. The Card Editor and ModLoader preserve it. Attack delivery and elemental resistance remain independently authored ability fields.

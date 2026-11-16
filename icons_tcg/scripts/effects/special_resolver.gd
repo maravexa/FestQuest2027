@@ -418,7 +418,7 @@ static func resolve_special(
 						"overkill": 0, "total_damage": sacrifice_hp,
 					},
 				})
-				results["ally_sp_bonus"] = sacrifice_hp
+				results["ally_sp_bonus"] = mini(sacrifice_hp, 4)
 				results["ally_sp_bonus_turns"] = 1
 			results["special_effect"] = "blood_ritual"
 
@@ -1997,7 +1997,7 @@ static func _fill_front_rank_with_common_minions(
 	if requested is Array:
 		var consumed: Array[TCGCardInstance] = []
 		for value: Variant in requested:
-			if board_state.get_first_empty_slot(dest_is_player, Constants.BoardRow.FRONT) < 0:
+			if raised >= 3 or board_state.get_first_empty_slot(dest_is_player, Constants.BoardRow.FRONT) < 0:
 				break
 			var chosen: TCGCardInstance = value as TCGCardInstance
 			if chosen == null or consumed.has(chosen) \
@@ -2016,7 +2016,7 @@ static func _fill_front_rank_with_common_minions(
 				bool(source_side), dest_is_player, true, board_state, results, false, true, chosen)
 			raised += 1
 	else:
-		while board_state.get_first_empty_slot(dest_is_player, Constants.BoardRow.FRONT) >= 0:
+		while raised < 3 and board_state.get_first_empty_slot(dest_is_player, Constants.BoardRow.FRONT) >= 0:
 			var best: TCGCardInstance = null
 			var best_side: bool = dest_is_player
 			var best_value: int = -1

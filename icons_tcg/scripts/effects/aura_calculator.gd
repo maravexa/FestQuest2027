@@ -211,6 +211,12 @@ static func get_aura_bonuses_batched(
 			if other.is_alive() and _has_active_spell_ability(other):
 				bonuses["damage"] += damage_per_caster
 
+	if creature.definition.id == &"mg_arch_mage_mara" and creature.has_printed_stance_keyword(&"ATTACK_PER_CASTER"):
+		# The S25 siphon has a bounded contribution independent of the opponent’s board width.
+		var caster_count: int = 0
+		for other: TCGCardInstance in _field(board_state, is_player):
+			if other.is_alive() and _has_active_spell_ability(other): caster_count += 1
+		bonuses["damage"] -= maxi(0, caster_count - 4) * _keyword_count(creature, &"ATTACK_PER_CASTER")
 	return bonuses
 
 ## Keywords granted to `creature` by friendly BROADCAST carriers — the Professors and Headmistress
@@ -394,8 +400,9 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 		for other: TCGCardInstance in _field(board_state, is_player):
 			if other.is_alive() and _has_active_spell_ability(other):
 				spell_count += 1
+		var counted_spells: int = mini(spell_count, 4) if creature.definition.id == &"mg_arch_mage_mara" else spell_count
 		if spell_count > 0:
-			entries.append(_self_entry("ATTACK_PER_CASTER", "+%d DMG" % (spell_count * _keyword_count(creature, &"ATTACK_PER_CASTER")),
+			entries.append(_self_entry("ATTACK_PER_CASTER", "+%d DMG" % (counted_spells * _keyword_count(creature, &"ATTACK_PER_CASTER")),
 				"from %d active SPELL abilities on the field" % spell_count, &"ATTACK_PER_CASTER"))
 
 	return entries

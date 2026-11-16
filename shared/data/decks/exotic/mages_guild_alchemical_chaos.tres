@@ -4,5 +4,6 @@
 
 [resource]
 script = ExtResource("1_deckdef")
+campaign_difficulty = 4
 deck_name = "Nightspark Chaos"
 card_ids = Array[StringName]([&"mg_alchemist_cadence", &"mg_maras_amulet", &"mg_ring_of_warding", &"mg_rainbow_corset", &"mg_special_thunderstorm", &"mg_special_thunderstorm", &"mg_special_thunderstorm", &"mg_special_arcane_barrier", &"mg_special_arcane_barrier", &"mg_special_recall", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_arch_mage_mara", &"mg_stormy_darkcloud", &"mg_enchanter_luke", &"mg_magic_potion", &"mg_special_mass_dispel", &"mg_storm_staff", &"mg_ring_of_warding", &"mg_mishas_amulet", &"mg_special_arcane_barrier", &"mg_alchemist_alicia"])

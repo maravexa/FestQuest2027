@@ -14,6 +14,7 @@ description = "+1 SP for 3 turns (stacks)"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"il_special_conscription"
 card_name = "Conscription"
 rarity = 1

@@ -17,6 +17,7 @@ keyword = &"FIRE_IMMUNE"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"gg_emberheart_amulet"
 card_name = "Emberheart Amulet"
 rarity = 3

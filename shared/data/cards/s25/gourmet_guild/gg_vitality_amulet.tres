@@ -17,6 +17,7 @@ health_modifier = 2
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"gg_vitality_amulet"
 card_name = "Vitality Amulet"
 rarity = 2

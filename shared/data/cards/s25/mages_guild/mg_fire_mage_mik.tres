@@ -57,6 +57,7 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 4
 id = &"mg_fire_mage_mik"
 card_name = "Fire Mage Mik"
 rarity = 2

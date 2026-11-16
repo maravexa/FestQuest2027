@@ -1304,6 +1304,18 @@ func _pick_opponent_deck(season_index: int, tier_id: String) -> DeckDefinition:
 	if pool.is_empty():
 		push_warning("CampaignMain: no decks for season %d tier '%s'" % [season_index, tier_id])
 		return null
+	if int(SEASONS[season_index].get("season", -1)) == Constants.Season.S25 and not _is_xl_page(season_index):
+		var factions: Dictionary = {}
+		for deck: DeckDefinition in pool:
+			if deck.card_ids.is_empty(): continue
+			var card: CardDefinition = CardDatabase.get_card(deck.card_ids[0])
+			if card == null: continue
+			if not factions.has(card.faction): factions[card.faction] = []
+			factions[card.faction].append(deck)
+		if not factions.is_empty():
+			var keys: Array = factions.keys()
+			var group: Array = factions[keys[randi() % keys.size()]]
+			return group[randi() % group.size()]
 	return pool[randi() % pool.size()]
 
 ## Loads every DeckDefinition .tres from the given (season, tier)'s deck-group directory.
@@ -1354,6 +1366,8 @@ func _append_dir_decks(dir_path: String, decks: Array[DeckDefinition]) -> void:
 func _pick_representative_card(season_index: int, tier_id: String, deck: DeckDefinition) -> StringName:
 	if deck == null or deck.card_ids.is_empty():
 		return &""
+	if deck.profile_card_id != &"" and deck.profile_card_id in deck.card_ids:
+		return deck.profile_card_id
 	var profile_filter: Array = _tier_profile_filter(tier_id)
 	var playlist: Array[StringName] = deck.get_profile_card_ids(CardDatabase, profile_filter[0], profile_filter[1])
 	if playlist.is_empty():

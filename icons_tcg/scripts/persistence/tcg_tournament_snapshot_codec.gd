@@ -25,7 +25,7 @@ func snapshot(run: TournamentRun) -> Dictionary:
 			definitions[str(id)] = codec._definition(card)
 			if not codec._error.is_empty(): return _failure("Tournament card definitions exceed supported structure.")
 		entries.append({"name": str(raw.get("name", "")), "profile_card_id": str(raw.get("profile_card_id", "")),
-			"is_player": raw.is_player, "deck": {"name": deck.deck_name, "portrait": str(deck.profile_card_id), "cards": ids}})
+			"is_player": raw.is_player, "deck": {"name": deck.deck_name, "difficulty": deck.campaign_difficulty, "portrait": str(deck.profile_card_id), "cards": ids}})
 	var outcomes: Array = []
 	for id: Variant in run.match_order:
 		var match_data: Variant = run.matches.get(id)
@@ -67,9 +67,11 @@ func restore(payload: Dictionary) -> Dictionary:
 		if not row is Dictionary or row.size() != 4 or not _text(row.get("name")) or not _portrait(row.get("profile_card_id")) or not row.get("is_player") is bool or not row.get("deck") is Dictionary:
 			return _failure("Malformed local tournament entrant.")
 		var raw_deck: Dictionary = row.deck
-		if raw_deck.size() != 3 or not _text(raw_deck.get("name")) or not _portrait(raw_deck.get("portrait")) or not raw_deck.get("cards") is Array or raw_deck.cards.is_empty() or raw_deck.cards.size() > MAX_DECK_CARDS:
+		if raw_deck.size() not in [3, 4] or (raw_deck.size() == 4 and not raw_deck.has("difficulty")) or not _text(raw_deck.get("name")) or not _portrait(raw_deck.get("portrait")) or not raw_deck.get("cards") is Array or raw_deck.cards.is_empty() or raw_deck.cards.size() > MAX_DECK_CARDS:
 			return _failure("Malformed tournament deck.")
+		if raw_deck.has("difficulty") and (not (raw_deck.difficulty is int or raw_deck.difficulty is float) or float(raw_deck.difficulty) != floor(float(raw_deck.difficulty)) or raw_deck.difficulty < 0 or raw_deck.difficulty > 4): return _failure("Invalid tournament difficulty.")
 		var deck := DeckDefinition.new()
+		deck.campaign_difficulty = int(raw_deck.get("difficulty", 0))
 		deck.deck_name = raw_deck.name
 		deck.profile_card_id = StringName(raw_deck.portrait)
 		for id: Variant in raw_deck.cards:

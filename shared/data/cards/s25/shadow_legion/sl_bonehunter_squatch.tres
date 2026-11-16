@@ -40,12 +40,13 @@ beam_orbit_pattern = 0
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Bonehunter"
-description = "+1 temp SHD whenever any creature dies"
+description = "+1 overshield when a friendly Skeleton dies (maximum 4)"
 keyword = &"OVERSHIELD_ON_DEATH"
 sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 5
 id = &"sl_bonehunter_squatch"
 card_name = "Bonehunter Squatch"
 rarity = 2

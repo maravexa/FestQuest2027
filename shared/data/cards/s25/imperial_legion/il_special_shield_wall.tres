@@ -14,6 +14,7 @@ description = "+2 SHD to all allies for 2 turns"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"il_special_shield_wall"
 card_name = "Shield Wall"
 rarity = 1

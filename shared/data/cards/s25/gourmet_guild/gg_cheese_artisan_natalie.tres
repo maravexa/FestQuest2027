@@ -46,6 +46,7 @@ beam_orbit_pattern = 0
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 5
 id = &"gg_cheese_artisan_natalie"
 card_name = "Cheese Artisan Natalie"
 rarity = 3

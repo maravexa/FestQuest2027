@@ -57,3 +57,7 @@ Card definitions and deck resources are authoritative for the authored roster an
 Card art, skin choices, and gallery unlocks consume shared content/profile services; preserve asset provenance and licenses when removing borrowed product comparisons from technical prose. Avoid hard-coded public card counts: build season filters, mods, and ongoing authoring change the visible catalogue.
 
 Source checks establish these progression branches. See [verification](verification.md) for tutorial/campaign checks and known failures. A passing hint-layout test does not establish fresh-profile progression, correct rewards, every tutorial mechanic, or content readiness across exported products.
+
+## Named S25 balance encounters
+
+The eight named encounter families supplement the original eighteen packages. Each has five tier-specific rosters, explicit AI difficulty and a fixed leader portrait; Standard S25 selection samples factions before decks. The [balance playtest contract](balance-playtest.md) owns their generators, composition, authoring and current experimental economy.

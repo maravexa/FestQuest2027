@@ -18,6 +18,7 @@ elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 3
 id = &"gg_special_royal_feast"
 card_name = "Royal Feast"
 season = 0

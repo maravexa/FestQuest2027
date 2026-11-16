@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="DeckDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+deck_name = "COMMON - Ice Mage Ram"
+campaign_difficulty = 1
+profile_card_id = &"mg_ice_mage_ram"
+card_ids = Array[StringName]([&"mg_ice_mage_ram", &"mg_enchanter_luke", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_frost_staff", &"mg_frost_staff", &"mg_storm_staff", &"mg_rainbow_corset", &"mg_ring_of_warding", &"mg_ring_of_warding", &"mg_magic_potion", &"mg_special_blizzard", &"mg_special_blizzard", &"mg_special_arcane_barrier", &"mg_special_arcane_barrier", &"mg_special_thunderstorm", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage"])

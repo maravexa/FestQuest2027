@@ -3474,7 +3474,7 @@ func _load_core_card_for_editing(card_def: CardDefinition) -> void:
 	_preview_definition.passive_ability = _duplicate_ability(card_def.passive_ability)
 	_preview_definition.gear_ability = _duplicate_ability(card_def.gear_ability)
 	_preview_definition.special_ability = _duplicate_ability(card_def.special_ability)
-	for field in ["special_target_type", "splash_radius", "splash_decay", "doubloon_cost", "companion_partner_ids", "unlock_source", "original_csv_id", "keywords"]:
+	for field in ["special_target_type", "splash_radius", "splash_decay", "doubloon_cost", "spawn_point_cost", "companion_partner_ids", "unlock_source", "original_csv_id", "keywords"]:
 		_preview_definition.set(field, card_def.get(field))
 	CustomCardCodec.remember_innate_keywords(_preview_definition)
 	_load_extra_fields()
@@ -3714,7 +3714,7 @@ func _install_workspace() -> void:
 	_workspace.back_requested.connect(_request_editor_close)
 	_show_edit_mode(EditMode.IDENTITY)
 	var extra := EditorSection.add(_mode_stats.get_child(0), "Targeting & Card Parameters")
-	for spec in [["doubloon_cost", "Purchase cost", 0, 99999], ["splash_radius", "Card Splash radius", 0, 8], ["splash_decay", "Card Splash decay", 0, 99]]:
+	for spec in [["spawn_point_cost", "Spawn points (0 = legacy)", 0, 5], ["doubloon_cost", "Purchase cost", 0, 99999], ["splash_radius", "Card Splash radius", 0, 8], ["splash_decay", "Card Splash decay", 0, 99]]:
 		var field := SpinBox.new(); field.min_value = spec[2]; field.max_value = spec[3]
 		_extra_fields[spec[0]] = field
 		field.value_changed.connect(func(value: float) -> void: if not _populating_form: _preview_definition.set(spec[0], int(value)))

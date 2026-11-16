@@ -4,5 +4,6 @@
 
 [resource]
 script = ExtResource("1_deckdef")
-deck_name = "Legion Bulwark"
+campaign_difficulty = 3
+deck_name = "RARE - Legion Bulwark"
 card_ids = Array[StringName]([&"il_royal_captain_tony", &"il_mercenary_charlie", &"il_fairy_princess_crissi", &"il_royal_general_daniel", &"il_health_potion", &"il_health_potion", &"il_imperial_shield", &"il_imperial_shield", &"il_imperial_sword", &"il_imperial_armor", &"il_imperial_armor", &"il_amulet_of_the_empress", &"il_special_arrow_volley", &"il_special_arrow_volley", &"il_special_arrow_volley", &"il_special_shield_wall", &"il_special_shield_wall", &"il_special_fortify", &"il_special_rally_the_banner", &"il_special_siege_volley", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_royal_guard", &"il_royal_guard", &"il_royal_guard", &"il_royal_guard", &"il_royal_guard", &"il_royal_guard", &"il_royal_guard", &"il_royal_guard", &"il_royal_guard", &"il_royal_guard"])

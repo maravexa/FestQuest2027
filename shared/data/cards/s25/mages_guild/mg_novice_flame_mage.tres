@@ -57,11 +57,13 @@ sound_effect_id = &"cc0_fire_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+attack = 2
+spawn_point_cost = 2
 id = &"mg_novice_flame_mage"
 card_name = "Novice Flame Mage"
 subclass = "Mage"
 faction = 1
-hp = 2
+hp = 4
 defense = 0
 keywords = Array[StringName]([&"RESIST_SPELL", &"RESIST"])
 attack_ability = SubResource("Resource_r4neu")

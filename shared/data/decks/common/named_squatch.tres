@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="DeckDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+deck_name = "COMMON - Bonehunter Squatch"
+campaign_difficulty = 1
+profile_card_id = &"sl_bonehunter_squatch"
+card_ids = Array[StringName]([&"sl_bonehunter_squatch", &"sl_beast_tamer_sky", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_giant_skeleton", &"sl_giant_skeleton", &"sl_giant_skeleton", &"sl_giant_skeleton", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_bone_shield", &"sl_bone_shield", &"sl_poison_knives", &"sl_ring_of_shadows", &"sl_shadow_cloak", &"sl_special_blight_spores", &"sl_special_blight_spores", &"sl_special_eclipse", &"sl_special_eclipse", &"sl_special_fog_of_war", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_bone_shield", &"sl_poison_knives", &"sl_poison_knives", &"sl_ring_of_shadows"])

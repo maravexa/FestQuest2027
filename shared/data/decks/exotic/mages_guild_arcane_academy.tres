@@ -4,5 +4,6 @@
 
 [resource]
 script = ExtResource("1_deckdef")
+campaign_difficulty = 4
 deck_name = "Cold Spell"
 card_ids = Array[StringName]([&"mg_maras_amulet", &"mg_mishas_amulet", &"mg_frost_staff", &"mg_ring_of_warding", &"mg_ring_of_warding", &"mg_special_blizzard", &"mg_special_blizzard", &"mg_special_blizzard", &"mg_special_mass_dispel", &"mg_special_arcane_barrier", &"mg_special_arcane_barrier", &"mg_special_arcane_barrier", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_special_recall", &"mg_ice_mage_ram", &"mg_spellweaver_jess", &"mg_luna_starpaw", &"mg_conjurer_michael", &"mg_enchanter_luke", &"mg_rainbow_corset", &"mg_frost_staff"])

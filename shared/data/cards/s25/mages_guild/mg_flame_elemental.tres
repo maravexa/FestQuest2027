@@ -59,12 +59,14 @@ sound_effect_id = &"cc0_fire_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+attack = 2
+spawn_point_cost = 3
 id = &"mg_flame_elemental"
 card_name = "Flame Elemental"
 rarity = 1
 subclass = "Elemental"
 faction = 1
-hp = 3
+hp = 5
 keywords = Array[StringName]([&"PIP_MELEE", &"RESIST"])
 attack_ability = SubResource("Resource_oxq5j")
 defense_ability = SubResource("CardAbility_2")

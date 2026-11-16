@@ -5,7 +5,7 @@ Consumers load these by directory path (see the reader map below).
 
 ## The S25 Campaign bounty pools (`common/`, `odd/`, `rare/`, `exotic/`, `tournament/`)
 
-Each of these folders is one Campaign tier's opponent pool, and each holds **18 decks —
+Each of these folders is one Campaign tier's opponent pool. It holds eight named encounters plus **18 original decks —
 three archetype decks per S25 guild** (6 guilds × 3 archetypes). `CampaignMainController`
 rolls a random deck from the tier's folder for each bounty and rotates the poster art
 through that deck's tier-appropriate creatures, so every archetype gets its own line-up of
@@ -15,7 +15,7 @@ faces. Filenames are `<guild>_<archetype>.tres`; `deck_name` carries the tier pr
 Every deck is 40 cards, single-guild, and legal under `Constants.DECK_RULES[STANDARD]`.
 The hand-balanced `exotic/` archetypes are the source of truth. Run
 `python3 tools/tcg_sim/sync_s25_campaign_decks.py` as a drift check, or add `--write` to sync the
-`tournament/` twins and rebuild the lower learning tiers. Exotic/Tournament use a pure Minion
+`tournament/` twins and rebuild the lower learning tiers. The original eighteen Exotic/Tournament packages use a pure Minion
 pillar: 10 copies of its COMMON Minion plus 10 copies of its paired ODD Minion from
 `Constants.MINION_PILLARS`.
 The per-tier slot template (Icons / Minions / Gear / Specials) is:
@@ -36,8 +36,7 @@ Common/Odd. The measured exceptions live beside the base budgets in the sync scr
 and rules density controlled while each deck converges on its Exotic themes.
 
 The archetype roster and its rationale live in
-`docs/games/icons-tcg/campaign-and-content.md` → "S25 Campaign deck archetypes". Every one of the 196 S25
-cards appears in at least one of these decks.
+`docs/games/icons-tcg/campaign-and-content.md` → "S25 Campaign deck archetypes". Every supported S25 Campaign card appears in at least one of these decks (196 definitions; the retained historical `giant_skeleton` identity is explicitly excluded).
 
 ## The S25 XL bounty pools (`xl/`)
 
@@ -68,10 +67,10 @@ was implemented by **physically copying the files** rather than sharing a single
 
 | Pool A (rarity/collection name)      | Pool B (role name)                | Files | Status                              |
 |--------------------------------------|-----------------------------------|-------|-------------------------------------|
-| `exotic/`                            | `tournament/`                     | 18    | identical `card_ids`; `deck_name` differs only in its tier prefix (`EXOTIC - ` vs `TOURNAMENT - `) |
+| `exotic/`                            | `tournament/`                     | 26    | identical `card_ids`; `deck_name` differs only in its tier prefix (`EXOTIC - ` vs `TOURNAMENT - `) |
 | `s26/exotic/`                        | `s26/tournament/`                 | 7     | byte-identical (verified)           |
 
-(25 duplicate files total.)
+(33 duplicate files total, including the eight named S25 pairs.)
 
 `common/` and `s25_starter_decks/` used to be a third such pair. They are no longer twins:
 `common/` became the Campaign's Common-tier bounty pool (18 archetype decks) while
@@ -112,3 +111,7 @@ once. Do **not** delete a folder without repointing its readers first.
 
 _Do not delete these folders as part of unrelated work — the duplication is load-bearing for
 the current path-based loaders._
+
+## Named S25 encounters
+
+`named_*.tres` resources are generated from `tools/tcg_sim/named_s25_decks.json` by `sync_named_s25_decks.py`. Each named leader has one legal 40-card roster per tier, explicit difficulty and a fixed portrait. Existing archetype paths remain supported. See [the balance playtest contract](../../../docs/games/icons-tcg/balance-playtest.md).

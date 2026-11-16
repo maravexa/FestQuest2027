@@ -26,6 +26,7 @@ damage_modifier = 1
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"bc_enchanted_poi"
 card_name = "Enchanted Poi"
 rarity = 1

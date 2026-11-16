@@ -25,6 +25,7 @@ elemental_chance = 100
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 3
 id = &"mg_special_ball_lightning"
 card_name = "Ball Lightning"
 rarity = 2

@@ -25,6 +25,7 @@ elemental_chance_bonus = 100
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"mg_special_thunderstorm"
 card_name = "Thunderstorm"
 rarity = 1

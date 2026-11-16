@@ -15,6 +15,7 @@ element = 4
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 3
 id = &"il_special_fortify"
 card_name = "Fortify"
 rarity = 2

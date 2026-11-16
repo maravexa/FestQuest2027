@@ -353,12 +353,13 @@ static func read_current() -> Dictionary:
 	return Store.new(str(ProfileMgr.get_profile_id()), ProfileMgr.get_profile_dir(), "icons_tcg").load_session()
 
 static func deck_data(deck: DeckDefinition) -> Dictionary:
-	return {"name": deck.deck_name, "portrait": str(deck.profile_card_id), "cards": Array(deck.card_ids)}
+	return {"name": deck.deck_name, "difficulty": deck.campaign_difficulty, "portrait": str(deck.profile_card_id), "cards": Array(deck.card_ids)}
 
 static func deck_from(data: Dictionary) -> DeckDefinition:
 	var deck := DeckDefinition.new()
 	deck.deck_name = str(data.get("name", "Recovered deck"))
 	deck.profile_card_id = StringName(str(data.get("portrait", "")))
+	deck.campaign_difficulty = clampi(int(data.get("difficulty", 0)), 0, 4)
 	for id: Variant in data.get("cards", []):
 		deck.card_ids.append(StringName(str(id)))
 	return deck

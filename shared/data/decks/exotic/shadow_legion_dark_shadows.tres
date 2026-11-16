@@ -4,5 +4,6 @@
 
 [resource]
 script = ExtResource("1_deckdef")
+campaign_difficulty = 4
 deck_name = "Shadow Assassins"
 card_ids = Array[StringName]([&"sl_assassin_elite_jenna", &"sl_mushroom_spirit_taylor", &"sl_assassin_elite_zia", &"sl_rotborn_amulet", &"sl_poison_knives", &"sl_poison_knives", &"sl_ring_of_shadows", &"sl_health_poison", &"sl_special_blight_spores", &"sl_special_blight_spores", &"sl_special_blight_spores", &"sl_special_necromancy", &"sl_special_assassinate", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_minor_vampire", &"sl_shadow_assassin", &"sl_shadow_assassin", &"sl_shadow_assassin", &"sl_shadow_assassin", &"sl_shadow_assassin", &"sl_shadow_assassin", &"sl_shadow_assassin", &"sl_shadow_assassin", &"sl_shadow_assassin", &"sl_shadow_assassin", &"sl_special_blood_ritual", &"sl_luna_bloodhound", &"sl_gray_fox_cadi", &"sl_shadow_cloak", &"sl_pirate_cutlass", &"sl_special_fog_of_war", &"sl_special_fog_of_war"])

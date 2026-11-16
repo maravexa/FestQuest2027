@@ -17,6 +17,7 @@ element = 4
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 3
 id = &"mg_special_magic_surge"
 card_name = "Magic Surge"
 rarity = 2

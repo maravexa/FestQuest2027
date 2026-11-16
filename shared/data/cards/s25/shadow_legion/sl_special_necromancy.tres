@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "Fill your front rank with Common Minions from either graveyard as UNDEAD."
+description = "Raise up to 3 Common Minions from either graveyard as UNDEAD into your front rank."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
@@ -18,6 +18,7 @@ elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 3
 id = &"sl_special_necromancy"
 card_name = "Necromancy"
 season = 0

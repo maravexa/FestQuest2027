@@ -4,6 +4,8 @@ extends Resource
 
 @export_group("Identity")
 @export var deck_name: String = ""
+## Zero retains legacy name-derived AI difficulty.
+@export_range(0, 4) var campaign_difficulty: int = 0
 ## Optional player-selected Icon portrait. Missing/removed/non-Icon choices use the derived portrait.
 @export var profile_card_id: StringName = &""
 

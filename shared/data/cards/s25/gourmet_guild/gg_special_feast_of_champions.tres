@@ -11,6 +11,7 @@ Stun ALL enemies · 3 turns"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 3
 id = &"gg_special_feast_of_champions"
 card_name = "Feast of Champions"
 rarity = 3

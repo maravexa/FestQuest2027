@@ -15,6 +15,7 @@ attack_type = 2
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 3
 id = &"tf_special_feral_rage"
 card_name = "Feral Rage"
 rarity = 2

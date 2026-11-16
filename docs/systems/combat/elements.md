@@ -47,7 +47,7 @@ Ordinary damage consumes shield before HP; true damage bypasses shield. OverSHD 
 
 The standard preset regenerates `max(effective SHD stat, 1)` in Attack and twice that amount in Defense at owner DRAW; base HP regeneration is zero. The SHD stat includes gear, stance modifiers, auras, and SHRED. Live matches use `TCGMatchRules`. `regenerate_shields()` subtracts Storm pips from that amount and applies a signed change, floored at zero for drains and capped at effective SHD plus remaining overshield for gains. SHRED continues reducing the effective maximum. `reset_shields()` remains a separate API and is not normal upkeep regeneration.
 
-Stance changes preserve the depleted regular-shield ratio against the new maximum, with rounding protected against repeated-flip inflation. A stance flip does not recharge an empty pool. Use `switch_stance()` instead of assigning the stance field when applying gameplay changes.
+Stance changes apply the flat difference between the old and new effective shield maxima. Entering DEFENSE grants that modifier even to an empty pool; leaving removes it, floored at zero. Use `switch_stance()` instead of assigning the stance field when applying gameplay changes.
 
 `apply_stun()` adds lost combat actions and immediately reduces remaining actions. The `is_stunned` display flag alone is not the mechanical lock. Frost's `is_frozen` blocks readiness; its lifetime follows the element/turn order above. Buff durations, potion durations, and stack decay have separate scheduling; do not treat every counter as interchangeable “rounds.”
 

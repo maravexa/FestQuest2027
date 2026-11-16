@@ -369,10 +369,11 @@ static func deck_series_colors(faction_a: int, faction_b: int) -> Array[Color]:
 ## delegates here so the live engine, the deck builder and the audit tool can never disagree about
 ## what a card costs.
 ##
-## Bodies: Icons cost 3 (flat), Common minions 1, every other minion 2.
-## Support: Gear is 0/1/1 and Specials are 0/0/1 by rarity — cheap, but no longer free, so they
-## compete for the turn's points instead of riding along with a body.
+## Positive authored prices override the legacy ladder below. Legacy bodies cost 3/1/2;
+## legacy Gear costs 0/1/1 and every legacy Special costs 1. Shop prices are separate.
 static func spawn_cost(card: CardDefinition) -> int:
+	if card.spawn_point_cost > 0:
+		return card.spawn_point_cost
 	match card.card_class:
 		TCGConst.CardClass.ICON:
 			return TCGConst.SPAWN_COST_ICON

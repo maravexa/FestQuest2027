@@ -41,6 +41,7 @@ LEARNING_MINION_COPY_CAPS = {COMMON: 10, ODD: 5, RARE: 1, EXOTIC: 1}
 # Preserve full S25 catalogue coverage when the Exotic-first selection has enough cards to fill a
 # bucket before reaching one of these lower-tier teaching pieces.
 COVERAGE_PINS: dict[tuple[str, str, int, int], list[str]] = {
+    ("common", "bards_college_showstoppers", ICON, RARE): ["bc_skydancer_ruby"],
     ("common", "bards_college_bardic_flames", ICON, RARE): ["bc_firedancer_angie"],
     ("common", "bards_college_bardic_flames", GEAR, ODD): ["bc_flaming_corset"],
     ("common", "trashfighters_feral_pack", GEAR, ODD): ["tf_broken_sword"],
@@ -451,7 +452,7 @@ def sync_pass(cards: dict[str, Card], write: bool) -> tuple[list[Path], set[str]
 
     expected_stems = set(DECK_PILLARS)
     for tier in (*LOWER_TIERS, "exotic", "tournament"):
-        actual = {path.stem for path in (DECK_ROOT / tier).glob("*.tres")}
+        actual = {path.stem for path in (DECK_ROOT / tier).glob("*.tres") if not path.stem.startswith("named_")}
         if actual != expected_stems:
             raise ValueError(f"{DECK_ROOT / tier}: deck set differs from the 18 S25 archetypes")
 
@@ -485,7 +486,7 @@ def sync_pass(cards: dict[str, Card], write: bool) -> tuple[list[Path], set[str]
             if write:
                 tournament_path.write_text(wanted, encoding="utf-8")
 
-    missing = sorted(set(cards) - expected_used)
+    missing = sorted(set(cards) - expected_used - {"giant_skeleton"})
     if missing:
         raise ValueError(f"S25 Campaign catalogue coverage is incomplete: {missing}")
     return changed, expected_used

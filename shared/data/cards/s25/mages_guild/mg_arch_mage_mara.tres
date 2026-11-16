@@ -50,12 +50,13 @@ beam_orbit_pattern = 1
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Energy Siphon"
-description = "+1 DMG per active SPELL ability"
+description = "+1 DMG per active SPELL ability (maximum +4)"
 keyword = &"ATTACK_PER_CASTER"
 sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 5
 id = &"mg_arch_mage_mara"
 card_name = "Arch Mage Mara"
 rarity = 3

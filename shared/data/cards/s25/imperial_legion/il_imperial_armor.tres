@@ -21,6 +21,7 @@ ability_name = "ArmorImperial"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"il_imperial_armor"
 card_name = "Imperial Armor"
 rarity = 1

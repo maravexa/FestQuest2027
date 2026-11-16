@@ -26,6 +26,7 @@ stack_count = 1
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 3
 id = &"mg_flame_staff"
 card_name = "Flame Staff"
 rarity = 1

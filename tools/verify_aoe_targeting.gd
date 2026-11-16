@@ -157,7 +157,7 @@ func _check_live_match() -> void:
 			battle.InteractionState.keys()[battle.interaction_state]])
 	_ok("the cast ended the aim", battle.interaction_state == battle.InteractionState.PLAY_IDLE,
 		battle.InteractionState.keys()[battle.interaction_state])
-	_ok("a successful side cast consumes the card and one SP", hand.is_empty() and mm.active_spawn_points == 3)
+	_ok("a successful side cast consumes the card and two SP", hand.is_empty() and mm.active_spawn_points == 2)
 
 	# An EMPTY enemy square must fire it too (slot 3 is empty; only slot 0 is occupied).
 	foe_inst.current_hp = foe_inst.max_hp
@@ -196,7 +196,7 @@ func _check_live_match() -> void:
 	battle.interaction_state = battle.InteractionState.PLAY_CHOOSING_TARGET
 	battle._handle_play_target_click(0, true, false)
 	_ok("clicking an untargetable occupant fires the whole-side cast",
-		hand.is_empty() and mm.active_spawn_points == 3
+		hand.is_empty() and mm.active_spawn_points == 2
 			and visible_foe.current_hp < visible_hp_before)
 	_ok("whole-side cast still respects the clicked occupant's protection",
 		foe_inst.current_hp == foe_inst.max_hp)

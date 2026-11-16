@@ -69,13 +69,14 @@ func _ready() -> void:
 			"amount": 1, "card_class": Constants.CardClass.MINION, "subclass": "Skeleton",
 		}]
 		check("side %s Recruit Skeleton discounts the base but not the surcharge" % side,
-			GraveyardResolver.restless_bones_cost(priced.board_state, warrior, side) == 1
+			GraveyardResolver.restless_bones_cost(priced.board_state, warrior, side) == 2
 			and GraveyardResolver.restless_bones_cost(priced.board_state, giant, side) == 2)
 		priced.board_state.turn_spawn_cost_reduction_scopes[side][0]["amount"] = 10
 		check("side %s oversized discounts cannot erase the 1 SP surcharge" % side,
-			GraveyardResolver.restless_bones_cost(priced.board_state, warrior, side) == 1
-			and GraveyardResolver.restless_bones_cost(priced.board_state, giant, side) == 1)
-		check("side %s discounted activation spends its full surcharge" % side,
+			GraveyardResolver.restless_bones_cost(priced.board_state, warrior, side) == 2
+			and GraveyardResolver.restless_bones_cost(priced.board_state, giant, side) == 2)
+		priced.active_spawn_points = 2
+		check("side %s discounted activation spends minimum body price plus surcharge" % side,
 			priced._commit_restless_bones(side, warrior) and priced.active_spawn_points == 0)
 		priced.free()
 	var local := manager()

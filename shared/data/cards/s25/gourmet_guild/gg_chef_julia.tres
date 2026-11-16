@@ -46,6 +46,7 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 4
 id = &"gg_chef_julia"
 card_name = "Chef Julia"
 rarity = 2

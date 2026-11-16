@@ -19,6 +19,7 @@ attack_type = 2
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 3
 id = &"bc_special_war_drums"
 card_name = "War Drums"
 rarity = 2

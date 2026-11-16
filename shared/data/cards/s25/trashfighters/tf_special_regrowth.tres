@@ -20,6 +20,7 @@ attack_type = 2
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 3
 id = &"tf_special_regrowth"
 card_name = "Regrowth"
 rarity = 2

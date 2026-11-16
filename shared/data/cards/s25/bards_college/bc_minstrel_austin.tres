@@ -56,6 +56,7 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 4
 id = &"bc_minstrel_austin"
 card_name = "Minstrel Austin"
 rarity = 2

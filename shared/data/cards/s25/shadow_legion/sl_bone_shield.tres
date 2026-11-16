@@ -18,6 +18,7 @@ elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"sl_bone_shield"
 card_name = "Bone Shield"
 season = 0

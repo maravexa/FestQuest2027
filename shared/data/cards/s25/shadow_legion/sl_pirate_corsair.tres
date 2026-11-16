@@ -46,6 +46,7 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 3
 id = &"sl_pirate_corsair"
 card_name = "Pirate Corsair"
 rarity = 1

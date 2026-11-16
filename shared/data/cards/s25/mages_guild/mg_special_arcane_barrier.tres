@@ -16,6 +16,7 @@ element = 4
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"mg_special_arcane_barrier"
 card_name = "Arcane Barrier"
 rarity = 1

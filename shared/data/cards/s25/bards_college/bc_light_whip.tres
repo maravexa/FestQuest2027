@@ -26,6 +26,7 @@ keyword_value = 50
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"bc_light_whip"
 card_name = "Light Whip"
 rarity = 1

@@ -49,13 +49,14 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 3
 id = &"gg_sous_chef"
 card_name = "Sous Chef"
 rarity = 1
 subclass = "Chef"
 faction = 4
-hp = 6
-attack = 2
+hp = 8
+attack = 3
 defense = 0
 keywords = Array[StringName]([&"PIP_MELEE", &"DOUBLE_HEALING"])
 attack_ability = SubResource("Resource_ythx6")

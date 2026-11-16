@@ -48,12 +48,14 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+attack = 2
+spawn_point_cost = 3
 id = &"gg_pit_boss"
 card_name = "Pit Boss"
 rarity = 1
 subclass = "Griller"
 faction = 4
-hp = 6
+hp = 8
 defense = 0
 keywords = Array[StringName]([&"PIP_MELEE", &"RESIST"])
 attack_ability = SubResource("Resource_0itx3")

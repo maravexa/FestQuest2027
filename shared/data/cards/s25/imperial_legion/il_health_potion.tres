@@ -23,6 +23,7 @@ element = 6
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 1
 id = &"il_health_potion"
 card_name = "Health Potion"
 card_class = 2

@@ -2,7 +2,7 @@ extends "res://tools/verify_ui33.gd"
 func run() -> void:
 	ProfileMgr.create_profile("Editor35 disposable", "res://icons_tcg/data/test/test_player_deck.tres")
 	var editor = load("res://icons_tcg/scenes/card_editor.tscn").instantiate(); add_child(editor); await frames(30)
-	check(editor._workspace != null and editor._workspace.sections.item_count == 7 and editor._extra_fields.size() == 7, "TCG shared workspace fully initialized")
+	check(editor._workspace != null and editor._workspace.sections.item_count == 7 and editor._extra_fields.size() == 8, "TCG shared workspace fully initialized")
 	var card := CardDefinition.new(); card.card_name = "Saved sentinel"; card.attack_ability = CardAbility.new()
 	card.attack_ability.set_meta("editor_source_json", {"future_ability": "keep"}); card.attack_ability.sound_effect_id = &"future_custom_sound"; card.attack_ability.keyword = &"SWEEP"; card.attack_ability.overheals = true; card.attack_ability.damage_pattern = 2; card.attack_ability.sweep_distance = 6; card.attack_ability.sweep_decay = 2
 	card.special_target_type = Constants.SpecialTarget.SINGLE_ENEMY; card.splash_radius = 3; card.splash_decay = 2

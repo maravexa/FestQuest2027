@@ -16,6 +16,7 @@ attack_type = 2
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"tf_special_horn_of_fury"
 card_name = "Horn of Fury"
 rarity = 1

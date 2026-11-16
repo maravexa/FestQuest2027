@@ -50,10 +50,12 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+attack = 2
+spawn_point_cost = 2
 id = &"il_legion_recruit"
 card_name = "Legion Recruit"
 subclass = "Soldier"
-hp = 3
+hp = 5
 defense = 0
 keywords = Array[StringName]([&"RESIST", &"FORMATION"])
 attack_ability = SubResource("Resource_mjac0")

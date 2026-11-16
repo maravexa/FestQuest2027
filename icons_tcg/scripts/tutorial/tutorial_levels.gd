@@ -28,7 +28,7 @@ const LEVELS: Array[Dictionary] = [
 					"type": "match_start",
 				},
 				"title": "WELCOME TO THE TABLE",
-				"body": "Start with 7 cards. Your first turn adds 3 Spawn Points; unspent SP carries over. The starting player skips the first draw. Later turns draw one card, up to the 7-card hand limit.\nPlay cards by paying their SP cost. A Common Minion costs 1 SP. Most new creatures sleep until your next turn; HASTE is an exception.\nMinions use the front row. Icons use the back row. This trainer spawns at most two creatures per turn.",
+				"body": "Start with 7 cards. Your first turn adds 3 Spawn Points; unspent SP carries over. The starting player skips the first draw. Later turns draw one card, up to the 7-card hand limit.\nPlay cards by paying their SP cost. Common Minions cost 1 or 2 SP; stronger units and support cards cost more. Most new creatures sleep until your next turn; HASTE is an exception.\nMinions use the front row. Icons use the back row. This trainer spawns at most two creatures per turn.",
 				"demo": "t1_welcome",
 			},
 			{

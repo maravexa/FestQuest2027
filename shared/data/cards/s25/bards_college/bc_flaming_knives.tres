@@ -29,6 +29,7 @@ element = 5
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"bc_flaming_knives"
 card_name = "Flaming Knives"
 rarity = 1

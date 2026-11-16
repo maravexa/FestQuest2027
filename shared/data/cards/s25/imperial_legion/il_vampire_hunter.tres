@@ -52,10 +52,12 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+attack = 2
+spawn_point_cost = 2
 id = &"il_vampire_hunter"
 card_name = "Vampire Hunter"
 subclass = "Slayer"
-hp = 3
+hp = 5
 defense = 0
 keywords = Array[StringName]([&"RESIST_UNDEAD", &"UNDEAD_BANE"])
 attack_ability = SubResource("Resource_d4tob")

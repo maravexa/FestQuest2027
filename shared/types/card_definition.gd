@@ -52,6 +52,8 @@ const _TCGConst = preload("res://autoloads/constants/tcg_constants.gd")
 ## Shop cost in doubloons (copper). 0 means "use the rarity default" — see
 ## get_doubloon_cost(). Set a positive value to give a card a unique price.
 @export var doubloon_cost: int = 0
+## Zero preserves legacy pricing; authored S25 cards explicitly use 1–5 SP.
+@export_range(0, 5) var spawn_point_cost: int = 0
 
 @export_group("Special Targeting")
 @export var special_target_type: Constants.SpecialTarget = Constants.SpecialTarget.ALL_ENEMIES

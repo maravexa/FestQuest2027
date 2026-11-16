@@ -19,6 +19,7 @@ element = 3
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"tf_scrap_shield"
 card_name = "Scrap Shield"
 rarity = 1

@@ -51,12 +51,14 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+attack = 2
+spawn_point_cost = 3
 id = &"gg_barkeep"
 card_name = "Barkeep"
 rarity = 1
 subclass = "Barista"
 faction = 4
-hp = 6
+hp = 8
 defense = 0
 keywords = Array[StringName]([&"PIP_MELEE", &"REGENERATE"])
 attack_ability = SubResource("Resource_kgiaf")

@@ -45,11 +45,13 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+attack = 2
+spawn_point_cost = 2
 id = &"gg_gourmet_forager"
 card_name = "Gourmet Forager"
 subclass = "Forager"
 faction = 4
-hp = 4
+hp = 6
 defense = 0
 keywords = Array[StringName]([&"REGENERATE"])
 attack_ability = SubResource("Resource_juw2l")

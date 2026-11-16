@@ -17,6 +17,7 @@ attack_type = 2
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 1
 id = &"mg_magic_potion"
 card_name = "Magic Potion"
 card_class = 2

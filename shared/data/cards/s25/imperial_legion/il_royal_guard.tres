@@ -50,12 +50,13 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 3
 id = &"il_royal_guard"
 card_name = "Royal Guard"
 rarity = 1
 subclass = "Soldier"
-hp = 4
-attack = 3
+hp = 6
+attack = 4
 defense = 0
 keywords = Array[StringName]([&"PARRY", &"FORMATION"])
 attack_ability = SubResource("Resource_t7kbb")

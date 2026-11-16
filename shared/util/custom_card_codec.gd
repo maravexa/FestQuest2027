@@ -68,7 +68,7 @@ static func definition_to_json(def: CardDefinition, card_id: String) -> Dictiona
 			if kw_str not in json["keywords"]:
 				json["keywords"].append(kw_str)
 
-	for field in ["special_target_type", "splash_radius", "splash_decay", "doubloon_cost", "companion_partner_ids", "unlock_source", "original_csv_id"]:
+	for field in ["special_target_type", "splash_radius", "splash_decay", "doubloon_cost", "spawn_point_cost", "companion_partner_ids", "unlock_source", "original_csv_id"]:
 		json[field] = def.get(field)
 	json.companion_partner_ids = []
 	for partner in def.companion_partner_ids: json.companion_partner_ids.append(str(partner))
@@ -197,6 +197,7 @@ static func apply_card_metadata(card: CardDefinition, data: Dictionary) -> void:
 	card.splash_radius = maxi(0, int(data.get("splash_radius", 0)))
 	card.splash_decay = maxi(0, int(data.get("splash_decay", 0)))
 	card.doubloon_cost = maxi(0, int(data.get("doubloon_cost", 0)))
+	card.spawn_point_cost = clampi(int(data.get("spawn_point_cost", 0)), 0, 5)
 	card.companion_partner_ids = []
 	for value in data.get("companion_partner_ids", []): card.companion_partner_ids.append(StringName(str(value)))
 	card.unlock_source = StringName(str(data.get("unlock_source", "")))
@@ -214,11 +215,12 @@ static func remember_innate_keywords(card: CardDefinition) -> void:
 
 static func validate_authored_json(data: Dictionary) -> PackedStringArray:
 	var errors := PackedStringArray()
-	for field in ["special_target_type", "splash_radius", "splash_decay", "doubloon_cost"]:
+	for field in ["special_target_type", "splash_radius", "splash_decay", "doubloon_cost", "spawn_point_cost"]:
 		if not data.has(field): continue
 		var value: Variant = data[field]
 		if not (value is int or value is float) or not is_finite(float(value)) or float(value) != floorf(float(value)) or float(value) < 0:
 			errors.append("Invalid " + field)
+		elif field == "spawn_point_cost" and int(value) > 5: errors.append("Invalid spawn point cost")
 		elif field == "special_target_type" and int(value) >= Constants.SpecialTarget.size(): errors.append("Invalid target type")
 	if data.has("companion_partner_ids"):
 		if not data.companion_partner_ids is Array: errors.append("Companion IDs must be a list")

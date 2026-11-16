@@ -4,5 +4,6 @@
 
 [resource]
 script = ExtResource("1_deckdef")
+campaign_difficulty = 4
 deck_name = "Showstoppers"
 card_ids = Array[StringName]([&"bc_skydancer_rachel", &"bc_dj_ghot", &"bc_minstrel_austin", &"bc_flowdancer_natalie", &"bc_flowdancer_alexis", &"bc_murkwater_amulet", &"bc_light_whip", &"bc_light_whip", &"bc_enchanted_poi", &"bc_enchanted_poi", &"bc_murkwater_wine", &"bc_murkwater_wine", &"bc_murkwater_wine", &"bc_special_fire_dance", &"bc_special_fire_dance", &"bc_special_fire_dance", &"bc_special_pyrotechnics", &"bc_special_encore", &"bc_special_war_drums", &"bc_special_showstopper", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_flowdancer", &"bc_flowdancer", &"bc_flowdancer", &"bc_flowdancer", &"bc_flowdancer", &"bc_flowdancer", &"bc_flowdancer", &"bc_flowdancer", &"bc_flowdancer", &"bc_flowdancer"])

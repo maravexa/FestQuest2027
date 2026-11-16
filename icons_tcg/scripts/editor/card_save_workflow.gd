@@ -3,7 +3,7 @@ extends RefCounted
 
 const CORE_FIELDS: Array[StringName] = [&"card_name", &"season", &"rarity", &"card_class",
 	&"subclass", &"faction", &"living_type", &"hp", &"attack", &"defense", &"speed",
-	&"flavor_text", &"creature_tag", &"art_focus", &"model_shape", &"model_scene", &"model_character_id", &"special_target_type", &"splash_radius", &"splash_decay", &"doubloon_cost", &"companion_partner_ids", &"unlock_source", &"original_csv_id"]
+	&"flavor_text", &"creature_tag", &"art_focus", &"model_shape", &"model_scene", &"model_character_id", &"special_target_type", &"splash_radius", &"splash_decay", &"doubloon_cost", "spawn_point_cost", &"companion_partner_ids", &"unlock_source", &"original_csv_id"]
 const ABILITY_FIELDS: Array[StringName] = [&"attack_ability", &"defense_ability",
 	&"passive_ability", &"gear_ability", &"special_ability"]
 

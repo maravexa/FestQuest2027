@@ -4,5 +4,6 @@
 
 [resource]
 script = ExtResource("1_deckdef")
+campaign_difficulty = 4
 deck_name = "Black Sails"
 card_ids = Array[StringName]([&"sl_pirate_frankie", &"sl_pirate_hudson", &"sl_gray_fox_cadi", &"sl_bandit_chris", &"sl_bandit_morel", &"sl_rotborn_amulet", &"sl_pirate_cutlass", &"sl_shadow_cloak", &"sl_health_poison", &"sl_special_blight_spores", &"sl_special_blight_spores", &"sl_special_blight_spores", &"sl_special_necromancy", &"sl_special_assassinate", &"sl_special_steal", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_corsair", &"sl_pirate_corsair", &"sl_pirate_corsair", &"sl_pirate_corsair", &"sl_pirate_corsair", &"sl_pirate_corsair", &"sl_pirate_corsair", &"sl_pirate_corsair", &"sl_pirate_corsair", &"sl_pirate_corsair", &"sl_special_fog_of_war", &"sl_ring_of_shadows", &"sl_poison_knives", &"sl_special_eclipse", &"sl_pirate_cutlass"])

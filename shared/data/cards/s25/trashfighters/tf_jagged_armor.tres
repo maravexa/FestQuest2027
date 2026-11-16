@@ -24,6 +24,7 @@ element = 3
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"tf_jagged_armor"
 card_name = "Jagged Armor"
 rarity = 1

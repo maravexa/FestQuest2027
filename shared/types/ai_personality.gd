@@ -29,6 +29,8 @@ extends Resource
 static func tier_for_deck(deck: DeckDefinition) -> int:
 	if deck == null:
 		return 2
+	if deck.campaign_difficulty > 0:
+		return clampi(deck.campaign_difficulty, 1, 4)
 	var name_upper: String = deck.deck_name.strip_edges().to_upper()
 	if name_upper.begins_with("COMMON"):
 		return 1

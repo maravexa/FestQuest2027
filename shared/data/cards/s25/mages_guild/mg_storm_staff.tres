@@ -26,6 +26,7 @@ element = 1
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 3
 id = &"mg_storm_staff"
 card_name = "Storm Staff"
 rarity = 1

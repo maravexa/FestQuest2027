@@ -17,6 +17,7 @@ element = 6
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 3
 id = &"tf_special_natures_mending"
 card_name = "Nature's Mending"
 rarity = 3

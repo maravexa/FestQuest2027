@@ -278,7 +278,7 @@ func _test_julia_cost_aura() -> void:
 	board.turn_spawn_cost_reductions[true] = manager._turn_start_cost_reductions(true)
 	_ok("DEF turn start snapshots -1 Gear SP",
 		board.turn_spawn_cost_reductions[true].get(Constants.CardClass.GEAR, 0), 1)
-	_ok("Odd Gear is free for the captured turn", board.spawn_cost_for(gear, true), 0)
+	_ok("Odd Gear costs one for the captured turn", board.spawn_cost_for(gear, true), 1)
 	var effects: Array = manager.get_player_economy_effects(true)
 	_ok("Julia price aura is exposed in player effects", effects.size(), 1)
 	_ok("Julia effect reports a Gear-scoped SP reduction",
@@ -297,7 +297,7 @@ func _test_julia_cost_aura() -> void:
 	julia.stance = Constants.Stance.ATTACK
 	_ok("switching to ATK mid-turn keeps the earned discount", board.spawn_cost_for(gear, true), 0)
 	board.turn_spawn_cost_reductions[true] = manager._turn_start_cost_reductions(true)
-	_ok("next turn beginning in ATK restores normal Gear price", board.spawn_cost_for(gear, true), 1)
+	_ok("next turn beginning in ATK restores normal Gear price", board.spawn_cost_for(gear, true), 2)
 	manager.free()
 
 
@@ -326,14 +326,14 @@ func _test_recruit_cost_auras() -> void:
 		board.turn_spawn_cost_reductions[true].get(Constants.CardClass.MINION, 0), 0)
 	_ok("Rachel + Bonehunter capture two narrow scopes",
 		board.turn_spawn_cost_reduction_scopes[true].size(), 2)
-	_ok("Recruit Imperial makes a Common Imperial Minion free",
-		board.spawn_cost_for(imperial_minion, true), 0)
+	_ok("Recruit Imperial reduces a Common Imperial Minion to one",
+		board.spawn_cost_for(imperial_minion, true), 1)
 	_ok("Recruit Imperial does not discount an Imperial Icon",
 		board.spawn_cost_for(imperial_icon, true), imperial_icon.get_spawn_cost())
 	_ok("Recruit Imperial does not discount Imperial Gear",
 		board.spawn_cost_for(imperial_gear, true), imperial_gear.get_spawn_cost())
-	_ok("Recruit Skeleton makes a Common Skeleton Minion free",
-		board.spawn_cost_for(skeleton, true), 0)
+	_ok("Recruit Skeleton keeps Common Skeleton at one",
+		board.spawn_cost_for(skeleton, true), 1)
 	_ok("Recruit Skeleton reduces a non-Common Skeleton by one",
 		board.spawn_cost_for(giant_skeleton, true), giant_skeleton.get_spawn_cost() - 1)
 	_ok("neither Recruit discounts another faction's non-Skeleton Minion",
@@ -348,9 +348,9 @@ func _test_recruit_cost_auras() -> void:
 	rachel.stance = Constants.Stance.ATTACK
 	bonehunter.stance = Constants.Stance.ATTACK
 	_ok("mid-turn stance changes keep Recruit Imperial captured",
-		board.spawn_cost_for(imperial_minion, true), 0)
+		board.spawn_cost_for(imperial_minion, true), 1)
 	_ok("mid-turn stance changes keep Recruit Skeleton captured",
-		board.spawn_cost_for(skeleton, true), 0)
+		board.spawn_cost_for(skeleton, true), 1)
 	board.turn_spawn_cost_reductions[true] = manager._turn_start_cost_reductions(true)
 	_ok("next turn in ATK restores the Imperial Minion price",
 		board.spawn_cost_for(imperial_minion, true), imperial_minion.get_spawn_cost())
@@ -631,22 +631,22 @@ func _test_turn_actions() -> void:
 	# A card's price is not enough: it must have somewhere legal to land.
 	var axes: Object = _make("tf_rusty_axes")
 	_ok("affordable weapon without a bearer has no action",
-		availability.has_actions(board, [axes], true, 1), false)
+		availability.has_actions(board, [axes], true, 2), false)
 	var bearer: Object = _make("tf_scraphopper")
 	bearer.creature_state = Constants.CreatureState.AWAKE
 	bearer.stance = Constants.Stance.ATTACK
 	var bare_attack: int = bearer.current_attack
 	board.get_front_row(true)[0] = bearer
 	_ok("affordable weapon with an empty weapon slot is an action",
-		availability.has_actions(board, [axes], true, 1), true)
+		availability.has_actions(board, [axes], true, 2), true)
 	bearer.equip_gear(axes)
 	var sword: Object = _make("tf_broken_sword")
 	_ok("occupied weapon slot remains a replacement action",
-		availability.has_actions(board, [sword], true, 1), true)
+		availability.has_actions(board, [sword], true, 2), true)
 	_ok("replacement lookup returns the old weapon", bearer.get_gear_in_slot_for(sword), axes)
 	var mm: Node = load("res://icons_tcg/scripts/tcg_match_manager.gd").new()
 	mm.board_state = board
-	mm.active_spawn_points = 1
+	mm.active_spawn_points = 3
 	mm.is_player_turn = true
 	# get_hand() preserves the board's typed-array metadata without naming TCGCardInstance here;
 	# --script tools compile before CardDatabase is a global autoload identifier.
@@ -807,9 +807,9 @@ func _test_turn_actions() -> void:
 	var griller: Object = _make_for_side("gg_griller_apprentice", false)
 	griller.stance = Constants.Stance.DEFENSE
 	resist_events.clear()
-	_ok("Griller Apprentice DEF halves RANGED damage",
+	_ok("Griller Apprentice DEF leaves RANGED damage unchanged",
 		pipeline.defense_modifiers(griller, Constants.ElementType.MAGIC, 10, false,
-			resist_events, Constants.AttackType.RANGED).damage, 5)
+			resist_events, Constants.AttackType.RANGED).damage, 10)
 	var ability_text: GDScript = load("res://shared/ui/ability_text.gd")
 	var firebreather_def: Object = root.get_node("CardDatabase").get_card(&"bc_firebreather").defense_ability
 	_ok("Firebreather generated resist text uses covered FIRE element",
@@ -917,11 +917,11 @@ func _test_trashfighter_weapons_and_return_preview() -> void:
 	bane_board.get_back_row(true)[0] = vampire_slayer
 	bane_board.get_front_row(false)[0] = undead_target
 	var bane_preview: Object = bane_manager.preview_attack(vampire_slayer, undead_target)
-	_ok("Vampire Slayer base attack is 3", vampire_slayer.get_effective_attack(), 3)
-	_ok("damage trace previews Undead Bane's +50% (3 -> 5)", bane_preview.damage, 5)
+	_ok("Vampire Slayer base attack is 4", vampire_slayer.get_effective_attack(), 4)
+	_ok("damage trace previews Undead Bane's +50% (4 -> 6)", bane_preview.damage, 6)
 	vampire_slayer.stance = Constants.Stance.DEFENSE
 	var bane_defense_preview: Object = bane_manager.preview_attack(vampire_slayer, undead_target)
-	_ok("Undead Bane preview remains active in DEFENSE", bane_defense_preview.damage, 5)
+	_ok("Undead Bane preview remains active in DEFENSE", bane_defense_preview.damage, 6)
 	bane_manager.free()
 	var assassinate_def: Object = db.get_card(&"sl_special_assassinate")
 	_ok("Assassinate text is 7 TRUE DMG",

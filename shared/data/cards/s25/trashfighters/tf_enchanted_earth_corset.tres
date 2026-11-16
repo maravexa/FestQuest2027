@@ -19,6 +19,7 @@ overheals = true
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"tf_enchanted_earth_corset"
 card_name = "Enchanted Earth Corset"
 rarity = 1

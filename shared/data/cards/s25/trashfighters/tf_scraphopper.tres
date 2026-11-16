@@ -49,12 +49,13 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 1
 id = &"tf_scraphopper"
 card_name = "Scraphopper"
 subclass = "Beast"
 faction = 2
 hp = 2
-attack = 2
+attack = 1
 keywords = Array[StringName]([&"DODGE", &"UNTARGETABLE", &"HASTE"])
 attack_ability = SubResource("Resource_n2gbj")
 defense_ability = SubResource("CardAbility_2")

@@ -227,7 +227,7 @@ func open_special_pick_menu(hand_index: int) -> bool:
 		var eligible_total: int = _necromancy_remaining_count(board)
 		if open_slots <= 0 or eligible_total <= 0:
 			return false
-		_necromancy_capacity = mini(open_slots, eligible_total)
+		_necromancy_capacity = mini(3, mini(open_slots, eligible_total))
 		_necromancy_choices.clear()
 		_special_pick_hand_index = hand_index
 		_special_pick_card_id = special.definition.id

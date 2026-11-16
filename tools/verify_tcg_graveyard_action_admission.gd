@@ -154,6 +154,7 @@ func _ready() -> void:
 			Constants.BoardRow.FRONT, slot, true)
 	var blocked_minion := card(&"il_legion_recruit", false)
 	var placeable_icon := card(&"mg_conjurer_michael", false)
+	mixed.active_spawn_points = TCGDeckMetrics.resurrect_cost(placeable_icon.definition)
 	mixed.board_state.opponent_graveyard.append(blocked_minion)
 	mixed.board_state.opponent_graveyard.append(placeable_icon)
 	check("null random conjure skips blocked-row corpse and commits placeable class",

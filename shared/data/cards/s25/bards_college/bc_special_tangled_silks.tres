@@ -14,6 +14,7 @@ description = "Stun 1 enemy for 2 turns"
 
 [resource]
 script = ExtResource("1_carddef")
+spawn_point_cost = 2
 id = &"bc_special_tangled_silks"
 card_name = "Tangled Silks"
 rarity = 1
