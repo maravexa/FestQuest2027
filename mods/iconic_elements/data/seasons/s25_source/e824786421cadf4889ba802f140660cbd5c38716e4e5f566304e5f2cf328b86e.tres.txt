@@ -1,0 +1,75 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_81p8c"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="Resource_vsqu7"]
+script = ExtResource("1_81p8c")
+focal_point = Vector2(0.50131863, 0.32199568)
+zoom = 1.05
+
+[sub_resource type="Resource" id="Resource_yci7t"]
+script = ExtResource("2_ability")
+ability_name = "Blood Bite"
+description = "LIFESTEAL 1 HP"
+keyword = &"LIFESTEAL"
+damage_modifier = 2
+element = 7
+elemental_chance = 100
+keyword_value = 1
+sound_effect_id = &"cc0_sanguine_attack_impact"
+cast_sound_id = &"cc0_sanguine_attack_cast"
+spawn_sound_id = &"cc0_sanguine_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Jagged Armor"
+description = "Melee attackers poisoned x1"
+keyword = &"PIP_MELEE"
+shield_modifier = 2
+element = 3
+elemental_chance = 100
+sound_effect_id = &"cc0_poison_attack_impact"
+cast_sound_id = &"cc0_poison_attack_cast"
+spawn_sound_id = &"cc0_poison_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Scraphunter"
+description = "+2 SHD per kill"
+keyword = &"OVERSHIELD_ON_KILL"
+keyword_value = 2
+sound_effect_id = &"cc0_magic_buff"
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"tf_armored_wolf"
+card_name = "Armored Wolf"
+rarity = 1
+subclass = "Beast"
+faction = 2
+hp = 4
+attack = 2
+defense = 2
+keywords = Array[StringName]([&"LIFESTEAL", &"PIP_MELEE", &"OVERSHIELD_ON_KILL"])
+attack_ability = SubResource("Resource_yci7t")
+defense_ability = SubResource("CardAbility_2")
+passive_ability = SubResource("CardAbility_3")
+creature_tag = &"tf_armored_wolf"
+art_focus = SubResource("Resource_vsqu7")
+model_scene = ExtResource("3_superhero_model")
+original_csv_id = "70"

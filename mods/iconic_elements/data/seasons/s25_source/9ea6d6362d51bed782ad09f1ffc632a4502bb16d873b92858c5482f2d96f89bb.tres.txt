@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "AmuletRotborn"
+description = "Immune to poison — heals from it instead"
+keyword = &"ROTBORN"
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"sl_rotborn_amulet"
+card_name = "Rotborn Amulet"
+season = 0
+rarity = 3
+card_class = 2
+subclass = "Amulet"
+faction = 5
+living_type = 0
+hp = 0
+attack = 0
+defense = 0
+speed = 0
+keywords = Array[StringName]([])
+gear_ability = SubResource("CardAbility_1")
+defense_ability = null
+passive_ability = null
+unlock_source = &""
+creature_tag = &"sl_rotborn_amulet"
+art_battle = null
+art_thumbnail = null
+flavor_text = "Worn by those who learned to outlast the rot."

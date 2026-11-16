@@ -1,0 +1,77 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_jm717"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="Resource_70dt3"]
+script = ExtResource("1_jm717")
+focal_point = Vector2(0.5167879, 0.5076974)
+zoom = 1.1
+
+[sub_resource type="Resource" id="Resource_6u5qu"]
+script = ExtResource("2_ability")
+ability_name = "Hex Bark"
+damage_modifier = 3
+attack_type = 2
+element = 8
+elemental_chance = 150
+sound_effect_id = &"cc0_hex_attack_impact"
+cast_sound_id = &"cc0_hex_attack_cast"
+spawn_sound_id = &"cc0_beast_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 1
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Fetch"
+description = "100% chance to pickpocket"
+keyword = &"PICKPOCKET"
+shield_modifier = 4
+attack_type = 2
+element = 4
+keyword_value = 100
+sound_effect_id = &"cc0_magic_attack_impact"
+cast_sound_id = &"cc0_magic_attack_cast"
+spawn_sound_id = &"cc0_beast_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 1
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 1
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Companion"
+description = "+3 DMG with Spellweaver Jess or Grilldaddy Seth"
+keyword = &"COMPANION"
+keyword_value = 3
+sound_effect_id = &"cc0_magic_buff"
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"mg_luna_starpaw"
+card_name = "Luna Starpaw"
+rarity = 3
+card_class = 0
+subclass = "Beast"
+faction = 1
+hp = 6
+attack = 3
+keywords = Array[StringName]([&"PICKPOCKET", &"COMPANION"])
+companion_partner_ids = Array[StringName]([&"mg_spellweaver_jess", &"gg_grilldaddy_seth"])
+attack_ability = SubResource("Resource_6u5qu")
+defense_ability = SubResource("CardAbility_1")
+passive_ability = SubResource("CardAbility_3")
+unlock_source = &"mg_luna_starpaw"
+creature_tag = &"mg_luna_starpaw"
+art_focus = SubResource("Resource_70dt3")
+model_scene = ExtResource("3_superhero_model")
+flavor_text = "Loyal & loving companion to Spellweaver Jess and Grilldaddy Seth"
+original_csv_id = "34"

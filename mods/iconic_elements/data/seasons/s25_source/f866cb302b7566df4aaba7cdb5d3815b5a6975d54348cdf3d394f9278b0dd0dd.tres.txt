@@ -1,0 +1,66 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="Resource_fd8h2"]
+script = ExtResource("2_ability")
+ability_name = "Flaming Fork"
+damage_modifier = 4
+element = 0
+elemental_chance = 50
+sound_effect_id = &"cc0_fire_attack_impact"
+cast_sound_id = &"cc0_fire_attack_cast"
+spawn_sound_id = &"cc0_fire_creature_spawn"
+tracer_particle_id = &"iconic_elements_flame_beam"
+impact_particle_id = &"iconic_elements_flame_scatter"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 1.5
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Hot Coals"
+description = "Melee attackers burn x1"
+keyword = &"PIP_MELEE"
+shield_modifier = 3
+element = 0
+sound_effect_id = &"cc0_fire_attack_impact"
+cast_sound_id = &"cc0_fire_attack_cast"
+spawn_sound_id = &"cc0_fire_creature_spawn"
+tracer_particle_id = &"iconic_elements_flame_beam"
+impact_particle_id = &"iconic_elements_flame_scatter"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 1.5
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "High Heat"
+description = "+50% FIRE RESIST"
+keyword = &"RESIST"
+elemental_resistances = Array[int]([0])
+keyword_value = 50
+sound_effect_id = &"cc0_magic_buff"
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"gg_grilldaddy_keen"
+card_name = "Grilldaddy Keen"
+rarity = 2
+card_class = 0
+subclass = "Griller"
+faction = 4
+hp = 10
+defense = 0
+keywords = Array[StringName]([&"PIP_MELEE", &"RESIST"])
+attack_ability = SubResource("Resource_fd8h2")
+defense_ability = SubResource("CardAbility_2")
+passive_ability = SubResource("CardAbility_3")
+creature_tag = &"gg_grilldaddy_keen"
+model_scene = ExtResource("3_superhero_model")
+flavor_text = "Let's turn up the heat"
+original_csv_id = "99"

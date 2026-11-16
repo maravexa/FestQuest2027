@@ -4,6 +4,17 @@ For the bounded original 1.327 rules mapping, stable evidence references and unr
 
 Original Elements cards and rules inside the Godot Icons & Minions interface, illustrated only with bundled Iconic Elements artwork. The mod runs the pinned openEtG **Original** Rust engine with reviewed wiki-supported corrections. S25 is an optional season of additional native cards; it shares Elements presentation, economy and progression. The dormant generic converter is not used. Original remains the faithful base.
 
+## Packaging conditions
+
+Mara's project-specific authorization (2026-11-16) permits packaging original
+Elements assets for this open-source hobby project without commercial motive or
+profit. This records the project's permitted use conditions; it grants no commercial
+license or broader redistribution rights. Preserve upstream copyright, MIT notices
+and existing asset attribution and packaging requirements, including the private
+audio boundary below. Remastered sounds remain future work. The S25 provenance
+check is an integrity contract, separate from these use conditions; its frozen
+source witnesses allow core TCG balance edits without blocking native packaging.
+
 ## Build and play
 
 Build the mod's optional native engine from the repository root with Rust/Cargo installed:

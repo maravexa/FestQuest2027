@@ -1,0 +1,39 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_tqbvh"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_lgt46"]
+script = ExtResource("1_tqbvh")
+focal_point = Vector2(0.6611672, 0.5135006)
+
+[sub_resource type="Resource" id="Resource_sjpnd"]
+script = ExtResource("2_ability")
+ability_name = "Basic Attack"
+description = "A standard attack."
+damage_modifier = 2
+element = 0
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "BowImperial"
+description = "attacks are ranged"
+damage_modifier = 1
+attack_type = 1
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"il_imperial_bow"
+card_name = "Imperial Bow"
+rarity = 1
+card_class = 2
+subclass = "Weapon"
+hp = 0
+defense = 0
+speed = 0
+attack_ability = SubResource("Resource_sjpnd")
+gear_ability = SubResource("CardAbility_1")
+creature_tag = &"il_imperial_bow"
+art_focus = SubResource("Resource_lgt46")
+original_csv_id = "26"

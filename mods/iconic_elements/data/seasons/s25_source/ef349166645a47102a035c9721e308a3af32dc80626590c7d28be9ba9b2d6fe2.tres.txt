@@ -1,0 +1,77 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_qhlli"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="Resource_0s2l5"]
+script = ExtResource("1_qhlli")
+focal_point = Vector2(0.49745136, 0.4786815)
+
+[sub_resource type="Resource" id="Resource_c8boj"]
+script = ExtResource("2_ability")
+ability_name = "Hexbolt"
+damage_modifier = 4
+attack_type = 2
+element = 8
+elemental_chance = 150
+sound_effect_id = &"cc0_hex_attack_impact"
+cast_sound_id = &"cc0_hex_attack_cast"
+spawn_sound_id = &"cc0_hex_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 1
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="Resource_3lgg7"]
+script = ExtResource("2_ability")
+ability_name = "Briarnap"
+description = "Melee attackers poisoned x1"
+keyword = &"PIP_MELEE"
+shield_modifier = 4
+attack_type = 2
+element = 3
+elemental_chance = 150
+keyword_value = 0
+sound_effect_id = &"cc0_poison_attack_impact"
+cast_sound_id = &"cc0_poison_attack_cast"
+spawn_sound_id = &"cc0_poison_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 1
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="Resource_ulumv"]
+script = ExtResource("2_ability")
+ability_name = "Antidote"
+description = "Immune to POISON DMG"
+keyword = &"ANTIDOTE"
+elemental_resistances = Array[int]([3])
+keyword_value = 50
+sound_effect_id = &"cc0_magic_buff"
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"mg_alchemist_cadence"
+card_name = "Alchemist Cadence"
+rarity = 3
+card_class = 0
+subclass = "Alchemist"
+faction = 1
+hp = 6
+attack = 2
+keywords = Array[StringName]([&"PIP_MELEE", &"ANTIDOTE"])
+attack_ability = SubResource("Resource_c8boj")
+defense_ability = SubResource("Resource_3lgg7")
+passive_ability = SubResource("Resource_ulumv")
+unlock_source = &"mg_alchemist_cadence"
+creature_tag = &"mg_alchemist_cadence"
+art_focus = SubResource("Resource_0s2l5")
+model_scene = ExtResource("3_superhero_model")
+flavor_text = "The most schwoopy alchemist in all the land"
+original_csv_id = "35"

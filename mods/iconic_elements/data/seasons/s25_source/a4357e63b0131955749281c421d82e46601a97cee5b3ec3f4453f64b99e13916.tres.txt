@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_aeq5q"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_x683v"]
+script = ExtResource("1_aeq5q")
+focal_point = Vector2(0.4201053, 0.50382864)
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+description = "Cleanse all elemental stacks from all allies and grant +1 overheal HP."
+health_modifier = 1
+attack_type = 2
+element = 6
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"tf_special_natures_mending"
+card_name = "Nature's Mending"
+rarity = 3
+card_class = 3
+subclass = "Scroll"
+faction = 2
+hp = 0
+attack = 0
+defense = 0
+speed = 0
+special_ability = SubResource("CardAbility_1")
+creature_tag = &"tf_special_natures_mending"
+special_target_type = 3
+art_focus = SubResource("Resource_x683v")
+flavor_text = "The Oak Witch whispers to the earth. The earth answers."

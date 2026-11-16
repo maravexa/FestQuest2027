@@ -1,0 +1,43 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_wjhxp"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_dks1d"]
+script = ExtResource("1_wjhxp")
+focal_point = Vector2(0.4961623, 0.4496656)
+zoom = 1.15
+
+[sub_resource type="Resource" id="Resource_qo4he"]
+script = ExtResource("2_ability")
+ability_name = "Club Bash"
+damage_modifier = 4
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+description = "Return 1 creature to hand. 
+Gear returns; 
+potions are discarded."
+attack_type = 2
+element = 4
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"mg_special_recall"
+card_name = "Recall"
+rarity = 3
+card_class = 3
+subclass = "Scroll"
+faction = 1
+hp = 0
+attack = 0
+defense = 0
+speed = 0
+attack_ability = SubResource("Resource_qo4he")
+special_ability = SubResource("CardAbility_1")
+unlock_source = &"mg_special_recall"
+creature_tag = &"mg_special_recall"
+special_target_type = 8
+art_focus = SubResource("Resource_dks1d")
+flavor_text = "The Arch Mage whispers the old words. Reality folds. You were never here."

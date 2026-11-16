@@ -456,14 +456,536 @@
       "timeouts": 0,
       "median_game_turns": 24.0,
       "p90_game_turns": 36
+    },
+    "round3": {
+      "matches": 40560,
+      "ordered_pairs": 676,
+      "mean_game_turns": 27.300986193293884,
+      "p1_win_rate": 0.4972386587771203,
+      "decks": [
+        {
+          "name": "EXOTIC - Blademaster Rio",
+          "win_pct": 70.03,
+          "n": 3000
+        },
+        {
+          "name": "EXOTIC - Mercenary Charlie",
+          "win_pct": 68.13,
+          "n": 3000
+        },
+        {
+          "name": "Bardic Flames",
+          "win_pct": 65.9,
+          "n": 3000
+        },
+        {
+          "name": "Blades for Hire",
+          "win_pct": 62.43,
+          "n": 3000
+        },
+        {
+          "name": "Trashfighters Fury",
+          "win_pct": 60.8,
+          "n": 3000
+        },
+        {
+          "name": "Showstoppers",
+          "win_pct": 59.0,
+          "n": 3000
+        },
+        {
+          "name": "Black Sails",
+          "win_pct": 55.63,
+          "n": 3000
+        },
+        {
+          "name": "Fury of the Empress",
+          "win_pct": 55.0,
+          "n": 3000
+        },
+        {
+          "name": "Magical Music",
+          "win_pct": 54.73,
+          "n": 3000
+        },
+        {
+          "name": "Hearty Chefs",
+          "win_pct": 53.87,
+          "n": 3000
+        },
+        {
+          "name": "Wild Growth",
+          "win_pct": 53.87,
+          "n": 3000
+        },
+        {
+          "name": "Furious Conflagration",
+          "win_pct": 50.5,
+          "n": 3000
+        },
+        {
+          "name": "EXOTIC - Bonehunter Squatch",
+          "win_pct": 50.13,
+          "n": 3000
+        },
+        {
+          "name": "Scrumptious Sizzle",
+          "win_pct": 48.8,
+          "n": 3000
+        },
+        {
+          "name": "Shadow Assassins",
+          "win_pct": 48.13,
+          "n": 3000
+        },
+        {
+          "name": "EXOTIC - Fire Mage Mik",
+          "win_pct": 47.93,
+          "n": 3000
+        },
+        {
+          "name": "Forager's Table",
+          "win_pct": 47.43,
+          "n": 3000
+        },
+        {
+          "name": "EXOTIC - Empress Rachel",
+          "win_pct": 46.33,
+          "n": 3000
+        },
+        {
+          "name": "Nightspark Chaos",
+          "win_pct": 45.8,
+          "n": 3000
+        },
+        {
+          "name": "EXOTIC - Heal Mage Misha",
+          "win_pct": 41.27,
+          "n": 3000
+        },
+        {
+          "name": "Pack Revenge",
+          "win_pct": 40.33,
+          "n": 3000
+        },
+        {
+          "name": "Cold Spell",
+          "win_pct": 40.0,
+          "n": 3000
+        },
+        {
+          "name": "Squatch's Bonehunters",
+          "win_pct": 38.5,
+          "n": 3000
+        },
+        {
+          "name": "EXOTIC - Ice Mage Ram",
+          "win_pct": 37.37,
+          "n": 3000
+        },
+        {
+          "name": "EXOTIC - Arch Mage Mara",
+          "win_pct": 31.6,
+          "n": 3000
+        },
+        {
+          "name": "Legion Bulwark",
+          "win_pct": 26.47,
+          "n": 3000
+        }
+      ],
+      "faction_pair_matrix_pct": {
+        "Bards": {
+          "Gourmet": 63.52,
+          "Imperial": 56.48,
+          "Mages": 59.33,
+          "Shadow": 78.12,
+          "Trashfighters": 46.57
+        },
+        "Gourmet": {
+          "Bards": 36.48,
+          "Imperial": 49.35,
+          "Mages": 51.67,
+          "Shadow": 63.4,
+          "Trashfighters": 43.33
+        },
+        "Imperial": {
+          "Bards": 43.52,
+          "Gourmet": 50.65,
+          "Mages": 61.75,
+          "Shadow": 58.82,
+          "Trashfighters": 56.11
+        },
+        "Mages": {
+          "Bards": 40.67,
+          "Gourmet": 48.33,
+          "Imperial": 38.25,
+          "Shadow": 31.87,
+          "Trashfighters": 42.54
+        },
+        "Shadow": {
+          "Bards": 21.88,
+          "Gourmet": 36.6,
+          "Imperial": 41.18,
+          "Mages": 68.12,
+          "Trashfighters": 51.04
+        },
+        "Trashfighters": {
+          "Bards": 53.43,
+          "Gourmet": 56.67,
+          "Imperial": 43.89,
+          "Mages": 57.46,
+          "Shadow": 48.96
+        }
+      },
+      "faction_equal_opponent_pct": {
+        "Bards": 60.8,
+        "Gourmet": 48.85,
+        "Imperial": 54.17,
+        "Mages": 40.33,
+        "Shadow": 43.76,
+        "Trashfighters": 52.08
+      },
+      "timeouts": 0
+    },
+    "round3_campaign": {
+      "matches": 3840,
+      "ordered_pairs": 64,
+      "mean_game_turns": 25.716927083333335,
+      "p1_win_rate": 0.5049479166666667,
+      "decks": [
+        {
+          "name": "EXOTIC - Blademaster Rio",
+          "win_pct": 78.57,
+          "n": 840
+        },
+        {
+          "name": "EXOTIC - Mercenary Charlie",
+          "win_pct": 62.74,
+          "n": 840
+        },
+        {
+          "name": "EXOTIC - Bonehunter Squatch",
+          "win_pct": 58.93,
+          "n": 840
+        },
+        {
+          "name": "EXOTIC - Empress Rachel",
+          "win_pct": 48.69,
+          "n": 840
+        },
+        {
+          "name": "EXOTIC - Fire Mage Mik",
+          "win_pct": 46.79,
+          "n": 840
+        },
+        {
+          "name": "EXOTIC - Heal Mage Misha",
+          "win_pct": 38.21,
+          "n": 840
+        },
+        {
+          "name": "EXOTIC - Ice Mage Ram",
+          "win_pct": 34.88,
+          "n": 840
+        },
+        {
+          "name": "EXOTIC - Arch Mage Mara",
+          "win_pct": 31.19,
+          "n": 840
+        }
+      ],
+      "faction_pair_matrix_pct": {
+        "Imperial": {
+          "Mages": 69.79,
+          "Shadow": 64.17
+        },
+        "Mages": {
+          "Imperial": 30.21,
+          "Shadow": 23.75
+        },
+        "Shadow": {
+          "Imperial": 35.83,
+          "Mages": 76.25
+        }
+      },
+      "faction_equal_opponent_pct": {
+        "Imperial": 66.98,
+        "Mages": 26.98,
+        "Shadow": 56.04
+      },
+      "timeouts": 0
+    },
+    "accepted_intermediate_composite": {
+      "matches": 40560,
+      "ordered_pairs": 676,
+      "mean_game_turns": 27.09489644970414,
+      "p1_win_rate": 0.49820019723865877,
+      "decks": [
+        {
+          "name": "EXOTIC - Blademaster Rio",
+          "win_pct": 80.3,
+          "n": 3000
+        },
+        {
+          "name": "EXOTIC - Mercenary Charlie",
+          "win_pct": 66.47,
+          "n": 3000
+        },
+        {
+          "name": "Bardic Flames",
+          "win_pct": 63.13,
+          "n": 3000
+        },
+        {
+          "name": "Blades for Hire",
+          "win_pct": 61.13,
+          "n": 3000
+        },
+        {
+          "name": "Trashfighters Fury",
+          "win_pct": 59.63,
+          "n": 3000
+        },
+        {
+          "name": "Showstoppers",
+          "win_pct": 56.9,
+          "n": 3000
+        },
+        {
+          "name": "EXOTIC - Empress Rachel",
+          "win_pct": 56.73,
+          "n": 3000
+        },
+        {
+          "name": "Magical Music",
+          "win_pct": 53.87,
+          "n": 3000
+        },
+        {
+          "name": "Black Sails",
+          "win_pct": 53.63,
+          "n": 3000
+        },
+        {
+          "name": "Fury of the Empress",
+          "win_pct": 53.47,
+          "n": 3000
+        },
+        {
+          "name": "Wild Growth",
+          "win_pct": 52.77,
+          "n": 3000
+        },
+        {
+          "name": "Hearty Chefs",
+          "win_pct": 51.7,
+          "n": 3000
+        },
+        {
+          "name": "Furious Conflagration",
+          "win_pct": 49.4,
+          "n": 3000
+        },
+        {
+          "name": "EXOTIC - Bonehunter Squatch",
+          "win_pct": 48.97,
+          "n": 3000
+        },
+        {
+          "name": "Shadow Assassins",
+          "win_pct": 47.63,
+          "n": 3000
+        },
+        {
+          "name": "EXOTIC - Fire Mage Mik",
+          "win_pct": 46.77,
+          "n": 3000
+        },
+        {
+          "name": "Scrumptious Sizzle",
+          "win_pct": 46.17,
+          "n": 3000
+        },
+        {
+          "name": "Forager's Table",
+          "win_pct": 44.77,
+          "n": 3000
+        },
+        {
+          "name": "Nightspark Chaos",
+          "win_pct": 44.67,
+          "n": 3000
+        },
+        {
+          "name": "Legion Bulwark",
+          "win_pct": 40.47,
+          "n": 3000
+        },
+        {
+          "name": "EXOTIC - Heal Mage Misha",
+          "win_pct": 40.13,
+          "n": 3000
+        },
+        {
+          "name": "Pack Revenge",
+          "win_pct": 39.07,
+          "n": 3000
+        },
+        {
+          "name": "Cold Spell",
+          "win_pct": 38.53,
+          "n": 3000
+        },
+        {
+          "name": "Squatch's Bonehunters",
+          "win_pct": 37.6,
+          "n": 3000
+        },
+        {
+          "name": "EXOTIC - Ice Mage Ram",
+          "win_pct": 35.87,
+          "n": 3000
+        },
+        {
+          "name": "EXOTIC - Arch Mage Mara",
+          "win_pct": 30.23,
+          "n": 3000
+        }
+      ],
+      "faction_pair_matrix_pct": {
+        "Bards": {
+          "Gourmet": 63.52,
+          "Imperial": 48.52,
+          "Mages": 59.33,
+          "Shadow": 78.12,
+          "Trashfighters": 46.57
+        },
+        "Gourmet": {
+          "Bards": 36.48,
+          "Imperial": 38.98,
+          "Mages": 51.67,
+          "Shadow": 63.4,
+          "Trashfighters": 43.33
+        },
+        "Imperial": {
+          "Bards": 51.48,
+          "Gourmet": 61.02,
+          "Mages": 67.02,
+          "Shadow": 63.58,
+          "Trashfighters": 61.02
+        },
+        "Mages": {
+          "Bards": 40.67,
+          "Gourmet": 48.33,
+          "Imperial": 32.98,
+          "Shadow": 31.87,
+          "Trashfighters": 42.54
+        },
+        "Shadow": {
+          "Bards": 21.88,
+          "Gourmet": 36.6,
+          "Imperial": 36.42,
+          "Mages": 68.12,
+          "Trashfighters": 51.04
+        },
+        "Trashfighters": {
+          "Bards": 53.43,
+          "Gourmet": 56.67,
+          "Imperial": 38.98,
+          "Mages": 57.46,
+          "Shadow": 48.96
+        }
+      },
+      "faction_equal_opponent_pct": {
+        "Bards": 59.21,
+        "Gourmet": 46.77,
+        "Imperial": 60.82,
+        "Mages": 39.28,
+        "Shadow": 42.81,
+        "Trashfighters": 51.1
+      },
+      "timeouts": 0,
+      "analysis_kind": "composite screening estimate; independently verified cells at recorded intermediate source fingerprints, not a single final-tree full-grid run",
+      "cell_provenance": "cell-provenance.json"
+    },
+    "accepted_intermediate_campaign_composite": {
+      "matches": 3840,
+      "ordered_pairs": 64,
+      "mean_game_turns": 25.420572916666664,
+      "p1_win_rate": 0.50078125,
+      "decks": [
+        {
+          "name": "EXOTIC - Blademaster Rio",
+          "win_pct": 85.95,
+          "n": 840
+        },
+        {
+          "name": "EXOTIC - Mercenary Charlie",
+          "win_pct": 59.64,
+          "n": 840
+        },
+        {
+          "name": "EXOTIC - Bonehunter Squatch",
+          "win_pct": 56.43,
+          "n": 840
+        },
+        {
+          "name": "EXOTIC - Empress Rachel",
+          "win_pct": 54.29,
+          "n": 840
+        },
+        {
+          "name": "EXOTIC - Fire Mage Mik",
+          "win_pct": 43.45,
+          "n": 840
+        },
+        {
+          "name": "EXOTIC - Heal Mage Misha",
+          "win_pct": 36.79,
+          "n": 840
+        },
+        {
+          "name": "EXOTIC - Ice Mage Ram",
+          "win_pct": 33.1,
+          "n": 840
+        },
+        {
+          "name": "EXOTIC - Arch Mage Mara",
+          "win_pct": 30.36,
+          "n": 840
+        }
+      ],
+      "faction_pair_matrix_pct": {
+        "Imperial": {
+          "Mages": 74.1,
+          "Shadow": 70.0
+        },
+        "Mages": {
+          "Imperial": 25.9,
+          "Shadow": 23.75
+        },
+        "Shadow": {
+          "Imperial": 30.0,
+          "Mages": 76.25
+        }
+      },
+      "faction_equal_opponent_pct": {
+        "Imperial": 72.05,
+        "Mages": 24.82,
+        "Shadow": 53.12
+      },
+      "timeouts": 0,
+      "analysis_kind": "composite screening estimate; independently verified cells at recorded intermediate source fingerprints, not a single final-tree full-grid run",
+      "cell_provenance": "cell-provenance.json"
     }
   },
-  "disk_check": "Xena root 90 GiB available; /tmp 7.1 GiB available on 2026-11-16; no unrelated data removed",
+  "disk_check": "Xena root 88 GiB available; /tmp 7.1 GiB available during continuation; task-owned staging/imports only, no unrelated data removed",
   "evidence_root": "/home/mara/Documents/Codex/2026-11-16/task/tcg-balance-evidence",
   "limitations": [
     "Experimental balance; deck and faction acceptance bands not met",
-    "Packaged release blocked by sealed Iconic Elements S25 source-hash contract",
     "Physical touch/controller acceptance outstanding",
-    "Baseline reproduces TD roster initialization error, TD menu assertion and TCG session scheduler failures"
+    "Baseline reproduces TD roster initialization error, TD menu assertion and TCG session scheduler failures",
+    "Intermediate cost-only composites have per-cell provenance; new authorized weather/environment round remains separate"
   ]
 }

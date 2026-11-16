@@ -1,0 +1,2 @@
+# Content-addressed source witnesses retain exact historical bytes, including whitespace.
+*.tres.txt -whitespace

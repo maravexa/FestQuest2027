@@ -1,0 +1,78 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_md2fh"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="Resource_11kb7"]
+script = ExtResource("1_md2fh")
+focal_point = Vector2(0.60702497, 0.56959784)
+zoom = 1.1
+
+[sub_resource type="Resource" id="Resource_im07h"]
+script = ExtResource("2_ability")
+ability_name = "Cursed Sub"
+description = "Deals SPLASH damage"
+keyword = &"SPLASH"
+damage_modifier = 4
+attack_type = 2
+element = 8
+elemental_chance = 150
+keyword_value = 50
+sound_effect_id = &"cc0_hex_attack_impact"
+cast_sound_id = &"cc0_hex_attack_cast"
+spawn_sound_id = &"cc0_hex_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 1
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Magic Mist"
+keyword = &"DODGE"
+shield_modifier = 3
+attack_type = 2
+element = 4
+keyword_value = 30
+sound_effect_id = &"cc0_magic_buff"
+cast_sound_id = &""
+spawn_sound_id = &"cc0_magic_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 1
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 1
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "DJ Booth"
+description = "+50% MELEE RESIST"
+keyword = &"RESIST_MELEE"
+keyword_value = 50
+sound_effect_id = &"cc0_magic_buff"
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"bc_dj_ghot"
+card_name = "DJ GHØT"
+rarity = 3
+card_class = 0
+subclass = "DJ"
+faction = 3
+hp = 7
+attack = 2
+keywords = Array[StringName]([&"SPLASH", &"DODGE", &"RESIST_MELEE"])
+attack_ability = SubResource("Resource_im07h")
+defense_ability = SubResource("CardAbility_2")
+passive_ability = SubResource("CardAbility_3")
+unlock_source = &"bc_dj_ghot"
+creature_tag = &"bc_dj_ghot"
+art_focus = SubResource("Resource_11kb7")
+model_scene = ExtResource("3_superhero_model")
+flavor_text = "Rumor has it no one's ever seen his face"
+original_csv_id = "123"

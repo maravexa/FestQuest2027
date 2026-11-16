@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://bndom7dsra25w"]
+
+[ext_resource type="Script" uid="uid://curg8w1le7gak" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" uid="uid://r3onabi8eb3n" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "ForkGrill"
+description = "100% chance to shred"
+keyword = &"SHIELD_BREAK"
+keyword_value = 100
+damage_modifier = 1
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"gg_grill_fork"
+card_name = "Grill Fork"
+rarity = 1
+card_class = 2
+subclass = "Weapon"
+attack = 1
+faction = 4
+hp = 0
+defense = 0
+speed = 0
+gear_ability = SubResource("CardAbility_1")
+creature_tag = &"gg_grill_fork"
+original_csv_id = "112"

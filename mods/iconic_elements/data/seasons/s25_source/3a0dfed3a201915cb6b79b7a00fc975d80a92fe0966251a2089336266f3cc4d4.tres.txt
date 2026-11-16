@@ -1,0 +1,69 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_2eof6"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="Resource_m82s5"]
+script = ExtResource("1_2eof6")
+focal_point = Vector2(0.55030453, 0.46514067)
+zoom = 1.1
+
+[sub_resource type="Resource" id="Resource_5oucd"]
+script = ExtResource("2_ability")
+ability_name = "Sharpshooter"
+damage_modifier = 2
+attack_type = 1
+sound_effect_id = &"cc0_arrow_attack_impact"
+cast_sound_id = &"cc0_arrow_attack_cast"
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"common_physical_arrow"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="Resource_scn4g"]
+script = ExtResource("2_ability")
+ability_name = "Take Cover"
+description = "+50% RANGED RESIST"
+keyword = &"RESIST_RANGED"
+shield_modifier = 2
+attack_type = 1
+keyword_value = 50
+sound_effect_id = &"cc0_magic_buff"
+cast_sound_id = &""
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"common_physical_arrow"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="Resource_v1wlu"]
+script = ExtResource("2_ability")
+ability_name = "Bounty Hunter"
+description = "+1 DMG to Icons"
+keyword = &"BOUNTY_HUNTER"
+keyword_value = 1
+sound_effect_id = &"cc0_magic_buff"
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"il_huntress"
+card_name = "Huntress"
+subclass = "Merc"
+hp = 2
+defense = 0
+keywords = Array[StringName]([&"RESIST_RANGED", &"BOUNTY_HUNTER"])
+attack_ability = SubResource("Resource_5oucd")
+defense_ability = SubResource("Resource_scn4g")
+passive_ability = SubResource("Resource_v1wlu")
+creature_tag = &"il_huntress"
+art_focus = SubResource("Resource_m82s5")
+model_scene = ExtResource("3_superhero_model")
+flavor_text = "The badder the target the greater the thrill"
+original_csv_id = "16"

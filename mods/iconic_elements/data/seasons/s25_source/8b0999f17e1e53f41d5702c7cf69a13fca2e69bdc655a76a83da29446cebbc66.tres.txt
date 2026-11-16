@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_ul1fj"]
+script = ExtResource("2_ability")
+description = "7 TRUE DMG to 1 enemy, ignoring shields"
+element = 7
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"sl_special_assassinate"
+card_name = "Assassinate"
+rarity = 2
+card_class = 3
+subclass = "Scroll"
+faction = 5
+hp = 0
+attack = 0
+defense = 0
+speed = 0
+special_ability = SubResource("Resource_ul1fj")
+creature_tag = &"sl_special_assassinate"
+special_target_type = 0
+flavor_text = "The Queen sends her regards."

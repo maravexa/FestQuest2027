@@ -334,7 +334,11 @@ The dedicated `elements_s25_runtime` selector requires this separate platform
 build plus retained Original. Testing Editor lists that prerequisite explicitly.
 
 Release staging validates the full current source/content contract before resource
-model stripping, then explicitly copies selected release and retained artifacts
+model stripping. Published S25 source provenance is verified against immutable
+content-addressed text witnesses, independently of live core TCG card authoring;
+[ADR 0201](../../../docs/architecture/decisions/0201-sealed-elements-source-snapshot.md)
+owns this boundary. A changed generator requires new native builds, preserving
+older artifacts for recovery. Staging then explicitly copies selected release and retained artifacts
 through `tools/s25_artifact_payload.py`. Source preparation copies Original and
 S25 slots separately. Debug/foreign records never enter the selected export index.
 Desktop libraries stay beside the pack; Android uses checksum-qualified ABI

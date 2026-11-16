@@ -49,7 +49,7 @@ sound_effect_id = &"cc0_magic_buff"
 
 [resource]
 script = ExtResource("1_carddef")
-spawn_point_cost = 1
+spawn_point_cost = 2
 id = &"tf_scraphopper"
 card_name = "Scraphopper"
 subclass = "Beast"

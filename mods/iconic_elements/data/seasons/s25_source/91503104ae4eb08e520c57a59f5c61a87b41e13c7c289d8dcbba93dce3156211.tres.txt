@@ -1,0 +1,76 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_cig0i"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="Resource_hpbtg"]
+script = ExtResource("1_cig0i")
+focal_point = Vector2(0.4239726, 0.4051746)
+zoom = 1.1
+
+[sub_resource type="Resource" id="Resource_81hyy"]
+script = ExtResource("2_ability")
+ability_name = "Lightning Bolt"
+damage_modifier = 4
+attack_type = 2
+element = 1
+elemental_chance = 100
+sound_effect_id = &"cc0_storm_attack_impact"
+cast_sound_id = &"cc0_storm_attack_cast"
+spawn_sound_id = &"cc0_storm_creature_spawn"
+tracer_particle_id = &"common_lightning_bolt"
+impact_particle_id = &"iconic_elements_spark_scatter"
+beam_flow = 1
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Sparks"
+description = "Melee attackers take 1 STORM DMG and STORM x1"
+keyword = &"PIP_MELEE"
+keyword_value = 1
+shield_modifier = 3
+attack_type = 2
+element = 1
+elemental_chance = 100
+sound_effect_id = &"cc0_storm_attack_impact"
+cast_sound_id = &"cc0_storm_attack_cast"
+spawn_sound_id = &"cc0_storm_creature_spawn"
+tracer_particle_id = &"common_lightning_bolt"
+impact_particle_id = &"iconic_elements_spark_scatter"
+beam_flow = 1
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Elemental Attunement"
+description = "+50% STORM RESIST"
+keyword = &"RESIST"
+element = 1
+elemental_chance = 100
+elemental_resistances = Array[int]([1])
+keyword_value = 50
+sound_effect_id = &"cc0_storm_buff"
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"mg_storm_elemental"
+card_name = "Storm Elemental"
+rarity = 1
+subclass = "Elemental"
+faction = 1
+hp = 3
+keywords = Array[StringName]([&"PIP_MELEE", &"RESIST"])
+attack_ability = SubResource("Resource_81hyy")
+defense_ability = SubResource("CardAbility_2")
+passive_ability = SubResource("CardAbility_3")
+creature_tag = &"mg_storm_elemental"
+art_focus = SubResource("Resource_hpbtg")
+model_scene = ExtResource("3_superhero_model")
+original_csv_id = "43"

@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "HatChef"
+description = ""
+keyword = &""
+damage_modifier = 0
+shield_modifier = 1
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"gg_chef_hat"
+card_name = "Chef Hat"
+season = 0
+rarity = 1
+card_class = 2
+subclass = "Armor"
+faction = 4
+living_type = 0
+hp = 1
+attack = 0
+defense = 1
+speed = 0
+keywords = Array[StringName]([])
+gear_ability = SubResource("CardAbility_1")
+defense_ability = null
+passive_ability = null
+unlock_source = &""
+creature_tag = &"gg_chef_hat"
+art_battle = null
+art_thumbnail = null
+flavor_text = "Why is this thing so tall?"
+original_csv_id = "115"

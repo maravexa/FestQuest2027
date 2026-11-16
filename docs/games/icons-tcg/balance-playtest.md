@@ -87,11 +87,12 @@ rules and card fingerprints; old balance checkpoints are deliberately rejected
 without being overwritten. Finish old matches with their original checkout.
 The launcher keeps this test's saves separate for that reason.
 
-Iconic Elements' S25 native catalogue seals exact pre-balance source hashes. The
-release-preparation guard currently rejects these changed source resources.
-Do not relabel old native artifacts or update their hashes to bypass that guard.
-The source playtest uses `--no-mods`. Packaging requires a separately reviewed
-frozen-source or mapping reconciliation and native verification.
+Iconic Elements' separate S25 native catalogue retains its pre-balance programs.
+Its generator verifies content-addressed source witnesses instead of mutable core
+cards; core authoring no longer blocks packaging. Native content changes require
+new builds, while older checksummed engines remain available for recovery. See
+[ADR 0201](../../architecture/decisions/0201-sealed-elements-source-snapshot.md).
+The source playtest uses `--no-mods`; Elements has its own rules and verification.
 
 ## Reproducible checks
 

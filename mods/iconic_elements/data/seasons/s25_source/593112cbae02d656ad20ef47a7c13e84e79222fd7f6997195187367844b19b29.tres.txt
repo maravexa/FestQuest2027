@@ -1,0 +1,65 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_nb6xr"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="Resource_5w7kf"]
+script = ExtResource("1_nb6xr")
+focal_point = Vector2(0.4252617, 0.6256953)
+
+[sub_resource type="Resource" id="Resource_n2gbj"]
+script = ExtResource("2_ability")
+ability_name = "Adrenaline"
+keyword = &"DODGE"
+speed_modifier = 1
+keyword_value = 20
+sound_effect_id = &"cc0_unarmed_attack_impact"
+cast_sound_id = &"cc0_unarmed_attack_cast"
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 0.25
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Burrow"
+description = "Untargetable in DEF stance. Cannot attack."
+keyword = &"UNTARGETABLE"
+sound_effect_id = &"cc0_unarmed_attack_impact"
+cast_sound_id = &"cc0_unarmed_attack_cast"
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 0.25
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Haste"
+description = "Can attack the turn it spawns"
+keyword = &"HASTE"
+sound_effect_id = &"cc0_magic_buff"
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"tf_scraphopper"
+card_name = "Scraphopper"
+subclass = "Beast"
+faction = 2
+hp = 2
+attack = 2
+keywords = Array[StringName]([&"DODGE", &"UNTARGETABLE", &"HASTE"])
+attack_ability = SubResource("Resource_n2gbj")
+defense_ability = SubResource("CardAbility_2")
+passive_ability = SubResource("CardAbility_3")
+creature_tag = &"tf_scraphopper"
+art_focus = SubResource("Resource_5w7kf")
+model_scene = ExtResource("3_superhero_model")
+original_csv_id = "72"

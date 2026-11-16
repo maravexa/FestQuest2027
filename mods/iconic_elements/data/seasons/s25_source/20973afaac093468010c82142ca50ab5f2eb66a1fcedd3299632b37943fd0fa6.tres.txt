@@ -1,0 +1,66 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_2umuc"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="Resource_rps1q"]
+script = ExtResource("1_2umuc")
+focal_point = Vector2(0.55288273, 0.6024825)
+
+[sub_resource type="Resource" id="Resource_mjac0"]
+script = ExtResource("2_ability")
+ability_name = "Charge"
+damage_modifier = 2
+sound_effect_id = &"cc0_unarmed_attack_impact"
+cast_sound_id = &"cc0_unarmed_attack_cast"
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 0.25
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Imperial Shield"
+description = "+50% PHYSICAL RESIST"
+keyword = &"RESIST"
+shield_modifier = 1
+elemental_resistances = Array[int]([5])
+keyword_value = 50
+sound_effect_id = &"cc0_magic_buff"
+cast_sound_id = &""
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 0.25
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Formation"
+description = "+1 SHD per adjacent ally Minion"
+keyword = &"FORMATION"
+sound_effect_id = &"cc0_magic_buff"
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"il_legion_recruit"
+card_name = "Legion Recruit"
+subclass = "Soldier"
+hp = 3
+defense = 0
+keywords = Array[StringName]([&"RESIST", &"FORMATION"])
+attack_ability = SubResource("Resource_mjac0")
+defense_ability = SubResource("CardAbility_2")
+passive_ability = SubResource("CardAbility_3")
+creature_tag = &"il_legion_recruit"
+art_focus = SubResource("Resource_rps1q")
+model_scene = ExtResource("3_superhero_model")
+flavor_text = "Expendable cannon fodder for the empress"
+original_csv_id = "15"

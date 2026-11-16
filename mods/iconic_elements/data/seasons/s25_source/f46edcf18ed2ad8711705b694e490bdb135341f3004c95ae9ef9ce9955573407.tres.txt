@@ -1,0 +1,41 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_hbbir"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_7wdfq"]
+script = ExtResource("1_hbbir")
+focal_point = Vector2(0.38916686, 0.5908762)
+zoom = 1.1
+
+[sub_resource type="Resource" id="Resource_dos8d"]
+script = ExtResource("2_ability")
+ability_name = "Basic Attack"
+description = "A standard attack."
+damage_modifier = 2
+element = 0
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "WeaponEnchantedPoi"
+description = "50% chance to stun"
+keyword = &"STUN"
+keyword_value = 50
+damage_modifier = 1
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"bc_enchanted_poi"
+card_name = "Enchanted Poi"
+rarity = 1
+card_class = 2
+subclass = "Weapon"
+faction = 3
+hp = 0
+speed = 0
+attack_ability = SubResource("Resource_dos8d")
+gear_ability = SubResource("CardAbility_1")
+creature_tag = &"bc_enchanted_poi"
+art_focus = SubResource("Resource_7wdfq")
+flavor_text = "Wicks lit with starfire — they parry as well as they dance."

@@ -108,3 +108,5 @@ Copy [TEMPLATE.md](TEMPLATE.md) to begin a new record.
 - [ADR0199: Mini3D mobile art and optional payload boundaries](0199-mini3d-mobile-export-boundaries.md).
 
 - [ADR0200: Share identical Mini3D imported texture payloads](0200-mini3d-export-texture-deduplication.md).
+
+- [0201: Sealed Elements S25 source snapshot](0201-sealed-elements-source-snapshot.md).

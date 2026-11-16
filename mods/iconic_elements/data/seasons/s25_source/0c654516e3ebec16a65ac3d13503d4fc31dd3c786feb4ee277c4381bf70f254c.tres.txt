@@ -1,0 +1,43 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_0llmt"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_vu4np"]
+script = ExtResource("1_0llmt")
+focal_point = Vector2(0.5348353, 0.44192806)
+zoom = 1.05
+
+[sub_resource type="Resource" id="Resource_0llmt"]
+script = ExtResource("2_ability")
+ability_name = "Basic Attack"
+description = "A standard attack."
+damage_modifier = 2
+element = 0
+
+[sub_resource type="Resource" id="Resource_mmj7u"]
+script = ExtResource("2_ability")
+ability_name = "AmuletFury"
+description = "+30% dodge chance"
+keyword = &"DODGE"
+keyword_value = 30
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"tf_fury_amulet"
+card_name = "Fury Amulet"
+rarity = 3
+card_class = 2
+subclass = "Amulet"
+faction = 2
+hp = 0
+attack = 0
+defense = 0
+keywords = Array[StringName]([&"DODGE"])
+attack_ability = SubResource("Resource_0llmt")
+gear_ability = SubResource("Resource_mmj7u")
+creature_tag = &"tf_fury_amulet"
+art_focus = SubResource("Resource_vu4np")
+flavor_text = "Made with 100% winds of fury"
+original_csv_id = "82"

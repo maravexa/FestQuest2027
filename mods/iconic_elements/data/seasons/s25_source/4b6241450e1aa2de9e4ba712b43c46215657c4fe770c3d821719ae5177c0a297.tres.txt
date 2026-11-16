@@ -1,0 +1,64 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="Resource_nlm66"]
+script = ExtResource("2_ability")
+ability_name = "Club Bash"
+keyword = &"STUN"
+damage_modifier = 5
+keyword_value = 50
+sound_effect_id = &"cc0_unarmed_attack_impact"
+cast_sound_id = &"cc0_unarmed_attack_cast"
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 0.25
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Recruit Skeleton"
+description = "-1 SP cost for Skeleton Minions"
+keyword = &"RECRUIT_SKELETON"
+keyword_value = 1
+shield_modifier = 1
+sound_effect_id = &"cc0_unarmed_attack_impact"
+cast_sound_id = &"cc0_unarmed_attack_cast"
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 0.25
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Bonehunter"
+description = "+1 temp SHD whenever any creature dies"
+keyword = &"OVERSHIELD_ON_DEATH"
+sound_effect_id = &"cc0_magic_buff"
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"sl_bonehunter_squatch"
+card_name = "Bonehunter Squatch"
+rarity = 2
+card_class = 0
+subclass = "Commander"
+faction = 5
+hp = 9
+attack = 2
+keywords = Array[StringName]([&"STUN", &"RECRUIT_SKELETON", &"OVERSHIELD_ON_DEATH"])
+attack_ability = SubResource("Resource_nlm66")
+defense_ability = SubResource("CardAbility_2")
+passive_ability = SubResource("CardAbility_3")
+creature_tag = &"sl_bonehunter_squatch"
+model_scene = ExtResource("3_superhero_model")
+flavor_text = "A mythical creature of death"
+original_csv_id = "156"

@@ -1,0 +1,37 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_2ccmk"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_803q2"]
+script = ExtResource("1_2ccmk")
+focal_point = Vector2(0.5464372, 0.5231725)
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+description = "5 FIRE DMG + burn to 1 enemy and its neighbours. Half to the 2 beyond."
+damage_modifier = 5
+attack_type = 2
+element = 0
+elemental_chance = 100
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"bc_special_pyrotechnics"
+card_name = "Pyrotechnics"
+rarity = 3
+card_class = 3
+subclass = "Scroll"
+faction = 3
+hp = 0
+attack = 0
+defense = 0
+speed = 0
+special_ability = SubResource("CardAbility_1")
+creature_tag = &"bc_special_pyrotechnics"
+special_target_type = 4
+splash_radius = 2
+splash_decay = 0
+art_focus = SubResource("Resource_803q2")
+flavor_text = "Firedancer Angie's closing act. The audience is on fire. Literally."

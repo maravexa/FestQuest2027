@@ -1,0 +1,59 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://bp3plia2meg1d"]
+
+[ext_resource type="Script" uid="uid://curg8w1le7gak" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" uid="uid://r3onabi8eb3n" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Chop"
+description = "SHRED damage"
+damage_modifier = 3
+element = 9
+sound_effect_id = &"cc0_blade_attack_impact"
+cast_sound_id = &"cc0_shred_attack_cast"
+spawn_sound_id = &"cc0_shred_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Hearty Constitution"
+description = "Healing effects are doubled"
+keyword = &"DOUBLE_HEALING"
+sound_effect_id = &"cc0_magic_buff"
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Order Up"
+shield_modifier = 1
+element = 6
+sound_effect_id = &"cc0_heal_buff"
+cast_sound_id = &""
+spawn_sound_id = &"cc0_heal_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"gg_line_cook"
+card_name = "Line Cook"
+subclass = "Chef"
+faction = 4
+hp = 4
+defense = 0
+attack = 1
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+passive_ability = SubResource("CardAbility_3")
+creature_tag = &"gg_line_cook"
+original_csv_id = "104"
+model_scene = ExtResource("3_superhero_model")

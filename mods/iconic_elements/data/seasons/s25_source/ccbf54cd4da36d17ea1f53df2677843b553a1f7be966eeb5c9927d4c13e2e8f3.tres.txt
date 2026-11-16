@@ -1,0 +1,37 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_ef3i0"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_qgdgl"]
+script = ExtResource("1_ef3i0")
+focal_point = Vector2(0.32857913, 0.58507305)
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+description = "PHYSICAL DMG across 5 cells
+6 / 4 / 2"
+damage_modifier = 6
+attack_type = 1
+element = 5
+elemental_chance = 0
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"il_special_siege_volley"
+card_name = "Siege Volley"
+rarity = 2
+card_class = 3
+subclass = "Scroll"
+special_target_type = 4
+splash_radius = 2
+splash_decay = 0
+hp = 0
+attack = 0
+defense = 0
+speed = 0
+special_ability = SubResource("CardAbility_1")
+creature_tag = &"il_special_siege_volley"
+art_focus = SubResource("Resource_qgdgl")
+flavor_text = "Flaming pitch. The trebuchet crew's specialty."

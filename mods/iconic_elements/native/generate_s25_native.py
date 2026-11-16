@@ -12,6 +12,7 @@ KERNEL_FILES = tuple(sorted({
     'mods/iconic_elements/native/Cargo.lock',
     'mods/iconic_elements/native/build.rs',
     'mods/iconic_elements/data/seasons/s25_identity.json',
+    'mods/iconic_elements/data/seasons/s25_source_snapshot.json',
     'mods/iconic_elements/third_party/openetg/src/rs/Cargo.toml',
     'mods/iconic_elements/third_party/openetg/src/rs/build.rs',
     'mods/iconic_elements/third_party/openetg/src/cards.csv',
@@ -118,6 +119,31 @@ def body_rust(row,identity,refined=False):
     if not refined:return 'if cfg!(feature="iconic-s25-runtime") {'+body_rust(row,identity,True)+'}else{'+result+'}'
     return result
 
+def source_dependency_files(identity, data_dir=None):
+    """Verify immutable provenance witnesses; live core cards are not sealed runtime inputs."""
+    data_dir = DATA if data_dir is None else Path(data_dir)
+    manifest_path = data_dir / 's25_source_snapshot.json'
+    folder = data_dir / 's25_source'
+    if manifest_path.is_symlink() or folder.is_symlink():
+        raise ValueError('S25 source snapshot cannot use symlinks')
+    snapshot = read_json(manifest_path)
+    exact(snapshot, ['version', 'source_revision', 'source_digest', 'source_count'], 'source snapshot')
+    if type(snapshot['version']) is not int or snapshot['version'] != 1 or not isinstance(snapshot['source_revision'], str) or re.fullmatch('[0-9a-f]{40}', snapshot['source_revision']) is None:
+        raise ValueError('Unsupported source snapshot provenance')
+    if snapshot['source_digest'] != identity['source_digest'] or type(snapshot['source_count']) is not int or snapshot['source_count'] != identity['source_count'] or snapshot['source_count'] != len(identity['dependencies']):
+        raise ValueError('Source snapshot differs from sealed identity')
+    result = {}
+    for path, expected in identity['dependencies'].items():
+        digest(expected)
+        if not isinstance(path, str) or not path.startswith('res://') or '..' in path or '\\' in path or not path.endswith('.tres'):
+            raise ValueError('Unsafe source dependency')
+        file = folder / (expected + '.tres.txt')
+        if file.is_symlink() or not file.is_file() or not file.resolve().is_relative_to(folder.resolve()) or hashlib.sha256(file.read_bytes()).hexdigest() != expected:
+            raise ValueError('Sealed source witness changed or missing: ' + path)
+        result[path] = file
+    return result
+
+
 def load():
     identity=read_json(DATA/'s25_identity.json')
     exact(identity, ['version','source_digest','source_count','cards','dependencies'], 'identity')
@@ -150,11 +176,7 @@ def load():
     if any(row[key] in original_codes for row in ids.values() for key in ('code','upgrade_code')):
         raise ValueError('S25 identity collides with Original')
     if not isinstance(identity['dependencies'],dict) or not identity['dependencies']:raise ValueError('Missing source dependencies')
-    for path,expected in identity['dependencies'].items():
-        digest(expected)
-        if not isinstance(path,str) or not path.startswith('res://') or '..' in path or not path.endswith('.tres'):raise ValueError('Unsafe source dependency')
-        file=(ROOT/path.removeprefix('res://')).resolve()
-        if not file.is_relative_to(ROOT) or hashlib.sha256(file.read_bytes()).hexdigest()!=expected:raise ValueError('Authored source changed; reconcile mappings explicitly: '+path)
+    source_dependency_files(identity)
     data=read_json(DATA/'s25_native.json')
     exact(data,['version','catalog_id','source_digest','cards'],'native catalogue')
     if type(data['version']) is not int or data['version']!=4 or data['catalog_id']!=CATALOG or data['source_digest']!=identity['source_digest']:
@@ -414,7 +436,7 @@ def main():
     if args.balance_output:args.balance_output.write_text(balance_metadata(identity,data))
     if args.output:
         args.output.write_text(result)
-        for path in list(identity['dependencies'])+list(KERNEL_FILES):
-            print('cargo:rerun-if-changed='+str(ROOT/path.removeprefix('res://')))
+        for path in list(source_dependency_files(identity).values()) + [ROOT / path for path in KERNEL_FILES]:
+            print('cargo:rerun-if-changed=' + str(path))
     print(f'S25_NATIVE_SOURCE PASS: {len(data["cards"])}/{identity["source_count"]} mapped; development catalogue only')
 if __name__=='__main__':main()

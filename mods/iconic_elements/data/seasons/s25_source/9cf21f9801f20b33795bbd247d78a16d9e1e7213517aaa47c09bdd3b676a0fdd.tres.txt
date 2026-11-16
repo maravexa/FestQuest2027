@@ -1,0 +1,65 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="Resource_2qwe1"]
+script = ExtResource("2_ability")
+ability_name = "Vampiric Bite"
+description = "Turn target UNDEAD"
+keyword = &"TURN_UNDEAD"
+damage_modifier = 2
+element = 7
+elemental_chance = 50
+sound_effect_id = &"cc0_sanguine_attack_impact"
+cast_sound_id = &"cc0_sanguine_attack_cast"
+spawn_sound_id = &"cc0_sanguine_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 0
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Invisibility"
+keyword = &"DODGE"
+shield_modifier = 2
+attack_type = 2
+keyword_value = 30
+sound_effect_id = &"cc0_magic_buff"
+cast_sound_id = &""
+spawn_sound_id = &"cc0_physical_creature_spawn"
+tracer_particle_id = &"core_element_generic_beam"
+impact_particle_id = &"common_element_impact"
+beam_flow = 1
+beam_flow_velocity = 90.0
+beam_density = 1.0
+beam_orbit_pattern = 0
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Soul Reaper"
+description = "+1 HP per kill"
+keyword = &"HEAL_ON_KILL"
+keyword_value = 1
+sound_effect_id = &"cc0_magic_buff"
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"sl_minor_vampire"
+card_name = "Minor Vampire"
+subclass = "Vampire"
+faction = 5
+living_type = 1
+hp = 3
+defense = 0
+keywords = Array[StringName]([&"TURN_UNDEAD", &"DODGE", &"HEAL_ON_KILL"])
+attack_ability = SubResource("Resource_2qwe1")
+defense_ability = SubResource("CardAbility_2")
+passive_ability = SubResource("CardAbility_3")
+creature_tag = &"sl_minor_vampire"
+model_scene = ExtResource("3_superhero_model")
+flavor_text = "The first bite is free. Every one after that is yours to pay."

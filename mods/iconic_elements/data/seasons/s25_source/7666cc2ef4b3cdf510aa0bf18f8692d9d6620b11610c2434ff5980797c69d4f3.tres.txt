@@ -1,0 +1,35 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_drk4i"]
+script = ExtResource("2_ability")
+ability_name = "Basic Attack"
+description = "A standard attack."
+damage_modifier = 2
+element = 0
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "RingShadows"
+description = "+20% chance to dodge"
+keyword = &"DODGE"
+keyword_value = 20
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"sl_ring_of_shadows"
+card_name = "Ring of Shadows"
+rarity = 1
+card_class = 2
+subclass = "Shield"
+faction = 5
+hp = 0
+attack = 0
+defense = 1
+speed = 0
+attack_ability = SubResource("Resource_drk4i")
+gear_ability = SubResource("CardAbility_1")
+creature_tag = &"sl_ring_of_shadows"
+flavor_text = "Slip between the seams of the world when the blow lands."

@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_j6oqi"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_5vniq"]
+script = ExtResource("1_j6oqi")
+focal_point = Vector2(0.5670628, 0.5347788)
+
+[sub_resource type="Resource" id="Resource_j6oqi"]
+script = ExtResource("2_ability")
+ability_name = "ShieldWarding"
+shield_modifier = 2
+keyword = &"RESIST_SPELL"
+keyword_value = 50
+description = "+2 SHD; +50% SPELL RESIST."
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"mg_ring_of_warding"
+card_name = "Ring of Warding"
+rarity = 1
+card_class = 2
+subclass = "Shield"
+faction = 1
+hp = 0
+attack = 0
+defense = 2
+speed = 0
+gear_ability = SubResource("Resource_j6oqi")
+creature_tag = &"mg_ring_of_warding"
+art_focus = SubResource("Resource_5vniq")
+flavor_text = "A circle of runes spun thrice widdershins."

@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_364vf"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_5v2a3"]
+script = ExtResource("1_364vf")
+focal_point = Vector2(0.58253205, 0.5676635)
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Armor"
+description = "+1 SHD; immune to new elemental stacks."
+shield_modifier = 1
+elemental_stack_immunity = true
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"mg_rainbow_corset"
+card_name = "Rainbow Corset"
+rarity = 1
+card_class = 2
+subclass = "Armor"
+faction = 1
+hp = 0
+attack = 0
+defense = 1
+speed = 0
+gear_ability = SubResource("CardAbility_1")
+creature_tag = &"mg_rainbow_corset"
+art_focus = SubResource("Resource_5v2a3")
+flavor_text = "Perfect fit for Slaying"
+original_csv_id = "56"

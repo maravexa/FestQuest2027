@@ -1,0 +1,41 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_g6104"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_fswjf"]
+script = ExtResource("1_g6104")
+focal_point = Vector2(0.1958017, 0.6643831)
+zoom = 1.15
+
+[sub_resource type="Resource" id="Resource_dos8d"]
+script = ExtResource("2_ability")
+ability_name = "Basic Attack"
+description = "A standard attack."
+damage_modifier = 2
+element = 0
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "PotionWine"
+keyword = &"STUN"
+description = ""
+keyword_value = 50
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"bc_murkwater_wine"
+card_name = "Murkwater Wine"
+card_class = 2
+subclass = "Potion"
+faction = 3
+hp = 0
+speed = 0
+keywords = Array[StringName]([&"STUN"])
+attack_ability = SubResource("Resource_dos8d")
+gear_ability = SubResource("CardAbility_1")
+creature_tag = &"bc_murkwater_wine"
+art_focus = SubResource("Resource_fswjf")
+flavor_text = "The finest wine ever brewed in a bathtub"
+original_csv_id = "141"

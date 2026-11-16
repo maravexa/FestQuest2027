@@ -1,0 +1,44 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_j5ms3"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_ok43u"]
+script = ExtResource("1_j5ms3")
+focal_point = Vector2(0.20611452, 0.13822846)
+zoom = 1.4
+
+[sub_resource type="Resource" id="Resource_sjpnd"]
+script = ExtResource("2_ability")
+ability_name = "Basic Attack"
+description = "A standard attack."
+damage_modifier = 2
+element = 0
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "StaffFrost"
+elemental_chance_bonus = 150
+description = "Attacks deal FROST; +150% elemental chance."
+damage_modifier = 3
+element = 2
+stack_count = 1
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"mg_frost_staff"
+card_name = "Frost Staff"
+rarity = 1
+card_class = 2
+subclass = "Weapon"
+faction = 1
+hp = 0
+attack = 3
+defense = 0
+speed = 0
+attack_ability = SubResource("Resource_sjpnd")
+gear_ability = SubResource("CardAbility_1")
+creature_tag = &"mg_frost_staff"
+art_focus = SubResource("Resource_ok43u")
+original_csv_id = "53"
