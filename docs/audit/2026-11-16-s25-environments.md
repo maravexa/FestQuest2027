@@ -128,8 +128,8 @@ with the same seed and roster order. Main stayed stable during those trials.
 |---|---:|---:|---:|---:|
 | Control | 86.55% | 34.64% | 29.76% | 56.79 points |
 | Novice bodies | 78.69% | 41.43% | 34.40% | 44.29 points |
-| Rio roles | 80.60% | 35.48% | 30.36% | 50.24 points |
-| Both | 74.88% | 41.31% | 34.29% | 40.59 points |
+| Rio roles (invalid roster; rejected as legal balance evidence) | 80.60% | 35.48% | 30.36% | 50.24 points |
+| Both (invalid Rio roster; rejected as legal balance evidence) | 74.88% | 41.31% | 34.29% | 40.59 points |
 
 Each cohort completed 3,840 games without timeouts. The three two-SP Novice Mages
 (Flame, Frost, Storm) gained one HP and one base attack: HP 4→5, attack 2→3.
@@ -137,14 +137,23 @@ Their prices, ability modifiers, elemental affinities and wards remain. The
 16 cells without Mages were bit-identical in that variant. This improves expensive
 body value while preserving selective counters instead of adding faction immunity.
 
-Rio retains four Icons, eight Royal Guards, six Recruits, two Huntresses, four
-Sellswords, nine Gear and seven Specials. Two Guards and two Huntresses become
-single-attack Sellswords; two Bows become one extra Sword and one extra Rally.
-His buffed multi-attack/Imperial Sword identity remains, with less reliable early
-multi-attack pressure and less ranged escape from melee counters. Other leaders'
-rosters and the Royal Guard definition are unchanged. The combined trial was
-retained for a full-field confirmation, not declared balanced. The earlier failed
-Guard nerf/Recruit substitutions remain rejected.
+The end-to-end package-profile check caught a missed constraint: the direct Rio
+trial requested four Odd Imperial Swords (cap three) and two Rare Rally the Banner
+(cap one). Its Rio-only and combined rates above are retained as **invalid-roster
+experiments**, not evidence for a legal deck. The standalone generator normalized
+those requests, removed both excess copies and filled the resulting slots with
+two Guards. The actual shipped list is four Icons, **22 Minions** (ten Guards,
+six Recruits, two Huntresses, four Sellswords), **eight Gear and six Specials**.
+It has three Swords, no Bows and one Rally. Earlier text claiming eight Guards,
+nine Gear and seven Specials was incorrect. This was found and corrected before
+final balance acceptance.
+
+The spec now omits the illegal extra Sword/Rally; existing fill rules produce
+byte-identical resources and report the actual Exotic class distribution. No copy
+cap was relaxed. The full-field confirmation uses these actual legal resources;
+its measured result, not the invalid trial, determines retention. All forty
+shipped named decks pass the engine's real Standard validator and progression
+checks. The legal Novice-body-only trial remains valid independently.
 
 The launcher continues to preserve existing named saved decks, including their
 card order: it does not overwrite an old Rio copy or user tuning. Campaign uses
@@ -164,3 +173,76 @@ builder `_limit`; both failures reproduce on the pre-weather source with matchin
 DeckMgr, picker and test hashes. This is an additional known baseline acceptance
 gap, alongside the earlier TD roster/battle and TCG scheduler fixtures. It was not
 silently reported as passing or repaired by changing unrelated TD content.
+
+## Final legal candidate and testing handoff
+
+Gameplay commit: `0759c56d3e308a500eb63fc0051a11c24b9a073d`, Xena `main`.
+The final clean-source field completed **40,560 games**, 676 cells, zero timeouts,
+mean 26.62 turns and **50.26%** seat-one wins. Each deck's nonmirror aggregate has
+3,000 games. The same seed/tier/26-deck ordering makes this a matched comparison
+with the pre-tuning field; all **324 unaffected cells (19,440 games)** were exactly
+identical in wins, timeouts and mean turns. This confirms the actual legal generated
+list, independently of the rejected invalid-roster experiments.
+
+| Deck | Before | Final |
+|---|---:|---:|
+| Rio | 81.57% | 75.40% |
+| Ram | 42.70% | 48.63% |
+| Mara | 34.93% | 40.27% |
+| Misha | 35.37% | 40.87% |
+| Mik | 42.50% | 47.23% |
+| Rachel | 61.00% | 59.17% |
+| Charlie | 63.80% | 63.23% |
+| Squatch | 51.77% | 48.67% |
+| Trashfighters Fury | 64.03% | 63.53% |
+
+Equal-opponent-faction final win percentages (row wins against column):
+
+| | Bards | Gourmet | Imperial | Mages | Shadow | Trashfighters |
+|---|---:|---:|---:|---:|---:|---:|
+| Bards | — | 71.76 | 52.13 | 53.13 | 71.18 | 38.52 |
+| Gourmet | 28.24 | — | 33.38 | 44.17 | 46.67 | 27.22 |
+| Imperial | 47.87 | 66.62 | — | 60.50 | 62.92 | 56.76 |
+| Mages | 46.87 | 55.83 | 39.50 | — | 33.10 | 35.75 |
+| Shadow | 28.82 | 53.33 | 37.08 | 66.90 | — | 45.83 |
+| Trashfighters | 61.48 | 72.78 | 43.24 | 64.25 | 54.17 | — |
+
+The faction means are Bards 57.34%, Gourmet 35.94%, Imperial 58.93%, Mages 42.21%,
+Shadow 46.39%, Trashfighters 59.18%. The measured improvement supports retaining
+this candidate. It does **not** pass the proposed balance bands or intended
+Mage-over-Shadow direction. Individual sixty-game ordered cells remain noisy.
+Rio/Charlie/Trashfighters Fury, weak Gourmet, Mara/Misha and Nightspark remain
+follow-up targets. Investigate legal unit efficiency, sustain/control AI and
+counter access before another broad resistance change; validate trial rosters
+through the engine before trusting an experiment's rates.
+
+The final candidate also passes default turn-checkpoint policy, save transport,
+plain-data sessions and specialized/Restless/grave action admission. The populated
+synthetic launcher profile remains byte stable on a second preparation. The final
+production Linux wrapper was exercised headlessly and visibly with its own
+profile, including all eight new titles and the actual legal Rio composition.
+All forty authored named decks pass Standard legality and difficulty checks.
+The authoring-spec correction changes none of those resource bytes.
+
+Preferred launch from `/home/mara/git/FestQuest2027`:
+
+```sh
+tools/play_s25_balance.sh
+```
+
+Standalone Linux candidate:
+`/home/mara/Documents/Codex/2026-11-16/task/s25-weather-tuned-linux/play-balance.sh`.
+Its binary SHA-256 is
+`eb587af574e01586fb66db2ebf51a0b06ade49d70a8c67c2991cb675bed018b4`.
+The wrapper seeds an absent exported profile once; existing exported-profile
+customization is preserved. Use the source launcher for current main inspection.
+Old saved Rio copies retain their old roster; Campaign uses the current resource.
+The private diagnostic binary is not the playable build.
+
+Live disk recheck before the last export: **83 GiB available on root**, 7 GiB in
+`/tmp`. Capacity did not block work; unrelated files/processes were untouched.
+All work remains local, with no push or hosted CI. Linux startup and desktop
+simulation are verified; Android APK/device, Windows cross-linking and physical
+touch/controller acceptance are not certified. Retained Elements source/payload
+integrity continues to pass after ordinary TCG authoring; its noncommercial hobby
+packaging conditions and attribution remain those in ADR 0201.

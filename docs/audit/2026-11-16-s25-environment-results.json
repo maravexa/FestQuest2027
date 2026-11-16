@@ -697,5 +697,223 @@
         ]
       }
     ]
-  }
+  },
+  "paired_lab_trial_validity": {
+    "baseline": "valid",
+    "mage_bodies": "valid",
+    "rio_roles": "invalid: four Odd Imperial Swords and two Rare Rally the Banner exceed copy caps; not legal balance evidence",
+    "combined": "invalid: same Rio copy-cap violations; not legal balance evidence"
+  },
+  "actual_generated_rio": {
+    "icons": 4,
+    "minions": 22,
+    "gear": 8,
+    "specials": 6,
+    "royal_guard": 10,
+    "legion_recruit": 6,
+    "huntress": 2,
+    "sellsword": 4,
+    "imperial_sword": 3,
+    "imperial_bow": 0,
+    "rally_the_banner": 1
+  },
+  "final_full_field": {
+    "matches": 40560,
+    "ordered_pairs": 676,
+    "mean_game_turns": 26.622879684418145,
+    "p1_win_rate": 0.5025887573964497,
+    "decks": [
+      {
+        "name": "EXOTIC - Rio's Dancing Blades",
+        "win_pct": 75.4,
+        "n": 3000
+      },
+      {
+        "name": "Trashfighters Fury",
+        "win_pct": 63.53,
+        "n": 3000
+      },
+      {
+        "name": "EXOTIC - Charlie's Hunters",
+        "win_pct": 63.23,
+        "n": 3000
+      },
+      {
+        "name": "Bardic Flames",
+        "win_pct": 59.67,
+        "n": 3000
+      },
+      {
+        "name": "EXOTIC - Rachel's Imperial Host",
+        "win_pct": 59.17,
+        "n": 3000
+      },
+      {
+        "name": "Showstoppers",
+        "win_pct": 56.87,
+        "n": 3000
+      },
+      {
+        "name": "Pack Revenge",
+        "win_pct": 54.9,
+        "n": 3000
+      },
+      {
+        "name": "Wild Growth",
+        "win_pct": 53.0,
+        "n": 3000
+      },
+      {
+        "name": "Shadow Assassins",
+        "win_pct": 52.4,
+        "n": 3000
+      },
+      {
+        "name": "Blades for Hire",
+        "win_pct": 52.1,
+        "n": 3000
+      },
+      {
+        "name": "Magical Music",
+        "win_pct": 51.5,
+        "n": 3000
+      },
+      {
+        "name": "EXOTIC - Squatch's Bone Host",
+        "win_pct": 48.67,
+        "n": 3000
+      },
+      {
+        "name": "EXOTIC - Ram's Frostborn",
+        "win_pct": 48.63,
+        "n": 3000
+      },
+      {
+        "name": "Legion Bulwark",
+        "win_pct": 48.47,
+        "n": 3000
+      },
+      {
+        "name": "Black Sails",
+        "win_pct": 47.57,
+        "n": 3000
+      },
+      {
+        "name": "Squatch's Bonehunters",
+        "win_pct": 47.33,
+        "n": 3000
+      },
+      {
+        "name": "EXOTIC - Mik's Cinderstorm",
+        "win_pct": 47.23,
+        "n": 3000
+      },
+      {
+        "name": "Cold Spell",
+        "win_pct": 47.17,
+        "n": 3000
+      },
+      {
+        "name": "Fury of the Empress",
+        "win_pct": 46.97,
+        "n": 3000
+      },
+      {
+        "name": "Furious Conflagration",
+        "win_pct": 43.47,
+        "n": 3000
+      },
+      {
+        "name": "EXOTIC - Misha's Healers",
+        "win_pct": 40.87,
+        "n": 3000
+      },
+      {
+        "name": "EXOTIC - Mara's Stormkeepers",
+        "win_pct": 40.27,
+        "n": 3000
+      },
+      {
+        "name": "Hearty Chefs",
+        "win_pct": 39.8,
+        "n": 3000
+      },
+      {
+        "name": "Forager's Table",
+        "win_pct": 38.0,
+        "n": 3000
+      },
+      {
+        "name": "Scrumptious Sizzle",
+        "win_pct": 37.7,
+        "n": 3000
+      },
+      {
+        "name": "Nightspark Chaos",
+        "win_pct": 36.1,
+        "n": 3000
+      }
+    ],
+    "faction_pair_matrix_pct": {
+      "Bards": {
+        "Gourmet": 71.76,
+        "Imperial": 52.13,
+        "Mages": 53.13,
+        "Shadow": 71.18,
+        "Trashfighters": 38.52
+      },
+      "Gourmet": {
+        "Bards": 28.24,
+        "Imperial": 33.38,
+        "Mages": 44.17,
+        "Shadow": 46.67,
+        "Trashfighters": 27.22
+      },
+      "Imperial": {
+        "Bards": 47.87,
+        "Gourmet": 66.62,
+        "Mages": 60.5,
+        "Shadow": 62.92,
+        "Trashfighters": 56.76
+      },
+      "Mages": {
+        "Bards": 46.87,
+        "Gourmet": 55.83,
+        "Imperial": 39.5,
+        "Shadow": 33.1,
+        "Trashfighters": 35.75
+      },
+      "Shadow": {
+        "Bards": 28.82,
+        "Gourmet": 53.33,
+        "Imperial": 37.08,
+        "Mages": 66.9,
+        "Trashfighters": 45.83
+      },
+      "Trashfighters": {
+        "Bards": 61.48,
+        "Gourmet": 72.78,
+        "Imperial": 43.24,
+        "Mages": 64.25,
+        "Shadow": 54.17
+      }
+    },
+    "faction_equal_opponent_pct": {
+      "Bards": 57.34,
+      "Gourmet": 35.94,
+      "Imperial": 58.93,
+      "Mages": 42.21,
+      "Shadow": 46.39,
+      "Trashfighters": 59.18
+    },
+    "timeouts": 0
+  },
+  "final_full_field_manifest": "83bedbae98d09cc3d2570536a63755074cff07850140fbd29801f28615e77404",
+  "final_gameplay_commit": "0759c56d3e308a500eb63fc0051a11c24b9a073d",
+  "final_control_parity": {
+    "cells": 324,
+    "games": 19440,
+    "bit_identical": true
+  },
+  "acceptance": "Playable local test candidate; quantitative faction and outlier balance acceptance remains incomplete"
 }

@@ -29,13 +29,17 @@ def main():
     ids.append(cid);counts[cid]+=1
     if rar>=2 and cl!=0:premium_used+=1
     return True
-   for cid in base:admit(cid)
+   rejected=[cid for cid in base if not admit(cid)]
+   admitted=len(ids)
    # Fill dropped teaching-tier slots with thematic affordable bodies/support, using every local pillar if necessary.
    candidates=list(dict.fromkeys(base[ len(icons.split()):]))
    candidates += [i for i,d in sorted(cards.items()) if i.startswith(prefix+'_') and int(d.get('rarity',0))<2 and int(d.get('card_class',1))!=0]
    while len(ids)<40:
     if not any(admit(cid) for cid in candidates):raise ValueError('Cannot fill '+name+' '+tier)
    assert len(ids)==40,(name,tier,len(ids))
+   if tier=="exotic" and (rejected or admitted<40):
+    distribution=collections.Counter(int(cards[cid].get("card_class",1)) for cid in ids)
+    print(f"NOTE {name} Exotic: {len(rejected)} requested copies excluded by caps; {40-admitted} slots filled; actual Icons/Minions/Gear/Specials="+"/".join(str(distribution[i]) for i in range(4)))
    display=titles[name]
    text='[gd_resource type="Resource" script_class="DeckDefinition" format=3]\n\n[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1"]\n\n[resource]\nscript = ExtResource("1")\ndeck_name = '+json.dumps(tier.upper()+' - '+display,ensure_ascii=False)+'\ncampaign_difficulty = '+str(difficulty)+'\nprofile_card_id = &"'+leader+'"\ncard_ids = Array[StringName](['+', '.join('&"'+i+'"' for i in ids)+'])\n'
    path=ROOT/'shared/data/decks'/tier/('named_'+name+'.tres')
