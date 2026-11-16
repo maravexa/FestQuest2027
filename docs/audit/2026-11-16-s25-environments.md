@@ -109,3 +109,58 @@ rock-paper-scissors balance. Rio remains too strong and Mara/Ram too weak. Earli
 Guard-stat and Rio-composition nerfs were rejected on measured collateral damage or
 lack of improvement; they remain reverted. Further tuning needs attributable
 evidence, not a nominally favorable small sample. Full-field validation follows.
+
+## Full field and retained tuning
+
+The clean gameplay source at `5b913cc1` completed the full 26-deck, six-faction
+screen: 676 ordered cells × 60 games = **40,560 games**, zero timeouts, mean
+26.71 turns and 50.04% seat-one wins. Nonmirror aggregates use 3,000 games/deck.
+Rio was 81.57%, Trashfighters Fury 64.03%, Ram 42.70%, Mara 34.93%; equal-opponent
+faction rates were Bards 58.72%, Gourmet 36.30%, Imperial 60.54%, Mages 36.18%,
+Shadow 48.22%, Trashfighters 60.05%. These fail the proposed balance bands.
+This tier-four field is not directly comparable with the earlier tier-two screen.
+
+A disposable stripped source copy reproduced all 64 named control cells exactly
+(wins, timeouts and mean turns, 3,840 games), then measured three guarded variants
+with the same seed and roster order. Main stayed stable during those trials.
+
+| Paired named trial | Rio | Ram | Mara | Nonmirror spread |
+|---|---:|---:|---:|---:|
+| Control | 86.55% | 34.64% | 29.76% | 56.79 points |
+| Novice bodies | 78.69% | 41.43% | 34.40% | 44.29 points |
+| Rio roles | 80.60% | 35.48% | 30.36% | 50.24 points |
+| Both | 74.88% | 41.31% | 34.29% | 40.59 points |
+
+Each cohort completed 3,840 games without timeouts. The three two-SP Novice Mages
+(Flame, Frost, Storm) gained one HP and one base attack: HP 4→5, attack 2→3.
+Their prices, ability modifiers, elemental affinities and wards remain. The
+16 cells without Mages were bit-identical in that variant. This improves expensive
+body value while preserving selective counters instead of adding faction immunity.
+
+Rio retains four Icons, eight Royal Guards, six Recruits, two Huntresses, four
+Sellswords, nine Gear and seven Specials. Two Guards and two Huntresses become
+single-attack Sellswords; two Bows become one extra Sword and one extra Rally.
+His buffed multi-attack/Imperial Sword identity remains, with less reliable early
+multi-attack pressure and less ranged escape from melee counters. Other leaders'
+rosters and the Royal Guard definition are unchanged. The combined trial was
+retained for a full-field confirmation, not declared balanced. The earlier failed
+Guard nerf/Recruit substitutions remain rejected.
+
+The launcher continues to preserve existing named saved decks, including their
+card order: it does not overwrite an old Rio copy or user tuning. Campaign uses
+the current authored roster. Use the current shipped resource when comparing
+this precise Rio list; an older saved copy intentionally retains its composition.
+
+A further checkpoint check proves weather plus random-neighbour arcs continue
+identically after restore. The environment suite now passes **102 checks**, also
+in a separate private stripped production-template diagnostic. The playable Linux
+export uses the normal menu; private validation boot/source/UID files are removed
+from staging afterward. Both headless and visible production startup passed.
+Seventeen Python source-snapshot/payload tests pass, including failure cases.
+
+TD named-deck restart and season construction pass. The full TD named-deck UI
+fixture fails its conflicting-portrait assertion and then accesses a missing
+builder `_limit`; both failures reproduce on the pre-weather source with matching
+DeckMgr, picker and test hashes. This is an additional known baseline acceptance
+gap, alongside the earlier TD roster/battle and TCG scheduler fixtures. It was not
+silently reported as passing or repaired by changing unrelated TD content.

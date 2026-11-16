@@ -44,9 +44,9 @@
   "rio": [
     "il",
     "blademaster_rio royal_general_daniel royal_captain_tony fairy_princess_crissi",
-    "royal_guard:10 legion_recruit:6 huntress:4",
-    "imperial_sword:3 imperial_bow:2 imperial_armor:2 imperial_shield:1 amulet_of_the_empress:1 health_potion:1",
-    "rally_the_banner:1 conscription:1 shield_wall:1 fortify:1 arrow_volley:1 fire_bomb:1"
+    "royal_guard:8 legion_recruit:6 huntress:2 sellsword:4",
+    "imperial_sword:4 imperial_armor:2 imperial_shield:1 amulet_of_the_empress:1 health_potion:1",
+    "rally_the_banner:2 conscription:1 shield_wall:1 fortify:1 arrow_volley:1 fire_bomb:1"
   ],
   "squatch": [
     "sl",

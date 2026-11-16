@@ -190,6 +190,29 @@ func run() -> void:
 	var malformed: Dictionary = codec.snapshot(checkpoint_manager)
 	check("malformed environment duration fails closed", not malformed.ok or not codec.restore(malformed.state).ok)
 	checkpoint_manager.free()
+	var continuation_factory = preload("res://tools/verify_tcg_match_checkpoint.gd").new()
+	var continuation: TCGMatchManager = continuation_factory.fixture()
+	for slot: int in [1, 3]:
+		continuation.board_state.place_creature(TCGCardInstance.create_from_definition(CardDatabase.get_card(&"il_royal_guard"), false), Constants.BoardRow.FRONT, slot, false)
+	continuation.board_state.get_front_row(false)[2].apply_element_stack(Constants.ElementType.STORM, 3)
+	cast(&"mg_special_thunderstorm", continuation.board_state)
+	var before_continuation: Dictionary = codec.snapshot(continuation)
+	check("active weather continuation captures", before_continuation.ok)
+	if before_continuation.ok:
+		var resumed: Dictionary = codec.restore(before_continuation.state)
+		check("active weather continuation restores", resumed.ok)
+		if resumed.ok:
+			var resumed_manager: TCGMatchManager = resumed.manager
+			for active: TCGMatchManager in [continuation, resumed_manager]:
+				active._resolve_environment_upkeep(false)
+				for affected: TCGCardInstance in active.board_state.get_all_creatures(false): active._resolve_storm_arc(affected)
+				active.board_state.finish_environment_upkeep(false)
+			var uninterrupted: Dictionary = codec.snapshot(continuation)
+			var continued: Dictionary = codec.snapshot(resumed_manager)
+			check("weather and random neighbour arcs continue identically after restore", uninterrupted.ok and continued.ok and continuation_factory.comparable(uninterrupted.state) == continuation_factory.comparable(continued.state))
+			resumed_manager.free()
+	continuation.free()
+	continuation_factory.free()
 	var econ_factory = preload("res://tools/verify_tcg_match_checkpoint.gd").new()
 	var economy: TCGMatchManager = econ_factory.fixture()
 	econ_factory.free()

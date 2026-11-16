@@ -189,3 +189,9 @@ The shared raw Special catalogue and TD adapter retain TD's own costs, cooldowns
 leak-defense Barrier and instant area rules; TCG environments are not a TD feature.
 
 The [environment-round evidence](../../audit/2026-11-16-s25-environments.md) records the next approved mechanics, visual checks and measured named-deck outcomes.
+
+The measured follow-up strengthens the three two-SP Novice Mage bodies by one HP
+and one base attack, and changes Rio's authored list to eight Guards, six Recruits,
+two Huntresses and four Sellswords, with fewer Bows and more Sword/Rally support.
+Existing saved named decks keep their composition; Campaign uses the current
+shipped lists. These remain experimental changes with reported matchup outliers.

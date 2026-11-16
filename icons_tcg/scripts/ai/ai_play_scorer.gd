@@ -470,8 +470,8 @@ static func _score_gear(
 
 	var results: Array[Dictionary] = []
 	var creatures: Array[TCGCardInstance] = board_state.get_all_creatures(gear_card.controller_is_player)
-	# Non-Common gear costs a point — a Common minion's worth of tempo. Charged once here rather
-	# than per candidate target, since every action below is the same card at the same price.
+	# Gear pays its authored/default SP price. Charge that tempo once per candidate play;
+	# every target below is the same card at the same price.
 	var cost_penalty: float = float(board_state.spawn_cost_for(
 		gear_card, gear_card.controller_is_player)) * SUPPORT_COST_WEIGHT
 	# HEAL-element weapons are scored against the far side's LIVING TYPES — the one element whose
