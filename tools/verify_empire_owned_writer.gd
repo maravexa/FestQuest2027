@@ -153,6 +153,7 @@ func _run() -> void:
 	writer.close()
 	await _packet_paths(owner, directory, world)
 	await _generic_and_fallback(owner, directory)
+	_synchronous_barriers(owner, directory)
 	await _pause_barrier(owner, directory, world)
 	# A new active profile cannot change an already captured job's immutable scope.
 	var later := OwnedWriter.new(owner, directory, "empire_icon_owned_later")
@@ -343,3 +344,44 @@ func _benchmark(owner: String, directory: String) -> void:
 	owned.close()
 	world.queue_free()
 	await get_tree().process_frame
+
+func _synchronous_barriers(owner: String, directory: String) -> void:
+	var game := "empire_barrier_cache"
+	var writer := OwnedWriter.new(owner, directory, game)
+	_check(writer.commit_captured_receipt("barrier_run", {"n": 1}, {}, 0).get("revision") == 1, "first explicit barrier creates a durable receipt")
+	var store: RefCounted = writer._worker_store
+	_check(writer.submit_captured_receipt("barrier_run", {"n": 2}, {}, 1) == OK and writer.finish().get("revision") == 2, "worker follows the explicit barrier through the same store")
+	var retained := _bytes(store)
+	var noop: Dictionary = writer.commit_captured_receipt("barrier_run", {"n": 2}, {}, 2)
+	_check(noop.error == OK and noop.revision == 2 and _bytes(store) == retained, "joined worker then unchanged explicit barrier preserves revision and both generation bytes")
+	var path: String = store._path(0)
+	var original := FileAccess.get_file_as_string(path)
+	var corrupted := original.left(original.length() - 1) + "!"
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(corrupted)
+	file.close()
+	var refused: Dictionary = writer.commit_captured_receipt("barrier_run", {"n": 3}, {}, 2)
+	_check(refused.error == ERR_FILE_CORRUPT and FileAccess.get_file_as_string(path) == corrupted and FileAccess.get_file_as_string(store._path(1)) == retained[1], "same-length corruption bypasses no checks despite warm cache; both disk generations preserved")
+	file = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(original)
+	file.close()
+	var external := Store.new(owner, directory, game)
+	_check(external.commit_receipt("barrier_run", {"n": 3}, {}, 2).revision == 3, "independent owner advances disk generation")
+	retained = _bytes(store)
+	_check(writer.commit_captured_receipt("barrier_run", {"n": 4}, {}, 2).error == ERR_BUSY and _bytes(store) == retained, "explicit barrier re-reads changed bytes and rejects stale CAS with warm cache")
+	_check(writer.commit_captured_receipt("barrier_run", {"n": 4}, {}, 3).revision == 4, "current revision safely continues after external write")
+	_check(external.retire("barrier_run", 4).revision == 5, "independent retirement publishes tombstone")
+	retained = _bytes(store)
+	_check(writer.commit_captured_receipt("barrier_run", {"n": 4}, {}, 4).error == ERR_BUSY and _bytes(store) == retained, "warm explicit barrier detects retirement and cannot resurrect stale state")
+	writer.close()
+	var gate := GatedStore.new(owner, directory, "empire_barrier_busy")
+	writer = OwnedWriter.new(owner, directory, "empire_barrier_busy")
+	writer._worker_store = gate
+	_check(writer.submit_captured_receipt("busy_run", {"n": 1}, {}, 0) == OK, "gated worker starts for exclusive barrier ownership")
+	gate.entered.wait()
+	_check(writer.commit_captured_receipt("busy_run", {"n": 2}, {}, 0).error == ERR_BUSY, "explicit barrier refuses running worker without accessing its cache")
+	gate.release.post()
+	writer._complete_thread()
+	_check(writer.has_work() and writer.commit_captured_receipt("busy_run", {"n": 2}, {}, 0).error == ERR_BUSY, "joined but unconsumed worker still owns its durable result and blocks explicit save")
+	_check(writer.finish().revision == 1, "refused concurrent barrier leaves worker durable result intact")
+	writer.close()

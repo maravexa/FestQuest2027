@@ -219,7 +219,7 @@ func checkpoint() -> bool:
 	if context.has("terminal"): return true
 	var payload := _capture()
 	if payload.is_empty() or not payload_matches_launch(payload, context): return _fail("Empire active checkpoint has an unexpected terminal result.")
-	var saved := _accept(_store.commit_receipt(session_id, payload, context, revision))
+	var saved := _accept(_writer.commit_captured_receipt(session_id, payload, context, revision))
 	if saved:
 		_last_tick = int(_world.get_ref().tick_index)
 		_capture_packet.prime(_world.get_ref(), payload)

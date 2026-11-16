@@ -49,6 +49,15 @@ class PacketCommit extends RefCounted:
 			return store._result(ERR_INVALID_DATA, "Empire world and captured content disagree; previous recovery is preserved.")
 		return store.commit_receipt(session_id, payload, context, expected_revision)
 
+## Main-thread explicit barrier after finish() has joined and consumed any worker.
+## Reuse this owner's validated cache, but Store still reads/hashes both disk slots
+## before every commit. Never expose cached graphs or permit concurrent ownership.
+func commit_captured_receipt(session_id: String, payload: Dictionary, context: Dictionary, expected_revision: int) -> Dictionary:
+	if _busy: return {"error": ERR_BUSY, "message": "Finish the pending Empire checkpoint before an explicit save."}
+	if _worker_store == null:
+		_worker_store = Store.new(_profile_id, _profile_dir, _game_id)
+	return _worker_store.commit_receipt(session_id, payload, context, expected_revision)
+
 func submit_captured_receipt(session_id: String, payload: Dictionary, context: Dictionary, expected_revision: int) -> Error:
 	var started_usec := Time.get_ticks_usec()
 	if _busy:

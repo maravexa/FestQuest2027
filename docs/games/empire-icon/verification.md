@@ -1,7 +1,8 @@
 # Empire foundation verification
 
 Current contracts: [ADR 0193](../../architecture/decisions/0193-empire-authoritative-world-foundation.md) and
-[save handoff ADR 0195](../../architecture/decisions/0195-empire-save-handoff-performance.md).
+[save handoff ADR 0195](../../architecture/decisions/0195-empire-save-handoff-performance.md) and
+[explicit-save cache ownership ADR 0205](../../architecture/decisions/0205-empire-explicit-save-cache-ownership.md).
 Use pinned Godot 4.7.2 and [shared verification](../../systems/verification.md).
 Every new fixture refuses to run without the runner's disposable
 `TCG_CONTRACT_USER_ROOT`; never point it at a player profile.
