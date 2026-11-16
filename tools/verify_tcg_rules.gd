@@ -247,10 +247,10 @@ func _test_costs() -> void:
 		if not by_class_rarity.has(key):
 			by_class_rarity[key] = metrics.spawn_cost(card)
 	# class 2 = GEAR, 3 = SPECIAL; rarity 0=Common 1=Odd 2=Rare 3=Exotic
-	_ok("gear  common", by_class_rarity.get("2/0"), 0)
+	_ok("gear  common", by_class_rarity.get("2/0"), 1)
 	_ok("gear  odd", by_class_rarity.get("2/1"), 1)
-	_ok("gear  rare", by_class_rarity.get("2/2"), 1)
-	_ok("gear  exotic", by_class_rarity.get("2/3"), 1)
+	_ok("gear  rare", by_class_rarity.get("2/2"), 2)
+	_ok("gear  exotic", by_class_rarity.get("2/3"), 2)
 	# No Common Specials are shipped (the class starts at Odd), so price the rung off the ladder.
 	_ok("special common (ladder)", metrics.special_spawn_cost(0), 1)
 	_ok("special odd", by_class_rarity.get("3/1"), 1)
@@ -278,7 +278,7 @@ func _test_julia_cost_aura() -> void:
 	board.turn_spawn_cost_reductions[true] = manager._turn_start_cost_reductions(true)
 	_ok("DEF turn start snapshots -1 Gear SP",
 		board.turn_spawn_cost_reductions[true].get(Constants.CardClass.GEAR, 0), 1)
-	_ok("Odd Gear costs one for the captured turn", board.spawn_cost_for(gear, true), 1)
+	_ok("Odd Gear costs zero after captured -1 discount", board.spawn_cost_for(gear, true), 0)
 	var effects: Array = manager.get_player_economy_effects(true)
 	_ok("Julia price aura is exposed in player effects", effects.size(), 1)
 	_ok("Julia effect reports a Gear-scoped SP reduction",
@@ -297,7 +297,7 @@ func _test_julia_cost_aura() -> void:
 	julia.stance = Constants.Stance.ATTACK
 	_ok("switching to ATK mid-turn keeps the earned discount", board.spawn_cost_for(gear, true), 0)
 	board.turn_spawn_cost_reductions[true] = manager._turn_start_cost_reductions(true)
-	_ok("next turn beginning in ATK restores normal Gear price", board.spawn_cost_for(gear, true), 2)
+	_ok("next turn beginning in ATK restores normal Gear price", board.spawn_cost_for(gear, true), 1)
 	manager.free()
 
 

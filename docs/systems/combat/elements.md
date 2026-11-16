@@ -9,14 +9,14 @@ This page describes the shared card/element implementation used by Icons TCG. Ot
 - [`TCGCardInstance`](../../../icons_tcg/scripts/tcg_card_instance.gd) owns pools, immunities, status, stance-aware keyword reads, and effective-stat calculations.
 - [`DamagePipeline`](../../../icons_tcg/scripts/effects/damage_pipeline.gd) owns damage/healing modifiers. Explicit HP grants and healing-element effects are distinct operations.
 
-`TCGMatchManager._execute_end_phase()` ticks and decays the **incoming side's** stacks before its next turn. This is once per owner's turn, not on both players' END phases. Fire, Sanguine, Frost and Storm are processed before the separate Poison pass, then stacks decay by one. The outgoing side's freeze clears at its turn end. DRAW handles subsequent regeneration and healing effects. Preserve this order when changing scheduling.
+`TCGMatchManager._execute_end_phase()` ticks and decays the **incoming side's** stacks before its next turn. This is once per owner's turn, not on both players' END phases. Weather pulses run first. Fire, Sanguine, Frost and Storm consumption are processed before the separate Poison pass, then stacks decay by one. The outgoing side's freeze clears at its turn end. DRAW handles subsequent regeneration and healing effects. Preserve this order when changing scheduling.
 
 ## Elements
 
 | Element | Current behavior |
 | --- | --- |
 | Fire | Tick damage is `ceil(stacks × BURN_TICK_DAMAGE)` through shields, plus a per-turn budget suppressing ordinary HP healing. |
-| Storm | Tick damage is `ceil(stacks × STORM_TICK_DAMAGE)` through shields. Each remaining pip subtracts one from the upkeep shield-regeneration amount; negative regeneration drains shield without damaging HP. |
+| Storm | TCG consumes one pip per owner upkeep and arcs one base STORM shock to a random immediate same-row ally, or self if isolated. It grants no pips. The pre-consumption stack taxes that upkeep shield recharge; negative regeneration drains shield without damaging HP. |
 | Poison | Tick damage is `ceil(stacks × POISON_TICK_DAMAGE)` and bypasses shields. Living ROTBORN carriers transmute poison to healing; Undead pip immunity takes precedence. |
 | Frost | Reduces effective speed by one per stack. One stack has a 50% freeze chance at the element pass; two or more freeze unconditionally. |
 | Sanguine | Locks healing capacity and clamps excess current HP without changing maximum HP. Unlocking cells does not heal them. See [ADR 0005](../../architecture/decisions/0005-sanguine-healing-cap.md). |
@@ -25,7 +25,7 @@ This page describes the shared card/element implementation used by Icons TCG. Ot
 | Physical, Magic | Damage elements with no innate stack proc. |
 | Heal | Healing-element effects restore Living HP, do not heal Mech, and convert to 150% damage against Undead, rounded up. Explicit immunities/modifiers still apply. |
 
-All three current tick coefficients are **1.0**. Applicable elemental resistance reduces tick damage with integer truncation; this differs from the direct-damage pipeline's round-up reductions. Do not recover coefficients from old balance reports.
+Fire/Poison and legacy self-tick coefficients remain **1.0**. Their applicable resistance uses integer truncation. TCG Storm arcs use the ordinary direct-damage reduction path, including its positive-hit minimum; no stack-scaled self tick also lands. The optional legacy `EffectElements` path remains for other consumers. Do not recover coefficients from old balance reports.
 
 Undead has innate 50% resistance to direct Poison/Sanguine damage and cannot receive those stacks; it has no innate Physical resistance. Becoming Undead clears those stacks without healing. Lifesteal cannot drain an Undead target. [ADR 0006](../../architecture/decisions/0006-undead-damage-and-healing.md) records the intended cross-system contract; the shared [`HealResolver`](../../../shared/util/heal_resolver.gd) handles the living-type matrix for its consumers.
 
@@ -45,7 +45,7 @@ Combat keywords use the active ability slot, passive slot, eligible top-level fa
 
 Ordinary damage consumes shield before HP; true damage bypasses shield. OverSHD is consumed before ordinary shield and is not recreated by regeneration. Overheal similarly adds temporary HP capacity without changing the printed maximum. Explicit grant effects, ordinary healing, and Sanguine restrictions have different contracts.
 
-The standard preset regenerates `max(effective SHD stat, 1)` in Attack and twice that amount in Defense at owner DRAW; base HP regeneration is zero. The SHD stat includes gear, stance modifiers, auras, and SHRED. Live matches use `TCGMatchRules`. `regenerate_shields()` subtracts Storm pips from that amount and applies a signed change, floored at zero for drains and capped at effective SHD plus remaining overshield for gains. SHRED continues reducing the effective maximum. `reset_shields()` remains a separate API and is not normal upkeep regeneration.
+The standard preset regenerates `max(effective SHD stat, 1)` in Attack and twice that amount in Defense at owner DRAW; base HP regeneration is zero. The SHD stat includes gear, stance modifiers, auras, and SHRED. Live matches use `TCGMatchRules`. `regenerate_shields()` subtracts the captured pre-consumption Storm count (or live pips outside that TCG upkeep) from that amount and applies a signed change, floored at zero for drains and capped at effective SHD plus remaining overshield for gains. SHRED continues reducing the effective maximum. `reset_shields()` remains a separate API and is not normal upkeep regeneration.
 
 Stance changes apply the flat difference between the old and new effective shield maxima. Entering DEFENSE grants that modifier even to an empty pool; leaving removes it, floored at zero. Use `switch_stance()` instead of assigning the stance field when applying gameplay changes.
 
@@ -54,3 +54,11 @@ Stance changes apply the flat difference between the old and new effective shiel
 ## Verification
 
 Relevant checks include `tools/test_element_ticks.gd`, `verify_undead_rules.tscn`, `verify_sanguine_cap.tscn`, `verify_mending_lifesteal.tscn`, `verify_card_slot_bars.tscn`, and the TCG rule/contract checks. See [verification](../../games/icons-tcg/verification.md) for exact commands, latest evidence, and failures. These links identify coverage; they do not assert every check currently passes.
+
+## TCG environments
+
+The [balance contract](../../games/icons-tcg/balance-playtest.md#environments-weather-and-barrier)
+owns the two-owner-upkeep clock, odd-value split, Barrier immunity/attack restrictions,
+Blight resource split and visual behavior. Environments are per side; ordinary stat
+auras remain independent. TCG explicitly opts into consumption arcs. TD's adapter
+and legacy default tick calls retain their own behavior.

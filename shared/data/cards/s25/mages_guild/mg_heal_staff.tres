@@ -25,7 +25,7 @@ element = 6
 
 [resource]
 script = ExtResource("1_carddef")
-spawn_point_cost = 2
+spawn_point_cost = 1
 id = &"mg_heal_staff"
 card_name = "Heal Staff"
 rarity = 1

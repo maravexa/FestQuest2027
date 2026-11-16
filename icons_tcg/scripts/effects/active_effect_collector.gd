@@ -601,8 +601,7 @@ static func _pip_detail(creature: TCGCardInstance, element: Constants.ElementTyp
 				return "%s (reduced by its FIRE resist)" % StatDisplay.bbcode("dmg", "-%d DMG/turn" % burn)
 			return StatDisplay.bbcode("dmg", "-%d DMG/turn" % burn)
 		Constants.ElementType.STORM:
-			return "%s, spent against shields first" % StatDisplay.bbcode(
-				"dmg", "-%d DMG/turn" % ceili(stacks * Constants.STORM_TICK_DAMAGE))
+			return "Consumes 1 pip per owner upkeep: %s to an adjacent ally, or self if isolated; -%d SHD recharge" % [StatDisplay.bbcode("dmg", "1 STORM shock"), stacks]
 		Constants.ElementType.POISON:
 			var poison: int = ceili(stacks * Constants.POISON_TICK_DAMAGE)
 			if creature.transmutes_poison():

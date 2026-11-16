@@ -172,13 +172,11 @@ const SPAWN_COST_MINION_COMMON: int = 1
 
 ## Gear ladder, by CoreEnums.Rarity. Common (the potions) is free; everything above it costs a point.
 ##
-## Note this is a RARITY rule, not a subclass one: the two Common WEAPONS ride the same free rung as
-## the eight Common potions, and the five potions printed at Odd/Rare/Exotic pay a point like any
-## other gear of their rarity. Rarity is the ladder every other class is priced on, so gear uses it
-## too rather than introducing a second, subclass-shaped pricing axis.
-const SPAWN_COST_GEAR_COMMON: int = 0
+## Default Gear prices use rarity: Common/Odd cost one, Rare/Exotic cost two.
+## Positive authored card prices remain explicit overrides.
+const SPAWN_COST_GEAR_COMMON: int = 1
 const SPAWN_COST_GEAR_ODD: int    = 1
-const SPAWN_COST_GEAR_RARE: int   = 1
+const SPAWN_COST_GEAR_RARE: int   = 2
 
 ## Special ladder, by CoreEnums.Rarity — flat. Every Special costs exactly one point at every rarity;
 ## the three constants are kept (rather than collapsed to one) so the ladder stays the shape every

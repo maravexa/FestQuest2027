@@ -181,3 +181,13 @@ Legal lists save through the existing deck manager. Unfinished lists survive in 
 `tcg_deck_draft.json` / `iconic_elements_deck_draft.json` records without replacing a playable deck.
 Reopening restores that draft; an explicit successful save clears it. Core resource authoring
 remains explicit. See [ADR 0152](../../architecture/decisions/0152-android-save-boundaries.md).
+
+## Named S25 identity and persistence
+
+The [named balance decks](balance-playtest.md) retain resource paths, card IDs,
+leader portraits and explicit difficulty while using flavorful tier-prefixed titles.
+Standard/XL profile JSON optionally stores `campaign_difficulty` (integral zero–four);
+missing/invalid metadata uses zero/name fallback. Integral JSON floats are accepted.
+Player editing preserves loaded difficulty even when the title changes. Legacy
+name migration is limited to the three known Mage-pillar aliases/canonical names;
+it does not remove arbitrary user tier prefixes. Existing player decks are retained.

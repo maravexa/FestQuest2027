@@ -548,7 +548,7 @@ func _update_special_hover_preview(hovered: TCGCardInstance, card: TCGCardInstan
 						if is_heal:
 							number_entries.append({"global_pos": to_pos, "text": "+%d" % amount, "color": Color("#44FF44")})
 						else:
-							number_entries.append({"global_pos": to_pos, "text": "-%d" % amount, "color": CombatTextPalette.floating_text_color(hit_element)})
+							number_entries.append({"global_pos": to_pos, "text": ("-%d/%d upkeep" % [int(hit.upkeep_damage[0]), int(hit.upkeep_damage[1])]) if hit.get("delayed", false) else "-%d" % amount, "color": CombatTextPalette.floating_text_color(hit_element)})
 					elif int(hit.get("stacks", 0)) > 0:
 						# Stacks-only special (Blight Spores): there is no damage number to show, so
 						# preview the element stacks it applies instead, in that element's colour.

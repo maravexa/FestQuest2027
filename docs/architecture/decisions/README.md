@@ -110,3 +110,5 @@ Copy [TEMPLATE.md](TEMPLATE.md) to begin a new record.
 - [ADR0200: Share identical Mini3D imported texture payloads](0200-mini3d-export-texture-deduplication.md).
 
 - [0201: Sealed Elements S25 source snapshot](0201-sealed-elements-source-snapshot.md).
+
+- [0202: TCG side environments and upkeep pulses](0202-tcg-side-environments.md).

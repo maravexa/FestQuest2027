@@ -73,6 +73,7 @@ signal direct_damage_dealt(attacker: TCGCardInstance, target_is_player: bool, da
 signal burn_tick(creature: TCGCardInstance, stacks: int, result: Dictionary)
 signal poison_tick(creature: TCGCardInstance, stacks: int, result: Dictionary)
 signal storm_tick(creature: TCGCardInstance, stacks: int, result: Dictionary)
+signal environment_pulse(side: bool, effect: Dictionary, results: Dictionary)
 signal sanguine_drain(creature: TCGCardInstance, stacks: int)
 signal deckout_damage(is_player: bool, damage: int)
 ## SP_DRAIN — `is_player`'s spawn-point refresh was taxed by `amount` by the enemy's live carriers,
@@ -204,7 +205,11 @@ var paid_draws_this_turn: int = 0
 ## SPECIAL cannot work that way: it resolves and is gone, so it has to leave the debt behind. Blight
 ## Spores books one here against the side it was cast at; the next draw phase for that side spends
 ## it and clears it, so the tax lands exactly once on the turn after the cast.
-var pending_sp_penalty: Dictionary = {true: 0, false: 0}
+var pending_sp_penalty: Dictionary = {true: 0, false: 0}:
+	set(value):
+		pending_sp_penalty = value
+		if board_state != null:
+			board_state.pending_sp_penalty = value
 
 ## Spawn-point bonuses still active after their immediate cast-time payout. Each entry is
 ## {source, amount, turns_remaining}; keeping attribution here lets the player popup explain the
@@ -718,7 +723,7 @@ func _execute_draw_phase() -> void:
 	for dot_target: TCGCardInstance in board_state.get_all_creatures(is_player_turn):
 		if dot_target.damage_over_time_effects.is_empty() or not dot_target.is_alive():
 			continue
-		for pulse: Dictionary in dot_target.tick_damage_over_time():
+		for pulse: Dictionary in dot_target.tick_damage_over_time(board_state.side_is_protected(not is_player_turn)):
 			var dot_healed: int = int(pulse.get("healed", 0))
 			var dot_damaged: int = int(pulse.get("damaged", 0))
 			if dot_healed > 0:
@@ -768,7 +773,7 @@ func _execute_draw_phase() -> void:
 	# less any one-shot debt a special (Blight Spores) booked against this side. The one-shot is
 	# consumed here whether or not it changed the total, so it can never be charged twice.
 	var despawn: int = _despawn_penalty_against(is_player_turn)
-	var one_shot: int = int(pending_sp_penalty.get(is_player_turn, 0))
+	var one_shot: int = 0 if board_state.side_is_protected(is_player_turn) else int(pending_sp_penalty.get(is_player_turn, 0))
 	pending_sp_penalty[is_player_turn] = 0
 	despawn += one_shot
 	# S25 tax carriers and one-shots share one base-income interruption.
@@ -806,6 +811,8 @@ func _execute_draw_phase() -> void:
 	spawn_points_received_total[is_player_turn] = \
 		int(spawn_points_received_total.get(is_player_turn, 0)) + received_this_turn
 
+	# Protection remains through all upkeep damage, regeneration and income.
+	board_state.finish_environment_upkeep(is_player_turn)
 	# Auto-transition to PLAY phase
 	_execute_play_phase()
 
@@ -972,7 +979,7 @@ func current_paid_draw_cost() -> int:
 func get_player_economy_effects(side: bool) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var standing_drain: int = _despawn_penalty_against(side)
-	var penalty: int = int(pending_sp_penalty.get(side, 0))
+	var penalty: int = 0 if board_state != null and board_state.side_is_protected(side) else int(pending_sp_penalty.get(side, 0))
 	var capped: bool = penalty > 0
 	if board_state != null:
 		for carrier: TCGCardInstance in board_state.get_all_creatures(not side):
@@ -1245,11 +1252,11 @@ func _resolve_special_play(
 	# buff, strip gear and dispel across both boards.
 	board_state.mark_auras_dirty()
 	board_state.refresh_all_auras()
-	# One-shot spawn-point tax (Blight Spores) — booked against the side the special was cast AT,
-	# and spent by that side's next draw phase. Accumulates, so two casts in one turn cost two.
+	# Blight books a single nonstacking next-refresh tax; the caster's gain is independent.
 	var sp_tax: int = int(results.get("enemy_sp_penalty", 0))
+	board_state.pending_sp_penalty = pending_sp_penalty
 	if sp_tax > 0:
-		pending_sp_penalty[not side] = int(pending_sp_penalty.get(not side, 0)) + sp_tax
+		pending_sp_penalty[not side] = maxi(int(pending_sp_penalty.get(not side, 0)), 1) if special_card.definition.id == &"sl_special_blight_spores" else int(pending_sp_penalty.get(not side, 0)) + sp_tax
 	# Spawn-point BONUS for the caster: the first turn lands in
 	# the CURRENT pool — spendable this very phase — and the remaining turns queue against the
 	# caster's upcoming refreshes. This runs BEFORE the card's own cost is deducted below, so
@@ -4123,13 +4130,15 @@ func _execute_end_phase() -> void:
 	# since the flip happens below). Resolving "right before your turn" reads as "at the start
 	# of your turn", and keeps frost/storm freezes landing on the creature that's about to act
 	# (cleared again at the END of that same turn in step 5).
+	_resolve_environment_upkeep(not is_player_turn)
 	var upkeep_creatures: Array[TCGCardInstance] = board_state.get_all_creatures(not is_player_turn)
 
 	# 1. Element stack effects tick (via EffectElements)
 	for card: TCGCardInstance in upkeep_creatures:
 		if not card.is_alive():
 			continue
-		var tick_results: Dictionary = EffectElements.resolve_element_ticks(card)
+		var tick_results: Dictionary = EffectElements.resolve_element_ticks(card, true)
+		_resolve_storm_arc(card)
 		if tick_results.has("fire"):
 			burn_tick.emit(card, tick_results["fire"]["stacks"], tick_results["fire"])
 		if tick_results.has("sanguine"):
@@ -4645,3 +4654,38 @@ func request_direct_volley_paced(selected: Array[TCGCardInstance], hit_delay: fl
 func _settle_human_action_boundary() -> void:
 	if board_state != null and match_state == MatchState.IN_PROGRESS and is_player_turn and current_phase == Constants.TurnPhase.PLAY and _waiting_for_player_combat and not _direct_volley_active:
 		board_state.refresh_all_auras()
+
+## Two owner-upkeep pulses, with no immediate payload and no repayment of blocked damage.
+func _resolve_environment_upkeep(side: bool) -> void:
+	var effect: Dictionary = board_state.environments.get(side, {})
+	if effect.is_empty() or str(effect.id) == "mg_special_arcane_barrier":
+		return
+	var results := {"targets_hit": [] as Array[Dictionary], "total_damage": 0, "total_healed": 0, "special_effect": "environment_pulse", "splash_pattern": [] as Array[Dictionary]}
+	if not board_state.side_is_protected(bool(effect.caster_side)) and not board_state.side_is_protected(side):
+		var pulse: int = 2 - int(effect.turns_remaining)
+		var damage: int = SpecialResolver.split_environment_total(int(effect.damage), pulse)
+		var stacks: int = SpecialResolver.split_environment_total(int(effect.stacks), pulse)
+		if damage == 0 and stacks == 0:
+			return
+		SpecialResolver._aoe_damage(board_state.get_all_creatures(side), int(effect.element), damage, stacks, results, int(effect.attack_type))
+		environment_pulse.emit(side, effect.duplicate(true), results)
+
+## Consuming one pip makes one nonrecursive, shield-first shock. Physical gaps are not jumped.
+func _resolve_storm_arc(source: TCGCardInstance) -> void:
+	var stacks: int = int(source.element_stacks.get(Constants.ElementType.STORM, 0))
+	source.storm_regen_tax = maxi(source.storm_regen_tax, stacks)
+	if stacks <= 0 or not source.is_alive() or source.environment_protected:
+		return
+	var neighbours: Array[TCGCardInstance] = board_state.get_adjacent_creatures(source).filter(func(card: TCGCardInstance) -> bool: return card.is_alive())
+	var target: TCGCardInstance = source
+	if neighbours.size() == 1:
+		target = neighbours[0]
+	elif neighbours.size() > 1:
+		target = neighbours[source.random_int() % neighbours.size()]
+	var events: Array[Dictionary] = []
+	var reduced: Dictionary = DamagePipeline.defense_modifiers(target, Constants.ElementType.STORM, 1, false, events, Constants.AttackType.SPELL)
+	var result: Dictionary = target.take_damage(int(reduced.damage))
+	result["arc_source"] = source
+	result["arc_target"] = target
+	result["consumed"] = 1
+	storm_tick.emit(target, stacks, result)

@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1")
-deck_name = "TOURNAMENT - Heal Mage Misha"
+deck_name = "TOURNAMENT - Misha's Healers"
 campaign_difficulty = 4
 profile_card_id = &"mg_heal_mage_misha"
 card_ids = Array[StringName]([&"mg_heal_mage_misha", &"mg_alchemist_alicia", &"mg_spellweaver_jess", &"mg_enchanter_luke", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_frost_elemental", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_heal_staff", &"mg_heal_staff", &"mg_heal_staff", &"mg_ring_of_warding", &"mg_ring_of_warding", &"mg_mishas_amulet", &"mg_rainbow_corset", &"mg_magic_potion", &"mg_magic_potion", &"mg_special_arcane_barrier", &"mg_special_arcane_barrier", &"mg_special_blizzard", &"mg_special_thunderstorm", &"mg_special_mass_dispel", &"mg_special_recall", &"mg_special_magic_surge"])

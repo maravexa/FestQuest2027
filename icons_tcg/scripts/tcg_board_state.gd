@@ -289,6 +289,8 @@ func set_hp(is_player: bool, value: int) -> void:
 ## Exhaustion bypasses shield. The first lethal change fixes the defeated side, while any
 ## already-committed volley may continue driving HP below zero for presentation and review.
 func damage_player(is_player: bool, amount: int, bypass_shield: bool = false) -> int:
+	if side_is_protected(is_player):
+		return 0
 	if amount <= 0:
 		return 0
 	var shield: int = player_shield if is_player else opponent_shield
@@ -415,6 +417,8 @@ func place_creature(card: TCGCardInstance, row: Constants.BoardRow, slot: int, i
 		return false
 	bind_card(card)
 	slots[slot] = card
+	card.environment_protected = side_is_protected(is_player)
+	card.storm_regen_tax = 0
 	_sync_board_auras(card, is_player)
 	invalidate_creature_cache()
 	return true
@@ -425,6 +429,8 @@ func remove_from_board(card: TCGCardInstance) -> void:
 		for i: int in range(row.size()):
 			if row[i] == card:
 				row[i] = null
+				card.environment_protected = false
+				card.storm_regen_tax = 0
 				card.clear_board_auras()
 				invalidate_creature_cache()
 				return
@@ -671,6 +677,8 @@ func get_adjacent_creatures(card: TCGCardInstance) -> Array[TCGCardInstance]:
 ## a BACK-row creature only joins the defense once AWAKE. Standard spawning creatures are protected
 ## and therefore do not screen either row; custom class settings may expose them.
 func has_face_blocker(defending_player: bool) -> bool:
+	if side_is_protected(defending_player):
+		return true
 	for card: Variant in _front(defending_player):
 		var creature: TCGCardInstance = card as TCGCardInstance
 		if creature != null and creature.is_alive() \
@@ -1054,6 +1062,7 @@ func build_side_view(is_player: bool, reveal_hand: bool, id_provider: Callable) 
 			hand_views.append(view)
 	var revealed: TCGCardInstance = get_revealed_enemy_deck_top(is_player) if reveal_hand else null
 	return {
+		"environment": environment_view(is_player),
 		"hp": get_hp(is_player),
 		"shield": player_shield if is_player else opponent_shield,
 		"deck_count": get_deck(is_player).size(),
@@ -1076,6 +1085,12 @@ func _card_view_or_null(card: TCGCardInstance, id_provider: Callable) -> Variant
 ## (it is a separate UI strip on the viewer, not part of the board render).
 func apply_display_side(is_player: bool, side: Dictionary) -> void:
 	_is_display_board = true
+	var environment: Variant = side.get("environment", {})
+	if environment is Dictionary:
+		environments[is_player] = environment.duplicate(true)
+		if not (environments[is_player] as Dictionary).is_empty():
+			environments[is_player]["caster_side"] = is_player if bool(environment.get("caster_on_side", false)) else not is_player
+			environments[is_player].erase("caster_on_side")
 	var revealed: Variant = side.get("revealed_enemy_top")
 	_revealed_enemy_top[is_player] = TCGCardInstance.from_net_view(revealed, not is_player) \
 		if revealed is Dictionary else null
@@ -1110,3 +1125,39 @@ func _fill_display_row(row: Array, views: Array, is_player: bool) -> void:
 			row[i] = null
 	# The viewer rebuilds whole rows from a snapshot, so every occupant can change at once.
 	invalidate_creature_cache()
+
+# Each side's mutually exclusive environment. Stat auras are an independent system.
+var environments: Dictionary = {true: {}, false: {}}
+## Shared with the owning manager so pure AI queries see pending resource denial.
+var pending_sp_penalty: Dictionary = {true: 0, false: 0}
+
+func side_is_protected(side: bool) -> bool:
+	return str((environments.get(side, {}) as Dictionary).get("id", "")) == "mg_special_arcane_barrier"
+
+func set_environment(side: bool, effect: Dictionary, hostile: bool = false) -> bool:
+	if hostile and side_is_protected(side):
+		return false
+	environments[side] = effect.duplicate(true)
+	refresh_environment_protection()
+	return true
+
+func refresh_environment_protection() -> void:
+	for side: bool in [true, false]:
+		for creature: TCGCardInstance in get_all_creatures(side):
+			creature.environment_protected = side_is_protected(side)
+
+func finish_environment_upkeep(side: bool) -> void:
+	var effect: Dictionary = environments.get(side, {})
+	if effect.is_empty():
+		return
+	effect["turns_remaining"] = int(effect["turns_remaining"]) - 1
+	if int(effect["turns_remaining"]) <= 0:
+		environments[side] = {}
+	refresh_environment_protection()
+
+func environment_view(side: bool) -> Dictionary:
+	var effect: Dictionary = (environments.get(side, {}) as Dictionary).duplicate(true)
+	if not effect.is_empty():
+		effect["caster_on_side"] = bool(effect.get("caster_side", side)) == side
+		effect.erase("caster_side")
+	return effect

@@ -264,7 +264,7 @@ const ANTIDOTE_ELEMENTS: Array[ElementType] = [
 # ---------------------------------------------------------------------------
 const ELEMENT_EFFECTS: Dictionary = {
 	ElementType.FIRE:     "Damage per stack each turn, +50% against HP",
-	ElementType.STORM:    "Damage per stack each owner turn; -1 shield regeneration per remaining stack (negative regeneration drains shield)",
+	ElementType.STORM:    "Disrupts shield recharge. TCG: consuming a pip arcs 1 shock to an adjacent ally, or self if isolated. TD: stack-scaled self shocks.",
 	ElementType.FROST:    "Reduces speed by 1 per stack (frozen at 0 speed)",
 	ElementType.POISON:   "True damage per stack each turn (bypasses shields)",
 	ElementType.MAGIC:    "No stacks, no procs",

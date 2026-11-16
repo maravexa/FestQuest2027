@@ -357,3 +357,14 @@ Ruleset adapters own status meaning and hidden-information redaction. Native Ele
 Permanent groups submit one legal native target or the next available native activation per tap. Native destruction and charges are unchanged. Their ready number follows native availability; ordinary support squares show art/counters while weapon/shield titles remain. Touch swipes do not activate squares. Tracker help follows the current input mode; cluster links and transaction accordions expose retained details. See [ADR 0157](../../architecture/decisions/0157-touch-first-inspection-and-ledger-details.md).
 
 Compact inspection dimensions and real-context acceptance are established by [ADR 0158](../../architecture/decisions/0158-compact-inspection-context-acceptance.md) and the [shared UI acceptance criteria](../../systems/ui/themes.md#ui-change-acceptance). Both score and currency tracker Close actions use the shared red exit style.
+
+## Environment presentation
+
+Barrier draws purple glowing borders around all creature cells and the identity,
+including empty cells that later receive a protected creature. Weather uses bounded
+snow/ember/lightning particles with shared TCG particle quality. Effects Off keeps
+static state borders and stops animation. The overlay is a noninteractive Node2D,
+so it consumes neither container space nor GUI/controller focus. Storm arcs use
+shared Storm tracers/impacts independently of the affected creature's weapon art.
+The identity popup reports the environment and remaining owner upkeeps. See the
+[environment contract](balance-playtest.md#environments-weather-and-barrier).

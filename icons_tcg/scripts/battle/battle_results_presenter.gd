@@ -446,6 +446,13 @@ func on_poison_tick(creature: TCGCardInstance, _stacks: int, result: Dictionary)
 
 func on_storm_tick(creature: TCGCardInstance, _stacks: int, result: Dictionary) -> void:
 	var damage_dealt: int = result.get("hp_lost", 0) + result.get("shield_absorbed", 0)
+	var source: TCGCardInstance = result.get("arc_source")
+	if source != null and _attack_arrows_overlay != null:
+		var arc := AttackArrowsOverlay.FlashRequest.new(_game_board.get_card_global_center(source), _game_board.get_card_global_center(creature), damage_dealt, Constants.ElementType.STORM)
+		arc.attack_type = Constants.AttackType.SPELL
+		arc.tracer_particle_id = ElementDefaults.tracer_for(Constants.ElementType.STORM)
+		arc.impact_particle_id = ElementDefaults.impact_for(Constants.ElementType.STORM)
+		_attack_arrows_overlay.add_flash_request(arc)
 	# Storm always goes through the shield now (the true-damage coin flip is gone), so the line names
 	# the pool it actually hit rather than reporting a branch that no longer exists.
 	var kind: String = "shield damage" if result.get("shield_absorbed", 0) > 0 else "damage"
@@ -819,3 +826,15 @@ func _cname(card: TCGCardInstance) -> String:
 
 func _celem(element: Constants.ElementType) -> String:
 	return CombatLogController.fmt_element(element)
+
+func on_environment_pulse(side: bool, effect: Dictionary, results: Dictionary) -> void:
+	_game_board.pulse_environment(side)
+	for hit: Dictionary in results.get("targets_hit", []):
+		var creature: TCGCardInstance = hit.get("creature")
+		if creature == null:
+			continue
+		var amount: int = int(hit.get("damage", 0))
+		_combat_log.add_event("%s upkeep: %s takes %d damage" % [str(effect.name), _cref(creature), amount], "elements", "environment")
+		if _floating_combat_text != null and amount > 0:
+			_floating_combat_text.spawn_text(_game_board.get_card_global_center(creature), str(amount), CombatTextPalette.floating_text_color(int(effect.element)), 0.9)
+	_refresh_all()

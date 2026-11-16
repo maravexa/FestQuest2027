@@ -40,6 +40,7 @@ const BOARD_BG := Color("#1A1A2E")
 # ---------------------------------------------------------------------------
 
 var board_state: TCGBoardState = null
+var _environment_overlay: Node2D
 
 # Slot arrays — indexed by slot position
 var _player_front_slots: Array[CardSlot] = []
@@ -105,6 +106,9 @@ var _custom_player_alt: Color = Color.WHITE
 
 func _ready() -> void:
 	_build_board()
+	_environment_overlay = preload("res://icons_tcg/ui/environment_overlay.gd").new()
+	_environment_overlay.set("board_controller", self)
+	add_child(_environment_overlay)
 	# Re-square the slots whenever the board is (re)laid out. The viewer-mode boards (LAN guest /
 	# spectator) are sized later than the host's, so the single deferred pass in _build_board can run
 	# while the board still has zero width — leaving the slots as flat lines. Reacting to `resized`
@@ -446,6 +450,8 @@ func refresh_full_board() -> void:
 		return
 
 	reconcile_aura_shields()
+	if is_instance_valid(_environment_overlay):
+		_environment_overlay.call("refresh")
 
 	# Front rows
 	_refresh_slot_array(_player_front_slots, board_state.player_front_row)
@@ -1182,3 +1188,20 @@ func _on_deck_clicked(p_is_player: bool) -> void:
 
 func _on_graveyard_clicked(p_is_player: bool) -> void:
 	graveyard_clicked.emit(p_is_player)
+
+## Board cells, including empty creature positions and the identity, share side protection.
+func environment_cells(side: bool) -> Array[Control]:
+	var cells: Array[Control] = []
+	if side:
+		cells.append_array(_player_front_slots)
+		cells.append_array(_player_back_slots)
+		if _player_identity != null: cells.append(_player_identity)
+	else:
+		cells.append_array(_opp_front_slots)
+		cells.append_array(_opp_back_slots)
+		if _opp_identity != null: cells.append(_opp_identity)
+	return cells
+
+func pulse_environment(side: bool) -> void:
+	if is_instance_valid(_environment_overlay):
+		_environment_overlay.call("pulse", side)

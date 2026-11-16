@@ -81,6 +81,21 @@ func _ready() -> void:
 	_ok("a profile-A draft cannot write after profile B becomes active",
 		stale_result == null and session.dirty and session.last_save_error == ERR_BUSY
 			and DeckMgr.get_deck(&"Must Not Cross Profiles") == null)
+	var themed: DeckDefinition = (load("res://shared/data/decks/odd/named_misha.tres") as DeckDefinition).duplicate(true)
+	_ok("flavored deck saves through actual profile manager", DeckMgr.save_deck(themed) == OK)
+	DeckMgr.set_active_deck(StringName(themed.deck_name))
+	DeckMgr._load_from_disk()
+	var reopened: DeckDefinition = DeckMgr.get_deck(StringName(themed.deck_name))
+	_ok("flavored tier, difficulty and active selection survive disk reload", reopened != null and reopened.deck_name == "ODD - Misha's Healers" and reopened.campaign_difficulty == 2 and reopened.card_ids == themed.card_ids and DeckMgr.get_active_deck_name() == StringName(themed.deck_name))
+	var themed_session = PlayerDeckEditingSession.new()
+	themed_session.load_deck(reopened)
+	_ok("player editing preserves explicit difficulty", themed_session.build_deck("My Healers").campaign_difficulty == 2)
+	_ok("user tier prefixes are preserved outside known shipped aliases", DeckMgr._migrated_shipped_deck_name("ODD - My Healers") == "ODD - My Healers")
+	var legacy: Dictionary = DeckMgr.serialize()
+	for row: Dictionary in legacy.player_decks: row.erase("campaign_difficulty")
+	DeckMgr.deserialize(legacy)
+	_ok("legacy decks without optional difficulty keep their names and use fallback", DeckMgr.get_deck(StringName(themed.deck_name)) != null and DeckMgr.get_deck(StringName(themed.deck_name)).campaign_difficulty == 0)
+	_ok("integral JSON difficulty survives and malformed values fall back", DeckMgr._saved_campaign_difficulty(2.0) == 2 and DeckMgr._saved_campaign_difficulty(1.5) == 0 and DeckMgr._saved_campaign_difficulty(true) == 0 and DeckMgr._saved_campaign_difficulty("2") == 0)
 	controller.queue_free()
 
 	print("\n%d checks failed" % _failures)

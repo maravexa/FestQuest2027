@@ -23,7 +23,7 @@ damage_modifier = 2
 
 [resource]
 script = ExtResource("1_carddef")
-spawn_point_cost = 2
+spawn_point_cost = 1
 id = &"il_imperial_sword"
 card_name = "Imperial Sword"
 rarity = 1

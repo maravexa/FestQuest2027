@@ -24,7 +24,7 @@ attack_type = 1
 
 [resource]
 script = ExtResource("1_carddef")
-spawn_point_cost = 2
+spawn_point_cost = 1
 id = &"il_imperial_bow"
 card_name = "Imperial Bow"
 rarity = 1

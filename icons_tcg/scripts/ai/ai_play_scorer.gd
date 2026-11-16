@@ -243,8 +243,10 @@ static func score_play_actions(
 	if f.aoe_threat:
 		burst = AIThreatModel.incoming_aoe_burst(board_state, side)
 
+	var blight_planned := false
 	for i: int in range(hand.size()):
 		var card: TCGCardInstance = hand[i]
+		if card.definition.id == &"sl_special_blight_spores" and blight_planned: continue
 		match card.definition.card_class:
 			Constants.CardClass.ICON, Constants.CardClass.MINION:
 				var action: Dictionary = _score_spawn(card, i, board_state, spawn_points, mode)
@@ -266,6 +268,7 @@ static func score_play_actions(
 					var action: Dictionary = _score_special(card, i, board_state, mode, tier, f)
 					if not action.is_empty():
 						actions.append(action)
+						if card.definition.id == &"sl_special_blight_spores": blight_planned = true
 
 	# Drop everything the scorers judged not worth playing. Holding a card for a turn where it does
 	# something is a real option, and this is where the AI exercises it.
@@ -661,6 +664,12 @@ static func _score_special(
 	# The seat casting this special, and the seat it is being cast against.
 	var own_side: bool = card.controller_is_player
 	var enemy_side: bool = not own_side
+	if card.definition.id == &"sl_special_blight_spores" and (int(board_state.pending_sp_penalty.get(enemy_side, 0)) > 0 or board_state.side_is_protected(enemy_side)):
+		return {}
+	if board_state.side_is_protected(own_side) and SpecialResolver.outgoing_damage_special(card.definition):
+		return {}
+	if card.definition.id in [&"mg_special_blizzard", &"mg_special_firestorm", &"mg_special_thunderstorm"] and (board_state.side_is_protected(enemy_side) or str((board_state.environments.get(enemy_side, {}) as Dictionary).get("id", "")) == str(card.definition.id)):
+		return {}
 
 	# A Rare/Exotic special costs a point on top of the one-special-per-turn cap; the rest are free
 	# and this is a no-op for them. Applied before the early `return {}` arms so it can never make
@@ -682,6 +691,8 @@ static func _score_special(
 	# turns — Conscription is 3 gross points of tempo, War Drums adds 2 on top of its buffs. Id-keyed like
 	# the Mass Dispel arm below, because the value lives in the manager's SP books, not in any
 	# preview the generic paths can read.
+	if card.definition.id == &"sl_special_blight_spores":
+		score += 2.0 * SUPPORT_COST_WEIGHT
 	if card.definition.id == &"s26_ra_special_blood_empress_reserve":
 		score += 3.0 * SUPPORT_COST_WEIGHT
 	elif card.definition.id == &"il_special_conscription":
@@ -1225,6 +1236,20 @@ static func _board_value_bonus(
 	features: AIFeatures = null
 ) -> float:
 	var f: AIFeatures = features if features != null else AIFeatures.all_on()
+	if card_def.id == &"mg_special_arcane_barrier":
+		if board_state.side_is_protected(own_side):
+			return NO_TARGET_PENALTY
+		var incoming := 0.0
+		var outgoing := 0.0
+		for foe: TCGCardInstance in board_state.get_all_creatures(not own_side):
+			if foe.is_alive() and not foe.environment_protected:
+				incoming += foe.get_effective_attack() * foe.get_effective_speed()
+		for ally: TCGCardInstance in board_state.get_all_creatures(own_side):
+			if ally.is_alive():
+				outgoing += ally.get_effective_attack() * ally.get_effective_speed()
+		return incoming * 0.35 - outgoing * 0.2 if incoming > 0.0 else NO_TARGET_PENALTY
+	if card_def.id == &"sl_special_blight_spores" and (board_state.get_creature_count(not own_side) == 0 or board_state.side_is_protected(own_side)):
+		return 0.0
 	if not SpecialResolver.SPECIAL_PREVIEW.has(card_def.id):
 		return _unpreviewable_board_value(card_def, board_state, own_side)
 
@@ -1265,7 +1290,7 @@ static func _board_value_bonus(
 			# ATTACK stance (no defense-ability shield up) reads as exactly the wipe target it is —
 			# is worth AOE_KILL_BONUS on top of its damage. This is the term that makes "hold the
 			# sweeper until it clears three bodies" outbid "chip four" without any explicit rule.
-			if f.aoe_combo and not to_ally and creature != null \
+			if f.aoe_combo and not entry.get("delayed", false) and not to_ally and creature != null \
 					and int(amount) >= creature.current_hp + creature.current_shield:
 				benefit += AOE_KILL_BONUS
 		# Element pips carry their own value — for a stacks-only special they are the ENTIRE

@@ -1,0 +1,122 @@
+{
+  "scope": "Weather round, named eight-deck tier-4 screen; 60 games per ordered cell; not faction balance acceptance",
+  "screen": {
+    "matches": 3840,
+    "ordered_pairs": 64,
+    "mean_game_turns": 25.926562500000003,
+    "p1_win_rate": 0.49973958333333335,
+    "decks": [
+      {
+        "name": "EXOTIC - Rio's Dancing Blades",
+        "win_pct": 86.55,
+        "n": 840
+      },
+      {
+        "name": "EXOTIC - Charlie's Hunters",
+        "win_pct": 62.02,
+        "n": 840
+      },
+      {
+        "name": "EXOTIC - Squatch's Bone Host",
+        "win_pct": 58.33,
+        "n": 840
+      },
+      {
+        "name": "EXOTIC - Rachel's Imperial Host",
+        "win_pct": 54.4,
+        "n": 840
+      },
+      {
+        "name": "EXOTIC - Mik's Cinderstorm",
+        "win_pct": 39.52,
+        "n": 840
+      },
+      {
+        "name": "EXOTIC - Misha's Healers",
+        "win_pct": 34.76,
+        "n": 840
+      },
+      {
+        "name": "EXOTIC - Ram's Frostborn",
+        "win_pct": 34.64,
+        "n": 840
+      },
+      {
+        "name": "EXOTIC - Mara's Stormkeepers",
+        "win_pct": 29.76,
+        "n": 840
+      }
+    ],
+    "faction_pair_matrix_pct": {
+      "Imperial": {
+        "Mages": 75.97,
+        "Shadow": 69.72
+      },
+      "Mages": {
+        "Imperial": 24.03,
+        "Shadow": 20.62
+      },
+      "Shadow": {
+        "Imperial": 30.28,
+        "Mages": 79.38
+      }
+    },
+    "faction_equal_opponent_pct": {
+      "Imperial": 72.84,
+      "Mages": 22.33,
+      "Shadow": 54.83
+    },
+    "timeouts": 0
+  },
+  "mirrors": [
+    {
+      "deck": "EXOTIC - Mara's Stormkeepers",
+      "games": 400,
+      "seat_one_wins": 191,
+      "timeouts": 0
+    },
+    {
+      "deck": "EXOTIC - Ram's Frostborn",
+      "games": 400,
+      "seat_one_wins": 203,
+      "timeouts": 0
+    },
+    {
+      "deck": "EXOTIC - Mik's Cinderstorm",
+      "games": 400,
+      "seat_one_wins": 199,
+      "timeouts": 0
+    },
+    {
+      "deck": "EXOTIC - Misha's Healers",
+      "games": 400,
+      "seat_one_wins": 212,
+      "timeouts": 0
+    },
+    {
+      "deck": "EXOTIC - Charlie's Hunters",
+      "games": 400,
+      "seat_one_wins": 187,
+      "timeouts": 0
+    },
+    {
+      "deck": "EXOTIC - Rachel's Imperial Host",
+      "games": 400,
+      "seat_one_wins": 206,
+      "timeouts": 0
+    },
+    {
+      "deck": "EXOTIC - Rio's Dancing Blades",
+      "games": 400,
+      "seat_one_wins": 197,
+      "timeouts": 0
+    },
+    {
+      "deck": "EXOTIC - Squatch's Bone Host",
+      "games": 400,
+      "seat_one_wins": 203,
+      "timeouts": 0
+    }
+  ],
+  "manifest_id": "08814218ad0ed16df415d98280c32c43265e7d016506b7f2b904a914ea9750f3"
+}

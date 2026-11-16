@@ -457,3 +457,15 @@ export additionally checks compiled-code dependency/provenance and packaged
 recovery. Physical Android lifecycle, actual touch/controller/audio, thermal and
 long-match latency checks follow this batch. Windows/toolchain and general
 cross-game adoption remain separate.
+
+## Environment balance round
+
+`environments` checks authored/default Gear prices, flavorful tier names, real odd
+weather core save/reopen, two-upkeep splits/expiry, late spawns and identity protection,
+replacement/Shield Wall independence, Storm targeting/RNG/shield disruption, actual
+Blight transactions/AI conservation, malformed checkpoints and public view remapping.
+`environments_rendered --visible` mounts the production battle at desktop, compact
+and portrait sizes, checks all side cells, Effects Off/High, late spawns and cosmetic
+RNG purity, and captures whole screens. These are simulated checks; portrait density
+and physical touch/controller acceptance remain separate. `deck_profile_safety`
+includes flavored-name/difficulty/active-selection disk reload and legacy fallback.

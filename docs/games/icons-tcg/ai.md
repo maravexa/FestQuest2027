@@ -48,3 +48,15 @@ expired. It resumes through the same generation/turn/side guards and does not re
 RNG draws. Headless retains synchronous defaults; atomic planning itself is still indivisible.
 Opt-in `--measure-mini-games` samples are bounded and expose planning percentiles through
 `RuntimeWorkMetrics.snapshot()`. See [ADR 0110](../../architecture/decisions/0110-bounded-mini-game-work.md).
+
+## S25 environment/economy choices
+
+Blight is held while its opponent-refresh tax is pending, and a single plan admits
+at most one copy. After refresh consumes that debt, another copy can extend denial.
+The caster's immediate SP gain is valued separately from poison. Weather is held
+against Barrier or matching live weather; deferred damage receives no immediate
+kill credit. Barrier value weighs opposing pressure against the caster's paused
+friendly offense. These are heuristics, not certified optimal play. Storm stacks
+no longer imply guaranteed self-lethal damage in target ranking, because the shock
+can arc to a neighbour. All neighbour choices use the board RNG; previews and
+cosmetic environment particles do not advance it.

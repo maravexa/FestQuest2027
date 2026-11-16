@@ -217,16 +217,15 @@ static func evaluate_heal_value(
 	var enemy_value: float = -TypeVectorMath.heal_effectiveness(heal_row, opponent_board_vec)
 	return ally_value + enemy_value * 1.5
 
-## Evaluate imminent elemental damage using current tick amounts, resistances and living-type rules.
+## Storm may arc away; its stack count is not guaranteed self-damage when pricing a target.
+## Evaluate the remaining imminent elemental damage using living-type rules.
 
 static func evaluate_element_target_priority(target: TCGCardInstance) -> float:
 	var burn: int = target.element_stacks.get(Constants.ElementType.FIRE, 0)
-	var storm: int = target.element_stacks.get(Constants.ElementType.STORM, 0)
 	var poison: int = target.element_stacks.get(Constants.ElementType.POISON, 0)
 	if target.transmutes_poison() or target.is_immune_to_element_stacks(Constants.ElementType.POISON):
 		poison = 0
 	var tick_damage: int = ceili(float(burn) * Constants.BURN_TICK_DAMAGE) \
-		+ ceili(float(storm) * Constants.STORM_TICK_DAMAGE) \
 		+ ceili(float(poison) * Constants.POISON_TICK_DAMAGE)
 	if tick_damage > 0 and tick_damage >= target.current_hp:
 		return -5.0  # Will die to ticks, don't waste an attack

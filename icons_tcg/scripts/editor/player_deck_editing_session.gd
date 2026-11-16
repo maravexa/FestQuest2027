@@ -10,6 +10,7 @@ const DeckSaveWorkflow = preload("res://icons_tcg/scripts/editor/deck_save_workf
 var card_ids: Array[StringName] = []
 var xl: bool = false
 var loaded_name: StringName = &""
+var campaign_difficulty: int = 0
 var dirty: bool = false
 var _content_dirty: bool = false
 var profile_id: String = ""
@@ -40,6 +41,7 @@ func replace(ids: Array[StringName], mark_dirty: bool = true) -> void:
 	dirty = mark_dirty
 	if mark_dirty:
 		loaded_name = &""
+		campaign_difficulty = 0
 
 func load_deck(deck: DeckDefinition) -> void:
 	if deck == null:
@@ -48,6 +50,7 @@ func load_deck(deck: DeckDefinition) -> void:
 		xl = true
 	card_ids = deck.card_ids.duplicate()
 	loaded_name = StringName(deck.deck_name)
+	campaign_difficulty = deck.campaign_difficulty
 	_content_dirty = false
 	dirty = false
 
@@ -84,7 +87,7 @@ func blockers(deck_name: String, card_db: Node, owned_count: Callable) -> Array[
 	return DeckSaveWorkflow.blockers(deck_name, card_ids, xl, card_db, owned_count)
 
 func build_deck(deck_name: String, portrait: StringName = &"") -> DeckDefinition:
-	return DeckSaveWorkflow.build_deck(deck_name, card_ids, portrait)
+	return DeckSaveWorkflow.build_deck(deck_name, card_ids, portrait, campaign_difficulty)
 
 ## Commits the current player draft through DeckMgr's format-specific API. The manager retains
 ## persistence/schema authority; the session owns choosing the route and advancing draft identity.

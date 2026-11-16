@@ -116,7 +116,7 @@ const LEVELS: Array[Dictionary] = [
 					"element": Constants.ElementType.FROST,
 				},
 				"title": "CHILLED",
-				"body": "Each FROST pip removes one point of effective SPD. At owner upkeep, one pip has a 50% chance to freeze; two or more guarantee a freeze for that turn.\nA frozen creature cannot attack. Frost pips then decay, and freeze clears as that owner turn ends.\nBlizzard deals 2 spell damage and applies two Frost pips across the enemy side, subject to each target's defenses.",
+				"body": "Each FROST pip removes one point of effective SPD. At owner upkeep, one pip has a 50% chance to freeze; two or more guarantee a freeze for that turn.\nA frozen creature cannot attack. Frost pips then decay, and freeze clears as that owner turn ends.\nBlizzard marks the enemy side: at each of its next two upkeeps, it deals 1 spell damage and applies one Frost pip, subject to defenses. It does not freeze the side immediately.",
 				"demo": "t2_frost",
 			},
 			{

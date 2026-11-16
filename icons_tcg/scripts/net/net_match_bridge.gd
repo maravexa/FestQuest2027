@@ -23,7 +23,7 @@ extends Node
 const BRIDGE_NODE_NAME: StringName = &"MpMatchBridge"
 
 ## Snapshot/protocol version. Bump when the snapshot Dictionary shape below changes.
-const SNAPSHOT_VERSION: int = 3
+const SNAPSHOT_VERSION: int = 4
 
 ## Emitted on a viewer (client/spectator) when a fresh authoritative board snapshot arrives.
 ## The battle view rebuilds its read-only board from `snapshot`.

@@ -57,6 +57,7 @@ func setup(mm: TCGMatchManager) -> void:
 	mm.burn_tick.connect(_on_burn_tick)
 	mm.poison_tick.connect(_on_poison_tick)
 	mm.storm_tick.connect(_on_storm_tick)
+	mm.environment_pulse.connect(_on_environment_pulse)
 	mm.sanguine_drain.connect(_on_sanguine_drain)
 	mm.deckout_damage.connect(_on_deckout_damage)
 	mm.despawn_applied.connect(_on_despawn_applied)
@@ -271,7 +272,10 @@ func _on_poison_tick(creature: TCGCardInstance, stacks: int, result: Dictionary)
 	_record(&"poison", null, creature, &"", stacks, int(Constants.ElementType.POISON), {"result": result})
 
 func _on_storm_tick(creature: TCGCardInstance, stacks: int, result: Dictionary) -> void:
-	_record(&"storm", null, creature, &"", stacks, int(Constants.ElementType.STORM), {"result": result})
+	var clean: Dictionary = result.duplicate()
+	clean.erase("arc_source")
+	clean.erase("arc_target")
+	_record(&"storm", result.get("arc_source"), creature, &"", stacks, int(Constants.ElementType.STORM), {"result": clean})
 
 func _on_sanguine_drain(creature: TCGCardInstance, stacks: int) -> void:
 	_record(&"sanguine", null, creature, &"", stacks, int(Constants.ElementType.SANGUINE), {})
@@ -316,3 +320,7 @@ func _on_feral_vengeance_triggered(creature: TCGCardInstance) -> void:
 
 func _on_stun_keyword_triggered(attacker: TCGCardInstance, target: TCGCardInstance) -> void:
 	_record(&"keyword_stun", attacker, target, &"STUN", 1, -1, {})
+
+func _on_environment_pulse(_side: bool, effect: Dictionary, results: Dictionary) -> void:
+	for hit: Dictionary in results.get("targets_hit", []):
+		_record(&"special", null, hit.get("creature"), StringName(effect.id), int(hit.get("damage", 0)), int(effect.element), {"environment": str(effect.name), "upkeep": true, "result": hit.get("result", {})})

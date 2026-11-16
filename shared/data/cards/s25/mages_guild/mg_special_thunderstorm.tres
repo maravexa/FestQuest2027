@@ -16,7 +16,8 @@ damage_modifier = 4
 
 [sub_resource type="Resource" id="Resource_wkt8e"]
 script = ExtResource("2_ability")
-description = "2 STORM DMG & x2 all enemies; +1 matching-element DMG and +100% STORM elemental chance for allies this turn."
+damage_modifier = 2
+description = "Enemy environment: at each of their next two upkeeps, 1 STORM DMG and STORM x1 to their creatures. Replaces prior weather; blocked by Arcane Barrier. +1 matching-element DMG and +100% STORM chance for allies this turn."
 attack_type = 2
 element = 1
 elemental_chance = 100

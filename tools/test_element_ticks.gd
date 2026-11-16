@@ -136,7 +136,16 @@ func _process(_d: float) -> bool:
 		_check("%s grants matching chance" % spell_id, ally.get_active_proc(board).chance, baseline + 100)
 		_check("%s retains +1 damage" % spell_id, board.get_element_attack_bonus(true, element), 1)
 		_check("%s respects Corset stack immunity" % spell_id, victim.element_stacks.is_empty(), true)
-		_check("%s still deals direct damage through Corset" % spell_id, victim.current_hp < 30, true)
+		_check("%s queues damage rather than hitting immediately" % spell_id, victim.current_hp, 30)
+		var weather_manager: Object = load("res://icons_tcg/scripts/tcg_match_manager.gd").new()
+		weather_manager.board_state = board
+		weather_manager._resolve_environment_upkeep(false)
+		board.finish_environment_upkeep(false)
+		weather_manager._resolve_environment_upkeep(false)
+		board.finish_environment_upkeep(false)
+		_check("%s upkeep pulses still damage through Corset" % spell_id, victim.current_hp < 30, true)
+		_check("%s upkeep pulses preserve Corset pip immunity" % spell_id, victim.element_stacks.is_empty(), true)
+		weather_manager.free()
 		_check("%s leaves opponent chance unchanged" % spell_id, board.get_element_chance_bonus(false, element), 0)
 		own_def.attack_ability.element = C.ElementType.HEX
 		_check("surge excludes nonmatching elements", ally.get_active_proc(board).chance, ally.get_active_proc().chance)

@@ -18,7 +18,7 @@ elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
-spawn_point_cost = 2
+spawn_point_cost = 1
 id = &"sl_pirate_cutlass"
 card_name = "Cursed Cutlass"
 season = 0

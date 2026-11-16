@@ -19,7 +19,7 @@ new test directory. `--prepare-only` prepares without opening the game.
 Normal player profiles are neither copied nor modified. Mods are disabled for
 this controlled playtest. Editor/mod round-trip checks run independently.
 
-In Quick Play choose a saved `EXOTIC - <Icon name>` deck. Campaign includes the
+In Quick Play choose a saved named deck such as `EXOTIC - Ram's Frostborn`. Campaign includes the
 named encounters alongside the original eighteen packages. The eight leaders are
 Ram, Mik, Mara, Misha, Rachel, Charlie, Rio, and Squatch. Each has a distinct
 40-card roster at every campaign tier. Named portraits remain fixed; older
@@ -36,17 +36,19 @@ A saved replay is presentation evidence, not deterministic resimulation.
 ## Current experimental contracts
 
 - CardDefinition `spawn_point_cost` is an authored 0–5 integer. Positive values
-  override legacy class/rarity prices. Zero keeps the legacy fallback, including
-  old custom cards and untouched seasons. Shop doubloons remain separate.
+  override class/rarity defaults. Zero or omission uses the current fallback,
+  including older custom cards. Shop doubloons remain separate.
 - Every shipped S25 card has an explicit price: Icons 4–5, Common Minions 1–2,
-  Odd Minions 2–3, Gear and Specials 1–3. Income stays +3 and banks do not expire.
+  Odd Minions 2–3, Gear 1–2 and Specials 1–3. Default Common/Odd Gear costs one,
+  Rare/Exotic two. Positive user-authored overrides remain valid. Income stays +3
+  and banks do not expire.
 - S25 standing/one-shot denial shares a maximum tax of one base SP per refresh.
   It cannot touch banks or bonus income; custom base incomes of one or zero are
   not taxed further. One-shot taxes are consumed even when capped.
 - Authored S25 recruited Minions cost at least one SP, and discounts save at most
   two SP per owner turn. Queries do not consume that budget. Successful normal
   deployment and Restless Bones do; the budget is part of match checkpoints.
-  Generic Gear discounts and legacy/custom pricing retain their existing rules.
+  Generic Gear discounts can reach zero; their discount rules are unchanged.
 - Restless Bones pays the live body price plus one. Ordinary Raise Dead remains
   printed cost minus one and returns a creature as Undead. These are distinct
   actions. Necromancy now raises at most three Common Minions, from either grave.
@@ -59,7 +61,8 @@ A saved replay is presentation evidence, not deterministic resimulation.
   Selected defensive abilities express faction tendencies. No automatic faction
   immunity or extra damage multiplier is imposed.
 - Campaign difficulty is explicit on authored S25 encounters. Zero/missing metadata
-  preserves legacy name-derived behavior. Original deck paths/card IDs remain.
+  preserves name-derived behavior. Profile Standard/XL saves and editing retain
+  explicit difficulty. Original deck paths/card IDs remain.
 
 Strong S25 AI tiers (3–4) establish a board, then preserve enough SP toward an
 Icon in hand instead of always buying support/draws or recurring Skeletons. Once
@@ -121,3 +124,68 @@ touch/controller acceptance. The portrait editor currently scales densely and
 needs a dedicated device/layout follow-up.
 
 Observed results and remaining acceptance gaps are recorded in the [Xena playtest evidence](../../audit/2026-11-16-s25-balance-playtest.md).
+
+## Environments, weather and Barrier
+
+[ADR 0202](../../architecture/decisions/0202-tcg-side-environments.md) owns timing.
+Each side has one environment: Blizzard, Firestorm, Thunderstorm or Arcane Barrier.
+A new weather replaces weather on the opposing side. Barrier replaces the caster's
+own environment and rejects hostile weather installation while protected. Shield
+Wall and ordinary timed stat auras are independent; casting them never removes a
+storm. Creature dispels do not erase a side environment.
+
+The weather trio has no immediate damage or pips. At each of the affected side's
+next two upkeeps it applies half its authored damage and half its pips to creatures.
+Odd values use the larger half first, smaller half second: three means two then one;
+one means one then zero. Totals are preserved and a zero pulse consumes no random
+roll. Weather resolves before that side's ordinary element ticks; new pips participate
+in that upkeep. Existing cast-turn matching-element surges remain. Spawning/ordinary
+untargetability is not immunity to these untargeted hazards. Barrier blocks them.
+
+Barrier covers all thirteen creature cells and the player square, including empty
+positions and later spawns. Protected creatures cannot attack or be explicitly
+targeted by either side; the identity cannot be attacked. HP/shield damage and new
+pips are blocked, including true damage and exhaustion. Protection lasts through
+the side's second complete upkeep (including damage-over-time, regeneration and
+income), then expires before PLAY. Durations and existing pip decay continue;
+blocked damage is never queued for repayment. Untargeted owner support and healing
+remain available. Offensive damage casts, including harmful HEAL conversion, cannot
+originate behind Barrier; Blight keeps its separate resource operations. Known
+sourced recurring Specials/weather pause their damage while their caster is
+protected. Anonymous pips already on an unprotected enemy are that body's autonomous
+upkeep statuses; they do not carry a historical caster identity.
+
+Consuming one Storm pip at owner upkeep arcs one base STORM shock to one live,
+immediately adjacent same-row ally, or to self if isolated. Gaps and opposing rows
+are not jumped. A unique or absent neighbour consumes no choice RNG; multiple
+neighbours use the match stream. Shocks use shields and ordinary resistance, grant
+no pips, and cannot recursively arc. Recharge is taxed by the pre-consumption stack
+count for that upkeep, then the captured tax clears. Other games retain their own
+scheduling/tick behavior.
+
+Blight keeps its poison payload, adds one SP to its caster immediately and books
+one nonstacking tax against the opponent's next refresh. Barrier blocks that side's
+poison and tax, never the caster's gain. AI keeps additional copies while denial is
+pending and offers at most one copy per plan, extending denial after refresh instead
+of wasting overlapping copies. It also holds weather into Barrier or matching active
+weather and accounts for Barrier's lost friendly offense.
+
+Purple glowing borders communicate protection; weather shows bounded elemental
+particles. Effects Off stops animation while keeping static state borders. Public
+views, replays and checkpoints carry side environments; LAN snapshot version is four.
+The player popup shows the environment's remaining owner upkeeps.
+
+Canonical deck titles are flavorful at every tier, such as `ODD - Misha's Healers`.
+Saved player titles/tuning are preserved. The isolated launcher adds missing current
+named decks and leaves old test decks available; it does not grant the collection
+again or reset campaign progress. The three historical Mage-pillar aliases retain
+their narrow migration; other user tier prefixes are preserved.
+
+Authoring uses the existing Special ability damage modifier and stack count for
+weather totals. Actual detached core save/reopen is tested for three/three totals.
+These four environment handlers belong to their authored TCG IDs; copying numbers
+into a new custom-ID Special does not automatically install an environment handler.
+The shared raw Special catalogue and TD adapter retain TD's own costs, cooldowns,
+leak-defense Barrier and instant area rules; TCG environments are not a TD feature.
+
+The [environment-round evidence](../../audit/2026-11-16-s25-environments.md) records the next approved mechanics, visual checks and measured named-deck outcomes.

@@ -77,6 +77,7 @@ func setup(bc: CardBattleController) -> void:
 	_mm.burn_tick.connect(func(_a: Variant, _b: Variant, _c: Variant) -> void: _mark(true))
 	_mm.poison_tick.connect(func(_a: Variant, _b: Variant, _c: Variant) -> void: _mark(true))
 	_mm.storm_tick.connect(func(_a: Variant, _b: Variant, _c: Variant) -> void: _mark(true))
+	_mm.environment_pulse.connect(func(_a: Variant, _b: Variant, _c: Variant) -> void: _mark(true))
 	_mm.match_started.connect(func() -> void: _mark(true))
 	_mm.match_ended.connect(func(_r: String) -> void: _mark(true))
 

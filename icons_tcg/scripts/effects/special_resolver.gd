@@ -17,7 +17,42 @@ const SpecialEffects = preload("res://icons_tcg/scripts/effects/special_effect_c
 const SPECIAL_PREVIEW: Dictionary = SpecialEffects.PROFILES
 
 static func effect_profile(card_def: CardDefinition) -> Dictionary:
-	return SpecialEffects.profile(card_def)
+	var profile: Dictionary = SpecialEffects.profile(card_def)
+	if card_def == null:
+		return profile
+	if card_def.id == &"mg_special_arcane_barrier":
+		profile.erase("buffs")
+		profile["environment_turns"] = 2
+	elif card_def.id in [&"mg_special_blizzard", &"mg_special_firestorm", &"mg_special_thunderstorm"]:
+		profile["environment_turns"] = 2
+		var ability: CardAbility = card_def.get_special_ability()
+		if ability != null:
+			profile["damage"] = maxi(0, ability.damage_modifier)
+			profile["stacks"] = maxi(0, ability.stack_count)
+	return profile
+
+static func split_environment_total(total: int, pulse: int) -> int:
+	var positive: int = maxi(total, 0)
+	return positive / 2 + positive % 2 if pulse == 0 else positive / 2
+
+static func install_environment(board: TCGBoardState, side: bool, caster: bool,
+		card: CardDefinition, profile: Dictionary, results: Dictionary) -> void:
+	var ability: CardAbility = card.get_special_ability()
+	var effect := {"id": str(card.id), "name": card.card_name, "caster_side": caster,
+		"turns_remaining": 2, "damage": int(profile.get("damage", 0)),
+		"stacks": int(profile.get("stacks", 0)),
+		"element": int(ability.element) if ability != null else int(Constants.ElementType.MAGIC),
+		"attack_type": int(ability.attack_type) if ability != null else int(Constants.AttackType.SPELL)}
+	results["environment_installed"] = board.set_environment(side, effect, side != caster)
+	results["special_effect"] = "environment"
+
+static func outgoing_damage_special(card: CardDefinition) -> bool:
+	if card == null or card.id == &"sl_special_blight_spores":
+		return false
+	var profile: Dictionary = effect_profile(card)
+	var hostile_heal: bool = bool(profile.get("heal_harms_undead", false)) or (profile.has("heal") and (bool(profile.get("both_sides", false)) or highlights_enemy_creatures(card.special_target_type)))
+	return int(profile.get("damage", 0)) > 0 or int(profile.get("enemy_damage_over_time", 0)) > 0 or hostile_heal
+
 
 ## How many turns this special's buff lasts, from its shared description.
 ##
@@ -90,7 +125,10 @@ static func resolve_special(
 	# heal, dispel, stun, auto-pick) ever reaches a creature the player couldn't aim at directly.
 	# Both filters take the CASTER's side: what a special may reach depends on who is casting it, so
 	# a friendly buff still lands on the caster's own spawning Icon while an enemy special cannot.
+	# Whole-side owner support is not an aimed interaction; Barrier still permits it.
 	var friendly: Array[TCGCardInstance] = _targetable_only(board_state.get_all_creatures(is_player), is_player)
+	if board_state.side_is_protected(is_player) and card_def.special_target_type == Constants.SpecialTarget.ALL_ALLIES and not outgoing_damage_special(card_def):
+		friendly = board_state.get_all_creatures(is_player)
 	var enemies: Array[TCGCardInstance] = _targetable_only(board_state.get_all_creatures(not is_player), is_player)
 
 	var results: Dictionary = {
@@ -100,6 +138,10 @@ static func resolve_special(
 		"special_effect": "",
 		"splash_pattern": [] as Array[Dictionary],
 	}
+
+	if board_state.side_is_protected(is_player) and outgoing_damage_special(card_def):
+		results["special_effect"] = "barrier_blocked"
+		return results
 
 	if target != null and special_ability != null and special_ability.damage_pattern > 0:
 		if not target.can_be_targeted_by(is_player): return results
@@ -164,15 +206,7 @@ static func resolve_special(
 
 		# ── Mages Guild ────────────────────────────────────────────────────
 		&"mg_special_blizzard":
-			# The elemental sweep trio are pure and identical bar their element: flat damage, two
-			# stacks, and an ELEMENTAL SURGE — +1 to every attack the casting side makes in that
-			# element for the rest of the turn (see TCGBoardState.element_attack_bonus).
-			#
-			# The surge is what makes the trio a MAGES card rather than a generic sweeper: cast on
-			# an empty board it is 2 damage to nobody, but cast into a board of same-element mages
-			# and elementals it is a whole-team damage step. It buffs an element, not a list of
-			# bodies, so a frost staff on any creature is enough to be included.
-			_aoe_damage(enemies, special_element, int(profile["damage"]), int(profile.get("stacks", 0)), results, special_attack_type)
+			install_environment(board_state, not is_player, is_player, card_def, profile, results)
 			_elemental_surge(board_state, is_player, special_element, results, special_ability.elemental_chance_bonus)
 
 		&"mg_special_ball_lightning":
@@ -183,21 +217,15 @@ static func resolve_special(
 			results["special_effect"] = "siege_volley"
 
 		&"mg_special_firestorm":
-			# See the Blizzard arm — same card in fire.
-			_aoe_damage(enemies, special_element, int(profile["damage"]), int(profile.get("stacks", 0)), results, special_attack_type)
+			install_environment(board_state, not is_player, is_player, card_def, profile, results)
 			_elemental_surge(board_state, is_player, special_element, results, special_ability.elemental_chance_bonus)
 
 		&"mg_special_thunderstorm":
-			# See the Blizzard arm — same card in storm.
-			_aoe_damage(enemies, special_element, int(profile["damage"]), int(profile.get("stacks", 0)), results, special_attack_type)
+			install_environment(board_state, not is_player, is_player, card_def, profile, results)
 			_elemental_surge(board_state, is_player, special_element, results, special_ability.elemental_chance_bonus)
 
 		&"mg_special_arcane_barrier":
-			# All friendly gain 50% resistance to all damage types for 2 turns
-			for creature: TCGCardInstance in friendly:
-				_apply_profile_buffs(creature, card_def, profile)
-				results["targets_hit"].append({"creature": creature})
-			results["special_effect"] = "buff"
+			install_environment(board_state, is_player, is_player, card_def, profile, results)
 
 		&"mg_special_magic_surge":
 			# All friendly SPELL attackers +2 DMG for 2 turns.
@@ -344,17 +372,10 @@ static func resolve_special(
 
 		# ── Shadow Legion ──────────────────────────────────────────────────
 		&"sl_special_blight_spores":
-			# A tempo card that now also chips: it does THREE things — 1 POISON damage, 1 poison
-			# pip, and the spawn-point tax. The instant point of damage was added because the card
-			# read as "affects nothing" on the board the turn it landed; the pip ticks once for
-			# POISON_TICK_DAMAGE and is then decayed away, so the poison still lasts exactly one
-			# round. The SP tax is the same "opponent refreshes 1 fewer spawn point" effect
-			# Mushroom Spirit Taylor's Spore Blight ability broadcasts via SP_DRAIN, fired once
-			# instead of held as an aura. UNDEAD are poison-immune and ROTBORN transmutes it, so
-			# _aoe_damage's immunity guard denies them BOTH the damage and the pip — the SP tax
-			# lands regardless, since it is a player-level effect.
-			_aoe_damage(enemies, special_element, int(profile["damage"]), int(profile.get("stacks", 0)), results, special_attack_type)
-			results["enemy_sp_penalty"] = Constants.DESPAWN_SP_PENALTY
+			if not board_state.side_is_protected(is_player):
+				_aoe_damage(enemies, special_element, int(profile["damage"]), int(profile.get("stacks", 0)), results, special_attack_type)
+			results["enemy_sp_penalty"] = 0 if board_state.side_is_protected(not is_player) else 1
+			results["ally_sp_bonus"] = 1
 			results["special_effect"] = "blight_spores"
 
 		&"sl_special_fog_of_war":
@@ -947,6 +968,8 @@ static func _register_timed_board_auras(
 	results: Dictionary
 ) -> void:
 	var profile: Dictionary = effect_profile(card_def)
+	if profile.has("environment_turns"):
+		return
 	var turns: int = int(profile.get("turns", 0))
 	if turns <= 0:
 		return
@@ -1134,6 +1157,8 @@ static func get_targeting_preview(
 	# Mirror resolve_special: untargetable creatures are not part of any whole-side or splash set,
 	# so their tracers never draw.
 	var allies: Array[TCGCardInstance] = _targetable_only(board_state.get_all_creatures(is_player), is_player)
+	if board_state.side_is_protected(is_player) and card_def.special_target_type == Constants.SpecialTarget.ALL_ALLIES and not outgoing_damage_special(card_def):
+		allies = board_state.get_all_creatures(is_player)
 	var enemies: Array[TCGCardInstance] = _targetable_only(board_state.get_all_creatures(not is_player), is_player)
 	match card_def.special_target_type:
 		Constants.SpecialTarget.ALL_ENEMIES:
@@ -1366,6 +1391,17 @@ static func get_special_preview(
 			})
 			continue
 		# No previewable number (buff / stun / dispel / dynamic) — omit; the UI shows no number.
+	if profile.has("environment_turns") and card_def.id != &"mg_special_arcane_barrier":
+		for entry: Dictionary in out:
+			entry["delayed"] = true
+			var recipient: TCGCardInstance = entry.get("creature")
+			var pulses: Array[int] = []
+			for pulse: int in range(2):
+				var incoming: Dictionary = recipient.resolve_incoming_damage(element, split_environment_total(int(profile.get("damage", 0)), pulse), special_attack_type == Constants.AttackType.MELEE, special_attack_type) if recipient != null else {}
+				pulses.append(int(incoming.get("damage", 0)))
+			entry["upkeep_damage"] = pulses
+			entry["amount"] = pulses[0] + pulses[1]
+			entry["upkeep_stacks"] = [split_environment_total(int(entry.get("stacks", 0)), 0), split_environment_total(int(entry.get("stacks", 0)), 1)]
 	return out
 
 

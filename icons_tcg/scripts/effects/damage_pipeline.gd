@@ -67,6 +67,8 @@ static func offense_modifiers(
 	base_damage: int,
 	events: Array[Dictionary]
 ) -> int:
+	if attacker.environment_protected:
+		return 0
 	var dmg: int = base_damage
 
 	# UNDEAD_BANE — +50% damage to undead
@@ -135,6 +137,8 @@ static func defense_modifiers(
 	events: Array[Dictionary],
 	attack_type: int = -1
 ) -> Dictionary:
+	if target.environment_protected:
+		return {"damage": 0, "resisted": damage}
 	var dmg: int = damage
 	var resisted_total: int = 0
 

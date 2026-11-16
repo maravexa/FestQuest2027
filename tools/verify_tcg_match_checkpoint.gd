@@ -179,7 +179,7 @@ func check_schema_coverage() -> void:
 	var manager := TCGMatchManager.new()
 	var specs := [
 		[manager, Codec.MANAGER_FIELDS, ["ai_frame_budget_us", "_ai_budget_frame", "_ai_budget_started", "_match_generation", "_recovery_pending_command", "_recovery_command_depth", "_direct_volley_active", "board_state", "rules", "ai_controller", "player_ai", "scripted_opponent_deck", "ai_max_spawns_per_turn", "action_gate", "_local_pause_owners", "remote_opponent", "remote_player_one", "awaiting_remote_play", "awaiting_remote_combat", "ai_turn_chunk_size", "stats", "event_recorder"]],
-		[TCGBoardState.new(), Codec.BOARD_FIELDS, ["match_rng", "_creatures_player", "_creatures_opponent", "_creatures_player_valid", "_creatures_opponent_valid"]],
+		[TCGBoardState.new(), Codec.BOARD_FIELDS, ["match_rng", "pending_sp_penalty", "_creatures_player", "_creatures_opponent", "_creatures_player_valid", "_creatures_opponent_valid"]],
 		[TCGCardInstance.new(), Codec.CARD_FIELDS, ["definition", "match_rng"]],
 		[TCGMatchStats.new(), Codec.STATS_FIELDS, []],
 		[AIPersonality.new(), Codec.PERSONALITY_FIELDS, []],

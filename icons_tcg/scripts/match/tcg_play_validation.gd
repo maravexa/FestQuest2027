@@ -43,6 +43,11 @@ static func special(board: TCGBoardState, side: bool, index: int, points: int,
 	var card: TCGCardInstance = _hand_card(board, side, index, points, [Constants.CardClass.SPECIAL])
 	if card == null or (target != null and not target.can_be_targeted_by(side)):
 		return null
+	if board.side_is_protected(side) and SpecialResolver.outgoing_damage_special(card.definition):
+		return null
+	var target_type: int = SpecialResolver.get_target_type(card.definition)
+	if SpecialResolver.targets_enemy_face(target_type) and board.side_is_protected(not side):
+		return null
 	var footprint := card.definition.get_special_ability()
 	if footprint != null and footprint.damage_pattern == 2 and auxiliary != null and (not auxiliary is Dictionary or typeof(auxiliary.get("direction")) != TYPE_INT or int(auxiliary.direction) not in [-1, 1]):
 		return null

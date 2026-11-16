@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1")
-deck_name = "EXOTIC - Empress Rachel"
+deck_name = "EXOTIC - Rachel's Imperial Host"
 campaign_difficulty = 4
 profile_card_id = &"il_empress_rachel"
 card_ids = Array[StringName]([&"il_empress_rachel", &"il_royal_general_daniel", &"il_royal_captain_tony", &"il_gem_and_zozo", &"il_lucy_furr", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_legion_recruit", &"il_royal_guard", &"il_royal_guard", &"il_royal_guard", &"il_royal_guard", &"il_royal_guard", &"il_royal_guard", &"il_royal_guard", &"il_royal_guard", &"il_huntress", &"il_huntress", &"il_imperial_sword", &"il_imperial_bow", &"il_imperial_armor", &"il_imperial_shield", &"il_imperial_shield", &"il_amulet_of_the_empress", &"il_health_potion", &"il_special_conscription", &"il_special_conscription", &"il_special_arrow_volley", &"il_special_arrow_volley", &"il_special_shield_wall", &"il_special_shield_wall", &"il_special_rally_the_banner", &"il_special_fortify", &"il_special_bombard", &"il_special_siege_volley"])

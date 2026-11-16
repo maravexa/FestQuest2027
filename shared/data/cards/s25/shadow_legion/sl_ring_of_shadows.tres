@@ -19,7 +19,7 @@ keyword_value = 20
 
 [resource]
 script = ExtResource("1_carddef")
-spawn_point_cost = 2
+spawn_point_cost = 1
 id = &"sl_ring_of_shadows"
 card_name = "Ring of Shadows"
 rarity = 1

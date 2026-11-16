@@ -9,6 +9,8 @@ def main():
  for p in (ROOT/'shared/data/cards/s25').rglob('*.tres'):
   d=dict(re.findall(r'^(\w+) = (.*)$',p.read_text().split('[resource]')[-1],re.M));cards[d['id'].strip('&"')]=d
  specs=json.loads((ROOT/'tools/tcg_sim/named_s25_decks.json').read_text());drift=[]
+ titles=json.loads((ROOT/'tools/tcg_sim/named_s25_deck_titles.json').read_text())
+ assert set(titles)==set(specs)
  for name,(prefix,icons,mins,gear,specials) in specs.items():
   base=[]
   for part,extra in [(icons,''),(mins,''),(gear,''),(specials,'special_')]:
@@ -34,8 +36,8 @@ def main():
    while len(ids)<40:
     if not any(admit(cid) for cid in candidates):raise ValueError('Cannot fill '+name+' '+tier)
    assert len(ids)==40,(name,tier,len(ids))
-   display=cards[leader]['card_name'].strip('"')
-   text='[gd_resource type="Resource" script_class="DeckDefinition" format=3]\n\n[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1"]\n\n[resource]\nscript = ExtResource("1")\ndeck_name = "'+tier.upper()+' - '+display+'"\ncampaign_difficulty = '+str(difficulty)+'\nprofile_card_id = &"'+leader+'"\ncard_ids = Array[StringName](['+', '.join('&"'+i+'"' for i in ids)+'])\n'
+   display=titles[name]
+   text='[gd_resource type="Resource" script_class="DeckDefinition" format=3]\n\n[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1"]\n\n[resource]\nscript = ExtResource("1")\ndeck_name = '+json.dumps(tier.upper()+' - '+display,ensure_ascii=False)+'\ncampaign_difficulty = '+str(difficulty)+'\nprofile_card_id = &"'+leader+'"\ncard_ids = Array[StringName](['+', '.join('&"'+i+'"' for i in ids)+'])\n'
    path=ROOT/'shared/data/decks'/tier/('named_'+name+'.tres')
    if not path.exists() or path.read_text()!=text:
     drift.append(str(path.relative_to(ROOT)))

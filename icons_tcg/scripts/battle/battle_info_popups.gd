@@ -200,6 +200,11 @@ func open_player_panel(is_player: bool) -> void:
 		# After add_child: the cells are built in DeckPillarStrip._ready().
 		strip.update_from_ids(deck.card_ids)
 
+	var environment: Dictionary = _bc._game_board.board_state.environments.get(is_player, {})
+	if not environment.is_empty():
+		_body.add_child(_make_section_label("Environment"))
+		_body.add_child(_make_stat_row(str(environment.get("name", "Environment")), "%d owner upkeeps left" % int(environment.get("turns_remaining", 0)), ""))
+
 	# Board auras belong to the player SIDE, not to whichever creatures happened to be present at
 	# cast time. Keep them at the bottom as requested, after the stable deck/profile information.
 	var board_auras: Array = _bc.displayed_player_board_aura_effects(is_player)

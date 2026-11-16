@@ -151,6 +151,7 @@ func _append_missing_resource_decks(dir_path: String, destination: Array[DeckDef
 		known[path] = true
 		copy.card_ids = source.card_ids.duplicate()
 		copy.profile_card_id = source.profile_card_id
+		copy.campaign_difficulty = source.campaign_difficulty
 		destination.append(copy)
 		added.append(copy)
 		known[StringName(copy.deck_name)] = true
@@ -370,13 +371,13 @@ func serialize() -> Dictionary:
 		var ids: Array = []
 		for cid: StringName in deck.card_ids:
 			ids.append(str(cid))
-		decks_data.append({"deck_name": deck.deck_name, "card_ids": ids, "profile_card_id": str(deck.profile_card_id), "dev_source": str(deck.get_meta("dev_source", ""))})
+		decks_data.append({"deck_name": deck.deck_name, "card_ids": ids, "profile_card_id": str(deck.profile_card_id), "campaign_difficulty": deck.campaign_difficulty, "dev_source": str(deck.get_meta("dev_source", ""))})
 	var xl_data: Array = []
 	for deck: DeckDefinition in _xl_decks:
 		var ids: Array = []
 		for cid: StringName in deck.card_ids:
 			ids.append(str(cid))
-		xl_data.append({"deck_name": deck.deck_name, "card_ids": ids, "profile_card_id": str(deck.profile_card_id), "dev_source": str(deck.get_meta("dev_source", ""))})
+		xl_data.append({"deck_name": deck.deck_name, "card_ids": ids, "profile_card_id": str(deck.profile_card_id), "campaign_difficulty": deck.campaign_difficulty, "dev_source": str(deck.get_meta("dev_source", ""))})
 	return {
 		"player_decks": decks_data, "active_deck": str(_active_deck_name),
 		"xl_decks": xl_data, "active_xl_deck": str(_active_xl_deck_name),
@@ -390,6 +391,8 @@ func deserialize(data: Dictionary) -> void:
 	for deck_data: Dictionary in data.get("player_decks", []):
 		var deck: DeckDefinition = DeckDefinition.new()
 		deck.profile_card_id = StringName(str(deck_data.get("profile_card_id", "")))
+		var difficulty: Variant = deck_data.get("campaign_difficulty", 0)
+		deck.campaign_difficulty = _saved_campaign_difficulty(difficulty)
 		if not str(deck_data.get("dev_source", "")).is_empty():
 			deck.set_meta("dev_source", str(deck_data["dev_source"]))
 		var old_name: String = str(deck_data.get("deck_name", ""))
@@ -412,6 +415,8 @@ func deserialize(data: Dictionary) -> void:
 	for deck_data: Dictionary in data.get("xl_decks", []):
 		var deck: DeckDefinition = DeckDefinition.new()
 		deck.profile_card_id = StringName(str(deck_data.get("profile_card_id", "")))
+		var difficulty: Variant = deck_data.get("campaign_difficulty", 0)
+		deck.campaign_difficulty = _saved_campaign_difficulty(difficulty)
 		if not str(deck_data.get("dev_source", "")).is_empty():
 			deck.set_meta("dev_source", str(deck_data["dev_source"]))
 		deck.deck_name = deck_data.get("deck_name", "")
@@ -433,7 +438,9 @@ static func _migrated_shipped_deck_name(old_name: String) -> String:
 	for rarity: String in ["COMMON", "ODD", "RARE", "EXOTIC"]:
 		for separator: String in [" - ", " -- ", " – ", " — "]:
 			name = name.trim_prefix(rarity + separator)
-	return str(SHIPPED_DECK_RENAMES.get(name, name))
+	if SHIPPED_DECK_RENAMES.has(name):
+		return str(SHIPPED_DECK_RENAMES[name])
+	return name if name in SHIPPED_DECK_RENAMES.values() else old_name
 
 # ---------------------------------------------------------------------------
 # Standalone disk persistence (independent of save slots)
@@ -491,3 +498,11 @@ func resolve_profile_card_id(deck: DeckDefinition, xl: bool = false) -> StringNa
 		if card != null and card.card_class == Constants.CardClass.ICON:
 			return saved.profile_card_id
 	return deck.get_profile_card_id(CardDatabase)
+
+## JSON decodes numbers as floats; accept integral rungs, with legacy fallback for other values.
+static func _saved_campaign_difficulty(value: Variant) -> int:
+	if typeof(value) not in [TYPE_INT, TYPE_FLOAT]:
+		return 0
+	if float(value) < 0.0 or float(value) > 4.0 or not is_finite(float(value)):
+		return 0
+	return int(value) if float(value) == floor(float(value)) else 0

@@ -25,7 +25,7 @@ script = ExtResource("2_ability")
 ability_name = "High Heat"
 description = "+50% FIRE RESIST. Burn still applies."
 keyword = &"RESIST"
-keyword_value = 33
+keyword_value = 50
 elemental_resistances = Array[int]([0])
 sound_effect_id = &"cc0_magic_buff"
 

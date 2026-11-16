@@ -10,8 +10,7 @@ damage_modifier = 4
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "+1 poison to all enemies. 
--1 SP to opponent"
+description = "1 POISON DMG and POISON x1 to enemy creatures. Gain 1 SP; opponent gains 1 fewer SP next refresh (does not stack). Barrier blocks their poison and drain, not your SP gain."
 damage_modifier = 1
 attack_type = 2
 element = 3

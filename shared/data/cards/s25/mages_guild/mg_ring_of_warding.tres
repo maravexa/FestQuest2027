@@ -18,7 +18,7 @@ description = "+2 SHD; +50% SPELL RESIST."
 
 [resource]
 script = ExtResource("1_carddef")
-spawn_point_cost = 2
+spawn_point_cost = 1
 id = &"mg_ring_of_warding"
 card_name = "Ring of Warding"
 rarity = 1

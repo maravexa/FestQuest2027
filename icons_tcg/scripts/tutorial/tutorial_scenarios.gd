@@ -143,7 +143,7 @@ const SCENARIOS: Dictionary = {
 		"caption": "Ring Toss targets one enemy and its occupied neighbours.",
 		"ally": [{"slot": 2, "card": "il_legion_recruit", "stance": Constants.Stance.ATTACK}],
 		"enemy": [{"slot": 1, "card": "il_royal_guard", "stance": Constants.Stance.ATTACK}, {"slot": 2, "card": "il_royal_guard", "stance": Constants.Stance.ATTACK}, {"slot": 3, "card": "il_royal_guard", "stance": Constants.Stance.ATTACK}],
-		"steps": [{"do": "cast", "card": "bc_special_ring_toss", "to": "e2"}, {"do": "caption", "text": "Blizzard reaches across the enemy side."}, {"do": "cast", "card": "mg_special_blizzard", "to": ""}, {"do": "caption", "text": "War Drums affects your own side."}, {"do": "cast", "card": "bc_special_war_drums", "to": ""}],
+		"steps": [{"do": "cast", "card": "bc_special_ring_toss", "to": "e2"}, {"do": "caption", "text": "Blizzard marks the whole enemy side for two upkeep pulses."}, {"do": "cast", "card": "mg_special_blizzard", "to": ""}, {"do": "caption", "text": "War Drums affects your own side."}, {"do": "cast", "card": "bc_special_war_drums", "to": ""}],
 	},
 	"t4_hex": {
 		"caption": "This attacker starts with two Hex pips.",

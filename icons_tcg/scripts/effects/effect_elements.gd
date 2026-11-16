@@ -59,7 +59,7 @@ static func _multi_attack_proc_chance(attacker: TCGCardInstance, proc_chance: in
 ## Fire/Sanguine/Storm tick here; FROST is a passive speed debuff (see get_effective_speed) whose
 ## upkeep roll freezes for the upcoming turn at 50% with one pip and 100% with two or more.
 ## HEX/SHRED are likewise passive and never appear here.
-static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
+static func resolve_element_ticks(creature: TCGCardInstance, storm_arcs: bool = false) -> Dictionary:
 	var results: Dictionary = {}
 	creature.clear_undead_immune_pips()
 
@@ -125,7 +125,7 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 	# normal damage, which made it a hybrid of fire and poison with no job of its own — and meant
 	# half of every storm's ticks skipped the very pool the element is supposed to be good against.
 	var storm_stacks: int = creature.element_stacks.get(Constants.ElementType.STORM, 0)
-	if storm_stacks > 0:
+	if storm_stacks > 0 and not storm_arcs:
 		var storm_damage: int = ceili(storm_stacks * Constants.STORM_TICK_DAMAGE)
 		var storm_resist: float = creature.element_resist_fraction(Constants.ElementType.STORM)
 		if storm_resist > 0.0:

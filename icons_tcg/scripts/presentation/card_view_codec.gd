@@ -28,6 +28,7 @@ static func encode(card: TCGCardInstance, inst_id: int) -> Dictionary:
 		"state": int(card.creature_state),
 		"targetable_while_spawning": card.targetable_while_spawning,
 		"can_act": card.can_attack(),
+		"environment_protected": card.environment_protected,
 		"can_surface": card.can_surface_to_attack(),
 		# Status flags are presentation state as well as rules state. Viewers receive the already
 		# reduced effective speed above, but CardSlot needs these fields to paint the same STUNNED /
@@ -76,6 +77,7 @@ static func decode(view: Dictionary, owner_is_player_side: bool) -> TCGCardInsta
 	inst.targetable_while_spawning = bool(view.get("targetable_while_spawning",
 		card_def.card_class == Constants.CardClass.MINION))
 	inst.net_can_attack = bool(view.get("can_act", false))
+	inst.environment_protected = bool(view.get("environment_protected", false))
 	inst.net_can_surface = bool(view.get("can_surface", false))
 	inst.net_spawn_cost = int(view.get("spawn_cost", -1))
 	inst.is_stunned = bool(view.get("stunned", false))

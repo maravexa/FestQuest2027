@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1")
-deck_name = "TOURNAMENT - Fire Mage Mik"
+deck_name = "TOURNAMENT - Mik's Cinderstorm"
 campaign_difficulty = 4
 profile_card_id = &"mg_fire_mage_mik"
 card_ids = Array[StringName]([&"mg_fire_mage_mik", &"mg_arch_mage_mara", &"mg_stormy_darkcloud", &"mg_enchanter_luke", &"mg_novice_flame_mage", &"mg_novice_flame_mage", &"mg_novice_flame_mage", &"mg_novice_flame_mage", &"mg_novice_flame_mage", &"mg_novice_flame_mage", &"mg_novice_flame_mage", &"mg_novice_flame_mage", &"mg_novice_flame_mage", &"mg_flame_elemental", &"mg_flame_elemental", &"mg_flame_elemental", &"mg_flame_elemental", &"mg_flame_elemental", &"mg_flame_elemental", &"mg_flame_elemental", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_storm_elemental", &"mg_storm_elemental", &"mg_flame_staff", &"mg_flame_staff", &"mg_storm_staff", &"mg_ring_of_warding", &"mg_magic_potion", &"mg_magic_potion", &"mg_special_firestorm", &"mg_special_firestorm", &"mg_special_thunderstorm", &"mg_special_thunderstorm", &"mg_special_ball_lightning", &"mg_special_magic_surge", &"mg_special_mass_dispel", &"mg_special_arcane_barrier"])

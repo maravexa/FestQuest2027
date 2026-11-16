@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "e083ce0370cc9dba64b4f27c7302f3c6b7045bee87c8e53e7c9d31cf75646dba"
+      "sha256": "cd28467ff731656443d2b5e18c29ab5eb72a29a4674c242b05ceb040c2a9e8e5"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -3166,6 +3166,38 @@
         ]
       ],
       "marker": "^TCG BALANCE EDITOR: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:environments_rendered",
+      "runner": "tcg",
+      "selector": "environments_rendered",
+      "label": "Environments rendered",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_environments_rendered.tscn"
+        ]
+      ],
+      "marker": "^TCG ENVIRONMENTS RENDERED: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": true,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:environments",
+      "runner": "tcg",
+      "selector": "environments",
+      "label": "Environments",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_tcg_environments.tscn"
+        ]
+      ],
+      "marker": "^TCG ENVIRONMENTS: [0-9]+ checks; 0 failures$",
       "tags": "",
       "requires_visible": false,
       "scene_stages": 1

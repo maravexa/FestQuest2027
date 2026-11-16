@@ -57,11 +57,12 @@ static func _count_class(ids: Array[StringName], card_db: Node, card_class: int)
 			count += 1
 	return count
 
-static func build_deck(deck_name: String, ids: Array[StringName], portrait: StringName = &"") -> DeckDefinition:
+static func build_deck(deck_name: String, ids: Array[StringName], portrait: StringName = &"", campaign_difficulty: int = 0) -> DeckDefinition:
 	var deck := DeckDefinition.new()
 	deck.deck_name = deck_name.strip_edges()
 	deck.card_ids = ids.duplicate()
 	deck.profile_card_id = portrait
+	deck.campaign_difficulty = campaign_difficulty
 	return deck
 
 ## Core decks retain authored metadata and portrait selection; developer edits have no composition cap.

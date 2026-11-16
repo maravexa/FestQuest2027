@@ -31,7 +31,7 @@ See [ADR 0085](../../architecture/decisions/0085-human-opening-hands-and-raise-d
 
 The phase sequence is **DRAW → PLAY → END**. Combat happens inside PLAY. The `TurnPhase.COMBAT` enum value remains for compatibility with stored values, not as a live phase.
 
-1. **DRAW:** advance the active side's creature readiness, resolve upkeep and regeneration, draw subject to the hand limit, and add income to its bank. The first game turn skips automatic drawing. Shield regeneration scales the effective SHD stat in the current stance (including gear, stance modifiers, auras, and SHRED), clamps that regeneration basis to at least 1 before the stance multiplier and Storm reduction, rounds up, and caps recovery at the effective maximum plus remaining overshield. Each Storm pip subtracts one from the regeneration amount; a negative amount drains shield, floored at zero, without damaging HP. SHRED continues reducing the effective ceiling. Regeneration cannot rebuild spent overshield. Price reductions are captured from qualifying turn-start abilities and remain fixed during that turn.
+1. **DRAW:** advance the active side's creature readiness, resolve upkeep and regeneration, draw subject to the hand limit, and add income to its bank. The first game turn skips automatic drawing. Shield regeneration scales the effective SHD stat in the current stance (including gear, stance modifiers, auras, and SHRED), clamps that regeneration basis to at least 1 before the stance multiplier and Storm reduction, rounds up, and caps recovery at the effective maximum plus remaining overshield. Each pre-consumption Storm pip captured at that upkeep subtracts one from the regeneration amount; a negative amount drains shield, floored at zero, without damaging HP. SHRED continues reducing the effective ceiling. Regeneration cannot rebuild spent overshield. Price reductions are captured from qualifying turn-start abilities and remain fixed during that turn.
 2. **PLAY:** spawn, equip, cast, attack, change stance, and buy draws in any legal order. Every action still has its own target, readiness, and resource requirements. The UI uses [`TurnActionAvailability`](../../../icons_tcg/scripts/battle/turn_action_availability.gd) to detect remaining actions; AI follows its own planning sequence. A paid draw requires the active side, hand space, at least one deck card, and the current progressive price. Its purchase count resets at DRAW.
 3. **END:** preserve unspent SP without a ceiling or expiry, apply ending transitions, and expire/tick effects. Element stacks tick and decay for the side whose turn is about to begin, once per full round. Some timed buffs use alternating game turns; do not substitute a round count without tracing the resolver.
 
@@ -92,3 +92,15 @@ Splash radii 1/2/3 cover nominal widths 3/5/7 on the primary rank and 1/3/5 on t
 Momentum requires a lethal primary hit and carries its remaining damage to the Icon directly behind it. A center-front target chooses one eligible central Icon using match RNG. A flank without an Icon behind it, a back-rank target or an empty destination stops the effect. It never damages player HP. Preview shows possible center recipients without reading future rolls.
 
 Authored S25 prices and named campaign encounters follow the [balance playtest contract](balance-playtest.md).
+
+## Side environments
+
+The [environment contract](balance-playtest.md#environments-weather-and-barrier)
+defines the mutually exclusive weather/Barrier slot on each side. Weather pulses
+before ordinary elemental upkeep, and the environment clock finishes only after
+DRAW damage, regeneration and income, immediately before PLAY. Half totals round
+up first/down second. Barrier covers current/later creatures and the identity,
+blocks damage and explicit targeting, and prevents outgoing attacks/damage casts;
+ordinary untargeted support remains available. Shield Wall is an independent buff.
+Blight grants one caster SP and books one nonstacking next-opponent-refresh tax;
+Barrier blocks the protected side's poison/tax without blocking the caster gain.

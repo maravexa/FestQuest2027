@@ -565,4 +565,4 @@ because it creates fixture profiles.
 
 ### Authored TCG spawn price
 
-Card JSON accepts optional `spawn_point_cost`, an integer 0–5. Positive values set the printed TCG SP cost independently of acquisition rarity and doubloon price; zero or omission retains legacy pricing. The Card Editor and ModLoader preserve it. Attack delivery and elemental resistance remain independently authored ability fields.
+Card JSON accepts optional `spawn_point_cost`, an integer 0–5. Positive values set the printed TCG SP cost independently of acquisition rarity and doubloon price; zero or omission uses current class/rarity defaults (Common/Odd Gear 1 SP; Rare/Exotic Gear 2 SP). Positive custom overrides remain independent of that ladder. The Card Editor and ModLoader preserve it. Attack delivery and elemental resistance remain independently authored ability fields.

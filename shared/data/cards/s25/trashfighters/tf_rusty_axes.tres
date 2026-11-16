@@ -23,7 +23,7 @@ element = 5
 
 [resource]
 script = ExtResource("1_carddef")
-spawn_point_cost = 2
+spawn_point_cost = 1
 id = &"tf_rusty_axes"
 card_name = "Rusty Axes"
 rarity = 1

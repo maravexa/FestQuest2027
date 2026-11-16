@@ -12,6 +12,10 @@ var definition: CardDefinition = null
 ## Injected by the owning TCG board. Unbound instances keep the legacy global stream
 ## for standalone tools and other games that reuse this model.
 var match_rng: RandomNumberGenerator = null
+## Derived from the occupying side environment, persisted in checkpoints/public views.
+var environment_protected: bool = false
+## TCG captures the pre-consumption Storm stack for this upkeep recharge. Other games leave zero.
+var storm_regen_tax: int = 0
 
 func random_float() -> float:
 	return match_rng.randf() if match_rng != null else randf()
@@ -433,10 +437,11 @@ func regenerate_shields(amount: int) -> int:
 		_absorb_shield(-change)
 	else:
 		current_shield += change
+	storm_regen_tax = 0
 	return change
 
 func shield_after_regeneration(amount: int, apply_storm: bool = true) -> int:
-	var recharge: int = amount - (element_stacks.get(Constants.ElementType.STORM, 0) if apply_storm else 0)
+	var recharge: int = maxi(amount, 0) if environment_protected else amount - (maxi(int(element_stacks.get(Constants.ElementType.STORM, 0)), storm_regen_tax) if apply_storm else 0)
 	if recharge < 0:
 		return maxi(0, current_shield + recharge)
 	var target: int = get_effective_shield() + overshield
@@ -910,6 +915,8 @@ func get_effective_max_hp() -> int:
 ## Applies damage — shields absorb first, then HP.
 ## Returns {shield_absorbed: int, hp_lost: int, killed: bool, overkill: int, total_damage: int}.
 func take_damage(amount: int) -> Dictionary:
+	if environment_protected:
+		return {"shield_absorbed": 0, "hp_lost": 0, "killed": false, "overkill": 0, "total_damage": 0}
 	# UNTARGETABLE_UNTIL_LAST: invulnerable while any other friendly creature exists
 	if has_keyword(&"UNTARGETABLE_UNTIL_LAST") and _has_friendly_allies:
 		return {"shield_absorbed": 0, "hp_lost": 0, "killed": false, "overkill": 0, "total_damage": 0}
@@ -934,6 +941,8 @@ func take_damage(amount: int) -> Dictionary:
 ## Applies true damage bypassing shields (for poison).
 ## Returns {hp_lost: int, killed: bool, shield_absorbed: int}.
 func take_true_damage(amount: int) -> Dictionary:
+	if environment_protected:
+		return {"hp_lost": 0, "killed": false, "shield_absorbed": 0}
 	if amount <= 0:
 		return {"hp_lost": 0, "killed": false, "shield_absorbed": 0}
 	amount = _apply_transmutation_ward(amount)
@@ -1080,6 +1089,8 @@ func clear_undead_immune_pips() -> void:
 		element_stacks.erase(Constants.ElementType.SANGUINE)
 
 func apply_element_stack(element: Constants.ElementType, count: int) -> void:
+	if environment_protected:
+		return
 	if is_immune_to_element_stacks(element):
 		return
 	if element not in Constants.STACKING_ELEMENTS:
@@ -1739,6 +1750,8 @@ func _absorb_shield(amount: int) -> int:
 ## entry points (take_damage, the multiplier-split path, take_true_damage) route through here.
 ## Deliberately allows current_hp to go <= 0: the callers decide what a kill means.
 func _lose_hp(amount: int) -> int:
+	if environment_protected:
+		return 0
 	if amount <= 0:
 		return 0
 	overheal = maxi(0, overheal - amount)
@@ -1852,7 +1865,7 @@ func apply_damage_over_time(
 
 ## Resolves every stored Special-damage pulse at owner upkeep. Poison is true damage after its
 ## element/type resistance chain, so it bypasses shields while retaining immunity/transmutation.
-func tick_damage_over_time() -> Array[Dictionary]:
+func tick_damage_over_time(source_damage_paused: bool = false) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var expired: Array[int] = []
 	for i: int in range(damage_over_time_effects.size()):
@@ -1870,7 +1883,7 @@ func tick_damage_over_time() -> Array[Dictionary]:
 				element, amount, attack_type == Constants.AttackType.MELEE, attack_type)
 			if resolved.get("heal", 0) > 0:
 				event["healed"] = heal_up_to_max(int(resolved["heal"]))
-			elif not resolved.get("immune", false):
+			elif not source_damage_paused and not resolved.get("immune", false):
 				var resolved_amount: int = int(resolved.get("damage", 0))
 				var damage_result: Dictionary = take_true_damage(resolved_amount) \
 					if element == Constants.ElementType.POISON else take_damage(resolved_amount)
@@ -2054,6 +2067,8 @@ func can_attack() -> bool:
 ## it is awake, still has combat sub-turns, and is not frozen. Shared by can_attack() and
 ## can_surface_to_attack() so the two never drift.
 func _is_combat_ready() -> bool:
+	if environment_protected:
+		return false
 	# is_stunned is deliberately NOT tested here. A stun is a PARTIAL tax: its bite is a sub-turn
 	# deduction inside get_effective_speed(), and combat_turns_remaining is derived from that — so a
 	# creature with turns left has genuinely earned them, stun or no stun, and a creature the tax has
@@ -2159,6 +2174,8 @@ func _has_hard_untargetable() -> bool:
 ## targeting check should use; is_untargetable() is the enemy's view of the same question, kept for
 ## display code and for callers that genuinely mean "hidden from the opponent".
 func is_targetable_by(by_is_player: bool) -> bool:
+	if environment_protected:
+		return false
 	if _has_hard_untargetable():
 		return false
 	if is_spawn_protected():
