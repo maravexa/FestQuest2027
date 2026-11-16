@@ -18,8 +18,9 @@ extends EditorExportPlugin
 ## export manifests and mod art all resolve against is untouched — the substitution happens inside
 ## the pack, behind the same path.
 ##
-## SCOPE. Every other export sees _begin_customize_resources() return false and is not touched at
-## all: no decode, no re-encode, no cost. The desktop and Android presets keep the full-quality art.
+## SCOPE. The web profile remains 448px/q0.75. The explicit mobile_art profile uses
+## native-resolution 768px/q0.85 card art only; transparent concept art and UI remain unchanged.
+## Unflagged desktop and Android products keep their existing imports. Source images never change.
 ##
 ## WHAT IS DELIBERATELY NOT TOUCHED. UI icons and achievement badges. They are imported LOSSLESS on
 ## purpose (crisp edges on flat-shaded artwork), the whole set is under 1 MiB, and re-encoding them
@@ -36,6 +37,11 @@ extends EditorExportPlugin
 ## `tcg_only` / `icons_mini` / `season_sXX`. Duplicated as a literal here rather than read from
 ## BuildProfile because an export plugin runs in the editor with no access to game autoloads.
 const LOWRES_ART_FEATURE: String = "lowres_art"
+## Explicit Android Mini3D opt-in. Keep the native art resolution for 3x framing.
+const MOBILE_ART_FEATURE: String = "mobile_art"
+const MOBILE_ART_RULES: Dictionary = {
+	"res://assets/card_art/": {"max_width": 768, "quality": 0.85},
+}
 
 ## Per-art-root rules: res:// path prefix -> { max_width, quality }.
 ##
@@ -61,10 +67,12 @@ const ART_RULES: Dictionary = {
 ## Bumped whenever the rules above (or the encoding below) change what this emits. Godot keys its
 ## per-resource export cache on _get_customization_configuration_hash(), so without this a rules
 ## change would be served copies made by the previous version of the plugin.
-const CUSTOMIZATION_VERSION: int = 2
+const CUSTOMIZATION_VERSION: int = 3
 
 ## True for the duration of an export that carries LOWRES_ART_FEATURE.
 var _active: bool = false
+var _profile: String = ""
+var _rules: Dictionary = {}
 
 ## Counters for the completion heartbeat: images re-encoded, and bytes before / after.
 var _converted: int = 0
@@ -79,16 +87,18 @@ func _get_name() -> String:
 ## Whether this export wants resource customization at all. Returning false (every non-web preset)
 ## means Godot skips _customize_resource entirely, so the desktop builds pay nothing.
 func _begin_customize_resources(_platform: EditorExportPlatform, features: PackedStringArray) -> bool:
-	_active = features.has(LOWRES_ART_FEATURE)
+	_profile = "mobile" if features.has(MOBILE_ART_FEATURE) else ("web" if features.has(LOWRES_ART_FEATURE) else "")
+	_rules = MOBILE_ART_RULES if _profile == "mobile" else (ART_RULES if _profile == "web" else {})
+	_active = not _rules.is_empty()
 	_converted = 0
 	_bytes_in = 0
 	_bytes_out = 0
 	if _active:
 		var rules: PackedStringArray = PackedStringArray()
-		for root: String in ART_RULES:
-			var rule: Dictionary = ART_RULES[root]
+		for root: String in _rules:
+			var rule: Dictionary = _rules[root]
 			rules.append("%s -> %dpx q%.2f" % [root.trim_prefix("res://"), rule["max_width"], rule["quality"]])
-		print("[LowresArt] lowres_art export — re-encoding art: %s" % ", ".join(rules))
+		print("[LowresArt] %s profile — re-encoding art: %s" % [_profile, ", ".join(rules)])
 	return _active
 
 
@@ -96,7 +106,7 @@ func _begin_customize_resources(_platform: EditorExportPlatform, features: Packe
 ## forms, or a desktop export could be served copies cached from a web export (or the reverse) —
 ## the two produce different bytes for the same source path.
 func _get_customization_configuration_hash() -> int:
-	return hash([_get_name(), CUSTOMIZATION_VERSION, _active, ART_RULES])
+	return hash([_get_name(), CUSTOMIZATION_VERSION, _profile, _rules])
 
 
 ## Called for each resource being exported — including imported textures, which arrive here as the
@@ -126,7 +136,9 @@ func _customize_resource(resource: Resource, path: String) -> Resource:
 		if out.decompress() != OK:
 			push_warning("[LowresArt] could not decompress %s; shipping it unchanged" % path)
 			return null
-	out.convert(Image.FORMAT_RGBA8)
+	# Mobile opaque cards stay RGB8: smaller encoded bytes must not silently
+	# increase their uploaded texture format from three channels to four.
+	out.convert(Image.FORMAT_RGB8 if _profile == "mobile" and image.get_format() == Image.FORMAT_RGB8 else Image.FORMAT_RGBA8)
 	out.clear_mipmaps()
 
 	var max_width: int = int(rule["max_width"])
@@ -152,9 +164,9 @@ func _customize_resource(resource: Resource, path: String) -> Resource:
 ## The ART_RULES entry governing [path], or an empty Dictionary when the path is outside every
 ## configured art root.
 func _rule_for(path: String) -> Dictionary:
-	for root: String in ART_RULES:
+	for root: String in _rules:
 		if path.begins_with(root):
-			return ART_RULES[root]
+			return _rules[root]
 	return {}
 
 

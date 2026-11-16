@@ -24,7 +24,10 @@ func toggle() -> void:
 	var id := str(choice.get_item_metadata(choice.selected)) if choice.selected>=0 else ""
 	var stream: AudioStream
 	if id.begins_with("elements_private/"):
-		stream=preload("res://mods/iconic_elements/scripts/semantic_av.gd").jukebox_stream(id.trim_prefix("elements_private/"))
+		# Some products exclude the optional mod. Resolve only when previewing its clips.
+		var path := "res://mods/iconic_elements/scripts/semantic_av.gd"
+		var provider: Script = load(path) if ResourceLoader.exists(path) else null
+		if provider != null: stream=provider.jukebox_stream(id.trim_prefix("elements_private/"))
 	elif id not in ["","__none__"]: stream=AudioMgr.get_sound_stream(StringName(id))
 	if stream==null: play_button.tooltip_text="No explicit playable clip selected";return
 	if active!=null and is_instance_valid(active.get_ref()): active.get_ref().stop()

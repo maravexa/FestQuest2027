@@ -104,3 +104,5 @@ Copy [TEMPLATE.md](TEMPLATE.md) to begin a new record.
 - [0186 — Shared Elements progression and turn checkpoints](0186-elements-extension-and-turn-checkpoints.md)
 
 - [0187: S25 quanta and defeated-deck spoils](0187-elements-quanta-and-season-spoils.md)
+
+- [ADR0199: Mini3D mobile art and optional payload boundaries](0199-mini3d-mobile-export-boundaries.md).

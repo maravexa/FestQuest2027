@@ -29,6 +29,8 @@ the mod until a matching native engine is implemented and exercised. See
 [ADR 0037](../../architecture/decisions/0037-iconic-elements-desktop-packaging.md) and
 [ADR 0038](../../architecture/decisions/0038-iconic-elements-android-packaging.md).
 
+Mini3D exports retain source-only recovery provenance and omit unused Elements native/private payloads. Android Mini3D alone opts into `mobile_art`: native-resolution 768px/q0.85 exported card art, with original PNGs, concept art, UI and 3D materials preserved. Web retains its existing `lowres_art` rules. See [ADR 0199](../../architecture/decisions/0199-mini3d-mobile-export-boundaries.md) and the [measured Android audit](../../audit/2026-11-16-mini3d-android-size.md). Validate the actual standalone APK with `tools/verify_mini3d_android.py --apk <apk> --source <exact-staged-source> --output <report>`; `--baseline <stock-apk>` additionally checks unchanged game identities, compiled owners and authored 3D/concept imports. Android SDK signature/alignment and physical device checks are separate.
+
 The presets exclude assets and content by path, and export plugins prepare resources/manifests. Keep these mechanisms aligned:
 
 - [`TCGOnlyStripExportPlugin`](../../../addons/tcg_only_strip/tcg_only_strip_export_plugin.gd) duplicates card definitions and clears `model_scene` for TCG and Icons Mini 2D exports. Source `.tres` files remain unchanged. Excluding referenced models without clearing the resource references can break card loads.
