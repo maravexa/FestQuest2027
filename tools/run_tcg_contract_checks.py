@@ -62,6 +62,7 @@ BUNDLED_MOD_CHECKS.add("elements_s25_quanta")
 BUNDLED_MOD_CHECKS.add("owned_ui_battles")
 BUNDLED_MOD_CHECKS.add("mini_ui_round2")
 CHECKS = {
+    "texture_dedup": (["tools/verify_texture_dedup.tscn"], r"^TEXTURE DEDUP: [0-9]+ checks; 0 failures$"),
     "mini_ui_round2": (["tools/verify_mini_ui_round2.tscn"], r"^MINI UI ROUND2: [0-9]+ checks; 0 failures$"),
     "owned_ui_battles": (["tools/verify_owned_ui_battles.tscn"], r"^OWNED UI BATTLES: PASS \(0 failures\)$"),
     "owned_ui_overlays": (["tools/verify_owned_ui_overlays.tscn"], r"^OWNED UI OVERLAYS: PASS \(0 failures\)$"),

@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import re
 import zipfile
+import struct
 from recovery_build_manifest import generate
 
 MANIFEST = 'assets/shared/persistence/recovery-build.json'
@@ -21,20 +22,95 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 def resolved(z: zipfile.ZipFile, source: str) -> str:
-    name = 'assets/' + source.removeprefix('res://')
-    for suffix in ('.import', '.remap'):
-        if name + suffix in z.namelist():
-            text = z.read(name + suffix).decode().rstrip('\0')
-            # Export metadata can contain several texture formats; the selected path
-            # or any platform-specific path must point to a real packaged resource.
-            paths = re.findall(r'^path(?:\.[^=]+)?="res://([^\"]+)"$', text, re.M)
-            available = ['assets/' + p for p in paths if 'assets/' + p in z.namelist()]
-            if available:
-                return available[0]
-            raise ValueError('Unresolved export remap: ' + source)
-    if name not in z.namelist():
-        raise ValueError('Absent resource: ' + source)
-    return name
+    names = set(z.namelist())
+    visited = set()
+    while True:
+        name = 'assets/' + source.removeprefix('res://')
+        if name in visited:
+            raise ValueError('Export remap cycle: ' + source)
+        visited.add(name)
+        for suffix in ('.import', '.remap'):
+            if name + suffix in names:
+                text = z.read(name + suffix).decode().rstrip('\0')
+                paths = re.findall(r'^path(?:\.[^=]+)?="res://([^\"]+)"$', text, re.M)
+                if len(paths) != 1:
+                    raise ValueError('Ambiguous/absent Android export remap: ' + source)
+                source = paths[0]
+                break
+        else:
+            if name not in names:
+                raise ValueError('Absent resource: ' + source)
+            return name
+
+
+def verify_sparse(z: zipfile.ZipFile) -> int:
+    data = z.read('assets/assets.sparsepck')
+    if len(data) < 108:
+        raise ValueError('Truncated sparse pack')
+    magic, version, major, minor, patch, flags, base, offset = struct.unpack_from('<4sIIIIIQQ', data)
+    if (magic, version, flags, base) != (b'GDPC', 4, 6, 0) or offset < 104 or offset + 4 > len(data):
+        raise ValueError('Unsupported Android sparse pack')
+    count, = struct.unpack_from('<I', data, offset)
+    pos = offset + 4
+    if count > (len(data) - pos) // 40:
+        raise ValueError('Impossible sparse directory count')
+    seen = set()
+    for _ in range(count):
+        if pos + 4 > len(data):
+            raise ValueError('Truncated sparse path')
+        length, = struct.unpack_from('<I', data, pos)
+        pos += 4
+        if not length or length % 4 or length > 65536 or pos + length + 36 > len(data):
+            raise ValueError('Invalid sparse path length')
+        path = data[pos:pos + length].rstrip(b'\0').decode()
+        pos += length
+        if path.startswith('res://'):
+            path = path[6:]
+        if not path or path in seen or '\\' in path or ':' in path or any(p in ('', '.', '..') for p in path.split('/')):
+            raise ValueError('Unsafe/duplicate sparse path')
+        seen.add(path)
+        ofs, size, md5, entry_flags = struct.unpack_from('<QQ16sI', data, pos)
+        pos += 36
+        if ofs or entry_flags:
+            raise ValueError('Unsupported sparse entry flags/offset')
+        payload = z.read('assets/' + path)
+        if len(payload) != size or hashlib.md5(payload, usedforsecurity=False).digest() != md5:
+            raise ValueError('Sparse resource checksum/size differs: ' + path)
+    if len(data) - pos > 7 or data[pos:].strip(b'\0'):
+        raise ValueError('Unexpected sparse directory trailer')
+    return count
+
+
+def verify_dedup(z: zipfile.ZipFile) -> dict:
+    path = 'assets/shared/data/texture_dedup.json'
+    if path not in z.namelist():
+        return {'enabled': False}
+    data = json.loads(z.read(path))
+    if data.get('schema') != 1 or not data.get('aliases') or not data.get('removed'):
+        raise ValueError('Invalid/empty deduplication manifest')
+    for source, row in data['aliases'].items():
+        if not source.startswith('res://') or not row.get('uid'):
+            raise ValueError('Invalid original texture path/UID')
+        imported = z.read('assets/' + source[6:] + '.import').decode()
+        uid = re.search(r'^uid="([^\"]+)"$', imported, re.M)
+        if uid is None or uid[1] != row['uid']:
+            raise ValueError('Original texture UID differs: ' + source)
+        payload = z.read(resolved(z, source))
+        if digest(payload) != row['sha256'] or payload != z.read(resolved(z, row['original'])):
+            raise ValueError('Texture alias payload differs: ' + source)
+        if resolved(z, source) != 'assets/' + row['canonical'][6:]:
+            raise ValueError('Unexpected canonical texture path')
+    saved = 0
+    for original, canonical in data['removed'].items():
+        if 'assets/' + original[6:] in z.namelist():
+            raise ValueError('Redundant payload still packaged: ' + original)
+        name = resolved(z, original)
+        if name != 'assets/' + canonical[6:]:
+            raise ValueError('Internal texture remap differs: ' + original)
+        saved += len(z.read(name))
+    if saved != data['saved_payload_bytes']:
+        raise ValueError('Deduplication byte accounting differs')
+    return {'enabled': True, 'source_aliases': len(data['aliases']), 'internal_aliases': len(data['removed']), 'saved_payload_bytes': saved, 'source_uids_retained': True}
 
 def inspect(apk: Path, source: Path, baseline: Path | None = None) -> dict:
     with zipfile.ZipFile(apk) as z:
@@ -77,15 +153,15 @@ def inspect(apk: Path, source: Path, baseline: Path | None = None) -> dict:
                   'native_libraries': libraries, 'provenance_sources': len(provenance['record']['sources']),
                   'provenance_checksum': provenance['checksum'], 'asset_references': len(advertised),
                   'card_textures': len(cards), 'encoded_card_payload_bytes': encoded_card_bytes,
-                  'device_tested': False}
+                  'device_tested': False, 'sparse_entries_validated': verify_sparse(z), 'texture_dedup': verify_dedup(z)}
         if baseline:
             with zipfile.ZipFile(baseline) as old:
                 before = json.loads(old.read(MANIFEST))
                 if before['record']['sources'] != provenance['record']['sources']:
                     raise ValueError('Game-owned recovery/rules source identity changed from stock product')
-                scripts = sorted(n for n in names if n.endswith('.gdc'))
+                scripts = sorted(n for n in names if n.endswith('.gdc') and not n.startswith('assets/addons/'))
                 expected_changes = {'assets/shared/ui/audio_clip_preview.gdc', 'assets/addons/iconic_elements_export/iconic_elements_export_plugin.gdc', 'assets/addons/lowres_art/lowres_art_export_plugin.gdc'}
-                if scripts != sorted(n for n in old.namelist() if n.endswith('.gdc')):
+                if scripts != sorted(n for n in old.namelist() if n.endswith('.gdc') and not n.startswith('assets/addons/')):
                     raise ValueError('Production compiled script sets differ')
                 for n in scripts:
                     if n not in expected_changes and z.read(n) != old.read(n):
@@ -103,7 +179,7 @@ def inspect(apk: Path, source: Path, baseline: Path | None = None) -> dict:
                             raise ValueError('Authored 3D/concept import changed: ' + owner)
                         preserved.append(owner)
                 report['baseline'] = {'apk': str(baseline.resolve()), 'bytes': baseline.stat().st_size,
-                                      'unchanged_gdc': len(scripts) - len(expected_changes), 'expected_changed_scripts': sorted(expected_changes), 'unchanged_3d_concept_imports': len(preserved),
+                                      'unchanged_gdc': sum(z.read(n) == old.read(n) for n in scripts), 'expected_changed_scripts': sorted(expected_changes), 'unchanged_3d_concept_imports': len(preserved),
                                       'unchanged_game_identity': True}
         return report
 

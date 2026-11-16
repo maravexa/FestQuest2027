@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "e60211100f43f3e988e15070989bd2066de91c07338cc9cb1ab8b21f383fbdf8"
+      "sha256": "1a927592451c17361e9fd77fec748772ba37d7b15f0e0af19d7cfa3ee7c4c43a"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -15,6 +15,22 @@
     }
   },
   "entries": [
+    {
+      "id": "tcg:texture_dedup",
+      "runner": "tcg",
+      "selector": "texture_dedup",
+      "label": "Texture dedup",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_texture_dedup.tscn"
+        ]
+      ],
+      "marker": "^TEXTURE DEDUP: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
     {
       "id": "tcg:mini_ui_round2",
       "runner": "tcg",
