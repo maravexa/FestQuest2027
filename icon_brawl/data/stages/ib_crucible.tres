@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="IBStageDef" format=3]
+
+[ext_resource type="Script" path="res://icon_brawl/types/ib_stage_def.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"ib_crucible"
+display_name = "Crucible"
+platforms = Array[Vector4]([Vector4(0, -0.5, 12, 0.5), Vector4(-12.5, 5, 0.5, 6), Vector4(12.5, 5, 0.5, 6), Vector4(-7.5, 10.5, 5.5, 0.5), Vector4(7.5, 10.5, 5.5, 0.5)])
+pass_through = Array[bool]([false, false, false, false, false])
+blast_min = Vector2(-26, -16)
+blast_max = Vector2(26, 20)
+respawn_center = Vector2(0, 13)

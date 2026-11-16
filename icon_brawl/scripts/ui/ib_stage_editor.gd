@@ -376,7 +376,7 @@ func _draw_preview() -> void:
 
 	# Platforms.
 	for i: int in _def.platform_count():
-		var r: Vector4 = _def.platforms[i]
+		var r := IBStage.effective_rect(_def.platforms[i], _def.is_pass_through(i))
 		var p_tl: Vector2 = to_screen.call(r.x - r.z, r.y + r.w)
 		var p_br: Vector2 = to_screen.call(r.x + r.z, r.y - r.w)
 		var rect := Rect2(p_tl, p_br - p_tl)

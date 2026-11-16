@@ -392,7 +392,7 @@ func _build_hud() -> void:
 	_status_label.add_theme_font_size_override("font_size", 18)
 	_status_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.7))
 	_outline_hud(_status_label, 18)
-	_status_label.text = "Move · Jump ×2 · Aim Up / Down + Attack · Shield · Dodge · Grab — Settings for bindings"
+	_status_label.text = "Move · Jump ×2 · Aim + Attack — Help for recovery"
 	hud.add_child(_status_label)
 	_clock_label = Label.new()
 	_clock_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
@@ -401,10 +401,17 @@ func _build_hud() -> void:
 	_clock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_outline_hud(_clock_label, 24)
 	hud.add_child(_clock_label)
+	_status_label.resized.connect(_layout_hud_header)
+	_layout_hud_header()
 
 
 ## HUD text sits over the lit 3D stage — the standard outline keeps it readable against bright
 ## geometry (docs/systems/ui/text.md, STAT role rule).
+func _layout_hud_header() -> void:
+	if _status_label != null and _clock_label != null:
+		_clock_label.position.y = _status_label.position.y + _status_label.size.y + 8.0
+
+
 func _outline_hud(label: Label, font_size: int) -> void:
 	UITextStandard.attach(label, UITextStandard.Role.STAT, {
 		"base_size": font_size, "keep_color": true, "context": TEXT_CONTEXT,
@@ -816,12 +823,14 @@ func _menu_button(text: String) -> Button:
 
 
 func _reset_player_intent() -> void:
-	for action: StringName in [&"brawl_move_left", &"brawl_move_right", &"brawl_aim_up", &"brawl_jump", &"brawl_drop", &"brawl_attack_weak", &"brawl_attack_strong", &"brawl_special", &"brawl_shield", &"brawl_dodge", &"brawl_grab"]:
-		Input.action_release(action)
+	# Snapshot held physical actions before releasing the shared action state.
+	# AI recovery gestures are also discarded across a modal interruption.
 	for fighter: IBFighter in _fighters:
-		if fighter.is_player and fighter.input != null:
+		if fighter.input != null:
 			fighter.input.reset()
 			fighter.clear_buffered_input()
+	for action: StringName in [&"brawl_move_left", &"brawl_move_right", &"brawl_aim_up", &"brawl_jump", &"brawl_drop", &"brawl_attack_weak", &"brawl_attack_strong", &"brawl_special", &"brawl_shield", &"brawl_dodge", &"brawl_grab"]:
+		Input.action_release(action)
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventJoypadButton or event is InputEventJoypadMotion:

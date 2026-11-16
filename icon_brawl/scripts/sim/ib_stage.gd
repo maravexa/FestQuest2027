@@ -24,6 +24,36 @@ const PLATFORM_HALF_DEPTH: float = 1.2
 const MIN_HALF_HEIGHT: float = 0.15
 
 var stage_def: IBStageDef = null
+var platform_bodies: Array[StaticBody3D] = []
+
+## Preserve the authored solid top while thinning one-way slabs to exactly one third.
+static func effective_rect(rect: Vector4, soft: bool) -> Vector4:
+	var half_h := maxf(rect.w, MIN_HALF_HEIGHT)
+	var top := rect.y + half_h
+	if soft: half_h /= 3.0
+	return Vector4(rect.x, top - half_h, maxf(rect.z, 0.2), half_h)
+
+func platform_rect(index: int) -> Vector4:
+	return effective_rect(stage_def.platforms[index], stage_def.is_pass_through(index))
+
+func platform_index(body: Object) -> int:
+	if body is StaticBody3D and body.get_parent() == self:
+		return int(body.get_meta("ib_platform", -1))
+	return -1
+
+## A capsule must approach a one-way TOP from above; other fighters' masks are independent.
+func update_one_way_collisions(fighter: CharacterBody3D, dropped: int) -> void:
+	for i: int in platform_bodies.size():
+		if not stage_def.is_pass_through(i): continue
+		var rect := platform_rect(i)
+		var eligible := i != dropped and fighter.velocity.y <= 0.0 and fighter.global_position.y >= rect.y + rect.w - 0.04
+		if eligible: fighter.remove_collision_exception_with(platform_bodies[i])
+		else: fighter.add_collision_exception_with(platform_bodies[i])
+
+func clear_one_way_exceptions(fighter: CharacterBody3D) -> void:
+	for body: StaticBody3D in platform_bodies:
+		fighter.remove_collision_exception_with(body)
+
 ## Cached grabbable ledges (the top-left / top-right corners of every SOLID platform), each
 ## { pos: Vector3, dir: int } where dir is the open-air side (-1 = air to the left, +1 = to the right).
 ## Built once in build(); a falling fighter near one (from the air side) can grab it.
@@ -36,7 +66,7 @@ func build(def: IBStageDef) -> void:
 	if def == null:
 		return
 	for i: int in def.platform_count():
-		_build_platform(def.platforms[i], def.is_pass_through(i))
+		_build_platform(effective_rect(def.platforms[i], def.is_pass_through(i)), def.is_pass_through(i))
 	_build_ledge_points()
 
 
@@ -49,10 +79,28 @@ func _build_ledge_points() -> void:
 	for i: int in stage_def.platform_count():
 		if stage_def.is_pass_through(i):
 			continue
-		var p: Vector4 = stage_def.platforms[i]  # (center_x, center_y, half_w, half_h)
-		var top: float = p.y + p.w
-		_ledge_points.append({"pos": Vector3(p.x - p.z, top, 0.0), "dir": -1})
-		_ledge_points.append({"pos": Vector3(p.x + p.z, top, 0.0), "dir": 1})
+		var p := platform_rect(i)
+		for direction: int in [-1, 1]:
+			var point := Vector3(p.x + direction * p.z, p.y + p.w, 0.0)
+			# Both the hang capsule and getup capsule need free space. This rejects
+			# wall/floor seams and corners hidden by adjacent overhangs.
+			# The existing hang pose overlaps its supporting edge by 0.15. Test only
+			# its open-air portion so aligned boxes sharing that edge don't hide it.
+			var hang := Rect2(point.x if direction > 0 else point.x - 0.75, point.y - 1.2, 0.75, 1.8)
+			var getup := Rect2(point.x - direction * 0.6 - 0.45, point.y + 0.05, 0.9, 1.8)
+			var blocked := false
+			for j: int in stage_def.platform_count():
+				if j == i or stage_def.is_pass_through(j): continue
+				var other := platform_rect(j)
+				var area := Rect2(other.x - other.z, other.y - other.w, other.z * 2.0, other.w * 2.0)
+				if area.intersects(hang) or area.intersects(getup):
+					blocked = true
+					break
+			if blocked: continue
+			var duplicate := false
+			for existing: Dictionary in _ledge_points:
+				if existing.pos.is_equal_approx(point) and existing.dir == direction: duplicate = true
+			if not duplicate: _ledge_points.append({"pos": point, "dir": direction})
 
 
 ## The cached grabbable ledges (see _ledge_points). Read by a fighter each frame while airborne.
@@ -62,13 +110,15 @@ func ledge_points() -> Array:
 
 func _build_platform(rect: Vector4, soft: bool) -> void:
 	var half_w: float = maxf(rect.z, 0.2)
-	var half_h: float = maxf(rect.w, MIN_HALF_HEIGHT)
+	var half_h: float = rect.w
 
 	var body := StaticBody3D.new()
 	body.position = Vector3(rect.x, rect.y, 0.0)
 	body.collision_layer = LAYER_PASS_THROUGH if soft else LAYER_SOLID
 	body.collision_mask = 0  # platforms don't scan for anything; fighters mask THEM.
+	body.set_meta("ib_platform", platform_bodies.size())
 	add_child(body)
+	platform_bodies.append(body)
 
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -82,14 +132,14 @@ func _build_platform(rect: Vector4, soft: bool) -> void:
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := StandardMaterial3D.new()
-	# Soft platforms read a touch lighter/translucent so the player can tell them apart.
+	# Soft platforms are lighter as well as one third the equivalent solid thickness.
 	mat.albedo_color = Color(0.42, 0.46, 0.58) if soft else Color(0.26, 0.30, 0.40)
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	mi.material_override = mat
 	body.add_child(mi)
 
 
-## World position (XY plane, z=0) a KO'd fighter respawns at — just above the top platform's center.
+## World position (XY plane, z=0) a KO'd fighter respawns at; no shelf is required.
 func respawn_point() -> Vector3:
 	if stage_def == null:
 		return Vector3(0.0, 13.0, 0.0)
@@ -109,7 +159,7 @@ func is_out_of_bounds(pos: Vector3) -> bool:
 func main_floor_top() -> Vector3:
 	if stage_def == null or stage_def.platform_count() == 0:
 		return Vector3.ZERO
-	var p: Vector4 = stage_def.platforms[0]
+	var p := platform_rect(0)
 	return Vector3(p.x, p.y + p.w, 0.0)
 
 

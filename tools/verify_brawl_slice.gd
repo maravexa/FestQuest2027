@@ -93,9 +93,6 @@ func _ready() -> void:
 	a.on_grab_connect(b)
 	check(b.damage_model.damage_percent > 0, "Throw bypasses shield")
 	a.respawn()
-	a._do_tech()
-	check(a.is_invulnerable() and not a.is_stunned(), "Tech clears stun and protects getup")
-	a.respawn()
 	a._begin_charge(IBMoveLibrary.get_move(1), 0)
 	a.input.strong_held = true
 	a._update_charge(0.35)
@@ -144,6 +141,7 @@ func _ready() -> void:
 	touch.reset()
 	touch.queue_free(); training.queue_free()
 	await get_tree().process_frame
+	failures += await load("res://tools/verify_brawl_movement.gd").new().run(self)
 	failures += await load("res://tools/verify_brawl_balance.gd").new().run(self)
 	failures += await load("res://tools/verify_brawl_fighters.gd").new().run(self)
 	await get_tree().create_timer(0.6).timeout

@@ -2,7 +2,7 @@
 ##
 ## A stage is a small set of XY-aligned floating platforms (the action is constrained to the XY plane
 ## with a fixed side camera), a rectangular "blast" boundary (a fighter knocked past it is KO'd), and a
-## dedicated TOP respawn platform a KO'd fighter drops in from. Authored either in code (the
+## respawn point a KO'd fighter drops in from (a shelf is optional). Authored either in code (the
 ## ib_stage_library default, so the bootstrap runs assetless) or in the IBStageEditor → saved to a
 ## .tres under icon_brawl/data/stages/<id>.tres.
 ##
@@ -31,8 +31,7 @@ extends Resource
 @export var blast_max: Vector2 = Vector2(26.0, 20.0)
 
 @export_group("Respawn")
-## Where a KO'd fighter re-enters: the center of the top respawn platform (a fighter is dropped a touch
-## above it). XY plane.
+## Where a KO'd fighter re-enters in the XY plane. A physical respawn shelf is optional.
 @export var respawn_center: Vector2 = Vector2(0.0, 12.0)
 
 

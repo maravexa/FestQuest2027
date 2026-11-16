@@ -13,20 +13,7 @@
 ## Difficulty (1–4) scales how reliably it reacts, how often it dodges instead of shielding, and the gap
 ## between offensive commitments. Untyped `me` / `foe` avoid a cyclic class_name dependency with IBFighter.
 class_name IBFighterAI
-extends RefCounted
-
-# --- intent fields (mirror IBPlayerInput exactly, so the fighter reads them the same way) ---
-var move_x: float = 0.0
-var jump_pressed: bool = false
-var down_held: bool = false
-var up_held: bool = false
-var weak_pressed: bool = false
-var strong_pressed: bool = false
-var strong_held: bool = false
-var special_pressed: bool = false
-var shield_held: bool = false
-var dodge_pressed: bool = false
-var grab_pressed: bool = false
+extends IBPlayerInput
 
 # --- ranges (world X) the decisions key off ---
 ## Within this of a foe whose attack is LIVE → defend (shield / dodge).
@@ -45,6 +32,11 @@ var difficulty: int = 2
 var _action_cd: float = 0.0
 ## The last attack kind chosen (to vary moves and dodge the staling penalty).
 var _last_attack: int = -1
+var _tech_cd := 0.0
+var _drop_delay := 0.0
+var _drop_support := -1
+var _descent_platform := -1
+var _descent_direction := 0
 
 
 func set_difficulty(d: int) -> void:
@@ -63,6 +55,8 @@ func attack_direction() -> int:
 ## Choose this frame's intents. Called once per physics frame by the fighter (in place of IBPlayerInput.poll).
 func decide(me, foe, stage, enabled: bool, delta: float) -> void:
 	_clear_edges()
+	_tech_cd = maxf(0.0, _tech_cd - delta)
+	_drop_delay = maxf(0.0, _drop_delay - delta)
 	if _action_cd > 0.0:
 		_action_cd -= delta
 	# Held intents reset each frame, recomputed below.
@@ -80,11 +74,59 @@ func decide(me, foe, stage, enabled: bool, delta: float) -> void:
 	var dist: float = absf(dx)
 	var to_foe: int = 1 if dx >= 0.0 else -1
 
-	# 1. SURVIVAL — being launched: DI toward the stage centre (up if low) + buffer a tech for the landing.
+	# 1. SURVIVAL — while stunned, DI toward the stage centre (up if low).
 	if me.is_stunned():
+		_descent_platform = -1
 		move_x = signf(_stage_center_x(stage) - here.x)
 		up_held = here.y < _stage_floor_y(stage)
-		dodge_pressed = true
+		return
+
+	# Tech only after stun, once per deliberate attempt; never grant the AI a held auto-tech.
+	if me._movement.launched and _tech_cd <= 0.0 and me.test_move(me.global_transform, me.velocity * 0.14):
+		_tech_cd = 0.35
+		shield_pressed = _alert()
+	# An elevated solid roof cannot be dropped through. Keep walking off its useful
+	# edge until the entire capsule is below it; Down prevents an accidental ledge regrab.
+	if _descent_platform >= 0:
+		var roof: Vector4 = stage.platform_rect(_descent_platform)
+		if here.y + 1.8 < roof.y - roof.w - 0.05 or (me.is_on_floor() and me._movement.support_index(me) != _descent_platform):
+			_descent_platform = -1
+		else:
+			move_x = float(_descent_direction)
+			down_held = true
+			return
+	# Away edges use the same wall/grace eligibility as a player's stick flick.
+	if me._movement.wall_time > 0.0 and not me.is_on_floor():
+		horizontal_pressed = me._movement.wall_direction
+		move_x = float(horizontal_pressed)
+		return
+
+	# Deliberately tap down twice when the opponent is below our one-way support.
+	var support: int = me._movement.support_index(me)
+	if support >= 0 and stage.stage_def.is_pass_through(support) and dy < -2.0:
+		if _drop_support != support:
+			_drop_support = support
+			_drop_delay = 0.12
+			down_pressed = true
+		elif _drop_delay <= 0.0:
+			down_pressed = true
+			_drop_support = -1
+		return
+	_drop_support = -1
+	if support > 0 and not stage.stage_def.is_pass_through(support) and dy < -2.0:
+		var roof: Vector4 = stage.platform_rect(support)
+		var floor_x: float = stage.main_floor_top().x
+		var half_width: float = stage.main_floor_half_width()
+		var best_cost := INF
+		for direction: int in [-1, 1]:
+			var edge := roof.x + direction * roof.z
+			var cost := absf(edge - there.x) + (100.0 if absf(edge - floor_x) > half_width else 0.0)
+			if cost < best_cost:
+				best_cost = cost
+				_descent_direction = direction
+		_descent_platform = support
+		move_x = float(_descent_direction)
+		down_held = true
 		return
 
 	# 2. ON A LEDGE — climb straight back onto the stage.
@@ -185,6 +227,9 @@ func _alert() -> bool:
 
 ## Clear the one-shot edge intents at the start of each decision (set true only when committing).
 func _clear_edges() -> void:
+	down_pressed = false
+	shield_pressed = false
+	horizontal_pressed = 0
 	jump_pressed = false
 	weak_pressed = false
 	strong_pressed = false
@@ -204,3 +249,13 @@ func _stage_center_x(stage) -> float:
 
 func _stage_floor_y(stage) -> float:
 	return stage.main_floor_top().y if stage != null else 0.0
+
+
+func reset() -> void:
+	super.reset()
+	_tech_cd = 0.0
+	_drop_delay = 0.0
+	_drop_support = -1
+	_action_cd = 0.0
+	_descent_platform = -1
+	_descent_direction = 0

@@ -78,7 +78,7 @@ cast IDs are honored; leaving a match stops its voices and restores menu music.
 The landscape touch trial uses eight explicit buttons including independent Jump, plus a Move/Aim
 region. Movement no longer triggers Jump; full charge/shield holds remain available. HUD panels
 move above touch regions. Layout/ownership checks and desktop simulations are evidence of routing,
-not physical mobile acceptance. Adjustable layouts, gestures and controller-level touch parity are
+not physical mobile acceptance. Adjustable layouts and controller-level touch precision are
 not claimed. Fighter authoring is described below. Local versus and online play remain separate future work.
 
 ### Verification
@@ -179,7 +179,7 @@ the editor. No new particle/audio library or TCG resolver was introduced.
 
 ### Acceptance evidence and limits
 
-`brawl_slice` includes 44 original slice assertions, 411 launch-curve assertions and 127 fighter
+`brawl_slice` includes 43 original slice assertions, 411 launch-curve assertions and 127 fighter
 checks covering all presets/slots, persistence, corruption preservation/backup, import rejection,
 immutable snapshots, projectiles/pulses, quality gating, paging and profile isolation.
 The proposed two-finger regression holds movement plus attack, releases them in either order,
@@ -193,3 +193,60 @@ multitouch/Back, USB/Bluetooth controllers, audio listening, broad balance playt
 15–20-minute mobile thermal/frame-time acceptance are still outstanding. No phone performance,
 controller-latency, portrait support or full touch precision claim follows from these fixtures.
 Online/rollback and local multiplayer are not included in this authoring implementation.
+
+## Stages and movement recovery
+
+Skybridge remains the default. Its saved resource (including the upper one-way platform at y=7)
+is authoritative when present; the distinct assetless code fallback is retained. Flatform
+(`ib_flatform`) contains one 24-unit solid floor, with no respawn shelf. Crucible
+(`ib_crucible`) adds one-unit side walls and two solid roof overhangs at y=10–11, leaving a
+four-unit central opening. Both respawn at (0,13), with the existing separated fighter offsets,
+and use blast bounds (-26,-16)–(26,20). New maps retain the existing non-Skybridge practice
+classification. Walls do not inflict damage or automatically bounce fighters. Crucible permits
+roof/exterior play; blast bounds still adjudicate KOs after escaping the enclosure.
+
+For the same authored rectangle, a one-way slab is one third the equivalent solid thickness.
+The original top surface stays fixed; runtime mesh, collision and stage-editor preview share
+`IBStage.effective_rect`. Each fighter independently collides with a one-way top only while
+descending from above. Fast-fall does not disable the layer. Double Down means two distinct
+presses within 250 ms while freely standing on the same one-way support. The second press
+starts a downward drop, consumes the pair and ignores only that support until the feet are
+safely below its top (or clear horizontally); the ordinary above-surface gate then takes over.
+Lower platforms still catch the fighter. Solid floors never drop through.
+
+Shield is also the impact-tech action: Space / right shoulder / the existing touch Shield button.
+A fresh press buffers for 180 ms; holds do not repeat. Only a fresh stage contact approached at
+at least 4 units/s qualifies. Floor, solid wall and ceiling contacts count; a one-way platform
+only qualifies on its top. Other fighters and persistent contacts do not count. A damage/throw
+launch episode must be active, hit-stun and shield-stun must have ended, and no attack, charge,
+grab or dodge may be committed. Tech never cancels stun. It arrests motion and gives 250 ms
+invulnerability. Shield retains its ordinary held behavior; Dodge no longer doubles as Tech.
+
+While airborne against a solid wall, a fresh horizontal press away triggers a wall jump, with
+7.5 units/s outward speed and the fighter's normal jump impulse. The input buffer is 130 ms
+and contact grace is 100 ms; outward motion is preserved for 100 ms. A contact-tick away press
+preserves the incoming approach long enough to evaluate the actual collision. A tech and
+away press on the same wall impact resolve tech first, then wall jump, without spending a
+simultaneous normal Jump. Wall jumps do not refill jumps, air dodge or up-special. Separation
+plus a new contact is required before reusing that wall; grace cannot be reused. Launch
+eligibility survives wall-jump/tech chains, ending on grounded recovery, ledge capture,
+combat commitment, KO or respawn. Exposed ledges are clearance-filtered and deduplicated;
+Crucible's internal seams cannot be grabbed.
+
+Player/controller/touch gestures use 0.55 press / below-0.25 release hysteresis, independent
+of the ordinary movement deadzone. Touch uses Down–center–Down and away drags, with an
+independent Shield finger. Recovery edges survive hit-stop and their timers freeze with it.
+Pause/focus loss, disconnect and reset clear player and AI gesture buffers, contact grace and
+drop exceptions. AI anticipates post-stun impacts with bounded difficulty-sensitive attempts,
+uses the same wall-jump eligibility, double-drops toward lower foes and exits solid roofs
+through useful edges while suppressing accidental ledge regrabs.
+
+`verify_brawl_movement.gd`, included in `brawl_slice`, runs 66 assertions using actual fighter physics for drops,
+stacked platforms, impact eligibility, wall grace/chains, corner arbitration, respawn clearance
+and AI roof descent. It also exercises input reset, hit-stop, synthetic controller events and
+owned/canceled touch fingers. `brawl_rendered --visible` opens the production stage selector,
+all three stages and recovery Help at 1280×720, 1920×1080, 1024×600 and 1024×768, with simulated
+touch and enlarged Help text. It records window, canvas and SubViewport dimensions rather
+than assuming they match. Help participates in the shared overlay owner so it remains above
+Pause; wrapped HUD guidance and the clock must not intersect. These checks do not establish
+physical controller timing, phone ergonomics, thermal performance or matchup balance.

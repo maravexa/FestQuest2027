@@ -9,7 +9,7 @@ extends RefCounted
 var move_x: float = 0.0
 ## Edge-triggered jump request (true only on the frame W goes down).
 var jump_pressed: bool = false
-## Held this frame: down — used both for fast-fall and as the "down" attack-direction modifier.
+## Held Down aims/fast-falls; separate deliberate press edges drive the double-down drop.
 var down_held: bool = false
 ## Held this frame: up — the independent "up" attack-direction modifier.
 var up_held: bool = false
@@ -21,13 +21,23 @@ var special_pressed: bool = false
 ## Held this frame: the strong button (K). The strong attack is a chargeable smash — held = wind up for more
 ## power, released (or auto at full charge) = swing.
 var strong_held: bool = false
-## Held this frame: the shield button (Space). The shield bubble is only raised while this is down.
+## Held Shield raises the bubble; its separate press edge also buffers an impact tech.
 var shield_held: bool = false
 ## Edge-triggered dodge (Shift): the fighter picks roll / spot-dodge / air-dodge from the held direction
 ## + grounded state.
 var dodge_pressed: bool = false
 ## Edge-triggered grab (I): a short-range catch that beats the shield and throws (loses to a faster attack).
 var grab_pressed: bool = false
+
+## Deliberate recovery gestures, shared by keyboard/pad/touch (AI supplies the same intents).
+const GESTURE_PRESS := 0.55
+const GESTURE_RELEASE := 0.25
+var down_pressed := false
+var shield_pressed := false
+var horizontal_pressed := 0
+var _down_latched := false
+var _horizontal_latched := 0
+var _prev_shield := false
 
 ## Previous-frame key states for edge detection.
 var _prev_jump: bool = false
@@ -71,6 +81,23 @@ func poll() -> void:
 	_prev_grab = grab_now
 
 	shield_held = Input.is_action_pressed(&"brawl_shield")
+	shield_pressed = shield_held and not _prev_shield
+	_prev_shield = shield_held
+	_sample_recovery_axes(Input.get_action_strength(&"brawl_drop"), move_x)
+
+
+func _sample_recovery_axes(down_strength: float, horizontal: float) -> void:
+	down_pressed = false
+	horizontal_pressed = 0
+	if down_strength < GESTURE_RELEASE: _down_latched = false
+	if down_strength >= GESTURE_PRESS and not _down_latched:
+		_down_latched = true
+		down_pressed = true
+	if absf(horizontal) < GESTURE_RELEASE or signi(_horizontal_latched) != int(signf(horizontal)):
+		_horizontal_latched = 0
+	if absf(horizontal) >= GESTURE_PRESS and _horizontal_latched == 0:
+		_horizontal_latched = int(signf(horizontal))
+		horizontal_pressed = _horizontal_latched
 
 
 ## The attack direction the player is aiming this frame: up wins, then down, else side (neutral).
@@ -87,6 +114,13 @@ func attack_direction() -> int:
 ## Suppress edges from buttons held across modal suspension until released.
 func reset() -> void:
 	move_x = 0.0
+	down_pressed = false
+	shield_pressed = false
+	horizontal_pressed = 0
+	_prev_shield = Input.is_action_pressed(&"brawl_shield")
+	_down_latched = Input.get_action_strength(&"brawl_drop") >= GESTURE_RELEASE
+	var horizontal := Input.get_axis(&"brawl_move_left", &"brawl_move_right")
+	_horizontal_latched = int(signf(horizontal)) if absf(horizontal) >= GESTURE_RELEASE else 0
 	jump_pressed = false
 	weak_pressed = false
 	strong_pressed = false

@@ -118,9 +118,67 @@ func _ready() -> void:
 	main._player_build.selected=main._player_build.item_count-1
 	main._player_build.item_selected.emit(main._player_build.selected)
 	check(main._build_pages[0]==1 and main._player_build.item_count<=9,"More variants reachable without scroll")
+	await verify_recovery_stages(main)
 	main.queue_free()
 	await get_tree().create_timer(0.6).timeout
 	for template: Node in UnitModelFactory._cache.values(): template.free()
 	UnitModelFactory._cache.clear()
 	print("BRAWL RENDERED: %d failures" % failures)
 	AudioMgr.request_quit(1 if failures else 0)
+
+## Whole production match contexts for the new geometry, normal/enlarged text, and touch HUD.
+func verify_recovery_stages(main: IBMainController) -> void:
+	for stage_id: StringName in [&"ib_flatform", &"ib_crucible", &"ib_skybridge"]:
+		main._show_setup()
+		for i: int in main._stage_opt.item_count:
+			if main._stage_opt.get_item_metadata(i) == stage_id: main._stage_opt.select(i)
+		main._rules_opt.select(2)
+		main._player_build.select(0)
+		main._foe_build.select(0)
+		main._on_fight_pressed()
+		await settle()
+		var match_view: IBMatchController = main._match_instance
+		check(match_view.stage_def.id == stage_id, "Production selector launches " + str(stage_id))
+		check(match_view._run.practice, "New maps retain practice settlement")
+		match_view._fighters[0].global_position = Vector3(-8, 1, 0)
+		match_view._fighters[1].global_position = Vector3(8, 1, 0)
+		for i: int in 40: await get_tree().physics_frame
+		match_view._touch.visible = true
+		for extent: Vector2i in [Vector2i(1280,720), Vector2i(1920,1080), Vector2i(1024,600), Vector2i(1024,768)]:
+			get_window().size = extent
+			await settle()
+			check(not match_view._status_label.get_global_rect().intersects(match_view._clock_label.get_global_rect()), "Recovery hint and clock do not overlap")
+			for region: Dictionary in match_view._touch._regions:
+				var pixels: Vector2 = region.rect.size * Vector2(extent)
+				check(pixels.x >= 48 and pixels.y >= 48, "Touch target physical dimensions " + str(extent))
+			await capture("movement-%s-%dx%d" % [stage_id,extent.x,extent.y])
+			print("BRAWL MOVEMENT RENDER: %s window=%s canvas=%s viewport=%s" % [stage_id,get_window().size,match_view.size,match_view._vp.size])
+			if stage_id == &"ib_crucible":
+				match_view._show_pause_menu()
+				var previous_floor := UITextStandard._min_physical_px_cache
+				UITextStandard._min_physical_px_cache = 20.0 # Simulated enlarged/handheld text, not device acceptance.
+				match_view._pause_overlay._on_help()
+				var help: Control = match_view._pause_overlay._help_menu
+				await settle()
+				check(preload("res://shared/ui/overlay_host.gd").is_active(help) and not preload("res://shared/ui/overlay_host.gd").is_active(match_view._pause_overlay), "Help owns the top modal above Pause")
+				var bodies := help.find_children("*", "RichTextLabel", true, false)
+				var buttons := help.find_children("*", "Button", true, false)
+				check(bodies.size() == 1 and buttons.size() == 1, "Recovery Help contains body and Back")
+				if not bodies.is_empty() and not buttons.is_empty():
+					var body := bodies[0] as RichTextLabel
+					var back := buttons[0] as Button
+					check(body.size.x > 400 and body.size.y > 200 and body.get_global_rect().end.y < back.get_global_rect().position.y, "Help body fits above Back")
+					body.grab_focus()
+					check(body.has_focus(), "Help prose receives controller/keyboard scroll focus")
+					await capture("movement-help-enlarged-%dx%d" % [extent.x,extent.y])
+					help._unhandled_input(InputEventAction.new()) # Unrelated input must leave Help open.
+					var cancel := InputEventAction.new()
+					cancel.action = &"ui_cancel"; cancel.pressed = true
+					help._unhandled_input(cancel)
+					check(help.is_queued_for_deletion(), "Help cancel remains available")
+				else: help.queue_free()
+				UITextStandard._min_physical_px_cache = previous_floor
+				match_view._resume_from_pause()
+				match_view._touch.visible = true
+		main._on_match_finished(stage_id,false)
+		await settle()
