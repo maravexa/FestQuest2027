@@ -15,5 +15,6 @@ func _notification(what: int) -> void:
 	for owner: Node in owners:
 		if owner.is_queued_for_deletion() or not owner is Control or not owner.is_visible_in_tree():
 			continue
+		if preload("res://shared/ui/overlay_host.gd").route_system_back(owner.get_viewport()): return
 		owner.request_system_pause()
 		return

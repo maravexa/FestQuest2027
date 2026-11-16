@@ -91,6 +91,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	z_index = 100
 	_build_preview_panel()
+	preload("res://shared/ui/overlay_host.gd").watch_inspection(self)
 	_apply_flank_widths()
 	hide_preview()
 	# Flipping the "?" toggle off mid-hover must also take down a preview already on screen.
@@ -212,7 +213,11 @@ func show_card_floating(card_instance: TCGCardInstance, hover_global_pos: Vector
 ## Show card detail immediately, filling this node's natural bounds.
 ## Used to embed this as a static detail view — no hover delay, no absolute positioning.
 ## Call again whenever the card data changes.
+func cancel_floating_preview() -> void:
+	if not _static_mode: hide_preview()
+
 func show_card_static(card: TCGCardInstance) -> void:
+	preload("res://shared/ui/overlay_host.gd").release(_preview_panel)
 	set_inspection_interactive(true)
 	_static_mode = true
 	_creature_panel.apply_guild_style(card.definition.faction)
@@ -393,6 +398,7 @@ func _build_gear_panel() -> VBoxContainer:
 func _show_pending() -> void:
 	if _pending_card == null:
 		return
+	preload("res://shared/ui/overlay_host.gd").own(_preview_panel, false, self, true)
 	var card: TCGCardInstance = _pending_card
 	var pos: Vector2 = _pending_pos
 	var is_hand: bool = _pending_is_hand

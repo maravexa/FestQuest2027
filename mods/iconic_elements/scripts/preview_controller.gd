@@ -40,6 +40,7 @@ func queue_presentation(model: Variant, at: Vector2, immediate := false) -> void
 		return
 	_click_preview = false
 	_pending_presentation = model
+	preload("res://shared/ui/overlay_host.gd").own(_preview_panel, false, self, true)
 	_pending_pos = at
 	_static_mode = false
 	if _preview_visible or immediate:

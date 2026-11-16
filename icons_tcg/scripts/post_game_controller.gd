@@ -208,6 +208,7 @@ var _manual_spin_btn: Button = null
 
 
 func _ready() -> void:
+	preload("res://shared/ui/overlay_host.gd").own(self)
 	# Tabbed: this screen's review outgrew a third of the screen. SPOILS OF WAR opens because it is
 	# the only tab with an action still owed.
 	build_frame(_COLUMN_TITLES, [], true)

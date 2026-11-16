@@ -25,6 +25,7 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func _ready() -> void:
+	preload("res://shared/ui/overlay_host.gd").own(self)
 	var focused := get_viewport().gui_get_focus_owner()
 	if focused != null: _return_focus = weakref(focused)
 	var catcher := ColorRect.new()
@@ -102,6 +103,7 @@ func _resize_popup() -> void:
 		minf(available.y, maxf(POPUP_MIN_SIZE.y, size.y * VIEWPORT_FILL)))
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not preload("res://shared/ui/overlay_host.gd").is_active(self): return
 	if event.is_action_pressed(&"ui_cancel"):
 		get_viewport().set_input_as_handled()
 		dismissed.emit()

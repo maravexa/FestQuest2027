@@ -82,6 +82,7 @@ func _ensure_sandbox_menus() -> void:
 	# z the dimmer stopped at the top of the hand and each menu lost its lowest rows behind the cards.
 	_debug_bg_catcher.z_index = MENU_Z_INDEX
 	_bc.add_child(_debug_bg_catcher)
+	preload("res://shared/ui/overlay_host.gd").own(_debug_bg_catcher, false)
 
 	_debug_spawn_menu = DebugSpawnMenu.new()
 	_debug_spawn_menu.visible = false
@@ -89,6 +90,7 @@ func _ensure_sandbox_menus() -> void:
 	_debug_spawn_menu.closed.connect(close_debug_menus)
 	_debug_spawn_menu.z_index = MENU_Z_INDEX + 1
 	_bc.add_child(_debug_spawn_menu)
+	preload("res://shared/ui/overlay_host.gd").own(_debug_spawn_menu, true)
 
 	_debug_creature_editor = DebugCreatureEditor.new()
 	_debug_creature_editor.visible = false
@@ -97,6 +99,7 @@ func _ensure_sandbox_menus() -> void:
 	_debug_creature_editor.closed.connect(close_debug_menus)
 	_debug_creature_editor.z_index = MENU_Z_INDEX + 1
 	_bc.add_child(_debug_creature_editor)
+	preload("res://shared/ui/overlay_host.gd").own(_debug_creature_editor, true)
 
 	_debug_hand_add_menu = DebugHandAddMenu.new()
 	_debug_hand_add_menu.visible = false
@@ -104,6 +107,7 @@ func _ensure_sandbox_menus() -> void:
 	_debug_hand_add_menu.closed.connect(close_debug_menus)
 	_debug_hand_add_menu.z_index = MENU_Z_INDEX + 1
 	_bc.add_child(_debug_hand_add_menu)
+	preload("res://shared/ui/overlay_host.gd").own(_debug_hand_add_menu, true)
 
 	_debug_player_editor = DebugPlayerEditor.new()
 	_debug_player_editor.visible = false
@@ -112,6 +116,7 @@ func _ensure_sandbox_menus() -> void:
 	_debug_player_editor.closed.connect(close_debug_menus)
 	_debug_player_editor.z_index = MENU_Z_INDEX + 1
 	_bc.add_child(_debug_player_editor)
+	preload("res://shared/ui/overlay_host.gd").own(_debug_player_editor, true)
 
 func open_debug_menu_for_slot(slot_index: int, is_front_row: bool, is_player: bool) -> void:
 	var creature: TCGCardInstance = _bc._get_creature_at(slot_index, is_front_row, is_player)

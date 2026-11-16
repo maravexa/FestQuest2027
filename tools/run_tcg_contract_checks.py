@@ -59,7 +59,12 @@ BUNDLED_MOD_CHECKS.add("elements_s25_refinement")
 BUNDLED_MOD_CHECKS.add("elements_extension")
 BUNDLED_MOD_CHECKS.add("elements_oracle_extension")
 BUNDLED_MOD_CHECKS.add("elements_s25_quanta")
+BUNDLED_MOD_CHECKS.add("owned_ui_battles")
+BUNDLED_MOD_CHECKS.add("mini_ui_round2")
 CHECKS = {
+    "mini_ui_round2": (["tools/verify_mini_ui_round2.tscn"], r"^MINI UI ROUND2: [0-9]+ checks; 0 failures$"),
+    "owned_ui_battles": (["tools/verify_owned_ui_battles.tscn"], r"^OWNED UI BATTLES: PASS \(0 failures\)$"),
+    "owned_ui_overlays": (["tools/verify_owned_ui_overlays.tscn"], r"^OWNED UI OVERLAYS: PASS \(0 failures\)$"),
     "campaign_arrow_gutters": (["tools/verify_campaign_arrow_gutters.tscn"], r"^CAMPAIGN ARROW GUTTERS: [0-9]+ checks; 0 failures$"),
     "elements_navigation_performance": (["tools/verify_elements_navigation_performance.tscn"], r"^ELEMENTS NAVIGATION PERFORMANCE: [0-9]+ checks; 0 failures$"),
     "elements_inventory_upgrade": (["tools/verify_elements_inventory_upgrade.tscn"], r"^ELEMENTS INVENTORY UPGRADE: [0-9]+ checks; 0 failures$"),

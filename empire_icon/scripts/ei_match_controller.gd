@@ -361,6 +361,8 @@ func _build_hud() -> void:
 	add_child(_touch_controls)
 	var move_actions: Array[StringName] = [&"ei_pan_left", &"ei_pan_right", &"ei_pan_up", &"ei_pan_down"]
 	var aim_actions: Array[StringName] = [&"ei_cursor_left", &"ei_cursor_right", &"ei_cursor_up", &"ei_cursor_down"]
+	_touch_controls.gui_exclusion = func(point: Vector2) -> bool:
+		return _building_panel != null and _building_panel.contains_viewport_point(point)
 	_touch_controls.setup(
 		move_actions,
 		{&"ei_select": "Select", &"ei_command": "Command", &"ei_cancel": "Cancel",

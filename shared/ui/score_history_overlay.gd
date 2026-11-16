@@ -77,6 +77,7 @@ func refresh(p_series: Dictionary) -> Error:
 
 
 func _ready() -> void:
+	preload("res://shared/ui/overlay_host.gd").own(self)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	z_index = int(options.get("z_index", 120))
@@ -392,6 +393,7 @@ func _layout_responsive() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not preload("res://shared/ui/overlay_host.gd").is_active(self): return
 	if event.is_action_pressed(&"ui_cancel"):
 		get_viewport().set_input_as_handled()
 		_close()
@@ -424,6 +426,7 @@ func _chart_help_text() -> String:
 	return controls + ("\n\n"+extra if not extra.is_empty() else "")
 
 func _input(event: InputEvent) -> void:
+	if not preload("res://shared/ui/overlay_host.gd").is_active(self): return
 	var previous := _help_mode
 	if event is InputEventScreenTouch or event is InputEventScreenDrag: _help_mode = "touch"
 	elif event is InputEventJoypadButton or event is InputEventJoypadMotion and absf(event.axis_value) > .25: _help_mode = "controller"

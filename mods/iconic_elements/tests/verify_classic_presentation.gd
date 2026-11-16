@@ -644,7 +644,7 @@ func run() -> void:
 	battle._identities[1].identity_clicked.emit(false)
 	await get_tree().process_frame
 	var profile_popup: StyledConfirmDialog = null
-	for child: Node in battle.get_children():
+	for child: Node in battle.find_children("*", "StyledConfirmDialog", true, false):
 		if child is StyledConfirmDialog:
 			profile_popup = child
 	var popup_texts: Array[String] = []

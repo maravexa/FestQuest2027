@@ -27,6 +27,9 @@ var _fighter_id: StringName = &""
 var _opponent_id: StringName = &""
 const PLAYER_COLOR := Color("55aaff")
 const OPPONENT_COLOR := Color("ff8855")
+var _player_build: OptionButton
+var _build_pages: Array[int]=[0,0]
+var _foe_build: OptionButton
 var _rules_opt: OptionButton
 var _ai_opt: OptionButton
 var _fight_button: Button
@@ -128,16 +131,16 @@ func _build_main_menu() -> void:
 	column.add_child(mods_btn)
 	_main_buttons.append(mods_btn)
 
+	var fighter_editor := _menu_button("FIGHTER EDITOR")
+	fighter_editor.pressed.connect(_open_fighter_editor)
+	column.add_child(fighter_editor)
+	_main_buttons.append(fighter_editor)
+
 	var editor_btn := _menu_button("STAGE EDITOR")
 	MenuStyle.style_dev_tool_button(editor_btn)
 	editor_btn.pressed.connect(_open_stage_editor)
 	column.add_child(editor_btn)
 	_main_buttons.append(editor_btn)
-
-	var help_btn := _menu_button("HELP")
-	help_btn.pressed.connect(func() -> void: load("res://icon_brawl/scripts/ui/ib_help_menu.gd").open_for(self))
-	column.add_child(help_btn)
-	_main_buttons.append(help_btn)
 
 	var exit_btn := _menu_button("EXIT")
 	MenuStyle.style_exit_button(exit_btn)
@@ -168,6 +171,13 @@ func _build_setup_screen() -> void:
 	column.add_child(seats)
 	_fighter_picker = _make_fighter_picker("PLAYER", PLAYER_COLOR, true, seats)
 	_opponent_picker = _make_fighter_picker("OPPONENT", OPPONENT_COLOR, false, seats)
+	_player_build = ThemedDropdown.make(&"brawl_menu")
+	_foe_build = ThemedDropdown.make(&"brawl_menu")
+	_player_build.item_selected.connect(_select_build_page.bind(0))
+	_foe_build.item_selected.connect(_select_build_page.bind(1))
+	_player_build.custom_minimum_size.y=44;_foe_build.custom_minimum_size.y=44
+	_fighter_picker.get_parent().add_child(_player_build)
+	_opponent_picker.get_parent().add_child(_foe_build)
 	_rules_opt = ThemedDropdown.make(&"brawl_menu")
 	for label: String in ["Standard · 3 stocks · 3 minutes", "Quick · 1 stock · 1 minute", "Training · unlimited"]:
 		_rules_opt.add_item(label)
@@ -213,7 +223,8 @@ func _make_fighter_picker(title: String, color: Color, player: bool, parent: Con
 		if player: _fighter_id = StringName(entry.key)
 		else: _opponent_id = StringName(entry.key)
 		picker.set_selection(str(entry.key))
-		_style_fighter_selection(picker, color))
+		_style_fighter_selection(picker, color)
+		_refresh_build_choices())
 	picker.tiles_rebuilt.connect(_style_fighter_selection.bind(picker, color))
 	return picker
 
@@ -257,9 +268,48 @@ func _refresh_fighter_choices() -> void:
 	_opponent_picker.current_key = str(_opponent_id)
 	_fighter_picker.set_entries(entries, true)
 	_opponent_picker.set_entries(entries, true)
+	_refresh_build_choices()
 	_fight_button.disabled = ids.is_empty()
 	_fight_button.text = "FIGHT" if not ids.is_empty() else "ADD ICONS TO ROSTER"
 
+
+func _select_build_page(index: int, seat: int) -> void:
+	var field: OptionButton=[_player_build,_foe_build][seat]
+	var data: Variant=field.get_item_metadata(index)
+	if data is Dictionary:
+		_build_pages[seat]=int(data.page)
+		_refresh_build_choices()
+
+func _refresh_build_choices() -> void:
+	if _player_build==null or _foe_build==null:return
+	var library=preload("res://icon_brawl/data/ib_fighter_library.gd")
+	var definitions: Array[Dictionary]=library.definitions()
+	for seat: int in 2:
+		var field: OptionButton=[_player_build,_foe_build][seat]
+		var card_id: StringName=[_fighter_id,_opponent_id][seat]
+		var previous: Variant=field.get_item_metadata(field.selected) if field.selected>=0 else ""
+		if previous is Dictionary:previous=""
+		var builds: Array[Dictionary]=[]
+		for data: Dictionary in definitions:
+			if str(data.card_id)==str(card_id):builds.append(data)
+		var pages:=maxi(1,ceili(float(builds.size())/6.0));_build_pages[seat]=clampi(_build_pages[seat],0,pages-1)
+		field.clear();field.add_item("Card moves");field.set_item_metadata(0,"")
+		for i: int in range(_build_pages[seat]*6,mini(builds.size(),(_build_pages[seat]+1)*6)):
+			var data: Dictionary=builds[i]
+			field.add_item(data.name);field.set_item_metadata(field.item_count-1,data.id)
+			if data.id==previous:field.selected=field.item_count-1
+		if _build_pages[seat]>0:
+			field.add_item("Previous builds…");field.set_item_metadata(field.item_count-1,{"page":_build_pages[seat]-1})
+		if _build_pages[seat]+1<pages:
+			field.add_item("More builds…");field.set_item_metadata(field.item_count-1,{"page":_build_pages[seat]+1})
+
+func _open_fighter_editor() -> void:
+	if _editor_instance!=null:return
+	_menu.hide();_setup.hide()
+	if _profile_bar!=null:_profile_bar.hide()
+	_editor_instance=load("res://icon_brawl/scripts/ui/ib_fighter_editor.gd").new()
+	add_child(_editor_instance)
+	_editor_instance.closed.connect(_on_editor_closed)
 
 func _make_stage_option() -> OptionButton:
 	_stage_opt = ThemedDropdown.make(&"brawl_menu")
@@ -339,6 +389,8 @@ func _on_fight_pressed() -> void:
 		"season_filter": season_filter,
 		"fighter_id": _fighter_id,
 		"opponent_id": _opponent_id,
+		"fighter_definition": preload("res://icon_brawl/data/ib_fighter_library.gd").get_definition(str(_player_build.get_item_metadata(_player_build.selected))),
+		"opponent_definition": preload("res://icon_brawl/data/ib_fighter_library.gd").get_definition(str(_foe_build.get_item_metadata(_foe_build.selected))),
 		"stocks": 1 if _rules_opt.selected == 1 else 3,
 		"time_limit": 60 if _rules_opt.selected == 1 else 180,
 		"training": _rules_opt.selected == 2,

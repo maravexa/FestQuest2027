@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "a536ef6f1331af26e095ed04bf8533efd8dde601b9bf89c025828b35e22c19ca"
+      "sha256": "e60211100f43f3e988e15070989bd2066de91c07338cc9cb1ab8b21f383fbdf8"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -15,6 +15,54 @@
     }
   },
   "entries": [
+    {
+      "id": "tcg:mini_ui_round2",
+      "runner": "tcg",
+      "selector": "mini_ui_round2",
+      "label": "Mini ui round2",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_mini_ui_round2.tscn"
+        ]
+      ],
+      "marker": "^MINI UI ROUND2: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:owned_ui_battles",
+      "runner": "tcg",
+      "selector": "owned_ui_battles",
+      "label": "Owned ui battles",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_owned_ui_battles.tscn"
+        ]
+      ],
+      "marker": "^OWNED UI BATTLES: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:owned_ui_overlays",
+      "runner": "tcg",
+      "selector": "owned_ui_overlays",
+      "label": "Owned ui overlays",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_owned_ui_overlays.tscn"
+        ]
+      ],
+      "marker": "^OWNED UI OVERLAYS: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
     {
       "id": "tcg:campaign_arrow_gutters",
       "runner": "tcg",

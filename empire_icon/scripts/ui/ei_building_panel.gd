@@ -15,6 +15,7 @@ class_name EIBuildingPanel
 extends RefCounted
 
 var reserved_height: Callable = Callable()
+var _pager: VBoxContainer
 var _body: VBoxContainer
 
 var world: EIWorld = null
@@ -62,6 +63,10 @@ func setup(p_world: EIWorld, p_hud: Control, camera_getter: Callable, on_action:
 	_open_research = open_research
 
 
+func contains_viewport_point(point: Vector2) -> bool:
+	return is_instance_valid(_rename_modal) or (is_open() and _panel.get_global_rect().has_point(point))
+
+
 func is_open() -> bool:
 	return _panel != null and is_instance_valid(_panel)
 
@@ -94,6 +99,7 @@ func open_building(building) -> void:
 	# ring); deselecting on close() hides the flag again.
 	building.set_selected(true)
 	_panel = PanelContainer.new()
+	_panel.z_index = 1 # Above the field touch regions; this remains a non-pausing action panel.
 	MenuStyle.apply_popup_panel(_panel)
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	hud.add_child(_panel)
@@ -107,6 +113,7 @@ func open_ship(ship) -> void:
 		return
 	_ship = ship
 	_panel = PanelContainer.new()
+	_panel.z_index = 1 # Above the field touch regions; this remains a non-pausing action panel.
 	MenuStyle.apply_popup_panel(_panel)
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	hud.add_child(_panel)
@@ -123,6 +130,7 @@ func open_unit(unit) -> void:
 		return
 	_unit = unit
 	_panel = PanelContainer.new()
+	_panel.z_index = 1 # Above the field touch regions; this remains a non-pausing action panel.
 	MenuStyle.apply_popup_panel(_panel)
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	hud.add_child(_panel)
@@ -697,17 +705,20 @@ func _build_garrison_panel(vb: VBoxContainer, b) -> void:
 		vb.add_child(none)
 		return
 
-	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 4)
-	grid.add_theme_constant_override("v_separation", 4)
-	vb.add_child(grid)
+	# Separate visual rows let dense ship/building garrisons page without splitting portraits.
+	var grid: GridContainer = null
 	for u in b.garrisoned:
 		if not is_instance_valid(u):
 			continue
-		var p := _garrison_portrait(u)
-		p.pressed.connect(_on_ungarrison.bind(b, u))
-		grid.add_child(p)
+		if grid == null or grid.get_child_count() == 4:
+			grid = GridContainer.new()
+			grid.columns = 4
+			grid.add_theme_constant_override("h_separation", 4)
+			grid.add_theme_constant_override("v_separation", 4)
+			vb.add_child(grid)
+		var portrait := _garrison_portrait(u)
+		portrait.pressed.connect(_on_ungarrison.bind(b, u))
+		grid.add_child(portrait)
 
 	var hint := Label.new()
 	hint.text = "Click a portrait to release"
@@ -856,6 +867,7 @@ func _open_rename(entity, default_name: String) -> void:
 		return
 	_close_rename()
 	var holder := Control.new()
+	holder.z_index = 2 # The action panel is local layer 1; its own modal must cover it.
 	holder.set_anchors_preset(Control.PRESET_FULL_RECT)
 	holder.mouse_filter = Control.MOUSE_FILTER_STOP
 	hud.add_child(holder)
@@ -1102,7 +1114,8 @@ func _position(target) -> void:
 	var reserve: float = float(reserved_height.call()) if reserved_height.is_valid() else 0.0
 	var available_height: float = maxf(80.0, vp.y - reserve - 58.0)
 	if is_instance_valid(_body):
-		var content_size: Vector2 = _body.get_combined_minimum_size() + _panel.get_theme_stylebox("panel").get_minimum_size()
+		if is_instance_valid(_pager): _pager.fit(available_height - _panel.get_theme_stylebox("panel").get_minimum_size().y)
+		var content_size: Vector2 = _pager.get_combined_minimum_size() + _panel.get_theme_stylebox("panel").get_minimum_size()
 		_panel.size = Vector2(minf(maxf(240.0, content_size.x), vp.x - 16.0), minf(content_size.y, available_height))
 	var sz: Vector2 = _panel.size
 	var p := Vector2(vp.x - sz.x - 16.0, 80.0)  # default: top-right
@@ -1116,12 +1129,9 @@ func _position(target) -> void:
 	_panel.position = p
 
 
-## Keep tall garrison/production lists reachable above the command bar on short screens.
+## Pages keep every action reachable without requiring a wheel or swipe.
 func _attach_body(body: VBoxContainer) -> void:
 	_body = body
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(220, 40)
-	scroll.follow_focus = true
-	_panel.add_child(scroll)
-	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(body)
+	_pager = preload("res://empire_icon/scripts/ui/ei_action_pages.gd").new()
+	_panel.add_child(_pager)
+	_pager.configure(body)

@@ -163,6 +163,7 @@ func _on_cancel() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not preload("res://shared/ui/overlay_host.gd").is_active(self): return
 	if not visible:
 		return
 	if event.is_action_pressed(&"ui_cancel"):
@@ -170,6 +171,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_on_cancel()
 
 func _ready() -> void:
+	preload("res://shared/ui/overlay_host.gd").own(self)
 	resized.connect(func() -> void: _layout_keyboard())
 	_layout_keyboard()
 

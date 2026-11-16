@@ -167,3 +167,20 @@ func create_currency_tracker() -> Control:
 	tracker.initial_currency = true
 	tracker.configure(load(ROOT + "scripts/progression_policy.gd").chart_entries(progress), int(progress.get("score", 0)), current)
 	return tracker
+
+## Launcher reads committed metadata only: no catalogue/native loading or account repair.
+func launcher_progress() -> String:
+	if not ProfileMgr.has_profile(): return "Cards unlocked: 0 · Score: 0 · Wins: 0 · Matches: 0"
+	var result: Dictionary = preload("res://shared/util/profile_json.gd").read(ProfileMgr.get_profile_path("iconic_elements_collection.json"))
+	if int(result.error) != OK: return "Progress unavailable"
+	var state: Dictionary = result.data
+	var owned: Dictionary = state.get("owned", {}) if state.get("owned", {}) is Dictionary else {}
+	var progress: Dictionary = state.get("progression", {}) if state.get("progression", {}) is Dictionary else {}
+	var wins := 0
+	var counts: Dictionary = progress.get("wins", {}) if progress.get("wins", {}) is Dictionary else {}
+	for value in counts.values():
+		if value is int or value is float: wins += int(value)
+	var unlocked := 0
+	for value in owned.values():
+		if (value is int or value is float) and int(value) > 0: unlocked += 1
+	return "Cards unlocked: %d · Score: %d · Wins: %d · Matches: %d" % [unlocked,int(progress.get("score",0)),wins,int(progress.get("match_count",0))]

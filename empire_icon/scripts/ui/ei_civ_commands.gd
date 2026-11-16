@@ -71,7 +71,7 @@ static func levelup_or_queue(st: EIFactionState) -> void:
 ## centered title sits above the cost the button encompasses); the command-center popup copies have no
 ## such meta and fall back to the Button's own text. Keeps the updaters layout-agnostic.
 static func _set_btn_title(btn: Button, text: String) -> void:
-	var tl: Variant = btn.get_meta("title_label", null)
+	var tl: Variant = btn.get_meta("title_label") if btn.has_meta("title_label") else null
 	if tl != null and is_instance_valid(tl):
 		(tl as Label).text = text
 	else:

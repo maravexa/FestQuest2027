@@ -145,6 +145,7 @@ func _ready() -> void:
 	touch.queue_free(); training.queue_free()
 	await get_tree().process_frame
 	failures += await load("res://tools/verify_brawl_balance.gd").new().run(self)
+	failures += await load("res://tools/verify_brawl_fighters.gd").new().run(self)
 	await get_tree().create_timer(0.6).timeout
 	for template: Node in UnitModelFactory._cache.values(): template.free()
 	UnitModelFactory._cache.clear()

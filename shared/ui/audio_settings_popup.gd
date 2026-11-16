@@ -31,6 +31,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	preload("res://shared/ui/overlay_host.gd").own(self)
 	(_panel._rows[&"master"]["slider"] as HSlider).grab_focus.call_deferred()
 
 ## Convenience constructor: builds the popup, parents it to `host` and returns it.
@@ -157,6 +158,7 @@ func _close() -> void:
 ## Handled in _input rather than _unhandled_input so this popup consumes Esc before the screen
 ## underneath, which would otherwise navigate away behind it.
 func _input(event: InputEvent) -> void:
+	if not preload("res://shared/ui/overlay_host.gd").is_active(self): return
 	if not visible:
 		return
 	if event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo \

@@ -183,7 +183,8 @@ func build() -> void:
 	bottom_bar.anchor_bottom = 1.0
 	bottom_bar.offset_top = -BOTTOM_BAR_HEIGHT
 	bottom_bar.offset_bottom = 0.0
-	bottom_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	bottom_bar.mouse_force_pass_scroll_events = false
 	_root.add_child(bottom_bar)
 
 	# Hidden holder for the build buttons' 3D model thumbnails (off-screen SubViewports). Their
@@ -225,6 +226,10 @@ func build() -> void:
 	_tabs.visible = false
 	_root.add_child(_tabs)
 	_root.resized.connect(_layout_sections)
+	var window := _root.get_window()
+	window.size_changed.connect(_layout_sections)
+	_root.tree_exiting.connect(func() -> void:
+		if window.size_changed.is_connected(_layout_sections): window.size_changed.disconnect(_layout_sections))
 
 	_build_building_grid(left_section)
 	_build_center_cluster(center_section)
@@ -236,7 +241,13 @@ func build() -> void:
 func _layout_sections() -> void:
 	if not is_instance_valid(_root): return
 	var previous_height: float = reserved_height
-	var compact: bool = _root.size.x < 1600.0
+	var compact: bool = minf(_root.size.x, _root.get_window().size.x) < 1600.0
+	# A wide logical canvas can still have enlarged type. Preserve complete real names.
+	var wide_cell_width := (_root.size.x / 3.0 - SECTION_PAD * 2.0 - BTN_GRID_SEP * 3.0) / 4.0 - 8.0
+	for entry: Dictionary in _build_entries:
+		var label: Label = entry.name_label
+		if label.get_theme_font("font").get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.get_theme_font_size("font_size")).x > wide_cell_width:
+			compact = true
 	for section: Control in _section_nodes:
 		var parent: Node = _tabs if compact else _sections
 		if section.get_parent() != parent:
@@ -297,7 +308,7 @@ func _add_btn_name_strip(content: Control) -> Label:
 
 
 ## Responsive caption minima grow upward inside the clipped button, reserving the
-## same measured space from art/costs. Keep both default rows visible before scrolling.
+## same measured space from art/costs. Both default rows stay visible.
 func _fit_btn_name_strip(button: Button, name_label: Label, icon: Control, cost: RichTextLabel = null, cost_lines: int = 1) -> void:
 	var fit := func() -> void:
 		if not is_instance_valid(button) or not is_instance_valid(name_label): return
@@ -309,11 +320,6 @@ func _fit_btn_name_strip(button: Button, name_label: Label, icon: Control, cost:
 			cost.offset_bottom = -height
 			var line_height: float = cost.get_theme_font("normal_font").get_height(cost.get_theme_font_size("normal_font_size"))
 			button.custom_minimum_size.y = maxf(66.0, BUILD_COST_TOP_OFFSET + line_height * maxi(1, cost_lines) + height + 4.0)
-			var grid := button.get_parent() as GridContainer
-			if grid != null and grid.get_parent() is ScrollContainer:
-				var row_height := 66.0
-				for cell: Control in grid.get_children(): row_height = maxf(row_height, cell.get_combined_minimum_size().y)
-				(grid.get_parent() as ScrollContainer).custom_minimum_size.y = row_height * 2.0 + grid.get_theme_constant("v_separation")
 	name_label.minimum_size_changed.connect(fit)
 	if cost != null: cost.theme_changed.connect(fit)
 	fit.call_deferred()
@@ -405,31 +411,31 @@ func _build_building_grid(parent: Control) -> void:
 	_build_panel_style = _make_button_grid_panel_style()
 	panel.add_theme_stylebox_override("panel", _build_panel_style)
 	parent.add_child(panel)
-	var grid := GridContainer.new()
-	grid.columns = 4
-	# Separation gaps + the panel's content margin show the civ-colored fill → a thick civ border between
-	# every button (see _make_button_grid_panel_style).
-	grid.add_theme_constant_override("h_separation", BTN_GRID_SEP)
-	grid.add_theme_constant_override("v_separation", BTN_GRID_SEP)
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(scroll)
-	scroll.add_child(grid)
 	var specs: Array[Dictionary] = BUILDING_GRID.duplicate(true)
 	for def: EIBuildingDef in EILibrary.building_defs():
-		if not BUILDING_GRID.any(func(spec: Dictionary) -> bool: return spec["id"] == def.id):
+		if EILibrary.mod_id_for_building(def.id) == "example_ei": continue
+		if not specs.any(func(spec: Dictionary) -> bool: return spec["id"] == def.id):
 			specs.append({"id": def.id, "badge": ""})
-	grid.custom_minimum_size.y = ceilf(float(specs.size()) / 4.0) * 66.0
-	for spec: Dictionary in specs:
-		if spec["id"] == &"_idle":
-			grid.add_child(_make_idle_cell(spec["badge"]))
-		else:
-			grid.add_child(_make_building_cell(spec))
+	# Eight real commands fit two rows. Additional authored/mod choices get explicit
+	# pages rather than a wheel-only strip or silently missing controls.
+	var pages: TabContainer = null
+	if specs.size() > 8:
+		pages = TabContainer.new()
+		pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pages.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		panel.add_child(pages)
+	for start in range(0, specs.size(), 8):
+		var grid := GridContainer.new()
+		grid.name = "Build %d" % (start / 8 + 1)
+		grid.columns = 4
+		grid.add_theme_constant_override("h_separation", BTN_GRID_SEP)
+		grid.add_theme_constant_override("v_separation", BTN_GRID_SEP)
+		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		(pages if pages != null else panel).add_child(grid)
+		for spec: Dictionary in specs.slice(start, mini(start + 8, specs.size())):
+			grid.add_child(_make_idle_cell(spec["badge"]) if spec["id"] == &"_idle" else _make_building_cell(spec))
 
 
 ## One building cell: a stretching button with the building image anchored LEFT, the faction-resolved
@@ -882,6 +888,7 @@ func _refresh_build_names() -> void:
 		var name_label: Label = entry["name_label"]
 		name_label.text = EILibrary.display_name_for(def, world.player_faction)
 		icon.texture = _building_button_texture(def)
+	_layout_sections.call_deferred()
 
 
 ## Resolve a building's display image (cached per id, shared with the hover details popup): an editor-

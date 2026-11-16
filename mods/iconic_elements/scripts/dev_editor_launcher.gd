@@ -20,6 +20,7 @@ static func open_faction_editor(host: Node, profile_bar: Node) -> void:
 		editor.queue_free()
 		open_particle_editor.call_deferred(host))
 	host.get_viewport().add_child(editor)
+	preload("res://shared/ui/overlay_host.gd").own(editor, true, host)
 
 
 static func open_particle_editor(host: Node) -> void:

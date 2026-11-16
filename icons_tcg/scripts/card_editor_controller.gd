@@ -1396,6 +1396,7 @@ func _sync_overlay_layer_visibility() -> void:
 	_overlay_layer.visible = shown
 	if not shown:
 		_close_card_picker()
+		_close_asset_fullscreen()
 
 # ===========================================================================
 # Summary panel (stat overview + card comparison)
@@ -1454,6 +1455,7 @@ func _ensure_fullscreen_overlay() -> void:
 	_fullscreen_overlay = FullscreenReparentOverlay.new()
 	_fullscreen_overlay.close_requested.connect(_close_asset_fullscreen)
 	_ensure_overlay_layer().add_child(_fullscreen_overlay)
+	preload("res://shared/ui/overlay_host.gd").own(_fullscreen_overlay, true, self)
 
 # ===========================================================================
 # Preview refresh
@@ -3401,6 +3403,8 @@ func _refresh_card_picker() -> void:
 ## ESC closes the open transient overlay (handled here since these overlays are plain Controls). The
 ## summary panel handles its own ESC; here we cover the asset fullscreen and the card picker.
 func _unhandled_key_input(event: InputEvent) -> void:
+	var modal: Control = preload("res://shared/ui/overlay_host.gd").for_viewport(get_viewport()).top_modal()
+	if modal != null and modal != _card_picker and modal != _fullscreen_overlay and not modal.is_ancestor_of(self): return
 	var key: InputEventKey = event as InputEventKey
 	if key == null or not key.pressed or key.echo or key.keycode != KEY_ESCAPE:
 		return

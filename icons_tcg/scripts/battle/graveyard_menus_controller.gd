@@ -62,6 +62,7 @@ func setup_conjure_menu() -> void:
 	# z the dimmer stopped at the top of the hand and the menu's lowest row was painted away by it.
 	_conjure_bg_catcher.z_index = MENU_Z_INDEX
 	_bc.add_child(_conjure_bg_catcher)
+	preload("res://shared/ui/overlay_host.gd").own(_conjure_bg_catcher, false)
 
 	_conjure_menu = ConjureSelectMenu.new()
 	_conjure_menu.visible = false

@@ -98,13 +98,14 @@ func _run() -> void:
 	_match._world.simulation_enabled = false
 	var previous: Control = _match._touch_controls
 	_touch = SimulatedTouchControls.new()
+	_touch.gui_exclusion = previous.gui_exclusion
 	_touch.setup(previous._move, previous._buttons, previous._aim)
 	previous.queue_free()
 	_match.add_child(_touch)
 	_match._touch_controls = _touch
 	_match._layout_touch_controls()
 	await _frames()
-	for dimensions: Vector2i in [Vector2i(1280, 720), Vector2i(1024, 768), Vector2i(1024, 600)]:
+	for dimensions: Vector2i in [Vector2i(1920, 1080), Vector2i(1280, 720), Vector2i(1024, 768), Vector2i(1024, 600)]:
 		get_window().size = dimensions
 		get_window().content_scale_size = dimensions
 		await _frames(8)
@@ -141,6 +142,28 @@ func _gestures(dimensions: Vector2i) -> void:
 		var label: Label = entry.name_label
 		labels_contained = labels_contained and button.get_global_rect().encloses(label.get_global_rect()) and screen.encloses(label.get_global_rect())
 	_check(labels_contained, "every production build-name label fits inside its button and viewport")
+	# The actual HQ popup keeps every existing command reachable above the live HUD.
+	_match._building_panel.open_building(world.player_state().hq)
+	await _frames(8)
+	var popup := _match._building_panel
+	_check(popup._panel.find_children("*", "ScrollContainer", true, false).is_empty(), "production HQ actions never scroll")
+	for page in popup._pager._pages.size():
+		popup._position(world.player_state().hq)
+		await _frames(3)
+		_check(popup._panel.get_global_rect().end.y <= dimensions.y - _match._hud_component.reserved_height, "HQ page stays above production command bar")
+		for button: Button in popup._panel.find_children("*", "Button", true, false):
+			if button.is_visible_in_tree():
+				_check(screen.encloses(button.get_global_rect()), "production HQ action stays reachable: " + button.text)
+		_touch.reset()
+		_finger(17, popup._panel.get_global_rect().get_center(), true)
+		_check(_touch._fingers.is_empty(), "touch on an entity action panel cannot start a field gesture")
+		_finger(17, popup._panel.get_global_rect().get_center(), false)
+		popup._close_rename()
+		await _frames()
+		await _shot("empire-%dx%d-hq-page-%d" % [dimensions.x, dimensions.y, page + 1])
+		if page + 1 < popup._pager._pages.size(): popup._pager._next.pressed.emit()
+	popup.close()
+	await _frames()
 	var camera := _match._rig.get_camera()
 	var units: Array = world.get_units(world.player_faction)
 	var visible_units := 0
@@ -255,6 +278,6 @@ func _gestures(dimensions: Vector2i) -> void:
 	contexts_completed += 1
 
 func _finish() -> void:
-	_check(contexts_completed == 3 and checks >= 76, "rendered fixture completed all three production viewport contexts")
+	_check(contexts_completed == 4 and checks >= 100, "rendered fixture completed all four production viewport contexts")
 	print("EMPIRE RENDERED: %s (%d failures)" % ["PASS" if failures == 0 else "FAIL", failures])
 	AudioMgr.request_quit(0 if failures == 0 else 1)

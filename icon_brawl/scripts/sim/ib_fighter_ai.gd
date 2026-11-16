@@ -106,6 +106,12 @@ func decide(me, foe, stage, enabled: bool, delta: float) -> void:
 	# On-stage neutral: keep facing the foe (so an attack swings the right way).
 	me.ai_face(to_foe)
 
+	# Zoners threaten at range when their projectile special is affordable.
+	if me.fighter_definition.get("archetype") == "zoner" and me.meter_ratio() >= 0.4 and dist > 3.5 and dist < 12.0:
+		if _action_cd <= 0.0:
+			_attack_with(2)
+		return
+
 	# 4. DEFEND — the foe's attack is live and close: shield, or (higher difficulty) roll away.
 	if dist < THREAT_RANGE and foe.is_attack_active():
 		if difficulty >= 3 and _coin(0.45):

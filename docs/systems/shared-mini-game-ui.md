@@ -126,3 +126,38 @@ standalone navigation from the context.
 
 See [ADR 0102](../architecture/decisions/0102-authoritative-opening-presentation.md) and
 [ADR 0103](../architecture/decisions/0103-mini-game-ui-descriptors.md) for the authority boundaries.
+
+## Owned overlay scopes
+
+TCG and Elements overlays use `shared/ui/overlay_host.gd`; see
+[ADR 0198](../architecture/decisions/0198-owned-ui-overlay-scopes.md).
+Register a full-viewport modal with `own(surface)` after mounting it. For an external
+launcher, pass its actual lifetime owner as the third argument. Embedded editor panels
+are content, not independently registered scopes. Register passive backdrops with
+`own(backdrop, false)` and let the associated modal own focus. Card inspection uses
+passive registration with retirement on the next modal. Keep game pause/clock decisions
+in the existing match controller.
+
+Run the `owned_ui_overlays` selector for shared scope behavior. Its synthetic Back and
+mouse checks are separate from physical Android acceptance.
+
+## Icons Mini game covers
+
+The carousel keeps the existing selection, launch, swipe and Mods/Back routes.
+Each square contains its name, live descriptor progress and game-owned achievement
+count on a translucent black panel. Core progress continues to come from trusted
+plugin descriptions. The reviewed Iconic Elements provider offers a read-only
+`launcher_progress()` summary of its owned profile document; the launcher never
+loads a season/native catalogue or repairs an account to render a cover.
+
+Original generated cover art and prompt provenance live in
+`icons_mini/assets/game_tiles/`. Existing card, mod and character assets are not
+replaced. PNG originals are retained; Godot imports cap these cover textures at
+512 pixels. Missing artwork on a newly registered plugin still leaves a named,
+selectable tile with progress metadata.
+
+IconsTD exposes its existing Map/Card and Particle editors through a single
+`EDITOR` title action and an owned chooser. Developer-tool visibility and editor
+unsaved-change guards retain their existing owners. The Particle Editor's tower
+preview factory is supplied through its card-preview seam. Overlay reparenting
+must not be mistaken for the editor being destroyed.

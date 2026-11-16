@@ -192,6 +192,48 @@ var _run_speed: float = BASE_RUN_SPEED
 var _special_element: int = Constants.ElementType.PHYSICAL
 ## The frame-data move table for this fighter (AttackKind → IBAttackDef), cached from IBMoveLibrary.
 var _moves: Dictionary = {}
+var fighter_definition: Dictionary = {}
+var _context_moves: Dictionary = {}
+var _max_jumps := MAX_JUMPS
+var _jump_velocity := JUMP_VELOCITY
+var _air_control := AIR_CONTROL
+var _pulse_time := 0.0
+var _pulse_index := 0
+var _grab_reach_scale := 1.0
+var _throw_scale := 1.0
+
+func configure_fighter(data: Dictionary) -> bool:
+	var catalog = preload("res://icon_brawl/data/ib_fighter_catalog.gd")
+	if not fighter_definition.is_empty() or not catalog.errors(data).is_empty() or str(data.card_id) != str(definition.id): return false
+	fighter_definition = data.duplicate(true)
+	var arch: Dictionary = catalog.ARCHETYPES[data.archetype]
+	_run_speed *= float(arch.run) * float(data.run_scale)
+	_attack_strength *= float(arch.attack)
+	_jump_velocity *= float(arch.jump) * float(data.jump_scale)
+	_air_control *= 1.25 if data.ability == "air_control" else 1.0
+	_max_jumps = MAX_JUMPS + (1 if data.ability == "extra_jump" else 0)
+	_jumps_left = _max_jumps
+	damage_model._weight *= float(arch.weight) * float(data.weight_scale)
+	_special_element = int(data.element)
+	if data.archetype=="heavy":
+		_grab_reach_scale=1.2
+		_throw_scale=1.15
+	for slot: String in catalog.slots(): _context_moves[slot] = catalog.resolve(fighter_definition, slot)
+	if _model != null:
+		# Material tint is presentation only; body collision remains the standard capsule.
+		for node: Node in _model.find_children("*", "MeshInstance3D", true, false):
+			var mesh := node as MeshInstance3D
+			var material: Material = mesh.get_active_material(0)
+			if material is StandardMaterial3D:
+				var copy := material.duplicate() as StandardMaterial3D
+				copy.albedo_color *= Color.html(data.color)
+				mesh.material_override = copy
+	return true
+
+func resolved_move(kind: int, direction: int) -> IBAttackDef:
+	var slot := "%d:%d:%d" % [0 if is_on_floor() else 1, kind, direction]
+	return _context_moves.get(slot, _moves.get(kind))
+
 
 # --- runtime ---
 ## +1 facing right, -1 facing left (the side-attack + model yaw use it).
@@ -327,6 +369,7 @@ func setup(card: CardDefinition, player_owned: bool, world_ctrl, stage_ref: IBSt
 
 	if player_owned:
 		input = IBPlayerInput.new()
+		input.reset()
 	else:
 		input = IBFighterAI.new()
 
@@ -460,7 +503,7 @@ func _physics_process(delta: float) -> void:
 	# Horizontal movement by state. A dodge owns its own velocity; stun applies Directional Influence (the
 	# player curves the launch) + buffers a tech; shieldstun bleeds its pushback; a held direction runs; a
 	# grounded attack/grab roots you (the whiff is punishable); an aerial attack keeps its drift.
-	var control: float = 1.0 if is_on_floor() else AIR_CONTROL
+	var control: float = 1.0 if is_on_floor() else _air_control
 	if dodging:
 		pass
 	elif stunned:
@@ -483,11 +526,11 @@ func _physics_process(delta: float) -> void:
 
 	# Jumps (double): reset on the ground (re-arms the air-dodge + the up-special recovery). Spend per press.
 	if is_on_floor():
-		_jumps_left = MAX_JUMPS
+		_jumps_left = _max_jumps
 		_air_dodge_used = false
 		_recovery_used = false
 	if want_jump and _jumps_left > 0:
-		velocity.y = JUMP_VELOCITY
+		velocity.y = _jump_velocity
 		_jumps_left -= 1
 
 	# Gravity + fast-fall (reduced gravity during an air-dodge's float), clamped to terminal speed.
@@ -524,6 +567,9 @@ func _physics_process(delta: float) -> void:
 	_update_facing_visual(delta)
 	if _shield != null:
 		_shield.tick(delta)
+		if fighter_definition.get("ability") == "shield_regen" and not _shield_active and _shield._regen_cd <= 0:
+			_shield.current_shield = minf(_shield.max_shield, _shield.current_shield + 3.0 * delta)
+	if fighter_definition.get("ability") == "meter_flow": add_meter(2.0 * delta)
 	_drive_animator(delta)
 	_check_blast_ko()
 
@@ -585,14 +631,14 @@ func _can_attack() -> bool:
 func _begin_attack(kind: int, dir: int) -> void:
 	if not _can_attack():
 		return
-	var move: IBAttackDef = _moves.get(kind, null)
+	var move: IBAttackDef = resolved_move(kind, dir)
 	if move == null:
 		return
 	# Up-special in the air is a recovery move: one upward boost per airtime (free; the attack itself still
 	# needs meter below).
 	if kind == AttackKind.SPECIAL and dir == AttackDir.UP and not is_on_floor() and not _recovery_used:
 		_recovery_used = true
-		velocity.y = RECOVERY_BOOST
+		velocity.y = move.recovery_boost
 		velocity.x += float(_facing) * RECOVERY_DRIFT
 	# The special spends meter to fire its attack; with too little it does nothing (the recovery boost above,
 	# if any, already applied).
@@ -643,19 +689,21 @@ func _release_charge() -> void:
 func _start_swing(move: IBAttackDef, dir: int, charge: float) -> void:
 	_iframe_time = 0.0
 	_current_move = move
+	_pulse_time = 0.0
+	_pulse_index = 0
 	_current_attack_dir = dir
 	_swing_charge = charge
 	_swing_hit.clear()
 	live_hitbox = {}
-	var anim: StringName = _anim_for(move.kind)
+	var anim: StringName = HumanoidClipMap.CAST if move.delivery == &"projectile" else _anim_for(move.kind)
 	if _animator != null and anim != &"":
 		_animator.request_action(anim, move.total_time())
 	if match_ctrl != null and match_ctrl.get("_audio") != null:
-		if move.kind == AttackKind.SPECIAL:
+		if move.kind == AttackKind.SPECIAL and str(move.presentation.get("cast_sound", "")) == "":
 			var ability := profile.get_special()
 			if ability != null and ability.cast_sound_id not in [&"", &"__none__"]:
 				match_ctrl._audio.cue(ability.cast_sound_id)
-		else: match_ctrl._audio.cue(&"attack_miss")
+		elif move.kind != AttackKind.SPECIAL and str(move.presentation.get("cast_sound", "")) == "": match_ctrl._audio.cue(&"attack_miss")
 	_enter_attack_state(AttackState.STARTUP)
 
 
@@ -669,8 +717,14 @@ func _enter_attack_state(state: int) -> void:
 		AttackState.ACTIVE:
 			_attack_state_time = _current_move.active
 			_refresh_live_hitbox()
+			if _current_move.dash_speed > 0.0: velocity.x = float(_facing) * _current_move.dash_speed
+			if _current_move.delivery == &"projectile" and match_ctrl != null:
+				match_ctrl.spawn_projectile(self, live_hitbox.duplicate(true))
+				live_hitbox = {}
 			if _current_move.kind == AttackKind.SPECIAL:
 				_spawn_special_cast_fx()
+			elif not _current_move.presentation.is_empty() and match_ctrl != null:
+				match_ctrl.present_cast(global_position + Vector3.UP * 0.9,Constants.ElementType.PHYSICAL,_current_move.presentation)
 		AttackState.RECOVERY:
 			_attack_state_time = _current_move.recovery
 			live_hitbox = {}
@@ -689,7 +743,12 @@ func _update_attack_state(delta: float) -> void:
 		return
 	_attack_state_time -= delta
 	if _attack_state_time > 0.0:
-		if _attack_state == AttackState.ACTIVE:
+		if _attack_state == AttackState.ACTIVE and _current_move.delivery != &"projectile":
+			_pulse_time += delta
+			var index := mini(_current_move.hit_count - 1, int(_pulse_time / (_current_move.active / float(_current_move.hit_count))))
+			if index != _pulse_index:
+				_pulse_index = index
+				_swing_hit.clear()
 			_refresh_live_hitbox()
 		return
 	match _attack_state:
@@ -723,6 +782,7 @@ func _refresh_live_hitbox() -> void:
 		"knock_dir": _knockback_direction(dir),
 		"knock_scale": _current_move.knockback_scale,
 		"priority": _current_move.priority,
+		"presentation": _current_move.presentation.duplicate(true),
 	}
 
 
@@ -735,6 +795,9 @@ func _spawn_special_cast_fx() -> void:
 		return
 	var chest: Vector3 = global_position + Vector3(0.0, 0.9, 0.0)
 	var reach_off: Vector3 = _hitbox_offset(_current_attack_dir, maxf(_current_move.reach, 1.0))
+	if not _current_move.presentation.is_empty() and match_ctrl != null:
+		match_ctrl.present_cast(chest, _special_element, _current_move.presentation)
+		if str(_current_move.presentation.get("cast_particle", "")) != "": return
 	ProjectileFx3D.spawn_cone(world, chest, global_position + reach_off, _special_element, 0.6, 1.0, &"brawl")
 
 
@@ -1077,7 +1140,7 @@ func _update_grab(delta: float) -> void:
 ## Publish the live grab box in front of the fighter (read by the resolver during ACTIVE).
 func _refresh_grabbox() -> void:
 	live_grabbox = {
-		"world_pos": global_position + Vector3(float(_facing) * GRAB_REACH, 0.9, 0.0),
+		"world_pos": global_position + Vector3(float(_facing) * GRAB_REACH * _grab_reach_scale, 0.9, 0.0),
 		"radius": GRAB_RADIUS,
 	}
 
@@ -1092,7 +1155,7 @@ func _end_grab() -> void:
 ## The grab caught `victim` (the resolver detected the overlap): throw it immediately — a strong launch in
 ## the held direction that IGNORES its shield — freeze both briefly, then drop into the grab's recovery.
 func on_grab_connect(victim: IBFighter) -> void:
-	var strength: float = _attack_strength * THROW_STRENGTH_MULT
+	var strength: float = _attack_strength * THROW_STRENGTH_MULT * _throw_scale
 	var throw_dir: Vector3 = _knockback_direction(_grab_throw_dir)
 	victim.take_hit(strength, throw_dir, THROW_KNOCK_SCALE, true)  # ignore_shield: a throw beats the shield
 	apply_hitstop(GRAB_HITSTOP)
@@ -1210,8 +1273,8 @@ func _update_ledge(delta: float) -> void:
 ## Ledge jump: release and hop up + toward the stage, keeping one air jump in reserve.
 func _ledge_jump() -> void:
 	_ledge_release()
-	velocity = Vector3(float(-_ledge_dir) * LEDGE_JUMP_X, JUMP_VELOCITY, 0.0)
-	_jumps_left = MAX_JUMPS - 1
+	velocity = Vector3(float(-_ledge_dir) * LEDGE_JUMP_X, _jump_velocity, 0.0)
+	_jumps_left = _max_jumps - 1
 	_ledge_regrab_cd = LEDGE_REGRAB_CD
 
 
@@ -1221,7 +1284,7 @@ func _ledge_getup(with_attack: bool) -> void:
 	_ledge_release()
 	global_position = Vector3(_ledge_pos.x - float(_ledge_dir) * 0.6, _ledge_pos.y + 0.05, 0.0)
 	velocity = Vector3.ZERO
-	_jumps_left = MAX_JUMPS
+	_jumps_left = _max_jumps
 	_iframe_time = maxf(_iframe_time, LEDGE_GETUP_IFRAME)
 	_ledge_regrab_cd = LEDGE_REGRAB_CD
 	if with_attack:
@@ -1307,7 +1370,7 @@ func respawn() -> void:
 	if match_ctrl != null:
 		global_position.x += -1.0 if is_player else 1.0
 	velocity = Vector3.ZERO
-	_jumps_left = MAX_JUMPS
+	_jumps_left = _max_jumps
 	_air_dodge_used = false
 	_recovery_used = false
 	_end_attack()

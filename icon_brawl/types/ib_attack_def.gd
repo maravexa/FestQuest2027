@@ -55,3 +55,10 @@ extends Resource
 ## which the fighter cannot act.
 func total_time() -> float:
 	return startup + active + recovery
+
+## Optional Brawl archetype fields; legacy providers retain strike defaults.
+@export var delivery: StringName = &"strike"
+@export var dash_speed: float = 0.0
+@export var recovery_boost: float = 17.0
+@export var hit_count: int = 1
+@export var presentation: Dictionary = {}

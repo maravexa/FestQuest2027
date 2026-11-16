@@ -1,6 +1,9 @@
 extends Control
 ## A scene-owned loading veil with cancellation and readiness milestones.
 signal canceled
+func _init() -> void:
+	set_meta("blocks_gameplay_input", true)
+
 var _touches:Dictionary={}
 var _last_input:=0
 var _finishing:=false
@@ -19,6 +22,7 @@ static func begin(owner:Control, cancel:Callable=Callable())->Control:
 	return gate
 
 func _ready()->void:
+	preload("res://shared/ui/overlay_host.gd").own(self)
 	set_meta("blocks_gameplay_input",true)
 	process_mode=Node.PROCESS_MODE_ALWAYS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);z_index=4095

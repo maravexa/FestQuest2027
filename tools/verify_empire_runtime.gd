@@ -50,7 +50,7 @@ func _verify_hud() -> void:
 		root.size = dimensions
 		await get_tree().process_frame
 		await get_tree().process_frame
-		_check(hud._tabs.visible == (dimensions.x < 1600), "compact tabs follow viewport width")
+		_check(hud._tabs.visible == (minf(dimensions.x, get_window().size.x) < 1600), "compact tabs follow viewport width")
 		_check(hud.reserved_height == (hud._tabs.size.y if dimensions.x < 1600 else hud._sections.size.y), "HUD reports current reserve height")
 		if hud._tabs.visible:
 			for tab: int in range(hud._tabs.get_tab_count()):

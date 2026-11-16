@@ -6,6 +6,7 @@ extends RefCounted
 static var _trees: Dictionary = {}
 
 static func blocked(host: Node) -> bool:
+	if preload("res://shared/ui/overlay_host.gd").blocked(host): return true
 	var focus: Control = host.get_viewport().gui_get_focus_owner()
 	if focus is LineEdit or focus is TextEdit or focus is SpinBox: return true
 	var state: Dictionary = _state(host.get_tree())
@@ -15,7 +16,7 @@ static func blocked(host: Node) -> bool:
 		var modal: Node = reference.get_ref()
 		if not is_instance_valid(modal) or modal.is_queued_for_deletion(): continue
 		retained.append(reference)
-		if modal is CanvasItem and modal.is_visible_in_tree(): result = true
+		if modal is CanvasItem and modal.get_viewport() == host.get_viewport() and modal.is_visible_in_tree(): result = true
 	state.modals = retained
 	return result
 

@@ -77,6 +77,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	preload("res://shared/ui/overlay_host.gd").own(self)
 	MiniGameSettings.controls_changed.connect(_on_controls_changed)
 	MiniGameSettings.video_changed.connect(_on_video_changed)
 	# The DISPLAY rows write through VideoSettings, which can also be changed from elsewhere
@@ -541,6 +542,7 @@ func _make_category_header(text: String) -> Label:
 ## cancels it); otherwise Esc closes the popup. Only key presses are consumed, so button clicks
 ## still reach the UI.
 func _input(event: InputEvent) -> void:
+	if not preload("res://shared/ui/overlay_host.gd").is_active(self): return
 	if not visible: return
 	if event is InputEventKey and (not event.pressed or event.echo): return
 	if not _capturing.is_empty():

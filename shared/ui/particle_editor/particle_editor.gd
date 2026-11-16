@@ -75,10 +75,12 @@ static func open_for(host: Node, p_context: StringName, cards: Array = [], tile_
 	editor.quick_color_texture_factory = color_texture_factory
 	editor.process_mode = Node.PROCESS_MODE_ALWAYS
 	editor.z_index = 1100
+	editor.set_meta(&"overlay_owner", weakref(host))
 	host.get_viewport().add_child(editor)
 	return editor
 
 func _ready() -> void:
+	preload("res://shared/ui/overlay_host.gd").own(self)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build()

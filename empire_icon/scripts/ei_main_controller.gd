@@ -121,11 +121,6 @@ func _build_main_menu() -> void:
 	column.add_child(skirmish_btn)
 	_main_buttons.append(skirmish_btn)
 
-	var help_btn := _menu_button("HELP")
-	help_btn.pressed.connect(_open_help)
-	column.add_child(help_btn)
-	_main_buttons.append(help_btn)
-
 	var mods_btn := _menu_button("MODS")
 	# MODS wears the shared orange mod badge (MenuStyle.style_mod_button) — every route into
 	# mod content is orange the way every developer tool is green.
@@ -153,32 +148,13 @@ func _build_main_menu() -> void:
 # ---------------------------------------------------------------------------
 
 func _build_setup_screen() -> void:
-	var parts := _menu_frame()
-	_setup = parts[0]
-	var column: VBoxContainer = parts[1]
-
-	var title := Label.new()
-	MenuStyle.style_heading(title, "SKIRMISH", 72)
-	column.add_child(title)
-
-
-
-	column.add_child(_labeled_row("Faction", _make_faction_option()))
-	column.add_child(_labeled_row("Map", _make_map_option()))
-	column.add_child(_labeled_row("Opponents", _make_opponents_option()))
-
-	var buttons := HBoxContainer.new()
-	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
-	buttons.add_theme_constant_override("separation", 24)
-	column.add_child(buttons)
-
-	var play := Button.new()
-	play.text = "PLAY"
-	MenuStyle.style_menu_button(play, 26, 240, 60)
-	MenuStyle.style_start_button(play)
-	play.pressed.connect(_on_play_pressed)
-	buttons.add_child(play)
-
+	var setup_screen := preload("res://empire_icon/scripts/ui/ei_skirmish_setup.gd").new()
+	_setup = setup_screen
+	add_child(setup_screen)
+	_faction_opt = setup_screen.faction
+	_map_opt = setup_screen.map
+	_opp_opt = setup_screen.opponents
+	setup_screen.play_requested.connect(_on_play_pressed)
 
 
 func _labeled_row(text: String, control: Control) -> HBoxContainer:
@@ -373,7 +349,8 @@ func _launch_new_match() -> void:
 	var enemy_factions: Array = enemy_pool.slice(0, opponents)
 	var ai_personalities: Array = []
 	for _i in range(enemy_factions.size()):
-		ai_personalities.append(randi() % 5)
+		var chosen: int = int(_setup.personality.get_item_metadata(_setup.personality.selected))
+		ai_personalities.append(randi() % 5 if chosen < 0 else chosen)
 
 	var config := {
 		"map_id": m.get("id", &"ei_island_verdant"),
@@ -481,7 +458,6 @@ func _menu_frame() -> Array:
 	frame.add_theme_constant_override("margin_top", int(ProfileBar.BAR_BOTTOM + 16))
 	frame.add_theme_constant_override("margin_bottom", 48)
 	add_child(frame)
-
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	frame.add_child(scroll)

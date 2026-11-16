@@ -33,6 +33,7 @@ var _press_pos: Vector2 = Vector2.ZERO
 var _token: int = 0
 
 func _ready() -> void:
+	preload("res://shared/ui/overlay_host.gd").watch_inspection(self)
 	layer = 120
 	if UITouchLib.should_hide_cursor():
 		Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
@@ -105,6 +106,11 @@ func _show_panel(text: String) -> void:
 			if my_token == _token:
 				_hide_panel())
 
+func cancel_floating_preview() -> void:
+	_token += 1
+	_pressed = false
+	_hide_panel()
+
 func _hide_panel() -> void:
 	if _panel != null:
 		_panel.visible = false
@@ -128,6 +134,7 @@ func _build_panel() -> void:
 	_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_panel.visible = false
 	add_child(_panel)
+	preload("res://shared/ui/overlay_host.gd").own(_panel, false, self, true)
 
 ## Keeps long text from growing past MAX_WIDTH: PanelContainer has no max-size, so clamp by
 ## enabling wrap width once the unwrapped panel would exceed it.

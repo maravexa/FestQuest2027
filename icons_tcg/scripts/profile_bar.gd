@@ -879,6 +879,7 @@ func _open_dev_console() -> void:
 		(console as DevConsoleController).editor_requested.connect(_on_dev_editor_requested)
 	console.z_index = 100
 	add_child(console)
+	preload("res://shared/ui/overlay_host.gd").own(console)
 	_dev_console_overlay = console
 	console.back_requested.connect(_close_dev_console)
 
@@ -1001,6 +1002,7 @@ func open_editor(view: int, preselect_card_id: StringName = &"") -> void:
 		_editor_overlay = elements
 		elements.closed.connect(_close_provider_editor.bind(elements.get_instance_id()), CONNECT_DEFERRED)
 		add_child(elements)
+		preload("res://shared/ui/overlay_host.gd").own(elements)
 		return
 
 	var path: String = _editor_scene_path(view)
@@ -1040,6 +1042,7 @@ func open_editor(view: int, preselect_card_id: StringName = &"") -> void:
 	screen.z_index = 100
 	loading.queue_free()
 	add_child(screen)
+	preload("res://shared/ui/overlay_host.gd").own(screen)
 	_editor_overlay = screen
 	# The view's nav bar bubbles navigation up through the controller; BACK closes the whole flow.
 	screen.nav_requested.connect(open_editor)
@@ -1177,6 +1180,7 @@ func _show_first_run() -> void:
 	overlay.created.connect(_on_first_run_created)
 	overlay.z_index = 100
 	add_child(overlay)
+	preload("res://shared/ui/overlay_host.gd").own(overlay)
 	_first_run_overlay = overlay
 
 func _on_first_run_created(username: String, starter_deck_path: String, start_tutorial: bool) -> void:
@@ -1227,6 +1231,7 @@ func _open_player_profile() -> void:
 	screen.game_context = game_context
 	screen.z_index = 100
 	add_child(screen)
+	preload("res://shared/ui/overlay_host.gd").own(screen)
 	_player_profile_overlay = screen
 	screen.back_requested.connect(_close_player_profile)
 	screen.tutorial_requested.connect(_on_profile_tutorial_requested)
@@ -1302,6 +1307,7 @@ func _open_currency_tracker() -> void:
 	screen.configure(preload("res://shared/util/game_currency.gd").for_context(game_context))
 	_currency_overlay = screen; screen.z_index = 130
 	add_child(screen)
+	preload("res://shared/ui/overlay_host.gd").own(screen)
 	screen.closed.connect(func() -> void:
 		if is_instance_valid(_currency_overlay): _currency_overlay.queue_free()
 		_currency_overlay = null)

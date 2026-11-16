@@ -11,6 +11,7 @@ var scroll: ScrollContainer
 var panel: PanelContainer
 var _height := -1.0
 func _ready() -> void:
+	preload("res://shared/ui/overlay_host.gd").own(self)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	z_index = 120
 	var shade := ColorRect.new(); shade.color = Color(0, 0, 0, 0.7)
@@ -41,6 +42,7 @@ func _layout() -> void:
 	var focus := get_viewport().gui_get_focus_owner()
 	if focus != null and scroll.is_ancestor_of(focus): _ensure_focus.call_deferred(focus)
 func _unhandled_input(event: InputEvent) -> void:
+	if not preload("res://shared/ui/overlay_host.gd").is_active(self): return
 	if event.is_action_pressed("ui_cancel"): get_viewport().set_input_as_handled(); back()
 
 func back() -> void:

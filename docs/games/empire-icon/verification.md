@@ -135,3 +135,27 @@ certify physical Android touch/Back/background/relaunch, thermal or large-map
 rendering budgets, Windows, two-device LAN, power-loss/fsync durability or a
 command-journal replay protocol. Simulated screenshots/input are recorded
 separately from physical-device acceptance.
+
+## Building controls and skirmish selection
+
+The title skirmish screen presents the six playable factions, five existing maps,
+one to five distinct rivals and the existing AI strategies. The match owner still
+owns roster fallback, save admission and recovery. The title Help action is absent;
+match Help remains available.
+
+The command palette contains real faction-resolved building definitions. The
+`example_ei` authoring pack stays available to editors but is excluded from this
+live palette. Eight commands fit two rows; additional authored/mod buildings use
+explicit pages. Compact tabs follow physical width and measured enlarged names,
+not only the logical 1080-high canvas. Entity action rows also page without
+scrolling; garrison portraits stay grouped into rows. The non-pausing action
+panel draws above field touch controls, and Empire supplies their opt-in
+`gui_exclusion` callback so a new finger on the panel cannot start a field gesture.
+Existing held fingers retain their owner.
+
+Run `mini_ui_round2` for the production menus, data updates, editor routes, command
+palette and dense action paging. Its supported contexts are 1920×1080, 1280×720,
+1024×600 and 1024×768, with normal/enlarged text. `empire_rendered` adds actual
+Fastest8 admission, HQ action pages and simulated finger/selection/pause checks.
+These remain desktop simulations; physical Android touch, Back, background and
+resume require an attached device.

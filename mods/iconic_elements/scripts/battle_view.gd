@@ -2007,6 +2007,7 @@ func _open_graveyard(side: int) -> void:
 			if event is InputEventMouseButton and event.pressed:
 				_close_graveyard())
 		add_child(_graveyard_catcher)
+		preload("res://shared/ui/overlay_host.gd").own(_graveyard_catcher, false)
 		_graveyard_menu = GraveyardMenu.new()
 		_graveyard_menu.z_index = 31
 		_graveyard_menu.back_pressed.connect(_close_graveyard)

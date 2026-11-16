@@ -312,6 +312,7 @@ func _gui_input(event: InputEvent) -> void:
 			_show_custom_popup(String.chr(event.unicode))
 
 func _input(event: InputEvent) -> void:
+	if _custom_popup_open and not preload("res://shared/ui/overlay_host.gd").is_active(_custom_root): return
 	if _custom_popup_open and event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 		if _custom_panel.get_global_rect().has_point(event.position) or _search.get_global_rect().has_point(event.position):
 			_scroll.scroll_vertical += (-1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1)*maxi(48,_custom_list_font_size()*3)
@@ -403,7 +404,7 @@ func _ensure_custom_nodes() -> void:
 	if _custom_layer != null and is_instance_valid(_custom_layer):
 		return
 	_custom_layer = CanvasLayer.new()
-	_custom_layer.layer = 100
+	_custom_layer.layer = 100 # Legacy wrapper; actual popup surface uses the owned stack.
 	add_child(_custom_layer)
 
 	_custom_root = Control.new()
@@ -414,6 +415,7 @@ func _ensure_custom_nodes() -> void:
 		if e is InputEventMouseButton and (e as InputEventMouseButton).pressed and e.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
 			_hide_custom_popup())
 	_custom_layer.add_child(_custom_root)
+	preload("res://shared/ui/overlay_host.gd").own(_custom_root, true, self)
 
 	_custom_panel = PanelContainer.new()
 	_custom_panel.mouse_filter = Control.MOUSE_FILTER_STOP

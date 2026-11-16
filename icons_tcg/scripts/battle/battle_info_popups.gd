@@ -239,6 +239,7 @@ func _ensure_built() -> void:
 	_root.z_index = POPUP_Z_INDEX
 	_root.visible = false
 	_bc.add_child(_root)
+	preload("res://shared/ui/overlay_host.gd").own(_root)
 
 	_catcher = ColorRect.new()
 	_catcher.color = Color(0, 0, 0, 0.4)

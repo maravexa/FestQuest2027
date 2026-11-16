@@ -79,7 +79,7 @@ The landscape touch trial uses eight explicit buttons including independent Jump
 region. Movement no longer triggers Jump; full charge/shield holds remain available. HUD panels
 move above touch regions. Layout/ownership checks and desktop simulations are evidence of routing,
 not physical mobile acceptance. Adjustable layouts, gestures and controller-level touch parity are
-not claimed. Fighter archetypes/editor, new move families, local versus and online play are deferred.
+not claimed. Fighter authoring is described below. Local versus and online play remain separate future work.
 
 ### Verification
 
@@ -124,3 +124,72 @@ scenarios through actual fighter physics on Skybridge. Reference attack-5/HP-10 
 A weak hit at 123% survives. Edge, vertical, DI, heavier and charged-counter scenarios preserve
 position/move differences. These fixtures are reproducible tuning evidence, not a statistical
 claim about every matchup or a substitute for human playtesting.
+
+
+## Fighter authoring
+
+FIGHTER EDITOR is available from the game menu. Start with an owned roster Icon and choose a
+complete All-rounder, Rushdown, Heavy / grappler or Zoner preset. Name the fighter, tint its
+existing model, change moves and select one passive. Every preset fills 18 slots: ground/air ×
+weak/strong/special × side/up/down. The editor uses separate small context selectors and paged
+asset/save catalogues, with no wheel-dependent grid. Appearance reuses the source Icon's existing
+character/animation pipeline; tint does not alter body collision geometry.
+
+Move presets include jab, sweep, launcher, aerial strike, chargeable smash, dash strike,
+projectile, recovery burst, elemental burst and a three-pulse attack. Compatible choices depend
+on the attack kind. Per-slot damage/launch tuning is bounded to 0.75–1.25×. Archetype movement,
+weight and offense are Brawl-local; additional run/jump/weight tuning is bounded to 0.9–1.1×.
+Passives are None, Extra Jump (+1), Air Control (+25%), Shield Regen (+3/sec after the existing
+regeneration delay), and Meter Flow (+2/sec). Heavy also improves grab reach and throw strength.
+Element chooses special presentation; this does not import TCG elemental-stack rules.
+
+Test Fighter launches the exact detached draft in Training with the existing hitbox/timing
+controls. Save Fighter stores the build under the active profile; ordinary edits to a loaded
+fighter retain its identity. New/Duplicate allocate independent IDs. Import/export uses bounded
+schema-1 plain JSON, never executable scenes/scripts. Duplicate imports receive fresh IDs.
+There are at most 64 fighters and 256 KiB per library/import. File replacement uses a temporary
+file plus a last-good `.bak`; a corrupt library is preserved and further saves fail with a visible
+message. The backup can be recovered from the profile directory; automatic recovery is not claimed.
+Changing profiles requires reopening the editor before saving or testing.
+
+Saved builds appear beside the corresponding Icon in match setup. Both seats support variants
+and mirror matches, with six builds per page. An empty build selection retains the card's existing
+moves, including validated legacy `brawl_moves.json` provider overrides. Custom builds always
+start practice runs. Saving/editing a build does not mutate a live match, source card, other game,
+or another profile. Schema/version, ranges, required slots, preset compatibility and cue IDs are
+validated before execution; missing cue dependencies are shown in the editor and retain their IDs.
+
+### Runtime and presentation boundaries
+
+`ib_fighter_catalog.gd` owns presets/validation; `ib_fighter_library.gd` owns profile persistence.
+Runtime fighters resolve detached move resources once at configuration. Existing enum values and
+legacy move fields remain intact. Projectile transport advances at priority 90; the central combat
+resolver handles contacts after strike/grab arbitration at priority 100. Projectiles use swept
+segment contact, solid-platform blocking, a 1.5-second lifetime and a four-per-fighter cap.
+They retain readable shared core meshes with particles Off. Multi-hit moves re-arm contact only
+at their authored pulse boundaries; the existing staling/DI/shield/hit-stop rules still apply.
+
+Named particle cues use existing shared `ParticlePreset` emitters and companion renderers
+(lightning, paths and explosions), projected into Brawl's side view and scaled with the camera.
+They render below the HUD, follow pause, and expire within three seconds. Shared `ParticleQuality`
+caps allocation and suppresses decoration at Off; presentation never schedules damage. Automatic
+and explicit None remain distinct. Missing named impact presets use a readable shared fallback.
+Cast/hit sound IDs consume AudioMgr and its global mix/owner cleanup; audition voices belong to
+the editor. No new particle/audio library or TCG resolver was introduced.
+
+### Acceptance evidence and limits
+
+`brawl_slice` includes 44 original slice assertions, 411 launch-curve assertions and 127 fighter
+checks covering all presets/slots, persistence, corruption preservation/backup, import rejection,
+immutable snapshots, projectiles/pulses, quality gating, paging and profile isolation.
+The proposed two-finger regression holds movement plus attack, releases them in either order,
+cancels either finger independently, and interrupts through pause/focus/teardown. These synthetic
+cases pass; they were proposed acceptance cases, not a previously demonstrated defect.
+
+`brawl_rendered --visible` also visits all four editor pages at 960×540, 1280×720 and 1024×768,
+tests an unsaved draft, saves/loads a custom variant, checks paged selection and launches the saved
+fighter through production match setup. Desktop rendering uses Dummy audio. Physical Android
+multitouch/Back, USB/Bluetooth controllers, audio listening, broad balance playtests and sustained
+15–20-minute mobile thermal/frame-time acceptance are still outstanding. No phone performance,
+controller-latency, portrait support or full touch precision claim follows from these fixtures.
+Online/rollback and local multiplayer are not included in this authoring implementation.

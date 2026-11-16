@@ -1,0 +1,32 @@
+{
+  "generator": "built-in image_gen",
+  "date": "2026-11-16",
+  "use": "Original square launcher covers only. Existing card/mod/character art unchanged.",
+  "common_prompt": "Painterly fantasy game concept art, 1:1 square, readable silhouettes; quiet lower third for a code-rendered metadata overlay. No text, logos, watermarks or existing franchise characters.",
+  "assets": {
+    "tcg": {
+      "source": "/home/mara/Documents/Codex/2026-11-15/task/generated_images/exec-56c841a4-6244-4080-ad05-6d390d11c43d.png",
+      "prompt": "A tactical fantasy card duel: a weathered armored legion warrior and an elemental mage facing across an ornate battlefield of luminous playing cards, dramatic gold and violet magic, strong clear silhouettes."
+    },
+    "elements": {
+      "source": "/home/mara/Documents/Codex/2026-11-15/task/generated_images/exec-a53b4185-0efe-4f49-b13c-c35c6605ca50.png",
+      "prompt": "Primal elements in conflict: a radiant fire phoenix and an icy serpentine dragon circling a central luminous elemental orb above a mystical dark landscape, jewel colors with amber and deep teal."
+    },
+    "td": {
+      "source": "/home/mara/Documents/Codex/2026-11-15/task/generated_images/exec-f78f5666-8a4c-4676-8000-e027c1abc655.png",
+      "prompt": "A fantasy tower defense battlefield viewed from above at a cinematic angle: crystal-topped defensive towers guard a winding road from marching shadow creatures, violet stone and emerald magic."
+    },
+    "empire": {
+      "source": "/home/mara/Documents/Codex/2026-11-15/task/generated_images/exec-a25c8509-1008-4c4a-8485-01754aef2f6d.png",
+      "prompt": "A fantasy real-time strategy empire: a fortified stone citadel above a coastal harbor, villagers gathering resources and small armies with green and gold standards, isometric cinematic view."
+    },
+    "arena": {
+      "source": "/home/mara/Documents/Codex/2026-11-15/task/generated_images/exec-073c01f8-7149-4973-968f-339e44d3e0f5.png",
+      "prompt": "A fantasy arena combat scene viewed from a high diagonal angle: a lone agile warrior with twin blades battling magical creatures in a circular rune-lit arena, blue and magenta energy."
+    },
+    "brawl": {
+      "source": "/home/mara/Documents/Codex/2026-11-15/task/generated_images/exec-a11cbab9-fd5d-4892-af07-5113d083e2da.png",
+      "prompt": "A fantasy platform fighting duel shown from the side: two original heroic fighters leaping between floating stone platforms above a glowing canyon, dynamic readable silhouettes and vivid sunset energy."
+    }
+  }
+}

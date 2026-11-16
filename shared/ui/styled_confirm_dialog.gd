@@ -175,6 +175,7 @@ func _on_cancel() -> void:
 ## Escape cancels. Handled in _unhandled_input (and accept_event'd) so it consumes the key before a
 ## host screen's own Esc handler can also act on it (e.g. backing out of the profile underneath).
 func _unhandled_input(event: InputEvent) -> void:
+	if not preload("res://shared/ui/overlay_host.gd").is_active(self): return
 	if not visible:
 		return
 	if event.is_action_pressed(&"ui_cancel"):
@@ -182,6 +183,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_on_cancel()
 
 func _ready() -> void:
+	preload("res://shared/ui/overlay_host.gd").own(self)
 	resized.connect(_adaptive_layout)
 	_adaptive_layout()
 func _adaptive_layout() -> void:

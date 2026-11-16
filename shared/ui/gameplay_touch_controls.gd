@@ -3,6 +3,9 @@
 class_name GameplayTouchControls
 extends Control
 
+## Optional host-owned GUI hit test in viewport coordinates; existing fingers keep ownership.
+var gui_exclusion: Callable
+
 var _move: Array[StringName] = []
 var _aim: Array[StringName] = []
 var _buttons: Dictionary = {}
@@ -47,6 +50,7 @@ func _input(event: InputEvent) -> void:
 	if not _enabled or not is_visible_in_tree() or size.x <= 0 or size.y <= 0: return
 	if event is InputEventScreenTouch:
 		if event.pressed:
+			if gui_exclusion.is_valid() and gui_exclusion.call(event.position): return
 			for i: int in _regions.size():
 				if (_regions[i].rect as Rect2).has_point((get_global_transform_with_canvas().affine_inverse() * event.position) / size) and not _fingers.values().has(i):
 					_fingers[event.index] = i

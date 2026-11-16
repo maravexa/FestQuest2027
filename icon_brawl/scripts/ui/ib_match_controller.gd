@@ -33,6 +33,9 @@ const BREAK_FX_COLOR: Color = Color(1.0, 0.3, 1.0)
 const GRAB_FX_COLOR: Color = Color(0.75, 0.45, 1.0)
 
 var config: Dictionary = {}
+var _builds: Array[Dictionary] = []
+var _projectiles: Array[WeakRef] = []
+var _particle_layer: Control
 var stage_def: IBStageDef = null
 
 var _vp_container: SubViewportContainer = null
@@ -126,6 +129,13 @@ func setup(cfg: Dictionary) -> void:
 	_start_stocks = clampi(int(cfg.get("stocks", 3)), 1, 5)
 	_seconds_left = clampf(float(cfg.get("time_limit", 180)), 60.0, 600.0)
 	_training = bool(cfg.get("training", false))
+	_builds = []
+	for key: String in ["fighter_definition", "opponent_definition"]:
+		var data: Variant = cfg.get(key, {})
+		if not data is Dictionary or (not data.is_empty() and not preload("res://icon_brawl/data/ib_fighter_catalog.gd").errors(data).is_empty()):
+			_status_label.text = "Invalid fighter definition"
+			return
+		_builds.append(data.duplicate(true))
 	_ai_enabled = not _training
 	stage_def = IBStageLibrary.get_stage(StringName(cfg.get("stage_id", &"ib_skybridge")))
 	if stage_def == null:
@@ -133,12 +143,17 @@ func setup(cfg: Dictionary) -> void:
 		if not all.is_empty():
 			stage_def = all[0]
 
-	_run = IconBrawlSaveManager.begin_run(_stage_id(), _training or _start_stocks != 3 or not is_equal_approx(_seconds_left, 180.0) or _stage_id() != &"ib_skybridge" or IBMoveLibrary.has_custom_moves())
+	_run = IconBrawlSaveManager.begin_run(_stage_id(), not _builds[0].is_empty() or not _builds[1].is_empty() or _training or _start_stocks != 3 or not is_equal_approx(_seconds_left, 180.0) or _stage_id() != &"ib_skybridge" or IBMoveLibrary.has_custom_moves())
 	_build_world()
 	_spawn_fighters()
 	_audio = load("res://icon_brawl/scripts/render/ib_audio_presenter.gd").new()
 	add_child(_audio)
 	_audio.start()
+	_particle_layer = Control.new()
+	_particle_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_particle_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_particle_layer)
+	move_child(_particle_layer,get_children().find(_hud))
 	load("res://shared/util/mini_game_renderer_settings.gd").attach(_vp, _vp, &"brawl")
 	_touch = load("res://icon_brawl/scripts/input/ib_touch_controls.gd").new()
 	add_child(_touch)
@@ -200,11 +215,13 @@ func _spawn_fighters() -> void:
 	_vp.add_child(player)
 	player.global_position = floor_top + Vector3(-3.0, 1.0, 0.0)
 	player.setup(player_card, true, self, _stage)
+	if not _builds[0].is_empty(): player.configure_fighter(_builds[0])
 
 	var foe := IBFighter.new()
 	_vp.add_child(foe)
 	foe.global_position = floor_top + Vector3(3.0, 1.0, 0.0)
 	foe.setup(foe_card, false, self, _stage)
+	if not _builds[1].is_empty(): foe.configure_fighter(_builds[1])
 	foe.ai_enabled = _ai_enabled
 	foe.set_ai_difficulty(int(config.get("ai_difficulty", 2)))
 
@@ -412,7 +429,7 @@ func _refresh_hud() -> void:
 		if i < _stock_labels.size() and i < _stocks.size():
 			_stock_labels[i].text = "Stocks: %d" % _stocks[i]
 		if i < _name_labels.size() and f.definition != null:
-			_name_labels[i].text = f.definition.card_name
+			_name_labels[i].text = str(f.fighter_definition.get("name", f.definition.card_name))
 		# Fill the portrait once (the card art doesn't change mid-match).
 		if i < _portraits.size() and f.definition != null and _portraits[i].texture == null:
 			var tex: Texture2D = CardDatabase.get_card_texture(f.definition.id)
@@ -482,8 +499,10 @@ func _process(delta: float) -> void:
 ## Called by the IBCombatResolver when an attack hitbox connects, to play the connect FX. A counter-hit
 ## reads gold (status tint + marker); an ordinary hit tints the status line by the hit's element and drops a
 ## red marker. The actual damage / knockback was already applied by the resolver via take_hit.
-func on_hit_connected(world_pos: Vector3, element: int, is_counter: bool = false) -> void:
-	if _audio != null: _audio.hit(element)
+func on_hit_connected(world_pos: Vector3, element: int, is_counter: bool = false, presentation: Dictionary = {}) -> void:
+	if _audio != null:
+		AudioMgr.play_ability_hit(StringName(presentation.get("hit_sound", "")), element, 0.0, _audio.get_instance_id())
+	_present_particle(world_pos,element,str(presentation.get("hit_particle", "")))
 	var marker: Color = COUNTER_FX_COLOR if is_counter else IBDebugFx.HIT_COLOR
 	if is_counter:
 		_flash_status(COUNTER_FX_COLOR)
@@ -493,7 +512,7 @@ func on_hit_connected(world_pos: Vector3, element: int, is_counter: bool = false
 	# etc.), plus the debug sphere where the hitbox connected (the stage is at world origin, so the hitbox
 	# world position is also its local position under the stage).
 	if _stage != null:
-		ImpactBurst.spawn(_stage, world_pos, element, 1.0, 1.0, &"brawl")
+		if str(presentation.get("hit_particle", "")) == "": ImpactBurst.spawn(_stage, world_pos, element, 1.0, 1.0, &"brawl")
 		IBDebugFx.spawn_hit_marker(_stage, world_pos, marker)
 
 
@@ -582,6 +601,9 @@ static func timeout_winner(stocks: Array, damage: Array) -> int:
 	return 0 if damage[0] < damage[1] else 1
 
 func _reset_training() -> void:
+	for reference: WeakRef in _projectiles:
+		if is_instance_valid(reference.get_ref()): reference.get_ref().queue_free()
+	_projectiles.clear()
 	_pending_kos.clear()
 	for f: IBFighter in _fighters:
 		f.respawn()
@@ -721,6 +743,7 @@ func _show_pause_menu() -> void:
 	# Freeze the fighters while paused (camera + HUD keep running, they live outside the SubViewport world).
 	if _vp != null:
 		_vp.process_mode = Node.PROCESS_MODE_DISABLED
+	if _particle_layer != null: _particle_layer.process_mode = Node.PROCESS_MODE_DISABLED
 
 	# The shared pause menu, plus this screen's one distinctive entry. The bespoke panel this
 	# replaced also used its own dark stylebox rather than MenuStyle's popup frame, so the Brawl
@@ -782,6 +805,7 @@ func _resume_from_pause() -> void:
 	if _touch != null: _touch.set_enabled(true)
 	if _vp != null:
 		_vp.process_mode = Node.PROCESS_MODE_INHERIT
+	if _particle_layer != null: _particle_layer.process_mode = Node.PROCESS_MODE_INHERIT
 
 
 func _menu_button(text: String) -> Button:
@@ -816,10 +840,51 @@ func _input(event: InputEvent) -> void:
 			return
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_inside_tree() and _vp != null and _end_overlay == null:
-		_show_pause_menu()
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_inside_tree() and not is_queued_for_deletion() and _vp != null and _end_overlay == null:
+		_reset_player_intent()
+		if _touch != null: _touch.set_enabled(false)
+		_vp.process_mode=Node.PROCESS_MODE_DISABLED
+		_show_pause_menu.call_deferred()
 
 
 func _settle(won: bool) -> void:
 	if _settlement.get("saved", false): return
 	_settlement = IconBrawlSaveManager.settle_run(_run, won)
+
+
+func spawn_projectile(owner: IBFighter, hb: Dictionary) -> void:
+	var alive: Array[WeakRef] = []
+	var count := 0
+	for reference: WeakRef in _projectiles:
+		var p: Node = reference.get_ref()
+		if is_instance_valid(p) and not p.is_queued_for_deletion():
+			alive.append(reference)
+			if p.owner_fighter == owner: count += 1
+	_projectiles = alive
+	if count >= 4: return
+	var projectile = load("res://icon_brawl/scripts/sim/ib_projectile.gd").new()
+	_vp.add_child(projectile)
+	projectile.configure(owner,self,hb)
+	_projectiles.append(weakref(projectile))
+
+func present_cast(pos: Vector3, element: int, presentation: Dictionary) -> void:
+	_present_particle(pos,element,str(presentation.get("cast_particle", "")))
+	if _audio != null: _audio.cue(StringName(presentation.get("cast_sound", "")))
+
+func _present_particle(pos: Vector3, _element: int, id: String) -> void:
+	if id in ["", "__none__"] or _particle_layer == null or not ParticleQuality.can_spawn(&"brawl"): return
+	var preset: Resource = ParticlePresetLibrary.load_by_id(id,&"brawl")
+	if preset == null:
+		ImpactBurst.spawn(_stage,pos,_element,1.0,1.0,&"brawl")
+		return
+	var effect = load("res://icon_brawl/scripts/render/ib_particle_effect.gd").new()
+	_particle_layer.add_child(effect)
+	effect.configure(preset,pos,_camera,_vp_container)
+
+
+func resolve_projectiles(resolver: Node) -> void:
+	# Projectile transport publishes its segment at priority 90. The resolver owns
+	# contacts after strike/grab arbitration, including projectiles whose owner is stunned.
+	for reference: WeakRef in _projectiles:
+		var projectile: Node=reference.get_ref()
+		if is_instance_valid(projectile):projectile.resolve_contact(resolver)

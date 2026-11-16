@@ -31,6 +31,7 @@ var _mods_instance: Control = null
 var _battle_instance: Control = null
 ## The tabbed Map Editor / Card Editor screen (EditorTabHost), shown as a full-screen sub-screen.
 var _editor_instance: Control = null
+var _editor_menu: StyledConfirmDialog
 var _map_editor_button: Button = null
 var _particle_editor_button: Button = null
 var _particle_editor_instance: Control = null
@@ -50,7 +51,7 @@ func _ready() -> void:
 	_mods_btn.pressed.connect(_on_mods_pressed)
 	_exit_btn.pressed.connect(_on_back_pressed)
 	_add_map_editor_button()
-	_add_particle_editor_button()
+
 	DevTools.button_visible_changed.connect(_on_devtools_changed)
 	DevTools.deck_editor_enabled_changed.connect(_on_devtools_changed)
 	DevTools.card_editor_enabled_changed.connect(_on_devtools_changed)
@@ -102,10 +103,10 @@ func _setup_styling() -> void:
 	MenuStyle.style_quick_play_button(_quickplay_btn)
 
 
-## Adds the dev-tool MAP EDITOR button into the menu column (just above EXIT), styled like the rest.
+## Adds the dev-tool EDITOR button into the menu column (just above EXIT), styled like the rest.
 func _add_map_editor_button() -> void:
 	var btn := Button.new()
-	btn.text = "MAP EDITOR"
+	btn.text = "EDITOR"
 	_map_editor_button = btn
 	MenuStyle.style_menu_button(btn)
 	MenuStyle.style_dev_tool_button(btn)
@@ -118,30 +119,40 @@ func _add_map_editor_button() -> void:
 	var col: Node = _exit_btn.get_parent()
 	col.add_child(btn)
 	col.move_child(btn, _exit_btn.get_index())
-	btn.pressed.connect(_open_map_editor)
+	btn.pressed.connect(_open_editor_menu)
+	MenuStyle.normalize_button_fonts([_campaign_btn, _quickplay_btn, _mods_btn, btn, _exit_btn], 40, 20, 1.0, true)
 
-## Keeps the live VFX authoring route beside TD's other developer editor on the title menu. The
-## battle pause menu reaches the same shared editor and supplies this same TD-specific context.
-func _add_particle_editor_button() -> void:
-	var btn := Button.new()
-	btn.text = "PARTICLE EDITOR"
-	_particle_editor_button = btn
-	MenuStyle.style_menu_button(btn)
-	MenuStyle.style_dev_tool_button(btn)
-	btn.visible = DevTools.is_dev_tools_enabled()
-	btn.size_flags_horizontal = Control.SIZE_FILL
-	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	btn.clip_text = true
-	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var col: Node = _exit_btn.get_parent()
-	col.add_child(btn)
-	col.move_child(btn, _exit_btn.get_index())
-	btn.pressed.connect(_open_particle_editor)
-	MenuStyle.normalize_button_fonts([_campaign_btn, _quickplay_btn, _mods_btn,
-		_map_editor_button, btn, _exit_btn], 40, 20, 1.0, true)
+## A single title action owns all TD authoring routes.
+func _open_editor_menu() -> void:
+	if not DevTools.is_dev_tools_enabled() or is_instance_valid(_editor_menu): return
+	_editor_menu = StyledConfirmDialog.new()
+	_editor_menu.setup("EDITOR", "", "CLOSE", "")
+	_editor_menu._message_label.hide()
+	_editor_menu._cancel_button.hide()
+	var choices := VBoxContainer.new()
+	choices.add_theme_constant_override("separation", 16)
+	for spec: Array in [["MAP / CARD EDITOR", _open_map_editor], ["PARTICLE EDITOR", _open_particle_editor]]:
+		var button := Button.new()
+		button.text = spec[0]
+		MenuStyle.style_menu_button(button, 26, 360, 64)
+		MenuStyle.style_dev_tool_button(button)
+		button.pressed.connect(func() -> void:
+			_close_editor_menu()
+			(spec[1] as Callable).call_deferred())
+		choices.add_child(button)
+	_editor_menu.set_custom_content(choices)
+	_editor_menu.confirmed.connect(_close_editor_menu)
+	_editor_menu.canceled.connect(_close_editor_menu)
+	add_child(_editor_menu)
+	_editor_menu.popup()
+
+func _close_editor_menu() -> void:
+	if is_instance_valid(_editor_menu): _editor_menu.queue_free()
+	_editor_menu = null
 
 
 func _on_devtools_changed(_enabled: bool) -> void:
+	if not DevTools.is_dev_tools_enabled(): _close_editor_menu()
 	if _map_editor_button != null:
 		_map_editor_button.visible = DevTools.is_dev_tools_enabled()
 	if _particle_editor_button != null:
@@ -154,8 +165,15 @@ func _open_particle_editor() -> void:
 	if editor == null:
 		return
 	_particle_editor_instance = editor.open_for(self, &"icons_td", _particle_icon_cards(),
-		Callable(), _make_particle_tower_preview) as Control
-	_particle_editor_instance.tree_exited.connect(func() -> void: _particle_editor_instance = null)
+		Callable(), Callable(), _make_particle_tower_preview) as Control
+	_particle_editor_instance.tree_exited.connect(_forget_particle_editor.bind(weakref(_particle_editor_instance)), CONNECT_DEFERRED)
+
+## Overlay ownership reparents the editor once; tree_exited alone is not destruction.
+func _forget_particle_editor(reference: WeakRef) -> void:
+	var editor = reference.get_ref()
+	if is_instance_valid(editor) and editor.is_inside_tree(): return
+	if not is_instance_valid(_particle_editor_instance) or _particle_editor_instance == editor:
+		_particle_editor_instance = null
 
 func _particle_icon_cards() -> Array:
 	return CardDatabase.get_all_cards().filter(func(card: CardDefinition) -> bool:

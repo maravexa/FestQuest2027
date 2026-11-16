@@ -70,6 +70,8 @@ func _physics_process(_delta: float) -> void:
 	if not connects.is_empty():
 		_resolve(connects)
 	_resolve_grabs()
+	if match_ctrl != null and match_ctrl.has_method("resolve_projectiles"):
+		match_ctrl.resolve_projectiles(self)
 
 
 ## Arbitrate the gathered connects. Pass 1 settles mutual pairs (clash / priority); pass 2 applies the
@@ -134,7 +136,7 @@ func _apply_hit(attacker: IBFighter, hb: Dictionary, target: IBFighter) -> void:
 		attacker.apply_hitstop(stop)
 		target.apply_hitstop(stop)
 		if match_ctrl != null and match_ctrl.has_method("on_hit_connected"):
-			match_ctrl.on_hit_connected(world_pos, int(hb["element"]), was_attacking)
+			match_ctrl.on_hit_connected(world_pos, int(hb["element"]), was_attacking, hb.get("presentation", {}))
 
 
 ## Equal-priority clash: both swings cancel and the fighters bounce apart (a mirrored shove), with a brief

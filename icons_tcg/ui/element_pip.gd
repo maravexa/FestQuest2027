@@ -10,6 +10,9 @@ var symbol: Texture2D
 
 const PIP_SIZE := 10.0
 
+func _init() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
 func setup(color: Color, element: int = -1) -> void:
 	element_color = color
 	symbol = Symbols.texture("icons_tcg", element, Symbols.contrasting_ink(color))

@@ -71,6 +71,7 @@ const _PREVIEW_SCENES: Dictionary = {
 
 
 func _ready() -> void:
+	preload("res://shared/ui/overlay_host.gd").own(self)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -105,6 +106,7 @@ func open(context_id: StringName) -> void:
 static func open_for(context_id: StringName, host: Node) -> ThemeEditor:
 	var editor: ThemeEditor = (load("res://shared/ui/theme_editor/theme_editor.tscn") as PackedScene).instantiate() as ThemeEditor
 	editor.z_index = OVERLAY_Z_INDEX
+	editor.set_meta(&"overlay_owner", weakref(host))
 	host.get_viewport().add_child(editor)
 	editor.open(context_id)
 	return editor
@@ -856,6 +858,7 @@ func _path_hint() -> String:
 ## so it intercepts hosts that read Escape in their own _input (Icons TCG, Empire Icon) — the
 ## editor is the last-added node in the viewport, so its _input runs first.
 func _input(event: InputEvent) -> void:
+	if not preload("res://shared/ui/overlay_host.gd").is_active(self): return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
 		_on_close_pressed()

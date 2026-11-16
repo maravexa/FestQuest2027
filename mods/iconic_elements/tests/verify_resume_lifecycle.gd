@@ -51,7 +51,7 @@ func cycle(view, paused_only: bool = false) -> void:
  await get_tree().process_frame
  await get_tree().process_frame
  var pause = view._pause_overlay
- check(is_instance_valid(pause) and pause.get_parent() == view and pause.is_visible_in_tree(), "resumed menu is mounted and visible")
+ check(is_instance_valid(pause) and view.is_ancestor_of(pause) and pause.is_visible_in_tree(), "resumed menu is mounted and visible")
  if not is_instance_valid(pause) or not pause.is_inside_tree():
   return
  if DisplayServer.get_name() != "headless":
@@ -59,7 +59,7 @@ func cycle(view, paused_only: bool = false) -> void:
   get_viewport().get_texture().get_image().save_png(OS.get_environment("PARITY_PCM_DIR").get_base_dir() + "/resumed-menu.png")
  check(pause.get_global_rect().size.x > 0 and pause.get_global_rect().size.y > 0, "pause menu has an input surface")
  var count := 0
- for child in view.get_children():
+ for child in view.find_children("*", "PauseOverlay", true, false):
   if child is PauseOverlay: count += 1
  check(count == 1, "focus and pause notifications coalesce to one menu")
  view._combat_log._exit_btn.pressed.emit()

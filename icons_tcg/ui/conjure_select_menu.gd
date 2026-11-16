@@ -331,3 +331,6 @@ func _update_sandbox_buttons() -> void:
 		_selected_label.text = "Selected: %s" % _selected_def.card_name
 	else:
 		_selected_label.text = "%s can't be resurrected (not a creature)" % _selected_def.card_name
+
+func _ready() -> void:
+	preload("res://shared/ui/overlay_host.gd").own(self)

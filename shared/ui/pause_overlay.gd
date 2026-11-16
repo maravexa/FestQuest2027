@@ -85,6 +85,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	preload("res://shared/ui/overlay_host.gd").own(self)
 	# Seed keyboard / controller focus. Godot's directional focus walk only moves from an existing
 	# focus owner, and ui_focus_next has no default gamepad binding — so an overlay that opens with
 	# nothing focused leaves a pad player able to press exactly one thing: B (ui_cancel, Resume).
@@ -367,6 +368,7 @@ func _on_quit() -> void:
 ## (Hosts additionally guard their Esc handler while an overlay is open — see the play
 ## controllers — which covers the _input phase that runs before this _unhandled_input.)
 func _unhandled_input(event: InputEvent) -> void:
+	if not preload("res://shared/ui/overlay_host.gd").is_active(self): return
 	# While the Settings popup, the help reader or the credits panel is open it consumes Esc
 	# itself, so these guards are belt-and-braces: never resume out from under an open overlay.
 	if _settings_popup != null and is_instance_valid(_settings_popup):

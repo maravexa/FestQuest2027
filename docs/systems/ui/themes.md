@@ -58,8 +58,9 @@ These criteria apply by default to new and revised UI in every game and mod, inc
 
 Collapse/expand arrows stay in their owning screen's canvas and sibling draw order, not an
 elevated Z layer. Expanded deck content remains under its wrapper and returns to the dock when
-hidden. Full-screen ProfileBar overlays use the existing overlay Z convention (100) so older
-screen chrome cannot draw through them. Owner-hidden or owner-freed popups must retire their
+hidden. Migrated full-screen ProfileBar overlays register with the viewport-owned overlay host so older
+screen chrome cannot draw through them; local Z values remain internal composition values. See
+[ADR 0198](../../architecture/decisions/0198-owned-ui-overlay-scopes.md). Owner-hidden or owner-freed popups must retire their
 separate root/canvas-layer surfaces. `tools/verify_menu_layout_refresh.tscn` checks these transitions
 and can render coverage checks with `-- --no-mods --capture` and isolated test data.
 

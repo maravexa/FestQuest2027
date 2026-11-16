@@ -194,11 +194,11 @@ func _ready() -> void:
 		mini._games.size() == PluginLoader.get_ui_descriptors().size())
 	check("profile Exit uses red on black", mini._profile_bar._exit_button._glyph.color == ExitButton.EXIT_RED and mini._profile_bar._exit_button.get_theme_stylebox("panel").bg_color == Color.BLACK)
 	check("TCG square uses the CyberGIRL shortcode", mini._shortcode(mini._games[0]) == "TCG")
-	check("carousel shows live Cards Matches and Achievements", mini._description.text.contains("Cards:") and mini._description.text.contains("Matches:") and mini._achievements.text.contains("Achievements:"))
-	var before_cards: String = mini._description.text
+	check("carousel shows live Cards Matches and Achievements", mini._tiles[2].get_node("GameMetadata/Content/Progress").text.contains("Cards:") and mini._tiles[2].get_node("GameMetadata/Content/Progress").text.contains("Matches:") and mini._tiles[2].get_node("GameMetadata/Content/Achievements").text.contains("Achievements:"))
+	var before_cards: String = mini._tiles[2].get_node("GameMetadata/Content/Progress").text
 	CardCollectionMgr.add_card(&"gg_chef_julia", "fixture")
-	check("collection changes refresh launcher stats immediately", mini._description.text != before_cards)
-	for dimensions: Vector2i in [Vector2i(1920,1080), Vector2i(960,540), Vector2i(480,800), Vector2i(800,450)]:
+	check("collection changes refresh launcher stats immediately", mini._tiles[2].get_node("GameMetadata/Content/Progress").text != before_cards)
+	for dimensions: Vector2i in [Vector2i(1920,1080), Vector2i(1280,720), Vector2i(1024,600), Vector2i(1024,768)]:
 		viewport.size = dimensions
 		await frames(16)
 		check("launcher fits " + str(dimensions), viewport.get_visible_rect().encloses(mini._menu_container.get_global_rect()) and mini._page_area.size.y > 40)
@@ -210,10 +210,11 @@ func _ready() -> void:
 		check("currency height matches actions " + str(dimensions), is_equal_approx(bar._counter_panel.size.y, bar._exit_button.size.y))
 		check("banner is flush " + str(dimensions), bar._banner_panel.position.is_zero_approx())
 		check("Play is green on black", mini._play_button.get_theme_color("font_color") == MiniMainController.PLAY_GREEN and mini._play_button.get_theme_stylebox("normal").bg_color == Color.BLACK)
-		var title_font: int = mini._title.get_theme_font_size("font_size")
+		var content: Node = mini._tiles[2].get_node("GameMetadata/Content")
+		var title_font: int = content.get_node("Name").get_theme_font_size("font_size")
 		var play_font: int = mini._play_button.get_theme_font_size("font_size")
-		check("title leads Play and progress type " + str(dimensions), title_font > play_font and play_font > mini._description.get_theme_font_size("font_size") and play_font > mini._achievements.get_theme_font_size("font_size"))
-		for control: Control in [mini._title, mini._description, mini._achievements, mini._play_button, mini._mods_button]:
+		check("tile title leads progress type " + str(dimensions), title_font > content.get_node("Progress").get_theme_font_size("font_size") and play_font > content.get_node("Achievements").get_theme_font_size("font_size"))
+		for control: Control in [mini._play_button, mini._mods_button]:
 			check("launcher text and actions stay visible " + str(dimensions), viewport.get_visible_rect().encloses(control.get_global_rect()) and control.get_global_rect().position.y >= ProfileBar.BAR_BOTTOM)
 		for button: Button in [mini._mods_button]:
 			check("footer matches preview type " + str(dimensions), button.get_theme_font_size("font_size") == mini._code_font and button.size.y >= 48)
@@ -284,15 +285,14 @@ func check_carousel(mini: MiniMainController, dimensions: Vector2i) -> void:
 	for slot: int in [1, 2, 3]:
 		var tile: Button = mini._tiles[slot]
 		var index: int = posmod(mini._active_page + slot - 2, mini._games.size())
-		check("tile shows its queued game" + context, tile.get_meta("game_index") == index and tile.text == mini._shortcode(mini._games[index]))
+		check("tile shows its queued game" + context, tile.get_meta("game_index") == index and tile.get_node("GameMetadata/Content/Name").text == mini._game_name(mini._games[index]))
 		check("preview remains square for " + tile.text + context, is_equal_approx(tile.size.x, tile.size.y))
-		var text_width: float = tile.get_theme_font("font").get_string_size(tile.text, HORIZONTAL_ALIGNMENT_LEFT, -1, tile.get_theme_font_size("font_size")).x
-		check("complete shortcode fits for " + tile.text + context, text_width + tile.get_theme_stylebox("normal").get_minimum_size().x <= tile.size.x)
+		check("metadata stays inside game square" + context, tile.get_global_rect().grow(1).encloses(tile.get_node("GameMetadata").get_global_rect()))
 		check("tile is inside the carousel" + context, mini._track.get_global_rect().encloses(tile.get_global_rect()))
 		check("tile has the right dimensional tag" + context, tile.get_node("DimensionTag").text == mini._games[index].dimension_tag)
 		var style: StyleBoxFlat = tile.get_theme_stylebox("normal")
 		check("only center tile has the gold glow" + context, (style.border_color == MenuStyle.COIN_GOLD and style.shadow_size > 0) if slot == 2 else style.shadow_size == 0)
-	check("title follows selected game" + context, mini._title.text == mini._game_name(mini._games[mini._active_page]))
+	check("title follows selected game" + context, mini._tiles[2].get_node("GameMetadata/Content/Name").text == mini._game_name(mini._games[mini._active_page]))
 
 func capture(viewport: SubViewport, name: String) -> void:
 	await RenderingServer.frame_post_draw

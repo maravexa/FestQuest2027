@@ -53,9 +53,23 @@ func run() -> void:
 	var overlay := view._pause_overlay
 	check("Back and background mount one reachable pause", is_instance_valid(overlay) and overlay.is_inside_tree())
 	var count := 0
-	for child in view.get_children():
+	for child in view.find_children("*", "PauseOverlay", true, false):
 		if child is PauseOverlay: count += 1
 	check("Repeated notifications coalesce", count == 1)
+	await get_tree().process_frame
+	var nested := StyledConfirmDialog.new()
+	nested.setup("Keep playing", "", "OK", "Cancel")
+	overlay.add_child(nested)
+	nested.canceled.connect(nested.queue_free)
+	nested.popup()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	get_tree().root.propagate_notification(NOTIFICATION_WM_GO_BACK_REQUEST)
+	get_tree().root.propagate_notification(NOTIFICATION_WM_GO_BACK_REQUEST)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check("Back dismisses only nested popup", not is_instance_valid(nested) and view._pause_overlay == overlay)
+	check("Nested Back preserves game-owned pause hold", value.is_local_paused())
 	value.turn_time_limit = 60.0
 	value._turn_time_left = 40.0
 	value._turn_timing_active = true

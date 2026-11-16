@@ -4,6 +4,12 @@ extends PanelContainer
 
 const MINI_MAIN_SCENE: String = "res://icons_mini/scenes/mini_main.tscn"
 const FULL_MAIN_SCENE: String = "res://ff27/scenes/main_menu.tscn"
+const TILE_ART := {
+	&"icons_and_minions": "tcg", &"iconic_elements": "elements", &"icons_td": "td",
+	&"empire_icon": "empire", &"icon_arena": "arena", &"icon_brawl": "brawl",
+}
+var _tile_progress: Dictionary = {}
+var _tile_art_cache: Dictionary = {}
 const PLAY_GREEN: Color = Color("#2ECC71")
 
 var _profile_bar: ProfileBar
@@ -21,11 +27,6 @@ var _slide: Tween
 var _tile_side: float = 0
 var _tile_step: float = 0
 var _code_font: int = 48
-var _details: BoxContainer
-var _identity: VBoxContainer
-var _title: UIText
-var _description: UIText
-var _achievements: UIText
 var _play_button: Button
 var _mods_button: Button
 var _leave_button: Button
@@ -55,6 +56,8 @@ func _ready() -> void:
 	ProfileMgr.profile_created.connect(func(_name: String) -> void: _refresh_progress())
 	AchievementMgr.achievements_changed.connect(_refresh_progress)
 	IconsTDSaveManager.progress_changed.connect(_refresh_progress)
+	for service in [EmpireIconSaveManager,IconArenaSaveManager,IconBrawlSaveManager]:
+		service.progress_changed.connect(_refresh_progress)
 	PluginLoader.plugin_registered.connect(_on_plugin_catalog_changed)
 	PluginLoader.plugin_unregistered.connect(_on_plugin_catalog_changed)
 	ModLoader.mod_list_changed.connect(_on_plugin_catalog_changed)
@@ -144,6 +147,29 @@ func _build_menu() -> void:
 		tile.clip_text = true
 		tile.pressed.connect(_on_tile_pressed.bind(slot))
 		_track.add_child(tile)
+		tile.clip_contents = true
+		var art := TextureRect.new()
+		art.name = "GameArt"
+		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		art.offset_left=4;art.offset_top=4;art.offset_right=-4;art.offset_bottom=-4
+		tile.add_child(art)
+		var metadata := PanelContainer.new()
+		metadata.name = "GameMetadata"
+		metadata.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		metadata.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+		metadata.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		metadata.offset_left=8;metadata.offset_right=-8;metadata.offset_bottom=-8
+		var black := StyleBoxFlat.new();black.bg_color=Color(0,0,0,0.76);black.set_content_margin_all(12)
+		metadata.add_theme_stylebox_override("panel",black);tile.add_child(metadata)
+		var content := VBoxContainer.new();content.name="Content";content.add_theme_constant_override("separation",8);content.mouse_filter=Control.MOUSE_FILTER_IGNORE;metadata.add_child(content)
+		for spec:Array in [["Name",UITextStandard.Role.TITLE],["Progress",UITextStandard.Role.BODY],["Achievements",UITextStandard.Role.BODY]]:
+			var label:=_label("",spec[1],Color.WHITE if spec[0]!="Achievements" else MenuStyle.COIN_GOLD)
+			label.name=spec[0];label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			content.add_child(label)
+		metadata.minimum_size_changed.connect(func():_fit_tile_metadata(tile))
 		var tag := _label("", UITextStandard.Role.CAPTION, Color.WHITE)
 		tag.name = "DimensionTag"
 		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -154,20 +180,6 @@ func _build_menu() -> void:
 	next.pressed.connect(func() -> void: _select_page(_active_page + 1))
 	carousel.add_child(next)
 	_arrows.append(next)
-	_details = BoxContainer.new()
-	_details.vertical = true
-	_column.add_child(_details)
-	_identity = VBoxContainer.new()
-	_identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_details.add_child(_identity)
-	_title = _label("", UITextStandard.Role.DISPLAY, Color.WHITE)
-	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_identity.add_child(_title)
-	_description = _label("", UITextStandard.Role.BODY, CyberDeckThemeMgr.get_color(&"primary"))
-	_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_identity.add_child(_description)
-	_achievements = _label("", UITextStandard.Role.BODY, MenuStyle.COIN_GOLD)
-	_identity.add_child(_achievements)
 	_play_button = _button("PLAY")
 	MenuStyle.style_navigation_button(_play_button, PLAY_GREEN)
 	_play_button.pressed.connect(func() -> void:
@@ -189,47 +201,57 @@ func _game_name(info: Dictionary) -> String:
 	return str(info.get("display_name", str(info.get("game_id", &"")).replace("_", " ").capitalize()))
 
 func _refresh_progress() -> void:
-	if _games.is_empty(): return
-	var info: Dictionary = _games[_active_page].duplicate() if _games[_active_page].game_id == &"iconic_elements" else PluginLoader.get_ui_descriptor(_games[_active_page].game_id)
-	if info.is_empty():
-		_on_plugin_catalog_changed(&"")
-		return
-	_games[_active_page] = info
-	_title.text = _game_name(info)
-	var description: String = str(info.description)
-	# Use the same live plugin progress as CyberGIRL, with an exact achievement count below.
-	description = description.split(" · Achievements:")[0]
-	if info.achievement_game_id == &"icons_tcg": description += " · Matches: %d" % StatsMgr.get_total_matches_played()
-	_description.text = description
-	var earned: int = 0
-	var total: int = 0
-	for entry: Dictionary in AchievementMgr.get_roster():
-		if AchievementMgr.game_for(entry.id) != info.achievement_game_id: continue
-		total += 1
-		if AchievementMgr.is_unlocked(entry.id): earned += 1
-	_achievements.text = "Achievements: %d / %d" % [earned, total]
+	_tile_progress.clear()
+	for index in _games.size():
+		var info: Dictionary = _games[index]
+		var description := ""
+		if info.game_id == &"iconic_elements":
+			var provider := TCGRulesetHost.provider_for_identity({"id": &"iconic_elements"})
+			if provider.has_method("launcher_progress"): description = provider.launcher_progress()
+		else:
+			var live := PluginLoader.get_ui_descriptor(info.game_id)
+			description = str(live.get("description", "")).split(" · Achievements:")[0]
+		if info.achievement_game_id == &"icons_tcg":
+			description += " · Matches: %d · Wins: %d" % [StatsMgr.get_total_matches_played(),StatsMgr.get_total_campaign_wins()]
+		var earned := 0
+		var total := 0
+		for entry: Dictionary in AchievementMgr.get_roster():
+			if AchievementMgr.game_for(entry.id) != info.achievement_game_id: continue
+			total += 1
+			if AchievementMgr.is_unlocked(entry.id): earned += 1
+		_tile_progress[info.game_id] = {"description": description.replace(" · ","\n"), "achievements": "Achievements: %d / %d" % [earned,total]}
+	for tile: Button in _tiles:
+		if tile.has_meta("game_index"): _fill_tile(tile,int(tile.get_meta("game_index")))
+
+func _fill_tile(tile: Button, index: int) -> void:
+	var info:Dictionary=_games[index]
+	var key:String=str(TILE_ART.get(info.game_id,""))
+	if not key.is_empty() and not _tile_art_cache.has(key):
+		_tile_art_cache[key]=load("res://icons_mini/assets/game_tiles/"+key+"-v1.png")
+	(tile.get_node("GameArt") as TextureRect).texture=_tile_art_cache.get(key)
+	var content:VBoxContainer=tile.get_node("GameMetadata/Content")
+	(content.get_node("Name") as Label).text=_game_name(info)
+	var progress:Dictionary=_tile_progress.get(info.game_id,{})
+	(content.get_node("Progress") as Label).text=str(progress.get("description",""))
+	(content.get_node("Achievements") as Label).text=str(progress.get("achievements",""))
+	_fit_tile_metadata.call_deferred(tile)
+
+func _fit_tile_metadata(tile: Button) -> void:
+	if not is_instance_valid(tile):return
+	var panel:PanelContainer=tile.get_node("GameMetadata")
+	panel.offset_top=-maxf(80,panel.get_combined_minimum_size().y+8)
 
 func _layout_menu() -> void:
-	if _details == null: return
+	if _column == null: return
 	var short: bool = size.y < 650
 	var narrow: bool = size.x < 700
 	var spacing: int = 4 if short else 12
 	_column.add_theme_constant_override("separation", spacing)
-	_details.add_theme_constant_override("separation", spacing)
-	_identity.add_theme_constant_override("separation", 2 if short else 6)
 	for edge: String in ["left", "right", "bottom"]:
 		_menu_container.add_theme_constant_override("margin_" + edge, 8 if short else 16)
 	_menu_container.add_theme_constant_override("margin_top", int(ProfileBar.BAR_BOTTOM) + (8 if short else 16))
 	_heading.visible = not short
-	_details.vertical = not short
-	_title.role = UITextStandard.Role.TITLE if short else UITextStandard.Role.DISPLAY
-	_title.size_scale = 1.2 if short else clampf(size.x / 1200.0, 0.75, 1.5)
-	_title._apply()
-	_description.role = UITextStandard.Role.BODY if short or narrow else UITextStandard.Role.SUBTITLE
-	_description._apply()
-	_achievements.role = _description.role
-	_achievements._apply()
-	var title_font: int = _title.get_theme_font_size("font_size")
+	var title_font := UITextStandard.size_for(UITextStandard.Role.TITLE if short else UITextStandard.Role.DISPLAY, self, 1.2 if short else clampf(size.x / 1200.0, 0.75, 1.5))
 	var play_font: int = roundi(title_font * 0.8)
 	_code_font = roundi(title_font * 0.67)
 	_play_button.add_theme_font_size_override("font_size", play_font)
@@ -261,7 +283,8 @@ func _layout_tiles() -> void:
 		var relative: int = slot - 2
 		var index: int = posmod(_active_page + relative, _games.size())
 		tile.set_meta("game_index", index)
-		tile.text = _shortcode(_games[index])
+		tile.text = ""
+		_fill_tile(tile,index)
 		tile.tooltip_text = _game_name(_games[index]) + (" · Play" if relative == 0 else " · Select")
 		tile.custom_minimum_size = Vector2.ZERO
 		tile.size = Vector2.ONE * _tile_side
