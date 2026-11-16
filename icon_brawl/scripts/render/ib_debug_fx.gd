@@ -40,6 +40,4 @@ static func spawn_hit_marker(world: Node3D, pos: Vector3, color: Color = HIT_COL
 	if tree == null:
 		return
 	var timer: SceneTreeTimer = tree.create_timer(MARKER_LIFE)
-	timer.timeout.connect(func() -> void:
-		if is_instance_valid(mi):
-			mi.queue_free())
+	timer.timeout.connect(mi.queue_free)

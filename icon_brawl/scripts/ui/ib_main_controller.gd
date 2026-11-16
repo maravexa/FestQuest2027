@@ -21,6 +21,15 @@ var context: Dictionary = {}
 var _menu: Control = null
 var _setup: Control = null
 var _stage_opt: OptionButton = null
+var _fighter_picker: VBoxContainer
+var _opponent_picker: VBoxContainer
+var _fighter_id: StringName = &""
+var _opponent_id: StringName = &""
+const PLAYER_COLOR := Color("55aaff")
+const OPPONENT_COLOR := Color("ff8855")
+var _rules_opt: OptionButton
+var _ai_opt: OptionButton
+var _fight_button: Button
 var _profile_bar: ProfileBar = null
 var _mods_instance: Control = null
 ## The live match (IBMatchController) while a fight is in progress; null at the menu.
@@ -146,13 +155,27 @@ func _build_setup_screen() -> void:
 	var parts := _menu_frame()
 	_setup = parts[0]
 	var column: VBoxContainer = parts[1]
+	column.size_flags_stretch_ratio = 8.0
 
 	var title := Label.new()
 	MenuStyle.style_heading(title, "BRAWL", 72)
 	column.add_child(title)
-
-
+	column.add_theme_constant_override("separation", 10)
 	column.add_child(_labeled_row("Stage", _make_stage_option()))
+	var seats := HBoxContainer.new()
+	seats.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	seats.add_theme_constant_override("separation", 24)
+	column.add_child(seats)
+	_fighter_picker = _make_fighter_picker("PLAYER", PLAYER_COLOR, true, seats)
+	_opponent_picker = _make_fighter_picker("OPPONENT", OPPONENT_COLOR, false, seats)
+	_rules_opt = ThemedDropdown.make(&"brawl_menu")
+	for label: String in ["Standard · 3 stocks · 3 minutes", "Quick · 1 stock · 1 minute", "Training · unlimited"]:
+		_rules_opt.add_item(label)
+	column.add_child(_labeled_row("Rules", _rules_opt))
+	_ai_opt = ThemedDropdown.make(&"brawl_menu")
+	for label: String in ["Easy", "Normal", "Hard", "Expert"]: _ai_opt.add_item(label)
+	_ai_opt.selected = 1
+	column.add_child(_labeled_row("AI", _ai_opt))
 
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -160,12 +183,82 @@ func _build_setup_screen() -> void:
 	column.add_child(buttons)
 
 	var play := Button.new()
+	_fight_button = play
 	play.text = "FIGHT"
 	MenuStyle.style_menu_button(play, 26, 240, 60)
 	MenuStyle.style_start_button(play)
 	play.pressed.connect(_on_fight_pressed)
 	buttons.add_child(play)
 
+
+
+func _make_fighter_picker(title: String, color: Color, player: bool, parent: Control) -> VBoxContainer:
+	var seat := VBoxContainer.new()
+	seat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(seat)
+	var heading := Label.new()
+	heading.text = title
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITextStandard.attach(heading, UITextStandard.Role.SUBTITLE, {"context": &"brawl_menu", "keep_color": true})
+	heading.add_theme_color_override("font_color", color)
+	seat.add_child(heading)
+	var picker = load("res://icon_brawl/scripts/ui/ib_fighter_picker.gd").new()
+	picker.configure_catalog("", false, false)
+	picker.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	seat.add_child(picker)
+	picker._search.placeholder_text = "Search fighters…"
+	picker._search.hide()
+	picker.footer.hide()
+	picker.entry_picked.connect(func(entry: Dictionary) -> void:
+		if player: _fighter_id = StringName(entry.key)
+		else: _opponent_id = StringName(entry.key)
+		picker.set_selection(str(entry.key))
+		_style_fighter_selection(picker, color))
+	picker.tiles_rebuilt.connect(_style_fighter_selection.bind(picker, color))
+	return picker
+
+func _style_fighter_selection(picker: VBoxContainer, color: Color) -> void:
+	for tile: Button in picker.get_visible_entry_buttons():
+		var selected: bool = str(tile.get_meta("entry").key) == picker.current_key
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.05, 0.06, 0.09)
+		style.border_color = color if selected else Color(0.25, 0.27, 0.3)
+		style.set_border_width_all(7 if selected else 2)
+		tile.add_theme_stylebox_override("normal", style)
+		var focused := style.duplicate() as StyleBoxFlat
+		focused.bg_color = Color.TRANSPARENT
+		focused.border_color = color.lightened(0.4)
+		focused.set_border_width_all(3)
+		tile.add_theme_stylebox_override("focus", focused)
+		# Keep the seat border visible around the art inset, including hover/press.
+		for state: String in ["hover", "pressed"]:
+			tile.add_theme_stylebox_override(state, style)
+		var picture: TextureRect = tile.get_child(0)
+		picture.offset_left = 8; picture.offset_top = 8
+		picture.offset_right = -8; picture.offset_bottom = -8
+
+func _refresh_fighter_choices() -> void:
+	var roster := IconBrawlSaveManager.resolve_roster()
+	var ids: Array[StringName] = []
+	var entries: Array = []
+	for card: CardDefinition in roster:
+		ids.append(card.id)
+		# Detached one-card display decks reuse Quickplay art loading and controller navigation.
+		var display := DeckDefinition.new()
+		display.deck_name = card.card_name
+		display.card_ids = [card.id]
+		display.profile_card_id = card.id
+		display.set_meta("use_local_portrait", true)
+		entries.append({"key": str(card.id), "deck": display, "label": card.card_name,
+			"group_key": -1, "group_label": "Fighters", "seasons": [card.season]})
+	if _fighter_id not in ids: _fighter_id = ids[0] if not ids.is_empty() else &""
+	if _opponent_id not in ids: _opponent_id = ids[mini(1, ids.size()-1)] if not ids.is_empty() else &""
+	_fighter_picker.current_key = str(_fighter_id)
+	_opponent_picker.current_key = str(_opponent_id)
+	_fighter_picker.set_entries(entries, true)
+	_opponent_picker.set_entries(entries, true)
+	_fight_button.disabled = ids.is_empty()
+	_fight_button.text = "FIGHT" if not ids.is_empty() else "ADD ICONS TO ROSTER"
 
 
 func _make_stage_option() -> OptionButton:
@@ -187,16 +280,23 @@ func _make_stage_option() -> OptionButton:
 func _show_main() -> void:
 	_menu.visible = true
 	_setup.visible = false
+	if not _main_buttons.is_empty(): _main_buttons[0].grab_focus()
 	if _profile_bar != null:
 		_profile_bar.visible = true
 
 
 func _show_setup() -> void:
 	_menu.visible = false
+	_refresh_fighter_choices()
 	_setup.visible = true
+	_focus_fighter_grid.call_deferred()
 	if _profile_bar != null:
 		_profile_bar.visible = true
 
+
+func _focus_fighter_grid() -> void:
+	var tiles: Array[Button] = _fighter_picker.get_visible_entry_buttons()
+	if not tiles.is_empty(): tiles[0].grab_focus()
 
 func _show_mods() -> void:
 	_menu.visible = false
@@ -228,6 +328,7 @@ func _on_mods_back() -> void:
 # ---------------------------------------------------------------------------
 
 func _on_fight_pressed() -> void:
+	if _fighter_id == &"" or _opponent_id == &"": return
 	var stage_id: StringName = &"ib_skybridge"
 	if _stage_opt != null and _stage_opt.selected >= 0:
 		var meta: Variant = _stage_opt.get_item_metadata(_stage_opt.selected)
@@ -236,6 +337,12 @@ func _on_fight_pressed() -> void:
 	_start_match({
 		"stage_id": stage_id,
 		"season_filter": season_filter,
+		"fighter_id": _fighter_id,
+		"opponent_id": _opponent_id,
+		"stocks": 1 if _rules_opt.selected == 1 else 3,
+		"time_limit": 60 if _rules_opt.selected == 1 else 180,
+		"training": _rules_opt.selected == 2,
+		"ai_difficulty": _ai_opt.selected + 1,
 	})
 
 
@@ -251,9 +358,18 @@ func _start_match(config: Dictionary) -> void:
 	if _profile_bar != null:
 		_profile_bar.visible = false
 	_match_instance = scene.instantiate()
+	_match_instance.rematch_requested.connect(_rematch)
 	add_child(_match_instance)
 	_match_instance.setup(config)
 	_match_instance.match_finished.connect(_on_match_finished)
+
+
+func _rematch(cfg: Dictionary) -> void:
+	if _match_instance != null:
+		remove_child(_match_instance)
+		_match_instance.queue_free()
+		_match_instance = null
+	_start_match.call_deferred(cfg)
 
 
 func _on_match_finished(stage_id: StringName, won: bool) -> void:
@@ -347,7 +463,7 @@ func _labeled_row(text: String, control: Control) -> HBoxContainer:
 	l.add_theme_font_size_override("font_size", 26)
 	l.add_theme_color_override("font_color", Color.WHITE)
 	row.add_child(l)
-	control.custom_minimum_size = Vector2(320, 44)
+	control.custom_minimum_size = Vector2(500, 44)
 	row.add_child(control)
 	return row
 

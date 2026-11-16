@@ -263,6 +263,8 @@ var _charge_dir: int = AttackDir.SIDE
 var _swing_charge: float = 0.0
 ## Special meter (0..METER_MAX), spent by the special, built from damage dealt + taken.
 var _meter: float = 0.0
+var _ko_pending := false
+var _jump_buffer_time := 0.0
 ## Input buffer: the action waiting to fire when the fighter frees up + the seconds it stays valid + its dir.
 var _buffered_action: int = BufferAction.NONE
 var _buffered_dir: int = AttackDir.SIDE
@@ -300,7 +302,7 @@ func setup(card: CardDefinition, player_owned: bool, world_ctrl, stage_ref: IBSt
 	stage = stage_ref
 
 	profile = IconUnitProfile.from_card(card)
-	_attack_strength = float(maxi(profile.attack, 1))
+	_attack_strength = IBDamageModel.attack_strength(profile.attack)
 	_run_speed = BASE_RUN_SPEED + float(maxi(profile.speed, 1)) * 0.4
 	var special: CardAbility = profile.get_special()
 	_special_element = special.element if special != null else Constants.ElementType.PHYSICAL
@@ -363,6 +365,11 @@ func _build_body_collider() -> void:
 # ---------------------------------------------------------------------------
 
 func _physics_process(delta: float) -> void:
+	if _ko_pending: return
+	if is_player and input != null:
+		input.poll()
+		if input.jump_pressed: _jump_buffer_time = BUFFER_WINDOW
+		_capture_buffer()
 	# Hit-stop: a connect freezes both parties for a few frames (impact "stick"). While frozen, hold the
 	# velocity + pose and advance NOTHING — the stored launch applies once the freeze ends. Thaw the model on
 	# the frame the freeze lapses.
@@ -384,9 +391,7 @@ func _physics_process(delta: float) -> void:
 
 	# Update the intent source once (fresh edges): the player's keyboard, or the AI's decision. Used by both
 	# the ledge handler and the normal flow below.
-	if is_player:
-		input.poll()
-	else:
+	if not is_player:
 		input.decide(self, _foe(), stage, ai_enabled, delta)
 
 	# A ledge hang owns the whole frame: locked position, no gravity, its own getup / jump / drop options.
@@ -400,6 +405,7 @@ func _physics_process(delta: float) -> void:
 
 	# Tick timers and advance the action FSMs (attack / dodge / grab). A combo on this fighter ends the
 	# moment its hit-stun lapses (it recovered).
+	_jump_buffer_time = maxf(0.0, _jump_buffer_time - delta)
 	if _weak_chain_timer > 0.0:
 		_weak_chain_timer -= delta
 	if _shieldstun_time > 0.0:
@@ -431,7 +437,8 @@ func _physics_process(delta: float) -> void:
 	if can_act:
 		_consume_buffer()  # fire a just-pressed / buffered action (player keys or AI intent)
 		move_dir = input.move_x
-		want_jump = input.jump_pressed
+		want_jump = input.jump_pressed or _jump_buffer_time > 0.0
+		_jump_buffer_time = 0.0
 		fast_fall = input.down_held and not is_on_floor()
 
 	# A new action may have started this frame (above), so re-read its flags before driving this frame's
@@ -603,6 +610,7 @@ func _begin_attack(kind: int, dir: int) -> void:
 ## Wind up a chargeable smash: the fighter is rooted + vulnerable while the strong button is held, building
 ## charge toward full (then auto-swinging); releasing early swings at the current charge.
 func _begin_charge(move: IBAttackDef, dir: int) -> void:
+	_iframe_time = 0.0
 	_charging = true
 	_charge = 0.0
 	_current_move = move
@@ -633,6 +641,7 @@ func _release_charge() -> void:
 ## Start an attack swing of `move` in `dir` at the given `charge` (0 = uncharged): play the clip across the
 ## whole move and enter STARTUP. The hitbox goes live in ACTIVE (see _refresh_live_hitbox).
 func _start_swing(move: IBAttackDef, dir: int, charge: float) -> void:
+	_iframe_time = 0.0
 	_current_move = move
 	_current_attack_dir = dir
 	_swing_charge = charge
@@ -641,6 +650,12 @@ func _start_swing(move: IBAttackDef, dir: int, charge: float) -> void:
 	var anim: StringName = _anim_for(move.kind)
 	if _animator != null and anim != &"":
 		_animator.request_action(anim, move.total_time())
+	if match_ctrl != null and match_ctrl.get("_audio") != null:
+		if move.kind == AttackKind.SPECIAL:
+			var ability := profile.get_special()
+			if ability != null and ability.cast_sound_id not in [&"", &"__none__"]:
+				match_ctrl._audio.cue(ability.cast_sound_id)
+		else: match_ctrl._audio.cue(&"attack_miss")
 	_enter_attack_state(AttackState.STARTUP)
 
 
@@ -806,7 +821,7 @@ func _knockback_direction(dir: int) -> Vector3:
 ## strike (drains the shield, locks the defender in shieldstun, shoves it back, no damage) — unless the hit
 ## overwhelms what's left, which BREAKS the shield (a long, very punishable daze). `ignore_shield` (a throw)
 ## skips all that, as does being mid-attack (the shield is down). An un-blocked hit accrues percent and
-## launches with knockback scaled by the current zone (1×→10×) and knock_scale; caught mid-attack it is a
+## launches with smooth percent-based knockback, modest weight and move knock_scale; caught mid-attack it is a
 ## **counter-hit** (+COUNTER_DAMAGE_MULT / +COUNTER_KNOCK_MULT, on top of the Hit Chest stagger). Any clean
 ## hit also applies hit-stun (locked out + knocked back). (Hit-stop is applied separately by the resolver.)
 func take_hit(strength: float, knock_dir: Vector3, knock_scale: float = 1.0, ignore_shield: bool = false) -> int:
@@ -915,6 +930,7 @@ func apply_hitstop(duration: float) -> void:
 
 ## True while frozen by hit-stop (its hitbox is held mid-impact and shouldn't scan for new victims).
 func is_frozen() -> bool:
+	if _ko_pending: return true
 	return _hitstop_time > 0.0
 
 
@@ -997,6 +1013,7 @@ func _end_dodge() -> void:
 ## window (after its vulnerable startup, before its vulnerable recovery). The resolver lets a strike / grab
 ## pass through an invulnerable target, so a well-timed dodge / ledge grab / tech evades it.
 func is_invulnerable() -> bool:
+	if _ko_pending: return true
 	if _iframe_time > 0.0:
 		return true
 	if _dodge_time <= 0.0:
@@ -1014,6 +1031,7 @@ func is_invulnerable() -> bool:
 func _begin_grab(dir: int) -> void:
 	if _grab_state != GrabState.NONE or _attack_state != AttackState.NONE:
 		return
+	_iframe_time = 0.0
 	_grab_throw_dir = dir
 	live_grabbox = {}
 	if _animator != null:
@@ -1273,14 +1291,21 @@ func charge_ratio() -> float:
 func _check_blast_ko() -> void:
 	if stage == null:
 		return
-	if stage.is_out_of_bounds(global_position):
-		respawn()
+	if stage.is_out_of_bounds(global_position) and not _ko_pending:
+		_ko_pending = true
+		live_hitbox = {}
+		live_grabbox = {}
+		if match_ctrl != null: match_ctrl.on_fighter_ko(self)
 
 
 ## Reset the fighter at the top respawn platform: zero velocity, refilled shield, cleared damage percent,
 ## and every attack / combo / shield state back to neutral.
 func respawn() -> void:
+	_ko_pending = false
+	_jump_buffer_time = 0.0
 	global_position = stage.respawn_point()
+	if match_ctrl != null:
+		global_position.x += -1.0 if is_player else 1.0
 	velocity = Vector3.ZERO
 	_jumps_left = MAX_JUMPS
 	_air_dodge_used = false
@@ -1310,8 +1335,9 @@ func respawn() -> void:
 	if _shield != null:
 		_shield.configure(profile.shield_base)
 		_shield.set_raised(false)
-	if match_ctrl != null and match_ctrl.has_method("on_fighter_ko"):
-		match_ctrl.on_fighter_ko(self)
+	# A short protected return prevents immediate spawn punishment. Attacking ends protection.
+	_iframe_time = 1.5
+	if input != null and is_player: input.reset()
 
 
 # ---------------------------------------------------------------------------
@@ -1424,5 +1450,6 @@ func is_off_stage() -> bool:
 
 
 func clear_buffered_input() -> void:
+	_jump_buffer_time = 0.0
 	_buffered_action = BufferAction.NONE
 	_buffer_time = 0.0

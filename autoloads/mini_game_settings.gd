@@ -183,7 +183,8 @@ const CONTROLS: Dictionary = {
 	&"brawl": [
 		{"action": &"brawl_move_left", "label": "Move Left", "category": "Movement", "default": KEY_A, "joy_axis": 0, "joy_value": -1.0},
 		{"action": &"brawl_move_right", "label": "Move Right", "category": "Movement", "default": KEY_D, "joy_axis": 0, "joy_value": 1.0},
-		{"action": &"brawl_jump", "label": "Jump / Aim Up", "category": "Gameplay", "default": KEY_W, "joy": JOY_BUTTON_A},
+		{"action": &"brawl_aim_up", "label": "Aim Up", "category": "Gameplay", "default": KEY_UP, "joy_axis": 1, "joy_value": -1.0},
+		{"action": &"brawl_jump", "label": "Jump", "category": "Gameplay", "default": KEY_W, "joy": JOY_BUTTON_A},
 		{"action": &"brawl_drop", "label": "Drop / Aim Down", "category": "Gameplay", "default": KEY_S, "joy_axis": 1, "joy_value": 1.0},
 		{"action": &"brawl_attack_weak", "label": "Weak Attack", "category": "Gameplay", "default": KEY_J, "joy": JOY_BUTTON_X},
 		{"action": &"brawl_attack_strong", "label": "Strong Attack", "category": "Gameplay", "default": KEY_K, "joy": JOY_BUTTON_Y},

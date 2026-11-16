@@ -1,21 +1,7 @@
-## IBPlayerInput — reads the keyboard each frame into a flat intent struct for an IBFighter.
-##
-## Keeps raw input out of the fighter so the fighter's _physics_process is just "consume intent". The
-## Rebindable controls read the brawl_* actions seeded by MiniGameSettings. The movement actions
-## (jump/drop = up/down) double as the attack DIRECTION
-## modifier: an attack with up held aims up, with down held aims down, otherwise side (neutral).
-##
-## Controls (single local player; a second fighter is AI in the bootstrap):
-##   A / D            move left / right
-##   W                jump (press again in the air → double jump)
-##   S                drop / aim attacks downward
-##   J                weak attack (neutral jab — alternates jab / cross)
-##   K                strong attack (commit a melee hook; vulnerable during it)
-##   L                special (elemental)
-##   Space            raise the bubble shield (only up while held)
-##   Shift            dodge (roll if a direction is held, spot-dodge in place, air-dodge in the air)
-##   I                grab (beats shield, throws; loses to a faster attack)
-## The attack/throw direction is taken from W (up) / S (down) held at the moment it fires; neutral = side.
+## Namespaced keyboard, controller and touch actions normalized into fighter intent.
+## Jump is independent from up-aim; down remains both drop/fast-fall and down-aim.
+## Edges are sampled once per physics tick, including hit-stop. Modal reset suppresses
+## held buttons until release. Rebinding and pad deadzones belong to MiniGameSettings.
 class_name IBPlayerInput
 extends RefCounted
 
@@ -23,9 +9,9 @@ extends RefCounted
 var move_x: float = 0.0
 ## Edge-triggered jump request (true only on the frame W goes down).
 var jump_pressed: bool = false
-## Held this frame: down (S) — used both for fast-fall and as the "down" attack-direction modifier.
+## Held this frame: down — used both for fast-fall and as the "down" attack-direction modifier.
 var down_held: bool = false
-## Held this frame: up (W) — the "up" attack-direction modifier (W is also the jump key; held counts as up-aim).
+## Held this frame: up — the independent "up" attack-direction modifier.
 var up_held: bool = false
 
 ## Edge-triggered attack requests (true only on the frame the key goes down).
@@ -56,10 +42,10 @@ var _prev_grab: bool = false
 func poll() -> void:
 	move_x = Input.get_axis(&"brawl_move_left", &"brawl_move_right")
 
-	up_held = Input.is_action_pressed(&"brawl_jump")
+	up_held = Input.is_action_pressed(&"brawl_aim_up")
 	down_held = Input.is_action_pressed(&"brawl_drop")
 
-	var jump_now: bool = up_held
+	var jump_now: bool = Input.is_action_pressed(&"brawl_jump")
 	jump_pressed = jump_now and not _prev_jump
 	_prev_jump = jump_now
 
@@ -87,7 +73,7 @@ func poll() -> void:
 	shield_held = Input.is_action_pressed(&"brawl_shield")
 
 
-## The attack direction the player is aiming this frame: up (W) wins, then down (S), else side (neutral).
+## The attack direction the player is aiming this frame: up wins, then down, else side (neutral).
 ## Returns an IBFighter.AttackDir value (kept as an int so this RefCounted needn't import the fighter).
 func attack_direction() -> int:
 	# 0 = SIDE, 1 = UP, 2 = DOWN (must match IBFighter.AttackDir).

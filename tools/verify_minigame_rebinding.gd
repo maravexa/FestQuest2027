@@ -22,7 +22,7 @@ func _ready() -> void:
 	Input.action_press(&"brawl_attack_weak")
 	brawl.poll()
 	_check(brawl.move_x == -1.0, "Brawl movement consumes namespaced settings actions")
-	_check(brawl.jump_pressed and brawl.up_held, "Brawl jump action drives jump and attack direction")
+	_check(brawl.jump_pressed and not brawl.up_held, "Brawl jump is independent of aim direction")
 	_check(brawl.weak_pressed, "Brawl attack action drives its edge-triggered intent")
 	Input.action_release(&"brawl_move_left")
 	Input.action_release(&"brawl_jump")

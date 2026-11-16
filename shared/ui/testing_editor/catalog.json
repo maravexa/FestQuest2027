@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "5d21656ae04c3f74bc19524b208e8f0374d8290f0730392f7bc5825a68f147b3"
+      "sha256": "a536ef6f1331af26e095ed04bf8533efd8dde601b9bf89c025828b35e22c19ca"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -1622,6 +1622,38 @@
         ]
       ],
       "marker": "^ASSET PICKER VIRTUALIZATION: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:brawl_rendered",
+      "runner": "tcg",
+      "selector": "brawl_rendered",
+      "label": "Brawl rendered",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_brawl_rendered.tscn"
+        ]
+      ],
+      "marker": "^BRAWL RENDERED: 0 failures$",
+      "tags": "",
+      "requires_visible": true,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:brawl_slice",
+      "runner": "tcg",
+      "selector": "brawl_slice",
+      "label": "Brawl slice",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_brawl_slice.tscn"
+        ]
+      ],
+      "marker": "^BRAWL SLICE: [0-9]+ checks; 0 failures$",
       "tags": "",
       "requires_visible": false,
       "scene_stages": 1

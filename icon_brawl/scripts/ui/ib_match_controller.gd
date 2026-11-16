@@ -72,6 +72,17 @@ var _settlement: Dictionary = {}
 var _pause_overlay: Control = null
 var _end_overlay: Control = null
 var _ended_won: bool = false
+var _pending_kos: Array[int] = []
+var _start_stocks := 3
+var _seconds_left := 180.0
+var _training := false
+var _result_reason := ""
+var _audio: Node
+var _debug_hitboxes := false
+var _hitbox_visuals: Array[MeshInstance3D] = []
+var _using_pad := false
+var _clock_label: Label
+signal rematch_requested(config: Dictionary)
 
 
 # ---------------------------------------------------------------------------
@@ -83,6 +94,8 @@ func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	_build_viewport()
 	_build_hud()
+	process_physics_priority = 200
+	Input.joy_connection_changed.connect(_on_pad_connection)
 
 
 func _build_viewport() -> void:
@@ -109,18 +122,25 @@ func _build_viewport() -> void:
 
 ## Called by IBMainController after instantiation (mirrors EI's match setup contract).
 func setup(cfg: Dictionary) -> void:
-	config = cfg
+	config = cfg.duplicate(true)
+	_start_stocks = clampi(int(cfg.get("stocks", 3)), 1, 5)
+	_seconds_left = clampf(float(cfg.get("time_limit", 180)), 60.0, 600.0)
+	_training = bool(cfg.get("training", false))
+	_ai_enabled = not _training
 	stage_def = IBStageLibrary.get_stage(StringName(cfg.get("stage_id", &"ib_skybridge")))
 	if stage_def == null:
 		var all: Array[IBStageDef] = IBStageLibrary.stages()
 		if not all.is_empty():
 			stage_def = all[0]
 
-	_run = IconBrawlSaveManager.begin_run(_stage_id(), _stage_id() != &"ib_skybridge" or IBMoveLibrary.has_custom_moves())
+	_run = IconBrawlSaveManager.begin_run(_stage_id(), _training or _start_stocks != 3 or not is_equal_approx(_seconds_left, 180.0) or _stage_id() != &"ib_skybridge" or IBMoveLibrary.has_custom_moves())
 	_build_world()
 	_spawn_fighters()
+	_audio = load("res://icon_brawl/scripts/render/ib_audio_presenter.gd").new()
+	add_child(_audio)
+	_audio.start()
 	load("res://shared/util/mini_game_renderer_settings.gd").attach(_vp, _vp, &"brawl")
-	_touch = load("res://shared/ui/gameplay_touch_controls.gd").new()
+	_touch = load("res://icon_brawl/scripts/input/ib_touch_controls.gd").new()
 	add_child(_touch)
 	_touch.setup([&"brawl_move_left", &"brawl_move_right", &"brawl_jump", &"brawl_drop"], {
 		&"brawl_attack_weak": "Weak", &"brawl_attack_strong": "Strong", &"brawl_special": "Special",
@@ -171,8 +191,8 @@ func _spawn_fighters() -> void:
 		_show_no_roster()
 		return
 
-	var player_card: CardDefinition = roster[0]
-	var foe_card: CardDefinition = roster[1] if roster.size() > 1 else roster[0]
+	var player_card: CardDefinition = _selected_card(roster, "fighter_id", 0)
+	var foe_card: CardDefinition = _selected_card(roster, "opponent_id", 1)
 
 	var floor_top: Vector3 = _stage.main_floor_top() if _stage != null else Vector3.ZERO
 
@@ -185,10 +205,30 @@ func _spawn_fighters() -> void:
 	_vp.add_child(foe)
 	foe.global_position = floor_top + Vector3(3.0, 1.0, 0.0)
 	foe.setup(foe_card, false, self, _stage)
+	foe.ai_enabled = _ai_enabled
 	foe.set_ai_difficulty(int(config.get("ai_difficulty", 2)))
 
 	_fighters = [player, foe]
-	_stocks = [START_STOCKS, START_STOCKS]
+	_stocks = [_start_stocks, _start_stocks]
+	for fighter: IBFighter in (_fighters if _training else []):
+		var visual := MeshInstance3D.new()
+		var mesh := SphereMesh.new()
+		mesh.radius = 1.0
+		mesh.height = 2.0
+		mesh.radial_segments = 12
+		mesh.rings = 6
+		visual.mesh = mesh
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.albedo_color = Color(1.0, 0.2, 0.1, 0.3)
+		visual.material_override = material
+		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		visual.visible = false
+		_vp.add_child(visual)
+		_hitbox_visuals.append(visual)
+	if _training:
+		for fighter: IBFighter in _fighters: fighter.add_meter(100.0)
 
 	# Central per-frame hit resolver: reads each fighter's live hitbox during its ACTIVE window and applies
 	# it to the opponent. Lives inside the SubViewport so it freezes with the fighters when the match pauses.
@@ -199,6 +239,11 @@ func _spawn_fighters() -> void:
 
 ## The Icons to field: the player's rostered fighters first, padded from the S25 Icon pool so there are
 ## always at least two distinct brawlers.
+func _selected_card(roster: Array[CardDefinition], key: String, fallback: int) -> CardDefinition:
+	for card: CardDefinition in roster:
+		if card.id == StringName(config.get(key, "")): return card
+	return roster[mini(fallback, roster.size() - 1)]
+
 func _resolve_roster() -> Array[CardDefinition]:
 	return IconBrawlSaveManager.resolve_roster()
 
@@ -330,8 +375,15 @@ func _build_hud() -> void:
 	_status_label.add_theme_font_size_override("font_size", 18)
 	_status_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.7))
 	_outline_hud(_status_label, 18)
-	_status_label.text = "Move · Jump ×2 · Weak / Strong / Special · Shield · Dodge · Grab · Drop — see Settings for bindings"
+	_status_label.text = "Move · Jump ×2 · Aim Up / Down + Attack · Shield · Dodge · Grab — Settings for bindings"
 	hud.add_child(_status_label)
+	_clock_label = Label.new()
+	_clock_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_clock_label.position = Vector2(-70, 65)
+	_clock_label.custom_minimum_size.x = 140
+	_clock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_outline_hud(_clock_label, 24)
+	hud.add_child(_clock_label)
 
 
 ## HUD text sits over the lit 3D stage — the standard outline keeps it readable against bright
@@ -407,6 +459,20 @@ func _process(delta: float) -> void:
 				positions.append(Vector2(f.global_position.x, f.global_position.y))
 		_camera.track(positions, delta)
 	_refresh_hud()
+	for i: int in _hitbox_visuals.size():
+		var hb := _fighters[i].live_hitbox
+		_hitbox_visuals[i].visible = _training and _debug_hitboxes and not hb.is_empty()
+		if not hb.is_empty():
+			_hitbox_visuals[i].global_position = hb.world_pos
+			_hitbox_visuals[i].scale = Vector3.ONE * float(hb.radius)
+	if _training and _debug_hitboxes and not _fighters.is_empty():
+		var move := _fighters[0]._current_move
+		_status_label.text = "Active hitboxes · %s" % ("Ready" if move == null else "%s · %.0f / %.0f / %.0f ms" % [move.id, move.startup * 1000, move.active * 1000, move.recovery * 1000])
+	if _clock_label != null:
+		_clock_label.text = "TRAINING" if _training else "%d:%02d" % [int(ceil(_seconds_left)) / 60, int(ceil(_seconds_left)) % 60]
+	if _touch != null and _touch.visible and _hud != null:
+		for child: Node in _hud.get_children():
+			if child is PanelContainer: child.offset_bottom = -size.y * 0.45
 
 
 # ---------------------------------------------------------------------------
@@ -417,6 +483,7 @@ func _process(delta: float) -> void:
 ## reads gold (status tint + marker); an ordinary hit tints the status line by the hit's element and drops a
 ## red marker. The actual damage / knockback was already applied by the resolver via take_hit.
 func on_hit_connected(world_pos: Vector3, element: int, is_counter: bool = false) -> void:
+	if _audio != null: _audio.hit(element)
 	var marker: Color = COUNTER_FX_COLOR if is_counter else IBDebugFx.HIT_COLOR
 	if is_counter:
 		_flash_status(COUNTER_FX_COLOR)
@@ -433,6 +500,7 @@ func on_hit_connected(world_pos: Vector3, element: int, is_counter: bool = false
 ## Called by the IBCombatResolver on an equal-priority clash: a bright-yellow status flash + marker at the
 ## midpoint where the two swings met. No damage was dealt (both swings cancelled).
 func on_clash(world_pos: Vector3) -> void:
+	if _audio != null: _audio.cue(&"attack_physical")
 	_flash_status(CLASH_FX_COLOR)
 	if _stage != null:
 		IBDebugFx.spawn_hit_marker(_stage, world_pos, CLASH_FX_COLOR)
@@ -440,6 +508,7 @@ func on_clash(world_pos: Vector3) -> void:
 
 ## Called by the resolver when a hit is blocked by a raised shield: a light-blue flash + marker (no damage).
 func on_blocked(world_pos: Vector3) -> void:
+	if _audio != null: _audio.cue(&"attack_physical")
 	_flash_status(BLOCK_FX_COLOR)
 	if _stage != null:
 		IBDebugFx.spawn_hit_marker(_stage, world_pos, BLOCK_FX_COLOR)
@@ -448,6 +517,7 @@ func on_blocked(world_pos: Vector3) -> void:
 ## Called by the resolver when a hit overwhelms (breaks) a shield: a magenta flash + marker — the defender
 ## is now in a long, punishable daze.
 func on_shield_break(world_pos: Vector3) -> void:
+	if _audio != null: _audio.cue(&"shield_break")
 	_flash_status(BREAK_FX_COLOR)
 	if _stage != null:
 		IBDebugFx.spawn_hit_marker(_stage, world_pos, BREAK_FX_COLOR)
@@ -455,6 +525,7 @@ func on_shield_break(world_pos: Vector3) -> void:
 
 ## Called by the resolver when a grab connects (and throws): a purple flash + marker at the grab point.
 func on_grab(world_pos: Vector3) -> void:
+	if _audio != null: _audio.cue(&"attack_physical")
 	_flash_status(GRAB_FX_COLOR)
 	if _stage != null:
 		IBDebugFx.spawn_hit_marker(_stage, world_pos, GRAB_FX_COLOR)
@@ -483,14 +554,42 @@ func opponent_of(who: IBFighter) -> IBFighter:
 ## A fighter was KO'd (knocked past the blast bounds + respawned). Decrement its stocks; end the match
 ## when a fighter is out of stocks.
 func on_fighter_ko(who: IBFighter) -> void:
-	var idx: int = _fighters.find(who)
-	if idx < 0 or idx >= _stocks.size():
+	var idx := _fighters.find(who)
+	if idx >= 0 and not _pending_kos.has(idx): _pending_kos.append(idx)
+
+func _physics_process(delta: float) -> void:
+	if _pause_overlay != null or _end_overlay != null or _fighters.is_empty(): return
+	if not _training: _seconds_left = maxf(0.0, _seconds_left - delta)
+	var kos := _pending_kos.duplicate()
+	_pending_kos.clear()
+	for idx: int in kos:
+		if not _training: _stocks[idx] = maxi(0, _stocks[idx] - 1)
+		if _audio != null: _audio.cue(&"creature_death")
+	# Both fighters finish the same tick before stocks are adjudicated.
+	if not _training and (_stocks[0] == 0 or _stocks[1] == 0):
+		_result_reason = "Double KO — tie, no victory awarded" if _stocks[0] == _stocks[1] else "Stocks depleted"
+		_on_match_over(_stocks[0] > _stocks[1])
 		return
-	_stocks[idx] = maxi(_stocks[idx] - 1, 0)
-	_refresh_hud()
-	if _stocks[idx] <= 0:
-		# Player is index 0: the player wins when the OPPONENT (idx 1) runs out.
-		_on_match_over(idx != 0)
+	for idx: int in kos: _fighters[idx].respawn()
+	if not _training and _seconds_left <= 0.0:
+		var winner := timeout_winner(_stocks, [_fighters[0].damage_model.damage_percent, _fighters[1].damage_model.damage_percent])
+		_result_reason = "Time — tie, no victory awarded" if winner == -1 else "Time — stocks, then lower damage"
+		_on_match_over(winner == 0)
+
+static func timeout_winner(stocks: Array, damage: Array) -> int:
+	if stocks[0] != stocks[1]: return 0 if stocks[0] > stocks[1] else 1
+	if is_equal_approx(float(damage[0]), float(damage[1])): return -1
+	return 0 if damage[0] < damage[1] else 1
+
+func _reset_training() -> void:
+	_pending_kos.clear()
+	for f: IBFighter in _fighters:
+		f.respawn()
+		f.add_meter(100.0)
+	_reset_player_intent()
+
+func _on_pad_connection(_device: int, connected: bool) -> void:
+	if not connected and _end_overlay == null: _show_pause_menu()
 
 
 # ---------------------------------------------------------------------------
@@ -504,6 +603,7 @@ func _on_match_over(player_won: bool) -> void:
 	if _touch != null: _touch.set_enabled(false)
 	if _vp != null: _vp.process_mode = Node.PROCESS_MODE_DISABLED
 	_ended_won = player_won
+	if _audio != null: _audio.finish(player_won)
 	_settle(player_won)
 	_present_result()
 
@@ -522,6 +622,9 @@ func _present_result() -> void:
 		_settle(_ended_won)
 		_present_result())
 	overlay.continue_requested.connect(func() -> void: _emit_finished(_ended_won, true))
+	if saved:
+		var rematch := overlay.add_action("Rematch", false)
+		rematch.pressed.connect(func() -> void: rematch_requested.emit(config.duplicate(true)))
 	_end_overlay = overlay
 
 ## This match's numbers, laid into the shared end-of-match screen's three columns: what happened
@@ -532,13 +635,15 @@ func _result_opts(player_won: bool) -> Dictionary:
 	for i: int in range(mini(_fighters.size(), names.size())):
 		if i < _name_labels.size() and _name_labels[i] != null and _name_labels[i].text != "":
 			names[i] = _name_labels[i].text
-	var kos_dealt: int = START_STOCKS - _stock_of(1)
-	var kos_taken: int = START_STOCKS - _stock_of(0)
+	var kos_dealt: int = _start_stocks - _stock_of(1)
+	var kos_taken: int = _start_stocks - _stock_of(0)
 	return {
 		"context": TEXT_CONTEXT,
 		"continue_label": "Return to Menu",
 		"show_retry": false,
 		"subtitle": "%s vs %s" % [names[0], names[1]],
+		"note": _result_reason,
+		"note_color": Color.WHITE,
 		"review_headings": ["STAT", "YOU", "OPPONENT"],
 		"review_rows": [
 			["Stocks Left", str(_stock_of(0)), str(_stock_of(1))],
@@ -546,7 +651,7 @@ func _result_opts(player_won: bool) -> Dictionary:
 			["Damage Taken", _percent_of(0), _percent_of(1)],
 		],
 		"spoils_lines": [{
-			"text": "%d of %d stocks taken." % [kos_dealt, START_STOCKS],
+			"text": "%d of %d stocks taken." % [kos_dealt, _start_stocks],
 			"color": MatchResultOverlay.WIN_COLOR if player_won else MatchResultOverlay.LOSE_COLOR,
 		}],
 		"rewards_empty": "Brawl matches bank no spoils yet.",
@@ -634,6 +739,24 @@ func _show_pause_menu() -> void:
 	UITextStandard.attach(ai_toggle, UITextStandard.Role.SUBTITLE,
 		{"keep_color": true, "context": TEXT_CONTEXT})
 	overlay.add_extra(ai_toggle)
+	if _training:
+		var boxes := CheckButton.new()
+		boxes.text = "Show Active Hitboxes / Timing"
+		boxes.button_pressed = _debug_hitboxes
+		boxes.toggled.connect(func(on: bool) -> void: _debug_hitboxes = on)
+		overlay.add_extra(boxes)
+		var reset := _menu_button("Reset Fighters + Meter")
+		reset.pressed.connect(_reset_training)
+		overlay.add_extra(reset)
+		var damage := HBoxContainer.new()
+		for amount: int in [0, 50, 100]:
+			var button := Button.new()
+			button.text = "Foe %d%%" % amount
+			MenuStyle.style_menu_button(button, 18, 110, 44)
+			button.pressed.connect(func() -> void:
+				if _fighters.size() > 1: _fighters[1].damage_model.damage_percent = amount)
+			damage.add_child(button)
+		overlay.add_extra(damage)
 
 	_pause_overlay = overlay
 
@@ -669,7 +792,7 @@ func _menu_button(text: String) -> Button:
 
 
 func _reset_player_intent() -> void:
-	for action: StringName in [&"brawl_move_left", &"brawl_move_right", &"brawl_jump", &"brawl_drop", &"brawl_attack_weak", &"brawl_attack_strong", &"brawl_special", &"brawl_shield", &"brawl_dodge", &"brawl_grab"]:
+	for action: StringName in [&"brawl_move_left", &"brawl_move_right", &"brawl_aim_up", &"brawl_jump", &"brawl_drop", &"brawl_attack_weak", &"brawl_attack_strong", &"brawl_special", &"brawl_shield", &"brawl_dodge", &"brawl_grab"]:
 		Input.action_release(action)
 	for fighter: IBFighter in _fighters:
 		if fighter.is_player and fighter.input != null:
@@ -677,6 +800,15 @@ func _reset_player_intent() -> void:
 			fighter.clear_buffered_input()
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton or event is InputEventJoypadMotion:
+		_using_pad = true
+	elif event is InputEventKey:
+		_using_pad = false
+	if _status_label != null and not (_training and _debug_hitboxes):
+		var labels: Array[String] = []
+		for action: StringName in [&"brawl_jump", &"brawl_aim_up", &"brawl_attack_weak", &"brawl_attack_strong", &"brawl_special"]:
+			labels.append(MiniGameSettings.get_joy_label(&"brawl", action) if _using_pad else MiniGameSettings.get_key_label(&"brawl", action))
+		_status_label.text = "Jump %s · Aim Up %s · Weak %s · Strong %s · Special %s" % labels
 	if _end_overlay != null or _pause_overlay != null: return
 	for action: StringName in [&"brawl_attack_weak", &"brawl_attack_strong", &"brawl_special", &"brawl_shield", &"brawl_dodge", &"brawl_grab"]:
 		if event.is_action(action):
