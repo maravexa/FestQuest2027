@@ -725,12 +725,1561 @@
       ],
       "sources_changed_during_run": [],
       "pass": true
+    },
+    "tcg-forward-ai-final": {
+      "visible": false,
+      "audio": "runner default",
+      "engine": "4.7.2.stable.official.ed1daf0bf",
+      "head": "d32a0d6eb113ef01ea761379a8e36264d7d448bf",
+      "git_metadata_available": true,
+      "project": "/home/mara/git/FestQuest2027",
+      "mods": "bundled packs enabled only for: action_ui_context, android_bugs, android_feedback, android_round33, campaign_foresight, card_browser_artwork, card_inspection, cross_ruleset_conformance, elements_chunk_cleanup, elements_customization_overlay, elements_extension, elements_inventory_upgrade, elements_match_recovery, elements_navigation_performance, elements_oracle_extension, elements_polish, elements_recovery_performance, elements_s25_admission, elements_s25_flow, elements_s25_native, elements_s25_quanta, elements_s25_refinement, elements_s25_rendered, elements_season_pages, elements_session_recovery, elements_unsaved_admission, gameplay_device_actions, hover_modes, iconic_elements, iconic_elements_av, iconic_elements_catalogue, iconic_elements_collection, iconic_elements_collection_layout, iconic_elements_editing, iconic_elements_flow, iconic_elements_interactions, iconic_elements_onboarding, iconic_elements_oracle, iconic_elements_privacy, iconic_elements_refresh_work, iconic_elements_resume, iconic_elements_rewards, iconic_elements_symbols, iconic_elements_ui, iconic_elements_ui32, iconic_elements_ux29, illustrated_log, inspection_context, mini_ui_round2, mod_achievements, mod_hierarchy, mod_presentation_api, owned_ui_battles, presentation_model, profile_lifecycle, ruleset_host, ui33",
+      "profile": "new XDG directories per check; no real profile copied",
+      "checks": [
+        {
+          "name": "forward_combat",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 7.78,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_forward_combat.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "forward_combat/output.log",
+          "sha256": "de4ec8e2a908b4d3560006e99aec94a64abaaaf437db618b31751fbe30b6c73d"
+        },
+        {
+          "name": "actions_rng",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 5.23,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_action_rng_contracts.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "actions_rng/output.log",
+          "sha256": "5fcf7debe6144ee156e831f17dd4939142778c32bdaddd496c703f50d18bcb9b"
+        },
+        {
+          "name": "rules",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 5.03,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "--script",
+            "tools/verify_tcg_rules.gd",
+            "--",
+            "--no-mods"
+          ],
+          "log": "rules/output.log",
+          "sha256": "1870b1c200d3f94e5075b7571d4638e4026f4a44e148f6eacb93d9b7eb2e1dcd"
+        },
+        {
+          "name": "s25_balance",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 7.68,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_s25_balance.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "s25_balance/output.log",
+          "sha256": "13d4dcea0093d44806e82f5a33ab8781292c82878ac19814ce042e38fd172225"
+        }
+      ],
+      "sources_changed_during_run": [],
+      "pass": true
+    },
+    "tcg-forward-ai-final-parse": {
+      "visible": false,
+      "audio": "runner default",
+      "engine": "4.7.2.stable.official.ed1daf0bf",
+      "head": "d32a0d6eb113ef01ea761379a8e36264d7d448bf",
+      "git_metadata_available": true,
+      "project": "/home/mara/git/FestQuest2027",
+      "mods": "bundled packs enabled only for: default_startup",
+      "profile": "new XDG directories per check; no real profile copied",
+      "checks": [
+        {
+          "name": "parse",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 41.36,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_scripts_parse.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "parse/output.log",
+          "sha256": "5013746fe6da4a3d26e45342cda670fc4920694a612415c01844f84764e1b0b7"
+        }
+      ],
+      "sources_changed_during_run": [],
+      "pass": true
     }
   },
   "remaining": [
-    "Full-field simulation and final outcome report",
-    "Optional fresh Linux export",
     "Physical Android/touch/controller acceptance",
-    "Development-only Elements native selector requires separate development artifact"
-  ]
+    "Balance acceptance: Rio/Charlie strength, Mara/Gourmet weakness and RPS gaps remain",
+    "Development-only Elements native selector requires separate development artifact",
+    "Intermittent combined headless launcher shutdown resource diagnostic"
+  ],
+  "final_forward_combat_checks": 55,
+  "final_gameplay_commit": "e9d76e34",
+  "simulation": {
+    "scope": "Composite 26-deck smoke result: 529 unaffected cells retained from d32a0d6e, all 147 Rachel-containing cells rerun on e9d76e34. The only gameplay delta is the canonical Rachel AI guard. This is not a fresh final-commit full grid.",
+    "baseline_run": "tcg-forward-field",
+    "baseline_commit": "d32a0d6e",
+    "final_run": "tcg-forward-final-rachel-cells",
+    "final_commit": "e9d76e34",
+    "seed": 20250,
+    "tier": 4,
+    "games_per_ordered_pair": 20,
+    "matches": 13520,
+    "ordered_pairs": 676,
+    "retained_matches": 10580,
+    "rerun_matches": 2940,
+    "changed_rerun_cells": [
+      {
+        "pair": [
+          "Magical Music",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 14,
+        "after_p1_wins": 14,
+        "before_turns": 23.7,
+        "after_turns": 23.8
+      },
+      {
+        "pair": [
+          "Hearty Chefs",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 10,
+        "after_p1_wins": 10,
+        "before_turns": 23.5,
+        "after_turns": 23.5
+      },
+      {
+        "pair": [
+          "Blades for Hire",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 6,
+        "after_p1_wins": 6,
+        "before_turns": 21.95,
+        "after_turns": 21.95
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "EXOTIC - Misha's Healers"
+        ],
+        "before_p1_wins": 9,
+        "after_p1_wins": 10,
+        "before_turns": 26.4,
+        "after_turns": 26.75
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "Pack Revenge"
+        ],
+        "before_p1_wins": 10,
+        "after_p1_wins": 11,
+        "before_turns": 26.25,
+        "after_turns": 25.65
+      },
+      {
+        "pair": [
+          "Legion Bulwark",
+          "EXOTIC - Mara's Stormkeepers"
+        ],
+        "before_p1_wins": 10,
+        "after_p1_wins": 10,
+        "before_turns": 23.55,
+        "after_turns": 23.55
+      },
+      {
+        "pair": [
+          "Legion Bulwark",
+          "Shadow Assassins"
+        ],
+        "before_p1_wins": 8,
+        "after_p1_wins": 8,
+        "before_turns": 30.55,
+        "after_turns": 29.75
+      },
+      {
+        "pair": [
+          "Cold Spell",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 7,
+        "after_p1_wins": 7,
+        "before_turns": 26.3,
+        "after_turns": 26.6
+      },
+      {
+        "pair": [
+          "EXOTIC - Charlie's Hunters",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 17,
+        "after_p1_wins": 17,
+        "before_turns": 23.4,
+        "after_turns": 23.4
+      },
+      {
+        "pair": [
+          "EXOTIC - Misha's Healers",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 12,
+        "after_p1_wins": 12,
+        "before_turns": 22.75,
+        "after_turns": 22.95
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "EXOTIC - Mik's Cinderstorm"
+        ],
+        "before_p1_wins": 8,
+        "after_p1_wins": 8,
+        "before_turns": 22.55,
+        "after_turns": 22.75
+      },
+      {
+        "pair": [
+          "Shadow Assassins",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 8,
+        "after_p1_wins": 8,
+        "before_turns": 28.6,
+        "after_turns": 28.3
+      },
+      {
+        "pair": [
+          "Pack Revenge",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 3,
+        "after_p1_wins": 3,
+        "before_turns": 24.2,
+        "after_turns": 23.8
+      },
+      {
+        "pair": [
+          "Magical Music",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 14,
+        "after_p1_wins": 14,
+        "before_turns": 26.8,
+        "after_turns": 26.5
+      },
+      {
+        "pair": [
+          "Hearty Chefs",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 4,
+        "after_p1_wins": 4,
+        "before_turns": 26.9,
+        "after_turns": 27.0
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "Bardic Flames"
+        ],
+        "before_p1_wins": 6,
+        "after_p1_wins": 6,
+        "before_turns": 29.05,
+        "after_turns": 28.75
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 10,
+        "after_p1_wins": 10,
+        "before_turns": 20.15,
+        "after_turns": 20.25
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 9,
+        "after_p1_wins": 10,
+        "before_turns": 25.05,
+        "after_turns": 26.15
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "Trashfighters Fury"
+        ],
+        "before_p1_wins": 5,
+        "after_p1_wins": 5,
+        "before_turns": 23.75,
+        "after_turns": 23.95
+      },
+      {
+        "pair": [
+          "Legion Bulwark",
+          "Blades for Hire"
+        ],
+        "before_p1_wins": 6,
+        "after_p1_wins": 6,
+        "before_turns": 24.0,
+        "after_turns": 24.0
+      },
+      {
+        "pair": [
+          "Legion Bulwark",
+          "Squatch's Bonehunters"
+        ],
+        "before_p1_wins": 15,
+        "after_p1_wins": 15,
+        "before_turns": 25.0,
+        "after_turns": 24.9
+      },
+      {
+        "pair": [
+          "Cold Spell",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 14,
+        "after_p1_wins": 13,
+        "before_turns": 25.05,
+        "after_turns": 25.7
+      },
+      {
+        "pair": [
+          "EXOTIC - Mara's Stormkeepers",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 7,
+        "after_p1_wins": 7,
+        "before_turns": 25.15,
+        "after_turns": 25.05
+      },
+      {
+        "pair": [
+          "EXOTIC - Misha's Healers",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 9,
+        "after_p1_wins": 7,
+        "before_turns": 29.65,
+        "after_turns": 29.05
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 12,
+        "after_p1_wins": 13,
+        "before_turns": 25.5,
+        "after_turns": 25.0
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "EXOTIC - Misha's Healers"
+        ],
+        "before_p1_wins": 17,
+        "after_p1_wins": 17,
+        "before_turns": 24.65,
+        "after_turns": 23.95
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "Pack Revenge"
+        ],
+        "before_p1_wins": 16,
+        "after_p1_wins": 16,
+        "before_turns": 23.4,
+        "after_turns": 23.5
+      },
+      {
+        "pair": [
+          "EXOTIC - Rio's Dancing Blades",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 19,
+        "after_p1_wins": 19,
+        "before_turns": 22.55,
+        "after_turns": 22.85
+      },
+      {
+        "pair": [
+          "Shadow Assassins",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 6,
+        "after_p1_wins": 6,
+        "before_turns": 28.4,
+        "after_turns": 28.5
+      },
+      {
+        "pair": [
+          "Trashfighters Fury",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 16,
+        "after_p1_wins": 16,
+        "before_turns": 22.75,
+        "after_turns": 23.05
+      },
+      {
+        "pair": [
+          "Magical Music",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 12,
+        "after_p1_wins": 12,
+        "before_turns": 24.7,
+        "after_turns": 24.8
+      },
+      {
+        "pair": [
+          "Forager's Table",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 4,
+        "after_p1_wins": 4,
+        "before_turns": 28.1,
+        "after_turns": 28.2
+      },
+      {
+        "pair": [
+          "Blades for Hire",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 15,
+        "after_p1_wins": 15,
+        "before_turns": 26.5,
+        "after_turns": 26.9
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "Blades for Hire"
+        ],
+        "before_p1_wins": 8,
+        "after_p1_wins": 7,
+        "before_turns": 22.25,
+        "after_turns": 22.15
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "EXOTIC - Mik's Cinderstorm"
+        ],
+        "before_p1_wins": 9,
+        "after_p1_wins": 10,
+        "before_turns": 26.05,
+        "after_turns": 26.5
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "Squatch's Bonehunters"
+        ],
+        "before_p1_wins": 12,
+        "after_p1_wins": 12,
+        "before_turns": 27.9,
+        "after_turns": 27.7
+      },
+      {
+        "pair": [
+          "Legion Bulwark",
+          "Hearty Chefs"
+        ],
+        "before_p1_wins": 8,
+        "after_p1_wins": 8,
+        "before_turns": 27.55,
+        "after_turns": 27.65
+      },
+      {
+        "pair": [
+          "EXOTIC - Misha's Healers",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 8,
+        "after_p1_wins": 8,
+        "before_turns": 22.25,
+        "after_turns": 22.35
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "Scrumptious Sizzle"
+        ],
+        "before_p1_wins": 14,
+        "after_p1_wins": 14,
+        "before_turns": 28.4,
+        "after_turns": 28.1
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "EXOTIC - Mara's Stormkeepers"
+        ],
+        "before_p1_wins": 10,
+        "after_p1_wins": 10,
+        "before_turns": 25.25,
+        "after_turns": 25.45
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "Shadow Assassins"
+        ],
+        "before_p1_wins": 14,
+        "after_p1_wins": 14,
+        "before_turns": 29.95,
+        "after_turns": 29.25
+      },
+      {
+        "pair": [
+          "EXOTIC - Rio's Dancing Blades",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 18,
+        "after_p1_wins": 18,
+        "before_turns": 22.4,
+        "after_turns": 22.5
+      },
+      {
+        "pair": [
+          "Black Sails",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 5,
+        "after_p1_wins": 5,
+        "before_turns": 28.2,
+        "after_turns": 28.1
+      },
+      {
+        "pair": [
+          "Bardic Flames",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 9,
+        "after_p1_wins": 9,
+        "before_turns": 24.55,
+        "after_turns": 24.35
+      },
+      {
+        "pair": [
+          "Forager's Table",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 11,
+        "after_p1_wins": 11,
+        "before_turns": 30.4,
+        "after_turns": 29.7
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "Hearty Chefs"
+        ],
+        "before_p1_wins": 13,
+        "after_p1_wins": 13,
+        "before_turns": 24.0,
+        "after_turns": 24.0
+      },
+      {
+        "pair": [
+          "Legion Bulwark",
+          "Showstoppers"
+        ],
+        "before_p1_wins": 8,
+        "after_p1_wins": 8,
+        "before_turns": 22.85,
+        "after_turns": 23.55
+      },
+      {
+        "pair": [
+          "Legion Bulwark",
+          "EXOTIC - Rio's Dancing Blades"
+        ],
+        "before_p1_wins": 5,
+        "after_p1_wins": 5,
+        "before_turns": 20.6,
+        "after_turns": 21.7
+      },
+      {
+        "pair": [
+          "Nightspark Chaos",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 11,
+        "after_p1_wins": 11,
+        "before_turns": 21.55,
+        "after_turns": 21.45
+      },
+      {
+        "pair": [
+          "Furious Conflagration",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 5,
+        "after_p1_wins": 4,
+        "before_turns": 27.75,
+        "after_turns": 30.0
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "Forager's Table"
+        ],
+        "before_p1_wins": 11,
+        "after_p1_wins": 12,
+        "before_turns": 23.65,
+        "after_turns": 23.9
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "EXOTIC - Squatch's Bone Host"
+        ],
+        "before_p1_wins": 16,
+        "after_p1_wins": 16,
+        "before_turns": 26.35,
+        "after_turns": 25.25
+      },
+      {
+        "pair": [
+          "EXOTIC - Ram's Frostborn",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 12,
+        "after_p1_wins": 12,
+        "before_turns": 22.15,
+        "after_turns": 22.05
+      },
+      {
+        "pair": [
+          "Black Sails",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 12,
+        "after_p1_wins": 12,
+        "before_turns": 28.7,
+        "after_turns": 28.6
+      },
+      {
+        "pair": [
+          "Wild Growth",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 7,
+        "after_p1_wins": 7,
+        "before_turns": 21.45,
+        "after_turns": 21.25
+      },
+      {
+        "pair": [
+          "Bardic Flames",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 12,
+        "after_p1_wins": 12,
+        "before_turns": 30.8,
+        "after_turns": 30.05
+      },
+      {
+        "pair": [
+          "Showstoppers",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 7,
+        "after_p1_wins": 6,
+        "before_turns": 25.6,
+        "after_turns": 24.95
+      },
+      {
+        "pair": [
+          "Scrumptious Sizzle",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 6,
+        "after_p1_wins": 6,
+        "before_turns": 27.05,
+        "after_turns": 27.15
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "Forager's Table"
+        ],
+        "before_p1_wins": 12,
+        "after_p1_wins": 12,
+        "before_turns": 27.45,
+        "after_turns": 27.55
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "Furious Conflagration"
+        ],
+        "before_p1_wins": 10,
+        "after_p1_wins": 10,
+        "before_turns": 25.7,
+        "after_turns": 26.05
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "EXOTIC - Squatch's Bone Host"
+        ],
+        "before_p1_wins": 18,
+        "after_p1_wins": 18,
+        "before_turns": 25.75,
+        "after_turns": 25.75
+      },
+      {
+        "pair": [
+          "Legion Bulwark",
+          "Magical Music"
+        ],
+        "before_p1_wins": 11,
+        "after_p1_wins": 11,
+        "before_turns": 25.6,
+        "after_turns": 25.9
+      },
+      {
+        "pair": [
+          "Legion Bulwark",
+          "Nightspark Chaos"
+        ],
+        "before_p1_wins": 12,
+        "after_p1_wins": 12,
+        "before_turns": 24.4,
+        "after_turns": 23.6
+      },
+      {
+        "pair": [
+          "Legion Bulwark",
+          "EXOTIC - Ram's Frostborn"
+        ],
+        "before_p1_wins": 9,
+        "after_p1_wins": 9,
+        "before_turns": 24.8,
+        "after_turns": 24.9
+      },
+      {
+        "pair": [
+          "Legion Bulwark",
+          "Wild Growth"
+        ],
+        "before_p1_wins": 16,
+        "after_p1_wins": 15,
+        "before_turns": 26.25,
+        "after_turns": 26.7
+      },
+      {
+        "pair": [
+          "Furious Conflagration",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 13,
+        "after_p1_wins": 13,
+        "before_turns": 23.9,
+        "after_turns": 23.9
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "Showstoppers"
+        ],
+        "before_p1_wins": 11,
+        "after_p1_wins": 12,
+        "before_turns": 23.6,
+        "after_turns": 23.25
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "Cold Spell"
+        ],
+        "before_p1_wins": 12,
+        "after_p1_wins": 13,
+        "before_turns": 25.45,
+        "after_turns": 27.2
+      },
+      {
+        "pair": [
+          "EXOTIC - Ram's Frostborn",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 11,
+        "after_p1_wins": 11,
+        "before_turns": 25.65,
+        "after_turns": 24.95
+      },
+      {
+        "pair": [
+          "EXOTIC - Squatch's Bone Host",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 9,
+        "after_p1_wins": 9,
+        "before_turns": 30.75,
+        "after_turns": 30.55
+      },
+      {
+        "pair": [
+          "Squatch's Bonehunters",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 11,
+        "after_p1_wins": 11,
+        "before_turns": 26.2,
+        "after_turns": 26.3
+      },
+      {
+        "pair": [
+          "Wild Growth",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 11,
+        "after_p1_wins": 11,
+        "before_turns": 20.6,
+        "after_turns": 20.5
+      },
+      {
+        "pair": [
+          "Showstoppers",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 12,
+        "after_p1_wins": 11,
+        "before_turns": 21.35,
+        "after_turns": 21.4
+      },
+      {
+        "pair": [
+          "Hearty Chefs",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 7,
+        "after_p1_wins": 7,
+        "before_turns": 26.15,
+        "after_turns": 25.65
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "Magical Music"
+        ],
+        "before_p1_wins": 12,
+        "after_p1_wins": 12,
+        "before_turns": 22.7,
+        "after_turns": 22.6
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "Nightspark Chaos"
+        ],
+        "before_p1_wins": 12,
+        "after_p1_wins": 12,
+        "before_turns": 26.2,
+        "after_turns": 26.1
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "EXOTIC - Ram's Frostborn"
+        ],
+        "before_p1_wins": 5,
+        "after_p1_wins": 5,
+        "before_turns": 22.25,
+        "after_turns": 22.55
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "Wild Growth"
+        ],
+        "before_p1_wins": 10,
+        "after_p1_wins": 10,
+        "before_turns": 19.35,
+        "after_turns": 19.35
+      },
+      {
+        "pair": [
+          "Legion Bulwark",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 5,
+        "after_p1_wins": 5,
+        "before_turns": 24.6,
+        "after_turns": 24.5
+      },
+      {
+        "pair": [
+          "Legion Bulwark",
+          "Pack Revenge"
+        ],
+        "before_p1_wins": 15,
+        "after_p1_wins": 15,
+        "before_turns": 23.95,
+        "after_turns": 23.65
+      },
+      {
+        "pair": [
+          "EXOTIC - Mara's Stormkeepers",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 10,
+        "after_p1_wins": 10,
+        "before_turns": 24.4,
+        "after_turns": 24.4
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "Bardic Flames"
+        ],
+        "before_p1_wins": 9,
+        "after_p1_wins": 9,
+        "before_turns": 25.15,
+        "after_turns": 25.05
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 11,
+        "after_p1_wins": 13,
+        "before_turns": 24.3,
+        "after_turns": 24.7
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 10,
+        "after_p1_wins": 11,
+        "before_turns": 25.85,
+        "after_turns": 27.2
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "Trashfighters Fury"
+        ],
+        "before_p1_wins": 4,
+        "after_p1_wins": 4,
+        "before_turns": 25.15,
+        "after_turns": 25.15
+      },
+      {
+        "pair": [
+          "EXOTIC - Squatch's Bone Host",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 4,
+        "after_p1_wins": 4,
+        "before_turns": 26.7,
+        "after_turns": 25.6
+      },
+      {
+        "pair": [
+          "Shadow Assassins",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 6,
+        "after_p1_wins": 6,
+        "before_turns": 25.75,
+        "after_turns": 26.25
+      },
+      {
+        "pair": [
+          "Showstoppers",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 12,
+        "after_p1_wins": 12,
+        "before_turns": 22.55,
+        "after_turns": 22.55
+      },
+      {
+        "pair": [
+          "Scrumptious Sizzle",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 5,
+        "after_p1_wins": 5,
+        "before_turns": 28.1,
+        "after_turns": 28.0
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "Showstoppers"
+        ],
+        "before_p1_wins": 8,
+        "after_p1_wins": 9,
+        "before_turns": 22.45,
+        "after_turns": 23.3
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "Cold Spell"
+        ],
+        "before_p1_wins": 10,
+        "after_p1_wins": 10,
+        "before_turns": 28.3,
+        "after_turns": 28.3
+      },
+      {
+        "pair": [
+          "Legion Bulwark",
+          "Bardic Flames"
+        ],
+        "before_p1_wins": 10,
+        "after_p1_wins": 10,
+        "before_turns": 25.3,
+        "after_turns": 25.5
+      },
+      {
+        "pair": [
+          "Legion Bulwark",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 9,
+        "after_p1_wins": 9,
+        "before_turns": 22.15,
+        "after_turns": 22.15
+      },
+      {
+        "pair": [
+          "Legion Bulwark",
+          "Trashfighters Fury"
+        ],
+        "before_p1_wins": 8,
+        "after_p1_wins": 8,
+        "before_turns": 28.55,
+        "after_turns": 28.55
+      },
+      {
+        "pair": [
+          "Furious Conflagration",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 11,
+        "after_p1_wins": 11,
+        "before_turns": 22.15,
+        "after_turns": 22.15
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "Magical Music"
+        ],
+        "before_p1_wins": 8,
+        "after_p1_wins": 8,
+        "before_turns": 22.7,
+        "after_turns": 23.2
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "Nightspark Chaos"
+        ],
+        "before_p1_wins": 15,
+        "after_p1_wins": 14,
+        "before_turns": 25.55,
+        "after_turns": 25.8
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "EXOTIC - Ram's Frostborn"
+        ],
+        "before_p1_wins": 10,
+        "after_p1_wins": 11,
+        "before_turns": 28.4,
+        "after_turns": 30.85
+      },
+      {
+        "pair": [
+          "EXOTIC - Squatch's Bone Host",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 11,
+        "after_p1_wins": 11,
+        "before_turns": 28.55,
+        "after_turns": 27.55
+      },
+      {
+        "pair": [
+          "Squatch's Bonehunters",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 6,
+        "after_p1_wins": 6,
+        "before_turns": 26.25,
+        "after_turns": 26.15
+      },
+      {
+        "pair": [
+          "Trashfighters Fury",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 12,
+        "after_p1_wins": 12,
+        "before_turns": 27.6,
+        "after_turns": 27.0
+      },
+      {
+        "pair": [
+          "Bardic Flames",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 13,
+        "after_p1_wins": 13,
+        "before_turns": 28.05,
+        "after_turns": 28.15
+      },
+      {
+        "pair": [
+          "Forager's Table",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 8,
+        "after_p1_wins": 8,
+        "before_turns": 24.5,
+        "after_turns": 24.6
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "Scrumptious Sizzle"
+        ],
+        "before_p1_wins": 10,
+        "after_p1_wins": 10,
+        "before_turns": 25.6,
+        "after_turns": 25.7
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "EXOTIC - Mara's Stormkeepers"
+        ],
+        "before_p1_wins": 11,
+        "after_p1_wins": 10,
+        "before_turns": 29.1,
+        "after_turns": 28.15
+      },
+      {
+        "pair": [
+          "Fury of the Empress",
+          "Shadow Assassins"
+        ],
+        "before_p1_wins": 6,
+        "after_p1_wins": 7,
+        "before_turns": 31.15,
+        "after_turns": 31.3
+      },
+      {
+        "pair": [
+          "Legion Bulwark",
+          "Forager's Table"
+        ],
+        "before_p1_wins": 12,
+        "after_p1_wins": 12,
+        "before_turns": 24.15,
+        "after_turns": 24.55
+      },
+      {
+        "pair": [
+          "Legion Bulwark",
+          "Furious Conflagration"
+        ],
+        "before_p1_wins": 8,
+        "after_p1_wins": 8,
+        "before_turns": 25.6,
+        "after_turns": 26.4
+      },
+      {
+        "pair": [
+          "Legion Bulwark",
+          "EXOTIC - Squatch's Bone Host"
+        ],
+        "before_p1_wins": 15,
+        "after_p1_wins": 15,
+        "before_turns": 31.1,
+        "after_turns": 31.1
+      },
+      {
+        "pair": [
+          "Nightspark Chaos",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 4,
+        "after_p1_wins": 4,
+        "before_turns": 26.05,
+        "after_turns": 26.45
+      },
+      {
+        "pair": [
+          "EXOTIC - Charlie's Hunters",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 18,
+        "after_p1_wins": 18,
+        "before_turns": 22.9,
+        "after_turns": 22.6
+      },
+      {
+        "pair": [
+          "EXOTIC - Mik's Cinderstorm",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 7,
+        "after_p1_wins": 7,
+        "before_turns": 24.2,
+        "after_turns": 24.2
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "Hearty Chefs"
+        ],
+        "before_p1_wins": 15,
+        "after_p1_wins": 15,
+        "before_turns": 23.75,
+        "after_turns": 23.85
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "EXOTIC - Charlie's Hunters"
+        ],
+        "before_p1_wins": 5,
+        "after_p1_wins": 6,
+        "before_turns": 23.75,
+        "after_turns": 23.1
+      },
+      {
+        "pair": [
+          "EXOTIC - Rachel's Imperial Host",
+          "Black Sails"
+        ],
+        "before_p1_wins": 11,
+        "after_p1_wins": 11,
+        "before_turns": 28.1,
+        "after_turns": 27.4
+      },
+      {
+        "pair": [
+          "EXOTIC - Ram's Frostborn",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 9,
+        "after_p1_wins": 9,
+        "before_turns": 23.9,
+        "after_turns": 23.9
+      },
+      {
+        "pair": [
+          "Black Sails",
+          "Legion Bulwark"
+        ],
+        "before_p1_wins": 7,
+        "after_p1_wins": 6,
+        "before_turns": 29.2,
+        "after_turns": 31.7
+      },
+      {
+        "pair": [
+          "Pack Revenge",
+          "Fury of the Empress"
+        ],
+        "before_p1_wins": 12,
+        "after_p1_wins": 12,
+        "before_turns": 24.4,
+        "after_turns": 24.4
+      },
+      {
+        "pair": [
+          "Wild Growth",
+          "EXOTIC - Rachel's Imperial Host"
+        ],
+        "before_p1_wins": 9,
+        "after_p1_wins": 9,
+        "before_turns": 20.35,
+        "after_turns": 20.35
+      }
+    ],
+    "timeouts": 0,
+    "mean_game_turns": 26.284615384615385,
+    "p1_win_rate": 0.4988905325443787,
+    "decks": [
+      {
+        "name": "EXOTIC - Rio's Dancing Blades",
+        "win_pct": 77.2,
+        "n": 1000
+      },
+      {
+        "name": "EXOTIC - Charlie's Hunters",
+        "win_pct": 66.7,
+        "n": 1000
+      },
+      {
+        "name": "Trashfighters Fury",
+        "win_pct": 64.4,
+        "n": 1000
+      },
+      {
+        "name": "Bardic Flames",
+        "win_pct": 60.5,
+        "n": 1000
+      },
+      {
+        "name": "EXOTIC - Rachel's Imperial Host",
+        "win_pct": 57.9,
+        "n": 1000
+      },
+      {
+        "name": "Blades for Hire",
+        "win_pct": 52.3,
+        "n": 1000
+      },
+      {
+        "name": "Showstoppers",
+        "win_pct": 52.0,
+        "n": 1000
+      },
+      {
+        "name": "Pack Revenge",
+        "win_pct": 50.5,
+        "n": 1000
+      },
+      {
+        "name": "Wild Growth",
+        "win_pct": 49.9,
+        "n": 1000
+      },
+      {
+        "name": "EXOTIC - Ram's Frostborn",
+        "win_pct": 49.6,
+        "n": 1000
+      },
+      {
+        "name": "EXOTIC - Mik's Cinderstorm",
+        "win_pct": 49.5,
+        "n": 1000
+      },
+      {
+        "name": "Magical Music",
+        "win_pct": 48.5,
+        "n": 1000
+      },
+      {
+        "name": "Legion Bulwark",
+        "win_pct": 48.3,
+        "n": 1000
+      },
+      {
+        "name": "Cold Spell",
+        "win_pct": 48.1,
+        "n": 1000
+      },
+      {
+        "name": "Fury of the Empress",
+        "win_pct": 47.6,
+        "n": 1000
+      },
+      {
+        "name": "Furious Conflagration",
+        "win_pct": 47.0,
+        "n": 1000
+      },
+      {
+        "name": "Shadow Assassins",
+        "win_pct": 46.7,
+        "n": 1000
+      },
+      {
+        "name": "Black Sails",
+        "win_pct": 46.3,
+        "n": 1000
+      },
+      {
+        "name": "EXOTIC - Squatch's Bone Host",
+        "win_pct": 45.6,
+        "n": 1000
+      },
+      {
+        "name": "Squatch's Bonehunters",
+        "win_pct": 44.8,
+        "n": 1000
+      },
+      {
+        "name": "EXOTIC - Misha's Healers",
+        "win_pct": 43.4,
+        "n": 1000
+      },
+      {
+        "name": "Hearty Chefs",
+        "win_pct": 43.1,
+        "n": 1000
+      },
+      {
+        "name": "EXOTIC - Mara's Stormkeepers",
+        "win_pct": 41.6,
+        "n": 1000
+      },
+      {
+        "name": "Scrumptious Sizzle",
+        "win_pct": 40.8,
+        "n": 1000
+      },
+      {
+        "name": "Forager's Table",
+        "win_pct": 40.4,
+        "n": 1000
+      },
+      {
+        "name": "Nightspark Chaos",
+        "win_pct": 37.3,
+        "n": 1000
+      }
+    ],
+    "faction_pair_matrix_pct": {
+      "Bards": {
+        "Gourmet": 66.39,
+        "Imperial": 51.39,
+        "Mages": 47.02,
+        "Shadow": 70.42,
+        "Trashfighters": 41.11
+      },
+      "Gourmet": {
+        "Bards": 33.61,
+        "Imperial": 34.58,
+        "Mages": 46.07,
+        "Shadow": 52.5,
+        "Trashfighters": 31.67
+      },
+      "Imperial": {
+        "Bards": 48.61,
+        "Gourmet": 65.42,
+        "Mages": 59.17,
+        "Shadow": 67.08,
+        "Trashfighters": 61.25
+      },
+      "Mages": {
+        "Bards": 52.98,
+        "Gourmet": 53.93,
+        "Imperial": 40.83,
+        "Shadow": 37.95,
+        "Trashfighters": 37.62
+      },
+      "Shadow": {
+        "Bards": 29.58,
+        "Gourmet": 47.5,
+        "Imperial": 32.92,
+        "Mages": 62.05,
+        "Trashfighters": 44.38
+      },
+      "Trashfighters": {
+        "Bards": 58.89,
+        "Gourmet": 68.33,
+        "Imperial": 38.75,
+        "Mages": 62.38,
+        "Shadow": 55.62
+      }
+    },
+    "faction_equal_opponent_pct": {
+      "Bards": 55.27,
+      "Gourmet": 39.69,
+      "Imperial": 60.31,
+      "Mages": 44.66,
+      "Shadow": 43.29,
+      "Trashfighters": 56.79
+    },
+    "mirror_selftests": {
+      "all_eight_before_ai_guard": {
+        "games": 3200,
+        "pass": true,
+        "run": "tcg-forward-named-selftest"
+      },
+      "rachel_after_ai_guard": {
+        "games": 400,
+        "pass": true,
+        "run": "tcg-forward-final-rachel-selftest"
+      }
+    },
+    "acceptance": "Smoke coverage only; small per-cell samples, single seed, unresolved power outliers, no physical devices."
+  },
+  "export": {
+    "path": "/home/mara/Documents/Codex/2026-11-16/task/s25-forward-final-linux/IconsTCG.x86_64",
+    "sha256": "3b02980de73984234b9618ea7b1abb1f45d324760052ac3a652563e84775d51a",
+    "launch": "/home/mara/Documents/Codex/2026-11-16/task/s25-forward-final-linux/play-balance.sh",
+    "production_template": "Godot 4.7.2 no-3D Linux release",
+    "packaged_combat_checks": 55,
+    "visible_menu": "exit 0, no ERROR diagnostics",
+    "isolated_profile_decks": 9,
+    "headless_menu": "one combined launcher run emitted 4 leaked instances / 2 resources still in use at shutdown; isolated preparation and direct verbose binary runs exited cleanly; retained as intermittent unresolved shutdown diagnostic",
+    "staging_private_hooks_removed": true,
+    "disk_available_final_gib": 81
+  }
 }

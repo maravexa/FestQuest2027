@@ -197,3 +197,9 @@ applies copy limits and fills remaining slots; inspect its reported distribution
 and actual resources rather than assuming the preferred base list survives intact.
 Existing saved named decks keep their composition; Campaign uses the current
 shipped lists. These remain experimental changes with reported matchup outliers.
+
+The subsequent [line-of-sight and forward-order pass](../../audit/2026-11-16-tcg-forward-combat.md)
+is implemented on Xena main. Reload the normal Godot editor for the current source,
+or use the separate balance launcher above. Rachel's ATTACK action confirms on herself;
+Stampede orders ready friendly Beasts. The report identifies the current Linux candidate,
+its checksums, actual simulations and remaining balance/device limits.
