@@ -31,7 +31,7 @@ func get_ui_descriptor() -> Dictionary:
 		"settings_game_id": &"arena",
 		"mod_game_id": GAME_ID,
 		"pause_context_ids": [&"arena_play"],
-		"theme_contexts": [&"icon_arena"],
+		"theme_contexts": [&"arena_menu", &"arena_play"],
 		"dev_game_context": DevCheats.Game.ICON_ARENA,
 	}
 

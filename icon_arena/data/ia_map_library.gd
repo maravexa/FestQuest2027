@@ -119,6 +119,7 @@ static func _proving_ground() -> IAMapDef:
 	]
 	m.command_posts = [Vector3(-16.0, 0.0, 0.0), Vector3(16.0, 0.0, 0.0)]
 	m.flags = [Vector3(0.0, 0.0, 24.0), Vector3(0.0, 0.0, -24.0)]
+	m.weapon_pickups = [Vector3(0, 0, 19)]
 	m.default_mode = &"deathmatch"
 	return m
 

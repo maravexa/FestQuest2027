@@ -32,6 +32,7 @@ var _obstacles_edit: TextEdit = null
 var _spawns_edit: TextEdit = null
 var _posts_edit: TextEdit = null
 var _flags_edit: TextEdit = null
+var _pickups_edit: TextEdit
 
 
 static func open_for(host: Node) -> IAMapEditor:
@@ -112,6 +113,8 @@ func _build_ui() -> void:
 	body.add_child(_labeled_block("Spawns (x,y,z — first is the player; one per line)", _spawns_edit))
 	_posts_edit = _make_text_area()
 	body.add_child(_labeled_block("Command posts (x,y,z — one per line)", _posts_edit))
+	_pickups_edit = _make_text_area()
+	body.add_child(_labeled_block("Starting weapons (x,y,z — one per line)", _pickups_edit))
 	_flags_edit = _make_text_area()
 	body.add_child(_labeled_block("Flags (x,y,z — one per line)", _flags_edit))
 
@@ -227,6 +230,7 @@ func _load_map(map_id: StringName) -> void:
 	_spawns_edit.text = _vectors_to_text(_def.spawns)
 	_posts_edit.text = _vectors_to_text(_def.command_posts)
 	_flags_edit.text = _vectors_to_text(_def.flags)
+	_pickups_edit.text = _vectors_to_text(_def.weapon_pickups)
 	_set_status("")
 
 
@@ -254,6 +258,7 @@ func _on_save_pressed() -> void:
 	_def.spawns = _text_to_vectors(_spawns_edit.text)
 	_def.command_posts = _text_to_vectors(_posts_edit.text)
 	_def.flags = _text_to_vectors(_flags_edit.text)
+	_def.weapon_pickups = _text_to_vectors(_pickups_edit.text)
 
 	var issues: Array[String] = preload("res://shared/util/mod_content_validation.gd").errors("arena_map", _def)
 	if not issues.is_empty():

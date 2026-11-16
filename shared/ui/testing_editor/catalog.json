@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "bcedb2bb5f68a7389dfc03087f63a41f72167fef0ecfb6f97a462e5d7d1aa516"
+      "sha256": "1f5d47578a0579016b193c39765c979181eeffd2841765621232f6a5e0e86d24"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -1718,6 +1718,38 @@
         ]
       ],
       "marker": "^BRAWL SLICE: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:arena_rendered",
+      "runner": "tcg",
+      "selector": "arena_rendered",
+      "label": "Arena rendered",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_arena_rendered.tscn"
+        ]
+      ],
+      "marker": "^ARENA RENDERED: PASS \\(32 captures; 0 failures\\)$",
+      "tags": "",
+      "requires_visible": true,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:arena_quickplay_smoke",
+      "runner": "tcg",
+      "selector": "arena_quickplay_smoke",
+      "label": "Arena quickplay smoke",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_arena_quickplay_smoke.tscn"
+        ]
+      ],
+      "marker": "^ARENA QUICKPLAY SMOKE: PASS \\(0 failures\\)$",
       "tags": "",
       "requires_visible": false,
       "scene_stages": 1

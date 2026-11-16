@@ -14,6 +14,11 @@ const GROUND_Y: float = 0.0
 const RESPAWN_DELAY: float = 3.0
 
 signal match_ended(won: bool)
+signal shot_started(weapon: IAWeapon, origin: Vector3, direction: Vector3)
+signal hit_resolved(position: Vector3, weapon: IAWeapon, damaged: bool)
+signal pawn_spawned(card: CardDefinition)
+signal pawn_killed(victim: IAPawn)
+signal pickup_collected(pickup: IAPickup, pawn: IAPawn)
 var _ended: bool = false
 var _respawns: Dictionary = {}
 
@@ -37,6 +42,7 @@ func build(map_def: IAMapDef, player_card: CardDefinition, dummy_cards: Array, g
 	_build_obstacles()
 	_spawn_player(player_card)
 	_spawn_dummies(dummy_cards)
+	_spawn_starting_pickups(player_card, dummy_cards)
 
 	if mode != null:
 		mode.setup(self, map)
@@ -163,8 +169,10 @@ func _spawn_pawn(card: CardDefinition, pos: Vector3, is_player: bool) -> IAPawn:
 	p.spawn_point = spawn
 	# Every operative starts "as itself": its two ability-weapons are derived from its own card.
 	p.equip_from_card(card)
+	pawn_spawned.emit(card)
 	# The world resolves every pawn's shots into a tracer + damage trace (the shooter is bound in).
 	p.fired.connect(_on_pawn_fired.bind(p))
+	p.shot_started.connect(func(weapon: IAWeapon) -> void: shot_started.emit(weapon, p.global_position + Vector3(0, 1.5, 0), p.aim_direction()))
 	return p
 
 
@@ -196,7 +204,7 @@ func report_kill(killer, victim) -> void:
 ## A pawn fired: raycast the shot, draw the red laser tracer, and — if it struck another pawn — mark
 ## the hit with a red sphere, apply the weapon's damage, and on a kill score it + schedule a respawn.
 func _on_pawn_fired(origin: Vector3, dir: Vector3, weapon: IAWeapon, shooter: IAPawn) -> void:
-	if _ended: return
+	if _ended or (mode != null and mode.is_over()): return
 	var range_m: float = weapon.range if weapon != null else 60.0
 	var damage: int = weapon.damage if weapon != null else 1
 	var endpoint: Vector3 = origin + dir.normalized() * range_m
@@ -214,12 +222,15 @@ func _on_pawn_fired(origin: Vector3, dir: Vector3, weapon: IAWeapon, shooter: IA
 		if not hit.is_empty():
 			endpoint = hit.get("position", endpoint)
 			# Palette impact burst wherever the hitscan lands (a pawn or a wall).
-			ImpactBurst.spawn(self, endpoint, element, 1.0, 1.0, &"arena")
+
 			var collider: Object = hit.get("collider", null)
 			if collider is IAPawn and collider != shooter:
 				var victim: IAPawn = collider as IAPawn
+				hit_resolved.emit(endpoint, weapon, victim.is_alive())
 				if victim.take_damage(damage):
 					_on_pawn_killed(shooter, victim)
+			else:
+				hit_resolved.emit(endpoint, weapon, false)
 
 	# Element-coloured beam streak along the shot (the hitscan look).
 	IADebugFx.spawn_tracer(self, origin, endpoint, ElementPalette.for_element(element).core_color())
@@ -232,6 +243,7 @@ func _on_pawn_killed(killer: IAPawn, victim: IAPawn) -> void:
 		killer.kills += 1
 	if victim != null and is_instance_valid(victim):
 		victim.deaths += 1
+		pawn_killed.emit(victim)
 		_drop_death_pickups(victim)
 	report_kill(killer, victim)
 	_schedule_respawn(victim)
@@ -255,9 +267,20 @@ func _drop_death_pickups(victim: IAPawn) -> void:
 func _add_pickup(pickup: IAPickup, pos: Vector3) -> void:
 	if pickup == null:
 		return
+	pickup.position = pos
+	pickup.picked_up.connect(func(orb: IAPickup, pawn: IAPawn) -> void: pickup_collected.emit(orb, pawn))
 	add_child(pickup)
-	pickup.global_position = pos
 
+
+func _spawn_starting_pickups(player_card: CardDefinition, cards: Array) -> void:
+	if map == null: return
+	var source := player_card
+	for card: CardDefinition in cards:
+		if card != null and card.attack_ability != null and card.attack_ability.attack_type == Constants.AttackType.RANGED:
+			source = card
+			break
+	for pos: Vector3 in map.weapon_pickups:
+		_add_pickup(IAPickup.make_ability(IAPickup.Kind.ATTACK, IAWeapon.from_card_ability(source, false)), pos)
 
 func _schedule_respawn(victim: IAPawn) -> void:
 	if victim != null: _respawns[victim] = RESPAWN_DELAY
@@ -278,6 +301,7 @@ func _physics_process(delta: float) -> void:
 		_respawns[pawn] -= delta
 		if _respawns[pawn] <= 0.0:
 			pawn.respawn()
+			pawn_spawned.emit(pawn.definition)
 			_respawns.erase(pawn)
 	for d: IAPawn in dummies:
 		if d == null or not d.is_alive(): continue

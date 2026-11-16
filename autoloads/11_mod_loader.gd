@@ -1054,6 +1054,7 @@ func _convert_arena_map(data: Dictionary, mod_id: String) -> IAMapDef:
 
 	def.spawns = _vector3_array_from_json(data.get("spawns", []))
 	def.command_posts = _vector3_array_from_json(data.get("command_posts", []))
+	def.weapon_pickups = _vector3_array_from_json(data.get("weapon_pickups", []))
 	def.flags = _vector3_array_from_json(data.get("flags", []))
 	def.default_mode = StringName(str(data.get("default_mode", "deathmatch")))
 	return def if _definition_valid("arena_map", def, mod_id) else null

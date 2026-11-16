@@ -46,6 +46,9 @@ extends Resource
 @export var element: Constants.ElementType = Constants.ElementType.PHYSICAL
 ## 0–100 chance the element procs on hit (carried from the ability; cosmetic in the bootstrap).
 @export var proc_chance: int = 0
+@export var cast_sound_id: StringName = &""
+@export var sound_effect_id: StringName = &""
+@export var impact_particle_id: StringName = &""
 ## The unified projectile SHAPE (ProjectileShape.Kind int; 0 = Auto). Cosmetic only.
 @export var projectile_shape: int = 0
 ## Projectile/impact VFX size multiplier (cosmetic only).
@@ -69,6 +72,9 @@ static func from_card_ability(card: CardDefinition, is_defense: bool) -> IAWeapo
 	w.ammo_type = atype
 	w.element = ability.element if ability != null else Constants.ElementType.PHYSICAL
 	w.proc_chance = ability.elemental_chance if ability != null else 0
+	w.cast_sound_id = ability.cast_sound_id if ability != null else &""
+	w.sound_effect_id = ability.sound_effect_id if ability != null else &""
+	w.impact_particle_id = ability.impact_particle_id if ability != null else &""
 	w.projectile_shape = ability.projectile_shape if ability != null else 0
 	w.vfx_scale = ability.vfx_scale if ability != null else 1.0
 

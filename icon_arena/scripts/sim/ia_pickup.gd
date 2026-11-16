@@ -38,6 +38,9 @@ var weapon: IAWeapon = null
 var ammo_type: int = Constants.AttackType.MELEE
 var ammo_amount: int = 0
 
+var _collected := false
+var _remaining := LIFETIME
+
 var _bob: Node3D = null      # the spinning/bobbing visual holder
 var _spin: float = 0.0
 
@@ -83,7 +86,7 @@ func _ready() -> void:
 
 	_build_visual()
 	body_entered.connect(_on_body_entered)
-	_schedule_despawn()
+
 
 
 func _build_visual() -> void:
@@ -149,17 +152,11 @@ func _tint() -> Color:
 			return AMMO_COLOR
 
 
-func _schedule_despawn() -> void:
-	var tree: SceneTree = get_tree()
-	if tree == null:
-		return
-	var timer: SceneTreeTimer = tree.create_timer(LIFETIME)
-	timer.timeout.connect(func() -> void:
-		if is_instance_valid(self):
-			queue_free())
-
-
 func _process(delta: float) -> void:
+	_remaining -= delta
+	if _remaining <= 0:
+		queue_free()
+		return
 	if _bob == null:
 		return
 	_spin += delta
@@ -172,11 +169,12 @@ func _process(delta: float) -> void:
 # ---------------------------------------------------------------------------
 
 func _on_body_entered(body: Node3D) -> void:
-	if not (body is IAPawn):
+	if _collected or not (body is IAPawn):
 		return
 	var pawn := body as IAPawn
 	if not pawn.is_alive():
 		return
+	_collected = true
 	match kind:
 		Kind.ATTACK:
 			if weapon != null:

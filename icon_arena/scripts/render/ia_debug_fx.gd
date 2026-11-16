@@ -35,6 +35,7 @@ static func spawn_tracer(world: Node3D, from: Vector3, to: Vector3, color: Color
 	mesh.radial_segments = 6
 	mesh.rings = 1
 	var mi := MeshInstance3D.new()
+	mi.name = "ArenaTracer"
 	mi.mesh = mesh
 	mi.material_override = _fx_material(color)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -54,6 +55,7 @@ static func spawn_hit_marker(world: Node3D, pos: Vector3, color: Color = HIT_COL
 	mesh.radial_segments = 8
 	mesh.rings = 4
 	var mi := MeshInstance3D.new()
+	mi.name = "ArenaHitMarker"
 	mi.mesh = mesh
 	mi.material_override = _fx_material(color)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -80,12 +82,8 @@ static func _basis_aligned_to(dir: Vector3) -> Basis:
 	return Basis(x, dir, z)
 
 
-## Schedule `node` to free itself after `life` seconds (survives a paused match — the tree isn't paused).
-static func _free_after(world: Node3D, node: Node, life: float) -> void:
-	var tree: SceneTree = world.get_tree()
-	if tree == null:
-		return
-	var timer: SceneTreeTimer = tree.create_timer(life)
-	timer.timeout.connect(func() -> void:
-		if is_instance_valid(node):
-			node.queue_free())
+## Scene-owned lifetime: freeing the world also cancels pending cleanup callbacks.
+static func _free_after(_world: Node3D, node: Node, life: float) -> void:
+	var tween := node.create_tween()
+	tween.tween_interval(life)
+	tween.tween_callback(node.queue_free)

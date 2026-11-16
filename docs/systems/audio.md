@@ -10,8 +10,11 @@ overwrite — see "Replacing a sound" at the end.
 Icons TCG and IconsTD share match music and the same element, deployment, death,
 shield-break and terminal clips. Empire Icon consumes shared spawn/cast/impact and
 terminal cues through its scene-owned presenter; its simulation owns hit timing.
-Menu music and the global button-click hook cover the host menus. The overworld,
-Icon Brawl and Icon Arena have not adopted gameplay SFX or match music.
+Icon Arena consumes registered spawn/cast/impact/death/pickup/terminal cues and
+shared battle music through its scene-owned presenter, restoring prior music on
+exit. Its one-per-shot event is distinct from per-pellet hitscan. Menu music and
+the global button-click hook cover the host menus. The overworld and Icon Brawl
+have not adopted gameplay SFX or match music.
 
 ## Pieces
 

@@ -1,14 +1,5 @@
-## IAMainController — entry-point menu for Icon Arena, launched through the CyberGIRL. Mirrors
-## EIMainController: a title screen (PLAY / MODS / MAP EDITOR / EXIT) with the shared Icons & Minions
-## ProfileBar on top (doubloons + profile picture/banner + SHOP + a DECK button that open the SAME
-## deck builder / shop the TCG uses, here in roster mode limited to an 8-Icon squad). PLAY opens the
-## mode/map setup; MODS opens the shared Mods screen.
-##
-## PHASE 2: PLAY launches the real IAMatchController (a nested SubViewport TPS match) and MAP EDITOR
-## opens the real IAMapEditor through the shared EditorTabHost. The menu, theming, ProfileBar roster,
-## Mods, and dev console were wired in Phase 1. Back-navigation contract matches EI: setup(context),
-## GameLayerMgr.pop_layer() to leave, never queue_free()s itself; handle_back() delegates into the live
-## match while one is open.
+## Arena title and Quick Play host. Shared menu geometry/styles own presentation;
+## this controller owns stable selections, admission and deepest-first navigation.
 class_name IAMainController
 extends PanelContainer
 
@@ -23,6 +14,12 @@ var context: Dictionary = {}
 
 var _menu: Control = null
 var _setup: Control = null
+var _operative_name: Label
+var _operative_opt: OptionButton
+var _view_opt: OptionButton
+var _start: Button
+var _admission: Label
+var _quickplay: Button
 var _mode_opt: OptionButton = null
 var _map_opt: OptionButton = null
 var _profile_bar: ProfileBar = null
@@ -47,6 +44,8 @@ func _ready() -> void:
 
 	UIThemeMgr.theme_changed.connect(_on_theme_changed)
 	_apply_theme()
+	IconArenaSaveManager.roster_changed.connect(func(_ids: Array) -> void: _refresh_operatives())
+	_show_main()
 
 
 func setup(ctx: Dictionary) -> void:
@@ -109,8 +108,9 @@ func _build_main_menu() -> void:
 	# Left-to-right order must match UIThemeMgr.TITLE_WORDS[&"arena_menu"] (title_word_0..1).
 	_title_words.assign([icon_word, arena_word])
 
-	var play_btn := _menu_button("PLAY")
-	MenuStyle.style_quick_play_button(play_btn)
+	var play_btn := _menu_button("QUICK PLAY")
+	_quickplay = play_btn
+	play_btn.configure({"accent": MenuStyle.QUICK_PLAY_SILVER})
 	play_btn.pressed.connect(_show_setup)
 	column.add_child(play_btn)
 	_main_buttons.append(play_btn)
@@ -124,7 +124,7 @@ func _build_main_menu() -> void:
 	_main_buttons.append(mods_btn)
 
 	var editor_btn := _menu_button("MAP EDITOR")
-	MenuStyle.style_dev_tool_button(editor_btn)
+	editor_btn.configure({"accent": MenuStyle.DEV_TOOL_GREEN})
 	editor_btn.pressed.connect(_open_map_editor)
 	column.add_child(editor_btn)
 	_main_buttons.append(editor_btn)
@@ -136,10 +136,10 @@ func _build_main_menu() -> void:
 
 	var exit_btn := _menu_button("EXIT")
 	MenuStyle.style_exit_button(exit_btn)
-	exit_btn.pressed.connect(func() -> void: GameLayerMgr.pop_layer())
+	exit_btn.pressed.connect(_confirm_exit_game)
 	column.add_child(exit_btn)
 
-	MenuStyle.normalize_button_fonts([play_btn, mods_btn, editor_btn, exit_btn], 120, 16, 0.85)
+
 
 
 # ---------------------------------------------------------------------------
@@ -150,35 +150,81 @@ func _build_setup_screen() -> void:
 	var parts := _menu_frame()
 	_setup = parts[0]
 	var column: VBoxContainer = parts[1]
-
 	var title := Label.new()
-	MenuStyle.style_heading(title, "DEPLOY", 72)
+	title.text = "QUICK PLAY"
+	UITextStandard.attach(title, UITextStandard.Role.TITLE, {"context": &"arena_menu", "base_size": 44})
 	column.add_child(title)
-
-
+	_operative_opt = ThemedDropdown.make(&"arena_menu")
+	column.add_child(_labeled_row("Operative", _operative_opt))
+	_operative_name = Label.new()
+	_operative_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UITextStandard.attach(_operative_name, UITextStandard.Role.BODY, {"context": &"arena_menu", "base_size": 22})
+	column.add_child(_operative_name)
+	_operative_opt.resized.connect(_refresh_admission)
 	column.add_child(_labeled_row("Mode", _make_mode_option()))
 	column.add_child(_labeled_row("Map", _make_map_option()))
+	_view_opt = ThemedDropdown.make(&"arena_menu")
+	_view_opt.add_item("Third-person", 0)
+	_view_opt.add_item("First-person", 1)
+	column.add_child(_labeled_row("View", _view_opt))
+	_admission = Label.new()
+	_admission.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UITextStandard.attach(_admission, UITextStandard.Role.BODY, {"context": &"arena_menu", "base_size": 22})
+	column.add_child(_admission)
+	var roster := MenuActionButton.make("SQUAD ROSTER", func() -> void: _profile_bar.open_editor(EditorNavBar.View.DECK_BUILDER), {"context": &"arena_menu"})
+	column.add_child(roster)
+	_start = MenuActionButton.make("START", _on_deploy_pressed, {"context": &"arena_menu"})
+	_start.configure({"accent": MenuStyle.QUICK_PLAY_SILVER})
+	_setup.actions.add_child(_start)
+	_setup.actions.add_child(MenuActionButton.make("BACK", _show_main, {"context": &"arena_menu"}))
+	_mode_opt.item_selected.connect(func(_i: int) -> void: _refresh_admission())
+	_map_opt.item_selected.connect(func(_i: int) -> void: _refresh_admission())
+	_operative_opt.item_selected.connect(func(_i: int) -> void: _refresh_admission())
+	_refresh_operatives()
 
-	var buttons := HBoxContainer.new()
-	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
-	buttons.add_theme_constant_override("separation", 24)
-	column.add_child(buttons)
+func _refresh_operatives() -> void:
+	if _operative_opt == null: return
+	var selected := _selected_operative()
+	_operative_opt.clear()
+	for card: CardDefinition in IconArenaSaveManager.resolve_roster():
+		_operative_opt.add_item(card.card_name)
+		_operative_opt.set_item_metadata(_operative_opt.item_count - 1, card.id)
+		if card.id == selected: _operative_opt.selected = _operative_opt.item_count - 1
+	_refresh_admission()
 
-	var play := Button.new()
-	play.text = "DEPLOY"
-	MenuStyle.style_menu_button(play, 26, 240, 60)
-	MenuStyle.style_start_button(play)
-	play.pressed.connect(_on_deploy_pressed)
-	buttons.add_child(play)
+func _selected_operative() -> StringName:
+	return StringName(_operative_opt.get_item_metadata(_operative_opt.selected)) if _operative_opt != null and _operative_opt.selected >= 0 else &""
+
+func _refresh_admission() -> void:
+	if _start == null: return
+	_operative_name.text = _operative_opt.get_item_text(_operative_opt.selected) if _operative_opt.selected >= 0 else ""
+	var name_width := _operative_opt.get_theme_font("font").get_string_size(_operative_name.text, HORIZONTAL_ALIGNMENT_LEFT, -1, _operative_opt.get_theme_font_size("font_size")).x
+	_operative_name.visible = name_width > maxf(0, _operative_opt.size.x - 48)
+	_start.disabled = _selected_operative() == &"" or _map_opt.item_count == 0
+	if _start.disabled:
+		_admission.text = "Choose an owned Season 25 Icon in Squad Roster before starting."
+	else:
+		var selected_map := IAMapLibrary.get_map_def(_selected_map_id())
+		var bots := maxi(1, selected_map.spawns.size() - 1) if selected_map != null else 0
+		_admission.text = "%d AI opponents · First to 10 kills · Five-minute limit. Walk over ability orbs to collect weapons." % bots if _selected_mode_id() == &"deathmatch" else "Prototype mode · Practice only · Exit through Pause."
 
 
 
 func _make_mode_option() -> OptionButton:
 	_mode_opt = ThemedDropdown.make(&"arena_menu")
-	for i: int in IAModeRegistry.mode_ids().size():
-		_mode_opt.add_item(IAModeRegistry.display_name(IAModeRegistry.mode_id_at(i)), i)
-	_mode_opt.selected = 0
+	_populate_mode_option()
 	return _mode_opt
+
+func _selected_mode_id() -> StringName:
+	return StringName(_mode_opt.get_item_metadata(_mode_opt.selected)) if _mode_opt != null and _mode_opt.selected >= 0 else &"deathmatch"
+
+func _populate_mode_option() -> void:
+	var previous := _selected_mode_id()
+	_mode_opt.clear()
+	for id: StringName in IAModeRegistry.mode_ids():
+		_mode_opt.add_item(IAModeRegistry.display_name(id))
+		_mode_opt.set_item_metadata(_mode_opt.item_count - 1, id)
+		if id == previous: _mode_opt.selected = _mode_opt.item_count - 1
 
 
 func _make_map_option() -> OptionButton:
@@ -192,12 +238,15 @@ func _make_map_option() -> OptionButton:
 func _populate_map_option() -> void:
 	if _map_opt == null:
 		return
+	var previous := _selected_map_id()
 	_map_opt.clear()
 	for m: IAMapDef in IAMapLibrary.get_maps():
 		_map_opt.add_item(m.display_name)
 		_map_opt.set_item_metadata(_map_opt.item_count - 1, m.id)
 	if _map_opt.item_count > 0:
 		_map_opt.selected = 0
+		for i: int in _map_opt.item_count:
+			if StringName(_map_opt.get_item_metadata(i)) == previous: _map_opt.selected = i
 
 
 # ---------------------------------------------------------------------------
@@ -207,11 +256,16 @@ func _populate_map_option() -> void:
 func _show_main() -> void:
 	_menu.visible = true
 	_setup.visible = false
+	if _quickplay != null: _quickplay.grab_focus.call_deferred()
 	if _profile_bar != null:
 		_profile_bar.visible = true
 
 
 func _show_setup() -> void:
+	_populate_mode_option()
+	_populate_map_option()
+	_refresh_operatives()
+	_operative_opt.grab_focus.call_deferred()
 	_menu.visible = false
 	_setup.visible = true
 	if _profile_bar != null:
@@ -251,20 +305,30 @@ func _on_mods_back() -> void:
 func _on_deploy_pressed() -> void:
 	if _match_instance != null:
 		return
+	_refresh_admission()
+	if _start.disabled: return
+	var cfg := {"mode_id": _selected_mode_id(), "map_id": _selected_map_id(), "operative_id": _selected_operative(), "view_mode": _view_opt.selected}
+	var admission_error := IAMatchController.admission_error(cfg)
+	if admission_error != "":
+		_admission.text = admission_error
+		return
 	var scene: PackedScene = load(MATCH_PATH)
 	if scene == null:
 		push_warning("IAMainController: could not load ia_match.tscn")
 		return
-	var mode_id: StringName = IAModeRegistry.mode_id_at(_mode_opt.selected)
-	var map_id: StringName = _selected_map_id()
 	_menu.visible = false
 	_setup.visible = false
 	if _profile_bar != null:
 		_profile_bar.visible = false
 	_match_instance = scene.instantiate()
 	add_child(_match_instance)
-	_match_instance.setup({"mode_id": mode_id, "map_id": map_id, "season_filter": season_filter})
 	_match_instance.match_finished.connect(_on_match_finished)
+	_match_instance.setup_failed.connect(func(reason: String) -> void:
+		_match_instance.queue_free()
+		_match_instance = null
+		_show_setup()
+		_admission.text = reason)
+	_match_instance.setup(cfg)
 
 
 ## The map id selected in the setup dropdown (falls back to the library default).
@@ -363,57 +427,23 @@ func _labeled_row(text: String, control: Control) -> HBoxContainer:
 	var l := Label.new()
 	l.text = text
 	l.custom_minimum_size = Vector2(120, 0)
-	l.add_theme_font_size_override("font_size", 26)
+	UITextStandard.attach(l, UITextStandard.Role.BODY, {"context": &"arena_menu", "base_size": 22})
 	l.add_theme_color_override("font_color", Color.WHITE)
 	row.add_child(l)
-	control.custom_minimum_size = Vector2(320, 44)
+	control.custom_minimum_size = Vector2(320, 56)
+	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(control)
 	return row
 
 
 ## Builds a centered content column inside a margined frame. Returns [frame, column].
 func _menu_frame() -> Array:
-	var frame := MarginContainer.new()
-	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
-	frame.add_theme_constant_override("margin_left", 48)
-	frame.add_theme_constant_override("margin_right", 48)
-	frame.add_theme_constant_override("margin_top", int(ProfileBar.BAR_BOTTOM + 16))
-	frame.add_theme_constant_override("margin_bottom", 48)
-	add_child(frame)
-
-	var row := HBoxContainer.new()
-	frame.add_child(row)
-
-	var left_spacer := Control.new()
-	left_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_spacer.size_flags_stretch_ratio = 1.0
-	row.add_child(left_spacer)
-
-	var column := VBoxContainer.new()
-	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	column.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	column.size_flags_stretch_ratio = 3.0
-	column.add_theme_constant_override("separation", 24)
-	row.add_child(column)
-
-	var right_spacer := Control.new()
-	right_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_spacer.size_flags_stretch_ratio = 1.0
-	row.add_child(right_spacer)
-
-	return [frame, column]
-
+	var shell := preload("res://shared/ui/mini_game_menu_shell.gd").new()
+	add_child(shell)
+	return [shell, shell.body]
 
 func _menu_button(text: String) -> Button:
-	var btn := Button.new()
-	btn.text = text
-	MenuStyle.style_menu_button(btn)
-	btn.size_flags_horizontal = Control.SIZE_FILL
-	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	btn.custom_minimum_size = Vector2.ZERO
-	btn.clip_text = true
-	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	return btn
+	return MenuActionButton.make(text, Callable(), {"context": &"arena_menu", "min_height": 64, "font_size": 30})
 
 
 ## Re-themes the main menu (background + plain buttons + title words) from the arena_menu UITheme.

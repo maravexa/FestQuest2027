@@ -5,6 +5,8 @@ extends Control
 
 ## Optional host-owned GUI hit test in viewport coordinates; existing fingers keep ownership.
 var gui_exclusion: Callable
+## Opt-in responsive labels; existing game hosts retain their current layout.
+var responsive_labels := false
 
 var _move: Array[StringName] = []
 var _aim: Array[StringName] = []
@@ -101,7 +103,8 @@ func _draw() -> void:
 		var rect: Rect2 = Rect2(r.rect.position * size, r.rect.size * size)
 		draw_style_box(_style(), rect)
 		var label: String = r.get("label", "Aim" if r.get("actions", []) == _aim else "Move")
-		draw_string(ThemeDB.fallback_font, rect.position + Vector2(8, 26), label, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x, 16, Color.WHITE)
+		var points := UITextStandard.size_for(UITextStandard.Role.BODY, self, 1.0, 22) if responsive_labels else 16
+		draw_string(ThemeDB.fallback_font, rect.position + Vector2(8, points + 10), label, HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 16, points, Color.WHITE)
 
 func _style() -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()

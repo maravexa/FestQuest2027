@@ -74,11 +74,10 @@ func _ready() -> void:
 	_camera.fov = _current_fov
 	# A near plane close enough that the operative's own body (first-person) doesn't clip away.
 	_camera.near = 0.05
-	# SpringArm3D pushes the camera to its local -Z * spring_length and the camera looks down its own
-	# -Z. We orient the spring so -Z points BEHIND the pawn (see follow()), then yaw the camera 180°
-	# about Y so it looks back FORWARD (down the pawn's facing) instead of away from it — an
-	# over-the-shoulder view that still gets the spring's clip-pullback.
-	_camera.rotation = Vector3(0.0, PI, 0.0)
+	# SpringArm3D extends along local +Z, behind a camera looking down -Z.
+	# Keep the camera aligned to the arm; rotating both by PI places it in front
+	# of the operative even though the resulting look direction appears correct.
+	_camera.rotation = Vector3.ZERO
 	_spring.add_child(_camera)
 
 
@@ -146,12 +145,10 @@ func follow(feet_pos: Vector3, delta: float) -> void:
 	var desired: Vector3 = feet_pos + basis * _pivot_offset()
 	var t: float = clampf(FOLLOW_LERP * delta, 0.0, 1.0)
 	global_position = global_position.lerp(desired, t)
-	# The pawn faces -Z at _yaw, so "behind the pawn" is the +Z side. Yaw the boom by _yaw + PI so the
-	# spring casts (its local -Z) toward that +Z side — placing the camera behind the pawn. The camera's
-	# own +PI yaw (see _ready) then makes it look forward again. Pitch tilts the boom up/down.
+	# Positive look pitch means looking down: raise the boom behind the shoulder.
 	rotation = Vector3.ZERO
 	if _spring != null:
-		_spring.rotation = Vector3(_pitch, _yaw + PI, 0.0)
+		_spring.rotation = Vector3(-_pitch, _yaw, 0.0)
 
 
 ## The pivot offset (in the yaw frame) for the active view: over-the-shoulder upper body in third-person,

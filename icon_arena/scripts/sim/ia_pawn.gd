@@ -22,6 +22,8 @@ extends CharacterBody3D
 
 ## Emitted for each pellet fired (so the world/HUD can react). `origin`/`dir` are the hitscan ray;
 ## `weapon` is the IAWeapon that fired (a shotgun emits several in one trigger pull).
+signal shot_started(weapon: IAWeapon)
+
 signal fired(origin: Vector3, dir: Vector3, weapon: IAWeapon)
 
 ## Which slot is currently active (fired by LEFT-CLICK).
@@ -230,6 +232,9 @@ func set_aim_yaw(yaw: float) -> void:
 
 ## Set the world-space direction shots travel (the camera's forward, including pitch) so fire() traces
 ## along the crosshair rather than the body's flat heading.
+func aim_direction() -> Vector3:
+	return _aim_dir
+
 func set_aim_dir(dir: Vector3) -> void:
 	if dir.length_squared() > 0.0001:
 		_aim_dir = dir.normalized()
@@ -287,6 +292,7 @@ func fire() -> bool:
 	_ammo[w.ammo_type] = ammo_for(w.ammo_type) - 1
 	_fire_cd = 1.0 / maxf(w.fire_rate, 0.01)
 	_play_fire_anim()
+	shot_started.emit(w)
 	_emit_shots(w)
 	return true
 

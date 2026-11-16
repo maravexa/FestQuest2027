@@ -161,3 +161,12 @@ IconsTD exposes its existing Map/Card and Particle editors through a single
 unsaved-change guards retain their existing owners. The Particle Editor's tower
 preview factory is supplied through its card-preview seam. Overlay reparenting
 must not be mistaken for the editor being destroyed.
+
+## Opt-in action-game menu geometry
+
+Arena uses `shared/ui/mini_game_menu_shell.gd` for a bounded content column,
+scroll-owned body and persistent action row below ProfileBar clearance. Hosts
+supply controls and retain navigation, eligibility, stable selection identities
+and match ownership. MenuActionButton/MenuStyle and UITextStandard remain the
+style/text owners. This does not change the reference design system or migrate
+other games. See [ADR 0204](../architecture/decisions/0204-arena-quickplay-foundation.md).

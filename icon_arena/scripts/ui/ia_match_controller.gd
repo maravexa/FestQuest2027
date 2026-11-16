@@ -12,6 +12,10 @@ extends Control
 ## Theme context for this screen's text roles (Unified Theme Editor → "Icon Arena — In-Match").
 const TEXT_CONTEXT: StringName = &"arena_play"
 
+signal setup_failed(reason: String)
+
+var _presenter: Node
+
 signal match_finished(map_id: StringName, won: bool)
 
 ## Clearance kept between the bottom-anchored HUD clusters and the screen edge so multi-line readouts
@@ -31,6 +35,7 @@ var _player_input: IAPlayerInput = null
 
 var _hud: Control = null
 var _crosshair: Control = null
+var _health_cluster: VBoxContainer
 var _health_bar: ProgressBar = null
 var _shield_bar: ProgressBar = null
 var _ammo_label: Label = null
@@ -74,8 +79,23 @@ func _build_viewport() -> void:
 
 
 ## Called by IAMainController after instantiation (mirrors EI's setup contract).
+static func admission_error(cfg: Dictionary) -> String:
+	if not ProfileMgr.has_profile(): return "Choose a profile before starting."
+	var roster := IconArenaSaveManager.resolve_roster()
+	if roster.is_empty(): return "Choose an owned Season 25 Icon in Squad Roster before starting."
+	var id := StringName(cfg.get("operative_id", roster[0].id))
+	if not roster.any(func(card: CardDefinition) -> bool: return card.id == id): return "The selected operative is no longer in your roster."
+	if IAMapLibrary.get_map_def(StringName(cfg.get("map_id", IAMapLibrary.PROVING_GROUND_ID))) == null: return "The selected map is no longer available."
+	if StringName(cfg.get("mode_id", &"deathmatch")) not in IAModeRegistry.mode_ids(): return "The selected mode is no longer available."
+	return ""
+
 func setup(cfg: Dictionary) -> void:
+	var reason := admission_error(cfg)
+	if reason != "":
+		setup_failed.emit(reason)
+		return
 	config = cfg
+	_view_mode = IATPSCameraRig.ViewMode.FIRST_PERSON if int(cfg.get("view_mode", 0)) == 1 else IATPSCameraRig.ViewMode.THIRD_PERSON
 	map = IAMapLibrary.get_map_def(StringName(cfg.get("map_id", IAMapLibrary.PROVING_GROUND_ID)))
 	if map == null:
 		map = IAMapLibrary.default_map()
@@ -91,6 +111,9 @@ func setup(cfg: Dictionary) -> void:
 	_world = IAWorld.new()
 	_vp.add_child(_world)
 	var game_mode: IAGameMode = IAModeRegistry.make(_mode_id)
+	_presenter = preload("res://icon_arena/scripts/render/ia_battle_presenter.gd").new()
+	add_child(_presenter)
+	_presenter.bind_world(_world)
 	_world.build(map, _resolve_player_card(), _resolve_dummy_cards(), game_mode)
 	_world.match_ended.connect(_on_match_ended)
 	load("res://shared/util/mini_game_renderer_settings.gd").attach(_world, _vp, &"arena")
@@ -108,7 +131,9 @@ func setup(cfg: Dictionary) -> void:
 	_player_input.setup(_world.player_pawn, _rig)
 	_player_input.set_active(true)
 	_apply_view_mode()
+	_rig.follow(_world.player_pawn.global_position, 1.0)
 	_touch = load("res://shared/ui/gameplay_touch_controls.gd").new()
+	_touch.responsive_labels = true
 	add_child(_touch)
 	_touch.setup([&"arena_move_left", &"arena_move_right", &"arena_move_forward", &"arena_move_backward"], {
 		&"arena_fire": "Fire", &"arena_jump": "Jump", &"arena_ability": "Swap",
@@ -116,18 +141,24 @@ func setup(cfg: Dictionary) -> void:
 		&"arena_pause": "Pause", &"arena_scoreboard": "Scores",
 	}, [&"arena_look_left", &"arena_look_right", &"arena_look_up", &"arena_look_down"])
 
+	_touch.visibility_changed.connect(_layout_device_hud)
+	resized.connect(_layout_device_hud)
+	_layout_device_hud()
+
 	if _world.player_pawn != null:
 		_world.player_pawn.fired.connect(_on_player_fired)
 
+	_presenter.start_match()
 	_set_log("%s — deploy!" % game_mode.display_name())
 	_refresh_hud()
 
 
-## Resolve the human player's deployed Icon: the first rostered card, else any S25 Icon, else null
-## (the world spawns a primitive fallback for a null card).
+## Resolve the admitted operative from the current owned roster.
 func _resolve_player_card() -> CardDefinition:
 	var roster: Array[CardDefinition] = IconArenaSaveManager.resolve_roster()
-	return roster[0] if not roster.is_empty() else null
+	for card: CardDefinition in roster:
+		if card.id == StringName(config.get("operative_id", roster[0].id)): return card
+	return null
 
 func _resolve_dummy_cards() -> Array:
 	return IconUnitProfile.icon_cards([Constants.Season.S25])
@@ -158,6 +189,7 @@ func _build_hud() -> void:
 	# Bottom-left: health bar + shield bar (read from the player card's values). Anchored to the bottom
 	# and grown UPWARD from a safe margin so the stacked bars always sit fully on-screen.
 	var bars := VBoxContainer.new()
+	_health_cluster = bars
 	bars.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	bars.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bars.offset_left = 24.0
@@ -184,6 +216,18 @@ func _build_hud() -> void:
 	_ammo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_ammo_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_hud.add_child(_ammo_label)
+
+
+func _layout_device_hud() -> void:
+	if _health_cluster == null or _ammo_label == null: return
+	var touch := _touch != null and _touch.visible
+	_health_cluster.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT if touch else Control.PRESET_BOTTOM_LEFT)
+	_health_cluster.grow_vertical = Control.GROW_DIRECTION_END if touch else Control.GROW_DIRECTION_BEGIN
+	_health_cluster.position = Vector2(24, 100 if touch else size.y - HUD_SAFE_BOTTOM - _health_cluster.size.y)
+	_ammo_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT if touch else Control.PRESET_BOTTOM_RIGHT)
+	_ammo_label.grow_vertical = Control.GROW_DIRECTION_END if touch else Control.GROW_DIRECTION_BEGIN
+	_ammo_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_ammo_label.position = Vector2(size.x - 28 - _ammo_label.size.x, 100 if touch else size.y - HUD_SAFE_BOTTOM - _ammo_label.size.y)
 
 
 ## A simple plus-shaped crosshair in the screen centre (two thin ColorRects).
@@ -309,6 +353,7 @@ func _map_id_value() -> StringName:
 
 
 func _show_pause_menu() -> void:
+	if not is_inside_tree() or is_queued_for_deletion() or _ended: return
 	if _pause_overlay != null:
 		return
 	if _touch != null: _touch.set_enabled(false)
@@ -565,6 +610,7 @@ func _make_menu_button(text: String) -> Button:
 ## Release the OS mouse when this match leaves the tree (defensive — the menu re-shows after).
 func _exit_tree() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if _player_input != null: _player_input.set_active(false)
 
 
 func _on_match_ended(won: bool) -> void:
@@ -575,6 +621,7 @@ func _on_match_ended(won: bool) -> void:
 	if _touch != null: _touch.set_enabled(false)
 	if _player_input != null: _player_input.set_active(false)
 	if _world != null: _world.process_mode = Node.PROCESS_MODE_DISABLED
+	if _presenter != null: _presenter.finish_match(won)
 	_settle(won)
 	_present_result()
 
@@ -602,7 +649,11 @@ func _emit_finished(won: bool, allow_unsaved: bool = false) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_inside_tree() and _world != null and not _ended:
-		_show_pause_menu()
+		# Platform notifications can lock child mutation. Freeze now, mount UI next turn.
+		if _touch != null: _touch.set_enabled(false)
+		if _player_input != null: _player_input.set_active(false)
+		_world.process_mode = Node.PROCESS_MODE_DISABLED
+		_show_pause_menu.call_deferred()
 
 
 func _settle(won: bool) -> void:

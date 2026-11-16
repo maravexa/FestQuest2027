@@ -33,6 +33,10 @@ extends Resource
 ## Flag / capture marker positions (Vector3) — read by the CTF mode (data only in the bootstrap).
 @export var flags: Array[Vector3] = []
 
+## Optional starting attack orbs: a ranged Icon from the available opponent pool,
+## falling back to the deployed operative. Does not grant collection ownership.
+@export var weapon_pickups: Array[Vector3] = []
+
 @export_group("Defaults")
 ## The mode id this map defaults to (matches IAModeRegistry mode ids).
 @export var default_mode: StringName = &"deathmatch"

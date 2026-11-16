@@ -12,7 +12,7 @@ static func raw_errors(kind: String, data: Dictionary) -> Array[String]:
 	if not _bounded(data): out.append("Content contains nonfinite values or exceeds nested count/string limits.")
 	if kind != "ei_faction" and (not data.get("id", null) is String or not _safe_id(str(data.get("id", "")))): out.append("ID must be a nonempty safe filename (maximum 128 characters).")
 	var lists := {"path": 1200, "waves": 80, "obstacles": 256, "spawns": 32, "command_posts": 32,
-		"flags": 32, "platforms": 128, "pass_through": 128, "keywords": 64}
+		"flags": 32, "weapon_pickups": 32, "platforms": 128, "pass_through": 128, "keywords": 64}
 	for field: String in lists:
 		if data.has(field) and (not data[field] is Array or data[field].size() > int(lists[field])):
 			out.append(field + " exceeds its count limit or is not an array.")
@@ -49,7 +49,7 @@ static func raw_errors(kind: String, data: Dictionary) -> Array[String]:
 	var vectors := {"ground_size": 2, "blast_min": 2, "blast_max": 2, "respawn_center": 2}
 	for field: String in vectors:
 		if data.has(field) and data[field] != null and not _raw_vector(data[field], vectors[field]): out.append("Invalid " + field + " vector")
-	for field: String in ["spawns", "command_posts", "flags", "path", "platforms"]:
+	for field: String in ["spawns", "command_posts", "flags", "weapon_pickups", "path", "platforms"]:
 		if not data.get(field, []) is Array: continue
 		var dimensions := 2 if field == "path" else (4 if field == "platforms" else 3)
 		for value: Variant in data.get(field, []):
@@ -115,7 +115,7 @@ static func errors(kind: String, definition: Resource) -> Array[String]:
 			if not pos is Vector3 or not extent is Vector3 or not _arena_position(pos, ground) \
 					or not number(extent.x, 0.05, 256) or not number(extent.y, 0.05, 256) or not number(extent.z, 0.05, 256):
 				out.append("Obstacle positions/extents must be finite, positive and inside the arena.")
-		for field: String in ["spawns", "command_posts", "flags"]:
+		for field: String in ["spawns", "command_posts", "flags", "weapon_pickups"]:
 			var positions: Array = definition.get(field)
 			if positions.size() > 32 or (field == "spawns" and positions.size() < 2): out.append(field + " needs bounded positions; at least two spawns are required.")
 			for position: Vector3 in positions:
