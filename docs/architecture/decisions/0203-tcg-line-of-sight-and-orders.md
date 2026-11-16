@@ -48,7 +48,7 @@ the nearest legal targetable enemy creature; empty columns do nothing. No side-s
 player-face fallback or recursive Command is allowed. Taunt/fixation can prevent a
 strike but cannot redirect it. Ordinary active-stance damage/element, including
 healing an opposing Living creature with HEAL, is retained. AI accounts for that
-possible cost. Previews show current-board lanes, not promises about future deaths
+possible cost and holds a non-positive order without ordinary self-target fallback. Previews show current-board lanes, not promises about future deaths
 or dodge/proc rolls.
 
 Command uses the existing authenticated attack verb with the commander as target;

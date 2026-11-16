@@ -290,6 +290,24 @@ func run() -> void:
  nested._commit_attack(true, first_rachel, Constants.Stance.ATTACK, first_rachel, false)
  check("another Rachel receives one ordinary bonus strike without recursive orders", order_events[0] == 1 and own_hits[0] == 2 and second_rachel.combat_turns_remaining == 1)
  nested.free()
+ # An order that only heals an enemy must remain held through the ordinary AI fallback.
+ var harmful := match_fixture()
+ var harmful_commander := actual(&"il_empress_rachel")
+ var enemy_healer := body(true, 30, 20)
+ var heal_ability := CardAbility.new()
+ heal_ability.element = Constants.ElementType.HEAL
+ enemy_healer.definition.attack_ability = heal_ability
+ var injured_enemy := body(false)
+ injured_enemy.current_hp = 1
+ place(harmful.board_state, harmful_commander, 0, true)
+ place(harmful.board_state, enemy_healer, 5)
+ place(harmful.board_state, injured_enemy, 5)
+ var harmful_orders := [0]
+ harmful.forward_order_started.connect(func(_a, _b, _c): harmful_orders[0] += 1)
+ check("AI recognizes a purely harmful forward order", Actions.can_command(harmful_commander, harmful.board_state) and Actions.command_value(harmful_commander, harmful.board_state) < 0.0)
+ await harmful._run_ai_combat([harmful_commander], true)
+ check("AI ordinary fallback cannot bypass a rejected Command", harmful_orders[0] == 0 and injured_enemy.current_hp == 1)
+ harmful.free()
  # Capture a real installed-card local match, not unregistered synthetic definitions.
  var factory = preload("res://tools/verify_tcg_match_checkpoint.gd").new()
  var persistent: TCGMatchManager = factory.fixture()

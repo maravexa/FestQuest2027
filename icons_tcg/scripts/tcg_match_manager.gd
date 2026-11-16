@@ -2400,9 +2400,13 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 					if amplify_result.ok:
 						continue
 
-			if AuthoredActions.has_forward_command(attacker, Constants.Stance.ATTACK) and AuthoredActions.can_command(attacker, board_state) and AuthoredActions.command_value(attacker, board_state) > 0.0:
-				var commanded: Dictionary = _commit_attack(side, attacker, Constants.Stance.ATTACK, attacker, false)
-				if commanded.ok: continue
+			if AuthoredActions.has_forward_command(attacker, Constants.Stance.ATTACK):
+				if AuthoredActions.can_command(attacker, board_state) and AuthoredActions.command_value(attacker, board_state) > 0.0:
+					var commanded: Dictionary = _commit_attack(side, attacker, Constants.Stance.ATTACK, attacker, false)
+					if commanded.ok and commanded.match_ended: return
+					if commanded.ok: continue
+				# A rejected order must not re-enter ordinary self-target scoring and heal enemies.
+				break
 
 			# The Medic's weapon can change a friendly area heal into an enemy attack.
 			# Select its planned stance before collecting that action's legal target scope.
@@ -2461,7 +2465,6 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 								return
 						continue
 
-				if AuthoredActions.has_forward_command(attacker, Constants.Stance.ATTACK): break
 
 				# No target usually means an open face, unless another targetable body still screens it
 				# under the row rule. Protected creatures never block the identity square.

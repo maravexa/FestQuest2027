@@ -72,5 +72,6 @@ Canonical Rachel's ATTACK action is a self-targeted Command. The AI values the c
 friendly forward lanes and uses the normal admitted action. Stampede's score includes
 ready friendly Beast strikes instead of the retired enemy stance-flip bonus. Current
 lane values are heuristics: they do not project every earlier death, future proc or
-new aura after a stance change. Healing an opposing creature subtracts value.
+new aura after a stance change. Healing an opposing creature subtracts value. A non-positive or unavailable Rachel
+order is held; it cannot fall through into ordinary self-target scoring.
 See [the combat contract](turns-and-combat.md) and [ADR 0203](../../architecture/decisions/0203-tcg-line-of-sight-and-orders.md).
