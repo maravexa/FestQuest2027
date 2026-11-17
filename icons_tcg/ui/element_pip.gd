@@ -4,6 +4,13 @@
 class_name ElementPip
 extends Control
 
+## The single-node scene's runtime defaults, without a nested scene preload.
+static func create_view() -> ElementPip:
+	var view := ElementPip.new()
+	view.name = "ElementPip"
+	return view
+
+
 const Symbols = preload("res://shared/ui/element_symbols.gd")
 var element_color: Color = Color.WHITE
 var symbol: Texture2D

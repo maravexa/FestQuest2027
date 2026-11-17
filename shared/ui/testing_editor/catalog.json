@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "845d53ab30755a3cb89ddfb9f9a58b5850fb2c63e44e5bfd8e49c1cd0bc669ba"
+      "sha256": "4e3943bedd373bf305e7f662dc2ab8db2a8ab75d6c47834bc8ca067881991cf6"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -15,6 +15,47 @@
     }
   },
   "entries": [
+    {
+      "id": "tcg:leaf_views",
+      "runner": "tcg",
+      "selector": "leaf_views",
+      "label": "Leaf views",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_leaf_views.tscn"
+        ]
+      ],
+      "marker": "^LEAF VIEWS: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:threaded_teardown",
+      "runner": "tcg",
+      "selector": "threaded_teardown",
+      "label": "Threaded teardown",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "--verbose",
+          "tools/verify_threaded_teardown.tscn",
+          "--",
+          "--teardown-stage=loads"
+        ],
+        [
+          "--verbose",
+          "tools/verify_threaded_teardown.tscn",
+          "--",
+          "--teardown-stage=routes"
+        ]
+      ],
+      "marker": "(?s)THREADED TEARDOWN: PASS \\[loads\\] \\(0 failures\\).*THREADED TEARDOWN: PASS \\[routes\\] \\(0 failures\\)",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 2
+    },
     {
       "id": "tcg:texture_dedup",
       "runner": "tcg",

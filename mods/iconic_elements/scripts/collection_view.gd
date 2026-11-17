@@ -190,7 +190,7 @@ func _ready() -> void:
 	gate.finish()
 
 func _browser(parent: Node, deck: bool = false) -> CardBrowserController:
-	var browser: CardBrowserController = preload("res://icons_tcg/ui/card_browser.tscn").instantiate()
+	var browser: CardBrowserController = CardBrowserController.create_view()
 	browser.set_card_source([])
 	browser.set_builtin_filters_enabled(false)
 	browser.set_filter_bar_visible(false)

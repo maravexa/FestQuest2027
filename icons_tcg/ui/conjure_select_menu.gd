@@ -283,8 +283,7 @@ func _show_with_defs(defs: Array[CardDefinition]) -> void:
 func _ensure_browser() -> void:
 	if _card_browser != null:
 		return
-	var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
-	_card_browser = browser_scene.instantiate()
+	_card_browser = CardBrowserController.create_view()
 	# Seed the source BEFORE the browser enters the tree so its pool builds from just these
 	# cards instead of the full catalogue.
 	_card_browser.set_card_source(_pending_defs)

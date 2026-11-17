@@ -175,5 +175,9 @@ five callback samples measured 75.854–83.853 ms (median 79.654 ms); asynchrono
 completion followed 574–609 ms later. Initial/latest synchronous barriers were
 601.953/409.323 ms. These are pinned Linux source diagnostics under uncontrolled
 host load; callbacks and barriers remain material stalls above one frame. Physical
-Android and current compiled-product performance remain unverified. See the
+Android performance remains unverified. The subsequent full Mini3D Linux product
+passes 11 compiled acceptance stages with 940 production bytecode payloads identical
+between normal and diagnostic artifacts. Its callback median is 100.285 ms
+(95.000–113.515 ms), with 583.847/414.926 ms initial/latest explicit barriers. Source
+and compiled samples are separate observations, not a controlled comparison. See the
 [refinement report](../../audit/2026-11-17-empire-capture-refinement.md).

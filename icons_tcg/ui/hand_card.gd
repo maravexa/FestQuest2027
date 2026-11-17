@@ -6,6 +6,15 @@
 class_name HandCard
 extends PanelContainer
 
+## The single-node scene's runtime defaults, without a nested scene preload.
+static func create_view() -> HandCard:
+	var view := HandCard.new()
+	view.name = "HandCard"
+	view.custom_minimum_size = Vector2(120, 80)
+	view.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	return view
+
+
 const ArtworkService = preload("res://icons_tcg/scripts/presentation/card_artwork_service.gd")
 var browser_art_managed := false
 var _art_subscription := 0

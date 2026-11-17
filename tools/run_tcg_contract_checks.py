@@ -62,6 +62,8 @@ BUNDLED_MOD_CHECKS.add("elements_s25_quanta")
 BUNDLED_MOD_CHECKS.add("owned_ui_battles")
 BUNDLED_MOD_CHECKS.add("mini_ui_round2")
 CHECKS = {
+    "leaf_views": (["tools/verify_leaf_views.tscn"], r"^LEAF VIEWS: PASS \(0 failures\)$"),
+    "threaded_teardown": ([["--verbose", "tools/verify_threaded_teardown.tscn", "--", "--teardown-stage=loads"], ["--verbose", "tools/verify_threaded_teardown.tscn", "--", "--teardown-stage=routes"]], r"(?s)THREADED TEARDOWN: PASS \[loads\] \(0 failures\).*THREADED TEARDOWN: PASS \[routes\] \(0 failures\)"),
     "texture_dedup": (["tools/verify_texture_dedup.tscn"], r"^TEXTURE DEDUP: [0-9]+ checks; 0 failures$"),
     "mini_ui_round2": (["tools/verify_mini_ui_round2.tscn"], r"^MINI UI ROUND2: [0-9]+ checks; 0 failures$"),
     "owned_ui_battles": (["tools/verify_owned_ui_battles.tscn"], r"^OWNED UI BATTLES: PASS \(0 failures\)$"),
@@ -370,6 +372,10 @@ def main() -> int:
                     break
         text = log.read_text(errors="replace")
         errors = [line for line in text.splitlines() if ERROR_LINE.search(line)]
+        # This lifecycle contract must inspect diagnostics emitted after its marker.
+        if name == "threaded_teardown":
+            errors.extend(line for line in text.splitlines()
+                          if "ObjectDB instance" in line or "Leaked instance:" in line or "resources still in use" in line)
         marker_seen = re.search(marker, text, re.MULTILINE) is not None
         passed = returncode == 0 and marker_seen and not errors and not timed_out
         result = {"name": name, "pass": passed, "returncode": returncode, "timed_out": timed_out,

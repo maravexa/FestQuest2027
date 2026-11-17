@@ -34,6 +34,19 @@ The early `capture-checks` and `save-final` runners correctly failed source-drif
 checks while independent leak probes were being edited in the same snapshot.
 Their per-scene outcomes are diagnostic only. `save-verified` used stable source.
 
-These results do not establish a frame-budget pass, compiled-product timings or
-Android acceptance. Further callback and explicit-barrier reduction remains open.
-No hosted CI, release, export or player-profile mutation was performed.
+The subsequent exact implementation also passes all 11 full Mini3D Linux product
+acceptance stages in `product-acceptance/results.json`, including actual guarded
+packet selection in five callbacks, Play/Resume and both restart contracts. The
+normal and diagnostic artifacts share all 940 production bytecode payloads.
+Compiled callback median is 100.285 ms (95.000–113.515 ms), with 583.847/414.926 ms
+initial/latest barriers. This is a separate source-stripped desktop observation,
+not a controlled source/compiled comparison or a compiled improvement percentage.
+
+These results do not establish a frame-budget pass or Android acceptance. Further
+callback and explicit-barrier reduction remains open. The existing synchronous
+contract still performs fresh live-content admission, completed-tick capture,
+Store validation/normalization and durable generation replacement. Skipping those
+operations would require a separately demonstrated ownership/admission design;
+this refinement does not introduce one.
+No hosted CI, release, publication or player-profile mutation was performed. The
+isolated Linux exports are acceptance artifacts only.

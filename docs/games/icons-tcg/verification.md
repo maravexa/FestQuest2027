@@ -485,3 +485,17 @@ Command and Stampede at 1280×720, 1920×1080, 1024×600 and 1024×768. A 600×9
 is supplemental, unsupported portrait evidence. It exercises the actual controller's
 self-confirm gesture and checks preview RNG purity. These are Linux rendering and
 simulated input checks, not physical touch/controller or Android acceptance.
+
+## Background-loaded leaf views and teardown
+
+`leaf_views` compares each single-node browser, hand-card and element-pip factory
+with every authored root property in its retained scene. Existing scene paths and
+ordinary `.new()` defaults remain supported.
+
+`threaded_teardown` runs background controller-only loading and three real Mini
+launcher TCG/TD cycles in separate fresh processes, then drains all owned loads.
+The runner rejects ObjectDB and leaked-resource diagnostics emitted during native
+shutdown, including diagnostics after a passing marker and zero exit. This avoids
+counting a bounded native leak as a passing lifecycle check. The pinned engine's
+nested-preload trigger and its project-level avoidance are recorded in
+[ADR 0210](../../architecture/decisions/0210-background-loaded-tcg-leaf-views.md).

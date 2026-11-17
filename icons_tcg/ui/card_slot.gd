@@ -145,7 +145,6 @@ var _pip_overlay: Control = null
 ## See _build_pip_overlay.
 var _pip_column: VBoxContainer = null
 
-const _PIP_SCENE := preload("res://icons_tcg/ui/element_pip.tscn")
 const _SPAWN_ORBIT_PRESET := preload("res://shared/data/particles/core_spawn_rainbow_orbit.tres")
 const _PARTICLE_QUALITY := preload("res://shared/vfx/particle_quality.gd")
 
@@ -1255,7 +1254,7 @@ func _update_pips(card_instance: TCGCardInstance) -> void:
 		_pip_column.add_child(row)
 		# One pip per stack — 4 fire stacks = 4 red circles on the fire row
 		for _i: int in range(stacks):
-			var pip: ElementPip = _PIP_SCENE.instantiate() as ElementPip
+			var pip: ElementPip = ElementPip.create_view()
 			pip.setup(color, element)
 			row.add_child(pip)
 

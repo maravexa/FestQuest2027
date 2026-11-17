@@ -10,6 +10,13 @@ extends IMiniGame
 const GAME_ID: StringName = &"icons_and_minions"
 const SAVE_VERSION: int = 1
 const MAIN_SCENE: String = "res://icons_tcg/scenes/tcg_main.tscn"
+# Keep these small installed data Resources alive from main-thread registration.
+# Pinned Godot leaks a native token when a background-compiled script is their
+# first preload owner. Game/menu scenes still load through ThreadedLoads.
+const _INSTALLED_DATA = [
+	preload("res://icons_tcg/data/recovery_compatibility.tres"),
+	preload("res://shared/data/particles/core_spawn_rainbow_orbit.tres"),
+]
 
 func get_game_id() -> StringName:
 	return GAME_ID

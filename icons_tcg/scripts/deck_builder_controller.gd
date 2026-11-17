@@ -955,8 +955,7 @@ func _setup_left_column() -> void:
 	UITextStandard.attach(_inventory_hint_label, UITextStandard.Role.CAPTION)
 	_left_col.add_child(_inventory_hint_label)
 
-	var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
-	_inventory_browser = browser_scene.instantiate()
+	_inventory_browser = CardBrowserController.create_view()
 	_inventory_browser.menu_tiles = true
 	_inventory_browser.phased_initialization = true
 	_inventory_browser.begin_update()
@@ -1194,8 +1193,7 @@ func _setup_deck_section(parent: VBoxContainer, phased: bool = false) -> void:
 
 	# The deck grid: a card browser seeded with just the deck's cards (set before it enters
 	# the tree so it never instantiates the full catalogue). No filter bar — a deck is small.
-	var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
-	_deck_grid_browser = browser_scene.instantiate()
+	_deck_grid_browser = CardBrowserController.create_view()
 	_deck_grid_browser.menu_tiles = true
 	_deck_grid_browser.set_builtin_filters_enabled(false)
 	_deck_grid_browser.set_card_source([])
@@ -2894,8 +2892,7 @@ func _setup_editor_section(parent: VBoxContainer) -> void:
 
 	# The deck grid: a card browser seeded with just the deck's cards (set before it enters the tree
 	# so it never instantiates the full catalogue). No filter bar — a deck is small.
-	var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
-	_editor_grid_browser = browser_scene.instantiate()
+	_editor_grid_browser = CardBrowserController.create_view()
 	_editor_grid_browser.menu_tiles = true
 	_editor_grid_browser.set_builtin_filters_enabled(false)
 	_editor_grid_browser.set_card_source([])

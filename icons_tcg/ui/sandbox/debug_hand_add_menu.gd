@@ -49,8 +49,7 @@ func _build_layout() -> void:
 func _ensure_browser() -> void:
 	if _card_browser != null:
 		return
-	var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
-	_card_browser = browser_scene.instantiate()
+	_card_browser = CardBrowserController.create_view()
 	_card_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_card_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_card_browser.card_selected.connect(_on_browser_card_selected)

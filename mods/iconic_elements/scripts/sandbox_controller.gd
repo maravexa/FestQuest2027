@@ -8,7 +8,6 @@ const Catalog = preload("res://mods/iconic_elements/scripts/catalog.gd")
 const QuantaPip = preload("res://mods/iconic_elements/scripts/quanta_pip.gd")
 const QuantaProgressBorder = preload("res://mods/iconic_elements/scripts/quanta_progress_border.gd")
 const HandTile = preload("res://mods/iconic_elements/scripts/hand_card.gd")
-const CardBrowserScene = preload("res://icons_tcg/ui/card_browser.tscn")
 const ATTACK_RED := Color("ff7373")
 const HEALTH_GREEN := Color("67df89")
 
@@ -93,7 +92,7 @@ func open_hand_editor(side: int) -> void:
 
 func open_card_picker(side: int, zone: String, kinds: Array[String] = [], slot: int = -1) -> void:
 	var all_definitions := _card_definitions(kinds)
-	var browser: CardBrowserController = CardBrowserScene.instantiate()
+	var browser: CardBrowserController = CardBrowserController.create_view()
 	browser.name = "SandboxCardPicker"
 	browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	browser.size_flags_vertical = Control.SIZE_EXPAND_FILL

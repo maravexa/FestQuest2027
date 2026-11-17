@@ -12,6 +12,16 @@
 class_name CardBrowserController
 extends VBoxContainer
 
+## The single-node scene's runtime defaults, without a nested scene preload.
+static func create_view() -> CardBrowserController:
+	var view := CardBrowserController.new()
+	view.name = "CardBrowser"
+	view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	view.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	view.grow_vertical = Control.GROW_DIRECTION_BOTH
+	return view
+
+
 const FILTER_CHIPS = preload("res://shared/ui/filter_chip_layout.gd")
 const ArtworkService = preload("res://icons_tcg/scripts/presentation/card_artwork_service.gd")
 var _art_subscriptions: Dictionary = {}
@@ -1674,7 +1684,7 @@ func _guild_index_in_season(guild: int, season: int) -> int:
 ## click of whatever card the tile shows NOW to whatever card it showed when it was built. The tile
 ## reports which card it is currently displaying instead — see HandCard.get_card_def.
 func _make_card_tile() -> HandCard:
-	var hand_card: HandCard = tile_factory.call() if tile_factory.is_valid() else preload("res://icons_tcg/ui/menu_card_view.gd").new() if menu_tiles else preload("res://icons_tcg/ui/hand_card.tscn").instantiate()
+	var hand_card: HandCard = tile_factory.call() if tile_factory.is_valid() else preload("res://icons_tcg/ui/menu_card_view.gd").new() if menu_tiles else HandCard.create_view()
 	hand_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	hand_card.visible = false
 	hand_card.browser_art_managed = true

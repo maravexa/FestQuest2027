@@ -12,7 +12,6 @@ extends Control
 signal card_picked(card_def: CardDefinition)
 signal dismissed
 
-const _CARD_BROWSER_SCENE: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
 
 var _panel: PanelContainer = null
 var _browser: CardBrowserController = null
@@ -80,7 +79,7 @@ func _build() -> void:
 
 	# A single click loads + closes (the sandbox spawn-menu pattern). SideFilterLayout inserts the grid
 	# + lifted filter column above Close.
-	_browser = _CARD_BROWSER_SCENE.instantiate()
+	_browser = CardBrowserController.create_view()
 	_browser.menu_tiles = true
 	_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
