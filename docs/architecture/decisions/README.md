@@ -114,3 +114,7 @@ Copy [TEMPLATE.md](TEMPLATE.md) to begin a new record.
 - [0202: TCG side environments and upkeep pulses](0202-tcg-side-environments.md).
 
 - [0203: TCG line of sight and forward orders](0203-tcg-line-of-sight-and-orders.md)
+
+- [0206: Shared mini-game menus and campaign spoils](0206-shared-mini-game-menus-and-rewards.md)
+
+- [0207: Campaign reward recovery equivalence](0207-campaign-reward-recovery-equivalence.md)

@@ -62,6 +62,8 @@ BUNDLED_MOD_CHECKS.add("elements_s25_quanta")
 BUNDLED_MOD_CHECKS.add("owned_ui_battles")
 BUNDLED_MOD_CHECKS.add("mini_ui_round2")
 CHECKS = {
+    "shared_menu_adverse": (["tools/verify_shared_menu_adverse.tscn"], r"^SHARED MENU ADVERSE: PASS \(0 failures\)$"),
+    "core_reward_policy": (["tools/verify_core_reward_policy.tscn"], r"^CORE REWARD POLICY: PASS \(0 failures\)$"),
     "shared_menu_routes": (["tools/verify_shared_menu_routes.tscn"], r"^SHARED MENU ROUTES: PASS \(0 failures\)$"),
     "leaf_views": (["tools/verify_leaf_views.tscn"], r"^LEAF VIEWS: PASS \(0 failures\)$"),
     "threaded_teardown": ([["--verbose", "tools/verify_threaded_teardown.tscn", "--", "--teardown-stage=loads"], ["--verbose", "tools/verify_threaded_teardown.tscn", "--", "--teardown-stage=routes"]], r"(?s)THREADED TEARDOWN: PASS \[loads\] \(0 failures\).*THREADED TEARDOWN: PASS \[routes\] \(0 failures\)"),

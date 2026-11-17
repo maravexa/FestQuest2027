@@ -23,6 +23,7 @@ var context: Dictionary = {}
 ## The title row's word-tiles (ICONS / TD), themed from the td_menu UITheme in _apply_theme().
 var _title_words: Array[Label] = []
 
+var _recovered_spoils: Control
 var _profile_bar: ProfileBar = null
 var _campaign_instance: Control = null
 var _level_select_instance: Control = null
@@ -224,7 +225,31 @@ func setup(ctx: Dictionary) -> void:
 # ---------------------------------------------------------------------------
 
 func _on_campaign_pressed() -> void:
-	_show_campaign()
+	if not _resume_spoils(): _show_campaign()
+
+func _resume_spoils() -> bool:
+	if is_instance_valid(_recovered_spoils): return true
+	var run := IconsTDSaveManager.pending_spoils()
+	if run.is_empty(): return false
+	_menu_container.hide()
+	_profile_bar.hide()
+	var overlay := preload("res://icons_td/scripts/ui/td_result_overlay.gd").new()
+	_recovered_spoils = overlay
+	add_child(overlay)
+	overlay.setup(true, {"context": &"td_play", "tabbed": true, "show_retry": false,
+		"review_empty": "Campaign progress is already saved.", "rewards_empty": "Recover your saved spoils."})
+	overlay.configure_spoils(run, 0)
+	overlay.continue_requested.connect(_close_recovered_spoils)
+	return true
+
+func _close_recovered_spoils() -> void:
+	if not is_instance_valid(_recovered_spoils): return
+	if not _recovered_spoils.flush_spoils(): return
+	_recovered_spoils.queue_free()
+	_recovered_spoils = null
+	_menu_container.show()
+	_profile_bar.show()
+	_campaign_btn.grab_focus.call_deferred()
 
 func _on_quickplay_pressed() -> void:
 	_show_level_select()
@@ -253,6 +278,9 @@ func _on_back_pressed() -> void:
 ## Esc/back hook invoked by the CyberGIRL — backs out the deepest open sub-screen, or
 ## returns false (the bare main menu is showing) so the CyberGIRL pops the whole layer.
 func handle_back() -> bool:
+	if is_instance_valid(_recovered_spoils):
+		_close_recovered_spoils()
+		return true
 	if _battle_instance != null:
 		return true  # the battle owns its own Esc / forfeit flow
 	# The tabbed Map/Card Editor is a full-screen sub-screen; Esc closes it back to the menu.

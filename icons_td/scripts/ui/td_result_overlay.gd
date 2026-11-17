@@ -1,17 +1,20 @@
-## TD settlement display with the shared Campaign reels and profile-bound reward collection.
+## Frozen TD campaign spoils; animation presents outcomes, the profile journal owns prizes.
 extends MatchResultOverlay
-
+const Core = preload("res://shared/progression/core_campaign_rewards.gd")
 const Opponents = preload("res://icons_td/scripts/data/td_opponent_catalog.gd")
-var slot_machine: SlotMachineController = null
+var slot_machine: SlotMachineController
 var _run: Dictionary = {}
-var _claimed: bool = false
-var _reward_notice: Label = null
+var _plan: Dictionary = {}
+var _index := 0
+var _claimed := false
+var _reward_notice: Label
 
-func configure_spoils(run: Dictionary, tier: int) -> void:
-	if not IconsTDSaveManager.has_unclaimed_spoils(run): return
-	var cards: Array[CardDefinition] = Opponents.spoils_cards(StringName(str(run.get("opponent_id", ""))))
-	if cards.is_empty(): return
+func configure_spoils(run: Dictionary, _tier: int) -> void:
+	var plan := IconsTDSaveManager.spoils_plan(run)
+	if plan.is_empty() or plan.claimed: return
+	_plan = plan
 	_run = run.duplicate(true)
+	_index = int(plan.cursor)
 	var body: VBoxContainer = column_bodies[1]
 	for child: Node in body.get_children():
 		body.remove_child(child)
@@ -23,49 +26,65 @@ func configure_spoils(run: Dictionary, tier: int) -> void:
 	slot_machine.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	slot_machine.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slot_machine.payout_guard = _owner_active
+	slot_machine.custom_spin_provider = _next_spin
+	slot_machine.spin_count_override = plan.spins.size() - _index
 	body.add_child(slot_machine)
-	slot_machine.configure(cards, tier, TDCampaignCatalog.season_for(StringName(str(run.get("level_id", "")))))
-	slot_machine.card_won.connect(_on_card_won)
+	# Frozen faces remain playable even if the opponent catalogue changes after the win.
+	var cards: Array = Opponents.spoils_cards(StringName(str(run.get("opponent_id", "")))).duplicate()
+	var frozen_cards: Array = []
+	for spin: Dictionary in plan.spins:
+		for id: String in spin.faces:
+			var card := CardDatabase.get_card(StringName(id))
+			if card != null: frozen_cards.append(card)
+	if cards.is_empty(): cards = frozen_cards
+	slot_machine.configure(cards, int(plan.tier), int(plan.season))
+	slot_machine.card_won.connect(func(card: CardDefinition) -> void: _reward_line("Card won: " + card.card_name))
 	slot_machine.collectable_won.connect(func(path: String) -> void:
 		_reward_line("All collectables already found." if path.is_empty() else "Collectable: " + ConceptArtLibrary.title_for(path)))
-	slot_machine.jackpot_won.connect(func(amount: int) -> void: _reward_line("Jackpot: +%d doubloons" % amount))
+	slot_machine.jackpot_won.connect(func(amount: int) -> void: _reward_line("Jackpot: +%d copper" % amount))
 	slot_machine.finished.connect(_on_spins_finished)
-	_reward_notice = make_body_line(column_bodies[2], "Spin the reels to claim your spoils.", UITextStandard.Role.BODY)
+	_reward_notice = make_body_line(column_bodies[2], "Spin the reels to collect your saved spoils.", UITextStandard.Role.BODY)
 	for connection: Dictionary in _continue_btn.pressed.get_connections():
 		_continue_btn.pressed.disconnect(connection.callable)
 	_continue_btn.pressed.connect(_spin_or_continue)
 	_continue_btn.text = "SPIN ALL"
-	_retry_btn.disabled = true
+	if _retry_btn != null: _retry_btn.disabled = true
 	set_active_tab(1)
 	set_tab_marker(2, true)
 	_on_frame_resized.call_deferred()
 
+func _next_spin() -> Dictionary:
+	if not _owner_active() or _index >= _plan.spins.size(): return {}
+	var result := Core.view(_plan.spins[_index])
+	_index += 1
+	return result
+
+func flush_spoils() -> bool:
+	if _run.is_empty(): return true
+	if not _owner_active(): return false
+	var result := IconsTDSaveManager.settle_spoils(_run, _index)
+	_claimed = result == OK and _index == _plan.spins.size()
+	if result != OK and is_instance_valid(_reward_notice):
+		_reward_notice.show()
+		_reward_notice.text = "Spoils remain saved. Retry saving, or return through Campaign later."
+	return result == OK
+
 func _spin_or_continue() -> void:
-	if slot_machine == null or not slot_machine.has_spins_remaining():
-		continue_requested.emit()
-		return
+	if slot_machine == null: continue_requested.emit(); return
 	if slot_machine.is_spinning(): return
 	if not _owner_active():
-		set_active_tab(2)
+		_reward_notice.show()
 		_reward_notice.text = "Switch back to the profile that played this match to collect its spoils."
 		return
-	if not _claimed:
-		if not IconsTDSaveManager.claim_spoils(_run):
-			set_active_tab(2)
-			_reward_notice.text = "Spoils could not be claimed. Retry after restoring the save location."
-			return
-		_claimed = true
+	if not slot_machine.has_spins_remaining():
+		if flush_spoils(): continue_requested.emit()
+		return
 	set_active_tab(1)
 	_continue_btn.disabled = true
 	slot_machine.spin_all()
 
 func _owner_active() -> bool:
 	return ProfileMgr.has_profile() and ProfileMgr.get_profile_id() == str(_run.get("profile_id", ""))
-
-func _on_card_won(card: CardDefinition) -> void:
-	if not _owner_active() or not _claimed: return
-	CardCollectionMgr.add_card(card.id, "td_reward")
-	_reward_line("Card won: " + card.card_name)
 
 func _reward_line(text: String) -> void:
 	_reward_notice.hide()
@@ -74,10 +93,16 @@ func _reward_line(text: String) -> void:
 
 func _on_spins_finished() -> void:
 	_continue_btn.disabled = false
-	_continue_btn.text = "CONTINUE"
-	_retry_btn.disabled = false
-	if _reward_notice.visible:
-		_reward_notice.text = "No prizes this time." if _owner_active() else "Spins stopped because the active profile changed."
+	var saved := flush_spoils()
+	_continue_btn.text = "CONTINUE" if saved else "RETRY SAVE"
+	if _retry_btn != null: _retry_btn.disabled = not saved
+	if saved and _reward_notice.visible: _reward_notice.text = "No prizes this time."
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED: flush_spoils()
+
+func _exit_tree() -> void:
+	flush_spoils()
 
 func _on_frame_resized() -> void:
 	super._on_frame_resized()

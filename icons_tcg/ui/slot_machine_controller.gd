@@ -7,8 +7,7 @@
 ## and the jackpot do not. The campaign tier sets how many spins the player gets and which of those
 ## outcome rows applies.
 ##
-## Each spin is exactly four authored seconds: one second with every reel cycling, two seconds to
-## lock the three faces from left to right, then one second holding the completed result.
+## Presentation shares the authored 21 Hz manual and Spin All cadence with Iconic Elements.
 ##
 ## Driving controller (PostGameController) calls configure() once, then the
 ## player drives it with the Spin All button. Rewards are surfaced via the
@@ -36,89 +35,24 @@ signal spins_changed(remaining: int)
 ## Emitted once every available spin has been played.
 signal finished()
 
-## Per-spin chance that the three reels match and award SOMETHING, by campaign tier. Tournament
-## pays out twice as often as the graded tiers — it costs a whole bracket to reach, and its ten
-## spins are the run's payoff. Keys match TIER_SPINS (Rarity 0-3, plus TOURNAMENT_TIER = 4).
-const TIER_WIN_CHANCE: Dictionary = {
-	0: 0.25,  # COMMON
-	1: 0.25,  # ODD
-	2: 0.25,  # RARE
-	3: 0.25,  # EXOTIC
-	4: 0.50,  # TOURNAMENT
-}
-## Fallback for a caller with no recognised tier (non-campaign entry points).
-const DEFAULT_WIN_CHANCE: float = 0.25
+const RewardPolicy = preload("res://shared/progression/core_reward_policy.gd")
+const TIER_WIN_CHANCE = RewardPolicy.TIER_WIN_CHANCE
+const DEFAULT_WIN_CHANCE = RewardPolicy.DEFAULT_WIN_CHANCE
+const OUTCOME_SAME_TIER = RewardPolicy.OUTCOME_SAME_TIER
+const OUTCOME_COLLECTABLE = RewardPolicy.OUTCOME_COLLECTABLE
+const TIER_COLLECTABLE = RewardPolicy.TIER_COLLECTABLE
+const ADJACENT_OUTCOMES = RewardPolicy.ADJACENT_OUTCOMES
+const JACKPOT_DOUBLOONS = RewardPolicy.JACKPOT_DOUBLOONS
+const LOSERS_BRACKET_GUARANTEE = RewardPolicy.LOSERS_BRACKET_GUARANTEE
+const TIER_OWN_RARITY = RewardPolicy.TIER_OWN_RARITY
+const TIER_SPINS = RewardPolicy.TIER_SPINS
+const TOURNAMENT_TIER = RewardPolicy.TOURNAMENT_TIER
 
-# ---------------------------------------------------------------------------
-# Winning-spin outcome table
-# ---------------------------------------------------------------------------
-# A spin that wins pays out ONE of three things. On the four graded tiers the split is:
-#   80%  a card of the tier's OWN rarity
-#   10%  a collectable (a gallery art unlock — see StatsMgr.unlock_collectable)
-#   10%  the "adjacent" slot, which is what differs per tier (ADJACENT_OUTCOMES below)
-# TOURNAMENT is the exception: it pays no collectables at all (TIER_COLLECTABLE), so its whole
-# 20% remainder is jackpot — 80% Exotic / 20% jackpot. Gallery art is a consolation prize for the
-# graded ladder; the run that costs a full bracket pays only cards and coin.
-## Chance a winning spin pays the tier's own rarity.
-const OUTCOME_SAME_TIER: float = 0.80
-## Chance a winning spin pays a collectable, on any tier not listed in TIER_COLLECTABLE.
-const OUTCOME_COLLECTABLE: float = 0.10
-
-## Per-tier override of OUTCOME_COLLECTABLE. Only Tournament appears here, at zero.
-const TIER_COLLECTABLE: Dictionary = {4: 0.0}
-
-## Chance a winning spin at `tier` pays a collectable. Whatever this does NOT claim falls through
-## to that tier's ADJACENT_OUTCOMES rows, which is why the two tables have to be read together —
-## the campaign poster advertises both through this same accessor.
 static func collectable_chance(tier: int) -> float:
-	return float(TIER_COLLECTABLE.get(tier, OUTCOME_COLLECTABLE))
+	return RewardPolicy.collectable_chance(tier)
 
-## What the remainder past the own-rarity and collectable bands pays, per tier, as
-## [weight, kind, value] rows whose weights are percentage points out of the whole 100.
-##   kind "rarity"  → a card of Rarity `value`
-##   kind "jackpot" → JACKPOT_DOUBLOONS
-## Each row must sum to exactly the remainder its tier leaves — 10 for the graded tiers, 20 for
-## Tournament, which spends no points on a collectable.
-## COMMON has only one neighbour so it spends the whole 10 there; the graded middle tiers split
-## 5/5 between their two neighbours; EXOTIC's upward neighbour is the jackpot rather than a rarity
-## that does not exist; TOURNAMENT sits above the ladder entirely and is all jackpot.
-const ADJACENT_OUTCOMES: Dictionary = {
-	0: [[10, "rarity", 1]],                          # COMMON  → 10% ODD
-	1: [[5, "rarity", 0], [5, "rarity", 2]],         # ODD     → 5% COMMON, 5% RARE
-	2: [[5, "rarity", 1], [5, "rarity", 3]],         # RARE    → 5% ODD, 5% EXOTIC
-	3: [[5, "rarity", 2], [5, "jackpot", 0]],        # EXOTIC  → 5% RARE, 5% JACKPOT
-	4: [[20, "jackpot", 0]],                         # TOURNAMENT → 20% JACKPOT (no collectable)
-}
-
-## Doubloons paid by a jackpot outcome.
-const JACKPOT_DOUBLOONS: int = 1000
-
-## Chance the Tournament bounty's Exotic Icon is still guaranteed to a champion who came up
-## through the LOSERS bracket. An undefeated Winners-bracket run is guaranteed it outright.
-const LOSERS_BRACKET_GUARANTEE: float = 0.5
-
-## The rarity a tier's "own rarity" card reward draws from. Identity for the graded tiers;
-## Tournament is not a rarity, so it pays Exotic — the tier it sits above.
-const TIER_OWN_RARITY: Dictionary = {0: 0, 1: 1, 2: 2, 3: 3, 4: 3}
-
-## Number of spins granted per campaign tier. Keys are Rarity enum values
-## (COMMON=0, ODD=1, RARE=2, EXOTIC=3) written as literals so this stays a valid
-## compile-time constant (autoload member access isn't allowed in const exprs).
-## TOURNAMENT_TIER (4) sits past the Rarity enum as the Campaign's top tier.
-const TIER_SPINS: Dictionary = {
-	0: 1,   # COMMON
-	1: 2,   # ODD
-	2: 3,   # RARE
-	3: 5,   # EXOTIC
-	4: 10,  # TOURNAMENT
-}
-
-## Campaign tier id for the Tournament — one past the Rarity enum (COMMON..EXOTIC = 0..3).
-## Used as the key into TIER_SPINS / TIER_WIN_CHANCE / ADJACENT_OUTCOMES for Tournament matches.
-const TOURNAMENT_TIER: int = 4
-
-## Animation timing. The first face locks after SPIN_DURATION, the next two one second apart; the
-## final face lands at three seconds and RESULT_HOLD completes the four-second default spin.
+## Legacy timing constants remain compatible for callers explicitly supplying an empty profile.
+## New machines use the shared authored manual/Spin All profile.
 const SPIN_DURATION: float = 1.0
 const LOCK_DURATION: float = 2.0
 const REVEAL_GAP: float = LOCK_DURATION / 2.0
@@ -200,8 +134,8 @@ var reward_art_filter: Callable = Callable()
 ## Alternate rulesets may supply their own three faces and optional winning card, while sharing
 ## the reel animation. Unset leaves Campaign tables, RNG ordering and guarantees unchanged.
 var custom_spin_provider: Callable = Callable()
-## Optional mode-specific frame schedules; omitted keeps other games unchanged.
-var spin_timing_profile: Dictionary = {}
+## Mode-specific schedules default to the shared authored Elements cadence.
+var spin_timing_profile: Dictionary = preload("res://shared/ui/reel_timing.gd").profile()
 var spin_audio_cue: Callable = Callable()
 var _spin_mode := "all"
 var _reel_audio_generation := 0
@@ -548,7 +482,7 @@ func _run_spins(all_spins: bool) -> void:
 		if not all_spins:
 			break
 	if _spins_remaining == 0 and not spin_timing_profile.is_empty() and all_spins:
-		await _wait(3.0 / 21.0)
+		await _wait(preload("res://shared/ui/reel_timing.gd").FINAL_PAUSE)
 	_spinning = false
 	_spin_button.text = "Retry" if _custom_spin_failed else ("Spin All" if _spins_remaining > 0 else "All Spins Used")
 	_spin_button.disabled = not _custom_spin_failed and _spins_remaining <= 0
@@ -566,7 +500,7 @@ func _do_spin() -> void:
 			_custom_spin_failed = true
 			return
 		await _animate_faces(faces, true)
-		# Custom providers commit before animation; these signals only present their receipt.
+		# Providers own durable plans/claims; these signals only present resolved outcomes.
 		if _can_pay():
 			if spin.has("art"): collectable_won.emit(str(spin.art))
 			if spin.has("jackpot"): jackpot_won.emit(int(spin.jackpot))
@@ -634,8 +568,10 @@ func _do_spin() -> void:
 
 	await _animate_faces(reel_faces, caption_faces)
 
+	var timing := _timing_frames(_spin_mode)
+	var hold := float(timing[3] - timing[2]) / 21.0 if not timing.is_empty() else RESULT_HOLD
 	if not win or not _can_pay():
-		await _wait(RESULT_HOLD)
+		await _wait(hold)
 		return
 	match String(outcome["kind"]):
 		"collectable":
@@ -644,19 +580,19 @@ func _do_spin() -> void:
 				StatsMgr.unlock_collectable(won_art)
 			collectable_won.emit(won_art)
 			await _flash_outcome(COLLECTABLE_BORDER)
-			await _wait(RESULT_HOLD - WIN_FLASH_DURATION)
+			await _wait(maxf(0, hold - WIN_FLASH_DURATION))
 		"jackpot":
 			CurrencyMgr.add_doubloons(JACKPOT_DOUBLOONS, "Reel jackpot", reward_game_id)
 			jackpot_won.emit(JACKPOT_DOUBLOONS)
 			await _flash_outcome(JACKPOT_BORDER)
-			await _wait(RESULT_HOLD - WIN_FLASH_DURATION)
+			await _wait(maxf(0, hold - WIN_FLASH_DURATION))
 		_:
 			if win_def != null:
 				if _can_pay(): card_won.emit(win_def)
 				await _flash_win(win_def)
-				await _wait(RESULT_HOLD - WIN_FLASH_DURATION)
+				await _wait(maxf(0, hold - WIN_FLASH_DURATION))
 			else:
-				await _wait(RESULT_HOLD)
+				await _wait(hold)
 
 func _animate_faces(faces: Array, caption: bool) -> void:
 	for i: int in range(3):

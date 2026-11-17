@@ -138,6 +138,8 @@ func _build_ui() -> void:
 	var dev_btn: Button = dev[0]
 	_dev_tools_indicator = dev[1]
 	dev_btn.pressed.connect(func() -> void: DevTools.toggle_dev_tools_enabled())
+	dev_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dev_btn.custom_minimum_size.x = 240
 	utility.add_child(dev_btn)
 	_editors_button = MenuActionButton.make("EDITORS", _open_editors, {"accent": MenuStyle.DEV_TOOL_GREEN, "font_size": 28, "min_height": BUTTON_MIN_HEIGHT})
 	utility.add_child(_editors_button)

@@ -16,7 +16,8 @@ func _ready() -> void:
 	run.call_deferred()
 func run() -> void:
 	var installed := Identity.source_identity(Codec.RULES_SOURCES)
-	check("balance rules keep a distinct save identity", installed != BASELINE and Compatibility.current(installed) == installed and Codec.rules_identity() == installed)
+	var equivalent := "11f74632f4ef22b4f5a29d7e287df6df260577a98de0e1d03bb1a055216737b5"
+	check("balance rules keep a distinct save identity", installed != BASELINE and Compatibility.current(installed) == equivalent and Codec.rules_identity() == equivalent)
 	var record := {"version": 1, "bindings": [{"implementation": "1".repeat(64), "compatible_rules": "2".repeat(64)}]}
 	var data := policy(record)
 	var before := JSON.stringify(data, "", true, true)
@@ -39,7 +40,7 @@ func run() -> void:
 	var factory := preload("res://tools/verify_tcg_match_checkpoint.gd").new()
 	var manager: TCGMatchManager = factory.fixture(); factory.free()
 	var snapshot: Dictionary = Codec.new().snapshot(manager).state
-	check("new snapshots retain current balance identity", snapshot.rules_identity == installed)
+	check("new snapshots retain current balance identity", snapshot.rules_identity == equivalent)
 	snapshot.rules_identity = BASELINE
 	check("unapproved identity is still rejected", not Codec.new().restore(snapshot).ok)
 	manager.free()

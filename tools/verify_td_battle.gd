@@ -95,20 +95,25 @@ func _launch_contract() -> void:
 	var launch: TDMainController = load("res://icons_td/scenes/td_main.tscn").instantiate()
 	add_child(launch)
 	await get_tree().process_frame
-	check("TD title menu exposes its unified Editor action",
-		launch._map_editor_button != null and launch._map_editor_button.visible)
-	launch._map_editor_button.pressed.emit()
+	check("TD title menu moves editors into Mods", launch._map_editor_button == null)
+	launch._mods_btn.pressed.emit()
 	await get_tree().process_frame
-	var particle_action: Button = null
-	for button: Node in launch._editor_menu.find_children("*", "Button", true, false):
-		if (button as Button).text == "PARTICLE EDITOR": particle_action = button as Button
-	check("Editor chooser exposes the Particle Editor", particle_action != null)
+	var mods: UnifiedMods = launch._mods_instance
+	mods._editors_button.pressed.emit()
+	await get_tree().create_timer(0.35).timeout
+	var console: DevConsoleController = mods._profile_bar._dev_console_overlay
+	var particle_action := console.find_child("EditorEntry_particle_editor", true, false) as Button
+	check("contextual Editors catalogue exposes the Particle Editor", particle_action != null)
 	if particle_action != null: particle_action.pressed.emit()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	check("TD title menu opens the editor in TD context",
-		launch._particle_editor_instance != null and launch._particle_editor_instance.context == &"icons_td")
-	launch._particle_editor_instance.queue_free()
+	var particle = get_viewport().get_meta(&"owned_ui_overlay_host").top_modal()
+	check("Mods opens the editor with TD tower preview", particle != null and particle.context == &"icons_td" and particle.card_preview_factory.is_valid())
+	particle.queue_free()
+	await get_tree().process_frame
+	console.back_requested.emit()
+	await get_tree().process_frame
+	mods.back_requested.emit()
 	await get_tree().process_frame
 	launch._start_battle(TDLevelLibrary.get_level(&"td_l1_harbor_approach"), "campaign")
 	var launched: TDBattleController = launch._battle_instance

@@ -1383,7 +1383,7 @@ func _remove_dir_recursive(path: String) -> void:
 
 
 func _rebind_staged_mini_game_progress(staged_dir: String, target_id: String) -> bool:
-	for name: String in ["EmpireIconSaveManager", "IconArenaSaveManager", "IconBrawlSaveManager"]:
+	for name: String in ["EmpireIconSaveManager", "IconArenaSaveManager", "IconBrawlSaveManager", "IconsTDSaveManager"]:
 		var manager: Node = get_node_or_null("/root/" + name)
 		if manager != null and manager.has_method("rebind_imported_document"):
 			if not manager.rebind_imported_document(staged_dir, target_id): return false

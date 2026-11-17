@@ -356,7 +356,7 @@ func present(parent: Node) -> PostGameController:
 	_screen.viewer_mode = multiplayer_mode or side < 0
 	_screen.configure_reward_source({"award_card": _award_card, "preview": _card_preview, "finish": flush, "continue_sound": _continue_sound,
 		"guard": profile_is_current, "filter": card_allowed, "spin": roll_spin,
-		"timing": {"manual": [25, 38, 64, 79], "all": [19, 26, 46, 57]},
+		"timing": preload("res://shared/ui/reel_timing.gd").profile(),
 		"audio_cue": func(cue: String) -> void: SemanticAV.play_reel_cue(cue, get_instance_id()),
 		"currency": CurrencyMgr.get_currency_definition(CURRENCY_ID),
 		"spins": int(settled.spins), "texture": _card_texture, "color": _card_color,

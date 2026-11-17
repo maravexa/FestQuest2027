@@ -3,11 +3,11 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "0edd798d4476a9b7637542bfbdee43e9612d35367da772f94919360f953a16e7"
+      "sha256": "e6b5b4044acd071bdab5088eae7abac5ff8b687a3d9edd16cf5cf4984e96502e"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
-      "sha256": "35f7232478d170b695853e3d37027c0ba7383e08fe42aa9be148c109c1a82eea"
+      "sha256": "989a229730a0c8d7a5065d17349288e2d0ec238a49c7250ab94c304ef32cbddf"
     },
     "ui": {
       "path": "tools/run_ui_contract_checks.py",
@@ -15,6 +15,38 @@
     }
   },
   "entries": [
+    {
+      "id": "tcg:shared_menu_adverse",
+      "runner": "tcg",
+      "selector": "shared_menu_adverse",
+      "label": "Shared menu adverse",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_shared_menu_adverse.tscn"
+        ]
+      ],
+      "marker": "^SHARED MENU ADVERSE: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:core_reward_policy",
+      "runner": "tcg",
+      "selector": "core_reward_policy",
+      "label": "Core reward policy",
+      "group": "Campaign and rewards",
+      "stages": [
+        [
+          "tools/verify_core_reward_policy.tscn"
+        ]
+      ],
+      "marker": "^CORE REWARD POLICY: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
     {
       "id": "tcg:shared_menu_routes",
       "runner": "tcg",
@@ -3580,6 +3612,115 @@
       "tags": "",
       "requires_visible": false,
       "scene_stages": 1
+    },
+    {
+      "id": "td:spoils_restart",
+      "runner": "td",
+      "selector": "spoils_restart",
+      "label": "Spoils restart",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_td_spoils_restart.tscn",
+          "--",
+          "--cut=0",
+          "--phase=prepare"
+        ],
+        [
+          "tools/verify_td_spoils_restart.tscn",
+          "--",
+          "--cut=0",
+          "--phase=recover"
+        ],
+        [
+          "tools/verify_td_spoils_restart.tscn",
+          "--",
+          "--cut=1",
+          "--phase=prepare"
+        ],
+        [
+          "tools/verify_td_spoils_restart.tscn",
+          "--",
+          "--cut=1",
+          "--phase=recover"
+        ],
+        [
+          "tools/verify_td_spoils_restart.tscn",
+          "--",
+          "--cut=2",
+          "--phase=prepare"
+        ],
+        [
+          "tools/verify_td_spoils_restart.tscn",
+          "--",
+          "--cut=2",
+          "--phase=recover"
+        ],
+        [
+          "tools/verify_td_spoils_restart.tscn",
+          "--",
+          "--cut=3",
+          "--phase=prepare"
+        ],
+        [
+          "tools/verify_td_spoils_restart.tscn",
+          "--",
+          "--cut=3",
+          "--phase=recover"
+        ],
+        [
+          "tools/verify_td_spoils_restart.tscn",
+          "--",
+          "--cut=4",
+          "--phase=prepare"
+        ],
+        [
+          "tools/verify_td_spoils_restart.tscn",
+          "--",
+          "--cut=4",
+          "--phase=recover"
+        ],
+        [
+          "tools/verify_td_spoils_restart.tscn",
+          "--",
+          "--cut=5",
+          "--phase=prepare"
+        ],
+        [
+          "tools/verify_td_spoils_restart.tscn",
+          "--",
+          "--cut=5",
+          "--phase=recover"
+        ],
+        [
+          "tools/verify_td_spoils_restart.tscn",
+          "--",
+          "--cut=6",
+          "--phase=prepare"
+        ],
+        [
+          "tools/verify_td_spoils_restart.tscn",
+          "--",
+          "--cut=6",
+          "--phase=recover"
+        ],
+        [
+          "tools/verify_td_spoils_restart.tscn",
+          "--",
+          "--cut=7",
+          "--phase=prepare"
+        ],
+        [
+          "tools/verify_td_spoils_restart.tscn",
+          "--",
+          "--cut=7",
+          "--phase=recover"
+        ]
+      ],
+      "marker": "^TD SPOILS RESTART: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 16
     },
     {
       "id": "td:stance_ui",

@@ -24,12 +24,20 @@ Malformed/unknown run data blocks admission and is preserved. See
 [focused recovery checks](verification.md#cross-ruleset-foundation-conformance).
 The older pending finished-result reward plan remains supported independently.
 
-[`SlotMachineController`](../../../icons_tcg/ui/slot_machine_controller.gd) owns post-game reward tables and reel outcomes, while collection/currency managers apply acquisitions. Read the current tables when changing rewards instead of copying odds into another document. Tutorial matches and sandbox do not use normal reward reels.
-Each shared Spoils of War spin lasts six seconds: two seconds of cycling, two seconds locking the
-three reels from left to right, and two seconds holding the completed result. A won card flashes to
-the right of the reels, remains through later non-card spins, is replaced by the next won card, and
-clears when the spin sequence finishes. Core Campaign and alternate reward providers share this
-presentation lifecycle.
+[`CoreRewardPolicy`](../../../shared/progression/core_reward_policy.gd) owns standard
+Doubloon campaign probabilities and spin allowances; the shared
+[resolver and batch participants](../../../shared/progression/core_campaign_rewards.gd)
+freeze outcomes and prepare the inventory/art/skin/currency after-image. The TCG
+persistence path remains a compatibility adapter with unchanged seeds and receipts.
+[`SlotMachineController`](../../../icons_tcg/ui/slot_machine_controller.gd) presents
+resolved rewards. Tutorial matches and sandbox do not use normal reward reels.
+
+[Shared reel timing](../../../shared/ui/reel_timing.gd) uses the authored Elements
+21 Hz cadence: manual locks at 25/38/64 frames, completion at 79; Spin All locks at
+19/26/46, completion at 57 with a final three-frame pause. Elements retains its own
+loot policy, Electrum account and settlement. Core Campaign and alternate reward
+providers share presentation timing, never economy ownership. Won-card previews
+remain until replaced or the spin sequence finishes.
 
 ## Tutorials
 

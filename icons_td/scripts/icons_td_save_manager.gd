@@ -2,6 +2,11 @@
 ## Global save slots are migration input; an existing profile file remains authoritative.
 extends Node
 
+const Spoils = preload("res://icons_td/scripts/data/td_spoils.gd")
+const ProfileJSON = preload("res://shared/util/profile_json.gd")
+const CoreRewards = preload("res://shared/progression/core_campaign_rewards.gd")
+var _storage_revision := 0
+
 const Roster = preload("res://icons_td/scripts/data/td_roster_policy.gd")
 const FILE_NAME: String = "icons_td.json"
 const SAVE_VERSION: int = 2
@@ -263,7 +268,7 @@ func settle_run(run: Dictionary, won: bool, stars: int, summary: Dictionary) -> 
 		var level_id: String = str(run["level_id"])
 		candidate["campaign_clears"][level_id] = maxi(int(candidate["campaign_clears"].get(level_id, 0)), clampi(stars, 1, 3))
 		candidate.campaign_wins[level_id] = int(candidate.campaign_wins.get(level_id, 0)) + 1
-		candidate.spoils_runs[id] = {"claimed": false}
+		candidate.spoils_runs[id] = Spoils.freeze(run)
 		var opponent: String = str(run.get("opponent_id", ""))
 		if not opponent.is_empty():
 			var opponents: Dictionary = candidate.opponent_results.get(level_id, {})
@@ -331,6 +336,7 @@ func deserialize(data: Dictionary) -> bool:
 
 func reset_for_new_profile() -> void:
 	_profile_id = _current_profile_id()
+	_storage_revision = ProfileJSON.revision(_profile().get_profile_dir()) if not _profile_id.is_empty() else 0
 	_state = _empty_state(_profile_id)
 	_load_failed = false
 	_last_error = ""
@@ -340,12 +346,21 @@ func reset_for_new_profile() -> void:
 		_emit_state()
 
 func reload_from_disk() -> void:
+	var previous_owner := _profile_id
+	var previous_state := _state
 	_profile_id = _current_profile_id()
 	_state = _empty_state(_profile_id)
 	_load_failed = false
 	_last_error = ""
 	if _profile_id.is_empty():
 		_emit_state()
+		return
+	var recovery := ProfileJSON.recover(_profile().get_profile_dir())
+	_storage_revision = ProfileJSON.revision(_profile().get_profile_dir())
+	if recovery != OK:
+		if previous_owner == _profile_id: _state = previous_state
+		_load_failed = true
+		_fail("TD reward recovery could not complete; saved files are preserved.")
 		return
 	var path: String = _profile().get_profile_path(FILE_NAME)
 	if FileAccess.file_exists(path):
@@ -356,7 +371,7 @@ func reload_from_disk() -> void:
 			if json.parse(file.get_as_text()) == OK:
 				parsed = json.data
 			file.close()
-		if not parsed is Dictionary or str(parsed.get("profile_id", "")) != _profile_id or _integer(parsed.get("version", 0)) != SAVE_VERSION:
+		if not parsed is Dictionary or str(parsed.get("profile_id", "")) != _profile_id or _integer(parsed.get("version", 0)) != SAVE_VERSION or not Spoils.valid_records(parsed.get("spoils_runs", {}), _profile_id):
 			_load_failed = true
 			_fail("TD progress could not be read; the existing file was preserved.")
 		else:
@@ -432,6 +447,10 @@ func _integer(value: Variant) -> int:
 	return 0
 
 func _ensure_profile() -> void:
+	if not _current_profile_id().is_empty():
+		var scope: String = _profile().get_profile_dir()
+		if FileAccess.file_exists(scope.path_join(ProfileJSON.JOURNAL)) or ProfileJSON.revision(scope) != _storage_revision:
+			reload_from_disk()
 	if _profile_id != _current_profile_id() or _state.is_empty():
 		reload_from_disk()
 
@@ -440,6 +459,12 @@ func _commit(candidate: Dictionary) -> bool:
 		return _fail("Create or select a profile before saving TD progress.")
 	if _load_failed:
 		return _fail("TD progress could not be read; repair or restore its file before saving.")
+	var recovery := ProfileJSON.recover(_profile().get_profile_dir())
+	if recovery != OK: return _fail("TD reward recovery is pending; retry saving.")
+	if ProfileJSON.revision(_profile().get_profile_dir()) != _storage_revision:
+		reload_from_disk()
+		return _fail("TD rewards recovered. Retry saving with current progress.")
+	if not Spoils.valid_records(candidate.get("spoils_runs", {}), _profile_id): return _fail("TD reward records are unsupported; saved files are preserved.")
 	var path: String = _profile().get_profile_path(FILE_NAME)
 	var temporary: String = path + ".tmp"
 	var file := FileAccess.open(temporary, FileAccess.WRITE)
@@ -514,20 +539,78 @@ func dev_unlock_tier(level_id: StringName) -> bool:
 		candidate.campaign_wins[str(req.level_id)] = maxi(int(candidate.campaign_wins.get(str(req.level_id), 0)), int(req.wins))
 	return _commit(candidate)
 
-## Claim before spinning so a rebuilt result screen cannot offer a second payout for this run.
+## Compatibility entry point: new frozen rewards settle atomically; legacy flags stay consumed.
 func claim_spoils(run: Dictionary) -> bool:
+	var plan := spoils_plan(run)
+	if plan.has("spins") and not plan.claimed: return settle_spoils(run, plan.spins.size()) == OK
+	return false
+
+func spoils_plan(run: Dictionary) -> Dictionary:
 	_ensure_profile()
-	var id: String = str(run.get("run_id", ""))
-	if str(run.get("profile_id", "")) != _profile_id or _profile_id.is_empty(): return false
-	if not _state.spoils_runs.has(id) or bool(_state.spoils_runs[id].get("claimed", true)): return false
-	var candidate: Dictionary = _state.duplicate(true)
-	candidate.spoils_runs[id].claimed = true
-	return _commit(candidate)
+	if _load_failed or _profile_id.is_empty() or run.get("profile_id") != _profile_id: return {}
+	var plan: Dictionary = _state.spoils_runs.get(str(run.get("run_id", "")), {})
+	return plan.duplicate(true) if plan.get("version") == 1 and plan.get("run") == run else {}
 
 func has_unclaimed_spoils(run: Dictionary) -> bool:
 	_ensure_profile()
 	var id: String = str(run.get("run_id", ""))
-	return not _profile_id.is_empty() and str(run.get("profile_id", "")) == _profile_id and _state.spoils_runs.has(id) and not bool(_state.spoils_runs[id].get("claimed", true))
+	return not _load_failed and not _profile_id.is_empty() and run.get("profile_id") == _profile_id and _state.spoils_runs.has(id) and not bool(_state.spoils_runs[id].get("claimed", true))
+
+func pending_spoils() -> Dictionary:
+	_ensure_profile()
+	if _load_failed: return {}
+	for plan: Dictionary in _state.get("spoils_runs", {}).values():
+		if plan.get("version") == 1 and not plan.claimed: return plan.run.duplicate(true)
+	return {}
+
+## The profile journal commits currency, inventory/skins/art and cursor together.
+func settle_spoils(run: Dictionary, count: int) -> Error:
+	var plan := spoils_plan(run)
+	if plan.is_empty() or run.get("profile_id") != _current_profile_id(): return ERR_UNAUTHORIZED
+	if count < 0 or count > plan.spins.size(): return ERR_INVALID_PARAMETER
+	if int(plan.cursor) > 0:
+		var receipt: Dictionary = CurrencyMgr.profile_transaction_status(plan.transaction, _profile_id)
+		if receipt.error != OK: return receipt.error
+		if not receipt.applied: return ERR_FILE_CORRUPT
+	if count <= int(plan.cursor): return OK
+	var identity := Spoils.identity(str(run.run_id), count)
+	var status: Dictionary = CurrencyMgr.profile_transaction_status(identity, _profile_id)
+	if status.error != OK: return status.error
+	# Receipt lookup may complete an interrupted journal: use its after-image.
+	plan = spoils_plan(run)
+	if plan.is_empty(): return ERR_FILE_CORRUPT
+	if count <= int(plan.cursor):
+		CoreRewards.publish_batch(_profile_id, {}, "td_reward")
+		return OK
+	if status.applied: return ERR_FILE_CORRUPT
+	var documents := {}
+	var prepared := CoreRewards.prepare_batch(_profile_id, str(run.run_id), plan, int(plan.cursor), count, documents, "icons_td")
+	if prepared.error != OK: return prepared.error
+	var candidate: Dictionary = _state.duplicate(true)
+	candidate.spoils_runs[str(run.run_id)].cursor = count
+	candidate.spoils_runs[str(run.run_id)].claimed = count == plan.spins.size()
+	candidate.spoils_runs[str(run.run_id)].transaction = identity
+	documents[FILE_NAME] = candidate
+	var owner := _profile_id
+	var result: Error = CurrencyMgr.apply_profile_transaction(identity, int(prepared.delta), documents, owner, false, true, "Campaign reel rewards", "icons_td", "doubloons")
+	if result == OK:
+		reload_from_disk()
+		CoreRewards.publish_batch(owner, prepared, "td_reward")
+	return result
+
+## Restores only the enclosing owner and frozen provenance; identities/outcomes stay unchanged.
+func rebind_imported_document(staged_dir: String, target_id: String) -> bool:
+	var path := staged_dir.path_join(FILE_NAME)
+	if not FileAccess.file_exists(path): return true
+	if ProfileJSON.recover(staged_dir) != OK: return false
+	var loaded := ProfileJSON.read(path)
+	if loaded.error != OK or loaded.data.get("version") != SAVE_VERSION or not loaded.data.get("profile_id") is String: return false
+	if not Spoils.valid_records(loaded.data.get("spoils_runs", {}), loaded.data.profile_id): return false
+	var document: Dictionary = loaded.data.duplicate(true)
+	document.profile_id = target_id
+	for plan: Dictionary in document.get("spoils_runs", {}).values():
+		if plan.has("version"): plan.run.profile_id = target_id
+	return ProfileJSON.write(path, document) == OK
 
 func is_season_unlocked(season: int) -> bool:
 	if not BuildProfile.ships_season(season): return false

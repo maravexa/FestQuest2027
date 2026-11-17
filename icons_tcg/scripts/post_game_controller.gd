@@ -157,7 +157,7 @@ func _apply_reward_source() -> void:
 	_slot_machine.payout_guard = _reward_source.get("guard", Callable())
 	_slot_machine.reward_card_filter = _reward_source.get("filter", Callable())
 	_slot_machine.custom_spin_provider = _reward_source.get("spin", Callable())
-	_slot_machine.spin_timing_profile = _reward_source.get("timing", {})
+	_slot_machine.spin_timing_profile = _reward_source.get("timing", preload("res://shared/ui/reel_timing.gd").profile())
 	_slot_machine.spin_audio_cue = _reward_source.get("audio_cue", Callable())
 	_slot_machine.spin_count_override = int(_reward_source.get("spins", -1))
 	_slot_machine.reward_card_texture = _reward_source.get("texture", Callable())
@@ -1070,7 +1070,7 @@ func _configure_actions() -> void:
 	clear_actions()
 	_action_btn = add_action("Continue", true)
 	_action_btn.pressed.connect(_on_action_pressed)
-	if not _reward_source.get("timing", {}).is_empty():
+	if not _reward_source.get("timing", preload("res://shared/ui/reel_timing.gd").profile()).is_empty():
 		_manual_spin_btn = add_action("SPIN", false)
 		_manual_spin_btn.pressed.connect(func() -> void:
 			if _spins_pending():

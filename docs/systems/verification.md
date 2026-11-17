@@ -149,3 +149,23 @@ production-template proof and physical hardware separately. The S25 native
 `fresh_refined_creatures_are_targetable_and_attack_without_an_extra_sleep_turn`
 fixture checks immediate Fire Bolt targeting, normal attack timing, Classic
 activation readiness and genuine protection.
+
+
+`shared_menu_routes` checks exact menu order, TD's Multiplayer exclusion, primary
+actions inside actual scroll bounds at four landscape sizes, truthful placeholders
+without peers, contextual Mods/Dev Tools and editor/focus round trips. With `--visible`
+and `SHARED_MENUS_CAPTURE_DIR`, it captures the actual title menus.
+`core_reward_policy` checks baseline probabilities, adapter parity and real manual/
+Spin All reel-lock and completion timing. `CORE_REWARD_LEGACY_PATH` optionally compares
+500 seeded plans with a detached historical resolver.
+TD `spoils_restart` runs sixteen isolated processes over frozen entitlements and
+all transaction participants, unpresented/interrupted animation, the production
+Campaign recovery route, profile isolation, future-version preservation and archive
+rebinding. These local/synthetic checks do not establish physical-device acceptance.
+
+`python3 tools/run_td_spoils_crash_check.py --godot <pinned-godot> --output <new-evidence-dir>`
+performs a real SIGKILL during Spin All and recovers through the production Campaign
+route in a new process. It uses disposable profiles and requires prepared imports.
+
+`shared_menu_adverse` adds a 24-pack contextual list, long names, enlarged body text,
+synthetic controller Accept/Back and focus when Dev Tools is disabled.

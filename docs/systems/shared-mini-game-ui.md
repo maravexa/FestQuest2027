@@ -156,11 +156,27 @@ replaced. PNG originals are retained; Godot imports cap these cover textures at
 512 pixels. Missing artwork on a newly registered plugin still leaves a named,
 selectable tile with progress metadata.
 
-IconsTD exposes its existing Map/Card and Particle editors through a single
-`EDITOR` title action and an owned chooser. Developer-tool visibility and editor
-unsaved-change guards retain their existing owners. The Particle Editor's tower
-preview factory is supplied through its card-preview seam. Overlay reparenting
-must not be mistaken for the editor being destroyed.
+## Primary menus, Mods and editors
+
+First-party menus use Campaign, Quickplay, Multiplayer and Mods; IconsTD omits
+Multiplayer. ProfileBar owns game exit. Empire, Arena and Brawl use the shared
+informational mode screen for Campaign and LAN Multiplayer until those modes exist.
+These routes create no network peer or reward entitlement. Quickplay retains the
+game's playable setup and eligibility.
+
+UnifiedMods filters through `ModLoader.get_mods_for_game(game_id)`. Its fixed utility
+row keeps Dev Tools and a green Editors action above the scrolling pack list.
+Editors is visible and callable only with Dev Tools enabled. The original contextual
+ProfileBar owns the catalogue and editor launches, retaining roster/ruleset context.
+Closing an editor returns to the catalogue, then Mods and its originating main action.
+Unsaved-change guards stay in the editors. Brawl's Fighter Editor is included alongside
+its Stage/Card editors; TD retains Map/Card and its actual tower Particle preview.
+
+Standard-economy campaign rewards use `shared/progression/core_reward_policy.gd`
+and `core_campaign_rewards.gd`. Game adapters own qualification, durable plans and
+receipt cursors. `shared/ui/reel_timing.gd` contains only cadence, shared with
+Elements; it never chooses or awards loot. See
+[ADR 0206](../architecture/decisions/0206-shared-mini-game-menus-and-rewards.md).
 
 ## Opt-in action-game menu geometry
 
@@ -168,5 +184,4 @@ Arena uses `shared/ui/mini_game_menu_shell.gd` for a bounded content column,
 scroll-owned body and persistent action row below ProfileBar clearance. Hosts
 supply controls and retain navigation, eligibility, stable selection identities
 and match ownership. MenuActionButton/MenuStyle and UITextStandard remain the
-style/text owners. This does not change the reference design system or migrate
-other games. See [ADR 0204](../architecture/decisions/0204-arena-quickplay-foundation.md).
+style/text owners. Title menus also use its bounded geometry; game-specific setup screens remain opt-in. See [ADR 0204](../architecture/decisions/0204-arena-quickplay-foundation.md).

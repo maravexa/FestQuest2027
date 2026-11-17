@@ -87,26 +87,23 @@ func _results() -> void:
 		check("spin action prevents accidental Continue or Retry", overlay._continue_btn.text == "SPIN ALL" and overlay._retry_btn.disabled)
 		if tier == 0:
 			await capture("td-spoils")
-			var blocked_path: String = ProfileMgr.get_profile_path(IconsTDSaveManager.FILE_NAME) + ".tmp"
+			var plan := IconsTDSaveManager.spoils_plan(run.get_provenance())
+			var expected_cards: Array = plan.spins.filter(func(spin: Dictionary) -> bool: return spin.kind == "card")
+			var blocked_path: String = ProfileMgr.get_profile_path(CurrencyMgr.CURRENCY_FILE) + ".tmp"
 			DirAccess.make_dir_absolute(blocked_path)
-			overlay._continue_btn.pressed.emit()
-			check("failed claim preserves unspent spins and saved progress", not machine.is_spinning() and not overlay._claimed and IconsTDSaveManager.has_unclaimed_spoils(run.get_provenance()) and IconsTDSaveManager.get_stars(map.id) == 3)
-			DirAccess.remove_absolute(blocked_path)
 			var awards: Array[CardDefinition] = []
 			var before_counts: Dictionary = CardCollectionMgr.owned_cards.duplicate(true)
 			machine.card_won.connect(func(card: CardDefinition) -> void: awards.append(card))
-			# Select a reproducible winning card roll; the production animation/payout path runs unchanged.
-			var winning_seed: int = 0
-			for value: int in 1000:
-				seed(value)
-				if randf() < 0.25 and randf() < 0.8:
-					winning_seed = value
-					break
-			seed(winning_seed)
 			overlay._continue_btn.pressed.emit()
-			check("spins are durably claimed before animation", not IconsTDSaveManager.has_unclaimed_spoils(run.get_provenance()))
+			check("frozen entitlement stays durable while reels animate", IconsTDSaveManager.has_unclaimed_spoils(run.get_provenance()) and IconsTDSaveManager.spoils_plan(run.get_provenance()).cursor == 0)
 			await machine.finished
-			check("real reel payout grants one shared collection card", awards.size() == 1 and CardCollectionMgr.get_owned_count(awards[0].id) == int(before_counts.get(awards[0].id, {}).get("count", 0)) + 1)
+			check("failed batch retains recoverable frozen spoils and progress", not overlay._claimed and IconsTDSaveManager.get_stars(map.id) == 3 and overlay._continue_btn.text == "RETRY SAVE")
+			DirAccess.remove_absolute(blocked_path)
+			check("retry recovers exact batch", overlay.flush_spoils())
+			check("reel presentation matches frozen card outcomes", awards.size() == expected_cards.size())
+			for prize: Dictionary in expected_cards:
+				check("atomic batch grants each frozen card", CardCollectionMgr.get_owned_count(StringName(prize.card)) == int(before_counts.get(prize.card, {}).get("count", 0)) + 1)
+			overlay._on_spins_finished()
 			check("finished reels release Continue and Retry", overlay._continue_btn.text == "CONTINUE" and not overlay._retry_btn.disabled)
 			IconsTDSaveManager.reload_from_disk()
 			check("claimed result cannot offer another payout after reload", not IconsTDSaveManager.claim_spoils(run.get_provenance()))
