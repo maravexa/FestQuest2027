@@ -37,7 +37,7 @@ glow reads on Compatibility without postprocess bloom.
 - Card abilities are weapons: ATTACK and DEFENSE slots fire on left-click; Q selects the active slot.
 - Attack type selects one presentation: sword (2.5 m strike), bow/arrow, or hands holding elemental energy. Bow and spell have the same 55 m actual range; zoom never changes it.
 - Left mouse fires. Hold right mouse to zoom: bow FOV 45/37.5/30°, spell 25/20/15/10°. Wheel up/down selects a bounded zoom level while held. Sword has no scope. Release, pause, death and focus loss restore the hip FOV. Controller and touch use the same namespaced actions.
-- Weapon and pickup silhouettes are lightweight procedural meshes. Element colours, cores, cones, impacts and registered sounds use existing shared systems.
+- Swords reuse the overworld Iron Cutlass assembly; other weapon and pickup silhouettes remain lightweight procedural meshes. Element colours, cores, cones, impacts and registered sounds use existing shared systems.
 - Element, proc, and damage come from the source card; abilities and ammo drop as pickup orbs on death.
 - The pawn supports first-/third-person camera modes and uses the shared locomotion motor in aim mode.
 
@@ -116,7 +116,9 @@ The input contract remains [ADR 0206](../../architecture/decisions/0206-arena-we
 
 The scene-owned [shared day/night renderer](../../../shared/3d/day_night_lighting.gd)
 receives explicit sun/environment references; Arena owns a 600-second pausable clock,
-starting at 0.3. Environment and sky materials are local to its SubViewport. The
+starting at 0.35. Its local orbit aligns sunrise/noon/sunset to 0.25/0.5/0.75,
+with default procedural clouds, reduced sky fog and a scene-owned cloud clock.
+The overworld retains its legacy orbit. Environment and sky materials are local to its SubViewport. The
 night profile retains cool ambient illumination and switches the single light to
 the visible moon for combat; overworld exploration
 keeps its existing darker curve, clock signals, map/interior and zone-fog policy.
@@ -172,3 +174,12 @@ bone names. [The pre-existing mismatch](../../findings/2026-11-17-body-v1-bone-m
 is recorded separately; this work does not claim complete skeleton_v1 conformance.
 
 See the [HUD/lighting report](../../audit/2026-11-17-arena-environment-and-hud.md) and [coliseum acceptance report](../../audit/2026-11-17-arena-coliseum.md) and [lower-arena containment correction](../../audit/2026-11-17-arena-lower-containment.md) for actual results, baseline diagnostics and device limits.
+
+## Sky, cutlass combat and player identity
+
+[Sky, combat and HUD](sky-combat-and-hud.md) owns the current attack phases,
+controller settings, shared square account identity and optional Black Sun experiment.
+`arena_sky_combat` checks these contracts; use `--visible` for production captures
+and normal/experimental renderer comparisons. Normal blue day and starry night remain
+the default. The experiment is an authored false-infrared approximation, not a
+spectral renderer. See [ADR 0212](../../architecture/decisions/0212-arena-sky-combat-and-identity.md).

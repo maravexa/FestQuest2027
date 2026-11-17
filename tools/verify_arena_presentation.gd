@@ -1,14 +1,43 @@
 extends Node
 var failures := 0
 var captures := 0
+var _verification_view: IAMatchController
+var _scoreboard_requested := false
+var _requested_scroll := 0
 func check(ok: bool, label: String) -> void:
 	print(("PASS " if ok else "FAIL ") + label)
 	if not ok: failures += 1
 func frames(count := 5) -> void:
-	for i: int in count: await get_tree().process_frame
+	for i: int in count:
+		await get_tree().process_frame
+		await _restore_after_external_focus()
 func physics(count := 1) -> void:
-	for i: int in count: await get_tree().physics_frame
+	for i: int in count:
+		await get_tree().physics_frame
+		await _restore_after_external_focus()
+## This fixture manually advances the motor. A real desktop focus loss legitimately disables
+## product physics; resume this owned test world before the next manual tick (as coliseum does).
+func _restore_after_external_focus() -> void:
+	if not is_instance_valid(_verification_view) or _verification_view._world == null: return
+	var world := _verification_view._world
+	if world.process_mode != Node.PROCESS_MODE_DISABLED: return
+	# Notifications freeze immediately but defer constructing Pause. Let that deferral finish.
+	if _verification_view._pause_overlay == null: await get_tree().process_frame
+	if _verification_view._pause_overlay == null: return # Intentional clock-pause assertions have no overlay.
+	var ticking := world.is_physics_processing()
+	_verification_view._resume_from_pause()
+	_verification_view._player_input.set_active(false)
+	world.set_physics_process(ticking)
+	await get_tree().physics_frame
+	if _scoreboard_requested:
+		Input.action_press(&"arena_scoreboard")
+		_verification_view._show_scoreboard()
+		if _verification_view._score_scroll != null: _verification_view._score_scroll.scroll_vertical = _requested_scroll
+	print("FIXTURE resumed owned presentation after external desktop focus loss")
+
 func _ready() -> void:
+	# Snapshot/manual-input fixture: do not take desktop focus. Real focus handling is covered by Quick Play.
+	if DisplayServer.get_name() != "headless": get_window().unfocusable = true
 	var isolated := OS.get_environment("TCG_CONTRACT_USER_ROOT")
 	if isolated.is_empty() or not OS.get_user_data_dir().begins_with(isolated + "/"):
 		get_tree().quit(2); return
@@ -20,6 +49,7 @@ func _run() -> void:
 	CardCollectionMgr.add_card(flame.id, "verification")
 	IconArenaSaveManager.set_deck([flame.id])
 	var match_view: IAMatchController = load("res://icon_arena/scenes/ia_match.tscn").instantiate()
+	_verification_view = match_view
 	add_child(match_view)
 	match_view.setup({"operative_id": flame.id})
 	await frames(20)
@@ -58,11 +88,13 @@ func _run() -> void:
 	pawn.idle_tick(1.0/60)
 	if DisplayServer.get_name() != "headless":
 		await verify_avatar_context(match_view, pawn)
+		_scoreboard_requested = true; _requested_scroll = 0
 		Input.action_press(&"arena_scoreboard")
 		match_view._show_scoreboard()
 		await frames(10)
 		check(match_view._score_scroll.get_v_scroll_bar().max_value <= match_view._score_scroll.size.y, "Standard three-operative board fits without scrolling")
 		await capture("scoreboard_sparse")
+		_scoreboard_requested = false
 		Input.action_release(&"arena_scoreboard")
 		await frames()
 	# Dense real-art roster is deliberately taller than the smallest viewport.
@@ -90,8 +122,9 @@ func _run() -> void:
 				check(match_view._shield_bar.get_global_rect().end.y < match_view._health_bar.get_global_rect().position.y, "Shield sits above health")
 				check(match_view._health_value.get_theme_font_size("font_size") == UITextStandard.size_for(UITextStandard.Role.STAT,match_view._health_value,1.0,22), "Vitals refresh real responsive text metrics")
 				check(match_view._health_bar.size.y >= 32 and match_view._health_value.size.y >= match_view._health_value.get_theme_font("font").get_height(match_view._health_value.get_theme_font_size("font_size")), "Thick bars contain responsive values")
-				check(match_view._health_cluster.position.y > match_view.size.y * 0.7, "Desktop vitals remain bottom-left")
+				check(match_view._health_cluster.global_position.y > match_view.size.y * 0.7, "Desktop vitals remain bottom-left")
 				await capture("vitals_" + label)
+				_scoreboard_requested = true; _requested_scroll = 0
 				Input.action_press(&"arena_scoreboard")
 				match_view._show_scoreboard()
 				await frames(10)
@@ -110,9 +143,14 @@ func _run() -> void:
 					check(match_view.get_global_rect().encloses(scroll.get_global_rect()), "Scoreboard reflows during held-Tab aspect change")
 					get_window().size = dimensions
 					await frames(10)
-				scroll.scroll_vertical = 100000
+				scroll = match_view._score_scroll
+				_requested_scroll = 100000
+				scroll.scroll_vertical = _requested_scroll
 				await frames()
+				scroll = match_view._score_scroll
+				rows = scroll.get_child(0)
 				check(scroll.get_global_rect().intersects((rows.get_child(rows.get_child_count()-1) as Control).get_global_rect()), "Last score row is reachable")
+				_scoreboard_requested = false
 				Input.action_release(&"arena_scoreboard")
 				await frames()
 				check(match_view._scoreboard == null, "Scoreboard dismisses on release")

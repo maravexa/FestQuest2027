@@ -285,6 +285,11 @@ func _build_controls_tab() -> void:
 			list.add_child(_make_category_header(category))
 		list.add_child(_build_control_row(entry))
 
+	var aim_specs := MiniGameSettings.video_specs_for(_game).filter(func(spec: Dictionary) -> bool: return spec.get("section","") == "controls")
+	if not aim_specs.is_empty():
+		list.add_child(_make_category_header("Aim"))
+		for spec: Dictionary in aim_specs: list.add_child(_build_video_row(spec.key))
+
 
 func _build_control_row(entry: Dictionary) -> BoxContainer:
 	var action: StringName = entry["action"]
@@ -367,7 +372,7 @@ func _build_video_tab() -> void:
 		list.add_child(_build_display_row(key))
 
 	list.add_child(_make_category_header(MiniGameSettings.game_name(_game)))
-	var specs: Array = MiniGameSettings.video_specs_for(_game)
+	var specs: Array = MiniGameSettings.video_specs_for(_game).filter(func(spec: Dictionary) -> bool: return spec.get("section","") != "controls")
 	if specs.is_empty():
 		# Say so rather than leaving the section blank. A game earns per-game rows once its renderer
 		# actually reads one; until then an honest empty beats switches wired to nothing.

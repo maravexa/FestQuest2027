@@ -23,9 +23,12 @@ signal pickup_collected(pickup: IAPickup, pawn: IAPawn)
 signal pawn_respawned(pawn: IAPawn)
 var _ended: bool = false
 var _respawns: Dictionary = {}
+var _melee_contacts: Dictionary = {}
+var _black_sun
 
 var lighting = preload("res://shared/3d/day_night_lighting.gd").new()
-var time_of_day := 0.3
+var time_of_day := 0.35
+var sky_seconds := 0.0
 const CYCLE_DURATION := 600.0
 const WALL_THICKNESS := 1.0
 const WALL_CLEARANCE := 0.3
@@ -59,6 +62,11 @@ func build(map_def: IAMapDef, player_card: CardDefinition, dummy_cards: Array, g
 	_spawn_player(player_card)
 	_spawn_dummies(dummy_cards)
 	_spawn_starting_pickups(player_card, dummy_cards)
+	_black_sun = preload("res://icon_arena/scripts/render/ia_black_sun.gd").new()
+	_black_sun.prepare(self)
+	_finish_material_warmup.call_deferred()
+	MiniGameSettings.video_changed.connect(_visual_setting_changed)
+	_update_lighting()
 
 	if mode != null:
 		mode.setup(self, map)
@@ -89,8 +97,11 @@ func _build_environment() -> void:
 	e.ambient_light_sky_contribution = 0.0
 	e.sky = Sky.new()
 	var sky_material := ShaderMaterial.new()
-	sky_material.shader = preload("res://shared/3d/day_night_sky.gdshader")
+	sky_material.shader = preload("res://icon_arena/scripts/render/ia_sky.gdshader")
 	e.sky.sky_material = sky_material
+	# Colour ambient + explicit process mode keep radiance work bounded; no TIME in this sky.
+	e.sky.radiance_size = Sky.RADIANCE_SIZE_32
+	e.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	env.environment = e
 	add_child(env)
 	# A small combat space needs readable silhouettes throughout the night. This local profile
@@ -98,12 +109,18 @@ func _build_environment() -> void:
 	lighting.profile.phases[0]["ambient_color"] = Color(0.6, 0.65, 0.8)
 	lighting.profile.phases[0]["ambient_energy"] = 1.0
 	lighting.profile.phases[0]["exposure"] = 0.8
+	lighting.profile.orbit_offset = PI * 0.5 # sunrise .25, noon .5, sunset .75
+	for phase: Dictionary in lighting.profile.phases:
+		phase["ambient_energy"] = maxf(float(phase["ambient_energy"]),0.6)
 	lighting.bind(sun, env)
 	_update_lighting()
 
 func _update_lighting() -> void:
 	lighting.update_sun(time_of_day)
 	lighting.update_environment(time_of_day, {
+		"clouds": MiniGameSettings.video_enabled(&"arena",&"sky_clouds"),
+		"cloud_clock": floorf(sky_seconds * 5.0) / 5.0,
+		"sky_fog_affect": 0.12,
 		"fog": MiniGameSettings.video_enabled(&"arena", &"fog"),
 		"glow": RenderingServer.get_current_rendering_method() != "gl_compatibility" and MiniGameSettings.video_enabled(&"arena", &"glow"),
 	})
@@ -111,6 +128,18 @@ func _update_lighting() -> void:
 	# the visible moon at night. This illuminates the floor from above in both phases.
 	if lighting.sun_light.global_transform.basis.z.y < 0.0:
 		lighting.sun_light.rotation.x += PI
+
+	if _black_sun != null: _black_sun.apply_lighting(self)
+
+func _finish_material_warmup() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if _black_sun != null: _black_sun.set_strength(_black_sun.strength)
+
+func _visual_setting_changed(game: StringName, key: StringName) -> void:
+	if game == &"arena" and key in [&"black_sun", &"sky_clouds", &""]:
+		if _black_sun != null: _black_sun.set_strength(float(MiniGameSettings.video_index(&"arena",&"black_sun"))*0.5)
+		_update_lighting()
 
 func _build_materials() -> void:
 	# Only the starter map opts into these assets; custom maps retain their authored flat colours.
@@ -258,6 +287,7 @@ func _spawn_pawn(card: CardDefinition, pos: Vector3, is_player: bool) -> IAPawn:
 	pawn_spawned.emit(card)
 	# The world resolves every pawn's shots into a tracer + damage trace (the shooter is bound in).
 	p.fired.connect(_on_pawn_fired.bind(p))
+	p.melee_sampled.connect(_on_pawn_melee.bind(p))
 	p.shot_started.connect(func(weapon: IAWeapon) -> void: shot_started.emit(weapon, p.global_position + Vector3(0, 1.5, 0), p.aim_direction()))
 	return p
 
@@ -291,6 +321,7 @@ func report_kill(killer, victim) -> void:
 ## the hit, apply the weapon's damage, and on a kill score it + schedule a respawn.
 func _on_pawn_fired(origin: Vector3, dir: Vector3, weapon: IAWeapon, shooter: IAPawn) -> void:
 	if _ended or (mode != null and mode.is_over()): return
+	if weapon != null and weapon.ammo_type == Constants.AttackType.MELEE: return
 	var range_m: float = weapon.range if weapon != null else 60.0
 	var damage: int = weapon.damage if weapon != null else 1
 	var endpoint: Vector3 = origin + dir.normalized() * range_m
@@ -317,6 +348,49 @@ func _on_pawn_fired(origin: Vector3, dir: Vector3, weapon: IAWeapon, shooter: IA
 
 	# Presentation consumes the resolved endpoint without changing damage timing.
 	shot_resolved.emit(origin, endpoint, weapon)
+
+
+## Swept short blade volume: three overlapping capsules span each elapsed active arc,
+## including initial overlap and a tick that crosses the entire window. Occlusion is authoritative.
+## Bounded to 3*16 broad-phase results per active physics tick, once per victim per swing.
+func _on_pawn_melee(weapon: IAWeapon, from_phase: float, to_phase: float, swing_id: int, shooter: IAPawn) -> void:
+	if _ended or not shooter.is_alive() or (mode != null and mode.is_over()): return
+	var record: Dictionary = _melee_contacts.get(shooter, {})
+	if record.get("swing", -1) != swing_id:
+		record = {"swing": swing_id, "victims": {}}
+		_melee_contacts[shooter] = record
+	if not record.victims.is_empty(): return # Preserve one damaging victim per original single-pellet strike.
+	var origin := shooter.global_position + Vector3.UP * 1.25
+	var space := get_world_3d().direct_space_state
+	var radius := minf(0.22,weapon.range*0.2)
+	var shape := CapsuleShape3D.new()
+	shape.radius = radius
+	shape.height = maxf(radius*2.0,weapon.range)
+	for sample: int in 3:
+		var phase := lerpf(from_phase,to_phase,float(sample)/2.0)
+		var angle := lerpf(-0.21,0.21,inverse_lerp(IAPawn.MELEE_START,IAPawn.MELEE_END,phase))
+		var direction := shooter.aim_direction().rotated(Vector3.UP,angle).normalized()
+		var query := PhysicsShapeQueryParameters3D.new()
+		query.shape = shape
+		query.transform = Transform3D(Basis(Quaternion(Vector3.UP,direction)),origin+direction*weapon.range*0.5)
+		query.exclude = [shooter.get_rid()]
+		query.collide_with_areas = false
+		for result: Dictionary in space.intersect_shape(query,16):
+			var victim := result.collider as IAPawn
+			if victim == null or not victim.is_alive() or record.victims.has(victim): continue
+			var target := victim.global_position+Vector3.UP*1.0
+			if origin.distance_to(target)-0.4 > weapon.range: continue
+			var ray := PhysicsRayQueryParameters3D.create(origin,target)
+			ray.exclude = [shooter.get_rid()]
+			ray.collide_with_areas = false
+			var hit := space.intersect_ray(ray)
+			if not hit.is_empty() and hit.collider != victim: continue
+			record.victims[victim] = true
+			hit_resolved.emit(target,weapon,true)
+			if victim.take_damage(weapon.damage): _on_pawn_killed(shooter,victim)
+			shot_resolved.emit(origin,target,weapon)
+			return
+	shot_resolved.emit(origin,origin+shooter.aim_direction()*weapon.range,weapon)
 
 
 ## Tally a kill on the killer / death on the victim, route it into the mode, drop the victim's
@@ -370,6 +444,7 @@ func _schedule_respawn(victim: IAPawn) -> void:
 
 func _physics_process(delta: float) -> void:
 	if _ended: return
+	sky_seconds += delta
 	time_of_day = fposmod(time_of_day + delta / CYCLE_DURATION, 1.0)
 	_update_lighting()
 	for pawn: IAPawn in all_pawns():
@@ -386,6 +461,8 @@ func _physics_process(delta: float) -> void:
 		if mode.is_over():
 			_ended = true
 			_respawns.clear()
+			for pawn: IAPawn in all_pawns(): pawn.cancel_attack()
+			_melee_contacts.clear()
 			match_ended.emit(mode.result())
 			return
 	for pawn: Variant in _respawns.keys():

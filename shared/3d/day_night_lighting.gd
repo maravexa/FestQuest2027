@@ -27,7 +27,7 @@ func update_sun(time: float) -> void:
 	# Rotate the light: full 360° over one cycle.
 	# At noon (0.5): sun high above. At midnight (0.0): from below/opposite side.
 	var angle: float = time_of_day * TAU
-	sun_light.rotation.x = -angle + PI * 0.25
+	sun_light.rotation.x = -angle + profile.orbit_offset
 
 	# Interpolate sun color and energy.
 	var props: Dictionary = _get_interpolated_properties()
@@ -154,6 +154,8 @@ func _update_sky(env: Environment, props: Dictionary) -> void:
 	mat.set_shader_parameter(&"cloud_amount", VOLUMETRIC_CLOUD_AMOUNT if bool(_options.get("clouds", false)) else 0.0)
 	var lit: Color = Color(1, 1, 1).lerp(props["fog_color"], 0.12)
 	var cloud_col: Color = lit * (0.35 + 0.65 * day_factor)
+	if _options.has("cloud_clock"):
+		mat.set_shader_parameter(&"cloud_clock", float(_options.cloud_clock))
 	mat.set_shader_parameter(&"cloud_color", cloud_col)
 	mat.set_shader_parameter(&"cloud_dark", cloud_col * 0.5)
 

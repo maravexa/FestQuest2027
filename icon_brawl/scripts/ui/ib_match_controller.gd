@@ -54,6 +54,8 @@ var _hud: Control = null
 ## Per-fighter HUD widgets (all parallel to _fighters).
 var _name_labels: Array[Label] = []
 var _portraits: Array[TextureRect] = []
+var _identities: Array = []
+var _identity_panels: Array[PanelContainer] = []
 var _percent_labels: Array[Label] = []
 var _stock_labels: Array[Label] = []
 ## Per-fighter shield rows: an HBox of little blue squares (one per shield point), below the stocks line.
@@ -298,46 +300,17 @@ func _build_hud() -> void:
 			panel.offset_right = -48.0
 		hud.add_child(panel)
 
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		panel.add_child(row)
-
-		# Card-art portrait square (framed) to the LEFT of the stats. The texture is filled in by
-		# _refresh_hud once the fighter (and its card) exists.
-		var frame := PanelContainer.new()
-		var fsb := StyleBoxFlat.new()
-		fsb.bg_color = Color(0.10, 0.12, 0.18)
-		fsb.set_corner_radius_all(6)
-		fsb.set_border_width_all(2)
-		fsb.border_color = Color(0.40, 0.45, 0.60)
-		frame.add_theme_stylebox_override("panel", fsb)
-		frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(frame)
-
-		var portrait := TextureRect.new()
-		portrait.custom_minimum_size = Vector2(72.0, 72.0)
-		portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		portrait.clip_contents = true
-		portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		frame.add_child(portrait)
-		_portraits.append(portrait)
-
-		var col := VBoxContainer.new()
-		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_child(col)
-
-		var name_label := Label.new()
-		name_label.text = "Fighter %d" % (i + 1)
-		name_label.custom_minimum_size.x = 120.0
-		name_label.clip_text = true
-		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		name_label.add_theme_font_size_override("font_size", 16)
-		name_label.add_theme_color_override("font_color", Color(0.8, 0.85, 0.95))
-		_outline_hud(name_label, 16)
-		col.add_child(name_label)
-		_name_labels.append(name_label)
+		var identity = preload("res://shared/ui/hud_identity.gd").new()
+		identity.setup(TEXT_CONTEXT)
+		panel.add_child(identity)
+		_identities.append(identity)
+		_identity_panels.append(panel)
+		_portraits.append(identity.portrait)
+		_name_labels.append(identity.name_label)
+		var col: VBoxContainer = identity.details
+		if i == 0:
+			var pic := ProfileMgr.get_profile_picture()
+			identity.set_identity(ProfileMgr.get_picture_source_texture(pic) if pic != &"" else null,ProfileMgr.get_username(),ProfileMgr.get_picture_focus(pic))
 
 		var pct := Label.new()
 		pct.text = "0%"
@@ -435,13 +408,11 @@ func _refresh_hud() -> void:
 			_percent_labels[i].add_theme_color_override("font_color", f.damage_model.zone_color())
 		if i < _stock_labels.size() and i < _stocks.size():
 			_stock_labels[i].text = "Stocks: %d" % _stocks[i]
-		if i < _name_labels.size() and f.definition != null:
-			_name_labels[i].text = str(f.fighter_definition.get("name", f.definition.card_name))
-		# Fill the portrait once (the card art doesn't change mid-match).
-		if i < _portraits.size() and f.definition != null and _portraits[i].texture == null:
-			var tex: Texture2D = CardDatabase.get_card_texture(f.definition.id)
-			if tex != null:
-				_portraits[i].texture = tex
+		if i > 0 and i < _name_labels.size() and f.definition != null:
+			var fighter_name := str(f.fighter_definition.get("name",f.definition.card_name))
+			if _name_labels[i].text != fighter_name:
+				_identities[i].set_identity(CardDatabase.get_card_texture(f.definition.id),fighter_name,f.definition.art_focus)
+
 		if i < _shield_rows.size():
 			_update_shield_row(_shield_rows[i], f.shield_points(), f.shield_capacity())
 		if i < _meter_bars.size():
@@ -483,6 +454,7 @@ func _process(delta: float) -> void:
 				positions.append(Vector2(f.global_position.x, f.global_position.y))
 		_camera.track(positions, delta)
 	_refresh_hud()
+	_layout_identity_hud()
 	for i: int in _hitbox_visuals.size():
 		var hb := _fighters[i].live_hitbox
 		_hitbox_visuals[i].visible = _training and _debug_hitboxes and not hb.is_empty()
@@ -494,9 +466,18 @@ func _process(delta: float) -> void:
 		_status_label.text = "Active hitboxes · %s" % ("Ready" if move == null else "%s · %.0f / %.0f / %.0f ms" % [move.id, move.startup * 1000, move.active * 1000, move.recovery * 1000])
 	if _clock_label != null:
 		_clock_label.text = "TRAINING" if _training else "%d:%02d" % [int(ceil(_seconds_left)) / 60, int(ceil(_seconds_left)) % 60]
-	if _touch != null and _touch.visible and _hud != null:
-		for child: Node in _hud.get_children():
-			if child is PanelContainer: child.offset_bottom = -size.y * 0.45
+
+
+func _layout_identity_hud() -> void:
+	for i: int in _identities.size():
+		var identity = _identities[i]
+		var panel := _identity_panels[i]
+		var detail_width := clampf(size.x*0.18,180,360)
+		identity.set_metrics(size.y,detail_width)
+		panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		panel.size = panel.get_combined_minimum_size()
+		panel.position = Vector2(24 if i==0 else size.x-24-panel.size.x,(size.y*0.55 if _touch != null and _touch.visible else size.y-HUD_SAFE_BOTTOM)-panel.size.y)
+
 
 
 # ---------------------------------------------------------------------------

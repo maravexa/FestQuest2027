@@ -16,15 +16,17 @@ func setup(value: IAWeapon) -> void:
 		_: _sword()
 	name = weapon.style_label().capitalize()
 
-func strike() -> void:
+func strike(duration := 0.5, animate := true) -> void:
 	if _motion != null: _motion.kill()
 	_parts.rotation = Vector3.ZERO
 	_parts.position = Vector3.ZERO
-	_motion = create_tween()
+	if not animate: return # The third-person hand is already driven by its sword clip.
+	_motion = create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
 	if weapon.ammo_type == Constants.AttackType.MELEE:
 		_parts.rotation.z = -0.8
-		_motion.tween_property(_parts, "rotation:z", 0.7, 0.12)
-		_motion.tween_property(_parts, "rotation:z", 0.0, 0.16)
+		_motion.tween_interval(duration*0.28)
+		_motion.tween_property(_parts, "rotation:z", 0.7, duration*0.24)
+		_motion.tween_property(_parts, "rotation:z", 0.0, duration*0.48)
 	else:
 		_motion.tween_property(_parts, "position:z", 0.12, 0.06)
 		_motion.tween_property(_parts, "position:z", 0.0, 0.16)
@@ -67,6 +69,19 @@ func _line(a: Vector3, b: Vector3, radius: float, color: Color) -> void:
 	_parts.add_child(part)
 
 func _sword() -> void:
+	var blueprint := WeaponBlueprintRegistry.get_blueprint(&"bp_sword_basic")
+	if blueprint != null:
+		var cutlass := WeaponAssembler.assemble(blueprint)
+		if cutlass != null and cutlass.get_child_count() >= 3:
+			var fit := GearFit.get_fit("bp_sword_basic")
+			ModelMeshBuilder.fit_node(cutlass,float(fit.height),0.0,float(fit.scale))
+			cutlass.position = fit.pos
+			cutlass.rotation_order = EULER_ORDER_YZX
+			cutlass.rotation_degrees = fit.rot
+			cutlass.set_meta(&"arena_cutlass",true)
+			_parts.add_child(cutlass)
+			return
+		if cutlass != null: cutlass.free()
 	_box(Vector3(0.09, 0.25, 0.08), Vector3(0, -0.12, 0), Color("513923"))
 	_box(Vector3(0.38, 0.06, 0.12), Vector3.ZERO, Color("d6ac63"))
 	var blade := _box(Vector3(0.12, 0.82, 0.045), Vector3(0, 0.45, 0), Color("ccd9e6"))

@@ -202,10 +202,11 @@ func controls_contract(match_view: IAMatchController) -> void:
 	world.set_physics_process(false)
 	var before := pawn.active_ammo()
 	mouse_button(MOUSE_BUTTON_LEFT, true)
-	await frames(2)
+	await get_tree().create_timer(0.10).timeout
 	mouse_button(MOUSE_BUTTON_LEFT, false)
 	check(pawn.active_ammo() < before, "Actual left mouse event fires the bound action")
 	for type: int in IAWeapon.ammo_types():
+		match_view._player_input.set_active(true)
 		var card := pawn.definition.duplicate(true) as CardDefinition
 		card.attack_ability = card.attack_ability.duplicate(true)
 		card.attack_ability.attack_type = type
@@ -236,6 +237,7 @@ func controls_contract(match_view: IAMatchController) -> void:
 		await frames(2)
 		check(not rig.is_zoomed(), "Releasing right mouse restores hip FOV")
 		# Actual resolved rays stop at each weapon's own reach; no damage beyond it.
+		match_view._player_input.set_active(false)
 		pawn.position = Vector3(28, 0, 12)
 		var target: IAPawn = world.dummies[0]
 		world.dummies[1].position = Vector3(-25, 0, -25)
@@ -249,6 +251,8 @@ func controls_contract(match_view: IAMatchController) -> void:
 			pawn.set_aim_dir(Vector3.LEFT)
 			# The same pawn.fire and world physics ray used by the input-driven victory.
 			pawn.fire()
+			if type == Constants.AttackType.MELEE:
+				await get_tree().create_timer(1.0/weapon.fire_rate+0.03).timeout
 			check((target.current_hp < hp) == inside, "Actual strike respects %s range boundary" % weapon.style_label())
 		if type == Constants.AttackType.SPELL:
 			check(heard.has(&"attack_fire"), "Shared elemental sound fallback dispatches")
@@ -261,6 +265,7 @@ func controls_contract(match_view: IAMatchController) -> void:
 			pawn.fire()
 			check(heard.size() == sound_count, "Explicit authored silence is preserved")
 		if type == Constants.AttackType.MELEE:
+			match_view._player_input.set_active(true)
 			match_view._view_mode = IATPSCameraRig.ViewMode.THIRD_PERSON
 			match_view._apply_view_mode()
 			target.position = pawn.position + Vector3(0, 0, -1.8)
@@ -271,13 +276,14 @@ func controls_contract(match_view: IAMatchController) -> void:
 			var hp := target.current_hp
 			pawn._fire_cd = 0
 			mouse_button(MOUSE_BUTTON_LEFT, true)
-			await frames(2)
+			await get_tree().create_timer(0.3).timeout
 			mouse_button(MOUSE_BUTTON_LEFT, false)
 			check(target.current_hp < hp, "Third-person left click sword converges ahead of the pawn")
 			match_view._view_mode = IATPSCameraRig.ViewMode.FIRST_PERSON
 			match_view._apply_view_mode()
 		target.current_hp = target.max_hp
 		target.current_shield = target.max_shield
+	match_view._player_input.set_active(true)
 	pawn.equip_attack_weapon(original)
 	pawn._fire_cd = 0
 	# Real controller trigger events and synthetic touch regions feed the same zoom action.

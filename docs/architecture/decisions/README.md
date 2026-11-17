@@ -118,3 +118,5 @@ Copy [TEMPLATE.md](TEMPLATE.md) to begin a new record.
 - [0206: Shared mini-game menus and campaign spoils](0206-shared-mini-game-menus-and-rewards.md)
 
 - [0207: Campaign reward recovery equivalence](0207-campaign-reward-recovery-equivalence.md)
+
+- [0212: Arena sky, combat and shared HUD identity](0212-arena-sky-combat-and-identity.md)

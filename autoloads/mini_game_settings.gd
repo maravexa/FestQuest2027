@@ -253,6 +253,12 @@ const VIDEO: Dictionary = {
 		{"key": &"glow",           "label": "Glow / Bloom",   "type": "toggle", "default": false},
 	],
 	&"arena": [
+		{"key": &"sky_clouds", "label": "Sky Clouds", "type": "toggle", "default": true},
+		{"key": &"black_sun", "label": "Black Sun Experiment", "type": "enum", "options": ["Off", "Subtle", "Full"], "default": 0},
+		{"key": &"mouse_sensitivity", "label": "Mouse Sensitivity", "type": "enum", "options": ["50%", "75%", "100%", "125%", "150%", "200%"], "default": 2, "section": "controls"},
+		{"key": &"stick_sensitivity", "label": "Stick Sensitivity", "type": "enum", "options": ["50%", "75%", "100%", "125%", "150%", "200%"], "default": 2, "section": "controls"},
+		{"key": &"stick_deadzone", "label": "Look Stick Deadzone", "type": "enum", "options": ["10%", "15%", "20%", "25%", "30%"], "default": 2, "section": "controls"},
+		{"key": &"invert_look", "label": "Invert Vertical Look", "type": "toggle", "default": false, "section": "controls"},
 		{"key": &"particle_quality", "label": "Particles", "type": "enum", "options": ["Off", "Low", "Medium", "High"], "default": 3},
 		{"key": &"shadow_quality", "label": "Shadow Quality", "type": "enum",   "options": ["Off", "Low", "High"], "default": 1},
 		{"key": &"object_shadows", "label": "Object Shadows", "type": "toggle", "default": true},

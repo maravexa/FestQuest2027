@@ -7,11 +7,13 @@ Its floor and colliders stop at the octagon; the old square corner extensions ar
 removed. A continuous 7 m retaining face separates play from the stands. Five
 2 m-deep seating rows rise from 7 to 10 m outside the play floor.
 The 1.2 m-thick outer octagonal wall begins above the seating and reaches 22 m,
-with two decorative arcade levels. Arcade recesses do not create collision holes.
+with three broad recessed bays per facet. The bays are decoration over the same
+continuous solid wall; they create no collision holes.
 One section has a raised box balcony (11.55 m floor), canopy (15.6 m top),
-columns, rail and crimson furnishings. The box and arcade details rise with the seats.
+two heavy piers, rail and crimson furnishings. The box and arcade details rise with the seats.
 
-Every side midpoint has a closed gate, with its spawn 4 m inside. Gates are visual
+Every side midpoint has a closed slab gate framed by two heavy piers and one lintel,
+with its spawn 4 m inside. One-to-eight emissive tally marks identify the gates. Gates are visual
 entrances backed by colliders, not exits. The opening ranged pickup remains 3 m
 in front of the player. Warm seating strips and cool gate markers provide redundant
 shape/depth cues; no dynamic lights are allocated for them. The existing shared
@@ -62,7 +64,7 @@ It also jumps from all four distinct platform/cover elevations. Unexpected state
 outside the lower octagon, on/above the retaining top, or below the floor recover
 to a clear gate without scoring or refilling health. This recovery catches forced
 placements in the stands; it does not replace the physical retaining collision.
-Decorative arcades remain closed and facet joints meet without openings.
+Decorative bays remain closed and facet joints meet without openings.
 
 Architecture is grouped into nine material batches, with individual convex static
 collision pieces. There are no seat-by-seat nodes, per-seat lights, new texture

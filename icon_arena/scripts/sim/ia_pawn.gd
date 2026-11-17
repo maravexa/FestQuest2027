@@ -24,6 +24,8 @@ extends CharacterBody3D
 ## `weapon` is the IAWeapon that fired (one resolved ray per strike).
 signal shot_started(weapon: IAWeapon)
 
+signal melee_sampled(weapon: IAWeapon, from_phase: float, to_phase: float, swing_id: int)
+
 signal fired(origin: Vector3, dir: Vector3, weapon: IAWeapon)
 
 ## Which slot is currently active (fired by LEFT-CLICK).
@@ -74,6 +76,14 @@ var _holster_model: Node3D = null         # the slung (inactive-slot) weapon's p
 var _fire_cd: float = 0.0                  # seconds until the next shot is allowed
 var _aim_dir: Vector3 = Vector3.FORWARD    # world-space aim direction shots travel (set by input)
 var _alive: bool = true
+const MELEE_START := 0.28
+const MELEE_END := 0.52
+var _attack_weapon: IAWeapon
+var _attack_elapsed := 0.0
+var _attack_duration := 0.0
+var _contact_started := false
+var _swing_id := 0
+
 
 
 # ---------------------------------------------------------------------------
@@ -150,6 +160,7 @@ func _reset_ammo() -> void:
 ## Derive both slots from this pawn's OWN card (attack ability → attack slot, defense ability → defense
 ## slot) and make the attack slot active. Called at spawn — a pawn starts "as itself".
 func equip_from_card(card: CardDefinition) -> void:
+	cancel_attack()
 	attack_weapon = IAWeapon.from_card_ability(card, false)
 	defense_weapon = IAWeapon.from_card_ability(card, true)
 	active_slot = Slot.ATTACK
@@ -158,12 +169,14 @@ func equip_from_card(card: CardDefinition) -> void:
 
 ## Replace the ATTACK slot with a picked-up ability weapon (from an elemental attack orb).
 func equip_attack_weapon(w: IAWeapon) -> void:
+	cancel_attack()
 	attack_weapon = w
 	_refresh_holster_model()
 
 
 ## Replace the DEFENSE slot with a picked-up ability weapon (from an elemental defense orb).
 func equip_defense_weapon(w: IAWeapon) -> void:
+	cancel_attack()
 	defense_weapon = w
 	_refresh_holster_model()
 
@@ -174,6 +187,7 @@ func swap_weapon() -> void:
 		return
 	if active_slot == Slot.DEFENSE and attack_weapon == null:
 		return
+	cancel_attack()
 	active_slot = Slot.DEFENSE if active_slot == Slot.ATTACK else Slot.ATTACK
 	_refresh_holster_model()
 
@@ -197,7 +211,7 @@ func _refresh_holster_model() -> void:
 	if _held_visual != null: _held_visual.queue_free()
 	_held_visual = preload("res://icon_arena/scripts/render/ia_weapon_visual.gd").new()
 	_held_visual.setup(active_weapon)
-	_held_visual.scale = Vector3.ONE * 0.65
+	_held_visual.scale = Vector3.ONE * (1.0 if active_weapon.ammo_type == Constants.AttackType.MELEE else 0.65)
 	var hand := _model.find_child("RightHand", true, false) as Node3D if _model != null else null
 	if hand != null:
 		hand.add_child(_held_visual)
@@ -259,6 +273,8 @@ func step_locomotion(move_dir: Vector3, sprint: bool, crouch: bool, jump_pressed
 func try_roll(dir: Vector3) -> bool:
 	if not _alive or _motor == null:
 		return false
+	if not is_on_floor() or _motor.is_rolling(): return false
+	cancel_attack()
 	return _motor.try_roll(dir)
 
 
@@ -284,7 +300,7 @@ func set_model_visible(v: bool) -> void:
 
 ## True when the active weapon can fire: alive, has a weapon, cooldown elapsed, and ammo in its pool.
 func can_fire() -> bool:
-	return _alive and active_weapon != null and _fire_cd <= 0.0 and active_ammo() > 0
+	return _alive and active_weapon != null and _attack_weapon == null and _fire_cd <= 0.0 and active_ammo() > 0 and (_motor == null or not _motor.is_rolling())
 
 
 ## Fire the active weapon: spends ONE round of its ammo type, plays the cast/attack clip, sets the
@@ -296,21 +312,59 @@ func fire() -> bool:
 	var w: IAWeapon = active_weapon
 	_ammo[w.ammo_type] = ammo_for(w.ammo_type) - 1
 	_fire_cd = 1.0 / maxf(w.fire_rate, 0.01)
-	_play_fire_anim()
-	if _held_visual != null: _held_visual.strike()
+	_play_fire_anim(w, _fire_cd)
+	if _held_visual != null: _held_visual.strike(_fire_cd, _animator == null or w.ammo_type != Constants.AttackType.MELEE)
 	shot_started.emit(w)
-	_emit_shots(w)
+	if w.ammo_type == Constants.AttackType.MELEE:
+		_attack_weapon = w
+		_attack_elapsed = 0.0
+		_attack_duration = _fire_cd
+		_contact_started = false
+		_swing_id += 1
+	else:
+		_emit_shots(w)
 	return true
 
 
-## Play the fire gesture on the rig (cast clip, else a generic attack). No-op without an animator/clip.
-func _play_fire_anim() -> void:
-	if _animator == null:
+## Actions keep their clip through recovery. Playback fits the unchanged card-derived cadence.
+func _play_fire_anim(w: IAWeapon, duration: float) -> void:
+	if _animator == null: return
+	var choices: Array[StringName] = [HumanoidClipMap.CAST, HumanoidClipMap.ATTACK]
+	if w.ammo_type == Constants.AttackType.MELEE:
+		choices = [HumanoidClipMap.SWORD_A, HumanoidClipMap.ATTACK]
+	elif w.ammo_type == Constants.AttackType.RANGED:
+		choices = [HumanoidClipMap.GUN_SHOOT, HumanoidClipMap.ATTACK]
+	for state: StringName in choices:
+		if not _animator.has_state(state): continue
+		if _animator.request_action(state, duration):
+			var player := _animator.get_player()
+			var clip := player.get_animation(_animator.clip_for(state))
+			if clip != null: player.speed_scale = clip.length / maxf(duration, 0.01)
+			return
+
+
+## Cancel contact without refunding spent ammo or resetting cadence (no swap/roll exploit).
+func cancel_attack() -> void:
+	_attack_weapon = null
+	_attack_elapsed = 0.0
+	if _animator != null and _alive: _animator.request_action(HumanoidClipMap.IDLE, 0.0)
+
+
+func _advance_attack(delta: float) -> void:
+	if _attack_weapon == null: return
+	if not _alive or (_motor != null and _motor.is_rolling()):
+		cancel_attack()
 		return
-	if _animator.has_state(HumanoidClipMap.CAST):
-		_animator.request_action(HumanoidClipMap.CAST, 0.0)
-	elif _animator.has_state(HumanoidClipMap.ATTACK):
-		_animator.request_action(HumanoidClipMap.ATTACK, 0.0)
+	var before := _attack_elapsed / _attack_duration
+	_attack_elapsed += delta
+	var after := _attack_elapsed / _attack_duration
+	if after >= MELEE_START and before <= MELEE_END:
+		if not _contact_started:
+			_contact_started = true
+			# Existing observers receive one contact event; the world uses swept volume below.
+			_emit_shots(_attack_weapon)
+		melee_sampled.emit(_attack_weapon, clampf(before,MELEE_START,MELEE_END), clampf(after,MELEE_START,MELEE_END), _swing_id)
+	if after >= 1.0: _attack_weapon = null
 
 
 ## Emit the hitscan ray(s) for a shot from the muzzle: `pellets` rays, each jittered inside the spread
@@ -364,6 +418,7 @@ func is_alive() -> bool:
 
 
 func _die() -> void:
+	cancel_attack()
 	_alive = false
 	velocity = Vector3.ZERO
 	if _animator != null and _animator.has_state(HumanoidClipMap.DEATH):
@@ -372,6 +427,7 @@ func _die() -> void:
 
 ## Reset to full and stand back up at the spawn point — the bootstrap keeps the shooting loop testable.
 func respawn() -> void:
+	cancel_attack()
 	current_hp = max_hp
 	current_shield = max_shield
 	_alive = true
@@ -388,5 +444,6 @@ func respawn() -> void:
 # ---------------------------------------------------------------------------
 
 func _physics_process(delta: float) -> void:
+	_advance_attack(delta)
 	if _fire_cd > 0.0:
 		_fire_cd -= delta

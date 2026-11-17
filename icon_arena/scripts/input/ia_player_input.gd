@@ -34,7 +34,8 @@ func setup(pawn_ref: IAPawn, rig_ref: IATPSCameraRig) -> void:
 func set_active(on: bool) -> void:
 	_active = on
 	if not on and rig != null: rig.set_zoom_fov(0.0)
-	if on and not DisplayServer.is_touchscreen_available():
+	# Native capture requires focus (X11 otherwise reports NO GRAB). The owner handles pause/resume.
+	if on and not DisplayServer.is_touchscreen_available() and is_inside_tree() and get_window().has_focus():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -55,8 +56,7 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		if rig != null:
-			rig.add_look((event as InputEventMouseMotion).relative)
+		_mouse_look(event as InputEventMouseMotion)
 		return
 
 
@@ -80,8 +80,8 @@ func _physics_process(delta: float) -> void:
 	# Face where the camera looks, and aim shots so they CONVERGE on the crosshair (not merely parallel
 	# to the camera): see _aim_at_crosshair.
 	if rig != null:
-		var look := Input.get_vector(&"arena_look_left", &"arena_look_right", &"arena_look_up", &"arena_look_down")
-		rig.add_look(look * delta * 600.0)
+		var look := Input.get_vector(&"arena_look_left", &"arena_look_right", &"arena_look_up", &"arena_look_down", 0.10 + 0.05 * MiniGameSettings.video_index(&"arena",&"stick_deadzone"))
+		rig.add_look(look * delta * 600.0 * _sensitivity(&"stick_sensitivity"))
 		pawn.set_aim_yaw(rig.get_yaw())
 		_aim_at_crosshair()
 
@@ -162,3 +162,12 @@ func _update_zoom() -> void:
 		rig.set_zoom_fov(0.0)
 	else:
 		rig.set_zoom_fov(levels[clampi(int(_zoom_steps.get(_zoom_weapon.ammo_type, 0)), 0, levels.size() - 1)])
+
+## Independent mouse/stick speed, shared vertical inversion, game-scoped persisted settings.
+func _sensitivity(key: StringName) -> Vector2:
+	var values := [0.5,0.75,1.0,1.25,1.5,2.0]
+	var sensitivity: float = values[MiniGameSettings.video_index(&"arena",key)]
+	return Vector2(sensitivity,-sensitivity if MiniGameSettings.video_enabled(&"arena",&"invert_look") else sensitivity)
+
+func _mouse_look(event: InputEventMouseMotion) -> void:
+	if rig != null: rig.add_look(event.screen_relative * _sensitivity(&"mouse_sensitivity"))

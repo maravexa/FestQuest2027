@@ -143,7 +143,7 @@ func add_look(relative: Vector2) -> void:
 func follow(feet_pos: Vector3, delta: float) -> void:
 	var basis := Basis(Vector3.UP, _yaw)
 	var desired: Vector3 = feet_pos + basis * _pivot_offset()
-	var t: float = clampf(FOLLOW_LERP * delta, 0.0, 1.0)
+	var t: float = 1.0 - exp(-FOLLOW_LERP * maxf(delta,0.0))
 	global_position = global_position.lerp(desired, t)
 	# Positive look pitch means looking down: raise the boom behind the shoulder.
 	rotation = Vector3.ZERO
@@ -188,3 +188,4 @@ func is_zoomed() -> bool:
 func reset_to(feet: Vector3, yaw: float) -> void:
 	_yaw = yaw
 	follow(feet,1.0)
+	global_position = feet + Basis(Vector3.UP,_yaw) * _pivot_offset()

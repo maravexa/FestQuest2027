@@ -37,6 +37,10 @@ var _player_input: IAPlayerInput = null
 
 var _hud: Control = null
 var _crosshair: Control = null
+var _identity
+var _weapon_row: HBoxContainer
+var _weapon_icon: TextureRect
+var _weapon_icon_type := -1
 var _health_cluster: VBoxContainer
 var _health_bar: ProgressBar = null
 var _shield_bar: ProgressBar = null
@@ -153,7 +157,7 @@ func setup(cfg: Dictionary) -> void:
 	_layout_device_hud()
 
 	if _world.player_pawn != null:
-		_world.player_pawn.fired.connect(_on_player_fired)
+		_world.player_pawn.shot_started.connect(func(weapon: IAWeapon) -> void: _on_player_fired(Vector3.ZERO,Vector3.ZERO,weapon))
 
 	_presenter.start_match()
 	_set_log("%s — deploy!" % game_mode.display_name())
@@ -198,7 +202,12 @@ func _build_hud() -> void:
 	_health_cluster.name = "Vitals"
 	_health_cluster.add_theme_constant_override("separation", 8)
 	_health_cluster.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud.add_child(_health_cluster)
+	_identity = preload("res://shared/ui/hud_identity.gd").new()
+	_identity.setup(TEXT_CONTEXT)
+	_hud.add_child(_identity)
+	var pic := ProfileMgr.get_profile_picture()
+	_identity.set_identity(ProfileMgr.get_picture_source_texture(pic) if pic != &"" else null,ProfileMgr.get_username(),ProfileMgr.get_picture_focus(pic))
+	_identity.details.add_child(_health_cluster)
 	_shield_bar = _make_bar(Color(0.3, 0.55, 0.95))
 	_health_cluster.add_child(_shield_bar)
 	_shield_value = _bar_value(_shield_bar, "SHIELD")
@@ -210,15 +219,32 @@ func _build_hud() -> void:
 	# grown UP/LEFT from the safe margin so the second line is never clipped off the bottom.
 	_ammo_label = _hud_label(28, Color(0.95, 0.92, 0.7))
 	_ammo_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_ammo_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_ammo_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_ammo_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_ammo_label.offset_right = -28.0
-	_ammo_label.offset_bottom = -HUD_SAFE_BOTTOM
-	_ammo_label.custom_minimum_size = Vector2(220.0, 0.0)
-	_ammo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_ammo_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	_hud.add_child(_ammo_label)
+	_ammo_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ammo_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_weapon_row = HBoxContainer.new()
+	_weapon_row.add_theme_constant_override("separation",12)
+	_weapon_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(_weapon_row)
+	var frame := PanelContainer.new()
+	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	frame.custom_minimum_size = Vector2(60,60)
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var backing := StyleBoxFlat.new()
+	backing.bg_color = Color(0.04,0.05,0.08,0.92)
+	backing.set_content_margin_all(8)
+	frame.add_theme_stylebox_override("panel",backing)
+	_weapon_row.add_child(frame)
+	_weapon_icon = TextureRect.new()
+	var glyph_material := ShaderMaterial.new()
+	glyph_material.shader = preload("res://shared/ui/hud_glyph.gdshader")
+	_weapon_icon.material = glyph_material
+	_weapon_icon.custom_minimum_size = Vector2(44,44)
+	_weapon_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_weapon_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_weapon_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(_weapon_icon)
+	_weapon_row.add_child(_ammo_label)
+
 
 
 func _bar_value(bar: ProgressBar, title: String) -> Label:
@@ -234,17 +260,15 @@ func _layout_device_hud() -> void:
 	if _health_cluster == null or _ammo_label == null: return
 	var touch := _touch != null and _touch.visible
 	var width := size.x * 0.25
-	_ammo_label.size.x = size.x * 0.32
 	var height := maxf(32.0, _health_value.get_theme_font("font").get_height(_health_value.get_theme_font_size("font_size")) + 8.0)
 	for bar: ProgressBar in [_shield_bar, _health_bar]:
 		bar.custom_minimum_size = Vector2(width, height)
-	_health_cluster.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	_health_cluster.size = Vector2(width, height * 2.0 + 8.0)
-	_health_cluster.position = Vector2(24, (size.y * 0.58 - 16.0 if touch else size.y - HUD_SAFE_BOTTOM) - _health_cluster.size.y)
-	_ammo_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT if touch else Control.PRESET_BOTTOM_RIGHT)
-	_ammo_label.grow_vertical = Control.GROW_DIRECTION_END if touch else Control.GROW_DIRECTION_BEGIN
-	_ammo_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_ammo_label.position = Vector2(size.x - 28 - _ammo_label.size.x, 100 if touch else size.y - HUD_SAFE_BOTTOM - _ammo_label.size.y)
+	_identity.set_metrics(size.y,width)
+	_identity.size.y = _identity.get_combined_minimum_size().y
+	_identity.position = Vector2(24,(size.y*0.58-16.0 if touch else size.y-HUD_SAFE_BOTTOM)-_identity.size.y)
+	_weapon_row.size = Vector2(size.x*0.32,maxf(60,_weapon_row.get_combined_minimum_size().y))
+	_weapon_row.position = Vector2(size.x-28-_weapon_row.size.x,100 if touch else size.y-HUD_SAFE_BOTTOM-_weapon_row.size.y)
+
 
 
 ## A simple plus-shaped crosshair in the screen centre (two thin ColorRects).
@@ -323,11 +347,15 @@ func _refresh_hud() -> void:
 		_shield_bar.value = float(pawn.current_shield) / float(maxi(pawn.max_shield, 1)) if pawn.max_shield > 0 else 0.0
 	if _ammo_label != null and pawn.active_weapon != null:
 		var w: IAWeapon = pawn.active_weapon
-		_ammo_label.text = "%s\n%s  %d" % [w.display_name, w.style_label(), pawn.active_ammo()]
+		_ammo_label.text = "%s\n%s  %d" % [w.display_name,Constants.AttackType.keys()[w.ammo_type],pawn.active_ammo()]
+		if _weapon_icon_type != w.ammo_type:
+			_weapon_icon_type = w.ammo_type
+			_weapon_icon.texture = Constants.get_attack_type_icon(w.ammo_type)
 
 
 func _on_player_fired(_origin: Vector3, _dir: Vector3, weapon: IAWeapon) -> void:
-	if _view_weapon != null: _view_weapon.strike()
+	_refresh_view_weapon() # A pickup/swap may have changed equipment in this physics frame.
+	if _view_weapon != null: _view_weapon.strike(1.0 / maxf(weapon.fire_rate,0.01))
 	_set_log("Fired %s." % (weapon.display_name if weapon != null else "weapon"))
 	_refresh_hud()
 
@@ -351,7 +379,7 @@ func _process(_delta: float) -> void:
 	# here so it tracks the pawn position even while the world is paused-but-rendering).
 	if _rig != null and _world != null and _world.player_pawn != null:
 		# The rig owns the eye/shoulder framing now, so it only needs the pawn's FEET position.
-		_rig.follow(_world.player_pawn.global_position, _delta)
+		_rig.follow(_world.player_pawn.get_global_transform_interpolated().origin, _delta)
 
 
 # ---------------------------------------------------------------------------
@@ -651,7 +679,9 @@ func _on_match_ended(won: bool) -> void:
 	_hide_scoreboard()
 	if _touch != null: _touch.set_enabled(false)
 	if _player_input != null: _player_input.set_active(false)
-	if _world != null: _world.process_mode = Node.PROCESS_MODE_DISABLED
+	if _world != null:
+		for pawn: IAPawn in _world.all_pawns(): pawn.cancel_attack()
+		_world.process_mode = Node.PROCESS_MODE_DISABLED
 	if _presenter != null: _presenter.finish_match(won)
 	_settle(won)
 	_present_result()
@@ -702,9 +732,9 @@ func _refresh_view_weapon() -> void:
 		_view_weapon.setup(_view_weapon_source)
 		_rig.get_camera().add_child(_view_weapon)
 		_view_weapon.position = Vector3(0.25, -0.30, -0.7)
-		_view_weapon.scale = Vector3.ONE * 0.48
+		_view_weapon.scale = Vector3.ONE * (0.8 if pawn.active_weapon.ammo_type == Constants.AttackType.MELEE else 0.48)
 	var first_person := _view_mode == IATPSCameraRig.ViewMode.FIRST_PERSON
-	_view_weapon.visible = first_person and pawn.is_alive() and not _rig.is_zoomed()
+	_view_weapon.visible = first_person and pawn.is_alive() and not _rig.is_zoomed() and not pawn._motor.is_rolling()
 	if pawn._held_visual != null: pawn._held_visual.visible = not first_person and pawn.is_alive()
 
 

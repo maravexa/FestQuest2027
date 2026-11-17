@@ -35,7 +35,7 @@ func build(radius: float, wall_height: float, stone: Material, floor_material: M
 	retaining_height = maxf(FIRST_ROW_HEIGHT, ceilf(escape_envelope + 2.0))
 	wall_top = maxf(retaining_height + 15.0, wall_height)
 	_materials = {"stone": stone, "floor": floor_material,
-		"trim": _material(Color("c1a579")), "seat": _material(Color("373b46")),
+		"trim": _material(Color("8b8c87")), "seat": _material(Color("373b46")),
 		"recess": _material(Color("131d29")), "metal": _material(Color("756040")),
 		"banner": _material(Color("713043")),
 		"light": _material(Color("ffc784"), true), "gate_light": _material(Color("76d7e5"), true)}
@@ -104,25 +104,14 @@ func _build_outer_wall(side: int) -> void:
 	var seating_top := retaining_height + (ROWS-1) * ROW_RISE
 	var body := _ring(side, outer_apothem, outer_apothem + 1.2, seating_top, wall_top, "stone", "OuterWall")
 	wall_bodies.append(body)
-	for height: float in [seating_top + 0.4, seating_top + 8.8, wall_top - 0.25]:
-		_ring(side, outer_apothem - 0.25, outer_apothem + 1.45, height - 0.2, height + 0.2, "trim")
 	var basis := Basis(Vector3.UP, side * TAU / SIDES)
 	var normal := normal_for(side)
 	var width := outer_apothem * tan(PI / SIDES) * 2.0
-	for index: int in 5:
-		var centre := normal * (outer_apothem - 0.035) + basis.x * (index - 2) * width / 5.0
-		for height: float in [seating_top + 1.3,seating_top + 7.0]:
-			_arch_recess(centre + Vector3.UP*height, basis, 3.8, 2.9)
-	var corner := _edge(outer_apothem, side)[0]
-	_box(corner + Vector3.UP*(seating_top+wall_top)*0.5, Vector3(0.9,wall_top-seating_top+0.6,0.9), "trim", basis)
-
-func _arch_recess(origin: Vector3, basis: Basis, width: float, straight_height: float) -> void:
-	var outline: Array[Vector3] = [Vector3(-width/2,0,0),Vector3(width/2,0,0)]
-	for i: int in 9:
-		var angle := float(i) * PI / 8.0
-		outline.append(Vector3(cos(angle)*width/2,straight_height+sin(angle)*width/2,0))
-	for i: int in range(1,outline.size()-1):
-		_triangle(origin+basis*outline[0],origin+basis*outline[i+1],origin+basis*outline[i],-basis.z,"recess")
+	# Broad recessed bays replace the two ornamental arcades, sharing the original solid wall.
+	for index: int in 3:
+		var centre := normal * (outer_apothem - 0.08) + basis.x * (index - 1) * width / 3.0
+		_box(centre + Vector3.UP * (seating_top + wall_top) * 0.5, Vector3(width/3.0-1.8,wall_top-seating_top-2.2,0.1), "recess", basis)
+	_ring(side, outer_apothem - 0.3, outer_apothem + 1.3, wall_top - 0.5, wall_top, "trim")
 
 func _build_gate(side: int) -> void:
 	var normal := normal_for(side)
@@ -143,19 +132,14 @@ func _build_gate(side: int) -> void:
 	gate_collision.shape = gate_shape
 	gate.add_child(gate_collision)
 	add_child(gate)
+	# Two heavy piers and a lintel, all within the unchanged gate collider.
 	for x: float in [-2.5,2.5]:
-		_box(origin+basis.x*x+Vector3.UP*2.5,Vector3(0.65,5.0,0.8),"trim",basis)
-	for bar: int in 9:
-		_box(origin+basis.x*(bar-4)*0.44-basis.z*0.25+Vector3.UP*2.2,Vector3(0.075,4.2,0.12),"metal",basis)
-	for height: float in [0.45,2.2,4.0]:
-		_box(origin-basis.z*0.28+Vector3.UP*height,Vector3(4.2,0.1,0.12),"metal",basis)
-	for arch: int in 7:
-		var angle := PI*float(arch)/6.0
-		var point := origin + basis.x*cos(angle)*2.4 + Vector3.UP*(4.5+sin(angle)*1.1)
-		_box(point,Vector3(0.85,0.5,0.85),"trim",basis*Basis(Vector3.FORWARD,angle-PI/2))
-	for x: float in [-3.2,3.2]:
-		_box(origin+basis.x*x-basis.z*0.15+Vector3.UP*3.8,Vector3(0.16,1.0,0.16),"gate_light",basis)
-	_box(origin-basis.z*0.5+Vector3.UP*0.02,Vector3(4.4,0.04,1.0),"trim",basis)
+		_box(origin+basis.x*x-basis.z*0.1+Vector3.UP*2.8,Vector3(0.8,5.6,0.95),"stone",basis)
+	_box(origin-basis.z*0.1+Vector3.UP*5.7,Vector3(5.8,0.9,0.95),"stone",basis)
+	_box(origin-basis.z*0.30+Vector3.UP*2.35,Vector3(4.0,4.7,0.16),"metal",basis)
+	# One-to-eight illuminated tally marks identify each gate without relying on colour.
+	for mark: int in side+1:
+		_box(origin+basis.x*(float(mark)-float(side)*0.5)*0.26-basis.z*0.42+Vector3.UP*4.95,Vector3(0.10,0.3,0.06),"gate_light",basis)
 
 func _build_box() -> void:
 	var basis := Basis(Vector3.UP, BOX_SIDE * TAU / SIDES)
@@ -164,8 +148,8 @@ func _build_box() -> void:
 	centre.y = retaining_height - 2.2
 	_box(centre+Vector3.UP*6.5,Vector3(17,0.5,6),"trim",basis,"BoxBalcony")
 	_box(centre+Vector3.UP*10.55,Vector3(19,0.5,7),"trim",basis,"BoxRoof")
-	for x: float in [-8.0,-3.0,3.0,8.0]:
-		_box(centre+basis.x*x-basis.z*2.5+Vector3.UP*8.5,Vector3(0.5,3.6,0.5),"trim",basis)
+	for x: float in [-8.0,8.0]:
+		_box(centre+basis.x*x-basis.z*2.5+Vector3.UP*8.5,Vector3(1.4,3.6,1.4),"trim",basis)
 	for x: float in [-7.0,7.0]:
 		_box(centre+basis.x*x-basis.z*2.8+Vector3.UP*8.5,Vector3(1.2,2.5,0.08),"banner",basis)
 	_box(centre-basis.z*3.0+Vector3.UP*6.9,Vector3(17,0.7,0.25),"metal",basis)

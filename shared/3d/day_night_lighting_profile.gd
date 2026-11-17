@@ -68,6 +68,9 @@ const DEFAULT_PHASES: Array[Dictionary] = [
 	},
 ]
 
+## Legacy orbit is retained unless a scene explicitly aligns dawn/noon/dusk.
+@export var orbit_offset: float = PI * 0.25
+
 @export var phases: Array[Dictionary] = DEFAULT_PHASES.duplicate(true)
 
 func sample(time: float) -> Dictionary:

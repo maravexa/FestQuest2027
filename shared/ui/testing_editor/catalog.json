@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "e6b5b4044acd071bdab5088eae7abac5ff8b687a3d9edd16cf5cf4984e96502e"
+      "sha256": "adfb9c6d539f5ff7ea3e480f8af9842da48c50f1ce5acfe692c38bfb95b27527"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -1823,6 +1823,22 @@
         ]
       ],
       "marker": "^ARENA COLISEUM: PASS \\(0 failures; [0-9]+ captures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:arena_sky_combat",
+      "runner": "tcg",
+      "selector": "arena_sky_combat",
+      "label": "Arena sky combat",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_arena_sky_combat.tscn"
+        ]
+      ],
+      "marker": "^ARENA SKY COMBAT: PASS \\([0-9]+ failures\\)$",
       "tags": "",
       "requires_visible": false,
       "scene_stages": 1

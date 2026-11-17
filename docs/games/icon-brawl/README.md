@@ -250,3 +250,12 @@ touch and enlarged Help text. It records window, canvas and SubViewport dimensio
 than assuming they match. Help participates in the shared overlay owner so it remains above
 Pause; wrapped HUD guidance and the clock must not intersect. These checks do not establish
 physical controller timing, phone ergonomics, thermal performance or matchup balance.
+
+## Match identity presentation
+
+The passive [shared HUD identity](../../../shared/ui/hud_identity.gd) enforces the
+same square portrait dimensions and authored crop as Arena, and wraps identifying
+names without ellipsis. The local player supplies ProfileMgr account identity;
+opponents retain explicit fighter identity. Percent, stocks, shield and special
+meter remain Brawl-owned. See the [shared contract](../icon-arena/sky-combat-and-hud.md#shared-hud-identity)
+and `arena_sky_combat --visible` for cross-game/resolution evidence.
