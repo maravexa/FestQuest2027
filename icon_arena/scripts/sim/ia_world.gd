@@ -150,7 +150,8 @@ func _build_perimeter() -> void:
 	add_child(_coliseum)
 	# The high outer wall also clears a forced launch from the inaccessible box roof.
 	wall_height = maxf(22.0, ceilf(required_wall_height()*3.0))
-	_coliseum.build(minf(map.ground_size.x,map.ground_size.y)*0.5,wall_height,_wall_material,_floor_material)
+	_coliseum.build(minf(map.ground_size.x,map.ground_size.y)*0.5,wall_height,_wall_material,_floor_material,required_wall_height())
+	wall_height = _coliseum.wall_top
 
 func _build_navigation() -> void:
 	if _coliseum == null: return
@@ -372,7 +373,9 @@ func _physics_process(delta: float) -> void:
 	time_of_day = fposmod(time_of_day + delta / CYCLE_DURATION, 1.0)
 	_update_lighting()
 	for pawn: IAPawn in all_pawns():
-		var escaped: bool = _coliseum != null and not _coliseum.inside(pawn.position,_coliseum.outer_apothem+2.0)
+		# Physics walls are primary. Recover unexpected states in/on the stands too,
+		# rather than allowing play anywhere inside the much wider outer shell.
+		var escaped: bool = _coliseum != null and (not _coliseum.inside(pawn.position,_coliseum.apothem+0.05) or pawn.position.y >= _coliseum.retaining_height-0.1)
 		if _coliseum != null and pawn.is_alive() and (escaped or pawn.position.y < -5):
 			pawn.position = _safe_respawn(pawn) if _coliseum != null else pawn.spawn_point
 			pawn.velocity = Vector3.ZERO

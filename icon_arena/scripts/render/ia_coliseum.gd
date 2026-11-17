@@ -3,11 +3,11 @@ extends Node3D
 const SIDES := 8
 const ROWS := 5
 const ROW_DEPTH := 2.0
-const FIRST_ROW_HEIGHT := 2.2
+const FIRST_ROW_HEIGHT := 7.0
 const ROW_RISE := 0.75
 const BOX_SIDE := 4
 const PLATFORM_HEIGHT := 2.4
-const BOX_ROOF := 10.8
+var retaining_height := FIRST_ROW_HEIGHT
 var apothem := 30.0
 var outer_apothem := 40.0
 var wall_top := 22.0
@@ -16,6 +16,7 @@ var _batches: Dictionary = {}
 var _materials: Dictionary = {}
 var gates: Array[Vector3] = []
 var wall_bodies: Array[StaticBody3D] = []
+var retaining_bodies: Array[StaticBody3D] = []
 
 static func normal_for(side: int) -> Vector3:
 	var angle := float(side) * TAU / SIDES
@@ -26,10 +27,13 @@ static func inside(point: Vector3, radius: float, clearance := 0.0) -> bool:
 		if point.dot(normal_for(side)) > radius - clearance: return false
 	return true
 
-func build(radius: float, wall_height: float, stone: Material, floor_material: Material) -> void:
+func build(radius: float, wall_height: float, stone: Material, floor_material: Material, escape_envelope := 0.0) -> void:
 	apothem = radius
 	outer_apothem = apothem + ROW_DEPTH * ROWS
-	wall_top = maxf(22.0, wall_height)
+	# A continuous vertical face separates play from the stands. Edited cover must
+	# not turn into a launch pad over it; retain two metres above the jump envelope.
+	retaining_height = maxf(FIRST_ROW_HEIGHT, ceilf(escape_envelope + 2.0))
+	wall_top = maxf(retaining_height + 15.0, wall_height)
 	_materials = {"stone": stone, "floor": floor_material,
 		"trim": _material(Color("c1a579")), "seat": _material(Color("373b46")),
 		"recess": _material(Color("131d29")), "metal": _material(Color("756040")),
@@ -82,8 +86,9 @@ func _build_floor() -> void:
 func _build_seating(side: int) -> void:
 	for row: int in ROWS:
 		var inner := apothem + row * ROW_DEPTH
-		var height := FIRST_ROW_HEIGHT + row * ROW_RISE
-		_ring(side, inner, inner + ROW_DEPTH, 0, height, "stone", "Seating")
+		var height := retaining_height + row * ROW_RISE
+		var body := _ring(side, inner, inner + ROW_DEPTH, 0, height, "stone", "RetainingWall" if row == 0 else "Seating")
+		if row == 0: retaining_bodies.append(body)
 		var width := 2.0 * (inner + 1.0) * tan(PI / SIDES) - 0.8
 		var basis := Basis(Vector3.UP, side * TAU / SIDES)
 		var normal := normal_for(side)
@@ -96,17 +101,17 @@ func _build_seating(side: int) -> void:
 		_ring(side, inner, inner + 0.12, height - 0.12, height, "trim")
 
 func _build_outer_wall(side: int) -> void:
-	var seating_top := FIRST_ROW_HEIGHT + (ROWS-1) * ROW_RISE
+	var seating_top := retaining_height + (ROWS-1) * ROW_RISE
 	var body := _ring(side, outer_apothem, outer_apothem + 1.2, seating_top, wall_top, "stone", "OuterWall")
 	wall_bodies.append(body)
-	for height: float in [seating_top + 0.4, 14.0, wall_top - 0.25]:
+	for height: float in [seating_top + 0.4, seating_top + 8.8, wall_top - 0.25]:
 		_ring(side, outer_apothem - 0.25, outer_apothem + 1.45, height - 0.2, height + 0.2, "trim")
 	var basis := Basis(Vector3.UP, side * TAU / SIDES)
 	var normal := normal_for(side)
 	var width := outer_apothem * tan(PI / SIDES) * 2.0
 	for index: int in 5:
 		var centre := normal * (outer_apothem - 0.035) + basis.x * (index - 2) * width / 5.0
-		for height: float in [6.5,15.0]:
+		for height: float in [seating_top + 1.3,seating_top + 7.0]:
 			_arch_recess(centre + Vector3.UP*height, basis, 3.8, 2.9)
 	var corner := _edge(outer_apothem, side)[0]
 	_box(corner + Vector3.UP*(seating_top+wall_top)*0.5, Vector3(0.9,wall_top-seating_top+0.6,0.9), "trim", basis)
@@ -155,6 +160,8 @@ func _build_gate(side: int) -> void:
 func _build_box() -> void:
 	var basis := Basis(Vector3.UP, BOX_SIDE * TAU / SIDES)
 	var centre := normal_for(BOX_SIDE) * (apothem + 5.0)
+	# Raise the whole box with the seating, preserving its balcony/canopy spacing.
+	centre.y = retaining_height - 2.2
 	_box(centre+Vector3.UP*6.5,Vector3(17,0.5,6),"trim",basis,"BoxBalcony")
 	_box(centre+Vector3.UP*10.55,Vector3(19,0.5,7),"trim",basis,"BoxRoof")
 	for x: float in [-8.0,-3.0,3.0,8.0]:

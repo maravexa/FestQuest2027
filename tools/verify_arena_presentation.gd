@@ -286,7 +286,7 @@ func verify_walls(world: IAWorld, pawn: IAPawn) -> void:
 		for i: int in 100:
 			pawn.step_locomotion(direction,true,false,i==25,1.0/60)
 			await physics()
-		check(world._coliseum.inside(pawn.position,world._coliseum.outer_apothem), "Elevated sprint/jump stays inside wall or overlapping corner")
+		check(world._coliseum.inside(pawn.position,world._coliseum.apothem), "Elevated sprint/jump stays in the lower arena at walls/corners")
 	var kills := pawn.kills
 	pawn.position = Vector3(50,-8,50)
 	world._physics_process(0)

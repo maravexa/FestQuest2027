@@ -64,6 +64,8 @@ func _run() -> void:
 	check(arena!=null and arena.gates.size()==8 and world.map.spawns.size()==8,"Octagonal production map has eight gate-backed spawn sites")
 	check(world.dummies.size()==2,"Eight spawn sites retain two active AI for bounded mobile cost")
 	check(arena.wall_bodies.size()==8 and arena.wall_top>=22,"Eight outer facets contain the raised seating")
+	check(arena.retaining_bodies.size()==8 and arena.retaining_height>=7 and arena.retaining_height>=world.required_wall_height()+2,"Eight continuous retaining facets exceed the lower launch envelope by two metres")
+	print("LOWER ARENA retaining_height=",arena.retaining_height," escape_envelope=",world.required_wall_height())
 	var meshes := arena.get_children().filter(func(n: Node) -> bool: return n is MeshInstance3D)
 	check(meshes.size()<=9,"Coliseum architecture batches into at most nine opaque/emissive meshes")
 	var triangles := 0
@@ -110,16 +112,41 @@ func _run() -> void:
 		bot.step_locomotion(world._navigation.direction_for(bot,goal,1.0/60),false,false,false,1.0/60)
 		await physics()
 	check(Vector2(bot.position.x,bot.position.z).distance_to(Vector2(goal.x,goal.z))<1.5,"Real motor follows clearance route around the central wall")
+	# Recovery is deliberately disabled here: these are real CharacterMotor collision
+	# attempts, not a passing result caused by teleporting an escaped pawn back.
 	for index: int in 16:
 		var angle := index*TAU/16.0
 		var direction := Vector3(sin(angle),0,cos(angle))
-		var radial: float = (arena.outer_apothem-0.8)/(1.0 if index%2==0 else cos(PI/8))
-		pawn.position=direction*radial+Vector3.UP*arena.BOX_ROOF
-		pawn.velocity=Vector3.ZERO
-		for i: int in 60:
-			pawn.step_locomotion(direction,true,false,i==0,1.0/60)
-			await physics()
-		check(arena.inside(pawn.position,arena.outer_apothem+0.05),"Elevated sprint/jump contained at outer side/corner %d"%index)
+		var radial: float = (arena.apothem-1.5)/(1.0 if index%2==0 else cos(PI/8))
+		await boundary_attempt(world,pawn,direction*radial,direction,"side/corner %d"%index)
+	for side: int in 8:
+		var normal: Vector3 = arena.normal_for(side)
+		var tangent := Vector3(normal.z,0,-normal.x)
+		for edge: float in [-3.1,3.1]:
+			await boundary_attempt(world,pawn,normal*(arena.apothem-1.5)+tangent*edge,normal,"gate frame edge %d/%s"%[side,edge])
+	# Real jumps begin on actual map/platform surfaces, including the highest cover.
+	for launch: Vector3 in [Vector3(0,3,14),Vector3(0,2.4,0),Vector3(-15,0.9,-8),Vector3(15,1.2,8)]:
+		for sign: float in [-1.0,1.0]:
+			pawn.position=launch; pawn.velocity=Vector3.ZERO
+			for i: int in 5:
+				pawn.step_locomotion(Vector3.ZERO,false,false,false,1.0/60)
+				await physics()
+			var grounded := pawn.is_on_floor()
+			var peak := pawn.position.y
+			var contained := true
+			var direction := Vector3(1,0,sign).normalized()
+			for i: int in 100:
+				pawn.step_locomotion(direction,true,false,i==0,1.0/60)
+				peak=maxf(peak,pawn.position.y)
+				contained=contained and arena.inside(pawn.position,arena.apothem+0.05) and pawn.position.y<arena.retaining_height
+				await physics()
+			check(grounded and peak>launch.y+1.3 and contained,"Actual sprint/jump from platform %s direction %s stays below/in lower arena"%[launch,sign])
+	var health := pawn.current_hp
+	var kills := pawn.kills
+	for escaped: Vector3 in [Vector3(31,arena.retaining_height,0),Vector3(0,arena.retaining_height+3,-35),Vector3(29.8,arena.retaining_height,0),Vector3(50,-8,50)]:
+		pawn.position=escaped; pawn.velocity=Vector3.ZERO
+		world._physics_process(0)
+		check(world.map.spawns.has(pawn.position) and pawn.current_hp==health and pawn.kills==kills,"Unexpected seating/wall/fall state returns to a gate without healing/scoring %s"%escaped)
 	if DisplayServer.get_name()!="headless":
 		get_window().size=Vector2i(1920,1080)
 		view._touch.visible=false
@@ -143,9 +170,9 @@ func _run() -> void:
 		await frames(20);await capture("overview_day")
 		camera.position=Vector3(47,35,47);camera.look_at(Vector3(0,5,0))
 		await frames(20);await capture("octagon_oblique")
-		camera.position=Vector3(0,12,-17);camera.look_at(Vector3(0,7,-35))
+		camera.position=Vector3(0,16,-17);camera.look_at(Vector3(0,12,-35))
 		await frames(20);await capture("box_seating")
-		camera.position=Vector3(22,9,12);camera.look_at(Vector3(31,4,0))
+		camera.position=Vector3(22,11,12);camera.look_at(Vector3(31,8,0))
 		await frames(20);await capture("tiers_and_gates")
 		for time: float in [0.75,0.0]:
 			world.time_of_day=time;world._update_lighting()
@@ -177,3 +204,17 @@ func capture(label: String) -> void:
 	var folder := OS.get_environment("TCG_CONFORMANCE_CAPTURE_DIR")
 	if folder!="":
 		get_viewport().get_texture().get_image().save_png(folder.path_join("coliseum_"+label+".png"));captures+=1
+
+func boundary_attempt(world: IAWorld, pawn: IAPawn, start: Vector3, direction: Vector3, label: String) -> void:
+	# Worst-case launch is moved right to the boundary at highest cover elevation,
+	# with full upward jump velocity. It bounds sprint/coyote travel from any platform.
+	pawn.position=start+Vector3.UP*3.0
+	pawn.velocity=Vector3.UP*7.2
+	var contained := true
+	var peak := pawn.position.y
+	for i: int in 60:
+		pawn.step_locomotion(direction,true,false,false,1.0/60)
+		contained=contained and world._coliseum.inside(pawn.position,world._coliseum.apothem+0.05)
+		peak=maxf(peak,pawn.position.y)
+		await physics()
+	check(contained and peak<world._coliseum.retaining_height and pawn.position.y<world._coliseum.retaining_height,"Unassisted collider blocks elevated sprint launch at "+label)

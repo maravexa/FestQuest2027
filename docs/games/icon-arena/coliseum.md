@@ -4,10 +4,12 @@
 
 The starter arena is an octagon with a 30 m apothem (60 m across opposite sides).
 Its floor and colliders stop at the octagon; the old square corner extensions are
-removed. Five 2 m-deep seating rows rise from 2.2 to 5.2 m outside the play floor.
+removed. A continuous 7 m retaining face separates play from the stands. Five
+2 m-deep seating rows rise from 7 to 10 m outside the play floor.
 The 1.2 m-thick outer octagonal wall begins above the seating and reaches 22 m,
 with two decorative arcade levels. Arcade recesses do not create collision holes.
-One section has a raised box balcony, canopy, columns, rail and crimson furnishings.
+One section has a raised box balcony (11.55 m floor), canopy (15.6 m top),
+columns, rail and crimson furnishings. The box and arcade details rise with the seats.
 
 Every side midpoint has a closed gate, with its spawn 4 m inside. Gates are visual
 entrances backed by colliders, not exits. The opening ranged pickup remains 3 m
@@ -45,11 +47,22 @@ retain their existing pursuit behavior.
 
 ## Containment and cost
 
-The 22 m outer top exceeds the earlier triple floor/cover jump envelope. Acceptance
-also forces launches from box-roof height and checks all sides/corners against the
-actual collider. Unexpected escape/fall recovery selects a clear gate without
-scoring or refilling health. Decorative arcades remain closed; geometry overlaps at
-facet joints. The seating remains collidable even if a player reaches it.
+Play is restricted to the lower arena. The first seating row is a solid vertical
+retaining wall from floor to 7 m, including behind all eight closed gate facades;
+there are no collision openings or intermediate climbable ledges. The highest
+starter cover is 3 m and the conservative shared-motor jump envelope is 4.86 m,
+including discrete launch travel and clearance. The wall clears that envelope by
+more than 2 m. Edited starter cover raises the retaining wall to at least the
+rounded-up envelope plus 2 m; seating, box and outer architecture rise together.
+The 22 m outer top remains a second perimeter beyond the inaccessible stands.
+
+Acceptance disables world recovery while the real motor attempts elevated sprint
+launches at all eight facets, eight corners and both edges of all eight gate frames.
+It also jumps from all four distinct platform/cover elevations. Unexpected states
+outside the lower octagon, on/above the retaining top, or below the floor recover
+to a clear gate without scoring or refilling health. This recovery catches forced
+placements in the stands; it does not replace the physical retaining collision.
+Decorative arcades remain closed and facet joints meet without openings.
 
 Architecture is grouped into nine material batches, with individual convex static
 collision pieces. There are no seat-by-seat nodes, per-seat lights, new texture

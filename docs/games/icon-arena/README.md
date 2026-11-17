@@ -128,6 +128,7 @@ perimeter. [Asset provenance](../../../icon_arena/assets/materials/README.md) re
 sources, authors, licenses, exact download hashes and import/performance policy.
 Proving Ground is now an octagonal coliseum: five raised seating rows, eight
 closed gates with midpoint spawns, one box-seat section and a 22 m outer wall.
+A 7 m continuous retaining wall keeps play on the lower floor, below the stands.
 The centre has a walkable ramped platform, two lower flank platforms and added
 cover. Batched emissive strips give seating depth with bloom disabled and without
 dynamic lights. Quick Play retains two AI; safe respawns use all eight gates.
@@ -170,4 +171,4 @@ The imported body passes the runtime rig/clip checks, but the historical
 bone names. [The pre-existing mismatch](../../findings/2026-11-17-body-v1-bone-map.md)
 is recorded separately; this work does not claim complete skeleton_v1 conformance.
 
-See the [HUD/lighting report](../../audit/2026-11-17-arena-environment-and-hud.md) and [coliseum acceptance report](../../audit/2026-11-17-arena-coliseum.md) for actual results, baseline diagnostics and device limits.
+See the [HUD/lighting report](../../audit/2026-11-17-arena-environment-and-hud.md) and [coliseum acceptance report](../../audit/2026-11-17-arena-coliseum.md) and [lower-arena containment correction](../../audit/2026-11-17-arena-lower-containment.md) for actual results, baseline diagnostics and device limits.
