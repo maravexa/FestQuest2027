@@ -24,10 +24,11 @@ func _run() -> void:
 			IconArenaSaveManager.set_deck([roster[0]])
 			UITextStandard._min_physical_px_cache = 24.0 if enlarged else 12.0
 			var menu: IAMainController = load("res://icon_arena/scenes/ia_main.tscn").instantiate()
-			add_child(menu)
+			get_tree().root.add_child(menu)
+			get_tree().current_scene = menu
 			await frames()
 			var suffix := "%dx%d_%s" % [dimensions.x, dimensions.y, "large" if enlarged else "normal"]
-			print("CANVAS %s window=%s canvas=%s" % [suffix, get_window().size, get_viewport().get_visible_rect().size])
+			print("CANVAS %s window=%s canvas=%s render=%s" % [suffix, get_window().size, get_viewport().get_visible_rect().size, get_viewport().get_texture().get_size()])
 			check(menu._quickplay.get_global_rect().position.y >= ProfileBar.BAR_BOTTOM, "Main clears profile bar")
 			await capture("main_" + suffix)
 			menu._quickplay.pressed.emit()
@@ -38,12 +39,9 @@ func _run() -> void:
 			check(menu._start.get_theme_color("font_color").is_equal_approx(MenuStyle.DEV_TOOL_GREEN), "Start uses persistent green semantic style")
 			check(not menu._roster_screen.visible and not menu._options_screen.visible, "Ready screen does not expose four selector grids")
 			check(not has_dropdown(menu._setup), "Quick Play has no dropdown selectors")
-			var start := menu._start.get_global_rect()
-			check(get_viewport().get_visible_rect().encloses(start), "Start remains in viewport")
-			check(not start.intersects(menu._setup.scroll.get_global_rect()), "Persistent footer clears setup body")
-			check(menu._setup.scroll.get_v_scroll_bar().max_value <= menu._setup.scroll.size.y + 1, "Ready-to-play summary needs no scrolling")
+			check_screen_fit(menu._setup, "Ready")
 			check(menu._summary_title.text == "Deathmatch" and menu._summary_rules.text.contains("2 AI opponents"), "Ready summary describes actual default match")
-			check(menu._setup.scroll.get_global_rect().encloses(menu._match_options.get_global_rect()), "Match options remains visible beside operative")
+			check(menu._setup.body.get_global_rect().encloses(menu._match_options.get_global_rect()), "Match options remains visible beside operative")
 			await check_art(menu._operative_preview, "Ready operative")
 			await capture("ready_sparse_" + suffix)
 			IconArenaSaveManager.set_deck(roster)
@@ -56,12 +54,13 @@ func _run() -> void:
 			picker.set_choices(choices)
 			await frames(20)
 			var grid: VirtualAssetGrid = picker._grid
-			check(grid._items.size() == 8 and grid._columns >= 2, "Dense roster uses shared grid columns")
+			check(grid._items.size() == 8 and grid._columns == 4 and grid._bound.size() == 8, "Dense roster shows all eight choices in two rows")
+			check_screen_fit(menu._roster_screen, "Choose Operative")
 			var first: Button = grid._bound.get(0)
 			check(first != null, "First operative is rendered")
 			if first != null:
 				var label: Label = first.get_node("ChoiceName")
-				check(label.get_line_count() >= 2 and label.size.y >= label.get_line_count() * label.get_theme_font("font").get_height(label.get_theme_font_size("font_size")), "Long operative identity wraps without clipping")
+				check(label.get_line_count() >= 2 and label.get_visible_line_count() == label.get_line_count(), "Long operative identity wraps without clipping")
 				check(label.get_theme_font_size("font_size") == UITextStandard.size_for(UITextStandard.Role.BODY, label, 1.0, 28), "Cell label uses responsive text metrics")
 				first.grab_focus()
 				await pad(JOY_BUTTON_DPAD_RIGHT)
@@ -88,7 +87,7 @@ func _run() -> void:
 			var long_cell: Button = picker._grid._bound.get(0)
 			if long_cell != null: await click(long_cell)
 			await frames()
-			check(menu._setup.scroll.get_v_scroll_bar().max_value <= menu._setup.scroll.size.y + 1, "Selected long-name operative still fits ready screen")
+			check_screen_fit(menu._setup, "Ready with long name")
 			await capture("ready_long_name_" + suffix)
 			picker.set_selected_path(String(roster[1]))
 			menu._refresh_admission()
@@ -96,20 +95,26 @@ func _run() -> void:
 			await frames()
 			await click(menu._view_buttons[1])
 			check(menu._view_mode == 1 and menu._view_buttons[1].button_pressed, "Camera choice uses clear selected state")
-			check(menu._options_screen.scroll.get_v_scroll_bar().max_value <= menu._options_screen.scroll.size.y + 1, "Standard options fit without scrolling")
+			check_screen_fit(menu._options_screen, "Standard options")
 			await capture("match_options_" + suffix)
 			var practice: Button
-			for child: Node in menu._options_body.get_children():
-				if child is Button and child.text == "PRACTICE MODES": practice = child
+			for button: Button in menu._options_body.find_children("*", "Button", true, false):
+				if button.text == "PRACTICE MODES": practice = button
 			await click(practice)
-			menu._options_screen.scroll.scroll_vertical = 100000
 			await frames()
+			check_screen_fit(menu._options_screen, "Expanded practice options")
 			await click(menu._mode_buttons[&"ctf"])
 			check(menu._mode_id == &"ctf" and menu._summary_rules.text.contains("Practice only"), "Prototype modes explicitly disclose no progression")
 			await capture("practice_options_" + suffix)
 			# Keyboard Escape steps back only one level and retains settings.
 			await key(KEY_ESCAPE)
 			check(menu._setup.visible and menu._view_mode == 1 and menu._match_options.has_focus(), "Keyboard cancel returns from options with focus and choices intact")
+			await click(menu._match_options)
+			await system_back(2)
+			check(menu._setup.visible and menu._view_mode == 1 and menu._mode_id == &"ctf" and menu._match_options.has_focus(), "Repeated Android Back returns one level with settings and focus intact")
+			await click(menu._roster_action)
+			await system_back()
+			check(menu._setup.visible and menu._roster_action.has_focus(), "Android Back closes the operative chooser")
 			if dimensions == Vector2i(1280,720) and not enlarged:
 				var custom := IAMapLibrary.default_map().duplicate(true) as IAMapDef
 				custom.id = &"arena_setup_fixture"
@@ -126,11 +131,20 @@ func _run() -> void:
 				check(menu._selected_map_id() == IAMapLibrary.PROVING_GROUND_ID, "Removed custom arena falls back before admission")
 			menu._mode_id = &"deathmatch"
 			menu._select_view(0)
-			menu.handle_back()
+			var back: Button = menu._setup.actions.get_child(0)
+			await tap(back)
+			check(menu._menu.visible and menu._quickplay.has_focus(), "Touch Back returns to the Arena title")
+			await tap(menu._quickplay)
+			check(menu._setup.visible, "Touch Quick Play opens the setup")
+			await system_back()
+			check(menu._menu.visible and menu._quickplay.has_focus(), "Android Back on Ready returns to the title")
 			menu._quickplay.pressed.emit()
 			await frames()
 			check(menu._selected_operative() == roster[1], "Reopening Quick Play preserves operative")
-			await key(KEY_ENTER)
+			if enlarged:
+				await tap(menu._start)
+			else:
+				await key(KEY_ENTER)
 			await frames()
 			var match_view: IAMatchController = menu._match_instance
 			if match_view._pause_overlay != null: match_view._resume_from_pause()
@@ -161,9 +175,12 @@ func _run() -> void:
 					await frames()
 					check(match_view._view_weapon.visible and match_view._view_weapon.weapon == weapon, "First-person visual matches active style")
 					await capture("weapon_" + weapon.style_label().to_lower())
-			match_view._show_pause_menu()
-			await frames()
+			await system_back(2)
+			check(menu._match_instance == match_view and match_view._pause_overlay != null and match_view._world.process_mode == Node.PROCESS_MODE_DISABLED, "Android Back pauses the live skirmish once")
 			await capture("pause_" + suffix)
+			await system_back()
+			check(menu._match_instance == match_view and match_view._pause_overlay == null and match_view._world.process_mode != Node.PROCESS_MODE_DISABLED, "Android Back resumes the same skirmish")
+			get_tree().current_scene = self
 			menu.queue_free()
 			await frames()
 	IconArenaSaveManager.set_deck([])
@@ -172,6 +189,7 @@ func _run() -> void:
 	empty_menu._quickplay.pressed.emit()
 	await frames(20)
 	check(empty_menu._start.disabled and empty_menu._roster_action.has_focus(), "Empty roster gives focus to recovery action and disables Start")
+	check_screen_fit(empty_menu._setup, "Ready with empty roster")
 	await capture("empty_roster")
 	empty_menu.queue_free()
 	await frames()
@@ -186,6 +204,29 @@ func has_dropdown(node: Node) -> bool:
 	for child: Node in node.get_children():
 		if has_dropdown(child): return true
 	return false
+
+func check_screen_fit(screen: Control, label: String) -> void:
+	var safe := get_viewport().get_visible_rect()
+	safe.position.y += ProfileBar.BAR_BOTTOM
+	safe.size.y -= ProfileBar.BAR_BOTTOM
+	check(screen.scroll == null and safe.encloses(screen.body.get_global_rect()) and safe.encloses(screen.actions.get_global_rect()), label + " body and fixed actions fit below profile bar without scrolling")
+	check(not screen.body.get_global_rect().intersects(screen.actions.get_global_rect()), label + " footer clears the body")
+	for button: Button in screen.find_children("*", "Button", true, false):
+		if button.is_visible_in_tree():
+			check(safe.encloses(button.get_global_rect()) and button.size.y >= 72, label + " action is fully visible and touch sized: " + button.text)
+
+func system_back(count: int = 1) -> void:
+	for i: int in count:
+		get_tree().root.propagate_notification(NOTIFICATION_WM_GO_BACK_REQUEST)
+	await frames()
+
+func tap(button: Button) -> void:
+	for pressed: bool in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.position = get_viewport().get_final_transform() * button.get_global_rect().get_center()
+		event.pressed = pressed
+		Input.parse_input_event(event)
+		await frames(2)
 func capture(label: String) -> void:
 	if DisplayServer.get_name() == "headless": return
 	await RenderingServer.frame_post_draw

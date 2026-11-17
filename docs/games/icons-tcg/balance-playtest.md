@@ -190,8 +190,9 @@ leak-defense Barrier and instant area rules; TCG environments are not a TD featu
 
 The [environment-round evidence](../../audit/2026-11-16-s25-environments.md) records the next approved mechanics, visual checks and measured named-deck outcomes.
 
-The measured follow-up strengthens the three two-SP Novice Mage bodies by one HP
-and one base attack, and changes Rio's generated list to ten Guards, six Recruits,
+The three two-SP Novice Mages have three base HP, five ATTACK damage and
+[one DEFENSE damage](turns-and-combat.md#novice-mage-defense-damage) in TCG.
+The measured follow-up changes Rio's generated list to ten Guards, six Recruits,
 two Huntresses and four Sellswords, with three Swords and no Bows. The generator
 applies copy limits and fills remaining slots; inspect its reported distribution
 and actual resources rather than assuming the preferred base list survives intact.

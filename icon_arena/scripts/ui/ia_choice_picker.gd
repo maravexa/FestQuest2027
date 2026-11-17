@@ -4,7 +4,9 @@ var entries: Array[AssetEntry] = []
 var preferred_cell_width := 280.0
 var art_height := 230.0
 var fixed_tile_height := 0.0
+var max_tile_height := 0.0
 var stretch_single := false
+var fit_columns := 0
 var _layout_key := ""
 
 func _init() -> void:
@@ -92,7 +94,13 @@ func _bind_cell(entry: AssetEntry, button: Button) -> void:
 	var label: Label = button.get_node("ChoiceName")
 	label.text = entry.name
 	var points := label.get_theme_font_size("font_size")
-	var label_height := maxf(points * 2 + 20, label.get_theme_font("font").get_multiline_string_size(entry.name, HORIZONTAL_ALIGNMENT_CENTER, thumb_size.x - 32, points).y + 20)
+	var font := label.get_theme_font("font")
+	var label_height := maxf(points * 2 + 20, font.get_multiline_string_size(entry.name, HORIZONTAL_ALIGNMENT_CENTER, thumb_size.x - 32, points).y + 20)
+	if max_tile_height > 0.0:
+		label_height = minf(label_height, thumb_size.y - 8)
+		var line_height := font.get_height(points) + label.get_theme_constant("line_spacing")
+		label.max_lines_visible = maxi(1, floori(label_height / line_height))
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	for control: Control in [button.get_node("NameShade"), label]:
 		control.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		control.anchor_top = 1
@@ -125,6 +133,7 @@ func _process(delta: float) -> void:
 	if theme_style != null and theme_style.font_size > 0: points = theme_style.font_size
 	var width := minf(maxf(preferred_cell_width, points * 9), maxf(size.x, 1))
 	if stretch_single: width = maxf(size.x, 1)
+	elif fit_columns > 0: width = maxf(1.0, floorf((size.x - 16 * (fit_columns - 1)) / fit_columns))
 	var key := "%s:%s:%s" % [width, points, entries.size()]
 	if key == _layout_key: return
 	_layout_key = key
@@ -134,6 +143,7 @@ func _process(delta: float) -> void:
 	# A summary preview reserves a bounded tile; long names consume more of its
 	# overlay instead of stretching the whole ready screen. Preserve some visible art.
 	var tile_height := maxf(fixed_tile_height, height + 120) if fixed_tile_height > 0 else art_height + height
+	if max_tile_height > 0.0: tile_height = minf(tile_height, max_tile_height)
 	thumb_size = Vector2(width, tile_height)
 	_grid._apply_window(Vector2i.ZERO)
 	_grid.gap = 16

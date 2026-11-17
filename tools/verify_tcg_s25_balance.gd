@@ -14,7 +14,7 @@ func verify_novice_defense() -> void:
 		var definition: CardDefinition = CardDatabase.get_card(id)
 		var shared_attack := CardStatProfile.attack_for_stance(definition, Constants.Stance.ATTACK)
 		var shared_defense := CardStatProfile.attack_for_stance(definition, Constants.Stance.DEFENSE)
-		check(str(id) + " shared card stats remain 5/3", shared_attack == 5 and shared_defense == 3 and definition.hp == 5 and definition.spawn_point_cost == 2)
+		check(str(id) + " has 3 base HP, costs 2 SP and retains shared 5/3 damage", definition.hp == 3 and definition.spawn_point_cost == 2 and shared_attack == 5 and shared_defense == 3)
 		var tower = preload("res://icons_td/scripts/sim/td_tower.gd").new(definition)
 		var td_attack: int = tower.damage_for_stance(Constants.Stance.ATTACK)
 		var td_defense: int = tower.damage_for_stance(Constants.Stance.DEFENSE)
@@ -27,6 +27,7 @@ func verify_novice_defense() -> void:
 			manager.setup_match(deck, deck, AIPersonality.new(), [], true, 919, true)
 			manager.match_state = TCGMatchManager.MatchState.IN_PROGRESS
 			var mage := body(id, side)
+			check(str(id) + " starts with 3 HP for both seats", mage.current_hp == 3)
 			mage.stance = Constants.Stance.DEFENSE
 			mage.current_shield = 0
 			var target_definition := CardDefinition.new()

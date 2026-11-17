@@ -145,16 +145,15 @@ func _build_setup_screen() -> void:
 	var column: VBoxContainer = parts[1]
 	column.add_child(_setup_label("QUICK PLAY", UITextStandard.Role.DISPLAY))
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 40)
+	row.add_theme_constant_override("separation", 32)
 	column.add_child(row)
 	var operative := VBoxContainer.new()
-	operative.custom_minimum_size.x = 440
+	operative.custom_minimum_size.x = 420
 	operative.add_theme_constant_override("separation", 16)
 	row.add_child(operative)
 	operative.add_child(_setup_label("OPERATIVE", UITextStandard.Role.HEADER))
 	_operative_preview = preload("res://icon_arena/scripts/ui/ia_choice_picker.gd").new()
-	_operative_preview.preferred_cell_width = 440
-	_operative_preview.fixed_tile_height = 440
+	_operative_preview.fixed_tile_height = 350
 	_operative_preview.stretch_single = true
 	operative.add_child(_operative_preview)
 	_operative_preview.image_selected.connect(func(_id: String) -> void: _show_operatives())
@@ -162,7 +161,7 @@ func _build_setup_screen() -> void:
 	operative.add_child(_roster_action)
 	var summary := VBoxContainer.new()
 	summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	summary.add_theme_constant_override("separation", 20)
+	summary.add_theme_constant_override("separation", 14)
 	row.add_child(summary)
 	summary.add_child(_setup_label("SOLO MATCH", UITextStandard.Role.HEADER))
 	_summary_title = _setup_label("Deathmatch", UITextStandard.Role.DISPLAY)
@@ -186,11 +185,14 @@ func _build_setup_screen() -> void:
 
 	parts = _menu_frame()
 	_roster_screen = parts[0]
-	_roster_screen.preferred_width = 1240
+	_roster_screen.preferred_width = 1536
 	_roster_screen._fit()
 	column = parts[1]
 	column.add_child(_setup_label("CHOOSE OPERATIVE", UITextStandard.Role.DISPLAY))
 	_operative_picker = preload("res://icon_arena/scripts/ui/ia_choice_picker.gd").new()
+	_operative_picker.fit_columns = 4
+	_operative_picker.art_height = 152
+	_operative_picker.max_tile_height = 348
 	column.add_child(_operative_picker)
 	_operative_picker.image_selected.connect(func(_id: String) -> void: _refresh_admission(); _return_to_setup(_roster_action))
 	_roster_screen.actions.add_child(_setup_action("BACK", func() -> void: _return_to_setup(_roster_action)))
@@ -263,7 +265,6 @@ func _selected_mode_id() -> StringName:
 func _show_operatives() -> void:
 	_setup.hide()
 	_roster_screen.show()
-	_roster_screen.scroll.scroll_vertical = 0
 	_operative_picker.focus_selected.call_deferred()
 	if _operative_picker.entries.is_empty(): _roster_screen.actions.get_child(1).grab_focus.call_deferred()
 
@@ -275,32 +276,33 @@ func _show_options() -> void:
 	_map_buttons.clear()
 	_view_buttons.clear()
 	_options_body.add_child(_setup_label("MATCH OPTIONS", UITextStandard.Role.DISPLAY))
-	_options_body.add_child(_setup_label("CAMERA", UITextStandard.Role.HEADER))
-	var views := HBoxContainer.new()
-	views.add_theme_constant_override("separation", 16)
-	_options_body.add_child(views)
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 24)
+	_options_body.add_child(columns)
+	var choices := VBoxContainer.new()
+	choices.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	choices.add_theme_constant_override("separation", 12)
+	columns.add_child(choices)
+	var modes := VBoxContainer.new()
+	modes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	modes.add_theme_constant_override("separation", 12)
+	columns.add_child(modes)
+	choices.add_child(_setup_label("CAMERA", UITextStandard.Role.HEADER))
 	for value: int in 2:
 		var button := _setup_action("THIRD PERSON" if value == 0 else "FIRST PERSON", func() -> void: _select_view(value))
-		views.add_child(button)
+		choices.add_child(button)
 		_view_buttons.append(button)
-	_options_body.add_child(_setup_label("ARENA", UITextStandard.Role.HEADER))
-	var maps := IAMapLibrary.get_maps()
-	for map: IAMapDef in maps:
-		if maps.size() == 1:
-			_options_body.add_child(_setup_label(map.display_name, UITextStandard.Role.SUBTITLE))
-		else:
-			var button := _setup_action(map.display_name, func() -> void: _map_id = map.id; _refresh_option_states())
-			_options_body.add_child(button)
-			_map_buttons[map.id] = button
-	_options_body.add_child(_setup_label("MODE", UITextStandard.Role.HEADER))
+	choices.add_child(_setup_label("ARENA", UITextStandard.Role.HEADER))
+	_add_arena_choices(choices)
+	modes.add_child(_setup_label("MODE", UITextStandard.Role.HEADER))
 	var deathmatch := _setup_action("DEATHMATCH", func() -> void: _mode_id = &"deathmatch"; _refresh_option_states())
-	_options_body.add_child(deathmatch)
+	modes.add_child(deathmatch)
 	_mode_buttons[&"deathmatch"] = deathmatch
 	var practice := VBoxContainer.new()
 	practice.add_theme_constant_override("separation", 12)
 	var practice_toggle := _setup_action("PRACTICE MODES", func() -> void: practice.visible = not practice.visible)
-	_options_body.add_child(practice_toggle)
-	_options_body.add_child(practice)
+	modes.add_child(practice_toggle)
+	modes.add_child(practice)
 	practice.add_child(_setup_label("Prototype modes have no match victory or progression. Exit through Pause.", UITextStandard.Role.BODY))
 	for id: StringName in IAModeRegistry.mode_ids():
 		if id == &"deathmatch": continue
@@ -311,8 +313,27 @@ func _show_options() -> void:
 	_refresh_option_states()
 	_setup.hide()
 	_options_screen.show()
-	_options_screen.scroll.scroll_vertical = 0
 	_view_buttons[_view_mode].grab_focus.call_deferred()
+
+func _add_arena_choices(parent: VBoxContainer) -> void:
+	var maps := IAMapLibrary.get_maps()
+	if maps.size() > 3:
+		var picker := ThemedDropdown.make(&"arena_menu")
+		picker.custom_minimum_size.y = 72
+		for map: IAMapDef in maps:
+			picker.add_item(map.display_name)
+			if map.id == _map_id:
+				picker.select(picker.item_count - 1)
+		picker.item_selected.connect(func(index: int) -> void: _map_id = maps[index].id; _refresh_option_states())
+		parent.add_child(picker)
+		return
+	for map: IAMapDef in maps:
+		if maps.size() == 1:
+			parent.add_child(_setup_label(map.display_name, UITextStandard.Role.SUBTITLE))
+		else:
+			var button := _setup_action(map.display_name, func() -> void: _map_id = map.id; _refresh_option_states())
+			parent.add_child(button)
+			_map_buttons[map.id] = button
 
 func _select_view(value: int) -> void:
 	_view_mode = clampi(value, 0, 1)
@@ -517,7 +538,7 @@ func handle_back() -> bool:
 # ---------------------------------------------------------------------------
 
 func _menu_frame() -> Array:
-	var shell := preload("res://shared/ui/mini_game_menu_shell.gd").new()
+	var shell := preload("res://shared/ui/mini_game_menu_shell.gd").new(false)
 	add_child(shell)
 	return [shell, shell.body]
 

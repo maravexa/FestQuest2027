@@ -6,7 +6,7 @@ var scroll: ScrollContainer
 var preferred_width := 800.0
 var width_ratio := 0.0
 
-func _init() -> void:
+func _init(scroll_body := true) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_theme_constant_override("margin_top", int(ProfileBar.BAR_BOTTOM + 16))
 	for edge: String in ["left", "right", "bottom"]:
@@ -23,15 +23,19 @@ func _init() -> void:
 		column.name = "Content"
 		column.add_theme_constant_override("separation", 16)
 		row.add_child(column)
-		scroll = ScrollContainer.new()
-		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		scroll.follow_focus = true
-		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		column.add_child(scroll)
 		body = VBoxContainer.new()
 		body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		body.add_theme_constant_override("separation", 16)
-		scroll.add_child(body)
+		if scroll_body:
+			scroll = ScrollContainer.new()
+			scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+			scroll.follow_focus = true
+			scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			column.add_child(scroll)
+			scroll.add_child(body)
+		else:
+			body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			column.add_child(body)
 		actions = HBoxContainer.new()
 		actions.add_theme_constant_override("separation", 16)
 		column.add_child(actions)

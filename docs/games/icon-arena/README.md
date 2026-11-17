@@ -7,14 +7,17 @@ Icon Arena is the Season-25 third-person arena-shooter mini-game in `icon_arena/
 ## Quick Play
 
 Quick Play opens a ready match: the selected owned S25 operative, arena, actual AI
-count, objective and camera are visible together. Start is green, initially focused,
-and stays outside scrolling content. Default play is Deathmatch on Proving Ground.
-Choose Operative opens the existing shared ImagePickerGrid/VirtualAssetGrid; selecting
+count, objective and camera are visible together. Start is green and initially focused.
+Start and Back sit below the ready screen in a fixed footer. Default play is
+Deathmatch on Proving Ground.
+Choose Operative fits the eight available roster slots into two rows using the
+shared ImagePickerGrid/VirtualAssetGrid. Selecting
 art returns to the summary. Artwork fills each tile with an aspect-preserving cover
 crop, while responsive names wrap over a dark backing. Empty rosters disable Start
 and focus the route to Squad Roster; no run is created until admission succeeds.
 
-Match Options holds the camera controls and map choices (when multiple maps exist).
+Match Options shows camera and arena choices beside the match modes.
+Large custom map catalogs use the shared arena selector.
 Practice Modes separately discloses prototypes without victory/progression. These
 nonvisual choices use shared MenuActionButton controls. Escape/controller Back moves
 up one level and restores focus; selections survive reopening in the current menu.
