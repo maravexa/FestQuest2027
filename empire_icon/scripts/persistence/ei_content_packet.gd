@@ -61,6 +61,7 @@ class CaptureState extends RefCounted:
 	var roots: Array = []
 	var seen: Dictionary = {}
 	var scripts: Dictionary = {}
+	var inspection: Dictionary = {}
 	var error := ""
 	var values := 0
 	var estimated_bytes := 0
@@ -137,20 +138,90 @@ class CaptureState extends RefCounted:
 		# every request instead of trusting a prior descriptor-cache admission.
 		if source.is_empty() or not _descriptors.has(script_id):
 			var names: Array = []
+			var inspected: Array[int] = []
 			for property: Dictionary in resource.get_property_list():
 				if int(property.usage) & PROPERTY_USAGE_SCRIPT_VARIABLE and int(property.usage) & PROPERTY_USAGE_STORAGE and str(property.name) not in VISUAL:
 					names.append(str(property.name))
+					var offset := names.size() - 1
+					if offset >= LAYOUTS[index][3].size():
+						error = "Content Script layout exceeds the packet schema."
+						return -1
+					if int(LAYOUTS[index][3][offset]) != RAW or int(property.type) in [TYPE_STRING, TYPE_STRING_NAME]: inspected.append(offset)
 			if names != LAYOUTS[index][2]:
 				error = "Content Script layout differs from the packet schema."
 				return -1
-			_descriptors[script_id] = {"script": weakref(script), "layout": index}
+			_descriptors[script_id] = {"script": weakref(script), "layout": index, "inspect": inspected}
 		else:
 			var cached: Dictionary = _descriptors[script_id]
 			if cached.script.get_ref() != script or cached.layout != index:
 				_descriptors.erase(script_id)
 				return layout_for(resource)
+		inspection[index] = _descriptors[script_id].inspect
 		scripts[script] = index
 		return index
+
+	# Exact-source/layout admission above permits direct typed field reads.
+	# Every live value is still captured; descriptor reuse never caches content.
+	func read_fields(resource: Resource, layout: int) -> Array:
+		match layout:
+			0:
+				var value: CardDefinition = resource
+				return [
+					value.id, value.card_name, value.season, value.rarity, value.card_class,
+					value.subclass, value.faction, value.living_type, value.hp, value.attack,
+					value.defense, value.speed, value.keywords, value.companion_partner_ids, value.attack_ability,
+					value.defense_ability, value.passive_ability, value.gear_ability, value.special_ability, value.unlock_source,
+					value.creature_tag, value.doubloon_cost, value.spawn_point_cost, value.special_target_type, value.splash_radius,
+					value.splash_decay, value.flavor_text, value.original_csv_id,
+				]
+			1:
+				var value: CardAbility = resource
+				return [
+					value.ability_name, value.description, value.keyword, value.damage_modifier, value.shield_modifier,
+					value.speed_modifier, value.health_modifier, value.overheals, value.attack_type, value.element,
+					value.elemental_chance, value.use_proc_standard, value.elemental_chance_bonus, value.elemental_stack_immunity, value.stack_count,
+					value.elemental_resistances, value.damage_pattern, value.area_radius, value.sweep_distance, value.sweep_decay,
+					value.fan_width, value.projectile_shape, value.vfx_scale, value.beam_flow, value.beam_flow_velocity,
+					value.beam_core_visible, value.beam_orbit_pattern, value.beam_density, value.tracer_particle_id, value.impact_particle_id,
+					value.sound_effect_id, value.keyword_value, value.cast_sound_id, value.spawn_sound_id,
+				]
+			2:
+				var value: EIBuildingDef = resource
+				return [
+					value.id, value.display_name, value.cost, value.build_cost, value.footprint,
+					value.hp, value.model_height, value.pop_provided, value.is_command_center, value.is_barracks,
+					value.max_level, value.accepts_resources, value.faction_named, value.is_dock, value.requires_shoreline,
+					value.spawns_ships, value.garrison_kind, value.garrison_capacity, value.attack_range, value.projectile_damage,
+					value.fire_interval, value.harvest_interval, value.food_per_harvest,
+				]
+			3:
+				var value: EIShipDef = resource
+				return [
+					value.id, value.display_name, value.cost, value.build_time, value.pop_cost,
+					value.hp, value.garrison_capacity, value.attack_range, value.projectile_damage, value.fire_window,
+					value.can_fish, value.fish_capacity, value.fish_rate, value.move_speed, value.model_height,
+					value.model_radius, value.length_scale,
+				]
+			4:
+				var value: EIFactionDef = resource
+				return [
+					value.faction, value.display_name, value.fill_color, value.secondary_color, value.edge_color,
+					value.art_code, value.building_names, value.research_items,
+				]
+			5:
+				var value: EIResearchItem = resource
+				return [
+					value.id, value.subject_kind, value.building_id, value.building_level, value.column,
+					value.display_name, value.description, value.source, value.source_card_id, value.cost,
+					value.research_seconds, value.effects, value.prerequisites,
+				]
+			6:
+				var value: EIResearchEffect = resource
+				return [
+					value.effect_type, value.operation, value.magnitude, value.element, value.keyword,
+					value.target_scope, value.target_card_ids, value.target_rarity,
+				]
+		return []
 
 	func intern(resource: Resource, depth: int = 0) -> int:
 		if resource == null: return -1
@@ -169,7 +240,7 @@ class CaptureState extends RefCounted:
 		if layout < 0: return -1
 		var index := records.size()
 		seen[id] = index
-		var data: Array = []
+		var data: Array = read_fields(resource, layout)
 		records.append([layout, data])
 		var names: Array = LAYOUTS[layout][2]
 		var kinds: Array = LAYOUTS[layout][3]
@@ -178,10 +249,10 @@ class CaptureState extends RefCounted:
 		if fields + values > MAX_VALUES or estimated_bytes > MAX_BYTES:
 			error = "Content Resource fields exceed bounds."
 			return -1
-		for i: int in names.size():
-			# This is the sole read of each mutable Resource property. The
-			# known source has typed fields and no getters/property overrides.
-			var value: Variant = resource.get(names[i])
+		for i: int in inspection[layout]:
+			# Only text, containers and Resource edges need per-value admission.
+			# All typed scalars were read above and counted in the field budget.
+			var value: Variant = data[i]
 			match int(kinds[i]):
 				RAW:
 					# The exact checked schema types this lane as scalar only.
@@ -193,19 +264,18 @@ class CaptureState extends RefCounted:
 							error = "Content string exceeds bounds."
 							return -1
 						estimated_bytes += length * 4
-					data.append(value)
 				REFERENCE:
-					data.append(-1 if value == null else intern(value, depth + 1))
+					data[i] = -1 if value == null else intern(value, depth + 1)
 				REFERENCES:
 					if value.size() > MAX_CONTAINER:
 						error = "Content Resource array exceeds bounds."
 						return -1
 					var references: Array = []
 					for child: Resource in value: references.append(intern(child, depth + 1))
-					data.append(references)
+					data[i] = references
 				_:
 					if not claim(value): return -1
-					data.append(value)
+					data[i] = value
 			if not error.is_empty(): return -1
 		if estimated_bytes > MAX_BYTES:
 			error = "Content Resource bytes exceed bounds."

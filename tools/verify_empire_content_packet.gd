@@ -146,6 +146,7 @@ func _run() -> void:
 	_check(Codec.content_signature() == baseline, "all live content restored after mutation fixtures")
 	_verify_malformed(captured.bytes)
 	_verify_depth_and_paths(captured.bytes)
+	_verify_field_read_parity()
 	_finish()
 
 func _verify_malformed(bytes: PackedByteArray) -> void:
@@ -225,6 +226,39 @@ func _verify_depth_and_paths(bytes: PackedByteArray) -> void:
 	var shallow := Packet.CaptureState.new()
 	var resource_index := shallow.intern(CardAbility.new())
 	_check(Packet._definition(resource_index, shallow.records, Packet.CaptureState.new(), 13) == null, "ordinary Resource expansion retains legacy depth >12 null semantics")
+
+func _verify_field_read_parity() -> void:
+	# Distinct live values expose swapped/omitted fields that equal defaults hide.
+	for layout: int in Packet.LAYOUTS.size():
+		var script: Script = load(Packet.LAYOUTS[layout][0])
+		var resource: Resource = script.new()
+		var strings: Array[String] = []
+		for property: Dictionary in resource.get_property_list():
+			var name := str(property.name)
+			if name not in Packet.LAYOUTS[layout][2]: continue
+			var offset: int = Packet.LAYOUTS[layout][2].find(name)
+			match int(property.type):
+				TYPE_INT: resource.set(name, 11 + offset)
+				TYPE_FLOAT: resource.set(name, 0.125 + offset)
+				TYPE_BOOL: resource.set(name, not resource.get(name))
+				TYPE_STRING:
+					resource.set(name, "field_" + name)
+					strings.append(name)
+				TYPE_STRING_NAME:
+					resource.set(name, StringName("field_" + name))
+					strings.append(name)
+				TYPE_COLOR: resource.set(name, Color(0.2, 0.3, 0.4, 0.5))
+		var state := Packet.CaptureState.new()
+		var root := state.intern(resource)
+		_check(state.error.is_empty() and root == 0, "nondefault layout %d admits every live field" % layout)
+		_check(JSON.stringify(Packet._definition(root, state.records, Packet.CaptureState.new())) == JSON.stringify(Codec._definition(resource)), "nondefault layout %d has exact reflected canonical parity" % layout)
+		for name: String in strings:
+			var previous: Variant = resource.get(name)
+			resource.set(name, "x".repeat(Packet.MAX_STRING + 1))
+			var oversized := Packet.CaptureState.new()
+			oversized.intern(resource)
+			_check(not oversized.error.is_empty(), "capture bounds live string " + name)
+			resource.set(name, previous)
 
 func _finish() -> void:
 	print("EMPIRE CONTENT PACKET: %s (%d failures)" % ["PASS" if failures == 0 else "FAIL", failures])

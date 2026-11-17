@@ -160,3 +160,20 @@ palette and dense action paging. Its supported contexts are 1920×1080, 1280×72
 Fastest8 admission, HQ action pages and simulated finger/selection/pause checks.
 These remain desktop simulations; physical Android touch, Back, background and
 resume require an attached device.
+
+## Fresh content capture refinement (2026-11-17)
+
+Exact-source content packets read typed fields in bulk, then inspect only text,
+container and Resource lanes. Descriptor caching includes those inspection indices;
+every live field, source hash, graph/byte budget and worker admission remains.
+`empire_content_packet` additionally compares nondefault values across all seven
+layouts with the original reflected codec and checks every live string bound.
+
+Eight alternating same-process pairs measured median content capture of 50.218 ms
+before and 37.792 ms after this refinement. The production six-faction fixture's
+five callback samples measured 75.854–83.853 ms (median 79.654 ms); asynchronous
+completion followed 574–609 ms later. Initial/latest synchronous barriers were
+601.953/409.323 ms. These are pinned Linux source diagnostics under uncontrolled
+host load; callbacks and barriers remain material stalls above one frame. Physical
+Android and current compiled-product performance remain unverified. See the
+[refinement report](../../audit/2026-11-17-empire-capture-refinement.md).
