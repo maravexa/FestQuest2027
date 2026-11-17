@@ -115,3 +115,6 @@ memory are desktop source evidence; device thermal/physical inputs/exported runt
 require separate acceptance. Keep arena_coliseum, arena_presentation,
 arena_quickplay_smoke, arena_rendered, arena_brawl_runtime, brawl_slice,
 brawl_rendered, cross_game_settings_vfx and minigame_rebinding as regressions.
+
+See the [acceptance report](../../audit/2026-11-17-arena-sky-combat-and-hud.md) for
+actual clean candidate results, GPU/cold-cache measurements and outstanding device checks.
