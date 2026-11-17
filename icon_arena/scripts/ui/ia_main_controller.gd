@@ -14,14 +14,13 @@ var context: Dictionary = {}
 
 var _menu: Control = null
 var _setup: Control = null
-var _operative_name: Label
-var _operative_opt: OptionButton
-var _view_opt: OptionButton
+var _operative_picker: ImagePickerGrid
+var _view_picker: ImagePickerGrid
 var _start: Button
 var _admission: Label
 var _quickplay: Button
-var _mode_opt: OptionButton = null
-var _map_opt: OptionButton = null
+var _mode_picker: ImagePickerGrid = null
+var _map_picker: ImagePickerGrid = null
 var _profile_bar: ProfileBar = null
 var _mods_instance: Control = null
 ## The live match instance (IAMatchController) while a match is running; null otherwise.
@@ -154,53 +153,56 @@ func _build_setup_screen() -> void:
 	title.text = "QUICK PLAY"
 	UITextStandard.attach(title, UITextStandard.Role.TITLE, {"context": &"arena_menu", "base_size": 44})
 	column.add_child(title)
-	_operative_opt = ThemedDropdown.make(&"arena_menu")
-	column.add_child(_labeled_row("Operative", _operative_opt))
-	_operative_name = Label.new()
-	_operative_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	UITextStandard.attach(_operative_name, UITextStandard.Role.BODY, {"context": &"arena_menu", "base_size": 22})
-	column.add_child(_operative_name)
-	_operative_opt.resized.connect(_refresh_admission)
-	column.add_child(_labeled_row("Mode", _make_mode_option()))
-	column.add_child(_labeled_row("Map", _make_map_option()))
-	_view_opt = ThemedDropdown.make(&"arena_menu")
-	_view_opt.add_item("Third-person", 0)
-	_view_opt.add_item("First-person", 1)
-	column.add_child(_labeled_row("View", _view_opt))
+	_operative_picker = _choice_grid(column, "Operative", true)
+	_mode_picker = _choice_grid(column, "Mode")
+	_map_picker = _choice_grid(column, "Map")
+	_view_picker = _choice_grid(column, "View")
+	_view_picker.set_choices([_choice("0", "Third-person"), _choice("1", "First-person")])
+	_populate_mode_option()
+	_populate_map_option()
 	_admission = Label.new()
 	_admission.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	UITextStandard.attach(_admission, UITextStandard.Role.BODY, {"context": &"arena_menu", "base_size": 22})
 	column.add_child(_admission)
-	var roster := MenuActionButton.make("SQUAD ROSTER", func() -> void: _profile_bar.open_editor(EditorNavBar.View.DECK_BUILDER), {"context": &"arena_menu"})
-	column.add_child(roster)
+	column.add_child(MenuActionButton.make("SQUAD ROSTER", func() -> void: _profile_bar.open_editor(EditorNavBar.View.DECK_BUILDER), {"context": &"arena_menu"}))
 	_start = MenuActionButton.make("START", _on_deploy_pressed, {"context": &"arena_menu"})
 	_start.configure({"accent": MenuStyle.QUICK_PLAY_SILVER})
 	_setup.actions.add_child(_start)
 	_setup.actions.add_child(MenuActionButton.make("BACK", _show_main, {"context": &"arena_menu"}))
-	_mode_opt.item_selected.connect(func(_i: int) -> void: _refresh_admission())
-	_map_opt.item_selected.connect(func(_i: int) -> void: _refresh_admission())
-	_operative_opt.item_selected.connect(func(_i: int) -> void: _refresh_admission())
 	_refresh_operatives()
 
+func _choice_grid(column: VBoxContainer, heading: String, art := false) -> ImagePickerGrid:
+	var label := Label.new()
+	label.text = heading
+	UITextStandard.attach(label, UITextStandard.Role.HEADER, {"context": &"arena_menu", "base_size": 26})
+	column.add_child(label)
+	var picker := preload("res://icon_arena/scripts/ui/ia_choice_picker.gd").new()
+	picker.show_art = art
+	column.add_child(picker)
+	picker.image_selected.connect(func(_id: String) -> void: _refresh_admission())
+	return picker
+
+func _choice(id: String, label: String, card_id: StringName = &"") -> AssetEntry:
+	var entry := AssetEntry.new()
+	entry.path = id
+	entry.name = label
+	entry.card_id = card_id
+	return entry
+
 func _refresh_operatives() -> void:
-	if _operative_opt == null: return
-	var selected := _selected_operative()
-	_operative_opt.clear()
+	if _operative_picker == null: return
+	var choices: Array[AssetEntry] = []
 	for card: CardDefinition in IconArenaSaveManager.resolve_roster():
-		_operative_opt.add_item(card.card_name)
-		_operative_opt.set_item_metadata(_operative_opt.item_count - 1, card.id)
-		if card.id == selected: _operative_opt.selected = _operative_opt.item_count - 1
+		choices.append(_choice(String(card.id), card.card_name, card.id))
+	_operative_picker.set_choices(choices)
 	_refresh_admission()
 
 func _selected_operative() -> StringName:
-	return StringName(_operative_opt.get_item_metadata(_operative_opt.selected)) if _operative_opt != null and _operative_opt.selected >= 0 else &""
+	return _operative_picker.selected_id() if _operative_picker != null else &""
 
 func _refresh_admission() -> void:
 	if _start == null: return
-	_operative_name.text = _operative_opt.get_item_text(_operative_opt.selected) if _operative_opt.selected >= 0 else ""
-	var name_width := _operative_opt.get_theme_font("font").get_string_size(_operative_name.text, HORIZONTAL_ALIGNMENT_LEFT, -1, _operative_opt.get_theme_font_size("font_size")).x
-	_operative_name.visible = name_width > maxf(0, _operative_opt.size.x - 48)
-	_start.disabled = _selected_operative() == &"" or _map_opt.item_count == 0
+	_start.disabled = _selected_operative() == &"" or _map_picker.entries.is_empty()
 	if _start.disabled:
 		_admission.text = "Choose an owned Season 25 Icon in Squad Roster before starting."
 	else:
@@ -208,45 +210,20 @@ func _refresh_admission() -> void:
 		var bots := maxi(1, selected_map.spawns.size() - 1) if selected_map != null else 0
 		_admission.text = "%d AI opponents · First to 10 kills · Five-minute limit. Walk over ability orbs to collect weapons." % bots if _selected_mode_id() == &"deathmatch" else "Prototype mode · Practice only · Exit through Pause."
 
-
-
-func _make_mode_option() -> OptionButton:
-	_mode_opt = ThemedDropdown.make(&"arena_menu")
-	_populate_mode_option()
-	return _mode_opt
-
 func _selected_mode_id() -> StringName:
-	return StringName(_mode_opt.get_item_metadata(_mode_opt.selected)) if _mode_opt != null and _mode_opt.selected >= 0 else &"deathmatch"
+	return _mode_picker.selected_id() if _mode_picker != null else &"deathmatch"
 
 func _populate_mode_option() -> void:
-	var previous := _selected_mode_id()
-	_mode_opt.clear()
-	for id: StringName in IAModeRegistry.mode_ids():
-		_mode_opt.add_item(IAModeRegistry.display_name(id))
-		_mode_opt.set_item_metadata(_mode_opt.item_count - 1, id)
-		if id == previous: _mode_opt.selected = _mode_opt.item_count - 1
+	if _mode_picker == null: return
+	var choices: Array[AssetEntry] = []
+	for id: StringName in IAModeRegistry.mode_ids(): choices.append(_choice(String(id), IAModeRegistry.display_name(id)))
+	_mode_picker.set_choices(choices)
 
-
-func _make_map_option() -> OptionButton:
-	_map_opt = ThemedDropdown.make(&"arena_menu")
-	_populate_map_option()
-	return _map_opt
-
-
-## Fill the map dropdown from IAMapLibrary (each item carries its map id as metadata). Called on build
-## and again after the editor closes so a freshly authored map appears.
 func _populate_map_option() -> void:
-	if _map_opt == null:
-		return
-	var previous := _selected_map_id()
-	_map_opt.clear()
-	for m: IAMapDef in IAMapLibrary.get_maps():
-		_map_opt.add_item(m.display_name)
-		_map_opt.set_item_metadata(_map_opt.item_count - 1, m.id)
-	if _map_opt.item_count > 0:
-		_map_opt.selected = 0
-		for i: int in _map_opt.item_count:
-			if StringName(_map_opt.get_item_metadata(i)) == previous: _map_opt.selected = i
+	if _map_picker == null: return
+	var choices: Array[AssetEntry] = []
+	for m: IAMapDef in IAMapLibrary.get_maps(): choices.append(_choice(String(m.id), m.display_name))
+	_map_picker.set_choices(choices)
 
 
 # ---------------------------------------------------------------------------
@@ -265,7 +242,7 @@ func _show_setup() -> void:
 	_populate_mode_option()
 	_populate_map_option()
 	_refresh_operatives()
-	_operative_opt.grab_focus.call_deferred()
+	_operative_picker.focus_selected.call_deferred()
 	_menu.visible = false
 	_setup.visible = true
 	if _profile_bar != null:
@@ -307,7 +284,7 @@ func _on_deploy_pressed() -> void:
 		return
 	_refresh_admission()
 	if _start.disabled: return
-	var cfg := {"mode_id": _selected_mode_id(), "map_id": _selected_map_id(), "operative_id": _selected_operative(), "view_mode": _view_opt.selected}
+	var cfg := {"mode_id": _selected_mode_id(), "map_id": _selected_map_id(), "operative_id": _selected_operative(), "view_mode": int(_view_picker.selected_id())}
 	var admission_error := IAMatchController.admission_error(cfg)
 	if admission_error != "":
 		_admission.text = admission_error
@@ -333,10 +310,7 @@ func _on_deploy_pressed() -> void:
 
 ## The map id selected in the setup dropdown (falls back to the library default).
 func _selected_map_id() -> StringName:
-	if _map_opt != null and _map_opt.selected >= 0:
-		return StringName(_map_opt.get_item_metadata(_map_opt.selected))
-	var def: IAMapDef = IAMapLibrary.default_map()
-	return def.id if def != null else IAMapLibrary.PROVING_GROUND_ID
+	return _map_picker.selected_id() if _map_picker != null else IAMapLibrary.PROVING_GROUND_ID
 
 
 func _on_match_finished(map_id: StringName, won: bool) -> void:
@@ -420,23 +394,6 @@ func handle_back() -> bool:
 # Layout helpers (mirror EIMainController's Frame → Row → ContentColumn shape)
 # ---------------------------------------------------------------------------
 
-func _labeled_row(text: String, control: Control) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 16)
-	var l := Label.new()
-	l.text = text
-	l.custom_minimum_size = Vector2(120, 0)
-	UITextStandard.attach(l, UITextStandard.Role.BODY, {"context": &"arena_menu", "base_size": 22})
-	l.add_theme_color_override("font_color", Color.WHITE)
-	row.add_child(l)
-	control.custom_minimum_size = Vector2(320, 56)
-	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(control)
-	return row
-
-
-## Builds a centered content column inside a margined frame. Returns [frame, column].
 func _menu_frame() -> Array:
 	var shell := preload("res://shared/ui/mini_game_menu_shell.gd").new()
 	add_child(shell)

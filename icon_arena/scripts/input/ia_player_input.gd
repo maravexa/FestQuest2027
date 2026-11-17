@@ -20,6 +20,9 @@ var rig: IATPSCameraRig = null
 
 ## When false (paused / menu open) input is ignored and the mouse is released.
 var _active: bool = true
+var _wheel_handled := false
+var _zoom_weapon: IAWeapon
+var _zoom_steps: Dictionary = {}
 
 
 func setup(pawn_ref: IAPawn, rig_ref: IATPSCameraRig) -> void:
@@ -30,11 +33,12 @@ func setup(pawn_ref: IAPawn, rig_ref: IATPSCameraRig) -> void:
 ## Suspension releases held actions. Touch devices keep the pointer visible.
 func set_active(on: bool) -> void:
 	_active = on
+	if not on and rig != null: rig.set_zoom_fov(0.0)
 	if on and not DisplayServer.is_touchscreen_available():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		for action: StringName in [&"arena_fire", &"arena_sprint", &"arena_crouch", &"arena_jump", &"arena_ability", &"arena_roll", &"arena_move_left", &"arena_move_right", &"arena_move_forward", &"arena_move_backward", &"arena_look_left", &"arena_look_right", &"arena_look_up", &"arena_look_down"]:
+		for action: StringName in [&"arena_fire", &"arena_zoom", &"arena_zoom_in", &"arena_zoom_out", &"arena_sprint", &"arena_crouch", &"arena_jump", &"arena_ability", &"arena_roll", &"arena_move_left", &"arena_move_right", &"arena_move_forward", &"arena_move_backward", &"arena_look_left", &"arena_look_right", &"arena_look_up", &"arena_look_down"]:
 			Input.action_release(action)
 
 
@@ -44,6 +48,11 @@ func set_active(on: bool) -> void:
 
 func _input(event: InputEvent) -> void:
 	if not _active or pawn == null:
+		return
+	if event is InputEventMouseButton and (event.is_action_pressed(&"arena_zoom_in") or event.is_action_pressed(&"arena_zoom_out")):
+		_wheel_handled = true
+		_adjust_zoom(1 if event.is_action_pressed(&"arena_zoom_in") else -1)
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		if rig != null:
@@ -58,10 +67,16 @@ func _input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	if not _active or pawn == null or not pawn.is_alive():
+		if rig != null: rig.set_zoom_fov(0.0)
 		return
 
 	if Input.is_action_just_pressed(&"arena_ability"): pawn.swap_weapon()
 
+	if not _wheel_handled:
+		if Input.is_action_just_pressed(&"arena_zoom_in"): _adjust_zoom(1)
+		if Input.is_action_just_pressed(&"arena_zoom_out"): _adjust_zoom(-1)
+	_wheel_handled = false
+	_update_zoom()
 	# Face where the camera looks, and aim shots so they CONVERGE on the crosshair (not merely parallel
 	# to the camera): see _aim_at_crosshair.
 	if rig != null:
@@ -96,7 +111,7 @@ func _aim_at_crosshair() -> void:
 	var world: World3D = pawn.get_world_3d()
 	var space: PhysicsDirectSpaceState3D = world.direct_space_state if world != null else null
 	var muzzle: Vector3 = pawn.global_position + Vector3(0.0, 1.5, 0.0)
-	var target: Vector3 = rig.get_aim_point(space, reach, [pawn.get_rid()])
+	var target: Vector3 = rig.get_aim_point(space, reach + rig.get_camera_position().distance_to(muzzle), [pawn.get_rid()])
 	var to_target: Vector3 = target - muzzle
 	if to_target.length_squared() > 0.0001:
 		pawn.set_aim_dir(to_target.normalized())
@@ -131,3 +146,19 @@ func _jump_just_pressed() -> bool:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT: set_active(false)
+
+func _adjust_zoom(step: int) -> void:
+	if not _active or pawn == null or not pawn.is_alive() or not Input.is_action_pressed(&"arena_zoom"): return
+	var weapon := pawn.active_weapon
+	if weapon == null or weapon.zoom_levels().is_empty(): return
+	_zoom_steps[weapon.ammo_type] = clampi(int(_zoom_steps.get(weapon.ammo_type, 0)) + step, 0, weapon.zoom_levels().size() - 1)
+	_update_zoom()
+
+func _update_zoom() -> void:
+	if rig == null: return
+	_zoom_weapon = pawn.active_weapon
+	var levels: Array[float] = _zoom_weapon.zoom_levels() if _zoom_weapon != null else [] as Array[float]
+	if not Input.is_action_pressed(&"arena_zoom") or levels.is_empty():
+		rig.set_zoom_fov(0.0)
+	else:
+		rig.set_zoom_fov(levels[clampi(int(_zoom_steps.get(_zoom_weapon.ammo_type, 0)), 0, levels.size() - 1)])

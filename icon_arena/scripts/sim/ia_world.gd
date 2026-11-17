@@ -14,6 +14,7 @@ const GROUND_Y: float = 0.0
 const RESPAWN_DELAY: float = 3.0
 
 signal match_ended(won: bool)
+signal shot_resolved(origin: Vector3, endpoint: Vector3, weapon: IAWeapon)
 signal shot_started(weapon: IAWeapon, origin: Vector3, direction: Vector3)
 signal hit_resolved(position: Vector3, weapon: IAWeapon, damaged: bool)
 signal pawn_spawned(card: CardDefinition)
@@ -201,16 +202,13 @@ func report_kill(killer, victim) -> void:
 # Hitscan (tracer + damage trace)
 # ---------------------------------------------------------------------------
 
-## A pawn fired: raycast the shot, draw the red laser tracer, and — if it struck another pawn — mark
-## the hit with a red sphere, apply the weapon's damage, and on a kill score it + schedule a respawn.
+## A pawn fired: raycast the shot, present the elemental flight, and — if it struck another pawn — mark
+## the hit, apply the weapon's damage, and on a kill score it + schedule a respawn.
 func _on_pawn_fired(origin: Vector3, dir: Vector3, weapon: IAWeapon, shooter: IAPawn) -> void:
 	if _ended or (mode != null and mode.is_over()): return
 	var range_m: float = weapon.range if weapon != null else 60.0
 	var damage: int = weapon.damage if weapon != null else 1
 	var endpoint: Vector3 = origin + dir.normalized() * range_m
-	# The shot's element (from the ability-weapon itself) drives the tracer/impact palette, so a
-	# picked-up weapon keeps its source card's element — PHYSICAL when none.
-	var element: int = weapon.element if weapon != null else Constants.ElementType.PHYSICAL
 
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state if get_world_3d() != null else null
 	if space != null:
@@ -232,8 +230,8 @@ func _on_pawn_fired(origin: Vector3, dir: Vector3, weapon: IAWeapon, shooter: IA
 			else:
 				hit_resolved.emit(endpoint, weapon, false)
 
-	# Element-coloured beam streak along the shot (the hitscan look).
-	IADebugFx.spawn_tracer(self, origin, endpoint, ElementPalette.for_element(element).core_color())
+	# Presentation consumes the resolved endpoint without changing damage timing.
+	shot_resolved.emit(origin, endpoint, weapon)
 
 
 ## Tally a kill on the killer / death on the victim, route it into the mode, drop the victim's
@@ -249,7 +247,7 @@ func _on_pawn_killed(killer: IAPawn, victim: IAPawn) -> void:
 	_schedule_respawn(victim)
 
 
-## On death an operative drops its abilities as orbs a survivor can grab: a RED attack orb, a BLUE
+## On death an operative drops its abilities as orbs a survivor can grab: an elemental attack orb, an elemental
 ## defense orb, and an AMMO orb for whichever weapon was active. Orbs float, then despawn after 30 s.
 func _drop_death_pickups(victim: IAPawn) -> void:
 	var base: Vector3 = Vector3(victim.global_position.x, GROUND_Y, victim.global_position.z)
@@ -260,7 +258,7 @@ func _drop_death_pickups(victim: IAPawn) -> void:
 	var active: IAWeapon = victim.active_weapon
 	if active != null:
 		var atype: int = active.ammo_type
-		_add_pickup(IAPickup.make_ammo(atype, IAWeapon.pickup_ammo(atype)), base + Vector3(0.0, 0.0, 0.9))
+		_add_pickup(IAPickup.make_ammo(atype, IAWeapon.pickup_ammo(atype), active.element), base + Vector3(0.0, 0.0, 0.9))
 
 
 ## Parent a pickup orb into the world at `pos`.

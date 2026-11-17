@@ -176,7 +176,10 @@ const CONTROLS: Dictionary = {
 		{"action": &"arena_crouch", "label": "Crouch", "category": "Gameplay", "default": KEY_CTRL, "joy": JOY_BUTTON_RIGHT_SHOULDER},
 		{"action": &"arena_ability", "label": "Swap Ability", "category": "Gameplay", "default": KEY_Q, "joy": JOY_BUTTON_Y},
 		{"action": &"arena_scoreboard", "label": "Scoreboard", "category": "Gameplay", "default": KEY_TAB, "joy": JOY_BUTTON_BACK},
-		{"action": &"arena_fire", "label": "Fire", "category": "Gameplay", "default": 0, "joy_axis": 5, "joy_value": 1.0},
+		{"action": &"arena_fire", "label": "Fire", "category": "Gameplay", "default": 0, "mouse": MOUSE_BUTTON_LEFT, "joy_axis": 5, "joy_value": 1.0},
+		{"action": &"arena_zoom", "label": "Hold Zoom", "category": "Gameplay", "default": 0, "mouse": MOUSE_BUTTON_RIGHT, "joy_axis": 4, "joy_value": 1.0},
+		{"action": &"arena_zoom_in", "label": "Zoom In", "category": "Gameplay", "default": KEY_EQUAL, "mouse": MOUSE_BUTTON_WHEEL_UP, "joy": JOY_BUTTON_DPAD_UP},
+		{"action": &"arena_zoom_out", "label": "Zoom Out", "category": "Gameplay", "default": KEY_MINUS, "mouse": MOUSE_BUTTON_WHEEL_DOWN, "joy": JOY_BUTTON_DPAD_DOWN},
 		{"action": &"arena_roll", "label": "Dodge Roll", "category": "Gameplay", "default": KEY_C, "joy": JOY_BUTTON_B},
 		{"action": &"arena_pause", "label": "Pause", "category": "Gameplay", "default": KEY_ESCAPE, "joy": JOY_BUTTON_START},
 	],
@@ -385,6 +388,11 @@ func _apply_binding(game: StringName, action: StringName) -> void:
 		var event := InputEventKey.new()
 		event.keycode = keycode as Key
 		InputMap.action_add_event(action, event)
+	for spec: Dictionary in _controls_for(game):
+		if spec.action == action and spec.has("mouse"):
+			var mouse := InputEventMouseButton.new()
+			mouse.button_index = int(spec.mouse) as MouseButton
+			InputMap.action_add_event(action, mouse)
 	var pad := get_pad_binding(game, action)
 	if pad.get("type", "") == "button":
 		var joy := InputEventJoypadButton.new()
@@ -470,7 +478,13 @@ func get_keycode(game: StringName, action: StringName) -> int:
 
 ## Human-readable label for the key currently bound to `action` ("Unbound" when none).
 func get_key_label(game: StringName, action: StringName) -> String:
-	return keycode_label(get_keycode(game, action))
+	var key := get_keycode(game, action)
+	var label := keycode_label(key)
+	for spec: Dictionary in _controls_for(game):
+		if spec.action == action and spec.has("mouse"):
+			var mouse: String = {MOUSE_BUTTON_LEFT: "Left Mouse", MOUSE_BUTTON_RIGHT: "Right Mouse", MOUSE_BUTTON_WHEEL_UP: "Wheel Up", MOUSE_BUTTON_WHEEL_DOWN: "Wheel Down"}.get(int(spec.mouse), "Mouse")
+			return mouse if key == UNBOUND else mouse + " / " + label
+	return label
 
 ## Human-readable label for any keycode ("Unbound" for UNBOUND / 0).
 static func keycode_label(keycode: int) -> String:

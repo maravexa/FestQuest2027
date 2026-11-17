@@ -7,10 +7,12 @@ Icon Arena is the Season-25 third-person arena-shooter mini-game in `icon_arena/
 ## Quick Play
 
 The title opens Quick Play with an owned S25 roster operative, mode, map and
-first-/third-person view. Empty or stale selections remain in setup; no match run
+first-/third-person view through actual shared picker grids. Empty or stale selections remain in setup; no match run
 is created until admission succeeds. Squad Roster uses the existing ProfileBar
-editor. Start and Back stay outside the scrolling setup body, and clipped selector
-names have a wrapping full-name label. Shared geometry lives in
+editor. Start and Back stay outside the scrolling setup body. `ia_choice_picker.gd` extends
+the existing `ImagePickerGrid`; its `VirtualAssetGrid` retains artwork loading,
+recycling, directional focus and selection. Names wrap inside the cells. All four
+choices use this adapter, with no dropdowns. Shared menu geometry lives in
 `shared/ui/mini_game_menu_shell.gd`; rules and navigation stay in Arena.
 
 Proving Ground has two AI opponents and an opening attack-weapon orb three metres
@@ -18,12 +20,17 @@ in front of the player. Map `weapon_pickups` positions are optional, validated,
 editable and supported by JSON map conversion. Their weapon comes from the first
 available ranged Icon, falling back to the deployed operative; collecting it does
 not grant a collection card. Death drops retain the attack/defense/ammo contract.
-Pickup collection is once-only and its lifetime freezes with the world.
+Pickup collection is once-only and its lifetime freezes with the world. Visual
+radius is 0.20 m and rotation is 0.35 rad/s; the forgiving 0.7 m collection radius
+is retained. Ability and ammo glows preserve the source element. Soft billboard
+glow reads on Compatibility without postprocess bloom.
 
 ## Match contract
 
 - Card abilities are weapons: ATTACK and DEFENSE slots fire on left-click; Q selects the active slot.
-- Attack type selects the weapon style and ammo pool: melee shotgun, ranged rifle, spell sniper.
+- Attack type selects one presentation: sword (2.5 m strike), bow/arrow, or hands holding elemental energy. Bow and spell have the same 55 m actual range; zoom never changes it.
+- Left mouse fires. Hold right mouse to zoom: bow FOV 45/37.5/30°, spell 25/20/15/10°. Wheel up/down selects a bounded zoom level while held. Sword has no scope. Release, pause, death and focus loss restore the hip FOV. Controller and touch use the same namespaced actions.
+- Weapon and pickup silhouettes are lightweight procedural meshes. Element colours, cores, cones, impacts and registered sounds use existing shared systems.
 - Element, proc, and damage come from the source card; abilities and ammo drop as pickup orbs on death.
 - The pawn supports first-/third-person camera modes and uses the shared locomotion motor in aim mode.
 
@@ -50,7 +57,7 @@ Gameplay reads namespaced actions for analog movement, camera look, fire, swap, 
 The shared touch adapter supports independent held movement, aiming and action fingers; pause,
 focus loss and removal release touch intent. The pause/menu Help entry describes each input device.
 The optional 3D renderer consumes per-game shadow, object shadow, AA and atmospheric fog settings;
-Compatibility FXAA requests fall back to 2x MSAA. Particle Off retains simple hit/tracer feedback.
+Compatibility FXAA requests fall back to 2x MSAA. Particle Off retains simple arrow/energy flight and hit feedback.
 
 The profile-owned run receipt is captured at launch and settled before showing results. Failed saves
 provide Retry Save and an explicit Leave Without Saving. Menu navigation does not settle again.
@@ -64,8 +71,8 @@ required; headless checks are not device certification.
 spawns, deaths, pickups and the terminal result. It uses registered AudioMgr cues,
 authored cast/hit/spawn metadata and explicit silence. SFX belong to the scene;
 leaving restores prior music. Shared 3D cores/cones/impact palettes use the Arena
-quality setting and weapon scale/shape. Editable 2D particle preset IDs are not a
-3D preset adapter; impact `__none__` is respected. Off retains simple tracers and
+quality setting and weapon scale/element. Editable 2D particle preset IDs are not a
+3D preset adapter; impact `__none__` is respected. Off retains simple arrow/energy flight and
 hit markers. Audio is the existing nonpositional shared mix.
 
 The third-person spring arm extends behind the operative; the camera initializes
@@ -82,12 +89,16 @@ interaction pipeline from balance; it does not award kills or invoke terminal
 handlers to manufacture victory. It also checks cover, focus/pickup pause, duplicate
 collection, registered cues and Effects Off feedback.
 
-`arena_rendered --visible` records main/setup/touch-match/pause at four requested
+`arena_rendered --visible` records 51 captures of main, sparse/dense setup, scrolled
+options, touch match, pause and first-person weapon silhouettes at four requested
 landscape window sizes and normal/enlarged text simulation. It logs actual canvas
-sizes and checks full-name reflow, bounded selectors, reachable actions, touch/HUD
+sizes and checks actual picker-script inheritance, full-name reflow, narrow-host
+column changes, logical focus, GUI selection, reopening, reachable actions, touch/HUD
 separation and third-person camera placement. Headless and prepared-source captures
 with primitive model fallbacks do not certify authored avatar assets, physical
 Android/controller behavior, audible mix, sustained performance or balanced AI.
 Bots still use direct pursuit without path planning; general cover navigation and
 arena-edge recovery remain prototype limitations. No active-match process recovery
 is claimed. See [ADR 0204](../../architecture/decisions/0204-arena-quickplay-foundation.md).
+
+The input/picker follow-up is governed by [ADR 0206](../../architecture/decisions/0206-arena-weapon-input-and-pickers.md).

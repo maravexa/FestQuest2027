@@ -14,6 +14,8 @@ const TEXT_CONTEXT: StringName = &"arena_play"
 
 signal setup_failed(reason: String)
 
+var _view_weapon: Node3D
+var _view_weapon_source: IAWeapon
 var _presenter: Node
 
 signal match_finished(map_id: StringName, won: bool)
@@ -139,6 +141,7 @@ func setup(cfg: Dictionary) -> void:
 		&"arena_fire": "Fire", &"arena_jump": "Jump", &"arena_ability": "Swap",
 		&"arena_roll": "Roll", &"arena_sprint": "Sprint", &"arena_crouch": "Crouch",
 		&"arena_pause": "Pause", &"arena_scoreboard": "Scores",
+		&"arena_zoom": "Zoom", &"arena_zoom_in": "Zoom +", &"arena_zoom_out": "Zoom −",
 	}, [&"arena_look_left", &"arena_look_right", &"arena_look_up", &"arena_look_down"])
 
 	_touch.visibility_changed.connect(_layout_device_hud)
@@ -308,6 +311,7 @@ func _refresh_hud() -> void:
 
 
 func _on_player_fired(_origin: Vector3, _dir: Vector3, weapon: IAWeapon) -> void:
+	if _view_weapon != null: _view_weapon.strike()
 	_set_log("Fired %s." % (weapon.display_name if weapon != null else "weapon"))
 	_refresh_hud()
 
@@ -318,6 +322,7 @@ func _on_player_fired(_origin: Vector3, _dir: Vector3, weapon: IAWeapon) -> void
 
 func _process(_delta: float) -> void:
 	_refresh_hud()
+	_refresh_view_weapon()
 	if not _ended and _pause_overlay == null and Input.is_action_just_pressed(&"arena_pause"):
 		_show_pause_menu()
 	if not _ended and _pause_overlay == null:
@@ -659,3 +664,19 @@ func _notification(what: int) -> void:
 func _settle(won: bool) -> void:
 	if _settlement.get("saved", false): return
 	_settlement = IconArenaSaveManager.settle_run(_run, won)
+
+func _refresh_view_weapon() -> void:
+	if _world == null or _rig == null: return
+	var pawn := _world.player_pawn
+	if pawn == null: return
+	if _view_weapon_source != pawn.active_weapon:
+		if _view_weapon != null: _view_weapon.queue_free()
+		_view_weapon_source = pawn.active_weapon
+		_view_weapon = preload("res://icon_arena/scripts/render/ia_weapon_visual.gd").new()
+		_view_weapon.setup(_view_weapon_source)
+		_rig.get_camera().add_child(_view_weapon)
+		_view_weapon.position = Vector3(0.25, -0.30, -0.7)
+		_view_weapon.scale = Vector3.ONE * 0.48
+	var first_person := _view_mode == IATPSCameraRig.ViewMode.FIRST_PERSON
+	_view_weapon.visible = first_person and pawn.is_alive() and not _rig.is_zoomed()
+	if pawn._held_visual != null: pawn._held_visual.visible = not first_person and pawn.is_alive()

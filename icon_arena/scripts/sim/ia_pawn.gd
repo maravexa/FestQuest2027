@@ -14,14 +14,14 @@
 ## derived from the card's abilities (IAWeapon.from_card_ability): an ATTACK slot (the card's attack
 ## ability) and a DEFENSE slot (its defense ability). One slot is ACTIVE (swap with Q); the active
 ## weapon fires with LEFT-CLICK at its fire rate until the matching AMMO POOL runs dry. Ammo is held
-## per type (MELEE / RANGED / SPELL) on the pawn — a shotgun draws melee ammo, a rifle ranged, a sniper
-## spell. On death the pawn drops both abilities (red/blue orbs) + an ammo orb for the active type; a
+## per type (MELEE / RANGED / SPELL) on the pawn — a sword draws melee ammo, a bow ranged, and energy hands
+## spell. On death the pawn drops both abilities (elemental orbs) + an ammo orb for the active type; a
 ## picked-up orb replaces the walker's matching slot (equip_attack_weapon / equip_defense_weapon).
 class_name IAPawn
 extends CharacterBody3D
 
 ## Emitted for each pellet fired (so the world/HUD can react). `origin`/`dir` are the hitscan ray;
-## `weapon` is the IAWeapon that fired (a shotgun emits several in one trigger pull).
+## `weapon` is the IAWeapon that fired (one resolved ray per strike).
 signal shot_started(weapon: IAWeapon)
 
 signal fired(origin: Vector3, dir: Vector3, weapon: IAWeapon)
@@ -69,6 +69,7 @@ var _model: Node3D = null
 var _animator: HumanoidAnimator = null    # null for primitive models — null-check every use
 var _motor: CharacterMotor = null         # shared locomotion core (AIM facing)
 var _back_attachment: Node3D = null       # holster anchor on the pawn's back
+var _held_visual: Node3D
 var _holster_model: Node3D = null         # the slung (inactive-slot) weapon's placeholder model
 var _fire_cd: float = 0.0                  # seconds until the next shot is allowed
 var _aim_dir: Vector3 = Vector3.FORWARD    # world-space aim direction shots travel (set by input)
@@ -153,13 +154,13 @@ func equip_from_card(card: CardDefinition) -> void:
 	_refresh_holster_model()
 
 
-## Replace the ATTACK slot with a picked-up ability weapon (from a red orb).
+## Replace the ATTACK slot with a picked-up ability weapon (from an elemental attack orb).
 func equip_attack_weapon(w: IAWeapon) -> void:
 	attack_weapon = w
 	_refresh_holster_model()
 
 
-## Replace the DEFENSE slot with a picked-up ability weapon (from a blue orb).
+## Replace the DEFENSE slot with a picked-up ability weapon (from an elemental defense orb).
 func equip_defense_weapon(w: IAWeapon) -> void:
 	defense_weapon = w
 	_refresh_holster_model()
@@ -180,25 +181,23 @@ func _holstered_weapon() -> IAWeapon:
 	return attack_weapon if active_slot == Slot.DEFENSE else defense_weapon
 
 
-## (Re)build the placeholder model slung on the back attachment for the holstered (inactive) weapon. A
-## cheap low-poly box stands in for the gun mesh (budget: one MeshInstance3D; a box needs no tessellation).
+## Rebuild the active and holstered sword/bow/spell silhouettes when equipment changes.
 func _refresh_holster_model() -> void:
 	if _holster_model != null and is_instance_valid(_holster_model):
 		_holster_model.queue_free()
 		_holster_model = null
 	if _holstered_weapon() == null or _back_attachment == null:
 		return
-	var box := BoxMesh.new()
-	box.size = Vector3(0.12, 0.12, 0.7)
-	var mi := MeshInstance3D.new()
-	mi.mesh = box
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.22, 0.24, 0.28)
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_holster_model = mi
+	_holster_model = preload("res://icon_arena/scripts/render/ia_weapon_visual.gd").new()
+	_holster_model.setup(_holstered_weapon())
+	_holster_model.scale = Vector3.ONE * 0.55
 	_back_attachment.add_child(_holster_model)
+	if _held_visual != null: _held_visual.queue_free()
+	_held_visual = preload("res://icon_arena/scripts/render/ia_weapon_visual.gd").new()
+	_held_visual.setup(active_weapon)
+	_held_visual.position = Vector3(0.35, 1.25, -0.4)
+	_held_visual.scale = Vector3.ONE * 0.65
+	add_child(_held_visual)
 
 
 # ---------------------------------------------------------------------------
@@ -292,6 +291,7 @@ func fire() -> bool:
 	_ammo[w.ammo_type] = ammo_for(w.ammo_type) - 1
 	_fire_cd = 1.0 / maxf(w.fire_rate, 0.01)
 	_play_fire_anim()
+	if _held_visual != null: _held_visual.strike()
 	shot_started.emit(w)
 	_emit_shots(w)
 	return true

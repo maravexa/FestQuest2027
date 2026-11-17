@@ -1,20 +1,14 @@
-## IAWeapon — an Icon Arena ability-weapon: an Icon card ABILITY turned into an old-school arena gun.
-##
-## The shooter redesign drops the Halo-style firearm model (clips / reloads / dual-wield / ADS) for a
-## Quake/Doom/Unreal feel: there is no reloading — a weapon just fires at its fire rate until its ammo
-## pool (held on the pawn, per ammo type) runs dry. There are no authored "guns" either; every weapon is
-## derived from a card's attack or defense ability, so the projectile element, proc chance, and the
-## damage/speed stats are the card's own (via the shared CardStatProfile kernel).
-##
-## The ability's AttackType fixes the weapon STYLE (and its ammo type):
-##   • MELEE  → SHOTGUN  — short range, a spread of pellets per shot, moderate fire rate.
-##   • RANGED → RIFLE    — medium range, a single accurate round, fast fire rate.
-##   • SPELL  → SNIPER   — long range, a single high-damage round, slow fire rate.
-##
-## Attack abilities fill the ATTACK slot; defense abilities the DEFENSE slot (is_defense). On death a
-## pawn drops both as pickup orbs (red = attack, blue = defense) that replace the walker's matching slot.
+## Card-derived sword, bow and spell weapons. Zoom changes FOV, never reach.
 class_name IAWeapon
 extends Resource
+
+const DISTANCE_RANGE := 55.0
+
+func zoom_levels() -> Array[float]:
+	match ammo_type:
+		Constants.AttackType.RANGED: return [45.0, 37.5, 30.0]
+		Constants.AttackType.SPELL: return [25.0, 20.0, 15.0, 10.0]
+	return []
 
 @export_group("Identity")
 ## Stable id for the weapon (derived from the source card + slot). StringName for fast comparison.
@@ -22,13 +16,13 @@ extends Resource
 @export var display_name: String = "Ability"
 ## The card this ability-weapon was derived from (portrait / provenance).
 @export var source_card_id: StringName = &""
-## True when this weapon came from a DEFENSE ability (blue orb / defense slot); false = attack (red orb).
+## True for a defense-slot ability; false for attack. Glow always comes from element.
 @export var is_defense: bool = false
 
 @export_group("Ammo / style")
 ## Which ammo pool this weapon draws from (also its firing STYLE): MELEE / RANGED / SPELL.
 @export var ammo_type: Constants.AttackType = Constants.AttackType.MELEE
-## Pellets emitted per trigger pull (>1 = shotgun spread). One round of ammo is spent regardless.
+## Rays per strike (one for all three supported weapon styles). One ammo unit per strike.
 @export var pellets: int = 1
 ## Half-angle of the pellet spread cone in degrees (0 = pin-point accurate).
 @export var spread_deg: float = 0.0
@@ -89,8 +83,7 @@ static func from_card_ability(card: CardDefinition, is_defense: bool) -> IAWeapo
 	w.range = style["range"]
 	w.pellets = style["pellets"]
 	w.spread_deg = style["spread_deg"]
-	# `damage` is PER PELLET, so a shotgun's total-on-target stays ~= the card stat (spread across its
-	# pellets) instead of hitting N× harder than the single-round rifle / sniper.
+	# Damage per strike derives from the shared card stat.
 	w.damage = maxi(ceili(float(base_damage) / float(maxi(w.pellets, 1))), 1)
 	# Fire rate: the style base nudged slightly by the card's speed stat (a faster Icon cycles faster).
 	var speed: int = maxi(card.speed, 1) if card != null else 1
@@ -107,30 +100,30 @@ func make_instance() -> IAWeapon:
 	return duplicate(true) as IAWeapon
 
 
-## Short style tag for the HUD: SHOTGUN / RIFLE / SNIPER.
+## Short style tag for the HUD: SWORD / BOW / SPELL.
 func style_label() -> String:
 	match ammo_type:
 		Constants.AttackType.RANGED:
-			return "RIFLE"
+			return "BOW"
 		Constants.AttackType.SPELL:
-			return "SNIPER"
+			return "SPELL"
 		_:
-			return "SHOTGUN"
+			return "SWORD"
 
 
 # ---------------------------------------------------------------------------
-# Style / ammo tables (keyed by AttackType) — the whole gun feel lives here.
+# Style / ammo tables (keyed by AttackType) — the three weapon styles lives here.
 # ---------------------------------------------------------------------------
 
-## Firing style for an AttackType: range / fire_rate / pellets / spread. MELEE = shotgun default.
+## Firing style for an AttackType: range / fire_rate / pellets / spread. MELEE is a single short-range strike.
 static func _style_for(atype: int) -> Dictionary:
 	match atype:
 		Constants.AttackType.RANGED:
-			return {"range": 55.0, "fire_rate": 8.0, "pellets": 1, "spread_deg": 1.5}
+			return {"range": DISTANCE_RANGE, "fire_rate": 2.0, "pellets": 1, "spread_deg": 0.0}
 		Constants.AttackType.SPELL:
-			return {"range": 200.0, "fire_rate": 1.1, "pellets": 1, "spread_deg": 0.0}
+			return {"range": DISTANCE_RANGE, "fire_rate": 1.1, "pellets": 1, "spread_deg": 0.0}
 		_:
-			return {"range": 12.0, "fire_rate": 2.0, "pellets": 6, "spread_deg": 9.0}
+			return {"range": 2.5, "fire_rate": 2.0, "pellets": 1, "spread_deg": 0.0}
 
 
 ## The three ammo types, in HUD order.

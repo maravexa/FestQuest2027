@@ -159,7 +159,7 @@ CHECKS = {
     "asset_picker_virtualization": (["tools/verify_asset_picker_virtualization.tscn"], r"^ASSET PICKER VIRTUALIZATION: PASS \(0 failures\)$"),
     "brawl_rendered": (["tools/verify_brawl_rendered.tscn"], r"^BRAWL RENDERED: 0 failures$"),
     "brawl_slice": (["tools/verify_brawl_slice.tscn"], r"^BRAWL SLICE: [0-9]+ checks; 0 failures$"),
-    "arena_rendered": (["tools/verify_arena_rendered.tscn"], r"^ARENA RENDERED: PASS \(32 captures; 0 failures\)$"),
+    "arena_rendered": (["tools/verify_arena_rendered.tscn"], r"^ARENA RENDERED: PASS \(51 captures; 0 failures\)$"),
     "arena_quickplay_smoke": (["tools/verify_arena_quickplay_smoke.tscn"], r"^ARENA QUICKPLAY SMOKE: PASS \(0 failures\)$"),
     "arena_brawl_runtime": (["tools/verify_arena_brawl_runtime.tscn"], r"^ARENA BRAWL RUNTIME: PASS \(0 failures\)$"),
     "empire_rendered": (["tools/verify_empire_rendered.tscn"], r"^EMPIRE RENDERED: PASS \(0 failures\)$"),

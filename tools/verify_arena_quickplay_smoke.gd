@@ -43,7 +43,7 @@ func _run() -> void:
 	CardCollectionMgr.add_card(icons[0].id, "verification")
 	IconArenaSaveManager.set_deck([player_card.id])
 	menu._refresh_operatives()
-	menu._view_opt.select(1)
+	menu._view_picker.set_selected_path("1")
 	await frames()
 	await capture("quickplay")
 	menu._start.pressed.emit()
@@ -61,6 +61,8 @@ func _run() -> void:
 		if child is IAPickup: opening = child
 	check(opening != null, "Authored starting orb exists")
 	var lifetime_before := opening._remaining
+	check(IAPickup.ORB_RADIUS == 0.20 and IAPickup.SPIN_SPEED < 0.5, "Pickup is small with slow rotation")
+	check(opening._tint().is_equal_approx(ElementPalette.for_element(opening.weapon.element).core_color()), "Pickup glow comes from its element")
 	match_view._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
 	await frames(12)
 	check(is_equal_approx(opening._remaining, lifetime_before), "Pause freezes pickup lifetime")
@@ -76,6 +78,7 @@ func _run() -> void:
 	check(collected == 1 and match_view._presenter.pickups >= 1, "Movement collects starting weapon through Area3D once")
 	check(player.attack_weapon.source_card_id != &"" and player.active_ammo() > 0, "Collected weapon retains card provenance and usable ammo")
 	check(world.dummies[0].position.distance_squared_to(origin) > 0.01, "AI moves through production locomotion")
+	await controls_contract(match_view)
 	# Cover must stop a real input-driven shot before target damage.
 	player.position = Vector3(0, 0, 18)
 	world.dummies[0].position = Vector3(0, 0, 10)
@@ -83,9 +86,9 @@ func _run() -> void:
 	var protected_health := world.dummies[0].current_hp + world.dummies[0].current_shield
 	match_view._rig.add_look(Vector2(match_view._rig._yaw, -match_view._rig._pitch) / IATPSCameraRig.LOOK_SENSITIVITY)
 	await frames(8)
-	Input.action_press(&"arena_fire")
+	mouse_button(MOUSE_BUTTON_LEFT, true)
 	await frames(20)
-	Input.action_release(&"arena_fire")
+	mouse_button(MOUSE_BUTTON_LEFT, false)
 	check(world.dummies[0].current_hp + world.dummies[0].current_shield == protected_health, "Cover blocks actual hitscan damage")
 	# Controlled lane setup avoids measuring aim skill or pathfinding in this smoke.
 	player.position = Vector3(10, 0, 20)
@@ -116,10 +119,10 @@ func _run() -> void:
 			var yaw := atan2(-direction.x, -direction.z)
 			var pitch := -atan2(direction.y, Vector2(direction.x, direction.z).length())
 			rig.add_look(Vector2(-wrapf(yaw - rig._yaw, -PI, PI), pitch - rig._pitch) / rig.LOOK_SENSITIVITY)
-			Input.action_press(&"arena_fire")
-		else: Input.action_release(&"arena_fire")
+			mouse_button(MOUSE_BUTTON_LEFT, true)
+		else: mouse_button(MOUSE_BUTTON_LEFT, false)
 		await frames(1)
-	Input.action_release(&"arena_fire")
+	mouse_button(MOUSE_BUTTON_LEFT, false)
 	check(match_view._presenter.shots > 0 and match_view._presenter.hits > 0, "Real input spends ammunition and resolves hits")
 	check(player.active_ammo() < ammo_before or player.deaths > 0, "Firing consumes ammunition")
 	print("Arena score evidence: player=%d deaths=%d bots=%s" % [player.kills, player.deaths, world.dummies.map(func(p: IAPawn): return p.kills)])
@@ -172,7 +175,7 @@ func capture(label: String) -> void:
 	if destination != "": get_viewport().get_texture().get_image().save_png(destination.path_join("arena_" + label + ".png"))
 
 func finish() -> void:
-	Input.action_release(&"arena_fire")
+	mouse_button(MOUSE_BUTTON_LEFT, false)
 	Input.action_release(&"arena_move_forward")
 	if is_instance_valid(menu): menu.queue_free()
 	await frames()
@@ -181,3 +184,132 @@ func finish() -> void:
 	UnitModelFactory._cache.clear()
 	print("ARENA QUICKPLAY SMOKE: %s (%d failures)" % ["PASS" if failures == 0 else "FAIL", failures])
 	AudioMgr.request_quit(0 if failures == 0 else 1)
+
+func mouse_button(button: MouseButton, pressed: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.pressed = pressed
+	Input.parse_input_event(event)
+
+func controls_contract(match_view: IAMatchController) -> void:
+	var pawn := match_view._world.player_pawn
+	var rig := match_view._rig
+	var original := pawn.attack_weapon
+	var world := match_view._world
+	world.set_physics_process(false)
+	var before := pawn.active_ammo()
+	mouse_button(MOUSE_BUTTON_LEFT, true)
+	await frames(2)
+	mouse_button(MOUSE_BUTTON_LEFT, false)
+	check(pawn.active_ammo() < before, "Actual left mouse event fires the bound action")
+	for type: int in IAWeapon.ammo_types():
+		var card := pawn.definition.duplicate(true) as CardDefinition
+		card.attack_ability = card.attack_ability.duplicate(true)
+		card.attack_ability.attack_type = type
+		card.attack_ability.element = Constants.ElementType.FIRE
+		card.attack_ability.cast_sound_id = &""
+		card.attack_ability.sound_effect_id = &""
+		card.attack_ability.impact_particle_id = &""
+		var weapon := IAWeapon.from_card_ability(card, false)
+		pawn.equip_attack_weapon(weapon)
+		await frames(2)
+		check(pawn._held_visual.weapon == weapon, "Held visual tracks active weapon")
+		mouse_button(MOUSE_BUTTON_RIGHT, true)
+		await frames(2)
+		var initial := rig._current_fov
+		mouse_button(MOUSE_BUTTON_WHEEL_UP, true)
+		mouse_button(MOUSE_BUTTON_WHEEL_UP, false)
+		await frames(2)
+		if type == Constants.AttackType.MELEE:
+			check(not rig.is_zoomed() and weapon.range == 2.5 and weapon.pellets == 1, "Sword is short range with no scope or shotgun spread")
+		else:
+			check(rig._current_fov < initial and weapon.range == IAWeapon.DISTANCE_RANGE, "Wheel tightens applicable zoom without extending reach")
+			check(initial == (45.0 if type == Constants.AttackType.RANGED else 25.0), "Bow medium zoom and spell sniper zoom")
+			for i: int in 12:
+				mouse_button(MOUSE_BUTTON_WHEEL_UP, true); mouse_button(MOUSE_BUTTON_WHEEL_UP, false)
+			await frames(2)
+			check(rig._current_fov == weapon.zoom_levels().back(), "Zoom clamps at supported maximum")
+		mouse_button(MOUSE_BUTTON_RIGHT, false)
+		await frames(2)
+		check(not rig.is_zoomed(), "Releasing right mouse restores hip FOV")
+		# Actual resolved rays stop at each weapon's own reach; no damage beyond it.
+		pawn.position = Vector3(20, 0, 20)
+		var target: IAPawn = world.dummies[0]
+		world.dummies[1].position = Vector3(-25, 0, -25)
+		target.current_hp = 10000
+		target.current_shield = 0
+		for inside: bool in [false, true]:
+			target.position = pawn.position + Vector3(0, 0, -(weapon.range - 1.0 if inside else weapon.range + 2.0))
+			await frames(2)
+			var hp := target.current_hp
+			pawn._fire_cd = 0
+			pawn.set_aim_dir(Vector3.FORWARD)
+			# The same pawn.fire and world physics ray used by the input-driven victory.
+			pawn.fire()
+			check((target.current_hp < hp) == inside, "Actual strike respects %s range boundary" % weapon.style_label())
+		if type == Constants.AttackType.SPELL:
+			check(heard.has(&"attack_fire"), "Shared elemental sound fallback dispatches")
+			check(world.get_children().any(func(n: Node) -> bool: return n is CPUParticles3D), "Shared elemental particle presentation emits")
+			weapon.cast_sound_id = &"__none__"
+			weapon.sound_effect_id = &"__none__"
+			weapon.impact_particle_id = &"__none__"
+			var sound_count := heard.size()
+			pawn._fire_cd = 0
+			pawn.fire()
+			check(heard.size() == sound_count, "Explicit authored silence is preserved")
+		if type == Constants.AttackType.MELEE:
+			match_view._view_mode = IATPSCameraRig.ViewMode.THIRD_PERSON
+			match_view._apply_view_mode()
+			target.position = pawn.position + Vector3(0, 0, -1.8)
+			rig._yaw = 0.0
+			rig._pitch = 0.02
+			rig.follow(pawn.position, 1.0)
+			await frames(4)
+			var hp := target.current_hp
+			pawn._fire_cd = 0
+			mouse_button(MOUSE_BUTTON_LEFT, true)
+			await frames(2)
+			mouse_button(MOUSE_BUTTON_LEFT, false)
+			check(target.current_hp < hp, "Third-person left click sword converges ahead of the pawn")
+			match_view._view_mode = IATPSCameraRig.ViewMode.FIRST_PERSON
+			match_view._apply_view_mode()
+		target.current_hp = target.max_hp
+		target.current_shield = target.max_shield
+	pawn.equip_attack_weapon(original)
+	pawn._fire_cd = 0
+	# Real controller trigger events and synthetic touch regions feed the same zoom action.
+	var trigger := InputEventJoypadMotion.new()
+	trigger.axis = JOY_AXIS_TRIGGER_LEFT
+	trigger.axis_value = 1.0
+	Input.parse_input_event(trigger)
+	await frames(2)
+	check(rig.is_zoomed(), "Controller left trigger holds zoom")
+	trigger = InputEventJoypadMotion.new()
+	trigger.axis = JOY_AXIS_TRIGGER_LEFT
+	trigger.axis_value = 0.0
+	Input.parse_input_event(trigger)
+	await frames(2)
+	check(not rig.is_zoomed(), "Controller trigger release clears zoom")
+	match_view._touch.visible = true
+	for i: int in match_view._touch._regions.size():
+		if match_view._touch._regions[i].get("action", &"") == &"arena_zoom": match_view._touch._update_region(i, Vector2.ZERO)
+	await frames(2)
+	check(rig.is_zoomed(), "Touch Zoom holds the same action")
+	match_view._touch.reset()
+	match_view._touch.visible = false
+	await frames(2)
+	check(not rig.is_zoomed(), "Touch release clears zoom")
+	mouse_button(MOUSE_BUTTON_RIGHT, true)
+	await frames(2)
+	pawn._alive = false
+	await frames(2)
+	check(not rig.is_zoomed(), "Death clears zoom FOV")
+	pawn._alive = true
+	mouse_button(MOUSE_BUTTON_RIGHT, false)
+	world.set_physics_process(true)
+	mouse_button(MOUSE_BUTTON_RIGHT, true)
+	await frames(2)
+	match_view._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	await frames(2)
+	check(not rig.is_zoomed() and not Input.is_action_pressed(&"arena_zoom"), "Focus loss clears zoom intent and FOV")
+	match_view._resume_from_pause()

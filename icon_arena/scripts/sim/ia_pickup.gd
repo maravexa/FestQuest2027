@@ -2,8 +2,8 @@
 ##
 ## When an operative dies it drops its abilities as orbs a survivor walks over to grab (Quake-style
 ## weapon drops):
-##   • ATTACK  → a RED  orb carrying the dead operative's attack-slot ability weapon.
-##   • DEFENSE → a BLUE orb carrying its defense-slot ability weapon.
+##   • ATTACK  → an elemental orb carrying the dead operative's attack-slot ability weapon.
+##   • DEFENSE → an elemental orb carrying its defense-slot ability weapon.
 ##   • AMMO    → a neutral orb refilling one ammo type; it floats the matching Icons-TCG badge glyph
 ##               (melee swords / ranged bow / spell pentagram) so the ammo type reads at a glance.
 ##
@@ -21,14 +21,10 @@ enum Kind { ATTACK, DEFENSE, AMMO }
 ## Seconds an ungrabbed orb lingers before despawning.
 const LIFETIME: float = 30.0
 
-## Orb tints: attack = red, defense = blue, ammo = warm neutral.
-const ATTACK_COLOR: Color = Color(0.95, 0.25, 0.22)
-const DEFENSE_COLOR: Color = Color(0.28, 0.5, 0.95)
-const AMMO_COLOR: Color = Color(0.92, 0.86, 0.5)
-
 ## Height the orb floats at (its collision sphere + visual centre) above the drop point.
-const FLOAT_HEIGHT: float = 1.0
-const ORB_RADIUS: float = 0.42
+const FLOAT_HEIGHT: float = 0.65
+const ORB_RADIUS: float = 0.20
+const SPIN_SPEED: float = 0.35
 const PICKUP_RADIUS: float = 0.7
 
 var kind: Kind = Kind.AMMO
@@ -37,6 +33,7 @@ var weapon: IAWeapon = null
 ## Ammo payload (AMMO orbs): which type + how much.
 var ammo_type: int = Constants.AttackType.MELEE
 var ammo_amount: int = 0
+var element: int = Constants.ElementType.PHYSICAL
 
 var _collected := false
 var _remaining := LIFETIME
@@ -58,11 +55,12 @@ static func make_ability(orb_kind: Kind, w: IAWeapon) -> IAPickup:
 
 
 ## Build an ammo orb granting `amount` rounds of `atype`.
-static func make_ammo(atype: int, amount: int) -> IAPickup:
+static func make_ammo(atype: int, amount: int, source_element: int = Constants.ElementType.PHYSICAL) -> IAPickup:
 	var p := IAPickup.new()
 	p.kind = Kind.AMMO
 	p.ammo_type = atype
 	p.ammo_amount = amount
+	p.element = source_element
 	return p
 
 
@@ -105,6 +103,8 @@ func _build_visual() -> void:
 	shell.material_override = _shell_material(_tint())
 	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_bob.add_child(shell)
+	var halo := preload("res://icon_arena/scripts/render/ia_weapon_visual.gd").glow_visual(weapon.element if weapon != null else element, 0.65)
+	_bob.add_child(halo)
 
 	if kind == Kind.AMMO:
 		_build_badge()
@@ -117,6 +117,11 @@ func _build_core() -> void:
 	var element: int = weapon.element if weapon != null else Constants.ElementType.PHYSICAL
 	var core := ProjectileFx3D.build_core_mesh(element, ProjectileShape.Kind.BALL, ORB_RADIUS * 0.7)
 	_bob.add_child(core)
+	if weapon != null:
+		var silhouette := preload("res://icon_arena/scripts/render/ia_weapon_visual.gd").new()
+		silhouette.setup(weapon)
+		silhouette.scale = Vector3.ONE * 0.22
+		_bob.add_child(silhouette)
 
 
 ## A billboarded Icons-TCG badge glyph for the ammo type (so the player can read what ammo it is).
@@ -129,7 +134,7 @@ func _build_badge() -> void:
 	badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	badge.shaded = false
 	badge.no_depth_test = false
-	badge.pixel_size = 0.006
+	badge.pixel_size = 0.0025
 	_bob.add_child(badge)
 
 
@@ -138,18 +143,15 @@ func _shell_material(color: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(color.r, color.g, color.b, 0.4)
+	m.albedo_color = Color(color.r, color.g, color.b, 0.28)
+	m.emission_enabled = true
+	m.emission = color
+	m.emission_energy_multiplier = 1.5
 	return m
 
 
 func _tint() -> Color:
-	match kind:
-		Kind.ATTACK:
-			return ATTACK_COLOR
-		Kind.DEFENSE:
-			return DEFENSE_COLOR
-		_:
-			return AMMO_COLOR
+	return ElementPalette.for_element(weapon.element if weapon != null else element).core_color()
 
 
 func _process(delta: float) -> void:
@@ -160,8 +162,8 @@ func _process(delta: float) -> void:
 	if _bob == null:
 		return
 	_spin += delta
-	_bob.rotation.y = _spin * 1.6
-	_bob.position.y = FLOAT_HEIGHT + sin(_spin * 2.4) * 0.12
+	_bob.rotation.y = _spin * SPIN_SPEED
+	_bob.position.y = FLOAT_HEIGHT + sin(_spin * 1.2) * 0.06
 
 
 # ---------------------------------------------------------------------------
