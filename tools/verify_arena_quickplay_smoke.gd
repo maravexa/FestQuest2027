@@ -96,6 +96,9 @@ func _run() -> void:
 	for i: int in world.dummies.size():
 		world.dummies[i].position = Vector3(10 + i * 3, 0, 12)
 		world.dummies[i].spawn_point = world.dummies[i].position
+	# This interaction smoke keeps the respawn pool in its controlled clear firing lane.
+	# The coliseum fixture separately exercises all eight production gate sites.
+	world.map.spawns = [player.spawn_point,world.dummies[0].spawn_point,world.dummies[1].spawn_point]
 	await frames(20)
 	check(ai_shots > 0, "AI fires real weapons")
 	# Fail the first terminal write without altering simulation or the settled outcome.
@@ -233,7 +236,7 @@ func controls_contract(match_view: IAMatchController) -> void:
 		await frames(2)
 		check(not rig.is_zoomed(), "Releasing right mouse restores hip FOV")
 		# Actual resolved rays stop at each weapon's own reach; no damage beyond it.
-		pawn.position = Vector3(28, 0, 25)
+		pawn.position = Vector3(28, 0, 12)
 		var target: IAPawn = world.dummies[0]
 		world.dummies[1].position = Vector3(-25, 0, -25)
 		target.current_hp = 10000

@@ -20,6 +20,7 @@ signal hit_resolved(position: Vector3, weapon: IAWeapon, damaged: bool)
 signal pawn_spawned(card: CardDefinition)
 signal pawn_killed(victim: IAPawn)
 signal pickup_collected(pickup: IAPickup, pawn: IAPawn)
+signal pawn_respawned(pawn: IAPawn)
 var _ended: bool = false
 var _respawns: Dictionary = {}
 
@@ -29,6 +30,8 @@ const CYCLE_DURATION := 600.0
 const WALL_THICKNESS := 1.0
 const WALL_CLEARANCE := 0.3
 var wall_height := 0.0
+var _coliseum: Node3D
+var _navigation: RefCounted
 var _floor_material: StandardMaterial3D
 var _wall_material: StandardMaterial3D
 
@@ -52,6 +55,7 @@ func build(map_def: IAMapDef, player_card: CardDefinition, dummy_cards: Array, g
 	_build_ground()
 	_build_obstacles()
 	_build_perimeter()
+	_build_navigation()
 	_spawn_player(player_card)
 	_spawn_dummies(dummy_cards)
 	_spawn_starting_pickups(player_card, dummy_cards)
@@ -141,15 +145,21 @@ func required_wall_height() -> float:
 
 func _build_perimeter() -> void:
 	if map == null or map.id != IAMapLibrary.PROVING_GROUND_ID: return
-	var dimensions := map.ground_size if map != null else Vector2(60, 60)
-	wall_height = ceilf(required_wall_height() * 3.0)
-	var half := dimensions * 0.5
-	for side: float in [-1.0, 1.0]:
-		_build_cover_box(Vector3(side * (half.x + WALL_THICKNESS * 0.5), wall_height * 0.5, 0), Vector3(WALL_THICKNESS, wall_height, dimensions.y + WALL_THICKNESS * 2.0), true)
-		_build_cover_box(Vector3(0, wall_height * 0.5, side * (half.y + WALL_THICKNESS * 0.5)), Vector3(dimensions.x + WALL_THICKNESS * 2.0, wall_height, WALL_THICKNESS), true)
+	_coliseum = preload("res://icon_arena/scripts/render/ia_coliseum.gd").new()
+	_coliseum.name = "Coliseum"
+	add_child(_coliseum)
+	# The high outer wall also clears a forced launch from the inaccessible box roof.
+	wall_height = maxf(22.0, ceilf(required_wall_height()*3.0))
+	_coliseum.build(minf(map.ground_size.x,map.ground_size.y)*0.5,wall_height,_wall_material,_floor_material)
+
+func _build_navigation() -> void:
+	if _coliseum == null: return
+	_navigation = preload("res://icon_arena/scripts/sim/ia_ground_navigation.gd").new()
+	_navigation.build(map,_coliseum.apothem,_coliseum.navigation_blockers)
 
 
 func _build_ground() -> void:
+	if map != null and map.id == IAMapLibrary.PROVING_GROUND_ID: return # Coliseum owns the octagonal floor.
 	var size: Vector2 = map.ground_size if map != null else Vector2(60.0, 60.0)
 	var plane := PlaneMesh.new()
 	plane.size = size
@@ -222,7 +232,7 @@ func _spawn_player(card: CardDefinition) -> void:
 func _spawn_dummies(dummy_cards: Array) -> void:
 	if map == null:
 		return
-	var spawns: Array[Vector3] = map.dummy_spawns()
+	var spawns: Array[Vector3] = IAMapLibrary.opponent_spawns(map)
 	if spawns.is_empty(): spawns = [Vector3(5, 0, 5), Vector3(-5, 0, -5)]
 	for i: int in spawns.size():
 		var card: CardDefinition = null
@@ -241,6 +251,7 @@ func _spawn_pawn(card: CardDefinition, pos: Vector3, is_player: bool) -> IAPawn:
 	var spawn: Vector3 = Vector3(pos.x, GROUND_Y, pos.z)
 	p.global_position = spawn
 	p.spawn_point = spawn
+	_face_spawn_inward(p)
 	# Every operative starts "as itself": its two ability-weapons are derived from its own card.
 	p.equip_from_card(card)
 	pawn_spawned.emit(card)
@@ -360,11 +371,13 @@ func _physics_process(delta: float) -> void:
 	if _ended: return
 	time_of_day = fposmod(time_of_day + delta / CYCLE_DURATION, 1.0)
 	_update_lighting()
-	var half := (map.ground_size if map != null else Vector2(60, 60)) * 0.5
 	for pawn: IAPawn in all_pawns():
-		if wall_height > 0 and pawn.is_alive() and (absf(pawn.position.x) > half.x + 2 or absf(pawn.position.z) > half.y + 2 or pawn.position.y < -5):
-			pawn.position = pawn.spawn_point
+		var escaped: bool = _coliseum != null and not _coliseum.inside(pawn.position,_coliseum.outer_apothem+2.0)
+		if _coliseum != null and pawn.is_alive() and (escaped or pawn.position.y < -5):
+			pawn.position = _safe_respawn(pawn) if _coliseum != null else pawn.spawn_point
 			pawn.velocity = Vector3.ZERO
+			_face_spawn_inward(pawn)
+			pawn_respawned.emit(pawn)
 	if mode != null:
 		mode.tick(delta)
 		if mode.is_over():
@@ -378,7 +391,12 @@ func _physics_process(delta: float) -> void:
 			continue
 		_respawns[pawn] -= delta
 		if _respawns[pawn] <= 0.0:
+			if _coliseum != null:
+				pawn.spawn_point = _safe_respawn(pawn)
 			pawn.respawn()
+			_face_spawn_inward(pawn)
+			if _navigation != null: _navigation.forget(pawn)
+			pawn_respawned.emit(pawn)
 			pawn_spawned.emit(pawn.definition)
 			_respawns.erase(pawn)
 	for d: IAPawn in dummies:
@@ -393,9 +411,13 @@ func _physics_process(delta: float) -> void:
 			d.set_aim_yaw(atan2(-planar.x, -planar.z))
 			d.set_aim_dir(direction.normalized())
 		var reach: float = d.active_weapon.range if d.active_weapon != null else 5.0
-		d.step_locomotion(planar.normalized() if planar.length() > minf(reach * 0.5, 8.0) else Vector3.ZERO, false, false, false, delta)
+		var clear_shot := _has_clear_shot(d,target) if _navigation != null else true
+		var move := planar.length() > minf(reach*0.5,8.0) or not clear_shot
+		var desired := Vector3.ZERO
+		if move: desired = _navigation.direction_for(d,target.position,delta) if _navigation != null else planar.normalized()
+		d.step_locomotion(desired,false,false,false,delta)
 		if d.active_ammo() <= 0: d.swap_weapon()
-		if planar.length() <= reach: d.fire()
+		if planar.length() <= reach and clear_shot: d.fire()
 
 func _nearest_foe(shooter: IAPawn) -> IAPawn:
 	var nearest: IAPawn = null
@@ -407,3 +429,47 @@ func _nearest_foe(shooter: IAPawn) -> IAPawn:
 			distance = candidate
 			nearest = pawn
 	return nearest
+
+
+func _face_spawn_inward(pawn: IAPawn) -> void:
+	if _coliseum == null: return
+	var inward := -Vector3(pawn.position.x,0,pawn.position.z).normalized()
+	pawn.rotation.y = atan2(-inward.x,-inward.z)
+	pawn.set_aim_yaw(pawn.rotation.y)
+	pawn.set_aim_dir(inward)
+
+func _has_clear_shot(shooter: IAPawn, target: IAPawn) -> bool:
+	var ray := PhysicsRayQueryParameters3D.create(shooter.position+Vector3.UP*1.5,target.position+Vector3.UP*1.5)
+	ray.collide_with_areas = false
+	ray.exclude = [shooter.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	return hit.is_empty() or hit.get("collider") == target
+
+func _spawn_clear(point: Vector3, pawn: IAPawn) -> bool:
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.55
+	shape.height = 1.9
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = shape
+	query.transform = Transform3D(Basis.IDENTITY,point+Vector3.UP*1.0)
+	query.collide_with_areas = false
+	query.collision_mask = 1
+	query.exclude = [pawn.get_rid()]
+	return get_world_3d().direct_space_state.intersect_shape(query,1).is_empty()
+
+func _safe_respawn(pawn: IAPawn) -> Vector3:
+	if map == null or map.spawns.is_empty(): return pawn.spawn_point
+	var best := pawn.spawn_point
+	var best_score := -INF
+	var first := (map.spawns.find(pawn.spawn_point)+1)%map.spawns.size()
+	for offset: int in map.spawns.size():
+		var point: Vector3 = map.spawns[(first+offset)%map.spawns.size()]
+		if not _spawn_clear(point,pawn): continue
+		var closest := 1000.0
+		for foe: IAPawn in all_pawns():
+			if foe == pawn or not foe.is_alive(): continue
+			closest = minf(closest,point.distance_to(foe.position))
+		if closest > best_score:
+			best_score = closest
+			best = point
+	return best

@@ -135,7 +135,9 @@ func _run() -> void:
 			var match_view: IAMatchController = menu._match_instance
 			if match_view._pause_overlay != null: match_view._resume_from_pause()
 			for frame: int in 12: await get_tree().physics_frame
-			check(match_view._rig.get_camera_position().z - match_view._world.player_pawn.global_position.z > 2.0, "Third-person camera stays behind operative")
+			var rig := match_view._rig
+			var backward := Vector3(sin(rig.get_yaw()),0,cos(rig.get_yaw()))
+			check((rig.get_camera_position()-match_view._world.player_pawn.global_position).dot(backward)>2.0,"Third-person camera stays behind operative in its current heading")
 			match_view._touch.visible = true
 			match_view._layout_device_hud()
 			await frames()

@@ -273,7 +273,7 @@ func _refresh_admission() -> void:
 	_summary_title.text = IAModeRegistry.display_name(_mode_id)
 	var map := IAMapLibrary.get_map_def(_map_id)
 	_summary_map.text = map.display_name if map != null else "No arena available"
-	var bots := maxi(1, map.spawns.size() - 1) if map != null else 0
+	var bots := maxi(1, IAMapLibrary.opponent_spawns(map).size()) if map != null else 0
 	_summary_rules.text = "%d AI opponents\n10 kills to win · 5-minute limit" % bots if _mode_id == &"deathmatch" else "%d AI opponents\nPractice only · No progression\nLeave the match through Pause" % bots
 	_summary_view.text = "Third-person camera" if _view_mode == 0 else "First-person camera"
 	_admission.text = "Choose an owned Season 25 Icon in Squad Roster before starting." if _selected_operative() == &"" else "No arena is available." if _map_id == &"" else "Walk over glowing weapon pickups to collect abilities."

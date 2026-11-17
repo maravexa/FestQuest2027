@@ -98,8 +98,8 @@ static func _build_default(id: StringName) -> IAMapDef:
 # Code-default map
 # ---------------------------------------------------------------------------
 
-## A flat 60×60 proving ground with four box-cover blocks, two spawns (player + one dummy region),
-## two command posts, and two flags — enough to exercise spawning / cover / mode markers.
+## The coliseum floor spans 60 m across opposite sides, with eight gate-backed spawn sites.
+## The architecture owner builds seating and the central ramped platform.
 static func _proving_ground() -> IAMapDef:
 	var m := IAMapDef.new()
 	m.id = PROVING_GROUND_ID
@@ -111,17 +111,29 @@ static func _proving_ground() -> IAMapDef:
 		{"pos": Vector3(12.0, 1.0, 6.0), "size": Vector3(4.0, 2.0, 4.0)},
 		{"pos": Vector3(0.0, 1.5, 14.0), "size": Vector3(8.0, 3.0, 2.0)},
 		{"pos": Vector3(0.0, 1.5, -14.0), "size": Vector3(8.0, 3.0, 2.0)},
+		{"pos": Vector3(-15.0, 0.45, -8.0), "size": Vector3(5.0, 0.9, 5.0)},
+		{"pos": Vector3(15.0, 0.6, 8.0), "size": Vector3(5.0, 1.2, 5.0)},
+		{"pos": Vector3(-8.0, 0.65, 7.0), "size": Vector3(1.2, 1.3, 6.0)},
+		{"pos": Vector3(8.0, 0.65, -7.0), "size": Vector3(1.2, 1.3, 6.0)},
+		{"pos": Vector3(-14.0, 0.7, 6.0), "size": Vector3(5.0, 1.4, 1.2)},
+		{"pos": Vector3(14.0, 0.7, -6.0), "size": Vector3(5.0, 1.4, 1.2)},
 	]
-	m.spawns = [
-		Vector3(0.0, 0.0, 22.0),    # player
-		Vector3(-6.0, 0.0, -22.0),  # dummy
-		Vector3(6.0, 0.0, -22.0),   # dummy
-	]
+	for side: int in 8:
+		var angle := side * TAU / 8.0
+		m.spawns.append(Vector3(sin(angle),0,cos(angle))*26.0)
 	m.command_posts = [Vector3(-16.0, 0.0, 0.0), Vector3(16.0, 0.0, 0.0)]
 	m.flags = [Vector3(0.0, 0.0, 24.0), Vector3(0.0, 0.0, -24.0)]
-	m.weapon_pickups = [Vector3(0, 0, 19)]
+	m.weapon_pickups = [Vector3(0, 0, 23)]
 	m.default_mode = &"deathmatch"
 	return m
+
+
+## Eight sites need not mean eight animated combatants on a phone. Quick Play retains two AI;
+## all gate sites participate in safe respawn selection. Custom-map occupancy remains unchanged.
+static func opponent_spawns(map: IAMapDef) -> Array[Vector3]:
+	if map.id == PROVING_GROUND_ID and map.spawns.size() == 8:
+		return [map.spawns[3],map.spawns[5]]
+	return map.dummy_spawns()
 
 
 # ---------------------------------------------------------------------------

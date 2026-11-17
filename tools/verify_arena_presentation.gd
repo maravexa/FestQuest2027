@@ -265,8 +265,8 @@ func verify_lighting(world: IAWorld) -> void:
 	sun.queue_free()
 	environment.queue_free()
 func verify_walls(world: IAWorld, pawn: IAPawn) -> void:
-	var walls := world.get_children().filter(func(n: Node) -> bool: return n is StaticBody3D and n.get_meta("perimeter",false))
-	check(walls.size() == 4 and world.wall_height >= world.required_wall_height()*3, "Four visible collidable walls exceed triple escape envelope")
+	var walls: Array = world._coliseum.wall_bodies
+	check(walls.size() == 8 and world.wall_height >= world.required_wall_height()*3, "Eight visible collidable walls exceed triple escape envelope")
 	pawn.position = Vector3(20,0,20)
 	await physics(2)
 	for i: int in 4:
@@ -286,11 +286,11 @@ func verify_walls(world: IAWorld, pawn: IAPawn) -> void:
 		for i: int in 100:
 			pawn.step_locomotion(direction,true,false,i==25,1.0/60)
 			await physics()
-		check(absf(pawn.position.x)<30 and absf(pawn.position.z)<30, "Elevated sprint/jump stays inside wall or overlapping corner")
+		check(world._coliseum.inside(pawn.position,world._coliseum.outer_apothem), "Elevated sprint/jump stays inside wall or overlapping corner")
 	var kills := pawn.kills
 	pawn.position = Vector3(50,-8,50)
 	world._physics_process(0)
-	check(pawn.position == pawn.spawn_point and pawn.kills == kills, "Out-of-bounds recovery does not award kills")
+	check(world.map.spawns.has(pawn.position) and pawn.kills == kills, "Out-of-bounds recovery does not award kills")
 func capture(label: String) -> void:
 	await RenderingServer.frame_post_draw
 	var folder := OS.get_environment("TCG_CONFORMANCE_CAPTURE_DIR")

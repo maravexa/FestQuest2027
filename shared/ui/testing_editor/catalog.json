@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "4e3943bedd373bf305e7f662dc2ab8db2a8ab75d6c47834bc8ca067881991cf6"
+      "sha256": "2a18bc30df7f75137cc6d6c794fc6cf46b3262a95d72d7750296901898f9c274"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -1759,6 +1759,22 @@
         ]
       ],
       "marker": "^BRAWL SLICE: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:arena_coliseum",
+      "runner": "tcg",
+      "selector": "arena_coliseum",
+      "label": "Arena coliseum",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_arena_coliseum.tscn"
+        ]
+      ],
+      "marker": "^ARENA COLISEUM: PASS \\(0 failures; [0-9]+ captures\\)$",
       "tags": "",
       "requires_visible": false,
       "scene_stages": 1

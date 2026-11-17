@@ -161,6 +161,7 @@ CHECKS = {
     "asset_picker_virtualization": (["tools/verify_asset_picker_virtualization.tscn"], r"^ASSET PICKER VIRTUALIZATION: PASS \(0 failures\)$"),
     "brawl_rendered": (["tools/verify_brawl_rendered.tscn"], r"^BRAWL RENDERED: 0 failures$"),
     "brawl_slice": (["tools/verify_brawl_slice.tscn"], r"^BRAWL SLICE: [0-9]+ checks; 0 failures$"),
+    "arena_coliseum": (["tools/verify_arena_coliseum.tscn"], r"^ARENA COLISEUM: PASS \(0 failures; [0-9]+ captures\)$"),
     "arena_presentation": (["tools/verify_arena_presentation.tscn"], r"^ARENA PRESENTATION: PASS \(0 failures; [0-9]+ captures\)$"),
     "arena_rendered": (["tools/verify_arena_rendered.tscn"], r"^ARENA RENDERED: PASS \(94 captures; 0 failures\)$"),
     "arena_quickplay_smoke": (["tools/verify_arena_quickplay_smoke.tscn"], r"^ARENA QUICKPLAY SMOKE: PASS \(0 failures\)$"),

@@ -106,8 +106,8 @@ reopening. Captures log actual canvas dimensions; nonmatching aspects may letter
 Prepared-source captures with primitive avatar fallbacks do not certify authored
 avatar assets, physical Android/controller behavior, audible mix, sustained performance
 or balanced AI.
-Bots still use direct pursuit without path planning; general cover navigation and
-arena-edge recovery remain prototype limitations. No active-match process recovery
+Starter bots now route around cover on a bounded clearance grid; custom maps
+retain direct pursuit. Vertical pursuit and dynamic crowd avoidance remain limited. No active-match process recovery
 is claimed. See [ADR 0204](../../architecture/decisions/0204-arena-quickplay-foundation.md).
 
 The input contract remains [ADR 0206](../../architecture/decisions/0206-arena-weapon-input-and-pickers.md); the current menu flow follows [ADR 0207](../../architecture/decisions/0207-arena-ready-match-flow.md).
@@ -126,11 +126,12 @@ See [ADR 0208](../../architecture/decisions/0208-scene-owned-day-night-lighting.
 Proving Ground uses two shared 1K CC0 Poly Haven materials on the floor, cover and
 perimeter. [Asset provenance](../../../icon_arena/assets/materials/README.md) records
 sources, authors, licenses, exact download hashes and import/performance policy.
-On Proving Ground, four one-metre-thick walls overlap at corners and sit outside the 60×60 m floor.
-Their height rounds up three times a conservative escape envelope: every cover top
-plus continuous jump rise, one launch tick and 0.3 m clearance. At 60 Hz this is
-4.86 m required / 15 m built. A measured motor jump rises about 1.501 m. Unexpected
-out-of-bounds states return to the pawn's spawn without changing kills or health.
+Proving Ground is now an octagonal coliseum: five raised seating rows, eight
+closed gates with midpoint spawns, one box-seat section and a 22 m outer wall.
+The centre has a walkable ramped platform, two lower flank platforms and added
+cover. Batched emissive strips give seating depth with bloom disabled and without
+dynamic lights. Quick Play retains two AI; safe respawns use all eight gates.
+See [the coliseum contract](coliseum.md) for geometry, routing, containment and checks.
 
 Black pickup reproduction identified the original 512 px black-ink ammo glyph at
 1.28 m wide, hiding the 0.4 m orb. The glyph now uses an explicit alpha-only shader
@@ -169,4 +170,4 @@ The imported body passes the runtime rig/clip checks, but the historical
 bone names. [The pre-existing mismatch](../../findings/2026-11-17-body-v1-bone-map.md)
 is recorded separately; this work does not claim complete skeleton_v1 conformance.
 
-See [the dated acceptance report](../../audit/2026-11-17-arena-environment-and-hud.md) for actual results, baseline diagnostics and device limits.
+See the [HUD/lighting report](../../audit/2026-11-17-arena-environment-and-hud.md) and [coliseum acceptance report](../../audit/2026-11-17-arena-coliseum.md) for actual results, baseline diagnostics and device limits.

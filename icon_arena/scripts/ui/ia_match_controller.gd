@@ -121,6 +121,7 @@ func setup(cfg: Dictionary) -> void:
 	_presenter.bind_world(_world)
 	_world.build(map, _resolve_player_card(), _resolve_dummy_cards(), game_mode)
 	_world.match_ended.connect(_on_match_ended)
+	_world.pawn_respawned.connect(_on_pawn_respawned)
 	load("res://shared/util/mini_game_renderer_settings.gd").attach(_world, _vp, &"arena")
 
 	_rig = IATPSCameraRig.new()
@@ -705,3 +706,8 @@ func _refresh_view_weapon() -> void:
 	var first_person := _view_mode == IATPSCameraRig.ViewMode.FIRST_PERSON
 	_view_weapon.visible = first_person and pawn.is_alive() and not _rig.is_zoomed()
 	if pawn._held_visual != null: pawn._held_visual.visible = not first_person and pawn.is_alive()
+
+
+func _on_pawn_respawned(pawn: IAPawn) -> void:
+	if pawn.is_player and _rig != null:
+		_rig.reset_to(pawn.position,pawn.rotation.y)

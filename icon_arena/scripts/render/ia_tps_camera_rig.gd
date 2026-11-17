@@ -182,3 +182,9 @@ func set_zoom_fov(deg: float) -> void:
 ## True while zoomed (a non-hip FOV is applied).
 func is_zoomed() -> bool:
 	return not is_equal_approx(_current_fov, HIP_FOV)
+
+
+## A respawn can cross the whole coliseum; reset follow instead of sweeping through cover.
+func reset_to(feet: Vector3, yaw: float) -> void:
+	_yaw = yaw
+	follow(feet,1.0)

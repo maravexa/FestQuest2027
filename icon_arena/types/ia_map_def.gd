@@ -5,8 +5,8 @@
 ## (no mode logic in the bootstrap). Authored as a typed Resource so the Map Editor can write a
 ## icon_arena/data/maps/<id>.tres override that wins over the code default (mirrors TDMapDef).
 ##
-## Geometry is intentionally minimal (Compatibility-renderer budget): the ground is one plane, each
-## obstacle one box StaticBody3D. The Map Editor edits these lists; IAWorld instantiates them.
+## Generic maps use one plane and box obstacles. Proving Ground adds its local octagonal coliseum
+## architecture; the Map Editor still owns these cover/site lists without a new resource schema.
 class_name IAMapDef
 extends Resource
 
@@ -26,7 +26,8 @@ extends Resource
 @export var obstacles: Array[Dictionary] = []
 
 @export_group("Spawns / markers")
-## Spawn points (Vector3, on the ground) units deploy at. The first is the player's; the rest are dummies.
+## Spawn sites (Vector3, on the ground). First is the initial player site; IAMapLibrary owns
+## active opponent placement. Generic maps use every remaining site; the starter rotates safe respawns.
 @export var spawns: Array[Vector3] = []
 ## Command-post marker positions (Vector3) — read by the Control mode (data only in the bootstrap).
 @export var command_posts: Array[Vector3] = []
