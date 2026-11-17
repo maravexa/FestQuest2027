@@ -81,6 +81,7 @@ func _register_avatar_model_builder() -> void:
 		push_warning("PlayerCharacter: avatar model builder unavailable; cards will render as primitives.")
 		return
 	factory.register_character_builder(Callable(avatar, "build_card_model"))
+	factory.register_arena_builder(Callable(avatar, "build_arena_card_model"))
 
 
 ## The selected character's id. Always coerced to a PLAYABLE roster id — the Character Creator only

@@ -1,0 +1,22 @@
+{
+  "asset": "plastered_wall",
+  "author": "Amal Kumar",
+  "license": "CC0-1.0",
+  "license_evidence": "https://polyhaven.com/license",
+  "source": "https://polyhaven.com/a/plastered_wall",
+  "retrieved": "2026-11-17",
+  "files": {
+    "plastered_wall_diff_1k.jpg": {
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/plastered_wall/plastered_wall_diff_1k.jpg",
+      "sha256": "73312ebb6eabc8e0a55addd8a82a8924bcd1e717b9488a887cc77f14b6ea554e"
+    },
+    "plastered_wall_nor_gl_1k.jpg": {
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/plastered_wall/plastered_wall_nor_gl_1k.jpg",
+      "sha256": "504e1f7baf4b68714c64b6670e7954bebe99efe31c49f7ce5a2089e4b76023b5"
+    },
+    "plastered_wall_rough_1k.jpg": {
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/plastered_wall/plastered_wall_rough_1k.jpg",
+      "sha256": "844aaa32fda1130262ad8a50084aec7bd5ebce272c8af5e6ba076734beedcd66"
+    }
+  }
+}

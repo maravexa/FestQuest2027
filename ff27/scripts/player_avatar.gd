@@ -122,6 +122,34 @@ static func build_card_model(character_id: StringName) -> Node3D:
 	return root
 
 
+## Arena migrates only the two legacy stock bodies to the current overworld body_v1.
+## Explicit authored character identities and custom scenes keep their original routing.
+## Defaults are deterministic per source body; they never read the selected player avatar.
+static func build_arena_card_model(card: CardDefinition) -> Node3D:
+	if card == null: return null
+	if card.model_character_id != &"": return build_card_model(card.model_character_id)
+	if card.model_scene == null: return null
+	var source := card.model_scene.resource_path
+	var female := source == "res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf"
+	var male := source == "res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Male_FullBody.gltf"
+	if not female and not male: return null
+	var root := Node3D.new()
+	root.name = "ArenaOperative_" + String(card.id)
+	root.set_meta(&"operative_id", card.id)
+	root.set_meta(&"body_version", CharacterStandard.BODY_VERSION)
+	var entry := CharacterRoster.get_by_id(&"makehuman").duplicate()
+	entry["y_offset"] = 0.0
+	build_entry(root, entry)
+	var cosmetics := CosmeticsCatalog.default_for(&"makehuman")
+	cosmetics["body_masc"] = 0.25 if female else 0.75
+	apply_cosmetics(root, cosmetics)
+	var palette := "earth"
+	if card.attack_ability != null:
+		palette = {Constants.ElementType.FIRE: "fire", Constants.ElementType.FROST: "ice", Constants.ElementType.STORM: "storm", Constants.ElementType.HEX: "hex", Constants.ElementType.SANGUINE: "sanguine", Constants.ElementType.MAGIC: "hex"}.get(card.attack_ability.element, "earth")
+	apply_loadout(root, {3: "archmagetunic", 7: "leggings_highwaist_ankle", 8: "mh_culturalibre_male_boots"}, {3: palette})
+	return root
+
+
 ## Wires the animation rig onto a freshly-instanced GLB body: discovers its AnimationPlayer/Skeleton3D
 ## via HumanoidAnimator, and builds bone-followed equipment mount points on the skeleton so worn gear
 ## tracks the animated bones. Returns the animator (null only if the GLB unexpectedly carried no

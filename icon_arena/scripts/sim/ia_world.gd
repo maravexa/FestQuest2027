@@ -23,6 +23,15 @@ signal pickup_collected(pickup: IAPickup, pawn: IAPawn)
 var _ended: bool = false
 var _respawns: Dictionary = {}
 
+var lighting = preload("res://shared/3d/day_night_lighting.gd").new()
+var time_of_day := 0.3
+const CYCLE_DURATION := 600.0
+const WALL_THICKNESS := 1.0
+const WALL_CLEARANCE := 0.3
+var wall_height := 0.0
+var _floor_material: StandardMaterial3D
+var _wall_material: StandardMaterial3D
+
 var map: IAMapDef = null
 var mode: IAGameMode = null
 
@@ -39,8 +48,10 @@ func build(map_def: IAMapDef, player_card: CardDefinition, dummy_cards: Array, g
 	mode = game_mode
 
 	_build_environment()
+	_build_materials()
 	_build_ground()
 	_build_obstacles()
+	_build_perimeter()
 	_spawn_player(player_card)
 	_spawn_dummies(dummy_cards)
 	_spawn_starting_pickups(player_card, dummy_cards)
@@ -69,13 +80,73 @@ func _build_environment() -> void:
 
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
-	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color(0.10, 0.12, 0.16)
+	e.background_mode = Environment.BG_SKY
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color(0.45, 0.47, 0.52)
-	e.ambient_light_energy = 1.0
+	e.ambient_light_sky_contribution = 0.0
+	e.sky = Sky.new()
+	var sky_material := ShaderMaterial.new()
+	sky_material.shader = preload("res://shared/3d/day_night_sky.gdshader")
+	e.sky.sky_material = sky_material
 	env.environment = e
 	add_child(env)
+	# A small combat space needs readable silhouettes throughout the night. This local profile
+	# leaves the overworld's darker exploration curve intact.
+	lighting.profile.phases[0]["ambient_color"] = Color(0.6, 0.65, 0.8)
+	lighting.profile.phases[0]["ambient_energy"] = 1.0
+	lighting.profile.phases[0]["exposure"] = 0.8
+	lighting.bind(sun, env)
+	_update_lighting()
+
+func _update_lighting() -> void:
+	lighting.update_sun(time_of_day)
+	lighting.update_environment(time_of_day, {
+		"fog": MiniGameSettings.video_enabled(&"arena", &"fog"),
+		"glow": RenderingServer.get_current_rendering_method() != "gl_compatibility" and MiniGameSettings.video_enabled(&"arena", &"glow"),
+	})
+	# The sky stores astronomical sun/moon directions before the single light switches to
+	# the visible moon at night. This illuminates the floor from above in both phases.
+	if lighting.sun_light.global_transform.basis.z.y < 0.0:
+		lighting.sun_light.rotation.x += PI
+
+func _build_materials() -> void:
+	# Only the starter map opts into these assets; custom maps retain their authored flat colours.
+	if map == null or map.id != IAMapLibrary.PROVING_GROUND_ID: return
+	_floor_material = _surface("hangar_concrete_floor")
+	_wall_material = _surface("plastered_wall")
+
+func _surface(asset: String) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	var folder := "res://icon_arena/assets/materials/" + asset
+	material.albedo_texture = load(folder + "_diff_1k.jpg")
+	material.normal_enabled = true
+	material.normal_texture = load(folder + "_nor_gl_1k.jpg")
+	material.normal_scale = 0.45
+	material.roughness_texture = load(folder + "_rough_1k.jpg")
+	material.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	material.uv1_triplanar = true
+	material.uv1_world_triplanar = true
+	material.uv1_scale = Vector3.ONE * 0.5 # source scan spans 2 m
+	return material
+
+## Conservative envelope includes every cover top, even those currently too high to reach.
+## Include one tick of launch travel above continuous rise to bound the discrete motor arc.
+func required_wall_height() -> float:
+	var motor := CharacterMotor.new()
+	var jump_rise := motor.jump_velocity * motor.jump_velocity / (2.0 * motor.gravity) + motor.jump_velocity / Engine.physics_ticks_per_second
+	var launch := GROUND_Y
+	if map != null:
+		for obstacle: Dictionary in map.obstacles:
+			launch = maxf(launch, (obstacle.pos as Vector3).y + (obstacle.size as Vector3).y * 0.5)
+	return launch + jump_rise + WALL_CLEARANCE
+
+func _build_perimeter() -> void:
+	if map == null or map.id != IAMapLibrary.PROVING_GROUND_ID: return
+	var dimensions := map.ground_size if map != null else Vector2(60, 60)
+	wall_height = ceilf(required_wall_height() * 3.0)
+	var half := dimensions * 0.5
+	for side: float in [-1.0, 1.0]:
+		_build_cover_box(Vector3(side * (half.x + WALL_THICKNESS * 0.5), wall_height * 0.5, 0), Vector3(WALL_THICKNESS, wall_height, dimensions.y + WALL_THICKNESS * 2.0), true)
+		_build_cover_box(Vector3(0, wall_height * 0.5, side * (half.y + WALL_THICKNESS * 0.5)), Vector3(dimensions.x + WALL_THICKNESS * 2.0, wall_height, WALL_THICKNESS), true)
 
 
 func _build_ground() -> void:
@@ -87,7 +158,7 @@ func _build_ground() -> void:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = map.ground_color if map != null else Color(0.30, 0.34, 0.28)
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-	mi.material_override = mat
+	mi.material_override = _floor_material if _floor_material != null else mat
 	mi.position = Vector3(0.0, GROUND_Y, 0.0)
 	add_child(mi)
 
@@ -113,9 +184,11 @@ func _build_obstacles() -> void:
 
 ## One box-cover StaticBody3D (a visible BoxMesh + a matching collider). Box meshes need no explicit
 ## tessellation (they are 12 triangles), so this stays within the per-prop budget.
-func _build_cover_box(pos: Vector3, box_size: Vector3) -> void:
+func _build_cover_box(pos: Vector3, box_size: Vector3, perimeter := false) -> void:
 	var body := StaticBody3D.new()
 	body.position = pos
+	body.name = "Perimeter" if perimeter else "Cover"
+	body.set_meta("perimeter", perimeter)
 
 	var mesh := BoxMesh.new()
 	mesh.size = box_size
@@ -124,7 +197,7 @@ func _build_cover_box(pos: Vector3, box_size: Vector3) -> void:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(0.40, 0.42, 0.46)
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-	mi.material_override = mat
+	mi.material_override = _wall_material if _wall_material != null else mat
 	# Cover casts a shadow too (basic shadows are enabled for the arena); a 12-tri box is cheap to cast.
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	body.add_child(mi)
@@ -285,6 +358,13 @@ func _schedule_respawn(victim: IAPawn) -> void:
 
 func _physics_process(delta: float) -> void:
 	if _ended: return
+	time_of_day = fposmod(time_of_day + delta / CYCLE_DURATION, 1.0)
+	_update_lighting()
+	var half := (map.ground_size if map != null else Vector2(60, 60)) * 0.5
+	for pawn: IAPawn in all_pawns():
+		if wall_height > 0 and pawn.is_alive() and (absf(pawn.position.x) > half.x + 2 or absf(pawn.position.z) > half.y + 2 or pawn.position.y < -5):
+			pawn.position = pawn.spawn_point
+			pawn.velocity = Vector3.ZERO
 	if mode != null:
 		mode.tick(delta)
 		if mode.is_over():

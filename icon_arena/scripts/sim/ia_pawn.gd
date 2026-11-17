@@ -110,15 +110,17 @@ func _build_collider() -> void:
 
 
 func _build_visual(card: CardDefinition) -> void:
-	var built: Dictionary = IconUnitProfile.build_unit_visual(card)
+	var built: Dictionary = preload("res://shared/combat/icon_unit_visual.gd").build(card, -1, true)
 	_model = built.get("model", null)
 	_animator = built.get("animator", null)  # null for primitives — guarded everywhere below
 	if _model != null:
 		add_child(_model)
+	_back_attachment = built.get("mounts", {}).get(&"Back")
 
 
 ## A small Node3D anchored at the pawn's upper back where the holstered weapon's model hangs.
 func _build_back_attachment() -> void:
+	if _back_attachment != null: return
 	_back_attachment = Node3D.new()
 	_back_attachment.name = "BackAttachment"
 	_back_attachment.position = Vector3(0.0, 1.3, 0.25)  # behind + above the torso
@@ -131,7 +133,7 @@ func _build_motor() -> void:
 	_motor = CharacterMotor.new()
 	_motor.facing_mode = CharacterMotor.FacingMode.AIM
 	_motor.move_speed = move_speed
-	_motor.setup(self, self, _animator, _model)
+	_motor.setup(self, self, _animator, null if _animator != null and _animator.has_state(HumanoidClipMap.CROUCH_IDLE) else _model)
 
 
 ## Reset every ammo pool to its starting amount.
@@ -195,9 +197,13 @@ func _refresh_holster_model() -> void:
 	if _held_visual != null: _held_visual.queue_free()
 	_held_visual = preload("res://icon_arena/scripts/render/ia_weapon_visual.gd").new()
 	_held_visual.setup(active_weapon)
-	_held_visual.position = Vector3(0.35, 1.25, -0.4)
 	_held_visual.scale = Vector3.ONE * 0.65
-	add_child(_held_visual)
+	var hand := _model.find_child("RightHand", true, false) as Node3D if _model != null else null
+	if hand != null:
+		hand.add_child(_held_visual)
+	else:
+		_held_visual.position = Vector3(0.35, 1.25, -0.4)
+		add_child(_held_visual)
 
 
 # ---------------------------------------------------------------------------

@@ -12,7 +12,7 @@
 [ext_resource type="Script" path="res://ff27/scripts/map_router.gd" id="17_maprouter"]
 [ext_resource type="Script" path="res://ff27/scripts/sky_clouds.gd" id="18_clouds"]
 [ext_resource type="Script" path="res://ff27/scripts/weather_system.gd" id="19_weather"]
-[ext_resource type="Shader" path="res://ff27/shaders/overworld_sky.gdshader" id="20_sky"]
+[ext_resource type="Shader" path="res://shared/3d/day_night_sky.gdshader" id="20_sky"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_sky"]
 shader = ExtResource("20_sky")

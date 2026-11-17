@@ -1,0 +1,22 @@
+{
+  "asset": "hangar_concrete_floor",
+  "author": "Dimitrios Savva",
+  "license": "CC0-1.0",
+  "license_evidence": "https://polyhaven.com/license",
+  "source": "https://polyhaven.com/a/hangar_concrete_floor",
+  "retrieved": "2026-11-17",
+  "files": {
+    "hangar_concrete_floor_diff_1k.jpg": {
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/hangar_concrete_floor/hangar_concrete_floor_diff_1k.jpg",
+      "sha256": "8c365cc65bc3026045c4e3ecba9642cbe0bee1cf705edafe4a8fed5b78c08a4d"
+    },
+    "hangar_concrete_floor_nor_gl_1k.jpg": {
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/hangar_concrete_floor/hangar_concrete_floor_nor_gl_1k.jpg",
+      "sha256": "b1fc3146e62c5d5cd7859eb0d8174480e1ea87c80c92ba4364229547d1f8dda7"
+    },
+    "hangar_concrete_floor_rough_1k.jpg": {
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/hangar_concrete_floor/hangar_concrete_floor_rough_1k.jpg",
+      "sha256": "84c37e42dd93de6c3743c7bca3558a7264cc6b8be3d0ae74babe0cdf98d5f877"
+    }
+  }
+}

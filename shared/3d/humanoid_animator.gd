@@ -128,6 +128,8 @@ var _nominal_run_speed: float = NOMINAL_RUN_SPEED
 static func attach(model_root: Node3D, overrides: Dictionary = {}) -> HumanoidAnimator:
 	if model_root == null:
 		return null
+	var existing := _existing_animator(model_root)
+	if existing != null: return existing
 	var player: AnimationPlayer = _first_of_type(model_root, "AnimationPlayer") as AnimationPlayer
 	var skeleton: Skeleton3D = _first_of_type(model_root, "Skeleton3D") as Skeleton3D
 	# A character whose .glb ships no baked clips (e.g. the Universal Base Characters) imports with a
@@ -155,6 +157,14 @@ static func attach(model_root: Node3D, overrides: Dictionary = {}) -> HumanoidAn
 	anim._force_loops()
 	anim._start_idle()
 	return anim
+
+
+static func _existing_animator(node: Node) -> HumanoidAnimator:
+	for child: Node in node.get_children():
+		if child is HumanoidAnimator: return child
+		var found := _existing_animator(child)
+		if found != null: return found
+	return null
 
 
 # ── Per-frame driving ─────────────────────────────────────────────────────────────────────────

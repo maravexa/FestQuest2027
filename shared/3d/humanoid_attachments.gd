@@ -85,8 +85,14 @@ static func build_mount_points(skeleton: Skeleton3D, model_root: Node3D = null) 
 	# Orientation of the skeleton relative to the model root, so mounts can be aligned to MODEL space
 	# (the frame the equipment is authored in) rather than each bone's arbitrary rest orientation.
 	var skel_basis: Basis = Basis()
-	if model_root != null:
-		skel_basis = (model_root.global_transform.affine_inverse() * skeleton.global_transform).basis.orthonormalized()
+	if model_root != null and model_root.is_ancestor_of(skeleton):
+		# Builders assemble detached trees too: global_transform requires an active scene.
+		var relative := Transform3D.IDENTITY
+		var current: Node = skeleton
+		while current != null and current != model_root:
+			if current is Node3D: relative = current.transform * relative
+			current = current.get_parent()
+		skel_basis = relative.basis.orthonormalized()
 	for attach_name: StringName in _MOUNTS:
 		# Reuse an existing offset node if this was already built on this skeleton.
 		var existing: Node = skeleton.find_child(String(attach_name), true, false)

@@ -77,71 +77,8 @@ var _debug_preset_idx: int = 0
 # at noon (1.0) and dips at night (0.55), with dawn/dusk in between, so the world is brightest at
 # midday, dimmer in the morning/evening, and darkest — but not dungeon-black — at night. Night is
 # also given darker sky/ambient/fog values so it reads as "harder to see" without going fully dark.
-const PHASES: Array[Dictionary] = [
-	{  # NIGHT: 0.0 – 0.2 (and wraps from 0.85 – 1.0)
-		"name": "night",
-		"time_center": 0.0,
-		"sun_color": Color(0.4, 0.5, 0.8),
-		"sun_energy": 0.16,
-		"fog_color": Color(0.1, 0.1, 0.2),
-		"fog_density": 0.004,
-		"sky_top": Color(0.03, 0.03, 0.09),
-		"sky_horizon": Color(0.06, 0.06, 0.13),
-		"ambient_color": Color(0.16, 0.16, 0.28),
-		"ambient_energy": 0.11,
-		"glow_intensity": 0.6,
-		"exposure": 0.55,
-	},
-	{  # DAWN / SUNRISE: 0.2 – 0.35 — a sunny YELLOW → ORANGE → BLUE gradient. Warm yellow at the horizon,
-		# an orange haze band (fog_color doubles as the mid horizon band the sky shader draws), and clear
-		# blue overhead. Cinematic: the same warm-to-blue ramp flows into the fog for a bright sunrise.
-		"name": "dawn",
-		"time_center": 0.25,
-		"sun_color": Color(1.0, 0.82, 0.5),
-		"sun_energy": 0.6,
-		"fog_color": Color(0.98, 0.6, 0.3),
-		"fog_density": 0.0032,
-		"sky_top": Color(0.28, 0.55, 0.92),
-		"sky_horizon": Color(1.0, 0.82, 0.35),
-		"ambient_color": Color(0.66, 0.56, 0.46),
-		"ambient_energy": 0.3,
-		"glow_intensity": 0.4,
-		"exposure": 0.82,
-	},
-	{  # DAY: 0.35 – 0.65
-		"name": "day",
-		"time_center": 0.5,
-		"sun_color": Color(1.0, 0.95, 0.8),
-		"sun_energy": 1.0,
-		"fog_color": Color(0.75, 0.7, 0.6),
-		# Floor tuned against WorldBuilder.VEG_VISIBILITY_RANGE: the scattered vegetation
-		# pops out of rendering at that distance, and this density keeps the cull boundary
-		# inside the day haze so the pop reads as fog, not vanishing plants. Retune together.
-		"fog_density": 0.0025,
-		"sky_top": Color(0.3, 0.5, 0.9),
-		"sky_horizon": Color(0.7, 0.75, 0.8),
-		"ambient_color": Color(0.7, 0.7, 0.75),
-		"ambient_energy": 0.4,
-		"glow_intensity": 0.4,
-		"exposure": 1.0,
-	},
-	{  # DUSK / SUNSET: 0.65 – 0.85 — a dreamy ORANGE-RED → ORANGE → PINK gradient. Orangish-red at the
-		# horizon, a warm orange haze band (fog_color = the mid horizon band), and soft dreamy pink
-		# overhead. Cinematic: the warm sunset ramp bleeds into the fog for a hazy, dreamy dusk.
-		"name": "dusk",
-		"time_center": 0.75,
-		"sun_color": Color(1.0, 0.42, 0.24),
-		"sun_energy": 0.5,
-		"fog_color": Color(0.95, 0.5, 0.38),
-		"fog_density": 0.0034,
-		"sky_top": Color(0.72, 0.4, 0.6),
-		"sky_horizon": Color(0.92, 0.32, 0.2),
-		"ambient_color": Color(0.56, 0.36, 0.42),
-		"ambient_energy": 0.25,
-		"glow_intensity": 0.5,
-		"exposure": 0.8,
-	},
-]
+const PHASES = preload("res://shared/3d/day_night_lighting_profile.gd").DEFAULT_PHASES
+var _lighting = preload("res://shared/3d/day_night_lighting.gd").new()
 
 ## Depth-fog density multiplier applied when the "Volumetric Fog" video toggle is on, thickening the
 ## haze so the distant ocean melts into the horizon band the sky shader draws (sea + sky blur).
@@ -431,142 +368,22 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _update_sun() -> void:
-	if not sun_light:
-		return
+	_lighting.sun_light = sun_light
+	_lighting.update_sun(time_of_day)
 
-	# Rotate the light: full 360° over one cycle.
-	# At noon (0.5): sun high above. At midnight (0.0): from below/opposite side.
-	var angle: float = time_of_day * TAU
-	sun_light.rotation.x = -angle + PI * 0.25
-
-	# Interpolate sun color and energy.
-	var props: Dictionary = _get_interpolated_properties()
-	sun_light.light_color = props["sun_color"]
-	sun_light.light_energy = props["sun_energy"]
-
-
-## Writes the Environment properties that never vary with the time of day. Applied once
-## per environment resolve (startup / map swap) rather than every physics frame — the
-## per-frame _update_environment only touches the genuinely time-varying properties.
 func _apply_static_environment() -> void:
-	if not world_env or not world_env.environment:
-		return
-	var env: Environment = world_env.environment
-
-	env.fog_sun_scatter = 0.3
-
-	# Glow/bloom constants (intensity varies per phase and stays in _update_environment).
-	env.glow_bloom = 0.3
-	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-	env.glow_hdr_threshold = 1.0
-	# Enable only the two cheapest levels for performance.
-	env.set_glow_level(0, true)
-	env.set_glow_level(1, true)
-	for i: int in range(2, 7):
-		env.set_glow_level(i, false)
-
-	# Tonemap (nice-to-have, may not fully work on Compatibility).
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.0
-	env.tonemap_white = 1.0
-
-	# Adjustments.
-	env.adjustment_enabled = true
-	env.adjustment_saturation = 0.9
-	env.adjustment_brightness = 1.0
-	env.adjustment_contrast = 1.05
-
+	_lighting.world_env = world_env
+	_lighting.apply_static_environment()
 
 func _update_environment() -> void:
-	if not world_env or not world_env.environment:
-		return
-
-	var env: Environment = world_env.environment
-	var props: Dictionary = _get_interpolated_properties()
-
-	# Fog. The "Volumetric Fog" toggle thickens the haze so the distant ocean fades into the sky
-	# shader's horizon band (sea + sky blur together). It stays off by default (budget-safe).
-	if _fog_enabled:
-		env.fog_enabled = true
-		var base_fog: Color = props["fog_color"]
-		env.fog_light_color = Color(
-			base_fog.r * _zone_fog_tint.r,
-			base_fog.g * _zone_fog_tint.g,
-			base_fog.b * _zone_fog_tint.b
-		)
-		env.fog_density = props["fog_density"] * _zone_fog_density_scale
-		# Let the phase's sunrise/sunset sky gradient read through a strong uniform fog tint (the island):
-		# see SKY_FOG_AFFECT_OVERRIDE. Distant sea geometry still fogs — this only governs the sky.
-		env.fog_sky_affect = _sky_fog_affect
-		if _volumetric_fog_active():
-			env.fog_density *= FOG_HAZE_DENSITY_MULT
-
-	# Sky — drive the custom sky shader (sun/moon/stars/clouds/haze), or fall back to a per-map
-	# ProceduralSkyMaterial's two gradient colours. Runs after the fog block so the haze band can
-	# read the freshly-tinted fog colour.
-	_update_sky(env, props)
-
-	# Ambient light.
-	env.ambient_light_color = props["ambient_color"]
-	env.ambient_light_energy = props["ambient_energy"]
-
-	# Brightness curve: tonemap exposure peaks at noon and dips at night (see PHASES.exposure).
-	env.tonemap_exposure = props.get("exposure", 1.0)
-
-	# Glow intensity varies with the phase keyframes; the rest of the glow setup is
-	# static (see _apply_static_environment). The glow/bloom pass itself is gated by the Video
-	# panel's Glow toggle (the Low quality preset drops it to save fill-rate).
-	env.glow_enabled = VideoSettings.glow_enabled()
-	env.glow_intensity = props["glow_intensity"]
-
-
-## Feeds the current sky look to the environment's sky material. The shell uses the custom Sky shader
-## (overworld_sky.gdshader) — gradient + a glowing sun disk where the light points, an opposing full
-## moon, a night star field, and the two opt-in Video layers (volumetric clouds / horizon-haze fog).
-## A per-map ProceduralSkyMaterial (no custom shader) still gets its two gradient colours.
-func _update_sky(env: Environment, props: Dictionary) -> void:
-	if env.sky == null:
-		return
-	if env.sky.sky_material is ProceduralSkyMaterial:
-		var pm: ProceduralSkyMaterial = env.sky.sky_material as ProceduralSkyMaterial
-		pm.sky_top_color = props["sky_top"]
-		pm.sky_horizon_color = props["sky_horizon"]
-		return
-	if not (env.sky.sky_material is ShaderMaterial):
-		return
-	var mat: ShaderMaterial = env.sky.sky_material as ShaderMaterial
-
-	var sky_horizon: Color = props["sky_horizon"]
-	mat.set_shader_parameter(&"sky_top_color", props["sky_top"])
-	mat.set_shader_parameter(&"sky_horizon_color", sky_horizon)
-	mat.set_shader_parameter(&"ground_color", sky_horizon * 0.4)
-
-	# Sun/moon directions: the light shines along its -Z, so +Z of its basis points TOWARD the sun.
-	# The moon rides the opposite side of the sky. star_intensity / a day factor follow the sun's
-	# elevation so stars fade in after dusk and the clouds darken at night.
-	var sun_dir: Vector3 = Vector3(0.0, 1.0, 0.0)
-	if sun_light:
-		sun_dir = sun_light.global_transform.basis.z.normalized()
-	var night: float = clampf((0.08 - sun_dir.y) / 0.25, 0.0, 1.0)
-	var day_factor: float = 1.0 - night
-
-	mat.set_shader_parameter(&"sun_direction", sun_dir)
-	mat.set_shader_parameter(&"sun_color", props["sun_color"])
-	mat.set_shader_parameter(&"moon_direction", -sun_dir)
-	mat.set_shader_parameter(&"moon_brightness", 0.35 + 0.95 * night)
-	mat.set_shader_parameter(&"star_intensity", night)
-
-	# Volumetric clouds (opt-in): coverage on/off, tinted by daylight so they grey down at night.
-	mat.set_shader_parameter(&"cloud_amount", VOLUMETRIC_CLOUD_AMOUNT if _volumetric_clouds_active() else 0.0)
-	var lit: Color = Color(1, 1, 1).lerp(props["fog_color"], 0.12)
-	var cloud_col: Color = lit * (0.35 + 0.65 * day_factor)
-	mat.set_shader_parameter(&"cloud_color", cloud_col)
-	mat.set_shader_parameter(&"cloud_dark", cloud_col * 0.5)
-
-	# Volumetric fog (opt-in): the horizon haze band, matched to the live fog colour so the sea and
-	# sky blur to the same tone at the horizon.
-	mat.set_shader_parameter(&"haze_strength", 0.7 if _volumetric_fog_active() else 0.0)
-	mat.set_shader_parameter(&"haze_color", env.fog_light_color)
+	_lighting.sun_light = sun_light
+	_lighting.world_env = world_env
+	_lighting.update_environment(time_of_day, {
+		"fog": _fog_enabled, "fog_tint": _zone_fog_tint,
+		"fog_density_scale": _zone_fog_density_scale, "sky_fog_affect": _sky_fog_affect,
+		"haze": _volumetric_fog_active(), "clouds": _volumetric_clouds_active(),
+		"glow": VideoSettings.glow_enabled(),
+	})
 
 
 ## Whether the "Volumetric Clouds" look is active: the master Clouds toggle on AND the volumetric
@@ -582,42 +399,7 @@ func _volumetric_fog_active() -> bool:
 
 ## Returns interpolated properties between the two nearest phase keyframes.
 func _get_interpolated_properties() -> Dictionary:
-	# Find which two phases we're between by sorting phases by circular distance.
-	var best_a: Dictionary = PHASES[0]
-	var best_b: Dictionary = PHASES[0]
-	var best_a_dist: float = 1.0
-	var best_b_dist: float = 1.0
-
-	# Find two closest phase centers.
-	var sorted_phases: Array[Dictionary] = []
-	for phase: Dictionary in PHASES:
-		var dist: float = _circular_distance(time_of_day, phase["time_center"])
-		sorted_phases.append({"phase": phase, "dist": dist})
-
-	sorted_phases.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["dist"] < b["dist"])
-
-	best_a = sorted_phases[0]["phase"]
-	best_b = sorted_phases[1]["phase"]
-
-	# Calculate blend factor between the two closest phases.
-	var dist_a: float = sorted_phases[0]["dist"]
-	var dist_b: float = sorted_phases[1]["dist"]
-	var total: float = dist_a + dist_b
-	var blend: float = 0.0
-	if total > 0.001:
-		blend = dist_a / total  # 0 = fully A, 1 = fully B
-
-	var result: Dictionary = {}
-	for key: String in best_a.keys():
-		if key == "name" or key == "time_center":
-			continue
-		var val_a: Variant = best_a[key]
-		var val_b: Variant = best_b[key]
-		if val_a is Color:
-			result[key] = (val_a as Color).lerp(val_b as Color, blend)
-		elif val_a is float:
-			result[key] = lerpf(val_a as float, val_b as float, blend)
-	return result
+	return _lighting.profile.sample(time_of_day)
 
 
 ## Circular distance on [0, 1) range, accounting for wrap-around.

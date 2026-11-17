@@ -31,6 +31,17 @@ static var _cache: Dictionary = {}
 ## or null for an unknown id. When no builder is registered (e.g. ff27 stripped) a character-backed
 ## card falls back to its model_scene / primitive.
 static var _character_builder: Callable = Callable()
+static var _arena_builder: Callable = Callable()
+
+## Optional Arena-only migration supplied by the avatar owner; other consumers keep build().
+static func register_arena_builder(builder: Callable) -> void:
+	_arena_builder = builder
+
+static func build_arena(card: CardDefinition) -> Node3D:
+	if _arena_builder.is_valid():
+		var model: Node3D = _arena_builder.call(card)
+		if model != null: return model
+	return build(card)
 
 
 ## Registers the character-model builder (PlayerAvatar.build_card_model). Called once at startup by

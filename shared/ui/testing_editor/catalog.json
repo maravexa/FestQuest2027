@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "23a8ac205bd7c2ccaf4129c63bae1d496ac704333c95dabb95543fafab02126f"
+      "sha256": "845d53ab30755a3cb89ddfb9f9a58b5850fb2c63e44e5bfd8e49c1cd0bc669ba"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -1718,6 +1718,22 @@
         ]
       ],
       "marker": "^BRAWL SLICE: [0-9]+ checks; 0 failures$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:arena_presentation",
+      "runner": "tcg",
+      "selector": "arena_presentation",
+      "label": "Arena presentation",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_arena_presentation.tscn"
+        ]
+      ],
+      "marker": "^ARENA PRESENTATION: PASS \\(0 failures; [0-9]+ captures\\)$",
       "tags": "",
       "requires_visible": false,
       "scene_stages": 1

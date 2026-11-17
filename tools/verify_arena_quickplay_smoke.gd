@@ -61,7 +61,7 @@ func _run() -> void:
 		if child is IAPickup: opening = child
 	check(opening != null, "Authored starting orb exists")
 	var lifetime_before := opening._remaining
-	check(IAPickup.ORB_RADIUS == 0.20 and IAPickup.SPIN_SPEED < 0.5, "Pickup is small with slow rotation")
+	check(IAPickup.ORB_RADIUS == 0.15 and IAPickup.SPIN_SPEED < 0.5, "Pickup is small with slow rotation")
 	check(opening._tint().is_equal_approx(ElementPalette.for_element(opening.weapon.element).core_color()), "Pickup glow comes from its element")
 	match_view._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
 	await frames(12)
@@ -233,17 +233,17 @@ func controls_contract(match_view: IAMatchController) -> void:
 		await frames(2)
 		check(not rig.is_zoomed(), "Releasing right mouse restores hip FOV")
 		# Actual resolved rays stop at each weapon's own reach; no damage beyond it.
-		pawn.position = Vector3(20, 0, 20)
+		pawn.position = Vector3(28, 0, 25)
 		var target: IAPawn = world.dummies[0]
 		world.dummies[1].position = Vector3(-25, 0, -25)
 		target.current_hp = 10000
 		target.current_shield = 0
 		for inside: bool in [false, true]:
-			target.position = pawn.position + Vector3(0, 0, -(weapon.range - 1.0 if inside else weapon.range + 2.0))
+			target.position = pawn.position + Vector3(-(weapon.range - 1.0 if inside else weapon.range + 2.0), 0, 0)
 			await frames(2)
 			var hp := target.current_hp
 			pawn._fire_cd = 0
-			pawn.set_aim_dir(Vector3.FORWARD)
+			pawn.set_aim_dir(Vector3.LEFT)
 			# The same pawn.fire and world physics ray used by the input-driven victory.
 			pawn.fire()
 			check((target.current_hp < hp) == inside, "Actual strike respects %s range boundary" % weapon.style_label())

@@ -40,6 +40,9 @@ var _crosshair: Control = null
 var _health_cluster: VBoxContainer
 var _health_bar: ProgressBar = null
 var _shield_bar: ProgressBar = null
+var _health_value: Label
+var _shield_value: Label
+var _score_scroll: ScrollContainer
 var _ammo_label: Label = null
 var _log_label: Label = null
 var _mode_label: Label = null
@@ -189,27 +192,23 @@ func _build_hud() -> void:
 	_log_label = _hud_label(16, Color(0.8, 0.84, 0.9))
 	top.add_child(_log_label)
 
-	# Bottom-left: health bar + shield bar (read from the player card's values). Anchored to the bottom
-	# and grown UPWARD from a safe margin so the stacked bars always sit fully on-screen.
-	var bars := VBoxContainer.new()
-	_health_cluster = bars
-	bars.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	bars.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	bars.offset_left = 24.0
-	bars.offset_bottom = -HUD_SAFE_BOTTOM
-	bars.add_theme_constant_override("separation", 6)
-	bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud.add_child(bars)
-	bars.add_child(_hud_label(14, Color(0.9, 0.5, 0.5), "HEALTH"))
-	_health_bar = _make_bar(Color(0.85, 0.25, 0.25))
-	bars.add_child(_health_bar)
-	bars.add_child(_hud_label(14, Color(0.5, 0.7, 0.95), "SHIELD"))
+	# Vitals retain a quarter-canvas footprint and stay above the touch movement region.
+	_health_cluster = VBoxContainer.new()
+	_health_cluster.name = "Vitals"
+	_health_cluster.add_theme_constant_override("separation", 8)
+	_health_cluster.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(_health_cluster)
 	_shield_bar = _make_bar(Color(0.3, 0.55, 0.95))
-	bars.add_child(_shield_bar)
+	_health_cluster.add_child(_shield_bar)
+	_shield_value = _bar_value(_shield_bar, "SHIELD")
+	_health_bar = _make_bar(Color(0.85, 0.25, 0.25))
+	_health_cluster.add_child(_health_bar)
+	_health_value = _bar_value(_health_bar, "HEALTH")
 
 	# Bottom-right: ammo readout (weapon name + ammo on two lines). Pinned to the bottom-right corner and
 	# grown UP/LEFT from the safe margin so the second line is never clipped off the bottom.
 	_ammo_label = _hud_label(28, Color(0.95, 0.92, 0.7))
+	_ammo_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_ammo_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_ammo_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_ammo_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -221,12 +220,26 @@ func _build_hud() -> void:
 	_hud.add_child(_ammo_label)
 
 
+func _bar_value(bar: ProgressBar, title: String) -> Label:
+	var value := _hud_label(22, Color.WHITE, title)
+	value.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	bar.add_child(value)
+	return value
+
+
 func _layout_device_hud() -> void:
 	if _health_cluster == null or _ammo_label == null: return
 	var touch := _touch != null and _touch.visible
-	_health_cluster.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT if touch else Control.PRESET_BOTTOM_LEFT)
-	_health_cluster.grow_vertical = Control.GROW_DIRECTION_END if touch else Control.GROW_DIRECTION_BEGIN
-	_health_cluster.position = Vector2(24, 100 if touch else size.y - HUD_SAFE_BOTTOM - _health_cluster.size.y)
+	var width := size.x * 0.25
+	_ammo_label.size.x = size.x * 0.32
+	var height := maxf(32.0, _health_value.get_theme_font("font").get_height(_health_value.get_theme_font_size("font_size")) + 8.0)
+	for bar: ProgressBar in [_shield_bar, _health_bar]:
+		bar.custom_minimum_size = Vector2(width, height)
+	_health_cluster.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	_health_cluster.size = Vector2(width, height * 2.0 + 8.0)
+	_health_cluster.position = Vector2(24, (size.y * 0.58 - 16.0 if touch else size.y - HUD_SAFE_BOTTOM) - _health_cluster.size.y)
 	_ammo_label.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT if touch else Control.PRESET_BOTTOM_RIGHT)
 	_ammo_label.grow_vertical = Control.GROW_DIRECTION_END if touch else Control.GROW_DIRECTION_BEGIN
 	_ammo_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -256,7 +269,7 @@ func _build_crosshair() -> void:
 
 func _make_bar(fill: Color) -> ProgressBar:
 	var bar := ProgressBar.new()
-	bar.custom_minimum_size = Vector2(220.0, 16.0)
+	bar.custom_minimum_size = Vector2(0.0, 32.0)
 	bar.min_value = 0.0
 	bar.max_value = 1.0
 	bar.value = 1.0
@@ -302,8 +315,10 @@ func _refresh_hud() -> void:
 	if pawn == null:
 		return
 	if _health_bar != null:
+		_health_value.text = "HEALTH  %d / %d" % [pawn.current_hp, pawn.max_hp]
 		_health_bar.value = float(pawn.current_hp) / float(maxi(pawn.max_hp, 1))
 	if _shield_bar != null:
+		_shield_value.text = "SHIELD  %d / %d" % [pawn.current_shield, pawn.max_shield]
 		_shield_bar.value = float(pawn.current_shield) / float(maxi(pawn.max_shield, 1)) if pawn.max_shield > 0 else 0.0
 	if _ammo_label != null and pawn.active_weapon != null:
 		var w: IAWeapon = pawn.active_weapon
@@ -322,12 +337,15 @@ func _on_player_fired(_origin: Vector3, _dir: Vector3, weapon: IAWeapon) -> void
 
 func _process(_delta: float) -> void:
 	_refresh_hud()
+	_layout_device_hud()
 	_refresh_view_weapon()
 	if not _ended and _pause_overlay == null and Input.is_action_just_pressed(&"arena_pause"):
 		_show_pause_menu()
 	if not _ended and _pause_overlay == null:
 		if Input.is_action_pressed(&"arena_scoreboard"): _show_scoreboard()
 		else: _hide_scoreboard()
+	if _score_scroll != null:
+		_score_scroll.scroll_vertical += int(Input.get_axis(&"arena_look_up", &"arena_look_down") * 700.0 * _delta)
 	# Keep the camera following the player each frame (rig lives in the world, but the follow is driven
 	# here so it tracks the pawn position even while the world is paused-but-rendering).
 	if _rig != null and _world != null and _world.player_pawn != null:
@@ -435,6 +453,10 @@ func _apply_view_mode() -> void:
 ## TAB is a hold-to-view scoreboard: shown while the key is down, hidden on release. Handled in _input
 ## (before the UI focus system) and marked handled so TAB doesn't walk focus between controls.
 func _input(event: InputEvent) -> void:
+	if _score_scroll != null and event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		_score_scroll.scroll_vertical += -80 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 80
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and (event as InputEventKey).echo:
 		return
 	if not event.is_action(&"arena_scoreboard"):
@@ -483,8 +505,8 @@ func _show_scoreboard() -> void:
 	overlay.add_child(panel)
 
 	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 48)
-	margin.add_theme_constant_override("margin_right", 48)
+	margin.add_theme_constant_override("margin_left", 24)
+	margin.add_theme_constant_override("margin_right", 24)
 	margin.add_theme_constant_override("margin_top", 32)
 	margin.add_theme_constant_override("margin_bottom", 32)
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -499,17 +521,12 @@ func _show_scoreboard() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(title)
 
-	if _world.mode != null:
-		var sub := _hud_label(20, Color(0.7, 0.74, 0.82), _world.mode.display_name())
-		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		vb.add_child(sub)
-
 	# Column headers.
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 18)
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var h_pad := Control.new()
-	h_pad.custom_minimum_size = Vector2(96.0, 0.0)
+	h_pad.custom_minimum_size = Vector2(100.0, 0.0)
 	h_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(h_pad)
 	var h_name := _hud_label(18, UITextStandard.COLOR_MUTED, "OPERATIVE")
@@ -521,15 +538,18 @@ func _show_scoreboard() -> void:
 	header.add_child(h_kills)
 	vb.add_child(header)
 
-	# Operative rows, vertically centred in the remaining space via expanding pads.
-	vb.add_child(_v_expand_pad())
+	# A bounded scrolling body leaves title and columns visible for large rosters.
+	_score_scroll = ScrollContainer.new()
+	_score_scroll.name = "ScoreRows"
+	_score_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_score_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(_score_scroll)
 	var rows := VBoxContainer.new()
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rows.add_theme_constant_override("separation", 10)
-	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vb.add_child(rows)
+	_score_scroll.add_child(rows)
 	for p: IAPawn in pawns:
 		rows.add_child(_scoreboard_row(p))
-	vb.add_child(_v_expand_pad())
 
 
 ## A vertically-expanding spacer (used to centre the row block inside the tall board).
@@ -561,7 +581,9 @@ func _scoreboard_row(p: IAPawn) -> Control:
 	frame.add_child(row)
 
 	var portrait := TextureRect.new()
-	portrait.custom_minimum_size = Vector2(96.0, 96.0)
+	portrait.custom_minimum_size = Vector2(80.0, 80.0)
+	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	portrait.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var tex: Texture2D = _portrait_for(p)
@@ -571,6 +593,8 @@ func _scoreboard_row(p: IAPawn) -> Control:
 
 	var name_label := _hud_label(30, Color(0.92, 0.94, 0.98), _pawn_name(p))
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	name_label.custom_minimum_size.x = 0
 	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(name_label)
 
@@ -603,6 +627,7 @@ func _hide_scoreboard() -> void:
 		return
 	_scoreboard.queue_free()
 	_scoreboard = null
+	_score_scroll = null
 
 
 func _make_menu_button(text: String) -> Button:

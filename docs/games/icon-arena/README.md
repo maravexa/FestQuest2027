@@ -28,7 +28,7 @@ editable and supported by JSON map conversion. Their weapon comes from the first
 available ranged Icon, falling back to the deployed operative; collecting it does
 not grant a collection card. Death drops retain the attack/defense/ammo contract.
 Pickup collection is once-only and its lifetime freezes with the world. Visual
-radius is 0.20 m and rotation is 0.35 rad/s; the forgiving 0.7 m collection radius
+radius is 0.15 m and rotation is 0.35 rad/s; the forgiving 0.7 m collection radius
 is retained. Ability and ammo glows preserve the source element. Soft billboard
 glow reads on Compatibility without postprocess bloom.
 
@@ -111,3 +111,62 @@ arena-edge recovery remain prototype limitations. No active-match process recove
 is claimed. See [ADR 0204](../../architecture/decisions/0204-arena-quickplay-foundation.md).
 
 The input contract remains [ADR 0206](../../architecture/decisions/0206-arena-weapon-input-and-pickers.md); the current menu flow follows [ADR 0207](../../architecture/decisions/0207-arena-ready-match-flow.md).
+
+## Arena lighting, materials and containment
+
+The scene-owned [shared day/night renderer](../../../shared/3d/day_night_lighting.gd)
+receives explicit sun/environment references; Arena owns a 600-second pausable clock,
+starting at 0.3. Environment and sky materials are local to its SubViewport. The
+night profile retains cool ambient illumination and switches the single light to
+the visible moon for combat; overworld exploration
+keeps its existing darker curve, clock signals, map/interior and zone-fog policy.
+Arena fog/glow remain governed by MiniGameSettings, including after each cycle tick.
+See [ADR 0208](../../architecture/decisions/0208-scene-owned-day-night-lighting.md).
+
+Proving Ground uses two shared 1K CC0 Poly Haven materials on the floor, cover and
+perimeter. [Asset provenance](../../../icon_arena/assets/materials/README.md) records
+sources, authors, licenses, exact download hashes and import/performance policy.
+On Proving Ground, four one-metre-thick walls overlap at corners and sit outside the 60×60 m floor.
+Their height rounds up three times a conservative escape envelope: every cover top
+plus continuous jump rise, one launch tick and 0.3 m clearance. At 60 Hz this is
+4.86 m required / 15 m built. A measured motor jump rises about 1.501 m. Unexpected
+out-of-bounds states return to the pawn's spawn without changing kills or health.
+
+Black pickup reproduction identified the original 512 px black-ink ammo glyph at
+1.28 m wide, hiding the 0.4 m orb. The glyph now uses an explicit alpha-only shader
+with element tint and a 0.225 m quad. Orbs have a 0.15 m radius and a 0.45 m halo;
+collection remains a forgiving 0.7 m radius. Bloom and particles may be disabled
+without losing the visible elemental cue. No per-pickup dynamic lights are added.
+
+## Operative and HUD integration
+
+Arena opts into the overworld's body_v1 builder for the two legacy stock Superhero
+scene references. Explicit character mappings and custom scenes retain their own
+routing; cards retain their identity, art, collider, stats and abilities. Generic
+stock replacements use deterministic source-body presets and element-coloured
+clothing, rather than the player's selected avatar. One animator drives each body,
+with named hand/back mounts and real crouch animation where available. Other games
+retain their model selection. See [ADR 0209](../../architecture/decisions/0209-arena-operative-avatar-adapter.md).
+
+Shield sits above health, with current/max values on 32-pixel-or-taller bars using
+25% of the actual HUD canvas width. Desktop vitals remain bottom-left; touch vitals
+sit just above the lower-left movement region. The scoreboard bounds portraits to
+80×80 regardless of source texture dimensions, wraps identifying names and scrolls
+dense rosters beneath persistent title/columns. Hold Tab / Scores to show, release
+to dismiss; wheel or camera-look up/down scrolls an overflowing roster.
+
+`arena_presentation` checks imported rigs, named identity, single animator/mount
+ownership, shared lighting isolation, clock pause, measured jumping, elevated
+sprint/corner containment and non-scoring recovery. With `--visible` it captures
+HUD/real-art dense scoreboards/touch at 1024×600, 1024×768, 1280×720, 1920×1080,
+2048×1080, 2560×1440, 2560×1080 and 3840×2160 with normal/enlarged text; all elements
+are shown at dawn/noon/dusk/night with glow and particles off. Captured canvas
+sizes and steady frame measurements are desktop source evidence. Physical phone,
+controller, integrated-GPU endurance and exported-runtime acceptance remain separate.
+
+The imported body passes the runtime rig/clip checks, but the historical
+`CharacterBoneMap.for_body_v1()` full live mapping does not match its exported UE
+bone names. [The pre-existing mismatch](../../findings/2026-11-17-body-v1-bone-map.md)
+is recorded separately; this work does not claim complete skeleton_v1 conformance.
+
+See [the dated acceptance report](../../audit/2026-11-17-arena-environment-and-hud.md) for actual results, baseline diagnostics and device limits.

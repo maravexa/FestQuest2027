@@ -23,7 +23,7 @@ const LIFETIME: float = 30.0
 
 ## Height the orb floats at (its collision sphere + visual centre) above the drop point.
 const FLOAT_HEIGHT: float = 0.65
-const ORB_RADIUS: float = 0.20
+const ORB_RADIUS: float = 0.15
 const SPIN_SPEED: float = 0.35
 const PICKUP_RADIUS: float = 0.7
 
@@ -34,6 +34,8 @@ var weapon: IAWeapon = null
 var ammo_type: int = Constants.AttackType.MELEE
 var ammo_amount: int = 0
 var element: int = Constants.ElementType.PHYSICAL
+
+const BADGE_SHADER = preload("res://icon_arena/scripts/render/ia_pickup_badge.gdshader")
 
 var _collected := false
 var _remaining := LIFETIME
@@ -103,7 +105,7 @@ func _build_visual() -> void:
 	shell.material_override = _shell_material(_tint())
 	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_bob.add_child(shell)
-	var halo := preload("res://icon_arena/scripts/render/ia_weapon_visual.gd").glow_visual(weapon.element if weapon != null else element, 0.65)
+	var halo := preload("res://icon_arena/scripts/render/ia_weapon_visual.gd").glow_visual(weapon.element if weapon != null else element, ORB_RADIUS * 3.0)
 	_bob.add_child(halo)
 
 	if kind == Kind.AMMO:
@@ -115,12 +117,12 @@ func _build_visual() -> void:
 ## A small solid inner core tinted by the ability's element (ability orbs).
 func _build_core() -> void:
 	var element: int = weapon.element if weapon != null else Constants.ElementType.PHYSICAL
-	var core := ProjectileFx3D.build_core_mesh(element, ProjectileShape.Kind.BALL, ORB_RADIUS * 0.7)
+	var core := ProjectileFx3D.build_core_mesh(element, ProjectileShape.Kind.BALL, ORB_RADIUS * 1.4)
 	_bob.add_child(core)
 	if weapon != null:
 		var silhouette := preload("res://icon_arena/scripts/render/ia_weapon_visual.gd").new()
 		silhouette.setup(weapon)
-		silhouette.scale = Vector3.ONE * 0.22
+		silhouette.scale = Vector3.ONE * 0.165
 		_bob.add_child(silhouette)
 
 
@@ -129,12 +131,20 @@ func _build_badge() -> void:
 	var tex: Texture2D = Constants.get_attack_type_icon(ammo_type)
 	if tex == null:
 		return
-	var badge := Sprite3D.new()
-	badge.texture = tex
-	badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	badge.shaded = false
-	badge.no_depth_test = false
-	badge.pixel_size = 0.0025
+	# These shared glyphs contain black RGB ink. Sample only their alpha and supply the
+	# element colour explicitly so the badge never multiplies black source RGB into its tint.
+	var badge := MeshInstance3D.new()
+	badge.name = "AmmoType"
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * ORB_RADIUS * 1.5
+	badge.mesh = quad
+	var material := ShaderMaterial.new()
+	material.shader = BADGE_SHADER
+	material.set_shader_parameter(&"glyph", tex)
+	material.set_shader_parameter(&"tint", _tint())
+	badge.material_override = material
+	badge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	badge.position.y = ORB_RADIUS * 1.8
 	_bob.add_child(badge)
 
 
