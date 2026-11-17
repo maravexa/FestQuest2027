@@ -22,6 +22,8 @@ func _run() -> void:
 	began = Time.get_ticks_usec()
 	_check(Fast.content_signature() == legacy, "fast complete identity matches legacy byte-for-byte")
 	var fast_usec := Time.get_ticks_usec() - began
+	_check(Fast.last_signature_phases.get("typed_definitions", 0) > 0, "exact built-in definitions use the typed identity path")
+	_verify_nondefault_layouts()
 	for card in CardDatabase.query([Constants.Season.S25], [], &""): _same(card, "card/ability descriptor parity " + str(card.id))
 	var card: CardDefinition = CardDatabase.query([Constants.Season.S25], [], &"")[0]
 	var attack: int = card.attack
@@ -64,3 +66,26 @@ func _run() -> void:
 	print("EMPIRE IDENTITY PERFORMANCE: " + JSON.stringify({"legacy_usec": legacy_usec, "fast_usec": fast_usec, "layouts": Fast._layouts.size()}))
 	print("EMPIRE CONTENT IDENTITY: %s (%d failures)" % ["PASS" if failures == 0 else "FAIL", failures])
 	AudioMgr.request_quit(0 if failures == 0 else 1)
+
+func _verify_nondefault_layouts() -> void:
+	var packet = preload("res://empire_icon/scripts/persistence/ei_content_packet.gd")
+	for layout: Array in packet.LAYOUTS:
+		var script: Script = load(layout[0])
+		var resource: Resource = script.new()
+		var index := 0
+		for property: Dictionary in resource.get_property_list():
+			if not (int(property.usage) & PROPERTY_USAGE_SCRIPT_VARIABLE) or not (int(property.usage) & PROPERTY_USAGE_STORAGE): continue
+			var name := str(property.name)
+			index += 1
+			match int(property.type):
+				TYPE_INT: resource.set(name, 10 + index)
+				TYPE_FLOAT: resource.set(name, index + 0.125)
+				TYPE_BOOL: resource.set(name, not resource.get(name))
+				TYPE_STRING: resource.set(name, "field_" + name)
+				TYPE_STRING_NAME: resource.set(name, StringName("field_" + name))
+				TYPE_COLOR: resource.set(name, Color(float(index) / 100.0, 0.3, 0.4, 0.5))
+		_check(index > 0, "nondefault fixture actually visits stored properties")
+		_same(resource, "every nondefault stored scalar matches canonical reflection: " + str(layout[0]))
+	var ability := CardAbility.new()
+	ability.description = "x".repeat(packet.MAX_STRING + 1)
+	_same(ability, "identity preserves canonical large text even when packet bounds decline it")

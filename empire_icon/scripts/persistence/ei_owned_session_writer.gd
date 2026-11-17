@@ -55,7 +55,7 @@ class PacketCommit extends RefCounted:
 func commit_captured_receipt(session_id: String, payload: Dictionary, context: Dictionary, expected_revision: int) -> Dictionary:
 	if _busy: return {"error": ERR_BUSY, "message": "Finish the pending Empire checkpoint before an explicit save."}
 	if _worker_store == null:
-		_worker_store = Store.new(_profile_id, _profile_dir, _game_id)
+		_worker_store = Store.new(_profile_id, _profile_dir, _game_id, true)
 	return _worker_store.commit_receipt(session_id, payload, context, expected_revision)
 
 func submit_captured_receipt(session_id: String, payload: Dictionary, context: Dictionary, expected_revision: int) -> Error:
@@ -64,7 +64,7 @@ func submit_captured_receipt(session_id: String, payload: Dictionary, context: D
 		last_submit_usec = Time.get_ticks_usec() - started_usec
 		return ERR_BUSY
 	if _worker_store == null:
-		_worker_store = Store.new(_profile_id, _profile_dir, _game_id)
+		_worker_store = Store.new(_profile_id, _profile_dir, _game_id, true)
 	if not _worker_store._valid_identity(session_id) or not _worker_store._valid_binding():
 		last_submit_usec = Time.get_ticks_usec() - started_usec
 		return ERR_INVALID_PARAMETER
@@ -90,7 +90,7 @@ func submit_checkpoint_packet(session_id: String, payload_bytes: PackedByteArray
 		last_submit_usec = Time.get_ticks_usec() - started_usec
 		return ERR_BUSY
 	if _worker_store == null:
-		_worker_store = Store.new(_profile_id, _profile_dir, _game_id)
+		_worker_store = Store.new(_profile_id, _profile_dir, _game_id, true)
 	if not _worker_store._valid_identity(session_id) or not _worker_store._valid_binding():
 		last_submit_usec = Time.get_ticks_usec() - started_usec
 		return ERR_INVALID_PARAMETER

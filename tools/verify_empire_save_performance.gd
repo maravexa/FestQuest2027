@@ -1,9 +1,14 @@
 extends Node
 const Codec = preload("res://empire_icon/scripts/persistence/ei_world_codec.gd")
 const Session = preload("res://empire_icon/scripts/persistence/ei_session_coordinator.gd")
+const ContentIdentity = preload("res://empire_icon/scripts/persistence/ei_content_identity.gd")
 const Store = preload("res://shared/persistence/active_session_store.gd")
 const BuildIdentity = preload("res://shared/persistence/recovery_build_identity.gd")
 const MANIFEST := "user://empire_save_performance_fixture.json"
+class InvalidCapture extends "res://empire_icon/scripts/persistence/ei_capture_packet.gd":
+	func capture(_world: Node) -> Dictionary:
+		return {"supported": true, "bytes": PackedByteArray()}
+
 var failures := 0
 var stage := "profile"
 var _probe_session: RefCounted
@@ -220,10 +225,21 @@ func _run() -> void:
 			print("EMPIRE SAVE FRAME SAMPLES: " + JSON.stringify(frame_samples))
 			barrier_began = Time.get_ticks_usec()
 			_check(session.checkpoint(), "explicit latest-state barrier remains durable")
-			print("EMPIRE SAVE BARRIERS: " + JSON.stringify({"initial_main_usec": initial_barrier_usec, "latest_main_usec": Time.get_ticks_usec() - barrier_began}))
+			var latest_barrier_usec := Time.get_ticks_usec() - barrier_began
+			_check(ContentIdentity.last_signature_phases.get("typed_definitions", 0) > 0, "explicit checkpoint selects exact typed content identity")
+			_check(session._last_capture_used_packet, "warm explicit checkpoint uses guarded world capture and validated reconstruction")
+			print("EMPIRE EXPLICIT IDENTITY PHASES: " + JSON.stringify(ContentIdentity.last_signature_phases))
+			print("EMPIRE EXPLICIT STORE PHASES: " + JSON.stringify(session._writer._worker_store.last_timings_us))
+			print("EMPIRE SAVE BARRIERS: " + JSON.stringify({"initial_main_usec": initial_barrier_usec, "latest_main_usec": latest_barrier_usec}))
 			print("EMPIRE SAVE PROFILE: " + JSON.stringify({"resources": world._resource_nodes.size(), "capture_usec": capture, "coordinator_capture_usec": coordinator_capture, "actual_poll_main_usec": poll_main, "poll_phases": session.last_autosave_timings_usec, "submit_main_usec": submit, "payload_bytes": JSON.stringify(state, "", true, true).to_utf8_buffer().size()}))
 			var durable := Store.new(str(ProfileMgr.get_profile_id()), ProfileMgr.get_profile_dir(), "empire_icon")
 			var prior_bytes := [FileAccess.get_file_as_bytes(durable._path(0)), FileAccess.get_file_as_bytes(durable._path(1))]
+			var valid_capture = session._capture_packet
+			session._capture_packet = InvalidCapture.new()
+			_check(not session.checkpoint() and not session.last_error.is_empty(), "malformed explicit capture refuses before Store publication")
+			_check(prior_bytes == [FileAccess.get_file_as_bytes(durable._path(0)), FileAccess.get_file_as_bytes(durable._path(1))], "malformed explicit capture preserves both generation bytes")
+			session._capture_packet = valid_capture
+			_check(session.checkpoint(), "valid explicit capture can retry after malformed handoff refusal")
 			var card: CardDefinition = CardDatabase.query([Constants.Season.S25], [], &"")[0]
 			var attack := card.attack
 			card.attack += 1

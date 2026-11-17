@@ -154,6 +154,7 @@ func _run() -> void:
 	await _packet_paths(owner, directory, world)
 	await _generic_and_fallback(owner, directory)
 	_synchronous_barriers(owner, directory)
+	failures += preload("res://tools/session_input_cache_cases.gd").new().run()
 	await _pause_barrier(owner, directory, world)
 	# A new active profile cannot change an already captured job's immutable scope.
 	var later := OwnedWriter.new(owner, directory, "empire_icon_owned_later")

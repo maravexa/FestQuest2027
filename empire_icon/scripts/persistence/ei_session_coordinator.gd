@@ -22,6 +22,7 @@ var _writer: RefCounted
 var _last_tick := -1
 var _closed := false
 var _capture_packet := CapturePacket.new()
+var _last_capture_used_packet := false
 var last_autosave_timings_usec: Dictionary = {}
 
 static func read_current() -> Dictionary:
@@ -194,6 +195,7 @@ func poll() -> void:
 	else: _fail("Empire automatic checkpoint could not start.")
 
 func _capture() -> Dictionary:
+	_last_capture_used_packet = false
 	if not _current():
 		_fail("Switch back to the Empire match's profile before saving.")
 		return {}
@@ -207,7 +209,19 @@ func _capture() -> Dictionary:
 	context.receipt = receipt
 	var world: Node = _world.get_ref()
 	if not is_instance_valid(world): return {}
-	var state: Dictionary = world.capture_state()
+	var state: Dictionary = {}
+	# Reuse the guarded exact-source world adapter after its first canonical prime.
+	# Unsupported schemas retain the codec; a supported malformed packet fails closed.
+	if has_checkpoint:
+		var captured: Dictionary = _capture_packet.capture(world)
+		if captured.get("supported", false):
+			var resolved: Dictionary = CapturePacket.resolve(captured.bytes)
+			if not resolved.ok:
+				_fail("Empire could not capture this checkpoint; the previous recovery was preserved.")
+				return {}
+			state = resolved.payload
+			_last_capture_used_packet = true
+	if state.is_empty(): state = world.capture_state()
 	if state.is_empty() or not payload_matches_launch(state, context, true):
 		_fail("Empire world cannot be captured with its frozen launch identity.")
 		return {}
@@ -222,7 +236,8 @@ func checkpoint() -> bool:
 	var saved := _accept(_writer.commit_captured_receipt(session_id, payload, context, revision))
 	if saved:
 		_last_tick = int(_world.get_ref().tick_index)
-		_capture_packet.prime(_world.get_ref(), payload)
+		# Packet capture already refreshed every guarded metadata/value lane.
+		if not _last_capture_used_packet: _capture_packet.prime(_world.get_ref(), payload)
 	return saved
 
 ## Persist outcome and frozen qualification before progression is allowed to change.

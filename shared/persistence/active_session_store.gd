@@ -13,6 +13,11 @@ var _profile_dir: String
 var _game_id: String
 # Cache only validated immutable records; every access still reads and hashes disk bytes.
 var _slot_cache: Dictionary = {}
+# Opt-in, single-owner proof of the original input to a private normalized record.
+# Never return this text or use it without fresh disk/CAS and plain-data admission.
+# Conservative character bound caps both UTF-32 storage and worst-case UTF-8.
+var _cache_graph_input := false
+var _last_graph_input: Dictionary = {}
 var last_timings_us: Dictionary = {}
 var last_prepare_usec := 0
 enum JobState { IDLE, READY, RUNNING }
@@ -20,10 +25,11 @@ var _job_state := JobState.IDLE
 var _job_lock := Mutex.new()
 var _prepared_job: Dictionary = {}
 
-func _init(profile_id: String, profile_dir: String, game_id: String) -> void:
+func _init(profile_id: String, profile_dir: String, game_id: String, cache_graph_input: bool = false) -> void:
 	_profile_id = profile_id
 	_profile_dir = profile_dir
 	_game_id = game_id
+	_cache_graph_input = cache_graph_input
 
 func _valid_identity(value: String) -> bool:
 	if value.is_empty() or value.length() > 128: return false
@@ -335,6 +341,13 @@ func _commit_validated(record: Dictionary, maximum_depth: int, expected_revision
 func _commit_parsed(record: Dictionary, maximum_depth: int, expected_revision: int, receipt: bool, timings: Dictionary, started: int) -> Dictionary:
 	return _commit_record(record, maximum_depth, expected_revision, receipt, timings, started, true)
 
+# Called only after the ordinary full admission and durable disk checks. Text is
+# immutable and private, and equality is exact rather than a traversal/hash guess.
+func _remember_graph_input(input_json: String, checksum: String, revision: int) -> void:
+	_last_graph_input = {}
+	if _cache_graph_input and not input_json.is_empty() and input_json.length() <= MAX_BYTES / 4:
+		_last_graph_input = {"json": input_json, "checksum": checksum, "revision": revision}
+
 func _commit_record(record: Dictionary, maximum_depth: int, expected_revision: int, receipt: bool, timings: Dictionary, started: int, normalized: bool) -> Dictionary:
 	var session_id: String = str(record.session_id)
 	var retired: bool = bool(record.retired)
@@ -351,19 +364,36 @@ func _commit_record(record: Dictionary, maximum_depth: int, expected_revision: i
 		return _complete(_private_result(ERR_ALREADY_IN_USE, "Another unfinished match must be resumed or explicitly discarded first."), receipt, timings, started)
 	if retired and (previous.session.is_empty() or previous.session.session_id != session_id):
 		return _complete(_private_result(ERR_DOES_NOT_EXIST, "Cannot retire a different or missing match."), receipt, timings, started)
+	var input_json := ""
+	if _cache_graph_input and not normalized and not retired:
+		phase = Time.get_ticks_usec()
+		input_json = JSON.stringify(record, "", true, true)
+		timings["input_encode"] = Time.get_ticks_usec() - phase
+		phase = Time.get_ticks_usec()
+		if previous.found and not _last_graph_input.is_empty() and _last_graph_input.revision == previous.revision and _last_graph_input.checksum == previous.record_checksum and _last_graph_input.json == input_json:
+			timings["normalize"] = 0
+			timings["noop_compare"] = Time.get_ticks_usec() - phase
+			timings["exact_input_noop"] = true
+			return _complete(previous, receipt, timings, started)
 	if normalized: record.revision = float(previous.revision + 1)
-	else: record.revision = previous.revision + 1
+	elif input_json.is_empty(): record.revision = previous.revision + 1
 	phase = Time.get_ticks_usec()
-	# Graph callers still normalize/detach here. Text jobs already own their parsed,
-	# normalized graph; their parse/validation costs remain separate timing stages.
-	if not normalized: record = JSON.parse_string(JSON.stringify(record, "", true, true))
+	# Opt-in graph inputs already paid for the same sorted/full-precision encoding.
+	# Parse that text once and replace only the validated bounded revision leaf.
+	if not normalized:
+		record = JSON.parse_string(input_json if not input_json.is_empty() else JSON.stringify(record, "", true, true))
+		if not input_json.is_empty():
+			record.revision = float(previous.revision + 1)
+			if input_json.length() > MAX_BYTES / 4: input_json = ""
 	timings["normalize"] = 0 if normalized else Time.get_ticks_usec() - phase
 	phase = Time.get_ticks_usec()
 	var unchanged := false
 	if previous.found and not retired:
 		unchanged = (previous.session.payload == record.payload and previous.session.context == record.context) if maximum_depth <= NATIVE_COPY_DEPTH else (plain_equal(previous.session.payload, record.payload) and plain_equal(previous.session.context, record.context))
 	timings["noop_compare"] = Time.get_ticks_usec() - phase
-	if unchanged: return _complete(previous, receipt, timings, started)
+	if unchanged:
+		_remember_graph_input(input_json, previous.record_checksum, int(previous.revision))
+		return _complete(previous, receipt, timings, started)
 	if previous.revision >= MAX_REVISION: return _complete(_private_result(ERR_OUT_OF_MEMORY, "Recovery revision limit reached."), receipt, timings, started)
 	phase = Time.get_ticks_usec()
 	var canonical := JSON.stringify(record, "", true, true)
@@ -394,6 +424,7 @@ func _commit_record(record: Dictionary, maximum_depth: int, expected_revision: i
 	timings["write_verify_replace"] = Time.get_ticks_usec() - phase
 	phase = Time.get_ticks_usec()
 	_slot_cache[path] = {"digest": encoded.sha256_text(), "record": record, "maximum_depth": maximum_depth, "checksum": checksum}
+	_remember_graph_input(input_json, checksum, int(record.revision))
 	timings["cache_publish"] = Time.get_ticks_usec() - phase
 	return _complete(_private_result(OK, "", record, maximum_depth, checksum), receipt, timings, started)
 

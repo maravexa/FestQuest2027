@@ -181,3 +181,36 @@ between normal and diagnostic artifacts. Its callback median is 100.285 ms
 (95.000–113.515 ms), with 583.847/414.926 ms initial/latest explicit barriers. Source
 and compiled samples are separate observations, not a controlled comparison. See the
 [refinement report](../../audit/2026-11-17-empire-capture-refinement.md).
+
+## Explicit checkpoint work reuse (2026-11-17)
+
+[ADR 0211](../../architecture/decisions/0211-empire-explicit-checkpoint-work-reuse.md)
+extends serial ownership with a bounded private exact-input proof, exact-source
+typed content reads and guarded warm world reconstruction. This supersedes the
+earlier statement above that shared persistence implementation remains unchanged;
+the opt-in affects only the Empire writer. The original codec and rules/source
+identity owners, default Store path, save format and durable boundary stay intact.
+
+`empire_owned_writer` now includes the default/opt-in Store differential corpus:
+84 paired durable-file/receipt comparisons, Unicode and typed containers, complete
+plain-data admission, NaN/null collision refusal, depth64/65, stale CAS, alias/public
+read mutation, text API independence, bounded-cache fallback for large valid input,
+corruption in the older generation, external context/revision changes and retirement.
+`empire_content_identity` additionally checks every nondefault stored scalar in all
+seven admitted layouts and text beyond packet bounds against original reflection.
+`empire_save_performance` proves typed identity and guarded reconstruction were
+selected and a malformed supported capture preserves both files before valid retry.
+
+Six alternating same-process pairs per scenario compare actual checkpoint calls
+with the retained baseline and compare both generation files after every pair.
+Median unchanged barrier: 387.057 → 296.017 ms; changed tick: 476.975 → 466.779 ms;
+late resource mutation: 480.150 → 453.307 ms. These are pinned Linux source
+diagnostics under uncontrolled host load, not physical-device or frame-budget
+acceptance. The remaining costs are material. Compiled results and full evidence
+are in the [explicit-barrier report](../../audit/2026-11-17-empire-explicit-barrier.md).
+
+All 11 Mini3D compiled acceptance stages pass, with 940 identical production
+bytecode payloads across normal/diagnostic builds. Four alternating compiled
+baseline/candidate pairs also pass: latest-barrier median 417.860 → 320.518 ms
+(about 23% lower). Source and compiled comparisons are separate; initial-save
+cost and the remaining explicit/autosave stalls are not frame-budget passes.
