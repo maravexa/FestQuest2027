@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "2a18bc30df7f75137cc6d6c794fc6cf46b3262a95d72d7750296901898f9c274"
+      "sha256": "0edd798d4476a9b7637542bfbdee43e9612d35367da772f94919360f953a16e7"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -15,6 +15,22 @@
     }
   },
   "entries": [
+    {
+      "id": "tcg:shared_menu_routes",
+      "runner": "tcg",
+      "selector": "shared_menu_routes",
+      "label": "Shared menu routes",
+      "group": "UI and input",
+      "stages": [
+        [
+          "tools/verify_shared_menu_routes.tscn"
+        ]
+      ],
+      "marker": "^SHARED MENU ROUTES: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
     {
       "id": "tcg:leaf_views",
       "runner": "tcg",

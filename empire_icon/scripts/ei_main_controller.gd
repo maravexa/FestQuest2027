@@ -52,8 +52,6 @@ func _ready() -> void:
 
 	UIThemeMgr.theme_changed.connect(_on_theme_changed)
 	_apply_theme()
-	resized.connect(_resize_menu)
-	_resize_menu()
 
 
 func setup(ctx: Dictionary) -> void:
@@ -99,7 +97,12 @@ func _confirm_exit_game() -> void:
 # ---------------------------------------------------------------------------
 
 func _build_main_menu() -> void:
-	var parts := _menu_frame()
+	var shell := preload("res://shared/ui/mini_game_menu_shell.gd").new()
+	shell.preferred_width = 1100
+	shell.width_ratio = 0.62
+	shell.actions.hide()
+	add_child(shell)
+	var parts: Array = [shell, shell.body]
 	_menu = parts[0]
 	var column: VBoxContainer = parts[1]
 
@@ -115,32 +118,11 @@ func _build_main_menu() -> void:
 	# Left-to-right order must match UIThemeMgr.TITLE_WORDS[&"empire_menu"] (title_word_0..1).
 	_title_words.assign([empire_word, icon_word])
 
-	var skirmish_btn := _menu_button("SKIRMISH")
-	MenuStyle.style_quick_play_button(skirmish_btn)
-	skirmish_btn.pressed.connect(_show_setup)
-	column.add_child(skirmish_btn)
-	_main_buttons.append(skirmish_btn)
-
-	var mods_btn := _menu_button("MODS")
-	# MODS wears the shared orange mod badge (MenuStyle.style_mod_button) — every route into
-	# mod content is orange the way every developer tool is green.
-	MenuStyle.style_mod_button(mods_btn)
-	mods_btn.pressed.connect(_show_mods)
-	column.add_child(mods_btn)
-	_main_buttons.append(mods_btn)
-
-	var editor_btn := _menu_button("FACTION EDITOR")
-	MenuStyle.style_dev_tool_button(editor_btn)
-	editor_btn.pressed.connect(_open_faction_editor)
-	column.add_child(editor_btn)
-	_main_buttons.append(editor_btn)
-
-	var exit_btn := _menu_button("EXIT")
-	MenuStyle.style_exit_button(exit_btn)
-	exit_btn.pressed.connect(func() -> void: GameLayerMgr.pop_layer())
-	column.add_child(exit_btn)
-
-	MenuStyle.normalize_button_fonts([skirmish_btn, mods_btn, editor_btn, exit_btn], 120, 16, 0.85)
+	_main_buttons = preload("res://shared/ui/mini_game_primary_menu.gd").populate(column, &"empire_menu",
+		func() -> void: preload("res://shared/ui/mini_game_mode_placeholder.gd").open_for(self, "Empire Icon", "CAMPAIGN", &"empire_menu"),
+		_show_setup,
+		func() -> void: preload("res://shared/ui/mini_game_mode_placeholder.gd").open_for(self, "Empire Icon", "MULTIPLAYER", &"empire_menu"),
+		_show_mods)
 
 
 # ---------------------------------------------------------------------------
@@ -254,6 +236,9 @@ func _on_mods_back() -> void:
 ## Opens the Faction Editor as a full-screen sub-screen with three tabs (Faction Editor + Research
 ## Trees + the shared Card Editor), mirroring how Skirmish / Mods replace the menu rather than floating
 ## over it.
+	_main_buttons.back().grab_focus.call_deferred()
+
+
 func _open_faction_editor() -> void:
 	if _editor_instance != null:
 		return
@@ -515,7 +500,6 @@ func _apply_theme() -> void:
 	for i: int in _title_words.size():
 		if is_instance_valid(_title_words[i]):
 			MenuStyle.apply_title_word_theme(_title_words[i], UIThemeMgr.get_text_style(&"empire_menu", StringName("title_word_%d" % i)))
-	_resize_menu()
 
 
 func _resize_menu() -> void:

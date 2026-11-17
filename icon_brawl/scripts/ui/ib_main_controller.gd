@@ -100,7 +100,12 @@ func _confirm_exit_game() -> void:
 # ---------------------------------------------------------------------------
 
 func _build_main_menu() -> void:
-	var parts := _menu_frame()
+	var shell := preload("res://shared/ui/mini_game_menu_shell.gd").new()
+	shell.preferred_width = 1100
+	shell.width_ratio = 0.62
+	shell.actions.hide()
+	add_child(shell)
+	var parts: Array = [shell, shell.body]
 	_menu = parts[0]
 	var column: VBoxContainer = parts[1]
 
@@ -117,37 +122,11 @@ func _build_main_menu() -> void:
 	# Left-to-right order must match UIThemeMgr.TITLE_WORDS[&"brawl_menu"] (title_word_0..1).
 	_title_words.assign([icon_word, brawl_word])
 
-	var play_btn := _menu_button("PLAY")
-	MenuStyle.style_quick_play_button(play_btn)
-	play_btn.pressed.connect(_show_setup)
-	column.add_child(play_btn)
-	_main_buttons.append(play_btn)
-
-	var mods_btn := _menu_button("MODS")
-	# MODS wears the shared orange mod badge (MenuStyle.style_mod_button) — every route into
-	# mod content is orange the way every developer tool is green.
-	MenuStyle.style_mod_button(mods_btn)
-	mods_btn.pressed.connect(_show_mods)
-	column.add_child(mods_btn)
-	_main_buttons.append(mods_btn)
-
-	var fighter_editor := _menu_button("FIGHTER EDITOR")
-	fighter_editor.pressed.connect(_open_fighter_editor)
-	column.add_child(fighter_editor)
-	_main_buttons.append(fighter_editor)
-
-	var editor_btn := _menu_button("STAGE EDITOR")
-	MenuStyle.style_dev_tool_button(editor_btn)
-	editor_btn.pressed.connect(_open_stage_editor)
-	column.add_child(editor_btn)
-	_main_buttons.append(editor_btn)
-
-	var exit_btn := _menu_button("EXIT")
-	MenuStyle.style_exit_button(exit_btn)
-	exit_btn.pressed.connect(func() -> void: GameLayerMgr.pop_layer())
-	column.add_child(exit_btn)
-
-	MenuStyle.normalize_button_fonts([play_btn, mods_btn, editor_btn, exit_btn], 120, 16, 0.85)
+	_main_buttons = preload("res://shared/ui/mini_game_primary_menu.gd").populate(column, &"brawl_menu",
+		func() -> void: preload("res://shared/ui/mini_game_mode_placeholder.gd").open_for(self, "Icon Brawl", "CAMPAIGN", &"brawl_menu"),
+		_show_setup,
+		func() -> void: preload("res://shared/ui/mini_game_mode_placeholder.gd").open_for(self, "Icon Brawl", "MULTIPLAYER", &"brawl_menu"),
+		_show_mods)
 
 
 # ---------------------------------------------------------------------------
@@ -376,6 +355,8 @@ func _on_mods_back() -> void:
 # ---------------------------------------------------------------------------
 # Match launch (FIGHT → the live IBMatchController over a nested SubViewport)
 # ---------------------------------------------------------------------------
+	_main_buttons.back().grab_focus.call_deferred()
+
 
 func _on_fight_pressed() -> void:
 	if _fighter_id == &"" or _opponent_id == &"": return

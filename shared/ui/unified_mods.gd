@@ -40,6 +40,9 @@ var _mod_indicators: Array[Array] = []
 
 # Optional roster config forwarded to this screen's top bar so its SHOP / DECK buttons open the
 # shared deck builder against the host mini-game's Icon roster. Set by the host before add_child().
+var _editors_button: Button
+var _profile_bar: ProfileBar
+
 var _roster_get: Callable = Callable()
 var _roster_set: Callable = Callable()
 var _roster_limit: int = 4
@@ -116,6 +119,9 @@ func _build_ui() -> void:
 	MenuStyle.style_heading(title, "MODS", 108, MenuStyle.MOD_ORANGE)
 	column.add_child(title)
 
+	var utility := HBoxContainer.new()
+	utility.add_theme_constant_override("separation", 16)
+	column.add_child(utility)
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -132,13 +138,15 @@ func _build_ui() -> void:
 	var dev_btn: Button = dev[0]
 	_dev_tools_indicator = dev[1]
 	dev_btn.pressed.connect(func() -> void: DevTools.toggle_dev_tools_enabled())
-	_mod_list.add_child(dev_btn)
+	utility.add_child(dev_btn)
+	_editors_button = MenuActionButton.make("EDITORS", _open_editors, {"accent": MenuStyle.DEV_TOOL_GREEN, "font_size": 28, "min_height": BUTTON_MIN_HEIGHT})
+	utility.add_child(_editors_button)
 
 	# Content packs targeting this mini-game, listed under DEV TOOLS as live ON/OFF toggles
 	# (the bundled example pack + any user-installed mods for this game).
 	var mod_buttons: Array[Button] = _build_mod_rows()
 
-	_sized_buttons = [dev_btn]
+	_sized_buttons = [dev_btn, _editors_button]
 	_sized_buttons.append_array(mod_buttons)
 	resized.connect(_apply_button_heights)
 	_apply_button_heights.call_deferred()
@@ -160,6 +168,7 @@ func _build_ui() -> void:
 	_refresh_states()
 
 	var bar := ProfileBar.new()
+	_profile_bar = bar
 	if _roster_configured:
 		bar.configure_roster(_roster_get, _roster_set, _roster_limit, _roster_title, _roster_seasons,
 			_roster_class_limits, _roster_eligibility, _roster_deck_library)
@@ -382,7 +391,15 @@ func _build_mod_rows() -> Array[Button]:
 	return out
 
 
+func _open_editors() -> void:
+	if not DevTools.is_dev_tools_enabled() or not is_instance_valid(_profile_bar): return
+	_profile_bar.open_editors()
+
 func _refresh_states() -> void:
+	if is_instance_valid(_editors_button):
+		if _editors_button.has_focus() and not DevTools.is_dev_tools_enabled():
+			_editors_button.find_prev_valid_focus().grab_focus()
+		_editors_button.visible = DevTools.is_dev_tools_enabled()
 	_apply_indicator(_dev_tools_indicator, DevTools.is_dev_tools_enabled())
 	for pair: Array in _mod_indicators:
 		_apply_indicator(pair[1] as Label, ModLoader.is_mod_enabled(str(pair[0])))

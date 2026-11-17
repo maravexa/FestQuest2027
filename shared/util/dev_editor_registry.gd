@@ -39,6 +39,7 @@ static func entries(game_context: int) -> Array[Dictionary]:
 			_add(out, "ia_map_editor", "MAP EDITOR", "script", "res://icon_arena/scripts/ui/ia_map_editor.gd")
 			_add(out, "card_editor", "CARD EDITOR", "card", "res://icons_tcg/scenes/deck_builder.tscn")
 		DevCheats.Game.ICON_BRAWL:
+			_add(out, "ib_fighter_editor", "FIGHTER EDITOR", "script", "res://icon_brawl/scripts/ui/ib_fighter_editor.gd")
 			_add(out, "ib_stage_editor", "STAGE EDITOR", "script", "res://icon_brawl/scripts/ui/ib_stage_editor.gd")
 			_add(out, "card_editor", "CARD EDITOR", "card", "res://icons_tcg/scenes/deck_builder.tscn")
 
@@ -171,7 +172,7 @@ static func _open_particle_editor(host: Node, game_context: int) -> bool:
 		var preview_script := load("res://icons_td/scripts/ui/td_particle_tower_preview.gd") as GDScript
 		var backdrop_factory := func(definition: CardDefinition) -> Control:
 			return preview_script.new().setup(definition) if preview_script != null else Control.new()
-		editor.open_for(host, &"icons_td", cards, Callable(), backdrop_factory)
+		editor.open_for(host, &"icons_td", cards, Callable(), Callable(), backdrop_factory)
 	elif context == DevCheats.Game.ICONS_MINIONS:
 		editor.open_for(host, &"core", CardDatabase.get_all_cards())
 	else:

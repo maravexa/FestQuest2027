@@ -82,13 +82,6 @@ size_flags_vertical = 3
 clip_text = true
 text = "MODS"
 
-[node name="ExitButton" type="Button" parent="Frame/Row/ContentColumn"]
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
-clip_text = true
-text = "EXIT"
-
 [node name="RightSpacer" type="Control" parent="Frame/Row"]
 layout_mode = 2
 size_flags_horizontal = 3

@@ -21,6 +21,18 @@ var _dialog: FileDialog
 var _roster: Array[CardDefinition] = []
 var _page_buttons: Array[Button] = []
 
+static func open_for(host: Node) -> Control:
+ var editor: Control = load("res://icon_brawl/scripts/ui/ib_fighter_editor.gd").new()
+ host.add_child(editor)
+ editor.closed.connect(editor.queue_free)
+ preload("res://shared/ui/overlay_host.gd").own(editor)
+ return editor
+
+func _unhandled_input(event: InputEvent) -> void:
+ if event.is_action_pressed("ui_cancel"):
+  get_viewport().set_input_as_handled()
+  request_close()
+
 func _ready() -> void:
  set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  mouse_filter=Control.MOUSE_FILTER_STOP

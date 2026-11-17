@@ -4,6 +4,7 @@ var body: VBoxContainer
 var actions: HBoxContainer
 var scroll: ScrollContainer
 var preferred_width := 800.0
+var width_ratio := 0.0
 
 func _init() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -40,4 +41,4 @@ func _ready() -> void:
 	_fit()
 
 func _fit() -> void:
-	get_child(0).get_node("Content").custom_minimum_size.x = minf(preferred_width, maxf(0, size.x - 48))
+	get_child(0).get_node("Content").custom_minimum_size.x = minf(preferred_width, minf(get_viewport().get_visible_rect().size.x * width_ratio if width_ratio > 0 else INF, maxf(0, get_viewport().get_visible_rect().size.x - 48)))

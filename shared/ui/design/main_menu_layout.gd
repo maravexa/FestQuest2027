@@ -54,16 +54,20 @@ func fit() -> void:
   if title is Label:
    title.add_theme_font_size_override("font_size",title_size)
    title.add_theme_constant_override("outline_size",maxi(2,roundi(title_size*0.08)))
- for child in column.get_children():
+ var buttons: Array = column.get_children().filter(func(child): return child is Button and child.visible)
+ var title_height := float(title_size) * 1.3
+ var available_height := get_viewport().get_visible_rect().size.y - 128.0 - 24.0 - title_height - 16.0 * buttons.size()
+ var action_height := maxf(56.0, available_height / maxf(1.0, buttons.size()))
+ for child in buttons:
   if child is Button:
    child.custom_minimum_size = Vector2(0,56)
    child.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
    var font: Font = child.get_theme_font("font")
    var style: StyleBox = child.get_theme_stylebox("normal")
-   var available: Vector2 = child.size - Vector2(style.get_content_margin(SIDE_LEFT)+style.get_content_margin(SIDE_RIGHT)+16,style.get_content_margin(SIDE_TOP)+style.get_content_margin(SIDE_BOTTOM))
+   var available: Vector2 = Vector2(column.size.x, action_height) - Vector2(style.get_content_margin(SIDE_LEFT)+style.get_content_margin(SIDE_RIGHT)+16,style.get_content_margin(SIDE_TOP)+style.get_content_margin(SIDE_BOTTOM))
    var fitted := 20
-   for points in range(mini(144,roundi(child.size.y*0.62)),19,-1):
+   for points in range(mini(96,roundi(action_height*0.55)),19,-1):
     var glyph: Vector2 = font.get_string_size(child.text,HORIZONTAL_ALIGNMENT_LEFT,-1,points)
     if glyph.x <= available.x and glyph.y <= available.y:
      fitted = points

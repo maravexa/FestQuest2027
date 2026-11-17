@@ -18,7 +18,6 @@ var context: Dictionary = {}
 @onready var _campaign_btn: Button = $Frame/Row/ContentColumn/CampaignButton
 @onready var _quickplay_btn: Button = $Frame/Row/ContentColumn/QuickplayButton
 @onready var _mods_btn: Button = $Frame/Row/ContentColumn/ModsButton
-@onready var _exit_btn: Button = $Frame/Row/ContentColumn/ExitButton
 @onready var _menu_container: Control = $Frame
 
 ## The title row's word-tiles (ICONS / TD), themed from the td_menu UITheme in _apply_theme().
@@ -49,8 +48,6 @@ func _ready() -> void:
 	_campaign_btn.pressed.connect(_on_campaign_pressed)
 	_quickplay_btn.pressed.connect(_on_quickplay_pressed)
 	_mods_btn.pressed.connect(_on_mods_pressed)
-	_exit_btn.pressed.connect(_on_back_pressed)
-	_add_map_editor_button()
 
 	DevTools.button_visible_changed.connect(_on_devtools_changed)
 	DevTools.deck_editor_enabled_changed.connect(_on_devtools_changed)
@@ -86,7 +83,7 @@ func _setup_styling() -> void:
 	MenuStyle.style_heading_word(_td_word, "TD", Color("#3FE0B0"), Color.WHITE, 16, 108)
 	# Left-to-right order must match UIThemeMgr.TITLE_WORDS[&"td_menu"] (title_word_0..1).
 	_title_words.assign([_icons_word, _td_word])
-	var buttons: Array[Button] = [_campaign_btn, _quickplay_btn, _mods_btn, _exit_btn]
+	var buttons: Array[Button] = [_campaign_btn, _quickplay_btn, _mods_btn]
 	for btn: Button in buttons:
 		MenuStyle.style_menu_button(btn)
 		btn.size_flags_horizontal = Control.SIZE_FILL
@@ -94,7 +91,6 @@ func _setup_styling() -> void:
 		btn.custom_minimum_size = Vector2.ZERO
 		btn.clip_text = true
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	MenuStyle.style_exit_button(_exit_btn)
 	# MODS wears the shared orange mod badge — every route into mod content is orange the way every
 	# developer tool is green. Theme-proof (MenuStyle.SEMANTIC_COLOR_META), so it stays in the themed
 	# button list without being repainted.
@@ -102,25 +98,6 @@ func _setup_styling() -> void:
 	MenuStyle.style_campaign_button(_campaign_btn)
 	MenuStyle.style_quick_play_button(_quickplay_btn)
 
-
-## Adds the dev-tool EDITOR button into the menu column (just above EXIT), styled like the rest.
-func _add_map_editor_button() -> void:
-	var btn := Button.new()
-	btn.text = "EDITOR"
-	_map_editor_button = btn
-	MenuStyle.style_menu_button(btn)
-	MenuStyle.style_dev_tool_button(btn)
-	btn.visible = DevTools.is_dev_tools_enabled()
-	btn.size_flags_horizontal = Control.SIZE_FILL
-	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	btn.custom_minimum_size = Vector2.ZERO
-	btn.clip_text = true
-	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var col: Node = _exit_btn.get_parent()
-	col.add_child(btn)
-	col.move_child(btn, _exit_btn.get_index())
-	btn.pressed.connect(_open_editor_menu)
-	MenuStyle.normalize_button_fonts([_campaign_btn, _quickplay_btn, _mods_btn, btn, _exit_btn], 40, 20, 1.0, true)
 
 ## A single title action owns all TD authoring routes.
 func _open_editor_menu() -> void:
@@ -374,6 +351,8 @@ func _on_mods_back() -> void:
 # ---------------------------------------------------------------------------
 # Battle
 # ---------------------------------------------------------------------------
+	_mods_btn.grab_focus.call_deferred()
+
 
 func _on_level_selected(level_id: StringName, mode: String = "quickplay") -> void:
 	var def: TDMapDef = _campaign_instance.get_bounty(level_id) if mode == "campaign" and _campaign_instance != null else TDLevelLibrary.get_level(level_id)

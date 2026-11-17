@@ -864,6 +864,12 @@ func _on_dev_console_button_input(event: InputEvent) -> void:
 
 ## Opens the Dev Console as a full-screen overlay above the current menu (the same pattern
 ## the Shop button uses for the deck builder). Closing it returns to whatever screen was showing.
+func open_editors() -> void:
+	if not DevTools.is_dev_tools_enabled(): return
+	_open_dev_console()
+	if is_instance_valid(_dev_console_overlay):
+		_dev_console_overlay._change_page(DevConsoleController.PAGE_EDITORS)
+
 func _open_dev_console() -> void:
 	if _dev_console_overlay != null:
 		return
@@ -891,7 +897,7 @@ func _close_dev_console() -> void:
 ## The Dev Console discovers editors, while this original bar remains their navigation owner. That
 ## preserves roster callbacks and the active mod context when the console hands off to card tooling.
 func _on_dev_editor_requested(entry: Dictionary) -> void:
-	_close_dev_console()
+	if not DevTools.is_dev_tools_enabled(): return
 	if not DevEditorRegistry.open(entry, self, self, game_context):
 		push_warning("ProfileBar: could not open editor '%s'" % str(entry.get("id", "unknown")))
 

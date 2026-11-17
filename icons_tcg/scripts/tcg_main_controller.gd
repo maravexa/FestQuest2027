@@ -144,7 +144,6 @@ const WIN_REWARD_MAX: int = 50
 @onready var _quickplay_btn: Button = $Frame/Row/ContentColumn/QuickplayButton
 @onready var _multiplayer_btn: Button = $Frame/Row/ContentColumn/MultiplayerButton
 @onready var _mods_btn: Button = $Frame/Row/ContentColumn/ModsButton
-@onready var _exit_btn: Button = $Frame/Row/ContentColumn/ExitButton
 @onready var _menu_container: Control = $Frame
 
 ## The title row's word-tiles, left-to-right, themed from the tcg_menu UITheme's title_word_<i>
@@ -210,7 +209,6 @@ func _ready() -> void:
 	_multiplayer_btn.pressed.connect(_on_multiplayer_pressed)
 	_mods_btn.pressed.connect(_on_mods_pressed)
 	# Same confirmed exit as the top bar's ✕ — one action, one behaviour, whichever control fires it.
-	_exit_btn.pressed.connect(_confirm_exit_game)
 
 	# Three menu items the browser cannot honour, hidden rather than left to fail: LAN needs a UDP
 	# broadcast and an inbound ENet connection, MODS needs a filesystem to install a pack into, and
@@ -218,7 +216,6 @@ func _ready() -> void:
 	# so they take the freed height rather than leaving a gap. See BuildProfile.
 	_multiplayer_btn.visible = BuildProfile.has_lan_multiplayer()
 	_mods_btn.visible = BuildProfile.has_mods_menu()
-	_exit_btn.visible = BuildProfile.can_quit()
 
 	UIThemeMgr.theme_changed.connect(_on_theme_changed)
 	_apply_theme()
@@ -276,7 +273,7 @@ func _setup_tcg_menu_styling() -> void:
 	# Menu buttons span the title's width and split the remaining height evenly: fill the
 	# column horizontally (its width is set by the title), expand to share the vertical
 	# space, and drop any fixed min size so the layout — not the text — drives their shape.
-	var buttons: Array[Button] = [_campaign_btn, _quickplay_btn, _multiplayer_btn, _mods_btn, _exit_btn]
+	var buttons: Array[Button] = [_campaign_btn, _quickplay_btn, _multiplayer_btn, _mods_btn]
 	for btn: Button in buttons:
 		MenuStyle.style_menu_button(btn)
 		btn.size_flags_horizontal = Control.SIZE_FILL
@@ -287,7 +284,6 @@ func _setup_tcg_menu_styling() -> void:
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 
 	# EXIT reads as the destructive/leave action: red fill, white border + text.
-	MenuStyle.style_exit_button(_exit_btn)
 	# MODS wears the shared orange mod badge — every route into mod content is orange the way
 	# every developer tool is green. It is theme-proof (MenuStyle.SEMANTIC_COLOR_META), so it can
 	# stay in the themed button list below without being repainted.
@@ -607,6 +603,8 @@ func _on_mods_back() -> void:
 # browser opens and torn down when the player leaves the flow entirely (browser/battle Back),
 # but survives the browser → lobby → battle transitions in between.
 # ---------------------------------------------------------------------------
+	_mods_btn.grab_focus.call_deferred()
+
 
 func _ensure_mp_session() -> void:
 	if _mp_session != null and is_instance_valid(_mp_session):

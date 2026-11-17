@@ -103,7 +103,12 @@ func _confirm_exit_game() -> void:
 # ---------------------------------------------------------------------------
 
 func _build_main_menu() -> void:
-	var parts := _menu_frame()
+	var shell := preload("res://shared/ui/mini_game_menu_shell.gd").new()
+	shell.preferred_width = 1100
+	shell.width_ratio = 0.62
+	shell.actions.hide()
+	add_child(shell)
+	var parts: Array = [shell, shell.body]
 	_menu = parts[0]
 	var column: VBoxContainer = parts[1]
 
@@ -120,38 +125,12 @@ func _build_main_menu() -> void:
 	# Left-to-right order must match UIThemeMgr.TITLE_WORDS[&"arena_menu"] (title_word_0..1).
 	_title_words.assign([icon_word, arena_word])
 
-	var play_btn := _menu_button("QUICK PLAY")
-	_quickplay = play_btn
-	play_btn.configure({"accent": MenuStyle.QUICK_PLAY_SILVER})
-	play_btn.pressed.connect(_show_setup)
-	column.add_child(play_btn)
-	_main_buttons.append(play_btn)
-
-	var mods_btn := _menu_button("MODS")
-	# MODS wears the shared orange mod badge (MenuStyle.style_mod_button) — every route into
-	# mod content is orange the way every developer tool is green.
-	MenuStyle.style_mod_button(mods_btn)
-	mods_btn.pressed.connect(_show_mods)
-	column.add_child(mods_btn)
-	_main_buttons.append(mods_btn)
-
-	var editor_btn := _menu_button("MAP EDITOR")
-	editor_btn.configure({"accent": MenuStyle.DEV_TOOL_GREEN})
-	editor_btn.pressed.connect(_open_map_editor)
-	column.add_child(editor_btn)
-	_main_buttons.append(editor_btn)
-
-	var help_btn := _menu_button("HELP")
-	help_btn.pressed.connect(func() -> void: load("res://icon_arena/scripts/ui/ia_help_menu.gd").open_for(self))
-	column.add_child(help_btn)
-	_main_buttons.append(help_btn)
-
-	var exit_btn := _menu_button("EXIT")
-	MenuStyle.style_exit_button(exit_btn)
-	exit_btn.pressed.connect(_confirm_exit_game)
-	column.add_child(exit_btn)
-
-
+	_main_buttons = preload("res://shared/ui/mini_game_primary_menu.gd").populate(column, &"arena_menu",
+		func() -> void: preload("res://shared/ui/mini_game_mode_placeholder.gd").open_for(self, "Icon Arena", "CAMPAIGN", &"arena_menu"),
+		_show_setup,
+		func() -> void: preload("res://shared/ui/mini_game_mode_placeholder.gd").open_for(self, "Icon Arena", "MULTIPLAYER", &"arena_menu"),
+		_show_mods)
+	_quickplay = _main_buttons[1]
 
 
 # ---------------------------------------------------------------------------
@@ -413,6 +392,9 @@ func _on_mods_back() -> void:
 # ---------------------------------------------------------------------------
 
 ## DEPLOY: launch the real IAMatchController with the selected mode + map (mirrors EI's _start_match).
+	_main_buttons.back().grab_focus.call_deferred()
+
+
 func _on_deploy_pressed() -> void:
 	if _match_instance != null:
 		return
