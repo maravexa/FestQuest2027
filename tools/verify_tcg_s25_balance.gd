@@ -8,8 +8,91 @@ func body(id: StringName, side: bool = true) -> TCGCardInstance:
 	var c := TCGCardInstance.create_from_definition(CardDatabase.get_card(id), side)
 	c.creature_state = Constants.CreatureState.AWAKE
 	return c
+func verify_novice_defense() -> void:
+	var deck: DeckDefinition = load("res://shared/data/decks/exotic/named_ram.tres")
+	for id: StringName in [&"mg_novice_flame_mage", &"mg_novice_frost_mage", &"mg_novice_storm_mage"]:
+		var definition: CardDefinition = CardDatabase.get_card(id)
+		var shared_attack := CardStatProfile.attack_for_stance(definition, Constants.Stance.ATTACK)
+		var shared_defense := CardStatProfile.attack_for_stance(definition, Constants.Stance.DEFENSE)
+		check(str(id) + " shared card stats remain 5/3", shared_attack == 5 and shared_defense == 3 and definition.hp == 5 and definition.spawn_point_cost == 2)
+		var tower = preload("res://icons_td/scripts/sim/td_tower.gd").new(definition)
+		var td_attack: int = tower.damage_for_stance(Constants.Stance.ATTACK)
+		var td_defense: int = tower.damage_for_stance(Constants.Stance.DEFENSE)
+		var unit := IconUnitProfile.from_card(definition)
+		check(str(id) + " shared 3D consumer retains five damage", unit.attack == 5)
+		var summary := CardSummaryProfile.from_definition(definition)
+		check(str(id) + " TCG summary reports 5/1", summary.attack_stance.atk == 5 and summary.defense_stance.atk == 1)
+		for side: bool in [true, false]:
+			var manager := TCGMatchManager.new()
+			manager.setup_match(deck, deck, AIPersonality.new(), [], true, 919, true)
+			manager.match_state = TCGMatchManager.MatchState.IN_PROGRESS
+			var mage := body(id, side)
+			mage.stance = Constants.Stance.DEFENSE
+			mage.current_shield = 0
+			var target_definition := CardDefinition.new()
+			target_definition.hp = 40
+			target_definition.card_class = Constants.CardClass.ICON
+			var target := TCGCardInstance.create_from_definition(target_definition, not side)
+			target.creature_state = Constants.CreatureState.AWAKE
+			target.stance = Constants.Stance.ATTACK
+			target.current_shield = 0
+			manager.board_state.place_creature(mage, Constants.BoardRow.FRONT, 2, side)
+			manager.board_state.place_creature(target, Constants.BoardRow.BACK, 0, not side)
+			var random_state: int = manager.board_state.match_rng.state
+			check(str(id) + " bare Defense/Attack stats are 1/5 side " + str(side), mage.get_effective_attack() == 1 and mage.get_attack_in_stance(Constants.Stance.ATTACK) == 5 and mage.stance == Constants.Stance.DEFENSE)
+			mage.current_attack += 8
+			mage.bonus_attack = 7
+			mage._cached_aura_bonuses["damage"] = 9
+			mage.equipped_consumable = body(&"mg_magic_potion", side)
+			mage.temp_keywords[&"BOUNTY_HUNTER"] = -1
+			manager.board_state.element_attack_bonus[side][Constants.ElementType.MAGIC] = 12
+			check(str(id) + " gear/aura/permanent bonuses cannot lift Defense above one", mage.get_effective_attack() == 1)
+			var projected := manager.preview_attack(mage, target, false)
+			var expected: Dictionary = AIEvaluator.expected_damage(mage, target, manager.board_state)
+			check(str(id) + " UI/AI preview applies the same cap without RNG or pool writes", projected.damage == 1 and expected.damage == 1 and target.current_hp == 40 and manager.board_state.match_rng.state == random_state)
+			var public_mage := TCGCardInstance.from_net_view(mage.to_net_view(901), side)
+			check(str(id) + " public display reports one Defense damage", public_mage.get_effective_attack() == 1)
+			manager._resolve_attack(mage, target, 11)
+			check(str(id) + " committed Defense hit including extra attack bonus deals one", target.current_hp == 39)
+			target.current_shield = 2
+			manager._resolve_attack(mage, target)
+			check(str(id) + " one damage is absorbed by shields normally", target.current_shield == 1 and target.current_hp == 39)
+			var face_before: int = manager.board_state.player_hp if not side else manager.board_state.opponent_hp
+			manager._resolve_direct_player_damage(mage, not side)
+			check(str(id) + " Defense face hit is capped too", (manager.board_state.player_hp if not side else manager.board_state.opponent_hp) == face_before - 1)
+			mage.definition = definition.duplicate(true)
+			mage.definition.defense_ability.element = Constants.ElementType.HEAL
+			mage.temp_keywords[&"DOUBLE_HEALING"] = -1
+			target.definition.living_type = Constants.LivingType.UNDEAD
+			target.current_shield = 0
+			var hp_before: int = target.current_hp
+			var heal_preview := manager.preview_attack(mage, target, false)
+			manager._resolve_attack(mage, target)
+			check(str(id) + " converted doubled HEAL damage cannot bypass the Defense cap", heal_preview.damage == 1 and target.current_hp == hp_before - 1)
+			mage.definition.defense_ability.element = Constants.ElementType.MAGIC
+			var immunity := CardAbility.new()
+			immunity.keyword = &"RESIST_SPELL"
+			immunity.keyword_value = 100
+			target.definition.defense_ability = immunity
+			target.stance = Constants.Stance.DEFENSE
+			hp_before = target.current_hp
+			var immune_preview := manager.preview_attack(mage, target, false)
+			manager._resolve_attack(mage, target)
+			check(str(id) + " complete target immunity still prevents damage", immune_preview.damage == 0 and target.current_hp == hp_before)
+			mage.temp_keywords.clear()
+			mage.element_stacks[Constants.ElementType.HEX] = 100
+			check(str(id) + " damage suppression can still reduce the capped attack to zero", mage.get_effective_attack() == 0)
+			manager.free()
+		check(str(id) + " TCG runtime did not mutate shared consumers", definition.attack == 3 and tower.damage_for_stance(Constants.Stance.ATTACK) == td_attack and tower.damage_for_stance(Constants.Stance.DEFENSE) == td_defense)
+	var custom: CardDefinition = CardDatabase.get_card(&"mg_novice_flame_mage").duplicate(true)
+	custom.id = &"user_custom_novice"
+	var custom_instance := TCGCardInstance.create_from_definition(custom, true)
+	custom_instance.stance = Constants.Stance.DEFENSE
+	check("new custom card IDs keep their user-authored Defense damage", custom_instance.get_effective_attack() == 3)
+
 func _ready() -> void:
 	await get_tree().process_frame
+	verify_novice_defense()
 	for definition: CardDefinition in CardDatabase.get_all_cards():
 		if definition.season == Constants.Season.S25:
 			check("authored price " + str(definition.id), definition.spawn_point_cost >= 1 and definition.spawn_point_cost <= 5 and TCGDeckMetrics.spawn_cost(definition) == definition.spawn_point_cost)

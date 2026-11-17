@@ -120,3 +120,14 @@ blocks damage and explicit targeting, and prevents outgoing attacks/damage casts
 ordinary untargeted support remains available. Shield Wall is an independent buff.
 Blight grants one caster SP and books one nonstacking next-opponent-refresh tax;
 Barrier blocks the protected side's poison/tax without blocking the caster gain.
+
+## Novice Mage Defense damage
+
+Canonical S25 Novice Flame, Frost and Storm Mages deal at most **1 damage in DEFENSE**,
+after offensive bonuses and before target defenses. Gear, auras, permanent buffs,
+extra attack damage and converted HEAL-versus-Undead damage cannot exceed that limit.
+Suppression, immunity and shields still apply normally; zero damage is not raised to one.
+Their unbuffed ATTACK damage remains 5. Runtime stats, AI/UI previews, public views and
+card summaries use the same TCG-only rule. Shared authored card stats, TD and 3D consumer
+formulas are unchanged. A new custom card ID retains its user-authored damage rules.
+The `s25_balance` check exercises all three Mages, both seats and the shared consumers.

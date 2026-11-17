@@ -6,6 +6,15 @@ class_name DamagePipeline
 extends RefCounted
 
 
+## The canonical S25 Novices always brace for at most one damage. This TCG-only
+## rule follows offensive bonuses; shared card data and other games keep their formulas.
+static func authored_attack_damage(definition: CardDefinition, stance: int, damage: int) -> int:
+	if definition != null and stance == Constants.Stance.DEFENSE and definition.id in [
+			&"mg_novice_flame_mage", &"mg_novice_frost_mage", &"mg_novice_storm_mage"]:
+		return mini(maxi(damage, 0), 1)
+	return damage
+
+
 ## Does a RESIST authored for `resist_element` cover this hit?
 ##
 ## RESIST is strictly elemental: PHYSICAL covers PHYSICAL damage, MAGIC covers MAGIC damage, and so
@@ -55,7 +64,7 @@ static func heal_amount(attacker: TCGCardInstance, base: int) -> int:
 ## the base FIRST, then the 1.5x is applied and rounded up — the operation order matters, so the
 ## formula lives in exactly one place. Shared by the live and preview paths.
 static func heal_vs_undead_damage(attacker: TCGCardInstance, base: int) -> int:
-	return int(ceil(float(heal_amount(attacker, base)) * Constants.HEAL_VS_UNDEAD_MULT))
+	return authored_attack_damage(attacker.definition, attacker.stance, int(ceil(float(heal_amount(attacker, base)) * Constants.HEAL_VS_UNDEAD_MULT)))
 
 
 ## Creature-vs-creature damage modifiers, applied in pipeline order
@@ -119,7 +128,7 @@ static func offense_modifiers(
 		]})
 		dmg = undead_reduced
 
-	return dmg
+	return authored_attack_damage(attacker.definition, attacker.stance, dmg)
 
 
 ## Target-side resistance chain, applied in pipeline order with step-wise

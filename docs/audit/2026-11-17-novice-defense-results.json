@@ -1,0 +1,324 @@
+{
+  "scope": "Canonical S25 Novice Flame/Frost/Storm Mage Defense attacks capped at one damage, in TCG only",
+  "source_head_before_commit": "09d7c728b5aa14ec47f14a00fac43e1816ef4fab",
+  "engine": "4.7.2.stable.official.ed1daf0bf",
+  "focused_novice_assertions": 73,
+  "parse_scripts": 1402,
+  "owned_source_sha256": {
+    "icons_tcg/scripts/effects/damage_pipeline.gd": "c44e05d04e66aa343d101629df4df34d3eb3fb609c7e0d7c7f0206cb22e099d9",
+    "icons_tcg/scripts/tcg_card_instance.gd": "5cddd3a843faa591ecfe83f8858360e4070c7be1d8823c97020b9ff624b8b439",
+    "icons_tcg/ui/charts/card_summary_profile.gd": "73adbaa9bac5edd0901f970a0f4503dc6f660dd883b243a1a53bb7824e42434e",
+    "tools/verify_tcg_s25_balance.gd": "faa3fd62c6f9dd71346d5799241153d5eb49f05c29da6090b9bcd04b69354b50",
+    "docs/games/icons-tcg/turns-and-combat.md": "a9aba094e24a5c7dec595c65da988ffc0660bac6b8a7b88c785ca7cdeb263af5"
+  },
+  "batches": {
+    "tcg-novice-defense-fix": {
+      "visible": false,
+      "audio": "runner default",
+      "engine": "4.7.2.stable.official.ed1daf0bf",
+      "head": "09d7c728b5aa14ec47f14a00fac43e1816ef4fab",
+      "git_metadata_available": true,
+      "project": "/home/mara/git/FestQuest2027",
+      "mods": "bundled packs enabled only for: action_ui_context, android_bugs, android_feedback, android_round33, campaign_foresight, card_browser_artwork, card_inspection, cross_ruleset_conformance, elements_chunk_cleanup, elements_customization_overlay, elements_extension, elements_inventory_upgrade, elements_match_recovery, elements_navigation_performance, elements_oracle_extension, elements_polish, elements_recovery_performance, elements_s25_admission, elements_s25_flow, elements_s25_native, elements_s25_quanta, elements_s25_refinement, elements_s25_rendered, elements_season_pages, elements_session_recovery, elements_unsaved_admission, gameplay_device_actions, hover_modes, iconic_elements, iconic_elements_av, iconic_elements_catalogue, iconic_elements_collection, iconic_elements_collection_layout, iconic_elements_editing, iconic_elements_flow, iconic_elements_interactions, iconic_elements_onboarding, iconic_elements_oracle, iconic_elements_privacy, iconic_elements_refresh_work, iconic_elements_resume, iconic_elements_rewards, iconic_elements_symbols, iconic_elements_ui, iconic_elements_ui32, iconic_elements_ux29, illustrated_log, inspection_context, mini_ui_round2, mod_achievements, mod_hierarchy, mod_presentation_api, owned_ui_battles, presentation_model, profile_lifecycle, ruleset_host, ui33",
+      "profile": "new XDG directories per check; no real profile copied",
+      "checks": [
+        {
+          "name": "s25_balance",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 7.48,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_s25_balance.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "s25_balance/output.log",
+          "sha256": "24b5cb8e4f4b64aae7e0f7633f6894b33e301f9790182412eeffc8bca01e40b9"
+        },
+        {
+          "name": "ward",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 4.78,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_preview_ward_contract.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "ward/output.log",
+          "sha256": "088b0af1809cafbe4edf2898f275b2bcabd78c8c26830d64aaa8b7cfa2dfade3"
+        },
+        {
+          "name": "rules",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 5.03,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "--script",
+            "tools/verify_tcg_rules.gd",
+            "--",
+            "--no-mods"
+          ],
+          "log": "rules/output.log",
+          "sha256": "788783b4adf9138dcd661812134b71041103baa3235aa516d99d8259ae0aeda3"
+        },
+        {
+          "name": "forward_combat",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 7.63,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_tcg_forward_combat.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "forward_combat/output.log",
+          "sha256": "de4ec8e2a908b4d3560006e99aec94a64abaaaf437db618b31751fbe30b6c73d"
+        }
+      ],
+      "sources_changed_during_run": [],
+      "pass": true
+    },
+    "tcg-novice-defense-shared": {
+      "visible": false,
+      "audio": "runner default",
+      "engine": "4.7.2.stable.official.ed1daf0bf",
+      "head": "09d7c728b5aa14ec47f14a00fac43e1816ef4fab",
+      "git_metadata_available": true,
+      "project": "/home/mara/git/FestQuest2027",
+      "mods": "bundled packs enabled only for: default_startup",
+      "profile": "new XDG directories per check; no real profile copied",
+      "checks": [
+        {
+          "name": "parse",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 39.85,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_scripts_parse.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "parse/output.log",
+          "sha256": "4fe91aa7752b2e3dd2182daec07b085175277e9268a9de78c229d84ac601efb0"
+        },
+        {
+          "name": "combat",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 4.28,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/git/FestQuest2027",
+            "tools/verify_td_combat.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "combat/output.log",
+          "sha256": "6eec2840ea0f6b6052124f8d542cb7884d2307d1befd0f6d2e88272abff9d25b"
+        }
+      ],
+      "sources_changed_during_run": [
+        "tools/run_tcg_contract_checks.py",
+        "tools/verify_arena_rendered.gd"
+      ],
+      "pass": false
+    },
+    "tcg-novice-defense-final": {
+      "visible": false,
+      "audio": "runner default",
+      "engine": "4.7.2.stable.official.ed1daf0bf",
+      "head": null,
+      "git_metadata_available": false,
+      "project": "/home/mara/Documents/Codex/2026-11-16/task/tcg-novice-defense-verification",
+      "mods": "bundled packs enabled only for: action_ui_context, android_bugs, android_feedback, android_round33, campaign_foresight, card_browser_artwork, card_inspection, cross_ruleset_conformance, elements_chunk_cleanup, elements_customization_overlay, elements_extension, elements_inventory_upgrade, elements_match_recovery, elements_navigation_performance, elements_oracle_extension, elements_polish, elements_recovery_performance, elements_s25_admission, elements_s25_flow, elements_s25_native, elements_s25_quanta, elements_s25_refinement, elements_s25_rendered, elements_season_pages, elements_session_recovery, elements_unsaved_admission, gameplay_device_actions, hover_modes, iconic_elements, iconic_elements_av, iconic_elements_catalogue, iconic_elements_collection, iconic_elements_collection_layout, iconic_elements_editing, iconic_elements_flow, iconic_elements_interactions, iconic_elements_onboarding, iconic_elements_oracle, iconic_elements_privacy, iconic_elements_refresh_work, iconic_elements_resume, iconic_elements_rewards, iconic_elements_symbols, iconic_elements_ui, iconic_elements_ui32, iconic_elements_ux29, illustrated_log, inspection_context, mini_ui_round2, mod_achievements, mod_hierarchy, mod_presentation_api, owned_ui_battles, presentation_model, profile_lifecycle, ruleset_host, ui33",
+      "profile": "new XDG directories per check; no real profile copied",
+      "checks": [
+        {
+          "name": "s25_balance",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 7.68,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/Documents/Codex/2026-11-16/task/tcg-novice-defense-verification",
+            "tools/verify_tcg_s25_balance.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "s25_balance/output.log",
+          "sha256": "389e72f0146124c8d51447471477994ec02c536d56a6998246bb730d37bb9b99"
+        },
+        {
+          "name": "ward",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 4.78,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/Documents/Codex/2026-11-16/task/tcg-novice-defense-verification",
+            "tools/verify_tcg_preview_ward_contract.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "ward/output.log",
+          "sha256": "088b0af1809cafbe4edf2898f275b2bcabd78c8c26830d64aaa8b7cfa2dfade3"
+        },
+        {
+          "name": "rules",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 5.24,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/Documents/Codex/2026-11-16/task/tcg-novice-defense-verification",
+            "--script",
+            "tools/verify_tcg_rules.gd",
+            "--",
+            "--no-mods"
+          ],
+          "log": "rules/output.log",
+          "sha256": "788783b4adf9138dcd661812134b71041103baa3235aa516d99d8259ae0aeda3"
+        },
+        {
+          "name": "forward_combat",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 7.93,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/Documents/Codex/2026-11-16/task/tcg-novice-defense-verification",
+            "tools/verify_tcg_forward_combat.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "forward_combat/output.log",
+          "sha256": "de4ec8e2a908b4d3560006e99aec94a64abaaaf437db618b31751fbe30b6c73d"
+        }
+      ],
+      "sources_changed_during_run": [],
+      "pass": true
+    },
+    "tcg-novice-defense-final-shared": {
+      "visible": false,
+      "audio": "runner default",
+      "engine": "4.7.2.stable.official.ed1daf0bf",
+      "head": null,
+      "git_metadata_available": false,
+      "project": "/home/mara/Documents/Codex/2026-11-16/task/tcg-novice-defense-verification",
+      "mods": "bundled packs enabled only for: default_startup",
+      "profile": "new XDG directories per check; no real profile copied",
+      "checks": [
+        {
+          "name": "parse",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 40.25,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/Documents/Codex/2026-11-16/task/tcg-novice-defense-verification",
+            "tools/verify_scripts_parse.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "parse/output.log",
+          "sha256": "4fe91aa7752b2e3dd2182daec07b085175277e9268a9de78c229d84ac601efb0"
+        },
+        {
+          "name": "combat",
+          "pass": true,
+          "returncode": 0,
+          "timed_out": false,
+          "completion_marker": true,
+          "errors": [],
+          "seconds": 4.18,
+          "command": [
+            "/home/mara/.local/opt/godot-4.7.2/godot",
+            "--headless",
+            "--path",
+            "/home/mara/Documents/Codex/2026-11-16/task/tcg-novice-defense-verification",
+            "tools/verify_td_combat.tscn",
+            "--",
+            "--no-mods"
+          ],
+          "log": "combat/output.log",
+          "sha256": "6eec2840ea0f6b6052124f8d542cb7884d2307d1befd0f6d2e88272abff9d25b"
+        }
+      ],
+      "sources_changed_during_run": [],
+      "pass": true
+    }
+  },
+  "snapshot": "/home/mara/Documents/Codex/2026-11-16/task/tcg-novice-defense-verification",
+  "snapshot_contract": "Text code/resources copied; binary artwork/import cache linked read-only; no Git metadata. Owned files verified byte-identical to main after checks.",
+  "limitations": [
+    "No new exported binary; prior Linux candidate predates this fix. Use normal Xena main editor/source launcher.",
+    "Numeric presentation checked; no new physical-device or rendered layout acceptance."
+  ],
+  "evidence": "/home/mara/Documents/Codex/2026-11-16/task/tcg-balance-evidence/novice-defense"
+}

@@ -104,12 +104,12 @@ func _gather_audit_metrics(def: CardDefinition) -> void:
 		survival_vs_ranged.append(TCGDeckMetrics.survival_fraction(def, element, false))
 
 ## Effective stats in one stance. The atk/shd/spd numbers come straight from the shared CardStatProfile
-## kernel (canonical stance formula); HP folds in the stance ability's health_modifier (max-HP raiser);
+## kernel plus TCG authored damage limits; HP folds in the stance ability's health_modifier (max-HP raiser);
 ## element / attack_type come from that stance's ability.
 func _stance_stats(def: CardDefinition, ability: CardAbility, stance: int) -> Dictionary:
 	var hp_mod: int = ability.health_modifier if ability != null else 0
 	return {
-		"atk": CardStatProfile.attack_for_stance(def, stance),
+		"atk": DamagePipeline.authored_attack_damage(def, stance, CardStatProfile.attack_for_stance(def, stance)),
 		"shd": CardStatProfile.shield_for_stance(def, stance),
 		"spd": CardStatProfile.speed_for_stance(def, stance),
 		"hp": maxi(0, def.hp + hp_mod),

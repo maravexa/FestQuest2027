@@ -615,7 +615,7 @@ func get_effective_attack() -> int:
 			total += current_hp
 		elif has_keyword(&"ATTACK_PLUS_HALF_HP"):
 			total += current_hp / 2  # integer division — rounds down, as the keyword specifies
-	return maxi(total, 0)
+	return DamagePipeline.authored_attack_damage(definition, stance, maxi(total, 0))
 
 ## The starting value of get_effective_attack(): normally `current_attack`, but two keywords REPLACE
 ## the PRINTED attack stat (definition.attack) with a function of current HP in ATTACK stance.
