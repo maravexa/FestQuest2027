@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "85ec1f40b335183cf3ae9f4c8ff14a4c372fce7b0fa08b7f6218a81b4baa02d8"
+      "sha256": "23a8ac205bd7c2ccaf4129c63bae1d496ac704333c95dabb95543fafab02126f"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -1733,7 +1733,7 @@
           "tools/verify_arena_rendered.tscn"
         ]
       ],
-      "marker": "^ARENA RENDERED: PASS \\(51 captures; 0 failures\\)$",
+      "marker": "^ARENA RENDERED: PASS \\(94 captures; 0 failures\\)$",
       "tags": "",
       "requires_visible": true,
       "scene_stages": 1

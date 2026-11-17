@@ -43,7 +43,7 @@ func _run() -> void:
 	CardCollectionMgr.add_card(icons[0].id, "verification")
 	IconArenaSaveManager.set_deck([player_card.id])
 	menu._refresh_operatives()
-	menu._view_picker.set_selected_path("1")
+	menu._select_view(1)
 	await frames()
 	await capture("quickplay")
 	menu._start.pressed.emit()

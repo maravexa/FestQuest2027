@@ -1,8 +1,10 @@
 extends ImagePickerGrid
-## Arena supplies choices and labels; the existing picker owns artwork, recycled cells,
-## stable selection, scrolling and controller navigation. No independent grid implementation.
+## Shared virtual picker and shared Artwork subscriptions; Arena only owns cell presentation.
 var entries: Array[AssetEntry] = []
-var show_art := false
+var preferred_cell_width := 280.0
+var art_height := 230.0
+var fixed_tile_height := 0.0
+var stretch_single := false
 var _layout_key := ""
 
 func _init() -> void:
@@ -28,41 +30,83 @@ func _row_entries() -> Array[AssetEntry]:
 	return entries
 
 func _empty_text() -> String:
-	return "No owned operatives. Add one in Squad Roster."
+	return "No owned operatives. Open Squad Roster to choose one."
 
-func _apply_special_thumbnail(entry: AssetEntry, _button: Button) -> bool:
-	return entry.card_id == &""
+func _build_header() -> void:
+	pass
+
+func _apply_special_thumbnail(entry: AssetEntry, button: Button) -> bool:
+	# The base picker cancels artwork_token on recycling; retain its async service,
+	# but put the result in a cover-cropped art surface, not Button's tiny icon slot.
+	var token := int(button.get_meta("asset_token"))
+	var target: WeakRef = weakref(button)
+	_artwork = Artwork.shared()
+	var receive := func(texture: Texture2D) -> void:
+		var live := target.get_ref() as Button
+		if live != null and not live.is_queued_for_deletion() and int(live.get_meta("asset_token", -1)) == token:
+			live.get_node("Artwork").texture = texture
+	var subscription: int = _artwork.subscribe(_artwork_reference(entry), self, receive)
+	button.set_meta("artwork_token", subscription)
+	button.set_meta("model_token", subscription)
+	return true
 
 func _bind_cell(entry: AssetEntry, button: Button) -> void:
-	super._bind_cell(entry, button)
-	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-	button.add_theme_constant_override("icon_max_width", 84 if show_art else 0)
-	MenuStyle.style_menu_button(button, 22, 0, 0)
+	MenuStyle.style_menu_button(button, 28, 0, 0)
 	button.custom_minimum_size = thumb_size
 	var selected := button.get_theme_stylebox("pressed").duplicate() as StyleBoxFlat
 	selected.border_color = MenuStyle.ACTIVE_TAB_GOLD
-	selected.set_border_width_all(2)
+	selected.set_border_width_all(4)
 	button.add_theme_stylebox_override("pressed", selected)
 	button.add_theme_stylebox_override("hover_pressed", selected)
 	button.toggle_mode = true
 	button.text = ""
-	var label := button.get_node_or_null("ChoiceName") as Label
-	if label == null:
-		label = Label.new()
+	var art := button.get_node_or_null("Artwork") as TextureRect
+	if art == null:
+		art = TextureRect.new()
+		art.name = "Artwork"
+		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		button.add_child(art)
+		var shade := Panel.new()
+		shade.name = "NameShade"
+		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var box := StyleBoxFlat.new()
+		box.bg_color = Color(0.015, 0.02, 0.025, 0.94)
+		shade.add_theme_stylebox_override("panel", box)
+		button.add_child(shade)
+		var label := Label.new()
 		label.name = "ChoiceName"
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		button.add_child(label)
-		UITextStandard.attach(label, UITextStandard.Role.BODY, {"context": &"arena_menu", "base_size": 22})
+		UITextStandard.attach(label, UITextStandard.Role.BODY, {"context": &"arena_menu", "base_size": 28})
+	art.texture = null
+	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	art.offset_left = 4
+	art.offset_top = 4
+	art.offset_right = -4
+	art.offset_bottom = -4
+	var label: Label = button.get_node("ChoiceName")
 	label.text = entry.name
-	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	label.offset_left = 10
-	label.offset_right = -10
-	label.offset_top = 92 if show_art else 8
-	label.offset_bottom = -8
+	var points := label.get_theme_font_size("font_size")
+	var label_height := maxf(points * 2 + 20, label.get_theme_font("font").get_multiline_string_size(entry.name, HORIZONTAL_ALIGNMENT_CENTER, thumb_size.x - 32, points).y + 20)
+	for control: Control in [button.get_node("NameShade"), label]:
+		control.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		control.anchor_top = 1
+		control.offset_top = -label_height - 4
+		control.offset_left = 4 if control != label else 16
+		control.offset_right = -4 if control != label else -16
+		control.offset_bottom = -4
 	button.tooltip_text = entry.name
+	super._bind_cell(entry, button)
+
+func _release_cell(button: Button) -> void:
+	var art := button.get_node_or_null("Artwork") as TextureRect
+	if art != null: art.texture = null
+	super._release_cell(button)
 
 func _highlight() -> void:
 	super._highlight()
@@ -75,19 +119,27 @@ func _highlight() -> void:
 func _process(delta: float) -> void:
 	super._process(delta)
 	if _grid == null: return
-	var points := UITextStandard.size_for(UITextStandard.Role.BODY, self, 1.0, 22)
-	var width := minf(maxf(220, points * 10), maxf(size.x, 1))
+	var points := UITextStandard.size_for(UITextStandard.Role.BODY, self, 1.0, 28)
+	# Match live role overrides too; geometry follows the same metrics as the labels.
+	var theme_style := UIThemeMgr.get_text_style(&"arena_menu", &"text_body")
+	if theme_style != null and theme_style.font_size > 0: points = theme_style.font_size
+	var width := minf(maxf(preferred_cell_width, points * 9), maxf(size.x, 1))
+	if stretch_single: width = maxf(size.x, 1)
 	var key := "%s:%s:%s" % [width, points, entries.size()]
 	if key == _layout_key: return
 	_layout_key = key
 	var height := float(points * 2 + 20)
-	var font := ThemeDB.fallback_font
 	for entry: AssetEntry in entries:
-		height = maxf(height, font.get_multiline_string_size(entry.name, HORIZONTAL_ALIGNMENT_CENTER, width - 20, points).y + 24)
-	if show_art: height += 92
-	thumb_size = Vector2(width, height)
+		height = maxf(height, ThemeDB.fallback_font.get_multiline_string_size(entry.name, HORIZONTAL_ALIGNMENT_CENTER, width - 32, points).y + 20)
+	# A summary preview reserves a bounded tile; long names consume more of its
+	# overlay instead of stretching the whole ready screen. Preserve some visible art.
+	var tile_height := maxf(fixed_tile_height, height + 120) if fixed_tile_height > 0 else art_height + height
+	thumb_size = Vector2(width, tile_height)
 	_grid._apply_window(Vector2i.ZERO)
+	_grid.gap = 16
 	_grid.cell_size = thumb_size
 	_grid._last_window = Vector2i(-1,-1)
-	# Recycled buttons retain old minima unless the host updates them with the cell geometry.
 	for button: Button in _grid._free: button.custom_minimum_size = thumb_size
+	if _empty_label != null:
+		_empty_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		UITextStandard.attach(_empty_label, UITextStandard.Role.BODY, {"context": &"arena_menu", "base_size": 28})
