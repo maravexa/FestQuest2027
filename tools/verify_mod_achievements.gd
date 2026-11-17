@@ -64,7 +64,7 @@ func run() -> void:
 	var path := "user://mods/achievement_fixture/"
 	DirAccess.make_dir_recursive_absolute(path)
 	write_json(path + "mod.json", {"mod_id": "achievement_fixture", "name": "Achievement Fixture", "version": "1", "games": ["icons_and_minions"]})
-	var valid := {"id": "first_victory", "title": "Fixture", "description": "Fixture event", "event": "campaign_win", "target": 1, "icon": "../outside.png", "icon_path": "res://assets/achievements/iconstcg/achievement_bewitched.png"}
+	var valid := {"id": "first_victory", "title": "Fixture", "description": "Fixture event", "event": "campaign_win", "target": 1, "icon": "../outside.png", "icon_path": "res://assets/achievements/runtime/bewitched.webp"}
 	write_json(path + "achievements.json", [valid, valid, {"id": "bad"}, {"id": "fractional", "title": "Bad", "description": "Bad", "event": "win", "target": 1.5}])
 	loader.reload_mod("achievement_fixture", path)
 	check(mgr.has_achievement(&"mod:achievement_fixture:first_victory") and mgr.has_achievement(FIRST), "same local ID in different mods does not collide")

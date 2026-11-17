@@ -21,7 +21,7 @@ static func frozen_result(session_id: String, manager: TCGMatchManager, eligible
 		elif percent > 0.4: reward = rng.randi_range(20, 25)
 		else: reward = rng.randi_range(15, 20)
 	var terminal := {"version": VERSION, "result": "victory" if won else "defeat", "reward": reward,
-		"eligible": eligible, "currency_id": str(preload("res://shared/util/game_currency.gd").for_context(0).currency_id),
+		"eligible": eligible, "earnings_eligible": eligible, "currency_id": str(preload("res://shared/util/game_currency.gd").for_context(0).currency_id),
 		"stats": JSON.parse_string(JSON.stringify(manager.get_match_stats()))}
 	if not campaign.is_empty():
 		terminal.campaign = campaign.duplicate(true)
@@ -42,6 +42,7 @@ static func valid_terminal(terminal: Dictionary) -> bool:
 	if terminal.has("tournament_transition"):
 		var postgame: Variant=terminal.get("postgame")
 		if not postgame is Dictionary or not postgame.get("tournament",false) or not Tournament.valid_transition(terminal.tournament_transition) or terminal.tournament_transition.result!=terminal.get("result"):return false
+	if terminal.has("earnings_eligible") and (not terminal.earnings_eligible is bool or (terminal.earnings_eligible and not terminal.get("eligible", false))): return false
 	if terminal.get("version") != (2 if terminal.has("tournament_transition") else VERSION) or terminal.get("result") not in ["victory", "defeat"] or not terminal.get("stats") is Dictionary or not terminal.get("eligible") is bool: return false
 	if not (terminal.get("reward") is int or terminal.get("reward") is float) or terminal.reward != floor(terminal.reward): return false
 	if not terminal.get("currency_id") is String or terminal.currency_id.is_empty() or (not terminal.eligible and terminal.reward != 0): return false
@@ -128,7 +129,7 @@ static func settle(profile_id: String, session_id: String, terminal: Dictionary,
 		var progression:=Tournament.prepare_transaction(terminal,session_id,documents)
 		if progression.error!=OK:return _failure(progression.error,progression.message)
 	var result := CurrencyMgr.apply_profile_transaction(identity, effective_reward + spin_delta, documents,
-		profile_id, false, true, "Tutorial completion" if terminal.has("tutorial_id") else ("Campaign match result" if terminal.has("campaign") else "Quickplay match reward"), "icons_and_minions", currency)
+		profile_id, false, true, "Tutorial completion" if terminal.has("tutorial_id") else ("Campaign match result" if terminal.has("campaign") else "Quickplay match reward"), "icons_and_minions", currency, maxi(0, effective_reward + spin_delta) if terminal.get("earnings_eligible", false) and currency == "doubloons" else 0)
 	if result != OK:
 		return _failure(result, "Match settlement is pending. Retry to finish the same transaction; do not start another match.")
 	if terminal.has("campaign") or terminal.has("postgame"): Campaign.publish_batch(profile_id, batch)

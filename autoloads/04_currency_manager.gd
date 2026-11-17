@@ -17,6 +17,7 @@ const ProfileJSON = preload("res://shared/util/profile_json.gd")
 var _core_history: Dictionary = {}
 var _account_transactions: Dictionary = {}
 var _transactions: Dictionary = {}
+var _gameplay_doubloons := 0
 var _storage_revision := -1
 var _storage_scope := ""
 var _custom_currencies: Dictionary = {}
@@ -137,8 +138,10 @@ func _valid_currency_id(currency_id: String) -> bool:
 
 ## Atomically coordinates profile documents with an idempotent currency mutation.
 ## A non-OK result can leave a committed journal: retry the SAME identity.
-func apply_profile_transaction(identity: String, delta: int, files: Dictionary, profile_id: String, refund_on_interrupt: bool = false, defer_publish: bool = false, reason: String = "", game_id: String = "", account_id: String = "doubloons") -> Error:
+func apply_profile_transaction(identity: String, delta: int, files: Dictionary, profile_id: String, refund_on_interrupt: bool = false, defer_publish: bool = false, reason: String = "", game_id: String = "", account_id: String = "doubloons", gameplay_credit: int = 0) -> Error:
 	var declared := _declared_currency(game_id, account_id)
+	if gameplay_credit < 0 or gameplay_credit > maxi(delta, 0): return ERR_INVALID_PARAMETER
+	if gameplay_credit > 0 and (declared != "doubloons" or refund_on_interrupt or game_id not in ["icons_and_minions", "icons_td", "empire_icon", "icon_arena", "icon_brawl"]): return ERR_INVALID_PARAMETER
 	if declared not in ["doubloons", "credits"]:
 		return apply_currency_transaction(declared, identity, delta, files, profile_id, refund_on_interrupt, reason, game_id, defer_publish)
 	account_id = declared
@@ -167,7 +170,9 @@ func apply_profile_transaction(identity: String, delta: int, files: Dictionary, 
 	if delta != 0: rows.append(_history_row(account_id, identity, balance, delta, reason if not reason.is_empty() else "Balance adjustment — reason unspecified", false, game_id))
 	value.core_history[account_id] = rows
 	value[account_id] += delta
-	if account_id == "doubloons": value.lifetime_doubloons += maxi(delta, 0)
+	if account_id == "doubloons":
+		value.lifetime_doubloons += maxi(delta, 0)
+		value.gameplay_earnings.doubloons = mini(MAX_CUSTOM_CURRENCY, _gameplay_doubloons + gameplay_credit)
 	if account_id == "doubloons":
 		value.transactions = _transactions.duplicate(true)
 		value.transactions[identity] = true
@@ -221,6 +226,11 @@ func _prepare_mutation() -> Error:
 	return OK
 
 func _valid_currency(value: Dictionary) -> bool:
+	if value.has("gameplay_earnings"):
+		var earned: Variant = value.gameplay_earnings
+		if not earned is Dictionary or earned.get("version") != 1: return false
+		var count: Variant = earned.get("doubloons")
+		if not (count is int or count is float) or not is_finite(float(count)) or count != floor(count) or count < 0 or count > MAX_CUSTOM_CURRENCY: return false
 	if not value.has("doubloons") or not value.has("credits") or not value.get("transactions", {}) is Dictionary:
 		return false
 	for key: String in ["doubloons", "credits", "lifetime_doubloons"]:
@@ -307,6 +317,7 @@ func reset_for_new_profile(starting_doubloons: int) -> void:
 	_doubloons = starting_doubloons
 	_credits = 0
 	_lifetime_doubloons = maxi(starting_doubloons, 0)
+	_gameplay_doubloons = 0
 	_save_to_disk()
 	doubloons_changed.emit(_doubloons)
 	credits_changed.emit(_credits)
@@ -371,7 +382,11 @@ func get_doubloons_raw() -> int:
 	_recover_pending_read()
 	return _doubloons
 
-## Returns the cumulative doubloons ever earned (never reduced by spending).
+## Qualified positive payouts since this counter was introduced. Never inferred from history.
+func get_gameplay_doubloons() -> int:
+	return _gameplay_doubloons if _profile().has_profile() and _prepare_mutation() == OK else 0
+
+## Legacy lifetime balance statistic; includes starting funds and generic credits.
 func get_lifetime_doubloons() -> int:
 	_recover_pending_read()
 	return _lifetime_doubloons
@@ -448,6 +463,7 @@ func serialize() -> Dictionary:
 		"doubloons": _doubloons,
 		"credits": _credits,
 		"lifetime_doubloons": _lifetime_doubloons,
+		"gameplay_earnings": {"version": 1, "doubloons": _gameplay_doubloons},
 		"transactions": _transactions.duplicate(true),
 		"custom_currencies": _custom_currencies.duplicate(true),
 		"core_history": _core_history.duplicate(true),
@@ -520,6 +536,7 @@ func _ensure_storage_scope(scope: String) -> void:
 	_doubloons = 0
 	_credits = 0
 	_lifetime_doubloons = 0
+	_gameplay_doubloons = 0
 
 func _load_from_disk() -> void:
 	_ensure_storage_scope(str(_profile().get_profile_dir()))
@@ -550,6 +567,7 @@ func _load_from_disk() -> void:
 		_doubloons = int((parsed as Dictionary).get("doubloons", 0))
 		_credits = int((parsed as Dictionary).get("credits", 0))
 		_lifetime_doubloons = int((parsed as Dictionary).get("lifetime_doubloons", _doubloons))
+		_gameplay_doubloons = int(parsed.get("gameplay_earnings", {}).get("doubloons", 0))
 	# [PERSIST-DIAG] Parsed values actually applied to runtime state.
 	DebugLog.persist("[PERSIST-DIAG] CurrencyMgr load applied — doubloons=%d credits=%d lifetime=%d" % [_doubloons, _credits, _lifetime_doubloons])
 

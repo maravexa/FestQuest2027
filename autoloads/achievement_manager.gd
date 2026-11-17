@@ -1,4 +1,4 @@
-## AchievementMgr — per-profile Icons & Minions achievement tracking.
+## AchievementMgr — shared per-profile achievements, Core milestones and game-owned conditions.
 ##
 ## Owns the achievement roster (the single source of truth shared by the Player Profile's
 ## Achievements tab and the in-game unlock popups) and the set of achievements the active
@@ -42,6 +42,7 @@ func prepare_mod_event(mod_id: String, event: String, profile_id: String) -> Dic
 	return {"error": OK, "data": value}
 
 func _valid_document(value: Dictionary) -> bool:
+	if value.has("version") and value.version != 1: return false
 	if not value.get("unlocked") is Array or not value.get("mod_progress", {}) is Dictionary:
 		return false
 	for id: Variant in value.unlocked:
@@ -61,16 +62,18 @@ func _prepare_mutation() -> bool:
 	var prepared := prepare_mod_event("", "", str(_profile().get_profile_id()))
 	if prepared.error != OK:
 		return false
-	_load_from_disk()
-	return true
+	return _load_from_disk()
 
 func accept_profile_transaction() -> void:
 	var previous := _unlocked.duplicate()
-	_load_from_disk()
-	for entry: Dictionary in _mod_roster:
-		if not previous.has(str(entry.id)) and _unlocked.has(str(entry.id)):
-			achievement_unlocked.emit(entry.id, entry.title, entry.description)
-	achievements_changed.emit()
+	var owner := _document_owner
+	if not _load_from_disk(): return
+	if owner == _document_owner:
+		var newly: Array[Dictionary] = []
+		for entry: Dictionary in _scoped_roster():
+			if not previous.has(str(entry.id)) and _unlocked.has(str(entry.id)): newly.append(entry)
+		_publish_unlocks(newly, _document_owner)
+	else: achievements_changed.emit()
 
 ## Emitted once per achievement the moment it transitions from locked to unlocked. The
 ## in-game popup listens for this to slide a notification up from the bottom bar.
@@ -88,10 +91,9 @@ signal roster_changed
 const ACHIEVEMENTS_FILE: String = "achievements.json"
 const MAX_MOD_PROGRESS: int = 2147483647
 
-## Directory holding the bespoke achievement photos (assets/achievements/iconstcg/). A roster
-## entry's optional `icon` field is a filename inside this directory; get_icon_texture() loads it.
-## Achievements without an `icon` fall back to AchievementButton's placeholder sword.
-const ACHIEVEMENT_ART_DIR: String = "res://assets/achievements/iconstcg/"
+## Legacy filenames remain metadata for stable IDs; first-party art uses explicit icon_path.
+## Original images are preserved as concept art, never selected as runtime achievement art.
+const ACHIEVEMENT_ART_DIR: String = "res://assets/concept_art/s25/achievement_concepts/"
 
 ## The achievement roster, in display order. Each entry carries a stable StringName `id`
 ## (the persistence + unlock key), the bold all-caps `title`, and the `description` of how
@@ -99,77 +101,92 @@ const ACHIEVEMENT_ART_DIR: String = "res://assets/achievements/iconstcg/"
 ## `icon` names the achievement's bespoke photo inside ACHIEVEMENT_ART_DIR (see get_icon_texture);
 ## entries without one keep the placeholder icon and are not offered as profile pictures.
 const ROSTER: Array[Dictionary] = [
-	{"id": &"icons_101", "title": "Icons 101", "description": "Complete all five Tutorial lessons on the bounty board"},
-	{"id": &"first_blood", "title": "First Blood", "description": "Win a campaign game in any difficulty", "icon": "achievement_first_blood.png"},
-	{"id": &"you_cant_win_em_all", "title": "You Can't Win 'Em All", "description": "Lose a campaign match", "icon": "achievement_you_cant_win_em_all.png"},
-	{"id": &"oddball", "title": "Oddball", "description": "Unlock Season 25 Odd Bounties in Campaign mode", "icon": "achievement_oddball.png"},
-	{"id": &"rare_bird", "title": "Rare Bird", "description": "Unlock Season 25 Rare Bounties in Campaign mode", "icon": "achievement_a_rare_bird.png"},
-	{"id": &"born_to_the_purple", "title": "Born to the Purple", "description": "Unlock Season 25 Exotic Bounties in Campaign mode", "icon": "achievement_born_to_the_purple.png"},
-	{"id": &"enter_the_arena", "title": "Enter the Arena", "description": "Unlock Season 25 Tournament Bounties in Campaign mode", "icon": "achievement_enter_the_arena.png"},
-	{"id": &"grand_champion", "title": "Grand Champion", "description": "Win a Season 25 Tournament Bounty in Campaign mode", "icon": "achievement_grand_champion.png"},
-	{"id": &"faction_beat_imperial_legion", "title": "Decimator", "description": "Win 10 Campaign matches against the Imperial Legion"},
-	{"id": &"faction_beat_mages_guild", "title": "Disenchanted", "description": "Win 10 Campaign matches against the Mages Guild", "icon": "achievement_disenchanted.png"},
-	{"id": &"faction_beat_trashfighters", "title": "Dumpster Diver", "description": "Win 10 Campaign matches against the Trashfighters"},
-	{"id": &"faction_beat_bards_college", "title": "Mic Drop", "description": "Win 10 Campaign matches against the Bard's College"},
-	{"id": &"faction_beat_gourmet_guild", "title": "Served Cold", "description": "Win 10 Campaign matches against the Gourmet Guild"},
-	{"id": &"faction_beat_shadow_legion", "title": "Darkness, My Old Friend", "description": "Win 10 Campaign matches against the Shadow Legion"},
-	{"id": &"the_100", "title": "The 100", "description": "Win 100 Campaign games in any difficulty", "icon": "achievement_the_100.png"},
-	{"id": &"over_9000", "title": "Over 9000", "description": "Deal 9001 cumulative lifetime damage", "icon": "achievement_over_9000.png"},
-	{"id": &"the_doctor", "title": "The Doctor", "description": "Heal 1000 HP", "icon": "achievement_the_doctor.png"},
-	{"id": &"what_a_stunner", "title": "What a Stunner", "description": "Inflict 100 turns worth of stuns", "icon": "achievement_what_a_stunner.png"},
-	{"id": &"burnanator", "title": "Burnanator", "description": "Inflict 1000 Burn pips", "icon": "achievement_burnanator.png"},
-	{"id": &"frosty", "title": "Frosty", "description": "Inflict 1000 Freeze pips", "icon": "achievement_frosty.png"},
-	{"id": &"sparky", "title": "Sparky", "description": "Inflict 1000 Shock pips", "icon": "achievement_sparky.png"},
-	{"id": &"aqua_tofana", "title": "Aqua Tofana", "description": "Inflict 1000 Poison pips", "icon": "achievement_aqua_tofana.png"},
-	{"id": &"shredder", "title": "Shredder", "description": "Inflict 1000 Shred pips", "icon": "achievement_shredder.png"},
-	{"id": &"bewitched", "title": "Bewitched", "description": "Inflict 1000 Hex pips", "icon": "achievement_bewitched.png"},
-	{"id": &"team_edward", "title": "Team Edward", "description": "Inflict 1000 Sanguine pips"},
-	{"id": &"five_finger_discount", "title": "Five Finger Discount", "description": "Steal 100 Gear cards", "icon": "achievement_five_finger_discount.png"},
-	# The wreck twin of Five Finger Discount above: that one counts gear you TOOK, this one gear you
-	# put beyond use. No bespoke art yet — the roster renders a placeholder for an entry with no
-	# `icon`, exactly as it does for Team Edward and Cannon Fodder.
-	{"id": &"trash_collector", "title": "Trash Collector", "description": "Destroy 1000 Gear cards"},
-	{"id": &"cant_touch_this", "title": "Can't Touch This", "description": "Dodge 100 attacks", "icon": "achievement_cant_touch_this.png"},
-	{"id": &"resistance_is_worthwhile", "title": "Resistance Is Worthwhile", "description": "Resist 1000 damage", "icon": "achievement_resistance_is_worthwhile.png"},
-	{"id": &"bring_out_your_dead", "title": "Bring Out Your Dead", "description": "Resurrect 500 creatures", "icon": "achievement_bring_out_your_dead.png"},
-	{"id": &"cannon_fodder", "title": "Cannon Fodder", "description": "Slay 1000 Minions"},
-	{"id": &"jango_unchained", "title": "Jango Unchained", "description": "Slay 500 Icons", "icon": "achievement_jango_unchained.png"},
-	{"id": &"potion_master", "title": "Potion Master", "description": "Play 1000 potion cards", "icon": "achievement_potion_master.png"},
-	{"id": &"amulet_afficianado", "title": "Amulet Afficianado", "description": "Equip 1000 Amulet cards", "icon": "achievement_amulet_afficianado.png"},
-	{"id": &"like_a_glove", "title": "Like a Glove", "description": "Equip 1000 Armor cards", "icon": "achievement_like_a_glove.png"},
-	{"id": &"and_my_axe", "title": "And My Axe", "description": "Equip 1000 Weapon cards", "icon": "achievement_and_my_axe.png"},
-	{"id": &"all_power_to_shields", "title": "All Power to Shields", "description": "Equip 1000 Shield cards", "icon": "achievement_all_power_to_shields.png"},
-	{"id": &"commoner", "title": "Commoner", "description": "Collect all Season 25 common cards", "icon": "achievement_commoner.png"},
-	{"id": &"odd_one_out", "title": "Odd One Out", "description": "Collect all Season 25 odd cards", "icon": "achievement_odd_one_out.png"},
-	{"id": &"cards_rare", "title": "I Like My Cards Rare", "description": "Collect all Season 25 rare cards", "icon": "achievement_i_like_my_cards_rare.png"},
-	{"id": &"collector_exotica", "title": "Collector Exotica", "description": "Collect all Season 25 Exotic cards", "icon": "achievement_collector_exotica.png"},
-	{"id": &"card_collector", "title": "Card Collector", "description": "Unlock every Season 25 card", "icon": "achievement_card_collector.png"},
-	{"id": &"supersized", "title": "Supersized", "description": "Save your first XL Deck"},
-	# --- Other mini-games. Tagged with a "game" id so the Achievements tab can filter by mini-game and
-	# badge each row. Roster entries WITHOUT a "game" field default to GAME_ICONS_TCG (see game_for). ---
-	{"id": &"td_unlock_odd", "title": "Odd Defender", "description": "Unlock Odd Campaign", "game": &"icons_td"},
-	{"id": &"td_unlock_rare", "title": "Rare Defender", "description": "Unlock Rare Campaign", "game": &"icons_td"},
-	{"id": &"td_unlock_exotic", "title": "Exotic Defender", "description": "Unlock Exotic Campaign", "game": &"icons_td"},
-	{"id": &"td_unlock_endless", "title": "Endless Defender", "description": "Unlock Endless Campaign", "game": &"icons_td"},
-	{"id": &"td_nice", "title": "NICE", "description": "Reach wave 69 in Campaign Endless mode", "game": &"icons_td"},
-	{"id": &"td_tropical_towers", "title": "Tropical Towers", "description": "Unlock Season 26 Campaign", "game": &"icons_td"},
-	{"id": &"td_no_specials", "title": "What's the Special?", "description": "Complete a TD Campaign match without unlocking any Specials", "game": &"icons_td"},
-	{"id": &"td_impatient_defender", "title": "Impatient Defender", "description": "Prematurely spawn the next creep wave 100 times in TD Campaign", "game": &"icons_td"},
-	{"id": &"td_campaign_win", "title": "Tower Defender", "description": "Win a campaign match in Icons TD", "game": &"icons_td"},
-	{"id": &"td_three_star_clear", "title": "Unbroken Defense", "description": "Earn three stars in an Icons TD Campaign match", "game": &"icons_td"},
-	{"id": &"td_campaign_three_stars", "title": "Complete Defense", "description": "Earn three stars on all four finite Icons TD Campaign maps", "game": &"icons_td"},
-	{"id": &"td_veteran_tower", "title": "Veteran Tower", "description": "Reach tower level four in an Icons TD Campaign attempt", "game": &"icons_td"},
-	{"id": &"td_icon_breaker", "title": "Creep Reaper", "description": "Defeat 100 Icon creeps in Icons TD Campaign attempts", "game": &"icons_td"},
-	{"id": &"td_prepared_caster", "title": "Prepared Caster", "description": "Win an Icons TD Campaign match after casting four different Specials", "game": &"icons_td"},
-	{"id": &"td_concentrated_fire", "title": "Concentrated Fire", "description": "Defeat five creeps with one Special cast in an Icons TD Campaign attempt", "game": &"icons_td"},
-	{"id": &"empire_campaign_win", "title": "Conqueror", "description": "Win a campaign match in Empire Icon", "game": &"empire_icon"},
-	{"id": &"arena_campaign_win", "title": "First Frag", "description": "Win a campaign match in Icon Arena", "game": &"icon_arena"},
-	{"id": &"brawl_campaign_win", "title": "Last One Standing", "description": "Win a campaign match in Icon Brawl", "game": &"icon_brawl"},
+	{"id": "icons_101", "title": "Icons 101", "description": "Complete all five Tutorial lessons on the bounty board", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/icons_101.webp"},
+	{"id": "first_blood", "title": "First Blood", "description": "Win a campaign game in any difficulty", "icon": "achievement_first_blood.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/first_blood.webp"},
+	{"id": "you_cant_win_em_all", "title": "You Can't Win 'Em All", "description": "Lose a campaign match", "icon": "achievement_you_cant_win_em_all.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/you_cant_win_em_all.webp"},
+	{"id": "oddball", "title": "Oddball", "description": "Unlock Season 25 Odd Bounties in Campaign mode", "icon": "achievement_oddball.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/oddball.webp"},
+	{"id": "rare_bird", "title": "Rare Bird", "description": "Unlock Season 25 Rare Bounties in Campaign mode", "icon": "achievement_a_rare_bird.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/rare_bird.webp"},
+	{"id": "born_to_the_purple", "title": "Born to the Purple", "description": "Unlock Season 25 Exotic Bounties in Campaign mode", "icon": "achievement_born_to_the_purple.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/born_to_the_purple.webp"},
+	{"id": "enter_the_arena", "title": "Enter the Arena", "description": "Unlock Season 25 Tournament Bounties in Campaign mode", "icon": "achievement_enter_the_arena.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/enter_the_arena.webp"},
+	{"id": "grand_champion", "title": "Grand Champion", "description": "Win a Season 25 Tournament Bounty in Campaign mode", "icon": "achievement_grand_champion.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/grand_champion.webp"},
+	{"id": "faction_beat_imperial_legion", "title": "Decimator", "description": "Win 10 Campaign matches against the Imperial Legion", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/faction_beat_imperial_legion.webp"},
+	{"id": "faction_beat_mages_guild", "title": "Disenchanted", "description": "Win 10 Campaign matches against the Mages Guild", "icon": "achievement_disenchanted.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/faction_beat_mages_guild.webp"},
+	{"id": "faction_beat_trashfighters", "title": "Dumpster Diver", "description": "Win 10 Campaign matches against the Trashfighters", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/faction_beat_trashfighters.webp"},
+	{"id": "faction_beat_bards_college", "title": "Mic Drop", "description": "Win 10 Campaign matches against the Bard's College", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/faction_beat_bards_college.webp"},
+	{"id": "faction_beat_gourmet_guild", "title": "Served Cold", "description": "Win 10 Campaign matches against the Gourmet Guild", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/faction_beat_gourmet_guild.webp"},
+	{"id": "faction_beat_shadow_legion", "title": "Darkness, My Old Friend", "description": "Win 10 Campaign matches against the Shadow Legion", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/faction_beat_shadow_legion.webp"},
+	{"id": "the_100", "title": "The 100", "description": "Win 100 Campaign games in any difficulty", "icon": "achievement_the_100.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/the_100.webp"},
+	{"id": "over_9000", "title": "Over 9000", "description": "Deal 9001 cumulative lifetime damage", "icon": "achievement_over_9000.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/over_9000.webp"},
+	{"id": "the_doctor", "title": "The Doctor", "description": "Heal 1000 HP", "icon": "achievement_the_doctor.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/the_doctor.webp"},
+	{"id": "what_a_stunner", "title": "What a Stunner", "description": "Inflict 100 turns worth of stuns", "icon": "achievement_what_a_stunner.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/what_a_stunner.webp"},
+	{"id": "burnanator", "title": "Burnanator", "description": "Inflict 1000 Burn pips", "icon": "achievement_burnanator.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/burnanator.webp"},
+	{"id": "frosty", "title": "Frosty", "description": "Inflict 1000 Freeze pips", "icon": "achievement_frosty.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/frosty.webp"},
+	{"id": "sparky", "title": "Sparky", "description": "Inflict 1000 Shock pips", "icon": "achievement_sparky.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/sparky.webp"},
+	{"id": "aqua_tofana", "title": "Aqua Tofana", "description": "Inflict 1000 Poison pips", "icon": "achievement_aqua_tofana.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/aqua_tofana.webp"},
+	{"id": "shredder", "title": "Shredder", "description": "Inflict 1000 Shred pips", "icon": "achievement_shredder.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/shredder.webp"},
+	{"id": "bewitched", "title": "Bewitched", "description": "Inflict 1000 Hex pips", "icon": "achievement_bewitched.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/bewitched.webp"},
+	{"id": "team_edward", "title": "Team Edward", "description": "Inflict 1000 Sanguine pips", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/team_edward.webp"},
+	{"id": "five_finger_discount", "title": "Five Finger Discount", "description": "Steal 100 Gear cards", "icon": "achievement_five_finger_discount.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/five_finger_discount.webp"},
+	{"id": "trash_collector", "title": "Trash Collector", "description": "Destroy 1000 Gear cards", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/trash_collector.webp"},
+	{"id": "cant_touch_this", "title": "Can't Touch This", "description": "Dodge 100 attacks", "icon": "achievement_cant_touch_this.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/cant_touch_this.webp"},
+	{"id": "resistance_is_worthwhile", "title": "Resistance Is Worthwhile", "description": "Resist 1000 damage", "icon": "achievement_resistance_is_worthwhile.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/resistance_is_worthwhile.webp"},
+	{"id": "bring_out_your_dead", "title": "Bring Out Your Dead", "description": "Resurrect 500 creatures", "icon": "achievement_bring_out_your_dead.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/bring_out_your_dead.webp"},
+	{"id": "cannon_fodder", "title": "Cannon Fodder", "description": "Slay 1000 Minions", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/cannon_fodder.webp"},
+	{"id": "jango_unchained", "title": "Jango Unchained", "description": "Slay 500 Icons", "icon": "achievement_jango_unchained.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/jango_unchained.webp"},
+	{"id": "potion_master", "title": "Potion Master", "description": "Play 1000 potion cards", "icon": "achievement_potion_master.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/potion_master.webp"},
+	{"id": "amulet_afficianado", "title": "Amulet Afficianado", "description": "Equip 1000 Amulet cards", "icon": "achievement_amulet_afficianado.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/amulet_afficianado.webp"},
+	{"id": "like_a_glove", "title": "Like a Glove", "description": "Equip 1000 Armor cards", "icon": "achievement_like_a_glove.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/like_a_glove.webp"},
+	{"id": "and_my_axe", "title": "And My Axe", "description": "Equip 1000 Weapon cards", "icon": "achievement_and_my_axe.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/and_my_axe.webp"},
+	{"id": "all_power_to_shields", "title": "All Power to Shields", "description": "Equip 1000 Shield cards", "icon": "achievement_all_power_to_shields.png", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/all_power_to_shields.webp"},
+	{"id": "commoner", "title": "Commoner", "description": "Collect all Season 25 common cards", "icon": "achievement_commoner.png", "game": "core", "icon_path": "res://assets/achievements/runtime/commoner.webp"},
+	{"id": "odd_one_out", "title": "Odd One Out", "description": "Collect all Season 25 odd cards", "icon": "achievement_odd_one_out.png", "game": "core", "icon_path": "res://assets/achievements/runtime/odd_one_out.webp"},
+	{"id": "cards_rare", "title": "I Like My Cards Rare", "description": "Collect all Season 25 rare cards", "icon": "achievement_i_like_my_cards_rare.png", "game": "core", "icon_path": "res://assets/achievements/runtime/cards_rare.webp"},
+	{"id": "collector_exotica", "title": "Collector Exotica", "description": "Collect all Season 25 Exotic cards", "icon": "achievement_collector_exotica.png", "game": "core", "icon_path": "res://assets/achievements/runtime/collector_exotica.webp"},
+	{"id": "card_collector", "title": "Card Collector", "description": "Unlock every Season 25 card", "icon": "achievement_card_collector.png", "game": "core", "icon_path": "res://assets/achievements/runtime/card_collector.webp"},
+	{"id": "supersized", "title": "Supersized", "description": "Save your first XL Deck", "game": "icons_tcg", "icon_path": "res://assets/achievements/runtime/supersized.webp"},
+	{"id": "td_unlock_odd", "title": "Odd Defender", "description": "Unlock Odd Campaign", "game": "icons_td", "icon_path": "res://assets/achievements/runtime/td_unlock_odd.webp"},
+	{"id": "td_unlock_rare", "title": "Rare Defender", "description": "Unlock Rare Campaign", "game": "icons_td", "icon_path": "res://assets/achievements/runtime/td_unlock_rare.webp"},
+	{"id": "td_unlock_exotic", "title": "Exotic Defender", "description": "Unlock Exotic Campaign", "game": "icons_td", "icon_path": "res://assets/achievements/runtime/td_unlock_exotic.webp"},
+	{"id": "td_unlock_endless", "title": "Endless Defender", "description": "Unlock Endless Campaign", "game": "icons_td", "icon_path": "res://assets/achievements/runtime/td_unlock_endless.webp"},
+	{"id": "td_nice", "title": "NICE", "description": "Reach wave 69 in Campaign Endless mode", "game": "icons_td", "icon_path": "res://assets/achievements/runtime/td_nice.webp"},
+	{"id": "td_tropical_towers", "title": "Tropical Towers", "description": "Unlock Season 26 Campaign", "game": "icons_td", "icon_path": "res://assets/achievements/runtime/td_tropical_towers.webp"},
+	{"id": "td_no_specials", "title": "What's the Special?", "description": "Complete a TD Campaign match without unlocking any Specials", "game": "icons_td", "icon_path": "res://assets/achievements/runtime/td_no_specials.webp"},
+	{"id": "td_impatient_defender", "title": "Impatient Defender", "description": "Prematurely spawn the next creep wave 100 times in TD Campaign", "game": "icons_td", "icon_path": "res://assets/achievements/runtime/td_impatient_defender.webp"},
+	{"id": "td_campaign_win", "title": "Tower Defender", "description": "Win a campaign match in Icons TD", "game": "icons_td", "icon_path": "res://assets/achievements/runtime/td_campaign_win.webp"},
+	{"id": "td_three_star_clear", "title": "Unbroken Defense", "description": "Earn three stars in an Icons TD Campaign match", "game": "icons_td", "icon_path": "res://assets/achievements/runtime/td_three_star_clear.webp"},
+	{"id": "td_campaign_three_stars", "title": "Complete Defense", "description": "Earn three stars on all four finite Icons TD Campaign maps", "game": "icons_td", "icon_path": "res://assets/achievements/runtime/td_campaign_three_stars.webp"},
+	{"id": "td_veteran_tower", "title": "Veteran Tower", "description": "Reach tower level four in an Icons TD Campaign attempt", "game": "icons_td", "icon_path": "res://assets/achievements/runtime/td_veteran_tower.webp"},
+	{"id": "td_icon_breaker", "title": "Creep Reaper", "description": "Defeat 100 Icon creeps in Icons TD Campaign attempts", "game": "icons_td", "icon_path": "res://assets/achievements/runtime/td_icon_breaker.webp"},
+	{"id": "td_prepared_caster", "title": "Prepared Caster", "description": "Win an Icons TD Campaign match after casting four different Specials", "game": "icons_td", "icon_path": "res://assets/achievements/runtime/td_prepared_caster.webp"},
+	{"id": "td_concentrated_fire", "title": "Concentrated Fire", "description": "Defeat five creeps with one Special cast in an Icons TD Campaign attempt", "game": "icons_td", "icon_path": "res://assets/achievements/runtime/td_concentrated_fire.webp"},
+	{"id": "empire_campaign_win", "title": "Conqueror", "description": "Win a qualified Skirmish in Empire Icon", "game": "empire_icon", "icon_path": "res://assets/achievements/runtime/empire_campaign_win.webp"},
+	{"id": "arena_campaign_win", "title": "First Frag", "description": "Win a qualified Deathmatch in Icon Arena", "game": "icon_arena", "icon_path": "res://assets/achievements/runtime/arena_campaign_win.webp"},
+	{"id": "brawl_campaign_win", "title": "Last One Standing", "description": "Win a qualified stock match in Icon Brawl", "game": "icon_brawl", "icon_path": "res://assets/achievements/runtime/brawl_campaign_win.webp"},
+	{"id": "core_earn_1000", "title": "Pocket Change", "description": "Earn 1,000 copper in Doubloons from qualified gameplay after earnings tracking begins", "game": "core", "icon_path": "res://assets/achievements/runtime/core_earn_1000.webp"},
+	{"id": "core_earn_10000", "title": "Festival Fortune", "description": "Earn 10,000 copper in Doubloons from qualified gameplay after earnings tracking begins", "game": "core", "icon_path": "res://assets/achievements/runtime/core_earn_10000.webp"},
+	{"id": "core_earn_100000", "title": "Golden Legacy", "description": "Earn 100,000 copper in Doubloons from qualified gameplay after earnings tracking begins", "game": "core", "icon_path": "res://assets/achievements/runtime/core_earn_100000.webp"},
+	{"id": "core_two_games", "title": "Across the Festival", "description": "Win qualified matches in two different mini-games", "game": "core", "icon_path": "res://assets/achievements/runtime/core_two_games.webp", "requires_games": 2},
+	{"id": "core_three_games", "title": "Triple Threat", "description": "Win qualified matches in three different mini-games", "game": "core", "icon_path": "res://assets/achievements/runtime/core_three_games.webp", "requires_games": 3},
+	{"id": "td_endless_25", "title": "Holding the Line", "description": "Reach wave 25 in qualified Campaign Endless mode", "game": "icons_td", "icon_path": "res://assets/achievements/runtime/td_endless_25.webp"},
+	{"id": "td_victories_25", "title": "Citadel Keeper", "description": "Win 25 finite qualified TD Campaign matches", "game": "icons_td", "icon_path": "res://assets/achievements/runtime/td_victories_25.webp"},
+	{"id": "empire_victories_5", "title": "Rising Empire", "description": "Win 5 qualified Skirmishes in Empire Icon", "game": "empire_icon", "icon_path": "res://assets/achievements/runtime/empire_victories_5.webp"},
+	{"id": "empire_victories_10", "title": "Field Marshal", "description": "Win 10 qualified Skirmishes in Empire Icon", "game": "empire_icon", "icon_path": "res://assets/achievements/runtime/empire_victories_10.webp"},
+	{"id": "empire_victories_50", "title": "Imperial Legacy", "description": "Win 50 qualified Skirmishes in Empire Icon", "game": "empire_icon", "icon_path": "res://assets/achievements/runtime/empire_victories_50.webp"},
+	{"id": "empire_battles_10", "title": "Battle-Tested", "description": "Finish 10 qualified Skirmishes in Empire Icon", "game": "empire_icon", "icon_path": "res://assets/achievements/runtime/empire_battles_10.webp"},
+	{"id": "arena_victories_5", "title": "On a Roll", "description": "Win 5 qualified Deathmatches in Icon Arena", "game": "icon_arena", "icon_path": "res://assets/achievements/runtime/arena_victories_5.webp"},
+	{"id": "arena_victories_10", "title": "Arena Veteran", "description": "Win 10 qualified Deathmatches in Icon Arena", "game": "icon_arena", "icon_path": "res://assets/achievements/runtime/arena_victories_10.webp"},
+	{"id": "arena_victories_50", "title": "Coliseum Legend", "description": "Win 50 qualified Deathmatches in Icon Arena", "game": "icon_arena", "icon_path": "res://assets/achievements/runtime/arena_victories_50.webp"},
+	{"id": "arena_battles_10", "title": "Back in the Fight", "description": "Finish 10 qualified Deathmatches in Icon Arena", "game": "icon_arena", "icon_path": "res://assets/achievements/runtime/arena_battles_10.webp"},
+	{"id": "brawl_victories_5", "title": "Rising Contender", "description": "Win 5 qualified stock matches in Icon Brawl", "game": "icon_brawl", "icon_path": "res://assets/achievements/runtime/brawl_victories_5.webp"},
+	{"id": "brawl_victories_10", "title": "Ring Veteran", "description": "Win 10 qualified stock matches in Icon Brawl", "game": "icon_brawl", "icon_path": "res://assets/achievements/runtime/brawl_victories_10.webp"},
+	{"id": "brawl_victories_50", "title": "Unshakeable", "description": "Win 50 qualified stock matches in Icon Brawl", "game": "icon_brawl", "icon_path": "res://assets/achievements/runtime/brawl_victories_50.webp"},
+	{"id": "brawl_battles_10", "title": "Take the Stage", "description": "Finish 10 qualified stock matches in Icon Brawl", "game": "icon_brawl", "icon_path": "res://assets/achievements/runtime/brawl_battles_10.webp"},
 ]
 
 ## Mini-game ids that tag a roster entry's `game` field. The Achievements tab filters by these and
 ## badges each row with the matching GAME_LABELS name. Icons & Minions (the original roster) is the
 ## default game for any entry without an explicit `game` field, so those entries stay untouched.
+const GAME_CORE: StringName = &"core"
 const GAME_ICONS_TCG: StringName = &"icons_tcg"
 const GAME_ICONS_TD: StringName = &"icons_td"
 const GAME_EMPIRE_ICON: StringName = &"empire_icon"
@@ -178,6 +195,7 @@ const GAME_ICON_BRAWL: StringName = &"icon_brawl"
 
 ## Display name shown on each mini-game's filter tab and on the per-row badge.
 const GAME_LABELS: Dictionary = {
+	GAME_CORE: "Core",
 	GAME_ICONS_TCG: "Icons & Minions",
 	GAME_ICONS_TD: "Icons TD",
 	GAME_EMPIRE_ICON: "Empire Icon",
@@ -187,7 +205,7 @@ const GAME_LABELS: Dictionary = {
 
 ## Display order of the mini-game filter tabs (the synthetic "All" tab is prepended by the panel).
 const GAME_ORDER: Array[StringName] = [
-	GAME_ICONS_TCG, GAME_ICONS_TD, GAME_EMPIRE_ICON, GAME_ICON_ARENA, GAME_ICON_BRAWL,
+	GAME_CORE, GAME_ICONS_TCG, GAME_ICONS_TD, GAME_EMPIRE_ICON, GAME_ICON_ARENA, GAME_ICON_BRAWL,
 ]
 
 ## Campaign wins required against a single faction to earn that faction's "FactionBeat" achievement.
@@ -215,6 +233,8 @@ const LEGACY_IDS: Dictionary = {
 }
 
 ## Unlocked achievement ids, stored as a set: { id_string: true }.
+var _document: Dictionary = {}
+var _document_owner := ""
 var _unlocked: Dictionary = {}
 var _mod_roster: Array[Dictionary] = []
 var _mod_labels: Dictionary = {}
@@ -226,6 +246,7 @@ var _mod_progress: Dictionary = {}
 
 func _ready() -> void:
 	_decks().xl_deck_saved.connect(_on_xl_deck_saved)
+	get_node("/root/CurrencyMgr").doubloons_changed.connect(_on_currency_changed)
 	if _profile().has_profile():
 		_load_from_disk()
 	var loader: Node = get_node("/root/ModLoader")
@@ -308,6 +329,12 @@ func record_mod_event(mod_id: String, event: String, profile_id: String) -> bool
 ## XL saves are achievement progress regardless of which UI initiated them. Keeping the trigger
 ## beside the persisted deck mutation prevents another save surface from bypassing Supersized;
 ## check_all() is idempotent when the achievement was already earned.
+func _on_currency_changed(_amount: int) -> void:
+	_check_owner.call_deferred(str(_profile().get_profile_id()))
+
+func _check_owner(owner: String) -> void:
+	if owner == str(_profile().get_profile_id()): check_all()
+
 func _on_xl_deck_saved(_deck: DeckDefinition) -> void:
 	check_all()
 
@@ -350,10 +377,11 @@ func _brawl_save() -> Node:
 ## Clears unlocked achievements for a freshly created (or deleted) profile and persists the
 ## empty state. Called by ProfileMgr.
 func reset_for_new_profile() -> void:
+	_document_owner = str(_profile().get_profile_id()) if _profile().has_profile() else ""
+	_document = {"version": 1, "unlocked": [], "mod_progress": {}}
 	_unlocked.clear()
 	_mod_progress.clear()
-	_save_to_disk()
-	achievements_changed.emit()
+	if _save_to_disk(): achievements_changed.emit()
 
 # ---------------------------------------------------------------------------
 # Queries (consumed by the Player Profile Achievements tab)
@@ -378,7 +406,7 @@ func get_roster() -> Array[Dictionary]:
 func _scoped_roster() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for entry: Dictionary in ROSTER:
-		if BuildProfile.is_game_available(game_for(entry["id"])):
+		if (game_for(entry["id"]) == GAME_CORE or BuildProfile.is_game_available(game_for(entry["id"]))) and int(entry.get("requires_games", 0)) <= _available_game_count():
 			out.append(entry)
 	out.append_array(_mod_roster)
 	return out
@@ -424,10 +452,12 @@ func _icon_path(id: StringName) -> String:
 	var entry: Dictionary = _roster_entry(migrate_id(id))
 	if entry.has("mod_id"):
 		return str(entry.get("icon_path", ""))
+	var runtime := str(entry.get("icon_path", ""))
+	if not runtime.is_empty() and ResourceLoader.exists(runtime): return runtime
 	var file: String = str(entry.get("icon", ""))
 	return ACHIEVEMENT_ART_DIR + file if not file.is_empty() else ""
 
-## The achievement's bespoke photo (assets/achievements/iconstcg/), or null when the achievement
+## The achievement's runtime art, or null when the achievement
 ## has no authored art. Callers that show achievement rows (the Achievements tab, the unlock popup)
 ## fall back to AchievementButton's placeholder icon on null; the profile-picture picker only offers
 ## achievements that return a texture here. Safe for unknown ids (returns null).
@@ -462,13 +492,28 @@ func get_game_label(game: StringName) -> String:
 func get_game_order() -> Array[StringName]:
 	var out: Array[StringName] = []
 	for game: StringName in GAME_ORDER:
-		if BuildProfile.is_game_available(game):
+		if game == GAME_CORE or BuildProfile.is_game_available(game):
 			out.append(game)
 	for game: StringName in _mod_labels:
 		out.append(game)
 	return out
 
 ## The roster entry with the given id, or an empty dictionary when no such achievement exists.
+func _available_game_count() -> int:
+	var count := 0
+	for game: StringName in GAME_ORDER:
+		if game != GAME_CORE and BuildProfile.is_game_available(game): count += 1
+	return count
+
+func _qualified_game_wins() -> Array:
+	var counts: Array = []
+	if BuildProfile.is_game_available(GAME_ICONS_TCG): counts.append(_stats().get_total_campaign_wins())
+	if BuildProfile.is_game_available(GAME_ICONS_TD): counts.append(_td_save().get_cleared_count())
+	for pair: Array in [[GAME_EMPIRE_ICON, "EmpireIconSaveManager"], [GAME_ICON_ARENA, "IconArenaSaveManager"], [GAME_ICON_BRAWL, "IconBrawlSaveManager"]]:
+		var manager := get_node_or_null("/root/" + str(pair[1]))
+		if manager != null and BuildProfile.is_game_available(pair[0]): counts.append(manager.get_wins())
+	return counts
+
 func _roster_entry(id: StringName) -> Dictionary:
 	for entry: Dictionary in _mod_roster:
 		if entry["id"] == id:
@@ -487,6 +532,7 @@ func _roster_entry(id: StringName) -> Dictionary:
 ## Emits achievement_unlocked (and so an unlock popup) and achievements_changed, and persists, only
 ## when it newly unlocks.
 func force_unlock(id: StringName) -> bool:
+	id = migrate_id(id)
 	if not _prepare_mutation():
 		return false
 	var entry: Dictionary = _roster_entry(id)
@@ -494,11 +540,7 @@ func force_unlock(id: StringName) -> bool:
 		return false
 	if bool(_unlocked.get(str(id), false)):
 		return false
-	_unlocked[str(id)] = true
-	_save_to_disk()
-	achievements_changed.emit()
-	achievement_unlocked.emit(entry["id"], entry["title"], entry["description"])
-	return true
+	return _commit_unlocks([entry])
 
 ## Force-unlocks every still-locked achievement. Returns the number newly unlocked. Emits
 ## achievement_unlocked for each (so each slides up an unlock popup) and a single achievements_changed,
@@ -511,15 +553,10 @@ func unlock_all() -> int:
 	for entry: Dictionary in _scoped_roster():
 		if bool(_unlocked.get(str(entry["id"]), false)):
 			continue
-		_unlocked[str(entry["id"])] = true
 		newly.append(entry)
 	if newly.is_empty():
 		return 0
-	_save_to_disk()
-	achievements_changed.emit()
-	for entry: Dictionary in newly:
-		achievement_unlocked.emit(entry["id"], entry["title"], entry["description"])
-	return newly.size()
+	return newly.size() if _commit_unlocks(newly) else 0
 
 # ---------------------------------------------------------------------------
 # Unlock checking
@@ -540,14 +577,10 @@ func check_all() -> void:
 		if bool(_unlocked.get(str(id), false)):
 			continue
 		if _is_condition_met(id):
-			_unlocked[str(id)] = true
 			newly.append(entry)
 	if newly.is_empty():
 		return
-	_save_to_disk()
-	achievements_changed.emit()
-	for entry: Dictionary in newly:
-		achievement_unlocked.emit(entry["id"], entry["title"], entry["description"])
+	_commit_unlocks(newly)
 
 ## Evaluates a single achievement's unlock condition against the live stats / collection.
 ## Every condition is backed by a StatsMgr counter or a CardCollectionMgr query; an unknown id
@@ -557,6 +590,17 @@ func _is_condition_met(id: StringName) -> bool:
 	if entry.has("mod_id"):
 		return int(_mod_progress.get("mod:%s:%s" % [entry.mod_id, entry.event], 0)) >= int(entry.get("target", 1))
 	match id:
+		&"core_earn_1000", &"core_earn_10000", &"core_earn_100000":
+			var target := {"core_earn_1000": 1000, "core_earn_10000": 10000, "core_earn_100000": 100000}
+			return get_node("/root/CurrencyMgr").get_gameplay_doubloons() >= int(target[str(id)])
+		&"core_two_games", &"core_three_games":
+			return _qualified_game_wins().filter(func(wins: int) -> bool: return wins > 0).size() >= (2 if id == &"core_two_games" else 3)
+		&"td_endless_25":
+			return maxi(_td_save().get_stat("endless_best_wave"), _td_save().get_stat("s26_endless_best_wave")) >= 25
+		&"td_victories_25":
+			var count := 0
+			for value: Variant in _td_save().serialize().get("campaign_wins", {}).values(): count += int(value)
+			return count >= 25
 		&"icons_101":
 			return _stats().get_completed_tutorial_count() >= TUTORIAL_LEVEL_COUNT
 		&"oddball":
@@ -687,6 +731,15 @@ func _is_condition_met(id: StringName) -> bool:
 			return _arena_save().get_wins() >= 1
 		&"brawl_campaign_win":
 			return _brawl_save().get_wins() >= 1
+	var text := str(id)
+	for pair: Array in [["empire", "EmpireIconSaveManager"], ["arena", "IconArenaSaveManager"], ["brawl", "IconBrawlSaveManager"]]:
+		if not text.begins_with(str(pair[0]) + "_"): continue
+		var manager := get_node_or_null("/root/" + str(pair[1]))
+		if manager == null: return false
+		if text.begins_with(str(pair[0]) + "_victories_"):
+			return manager.get_wins() >= text.get_slice("_", 2).to_int()
+		if text == str(pair[0]) + "_battles_10":
+			return manager.get_wins() + manager.get_losses() >= 10
 	return false
 
 ## Campaign wins the player has tallied against one faction this profile (GuildFaction enum int →
@@ -725,52 +778,64 @@ func _all_s25_collected(rarities: Array) -> bool:
 # Standalone disk persistence (per-profile, independent of save slots)
 # ---------------------------------------------------------------------------
 
-func _save_to_disk() -> void:
-	if not _profile().has_profile():
-		return
-	var path: String = _profile().get_profile_path(ACHIEVEMENTS_FILE)
-	var loaded := ProfileJSON.read(path, {"unlocked": [], "mod_progress": {}})
-	if loaded.error != OK or not _valid_document(loaded.data):
-		return
-	if ProfileJSON.recover(str(_profile().get_profile_dir())) != OK or ProfileJSON.write(path, {"unlocked": _unlocked.keys(), "mod_progress": _mod_progress}) != OK:
-		push_warning("AchievementMgr: cannot write achievements to '%s'" % path)
+func _commit_unlocks(newly: Array) -> bool:
+	var owner := str(_profile().get_profile_id())
+	if owner != _document_owner: return false
+	var candidate := _document.duplicate(true)
+	candidate.version = 1
+	candidate.unlocked = _unlocked.keys()
+	candidate.mod_progress = _mod_progress.duplicate(true)
+	for entry: Dictionary in newly:
+		if not candidate.unlocked.has(str(entry.id)): candidate.unlocked.append(str(entry.id))
+	if ProfileJSON.write(_profile().get_profile_path(ACHIEVEMENTS_FILE), candidate) != OK: return false
+	if owner != str(_profile().get_profile_id()) or not _load_from_disk(): return false
+	_publish_unlocks(newly, owner)
+	return true
 
-## Public recovery entry point: re-reads this profile's unlocked achievements from disk. Used by
-## the Settings → Refresh Profile button. No-op without an active profile.
+func _publish_unlocks(newly: Array, owner: String) -> void:
+	if owner != str(_profile().get_profile_id()): return
+	for entry: Dictionary in newly:
+		if owner != str(_profile().get_profile_id()): return
+		achievement_unlocked.emit(StringName(entry.id), entry.title, entry.description)
+	if owner == str(_profile().get_profile_id()): achievements_changed.emit()
+
+func _save_to_disk() -> bool:
+	if not _profile().has_profile() or _document_owner != str(_profile().get_profile_id()): return false
+	var value := _document.duplicate(true)
+	value.version = 1
+	value.unlocked = _unlocked.keys()
+	value.mod_progress = _mod_progress.duplicate(true)
+	return ProfileJSON.write(_profile().get_profile_path(ACHIEVEMENTS_FILE), value) == OK
+
 func reload_from_disk() -> void:
-	if not _profile().has_profile():
-		return
 	_load_from_disk()
 
-
-func _load_from_disk() -> void:
-	if ProfileJSON.recover(str(_profile().get_profile_dir())) != OK:
-		return
+## Read/validate before replacing memory. Unknown IDs and fields stay in the document.
+func _load_from_disk() -> bool:
+	var owner := str(_profile().get_profile_id()) if _profile().has_profile() else ""
+	if _document_owner != owner:
+		_document_owner = owner
+		_document.clear()
+		_unlocked.clear()
+		_mod_progress.clear()
+	if owner.is_empty(): return false
+	if ProfileJSON.recover(_profile().get_profile_dir()) != OK: return false
+	var loaded := ProfileJSON.read(_profile().get_profile_path(ACHIEVEMENTS_FILE), {"unlocked": [], "mod_progress": {}})
+	if loaded.error != OK: return false
+	var value: Dictionary = loaded.data
+	if value.has("version") and value.version != 1: return false
+	if not value.get("unlocked") is Array: return false
+	for id: Variant in value.unlocked:
+		if not id is String: return false
+	# Unlocks remain readable when a legacy counter is malformed. Mutation still
+	# requires _valid_document(), so no migration overwrites the preserved bytes.
+	_document = value.duplicate(true)
 	_unlocked.clear()
 	_mod_progress.clear()
-	var path: String = _profile().get_profile_path(ACHIEVEMENTS_FILE)
-	if not FileAccess.file_exists(path):
-		return
-	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
-	if file == null:
-		push_warning("AchievementMgr: cannot read achievements from '%s'" % path)
-		return
-	var text: String = file.get_as_text()
-	file.close()
-	var parsed: Variant = JSON.parse_string(text)
-	if parsed is Dictionary and parsed.get("unlocked") is Array and parsed.get("mod_progress", {}) is Dictionary:
-		var progress: Variant = parsed.get("mod_progress", {})
-		if progress is Dictionary:
-			for key: Variant in progress:
-				var value: Variant = progress[key]
-				if (value is int or value is float) and is_finite(float(value)) and float(value) >= 0 and float(value) <= MAX_MOD_PROGRESS and float(value) == floor(float(value)):
-					_mod_progress[str(key)] = int(value)
-		var renamed: bool = false
-		for id: Variant in (parsed as Dictionary).get("unlocked", []):
-			var current: StringName = migrate_id(StringName(str(id)))
-			renamed = renamed or str(current) != str(id)
-			_unlocked[str(current)] = true
-		# Write the migrated ids straight back, so the rename is paid once rather than on every
-		# boot for the rest of this profile's life.
-		if renamed:
-			_save_to_disk()
+	if value.get("mod_progress", {}) is Dictionary:
+		for key: Variant in value.get("mod_progress", {}):
+			var count: Variant = value.mod_progress[key]
+			if key is String and (count is int or count is float) and is_finite(float(count)) and count == floor(count) and count >= 0 and count <= MAX_MOD_PROGRESS:
+				_mod_progress[key] = int(count)
+	for raw: String in _document.unlocked: _unlocked[str(migrate_id(StringName(raw)))] = true
+	return true

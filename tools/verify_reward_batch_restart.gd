@@ -14,7 +14,7 @@ func run() -> void:
   var fixtures: Array=[]
   for cut in 4:
    ProfileMgr.create_profile("Reward batch cut %d"%cut,"res://shared/data/decks/s25_starter_decks/trashfighters.tres")
-   var terminal := {"version":1,"result":"victory","reward":20,"eligible":true,"currency_id":"doubloons","stats":{},"campaign":{"tier":"rare","season":Constants.Season.S25,"faction":0,"multiplier":1.5},"spins":[]}
+   var terminal := {"version":1,"result":"victory","reward":20,"eligible":true,"earnings_eligible":true,"currency_id":"doubloons","stats":{},"campaign":{"tier":"rare","season":Constants.Season.S25,"faction":0,"multiplier":1.5},"spins":[]}
    for i in 2:terminal.spins.append({"kind":"card","card":"tf_scraphopper","faces":["tf_scraphopper","tf_scraphopper","tf_scraphopper"]})
    terminal.spins.append({"kind":"jackpot","faces":["tf_scraphopper","tf_scraphopper","tf_scraphopper"]})
    var fixture := {"profile":str(ProfileMgr.get_profile_id()),"session":"batch-cut-%d"%cut,"terminal":terminal,"money":CurrencyMgr.get_currency("doubloons"),"cards":CardCollectionMgr.get_owned_count(&"tf_scraphopper")}
@@ -34,6 +34,7 @@ func run() -> void:
    var settled := Settlement.settle(fixture.profile,fixture.session,fixture.terminal,3)
    check(settled.error==OK and settled.replayed,"restart reuses committed batch receipt")
    check(CurrencyMgr.get_currency("doubloons")==int(fixture.money)+1020,"restart has exact match plus jackpot payout")
+   check(CurrencyMgr.get_gameplay_doubloons()==1020,"restart earns exactly the committed match plus jackpot once")
    check(CardCollectionMgr.get_owned_count(&"tf_scraphopper")==int(fixture.cards)+2,"restart has exactly two awarded cards")
    var receipts := JSONStore.read(ProfileMgr.get_profile_path(Settlement.RECEIPTS_FILE))
    check(int(receipts.data.receipts[fixture.session].claimed)==3,"restart has final spin cursor")

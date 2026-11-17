@@ -1,0 +1,1376 @@
+{
+  "version": 1,
+  "purpose": "First-party Core and minigame achievement illustrations",
+  "direction": "Hand-painted sculptural fantasy emblems; charcoal-violet vignette, antique gold, jewel accents, safe dark margins. No text.",
+  "runtime_format": "512 by 512 WebP, ImageMagick quality 88 method 6, metadata stripped",
+  "source_retention": "Full-resolution generation sources and review sheets retained in task-16/achievement-pass/art-source; runtime hashes and complete prompts below are authoritative provenance.",
+  "legacy_concept_art": [
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_a_rare_bird.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_a_rare_bird.png",
+      "sha256": "dee53f81ff51304c635e67ea6f584521441d89a8221aa451b41882c451d1ea35"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_all_power_to_shields.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_all_power_to_shields.png",
+      "sha256": "d97d3e120646c34dc2e9ddb6719b6d7db48f819efb55b6332e6bf1b0d843ae5f"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_amulet_afficianado.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_amulet_afficianado.png",
+      "sha256": "ff3456e6a6643f0a539587c75b242f6f1820fd78e89096bcc017aa2ed95801d2"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_and_my_axe.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_and_my_axe.png",
+      "sha256": "d87711b5d17e29d7934a9e96de65f77cce3c0bee2c841a8130c6727664771ede"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_aqua_tofana.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_aqua_tofana.png",
+      "sha256": "40f8b2379bc1290a6201748f39678664ceaf90010aec152a72642970911b03cd"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_bewitched.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_bewitched.png",
+      "sha256": "e978ab7270cb23366415297429d031bd7f2fa10bc08cd632f18870f786987852"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_born_to_the_purple.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_born_to_the_purple.png",
+      "sha256": "7d72acbd5969957ebc6e04d4a0fedef61fcfa73d61001c802b67f9cc3651d140"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_bring_out_your_dead.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_bring_out_your_dead.png",
+      "sha256": "403df7fd35a4104c4d6d0fd7b5024efd9f0ef5eec843961b8a1e16325c6436a7"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_burnanator.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_burnanator.png",
+      "sha256": "c737f953bb520e9b042c3a39e105c0597e2b76cc6343d28f094fe3d4f21cd2a1"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_cant_touch_this.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_cant_touch_this.png",
+      "sha256": "803e8402464ed35739bd68442568c4ba9e025fa199dbac90ce9ef47200b16614"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_card_collector.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_card_collector.png",
+      "sha256": "4f32b30ecfba392eadbb109ddb85ad0c2132644c79326bcbe27137909fa1d156"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_collector_exotica.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_collector_exotica.png",
+      "sha256": "f6db92775bdf3eacb91439c55ac6b63a949555d230600bd4fec8cb409bccfe44"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_commoner.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_commoner.png",
+      "sha256": "cb9f5efe8bd8a0c25ffb32f69d3dff1ab1d6dc99b48b44856866df49c4cdf425"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_disenchanted.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_disenchanted.png",
+      "sha256": "282716567a4bdabcb7de33574de058fb726d54783267455ba2370360ea9ba64a"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_enter_the_arena.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_enter_the_arena.png",
+      "sha256": "9e050cf2452f047359e6c2a90d08c2ce3294b6aadc46f47b5d224f07f478f59b"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_first_blood.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_first_blood.png",
+      "sha256": "0b2d418d2ff402016994c7c982816913e2960175088f288ad7e170e1877afe43"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_five_finger_discount.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_five_finger_discount.png",
+      "sha256": "bee75a13a3548bdee118ae86953ad24f97432f77fe8427eedf98b0f7dfdd2969"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_frosty.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_frosty.png",
+      "sha256": "1d640ef4816ac9d77638a95b59cf7bc808d12ee4d94daf6b5b02b4433d9966e7"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_grand_champion.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_grand_champion.png",
+      "sha256": "cb716c2c12f711a5c5a8b655066aa6df8df15d9f09bab8f4bdb2b6ed27d8a15c"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_i_like_my_cards_rare.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_i_like_my_cards_rare.png",
+      "sha256": "852d7f9fe0285db48510eef64821f4fc0aa650aee2407d466aaf7e3c89de1f2d"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_jango_unchained.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_jango_unchained.png",
+      "sha256": "a7407625e4ed924d2ece9d294197b1f0150805b83179390367d5a27574967db9"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_like_a_glove.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_like_a_glove.png",
+      "sha256": "5e7ac97fdf7edf3948a78eec06d6ced89775490ac524cb79f641417cce6ab40f"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_odd_one_out.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_odd_one_out.png",
+      "sha256": "2a034bfc04840794ac528d8adc7198c6b645ea2c1411a0cf90f7b7f6a4d22520"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_oddball.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_oddball.png",
+      "sha256": "ef8c6b314af5308b4a72274a0f001c657173876a3e24e037e2f2125faf31ba26"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_over_9000.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_over_9000.png",
+      "sha256": "1ebd6220da2e02dc3c6ca18e29e0c7c4167a618ee4517ef60c3ace281419ca9c"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_potion_master.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_potion_master.png",
+      "sha256": "897b2226c5671b67e919e5a242009d984fb72551c5d7f1a1912f7aedb34191e0"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_resistance_is_worthwhile.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_resistance_is_worthwhile.png",
+      "sha256": "3dee2233293741a396f647e0d1be7ca6e04ca9b5401bf4926819387b8878edcb"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_shredder.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_shredder.png",
+      "sha256": "f4651aab5fa00aeaaa7f313e8b724674cf724d593234a079a9974f4451d36950"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_sparky.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_sparky.png",
+      "sha256": "23ccd2e7e94f488bc81a79c7caaacd91d6cc8aa304bc9e7ba400c043f9d799f7"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_the_100.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_the_100.png",
+      "sha256": "0a57f6f548c28b3de2e415d4befa24d161fad40b09c68096fbc7ec9eed0681a8"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_the_doctor.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_the_doctor.png",
+      "sha256": "66ef156fef025130ba0f2b08b960ed4afb3eec64c3af19a92414723bfc652631"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_what_a_stunner.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_what_a_stunner.png",
+      "sha256": "8714178b6f69c32ef9e4d88371cdce3fd56c6835055f038a0ad8ae03e4dbf443"
+    },
+    {
+      "original_path": "res://assets/achievements/iconstcg/achievement_you_cant_win_em_all.png",
+      "archive_path": "res://assets/concept_art/s25/achievement_concepts/achievement_you_cant_win_em_all.png",
+      "sha256": "fd9dc35fc2cb3eb9f65c2319d79c275f2844ea0f816d39afc615cd44f8a7b400"
+    }
+  ],
+  "images": [
+    {
+      "id": "all_power_to_shields",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: All Power to Shields. Meaning: Equip 1000 Shield cards. Subject: a thick sapphire-blue tower shield strengthened by concentric glowing energy rings. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:02:40.742056+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "2fb3ce825be007764c375ad9e4859309d35da6ce0c451ff169baefc1b7d101c7",
+      "runtime_path": "res://assets/achievements/runtime/all_power_to_shields.webp",
+      "runtime_sha256": "148ec3e2b487cb22e2f9a5fd44936e3b2b253b2fd4e73f01537c8606b49b1504",
+      "runtime_bytes": 57048,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "amulet_afficianado",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Amulet Afficianado. Meaning: Equip 1000 Amulet cards. Subject: one lavish antique-gold amulet holding a luminous faceted amber stone on a heavy braided chain. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:04:05.764933+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "faf9de61c51597ae0f819268bdc1629edc83faba2b1c15f70a4bce73dd20671c",
+      "runtime_path": "res://assets/achievements/runtime/amulet_afficianado.webp",
+      "runtime_sha256": "0453114e07def383d65a401bfbef6fa454551f7b536c61781d5e439688643981",
+      "runtime_bytes": 50106,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "and_my_axe",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: And My Axe. Meaning: Equip 1000 Weapon cards. Subject: a heavy double-edged fantasy battle axe with a ruby inset and engraved antique-gold haft. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:04:05.873483+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "5f4a81cd5911b96bc2b0194036c77b39c3145b22e859c60f02b7458bb92f7be7",
+      "runtime_path": "res://assets/achievements/runtime/and_my_axe.webp",
+      "runtime_sha256": "8c2e19b26224689582b35f3bff911fa53e991d076e66a064aeaaf71c98096dd7",
+      "runtime_bytes": 42274,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "aqua_tofana",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Aqua Tofana. Meaning: Inflict 1000 Poison pips. Subject: an emerald poison vial topped with an ornate silver skull stopper and a wisp of green vapor. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:59:59.796553+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "2989d10055fe3ef588538d576b8bb1eb5d17ed2b3a8ba200417ef9514ad861a5",
+      "runtime_path": "res://assets/achievements/runtime/aqua_tofana.webp",
+      "runtime_sha256": "4a3fbff23eea07caa1fa923ccd4a04219d538ba2bedf3311cef6fcfb53d3ace0",
+      "runtime_bytes": 38464,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "arena_battles_10",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Back in the Fight. Meaning: Finish 10 qualified Deathmatches in Icon Arena. Subject: a weathered futuristic teal combat helmet beside a recharged glowing power cell. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:12:57.854448+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "0a6f36489c92ddab51a7c883b5d39876694c653db7a7f81da861f166ffd6c44f",
+      "runtime_path": "res://assets/achievements/runtime/arena_battles_10.webp",
+      "runtime_sha256": "8144be347b2413bade21471319ca8c232ddc03bd0b558c8fb3102e0f8de60cb1",
+      "runtime_bytes": 62214,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "arena_campaign_win",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: First Frag. Meaning: Win a qualified Deathmatch in Icon Arena. Subject: a futuristic teal energy rifle and a gleaming ruby target crystal in an octagonal bronze arena emblem. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:08:35.966026+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "3449fd8c16342928ef5a5383fc4dddff32837535e887ac11ec57e8dbaf273af3",
+      "runtime_path": "res://assets/achievements/runtime/arena_campaign_win.webp",
+      "runtime_sha256": "2faeeeb71a52d5ee291117fd84ca4faa5785d2ff34eb77af00e185e31d20d27d",
+      "runtime_bytes": 48674,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "arena_victories_10",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Arena Veteran. Meaning: Win 10 qualified Deathmatches in Icon Arena. Subject: a futuristic teal armored helmet with a bright orange visor and silver laurels. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:12:31.856953+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "1f8ee97d99593b71690a0f6706eff07c409f9217b954f95fcd5f5d8072182e1c",
+      "runtime_path": "res://assets/achievements/runtime/arena_victories_10.webp",
+      "runtime_sha256": "febd07fbceb60b6f077c5f8e60704146e1da13c4baad9531c056e0c2f94e6cdc",
+      "runtime_bytes": 58002,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "arena_victories_5",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: On a Roll. Meaning: Win 5 qualified Deathmatches in Icon Arena. Subject: a teal energy rifle framed by a dynamic circular streak of gold light. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:11:49.671802+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "10866ebce5900be342b65a96f317a5a97ca79001a798835b976e731c150b2aa6",
+      "runtime_path": "res://assets/achievements/runtime/arena_victories_5.webp",
+      "runtime_sha256": "57e7d294b1da974d6974c7dc06048fc55d60c1764a4c6b7cbf1d0998a14eb5ac",
+      "runtime_bytes": 53162,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "arena_victories_50",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Coliseum Legend. Meaning: Win 50 qualified Deathmatches in Icon Arena. Subject: a grand octagonal gold coliseum trophy with a luminous teal energy core. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:12:57.801359+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "b31662219f981059080a7ff08fe14944f22ce15e0959e50b01297503cf629028",
+      "runtime_path": "res://assets/achievements/runtime/arena_victories_50.webp",
+      "runtime_sha256": "401b0fc07e2884ae08618134b4d04207de7f0075c12dc92249c9f4d6109d8164",
+      "runtime_bytes": 61188,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "bewitched",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Bewitched. Meaning: Inflict 1000 Hex pips. Subject: a violet witchs crystal pendant surrounded by subtle purple hex runes rendered as abstract marks not lettering. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:02:48.599216+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "b3086b46fb5ca5d9724d2ecf984879005417c04c90e50fa31d30348a93d5bccd",
+      "runtime_path": "res://assets/achievements/runtime/bewitched.webp",
+      "runtime_sha256": "1c5c310bca4aff482b0cbca61224cc28874c46495f54243071ca0f5d5d5ce085",
+      "runtime_bytes": 38850,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "born_to_the_purple",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Born to the Purple. Meaning: Unlock Season 25 Exotic Bounties in Campaign mode. Subject: a royal violet-and-gold crown holding a brilliant amethyst. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:56:05.595553+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "4a252684927d18be410538333c9bdfa7e2f711c0d6d9fe9218f2443f19b165ba",
+      "runtime_path": "res://assets/achievements/runtime/born_to_the_purple.webp",
+      "runtime_sha256": "0fad9c22789366361da76b09e16baee0ea4f392e402fc413d019c0699405fb25",
+      "runtime_bytes": 56682,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "brawl_battles_10",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Take the Stage. Meaning: Finish 10 qualified stock matches in Icon Brawl. Subject: a compact obsidian fighting platform with orange corner lights and a heroic gold entrance arch. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:12:59.203486+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "2c3615e45b4f862079078c02e8dd822b5cff2b6fd9bb23da5ab85be0ca583266",
+      "runtime_path": "res://assets/achievements/runtime/brawl_battles_10.webp",
+      "runtime_sha256": "c0d28dd3ea8c396d893d68b7786520e3b9531d5647e247001b2f10dcd4d7324e",
+      "runtime_bytes": 49226,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "brawl_campaign_win",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Last One Standing. Meaning: Win a qualified stock match in Icon Brawl. Subject: a powerful orange boxing gauntlet raised above a small fractured obsidian fighting platform. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:12:56.355217+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "91b812e7cb5e17125e44d3b7db63056eb37c0e4d580d11bb261fe8704c8f27e8",
+      "runtime_path": "res://assets/achievements/runtime/brawl_campaign_win.webp",
+      "runtime_sha256": "3cf7026d43e390c9050cc259a1bf1074017272bea12c460b74b66d0bcb3e70fe",
+      "runtime_bytes": 41818,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "brawl_victories_10",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Ring Veteran. Meaning: Win 10 qualified stock matches in Icon Brawl. Subject: a pair of orange and silver sparring gauntlets with a jewel victory medallion. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:12:31.773237+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "246d7a0907a29c2400ce44b43f04fc18c0945a1a789dd5a3c1969ca11e35679e",
+      "runtime_path": "res://assets/achievements/runtime/brawl_victories_10.webp",
+      "runtime_sha256": "e12d1ba78531fd8e27024d0b675c8ec6dc515c83bb201ecc79b3096c028f5f4c",
+      "runtime_bytes": 57276,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "brawl_victories_5",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Rising Contender. Meaning: Win 5 qualified stock matches in Icon Brawl. Subject: an orange leather fighting gauntlet with a small rising gold laurel. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:11:49.723789+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "b20beea604c70e3508b129e6acdc19c2ef5346a8748113460c1503b1bcb2f5c6",
+      "runtime_path": "res://assets/achievements/runtime/brawl_victories_5.webp",
+      "runtime_sha256": "18a958a9f734062f4ec992e56b88157c93290185aeb5b1606c82803cdad3f64b",
+      "runtime_bytes": 51896,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "brawl_victories_50",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Unshakeable. Meaning: Win 50 qualified stock matches in Icon Brawl. Subject: a mighty orange-gold champions gauntlet surrounded by a brilliant laurel wreath. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:12:31.918381+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "be747b05e0e910faad7725e6036b1bc86b9094fc1c9d9d2d7580c5703f60ac98",
+      "runtime_path": "res://assets/achievements/runtime/brawl_victories_50.webp",
+      "runtime_sha256": "f162f55a9cdcda9123cd7d8f0dcf827cc4993e41d599075cc34a24887f5165fc",
+      "runtime_bytes": 59914,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "bring_out_your_dead",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Bring Out Your Dead. Meaning: Resurrect 500 creatures. Subject: a silver gravestone-shaped relic with a radiant emerald sprout and rising ghostly green embers. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:00:49.397714+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "4483afe7f2be600c452e52ef35c5bd1dff5d3f210dec9e4348eb8ceb20c9b30e",
+      "runtime_path": "res://assets/achievements/runtime/bring_out_your_dead.webp",
+      "runtime_sha256": "1646df6836543c478c7381952d9f838c21dc8850ac9da821a4372028bbbff46c",
+      "runtime_bytes": 56882,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "burnanator",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Burnanator. Meaning: Inflict 1000 Burn pips. Subject: a living ruby-and-gold flame rising from a dark forged brazier. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:01:16.883950+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "b4ffff4d923894d5a065c61bd2d891814b4ce2c41d3d4dce719c15d58e926f89",
+      "runtime_path": "res://assets/achievements/runtime/burnanator.webp",
+      "runtime_sha256": "c6430399fa1eb2b94632265037280d730557bab7c30662e6b2cdd794a4ded9a8",
+      "runtime_bytes": 44686,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "cannon_fodder",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Cannon Fodder. Meaning: Slay 1000 Minions. Subject: a stout forged cannon and a scattered handful of tiny broken pawn-like war constructs. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:01:57.849861+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "33804de2e4e1a6144cc19c5b12875d1ecf0cc9996974599a8b15fa0f2f4aa981",
+      "runtime_path": "res://assets/achievements/runtime/cannon_fodder.webp",
+      "runtime_sha256": "1b10ffb8f4dcc610cfd97295c2080ba94a20f9a36585fcb4a4622a5bf58ffddb",
+      "runtime_bytes": 53390,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "cant_touch_this",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Can't Touch This. Meaning: Dodge 100 attacks. Subject: an elegant silver dueling blade passing cleanly beside a luminous evasive blue silk ribbon. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:01:57.787702+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "6e7e6210f587d7362f320b6bcab2a27e56d35f75d73234a4378c0dbe5e39320f",
+      "runtime_path": "res://assets/achievements/runtime/cant_touch_this.webp",
+      "runtime_sha256": "d091668031a86544e693a8e67c8f05669439b71d539f711659fd6e330fd1c422",
+      "runtime_bytes": 43240,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "card_collector",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Card Collector. Meaning: Unlock every Season 25 card. Subject: a magnificent leather collection folio overflowing with five jewel-colored collectible cards and one gold star clasp. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:03:46.132860+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "a97c8c7149fa12633eae5d6331cfa8f90753076167d7cbf8353861aa536d1116",
+      "runtime_path": "res://assets/achievements/runtime/card_collector.webp",
+      "runtime_sha256": "63051840c7275ac663e6ee4d0b1e777329325a67b1d2a922b70cf5e465cb9fd7",
+      "runtime_bytes": 72308,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "cards_rare",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: I Like My Cards Rare. Meaning: Collect all Season 25 rare cards. Subject: a fan of gold-edged collectible cards with a brilliant faceted gold star in front. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:04:05.934687+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "01745bcae3bbc7eddc2180dcab312bd3f1e8f0327168676f38a6699c336e0a82",
+      "runtime_path": "res://assets/achievements/runtime/cards_rare.webp",
+      "runtime_sha256": "7590b245578c1124a9615684d3a523c427f14e7226dbc9699332d650365fe592",
+      "runtime_bytes": 64910,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "collector_exotica",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Collector Exotica. Meaning: Collect all Season 25 Exotic cards. Subject: a fan of amethyst-edged collectible cards with a violet crystal star and gold accents in front. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:04:05.782434+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "7114ee269efa62d4daa8e3c4a3b447ba2828337312d943d1c3db413d79addaa7",
+      "runtime_path": "res://assets/achievements/runtime/collector_exotica.webp",
+      "runtime_sha256": "53ba0c389520cc30be0d715cac5928d6b998932ae7e424f58849a72ebe6176f4",
+      "runtime_bytes": 67118,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "commoner",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Commoner. Meaning: Collect all Season 25 common cards. Subject: a fan of copper-edged collectible cards with a single sculptural bronze star in front. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:04:05.692227+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "da7ae54cb0fbfff0180fcc2f927a2ade7431bd9b5a68e6d49e6cd1db3e8d43b8",
+      "runtime_path": "res://assets/achievements/runtime/commoner.webp",
+      "runtime_sha256": "ba1edcfd5bd7ca9c749e64eb2f8c39d0fc21d50663234912f2f493019451b34f",
+      "runtime_bytes": 58518,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "core_earn_1000",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Pocket Change. Meaning: Earn 1,000 copper in Doubloons from qualified gameplay after earnings tracking begins. Subject: a small polished copper coin pouch opened to reveal a few luminous festival doubloons. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:09:19.970888+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "cbac73865574b69669279c4175fe6e8c9941970cf7c8b1789750d916ea36f522",
+      "runtime_path": "res://assets/achievements/runtime/core_earn_1000.webp",
+      "runtime_sha256": "b7e3e145c1036a6835c37bf0a3fd3d0e495f0ee7022f52e32bac44c5a1b066f4",
+      "runtime_bytes": 46174,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "core_earn_10000",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Festival Fortune. Meaning: Earn 10,000 copper in Doubloons from qualified gameplay after earnings tracking begins. Subject: a richly decorated dark leather treasure chest overflowing with silver and gold festival coins. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:09:51.727266+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "dff735405e7a4bf759a67afb670e472cdc8df1d9299eaf91630d0c5f04fb816e",
+      "runtime_path": "res://assets/achievements/runtime/core_earn_10000.webp",
+      "runtime_sha256": "0422d57b6b0ff5028c28c396d0f497a9d6627b314477cedfcd85dcfba3daa415",
+      "runtime_bytes": 68942,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "core_earn_100000",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Golden Legacy. Meaning: Earn 100,000 copper in Doubloons from qualified gameplay after earnings tracking begins. Subject: a magnificent gold coin tree growing from an ornate obsidian treasury pedestal. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:11:07.415955+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "7eef9ee17c8d18314716f834bdb21bd0407e6dd5fd3d70a0ac5866ecb5310683",
+      "runtime_path": "res://assets/achievements/runtime/core_earn_100000.webp",
+      "runtime_sha256": "14818c72f9ede0f248f4fe69e79fc183ac5ce49aea52e179d7ec6034d08e6baf",
+      "runtime_bytes": 62252,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "core_three_games",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Triple Threat. Meaning: Win qualified matches in three different mini-games. Subject: three interlocking champions medallions in gold, emerald and ruby, joined by a violet ribbon. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:10:56.586735+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "26e1b5f23f10d345e65131c2a10e73299a2fc3234d93fb507de38f040168005d",
+      "runtime_path": "res://assets/achievements/runtime/core_three_games.webp",
+      "runtime_sha256": "bf3e33313dad967c0ec6d1d3d6ad5897d5452d836836387e3ca3ac5f86228ac7",
+      "runtime_bytes": 60762,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "core_two_games",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Across the Festival. Meaning: Win qualified matches in two different mini-games. Subject: two luminous jewel tokens, one gold and one sapphire, joined by a graceful silver festival arch. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:11:07.425324+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "a670fad2a57553c6499fbd53e22cfa4c5b3a0ef554a7602502e95f088642f031",
+      "runtime_path": "res://assets/achievements/runtime/core_two_games.webp",
+      "runtime_sha256": "f8d56c1619907a404476835c920e306190d37a9c974ee17e5cf3375ce3ba9cf7",
+      "runtime_bytes": 54334,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "empire_battles_10",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Battle-Tested. Meaning: Finish 10 qualified Skirmishes in Empire Icon. Subject: a battle-worn bronze shield and teal standard repaired with bright gold seams. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:12:57.708789+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "f5631448a865631ca879df63f005de52b8ca2d424402bbb73c5aec7798aa07de",
+      "runtime_path": "res://assets/achievements/runtime/empire_battles_10.webp",
+      "runtime_sha256": "d3f5adbf3e8753536c9b5c6b9b6a14430185790a90c429ef3f145cd27a1ae214",
+      "runtime_bytes": 65062,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "empire_campaign_win",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Conqueror. Meaning: Win a qualified Skirmish in Empire Icon. Subject: a proud bronze command crown above a small victorious gold-and-teal fortress. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:08:35.874096+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "743a0d84910b3a0b0e5a20f6f6ca408780aa9c95cdcf24c7169a10ce9156a847",
+      "runtime_path": "res://assets/achievements/runtime/empire_campaign_win.webp",
+      "runtime_sha256": "bbbb5e3c16039c8c5e6b83991d2cdb2123861d55d3159812bf07167d8537f033",
+      "runtime_bytes": 52564,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "empire_victories_10",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Field Marshal. Meaning: Win 10 qualified Skirmishes in Empire Icon. Subject: an ornate bronze field marshals helmet with a turquoise crest and laurels. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:11:07.300777+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "5fa927e25e1cff19c96893247896b7a9686a2e8c08288d656f57acdc515ac372",
+      "runtime_path": "res://assets/achievements/runtime/empire_victories_10.webp",
+      "runtime_sha256": "5f30e9837b0c7b1c52b24d7eebe6da6bddea59a25393b5e59bb06df0ea956d59",
+      "runtime_bytes": 60612,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "empire_victories_5",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Rising Empire. Meaning: Win 5 qualified Skirmishes in Empire Icon. Subject: a rising bronze fortress with one teal victory banner. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:11:07.241782+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "30369668d025d565e9a5cb095f45167998589e87882fc46c22fc605bc95929f0",
+      "runtime_path": "res://assets/achievements/runtime/empire_victories_5.webp",
+      "runtime_sha256": "905fa5d2aace8f93cf2d6305e1af56fb85607adbe5d44f5e74c1d0d917723af3",
+      "runtime_bytes": 52240,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "empire_victories_50",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Imperial Legacy. Meaning: Win 50 qualified Skirmishes in Empire Icon. Subject: a magnificent imperial command crown with teal gemstones and broad golden laurels. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:11:24.959383+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "a3a397f644e1530e332a1b94ca8e1bd8c6e2e024c4ecab6dc704f0b53334ef81",
+      "runtime_path": "res://assets/achievements/runtime/empire_victories_50.webp",
+      "runtime_sha256": "8bf64ee565adc6174c9f2d4986ed67ff7bfdf797b88ee54460872b71434d96bc",
+      "runtime_bytes": 64410,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "enter_the_arena",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Enter the Arena. Meaning: Unlock Season 25 Tournament Bounties in Campaign mode. Subject: two crossed crimson tournament swords above an ornate octagonal arena medallion. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:57:39.770031+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "49ac9f9532749de19d6d9e62154eb0eca6254e25e971360cbfb8ef452594b8e1",
+      "runtime_path": "res://assets/achievements/runtime/enter_the_arena.webp",
+      "runtime_sha256": "8cafae133bf90e3953caefaf996ce002fdbaad14091e0853b5d76baeb4944f0b",
+      "runtime_bytes": 59400,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "faction_beat_bards_college",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Mic Drop. Meaning: Win 10 Campaign matches against the Bard's College. Subject: a richly ornamented silver microphone descending over a dark violet velvet stage. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:57:39.655306+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "0dcc2285bef16111f8a2f1adf5e179dd2770ae69cbcb6bdf2881155eaafb19e8",
+      "runtime_path": "res://assets/achievements/runtime/faction_beat_bards_college.webp",
+      "runtime_sha256": "a55993d8a44256d2c75ba15f52f495ae2fbeb81448aa506e0bb14c4915e29a71",
+      "runtime_bytes": 52558,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "faction_beat_gourmet_guild",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Served Cold. Meaning: Win 10 Campaign matches against the Gourmet Guild. Subject: a gleaming chefs knife and silver serving cloche with curling icy-blue vapor. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:59:32.773866+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "5b9a37adf456e5803373ab3100b8284aeb82824daf1b6305e0dcf25f59ec6d29",
+      "runtime_path": "res://assets/achievements/runtime/faction_beat_gourmet_guild.webp",
+      "runtime_sha256": "13df62b64886b1a1b2c82aaf37a4315aeac481b36f4b187da4262a4ff663ee28",
+      "runtime_bytes": 56090,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "faction_beat_imperial_legion",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Decimator. Meaning: Win 10 Campaign matches against the Imperial Legion. Subject: a dented imperial bronze helmet beside a broken crimson legion standard. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:57:39.586859+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "bd31f4df7753561f89f43d5eccfcf4a66235ce333dcc7791887c1599a465801f",
+      "runtime_path": "res://assets/achievements/runtime/faction_beat_imperial_legion.webp",
+      "runtime_sha256": "4e8e58b4624c68ffce55c9e5d177a8b6de77912745d19da04a4c4aad0005bf4f",
+      "runtime_bytes": 55548,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "faction_beat_mages_guild",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Disenchanted. Meaning: Win 10 Campaign matches against the Mages Guild. Subject: an arcane blue wizard staff with a fractured spell crystal dissolving into harmless sparks. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:57:39.510428+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "cfc7a6265f76b2a5e440e7977bc2234b1acc573a4dbf7d14704df0e612b4f965",
+      "runtime_path": "res://assets/achievements/runtime/faction_beat_mages_guild.webp",
+      "runtime_sha256": "294c5498ba4afc6bbe8a1b61cff0f784210f3ea5315616333867142b0a68d768",
+      "runtime_bytes": 34060,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "faction_beat_shadow_legion",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Darkness, My Old Friend. Meaning: Win 10 Campaign matches against the Shadow Legion. Subject: a dark hood and silver mask pierced by a narrow golden ray of dawn. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:56:31.449626+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "5be0ea52e5f0b797cded531e305391259112f54db733b0e1161f2fc0b2b3d0f3",
+      "runtime_path": "res://assets/achievements/runtime/faction_beat_shadow_legion.webp",
+      "runtime_sha256": "458f17c047e7b10963bd56e77ed848f27b0557200e8fa14225b79a30402d7e9c",
+      "runtime_bytes": 43828,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "faction_beat_trashfighters",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Dumpster Diver. Meaning: Win 10 Campaign matches against the Trashfighters. Subject: a resourceful scavenger gauntlet lifting a small gilded treasure from a battered iron bin. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:57:39.837135+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "72cbeeddf9cddb6b82082668e0176bd1c858ad98edee22e18fda4f56e0efcc32",
+      "runtime_path": "res://assets/achievements/runtime/faction_beat_trashfighters.webp",
+      "runtime_sha256": "88f56f24a3518560ff4584fd89ad2f08716ac62cfcb1973e2d45a8be87b369cd",
+      "runtime_bytes": 59148,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "first_blood",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement illustration for FestQuest 2027, used at 512px and as a 72px profile portrait. Achievement: FIRST BLOOD — first qualified card-battle campaign victory. Create a premium hand-painted fantasy collectible achievement emblem: a single luminous ruby-red blood-drop gemstone pierced behind by two crossed ornate short swords, their steel battle-worn and their hilts dark violet and antique gold. The emblem has sculptural depth and exquisite material detail, on a deep charcoal-violet vignette with restrained crimson motes. Rich oil-painted digital illustration with crisp central shapes, dramatic warm rim light and subtle magical glow; impressive crafted object, not a flat vector pictogram. Centered strong silhouette filling 75% of square, generous safe outer margin, readable when tiny. Consistent art direction for an entire cohesive achievement set: obsidian backdrop, fine antique-gold accents, jewel-color subject, restrained cinematic lighting. No text, letters, numerals, logos, watermark, UI panel, outer border or extra objects. Exactly one square image, 1024 by 1024, opaque background.",
+      "generated_at": "2026-11-17T04:49:58.078731+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "2210403ab2aae7b512eea02e8741470497a242183319180c249495071848a840",
+      "runtime_path": "res://assets/achievements/runtime/first_blood.webp",
+      "runtime_sha256": "bcfd77d6156dcc5858c24d919cdca52cc0919d1c5f9b521bbf0751b9812b7887",
+      "runtime_bytes": 38400,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "five_finger_discount",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Five Finger Discount. Meaning: Steal 100 Gear cards. Subject: a shadowy leather-gloved hand lifting an ornate gold ring and a glinting silver dagger. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:00:49.354186+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "84cdea8674c71d26fd328fbcfa396ab7f36cc8fd7abaf27817806c0dae98de5c",
+      "runtime_path": "res://assets/achievements/runtime/five_finger_discount.webp",
+      "runtime_sha256": "ae68ef079d547568137ea2039d758e981dc899e10fbb08fef36e7a7a58892c9b",
+      "runtime_bytes": 53562,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "frosty",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Frosty. Meaning: Inflict 1000 Freeze pips. Subject: a magnificent six-point pale-cyan snowflake crystal, faceted ice catching silver rim light. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:58:49.797472+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "490d5e4c51a9e27e04ff2886721e7f1df6ba6693f82e75e59ff89e884f6b93ea",
+      "runtime_path": "res://assets/achievements/runtime/frosty.webp",
+      "runtime_sha256": "e7a483fb1286253d2a46070a85f8b721fc04a9d1f70f5e07e3e486eb91a61b77",
+      "runtime_bytes": 50222,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "grand_champion",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Grand Champion. Meaning: Win a Season 25 Tournament Bounty in Campaign mode. Subject: a single magnificent gold champions trophy crowned with a ruby, encircled by a laurel wreath. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:56:53.668152+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "4b4c3674c577ace1848fa441fbb59b4008ce0615c32ac3059558c7736d34fb8b",
+      "runtime_path": "res://assets/achievements/runtime/grand_champion.webp",
+      "runtime_sha256": "50d2bcb5d1790353c65f0ef73f7adf02959446f5baaa80dd315f7ee315ac9098",
+      "runtime_bytes": 63382,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "icons_101",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Icons 101. Meaning: Complete all five Tutorial lessons on the bounty board. Subject: an open arcane field manual, five jewel seals and one luminous playing card rising from its pages. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:53:19.791351+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "a486a85aa5cf988304a705e5c6ce28cac2dcbdc51331ac2d952c2de24f1aea03",
+      "runtime_path": "res://assets/achievements/runtime/icons_101.webp",
+      "runtime_sha256": "b93e168cdec019d783afb6138165b5d8c871c5327c8a3fed33bb677b19a382d2",
+      "runtime_bytes": 65962,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "jango_unchained",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Jango Unchained. Meaning: Slay 500 Icons. Subject: a pair of broken iron manacles with a brilliant central ruby and a fierce red energy burst. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:03:12.819034+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "921ddd3cb715d519b3fed896a7d900ad1fc6ce9e144168d54f252a38baee91ae",
+      "runtime_path": "res://assets/achievements/runtime/jango_unchained.webp",
+      "runtime_sha256": "a42d78db12e2e1c5a58a4308618c73f863fd097725d4e64cf90678b2cdf96e23",
+      "runtime_bytes": 50468,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "like_a_glove",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Like a Glove. Meaning: Equip 1000 Armor cards. Subject: an exquisitely forged sapphire-blue armored breastplate with bright silver edges and gold clasps. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:03:12.875310+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "e9153b886772950dbab4fae58f2d6bece7931b504cd55825d175604002b2106a",
+      "runtime_path": "res://assets/achievements/runtime/like_a_glove.webp",
+      "runtime_sha256": "196efcae380842ad320c87503bafcd0bcf6c3deb4d8305aad1b4cd53ece938c9",
+      "runtime_bytes": 58886,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "odd_one_out",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Odd One Out. Meaning: Collect all Season 25 odd cards. Subject: a fan of silver-edged collectible cards with a single luminous silver star in front. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:06:02.527516+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "b59bf11924357cfe77183b71fdcc81bae3d581bdeb5e214a663a0738b5ddac3c",
+      "runtime_path": "res://assets/achievements/runtime/odd_one_out.webp",
+      "runtime_sha256": "abc0604030089eb1b3f83441d5ecb86d104cec2301983b75557a4d94a4545dad",
+      "runtime_bytes": 62710,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "oddball",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Oddball. Meaning: Unlock Season 25 Odd Bounties in Campaign mode. Subject: a finely crafted silver jester mask with violet silk and two luminous bells. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:53:19.649946+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "86a6413503e089d48fceb69f5e62090bc134b3a9ab5d176dd825792e27ad05ce",
+      "runtime_path": "res://assets/achievements/runtime/oddball.webp",
+      "runtime_sha256": "cbdd650873e08e446f75724371611df66939bd99ae57956ff3cffe78ff2b64e0",
+      "runtime_bytes": 61176,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "over_9000",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Over 9000. Meaning: Deal 9001 cumulative lifetime damage. Subject: an enormous luminous crimson energy crystal surrounded by sharply rising metallic shards and restrained lightning. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:59:32.894233+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "61c3e120c40fc820b4e7bf1e2ff50c8d6ed2758002a6f71b157f0aefc4e9879c",
+      "runtime_path": "res://assets/achievements/runtime/over_9000.webp",
+      "runtime_sha256": "4e4b572a81b57299b03b284054caf04483c19d269b474fb52bc99ed9ad18b968",
+      "runtime_bytes": 55172,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "potion_master",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Potion Master. Meaning: Play 1000 potion cards. Subject: three beautifully blown potion bottles containing emerald, sapphire and amethyst elixirs in a gold alchemical stand. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:01:58.150646+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "cfc47d873fb47fe8867bb64dd883d2bdb8f3b91c67730a26f041561cbf226878",
+      "runtime_path": "res://assets/achievements/runtime/potion_master.webp",
+      "runtime_sha256": "b7f99582ebd6c024b6383cee061bb35bfb1a867d5405e447bc9b904da5ba01de",
+      "runtime_bytes": 57454,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "rare_bird",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Rare Bird. Meaning: Unlock Season 25 Rare Bounties in Campaign mode. Subject: a poised golden songbird with delicately engraved metallic feathers and one glowing amber eye. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:53:19.760179+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "726e7517de4f88b0e44d792e00b09bc8eda67747e3a3908e78fda6c3f5ddf5e6",
+      "runtime_path": "res://assets/achievements/runtime/rare_bird.webp",
+      "runtime_sha256": "b27b7d06596370f168ba85e93784edfdcf97f4459c95438df91040140c454988",
+      "runtime_bytes": 56076,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "resistance_is_worthwhile",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Resistance Is Worthwhile. Meaning: Resist 1000 damage. Subject: a heroic raised bronze gauntlet bracing behind a dark steel shield struck by crimson sparks. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:00:49.301883+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "dbd7e7943ccabb645b10a05409eb440e78a8051f52dd5ad2173d984aabe57d46",
+      "runtime_path": "res://assets/achievements/runtime/resistance_is_worthwhile.webp",
+      "runtime_sha256": "4c05a8d597380c269a9289c1bee4798cfc5ee80a31f292c209f3b07eb378c6ef",
+      "runtime_bytes": 60820,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "shredder",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Shredder. Meaning: Inflict 1000 Shred pips. Subject: a wickedly toothed circular steel saw blade with brilliant red glints along its sharpened edge. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:59:14.398954+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "59241f48d99660a9563df9a298b1df5d013528db2a57f750bf973060bcd5099b",
+      "runtime_path": "res://assets/achievements/runtime/shredder.webp",
+      "runtime_sha256": "4dfa9c6349323731314aa9588be6f6018382a19c84f1490bbebb46a00c9b94b9",
+      "runtime_bytes": 50658,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "sparky",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Sparky. Meaning: Inflict 1000 Shock pips. Subject: a brilliant yellow lightning bolt carved from a glowing crystal, with a few branching electric arcs. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:59:14.292970+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "d8ab9d3d5eb0d9a6351adc6a2af95765381d55c581c756307f561c0f06db17f7",
+      "runtime_path": "res://assets/achievements/runtime/sparky.webp",
+      "runtime_sha256": "eb233e22c6c8c132c94ae76dc92be4bc2bbb2d5c7e90aa7810a016a2b39f8d69",
+      "runtime_bytes": 41104,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "supersized",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Supersized. Meaning: Save your first XL Deck. Subject: an impressive oversized ornate card deck in a large dark violet box with gleaming silver corner protectors. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:06:02.483672+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "5960d7222620bc8be65aae56745a805951f32c47231aafa06b98b264d64f031a",
+      "runtime_path": "res://assets/achievements/runtime/supersized.webp",
+      "runtime_sha256": "e40ea40708cdd069fd8f0618f025f5a748703c6b85877ae8458ddc45959189fd",
+      "runtime_bytes": 62706,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "td_campaign_three_stars",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Complete Defense. Meaning: Earn three stars on all four finite Icons TD Campaign maps. Subject: four small stone citadel towers forming a protective ring beneath three magnificent gold stars. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:07:43.696786+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "e18d08bcccd8b91c425c3753c94fb73cc46618258be0fdb0db77ffd7e8750f5c",
+      "runtime_path": "res://assets/achievements/runtime/td_campaign_three_stars.webp",
+      "runtime_sha256": "a4fe210de84734b17acf660f466247542183ce5c761304942a69d319d62fa296",
+      "runtime_bytes": 62344,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "td_campaign_win",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Tower Defender. Meaning: Win a campaign match in Icons TD. Subject: a single resilient emerald-lit stone tower carrying a gold victory pennant. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:08:50.680983+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "cd57105414a8fb1f925400b8fe1dfbc9759d49bb8eecffb1361e3a65acea985a",
+      "runtime_path": "res://assets/achievements/runtime/td_campaign_win.webp",
+      "runtime_sha256": "37a9694bf8eae22b60588c9b88514a4ab9973f7ed2ff991994f3f647132c83a7",
+      "runtime_bytes": 41602,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "td_concentrated_fire",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Concentrated Fire. Meaning: Defeat five creeps with one Special cast in an Icons TD Campaign attempt. Subject: one focused emerald spell beam striking a tight cluster of five small dark siege targets. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:07:43.730986+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "6d65e8df32d0ded33f507965139e2adf3a678b9867057746998f6d8411a4a0ec",
+      "runtime_path": "res://assets/achievements/runtime/td_concentrated_fire.webp",
+      "runtime_sha256": "e4f170af6ac0b29a20e1849f0ff2f50c54871ec9fe1d54e7d51b9f4c0f8e099d",
+      "runtime_bytes": 56344,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "td_endless_25",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Holding the Line. Meaning: Reach wave 25 in qualified Campaign Endless mode. Subject: a steadfast stone tower on a weathered rock surrounded by successive concentric emerald defensive rings. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:12:57.726616+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "d44f2ccb379938d2bbc88cc36c027ccef7f958c3ca6f14d2861ed9ec8e1c64d6",
+      "runtime_path": "res://assets/achievements/runtime/td_endless_25.webp",
+      "runtime_sha256": "1935a7c42ae1933df476cad2f14bdbcd7e8932200f6da4b7e8fbaec3f38d06b2",
+      "runtime_bytes": 53688,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "td_icon_breaker",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Creep Reaper. Meaning: Defeat 100 Icon creeps in Icons TD Campaign attempts. Subject: a great emerald-forged siege hammer crushing a dark enemy commander crest. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:08:35.933419+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "b0321018ada602f895b0c4f62b9718047588187256ae95e3ca352c8ca494c49e",
+      "runtime_path": "res://assets/achievements/runtime/td_icon_breaker.webp",
+      "runtime_sha256": "84da30e85ddb46203a65f3fad05ea6a2d440638cc8ae003672bba66fe58a7573",
+      "runtime_bytes": 54420,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "td_impatient_defender",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Impatient Defender. Meaning: Prematurely spawn the next creep wave 100 times in TD Campaign. Subject: a polished bronze dispatch horn beside several emerald arrows rushing forward. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:08:50.627624+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "1242a3ce96aa75e0f2cdc93e1ef1d7fb13527549c94ab44be986d880a8ddd5a1",
+      "runtime_path": "res://assets/achievements/runtime/td_impatient_defender.webp",
+      "runtime_sha256": "c37223be03c1ff9c8963aa429c128648b0ab886c3df35fd763c7a126a4072541",
+      "runtime_bytes": 44790,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "td_nice",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: NICE. Meaning: Reach wave 69 in Campaign Endless mode. Subject: a joyful bronze tower sentinel wearing a laurel wreath, with a looping emerald victory ribbon. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:05:42.861759+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "5bd66b53b3161aadb70db6080c717ecce83b9159f7057dbb5ebf7161f02e111e",
+      "runtime_path": "res://assets/achievements/runtime/td_nice.webp",
+      "runtime_sha256": "5bb6c7454fab03ecfd30b43ac135c008a102480d80611fc6cd9b54f037e238a0",
+      "runtime_bytes": 60812,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "td_no_specials",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: What's the Special?. Meaning: Complete a TD Campaign match without unlocking any Specials. Subject: a sturdy plain stone defensive tower holding the line against a few dark arrows with no magical effects. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:08:50.586253+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "b63ecb4874e681fcf0ac0a0017c652e95d96d70254fea92d7c08e5ae907785c7",
+      "runtime_path": "res://assets/achievements/runtime/td_no_specials.webp",
+      "runtime_sha256": "6ccb67ec55159b662795b1aabfacafb37c055b305a2c4b91251f74a64e2dc6bd",
+      "runtime_bytes": 44548,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "td_prepared_caster",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Prepared Caster. Meaning: Win an Icons TD Campaign match after casting four different Specials. Subject: four distinct sapphire, ruby, emerald and amethyst spell crystals orbiting a disciplined tower. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:10:37.520972+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "9e9be8fe86cff9faefbb00c965b583851c86e7cce60633f1ef0ebef635b039ab",
+      "runtime_path": "res://assets/achievements/runtime/td_prepared_caster.webp",
+      "runtime_sha256": "bc6130258d9a1c62dee74e4220d48ec731157e8cc9cb7d31d7372da5c1409aa9",
+      "runtime_bytes": 53168,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "td_three_star_clear",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Unbroken Defense. Meaning: Earn three stars in an Icons TD Campaign match. Subject: three bright golden stars hovering above a perfectly intact emerald-lit fortress gate. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:07:16.971679+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "02ffbc14d4ed73ec7f7117ac1ec5c9b97d224740872e67081ca46cc705d8004e",
+      "runtime_path": "res://assets/achievements/runtime/td_three_star_clear.webp",
+      "runtime_sha256": "c0c362abc6a10bc00f68ad82c71b7881356ed6be7c1b0f7981913c76d6a7dae6",
+      "runtime_bytes": 66342,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "td_tropical_towers",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Tropical Towers. Meaning: Unlock Season 26 Campaign. Subject: a sunlit tropical watchtower with two small palm fronds and an emerald protective crystal. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:06:51.884637+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "0ecc2da8cce0469c9ad35d0113cafab1147e3a2fbc63712722eb832372a5bcac",
+      "runtime_path": "res://assets/achievements/runtime/td_tropical_towers.webp",
+      "runtime_sha256": "49aa85107841750e8f9bd4a88986e54c529ba01537d506f2ab5f2bac1770c44e",
+      "runtime_bytes": 51472,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "td_unlock_endless",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Endless Defender. Meaning: Unlock Endless Campaign. Subject: an emerald infinity-shaped ribbon encircling a mighty stone tower. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:06:51.819763+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "69a4d5e1675aa129691f861f73e90ba7ccb6356d1761fdf8dcca46dd889c4d9b",
+      "runtime_path": "res://assets/achievements/runtime/td_unlock_endless.webp",
+      "runtime_sha256": "87feef4a21439259ae28afd5576d2948c7c52a3fdcb01f25eaf13ffdf3a8d7e7",
+      "runtime_bytes": 51264,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "td_unlock_exotic",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Exotic Defender. Meaning: Unlock Exotic Campaign. Subject: an imposing amethyst and gold citadel tower surrounded by emerald warding light. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:06:51.997754+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "301e827597c61b3c58f6a8b65af30ce55382beb5fbdd30d87dc1ee301c417afb",
+      "runtime_path": "res://assets/achievements/runtime/td_unlock_exotic.webp",
+      "runtime_sha256": "5d19fb81a8f07f26ebfda5fa929b332e152ecbb3e475af70997553de9de10681",
+      "runtime_bytes": 66110,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "td_unlock_odd",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Odd Defender. Meaning: Unlock Odd Campaign. Subject: a compact silver defensive tower with emerald crystal battlements. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:06:52.036692+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "a9d1fc6bd3ac4ac5e4cf1427638b0376f23b6a1ff6522ef9609c635e9f92f417",
+      "runtime_path": "res://assets/achievements/runtime/td_unlock_odd.webp",
+      "runtime_sha256": "2c66e632671bd0aceda67382804e3f02c7aad339f1f06b939d0bab7de9291f9c",
+      "runtime_bytes": 42718,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "td_unlock_rare",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Rare Defender. Meaning: Unlock Rare Campaign. Subject: a tall gold-plated defensive tower topped with a glowing emerald beacon. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:06:51.925632+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "735fa7669715d42225107957e625bea510ac7f378e8d87d44a21a3cb0c1497c0",
+      "runtime_path": "res://assets/achievements/runtime/td_unlock_rare.webp",
+      "runtime_sha256": "d7ff1a994e16dce0f4b0d470d6d9c32cf922cc5cea23cafb115a749205fcc52d",
+      "runtime_bytes": 44272,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "td_veteran_tower",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Veteran Tower. Meaning: Reach tower level four in an Icons TD Campaign attempt. Subject: an experienced armored tower sentinel with four ascending emerald crystal finials. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:08:35.921018+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "4cf0e6ac2f3bc8b2dffc9fafe1dc04ac996502d36e55099a359c91abc02e28ae",
+      "runtime_path": "res://assets/achievements/runtime/td_veteran_tower.webp",
+      "runtime_sha256": "aeb24167cbbffcdd04a7931b8a8eb91ccb52dcfd2a6870f4dd3078fbe60356db",
+      "runtime_bytes": 55856,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "td_victories_25",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Citadel Keeper. Meaning: Win 25 finite qualified TD Campaign matches. Subject: a grand emerald citadel with a broad gold laurel wreath embracing its towers. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:09:51.773050+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "625aeae62f08ecc2630e3c1bce7b7fdce069fcfda8b6431ddc708bd0e07777b2",
+      "runtime_path": "res://assets/achievements/runtime/td_victories_25.webp",
+      "runtime_sha256": "338088a354f2b61993ae26cd8d3035933b515fd5948db9eb877ceb68bb1dfc0a",
+      "runtime_bytes": 68524,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "team_edward",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Team Edward. Meaning: Inflict 1000 Sanguine pips. Subject: a deep garnet chalice holding a glowing blood-red gem with two silver fang shapes. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:59:59.822059+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "cae442fbcf2383fd40b77576253cf57c0a12fdd688227bae74ff8ff162bef031",
+      "runtime_path": "res://assets/achievements/runtime/team_edward.webp",
+      "runtime_sha256": "3b8a9ac4edf97f9150d211ecf5303300612e13449ceac812fffd98e9ee3c7e4a",
+      "runtime_bytes": 36906,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "the_100",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: The 100. Meaning: Win 100 Campaign games in any difficulty. Subject: a broad gold laurel wreath surrounding a glowing crimson victory crystal, monumental and battle worn. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:56:53.715067+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "bfbcd8a9c98e2de6c60d8f14640f22a3519acf5329d7bdc44a1beaf7b6764fae",
+      "runtime_path": "res://assets/achievements/runtime/the_100.webp",
+      "runtime_sha256": "c31a9174226c0c67449556f3e335d2bfbad72cf48c746d11f8bbb0348657fff1",
+      "runtime_bytes": 53392,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "the_doctor",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: The Doctor. Meaning: Heal 1000 HP. Subject: an ornate emerald medical satchel with a luminous green healing crystal and folded linen bandages. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:59:32.807145+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "4f87375743e672571cd77bff8480b091f93e97510365d4eebeb4bb8557069208",
+      "runtime_path": "res://assets/achievements/runtime/the_doctor.webp",
+      "runtime_sha256": "91434ae5e8463128ab8e406b17d10aa4388e58a5b760fb919dd763b6ac854da3",
+      "runtime_bytes": 59998,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "trash_collector",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: Trash Collector. Meaning: Destroy 1000 Gear cards. Subject: a small heap of shattered armor and broken blades beside a mighty recycling forge hammer. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:01:57.780537+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "6f8dfb73c3b97d248321c0b0d71a941fec805df7782b96b6ce7768f1670bf606",
+      "runtime_path": "res://assets/achievements/runtime/trash_collector.webp",
+      "runtime_sha256": "310245baf37450e97f756b7b083dfc47767e3b17cd07829ef29ea994bcfce091",
+      "runtime_bytes": 59812,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "what_a_stunner",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: What a Stunner. Meaning: Inflict 100 turns worth of stuns. Subject: a sculptural bronze mace head encircled by three bright gold stars and violet shock waves. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T05:01:16.928978+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "3bcebf002d71d58dfdf19a1a201195bfea5cf62a1be00cdedc1e79eae9b4d5bb",
+      "runtime_path": "res://assets/achievements/runtime/what_a_stunner.webp",
+      "runtime_sha256": "105a1576d937ff4c4ef75d1ff2baff4f645a68830dc4b68d77dd7906c7121982",
+      "runtime_bytes": 46718,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    },
+    {
+      "id": "you_cant_win_em_all",
+      "provider": "built-in image_gen",
+      "prompt": "Use case: stylized-concept. Asset type: production square achievement art for FestQuest 2027, displayed at 512px and as a tiny 72px profile portrait. Achievement: You Can't Win 'Em All. Meaning: Lose a campaign match. Subject: a cracked ruby heart gemstone held by a repaired silver clasp, a single warm ray of hope. Premium hand-painted fantasy collectible emblem, sculptural crafted objects with exquisite material detail, rich oil-painted digital illustration, crisp central silhouette. Unified set direction: deep charcoal-violet vignette, antique-gold accents, jewel-color subject, warm rim lighting, subtle magical glow and restrained cinematic depth. Centered subject filling 75% of square with a safe dark outer margin; recognizable when tiny. Impressive premium game illustration, never a flat vector pictogram. No words, letters, numerals, logos, watermark, outer border, UI panel or unrelated extra objects. One opaque square image, 1024 by 1024.",
+      "generated_at": "2026-11-17T04:53:19.569215+00:00",
+      "source_size": [
+        1254,
+        1254
+      ],
+      "source_sha256": "189b451bd53584859fe1772637a5f275400d84f06cc6951fcbc1596e120c90d3",
+      "runtime_path": "res://assets/achievements/runtime/you_cant_win_em_all.webp",
+      "runtime_sha256": "6edb5f22421956041f49607901525ceb63f515540b23f873244ca006bf81de54",
+      "runtime_bytes": 42144,
+      "transform": "ImageMagick: strip metadata, proportional resize to 512x512, WebP quality 88 method 6"
+    }
+  ]
+}

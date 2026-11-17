@@ -592,7 +592,7 @@ func settle_spoils(run: Dictionary, count: int) -> Error:
 	candidate.spoils_runs[str(run.run_id)].transaction = identity
 	documents[FILE_NAME] = candidate
 	var owner := _profile_id
-	var result: Error = CurrencyMgr.apply_profile_transaction(identity, int(prepared.delta), documents, owner, false, true, "Campaign reel rewards", "icons_td", "doubloons")
+	var result: Error = CurrencyMgr.apply_profile_transaction(identity, int(prepared.delta), documents, owner, false, true, "Campaign reel rewards", "icons_td", "doubloons", int(prepared.delta))
 	if result == OK:
 		reload_from_disk()
 		CoreRewards.publish_batch(owner, prepared, "td_reward")

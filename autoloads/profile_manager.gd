@@ -75,7 +75,7 @@ const PROFILE_FILE: String = "profile.json"
 const RESERVED_PREFIX: String = "_"
 
 ## Prefix marking a profile-picture id that points to an Icons & Minions achievement photo
-## (assets/achievements/iconstcg/) rather than a card. Achievement pictures are stored as
+## (assets/achievements/runtime/) rather than a card. Achievement pictures are stored as
 ## "achievement:<achievement_id>" so they never collide with a card_id, and the picture resolver
 ## (get_picture_source_texture) routes them to AchievementMgr's art instead of CardDatabase. They
 ## are locked until the matching achievement is unlocked — the profile-picture picker only offers

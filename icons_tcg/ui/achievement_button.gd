@@ -111,7 +111,8 @@ static func build(title: String, description: String, unlocked: bool, row_height
 
 	var title_lbl: Label = Label.new()
 	title_lbl.text = title.to_upper()
-	title_lbl.add_theme_font_size_override("font_size", 30)
+	UITextStandard.attach(title_lbl, UITextStandard.Role.SUBTITLE, {"base_size":30,"color":HIGHLIGHT_GOLD if unlocked else LOCKED_TITLE,"outlined":true})
+	title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	# Unlocked titles read in gold; locked titles in muted grey. Both keep the thick black text
 	# border that fakes a bold weight over the engine's regular font.
 	title_lbl.add_theme_color_override("font_color", HIGHLIGHT_GOLD if unlocked else LOCKED_TITLE)
@@ -138,7 +139,7 @@ static func build(title: String, description: String, unlocked: bool, row_height
 
 	var desc_lbl: Label = Label.new()
 	desc_lbl.text = description
-	desc_lbl.add_theme_font_size_override("font_size", UITouch.font_px(20))
+	UITextStandard.attach(desc_lbl, UITextStandard.Role.BODY, {"base_size":20,"color":UNLOCKED_DESC if unlocked else LOCKED_DESC})
 	desc_lbl.add_theme_color_override("font_color", UNLOCKED_DESC if unlocked else LOCKED_DESC)
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -146,6 +147,12 @@ static func build(title: String, description: String, unlocked: bool, row_height
 	desc_lbl.size_flags_stretch_ratio = 2.0
 	desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	text_col.add_child(desc_lbl)
+	# Anchored content does not contribute to a Button's minimum by itself.
+	# Preserve the authored floor and reserve the height required by wrapped role text.
+	var fit_height := func() -> void:
+		btn.custom_minimum_size.y = maxf(row_height, pad.get_combined_minimum_size().y)
+	pad.minimum_size_changed.connect(fit_height)
+	fit_height.call_deferred()
 
 	return btn
 
@@ -171,7 +178,7 @@ static func _build_game_badge(game_label: String, unlocked: bool) -> Control:
 
 	var lbl: Label = Label.new()
 	lbl.text = game_label
-	lbl.add_theme_font_size_override("font_size", UITouch.font_px(16))
+	UITextStandard.attach(lbl, UITextStandard.Role.CAPTION, {"base_size":16,"color":accent})
 	lbl.add_theme_color_override("font_color", accent)
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badge.add_child(lbl)

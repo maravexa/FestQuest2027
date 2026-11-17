@@ -84,7 +84,7 @@ static func claim(profile_id: String, session_id: String, terminal: Dictionary, 
 	var receipts: Dictionary = state.document.duplicate(true)
 	receipts.receipts[session_id].claimed = index + 1
 	documents["tcg_settlements.json"] = receipts
-	var error: int = CurrencyMgr.apply_profile_transaction(identity, delta, documents, profile_id, false, true, "Campaign reel reward", "icons_and_minions", str(terminal.currency_id))
+	var error: int = CurrencyMgr.apply_profile_transaction(identity, delta, documents, profile_id, false, true, "Campaign reel reward", "icons_and_minions", str(terminal.currency_id), delta if terminal.get("earnings_eligible", false) and terminal.currency_id == "doubloons" else 0)
 	if error != OK: return {"error": error}
 	if not collection.is_empty(): CardCollectionMgr.accept_shop_transaction(collection, StringName(spin.card), 1, "tcg_reward")
 	if spin.kind == "art" and str(spin.path).begins_with("skin:"): CardSkinMgr.accept_reward_unlock(StringName(str(spin.path).trim_prefix("skin:")))
@@ -111,7 +111,7 @@ static func claim_batch(profile_id: String, session_id: String, terminal: Dictio
 	var receipts: Dictionary = state.document.duplicate(true)
 	receipts.receipts[session_id].claimed = count
 	documents["tcg_settlements.json"] = receipts
-	var status: int = CurrencyMgr.apply_profile_transaction("tcg-spin-batch:v1:%s:%d" % [session_id, count], int(prepared.delta), documents, profile_id, false, true, "Campaign reel rewards", "icons_and_minions", str(terminal.currency_id))
+	var status: int = CurrencyMgr.apply_profile_transaction("tcg-spin-batch:v1:%s:%d" % [session_id, count], int(prepared.delta), documents, profile_id, false, true, "Campaign reel rewards", "icons_and_minions", str(terminal.currency_id), int(prepared.delta) if terminal.get("earnings_eligible", false) and terminal.currency_id == "doubloons" else 0)
 	if status == OK: publish_batch(profile_id, prepared)
 	return {"error": status}
 

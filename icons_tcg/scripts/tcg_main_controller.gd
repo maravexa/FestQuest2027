@@ -1874,6 +1874,7 @@ func _prepare_postmatch_rewards(result: String, manager: TCGMatchManager, cards:
 		elif won and (not _tournament_active or champion): reward = maxi(roundi(_compute_base_reward(manager)*_reward_multiplier),0)
 		elif not won and _campaign_mode and not _tournament_active: reward = -mini(_compute_loss_penalty(),CurrencyMgr.get_currency(str(preload("res://shared/util/game_currency.gd").for_context(0).currency_id)))
 		var terminal := {"version": 1, "result": result, "reward": reward, "eligible": true,
+			"earnings_eligible": is_instance_valid(_battle_instance) and not _battle_instance._sandbox_engaged,
 			"currency_id": str(preload("res://shared/util/game_currency.gd").for_context(0).currency_id),
 			"stats": JSON.parse_string(JSON.stringify(manager.get_match_stats())), "postgame": {"tournament": _tournament_active, "champion": champion}, "spins": []}
 		if not _tutorial_level_id.is_empty(): terminal.tutorial_id = _tutorial_level_id

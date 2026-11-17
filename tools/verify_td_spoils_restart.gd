@@ -101,6 +101,7 @@ func recover(cut: int) -> void:
 		await frames()
 	check(IconsTDSaveManager.settle_spoils(run, 5) == OK, "same batch retries safely")
 	check(CurrencyMgr.get_currency("doubloons") == int(fixture.money) + Policy.JACKPOT_DOUBLOONS, "exact jackpot credit once")
+	check(CurrencyMgr.get_gameplay_doubloons() == Policy.JACKPOT_DOUBLOONS, "qualified TD earnings recover exactly once with jackpot receipt")
 	check(CardCollectionMgr.get_owned_count(&"tf_scraphopper") == int(fixture.cards) + 1, "exact inventory credit once")
 	check(StatsMgr.serialize().unlocked_collectables.has(fixture.art), "collectible shares transaction")
 	check(CardSkinMgr.serialize().unlocked_skins.has(str(fixture.skin).trim_prefix("skin:")), "skin shares transaction")

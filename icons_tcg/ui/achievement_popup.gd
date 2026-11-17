@@ -41,11 +41,16 @@ const BOTTOM_MARGIN: float = 28.0
 var _queue: Array[Dictionary] = []
 ## True while a row is on screen (or animating), so further unlocks queue behind it.
 var _showing: bool = false
+var _active_wrapper: Control
+var _active_tween: Tween
 
 func _ready() -> void:
 	layer = POPUP_LAYER
 	get_node("/root/AchievementMgr").achievement_unlocked.connect(_on_achievement_unlocked)
 	get_node("/root/ProfileMgr").banner_unlocked.connect(_on_banner_unlocked)
+	get_node("/root/ProfileMgr").profile_switched.connect(_on_profile_switched)
+	get_node("/root/ProfileMgr").profile_created.connect(func(_label: String) -> void: _clear_profile_notifications())
+	get_node("/root/ProfileMgr").profile_deleted.connect(_clear_profile_notifications)
 	get_node("/root/CardCollectionMgr").card_first_acquired.connect(_on_card_first_acquired)
 	get_node("/root/StatsMgr").shop_cards_unlocked.connect(_on_shop_cards_unlocked)
 	get_node("/root/AudioMgr").music_unlocked.connect(_on_music_unlocked)
@@ -84,13 +89,26 @@ func _on_card_first_acquired(card_id: StringName) -> void:
 	_enqueue({"kind": "picture", "title": card_name, "texture": cropped})
 
 ## Queues an unlock entry and kicks off the presenter if it is idle.
+func _on_profile_switched(_id: String, _label: String) -> void:
+	_clear_profile_notifications()
+
+func _clear_profile_notifications() -> void:
+	_queue.clear()
+	if is_instance_valid(_active_tween): _active_tween.kill()
+	if is_instance_valid(_active_wrapper): _active_wrapper.queue_free()
+	_active_wrapper = null
+	_active_tween = null
+	_showing = false
+
 func _enqueue(entry: Dictionary) -> void:
+	entry.profile_id = str(get_node("/root/ProfileMgr").get_profile_id())
 	_queue.append(entry)
 	if not _showing:
 		_show_next()
 
 ## Pops the next queued unlock and presents it; idles when the queue drains.
 func _show_next() -> void:
+	while not _queue.is_empty() and _queue[0].get("profile_id", "") != str(get_node("/root/ProfileMgr").get_profile_id()): _queue.pop_front()
 	if _queue.is_empty():
 		_showing = false
 		return
@@ -177,12 +195,20 @@ func _present(entry: Dictionary) -> void:
 	# the styled normal stylebox for the theme's default greyed one.
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wrapper.add_child(row)
+	var fit_height := func() -> void:
+		var height := maxf(AchievementButton.ROW_HEIGHT, row.get_combined_minimum_size().y)
+		wrapper.offset_top = -(height + BOTTOM_MARGIN)
+		row.offset_bottom = height
+	row.minimum_size_changed.connect(fit_height)
+	fit_height.call_deferred()
 
 	# Start below the wrapper (off the bottom, clipped) and transparent, then slide up.
 	row.position.y = AchievementButton.ROW_HEIGHT
 	row.modulate.a = 0.0
 
 	var tween: Tween = create_tween()
+	_active_tween = tween
+	_active_wrapper = wrapper
 	# Slide up and fade in together...
 	tween.tween_property(row, "position:y", 0.0, SLIDE_TIME) \
 		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
@@ -192,5 +218,7 @@ func _present(entry: Dictionary) -> void:
 	tween.tween_property(row, "modulate:a", 0.0, FADE_TIME)
 	tween.tween_callback(func() -> void:
 		wrapper.queue_free()
+		_active_wrapper = null
+		_active_tween = null
 		_show_next()
 	)

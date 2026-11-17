@@ -120,3 +120,5 @@ Copy [TEMPLATE.md](TEMPLATE.md) to begin a new record.
 - [0207: Campaign reward recovery equivalence](0207-campaign-reward-recovery-equivalence.md)
 
 - [0212: Arena sky, combat and shared HUD identity](0212-arena-sky-combat-and-identity.md)
+
+- [0213: Core achievements and qualified gameplay earnings](0213-core-achievements-and-qualified-earnings.md)

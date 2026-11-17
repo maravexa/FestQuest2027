@@ -3,7 +3,7 @@
   "runners": {
     "tcg": {
       "path": "tools/run_tcg_contract_checks.py",
-      "sha256": "adfb9c6d539f5ff7ea3e480f8af9842da48c50f1ce5acfe692c38bfb95b27527"
+      "sha256": "ad3e40623109673716f7eeec2ceeb7bb1c5a8581a1262d949774f0694caf413b"
     },
     "td": {
       "path": "tools/run_td_contract_checks.py",
@@ -15,6 +15,64 @@
     }
   },
   "entries": [
+    {
+      "id": "tcg:core_achievements",
+      "runner": "tcg",
+      "selector": "core_achievements",
+      "label": "Core achievements",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_core_achievements.tscn"
+        ]
+      ],
+      "marker": "^CORE ACHIEVEMENTS: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 1
+    },
+    {
+      "id": "tcg:core_achievements_restart",
+      "runner": "tcg",
+      "selector": "core_achievements_restart",
+      "label": "Core achievements restart",
+      "group": "Persistence and lifecycle",
+      "stages": [
+        [
+          "tools/verify_core_achievements_restart.tscn"
+        ],
+        [
+          "tools/verify_core_achievements_restart.tscn",
+          "--",
+          "--recover"
+        ],
+        [
+          "tools/verify_core_achievements_restart.tscn",
+          "--",
+          "--verify"
+        ]
+      ],
+      "marker": "(?s)^CORE ACHIEVEMENTS RESTART PREPARE: PASS \\(0 failures\\)$.*^CORE ACHIEVEMENTS RESTART RECOVER: PASS \\(0 failures\\)$.*^CORE ACHIEVEMENTS RESTART VERIFY: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": false,
+      "scene_stages": 3
+    },
+    {
+      "id": "tcg:core_achievements_rendered",
+      "runner": "tcg",
+      "selector": "core_achievements_rendered",
+      "label": "Core achievements rendered",
+      "group": "Rules and other contracts",
+      "stages": [
+        [
+          "tools/verify_core_achievements_rendered.tscn"
+        ]
+      ],
+      "marker": "^CORE ACHIEVEMENTS RENDERED: PASS \\(0 failures\\)$",
+      "tags": "",
+      "requires_visible": true,
+      "scene_stages": 1
+    },
     {
       "id": "tcg:shared_menu_adverse",
       "runner": "tcg",

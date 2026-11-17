@@ -106,6 +106,12 @@ switch makes that editor stale: saving or importing a sigil is rejected until th
 so an old draft cannot create files or replace theme settings in the newly active profile. Successful
 theme saves use the shared atomic profile JSON writer and publish the cached theme only after commit.
 
+## Shared achievements
+
+The profile lists Core and game-owned milestones while retaining stable unlock and avatar IDs.
+See the [achievement contract](../../systems/achievements.md) for eligibility, earned Doubloons,
+art provenance and persistence boundaries.
+
 ## Profile and save scope
 
 [`ProfileMgr`](../../../autoloads/profile_manager.gd) supplies per-profile paths and reloads dependent managers on profile changes. Decks persist as profile `decks.json`; collection, currency, stats, and custom cards have separate owners. Save-slot serialization is not the only persistence mechanism. `DeckMgr._save_to_disk()` writes a temporary JSON document and atomically replaces that single profile file. This does not provide a transaction across managers or a power-loss durability guarantee. Backup/restore uses [`ProfileArchive`](../../../shared/util/profile_archive.gd); review its inclusion rules before promising a complete backup.

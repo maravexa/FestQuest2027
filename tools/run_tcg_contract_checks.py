@@ -22,6 +22,7 @@ BUNDLED_MOD_CHECKS: set[str] = {"iconic_elements", "iconic_elements_rewards", "i
 BUNDLED_MOD_CHECKS.update({"elements_s25_flow", "elements_s25_rendered", "elements_s25_admission"})
 BUNDLED_MOD_CHECKS.add("profile_lifecycle")
 BUNDLED_MOD_CHECKS.add("mod_achievements")
+BUNDLED_MOD_CHECKS.add("core_achievements_rendered")
 BUNDLED_MOD_CHECKS.add("mod_presentation_api")
 BUNDLED_MOD_CHECKS.add("iconic_elements_oracle")
 BUNDLED_MOD_CHECKS.add("campaign_foresight")
@@ -62,6 +63,9 @@ BUNDLED_MOD_CHECKS.add("elements_s25_quanta")
 BUNDLED_MOD_CHECKS.add("owned_ui_battles")
 BUNDLED_MOD_CHECKS.add("mini_ui_round2")
 CHECKS = {
+    "core_achievements": (["tools/verify_core_achievements.tscn"], r"^CORE ACHIEVEMENTS: PASS \(0 failures\)$"),
+    "core_achievements_restart": ([["tools/verify_core_achievements_restart.tscn"], ["tools/verify_core_achievements_restart.tscn", "--", "--recover"], ["tools/verify_core_achievements_restart.tscn", "--", "--verify"]], r"(?s)^CORE ACHIEVEMENTS RESTART PREPARE: PASS \(0 failures\)$.*^CORE ACHIEVEMENTS RESTART RECOVER: PASS \(0 failures\)$.*^CORE ACHIEVEMENTS RESTART VERIFY: PASS \(0 failures\)$"),
+    "core_achievements_rendered": (["tools/verify_core_achievements_rendered.tscn"], r"^CORE ACHIEVEMENTS RENDERED: PASS \(0 failures\)$"),
     "shared_menu_adverse": (["tools/verify_shared_menu_adverse.tscn"], r"^SHARED MENU ADVERSE: PASS \(0 failures\)$"),
     "core_reward_policy": (["tools/verify_core_reward_policy.tscn"], r"^CORE REWARD POLICY: PASS \(0 failures\)$"),
     "shared_menu_routes": (["tools/verify_shared_menu_routes.tscn"], r"^SHARED MENU ROUTES: PASS \(0 failures\)$"),
@@ -277,7 +281,7 @@ CHECKS = {
     "tutorial": (["tools/verify_tutorial.tscn"], r"^RESULT: PASS$"),
     "help": (["tools/verify_help_menu.tscn"], r"^RESULT: PASS$"),
 }
-VISIBLE_ONLY_CHECKS: set[str] = {"arena_rendered", "forward_rendered", "environments_rendered", "brawl_rendered", "elements_s25_rendered", "empire_rendered"}
+VISIBLE_ONLY_CHECKS: set[str] = {"core_achievements_rendered", "arena_rendered", "forward_rendered", "environments_rendered", "brawl_rendered", "elements_s25_rendered", "empire_rendered"}
 ERROR_LINE = re.compile(r"(?:SCRIPT ERROR:|(?:^|\s)ERROR:|^\s*FAIL\b|^RESULT: FAIL)", re.MULTILINE)
 
 

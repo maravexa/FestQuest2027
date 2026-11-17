@@ -8,8 +8,7 @@
 ## row and scoped to whichever filter is active. The tabs and per-row badges come from AchievementMgr's game taxonomy (game_for /
 ## get_game_label / get_game_order), so adding a mini-game's achievements needs no change here. That
 ## taxonomy is scoped to the games the running build ships, so in the portable Icons TCG standalone
-## it reports a single game and this panel drops the TABS and the per-row badges with it — the row
-## itself stays, carrying the progress readout alone — see BuildProfile.
+## it reports Core plus the installed game, with impossible cross-game goals hidden — see BuildProfile.
 ##
 ## Read-only against AchievementMgr (resolved via the same /root/ lookup the host uses), re-checks
 ## unlocks on open, and rebuilds the list when the active filter changes.
@@ -64,6 +63,7 @@ func _ready() -> void:
 	# The roster runs past one screenful, so it scrolls vertically. Horizontal scrolling is disabled
 	# so the rows stretch to the tab width (matching the Stats tab).
 	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.follow_focus = true
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -150,6 +150,7 @@ func _build_filter_bar() -> Control:
 ## AchievementMgr's display order.
 func _build_filter_tabs() -> Control:
 	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.follow_focus = true
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 
@@ -168,7 +169,7 @@ func _build_filter_tabs() -> Control:
 		# Achievement game names are short labels in a horizontally scrolling strip. Keep their
 		# complete text measurable rather than clipping the shared chip to the viewport allocation.
 		btn.clip_text = false
-		btn.add_theme_font_size_override("font_size", UITouch.font_px(18))
+		UITextStandard.attach(btn, UITextStandard.Role.HEADER, {"base_size":18,"keep_color":true,"outlined":true})
 		btn.custom_minimum_size.y = UITouch.button_height(44)
 		btn.add_theme_constant_override("outline_size", 3)
 		btn.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
