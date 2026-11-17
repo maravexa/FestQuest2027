@@ -123,6 +123,55 @@ candidate range 304.188–332.995 ms. Initial-barrier medians: 634.529 → 596.6
 one initial pair regressed by 14.537 ms, so no consistent initial-save win is claimed.
 Raw runs, artifacts' SHA256 values, errors and profile isolation are retained.
 
+## Bounded residual investigation
+
+A follow-up against `b8231755` investigated the remaining ~321 ms barrier and
+stopped after two isolated prototypes. No additional production code was accepted.
+Evidence: `residual-results.json`, `residual-dispatch/` and `residual-unsorted/`
+under the evidence root above. Committed persistence/test hashes remain unchanged.
+
+The unchanged compiled checkpoint performs no replacement write. Its measured
+151.873 ms Store phase contains full input validation (82.183 ms), native JSON
+encoding (54.328 ms), both fresh disk reads/hashes (14.859 ms) and comparison
+(0.459 ms). Fresh identity takes another 75.603 ms. The remaining roughly 99 ms
+includes world capture/reconstruction and coordinator checks; this residual is
+arithmetic, not a separately isolated phase measurement. The cost is predominantly
+fresh CPU work required by the current synchronous contract. These observations
+do not establish an irreducible filesystem-durability floor.
+
+A request-local content census found 989 visits to 989 distinct Resources, all
+using admitted typed layouts. Memoizing repeated definitions within a request
+therefore offers no reuse in the production fixture. Caching values across requests
+would conflict with detecting direct live content mutation.
+
+Each prototype used six alternating same-process checkpoint pairs per scenario
+against unchanged `b8231755` Store behavior. Both generation files and revisions
+matched after every pair; the probes exited cleanly with zero failures. The table
+reports median **paired** candidate-minus-baseline elapsed time, not subtraction
+of separately calculated medians; host load remains uncontrolled.
+
+| Prototype | Unchanged | Changed tick | Late resource mutation |
+| --- | ---: | ---: | ---: |
+| Check container types first in plain-data validator | −2.010 ms (4/6 faster) | −17.031 ms (5/6 faster) | −8.202 ms (4/6 faster) |
+| Unsorted private input encoding; persisted JSON still sorted | −3.421 ms (4/6 faster) | +3.910 ms (1/6 faster) | −3.855 ms (4/6 faster) |
+
+The validator-only microbenchmark improved by a median paired 7.343 ms over twelve
+pairs, but the target unchanged barrier had little consistent end-to-end benefit.
+Unsorted input encoding saved only about 1–3 ms in its own phase and regressed
+changed-tick saves in five of six pairs. Neither justifies changing the current
+implementation or sorted-input proof contract for the remaining material stall.
+These discarded prototypes were not submitted to compiled/device acceptance and
+are not reported as production gains.
+
+The current safety requirements remain: reread mutable content, validate the full
+candidate (including unsupported values, finite numeric limits and depth), read/hash
+both retention roots, enforce CAS/retirement, and return only a completed durable
+result. A substantial further reduction would need a separately designed and
+verified implementation, such as native validation/serialization or a nonblocking
+save API whose completion still gates close/settlement. Neither was implemented or
+validated here. Further iteration stops at the verified ~321 ms result; no checks
+were bypassed and no new latency claim is made.
+
 ## Remaining limits
 
 Hundreds of milliseconds of explicit synchronous work remain, including full input
