@@ -3,6 +3,7 @@ class_name IAWeapon
 extends Resource
 
 const DISTANCE_RANGE := 55.0
+const DAMAGE_MULTIPLIER := 2
 
 func zoom_levels() -> Array[float]:
 	match ammo_type:
@@ -30,8 +31,8 @@ func zoom_levels() -> Array[float]:
 @export_group("Ballistics")
 ## Shots per second (gates fire()).
 @export var fire_rate: float = 4.0
-## Damage dealt per hitscan pellet (from the card's attack/defense stat).
-@export var damage: int = 10
+## Damage dealt per hitscan pellet (Arena-scaled from the card attack/defense stat).
+@export var damage: int = 10 * DAMAGE_MULTIPLIER
 ## Maximum hitscan range in world units.
 @export var range: float = 60.0
 
@@ -84,7 +85,7 @@ static func from_card_ability(card: CardDefinition, is_defense: bool) -> IAWeapo
 	w.pellets = style["pellets"]
 	w.spread_deg = style["spread_deg"]
 	# Damage per strike derives from the shared card stat.
-	w.damage = maxi(ceili(float(base_damage) / float(maxi(w.pellets, 1))), 1)
+	w.damage = maxi(ceili(float(base_damage) / float(maxi(w.pellets, 1))), 1) * DAMAGE_MULTIPLIER
 	# Fire rate: the style base nudged slightly by the card's speed stat (a faster Icon cycles faster).
 	var speed: int = maxi(card.speed, 1) if card != null else 1
 	w.fire_rate = float(style["fire_rate"]) * (1.0 + float(speed) * 0.02)

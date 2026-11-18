@@ -217,7 +217,10 @@ func controls_contract(match_view: IAMatchController) -> void:
 		var weapon := IAWeapon.from_card_ability(card, false)
 		pawn.equip_attack_weapon(weapon)
 		await frames(2)
-		check(pawn._held_visual.weapon == weapon, "Held visual tracks active weapon")
+		if type == Constants.AttackType.SPELL:
+			check(pawn._spell_energy.size() == 2 and pawn._held_visual == null, "Active spell has two elemental effects")
+		else:
+			check(pawn._held_visual != null and pawn._held_visual.weapon == weapon, "Held visual tracks active weapon")
 		mouse_button(MOUSE_BUTTON_RIGHT, true)
 		await frames(2)
 		var initial := rig._current_fov

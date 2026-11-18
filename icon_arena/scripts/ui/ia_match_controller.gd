@@ -14,7 +14,10 @@ const TEXT_CONTEXT: StringName = &"arena_play"
 
 signal setup_failed(reason: String)
 
+const WeaponVisual = preload("res://icon_arena/scripts/render/ia_weapon_visual.gd")
+
 var _view_weapon: Node3D
+var _view_spell_fallback: Node3D
 var _view_weapon_source: IAWeapon
 var _presenter: Node
 
@@ -473,6 +476,7 @@ func _apply_view_mode() -> void:
 		_rig.set_view_mode(_view_mode)
 	if _world != null and _world.player_pawn != null:
 		_world.player_pawn.set_model_visible(true)
+	_refresh_view_weapon()
 
 
 # ---------------------------------------------------------------------------
@@ -725,17 +729,38 @@ func _refresh_view_weapon() -> void:
 	if _world == null or _rig == null: return
 	var pawn := _world.player_pawn
 	if pawn == null: return
+	var camera := _rig.get_camera()
 	if _view_weapon_source != pawn.active_weapon:
-		if _view_weapon != null: _view_weapon.queue_free()
+		if _view_weapon != null:
+			_view_weapon.hide()
+			_view_weapon.queue_free()
+			_view_weapon = null
+		if _view_spell_fallback != null:
+			_view_spell_fallback.hide()
+			_view_spell_fallback.queue_free()
+			_view_spell_fallback = null
 		_view_weapon_source = pawn.active_weapon
-		_view_weapon = preload("res://icon_arena/scripts/render/ia_weapon_visual.gd").new()
-		_view_weapon.setup(_view_weapon_source)
-		_rig.get_camera().add_child(_view_weapon)
-		_view_weapon.position = Vector3(0.25, -0.30, -0.7)
-		_view_weapon.scale = Vector3.ONE * (0.8 if pawn.active_weapon.ammo_type == Constants.AttackType.MELEE else 0.48)
+		if pawn.is_spell_equipped():
+			if not pawn.has_spell_hand_mounts():
+				_view_spell_fallback = Node3D.new()
+				_view_spell_fallback.name = "SpellEnergyFallback"
+				camera.add_child(_view_spell_fallback)
+				for side: float in [-1.0, 1.0]:
+					var energy := WeaponVisual.spell_energy(_view_weapon_source.element)
+					energy.position = Vector3(side * 0.18, -0.24, -0.54)
+					_view_spell_fallback.add_child(energy)
+		elif _view_weapon_source != null:
+			_view_weapon = WeaponVisual.new()
+			_view_weapon.setup(_view_weapon_source)
+			camera.add_child(_view_weapon)
+			_view_weapon.position = Vector3(0.25, -0.30, -0.7)
+			_view_weapon.scale = Vector3.ONE * (0.8 if _view_weapon_source.ammo_type == Constants.AttackType.MELEE else 0.48)
 	var first_person := _view_mode == IATPSCameraRig.ViewMode.FIRST_PERSON
-	_view_weapon.visible = first_person and pawn.is_alive() and not _rig.is_zoomed() and not pawn._motor.is_rolling()
-	if pawn._held_visual != null: pawn._held_visual.visible = not first_person and pawn.is_alive()
+	var hip_view := first_person and pawn.is_alive() and not _rig.is_zoomed() and not pawn._motor.is_rolling()
+	_rig.spell_hands_framing = hip_view and pawn.is_spell_equipped() and pawn.has_spell_arm_pose()
+	pawn.set_weapon_view(first_person, _rig.is_zoomed(), camera)
+	if _view_weapon != null: _view_weapon.visible = hip_view
+	if _view_spell_fallback != null: _view_spell_fallback.visible = hip_view
 
 
 func _on_pawn_respawned(pawn: IAPawn) -> void:

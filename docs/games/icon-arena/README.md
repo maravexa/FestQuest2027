@@ -41,7 +41,9 @@ glow reads on Compatibility without postprocess bloom.
 - Attack type selects one presentation: sword (2.5 m strike), bow/arrow, or hands holding elemental energy. Bow and spell have the same 55 m actual range; zoom never changes it.
 - Left mouse fires. Hold right mouse to zoom: bow FOV 45/37.5/30°, spell 25/20/15/10°. Wheel up/down selects a bounded zoom level while held. Sword has no scope. Release, pause, death and focus loss restore the hip FOV. Controller and touch use the same namespaced actions.
 - Swords reuse the overworld Iron Cutlass assembly; other weapon and pickup silhouettes remain lightweight procedural meshes. Element colours, cores, cones, impacts and registered sounds use existing shared systems.
-- Element, proc, and damage come from the source card; abilities and ammo drop as pickup orbs on death.
+- Spell energy follows the operative's own left and right palms in both perspectives. The casting stance uses the character's rig while locomotion runs. Primitive operatives show elemental energy alone.
+- Player and AI HP start at 10× the card HP. Arena attack and defense weapon damage use 2× the card-derived damage. Shield, cadence and reach retain their card and weapon rules.
+- Element and proc come from the source card. Abilities and ammo drop as pickup orbs on death.
 - The pawn supports first-/third-person camera modes and uses the shared locomotion motor in aim mode.
 
 ## Local boundaries

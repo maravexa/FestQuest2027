@@ -41,8 +41,12 @@ const TPS_SHOULDER_SIDE: float = 0.55
 ## the head mesh — and the primitive-fallback capsule — so looking forward isn't looking inside it).
 const FPS_EYE_HEIGHT: float = 1.6
 const FPS_EYE_FORWARD: float = 0.42
+## At hip FOV, expose the posed spell hands while keeping the camera clear of the head.
+const FPS_SPELL_EYE_FORWARD: float = 0.18
 ## How quickly the rig eases to the target position each frame (1 = instant).
 const FOLLOW_LERP: float = 18.0
+
+var spell_hands_framing := false
 
 var _yaw: float = 0.0
 ## Start looking very slightly DOWN so the third-person framing centres the operative (mouse-down
@@ -155,7 +159,8 @@ func follow(feet_pos: Vector3, delta: float) -> void:
 ## eyes-nudged-forward in first-person. A negative Z is "forward" (the pawn faces -Z at yaw 0).
 func _pivot_offset() -> Vector3:
 	if _view_mode == ViewMode.FIRST_PERSON:
-		return Vector3(0.0, FPS_EYE_HEIGHT, -FPS_EYE_FORWARD)
+		var eye_forward := FPS_SPELL_EYE_FORWARD if spell_hands_framing else FPS_EYE_FORWARD
+		return Vector3(0.0, FPS_EYE_HEIGHT, -eye_forward)
 	return Vector3(TPS_SHOULDER_SIDE, TPS_PIVOT_HEIGHT, 0.0)
 
 

@@ -173,7 +173,12 @@ func _run() -> void:
 					var weapon := IAWeapon.from_card_ability(card, false)
 					match_view._world.player_pawn.equip_attack_weapon(weapon)
 					await frames()
-					check(match_view._view_weapon.visible and match_view._view_weapon.weapon == weapon, "First-person visual matches active style")
+					if type == Constants.AttackType.SPELL:
+						var pawn := match_view._world.player_pawn
+						var effects: Array = pawn._spell_energy if pawn.has_spell_hand_mounts() else match_view._view_spell_fallback.get_children()
+						check(match_view._view_weapon == null and effects.size() == 2 and effects.all(func(energy: Node3D) -> bool: return energy.is_visible_in_tree()), "First-person spell shows both elemental effects")
+					else:
+						check(match_view._view_weapon != null and match_view._view_weapon.visible and match_view._view_weapon.weapon == weapon, "First-person visual matches active style")
 					await capture("weapon_" + weapon.style_label().to_lower())
 			await system_back(2)
 			check(menu._match_instance == match_view and match_view._pause_overlay != null and match_view._world.process_mode == Node.PROCESS_MODE_DISABLED, "Android Back pauses the live skirmish once")

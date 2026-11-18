@@ -1,5 +1,5 @@
 extends Node3D
-## Small authored-in-code silhouettes shared by held weapons, pickups and arrow flights.
+## Arena weapon silhouettes and the elemental meshes used by casts and pickups.
 ## Cosmetic only: the world's resolved strike remains authoritative.
 var weapon: IAWeapon
 var _motion: Tween
@@ -12,8 +12,7 @@ func setup(value: IAWeapon) -> void:
 	add_child(_parts)
 	match weapon.ammo_type:
 		Constants.AttackType.RANGED: _bow()
-		Constants.AttackType.SPELL: _hands()
-		_: _sword()
+		Constants.AttackType.MELEE: _sword()
 	name = weapon.style_label().capitalize()
 
 func strike(duration := 0.5, animate := true) -> void:
@@ -96,19 +95,13 @@ func _bow() -> void:
 	arrow.position.z = -0.3
 	_parts.add_child(arrow)
 
-func _hands() -> void:
-	for side: float in [-1.0, 1.0]:
-		var origin := Vector3(side * 0.27, -0.06, 0)
-		_box(Vector3(0.16, 0.08, 0.22), origin, Color("ad866b"))
-		for finger: int in 4:
-			_box(Vector3(0.028, 0.055, 0.14), origin + Vector3((finger-1.5)*0.037, 0.02, -0.15), Color("c49a7b"))
-		_box(Vector3(0.055, 0.06, 0.12), origin + Vector3(-side*0.10, 0, -0.04), Color("c49a7b"))
-		var energy := ProjectileFx3D.build_core_mesh(weapon.element, ProjectileShape.Kind.BALL, 0.15)
-		energy.position = origin + Vector3(0, 0.13, -0.28)
-		_parts.add_child(energy)
-		var halo := glow_visual(weapon.element, 0.45)
-		halo.position = energy.position
-		_parts.add_child(halo)
+static func spell_energy(element: int) -> Node3D:
+	var energy := Node3D.new()
+	energy.name = "SpellEnergy"
+	energy.add_child(ProjectileFx3D.build_core_mesh(element, ProjectileShape.Kind.BALL, 0.07))
+	energy.add_child(glow_visual(element, 0.25))
+	return energy
+
 
 static func arrow_visual(element: int) -> Node3D:
 	var node := Node3D.new()

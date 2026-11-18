@@ -69,7 +69,8 @@ func _run() -> void:
 	for state: StringName in [HumanoidClipMap.IDLE, HumanoidClipMap.WALK, HumanoidClipMap.RUN, HumanoidClipMap.JUMP, HumanoidClipMap.CROUCH_IDLE, HumanoidClipMap.ROLL, HumanoidClipMap.ATTACK, HumanoidClipMap.DEATH]:
 		check(pawn._animator.has_state(state), "Imported rig resolves " + String(state))
 	check(pawn._back_attachment.name == "Back" and pawn._back_attachment.get_parent() is BoneAttachment3D, "Holster follows the named rig mount")
-	check(pawn._held_visual.get_parent().name == "RightHand", "Held weapon follows the hand mount")
+	if not pawn.is_spell_equipped():
+		check(pawn._held_visual != null and pawn._held_visual.get_parent().name == "RightHand", "Held weapon follows the hand mount")
 	var ordinary := UnitModelFactory.build(flame)
 	check(ordinary.get_meta(&"body_version", &"") == &"", "Other games retain their authored model route")
 	ordinary.free()
@@ -78,6 +79,7 @@ func _run() -> void:
 	var identity := UnitModelFactory.build_arena(mapped)
 	check(identity.name == "CharacterModel_villager_fem", "Explicit authored operative identity wins over stock migration")
 	identity.free()
+	await verify_spell_hands(match_view, pawn)
 	await verify_lighting(world)
 	await verify_walls(world, pawn)
 	world.time_of_day = 0.3
@@ -259,6 +261,93 @@ func count_animators(node: Node) -> int:
 	var count := 1 if node is HumanoidAnimator else 0
 	for child: Node in node.get_children(): count += count_animators(child)
 	return count
+func verify_spell_hands(match_view: IAMatchController, pawn: IAPawn) -> void:
+	for operative: IAPawn in match_view._world.all_pawns():
+		var profile := IconUnitProfile.from_card(operative.definition)
+		check(operative.max_hp == profile.hp * 10 and operative.current_hp == operative.max_hp
+			and operative.max_shield == profile.shield_base and operative.current_shield == operative.max_shield,
+			"Player and AI start with ten times card HP and card shield")
+		check(operative.attack_weapon.damage == maxi(profile.attack, 1) * 2
+			and operative.defense_weapon.damage == maxi(profile.shield_base, 1) * 2,
+			"Player and AI attack and defense weapons use double card damage")
+
+	var previous := pawn.active_weapon
+	var spell := previous.make_instance()
+	spell.ammo_type = Constants.AttackType.SPELL
+	spell.element = Constants.ElementType.FIRE
+	var rig := match_view._rig
+	var saved_spawn := pawn.spawn_point
+	var saved_position := pawn.position
+	var saved_rotation := pawn.rotation
+	var saved_pitch := rig._pitch
+	pawn.position = Vector3(0, 0, 19)
+	pawn.rotation.y = 0.0
+	pawn.equip_attack_weapon(spell)
+	rig._pitch = 0.12
+	rig.reset_to(pawn.position, 0.0)
+	await frames()
+	var mounts := pawn._hand_mounts
+	var energy := pawn._spell_energy.duplicate()
+	check(pawn.has_spell_arm_pose() and pawn._spell_pose.active and energy.size() == 2
+		and energy[0].get_parent() == mounts[&"LeftHand"] and energy[1].get_parent() == mounts[&"RightHand"],
+		"Spell cores are carried by distinct wrist bones on the operative’s rig")
+	if DisplayServer.get_name() != "headless":
+		await capture("spell_third_person")
+
+	match_view._toggle_view_mode()
+	rig.reset_to(pawn.position, 0.0)
+	await frames(8)
+	var camera := rig.get_camera()
+	var canvas := camera.get_viewport().get_visible_rect()
+	check(match_view._view_weapon == null and match_view._view_spell_fallback == null
+		and pawn._spell_pose.view_camera == camera and pawn._model.visible,
+		"First person poses the same live rig without a camera weapon mesh")
+	for effect: Node3D in energy:
+		check(effect.is_visible_in_tree() and not camera.is_position_behind(effect.global_position)
+			and canvas.has_point(camera.unproject_position(effect.global_position)),
+			"First-person hip view frames a real palm and its glow")
+	if DisplayServer.get_name() != "headless":
+		await capture("spell_first_person")
+
+	match_view._player_input.set_physics_process(false)
+	rig.set_zoom_fov(25.0)
+	await frames()
+	check(energy.all(func(effect: Node3D) -> bool: return not effect.is_visible_in_tree()), "First-person spell stays clear of the scope")
+	rig.set_zoom_fov(0.0)
+	match_view._player_input.set_physics_process(true)
+	await frames()
+	var ammo_before := pawn.active_ammo()
+	check(pawn.fire() and pawn.active_ammo() == ammo_before - 1, "Spell stance fires through the equipped weapon normally")
+	await physics(4)
+	check(pawn._spell_pose.extension > 0.0, "Live arms move through a cast while retaining both wrist effects")
+	pawn.take_damage(pawn.max_hp + pawn.max_shield)
+	check(not pawn._spell_pose.active and energy.all(func(effect: Node3D) -> bool: return not effect.is_visible_in_tree()),
+		"Death clears live hand effects and releases the casting pose")
+	pawn.respawn()
+	check(pawn.current_hp == pawn.max_hp and pawn._spell_pose.active
+		and energy.all(func(effect: Node3D) -> bool: return effect.is_visible_in_tree()),
+		"Respawn restores full health and the equipped spell")
+	pawn.swap_weapon()
+	check(energy.all(func(effect: Node3D) -> bool: return not effect.is_visible_in_tree()), "Swap removes the old spell effects immediately")
+	pawn.swap_weapon()
+	pawn.equip_attack_weapon(previous)
+	match_view._toggle_view_mode()
+	pawn.spawn_point = saved_spawn
+	pawn.position = saved_position
+	pawn.rotation = saved_rotation
+	rig._pitch = saved_pitch
+	rig.reset_to(pawn.position, pawn.rotation.y)
+
+	var primitive := IAPawn.new()
+	match_view._world.add_child(primitive)
+	primitive.setup(null)
+	primitive.equip_attack_weapon(spell)
+	check(primitive.max_hp == 10 and primitive._spell_energy.size() == 2
+		and not primitive.has_spell_hand_mounts() and primitive._held_visual == null,
+		"Primitive pawn has minimum scaled HP and energy-only spell presentation")
+	primitive.queue_free()
+
+
 func verify_lighting(world: IAWorld) -> void:
 	var adapter := DayNightCycle.new()
 	var sun := DirectionalLight3D.new()

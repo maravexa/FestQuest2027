@@ -34,12 +34,15 @@ enum Slot { ATTACK, DEFENSE }
 ## Movement speed floor + per-card-speed scale (card.speed → m/s), so a faster Icon runs faster.
 const MOVE_SPEED_BASE: float = 5.0
 const MOVE_SPEED_PER_SPEED: float = 0.4
+const HP_MULTIPLIER := 10
+const WeaponVisual = preload("res://icon_arena/scripts/render/ia_weapon_visual.gd")
+const SpellPose = preload("res://icon_arena/scripts/render/ia_spell_pose.gd")
 
 # --- identity / stats (from IconUnitProfile) ---
 var definition: CardDefinition = null
 var is_player: bool = false
-var max_hp: int = 10
-var current_hp: int = 10
+var max_hp: int = 10 * HP_MULTIPLIER
+var current_hp: int = max_hp
 var max_shield: int = 0
 var current_shield: int = 0
 var attack: int = 1
@@ -72,6 +75,11 @@ var _animator: HumanoidAnimator = null    # null for primitive models — null-c
 var _motor: CharacterMotor = null         # shared locomotion core (AIM facing)
 var _back_attachment: Node3D = null       # holster anchor on the pawn's back
 var _held_visual: Node3D
+var _hand_mounts: Dictionary = {}
+var _spell_pose: SpellPose
+var _spell_energy: Array[Node3D] = []
+var _weapon_first_person := false
+var _weapon_zoomed := false
 var _holster_model: Node3D = null         # the slung (inactive-slot) weapon's placeholder model
 var _fire_cd: float = 0.0                  # seconds until the next shot is allowed
 var _aim_dir: Vector3 = Vector3.FORWARD    # world-space aim direction shots travel (set by input)
@@ -95,7 +103,7 @@ var _swing_id := 0
 func setup(card: CardDefinition) -> void:
 	definition = card
 	var profile: IconUnitProfile = IconUnitProfile.from_card(card)
-	max_hp = maxi(profile.hp, 1)
+	max_hp = maxi(profile.hp, 1) * HP_MULTIPLIER
 	current_hp = max_hp
 	max_shield = maxi(profile.shield_base, 0)
 	current_shield = max_shield
@@ -125,7 +133,16 @@ func _build_visual(card: CardDefinition) -> void:
 	_animator = built.get("animator", null)  # null for primitives — guarded everywhere below
 	if _model != null:
 		add_child(_model)
-	_back_attachment = built.get("mounts", {}).get(&"Back")
+	var mounts: Dictionary = built.get("mounts", {})
+	_back_attachment = mounts.get(&"Back")
+	for mount_name: StringName in [&"LeftHand", &"RightHand"]:
+		if mounts.has(mount_name):
+			_hand_mounts[mount_name] = mounts[mount_name]
+	if _animator != null and _animator.get_skeleton() != null and not _hand_mounts.is_empty():
+		_spell_pose = SpellPose.new()
+		_spell_pose.active = false
+		_animator.get_skeleton().add_child(_spell_pose)
+		_spell_pose.setup(self, _hand_mounts)
 
 
 ## A small Node3D anchored at the pawn's upper back where the holstered weapon's model hangs.
@@ -164,21 +181,21 @@ func equip_from_card(card: CardDefinition) -> void:
 	attack_weapon = IAWeapon.from_card_ability(card, false)
 	defense_weapon = IAWeapon.from_card_ability(card, true)
 	active_slot = Slot.ATTACK
-	_refresh_holster_model()
+	_refresh_weapon_presentation()
 
 
 ## Replace the ATTACK slot with a picked-up ability weapon (from an elemental attack orb).
 func equip_attack_weapon(w: IAWeapon) -> void:
 	cancel_attack()
 	attack_weapon = w
-	_refresh_holster_model()
+	_refresh_weapon_presentation()
 
 
 ## Replace the DEFENSE slot with a picked-up ability weapon (from an elemental defense orb).
 func equip_defense_weapon(w: IAWeapon) -> void:
 	cancel_attack()
 	defense_weapon = w
-	_refresh_holster_model()
+	_refresh_weapon_presentation()
 
 
 ## Swap which slot is active (ATTACK ⇄ DEFENSE). No-op if the other slot is empty.
@@ -189,7 +206,7 @@ func swap_weapon() -> void:
 		return
 	cancel_attack()
 	active_slot = Slot.DEFENSE if active_slot == Slot.ATTACK else Slot.ATTACK
-	_refresh_holster_model()
+	_refresh_weapon_presentation()
 
 
 ## The weapon slung on the back is whichever slot is NOT active.
@@ -197,27 +214,86 @@ func _holstered_weapon() -> IAWeapon:
 	return attack_weapon if active_slot == Slot.DEFENSE else defense_weapon
 
 
-## Rebuild the active and holstered sword/bow/spell silhouettes when equipment changes.
-func _refresh_holster_model() -> void:
-	if _holster_model != null and is_instance_valid(_holster_model):
+## Rebuild the weapon meshes and the active spell’s palm effects when equipment changes.
+func _refresh_weapon_presentation() -> void:
+	if _holster_model != null:
+		_holster_model.hide()
 		_holster_model.queue_free()
 		_holster_model = null
-	if _holstered_weapon() == null or _back_attachment == null:
-		return
-	_holster_model = preload("res://icon_arena/scripts/render/ia_weapon_visual.gd").new()
-	_holster_model.setup(_holstered_weapon())
-	_holster_model.scale = Vector3.ONE * 0.55
-	_back_attachment.add_child(_holster_model)
-	if _held_visual != null: _held_visual.queue_free()
-	_held_visual = preload("res://icon_arena/scripts/render/ia_weapon_visual.gd").new()
-	_held_visual.setup(active_weapon)
-	_held_visual.scale = Vector3.ONE * (1.0 if active_weapon.ammo_type == Constants.AttackType.MELEE else 0.65)
-	var hand := _model.find_child("RightHand", true, false) as Node3D if _model != null else null
+	var slung := _holstered_weapon()
+	if slung != null and slung.ammo_type != Constants.AttackType.SPELL:
+		_holster_model = WeaponVisual.new()
+		_holster_model.setup(slung)
+		_holster_model.scale = Vector3.ONE * 0.55
+		_back_attachment.add_child(_holster_model)
+
+	if _held_visual != null:
+		_held_visual.hide()
+		_held_visual.queue_free()
+		_held_visual = null
+	for energy: Node3D in _spell_energy:
+		energy.hide()
+		energy.queue_free()
+	_spell_energy.clear()
+	if is_spell_equipped():
+		_attach_spell_energy(&"LeftHand", -1.0)
+		_attach_spell_energy(&"RightHand", 1.0)
+	elif active_weapon != null:
+		_held_visual = WeaponVisual.new()
+		_held_visual.setup(active_weapon)
+		_held_visual.scale = Vector3.ONE if active_weapon.ammo_type == Constants.AttackType.MELEE else Vector3.ONE * 0.65
+		var hand: Node3D = _hand_mounts.get(&"RightHand")
+		if hand != null:
+			hand.add_child(_held_visual)
+		else:
+			_held_visual.position = Vector3(0.35, 1.25, -0.4)
+			add_child(_held_visual)
+	_update_weapon_presentation()
+
+
+func _attach_spell_energy(mount_name: StringName, side: float) -> void:
+	var energy := WeaponVisual.spell_energy(active_weapon.element)
+	var hand: Node3D = _hand_mounts.get(mount_name)
 	if hand != null:
-		hand.add_child(_held_visual)
+		energy.position = _spell_pose.palm_offset(hand)
+		hand.add_child(energy)
 	else:
-		_held_visual.position = Vector3(0.35, 1.25, -0.4)
-		add_child(_held_visual)
+		# Primitives have no hands. Keep an elemental cue beside the body.
+		energy.position = Vector3(side * 0.24, 1.19, -0.46)
+		add_child(energy)
+	_spell_energy.append(energy)
+
+
+func is_spell_equipped() -> bool:
+	return active_weapon != null and active_weapon.ammo_type == Constants.AttackType.SPELL
+
+
+func has_spell_hand_mounts() -> bool:
+	return not _hand_mounts.is_empty()
+
+
+func has_spell_arm_pose() -> bool:
+	return _spell_pose != null and _spell_pose.has_arms()
+
+
+func set_weapon_view(first_person: bool, zoomed: bool, camera: Camera3D) -> void:
+	_weapon_first_person = first_person
+	_weapon_zoomed = zoomed
+	if _spell_pose != null:
+		_spell_pose.view_camera = camera if first_person and not zoomed else null
+	_update_weapon_presentation()
+
+
+func _update_weapon_presentation() -> void:
+	if _held_visual != null:
+		_held_visual.visible = _alive and not _weapon_first_person
+	var casting_stance := _alive and is_spell_equipped() and not _motor.is_rolling()
+	if _spell_pose != null:
+		_spell_pose.active = casting_stance
+	var show_energy := casting_stance and (not _weapon_first_person or (has_spell_hand_mounts() and not _weapon_zoomed))
+	for energy: Node3D in _spell_energy:
+		energy.visible = show_energy
+		energy.scale = Vector3.ONE * (0.75 if _weapon_first_person else 1.0)
 
 
 # ---------------------------------------------------------------------------
@@ -314,6 +390,8 @@ func fire() -> bool:
 	_fire_cd = 1.0 / maxf(w.fire_rate, 0.01)
 	_play_fire_anim(w, _fire_cd)
 	if _held_visual != null: _held_visual.strike(_fire_cd, _animator == null or w.ammo_type != Constants.AttackType.MELEE)
+	if is_spell_equipped() and _spell_pose != null:
+		_spell_pose.strike(_fire_cd)
 	shot_started.emit(w)
 	if w.ammo_type == Constants.AttackType.MELEE:
 		_attack_weapon = w
@@ -347,6 +425,7 @@ func _play_fire_anim(w: IAWeapon, duration: float) -> void:
 func cancel_attack() -> void:
 	_attack_weapon = null
 	_attack_elapsed = 0.0
+	if _spell_pose != null: _spell_pose.cancel()
 	if _animator != null and _alive: _animator.request_action(HumanoidClipMap.IDLE, 0.0)
 
 
@@ -420,6 +499,7 @@ func is_alive() -> bool:
 func _die() -> void:
 	cancel_attack()
 	_alive = false
+	_update_weapon_presentation()
 	velocity = Vector3.ZERO
 	if _animator != null and _animator.has_state(HumanoidClipMap.DEATH):
 		_animator.set_dead(true)
@@ -431,6 +511,7 @@ func respawn() -> void:
 	current_hp = max_hp
 	current_shield = max_shield
 	_alive = true
+	_update_weapon_presentation()
 	_fire_cd = 0.0
 	velocity = Vector3.ZERO
 	global_position = spawn_point
@@ -445,5 +526,6 @@ func respawn() -> void:
 
 func _physics_process(delta: float) -> void:
 	_advance_attack(delta)
+	if is_spell_equipped(): _update_weapon_presentation()
 	if _fire_cd > 0.0:
 		_fire_cd -= delta
