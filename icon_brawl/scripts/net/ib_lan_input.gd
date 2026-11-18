@@ -13,6 +13,8 @@ const AXIS_RANGE := 127
 const FRESH_MS := 250
 const HEADER_SIZE := 3
 const COUNTER_COUNT := 15
+const SPECIAL_AIM := HEADER_SIZE + COUNTER_COUNT
+const PACKET_SIZE := SPECIAL_AIM + 2
 const COUNTER_WRAP := 256
 
 var inactive := true
@@ -24,8 +26,8 @@ var _last_frame := -1
 
 
 func _init() -> void:
-	_outgoing.resize(HEADER_SIZE + COUNTER_COUNT)
-	_incoming.resize(HEADER_SIZE + COUNTER_COUNT)
+	_outgoing.resize(PACKET_SIZE)
+	_incoming.resize(PACKET_SIZE)
 	_consumed.resize(COUNTER_COUNT)
 
 
@@ -47,6 +49,10 @@ func encode(enabled: bool) -> PackedInt32Array:
 	if shield_held: flags |= HOLD_SHIELD
 	if jump_held: flags |= HOLD_JUMP
 	_outgoing[2] = flags
+	if special_pressed:
+		var aim := super.special_aim()
+		_outgoing[SPECIAL_AIM] = int(aim.x)
+		_outgoing[SPECIAL_AIM + 1] = roundi(aim.y * AXIS_RANGE)
 	var edges: Array[bool] = [jump_pressed, weak_pressed, strong_pressed, special_pressed,
 		dodge_pressed, grab_pressed, down_pressed, shield_pressed, horizontal_pressed == -1,
 		horizontal_pressed == 1, taunt_pressed == 1, taunt_pressed == 2, taunt_pressed == 3,
@@ -58,7 +64,7 @@ func encode(enabled: bool) -> PackedInt32Array:
 
 
 func accept(packet: PackedInt32Array, now: int, frame: int) -> bool:
-	if packet.size() != HEADER_SIZE + COUNTER_COUNT or frame == _last_frame:
+	if packet.size() != PACKET_SIZE or frame == _last_frame:
 		return false
 	var advance := packet[0] - _incoming[0]
 	if advance <= 0 or advance > 720 or packet[0] > 100000000:
@@ -67,7 +73,9 @@ func accept(packet: PackedInt32Array, now: int, frame: int) -> bool:
 		return false
 	if packet[2] == INACTIVE and packet[1] != 0:
 		return false
-	for i: int in range(HEADER_SIZE, packet.size()):
+	if packet[SPECIAL_AIM] < 0 or packet[SPECIAL_AIM] > 2 or absi(packet[SPECIAL_AIM + 1]) > AXIS_RANGE:
+		return false
+	for i: int in range(HEADER_SIZE, SPECIAL_AIM):
 		var count := packet[i]
 		if count < 0 or count >= COUNTER_WRAP or posmod(count - _incoming[i], COUNTER_WRAP) > mini(advance, 96):
 			return false
@@ -106,6 +114,10 @@ func poll() -> void:
 		if _edge(10 + i):
 			taunt_pressed = i + 1
 	up_pressed = _edge(14)
+
+
+func special_aim() -> Vector2:
+	return Vector2(float(_incoming[SPECIAL_AIM]), float(_incoming[SPECIAL_AIM + 1]) / AXIS_RANGE)
 
 
 func _edge(index: int) -> bool:

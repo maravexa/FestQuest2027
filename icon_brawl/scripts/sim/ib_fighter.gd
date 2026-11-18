@@ -26,7 +26,7 @@ class_name IBFighter
 extends CharacterBody3D
 
 ## Three attack directions; SIDE is the neutral default (matches IBPlayerInput.attack_direction()).
-enum AttackDir { SIDE, UP, DOWN, LOW_DIAGONAL, AIR_NEUTRAL, AIR_BACK, DASH }
+enum AttackDir { SIDE, UP, DOWN, LOW_DIAGONAL, AIR_NEUTRAL, AIR_BACK, DASH, NEUTRAL }
 ## Which attack a hitbox came from (drives strength + which element/anim it uses). Order matches the
 ## IBMoveLibrary KIND_* ints (WEAK = 0, STRONG = 1, SPECIAL = 2).
 enum AttackKind { WEAK, STRONG, SPECIAL }
@@ -285,6 +285,12 @@ func _apply_archetype(value: String) -> void:
 
 func configure_core_moves(allow_overrides: bool) -> void:
 	_apply_archetype(FighterCatalog.core_archetype(profile))
+	if not (allow_overrides and IBMoveLibrary.has_card_move(definition.id, AttackKind.SPECIAL)):
+		identity_specials = Identity.specials(definition.id)
+	if Identity.MAGE_SPEED.has(definition.id):
+		_run_speed = Identity.MAGE_SPEED[definition.id]
+	if definition.id in Identity.RUNNERS:
+		_run_speed = maxf(_run_speed, 12.0)
 	var data := FighterCatalog.create(str(definition.id), archetype)
 	for slot: String in FighterCatalog.slots():
 		var parts := slot.split(":")
@@ -294,11 +300,27 @@ func configure_core_moves(allow_overrides: bool) -> void:
 		# Keep the reference grounded hook on all-rounders.
 		if slot == "0:1:0" and archetype == "all_rounder" and allow_overrides:
 			continue
-		_context_moves[slot] = FighterCatalog.resolve(data, slot)
+		var move := FighterCatalog.resolve(data, slot)
+		if kind != AttackKind.SPECIAL:
+			Identity.tune_basics(definition.id, move)
+		_context_moves[slot] = move
+
+
+func ability_names() -> PackedStringArray:
+	var names := PackedStringArray()
+	for move: IBAttackDef in identity_specials:
+		names.append(str(move.kit.name))
+	return names
 
 
 func resolved_move(kind: int, direction: int, ground_override := false, takeoff := false) -> IBAttackDef:
 	var grounded := ground_override or (is_on_floor() and not takeoff)
+	if kind == AttackKind.SPECIAL and not identity_specials.is_empty():
+		match direction:
+			AttackDir.UP: return identity_specials[2]
+			AttackDir.DOWN, AttackDir.LOW_DIAGONAL: return identity_specials[3]
+			AttackDir.NEUTRAL, AttackDir.AIR_NEUTRAL: return identity_specials[0]
+			_: return identity_specials[1]
 	var slot_direction := direction
 	match direction:
 		AttackDir.LOW_DIAGONAL:
@@ -310,6 +332,8 @@ func resolved_move(kind: int, direction: int, ground_override := false, takeoff 
 
 
 func _buffered_attack_direction(grounded: bool) -> int:
+	if _buffered_action == BufferAction.SPECIAL and _buffered_dir == AttackDir.SIDE and not identity_specials.is_empty() and absf(_buffered_steer) < 0.2:
+		return AttackDir.NEUTRAL
 	if grounded:
 		if _buffered_dir == AttackDir.DOWN and absf(_buffered_steer) >= IBPlayerInput.GESTURE_PRESS:
 			return AttackDir.LOW_DIAGONAL
@@ -405,6 +429,10 @@ var _swing_charge: float = 0.0
 var _meter: float = 0.0
 var _free_air_special_used := false
 var _special_power := 1.0
+const Identity = preload("res://icon_brawl/data/ib_identity_kits.gd")
+var identity_specials: Array[IBAttackDef] = []
+var special = preload("res://icon_brawl/scripts/sim/ib_special_state.gd").new()
+var team := -1
 var _ko_pending := false
 var _jump_buffer_time := 0.0
 ## Input buffer: the action waiting to fire when the fighter frees up + the seconds it stays valid + its dir.
@@ -478,13 +506,16 @@ func setup(card: CardDefinition, player_owned: bool, world_ctrl, stage_ref: IBSt
 
 
 func _build_visual() -> void:
-	var character_id := definition.model_character_id
+	var character_id := &"villager_fem" if definition.id == &"mg_arch_mage_mara" else definition.model_character_id
 	if character_id != &"":
 		_model = UnitModelFactory.build_character_by_id(character_id)
 	if _model == null:
 		var palette: String = ["ice", "fire", "storm", "hex"][clampi(seat, 0, 3)]
-		_model = UnitModelFactory.build_character_by_id(&"demontwink",
-			{3: "archmagetunic", 7: "leggings_highwaist_ankle", 8: "mh_culturalibre_male_boots"}, {3: palette})
+		var outfit := {3: "archmagetunic", 7: "leggings_highwaist_ankle", 8: "mh_culturalibre_male_boots"}
+		if definition.id == Identity.RIO:
+			outfit[0] = "bp_sword_basic"
+			outfit[1] = "bp_sword_basic"
+		_model = UnitModelFactory.build_character_by_id(&"demontwink", outfit, {3: palette})
 	_animator = HumanoidAnimator.attach(_model)
 	if _model == null:
 		var fallback := IconUnitProfile.build_unit_visual(definition)
@@ -544,6 +575,17 @@ func _physics_process(delta: float) -> void:
 			_set_model_frozen(false)
 		return
 
+	var was_iced: bool = special.freeze > 0.0
+	special.tick(self, delta)
+	if special.freeze > 0.0:
+		velocity = Vector3.ZERO
+		_set_model_frozen(true)
+		_buffered_action = BufferAction.NONE
+		_jump_buffer_time = 0.0
+		return
+	if was_iced:
+		_set_model_frozen(false)
+
 	# Cooldowns / invulnerability timers (ledge re-grab, ledge/tech i-frames, the tech input buffer).
 	if _ledge_regrab_cd > 0.0:
 		_ledge_regrab_cd -= delta
@@ -592,6 +634,7 @@ func _physics_process(delta: float) -> void:
 	# Buffer the latest action press every frame (even while locked), so it fires when the fighter frees up.
 	if _grab_hold == null:
 		_capture_buffer()
+	_chain_blade()
 
 	# Committed-state flags. The fighter may only START a new action when in none of them; otherwise its
 	# current action / reaction plays out (gravity + knockback still apply). Charging a smash counts as busy.
@@ -601,7 +644,7 @@ func _physics_process(delta: float) -> void:
 	var attacking: bool = _attack_state != AttackState.NONE
 	var grabbing: bool = _grab_state != GrabState.NONE
 	var charging: bool = _charging
-	var can_act: bool = not (stunned or in_shieldstun or dodging or attacking or grabbing or charging)
+	var can_act: bool = not (stunned or in_shieldstun or dodging or attacking or grabbing or charging or special.air_mode == &"dive")
 
 	var dropped: bool = _movement.try_drop(self)
 	var defer_action: bool = dropped or _movement.pending()
@@ -610,7 +653,7 @@ func _physics_process(delta: float) -> void:
 	var move_dir: float = 0.0
 	var want_jump: bool = false
 	var fast_fall: bool = false
-	if is_on_floor():
+	if is_on_floor() and velocity.y <= 0.0:
 		_jumps_left = _max_jumps
 		_air_dodge_used = false
 		_recovery_used = false
@@ -648,7 +691,7 @@ func _physics_process(delta: float) -> void:
 		_guard_cooldown = TIMED_GUARD_COOLDOWN
 	if _shield != null:
 		_shield.set_raised(_shield_active)
-	var low_attack: bool = attacking and _swing_grounded and _current_attack_dir in [AttackDir.DOWN, AttackDir.LOW_DIAGONAL]
+	var low_attack: bool = attacking and _swing_grounded and (_current_attack_dir in [AttackDir.DOWN, AttackDir.LOW_DIAGONAL] or _current_move.kit.get("action") == &"slide")
 	var wants_crouch: bool = is_on_floor() and not want_jump and (low_attack or (not shield_busy and not _shield_active and input.down_held and is_human_controlled()))
 	if wants_crouch or not is_on_floor() or not _crouching or not test_move(global_transform, Vector3.UP * (STAND_HEIGHT - CROUCH_HEIGHT)):
 		_set_crouch(wants_crouch)
@@ -687,7 +730,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.x = lerpf(velocity.x, 0.0, 0.2)
 
-	if want_jump and _jumps_left > 0:
+	if want_jump and _jumps_left > 0 and not (special.air_mode == &"footstool" and special.hops > 0 and not is_on_floor()):
 		_jump(is_on_floor())
 	elif _jump_cut_time > 0.0:
 		_jump_cut_time = maxf(0.0, _jump_cut_time - delta)
@@ -703,6 +746,7 @@ func _physics_process(delta: float) -> void:
 	if fast_fall:
 		velocity.y -= FAST_FALL_BONUS * delta
 	velocity.y = maxf(velocity.y, -MAX_FALL_SPEED)
+	special.move(self, delta)
 
 	# Each one-way slab decides eligibility from our feet, descent and deliberate drop target.
 	collision_mask = IBStage.LAYER_SOLID | IBStage.LAYER_PASS_THROUGH
@@ -715,6 +759,7 @@ func _physics_process(delta: float) -> void:
 	var was_grounded := is_on_floor()
 	var before_move := global_position
 	move_and_slide()
+	special.after_move(self, is_on_floor() and not was_grounded, before_move)
 	if is_on_floor() and (not was_grounded or (want_jump and not _swing_grounded)):
 		_enter_landing()
 	floor_snap_length = saved_snap
@@ -774,6 +819,10 @@ func _capture_buffer() -> void:
 		if act == BufferAction.WEAK and _buffered_dir == AttackDir.SIDE and _can_dash_attack():
 			_buffered_dir = AttackDir.DASH
 		_buffered_steer = input.move_x
+		if act == BufferAction.SPECIAL:
+			var aim: Vector2 = input.special_aim()
+			_buffered_dir = int(aim.x)
+			_buffered_steer = aim.y
 		_buffer_time = BUFFER_WINDOW
 
 
@@ -803,7 +852,7 @@ func _consume_buffer(takeoff := false) -> void:
 ## True when the fighter may begin a new attack: no committed swing in progress and not already charging a
 ## smash (the can_act gate handles hit-stun / other states before this is ever reached).
 func _can_dash_attack() -> bool:
-	return is_on_floor() and velocity.x * input.move_x > _run_speed * 0.72 and fighter_definition.is_empty() 		and (match_ctrl == null or match_ctrl.get("_lan") != null or not IBMoveLibrary.has_card_move(definition.id, AttackKind.WEAK))
+	return is_on_floor() and velocity.x * input.move_x > _run_speed * 0.72 and fighter_definition.is_empty() and not Identity.MAGE_SPEED.has(definition.id) 		and (match_ctrl == null or match_ctrl.get("_lan") != null or not IBMoveLibrary.has_card_move(definition.id, AttackKind.WEAK))
 
 
 func _can_attack() -> bool:
@@ -830,8 +879,10 @@ func _begin_attack(kind: int, dir: int, ground_override := false, takeoff := fal
 		dir = AttackDir.DOWN
 	if grounded and dir in [AttackDir.AIR_NEUTRAL, AttackDir.AIR_BACK]:
 		dir = AttackDir.SIDE
-	# Up-special also gives one recovery boost per airtime.
-	if kind == AttackKind.SPECIAL and dir == AttackDir.UP and not grounded and not _recovery_used:
+	if not move.kit.is_empty() and not special.available(move):
+		return
+	# Generic Up-special still gives one recovery boost per airtime.
+	if move.kit.is_empty() and kind == AttackKind.SPECIAL and dir == AttackDir.UP and not grounded and not _recovery_used:
 		_recovery_used = true
 		velocity.y = move.recovery_boost
 		velocity.x += float(_facing) * RECOVERY_DRIFT
@@ -839,11 +890,15 @@ func _begin_attack(kind: int, dir: int, ground_override := false, takeoff := fal
 		if _meter >= SPECIAL_COST:
 			_meter -= SPECIAL_COST
 			_special_power = 1.0
+		elif not move.kit.is_empty():
+			_special_power = 0.82
 		elif not grounded and not _free_air_special_used:
 			_free_air_special_used = true
 			_special_power = UNPOWERED_AIR_SPECIAL
 		else:
 			return
+	if not move.kit.is_empty():
+		special.commit(move)
 	# A chargeable move (the smash) winds up while its button stays held; everything else swings immediately.
 	if move.chargeable:
 		_begin_charge(move, dir)
@@ -895,6 +950,17 @@ func _release_charge() -> void:
 
 ## Start an attack swing of `move` in `dir` at the given `charge` (0 = uncharged): play the clip across the
 ## whole move and enter STARTUP. The hitbox goes live in ACTIVE (see _refresh_live_hitbox).
+func _chain_blade() -> void:
+	if _attack_state != AttackState.RECOVERY or special.chain_left <= 0 or input == null or not input.special_pressed or input.up_held or input.down_held:
+		return
+	if _current_move.kit.get("action") != &"blade_chain":
+		return
+	special.chain_left -= 1
+	_buffered_action = BufferAction.NONE
+	_buffer_time = 0.0
+	_start_swing(_current_move, _current_attack_dir, 0.0)
+
+
 func _start_swing(move: IBAttackDef, dir: int, charge: float, ground_override := false, takeoff := false) -> void:
 	_movement.launched = false
 	_iframe_time = 0.0
@@ -941,11 +1007,13 @@ func _enter_attack_state(state: int) -> void:
 			if _has_attack_motion:
 				_request_pose(Motion.attack(_attack_motion, true), _current_move.active + _current_move.recovery)
 			_refresh_live_hitbox()
+			if not _current_move.kit.is_empty():
+				special.activate(self, _current_move, _make_hitbox())
 			if _current_move.dash_speed > 0.0: velocity.x = float(_facing) * _current_move.dash_speed
 			if _current_move.delivery == &"projectile" and match_ctrl != null:
 				match_ctrl.spawn_projectile(self, live_hitbox.duplicate(true))
 				live_hitbox = {}
-			if _current_move.kind == AttackKind.SPECIAL:
+			if _current_move.kind == AttackKind.SPECIAL and _current_move.kit.get("action") != &"lightning":
 				_spawn_special_cast_fx()
 			elif not _current_move.presentation.is_empty() and match_ctrl != null:
 				match_ctrl.present_cast(global_position + Vector3.UP * 0.9,Constants.ElementType.PHYSICAL,_current_move.presentation)
@@ -1003,9 +1071,13 @@ func _enter_landing() -> void:
 
 
 func _refresh_live_hitbox() -> void:
-	if _current_move == null:
+	if _current_move == null or _current_move.kit.get("action") in [&"ward", &"parry", &"lightning", &"mist", &"healing", &"barrier", &"dive", &"footstool"]:
 		live_hitbox = {}
 		return
+	live_hitbox = _make_hitbox()
+
+
+func _make_hitbox() -> Dictionary:
 	var dir: int = _current_attack_dir
 	# Strength = card attack × the move's multiplier × the staling factor (a repeated move hits softer) ×
 	# the charge bonus (a fully-charged smash hits much harder).
@@ -1013,9 +1085,12 @@ func _refresh_live_hitbox() -> void:
 	var strength: float = _attack_strength * _current_move.damage_mult * _stale_factor(_current_move.kind) * charge_mult
 	if _current_move.kind == AttackKind.SPECIAL:
 		strength *= _special_power
-	var element: int = _special_element if _current_move.kind == AttackKind.SPECIAL else Constants.ElementType.PHYSICAL
-	live_hitbox = {
-		"world_pos": global_position + (Vector3.UP * 0.82 if _current_move.delivery == &"spin" else _hitbox_offset(dir, _current_move.reach)),
+	var element: int = _current_move.kit.get("element", _special_element) if _current_move.kind == AttackKind.SPECIAL else Constants.ElementType.PHYSICAL
+	var offset := Vector3.UP * 0.82 if _current_move.delivery == &"spin" else _hitbox_offset(dir, _current_move.reach)
+	if _current_move.kit.get("action") == &"slide" and _swing_grounded:
+		offset.y = 0.45
+	return {
+		"world_pos": global_position + offset,
 		"radius": _current_move.radius * (1.0 + _swing_charge * 1.4 if _current_move.delivery == &"projectile" else 1.0),
 		"radial": _current_move.delivery == &"spin",
 		"strength": strength,
@@ -1025,6 +1100,8 @@ func _refresh_live_hitbox() -> void:
 		"knock_scale": _current_move.knockback_scale,
 		"priority": _current_move.priority,
 		"presentation": _current_move.presentation.duplicate(true),
+		"attack_source": &"projectile" if _current_move.delivery == &"projectile" else &"melee",
+		"kit": _current_move.kit,
 	}
 
 
@@ -1037,10 +1114,11 @@ func _spawn_special_cast_fx() -> void:
 		return
 	var chest: Vector3 = global_position + Vector3(0.0, 0.9, 0.0)
 	var reach_off: Vector3 = _hitbox_offset(_current_attack_dir, maxf(_current_move.reach, 1.0))
+	var element: int = _current_move.kit.get("element", _special_element)
 	if not _current_move.presentation.is_empty() and match_ctrl != null:
-		match_ctrl.present_cast(chest, _special_element, _current_move.presentation)
+		match_ctrl.present_cast(chest, element, _current_move.presentation)
 		if str(_current_move.presentation.get("cast_particle", "")) != "": return
-	ProjectileFx3D.spawn_cone(world, chest, global_position + reach_off, _special_element, 0.6, 1.0, &"brawl")
+	ProjectileFx3D.spawn_cone(world, chest, global_position + reach_off, element, 0.6, 1.0, &"brawl")
 
 
 ## Clear the attack back to NONE (no committed move, no live hitbox, no swing-hit record). Called when an
@@ -1137,6 +1215,14 @@ func _knockback_direction(dir: int, for_throw := false) -> Vector3:
 
 
 func _attack_style(move: IBAttackDef, dir: int) -> StringName:
+	if move.kit.get("action") == &"blade_chain":
+		return [&"blade_c", &"blade_b", &"blade_a"][special.chain_left]
+	if move.kit.get("action") == &"slide" and not _swing_grounded:
+		return &"air_forward"
+	if move.kit.has("pose"):
+		return move.kit.pose
+	if not identity_specials.is_empty() and definition.id == Identity.RIO and move.kind != AttackKind.SPECIAL:
+		return &"blade_a" if move.kind == AttackKind.WEAK else &"blade_b"
 	match move.delivery:
 		&"projectile": return &"shot"
 		&"spin": return &"spin"
@@ -1172,7 +1258,8 @@ func _swing_animation(move: IBAttackDef, dir: int) -> StringName:
 func _set_charge_visual(amount: float) -> void:
 	if _charge_visual == null:
 		# Same prefire orb → sized projectile handoff as the overworld staff.
-		_charge_visual = ProjectileFx3D.build_core_mesh(_special_element, ProjectileShape.Kind.BALL, 1.0)
+		var element: int = _current_move.kit.get("element", _special_element) if _current_move != null else _special_element
+		_charge_visual = ProjectileFx3D.build_core_mesh(element, ProjectileShape.Kind.BALL, 1.0)
 		add_child(_charge_visual)
 	_charge_visual.position = _hitbox_offset(_charge_dir, 1.25)
 	_charge_visual.scale = Vector3.ONE * _shot_diameter(0.36 * (1.0 + amount * 1.4))
@@ -1247,8 +1334,14 @@ func _show_taunt(which: int, play_pose := true) -> void:
 ## launches with smooth percent-based knockback, modest weight and move knock_scale; caught mid-attack it is a
 ## **counter-hit** (+COUNTER_DAMAGE_MULT / +COUNTER_KNOCK_MULT, on top of the Hit Chest stagger). Any clean
 ## hit also applies hit-stun (locked out + knocked back). (Hit-stop is applied separately by the resolver.)
-func take_hit(strength: float, knock_dir: Vector3, knock_scale: float = 1.0, ignore_shield: bool = false) -> int:
-	var mid_attack: bool = _attack_state != AttackState.NONE
+func take_hit(strength: float, knock_dir: Vector3, knock_scale: float = 1.0, ignore_shield: bool = false, warded := false) -> int:
+	# Throws, footstools and counters can enter outside the strike resolver.
+	if not warded and special.ward > 0:
+		strength = special.absorb(strength, false).damage
+		if strength <= 0.0:
+			return HitResult.BLOCKED
+		warded = true
+	var mid_attack: bool = _attack_state != AttackState.NONE and not warded
 
 	# Shield: blocks a strike only while actively raised (button held) and still charged, and never
 	# mid-attack (a committed move keeps the shield down). A grab/throw passes `ignore_shield`.
@@ -1296,6 +1389,7 @@ func take_hit(strength: float, knock_dir: Vector3, knock_scale: float = 1.0, ign
 ## ATTACK_INTERRUPT_STUN; the duration otherwise grows with the knockback taken (capped) so a big launch
 ## keeps the fighter stunned through its whole arc — it cannot recover and arrest the launch before flying off.
 func _apply_hitstun(magnitude: float, mid_attack: bool) -> void:
+	special.cancel_air()
 	var stun: float = clampf(HIT_STUN_BASE + magnitude * HIT_STUN_PER_KNOCK, HIT_STUN_BASE, HIT_STUN_MAX)
 	if mid_attack:
 		stun = maxf(stun, ATTACK_INTERRUPT_STUN)
@@ -1364,7 +1458,7 @@ func apply_hitstop(duration: float) -> void:
 ## True while frozen by hit-stop (its hitbox is held mid-impact and shouldn't scan for new victims).
 func is_frozen() -> bool:
 	if _ko_pending: return true
-	return _hitstop_time > 0.0
+	return _hitstop_time > 0.0 or special.freeze > 0.0
 
 
 ## True whenever a committed attack is in progress (any non-NONE state). Read by the resolver to flag a
@@ -1835,6 +1929,7 @@ func _check_blast_ko() -> void:
 ## Reset the fighter at the top respawn platform: zero velocity, refilled shield, cleared damage percent,
 ## and every attack / combo / shield state back to neutral.
 func respawn() -> void:
+	special.reset(self)
 	break_grab_pair()
 	_regrab_grace = 0.0
 	_ko_pending = false
@@ -2008,6 +2103,7 @@ func is_off_stage() -> bool:
 
 
 func eliminate() -> void:
+	special.reset(self)
 	break_grab_pair()
 	_ko_pending = true
 	live_hitbox = {}

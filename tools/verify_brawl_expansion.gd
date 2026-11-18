@@ -337,7 +337,7 @@ func _pad_y(value: float) -> void:
 func _verify_input_transport() -> void:
 	var stream := Stream.new()
 	var bad := PackedInt32Array()
-	bad.resize(Stream.HEADER_SIZE + Stream.COUNTER_COUNT)
+	bad.resize(Stream.PACKET_SIZE)
 	bad[0] = 1
 	bad[1] = 128
 	var now := Time.get_ticks_msec()
@@ -348,13 +348,17 @@ func _verify_input_transport() -> void:
 	var good := bad.duplicate()
 	good[0] = 2
 	good[3] = 1
+	good[Stream.HEADER_SIZE + 3] = 1
+	good[Stream.SPECIAL_AIM] = Direction.DOWN
+	good[Stream.SPECIAL_AIM + 1] = -93
 	good[Stream.HEADER_SIZE + Stream.COUNTER_COUNT - 1] = 1
 	check(stream.accept(good, now, 1), "LAN counter survives one skipped input datagram")
 	check(not stream.accept(good, now, 2), "LAN rejects a replayed sequence")
 	stream.poll()
 	check(stream.jump_pressed and stream.up_pressed and is_equal_approx(stream.move_x, 1.0), "LAN claims one validated edge and held state")
+	check(stream.special_pressed and not stream.down_held and is_equal_approx(stream.special_aim().x, float(Direction.DOWN)) and stream.special_aim().y < -0.7, "LAN keeps Special aim after a quick direction release")
 	stream.poll()
-	check(not stream.jump_pressed and not stream.up_pressed, "LAN never replays a consumed edge")
+	check(not stream.jump_pressed and not stream.up_pressed and not stream.special_pressed, "LAN never replays a consumed edge")
 	good[0] = 3
 	check(not stream.accept(good, now, 1), "LAN bounds ingress to one frame per physics tick")
 	check(stream.accept(good, now - Stream.FRESH_MS - 1, 2), "LAN tracks an accepted packet timestamp")

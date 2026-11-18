@@ -2,6 +2,7 @@ extends Node
 ## Injected input in independent processes. The first guest joins through UDP
 ## discovery and the actual browser. Further guests use the same session path.
 
+const SpellVisual = preload("res://icon_brawl/scripts/render/ib_spell_visual.gd")
 const Session = preload("res://icon_brawl/scripts/net/ib_lan_session.gd")
 const IDS := [&"tf_slippin_cyd", &"mg_arch_mage_mara", &"il_empress_rachel", &"il_royal_general_daniel"]
 
@@ -126,11 +127,18 @@ func _host_assertions(fight: IBMatchController) -> void:
 	var target_seat := 1 if exit_seat != 1 else 2
 	var holder := fight._fighters[0]
 	var target := fight._fighters[target_seat]
+	if _count == 2 and not _drop:
+		var ward_deadline := Time.get_ticks_msec() + 2800
+		while target.special.ward == 0 and Time.get_ticks_msec() < ward_deadline:
+			await get_tree().physics_frame
+		_check(target.special.ward == 1, "Remote Down Special casts the Greater Ward on the host")
+		fight.spawn_spell_field(target, SpellVisual.BARRIER, Vector3(8, 1, 0),
+			{"element": 4, "radius": 1.3}, 7.0, false)
 	holder._iframe_time = 0.0
 	target._iframe_time = 0.0
 	holder.on_grab_connect(target)
 	_check(target._held_by == holder and target.damage_model.damage_percent == 0.0, "Host creates a non-damaging grab hold")
-	await _frames(8)
+	await _frames(18)
 	holder.release_grab()
 	var before := fight._seconds_left
 	fight._show_pause_menu()
@@ -162,12 +170,23 @@ func _guest_assertions(fight: IBMatchController, local: int) -> void:
 	Input.action_press(&"brawl_move_right")
 	await _frames(24)
 	Input.action_release(&"brawl_move_right")
+	if _count == 2 and not _drop:
+		await _frames(2)
+		Input.action_press(&"brawl_drop")
+		Input.action_press(&"brawl_special")
+		await _frames(3)
+		Input.action_release(&"brawl_special")
+		Input.action_release(&"brawl_drop")
 	_check(fight._fighters[local].global_position.x > start + 0.55, "Guest receives its own authoritative movement")
 	var saw_hold := false
+	var saw_field := false
+	var saw_ward := false
 	var chose_throw := false
 	while fight._end_overlay == null:
 		await get_tree().physics_frame
 		saw_hold = saw_hold or fight._fighters[0].net_grab_status == 2
+		saw_field = saw_field or not fight._lan_view._field_nodes.is_empty()
+		saw_ward = saw_ward or fight._fighters[local].special._auras.has(SpellVisual.GREATER)
 		if _count == 2 and not _drop and not chose_throw and fight._fighters[local].net_grab_status == 2:
 			chose_throw = true
 			Input.action_press(&"brawl_aim_up")
@@ -175,6 +194,7 @@ func _guest_assertions(fight: IBMatchController, local: int) -> void:
 			Input.action_release(&"brawl_aim_up")
 	if _count == 2 and not _drop:
 		_check(chose_throw, "The guest sees its hold and chooses Up without another Grab")
+		_check(saw_field and saw_ward, "The guest sees the host's stationary barrier and ward aura")
 	_check(saw_hold, "Guest receives the host's hold presentation")
 	_check(fight._stocks.count(0) == _count - 1 and fight._ended_won == (fight._lan_winner == local), "Guest receives identical terminal stocks and seat-relative outcome")
 	_complete(true, "Guest match complete")

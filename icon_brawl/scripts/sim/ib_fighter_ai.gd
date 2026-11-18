@@ -166,6 +166,9 @@ func decide(me, foe, stage, enabled: bool, delta: float) -> void:
 		special_held = dist > 3.6 and absf(dy) < 1.1 and me.charge_ratio() < (0.38 + 0.1 * difficulty)
 		return
 
+	if _identity_cast(me, foe, dist, dy, to_foe):
+		return
+
 	# Zoners threaten at range when their projectile special is affordable.
 	if me.archetype == "zoner" and me.meter_ratio() >= 0.4 and dist > 3.5 and dist < 12.0 and absf(dy) < 1.1:
 		if _action_cd <= 0.0:
@@ -209,6 +212,37 @@ func decide(me, foe, stage, enabled: bool, delta: float) -> void:
 		move_x = float(-to_foe)
 	if dy > 2.5 and me.is_on_floor() and _coin(0.04):
 		jump_pressed = true
+
+
+func _identity_cast(me, foe, distance: float, height: float, direction: int) -> bool:
+	if me.identity_specials.is_empty() or _action_cd > 0.0 or not me._free_for_recovery():
+		return false
+	var slot := -1
+	if me.archetype == "zoner":
+		if foe.is_attack_active() and distance < 1.65 and difficulty >= 3:
+			slot = 3
+		elif absf(height) < 1.4 and distance >= 3.0 and distance < 8.5:
+			slot = 0 if distance > 4.6 else 1
+		elif height > 1.3 and distance < 1.8:
+			slot = 2
+	elif me.definition.id in [&"tf_slippin_cyd", &"tf_sliding_christian"]:
+		if not me.is_on_floor() and height < -1.6 and distance < 1.0:
+			slot = 3
+		elif distance > 3.0 and distance < 5.0 and absf(height) < 0.8 and _coin(0.10):
+			slot = 1
+	elif me.definition.id == &"il_blademaster_rio" and distance < 1.95:
+		if foe.is_attack_active() and difficulty >= 3:
+			slot = 3
+		elif _coin(0.12):
+			slot = 2 if height > 0.85 else 1
+	if slot < 0 or not me.special.available(me.identity_specials[slot]):
+		return false
+	if slot == 1: move_x = float(direction)
+	up_held = slot == 2
+	down_held = slot == 3
+	_attack_with(2)
+	_action_cd = maxf(_action_cd, 0.70)
+	return true
 
 
 func _beginner_intent(me, distance: float, height: float, direction: int, delta: float) -> void:

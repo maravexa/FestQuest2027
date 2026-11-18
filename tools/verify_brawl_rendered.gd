@@ -123,6 +123,7 @@ func _ready() -> void:
 	await verify_campaign(main)
 	await verify_four_seat_hud(main, cards)
 	await verify_combat_motion(main)
+	await verify_named_casts(main)
 	main.queue_free()
 	await get_tree().create_timer(0.6).timeout
 	for template: Node in UnitModelFactory._cache.values(): template.free()
@@ -355,3 +356,50 @@ func verify_combat_motion(main: IBMainController) -> void:
 		await capture("training-frame-step-and-dummy-%dx%d" % [extent.x, extent.y])
 	main._on_match_finished(&"ib_flatform", false)
 	await settle()
+
+
+func verify_named_casts(main: IBMainController) -> void:
+	var cases := [
+		[&"mg_arch_mage_mara", &"", "mara-charged-ball-lightning", 26],
+		[&"mg_arch_mage_mara", &"brawl_aim_up", "mara-thunderbolt", 14],
+		[&"mg_ice_mage_ram", &"brawl_drop", "ram-ice-ward", 13],
+		[&"mg_fire_mage_mik", &"brawl_aim_up", "mik-fire-disk", 16],
+		[&"mg_heal_mage_misha", &"brawl_drop", "misha-arcane-barrier", 13],
+		[&"tf_slippin_cyd", &"brawl_move_right", "cyd-power-slide", 13],
+		[&"il_blademaster_rio", &"brawl_drop", "rio-counter-parry", 7],
+	]
+	var foe := &"il_empress_rachel"
+	var roster: Array[StringName] = [foe]
+	for sample: Array in cases:
+		if sample[0] not in roster:
+			roster.append(sample[0])
+	for id in roster:
+		CardCollectionMgr.add_card(id, "identity presentation verification")
+	IconBrawlSaveManager.set_deck(roster)
+	get_window().size = Vector2i(1280, 720)
+	for sample: Array in cases:
+		main._start_match({"stage_id": &"ib_flatform", "training": true, "fighter_id": sample[0], "opponent_id": foe})
+		var fight: IBMatchController = main._match_instance
+		var player := fight._fighters[0]
+		check(player.definition.id == sample[0] and player.ability_names().size() == 4, "Named visuals use the production fighter")
+		player.global_position = Vector3(-1.6, 0.08, 0.0)
+		fight._fighters[1].global_position = Vector3(7.0, 0.08, 0.0)
+		fight._camera.fov = 49
+		fight._camera.position = Vector3(-0.4, 2.4, 9.5)
+		fight._camera.get_child(0)._resize()
+		fight.set_process(false)
+		for tick: int in 12:
+			await get_tree().physics_frame
+		var action: StringName = sample[1]
+		if action != &"":
+			Input.action_press(action)
+		Input.action_press(&"brawl_special")
+		for tick: int in int(sample[3]):
+			await get_tree().physics_frame
+		if action != &"":
+			Input.action_release(action)
+		check(player._current_move != null and not player._current_move.kit.is_empty(), "Named cast receives live input")
+		await capture(str(sample[2]))
+		Input.action_release(&"brawl_special")
+		main._on_match_finished(&"ib_flatform", false)
+		await settle()

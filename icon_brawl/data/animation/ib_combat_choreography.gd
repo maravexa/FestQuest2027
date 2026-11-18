@@ -23,6 +23,9 @@ const ATTACKS := {
 	&"shot": ["Spell_Simple_Shoot", "Gun_Shoot", 0.37, 0.96],
 	&"burst": ["Spell_Simple_Shoot", "Interact", 0.42, 0.97, {"chest": Vector3(-13, 0, 0)}],
 	&"spin": ["Melee_Hook", "Kick_Right", 0.43, 0.96, {"chest": Vector3(-9, 14, 9), "left_arm": Vector3(0, 38, 0), "right_arm": Vector3(0, -32, 0)}],
+	&"blade_a": ["Sword_Regular_A", "Punch_Right", 0.38, 0.94],
+	&"blade_b": ["Sword_Regular_B", "Punch_Left", 0.41, 0.94],
+	&"blade_c": ["Sword_Regular_C", "Kick_Right", 0.48, 0.94],
 	&"rise": ["NinjaJump_Start", "Kick_Right", 0.35, 0.97, {"right_arm": Vector3(-46, 0, 0)}],
 }
 

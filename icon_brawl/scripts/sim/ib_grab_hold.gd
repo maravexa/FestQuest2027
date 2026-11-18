@@ -121,7 +121,8 @@ func _pummel() -> void:
 		return
 	_pummels += 1
 	_pummel_gap = PUMMEL_GAP
-	victim.damage_model.add_damage(holder._attack_strength * 0.36)
+	var absorbed: Dictionary = victim.special.absorb(holder._attack_strength * 0.36, false)
+	victim.damage_model.add_damage(absorbed.damage)
 	holder._request_pose(holder.Motion.attack(&"jab", true), PUMMEL_GAP)
 	if holder.match_ctrl != null and holder.match_ctrl.has_method("on_grab"):
 		holder.match_ctrl.on_grab(victim.hurt_center())

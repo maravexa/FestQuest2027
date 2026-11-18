@@ -34,6 +34,7 @@ const BREAK_FX_COLOR: Color = Color(1.0, 0.3, 1.0)
 const GRAB_FX_COLOR: Color = Color(0.75, 0.45, 1.0)
 
 const LocalInput = preload("res://icon_brawl/scripts/input/ib_local_input.gd")
+const SpellVisual = preload("res://icon_brawl/scripts/render/ib_spell_visual.gd")
 const LanView = preload("res://icon_brawl/scripts/net/ib_lan_view.gd")
 const Roster = preload("res://icon_brawl/data/ib_fighter_roster.gd")
 const LanSession = preload("res://icon_brawl/scripts/net/ib_lan_session.gd")
@@ -59,6 +60,9 @@ var _lan_snapshot_tick := 0
 var _projectile_id := 0
 var _builds: Array[Dictionary] = []
 var _projectiles: Array[WeakRef] = []
+var spell_fields: Array[Node3D] = []
+var _field_id := 0
+const FIELD_LIMIT := 12
 var _particle_layer: Control
 var stage_def: IBStageDef = null
 
@@ -271,6 +275,9 @@ func _spawn_fighters() -> void:
 		var center_offset := float(i) - float(cards.size() - 1) * 0.5
 		fighter.global_position = floor_top + Vector3(center_offset * (6.0 if cards.size() == 2 else 3.0), 1.0, 0.0)
 		fighter.seat = i
+		var teams: Array = config.get("teams", [])
+		if i < teams.size() and teams[i] is int:
+			fighter.team = teams[i]
 		fighter.spawn_offset = center_offset * (2.0 if cards.size() == 2 else 1.2)
 		fighter.setup(cards[i], i == 0, self, _stage)
 		if _lan != null and cards.size() > 2:
@@ -774,6 +781,10 @@ static func timeout_winner(stocks: Array, damage: Array) -> int:
 
 
 func _reset_training() -> void:
+	for field: Node3D in spell_fields:
+		if is_instance_valid(field):
+			field.queue_free()
+	spell_fields.clear()
 	for reference: WeakRef in _projectiles:
 		if is_instance_valid(reference.get_ref()): reference.get_ref().queue_free()
 	_projectiles.clear()
@@ -1120,7 +1131,7 @@ func spawn_projectile(owner: IBFighter, hb: Dictionary) -> void:
 			alive.append(reference)
 			if p.owner_fighter == owner: count += 1
 	_projectiles = alive
-	if count >= 4: return
+	if count >= 4 or _projectiles.size() >= LanView.PROJECTILE_LIMIT: return
 	var projectile = load("res://icon_brawl/scripts/sim/ib_projectile.gd").new()
 	_vp.add_child(projectile)
 	projectile.configure(owner,self,hb)
@@ -1142,6 +1153,53 @@ func _present_particle(pos: Vector3, _element: int, id: String) -> void:
 	var effect = load("res://icon_brawl/scripts/render/ib_particle_effect.gd").new()
 	_particle_layer.add_child(effect)
 	effect.configure(preset,pos,_camera,_vp_container)
+
+
+func are_allies(a: IBFighter, b: IBFighter) -> bool:
+	return a == b or (a.team >= 0 and a.team == b.team)
+
+
+func spawn_spell_field(owner: IBFighter, shape: int, center: Vector3, hit: Dictionary, duration: float, healing: bool) -> void:
+	_prune_spell_fields()
+	if spell_fields.size() >= FIELD_LIMIT:
+		return
+	var field = load("res://icon_brawl/scripts/sim/ib_spell_field.gd").new()
+	_vp.add_child(field)
+	_field_id += 1
+	field.network_id = _field_id
+	field.configure(owner, shape, center, hit, duration, healing)
+	spell_fields.append(field)
+
+
+func _prune_spell_fields() -> void:
+	spell_fields.assign(spell_fields.filter(func(field): return is_instance_valid(field) and not field.is_queued_for_deletion()))
+
+
+func resolve_spell_fields(delta: float, resolver: IBCombatResolver) -> void:
+	_prune_spell_fields()
+	for field in spell_fields:
+		field.resolve(delta, resolver, _fighters)
+
+
+func intercept_spell_projectile(shot: Node3D) -> bool:
+	for field in spell_fields:
+		if not is_instance_valid(field) or field.is_queued_for_deletion() or field.shape != SpellVisual.BARRIER or not is_instance_valid(field.caster):
+			continue
+		if are_allies(field.caster, shot.owner_fighter) or field.contains(shot.previous_position):
+			continue
+		var closest := Geometry3D.get_closest_point_to_segment(field.global_position, shot.previous_position, shot.global_position)
+		if field.contains(closest):
+			on_blocked(closest)
+			return true
+	return false
+
+
+func arcane_protects(target: IBFighter, attacker: IBFighter) -> bool:
+	for field in spell_fields:
+		if is_instance_valid(field) and not field.is_queued_for_deletion() and field.shape == SpellVisual.BARRIER and is_instance_valid(field.caster):
+			if are_allies(field.caster, target) and not are_allies(target, attacker) and field.contains(target.hurt_center()) and not field.contains(attacker.hurt_center()):
+				return true
+	return false
 
 
 func resolve_projectiles(resolver: Node) -> void:

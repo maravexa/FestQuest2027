@@ -156,6 +156,12 @@ func attack_direction() -> int:
 	return 0
 
 
+## Aim for the sampled Special edge. Remote input carries the aim from the press
+## even if the direction has been released by the time the host consumes it.
+func special_aim() -> Vector2:
+	return Vector2(float(attack_direction()), move_x)
+
+
 ## Suppress edges from buttons held across modal suspension until released.
 func reset() -> void:
 	move_x = 0.0

@@ -62,3 +62,5 @@ func total_time() -> float:
 @export var recovery_boost: float = 17.0
 @export var hit_count: int = 1
 @export var presentation: Dictionary = {}
+## Trusted data from the built-in identity catalog. Custom presets retain the generic FSM.
+var kit: Dictionary = {}

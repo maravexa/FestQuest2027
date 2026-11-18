@@ -61,7 +61,7 @@ func _physics_process(_delta: float) -> void:
 		for target: IBFighter in _fighters:
 			if target == attacker or not is_instance_valid(target):
 				continue
-			if target.is_invulnerable():
+			if target.is_invulnerable() or (match_ctrl != null and match_ctrl.are_allies(attacker, target)):
 				continue  # i-frames (a dodge) — the strike passes through and the attacker whiffs
 			if attacker.has_hit_this_swing(target):
 				continue
@@ -71,6 +71,7 @@ func _physics_process(_delta: float) -> void:
 		_resolve(connects)
 	if match_ctrl != null and match_ctrl.has_method("resolve_projectiles"):
 		match_ctrl.resolve_projectiles(self)
+		match_ctrl.resolve_spell_fields(_delta, self)
 	for fighter: IBFighter in _fighters:
 		fighter.tick_grab_hold(_delta)
 	_resolve_grabs()
@@ -118,15 +119,42 @@ func _resolve(connects: Array) -> void:
 ## with hit-stop (counter-hit when the target was caught mid-attack); a BLOCKED hit gets a small mutual
 ## freeze (the defender's shieldstun + pushback was applied inside take_hit); a shield BREAK leaves the
 ## attacker free (no freeze) to punish the daze. Records the swing connect and pings the controller for FX.
-func _apply_hit(attacker: IBFighter, hb: Dictionary, target: IBFighter) -> void:
-	var was_attacking: bool = target.is_in_attack()
+func _apply_hit(attacker: IBFighter, hb: Dictionary, target: IBFighter, shot: Node = null) -> bool:
+	var world_pos: Vector3 = hb["world_pos"]
+	var melee: bool = hb.get("attack_source", &"melee") == &"melee"
+	var strength: float = hb["strength"]
+	if melee:
+		attacker.mark_hit(target)
+	if match_ctrl != null and shot == null and match_ctrl.arcane_protects(target, attacker):
+		match_ctrl.on_blocked(world_pos)
+		return false
+	if target.special.parry > 0.0 and melee:
+		target.special.parry = 0.0
+		if not attacker.is_invulnerable():
+			attacker.take_hit(target._attack_strength * 1.45, (attacker.global_position - target.global_position + Vector3.UP * 0.45).normalized(), 1.0, true)
+		if match_ctrl != null:
+			match_ctrl.on_timed_guard(world_pos)
+		return false
+	var defense: Dictionary = target.special.absorb(strength, shot != null)
+	strength = defense.damage
+	if defense.has("ward") and melee:
+		var category: int = defense.ward
+		attacker.special.apply_ailment(attacker, 0.65 if category == 2 else 0.0, 4.0 if category == 3 else 0.0, 0.0)
+	if defense.get("reflect", false) and shot.reflect_from(target):
+		if match_ctrl != null:
+			match_ctrl.on_timed_guard(world_pos)
+		return true
+	if strength <= 0.0:
+		if match_ctrl != null:
+			match_ctrl.on_blocked(world_pos)
+		return false
+	var warded := defense.has("ward")
+	var was_attacking: bool = target.is_in_attack() and not warded
 	var launch: Vector3 = hb["knock_dir"]
 	if hb.get("radial", false):
 		var side := signf(target.global_position.x - attacker.global_position.x)
 		launch = Vector3(side, 0.4, 0.0).normalized()
-	var result: int = target.take_hit(hb["strength"], launch, hb["knock_scale"])
-	attacker.mark_hit(target)
-	var world_pos: Vector3 = hb["world_pos"]
+	var result: int = target.take_hit(strength, launch, hb["knock_scale"], false, warded)
 	if result == IBFighter.HitResult.TIMED_GUARD:
 		attacker.apply_hitstop(0.09)
 		if match_ctrl != null and match_ctrl.has_method("on_timed_guard"):
@@ -141,12 +169,15 @@ func _apply_hit(attacker: IBFighter, hb: Dictionary, target: IBFighter) -> void:
 			match_ctrl.on_shield_break(world_pos)
 	else:
 		attacker.on_move_landed(int(hb["kind"]))  # stale this move so repeating it hits softer
-		attacker.gain_meter_for_dealing(float(hb["strength"]))  # dealing damage builds meter
-		var stop: float = _hitstop_for(float(hb["strength"]), was_attacking)
+		attacker.gain_meter_for_dealing(strength)
+		var kit: Dictionary = hb.get("kit", {})
+		target.special.apply_ailment(target, kit.get("freeze", 0.0), kit.get("burn", 0.0), kit.get("stun", 0.0))
+		var stop: float = _hitstop_for(strength, was_attacking)
 		attacker.apply_hitstop(stop)
 		target.apply_hitstop(stop)
 		if match_ctrl != null and match_ctrl.has_method("on_hit_connected"):
 			match_ctrl.on_hit_connected(world_pos, int(hb["element"]), was_attacking, hb.get("presentation", {}))
+	return false
 
 
 ## Equal-priority clash: both swings cancel and the fighters bounce apart (a mirrored shove), with a brief
@@ -176,7 +207,7 @@ func _resolve_grabs() -> void:
 		var nearest: IBFighter
 		var distance := INF
 		for target: IBFighter in _fighters:
-			if target == grabber or not is_instance_valid(target):
+			if target == grabber or not is_instance_valid(target) or (match_ctrl != null and match_ctrl.are_allies(grabber, target)):
 				continue
 			if target.is_invulnerable() or not target.is_grabbable() or not _overlaps(gb, target):
 				continue
