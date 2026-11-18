@@ -148,8 +148,13 @@ func decide(me, foe, stage, enabled: bool, delta: float) -> void:
 	# On-stage neutral: keep facing the foe (so an attack swings the right way).
 	me.ai_face(to_foe)
 
+	# Charge a ranged special while the foe stays out of punish range.
+	if me._charging and me._current_move.kind == 2:
+		special_held = dist > 3.6 and absf(dy) < 1.1 and me.charge_ratio() < (0.38 + 0.1 * difficulty)
+		return
+
 	# Zoners threaten at range when their projectile special is affordable.
-	if me.fighter_definition.get("archetype") == "zoner" and me.meter_ratio() >= 0.4 and dist > 3.5 and dist < 12.0:
+	if me.archetype == "zoner" and me.meter_ratio() >= 0.4 and dist > 3.5 and dist < 12.0 and absf(dy) < 1.1:
 		if _action_cd <= 0.0:
 			_attack_with(2)
 		return
@@ -179,6 +184,8 @@ func decide(me, foe, stage, enabled: bool, delta: float) -> void:
 
 	# 7. ATTACK — in range and the foe is open: a varied attack (and only if "alert", a difficulty gate).
 	if dist < ATTACK_RANGE and _action_cd <= 0.0 and _alert():
+		up_held = dy > 1.05
+		down_held = not me.is_on_floor() and dy < -0.8
 		_attack_with(_pick_attack(me))
 		return
 
@@ -237,6 +244,7 @@ func _clear_edges() -> void:
 	dodge_pressed = false
 	grab_pressed = false
 	strong_held = false
+	special_held = false
 
 
 func _coin(p: float) -> bool:

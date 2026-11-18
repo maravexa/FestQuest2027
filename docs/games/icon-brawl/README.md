@@ -79,7 +79,7 @@ The landscape touch trial uses eight explicit buttons including independent Jump
 region. Movement no longer triggers Jump; full charge/shield holds remain available. HUD panels
 move above touch regions. Layout/ownership checks and desktop simulations are evidence of routing,
 not physical mobile acceptance. Adjustable layouts and controller-level touch precision are
-not claimed. Fighter authoring is described below. Local versus and online play remain separate future work.
+not claimed. Fighter authoring and LAN play are described below.
 
 ### Verification
 
@@ -153,8 +153,7 @@ message. The backup can be recovered from the profile directory; automatic recov
 Changing profiles requires reopening the editor before saving or testing.
 
 Saved builds appear beside the corresponding Icon in match setup. Both seats support variants
-and mirror matches, with six builds per page. An empty build selection retains the card's existing
-moves, including validated legacy `brawl_moves.json` provider overrides. Custom builds always
+and mirror matches, with six builds per page. An empty build selection uses the card’s default Brawl archetype. Validated legacy `brawl_moves.json` provider overrides retain precedence in solo matches. Custom builds always
 start practice runs. Saving/editing a build does not mutate a live match, source card, other game,
 or another profile. Schema/version, ranges, required slots, preset compatibility and cue IDs are
 validated before execution; missing cue dependencies are shown in the editor and retain their IDs.
@@ -192,7 +191,7 @@ fighter through production match setup. Desktop rendering uses Dummy audio. Phys
 multitouch/Back, USB/Bluetooth controllers, audio listening, broad balance playtests and sustained
 15–20-minute mobile thermal/frame-time acceptance are still outstanding. No phone performance,
 controller-latency, portrait support or full touch precision claim follows from these fixtures.
-Online/rollback and local multiplayer are not included in this authoring implementation.
+
 
 ## Stages and movement recovery
 
@@ -259,3 +258,23 @@ names without ellipsis. The local player supplies ProfileMgr account identity;
 opponents retain explicit fighter identity. Percent, stocks, shield and special
 meter remain Brawl-owned. See the [shared contract](../icon-arena/sky-combat-and-hud.md#shared-hud-identity)
 and `arena_sky_combat --visible` for cross-game/resolution evidence.
+
+
+## Expanded combat
+
+- Hold Down on the ground to crouch. Crouch reduces the body height and movement speed. Down with Weak or Strong attacks low. Add a horizontal direction for longer low-diagonal reach. Two deliberate Down presses still drop through the same one-way platform.
+- Jump and aim Up or Down to strike overhead or spike below. Air drift preserves facing. Attack with the facing direction for a forward air, against it for a back air, or with no direction for a close neutral air. The core strong aerials have distinct hammer and spike timings.
+- Default archetypes use card data. Ranged and spell Icons are zoners (Arch Mage Mara). High-HP melee Icons are heavy (Royal General Daniel). Fast melee Icons and rostered specialists such as Slippin’ Cyd are rushdown. Other melee Icons are all-rounders. Authored builds can set their own archetype, and existing 18-slot builds keep their saved moves. The runtime maps low diagonal to the ground-down slot and neutral/back air to the air-side slot before applying the corresponding geometry.
+- Zoners hold side Special to grow a shot, and release or reach full charge to launch it. The orb and shot use the shared elemental projectile mesh. Charge increases both contact radius and damage. Heavy side Special is a hard-hitting melee breaker with a long startup and recovery. Rushdown side Special is a three-pulse spin that strikes both sides and knocks away from its center. The all-rounder uses an elemental burst. Up-Special retains the once-per-airtime boost. Hit, grab, dodge, drop, tech, and blast decisions remain in the existing simulation.
+- Taunts are grounded and cosmetic. D-pad Up / Right / Down / Left and keyboard 1 / 2 / 3 / 4 select Cheer / Challenge / Bow / Wave. The four actions appear in Brawl’s Controls and can be rebound. Touch movement and attacks use the existing buttons.
+- Skybridge has drifting aurora bands, Flatform a liquid rosette and Crucible mirrored heat currents. Each uses one unlit background quad. The Particle Off setting holds the palette in a static frame.
+
+## LAN play
+
+Use **Multiplayer** in Icon Brawl with the same Brawl build on two devices sharing a LAN. Each player selects an owned built-in Season 25 Icon from their fighter roster. The host chooses one of the three built-in stages and Standard or Quick rules, then selects **Host**. The guest enters the displayed host IPv4 address and selects **Join**. The host selects **Start Match** when the guest is ready. The direct ENet connection uses UDP 27137. The Icons Mini 3D Android preset already includes Internet permission.
+
+The host owns physics, hit arbitration, clock, stocks, and match results. The guest sends bounded control frames with cumulative press counters for packet loss and displays interpolated host snapshots. The transport checks the protocol and a fingerprint of the stage geometry before starting. Opening the menu only suspends that device’s controls. A disconnect ends an active round without awarding progression. LAN rounds do not write progression.
+
+The first LAN release supports one guest, manual IP entry and built-in fighters/stages. Discovery, rollback, online matchmaking, same-device versus, and custom fighter/stage transfer are outside this release. A new match starts from the lobby.
+
+With pinned Godot, run `python3 tools/run_brawl_lan_checks.py --godot <native-godot>`. It runs the production lobby and combat across two real local ENet processes and checks guest control, final state, and clean leave. The Brawl slice includes bounded-input, charge, spin, crouch, aerial direction and synthetic D-pad coverage. Desktop rendered checks cover the lobby, roster, Touch HUD, and all three stages. Verify desktop–Android, physical controller/touch, and sustained mobile performance separately.

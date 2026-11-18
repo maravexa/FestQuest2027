@@ -40,6 +40,10 @@ static func get_move(kind: int, card_id: StringName = &"") -> IBAttackDef:
 	var custom: Dictionary = _card_moves.get(card_id, {})
 	return custom.get(kind, table.get(kind, table[KIND_WEAK]))
 
+static func has_card_move(card_id: StringName, kind: int) -> bool:
+	return _card_moves.get(card_id, {}).has(kind)
+
+
 ## Trusted provider seam: a validated, detached move replaces one card slot for future fighters.
 static func register_card_move(card_id: StringName, move: IBAttackDef, mod_id: StringName = &"") -> bool:
 	if card_id == &"" or not validation_errors(move).is_empty(): return false
@@ -62,7 +66,7 @@ static func validation_errors(move: IBAttackDef) -> Array[String]:
 		if not is_finite(value) or value < 0.0 or value > 10.0: errors.append("Invalid " + field)
 	if move.active <= 0.0 or move.radius <= 0.0: errors.append("Active duration and radius must be positive")
 	if move.priority < 0 or move.priority > 10: errors.append("Invalid priority")
-	if move.delivery not in [&"strike", &"projectile"]: errors.append("Unknown delivery")
+	if move.delivery not in [&"strike", &"projectile", &"spin"]: errors.append("Unknown delivery")
 	if move.hit_count < 1 or move.hit_count > 4: errors.append("Invalid pulse count")
 	if not is_finite(move.dash_speed) or move.dash_speed < 0 or move.dash_speed > 12: errors.append("Invalid dash speed")
 	if not is_finite(move.recovery_boost) or move.recovery_boost < 0 or move.recovery_boost > 24: errors.append("Invalid recovery boost")

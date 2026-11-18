@@ -18,7 +18,12 @@ const PRESETS := {
  "projectile": [0.18,0.06,0.38,1.35,0.8,1.3,0.65,2],
  "recovery": [0.10,0.10,0.35,1.1,0.8,1.0,0.8,2],
  "burst": [0.14,0.10,0.30,1.8,1.0,1.3,1.1,2],
- "multi": [0.15,0.30,0.40,0.45,0.45,1.5,0.85,1]}
+ "multi": [0.15,0.30,0.40,0.45,0.45,1.5,0.85,1],
+ "air_hammer": [0.12,0.11,0.28,1.65,1.0,1.5,0.96,2],
+ "air_spike": [0.17,0.10,0.32,1.48,0.88,0.9,0.81,2],
+ "charge_shot": [0.12,0.06,0.32,1.05,0.78,1.25,0.36,2],
+ "breaker": [0.31,0.09,0.55,2.8,1.05,1.6,1.0,3],
+ "spin": [0.14,0.34,0.37,0.65,0.58,0.0,1.28,2]}
 
 static func slots() -> Array[String]:
  var result: Array[String] = []
@@ -28,7 +33,7 @@ static func slots() -> Array[String]:
  return result
 
 static func allowed(kind: int) -> Array:
- return [["jab","sweep","launcher","aerial"], ["smash","dash","aerial"], ["burst","projectile","recovery","multi"]][clampi(kind,0,2)]
+ return [["jab","sweep","launcher","aerial"], ["smash","dash","aerial","air_hammer","air_spike"], ["burst","projectile","recovery","multi","charge_shot","breaker","spin"]][clampi(kind,0,2)]
 
 static func create(card_id: String, archetype := "all_rounder") -> Dictionary:
  var result := {"version":VERSION,"id":"fighter", "name":"New Fighter", "card_id":card_id,
@@ -43,12 +48,30 @@ static func create(card_id: String, archetype := "all_rounder") -> Dictionary:
    elif direction == 1: preset = "launcher"
    elif direction == 2: preset = "sweep"
   if kind == 2 and direction == 1: preset = "recovery"
-  if archetype == "rushdown" and kind == 1: preset = "dash"
-  if archetype == "zoner" and kind == 2 and direction == 0: preset = "projectile"
-  if archetype == "rushdown" and kind == 2 and direction == 0: preset = "multi"
+  if kind == 1:
+   if int(parts[0]) == 1: preset = "air_spike" if direction == 2 else "air_hammer"
+   elif archetype == "rushdown": preset = "dash"
+  if kind == 2 and direction == 0:
+   match archetype:
+    "zoner": preset = "charge_shot"
+    "heavy": preset = "breaker"
+    "rushdown": preset = "spin"
   result.moves[slot] = {"preset":preset,"damage_scale":1.0,"launch_scale":1.0,
    "cast_particle":"", "hit_particle":"", "cast_sound":"", "hit_sound":""}
  return result
+
+## Core Icons get the same archetype trade-offs as authored fighters.
+static func core_archetype(profile: IconUnitProfile) -> String:
+ if profile.attack_type != Constants.AttackType.MELEE:
+  return "zoner"
+ if profile.hp >= 8:
+  return "heavy"
+ if profile.speed >= 3 or String(profile.definition.id) in [
+  "tf_slippin_cyd", "tf_sliding_christian", "il_blademaster_rio", "sl_assassin_elite_zia",
+  "sl_assassin_elite_jenna", "bc_skydancer_rachel", "bc_skydancer_ruby", "bc_skydancer_janelle"]:
+  return "rushdown"
+ return "all_rounder"
+
 
 static func errors(data: Variant) -> Array[String]:
  var out: Array[String] = []
@@ -94,12 +117,13 @@ static func resolve(data: Dictionary, slot: String) -> IBAttackDef:
  move.startup=p[0]; move.active=p[1]; move.recovery=p[2]
  move.damage_mult=float(p[3])*float(config.damage_scale); move.knockback_scale=float(p[4])*float(config.launch_scale)
  move.reach=p[5]; move.radius=p[6]; move.priority=p[7]
- move.chargeable = config.preset == "smash"
+ move.chargeable = config.preset in ["smash", "charge_shot"]
  move.charge_bonus = 1.0 if move.chargeable else 0.0
- move.delivery = &"projectile" if config.preset == "projectile" else &"strike"
+ if config.preset in ["projectile", "charge_shot"]: move.delivery = &"projectile"
+ if config.preset == "spin": move.delivery = &"spin"
  move.dash_speed = 8.0 if config.preset == "dash" else 0.0
  move.recovery_boost = 19.0 if config.preset == "recovery" else 17.0
- move.hit_count = 3 if config.preset == "multi" else 1
+ move.hit_count = 3 if config.preset in ["multi", "spin"] else 1
  move.presentation = config.duplicate(true)
  return move
 

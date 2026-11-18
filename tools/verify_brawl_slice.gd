@@ -144,6 +144,7 @@ func _ready() -> void:
 	failures += await load("res://tools/verify_brawl_movement.gd").new().run(self)
 	failures += await load("res://tools/verify_brawl_balance.gd").new().run(self)
 	failures += await load("res://tools/verify_brawl_fighters.gd").new().run(self)
+	failures += await load("res://tools/verify_brawl_expansion.gd").new().run(self)
 	await get_tree().create_timer(0.6).timeout
 	for template: Node in UnitModelFactory._cache.values(): template.free()
 	UnitModelFactory._cache.clear()

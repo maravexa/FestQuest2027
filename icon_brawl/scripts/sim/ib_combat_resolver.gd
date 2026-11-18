@@ -118,7 +118,11 @@ func _resolve(connects: Array) -> void:
 ## attacker free (no freeze) to punish the daze. Records the swing connect and pings the controller for FX.
 func _apply_hit(attacker: IBFighter, hb: Dictionary, target: IBFighter) -> void:
 	var was_attacking: bool = target.is_in_attack()
-	var result: int = target.take_hit(hb["strength"], hb["knock_dir"], hb["knock_scale"])
+	var launch: Vector3 = hb["knock_dir"]
+	if hb.get("radial", false):
+		var side := signf(target.global_position.x - attacker.global_position.x)
+		launch = Vector3(side, 0.4, 0.0).normalized()
+	var result: int = target.take_hit(hb["strength"], launch, hb["knock_scale"])
 	attacker.mark_hit(target)
 	var world_pos: Vector3 = hb["world_pos"]
 	if result == IBFighter.HitResult.BLOCKED:
@@ -179,7 +183,7 @@ func _resolve_grabs() -> void:
 ## True when `hb` (an attacker's live hitbox) reaches `target`'s torso point (+0.5 fudge for body width).
 func _overlaps(hb: Dictionary, target: IBFighter) -> bool:
 	var world_pos: Vector3 = hb["world_pos"]
-	var target_point: Vector3 = target.global_position + Vector3(0.0, 0.9, 0.0)
+	var target_point: Vector3 = target.hurt_center()
 	return world_pos.distance_to(target_point) <= float(hb["radius"]) + 0.5
 
 

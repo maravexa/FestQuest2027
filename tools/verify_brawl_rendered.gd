@@ -119,6 +119,7 @@ func _ready() -> void:
 	main._player_build.item_selected.emit(main._player_build.selected)
 	check(main._build_pages[0]==1 and main._player_build.item_count<=9,"More variants reachable without scroll")
 	await verify_recovery_stages(main)
+	await verify_lan_lobby(main, cards.size())
 	main.queue_free()
 	await get_tree().create_timer(0.6).timeout
 	for template: Node in UnitModelFactory._cache.values(): template.free()
@@ -182,3 +183,29 @@ func verify_recovery_stages(main: IBMainController) -> void:
 				match_view._touch.visible = true
 		main._on_match_finished(stage_id,false)
 		await settle()
+
+
+func verify_lan_lobby(main: IBMainController, roster_count: int) -> void:
+	main._main_buttons[2].grab_focus()
+	main._main_buttons[2].pressed.emit()
+	var lobby := main._lan_lobby
+	for extent: Vector2i in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(1024, 600), Vector2i(1024, 768)]:
+		get_window().size = extent
+		var previous_floor := UITextStandard._min_physical_px_cache
+		if extent.x == 1024: UITextStandard._min_physical_px_cache = 20.0
+		await settle()
+		var cards: Array[Button] = lobby._picker.get_visible_entry_buttons()
+		check(cards.size() == roster_count, "LAN shared picker shows all rostered core cards")
+		check(lobby._picker._scroll.get_global_rect().encloses(cards[-1].get_global_rect()), "LAN picker shows its last card without nested scroll")
+		for control: Control in [lobby._host, lobby._join, lobby._address, lobby._back]:
+			check(control.size.y * UITextStandard.canvas_shrink(lobby) >= 47.0, "LAN tap target fits " + str(extent))
+		check(lobby.get_global_rect().encloses(lobby.actions.get_global_rect()), "LAN persistent Back is contained")
+		await capture("lan-lobby-%dx%d" % [extent.x, extent.y])
+		UITextStandard._min_physical_px_cache = previous_floor
+	lobby._address.text = "invalid"
+	lobby._address.text_changed.emit(lobby._address.text)
+	lobby._join.pressed.emit()
+	check("IP address" in lobby._status.text and main._lan._transport == null, "Manual address rejects invalid input before opening a socket")
+	check(main.handle_back(), "LAN screen handles Back")
+	await settle()
+	check(main._lan_lobby == null and main._main_buttons[2].has_focus(), "LAN Back restores Multiplayer focus")

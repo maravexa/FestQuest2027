@@ -14,6 +14,11 @@ extends PanelContainer
 
 ## The Phase-3 match scene (a bare Control + IBMatchController; the world is built in code).
 const MATCH_PATH: String = "res://icon_brawl/scenes/ib_match.tscn"
+const LanSession = preload("res://icon_brawl/scripts/net/ib_lan_session.gd")
+const LanLobby = preload("res://icon_brawl/scripts/ui/ib_lan_lobby.gd")
+
+var _lan: LanSession
+var _lan_lobby: LanLobby
 
 var season_filter: Array = [Constants.Season.S25]
 var context: Dictionary = {}
@@ -47,6 +52,10 @@ var _title_words: Array[Label] = []
 
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
+	_lan = LanSession.new()
+	_lan.name = "BrawlLAN"
+	add_child(_lan)
+	_lan.launch_requested.connect(_start_match)
 	_build_main_menu()
 	_build_setup_screen()
 	_setup.visible = false
@@ -125,7 +134,7 @@ func _build_main_menu() -> void:
 	_main_buttons = preload("res://shared/ui/mini_game_primary_menu.gd").populate(column, &"brawl_menu",
 		func() -> void: preload("res://shared/ui/mini_game_mode_placeholder.gd").open_for(self, "Icon Brawl", "CAMPAIGN", &"brawl_menu"),
 		_show_setup,
-		func() -> void: preload("res://shared/ui/mini_game_mode_placeholder.gd").open_for(self, "Icon Brawl", "MULTIPLAYER", &"brawl_menu"),
+		_show_lan,
 		_show_mods)
 
 
@@ -230,17 +239,9 @@ func _style_fighter_selection(picker: VBoxContainer, color: Color) -> void:
 func _refresh_fighter_choices() -> void:
 	var roster := IconBrawlSaveManager.resolve_roster()
 	var ids: Array[StringName] = []
-	var entries: Array = []
 	for card: CardDefinition in roster:
 		ids.append(card.id)
-		# Detached one-card display decks reuse Quickplay art loading and controller navigation.
-		var display := DeckDefinition.new()
-		display.deck_name = card.card_name
-		display.card_ids = [card.id]
-		display.profile_card_id = card.id
-		display.set_meta("use_local_portrait", true)
-		entries.append({"key": str(card.id), "deck": display, "label": card.card_name,
-			"group_key": -1, "group_label": "Fighters", "seasons": [card.season]})
+	var entries := _fighter_entries(roster)
 	if _fighter_id not in ids: _fighter_id = ids[0] if not ids.is_empty() else &""
 	if _opponent_id not in ids: _opponent_id = ids[mini(1, ids.size()-1)] if not ids.is_empty() else &""
 	_fighter_picker.current_key = str(_fighter_id)
@@ -250,6 +251,20 @@ func _refresh_fighter_choices() -> void:
 	_refresh_build_choices()
 	_fight_button.disabled = ids.is_empty()
 	_fight_button.text = "FIGHT" if not ids.is_empty() else "ADD ICONS TO ROSTER"
+
+
+func _fighter_entries(roster: Array[CardDefinition]) -> Array:
+	var entries: Array = []
+	for card: CardDefinition in roster:
+		# Detached one-card display decks reuse Quickplay art loading and controller navigation.
+		var display := DeckDefinition.new()
+		display.deck_name = card.card_name
+		display.card_ids = [card.id]
+		display.profile_card_id = card.id
+		display.set_meta("use_local_portrait", true)
+		entries.append({"key": str(card.id), "deck": display, "label": card.card_name,
+			"group_key": -1, "group_label": "Fighters", "seasons": [card.season]})
+	return entries
 
 
 func _select_build_page(index: int, seat: int) -> void:
@@ -305,6 +320,28 @@ func _make_stage_option() -> OptionButton:
 # ---------------------------------------------------------------------------
 # Screen switching
 # ---------------------------------------------------------------------------
+
+func _show_lan() -> void:
+	if is_instance_valid(_lan_lobby):
+		return
+	var roster := IconBrawlSaveManager.resolve_roster()
+	roster = roster.filter(LanSession.core_card)
+	_menu.hide()
+	_lan_lobby = LanLobby.new()
+	add_child(_lan_lobby)
+	_lan_lobby.closed.connect(_close_lan_lobby)
+	_lan_lobby.configure(_lan, _fighter_entries(roster))
+
+
+func _close_lan_lobby() -> void:
+	if is_instance_valid(_lan_lobby):
+		_lan_lobby.hide()
+		_lan_lobby.queue_free()
+		_lan_lobby = null
+	_lan.close()
+	_show_main()
+	_main_buttons[2].grab_focus()
+
 
 func _show_main() -> void:
 	_menu.visible = true
@@ -390,6 +427,7 @@ func _start_match(config: Dictionary) -> void:
 	_setup.visible = false
 	if _profile_bar != null:
 		_profile_bar.visible = false
+	if is_instance_valid(_lan_lobby): _lan_lobby.hide()
 	_match_instance = scene.instantiate()
 	_match_instance.rematch_requested.connect(_rematch)
 	add_child(_match_instance)
@@ -409,7 +447,10 @@ func _on_match_finished(stage_id: StringName, won: bool) -> void:
 	if _match_instance != null:
 		_match_instance.queue_free()
 		_match_instance = null
-	_show_main()
+	if is_instance_valid(_lan_lobby):
+		_close_lan_lobby()
+	else:
+		_show_main()
 
 
 # ---------------------------------------------------------------------------
@@ -476,6 +517,8 @@ func handle_back() -> bool:
 	if _mods_instance != null:
 		_on_mods_back()
 		return true
+	if is_instance_valid(_lan_lobby):
+		return _lan_lobby.handle_back()
 	if _setup != null and _setup.visible:
 		_show_main()
 		return true

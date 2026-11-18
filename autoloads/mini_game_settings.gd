@@ -195,6 +195,10 @@ const CONTROLS: Dictionary = {
 		{"action": &"brawl_shield", "label": "Hold Shield / Tap Tech", "category": "Gameplay", "default": KEY_SPACE, "joy": JOY_BUTTON_RIGHT_SHOULDER},
 		{"action": &"brawl_dodge", "label": "Dodge", "category": "Gameplay", "default": KEY_SHIFT, "joy": JOY_BUTTON_LEFT_SHOULDER},
 		{"action": &"brawl_grab", "label": "Grab", "category": "Gameplay", "default": KEY_I, "joy_axis": 4, "joy_value": 1.0},
+		{"action": &"brawl_taunt_up", "label": "Taunt: Cheer", "category": "Gameplay", "default": KEY_1, "joy": JOY_BUTTON_DPAD_UP},
+		{"action": &"brawl_taunt_right", "label": "Taunt: Challenge", "category": "Gameplay", "default": KEY_2, "joy": JOY_BUTTON_DPAD_RIGHT},
+		{"action": &"brawl_taunt_down", "label": "Taunt: Bow", "category": "Gameplay", "default": KEY_3, "joy": JOY_BUTTON_DPAD_DOWN},
+		{"action": &"brawl_taunt_left", "label": "Taunt: Wave", "category": "Gameplay", "default": KEY_4, "joy": JOY_BUTTON_DPAD_LEFT},
 		{"action": &"brawl_pause", "label": "Pause", "category": "Gameplay", "default": KEY_ESCAPE, "joy": JOY_BUTTON_START},
 	],
 }

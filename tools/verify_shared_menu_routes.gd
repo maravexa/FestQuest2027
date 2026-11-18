@@ -43,7 +43,7 @@ func run() -> void:
 					ancestor = ancestor.get_parent()
 			await capture(viewport, path.get_file().get_basename() + "-" + str(dimensions.x) + "x" + str(dimensions.y))
 		if not menu is TCGMainController and not menu is TDMainController:
-			for index: int in [0, 2]:
+			for index: int in ([0] if menu is IBMainController else [0, 2]):
 				actions[index].grab_focus()
 				actions[index].pressed.emit()
 				await frames()
@@ -54,6 +54,13 @@ func run() -> void:
 				placeholder.queue_free()
 				await frames()
 				check(viewport.gui_get_focus_owner() == actions[index], "placeholder restores originating action focus")
+		if menu is IBMainController:
+			actions[2].pressed.emit()
+			await frames()
+			check(menu._lan_lobby != null and menu._lan._transport == null, "Brawl Multiplayer opens an idle LAN lobby")
+			check(menu.handle_back(), "LAN lobby handles Back")
+			await frames()
+			check(menu._lan_lobby == null and viewport.gui_get_focus_owner() == actions[2], "LAN Back restores originating action focus")
 		# Real contextual Mods route, Dev Tools toggle and catalogue round trip.
 		var mods_action: Button = actions.back()
 		mods_action.pressed.emit()

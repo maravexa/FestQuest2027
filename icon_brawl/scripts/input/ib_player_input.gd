@@ -18,6 +18,11 @@ var up_held: bool = false
 var weak_pressed: bool = false
 var strong_pressed: bool = false
 var special_pressed: bool = false
+var special_held := false
+
+const TAUNT_ACTIONS: Array[StringName] = [&"brawl_taunt_up", &"brawl_taunt_right", &"brawl_taunt_down", &"brawl_taunt_left"]
+var taunt_pressed := 0
+var _taunt_bits := 0
 ## Held this frame: the strong button (K). The strong attack is a chargeable smash — held = wind up for more
 ## power, released (or auto at full charge) = swing.
 var strong_held: bool = false
@@ -66,6 +71,7 @@ func poll() -> void:
 	var special_now: bool = Input.is_action_pressed(&"brawl_special")
 	special_pressed = special_now and not _prev_special
 	_prev_special = special_now
+	special_held = special_now
 
 	var strong_now: bool = Input.is_action_pressed(&"brawl_attack_strong")
 	strong_pressed = strong_now and not _prev_strong
@@ -84,6 +90,22 @@ func poll() -> void:
 	shield_pressed = shield_held and not _prev_shield
 	_prev_shield = shield_held
 	_sample_recovery_axes(Input.get_action_strength(&"brawl_drop"), move_x)
+	var taunts := _held_taunts()
+	var edges := taunts & ~_taunt_bits
+	_taunt_bits = taunts
+	taunt_pressed = 0
+	for i: int in TAUNT_ACTIONS.size():
+		if edges & (1 << i):
+			taunt_pressed = i + 1
+			break
+
+
+func _held_taunts() -> int:
+	var bits := 0
+	for i: int in TAUNT_ACTIONS.size():
+		if Input.is_action_pressed(TAUNT_ACTIONS[i]):
+			bits |= 1 << i
+	return bits
 
 
 func _sample_recovery_axes(down_strength: float, horizontal: float) -> void:
@@ -125,6 +147,9 @@ func reset() -> void:
 	weak_pressed = false
 	strong_pressed = false
 	special_pressed = false
+	special_held = false
+	taunt_pressed = 0
+	_taunt_bits = _held_taunts()
 	dodge_pressed = false
 	grab_pressed = false
 	strong_held = false

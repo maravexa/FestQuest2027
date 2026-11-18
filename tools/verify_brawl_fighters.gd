@@ -51,13 +51,14 @@ func run(host: Node) -> int:
  var configured_speed:=player._run_speed
  check(not player.configure_fighter(data) and player._run_speed==configured_speed,"Reconfiguration cannot compound fighter modifiers")
  data.moves["1:2:0"].preset="burst"
- check(player.fighter_definition.moves["1:2:0"].preset=="projectile","Match definition immutable from editor changes")
+ check(player.fighter_definition.moves["1:2:0"].preset=="charge_shot","Match definition immutable from editor changes")
  player.set_physics_process(false);foe.set_physics_process(false)
  player.global_position=Vector3(0,1,0);foe.global_position=Vector3(5,1,0)
  foe._iframe_time=0
  player._set_facing(1);player.add_meter(100)
  await host.get_tree().physics_frame
  player._begin_attack(IBFighter.AttackKind.SPECIAL,IBFighter.AttackDir.SIDE)
+ player._update_charge(0.016)
  player._update_attack_state(0.19)
  check(m._projectiles.size()==1 and player.live_hitbox.is_empty(),"Projectile move creates authoritative projectile only")
  for i: int in 24:await host.get_tree().physics_frame
@@ -75,7 +76,7 @@ func run(host: Node) -> int:
  second._start_swing(Catalog.resolve(multi,"0:2:0"),0,0)
  second._update_attack_state(0.16);second.mark_hit(foe)
  check(second.has_hit_this_swing(foe),"Pulse records victim")
- second._update_attack_state(0.11)
+ second._update_attack_state(second._current_move.active / float(second._current_move.hit_count) + 0.01)
  check(not second.has_hit_this_swing(foe),"Next authored pulse re-arms hit registry")
  var speed:=player._run_speed
  var heavy:=IBFighter.new();m._vp.add_child(heavy);heavy.setup(card,false,m,m._stage);heavy.configure_fighter(Catalog.create(str(card.id),"heavy"));heavy.set_physics_process(false)
