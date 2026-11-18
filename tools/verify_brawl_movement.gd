@@ -74,29 +74,32 @@ func run(parent: Node) -> int:
 	fighter.input.down_held = true
 	fighter.input.down_pressed = true
 	await step(8)
-	check(fighter.is_on_floor() and fighter.global_position.y > 3.9, "Single down and hold do not drop")
-	fighter.input.down_pressed = true
-	await step(1)
-	check(fighter._movement.dropped_platform == 1 and fighter.velocity.y < 0, "Second distinct down drops supporting slab")
+	check(fighter.is_on_floor() and fighter.global_position.y > 3.9, "Crouch stays supported while Down is held")
 	fighter.input.down_held = false
+	await step(1)
+	check(fighter._movement.dropped_platform == 1 and fighter.velocity.y < 0, "A short Down tap drops through exactly its own support")
 	await step(30)
-	check(fighter.is_on_floor() and absf(fighter.global_position.y - 2) < 0.05, "Releasing Down still drops and catches lower slab")
+	check(fighter.is_on_floor() and absf(fighter.global_position.y - 2) < 0.05, "The same tap still catches the lower slab")
 	check(fighter._movement.dropped_platform == -1, "Drop exception retires after clearance")
 	fighter.input.down_pressed = true
-	await step(25)
-	fighter.input.down_pressed = true
+	fighter.input.down_held = true
+	await step(20)
+	fighter.input.down_held = false
 	await step(1)
-	check(fighter.is_on_floor(), "Late second down starts a new pair")
+	check(fighter.is_on_floor(), "Releasing a held crouch preserves the one-way floor")
+	fighter.input.down_pressed = true
+	fighter.input.down_held = true
+	await step(1)
 	fighter.clear_buffered_input()
-	fighter.input.down_pressed = true
+	fighter.input.down_held = false
 	await step(1)
-	check(fighter.is_on_floor(), "Reset invalidates prior tap pair")
+	check(fighter.is_on_floor(), "Reset invalidates an uncompleted tap")
 	await fixture(flat, Vector3(0, 0.02, 0))
 	await step(3)
 	for i: int in 2:
 		fighter.input.down_pressed = true
 		await step(3)
-	check(fighter.is_on_floor() and fighter._movement.dropped_platform == -1, "Double-down never disables solid ground")
+	check(fighter.is_on_floor() and fighter._movement.dropped_platform == -1, "A Down tap never disables solid ground")
 	await fixture(soft_stage(), Vector3(0, 2.2, 0))
 	fighter.velocity.y = 5.0 # Head above the upper slab, feet below; apex must not catch its underside.
 	await step(30)
@@ -294,7 +297,7 @@ func run(parent: Node) -> int:
 	fighter.input = IBFighterAI.new()
 	fighter.input.set_difficulty(4)
 	await step(30)
-	check(fighter.global_position.y < 3.0, "Actual AI physics deliberately double-drops toward a lower foe")
+	check(fighter.global_position.y < 3.0, "Actual AI physics drops through a slab toward a lower foe")
 	await fixture(crucible, Vector3(6, 11.02, 0))
 	await step(3)
 	target = IBFighter.new()

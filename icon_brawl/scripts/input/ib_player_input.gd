@@ -10,7 +10,7 @@ var move_x: float = 0.0
 ## Edge-triggered jump request (true only on the frame W goes down).
 var jump_pressed: bool = false
 var jump_held := false
-## Held Down aims/fast-falls; separate deliberate press edges drive the double-down drop.
+## Held Down aims/fast-falls; a brief tap and release drops through one-way platforms.
 var down_held: bool = false
 ## Held this frame: up — the independent "up" attack-direction modifier.
 var up_held: bool = false
@@ -38,9 +38,11 @@ var grab_pressed: bool = false
 ## Deliberate recovery gestures, shared by keyboard/pad/touch (AI supplies the same intents).
 const GESTURE_PRESS := 0.55
 const GESTURE_RELEASE := 0.25
+var up_pressed := false
 var down_pressed := false
 var shield_pressed := false
 var horizontal_pressed := 0
+var _up_latched := false
 var _down_latched := false
 var _horizontal_latched := 0
 var _prev_shield := false
@@ -58,8 +60,10 @@ var _prev_grab: bool = false
 func poll() -> void:
 	move_x = _horizontal_axis()
 
-	up_held = _pressed(&"brawl_aim_up")
-	down_held = _pressed(&"brawl_drop")
+	var up_strength := _strength(&"brawl_aim_up")
+	var down_strength := _strength(&"brawl_drop")
+	up_held = up_strength >= GESTURE_RELEASE
+	down_held = down_strength >= GESTURE_RELEASE
 
 	var jump_now: bool = _pressed(&"brawl_jump")
 	jump_pressed = jump_now and not _prev_jump
@@ -91,7 +95,7 @@ func poll() -> void:
 	shield_held = _pressed(&"brawl_shield")
 	shield_pressed = shield_held and not _prev_shield
 	_prev_shield = shield_held
-	_sample_recovery_axes(_strength(&"brawl_drop"), move_x)
+	_sample_recovery_axes(down_strength, move_x, up_strength)
 	var taunts := _held_taunts()
 	var edges := taunts & ~_taunt_bits
 	_taunt_bits = taunts
@@ -122,7 +126,12 @@ func _horizontal_axis() -> float:
 	return _strength(&"brawl_move_right") - _strength(&"brawl_move_left")
 
 
-func _sample_recovery_axes(down_strength: float, horizontal: float) -> void:
+func _sample_recovery_axes(down_strength: float, horizontal: float, up_strength := 0.0) -> void:
+	if up_strength < GESTURE_RELEASE:
+		_up_latched = false
+	up_pressed = up_strength >= GESTURE_PRESS and not _up_latched
+	if up_pressed:
+		_up_latched = true
 	down_pressed = false
 	horizontal_pressed = 0
 	if down_strength < GESTURE_RELEASE: _down_latched = false
@@ -150,10 +159,12 @@ func attack_direction() -> int:
 ## Suppress edges from buttons held across modal suspension until released.
 func reset() -> void:
 	move_x = 0.0
+	up_pressed = false
 	down_pressed = false
 	shield_pressed = false
 	horizontal_pressed = 0
 	_prev_shield = _pressed(&"brawl_shield")
+	_up_latched = _strength(&"brawl_aim_up") >= GESTURE_RELEASE
 	_down_latched = _strength(&"brawl_drop") >= GESTURE_RELEASE
 	var horizontal := _horizontal_axis()
 	_horizontal_latched = int(signf(horizontal)) if absf(horizontal) >= GESTURE_RELEASE else 0

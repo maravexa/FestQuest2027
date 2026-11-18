@@ -39,14 +39,26 @@ static func attach(animator: HumanoidAnimator) -> void:
 		var accents := _accents(skeleton, spec[4] if spec.size() > 4 else {})
 		if spec.size() > 5:
 			_point_strike(skeleton, source, spec[2] * source.length, spec[5], accents)
-		library.add_animation(_segment_name(style, false), _segment(source, 0.0, spec[2], spec[2], accents))
-		library.add_animation(_segment_name(style, true), _segment(source, spec[2], spec[3], spec[2], accents))
+		var windup := _segment(source, 0.0, spec[2], spec[2], accents)
+		var follow := _segment(source, spec[2], spec[3], spec[2], accents)
+		if style == &"sweep":
+			_plant_sweep(windup, skeleton)
+			_plant_sweep(follow, skeleton)
+		library.add_animation(_segment_name(style, false), windup)
+		library.add_animation(_segment_name(style, true), follow)
 	for style: StringName in Choreography.ACTIONS:
 		var spec: Array = Choreography.ACTIONS[style]
 		var source := _source(player, spec[0 if mannequin else 1])
 		if source != null:
 			var accents := _accents(skeleton, spec[2] if spec.size() > 2 else {})
-			library.add_animation(style, _segment(source, 0.0, 1.0, 0.52, accents))
+			var contact: float = spec[4] if spec.size() > 4 else 0.52
+			if spec.size() > 3:
+				_point_strike(skeleton, source, contact * source.length, spec[3], accents)
+			var sustained := spec.size() > 4
+			var clip := _segment(source, contact, contact, contact, accents) if sustained else _segment(source, 0.0, 1.0, contact, accents)
+			if sustained:
+				clip.length = 0.08
+			library.add_animation(style, clip)
 	if not library.get_animation_list().is_empty():
 		player.add_animation_library(LIBRARY, library)
 
@@ -140,6 +152,55 @@ static func _bone_index(skeleton: Skeleton3D, alias: String) -> int:
 		if index >= 0:
 			return index
 	return -1
+
+
+## The slide source carries root lift. Bake the lowest boot joint to the rig's standing
+## floor height after stripping root travel, so the ground move stays planted.
+static func _plant_sweep(clip: Animation, skeleton: Skeleton3D) -> void:
+	var feet: Array[int] = []
+	var hips := skeleton.find_bone("pelvis")
+	if hips < 0:
+		hips = skeleton.find_bone("Hips")
+	for joint: String in ["foot_l", "foot_r", "ball_l", "ball_r", "Foot.L", "Foot.R", "Toe.L", "Toe.R"]:
+		var bone := skeleton.find_bone(joint)
+		if bone >= 0:
+			feet.append(bone)
+	if hips < 0 or feet.is_empty():
+		return
+	var positions := {}
+	var rotations := {}
+	for track: int in clip.get_track_count():
+		var bone := skeleton.find_bone(clip.track_get_path(track).get_subname(0))
+		if clip.track_get_type(track) == Animation.TYPE_POSITION_3D:
+			positions[bone] = track
+		elif clip.track_get_type(track) == Animation.TYPE_ROTATION_3D:
+			rotations[bone] = track
+	if not positions.has(hips):
+		return
+	var rest_floor := INF
+	for foot: int in feet:
+		rest_floor = minf(rest_floor, skeleton.get_bone_global_rest(foot).origin.y)
+	var hip_track: int = positions[hips]
+	var pose: Array[Transform3D] = []
+	pose.resize(skeleton.get_bone_count())
+	for key: int in clip.track_get_key_count(hip_track):
+		var time := clip.track_get_key_time(hip_track, key)
+		for bone: int in skeleton.get_bone_count():
+			var transform := skeleton.get_bone_rest(bone)
+			if rotations.has(bone):
+				transform.basis = Basis(clip.rotation_track_interpolate(rotations[bone], time)).scaled(transform.basis.get_scale())
+			if positions.has(bone):
+				transform.origin = clip.position_track_interpolate(positions[bone], time)
+			var parent := skeleton.get_bone_parent(bone)
+			pose[bone] = transform if parent < 0 else pose[parent] * transform
+		var lowest := INF
+		for foot: int in feet:
+			lowest = minf(lowest, pose[foot].origin.y)
+		var root := skeleton.get_bone_parent(hips)
+		var correction := Vector3.UP * clampf(rest_floor - lowest, -0.9, 0.35)
+		if root >= 0:
+			correction = pose[root].basis.inverse() * correction
+		clip.track_set_key_value(hip_track, key, clip.track_get_key_value(hip_track, key) + correction)
 
 
 static func _segment(source: Animation, start: float, finish: float, contact: float, accents: Dictionary) -> Animation:

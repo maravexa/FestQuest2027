@@ -12,7 +12,7 @@ const INACTIVE := 64
 const AXIS_RANGE := 127
 const FRESH_MS := 250
 const HEADER_SIZE := 3
-const COUNTER_COUNT := 14
+const COUNTER_COUNT := 15
 const COUNTER_WRAP := 256
 
 var inactive := true
@@ -50,7 +50,7 @@ func encode(enabled: bool) -> PackedInt32Array:
 	var edges: Array[bool] = [jump_pressed, weak_pressed, strong_pressed, special_pressed,
 		dodge_pressed, grab_pressed, down_pressed, shield_pressed, horizontal_pressed == -1,
 		horizontal_pressed == 1, taunt_pressed == 1, taunt_pressed == 2, taunt_pressed == 3,
-		taunt_pressed == 4]
+		taunt_pressed == 4, up_pressed]
 	for i: int in COUNTER_COUNT:
 		if edges[i]:
 			_outgoing[HEADER_SIZE + i] = (_outgoing[HEADER_SIZE + i] + 1) % COUNTER_WRAP
@@ -105,6 +105,7 @@ func poll() -> void:
 	for i: int in 4:
 		if _edge(10 + i):
 			taunt_pressed = i + 1
+	up_pressed = _edge(14)
 
 
 func _edge(index: int) -> bool:

@@ -212,10 +212,10 @@ roof/exterior play; blast bounds still adjudicate KOs after escaping the enclosu
 For the same authored rectangle, a one-way slab is one third the equivalent solid thickness.
 The original top surface stays fixed; runtime mesh, collision and stage-editor preview share
 `IBStage.effective_rect`. Each fighter independently collides with a one-way top only while
-descending from above. Fast-fall does not disable the layer. Double Down means two distinct
-presses within 380 ms while freely standing on the same one-way support. The second press
-starts a downward drop, consumes the pair and ignores only that support until the feet are
-safely below the slab (or clear horizontally); the ordinary above-surface gate then takes over.
+descending from above. Fast-fall does not disable the layer. A single Down tap, released
+within 240 ms on the same one-way support, starts a drop. Holding Down crouches. A simultaneous
+attack, jump or defensive press cancels the pending tap. The drop ignores only that support
+until the feet are safely below the slab or clear it horizontally.
 Lower platforms still catch the fighter. Solid floors never drop through. Aerial fighters
 can pass over opponents without landing on their bodies.
 
@@ -239,11 +239,11 @@ combat commitment, KO or respawn. Exposed ledges are clearance-filtered and dedu
 Crucible's internal seams cannot be grabbed.
 
 Player/controller/touch gestures use 0.55 press / below-0.25 release hysteresis, independent
-of the ordinary movement deadzone. Touch uses Down–center–Down and away drags, with an
+of the ordinary movement deadzone. Touch uses a Down flick back to center and away drags, with an
 independent Shield finger. Recovery edges survive hit-stop and their timers freeze with it.
 Pause/focus loss, disconnect and reset clear player and AI gesture buffers, contact grace and
 drop exceptions. AI anticipates post-stun impacts with bounded difficulty-sensitive attempts,
-uses the same wall-jump eligibility, double-drops toward lower foes and exits solid roofs
+uses the same wall-jump eligibility, drops toward lower foes and exits solid roofs
 through useful edges while suppressing accidental ledge regrabs.
 
 `verify_brawl_movement.gd`, included in `brawl_slice`, runs 66 assertions using actual fighter physics for drops,
@@ -270,8 +270,8 @@ and `arena_sky_combat --visible` for cross-game/resolution evidence.
 
 - Hold Down on the ground to crouch. Crouch reduces the body height and movement speed. Down with Weak or Strong attacks low. Add a horizontal direction for longer low-diagonal reach. Two deliberate Down presses still drop through the same one-way platform.
 - Jump and aim Up or Down to strike overhead or spike below. Air drift preserves facing. Attack with the facing direction for a forward air, against it for a back air, or with no direction for a close neutral air. The core strong aerials have distinct hammer and spike timings.
-- Default archetypes use card data. Ranged and spell Icons are zoners (Arch Mage Mara). High-HP melee Icons are heavy (Royal General Daniel). Fast melee Icons and rostered specialists such as Slippin’ Cyd are rushdown. Other melee Icons are all-rounders. Authored builds can set their own archetype, and existing 18-slot builds keep their saved moves. The runtime maps low diagonal to the ground-down slot and neutral/back air to the air-side slot before applying the corresponding geometry.
-- Zoners hold side Special to grow a shot, and release or reach full charge to launch it. The orb and shot use the shared elemental projectile mesh. Charge increases both contact radius and damage. Heavy side Special is a hard-hitting melee breaker with a long startup and recovery. Rushdown side Special is a three-pulse spin that strikes both sides and knocks away from its center. The all-rounder uses an elemental burst. Up-Special retains the once-per-airtime boost. Hit, grab, dodge, drop, tech, and blast decisions remain in the existing simulation.
+- Default archetypes use card data. Ranged and spell Icons are zoners (Arch Mage Mara). High-HP melee Icons are heavy (Royal General Daniel). Fast melee Icons and rostered specialists such as Slippin’ Cyd are rushdown. Other melee Icons are all-rounders. Authored builds can set their own archetype, and existing 18-slot builds keep their saved moves. The runtime maps low diagonal to the ground-down slot and neutral/back air to the air-side slot before applying the corresponding geometry. The low-diagonal attack plays a grounded slide and advances only during contact.
+- Zoners hold side Special to grow a shot, and release or reach full charge to launch it. The orb and shot use the shared elemental projectile mesh. Charge increases both contact radius and damage. Heavy side Special is a hard-hitting melee breaker with a long startup and recovery. Rushdown side Special is a three-pulse spin that strikes both sides and knocks away from its center. The all-rounder uses an elemental burst. Empty-meter fighters get one weaker Special per airtime. Full-power Specials spend 40% meter. Up-Special also gives one upward boost per airtime. Hit, grab, dodge, drop, tech, and blast decisions remain in the existing simulation.
 - Taunts are grounded and cosmetic. D-pad Up / Right / Down / Left and keyboard 1 / 2 / 3 / 4 select Cheer / Challenge / Bow / Wave. The four actions appear in Brawl’s Controls and can be rebound. Touch movement and attacks use the existing buttons.
 - Skybridge has drifting aurora bands, Flatform a liquid rosette and Crucible mirrored heat currents. Each uses one unlit background quad. The Particle Off setting holds the palette in a static frame.
 
@@ -291,8 +291,11 @@ using ordinary Brawl settlement.
 
 Press Grab to catch a nearby opponent, including one holding Shield. A catch does no
 damage by itself. Press Weak while holding to pummel. A hold allows up to three pummels
-with a 220 ms interval. Press Grab again to throw, aiming forward, back, up or down.
-A grabbed fighter can escape with four fresh button presses or stick flicks. At most one
+with a 220 ms interval. Return to neutral after the catch, then tap or flick forward,
+back, up or down to throw. A direction held through the catch or a pummel waits for a
+fresh input. A back throw releases behind the holder where there is space, with temporary
+collision clearance between the pair. A grabbed fighter can escape with four fresh
+button presses or stick flicks. At most one
 press counts per 85 ms. Escape wins a same-tick throw. A hold also expires after 1.2 s.
 A clean third-party hit, a blocked follow path, a KO or a departure releases the pair.
 Released fighters have 400 ms of protection from another grab.

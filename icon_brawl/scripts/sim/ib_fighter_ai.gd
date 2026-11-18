@@ -39,8 +39,6 @@ var _action_cd: float = 0.0
 var _last_attack: int = -1
 var _easy_opening := 0.0
 var _tech_cd := 0.0
-var _drop_delay := 0.0
-var _drop_support := -1
 var _descent_platform := -1
 var _descent_direction := 0
 
@@ -62,7 +60,6 @@ func attack_direction() -> int:
 func decide(me, foe, stage, enabled: bool, delta: float) -> void:
 	_clear_edges()
 	_tech_cd = maxf(0.0, _tech_cd - delta)
-	_drop_delay = maxf(0.0, _drop_delay - delta)
 	if _action_cd > 0.0:
 		_action_cd -= delta
 	# Held intents reset each frame, recomputed below.
@@ -120,18 +117,11 @@ func decide(me, foe, stage, enabled: bool, delta: float) -> void:
 		move_x = float(horizontal_pressed)
 		return
 
-	# Deliberately tap down twice when the opponent is below our one-way support.
+	# A fresh tap takes the one-way route to an opponent below.
 	var support: int = me._movement.support_index(me)
 	if support >= 0 and stage.stage_def.is_pass_through(support) and dy < -2.0:
-		if _drop_support != support:
-			_drop_support = support
-			_drop_delay = 0.12
-			down_pressed = true
-		elif _drop_delay <= 0.0:
-			down_pressed = true
-			_drop_support = -1
+		down_pressed = true
 		return
-	_drop_support = -1
 	if support > 0 and not stage.stage_def.is_pass_through(support) and dy < -2.0:
 		var roof: Vector4 = stage.platform_rect(support)
 		var floor_x: float = stage.main_floor_top().x
@@ -279,6 +269,7 @@ func _alert() -> bool:
 
 ## Clear the one-shot edge intents at the start of each decision (set true only when committing).
 func _clear_edges() -> void:
+	up_pressed = false
 	down_pressed = false
 	shield_pressed = false
 	horizontal_pressed = 0
@@ -307,8 +298,6 @@ func _stage_floor_y(stage) -> float:
 func reset() -> void:
 	super.reset()
 	_tech_cd = 0.0
-	_drop_delay = 0.0
-	_drop_support = -1
 	_action_cd = 0.0
 	_easy_opening = 0.0
 	_descent_platform = -1

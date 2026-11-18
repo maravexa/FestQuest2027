@@ -24,10 +24,12 @@ func run(host: Node) -> int:
 	Input.action_press(&"brawl_attack_weak")
 	await _frames(host, 2)
 	check(fighter._current_attack_dir == Direction.LOW_DIAGONAL and fighter._swing_grounded, "Ground Down + Right + Weak selects the low diagonal")
+	var slide_start := fighter.global_position.x
 	Input.action_release(&"brawl_attack_weak")
 	Input.action_release(&"brawl_move_right")
 	Input.action_release(&"brawl_drop")
 	await _frames(host, 22)
+	check(fighter.global_position.x > slide_start + 0.22 and fighter.is_on_floor(), "The low diagonal drives a short grounded slide")
 	Input.action_press(&"brawl_jump")
 	await _frames(host, 2)
 	Input.action_release(&"brawl_jump")
@@ -100,6 +102,7 @@ func run(host: Node) -> int:
 	view.queue_free()
 	await host.get_tree().process_frame
 	await _verify_live_regressions(host)
+	await _verify_directional_grab_and_cast(host)
 	print("BRAWL EXPANSION: %d checks; %d failures" % [checks, failures])
 	return failures
 
@@ -121,11 +124,13 @@ func _verify_live_regressions(host: Node) -> void:
 	await _frames(host, 19)
 	check(player.is_on_floor(), "Holding keyboard Down crouches without dropping")
 	_key(KEY_S, false)
-	await _frames(host, 2)
+	await _frames(host, 5)
+	check(player.is_on_floor(), "Releasing a held keyboard crouch keeps the shelf")
 	_key(KEY_S, true)
-	await _frames(host, 6)
+	await _frames(host, 5)
 	_key(KEY_S, false)
-	check(player.global_position.y < shelf_top - 0.15 and not player.is_on_floor(), "Two real Down presses at a beginner pace drop through Skybridge")
+	await _frames(host, 8)
+	check(player.global_position.y < shelf_top - 0.15 and not player.is_on_floor(), "One keyboard Down tap drops through Skybridge")
 
 	player.respawn()
 	player.global_position = Vector3(0.0, shelf_top + 0.1, 0.0)
@@ -133,11 +138,8 @@ func _verify_live_regressions(host: Node) -> void:
 	_pad_y(0.9)
 	await _frames(host, 5)
 	_pad_y(0.0)
-	await _frames(host, 3)
-	_pad_y(0.9)
-	await _frames(host, 7)
-	_pad_y(0.0)
-	check(player.global_position.y < shelf_top - 0.15 and not player.is_on_floor(), "Two controller stick flicks drop the fighter through the actual shelf")
+	await _frames(host, 8)
+	check(player.global_position.y < shelf_top - 0.15 and not player.is_on_floor(), "One controller stick flick drops the fighter through the actual shelf")
 
 	player.respawn()
 	player.global_position = Vector3(0.0, floor + 0.05, 0.0)
@@ -230,6 +232,90 @@ func _verify_live_regressions(host: Node) -> void:
 	await host.get_tree().process_frame
 
 
+func _verify_directional_grab_and_cast(host: Node) -> void:
+	var view := IBMatchController.new()
+	host.add_child(view)
+	view.setup({"stage_id": &"ib_skybridge", "training": true, "fighter_id": &"tf_slippin_cyd", "opponent_id": &"il_empress_rachel"})
+	var player := view._fighters[0]
+	var foe := view._fighters[1]
+	var floor := view._stage.main_floor_top().y
+	foe.global_position = Vector3(0.85, floor + 0.05, 0)
+	player.global_position = Vector3(-0.4, floor + 0.05, 0)
+	player._set_facing(1)
+	await _frames(host, 12)
+	_key(KEY_I, true)
+	await _frames(host, 2)
+	_key(KEY_I, false)
+	await _frames(host, 10)
+	check(foe._held_by == player and foe.damage_model.damage_percent == 0.0, "The real Grab button catches without immediately throwing")
+	check(player.net_pose == &"brawl/grab_hold" and foe.net_pose == &"brawl/grabbed", "Both fighters present dedicated grab poses when held")
+	_key(KEY_J, true)
+	await _frames(host, 2)
+	_key(KEY_J, false)
+	check(foe._held_by == player and foe.damage_model.damage_percent > 0, "A real Weak press pummels without releasing")
+	await _frames(host, 16)
+	var grip_x := player.global_position.x
+	_key(KEY_A, true)
+	await _frames(host, 4)
+	_key(KEY_A, false)
+	await _frames(host, 9)
+	check(foe._held_by == null and foe.global_position.x < grip_x - 0.75, "Back input alone throws the victim behind the holder")
+	check(absf(player.global_position.x - grip_x) < 0.10, "The back throw keeps the holder planted")
+
+	player.respawn()
+	foe.respawn()
+	foe._iframe_time = 0.0
+	foe.global_position = Vector3(0.85, floor + 0.05, 0)
+	player.global_position = Vector3(-0.4, floor + 0.05, 0)
+	player._set_facing(1)
+	_key(KEY_S, true)
+	await _frames(host, 11)
+	_key(KEY_I, true)
+	await _frames(host, 2)
+	_key(KEY_I, false)
+	await _frames(host, 14)
+	check(foe._held_by == player, "A direction held while catching does not accidentally throw")
+	_key(KEY_S, false)
+	await _frames(host, 3)
+	_key(KEY_UP, true)
+	await _frames(host, 2)
+	_key(KEY_UP, false)
+	check(foe._held_by == null and foe.velocity.y > 0.0, "A fresh Up input throws upward after returning to neutral")
+
+	player.respawn()
+	player.global_position = Vector3(-1, floor + 0.05, 0)
+	foe.set_physics_process(false)
+	await _frames(host, 12)
+	_key(KEY_W, true)
+	await _frames(host, 3)
+	_key(KEY_L, true)
+	await _frames(host, 3)
+	_key(KEY_L, false)
+	check(player._current_move != null and player._current_move.kind == IBFighter.AttackKind.SPECIAL and not player._swing_grounded, "The real Special button starts an air move with an empty meter")
+	foe._iframe_time = 0.0
+	var prior_damage := foe.damage_model.damage_percent
+	for frame: int in 20:
+		if foe.damage_model.damage_percent > prior_damage:
+			break
+		foe.global_position = player.global_position + Vector3(0.72, 0.0, 0.0)
+		await host.get_tree().physics_frame
+	check(foe.damage_model.damage_percent > prior_damage, "An empty-meter airborne Special hits through the live combat resolver")
+	_key(KEY_W, false)
+
+	player.respawn()
+	var shelf := view._stage.platform_rect(3)
+	var top := shelf.y + shelf.w
+	player.global_position = Vector3(0, top + 0.1, 0)
+	await _frames(host, 10)
+	_key(KEY_S, true)
+	await _frames(host, 5)
+	_key(KEY_S, false)
+	await _frames(host, 8)
+	check(player.global_position.y < top - 0.15 and not player.is_on_floor(), "One physical Down tap drops through the built-in Skybridge shelf")
+	view.queue_free()
+	await host.get_tree().process_frame
+
+
 func _key(code: int, pressed: bool) -> void:
 	var event := InputEventKey.new()
 	event.keycode = code
@@ -250,7 +336,10 @@ func _pad_y(value: float) -> void:
 
 func _verify_input_transport() -> void:
 	var stream := Stream.new()
-	var bad := PackedInt32Array([1, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+	var bad := PackedInt32Array()
+	bad.resize(Stream.HEADER_SIZE + Stream.COUNTER_COUNT)
+	bad[0] = 1
+	bad[1] = 128
 	var now := Time.get_ticks_msec()
 	check(not stream.accept(bad, now, 1), "LAN rejects out-of-range axes")
 	bad[1] = 127
@@ -259,12 +348,13 @@ func _verify_input_transport() -> void:
 	var good := bad.duplicate()
 	good[0] = 2
 	good[3] = 1
+	good[Stream.HEADER_SIZE + Stream.COUNTER_COUNT - 1] = 1
 	check(stream.accept(good, now, 1), "LAN counter survives one skipped input datagram")
 	check(not stream.accept(good, now, 2), "LAN rejects a replayed sequence")
 	stream.poll()
-	check(stream.jump_pressed and is_equal_approx(stream.move_x, 1.0), "LAN claims one validated edge and held state")
+	check(stream.jump_pressed and stream.up_pressed and is_equal_approx(stream.move_x, 1.0), "LAN claims one validated edge and held state")
 	stream.poll()
-	check(not stream.jump_pressed, "LAN never replays a consumed edge")
+	check(not stream.jump_pressed and not stream.up_pressed, "LAN never replays a consumed edge")
 	good[0] = 3
 	check(not stream.accept(good, now, 1), "LAN bounds ingress to one frame per physics tick")
 	check(stream.accept(good, now - Stream.FRESH_MS - 1, 2), "LAN tracks an accepted packet timestamp")

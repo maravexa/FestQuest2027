@@ -18,7 +18,8 @@ The new clip cuts and authored accent keyframes in that file are dedicated under
 HumanoidAnimator and the Brawl runtime continue to use the project's code license.
 
 The Brawl library samples rotation and pelvis height, removes horizontal and root travel, and adds
-small pose accents through each rig's rest axes. Each attack has a separate windup and follow-through
+small pose accents through each rig's rest axes. The slide grounds the lowest boot joint, and the
+paired grab poses hold sampled CC0 stances with authored arm positions. Each attack has a separate windup and follow-through
 whose boundary is the simulation's first active tick. Names represent move families, so authored
 fighters use the same poses and retain their own damage, timing, cues and collision. The default
 humanoid uses the already-merged UAL clips. The legacy humanoid uses its baked clips. Nonhumanoid

@@ -26,7 +26,7 @@ const ATTACKS := {
 	&"rise": ["NinjaJump_Start", "Kick_Right", 0.35, 0.97, {"right_arm": Vector3(-46, 0, 0)}],
 }
 
-## Each row lists the UAL source, UAC source and optional accents centered in the clip.
+## Each row lists the UAL and UAC sources, optional accents, limb aims, and a sustained sample fraction.
 const ACTIONS := {
 	&"spot_dodge": ["Shield_OneShot", "HitRecieve", {"chest": Vector3(-23, 12, 0)}],
 	&"air_dodge": ["Jump_Start", "Roll", {"right_leg": Vector3(-28, 0, 0), "left_leg": Vector3(-36, 0, 0)}],
@@ -34,7 +34,14 @@ const ACTIONS := {
 	&"climb": ["NinjaJump_Land", "Interact"],
 	&"land": ["Jump_Land", "Interact", {"chest": Vector3(13, 0, 0)}],
 	&"guard": ["Shield_OneShot", "HitRecieve_2"],
-	&"catch": ["Interact", "Interact", {"chest": Vector3(18, 0, 0)}],
+	&"catch": ["Interact", "Interact", {"chest": Vector3(18, 0, 0)},
+		{"right_arm": Vector3(0.24, -0.12, 1), "left_arm": Vector3(-0.24, -0.12, 1)}],
+	&"grab_hold": ["Interact", "Interact", {"chest": Vector3(14, -7, 0)},
+		{"right_arm": Vector3(0.26, -0.08, 1), "right_forearm": Vector3(-0.10, 0.03, 1),
+			"left_arm": Vector3(-0.26, -0.06, 1), "left_forearm": Vector3(0.10, 0.03, 1)}, 0.52],
+	&"grabbed": ["Shield_OneShot", "HitRecieve", {"chest": Vector3(-24, 8, 0)},
+		{"right_arm": Vector3(0.42, -0.30, 1), "right_forearm": Vector3(0.12, 0.80, 1),
+			"left_arm": Vector3(-0.42, -0.30, 1), "left_forearm": Vector3(-0.12, 0.80, 1)}, 0.52],
 	&"throw": ["OverhandThrow", "Punch_Right"],
 	&"throw_back": ["OverhandThrow", "Punch_Left", {"chest": Vector3(6, 55, 0)}],
 	&"cheer": ["Yes", "Wave", {"right_arm": Vector3(-55, 0, 0), "left_arm": Vector3(-38, 0, 0)}],

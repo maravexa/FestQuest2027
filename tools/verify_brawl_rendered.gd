@@ -322,6 +322,29 @@ func verify_combat_motion(main: IBMainController) -> void:
 		animation_player.speed_scale = 0.0
 		animation_player.seek(0.0, true)
 		await capture("motion-%s-contact" % style)
+	# Now catch and throw through the production input, simulation and animation.
+	animation_player.speed_scale = 1.0
+	var floor := match_view._stage.main_floor_top().y
+	fighter.global_position = Vector3(-3.65, floor + 0.05, 0.0)
+	foe.global_position = Vector3(-2.45, floor + 0.05, 0.0)
+	foe._iframe_time = 0.0
+	fighter._set_facing(1)
+	fighter.set_physics_process(true)
+	foe.set_physics_process(true)
+	match_view._resolver.set_physics_process(true)
+	await settle()
+	Input.action_press(&"brawl_grab")
+	for frame: int in 11:
+		await get_tree().physics_frame
+	Input.action_release(&"brawl_grab")
+	check(foe._held_by == fighter and animation_player.current_animation == "brawl/grab_hold" and foe._animator.get_player().current_animation == "brawl/grabbed", "Live grab plays both sustained grip poses")
+	await capture("motion-live-grab")
+	Input.action_press(&"brawl_move_left")
+	for frame: int in 3:
+		await get_tree().physics_frame
+	Input.action_release(&"brawl_move_left")
+	check(foe._held_by == null and foe.global_position.x < fighter.global_position.x, "Live Back input releases the victim on the rear side")
+	await capture("motion-live-back-throw")
 	match_view.set_process(true)
 	match_view._show_pause_menu()
 	for extent: Vector2i in [Vector2i(1280, 720), Vector2i(1024, 600), Vector2i(1024, 768)]:

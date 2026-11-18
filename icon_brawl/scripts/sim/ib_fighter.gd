@@ -125,6 +125,7 @@ const GRAB_ACTIVE: float = 0.08
 const GRAB_RECOVERY: float = 0.40
 const GRAB_REACH: float = 1.2
 const GRAB_RADIUS: float = 0.9
+const LOW_SLIDE_SPEED := 4.5
 ## The throw (on a grab connect): a strong, percent-scaled launch in the held direction + a small freeze.
 const THROW_STRENGTH_MULT: float = 1.6
 const THROW_KNOCK_SCALE: float = 1.5
@@ -168,6 +169,7 @@ const SMASH_CHARGE_TIME: float = 0.7
 ## gives its free recovery boost). The bar shows on the HUD.
 const METER_MAX: float = 100.0
 const SPECIAL_COST: float = 40.0
+const UNPOWERED_AIR_SPECIAL := 0.65
 const METER_PER_DAMAGE_DEALT: float = 1.1
 const METER_PER_DAMAGE_TAKEN: float = 0.7
 
@@ -218,6 +220,7 @@ var local_second_player := false
 var seat := -1
 var spawn_offset := 0.0
 var _grab_hold
+var _back_throw_target: IBFighter
 var _held_by: IBFighter
 var _regrab_grace := 0.0
 var net_grab_status := 0
@@ -400,6 +403,8 @@ var _charge_dir: int = AttackDir.SIDE
 var _swing_charge: float = 0.0
 ## Special meter (0..METER_MAX), spent by the special, built from damage dealt + taken.
 var _meter: float = 0.0
+var _free_air_special_used := false
+var _special_power := 1.0
 var _ko_pending := false
 var _jump_buffer_time := 0.0
 ## Input buffer: the action waiting to fire when the fighter frees up + the seconds it stays valid + its dir.
@@ -609,6 +614,7 @@ func _physics_process(delta: float) -> void:
 		_jumps_left = _max_jumps
 		_air_dodge_used = false
 		_recovery_used = false
+		_free_air_special_used = false
 	if can_act:
 		move_dir = input.move_x
 		want_jump = not dropped and (input.jump_pressed or _jump_buffer_time > 0.0)
@@ -672,6 +678,8 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_dir * _run_speed * control * (CROUCH_SPEED if _crouching else 1.0)
 		if is_on_floor():
 			_set_facing(1 if move_dir > 0.0 else -1)
+	elif low_attack and _current_attack_dir == AttackDir.LOW_DIAGONAL and is_on_floor() and _attack_state == AttackState.ACTIVE:
+		velocity.x = float(_facing) * LOW_SLIDE_SPEED
 	elif _attack_state == AttackState.ACTIVE and _current_move.dash_speed > 0.0:
 		velocity.x = float(_facing) * _current_move.dash_speed
 	elif attacking and not is_on_floor():
@@ -822,18 +830,20 @@ func _begin_attack(kind: int, dir: int, ground_override := false, takeoff := fal
 		dir = AttackDir.DOWN
 	if grounded and dir in [AttackDir.AIR_NEUTRAL, AttackDir.AIR_BACK]:
 		dir = AttackDir.SIDE
-	# Up-special in the air is a recovery move: one upward boost per airtime (free; the attack itself still
-	# needs meter below).
+	# Up-special also gives one recovery boost per airtime.
 	if kind == AttackKind.SPECIAL and dir == AttackDir.UP and not grounded and not _recovery_used:
 		_recovery_used = true
 		velocity.y = move.recovery_boost
 		velocity.x += float(_facing) * RECOVERY_DRIFT
-	# The special spends meter to fire its attack; with too little it does nothing (the recovery boost above,
-	# if any, already applied).
 	if kind == AttackKind.SPECIAL:
-		if _meter < SPECIAL_COST:
+		if _meter >= SPECIAL_COST:
+			_meter -= SPECIAL_COST
+			_special_power = 1.0
+		elif not grounded and not _free_air_special_used:
+			_free_air_special_used = true
+			_special_power = UNPOWERED_AIR_SPECIAL
+		else:
 			return
-		_meter -= SPECIAL_COST
 	# A chargeable move (the smash) winds up while its button stays held; everything else swings immediately.
 	if move.chargeable:
 		_begin_charge(move, dir)
@@ -1001,6 +1011,8 @@ func _refresh_live_hitbox() -> void:
 	# the charge bonus (a fully-charged smash hits much harder).
 	var charge_mult: float = 1.0 + _swing_charge * _current_move.charge_bonus
 	var strength: float = _attack_strength * _current_move.damage_mult * _stale_factor(_current_move.kind) * charge_mult
+	if _current_move.kind == AttackKind.SPECIAL:
+		strength *= _special_power
 	var element: int = _special_element if _current_move.kind == AttackKind.SPECIAL else Constants.ElementType.PHYSICAL
 	live_hitbox = {
 		"world_pos": global_position + (Vector3.UP * 0.82 if _current_move.delivery == &"spin" else _hitbox_offset(dir, _current_move.reach)),
@@ -1040,6 +1052,7 @@ func _end_attack() -> void:
 	_clear_charge_visual()
 	_current_move = null
 	_has_attack_motion = false
+	_special_power = 1.0
 	live_hitbox = {}
 	_swing_hit.clear()
 
@@ -1454,7 +1467,7 @@ func is_invulnerable() -> bool:
 # ---------------------------------------------------------------------------
 
 ## Begin a grab in `dir` (the throw direction): a committed catch with startup → active → recovery. The grab
-## box goes live in ACTIVE; a connect throws immediately (on_grab_connect). Only called while free.
+## box goes live in ACTIVE; a connect establishes the hold. Only called while free.
 func _begin_grab(dir: int) -> void:
 	if _grab_state != GrabState.NONE or _attack_state != AttackState.NONE:
 		return
@@ -1483,7 +1496,7 @@ func _enter_grab_state(state: int) -> void:
 
 
 ## Advance the grab timer. STARTUP → ACTIVE → (whiffed) RECOVERY → done. A connect is handled by the resolver
-## calling on_grab_connect, which jumps straight to RECOVERY.
+## calling on_grab_connect, which enters HOLDING.
 func _update_grab(delta: float) -> void:
 	if _grab_state in [GrabState.NONE, GrabState.HOLDING]:
 		return
@@ -1510,11 +1523,17 @@ func _refresh_grabbox() -> void:
 
 
 ## Clear the grab back to NONE (no live grab box). Called when it finishes or a hit interrupts it.
-func _end_grab() -> void:
+func _end_grab(keep_back_throw_collision := false) -> void:
+	if is_instance_valid(_back_throw_target):
+		remove_collision_exception_with(_back_throw_target)
+		_back_throw_target.remove_collision_exception_with(self)
+	_back_throw_target = null
 	if _grab_hold != null:
 		var hold = _grab_hold
 		_grab_hold = null
-		hold.detach()
+		hold.detach(keep_back_throw_collision)
+		if keep_back_throw_collision:
+			_back_throw_target = hold.victim
 	_grab_state = GrabState.NONE
 	_grab_state_time = 0.0
 	live_grabbox = {}
@@ -1540,11 +1559,17 @@ func on_grab_connect(victim: IBFighter) -> void:
 	victim.clear_buffered_input()
 	victim._held_by = self
 	victim.velocity = Vector3.ZERO
-	victim._request_pose(HumanoidClipMap.HIT_CHEST, GrabHold.MAX_HOLD)
+	victim._set_facing(-_facing)
+	victim._request_brawl_pose(&"grabbed", HumanoidClipMap.HIT_CHEST, GrabHold.MAX_HOLD)
 	_grab_state = GrabState.HOLDING
 	_grab_hold = GrabHold.new(self, victim)
+	show_grip_pose(GrabHold.MAX_HOLD)
 	live_grabbox = {}
 	velocity.x = 0.0
+
+
+func show_grip_pose(duration: float) -> void:
+	_request_brawl_pose(&"grab_hold", HumanoidClipMap.INTERACT, duration)
 
 
 func tick_grab_hold(delta: float) -> void:
@@ -1561,6 +1586,7 @@ func break_grab_pair() -> void:
 
 func release_grab() -> void:
 	_end_grab()
+	_request_pose(HumanoidClipMap.IDLE, 0.02)
 	_enter_grab_state(GrabState.RECOVERY)
 
 
@@ -1568,9 +1594,14 @@ func throw_held(direction: int) -> void:
 	if _grab_hold == null or not is_instance_valid(_grab_hold.victim):
 		return
 	var victim: IBFighter = _grab_hold.victim
-	release_grab()
+	var backward := direction == AttackDir.AIR_BACK
+	if backward:
+		_grab_hold.place_behind()
+	_end_grab(backward)
+	_enter_grab_state(GrabState.RECOVERY)
+	velocity.x = 0.0
 	var strength := _attack_strength * THROW_STRENGTH_MULT * _throw_scale
-	_request_brawl_pose(&"throw_back" if direction == AttackDir.AIR_BACK else &"throw", HumanoidClipMap.THROW, GRAB_RECOVERY)
+	_request_brawl_pose(&"throw_back" if backward else &"throw", HumanoidClipMap.THROW, GRAB_RECOVERY)
 	victim.take_hit(strength, _knockback_direction(direction, true), THROW_KNOCK_SCALE, true)
 	apply_hitstop(GRAB_HITSTOP)
 	victim.apply_hitstop(GRAB_HITSTOP)
@@ -1848,6 +1879,7 @@ func respawn() -> void:
 		_shield.set_raised(false)
 	# A short protected return prevents immediate spawn punishment. Attacking ends protection.
 	_iframe_time = 1.5
+	_free_air_special_used = false
 	if input != null: input.reset()
 
 

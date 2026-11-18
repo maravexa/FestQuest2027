@@ -3,7 +3,7 @@ extends RefCounted
 ## Launch eligibility is independent of stun. Only fresh stage contacts can be teched.
 const TECH_WINDOW := 0.18
 const TECH_MIN_SPEED := 4.0
-const DOUBLE_DOWN_WINDOW := 0.38
+const DROP_TAP_WINDOW := 0.24
 const AWAY_WINDOW := 0.13
 const WALL_GRACE := 0.10
 const WALL_SPEED := 7.5
@@ -19,10 +19,9 @@ var wall_control_time := 0.0
 var dropped_platform := -1
 var _tap_support := -1
 var _tap_time := 0.0
-var _drop_requested := false
+var _drop_support := -1
 var _fresh_tech := false
 var _fresh_away := false
-var _fresh_down := false
 var _contacts: Dictionary = {}
 var _wall_key := ""
 var _used_wall := ""
@@ -41,32 +40,32 @@ func capture(fighter) -> void:
 		away_direction = intent.horizontal_pressed
 		away_time = AWAY_WINDOW
 		_fresh_away = true
+	# A short release drops. A held crouch or a directional action cancels the tap.
+	if (intent.jump_pressed or intent.weak_pressed or intent.strong_pressed or intent.special_pressed
+		or intent.grab_pressed or intent.dodge_pressed or intent.shield_pressed or intent.up_held):
+		_tap_support = -1
+		_drop_support = -1
+		return
 	if intent.down_pressed:
 		var support := support_index(fighter)
-		if not fighter._free_for_recovery() or support < 0 or not fighter.stage.stage_def.is_pass_through(support):
-			_tap_support = -1
-			_tap_time = 0.0
-		elif support == _tap_support and _tap_time > 0.0:
-			_drop_requested = true
-			_tap_time = 0.0
-		else:
+		if fighter._free_for_recovery() and support >= 0 and fighter.stage.stage_def.is_pass_through(support):
 			_tap_support = support
-			_tap_time = DOUBLE_DOWN_WINDOW
-			_fresh_down = true
+			_tap_time = DROP_TAP_WINDOW
+	if _tap_support >= 0 and not intent.down_held:
+		if _tap_time > 0.0 and support_index(fighter) == _tap_support:
+			_drop_support = _tap_support
+		_tap_support = -1
 
 func tick(fighter, delta: float) -> void:
 	if not _fresh_tech: tech_time = maxf(0.0, tech_time - delta)
 	if not _fresh_away: away_time = maxf(0.0, away_time - delta)
-	if not _fresh_down: _tap_time = maxf(0.0, _tap_time - delta)
+	_tap_time = maxf(0.0, _tap_time - delta)
 	_fresh_tech = false
 	_fresh_away = false
-	_fresh_down = false
 	wall_time = maxf(0.0, wall_time - delta)
 	wall_control_time = maxf(0.0, wall_control_time - delta)
-	if _tap_support >= 0 and _tap_support != support_index(fighter):
+	if _tap_support >= 0 and (_tap_time <= 0.0 or _tap_support != support_index(fighter)):
 		_tap_support = -1
-		_tap_time = 0.0
-		_drop_requested = false
 	if dropped_platform >= 0 and fighter.stage != null:
 		var rect: Vector4 = fighter.stage.platform_rect(dropped_platform)
 		if fighter.global_position.y < rect.y - rect.w - 0.04 or absf(fighter.global_position.x - rect.x) > rect.z + 0.5:
@@ -91,13 +90,12 @@ func support_index(fighter) -> int:
 	return -1
 
 func try_drop(fighter) -> bool:
-	if not _drop_requested: return false
-	_drop_requested = false
-	var support := support_index(fighter)
-	var valid: bool = fighter._free_for_recovery() and support >= 0 and support == _tap_support and fighter.stage.stage_def.is_pass_through(support)
-	_tap_support = -1
-	_tap_time = 0.0
-	if not valid: return false
+	if _drop_support < 0:
+		return false
+	var support := _drop_support
+	_drop_support = -1
+	if not fighter._free_for_recovery() or support_index(fighter) != support:
+		return false
 	dropped_platform = support
 	fighter.velocity.y = -2.0
 	fighter._jump_buffer_time = 0.0
@@ -191,10 +189,9 @@ func clear_input(fighter) -> void:
 	dropped_platform = -1
 	_tap_support = -1
 	_tap_time = 0.0
-	_drop_requested = false
+	_drop_support = -1
 	_fresh_tech = false
 	_fresh_away = false
-	_fresh_down = false
 	_wall_key = ""
 	# Existing contact after suspension is not a new impact.
 	_contacts = stage_contacts(fighter)

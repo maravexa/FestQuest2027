@@ -26,7 +26,9 @@ func _ready() -> void:
 		push_error("Disposable profile required")
 		get_tree().quit(2)
 		return
-	get_tree().create_timer(36.0).timeout.connect(func() -> void: _complete(false, "LAN test deadline"))
+	get_tree().create_timer(36.0).timeout.connect(func() -> void:
+		var state := int(_main._lan.state) if is_instance_valid(_main) else -1
+		_complete(false, "LAN test deadline in session state %d" % state))
 	await get_tree().process_frame
 	ProfileMgr.create_profile("Brawl LAN fixture", "res://shared/data/decks/s25_starter_decks/trashfighters.tres")
 	var id: StringName = IDS[_index]
@@ -98,17 +100,29 @@ func _seat(fight: IBMatchController, id: StringName) -> int:
 
 func _host_assertions(fight: IBMatchController) -> void:
 	var start: Array = fight._fighters.map(func(fighter: IBFighter) -> float: return fighter.global_position.x)
-	await _frames(68)
 	var exit_seat := _seat(fight, IDS[1]) if _drop else -1
+	var waiting: Array[int] = []
+	for seat: int in range(1, _count):
+		if seat != exit_seat:
+			waiting.append(seat)
+	# Independent native processes can enter PLAYING several frames apart. Wait for
+	# the actual authoritative movement before the fixture advances to its forced KOs.
+	var input_deadline := Time.get_ticks_msec() + Session.CONNECTION_MS
+	while not waiting.is_empty() and fight._end_overlay == null and Time.get_ticks_msec() < input_deadline:
+		for seat: int in waiting.duplicate():
+			if fight._fighters[seat].global_position.x > float(start[seat]) + 0.55:
+				waiting.erase(seat)
+		if not waiting.is_empty():
+			await get_tree().physics_frame
+	for seat: int in waiting:
+		_check(false, "Host timed out waiting for independent movement from seat %d" % seat)
+	await _frames(28)
 	if _drop:
 		_check(exit_seat > 0, "Departing guest has its own seat")
 		var deadline := Time.get_ticks_msec() + Session.CONNECTION_MS
 		while exit_seat > 0 and fight._stocks[exit_seat] > 0 and fight._end_overlay == null and Time.get_ticks_msec() < deadline:
 			await get_tree().physics_frame
 		_check(exit_seat > 0 and fight._stocks[exit_seat] == 0 and fight._end_overlay == null, "Dropping one of four retires only that guest and leaves the round running")
-	for i: int in range(1, _count):
-		if i != exit_seat:
-			_check(fight._fighters[i].global_position.x > float(start[i]) + 0.55, "Host accepts independent movement from seat %d" % i)
 	var target_seat := 1 if exit_seat != 1 else 2
 	var holder := fight._fighters[0]
 	var target := fight._fighters[target_seat]
@@ -123,6 +137,14 @@ func _host_assertions(fight: IBMatchController) -> void:
 	await _frames(7)
 	_check(fight._seconds_left < before, "Host menu leaves the authoritative timer running")
 	fight._resume_from_pause()
+	if _count == 2 and not _drop:
+		target.on_grab_connect(holder)
+		_check(holder._held_by == target, "The guest owns a real hold on the host")
+		var throw_deadline := Time.get_ticks_msec() + 2000
+		while holder._held_by == target and Time.get_ticks_msec() < throw_deadline:
+			await get_tree().physics_frame
+		_check(holder._held_by == null and holder.velocity.y > 0.0 and holder.damage_model.damage_percent > 0.0,
+			"The guest's Up input alone is applied as an authoritative upward throw")
 	var winner := _count - 1 if exit_seat != _count - 1 else _count - 2
 	for i: int in _count:
 		if i != winner and fight._stocks[i] > 0:
@@ -142,9 +164,17 @@ func _guest_assertions(fight: IBMatchController, local: int) -> void:
 	Input.action_release(&"brawl_move_right")
 	_check(fight._fighters[local].global_position.x > start + 0.55, "Guest receives its own authoritative movement")
 	var saw_hold := false
+	var chose_throw := false
 	while fight._end_overlay == null:
 		await get_tree().physics_frame
 		saw_hold = saw_hold or fight._fighters[0].net_grab_status == 2
+		if _count == 2 and not _drop and not chose_throw and fight._fighters[local].net_grab_status == 2:
+			chose_throw = true
+			Input.action_press(&"brawl_aim_up")
+			await _frames(4)
+			Input.action_release(&"brawl_aim_up")
+	if _count == 2 and not _drop:
+		_check(chose_throw, "The guest sees its hold and chooses Up without another Grab")
 	_check(saw_hold, "Guest receives the host's hold presentation")
 	_check(fight._stocks.count(0) == _count - 1 and fight._ended_won == (fight._lan_winner == local), "Guest receives identical terminal stocks and seat-relative outcome")
 	_complete(true, "Guest match complete")
