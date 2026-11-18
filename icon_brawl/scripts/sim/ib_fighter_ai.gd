@@ -75,6 +75,12 @@ func decide(me, foe, stage, enabled: bool, delta: float) -> void:
 	if not enabled or foe == null or not is_instance_valid(foe):
 		return
 
+	if me._held_by != null:
+		if _action_cd <= 0.0:
+			jump_pressed = true
+			_action_cd = 0.14 + 0.055 * float(4 - difficulty)
+		return
+
 	var here: Vector3 = me.global_position
 	var there: Vector3 = foe.global_position
 	var dx: float = there.x - here.x

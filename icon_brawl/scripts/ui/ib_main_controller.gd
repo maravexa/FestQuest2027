@@ -14,11 +14,13 @@ extends PanelContainer
 
 ## The Phase-3 match scene (a bare Control + IBMatchController; the world is built in code).
 const MATCH_PATH: String = "res://icon_brawl/scenes/ib_match.tscn"
+const Roster = preload("res://icon_brawl/data/ib_fighter_roster.gd")
 const LanSession = preload("res://icon_brawl/scripts/net/ib_lan_session.gd")
-const LanLobby = preload("res://icon_brawl/scripts/ui/ib_lan_lobby.gd")
+const LAN_BROWSER_PATH := "res://icon_brawl/scripts/ui/ib_lan_lobby.gd"
 
 var _lan: LanSession
-var _lan_lobby: LanLobby
+var _lan_lobby: Control
+var _campaign: Control
 
 var season_filter: Array = [Constants.Season.S25]
 var context: Dictionary = {}
@@ -137,7 +139,7 @@ func _build_main_menu() -> void:
 	_title_words.assign([icon_word, brawl_word])
 
 	_main_buttons = preload("res://shared/ui/mini_game_primary_menu.gd").populate(column, &"brawl_menu",
-		func() -> void: preload("res://shared/ui/mini_game_mode_placeholder.gd").open_for(self, "Icon Brawl", "CAMPAIGN", &"brawl_menu"),
+		_show_campaign,
 		_show_setup,
 		_show_lan,
 		_show_mods)
@@ -333,17 +335,44 @@ func _make_stage_option() -> OptionButton:
 # Screen switching
 # ---------------------------------------------------------------------------
 
+func _show_campaign() -> void:
+	if is_instance_valid(_campaign):
+		return
+	_menu.hide()
+	_campaign = preload("res://icon_brawl/scripts/ui/ib_campaign.gd").new()
+	add_child(_campaign)
+	move_child(_profile_bar, -1)
+	_campaign.configure(_fighter_entries(IconBrawlSaveManager.resolve_roster()), _fighter_id)
+	_campaign.encounter_selected.connect(_start_campaign_match)
+
+
+func _start_campaign_match(player: StringName, opponent: StringName, difficulty: int) -> void:
+	_campaign.hide()
+	_start_match({"fighter_id": player, "opponent_id": opponent, "campaign": true,
+		"ai_difficulty": difficulty, "stage_id": &"ib_skybridge"})
+
+
+func _close_campaign() -> void:
+	_campaign.hide()
+	_campaign.queue_free()
+	_campaign = null
+	_show_main()
+	_main_buttons[0].grab_focus()
+
+
 func _show_lan() -> void:
 	if is_instance_valid(_lan_lobby):
 		return
 	var roster := IconBrawlSaveManager.resolve_roster()
-	roster = roster.filter(LanSession.core_card)
+	roster = roster.filter(Roster.is_core_icon)
 	_menu.hide()
-	_lan_lobby = LanLobby.new()
-	add_child(_lan_lobby)
+	_lan_lobby = load(LAN_BROWSER_PATH).new()
+	_lan_lobby.profile_bar_factory = _make_profile_bar
+	_lan_lobby.configure(_lan, _fighter_entries(roster))
 	_lan_lobby.closed.connect(_close_lan_lobby)
 	_lan_lobby.local_versus_requested.connect(_show_local_versus)
-	_lan_lobby.configure(_lan, _fighter_entries(roster))
+	_profile_bar.hide()
+	add_child(_lan_lobby)
 
 
 func _close_lan_lobby() -> void:
@@ -353,7 +382,10 @@ func _close_lan_lobby() -> void:
 		_lan_lobby = null
 	_lan.close()
 	_show_main()
-	_main_buttons[2].grab_focus()
+	# The picker overlay releases focus when it leaves the tree.
+	await get_tree().process_frame
+	if _menu.is_visible_in_tree():
+		_main_buttons[2].grab_focus()
 
 
 func _show_main() -> void:
@@ -501,6 +533,10 @@ func _on_match_finished(stage_id: StringName, won: bool) -> void:
 		_match_instance = null
 	if is_instance_valid(_lan_lobby):
 		_close_lan_lobby()
+	elif is_instance_valid(_campaign):
+		_campaign.show()
+		_profile_bar.show()
+		_campaign._fighter_button.grab_focus()
 	else:
 		_show_main()
 
@@ -571,6 +607,10 @@ func handle_back() -> bool:
 		return true
 	if is_instance_valid(_lan_lobby):
 		return _lan_lobby.handle_back()
+	if is_instance_valid(_campaign):
+		if not _campaign.consume_back():
+			_close_campaign()
+		return true
 	if _setup != null and _setup.visible:
 		_show_main()
 		return true

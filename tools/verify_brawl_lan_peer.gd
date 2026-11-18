@@ -1,113 +1,149 @@
 extends Node
-## Runs in two independent Godot processes against the production Multiplayer route.
+## Injected input in independent processes. The first guest joins through UDP
+## discovery and the actual browser. Further guests use the same session path.
 
 const Session = preload("res://icon_brawl/scripts/net/ib_lan_session.gd")
+const IDS := [&"tf_slippin_cyd", &"mg_arch_mage_mara", &"il_empress_rachel", &"il_royal_general_daniel"]
 
 var _main: IBMainController
-var _host := false
-var _disconnect := false
+var _index := 0
+var _count := 2
+var _drop := false
 var _failures := 0
 var _ending := false
 
 
 func _ready() -> void:
-	var args := OS.get_cmdline_user_args()
-	_host = "--host" in args
-	_disconnect = "--disconnect" in args
+	for arg: String in OS.get_cmdline_user_args():
+		if arg.begins_with("--seat="):
+			_index = int(arg.get_slice("=", 1))
+		elif arg.begins_with("--players="):
+			_count = int(arg.get_slice("=", 1))
+		elif arg == "--disconnect":
+			_drop = true
 	var profile_root := OS.get_environment("TCG_CONTRACT_USER_ROOT")
 	if profile_root.is_empty() or not OS.get_user_data_dir().begins_with(profile_root + "/"):
 		push_error("Disposable profile required")
 		get_tree().quit(2)
 		return
-	get_tree().create_timer(23.0).timeout.connect(func() -> void: _complete(false, "LAN test deadline"))
+	get_tree().create_timer(36.0).timeout.connect(func() -> void: _complete(false, "LAN test deadline"))
 	await get_tree().process_frame
 	ProfileMgr.create_profile("Brawl LAN fixture", "res://shared/data/decks/s25_starter_decks/trashfighters.tres")
-	var id := &"tf_slippin_cyd" if _host else &"mg_arch_mage_mara"
+	var id: StringName = IDS[_index]
 	CardCollectionMgr.add_card(id, "verification")
 	_check(IconBrawlSaveManager.set_deck([id]), "Selected core Icon is locally rostered")
 	_main = load("res://icon_brawl/scenes/ib_main.tscn").instantiate()
 	add_child(_main)
-	_main._main_buttons[2].pressed.emit()
-	_check(_main._lan_lobby != null, "Production Multiplayer opens the LAN lobby")
-	var lobby := _main._lan_lobby
 	var session := _main._lan
-	if _host:
-		lobby._stage.selected = 1
-		lobby._rules.selected = 1
-		lobby._host.pressed.emit()
-		_check(session.state == Session.State.HOSTING, "Host listening")
-		if session.state == Session.State.HOSTING: print("BRAWL LAN HOST LISTENING")
-		while session.state != Session.State.LOBBY:
-			await get_tree().process_frame
-		lobby._start.pressed.emit()
+	if _index < 2:
+		_main._main_buttons[2].pressed.emit()
+		_check(_main._lan_lobby is MultiplayerBrowserController, "Production Brawl opens the IconsTCG LAN browser")
+		var lobby := _main._lan_lobby
+		if _index == 0:
+			lobby._stage.select(1)
+			lobby._rules.select(1)
+			lobby._host_btn.pressed.emit()
+			_check(session.state == Session.State.HOSTING, "Host listening")
+			session._advertiser._targets = PackedStringArray(["127.0.0.1"])
+			if session.state == Session.State.HOSTING:
+				print("BRAWL LAN HOST LISTENING")
+			while session.lobby_cards.size() != _count:
+				await get_tree().process_frame
+			lobby._start.pressed.emit()
+		else:
+			while lobby._servers.is_empty():
+				await get_tree().process_frame
+			var discovered: Dictionary = lobby._servers[0]
+			_check(discovered.address == "127.0.0.1" and discovered.port == Session.PORT and discovered.max_players == 4, "Shared UDP discovery reports Brawl's address, game port and capacity")
+			lobby._server_list.select(0)
+			lobby._on_item_selected(0)
+			_check(not lobby._join_btn.disabled, "Discovered room is joinable through the shared browser")
+			lobby._join_btn.pressed.emit()
 	else:
-		lobby._address.text = "127.0.0.1"
-		lobby._address.text_changed.emit(lobby._address.text)
-		lobby._join.pressed.emit()
+		session.join("127.0.0.1", String(id))
 	while session.state != Session.State.PLAYING:
 		await get_tree().process_frame
+
 	var fight: IBMatchController = _main._match_instance
-	var host_fighter := fight._fighters[0]
-	var guest_fighter := fight._fighters[1]
-	_check(fight._stage_id() == &"ib_flatform" and fight._stocks == [1, 1], "Host stage and Quick rules agree")
-	_check(host_fighter.definition.id == &"tf_slippin_cyd" and guest_fighter.definition.id == &"mg_arch_mage_mara", "Independent roster choices agree")
-	_check(host_fighter.is_physics_processing() == _host and fight._resolver.is_physics_processing() == _host, "Only the host simulates combat")
-	_check(fight._run.is_empty(), "LAN does not create a progression receipt")
-	if _disconnect:
-		if not _host:
-			# Exercise the actual match exit and transport teardown.
-			fight._show_pause_menu()
-			fight._emit_finished(false)
-			await _frames(4)
-			_complete(_main._match_instance == null and session.state == Session.State.CLOSED, "Guest returns to menu")
-			return
+	var local := fight._lan_seat
+	_check(fight._stage_id() == &"ib_flatform" and fight._stocks.size() == _count and fight._stocks.count(1) == _count, "All seats start with host's stage and Quick stocks")
+	_check(fight._fighters[local].definition.id == id, "Assigned seat owns the offered fighter")
+	_check(fight._fighters[0].is_physics_processing() == (_index == 0) and fight._resolver.is_physics_processing() == (_index == 0), "Only the host simulates the round")
+	_check(fight._run.is_empty(), "LAN creates no progression receipt")
+
+	if _drop and _index == 1:
+		await _frames(18)
+		fight._emit_finished(false)
+		await _frames(3)
+		_complete(_main._match_instance == null and session.state == Session.State.CLOSED, "Guest returns to menu")
+		return
+	if _drop and _count == 2:
 		while not fight._lan_interrupted:
 			await get_tree().physics_frame
-		_complete(is_instance_valid(fight._end_overlay) and not fight._ended_won, "Host receives a disconnected result")
+		_complete(is_instance_valid(fight._end_overlay) and not fight._ended_won, "Two-player guest departure interrupts the round")
 		return
-	if _host:
-		await _host_assertions(fight, host_fighter, guest_fighter)
+
+	if _index == 0:
+		await _host_assertions(fight)
 	else:
-		await _guest_assertions(fight, host_fighter, guest_fighter)
+		await _guest_assertions(fight, local)
 
 
-func _host_assertions(fight: IBMatchController, host_fighter: IBFighter, guest_fighter: IBFighter) -> void:
-	var starting_x := guest_fighter.global_position.x
-	while host_fighter.damage_model.damage_percent <= 0.0:
-		await get_tree().physics_frame
-	_check(guest_fighter.global_position.x < starting_x - 0.5, "Guest controls drive the authoritative fighter")
+func _seat(fight: IBMatchController, id: StringName) -> int:
+	for i: int in fight._fighters.size():
+		if fight._fighters[i].definition.id == id:
+			return i
+	return -1
+
+
+func _host_assertions(fight: IBMatchController) -> void:
+	var start: Array = fight._fighters.map(func(fighter: IBFighter) -> float: return fighter.global_position.x)
+	await _frames(68)
+	var exit_seat := _seat(fight, IDS[1]) if _drop else -1
+	if _drop:
+		_check(fight._stocks[exit_seat] == 0 and fight._end_overlay == null, "Dropping one of four retires only that guest and leaves the round running")
+	for i: int in range(1, _count):
+		if i != exit_seat:
+			_check(fight._fighters[i].global_position.x > float(start[i]) + 0.55, "Host accepts independent movement from seat %d" % i)
+	var target_seat := 1 if exit_seat != 1 else 2
+	var holder := fight._fighters[0]
+	var target := fight._fighters[target_seat]
+	holder._iframe_time = 0.0
+	target._iframe_time = 0.0
+	holder.on_grab_connect(target)
+	_check(target._held_by == holder and target.damage_model.damage_percent == 0.0, "Host creates a non-damaging grab hold")
+	await _frames(8)
+	holder.release_grab()
 	var before := fight._seconds_left
 	fight._show_pause_menu()
 	await _frames(7)
 	_check(fight._seconds_left < before, "Host menu leaves the authoritative timer running")
 	fight._resume_from_pause()
-	# A host-owned stage KO must settle both views with the same final state.
-	host_fighter.global_position.y = fight.stage_def.blast_min.y - 1.0
+	var winner := _count - 1 if exit_seat != _count - 1 else _count - 2
+	for i: int in _count:
+		if i != winner and fight._stocks[i] > 0:
+			fight._fighters[i].global_position.y = fight.stage_def.blast_min.y - 1.0
 	while fight._end_overlay == null:
 		await get_tree().physics_frame
-	_check(fight._stocks == [0, 1] and not fight._ended_won, "Host adjudicates its own final KO")
-	await _frames(20)
+	_check(fight._lan_winner == winner and fight._stocks.count(0) == _count - 1, "Host settles a single winner after simultaneous KOs")
+	await _frames(22)
 	_complete(true, "Host match complete")
 
 
-func _guest_assertions(fight: IBMatchController, host_fighter: IBFighter, guest_fighter: IBFighter) -> void:
-	await _frames(30)
-	var x := guest_fighter.global_position.x
-	Input.action_press(&"brawl_move_left")
-	await _frames(31)
-	Input.action_release(&"brawl_move_left")
-	_check(guest_fighter.global_position.x < x - 0.5, "Guest view follows authoritative movement")
-	for attempt: int in 4:
-		if fight._end_overlay != null:
-			break
-		Input.action_press(&"brawl_attack_weak")
-		await _frames(2)
-		Input.action_release(&"brawl_attack_weak")
-		await _frames(15)
+func _guest_assertions(fight: IBMatchController, local: int) -> void:
+	await _frames(18)
+	var start := fight._fighters[local].global_position.x
+	Input.action_press(&"brawl_move_right")
+	await _frames(24)
+	Input.action_release(&"brawl_move_right")
+	_check(fight._fighters[local].global_position.x > start + 0.55, "Guest receives its own authoritative movement")
+	var saw_hold := false
 	while fight._end_overlay == null:
 		await get_tree().physics_frame
-	_check(host_fighter.damage_model.damage_percent > 0.0, "Guest receives authoritative hit damage")
-	_complete(fight._stocks == [0, 1] and fight._ended_won, "Guest receives terminal stock and victory")
+		saw_hold = saw_hold or fight._fighters[0].net_grab_status == 2
+	_check(saw_hold, "Guest receives the host's hold presentation")
+	_check(fight._stocks.count(0) == _count - 1 and fight._ended_won == (fight._lan_winner == local), "Guest receives identical terminal stocks and seat-relative outcome")
+	_complete(true, "Guest match complete")
 
 
 func _frames(count: int) -> void:
@@ -126,7 +162,7 @@ func _complete(value: bool, label: String) -> void:
 		return
 	_ending = true
 	_check(value, label)
-	print("BRAWL LAN %s: %d failures" % ["HOST" if _host else "GUEST", _failures])
+	print("BRAWL LAN %d: %d failures" % [_index, _failures])
 	for template: Node in UnitModelFactory._cache.values():
 		template.free()
 	UnitModelFactory._cache.clear()

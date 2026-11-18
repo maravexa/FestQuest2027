@@ -163,7 +163,7 @@ validated before execution; missing cue dependencies are shown in the editor and
 `ib_fighter_catalog.gd` owns presets/validation; `ib_fighter_library.gd` owns profile persistence.
 Runtime fighters resolve detached move resources once at configuration. Existing enum values and
 legacy move fields remain intact. Projectile transport advances at priority 90; the central combat
-resolver handles contacts after strike/grab arbitration at priority 100. Projectiles use swept
+resolver handles strikes and projectiles before held-grab decisions and new grabs at priority 100. Projectiles use swept
 segment contact, solid-platform blocking, a 1.5-second lifetime and a four-per-fighter cap.
 They retain readable shared core meshes with particles Off. Multi-hit moves re-arm contact only
 at their authored pulse boundaries; the existing staling/DI/shield/hit-stop rules still apply.
@@ -269,15 +269,61 @@ and `arena_sky_combat --visible` for cross-game/resolution evidence.
 - Taunts are grounded and cosmetic. D-pad Up / Right / Down / Left and keyboard 1 / 2 / 3 / 4 select Cheer / Challenge / Bow / Wave. The four actions appear in Brawl’s Controls and can be rebound. Touch movement and attacks use the existing buttons.
 - Skybridge has drifting aurora bands, Flatform a liquid rosette and Crucible mirrored heat currents. Each uses one unlit background quad. The Particle Off setting holds the palette in a static frame.
 
+## Campaign
+
+**Campaign** opens the shared bounty board with Common, Odd, Rare and Exotic buttons.
+They launch one-on-one Skybridge fights at Easy, Normal, Hard and Expert respectively.
+All buttons draw independently from the same built-in Season 25 Icon pool. The art
+identifies the fighter actually launched. Card rarity is independent of button rarity,
+and a fighter can appear on multiple buttons. The player chooses an owned Icon in the
+shared picker. Refresh Opponents rolls new encounters. Results return to the board
+using ordinary Brawl settlement.
+
+## Grabs
+
+Press Grab to catch a nearby opponent, including one holding Shield. A catch does no
+damage by itself. Press Weak while holding to pummel. A hold allows up to three pummels
+with a 220 ms interval. Press Grab again to throw, aiming forward, back, up or down.
+A grabbed fighter can escape with four fresh button presses or stick flicks. At most one
+press counts per 85 ms. Escape wins a same-tick throw. A hold also expires after 1.2 s.
+A clean third-party hit, a blocked follow path, a KO or a departure releases the pair.
+Released fighters have 400 ms of protection from another grab.
+
 ## LAN play
 
-Use **Multiplayer** in Icon Brawl with the same Brawl build on two devices sharing a LAN. Each player selects an owned built-in Season 25 Icon from their fighter roster. The host chooses one of the three built-in stages and Standard or Quick rules, then selects **Host**. The guest enters the displayed host IPv4 address and selects **Join**. The host selects **Start Match** when the guest is ready. The direct ENet connection uses UDP 27137. The Icons Mini 3D Android preset already includes Internet permission.
+Open **Multiplayer** on two to four devices with the same build. The host chooses a
+fighter, stage and rules, then selects **Host Server**. Guests choose an owned fighter,
+select the room in the shared IconsTCG browser, and choose **Join Game**. Direct IP on the
+browser is available when a room does not appear. The host selects **Start Match** once
+the intended guests have joined. Discovery uses UDP 27138 and ENet match traffic uses
+UDP 27137. The Icons Mini 3D Android preset includes Internet permission.
 
-The host owns physics, hit arbitration, clock, stocks, and match results. The guest sends bounded control frames with cumulative press counters for packet loss and displays interpolated host snapshots. The transport checks the protocol and a fingerprint of the stage geometry before starting. Opening the menu only suspends that device’s controls. A disconnect ends an active round without awarding progression. LAN rounds do not write progression.
+The host owns seat assignment and the ready barrier, validates each guest's own input
+stream, and runs combat, holds, clock and stocks. Guests interpolate host snapshots.
+The last fighter with stocks wins. Timeout compares stocks, then damage. Same-tick KOs
+can draw. A guest leaving a three- or four-seat round forfeits that seat, and remaining
+contenders continue. Host departure, a departure during loading, and a two-seat disconnect
+end the round as interrupted. LAN rounds do not write progression. Supported LAN loadouts
+are built-in Season 25 fighters, Standard or Quick rules and the three built-in stages.
 
-The first LAN release supports one guest, manual IP entry and built-in fighters/stages. Discovery, rollback, online matchmaking and custom fighter/stage transfer are outside this release. A new match starts from the lobby.
+With pinned Godot, run `python3 tools/run_brawl_lan_checks.py --godot <native-godot>`.
+It exercises the production browser and UDP discovery plus two-, three- and four-process
+ENet rounds, per-seat input, replicated grab state and disconnect behavior. Rendered
+fixtures cover the browser, Campaign and four-seat HUD. These checks use local processes
+and simulated input. Desktop–Android discovery and play, physical controller/touch and
+sustained mobile performance remain separate acceptance work.
 
-With pinned Godot, run `python3 tools/run_brawl_lan_checks.py --godot <native-godot>`. It runs the production lobby and combat across two real local ENet processes and checks guest control, final state, and clean leave. The Brawl slice includes bounded-input, charge, spin, crouch, aerial direction and synthetic D-pad coverage. Desktop rendered checks cover the lobby, roster, Touch HUD, and all three stages. Verify desktop–Android, physical controller/touch, and sustained mobile performance separately.
+## Component ownership
+
+| Area | Owner |
+| --- | --- |
+| LAN screen, action rail, room list, live discovery and selection | IconsTCG browser and discovery with Brawl-supplied namespace, actions and loadout |
+| Fighter selection | Shared saved-deck picker with detached Brawl fighter entries. Campaign and LAN use one loadout adapter |
+| Campaign tiles | Shared CampaignBoard, bounty poster shell, rarity colors and portrait |
+| HUD, pause, results and touch routing | Existing shared HUD identity, PauseOverlay, MatchResultOverlay and gameplay touch controls |
+| Brawl-specific state | Authoritative real-time session and snapshot, fighters, paired grabs, roster rules and Campaign difficulty |
+
+See [ADR 0214](../../architecture/decisions/0214-brawl-shared-lan-and-campaign.md).
 
 ## Combat motion and practice
 

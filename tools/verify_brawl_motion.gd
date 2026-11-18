@@ -74,6 +74,7 @@ func run(host: Node) -> int:
 	player._set_facing(1)
 	player._begin_grab(IBFighter.AttackDir.AIR_BACK)
 	player.on_grab_connect(foe)
+	player.throw_held(IBFighter.AttackDir.AIR_BACK)
 	_check(foe.velocity.x < 0.0 and foe.damage_model.damage_percent > 0.0, "Back throw preserves front catch and launches backward")
 	player._hitstop_time = 0.0
 	player._end_grab()

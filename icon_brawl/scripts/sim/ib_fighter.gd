@@ -41,7 +41,7 @@ enum AttackState { NONE, STARTUP, ACTIVE, RECOVERY }
 enum DodgeKind { ROLL, SPOT, AIR }
 ## The grab FSM (a short-range catch that beats shield and throws). STARTUP = wind-up (counter-hittable, so
 ## a faster attack beats it), ACTIVE = the grab box is live, RECOVERY = the punishable whiff/throw cool-down.
-enum GrabState { NONE, STARTUP, ACTIVE, RECOVERY }
+enum GrabState { NONE, STARTUP, ACTIVE, RECOVERY, HOLDING }
 ## What take_hit did with an incoming strike, so the resolver can pick the right FX / hit-stop: a clean HIT,
 ## a BLOCKED hit (soaked by the raised shield), or a shield BROKEN (the shield was overwhelmed → long daze).
 enum HitResult { HIT, BLOCKED, BROKEN, TIMED_GUARD }
@@ -197,6 +197,7 @@ var _jump_velocity := JUMP_VELOCITY
 var _air_control := AIR_CONTROL
 var _pulse_time := 0.0
 var _pulse_index := 0
+const GrabHold = preload("res://icon_brawl/scripts/sim/ib_grab_hold.gd")
 const Motion = preload("res://icon_brawl/scripts/render/ib_combat_motion.gd")
 const SHORT_HOP_RELEASE := 0.11
 const SHORT_HOP_IMPULSE := 0.54
@@ -214,6 +215,12 @@ const CROUCH_SPEED := 0.32
 var archetype := "all_rounder"
 var remote_controlled := false
 var local_second_player := false
+var seat := -1
+var spawn_offset := 0.0
+var _grab_hold
+var _held_by: IBFighter
+var _regrab_grace := 0.0
+var net_grab_status := 0
 var local_input_suspended := false
 var net_pose_sequence := 0
 var net_pose: StringName = &""
@@ -503,9 +510,14 @@ func _physics_process(delta: float) -> void:
 		if local_input_suspended or (remote_controlled and input.inactive):
 			clear_buffered_input()
 			cancel_charge()
-		if input.jump_pressed: _jump_buffer_time = BUFFER_WINDOW
-		_capture_buffer()
-		_movement.capture(self)
+		if _held_by != null or _grab_hold != null:
+			_buffered_action = BufferAction.NONE
+			_buffer_time = 0.0
+			_jump_buffer_time = 0.0
+		else:
+			if input.jump_pressed: _jump_buffer_time = BUFFER_WINDOW
+			_capture_buffer()
+			_movement.capture(self)
 	# Hit-stop: a connect freezes both parties for a few frames (impact "stick"). While frozen, hold the
 	# velocity + pose and advance NOTHING — the stored launch applies once the freeze ends. Thaw the model on
 	# the frame the freeze lapses.
@@ -529,6 +541,12 @@ func _physics_process(delta: float) -> void:
 		input.decide(self, _foe(), stage, ai_enabled, delta)
 		_movement.capture(self)
 	_movement.tick(self, delta)
+	_regrab_grace = maxf(0.0, _regrab_grace - delta)
+	if _held_by != null:
+		velocity = Vector3.ZERO
+		_update_facing_visual(delta)
+		_drive_animator(delta)
+		return
 
 	# A ledge hang owns the whole frame: locked position, no gravity, its own getup / jump / drop options.
 	if _on_ledge:
@@ -555,7 +573,8 @@ func _physics_process(delta: float) -> void:
 	_update_grab(delta)
 	_update_charge(delta)
 	# Buffer the latest action press every frame (even while locked), so it fires when the fighter frees up.
-	_capture_buffer()
+	if _grab_hold == null:
+		_capture_buffer()
 
 	# Committed-state flags. The fighter may only START a new action when in none of them; otherwise its
 	# current action / reaction plays out (gravity + knockback still apply). Charging a smash counts as busy.
@@ -688,7 +707,10 @@ func _physics_process(delta: float) -> void:
 	if deferred_jump and not recovered and _free_for_recovery() and _jumps_left > 0:
 		velocity.y = _jump_velocity
 		_jumps_left -= 1
-	if not recovered and _movement.wall_control_time <= 0.0: _try_grab_ledge()
+	if _grab_hold != null:
+		_grab_hold.follow()
+	elif not recovered and _movement.wall_control_time <= 0.0:
+		_try_grab_ledge()
 
 	_update_facing_visual(delta)
 	if _shield != null:
@@ -718,9 +740,7 @@ func _capture_buffer() -> void:
 		act = BufferAction.SPECIAL
 	if act != BufferAction.NONE:
 		_buffered_action = act
-		_buffered_dir = input.attack_direction() if act == BufferAction.GRAB else _aimed_attack_direction()
-		if act == BufferAction.GRAB and _buffered_dir == AttackDir.SIDE and input.move_x * _facing < -0.55:
-			_buffered_dir = AttackDir.AIR_BACK
+		_buffered_dir = grab_direction() if act == BufferAction.GRAB else _aimed_attack_direction()
 		if act == BufferAction.WEAK and _buffered_dir == AttackDir.SIDE and _can_dash_attack():
 			_buffered_dir = AttackDir.DASH
 		_buffered_facing = int(signf(input.move_x)) if is_on_floor() and absf(input.move_x) >= 0.2 else 0
@@ -1210,6 +1230,7 @@ func take_hit(strength: float, knock_dir: Vector3, knock_scale: float = 1.0, ign
 		_apply_shieldstun(strength, knock_dir)
 		return HitResult.BLOCKED
 
+	break_grab_pair()
 	# Counter-hit: caught mid-attack → more percent and more launch.
 	var applied: float = strength
 	var knock_mult: float = knock_scale
@@ -1439,7 +1460,7 @@ func _enter_grab_state(state: int) -> void:
 ## Advance the grab timer. STARTUP → ACTIVE → (whiffed) RECOVERY → done. A connect is handled by the resolver
 ## calling on_grab_connect, which jumps straight to RECOVERY.
 func _update_grab(delta: float) -> void:
-	if _grab_state == GrabState.NONE:
+	if _grab_state in [GrabState.NONE, GrabState.HOLDING]:
 		return
 	_grab_state_time -= delta
 	if _grab_state_time > 0.0:
@@ -1465,21 +1486,75 @@ func _refresh_grabbox() -> void:
 
 ## Clear the grab back to NONE (no live grab box). Called when it finishes or a hit interrupts it.
 func _end_grab() -> void:
+	if _grab_hold != null:
+		var hold = _grab_hold
+		_grab_hold = null
+		hold.detach()
 	_grab_state = GrabState.NONE
 	_grab_state_time = 0.0
 	live_grabbox = {}
 
 
-## The grab caught `victim` (the resolver detected the overlap): throw it immediately — a strong launch in
-## the held direction that IGNORES its shield — freeze both briefly, then drop into the grab's recovery.
+func grab_direction() -> int:
+	var direction: int = input.attack_direction()
+	if direction == AttackDir.SIDE and input.move_x * _facing < -0.55:
+		return AttackDir.AIR_BACK
+	return direction
+
+
+## Contact establishes a hold. The resolver steps the pair after all fighters poll.
 func on_grab_connect(victim: IBFighter) -> void:
-	var strength: float = _attack_strength * THROW_STRENGTH_MULT * _throw_scale
-	var throw_dir: Vector3 = _knockback_direction(_grab_throw_dir, true)
-	_request_brawl_pose(&"throw_back" if _grab_throw_dir == AttackDir.AIR_BACK else &"throw", HumanoidClipMap.THROW, GRAB_RECOVERY)
-	victim.take_hit(strength, throw_dir, THROW_KNOCK_SCALE, true)  # ignore_shield: a throw beats the shield
+	if not victim.is_grabbable():
+		return
+	victim._end_grab()
+	victim._end_attack()
+	victim._end_dodge()
+	victim._shieldstun_time = 0.0
+	victim._shield_active = false
+	victim._shield.set_raised(false)
+	victim.clear_buffered_input()
+	victim._held_by = self
+	victim.velocity = Vector3.ZERO
+	victim._request_pose(HumanoidClipMap.HIT_CHEST, GrabHold.MAX_HOLD)
+	_grab_state = GrabState.HOLDING
+	_grab_hold = GrabHold.new(self, victim)
+	live_grabbox = {}
+	velocity.x = 0.0
+
+
+func tick_grab_hold(delta: float) -> void:
+	if _grab_hold != null:
+		_grab_hold.tick(delta)
+
+
+func break_grab_pair() -> void:
+	if is_instance_valid(_held_by):
+		_held_by.release_grab()
+	if _grab_hold != null:
+		release_grab()
+
+
+func release_grab() -> void:
+	_end_grab()
+	_enter_grab_state(GrabState.RECOVERY)
+
+
+func throw_held(direction: int) -> void:
+	if _grab_hold == null or not is_instance_valid(_grab_hold.victim):
+		return
+	var victim: IBFighter = _grab_hold.victim
+	release_grab()
+	var strength := _attack_strength * THROW_STRENGTH_MULT * _throw_scale
+	_request_brawl_pose(&"throw_back" if direction == AttackDir.AIR_BACK else &"throw", HumanoidClipMap.THROW, GRAB_RECOVERY)
+	victim.take_hit(strength, _knockback_direction(direction, true), THROW_KNOCK_SCALE, true)
 	apply_hitstop(GRAB_HITSTOP)
 	victim.apply_hitstop(GRAB_HITSTOP)
-	_enter_grab_state(GrabState.RECOVERY)
+
+
+func grab_status() -> int:
+	if _held_by != null: return 1
+	if _grab_hold != null: return 2
+	return 0
 
 
 ## True while the grab box is live (its ACTIVE window) — read by the resolver before testing the grab.
@@ -1491,7 +1566,7 @@ func is_grabbing_active() -> bool:
 ## The resolver also checks i-frames separately. A shielding fighter IS grabbable — that is how a grab beats
 ## the shield.
 func is_grabbable() -> bool:
-	return _hitstun_time <= 0.0 and not _on_ledge
+	return _hitstun_time <= 0.0 and not _on_ledge and _held_by == null and _grab_hold == null and _regrab_grace <= 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -1499,7 +1574,7 @@ func is_grabbable() -> bool:
 # ---------------------------------------------------------------------------
 
 func _free_for_recovery() -> bool:
-	return not _ko_pending and not _on_ledge and _hitstun_time <= 0.0 and _shieldstun_time <= 0.0 and _dodge_time <= 0.0 and _attack_state == AttackState.NONE and _grab_state == GrabState.NONE and not _charging
+	return not _ko_pending and _held_by == null and not _on_ledge and _hitstun_time <= 0.0 and _shieldstun_time <= 0.0 and _dodge_time <= 0.0 and _attack_state == AttackState.NONE and _grab_state == GrabState.NONE and not _charging
 
 
 ## Called only by the fresh-contact gate. Stun is never canceled by teching.
@@ -1694,6 +1769,7 @@ func _check_blast_ko() -> void:
 		return
 	if stage.is_out_of_bounds(global_position) and not _ko_pending:
 		_ko_pending = true
+		break_grab_pair()
 		_movement.reset(self)
 		live_hitbox = {}
 		live_grabbox = {}
@@ -1703,6 +1779,8 @@ func _check_blast_ko() -> void:
 ## Reset the fighter at the top respawn platform: zero velocity, refilled shield, cleared damage percent,
 ## and every attack / combo / shield state back to neutral.
 func respawn() -> void:
+	break_grab_pair()
+	_regrab_grace = 0.0
 	_ko_pending = false
 	_set_crouch(false)
 	_jump_cut_time = 0.0
@@ -1713,7 +1791,7 @@ func respawn() -> void:
 	_jump_buffer_time = 0.0
 	global_position = stage.respawn_point()
 	if match_ctrl != null:
-		global_position.x += -1.0 if is_player else 1.0
+		global_position.x += spawn_offset if seat >= 0 else (-1.0 if is_player else 1.0)
 	velocity = Vector3.ZERO
 	_jumps_left = _max_jumps
 	_air_dodge_used = false
@@ -1873,6 +1951,17 @@ func is_off_stage() -> bool:
 	return global_position.y < top.y - 0.5 or absf(global_position.x - top.x) > half_w + 1.0
 
 
+func eliminate() -> void:
+	break_grab_pair()
+	_ko_pending = true
+	live_hitbox = {}
+	live_grabbox = {}
+	collision_layer = 0
+	collision_mask = 0
+	set_physics_process(false)
+	hide()
+
+
 func clear_buffered_input() -> void:
 	_timed_guard = 0.0
 	_jump_cut_time = 0.0
@@ -1880,3 +1969,7 @@ func clear_buffered_input() -> void:
 	_jump_buffer_time = 0.0
 	_buffered_action = BufferAction.NONE
 	_buffer_time = 0.0
+
+
+func _exit_tree() -> void:
+	break_grab_pair()

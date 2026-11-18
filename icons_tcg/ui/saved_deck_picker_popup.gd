@@ -12,6 +12,8 @@ var current_deck_name: StringName = &""
 var current_key: String = ""
 var catalog_label: String = ""
 var entries_provider: Callable
+var heading_text := "CHOOSE YOUR DECK"
+var search_hint := ""
 var _catalog_refresh_pending: bool = false
 var _center: CenterContainer
 var _keyboard_height := -1.0
@@ -48,7 +50,7 @@ func _ready() -> void:
 	column.add_theme_constant_override("separation", 12)
 	_panel.add_child(column)
 	var header=preload("res://shared/ui/editor_popup_header.gd").new()
-	header.configure("CHOOSE YOUR DECK",func():dismissed.emit());column.add_child(header)
+	header.configure(heading_text,func():dismissed.emit());column.add_child(header)
 	_grid = GRID_SCRIPT.new()
 	_grid.catalog_label = catalog_label
 	_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -57,6 +59,8 @@ func _ready() -> void:
 		entry_picked.emit(entry)
 		deck_picked.emit(entry["deck"]))
 	column.add_child(_grid)
+	if not search_hint.is_empty():
+		_grid._search.placeholder_text = search_hint
 	for changed: Signal in [DevTools.button_visible_changed, DevTools.deck_editor_enabled_changed, DevTools.card_editor_enabled_changed]:
 		changed.connect(func(_enabled: bool) -> void: _queue_catalog_refresh())
 	DeckMgr.deck_saved.connect(func(_deck: DeckDefinition) -> void: _queue_catalog_refresh())

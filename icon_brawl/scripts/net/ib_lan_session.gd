@@ -1,51 +1,64 @@
 extends Node
-## One ENet peer per Brawl lobby, isolated from the project's other multiplayer trees.
+## Brawl uses the shared LAN discovery/browser and a separate real-time protocol.
+## The host owns seat assignment, fixed-tick input, stocks and the round result.
 
 signal changed
 signal launch_requested(config: Dictionary)
 signal interrupted(message: String)
 
+const Roster = preload("res://icon_brawl/data/ib_fighter_roster.gd")
 const InputStream = preload("res://icon_brawl/scripts/net/ib_lan_input.gd")
 const PORT := 27137
-const PROTOCOL := 2
+const DISCOVERY_PORT := 27138
+const DISCOVERY_SCRIPT := "res://icons_tcg/scripts/net/lan_discovery.gd"
+const SERVICE_TAG := "FQ27-BRAWL-LAN-3"
+const PROTOCOL := 3
+const MAX_PLAYERS := 4
+const HOST := 1
+const CONNECTION_MS := 8000
 const STAGES := {
 	&"ib_skybridge": preload("res://icon_brawl/data/stages/ib_skybridge.tres"),
 	&"ib_flatform": preload("res://icon_brawl/data/stages/ib_flatform.tres"),
 	&"ib_crucible": preload("res://icon_brawl/data/stages/ib_crucible.tres"),
 }
-const CONNECT_TIMEOUT_MS := 8000
-const HOST := 1
 
 enum State { CLOSED, HOSTING, CONNECTING, LOBBY, LOADING, PLAYING, FINISHED }
 
 var state := State.CLOSED
 var hosting := false
-var peer_id := 0
 var local_card := ""
-var guest_card := ""
 var message := ""
-var remote_input := InputStream.new()
+var lobby_cards: Array[String] = []
+var _guests: Dictionary = {}
+var _pending: Dictionary = {}
+var _ready_guests: Dictionary = {}
+var _seats: Array[int] = []
+var _remote_inputs: Dictionary = {}
 var _outgoing := InputStream.new()
 var _api := SceneMultiplayer.new()
 var _transport: ENetMultiplayerPeer
+var _advertiser: Node
 var _match: Control
 var _stage_id := &"ib_skybridge"
 var _quick := false
-var _host_card := ""
-var _attempt_expires := 0
-var _lobby_expires := 0
-var _last_lobby_message_ms := -1000
+var _deadline := 0
 var _cards: Dictionary = {}
+var _port := PORT
 
 
 func _ready() -> void:
 	process_physics_priority = -100
+	_api.server_relay = false
 	get_tree().set_multiplayer(_api, get_path())
 	_api.peer_connected.connect(_peer_connected)
 	_api.peer_disconnected.connect(_peer_disconnected)
 	_api.connected_to_server.connect(_connected)
 	_api.connection_failed.connect(_connection_failed)
 	_api.server_disconnected.connect(_connection_failed)
+	if ResourceLoader.exists(DISCOVERY_SCRIPT):
+		_advertiser = load(DISCOVERY_SCRIPT).new()
+		configure_discovery(_advertiser)
+		add_child(_advertiser)
 
 
 func _exit_tree() -> void:
@@ -53,16 +66,15 @@ func _exit_tree() -> void:
 	get_tree().set_multiplayer(null, get_path())
 
 
-static func core_card(card: CardDefinition) -> bool:
-	return card != null and card.card_class == Constants.CardClass.ICON and card.season == Constants.Season.S25 \
-		and card.resource_path.begins_with("res://shared/data/cards/s25/")
+static func configure_discovery(discovery: Node) -> void:
+	discovery.discovery_port = DISCOVERY_PORT
+	discovery.service_tag = SERVICE_TAG
 
 
 func _build_card_index() -> void:
 	_cards.clear()
-	for card: CardDefinition in CardDatabase.get_all_cards():
-		if core_card(card):
-			_cards[str(card.id)] = card
+	for card: CardDefinition in Roster.core_icons():
+		_cards[str(card.id)] = card
 
 
 func host(card_id: String, stage_id: StringName, quick: bool, port := PORT) -> void:
@@ -72,7 +84,7 @@ func host(card_id: String, stage_id: StringName, quick: bool, port := PORT) -> v
 		_status("Select a built-in Season 25 fighter and stage.")
 		return
 	var enet := ENetMultiplayerPeer.new()
-	var error := enet.create_server(port, 1, 2)
+	var error := enet.create_server(port, MAX_PLAYERS - 1, 2)
 	if error != OK:
 		_status("Could not host on UDP %d · %s" % [port, error_string(error)])
 		return
@@ -82,15 +94,19 @@ func host(card_id: String, stage_id: StringName, quick: bool, port := PORT) -> v
 	local_card = card_id
 	_stage_id = stage_id
 	_quick = quick
+	_port = port
 	state = State.HOSTING
-	_status("Waiting for one guest · UDP %d" % port)
+	lobby_cards = [local_card]
+	if _advertiser != null:
+		_advertiser.start_advertising(_beacon())
+	_publish_lobby()
 
 
 func join(address: String, card_id: String, port := PORT) -> void:
 	close()
 	_build_card_index()
-	if not address.is_valid_ip_address() or not _cards.has(card_id):
-		_status("Enter the host's IP address and select a built-in Season 25 fighter.")
+	if not address.is_valid_ip_address() or not _cards.has(card_id) or port < 1 or port > 65535:
+		_status("Select a built-in Season 25 fighter and a server or valid IP address.")
 		return
 	var enet := ENetMultiplayerPeer.new()
 	var error := enet.create_client(address, port, 2)
@@ -100,7 +116,7 @@ func join(address: String, card_id: String, port := PORT) -> void:
 	_transport = enet
 	_api.multiplayer_peer = _transport
 	local_card = card_id
-	_attempt_expires = Time.get_ticks_msec() + CONNECT_TIMEOUT_MS
+	_deadline = Time.get_ticks_msec() + CONNECTION_MS
 	state = State.CONNECTING
 	_status("Connecting…")
 
@@ -109,19 +125,21 @@ func close(next_message := "") -> void:
 	_drop_transport()
 	state = State.CLOSED
 	hosting = false
-	peer_id = 0
-	guest_card = ""
-	_host_card = ""
+	_guests.clear()
+	_pending.clear()
+	_seats.clear()
+	_ready_guests.clear()
+	_remote_inputs.clear()
 	_match = null
-	_attempt_expires = 0
-	_lobby_expires = 0
-	_last_lobby_message_ms = -1000
-	remote_input = InputStream.new()
+	_deadline = 0
+	lobby_cards.clear()
 	_outgoing = InputStream.new()
 	_status(next_message)
 
 
 func _drop_transport() -> void:
+	if is_instance_valid(_advertiser):
+		_advertiser.stop()
 	var peer := _transport
 	_transport = null
 	_api.multiplayer_peer = null
@@ -134,20 +152,38 @@ func _status(value: String) -> void:
 	changed.emit()
 
 
+func _beacon() -> Dictionary:
+	return {"name": "%s · Icon Brawl" % ProfileMgr.get_username(), "port": _port,
+		"players": lobby_cards.size(), "max_players": MAX_PLAYERS,
+		"in_progress": state in [State.LOADING, State.PLAYING, State.FINISHED]}
+
+
+func _publish_lobby() -> void:
+	lobby_cards = [local_card]
+	for card: String in _guests.values():
+		lobby_cards.append(card)
+	state = State.HOSTING if _guests.is_empty() else State.LOBBY
+	for id: int in _guests:
+		_receive_lobby.rpc_id(id, lobby_cards)
+	if _advertiser != null:
+		_advertiser.update_advertising(_beacon())
+	_status("Waiting for at least one guest." if _guests.is_empty() else "%d / %d fighters ready" % [lobby_cards.size(), MAX_PLAYERS])
+
+
 func _peer_connected(id: int) -> void:
-	if not hosting or state != State.HOSTING or id == HOST:
+	if not hosting or id == HOST:
 		return
-	peer_id = id
+	if state not in [State.HOSTING, State.LOBBY]:
+		_transport.disconnect_peer(id)
+		return
 	_limit_timeout(id)
-	_lobby_expires = Time.get_ticks_msec() + CONNECT_TIMEOUT_MS
+	_pending[id] = Time.get_ticks_msec() + CONNECTION_MS
 
 
 func _connected() -> void:
-	if hosting or state != State.CONNECTING:
-		return
-	peer_id = HOST
-	_limit_timeout(HOST)
-	_offer.rpc_id(HOST, PROTOCOL, local_card)
+	if not hosting and state == State.CONNECTING:
+		_limit_timeout(HOST)
+		_offer.rpc_id(HOST, PROTOCOL, local_card)
 
 
 func _limit_timeout(id: int) -> void:
@@ -157,27 +193,35 @@ func _limit_timeout(id: int) -> void:
 
 
 func _peer_disconnected(id: int) -> void:
-	if _transport == null or id != peer_id:
+	if _transport == null or not hosting:
 		return
-	if hosting and state in [State.HOSTING, State.LOBBY]:
-		peer_id = 0
-		guest_card = ""
-		_lobby_expires = 0
-		_last_lobby_message_ms = -1000
-		state = State.HOSTING
-		_status("Guest left. Waiting for a new guest.")
+	_pending.erase(id)
+	if not _guests.erase(id):
 		return
-	_connection_failed()
+	match state:
+		State.HOSTING, State.LOBBY:
+			_publish_lobby()
+		State.LOADING:
+			_abort_round("A guest disconnected before the round started.")
+		State.PLAYING:
+			if _seats.size() == 2:
+				_abort_round("The guest disconnected.")
+			elif is_instance_valid(_match):
+				_match.lan_drop_seat(_seats.find(id))
 
 
 func _connection_failed() -> void:
 	if _transport == null:
 		return
-	var during_match := state == State.LOADING or state == State.PLAYING
-	var reason := "LAN connection lost." if during_match else "Disconnected from the LAN lobby."
+	if state in [State.LOADING, State.PLAYING]:
+		_abort_round("The host disconnected.")
+	else:
+		close("Disconnected from the LAN lobby.")
+
+
+func _abort_round(reason: String) -> void:
 	close(reason)
-	if during_match:
-		interrupted.emit(reason)
+	interrupted.emit(reason)
 
 
 func fighter_name(id: String) -> String:
@@ -187,20 +231,16 @@ func fighter_name(id: String) -> String:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _offer(version: int, card_id: String) -> void:
-	if not hosting or state != State.HOSTING or _api.get_remote_sender_id() != peer_id or peer_id <= HOST:
+	var id := _api.get_remote_sender_id()
+	if not hosting or state not in [State.HOSTING, State.LOBBY] or not _pending.has(id):
 		return
-	var now := Time.get_ticks_msec()
-	if now - _last_lobby_message_ms < 200:
-		return
-	_last_lobby_message_ms = now
 	if version != PROTOCOL or card_id.length() > 80 or not _cards.has(card_id):
-		_refuse.rpc_id(peer_id, "The host requires a matching Brawl build and a built-in Season 25 fighter.")
+		_refuse.rpc_id(id, "The host requires a matching Brawl build and a built-in Season 25 fighter.")
 		return
-	guest_card = card_id
-	state = State.LOBBY
-	_lobby_expires = 0
-	_admit.rpc_id(peer_id, PROTOCOL, local_card)
-	_status("Guest ready · %s" % fighter_name(guest_card))
+	_pending.erase(id)
+	_guests[id] = card_id
+	_admit.rpc_id(id, PROTOCOL)
+	_publish_lobby()
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -210,50 +250,73 @@ func _refuse(reason: String) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _admit(version: int, host_card: String) -> void:
+func _admit(version: int) -> void:
 	if hosting or state != State.CONNECTING:
 		return
-	if version != PROTOCOL or host_card.length() > 80 or not _cards.has(host_card):
-		close("The host is using a different Brawl build or fighter catalogue.")
+	if version != PROTOCOL:
+		close("The host is using a different Brawl protocol.")
 		return
 	state = State.LOBBY
-	_host_card = host_card
-	_attempt_expires = 0
-	_status("Joined %s · Waiting for the host to start." % fighter_name(host_card))
-
-
-func start() -> void:
-	if not hosting or state != State.LOBBY:
-		return
-	state = State.LOADING
-	_lobby_expires = Time.get_ticks_msec() + CONNECT_TIMEOUT_MS
-	launch_requested.emit(_config(local_card, guest_card, 0))
-	if is_instance_valid(_match):
-		_prepare.rpc_id(peer_id, local_card, guest_card, String(_stage_id), _quick, _stage_signature(_stage_id))
+	_deadline = 0
+	_status("Joined · Waiting for the host to start.")
 
 
 @rpc("authority", "call_remote", "reliable")
-func _prepare(host_card: String, my_card: String, stage_id: String, quick: bool, stage_signature: String) -> void:
+func _receive_lobby(cards: Array[String]) -> void:
+	if not hosting and state == State.LOBBY and _valid_cards(cards):
+		lobby_cards = cards.duplicate()
+		_status("Joined · Waiting for the host to start.")
+
+
+func start() -> void:
+	if not hosting or state != State.LOBBY or _guests.is_empty():
+		return
+	_seats = [HOST]
+	for id: int in _guests:
+		_seats.append(id)
+		_remote_inputs[id] = InputStream.new()
+	state = State.LOADING
+	if _advertiser != null:
+		_advertiser.update_advertising(_beacon())
+	_deadline = Time.get_ticks_msec() + CONNECTION_MS
+	launch_requested.emit(_config(0))
+	if not is_instance_valid(_match):
+		_abort_round("The host could not load the round.")
+		return
+	for seat: int in range(1, _seats.size()):
+		_prepare.rpc_id(_seats[seat], lobby_cards, seat, String(_stage_id), _quick, _stage_signature(_stage_id))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _prepare(cards: Array[String], seat: int, stage_id: String, quick: bool, signature: String) -> void:
 	if hosting or state != State.LOBBY:
 		return
-	if host_card != _host_card or my_card != local_card or stage_id.length() > 16 or StringName(stage_id) not in STAGES:
-		close("The host offered an incompatible fighter or stage.")
+	if not _valid_cards(cards) or seat < 1 or seat >= cards.size() or cards[seat] != local_card \
+		or stage_id.length() > 16 or StringName(stage_id) not in STAGES or signature != _stage_signature(StringName(stage_id)):
+		close("The host offered an incompatible roster or stage.")
 		return
-	if stage_signature != _stage_signature(StringName(stage_id)):
-		close("The host offered an incompatible fighter or stage.")
-		return
+	lobby_cards = cards.duplicate()
 	_stage_id = StringName(stage_id)
 	_quick = quick
 	state = State.LOADING
-	_lobby_expires = Time.get_ticks_msec() + CONNECT_TIMEOUT_MS
-	launch_requested.emit(_config(host_card, my_card, 1))
+	_deadline = Time.get_ticks_msec() + CONNECTION_MS
+	launch_requested.emit(_config(seat))
 	if is_instance_valid(_match):
 		_ready_to_play.rpc_id(HOST)
 
 
-func _config(host_card: String, joining_card: String, seat: int) -> Dictionary:
+func _valid_cards(cards: Array[String]) -> bool:
+	if cards.size() < 2 or cards.size() > MAX_PLAYERS:
+		return false
+	for id: String in cards:
+		if id.length() > 80 or not _cards.has(id):
+			return false
+	return true
+
+
+func _config(seat: int) -> Dictionary:
 	return {
-		"fighter_id": host_card, "opponent_id": joining_card, "stage_id": _stage_id,
+		"lan_cards": lobby_cards.duplicate(), "stage_id": _stage_id,
 		"stocks": 1 if _quick else 3, "time_limit": 60 if _quick else 180,
 		"lan_session": self, "lan_seat": seat,
 	}
@@ -268,10 +331,19 @@ func attach_match(value: Control) -> void:
 	_match = value
 
 
+func input_for_seat(seat: int) -> IBPlayerInput:
+	return _remote_inputs.get(_seats[seat]) if hosting and seat > 0 and seat < _seats.size() else null
+
+
 @rpc("any_peer", "call_remote", "reliable")
 func _ready_to_play() -> void:
-	if hosting and state == State.LOADING and _api.get_remote_sender_id() == peer_id and is_instance_valid(_match):
-		_play.rpc_id(peer_id)
+	var id := _api.get_remote_sender_id()
+	if not hosting or state != State.LOADING or not _guests.has(id) or not is_instance_valid(_match):
+		return
+	_ready_guests[id] = true
+	if _ready_guests.size() == _guests.size():
+		for guest: int in _guests:
+			_play.rpc_id(guest)
 		_begin_play()
 
 
@@ -283,33 +355,37 @@ func _play() -> void:
 
 func _begin_play() -> void:
 	state = State.PLAYING
-	_lobby_expires = 0
+	_deadline = 0
 	_match.lan_begin()
 
 
 func _physics_process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
-	if state == State.CONNECTING and now > _attempt_expires:
-		close("Could not reach the host. Check the IP address and Wi-Fi connection.")
-	elif _lobby_expires > 0 and now > _lobby_expires:
-		if state == State.LOADING:
-			_connection_failed()
-		elif hosting and state == State.HOSTING and peer_id > HOST:
-			_transport.disconnect_peer(peer_id)
-			_peer_disconnected(peer_id)
-	if state == State.PLAYING and not hosting and is_instance_valid(_match):
+	if _deadline > 0 and now > _deadline:
+		if state == State.CONNECTING:
+			close("Could not reach the host. Check the network and try again.")
+		elif state == State.LOADING:
+			_abort_round("A player did not load the round in time.")
+	if hosting:
+		for id: int in _pending.keys():
+			if now >= int(_pending[id]):
+				_pending.erase(id)
+				_transport.disconnect_peer(id)
+	elif state == State.PLAYING and is_instance_valid(_match):
 		_receive_input.rpc_id(HOST, _outgoing.encode(_match.lan_accepts_local_input()))
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)
 func _receive_input(packet: PackedInt32Array) -> void:
-	if hosting and state == State.PLAYING and _api.get_remote_sender_id() == peer_id:
-		remote_input.accept(packet, Time.get_ticks_msec(), Engine.get_physics_frames())
+	var id := _api.get_remote_sender_id()
+	if hosting and state == State.PLAYING and _guests.has(id):
+		_remote_inputs[id].accept(packet, Time.get_ticks_msec(), Engine.get_physics_frames())
 
 
 func send_snapshot(snapshot: Array) -> void:
 	if hosting and state == State.PLAYING:
-		_receive_snapshot.rpc_id(peer_id, snapshot)
+		for id: int in _guests:
+			_receive_snapshot.rpc_id(id, snapshot)
 
 
 @rpc("authority", "call_remote", "unreliable_ordered", 1)
@@ -320,7 +396,8 @@ func _receive_snapshot(snapshot: Array) -> void:
 
 func send_feedback(kind: int, position: Vector3, element: int, counter: bool, cues: Dictionary) -> void:
 	if hosting and state == State.PLAYING:
-		_feedback.rpc_id(peer_id, kind, position, element, counter, cues)
+		for id: int in _guests:
+			_feedback.rpc_id(id, kind, position, element, counter, cues)
 
 
 @rpc("authority", "call_remote", "reliable", 2)
@@ -331,7 +408,8 @@ func _feedback(kind: int, position: Vector3, element: int, counter: bool, cues: 
 
 func finish(winner: int, reason: String, snapshot: Array) -> void:
 	if hosting and state == State.PLAYING:
-		_finish.rpc_id(peer_id, winner, reason, snapshot)
+		for id: int in _guests:
+			_finish.rpc_id(id, winner, reason, snapshot)
 		state = State.FINISHED
 
 

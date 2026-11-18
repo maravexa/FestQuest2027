@@ -8,12 +8,12 @@ import tempfile
 import time
 
 
-def run_pair(godot, root, workspace, disconnect):
+def run_group(godot, root, workspace, count, disconnect):
     peers = {}
     logs = {}
     try:
-        for side in ("host", "guest"):
-            profile = workspace / side
+        for side in range(count):
+            profile = workspace / f"seat-{side}"
             environment = os.environ.copy()
             for kind in ("data", "config", "cache"):
                 directory = profile / kind
@@ -23,12 +23,12 @@ def run_pair(godot, root, workspace, disconnect):
             log_path = workspace / f"{side}.log"
             logs[side] = log_path
             command = [godot, "--headless", "--path", str(root), "res://tools/verify_brawl_lan_peer.tscn",
-                       "--", "--no-mods", f"--{side}"]
+                       "--", "--no-mods", f"--seat={side}", f"--players={count}"]
             if disconnect:
                 command.append("--disconnect")
             with log_path.open("w") as output:
                 peers[side] = subprocess.Popen(command, env=environment, stdout=output, stderr=subprocess.STDOUT)
-            if side == "host":
+            if side == 0:
                 expires = time.monotonic() + 30
                 while "HOST LISTENING" not in log_path.read_text():
                     if peers[side].poll() is not None or time.monotonic() >= expires:
@@ -38,7 +38,7 @@ def run_pair(godot, root, workspace, disconnect):
         for side, process in peers.items():
             code = process.wait(timeout=40)
             log = logs[side].read_text()
-            passed &= code == 0 and f"BRAWL LAN {side.upper()}: 0 failures" in log and "SCRIPT ERROR:" not in log
+            passed &= code == 0 and f"BRAWL LAN {side}: 0 failures" in log and "SCRIPT ERROR:" not in log
             print(f"{side}: exit {code} · {logs[side]}")
         return passed
     finally:
@@ -55,9 +55,11 @@ def main():
     root = Path(__file__).resolve().parents[1]
     evidence = Path(tempfile.mkdtemp(prefix="ib-lan-"))
     results = []
-    for mode in ("round", "disconnect"):
+    cases = [(2, False), (3, False), (4, False), (2, True), (4, True)]
+    for count, disconnect in cases:
+        mode = f"{count}-{'disconnect' if disconnect else 'round'}"
         try:
-            results.append(run_pair(args.godot, root, evidence / mode, mode == "disconnect"))
+            results.append(run_group(args.godot, root, evidence / mode, count, disconnect))
         except (RuntimeError, subprocess.TimeoutExpired) as error:
             print(f"{mode}: {error} · {evidence / mode}")
             results.append(False)

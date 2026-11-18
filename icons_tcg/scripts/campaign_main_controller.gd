@@ -55,10 +55,10 @@ signal tier_selected(tier_id: String, multiplier: float, opponent_deck: DeckDefi
 ## final clear. Tournament unlocks after 25
 ## Exotic wins (see StatsMgr.TIER_PREREQS).
 const TIERS: Array[Dictionary] = [
-	{"id": "common", "label": "Common", "color": Color("#CD7F32"), "multiplier": 0.5},  # bronze
-	{"id": "odd", "label": "Odd", "color": Color("#AAB2BD"), "multiplier": 1.0},         # silver
-	{"id": "rare", "label": "Rare", "color": Color("#E8B923"), "multiplier": 1.5},       # gold
-	{"id": "exotic", "label": "Exotic", "color": Color("#8E44AD"), "multiplier": 2.5},   # purple
+	{"id": "common", "label": "Common", "color": BountyVisuals.RARITY_TIERS["common"], "multiplier": 0.5},  # bronze
+	{"id": "odd", "label": "Odd", "color": BountyVisuals.RARITY_TIERS["odd"], "multiplier": 1.0},         # silver
+	{"id": "rare", "label": "Rare", "color": BountyVisuals.RARITY_TIERS["rare"], "multiplier": 1.5},       # gold
+	{"id": "exotic", "label": "Exotic", "color": BountyVisuals.RARITY_TIERS["exotic"], "multiplier": 2.5},   # purple
 	{"id": "tournament", "label": "Tournament", "color": BountyVisuals.TOURNAMENT_COLOR, "multiplier": 7.5},  # red
 ]
 
@@ -727,13 +727,12 @@ func _build_poster(tier: Dictionary, season_index: int, title_labels: Array = []
 		unlocked = false
 		bottom_note = "Save an XL deck in the Deck Editor"
 
-	var poster: Button = Button.new()
-	poster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	poster.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	poster.custom_minimum_size = Vector2(0, UITouch.min_target(120))
-	poster.clip_text = true
-
-	_style_poster(poster, color, unlocked)
+	var shell := BountyVisuals.make_poster(tier["label"], color, unlocked, TITLE_BAND_HEIGHT, TITLE_OUTLINE_SIZE)
+	var poster: Button = shell.button
+	var overlay: MarginContainer = shell.overlay
+	var stack: VBoxContainer = shell.stack
+	var text_color := Color.WHITE if unlocked else Color(0.62, 0.62, 0.68)
+	title_labels.append(shell.title)
 
 	if unlocked:
 		# Hand the pre-rolled opponent deck — and the exact card whose art this poster is
@@ -747,57 +746,6 @@ func _build_poster(tier: Dictionary, season_index: int, title_labels: Array = []
 			_active_match_season = season_index
 			tier_selected.emit(_storage_tier_id(season_index, tier_id), multiplier, opponent_deck,
 				profile_card_id, _season_of(season_index)))
-	else:
-		poster.disabled = true
-		poster.focus_mode = Control.FOCUS_NONE
-
-	# The poster content is drawn in an overlay that ignores the mouse so the whole poster
-	# keeps acting as one button, and clips so a wide reward line on a narrow poster never
-	# spills over a neighbour.
-	var overlay: MarginContainer = MarginContainer.new()
-	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	overlay.add_theme_constant_override("margin_left", 14)
-	overlay.add_theme_constant_override("margin_right", 14)
-	overlay.add_theme_constant_override("margin_top", 16)
-	overlay.add_theme_constant_override("margin_bottom", 16)
-	overlay.clip_contents = true
-	_ignore_mouse(overlay)
-	poster.add_child(overlay)
-
-	var stack: VBoxContainer = VBoxContainer.new()
-	stack.add_theme_constant_override("separation", 10)
-	_ignore_mouse(stack)
-	overlay.add_child(stack)
-
-	var text_color: Color = Color.WHITE if unlocked else Color(0.62, 0.62, 0.68)
-
-	# Top: the mode name (always upper-case), wrapped in a panel that draws a bottom-border
-	# rule beneath it.
-	var title_box: PanelContainer = PanelContainer.new()
-	title_box.add_theme_stylebox_override("panel", _title_underline_style(text_color))
-	_ignore_mouse(title_box)
-	stack.add_child(title_box)
-
-	var name_label: Label = Label.new()
-	name_label.text = String(tier["label"]).to_upper()
-	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	# clip_text keeps the title to one line so it never inflates the poster width; the font
-	# size itself is set by the shared normalization pass (see _fill_tiers), not autoscaled
-	# per-poster, so every title reads at an identical size.
-	name_label.clip_text = true
-	# A fixed-height band so the title occupies the same vertical space on every poster,
-	# keeping the card art and rewards below aligned row-to-row.
-	name_label.custom_minimum_size = Vector2(0, TITLE_BAND_HEIGHT)
-	# Title text in the tier's rarity colour with a thick black text border (doubled weight).
-	name_label.add_theme_color_override("font_color", color)
-	name_label.add_theme_constant_override("outline_size", TITLE_OUTLINE_SIZE)
-	name_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	_ignore_mouse(name_label)
-	title_box.add_child(name_label)
-	# Tracked so every poster's title shares one normalized font size (see _fill_tiers).
-	title_labels.append(name_label)
-
 	# Middle: the card-art square (full poster width) plus its caption. An unreleased
 	# season has no bounty to preview, so it gets nothing here — the spacer below pins the
 	# (absent) rewards row to the same baseline as its siblings.

@@ -91,7 +91,35 @@ func _ready() -> void:
 	a._iframe_time = 0; b._iframe_time = 0
 	b._shield_active = true
 	a.on_grab_connect(b)
-	check(b.damage_model.damage_percent > 0, "Throw bypasses shield")
+	check(b.damage_model.damage_percent == 0 and b._held_by == a, "Grab bypasses shield and holds without damage")
+	a.throw_held(IBFighter.AttackDir.SIDE)
+	check(b.damage_model.damage_percent > 0 and b._held_by == null, "Explicit throw releases the victim and applies damage")
+	b.respawn()
+	b._iframe_time = 0.0
+	a._hitstop_time = 0.0
+	a._end_grab()
+	a.on_grab_connect(b)
+	a.input.weak_pressed = true
+	a.tick_grab_hold(0.015)
+	var pummel_damage := b.damage_model.damage_percent
+	a.tick_grab_hold(0.015)
+	check(pummel_damage > 0.0 and b.damage_model.damage_percent == pummel_damage and b.velocity.is_zero_approx(), "Pummel adds damage without launching and is rate limited")
+	a.input.weak_pressed = false
+	for i: int in 4:
+		b.input.jump_pressed = true
+		a.tick_grab_hold(0.10)
+		b.input.jump_pressed = false
+	check(b._held_by == null and a._grab_hold == null and not b.is_grabbable(), "Four fresh escape presses release both fighters with regrab grace")
+	b._regrab_grace = 0.0
+	a._end_grab()
+	a.on_grab_connect(b)
+	a.take_hit(1.0, Vector3.LEFT)
+	check(b._held_by == null and a._grab_hold == null, "A hit on the holder releases the pair")
+	a.respawn()
+	b.respawn()
+	a.on_grab_connect(b)
+	a.tick_grab_hold(1.3)
+	check(a._grab_hold == null and b._held_by == null, "A hold expires without a forced throw")
 	a.respawn()
 	a._begin_charge(IBMoveLibrary.get_move(1), 0)
 	a.input.strong_held = true
@@ -112,6 +140,8 @@ func _ready() -> void:
 	check(IBMatchController.timeout_winner([2, 1], [100, 0]) == 0, "Timeout prioritizes stocks")
 	check(IBMatchController.timeout_winner([1, 1], [50, 20]) == 1, "Timeout lower damage wins")
 	check(IBMatchController.timeout_winner([1, 1], [20, 20]) == -1, "Timeout exact tie")
+	check(IBMatchController.timeout_winner([0, 2, 2, 1], [0, 40, 30, 1]) == 2, "Four-seat timeout excludes eliminated seats and breaks ties by percent")
+	check(IBMatchController.timeout_winner([1, 3, 3, 2], [0, 20, 20, 1]) == -1, "Four-seat timeout honors a tie among leaders")
 	m.on_fighter_ko(a); m.on_fighter_ko(a); m.on_fighter_ko(b)
 	m._physics_process(0.016)
 	check(m._stocks == [0, 0], "Same-tick KOs batch and duplicates ignored")

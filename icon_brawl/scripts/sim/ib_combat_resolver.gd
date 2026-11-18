@@ -69,9 +69,11 @@ func _physics_process(_delta: float) -> void:
 				connects.append({"attacker": attacker, "target": target, "hb": hb})
 	if not connects.is_empty():
 		_resolve(connects)
-	_resolve_grabs()
 	if match_ctrl != null and match_ctrl.has_method("resolve_projectiles"):
 		match_ctrl.resolve_projectiles(self)
+	for fighter: IBFighter in _fighters:
+		fighter.tick_grab_hold(_delta)
+	_resolve_grabs()
 
 
 ## Arbitrate the gathered connects. Pass 1 settles mutual pairs (clash / priority); pass 2 applies the
@@ -161,8 +163,7 @@ func _clash(a: IBFighter, b: IBFighter) -> void:
 
 
 ## Resolve every live grab box (a grabber's ACTIVE window) against grabbable targets. A grab beats the
-## shield but is evaded by i-frames; on a connect the grabber throws immediately (on_grab_connect). Resolved
-## inline — the first throw interrupts a mutually-grabbing foe, so a same-frame double grab can't both land.
+## shield and creates a held pair. In overlapping catches, choose the closest grabbable target.
 func _resolve_grabs() -> void:
 	for grabber: IBFighter in _fighters:
 		if not is_instance_valid(grabber) or grabber.is_frozen():
@@ -172,16 +173,21 @@ func _resolve_grabs() -> void:
 		var gb: Dictionary = grabber.live_grabbox
 		if gb.is_empty():
 			continue
+		var nearest: IBFighter
+		var distance := INF
 		for target: IBFighter in _fighters:
 			if target == grabber or not is_instance_valid(target):
 				continue
-			if target.is_invulnerable() or not target.is_grabbable():
+			if target.is_invulnerable() or not target.is_grabbable() or not _overlaps(gb, target):
 				continue
-			if _overlaps(gb, target):
-				grabber.on_grab_connect(target)
-				if match_ctrl != null and match_ctrl.has_method("on_grab"):
-					match_ctrl.on_grab(gb["world_pos"])
-				break  # one grab per grabber
+			var d := grabber.global_position.distance_squared_to(target.global_position)
+			if d < distance:
+				nearest = target
+				distance = d
+		if nearest != null:
+			grabber.on_grab_connect(nearest)
+			if match_ctrl != null and match_ctrl.has_method("on_grab"):
+				match_ctrl.on_grab(gb["world_pos"])
 
 
 ## True when `hb` (an attacker's live hitbox) reaches `target`'s torso point (+0.5 fudge for body width).

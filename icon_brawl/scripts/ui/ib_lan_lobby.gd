@@ -1,193 +1,191 @@
-extends "res://shared/ui/mini_game_menu_shell.gd"
+extends MultiplayerBrowserController
+## Brawl plugs its loadout and connection callbacks into the existing LAN browser.
 
 signal closed
 signal local_versus_requested
 
+const FighterLoadout = preload("res://icon_brawl/scripts/ui/ib_fighter_loadout.gd")
 const LanSession = preload("res://icon_brawl/scripts/net/ib_lan_session.gd")
 const CONTEXT := &"brawl_menu"
 
-var session: LanSession
-var _picker: Control
+var brawl: LanSession
+var _entries: Array
 var _selection := ""
-var _picker_rows := 1
-var _setup_fields: GridContainer
 var _stage: OptionButton
 var _rules: OptionButton
 var _address: LineEdit
-var _host: Button
-var _join: Button
 var _start: Button
 var _local: Button
-var _back: Button
-var _status: Label
-var _touch_targets: Array[Control] = []
+var _fighter: Button
+var _disconnect: Button
+var _options: HBoxContainer
+var _was_browsing := true
 
 
 func configure(value: LanSession, entries: Array) -> void:
-	session = value
-	preferred_width = 760.0
-	body.add_theme_constant_override("separation", 10)
-	var title := _label("LAN Multiplayer", UITextStandard.Role.TITLE)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	body.add_child(title)
-
-	_status = _label("", UITextStandard.Role.BODY)
-	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-
-	_picker = preload("res://icon_brawl/scripts/ui/ib_fighter_picker.gd").new()
-	_picker.configure_catalog("", false, false)
-	body.add_child(_picker)
-	_picker._search.hide()
-	_picker.footer.hide()
-	_picker.entry_picked.connect(_choose_entry)
+	brawl = value
+	_entries = entries
 	if not entries.is_empty():
 		_selection = str(entries[0].key)
-	_picker.current_key = _selection
-	_picker.set_entries(entries, true)
-	_picker_rows = maxi(1, ceili(float(entries.size()) / 4.0))
-	_picker.resized.connect(_fit_picker)
-	_fit_picker()
+	brawl.changed.connect(_refresh_lobby)
 
+
+func _configure_discovery(scanner: LanDiscovery) -> void:
+	LanSession.configure_discovery(scanner)
+
+
+func _uses_deck_controls() -> bool:
+	return false
+
+
+func _browser_title() -> String:
+	return "ICON BRAWL — LAN"
+
+
+func _build_extra_controls(rail: VBoxContainer, content: VBoxContainer) -> void:
+	_spectate_btn.hide()
+	_client_identity.hide()
+	_fighter = _make_button("")
+	_fighter.pressed.connect(_open_fighters)
+	rail.add_child(_fighter)
+	_local = _make_button("LOCAL VERSUS")
+	_local.pressed.connect(local_versus_requested.emit)
+	rail.add_child(_local)
+	_start = _make_button("START MATCH")
+	_start.pressed.connect(brawl.start)
+	rail.add_child(_start)
+	_disconnect = _make_button("DISCONNECT")
+	_disconnect.pressed.connect(brawl.close)
+	rail.add_child(_disconnect)
+
+	_options = HBoxContainer.new()
+	_options.add_theme_constant_override("separation", 12)
+	content.add_child(_options)
 	_stage = ThemedDropdown.make(CONTEXT)
 	for id: StringName in LanSession.STAGES:
-		var stage: IBStageDef = LanSession.STAGES[id]
-		_stage.add_item(stage.display_name)
+		_stage.add_item(LanSession.STAGES[id].display_name)
 		_stage.set_item_metadata(_stage.item_count - 1, id)
-	_stage.selected = 0
 	_rules = ThemedDropdown.make(CONTEXT)
-	_rules.add_item("Standard · 3 stocks · 3 min")
-	_rules.add_item("Quick · 1 stock · 1 min")
-	_setup_fields = GridContainer.new()
-	var setup := _setup_fields
-	setup.columns = 2
-	setup.add_theme_constant_override("h_separation", 20)
-	setup.add_theme_constant_override("v_separation", 8)
-	body.add_child(setup)
-	_add_field(setup, "Host stage", _stage)
-	_add_field(setup, "Host rules", _rules)
+	_rules.add_item("Standard")
+	_rules.add_item("Quick")
 	_address = LineEdit.new()
-	_address.placeholder_text = "e.g. 192.168.1.25"
+	_address.placeholder_text = "Direct IP (optional)"
 	_address.max_length = 45
 	_address.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_URL
-	_address.text_changed.connect(func(_value: String) -> void: _refresh())
-	_address.text_submitted.connect(func(_value: String) -> void: _join_game())
-	_add_field(setup, "Host IP", _address)
-	body.add_child(_status)
-
-	_host = _button(actions, "Host", _host_game)
-	_join = _button(actions, "Join", _join_game)
-	_local = _button(actions, "Local Versus", local_versus_requested.emit)
-
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	actions.add_child(spacer)
-	_back = _button(actions, "Back", _go_back)
-	_start = _button(actions, "Start Match", session.start)
-	MenuStyle.style_start_button(_start)
-	session.changed.connect(_refresh)
-	get_viewport().size_changed.connect(_fit_touch_targets)
-	_fit_touch_targets()
-	_refresh()
-	_back.grab_focus()
+	_address.text_changed.connect(func(_text: String) -> void: _refresh_action_state())
+	_address.text_submitted.connect(func(_text: String) -> void: _on_join_pressed())
+	for field: Control in [_stage, _rules, _address]:
+		field.size_flags_horizontal = SIZE_EXPAND_FILL
+		field.custom_minimum_size.y = 52
+		UITextStandard.attach(field, UITextStandard.Role.BODY, {"context": CONTEXT})
+		_options.add_child(field)
+	_stage.tooltip_text = "Host stage"
+	_rules.tooltip_text = "Host rules"
+	_refresh_lobby()
 
 
-func _fit_picker() -> void:
-	var side := maxf(90.0, (maxf(390.0, _picker.size.x - 4.0) - 30.0) / 4.0)
-	_picker.custom_minimum_size.y = _picker_rows * (side + 10.0)
+func _layout_controls() -> void:
+	super._layout_controls()
+	for button: Button in [_fighter, _local, _start, _disconnect]:
+		if button != null:
+			button.custom_minimum_size.y = _host_btn.custom_minimum_size.y
+			button.add_theme_font_size_override("font_size", _host_btn.get_theme_font_size("font_size"))
 
 
-func _fit_touch_targets() -> void:
-	var target := ceilf(48.0 / maxf(UITextStandard.canvas_shrink(self), 0.5))
-	for control: Control in _touch_targets:
-		control.custom_minimum_size.y = target
-
-
-func _add_field(grid: GridContainer, name_text: String, field: Control) -> void:
-	var label := _label(name_text, UITextStandard.Role.BODY)
-	label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	grid.add_child(label)
-	UITextStandard.attach(field, UITextStandard.Role.BODY, {"context": CONTEXT})
-	field.size_flags_horizontal = SIZE_EXPAND_FILL
-	grid.add_child(field)
-	_touch_targets.append(field)
-
-
-func _label(value: String, role: UITextStandard.Role) -> Label:
-	var label := Label.new()
-	label.text = value
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	UITextStandard.attach(label, role, {"context": CONTEXT})
-	return label
-
-
-func _button(parent: Container, value: String, callback: Callable) -> Button:
-	var button := Button.new()
-	button.text = value
-	MenuStyle.style_menu_button(button, 22, 0, 48)
-	UITextStandard.attach(button, UITextStandard.Role.BODY, {"context": CONTEXT, "keep_color": true})
-	button.pressed.connect(callback)
-	parent.add_child(button)
-	_touch_targets.append(button)
-	return button
-
-
-func _choose_entry(entry: Dictionary) -> void:
-	if session.state != LanSession.State.CLOSED:
+func _open_fighters() -> void:
+	if _entries.is_empty():
 		return
-	_selection = str(entry.key)
-	_picker.set_selection(_selection)
-	_refresh()
+	close_loadout()
+	_deck_popup = FighterLoadout.open(self, _fighter, _entries, _selection, func(entry: Dictionary) -> void:
+		_selection = str(entry.key)
+		_close_deck_popup()
+		_refresh_action_state(), _close_deck_popup)
 
 
-func _refresh() -> void:
-	if _host == null:
+func _on_host_pressed() -> void:
+	if _selection.is_empty() or _stage.selected < 0:
 		return
-	var idle := session.state == LanSession.State.CLOSED
-	var can_start := session.hosting and session.state == LanSession.State.LOBBY
-	_picker.visible = idle
-	_setup_fields.visible = idle
-	_host.visible = idle
-	_join.visible = idle
-	_local.visible = idle
-	_host.disabled = not idle or _selection.is_empty()
-	_join.disabled = not idle or _selection.is_empty() or _address.text.strip_edges().is_empty()
-	_start.visible = can_start
-	_back.text = "Back" if idle else "Disconnect"
-	if can_start:
-		_start.grab_focus()
-	elif not idle:
-		_back.grab_focus()
-
-	_status.text = session.message
-	if idle and _status.text.is_empty() and _selection.is_empty():
-		_status.text = "Add a built-in Season 25 Icon to your fighter roster."
-	elif session.hosting:
-		var addresses := PackedStringArray()
-		for ip: String in IP.get_local_addresses():
-			if not ip.contains(":") and not ip.begins_with("127.") and not ip.begins_with("169.254."):
-				addresses.append(ip)
-		if not addresses.is_empty():
-			_status.text += "\nHost IP  %s" % "  ·  ".join(addresses)
-	_status.visible = not _status.text.is_empty()
+	brawl.host(_selection, _stage.get_selected_metadata(), _rules.selected == 1)
 
 
-func _host_game() -> void:
-	session.host(_selection, _stage.get_selected_metadata(), _rules.selected == 1)
+func _on_join_pressed() -> void:
+	if brawl.state != LanSession.State.CLOSED or _selection.is_empty():
+		return
+	var address := _address.text.strip_edges()
+	var port := LanSession.PORT
+	if address.is_empty():
+		var selected := _server_list.get_selected_items()
+		if selected.is_empty() or selected[0] >= _servers.size():
+			return
+		var server: Dictionary = _servers[selected[0]]
+		if server.in_progress or int(server.players) >= int(server.max_players):
+			return
+		address = str(server.address)
+		port = int(server.port)
+	brawl.join(address, _selection, port)
 
 
-func _join_game() -> void:
-	if not _join.disabled:
-		session.join(_address.text.strip_edges(), _selection)
-
-
-func _go_back() -> void:
-	if session.state == LanSession.State.CLOSED:
-		closed.emit()
-	else:
-		session.close()
-		_back.grab_focus()
+func _on_back_pressed() -> void:
+	if not close_loadout():
+		if brawl.state == LanSession.State.CLOSED:
+			closed.emit()
+		else:
+			brawl.close()
 
 
 func handle_back() -> bool:
-	_go_back()
+	_on_back_pressed()
 	return true
+
+
+func _refresh_lobby() -> void:
+	if _options == null:
+		return
+	var browsing := brawl.state == LanSession.State.CLOSED
+	if browsing != _was_browsing:
+		_was_browsing = browsing
+		_servers.clear()
+		_server_list.clear()
+		if _discovery != null:
+			if browsing:
+				_start_scan()
+				_host_btn.grab_focus()
+			else:
+				_discovery.stop()
+				_disconnect.grab_focus()
+	for control: Control in [_host_btn, _join_btn, _refresh_btn, _fighter, _local, _options]:
+		control.visible = browsing
+	_disconnect.visible = not browsing
+	var was_start := _start.visible
+	_start.visible = brawl.hosting and brawl.state == LanSession.State.LOBBY
+	if _start.visible and not was_start:
+		_start.grab_focus()
+	if not browsing:
+		_server_list.clear()
+		for i: int in brawl.lobby_cards.size():
+			_server_list.add_item("P%d · %s%s" % [i + 1, brawl.fighter_name(brawl.lobby_cards[i]), " · Host" if i == 0 else ""])
+			_server_list.set_item_selectable(i, false)
+	if not brawl.message.is_empty():
+		_status.text = brawl.message
+	_refresh_action_state()
+
+
+func _refresh_action_state() -> void:
+	if _address == null:
+		return
+	var busy := brawl.state != LanSession.State.CLOSED
+	_host_btn.disabled = busy or _selection.is_empty()
+	_fighter.disabled = busy or _entries.is_empty()
+	_fighter.text = "SELECT FIGHTER"
+	for entry: Dictionary in _entries:
+		if str(entry.key) == _selection:
+			_fighter.text = "FIGHTER · %s" % entry.label
+			break
+	var selected := _server_list.get_selected_items()
+	var open := false
+	if not selected.is_empty() and selected[0] < _servers.size():
+		var row: Dictionary = _servers[selected[0]]
+		open = not row.in_progress and int(row.players) < int(row.max_players)
+	_join_btn.disabled = busy or _selection.is_empty() or (_address.text.strip_edges().is_empty() and not open)
+	if _selection.is_empty():
+		_status.text = "Add a built-in Season 25 Icon to your fighter roster."

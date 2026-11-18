@@ -64,6 +64,7 @@ func _ready() -> void:
 
 	_discovery = LanDiscovery.new()
 	_discovery.name = "BrowserDiscovery"
+	_configure_discovery(_discovery)
 	add_child(_discovery)
 	_discovery.servers_updated.connect(_on_servers_updated)
 
@@ -71,7 +72,8 @@ func _ready() -> void:
 	if session != null:
 		session.connection_succeeded.connect(_on_connection_succeeded)
 		session.connection_failed.connect(_on_connection_failed)
-	DeckMgr.active_deck_changed.connect(_on_active_deck_changed)
+	if _uses_deck_controls():
+		DeckMgr.active_deck_changed.connect(_on_active_deck_changed)
 
 	_start_scan()
 	_refresh_action_state()
@@ -100,6 +102,22 @@ func _layout_controls() -> void:
 		button.add_theme_font_size_override("font_size", UITouch.font_px(18 if compact else 24))
 
 
+func _configure_discovery(_scanner: LanDiscovery) -> void:
+	pass
+
+
+func _uses_deck_controls() -> bool:
+	return true
+
+
+func _browser_title() -> String:
+	return "MULTIPLAYER — LAN" if session == null or session.mod_identity.is_empty() else str(session.mod_identity.get("name", "MOD")).to_upper() + " — LAN"
+
+
+func _build_extra_controls(_action_column: VBoxContainer, _content: VBoxContainer) -> void:
+	pass
+
+
 func _build_ui() -> void:
 	var margin: MarginContainer = MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 16)
@@ -117,7 +135,7 @@ func _build_ui() -> void:
 	# The subtitle that used to sit here ("Local network games on this subnet") is gone: it restated
 	# the "LAN" already in the title and cost a line of height to do it.
 	var title: Label = Label.new()
-	MenuStyle.style_heading(title, "MULTIPLAYER — LAN" if session == null or session.mod_identity.is_empty() else str(session.mod_identity.get("name", "MOD")).to_upper() + " — LAN", 56)
+	MenuStyle.style_heading(title, _browser_title(), 56)
 	column.add_child(title)
 	_heading = title
 
@@ -156,35 +174,8 @@ func _build_ui() -> void:
 	_refresh_btn.pressed.connect(_on_refresh_pressed)
 	actions.add_child(_refresh_btn)
 
-	# Loadout lives at the foot of the control rail instead of competing with the session verbs.
-	# Its square art treatment mirrors the deck tiles in Quickplay; opening it uses an in-game
-	# framed popup, never an OS/system dialog.
-	_deck_action_spacer = Control.new()
-	# A small deliberate break groups the deck apart from REFRESH without pinning it to the bottom
-	# of the rail. The old expanding spacer consumed every spare pixel and pushed the square (plus
-	# its caption) through the bottom edge on short landscape windows.
-	_deck_action_spacer.custom_minimum_size.y = 24.0
-	_deck_action_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	actions.add_child(_deck_action_spacer)
-
-	var deck_aspect := AspectRatioContainer.new()
-	deck_aspect.ratio = 1.0
-	deck_aspect.stretch_mode = AspectRatioContainer.STRETCH_FIT
-	deck_aspect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# The aspect container needs the rail's remaining HEIGHT as its allocation. Without EXPAND the
-	# VBox handed it a 6px row; WIDTH_CONTROLS_HEIGHT still drew a 360px child centred on that sliver,
-	# so the square overlapped SPECTATE and REFRESH and hid both buttons.
-	deck_aspect.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	actions.add_child(deck_aspect)
-
-	_deck_profile_btn = Button.new()
-	_deck_profile_btn.text = ""
-	_deck_profile_btn.clip_contents = true
-	_deck_profile_btn.tooltip_text = "Choose equipped deck"
-	_deck_profile_btn.pressed.connect(_open_deck_popup)
-	deck_aspect.add_child(_deck_profile_btn)
-
-	_refresh_deck_profile()
+	if _uses_deck_controls():
+		_build_deck_controls(actions)
 
 	# --- Right 80%: the server list and its status line. BACK is the top bar's red ✕. ---
 	var content: VBoxContainer = VBoxContainer.new()
@@ -241,6 +232,7 @@ func _build_ui() -> void:
 	_client_identity.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	UITextStandard.attach(_client_identity, UITextStandard.Role.CAPTION, {"context": &"tcg_menu"})
 	content.add_child(_client_identity)
+	_build_extra_controls(actions, content)
 
 
 	# The same top bar every other menu carries — this screen never had one. Its red ✕ is the
@@ -254,18 +246,56 @@ func _build_ui() -> void:
 
 
 
+func _build_deck_controls(actions: VBoxContainer) -> void:
+	# Loadout lives at the foot of the control rail instead of competing with the session verbs.
+	# Its square art treatment mirrors the deck tiles in Quickplay; opening it uses an in-game
+	# framed popup, never an OS/system dialog.
+	_deck_action_spacer = Control.new()
+	# A small deliberate break groups the deck apart from REFRESH without pinning it to the bottom
+	# of the rail. The old expanding spacer consumed every spare pixel and pushed the square (plus
+	# its caption) through the bottom edge on short landscape windows.
+	_deck_action_spacer.custom_minimum_size.y = 24.0
+	_deck_action_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	actions.add_child(_deck_action_spacer)
+
+	var deck_aspect := AspectRatioContainer.new()
+	deck_aspect.ratio = 1.0
+	deck_aspect.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	deck_aspect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# The aspect container needs the rail's remaining HEIGHT as its allocation. Without EXPAND the
+	# VBox handed it a 6px row; WIDTH_CONTROLS_HEIGHT still drew a 360px child centred on that sliver,
+	# so the square overlapped SPECTATE and REFRESH and hid both buttons.
+	deck_aspect.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	actions.add_child(deck_aspect)
+
+	_deck_profile_btn = Button.new()
+	_deck_profile_btn.text = ""
+	_deck_profile_btn.clip_contents = true
+	_deck_profile_btn.tooltip_text = "Choose equipped deck"
+	_deck_profile_btn.pressed.connect(_open_deck_popup)
+	deck_aspect.add_child(_deck_profile_btn)
+
+	_refresh_deck_profile()
+
+
 ## Esc / pad-B leaves the browser immediately. Driven from this root node so
 ## any overlay opened above gets the press first.
 func _unhandled_input(event: InputEvent) -> void:
 	if not event.is_action_pressed(&"ui_cancel"):
 		return
-	if _deck_popup != null and is_instance_valid(_deck_popup):
+	if close_loadout():
 		get_viewport().set_input_as_handled()
-		_close_deck_popup()
 		return
 	# Consumed before leaving: backing out frees this screen, after which get_viewport() is null.
 	get_viewport().set_input_as_handled()
 	_on_back_pressed()
+
+func close_loadout() -> bool:
+	if not is_instance_valid(_deck_popup):
+		return false
+	_close_deck_popup()
+	return true
+
 
 ## One action button, sized for the left column: full column width, taller and larger-typed than
 ## the old row's, since a stacked column has the width to spend and a phone needs the height.
@@ -292,9 +322,9 @@ func _start_scan() -> void:
 
 func _on_servers_updated(servers: Array) -> void:
 	var selected: int = _server_list.get_selected_items()[0] if not _server_list.get_selected_items().is_empty() else -1
-	var selected_addr: String = ""
+	var selected_key := ""
 	if selected >= 0 and selected < _servers.size():
-		selected_addr = String((_servers[selected] as Dictionary).get("address", ""))
+		selected_key = _server_key(_servers[selected])
 
 	_servers = servers
 	_server_list.clear()
@@ -303,7 +333,7 @@ func _on_servers_updated(servers: Array) -> void:
 
 	# Keep the user's selection pinned to the same server across refreshes.
 	for i: int in range(_servers.size()):
-		if String((_servers[i] as Dictionary).get("address", "")) == selected_addr and selected_addr != "":
+		if not selected_key.is_empty() and _server_key(_servers[i]) == selected_key:
 			_server_list.select(i)
 			break
 
@@ -312,6 +342,10 @@ func _on_servers_updated(servers: Array) -> void:
 	else:
 		_status.text = "%d game%s found." % [_servers.size(), "" if _servers.size() == 1 else "s"]
 	_refresh_action_state()
+
+static func _server_key(server: Dictionary) -> String:
+	return "%s|%d" % [str(server.get("address", "")), int(server.get("port", 0))]
+
 
 func _format_row(s: Dictionary) -> String:
 	var disp_name: String = String(s.get("name", "LAN Game"))

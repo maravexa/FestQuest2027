@@ -17,6 +17,57 @@ const CAPTION_EMBOLDEN: float = 0.7
 const CAPTION_TEXT_COLOR: Color = Color.BLACK
 static var _portrait_border_shader: Shader
 
+const RARITY_TIERS := {
+	"common": Color("#CD7F32"),
+	"odd": Color("#AAB2BD"),
+	"rare": Color("#E8B923"),
+	"exotic": Color("#8E44AD"),
+}
+
+
+## The clickable titled shell used by bounty boards. The game owns the portrait,
+## reward/notes footer, disabled reasons and press action.
+static func make_poster(label: String, color: Color, unlocked: bool, title_height: float, outline: int) -> Dictionary:
+	var poster := Button.new()
+	poster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	poster.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	poster.custom_minimum_size = Vector2(0, UITouch.min_target(120))
+	poster.clip_text = true
+	poster.disabled = not unlocked
+	if not unlocked:
+		poster.focus_mode = Control.FOCUS_NONE
+	style_button(poster, color, unlocked)
+
+	var overlay := MarginContainer.new()
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	for side: String in ["left", "right", "top", "bottom"]:
+		overlay.add_theme_constant_override("margin_" + side, 14 if side in ["left", "right"] else 16)
+	overlay.clip_contents = true
+	ignore_mouse(overlay)
+	poster.add_child(overlay)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 10)
+	ignore_mouse(stack)
+	overlay.add_child(stack)
+
+	var title_box := PanelContainer.new()
+	title_box.add_theme_stylebox_override("panel", title_style(Color.WHITE if unlocked else Color(0.62, 0.62, 0.68)))
+	ignore_mouse(title_box)
+	stack.add_child(title_box)
+	var title := Label.new()
+	title.text = label.to_upper()
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title.clip_text = true
+	title.custom_minimum_size.y = title_height
+	title.add_theme_color_override("font_color", color)
+	title.add_theme_constant_override("outline_size", outline)
+	title.add_theme_color_override("font_outline_color", Color.BLACK)
+	ignore_mouse(title)
+	title_box.add_child(title)
+	return {"button": poster, "overlay": overlay, "stack": stack, "title": title}
+
+
 static func board_style() -> StyleBoxFlat:
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = Color(0.06, 0.06, 0.08)

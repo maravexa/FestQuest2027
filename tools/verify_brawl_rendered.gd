@@ -120,6 +120,8 @@ func _ready() -> void:
 	check(main._build_pages[0]==1 and main._player_build.item_count<=9,"More variants reachable without scroll")
 	await verify_recovery_stages(main)
 	await verify_lan_lobby(main, cards.size())
+	await verify_campaign(main)
+	await verify_four_seat_hud(main, cards)
 	await verify_combat_motion(main)
 	main.queue_free()
 	await get_tree().create_timer(0.6).timeout
@@ -195,21 +197,26 @@ func verify_lan_lobby(main: IBMainController, roster_count: int) -> void:
 		var previous_floor := UITextStandard._min_physical_px_cache
 		if extent.x == 1024: UITextStandard._min_physical_px_cache = 20.0
 		await settle()
-		var cards: Array[Button] = lobby._picker.get_visible_entry_buttons()
-		check(cards.size() == roster_count, "LAN shared picker shows all rostered core cards")
-		check(lobby._picker._scroll.get_global_rect().encloses(cards[-1].get_global_rect()), "LAN picker shows its last card without nested scroll")
-		for control: Control in [lobby._host, lobby._join, lobby._local, lobby._address, lobby._back]:
-			check(control.size.y * UITextStandard.canvas_shrink(lobby) >= 47.0, "LAN tap target fits " + str(extent))
-		check(lobby.get_global_rect().encloses(lobby.actions.get_global_rect()), "LAN persistent Back is contained")
+		check(lobby is MultiplayerBrowserController and lobby._discovery.discovery_port == 27138, "Brawl mounts the shared LAN browser and scanner")
+		for control: Control in [lobby._host_btn, lobby._join_btn, lobby._local, lobby._address, lobby._fighter]:
+			check(lobby.get_global_rect().encloses(control.get_global_rect()), "Browser control stays contained " + str(extent))
+		check(not lobby._actions.get_global_rect().intersects(lobby._server_list.get_global_rect()), "Shared rail and server list stay separate")
 		await capture("lan-lobby-%dx%d" % [extent.x, extent.y])
 		UITextStandard._min_physical_px_cache = previous_floor
+	lobby._fighter.pressed.emit()
+	await settle()
+	check(is_instance_valid(lobby._deck_popup) and lobby._deck_popup._grid.filtered_entries().size() == roster_count, "Shared loadout picker receives the full roster")
+	await capture("lan-fighter-picker")
+	check(main.handle_back(), "Back closes the shared fighter picker first")
+	await settle()
+	check(main._lan_lobby == lobby and lobby._fighter.has_focus(), "Picker Back keeps the browser open and restores Fighter focus. Owner: " + str(get_viewport().gui_get_focus_owner()))
 	lobby._address.text = "invalid"
 	lobby._address.text_changed.emit(lobby._address.text)
-	lobby._join.pressed.emit()
+	lobby._join_btn.pressed.emit()
 	check("IP address" in lobby._status.text and main._lan._transport == null, "Manual address rejects invalid input before opening a socket")
 	check(main.handle_back(), "LAN screen handles Back")
 	await settle()
-	check(main._lan_lobby == null and main._main_buttons[2].has_focus(), "LAN Back restores Multiplayer focus")
+	check(main._lan_lobby == null and main._main_buttons[2].has_focus(), "LAN Back restores Multiplayer focus. Owner: " + str(get_viewport().gui_get_focus_owner()))
 	main._main_buttons[2].pressed.emit()
 	main._lan_lobby._local.pressed.emit()
 	await settle()
@@ -220,6 +227,60 @@ func verify_lan_lobby(main: IBMainController, roster_count: int) -> void:
 	main._main_buttons[1].pressed.emit()
 	await settle()
 	check(not main._local_versus and not main._rules_opt.is_item_disabled(2), "Quickplay restores the ordinary solo rules")
+	check(main.handle_back(), "Quickplay returns to the main menu before entering Campaign")
+	await settle()
+
+
+func verify_campaign(main: IBMainController) -> void:
+	main._main_buttons[0].pressed.emit()
+	await settle()
+	var campaign := main._campaign
+	check(not main._menu.visible and not main._setup.visible, "Campaign is the only active main-menu screen")
+	check(campaign != null and campaign._board.items.get_child_count() == 4, "Campaign opens the real shared rarity board")
+	var id := &"il_royal_general_daniel"
+	campaign._pool.assign([CardDatabase.get_card(id)])
+	campaign._fill()
+	for i: int in 4:
+		var poster := campaign._board.items.get_child(i) as Button
+		check(poster.get_meta("opponent") == id and poster.get_meta("difficulty") == i + 1, "The same fighter can occupy every rarity without changing the AI mapping")
+	for extent: Vector2i in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(1024, 600), Vector2i(1024, 768)]:
+		get_window().size = extent
+		await settle()
+		for child: Control in campaign._board.items.get_children():
+			check(campaign._board.get_global_rect().encloses(child.get_global_rect()), "Poster stays inside its board")
+		await capture("campaign-%dx%d" % [extent.x, extent.y])
+	campaign._board.items.get_child(3).pressed.emit()
+	await settle()
+	var fight: IBMatchController = main._match_instance
+	check(fight != null and fight._fighters[1].definition.id == id and fight._fighters[1].input.difficulty == 4, "Exotic poster launches its shown fighter at Expert")
+	main._on_match_finished(&"ib_skybridge", false)
+	await settle()
+	check(main._campaign.visible, "Campaign board returns after the match")
+	main.handle_back()
+	await settle()
+
+
+func verify_four_seat_hud(main: IBMainController, cards: Array[CardDefinition]) -> void:
+	var ids: Array[String] = []
+	for i: int in 4:
+		ids.append(String(cards[i].id))
+	main._start_match({"lan_session": main._lan, "lan_seat": 2, "lan_cards": ids, "stage_id": &"ib_flatform"})
+	var fight: IBMatchController = main._match_instance
+	fight.lan_begin()
+	fight._touch.visible = true
+	for extent: Vector2i in [Vector2i(1280, 720), Vector2i(1024, 600), Vector2i(1024, 768)]:
+		get_window().size = extent
+		await settle()
+		for i: int in 4:
+			var rect := fight._identity_panels[i].get_global_rect()
+			check(fight.get_global_rect().encloses(rect), "Four-seat HUD panel stays on screen")
+			check(rect.end.y <= fight.size.y * 0.34 and rect.position.y > fight._clock_label.get_global_rect().end.y, "Touch HUD stays above the stage and below the clock")
+			if i > 0:
+				check(not rect.intersects(fight._identity_panels[i - 1].get_global_rect()), "Adjacent seat HUD panels do not overlap")
+		await capture("lan-four-seat-%dx%d" % [extent.x, extent.y])
+	check("(You)" in fight._name_labels[2].text, "Seat three has the local identity marker")
+	main._on_match_finished(&"ib_flatform", false)
+	await settle()
 
 
 func verify_combat_motion(main: IBMainController) -> void:

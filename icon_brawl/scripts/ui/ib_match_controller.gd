@@ -23,6 +23,7 @@ const START_STOCKS: int = 3
 ## Clearance kept between the bottom damage-% panels and the screen edge so their stacked lines (name /
 ## percent / stocks) never spill off the bottom of the screen.
 const HUD_SAFE_BOTTOM: float = 32.0
+const SEAT_COLORS := [Color("#72caff"), Color("#ff9877"), Color("#c2f28b"), Color("#edb6ff")]
 
 ## Feedback tints (also used for the debug impact marker): a counter-hit reads gold, a clash bright yellow,
 ## a block light-blue, a shield break magenta, a grab purple.
@@ -34,6 +35,7 @@ const GRAB_FX_COLOR: Color = Color(0.75, 0.45, 1.0)
 
 const LocalInput = preload("res://icon_brawl/scripts/input/ib_local_input.gd")
 const LanView = preload("res://icon_brawl/scripts/net/ib_lan_view.gd")
+const Roster = preload("res://icon_brawl/data/ib_fighter_roster.gd")
 const LanSession = preload("res://icon_brawl/scripts/net/ib_lan_session.gd")
 enum LanFeedback { HIT, CLASH, BLOCK, BREAK, GRAB, CAST, KO, SOUND, TIMED_GUARD }
 
@@ -120,7 +122,6 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	_build_viewport()
-	_build_hud()
 	process_physics_priority = 200
 	Input.joy_connection_changed.connect(_on_pad_connection)
 
@@ -156,6 +157,7 @@ func setup(cfg: Dictionary) -> void:
 	_local_versus = _local_pad >= 0 and _lan == null
 	if _lan != null:
 		_lan_view = LanView.new()
+	_build_hud(clampi(config.get("lan_cards", []).size(), 2, LanSession.MAX_PLAYERS))
 	_start_stocks = clampi(int(cfg.get("stocks", 3)), 1, 5)
 	_seconds_left = clampf(float(cfg.get("time_limit", 180)), 60.0, 600.0)
 	_training = bool(cfg.get("training", false)) and not _local_versus
@@ -195,12 +197,12 @@ func setup(cfg: Dictionary) -> void:
 	})
 	if _local_versus:
 		_touch.set_enabled(false)
-	if _lan != null and _fighters.size() == 2:
+	if _lan != null and _fighters.size() >= 2:
 		_vp.process_mode = Node.PROCESS_MODE_DISABLED
 		_touch.set_enabled(false)
 		_lan.attach_match(self)
 		_lan.interrupted.connect(_on_lan_interrupted)
-		_status_label.text = "Waiting for both fighters…"
+		_status_label.text = "Loading fighters…"
 	_refresh_hud()
 
 
@@ -243,35 +245,54 @@ func _build_world() -> void:
 
 ## Spawn the player fighter + an AI opponent from the rostered Icons (falling back to the S25 pool).
 func _spawn_fighters() -> void:
-	var roster: Array[CardDefinition] = _resolve_roster()
+	var cards: Array[CardDefinition] = []
 	if _lan != null:
-		roster = [CardDatabase.get_card(StringName(config.fighter_id)), CardDatabase.get_card(StringName(config.opponent_id))]
-		if null in roster:
-			roster.clear()
-	if roster.is_empty():
-		_show_no_roster()
-		return
+		for id: String in config.lan_cards:
+			var card := CardDatabase.get_card(StringName(id))
+			if not Roster.is_core_icon(card):
+				return
+			cards.append(card)
+	else:
+		var roster := _resolve_roster()
+		if roster.is_empty():
+			_show_no_roster()
+			return
+		var foe_card := _selected_card(roster, "opponent_id", 1)
+		if config.get("campaign", false):
+			var candidate := CardDatabase.get_card(StringName(config.get("opponent_id", "")))
+			if Roster.is_core_icon(candidate):
+				foe_card = candidate
+		cards = [_selected_card(roster, "fighter_id", 0), foe_card]
 
-	var player_card: CardDefinition = _selected_card(roster, "fighter_id", 0)
-	var foe_card: CardDefinition = _selected_card(roster, "opponent_id", 1)
-
-	var floor_top: Vector3 = _stage.main_floor_top() if _stage != null else Vector3.ZERO
-
-	var player := IBFighter.new()
-	_vp.add_child(player)
-	player.global_position = floor_top + Vector3(-3.0, 1.0, 0.0)
-	player.setup(player_card, true, self, _stage)
-	_configure_moves(player, _builds[0])
-
-	var foe := IBFighter.new()
-	_vp.add_child(foe)
-	foe.global_position = floor_top + Vector3(3.0, 1.0, 0.0)
-	foe.setup(foe_card, false, self, _stage)
-	_configure_moves(foe, _builds[1])
-	if _lan != null:
-		foe.remote_controlled = true
-		foe.input = _lan.remote_input
-	elif _local_versus:
+	var floor_top := _stage.main_floor_top()
+	for i: int in cards.size():
+		var fighter := IBFighter.new()
+		_vp.add_child(fighter)
+		var center_offset := float(i) - float(cards.size() - 1) * 0.5
+		fighter.global_position = floor_top + Vector3(center_offset * (6.0 if cards.size() == 2 else 3.0), 1.0, 0.0)
+		fighter.seat = i
+		fighter.spawn_offset = center_offset * (2.0 if cards.size() == 2 else 1.2)
+		fighter.setup(cards[i], i == 0, self, _stage)
+		if _lan != null and cards.size() > 2:
+			fighter._set_facing(1 if center_offset < 0.0 else -1)
+			var insignia := Label3D.new()
+			insignia.text = "P%d" % (i + 1)
+			insignia.position.y = 2.15
+			insignia.font_size = 30
+			insignia.pixel_size = 0.012
+			insignia.modulate = SEAT_COLORS[i]
+			insignia.no_depth_test = true
+			fighter.add_child(insignia)
+			_name_labels[i].add_theme_color_override("font_color", SEAT_COLORS[i])
+		_configure_moves(fighter, _builds[i] if i < _builds.size() else {})
+		if _lan != null and i > 0:
+			fighter.remote_controlled = true
+			fighter.input = _lan.input_for_seat(i)
+		_fighters.append(fighter)
+		_stocks.append(_start_stocks)
+	var player := _fighters[0]
+	var foe := _fighters[1]
+	if _local_versus:
 		player.input = LocalInput.new()
 		player.input.keyboard = true
 		foe.input = LocalInput.new()
@@ -281,9 +302,6 @@ func _spawn_fighters() -> void:
 		foe.input.drill = _dummy_drill
 	foe.ai_enabled = _ai_enabled
 	foe.set_ai_difficulty(int(config.get("ai_difficulty", 2)))
-
-	_fighters = [player, foe]
-	_stocks = [_start_stocks, _start_stocks]
 	for fighter: IBFighter in (_fighters if _training else []):
 		var visual := MeshInstance3D.new()
 		var mesh := SphereMesh.new()
@@ -316,7 +334,7 @@ func _spawn_fighters() -> void:
 	_resolver = IBCombatResolver.new()
 	_vp.add_child(_resolver)
 	_resolver.configure(_fighters, self)
-	if _lan_seat == 1:
+	if _lan_seat > 0:
 		for fighter: IBFighter in _fighters:
 			fighter.set_physics_process(false)
 			fighter.collision_layer = 0
@@ -346,7 +364,7 @@ func _resolve_roster() -> Array[CardDefinition]:
 # HUD (per-fighter damage-% readout)
 # ---------------------------------------------------------------------------
 
-func _build_hud() -> void:
+func _build_hud(count: int) -> void:
 	var hud := Control.new()
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -355,7 +373,7 @@ func _build_hud() -> void:
 
 	# Two readouts along the bottom (player left, AI right): a card-art portrait square to the LEFT of the
 	# stacked stats (name / percent / stocks / shield squares).
-	for i: int in 2:
+	for i: int in count:
 		var panel := PanelContainer.new()
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Color(0.05, 0.06, 0.09, 0.85)
@@ -482,13 +500,15 @@ func _refresh_hud() -> void:
 			# The readout is tinted by the damage zone: blue → green → yellow → orange → red as it climbs.
 			_percent_labels[i].add_theme_color_override("font_color", f.damage_model.zone_color())
 		if i < _stock_labels.size() and i < _stocks.size():
-			_stock_labels[i].text = "Stocks: %d" % _stocks[i]
+			var grip := f.net_grab_status if _lan_seat > 0 else f.grab_status()
+			var status: String = ["", " · Grabbed", " · Holding"][grip]
+			_stock_labels[i].text = "Stocks: %d%s" % [_stocks[i], status] if _stocks[i] > 0 else "Eliminated"
 		if (_lan != null or _local_versus or i > 0) and i < _name_labels.size() and f.definition != null:
 			var fighter_name := str(f.fighter_definition.get("name", f.definition.card_name))
 			if _local_versus:
 				fighter_name = "P%d · %s" % [i + 1, fighter_name]
-			elif _lan != null and i == _lan_seat:
-				fighter_name += " (You)"
+			elif _lan != null:
+				fighter_name = "P%d · %s%s" % [i + 1, fighter_name, " (You)" if i == _lan_seat else ""]
 			if _name_labels[i].text != fighter_name:
 				_identities[i].set_identity(CardDatabase.get_card_texture(f.definition.id),fighter_name,f.definition.art_focus)
 
@@ -525,13 +545,13 @@ func _update_shield_row(row: HBoxContainer, lit: int, capacity: int) -> void:
 # ---------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
-	if _lan_seat == 1 and _lan_started and _end_overlay == null:
+	if _lan_seat > 0 and _lan_started and _end_overlay == null:
 		_lan_view.animate(self, delta)
 	if _end_overlay == null and _pause_overlay == null and Input.is_action_just_pressed(&"brawl_pause"): _show_pause_menu()
 	if _camera != null:
 		var positions: Array = []
 		for f: IBFighter in _fighters:
-			if is_instance_valid(f):
+			if is_instance_valid(f) and f.visible:
 				positions.append(Vector2(f.global_position.x, f.global_position.y))
 		_camera.track(positions, delta)
 	_refresh_hud()
@@ -553,15 +573,23 @@ func _process(delta: float) -> void:
 
 
 func _layout_identity_hud() -> void:
-	for i: int in _identities.size():
+	var count := _identity_panels.size()
+	for i: int in count:
 		var identity = _identities[i]
 		var panel := _identity_panels[i]
-		var detail_width := clampf(size.x*0.18,180,360)
-		identity.set_metrics(size.y,detail_width)
+		var detail_width := clampf(size.x * 0.18, 180.0, 360.0)
+		if count > 2:
+			detail_width = maxf(90.0, (size.x - 48.0) / count - identity.portrait_side(size.y) - 48.0)
+		identity.set_metrics(size.y, detail_width)
 		panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 		panel.size = panel.get_combined_minimum_size()
-		panel.position = Vector2(24 if i==0 else size.x-24-panel.size.x,(size.y*0.55 if _touch != null and _touch.visible else size.y-HUD_SAFE_BOTTOM)-panel.size.y)
-
+		var left := 24.0 if i == 0 else size.x - 24.0 - panel.size.x
+		if count > 2:
+			left = 24.0 + (size.x - 48.0) * float(i) / count
+		var bottom := size.y - HUD_SAFE_BOTTOM
+		if _touch != null and _touch.visible:
+			bottom = size.y * (0.30 if count > 2 else 0.55)
+		panel.position = Vector2(left, bottom - panel.size.y)
 
 
 # ---------------------------------------------------------------------------
@@ -665,7 +693,7 @@ func on_fighter_ko(who: IBFighter) -> void:
 func _physics_process(delta: float) -> void:
 	if _end_overlay != null or _fighters.is_empty(): return
 	if _lan == null and _pause_overlay != null and not _training_step: return
-	if _lan != null and (not _lan_started or _lan_seat == 1): return
+	if _lan != null and (not _lan_started or _lan_seat > 0): return
 	if not _training: _seconds_left = maxf(0.0, _seconds_left - delta)
 	var kos := _pending_kos.duplicate()
 	_pending_kos.clear()
@@ -673,12 +701,14 @@ func _physics_process(delta: float) -> void:
 		if not _training: _stocks[idx] = maxi(0, _stocks[idx] - 1)
 		if _audio != null: _audio.cue(&"creature_death")
 		_send_lan_feedback(LanFeedback.KO, _fighters[idx].global_position)
-	# Both fighters finish the same tick before stocks are adjudicated.
-	if not _training and (_stocks[0] == 0 or _stocks[1] == 0):
-		_result_reason = "Double KO — tie, no victory awarded" if _stocks[0] == _stocks[1] else "Stocks depleted"
-		_finish_round(-1 if _stocks[0] == _stocks[1] else (0 if _stocks[0] > _stocks[1] else 1))
+	# Resolve all same-tick KOs before deciding the last remaining seat.
+	for idx: int in kos:
+		if _training or _stocks[idx] > 0:
+			_fighters[idx].respawn()
+		else:
+			_fighters[idx].eliminate()
+	if not _training and _finish_if_last_alive():
 		return
-	for idx: int in kos: _fighters[idx].respawn()
 	if _training_step:
 		_training_step = false
 		_training_steps += 1
@@ -687,7 +717,7 @@ func _physics_process(delta: float) -> void:
 		if is_instance_valid(_step_button):
 			_step_button.text = "Step Frame · %d" % _training_steps
 	if not _training and _seconds_left <= 0.0:
-		var winner := timeout_winner(_stocks, [_fighters[0].damage_model.damage_percent, _fighters[1].damage_model.damage_percent])
+		var winner := timeout_winner(_stocks, _fighters.map(func(fighter: IBFighter) -> float: return fighter.damage_model.damage_percent))
 		_result_reason = "Time — tie, no victory awarded" if winner == -1 else "Time — stocks, then lower damage"
 		_finish_round(winner)
 		return
@@ -705,10 +735,43 @@ func _finish_round(winner: int) -> void:
 	_lan.finish(winner, _result_reason, _lan_view.capture(self))
 	lan_finish(winner, _result_reason)
 
+func _finish_if_last_alive() -> bool:
+	var remaining := _stocks.count(0)
+	if remaining < _stocks.size() - 1:
+		return false
+	var winner := -1
+	for i: int in _stocks.size():
+		if _stocks[i] > 0:
+			winner = i
+			break
+	_result_reason = "Simultaneous KO — tie, no victory awarded" if winner < 0 else "Stocks depleted"
+	_finish_round(winner)
+	return true
+
+
+func lan_drop_seat(seat: int) -> void:
+	if _lan_seat != 0 or seat <= 0 or seat >= _fighters.size() or _stocks[seat] == 0:
+		return
+	_pending_kos.erase(seat)
+	_stocks[seat] = 0
+	_fighters[seat].eliminate()
+	_status_label.text = "Player %d disconnected." % (seat + 1)
+	_finish_if_last_alive()
+
+
 static func timeout_winner(stocks: Array, damage: Array) -> int:
-	if stocks[0] != stocks[1]: return 0 if stocks[0] > stocks[1] else 1
-	if is_equal_approx(float(damage[0]), float(damage[1])): return -1
-	return 0 if damage[0] < damage[1] else 1
+	var best := -1
+	var tied := false
+	for i: int in stocks.size():
+		if int(stocks[i]) <= 0:
+			continue
+		if best < 0 or stocks[i] > stocks[best] or (stocks[i] == stocks[best] and float(damage[i]) < float(damage[best]) and not is_equal_approx(float(damage[i]), float(damage[best]))):
+			best = i
+			tied = false
+		elif stocks[i] == stocks[best] and is_equal_approx(float(damage[i]), float(damage[best])):
+			tied = true
+	return -1 if tied else best
+
 
 func _reset_training() -> void:
 	for reference: WeakRef in _projectiles:
@@ -788,12 +851,19 @@ func _present_result() -> void:
 ## (review), what the stocks came to (spoils), and what the fight banked (rewards). See
 ## `shared/ui/match_result_overlay.gd`. A stage is rebuilt from the menu, so there is no Retry.
 func _result_opts(player_won: bool) -> Dictionary:
+	if _fighters.size() > 2:
+		var rows := []
+		for i: int in _fighters.size():
+			rows.append([_name_labels[i].text, str(_stocks[i]), _percent_of(i)])
+		return {"context": TEXT_CONTEXT, "note": _result_reason,
+			"review_headings": ["FIGHTER", "STOCKS", "DAMAGE"], "review_rows": rows,
+			"rewards_empty": "LAN practice"}
 	var names: Array[String] = ["You", "Opponent"]
 	for i: int in range(mini(_fighters.size(), names.size())):
 		if i < _name_labels.size() and _name_labels[i] != null and _name_labels[i].text != "":
 			names[i] = _name_labels[i].text
 	var other := 1 - _lan_seat
-	if _lan_seat == 1: names.reverse()
+	if _lan_seat > 0: names.reverse()
 	var kos_dealt: int = _start_stocks - _stock_of(other)
 	var kos_taken: int = _start_stocks - _stock_of(_lan_seat)
 	return {
@@ -898,7 +968,7 @@ func _show_pause_menu() -> void:
 		UITextStandard.attach(notice, UITextStandard.Role.BODY, {"context": TEXT_CONTEXT})
 		overlay.add_extra(notice)
 		_pause_overlay = overlay
-		if _lan_seat == 0 and _fighters.size() == 2:
+		if _lan_seat == 0 and _fighters.size() >= 2:
 			_fighters[0].local_input_suspended = true
 		return
 
@@ -989,7 +1059,7 @@ func _resume_from_pause() -> void:
 	if _touch != null: _touch.set_enabled(not _local_versus and (_lan == null or _lan_started))
 	if _vp != null and (_lan == null or _lan_started):
 		_vp.process_mode = Node.PROCESS_MODE_INHERIT
-	if _lan != null and _lan_seat == 0 and _fighters.size() == 2:
+	if _lan != null and _lan_seat == 0 and _fighters.size() >= 2:
 		_fighters[0].local_input_suspended = false
 	if _particle_layer != null: _particle_layer.process_mode = Node.PROCESS_MODE_INHERIT
 
@@ -1086,11 +1156,11 @@ func lan_begin() -> void:
 	_lan_started = true
 	_vp.process_mode = Node.PROCESS_MODE_INHERIT
 	_touch.set_enabled(_pause_overlay == null)
-	_status_label.text = "LAN · You are on the %s" % ("left" if _lan_seat == 0 else "right")
+	_status_label.text = "LAN · You are Player %d" % (_lan_seat + 1)
 
 
 func lan_accepts_local_input() -> bool:
-	return _lan_started and _pause_overlay == null and _end_overlay == null
+	return _lan_started and _pause_overlay == null and _end_overlay == null and _stocks[_lan_seat] > 0
 
 
 func lan_apply_snapshot(snapshot: Array, final := false) -> void:

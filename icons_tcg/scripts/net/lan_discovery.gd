@@ -40,6 +40,11 @@ const SERVER_TIMEOUT: float = 4.0
 
 enum Mode { IDLE, ADVERTISE, LISTEN }
 
+## Rulesets sharing the browser select a separate namespace before listening or
+## advertising. Existing TCG and mod consumers retain the default wire contract.
+var discovery_port: int = DISCOVERY_PORT
+var service_tag: String = PROTOCOL_TAG
+
 var _mode: int = Mode.IDLE
 var _udp: PacketPeerUDP = null
 
@@ -107,7 +112,7 @@ func update_advertising(info: Dictionary) -> void:
 
 func _build_beacon(info: Dictionary) -> String:
 	var payload: Dictionary = {
-		"tag": PROTOCOL_TAG,
+		"tag": service_tag,
 		"build_version": Constants.BUILD_VERSION,
 		"build_info": true,
 		"name": String(info.get("name", "LAN Game")),
@@ -136,10 +141,10 @@ func start_listening() -> int:
 	# cleanly and then simply never sees a beacon — the silent half of this bug, distinct from the
 	# bind failure below.
 	_udp.set_broadcast_enabled(true)
-	var err: int = _udp.bind(DISCOVERY_PORT, "*")
+	var err: int = _udp.bind(discovery_port, "*")
 	if err != OK:
 		push_warning("LanDiscovery: could not bind discovery port %d (%s). %s" % [
-			DISCOVERY_PORT, error_string(err), bind_failure_hint(err)])
+			discovery_port, error_string(err), bind_failure_hint(err)])
 		_udp = null
 		return err
 	_servers.clear()
@@ -188,7 +193,7 @@ func _process_advertise(delta: float) -> void:
 	for target: String in _targets:
 		# set_dest_address is per-packet here rather than once at start: an Android device that
 		# roams between networks, or a laptop that joins a VPN, changes its interface list mid-host.
-		if _udp.set_dest_address(target, DISCOVERY_PORT) == OK:
+		if _udp.set_dest_address(target, discovery_port) == OK:
 			_udp.put_packet(payload)
 
 func _process_listen() -> void:
@@ -207,12 +212,19 @@ func _process_listen() -> void:
 
 ## Parses one beacon; stores/updates it keyed by sender IP. Returns true if the set changed.
 func _ingest_beacon(bytes: PackedByteArray, from_ip: String) -> bool:
+	if bytes.size() > 16384:
+		return false
 	var text: String = bytes.get_string_from_utf8()
 	var parsed: Variant = JSON.parse_string(text)
 	if not (parsed is Dictionary):
 		return false
 	var data: Dictionary = parsed
-	if String(data.get("tag", "")) != PROTOCOL_TAG:
+	if not data.get("tag") is String or data["tag"] != service_tag:
+		return false
+	for field: String in ["port", "players", "max_players"]:
+		if data.has(field) and not (data[field] is int or data[field] is float):
+			return false
+	if data.has("name") and not data["name"] is String:
 		return false
 	var entry: Dictionary = {
 		"address": from_ip,

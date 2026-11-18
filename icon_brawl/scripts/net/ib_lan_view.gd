@@ -6,8 +6,10 @@ const GROUNDED := 1
 const CROUCHED := 2
 const SHIELD := 4
 const FROZEN := 8
+const GRABBED := 16
+const HOLDING := 32
 const STATE_SIZE := 10
-const PROJECTILE_LIMIT := 8
+const PROJECTILE_LIMIT := 16
 
 var _targets: Array = []
 var _shot_nodes: Dictionary = {}
@@ -22,6 +24,9 @@ func capture(match_view: Control) -> Array:
 		if fighter._crouching: flags |= CROUCHED
 		if fighter._shield_active: flags |= SHIELD
 		if fighter.is_frozen(): flags |= FROZEN
+		match fighter.grab_status():
+			1: flags |= GRABBED
+			2: flags |= HOLDING
 		var charge := -1.0 if fighter._charge_visual == null else fighter.charge_ratio()
 		var taunt := fighter._taunt_label.text if fighter._taunt_time > 0.0 else ""
 		states.append([fighter.global_position, fighter.velocity, fighter._facing, flags,
@@ -38,11 +43,11 @@ func capture(match_view: Control) -> Array:
 
 
 func apply(match_view: Control, snapshot: Array, final: bool) -> void:
-	if not _valid_snapshot(snapshot):
+	if not _valid_snapshot(snapshot, match_view._fighters.size()):
 		return
 	match_view._seconds_left = clampf(snapshot[0], 0.0, 180.0)
 	_targets = snapshot[1]
-	for i: int in 2:
+	for i: int in _targets.size():
 		var fighter: IBFighter = match_view._fighters[i]
 		var sample: Array = _targets[i]
 		var pose: Array = sample[8]
@@ -50,6 +55,8 @@ func apply(match_view: Control, snapshot: Array, final: bool) -> void:
 		if final or not _caught_up or match_view._stocks[i] != sample[9]:
 			fighter.global_position = sample[0]
 		match_view._stocks[i] = sample[9]
+		fighter.visible = sample[9] > 0
+		fighter.net_grab_status = 1 if (flags & GRABBED) else (2 if (flags & HOLDING) else 0)
 		fighter.velocity = sample[1]
 		fighter._set_facing(sample[2])
 		fighter._set_crouch(bool(flags & CROUCHED))
@@ -82,7 +89,7 @@ func animate(match_view: Control, delta: float) -> void:
 	if _targets.is_empty():
 		return
 	var blend := 1.0 - exp(-32.0 * delta)
-	for i: int in 2:
+	for i: int in _targets.size():
 		var fighter: IBFighter = match_view._fighters[i]
 		var sample: Array = _targets[i]
 		fighter.global_position = fighter.global_position.lerp(sample[0], blend)
@@ -111,17 +118,17 @@ func _apply_shots(match_view: Control, shots: Array) -> void:
 	_shot_nodes = remaining
 
 
-func _valid_snapshot(snapshot: Array) -> bool:
+func _valid_snapshot(snapshot: Array, count: int) -> bool:
 	if snapshot.size() != 3 or not snapshot[0] is float or not is_finite(snapshot[0]):
 		return false
-	if not snapshot[1] is Array or snapshot[1].size() != 2 or not snapshot[2] is Array or snapshot[2].size() > PROJECTILE_LIMIT:
+	if not snapshot[1] is Array or snapshot[1].size() != count or not snapshot[2] is Array or snapshot[2].size() > PROJECTILE_LIMIT:
 		return false
 	for sample: Variant in snapshot[1]:
 		if not sample is Array or sample.size() != STATE_SIZE:
 			return false
 		if not sample[0] is Vector3 or not sample[0].is_finite() or not sample[1] is Vector3 or not sample[1].is_finite():
 			return false
-		if sample[2] not in [-1, 1] or not sample[3] is int or sample[3] < 0 or sample[3] > 15:
+		if sample[2] not in [-1, 1] or not sample[3] is int or sample[3] < 0 or sample[3] > 63:
 			return false
 		if not _finite_range(sample[4], 0.0, 1.0e8) or not _finite_range(sample[5], 0.0, 100.0) or not _finite_range(sample[6], 0.0, 1000.0):
 			return false

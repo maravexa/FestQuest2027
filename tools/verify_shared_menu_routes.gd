@@ -43,7 +43,7 @@ func run() -> void:
 					ancestor = ancestor.get_parent()
 			await capture(viewport, path.get_file().get_basename() + "-" + str(dimensions.x) + "x" + str(dimensions.y))
 		if not menu is TCGMainController and not menu is TDMainController:
-			for index: int in ([0] if menu is IBMainController else [0, 2]):
+			for index: int in ([] if menu is IBMainController else [0, 2]):
 				actions[index].grab_focus()
 				actions[index].pressed.emit()
 				await frames()
@@ -55,9 +55,15 @@ func run() -> void:
 				await frames()
 				check(viewport.gui_get_focus_owner() == actions[index], "placeholder restores originating action focus")
 		if menu is IBMainController:
+			actions[0].pressed.emit()
+			await frames()
+			check(menu._campaign != null and menu._campaign._board.items.get_child_count() == 4, "Brawl Campaign opens the shared four-rarity board")
+			check(menu.handle_back(), "Campaign handles Back")
+			await frames()
+			check(menu._campaign == null and viewport.gui_get_focus_owner() == actions[0], "Campaign Back restores originating action focus")
 			actions[2].pressed.emit()
 			await frames()
-			check(menu._lan_lobby != null and menu._lan._transport == null, "Brawl Multiplayer opens an idle LAN lobby")
+			check(menu._lan_lobby != null and menu._lan._transport == null, "Brawl Multiplayer opens the shared LAN browser")
 			check(menu.handle_back(), "LAN lobby handles Back")
 			await frames()
 			check(menu._lan_lobby == null and viewport.gui_get_focus_owner() == actions[2], "LAN Back restores originating action focus")
