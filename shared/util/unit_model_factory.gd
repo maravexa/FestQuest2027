@@ -59,10 +59,13 @@ static func has_character_builder() -> bool:
 ## builder is registered / the id is empty. Public seam for tools that hold a character id but no
 ## CardDefinition — the Card Editor's "My Characters" grid renders its thumbnails through this. Never
 ## cached: a character is a hero-tier model and the build pulls its live cosmetics + loadout.
-static func build_character_by_id(id: StringName) -> Node3D:
+## Callers can supply a default outfit for the character when it has no authored loadout.
+static func build_character_by_id(id: StringName, default_outfit: Dictionary = {}, default_palettes: Dictionary = {}) -> Node3D:
 	if id == &"" or not _character_builder.is_valid():
 		return null
-	return _character_builder.call(id) as Node3D
+	if default_outfit.is_empty():
+		return _character_builder.call(id) as Node3D
+	return _character_builder.call(id, default_outfit, default_palettes) as Node3D
 
 
 ## Builds the character mapped onto `card` (model_character_id) via the injected builder, or null when

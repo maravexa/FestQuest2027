@@ -117,7 +117,7 @@ func _check_library(fighter: IBFighter) -> void:
 	if animator == null:
 		return
 	var player := animator.get_player()
-	_check(player.has_animation_library(Motion.LIBRARY), "Both supported rigs load the Brawl library")
+	_check(player.has_animation_library(Motion.LIBRARY), "The selected fighter rig loads the Brawl library")
 	if not player.has_animation_library(Motion.LIBRARY):
 		return
 	var library := player.get_animation_library(Motion.LIBRARY)

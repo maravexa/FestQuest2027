@@ -83,7 +83,7 @@ func run(parent: Node) -> int:
 	check(fighter.is_on_floor() and absf(fighter.global_position.y - 2) < 0.05, "Releasing Down still drops and catches lower slab")
 	check(fighter._movement.dropped_platform == -1, "Drop exception retires after clearance")
 	fighter.input.down_pressed = true
-	await step(20)
+	await step(25)
 	fighter.input.down_pressed = true
 	await step(1)
 	check(fighter.is_on_floor(), "Late second down starts a new pair")

@@ -31,6 +31,11 @@ movement, jump/attack and held shield/charge. Local pause and focus loss clear b
 terminal results freeze fighters before showing the shared result screen. Help is accessible from
 the menu and pause descriptor.
 
+Brawl uses the existing MakeHuman character builder. Cards with a mapped character
+keep that character. Unmapped fighters use DemonTwink in a seat-colored tunic, with
+the existing MakeHuman leggings and boots. Bright treaded platforms use cyan for
+solid surfaces and yellow for one-way surfaces. See [ADR 0215](../../architecture/decisions/0215-brawl-makehuman-character-default.md).
+
 The optional 3D renderer consumes per-game shadow, object shadow, AA and atmospheric fog settings.
 Compatibility FXAA requests use 2x MSAA. Scoped decorative particle quality preserves simple impact
 and shield feedback at Off. The launch receipt retains the initiating profile; AI-disabled matches,
@@ -208,10 +213,11 @@ For the same authored rectangle, a one-way slab is one third the equivalent soli
 The original top surface stays fixed; runtime mesh, collision and stage-editor preview share
 `IBStage.effective_rect`. Each fighter independently collides with a one-way top only while
 descending from above. Fast-fall does not disable the layer. Double Down means two distinct
-presses within 250 ms while freely standing on the same one-way support. The second press
+presses within 380 ms while freely standing on the same one-way support. The second press
 starts a downward drop, consumes the pair and ignores only that support until the feet are
-safely below its top (or clear horizontally); the ordinary above-surface gate then takes over.
-Lower platforms still catch the fighter. Solid floors never drop through.
+safely below the slab (or clear horizontally); the ordinary above-surface gate then takes over.
+Lower platforms still catch the fighter. Solid floors never drop through. Aerial fighters
+can pass over opponents without landing on their bodies.
 
 Shield is also the impact-tech action: Space / right shoulder / the existing touch Shield button.
 A fresh press buffers for 180 ms; holds do not repeat. Only a fresh stage contact approached at
@@ -272,7 +278,9 @@ and `arena_sky_combat --visible` for cross-game/resolution evidence.
 ## Campaign
 
 **Campaign** opens the shared bounty board with Common, Odd, Rare and Exotic buttons.
-They launch one-on-one Skybridge fights at Easy, Normal, Hard and Expert respectively.
+They launch one-on-one Skybridge fights at Easy, Normal, Hard and Expert respectively. Easy approaches at
+48% of normal run speed and pauses before and between weak attacks. Shield counters
+and reaction punishes begin at Normal.
 All buttons draw independently from the same built-in Season 25 Icon pool. The art
 identifies the fighter actually launched. Card rarity is independent of button rarity,
 and a fighter can appear on multiple buttons. The player chooses an owned Icon in the

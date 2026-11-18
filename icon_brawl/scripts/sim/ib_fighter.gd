@@ -253,15 +253,19 @@ func configure_fighter(data: Dictionary) -> bool:
 	_apply_archetype(data.archetype)
 	for slot: String in FighterCatalog.slots():
 		_context_moves[slot] = FighterCatalog.resolve(fighter_definition, slot)
-	if _model != null:
-		# Material tint is presentation only; body collision remains the standard capsule.
+	var tint := Color.html(data.color)
+	if _model != null and tint != Color.WHITE:
+		# Preserve the separate skin, eyes and clothing surfaces of a MakeHuman body.
 		for node: Node in _model.find_children("*", "MeshInstance3D", true, false):
 			var mesh := node as MeshInstance3D
-			var material: Material = mesh.get_active_material(0)
-			if material is StandardMaterial3D:
-				var copy := material.duplicate() as StandardMaterial3D
-				copy.albedo_color *= Color.html(data.color)
-				mesh.material_override = copy
+			if mesh.mesh == null:
+				continue
+			for surface: int in mesh.mesh.get_surface_count():
+				var material := mesh.get_active_material(surface) as BaseMaterial3D
+				if material != null:
+					var copy := material.duplicate() as BaseMaterial3D
+					copy.albedo_color *= tint
+					mesh.set_surface_override_material(surface, copy)
 	return true
 
 func _apply_archetype(value: String) -> void:
@@ -290,8 +294,8 @@ func configure_core_moves(allow_overrides: bool) -> void:
 		_context_moves[slot] = FighterCatalog.resolve(data, slot)
 
 
-func resolved_move(kind: int, direction: int, ground_override := false) -> IBAttackDef:
-	var grounded := is_on_floor() or ground_override
+func resolved_move(kind: int, direction: int, ground_override := false, takeoff := false) -> IBAttackDef:
+	var grounded := ground_override or (is_on_floor() and not takeoff)
 	var slot_direction := direction
 	match direction:
 		AttackDir.LOW_DIAGONAL:
@@ -302,16 +306,16 @@ func resolved_move(kind: int, direction: int, ground_override := false) -> IBAtt
 	return _context_moves.get(slot, _moves.get(kind))
 
 
-func _aimed_attack_direction() -> int:
-	var direction: int = input.attack_direction()
-	if direction == AttackDir.DOWN and is_on_floor() and absf(input.move_x) >= IBPlayerInput.GESTURE_PRESS:
-		return AttackDir.LOW_DIAGONAL
-	if direction == AttackDir.SIDE and not is_on_floor():
-		if absf(input.move_x) < 0.2:
+func _buffered_attack_direction(grounded: bool) -> int:
+	if grounded:
+		if _buffered_dir == AttackDir.DOWN and absf(_buffered_steer) >= IBPlayerInput.GESTURE_PRESS:
+			return AttackDir.LOW_DIAGONAL
+		return _buffered_dir
+	if _buffered_dir in [AttackDir.SIDE, AttackDir.DASH]:
+		if absf(_buffered_steer) < 0.2:
 			return AttackDir.AIR_NEUTRAL
-		if input.move_x * _facing < 0.0:
-			return AttackDir.AIR_BACK
-	return direction
+		return AttackDir.AIR_BACK if _buffered_steer * _facing < 0.0 else AttackDir.SIDE
+	return _buffered_dir
 
 
 func _set_crouch(on: bool) -> void:
@@ -401,7 +405,7 @@ var _jump_buffer_time := 0.0
 ## Input buffer: the action waiting to fire when the fighter frees up + the seconds it stays valid + its dir.
 var _buffered_action: int = BufferAction.NONE
 var _buffered_dir: int = AttackDir.SIDE
-var _buffered_facing := 0
+var _buffered_steer := 0.0
 var _buffer_time: float = 0.0
 ## True this frame while the shield button is held AND the fighter is free to shield (no committed move).
 ## Drives whether take_hit routes through the shield and whether the bubble ring is raised.
@@ -450,9 +454,8 @@ func setup(card: CardDefinition, player_owned: bool, world_ctrl, stage_ref: IBSt
 
 	# Constrain to the XY plane: the body never moves in Z (we pin it each frame anyway).
 	axis_lock_linear_z = true
-	# Sit on the fighter layer so the two bodies collide with each other (they can crowd but never share
-	# the exact same space). Collide with solid platforms + other fighters always; pass-through platforms
-	# are masked in only while falling.
+	# Grounded fighters crowd other bodies. Airborne fighters route collision through the stage
+	# so an opponent's head or shoulders can't turn into a landing surface.
 	collision_layer = IBStage.LAYER_FIGHTER
 	collision_mask = IBStage.LAYER_SOLID | IBStage.LAYER_FIGHTER
 
@@ -470,9 +473,18 @@ func setup(card: CardDefinition, player_owned: bool, world_ctrl, stage_ref: IBSt
 
 
 func _build_visual() -> void:
-	var built: Dictionary = IconUnitProfile.build_unit_visual(definition)
-	_model = built.get("model", null)
-	_animator = built.get("animator", null)
+	var character_id := definition.model_character_id
+	if character_id != &"":
+		_model = UnitModelFactory.build_character_by_id(character_id)
+	if _model == null:
+		var palette: String = ["ice", "fire", "storm", "hex"][clampi(seat, 0, 3)]
+		_model = UnitModelFactory.build_character_by_id(&"demontwink",
+			{3: "archmagetunic", 7: "leggings_highwaist_ankle", 8: "mh_culturalibre_male_boots"}, {3: palette})
+	_animator = HumanoidAnimator.attach(_model)
+	if _model == null:
+		var fallback := IconUnitProfile.build_unit_visual(definition)
+		_model = fallback.get("model")
+		_animator = fallback.get("animator")
 	Motion.attach(_animator)
 	if _model != null:
 		add_child(_model)
@@ -593,14 +605,19 @@ func _physics_process(delta: float) -> void:
 	var move_dir: float = 0.0
 	var want_jump: bool = false
 	var fast_fall: bool = false
+	if is_on_floor():
+		_jumps_left = _max_jumps
+		_air_dodge_used = false
+		_recovery_used = false
 	if can_act:
-		if not defer_action: _consume_buffer()
 		move_dir = input.move_x
 		want_jump = not dropped and (input.jump_pressed or _jump_buffer_time > 0.0)
 		deferred_jump = want_jump and defer_action
 		if deferred_jump: want_jump = false
 		_jump_buffer_time = 0.0
-		fast_fall = input.down_held and not is_on_floor()
+		if not defer_action:
+			_consume_buffer(want_jump and _jumps_left > 0 and is_on_floor())
+		fast_fall = input.down_held and not is_on_floor() and not want_jump and velocity.y <= 0.0
 		if input.taunt_pressed > 0 and is_on_floor() and not want_jump and not defer_action and not input.shield_held and _free_for_recovery():
 			_show_taunt(input.taunt_pressed)
 
@@ -662,15 +679,8 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.x = lerpf(velocity.x, 0.0, 0.2)
 
-	# Jumps (double): reset on the ground (re-arms the air-dodge + the up-special recovery). Spend per press.
-	if is_on_floor():
-		_jumps_left = _max_jumps
-		_air_dodge_used = false
-		_recovery_used = false
 	if want_jump and _jumps_left > 0:
-		_jump_cut_time = SHORT_HOP_RELEASE if is_on_floor() and is_human_controlled() else 0.0
-		velocity.y = _jump_velocity
-		_jumps_left -= 1
+		_jump(is_on_floor())
 	elif _jump_cut_time > 0.0:
 		_jump_cut_time = maxf(0.0, _jump_cut_time - delta)
 		if not input.jump_held:
@@ -688,25 +698,30 @@ func _physics_process(delta: float) -> void:
 
 	# Each one-way slab decides eligibility from our feet, descent and deliberate drop target.
 	collision_mask = IBStage.LAYER_SOLID | IBStage.LAYER_PASS_THROUGH
-	if not dodging: collision_mask |= IBStage.LAYER_FIGHTER
+	if is_on_floor() and not dodging and not dropped and not want_jump and velocity.y <= 0.0:
+		collision_mask |= IBStage.LAYER_FIGHTER
 	if stage != null: stage.update_one_way_collisions(self, _movement.dropped_platform)
 	var saved_snap := floor_snap_length
 	if _movement.dropped_platform >= 0: floor_snap_length = 0.0
 	var incoming := velocity
 	var was_grounded := is_on_floor()
+	var before_move := global_position
 	move_and_slide()
-	if not was_grounded and is_on_floor():
+	if is_on_floor() and (not was_grounded or (want_jump and not _swing_grounded)):
 		_enter_landing()
 	floor_snap_length = saved_snap
 
 	# Pin to the XY plane (z = 0) so nothing drifts in depth.
 	global_position.z = 0.0
+	if not live_hitbox.is_empty():
+		live_hitbox["world_pos"] += global_position - before_move
 
 	var recovered: bool = _movement.resolve(self, incoming)
-	if defer_action and not recovered and not dropped and _free_for_recovery(): _consume_buffer()
-	if deferred_jump and not recovered and _free_for_recovery() and _jumps_left > 0:
-		velocity.y = _jump_velocity
-		_jumps_left -= 1
+	if defer_action and not recovered and not dropped and _free_for_recovery():
+		var jump_after_move := deferred_jump and _jumps_left > 0
+		_consume_buffer(jump_after_move and is_on_floor())
+		if jump_after_move:
+			_jump(is_on_floor())
 	if _grab_hold != null:
 		_grab_hold.follow()
 	elif not recovered and _movement.wall_control_time <= 0.0:
@@ -720,6 +735,13 @@ func _physics_process(delta: float) -> void:
 	if fighter_definition.get("ability") == "meter_flow": add_meter(2.0 * delta)
 	_drive_animator(delta)
 	_check_blast_ko()
+
+
+func _jump(from_floor: bool) -> void:
+	var boosted := from_floor and _recovery_used
+	_jump_cut_time = SHORT_HOP_RELEASE if from_floor and is_human_controlled() and not boosted else 0.0
+	velocity.y = maxf(velocity.y, _jump_velocity) if boosted else _jump_velocity
+	_jumps_left -= 1
 
 
 ## Capture the latest action press into the input buffer each frame (called even while the fighter is locked
@@ -740,30 +762,32 @@ func _capture_buffer() -> void:
 		act = BufferAction.SPECIAL
 	if act != BufferAction.NONE:
 		_buffered_action = act
-		_buffered_dir = grab_direction() if act == BufferAction.GRAB else _aimed_attack_direction()
+		_buffered_dir = grab_direction() if act == BufferAction.GRAB else input.attack_direction()
 		if act == BufferAction.WEAK and _buffered_dir == AttackDir.SIDE and _can_dash_attack():
 			_buffered_dir = AttackDir.DASH
-		_buffered_facing = int(signf(input.move_x)) if is_on_floor() and absf(input.move_x) >= 0.2 else 0
+		_buffered_steer = input.move_x
 		_buffer_time = BUFFER_WINDOW
 
 
 ## Fire the buffered action if it is still fresh (called when the fighter is free to act), then clear it.
-func _consume_buffer() -> void:
+func _consume_buffer(takeoff := false) -> void:
 	if _buffer_time <= 0.0 or _buffered_action == BufferAction.NONE:
 		return
-	if _buffered_facing != 0 and is_on_floor() and _buffered_action in [BufferAction.WEAK, BufferAction.STRONG, BufferAction.SPECIAL]:
-		_set_facing(_buffered_facing)
+	var grounded := is_on_floor() and not takeoff
+	if is_on_floor() and absf(_buffered_steer) >= 0.2 and _buffered_action in [BufferAction.WEAK, BufferAction.STRONG, BufferAction.SPECIAL]:
+		_set_facing(int(signf(_buffered_steer)))
+	var direction := _buffered_attack_direction(grounded)
 	match _buffered_action:
 		BufferAction.DODGE:
 			_begin_dodge()
 		BufferAction.GRAB:
 			_begin_grab(_buffered_dir)
 		BufferAction.WEAK:
-			_begin_attack(AttackKind.WEAK, _buffered_dir)
+			_begin_attack(AttackKind.WEAK, direction, false, takeoff)
 		BufferAction.STRONG:
-			_begin_attack(AttackKind.STRONG, _buffered_dir)
+			_begin_attack(AttackKind.STRONG, direction, false, takeoff)
 		BufferAction.SPECIAL:
-			_begin_attack(AttackKind.SPECIAL, _buffered_dir)
+			_begin_attack(AttackKind.SPECIAL, direction, false, takeoff)
 	_buffered_action = BufferAction.NONE
 	_buffer_time = 0.0
 
@@ -785,21 +809,22 @@ func _can_attack() -> bool:
 ## Begin an attack of `kind` in `dir`: look up its frame data, play the swing clip across the whole move so
 ## the animation reads start-to-finish, and enter STARTUP. The hitbox does NOT land yet — it goes live when
 ## the state advances to ACTIVE (after the move's startup). Gated by _can_attack() (no spam, no double-start).
-func _begin_attack(kind: int, dir: int, ground_override := false) -> void:
+func _begin_attack(kind: int, dir: int, ground_override := false, takeoff := false) -> void:
 	if not _can_attack():
 		return
-	if dir == AttackDir.DASH and not is_on_floor():
+	var grounded := ground_override or (is_on_floor() and not takeoff)
+	if dir == AttackDir.DASH and not grounded:
 		dir = AttackDir.SIDE
-	var move: IBAttackDef = IBMoveLibrary.get_dash_attack() if dir == AttackDir.DASH else resolved_move(kind, dir, ground_override)
+	var move: IBAttackDef = IBMoveLibrary.get_dash_attack() if dir == AttackDir.DASH else resolved_move(kind, dir, ground_override, takeoff)
 	if move == null:
 		return
-	if dir == AttackDir.LOW_DIAGONAL and not is_on_floor():
+	if dir == AttackDir.LOW_DIAGONAL and not grounded:
 		dir = AttackDir.DOWN
-	if is_on_floor() and dir in [AttackDir.AIR_NEUTRAL, AttackDir.AIR_BACK]:
+	if grounded and dir in [AttackDir.AIR_NEUTRAL, AttackDir.AIR_BACK]:
 		dir = AttackDir.SIDE
 	# Up-special in the air is a recovery move: one upward boost per airtime (free; the attack itself still
 	# needs meter below).
-	if kind == AttackKind.SPECIAL and dir == AttackDir.UP and not is_on_floor() and not _recovery_used:
+	if kind == AttackKind.SPECIAL and dir == AttackDir.UP and not grounded and not _recovery_used:
 		_recovery_used = true
 		velocity.y = move.recovery_boost
 		velocity.x += float(_facing) * RECOVERY_DRIFT
@@ -813,7 +838,7 @@ func _begin_attack(kind: int, dir: int, ground_override := false) -> void:
 	if move.chargeable:
 		_begin_charge(move, dir)
 	else:
-		_start_swing(move, dir, 0.0, ground_override)
+		_start_swing(move, dir, 0.0, ground_override, takeoff)
 
 
 ## Wind up a chargeable smash: the fighter is rooted + vulnerable while the strong button is held, building
@@ -860,14 +885,14 @@ func _release_charge() -> void:
 
 ## Start an attack swing of `move` in `dir` at the given `charge` (0 = uncharged): play the clip across the
 ## whole move and enter STARTUP. The hitbox goes live in ACTIVE (see _refresh_live_hitbox).
-func _start_swing(move: IBAttackDef, dir: int, charge: float, ground_override := false) -> void:
+func _start_swing(move: IBAttackDef, dir: int, charge: float, ground_override := false, takeoff := false) -> void:
 	_movement.launched = false
 	_iframe_time = 0.0
 	_current_move = move
 	_pulse_time = 0.0
 	_pulse_index = 0
 	_current_attack_dir = dir
-	_swing_grounded = is_on_floor() or ground_override
+	_swing_grounded = ground_override or (is_on_floor() and not takeoff)
 	_swing_charge = charge
 	_swing_hit.clear()
 	live_hitbox = {}
@@ -1851,9 +1876,8 @@ func _set_facing(f: int) -> void:
 	_apply_facing()
 
 
-## Set the model's TARGET facing yaw along the X axis in the side view. The model was built facing -Z (with
-## the IconUnitProfile +PI flip); rotating ±90° about Y turns it to face screen-left / screen-right. The
-## visible yaw eases toward this target in _update_facing_visual so a turn never snaps a full 180° (which
+## Turn the character's authored +Z front into the X axis for the side camera.
+## The visible yaw eases toward this target so a turn never snaps a full 180° (which
 ## read as "two mirror ghosts"); `immediate` is true only at spawn so the first pose isn't an ease-in.
 func _apply_facing(immediate: bool = false) -> void:
 	_target_yaw = (PI * 0.5) if _facing > 0 else (-PI * 0.5)

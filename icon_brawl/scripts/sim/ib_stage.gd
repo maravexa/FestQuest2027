@@ -22,6 +22,7 @@ const LAYER_FIGHTER: int = 1 << 2
 const PLATFORM_HALF_DEPTH: float = 1.2
 ## Thickness floor for a platform box so a hand-authored zero-height platform still has a collidable body.
 const MIN_HALF_HEIGHT: float = 0.15
+const PLATFORM_SURFACE := preload("res://icon_brawl/scripts/render/ib_platform_surface.gdshader")
 
 var stage_def: IBStageDef = null
 var platform_bodies: Array[StaticBody3D] = []
@@ -131,11 +132,13 @@ func _build_platform(rect: Vector4, soft: bool) -> void:
 	mesh.size = Vector3(half_w * 2.0, half_h * 2.0, PLATFORM_HALF_DEPTH * 2.0)
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var mat := StandardMaterial3D.new()
-	# Soft platforms are lighter as well as one third the equivalent solid thickness.
-	mat.albedo_color = Color(0.42, 0.46, 0.58) if soft else Color(0.26, 0.30, 0.40)
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-	mi.material_override = mat
+	var surface := ShaderMaterial.new()
+	surface.shader = PLATFORM_SURFACE
+	surface.set_shader_parameter("slab_height", mesh.size.y)
+	surface.set_shader_parameter("edge_color", Color("#ffec87") if soft else Color("#81f8f4"))
+	surface.set_shader_parameter("stripe_color", Color("#e6a84c") if soft else Color("#4e73bf"))
+	surface.set_shader_parameter("body_color", Color("#4c2849") if soft else Color("#172840"))
+	mi.material_override = surface
 	body.add_child(mi)
 
 

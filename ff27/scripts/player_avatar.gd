@@ -104,7 +104,7 @@ static func build_entry(model_root: Node3D, entry: Dictionary) -> HumanoidAnimat
 ## is seated with its FEET at y=0 — the factory's "drop onto terrain by the feet" convention — rather
 ## than the overworld's capsule-centre y_offset, which would sink a unit below its footing. Returns
 ## null for an unknown character id so the factory falls back to the card's model_scene / primitive.
-static func build_card_model(character_id: StringName) -> Node3D:
+static func build_card_model(character_id: StringName, default_outfit: Dictionary = {}, default_palettes: Dictionary = {}) -> Node3D:
 	var entry: Dictionary = CharacterRoster.get_by_id(character_id)
 	if entry.is_empty():
 		return null
@@ -114,11 +114,11 @@ static func build_card_model(character_id: StringName) -> Node3D:
 	root.name = "CharacterModel_%s" % str(character_id)
 	build_entry(root, entry)
 	var def: CharacterDef = CharacterRegistry.get_def(character_id)
-	if def != null:
-		apply_cosmetics(root, def.cosmetics)
+	apply_cosmetics(root, def.cosmetics if def != null else PlayerCharacter.get_cosmetics(character_id))
+	if def != null and (not def.loadout.is_empty() or default_outfit.is_empty()):
 		apply_loadout(root, def.loadout, def.loadout_palettes)
-	else:
-		apply_cosmetics(root, PlayerCharacter.get_cosmetics(character_id))
+	elif not default_outfit.is_empty():
+		apply_loadout(root, default_outfit, default_palettes)
 	return root
 
 

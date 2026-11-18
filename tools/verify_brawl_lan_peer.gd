@@ -101,7 +101,11 @@ func _host_assertions(fight: IBMatchController) -> void:
 	await _frames(68)
 	var exit_seat := _seat(fight, IDS[1]) if _drop else -1
 	if _drop:
-		_check(fight._stocks[exit_seat] == 0 and fight._end_overlay == null, "Dropping one of four retires only that guest and leaves the round running")
+		_check(exit_seat > 0, "Departing guest has its own seat")
+		var deadline := Time.get_ticks_msec() + Session.CONNECTION_MS
+		while exit_seat > 0 and fight._stocks[exit_seat] > 0 and fight._end_overlay == null and Time.get_ticks_msec() < deadline:
+			await get_tree().physics_frame
+		_check(exit_seat > 0 and fight._stocks[exit_seat] == 0 and fight._end_overlay == null, "Dropping one of four retires only that guest and leaves the round running")
 	for i: int in range(1, _count):
 		if i != exit_seat:
 			_check(fight._fighters[i].global_position.x > float(start[i]) + 0.55, "Host accepts independent movement from seat %d" % i)

@@ -3,7 +3,7 @@ extends RefCounted
 ## Launch eligibility is independent of stun. Only fresh stage contacts can be teched.
 const TECH_WINDOW := 0.18
 const TECH_MIN_SPEED := 4.0
-const DOUBLE_DOWN_WINDOW := 0.25
+const DOUBLE_DOWN_WINDOW := 0.38
 const AWAY_WINDOW := 0.13
 const WALL_GRACE := 0.10
 const WALL_SPEED := 7.5
@@ -63,13 +63,13 @@ func tick(fighter, delta: float) -> void:
 	_fresh_down = false
 	wall_time = maxf(0.0, wall_time - delta)
 	wall_control_time = maxf(0.0, wall_control_time - delta)
-	if _tap_support != support_index(fighter):
+	if _tap_support >= 0 and _tap_support != support_index(fighter):
 		_tap_support = -1
 		_tap_time = 0.0
 		_drop_requested = false
 	if dropped_platform >= 0 and fighter.stage != null:
 		var rect: Vector4 = fighter.stage.platform_rect(dropped_platform)
-		if fighter.global_position.y < rect.y + rect.w - 0.08 or absf(fighter.global_position.x - rect.x) > rect.z + 0.5:
+		if fighter.global_position.y < rect.y - rect.w - 0.04 or absf(fighter.global_position.x - rect.x) > rect.z + 0.5:
 			dropped_platform = -1
 	if not _used_wall.is_empty() and absf(fighter.global_position.x - _used_wall_x) > 0.55:
 		_separated_after_jump = true
@@ -81,6 +81,13 @@ func support_index(fighter) -> int:
 		if hit.get_normal().y > 0.7:
 			var index: int = fighter.stage.platform_index(hit.get_collider())
 			if index >= 0: return index
+	# Floor snap can keep the body grounded without reporting a slide contact.
+	var below := KinematicCollision3D.new()
+	if fighter.test_move(fighter.global_transform, Vector3.DOWN * 0.08, below, fighter.safe_margin, false, 4):
+		for i: int in below.get_collision_count():
+			if below.get_normal(i).y > 0.7:
+				var index: int = fighter.stage.platform_index(below.get_collider(i))
+				if index >= 0: return index
 	return -1
 
 func try_drop(fighter) -> bool:

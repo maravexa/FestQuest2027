@@ -10,8 +10,8 @@
 ## (move_x, shield_held, the aim modifiers) are recomputed every frame; the one-shot edges (…_pressed) are
 ## cleared each frame and set only on the frame the AI commits, gated by an action cooldown so it never mashes.
 ##
-## Difficulty (1–4) scales how reliably it reacts, how often it dodges instead of shielding, and the gap
-## between offensive commitments. Untyped `me` / `foe` avoid a cyclic class_name dependency with IBFighter.
+## Easy has a slower approach and a readable attack rhythm. Normal through Expert
+## use the full defensive and punish reactions. Untyped `me` / `foe` avoid a cyclic class_name dependency with IBFighter.
 class_name IBFighterAI
 extends IBPlayerInput
 
@@ -26,6 +26,9 @@ const GRAB_RANGE: float = 1.7
 const ATTACK_RANGE: float = 1.7
 ## Closer than this with nothing better to do → back off and re-space.
 const SPACING_MIN: float = 1.0
+const EASY_APPROACH := 0.48
+const EASY_WINDUP := 0.48
+const EASY_RECOVERY := 0.95
 
 enum Drill { IDLE, JUMP, GUARD, COMBAT }
 var drill := Drill.COMBAT
@@ -34,6 +37,7 @@ var difficulty: int = 2
 var _action_cd: float = 0.0
 ## The last attack kind chosen (to vary moves and dodge the staling penalty).
 var _last_attack: int = -1
+var _easy_opening := 0.0
 var _tech_cd := 0.0
 var _drop_delay := 0.0
 var _drop_support := -1
@@ -90,13 +94,14 @@ func decide(me, foe, stage, enabled: bool, delta: float) -> void:
 
 	# 1. SURVIVAL — while stunned, DI toward the stage centre (up if low).
 	if me.is_stunned():
+		_easy_opening = 0.0
 		_descent_platform = -1
 		move_x = signf(_stage_center_x(stage) - here.x)
 		up_held = here.y < _stage_floor_y(stage)
 		return
 
 	# Tech only after stun, once per deliberate attempt; never grant the AI a held auto-tech.
-	if me._movement.launched and _tech_cd <= 0.0 and me.test_move(me.global_transform, me.velocity * 0.14):
+	if difficulty >= 2 and me._movement.launched and _tech_cd <= 0.0 and me.test_move(me.global_transform, me.velocity * 0.14):
 		_tech_cd = 0.35
 		shield_pressed = _alert()
 	# An elevated solid roof cannot be dropped through. Keep walking off its useful
@@ -162,6 +167,10 @@ func decide(me, foe, stage, enabled: bool, delta: float) -> void:
 	# On-stage neutral: keep facing the foe (so an attack swings the right way).
 	me.ai_face(to_foe)
 
+	if difficulty == 1:
+		_beginner_intent(me, dist, dy, to_foe, delta)
+		return
+
 	# Charge a ranged special while the foe stays out of punish range.
 	if me._charging and me._current_move.kind == 2:
 		special_held = dist > 3.6 and absf(dy) < 1.1 and me.charge_ratio() < (0.38 + 0.1 * difficulty)
@@ -210,6 +219,28 @@ func decide(me, foe, stage, enabled: bool, delta: float) -> void:
 		move_x = float(-to_foe)
 	if dy > 2.5 and me.is_on_floor() and _coin(0.04):
 		jump_pressed = true
+
+
+func _beginner_intent(me, distance: float, height: float, direction: int, delta: float) -> void:
+	if not me._free_for_recovery() or _action_cd > 0.0:
+		_easy_opening = 0.0
+		return
+	if distance > ATTACK_RANGE:
+		move_x = float(direction) * EASY_APPROACH
+		_easy_opening = 0.0
+		return
+	_easy_opening += delta
+	if _easy_opening < EASY_WINDUP:
+		return
+	_easy_opening = 0.0
+	if absf(height) <= 1.7:
+		up_held = height > 0.9
+		down_held = not me.is_on_floor() and height < -0.8
+		weak_pressed = true
+		_action_cd = EASY_RECOVERY
+	elif height > 1.7 and me.is_on_floor():
+		jump_pressed = true
+		_action_cd = EASY_RECOVERY
 
 
 ## Set the pressed edge for an attack `kind` (0 weak / 1 strong / 2 special), remember it, and start the gap.
@@ -279,5 +310,6 @@ func reset() -> void:
 	_drop_delay = 0.0
 	_drop_support = -1
 	_action_cd = 0.0
+	_easy_opening = 0.0
 	_descent_platform = -1
 	_descent_direction = 0
