@@ -27,6 +27,8 @@ const ATTACK_RANGE: float = 1.7
 ## Closer than this with nothing better to do → back off and re-space.
 const SPACING_MIN: float = 1.0
 
+enum Drill { IDLE, JUMP, GUARD, COMBAT }
+var drill := Drill.COMBAT
 var difficulty: int = 2
 ## Min seconds between offensive commitments (set from difficulty when an attack/grab fires).
 var _action_cd: float = 0.0
@@ -64,6 +66,12 @@ func decide(me, foe, stage, enabled: bool, delta: float) -> void:
 	shield_held = false
 	up_held = false
 	down_held = false
+	if drill != Drill.COMBAT:
+		jump_pressed = drill == Drill.JUMP and me.is_on_floor() and _action_cd <= 0.0
+		if jump_pressed:
+			_action_cd = 0.8
+		shield_held = drill == Drill.GUARD
+		return
 	if not enabled or foe == null or not is_instance_valid(foe):
 		return
 

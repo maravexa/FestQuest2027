@@ -23,6 +23,7 @@ const KIND_SPECIAL: int = 2
 ## Session cache of the resolved move table, built lazily on first access.
 static var _cache: Dictionary = {}
 static var _built: bool = false
+static var _dash_attack: IBAttackDef
 static var _card_moves: Dictionary = {}
 static var _move_owners: Dictionary = {}
 
@@ -39,6 +40,13 @@ static func get_move(kind: int, card_id: StringName = &"") -> IBAttackDef:
 	var table: Dictionary = moves()
 	var custom: Dictionary = _card_moves.get(card_id, {})
 	return custom.get(kind, table.get(kind, table[KIND_WEAK]))
+
+static func get_dash_attack() -> IBAttackDef:
+	if _dash_attack == null:
+		_dash_attack = _make(&"ib_dash_attack", KIND_WEAK, 0.12, 0.10, 0.27, 0.90, 0.86, 1, 1.55, 0.92)
+		_dash_attack.dash_speed = 8.5
+	return _dash_attack
+
 
 static func has_card_move(card_id: StringName, kind: int) -> bool:
 	return _card_moves.get(card_id, {}).has(kind)

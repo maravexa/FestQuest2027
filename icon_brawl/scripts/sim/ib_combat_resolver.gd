@@ -125,7 +125,11 @@ func _apply_hit(attacker: IBFighter, hb: Dictionary, target: IBFighter) -> void:
 	var result: int = target.take_hit(hb["strength"], launch, hb["knock_scale"])
 	attacker.mark_hit(target)
 	var world_pos: Vector3 = hb["world_pos"]
-	if result == IBFighter.HitResult.BLOCKED:
+	if result == IBFighter.HitResult.TIMED_GUARD:
+		attacker.apply_hitstop(0.09)
+		if match_ctrl != null and match_ctrl.has_method("on_timed_guard"):
+			match_ctrl.on_timed_guard(world_pos)
+	elif result == IBFighter.HitResult.BLOCKED:
 		attacker.apply_hitstop(HITSTOP_BLOCK)
 		target.apply_hitstop(HITSTOP_BLOCK)
 		if match_ctrl != null and match_ctrl.has_method("on_blocked"):

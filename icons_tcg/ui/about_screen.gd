@@ -312,6 +312,10 @@ const LICENSE_NOTICES: Array[Dictionary] = [
 		"Sans Symbols 2, carrying only the arrows, geometric shapes and check marks this UI draws\n" +
 		"that the default typeface lacks. Licensed under the SIL Open Font License, Version 1.1 —\n" +
 		"full text at scripts.sil.org/OFL and in assets/fonts/LICENSE in the project repository."},
+	{"title": "Icon Brawl animations — CC0 1.0 Universal", "body":
+		"In builds with Icon Brawl, combat uses clips by Quaternius from the Universal Animation Library, " +
+		"Universal Animation Library 2, and Ultimate Animated Character Pack (quaternius.com). " +
+		"The Brawl clip cuts and accent keyframes are CC0 1.0 Universal."},
 	{"title": "Character assets", "body":
 		"CC0 community assets from the MakeHuman community (makehumancommunity.org), credited\n" +
 		"per-asset in shared/data/CREDITS_makehuman.json. Not used by this standalone build."},

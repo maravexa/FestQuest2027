@@ -275,6 +275,18 @@ Use **Multiplayer** in Icon Brawl with the same Brawl build on two devices shari
 
 The host owns physics, hit arbitration, clock, stocks, and match results. The guest sends bounded control frames with cumulative press counters for packet loss and displays interpolated host snapshots. The transport checks the protocol and a fingerprint of the stage geometry before starting. Opening the menu only suspends that device’s controls. A disconnect ends an active round without awarding progression. LAN rounds do not write progression.
 
-The first LAN release supports one guest, manual IP entry and built-in fighters/stages. Discovery, rollback, online matchmaking, same-device versus, and custom fighter/stage transfer are outside this release. A new match starts from the lobby.
+The first LAN release supports one guest, manual IP entry and built-in fighters/stages. Discovery, rollback, online matchmaking and custom fighter/stage transfer are outside this release. A new match starts from the lobby.
 
 With pinned Godot, run `python3 tools/run_brawl_lan_checks.py --godot <native-godot>`. It runs the production lobby and combat across two real local ENet processes and checks guest control, final state, and clean leave. The Brawl slice includes bounded-input, charge, spin, crouch, aerial direction and synthetic D-pad coverage. Desktop rendered checks cover the lobby, roster, Touch HUD, and all three stages. Verify desktop–Android, physical controller/touch, and sustained mobile performance separately.
+
+## Combat motion and practice
+
+[Platform-fighter coverage](platform-fighter-coverage.md) compares Brawl's playable starter features
+with three shipped platform fighters and gives four hands-on Training drills.
+[Animation provenance](animation-provenance.md) records the rig matches, exact source files, and
+CC0 links for the dedicated Brawl combat clips.
+
+Choose **Multiplayer → Local Versus** for two people at one desktop. Player 1 uses the keyboard
+and Player 2 uses the first connected controller. Roster selection and custom builds use the
+existing Quickplay picker. A controller disconnect pauses the round until a controller reconnects.
+Local Versus and LAN rounds skip progression. The LAN protocol requires the same version at both ends.

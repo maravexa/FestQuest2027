@@ -36,6 +36,10 @@ var _player_build: OptionButton
 var _build_pages: Array[int]=[0,0]
 var _foe_build: OptionButton
 var _rules_opt: OptionButton
+var _local_versus := false
+var _setup_title: Label
+var _local_hint: Label
+var _seat_headings: Array[Label] = []
 var _ai_opt: OptionButton
 var _fight_button: Button
 var _profile_bar: ProfileBar = null
@@ -64,6 +68,7 @@ func _ready() -> void:
 
 	UIThemeMgr.theme_changed.connect(_on_theme_changed)
 	_apply_theme()
+	Input.joy_connection_changed.connect(_on_local_pad_connection)
 
 
 func setup(ctx: Dictionary) -> void:
@@ -149,6 +154,7 @@ func _build_setup_screen() -> void:
 	column.size_flags_stretch_ratio = 8.0
 
 	var title := Label.new()
+	_setup_title = title
 	MenuStyle.style_heading(title, "BRAWL", 72)
 	column.add_child(title)
 	column.add_theme_constant_override("separation", 10)
@@ -187,6 +193,11 @@ func _build_setup_screen() -> void:
 	MenuStyle.style_start_button(play)
 	play.pressed.connect(_on_fight_pressed)
 	buttons.add_child(play)
+	_local_hint = Label.new()
+	_local_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITextStandard.attach(_local_hint, UITextStandard.Role.BODY, {"context": &"brawl_menu"})
+	column.add_child(_local_hint)
+	_local_hint.hide()
 
 
 
@@ -200,6 +211,7 @@ func _make_fighter_picker(title: String, color: Color, player: bool, parent: Con
 	UITextStandard.attach(heading, UITextStandard.Role.SUBTITLE, {"context": &"brawl_menu", "keep_color": true})
 	heading.add_theme_color_override("font_color", color)
 	seat.add_child(heading)
+	_seat_headings.append(heading)
 	var picker = load("res://icon_brawl/scripts/ui/ib_fighter_picker.gd").new()
 	picker.configure_catalog("", false, false)
 	picker.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -330,6 +342,7 @@ func _show_lan() -> void:
 	_lan_lobby = LanLobby.new()
 	add_child(_lan_lobby)
 	_lan_lobby.closed.connect(_close_lan_lobby)
+	_lan_lobby.local_versus_requested.connect(_show_local_versus)
 	_lan_lobby.configure(_lan, _fighter_entries(roster))
 
 
@@ -351,13 +364,41 @@ func _show_main() -> void:
 		_profile_bar.visible = true
 
 
-func _show_setup() -> void:
+func _show_local_versus() -> void:
+	_close_lan_lobby()
+	_show_setup(true)
+
+
+func _on_local_pad_connection(_device: int, _connected: bool) -> void:
+	if _local_versus and _setup.visible:
+		_refresh_local_setup()
+
+
+func _show_setup(local_versus := false) -> void:
+	_local_versus = local_versus
+	_setup_title.text = "LOCAL VERSUS" if local_versus else "BRAWL"
+	_seat_headings[0].text = "PLAYER 1" if local_versus else "PLAYER"
+	_seat_headings[1].text = "PLAYER 2" if local_versus else "OPPONENT"
+	_ai_opt.get_parent().visible = not local_versus
+	_rules_opt.set_item_disabled(2, local_versus)
+	if local_versus and _rules_opt.selected == 2:
+		_rules_opt.select(0)
+	_local_hint.visible = local_versus
 	_menu.visible = false
 	_refresh_fighter_choices()
+	_refresh_local_setup()
 	_setup.visible = true
 	_focus_fighter_grid.call_deferred()
 	if _profile_bar != null:
 		_profile_bar.visible = true
+
+
+func _refresh_local_setup() -> void:
+	if not _local_versus:
+		return
+	var has_pad := not Input.get_connected_joypads().is_empty()
+	_local_hint.text = "Player 1 uses the keyboard. Player 2 uses the first connected controller." if has_pad else "Connect a controller for Player 2."
+	_fight_button.disabled = _fighter_id == &"" or _opponent_id == &"" or not has_pad
 
 
 func _focus_fighter_grid() -> void:
@@ -397,6 +438,13 @@ func _on_mods_back() -> void:
 
 func _on_fight_pressed() -> void:
 	if _fighter_id == &"" or _opponent_id == &"": return
+	var local_pad := -1
+	if _local_versus:
+		var pads := Input.get_connected_joypads()
+		if pads.is_empty():
+			_refresh_local_setup()
+			return
+		local_pad = pads[0]
 	var stage_id: StringName = &"ib_skybridge"
 	if _stage_opt != null and _stage_opt.selected >= 0:
 		var meta: Variant = _stage_opt.get_item_metadata(_stage_opt.selected)
@@ -411,7 +459,8 @@ func _on_fight_pressed() -> void:
 		"opponent_definition": preload("res://icon_brawl/data/ib_fighter_library.gd").get_definition(str(_foe_build.get_item_metadata(_foe_build.selected))),
 		"stocks": 1 if _rules_opt.selected == 1 else 3,
 		"time_limit": 60 if _rules_opt.selected == 1 else 180,
-		"training": _rules_opt.selected == 2,
+		"training": _rules_opt.selected == 2 and not _local_versus,
+		"local_pad": local_pad,
 		"ai_difficulty": _ai_opt.selected + 1,
 	})
 
@@ -440,6 +489,9 @@ func _rematch(cfg: Dictionary) -> void:
 		remove_child(_match_instance)
 		_match_instance.queue_free()
 		_match_instance = null
+	if int(cfg.get("local_pad", -1)) >= 0 and int(cfg.local_pad) not in Input.get_connected_joypads():
+		_show_setup(true)
+		return
 	_start_match.call_deferred(cfg)
 
 

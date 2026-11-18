@@ -9,6 +9,7 @@ extends RefCounted
 var move_x: float = 0.0
 ## Edge-triggered jump request (true only on the frame W goes down).
 var jump_pressed: bool = false
+var jump_held := false
 ## Held Down aims/fast-falls; separate deliberate press edges drive the double-down drop.
 var down_held: bool = false
 ## Held this frame: up — the independent "up" attack-direction modifier.
@@ -55,41 +56,42 @@ var _prev_grab: bool = false
 
 ## Sample the keyboard into this frame's intent. Call once per physics frame before the fighter consumes it.
 func poll() -> void:
-	move_x = Input.get_axis(&"brawl_move_left", &"brawl_move_right")
+	move_x = _horizontal_axis()
 
-	up_held = Input.is_action_pressed(&"brawl_aim_up")
-	down_held = Input.is_action_pressed(&"brawl_drop")
+	up_held = _pressed(&"brawl_aim_up")
+	down_held = _pressed(&"brawl_drop")
 
-	var jump_now: bool = Input.is_action_pressed(&"brawl_jump")
+	var jump_now: bool = _pressed(&"brawl_jump")
 	jump_pressed = jump_now and not _prev_jump
 	_prev_jump = jump_now
+	jump_held = jump_now
 
-	var weak_now: bool = Input.is_action_pressed(&"brawl_attack_weak")
+	var weak_now: bool = _pressed(&"brawl_attack_weak")
 	weak_pressed = weak_now and not _prev_weak
 	_prev_weak = weak_now
 
-	var special_now: bool = Input.is_action_pressed(&"brawl_special")
+	var special_now: bool = _pressed(&"brawl_special")
 	special_pressed = special_now and not _prev_special
 	_prev_special = special_now
 	special_held = special_now
 
-	var strong_now: bool = Input.is_action_pressed(&"brawl_attack_strong")
+	var strong_now: bool = _pressed(&"brawl_attack_strong")
 	strong_pressed = strong_now and not _prev_strong
 	strong_held = strong_now
 	_prev_strong = strong_now
 
-	var dodge_now: bool = Input.is_action_pressed(&"brawl_dodge")
+	var dodge_now: bool = _pressed(&"brawl_dodge")
 	dodge_pressed = dodge_now and not _prev_dodge
 	_prev_dodge = dodge_now
 
-	var grab_now: bool = Input.is_action_pressed(&"brawl_grab")
+	var grab_now: bool = _pressed(&"brawl_grab")
 	grab_pressed = grab_now and not _prev_grab
 	_prev_grab = grab_now
 
-	shield_held = Input.is_action_pressed(&"brawl_shield")
+	shield_held = _pressed(&"brawl_shield")
 	shield_pressed = shield_held and not _prev_shield
 	_prev_shield = shield_held
-	_sample_recovery_axes(Input.get_action_strength(&"brawl_drop"), move_x)
+	_sample_recovery_axes(_strength(&"brawl_drop"), move_x)
 	var taunts := _held_taunts()
 	var edges := taunts & ~_taunt_bits
 	_taunt_bits = taunts
@@ -103,9 +105,21 @@ func poll() -> void:
 func _held_taunts() -> int:
 	var bits := 0
 	for i: int in TAUNT_ACTIONS.size():
-		if Input.is_action_pressed(TAUNT_ACTIONS[i]):
+		if _pressed(TAUNT_ACTIONS[i]):
 			bits |= 1 << i
 	return bits
+
+
+func _strength(action: StringName) -> float:
+	return Input.get_action_strength(action)
+
+
+func _pressed(action: StringName) -> bool:
+	return _strength(action) > 0.0
+
+
+func _horizontal_axis() -> float:
+	return _strength(&"brawl_move_right") - _strength(&"brawl_move_left")
 
 
 func _sample_recovery_axes(down_strength: float, horizontal: float) -> void:
@@ -139,11 +153,12 @@ func reset() -> void:
 	down_pressed = false
 	shield_pressed = false
 	horizontal_pressed = 0
-	_prev_shield = Input.is_action_pressed(&"brawl_shield")
-	_down_latched = Input.get_action_strength(&"brawl_drop") >= GESTURE_RELEASE
-	var horizontal := Input.get_axis(&"brawl_move_left", &"brawl_move_right")
+	_prev_shield = _pressed(&"brawl_shield")
+	_down_latched = _strength(&"brawl_drop") >= GESTURE_RELEASE
+	var horizontal := _horizontal_axis()
 	_horizontal_latched = int(signf(horizontal)) if absf(horizontal) >= GESTURE_RELEASE else 0
 	jump_pressed = false
+	jump_held = false
 	weak_pressed = false
 	strong_pressed = false
 	special_pressed = false
@@ -156,9 +171,9 @@ func reset() -> void:
 	shield_held = false
 	down_held = false
 	up_held = false
-	_prev_jump = Input.is_action_pressed(&"brawl_jump")
-	_prev_weak = Input.is_action_pressed(&"brawl_attack_weak")
-	_prev_strong = Input.is_action_pressed(&"brawl_attack_strong")
-	_prev_special = Input.is_action_pressed(&"brawl_special")
-	_prev_dodge = Input.is_action_pressed(&"brawl_dodge")
-	_prev_grab = Input.is_action_pressed(&"brawl_grab")
+	_prev_jump = _pressed(&"brawl_jump")
+	_prev_weak = _pressed(&"brawl_attack_weak")
+	_prev_strong = _pressed(&"brawl_attack_strong")
+	_prev_special = _pressed(&"brawl_special")
+	_prev_dodge = _pressed(&"brawl_dodge")
+	_prev_grab = _pressed(&"brawl_grab")

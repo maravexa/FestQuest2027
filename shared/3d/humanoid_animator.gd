@@ -246,16 +246,28 @@ func _drive_locomotion(planar_speed: float, grounded: bool, vertical_vel: float)
 ##   > 0  → lock for exactly this many seconds (e.g. a dodge whose movement window is shorter than the
 ##          long roll clip).
 func request_action(state: StringName, lock_time: float = -1.0) -> bool:
-	if not is_instance_valid(_player) or _dead:
+	return _play_action(_clip(state), state, lock_time, false)
+
+
+## An exact animation from a caller-owned library, optionally played to a fixed deadline.
+## Logical states and normal-rate playback remain available through request_action().
+func request_named_action(clip: StringName, lock_time: float) -> bool:
+	return _play_action(String(clip), clip, lock_time, true)
+
+
+func _play_action(clip: String, state: StringName, lock_time: float, fit: bool) -> bool:
+	if not is_instance_valid(_player) or _dead or clip.is_empty() or not _player.has_animation(clip):
 		return false
-	var clip: String = _clip(state)
-	if clip == "":
-		return false
-	_player.speed_scale = 1.0
-	_player.play(clip, ACTION_BLEND)
+	var length := _clip_length(clip)
+	var t := lock_time if lock_time >= 0.0 else length
+	_player.speed_scale = length / t if fit and t > 0.0 else 1.0
+	# A fitted follow-through starts on the actual contact pose. Normal locomotion
+	# and legacy actions retain their usual blend.
+	_player.play(clip, 0.0 if fit else ACTION_BLEND)
+	if fit:
+		_player.seek(0.0, true)
 	_current_clip = clip
 	_action_state = state
-	var t: float = lock_time if lock_time >= 0.0 else _clip_length(clip)
 	_action_lock = t > 0.0
 	_action_time_left = t
 	return true

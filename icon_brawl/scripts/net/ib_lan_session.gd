@@ -7,7 +7,7 @@ signal interrupted(message: String)
 
 const InputStream = preload("res://icon_brawl/scripts/net/ib_lan_input.gd")
 const PORT := 27137
-const PROTOCOL := 1
+const PROTOCOL := 2
 const STAGES := {
 	&"ib_skybridge": preload("res://icon_brawl/data/stages/ib_skybridge.tres"),
 	&"ib_flatform": preload("res://icon_brawl/data/stages/ib_flatform.tres"),

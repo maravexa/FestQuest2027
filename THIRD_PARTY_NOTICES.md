@@ -93,6 +93,16 @@ per-asset in [`shared/data/CREDITS_makehuman.json`](shared/data/CREDITS_makehuma
 
 ---
 
+## Icon Brawl combat animation
+
+Brawl adapts [Universal Animation Library](https://quaternius.itch.io/universal-animation-library),
+[Universal Animation Library 2](https://quaternius.itch.io/universal-animation-library-2), and the
+[Ultimate Animated Character Pack](https://quaternius.com/packs/ultimatedanimatedcharacter)
+by Quaternius under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/).
+See [the exact clip and file provenance](docs/games/icon-brawl/animation-provenance.md).
+
+---
+
 ## Adding third-party material
 
 1. Confirm the licence is neither share-alike nor non-commercial (see

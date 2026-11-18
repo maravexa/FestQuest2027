@@ -7,7 +7,8 @@ const HOLD_DOWN := 2
 const HOLD_STRONG := 4
 const HOLD_SPECIAL := 8
 const HOLD_SHIELD := 16
-const INACTIVE := 32
+const HOLD_JUMP := 32
+const INACTIVE := 64
 const AXIS_RANGE := 127
 const FRESH_MS := 250
 const HEADER_SIZE := 3
@@ -44,6 +45,7 @@ func encode(enabled: bool) -> PackedInt32Array:
 	if strong_held: flags |= HOLD_STRONG
 	if special_held: flags |= HOLD_SPECIAL
 	if shield_held: flags |= HOLD_SHIELD
+	if jump_held: flags |= HOLD_JUMP
 	_outgoing[2] = flags
 	var edges: Array[bool] = [jump_pressed, weak_pressed, strong_pressed, special_pressed,
 		dodge_pressed, grab_pressed, down_pressed, shield_pressed, horizontal_pressed == -1,
@@ -87,6 +89,7 @@ func poll() -> void:
 	strong_held = bool(flags & HOLD_STRONG)
 	special_held = bool(flags & HOLD_SPECIAL)
 	shield_held = bool(flags & HOLD_SHIELD)
+	jump_held = bool(flags & HOLD_JUMP)
 	jump_pressed = _edge(0)
 	weak_pressed = _edge(1)
 	strong_pressed = _edge(2)

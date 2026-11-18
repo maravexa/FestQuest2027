@@ -26,7 +26,7 @@ class_name IBFighter
 extends CharacterBody3D
 
 ## Three attack directions; SIDE is the neutral default (matches IBPlayerInput.attack_direction()).
-enum AttackDir { SIDE, UP, DOWN, LOW_DIAGONAL, AIR_NEUTRAL, AIR_BACK }
+enum AttackDir { SIDE, UP, DOWN, LOW_DIAGONAL, AIR_NEUTRAL, AIR_BACK, DASH }
 ## Which attack a hitbox came from (drives strength + which element/anim it uses). Order matches the
 ## IBMoveLibrary KIND_* ints (WEAK = 0, STRONG = 1, SPECIAL = 2).
 enum AttackKind { WEAK, STRONG, SPECIAL }
@@ -44,7 +44,7 @@ enum DodgeKind { ROLL, SPOT, AIR }
 enum GrabState { NONE, STARTUP, ACTIVE, RECOVERY }
 ## What take_hit did with an incoming strike, so the resolver can pick the right FX / hit-stop: a clean HIT,
 ## a BLOCKED hit (soaked by the raised shield), or a shield BROKEN (the shield was overwhelmed → long daze).
-enum HitResult { HIT, BLOCKED, BROKEN }
+enum HitResult { HIT, BLOCKED, BROKEN, TIMED_GUARD }
 ## A buffered action: an attack / dodge / grab pressed slightly before the fighter could act, fired the
 ## instant it frees up (input buffering — a forgiving feel). NONE = nothing buffered.
 enum BufferAction { NONE, WEAK, STRONG, SPECIAL, DODGE, GRAB }
@@ -197,8 +197,15 @@ var _jump_velocity := JUMP_VELOCITY
 var _air_control := AIR_CONTROL
 var _pulse_time := 0.0
 var _pulse_index := 0
+const Motion = preload("res://icon_brawl/scripts/render/ib_combat_motion.gd")
+const SHORT_HOP_RELEASE := 0.11
+const SHORT_HOP_IMPULSE := 0.54
+const TIMED_GUARD_SECONDS := 3.0 / 60.0
+const TIMED_GUARD_COOLDOWN := 0.27
+
 const FighterCatalog = preload("res://icon_brawl/data/ib_fighter_catalog.gd")
 const TAUNT_NAMES: Array[String] = ["", "Cheer", "Challenge", "Bow", "Wave"]
+const TAUNT_POSES: Array[StringName] = [&"", &"cheer", &"challenge", &"bow", &"wave"]
 const TAUNT_CLIPS: Array[StringName] = [&"", HumanoidClipMap.CAST, HumanoidClipMap.BLOCK, HumanoidClipMap.INTERACT, HumanoidClipMap.WAVE]
 const STAND_HEIGHT := 1.8
 const CROUCH_HEIGHT := 1.0
@@ -206,6 +213,7 @@ const CROUCH_SPEED := 0.32
 
 var archetype := "all_rounder"
 var remote_controlled := false
+var local_second_player := false
 var local_input_suspended := false
 var net_pose_sequence := 0
 var net_pose: StringName = &""
@@ -216,6 +224,11 @@ var _swing_grounded := true
 var _charge_visual: MeshInstance3D
 var _taunt_label: Label3D
 var _taunt_time := 0.0
+var _timed_guard := 0.0
+var _guard_cooldown := 0.0
+var _jump_cut_time := 0.0
+var _attack_motion := &""
+var _has_attack_motion := false
 var _grab_reach_scale := 1.0
 var _throw_scale := 1.0
 
@@ -270,8 +283,8 @@ func configure_core_moves(allow_overrides: bool) -> void:
 		_context_moves[slot] = FighterCatalog.resolve(data, slot)
 
 
-func resolved_move(kind: int, direction: int) -> IBAttackDef:
-	var grounded := is_on_floor()
+func resolved_move(kind: int, direction: int, ground_override := false) -> IBAttackDef:
+	var grounded := is_on_floor() or ground_override
 	var slot_direction := direction
 	match direction:
 		AttackDir.LOW_DIAGONAL:
@@ -452,7 +465,8 @@ func setup(card: CardDefinition, player_owned: bool, world_ctrl, stage_ref: IBSt
 func _build_visual() -> void:
 	var built: Dictionary = IconUnitProfile.build_unit_visual(definition)
 	_model = built.get("model", null)
-	_animator = built.get("animator", null)  # ALWAYS null-check before driving it.
+	_animator = built.get("animator", null)
+	Motion.attach(_animator)
 	if _model != null:
 		add_child(_model)
 
@@ -481,7 +495,7 @@ func _build_body_collider() -> void:
 
 func _physics_process(delta: float) -> void:
 	if _ko_pending: return
-	if (is_player or remote_controlled) and input != null:
+	if is_human_controlled() and input != null:
 		if local_input_suspended:
 			input.reset()
 		else:
@@ -511,7 +525,7 @@ func _physics_process(delta: float) -> void:
 
 	# Update the intent source once (fresh edges): the player's keyboard, or the AI's decision. Used by both
 	# the ledge handler and the normal flow below.
-	if not is_player and not remote_controlled:
+	if not is_human_controlled():
 		input.decide(self, _foe(), stage, ai_enabled, delta)
 		_movement.capture(self)
 	_movement.tick(self, delta)
@@ -583,11 +597,17 @@ func _physics_process(delta: float) -> void:
 	# The shield is raised while free + holding the button, OR held up through shieldstun (stuck in block).
 	# Any committed action (attack / dodge / grab / charge) or hit-stun forces it DOWN (vulnerable).
 	var shield_busy: bool = stunned or attacking or dodging or grabbing or charging
+	var shield_was_active := _shield_active
 	_shield_active = (not shield_busy) and (in_shieldstun or (input != null and input.shield_held))
+	_timed_guard = maxf(0.0, _timed_guard - delta) if _shield_active else 0.0
+	_guard_cooldown = maxf(0.0, _guard_cooldown - delta)
+	if _shield_active and not shield_was_active and not in_shieldstun and input.shield_pressed and _guard_cooldown <= 0.0:
+		_timed_guard = TIMED_GUARD_SECONDS
+		_guard_cooldown = TIMED_GUARD_COOLDOWN
 	if _shield != null:
 		_shield.set_raised(_shield_active)
 	var low_attack: bool = attacking and _swing_grounded and _current_attack_dir in [AttackDir.DOWN, AttackDir.LOW_DIAGONAL]
-	var wants_crouch: bool = is_on_floor() and not want_jump and (low_attack or (not shield_busy and not _shield_active and input.down_held and (is_player or remote_controlled)))
+	var wants_crouch: bool = is_on_floor() and not want_jump and (low_attack or (not shield_busy and not _shield_active and input.down_held and is_human_controlled()))
 	if wants_crouch or not is_on_floor() or not _crouching or not test_move(global_transform, Vector3.UP * (STAND_HEIGHT - CROUCH_HEIGHT)):
 		_set_crouch(wants_crouch)
 	_taunt_time = 0.0 if shield_busy or _shield_active or want_jump or absf(move_dir) > 0.1 else maxf(0.0, _taunt_time - delta)
@@ -629,8 +649,14 @@ func _physics_process(delta: float) -> void:
 		_air_dodge_used = false
 		_recovery_used = false
 	if want_jump and _jumps_left > 0:
+		_jump_cut_time = SHORT_HOP_RELEASE if is_on_floor() and is_human_controlled() else 0.0
 		velocity.y = _jump_velocity
 		_jumps_left -= 1
+	elif _jump_cut_time > 0.0:
+		_jump_cut_time = maxf(0.0, _jump_cut_time - delta)
+		if not input.jump_held:
+			velocity.y = minf(velocity.y, _jump_velocity * SHORT_HOP_IMPULSE)
+			_jump_cut_time = 0.0
 
 	# Gravity + fast-fall (reduced gravity during an air-dodge's float), clamped to terminal speed.
 	var grav: float = GRAVITY
@@ -648,7 +674,10 @@ func _physics_process(delta: float) -> void:
 	var saved_snap := floor_snap_length
 	if _movement.dropped_platform >= 0: floor_snap_length = 0.0
 	var incoming := velocity
+	var was_grounded := is_on_floor()
 	move_and_slide()
+	if not was_grounded and is_on_floor():
+		_enter_landing()
 	floor_snap_length = saved_snap
 
 	# Pin to the XY plane (z = 0) so nothing drifts in depth.
@@ -690,6 +719,10 @@ func _capture_buffer() -> void:
 	if act != BufferAction.NONE:
 		_buffered_action = act
 		_buffered_dir = input.attack_direction() if act == BufferAction.GRAB else _aimed_attack_direction()
+		if act == BufferAction.GRAB and _buffered_dir == AttackDir.SIDE and input.move_x * _facing < -0.55:
+			_buffered_dir = AttackDir.AIR_BACK
+		if act == BufferAction.WEAK and _buffered_dir == AttackDir.SIDE and _can_dash_attack():
+			_buffered_dir = AttackDir.DASH
 		_buffered_facing = int(signf(input.move_x)) if is_on_floor() and absf(input.move_x) >= 0.2 else 0
 		_buffer_time = BUFFER_WINDOW
 
@@ -717,6 +750,10 @@ func _consume_buffer() -> void:
 
 ## True when the fighter may begin a new attack: no committed swing in progress and not already charging a
 ## smash (the can_act gate handles hit-stun / other states before this is ever reached).
+func _can_dash_attack() -> bool:
+	return is_on_floor() and velocity.x * input.move_x > _run_speed * 0.72 and fighter_definition.is_empty() 		and (match_ctrl == null or match_ctrl.get("_lan") != null or not IBMoveLibrary.has_card_move(definition.id, AttackKind.WEAK))
+
+
 func _can_attack() -> bool:
 	return _attack_state == AttackState.NONE and not _charging
 
@@ -728,10 +765,12 @@ func _can_attack() -> bool:
 ## Begin an attack of `kind` in `dir`: look up its frame data, play the swing clip across the whole move so
 ## the animation reads start-to-finish, and enter STARTUP. The hitbox does NOT land yet — it goes live when
 ## the state advances to ACTIVE (after the move's startup). Gated by _can_attack() (no spam, no double-start).
-func _begin_attack(kind: int, dir: int) -> void:
+func _begin_attack(kind: int, dir: int, ground_override := false) -> void:
 	if not _can_attack():
 		return
-	var move: IBAttackDef = resolved_move(kind, dir)
+	if dir == AttackDir.DASH and not is_on_floor():
+		dir = AttackDir.SIDE
+	var move: IBAttackDef = IBMoveLibrary.get_dash_attack() if dir == AttackDir.DASH else resolved_move(kind, dir, ground_override)
 	if move == null:
 		return
 	if dir == AttackDir.LOW_DIAGONAL and not is_on_floor():
@@ -754,7 +793,7 @@ func _begin_attack(kind: int, dir: int) -> void:
 	if move.chargeable:
 		_begin_charge(move, dir)
 	else:
-		_start_swing(move, dir, 0.0)
+		_start_swing(move, dir, 0.0, ground_override)
 
 
 ## Wind up a chargeable smash: the fighter is rooted + vulnerable while the strong button is held, building
@@ -801,20 +840,30 @@ func _release_charge() -> void:
 
 ## Start an attack swing of `move` in `dir` at the given `charge` (0 = uncharged): play the clip across the
 ## whole move and enter STARTUP. The hitbox goes live in ACTIVE (see _refresh_live_hitbox).
-func _start_swing(move: IBAttackDef, dir: int, charge: float) -> void:
+func _start_swing(move: IBAttackDef, dir: int, charge: float, ground_override := false) -> void:
 	_movement.launched = false
 	_iframe_time = 0.0
 	_current_move = move
 	_pulse_time = 0.0
 	_pulse_index = 0
 	_current_attack_dir = dir
-	_swing_grounded = is_on_floor()
+	_swing_grounded = is_on_floor() or ground_override
 	_swing_charge = charge
 	_swing_hit.clear()
 	live_hitbox = {}
-	var anim := _swing_animation(move, dir)
-	if anim != &"":
-		_request_pose(anim, move.total_time())
+	_attack_motion = _attack_style(move, dir) if _animator != null else &""
+	var startup_pose := Motion.attack(_attack_motion, false)
+	_has_attack_motion = _animator != null and _animator.get_player().has_animation(startup_pose)
+	if _has_attack_motion:
+		_request_pose(startup_pose, move.startup)
+	else:
+		var anim: StringName
+		match _attack_motion:
+			&"jab": anim = HumanoidClipMap.PUNCH_JAB
+			&"cross": anim = HumanoidClipMap.PUNCH_CROSS
+			_: anim = _swing_animation(move, dir)
+		if anim != &"":
+			_request_pose(anim, move.total_time())
 	if match_ctrl != null and match_ctrl.get("_audio") != null:
 		if move.kind == AttackKind.SPECIAL and str(move.presentation.get("cast_sound", "")) == "":
 			var ability := profile.get_special()
@@ -834,6 +883,8 @@ func _enter_attack_state(state: int) -> void:
 			_attack_state_time = _current_move.startup
 		AttackState.ACTIVE:
 			_attack_state_time = _current_move.active
+			if _has_attack_motion:
+				_request_pose(Motion.attack(_attack_motion, true), _current_move.active + _current_move.recovery)
 			_refresh_live_hitbox()
 			if _current_move.dash_speed > 0.0: velocity.x = float(_facing) * _current_move.dash_speed
 			if _current_move.delivery == &"projectile" and match_ctrl != null:
@@ -847,7 +898,7 @@ func _enter_attack_state(state: int) -> void:
 			_attack_state_time = _current_move.recovery
 			live_hitbox = {}
 			var rec_anim: StringName = _recovery_anim_for(_current_move.kind)
-			if rec_anim != &"":
+			if not _has_attack_motion and rec_anim != &"":
 				_request_pose(rec_anim, _current_move.recovery)
 		_:
 			_end_attack()
@@ -881,6 +932,21 @@ func _update_attack_state(delta: float) -> void:
 ## Publish (or refresh) the live hitbox for the current move at the fighter's current position, so the
 ## IBCombatResolver can test it against opponents this frame. Side attacks reach out by facing; up/down use
 ## a fixed vertical offset. The special carries the card special's element; everything else is PHYSICAL.
+func _enter_landing() -> void:
+	_jump_cut_time = 0.0
+	if _swing_grounded or _attack_state == AttackState.NONE or _current_move.kind == AttackKind.SPECIAL:
+		return
+	# Landing ends ordinary aerial contact. Late recovery may finish sooner.
+	var lag := 0.13 if _current_move.kind == AttackKind.WEAK else 0.21
+	if _attack_state == AttackState.RECOVERY:
+		lag = minf(lag, _attack_state_time)
+	_swing_grounded = true
+	_attack_state = AttackState.RECOVERY
+	_attack_state_time = lag
+	live_hitbox = {}
+	_request_brawl_pose(&"land", HumanoidClipMap.LAND, lag)
+
+
 func _refresh_live_hitbox() -> void:
 	if _current_move == null:
 		live_hitbox = {}
@@ -928,6 +994,7 @@ func _end_attack() -> void:
 	_charging = false
 	_clear_charge_visual()
 	_current_move = null
+	_has_attack_motion = false
 	live_hitbox = {}
 	_swing_hit.clear()
 
@@ -1011,6 +1078,29 @@ func _knockback_direction(dir: int, for_throw := false) -> Vector3:
 			return Vector3(front, 0.45, 0.0).normalized()
 
 
+func _attack_style(move: IBAttackDef, dir: int) -> StringName:
+	match move.delivery:
+		&"projectile": return &"shot"
+		&"spin": return &"spin"
+	if move.id == &"breaker":
+		return &"breaker"
+	if move.kind == AttackKind.SPECIAL:
+		return &"rise" if dir == AttackDir.UP else &"burst"
+	if dir == AttackDir.DASH or move.dash_speed > 0.0:
+		return &"dash"
+	match dir:
+		AttackDir.UP: return &"uppercut" if _swing_grounded else &"air_up"
+		AttackDir.DOWN: return &"low" if _swing_grounded else &"air_down"
+		AttackDir.LOW_DIAGONAL: return &"sweep"
+		AttackDir.AIR_NEUTRAL: return &"air_neutral"
+		AttackDir.AIR_BACK: return &"air_back"
+	if not _swing_grounded:
+		return &"air_forward"
+	if move.kind == AttackKind.STRONG:
+		return &"hook"
+	return &"cross" if _next_weak_anim() == HumanoidClipMap.PUNCH_CROSS else &"jab"
+
+
 func _swing_animation(move: IBAttackDef, dir: int) -> StringName:
 	if move.delivery == &"projectile":
 		return HumanoidClipMap.CAST
@@ -1040,12 +1130,27 @@ func cancel_charge() -> void:
 		_end_attack()
 
 
+func present_pose(clip: StringName, duration: float) -> void:
+	if _animator == null or not Motion.valid_pose(clip):
+		return
+	if String(clip).begins_with("brawl/"):
+		_animator.request_named_action(clip, duration)
+	else:
+		_animator.request_action(clip, duration)
+
+
+func _request_brawl_pose(style: StringName, fallback: StringName, duration: float) -> void:
+	var clip := Motion.action(style)
+	if _animator == null or not _animator.get_player().has_animation(clip):
+		clip = fallback
+	_request_pose(clip, duration)
+
+
 func _request_pose(clip: StringName, duration: float) -> void:
 	net_pose_sequence += 1
 	net_pose = clip
 	net_pose_duration = duration
-	if _animator != null:
-		_animator.request_action(clip, duration)
+	present_pose(clip, duration)
 
 
 func _clear_charge_visual() -> void:
@@ -1070,7 +1175,7 @@ func _show_taunt(which: int, play_pose := true) -> void:
 	_taunt_label.visible = true
 	_taunt_time = 0.65
 	if play_pose:
-		_request_pose(TAUNT_CLIPS[which], _taunt_time)
+		_request_brawl_pose(TAUNT_POSES[which], TAUNT_CLIPS[which], _taunt_time)
 
 
 # ---------------------------------------------------------------------------
@@ -1090,6 +1195,10 @@ func take_hit(strength: float, knock_dir: Vector3, knock_scale: float = 1.0, ign
 	# Shield: blocks a strike only while actively raised (button held) and still charged, and never
 	# mid-attack (a committed move keeps the shield down). A grab/throw passes `ignore_shield`.
 	if not ignore_shield and not mid_attack and _shield_active and _shield != null and _shield.has_shield():
+		if _timed_guard > 0.00001:
+			_timed_guard = 0.0
+			_request_brawl_pose(&"guard", HumanoidClipMap.BLOCK, 0.12)
+			return HitResult.TIMED_GUARD
 		var cost: float = _shield.block_cost(strength)
 		if cost >= _shield.current_shield:
 			# The hit overwhelms the remaining shield → shield break (drain to 0, long dazed stun).
@@ -1132,6 +1241,8 @@ func _apply_hitstun(magnitude: float, mid_attack: bool) -> void:
 	if mid_attack:
 		stun = maxf(stun, ATTACK_INTERRUPT_STUN)
 	_hitstun_time = stun
+	_jump_cut_time = 0.0
+	_timed_guard = 0.0
 	# Being hit interrupts any committed action (attack / dodge / grab / smash charge), any shieldstun, and a
 	# ledge hang (knocked off the ledge) — no clean beat.
 	_shieldstun_time = 0.0
@@ -1239,8 +1350,11 @@ func _begin_dodge() -> void:
 			return  # only one air-dodge per airtime
 		_air_dodge_used = true
 		_dodge_kind = DodgeKind.AIR
-		_dodge_dir = signf(input.move_x)
-		velocity = Vector3(_dodge_dir * AIR_DODGE_SPEED, 0.0, 0.0)  # stall the fall, burst in the held dir
+		var vertical := float(input.up_held) - float(input.down_held)
+		var aim := Vector2(input.move_x, vertical).limit_length()
+		_dodge_dir = aim.x
+		velocity = Vector3(aim.x, aim.y * 0.68, 0.0) * AIR_DODGE_SPEED
+		_jump_cut_time = 0.0
 	elif absf(input.move_x) > 0.1:
 		_dodge_kind = DodgeKind.ROLL
 		_dodge_dir = signf(input.move_x)
@@ -1249,8 +1363,10 @@ func _begin_dodge() -> void:
 		_dodge_dir = 0.0
 	_movement.launched = false
 	_dodge_time = DODGE_DURATION
-	if _animator != null:
-		_request_pose(HumanoidClipMap.ROLL, DODGE_DURATION)
+	match _dodge_kind:
+		DodgeKind.AIR: _request_brawl_pose(&"air_dodge", HumanoidClipMap.ROLL, DODGE_DURATION)
+		DodgeKind.SPOT: _request_brawl_pose(&"spot_dodge", HumanoidClipMap.ROLL, DODGE_DURATION)
+		_: _request_pose(HumanoidClipMap.ROLL, DODGE_DURATION)
 
 
 ## Advance the dodge timer and drive its movement (roll dash / spot stop / air drift). Ends when it lapses.
@@ -1300,8 +1416,7 @@ func _begin_grab(dir: int) -> void:
 	_movement.launched = false
 	_grab_throw_dir = dir
 	live_grabbox = {}
-	if _animator != null:
-		_request_pose(HumanoidClipMap.THROW, GRAB_STARTUP + GRAB_ACTIVE + GRAB_RECOVERY)
+	_request_brawl_pose(&"catch", HumanoidClipMap.THROW, GRAB_STARTUP + GRAB_ACTIVE)
 	_enter_grab_state(GrabState.STARTUP)
 
 
@@ -1360,6 +1475,7 @@ func _end_grab() -> void:
 func on_grab_connect(victim: IBFighter) -> void:
 	var strength: float = _attack_strength * THROW_STRENGTH_MULT * _throw_scale
 	var throw_dir: Vector3 = _knockback_direction(_grab_throw_dir, true)
+	_request_brawl_pose(&"throw_back" if _grab_throw_dir == AttackDir.AIR_BACK else &"throw", HumanoidClipMap.THROW, GRAB_RECOVERY)
 	victim.take_hit(strength, throw_dir, THROW_KNOCK_SCALE, true)  # ignore_shield: a throw beats the shield
 	apply_hitstop(GRAB_HITSTOP)
 	victim.apply_hitstop(GRAB_HITSTOP)
@@ -1461,6 +1577,9 @@ func _update_ledge(delta: float) -> void:
 		if input.jump_pressed:
 			_ledge_jump()
 			return
+		if input.dodge_pressed:
+			_ledge_roll()
+			return
 		if input.weak_pressed or input.strong_pressed:
 			_ledge_getup(true)
 			return
@@ -1493,12 +1612,26 @@ func _ledge_getup(with_attack: bool) -> void:
 	_iframe_time = maxf(_iframe_time, LEDGE_GETUP_IFRAME)
 	_ledge_regrab_cd = LEDGE_REGRAB_CD
 	if with_attack:
-		_begin_attack(AttackKind.WEAK, AttackDir.SIDE)
+		_begin_attack(AttackKind.WEAK, AttackDir.SIDE, true)
+	else:
+		_request_brawl_pose(&"climb", HumanoidClipMap.LAND, LEDGE_GETUP_IFRAME)
+
+
+func _ledge_roll() -> void:
+	_ledge_getup(false)
+	_dodge_kind = DodgeKind.ROLL
+	_dodge_dir = float(-_ledge_dir)
+	_dodge_time = DODGE_DURATION
+	_request_brawl_pose(&"ledge_roll", HumanoidClipMap.ROLL, DODGE_DURATION)
 
 
 ## Leave the ledge hang state (no longer hanging). Position / velocity are set by the caller (getup / jump /
 ## drop) or by a hit that knocked the fighter off.
 func _ledge_release() -> void:
+	if _on_ledge:
+		_jump_buffer_time = 0.0
+		_buffered_action = BufferAction.NONE
+		_buffer_time = 0.0
 	_on_ledge = false
 	_ledge_hang_time = 0.0
 
@@ -1572,6 +1705,9 @@ func _check_blast_ko() -> void:
 func respawn() -> void:
 	_ko_pending = false
 	_set_crouch(false)
+	_jump_cut_time = 0.0
+	_timed_guard = 0.0
+	_guard_cooldown = 0.0
 	_taunt_time = 0.0
 	if _taunt_label != null: _taunt_label.hide()
 	_jump_buffer_time = 0.0
@@ -1660,11 +1796,19 @@ func _update_facing_visual(delta: float) -> void:
 
 ## Feed the humanoid animator this frame's locomotion (no-op when the model is a primitive / null rig).
 func _drive_animator(delta: float) -> void:
+	drive_pose(is_on_floor(), delta)
+
+
+func drive_pose(grounded: bool, delta: float) -> void:
 	if _animator == null:
 		return
 	var planar: float = absf(velocity.x)
+	if _shield_active and not _charging:
+		_animator.set_loop_action(HumanoidClipMap.BLOCK_IDLE)
+	elif not _charging and _charge_visual == null:
+		_animator.clear_loop_action()
 	_animator.set_crouching(_crouching)
-	_animator.tick(planar, is_on_floor(), velocity.y, delta)
+	_animator.tick(planar, grounded, velocity.y, delta)
 
 
 # ---------------------------------------------------------------------------
@@ -1685,6 +1829,10 @@ func ai_face(dir: int) -> void:
 
 
 ## Set the AI difficulty (1–4); a no-op on a player-controlled fighter (its input has no such method).
+func is_human_controlled() -> bool:
+	return is_player or remote_controlled or local_second_player
+
+
 func set_ai_difficulty(d: int) -> void:
 	if input != null and input.has_method("set_difficulty"):
 		input.set_difficulty(d)
@@ -1726,6 +1874,8 @@ func is_off_stage() -> bool:
 
 
 func clear_buffered_input() -> void:
+	_timed_guard = 0.0
+	_jump_cut_time = 0.0
 	_movement.clear_input(self)
 	_jump_buffer_time = 0.0
 	_buffered_action = BufferAction.NONE

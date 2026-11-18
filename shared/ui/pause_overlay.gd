@@ -288,6 +288,8 @@ func _apply_menu_mode() -> void:
 
 
 func _on_resume() -> void:
+	if _resume_btn.disabled:
+		return
 	resumed.emit()
 	queue_free()
 

@@ -120,6 +120,7 @@ func _ready() -> void:
 	check(main._build_pages[0]==1 and main._player_build.item_count<=9,"More variants reachable without scroll")
 	await verify_recovery_stages(main)
 	await verify_lan_lobby(main, cards.size())
+	await verify_combat_motion(main)
 	main.queue_free()
 	await get_tree().create_timer(0.6).timeout
 	for template: Node in UnitModelFactory._cache.values(): template.free()
@@ -197,7 +198,7 @@ func verify_lan_lobby(main: IBMainController, roster_count: int) -> void:
 		var cards: Array[Button] = lobby._picker.get_visible_entry_buttons()
 		check(cards.size() == roster_count, "LAN shared picker shows all rostered core cards")
 		check(lobby._picker._scroll.get_global_rect().encloses(cards[-1].get_global_rect()), "LAN picker shows its last card without nested scroll")
-		for control: Control in [lobby._host, lobby._join, lobby._address, lobby._back]:
+		for control: Control in [lobby._host, lobby._join, lobby._local, lobby._address, lobby._back]:
 			check(control.size.y * UITextStandard.canvas_shrink(lobby) >= 47.0, "LAN tap target fits " + str(extent))
 		check(lobby.get_global_rect().encloses(lobby.actions.get_global_rect()), "LAN persistent Back is contained")
 		await capture("lan-lobby-%dx%d" % [extent.x, extent.y])
@@ -209,3 +210,64 @@ func verify_lan_lobby(main: IBMainController, roster_count: int) -> void:
 	check(main.handle_back(), "LAN screen handles Back")
 	await settle()
 	check(main._lan_lobby == null and main._main_buttons[2].has_focus(), "LAN Back restores Multiplayer focus")
+	main._main_buttons[2].pressed.emit()
+	main._lan_lobby._local.pressed.emit()
+	await settle()
+	check(main._setup.visible and main._local_versus and main._rules_opt.is_item_disabled(2), "Local Versus reuses the actual two-seat picker and disables Training")
+	check(main._fight_button.disabled == Input.get_connected_joypads().is_empty(), "Local Versus launch reflects controller assignment")
+	await capture("local-versus-setup")
+	main.handle_back()
+	main._main_buttons[1].pressed.emit()
+	await settle()
+	check(not main._local_versus and not main._rules_opt.is_item_disabled(2), "Quickplay restores the ordinary solo rules")
+
+
+func verify_combat_motion(main: IBMainController) -> void:
+	var id := &"tf_slippin_cyd"
+	var other_id := &"il_empress_rachel"
+	for card: StringName in [id, other_id]:
+		CardCollectionMgr.add_card(card, "verification")
+	IconBrawlSaveManager.set_deck([id, other_id])
+	get_window().size = Vector2i(1280, 720)
+	main._start_match({"stage_id": &"ib_flatform", "training": true, "fighter_id": id, "opponent_id": other_id})
+	var match_view: IBMatchController = main._match_instance
+	var fighter := match_view._fighters[0]
+	var foe := match_view._fighters[1]
+	for _i: int in 26:
+		await get_tree().physics_frame
+	fighter.set_physics_process(false)
+	foe.set_physics_process(false)
+	match_view._resolver.set_physics_process(false)
+	match_view._touch.hide()
+	var camera := match_view._camera
+	camera.fov = 42.0
+	match_view.set_process(false)
+	camera.position = Vector3(-3.2, 1.48, 6.0)
+	# Force the original camera-relative backdrop quad to fit the test's tighter lens.
+	camera.get_child(0)._resize()
+	var motion = preload("res://icon_brawl/scripts/render/ib_combat_motion.gd")
+	var animation_player := fighter._animator.get_player()
+	for style: StringName in [&"jab", &"sweep", &"air_up", &"air_back", &"air_down", &"breaker", &"spin", &"shot"]:
+		fighter.global_position.y = match_view._stage.main_floor_top().y + (0.60 if String(style).begins_with("air_") else 0.0)
+		var windup: StringName = motion.attack(style, false)
+		var contact: StringName = motion.attack(style, true)
+		check(animation_player.has_animation(windup) and animation_player.has_animation(contact), "Production model loads both combat phases")
+		fighter.present_pose(windup, 0.22)
+		animation_player.speed_scale = 0.0
+		animation_player.seek(animation_player.current_animation_length * 0.45, true)
+		if style in [&"breaker", &"shot"]:
+			await capture("motion-%s-windup" % style)
+		fighter.present_pose(contact, 0.32)
+		animation_player.speed_scale = 0.0
+		animation_player.seek(0.0, true)
+		await capture("motion-%s-contact" % style)
+	match_view.set_process(true)
+	match_view._show_pause_menu()
+	for extent: Vector2i in [Vector2i(1280, 720), Vector2i(1024, 600), Vector2i(1024, 768)]:
+		get_window().size = extent
+		await settle()
+		var drills := match_view._pause_overlay.find_children("*", "OptionButton", true, false)
+		check(drills.size() == 1 and (drills[0] as OptionButton).size.x >= 220.0, "Training dummy labels fit inside their visible control")
+		await capture("training-frame-step-and-dummy-%dx%d" % [extent.x, extent.y])
+	main._on_match_finished(&"ib_flatform", false)
+	await settle()

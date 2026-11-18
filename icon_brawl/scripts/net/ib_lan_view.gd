@@ -62,8 +62,7 @@ func apply(match_view: Control, snapshot: Array, final: bool) -> void:
 		fighter._combo_count = sample[7]
 		if fighter.net_pose_sequence != pose[0]:
 			fighter.net_pose_sequence = pose[0]
-			if fighter._animator != null and pose[1] in HumanoidClipMap.ALL_STATES:
-				fighter._animator.request_action(pose[1], clampf(pose[2], 0.02, 10.0))
+			fighter.present_pose(pose[1], clampf(pose[2], 0.02, 10.0))
 		fighter._set_model_frozen(bool(flags & FROZEN))
 		if pose[3] >= 0.0:
 			fighter._charge_dir = pose[4]
@@ -90,8 +89,7 @@ func animate(match_view: Control, delta: float) -> void:
 		if fighter._model != null:
 			fighter._model.rotation.y = lerp_angle(fighter._model.rotation.y, sample[8][6], blend)
 		if fighter._animator != null and not (sample[3] & FROZEN):
-			fighter._animator.set_crouching(fighter._crouching)
-			fighter._animator.tick(absf(fighter.velocity.x), bool(sample[3] & GROUNDED), fighter.velocity.y, delta)
+			fighter.drive_pose(bool(sample[3] & GROUNDED), delta)
 	for node: MeshInstance3D in _shot_nodes.values():
 		node.global_position = node.global_position.lerp(node.get_meta("target"), blend)
 

@@ -32,14 +32,24 @@ const BLOCK_FX_COLOR: Color = Color(0.4, 0.8, 1.0)
 const BREAK_FX_COLOR: Color = Color(1.0, 0.3, 1.0)
 const GRAB_FX_COLOR: Color = Color(0.75, 0.45, 1.0)
 
+const LocalInput = preload("res://icon_brawl/scripts/input/ib_local_input.gd")
 const LanView = preload("res://icon_brawl/scripts/net/ib_lan_view.gd")
 const LanSession = preload("res://icon_brawl/scripts/net/ib_lan_session.gd")
-enum LanFeedback { HIT, CLASH, BLOCK, BREAK, GRAB, CAST, KO, SOUND }
+enum LanFeedback { HIT, CLASH, BLOCK, BREAK, GRAB, CAST, KO, SOUND, TIMED_GUARD }
 
 var config: Dictionary = {}
 var _lan: LanSession
 var _lan_view: LanView
 var _lan_seat := 0
+var _local_versus := false
+var _local_pad := -1
+var _pad_notice: Label
+var _versus_winner := -1
+var _dummy_drill := IBFighterAI.Drill.IDLE
+var _training_step := false
+var _training_steps := 0
+var _step_button: Button
+var _hurtbox_visuals: Array[MeshInstance3D] = []
 var _lan_started := false
 var _lan_interrupted := false
 var _lan_winner := -1
@@ -142,11 +152,13 @@ func setup(cfg: Dictionary) -> void:
 	config = cfg.duplicate(true)
 	_lan = cfg.get("lan_session") as LanSession
 	_lan_seat = int(cfg.get("lan_seat", 0))
+	_local_pad = int(cfg.get("local_pad", -1))
+	_local_versus = _local_pad >= 0 and _lan == null
 	if _lan != null:
 		_lan_view = LanView.new()
 	_start_stocks = clampi(int(cfg.get("stocks", 3)), 1, 5)
 	_seconds_left = clampf(float(cfg.get("time_limit", 180)), 60.0, 600.0)
-	_training = bool(cfg.get("training", false))
+	_training = bool(cfg.get("training", false)) and not _local_versus
 	_builds = []
 	for key: String in ["fighter_definition", "opponent_definition"]:
 		var data: Variant = cfg.get(key, {})
@@ -162,7 +174,7 @@ func setup(cfg: Dictionary) -> void:
 		if not all.is_empty():
 			stage_def = all[0]
 
-	if _lan == null: _run = IconBrawlSaveManager.begin_run(_stage_id(), not _builds[0].is_empty() or not _builds[1].is_empty() or _training or _start_stocks != 3 or not is_equal_approx(_seconds_left, 180.0) or _stage_id() != &"ib_skybridge" or IBMoveLibrary.has_custom_moves())
+	if _lan == null and not _local_versus: _run = IconBrawlSaveManager.begin_run(_stage_id(), not _builds[0].is_empty() or not _builds[1].is_empty() or _training or _start_stocks != 3 or not is_equal_approx(_seconds_left, 180.0) or _stage_id() != &"ib_skybridge" or IBMoveLibrary.has_custom_moves())
 	_build_world()
 	_spawn_fighters()
 	_audio = load("res://icon_brawl/scripts/render/ib_audio_presenter.gd").new()
@@ -181,6 +193,8 @@ func setup(cfg: Dictionary) -> void:
 		&"brawl_jump": "Jump", &"brawl_shield": "Shield", &"brawl_dodge": "Dodge",
 		&"brawl_grab": "Grab", &"brawl_drop": "Drop", &"brawl_pause": "Pause",
 	})
+	if _local_versus:
+		_touch.set_enabled(false)
 	if _lan != null and _fighters.size() == 2:
 		_vp.process_mode = Node.PROCESS_MODE_DISABLED
 		_touch.set_enabled(false)
@@ -257,6 +271,14 @@ func _spawn_fighters() -> void:
 	if _lan != null:
 		foe.remote_controlled = true
 		foe.input = _lan.remote_input
+	elif _local_versus:
+		player.input = LocalInput.new()
+		player.input.keyboard = true
+		foe.input = LocalInput.new()
+		foe.input.device = _local_pad
+		foe.local_second_player = true
+	elif _training:
+		foe.input.drill = _dummy_drill
 	foe.ai_enabled = _ai_enabled
 	foe.set_ai_difficulty(int(config.get("ai_difficulty", 2)))
 
@@ -279,6 +301,13 @@ func _spawn_fighters() -> void:
 		visual.visible = false
 		_vp.add_child(visual)
 		_hitbox_visuals.append(visual)
+		var hurt := visual.duplicate() as MeshInstance3D
+		var hurt_material := material.duplicate() as StandardMaterial3D
+		hurt_material.albedo_color = Color(0.18, 0.85, 1.0, 0.32)
+		hurt.material_override = hurt_material
+		hurt.scale = Vector3.ONE * 0.5
+		_vp.add_child(hurt)
+		_hurtbox_visuals.append(hurt)
 	if _training:
 		for fighter: IBFighter in _fighters: fighter.add_meter(100.0)
 
@@ -454,9 +483,11 @@ func _refresh_hud() -> void:
 			_percent_labels[i].add_theme_color_override("font_color", f.damage_model.zone_color())
 		if i < _stock_labels.size() and i < _stocks.size():
 			_stock_labels[i].text = "Stocks: %d" % _stocks[i]
-		if (_lan != null or i > 0) and i < _name_labels.size() and f.definition != null:
+		if (_lan != null or _local_versus or i > 0) and i < _name_labels.size() and f.definition != null:
 			var fighter_name := str(f.fighter_definition.get("name", f.definition.card_name))
-			if _lan != null and i == _lan_seat:
+			if _local_versus:
+				fighter_name = "P%d · %s" % [i + 1, fighter_name]
+			elif _lan != null and i == _lan_seat:
 				fighter_name += " (You)"
 			if _name_labels[i].text != fighter_name:
 				_identities[i].set_identity(CardDatabase.get_card_texture(f.definition.id),fighter_name,f.definition.art_focus)
@@ -506,14 +537,17 @@ func _process(delta: float) -> void:
 	_refresh_hud()
 	_layout_identity_hud()
 	for i: int in _hitbox_visuals.size():
-		var hb := _fighters[i].live_hitbox
+		var fighter := _fighters[i]
+		_hurtbox_visuals[i].visible = _training and _debug_hitboxes
+		_hurtbox_visuals[i].global_position = fighter.hurt_center()
+		var hb := fighter.live_hitbox
 		_hitbox_visuals[i].visible = _training and _debug_hitboxes and not hb.is_empty()
 		if not hb.is_empty():
 			_hitbox_visuals[i].global_position = hb.world_pos
 			_hitbox_visuals[i].scale = Vector3.ONE * float(hb.radius)
 	if _training and _debug_hitboxes and not _fighters.is_empty():
 		var move := _fighters[0]._current_move
-		_status_label.text = "Active hitboxes · %s" % ("Ready" if move == null else "%s · %.0f / %.0f / %.0f ms" % [move.id, move.startup * 1000, move.active * 1000, move.recovery * 1000])
+		_status_label.text = "Training · %s" % ("Ready" if move == null else "%s · %.0f / %.0f / %.0f ms" % [move.id, move.startup * 1000, move.active * 1000, move.recovery * 1000])
 	if _clock_label != null:
 		_clock_label.text = "TRAINING" if _training else "%d:%02d" % [int(ceil(_seconds_left)) / 60, int(ceil(_seconds_left)) % 60]
 
@@ -576,6 +610,15 @@ func on_blocked(world_pos: Vector3) -> void:
 
 ## Called by the resolver when a hit overwhelms (breaks) a shield: a magenta flash + marker — the defender
 ## is now in a long, punishable daze.
+func on_timed_guard(world_pos: Vector3) -> void:
+	_send_lan_feedback(LanFeedback.TIMED_GUARD, world_pos)
+	if _audio != null:
+		_audio.cue(&"attack_physical")
+	_flash_status(Color("78f7dc"))
+	if _stage != null:
+		IBDebugFx.spawn_hit_marker(_stage, world_pos, Color("78f7dc"))
+
+
 func on_shield_break(world_pos: Vector3) -> void:
 	_send_lan_feedback(LanFeedback.BREAK, world_pos)
 	if _audio != null: _audio.cue(&"shield_break")
@@ -621,7 +664,7 @@ func on_fighter_ko(who: IBFighter) -> void:
 
 func _physics_process(delta: float) -> void:
 	if _end_overlay != null or _fighters.is_empty(): return
-	if _lan == null and _pause_overlay != null: return
+	if _lan == null and _pause_overlay != null and not _training_step: return
 	if _lan != null and (not _lan_started or _lan_seat == 1): return
 	if not _training: _seconds_left = maxf(0.0, _seconds_left - delta)
 	var kos := _pending_kos.duplicate()
@@ -636,6 +679,13 @@ func _physics_process(delta: float) -> void:
 		_finish_round(-1 if _stocks[0] == _stocks[1] else (0 if _stocks[0] > _stocks[1] else 1))
 		return
 	for idx: int in kos: _fighters[idx].respawn()
+	if _training_step:
+		_training_step = false
+		_training_steps += 1
+		_fighters[0].local_input_suspended = false
+		_vp.process_mode = Node.PROCESS_MODE_DISABLED
+		if is_instance_valid(_step_button):
+			_step_button.text = "Step Frame · %d" % _training_steps
 	if not _training and _seconds_left <= 0.0:
 		var winner := timeout_winner(_stocks, [_fighters[0].damage_model.damage_percent, _fighters[1].damage_model.damage_percent])
 		_result_reason = "Time — tie, no victory awarded" if winner == -1 else "Time — stocks, then lower damage"
@@ -648,6 +698,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _finish_round(winner: int) -> void:
+	_versus_winner = winner
 	if _lan == null:
 		_on_match_over(winner == 0)
 		return
@@ -669,8 +720,24 @@ func _reset_training() -> void:
 		f.add_meter(100.0)
 	_reset_player_intent()
 
-func _on_pad_connection(_device: int, connected: bool) -> void:
-	if not connected and _end_overlay == null: _show_pause_menu()
+func _on_pad_connection(device: int, connected: bool) -> void:
+	if _local_versus and _fighters.size() == 2:
+		if connected and _local_pad < 0:
+			_local_pad = device
+			config.local_pad = device
+			_fighters[1].input.device = device
+			_fighters[1].input.reset()
+		if not connected and device == _local_pad:
+			_local_pad = -1
+			_fighters[1].input.device = -1
+			_show_pause_menu()
+		if is_instance_valid(_pause_overlay):
+			_pause_overlay._resume_btn.disabled = _local_pad < 0
+		if is_instance_valid(_pad_notice):
+			_pad_notice.visible = _local_pad < 0
+		return
+	if not connected and _end_overlay == null:
+		_show_pause_menu()
 
 
 # ---------------------------------------------------------------------------
@@ -685,20 +752,20 @@ func _on_match_over(player_won: bool) -> void:
 	if _vp != null: _vp.process_mode = Node.PROCESS_MODE_DISABLED
 	_ended_won = player_won
 	if _audio != null: _audio.finish(player_won)
-	if _lan == null:
+	if _lan == null and not _local_versus:
 		_settle(player_won)
 	_present_result()
 
 func _present_result() -> void:
 	if is_instance_valid(_end_overlay): _end_overlay.queue_free()
-	var saved: bool = _lan != null or _settlement.get("saved", false)
+	var saved: bool = _lan != null or _local_versus or _settlement.get("saved", false)
 	var opts: Dictionary = _result_opts(_ended_won)
 	opts["continue_label"] = "Return to Menu" if saved else "Leave Without Saving"
 	opts["show_retry"] = not saved
 	opts["retry_label"] = "Retry Save"
 	opts["reward_lines"] = [str(_settlement.get("error", ""))] if not saved else ["Progress saved" if _settlement.get("qualified", false) else "Practice result"]
-	if _lan != null:
-		opts["reward_lines"] = [] if _lan_interrupted else ["LAN practice"]
+	if _lan != null or _local_versus:
+		opts["reward_lines"] = [] if _lan_interrupted else (["Local Versus"] if _local_versus else ["LAN practice"])
 	var overlay := MatchResultOverlay.new()
 	add_child(overlay)
 	overlay.setup(_ended_won, opts)
@@ -706,11 +773,13 @@ func _present_result() -> void:
 		overlay.set_result(false, "Disconnected")
 	elif _lan != null and _lan_winner < 0:
 		overlay.set_result(false, "Draw")
+	elif _local_versus:
+		overlay.set_result(_versus_winner >= 0, "Draw" if _versus_winner < 0 else "Player %d wins" % (_versus_winner + 1))
 	overlay.retry_requested.connect(func() -> void:
 		_settle(_ended_won)
 		_present_result())
 	overlay.continue_requested.connect(func() -> void: _emit_finished(_ended_won, true))
-	if saved and _lan == null:
+	if saved and _lan == null and (not _local_versus or _local_pad >= 0):
 		var rematch := overlay.add_action("Rematch", false)
 		rematch.pressed.connect(func() -> void: rematch_requested.emit(config.duplicate(true)))
 	_end_overlay = overlay
@@ -734,7 +803,7 @@ func _result_opts(player_won: bool) -> Dictionary:
 		"subtitle": "%s vs %s" % [names[0], names[1]],
 		"note": _result_reason,
 		"note_color": Color.WHITE,
-		"review_headings": ["STAT", "YOU", "OPPONENT"],
+		"review_headings": ["STAT", "PLAYER 1", "PLAYER 2"] if _local_versus else ["STAT", "YOU", "OPPONENT"],
 		"review_rows": [
 			["Stocks Left", str(_stock_of(_lan_seat)), str(_stock_of(other))],
 			["KOs Landed", str(kos_dealt), str(kos_taken)],
@@ -804,7 +873,7 @@ func handle_back() -> bool:
 
 
 func _show_pause_menu() -> void:
-	if _pause_overlay != null:
+	if _pause_overlay != null or _end_overlay != null:
 		return
 	_reset_player_intent()
 	if _touch != null: _touch.set_enabled(false)
@@ -833,19 +902,37 @@ func _show_pause_menu() -> void:
 			_fighters[0].local_input_suspended = true
 		return
 
-	# AI on/off toggle: when off the AI opponent idles and does nothing (a practice dummy).
-	var ai_toggle := CheckButton.new()
-	ai_toggle.text = "AI Opponent"
-	ai_toggle.button_pressed = _ai_enabled
-	ai_toggle.toggled.connect(_set_ai_enabled)
-	UITextStandard.attach(ai_toggle, UITextStandard.Role.SUBTITLE,
-		{"keep_color": true, "context": TEXT_CONTEXT})
-	overlay.add_extra(ai_toggle)
+	if _local_versus:
+		overlay._resume_btn.disabled = _local_pad < 0
+		_pad_notice = Label.new()
+		_pad_notice.text = "Reconnect a controller for Player 2."
+		_pad_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		UITextStandard.attach(_pad_notice, UITextStandard.Role.BODY, {"context": TEXT_CONTEXT})
+		overlay.add_extra(_pad_notice)
+		_pad_notice.visible = _local_pad < 0
+	elif not _training:
+		var ai_toggle := CheckButton.new()
+		ai_toggle.text = "AI Opponent"
+		ai_toggle.button_pressed = _ai_enabled
+		ai_toggle.toggled.connect(_set_ai_enabled)
+		UITextStandard.attach(ai_toggle, UITextStandard.Role.SUBTITLE, {"keep_color": true, "context": TEXT_CONTEXT})
+		overlay.add_extra(ai_toggle)
 	if _training:
+		var drill := ThemedDropdown.make(TEXT_CONTEXT)
+		for name_text: String in ["Dummy · Idle", "Dummy · Jump", "Dummy · Guard", "Dummy · Fight"]:
+			drill.add_item(name_text)
+		drill.selected = _dummy_drill
+		drill.item_selected.connect(_set_dummy_drill)
+		drill.custom_minimum_size.y = 48.0
+		overlay.add_extra(drill)
+		_step_button = _menu_button("Step Frame · %d" % _training_steps)
+		_step_button.pressed.connect(_step_training_frame)
+		overlay.add_extra(_step_button)
 		var boxes := CheckButton.new()
-		boxes.text = "Show Active Hitboxes / Timing"
+		boxes.text = "Show Hit + Hurt Boxes / Timing"
 		boxes.button_pressed = _debug_hitboxes
 		boxes.toggled.connect(func(on: bool) -> void: _debug_hitboxes = on)
+		UITextStandard.attach(boxes, UITextStandard.Role.BODY, {"context": TEXT_CONTEXT})
 		overlay.add_extra(boxes)
 		var reset := _menu_button("Reset Fighters + Meter")
 		reset.pressed.connect(_reset_training)
@@ -864,24 +951,42 @@ func _show_pause_menu() -> void:
 
 
 ## Enable/disable the AI opponent (mirrored onto every non-player fighter). Off → the AI idles.
+func _set_dummy_drill(mode: int) -> void:
+	if not _training or _fighters.size() < 2:
+		return
+	_dummy_drill = mode as IBFighterAI.Drill
+	_fighters[1].input.drill = _dummy_drill
+	_set_ai_enabled(_dummy_drill == IBFighterAI.Drill.COMBAT)
+
+
+func _step_training_frame() -> void:
+	if not _training or _pause_overlay == null or _training_step:
+		return
+	_training_step = true
+	_fighters[0].local_input_suspended = true
+	_vp.process_mode = Node.PROCESS_MODE_INHERIT
+
+
 func _set_ai_enabled(on: bool) -> void:
 	_ai_enabled = on
 	if not on and not _run.is_empty(): IconBrawlSaveManager.mark_run_assisted(_run)
 	for f: IBFighter in _fighters:
-		if is_instance_valid(f) and not f.is_player:
+		if is_instance_valid(f) and not f.is_human_controlled():
 			f.ai_enabled = on
 
 
 func _resume_from_pause() -> void:
-	if _pause_overlay == null:
+	if _pause_overlay == null or (_local_versus and _local_pad < 0):
 		return
 	# PauseOverlay frees itself when its own Resume/Quit/Esc fires, but handle_back() also routes
 	# here with the overlay still alive — so free it only if it is not already on its way out.
 	if is_instance_valid(_pause_overlay) and not _pause_overlay.is_queued_for_deletion():
 		_pause_overlay.queue_free()
 	_pause_overlay = null
+	_training_step = false
+	if _training and not _fighters.is_empty(): _fighters[0].local_input_suspended = false
 	_reset_player_intent()
-	if _touch != null: _touch.set_enabled(_lan == null or _lan_started)
+	if _touch != null: _touch.set_enabled(not _local_versus and (_lan == null or _lan_started))
 	if _vp != null and (_lan == null or _lan_started):
 		_vp.process_mode = Node.PROCESS_MODE_INHERIT
 	if _lan != null and _lan_seat == 0 and _fighters.size() == 2:
@@ -1028,4 +1133,5 @@ func lan_present_feedback(kind: int, point: Vector3, element: int, counter: bool
 		LanFeedback.GRAB: on_grab(point)
 		LanFeedback.CAST: present_cast(point, element, cues)
 		LanFeedback.KO: _audio.cue(&"creature_death")
+		LanFeedback.TIMED_GUARD: on_timed_guard(point)
 		LanFeedback.SOUND: _audio.cue(StringName(cues.get("cast_sound", "")))

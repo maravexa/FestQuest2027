@@ -1,6 +1,7 @@
 extends "res://shared/ui/mini_game_menu_shell.gd"
 
 signal closed
+signal local_versus_requested
 
 const LanSession = preload("res://icon_brawl/scripts/net/ib_lan_session.gd")
 const CONTEXT := &"brawl_menu"
@@ -16,6 +17,7 @@ var _address: LineEdit
 var _host: Button
 var _join: Button
 var _start: Button
+var _local: Button
 var _back: Button
 var _status: Label
 var _touch_targets: Array[Control] = []
@@ -74,6 +76,7 @@ func configure(value: LanSession, entries: Array) -> void:
 
 	_host = _button(actions, "Host", _host_game)
 	_join = _button(actions, "Join", _join_game)
+	_local = _button(actions, "Local Versus", local_versus_requested.emit)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -145,6 +148,7 @@ func _refresh() -> void:
 	_setup_fields.visible = idle
 	_host.visible = idle
 	_join.visible = idle
+	_local.visible = idle
 	_host.disabled = not idle or _selection.is_empty()
 	_join.disabled = not idle or _selection.is_empty() or _address.text.strip_edges().is_empty()
 	_start.visible = can_start
