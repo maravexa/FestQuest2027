@@ -1,14 +1,4 @@
-## IBMainController — entry-point menu for Icon Brawl, launched through the CyberGIRL. Mirrors
-## EIMainController / IAMainController: a title screen (PLAY / MODS / STAGE EDITOR / EXIT) with the
-## shared Icons & Minions ProfileBar on top (doubloons + profile + SHOP + a DECK button that open the
-## SAME deck builder / shop the TCG uses, here in roster mode limited to an 8-Icon fighter roster).
-## PLAY opens the stage setup; MODS opens the shared Mods screen.
-##
-## PHASE 3: PLAY launches the real IBMatchController (a nested-SubViewport 2.5D platform fighter) and
-## the STAGE EDITOR opens the real IBStageEditor inside the shared EditorTabHost. The menu, theming,
-## ProfileBar roster, Mods, and dev console were wired in Phase 1. Back-navigation contract matches EI:
-## setup(context), GameLayerMgr.pop_layer() to leave, delegate Esc into the live match / editor, never
-## queue_free()s itself.
+## Icon Brawl entry menu. Shared profile and shop UI edits favorites; match selectors use unlocks.
 class_name IBMainController
 extends PanelContainer
 
@@ -17,6 +7,9 @@ const MATCH_PATH: String = "res://icon_brawl/scenes/ib_match.tscn"
 const Roster = preload("res://icon_brawl/data/ib_fighter_roster.gd")
 const LanSession = preload("res://icon_brawl/scripts/net/ib_lan_session.gd")
 const LAN_BROWSER_PATH := "res://icon_brawl/scripts/ui/ib_lan_lobby.gd"
+const AudioPresentation = preload("res://icon_brawl/scripts/render/ib_audio_presenter.gd")
+
+var _return_music: StringName
 
 var _lan: LanSession
 var _lan_lobby: Control
@@ -57,6 +50,9 @@ var _title_words: Array[Label] = []
 
 
 func _ready() -> void:
+	_return_music = AudioMgr.current_music()
+	AudioPresentation.register_music()
+	AudioMgr.play_music(AudioPresentation.MENU)
 	MenuStyle.apply_black_background(self)
 	_lan = LanSession.new()
 	_lan.name = "BrawlLAN"
@@ -71,6 +67,18 @@ func _ready() -> void:
 	UIThemeMgr.theme_changed.connect(_on_theme_changed)
 	_apply_theme()
 	Input.joy_connection_changed.connect(_on_local_pad_connection)
+	CardCollectionMgr.collection_reloaded.connect(_refresh_open_fighter_choices)
+	CardCollectionMgr.card_added.connect(func(_id: StringName, _source: String) -> void: _refresh_open_fighter_choices())
+	CardCollectionMgr.card_removed.connect(func(_id: StringName) -> void: _refresh_open_fighter_choices())
+
+
+func _exit_tree() -> void:
+	if AudioMgr.current_music() not in [AudioPresentation.MENU, AudioPresentation.MATCH]:
+		return
+	if _return_music.is_empty():
+		AudioMgr.stop_music()
+	else:
+		AudioMgr.play_music(_return_music)
 
 
 func setup(ctx: Dictionary) -> void:
@@ -79,16 +87,17 @@ func setup(ctx: Dictionary) -> void:
 		season_filter = ctx["season_filter"]
 
 
-## Builds the shared Icons & Minions top bar, wired so its SHOP and DECK buttons open the SAME deck
-## builder/shop the TCG uses — here in roster mode against Icon Brawl's 8-Icon fighter roster.
+## Reuse the shared card browser and profile editor for the player's fighter favorites.
 func _make_profile_bar() -> ProfileBar:
 	var bar := ProfileBar.new()
 	bar.configure_roster(
-		Callable(IconBrawlSaveManager, "get_deck"),
-		Callable(IconBrawlSaveManager, "set_deck"),
+		IconBrawlSaveManager.get_favorites,
+		IconBrawlSaveManager.set_favorites,
 		IconBrawlSaveManager.DECK_SIZE,
-		"FIGHTER ROSTER",
+		"FAVORITE FIGHTERS",
 		season_filter)
+	bar.roster_favorites = true
+	bar.editor_closed.connect(_refresh_open_fighter_choices)
 	bar.game_context = DevCheats.Game.ICON_BRAWL
 	# The red ✕ — the unified back control (see ExitButton). Routed through the same
 	# deepest-first walk Esc uses (handle_back), so ✕ / Esc / the EXIT menu item are one
@@ -105,7 +114,7 @@ func _confirm_exit_game() -> void:
 		GameLayerMgr.pop_layer()
 		return
 	var dialog: StyledConfirmDialog = StyledConfirmDialog.new()
-	dialog.setup("Leave Icon Brawl?", "Your roster and progress are already saved.", "Leave", "Stay")
+	dialog.setup("Leave Icon Brawl?", "Your favorites and progress are already saved.", "Leave", "Stay")
 	dialog.confirmed.connect(func() -> void: GameLayerMgr.pop_layer())
 	add_child(dialog)
 	dialog.popup()
@@ -250,8 +259,20 @@ func _style_fighter_selection(picker: VBoxContainer, color: Color) -> void:
 		picture.offset_left = 8; picture.offset_top = 8
 		picture.offset_right = -8; picture.offset_bottom = -8
 
+func _refresh_open_fighter_choices() -> void:
+	if is_queued_for_deletion():
+		return
+	if _setup.visible:
+		_refresh_fighter_choices()
+		_refresh_local_setup()
+	if is_instance_valid(_campaign):
+		_campaign.set_fighters(_fighter_entries(IconBrawlSaveManager.unlocked_fighters()))
+	if is_instance_valid(_lan_lobby):
+		_lan_lobby.set_fighters(_lan_fighter_entries())
+
+
 func _refresh_fighter_choices() -> void:
-	var roster := IconBrawlSaveManager.resolve_roster()
+	var roster := IconBrawlSaveManager.unlocked_fighters()
 	var ids: Array[StringName] = []
 	for card: CardDefinition in roster:
 		ids.append(card.id)
@@ -264,7 +285,7 @@ func _refresh_fighter_choices() -> void:
 	_opponent_picker.set_entries(entries, true)
 	_refresh_build_choices()
 	_fight_button.disabled = ids.is_empty()
-	_fight_button.text = "FIGHT" if not ids.is_empty() else "ADD ICONS TO ROSTER"
+	_fight_button.text = "FIGHT" if not ids.is_empty() else "UNLOCK FIGHTERS IN THE SHOP"
 
 
 func _fighter_entries(roster: Array[CardDefinition]) -> Array:
@@ -342,7 +363,7 @@ func _show_campaign() -> void:
 	_campaign = preload("res://icon_brawl/scripts/ui/ib_campaign.gd").new()
 	add_child(_campaign)
 	move_child(_profile_bar, -1)
-	_campaign.configure(_fighter_entries(IconBrawlSaveManager.resolve_roster()), _fighter_id)
+	_campaign.configure(_fighter_entries(IconBrawlSaveManager.unlocked_fighters()), _fighter_id)
 	_campaign.encounter_selected.connect(_start_campaign_match)
 
 
@@ -360,15 +381,17 @@ func _close_campaign() -> void:
 	_main_buttons[0].grab_focus()
 
 
+func _lan_fighter_entries() -> Array:
+	return _fighter_entries(IconBrawlSaveManager.unlocked_fighters().filter(Roster.is_core_icon))
+
+
 func _show_lan() -> void:
 	if is_instance_valid(_lan_lobby):
 		return
-	var roster := IconBrawlSaveManager.resolve_roster()
-	roster = roster.filter(Roster.is_core_icon)
 	_menu.hide()
 	_lan_lobby = load(LAN_BROWSER_PATH).new()
 	_lan_lobby.profile_bar_factory = _make_profile_bar
-	_lan_lobby.configure(_lan, _fighter_entries(roster))
+	_lan_lobby.configure(_lan, _lan_fighter_entries())
 	_lan_lobby.closed.connect(_close_lan_lobby)
 	_lan_lobby.local_versus_requested.connect(_show_local_versus)
 	_profile_bar.hide()
@@ -443,11 +466,12 @@ func _show_mods() -> void:
 		_profile_bar.visible = false
 	var mods := UnifiedMods.new()
 	mods.configure_roster(
-		Callable(IconBrawlSaveManager, "get_deck"),
-		Callable(IconBrawlSaveManager, "set_deck"),
+		IconBrawlSaveManager.get_favorites,
+		IconBrawlSaveManager.set_favorites,
 		IconBrawlSaveManager.DECK_SIZE,
-		"FIGHTER ROSTER",
+		"FAVORITE FIGHTERS",
 		season_filter)
+	mods.roster_favorites = true
 	mods.game_context = DevCheats.Game.ICON_BRAWL
 	mods.game_id = &"icon_brawl"
 	_mods_instance = mods
@@ -522,12 +546,14 @@ func _rematch(cfg: Dictionary) -> void:
 		_match_instance.queue_free()
 		_match_instance = null
 	if int(cfg.get("local_pad", -1)) >= 0 and int(cfg.local_pad) not in Input.get_connected_joypads():
+		AudioMgr.play_music(AudioPresentation.MENU)
 		_show_setup(true)
 		return
 	_start_match.call_deferred(cfg)
 
 
 func _on_match_finished(stage_id: StringName, won: bool) -> void:
+	AudioMgr.play_music(AudioPresentation.MENU)
 	if _match_instance != null:
 		_match_instance.queue_free()
 		_match_instance = null

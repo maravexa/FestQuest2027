@@ -47,6 +47,7 @@ var _roster_get: Callable = Callable()
 var _roster_set: Callable = Callable()
 var _roster_limit: int = 4
 var _roster_title: String = "ROSTER"
+var roster_favorites: bool = false
 var _roster_seasons: Array = [Constants.Season.S25]
 var _roster_class_limits: Dictionary = {}
 var _roster_eligibility: Callable = Callable()
@@ -174,6 +175,7 @@ func _build_ui() -> void:
 	if _roster_configured:
 		bar.configure_roster(_roster_get, _roster_set, _roster_limit, _roster_title, _roster_seasons,
 			_roster_class_limits, _roster_eligibility, _roster_deck_library)
+	bar.roster_favorites = roster_favorites
 	bar.game_context = game_context
 	# The bar's red ✕ is this screen's back control (the full-width bottom BACK it replaced was
 	# the last of the list buttons) — see ExitButton.

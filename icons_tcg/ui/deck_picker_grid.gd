@@ -14,6 +14,9 @@ const TILE_MIN_SIZE := Vector2(90, 90)
 var current_key: String = ""
 var catalog_label: String = ""
 var show_catalog_heading := true
+var show_group_headings := true
+var preserve_entry_order := false
+var empty_caption := "No decks match these filters."
 var catalog_filters_visible := true
 var search_context_menu_enabled := true
 var _entries: Array = []
@@ -351,10 +354,11 @@ func _rebuild_now()->void:
 	_build_generation+=1
 	set_meta("loading",true)
 	_virtual_entries=filtered_entries()
-	_virtual_entries.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
-		if a.xl!=b.xl:return not a.xl
-		if a.guild!=b.guild:return Constants.GUILD_LOAD_ORDER.find(a.guild)<Constants.GUILD_LOAD_ORDER.find(b.guild)
-		return str(a.get("label",a.deck.deck_name)).naturalnocasecmp_to(str(b.get("label",b.deck.deck_name)))<0)
+	if not preserve_entry_order:
+		_virtual_entries.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
+			if a.xl!=b.xl:return not a.xl
+			if a.guild!=b.guild:return Constants.GUILD_LOAD_ORDER.find(a.guild)<Constants.GUILD_LOAD_ORDER.find(b.guild)
+			return str(a.get("label",a.deck.deck_name)).naturalnocasecmp_to(str(b.get("label",b.deck.deck_name)))<0)
 	if _surface==null:
 		_surface=Control.new();_surface.size_flags_horizontal=Control.SIZE_EXPAND_FILL;_scroll.add_child(_surface)
 	_scroll.scroll_vertical=0
@@ -376,7 +380,8 @@ func _layout_catalog()->void:
 			if column>0:y+=_side+10;column=0
 			if int(entry.xl)!=last_size and show_catalog_heading:
 				_rows.append({"y":y,"height":36.0,"text":catalog_label if not catalog_label.is_empty() else ("XL DECKS" if entry.xl else "STANDARD DECKS"),"color":MenuStyle.POPUP_BORDER_GOLD});y+=40
-			_rows.append({"y":y,"height":30.0,"text":str(entry.get("group_label",Constants.GUILD_DISPLAY_NAMES.get(entry.guild,"Other"))),"color":ColorUtil.readable_on_dark(entry.get("accent",Constants.GUILD_ALT_COLORS.get(entry.guild,Color.WHITE)))});y+=34
+			if show_group_headings:
+				_rows.append({"y":y,"height":30.0,"text":str(entry.get("group_label",Constants.GUILD_DISPLAY_NAMES.get(entry.guild,"Other"))),"color":ColorUtil.readable_on_dark(entry.get("accent",Constants.GUILD_ALT_COLORS.get(entry.guild,Color.WHITE)))});y+=34
 			last_size=int(entry.xl);last_guild=int(entry.guild)
 		if column==0:_rows.append({"y":y,"height":_side,"entries":[]})
 		_rows.back().entries.append(entry)
@@ -385,7 +390,7 @@ func _layout_catalog()->void:
 		if column==_columns:y+=_side+10;column=0
 	if column>0:y+=_side+10
 	if _virtual_entries.is_empty():
-		_rows.append({"y":0.0,"height":40.0,"text":"No decks match these filters.","color":Color.WHITE});y=40
+		_rows.append({"y":0.0,"height":40.0,"text":empty_caption,"color":Color.WHITE});y=40
 	_surface.custom_minimum_size=Vector2(0,y)
 	_update_virtual_window()
 
@@ -450,7 +455,7 @@ func _bind_virtual_tile(tile:Button,entry:Dictionary)->void:
 	if tile.get_child_count()>2:tile.get_child(2).visible=edit_enabled and DevTools.is_dev_tools_enabled()
 
 func _tile_key(event:InputEvent,tile:Button)->void:
-	if not event is InputEventKey or not event.pressed:return
+	if not (event is InputEventKey or event is InputEventJoypadButton) or not event.is_pressed():return
 	var step:=0
 	if event.is_action_pressed("ui_left"):step=-1
 	elif event.is_action_pressed("ui_right"):step=1

@@ -38,7 +38,7 @@ func _ready() -> void:
  mouse_filter=Control.MOUSE_FILTER_STOP
  MenuStyle.apply_black_background(self)
  _origin=Library.path()
- _roster=IconBrawlSaveManager.resolve_roster()
+ _roster=IconBrawlSaveManager.unlocked_fighters()
  if not _roster.is_empty():
   draft=Catalog.create(str(_roster[0].id));draft.id=Library.new_id()
  _chrome=MarginContainer.new(); _chrome.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -275,7 +275,7 @@ func _test() -> void:
  var owned:=false
  for card: CardDefinition in _roster:
   if str(card.id)==str(draft.card_id):owned=true
- if not owned:_status.text="Add the source Icon to this profile's roster first";return
+ if not owned:_status.text="Unlock the source fighter first";return
  _chrome.hide();AudioMgr.stop_sfx_owner(get_instance_id())
  _match=load("res://icon_brawl/scenes/ib_match.tscn").instantiate();add_child(_match)
  _match.setup({"training":true,"fighter_id":draft.card_id,"opponent_id":draft.card_id,"fighter_definition":draft.duplicate(true)})
@@ -283,7 +283,9 @@ func _test() -> void:
  _match.rematch_requested.connect(func(_cfg):_end_test();_test())
 
 func _end_test() -> void:
- if is_instance_valid(_match):_match.queue_free()
+ if is_instance_valid(_match):
+  _match.queue_free()
+  AudioMgr.play_music(&"brawl_menu")
  _match=null;_chrome.show();_page_buttons[_page].grab_focus()
 
 func _import() -> void: _file_dialog(false)

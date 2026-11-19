@@ -11,6 +11,7 @@ const POPUP_MIN_SIZE := Vector2(760, 520)
 var current_deck_name: StringName = &""
 var current_key: String = ""
 var catalog_label: String = ""
+var preserve_entry_order := false
 var entries_provider: Callable
 var heading_text := "CHOOSE YOUR DECK"
 var search_hint := ""
@@ -53,6 +54,7 @@ func _ready() -> void:
 	header.configure(heading_text,func():dismissed.emit());column.add_child(header)
 	_grid = GRID_SCRIPT.new()
 	_grid.catalog_label = catalog_label
+	_grid.preserve_entry_order = preserve_entry_order
 	_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_grid.current_key = current_key if not current_key.is_empty() else "standard:" + str(current_deck_name)
 	_grid.entry_picked.connect(func(entry: Dictionary) -> void:

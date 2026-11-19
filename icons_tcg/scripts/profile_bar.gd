@@ -198,6 +198,7 @@ var roster_get: Callable = Callable()
 var roster_set: Callable = Callable()
 var roster_limit: int = 4
 var roster_title: String = "ROSTER"
+var roster_favorites: bool = false
 var roster_seasons: Array = [Constants.Season.S25]
 var roster_class_limits: Dictionary = {}
 var roster_eligibility: Callable = Callable()
@@ -479,7 +480,7 @@ func _build_bar() -> void:
 	# false (open_editor early-returns there), so we don't paint a dead button on them.
 	_deck_button = PanelContainer.new()
 	_deck_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_deck_button.tooltip_text = "Open the Deck Builder"
+	_deck_button.tooltip_text = "Edit favorite fighters" if roster_favorites else "Open the Deck Builder"
 	_deck_button.mouse_filter = Control.MOUSE_FILTER_STOP
 	_deck_button.visible = show_deck_button and (shop_navigation_enabled or deck_button_action.is_valid())
 	_deck_button.add_theme_stylebox_override("panel", _shop_button_style(DECK_PURPLE))
@@ -488,7 +489,7 @@ func _build_bar() -> void:
 	_deck_button.mouse_entered.connect(_on_deck_hover.bind(true))
 	_deck_button.mouse_exited.connect(_on_deck_hover.bind(false))
 	bar.add_child(_deck_button)
-	_deck_label = _make_shop_text("DECK", SHOP_FONT_SIZE, DECK_PURPLE, Color.BLACK, 12)
+	_deck_label = _make_shop_text("FAVORITES" if roster_favorites else "DECK", SHOP_FONT_SIZE, DECK_PURPLE, Color.BLACK, 12)
 	_deck_button.add_child(_deck_label)
 
 	# --- Right: the Shop button (black fill, gold border) — just the "SHOP" title now.
@@ -737,7 +738,8 @@ func _unify_chip_sizes() -> void:
 			chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			chip.custom_minimum_size = Vector2.ONE * side
 	for button: Control in [_shop_button, _deck_button]:
-		button.custom_minimum_size = Vector2(roundf(side * 1.6), side)
+		var width_ratio := 2.4 if button == _deck_button and roster_favorites else 1.6
+		button.custom_minimum_size = Vector2(roundf(side * width_ratio), side)
 		button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_counter_panel.custom_minimum_size.y = side
@@ -1041,6 +1043,7 @@ func open_editor(view: int, preselect_card_id: StringName = &"") -> void:
 			builder.roster_set = roster_set
 			builder.roster_limit = roster_limit
 			builder.roster_title = roster_title
+			builder.roster_favorites = roster_favorites
 			builder.roster_seasons = roster_seasons
 			builder.roster_class_limits = roster_class_limits.duplicate()
 			builder.roster_eligibility = roster_eligibility

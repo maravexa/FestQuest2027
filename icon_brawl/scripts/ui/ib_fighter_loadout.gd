@@ -8,6 +8,7 @@ static func open(owner: Node, trigger: Button, entries: Array, selected: String,
 	trigger.grab_focus()
 	var popup := Picker.new()
 	popup.current_key = selected
+	popup.preserve_entry_order = true
 	popup.catalog_label = "FIGHTER"
 	popup.heading_text = "CHOOSE FIGHTER"
 	popup.search_hint = "Search fighters…"

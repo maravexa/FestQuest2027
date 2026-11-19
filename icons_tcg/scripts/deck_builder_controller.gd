@@ -48,6 +48,8 @@ var roster_set: Callable = Callable()
 var roster_limit: int = 4
 ## Heading shown for the roster (e.g. "TOWER ROSTER", "HERO DECK").
 var roster_title: String = "ROSTER"
+var roster_favorites: bool = false
+var _favorite_button: Button
 ## Seasons the roster's Icon pool is scoped to (S25 for both shipping games).
 var roster_seasons: Array = [Constants.Season.S25]
 var roster_class_limits: Dictionary = {}
@@ -520,6 +522,8 @@ func _input(event: InputEvent) -> void:
 	else:
 		accept = event.is_action_pressed(&"ui_accept")
 	if accept:
+		if roster_favorites and focus_owner in [_favorite_button, _save_button, _clear_button]:
+			return
 		if _activate_selection():
 			get_viewport().set_input_as_handled()
 		return
@@ -602,6 +606,7 @@ func _set_active_grid(use_deck: bool) -> void:
 	var deck_grid: CardBrowserController = _active_deck_grid()
 	if deck_grid != null:
 		deck_grid.set_selection_active(use_deck)
+	_refresh_favorite_action()
 
 ## Moves the screen between its two focus panes and returns true when the mode actually changed
 ## (so the caller only marks the event handled when something happened).
@@ -706,6 +711,7 @@ func _build_ui() -> void:
 	# card catalogue) over the top.
 	var profile_bar: ProfileBar = ProfileBar.new()
 	profile_bar.game_context = game_context
+	profile_bar.roster_favorites = roster_favorites
 	profile_bar.shop_navigation_enabled = false
 	profile_bar.deck_button_action = _on_profile_bar_deck_pressed
 	profile_bar.shop_button_action = _on_profile_bar_shop_pressed
@@ -759,7 +765,7 @@ func _mount_controls() -> void:
 		_controls_host.add_child(_nav_bar)
 		_controls_host.add_child(_make_controls_separator())
 	for row: VBoxContainer in [_deck_controls_row, _editor_controls_row]:
-		if row != null:
+		if row != null and (not roster_favorites or row != _deck_controls_row):
 			_controls_host.add_child(row)
 
 ## Height every control in the left column's CONTROLS page is built at, so the page reads as one
@@ -809,20 +815,35 @@ func _setup_deck_controls_row() -> void:
 		if _roster_workflow != null:
 			_roster_workflow.mount_controls(_deck_controls_row)
 		var note: Label = Label.new()
-		note.text = "Pick up to %s. Buy more in the Shop." % _roster_rules().limit_description()
+		note.text = ("Favorite up to %d fighters to put them first in the picker." % roster_limit) \
+			if roster_favorites else "Pick up to %s. Buy more in the Shop." % _roster_rules().limit_description()
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		note.add_theme_font_size_override("font_size", UITouch.font_px(15))
-		note.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+		if roster_favorites:
+			UITextStandard.attach(note, UITextStandard.Role.CAPTION)
+		else:
+			note.add_theme_font_size_override("font_size", UITouch.font_px(15))
+			note.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 		note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		note.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_deck_controls_row.add_child(note)
 
+		var actions: BoxContainer = _deck_controls_row
+		if roster_favorites:
+			actions = HBoxContainer.new()
+			_deck_controls_row.add_child(actions)
+			_favorite_button = Button.new()
+			_favorite_button.text = "Add Favorite"
+			_favorite_button.disabled = true
+			MenuStyle.style_menu_button(_favorite_button, 15, 0, 40)
+			_favorite_button.pressed.connect(_toggle_selected_favorite)
+			actions.add_child(_favorite_button)
+
 		_save_button = Button.new()
-		_save_button.text = "Save Deck" if _roster_workflow != null else "Save Roster"
+		_save_button.text = "Save Deck" if _roster_workflow != null else ("Save Favorites" if roster_favorites else "Save Roster")
 		MenuStyle.style_menu_button(_save_button, 15, 0, 40)
 		MenuStyle.apply_button_palette(_save_button, Color("#2E8B2E"), Color("#36A336"), Color("#236B23"), Color("#2A4A2A"))
 		_save_button.pressed.connect(_on_save_pressed)
-		_deck_controls_row.add_child(_save_button)
+		actions.add_child(_save_button)
 
 		_clear_button = Button.new()
 		_clear_button.text = "Clear All"
@@ -830,8 +851,14 @@ func _setup_deck_controls_row() -> void:
 		MenuStyle.apply_button_palette(_clear_button, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
 		_clear_button.disabled = true
 		_clear_button.pressed.connect(_on_clear_pressed)
-		_deck_controls_row.add_child(_clear_button)
+		actions.add_child(_clear_button)
 
+		if roster_favorites:
+			for button: Button in [_favorite_button, _save_button, _clear_button]:
+				button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				button.custom_minimum_size = Vector2(0, UITouch.button_height(72))
+				button.clip_text = true
+				UITextStandard.attach(button, UITextStandard.Role.BODY)
 		_normalize_controls_row(_deck_controls_row)
 		return
 
@@ -1153,7 +1180,7 @@ func _setup_deck_section(parent: VBoxContainer, phased: bool = false) -> void:
 		_roster_workflow.mount_header(header)
 	elif roster_mode:
 		var title: Label = Label.new()
-		title.text = "Your Roster"
+		title.text = roster_title if roster_favorites else "Your Roster"
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		UITextStandard.attach(title, UITextStandard.Role.HEADER)
 		header.add_child(title)
@@ -1179,7 +1206,9 @@ func _setup_deck_section(parent: VBoxContainer, phased: bool = false) -> void:
 		_deck_bar=preload("res://shared/ui/unified_deck_bar.gd").new();_deck_section.add_child(_deck_bar)
 		_deck_bar.pressed.connect(_open_unified_config.bind(false))
 
-	if roster_mode:
+	if roster_favorites:
+		_deck_section.add_child(_deck_controls_row)
+	elif roster_mode:
 		var hint: Label = Label.new()
 		hint.text = "Double-click a card to remove it from your roster."
 		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1822,12 +1851,12 @@ func _set_active_tab(tab: Tab) -> void:
 		_push_filter_sync()
 	# Retitle the left panel for its current role, with a matching click / double-click hint.
 	if _inventory_title_label != null:
-		var builder_title: String = "Your Roster Cards" if roster_mode else "Inventory"
+		var builder_title := "Unlocked Fighters" if roster_favorites else ("Your Roster Cards" if roster_mode else "Inventory")
 		_inventory_title_label.text = builder_title if is_builder else ("Shop" if is_shop else "Inventory")
 		_inventory_title_label.get_parent().visible = _active_tab != Tab.DECK_EDITOR
 	if _inventory_hint_label != null:
 		_inventory_hint_label.text = "Click a card to buy or sell it." if is_shop \
-			else "(Double-click a card to Add/Remove)"
+			else ("Select a fighter to add or remove." if roster_favorites else "(Double-click a card to Add/Remove)")
 	# Selection cursor: the catalogue grid is the active (glowing, arrow-driven) grid by default on
 	# every tab. On the editing tabs, TAB swaps it to that tab's deck grid. Activating a grid
 	# auto-selects its first card so the highlight — and the Shop preview — is never blank.
@@ -1862,6 +1891,7 @@ func _on_browser_card_selected(card_def: CardDefinition) -> void:
 	if _active_tab != Tab.SHOP:
 		if _active_grid_is_deck:
 			_set_active_grid(false)
+		_refresh_favorite_action()
 		return
 	_refresh_shop_info()
 
@@ -1870,6 +1900,27 @@ func _on_browser_card_selected(card_def: CardDefinition) -> void:
 func _on_deck_grid_card_selected(_card_def: CardDefinition) -> void:
 	if _active_tab != Tab.SHOP and not _active_grid_is_deck:
 		_set_active_grid(true)
+	_refresh_favorite_action()
+
+
+func _refresh_favorite_action() -> void:
+	if not is_instance_valid(_favorite_button):
+		return
+	var browser := _active_selection_browser()
+	var card := browser.get_selected_card_def() if browser != null else null
+	_favorite_button.disabled = card == null
+	_favorite_button.text = "Remove Favorite" if card != null and card.id in _deck_card_ids else "Add Favorite"
+
+
+func _toggle_selected_favorite() -> void:
+	var browser := _active_selection_browser()
+	var card := browser.get_selected_card_def() if browser != null else null
+	if card == null:
+		return
+	if card.id in _deck_card_ids:
+		_on_deck_card_double_clicked(card)
+	else:
+		_add_to_roster(card)
 
 ## Right-clicking a card (on either editing tab) toggles a floating detail preview of it: the
 ## first right-click pops the preview up at the cursor; right-clicking the same card again — or
@@ -1933,7 +1984,10 @@ func _exit_tree() -> void:
 func _on_inventory_card_double_clicked(card_def: CardDefinition) -> void:
 	match _active_tab:
 		Tab.DECK_BUILDER:
-			_add_card_to_deck(card_def)
+			if roster_favorites and card_def.id in _deck_card_ids:
+				_on_deck_card_double_clicked(card_def)
+			else:
+				_add_card_to_deck(card_def)
 		Tab.DECK_EDITOR:
 			_add_card_to_editor_deck(card_def)
 
@@ -1997,13 +2051,17 @@ func _add_to_roster(card_def: CardDefinition) -> void:
 		return
 	_player_deck_session.add_card(card_def.id)
 	_refresh_deck_grid()
-	_show_status("Added '%s' to your roster." % card_def.card_name, true)
+	var area := "favorites" if roster_favorites else "roster"
+	_show_status("Added '%s' to your %s." % [card_def.card_name, area], true)
 
 func _on_clear_pressed() -> void:
 	if not _player_deck_session.clear():
 		return
 	_refresh_deck_grid()
-	_show_status("Cleared your roster." if roster_mode else "Cleared the deck.", true)
+	var area := "the deck"
+	if roster_mode:
+		area = "your favorites" if roster_favorites else "your roster"
+	_show_status("Cleared %s." % area, true)
 
 ## Returns how many copies of card_id are already in the working deck.
 func _count_in_deck(card_id: StringName) -> int:
@@ -2153,6 +2211,7 @@ func _refresh_deck_grid() -> void:
 	else:
 		_refresh_deck_headers()
 	_clear_button.disabled = _deck_card_ids.is_empty()
+	_refresh_favorite_action()
 	_update_save_gate()
 	# Live metrics: this tab's pillar strip and (if showing) the Deck Stats panel track every edit.
 	if _pillar_strip != null:
@@ -2259,14 +2318,15 @@ func _on_save_pressed() -> void:
 		if _roster_workflow != null:
 			_roster_workflow.save_current()
 			return
+		var area := "favorites" if roster_favorites else "roster"
 		if not roster_set.is_valid():
-			_show_status("No roster storage is available.", false)
+			_show_status("No %s storage is available." % area, false)
 			return
 		var saved: Variant = roster_set.call(_deck_card_ids.duplicate())
 		if saved is bool and not saved:
-			_show_status("Could not save your roster. Your previous saved roster is unchanged.", false)
+			_show_status("Could not save your %s." % area, false)
 			return
-		_show_status("Saved your roster (%s)." % _roster_rules().summary(_deck_card_ids), true)
+		_show_status("Saved your %s (%s)." % [area, _roster_rules().summary(_deck_card_ids)], true)
 		return
 	# The Save button greys itself but stays pressable (see _update_save_gate), so this is the
 	# primary path for a blocked save, not a backstop: it is where the player finds out WHY. The
@@ -3213,7 +3273,7 @@ func _on_deck_panel_expanded(expanded: bool) -> void:
 ## Core TCG and TD are the mounted responsive backport consumers. Other roster hosts retain the
 ## established shell allocation until their own floor/narrow geometry is explicitly exercised.
 func _uses_responsive_catalogue() -> bool:
-	return game_context in [DevCheats.Game.ICONS_MINIONS, DevCheats.Game.ICONS_TD]
+	return roster_favorites or game_context in [DevCheats.Game.ICONS_MINIONS, DevCheats.Game.ICONS_TD]
 
 func _has_roster_shop_policy() -> bool:
 	return roster_mode and roster_deck_library != null and roster_deck_library.has_method("is_shop_card_unlocked")

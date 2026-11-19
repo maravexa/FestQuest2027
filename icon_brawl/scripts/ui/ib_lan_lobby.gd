@@ -24,10 +24,17 @@ var _was_browsing := true
 
 func configure(value: LanSession, entries: Array) -> void:
 	brawl = value
-	_entries = entries
-	if not entries.is_empty():
-		_selection = str(entries[0].key)
+	set_fighters(entries)
 	brawl.changed.connect(_refresh_lobby)
+
+
+func set_fighters(entries: Array) -> void:
+	_entries = entries
+	if brawl.state != LanSession.State.CLOSED:
+		return
+	if not _entries.any(func(entry: Dictionary) -> bool: return str(entry.key) == _selection):
+		_selection = str(_entries[0].key) if not _entries.is_empty() else ""
+	_refresh_action_state()
 
 
 func _configure_discovery(scanner: LanDiscovery) -> void:
@@ -144,6 +151,8 @@ func _refresh_lobby() -> void:
 	var browsing := brawl.state == LanSession.State.CLOSED
 	if browsing != _was_browsing:
 		_was_browsing = browsing
+		if browsing:
+			set_fighters(_entries)
 		_servers.clear()
 		_server_list.clear()
 		if _discovery != null:

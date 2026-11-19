@@ -17,12 +17,8 @@ var _popup: Control
 
 
 func configure(owned: Array, selection: StringName) -> void:
-	_owned = owned
-	for entry: Dictionary in owned:
-		if StringName(entry.key) == selection:
-			_picked = selection
-	if _picked == &"" and not owned.is_empty():
-		_picked = StringName(owned[0].key)
+	_picked = selection
+	set_fighters(owned)
 	_pool = Roster.core_icons()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_theme_constant_override("margin_top", int(ProfileBar.BAR_BOTTOM + 18))
@@ -47,6 +43,17 @@ func configure(owned: Array, selection: StringName) -> void:
 	_refresh_fighter_button()
 	_fill()
 	_fighter_button.grab_focus.call_deferred()
+
+
+func set_fighters(owned: Array) -> void:
+	var was_playable := _picked != &""
+	_owned = owned
+	if not _owned.any(func(entry: Dictionary) -> bool: return StringName(entry.key) == _picked):
+		_picked = StringName(_owned[0].key) if not _owned.is_empty() else &""
+	if _fighter_button != null:
+		_refresh_fighter_button()
+		if was_playable != (_picked != &""):
+			_fill()
 
 
 func _button(parent: Container, caption: String, callback: Callable) -> Button:
@@ -78,7 +85,7 @@ func _fill() -> void:
 			button.set_meta("portrait_height_ratio", 0.54)
 			shell.stack.add_child(Visuals.portrait(opponent.id, Color.WHITE, true, button))
 		var note := Label.new()
-		note.text = ["Easy AI", "Normal AI", "Hard AI", "Expert AI"][difficulty - 1] if _picked != &"" else "Add Icons to your roster"
+		note.text = ["Easy AI", "Normal AI", "Hard AI", "Expert AI"][difficulty - 1] if _picked != &"" else "Unlock a fighter in the Shop"
 		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		Visuals.ignore_mouse(note)
@@ -99,7 +106,7 @@ func _choose_fighter() -> void:
 func _refresh_fighter_button() -> void:
 	var card := CardDatabase.get_card(_picked) if _picked != &"" else null
 	_fighter_button.disabled = card == null
-	_fighter_button.text = "FIGHTER · %s" % card.card_name if card != null else "ADD ICONS TO ROSTER"
+	_fighter_button.text = "FIGHTER · %s" % card.card_name if card != null else "UNLOCK FIGHTERS IN THE SHOP"
 
 
 func _close_picker() -> void:

@@ -27,9 +27,22 @@ func _ready() -> void:
 			cards.append(c)
 			if cards.size() == 8: break
 	check(cards.size() == 8, "Eight fixture Icons available")
-	IconBrawlSaveManager.set_deck(cards.map(func(c: CardDefinition) -> StringName: return c.id))
+	var legacy_ids: Array = cards.map(func(c: CardDefinition) -> StringName: return c.id)
+	IconBrawlSaveManager.set_deck(legacy_ids)
+	var unlocked: Array[CardDefinition] = CardDatabase.get_all_cards().filter(func(card: CardDefinition) -> bool:
+		return card.card_class == Constants.CardClass.ICON and card.season == Constants.Season.S25 and card.id not in legacy_ids)
+	var extra: CardDefinition = unlocked[0]
+	CardCollectionMgr.add_card(extra.id, "unstarred verification fighter")
+	var locked: CardDefinition = unlocked.filter(func(card: CardDefinition) -> bool:
+		return not CardCollectionMgr.has_card(card.id))[0]
+	AudioMgr.play_music(&"menu")
 	var main: IBMainController = load("res://icon_brawl/scenes/ib_main.tscn").instantiate()
 	add_child(main)
+	check(AudioMgr.current_music() == &"brawl_menu", "Brawl plays its dedicated menu track on entry")
+	for track: StringName in [&"brawl_menu", &"brawl_match"]:
+		var song := AudioMgr.get_music_stream(track) as AudioStreamOggVorbis
+		check(song != null and song.loop and song.get_length() > 20.0, "Brawl music imports as a looping Vorbis stream")
+	await verify_favorites(main, legacy_ids, extra, locked)
 	main._show_setup()
 	for extent: Vector2i in [Vector2i(960,540), Vector2i(1280,720), Vector2i(1024,768)]:
 		get_window().size = extent
@@ -38,9 +51,13 @@ func _ready() -> void:
 		check(main._fight_button.get_global_rect().end.y <= main.size.y, "Fight button contained " + str(extent))
 		check(main._fighter_picker.get_global_rect().end.x <= main.size.x, "Fighter picker contained")
 		var tiles: Array[Button] = main._fighter_picker.get_visible_entry_buttons()
-		check(tiles.size() == cards.size(), "Card-art tiles visible")
+		check(main._fighter_picker.filtered_entries().size() == IconBrawlSaveManager.unlocked_fighters().size(),
+			"Quickplay lists every unlocked fighter")
 		check(tiles[0].get_child(0).texture != null, "Shared picker loads card artwork")
-		check(main._fighter_picker._surface.size.y <= main._fighter_picker._scroll.size.y, "Full roster visible without scrolling")
+		check(main._fighter_picker._virtual_entries[0].key == str(legacy_ids[0]),
+			"Quickplay displays favorites in their saved order")
+		check(main._fighter_picker._scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_AUTO,
+			"Quickplay allows browsing below the first rows")
 		for tile: Button in tiles:
 			if str(tile.get_meta("entry").key) == str(main._fighter_id):
 				check((tile.get_theme_stylebox("normal") as StyleBoxFlat).border_color == main.PLAYER_COLOR, "Player selection blue")
@@ -49,6 +66,7 @@ func _ready() -> void:
 			if str(tile.get_meta("entry").key) == str(main._opponent_id):
 				check((tile.get_theme_stylebox("normal") as StyleBoxFlat).border_color == main.OPPONENT_COLOR, "Opponent selection orange")
 		await capture("setup-%dx%d" % [extent.x,extent.y])
+	await verify_fighter_scroll(main, legacy_ids, extra.id)
 	var player_tiles: Array[Button] = main._fighter_picker.get_visible_entry_buttons()
 	for tile: Button in player_tiles:
 		if str(tile.get_meta("entry").key) == str(main._opponent_id): tile.pressed.emit()
@@ -59,6 +77,12 @@ func _ready() -> void:
 	var match_view: IBMatchController = main._match_instance
 	check(match_view.size.x > 900 and match_view._vp.size.x > 900, "Live viewport has production size")
 	check(match_view._fighters.size() == 2, "Setup launches actual fighters")
+	check(AudioMgr.current_music() == &"brawl_match", "Training starts the Brawl match track")
+	var was_muted := AudioMgr.is_muted(&"music")
+	AudioMgr.set_muted(&"music", true)
+	check(AudioMgr.is_muted(&"music") and AudioServer.is_bus_mute(AudioServer.get_bus_index("Music")),
+		"Shared music settings mute the match track")
+	AudioMgr.set_muted(&"music", was_muted)
 	match_view._touch.visible = true
 	await capture("training-touch")
 	match_view._show_pause_menu()
@@ -111,25 +135,112 @@ func _ready() -> void:
 	check(main._match_instance._fighters[0].fighter_definition.id=="rendered_custom" and main._match_instance._run.practice,"Saved custom selection starts practice gameplay")
 	main._on_match_finished(&"ib_skybridge",false)
 	for i: int in 7:
-		var extra: Dictionary=library.get_definition("rendered_custom");extra.id="rendered_extra_"+str(i);extra.name="Extra "+str(i)
-		check(library.save(extra),"Save paged variant")
+		var variant: Dictionary=library.get_definition("rendered_custom");variant.id="rendered_extra_"+str(i);variant.name="Extra "+str(i)
+		check(library.save(variant),"Save paged variant")
 	main._show_setup();await settle()
 	check(main._player_build.item_count<=9,"Variant selector page bounded")
 	main._player_build.selected=main._player_build.item_count-1
 	main._player_build.item_selected.emit(main._player_build.selected)
 	check(main._build_pages[0]==1 and main._player_build.item_count<=9,"More variants reachable without scroll")
 	await verify_recovery_stages(main)
-	await verify_lan_lobby(main, cards.size())
-	await verify_campaign(main)
+	await verify_lan_lobby(main, main._lan_fighter_entries().size(), extra.id)
+	await verify_campaign(main, extra.id)
 	await verify_four_seat_hud(main, cards)
 	await verify_combat_motion(main)
 	await verify_named_casts(main)
 	main.queue_free()
 	await get_tree().create_timer(0.6).timeout
+	check(AudioMgr.current_music() == &"menu", "Exiting Brawl restores the previous music")
 	for template: Node in UnitModelFactory._cache.values(): template.free()
 	UnitModelFactory._cache.clear()
 	print("BRAWL RENDERED: %d failures" % failures)
 	AudioMgr.request_quit(1 if failures else 0)
+
+func verify_fighter_scroll(main: IBMainController, legacy_ids: Array, extra_id: StringName) -> void:
+	var picker := main._fighter_picker
+	var owned := IconBrawlSaveManager.unlocked_fighters()
+	var extras: Array[CardDefinition] = CardDatabase.get_all_cards().filter(func(card: CardDefinition) -> bool:
+		return card.card_class == Constants.CardClass.ICON and card.season == Constants.Season.S25 and not owned.has(card))
+	for card: CardDefinition in extras.slice(0, 20):
+		CardCollectionMgr.add_card(card.id, "scroll verification")
+	main._refresh_fighter_choices()
+	await settle()
+	var target_index: int = picker._virtual_entries.size() - 1
+	var last_key := str(picker._virtual_entries[target_index].key)
+	var down := InputEventJoypadButton.new()
+	down.button_index = JOY_BUTTON_DPAD_DOWN
+	down.pressed = true
+	var current: Button = picker.get_visible_entry_buttons()[0]
+	current.grab_focus()
+	for step: int in 20:
+		picker._tile_key(down, current)
+		current = get_viewport().gui_get_focus_owner() as Button
+		if current == null or str(current.get_meta("entry", {}).get("key")) == last_key:
+			break
+	check(current != null and str(current.get_meta("entry", {}).get("key")) == last_key
+		and picker._scroll.scroll_vertical > 0, "Controller reaches the last unlocked fighter past the first screen")
+	if current != null:
+		current.pressed.emit()
+		check(str(main._fighter_id) == last_key, "A nonfavorite beyond the first page can be selected")
+	for card: CardDefinition in extras.slice(0, 20):
+		CardCollectionMgr.remove_card(card.id)
+	main._fighter_id = StringName(legacy_ids[0])
+	main._refresh_fighter_choices()
+	await settle()
+	check(picker.filtered_entries().any(func(entry: Dictionary) -> bool: return StringName(entry.key) == extra_id),
+		"Unstarring an unlocked fighter leaves it in Quickplay")
+
+
+func verify_favorites(main: IBMainController, legacy_ids: Array, extra: CardDefinition, locked: CardDefinition) -> void:
+	check(IconBrawlSaveManager.get_favorites() == legacy_ids, "Existing roster is read in its saved order as favorites")
+	var original_owned := CardCollectionMgr.get_unique_card_count()
+	var bar := main._profile_bar
+	check(bar._deck_label.text == "FAVORITES", "Brawl profile bar exposes Favorites")
+	bar.activate_deck_button()
+	var builder: DeckBuilderController
+	var deadline := Time.get_ticks_msec() + 12000
+	while Time.get_ticks_msec() < deadline:
+		builder = bar._editor_overlay as DeckBuilderController
+		if builder != null and builder.get_meta("menu_ready", false):
+			break
+		await get_tree().process_frame
+	if builder == null or not builder.get_meta("menu_ready", false):
+		check(false, "Favorites opens the production shared editor")
+		return
+	for extent: Vector2i in [Vector2i(1280, 720), Vector2i(1024, 600), Vector2i(1024, 768)]:
+		get_window().size = extent
+		await settle()
+		for button: Button in [builder._favorite_button, builder._save_button, builder._clear_button]:
+			check(button.is_visible_in_tree() and button.size.y >= UITouch.MIN_TARGET_PX
+				and builder.get_global_rect().encloses(button.get_global_rect()),
+				"Favorite controls stay visible and contained " + str(extent))
+		await capture("favorites-%dx%d" % [extent.x, extent.y])
+	builder._clear_button.pressed.emit()
+	builder._save_button.pressed.emit()
+	IconBrawlSaveManager.reload_from_disk()
+	check(IconBrawlSaveManager.get_favorites().is_empty(), "The visible Save control persists an empty list")
+	check(IconBrawlSaveManager.unlocked_fighters().has(extra) and not IconBrawlSaveManager.unlocked_fighters().has(locked),
+		"Clearing favorites preserves unlock eligibility")
+	var inventory := builder._inventory_browser
+	var index := inventory._visible_index_of(extra.id)
+	check(index >= 0, "A nonfavorite is editable in the owned catalogue")
+	if index >= 0:
+		inventory._select_visible_index(index)
+		builder._favorite_button.pressed.emit()
+		builder._save_button.pressed.emit()
+		IconBrawlSaveManager.reload_from_disk()
+		var saved := IconBrawlSaveManager.get_favorites()
+		check(saved == [extra.id] and IconBrawlSaveManager.unlocked_fighters()[0] == extra,
+			"Visible Add and Save persist the selected fighter and put it first")
+		builder._favorite_button.pressed.emit()
+		builder._save_button.pressed.emit()
+		IconBrawlSaveManager.reload_from_disk()
+		check(IconBrawlSaveManager.get_favorites().is_empty(), "Visible Remove and Save persist the edit")
+	check(CardCollectionMgr.get_unique_card_count() == original_owned, "Favorite edits preserve the collection")
+	IconBrawlSaveManager.set_favorites(legacy_ids)
+	bar._close_editor()
+	await settle()
+
 
 ## Whole production match contexts for the new geometry, normal/enlarged text, and touch HUD.
 func verify_recovery_stages(main: IBMainController) -> void:
@@ -189,7 +300,7 @@ func verify_recovery_stages(main: IBMainController) -> void:
 		await settle()
 
 
-func verify_lan_lobby(main: IBMainController, roster_count: int) -> void:
+func verify_lan_lobby(main: IBMainController, roster_count: int, extra_id: StringName) -> void:
 	main._main_buttons[2].grab_focus()
 	main._main_buttons[2].pressed.emit()
 	var lobby := main._lan_lobby
@@ -206,7 +317,10 @@ func verify_lan_lobby(main: IBMainController, roster_count: int) -> void:
 		UITextStandard._min_physical_px_cache = previous_floor
 	lobby._fighter.pressed.emit()
 	await settle()
-	check(is_instance_valid(lobby._deck_popup) and lobby._deck_popup._grid.filtered_entries().size() == roster_count, "Shared loadout picker receives the full roster")
+	check(is_instance_valid(lobby._deck_popup) and lobby._deck_popup._grid.filtered_entries().size() == roster_count,
+		"Shared LAN loadout lists every unlocked core fighter")
+	check(lobby._entries.any(func(entry: Dictionary) -> bool: return StringName(entry.key) == extra_id),
+		"LAN permits an unlocked nonfavorite")
 	await capture("lan-fighter-picker")
 	check(main.handle_back(), "Back closes the shared fighter picker first")
 	await settle()
@@ -232,12 +346,19 @@ func verify_lan_lobby(main: IBMainController, roster_count: int) -> void:
 	await settle()
 
 
-func verify_campaign(main: IBMainController) -> void:
+func verify_campaign(main: IBMainController, extra_id: StringName) -> void:
 	main._main_buttons[0].pressed.emit()
 	await settle()
 	var campaign := main._campaign
 	check(not main._menu.visible and not main._setup.visible, "Campaign is the only active main-menu screen")
 	check(campaign != null and campaign._board.items.get_child_count() == 4, "Campaign opens the real shared rarity board")
+	check(campaign._owned.any(func(entry: Dictionary) -> bool: return StringName(entry.key) == extra_id),
+		"Campaign permits an unlocked nonfavorite")
+	campaign._fighter_button.pressed.emit()
+	await settle()
+	check(campaign._popup._grid._virtual_entries[0].key == campaign._owned[0].key,
+		"Campaign preserves favorites order in the shared popup")
+	campaign._close_picker()
 	var id := &"il_royal_general_daniel"
 	campaign._pool.assign([CardDatabase.get_card(id)])
 	campaign._fill()
@@ -256,7 +377,8 @@ func verify_campaign(main: IBMainController) -> void:
 	check(fight != null and fight._fighters[1].definition.id == id and fight._fighters[1].input.difficulty == 4, "Exotic poster launches its shown fighter at Expert")
 	main._on_match_finished(&"ib_skybridge", false)
 	await settle()
-	check(main._campaign.visible, "Campaign board returns after the match")
+	check(main._campaign.visible and AudioMgr.current_music() == &"brawl_menu",
+		"Campaign board and Brawl menu music return after the match")
 	main.handle_back()
 	await settle()
 

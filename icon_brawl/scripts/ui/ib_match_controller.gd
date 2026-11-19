@@ -247,7 +247,7 @@ func _build_world() -> void:
 		backdrop.configure(stage_def.id)
 
 
-## Spawn the player fighter + an AI opponent from the rostered Icons (falling back to the S25 pool).
+## Spawn local seats from unlocked fighters, campaign opponents from the core pool, or validated LAN seats.
 func _spawn_fighters() -> void:
 	var cards: Array[CardDefinition] = []
 	if _lan != null:
@@ -356,15 +356,14 @@ func _configure_moves(fighter: IBFighter, build: Dictionary) -> void:
 		fighter.configure_core_moves(_lan == null)
 
 
-## The Icons to field: the player's rostered fighters first, padded from the S25 Icon pool so there are
-## always at least two distinct brawlers.
+## Use the selected fighter when eligible, with a deterministic fallback for stale selections.
 func _selected_card(roster: Array[CardDefinition], key: String, fallback: int) -> CardDefinition:
 	for card: CardDefinition in roster:
 		if card.id == StringName(config.get(key, "")): return card
 	return roster[mini(fallback, roster.size() - 1)]
 
 func _resolve_roster() -> Array[CardDefinition]:
-	return IconBrawlSaveManager.resolve_roster()
+	return IconBrawlSaveManager.unlocked_fighters()
 
 
 # ---------------------------------------------------------------------------
@@ -933,7 +932,7 @@ func _stage_id() -> StringName:
 
 func _show_no_roster() -> void:
 	if _status_label != null:
-		_status_label.text = "No Icons rostered — add fighters from the DECK / FIGHTER ROSTER first."
+		_status_label.text = "Unlock a fighter in the Shop to start a match."
 
 
 # ---------------------------------------------------------------------------

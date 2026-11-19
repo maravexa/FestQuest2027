@@ -11,6 +11,19 @@ Icon Brawl is the Season-25 2.5D platform-fighter mini-game in `icon_brawl/`, re
 - The combat resolver owns hit arbitration, hit-stop, clash/priority, counter-hits, shielding, grabs, and dodge interaction.
 - Fighters support DI, ledges, teching, stale-move handling, combos, charged smashes, special meter, input buffering, and reactive AI.
 
+## Music
+
+Menu and match music use the shared Music volume, mute and crossfade settings.
+Both original Ogg Vorbis uploads are bundled as published, with 1,301,628 bytes
+of source audio in total. Godot loops each stream while its screen is active.
+
+| Use | Creator and CC0 source | Original file and SHA-256 |
+| --- | --- | --- |
+| Menu | Écrivain, [From Here to Where?](https://opengameart.org/content/from-here-to-where) | `music.ogg`, `6a912959f7f5886c8dbba551ac9d3b2d30b36e2c9a069d15b40195db808e1530` |
+| Match | beardalaxy, [Basilisk Boss Battle Loop](https://opengameart.org/content/basilisk-boss-battle-loop) | `basilisk_boss_battle_in_game.ogg`, `3ca99a4fdc962bbb7a2ef314f0eaafd153cae2ff2220aadd32071348bae5d6b2` |
+
+Both creator listings dedicate the tracks under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
 ## Local boundaries
 
 - `icon_brawl/scripts/sim/`: fighter, resolver, stage, AI, damage model
@@ -55,8 +68,13 @@ required separately.
 
 ## One-on-one baseline (phases 0–1)
 
-Play selects the player's fighter and opponent from the owned fighter roster, plus stage,
-AI difficulty and a rule preset. Empty rosters disable Fight. Standard is 3 stocks / 180 seconds;
+Play selects fighters from the profile's unlocked Season 25 Icons, plus stage,
+AI difficulty and a rule preset. Fight becomes available after the first unlock.
+Use **Favorites** in the profile bar, select a fighter, then use **Add Favorite**
+or **Remove Favorite** and **Save Favorites**. Saved rosters carry over as
+favorites. Up to eight favorites appear first in the picker, followed by every
+other unlocked fighter. Campaign opponents still draw from the core pool, and
+LAN seats use the shared built-in Season 25 fighter pool. Standard is 3 stocks / 180 seconds;
 Quick is 1 stock / 60 seconds and counts as practice. Training has unlimited time/stocks,
 an initially idle dummy, reset/refill, 0/50/100% foe damage controls and optional active-hitbox/timing
 visuals in Pause. Training is always practice. Saved results offer Rematch with a new run receipt.
@@ -107,7 +125,7 @@ Physical USB/Bluetooth controllers, Android multitouch/Back/app switching, audio
 
 Both seats use Brawl-local adapters of the shared Quickplay `deck_picker_grid.gd`.
 Each Icon is a detached one-card display entry; no display deck is saved or registered.
-The full eight-Icon roster fits in four columns / two rows without scrolling. Player selection
+The picker adapts to the available width and scrolls when the list exceeds its visible rows. Player selection
 uses a blue border and opponent selection uses orange. Seats remain independent, permit mirror
 matches and preserve selected IDs on refresh when those IDs remain eligible. The shared grid
 continues to own artwork loading/cancellation, captions and keyboard/controller button behavior.
@@ -133,7 +151,7 @@ claim about every matchup or a substitute for human playtesting.
 
 ## Fighter authoring
 
-FIGHTER EDITOR is available from the game menu. Start with an owned roster Icon and choose a
+FIGHTER EDITOR is available from the game menu. Start with an unlocked Icon and choose a
 complete All-rounder, Rushdown, Heavy / grappler or Zoner preset. Name the fighter, tint its
 existing model, change moves and select one passive. Every preset fills 18 slots: ground/air ×
 weak/strong/special × side/up/down. The editor uses separate small context selectors and paged
@@ -307,7 +325,7 @@ fighter, stage and rules, then selects **Host Server**. Guests choose an owned f
 select the room in the shared IconsTCG browser, and choose **Join Game**. Direct IP on the
 browser is available when a room does not appear. The host selects **Start Match** once
 the intended guests have joined. Discovery uses UDP 27138 and ENet match traffic uses
-UDP 27137. The Icons Mini 3D Android preset includes Internet permission.
+UDP 27137. The Icons Mini Android preset includes Internet permission.
 
 The host owns seat assignment and the ready barrier, validates each guest's own input
 stream, and runs combat, holds, clock and stocks. Guests interpolate host snapshots.
