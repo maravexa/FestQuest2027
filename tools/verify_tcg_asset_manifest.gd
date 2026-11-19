@@ -82,6 +82,14 @@ func _verify_mini_3d_presets(config: ConfigFile, source_paths: PackedStringArray
 			for absent_root: String in ["res://assets/card_art/s26/", "res://assets/card_art/s27/", "res://assets/concept_art/s26/", "res://assets/concept_art/s27/", "res://ff27/assets/gear/ModularOutfitsFantasy/", "res://ff27/assets/dungeon/", "res://ff27/assets/props/", "res://ff27/assets/building/"]:
 				if path.begins_with(absent_root): unavailable.append(path)
 		check("%s retains S25 art, Empire, terrain and card models without excluded entries" % name, retained.values().all(func(count: int) -> bool: return count > 0) and unavailable.is_empty())
-		check("%s applies actual preset exclusions beyond the fixed 3D roots" % name, not Filter.includes_path("res://mods/iconic_elements/assets/example.png", features, exclude) and not Filter.includes_path("res://tools/example.png", features, exclude))
+		var unified := features.has(BuildProfile.MINI_UNIFIED_FEATURE)
+		check("%s Elements content follows the selected product" % name, Filter.includes_path(
+			"res://mods/iconic_elements/assets/example.png", features, exclude) == unified)
+		check("%s excludes examples, private audio and tools" % name,
+			not Filter.includes_path("res://mods/iconic_elements/private_source_audio/example.ogg", features, exclude)
+			and not Filter.includes_path("res://mods/example_td/art/example.png", features, exclude)
+			and not Filter.includes_path("res://tools/example.png", features, exclude))
 		print("  %s: retained=%s removed=%d" % [name, str(retained), removed])
-	check("Actual Mini3D Linux, Windows and Android presets were exercised", presets.has("Icons Mini 3D — Linux") and presets.has("Icons Mini 3D — Windows") and presets.has("Icons Mini 3D — Android"))
+	for platform: String in ["Linux", "Windows", "Android"]:
+		check("The unified and legacy 3D %s presets were exercised" % platform,
+			presets.has("Icons Mini — " + platform) and presets.has("Icons Mini 3D — " + platform))

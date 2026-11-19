@@ -16,9 +16,9 @@ func _get_name() -> String:
 	return "IconicElementsNativeExporter"
 
 func _export_begin(features: PackedStringArray, _is_debug: bool, _path: String, _flags: int) -> void:
-	# Mini3D deliberately disables built-in mod packs (BuildProfile.allow_builtin_modpacks).
-	# Preserve Core/Empire provenance without shipping an unreachable Elements backend.
-	if features.has("icons_mini") and not features.has("mini_2d"):
+	# The legacy 3D product retains Core/Empire provenance without an Elements backend.
+	if features.has(BuildProfile.ICONS_MINI_FEATURE) and not features.has("mini_2d") \
+			and not features.has(BuildProfile.MINI_UNIFIED_FEATURE):
 		_inject_recovery_manifest([])
 		print("[IconicElementsExport] Mini3D: omitted unavailable Elements native/private payload")
 		return

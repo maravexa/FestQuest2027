@@ -7,10 +7,9 @@
 ##                    sibling mini-games, no shipped content packs, no Save-to-Core.
 ##   Icons Mini     — the unified mini-games build: boots to the Icons Mini title screen
 ##                    (icons_mini/scenes/mini_main.tscn), which lists every shipped mini-game
-##                    and launches each standalone. No CyberGIRL, no overworld layers. Two
-##                    branches, selected by a second tag: the 2D branch (`mini_2d`, Icons TCG +
-##                    Icons TD only, desktop presets on the disable_3d engine template) and the
-##                    3D branch (no extra tag, all five mini-games).
+##                    and launches each standalone. The unified native presets (`mini_unified`)
+##                    include the five core mini-games and the bundled Iconic Elements pack.
+##                    The legacy 2D and 3D presets retain their own capabilities for recovery.
 ##
 ## The standalone is selected by the `tcg_only` CUSTOM FEATURE declared on its export presets
 ## (see export_presets.cfg → "Icons TCG — Linux/Windows"). Two things follow from that tag:
@@ -47,6 +46,7 @@ static var _tcg_only: int = -1
 
 ## Custom feature tag declared by the Icons Mini export presets — the unified mini-games build.
 const ICONS_MINI_FEATURE: String = "icons_mini"
+const MINI_UNIFIED_FEATURE: String = "mini_unified"
 
 ## Command-line flag that forces Icons Mini behaviour in an editor run, mirroring --tcg-only.
 const ICONS_MINI_CLI_FLAG: String = "--icons-mini"
@@ -299,11 +299,12 @@ static func has_mods_menu() -> bool:
 	return not is_web()
 
 
-## Whether the content packs bundled under res://mods/ load. Native Icons TCG and supported Icons
-## Mini 2D exports ship Iconic Elements alongside the full game; unsupported target presets strip
-## that pack. User-installed packs under user://mods/ keep working in both builds.
+## Bundled mod access follows the native product presets. Source --icons-mini runs the unified
+## launcher against the locally built backend; --mini-2d retains the legacy engine capability.
 static func allow_builtin_modpacks() -> bool:
-	return is_full_build() or is_tcg_only() or (is_icons_mini() and is_mini_2d())
+	if is_icons_mini():
+		return is_mini_2d() or OS.has_feature(MINI_UNIFIED_FEATURE) or _has_flag(ICONS_MINI_CLI_FLAG)
+	return is_full_build() or is_tcg_only()
 
 
 # ---------------------------------------------------------------------------
@@ -342,7 +343,7 @@ static func allow_builtin_modpacks() -> bool:
 ## an export plugin that walks the reachable set and calls skip() on the rest — the same shape as
 ## addons/tcg_only_strip. See docs/systems/build/icons-tcg.md → "Pruning the 3D branch".
 ##
-## **This list and the "Icons Mini 3D" presets' exclude_filter must move together**, the same rule the
+## **This list and the 3D-capable Icons Mini presets' exclude_filter must move together**, the same rule the
 ## season tags and the strip plugin follow: this list is what the asset manifest prunes itself by, the
 ## filter is what actually keeps the bytes out.
 const MINI_3D_STRIPPED_GLOBS: PackedStringArray = [

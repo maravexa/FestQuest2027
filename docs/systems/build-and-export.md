@@ -49,18 +49,21 @@ returns to the launcher. Each tile has a 2D/3D tag. The selected game title is l
 followed by Play; progress text is smaller and Mods/Back use preview-sized text. Shortcodes
 and live progress descriptions come from the same plugin metadata as CyberGIRL's Mini
 Games tab, with per-game achievement counts. `BuildProfile` filters unavailable games;
-the two-game 2D branch wraps the other game into both neighboring slots.
+the retained two-game 2D preset wraps the other game into both neighboring slots.
+The default native Icons Mini build includes all five core games and Iconic
+Elements. Use the [unified presets](build/icons-mini-android.md) for local builds.
 
 `tools/verify_menu_standards.tscn` checks menu colors, carousel navigation, progress labels,
 profile action geometry and historic match captions. `-- --no-mods --capture` can render
 representative desktop, portrait and landscape layouts with disposable profile data. These
 source checks do not certify an exported APK or Android touch hardware.
 
-The Mini3D generic image/model manifest follows the target's season features and actual preset
+The 3D-capable Icons Mini image/model manifest follows the target's season features and actual preset
 exclusion globs, in addition to the fixed product exclusions owned by `BuildProfile`. This keeps
 S25 art, Empire models, shared card rigs and terrain discoverable without listing stripped later
 seasons or overworld asset roots. The existing `asset_manifest` selector checks all current TCG and
-Mini3D presets from source scans; Mini2D's generic-manifest behavior is unchanged by this adoption.
+3D-capable Icons Mini presets from source scans. The legacy 2D preset keeps its existing
+manifest behavior.
 Packed manifests and referenced imports still require inspection in the actual exported product.
 
 - [Icons Mini Android local update builds](build/icons-mini-android.md) — version,

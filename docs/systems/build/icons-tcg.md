@@ -18,18 +18,19 @@ Use the editor version in [`.godot-version`](../../../.godot-version) and matchi
 TCG presets currently declare `tcg_only,season_s25`; Web also declares `lowres_art`. Availability combines build inclusion, release gates, and profile progression. [`BuildProfile.shipped_seasons()`](../../../shared/util/build_profile.gd) uses explicit tags or CLI overrides; an untagged source/tool run defaults to all season slugs. A source-only season test does not verify export stripping.
 
 Linux and Windows full/TCG desktop exports, the ARM64 Icons TCG Android export, and the supported
-Icons Mini 2D Linux, Windows, and ARM64 Android exports bundle Iconic Elements. Its mod resources
+unified Icons Mini Linux, Windows and ARM64 Android exports bundle Iconic Elements. The legacy
+Icons Mini 2D presets retain the same support. Its mod resources
 live in the pack, while
 [`IconicElementsNativeExporter`](../../../addons/iconic_elements_export/iconic_elements_export_plugin.gd)
 copies the matching native Original engine beside desktop executables or into the APK ABI directory.
 The native source directory remains under `.gdignore`, so opening the general project does not
-register the extension globally. The supported Icons Mini 2D product also enables bundled mod-pack
-loading so the pack is discoverable at runtime. Web, macOS, Icons Mini 3D, and RetroArch do not ship
-the mod until a matching native engine is implemented and exercised. See
+register the extension globally. The unified product enables built-in mod discovery at runtime.
+Web, macOS, legacy Icons Mini 3D and RetroArch remain outside this native export path. See
 [ADR 0037](../../architecture/decisions/0037-iconic-elements-desktop-packaging.md) and
 [ADR 0038](../../architecture/decisions/0038-iconic-elements-android-packaging.md).
 
-Mini3D exports retain source-only recovery provenance and omit unused Elements native/private payloads. Android Mini3D alone opts into `mobile_art`: native-resolution 768px/q0.85 exported card art, with original PNGs, concept art, UI and 3D materials preserved. Web retains its existing `lowres_art` rules. See [ADR 0199](../../architecture/decisions/0199-mini3d-mobile-export-boundaries.md) and the [measured Android audit](../../audit/2026-11-16-mini3d-android-size.md). Validate the actual standalone APK with `tools/verify_mini3d_android.py --apk <apk> --source <exact-staged-source> --output <report>`; `--baseline <stock-apk>` additionally checks unchanged game identities, compiled owners and authored 3D/concept imports. Android SDK signature/alignment and physical device checks are separate.
+Legacy Mini3D exports retain source-only recovery provenance. Android Icons Mini and legacy Mini3D
+opt into `mobile_art`: native-resolution 768px/q0.85 exported card art, with original PNGs, concept art, UI and 3D materials preserved. Web retains its existing `lowres_art` rules. See [ADR 0199](../../architecture/decisions/0199-mini3d-mobile-export-boundaries.md) and the [measured Android audit](../../audit/2026-11-16-mini3d-android-size.md). Validate the actual standalone APK with `tools/verify_mini3d_android.py --apk <apk> --source <exact-staged-source> --output <report>`; `--baseline <stock-apk>` additionally checks unchanged game identities, compiled owners and authored 3D/concept imports. Android SDK signature/alignment and physical device checks are separate.
 
 The presets exclude assets and content by path, and export plugins prepare resources/manifests. Keep these mechanisms aligned:
 
@@ -43,7 +44,7 @@ Build rules may hide unavailable content, but must not discard unrelated saved s
 
 ## Native exports
 
-Linux and Windows release presets reference custom templates under `build/templates/`. [`tools/build_no3d_templates.sh`](../../../tools/build_no3d_templates.sh) builds them; inspect its toolchain/version parameters before running it. Android uses its own preset and SDK/template requirements. Read the actual preset's permissions and output path rather than copying historical instructions. Local Android rebuilds use `--export-debug` so the development keystore signs the APK; reserve `--export-release` for a release-signing environment with its keystore configured. This applies to the Icons TCG and both Icons Mini Android presets.
+Linux and Windows release presets reference custom templates under `build/templates/`. [`tools/build_no3d_templates.sh`](../../../tools/build_no3d_templates.sh) builds them; inspect its toolchain/version parameters before running it. Android uses its own preset and SDK/template requirements. Read the actual preset's permissions and output path rather than copying historical instructions. Local Android rebuilds use `--export-debug` so the development keystore signs the APK; reserve `--export-release` for a release-signing environment with its keystore configured. This applies to Icons TCG, unified Icons Mini and the legacy Android presets.
 
 The native and Web builders default to `.godot-version` and write template manifests with engine revision and binary/build-script hashes. Rebuild after changing either the pin or the builder. Web additionally requires the engine release's Emscripten version and the matching thread configuration.
 

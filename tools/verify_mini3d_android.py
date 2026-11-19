@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inspect an actual standalone Mini3D APK; compare optional stock-baseline payloads.
+"""Inspect a unified Icons Mini or legacy Mini3D APK and its packaged resources.
 
 Read-only. Manifest/signature/ZIP alignment/device checks remain Android SDK work.
 Resource references follow exported .import/.remap entries; no game is launched.
@@ -112,26 +112,76 @@ def verify_dedup(z: zipfile.ZipFile) -> dict:
         raise ValueError('Deduplication byte accounting differs')
     return {'enabled': True, 'source_aliases': len(data['aliases']), 'internal_aliases': len(data['removed']), 'saved_payload_bytes': saved, 'source_uids_retained': True}
 
-def inspect(apk: Path, source: Path, baseline: Path | None = None) -> dict:
+def verify_elements(z: zipfile.ZipFile, source: Path) -> list[str]:
+    """Check the native Original engine and any retained, hash-paired S25 engines."""
+    mod = "mods/iconic_elements"
+    native = f"{mod}/native/bin"
+    original = "libiconic_elements_native.android.arm64.so"
+    licenses = (f"{mod}/third_party/openEtG-LICENSE", "icon_brawl/assets/music/LICENSE.txt")
+    for path in (f"{mod}/mod.json", f"{native}/iconic_elements.gdextension", *licenses):
+        z.getinfo("assets/" + path)
+    resolved(z, f"{mod}/scripts/backend.gd")
+    artifacts = json.loads((source / native / "build-info.json").read_text())["artifacts"]
+    if digest(z.read("lib/arm64-v8a/" + original)) != artifacts[original]["sha256"]:
+        raise ValueError("Packaged Original backend differs from the exact native build")
+    expected = [original]
+    source_index = f"{mod}/native/s25-bin/index.json"
+    index_path = "assets/" + source_index
+    source_manifest = source / source_index
+    source_current = json.loads(source_manifest.read_text())["current"] if source_manifest.is_file() else {}
+    if (index_path in z.namelist()) != ("android.arm64" in source_current):
+        raise ValueError("Packaged S25 index availability diverges from the source index")
+    if index_path in z.namelist():
+        index = json.loads(z.read(index_path))
+        if set(index["current"]) != {"android.arm64"}:
+            raise ValueError("Unexpected target in the retained S25 index")
+        if index["current"]["android.arm64"] != source_current["android.arm64"]:
+            raise ValueError("Packaged S25 Android selection differs from its recorded selection")
+        if index["current"]["android.arm64"] not in index["retained"]:
+            raise ValueError("S25 Android runtime is not in the packaged retention set")
+        for hash_value, row in index["retained"].items():
+            library = row["library"].removeprefix("res://")
+            library_name = Path(library).name
+            check_input = (Path(library).parent / "library-hash-input.bin").as_posix()
+            if row["sha256"] != hash_value or digest(z.read("lib/arm64-v8a/" + library_name)) != hash_value:
+                raise ValueError("Packaged S25 backend differs from its native artifact index")
+            if digest(z.read("assets/" + check_input)) != hash_value:
+                raise ValueError("S25 asset hash input differs from the ABI library")
+            descriptor = row["descriptor"].removeprefix("res://")
+            if digest(z.read("assets/" + descriptor)) != row["descriptor_sha256"]:
+                raise ValueError("S25 descriptor differs from its native artifact index")
+            expected.append(library_name)
+    return expected
+
+
+def inspect(apk: Path, source: Path, baseline: Path | None = None, unified: bool = False) -> dict:
     with zipfile.ZipFile(apk) as z:
         names = z.namelist()
         if len(names) != len(set(names)) or z.testzip() is not None:
             raise ValueError('Duplicate or corrupt ZIP entries')
         libraries = sorted(n for n in names if n.startswith('lib/') and n.endswith('.so'))
-        if libraries != ['lib/arm64-v8a/libc++_shared.so', 'lib/arm64-v8a/libgodot_android.so']:
+        expected_native = ['libc++_shared.so', 'libgodot_android.so']
+        if unified:
+            expected_native.extend(verify_elements(z, source))
+        if libraries != sorted('lib/arm64-v8a/' + lib for lib in expected_native):
             raise ValueError('Unexpected ABI or native payload: ' + repr(libraries))
-        forbidden = ('assets/private_elements_audio/', 'assets/mods/iconic_elements/native/', 'assets/empire_export_validation/', 'assets/tools/')
+        forbidden = ('assets/private_elements_audio/', 'assets/mods/iconic_elements/private_source_audio/',
+                     'assets/mods/iconic_elements/tests/', 'assets/empire_export_validation/', 'assets/tools/')
+        if not unified:
+            forbidden += ('assets/mods/iconic_elements/native/',)
         if any(n.startswith(forbidden) or n.endswith('.gd') for n in names):
             raise ValueError('Unsupported/private/diagnostic or uncompiled source in product')
-        if 'assets/mods/iconic_elements/mod.json' in names:
+        if not unified and 'assets/mods/iconic_elements/mod.json' in names:
             raise ValueError('Mini3D unexpectedly includes built-in Elements mod')
         project = z.read('assets/project.binary')
         if b'icons_mini/scenes/mini_main.tscn' not in project or b'mobile_art' not in project:
-            raise ValueError('Not the expected mobile-art Mini3D launcher product')
+            raise ValueError('Not the expected mobile-art Icons Mini launcher product')
+        if (b'mini_unified' in project) != unified:
+            raise ValueError('Unexpected unified product feature in the compiled project')
         if b'mini_2d' in project or b'private_elements_audio_bundled' in project:
             raise ValueError('Unexpected Mini2D/private feature')
         provenance = json.loads(z.read(MANIFEST))
-        if provenance != generate(source, []):
+        if provenance != generate(source, ['android'] if unified else []):
             raise ValueError('Packaged recovery provenance differs from exact staged sources')
         manifest = json.loads(z.read('assets/shared/data/asset_manifest.json'))
         advertised = manifest.get('images', []) + manifest.get('models', [])
@@ -139,6 +189,9 @@ def inspect(apk: Path, source: Path, baseline: Path | None = None) -> dict:
             resolved(z, path)
         for path in GAMES:
             resolved(z, path)
+        if unified:
+            for song in ('from_here_to_where.ogg', 'basilisk_boss_battle.ogg'):
+                resolved(z, 'icon_brawl/assets/music/' + song)
         cards = sorted(n for n in names if n.startswith('assets/assets/card_art/s25/') and n.endswith('.png.import'))
         if not cards:
             raise ValueError('S25 card art absent')
@@ -148,8 +201,11 @@ def inspect(apk: Path, source: Path, baseline: Path | None = None) -> dict:
                 raise ValueError('Card omitted mobile customization: ' + n)
             path = resolved(z, n.removeprefix('assets/').removesuffix('.import'))
             encoded_card_bytes += z.getinfo(path).compress_size
+        with apk.open('rb') as stream:
+            artifact_sha256 = hashlib.file_digest(stream, 'sha256').hexdigest()
         report = {'pass': True, 'apk': str(apk.resolve()), 'bytes': apk.stat().st_size,
-                  'sha256': digest(apk.read_bytes()), 'uncompressed_zip_bytes': sum(i.file_size for i in z.infolist()),
+                  'product': 'Icons Mini' if unified else 'Icons Mini 3D',
+                  'sha256': artifact_sha256, 'uncompressed_zip_bytes': sum(i.file_size for i in z.infolist()),
                   'native_libraries': libraries, 'provenance_sources': len(provenance['record']['sources']),
                   'provenance_checksum': provenance['checksum'], 'asset_references': len(advertised),
                   'card_textures': len(cards), 'encoded_card_payload_bytes': encoded_card_bytes,
@@ -188,9 +244,12 @@ def main() -> int:
     p.add_argument('--apk', type=Path, required=True)
     p.add_argument('--source', type=Path, required=True)
     p.add_argument('--baseline', type=Path)
+    p.add_argument('--unified', action='store_true', help='Require the bundled native Iconic Elements runtime')
     p.add_argument('--output', type=Path, required=True)
     a = p.parse_args()
-    report = inspect(a.apk, a.source, a.baseline)
+    if a.unified and a.baseline:
+        p.error('--baseline compares two legacy 3D exports')
+    report = inspect(a.apk, a.source, a.baseline, a.unified)
     a.output.write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps(report, indent=2))
     return 0

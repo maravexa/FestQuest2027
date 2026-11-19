@@ -87,11 +87,11 @@ def updated_files(root: Path, target: str) -> tuple[str, int, dict[Path, str]]:
         re.compile(r'^(application/(?:file|product)_version=")' + re.escape(old_numeric) + r'\.0("$)', re.M),
         rf"\g<1>{new_numeric}.0\g<2>",
         "Windows file/product version",
-        8,
+        10,
     )
     preset_text = replace_exact(
         preset_text,
-        re.compile(r'^(application/(?:short_version|version)=")' + re.escape(old_numeric) + r'("$)', re.M),
+        re.compile(r'^(application/(?:short_version|version)=")[0-9]+(?:\.[0-9]+){2}("$)', re.M),
         rf"\g<1>{new_numeric}\g<2>",
         "macOS version",
         2,
@@ -101,17 +101,18 @@ def updated_files(root: Path, target: str) -> tuple[str, int, dict[Path, str]]:
         re.compile(r'^(version/name=")' + re.escape(old) + r'("$)', re.M),
         rf"\g<1>{target}\g<2>",
         "Android version name",
-        3,
+        4,
     )
     android_codes = [int(value) for value in re.findall(r'^version/code=([0-9]+)$', preset_text, re.M)]
-    if len(android_codes) != 3 or len(set(android_codes)) != 1:
-        raise ValueError(f"Expected three identical Android version codes, found {android_codes}")
-    android_code = android_codes[0] + 1
+    if len(android_codes) != 4:
+        raise ValueError(f"Expected four Android version codes, found {android_codes}")
+    # A unified build and its legacy packages can start at different counters.
+    android_code = max(android_codes) + 1
     preset_text, code_count = re.subn(
         r'^version/code=[0-9]+$', f"version/code={android_code}", preset_text, flags=re.M
     )
-    if code_count != 3:
-        raise ValueError(f"Expected three Android version codes, found {code_count}")
+    if code_count != 4:
+        raise ValueError(f"Expected four Android version codes, found {code_count}")
     if old in preset_text:
         raise ValueError(f"An owned export field still contains {old}")
     files[presets] = preset_text
@@ -135,9 +136,9 @@ def validate(root: Path, version: str, android_code: int) -> None:
     if manifest_version != version:
         raise ValueError("Iconic Elements manifest does not match BUILD_VERSION")
     presets = (root / "export_presets.cfg").read_text()
-    if len(re.findall(r'^version/name="' + re.escape(version) + r'"$', presets, re.M)) != 3:
+    if len(re.findall(r'^version/name="' + re.escape(version) + r'"$', presets, re.M)) != 4:
         raise ValueError("Android version names are not synchronized")
-    if re.findall(r'^version/code=([0-9]+)$', presets, re.M) != [str(android_code)] * 3:
+    if re.findall(r'^version/code=([0-9]+)$', presets, re.M) != [str(android_code)] * 4:
         raise ValueError("Android version codes are not synchronized")
 
 

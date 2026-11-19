@@ -28,14 +28,14 @@ class IncrementBuildTest(unittest.TestCase):
             'application/file_version="0.6.11.0"',
             'application/product_version="0.6.11.0"',
         ])
-        mac = '\n'.join(['application/short_version="0.6.11"', 'application/version="0.6.11"'])
+        mac = '\n'.join(['application/short_version="0.6.10"', 'application/version="0.6.10"'])
         android = '\n'.join([
             'export_path="build/App-0.6.11-Alpha.apk"',
             'version/code=8',
             'version/name="0.6.11-Alpha"',
         ])
-        # Production has four Windows pairs, one macOS pair and three Android presets.
-        (root / "export_presets.cfg").write_text('\n'.join([desktop] * 4 + [mac] + [android] * 3) + '\n')
+        # Production has five Windows pairs, one macOS pair and four Android presets.
+        (root / "export_presets.cfg").write_text('\n'.join([desktop] * 5 + [mac] + [android] * 4) + '\n')
         (root / "CHANGELOG.md").write_text("# Changelog\n\n## Unreleased\n\n## 0.6.11-Alpha — prior\n")
 
     def test_default_increment_updates_every_owned_field(self) -> None:
@@ -49,7 +49,8 @@ class IncrementBuildTest(unittest.TestCase):
             increment_build.validate(root, "0.6.12-Alpha", 9)
             presets = (root / "export_presets.cfg").read_text()
             self.assertNotIn("0.6.11", presets)
-            self.assertEqual(presets.count('application/file_version="0.6.12.0"'), 4)
+            self.assertIn('application/short_version="0.6.12"', presets)
+            self.assertEqual(presets.count('application/file_version="0.6.12.0"'), 5)
             self.assertIn("## 0.6.12-Alpha\n", (root / "CHANGELOG.md").read_text())
 
     def test_cli_rebuilds_after_bump_and_sync_preserves_source(self) -> None:
@@ -93,7 +94,7 @@ class IncrementBuildTest(unittest.TestCase):
                 with self.assertRaises(subprocess.CalledProcessError):
                     increment_build.rebuild_native(root, commands)
 
-    def test_explicit_release_and_inconsistent_android_codes(self) -> None:
+    def test_explicit_release_and_different_android_codes(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             self.fixture(root)
@@ -101,8 +102,12 @@ class IncrementBuildTest(unittest.TestCase):
             self.assertEqual((old, code), ("0.6.11-Alpha", 9))
             self.assertIn('version/name="0.7.0-Beta"', files[root / "export_presets.cfg"])
             path = root / "export_presets.cfg"
-            path.write_text(path.read_text().replace("version/code=8", "version/code=7", 1))
-            with self.assertRaisesRegex(ValueError, "three identical Android version codes"):
+            path.write_text(path.read_text().replace("version/code=8", "version/code=14", 1))
+            _, code, files = increment_build.updated_files(root, "0.7.0-Beta")
+            self.assertEqual(code, 15)
+            self.assertEqual(files[path].count("version/code=15"), 4)
+            path.write_text(path.read_text().replace("version/code=14\n", "", 1))
+            with self.assertRaisesRegex(ValueError, "four Android version codes"):
                 increment_build.updated_files(root, "0.7.0-Beta")
 
 
