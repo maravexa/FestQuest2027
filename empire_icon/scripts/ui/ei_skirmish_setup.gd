@@ -6,6 +6,15 @@ var faction: OptionButton
 var map: OptionButton
 var opponents: OptionButton
 var personality: OptionButton
+# Handsets use a larger UI scale: their logical canvas can be 540–720 high even
+# at 1080p or higher. Never use the already-expanded Container's own size here.
+const SHORT_CANVAS_HEIGHT := 1000
+var _wide: VBoxContainer
+var _compact := VBoxContainer.new()
+var _compact_values: Array[Button] = []
+var _compact_actions := HBoxContainer.new()
+var _settings: VBoxContainer
+var _play: Button
 var _summary: Label
 var _map_buttons: Array[Button] = []
 var _faction_buttons: Array[Button] = []
@@ -18,6 +27,7 @@ func _ready() -> void:
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 16)
 	add_child(root)
+	_wide = root
 	root.add_child(UIText.make(UITextStandard.Role.TITLE, "SKIRMISH", {"context": &"empire_menu"}))
 	var columns := HBoxContainer.new()
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -26,6 +36,7 @@ func _ready() -> void:
 	var factions := _column(columns, "FACTION")
 	var maps := _column(columns, "BATTLEFIELD")
 	var settings := _column(columns, "MATCH SETUP")
+	_settings = settings
 	# Keep the controller's established selection API; the visible choices are full-width buttons.
 	faction = ThemedDropdown.make(&"empire_menu")
 	faction.hide()
@@ -76,7 +87,51 @@ func _ready() -> void:
 	play.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	play.pressed.connect(func(): play_requested.emit())
 	settings.add_child(play)
+	_play = play
+	_build_compact()
+	get_viewport().size_changed.connect(_fit_to_viewport)
+	_fit_to_viewport()
 	_refresh()
+
+## Short landscape: four labelled cycling buttons keep every option reachable without
+## scrolling, while leaving a guaranteed row for the same Play and admission callback.
+## Both presentations read and write the original OptionButtons, including item metadata.
+func _build_compact() -> void:
+	add_child(_compact)
+	_compact.add_theme_constant_override("separation", 6)
+	_compact.add_child(_compact_actions)
+	var title := UIText.make(UITextStandard.Role.TITLE, "SKIRMISH", {"context": &"empire_menu"})
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_compact_actions.add_child(title)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 4)
+	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_compact.add_child(grid)
+	for data: Array in [["FACTION", faction], ["BATTLEFIELD", map], ["OPPONENTS", opponents], ["AI STRATEGY", personality]]:
+		var selector: OptionButton = data[1]
+		var group := VBoxContainer.new()
+		group.add_theme_constant_override("separation", 2)
+		group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		group.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		grid.add_child(group)
+		group.add_child(UIText.make(UITextStandard.Role.HEADER, data[0], {"context": &"empire_menu"}))
+		var button := _choice(group, "", MenuStyle.COIN_GOLD, 20)
+		button.toggle_mode = false
+		button.pressed.connect(func():
+			selector.select((selector.selected + 1) % selector.item_count)
+			_refresh())
+		_compact_values.append(button)
+
+func _fit_to_viewport() -> void:
+	var short := get_viewport_rect().size.y < SHORT_CANVAS_HEIGHT
+	add_theme_constant_override("margin_top", int(ProfileBar.BAR_BOTTOM) + (4 if short else 16))
+	_wide.visible = not short
+	_compact.visible = short
+	var owner_box: BoxContainer = _compact_actions if short else _settings
+	if _play.get_parent() != owner_box:
+		_play.reparent(owner_box, false)
 
 func _column(parent: Control, title: String) -> VBoxContainer:
 	var panel := PanelContainer.new()
@@ -89,17 +144,17 @@ func _column(parent: Control, title: String) -> VBoxContainer:
 	column.add_child(UIText.make(UITextStandard.Role.HEADER, title, {"context": &"empire_menu"}))
 	return column
 
-func _choice(parent: Control, text: String, color: Color) -> Button:
+func _choice(parent: Control, text: String, color: Color, base_font := 24) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.toggle_mode = true
 	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	button.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	MenuStyle.style_menu_button(button, 24, 0, 64)
+	MenuStyle.style_menu_button(button, base_font, 0, 64)
 	MenuStyle.style_navigation_button(button, color)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UITextStandard.attach(button, UITextStandard.Role.BODY, {
-		"base_size": 24, "keep_color": true, "context": &"empire_menu",
+		"base_size": base_font, "keep_color": true, "context": &"empire_menu",
 	})
 	var active := button.get_theme_stylebox("pressed").duplicate() as StyleBoxFlat
 	active.bg_color = color.darkened(0.85)
@@ -110,6 +165,21 @@ func _choice(parent: Control, text: String, color: Color) -> Button:
 	return button
 
 func _refresh() -> void:
+	var selectors: Array[OptionButton] = [faction, map, opponents, personality]
+	for index in _compact_values.size():
+		var selector := selectors[index]
+		var full := selector.get_item_text(selector.selected)
+		var caption := full
+		if selector == map:
+			caption = full.get_slice(" (", 0)
+		elif selector == opponents:
+			caption = str(selector.get_selected_id())
+		elif selector == personality and selector.selected == 0:
+			caption = "Random"
+		var button := _compact_values[index]
+		button.text = "%s  ▶" % caption
+		button.tooltip_text = full
+		button.accessibility_name = "%s: %s. Next option" % [["Faction", "Battlefield", "Opponents", "AI strategy"][index], full]
 	for index in _faction_buttons.size():
 		_faction_buttons[index].set_pressed_no_signal(index == faction.selected)
 	for index in _map_buttons.size():
