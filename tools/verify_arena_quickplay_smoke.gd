@@ -303,8 +303,41 @@ func controls_contract(match_view: IAMatchController) -> void:
 	await frames(2)
 	check(not rig.is_zoomed(), "Controller trigger release clears zoom")
 	match_view._touch.visible = true
+	match_view._layout_device_hud()
+	var vitals: Rect2 = match_view._identity.get_global_rect()
+	var weapon: Rect2 = match_view._weapon_row.get_global_rect()
+	match_view._touch.set_controls_shown(false)
+	match_view._layout_device_hud()
+	check(vitals == match_view._identity.get_global_rect() and weapon == match_view._weapon_row.get_global_rect(), "Touch hide does not reposition Arena HUD")
+	match_view._touch.set_controls_shown(true)
+	for region: Dictionary in match_view._touch._regions:
+		var rect := Rect2(region.rect.position * match_view._touch.size, region.rect.size * match_view._touch.size)
+		check(not rect.intersects(vitals) and not rect.intersects(weapon), "Arena pad stays clear of fixed HUD")
+	match_view._show_scoreboard()
+	check(match_view._touch.gui_exclusion.call(Vector2.ZERO) and match_view._scoreboard.get_index() > match_view._touch.get_index(), "Scoreboard stays above and owns new touch input")
+	match_view._hide_scoreboard()
+	await frames(2)
+	# Run the engine's actual touch-to-mouse ordering, not just one GUI callback.
+	var emulation := Input.emulate_mouse_from_touch
+	Input.emulate_mouse_from_touch = true
+	var toggle: Rect2 = match_view._touch._toggle_rect()
+	var touch_px := get_viewport().get_final_transform() * toggle.get_center()
+	var shots_before: int = match_view._presenter.shots
+	for pressed in [true, false]:
+		var tap := InputEventScreenTouch.new()
+		tap.index = 0
+		tap.position = touch_px
+		tap.pressed = pressed
+		Input.parse_input_event(tap)
+		Input.flush_buffered_events()
+		await frames(2)
+		check(match_view._presenter.shots == shots_before, "Arena controls toggle cannot fire via touch-to-mouse")
+	check(not match_view._touch.controls_shown, "Engine-native touch is routed to the overlay toggle")
+	Input.emulate_mouse_from_touch = emulation
+	match_view._touch.set_controls_shown(true)
 	for i: int in match_view._touch._regions.size():
 		if match_view._touch._regions[i].get("action", &"") == &"arena_zoom": match_view._touch._update_region(i, Vector2.ZERO)
+	Input.flush_buffered_events()
 	await frames(2)
 	check(rig.is_zoomed(), "Touch Zoom holds the same action")
 	match_view._touch.reset()

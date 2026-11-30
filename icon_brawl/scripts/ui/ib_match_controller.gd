@@ -580,6 +580,7 @@ func _process(delta: float) -> void:
 
 func _layout_identity_hud() -> void:
 	var count := _identity_panels.size()
+	var hud_top := size.y
 	for i: int in count:
 		var identity = _identities[i]
 		var panel := _identity_panels[i]
@@ -592,10 +593,9 @@ func _layout_identity_hud() -> void:
 		var left := 24.0 if i == 0 else size.x - 24.0 - panel.size.x
 		if count > 2:
 			left = 24.0 + (size.x - 48.0) * float(i) / count
-		var bottom := size.y - HUD_SAFE_BOTTOM
-		if _touch != null and _touch.visible:
-			bottom = size.y * (0.30 if count > 2 else 0.55)
-		panel.position = Vector2(left, bottom - panel.size.y)
+		panel.position = Vector2(left, size.y - HUD_SAFE_BOTTOM - panel.size.y)
+		hud_top = minf(hud_top, panel.position.y)
+	if _touch != null and _touch.visible: _touch.layout_thumb_regions(size.y - hud_top, 4)
 
 
 # ---------------------------------------------------------------------------

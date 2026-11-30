@@ -264,6 +264,14 @@ func verify_recovery_stages(main: IBMainController) -> void:
 			get_window().size = extent
 			await settle()
 			check(not match_view._status_label.get_global_rect().intersects(match_view._clock_label.get_global_rect()), "Recovery hint and clock do not overlap")
+			var hud_rects: Array[Rect2] = []
+			for identity: Control in match_view._identity_panels:
+				hud_rects.append(identity.get_global_rect())
+			match_view._touch.set_controls_shown(false)
+			await settle()
+			for i: int in hud_rects.size():
+				check(hud_rects[i].is_equal_approx(match_view._identity_panels[i].get_global_rect()), "Touch overlay visibility does not move Brawl HUD")
+			match_view._touch.set_controls_shown(true)
 			for region: Dictionary in match_view._touch._regions:
 				var pixels: Vector2 = region.rect.size * Vector2(extent)
 				check(pixels.x >= 48 and pixels.y >= 48, "Touch target physical dimensions " + str(extent))

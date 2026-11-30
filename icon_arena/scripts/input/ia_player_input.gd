@@ -21,6 +21,8 @@ var rig: IATPSCameraRig = null
 ## When false (paused / menu open) input is ignored and the mouse is released.
 var _active: bool = true
 var _wheel_handled := false
+var _emulated_fire_down := false
+var _real_fire_sources: Dictionary = {}
 var _zoom_weapon: IAWeapon
 var _zoom_steps: Dictionary = {}
 
@@ -33,7 +35,10 @@ func setup(pawn_ref: IAPawn, rig_ref: IATPSCameraRig) -> void:
 ## Suspension releases held actions. Touch devices keep the pointer visible.
 func set_active(on: bool) -> void:
 	_active = on
-	if not on and rig != null: rig.set_zoom_fov(0.0)
+	if not on:
+		_emulated_fire_down = false
+		_real_fire_sources.clear()
+		if rig != null: rig.set_zoom_fov(0.0)
 	# Native capture requires focus (X11 otherwise reports NO GRAB). The owner handles pause/resume.
 	if on and not DisplayServer.is_touchscreen_available() and is_inside_tree() and get_window().has_focus():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -50,6 +55,7 @@ func set_active(on: bool) -> void:
 func _input(event: InputEvent) -> void:
 	if not _active or pawn == null:
 		return
+	_update_fire_source(event)
 	if event is InputEventMouseButton and (event.is_action_pressed(&"arena_zoom_in") or event.is_action_pressed(&"arena_zoom_out")):
 		_wheel_handled = true
 		_adjust_zoom(1 if event.is_action_pressed(&"arena_zoom_in") else -1)
@@ -97,8 +103,30 @@ func _physics_process(delta: float) -> void:
 	pawn.step_locomotion(move_dir, sprint, crouch, jump, delta)
 
 	# Continuous fire while LEFT is held (gated by the active weapon's fire rate + ammo in the pawn).
-	if Input.is_action_pressed(&"arena_fire"):
+	if _fire_pressed():
 		pawn.fire()
+
+
+func _fire_pressed() -> bool:
+	return Input.is_action_pressed(&"arena_fire") and (not _emulated_fire_down or not _real_fire_sources.is_empty())
+
+
+func _update_fire_source(event: InputEvent) -> void:
+	if not event.is_action(&"arena_fire"): return
+	var down := event.is_action_pressed(&"arena_fire")
+	if event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION:
+		# A first finger generates a left mouse event before the touch reaches the overlay.
+		# Leave it available to the GUI, but it must not be a second source of weapon fire.
+		_emulated_fire_down = down
+		return
+	var index := 0
+	if event is InputEventMouseButton: index = event.button_index
+	elif event is InputEventJoypadButton: index = event.button_index
+	elif event is InputEventJoypadMotion: index = event.axis
+	elif event is InputEventKey: index = event.physical_keycode if event.physical_keycode != 0 else event.keycode
+	var key := "%s:%d:%d" % [event.get_class(), event.device, index]
+	if down: _real_fire_sources[key] = true
+	else: _real_fire_sources.erase(key)
 
 
 ## Aim the pawn's shots at the world point under the centre crosshair. The rig raycasts from the CAMERA

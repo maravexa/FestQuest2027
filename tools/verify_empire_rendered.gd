@@ -54,6 +54,7 @@ func _finger(index: int, position: Vector2, pressed: bool) -> void:
 	event.position = position
 	event.pressed = pressed
 	get_viewport().push_input(event, true)
+	Input.flush_buffered_events()
 
 func _release_focus() -> void:
 	var focus: Control = get_viewport().gui_get_focus_owner()

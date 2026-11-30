@@ -358,6 +358,7 @@ func _build_hud() -> void:
 	_cursor_marker.visible = false
 	hud.add_child(_cursor_marker)
 	_touch_controls = load("res://shared/ui/gameplay_touch_controls.gd").new()
+	_touch_controls.overlay_toggle = true
 	add_child(_touch_controls)
 	var move_actions: Array[StringName] = [&"ei_pan_left", &"ei_pan_right", &"ei_pan_up", &"ei_pan_down"]
 	var aim_actions: Array[StringName] = [&"ei_cursor_left", &"ei_cursor_right", &"ei_cursor_up", &"ei_cursor_down"]
@@ -526,6 +527,10 @@ func _unhandled_input(event: InputEvent) -> void:
 ## as before — only the delivery path changed from _unhandled_input to this _gui_input handler.
 func _on_world_gui_input(event: InputEvent) -> void:
 	if not _gameplay_input_enabled():
+		return
+	# Godot sends an emulated mouse event ahead of the actual finger event. GUI
+	# buttons still see it, but the world must act only on the real touch or mouse.
+	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
 	var camera := _rig.get_camera()
 	var mouse_local: Vector2 = _vp_container.get_local_mouse_position()
@@ -1361,8 +1366,11 @@ func _make_menu_button(text: String) -> Button:
 func _layout_touch_controls() -> void:
 	if _touch_controls == null: return
 	_touch_controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_touch_controls.offset_top = COMBAT_LOG_BAR_HEIGHT
-	_touch_controls.offset_bottom = -_hud_component.reserved_height if _hud_component != null else -EIHud.BOTTOM_BAR_HEIGHT
+	var safe := preload("res://shared/ui/design/safe_region.gd").insets(self)
+	_touch_controls.offset_left = safe.x
+	_touch_controls.offset_top = maxf(COMBAT_LOG_BAR_HEIGHT, safe.y)
+	_touch_controls.offset_right = -safe.z
+	_touch_controls.offset_bottom = -maxf(safe.w, _hud_component.reserved_height if _hud_component != null else EIHud.BOTTOM_BAR_HEIGHT)
 	var field_size: Vector2 = _touch_controls.size
 	if field_size.x <= 0.0 or field_size.y <= 0.0: return
 	var actions: Array[Dictionary] = []

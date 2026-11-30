@@ -77,11 +77,16 @@ func _ready() -> void:
 	controls._update_region(0, Vector2(124, 348))
 	controls._update_region(1, Vector2.ZERO)
 	controls._update_region(2, Vector2.ZERO)
+	Input.flush_buffered_events()
 	_check(Input.is_action_pressed(&"brawl_jump") and Input.is_action_pressed(&"brawl_shield"), "Touch can jump and hold shield independently")
 	controls._release_region(1)
+	Input.flush_buffered_events()
 	_check(Input.is_action_pressed(&"brawl_jump"), "Releasing duplicate jump button preserves joystick owner")
 	controls.reset()
+	Input.flush_buffered_events()
 	_check(not Input.is_action_pressed(&"brawl_jump") and not Input.is_action_pressed(&"brawl_shield"), "Touch reset releases held actions")
+	_verify_touch_overlay(controls)
+	_verify_compact_touch_controls()
 	var input := IBPlayerInput.new()
 	Input.action_press(&"brawl_dodge")
 	Input.action_press(&"brawl_grab")
@@ -123,3 +128,85 @@ func _check(condition: bool, label: String) -> void:
 	if not condition:
 		failures += 1
 		push_error(label)
+
+
+func _verify_touch_overlay(controls: GameplayTouchControls) -> void:
+	controls.overlay_toggle = true
+	controls.show() # Simulate a touch-capable host on headless.
+	controls.layout_thumb_regions(130.0, 4)
+	var safe_field := Rect2(Vector2.ZERO, Vector2(800, 470))
+	for region: Dictionary in controls._regions:
+		var rect := Rect2(region.rect.position * controls.size, region.rect.size * controls.size)
+		_check(safe_field.encloses(rect), "Touch regions stay above the fixed HUD reserve")
+		_check(not rect.intersects(controls._toggle_rect()), "Touch regions do not cover the overlay toggle")
+	var physical := InputEventKey.new()
+	physical.keycode = KEY_F9
+	InputMap.action_add_event(&"brawl_shield", physical)
+	var pressed := physical.duplicate()
+	pressed.pressed = true
+	Input.parse_input_event(pressed)
+	Input.flush_buffered_events()
+	var button: Rect2 = controls._regions[2].rect
+	_touch_finger(controls, 4, button.get_center() * controls.size, true)
+	_check(Input.is_action_pressed(&"brawl_shield") and controls._fingers.has(4), "Physical and touch sources can hold the same action")
+	var toggle := controls._toggle_rect().get_center()
+	_touch_finger(controls, 5, toggle, true)
+	_touch_finger(controls, 5, toggle, false)
+	_check(not controls.controls_shown and controls.visible and controls._fingers.is_empty(), "Hide releases owned fingers but leaves a discoverable Show toggle")
+	_check(Input.is_action_pressed(&"brawl_shield"), "Hiding does not release the physical key")
+	Input.parse_input_event(physical)
+	Input.flush_buffered_events()
+	_check(not Input.is_action_pressed(&"brawl_shield"), "Releasing the physical key proves no stuck hidden touch input")
+	_touch_finger(controls, 6, button.get_center() * controls.size, true)
+	_check(controls._fingers.is_empty(), "A hidden gameplay pad cannot claim touches")
+	_touch_finger(controls, 7, toggle, true)
+	_touch_finger(controls, 7, toggle, false)
+	_check(controls.controls_shown, "Show restores the pads without changing HUD reserve")
+	_touch_finger(controls, 8, button.get_center() * controls.size, true)
+	var modal := StyledConfirmDialog.new()
+	add_child(modal)
+	modal.setup("Touch overlay fixture", "", "Close")
+	modal.popup()
+	controls._process(0.0)
+	Input.flush_buffered_events()
+	_check(not Input.is_action_pressed(&"brawl_shield"), "Modal immediately releases held touch state")
+	_touch_finger(controls, 9, button.get_center() * controls.size, true)
+	_check(controls._fingers.is_empty(), "Modal owns touches over a gameplay pad")
+	modal.queue_free()
+	InputMap.action_erase_event(&"brawl_shield", physical)
+
+func _touch_finger(controls: Control, index: int, position: Vector2, pressed: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.position = controls.get_global_transform_with_canvas() * position
+	event.pressed = pressed
+	get_viewport().push_input(event, true)
+	Input.flush_buffered_events()
+
+
+func _verify_compact_touch_controls() -> void:
+	var arena := GameplayTouchControls.new()
+	add_child(arena)
+	var buttons: Dictionary = {}
+	for i: int in range(11): buttons[StringName("fixture_%d" % i)] = "Action"
+	arena.setup([&"left", &"right", &"up", &"down"], buttons, [&"aim_left", &"aim_right", &"aim_up", &"aim_down"])
+	arena.overlay_toggle = true
+	var brawl: GameplayTouchControls = load("res://icon_brawl/scripts/input/ib_touch_controls.gd").new()
+	add_child(brawl)
+	brawl.setup([], {})
+	for overlay: GameplayTouchControls in [arena, brawl]:
+		overlay.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		for extent: Vector2 in [Vector2(1920,1080), Vector2(2400,1080), Vector2(1024,768), Vector2(960,540), Vector2(720,540)]:
+			overlay.size = extent
+			var reserve := 160.0
+			overlay.layout_thumb_regions(reserve, 3 if overlay == arena else 4)
+			var allowed := Rect2(Vector2.ZERO, Vector2(extent.x, extent.y - reserve))
+			var actual: Array[Rect2] = [overlay._toggle_rect()]
+			var fits := allowed.encloses(actual[0])
+			for region: Dictionary in overlay._regions:
+				var rect := Rect2(region.rect.position * extent, region.rect.size * extent)
+				fits = fits and allowed.encloses(rect) and rect.size.x >= 44 and rect.size.y >= 44
+				for previous: Rect2 in actual: fits = fits and not rect.intersects(previous)
+				actual.append(rect)
+			_check(fits, "%s controls and toggle fit the fixed HUD at %s" % ["Arena" if overlay == arena else "Brawl", str(extent)])
+		overlay.queue_free()

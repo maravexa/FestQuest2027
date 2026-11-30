@@ -147,6 +147,9 @@ func setup(cfg: Dictionary) -> void:
 	_rig.follow(_world.player_pawn.global_position, 1.0)
 	_touch = load("res://shared/ui/gameplay_touch_controls.gd").new()
 	_touch.responsive_labels = true
+	_touch.overlay_toggle = true
+	_touch.gui_exclusion = func(_point: Vector2) -> bool:
+		return is_instance_valid(_scoreboard)
 	add_child(_touch)
 	_touch.setup([&"arena_move_left", &"arena_move_right", &"arena_move_forward", &"arena_move_backward"], {
 		&"arena_fire": "Fire", &"arena_jump": "Jump", &"arena_ability": "Swap",
@@ -155,7 +158,6 @@ func setup(cfg: Dictionary) -> void:
 		&"arena_zoom": "Zoom", &"arena_zoom_in": "Zoom +", &"arena_zoom_out": "Zoom −",
 	}, [&"arena_look_left", &"arena_look_right", &"arena_look_up", &"arena_look_down"])
 
-	_touch.visibility_changed.connect(_layout_device_hud)
 	resized.connect(_layout_device_hud)
 	_layout_device_hud()
 
@@ -200,7 +202,7 @@ func _build_hud() -> void:
 	_log_label = _hud_label(16, Color(0.8, 0.84, 0.9))
 	top.add_child(_log_label)
 
-	# Vitals retain a quarter-canvas footprint and stay above the touch movement region.
+	# Vitals retain a quarter-canvas footprint, independent of touch controls.
 	_health_cluster = VBoxContainer.new()
 	_health_cluster.name = "Vitals"
 	_health_cluster.add_theme_constant_override("separation", 8)
@@ -261,16 +263,16 @@ func _bar_value(bar: ProgressBar, title: String) -> Label:
 
 func _layout_device_hud() -> void:
 	if _health_cluster == null or _ammo_label == null: return
-	var touch := _touch != null and _touch.visible
 	var width := size.x * 0.25
 	var height := maxf(32.0, _health_value.get_theme_font("font").get_height(_health_value.get_theme_font_size("font_size")) + 8.0)
 	for bar: ProgressBar in [_shield_bar, _health_bar]:
 		bar.custom_minimum_size = Vector2(width, height)
 	_identity.set_metrics(size.y,width)
 	_identity.size.y = _identity.get_combined_minimum_size().y
-	_identity.position = Vector2(24,(size.y*0.58-16.0 if touch else size.y-HUD_SAFE_BOTTOM)-_identity.size.y)
+	_identity.position = Vector2(24,size.y-HUD_SAFE_BOTTOM-_identity.size.y)
 	_weapon_row.size = Vector2(size.x*0.32,maxf(60,_weapon_row.get_combined_minimum_size().y))
-	_weapon_row.position = Vector2(size.x-28-_weapon_row.size.x,100 if touch else size.y-HUD_SAFE_BOTTOM-_weapon_row.size.y)
+	_weapon_row.position = Vector2(size.x-28-_weapon_row.size.x,size.y-HUD_SAFE_BOTTOM-_weapon_row.size.y)
+	if _touch != null and _touch.visible: _touch.layout_thumb_regions(size.y - minf(_identity.position.y, _weapon_row.position.y))
 
 
 
@@ -486,6 +488,8 @@ func _apply_view_mode() -> void:
 ## TAB is a hold-to-view scoreboard: shown while the key is down, hidden on release. Handled in _input
 ## (before the UI focus system) and marked handled so TAB doesn't walk focus between controls.
 func _input(event: InputEvent) -> void:
+	# The poll path below the HUD handles the composed keyboard/touch scoreboard state.
+	if event is InputEventAction and event.device == GameplayTouchControls.TOUCH_DEVICE: return
 	if _score_scroll != null and event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		_score_scroll.scroll_vertical += -80 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 80
 		get_viewport().set_input_as_handled()
