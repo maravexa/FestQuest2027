@@ -20,6 +20,8 @@ const FIRE_SHOW_TIME: float = 0.35
 const RELOAD_SHOW_TIME: float = 0.8
 const MUZZLE_FORWARD: float = 0.45  # how far ahead of the hand the muzzle sits
 const MUZZLE_HEIGHT: float = 1.1    # fallback muzzle height above the feet when no hand bone is found
+const FlameBeam3D = preload("res://shared/vfx/flame_beam_3d.gd")
+const FLAME_BEAM_PRESET = preload("res://shared/data/particles/iconic_elements_flame_beam.tres")
 
 var _body: CharacterBody3D = null
 var _model: Node3D = null
@@ -49,6 +51,7 @@ var _fuse_total: float = 0.0
 ## time accumulates here and pops one loaded unit each time it crosses that threshold (so a 5-unit bottle
 ## sprays for 5 seconds). Reset when a fresh bottle is chambered / the trigger is cancelled.
 var _rum_fuel_accum: float = 0.0
+var _flame_beam: FlameBeam3D
 ## Which hand this ranged module drives (see set_hand). The RIGHT hand resolves TWO_HANDED then WEAPON;
 ## the LEFT hand (dual-wield) resolves OFFHAND. Fires from / adopts into that hand's slot.
 var _hand_name: StringName = &"RightHand"
@@ -163,12 +166,14 @@ func on_press() -> void:
 ## Releasing stops the flamespitter's sustained cone; other weapons already fired once on press.
 func on_release() -> void:
 	_firing_held = false
+	_stop_flame_beam()
 
 
 func cancel() -> void:
 	_firing_held = false
 	_fuse_remaining = 0.0
 	_rum_fuel_accum = 0.0
+	_stop_flame_beam()
 
 
 ## The reload action (R): start refilling the equipped weapon from inventory over its reload time. No-op
@@ -221,6 +226,7 @@ func tick(delta: float) -> void:
 				_fire()
 	var iid: StringName = _equipped_instance()
 	if iid == &"":
+		_stop_flame_beam()
 		return
 	if RangedStateStore.tick_reload(iid, delta):
 		var bp: WeaponBlueprint = _equipped_blueprint()
@@ -235,8 +241,17 @@ func tick(delta: float) -> void:
 	if CheatState.no_mags:
 		_nomags_topup(iid)
 	# Flamespitter: keep emitting the cone while the trigger is held and rum remains.
+	var pulse := false
 	if _firing_held and _cooldown <= 0.0 and _is_cone_weapon() and RangedStateStore.loaded_count(iid) > 0:
 		_fire()
+		pulse = true
+	if is_instance_valid(_flame_beam):
+		if RangedStateStore.loaded_count(iid) <= 0 or RangedStateStore.is_reloading(iid):
+			_stop_flame_beam()
+		elif not pulse:
+			# Follow the crosshair between burn pulses; reuse the pulse's aim when it just fired.
+			var origin := _muzzle_origin()
+			_flame_beam.aim(origin, _cone_axis(origin))
 
 
 # ── Firing ───────────────────────────────────────────────────────────────────────────────────────
@@ -365,7 +380,11 @@ func _fire_cone(iid: StringName, bp: WeaponBlueprint, _arch: Dictionary) -> void
 	var ammo: AmmoDefinition = AmmoRegistry.get_ammo(RangedStateStore.peek_round(iid))
 	var burn: float = ammo.burn_per_tick if ammo != null and ammo.burn_per_tick > 0.0 \
 		else RangedConstants.BURN_PER_TICK_DEFAULT
-	_apply_cone_burn(burn)
+	if is_instance_valid(_body) and _body.is_inside_tree():
+		var origin := _muzzle_origin()
+		var axis := _cone_axis(origin)
+		_apply_cone_burn(burn, origin, axis)
+		_show_flame_beam(origin, axis)
 	_cooldown = RangedConstants.FLAMESPITTER_TICK_INTERVAL
 	# Burn fuel by elapsed spray time: pop one rum unit per RUM_SECONDS_PER_UNIT (spending its credit tax).
 	_rum_fuel_accum += RangedConstants.FLAMESPITTER_TICK_INTERVAL
@@ -379,19 +398,40 @@ func _fire_cone(iid: StringName, bp: WeaponBlueprint, _arch: Dictionary) -> void
 		_animator.request_action(_fire_anim_state(bp), 0.0)
 
 
-## Applies a burn-only DamagePacket (zero physical portions) to every damageable in the flamespitter cone.
-func _apply_cone_burn(burn_per_tick: float) -> void:
-	if _body == null:
-		return
-	var space: PhysicsDirectSpaceState3D = _body.get_world_3d().direct_space_state
-	if space == null:
-		return
-	var origin: Vector3 = _muzzle_origin()
+## Both the presentation and the burn query use the same flat muzzle direction.
+func _cone_axis(origin: Vector3) -> Vector3:
 	var axis: Vector3 = _aim_direction(origin)
 	axis.y = 0.0
 	if axis.length() < 0.001:
 		axis = Vector3(sin(_model.rotation.y), 0.0, cos(_model.rotation.y))
-	axis = axis.normalized()
+	return axis.normalized()
+
+
+func _show_flame_beam(origin: Vector3, axis: Vector3) -> void:
+	if not is_instance_valid(_flame_beam):
+		_flame_beam = FlameBeam3D.new()
+		_flame_beam.name = "FlameBeam"
+		_flame_beam.top_level = true
+		add_child(_flame_beam)
+		_flame_beam.start(FLAME_BEAM_PRESET, RangedConstants.FLAMESPITTER_CONE_RANGE,
+			RangedConstants.FLAMESPITTER_CONE_DEG * 0.5, ElementPalette.for_element(Constants.ElementType.FIRE).core_color())
+		# Existing CC0 Fire Staff one-shot only on ignition, never once per damage tick.
+		AudioMgr.play_sfx(&"attack_fire")
+	_flame_beam.aim(origin, axis)
+
+
+func _stop_flame_beam() -> void:
+	if not is_instance_valid(_flame_beam):
+		return
+	_flame_beam.stop()
+	_flame_beam = null
+
+
+## Applies a burn-only DamagePacket (zero physical portions) to every damageable in the flamespitter cone.
+func _apply_cone_burn(burn_per_tick: float, origin: Vector3, axis: Vector3) -> void:
+	var space: PhysicsDirectSpaceState3D = _body.get_world_3d().direct_space_state
+	if space == null:
+		return
 	var sphere: SphereShape3D = SphereShape3D.new()
 	sphere.radius = RangedConstants.FLAMESPITTER_CONE_RANGE
 	var params: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
@@ -668,6 +708,7 @@ func _on_loadout_changed() -> void:
 	# Swapping weapons cancels any in-flight fuse / fuel clock so a shot can't go off on the wrong gun.
 	_fuse_remaining = 0.0
 	_rum_fuel_accum = 0.0
+	_stop_flame_beam()
 	_adopt_equipped_blueprint_ranged()
 
 
