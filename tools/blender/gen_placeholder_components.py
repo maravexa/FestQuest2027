@@ -3,6 +3,8 @@ single_blade archetypes (9 blades + 7 guards + 5 handles). Throwaway art: real m
 
 Run headless from the repo root (Blender 5.x):
     /snap/bin/blender --background --python tools/blender/gen_placeholder_components.py
+To regenerate only selected components into a staging directory:
+    /snap/bin/blender --background --python-exit-code 1 --python tools/blender/gen_placeholder_components.py -- --components head_hatchet head_boarding_axe --output-dir /tmp/weapon-preview
 
 These exist so every archetype (a) loads, (b) is selectable in the Blacksmith editor, and (c) assembles
 into a coherent sword in the preview. After running this, run register_weapon_components.py to write the
@@ -28,7 +30,9 @@ Materials are named so the .tres dye material_maps resolve (FINDINGS §5):
 
 Export flags mirror split_weapons.py EXCEPT export_apply (see GLTF_EXPORT_FLAGS note).
 """
-import bpy, bmesh, os, math
+import argparse, math, os, sys
+
+import bpy, bmesh
 
 # ── Convention constants (tunable; set from FINDINGS §1) ──────────────────────────────────────────────
 ASSEMBLY_UP_AXIS = "Z"        # Blender axis that becomes Godot +Y under export_yup=True
@@ -134,7 +138,7 @@ HEADS = [
 ENDS = [
     ("end_spearhead",     "blade", dict(length=0.22, base_w=0.040, thick=0.018, tip_w=0.006, cross="diamond", curve=0.0)),
     ("end_glaive",        "blade", dict(length=0.30, base_w=0.050, thick=0.012, tip_w=0.020, cross="flat",    curve=0.0)),
-    ("end_scythe",        "blade", dict(length=0.30, base_w=0.050, thick=0.012, tip_w=0.018, cross="flat",    curve=0.16)),
+    ("end_scythe",        "blade", dict(length=0.30, base_w=0.050, thick=0.012, tip_w=0.018, cross="inner",   curve=0.16)),
     ("end_poleaxe_blade", "blade", dict(length=0.18, base_w=0.060, thick=0.012, tip_w=0.030, cross="flat",    curve=0.0)),
     ("end_polehammer",    "poll",  dict()),
     ("end_spike_buttcap", "blade", dict(length=0.10, base_w=0.020, thick=0.015, tip_w=0.004, cross="diamond", curve=0.0)),
@@ -293,10 +297,12 @@ def _merge(parts):
 # CONVEX (outer) side. A saber/cutlass edge lives on the CONVEX side, so the sharp edge sits at −X and the
 # flat spine at +X (putting the edge at +X gave a "backwards scythe": edge on the inward-curving side).
 # 'diamond' (double-edged: broadsword/rapier/smallsword/estoc) stays a rhombus, sharp at BOTH ±X (the
-# broadsword profile the design liked). Both also taper to a point at the tip.
+# broadsword profile the design liked). A scythe uses the concave (+X) inside edge instead.
+# All profiles taper to a point at the tip.
 _PROFILE = {
     "flat":    [(-0.5, 0.0), (0.5, 0.5), (0.5, -0.5)],               # single-edge wedge (edge at −X, spine at +X)
     "diamond": [(0.5, 0.0), (0.0, 0.5), (-0.5, 0.0), (0.0, -0.5)],    # double-edge rhombus
+    "inner":   [(0.5, 0.0), (-0.5, -0.5), (-0.5, 0.5)],               # scythe, edge at +X
 }
 
 
@@ -371,23 +377,39 @@ def build_shaft(length, radius):
     return cyl(0, 0, 0.0, -length, radius, radius, seg=12)
 
 
+def _tool_tip(x_base, x_tip, thick, height, bevel_start, pointed):
+    """Flat-sided head profile ending in a vertical edge or single point at x_tip."""
+    half_y, half_z = thick * 0.5, height * 0.5
+    verts = [(x, y, z) for x in (x_base, _lerp(x_base, x_tip, bevel_start))
+             for y, z in ((-half_y, -half_z), (half_y, -half_z),
+                          (half_y, half_z), (-half_y, half_z))]
+    faces = [(0, 3, 2, 1)]
+    faces.extend((i, (i + 1) % 4, (i + 1) % 4 + 4, i + 4) for i in range(4))
+    if pointed:
+        verts.append((x_tip, 0.0, 0.0))
+        faces.extend((i + 4, (i + 1) % 4 + 4, 8) for i in range(4))
+    else:
+        verts.extend(((x_tip, 0.0, -half_z), (x_tip, 0.0, half_z)))
+        faces.extend(((4, 5, 8), (5, 6, 9, 8), (6, 7, 9), (7, 4, 8, 9)))
+    return verts, faces
+
+
 def build_axe_head(bit_len, height, back="none", eye=0.024, thick=0.020):
-    """Perpendicular axe head at the haft tip (Z=0): a collar around the haft + a bit projecting +X (edge
-    runs along the up/Z axis, thin in Y). Optional rear spike / hammer poll on −X."""
-    parts = [box(0, 0, 0, eye * 2.0, 0.030, height * 0.55)]               # collar around the haft top
-    parts.append(box(eye + bit_len * 0.5, 0, 0, bit_len, thick, height))  # the bit slab (+X)
+    """Perpendicular axe head at the haft tip (Z=0), with a cutting bevel on the +X edge."""
+    parts = [box(0, 0, 0, eye * 2.0, 0.030, height * 0.55)]
+    parts.append(_tool_tip(eye, eye + bit_len, thick, height, 0.65, pointed=False))
     if back == "spike":
-        parts.append(box(-eye - 0.040, 0, 0, 0.080, thick * 0.9, 0.022))  # rear spike (−X)
+        parts.append(_tool_tip(-eye, -eye - 0.080, thick * 0.9, 0.022, 0.35, pointed=True))
     elif back == "poll":
-        parts.append(box(-eye - 0.025, 0, 0, 0.050, 0.040, 0.040))        # hammer poll (−X)
+        parts.append(box(-eye - 0.025, 0, 0, 0.050, 0.040, 0.040))
     return _merge(parts)
 
 
 def build_pick(spike_len, height=0.05):
-    """War pick: a long spike projecting +X plus a small hammer poll on −X (straight placeholder)."""
-    parts = [box(0, 0, 0, 0.050, 0.030, height)]                          # collar
-    parts.append(box(0.025 + spike_len * 0.5, 0, 0, spike_len, 0.025, 0.030))  # spike (+X)
-    parts.append(box(-0.040, 0, 0, 0.050, 0.035, 0.035))                 # poll (−X)
+    """War pick: a long tapered spike projecting +X and a blunt hammer poll on −X."""
+    parts = [box(0, 0, 0, 0.050, 0.030, height)]
+    parts.append(_tool_tip(0.025, 0.025 + spike_len, 0.025, 0.030, 0.30, pointed=True))
+    parts.append(box(-0.040, 0, 0, 0.050, 0.035, 0.035))
     return _merge(parts)
 
 
@@ -560,7 +582,7 @@ def build_arrowhead(style):
 
 # ── Blender mesh creation + export ────────────────────────────────────────────────────────────────────
 
-def _emit(comp_id, verts, faces, mat_name, bevel=0.0):
+def _export_component(comp_id, verts, faces, mat_name, out_dir, bevel=0.0):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     mesh = bpy.data.meshes.new(comp_id)
     mesh.from_pydata([tuple(c * UNIT_SCALE for c in v) for v in verts], [], list(faces))
@@ -584,13 +606,32 @@ def _emit(comp_id, verts, faces, mat_name, bevel=0.0):
     bpy.ops.object.select_all(action="DESELECT")
     obj.select_set(True)
     bpy.context.view_layer.objects.active = obj
-    out_path = os.path.join(OUT, comp_id + ".glb")
+    out_path = os.path.join(out_dir, comp_id + ".glb")
     bpy.ops.export_scene.gltf(filepath=out_path, **GLTF_EXPORT_FLAGS)
     print("  OK   %-20s tris=%3d  mat=%s" % (comp_id, tris, mat_name))
 
 
 def main():
-    os.makedirs(OUT, exist_ok=True)
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--components", nargs="+", help="Only export these component IDs")
+    parser.add_argument("--output-dir", default=OUT, help="Destination for the selected GLBs")
+    args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
+    selected = set(args.components or [])
+    groups = (BLADES, GUARDS, HANDLES, DOUBLE_BLADES, DOUBLE_GUARDS, DOUBLE_HANDLES, SHAFTS,
+              HEADS, ENDS, BARRELS, SIGHTS, GUN_HANDLES, BOW_RISERS, BOW_LIMBS, STRINGS,
+              ARROW_HEADS, ARROW_SHAFTS, FLETCHINGS)
+    unknown = selected - {entry[0] for group in groups for entry in group}
+    if unknown:
+        parser.error("unknown component IDs: " + ", ".join(sorted(unknown)))
+    os.makedirs(args.output_dir, exist_ok=True)
+    exported = 0
+
+    def _emit(comp_id, verts, faces, mat_name, bevel=0.0):
+        nonlocal exported
+        if not selected or comp_id in selected:
+            _export_component(comp_id, verts, faces, mat_name, args.output_dir, bevel)
+            exported += 1
+
     for cid, length, base_w, thick, tip_w, cross, curve in BLADES:
         v, f = build_blade(length, base_w, thick, tip_w, cross, curve)
         _emit(cid, v, f, "Steel")
@@ -661,12 +702,7 @@ def main():
         v, f = build_fletching(**p)
         _emit(cid, v, f, "Material")
 
-    n_1f = len(BLADES) + len(GUARDS) + len(HANDLES)
-    n_new = len(DOUBLE_BLADES) + len(DOUBLE_GUARDS) + len(DOUBLE_HANDLES) + len(SHAFTS) + len(HEADS) + len(ENDS)
-    n_p2 = (len(BARRELS) + len(SIGHTS) + len(GUN_HANDLES) + len(BOW_RISERS) + len(BOW_LIMBS)
-            + len(STRINGS) + len(ARROW_HEADS) + len(ARROW_SHAFTS) + len(FLETCHINGS))
-    print("DONE %d placeholders (%d single_blade + %d 1L + %d ranged-p2)" \
-          % (n_1f + n_new + n_p2, n_1f, n_new, n_p2))
+    print("DONE %d placeholders" % exported)
 
 
 if __name__ == "__main__":
