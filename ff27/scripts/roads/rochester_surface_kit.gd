@@ -5,6 +5,7 @@ extends RefCounted
 const Finish = preload("res://ff27/scripts/roads/rochester_road_surface.gdshader")
 const Aggregate = preload("res://ff27/assets/rochester_surfaces/asphalt_floor.webp")
 const NYSClasses = preload("res://ff27/data/rochester/rochester_street_paint_ids.gd")
+const TurnProfiles = preload("res://ff27/scripts/roads/rochester_turn_marking_profiles.gd")
 const LOW_VOLUME_CENTER := 512 # profile bit above the 9-bit lane/stripe layout
 const DASH_M := 3.048
 const PERIOD_M := 12.192
@@ -35,6 +36,9 @@ static func paint_code(row: Array) -> int:
 			direction = "TF"
 		var mode := str(spec.get("paint_mode",spec.get("markings","none")))
 		flags = {"center":2,"edge_lines":1,"lane_lines":6,"lane_and_edge_lines":7}.get(mode,0)
+	elif TurnProfiles.south_lanes(row):
+		f = 2
+		flags = 4 # Explicit two same-direction lanes on this imported carriageway only.
 	else:
 		var category := street_class(row)
 		if category == 0:
@@ -59,6 +63,28 @@ static func paint_code(row: Array) -> int:
 			flags = 2+LOW_VOLUME_CENTER # Softer/narrower double yellow; not passing guidance.
 	# flags=0 still allows plain asphalt/curb treatment on single one-way and off-street lanes.
 	return (-1 if direction=="TF" else 1)*(8*f+64*r+flags)
+
+
+## Approach spans in the original row's UV.x, ordered from the driver's left.
+## Preserve the road shader's shoulders, encoded travelling direction and lane
+## partition. View/editor stamps use the same effective profile, never a
+## second guessed lane count.
+static func inbound_lane_spans(row: Array, at_a: bool, half_width: float) -> Array[Vector2]:
+	var code := paint_code(row)
+	var packed := absi(code)&511
+	var f := (packed >> 3)&7
+	var r := (packed >> 6)&7
+	var span := maxf(0.2,half_width-minf(half_width*0.16,0.68 if r==0 and f>=2 else 0.32))
+	var lane_width := span*2.0/maxi(1,f+r)
+	var forward := (not at_a) if code>=0 else at_a
+	var direction := 1.0 if code>=0 else -1.0
+	var result: Array[Vector2] = []
+	for i in range(f if forward else r):
+		var index := r+i if forward else r-i-1
+		var left := (-span+(index if forward else index+1)*lane_width)*direction
+		var right := (-span+(index+1 if forward else index)*lane_width)*direction
+		result.append(Vector2(left,right))
+	return result
 
 
 static func street_class(row: Array) -> int:

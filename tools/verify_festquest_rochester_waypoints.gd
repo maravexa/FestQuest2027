@@ -71,6 +71,11 @@ func _exercise() -> void:
 	_check("Park Ave shortcut selects the separate Park and Oxford block",
 		nav.waypoint_position() == Nav.PARK_AVENUE_PILOT and not nav._upper_deck
 		and nav._waypoint_readout.text.contains("Park Ave Playtest"))
+	_press(nav._overlay,Nav.SOUTH_BROAD_LABEL)
+	_check("South & Broad marks the actual upstream two-lane approach without requiring Dev Mode",
+		nav.waypoint_position()==Nav.SOUTH_BROAD_PAINT_PILOT and view._center==Nav.SOUTH_BROAD_PAINT_PILOT
+		and nav._waypoint_readout.text.contains(Nav.SOUTH_BROAD_LABEL) and not nav._upper_deck)
+	await _check_compact_actions(nav)
 	_press(nav._overlay,"I-490 Light Pilot")
 	_check("named pilot selects and centers on the signed upper deck", nav.waypoint_position() == Nav.LIGHT_PILOT
 		and nav._upper_deck and nav._waypoint_readout.text.contains("Upper Deck") and not nav._fast_travel_button.visible)
@@ -114,6 +119,13 @@ func _exercise() -> void:
 	_check("successful warp resets movement and clears the used waypoint",
 		nav.waypoint_position() == Vector2.INF and player.is_input_enabled()
 		and Vector2(player.velocity.x,player.velocity.z).is_zero_approx() and build.active)
+	await _key(KEY_M)
+	_press(nav._overlay,Nav.SOUTH_BROAD_LABEL)
+	nav._fast_travel_button.pressed.emit()
+	await _wait_travel(nav)
+	_check("South & Broad Dev travel lands beside the marked lanes and keeps normal ground collision",
+		not nav.is_map_open() and Vector2(player.global_position.x,player.global_position.z).distance_to(Nav.SOUTH_BROAD_PAINT_PILOT)<3.2
+		and map._loaded.has(Vector2i(1,-1)) and map._loaded[Vector2i(1,-1)].has_node("RochesterTurnMarkings"))
 	await _key(KEY_M)
 	_press(nav._overlay,"Park Ave Playtest")
 	nav._fast_travel_button.pressed.emit()
@@ -204,3 +216,34 @@ func _capture_waypoint(name: String) -> void:
 	var view := get_viewport().get_texture().get_image()
 	var path := OS.get_environment("FQ_CONTRACT_USER_ROOT") + "/" + name + ".png"
 	_check("rendered production " + name + " at " + str(view.get_size()), view.save_png(path) == OK)
+
+
+func _check_compact_actions(nav: CanvasLayer) -> void:
+	var window := get_window()
+	var old_size := window.size
+	var old_content := window.content_scale_size
+	var old_min := window.min_size
+	window.min_size=Vector2i(400,300)
+	window.content_scale_size=Vector2i.ZERO
+	window.size=Vector2i(720,540)
+	for i in 3:
+		await get_tree().process_frame
+	var viewport := get_viewport().get_visible_rect()
+	var actions := nav._overlay.find_child("RochesterMapActions",true,false) as HFlowContainer
+	var visible_count := 0
+	var right := true
+	var earlier := Rect2()
+	for item: Button in actions.get_children():
+		if not item.visible:
+			continue
+		var bounds := item.get_global_rect()
+		right=right and viewport.encloses(bounds) and (visible_count==0 or not earlier.intersects(bounds))
+		earlier=bounds
+		visible_count+=1
+	_check("all normal map actions stay inside the compact 720-wide layout and no buttons overlap",
+		viewport.size.x<=724 and visible_count==5 and right)
+	window.content_scale_size=old_content
+	window.min_size=old_min
+	window.size=old_size
+	for i in 3:
+		await get_tree().process_frame

@@ -5,6 +5,8 @@ const View = preload("res://ff27/scripts/rochester/rochester_map_view.gd")
 const LIGHT_PILOT := Vector2(5310.01, 1233.86)
 const LIGHT_PILOT_NAME := "I-490 Light Pilot · Upper Deck"
 const PARK_AVENUE_PILOT := Vector2(2150.62, 392.96)
+const SOUTH_BROAD_PAINT_PILOT := Vector2(390.21, -246.9)
+const SOUTH_BROAD_LABEL := "South & Broad"
 const MINIMAP_EDGE := 24.0
 const DRIVE_HINT_GAP := 8.0
 const MINIMAP_ASPECT := 184.0 / 246.0
@@ -110,6 +112,7 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive
 	box.add_child(_map_view)
 	center.pressed.connect(_map_view.center_on_player)
 	var actions := HFlowContainer.new()
+	actions.name = "RochesterMapActions"
 	actions.add_theme_constant_override("h_separation",8)
 	box.add_child(actions)
 	var pilot := Button.new()
@@ -127,6 +130,12 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive
 	park_ave.tooltip_text = "Mark the Park Avenue and Oxford Street building pilot."
 	park_ave.pressed.connect(_choose_named_pilot.bind(PARK_AVENUE_PILOT, "Park Ave Playtest"))
 	actions.add_child(park_ave)
+	var south_broad := Button.new()
+	south_broad.text = SOUTH_BROAD_LABEL
+	south_broad.tooltip_text = "Mark the two-lane South Avenue approach to East Broad Street."
+	UITextStandard.attach(south_broad,UITextStandard.Role.BODY)
+	south_broad.pressed.connect(_choose_named_pilot.bind(SOUTH_BROAD_PAINT_PILOT, SOUTH_BROAD_LABEL))
+	actions.add_child(south_broad)
 	_clear_waypoint_button = Button.new()
 	_clear_waypoint_button.text = "Clear Waypoint"
 	_clear_waypoint_button.pressed.connect(clear_waypoint)
