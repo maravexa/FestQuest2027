@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "road_pack_sha256": "e944778ee6580132cf23763d758cae1265e2b85d0d08d4661e493f68912fabfa",
+  "source": {
+    "kind": "posted",
+    "agency": "NYSDOT",
+    "url": "https://gis.dot.ny.gov/hostingny/rest/services/Roadways/RoadwayDataViewer/MapServer/2",
+    "field": "Posted_Speed_Limit_MPH",
+    "checked_utc": "2026-12-04",
+    "coverage": "Reviewed downtown I-490 facts only; no extrapolation or third-party geometry"
+  },
+  "events": {
+    "108971": {"route_id": "100422022", "from_measure": 18.95, "to_measure": 19.13, "mph": 55},
+    "131152": {"route_id": "100422022", "from_measure": 19.13, "to_measure": 19.22, "mph": 40},
+    "241686": {"route_id": "100422021", "from_measure": 21.42, "to_measure": 21.65, "mph": 40}
+  },
+  "event_by_street_id": {
+    "437632584": "108971",
+    "437632709": "131152",
+    "437632775": "241686",
+    "437632785": "241686",
+    "437632798": "241686",
+    "442396623": "108971",
+    "442404536": "241686",
+    "442404708": "241686"
+  }
+}

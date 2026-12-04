@@ -69,6 +69,7 @@ func _exercise() -> void:
 	_check("same XY labels distinct mainline and underpass by deck height",
 		map.street_at(street_above) == "I-490" and map.street_at(street_below,"I-490") == "S-590")
 	_check("street label is absent off its deck", map.street_at(street_above + Vector3.UP*9.0).is_empty())
+	_test_posted_limits(map)
 	for ride: CharacterBody3D in [sedan, motorcycle]:
 		player.global_position = ride.global_position + Vector3(2.3, 1.4, 0)
 		await tree.physics_frame
@@ -93,6 +94,13 @@ func _exercise() -> void:
 		_check("%s accelerates and moves (%.1f m, %d km/h)" % [ride.name, moved, peak_speed], moved > 6.0 and peak_speed >= 22)
 		_check("speed cues reflect actual travel without moving speed cap", ride.road_speed_kmh() > 20
 			and ride._camera.fov > 70.0 and absf(ride.top_speed - (62.0 if ride.motorcycle else 54.0)) < 0.01)
+		map._update_drive_hud(player)
+		var readout: PanelContainer = map._drive_readout
+		var mph := roundi(ride._actual_speed*3600.0/1609.344)
+		_check(str(ride.name)+" prominent driving speed shows measured MPH", mph > 15 and readout.visible
+			and ride.road_speed_mph() == mph and readout.actual.text == "%d MPH" % mph
+			and readout.actual.get_theme_font_size("font_size") > readout.limit_value.get_theme_font_size("font_size"))
+		await _test_driving_layout(readout,ride)
 		Input.action_press("jump")
 		for i in range(90):
 			await tree.physics_frame
@@ -102,6 +110,8 @@ func _exercise() -> void:
 		await tree.process_frame
 		_check("E dismount restores avatar, camera and collision", ride.driver == null and player.visible and player.collision_mask != 0 and player.is_input_enabled())
 		_check("dismount turns off the vehicle light", not ride._headlight.visible)
+		map._update_drive_hud(player)
+		_check("dismount hides the driving readout", not map._drive_readout.visible)
 		if ride.driver == player:
 			ride.release_driver(true)
 			map._occupied = null
@@ -141,6 +151,77 @@ func _exercise() -> void:
 			"I-490", 0.75, 24.0)
 	await _test_terrain(map)
 	tree.quit(0 if _fail == 0 else 1)
+
+
+func _test_driving_layout(readout: PanelContainer, ride: CharacterBody3D) -> void:
+	# Exercise the longest realistic current and mapped values without changing
+	# either vehicle or data map. The real moving telemetry check ran just above.
+	readout.update_speed(139,str(ride.name),true,65)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var view := get_viewport().get_visible_rect()
+	var box := readout.get_global_rect()
+	var actual_rect: Rect2 = readout.actual.get_global_rect()
+	var limit_rect: Rect2 = readout.limit_value.get_global_rect()
+	_check("MPH card and its columns fit %s window (%s logical display)" %
+		[str(get_window().size),str(view.size)], view.encloses(box)
+		and box.encloses(actual_rect) and box.encloses(limit_rect) and not actual_rect.intersects(limit_rect))
+
+
+func _test_posted_limits(map: Node3D) -> void:
+	var east: Vector3 = _mid_of_road_id(map, "437632775")
+	var west: Vector3 = _mid_of_road_id(map, "442396623")
+	var additional: Vector3 = _mid_of_road_id(map, "800017139")
+	var a: Dictionary = map._street_match(east)
+	var b: Dictionary = map._street_match(west)
+	var c: Dictionary = map._street_match(additional)
+	var d: Dictionary = map._street_match(east+Vector3.UP*10)
+	_check("two actual I-490 road segments can have different verified posted limits",
+		a.get("on_road",false) and b.get("on_road",false) and a.get("posted_mph",0) == 40
+		and b.get("posted_mph",0) == 55 and a.get("name","") == "I-490" and b.get("name","") == "I-490")
+	_check("unreviewed mapped road stays unknown without borrowing a route-wide value", c.get("on_road",false)
+		and c.get("posted_mph",0) == 0 and c.get("name","") == "I-490")
+	_check("off-deck location has no map speed limit", not d.get("on_road",false) and d.get("posted_mph",0) == 0)
+	var readout: PanelContainer = map._drive_readout
+	readout.update_speed(26,"Sedan",true,a.get("posted_mph",0))
+	_check("known limit is presented as MAP LIMIT separate from current speed", readout.actual.text == "26 MPH"
+		and readout.limit_caption.text == "MAP LIMIT" and readout.limit_value.text == "40 MPH")
+	readout.update_speed(26,"Sedan",true,c.get("posted_mph",0))
+	_check("unreviewed mapped-road card explicitly says Unknown", readout.limit_value.text == "Unknown")
+	readout.update_speed(26,"Sedan",false,0)
+	_check("unmapped road card explicitly says Off road", readout.limit_value.text == "Off road")
+	var decoder: RefCounted = map._posted_limits.get_script().new()
+	var catalog: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(map._posted_limits.PATH))
+	decoder.read_catalog(catalog,"x".repeat(64))
+	_check("stale geometry hash fails closed without a posted value", decoder.mph_for("437632775") == 0)
+	var hash: String = catalog.road_pack_sha256
+	catalog.events["241686"].mph = "40"
+	decoder.read_catalog(catalog,hash)
+	_check("nonnumeric limit data fails closed for that record only", decoder.mph_for("437632775") == 0
+		and decoder.mph_for("442396623") == 55)
+	catalog.events["241686"].mph = 40
+	catalog.source.field = "SPEED"
+	decoder.read_catalog(catalog,hash)
+	_check("average travel-speed data cannot be substituted for a posted limit", decoder.mph_for("437632775") == 0
+		and decoder.mph_for("442396623") == 0)
+
+
+func _mid_of_road_id(map: Node3D, id: String) -> Vector3:
+	var longest := 0.0
+	var world := Vector3.INF
+	for tile: String in map._roads:
+		for row: Array in map._roads[tile]:
+			if str(row[9]) != id:
+				continue
+			var start := Vector2(float(row[0]),float(row[1]))
+			var end := Vector2(float(row[2]),float(row[3]))
+			var distance := start.distance_squared_to(end)
+			if distance <= longest:
+				continue
+			longest = distance
+			var p := (start+end)*0.5
+			world = Vector3(p.x,map._deck_height(p,(float(row[4])+float(row[5]))*0.5,str(row[7])),p.y)
+	return world
 
 
 func _test_terrain(map: Node3D) -> void:

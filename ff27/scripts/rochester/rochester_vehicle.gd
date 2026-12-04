@@ -156,6 +156,10 @@ func speed_kmh() -> int:
 func road_speed_kmh() -> int:
 	return roundi(_actual_speed*3.6)
 
+## Rendered speed is measured planar travel, not throttle or a target speed.
+func road_speed_mph() -> int:
+	return roundi(_actual_speed*(3600.0/1609.344))
+
 
 func _physics_process(dt: float) -> void:
 	if not is_instance_valid(driver):

@@ -7,8 +7,12 @@ press **E**. Use **W/A/S/D** for throttle, steering, and brake/reverse, **Space*
 handbrake, and **E** to exit once stopped. Drive west to South Plymouth Avenue for the
 named eastbound ramp, or explore the cross-town road geometry. These are prototype vehicles,
 not simulations of suspension, transmissions, or motorcycle balance. Scroll the wheel
-to ease the occupied chase camera in and out. The HUD uses measured travel for its speed
-readout and a modest speed-sensitive field of view without changing vehicle performance.
+to ease the occupied chase camera in and out. The HUD uses measured planar travel for its prominent **MPH** readout and a modest
+speed-sensitive field of view without changing vehicle performance. The separate
+**Map Limit** field is informational game data: it shows a posted value only for a
+matched segment from the map snapshot, **Unknown** on unreviewed or ambiguous mapped
+roads, and **Off road** where no mapped road surface matches. It does not enforce
+limits, add fines, or represent live or legal navigation guidance.
 Each occupied vehicle casts one forward light on the road.
 
 The top-left district strip and minimap sit below the full vitals stack and update in play. Use **M** for the larger **Rochester World Map**,
@@ -31,6 +35,17 @@ The packaged offline bootstrap was generated 2026-12-04 by
   [NYS Streets street-segment layer](https://nysgeohub.ny.gov/arcgis/rest/services/Transportation/NYS_Streets/MapServer/5),
   distributed as CC0. Road surface meshes are derived from the public centerlines; no
   house addresses are imported. Interchange decks and lane widths are authored estimates.
+
+The optional local [posted-limit catalog](../../../ff27/data/rochester/rochester-posted-limits.json)
+includes eight individually reviewed downtown I-490 source IDs from three
+[NYSDOT Posted Speed Limit](https://gis.dot.ny.gov/hostingny/rest/services/Roadways/RoadwayDataViewer/MapServer/2)
+records checked 2026-12-04. It packages only those posted values, factual source IDs and
+measures, no DOT geometry or DOT dataset. Both ends and the interior of each identified
+same-direction line matched the named DOT event, with at most 0.01 m observed discrepancy
+in sampled alignments. Coverage is deliberately sparse, expires when the road pack digest
+changes, and neither implies city-wide limits nor captures temporary restrictions.
+The NYS Streets [data dictionary](https://gis.ny.gov/system/files/documents/2023/07/streets_data_dictionary.pdf)
+defines its separate `SPEED` field as average travel speed; the game does not treat it as posted.
 
 The projected extent is 18.432 × 12.288 km in NAD83 / UTM 18N (EPSG:26918), centered
 on easting 287550 and northing 4781100. The runtime subtracts the origin and uses
