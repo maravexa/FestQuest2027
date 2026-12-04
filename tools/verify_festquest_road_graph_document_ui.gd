@@ -6,8 +6,8 @@ const Store = preload("res://ff27/scripts/roads/road_graph_document_store.gd")
 
 
 class PreviewStore extends Store:
-	func _init(map_id: String, base_sha256: String) -> void:
-		super(map_id, base_sha256)
+	func _init(map_id: String, base_sha256: String, profile := "") -> void:
+		super(map_id, base_sha256, profile)
 
 	func _core_path() -> String:
 		return "user://road_contract_panel/" + _map_id + SUFFIX
@@ -63,7 +63,10 @@ func _exercise() -> void:
 	if not panel.has_source():
 		tree.quit(1)
 		return
-	var test_store := PreviewStore.new("fq_rochester", panel._source.base_sha256)
+	if not ProfileMgr.has_profile():
+		ProfileMgr.create_profile("Disposable Road Author", "res://shared/data/decks/s25_starter_decks/imperial_legion.tres")
+		DevTools.set_dev_tools_enabled(true)
+	var test_store := PreviewStore.new("fq_rochester", panel._source.base_sha256, ProfileMgr.get_profile_dir())
 	panel._store = test_store
 	panel._reload()
 	panel._width.value = 3.7
@@ -73,13 +76,20 @@ func _exercise() -> void:
 	_check("the real Preview action changes width and paint on the detached bake",
 		is_equal_approx(panel._preview._baked.profiles.matching_legacy.lane_width_m, 3.7)
 		and panel._preview._baked.profiles.matching_legacy.mark_kinds.size() == 3)
+	_press(panel, "Save My Draft")
+	_check("draft save creates no Core record and keeps the driving collision untouched",
+		test_store.load_draft().found and not test_store.load_core().found and collision.shape.get_faces() == original_faces)
+	_press(panel, "Reload Core")
+	_check("ordinary Core loading does not adopt the private draft", is_equal_approx(panel._width.value,3.5))
+	_press(panel, "Load My Draft")
+	_check("draft explicitly restored", is_equal_approx(panel._width.value,3.7) and panel._paint.selected == 4)
 	_press(panel, "Save Roads to Core")
 	var saved: Dictionary = test_store.load_core()
 	_check("real Save to Core action writes the candidate to the disposable Core path",
-		saved.ok and saved.found and panel._status.text.contains("Live roads are unchanged"))
+		saved.ok and saved.found and panel._status.text.contains("applies on next map load"))
 	panel._width.value = 4.2
 	panel._paint.selected = 0
-	_press(panel, "Reload")
+	_press(panel, "Reload Core")
 	_check("real Reload recovers saved width and paint controls", is_equal_approx(panel._width.value, 3.7)
 		and panel._paint.selected == 4 and panel._revision == saved.revision)
 	var render_size := OS.get_environment("FQ_ROAD_UI_RENDER_SIZE")
@@ -122,4 +132,33 @@ func _exercise() -> void:
 	await _key(KEY_TAB)
 	_check("turning DEV TOOLS off hides Roads again and the normal Build palette still opens",
 		tabs.is_tab_hidden(tab_index) and tabs.current_tab != tab_index and build._palette_layer.visible)
+	# Route one *real* map re-entry to the same disposable Core directory. The
+	# production map receives no altered rows, tests or baked mesh from the test.
+	tree.node_added.connect(func(n: Node):
+		if n.has_method("road_graph_authoring_source"):
+			n._road_core_store = test_store)
+	router.load_map(&"fq_rochester")
+	await tree.process_frame
+	var loaded: Node3D = MapContext.instance.active_map
+	var applied: Dictionary = loaded._west_main_patch
+	var altered: Array = loaded._roads["-1,-2"].filter(func(r: Array): return r.size() > 10 and r[10] is Dictionary and r[10].has("paint_mode"))
+	var new_shape: CollisionShape3D = loaded._loaded[Vector2i(-1,-2)].get_node("RochesterRoadCollider").get_child(0)
+	_check("Core reload with DEV TOOLS off rebakes the actual streamed road collider, preserving source topology",
+		applied.applied_revision == saved.revision and applied.cuts.size() == 4 and altered.size() == 4
+		and new_shape.shape.get_faces() != original_faces)
+	for row: Array in altered:
+		var outer := 1.0 if row[10].from_center else 0.0
+		_check("source arm %s receives width/paint and reconnects at original imported width" % row[9],
+			is_equal_approx(row[6], 4.4) and row[10].paint_mode == "lane_and_edge_lines"
+			and is_equal_approx(loaded.JunctionPatch.half_width_at(row,outer), 4.2))
+	# The same load path must reject an internally valid but unsupported topology change.
+	DevTools.set_dev_tools_enabled(true)
+	var moved: Dictionary = saved.graph.duplicate(true)
+	moved.nodes["437631335"].position[0] += 0.5
+	_check("test unsupported edit has a valid checksummed document", test_store.save_core(moved, saved.revision).ok)
+	router.load_map(&"fq_rochester")
+	await tree.process_frame
+	var fallback: Node3D = MapContext.instance.active_map
+	_check("unsupported Core never partly applies: restored original mesh and four arm semantics",
+		fallback._west_main_patch.applied_revision == "" and fallback._loaded[Vector2i(-1,-2)].get_node("RochesterRoadCollider").get_child(0).shape.get_faces() == original_faces)
 	tree.quit(0 if _fail == 0 else 1)

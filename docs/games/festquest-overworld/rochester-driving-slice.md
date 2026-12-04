@@ -63,6 +63,17 @@ Sidewalks and curbs use CC0 concrete, and the resident terrain blends real grass
 and dirt scans. Texture detail fades with distance without changing collisions.
 The general highway and city-road mesh still uses the older geometry outside the pilot.
 
+**Editing a drivable junction:** With DEV TOOLS enabled, press **B**, **Tab**,
+then **Roads**. West Main × Fitzhugh exposes the four approaches’ shared lane width
+and markings. **Preview** changes only the diagram. **Save My Draft** stores an
+explicitly reloadable personal draft; other players and normal map loads ignore
+it. In the Godot editor, **Save Roads to Core** writes the versioned project
+asset. Leave and re-enter the map to drive that revision, without replacing a
+collider under a moving vehicle. The surrounding imported roads keep their
+original connections. Invalid files, mismatched import revisions and unsupported
+topology edits fall back to the shipped geometry. This is *not* a map-wide
+freehand road or parking-lot editor.
+
 Known zones inform the template palette, not exact reconstructions:
 [official zoning](https://www.cityofrochester.gov/departments/neighborhood-and-business-development/zoning-map)
 for use and mass, and the [City's 2019 corridor study, p. 28](https://www.cityofrochester.gov/sites/default/files/2025-11/2019%20Commercial%20Corridor%20Study%20FINAL.pdf#page=28)

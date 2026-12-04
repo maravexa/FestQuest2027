@@ -2,6 +2,7 @@
 ## not a claim about municipal survey dimensions. All points are map meters.
 extends RefCounted
 
+const SourceBinding = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
 const SIDEWALK_M := 2.1
 const CURB_WIDTH_M := 0.17
 const CURB_HEIGHT_M := 0.15
@@ -24,6 +25,7 @@ static func bake(rows: Array, patch: Dictionary, deck_at: Callable, terrain_at: 
 		if dir.length_squared() < 0.95 or point.distance_to(end) < 10.0:
 			return {}
 		arms.append({
+			"row": row, "end_is_b": cut.from_center, "source_length": Vector2(row[0],row[1]).distance_to(Vector2(row[2],row[3])),
 			"point": point,"dir": dir,"right": Vector2(-dir.y,dir.x),"length": point.distance_to(end),
 			"route": str(row[7]),"angle": fposmod(dir.angle(),TAU),"a_left": cut.left,"a_right": cut.right,
 			"corner_left": 0.0,"corner_right": 0.0
@@ -113,7 +115,7 @@ static func _strip(walk: PackedVector3Array, curb: PackedVector3Array, shoulders
 static func _section(arm: Dictionary, at: float, start: float, end: float, side: float,
 		deck_at: Callable, terrain_at: Callable) -> Array[Vector3]:
 	var outer_side: Vector2 = arm.right*side
-	var inner: Vector2 = arm.point+arm.dir*at+outer_side*VEHICLE_HALF_WIDTH_M
+	var inner: Vector2 = arm.point+arm.dir*at+outer_side*_half_width(arm,at)
 	var factor := smoothstep(0.0,END_TAPER_M,end-at)
 	var lip := CURB_HEIGHT_M*factor
 	var base := _height(arm,at,deck_at)
@@ -134,10 +136,15 @@ static func _crosswalk(out: PackedVector3Array, arm: Dictionary, deck_at: Callab
 	var a_height := _height(arm,1.1,deck_at)+0.035
 	var b_height := _height(arm,3.25,deck_at)+0.035
 	for i in range(-4,5):
-		var offset: Vector2 = arm.right*float(i)*0.82
+		var offset: Vector2 = arm.right*float(i)*minf(0.82, (_half_width(arm,1.1)-0.3)/4.5)
 		var half: Vector2 = arm.right*0.165
 		_quad(out,_xyz(a+offset-half,a_height),_xyz(b+offset-half,b_height),
 			_xyz(b+offset+half,b_height),_xyz(a+offset+half,a_height))
+
+
+static func _half_width(arm: Dictionary, station: float) -> float:
+	var to_end: float = (arm.length - station) / arm.source_length
+	return SourceBinding.half_width_at(arm.row, 1.0-to_end if arm.end_is_b else to_end)
 
 
 static func _height(arm: Dictionary, station: float, deck_at: Callable) -> float:

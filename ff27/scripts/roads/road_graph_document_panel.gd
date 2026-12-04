@@ -1,8 +1,9 @@
 ## Small Dev Build Mode panel for the first road authoring asset. It only reads
-## or writes authoring documents. No map collision/grid edits happen here.
+## or writes authoring documents. A Core edit applies at next map entry; private drafts never override gameplay.
 extends VBoxContainer
 
 const Codec = preload("res://ff27/scripts/roads/road_graph_document.gd")
+const Binding = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
 const Store = preload("res://ff27/scripts/roads/road_graph_document_store.gd")
 const PAINT_MODES := ["none", "center", "lane_lines", "edge_lines", "lane_and_edge_lines"]
 
@@ -16,13 +17,16 @@ var _width: SpinBox
 var _paint: OptionButton
 var _preview: RoadPreview
 var _save: Button
+var _draft_revision := ""
+var _load_draft: Button
+var _store_draft: Button
 
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 8)
 	_title = _label("Roads", UITextStandard.Role.SECTION)
 	_preview = RoadPreview.new()
-	_preview.custom_minimum_size.y = 192.0
+	_preview.custom_minimum_size.y = 144.0
 	add_child(_preview)
 
 	var fields := HBoxContainer.new()
@@ -54,10 +58,15 @@ func _ready() -> void:
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 8)
 	add_child(actions)
-	_button(actions, "Reload", _reload)
+	_button(actions, "Reload Core", _reload)
 	_button(actions, "Preview", _apply_preview)
 	_save = _button(actions, "Save Roads to Core", _save_to_core)
-	_save.tooltip_text = "Write the authoring asset. This does not replace live Rochester roads."
+	_save.tooltip_text = "Update the shared map on its next load. Current vehicles and colliders stay in place."
+	var drafts := HBoxContainer.new()
+	drafts.add_theme_constant_override("separation", 8)
+	add_child(drafts)
+	_load_draft = _button(drafts, "Load My Draft", _read_local)
+	_store_draft = _button(drafts, "Save My Draft", _write_local)
 	_status = _label("", UITextStandard.Role.BODY)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -71,6 +80,7 @@ func clear_source() -> void:
 	_source = {}
 	_graph = {}
 	_revision = ""
+	_draft_revision = ""
 	_store = null
 	if is_instance_valid(_preview):
 		_preview.show_bake({})
@@ -82,7 +92,7 @@ func open_source(source: Dictionary) -> void:
 		return
 	_source = source.duplicate(true)
 	_title.text = _source.label
-	_store = Store.new(_source.graph.map_id, _source.base_sha256)
+	_store = Store.new(_source.graph.map_id, _source.base_sha256, ProfileMgr.get_profile_dir() if ProfileMgr.has_profile() else "")
 	_reload()
 
 
@@ -92,17 +102,49 @@ func _reload() -> void:
 	var read: Dictionary = _store.load_core()
 	_revision = str(read.get("revision", ""))
 	_graph = read.graph if read.ok and read.found else _source.graph.duplicate(true)
+	var draft: Dictionary = _store.load_draft()
+	_draft_revision = str(draft.get("revision", ""))
+	_load_draft.disabled = not draft.ok or not draft.found
+	_store_draft.disabled = not draft.ok
+	_save.disabled = not read.ok or not OS.has_feature("editor")
+	if not _sync_controls():
+		_save.disabled = true
+		return
+	_status.text = "Core · changes apply on next map load." if read.ok else str(read.message)
+
+
+func _sync_controls() -> bool:
 	var profile: Dictionary = _graph.profiles.get(_source.profile_id, {})
 	if profile.is_empty():
-		_save.disabled = true
-		_status.text = "The saved graph has no editable profile for this preview."
+		_status.text = "The document has no editable profile for this junction."
 		_preview.show_bake({})
-		return
+		return false
 	_width.value = float(profile.lane_width_m)
 	_paint.selected = maxi(PAINT_MODES.find(profile.markings), 0)
-	_save.disabled = not read.ok
-	if _apply_preview():
-		_status.text = "Preview only. Live roads do not change." if read.ok else str(read.message)
+	return _apply_preview()
+
+
+func _read_local() -> void:
+	var read: Dictionary = _store.load_draft()
+	if not read.ok or not read.found:
+		_status.text = str(read.get("message", "No personal draft."))
+		return
+	_graph = read.graph
+	_draft_revision = read.revision
+	if _sync_controls():
+		_status.text = "Your draft · gameplay and Core are unchanged."
+
+
+func _write_local() -> void:
+	if not _apply_preview():
+		return
+	var saved: Dictionary = _store.save_draft(_graph, _draft_revision)
+	if not saved.ok:
+		_status.text = saved.message
+		return
+	_draft_revision = saved.revision
+	_load_draft.disabled = false
+	_status.text = "Draft saved privately · gameplay and Core are unchanged."
 
 
 func _apply_preview() -> bool:
@@ -115,6 +157,9 @@ func _apply_preview() -> bool:
 	var preview := Codec.encode(_source.graph.map_id, _source.base_sha256, candidate)
 	if not preview.ok:
 		_status.text = preview.message
+		return false
+	if not Binding.accepts_profile_edit(_source.graph, preview.graph):
+		_status.text = "This road document changes imported topology; only width and markings can be applied here."
 		return false
 	_graph = preview.graph
 	_preview.show_bake(preview.baked)
@@ -130,7 +175,7 @@ func _save_to_core() -> void:
 		_status.text = saved.message
 		return
 	_revision = saved.revision
-	_status.text = "Core asset saved. Live roads are unchanged." if saved.changed else "No Core asset changes to save."
+	_status.text = "Core saved · applies on next map load." if saved.changed else "No Core asset changes to save."
 
 
 func _label(text: String, role: int) -> Label:
