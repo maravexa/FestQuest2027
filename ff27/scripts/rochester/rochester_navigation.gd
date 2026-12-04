@@ -4,6 +4,7 @@ extends CanvasLayer
 const View = preload("res://ff27/scripts/rochester/rochester_map_view.gd")
 const LIGHT_PILOT := Vector2(5310.01, 1233.86)
 const LIGHT_PILOT_NAME := "I-490 Light Pilot · Upper Deck"
+const PARK_AVENUE_PILOT := Vector2(2150.62, 392.96)
 var _minimap: Control
 var _map_view: Control
 var _overlay: ColorRect
@@ -26,7 +27,7 @@ var _prior_pause: bool
 var _prior_mouse: Input.MouseMode
 
 
-func prepare(roads: Dictionary, districts: Array) -> void:
+func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2) -> void:
 	var cache := View.create_cache(roads)
 	layer = 60
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -105,14 +106,24 @@ func prepare(roads: Dictionary, districts: Array) -> void:
 	_map_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(_map_view)
 	center.pressed.connect(_map_view.center_on_player)
-	var actions := HBoxContainer.new()
-	actions.add_theme_constant_override("separation",8)
+	var actions := HFlowContainer.new()
+	actions.add_theme_constant_override("h_separation",8)
 	box.add_child(actions)
 	var pilot := Button.new()
 	pilot.text = "I-490 Light Pilot"
 	pilot.tooltip_text = "Mark the upper I-490 deck at the I-590/S-590 interchange."
 	pilot.pressed.connect(_choose_light_pilot)
 	actions.add_child(pilot)
+	var downtown := Button.new()
+	downtown.text = "West Main Playtest"
+	downtown.tooltip_text = "Mark the default playtest block at West Main and Fitzhugh."
+	downtown.pressed.connect(_choose_named_pilot.bind(playtest_point, "West Main Playtest"))
+	actions.add_child(downtown)
+	var park_ave := Button.new()
+	park_ave.text = "Park Ave Playtest"
+	park_ave.tooltip_text = "Mark the Park Avenue and Oxford Street building pilot."
+	park_ave.pressed.connect(_choose_named_pilot.bind(PARK_AVENUE_PILOT, "Park Ave Playtest"))
+	actions.add_child(park_ave)
 	_clear_waypoint_button = Button.new()
 	_clear_waypoint_button.text = "Clear Waypoint"
 	_clear_waypoint_button.pressed.connect(clear_waypoint)
@@ -126,7 +137,7 @@ func prepare(roads: Dictionary, districts: Array) -> void:
 	_waypoint_readout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_waypoint_readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	UITextStandard.attach(_waypoint_readout,UITextStandard.Role.BODY,{"outlined":true})
-	actions.add_child(_waypoint_readout)
+	box.add_child(_waypoint_readout)
 	var footer := Label.new()
 	footer.text = "Click to set a waypoint   ·   Drag to pan   ·   Scroll to zoom   ·   M / Esc to close"
 	footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -172,6 +183,13 @@ func _choose_light_pilot() -> void:
 		return
 	set_waypoint(LIGHT_PILOT,LIGHT_PILOT_NAME,true)
 	_map_view.center_on(LIGHT_PILOT)
+
+
+func _choose_named_pilot(point: Vector2, label: String) -> void:
+	if not _open or _travel_busy:
+		return
+	set_waypoint(point, label)
+	_map_view.center_on(point)
 
 
 func set_waypoint(point: Vector2, label := "", upper_deck := false) -> bool:

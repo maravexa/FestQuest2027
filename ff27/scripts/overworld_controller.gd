@@ -250,6 +250,8 @@ func _spawn_player_at_map_start() -> void:
 	var active_map: OverworldMap = MapContext.instance.active_map if MapContext.instance else null
 	if active_map:
 		player.global_transform = active_map.get_default_spawn()
+		if active_map.has_method("get_default_camera_yaw"):
+			player.camera_gimbal.rotation.y = active_map.call("get_default_camera_yaw")
 	else:
 		push_warning("OverworldController: no active map found; player keeps its scene spawn.")
 

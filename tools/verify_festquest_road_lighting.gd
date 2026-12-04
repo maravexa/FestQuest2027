@@ -43,16 +43,48 @@ func _run() -> void:
 	clock.set_time_paused(true)
 	clock.skip_to_phase(&"noon")
 	await tree.process_frame
-	_check("six deterministic I-490 fixtures with a three-SpotLight budget",
-		lighting._fixtures.size() == 6 and lighting._spots.size() == 3)
-	if lighting._fixtures.is_empty():
+	var bridge: Array = lighting._fixtures.filter(func(f: Dictionary) -> bool: return f.street == "I-490")
+	var downtown: Array = lighting._fixtures.filter(func(f: Dictionary) -> bool: return f.street == "West Main Street")
+	_check("six I-490 fixtures and local West Main fixtures share one three-spot pool",
+		bridge.size() == 6 and downtown.size() == 3 and lighting._spots.size() == 3)
+	if bridge.is_empty() or downtown.is_empty():
 		tree.quit(1)
 		return
 	var initial_nodes: Array = lighting._spots.duplicate()
 	var cells: Dictionary = lighting._fixture_cells
 	_check("visuals are at most two instanced batches per small cell",
-		cells.size() in [2, 3] and cells.values().all(func(node: Node3D) -> bool:
+		cells.size() in [3, 4, 5, 6] and cells.values().all(func(node: Node3D) -> bool:
 			return node.get_child_count() == 2 and node.get_child(0) is MultiMeshInstance3D))
+	var spawn: Vector3 = player.global_position
+	var sedan := map.get_node("Sedan") as Node3D
+	var bike := map.get_node("Motorcycle") as Node3D
+	var signpost := map.get_node_or_null("WestMainFitzhughStreetSign") as Node3D
+	_check("fresh Overworld start puts both rides and the Fitzhugh corner sign within sight",
+		spawn.distance_to(sedan.global_position) < 6.0 and spawn.distance_to(bike.global_position) < 13.0
+		and is_instance_valid(signpost) and spawn.distance_to(signpost.global_position) < 18.0
+		and player.camera_gimbal.global_basis.z.dot(sedan.global_basis.z) > 0.99)
+	var star := map.get_node_or_null("TimesSquareLandmark") as Node3D
+	await tree.physics_frame
+	var landmark_solid := false
+	if star != null:
+		var ray := PhysicsRayQueryParameters3D.create(star.global_position + Vector3.UP*15,
+			star.global_position + Vector3.UP*2, 1)
+		var hit := star.get_world_3d().direct_space_state.intersect_ray(ray)
+		landmark_solid = hit.get("collider") == star.get_node("LandmarkCollision")
+	_check("the identifiable, individually authored landmark is a reserved solid, not a random block",
+		star != null and star.get_meta("landmark_name") == "Times Square Building"
+		and star.get_node("FourFinCrown").multimesh.instance_count == 16 and landmark_solid)
+	var entrance_group: Array[Node] = map.find_children("Entrance_*", "Node3D", true, false)
+	_check("detailed CC0 street entrances load with the downtown building tiles",
+		entrance_group.size() >= 2 and entrance_group.all(func(entry: Node) -> bool:
+			return not entry.find_children("*", "MeshInstance3D", true, false).is_empty()))
+	clock.skip_to_phase(&"midnight")
+	lighting._refresh(spawn + Vector3.UP*2)
+	var lights_downtown := _count(lighting)
+	_check("downtown gets real night spots at the default spawn without a second pool",
+		lights_downtown == 3 and lighting._assignments.all(func(id: int) -> bool:
+			return id >= 0 and lighting._fixtures[id].street == "West Main Street"))
+	clock.skip_to_phase(&"noon")
 	var upper := Vector3(JUNCTION.x, map._deck_height(JUNCTION,1.0,"I-490"), JUNCTION.y)
 	var lower := Vector3(JUNCTION.x, map._deck_height(JUNCTION,0.0,"S-590"), JUNCTION.y)
 	player.global_position = upper + Vector3.UP*1.3

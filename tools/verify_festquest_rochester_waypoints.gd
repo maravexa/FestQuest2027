@@ -62,6 +62,15 @@ func _exercise() -> void:
 	await _key(KEY_M)
 	_press(nav._overlay,"Clear Waypoint")
 	_check("Clear removes the marker from both views", nav.waypoint_position() == Vector2.INF and nav._minimap._waypoint == Vector2.INF)
+	_press(nav._overlay,"West Main Playtest")
+	var foot := Vector2(map.get_default_spawn().origin.x, map.get_default_spawn().origin.z)
+	_check("West Main shortcut marks the exact fresh-playtest spawn without requiring dev mode",
+		nav.waypoint_position() == foot and not nav._upper_deck
+		and nav._waypoint_readout.text.contains("West Main Playtest") and not nav._fast_travel_button.visible)
+	_press(nav._overlay,"Park Ave Playtest")
+	_check("Park Ave shortcut selects the separate Park and Oxford block",
+		nav.waypoint_position() == Nav.PARK_AVENUE_PILOT and not nav._upper_deck
+		and nav._waypoint_readout.text.contains("Park Ave Playtest"))
 	_press(nav._overlay,"I-490 Light Pilot")
 	_check("named pilot selects and centers on the signed upper deck", nav.waypoint_position() == Nav.LIGHT_PILOT
 		and nav._upper_deck and nav._waypoint_readout.text.contains("Upper Deck") and not nav._fast_travel_button.visible)
@@ -105,6 +114,18 @@ func _exercise() -> void:
 	_check("successful warp resets movement and clears the used waypoint",
 		nav.waypoint_position() == Vector2.INF and player.is_input_enabled()
 		and Vector2(player.velocity.x,player.velocity.z).is_zero_approx() and build.active)
+	await _key(KEY_M)
+	_press(nav._overlay,"Park Ave Playtest")
+	nav._fast_travel_button.pressed.emit()
+	await _wait_travel(nav)
+	_check("named Park Ave playtest lands near the Oxford intersection in Dev Mode",
+		not nav.is_map_open() and Vector2(player.global_position.x,player.global_position.z).distance_to(Nav.PARK_AVENUE_PILOT) < 3.2)
+	await _key(KEY_M)
+	_press(nav._overlay,"West Main Playtest")
+	nav._fast_travel_button.pressed.emit()
+	await _wait_travel(nav)
+	_check("named West Main playtest lands back by the default spawn in Dev Mode",
+		not nav.is_map_open() and Vector2(player.global_position.x,player.global_position.z).distance_to(foot) < 3.2)
 	await _key(KEY_M)
 	nav.set_waypoint(Vector2(-48,-151))
 	nav._fast_travel_button.pressed.emit()

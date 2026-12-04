@@ -1,9 +1,12 @@
 # Rochester driving slice
 
 From the full FestQuest title screen, select **Enter the Overworld**. The first run opens
-the existing Character Creator; select **Start Game**. The spawn is downtown, just
-north of I-490 near South Fitzhugh Street. Walk beside the sedan or motorcycle and
-press **E**. Use **W/A/S/D** for throttle, steering, and brake/reverse, **Space** for the
+the existing Character Creator; select **Start Game**. A new game starts on the west
+approach to **West Main Street and Fitzhugh**, facing the junction with the sedan and
+motorcycle within a few steps. Existing saves keep their saved positions; use
+**M → West Main Playtest** to mark the block, or enable **B** first to fast-travel
+there on foot. Look for the corner street signs and the working streetlights at night.
+Walk beside either vehicle and press **E**. Use **W/A/S/D** for throttle, steering, and brake/reverse, **Space** for the
 handbrake, and **E** to exit once stopped. Drive west to South Plymouth Avenue for the
 named eastbound ramp, or explore the cross-town road geometry. These are prototype vehicles,
 not simulations of suspension, transmissions, or motorcycle balance. Scroll the wheel
@@ -15,11 +18,12 @@ roads, and **Off road** where no mapped road surface matches. It does not enforc
 limits, add fines, or represent live or legal navigation guidance.
 Each occupied vehicle casts one forward light on the road.
 
-In the sedan, press **V** (the remappable **Cycle Camera View** action) to
+In the starter car, press **V** (the remappable **Cycle Camera View** action) to
 switch between chase and the left-seat cockpit view. Scroll in chase view to zoom;
 switching back restores your previous chase zoom. Both cameras use the same driving
-physics and speedometer. The current cockpit is part of the prototype car, not a
-factory-accurate Challenger. The motorcycle retains its chase camera.
+physics and speedometer. The starter car uses the [CC0 Spectral GT RS](https://github.com/JaronKBragg7337/spectral-gt-rs),
+with a working windshield view; it is a fictional sports car, not a Challenger.
+The motorcycle retains its chase camera.
 
 The top-left district strip and minimap sit below the full vitals stack and update in play. Use **M** for the larger **Rochester World Map**,
 then drag to pan, scroll to zoom, or select **Center on me**. **M** or **Esc** closes it.
@@ -43,6 +47,37 @@ ordinary driving. In normal play **Space** remains the handbrake.
 Use **Esc** from Rochester to enter The Younger Scrolls or Vampirates. **Return to
 Overworld** restores the Overworld checkpoint; use **I** to open the existing CyberGIRL
 mini-game launcher. The apartment remains usable from the dedicated FestQuest title button.
+
+## Streets and neighborhoods
+
+The default West Main/Fitzhugh playtest is one bounded, four-approach streetscape:
+smooth approaches, tapered edges, raised walkable sidewalks, painted crossings,
+a street-name sign, and three night streetlights. The existing overpass pilot
+reuses those same three light nodes when you're near it. Asphalt and sidewalks
+use separate collision; the general highway and city-road mesh still uses the
+older geometry outside the pilot.
+
+Known zones inform the template palette, not exact reconstructions:
+[official zoning](https://www.cityofrochester.gov/departments/neighborhood-and-business-development/zoning-map)
+for use and mass, and the [City's 2019 corridor study, p. 28](https://www.cityofrochester.gov/sites/default/files/2025-11/2019%20Commercial%20Corridor%20Study%20FINAL.pdf#page=28)
+for local character. Downtown gets Center City office and civic shells.
+**M → Park Ave Playtest** marks Park Avenue and Oxford Street, where houses with
+gable roofs dominate the test lots alongside a small storefront pocket. These
+are independently authored, deterministic game lots and building dimensions;
+no City parcel, footprint, or zoning geometries are redistributed. Several
+street-facing entries use an adapted [CC0 Poly Haven model](https://polyhaven.com/a/modular_urban_apartments_facade).
+
+Each pilot lot is validated by its entire transformed footprint against roads,
+sidewalk allowance, neighboring tiles, and reserved landmarks. The tile owns the
+batched visuals and the matching solid shell collision. Structural shadow
+casting follows video settings. Outside those pilots, generic city blocks use
+the same whole-footprint street clearance and solid shells, but remain simple
+non-shadowing stand-ins. The separately authored Times Square Building
+uses its Art Deco setbacks and four-fin skyline silhouette as landmarks, based on
+the [City DRI brief, p. 11](https://www.cityofrochester.gov/sites/default/files/2024-10/Rochester%20DRI%20Application_Round%208.pdf#page=12)
+and [building owner's gallery](https://www.timessquarebuilding.com/gallery-1);
+it is an exterior game interpretation, not a measured survey. Other landmark
+reservations still use placeholders.
 
 ## Data and attribution
 

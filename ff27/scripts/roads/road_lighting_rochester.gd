@@ -1,5 +1,5 @@
-## Rochester-only pilot. Authored westbound I-490 bridge span from the local
-## road pack, from the west viaduct approach through the S-590 undercrossing.
+## Rochester-only lighting pilot for downtown and the westbound I-490 bridge.
+## Both sites share one night-light budget.
 ## A later road graph baker can feed placements without changing the light pool.
 extends Node3D
 
@@ -7,10 +7,12 @@ const BRIDGE_PATH := [
 	Vector2(5185.21, 1189.05), Vector2(5243.26, 1209.82),
 	Vector2(5310.01, 1233.86), Vector2(5321.70, 1238.06)
 ]
+const WEST_MAIN_PATH := [
+	Vector2(-143.43, -268.78), Vector2(-88.06, -285.06), Vector2(-61.94, -292.81)
+]
 const LAMP_SPACING_M := 23.0
 const POLE_HEIGHT_M := 6.0
 const OUTREACH_M := 3.45
-const POLE_OFFSET_M := 4.80
 const SPOT_RANGE_M := 7.7
 const SPOT_ANGLE_DEG := 34.0
 const LIGHT_BUDGET := 3
@@ -38,7 +40,8 @@ func _start() -> void:
 	var map := get_parent()
 	if not is_instance_valid(map) or not map.has_method("is_content_ready") or not map.is_content_ready():
 		return
-	_build_bridge(map)
+	_build_path(map, BRIDGE_PATH, 1.0, "I-490", 4.8)
+	_build_path(map, WEST_MAIN_PATH, 0.0, "West Main Street", 6.5)
 	if _fixtures.is_empty():
 		return
 	_build_visuals()
@@ -61,25 +64,25 @@ func _start() -> void:
 	_link_clock()
 
 
-func _build_bridge(map: Node3D) -> void:
+func _build_path(map: Node3D, path: Array, level: float, street: String, offset: float) -> void:
 	var traversed := 0.0
 	# Offset the pattern so the production overpass lies in a light footprint.
 	var station := 17.0
-	for i in range(1, BRIDGE_PATH.size()):
-		var a: Vector2 = BRIDGE_PATH[i - 1]
-		var b: Vector2 = BRIDGE_PATH[i]
+	for i in range(1, path.size()):
+		var a: Vector2 = path[i - 1]
+		var b: Vector2 = path[i]
 		var length := a.distance_to(b)
 		var across := (b - a).normalized().orthogonal()
 		while station < traversed + length:
 			var p := a.lerp(b, (station - traversed)/length)
-			var deck_y: float = map._deck_height(p, 1.0, "I-490")
+			var deck_y: float = map._deck_height(p, level, street)
 			var target := Vector3(p.x, deck_y, p.y)
-			if map.street_at(target) == "I-490":
+			if map.street_at(target) == street:
 				var outward := Vector3(across.x, 0, across.y)
-				var base := target + outward*POLE_OFFSET_M
+				var base := target + outward*offset
 				var head := base + Vector3.UP*POLE_HEIGHT_M - outward*OUTREACH_M
 				var cell := Vector2i(floori(base.x/CELL_M), floori(base.z/CELL_M))
-				_fixtures.append({"base": base, "head": head, "outward": outward, "cell": cell})
+				_fixtures.append({"base": base, "head": head, "outward": outward, "cell": cell, "street": street})
 			station += LAMP_SPACING_M
 		traversed += length
 

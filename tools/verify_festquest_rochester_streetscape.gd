@@ -1,0 +1,118 @@
+## Real prepared West Main/Fitzhugh tile, footpath support, and end isolation.
+extends "res://tools/verify_festquest_rochester.gd"
+
+const Patch = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
+const Street = preload("res://ff27/scripts/roads/rochester_streetscape.gd")
+
+
+func _exercise() -> void:
+	var tree := get_tree()
+	var boot := Time.get_ticks_msec()
+	tree.current_scene = null
+	tree.change_scene_to_file("res://ff27/scenes/main_menu.tscn")
+	await tree.scene_changed
+	_press(tree.current_scene, "Enter the Overworld")
+	await tree.scene_changed
+	_press(tree.current_scene, "Start Game")
+	await tree.scene_changed
+	var shell := tree.current_scene
+	var router := shell.get_node("MapRouter") as MapRouter
+	while router.current_map_id != &"fq_rochester" or router._transitioning:
+		if Time.get_ticks_msec()-boot > 45_000:
+			_check("production menu reaches Rochester", false)
+			tree.quit(1)
+			return
+		await tree.process_frame
+	var map: Node3D = MapContext.instance.active_map
+	var cell: Node3D = map._loaded.get(Patch.TILE)
+	var baked: Dictionary = map._west_main_streetscape
+	_check("production Rochester bakes four sidewalk corners at West Main and Fitzhugh",
+		baked.get("corners",0) == 4 and is_instance_valid(cell) and cell.has_node("RochesterSidewalkCollider"))
+	if baked.is_empty() or not is_instance_valid(cell):
+		tree.quit(1)
+		return
+	var curb: MeshInstance3D = cell.get_node("RochesterCurbs")
+	_check("curbs have physical-looking vertical depth but no blocking wall collider",
+		curb.mesh.get_aabb().size.y > 0.26 and curb.get_child_count() == 0)
+	var walk: StaticBody3D = cell.get_node("RochesterSidewalkCollider")
+	var top: ConcavePolygonShape3D = walk.get_child(0).shape
+	var contact_count: int = baked.walks.size()+baked.shoulders.size()
+	_check("one top-only sidewalk collision body contains sidewalks and graded shoulders",
+		not top.backface_collision and top.get_faces().size() == contact_count
+		and walk.is_in_group("rochester_ground_surface") and walk.is_in_group("rochester_sidewalk_surface"))
+	var visible_triangles := 0
+	for part in ["walks","curbs","shoulders","scoring","crossings"]:
+		visible_triangles += int(baked[part].size())/3
+	_check("one tile adds only %d local triangles, with four painted crosswalks" % visible_triangles,
+		visible_triangles <= 1800 and baked.crossings.size() == 4*9*6)
+	_check("crosswalks are a paint layer and never a separate driving surface",
+		cell.get_node("RochesterCrosswalks").get_child_count() == 0)
+	await tree.physics_frame
+	await tree.physics_frame
+	var supported := 0
+	var road_supported := 0
+	var shoulders_supported := 0
+	var least_rise := INF
+	var greatest_rise := -INF
+	var outer_corners := 0
+	for arm: Dictionary in baked.arms:
+		var along: Vector2 = arm.dir
+		var right: Vector2 = arm.right
+		var center: Vector2 = arm.point+along*6.0
+		var deck: float = map._deck_height(center,0.0,arm.route)
+		var asphalt := _ray(map,center,deck)
+		road_supported += int(not asphalt.is_empty() and asphalt.collider.is_in_group("rochester_road_surface"))
+		for side in [-1.0,1.0]:
+			var path_start: float = arm.corner_left if side < 0.0 else arm.corner_right
+			for advance in [0.5,1.9,4.25,7.1,11.0]:
+				var p: Vector2 = arm.point+along*(path_start+advance)
+				var height: float = map._deck_height(p,0.0,arm.route)
+				var sidewalk := _ray(map,p+right*side*(Street.VEHICLE_HALF_WIDTH_M+0.8),height)
+				if not sidewalk.is_empty() and sidewalk.collider.is_in_group("rochester_sidewalk_surface"):
+					supported += 1
+					least_rise = minf(least_rise,sidewalk.position.y-height)
+					greatest_rise = maxf(greatest_rise,sidewalk.position.y-height)
+			var skirt := _ray(map,center+right*side*(Street.VEHICLE_HALF_WIDTH_M+2.35),deck)
+			shoulders_supported += int(not skirt.is_empty() and skirt.collider.is_in_group("rochester_ground_surface"))
+			var base: Vector2 = arm.point+along*(path_start+0.28)
+			var near_y: float = map._deck_height(base,0.0,arm.route)
+			var near := _ray(map,base+right*side*(Street.VEHICLE_HALF_WIDTH_M+1.2),near_y)
+			outer_corners += int(not near.is_empty() and near.collider.is_in_group("rochester_sidewalk_surface"))
+	_check("all 40 sampled footpath points support walking with %.3f to %.3f m rise" % [least_rise,greatest_rise],
+		supported == 40 and least_rise > 0.09 and greatest_rise < 0.22)
+	_check("eight near-corner footpath ports and all four asphalt arms have separate solid support",
+		outer_corners == 8 and road_supported == 4)
+	_check("graded shoulders connect to supported walkable terrain at every sampled side", shoulders_supported == 8)
+	var pilot_tiles := 0
+	for tile: Vector2i in map._loaded:
+		pilot_tiles += int(map._loaded[tile].has_node("RochesterSidewalk"))
+	_check("only the one West Main pilot cell carries the new component", pilot_tiles == 1)
+	await _capture(map,shell)
+	tree.quit(0 if _fail == 0 else 1)
+
+
+func _ray(map: Node3D, point: Vector2, height: float) -> Dictionary:
+	var q := PhysicsRayQueryParameters3D.create(Vector3(point.x,height+1.0,point.y),
+		Vector3(point.x,height-1.1,point.y),1,[MapContext.instance.player.get_rid(),map.get_node("Sedan").get_rid(),map.get_node("Motorcycle").get_rid()])
+	return map.get_world_3d().direct_space_state.intersect_ray(q)
+
+
+func _capture(map: Node3D, shell: Node) -> void:
+	if OS.get_environment("FQ_STREETSCAPE_CAPTURE") != "1":
+		return
+	var controller := shell.get_node("OverworldController")
+	for i in range(180):
+		if not controller._booting and not controller._loading_screen.is_active():
+			break
+		await get_tree().process_frame
+	var camera := Camera3D.new()
+	camera.fov = 64.0
+	map.add_child(camera)
+	camera.position = Vector3(-105.0,map.elevation_at(-105.0,-272.5)+2.6,-272.5)
+	camera.look_at(Vector3(-83.0,map.elevation_at(-83.0,-283.0)+0.7,-283.0))
+	camera.make_current()
+	for i in range(8):
+		await RenderingServer.frame_post_draw
+	var shot := get_viewport().get_texture().get_image()
+	_check("streetscape captured from the actual West Main map at " + str(shot.get_size()),
+		shot.save_png(OS.get_environment("FQ_CONTRACT_USER_ROOT")+"/west-main-streetscape.png") == OK)

@@ -130,6 +130,8 @@ func _swap_map(scene: PackedScene, map_id: StringName, spawn_name: StringName) -
 	if ctx and ctx.player and new_map:
 		ctx.player.velocity = Vector3.ZERO
 		ctx.player.global_transform = new_map.get_spawn(spawn_name)
+		if spawn_name == &"" and new_map.has_method("get_default_camera_yaw"):
+			ctx.player.camera_gimbal.rotation.y = new_map.call("get_default_camera_yaw")
 
 	# Re-resolve the seam and fan the refresh out to the shell systems.
 	if ctx:

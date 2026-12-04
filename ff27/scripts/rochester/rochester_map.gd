@@ -5,10 +5,13 @@ const Navigation = preload("res://ff27/scripts/rochester/rochester_navigation.gd
 const DevTravel = preload("res://ff27/scripts/rochester/rochester_dev_travel.gd")
 const DriveReadout = preload("res://ff27/scripts/rochester/rochester_drive_readout.gd")
 const PostedLimits = preload("res://ff27/scripts/rochester/rochester_posted_limits.gd")
+const Streetscape = preload("res://ff27/scripts/roads/rochester_streetscape.gd")
 const JunctionPatch = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
 const TerrainGrade = preload("res://ff27/scripts/rochester/rochester_terrain_grade.gd")
+const BuildingPilot = preload("res://ff27/scripts/rochester/rochester_building_pilot.gd")
 const FarTerrain = preload("res://ff27/scripts/rochester/rochester_far_terrain.gdshader")
 const Vehicle = preload("res://ff27/scripts/rochester/rochester_vehicle.gd")
+const TimesSquare = preload("res://ff27/scripts/rochester/rochester_times_square.gd")
 const GIS_PATH := "res://ff27/data/rochester/rochester.gis.gz"
 const MAX_GIS_BYTES := 15 * 1024 * 1024
 const STEP := 16.0
@@ -19,7 +22,11 @@ const DX := 9216.0
 const DZ := 6144.0
 const GRID_WIDTH := 1153
 const GRID_HEIGHT := 769
-const DOWNTOWN_SPAWN := Vector2(-52.0, -146.0)
+# West Main's west approach: foot on the south walk, rides in the eastbound lane.
+const DOWNTOWN_SPAWN := Vector2(-109.7, -273.3)
+const DOWNTOWN_SEDAN := Vector2(-111.4, -275.9)
+const DOWNTOWN_MOTORCYCLE := Vector2(-118.5, -273.8)
+const DOWNTOWN_HEADING := Vector2(55.37, -16.28)
 
 # Authored game districts and approximate landmark locations, not copied municipal polygons.
 const DISTRICTS := [
@@ -42,11 +49,13 @@ const LANDMARKS := [
 	[Vector2(466, -338), Vector3(38, 119, 32), "The Metropolitan"],
 	[Vector2(-533, -956), Vector3(32, 103, 36), "Kodak Tower"],
 	[Vector2(109, -72), Vector3(34, 64, 24), "Gannett Building"],
+	[TimesSquare.CENTER, TimesSquare.BASE, TimesSquare.TITLE],
 ]
 
 @export var enable_west_main_junction_proof := true
 
 var _west_main_patch: Dictionary = {}
+var _west_main_streetscape: Dictionary = {}
 var _heights: PackedByteArray
 var _roads: Dictionary
 var _loaded: Dictionary = {}
@@ -63,6 +72,7 @@ var _road_material: StandardMaterial3D
 var _edge_material: StandardMaterial3D
 var _mark_material: StandardMaterial3D
 var _building_material: StandardMaterial3D
+var _building_pilot := BuildingPilot.new()
 var _rides: Array[CharacterBody3D] = []
 var _occupied: CharacterBody3D
 var _drive_prompt: Label
@@ -96,7 +106,10 @@ func _ready() -> void:
 	_grade = TerrainGrade.new()
 	_grade.build(_roads,elevation_at,_deck_height)
 	if enable_west_main_junction_proof:
-		_west_main_patch = JunctionPatch.prepare(_roads.get(_key(JunctionPatch.TILE), []), _deck_height)
+		var local_rows: Array = _roads.get(_key(JunctionPatch.TILE), [])
+		_west_main_patch = JunctionPatch.prepare(local_rows, _deck_height)
+		_west_main_streetscape = Streetscape.bake(local_rows,_west_main_patch,_deck_height,Callable(_grade,"sample"))
+	_building_pilot.prepare(_roads, _west_main_patch.get("outline", PackedVector3Array()), LANDMARKS, _grade.sample)
 	_make_far_ground()
 	_make_landmarks()
 	_requeue(DOWNTOWN_SPAWN)
@@ -104,13 +117,15 @@ func _ready() -> void:
 	for i in range(mini(9, _queue.size())):
 		_load_tile(_queue.pop_front())
 	_sync_ground_cover()
-	_make_vehicle(Vector2(-53, -140), false)
-	_make_vehicle(Vector2(-53, -133), true)
+	_make_vehicle(DOWNTOWN_SEDAN, false)
+	_make_vehicle(DOWNTOWN_MOTORCYCLE, true)
+	if not _west_main_patch.is_empty():
+		_make_downtown_corner_sign()
 	_build_drive_hud()
 	_navigation = Navigation.new()
 	_navigation.name = "RochesterNavigation"
 	add_child(_navigation)
-	_navigation.prepare(_roads, DISTRICTS)
+	_navigation.prepare(_roads, DISTRICTS, DOWNTOWN_SPAWN)
 	_ready_tiles = true
 
 
@@ -137,7 +152,53 @@ func is_content_ready() -> bool:
 
 func get_default_spawn() -> Transform3D:
 	var p := DOWNTOWN_SPAWN
-	return Transform3D(Basis.IDENTITY, Vector3(p.x, elevation_at(p.x, p.y) + 1.55, p.y))
+	# Leave the player root unrotated (the camera rig owns look yaw), and
+	# start above either the walk surface or the legacy terrain fallback.
+	return Transform3D(Basis.IDENTITY, Vector3(p.x, elevation_at(p.x, p.y) + 2.15, p.y))
+
+
+func get_default_camera_yaw() -> float:
+	return atan2(-DOWNTOWN_HEADING.x, -DOWNTOWN_HEADING.y)
+
+
+func _make_downtown_corner_sign() -> void:
+	var p := Vector2(-95.8, -274.5)
+	var signpost := Node3D.new()
+	signpost.name = "WestMainFitzhughStreetSign"
+	signpost.position = Vector3(p.x, elevation_at(p.x, p.y), p.y)
+	add_child(signpost)
+	_add_corner_sign_box(signpost, Vector3(0.09, 3.45, 0.09), Vector3(0, 1.72, 0), Color(0.45, 0.48, 0.51))
+	_add_corner_sign_blade(signpost, "W MAIN ST", 3.10, 0.285)
+	_add_corner_sign_blade(signpost, "S FITZHUGH ST", 2.77, 0.285 + PI / 2.0)
+
+
+func _add_corner_sign_blade(parent: Node3D, title: String, height: float, yaw: float) -> void:
+	var blade := Node3D.new()
+	blade.position.y = height
+	blade.rotation.y = yaw
+	parent.add_child(blade)
+	_add_corner_sign_box(blade, Vector3(1.47, 0.28, 0.065), Vector3.ZERO, Color(0.055, 0.28, 0.18))
+	for side: float in [-1.0, 1.0]:
+		var label := Label3D.new()
+		label.text = title
+		label.position.z = side * 0.035
+		label.rotation.y = 0.0 if side > 0.0 else PI
+		label.font_size = 52
+		label.pixel_size = 0.0036
+		label.outline_size = 0
+		label.shaded = true
+		blade.add_child(label)
+
+
+func _add_corner_sign_box(parent: Node3D, size: Vector3, position: Vector3, color: Color) -> void:
+	var piece := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh.material = _material(color)
+	piece.mesh = mesh
+	piece.position = position
+	piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(piece)
 
 
 func fog_override() -> Dictionary:
@@ -323,8 +384,8 @@ func fast_travel_dev_on_foot(point: Vector2, upper_deck: bool) -> String:
 
 
 func dev_landing_visual_clear(point: Vector2, radius: float) -> bool:
-	# Rochester placeholder buildings are rendered instances without colliders.
-	# Include their authored boxes in landing safety without changing play physics.
+	# Landmark and old city visuals have no colliders; the clearance probe
+	# handles them explicitly. The pilot uses actual streamed static shapes.
 	for row: Array in LANDMARKS:
 		var extent := Vector2(row[1].x,row[1].z)*0.5+Vector2.ONE*radius
 		if Rect2(row[0]-extent,extent*2.0).has_point(point):
@@ -335,18 +396,16 @@ func dev_landing_visual_clear(point: Vector2, radius: float) -> bool:
 			var cell: Node3D = _loaded.get(tile+Vector2i(x,z))
 			if not is_instance_valid(cell):
 				continue
-			for child in cell.get_children():
-				# Only the placeholder city blocks are batched as direct children.
-				if not child is MultiMeshInstance3D or child.multimesh == null:
-					continue
-				for i in range(child.multimesh.instance_count):
-					var local: Transform3D = child.multimesh.get_instance_transform(i)
-					var pos: Vector3 = child.to_global(local.origin)
-					var size := local.basis.get_scale()
-					var extent := Vector2(size.x,size.z)*0.5+Vector2.ONE*radius
-					var center := Vector2(pos.x,pos.z)
-					if Rect2(center-extent,extent*2.0).has_point(point):
-						return false
+			var child := cell.get_node_or_null("RochesterLegacyCityBlocks") as MultiMeshInstance3D
+			if child == null or child.multimesh == null:
+				continue
+			for local: Transform3D in child.get_meta("authored_blocks", []):
+				var pos: Vector3 = child.to_global(local.origin)
+				var size := local.basis.get_scale()
+				var extent := Vector2(size.x,size.z)*0.5+Vector2.ONE*radius
+				var center := Vector2(pos.x,pos.z)
+				if Rect2(center-extent,extent*2.0).has_point(point):
+					return false
 	return true
 
 
@@ -520,7 +579,10 @@ func _load_tile(tile: Vector2i) -> void:
 	_make_near_ground(root,tile,divisions)
 	var rows: Array = _roads.get(_key(tile), [])
 	_make_roads(root, rows, origin, _west_main_patch if tile == JunctionPatch.TILE else {})
-	_make_city_blocks(root, tile, rows, origin)
+	if tile == JunctionPatch.TILE and not _west_main_streetscape.is_empty():
+		_make_streetscape(root,origin)
+	_make_city_blocks(root, tile, origin)
+	_building_pilot.mount_tile(root, tile)
 	add_child(root)
 	_loaded[tile] = root
 	_ground_cover.set_pixel(tile.x+36,tile.y+24,Color.WHITE)
@@ -656,7 +718,8 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary) 
 		var route := str(row[7])
 		var signed := route.begins_with("I-") or route.begins_with("S-")
 		var elevated := maxf(float(row[4]),float(row[5])) > 0.1
-		var pieces := maxi(1, ceili(distance/6.0))
+		var spacing := Streetscape.ROAD_STEP_M if not cut.is_empty() and not _west_main_streetscape.is_empty() else 6.0
+		var pieces := maxi(1, ceili(distance/spacing))
 		for k in range(pieces):
 			var t0 := float(k)/pieces
 			var t1 := float(k+1)/pieces
@@ -705,6 +768,41 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary) 
 		_add_mesh(root, fascia.commit(), _edge_material, false).name = "RochesterDeckEdges"
 	if painted > 0:
 		_add_mesh(root, marks.commit(), _mark_material, false).name = "RochesterLanePaint"
+
+
+func _make_streetscape(root: Node3D, origin: Vector2) -> void:
+	var shift := Vector3(origin.x,0,origin.y)
+	var contacts := PackedVector3Array()
+	for part in [
+		["walks","RochesterSidewalk",Color(0.48,0.51,0.53),true],
+		["curbs","RochesterCurbs",Color(0.71,0.73,0.73),false],
+		["shoulders","RochesterSidewalkShoulder",Color(0.32,0.36,0.33),true],
+		["scoring","RochesterSidewalkJoints",Color(0.38,0.41,0.42),false],
+		["crossings","RochesterCrosswalks",Color(0.88,0.87,0.77),false]
+	]:
+		var faces: PackedVector3Array = _west_main_streetscape[part[0]]
+		if faces.is_empty():
+			continue
+		var tool := SurfaceTool.new()
+		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for vertex: Vector3 in faces:
+			tool.add_vertex(vertex-shift)
+			if part[3]:
+				contacts.append(vertex-shift)
+		tool.generate_normals()
+		tool.index()
+		_add_mesh(root,tool.commit(),_material(part[2]),false).name = part[1]
+	if not contacts.is_empty():
+		var body := StaticBody3D.new()
+		body.name = "RochesterSidewalkCollider"
+		body.add_to_group("rochester_ground_surface")
+		body.add_to_group("rochester_sidewalk_surface")
+		var shape := CollisionShape3D.new()
+		var top := ConcavePolygonShape3D.new()
+		top.set_faces(contacts)
+		shape.shape = top
+		body.add_child(shape)
+		root.add_child(body)
 
 
 func _deck_height(p: Vector2, level: float, route: String) -> float:
@@ -772,45 +870,91 @@ func _add_mesh(root: Node3D, mesh: ArrayMesh, material: Material, collide: bool,
 	return instance
 
 
-func _make_city_blocks(root: Node3D, id: Vector2i, rows: Array, origin: Vector2) -> void:
+func _make_city_blocks(root: Node3D, id: Vector2i, origin: Vector2) -> void:
 	if (origin + Vector2(128,128)).distance_to(Vector2(350,-350)) > 1500.0:
 		return
-	var t: Array[Transform3D] = []
+	var transforms: Array[Transform3D] = []
+	var placed: Array[Rect2] = []
+	# Candidates are inset 16 m, but a neighbor road (+ its shoulders) may
+	# still reach a corner. Index nearby rows once per tile, not per candidate.
+	var nearby: Array = []
+	for x in range(-1,2):
+		for z in range(-1,2):
+			for row: Array in _roads.get(_key(id + Vector2i(x,z)), []):
+				var a := Vector2(float(row[0]), float(row[1]))
+				var b := Vector2(float(row[2]), float(row[3]))
+				var radius := float(row[6]) + BuildingPilot.WALK_AND_BUFFER_M
+				nearby.append([a, b, radius, Rect2(a.min(b),(b-a).abs()).grow(radius)])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(id)
 	for i in range(36):
 		var p := Vector2(rng.randf_range(16,240), rng.randf_range(16,240))
 		var world := p + origin
+		var h := rng.randf_range(6, 31)
+		var size := Vector3(rng.randf_range(8,21), h, rng.randf_range(8,21))
+		var extent := Vector2(size.x, size.z) * 0.5
+		var bounds := Rect2(world-extent,extent*2.0)
 		if world.distance_to(DOWNTOWN_SPAWN) < 42.0:
 			continue
-		var clear := true
-		for row: Array in rows:
-			var a := Vector2(float(row[0]), float(row[1]))
-			var b := Vector2(float(row[2]), float(row[3]))
-			if world.distance_to(Geometry2D.get_closest_point_to_segment(world, a, b)) < 19.0:
-				clear = false
-				break
-		if not clear:
+		if BuildingPilot.reserved_for_pilot(world, extent) or BuildingPilot.reserved_for_landmark(world, extent, LANDMARKS):
 			continue
-		var h := rng.randf_range(6, 31)
-		var basis := Basis.IDENTITY.scaled(Vector3(rng.randf_range(8,21),h,rng.randf_range(8,21)))
-		t.append(Transform3D(basis, Vector3(p.x,elevation_at(world.x,world.y)+h/2,p.y)))
-	if not t.is_empty():
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = BoxMesh.new()
-		mm.instance_count = t.size()
-		for i: int in range(t.size()):
-			mm.set_instance_transform(i,t[i])
-		var mi := MultiMeshInstance3D.new()
-		mi.multimesh = mm
-		mi.material_override = _building_material
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		root.add_child(mi)
+		if placed.any(func(other: Rect2) -> bool: return bounds.intersects(other,true)):
+			continue
+		var corners := BuildingPilot.corners(world, extent*2.0, 0.0)
+		var blocked := false
+		for row: Array in nearby:
+			if bounds.intersects(row[3],true) and BuildingPilot.overlaps_capsule(corners,row[0],row[1],row[2]):
+				blocked = true
+				break
+		if blocked:
+			continue
+		placed.append(bounds)
+		var high := elevation_at(world.x,world.y)
+		var low := high
+		for corner: Vector2 in corners:
+			var y := elevation_at(corner.x,corner.y)
+			high = maxf(high,y)
+			low = minf(low,y)
+		low -= 0.6
+		size.y = high+h-low
+		transforms.append(Transform3D(Basis.IDENTITY.scaled(size), Vector3(p.x,low+size.y*0.5,p.y)))
+	if transforms.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = BoxMesh.new()
+	mm.instance_count = transforms.size()
+	var body := StaticBody3D.new()
+	body.name = "RochesterLegacyBuildingCollider"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	body.add_to_group("rochester_legacy_building_surface")
+	for i in transforms.size():
+		var form := transforms[i]
+		mm.set_instance_transform(i,form)
+		var shape := BoxShape3D.new()
+		shape.size = form.basis.get_scale()
+		var proxy := CollisionShape3D.new()
+		proxy.position = form.origin
+		proxy.shape = shape
+		body.add_child(proxy)
+	var mi := MultiMeshInstance3D.new()
+	mi.name = "RochesterLegacyCityBlocks"
+	# Draw transforms aren't available from a headless MultiMesh.
+	mi.set_meta("authored_blocks", transforms)
+	mi.multimesh = mm
+	mi.material_override = _building_material
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+	root.add_child(body)
 
 
 func _make_landmarks() -> void:
 	for row: Array in LANDMARKS:
+		if row[2] == TimesSquare.TITLE:
+			var center := TimesSquare.CENTER
+			add_child(TimesSquare.build(elevation_at(center.x, center.y)))
+			continue
 		var p: Vector2 = row[0]
 		var size: Vector3 = row[1]
 		var mi := MeshInstance3D.new()
@@ -837,7 +981,7 @@ func _make_vehicle(p: Vector2, motorcycle: bool) -> void:
 	ride.world_map = self
 	ride.motorcycle = motorcycle
 	ride.name = "Motorcycle" if motorcycle else "Sedan"
-	ride.position = Vector3(p.x, elevation_at(p.x,p.y)+0.45, p.y)
-	ride.rotation.y = PI + 0.25
+	ride.position = Vector3(p.x, _deck_height(p, 0.0, "West Main Street") + 0.5, p.y)
+	ride.rotation.y = get_default_camera_yaw()
 	add_child(ride)
 	_rides.append(ride)

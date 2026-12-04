@@ -1,0 +1,169 @@
+## The West Main / Fitzhugh block only. Widths are illustrative local profiles,
+## not a claim about municipal survey dimensions. All points are map meters.
+extends RefCounted
+
+const SIDEWALK_M := 2.1
+const CURB_WIDTH_M := 0.17
+const CURB_HEIGHT_M := 0.15
+const SHOULDER_M := 0.65
+const VEHICLE_HALF_WIDTH_M := 4.2
+const ROAD_STEP_M := 2.0
+const SIDEWALK_STEP_M := 2.15
+const END_TAPER_M := 2.6
+
+static func bake(rows: Array, patch: Dictionary, deck_at: Callable, terrain_at: Callable) -> Dictionary:
+	if patch.get("cuts",{}).size() != 4:
+		return {}
+	var arms: Array[Dictionary] = []
+	for index: int in patch.cuts:
+		var row: Array = rows[index]
+		var cut: Dictionary = patch.cuts[index]
+		var end := Vector2(float(row[2]),float(row[3])) if cut.from_center else Vector2(float(row[0]),float(row[1]))
+		var point: Vector2 = cut.point
+		var dir := point.direction_to(end)
+		if dir.length_squared() < 0.95 or point.distance_to(end) < 10.0:
+			return {}
+		arms.append({
+			"point": point,"dir": dir,"right": Vector2(-dir.y,dir.x),"length": point.distance_to(end),
+			"route": str(row[7]),"angle": fposmod(dir.angle(),TAU),"a_left": cut.left,"a_right": cut.right,
+			"corner_left": 0.0,"corner_right": 0.0
+		})
+	arms.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return a.angle < b.angle)
+	var walks := PackedVector3Array()
+	var curb := PackedVector3Array()
+	var shoulders := PackedVector3Array()
+	var scoring := PackedVector3Array()
+	var crossings := PackedVector3Array()
+	var corner_count := 0
+	for i in range(arms.size()):
+		var a: Dictionary = arms[i]
+		var b: Dictionary = arms[(i+1)%arms.size()]
+		var va := _xz(a.a_right)
+		var vb := _xz(b.a_left)
+		# Solve a single outer corner from the intersection of the two sidewalk
+		# outside edges. Trim both approaches to that exact corner so they don't
+		# overlap with each other or leave an open diagonal across the footpath.
+		var outer: Variant = Geometry2D.line_intersects_line(
+			va+a.right*SIDEWALK_M,a.dir,vb-b.right*SIDEWALK_M,b.dir)
+		if outer == null:
+			return {}
+		var sa: float = a.dir.dot(outer-va)
+		var sb: float = b.dir.dot(outer-vb)
+		if sa < 0.0 or sa > 5.5 or sb < 0.0 or sb > 5.5:
+			return {}
+		a.corner_right = sa
+		b.corner_left = sb
+		var ha := _height(a,sa,deck_at)+CURB_HEIGHT_M
+		var hb := _height(b,sb,deck_at)+CURB_HEIGHT_M
+		var inner_a := a.a_right as Vector3
+		var inner_b := b.a_left as Vector3
+		# Lower lip at the crosswalk corner, with the slope carried by the
+		# real sidewalk collider. The existing asphalt top is left untouched.
+		var ring := PackedVector3Array([
+			inner_a+Vector3.UP*0.025,_xyz(va+a.dir*sa,ha),_xyz(outer,(ha+hb)*0.5),
+			_xyz(vb+b.dir*sb,hb),inner_b+Vector3.UP*0.025
+		])
+		var flat := PackedVector2Array()
+		for p in ring:
+			flat.append(_xz(p))
+		var triangles := Geometry2D.triangulate_polygon(flat)
+		if triangles.size() != 9:
+			return {}
+		for j in range(0,triangles.size(),3):
+			_top(walks,ring[triangles[j]],ring[triangles[j+1]],ring[triangles[j+2]])
+		_wall(curb,ring[0],ring[-1],0.08)
+		# Preserve the shared outer corner vertex at both sidewalk port ends.
+		a.right_outer_height = (ha+hb)*0.5
+		b.left_outer_height = (ha+hb)*0.5
+		corner_count += 1
+	for arm in arms:
+		_strip(walks,curb,shoulders,scoring,arm,-1.0,deck_at,terrain_at)
+		_strip(walks,curb,shoulders,scoring,arm,1.0,deck_at,terrain_at)
+		_crosswalk(crossings,arm,deck_at)
+	return {"walks": walks,"curbs": curb,"shoulders": shoulders,"scoring": scoring,
+		"crossings": crossings,"corners": corner_count,"arms": arms}
+
+
+static func _strip(walk: PackedVector3Array, curb: PackedVector3Array, shoulders: PackedVector3Array,
+		scoring: PackedVector3Array, arm: Dictionary, side: float, deck_at: Callable, terrain_at: Callable) -> void:
+	var first: float = arm.corner_left if side < 0.0 else arm.corner_right
+	var end: float = arm.length-0.12
+	var n := maxi(1,ceili((end-first)/SIDEWALK_STEP_M))
+	var old := _section(arm,first,first,end,side,deck_at,terrain_at)
+	for i in range(1,n+1):
+		var station := lerpf(first,end,float(i)/float(n))
+		var next := _section(arm,station,first,end,side,deck_at,terrain_at)
+		_quad(walk,old[0],next[0],next[1],old[1])
+		_quad(shoulders,old[1],next[1],next[2],old[2])
+		var lip_drop := CURB_HEIGHT_M+0.16
+		_wall(curb,old[0],next[0],lip_drop)
+		# Color and a narrow raised edge cap keep the boundary distinct from
+		# the road and poured-concrete slabs without introducing wheel collision.
+		var band_a: Vector3 = old[0].move_toward(old[1],CURB_WIDTH_M)+Vector3.UP*0.006
+		var band_b: Vector3 = next[0].move_toward(next[1],CURB_WIDTH_M)+Vector3.UP*0.006
+		_quad(curb,old[0]+Vector3.UP*0.006,next[0]+Vector3.UP*0.006,band_b,band_a)
+		if i < n-1:
+			var lo: Vector3 = band_b+(next[1]-next[0]).normalized()*0.08
+			var hi: Vector3 = next[1]+Vector3.UP*0.008
+			var along := _xyz(arm.dir*0.037,0.0)
+			_quad(scoring,lo-along,lo+along,hi+along,hi-along)
+		old = next
+
+
+static func _section(arm: Dictionary, at: float, start: float, end: float, side: float,
+		deck_at: Callable, terrain_at: Callable) -> Array[Vector3]:
+	var outer_side: Vector2 = arm.right*side
+	var inner: Vector2 = arm.point+arm.dir*at+outer_side*VEHICLE_HALF_WIDTH_M
+	var factor := smoothstep(0.0,END_TAPER_M,end-at)
+	var lip := CURB_HEIGHT_M*factor
+	var base := _height(arm,at,deck_at)
+	var width := SIDEWALK_M*factor
+	var rim := inner+outer_side*width
+	var outer_y := base+lip
+	if is_equal_approx(at,start):
+		outer_y = arm.left_outer_height if side < 0.0 else arm.right_outer_height
+	var shoulder_width := SHOULDER_M*factor*smoothstep(0.0,1.1,at-start)
+	var toe := rim+outer_side*shoulder_width
+	var toe_y: float = terrain_at.call(toe)+0.04 if shoulder_width > 0.04 else outer_y
+	return [_xyz(inner,base+lip),_xyz(rim,outer_y),_xyz(toe,toe_y)]
+
+
+static func _crosswalk(out: PackedVector3Array, arm: Dictionary, deck_at: Callable) -> void:
+	var a: Vector2 = arm.point+arm.dir*1.1
+	var b: Vector2 = arm.point+arm.dir*3.25
+	var a_height := _height(arm,1.1,deck_at)+0.035
+	var b_height := _height(arm,3.25,deck_at)+0.035
+	for i in range(-4,5):
+		var offset: Vector2 = arm.right*float(i)*0.82
+		var half: Vector2 = arm.right*0.165
+		_quad(out,_xyz(a+offset-half,a_height),_xyz(b+offset-half,b_height),
+			_xyz(b+offset+half,b_height),_xyz(a+offset+half,a_height))
+
+
+static func _height(arm: Dictionary, station: float, deck_at: Callable) -> float:
+	return deck_at.call(arm.point+arm.dir*station,0.0,arm.route)
+
+
+static func _quad(out: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	_top(out,a,b,c)
+	_top(out,a,c,d)
+
+
+static func _top(out: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3) -> void:
+	var y := (b-a).cross(c-a).y
+	if absf(y) < 0.00001:
+		return
+	out.append_array(PackedVector3Array([a,b,c] if y < 0.0 else [a,c,b]))
+
+
+static func _wall(out: PackedVector3Array, a: Vector3, b: Vector3, drop: float) -> void:
+	var off := Vector3.UP*drop
+	out.append_array(PackedVector3Array([a,b,a-off,b,b-off,a-off]))
+
+
+static func _xz(p: Vector3) -> Vector2:
+	return Vector2(p.x,p.z)
+
+
+static func _xyz(p: Vector2, y: float) -> Vector3:
+	return Vector3(p.x,y,p.y)

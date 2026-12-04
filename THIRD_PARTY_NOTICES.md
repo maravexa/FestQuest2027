@@ -120,6 +120,16 @@ See [the exact clip and file provenance](docs/games/icon-brawl/animation-provena
 
 ---
 
+## FestQuest Rochester architecture
+
+The urban entrance adapts one geometry module and its 1K material from Poly
+Haven's [Modular Urban Apartments Facade](https://polyhaven.com/a/modular_urban_apartments_facade),
+under [CC0 1.0](https://polyhaven.com/license). See
+[exact source and processing](ff27/assets/rochester_architecture/SOURCES.md).
+This module is used in the full Overworld, not standalone mini-games.
+
+---
+
 ## Adding third-party material
 
 1. Confirm the licence is neither share-alike nor non-commercial (see
