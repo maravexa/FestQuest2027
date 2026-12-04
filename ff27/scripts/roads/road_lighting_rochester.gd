@@ -1,10 +1,12 @@
 ## Offline street furniture; sparse visual cells and one shared shadowless light pool.
 extends Node3D
 
+const GroundSampler := preload("res://ff27/scripts/roads/rochester_shoulder_banks.gd")
 const PavementAtlas := preload("res://ff27/scripts/roads/rochester_pavement_light_atlas.gd")
 const FixtureMesh := preload("res://ff27/scripts/roads/rochester_roadside_mesh.gd")
 const Civic := preload("res://ff27/scripts/roads/rochester_civic_roadside_data.gd")
 const StreetBlades := preload("res://ff27/scripts/roads/rochester_street_blades.gd")
+const WATERFRONT_PACK := "res://ff27/data/rochester/rochester-waterfront.gis.gz"
 const CURB_FIXTURES := "res://ff27/data/rochester/rochester-curb-fixtures.json"
 const DETAIL_M := 85.0
 const CITY_RANGE_M := 16.0
@@ -32,7 +34,14 @@ const CELL_M := 64.0
 const REFRESH_SEC := 0.15
 const DOWNTOWN_SIGN := Vector2(-95.8,-274.5)
 const MAX_SIGN_LIGHTS := 12
+const MAX_LIVE_SIGNS := 12
+const CIVIC_SLICE_USEC := 4200
+const FOOT_RAYS_PER_TICK := 14
 
+var _civic_setup_ms := 0.0
+var _civic_peak_slice_ms := 0.0
+var _city_ready := false
+var _foot_jobs: Array[Dictionary]=[]
 var _night_fill: Node
 var _night_fill_preview := -1.0
 var _cycle: DayNightCycle
@@ -72,7 +81,6 @@ func _start() -> void:
 	_build_path(map, BRIDGE_PATH, 1.0, "I-490", 4.8)
 	_build_path(map, WEST_MAIN_PATH, 0.0, "West Main Street", 6.5)
 	_load_curb_fixtures(map)
-	_load_civic_detail(map)
 	if not map._west_main_patch.is_empty():
 		_add_name_site(map,[DOWNTOWN_SIGN.x,DOWNTOWN_SIGN.y,"W Main St",0.285,"S Fitzhugh St",0.285+PI/2],true,"WestMainFitzhughStreetSign")
 	if _fixtures.is_empty():
@@ -96,9 +104,25 @@ func _start() -> void:
 	_night_fill=PavementAtlas.new()
 	_night_fill.name="RochesterPavementLightAtlas"
 	add_child(_night_fill)
-	_night_fill.prepare(_fixtures,map)
 	_elapsed = REFRESH_SEC
 	_link_clock()
+	# Ship the authored arrival fixtures immediately. The larger real-data
+	# mount pass uses short frame slices, then expands just the affected cells.
+	var first_city:=_fixtures.size()
+	var completed:bool=await _load_civic_detail(map)
+	if not completed or not is_inside_tree() or not is_instance_valid(map):
+		return
+	var changed:=_index_fixtures(first_city)
+	for cell:Vector2i in changed:
+		if _fixture_cells.has(cell):
+			var group:Node3D=_fixture_cells[cell]
+			group.hide()
+			(group.get_child(2) as StaticBody3D).collision_layer=0
+			group.queue_free()
+			_fixture_cells.erase(cell)
+	_city_ready=true
+	_night_fill.prepare(_fixtures,map)
+	_elapsed=REFRESH_SEC
 
 
 func _build_path(map: Node3D, path: Array, level: float, street: String, offset: float) -> void:
@@ -151,22 +175,47 @@ func _load_curb_fixtures(map: Node3D) -> void:
 		_add_name_site(map,row,use_light)
 
 
-func _load_civic_detail(map:Node3D)->void:
+func _load_civic_detail(map:Node3D)->bool:
 	if FileAccess.get_sha256(map.GIS_PATH)!=Civic.PACK_SHA256:
-		return
+		return true
+	var frame_tree:=get_tree()
+	var slice_started:=Time.get_ticks_usec()
+	var coast_matches:bool=map._waterfront.complete and FileAccess.get_sha256(WATERFRONT_PACK)==Civic.WATERFRONT_SHA256
+	# Sample the same triangles as streamed ground, not the unsampled DEM.
+	# With a sentinel tile the sampler computes each real tile's vertices
+	# from the identical terrain-grade vertex API; no tile must be resident.
+	var physical:=GroundSampler.new()
+	physical.initialize(Vector2i(1000000,1000000),1,PackedVector3Array(),map._grade)
 	for row: Array in Civic.CITY_LIGHTS:
+		if Time.get_ticks_usec()-slice_started>CIVIC_SLICE_USEC:
+			_note_civic_slice(slice_started)
+			await frame_tree.process_frame
+			if not is_inside_tree() or not is_instance_valid(map):
+				return false
+			slice_started=Time.get_ticks_usec()
+		if not coast_matches and int(row[6])!=0:
+			continue
 		var p:=Vector2(row[0],row[1])
 		if map._pilot_river.contains(p) or map._waterfront.open_lake(p):
 			continue
 		var outward:=Vector3(row[2],0,row[3]).normalized()
-		var base:=Vector3(p.x,map._grade.sample(p),p.y)
+		var base:=Vector3(p.x,physical.sample(p),p.y)
 		var cell:=Vector2i(floori(p.x/CELL_M),floori(p.y/CELL_M))
 		_fixtures.append({"base":base,"head":base+Vector3.UP*POLE_HEIGHT_M-outward*OUTREACH_M,
-			"outward":outward,"cell":cell,"street":row[4],"elevated":false,"city_id":row[5]})
+			"outward":outward,"cell":cell,"street":row[4],"elevated":false,
+			"city_id":row[5],"road_id":row[7],"waterfront":bool(row[6]),"support_verified":bool(row[8])})
 	for row: Array in Civic.NAME_SIGNS:
+		if Time.get_ticks_usec()-slice_started>CIVIC_SLICE_USEC:
+			_note_civic_slice(slice_started)
+			await frame_tree.process_frame
+			if not is_inside_tree() or not is_instance_valid(map):
+				return false
+			slice_started=Time.get_ticks_usec()
+		if not coast_matches and int(row[8])!=0:
+			continue
 		var p:=Vector2(row[0],row[1])
 		if not map._pilot_river.contains(p) and not map._waterfront.open_lake(p):
-			_add_name_site(map,row,false)
+			_add_name_site(map,row,false,"",physical.sample(p))
 	for row: Array in Civic.POSTED_SIGNS:
 		var p:=Vector2(row[0],row[1])
 		var level: float=row[6]
@@ -179,16 +228,25 @@ func _load_civic_detail(map:Node3D)->void:
 		var entries: Array=_sign_cells.get_or_add(cell,[])
 		entries.append({"p":p,"base":Vector3(p.x,base_y,p.y),"row":row,
 			"lamp_mount":false,"name":"PostedMph_%s"%row[5],"posted":true})
+	_note_civic_slice(slice_started)
+	return true
 
 
-func _add_name_site(map: Node3D,row: Array,on_lamp: bool,node_name: String = "") -> void:
+func _note_civic_slice(started:int)->void:
+	var span:=float(Time.get_ticks_usec()-started)/1000.0
+	_civic_setup_ms+=span
+	_civic_peak_slice_ms=maxf(_civic_peak_slice_ms,span)
+
+
+func _add_name_site(map: Node3D,row: Array,on_lamp: bool,node_name: String = "",physical_y:float=NAN) -> void:
 	var p := Vector2(row[0],row[1])
 	var cell := Vector2i(floori(p.x/CELL_M),floori(p.y/CELL_M))
 	var out := Vector3(sin(row[3]),0,cos(row[3]))
 	if node_name != "":
 		# The authored corner is on the north sidewalk; light points inward.
 		out = -out
-	var base := Vector3(p.x,map._grade.sample(p)+0.10,p.y)
+	var ground:float=physical_y if is_finite(physical_y) else map._grade.sample(p)
+	var base := Vector3(p.x,ground+(0.01 if is_finite(physical_y) else 0.10),p.y)
 	var entries: Array = _sign_cells.get_or_add(cell,[])
 	entries.append({"p":p,"base":base,"row":row,"lamp_mount":on_lamp,"name":node_name})
 	if on_lamp:
@@ -197,38 +255,55 @@ func _add_name_site(map: Node3D,row: Array,on_lamp: bool,node_name: String = "")
 
 
 func _update_name_signs(origin: Vector2i, pos: Vector2) -> void:
-	var keep := {}
+	var choices: Array[Dictionary]=[]
 	for x in range(-2,3):
 		for z in range(-2,3):
 			var cell := origin+Vector2i(x,z)
 			for entry: Dictionary in _sign_cells.get(cell,[]):
 				var p: Vector2 = entry.p
-				# Hysteresis prevents creating labels every time the camera
-				# oscillates over the edge of the sign detail range.
-				if p.distance_squared_to(pos) > (105.0*105.0 if _live_signs.has(p) else 92.0*92.0):
+				var active:=_live_signs.has(p)
+				# Visibility hysteresis and a hard radius and instance cap.
+				var distance:=p.distance_squared_to(pos)
+				if distance>(105.0*105.0 if active else 92.0*92.0):
 					continue
-				keep[p] = true
-				if not _live_signs.has(p):
-					var row: Array = entry.row
-					# The inner bracket can extend along either the translated
-					# road axis; choose the side facing farther from the junction.
-					var mounting: bool = entry.lamp_mount
-					var posted: bool=entry.get("posted",false)
-					var signpost: Node3D
-					if posted:
-						signpost=StreetBlades.make_speed_post(int(row[3]),float(row[2]))
-					else:
-						signpost=StreetBlades.make_post([[row[2],4.02,row[3],-1.0],[row[4],3.57,row[5],-1.0]],mounting)
-					if entry.name != "":
-						signpost.name=entry.name
-					signpost.set_meta("lamp_mount",mounting)
-					signpost.position = entry.base
-					add_child(signpost)
-					_live_signs[p] = signpost
-					if not mounting and not posted:
-						var body:=_pole_body()
-						signpost.add_child(body)
-						_attach_collider(body,Vector3.ZERO,_short_shape)
+				var priority:=0 if bool(entry.get("posted",false)) or str(entry.name)!="" else 1
+				choices.append({"entry":entry,"d":distance*(0.85 if active else 1.0),"priority":priority})
+	choices.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
+		if a.priority!=b.priority:
+			return a.priority<b.priority
+		if not is_equal_approx(a.d,b.d):
+			return a.d<b.d
+		return a.entry.p<b.entry.p)
+	var keep := {}
+	for i in mini(MAX_LIVE_SIGNS,choices.size()):
+		var entry:Dictionary=choices[i].entry
+		var p:Vector2=entry.p
+		keep[p]=true
+		if _live_signs.has(p):
+			continue
+		var row: Array=entry.row
+		var mounting:bool=entry.lamp_mount
+		var posted:bool=entry.get("posted",false)
+		var signpost:Node3D
+		if posted:
+			signpost=StreetBlades.make_speed_post(int(row[3]),float(row[2]))
+		else:
+			signpost=StreetBlades.make_post([[row[2],4.02,row[3],-1.0],[row[4],3.57,row[5],-1.0]],mounting)
+			if row.size()>=9:
+				signpost.set_meta("city_name_ids",[int(row[6]),int(row[7])])
+				signpost.set_meta("mount_provenance",&"modeled_at_real_junction")
+		if entry.name!="":
+			signpost.name=entry.name
+		signpost.set_meta("lamp_mount",mounting)
+		signpost.position=entry.base
+		add_child(signpost)
+		_live_signs[p]=signpost
+		if not mounting and not posted:
+			var body:=_pole_body()
+			signpost.add_child(body)
+			_attach_collider(body,Vector3.ZERO,_short_shape)
+			if row.size()>=9:
+				_foot_jobs.append({"sign":signpost,"entry":entry,"body":body,"tries":22})
 	for p: Vector2 in _live_signs.keys():
 		if not keep.has(p):
 			_live_signs[p].hide()
@@ -245,11 +320,17 @@ func _build_visuals() -> void:
 	_low = FixtureMesh.prototype(POLE_HEIGHT_M,OUTREACH_M,true,_lamp_material)
 	_mast_shape = _pole_shape(0.14,4.9)
 	_short_shape = _pole_shape(0.06,3.42)
-	for i in _fixtures.size():
-		var cell: Vector2i = _fixtures[i].cell
-		if not _cell_ids.has(cell):
-			_cell_ids[cell] = []
-		_cell_ids[cell].append(i)
+	_index_fixtures(0)
+
+
+func _index_fixtures(start:int)->Dictionary:
+	var changed:Dictionary={}
+	for i in range(start,_fixtures.size()):
+		var cell:Vector2i=_fixtures[i].cell
+		var ids:Array=_cell_ids.get_or_add(cell,[])
+		ids.append(i)
+		changed[cell]=true
+	return changed
 
 
 func _mount_cell(cell: Vector2i, detail: bool) -> Node3D:
@@ -276,10 +357,84 @@ func _mount_cell(cell: Vector2i, detail: bool) -> Node3D:
 		group.add_child(batch)
 	var collision := _pole_body()
 	group.add_child(collision)
-	for id: int in _cell_ids[cell]:
-		var p: Vector3 = _fixtures[id].base-center
+	var ids:Array=_cell_ids[cell]
+	for i in ids.size():
+		var id:int=ids[i]
+		var p:Vector3=_fixtures[id].base-center
 		_attach_collider(collision,p,_mast_shape)
+		if _fixtures[id].has("city_id"):
+			_foot_jobs.append({"id":id,"idx":i,"cell":group,"body":collision,"tries":22})
 	return group
+
+
+func _physics_process(_delta:float)->void:
+	if _foot_jobs.is_empty():
+		return
+	var map:=get_parent()
+	if not is_instance_valid(map):
+		_foot_jobs.clear()
+		return
+	var space:=get_world_3d().direct_space_state
+	for _index in mini(_foot_jobs.size(),FOOT_RAYS_PER_TICK):
+		var job:Dictionary=_foot_jobs.pop_front()
+		var body:StaticBody3D=job.body
+		var source:Dictionary
+		var at:Vector3
+		if not is_instance_valid(body) or not body.is_inside_tree() or body.collision_layer==0:
+			continue
+		if job.has("sign"):
+			if not is_instance_valid(job.sign) or not job.sign.visible:
+				continue
+			source=job.entry
+		else:
+			if not is_instance_valid(job.cell) or not job.cell.visible:
+				continue
+			source=_fixtures[job.id]
+		at=source.base
+		var tile:Vector2i=map._tile_for(Vector2(at.x,at.z))
+		var fit_ready:bool=map._loaded.has(tile)
+		if not fit_ready:
+			_retry_foot(job)
+			continue
+		var ray:=PhysicsRayQueryParameters3D.create(at+Vector3.UP*0.78,at-Vector3.UP*0.68,1,[body.get_rid()])
+		var hit:=space.intersect_ray(ray)
+		if hit.is_empty():
+			_retry_foot(job)
+			continue
+		var support:Node=hit.collider
+		if not (support.is_in_group("rochester_ground_surface") or support.is_in_group("rochester_sidewalk_surface")):
+			continue
+		var fit_y:float=hit.position.y
+		var lift:=fit_y-at.y
+		if absf(lift)<=0.006:
+			continue
+		source.base=Vector3(at.x,fit_y,at.z)
+		if job.has("sign"):
+			job.sign.position.y=fit_y
+			continue
+		var local_y:float=fit_y-float(job.cell.position.y)
+		var idx:int=job.idx
+		var flag:CollisionShape3D=body.get_child(idx)
+		flag.position.y=local_y+0.5*_mast_shape.height
+		for n in 2:
+			var mesh:MultiMesh=job.cell.get_child(n).multimesh
+			var center:Vector3=job.cell.position
+			var basis:=Basis.looking_at(-Vector3(source.outward))
+			# Reapply the CPU transform even on renderers that do not expose
+			# a readable MultiMesh transform (e.g. headless/compat test backends).
+			mesh.set_instance_transform(idx,Transform3D(basis,Vector3(source.base)-center))
+		var head:Vector3=source.head
+		head.y+=lift
+		source.head=head
+		var real_slot:=_assignments.find(job.id)
+		if real_slot>=0:
+			_spots[real_slot].position=head
+
+
+func _retry_foot(job:Dictionary)->void:
+	job.tries=int(job.tries)-1
+	if job.tries>0:
+		_foot_jobs.append(job)
 
 
 func _pole_shape(radius: float,height: float) -> CylinderShape3D:

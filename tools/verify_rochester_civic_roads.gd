@@ -26,6 +26,8 @@ func _exercise()->void:
 	var map:Node3D=MapContext.instance.active_map
 	var net:Node=map._signal_network
 	var poles:Node3D=map.get_node("RoadLightingPilot")
+	while not poles._city_ready and Time.get_ticks_msec()<deadline:
+		await tree.process_frame
 	var unique_lamps: Array=poles._fixtures.filter(func(v:Dictionary)->bool:return v.has("city_id"))
 	_check("City-attributed lamps extend well beyond the original corridor fixture pack",
 		unique_lamps.size()>900 and poles._spots.size()==3)
