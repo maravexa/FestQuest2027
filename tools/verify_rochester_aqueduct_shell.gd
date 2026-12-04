@@ -85,6 +85,23 @@ func _exercise() -> void:
 			if is_finite(landed) and is_finite(on_span) and absf(landed-on_span)<0.025:
 				matches+=1
 	_check("the two approach caps meet their bridge shoulders without a change in level (%d/4)"%matches,matches==4)
+	var piers:=east.get_node_or_null("RochesterPilotMasonryPiers")
+	var seated:=0
+	var unchanged:=0
+	if piers!=null:
+		for child:Node in piers.get_children():
+			if child is MeshInstance3D and child.mesh is BoxMesh:
+				var p:=Vector2(child.global_position.x,child.global_position.z)
+				var top:float=child.global_position.y+child.mesh.size.y*0.5
+				var before:=_face_height(span_tri,p-along*1.20,false)
+				var after:=_face_height(span_tri,p+along*1.20,false)
+				if is_finite(before) and is_finite(after) and top>maxf(before,after)+0.025:
+					seated+=1
+			elif child is CollisionShape3D and child.shape is BoxShape3D:
+				if is_equal_approx(child.shape.size.y,8.0) and is_equal_approx(child.global_position.y,145.0):
+					unchanged+=1
+	_check("all six visible piers seat into masonry with original collision boxes (%d/6, %d/6)"%[seated,unchanged],
+		seated==6 and unchanged==6)
 	if DisplayServer.get_name()!="headless":
 		await _capture_views(shell,map)
 	tree.quit(0 if _fail==0 else 1)

@@ -17,6 +17,7 @@ const GRADE_TOLERANCE := 0.11
 const ARCH_STEPS := 12
 const ARCH_BAND_M := 0.48
 const ARCH_CAP_MARGIN_M := 0.06 # In addition to the 0.06 m structural offset.
+const ARCH_PIER_SEAT_M := 0.23
 const BROAD_BANK_TIES := [Vector2(195.60,-186.72),Vector2(364.61,-193.46)]
 const STONE_WALL := Color(0.48,0.40,0.30)
 const STONE_BAND := Color(0.63,0.56,0.45)
@@ -318,19 +319,23 @@ func mount_arches(owner:Node3D,tile:Vector2i)->void:
 	owner.add_child(solids)
 	for i in range(1,count):
 		var base:=start+direction*(length*float(i)/count)
+		var prior_collider_size:=Vector3(2.48,8.0,width*2.0)
+		var prior_collider_pos:=_point(base,145.0)-origin
 		var box:=BoxMesh.new()
-		box.size=Vector3(2.48,8.0,width*2.0)
+		# The two first tessellated soffit slopes rise slightly above 149 m
+		# at the outer ends of a block. Seat visible rock into that surface.
+		box.size=prior_collider_size+Vector3.UP*ARCH_PIER_SEAT_M
 		box.material=_pier_material()
 		var mesh:=MeshInstance3D.new()
 		mesh.mesh=box
-		mesh.position=_point(base,145.0)-origin
+		mesh.position=prior_collider_pos+Vector3.UP*(ARCH_PIER_SEAT_M*0.5)
 		mesh.rotation.y=-direction.angle()
 		solids.add_child(mesh)
 		var pier:=BoxShape3D.new()
-		pier.size=box.size
+		pier.size=prior_collider_size
 		var shape:=CollisionShape3D.new()
 		shape.shape=pier
-		shape.transform=mesh.transform
+		shape.transform=Transform3D(mesh.basis,prior_collider_pos)
 		solids.add_child(shape)
 
 
