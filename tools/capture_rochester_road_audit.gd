@@ -138,6 +138,9 @@ func _run() -> void:
 		var bank := Vector2(-273,1219)
 		var bank_y: float = map.elevation_at(bank.x,bank.y)+5.4
 		shots.append(["ford-river-profile",bank,Vector2(-220,1183),"",-1,5.4,160.6-bank_y,"noon"])
+	if OS.get_environment("FQ_ROAD_AUDIT_GATES")=="1":
+		shots.append(["gates-westbound-three-decks",Vector2(-5535,-792),Vector2(-5644,-796),"I-490",0,1.9,1.3,"noon"])
+		shots.append(["gates-eastbound-crossing",Vector2(-5669,-576),Vector2(-5510,-558),"I-490",0,1.9,.5,"noon"])
 	var summary := []
 	var wanted := OS.get_environment("FQ_ROAD_AUDIT_VIEWS").split(",",false)
 	for shot: Array in shots:
@@ -183,6 +186,29 @@ func _run() -> void:
 			if tested<8:
 				tree.quit(1)
 				return
+		if shot[0]=="gates-westbound-three-decks":
+			await tree.physics_frame
+			var probe:=Vector2(-5626.42,-794.46)
+			var actual:Array[float]=[]
+			var w:=map.get_world_3d().direct_space_state
+			for spec:Array in [["I-390",0],["I-490",1],["Exit 9A Interstate 490 Eastbound to State Route 390 Northbound",2]]:
+				var target:=Vector3(probe.x,map._deck_height(probe,spec[1],spec[0]),probe.y)
+				var ray:=PhysicsRayQueryParameters3D.create(target+Vector3.UP*.95,target-Vector3.UP*.55)
+				var hit:=w.intersect_ray(ray)
+				if hit.is_empty() or not hit.collider.is_in_group("rochester_road_surface"):
+					print("FQ_GATES_MISSING_SURFACE ",spec)
+					tree.quit(1)
+					return
+				actual.append(hit.position.y)
+			print("FQ_GATES_PHYSICS ",actual)
+			if minf(actual[1]-actual[0],actual[2]-actual[1])-.65<5.0:
+				tree.quit(1)
+				return
+		if shot[0]=="gates-westbound-three-decks" and OS.get_environment("FQ_GATES_RIDE")=="1":
+			if not await _drive_gates(map,player):
+				tree.quit(1)
+				return
+			camera.make_current()
 		var divider_m:=0.0
 		var divider_terminals:=0
 		var bridge_bays:=0
@@ -281,6 +307,69 @@ func _tap(key: Key) -> void:
 	release.pressed=false
 	Input.parse_input_event(release)
 	await get_tree().process_frame
+
+
+func _drive_gates(map:Node3D,player:CharacterBody3D)->bool:
+	# Short, nearly straight WB segment. The vehicle starts already at speed;
+	# after mounting, horizontal and vertical motion are production physics.
+	var bike:=map.get_node("Motorcycle") as CharacterBody3D
+	var start:=Vector2(-5650,-794.59)
+	var target:=Vector2(-5583,-795.82)
+	var dir:=start.direction_to(target)
+	var physical:=Vector3(dir.x,0,dir.y)
+	var y:float=map._deck_height(start,1,"I-490")
+	bike.reset_developer_motion()
+	bike.global_position=Vector3(start.x,y+.44,start.y)
+	bike.rotation.y=atan2(-dir.x,-dir.y)
+	player.global_position=bike.global_position+Vector3(0,1,1.2)
+	for i in 12: await get_tree().physics_frame
+	if not bike.try_enter(player):
+		print("FQ_GATES_RIDE mount failed")
+		return false
+	map._occupied=bike
+	# An unoccupied parked vehicle sleeps. Let the production mounted physics
+	# settle from the test placement; do not count its initial drop as roadway.
+	var steady:=0
+	for i in 90:
+		await get_tree().physics_frame
+		steady=steady+1 if bike.is_on_floor() else 0
+		if steady>=6:break
+	if steady<6:
+		print("FQ_GATES_RIDE no initial wheel contact")
+		Input.action_release("move_forward")
+		bike.release_driver(false)
+		map._occupied=null
+		return false
+	bike._forward_speed=27.0
+	bike._motion=physical*27.0
+	bike.velocity=bike._motion
+	Input.action_press("move_forward",.48)
+	var tick:=0
+	var missed:=0
+	var longest:=0
+	var streak:=0
+	var launch:=false
+	var peak:=0.0
+	var along:=0.0
+	while tick<220 and along<65.0:
+		await get_tree().physics_frame
+		tick+=1
+		along=(Vector2(bike.global_position.x,bike.global_position.z)-start).dot(dir)
+		peak=maxf(peak,Vector2(bike.get_real_velocity().x,bike.get_real_velocity().z).length()*2.23694)
+		if along>1:
+			streak=0 if bike.is_on_floor() else streak+1
+			if streak==1:
+				print("FQ_GATES_CONTACT_LOSS tick=",tick," at=",bike.global_position," motion=",bike.get_real_velocity())
+			longest=maxi(longest,streak)
+			missed+=int(not bike.is_on_floor())
+			launch=launch or bike._crest_airborne
+	Input.action_release("move_forward")
+	bike.release_driver(false)
+	map._occupied=null
+	player.set_physics_process(false)
+	player.hide()
+	print("FQ_GATES_RIDE metres=",along," peak_mph=",peak," physics_ticks=",tick," airborne_ticks=",missed," longest_air=",longest," artificial_launch=",launch)
+	return along>=65 and peak>48 and longest<=2 and not launch
 
 
 func _ford_contact_check(map: Node3D) -> int:

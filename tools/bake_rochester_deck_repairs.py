@@ -67,13 +67,39 @@ SPECS = [
     # The short join is a real shared port; move the same branch, not just Ford.
     ("ford_exchange_tie", "Ford Street to Exchange Boulevard", .055, [
         ((-249.12,1074.6,0),None),((-259.79,1147.74,0),161.25)]),
+    # Gates: the GIS explicitly places three distinct decks at the same XY.
+    # Keep I-390 on its existing surface. Game fit gives I-490 and Exit 9A
+    # separate envelopes above it; these are design controls, not survey Z.
+    ("gates_eb", "I-490", .04, [
+        ((-5806.80,-613.47,0),None),((-5587.73,-564.20,1),169.35),
+        ((-5493.36,-557.84,0),None)]),
+    ("gates_wb", "I-490", .04, [
+        ((-5924.95,-764.23,0),None),((-5651.24,-794.59,1),168.51),
+        ((-5626.42,-794.46,1),168.55),((-5613.96,-794.46,1),168.54),
+        ((-5581.45,-795.91,0),168.04),((-5492.93,-789.05,0),None)]),
+    ("gates_wb_merge", "Exit 20B 390 Northbound to Interstate 490 Westbound", .05, [
+        ((-5508.66,-771.45,0),None),((-5613.96,-794.46,1),168.54)]),
+    ("gates_upper", "Exit 9A Interstate 490 Eastbound to State Route 390 Northbound", .065, [
+        ((-6001.98,-694.44,0),None),((-5657.81,-772.45,.96),175.05),
+        ((-5626.42,-794.46,2),175.18),((-5610.07,-814.50,1),175.04),
+        ((-5560.16,-937.64,0),None)]),
+    # Twin NYSDOT-recorded Erie Canal bridges (BIN 4443361 and 4443362).
+    # The plane spans the channel; grade IDs and the canal bottom are not Z.
+    ("eriecanal_wb", "I-490", .04, [
+        ((-5017.08,-707.70,0),None),((-4984.17,-705.98,1),164.39),
+        ((-4912.87,-703.43,1),164.61),((-4772.44,-697.11,0),None)]),
+    ("eriecanal_eb", "I-490", .04, [
+        ((-5117.41,-609.07,0),None),((-4969.53,-631.47,1),165.30),
+        ((-4898.08,-640.26,1),165.12),((-4773.34,-655.89,0),None)]),
+    ("eriecanal_merge", "Exit 20A Interstate 390 Northbound to Interstate 490 Eastbound", .05, [
+        ((-5117.05,-594.94,0),None),((-4969.53,-631.47,1),165.30)]),
     ("lake_boxart_rail", "Lake Avenue", .115, [
         ((-861.36,-8200.47,0),None),((-859.07,-8231.86,0),114.25),
         ((-857.09,-8258.59,1),114.60),((-856.06,-8273.23,0),None)]),
 ]
 
 
-def compile_paths(rows):
+def compile_paths(rows, specs=None):
     ports = collections.defaultdict(set)
     for row in rows:
         key = record_key(row)
@@ -81,7 +107,7 @@ def compile_paths(rows):
             ports[tuple(row[i:i+2]) + (row[4+i//2],)].add(key)
     pending = []
     owned = set()
-    for profile_id, route, limit, controls in SPECS:
+    for profile_id, route, limit, controls in (SPECS if specs is None else specs):
         graph = make_graph(rows, route)
         station = 0.0
         spans = []
@@ -122,7 +148,11 @@ def main():
     for name in ("rochester.gis.gz","rochester-waterfront.gis.gz"):
         doc=json.loads(gzip.decompress((DATA/name).read_bytes()))
         rows.extend(r for entries in doc["roads"].values() for r in entries)
-    paths=compile_paths(rows)
+    manual=compile_paths(rows)
+    from rochester_crossing_profiles import propose
+    packs=[json.loads(gzip.decompress((DATA/name).read_bytes())) for name in ("rochester.gis.gz","rochester-waterfront.gis.gz")]
+    additional=propose(rows,*packs,DATA,manual)
+    paths=compile_paths(rows,SPECS+additional)
     parts=["## Generated with tools/bake_rochester_deck_repairs.py; use --check to verify.",
            "## Each record binds a grade-aware GIS course to surveyed or fitted deck controls.",
            "extends RefCounted","","const PATHS := ["]

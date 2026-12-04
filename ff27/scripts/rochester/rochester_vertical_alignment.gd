@@ -42,11 +42,13 @@ var _city_ties := Vector2.ZERO
 var corridor := CorridorPilot.new()
 var repairs := DeckRepairs.new()
 var ordinary := OrdinaryAlignment.new()
+var network_fit := preload("res://ff27/scripts/rochester/rochester_network_alignment.gd").new()
 
 
 func prepare(roads: Dictionary, imported: Callable) -> void:
 	_prepare_existing(roads,imported)
 	ordinary.prepare(roads,imported,intersects_segment)
+	network_fit.prepare(roads)
 
 
 func _prepare_existing(roads: Dictionary, imported: Callable) -> void:
@@ -131,7 +133,7 @@ func height(p: Vector2, route: String, original: float, level:float=0.0) -> floa
 		if is_finite(corrected):
 			return corrected
 		var conditioned := ordinary.height_at(p,route,level)
-		return conditioned if is_finite(conditioned) else original
+		return conditioned if is_finite(conditioned) else original + network_fit.correction(p,route,level)
 	match route:
 		CITY_MAIN:
 			return _curve(_city,p.x,_city_ties.x,_city_ties.y)

@@ -2,6 +2,7 @@
 ## This conditions the same USGS terrain for drawing and ground collision.
 ## It is not survey data and does not alter the measured height array.
 extends RefCounted
+const NetFit = preload("res://ff27/scripts/rochester/rochester_network_alignment.gd")
 const Kit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const TerrainDetail = preload("res://ff27/scripts/rochester/rochester_terrain_detail.gd")
 # The cut tapers at the city boundary; it does not move authored bridge decks.
@@ -125,6 +126,7 @@ func build(roads: Dictionary, heights: Callable, deck: Callable, use_rochester_r
 				_add_detail_guard(a,b,width)
 			var fitted: bool = alignment!=null and alignment.intersects_segment(a,b,route,row[4],row[5])
 			var ordinary: bool = alignment!=null and alignment.ordinary.matches_segment(a,b,route,row[4],row[5])
+			var fitted_curve:PackedInt32Array=alignment.network_fit.row_curve(a,b,route,row[4],row[5]) if alignment!=null else PackedInt32Array()
 			if not fitted and maxf(absf(float(row[4])),absf(float(row[5]))) > 0.001:
 				continue
 			var marker := a.lerp(b,0.5)
@@ -140,7 +142,7 @@ func build(roads: Dictionary, heights: Callable, deck: Callable, use_rochester_r
 			# Resolve route identity once when reading the GIS, not per projection.
 			var hint := [a,b,width,route,Kit.eligible_walk(row),radius*radius,
 				not _protected_route(route),route=="I-490" or fitted or ordinary,
-				width*width,(width+10.0)*(width+10.0),float(row[4]),float(row[5]),fitted]
+				width*width,(width+10.0)*(width+10.0),float(row[4]),float(row[5]),fitted,fitted_curve,1.0/a.distance_squared_to(b)]
 			var start := _cell(a.min(b)-Vector2.ONE*radius)
 			var end := _cell(a.max(b)+Vector2.ONE*radius)
 			for x in range(start.x,end.x+1):
@@ -232,6 +234,9 @@ func sample(p: Vector2) -> float:
 		if _use_rochester_reference and not hint[7]:
 			var raw := source if distance_squared==0.0 else float(_elevation.call(closest.x,closest.y))
 			deck=raw+0.25-cut
+			var curve:PackedInt32Array=hint[13]
+			if not curve.is_empty():
+				deck+=NetFit.at_station(curve,(closest-Vector2(hint[0])).dot(Vector2(hint[1])-Vector2(hint[0]))*float(hint[14]))
 			# h - raw <= .25 here; the separately authored bridge may exceed .60.
 		else:
 			var level := 0.0

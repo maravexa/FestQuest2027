@@ -3,6 +3,7 @@
 extends RefCounted
 
 const Junction = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
+const SpeedPolicy = preload("res://ff27/scripts/rochester/rochester_speed_policy.gd")
 const HighwayLanes = preload("res://ff27/scripts/roads/rochester_highway_lanes.gd")
 const FinishKit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const RATE := 0.020
@@ -46,6 +47,9 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 	var n := maxi(1,ceili((last-first)*length/(2.0 if not pilot.is_empty() else 4.8)))
 	var result: Array = []
 	var inventory := HighwayLanes.has(row) and pilot.is_empty()
+	var freeway := SpeedPolicy.road_class(row)=="freeway" and pilot.is_empty()
+	var curve_a := _freeway_port(ends[0],row,dir,true) if freeway and first==0.0 else Vector2.ZERO
+	var curve_b := _freeway_port(ends[1],row,dir,false) if freeway and last==1.0 else Vector2.ZERO
 	var sample_stations:=PackedFloat64Array()
 	for i in range(n+1):
 		sample_stations.append(lerpf(first,last,float(i)/n))
@@ -74,8 +78,16 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 		# Small Hermite offsets smooth shallow GIS bends without crossing city setbacks.
 		var bend0 := _bend(dir,lat0,from_a,minf(span*0.48,5.0),normal)
 		var bend1 := _bend(dir,lat1,from_b,minf(span*0.48,5.0),normal)
-		p+=normal*(bend0.x-bend1.x)
-		var sloped_dir := (dir+normal*(bend0.y+bend1.y)).normalized()
+		var bend := Vector2(bend0.x-bend1.x,bend0.y+bend1.y)
+		if freeway:
+			# Cubic tangent interpolation spans the chord, not a 5 m kink.
+			# Saturate smoothly inside the existing pavement/terrain footprint.
+			var delta := span*u*(1.0-u)*((1.0-u)*curve_a.x-u*curve_b.x)
+			var offset := tanh(delta/.90)
+			var deriv := curve_a.x*(1.0-4*u+3*u*u)+curve_b.x*(3*u*u-2*u)
+			bend=Vector2(.90*offset,deriv*(1.0-offset*offset))
+		p+=normal*bend.x
+		var sloped_dir := (dir+normal*bend.y).normalized()
 		var lateral := Vector2(-sloped_dir.y,sloped_dir.x)
 		var section_width := Junction.half_width_at(row,t)
 		var blend_a := 1.0-smoothstep(0.0,minf(span*0.5,7.5),from_a)
@@ -117,6 +129,12 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 		var off := Vector3(side.x,0.0,side.y)
 		var left := center+off*pos_width
 		var right := center-off*neg_width
+		if freeway:
+			# Rotate the cross-section without lifting the centerline. At shared
+			# ports this is orientation invariant; merges approach flat.
+			var bank := lerpf(curve_a.y,curve_b.y,smoothstep(0.0,1.0,u))
+			left.y+=bank*pos_width
+			right.y-=bank*neg_width
 		if (pilot_a and at_a) or (pilot_b and at_b):
 			left=pilot.right if pilot_a else pilot.left
 			right=pilot.left if pilot_a else pilot.right
@@ -176,6 +194,36 @@ static func _bend(dir:Vector2,lateral:Vector2,d:float,extent:float,n:Vector2)->V
 	var slope:=clampf(tangent.dot(n)/maxf(0.9,tangent.dot(dir)),-MAX_BEND_SHIFT/extent*4.0,MAX_BEND_SHIFT/extent*4.0)
 	var u:=d/extent
 	return Vector2(slope*d*(1.0-u)*(1.0-u),slope*(1.0-u)*(1.0-3.0*u))
+
+## Return tangent slope in the chord frame and positive-lateral crossfall.
+## Curvature uses actual neighbouring chord lengths, not a relative tier or
+## posted speed. This is a game surface policy, not a DOT certification.
+static func _freeway_port(port:Dictionary,row:Array,dir:Vector2,start:bool)->Vector2:
+	if port.kind!="through" or port.legs.size()!=2:
+		return Vector2.ZERO
+	var other:Dictionary={}
+	for leg:Dictionary in port.legs:
+		if str(leg.route)!=str(row[7]):
+			return Vector2.ZERO
+		if leg.row!=row:
+			other=leg
+	if other.is_empty():
+		return Vector2.ZERO
+	var old := Vector2(other.direction)
+	var incoming := -old if start else dir
+	var outgoing := dir if start else old
+	var angle := incoming.angle_to(outgoing)
+	if absf(angle)>deg_to_rad(42.0):
+		return Vector2.ZERO # a ramp merge, cusp or ambiguous source corner
+	var own_len:=Vector2(row[0],row[1]).distance_to(Vector2(row[2],row[3]))
+	var other_len:=float(other.length)
+	var arc_len:=maxf(1.0,own_len+other_len)
+	var curvature:=2.0*sin(angle)/maxf(1.0,(incoming*(other_len if start else own_len)+outgoing*(own_len if start else other_len)).length())
+	var local_angle := angle*own_len/arc_len*(-1.0 if start else 1.0)
+	# 0–4% representative roll, distinct from the NYSDOT maximum bound.
+	var bank := -signf(curvature)*.04*smoothstep(.00055,.0035,absf(curvature))
+	return Vector2(tan(local_angle),bank)
+
 
 static func _terminal_height(port:Dictionary,deck:Callable)->float:
 	var h:=-INF

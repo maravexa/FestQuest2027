@@ -63,16 +63,43 @@ func _ready() -> void:
 			if rendered[i].mid==measured[i].mid and rendered[i].left==measured[i].left 					and rendered[i].right==measured[i].right:
 				verified+=1
 	_check(verified>30,"audit sampler skips lighting math and preserves paved geometry")
+	var fit=data.vertical_alignment.network_fit
+	print("FQ_NETWORK_FIT rows=",fit.count," prepare_ms=",fit.prepare_ms)
+	_check(fit.count>10000 and fit.correction(Vector2(-5626.42,-794.46),"I-490",1)==0,
+		"bounded network fit present; cannot change a separately graded bridge")
 	var result: Dictionary = data.audit_road_geometry()
 	print("FQ_ROAD_DOT ",JSON.stringify({"total":result.count,"by_code":result.by_code,
 		"ms":result.scan_ms,"rows":result.rows_checked,"excluded":result.rows_excluded,"unsampled":result.rows_unmeasurable}))
 	_check(result.rows_checked>10000 and result.count>100 and result.by_code.has("grade") and result.by_code.has("curve_radius"),
 		"full map scan finds real Rochester slopes and bends")
+	var output:=OS.get_environment("FQ_ROAD_ISSUES_JSON")
+	if output!="":
+		var register: Array=[]
+		for bin_: Array in result.bins.values():
+			for issue: Dictionary in bin_:
+				var row:=issue.duplicate()
+				var pos:Vector2=row.position
+				row.erase("position")
+				row["xz_metres"]=[snappedf(pos.x,.01),snappedf(pos.y,.01)]
+				register.append(row)
+		register.sort_custom(func(a,b): return str(a.id)<str(b.id))
+		var file:=FileAccess.open(output,FileAccess.WRITE)
+		_check(file!=null,"open full findings register")
+		if file:
+			file.store_string(JSON.stringify(register))
+			file.close()
 	var fords := Auditor.nearby(result,Vector2(-224.95,1178.96),50,99)
 	_check(fords.filter(func(f):return f.road=="Ford Street" and f.code=="grade").is_empty(),
 		"fixed Ford bridge is not reported as a steep grade")
 	var west := Auditor.nearby(result,Vector2(-109.7,-273.3),300,100)
 	_check(not west.is_empty(),"Dev minimap can display real results near the default start")
+	for id_:String in ["437631007","437630987","437630001","437630216","437630218","437630572"]:
+		var failed_grades:Array=[]
+		for bucket:Array in result.bins.values():
+			for f:Dictionary in bucket:
+				if str(f.source_id)==id_ and f.code=="grade":
+					failed_grades.append(f)
+		_check(failed_grades.is_empty(),"known Gates/canal severe grade gone on "+id_)
 	var along := Auditor.nearby(result,Vector2(-5600,-660),320,100)
 	for f: Dictionary in along.filter(func(q):return q.code=="grade" and q.road=="I-490").slice(0,3):
 		print("FQ_DOT_GATES ",f.position," [",f.source_id,"] ",f.detail)
