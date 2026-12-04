@@ -2,6 +2,7 @@
 extends "res://tools/verify_festquest_rochester.gd"
 
 const Nav = preload("res://ff27/scripts/rochester/rochester_navigation.gd")
+const Carto = preload("res://ff27/scripts/rochester/rochester_cartography.gd")
 const View = preload("res://ff27/scripts/rochester/rochester_map_view.gd")
 
 
@@ -102,6 +103,8 @@ func _exercise() -> void:
 			await _capture_waypoint("map-south-broad-gps-detail")
 			view.zoom_at(3.0,view.size*0.5)
 			view.center_on(old_center)
+	_check_waterfront_math(nav)
+	await _check_map_hierarchy(nav,map)
 	await _check_compact_actions(nav)
 	_pick_playtest(nav,"I-490 Light Pilot")
 	_check("named pilot selects and centers on the signed upper deck", nav.waypoint_position() == Nav.LIGHT_PILOT
@@ -245,6 +248,99 @@ func _capture_waypoint(name: String) -> void:
 	_check("rendered production " + name + " at " + str(view.get_size()), view.save_png(path) == OK)
 
 
+func _check_map_hierarchy(nav: CanvasLayer, map: Node3D) -> void:
+	var view: Control = nav._map_view
+	var original: float = view._meters_per_pixel
+	var center: Vector2 = view._center
+	var route: PackedVector2Array = view._route
+	# Draw stats use the same live cache and clipping as pixels, not a
+	# parallel miniature test catalogue. Keep main and mini route in sync.
+	view.zoom_at(20.0,view.size*0.5)
+	for i in range(3):
+		await get_tree().process_frame
+	var metro: PackedInt32Array = view._visible_road_by_rank
+	_check("metro map suppresses local/service geometry but keeps interstate and state spines",
+		view._drawn_mode==Carto.Zoom.METRO and metro.size()==5 and metro[Carto.Road.SERVICE]==0
+		and metro[Carto.Road.LOCAL]==0 and metro[Carto.Road.CONNECTOR]==0
+		and metro[Carto.Road.REGIONAL]>0 and metro[Carto.Road.EXPRESSWAY]>0)
+	_check("metro labels prioritize signed routes without local names or route loss",
+		view._label_roads.size()>0 and Carto.Road.LOCAL not in view._label_roads.values()
+		and view._route == route and nav._minimap._route == route)
+	await _capture_waypoint("map-metro-hierarchy")
+	view.zoom_at(-20.0,view.size*0.5)
+	view.center_on(Nav.SOUTH_BROAD_PAINT_PILOT)
+	for i in range(3):
+		await get_tree().process_frame
+	var detail: PackedInt32Array = view._visible_road_by_rank
+	_check("street-level Rochester reveals real local/service lines and local labels at a separate tier",
+		view._drawn_mode==Carto.Zoom.DETAIL and detail.size()==5 and detail[Carto.Road.SERVICE]>0
+		and detail[Carto.Road.LOCAL]>0 and Carto.Road.LOCAL in view._label_roads.values()
+		and view._visible_labels.size()<=35)
+	await _capture_waypoint("map-street-level-hierarchy")
+	_check("traffic is off by default and does not repeatedly sample the parent while inactive",
+		not nav._traffic_toggle.button_pressed and not nav.is_processing() and not view._traffic_visible)
+	await _click_ui(nav._traffic_toggle.get_global_rect().get_center())
+	_check("traffic toggle identifies simulation and never distracts the minimap",
+		view._traffic_visible and nav._traffic_key.visible and nav.is_processing()
+		and nav._traffic_key_title.text.begins_with("Simulated traffic")
+		and not nav._minimap._traffic_visible and nav._minimap._traffic.is_empty())
+	var live: Dictionary = map.rochester_traffic_snapshot() if map.has_method("rochester_traffic_snapshot") else {}
+	if not live.get("segments",[]).is_empty():
+		_check("production traffic colors only validated visible model strokes and leaves GPS intact",
+			nav._traffic_revision==live.revision and view._traffic_preview_count>0
+			and view._route==route and nav._traffic_key_coverage.visible)
+		await _capture_waypoint("map-traffic-simulation")
+	else:
+		_check("unavailable production model draws no traffic and states lack of coverage",
+			nav._traffic_key_title.text.ends_with("No coverage") and view._traffic_preview_count==0)
+	# Verify culling, row deduplication at tile seams, directional color
+	# status bounds, and invalid row rejection independently of model data.
+	var start: Vector2 = view._center
+	view.set_traffic_rows([
+		[start-Vector2(270,0),start+Vector2(170,0),0],
+		[start,start+Vector2(180,45),1],
+		[start,start+Vector2(55,95),2],
+		[start,start+Vector2(50,50),9],
+		[Vector2.INF,start,0],
+		[Vector2(7899,5799),Vector2(7905,5830),1]
+	])
+	for i in range(3):
+		await get_tree().process_frame
+	_check("traffic snapshot tiles never double-draw crossing strokes or show unknown/out-of-view segments",
+		view._traffic_preview_count==3 and view._traffic.rows.size()==4)
+	await _click_ui(nav._traffic_toggle.get_global_rect().get_center())
+	await get_tree().process_frame
+	_check("toggling traffic off stops sampling and removes colored strokes while preserving the route",
+		not nav.is_processing() and not view._traffic_visible and not nav._traffic_key.visible
+		and view._traffic_preview_count==0 and view._route==route)
+	var current: float = view._meters_per_pixel
+	view.zoom_at(log(original / current) / log(1.3),view.size*0.5)
+	view.center_on(center)
+
+
+func _check_waterfront_math(nav: CanvasLayer) -> void:
+	var view: Control = nav._map_view
+	var shapes := View.prepare_water([PackedVector2Array([
+		Vector2(-20,-20),Vector2(200,-20),Vector2(200,200),Vector2(-20,200)]),
+		PackedVector2Array([Vector2.ZERO,Vector2.ONE])])
+	_check("water uses a single reusable triangulated mesh and discards invalid shapes",
+		shapes.size()==1 and shapes[0][0].get_surface_count()==1 and shapes[0][1].size==Vector2(220,220))
+	var bounds: Rect2 = view._world_bounds
+	var center: Vector2 = view._center
+	var previous: float = view._meters_per_pixel
+	var test_bounds := Rect2(-9216,-13312,18432,19456)
+	view.set_world_bounds(test_bounds)
+	view.zoom_at(20.0,view.size*0.5)
+	var extent: Vector2 = view.size*0.5*view._meters_per_pixel
+	var shown := Rect2(view._center-extent,extent*2.0)
+	_check("fit covers both the northern lake extent and southern city without symmetric clipping",
+		shown.encloses(test_bounds) and view._center.is_equal_approx(test_bounds.get_center()))
+	view.set_world_bounds(bounds)
+	var current: float = view._meters_per_pixel
+	view.zoom_at(log(previous/current)/log(1.3),view.size*0.5)
+	view.center_on(center)
+
+
 func _check_compact_actions(nav: CanvasLayer) -> void:
 	var window := get_window()
 	var old_size := window.size
@@ -269,7 +365,7 @@ func _check_compact_actions(nav: CanvasLayer) -> void:
 		earlier=bounds
 		visible_count+=1
 	_check("all normal map actions stay inside the compact 720-wide layout and no buttons overlap",
-		viewport.size.x<=724 and visible_count==2 and right
+		viewport.size.x<=724 and visible_count==3 and right
 		and actions.size.y<=52.0
 		and viewport.encloses(tools_row.get_global_rect())
 		and not actions.get_global_rect().intersects(nav._map_guidance.get_global_rect())
@@ -282,8 +378,9 @@ func _check_compact_actions(nav: CanvasLayer) -> void:
 	var selected: Vector2 = nav.waypoint_position()
 	await _click_ui(nav._playtest_button.get_global_rect().get_center())
 	await get_tree().process_frame
-	_check("compact Playtest opens four accessible locations above the footer",
-		nav._playtest_menu.visible and nav._playtest_choices.get_child_count()==4
+	var expected_pilots := 4 if not nav._waterfront_spot.is_finite() else 5
+	_check("compact Playtest keeps all available locations above the footer",
+		nav._playtest_menu.visible and nav._playtest_choices.get_child_count()==expected_pilots
 		and viewport.encloses(nav._playtest_menu.get_global_rect())
 		and not nav._playtest_menu.get_global_rect().intersects(actions.get_global_rect()))
 	await _capture_waypoint("map-720-playtest-popover")
@@ -311,13 +408,20 @@ func _pick_playtest(nav: CanvasLayer, label: String) -> void:
 
 
 func _click_ui(point: Vector2) -> void:
+	# Rectangles are logical viewport coordinates, not OS window pixels.
+	# Run the real Viewport input dispatch at either content scale.
+	var viewport := get_viewport()
+	viewport.notify_mouse_entered()
 	var press := InputEventMouseButton.new()
 	press.button_index=MOUSE_BUTTON_LEFT
 	press.position=point
+	press.global_position=point
+	press.button_mask=MOUSE_BUTTON_MASK_LEFT
 	press.pressed=true
-	Input.parse_input_event(press)
+	viewport.push_input(press,true)
 	await get_tree().process_frame
 	var release := press.duplicate() as InputEventMouseButton
 	release.pressed=false
-	Input.parse_input_event(release)
+	release.button_mask=0
+	viewport.push_input(release,true)
 	await get_tree().process_frame

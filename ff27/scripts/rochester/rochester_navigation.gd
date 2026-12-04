@@ -2,6 +2,8 @@
 extends CanvasLayer
 
 const View = preload("res://ff27/scripts/rochester/rochester_map_view.gd")
+const Carto = preload("res://ff27/scripts/rochester/rochester_cartography.gd")
+const TRAFFIC_REFRESH_SEC := 0.5
 const RouteProgress = preload("res://ff27/scripts/rochester/rochester_route_progress.gd")
 const REROUTE_DELAY_MS := 750
 const ROUTE_RETRY_AFTER_M := 22.0
@@ -22,6 +24,17 @@ var _map_status: VBoxContainer
 var _map_tools: HBoxContainer
 var _map_guidance: VBoxContainer
 var _map_actions: HBoxContainer
+var _traffic_toggle: Button
+var _traffic_key: PanelContainer
+var _traffic_key_title: Label
+var _traffic_key_colors: HBoxContainer
+var _traffic_key_coverage: Label
+var _traffic_revision := -1
+var _traffic_elapsed := 0.0
+var _map_landmarks := []
+var _waterfront_landmarks := []
+var _waterfront_spot := Vector2.INF
+var _waterfront_button: Button
 var _playtest_button: Button
 var _playtest_menu: PanelContainer
 var _playtest_choices: VBoxContainer
@@ -62,6 +75,7 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive
 	var cache := View.create_cache(roads)
 	layer = 60
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	set_process(false)
 	_minimap = View.new()
 	_minimap.name = "RochesterMinimap"
 	_minimap.configure(cache,districts,true)
@@ -143,6 +157,14 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive
 	_map_actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_map_actions.add_theme_constant_override("separation",6)
 	_overlay.add_child(_map_actions)
+	_traffic_toggle = _map_button("Traffic","Show simulated traffic for the current in-game day and time.",
+		Callable(),44.0)
+	_traffic_toggle.toggle_mode = true
+	_traffic_toggle.toggled.connect(func(_checked: bool) -> void: _toggle_traffic())
+	_map_actions.add_child(_traffic_toggle)
+	_traffic_key = _make_traffic_key()
+	_traffic_key.hide()
+	_overlay.add_child(_traffic_key)
 	_playtest_button = _map_button("Playtest  ▴","Choose a featured location.",_toggle_playtest_menu,44.0)
 	_map_actions.add_child(_playtest_button)
 	_clear_waypoint_button = _map_button("Clear Waypoint","Remove the selected location.",clear_waypoint,44.0)
@@ -188,6 +210,104 @@ func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive
 	_layout_hud()
 
 
+func set_landmarks(landmarks: Array) -> void:
+	_map_landmarks=landmarks.duplicate()
+	_map_view.set_landmarks(_map_landmarks+_waterfront_landmarks)
+
+
+func set_waterfront(water_polygons: Array, landmarks: Array, waterfront_spot:=Vector2.INF, bounds:=Rect2(), pier_lines:Array=[]) -> void:
+	_map_view.set_world_bounds(bounds)
+	_minimap.set_world_bounds(bounds)
+	_waterfront_landmarks=landmarks.duplicate()
+	_map_view.set_landmarks(_map_landmarks+_waterfront_landmarks)
+	var cache := View.prepare_water(water_polygons)
+	_map_view.set_water(cache,pier_lines)
+	_minimap.set_water(cache,pier_lines)
+	_waterfront_spot=waterfront_spot
+	if waterfront_spot.is_finite() and not is_instance_valid(_waterfront_button):
+		_waterfront_button = _map_button("Port & Waterfront","Mark the Lake Ontario waterfront playtest.",
+			_pick_playtest.bind(_choose_waterfront),44.0)
+		_playtest_choices.add_child(_waterfront_button)
+	if is_instance_valid(_waterfront_button):
+		_waterfront_button.visible=waterfront_spot.is_finite()
+
+
+func _choose_waterfront() -> void:
+	if _waterfront_spot.is_finite():
+		_choose_named_pilot(_waterfront_spot,"Port & Waterfront")
+
+
+func _make_traffic_key() -> PanelContainer:
+	var card := PanelContainer.new()
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_theme_stylebox_override("panel",_map_style(Color(0.035,0.08,0.10,0.95),Color(0.30,0.59,0.63,0.75)))
+	var body := VBoxContainer.new()
+	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(body)
+	_traffic_key_title = Label.new()
+	_traffic_key_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITextStandard.attach(_traffic_key_title,UITextStandard.Role.CAPTION)
+	body.add_child(_traffic_key_title)
+	_traffic_key_colors = HBoxContainer.new()
+	_traffic_key_colors.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_traffic_key_colors.add_theme_constant_override("separation",12)
+	body.add_child(_traffic_key_colors)
+	for rank in range(3):
+		var caption := Label.new()
+		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		caption.text = ["Free flow","Slow","Heavy"][rank]
+		caption.add_theme_color_override("font_color",Carto.TRAFFIC_INK[rank*4])
+		UITextStandard.attach(caption,UITextStandard.Role.CAPTION)
+		_traffic_key_colors.add_child(caption)
+	_traffic_key_coverage = Label.new()
+	_traffic_key_coverage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_traffic_key_coverage.text = "Coverage varies by road and zoom"
+	_traffic_key_coverage.add_theme_color_override("font_color",Color("#a8bfc6"))
+	UITextStandard.attach(_traffic_key_coverage,UITextStandard.Role.CAPTION)
+	body.add_child(_traffic_key_coverage)
+	return card
+
+
+func _toggle_traffic() -> void:
+	var active := _open and _traffic_toggle.button_pressed
+	_traffic_key.visible = active
+	_map_view.set_traffic_visible(active)
+	set_process(active)
+	if active:
+		_traffic_elapsed=0.0
+		_refresh_traffic()
+	_layout_map_chrome()
+
+
+func _process(delta: float) -> void:
+	_traffic_elapsed += delta
+	if _traffic_elapsed>=TRAFFIC_REFRESH_SEC:
+		_traffic_elapsed = 0.0
+		_refresh_traffic()
+
+
+func _refresh_traffic() -> void:
+	if not _open or not _traffic_toggle.button_pressed:
+		return
+	var snapshot: Variant = get_parent().call("rochester_traffic_snapshot") if get_parent().has_method("rochester_traffic_snapshot") else {}
+	var current: int = int(snapshot.get("revision",-1)) if snapshot is Dictionary else -1
+	var rows: Variant = snapshot.get("segments",[]) if snapshot is Dictionary else []
+	var available: bool = current>=0 and rows is Array and not rows.is_empty()
+	if not available:
+		current = -1
+	if current!=_traffic_revision:
+		_traffic_revision=current
+		_map_view.set_traffic_rows(rows if available else [])
+	var stamp: String = str(snapshot.get("local_stamp","")) if available else ""
+	var title := "Simulated traffic · %s" % (stamp if not stamp.is_empty() else "In-game time") \
+		if available else "Simulated traffic · No coverage"
+	if _traffic_key_title.text != title:
+		_traffic_key_title.text=title
+		_traffic_key_colors.visible=available
+		_traffic_key_coverage.visible=available
+		_layout_map_chrome()
+
+
 func _zoom_button(steps: float) -> void:
 	_map_view.zoom_at(steps,_map_view.size*0.5)
 
@@ -227,12 +347,13 @@ func _map_button(title: String, help: String, action: Callable, height := 38.0) 
 	focus.set_border_width_all(2)
 	button.add_theme_stylebox_override("focus",focus)
 	UITextStandard.attach(button,UITextStandard.Role.BODY)
-	button.pressed.connect(action)
+	if action.is_valid():
+		button.pressed.connect(action)
 	return button
 
 
 func _layout_map_chrome() -> void:
-	if not is_instance_valid(_map_guidance):
+	if not is_instance_valid(_map_guidance) or not is_instance_valid(_traffic_key):
 		return
 	var viewport := _overlay.size
 	var inset := clampf(viewport.x*0.021,10.0,24.0)
@@ -265,6 +386,11 @@ func _layout_map_chrome() -> void:
 
 	var exclusions := [Rect2(_map_status.position,_map_status.size),Rect2(_map_tools.position,_map_tools.size),
 		Rect2(_map_actions.position,_map_actions.size)]
+	if _traffic_key.visible:
+		_traffic_key.size = _traffic_key.get_combined_minimum_size()
+		_traffic_key.position = Vector2(viewport.x-inset-_traffic_key.size.x,
+			_map_tools.position.y+_map_tools.size.y+6.0)
+		exclusions.append(Rect2(_traffic_key.position,_traffic_key.size))
 	if has_route_text:
 		exclusions.append(Rect2(_map_guidance.position,_map_guidance.size))
 	if _playtest_menu.visible:
@@ -554,6 +680,7 @@ func open_map() -> bool:
 	_prior_pause = get_tree().paused
 	_open = true
 	_overlay.show()
+	_toggle_traffic()
 	_minimap.hide()
 	_drive_hint.hide()
 	_district_strip.hide()
@@ -570,6 +697,7 @@ func close_map() -> void:
 	if not _open:
 		return
 	_open = false
+	_toggle_traffic()
 	_close_playtest_menu(false)
 	_overlay.hide()
 	_map_view.reset_gesture()

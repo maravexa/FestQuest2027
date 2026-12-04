@@ -23,3 +23,36 @@ extent, zoom controls, input routing, layout at 1920×1080 and 720×540,
 and normal/Dev waypoint interactions. Set `FQ_ROCHESTER_CAPTURE=1` in a
 private GPU session for matching screen captures. These checks do not replace
 physical Android-device testing.
+
+## Scale, layer order, and simulation
+
+The metro lens draws the Interstate and signed regional spines. City scale
+adds connecting streets. Neighborhood scale reveals local streets, while
+street scale adds service ways, local names, and landmarks. Importance and
+duplicate-name suppression run before the visible label budget; text
+collision checks respect floating controls. The ordered layers are
+water/terrain context → roads → optional traffic → labels → GPS → pins.
+The map uses the same map data and route lines as the minimap. Road ranks are
+visual: the format-1 GIS retains route shields but does not contain a general
+functional-class field. Long unshielded streets can be promoted as recognizable
+corridors without asserting a jurisdiction, legal road class, or speed.
+
+**Traffic** is off initially and is only drawn in the full map. It displays
+simulated free-flow, slow and heavy roads for the in-game time and day; it is
+not live Rochester traffic. Coverage varies by road and zoom; uncolored roads
+are not reports of light traffic. At metro scale the overlay shows highways
+only. At city scale it adds arterials; ramps and collectors appear closer in.
+The map samples at most twice per second while the layer is open, rebuilds
+its tile index only on a model revision, and draws at most nine batched tones
+from green to red without a separate 3D pass. GPS stays above the traffic ink.
+
+The optional Lake Ontario extension uses separately supplied surveyed water
+and pier shapes and game POIs. Both maps share pre-triangulated water geometry;
+the world map fits the envelope of the city and optional north extension. The
+**Port & Waterfront** Playtest choice marks a land point when the extension
+is installed; not all terrain or authored locations can be routed to.
+
+The progressive scale and feature ranking follow
+[MapLibre's layer and label guidance](https://maplibre.org/maplibre-style-spec/layers/);
+no external tile provider or client is used. Water batching uses
+[Godot CanvasItem meshes](https://docs.godotengine.org/en/stable/classes/class_canvasitem.html).

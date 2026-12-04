@@ -2,14 +2,16 @@
 ## A 2D CanvasItem only: both views use one preclassified tile cache and no 3D SubViewport.
 extends Control
 
-const TILE := 256.0
+const Carto = preload("res://ff27/scripts/rochester/rochester_cartography.gd")
 const MAP_SIZE := Vector2(18432, 12288)
 const BG := Color(0.06, 0.105, 0.14)
-const GRID := Color(0.24, 0.36, 0.40, 0.30)
+const GRID := Color(0.24, 0.36, 0.40, 0.15)
 const BORDER := Color(0.39, 0.69, 0.74)
-const LOCAL := Color(0.38, 0.48, 0.52)
-const MAIN := Color(0.78, 0.72, 0.55)
-const HIGHWAY := Color(0.98, 0.66, 0.32)
+const ROAD_INK := [Color("#304550"),Color("#62757e"),Color("#9caaa8"),Color("#dcc690"),Color("#f4b56c")]
+const ROAD_WIDTH := [0.75,1.2,1.7,2.15,3.0]
+const WATER_INK := Color("#193e55")
+const PIER_INK := Color("#82a7b7")
+const PLACE_INK := Color("#ded0b7")
 const ZONE := Color(0.38, 0.77, 0.79, 0.83)
 const DRIVER := Color(0.44, 1.0, 1.0)
 const WAYPOINT_COLOR := Color(0.91, 0.68, 1.00)
@@ -24,6 +26,7 @@ var _tiles: Dictionary
 var _districts: Array
 var _small := false
 var _center := Vector2.ZERO
+var _world_bounds := Rect2(-MAP_SIZE*0.5,MAP_SIZE)
 var _marker := Vector2.ZERO
 var _heading := Vector2.UP
 var _meters_per_pixel: float = 4.0
@@ -41,27 +44,50 @@ var _pilot := Vector2.INF
 var _initial_zoom := true
 var _viewport_road_count: int = 0
 var _visible_labels: PackedStringArray = []
+var _visible_road_by_rank := PackedInt32Array()
+var _traffic := {}
+var _traffic_visible := false
+var _traffic_preview_count := 0
+var _landmarks := []
+var _water := []
+var _piers := []
+var _label_roads := {}
+var _drawn_mode := -1
 
 
 static func create_cache(road_tiles: Dictionary) -> Dictionary:
+	# Format 1 keeps route shields when known, but the width bucket is not
+	# functional class: all unshielded roads must not become "major".
+	var totals := {}
+	for rows: Array in road_tiles.values():
+		for row: Array in rows:
+			var title := str(row[7])
+			if Carto.road_rank(title,0.0)==Carto.Road.LOCAL:
+				var a := Vector2(float(row[0]),float(row[1]))
+				var b := Vector2(float(row[2]),float(row[3]))
+				totals[title] = float(totals.get(title,0.0))+a.distance_to(b)
 	var cache := {}
 	for key: String in road_tiles:
-		var local := PackedVector2Array()
-		var main := PackedVector2Array()
-		var highway := PackedVector2Array()
-		var labels := []
+		var paths := []
+		paths.resize(Carto.Road.size())
+		for i in range(paths.size()):
+			paths[i] = PackedVector2Array()
+		var label_by_name := {}
 		for row: Array in road_tiles[key]:
 			var a := Vector2(float(row[0]),float(row[1]))
 			var b := Vector2(float(row[2]),float(row[3]))
 			var title := str(row[7])
-			var style := 2 if title.begins_with("I-") else (1 if float(row[6]) >= 4.0 else 0)
-			match style:
-				2: highway.append_array(PackedVector2Array([a,b]))
-				1: main.append_array(PackedVector2Array([a,b]))
-				_: local.append_array(PackedVector2Array([a,b]))
-			if a.distance_squared_to(b) >= 30.0 * 30.0 and not title.is_empty() and title != "Connecting Road":
-				labels.append([(a+b)*0.5, title, style])
-		cache[key] = [local,main,highway,labels]
+			var rank := Carto.road_rank(title,float(totals.get(title,0.0)))
+			paths[rank].append(a)
+			paths[rank].append(b)
+			var squared := a.distance_squared_to(b)
+			if rank>Carto.Road.SERVICE and squared>=324.0:
+				var old: Array = label_by_name.get(title,[])
+				if old.is_empty() or squared>float(old[3]):
+					label_by_name[title] = [(a+b)*0.5,title,rank,squared]
+		var pieces := key.split(",",false)
+		if pieces.size()==2:
+			cache[Vector2i(int(pieces[0]),int(pieces[1]))] = [paths,label_by_name.values()]
 	return cache
 
 
@@ -118,6 +144,61 @@ func set_chrome_exclusions(rects: Array) -> void:
 	queue_redraw()
 
 
+func set_world_bounds(bounds: Rect2) -> void:
+	if bounds.has_area() and bounds.is_finite():
+		_world_bounds = bounds
+		_on_resize()
+
+
+func set_landmarks(landmarks: Array) -> void:
+	_landmarks = landmarks
+	if not _small:
+		queue_redraw()
+
+
+static func prepare_water(polygons: Array) -> Array:
+	var cached := []
+	for points: Variant in polygons:
+		if not points is PackedVector2Array or points.size()<3:
+			continue
+		var indices := Geometry2D.triangulate_polygon(points)
+		if indices.is_empty():
+			continue
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = points
+		arrays[Mesh.ARRAY_INDEX] = indices
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+		var low: Vector2 = points[0]
+		var high := low
+		for point: Vector2 in points:
+			low = low.min(point)
+			high = high.max(point)
+		cached.append([mesh,Rect2(low,high-low)])
+	return cached
+
+
+func set_water(cache: Array, piers: Array = []) -> void:
+	_water = cache
+	_piers = piers
+	queue_redraw()
+
+
+func set_traffic_visible(active: bool) -> void:
+	if _small or _traffic_visible==active:
+		return
+	_traffic_visible = active
+	queue_redraw()
+
+
+func set_traffic_rows(rows: Array) -> void:
+	if _small:
+		return
+	_traffic = Carto.build_traffic(rows,_world_bounds)
+	queue_redraw()
+
+
 func set_pilot(point: Vector2) -> void:
 	_pilot = point
 	queue_redraw()
@@ -135,7 +216,7 @@ func zoom_at(steps: float, anchor: Vector2) -> void:
 		return
 	var relative := anchor - size*0.5
 	var world := _center + relative*_meters_per_pixel
-	_meters_per_pixel = clampf(_meters_per_pixel * pow(1.3, steps), 1.0, _max_scale)
+	_meters_per_pixel = clampf(_meters_per_pixel * pow(1.3, steps), 0.72, _max_scale)
 	_center = world - relative*_meters_per_pixel
 	_clamp_center()
 	queue_redraw()
@@ -145,7 +226,7 @@ func _on_resize() -> void:
 	if _small:
 		_meters_per_pixel = 660.0 / maxf(1.0, minf(size.x, size.y))
 		return
-	_max_scale = maxf(MAP_SIZE.x/maxf(1.0, size.x-26.0), MAP_SIZE.y/maxf(1.0, size.y-26.0))
+	_max_scale = maxf(_world_bounds.size.x/maxf(1.0, size.x-26.0), _world_bounds.size.y/maxf(1.0, size.y-26.0))
 	if _initial_zoom:
 		_meters_per_pixel = minf(7.0, _max_scale)
 		_initial_zoom = size.x < 180 or size.y < 100
@@ -156,8 +237,9 @@ func _on_resize() -> void:
 
 
 func _clamp_center() -> void:
-	var limit := (MAP_SIZE*0.5 - size*0.5*_meters_per_pixel).max(Vector2.ZERO)
-	_center = _center.clamp(-limit,limit)
+	var middle := _world_bounds.get_center()
+	var limit := (_world_bounds.size*0.5-size*0.5*_meters_per_pixel).max(Vector2.ZERO)
+	_center = _center.clamp(middle-limit,middle+limit)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -206,51 +288,24 @@ func _draw() -> void:
 	var bounds := Rect2(Vector2(3,3), size-Vector2(6,6)) if _small else Rect2(Vector2.ZERO,size)
 	var world_a := _center-size*0.5*_meters_per_pixel
 	var world_b := _center+size*0.5*_meters_per_pixel
-	var step := 200.0 if _meters_per_pixel < 4.5 else 1000.0
-	for i in range(ceili(world_a.x/step),floori(world_b.x/step)+1):
-		var x := _to_view(Vector2(i*step,0)).x
-		draw_line(Vector2(x,3), Vector2(x,size.y-3), GRID)
-	for i in range(ceili(world_a.y/step),floori(world_b.y/step)+1):
-		var y := _to_view(Vector2(0,i*step)).y
-		draw_line(Vector2(3,y), Vector2(size.x-3,y), GRID)
+	var world_bounds := Rect2(world_a,world_b-world_a)
+	var band := Carto.zoom_band(_meters_per_pixel,size)
+	_drawn_mode = band
+	# Preserve a subtle reference grid at detailed scales only. It must not
+	# look like actual minor streets in the zoomed-out map.
+	if band==Carto.Zoom.DETAIL and not _small:
+		for i in range(ceili(world_a.x/200.0),floori(world_b.x/200.0)+1):
+			var x := _to_view(Vector2(i*200.0,0)).x
+			draw_line(Vector2(x,0),Vector2(x,size.y),GRID)
+		for i in range(ceili(world_a.y/200.0),floori(world_b.y/200.0)+1):
+			var y := _to_view(Vector2(0,i*200.0)).y
+			draw_line(Vector2(0,y),Vector2(size.x,y),GRID)
+	_paint_water(world_bounds,band)
+	var candidates := _paint_roads(world_bounds,band)
+	_paint_traffic(world_bounds,band)
 	if not _small:
-		for district: Array in _districts:
-			var pos := _to_view(district[0])
-			var radius: float = float(district[1])/_meters_per_pixel
-			if Rect2(pos-Vector2.ONE*radius,Vector2.ONE*radius*2).intersects(bounds):
-				draw_circle(pos, radius, Color(0.20,0.52,0.53,0.14))
-				draw_arc(pos, radius, 0, TAU, 32, Color(0.30,0.58,0.59,0.50), 1.0, true)
-
-	var local := PackedVector2Array()
-	var main := PackedVector2Array()
-	var highway := PackedVector2Array()
-	var candidates := []
-	_viewport_road_count = 0
-	for x in range(maxi(-36,floori(world_a.x/TILE)), mini(35,floori(world_b.x/TILE))+1):
-		for z in range(maxi(-24,floori(world_a.y/TILE)), mini(23,floori(world_b.y/TILE))+1):
-			var bucket: Array = _tiles.get("%d,%d" % [x,z], [])
-			if bucket.is_empty():
-				continue
-			if _meters_per_pixel <= 10:
-				for pt: Vector2 in bucket[0]:
-					local.append(_to_view(pt))
-			for pt: Vector2 in bucket[1]:
-				main.append(_to_view(pt))
-			for pt: Vector2 in bucket[2]:
-				highway.append(_to_view(pt))
-			if not _small:
-				for entry: Array in bucket[3]:
-					if _meters_per_pixel <= 6.5 or int(entry[2]) >= 2:
-						candidates.append(entry)
-	var lines := [local,main,highway]
-	for i in range(3):
-		var paths: PackedVector2Array = lines[i]
-		_viewport_road_count += paths.size()/2
-		if not paths.is_empty():
-			draw_multiline(paths,[LOCAL,MAIN,HIGHWAY][i], [1.0,1.5,2.45][i], true)
+		_paint_labels(bounds,candidates,band)
 	_paint_route()
-	if not _small:
-		_paint_labels(bounds,candidates)
 	_paint_waypoint()
 	var mark := _to_view(_marker).clamp(Vector2(14,14),size-Vector2(14,14))
 	var side := _heading.orthogonal()
@@ -266,6 +321,89 @@ func _draw() -> void:
 		draw_rect(Rect2(5,size.y-28,width,22),Color(0.047,0.081,0.10,0.96))
 		draw_string(font,Vector2(11,size.y-11),label,HORIZONTAL_ALIGNMENT_LEFT,-1,13,
 			Color(0.79,0.93,0.94) if _waypoint == Vector2.INF else WAYPOINT_COLOR)
+
+
+func _paint_water(world_bounds: Rect2, band: int) -> void:
+	var transform := Transform2D(0.0,Vector2.ONE/_meters_per_pixel,0.0,_to_view(Vector2.ZERO))
+	for entry: Array in _water:
+		if world_bounds.intersects(entry[1]):
+			draw_mesh(entry[0],null,transform,WATER_INK)
+	if band==Carto.Zoom.METRO and not _small:
+		return
+	for line: Variant in _piers:
+		if not line is PackedVector2Array or line.size()<2:
+			continue
+		var points := PackedVector2Array()
+		for i in range(line.size()-1):
+			if Carto.segment_in_rect(line[i],line[i+1],world_bounds):
+				points.append(_to_view(line[i]))
+				points.append(_to_view(line[i+1]))
+		if not points.is_empty():
+			draw_multiline(points,PIER_INK,2.0 if band==Carto.Zoom.DETAIL else 1.0,true)
+
+
+func _paint_roads(world_bounds: Rect2, band: int) -> Array:
+	var lines := []
+	lines.resize(Carto.Road.size())
+	for i in range(lines.size()):
+		lines[i] = PackedVector2Array()
+	var candidates := []
+	var low := Carto.lowest_road(band,_small)
+	var low_label := Carto.lowest_label(band)
+	var rect := Carto.tile_bounds(world_bounds)
+	_viewport_road_count = 0
+	_visible_road_by_rank.resize(Carto.Road.size())
+	_visible_road_by_rank.fill(0)
+	for x in range(rect.position.x,rect.end.x):
+		for z in range(rect.position.y,rect.end.y):
+			var bucket: Array = _tiles.get(Vector2i(x,z),[])
+			if bucket.is_empty():
+				continue
+			for rank in range(low,Carto.Road.size()):
+				var path: PackedVector2Array = bucket[0][rank]
+				for i in range(0,path.size(),2):
+					if Carto.segment_in_rect(path[i],path[i+1],world_bounds):
+						lines[rank].append(_to_view(path[i]))
+						lines[rank].append(_to_view(path[i+1]))
+			if not _small:
+				for entry: Array in bucket[1]:
+					if int(entry[2])>=low_label and world_bounds.has_point(entry[0]):
+						candidates.append(entry)
+	for rank in range(low,Carto.Road.size()):
+		var points: PackedVector2Array = lines[rank]
+		_visible_road_by_rank[rank] = points.size()/2
+		_viewport_road_count += _visible_road_by_rank[rank]
+		if not points.is_empty():
+			draw_multiline(points,ROAD_INK[rank],ROAD_WIDTH[rank],true)
+	return candidates
+
+
+func _paint_traffic(world_bounds: Rect2, band: int) -> void:
+	_traffic_preview_count = 0
+	if not _traffic_visible or _traffic.is_empty():
+		return
+	var lines := []
+	for tone in Carto.TRAFFIC_INK:
+		lines.append(PackedVector2Array())
+	var seen := {}
+	var rect := Carto.tile_bounds(world_bounds)
+	var tiles: Dictionary = _traffic.tiles
+	var rows: Array = _traffic.rows
+	for x in range(rect.position.x,rect.end.x):
+		for z in range(rect.position.y,rect.end.y):
+			for id: int in tiles.get(Vector2i(x,z),[]):
+				if seen.has(id):
+					continue
+				seen[id] = true
+				var row: Array = rows[id]
+				if Carto.traffic_in_band(row,band) and Carto.segment_in_rect(row[0],row[1],world_bounds):
+					var tone := Carto.traffic_intensity(row)
+					lines[tone].append(_to_view(row[0]))
+					lines[tone].append(_to_view(row[1]))
+					_traffic_preview_count += 1
+	for tone in range(Carto.TRAFFIC_INK.size()):
+		if not lines[tone].is_empty():
+			draw_multiline(lines[tone],Carto.TRAFFIC_INK[tone],lerpf(2.2,4.1,float(tone)/8.0),true)
 
 
 func _paint_route() -> void:
@@ -320,24 +458,47 @@ static func _bearing_edge(from: Vector2, to: Vector2, bounds: Rect2) -> Vector2:
 	return from+step*scale
 
 
-func _paint_labels(bounds: Rect2, candidates: Array) -> void:
+func _paint_labels(bounds: Rect2, candidates: Array, band: int) -> void:
 	var font := get_theme_default_font()
 	var taken: Array[Rect2] = []
 	for exclusion: Rect2 in _chrome_exclusions:
 		taken.append(exclusion.grow(5.0))
+	var reserved := taken.size()
+	var capacity: int = [35,26,18,9][band]
+	capacity = mini(capacity,maxi(6,roundi(bounds.get_area()/18000.0)))
 	_visible_labels.clear()
-	for district: Array in _districts:
-		_label_if_clear(font, str(district[2]), _to_view(district[0]), bounds, taken, 14, ZONE)
-	# Major route names cover more than one tile; label each only once per view.
+	_label_roads.clear()
+	if band<=Carto.Zoom.CITY:
+		for district: Array in _districts:
+			if (taken.size()-reserved)>=capacity/2:
+				break
+			_label_if_clear(font,str(district[2]),_to_view(district[0]),bounds,taken,14,ZONE)
+	if band==Carto.Zoom.DETAIL:
+		for landmark: Array in _landmarks:
+			var point := _to_view(landmark[0])
+			if (taken.size()-reserved)>=capacity-8:
+				break
+			var count := taken.size()
+			_label_if_clear(font,str(landmark[2]),point+Vector2(0,-6),bounds,taken,12,PLACE_INK)
+			if taken.size()>count:
+				draw_circle(point,2.75,PLACE_INK)
+	# One label per name; rank first, then stable distance/name tie-break.
+	var lens := _center
 	candidates.sort_custom(func(a: Array,b: Array) -> bool:
 		if a[2] != b[2]:
 			return a[2] > b[2]
-		return _center.distance_squared_to(a[0]) < _center.distance_squared_to(b[0]))
+		var pa: float = lens.distance_squared_to(a[0])
+		var pb: float = lens.distance_squared_to(b[0])
+		return str(a[1])<str(b[1]) if is_equal_approx(pa,pb) else pa<pb)
 	for entry: Array in candidates:
-		if taken.size() >= 26:
+		if taken.size()-reserved>=capacity:
 			break
-		_label_if_clear(font,str(entry[1]),_to_view(entry[0]),bounds,taken,12,
-			Color(0.99,0.78,0.51) if int(entry[2]) == 2 else Color(0.89,0.92,0.94))
+		var count := taken.size()
+		var rank := int(entry[2])
+		var ink: Color = Color("#9baeba") if rank==Carto.Road.LOCAL else ROAD_INK[rank].lightened(0.35)
+		_label_if_clear(font,str(entry[1]),_to_view(entry[0]),bounds,taken,12 if rank<=Carto.Road.CONNECTOR else 14,ink)
+		if taken.size()>count:
+			_label_roads[entry[1]] = rank
 
 
 func _label_if_clear(font: Font, title: String, pt: Vector2, bounds: Rect2, taken: Array[Rect2], text_size: int, color: Color) -> void:
