@@ -1,4 +1,4 @@
-## Fixed simulated clock and four-way geometry. A validated per-site plan
+## Fixed simulated clock and simple grade-zero junction geometry. A validated per-site plan
 ## selects axes by source segment ID, never by mutable street label.
 ## Never interpreted as Rochester's actual legal signal timing.
 extends Node
@@ -30,16 +30,16 @@ var _layout: Dictionary = {}
 var _index := 0
 var _elapsed_in_phase := 0.0
 var _lenses: Array = []
-var _mesh_library: Dictionary = {}
+static var _mesh_library: Dictionary = {}
 
 
-func configure(rows: Array, patch: Dictionary, deck_at: Callable, plan: Dictionary = WEST_MAIN_PLAN) -> void:
+func configure(rows: Array, patch: Dictionary, deck_at: Callable, plan: Dictionary = WEST_MAIN_PLAN, prepare_lenses: bool = true) -> void:
 	_invalidate()
 	if not validate_plan(plan):
 		return
 	_layout=plan.duplicate(true)
 	var cuts: Dictionary = patch.get("cuts",{})
-	if cuts.size()!=4:
+	if cuts.size()!=_layout.approach_axes.size():
 		_invalidate()
 		return
 	for key: Variant in cuts:
@@ -70,18 +70,37 @@ func configure(rows: Array, patch: Dictionary, deck_at: Callable, plan: Dictiona
 			"right":right,"port":port,"width":width_m,"route":route,
 			"stop_from":_xyz(line_center,float(deck_at.call(line_center,0.0,route))),
 			"stop_to":_xyz(lane_edge,float(deck_at.call(lane_edge,0.0,route)))}
+	var is_tee:=approaches.size()==3
 	for item: Dictionary in approaches.values():
 		var best: Dictionary={}
+		var legal: Array[StringName]=[]
+		var opposing_count:=0
 		var lowest:=0.0
 		for other: Dictionary in approaches.values():
 			var dot: float=item.direction.dot(other.direction)
-			if dot<lowest and other.axis==item.axis:
-				lowest=dot
-				best=other
-		if lowest > -0.86:
+			if other.id==item.id:
+				continue
+			if other.axis==item.axis:
+				opposing_count+=1
+				if dot<lowest:
+					lowest=dot
+					best=other
+					if not legal.has(&"through"):
+						legal.append(&"through")
+			elif is_tee:
+				if absf(dot)>0.64:
+					_invalidate()
+					return
+				var side:=&"right" if item.right.dot(other.direction)>0.0 else &"left"
+				if legal.has(side):
+					_invalidate()
+					return
+				legal.append(side)
+		if (not is_tee or opposing_count>0) and lowest > -0.86:
 			_invalidate()
 			return
-		item["opposite"]=best.id
+		item["opposite"]=best.get("id","")
+		item["legal"]=legal if is_tee else [&"through",&"left",&"right"]
 	_phase_plan=_layout.phases
 	_cycle_duration=0.0
 	for part: Dictionary in _phase_plan:
@@ -89,8 +108,9 @@ func configure(rows: Array, patch: Dictionary, deck_at: Callable, plan: Dictiona
 	_clock=0.0
 	_index=0
 	_elapsed_in_phase=0.0
-	_prepare_materials()
-	_refresh_lenses()
+	if prepare_lenses:
+		_prepare_materials()
+		_refresh_lenses()
 	set_process(true)
 
 
@@ -105,7 +125,7 @@ static func validate_plan(plan: Dictionary) -> bool:
 	var offset: Variant = plan.get("stop_bar_m")
 	var id: Variant = plan.get("id")
 	if (not id is String or id.is_empty() or not center is Vector2 or not center.is_finite()
-			or not _valid_duration(offset,3.3,15.0) or not ids is Dictionary or ids.size()!=4
+			or not _valid_duration(offset,3.3,15.0) or not ids is Dictionary or ids.size() not in [3,4]
 			or not phases is Array or phases.size()!=6):
 		return false
 	var counts := [0,0]
@@ -114,7 +134,7 @@ static func validate_plan(plan: Dictionary) -> bool:
 		if not key is String or key.is_empty() or not axis is int or axis not in [0,1]:
 			return false
 		counts[axis]+=1
-	if counts != [2,2]:
+	if counts not in [[2,2],[2,1],[1,2]]:
 		return false
 	var seen: Array[int] = []
 	for i in [0,3]:
@@ -173,14 +193,14 @@ func advance(seconds: float)->void:
 
 func movement_at(approach_id: StringName, turn: StringName = &"through")->Dictionary:
 	var arm: Dictionary=approaches.get(str(approach_id),{})
-	if arm.is_empty() or turn not in [&"through",&"right",&"left"]:
+	if arm.is_empty() or turn not in arm.legal:
 		return {"permission":"unknown","may_enter":false}
 	var phase: Dictionary=_phase_plan[_index]
 	var same: bool=phase.axis==arm.axis
 	var lamp: String=phase.lamp if same else "red"
 	var permission: String="stop"
 	if lamp=="green":
-		permission="yield" if turn==&"left" else "proceed"
+		permission="yield" if turn==&"left" and not str(arm.opposite).is_empty() else "proceed"
 	elif lamp=="yellow":
 		permission="clear"
 	return {"junction":_layout.id,"approach_id":approach_id,"lamp":lamp,"permission":permission,
@@ -190,7 +210,7 @@ func movement_at(approach_id: StringName, turn: StringName = &"through")->Dictio
 
 
 func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable)->void:
-	if approaches.size()!=4:
+	if approaches.size()<3:
 		return
 	var visual:=Node3D.new()
 	visual.name=str(_layout.get("visual_name","RochesterSignalAssembly"))
@@ -213,11 +233,14 @@ func mount_visuals(root:Node3D,origin:Vector2,sample_ground:Callable)->void:
 	mast_shape.radius=0.16
 	mast_shape.height=6.9
 	for item: Dictionary in approaches.values():
-		var other: Dictionary=approaches[item.opposite]
+		var other: Dictionary=approaches.get(item.opposite,{})
 		var right: Vector2=item.right
 		var approach: Vector2=item.direction
-		var far: Vector2=other.port+other.direction*2.65
-		var curb: Vector2=far+right*(float(other.width)+1.08)
+		# A T's stem has no receiving road. Put its mast past the stop
+		# line on the same curb, rather than inventing an opposite leg.
+		var far: Vector2=(item.port+approach*0.55 if other.is_empty()
+			else other.port+other.direction*2.65)
+		var curb: Vector2=far+right*(float(other.get("width",item.width))+1.08)
 		var foot: float=sample_ground.call(curb)
 		var y := foot+6.80
 		var stem:=_xyz(curb-local_origin,foot)

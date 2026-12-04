@@ -137,3 +137,43 @@ static func _plate(width: float, height: float, mat: Material) -> ArrayMesh:
 static func _tri(s: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, side: float, color: Color) -> void:
 	for p: Vector3 in ([a,c,b] if side > 0 else [a,b,c]):
 		s.set_normal(Vector3(0,0,side)); s.set_color(color); s.add_vertex(p)
+
+
+## Posted-speed signage only. Caller must resolve mph to a pinned observed
+## source fact and provide the sign's actual incoming road axis.
+static func make_speed_post(mph:int,yaw:float)->Node3D:
+	var pole:=Node3D.new()
+	pole.rotation.y=yaw
+	var aluminum:=StandardMaterial3D.new()
+	aluminum.albedo_color=Color(0.54,0.57,0.56)
+	aluminum.roughness=0.85
+	_tube(pole,0.036,0.047,2.42,1.04,aluminum)
+	_speed_panel(pole,Vector3(0.66,0.77,0.05),Vector3(0.0,2.25,0.045),Color(0.13,0.14,0.12))
+	_speed_panel(pole,Vector3(0.61,0.72,0.024),Vector3(0.0,2.25,0.074),Color(0.91,0.90,0.86))
+	for i in 2:
+		var text:=Label3D.new()
+		text.text="SPEED\nLIMIT" if i==0 else str(mph)
+		text.font_size=52 if i==0 else 104
+		text.pixel_size=0.0032
+		text.line_spacing=-8.0
+		text.outline_size=0
+		text.shaded=true
+		text.modulate=Color(0.07,0.08,0.06)
+		text.position=Vector3(0.0,2.42 if i==0 else 2.08,0.095)
+		text.visibility_range_end=95.0
+		pole.add_child(text)
+	return pole
+
+
+static func _speed_panel(parent:Node3D,size_:Vector3,p:Vector3,color:Color)->void:
+	var material:=StandardMaterial3D.new()
+	material.albedo_color=color
+	material.roughness=0.59
+	var board:=BoxMesh.new()
+	board.size=size_
+	board.material=material
+	var face:=MeshInstance3D.new()
+	face.mesh=board
+	face.position=p
+	face.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(face)

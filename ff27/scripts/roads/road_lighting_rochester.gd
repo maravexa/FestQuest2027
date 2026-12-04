@@ -2,6 +2,7 @@
 extends Node3D
 
 const FixtureMesh := preload("res://ff27/scripts/roads/rochester_roadside_mesh.gd")
+const Civic := preload("res://ff27/scripts/roads/rochester_civic_roadside_data.gd")
 const StreetBlades := preload("res://ff27/scripts/roads/rochester_street_blades.gd")
 const CURB_FIXTURES := "res://ff27/data/rochester/rochester-curb-fixtures.json"
 const DETAIL_M := 85.0
@@ -60,6 +61,7 @@ func _start() -> void:
 	_build_path(map, BRIDGE_PATH, 1.0, "I-490", 4.8)
 	_build_path(map, WEST_MAIN_PATH, 0.0, "West Main Street", 6.5)
 	_load_curb_fixtures(map)
+	_load_civic_detail(map)
 	if not map._west_main_patch.is_empty():
 		_add_name_site(map,[DOWNTOWN_SIGN.x,DOWNTOWN_SIGN.y,"W Main St",0.285,"S Fitzhugh St",0.285+PI/2],true,"WestMainFitzhughStreetSign")
 	if _fixtures.is_empty():
@@ -134,6 +136,36 @@ func _load_curb_fixtures(map: Node3D) -> void:
 		_add_name_site(map,row,use_light)
 
 
+func _load_civic_detail(map:Node3D)->void:
+	if FileAccess.get_sha256(map.GIS_PATH)!=Civic.PACK_SHA256:
+		return
+	for row: Array in Civic.CITY_LIGHTS:
+		var p:=Vector2(row[0],row[1])
+		if map._pilot_river.contains(p) or map._waterfront.open_lake(p):
+			continue
+		var outward:=Vector3(row[2],0,row[3]).normalized()
+		var base:=Vector3(p.x,map._grade.sample(p),p.y)
+		var cell:=Vector2i(floori(p.x/CELL_M),floori(p.y/CELL_M))
+		_fixtures.append({"base":base,"head":base+Vector3.UP*POLE_HEIGHT_M-outward*OUTREACH_M,
+			"outward":outward,"cell":cell,"street":row[4],"elevated":false,"city_id":row[5]})
+	for row: Array in Civic.NAME_SIGNS:
+		var p:=Vector2(row[0],row[1])
+		if not map._pilot_river.contains(p) and not map._waterfront.open_lake(p):
+			_add_name_site(map,row,false)
+	for row: Array in Civic.POSTED_SIGNS:
+		var p:=Vector2(row[0],row[1])
+		var level: float=row[6]
+		# A sign is supported by its matched inside shoulder, never the lower
+		# riverbank or crossing roadway. Skip if the pinned MPH fact changed.
+		if map._posted_limits.mph_for(row[5])!=int(row[3]):
+			continue
+		var base_y: float=map._deck_height(p,level,row[4])
+		var cell:=Vector2i(floori(p.x/CELL_M),floori(p.y/CELL_M))
+		var entries: Array=_sign_cells.get_or_add(cell,[])
+		entries.append({"p":p,"base":Vector3(p.x,base_y,p.y),"row":row,
+			"lamp_mount":false,"name":"PostedMph_%s"%row[5],"posted":true})
+
+
 func _add_name_site(map: Node3D,row: Array,on_lamp: bool,node_name: String = "") -> void:
 	var p := Vector2(row[0],row[1])
 	var cell := Vector2i(floori(p.x/CELL_M),floori(p.y/CELL_M))
@@ -166,14 +198,19 @@ func _update_name_signs(origin: Vector2i, pos: Vector2) -> void:
 					# The inner bracket can extend along either the translated
 					# road axis; choose the side facing farther from the junction.
 					var mounting: bool = entry.lamp_mount
-					var signpost := StreetBlades.make_post([[row[2],4.02,row[3],-1.0],[row[4],3.57,row[5],-1.0]],mounting)
+					var posted: bool=entry.get("posted",false)
+					var signpost: Node3D
+					if posted:
+						signpost=StreetBlades.make_speed_post(int(row[3]),float(row[2]))
+					else:
+						signpost=StreetBlades.make_post([[row[2],4.02,row[3],-1.0],[row[4],3.57,row[5],-1.0]],mounting)
 					if entry.name != "":
 						signpost.name=entry.name
 					signpost.set_meta("lamp_mount",mounting)
 					signpost.position = entry.base
 					add_child(signpost)
 					_live_signs[p] = signpost
-					if not mounting:
+					if not mounting and not posted:
 						var body:=_pole_body()
 						signpost.add_child(body)
 						_attach_collider(body,Vector3.ZERO,_short_shape)
