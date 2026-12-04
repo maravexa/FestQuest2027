@@ -1,0 +1,61 @@
+# Road finish contract: metres, not rectangles
+Every source tile bakes one pavement shader binding. The road vertex UV is
+(signed lateral metres, chain station metres); UV2 is (local half-width,
+signed paint profile). Every triangle on a junction carries profile zero.
+The underlying CC0 2.3 m asphalt scan uses world position so the pavement in a
+junction does not suddenly switch textures. Its two filtered samples provide
+fine aggregate and slow mottling. Lines do not need their own meshes, physics
+bodies, depth bias or draw calls. Shoulders and pavement respond to scene light;
+paint is not emissive. Renderer-aware mapping is required: treating Compatibility
+source colors as linear previously crushed the aggregate nearly black.
+
+**Design references, not claims about what is painted at a particular address:**
+[FHWA MUTCD, revision 1, Part 3, §§3A.03–.04 and 3B](https://mutcd.fhwa.dot.gov/pdfs/11th_Editionr1/part3r1.pdf)
+and [NYSDOT standard drawings, pavement markings](https://www.dot.ny.gov/main/business-center/engineering/specifications/busi-e-standards-usc/usc-repository/2026_9_stdsht_usc_book_4.pdf#page=70).
+The broken lane separator uses a 3.048 m segment, 9.144 m gap; solid lane
+lines are 120–150 mm wide. White separates same-direction lanes, yellow
+opposing directions. Divided one-way freeway: yellow left edge and white
+right edge in the direction of travel. The shader uses coverage-based
+antialiasing; high-frequency dash cycles approach mean coverage in the distance.
+NYS data supplies signed road names and one-way travel (FT/TF), not detailed
+lane counts, curb-to-curb surveys, or actual passing restrictions. Two lanes per
+imported freeway carriageway are a representative fit to this pack, not an
+as-built inventory. Authored profiles can override the game defaults. Unmarked
+local streets are not force-painted.
+
+## Junctions, cut tiles and future region packs
+
+Station remains continuous across tile splits, source ID changes and reversed
+digitization for same-name degree-two chains. Coordinates are keyed to source
+centimetres and grade. Forks, unrelated routes and disjoint grade layers never
+inherit an arbitrary branch phase. A closed circuit has one anchor seam. Never
+reset phase per rendered quad or per resident tile: this changes dashes as the
+player drives and produces double stripes at boundaries.
+
+Sidewalks use the actual road-edge samples and their miter extent. Concrete uses
+an unjointed CC0 diffuse scan, road-local UV and 2.15 m transverse contraction
+joints rather than a world-aligned paving grid. Per tile the standard ribbons
+emit one combined walking mesh with a top collider and one curb mesh with no
+blocking walls. The West Main ramp/corner footprints are an explicit local
+specialization; generic curb returns attach only to accepted paired road
+ports. Ambiguous mouths retain space instead of laying a curb across traffic.
+Eligibility covers approximated core and eastern urban blocks, not a survey
+of Rochester sidewalk presence, or all of Monroe County. For a surveyed
+correction, extend the road attributes; do not add a one-off second overlapping
+mesh at a showcase location. Document CC0 source and both physical scale and
+source checksum in the [surface manifest](../../../ff27/assets/rochester_surfaces/SOURCES.md).
+
+## Gates
+`godot --headless --path . --script tools/verify_rochester_network_finishes.gd`
+compares station values on the real 18,807-row pack, checks orientation,
+reversed lane directions, paint overrides, and actual sidewalk geometry.
+On the current pack: 436/436 two-leg freeway tile-boundary samples agree and
+5,306 city rows pass the illustrative footway classifier. This is not 5,306
+separately surveyed streets.
+
+From an isolated graphical session, set FQ_CONTRACT_USER_ROOT to a writable
+scratch directory, then use `godot --path . --resolution 1280x720 tools/verify_rochester_finish_raster.tscn`.
+It renders the same material contract and verifies actual framebuffer pixels for
+lane dash-on versus gap, yellow versus white, joint versus slab, and visible
+asphalt/concrete aggregate variation. It is a material gate, not a substitute
+for screenshots of whole routed streets or on-device frame pacing.
