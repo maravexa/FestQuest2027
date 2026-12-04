@@ -112,6 +112,23 @@ func _ready() -> void:
 	_ready_tiles = true
 
 
+## Advertise one explicitly supported editor asset. Saved authoring data is
+## not consumed by the live road/collider path in this phase.
+func has_road_graph_authoring() -> bool:
+	return not _west_main_patch.is_empty()
+
+
+func road_graph_authoring_source() -> Dictionary:
+	if not has_road_graph_authoring():
+		return {}
+	return {
+		"graph": _west_main_patch.authoring_seed.duplicate(true),
+		"base_sha256": FileAccess.get_sha256(GIS_PATH),
+		"label": "West Main × Fitzhugh",
+		"profile_id": "matching_legacy"
+	}
+
+
 func is_content_ready() -> bool:
 	return _ready_tiles
 

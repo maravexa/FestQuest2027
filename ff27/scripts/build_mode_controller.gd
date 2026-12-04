@@ -227,6 +227,9 @@ var _harvest_toast: Label = null
 var _harvest_toast_tween: Tween = null
 var _palette_layer: CanvasLayer = null
 var _palette_panel: Control = null
+var _road_tabs: TabContainer
+const RoadGraphDocumentPanel = preload("res://ff27/scripts/roads/road_graph_document_panel.gd")
+var _road_authoring_panel: RoadGraphDocumentPanel
 var _save_button: Button = null
 ## The "Maps" travel panel: lists authored maps, the current procedural map's dungeons, and
 ## the "new procedural / blank map" starters. Rebuilt every time it opens. The same panel
@@ -380,6 +383,10 @@ func _on_map_changed() -> void:
 		ctx.map_root.add_child(_spawn_root)
 
 	_restore_layout()
+	if is_instance_valid(_road_authoring_panel):
+		_road_authoring_panel.clear_source()
+	_sync_road_authoring_tab()
+
 
 	if _world_builder:
 		if not _world_builder.world_built.is_connected(_on_world_built):
@@ -1445,6 +1452,8 @@ func _toggle_palette() -> void:
 	_palette_layer.visible = not _palette_layer.visible
 	if _palette_layer.visible and _ghost:
 		_ghost.visible = false
+	if _palette_layer.visible:
+		_sync_road_authoring_tab()
 	_sync_build_cursor()
 	_update_status()
 
@@ -2077,6 +2086,14 @@ func _build_ui() -> void:
 	tabs.add_child(_build_zone_tab())
 	tabs.add_child(_build_systems_tab())
 	tabs.add_child(_build_performance_tab())
+	# Exported builds never allocate authoring widgets.
+	if OS.has_feature("editor"):
+		_road_authoring_panel = RoadGraphDocumentPanel.new()
+		_road_authoring_panel.name = "Roads"
+		_road_tabs = tabs
+		tabs.add_child(_road_authoring_panel)
+		tabs.tab_changed.connect(_on_road_authoring_tab_changed)
+		_sync_road_authoring_tab()
 	vbox.add_child(tabs)
 
 	for i in range(ASSETS.size()):
@@ -2108,6 +2125,33 @@ func _build_ui() -> void:
 						stone_grid.add_child(_build_palette_cell(i))
 					_:
 						deco_grid.add_child(_build_palette_cell(i))
+
+
+## Only the explicit active-map capability opts into this editor box.
+func _road_authoring_map() -> Node:
+	if not OS.has_feature("editor") or not DevTools.is_dev_tools_enabled() or not MapContext.instance:
+		return null
+	var map: Node = MapContext.instance.active_map
+	if not is_instance_valid(map) or not map.has_method("has_road_graph_authoring") \
+			or not map.call("has_road_graph_authoring"):
+		return null
+	return map
+
+
+func _sync_road_authoring_tab() -> void:
+	if not is_instance_valid(_road_tabs):
+		return
+	var map := _road_authoring_map()
+	var index := _road_authoring_panel.get_index()
+	if map == null and _road_tabs.current_tab == index:
+		_road_tabs.current_tab = 0
+	_road_tabs.set_tab_hidden(index, map == null)
+	if map != null and _road_tabs.current_tab == index and not _road_authoring_panel.has_source():
+		_road_authoring_panel.open_source(map.call("road_graph_authoring_source"))
+
+
+func _on_road_authoring_tab_changed(_index: int) -> void:
+	_sync_road_authoring_tab()
 
 
 ## The dev-menu tab an asset files under, read straight from its catalogue entry.

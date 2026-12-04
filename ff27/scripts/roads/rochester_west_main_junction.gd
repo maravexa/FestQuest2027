@@ -46,14 +46,15 @@ static func prepare(rows: Array, deck_at: Callable) -> Dictionary:
 		segments[road_id] = {"from": ID, "to": road_id, "profile": "matching_legacy"}
 	if cuts.size() != ARMS.size():
 		return {}
-	var baked := Baker.bake({
-		"format": 1, "map_id": "rochester", "nodes": nodes, "segments": segments,
+	var graph := {
+		"format": 1, "map_id": "fq_rochester", "nodes": nodes, "segments": segments,
 		"profiles": {"matching_legacy": {
 			"kind": "local", "surface": "asphalt", "markings": "none",
 			"lanes_forward": 1, "lanes_reverse": 1, "lane_width_m": 3.5,
 			"shoulder_left_m": 0.7, "shoulder_right_m": 0.7
 		}}
-	}, func(segment: String, p: Vector2) -> float: return deck_at.call(p, 0.0, ARMS[segment]))
+	}
+	var baked := Baker.bake(graph, func(segment: String, p: Vector2) -> float: return deck_at.call(p, 0.0, ARMS[segment]))
 	if not baked.ok or not baked.junctions.has(ID):
 		return {}
 	for id in road_ids:
@@ -63,4 +64,4 @@ static func prepare(rows: Array, deck_at: Callable) -> Dictionary:
 		cuts[road_ids[id]].left = arm.left[0]
 		cuts[road_ids[id]].right = arm.right[0]
 	var patch: Dictionary = baked.junctions[ID]
-	return {"cuts": cuts, "outline": patch.outline, "faces": patch.faces}
+	return {"cuts": cuts, "outline": patch.outline, "faces": patch.faces, "authoring_seed": graph}
