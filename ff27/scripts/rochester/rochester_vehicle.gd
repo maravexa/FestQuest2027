@@ -28,6 +28,7 @@ var _rider_model: Node3D
 var _rider_previous_transform := Transform3D.IDENTITY
 var _bike_visual_pitch := 0.0
 var _bike_visual_heave := 0.0
+var _crest_airborne := false
 var _camera_zoom_target: float
 var _cockpit_look := Vector2.ZERO
 var _headlights: Array[SpotLight3D] = []
@@ -61,6 +62,7 @@ const SEDAN_VISUAL_PATH := "res://ff27/assets/vehicles/rochester_sedan/rochester
 const BIKE_VISUAL_PATH := "res://ff27/assets/vehicles/rochester_motorcycle/rochester_motorcycle.tscn"
 const BIKE_TIRE_RADIUS := 0.33
 const ROAD_SNAP_LENGTH := 0.85
+const ROAD_GRAVITY := 17.0
 # This is the B-key Build Mode, not a permanent unlock or a normal-play vehicle capability.
 const DEV_SPRINT_MULTIPLIER := 1.55
 const DEV_FLIGHT_LIFT_SPEED := 13.0
@@ -272,7 +274,7 @@ func try_enter(player: CharacterBody3D) -> bool:
 
 
 func try_exit() -> bool:
-	if driver == null or _dev_flying or _dev_landing or absf(_forward_speed) > 2.5:
+	if driver == null or _dev_flying or _dev_landing or _crest_airborne or absf(_forward_speed) > 2.5:
 		return false
 	release_driver(true)
 	return true
@@ -316,6 +318,7 @@ func reset_developer_motion() -> void:
 	_dev_flying = false
 	_dev_landing = false
 	_dev_lift_armed = false
+	_crest_airborne = false
 	floor_snap_length = ROAD_SNAP_LENGTH
 	_actual_speed = 0.0
 	_motion = Vector3.ZERO
@@ -395,6 +398,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	else:
 		_dev_flying = true
 		_dev_landing = false
+		_crest_airborne = false
 		# Initiate at the current height. Held lift keys from another context
 		# must be released before becoming a flight command.
 		_dev_lift_armed = false
@@ -475,7 +479,10 @@ func _physics_process(dt: float) -> void:
 	var rate := 22.0 if opposing or handbrake else (acceleration if throttle != 0.0 else 2.8)
 	if handbrake:
 		target *= 0.46
-	_forward_speed = move_toward(_forward_speed, target, rate * dt)
+	# Real crest flight retains launch momentum until tires regain contact.
+	# The separate Dev flight controls still provide steerable powered flight.
+	if not _crest_airborne:
+		_forward_speed = move_toward(_forward_speed, target, rate * dt)
 	var speed_ratio := clampf(absf(_forward_speed) / top_speed, 0.0, 1.0)
 	var turn := (1.83 if motorcycle else 1.30) * lerpf(1.0, 0.30, speed_ratio)
 	if handbrake and not motorcycle:
@@ -486,10 +493,11 @@ func _physics_process(dt: float) -> void:
 		# The floating car can pivot in place; grounded steering is unchanged.
 		steering_sign = -1.0 if _forward_speed < -0.1 else 1.0
 		steering_gain = maxf(0.5,steering_gain)
-	rotate_y(-steer * turn * steering_sign * steering_gain * dt)
-	var desired := -global_basis.z * _forward_speed
-	var friction := 1.55 if handbrake else grip
-	_motion = _motion.lerp(desired, 1.0-exp(-friction*dt))
+	if not _crest_airborne:
+		rotate_y(-steer * turn * steering_sign * steering_gain * dt)
+		var desired := -global_basis.z * _forward_speed
+		var friction := 1.55 if handbrake else grip
+		_motion = _motion.lerp(desired, 1.0-exp(-friction*dt))
 	# Never enter a tile before collision is resident. Normal 3-ring loading makes this an
 	# edge/late-stream guard rather than a substitute for a throughput budget.
 	var horizon := maxf(dt * 2.0,0.30)
@@ -501,6 +509,12 @@ func _physics_process(dt: float) -> void:
 	if not next_ready:
 		_motion = Vector3.ZERO
 		_forward_speed = 0.0
+	var takeoff := 0.0
+	if not motorcycle and next_ready and not _dev_flying and not _dev_landing and not handbrake and not opposing:
+		takeoff = RideSurface.sedan_takeoff(self,_motion,get_real_velocity(),dt,ROAD_GRAVITY)
+	if takeoff > 0.0:
+		_crest_airborne = true
+		floor_snap_length = 0.0
 	velocity.x = _motion.x
 	velocity.z = _motion.z
 	if not flight_cell_ready:
@@ -509,10 +523,15 @@ func _physics_process(dt: float) -> void:
 		velocity.y = 0.0
 	elif _dev_flying:
 		velocity.y = _flight_vertical_velocity(dt,dev_controls,boost)
+	elif takeoff > 0.0:
+		velocity.y = takeoff-ROAD_GRAVITY*dt
 	else:
 		var descent_cap := DEV_LANDING_MAX_SPEED if _dev_landing else 45.0
-		velocity.y = maxf(-descent_cap,velocity.y-17.0*dt)
+		velocity.y = maxf(-descent_cap,velocity.y-ROAD_GRAVITY*dt)
 	move_and_slide()
+	if _crest_airborne and is_on_floor():
+		_crest_airborne = false
+		floor_snap_length = ROAD_SNAP_LENGTH
 	if is_on_wall() and (_dev_flying or not _cross_road_join(dt)):
 		_forward_speed = move_toward(_forward_speed, 0.0, 40.0*dt)
 	if _dev_landing and is_on_floor():
