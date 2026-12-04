@@ -1,0 +1,184 @@
+## Low-poly metric cross sections, not licensed device CAD or a road-design spec.
+extends RefCounted
+
+const CONCRETE := Color(0.56,0.55,0.52)
+const STEEL := Color(0.62,0.64,0.64)
+const GALVANIZED_TRACK := Color(0.52,0.56,0.58)
+const END_REFLECTOR := Color(0.89,0.67,0.17)
+const STEEL_POST_STEP := 3.81
+const SOLID_GENERIC := [
+	Vector2(-0.24,0.00),Vector2(-0.22,0.33),Vector2(-0.14,0.83),
+	Vector2(-0.09,0.96),Vector2(0.09,0.96),Vector2(0.14,0.83),
+	Vector2(0.22,0.33),Vector2(0.24,0.00),
+]
+const SOLID_RIGID := [
+	Vector2(-0.24,0.00),Vector2(-0.24,0.21),Vector2(-0.15,0.41),
+	Vector2(-0.11,1.02),Vector2(0.11,1.02),Vector2(0.15,0.41),
+	Vector2(0.24,0.21),Vector2(0.24,0.00),
+]
+# Continuous pressed W profile on the lane side, with a closed rear face.
+# Posts and terminal collars use this same mesh/collision instead of one body each.
+const STEEL_BEAM := [
+	Vector2(-0.08,0.56),Vector2(-0.12,0.61),Vector2(-0.12,0.65),
+	Vector2(-0.06,0.71),Vector2(-0.12,0.77),Vector2(-0.12,0.83),
+	Vector2(-0.08,0.88),Vector2(0.05,0.88),Vector2(0.05,0.56),
+]
+
+
+static func half_width(kind:int)->float:
+	return 0.12 if kind==6 else 0.24
+
+
+static func material()->StandardMaterial3D:
+	var result := StandardMaterial3D.new()
+	result.vertex_color_use_as_albedo = true
+	result.vertex_color_is_srgb = true
+	result.roughness = 0.74
+	return result
+
+
+static func mount(root:Node3D,origin:Vector2,runs:Array,finish:Material)->Dictionary:
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var shift:=Vector3(origin.x,0.0,origin.y)
+	var stats:Dictionary={"runs":runs.size(),"metres":0.0,"terminals":0,"type_m":{},"posts":0}
+	for item:Dictionary in runs:
+		var frames:Array=item.frames
+		var kind:=int(item.kind)
+		var shape:Array=STEEL_BEAM if kind==6 else SOLID_RIGID if kind==7 else SOLID_GENERIC
+		var color:=STEEL if kind==6 else CONCRETE
+		var length:=0.0
+		for i in range(1,frames.size()):
+			var a:Dictionary=frames[i-1]
+			var b:Dictionary=frames[i]
+			_ribbon(st,a,b,shape,color,shift)
+			length+=Vector3(a.p).distance_to(Vector3(b.p))
+			if kind==6:
+				stats.posts+=_posts(st,a,b,shift)
+		# Ordinary tile/weld overlap has no square nose or hazard stripe.
+		# Only known inventory transitions receive a visible terminus.
+		for head in [true,false]:
+			var end:Dictionary=frames[0] if head else frames[-1]
+			var adjacent:Dictionary=frames[1] if head else frames[-2]
+			var taper:Vector3=Vector3(end.p)-Vector3(adjacent.p)
+			taper.y=0.0
+			taper=taper.normalized()
+			_cap(st,end,shape,taper,color,shift)
+			if bool(item.start_terminal if head else item.end_terminal):
+				_endhead(st,end,taper,kind,shift)
+				stats.terminals+=1
+		stats.metres+=length
+		stats.type_m[kind]=float(stats.type_m.get(kind,0.0))+length
+	st.index()
+	var mesh:=st.commit()
+	var visual:=MeshInstance3D.new()
+	visual.name="RochesterHighwayDividers"
+	visual.mesh=mesh
+	visual.material_override=finish
+	# One tile mesh, no extra spotlights/material pass. Contact silhouettes
+	# do not require extra shadow draw calls at a streamed distance.
+	visual.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	visual.set_meta("estimated_alignment",true)
+	visual.set_meta("inventory_stats",stats)
+	root.add_child(visual)
+	var body:=StaticBody3D.new()
+	body.name="RochesterHighwayDividerCollision"
+	body.add_to_group("rochester_highway_divider")
+	var shape_node:=CollisionShape3D.new()
+	var trimesh:=mesh.create_trimesh_shape()
+	trimesh.backface_collision=true
+	shape_node.shape=trimesh
+	body.add_child(shape_node)
+	root.add_child(body)
+	return stats
+
+
+static func _ribbon(st:SurfaceTool,a:Dictionary,b:Dictionary,profile:Array,color:Color,offset:Vector3)->void:
+	for j in profile.size():
+		var q:Vector2=profile[j]
+		var r:Vector2=profile[(j+1)%profile.size()]
+		var along:Vector3=Vector3(b.p)-Vector3(a.p)
+		var across:Vector3=Vector3(a.n)*(r.x-q.x)+Vector3.UP*(r.y-q.y)
+		var normal:=along.cross(across).normalized()
+		var expected:Vector3=Vector3(a.n)*(q.y-r.y)+Vector3.UP*(r.x-q.x)
+		if normal.dot(expected)<0.0:
+			normal=-normal
+		var tint:=color
+		if color==STEEL and j in [2,4,7]:
+			tint=GALVANIZED_TRACK
+		if color==CONCRETE and j in [0,6]:
+			tint=color.darkened(0.12)
+		_quad(st,_at(a,q,offset),_at(b,q,offset),_at(b,r,offset),_at(a,r,offset),normal,tint)
+
+
+static func _cap(st:SurfaceTool,f:Dictionary,profile:Array,n:Vector3,tint:Color,offset:Vector3)->void:
+	# Triangulating the concave W face as a fan could spill into lanes.
+	var points:=PackedVector2Array(profile)
+	var tris:=Geometry2D.triangulate_polygon(points)
+	for i in range(0,tris.size(),3):
+		_triangle(st,_at(f,points[tris[i]],offset),_at(f,points[tris[i+1]],offset),
+			_at(f,points[tris[i+2]],offset),n,tint)
+
+
+static func _posts(st:SurfaceTool,a:Dictionary,b:Dictionary,offset:Vector3)->int:
+	var sta0:=float(a.station)
+	var sta1:=float(b.station)
+	var low:=minf(sta0,sta1)
+	var high:=maxf(sta0,sta1)
+	if high-low<0.001:
+		return 0
+	var direction:=Vector3(b.p)-Vector3(a.p)
+	direction.y=0.0
+	direction=direction.normalized()
+	var count:=0
+	for i in range(ceili((low-0.00001)/STEEL_POST_STEP),ceili((high-0.00001)/STEEL_POST_STEP)):
+		var t:=clampf((i*STEEL_POST_STEP-sta0)/(sta1-sta0),0.0,1.0)
+		var n:=Vector3(a.n).lerp(b.n,t).normalized()
+		var point:=Vector3(a.p).lerp(b.p,t)-offset
+		_box(st,point+n*0.005,n,direction,Vector3(0.105,0.88,0.10),GALVANIZED_TRACK)
+		count+=1
+	return count
+
+
+static func _endhead(st:SurfaceTool,f:Dictionary,tangent:Vector3,kind:int,offset:Vector3)->void:
+	var p:=Vector3(f.p)-offset
+	var n:Vector3=f.n
+	if kind==6:
+		# A modeled square rail nose at an inventory transition. It does
+		# not imply NYSDOT recorded this hardware model or end offset.
+		_box(st,p+Vector3.UP*0.56+tangent*0.018,n,tangent,Vector3(0.27,0.34,0.13),STEEL)
+	var elevation:=0.69 if kind==6 else 0.56
+	var w:=0.084 if kind==6 else 0.075
+	var h:=0.066
+	var base:=p+Vector3.UP*elevation+tangent*(0.084 if kind==6 else 0.002)
+	_quad(st,base-n*w-Vector3.UP*h,base+n*w-Vector3.UP*h,
+		base+n*w+Vector3.UP*h,base-n*w+Vector3.UP*h,tangent,END_REFLECTOR)
+
+
+static func _box(st:SurfaceTool,p:Vector3,n:Vector3,d:Vector3,dims:Vector3,tint:Color)->void:
+	var x:=n*dims.x*0.5
+	var z:=d*dims.z*0.5
+	var y:=Vector3.UP*dims.y
+	var v:=[p-x-z,p+x-z,p+x+z,p-x+z,p-x-z+y,p+x-z+y,p+x+z+y,p-x+z+y]
+	_quad(st,v[0],v[1],v[5],v[4],-d,tint)
+	_quad(st,v[1],v[2],v[6],v[5],n,tint)
+	_quad(st,v[2],v[3],v[7],v[6],d,tint)
+	_quad(st,v[3],v[0],v[4],v[7],-n,tint)
+	_quad(st,v[4],v[5],v[6],v[7],Vector3.UP,tint)
+
+
+static func _at(frame:Dictionary,p:Vector2,origin:Vector3)->Vector3:
+	return Vector3(frame.p)+Vector3(frame.n)*p.x+Vector3.UP*p.y-origin
+
+
+static func _quad(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,d:Vector3,n:Vector3,tint:Color)->void:
+	_triangle(st,a,b,c,n,tint)
+	_triangle(st,a,c,d,n,tint)
+
+
+static func _triangle(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,n:Vector3,tint:Color)->void:
+	var swap := (b-a).cross(c-a).dot(n)>0.0 # Godot uses clockwise triangles
+	for point:Vector3 in [a,c,b] if swap else [a,b,c]:
+		st.set_normal(n)
+		st.set_color(tint)
+		st.add_vertex(point)
