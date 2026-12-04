@@ -1,0 +1,227 @@
+## Small arcade driving controller. Keep physical motion separate from chassis lean and cameras.
+extends CharacterBody3D
+
+var world_map: Node3D
+var motorcycle: bool = false
+var driver: CharacterBody3D
+var _forward_speed: float = 0.0
+var _motion := Vector3.ZERO
+var _chassis: Node3D
+var _camera: Camera3D
+var _player_cam: Camera3D
+var _player_layer: int
+var _player_mask: int
+var _suspended_input: bool = false
+
+var top_speed: float:
+	get:
+		return 62.0 if motorcycle else 54.0
+
+
+func _ready() -> void:
+	floor_snap_length = 0.85
+	floor_max_angle = deg_to_rad(46.0)
+	floor_constant_speed = true
+	collision_layer = 1
+	collision_mask = 1
+	var collider := CollisionShape3D.new()
+	var hull := CapsuleShape3D.new()
+	hull.radius = 0.31 if motorcycle else 0.56
+	hull.height = 1.90 if motorcycle else 3.85
+	collider.shape = hull
+	# Lay the rounded collision hull along local Z so near-flat deck joins do not
+	# catch a square front face. This is a simplified arcade, not wheel-contact physics.
+	collider.rotation.x = PI / 2.0
+	collider.position.y = hull.radius - 0.18
+	add_child(collider)
+	_chassis = Node3D.new()
+	add_child(_chassis)
+	_make_chassis()
+	_camera = Camera3D.new()
+	_camera.position = Vector3(0.0, 2.9, 6.1) if motorcycle else Vector3(0.0, 3.2, 7.2)
+	_camera.rotation.x = -0.22
+	_camera.far = 4600.0
+	add_child(_camera)
+	set_physics_process(false)
+
+
+func try_enter(player: CharacterBody3D) -> bool:
+	if driver != null or not is_instance_valid(player) or not player.is_input_enabled():
+		return false
+	if global_position.distance_to(player.global_position) > 4.0:
+		return false
+	driver = player
+	_player_cam = get_viewport().get_camera_3d()
+	_player_layer = player.collision_layer
+	_player_mask = player.collision_mask
+	player.set_input_enabled(false)
+	player.set_process_input(false)
+	player.collision_layer = 0
+	player.collision_mask = 0
+	player.hide()
+	_camera.make_current()
+	set_physics_process(true)
+	return true
+
+
+func try_exit() -> bool:
+	if driver == null or absf(_forward_speed) > 2.5:
+		return false
+	release_driver(true)
+	return true
+
+
+func release_driver(reseat: bool) -> void:
+	if not is_instance_valid(driver):
+		driver = null
+		return
+	var p: Vector3 = global_position + global_basis.x * 2.8
+	if reseat:
+		p.y = maxf(float(world_map.elevation_at(p.x,p.z)), global_position.y) + 1.5
+		driver.global_position = p
+	driver.collision_layer = _player_layer
+	driver.collision_mask = _player_mask
+	driver.show()
+	driver.set_process_input(true)
+	driver.set_input_enabled(true)
+	if is_instance_valid(_player_cam):
+		_player_cam.make_current()
+	driver = null
+	_motion = Vector3.ZERO
+	_forward_speed = 0.0
+	velocity = Vector3.ZERO
+	set_physics_process(false)
+
+
+func suspend_player_controls(suspend: bool) -> void:
+	_suspended_input = suspend
+
+
+func speed_kmh() -> int:
+	return roundi(absf(_forward_speed) * 3.6)
+
+
+func _physics_process(dt: float) -> void:
+	if not is_instance_valid(driver):
+		set_physics_process(false)
+		return
+	# Existing movement remaps apply to driving. Opposite input first brakes, then reverses.
+	var throttle := 0.0
+	var steer := 0.0
+	var handbrake := false
+	if not _suspended_input:
+		throttle = Input.get_axis("move_backward", "move_forward")
+		steer = Input.get_axis("move_left", "move_right")
+		handbrake = Input.is_action_pressed("jump")
+	var acceleration := 13.0 if motorcycle else 9.5
+	var grip := 7.0 if motorcycle else 5.0
+	var target := (top_speed if throttle >= 0.0 else 10.0) * throttle
+	var opposing := signf(target) != signf(_forward_speed) and throttle != 0.0
+	var rate := 22.0 if opposing or handbrake else (acceleration if throttle != 0.0 else 2.8)
+	if handbrake:
+		target *= 0.46
+	_forward_speed = move_toward(_forward_speed, target, rate * dt)
+	var speed_ratio := clampf(absf(_forward_speed) / top_speed, 0.0, 1.0)
+	var turn := (1.83 if motorcycle else 1.30) * lerpf(1.0, 0.30, speed_ratio)
+	if handbrake and not motorcycle:
+		turn *= 1.4
+	rotate_y(-steer * turn * signf(_forward_speed) * minf(1.0, absf(_forward_speed)/4.0) * dt)
+	var desired := -global_basis.z * _forward_speed
+	var friction := 1.55 if handbrake else grip
+	_motion = _motion.lerp(desired, 1.0-exp(-friction*dt))
+	# Never enter a tile before collision is resident. Normal 3-ring loading makes this an
+	# edge/late-stream guard rather than a substitute for a throughput budget.
+	if not world_map.ready_for_motion(global_position + _motion * maxf(dt * 2.0, 0.30)):
+		_motion = Vector3.ZERO
+		_forward_speed = 0.0
+	velocity.x = _motion.x
+	velocity.z = _motion.z
+	velocity.y = maxf(-45.0, velocity.y - 17.0*dt)
+	move_and_slide()
+	if is_on_wall() and not _cross_road_join(dt):
+		_forward_speed = move_toward(_forward_speed, 0.0, 40.0*dt)
+	driver.global_position = global_position + Vector3.UP * 1.65
+	var lean := -steer * speed_ratio * (0.68 if motorcycle else 0.10)
+	_chassis.rotation.z = lerpf(_chassis.rotation.z, lean, 1.0-exp(-7.0*dt))
+
+
+func _cross_road_join(dt: float) -> bool:
+	# Small deck joins can meet at different estimated heights. Allow a bounded curb
+	# step only against road collision, with clearance at the raised transform.
+	if not is_on_floor() or _motion.length_squared() < 0.01:
+		return false
+	var road_contact := false
+	for i in range(get_slide_collision_count()):
+		var contact := get_slide_collision(i)
+		var collider := contact.get_collider() as Node
+		if collider != null and collider.is_in_group("rochester_road_surface") and contact.get_normal().y < 0.7:
+			road_contact = true
+			break
+	if not road_contact:
+		return false
+	var lift := Vector3.UP * 0.33
+	var step := _motion.limit_length(25.0) * dt
+	var raised := global_transform
+	raised.origin += lift
+	if test_move(global_transform, lift) or test_move(raised, step):
+		return false
+	global_position += lift + step
+	velocity.y = 0.0
+	apply_floor_snap()
+	return true
+
+
+func _make_chassis() -> void:
+	var paint := Color(0.05,0.56,0.65) if motorcycle else Color(0.55,0.18,0.34)
+	var silver := Color(0.28,0.37,0.45)
+	var rubber := Color(0.028,0.030,0.034)
+	if motorcycle:
+		_piece(_chassis, Vector3(0.38,0.35,1.40), Vector3(0,0.22,0), paint)
+		_piece(_chassis, Vector3(0.34,0.16,0.60), Vector3(0,0.49,0.13), rubber)
+		_piece(_chassis, Vector3(0.78,0.07,0.07), Vector3(0,0.73,-0.52), silver)
+		for z: float in [-0.82,0.82]:
+			_wheel(Vector3(0,-0.12,z), 0.34, 0.13, rubber)
+		_piece(_chassis, Vector3(0.25,0.14,0.08), Vector3(0,0.39,-0.86), Color(0.9,0.94,1.0), true)
+		_piece(_chassis, Vector3(0.20,0.09,0.09), Vector3(0,0.37,0.88), Color(1.0,0.12,0.1), true)
+	else:
+		_piece(_chassis, Vector3(1.78,0.55,4.18), Vector3(0,0.24,0), paint)
+		_piece(_chassis, Vector3(1.49,0.48,1.86), Vector3(0,0.74,0.15), silver)
+		_piece(_chassis, Vector3(1.54,0.08,1.71), Vector3(0,1.00,0.20), paint)
+		for side: float in [-1.0,1.0]:
+			for z: float in [-1.30,1.33]:
+				_wheel(Vector3(side * 0.84,-0.10,z),0.37,0.24,rubber)
+			_piece(_chassis, Vector3(0.33,0.15,0.08), Vector3(side*0.56,0.29,-2.10), Color(0.93,0.94,1.0), true)
+			_piece(_chassis, Vector3(0.33,0.15,0.08), Vector3(side*0.56,0.31,2.10), Color(0.93,0.10,0.16), true)
+
+
+func _wheel(at: Vector3, radius: float, thick: float, color: Color) -> void:
+	var tire := CylinderMesh.new()
+	tire.top_radius = radius
+	tire.bottom_radius = radius
+	tire.height = thick
+	tire.radial_segments = 10
+	var mi := MeshInstance3D.new()
+	mi.mesh = tire
+	mi.position = at
+	mi.rotation.z = PI/2.0
+	mi.material_override = _make_material(color, false)
+	_chassis.add_child(mi)
+
+
+func _piece(parent: Node3D, size: Vector3, at: Vector3, color: Color, emissive: bool = false) -> void:
+	var mi := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = size
+	mi.mesh = box
+	mi.position = at
+	mi.material_override = _make_material(color, emissive)
+	parent.add_child(mi)
+
+
+func _make_material(color: Color, emissive: bool) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = 0.65
+	mat.emission_enabled = emissive
+	mat.emission = color
+	return mat

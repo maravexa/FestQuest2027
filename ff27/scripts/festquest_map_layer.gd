@@ -6,7 +6,7 @@ enum Kind { UNKNOWN, OVERWORLD, YOUNGER_SCROLLS, VAMPIRATES }
 
 const APARTMENT: StringName = &"fq_apartment"
 const ROCHESTER: StringName = &"fq_rochester"
-const START_MAP: StringName = APARTMENT
+const START_MAP: StringName = ROCHESTER
 const YOUNGER_SCROLLS_ENTRY: StringName = &"festival"
 const VAMPIRATES_ENTRY: StringName = &"island_27_crimson"
 

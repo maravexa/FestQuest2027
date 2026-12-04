@@ -5,6 +5,7 @@ class_name ZoneManager
 extends Node
 
 signal cell_changed(old_cell_id: int, new_cell_id: int)
+signal district_changed(name: String)
 signal territory_changed(old_territory: ZoneData.Territory, new_territory: ZoneData.Territory)
 
 var current_cell: int = ZoneData.SPAWN_CELL
@@ -15,6 +16,7 @@ var shortcut_unlocked: bool = false
 ## so the Zone painter's repainted borders drive fog / HUD flavour, while cell tracking
 ## (progression, gates, visits) above stays strictly grid-based. -1 until first sampled.
 var _current_territory: int = -1
+var _district_name: String = ""
 
 var _player: CharacterBody3D
 
@@ -38,6 +40,7 @@ func _ready() -> void:
 ## A map swap brought in a new layout; reset to its spawn cell and refresh the HUD. The
 ## player was already reseated by the router, so position-driven tracking resumes correctly.
 func _on_map_changed() -> void:
+	_district_name = ""
 	var new_cells: Dictionary = ZoneData.cells()
 	current_cell = ZoneData.spawn_cell()
 	visited_cells = [current_cell]
@@ -53,6 +56,13 @@ func _physics_process(_delta: float) -> void:
 	if not _player:
 		return
 
+	var map: OverworldMap = MapContext.instance.active_map if MapContext.instance else null
+	if map != null and map.has_method("district_at"):
+		var district: String = map.district_at(_player.global_position)
+		if district != _district_name:
+			_district_name = district
+			district_changed.emit(district)
+		return
 	# Territory flavour (fog, zone HUD) follows the SAMPLED territory — the painted
 	# territory mask first, the cell grid where unpainted — so the Zone painter's
 	# fine-tuned borders apply the moment the player crosses them.

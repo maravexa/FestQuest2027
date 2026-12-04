@@ -105,9 +105,6 @@ func _ready() -> void:
 	# moves. The map registers itself with MapContext as it enters the tree.
 	_spawn_player_at_map_start()
 
-	# Seed a few melee practice dummies near the player once the world's ground is ready (detached so
-	# it doesn't block _ready; it awaits map readiness so streamed maps have collision to rest on).
-	_spawn_test_dummies()
 
 	# Host CanvasLayer for the pause screen. PROCESS_MODE_ALWAYS so the dialog keeps
 	# receiving input while the rest of the tree is paused; a high layer index keeps it
@@ -147,6 +144,9 @@ func _ready() -> void:
 	# Apply any start mode the main menu requested (Continue / specific map / procedural seed).
 	await _apply_boot_params()
 	_booting = false
+	# Practice dummies belong to the legacy RPG testing route, not the real-world street.
+	if MapContext.instance != null and MapContext.instance.active_map != null and FestQuestMapLayer.is_vr(MapContext.instance.active_map.map_id):
+		_spawn_test_dummies()
 
 
 ## Applies main-menu boot requests (OverworldBootParams): restore the autosave ("Continue") or
@@ -378,6 +378,10 @@ func _process(_delta: float) -> void:
 
 	# Build mode owns mouse + input while engaged — let B exit it before I works.
 	if build_mode and build_mode.active:
+		return
+
+	var map: OverworldMap = MapContext.instance.active_map if MapContext.instance else null
+	if map != null and map.has_method("is_driving") and map.is_driving():
 		return
 
 	# P key opens the Character Level menu (level + skill trees) from anywhere in the overworld.

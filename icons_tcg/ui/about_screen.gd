@@ -327,7 +327,13 @@ const LICENSE_NOTICES: Array[Dictionary] = [
 func _build_licenses_panel() -> Control:
 	var built: Dictionary = _build_titled_panel("Licenses & Attribution")
 	var content: VBoxContainer = built["content"]
-	for notice: Dictionary in LICENSE_NOTICES:
+	var notices := LICENSE_NOTICES.duplicate()
+	if not BuildProfile.is_tcg_only() and not BuildProfile.is_icons_mini() and FileAccess.file_exists("res://ff27/data/rochester/rochester.gis.gz"):
+		notices.append({"title": "Rochester GIS — full FestQuest only", "body":
+			"USGS 3DEP elevation data (public domain) and NYS ITS Streets centerlines (CC0 1.0). " +
+			"The game resamples the terrain and interprets the roads with estimated bridge decks. " +
+			"Buildings and district boundaries are authored approximations."})
+	for notice: Dictionary in notices:
 		var box: VBoxContainer = VBoxContainer.new()
 		box.add_theme_constant_override("separation", 4)
 		content.add_child(box)

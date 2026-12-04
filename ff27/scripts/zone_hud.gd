@@ -18,6 +18,7 @@ func _ready() -> void:
 ## Call from OverworldController after both ZoneManager and ZoneHUD are in the scene tree.
 func connect_to_zone_manager(zone_mgr: ZoneManager) -> void:
 	zone_mgr.territory_changed.connect(_on_territory_changed)
+	zone_mgr.district_changed.connect(_on_district_changed)
 	# Initialise the territory bar to reflect the spawn cell immediately.
 	_refresh_territory_bar(ZoneData.cells()[zone_mgr.current_cell].territory)
 
@@ -26,6 +27,11 @@ func connect_to_zone_manager(zone_mgr: ZoneManager) -> void:
 func _on_territory_changed(_old_territory: ZoneData.Territory, new_territory: ZoneData.Territory) -> void:
 	_refresh_territory_bar(new_territory)
 	_animate_zone_name(ZoneData.TERRITORY_NAMES[new_territory])
+
+func _on_district_changed(name: String) -> void:
+	_territory_label.text = name
+	_animate_zone_name(name)
+
 
 # --- label updaters ---
 

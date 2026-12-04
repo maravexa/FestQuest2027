@@ -28,6 +28,16 @@ Thorvg and others) under their respective licences; the complete text is availab
 
 ---
 
+## Rochester GIS (full FestQuest only)
+
+The Rochester prototype uses [USGS 3DEP](https://www.usgs.gov/3d-elevation-program)
+public-domain elevations and [NYS ITS Streets](https://gis.ny.gov/streets-addresses)
+(CC0 1.0) centerlines. The game modifications include reprojected/sampled terrain,
+roads, and estimated bridge decks. Building meshes and district approximations are
+authored placeholders; no municipal footprint dataset is packaged.
+
+---
+
 ## Audio — all CC0 1.0, by policy
 
 **Every** file under `assets/audio/` is third-party and dedicated to the public domain under

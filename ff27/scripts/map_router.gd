@@ -22,6 +22,7 @@ signal map_load_completed(map_id: StringName)
 @export var map_scenes: Dictionary = {
 	&"festival": "res://ff27/scenes/maps/map_festival.tscn",
 	&"plaza": "res://ff27/scenes/maps/map_plaza.tscn",
+	&"fq_rochester": "res://ff27/scenes/maps/map_fq_rochester.tscn",
 	&"fq_apartment": "res://ff27/scenes/maps/map_fq_apartment.tscn",
 }
 
@@ -108,6 +109,8 @@ func _swap_map(scene: PackedScene, map_id: StringName, spawn_name: StringName) -
 	# Tear down the current map. remove_child fires OverworldMap._exit_tree (clearing
 	# MapContext), then queue_free deletes the subtree (terrain, scenery, placements, gates).
 	for child: Node in container.get_children():
+		if child.has_method("prepare_for_map_exit"):
+			child.prepare_for_map_exit()
 		container.remove_child(child)
 		child.queue_free()
 

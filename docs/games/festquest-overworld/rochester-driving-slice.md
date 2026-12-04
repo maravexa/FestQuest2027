@@ -1,0 +1,66 @@
+# Rochester driving slice
+
+From the full FestQuest title screen, select **Enter the Overworld**. The first run opens
+the existing Character Creator; select **Start Game**. The spawn is downtown, just
+north of I-490 near South Fitzhugh Street. Walk beside the sedan or motorcycle and
+press **E**. Use **W/A/S/D** for throttle, steering, and brake/reverse, **Space** for the
+handbrake, and **E** to exit once stopped. Drive west to South Plymouth Avenue for the
+named eastbound ramp, or explore the cross-town road geometry. These are prototype vehicles,
+not simulations of suspension, transmissions, or motorcycle balance.
+
+Use **Esc** from Rochester to enter The Younger Scrolls or Vampirates. **Return to
+Overworld** restores the Overworld checkpoint; use **I** to open the existing CyberGIRL
+mini-game launcher. The apartment remains usable from the dedicated FestQuest title button.
+
+## Data and attribution
+
+The packaged offline bootstrap was generated 2026-12-04 by
+[the GIS extractor](../../../tools/build_rochester_slice.py). It uses:
+
+* [USGS 3DEP Elevation ImageServer](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer),
+  public-domain U.S. government elevation data, resampled into a 16 m local grid.
+* [NYS ITS Street and Address Maintenance](https://gis.ny.gov/streets-addresses) and the
+  [NYS Streets street-segment layer](https://nysgeohub.ny.gov/arcgis/rest/services/Transportation/NYS_Streets/MapServer/5),
+  distributed as CC0. Road surface meshes are derived from the public centerlines; no
+  house addresses are imported. Interchange decks and lane widths are authored estimates.
+
+The projected extent is 18.432 × 12.288 km in NAD83 / UTM 18N (EPSG:26918), centered
+on easting 287550 and northing 4781100. The runtime subtracts the origin and uses
+X east, Y elevation in meters, and −Z north. Placeholder blocks and simplified landmark
+masses are generated in code; real building footprints, textures, and precise dimensions
+were not imported. Game district regions are approximations and do not claim official
+boundaries or cover all municipal neighborhoods. The main Genesee bridge and ramps need
+an exterior/visual pass: road z-level tags describe topology, not measured deck elevations.
+No runtime network request is involved.
+
+Regenerate into a scratch directory with Python 3 and Pillow, inspect the new manifest
+before replacing the checked-in pack, then rerun the scene checks below. The sources are
+live and versioned by their publishers; regeneration is reproducible in procedure, not
+necessarily byte-identical against a later upstream update.
+
+```sh
+python3 tools/build_rochester_slice.py /tmp/rochester.gis.gz
+```
+
+## Streaming proof and limits
+
+256 m cells have a render mesh and road/terrain collider. A near ring (radius three cells)
+loads one package per frame, and the one-cell wider retention ring prevents churn on the
+seam; the vehicle brakes before entering a non-resident cell. A coarse distant terrain
+mesh provides a horizon but is never used as collision. This revision does not claim a
+measured frame deadline, asynchronous builds, a complete five-minute player drive,
+visible traffic continuity, or Android/Steam Deck acceptance. Spatial traffic records,
+representations and collider allocation should remain separate from terrain-cell ownership.
+
+With pinned Godot and prepared imports, use a scratch profile for each command:
+
+```sh
+test_root=$(mktemp -d)
+mkdir -p "$test_root/data" "$test_root/cache" "$test_root/config"
+FQ_CONTRACT_USER_ROOT="$test_root" XDG_DATA_HOME="$test_root/data" \
+  XDG_CACHE_HOME="$test_root/cache" XDG_CONFIG_HOME="$test_root/config" \
+  godot --headless --path . res://tools/verify_festquest_rochester.tscn
+```
+
+Run `res://tools/verify_festquest_layer_split.tscn` with a separate scratch profile
+to verify the Rochester → VR → Overworld round trips and the existing mini-game.

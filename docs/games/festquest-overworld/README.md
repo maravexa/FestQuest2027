@@ -30,3 +30,7 @@ The FestQuest overworld domain covers the 3D shell, FF25/FF26 maps, FQ meta-laye
 ## Verification
 
 Select a relevant tool or probe under `tools/`; broad script changes follow [../../systems/verification.md](../../systems/verification.md).
+
+## Rochester
+
+- [Driving slice, GIS sources, and verification](rochester-driving-slice.md)

@@ -2,7 +2,7 @@
 
 ## Scope
 
-The persistent overworld shell hosts swappable FQ meta-layer and VR RPG maps. Mini-games are parallel experiences entered through CyberGIRL rather than child scenes of a specific overworld map.
+The persistent 3D shell hosts real-world Overworld maps (starting in Rochester) and swappable VR RPG maps. The Younger Scrolls and Vampirates are hosted VR activities. Mini-games remain parallel experiences entered through CyberGIRL rather than child scenes of a specific Overworld map. See [Rochester](rochester-driving-slice.md) and [ADR 0217](../../architecture/decisions/0217-festquest-overworld-and-vr-routing.md).
 
 `GameLayerMgr` is the runtime seam for nested mini-game layers: it pauses the parent, pushes the child, and restores the parent on return. Cross-layer state must use the shared data spine rather than direct game-to-game dependencies.
 
