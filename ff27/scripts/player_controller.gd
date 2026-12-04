@@ -10,6 +10,11 @@ extends CharacterBody3D
 # gait from the live planar speed, so the footwork stays in step automatically.
 const MOVE_SPEED: float = 4.69
 const SPRINT_MULTIPLIER: float = 5.0      # hold Shift to move at 5× speed
+# Rochester is a meter-scale city; keep the festival/VR arcade profile intact.
+const ROCHESTER_MAP_ID: StringName = &"fq_rochester"
+const ROCHESTER_WALK_MPS: float = 1.35   # 3.02 MPH on level ground
+const ROCHESTER_RUN_MPS: float = 4.0     # 8.95 MPH, still Shift + stamina gated
+const ROCHESTER_RUN_GAIT_MPS: float = 2.40
 
 # Mounted (horse) movement: a horse moves at 2× the player's normal move speed, and 6× while
 # sprinting (a fast gallop). The rider's model is lifted to sit on the horse's back, and the horse is
@@ -218,6 +223,7 @@ var _motor: CharacterMotor = null
 # for the procedural placeholder body (which renders unanimated). _ik is the optional IK rig (head
 # look-at + foot placement), off by default.
 var _animator: HumanoidAnimator = null
+var _rochester_profile_animator: HumanoidAnimator = null
 var _ik: HumanoidIK = null
 # Shared upper-body stance overlay: holds the shield / spell pose on torso + arms while the legs keep
 # locomoting (half speed) + foot IK plants them. Driven each frame in _update_stance; used by BOTH the
@@ -1051,7 +1057,11 @@ func _physics_process(delta: float) -> void:
 	# collisions are current) — a downed trunk slides when pushed instead of being an immovable wall.
 	_push_felled_logs(move_dir)
 	# Sprint FOV kick (orbit only), and the hard-landing recovery clip + fall damage.
-	_update_sprint_fov(want_sprint and move_dir.length_squared() > 0.0 and is_on_floor(), delta)
+	var sprint_camera := want_sprint and move_dir.length_squared() > 0.0 and is_on_floor()
+	# Stamina exhaustion and collision should not give Rochester a fake run-speed FOV.
+	if sprint_camera and is_on_foot_speed_available():
+		sprint_camera = on_foot_speed_mps() >= ROCHESTER_RUN_GAIT_MPS
+	_update_sprint_fov(sprint_camera, delta)
 	var landed: bool = is_on_floor() and not pre_on_floor
 	if landed and pre_fall_vy < LAND_HARD_VY and _animator != null:
 		_animator.request_action(HumanoidClipMap.LAND, LAND_RECOVERY)
@@ -1142,8 +1152,9 @@ func _configure_motor_for_context() -> void:
 		_motor.allow_crouch = false
 		_motor.sitting = true
 	else:
-		_motor.move_speed = MOVE_SPEED
-		_motor.sprint_multiplier = SPRINT_MULTIPLIER
+		var rochester := _is_rochester_world()
+		_motor.move_speed = ROCHESTER_WALK_MPS if rochester else MOVE_SPEED
+		_motor.sprint_multiplier = ROCHESTER_RUN_MPS/ROCHESTER_WALK_MPS if rochester else SPRINT_MULTIPLIER
 		_motor.sprint_stamina_drain = SPRINT_STAMINA_DRAIN
 		_motor.speed_mult = WADE_SPEED_MULT if _in_water else 1.0
 		_motor.allow_crouch = true
@@ -2161,6 +2172,16 @@ func _drive_animator(delta: float) -> void:
 	_motor.swimming = _swimming
 	_motor.sitting = _mounted_horse != null
 	_motor.boating = _mounted_boat != null   # steering a ship → the lantern idle (see HumanoidAnimator)
+	if _animator != null:
+		if _is_rochester_world():
+			if _rochester_profile_animator != _animator:
+				_animator.configure_locomotion(ROCHESTER_RUN_GAIT_MPS,ROCHESTER_WALK_MPS,ROCHESTER_RUN_MPS)
+				_rochester_profile_animator = _animator
+		elif _rochester_profile_animator == _animator:
+			# The shell keeps the same player across maps. Only restore an animator we changed.
+			_animator.configure_locomotion(HumanoidAnimator.WALK_RUN_THRESHOLD,
+				HumanoidAnimator.NOMINAL_WALK_SPEED,HumanoidAnimator.NOMINAL_RUN_SPEED)
+			_rochester_profile_animator = null
 	_motor.sync_animator(delta)
 	if _ik != null:
 		_ik.tick(delta)
@@ -2495,6 +2516,28 @@ func _process_boat(delta: float) -> void:
 	var seat: Vector3 = boat.rider_seat_position(player_model.rotation.y)
 	global_position = Vector3(seat.x, seat.y + PLAYER_FOOT_OFFSET, seat.z)
 	velocity = Vector3.ZERO
+
+
+func _is_rochester_world() -> bool:
+	var context := MapContext.instance
+	var world := context.active_map if context != null else null
+	return is_instance_valid(world) and world.map_id == ROCHESTER_MAP_ID
+
+
+## True for normal player-controlled locomotion. Mounted, swimming, climbing,
+## developer and UI-owned paths have their own states, not a walking speed.
+func is_on_foot_speed_available() -> bool:
+	return _input_enabled and _is_rochester_world() and not (_dead or _build_mode or _fly_mode
+		or _swimming or _climbing or _mantle_timer > 0.0 or _mounted_horse != null or _mounted_boat != null)
+
+
+## True horizontal travel from the last physics step. Body.velocity is the
+## requested motion and can still point into an obstacle while travel is zero.
+func on_foot_speed_mps() -> float:
+	if not is_on_foot_speed_available():
+		return 0.0
+	var moved := get_real_velocity()
+	return Vector2(moved.x,moved.z).length()
 
 
 ## True location of the ground-contact reference (the body origin is elevated).
