@@ -15,6 +15,12 @@ roads, and **Off road** where no mapped road surface matches. It does not enforc
 limits, add fines, or represent live or legal navigation guidance.
 Each occupied vehicle casts one forward light on the road.
 
+In the sedan, press **V** (the remappable **Cycle Camera View** action) to
+switch between chase and the left-seat cockpit view. Scroll in chase view to zoom;
+switching back restores your previous chase zoom. Both cameras use the same driving
+physics and speedometer. The current cockpit is part of the prototype car, not a
+factory-accurate Challenger. The motorcycle retains its chase camera.
+
 The top-left district strip and minimap sit below the full vitals stack and update in play. Use **M** for the larger **Rochester World Map**,
 then drag to pan, scroll to zoom, or select **Center on me**. **M** or **Esc** closes it.
 Gameplay pauses only while this map is open. The nearby street remains a separate
