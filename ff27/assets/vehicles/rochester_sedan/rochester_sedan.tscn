@@ -1,0 +1,11 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://ff27/assets/vehicles/rochester_sedan/spectral_gt_rs.glb" id="1_spectral"]
+
+[node name="RochesterSedanVisual" type="Node3D"]
+
+[node name="SpectralGTRS" parent="." instance=ExtResource("1_spectral")]
+
+[node name="CockpitEye" type="Marker3D" parent="."]
+position = Vector3(-0.3068, 0.8473, 0.3114)
+rotation = Vector3(-0.065, 0, 0)

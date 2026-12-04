@@ -24,7 +24,7 @@ const COCKPIT_FOV := 57.0
 const COCKPIT_NEAR := 0.045
 # Optional normalized visual asset; not a physics dependency. +Y up, -Z forward,
 # wheel contact at y≈-0.18, and a child Marker3D named CockpitEye.
-const SEDAN_VISUAL_PATH := "res://ff27/assets/vehicles/challenger_rt/challenger_rt.tscn"
+const SEDAN_VISUAL_PATH := "res://ff27/assets/vehicles/rochester_sedan/rochester_sedan.tscn"
 const ROAD_SNAP_LENGTH := 0.85
 # This is the B-key Build Mode, not a permanent unlock or a normal-play vehicle capability.
 const DEV_SPRINT_MULTIPLIER := 1.55

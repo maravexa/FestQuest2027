@@ -36,6 +36,13 @@ public-domain elevations and [NYS ITS Streets](https://gis.ny.gov/streets-addres
 roads, and estimated bridge decks. Building meshes and district approximations are
 authored placeholders; no municipal footprint dataset is packaged.
 
+### Rochester car
+
+The Rochester starter car uses the [Spectral GT RS](https://jaronkbragg7337.github.io/spectral-gt-rs/)
+by JaronKBragg7337, released under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/).
+The project ships an [adapted GLB and source record](ff27/assets/vehicles/rochester_sedan/SOURCE.md),
+not a Dodge Challenger asset.
+
 ---
 
 ## Audio — all CC0 1.0, by policy

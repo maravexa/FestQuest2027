@@ -39,11 +39,15 @@ func _exercise() -> void:
 	var spawn_y := sedan.global_position.y
 	_check("real Rochester has a perspective sedan seat camera but no new motorcycle mode",map.is_content_ready()
 		and sedan.has_cockpit_view() and not sedan.is_cockpit_view() and not motorcycle.has_cockpit_view())
-	_check("seat transform is real driver eye height and aimed forward", sedan._cockpit_camera.position.x < -0.20
-		and sedan._cockpit_camera.position.y >= 0.98 and sedan._cockpit_camera.position.y <= 1.42
-		and sedan._cockpit_camera.position.z < 0.8 and absf(sedan._cockpit_camera.position.z) < 0.9
+	_check("starter car uses the imported CC0 visual, not the procedural fallback",
+		sedan._sedan_asset_loaded and sedan._cockpit_eye.get_parent().name == &"RochesterSedanVisual")
+	_check("seat transform is at sports-car eye height and aimed forward", sedan._cockpit_camera.position.x < -0.20
+		and sedan._cockpit_camera.position.y >= 0.80 and sedan._cockpit_camera.position.y <= 1.42
+		and absf(sedan._cockpit_camera.position.z) < 0.9
 		and sedan._cockpit_camera.basis.z.dot(Vector3.BACK) > 0.98
 		and sedan._cockpit_camera.fov == 57 and sedan._cockpit_camera.near <= 0.06)
+	_check("road sightlines pass through actual transparent geometry without hitting the car",
+		_windshield_clear(sedan))
 
 	player.global_position = sedan.global_position + Vector3(2.1,1.35,0)
 	await _frames(2)
@@ -126,6 +130,55 @@ func _exercise() -> void:
 	await _key(KEY_E)
 	KeybindManager.rebind(&"toggle_camera_mode",KEY_V)
 	tree.quit(0 if _fail == 0 else 1)
+
+
+func _windshield_clear(sedan: CharacterBody3D) -> bool:
+	var visual: Node3D = sedan._cockpit_eye.get_parent()
+	var eye: Vector3 = sedan._cockpit_camera.position
+	var glass := PackedVector3Array()
+	var opaque := PackedVector3Array()
+	var count := 0
+	for node in visual.find_children("*","MeshInstance3D",true,false):
+		var part := node as MeshInstance3D
+		if not (part.mesh is ArrayMesh):
+			return false
+		var mesh := part.mesh as ArrayMesh
+		var local := sedan.global_transform.affine_inverse()*part.global_transform
+		for surface in mesh.get_surface_count():
+			var material := mesh.surface_get_material(surface) as StandardMaterial3D
+			var tinted := material != null and material.transparency in [BaseMaterial3D.TRANSPARENCY_ALPHA,
+				BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS] \
+				and material.albedo_color.a > 0.0 and material.albedo_color.a <= 0.2
+			var arrays := mesh.surface_get_arrays(surface)
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+			var triangles: PackedVector3Array
+			if tinted:
+				triangles = glass
+				for index in indices:
+					triangles.append(local*vertices[index])
+				glass = triangles
+			else:
+				triangles = opaque
+				for index in indices:
+					triangles.append(local*vertices[index])
+				opaque = triangles
+		count += 1
+	if count != 7 or glass.is_empty() or opaque.is_empty():
+		return false
+	for pitch in [3.0,-3.0,-9.0]:
+		var ray := Vector3(0.0,tan(deg_to_rad(pitch)),-1.0).normalized()
+		if not _hits_mesh(eye,ray,glass) or _hits_mesh(eye,ray,opaque):
+			return false
+	return true
+
+
+func _hits_mesh(eye: Vector3, ray: Vector3, triangle_vertices: PackedVector3Array) -> bool:
+	for i in range(0,triangle_vertices.size(),3):
+		if Geometry3D.ray_intersects_triangle(eye,ray,triangle_vertices[i],
+				triangle_vertices[i+1],triangle_vertices[i+2]) != null:
+			return true
+	return false
 
 
 func _frames(n: int) -> void:
