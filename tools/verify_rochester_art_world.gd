@@ -50,11 +50,21 @@ func _inspect(map:Node3D,player:CharacterBody3D,point:Vector2,label:String)->voi
 	_check(label+" populated with bounded, varied foliage in the streamed cell",n>=4 and n<=36 and kinds.size()>=2)
 	var lot_cells := 0
 	var massing_cells := 0
+	var checked_landing := false
+	var all_reserved := true
 	for id: Vector2i in map._loaded:
 		var near: Node3D=map._loaded[id]
 		lot_cells+=int(near.has_node("RochesterBuildingShells"))
 		var mass := near.get_node_or_null("RochesterLegacyCityBlocks") as MeshInstance3D
 		if mass!=null and mass.mesh.get_surface_count()==1:
 			massing_cells+=1
+			var forms: Array = mass.get_meta("authored_blocks",[])
+			if not forms.is_empty():
+				var form: Transform3D = forms[0]
+				var point_on_roof := mass.to_global(form.origin)
+				checked_landing = true
+				all_reserved = all_reserved and not map.dev_landing_visual_clear(Vector2(point_on_roof.x,point_on_roof.z),0.35)
 	_check(label+" has lot-authored buildings, and downtown background uses batch meshes",
 		lot_cells>0 and (label!="West Main" or massing_cells>0))
+	if label=="West Main":
+		_check("developer landing still reserves the merged background building footprints",checked_landing and all_reserved)

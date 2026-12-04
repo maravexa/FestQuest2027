@@ -387,8 +387,8 @@ func fast_travel_dev_on_foot(point: Vector2, upper_deck: bool) -> String:
 
 
 func dev_landing_visual_clear(point: Vector2, radius: float) -> bool:
-	# Landmark and old city visuals have no colliders; the clearance probe
-	# handles them explicitly. The pilot uses actual streamed static shapes.
+	# Keep the visual reservations authoritative as well as the physics
+	# floor/shape queries, including landmark shells without colliders.
 	for row: Array in LANDMARKS:
 		var extent := Vector2(row[1].x,row[1].z)*0.5+Vector2.ONE*radius
 		if Rect2(row[0]-extent,extent*2.0).has_point(point):
@@ -399,8 +399,8 @@ func dev_landing_visual_clear(point: Vector2, radius: float) -> bool:
 			var cell: Node3D = _loaded.get(tile+Vector2i(x,z))
 			if not is_instance_valid(cell):
 				continue
-			var child := cell.get_node_or_null("RochesterLegacyCityBlocks") as MultiMeshInstance3D
-			if child == null or child.multimesh == null:
+			var child := cell.get_node_or_null("RochesterLegacyCityBlocks") as GeometryInstance3D
+			if child == null:
 				continue
 			for local: Transform3D in child.get_meta("authored_blocks", []):
 				var pos: Vector3 = child.to_global(local.origin)
