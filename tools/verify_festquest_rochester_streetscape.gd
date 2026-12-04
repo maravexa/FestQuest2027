@@ -74,7 +74,7 @@ func _exercise() -> void:
 			texture.get_size() == Vector2(1024,1024) and texture.get_image().has_mipmaps())
 	var walk: StaticBody3D = cell.get_node("RochesterSidewalkCollider")
 	var top: ConcavePolygonShape3D = walk.get_child(0).shape
-	var contact_count: int = baked.walks.size()+baked.shoulders.size()
+	var contact_count: int = baked.walks.size()+baked.shoulders.size()+baked.curb_grades.size()
 	_check("one top-only sidewalk collision body contains sidewalks and graded shoulders",
 		not top.backface_collision and top.get_faces().size() == contact_count
 		and walk.is_in_group("rochester_ground_surface") and walk.is_in_group("rochester_sidewalk_surface"))

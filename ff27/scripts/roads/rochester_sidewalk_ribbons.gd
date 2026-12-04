@@ -8,7 +8,7 @@ const CURB_RISE := 0.145
 const END_SETBACK := 1.1
 
 
-static func bake(runs: Array, origin: Vector2, patches: Array = []) -> Dictionary:
+static func bake(runs: Array, origin: Vector2, patches: Array = [], banks: SurfaceTool = null, sampler: RefCounted = null) -> Dictionary:
 	var walk := SurfaceTool.new()
 	var curb := SurfaceTool.new()
 	var cap := 0
@@ -47,9 +47,13 @@ static func bake(runs: Array, origin: Vector2, patches: Array = []) -> Dictionar
 				var av := lerpf(float(a.station),float(b.station),lo)
 				var bv := lerpf(float(a.station),float(b.station),hi)
 				_quad(walk,q0[1],q0[2],q1[2],q1[1],av,bv,0.0,1.85,Vector3.UP)
-				_quad(curb,q0[0],q0[1],q1[1],q1[0],av,bv,0.0,CURB_RISE,q0[1].direction_to(q0[0])+q0[2].direction_to(q0[1]))
+				_quad(curb,q0[0],q0[1],q1[1],q1[0],av,bv,0.0,Corners.BEVEL_M,Vector3.UP)
+				if banks!=null and sampler!=null:
+					var a_out:=Vector2(q0[2].x-q0[1].x,q0[2].z-q0[1].z)
+					var b_out:=Vector2(q1[2].x-q1[1].x,q1[2].z-q1[1].z)
+					sampler.emit(banks,sampler.apron(q0[2]+offset,a_out),sampler.apron(q1[2]+offset,b_out),offset)
 				cap += 1
-	cap += Corners.emit(walk,curb,patches,origin)
+	cap += Corners.emit(walk,curb,patches,origin,banks,sampler)
 	if cap == 0:
 		return {}
 	walk.index()
@@ -82,7 +86,7 @@ static func _section(a: Dictionary,b: Dictionary,t: float,side: int,shift: Vecto
 	var half := maxf(0.1,lerpf(float(a.width),float(b.width),t))
 	outward *= 0.5/half
 	var inner := edge-shift+Vector3.UP*CURB_RISE
-	return [edge-shift-Vector3.UP*0.06,inner,inner+outward*WALK_WIDTH+Vector3.UP*0.012]
+	return [edge-shift,inner+outward*Corners.BEVEL_M,inner+outward*WALK_WIDTH+Vector3.UP*0.012]
 
 
 static func _quad(tool: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3,

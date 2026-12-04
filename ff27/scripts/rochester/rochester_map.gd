@@ -144,9 +144,6 @@ func _ready() -> void:
 	_road_stations=RoadSurfaceKit.stations_for(_roads)
 	_grade = TerrainGrade.new()
 	_grade.build(_roads,elevation_at,_deck_height)
-	if not _west_main_patch.is_empty():
-		var local_rows: Array = _roads.get(_key(JunctionPatch.TILE), [])
-		_west_main_streetscape = Streetscape.bake(local_rows,_west_main_patch,_deck_height,Callable(_grade,"sample"))
 	_building_pilot.prepare(_roads, _west_main_patch.get("outline", PackedVector3Array()), LANDMARKS, _grade.sample)
 	_make_far_ground()
 	_make_landmarks()
@@ -582,8 +579,13 @@ func _load_tile(tile: Vector2i) -> void:
 	var ground_grid := _make_near_ground(root,tile,divisions)
 	var rows: Array = _roads.get(_key(tile), [])
 	_make_roads(root, rows, origin, _west_main_patch if tile == JunctionPatch.TILE else {},ground_grid,divisions)
-	if tile == JunctionPatch.TILE and not _west_main_streetscape.is_empty():
-		_make_streetscape(root,origin)
+	if tile == JunctionPatch.TILE and not _west_main_patch.is_empty():
+		if _west_main_streetscape.is_empty():
+			var ground_sampler := NetRoadBanks.new()
+			ground_sampler.initialize(tile,divisions,ground_grid,_grade)
+			_west_main_streetscape=Streetscape.bake(rows,_west_main_patch,_deck_height,ground_sampler.sample)
+		if not _west_main_streetscape.is_empty():
+			_make_streetscape(root,origin)
 	_make_city_blocks(root, tile, origin)
 	_building_pilot.mount_tile(root, tile)
 	add_child(root)
@@ -718,7 +720,7 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 	bank_sampler.initialize(_tile_for(origin+Vector2.ONE),div,grid,_grade)
 	var banks := SurfaceTool.new()
 	banks.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var bank_count := 0
+	var bank_emits := false
 	var edge_runs: Array = []
 	for row_index in rows.size():
 		var row: Array = rows[row_index]
@@ -745,7 +747,7 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 				var next_fill := [bank_sampler.edge_section(fresh.left,fresh.mid),bank_sampler.edge_section(fresh.right,fresh.mid)]
 				for side_index in 2:
 					bank_sampler.emit(banks,previous_fill[side_index],next_fill[side_index],shift)
-				bank_count+=1
+				bank_emits=true
 				previous_fill=next_fill
 			count+=1
 		if RoadSurfaceKit.eligible_walk(row):
@@ -756,9 +758,6 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 				"corner_a":junction_cuts.get(true,{}).get("corners",{}),"corner_b":junction_cuts.get(false,{}).get("corners",{})})
 	if count==0:
 		return
-	if bank_count>0:
-		banks.index()
-		_add_mesh(root,banks.commit(),_soil_shoulder_material,false).name="RochesterShoulderFill"
 	asphalt.index()
 	var pavement := _add_mesh(root,asphalt.commit(),_road_material,true,true)
 	pavement.name="RochesterRoadDeck"
@@ -767,20 +766,30 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 	fascia.index()
 	_add_mesh(root,fascia.commit(),_edge_material,false).name="RochesterDeckEdges"
 	if not edge_runs.is_empty() or not patches.is_empty():
-		_make_network_walks(root,edge_runs,origin,patches)
+		bank_emits = _make_network_walks(root,edge_runs,origin,patches,banks,bank_sampler) or bank_emits
+	if bank_emits:
+		banks.index()
+		_add_mesh(root,banks.commit(),_soil_shoulder_material,true,false,true).name="RochesterShoulderFill"
+		var bank_body := root.get_child(-1) as StaticBody3D
+		bank_body.name="RochesterGradeTransition"
 
 
-func _make_network_walks(root: Node3D, runs: Array, origin: Vector2, patches: Array) -> void:
-	var result := NetworkWalks.bake(runs,origin,patches)
+func _make_network_walks(root: Node3D, runs: Array, origin: Vector2, patches: Array,
+		banks: SurfaceTool, sampler: RefCounted) -> bool:
+	var result := NetworkWalks.bake(runs,origin,patches,banks,sampler)
 	if result.is_empty():
-		return
+		return false
 	_add_mesh(root,result.walk,_sidewalk_material,true).name = "RochesterNetworkSidewalk"
 	var walk_body := root.get_child(-1) as StaticBody3D
 	walk_body.name = "RochesterNetworkSidewalkCollider"
 	walk_body.add_to_group("rochester_sidewalk_surface")
 	var walk_shape := (walk_body.get_child(0) as CollisionShape3D).shape as ConcavePolygonShape3D
 	walk_shape.backface_collision = false
-	_add_mesh(root,result.curb,_curb_material,false).name = "RochesterNetworkCurb"
+	_add_mesh(root,result.curb,_curb_material,true,false,true).name = "RochesterNetworkCurb"
+	var curb_body := root.get_child(-1) as StaticBody3D
+	curb_body.name = "RochesterNetworkCurbCollider"
+	curb_body.add_to_group("rochester_sidewalk_surface")
+	return true
 
 
 func _make_streetscape(root: Node3D, origin: Vector2) -> void:
@@ -808,6 +817,8 @@ func _make_streetscape(root: Node3D, origin: Vector2) -> void:
 		tool.generate_normals()
 		tool.index()
 		_add_mesh(root,tool.commit(),part[2],false).name = part[1]
+	for vertex: Vector3 in _west_main_streetscape.get("curb_grades",PackedVector3Array()):
+		contacts.append(vertex-shift)
 	if not contacts.is_empty():
 		var body := StaticBody3D.new()
 		body.name = "RochesterSidewalkCollider"
@@ -847,7 +858,8 @@ func _array_mesh(v: PackedVector3Array, normals: PackedVector3Array, colors: Pac
 	return result
 
 
-func _add_mesh(root: Node3D, mesh: ArrayMesh, material: Material, collide: bool, is_road: bool = false) -> MeshInstance3D:
+func _add_mesh(root: Node3D, mesh: ArrayMesh, material: Material, collide: bool,
+		is_road: bool = false, one_sided: bool = false) -> MeshInstance3D:
 	var instance := MeshInstance3D.new()
 	instance.mesh = mesh
 	instance.material_override = material
@@ -859,7 +871,7 @@ func _add_mesh(root: Node3D, mesh: ArrayMesh, material: Material, collide: bool,
 		var terrain_shape := mesh.create_trimesh_shape()
 		# Treat deck ribbons as top surfaces: an overlapping merge ramp cannot
 		# catch a vehicle from underneath on the through carriageway.
-		terrain_shape.backface_collision = not is_road
+		terrain_shape.backface_collision = not (is_road or one_sided)
 		shape.shape = terrain_shape
 		body.add_child(shape)
 		root.add_child(body)

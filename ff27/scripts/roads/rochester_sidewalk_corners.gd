@@ -5,10 +5,11 @@ extends RefCounted
 const Kit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
 const WIDTH_M := 1.85
 const LIP_M := 0.145
+const BEVEL_M := 0.38
 const MIN_AREA := 0.0005
 
 
-static func emit(walk: SurfaceTool, curb: SurfaceTool, patches: Array, origin: Vector2) -> int:
+static func emit(walk: SurfaceTool, curb: SurfaceTool, patches: Array, origin: Vector2, banks: SurfaceTool = null, sampler: RefCounted = null) -> int:
 	var count := 0
 	for patch: Dictionary in patches:
 		for arc: Dictionary in patch.get("corners",[]):
@@ -24,7 +25,9 @@ static func emit(walk: SurfaceTool, curb: SurfaceTool, patches: Array, origin: V
 				_quad(walk,a.inner-shift,a.outer-shift,b.outer-shift,b.inner-shift,
 					a.station,b.station,WIDTH_M,Vector3.UP)
 				_quad(curb,a.low-shift,a.inner-shift,b.inner-shift,b.low-shift,
-					a.station,b.station,LIP_M,Vector3(a.out.x,0,a.out.y))
+					a.station,b.station,BEVEL_M,Vector3.UP)
+				if banks!=null and sampler!=null:
+					sampler.emit(banks,sampler.apron(a.outer,a.out),sampler.apron(b.outer,b.out),shift)
 			count += stations.size()-1
 	return count
 
@@ -52,10 +55,11 @@ static func sections(arc: Dictionary) -> Array[Dictionary]:
 		if outward.length_squared() < 0.01:
 			return []
 		var edge := p+Vector3.UP*LIP_M
+		var out3 := Vector3(outward.x,0.0,outward.y)
 		if i > 0:
 			distance += _xz(p-path[i-1]).length()
-		stations.append({"inner":edge,"outer":edge+Vector3(outward.x*WIDTH_M,0.012,outward.y*WIDTH_M),
-			"low":p-Vector3.UP*0.06,"station":distance,"out":outward})
+		stations.append({"inner":edge+out3*BEVEL_M,"outer":edge+out3*WIDTH_M+Vector3.UP*0.012,
+			"low":p,"station":distance,"out":outward})
 		if i > 0:
 			var prior: Dictionary = stations[i-1]
 			var curr: Dictionary = stations[i]

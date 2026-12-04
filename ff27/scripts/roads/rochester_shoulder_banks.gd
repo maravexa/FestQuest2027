@@ -1,5 +1,6 @@
 ## At-grade shoulders end below the actual same-diagonal terrain triangles.
 ## Never fills underneath elevated decks; no per-section bodies or draw calls.
+## These upward-wound triangles are shared by rendering and driving collision.
 extends RefCounted
 const TILE := 256.0
 var _tile: Vector2i
@@ -37,11 +38,14 @@ func vertex(tile:Vector2i,x:int,z:int,div:int)->float:
 	return _outside[key]
 
 func edge_section(edge:Vector3,center:Vector3)->PackedVector3Array:
+	return apron(edge,Vector2(edge.x-center.x,edge.z-center.z))
+
+func apron(edge:Vector3,out:Vector2)->PackedVector3Array:
 	var p:=Vector2(edge.x,edge.z)
-	var out:=Vector2(edge.x-center.x,edge.z-center.z).normalized()
+	out=out.normalized()
 	var gap:=edge.y-sample(p)
-	var foot:=p+out*clampf(0.75+maxf(0.0,gap)*1.65,0.75,7.0)
-	return PackedVector3Array([edge-Vector3.UP*0.07,Vector3(foot.x,minf(sample(foot)-0.045,edge.y-0.14),foot.y)])
+	var foot:=p+out*clampf(0.85+maxf(0.0,gap)*2.60,0.85,7.0)
+	return PackedVector3Array([edge,Vector3(foot.x,minf(sample(foot)-0.045,edge.y-0.05),foot.y)])
 
 func emit(tool:SurfaceTool,a:PackedVector3Array,b:PackedVector3Array,shift:Vector3)->void:
 	var n:=(b[0]-a[0]).cross(a[1]-a[0]).normalized()

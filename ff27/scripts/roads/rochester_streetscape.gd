@@ -6,7 +6,8 @@ const SourceBinding = preload("res://ff27/scripts/roads/rochester_west_main_junc
 const SIDEWALK_M := 2.1
 const CURB_WIDTH_M := 0.17
 const CURB_HEIGHT_M := 0.15
-const SHOULDER_M := 0.65
+const BEVEL_M := 0.38
+const APRON_MAX_M := 7.0
 const VEHICLE_HALF_WIDTH_M := 4.2
 const ROAD_STEP_M := 2.0
 const SIDEWALK_STEP_M := 2.15
@@ -34,6 +35,7 @@ static func bake(rows: Array, patch: Dictionary, deck_at: Callable, terrain_at: 
 	var walks := PackedVector3Array()
 	var curb := PackedVector3Array()
 	var shoulders := PackedVector3Array()
+	var curb_grades := PackedVector3Array()
 	var scoring := PackedVector3Array()
 	var crossings := PackedVector3Array()
 	var corner_count := 0
@@ -79,15 +81,15 @@ static func bake(rows: Array, patch: Dictionary, deck_at: Callable, terrain_at: 
 		b.left_outer_height = (ha+hb)*0.5
 		corner_count += 1
 	for arm in arms:
-		_strip(walks,curb,shoulders,scoring,arm,-1.0,deck_at,terrain_at)
-		_strip(walks,curb,shoulders,scoring,arm,1.0,deck_at,terrain_at)
+		_strip(walks,curb,shoulders,curb_grades,scoring,arm,-1.0,deck_at,terrain_at)
+		_strip(walks,curb,shoulders,curb_grades,scoring,arm,1.0,deck_at,terrain_at)
 		_crosswalk(crossings,arm,deck_at)
 	return {"walks": walks,"curbs": curb,"shoulders": shoulders,"scoring": scoring,
-		"crossings": crossings,"corners": corner_count,"arms": arms}
+		"crossings": crossings,"curb_grades":curb_grades,"corners": corner_count,"arms": arms}
 
 
 static func _strip(walk: PackedVector3Array, curb: PackedVector3Array, shoulders: PackedVector3Array,
-		scoring: PackedVector3Array, arm: Dictionary, side: float, deck_at: Callable, terrain_at: Callable) -> void:
+		curb_grades: PackedVector3Array, scoring: PackedVector3Array, arm: Dictionary, side: float, deck_at: Callable, terrain_at: Callable) -> void:
 	var first: float = arm.corner_left if side < 0.0 else arm.corner_right
 	var end: float = arm.length-0.12
 	var n := maxi(1,ceili((end-first)/SIDEWALK_STEP_M))
@@ -97,8 +99,9 @@ static func _strip(walk: PackedVector3Array, curb: PackedVector3Array, shoulders
 		var next := _section(arm,station,first,end,side,deck_at,terrain_at)
 		_quad(walk,old[0],next[0],next[1],old[1])
 		_quad(shoulders,old[1],next[1],next[2],old[2])
-		var lip_drop := CURB_HEIGHT_M+0.16
-		_wall(curb,old[0],next[0],lip_drop)
+		# Concrete at the curb bevel and collision come from the same faces.
+		_quad(curb_grades,old[3],next[3],next[0],old[0])
+		_quad(curb,old[3],next[3],next[0],old[0])
 		# Color and a narrow raised edge cap keep the boundary distinct from
 		# the road and poured-concrete slabs without introducing wheel collision.
 		var band_a: Vector3 = old[0].move_toward(old[1],CURB_WIDTH_M)+Vector3.UP*0.006
@@ -124,10 +127,11 @@ static func _section(arm: Dictionary, at: float, start: float, end: float, side:
 	var outer_y := base+lip
 	if is_equal_approx(at,start):
 		outer_y = arm.left_outer_height if side < 0.0 else arm.right_outer_height
-	var shoulder_width := SHOULDER_M*factor*smoothstep(0.0,1.1,at-start)
+	var apron_gap := maxf(0.0,outer_y-float(terrain_at.call(rim)))
+	var shoulder_width := minf(APRON_MAX_M,0.85+apron_gap*2.60)*factor*smoothstep(0.0,1.1,at-start)
 	var toe := rim+outer_side*shoulder_width
-	var toe_y: float = terrain_at.call(toe)+0.04 if shoulder_width > 0.04 else outer_y
-	return [_xyz(inner,base+lip),_xyz(rim,outer_y),_xyz(toe,toe_y)]
+	var toe_y: float = minf(float(terrain_at.call(toe))-0.045,outer_y-0.05) if shoulder_width > 0.04 else outer_y
+	return [_xyz(inner+outer_side*BEVEL_M*factor,base+lip),_xyz(rim,outer_y),_xyz(toe,toe_y),_xyz(inner,base)]
 
 
 static func _crosswalk(out: PackedVector3Array, arm: Dictionary, deck_at: Callable) -> void:
