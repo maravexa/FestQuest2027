@@ -1,6 +1,7 @@
 ## Rochester driving proof: offline government-data terrain and streets with bounded near tiles.
 extends OverworldMap
 
+const Navigation = preload("res://ff27/scripts/rochester/rochester_navigation.gd")
 const Vehicle = preload("res://ff27/scripts/rochester/rochester_vehicle.gd")
 const GIS_PATH := "res://ff27/data/rochester/rochester.gis.gz"
 const MAX_GIS_BYTES := 15 * 1024 * 1024
@@ -51,6 +52,8 @@ var _rides: Array[CharacterBody3D] = []
 var _occupied: CharacterBody3D
 var _drive_prompt: Label
 var _hud_tick: float = 0.0
+var _navigation: CanvasLayer
+var _current_street: String = ""
 
 
 func _ready() -> void:
@@ -80,6 +83,10 @@ func _ready() -> void:
 	_make_vehicle(Vector2(-53, -140), false)
 	_make_vehicle(Vector2(-53, -133), true)
 	_build_drive_hud()
+	_navigation = Navigation.new()
+	_navigation.name = "RochesterNavigation"
+	add_child(_navigation)
+	_navigation.prepare(_roads, DISTRICTS)
 	_ready_tiles = true
 
 
@@ -123,6 +130,47 @@ func route_at(pos: Vector3) -> String:
 					best = d
 					name = str(row[7])
 	return name
+
+
+## Deck-aware proximity for UI only. route_at() is a geometric lookup used by
+## the routing fixtures, not the appropriate answer at overpasses.
+func street_at(feet: Vector3, previous: String = "") -> String:
+	var p := Vector2(feet.x,feet.z)
+	var tile := _tile_for(p)
+	var least := INF
+	var title := ""
+	for a in range(-1,2):
+		for b in range(-1,2):
+			for row: Array in _roads.get(_key(tile+Vector2i(a,b)),[]):
+				var name := str(row[7])
+				if name.is_empty() or name == "Connecting Road":
+					continue
+				var start := Vector2(float(row[0]),float(row[1]))
+				var end := Vector2(float(row[2]),float(row[3]))
+				var closest := Geometry2D.get_closest_point_to_segment(p,start,end)
+				var offset := closest.distance_to(p)
+				var same := name == previous
+				if offset > float(row[6]) + (4.8 if same else 2.5):
+					continue
+				var t := start.distance_to(closest)/maxf(start.distance_to(end),0.01)
+				var elevation_error := absf(feet.y-_deck_height(closest,lerpf(float(row[4]),float(row[5]),t),name))
+				if elevation_error > 1.65:
+					continue
+				var score := offset + elevation_error*3.0 - (1.8 if same else 0.0)
+				if score < least:
+					least = score
+					title = name
+	return title
+
+
+func open_rochester_map() -> bool:
+	if not is_instance_valid(_navigation) or not is_content_ready():
+		return false
+	var player: CharacterBody3D = MapContext.instance.player
+	if not is_instance_valid(player) or (not is_driving() and not player.is_input_enabled()):
+		return false
+	_update_drive_hud(player)
+	return _navigation.open_map()
 
 
 func elevation_at(x: float, z: float) -> float:
@@ -173,6 +221,11 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if is_driving() and event is InputEventMouseButton and event.pressed:
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			_occupied.adjust_drive_zoom(-1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1)
+			get_viewport().set_input_as_handled()
+			return
 	if not event.is_action_pressed("interact"):
 		return
 	var ctx := MapContext.instance
@@ -194,6 +247,8 @@ func is_driving() -> bool:
 
 
 func prepare_for_map_exit() -> void:
+	if is_instance_valid(_navigation):
+		_navigation.close_map()
 	if is_instance_valid(_occupied):
 		_occupied.release_driver(false)
 		_occupied = null
@@ -226,13 +281,22 @@ func _build_drive_hud() -> void:
 
 
 func _update_drive_hud(player: CharacterBody3D) -> void:
+	var feet := player.global_position
+	feet.y = player.world_feet_y()
+	var camera := get_viewport().get_camera_3d()
+	var facing := -camera.global_basis.z if is_instance_valid(camera) else Vector3.FORWARD
 	if is_instance_valid(_occupied):
-		var route := route_at(_occupied.global_position)
-		_drive_prompt.text = "%s  ·  %d km/h%s\nW/A/S/D drive · Space handbrake · E exit when stopped" % [
-			_occupied.name, _occupied.speed_kmh(), "  ·  " + route if not route.is_empty() else ""]
+		feet = _occupied.global_position
+		feet.y -= 0.18
+		facing = -_occupied.global_basis.z
+		_drive_prompt.text = "%s  ·  %d km/h\nW/A/S/D drive · Space brake · Scroll camera · E exit" % [
+			_occupied.name, _occupied.road_speed_kmh()]
 	else:
 		var ride := _nearest_vehicle(player.global_position)
 		_drive_prompt.text = "E  ·  Drive %s" % ride.name if ride != null else ""
+	if is_instance_valid(_navigation):
+		_current_street = street_at(feet, _current_street)
+		_navigation.update_navigation(feet,Vector2(facing.x,facing.z),district_at(feet),_current_street)
 
 
 func _requeue(p: Vector2) -> void:

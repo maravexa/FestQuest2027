@@ -6,7 +6,15 @@ north of I-490 near South Fitzhugh Street. Walk beside the sedan or motorcycle a
 press **E**. Use **W/A/S/D** for throttle, steering, and brake/reverse, **Space** for the
 handbrake, and **E** to exit once stopped. Drive west to South Plymouth Avenue for the
 named eastbound ramp, or explore the cross-town road geometry. These are prototype vehicles,
-not simulations of suspension, transmissions, or motorcycle balance.
+not simulations of suspension, transmissions, or motorcycle balance. Scroll the wheel
+to ease the occupied chase camera in and out. The HUD uses measured travel for its speed
+readout and a modest speed-sensitive field of view without changing vehicle performance.
+Each occupied vehicle casts one forward light on the road.
+
+The top-left minimap updates in play. Use **M** for the larger **Rochester World Map**,
+then drag to pan, scroll to zoom, or select **Center on me**. **M** or **Esc** closes it.
+Gameplay pauses only while this map is open. The nearby street remains a separate
+top-of-screen label and distinguishes stacked road decks by elevation.
 
 Use **Esc** from Rochester to enter The Younger Scrolls or Vampirates. **Return to
 Overworld** restores the Overworld checkpoint; use **I** to open the existing CyberGIRL

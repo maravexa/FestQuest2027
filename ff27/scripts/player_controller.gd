@@ -2497,6 +2497,11 @@ func _process_boat(delta: float) -> void:
 	velocity = Vector3.ZERO
 
 
+## True location of the ground-contact reference (the body origin is elevated).
+func world_feet_y() -> float:
+	return global_position.y - PLAYER_FOOT_OFFSET
+
+
 ## True while normal player input is live (no menu / overlay owns it). The cheat console reads this so it
 ## won't open over a deeper menu, and restores exactly this state on close.
 func is_input_enabled() -> bool:

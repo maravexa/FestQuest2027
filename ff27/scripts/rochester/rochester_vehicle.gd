@@ -8,6 +8,14 @@ var _forward_speed: float = 0.0
 var _motion := Vector3.ZERO
 var _chassis: Node3D
 var _camera: Camera3D
+var _camera_arm: SpringArm3D
+var _camera_zoom_target: float
+var _headlight: SpotLight3D
+var _actual_speed: float = 0.0
+
+const DRIVE_CAMERA_FOV := 70.0
+const DRIVE_CAMERA_MIN := 3.4
+const DRIVE_CAMERA_MAX := 34.0
 var _player_cam: Camera3D
 var _player_layer: int
 var _player_mask: int
@@ -37,12 +45,51 @@ func _ready() -> void:
 	_chassis = Node3D.new()
 	add_child(_chassis)
 	_make_chassis()
-	_camera = Camera3D.new()
-	_camera.position = Vector3(0.0, 2.9, 6.1) if motorcycle else Vector3(0.0, 3.2, 7.2)
-	_camera.rotation.x = -0.22
-	_camera.far = 4600.0
-	add_child(_camera)
+	_setup_drive_camera()
+	_setup_headlight()
 	set_physics_process(false)
+
+
+func _setup_drive_camera() -> void:
+	_camera_arm = SpringArm3D.new()
+	_camera_arm.name = "DriveCameraArm"
+	_camera_arm.position = Vector3(0,1.50 if motorcycle else 1.70,0)
+	_camera_arm.rotation.x = -0.22
+	_camera_arm.collision_mask = PlayerCameraRig.CAMERA_COLLISION_MASK
+	_camera_arm.margin = PlayerCameraRig.CAMERA_COLLISION_MARGIN
+	var lens := SphereShape3D.new()
+	lens.radius = 0.25
+	_camera_arm.shape = lens
+	_camera_zoom_target = 6.1 if motorcycle else 7.2
+	_camera_arm.spring_length = _camera_zoom_target
+	_camera_arm.add_excluded_object(get_rid())
+	add_child(_camera_arm)
+	_camera = Camera3D.new()
+	_camera.name = "DriveCamera"
+	_camera.far = 4600.0
+	_camera.fov = DRIVE_CAMERA_FOV
+	_camera_arm.add_child(_camera)
+
+
+func _setup_headlight() -> void:
+	_headlight = SpotLight3D.new()
+	_headlight.name = "RoadHeadlight"
+	_headlight.position = Vector3(0.0,0.58,-0.94) if motorcycle else Vector3(0.0,0.63,-2.16)
+	_headlight.rotation.x = -0.13
+	_headlight.light_color = Color(0.91,0.95,1.0)
+	_headlight.light_energy = 3.2
+	_headlight.spot_angle = 28.0 if motorcycle else 34.0
+	_headlight.spot_range = 58.0
+	_headlight.spot_attenuation = 1.35
+	_headlight.shadow_enabled = false
+	_headlight.hide()
+	add_child(_headlight)
+
+
+func adjust_drive_zoom(direction: int) -> void:
+	if is_instance_valid(driver):
+		_camera_zoom_target = clampf(_camera_zoom_target + direction*PlayerCameraRig.CAMERA_ZOOM_STEP,
+			DRIVE_CAMERA_MIN, DRIVE_CAMERA_MAX)
 
 
 func try_enter(player: CharacterBody3D) -> bool:
@@ -60,6 +107,7 @@ func try_enter(player: CharacterBody3D) -> bool:
 	player.collision_mask = 0
 	player.hide()
 	_camera.make_current()
+	_headlight.show()
 	set_physics_process(true)
 	return true
 
@@ -74,6 +122,7 @@ func try_exit() -> bool:
 func release_driver(reseat: bool) -> void:
 	if not is_instance_valid(driver):
 		driver = null
+		_headlight.hide()
 		return
 	var p: Vector3 = global_position + global_basis.x * 2.8
 	if reseat:
@@ -87,6 +136,9 @@ func release_driver(reseat: bool) -> void:
 	if is_instance_valid(_player_cam):
 		_player_cam.make_current()
 	driver = null
+	_headlight.hide()
+	_actual_speed = 0.0
+	_camera.fov = DRIVE_CAMERA_FOV
 	_motion = Vector3.ZERO
 	_forward_speed = 0.0
 	velocity = Vector3.ZERO
@@ -101,8 +153,13 @@ func speed_kmh() -> int:
 	return roundi(absf(_forward_speed) * 3.6)
 
 
+func road_speed_kmh() -> int:
+	return roundi(_actual_speed*3.6)
+
+
 func _physics_process(dt: float) -> void:
 	if not is_instance_valid(driver):
+		_headlight.hide()
 		set_physics_process(false)
 		return
 	# Existing movement remaps apply to driving. Opposite input first brakes, then reverses.
@@ -143,6 +200,12 @@ func _physics_process(dt: float) -> void:
 	driver.global_position = global_position + Vector3.UP * 1.65
 	var lean := -steer * speed_ratio * (0.68 if motorcycle else 0.10)
 	_chassis.rotation.z = lerpf(_chassis.rotation.z, lean, 1.0-exp(-7.0*dt))
+	var measured := get_real_velocity()
+	_actual_speed = lerpf(_actual_speed,Vector2(measured.x, measured.z).length(),1.0-exp(-7.0*dt))
+	var stretch := smoothstep(8.0,37.0,_actual_speed)*6.0
+	_camera.fov = lerpf(_camera.fov,DRIVE_CAMERA_FOV+stretch,1.0-exp(-4.0*dt))
+	_camera_arm.spring_length = lerpf(_camera_arm.spring_length,_camera_zoom_target,
+		1.0-exp(-PlayerCameraRig.CAMERA_ZOOM_SMOOTH*dt))
 
 
 func _cross_road_join(dt: float) -> bool:

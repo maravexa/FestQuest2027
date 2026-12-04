@@ -52,6 +52,9 @@ func _on_item_added(item_id: String, _quantity: int, _new_total: int) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_map"):
+		if MapContext.instance and MapContext.instance.active_map \
+				and MapContext.instance.active_map.has_method("open_rochester_map"):
+			return # Rochester owns M without changing legacy compass unlock state.
 		_cycle_hud_mode()
 
 

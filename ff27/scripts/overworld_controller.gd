@@ -399,6 +399,18 @@ func _process(_delta: float) -> void:
 ## marked handled so the PlayerController's Esc → mouse-capture toggle never also fires on
 ## the same press — in the overworld, Escape means "pause".
 func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("toggle_map"):
+		var map: OverworldMap = MapContext.instance.active_map if MapContext.instance else null
+		if map != null and map.has_method("open_rochester_map"):
+			# Focused text/input UI and existing Overworld modals own their own keys.
+			if get_viewport().gui_get_focus_owner() != null or _booting or _paused or _player_dead \
+					or _vr_transitioning or _cyber_girl_open or _character_open or _station_open \
+					or _script_forge_open or _blacksmith_open or (build_mode and build_mode.active) \
+					or (_loading_screen != null and _loading_screen.is_active()):
+				return
+			if map.open_rochester_map():
+				get_viewport().set_input_as_handled()
+		return
 	if not event.is_action_pressed("ui_cancel"):
 		return
 	# CyberGIRL drives its own Esc handling; while it's open the base layer (and this
