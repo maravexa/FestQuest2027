@@ -1,5 +1,5 @@
 ## Stable binding between an authoring document and actual imported arms.
-## Width and paint are editable here; topology outside these ports stays imported.
+## Width, paint and junction speed are editable here; topology outside these ports stays imported.
 extends RefCounted
 
 const Baker = preload("res://ff27/scripts/roads/road_graph_baker.gd")
@@ -80,6 +80,7 @@ static func prepare(rows: Array, deck_at: Callable, saved: Dictionary = {}) -> D
 			var metadata := {"paint_mode": profile.markings, "from_center": cut.from_center,
 				"source_length_m": Vector2(row[0], row[1]).distance_to(Vector2(row[2], row[3])),
 				"legacy_half_m": LEGACY_HALF_M, "lane_width_m": profile.lane_width_m,
+				"kind": profile.kind, "speed_limit_mph": profile.speed_limit_mph,
 				"lanes_forward": profile.lanes_forward, "lanes_reverse": profile.lanes_reverse,
 				"shoulder_left_m": graph.profiles.matching_legacy.shoulder_left_m,
 				"shoulder_right_m": graph.profiles.matching_legacy.shoulder_right_m}
@@ -98,6 +99,13 @@ static func accepts_profile_edit(seed: Dictionary, candidate: Dictionary) -> boo
 	var edit: Dictionary = candidate.profiles.matching_legacy
 	expected.profiles.matching_legacy.lane_width_m = edit.lane_width_m
 	expected.profiles.matching_legacy.markings = edit.markings
+	var speed: Variant = edit.get("speed_limit_mph")
+	if speed != null:
+		if not (speed is int or speed is float) or float(speed)!=floorf(float(speed)) \
+				or float(speed)<5.0 or float(speed)>85.0 or edit.get("speed_source")!="authored":
+			return false
+		expected.profiles.matching_legacy["speed_limit_mph"] = speed
+		expected.profiles.matching_legacy["speed_source"] = "authored"
 	# A JSON round-trip normalizes ints/floats from native source vs saved data.
 	return JSON.parse_string(JSON.stringify(expected, "", true, true)) == candidate
 

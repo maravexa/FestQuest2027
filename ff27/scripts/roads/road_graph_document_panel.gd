@@ -15,6 +15,7 @@ var _status: Label
 var _title: Label
 var _width: SpinBox
 var _paint: OptionButton
+var _speed: SpinBox
 var _preview: RoadPreview
 var _save: Button
 var _draft_revision := ""
@@ -54,6 +55,26 @@ func _ready() -> void:
 		_paint.add_item(text)
 	UITextStandard.attach(_paint, UITextStandard.Role.BODY)
 	fields.add_child(_paint)
+
+	var speeds := HBoxContainer.new()
+	speeds.add_theme_constant_override("separation", 8)
+	add_child(speeds)
+	var speed_label := Label.new()
+	speed_label.text = "Limit (MPH)"
+	UITextStandard.attach(speed_label,UITextStandard.Role.BODY)
+	speeds.add_child(speed_label)
+	_speed = SpinBox.new()
+	_speed.custom_minimum_size.x = 86.0
+	_speed.min_value = 0.0
+	_speed.max_value = 85.0
+	_speed.step = 1.0
+	_speed.tooltip_text = "0 inherits the road limit. A custom limit from 5 to 85 MPH applies to these junction approaches."
+	UITextStandard.attach(_speed.get_line_edit(),UITextStandard.Role.BODY)
+	speeds.add_child(_speed)
+	var inherit := Label.new()
+	inherit.text = "0 = Inherit"
+	UITextStandard.attach(inherit,UITextStandard.Role.CAPTION)
+	speeds.add_child(inherit)
 
 	var actions := HBoxContainer.new()
 	actions.add_theme_constant_override("separation", 8)
@@ -121,6 +142,8 @@ func _sync_controls() -> bool:
 		return false
 	_width.value = float(profile.lane_width_m)
 	_paint.selected = maxi(PAINT_MODES.find(profile.markings), 0)
+	var speed: Variant = profile.get("speed_limit_mph")
+	_speed.value = 0.0 if speed==null else float(speed)
 	return _apply_preview()
 
 
@@ -154,12 +177,21 @@ func _apply_preview() -> bool:
 	var profile: Dictionary = candidate.profiles[_source.profile_id]
 	profile.lane_width_m = _width.value
 	profile.markings = PAINT_MODES[_paint.selected]
+	if _speed.value == 0.0:
+		profile.erase("speed_limit_mph")
+		profile.erase("speed_source")
+	elif _speed.value >= 5.0:
+		profile["speed_limit_mph"] = int(_speed.value)
+		profile["speed_source"] = "authored"
+	else:
+		_status.text = "Enter 0 to inherit the limit, or 5–85 MPH."
+		return false
 	var preview := Codec.encode(_source.graph.map_id, _source.base_sha256, candidate)
 	if not preview.ok:
 		_status.text = preview.message
 		return false
 	if not Binding.accepts_profile_edit(_source.graph, preview.graph):
-		_status.text = "This road document changes imported topology; only width and markings can be applied here."
+		_status.text = "This road document changes imported topology; only width, markings and junction speed can be applied here."
 		return false
 	_graph = preview.graph
 	_preview.show_bake(preview.baked)

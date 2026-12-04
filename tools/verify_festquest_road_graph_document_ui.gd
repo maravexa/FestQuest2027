@@ -71,18 +71,20 @@ func _exercise() -> void:
 	panel._reload()
 	panel._width.value = 3.7
 	panel._paint.selected = 4
+	panel._speed.value = 20
 	_press(panel, "Preview")
 	await tree.process_frame
 	_check("the real Preview action changes width and paint on the detached bake",
 		is_equal_approx(panel._preview._baked.profiles.matching_legacy.lane_width_m, 3.7)
-		and panel._preview._baked.profiles.matching_legacy.mark_kinds.size() == 3)
+		and panel._preview._baked.profiles.matching_legacy.mark_kinds.size() == 3
+		and panel._preview._baked.profiles.matching_legacy.speed_limit_mph==20)
 	_press(panel, "Save My Draft")
 	_check("draft save creates no Core record and keeps the driving collision untouched",
 		test_store.load_draft().found and not test_store.load_core().found and collision.shape.get_faces() == original_faces)
 	_press(panel, "Reload Core")
-	_check("ordinary Core loading does not adopt the private draft", is_equal_approx(panel._width.value,3.5))
+	_check("ordinary Core loading does not adopt the private draft", is_equal_approx(panel._width.value,3.5) and panel._speed.value==0.0)
 	_press(panel, "Load My Draft")
-	_check("draft explicitly restored", is_equal_approx(panel._width.value,3.7) and panel._paint.selected == 4)
+	_check("draft explicitly restored", is_equal_approx(panel._width.value,3.7) and panel._paint.selected == 4 and panel._speed.value==20.0)
 	_press(panel, "Save Roads to Core")
 	var saved: Dictionary = test_store.load_core()
 	_check("real Save to Core action writes the candidate to the disposable Core path",
@@ -90,8 +92,19 @@ func _exercise() -> void:
 	panel._width.value = 4.2
 	panel._paint.selected = 0
 	_press(panel, "Reload Core")
-	_check("real Reload recovers saved width and paint controls", is_equal_approx(panel._width.value, 3.7)
-		and panel._paint.selected == 4 and panel._revision == saved.revision)
+	_check("real Reload recovers saved width, paint and speed controls", is_equal_approx(panel._width.value, 3.7)
+		and panel._paint.selected == 4 and panel._revision == saved.revision and panel._speed.value==20.0)
+	var local_rows: Array=map._roads.get("-1,-2",[]).duplicate(true)
+	var binding: Script=map.JunctionPatch
+	var next:Dictionary=binding.prepare(local_rows,map._deck_height,saved)
+	var speed_matches:=0
+	for idx:int in next.get("cuts",{}):
+		var result:Dictionary=map._speed_policy.for_row(local_rows[idx],30)
+		speed_matches+=int(result.mph==20 and result.source=="override")
+	_check("Core edits provide a genuine game speed override only on the four bound approaches",speed_matches==4)
+	panel._speed.value=3
+	_check("invalid small nonzero speed is rejected before saving",not panel._apply_preview())
+	panel._reload()
 	var render_size := OS.get_environment("FQ_ROAD_UI_RENDER_SIZE")
 	var windows := [Vector2i(1920, 1080), Vector2i(1024, 600), Vector2i(1024, 768)]
 	if not render_size.is_empty():
