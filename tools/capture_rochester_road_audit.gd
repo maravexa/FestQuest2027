@@ -116,6 +116,20 @@ func _run() -> void:
 			var base_y:float=map.elevation_at(vista[1].x,vista[1].y)
 			var target_y:float=map.elevation_at(vista[2].x,vista[2].y)
 			shots.append([vista[0],vista[1],vista[2],"",-1,vista[3],target_y+vista[4]-base_y-vista[3],"noon"])
+	if OS.get_environment("FQ_ROAD_AUDIT_DIVIDERS")=="1":
+		shots.append_array([
+			["i490-central-divider",Vector2(-169,99),Vector2(-148,94),"I-490",0,2.35,-0.60,"noon"],
+			["i490-east-rigid-divider",Vector2(7204,3439),Vector2(7230,3437),"I-490",0,3.8,-2.0,"noon"],
+			["ny590-steel-terminal",Vector2(5697.5,-3943),Vector2(5691,-3935),"S-590",0,1.8,-1.25,"noon"],
+		])
+	if OS.get_environment("FQ_ROAD_AUDIT_BRIDGES")=="1":
+		var under_eye:=Vector2(-587,-130)
+		var under_y:float=map.elevation_at(under_eye.x,under_eye.y)+1.7
+		shots.append(["i490-west-main-underpass",under_eye,Vector2(-571,-129),"",-1,1.7,158.8-under_y,"noon"])
+		var east_eye:=Vector2(192,197)
+		var east_y:float=map.elevation_at(east_eye.x,east_eye.y)+1.6
+		shots.append(["i490-exchange-bridge-frame",east_eye,Vector2(207,200),"",-1,1.6,159.1-east_y,"noon"])
+		shots.append(["west-main-city-night",Vector2(-126,-268),Vector2(-85,-285),"West Main Street",0,1.7,-1.2,"midnight"])
 	var summary := []
 	var wanted := OS.get_environment("FQ_ROAD_AUDIT_VIEWS").split(",",false)
 	for shot: Array in shots:
@@ -154,7 +168,20 @@ func _run() -> void:
 		if img.save_png(scratch+"/"+str(shot[0])+".png") != OK:
 			tree.quit(1)
 			return
-		var row := {"anchor":shot[0],"x":pt.x,"z":pt.y,"tiles":map._loaded.size(),"remaining_outer_tiles":map._queue.size(),"resolution":str(img.get_size()),"calls":Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),"primitives":Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),"nodes":Performance.get_monitor(Performance.OBJECT_NODE_COUNT),"present_p50_ms":us[59],"present_p95_ms":us[113],"present_p99_ms":us[118],"present_max_ms":us[119]}
+		var divider_m:=0.0
+		var divider_terminals:=0
+		var bridge_bays:=0
+		var bridge_supports:=0
+		for cell:Vector2i in map._loaded:
+			if (cell-expected).abs().x>1 or (cell-expected).abs().y>1:
+				continue
+			var features: Dictionary=map._loaded[cell].get_meta("highway_dividers",{})
+			divider_m+=float(features.get("metres",0))
+			divider_terminals+=int(features.get("terminals",0))
+			var bridge: Dictionary=map._loaded[cell].get_meta("bridge_framing",{})
+			bridge_bays+=int(bridge.get("bays",0))
+			bridge_supports+=int(bridge.get("supports",0))
+		var row := {"local_bridge_bays":bridge_bays,"local_bridge_supports":bridge_supports,"local_divider_m":divider_m,"local_divider_terminals":divider_terminals,"anchor":shot[0],"x":pt.x,"z":pt.y,"tiles":map._loaded.size(),"remaining_outer_tiles":map._queue.size(),"resolution":str(img.get_size()),"calls":Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),"primitives":Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),"nodes":Performance.get_monitor(Performance.OBJECT_NODE_COUNT),"present_p50_ms":us[59],"present_p95_ms":us[113],"present_p99_ms":us[118],"present_max_ms":us[119]}
 		summary.append(row)
 		print("FQ_CAMERA ",JSON.stringify(row))
 	if summary.is_empty():

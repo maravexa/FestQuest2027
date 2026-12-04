@@ -35,6 +35,8 @@ const GrassColor = preload("res://ff27/assets/rochester_surfaces/leafy_grass.web
 const DirtColor = preload("res://ff27/assets/rochester_surfaces/dirt.webp")
 const ConcreteColor = preload("res://ff27/assets/rochester_surfaces/smooth_concrete_floor.webp")
 const RoadSurfaceKit = preload("res://ff27/scripts/roads/rochester_surface_kit.gd")
+const HighwayDividers := preload("res://ff27/scripts/roads/rochester_highway_dividers.gd")
+const BridgeFraming := preload("res://ff27/scripts/roads/rochester_bridge_framing.gd")
 const NetworkWalks = preload("res://ff27/scripts/roads/rochester_sidewalk_ribbons.gd")
 const WalkFinish = preload("res://ff27/scripts/roads/rochester_walk_surface.gdshader")
 const Vehicle = preload("res://ff27/scripts/rochester/rochester_vehicle.gd")
@@ -127,6 +129,8 @@ var _curb_material: ShaderMaterial
 var _road_topology := NetRoadTopology.new()
 var _network_junctions := NetRoadJunctions.new()
 var _road_stations := {}
+var _dividers := HighwayDividers.new()
+var _bridge_framing := BridgeFraming.new()
 var _grade: RefCounted
 var _vertical_alignment := VerticalAlignment.new()
 var _ground_cover: Image
@@ -245,7 +249,8 @@ func _initialize_map() -> void:
 	add_child(_signal_network)
 	_stream_slice_start = Time.get_ticks_usec()
 	var tick := Callable(self,"_yield_if_budget") if _pace_initial_load else Callable()
-	await _signal_network.configure(_network_junctions,_deck_height,_sample_production_sections,tick)
+	await _signal_network.configure(_network_junctions,_deck_height,_sample_production_sections,tick,_roads,
+		{"tile_key":_key(JunctionPatch.TILE),"cuts":_west_main_patch.get("cuts",{})})
 	if _pace_initial_load:
 		await get_tree().process_frame
 	_initial_phase = "building_sites"
@@ -1097,6 +1102,8 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 	banks.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var bank_emits := false
 	var edge_runs: Array = []
+	var divider_sections: Dictionary = {}
+	var bridge_sections: Dictionary = {}
 	for row_index in rows.size():
 		if paced:
 			await _yield_if_budget()
@@ -1107,6 +1114,10 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 		var sections := _sample_production_sections(row,cut)
 		if sections.size()<2:
 			continue
+		if HighwayDividers.needs_sections(row):
+			divider_sections[row]=sections
+		if BridgeFraming.needs_sections(row):
+			bridge_sections[row]=sections
 		TurnMarkings.limit_stripes(row,sections,_road_topology)
 		var paint := RoadSurfaceKit.paint_code(row)
 		var previous_fill: Array=[]
@@ -1152,6 +1163,20 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 	# Every emitted road or junction owns at least one exterior fascia.
 	fascia.index()
 	_add_mesh(root,fascia.commit(),_edge_material,false).name="RochesterDeckEdges"
+	var tick := Callable(self,"_yield_if_budget") if paced else Callable()
+	if not divider_sections.is_empty():
+		var divider_info:=await _dividers.mount_tile(root,origin,divider_sections,_roads,_sample_production_sections,tick)
+		if not is_instance_valid(root):
+			return
+		if not divider_info.is_empty():
+			root.set_meta("highway_dividers",divider_info)
+	if not bridge_sections.is_empty():
+		var bridge_info:=await _bridge_framing.mount_tile(root,origin,bridge_sections,_roads,
+			_sample_production_sections,bank_sampler.sample,_vertical_alignment.corridor.structural_at,_bridge_wet,tick)
+		if not is_instance_valid(root):
+			return
+		if not bridge_info.is_empty():
+			root.set_meta("bridge_framing",bridge_info)
 	if not edge_runs.is_empty() or not patches.is_empty():
 		var added_walks := await _make_network_walks(root,edge_runs,origin,patches,banks,bank_sampler,paced)
 		bank_emits = added_walks or bank_emits
@@ -1289,6 +1314,10 @@ func _reserve_rochester_landmark(center:Vector2,extent:Vector2)->bool:
 	return center.distance_to(DOWNTOWN_SPAWN)<42.0 or BuildingPilot.reserved_for_pilot(center,extent) \
 		or BuildingPilot.reserved_for_landmark(center,extent,LANDMARKS) \
 		or _high_falls.reserves(center,extent)
+
+
+func _bridge_wet(p:Vector2)->bool:
+	return _genesee.wet(p) or _waterfront.open_lake(p) or (not _genesee.ready and _pilot_river.contains(p))
 
 
 func _rochester_building_water(footprint:PackedVector2Array)->bool:
