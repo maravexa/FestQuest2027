@@ -1,5 +1,7 @@
 extends "res://tools/verify_festquest_rochester.gd"
 
+const Bus = preload("res://ff27/scripts/rochester/rochester_window_light_bus.gd")
+const Massing = preload("res://ff27/scripts/rochester/rochester_massing.gd")
 const WindowLights = preload("res://ff27/scripts/rochester/rochester_window_lights.gd")
 
 
@@ -47,14 +49,55 @@ func _exercise() -> void:
 			return (item.multimesh.use_colors and item.multimesh.instance_count > 0
 				and item.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				and item.find_children("*", "Light3D", true, false).is_empty())))
-	cycle.skip_to_phase(&"noon")
-	_check("noon does not paint the evening overlays", _visible_count(window_batches) == 0)
-	cycle.skip_to_phase(&"evening")
-	_check("dusk turns on all present window batches without new light nodes", _visible_count(window_batches) == window_batches.size())
-	cycle.skip_to_phase(&"midnight")
-	_check("evening pattern persists through midnight", _visible_count(window_batches) == window_batches.size())
-	cycle.skip_to_phase(&"morning")
-	_check("dawn returns to the regular facade material", _visible_count(window_batches) == 0)
+	var bus: Node = map.get_node_or_null("RochesterWindowLightBus")
+	_check("one clock publishes brightness to both Rochester materials", bus != null)
+	if bus == null:
+		tree.quit(1)
+		return
+	var peak := 0.0
+	var minimum := 1.0
+	var max_jump := 0.0
+	for phase_id in 4*60:
+		var sample := Bus.strength_at(float(phase_id)/240)
+		peak = maxf(peak,sample)
+		minimum = minf(minimum,sample)
+		max_jump = maxf(max_jump,absf(sample-Bus.strength_at(float(phase_id+1)/240)))
+	_check("brightness stays positive across 24h and varies smoothly at noon, sunset and midnight",
+		minimum >= 0.33 and is_equal_approx(peak, 1.05) and max_jump < 0.02)
+	_check("late summer and winter use the same smooth solar-altitude response instead of a fixed sunset hour",
+		is_equal_approx(Bus.strength_at_solar_altitude(24.0),Bus.DAY_STRENGTH)
+		and is_equal_approx(Bus.strength_at_solar_altitude(-17.0),Bus.NIGHT_STRENGTH)
+		and Bus.strength_at_solar_altitude(0.0)>Bus.strength_at_solar_altitude(8.0)
+		and absf(Bus.strength_at_solar_altitude(-0.1)-Bus.strength_at_solar_altitude(0.1)) < 0.012)
+	for phase: StringName in [&"noon",&"evening",&"midnight",&"morning"]:
+		cycle.skip_to_phase(phase)
+		bus.sync_from_clock()
+		var strength := Bus.for_clock(cycle)
+		_check("occupied windows stay visible and share expected emission at %s" % phase,
+			_visible_count(window_batches) == window_batches.size()
+			and is_equal_approx(WindowLights.material().get_shader_parameter("window_strength"),strength)
+			and is_equal_approx(Massing.material().get_shader_parameter("window_strength"),strength))
+	if is_finite(cycle.rochester_solar_elevation()):
+		var date_ok := cycle.set_rochester_local_datetime("2027-08-01T13:00")
+		bus.sync_from_clock()
+		var summer_noon: float = bus.last_strength
+		date_ok = cycle.set_rochester_local_datetime("2027-08-01T20:45") and date_ok
+		bus.sync_from_clock()
+		var summer_twilight: float = bus.last_strength
+		date_ok = cycle.set_rochester_local_datetime("2027-12-21T17:45") and date_ok
+		bus.sync_from_clock()
+		var winter_evening: float = bus.last_strength
+		_check("real Rochester calendar brightens seasons at the right solar altitude without switching occupancy",
+			date_ok and is_equal_approx(summer_noon,Bus.DAY_STRENGTH)
+			and summer_twilight > summer_noon + 0.12 and winter_evening > summer_twilight
+			and _visible_count(window_batches)==window_batches.size())
+	var ordinary := map.find_children("RochesterLegacyCityBlocks","MeshInstance3D",true,false)
+	var skyline := map.get_node_or_null("Legacy Tower") as MeshInstance3D
+	_check("resident district massing and skyline share one emission-enabled material and keep one surface per object",
+		ordinary.size() >= 5 and skyline != null and skyline.mesh.get_surface_count() == 1
+		and skyline.material_override == Massing.material() and ordinary.all(func(tile: MeshInstance3D):
+			return (tile.mesh.get_surface_count() == 1 and tile.material_override == Massing.material()
+				and tile.get_child_count() == 0)))
 	cycle.skip_to_phase(&"midnight")
 	var remount := Node3D.new()
 	map._building_pilot.mount_tile(remount, Vector2i(-1,-2))
@@ -80,8 +123,9 @@ func _exercise() -> void:
 		lighting._spots.size() == 3 and lighting._spots.all(func(spot: SpotLight3D) -> bool:
 			return (spot.visible and is_equal_approx(spot.light_energy,24.0) and is_equal_approx(spot.spot_range,16.0)
 				and is_equal_approx(spot.spot_angle,58.0) and not spot.shadow_enabled)))
+	lighting.set_process(true)
 	if OS.get_environment("FQ_WINDOW_LIGHT_CAPTURE") == "1":
-		await _capture(map, shell, cycle, star, star_batch, lighting)
+		await _capture(map, shell, cycle, bus)
 	tree.quit(0 if _fail == 0 else 1)
 
 
@@ -89,49 +133,89 @@ func _visible_count(items: Array[Node]) -> int:
 	return items.filter(func(item: Node3D) -> bool: return item.visible).size()
 
 
-func _capture(map: Node3D, shell: Node, cycle: DayNightCycle, star: Node3D,
-		star_batch: MultiMeshInstance3D, lighting: Node3D) -> void:
+func _capture(map: Node3D, shell: Node, cycle: DayNightCycle, bus: Node) -> void:
 	var root := OS.get_environment("FQ_CONTRACT_USER_ROOT")
+	var player := MapContext.instance.player
+	player.hide()
+	player.set_physics_process(false)
 	cycle.set_fog_enabled(false)
 	shell.get_node("Environment/SkyClouds").hide()
 	shell.get_node("Environment/WeatherSystem").hide()
-	MapContext.instance.player.hide()
-	if is_instance_valid(cycle.sun_light):
-		cycle.sun_light.hide()
 	var camera := Camera3D.new()
 	map.add_child(camera)
-	camera.fov = 56.0
-	var baseline := Environment.new()
-	baseline.background_mode = Environment.BG_COLOR
-	baseline.background_color = Color(0.025, 0.025, 0.035)
-	baseline.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	baseline.ambient_light_color = Color(0.69, 0.69, 0.72)
-	baseline.ambient_light_energy = 0.28
-	camera.environment = baseline
-	var from := star.global_position + Vector3(0.0,21.0,-34.0)
-	_camera_at(camera,from,star.global_position + Vector3(0.0,20.0,-11.6))
-	await _frames(24)
-	for on in [false,true,false]:
-		star_batch.visible = on
-		await _frames(6)
-		var path := root+("/windows-on.png" if on else ("/windows-off-repeat.png" if FileAccess.file_exists(root+"/windows-off.png") else "/windows-off.png"))
-		_check("captured real landmark panes at fixed exposure", get_viewport().get_texture().get_image().save_png(path) == OK)
-	star_batch.show()
-	var downtown: Array = lighting._fixtures.filter(func(f: Dictionary) -> bool: return f.street == "West Main Street")
-	var head: Vector3 = lighting.to_global(downtown[0].head)
-	var target := head - Vector3.UP*6.0
-	_camera_at(camera,target + Vector3(-11,7,-3),target)
-	lighting._disable_spots()
-	lighting._refresh(camera.global_position)
-	await _frames(24)
-	print("FQ_WINDOW_LIGHT street ROI ", camera.unproject_position(target))
-	for brighter in [false,true,false]:
-		for spot: SpotLight3D in lighting._spots:
-			spot.light_energy = lighting.SPOT_ENERGY if brighter else 5.0
-			spot.spot_attenuation = 1.20 if brighter else 1.45
-		await _frames(8)
-		var path := root+("/street-brighter.png" if brighter else ("/street-old-repeat.png" if FileAccess.file_exists(root+"/street-old.png") else "/street-old.png"))
-		_check("captured actual West Main fixture footprint at fixed exposure", get_viewport().get_texture().get_image().save_png(path) == OK)
+	camera.fov = 63.0
+	camera.near = 0.12
+	var viewport_rid := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(viewport_rid,true)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	var report := {"gpu":RenderingServer.get_video_adapter_name(),"renderer":RenderingServer.get_current_rendering_method(),"pass":[]}
+	# Actual city massing and major skyline behind visible downtown windows.
+	# Park-Oxford verifies a different tile and residential kit, not the same view.
+	var selected := OS.get_environment("FQ_WINDOW_LIGHT_VIEWS").split(",",false)
+	for shot: Array in [
+		["west-main",Vector2(-123,-270),Vector2(-71,-279),2.0,2.4],
+		["cityline",Vector2(-170,-225),Vector2(360,-305),60.0,23.0],
+		["park-oxford",Vector2(2136,383),Vector2(2115,402),1.75,2.65],
+	]:
+		if not selected.is_empty() and not selected.has(shot[0]):
+			continue
+		var p: Vector2 = shot[1]
+		var target: Vector2 = shot[2]
+		var h: float = map.elevation_at(p.x,p.y)
+		player.global_position = Vector3(p.x,h+1.0,p.y)
+		_camera_at(camera,Vector3(p.x,h+float(shot[3]),p.y),Vector3(target.x,h+float(shot[4]),target.y))
+		for frame in 1700:
+			await RenderingServer.frame_post_draw
+			if frame > 20 and map._queue.is_empty() and not is_instance_valid(map._stream_stage) and map._center==map._tile_for(p):
+				break
+		var is_stable: bool = map._center==map._tile_for(p) and map._queue.is_empty() and not is_instance_valid(map._stream_stage)
+		_check("staged city geometry is resident before the %s comparison" % shot[0],is_stable)
+		if not is_stable:
+			continue
+		var tiles_fingerprint: int = map._loaded.keys().hash()
+		for phase: StringName in [&"noon",&"midnight"]:
+			cycle.skip_to_phase(phase)
+			bus.sync_from_clock()
+			bus.set_process(false)
+			var gain := Bus.for_clock(cycle)
+			for mode: String in ["on","off","repeat-on"]:
+				# Off is an A/B baseline, not a shipping mode for players. Preserve
+				# the same shadows, street lights, geometry and camera; hide just
+				# foreground glass overlays and zero the distant emission.
+				var show := mode != "off"
+				for pane: Node3D in map.find_children(WindowLights.NAME,"MultiMeshInstance3D",true,false):
+					pane.visible = show
+				Massing.set_emission_strength(gain if show else 0.0)
+				await _frames(20)
+				var gpu := PackedFloat32Array()
+				var intervals := PackedFloat32Array()
+				for i in 55:
+					var start := Time.get_ticks_usec()
+					await RenderingServer.frame_post_draw
+					intervals.append(float(Time.get_ticks_usec()-start)/1000.0)
+					var sample := RenderingServer.viewport_get_measured_render_time_gpu(viewport_rid)
+					if sample>0.0:
+						gpu.append(sample)
+				var name := "%s-%s-%s" % [shot[0],str(phase),mode]
+				var capture := get_viewport().get_texture().get_image()
+				_check("real city raster with unchanged tile residency " + name,
+					capture.save_png(root+"/"+name+".png")==OK and map._loaded.keys().hash()==tiles_fingerprint)
+				report.pass.append({"name":name,"frames":55,"gpu_ms":_percentiles(gpu),
+					"present_ms":_percentiles(intervals),"size":str(capture.get_size()),
+					"draw_calls":RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+					"primitives":RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
+					"resident_tiles":map._loaded.size()})
+			bus.set_process(true)
+	var file := FileAccess.open(root+"/window-profile.json",FileAccess.WRITE)
+	file.store_string(JSON.stringify(report,"  "))
+
+
+func _percentiles(samples: PackedFloat32Array) -> Dictionary:
+	if samples.is_empty():
+		return {}
+	samples.sort()
+	return {"n":samples.size(),"p50":samples[samples.size()/2],"p95":samples[ceili(samples.size()*0.95)-1]}
 
 
 func _camera_at(camera: Camera3D, where: Vector3, target: Vector3) -> void:

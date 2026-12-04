@@ -80,7 +80,7 @@ func _exercise() -> void:
 		west_shell != null and west_details != null and west_details.multimesh.instance_count > 40 and
 		west_details.multimesh.instance_count < 1300 and west_details.get_child_count() == 0)
 	var snapshots: Dictionary = downtown_cell.get_meta("building_kit_counts", {}).duplicate()
-	_check("West Main has street-facing placards and detached panes, relief, metal trim and sleeping night overlays",
+	_check("West Main has street-facing placards and detached panes, relief, metal trim and always-present occupied panes",
 		_kit_coverage(downtown_cell, true))
 	_check("downtown collision geometry matches render volume and rejects inside-building teleport",
 		_check_tile_hulls(map, downtown_cell) and _rejects_landing(map, player, downtown_cell))

@@ -9,15 +9,38 @@ const MATERIAL_ROWS := [
 	[Color("#9b9383"),Color("#967860"),Color("#a5967a"),Color("#837b6e")],
 	[Color("#8b8d87"),Color("#a1a2a0"),Color("#7e878d"),Color("#b0a291")]
 ]
-var _material: ShaderMaterial
+static var _material: ShaderMaterial
+
+
+static func material() -> ShaderMaterial:
+	if _material == null:
+		_material = ShaderMaterial.new()
+		_material.shader = Finish
+	return _material
+
+
+static func set_emission_strength(strength: float) -> void:
+	material().set_shader_parameter("window_strength",strength)
+
+
+static func landmark(size: Vector3, center: Vector3, label: StringName) -> MeshInstance3D:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var seed := posmod(str(label).hash(),8192)
+	var palette: Array = MATERIAL_ROWS[2]
+	_emit(tool,-size*0.5,size,2,palette[seed%palette.size()],seed)
+	tool.index()
+	var result := MeshInstance3D.new()
+	result.name = label
+	result.position = center
+	result.mesh = tool.commit()
+	result.material_override = material()
+	return result
 
 
 func mount(forms: Array[Transform3D], tile: Vector2i) -> MeshInstance3D:
 	if forms.is_empty():
 		return null
-	if _material == null:
-		_material = ShaderMaterial.new()
-		_material.shader = Finish
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i: int in range(forms.size()):
@@ -34,7 +57,7 @@ func mount(forms: Array[Transform3D], tile: Vector2i) -> MeshInstance3D:
 	# Preserve the deterministic collision/indexing contract used by QA and by
 	# the greenery kit, without relying on GPU instance buffer readback.
 	result.set_meta("authored_blocks",forms)
-	result.material_override = _material
+	result.material_override = material()
 	return result
 
 
@@ -46,7 +69,7 @@ static func _emit(tool: SurfaceTool, low: Vector3, size: Vector3, style: int, wa
 	var roof_base := high.y - (minf(size.x,size.z)*0.13 if style==0 else 0.68)
 	_sides(tool,low,Vector3(high.x,foundation,high.z),wall.darkened(0.22),0)
 	var surround := Vector3(0.10,0.0,0.10)
-	_sides(tool,Vector3(low.x,foundation,low.z)+surround,Vector3(high.x,roof_base,high.z)-surround,wall,style+1)
+	_sides(tool,Vector3(low.x,foundation,low.z)+surround,Vector3(high.x,roof_base,high.z)-surround,wall,style+1,float(variant % 1024))
 	var y := roof_base-0.36
 	_box(tool,Vector3(low.x,y,low.z),Vector3(high.x,y+0.20,high.z),trim)
 	# Close the foundation's 10 cm setback without covering the inner wall.
@@ -67,14 +90,14 @@ static func _emit(tool: SurfaceTool, low: Vector3, size: Vector3, style: int, wa
 			Vector3(low.x+size.x*0.47,high.y,low.z+size.z*0.61),trim.darkened(0.19))
 
 
-static func _sides(tool: SurfaceTool,a: Vector3,b: Vector3,tint: Color,style: int) -> void:
+static func _sides(tool: SurfaceTool,a: Vector3,b: Vector3,tint: Color,style: int, seed := 0.0) -> void:
 	var w := b.x-a.x
 	var d := b.z-a.z
 	var h := b.y-a.y
-	_quad(tool,a,a+Vector3(w,0,0),Vector3(b.x,b.y,a.z),Vector3(a.x,b.y,a.z),Vector3.FORWARD,tint,style,w,h)
-	_quad(tool,Vector3(b.x,a.y,b.z),Vector3(a.x,a.y,b.z),Vector3(a.x,b.y,b.z),b,Vector3.BACK,tint,style,w,h)
-	_quad(tool,Vector3(a.x,a.y,b.z),a,Vector3(a.x,b.y,a.z),Vector3(a.x,b.y,b.z),Vector3.LEFT,tint,style,d,h)
-	_quad(tool,Vector3(b.x,a.y,a.z),Vector3(b.x,a.y,b.z),b,Vector3(b.x,b.y,a.z),Vector3.RIGHT,tint,style,d,h)
+	_quad(tool,a,a+Vector3(w,0,0),Vector3(b.x,b.y,a.z),Vector3(a.x,b.y,a.z),Vector3.FORWARD,tint,style,w,h,seed)
+	_quad(tool,Vector3(b.x,a.y,b.z),Vector3(a.x,a.y,b.z),Vector3(a.x,b.y,b.z),b,Vector3.BACK,tint,style,w,h,fmod(seed+357.0,1024.0))
+	_quad(tool,Vector3(a.x,a.y,b.z),a,Vector3(a.x,b.y,a.z),Vector3(a.x,b.y,b.z),Vector3.LEFT,tint,style,d,h,fmod(seed+584.0,1024.0))
+	_quad(tool,Vector3(b.x,a.y,a.z),Vector3(b.x,a.y,b.z),b,Vector3(b.x,b.y,a.z),Vector3.RIGHT,tint,style,d,h,fmod(seed+789.0,1024.0))
 
 
 static func _box(tool: SurfaceTool,a: Vector3,b: Vector3,tint: Color) -> void:
@@ -107,7 +130,7 @@ static func _triangle(tool: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,wanted:
 		tool.add_vertex(v)
 
 
-static func _quad(tool: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3,wanted: Vector3,tint: Color,style: int,w: float,h: float) -> void:
+static func _quad(tool: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3,wanted: Vector3,tint: Color,style: int,w: float,h: float,seed := 0.0) -> void:
 	var normals := (b-a).cross(c-a).normalized()
 	var reverse := normals.dot(wanted)>0.0
 	var order := [0,2,1,0,3,2] if reverse else [0,1,2,0,2,3]
@@ -116,6 +139,6 @@ static func _quad(tool: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3,
 	for i: int in order:
 		tool.set_color(tint)
 		tool.set_uv(uvs[i])
-		tool.set_uv2(Vector2(style,w))
+		tool.set_uv2(Vector2(float(style)+seed/1024.0,w))
 		tool.set_normal(normals if reverse else -normals)
 		tool.add_vertex(points[i])

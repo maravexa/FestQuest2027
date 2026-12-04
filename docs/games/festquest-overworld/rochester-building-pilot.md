@@ -54,7 +54,17 @@ industrial neighborhood. Building generation does not apply to VR maps.
 
 Trim, wall finishes, signage, roof silhouettes and frontage geometry in this kit are
 original procedural assets. Doors remain visual; these solid shells have no interior
-gameplay. Night panes are sparse emissive overlays, not hundreds of point lights.
+gameplay. Occupied panes remain emissive during the day. A single Rochester clock blends
+their strength continuously (0.34 daytime minimum, 1.05 night maximum,
+interpolating from +15° to −11° solar altitude; the normalized clock remains a
+fallback). Near façades and Times Square share one opaque
+pane material. Existing background block batches and approximate named skyline
+models each use their existing single mesh and material draw: floor/bay occupancy
+is a deterministic function of the building/face seed baked into that mesh.
+Illuminated background apertures outlive the fine trim fade and taper between
+560 m and 900 m while the building is resident. The shader adds visible luminance,
+not light cast onto the ground; street lights are independent. There is no fixture
+or per-pane time update, and VR layers do not create the Rochester clock.
 
 ## Runtime and checks
 
@@ -66,7 +76,7 @@ reserve space below elevated roads too. Small decorative relief stays within the
 additional pad; an entirely blocked footprint never shifts to another block.
 
 Each resident detail tile owns one static body of simple boxes fitted to its visible
-hulls. The shell, windows, relief, trim, fittings, roof and evening panes use instanced
+hulls. The shell, windows, relief, trim, fittings, roof and occupied panes use instanced
 batches. Window relief and close hardware end at 185 m (12 m hysteresis); main
 silhouettes and basic apertures remain. There is no Node per window, and placard
 text is capped at one per named building and culled at 50 m. This follows
@@ -81,3 +91,14 @@ On the checked Xena revision the West Main center cell contained 6 shells,
 747 window/door pieces and 5 signs. Park/Oxford’s cell contained 24 shells,
 620 window/door pieces and 1 sign. Counts are instance counts, not GPU benchmark
 results. Neither fixture implies citywide completeness.
+
+For the rendered A/B, set `FQ_WINDOW_LIGHT_CAPTURE=1` in a GPU-capable isolated
+session and run the window-light scene. Compare at the actual viewport resolution recorded in the output. It compares noon
+and midnight in West Main, the cityline, and Park–Oxford. The off variant hides
+only foreground overlays and zeroes distant pane emission; streetlight state,
+camera and unrelated render settings are identical for each scene/phase pair.
+The current shader emits in a normal opaque fragment pass
+([Godot spatial shader reference](https://docs.godotengine.org/en/stable/tutorials/shaders/shader_reference/spatial_shader.html)).
+`window-profile.json` reports GPU viewport timing only if the renderer supplies
+nonzero timer results. Present intervals are separate and are not GPU timings
+or a handset FPS guarantee.

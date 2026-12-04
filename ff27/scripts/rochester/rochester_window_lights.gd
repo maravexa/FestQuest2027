@@ -1,6 +1,6 @@
-## Draw-only evening glass shared by the detailed Rochester facade and landmark kits.
+## Opaque, always-present occupied glass shared by the detailed Rochester facade and landmark kits.
 ## One colored MultiMesh per owner, no fixture nodes, collision or realtime illumination.
-extends MultiMeshInstance3D
+extends RefCounted
 
 const NAME := "EveningWindowLights"
 const COLORS: Array[Color] = [
@@ -10,18 +10,34 @@ const COLORS: Array[Color] = [
 ]
 const WINDOW_SHADER := """
 shader_type spatial;
-render_mode cull_disabled;
+render_mode cull_disabled, specular_disabled;
+uniform float window_strength = 0.34;
 void fragment() {
-	ALBEDO = COLOR.rgb * 0.20;
-	EMISSION = COLOR.rgb * 1.12;
-	ROUGHNESS = 0.85;
+	// The lower portion reads as a deeper interior than the upper glass. This
+	// produces depth without transparent panes, emissive overdraw or light nodes.
+	float reveal = mix(0.67,1.0,smoothstep(0.11,0.75,1.0-UV.y));
+	float side = mix(0.89,1.0,smoothstep(0.02,0.2, min(UV.x,1.0-UV.x)));
+	ALBEDO = vec3(0.075,0.107,0.126) + COLOR.rgb*0.04;
+	EMISSION = COLOR.rgb * reveal * side * window_strength;
+	ROUGHNESS = 0.82;
 }
 """
 
 static var _mesh: QuadMesh
 static var _surface: ShaderMaterial
 
-var _clock: DayNightCycle
+
+static func material() -> ShaderMaterial:
+	if _surface == null:
+		var shader := Shader.new()
+		shader.code = WINDOW_SHADER
+		_surface = ShaderMaterial.new()
+		_surface.shader = shader
+	return _surface
+
+
+static func set_emission_strength(value: float) -> void:
+	material().set_shader_parameter("window_strength", value)
 
 
 ## Occupancy and tint are stable by building, side, floor, and bay, independent
@@ -55,10 +71,6 @@ static func mount(host: Node3D, panes: Array) -> void:
 		return
 	if _mesh == null:
 		_mesh = QuadMesh.new()
-		var shader := Shader.new()
-		shader.code = WINDOW_SHADER
-		_surface = ShaderMaterial.new()
-		_surface.shader = shader
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_3D
 	batch.use_colors = true
@@ -70,32 +82,11 @@ static func mount(host: Node3D, panes: Array) -> void:
 		batch.set_instance_transform(i, panes[i][0])
 		batch.set_instance_color(i, COLORS[tint])
 		counts[tint] += 1
-	var instance: MultiMeshInstance3D = load("res://ff27/scripts/rochester/rochester_window_lights.gd").new()
+	var instance := MultiMeshInstance3D.new()
 	instance.name = NAME
 	instance.multimesh = batch
-	instance.material_override = _surface
+	instance.material_override = material()
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	instance.visibility_range_end = 850.0
 	instance.set_meta("window_tint_counts", counts)
-	instance.hide()
 	host.add_child(instance)
-
-
-func _ready() -> void:
-	if not _bind_clock():
-		call_deferred("_bind_clock")
-
-
-func _bind_clock() -> bool:
-	if is_instance_valid(_clock):
-		return true
-	_clock = get_tree().get_first_node_in_group("day_night") as DayNightCycle
-	if not is_instance_valid(_clock):
-		return false
-	_clock.phase_changed.connect(_on_phase)
-	_on_phase(_clock._get_phase_name())
-	return true
-
-
-func _on_phase(phase: String) -> void:
-	visible = phase in ["dusk", "night"]

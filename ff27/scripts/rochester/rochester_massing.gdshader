@@ -1,11 +1,12 @@
 shader_type spatial;
 render_mode cull_back;
+uniform float window_strength = 0.34;
 
 // The tiled background kit has one opaque material. Surface dimensions and
 // type are encoded on the mesh so the pattern stays fixed through streaming.
 varying vec3 world_pos;
 varying vec3 wall_tint;
-varying vec2 catalog;
+varying flat vec2 catalog;
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -20,6 +21,13 @@ float rect_aa(vec2 p, vec2 half_extent) {
 	return 1.0 - smoothstep(-aa,aa,edge);
 }
 
+float pane_hash(vec2 cell, float key) {
+	// Stable authored seed plus face-local floor/bay, not camera or absolute world pixel.
+	vec3 q = fract(vec3(cell, key)*vec3(0.1031,0.1030,0.0973));
+	q += dot(q, q.yzx+33.33);
+	return fract((q.x+q.y)*q.z);
+}
+
 void fragment() {
 	float dist = distance(world_pos,CAMERA_POSITION_WORLD);
 	vec2 p = UV;
@@ -27,9 +35,11 @@ void fragment() {
 	float tone = 0.96 + 0.035*sin(dot(world_pos,vec3(0.39,0.19,0.56)));
 	vec3 finish = wall_tint * tone;
 	float window = 0.0;
+	vec3 lighting = vec3(0.0);
 	if (catalog.x > 0.5) {
-		float commercial = step(1.5,catalog.x);
-		float office = step(2.5,catalog.x);
+		float style = floor(catalog.x);
+		float commercial = step(2.0,style);
+		float office = step(3.0,style);
 		vec2 spacing = mix(vec2(2.35,2.9),vec2(3.4,3.55),commercial);
 		spacing.x = mix(spacing.x,2.65,office);
 		vec2 grid = (p-vec2(0.0,0.17)) / spacing;
@@ -54,10 +64,23 @@ void fragment() {
 		glass += vec3(0.026,0.043,0.054)*smoothstep(0.0,0.30,pane.y);
 		finish=mix(finish,mix(glass,rim,divider),window);
 		finish=mix(finish,rim*1.18,sill);
+		// One mask in the same draw; silhouette detail can fall off without
+		// losing illuminated rows across the downtown background.
+		float seed = fract(catalog.x)*1024.0;
+		float occupied = pane_hash(floor(grid),seed);
+		float probability = mix(0.47,0.33,office);
+		float is_lit = 1.0 - step(probability,occupied);
+		float warm = occupied < probability*0.62 ? 1.0 : 0.0;
+		vec3 hue = mix(vec3(0.68,0.80,1.0),vec3(1.0,0.76,0.51),warm);
+		float curtain = mix(0.68,1.0,smoothstep(-0.2,0.31,pane.y));
+		float distant = 1.0-smoothstep(560.0,900.0,dist);
+		lighting = hue * is_lit * window * (1.0-0.78*divider) * curtain * distant * window_strength;
+
 		// Once inter-window detail becomes subpixel, carry only its broad tint.
 		finish=mix(mix(wall_tint,vec3(0.11,0.14,0.16),0.20),finish,detail);
 	}
 	ALBEDO = finish;
+	EMISSION = lighting;
 	ROUGHNESS = mix(0.93,0.38,window*detail);
 	SPECULAR = mix(0.24,0.48,window*detail);
 }
