@@ -14,6 +14,14 @@ const ONRAMP := "South Avenue to Interstate 490 Eastbound"
 const NAMES := [BROAD,SOUTH,FREEWAY,ONRAMP]
 const XY_MATCH_M := 1.1
 const GRADE_TOLERANCE := 0.11
+const ARCH_STEPS := 12
+const ARCH_BAND_M := 0.48
+const ARCH_CAP_MARGIN_M := 0.06 # In addition to the 0.06 m structural offset.
+const BROAD_BANK_TIES := [Vector2(195.60,-186.72),Vector2(364.61,-193.46)]
+const STONE_WALL := Color(0.48,0.40,0.30)
+const STONE_BAND := Color(0.63,0.56,0.45)
+const STONE_CAP := Color(0.53,0.47,0.38)
+const STONE_UNDER := Color(0.27,0.23,0.19)
 
 var manifest: Dictionary = {}
 var _buckets: Dictionary = {}
@@ -111,6 +119,7 @@ func mount_structures(owner:Node3D,tile:Vector2i,terrain_at:Callable,roads:Dicti
 	if manifest.is_empty():
 		return
 	mount_arches(owner,tile)
+	_mount_masonry_approaches(owner,tile,terrain_at)
 	_mount_masonry_endwalls(owner,tile,terrain_at)
 	var origin:=Vector3(tile.x*256.0,0.0,tile.y*256.0)
 	# One abutment group per occupied cell; four outer wings if they fit.
@@ -279,42 +288,28 @@ func mount_arches(owner:Node3D,tile:Vector2i)->void:
 	var width:=float(data.half_width_m)
 	var surface:=SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# Face colors give the arch mouths and long spandrel a different read
-	# without adding mesh instances or per-arch material overrides.
-	for arch in count:
-		for step in range(12):
-			var sa:float=(float(arch)+float(step)/12.0)/count
-			var sb:float=(float(arch)+float(step+1)/12.0)/count
-			var a:=start.lerp(finish,sa)
-			var b:=start.lerp(finish,sb)
-			var ah:=_arch_ceiling(float(step)/12.0)
-			var bh:=_arch_ceiling(float(step+1)/12.0)
-			var top0:=_broad_soffit(a)
-			var top1:=_broad_soffit(b)
-			for side:float in [-1.0,1.0]:
-				var across:=lateral*width*side
-				var q0:=_point(a+across,ah)-origin
-				var q1:=_point(b+across,bh)-origin
-				var cap0:=_point(a+across,top0)-origin
-				var cap1:=_point(b+across,top1)-origin
-				var normal:=Vector3(lateral.x,0.0,lateral.y)*side
-				_quad(surface,q0,q1,cap1,cap0,normal,Color(0.48,0.40,0.30))
-				var band0:=q0+Vector3.UP*0.48+normal*0.08
-				var band1:=q1+Vector3.UP*0.48+normal*0.08
-				_quad(surface,q0+normal*0.08,q1+normal*0.08,band1,band0,normal,Color(0.63,0.56,0.45))
-			var under0:=_point(a-lateral*width,ah)-origin
-			var under1:=_point(b-lateral*width,bh)-origin
-			var under2:=_point(b+lateral*width,bh)-origin
-			var under3:=_point(a+lateral*width,ah)-origin
-			_quad(surface,under0,under1,under2,under3,Vector3.DOWN,Color(0.27,0.23,0.19))
-	surface.index()
-	var deck:=MeshInstance3D.new()
-	deck.name="RochesterPilotErieAqueduct"
-	deck.mesh=surface.commit()
-	if _stone==null:
-		_stone=_stone_material(Vector3.ONE)
-	deck.material_override=_stone
-	owner.add_child(deck)
+	var along3:=Vector3(direction.x,0.0,direction.y)
+	var outer:=Vector3(lateral.x,0.0,lateral.y)
+	var sections: Array[PackedVector3Array]=[]
+	for i in range(count*ARCH_STEPS+1):
+		var p:=start.lerp(finish,float(i)/(count*ARCH_STEPS))
+		var bottom:=_arch_ceiling(float(i%ARCH_STEPS)/ARCH_STEPS)
+		sections.append(_arch_section(p,lateral,width,bottom,origin))
+	for i in range(sections.size()-1):
+		var a:=sections[i]
+		var b:=sections[i+1]
+		# Cross-section order is clockwise when seen from the west bank:
+		# underside, band split, roof, across roof, band split, underside.
+		# Band faces share the stone edges; there is no floating trim layer.
+		_quad(surface,a[0],b[0],b[1],a[1],-outer,STONE_BAND)
+		_quad(surface,a[1],b[1],b[2],a[2],-outer,STONE_WALL)
+		_quad(surface,a[2],b[2],b[3],a[3],Vector3.UP,STONE_CAP)
+		_quad(surface,a[3],b[3],b[4],a[4],outer,STONE_WALL)
+		_quad(surface,a[4],b[4],b[5],a[5],outer,STONE_BAND)
+		_quad(surface,a[5],b[5],b[0],a[0],Vector3.DOWN,STONE_UNDER)
+	_close_arch_end(surface,sections[0],-along3)
+	_close_arch_end(surface,sections[-1],along3)
+	var deck:=_finish_masonry_shell(owner,surface,"RochesterPilotErieAqueduct")
 	deck.set_meta("span_count",count)
 	deck.set_meta("structure_id",data.id)
 	var solids:=StaticBody3D.new()
@@ -337,6 +332,82 @@ func mount_arches(owner:Node3D,tile:Vector2i)->void:
 		shape.shape=pier
 		shape.transform=mesh.transform
 		solids.add_child(shape)
+
+
+func _arch_section(p:Vector2,across:Vector2,width:float,bottom:float,offset:Vector3)->PackedVector3Array:
+	var left:=p-across*width
+	var right:=p+across*width
+	var roof:=_broad_soffit(p)-ARCH_CAP_MARGIN_M
+	return PackedVector3Array([
+		_point(left,bottom)-offset,_point(left,bottom+ARCH_BAND_M)-offset,_point(left,roof)-offset,
+		_point(right,roof)-offset,_point(right,bottom+ARCH_BAND_M)-offset,_point(right,bottom)-offset])
+
+
+static func _close_arch_end(surface:SurfaceTool,section:PackedVector3Array,outward:Vector3)->void:
+	# Preserve band vertices on the cross-face to avoid a T-junction.
+	_quad(surface,section[0],section[1],section[4],section[5],outward,STONE_WALL)
+	_quad(surface,section[1],section[2],section[3],section[4],outward,STONE_WALL)
+
+
+func _mount_masonry_approaches(owner:Node3D,tile:Vector2i,terrain_at:Callable)->void:
+	var s:Dictionary=manifest.structures[0]
+	var a:=Vector2(s.from[0],s.from[1])
+	var b:=Vector2(s.to[0],s.to[1])
+	var along:=a.direction_to(b)
+	var across:=Vector2(-along.y,along.x)
+	var outer:=Vector3(across.x,0.0,across.y)
+	var along3:=Vector3(along.x,0.0,along.y)
+	var shift:=Vector3(tile.x*256.0,0.0,tile.y*256.0)
+	for bank in 2:
+		var portal:=a if bank==0 else b
+		if tile!=Vector2i(floori(portal.x/256.0),floori(portal.y/256.0)):
+			continue
+		var tie:Vector2=BROAD_BANK_TIES[bank]
+		var start:=tie if bank==0 else portal
+		var finish:=portal if bank==0 else tie
+		var n:=maxi(1,ceili(start.distance_to(finish)/1.75))
+		var surface:=SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var first:=PackedVector3Array()
+		var prev:=PackedVector3Array()
+		for i in range(n+1):
+			var t:=float(i)/n
+			var center:=start.lerp(finish,t)
+			var blend:=smoothstep(0.0,1.0,t if bank==0 else 1.0-t)
+			var width:=lerpf(3.95,float(s.half_width_m),blend)
+			var roof:=_broad_soffit(center)-ARCH_CAP_MARGIN_M
+			var left:=center-across*width
+			var right:=center+across*width
+			# Footings track the rendered ground, but stay deep enough near the
+			# road tie to keep all four sides closed under the surface.
+			var floor_left:=minf(roof-0.45,float(terrain_at.call(left))-0.2)
+			var floor_right:=minf(roof-0.45,float(terrain_at.call(right))-0.2)
+			var next:=PackedVector3Array([_point(left,floor_left)-shift,_point(left,roof)-shift,
+				_point(right,roof)-shift,_point(right,floor_right)-shift])
+			if prev.is_empty():
+				first=next
+			else:
+				_quad(surface,prev[0],next[0],next[1],prev[1],-outer,STONE_WALL)
+				_quad(surface,prev[1],next[1],next[2],prev[2],Vector3.UP,STONE_CAP)
+				_quad(surface,prev[2],next[2],next[3],prev[3],outer,STONE_WALL)
+				_quad(surface,prev[3],next[3],next[0],prev[0],Vector3.DOWN,STONE_UNDER)
+			prev=next
+		_quad(surface,first[0],first[1],first[2],first[3],-along3,STONE_WALL)
+		_quad(surface,prev[0],prev[1],prev[2],prev[3],along3,STONE_WALL)
+		var shell:=_finish_masonry_shell(owner,surface,"RochesterAqueductApproach"+("West" if bank==0 else "East"))
+		shell.set_meta("shore_approach",bank)
+
+
+func _finish_masonry_shell(owner:Node3D,surface:SurfaceTool,label:String)->MeshInstance3D:
+	surface.index()
+	var deck:=MeshInstance3D.new()
+	deck.name=label
+	deck.mesh=surface.commit()
+	if _stone==null:
+		_stone=_stone_material(Vector3.ONE)
+	deck.material_override=_stone
+	owner.add_child(deck)
+	return deck
 
 
 func _broad_soffit(p:Vector2)->float:
