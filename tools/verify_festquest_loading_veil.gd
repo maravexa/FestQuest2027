@@ -1,0 +1,222 @@
+extends Node
+## Real title, fresh character, hosted VR return and preexisting Festival save.
+## Call with a fresh FQ_CONTRACT_USER_ROOT. Native runs also count rendered frames.
+
+var _gaps: Array[float] = []
+var _stalls: Array[String] = []
+var _start_us := 0
+var _last_frame_us := 0
+var _last_stage := "requested"
+var _first_visible_us := 0
+var _first_ready_us := 0
+var _active_frames := 0
+var _moving_frames := 0
+var _draws := 0
+var _last_angle := NAN
+var _revealed_early := false
+var _input_leaked := false
+var _failures := 0
+
+
+func _ready() -> void:
+	var root := OS.get_environment("FQ_CONTRACT_USER_ROOT")
+	if root.is_empty() or not OS.get_user_data_dir().begins_with(root + "/"):
+		get_tree().quit(2)
+		return
+	process_mode = PROCESS_MODE_ALWAYS
+	RenderingServer.frame_post_draw.connect(_on_draw)
+	call_deferred("_exercise")
+
+
+func _on_draw() -> void:
+	if _start_us != 0 and is_instance_valid(LoadingScreen.instance) and LoadingScreen.instance.is_active():
+		_draws += 1
+
+
+func _exercise() -> void:
+	var tree := get_tree()
+	tree.current_scene = null
+	tree.change_scene_to_file("res://ff27/scenes/main_menu.tscn")
+	await tree.scene_changed
+	if not _press(tree.current_scene,"Enter the Overworld"):
+		tree.quit(1)
+		return
+	await tree.scene_changed
+	var start := _find_button(tree.current_scene,"Start Game")
+	if not is_instance_valid(start):
+		tree.quit(1)
+		return
+	if not await _observe("title_to_rochester",start.pressed.emit,&"fq_rochester"):
+		tree.quit(1)
+		return
+	_check_origin_and_colliders()
+	if OS.get_environment("FQ_LOADING_COLD_ONLY")=="1":
+		tree.quit(0 if _failures==0 else 1)
+		return
+
+	var shell := tree.current_scene
+	var controller := shell.get_node("OverworldController")
+	var actor := MapContext.instance.player
+	var saved_pose := actor.global_transform
+	var build := shell.get_node("BuildModeController")
+	_check("build previews are not created at boot", build._thumb_root==null)
+	build._toggle_build_mode()
+	build._toggle_palette()
+	var palette_deadline := Time.get_ticks_msec()+12000
+	while build._next_thumbnail==0 and Time.get_ticks_msec()<palette_deadline:
+		await tree.process_frame
+	_check("opening the same build palette starts real artwork", build._next_thumbnail>0 and build._thumb_textures[0]!=null)
+	build._toggle_palette()
+	build._toggle_build_mode()
+	controller._open_pause()
+	var vr := _find_button(controller._pause_menu,"The Younger Scrolls")
+	if not is_instance_valid(vr) or not await _observe("enter_vr",vr.pressed.emit,FestQuestMapLayer.YOUNGER_SCROLLS_ENTRY):
+		tree.quit(1)
+		return
+	controller._open_pause()
+	var back := _find_button(controller._pause_menu,"Return to Overworld")
+	if not is_instance_valid(back) or not await _observe("vr_to_rochester",back.pressed.emit,&"fq_rochester"):
+		tree.quit(1)
+		return
+	_check("return preserves actor and restores Rochester anchor",
+		MapContext.instance.player==actor and actor.global_position.distance_to(saved_pose.origin)<3.0)
+	_check_origin_and_colliders()
+
+	# The special path that avoids an unused Festival copy must not change
+	# invalid boot requests and a real selected Festival autosave.
+	await _open_title()
+	OverworldBootParams.initial_map_id = &"loading_fixture_unknown"
+	if not await _observe("invalid_boot",func()->void: LoadingScreen.boot_overworld(tree,"res://ff27/scenes/overworld.tscn"),&"festival"):
+		tree.quit(1)
+		return
+	_check("invalid target leaves Festival playable", MapContext.instance.player.is_input_enabled())
+	_check("Festival save actually written",FF27SaveManager.save_game(FF27SaveManager.OVERWORLD_AUTO_SAVE_SLOT))
+	await _open_title()
+	var continue_btn := _find_button(tree.current_scene,"Continue")
+	if not is_instance_valid(continue_btn) or not await _observe("continue_festival",continue_btn.pressed.emit,&"festival"):
+		tree.quit(1)
+		return
+	_check("Festival Continue restores the live Festival", MapContext.instance.player.is_input_enabled())
+	tree.quit(0 if _failures==0 else 1)
+
+
+func _open_title() -> void:
+	get_tree().change_scene_to_file("res://ff27/scenes/main_menu.tscn")
+	await get_tree().scene_changed
+
+
+func _observe(label: String, launch: Callable, target: StringName) -> bool:
+	_gaps.clear()
+	_stalls.clear()
+	_last_stage = "requested"
+	_first_visible_us = 0
+	_first_ready_us = 0
+	_active_frames = 0
+	_moving_frames = 0
+	_draws = 0
+	_last_angle = NAN
+	_revealed_early = false
+	_input_leaked = false
+	var elected: LoadingScreen
+	_start_us = Time.get_ticks_usec()
+	_last_frame_us = _start_us
+	launch.call()
+	var tree := get_tree()
+	while Time.get_ticks_usec()-_start_us < 120000000:
+		var now := Time.get_ticks_usec()
+		var veil := LoadingScreen.instance
+		var context := MapContext.instance
+		var map: OverworldMap = context.active_map if context else null
+		var shell := tree.current_scene
+		var controller := shell.get_node_or_null("OverworldController") if is_instance_valid(shell) else null
+		var ready := is_instance_valid(map) and map.map_id == target and map.is_content_ready()
+		var stage := str(map.map_id) if is_instance_valid(map) else ("shell" if controller != null else "before_shell")
+		if stage=="fq_rochester":
+			stage += "/"+str(map.get("_initial_phase"))
+		elif stage in ["shell","before_shell"] and is_instance_valid(veil):
+			stage += "/"+veil._boot_stage
+		var active := is_instance_valid(veil) and veil.is_active()
+		if active:
+			if _first_visible_us==0:
+				_first_visible_us = now
+				elected = veil
+			elif elected!=veil:
+				_check(label+": same active veil instance across the swap",false)
+			_active_frames += 1
+			var angle: float = veil._spinner._angle
+			if not is_nan(_last_angle) and not is_equal_approx(_last_angle,angle):
+				_moving_frames += 1
+			_last_angle = angle
+			if controller!=null and context!=null and context.player!=null and context.player.is_input_enabled():
+				_input_leaked = true
+			if not ready and stage.begins_with("fq_rochester/") and target==&"fq_rochester" and veil._alpha<0.99:
+				_revealed_early = true
+		var gap := (now-_last_frame_us)*0.001
+		_gaps.append(gap)
+		if gap>35.0:
+			_stalls.append("%.1fms %s → %s" % [gap,_last_stage,stage])
+		_last_frame_us = now
+		_last_stage = stage
+		if ready and _first_ready_us==0:
+			_first_ready_us = now
+		if ready and not active and controller!=null and not controller.is_map_booting() and not controller._vr_transitioning:
+			var max_ms := _percentile(1.0)
+			print("FQ_LOADING %s first_visible_ms=%.1f map_ready_ms=%.1f reveal_ms=%.1f active_frames=%d moving_frames=%d rendered_frames=%d p95_ms=%.1f max_ms=%.1f" % [
+				label,(_first_visible_us-_start_us)*0.001,(_first_ready_us-_start_us)*0.001,(now-_start_us)*0.001,
+				_active_frames,_moving_frames,_draws,_percentile(0.95),max_ms])
+			print("FQ_LOADING ",label," stalls ",str(_stalls.slice(0,30)))
+			_check(label+": spinner updated while scene was loading",_active_frames>=6 and _moving_frames>=_active_frames*0.80)
+			if label=="title_to_rochester" or label=="vr_to_rochester":
+				_check(label+": no input leak or reveal before colliders",not _input_leaked and not _revealed_early)
+				# Correctness is renderer/hardware-independent. Set this explicit
+				# timing budget on controlled performance rigs; don't hide a miss.
+				var budget := float(OS.get_environment("FQ_LOADING_MAX_GAP_MS"))
+				if budget>0.0:
+					_check(label+": respects configured max frame-gap budget",max_ms<budget)
+			if label=="title_to_rochester":
+				_check("opaque veil exists before shell attach",_first_visible_us>0 and (_first_visible_us-_start_us)<125000)
+				if DisplayServer.get_name()!="headless":
+					_check("real renderer presented a live loading screen",_draws>20)
+			_start_us = 0
+			return true
+		await tree.process_frame
+	_check(label+": actual scene finished booting",false)
+	return false
+
+
+func _check_origin_and_colliders() -> void:
+	var map: Node3D = MapContext.instance.active_map
+	var actor := MapContext.instance.player
+	_check("revealed game has the real 3×3 warm neighborhood and both rides",
+		map.is_content_ready() and map._loaded.size()>=9 and map.has_node("Sedan") and map.has_node("Motorcycle"))
+	var from := actor.global_position+Vector3.UP
+	var hit := actor.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from,from-Vector3.UP*8.0,1,[actor.get_rid()]))
+	_check("revealed player is above actual ground and controls were restored",not hit.is_empty() and actor.is_input_enabled())
+
+
+func _percentile(p: float) -> float:
+	var sorted := _gaps.duplicate()
+	sorted.sort()
+	return sorted[clampi(ceili(sorted.size()*p)-1,0,sorted.size()-1)]
+
+
+func _find_button(root: Node,label: String) -> Button:
+	for node: Node in root.find_children("*","Button",true,false):
+		var button := node as Button
+		if button.text==label and button.visible and not button.disabled:
+			return button
+	return null
+
+
+func _press(root: Node,label: String) -> bool:
+	var button := _find_button(root,label)
+	if not is_instance_valid(button):
+		return false
+	button.pressed.emit()
+	return true
+
+
+func _check(label: String,result: bool) -> void:
+	print("FQ_LOADING ", "PASS " if result else "FAIL ",label)
+	if not result:
+		_failures += 1

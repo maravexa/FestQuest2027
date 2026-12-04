@@ -363,7 +363,10 @@ func _ensure_map(map_id: StringName) -> void:
 	var ctx: Object = _map_context()
 	var already_on_it: bool = ctx != null and ctx.active_map != null and ctx.active_map.map_id == map_id
 	if not already_on_it:
-		router.load_map(map_id)
+		if is_instance_valid(LoadingScreen.instance) and LoadingScreen.instance.is_active():
+			await router.load_map_under_veil(map_id)
+		else:
+			router.load_map(map_id)
 	# Wait for the map's world to be showable before returning — whether we just swapped it in or it's
 	# the shipped map still finishing its build — so its saveable objects exist before their state is
 	# restored. Finite/procedural maps build deferred + spread (WorldBuilder.is_world_built); the

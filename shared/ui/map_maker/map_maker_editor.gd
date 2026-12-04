@@ -463,7 +463,7 @@ func _on_travel_pressed() -> void:
 	# free it — tear it down explicitly, then boot the overworld onto the designed map.
 	var tree: SceneTree = get_tree()
 	_free_overlay()
-	tree.change_scene_to_file(OVERWORLD_SCENE)
+	LoadingScreen.boot_overworld(tree,OVERWORLD_SCENE)
 
 
 func _on_close_pressed() -> void:

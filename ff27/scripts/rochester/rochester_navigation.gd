@@ -74,9 +74,10 @@ var _prior_pause: bool
 var _prior_mouse: Input.MouseMode
 
 
-func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive_hint: Label) -> void:
+func prepare(roads: Dictionary, districts: Array, playtest_point: Vector2, drive_hint: Label,
+		cartography_cache: Dictionary = {}) -> void:
 	_drive_hint = drive_hint
-	var cache := View.create_cache(roads)
+	var cache := View.create_cache(roads) if cartography_cache.is_empty() else cartography_cache
 	layer = 60
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_process(false)

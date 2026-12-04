@@ -2112,8 +2112,7 @@ func _on_select() -> void:
 	if OverworldBootParams.creator_starts_overworld:
 		OverworldBootParams.creator_starts_overworld = false
 		OverworldBootParams.initial_map_id = FestQuestMapLayer.START_MAP
-		if get_tree().change_scene_to_file("res://ff27/scenes/overworld.tscn") != OK:
-			OverworldBootParams.clear()
+		LoadingScreen.boot_overworld(get_tree(),"res://ff27/scenes/overworld.tscn")
 		return
 	_go_back()
 

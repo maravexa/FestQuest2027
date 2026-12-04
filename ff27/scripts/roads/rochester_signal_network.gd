@@ -23,7 +23,8 @@ var _paint: ShaderMaterial
 var valid_catalog := false
 
 
-func configure(net: RefCounted,deck_at: Callable,sample_sections: Callable) -> void:
+func configure(net: RefCounted,deck_at: Callable,sample_sections: Callable,
+		yield_for_boot: Callable = Callable()) -> void:
 	sites_by_tile.clear()
 	sites.clear()
 	valid_catalog=FileAccess.get_sha256(GIS)==Catalog.PACK_SHA256
@@ -41,6 +42,8 @@ func configure(net: RefCounted,deck_at: Callable,sample_sections: Callable) -> v
 			var match_: Dictionary=expected.get(_point_id(p),{})
 			if match_.is_empty() or int(patch.ports)!=match_.axes.size():
 				continue
+			if yield_for_boot.is_valid():
+				await yield_for_boot.call()
 			var result:=_candidate(match_,patch,p,sample_sections)
 			if result.is_empty():
 				continue

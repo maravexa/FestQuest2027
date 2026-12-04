@@ -3,10 +3,9 @@
 ## rather than a frozen frame that looks like a crash.
 ##
 ## Lives on the persistent overworld shell on a TOP CanvasLayer (above the HUD and the pause menu)
-## with PROCESS_MODE_ALWAYS, so the veil covers everything and its spinner keeps animating even
-## while the tree is paused. The veil is held OPAQUE across the heavy synchronous part of a load
-## (the infinite map's spawn-ring preload, a finite map's WorldBuilder build), so that spike is
-## hidden behind black instead of freezing a visible frame.
+## with PROCESS_MODE_ALWAYS, so the veil covers everything even while the tree is paused.
+## Boot starts it in the old scene, before the shell resource is requested; the shell
+## adopts the same visible instance rather than resetting the spinner at the scene swap.
 ##
 ## Driven by MapRouter.transition_to() (portals, the menu boot, the Map Maker) and by the
 ## Continue / auto-load save flow. Access it from anywhere via LoadingScreen.instance.
@@ -27,7 +26,112 @@ var _veil: ColorRect = null            # the black backdrop (alpha animated 0 ->
 var _content: CenterContainer = null   # spinner + label (modulate alpha tracks the veil)
 var _spinner: Control = null           # custom-drawn spinning portal ring
 var _alpha: float = 0.0
+var _boot_stage := ""
 var _active: bool = false               # true from fade_in start until fade_out end
+
+
+## Own the veil outside either scene while the shell is loaded on ResourceLoader's
+## background thread. The old scene stays alive and drawable until the packed swap.
+static func boot_overworld(tree: SceneTree, scene_path: String) -> void:
+	if is_instance_valid(instance) and instance.is_active():
+		return
+	var screen := LoadingScreen.new()
+	tree.root.add_child(screen)
+	screen.show_opaque()
+	await screen._load_overworld(scene_path)
+
+
+static func for_overworld(controller: Node) -> LoadingScreen:
+	if is_instance_valid(instance) and instance.get_parent() == controller.get_tree().root:
+		var screen := instance
+		# SceneTree is still attaching the shell while its children run _ready.
+		# Reparent after that operation, without interrupting this instance's animation.
+		screen.reparent.call_deferred(controller)
+		return screen
+	var screen := LoadingScreen.new()
+	controller.add_child(screen)
+	return screen
+
+
+func _load_overworld(scene_path: String) -> void:
+	var tree := get_tree()
+	# The old title/creator can contain active 3D preview viewports. There is
+	# nothing to reveal beneath an opaque veil, so stop drawing those previews
+	# while the shell loads; if the load fails the old UI can still recover.
+	var outgoing := tree.current_scene as Control
+	if outgoing != null:
+		outgoing.hide()
+	# Let the black veil draw before creating any shell nodes on the scene thread.
+	await tree.process_frame
+	# PlayerAvatar builds a live rig on the main thread; prime its selected
+	# imported model using the same resource cache while the veil spins.
+	_boot_stage = "shell_resources"
+	var glb_path := str(PlayerCharacter.get_selected().get("glb",""))
+	var request_avatar := ResourceLoader.exists(glb_path) and ThreadedLoads.request(glb_path,"PackedScene")
+	var scene := await ThreadedLoads.load_async(tree,scene_path,"PackedScene") as PackedScene
+	var avatar_resource: Resource = null
+	if request_avatar:
+		avatar_resource = await ThreadedLoads.await_result(tree,glb_path)
+	_boot_stage = "instantiate_shell"
+	var t0 := Time.get_ticks_usec()
+	var shell := scene.instantiate() if scene != null else null
+	var staged_visuals: Array[Node3D] = []
+	if shell != null:
+		_skip_unused_festival(shell)
+		if DisplayServer.get_name()!="headless" and RenderingServer.get_current_rendering_method()=="gl_compatibility":
+			# Actual scene nodes, not placeholder materials. Avoid asking GL to
+			# compile the avatar, atmosphere and weather together on attach.
+			for path: NodePath in [^"Player/PlayerModel",^"Environment/SkyClouds",^"Environment/WeatherSystem"]:
+				var visual := shell.get_node_or_null(path) as Node3D
+				if visual and visual.visible:
+					visual.hide()
+					staged_visuals.append(visual)
+	if OS.get_environment("FQ_LOADING_TRACE")=="1":
+		print("FQ_LOADING shell instantiate_ms=",(Time.get_ticks_usec()-t0)*0.001)
+	await tree.process_frame
+	_boot_stage = "attach_shell"
+	t0 = Time.get_ticks_usec()
+	if shell != null and tree.change_scene_to_node(shell) == OK:
+		await tree.scene_changed
+		if OS.get_environment("FQ_LOADING_TRACE")=="1":
+			print("FQ_LOADING shell attach_ms=",(Time.get_ticks_usec()-t0)*0.001)
+		avatar_resource = null # Main-thread avatar now owns its referenced assets.
+		for visual: Node3D in staged_visuals:
+			await tree.process_frame
+			if not is_instance_valid(visual):
+				break
+			_boot_stage = "shell_visual_"+str(visual.name)
+			visual.show()
+		# The overworld owns the ongoing veil. Non-overworld fixtures or an early
+		# quit must not leave a permanent loading screen parented to the viewport.
+		await tree.process_frame
+		if get_parent() != tree.root:
+			return
+	elif is_instance_valid(shell) and not shell.is_inside_tree():
+		shell.free()
+	OverworldBootParams.clear()
+	if is_instance_valid(outgoing):
+		outgoing.show()
+	await fade_out()
+	queue_free()
+
+
+## Rochester starts don't build two worlds. Keep Festival as shipped for
+## other map launches and Continue (whose saved target is resolved later).
+func _skip_unused_festival(shell: Node) -> void:
+	var target := OverworldBootParams.initial_map_id
+	if target != &"fq_rochester" or OverworldBootParams.auto_load_save:
+		return
+	var router := shell.get_node_or_null("MapRouter") as MapRouter
+	if router == null:
+		return
+	var target_path := router._scene_path_for(target)
+	if target_path.is_empty() or not ResourceLoader.exists(target_path,"PackedScene"):
+		return
+	var container := shell.get_node_or_null("MapContainer")
+	var festival := container.get_node_or_null("Map_Festival") if container else null
+	if festival:
+		festival.free()
 
 
 func _enter_tree() -> void:
@@ -51,6 +155,13 @@ func _ready() -> void:
 ## overworld controller to swallow Esc / pause while the screen is loading.
 func is_active() -> bool:
 	return _active
+
+
+func _input(_event: InputEvent) -> void:
+	# A visible GUI veil handles mouse clicks, but not focused buttons, map
+	# hotkeys and controller actions. Block those too until the reveal ends.
+	if _active:
+		get_viewport().set_input_as_handled()
 
 
 func _build_ui() -> void:

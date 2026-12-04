@@ -298,14 +298,20 @@ func _build_strip(out:SurfaceTool,quad:PackedVector2Array)->void:
 		else:
 			_polygon(out,q,band.y)
 
-func mount(parent:Node3D)->void:
+func mount(parent:Node3D,paced := false)->void:
 	if not ready:
 		return
 	var root:=Node3D.new()
 	root.name="GeneseeRiver"
 	parent.add_child(root)
 	var batches:Dictionary={}
+	var start_usec := Time.get_ticks_usec()
 	for key:int in _groups:
+		if paced and Time.get_ticks_usec()-start_usec>7000:
+			await parent.get_tree().process_frame
+			if not is_instance_valid(root) or not root.is_inside_tree():
+				return
+			start_usec = Time.get_ticks_usec()
 		var id:=floori(float(key)/8.0)
 		var surface:SurfaceTool=batches.get(id)
 		if surface==null:
@@ -317,6 +323,11 @@ func mount(parent:Node3D)->void:
 		for i in range(0,rows.size(),6):
 			_build_strip(surface,_quad(rows,i))
 	for id:int in batches:
+		if paced and Time.get_ticks_usec()-start_usec>7000:
+			await parent.get_tree().process_frame
+			if not is_instance_valid(root) or not root.is_inside_tree():
+				return
+			start_usec = Time.get_ticks_usec()
 		var surface:SurfaceTool=batches[id]
 		var mesh:=surface.commit()
 		if mesh==null or mesh.get_surface_count()==0:

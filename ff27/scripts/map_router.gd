@@ -93,17 +93,43 @@ func load_map(map_id: StringName, spawn_name: StringName = &"") -> void:
 	_swap_map(scene, map_id, spawn_name)
 
 
+## For callers which already own the veil (Continue). Unlike the raw loader,
+## this keeps the PackedScene read and the optional paced spawn prep off a
+## single visible frame. The caller still owns the final readiness/reveal.
+func load_map_under_veil(map_id: StringName, spawn_name: StringName = &"") -> bool:
+	var scene_path := _scene_path_for(map_id)
+	if scene_path.is_empty():
+		push_warning("MapRouter: unknown map_id '%s'" % map_id)
+		return false
+	var scene := await ThreadedLoads.load_async(get_tree(),scene_path,"PackedScene") as PackedScene
+	if scene == null:
+		push_warning("MapRouter: could not load scene for '%s'" % map_id)
+		return false
+	return await _swap_map(scene,map_id,spawn_name,true)
+
+
 ## The swap itself: tears down the current map, instances `scene` under the container,
 ## reseats the player, and fans the map-changed refresh out to the shell. Shared by the
 ## synchronous load_map() and the veiled transition_to() (which background-loads `scene`
 ## first). Main-thread by nature — instantiate/add_child run the new map's _enter_tree
 ## and _ready synchronously below.
-func _swap_map(scene: PackedScene, map_id: StringName, spawn_name: StringName) -> void:
+func _swap_map(scene: PackedScene, map_id: StringName, spawn_name: StringName,
+		under_veil := false) -> bool:
 	var container: Node = get_node_or_null(map_container_path)
 	if container == null:
 		push_warning("MapRouter: map_container_path is unset or invalid")
-		return
+		return false
+	var instance := scene.instantiate()
+	var new_map := instance as OverworldMap
+	if new_map == null:
+		if instance!=null:
+			instance.free()
+		push_warning("MapRouter: '%s' is not an overworld map" % map_id)
+		return false
 
+	var ctx := MapContext.instance
+	var previous: StringName = current_map_id
+	var return_pose := ctx.player.global_transform if ctx and ctx.player else Transform3D.IDENTITY
 	map_load_started.emit(map_id)
 
 	# Tear down the current map. remove_child fires OverworldMap._exit_tree (clearing
@@ -116,28 +142,70 @@ func _swap_map(scene: PackedScene, map_id: StringName, spawn_name: StringName) -
 
 	# Instance the new map. add_child runs its _enter_tree (re-registering with MapContext)
 	# and _ready (terrain build) synchronously, so the map is live below before we continue.
-	var new_map: OverworldMap = scene.instantiate() as OverworldMap
 	# Generic procedural scenes ship with a blank map_id; stamp the requested id before the
 	# map enters the tree so its _enter_tree can derive the generation seed from it.
 	if new_map.map_id == &"":
 		new_map.map_id = map_id
+	var paced_content := under_veil and new_map.has_method("set_paced_initial_load")
+	var boot_player := ctx.player if ctx else null
+	var was_processing_physics := paced_content and is_instance_valid(boot_player) and boot_player.is_physics_processing()
+	if was_processing_physics:
+		boot_player.set_physics_process(false)
+	if paced_content:
+		new_map.set_paced_initial_load()
+		# User travel freezes the player. Build mode may deliberately own its
+		# own active input, in which case wait to move it until ground is ready.
+		if ctx and is_instance_valid(ctx.player) and not ctx.player.is_input_enabled():
+			new_map.initial_spawn_known.connect(_seat_player.bind(new_map,spawn_name),CONNECT_ONE_SHOT)
 	container.add_child(new_map)
+	if paced_content:
+		var tree := get_tree()
+		# The target map must be published complete or rolled back. Frame counts
+		# correlate to neither CPU throughput nor refresh rate under the veil.
+		var deadline := Time.get_ticks_msec()+90000
+		while is_instance_valid(new_map) and not new_map.is_content_ready() \
+				and not new_map.initial_load_failed() and Time.get_ticks_msec()<deadline:
+			await tree.process_frame
+			if not is_inside_tree():
+				return false
+		if not is_instance_valid(new_map) or not new_map.is_content_ready():
+			push_warning("MapRouter: '%s' did not bring its spawn neighborhood up." % map_id)
+			var fallback := previous if previous!=&"" and previous!=map_id else &"festival"
+			if await load_map_under_veil(fallback):
+				await await_map_ready()
+				if ctx and ctx.player and fallback==previous:
+					ctx.player.global_transform = return_pose
+			if was_processing_physics and is_instance_valid(boot_player):
+				boot_player.set_physics_process(true)
+			return false
 	current_map_id = map_id
 
 	# Reseat the persistent player at the new map's spawn before notifying, so zone tracking
 	# and the compass read the correct position when they refresh.
-	var ctx: MapContext = MapContext.instance
-	if ctx and ctx.player and new_map:
-		ctx.player.velocity = Vector3.ZERO
-		ctx.player.global_transform = new_map.get_spawn(spawn_name)
-		if spawn_name == &"" and new_map.has_method("get_default_camera_yaw"):
-			ctx.player.camera_gimbal.rotation.y = new_map.call("get_default_camera_yaw")
+	_seat_player(new_map,spawn_name)
+	if was_processing_physics and is_instance_valid(boot_player):
+		boot_player.set_physics_process(true)
 
+	# Allow production streaming to follow the newly seated actor, not the
+	# previous map's position while the incoming map was still staging.
+	if paced_content:
+		new_map.activate_ready_map()
 	# Re-resolve the seam and fan the refresh out to the shell systems.
 	if ctx:
 		ctx.notify_map_changed()
 
 	map_load_completed.emit(map_id)
+	return true
+
+
+func _seat_player(map: OverworldMap, spawn_name: StringName) -> void:
+	var ctx := MapContext.instance
+	if ctx==null or not is_instance_valid(ctx.player) or ctx.active_map!=map:
+		return
+	ctx.player.velocity = Vector3.ZERO
+	ctx.player.global_transform = map.get_spawn(spawn_name)
+	if spawn_name==&"" and map.has_method("get_default_camera_yaw"):
+		ctx.player.camera_gimbal.rotation.y = map.call("get_default_camera_yaw")
 
 
 ## Swaps to map_id behind the full-screen loading veil: fade to black + spinning portal + LOADING,
@@ -188,26 +256,27 @@ func transition_to(map_id: StringName, spawn_name: StringName = &"", freeze_play
 		scene = await ThreadedLoads.await_result(get_tree(), scene_path) as PackedScene
 	if scene == null:
 		push_warning("MapRouter: could not load scene for '%s'" % map_id)
+		if ctx and ctx.active_map==null and await load_map_under_veil(&"festival"):
+			await await_map_ready()
+		await veil.fade_out()
 		if froze and is_instance_valid(player):
 			player.set_input_enabled(true)
-		await veil.fade_out()
 		_transitioning = false
 		return
 
 	# Swap the map subtree behind the opaque veil. The heavy world build no longer happens here —
 	# it streams in off the main thread during step 3 (the infinite map's spawn ring on the STREAMING
 	# lane; a finite map's WorldBuilder pass deferred + spread across frames).
-	_swap_map(scene, map_id, spawn_name)
+	await _swap_map(scene,map_id,spawn_name,true)
 
 	# 3) Wait until the new map is ready to show (its world streams in off the main thread, so the
 	# veil's spinner keeps animating throughout this wait).
 	await await_map_ready()
 
 	# 4) Reveal the loaded map and hand input back.
+	await veil.fade_out()
 	if froze and is_instance_valid(player):
 		player.set_input_enabled(true)
-	await veil.fade_out()
-
 	_transitioning = false
 
 
@@ -222,14 +291,19 @@ func transition_to(map_id: StringName, spawn_name: StringName = &"", freeze_play
 ## MAX_BUILD_FRAMES so a non-reporting build can't strand the veil. Public so the save loader's
 ## _ensure_map can reuse it after a raw load_map().
 func await_map_ready() -> void:
-	var frames: int = 0
-	while frames < MAX_BUILD_FRAMES and not _is_world_showable():
-		await get_tree().process_frame
+	var tree := get_tree()
+	if tree==null:
+		return
+	var frames := 0
+	while is_inside_tree() and frames<MAX_BUILD_FRAMES and not _is_world_showable():
+		await tree.process_frame
 		frames += 1
-	# A couple of extra frames so the new map's first frame renders (and the nearest chunks
-	# finalize) before we lift the veil.
-	await get_tree().process_frame
-	await get_tree().process_frame
+	# Keep a stable SceneTree across awaits; a rapid return to title can
+	# detach this router before a pending readiness coroutine runs again.
+	if is_inside_tree():
+		await tree.process_frame
+	if is_inside_tree():
+		await tree.process_frame
 
 
 ## True once the loaded map's world is showable. The reporters are resolved fresh from their groups

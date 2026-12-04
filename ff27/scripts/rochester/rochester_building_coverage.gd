@@ -25,7 +25,7 @@ var _road_index: Dictionary = {}
 var _meshes: Array[ArrayMesh] = []
 
 
-func prepare(active_roads: Dictionary) -> bool:
+func prepare(active_roads: Dictionary, warm_templates: bool = true) -> bool:
 	_data.clear()
 	_road_index.clear()
 	if not FileAccess.file_exists(PACK):
@@ -55,10 +55,15 @@ func prepare(active_roads: Dictionary) -> bool:
 					var key := Vector2i(x,z)
 					var rows: Array = _road_index.get_or_add(key,[])
 					rows.append(entry)
-	if _meshes.is_empty():
+	if warm_templates:
+		prepare_render_templates()
+	return true
+
+
+func prepare_render_templates() -> void:
+	if _meshes.is_empty() and not _data.is_empty():
 		for i in 4:
 			_meshes.append(Massing.coverage_template(i))
-	return true
 
 
 func report() -> Dictionary:

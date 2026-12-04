@@ -240,6 +240,9 @@ var _maps_title: Label = null
 
 var _thumb_root: Node = null
 var _thumb_textures: Array[Texture2D] = []
+var _thumb_buttons: Dictionary = {}
+var _thumbs_building := false
+var _next_thumbnail := 0
 
 ## The always-on performance HUD overlay, toggled from the Performance tab. Created
 ## lazily on first toggle and parented to this controller (which lives in the persistent
@@ -325,7 +328,7 @@ func _setup() -> void:
 	var placement_parent: Node = ctx.map_root if ctx and ctx.map_root else get_parent()
 	placement_parent.add_child(_spawn_root)
 
-	_build_thumbnails()
+	_thumb_textures.resize(ASSETS.size())
 	_build_ui()
 	_restore_layout()
 
@@ -1461,6 +1464,7 @@ func _toggle_palette() -> void:
 		_ghost.visible = false
 	if _palette_layer.visible:
 		_sync_road_authoring_tab()
+		_prepare_palette_thumbnails()
 	_sync_build_cursor()
 	_update_status()
 
@@ -1906,41 +1910,59 @@ func _reanchor_marked_children(root: Node, id_meta: StringName, center: Vector3,
 ## Renders each asset to a small SubViewport once, exposing the live viewport
 ## texture as the palette icon. UPDATE_WHEN_VISIBLE means they only cost frames
 ## while the palette is actually on screen.
-func _build_thumbnails() -> void:
-	_thumb_root = Node.new()
-	_thumb_root.name = "BuildThumbnails"
-	add_child(_thumb_root)
+## Build palette artwork only after the palette is opened. Eagerly creating
+## every offscreen 3D preview at shell boot blocked the loading animation.
+## Each entry is independently usable while the images fill in.
+func _prepare_palette_thumbnails() -> void:
+	if _thumbs_building or _next_thumbnail >= ASSETS.size():
+		return
+	_thumbs_building = true
+	if _thumb_root == null:
+		_thumb_root = Node.new()
+		_thumb_root.name = "BuildThumbnails"
+		add_child(_thumb_root)
+	while _next_thumbnail < ASSETS.size() and _palette_layer.visible:
+		await get_tree().process_frame
+		if not _palette_layer.visible:
+			break
+		_build_thumbnail(_next_thumbnail)
+		_next_thumbnail += 1
+	_thumbs_building = false
 
-	for entry: Dictionary in ASSETS:
-		var sub: SubViewport = SubViewport.new()
-		sub.size = Vector2i(THUMB_SIZE, THUMB_SIZE)
-		sub.transparent_bg = true
-		sub.own_world_3d = true
-		sub.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-		sub.msaa_3d = Viewport.MSAA_2X
-		_thumb_root.add_child(sub)
 
-		var env := WorldEnvironment.new()
-		var environment := Environment.new()
-		environment.background_mode = Environment.BG_CLEAR_COLOR
-		environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		environment.ambient_light_color = Color(0.75, 0.75, 0.8)
-		environment.ambient_light_energy = 1.0
-		env.environment = environment
-		sub.add_child(env)
+func _build_thumbnail(index: int) -> void:
+	var entry: Dictionary = ASSETS[index]
+	var sub: SubViewport = SubViewport.new()
+	sub.size = Vector2i(THUMB_SIZE, THUMB_SIZE)
+	sub.transparent_bg = true
+	sub.own_world_3d = true
+	sub.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	sub.msaa_3d = Viewport.MSAA_2X
+	_thumb_root.add_child(sub)
 
-		var light := DirectionalLight3D.new()
-		light.rotation_degrees = Vector3(-45.0, -40.0, 0.0)
-		sub.add_child(light)
+	var env := WorldEnvironment.new()
+	var environment := Environment.new()
+	environment.background_mode = Environment.BG_CLEAR_COLOR
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color(0.75, 0.75, 0.8)
+	environment.ambient_light_energy = 1.0
+	env.environment = environment
+	sub.add_child(env)
 
-		var inst: Node3D = BuildThumbnailFactory.build_subject(entry)
-		sub.add_child(inst)
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-45.0, -40.0, 0.0)
+	sub.add_child(light)
 
-		var cam := Camera3D.new()
-		sub.add_child(cam)
-		_frame_camera(cam, inst, float(entry.scale))
+	var inst: Node3D = BuildThumbnailFactory.build_subject(entry)
+	sub.add_child(inst)
 
-		_thumb_textures.append(sub.get_texture())
+	var cam := Camera3D.new()
+	sub.add_child(cam)
+	_frame_camera(cam, inst, float(entry.scale))
+	_thumb_textures[index] = sub.get_texture()
+	var button := _thumb_buttons.get(index) as TextureButton
+	if is_instance_valid(button):
+		button.texture_normal = _thumb_textures[index]
 
 
 ## Positions an orthographic camera to neatly frame `inst` from a 3/4 angle.
@@ -2475,6 +2497,7 @@ func _build_palette_cell(index: int) -> Control:
 	button.ignore_texture_size = true
 	button.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
 	button.texture_normal = _thumb_textures[index]
+	_thumb_buttons[index] = button
 	button.tooltip_text = entry.name
 	# Focus-less so the palette never holds keyboard focus — Tab stays free to toggle it.
 	button.focus_mode = Control.FOCUS_NONE

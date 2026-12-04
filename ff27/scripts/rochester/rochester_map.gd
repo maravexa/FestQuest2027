@@ -1,6 +1,12 @@
 ## Rochester driving proof: offline government-data terrain and streets with bounded near tiles.
 extends OverworldMap
 
+signal initial_content_ready
+signal initial_spawn_known
+
+const BootVisuals := preload("res://ff27/scripts/rochester/rochester_boot_visuals.gd")
+const BootData := preload("res://ff27/scripts/rochester/rochester_load_data.gd")
+
 const Navigation = preload("res://ff27/scripts/rochester/rochester_navigation.gd")
 const RoadRouter = preload("res://ff27/scripts/rochester/rochester_router.gd")
 const DevTravel = preload("res://ff27/scripts/rochester/rochester_dev_travel.gd")
@@ -20,7 +26,6 @@ const NetRoadSections = preload("res://ff27/scripts/roads/rochester_road_section
 const VerticalAlignment = preload("res://ff27/scripts/rochester/rochester_vertical_alignment.gd")
 const TerrainGrade = preload("res://ff27/scripts/rochester/rochester_terrain_grade.gd")
 const BuildingPilot = preload("res://ff27/scripts/rochester/rochester_building_pilot.gd")
-const CorridorParcels = preload("res://ff27/scripts/rochester/rochester_corridor_parcels.gd")
 const PilotRiver = preload("res://ff27/scripts/rochester/rochester_pilot_river.gd")
 const Massing = preload("res://ff27/scripts/rochester/rochester_massing.gd")
 const WindowLightBus = preload("res://ff27/scripts/rochester/rochester_window_light_bus.gd")
@@ -34,6 +39,7 @@ const NetworkWalks = preload("res://ff27/scripts/roads/rochester_sidewalk_ribbon
 const WalkFinish = preload("res://ff27/scripts/roads/rochester_walk_surface.gdshader")
 const Vehicle = preload("res://ff27/scripts/rochester/rochester_vehicle.gd")
 const TimesSquare = preload("res://ff27/scripts/rochester/rochester_times_square.gd")
+const RenderProfile := preload("res://ff27/scripts/rochester/rochester_render_profile.gd")
 const BuildingCoverage := preload("res://ff27/scripts/rochester/rochester_building_coverage.gd")
 const HighFalls := preload("res://ff27/scripts/rochester/rochester_high_falls.gd")
 const Genesee := preload("res://ff27/scripts/rochester/rochester_genesee.gd")
@@ -90,6 +96,7 @@ var _west_main_patch: Dictionary = {}
 var _west_main_streetscape: Dictionary = {}
 var _heights: PackedByteArray
 var _roads: Dictionary
+var _render_profile:=RenderProfile.new()
 var _waterfront := Waterfront.new()
 var _genesee := Genesee.new()
 var _high_falls := HighFalls.new()
@@ -99,13 +106,20 @@ var _traffic_model: RefCounted
 var _loaded: Dictionary = {}
 var _queue: Array[Vector2i] = []
 # Build off-tree. A tile is visible and driveable only once every core part
-# is installed together. Pace live streaming, never the loading screen.
+# is installed together. A veiled boot uses the same budget as live streaming.
 const STREAM_SLICE_US := 7000
 var _stream_stage: Node3D
 var _stream_tile := Vector2i(10000,10000)
 var _stream_slice_start := 0
 var _center := Vector2i(10000, 10000)
 var _ready_tiles: bool = false
+var _pace_initial_load := false
+var _initially_published := false
+var _initial_load_failed := false
+var _initial_phase := ""
+var _boot_data: RefCounted
+var _boot_job_delivered := false
+var _boot_visuals: RefCounted
 var _travel_pending := false
 var _ground_material: ShaderMaterial
 var _sidewalk_material: ShaderMaterial
@@ -138,35 +152,85 @@ var _navigation: CanvasLayer
 var _current_street: String = ""
 
 
+## The raw MapRouter/debug path remains synchronous. Player-facing map and
+## save transitions opt into a budgeted boot before this node enters the tree.
+func set_paced_initial_load() -> void:
+	_pace_initial_load = true
+
+
+func activate_ready_map() -> void:
+	_initially_published = true
+
+
+func initial_load_failed() -> bool:
+	return _initial_load_failed
+
+
 func _ready() -> void:
-	var packed := FileAccess.get_file_as_bytes(GIS_PATH)
-	var raw := packed.decompress_dynamic(MAX_GIS_BYTES, FileAccess.COMPRESSION_GZIP)
-	var data: Variant = JSON.parse_string(raw.get_string_from_utf8())
-	if not data is Dictionary or int(data.get("format", 0)) != 1 or int(data.get("epsg", 0)) != 26918:
-		push_error("Rochester: bundled USGS/NYS data pack missing or invalid.")
-		set_process(false)
+	if _pace_initial_load:
+		_initialize_map.call_deferred()
+	else:
+		_initialize_map()
+
+
+func _accept_boot_data(result: Variant) -> void:
+	_boot_data = result as RefCounted
+	_boot_job_delivered = true
+
+
+func _initialize_map() -> void:
+	var terrain_density := VideoSettings.terrain_density()
+	var data := BootData.new()
+	_initial_phase = "survey_and_network"
+	if _pace_initial_load:
+		var proof_enabled := enable_west_main_junction_proof
+		var core_store := _road_core_store
+		var compute := func() -> RefCounted:
+			return data.prepare(proof_enabled,core_store,terrain_density,LANDMARKS)
+		JobSystem.submit_streaming(compute,_accept_boot_data,-1.0,true)
+		var tree := get_tree()
+		while not _boot_job_delivered:
+			await tree.process_frame
+			if not is_inside_tree():
+				return
+	else:
+		_boot_data = data.prepare(enable_west_main_junction_proof,_road_core_store,terrain_density,LANDMARKS)
+	if _boot_data == null or not _boot_data.error.is_empty():
+		push_error("Rochester: "+("map preparation was cancelled." if _boot_data == null else _boot_data.error))
+		_initial_load_failed = true
 		return
-	_heights = Marshalls.base64_to_raw(data.heights)
-	if _heights.size() != GRID_WIDTH * GRID_HEIGHT * 2:
-		push_error("Rochester: elevation grid dimensions do not match the map.")
-		set_process(false)
-		return
-	_roads = data.roads
-	_posted_limits.load_for_pack(packed)
-	_road_base_sha256 = FileAccess.get_sha256(GIS_PATH)
-	_speed_policy.load_for_pack(_road_base_sha256)
-	if _waterfront.merge(_road_base_sha256,_roads):
-		_north_tiles=int(Waterfront.NORTH/TILE)
-	# Pont de Rennes is a walking bridge. Leave the frozen USGS/NYS source
-	# pack intact, but suppress the exact seven car rows in the live graph.
-	for tile_key:String in _roads:
-		var road_rows:Array=_roads[tile_key]
-		_roads[tile_key]=road_rows.filter(func(r:Array)->bool:return not _high_falls.replaces_road(r))
-	_genesee.load_pack(_high_falls.crest_z_at)
+	if not _boot_data.warning.is_empty():
+		push_warning("Rochester: "+_boot_data.warning)
+	_heights = _boot_data.heights
+	_roads = _boot_data.roads
+	_road_base_sha256 = _boot_data.base_sha256
+	_road_core_store = _boot_data.road_core_store
+	_west_main_patch = _boot_data.west_main_patch
+	_north_tiles = _boot_data.north_tiles
+	_waterfront = _boot_data.waterfront
+	_genesee = _boot_data.genesee
+	_high_falls = _boot_data.high_falls
+	_grade = _boot_data.grade
+	_vertical_alignment = _boot_data.vertical_alignment
+	_road_topology = _boot_data.topology
+	_network_junctions = _boot_data.junctions
+	_road_stations = _boot_data.stations
+	_road_router = _boot_data.road_router
+	_posted_limits = _boot_data.posted_limits
+	_speed_policy = _boot_data.speed_policy
+	_building_coverage = _boot_data.building_coverage
+	if _pace_initial_load:
+		if RenderingServer.get_current_rendering_method()=="gl_compatibility" and DisplayServer.get_name()!="headless":
+			_boot_visuals = BootVisuals.new()
+		initial_spawn_known.emit()
+
+	_initial_phase = "materials_and_sites"
 	_ground_material = ShaderMaterial.new()
 	_ground_material.shader = NearTerrain
 	_ground_material.set_shader_parameter("grass_color", GrassColor)
 	_ground_material.set_shader_parameter("dirt_color", DirtColor)
+	_ground_material.set_shader_parameter("terrain_quality",terrain_density)
+	_ground_material.set_shader_parameter("rock_color", load("res://ff27/assets/rochester_surfaces/falls_siltstone_color.webp"))
 	_sidewalk_material = ShaderMaterial.new()
 	_sidewalk_material.shader = WalkFinish
 	_sidewalk_material.set_shader_parameter("scan",ConcreteColor)
@@ -174,57 +238,70 @@ func _ready() -> void:
 	_curb_material.set_shader_parameter("curb",true)
 	_road_material = RoadSurfaceKit.asphalt()
 	_edge_material = _material(Color(0.26, 0.28, 0.27))
-	_grade = TerrainGrade.new()
-	_grade.prepare_cut_transitions(_roads)
-	_vertical_alignment.prepare(_roads,_imported_deck_height)
-	if enable_west_main_junction_proof:
-		if _road_core_store == null:
-			_road_core_store = RoadDocumentStore.new("fq_rochester", _road_base_sha256)
-		var read: Dictionary = _road_core_store.load_core()
-		if not read.ok:
-			push_warning("Rochester: using imported roads. " + str(read.message))
-		var local_rows: Array = _roads.get(_key(JunctionPatch.TILE), [])
-		_west_main_patch = JunctionPatch.prepare(local_rows, _deck_height, read)
-	_road_topology.build(_roads)
-	_network_junctions.build(_roads,_road_topology,_deck_height,JunctionPatch.CENTER if not _west_main_patch.is_empty() else Vector2.INF)
-	_road_stations=RoadSurfaceKit.stations_for(_roads)
-	_grade.build(_roads,elevation_at,_deck_height,true,_vertical_alignment)
+	if _pace_initial_load:
+		await get_tree().process_frame
+	_initial_phase = "traffic_signals"
 	_signal_network=SignalNetwork.new()
-	_signal_network.configure(_network_junctions,_deck_height,_sample_production_sections)
 	add_child(_signal_network)
+	_stream_slice_start = Time.get_ticks_usec()
+	var tick := Callable(self,"_yield_if_budget") if _pace_initial_load else Callable()
+	await _signal_network.configure(_network_junctions,_deck_height,_sample_production_sections,tick)
+	if _pace_initial_load:
+		await get_tree().process_frame
+	_initial_phase = "building_sites"
 	_building_pilot.prepare(_roads, _west_main_patch.get("outline", PackedVector3Array()), LANDMARKS, _grade.sample)
-	var corridor := _vertical_alignment.pilot_manifest()
-	_pilot_river.setup(corridor)
-	if not corridor.is_empty():
-		var city_plan := CorridorParcels.compile(corridor, _road_base_sha256, _roads,
-			_sample_production_sections, _network_junctions.by_tile, LANDMARKS, _grade.sample)
-		_building_pilot.add_corridor_lots(city_plan)
-	_building_coverage.prepare(_roads)
+	if _pace_initial_load:
+		await get_tree().process_frame
+	_initial_phase = "site_templates"
+	_pilot_river.setup(_vertical_alignment.pilot_manifest())
+	if not _boot_data.corridor_lots.is_empty():
+		_building_pilot.add_corridor_lots(_boot_data.corridor_lots)
+		_boot_data.corridor_lots = {}
+	_building_coverage.prepare_render_templates()
 	if not _west_main_patch.is_empty():
 		_west_main_signals=TrafficSignals.new()
 		_west_main_signals.name="RochesterTrafficSignals"
 		_west_main_signals.configure(_roads.get(_key(JunctionPatch.TILE),[]),_west_main_patch,_deck_height)
 		add_child(_west_main_signals)
-	_make_far_ground()
-	_genesee.mount(self)
+	if _pace_initial_load:
+		await get_tree().process_frame
+	_initial_phase = "distant_terrain"
+	await _make_far_ground(_pace_initial_load)
+	if _pace_initial_load:
+		await get_tree().process_frame
+	_initial_phase = "water"
+	await _genesee.mount(self,_pace_initial_load)
+	if _pace_initial_load:
+		await get_tree().process_frame
 	_waterfront.mount(self,_genesee.material() if _genesee.ready else null,_genesee.ready)
 	_make_landmarks()
 	add_child(WindowLightBus.new())
 	_requeue(DOWNTOWN_SPAWN)
-	# Spawn and adjacent colliders exist before the veil reveals the map.
+	# Keep the 3x3 spawn neighborhood atomic and collision-ready before the
+	# reveal, but do not build nine tiles on a single display frame.
 	for i in range(mini(9, _queue.size())):
-		_load_tile(_queue.pop_front())
-	_sync_ground_cover()
+		_initial_phase = "spawn_tiles_%d" % (i+1)
+		await _load_tile(_queue.pop_front(),_pace_initial_load)
+		_sync_ground_cover()
+		if _pace_initial_load:
+			await get_tree().process_frame
+	_initial_phase = "sedan"
 	_make_vehicle(DOWNTOWN_SEDAN, false)
+	if _pace_initial_load:
+		await get_tree().process_frame
+	_initial_phase = "motorcycle"
 	_make_vehicle(DOWNTOWN_MOTORCYCLE, true)
+	if _pace_initial_load:
+		await get_tree().process_frame
+	_initial_phase = "navigation"
 	_build_drive_hud()
 	_navigation = Navigation.new()
 	_navigation.name = "RochesterNavigation"
 	add_child(_navigation)
-	# Build once while the map loading veil is still up; no routing work per frame
-	# until the player requests directions.
-	_road_router.build(_roads,_deck_height,20.0)
-	_navigation.prepare(_roads,DISTRICTS,DOWNTOWN_SPAWN,_drive_prompt)
+	_navigation.prepare(_roads,DISTRICTS,DOWNTOWN_SPAWN,_drive_prompt,_boot_data.cartography_cache)
+	_boot_data.cartography_cache = {}
+	if _pace_initial_load:
+		await get_tree().process_frame
 	var nav_landmarks:=LANDMARKS.duplicate()
 	if _genesee.ready:
 		nav_landmarks.append([Vector2(-816,-4030),Vector3.ZERO,"Genesee River"])
@@ -248,7 +325,15 @@ func _ready() -> void:
 			_waterfront.spot,Rect2(-DX,-_north_tiles*TILE,2.0*DX,_north_tiles*TILE+DZ),
 			pedestrian_landmarks)
 	_navigation.attach_gps_banner()
+	_boot_visuals = null
 	_ready_tiles = true
+	_initially_published = not _pace_initial_load
+	_initial_phase = "ready"
+	var map_context:=MapContext.instance
+	if map_context!=null and not map_context.map_changed.is_connected(_on_render_environment_changed):
+		map_context.map_changed.connect(_on_render_environment_changed)
+	call_deferred("_bind_render_profile")
+	initial_content_ready.emit()
 
 
 ## Advertise one explicitly supported editor asset. Saved authoring data is
@@ -417,36 +502,20 @@ func rochester_traffic_snapshot() -> Dictionary:
 	return snapshot
 
 
-## Depth comes from exact river banks and a separate bed model, never the
-## hydro-flattened land DEM. Body origin sits about 18 cm above its tire plane.
-func vehicle_path_dry(from:Vector3,to:Vector3)->bool:
-	if not from.is_finite() or not to.is_finite():
-		return false
-	var travel:=Vector2(to.x-from.x,to.z-from.z)
-	var steps:=clampi(ceili(travel.length()),1,24)
-	var last_depth:=_vehicle_water_depth(Vector2(from.x,from.z))
-	for i in range(1,steps+1):
-		var point:=from.lerp(to,float(i)/steps)
-		var xz:=Vector2(point.x,point.z)
-		var depth:=_vehicle_water_depth(xz)
-		if depth<=0.33:
-			last_depth=depth
-			continue
-		var surface:=Waterfront.LEVEL if _waterfront.open_lake(xz) else _genesee.pool_elevation(xz)
-		var tire_y:=point.y-0.18
-		# Airborne above the surface and real bridge decks are naturally dry.
-		# Shallow water is passable; below the wading limit release propulsion.
-		# Keep the route out available if a vehicle already fell into water.
-		if surface-tire_y>0.33 and not (last_depth>0.33 and depth<last_depth-0.004):
-			return false
-		last_depth=depth
-	return true
-
-
-func _vehicle_water_depth(xz:Vector2)->float:
+## WaterSurface adapter: same channel and elevation used by drawing and
+## ground generation. There is no separate Rochester player swim state machine.
+func water_still_level_at(x:float,z:float)->float:
+	var xz:=Vector2(x,z)
 	if _waterfront.open_lake(xz):
-		return 3.5 # conservative driveability classification; not lake bathymetry
-	return _genesee.bed_depth(xz)
+		return Waterfront.LEVEL
+	if _genesee.wet(xz):
+		return _genesee.pool_elevation(xz)
+	return WaterSurface.NO_WATER
+
+
+func water_bed_level_at(x:float,z:float)->float:
+	var xz:=Vector2(x,z)
+	return _genesee.submerged_terrain(xz,_grade.sample(xz))
 
 
 func can_dev_fast_travel() -> bool:
@@ -561,19 +630,7 @@ func dev_landing_visual_clear(point: Vector2, radius: float) -> bool:
 
 
 func elevation_at(x: float, z: float) -> float:
-	if _waterfront.complete and z < -DZ:
-		return _waterfront.elevation_at(x,z)
-	if _heights.is_empty():
-		return 0.0
-	var gx := clampf((x + DX) / STEP, 0.0, GRID_WIDTH - 1.001)
-	var gz := clampf((z + DZ) / STEP, 0.0, GRID_HEIGHT - 1.001)
-	var ix := floori(gx)
-	var iz := floori(gz)
-	var i := (iz * GRID_WIDTH + ix) * 2
-	var a := lerpf(_heights.decode_s16(i), _heights.decode_s16(i + 2), gx - ix)
-	var j := i + GRID_WIDTH * 2
-	var b := lerpf(_heights.decode_s16(j), _heights.decode_s16(j + 2), gx - ix)
-	return lerpf(a, b, gz - iz) * 0.1
+	return BootData.dem_height(_heights,_waterfront,x,z)
 
 
 func ready_for_motion(pos: Vector3) -> bool:
@@ -593,7 +650,7 @@ func _in_bounds(tile: Vector2i) -> bool:
 
 
 func _process(delta: float) -> void:
-	if not _ready_tiles or _travel_pending:
+	if not _initially_published or _travel_pending:
 		return
 	_genesee.update_material(delta,get_viewport().get_camera_3d(),get_tree().get_first_node_in_group("day_night") as DayNightCycle)
 	var ctx := MapContext.instance
@@ -612,7 +669,7 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _travel_pending:
+	if not _initially_published or _travel_pending:
 		return
 	if is_driving() and event is InputEventMouseButton and event.pressed:
 		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
@@ -687,8 +744,8 @@ func _update_drive_hud(player: CharacterBody3D) -> void:
 	_current_street = str(road.get("name",""))
 	var map_closed: bool = not (is_instance_valid(_navigation) and _navigation.is_map_open())
 	if driving:
-		var recovered_ready:bool=_occupied.has_method("can_recover_from_water") and bool(_occupied.call("can_recover_from_water"))
-		_drive_prompt.text = "E  ·  Recover to Last Dry Ground" if recovered_ready else ""
+		var submerged:bool=_occupied.has_method("engine_submerged") and bool(_occupied.call("engine_submerged"))
+		_drive_prompt.text = "E  ·  Dismount to Swim" if submerged else ""
 		_drive_readout.visible = map_closed
 		var on_road := bool(road.get("on_road",false))
 		var effective_mph := int(road.get("speed_mph",0))
@@ -742,7 +799,33 @@ func _has_warm_neighborhood() -> bool:
 	return _loaded.has(_center) and not _travel_pending
 
 
+func _on_render_environment_changed()->void:
+	# Let the shared clock bind/reset the environment before applying its
+	# Rochester-specific profile; late callbacks must not alter a VR map.
+	call_deferred("_bind_render_profile")
+
+
+func _bind_render_profile()->void:
+	if not is_inside_tree() or MapContext.instance==null or MapContext.instance.active_map!=self:
+		return
+	var cycle:=get_tree().get_first_node_in_group("day_night") as DayNightCycle
+	if cycle==null or cycle.world_env==null or not _render_profile.bind(cycle.world_env.environment,get_viewport()):
+		return
+	if not VideoSettings.changed.is_connected(_on_render_profile_change):
+		VideoSettings.changed.connect(_on_render_profile_change)
+	_on_render_profile_change(&"")
+
+
+func _on_render_profile_change(key:StringName)->void:
+	if key in [&"",&"rochester_rendering"]:
+		_render_profile.apply(VideoSettings.rochester_rendering())
+
+
 func _exit_tree() -> void:
+	_render_profile.restore()
+	var map_context:=MapContext.instance
+	if map_context!=null and map_context.map_changed.is_connected(_on_render_environment_changed):
+		map_context.map_changed.disconnect(_on_render_environment_changed)
 	if is_instance_valid(_stream_stage) and not _stream_stage.is_inside_tree():
 		_stream_stage.free()
 	_stream_stage = null
@@ -825,7 +908,12 @@ func _load_tile(tile: Vector2i, paced: bool = false) -> void:
 	_greenery.mount_tile(root,tile,_roads,func(p: Vector2) -> float:
 		return -INF if (_genesee.wet(p) or _pilot_river.contains(p) or _waterfront.open_lake(p)) else ground_sampler.sample(p),LANDMARKS)
 	var t4 := Time.get_ticks_usec() if sample_perf else 0
+	var visual_batches: Dictionary = _boot_visuals.collect(root) if _boot_visuals!=null else {}
 	add_child(root)
+	if not visual_batches.is_empty():
+		await _boot_visuals.present(visual_batches,get_tree(),root)
+		if not is_instance_valid(root) or not root.is_inside_tree():
+			return
 	if paced:
 		_stream_stage = null
 		_stream_tile = Vector2i(10000,10000)
@@ -850,6 +938,10 @@ func _make_near_ground(root: Node3D, tile: Vector2i, divisions: int, paced: bool
 	var c := PackedColorArray()
 	var indices := PackedInt32Array()
 	var pitch := divisions+1
+	v.resize(pitch*pitch)
+	n.resize(pitch*pitch)
+	c.resize(pitch*pitch)
+	indices.resize(divisions*divisions*6)
 	_grade.begin_patch()
 	for z in range(pitch):
 		if paced:
@@ -860,14 +952,36 @@ func _make_near_ground(root: Node3D, tile: Vector2i, divisions: int, paced: bool
 			var local := Vector2(x,z)*spacing
 			var wp := origin+local
 			var frame: Vector4 = _grade.vertex_frame(tile,x,z,divisions)
-			var y := _genesee.submerged_terrain(wp,frame.w)
-			v.append(Vector3(local.x,y,local.y))
-			n.append(Vector3(frame.x,frame.y,frame.z))
-			c.append(_terrain_color(y,wp))
+			var y := frame.w
+			var i := z*pitch+x
+			v[i]=Vector3(local.x,y,local.y)
+			n[i]=Vector3(frame.x,frame.y,frame.z)
+			c[i]=_terrain_color(y,wp)
 			if x < divisions and z < divisions:
-				var i := z*pitch+x
-				indices.append_array(PackedInt32Array([i,i+1,i+pitch,i+1,i+pitch+1,i+pitch]))
-	_add_mesh(root,_array_mesh(v,n,c,indices),_ground_material,true).name = "RochesterGround"
+				var j := (z*divisions+x)*6
+				indices[j]=i
+				indices[j+1]=i+1
+				indices[j+2]=i+pitch
+				indices[j+3]=i+1
+				indices[j+4]=i+pitch+1
+				indices[j+5]=i+pitch
+	if paced:
+		await _yield_if_budget()
+		if not is_instance_valid(root):
+			return PackedVector3Array()
+	_add_mesh(root,_array_mesh(v,n,c,indices),_ground_material,divisions<=32).name = "RochesterGround"
+	if divisions>32:
+		var body := StaticBody3D.new()
+		root.add_child(body)
+		body.add_to_group("rochester_ground_surface")
+		for chunk: Rect2i in TerrainGrade.collider_slices(divisions):
+			if paced:
+				await _yield_if_budget()
+				if not is_instance_valid(root):
+					return PackedVector3Array()
+			var shape := CollisionShape3D.new()
+			shape.shape=TerrainGrade.make_collider_slice(v,divisions,chunk)
+			body.add_child(shape)
 	# A render-only skirt closes the far LOD edge. Internal streamed tile
 	# borders share vertex heights; the skirt is never used for collision.
 	var skirts := SurfaceTool.new()
@@ -886,7 +1000,7 @@ func _terrain_skirt(s: SurfaceTool, a: Vector3, b: Vector3, color: Color, normal
 	_side_quad(s,a,b,a-Vector3.UP*14.0,b-Vector3.UP*14.0,normal)
 
 
-func _make_far_ground() -> void:
+func _make_far_ground(paced := false) -> void:
 	_ground_cover = Image.create_empty(72,_north_tiles+24,false,Image.FORMAT_R8)
 	_ground_cover.fill(Color.BLACK)
 	_ground_cover_texture = ImageTexture.create_from_image(_ground_cover)
@@ -905,7 +1019,11 @@ func _make_far_ground() -> void:
 	var indices := PackedInt32Array()
 	var pitch := 145
 	var last_row := (_north_tiles+24)*2
+	var start_usec := Time.get_ticks_usec()
 	for z in range(last_row+1):
+		if paced and Time.get_ticks_usec()-start_usec > STREAM_SLICE_US:
+			await get_tree().process_frame
+			start_usec = Time.get_ticks_usec()
 		for x in range(pitch):
 			var p := Vector2(x,z)*128.0
 			var wp := p-Vector2(DX,_north_tiles*TILE)
@@ -1121,12 +1239,7 @@ func _deck_height(p: Vector2, level: float, route: String) -> float:
 
 
 func _imported_deck_height(p: Vector2, level: float, route: String) -> float:
-	var surface := _waterfront.elevation_at(p.x,p.y,true) if _waterfront.complete and p.y < -DZ else elevation_at(p.x,p.y)
-	var h := surface + 0.25 - float(_grade.cut_at(p,level,route))
-	if route == "I-490" and p.x > 110 and p.x < 470 and p.y > 70 and p.y < 400:
-		# Authored bridge-deck approximation through the river crossing, not surveyed elevation.
-		h = lerpf(h, maxf(h, 155.0), smoothstep(110.0, 180.0, p.x) * (1.0-smoothstep(405.0,470.0,p.x)))
-	return h + clampf(level, 0.0, 3.0) * 4.0
+	return BootData.imported_height(_heights,_waterfront,_grade,p,level,route)
 
 
 func _side_quad(s: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, normal: Vector3) -> void:

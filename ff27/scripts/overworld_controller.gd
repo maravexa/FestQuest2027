@@ -89,8 +89,7 @@ func _ready() -> void:
 
 	# Build the loading veil first, so it exists before _apply_boot_params() (below) can request a
 	# veiled transition into a starting map, and before any portal fires.
-	_loading_screen = LoadingScreen.new()
-	add_child(_loading_screen)
+	_loading_screen = LoadingScreen.for_overworld(self)
 
 	# If the menu asked us to boot into a map or restore a save, raise the veil to FULLY OPAQUE right
 	# now — before the first frame draws — so the scene's shipped map never flashes on screen behind a
@@ -104,7 +103,8 @@ func _ready() -> void:
 	# in _ready (before the first physics frame), so the player is positioned before it
 	# moves. The map registers itself with MapContext as it enters the tree.
 	_spawn_player_at_map_start()
-
+	if _loading_screen.is_active():
+		player.set_input_enabled(false)
 
 	# Host CanvasLayer for the pause screen. PROCESS_MODE_ALWAYS so the dialog keeps
 	# receiving input while the rest of the tree is paused; a high layer index keeps it
@@ -180,6 +180,7 @@ func _apply_boot_params() -> void:
 			# in off the main thread, so entering a large map (e.g. the infinite map) from the menu
 			# reads as LOADING with a live spinner, not a frozen frame.
 			await router.transition_to(requested_map)
+			await _lower_boot_veil() # An invalid id may return without its own reveal.
 		else:
 			# Already on the requested map: no swap, but its world may still be building, so hold
 			# the veil until it's ready and then reveal.
@@ -207,9 +208,9 @@ func _lower_boot_veil() -> void:
 	var router: MapRouter = get_node_or_null("../MapRouter") as MapRouter
 	if router != null:
 		await router.await_map_ready()
+	await _loading_screen.fade_out()
 	if froze and is_instance_valid(p):
 		p.set_input_enabled(true)
-	await _loading_screen.fade_out()
 
 
 ## Loads a save behind the loading veil (fade to black -> restore the world -> fade back in), so a
@@ -238,9 +239,9 @@ func _load_save_veiled(slot: String) -> bool:
 		# A beat so the restored map's first frame renders before the reveal.
 		await get_tree().process_frame
 		await get_tree().process_frame
+	await veil.fade_out()
 	if froze and is_instance_valid(p):
 		p.set_input_enabled(true)
-	await veil.fade_out()
 	return ok
 
 ## Positions the persistent player at the active map's default spawn. The player node lives
@@ -252,7 +253,7 @@ func _spawn_player_at_map_start() -> void:
 		player.global_transform = active_map.get_default_spawn()
 		if active_map.has_method("get_default_camera_yaw"):
 			player.camera_gimbal.rotation.y = active_map.call("get_default_camera_yaw")
-	else:
+	elif not OverworldBootParams.has_request():
 		push_warning("OverworldController: no active map found; player keeps its scene spawn.")
 
 
@@ -261,12 +262,14 @@ func _spawn_player_at_map_start() -> void:
 ## never rotates, so the dummies are placed at fixed world offsets around the spawn). Parented to the
 ## persistent overworld shell so they outlive chunk streaming; they despawn themselves when killed.
 func _spawn_test_dummies() -> void:
+	var start_map := MapContext.instance.active_map if MapContext.instance else null
 	var router: MapRouter = get_node_or_null("../MapRouter") as MapRouter
 	if router != null:
 		await router.await_map_ready()
 	else:
 		await get_tree().process_frame
-	if not is_instance_valid(player):
+	if not is_inside_tree() or not is_instance_valid(player) or not player.is_inside_tree() \
+			or not MapContext.instance or MapContext.instance.active_map!=start_map:
 		return
 	var base: Vector3 = player.global_transform.origin
 	# A little above the player's feet (its origin sits PLAYER_FOOT_OFFSET above the ground), then a

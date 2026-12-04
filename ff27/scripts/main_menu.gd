@@ -579,7 +579,7 @@ func _seed_from_input() -> int:
 
 
 func _start_overworld() -> void:
-	get_tree().change_scene_to_file(OVERWORLD_SCENE)
+	LoadingScreen.boot_overworld(get_tree(),OVERWORLD_SCENE)
 
 
 func _on_quit_pressed() -> void:
