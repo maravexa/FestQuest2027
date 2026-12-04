@@ -77,10 +77,20 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 		var crown := RATE*section_width
 		if net_cuts.has(true) or ends[0].kind=="junction" or ends[0].kind=="ambiguous" or pilot_a:
 			var hold := PILOT_CROSSING_FLAT_M if pilot_a else 0.0
-			crown*=smoothstep(hold,hold+5.5,from_a)
+			var feather := hold+5.5
+			if not net_cuts.has(false) and not pilot_b and ends[1].kind=="through":
+				# Short trimmed GIS rows must restore the same crown as
+				# the neighboring through edge by their shared endpoint.
+				hold=minf(hold,span*0.7)
+				feather=minf(feather,span)
+			crown*=smoothstep(hold,feather,from_a)
 		if net_cuts.has(false) or ends[1].kind=="junction" or ends[1].kind=="ambiguous" or pilot_b:
 			var hold := PILOT_CROSSING_FLAT_M if pilot_b else 0.0
-			crown*=smoothstep(hold,hold+5.5,from_b)
+			var feather := hold+5.5
+			if not net_cuts.has(true) and not pilot_a and ends[0].kind=="through":
+				hold=minf(hold,span*0.7)
+				feather=minf(feather,span)
+			crown*=smoothstep(hold,feather,from_b)
 		var center := Vector3(p.x,h,p.y)
 		var off := Vector3(side.x,0.0,side.y)*section_width
 		var left := center+off

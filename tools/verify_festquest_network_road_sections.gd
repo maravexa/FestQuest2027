@@ -47,6 +47,20 @@ func _initialize()->void:
 			joined += 1
 	check(joined > 2900 and drifting == 0,
 		"both halves share exact original vertices on %d generic mouths (%d mismatches)" %[joined,drifting])
+	var oxford: Array[Dictionary] = []
+	for r: Array in rows["8,1"]:
+		if str(r[9]) != "437633141":
+			continue
+		var at_a := Vector2(r[0],r[1]).distance_to(Vector2(2154.86,385.55))<0.01
+		var at_b := Vector2(r[2],r[3]).distance_to(Vector2(2154.86,385.55))<0.01
+		if at_a or at_b:
+			var road := S.sample(r,net,j,h,Vector2(0,50),{})
+			if not road.is_empty():
+				oxford.append(road[0] if at_a else road[-1])
+	check(oxford.size()==2 and oxford[0].mid.distance_to(oxford[1].mid)<0.00001
+		and oxford[0].left.distance_to(oxford[1].left)<0.00001
+		and oxford[0].right.distance_to(oxford[1].right)<0.00001,
+		"short Oxford approach restores crown exactly at the real through-seam before its junction")
 	var sk:=0
 	var seen:=0
 	for tile:String in rows:
