@@ -17,18 +17,20 @@ var _segments: Array[Dictionary] = []
 var _spatial: Dictionary = {}
 var _arcs: Dictionary = {}
 var _height: Callable
+var _deck_spacing_m := 0.0
 var _ready := false
 
 
 ## Build once after map/editor overrides. Rebuild only when that network changes.
 ## When provided, height(point, grade_tag, route) resolves the actual deck for snaps.
-func build(tile_rows: Dictionary, height: Callable = Callable()) -> bool:
+func build(tile_rows: Dictionary, height: Callable = Callable(), deck_spacing_m: float = 0.0) -> bool:
 	_graph.clear()
 	_ports.clear()
 	_segments.clear()
 	_spatial.clear()
 	_arcs.clear()
 	_height = height
+	_deck_spacing_m = maxf(deck_spacing_m,8.0) if deck_spacing_m>0.0 else 0.0
 	_ready = false
 	for tile: Variant in tile_rows:
 		if not tile_rows[tile] is Array:
@@ -111,9 +113,14 @@ func _route_result(path: PackedInt64Array, from: Dictionary, to: Dictionary,
 		else:
 			segment_id=int(_arcs[Vector2i(u,v)])
 		var segment := _segments[segment_id]
-		points.append(there)
-		heights.append(_segment_height(segment,there))
-		names.append(str(segment.name))
+		# For live progress, retain measurements inside long sloping spans.
+		# This changes neither the legal graph nor the route's distance.
+		var samples:=maxi(1,ceili(metres/_deck_spacing_m)) if _deck_spacing_m>0.0 else 1
+		for j in range(1,samples+1):
+			var sample:=here.lerp(there,float(j)/samples)
+			points.append(sample)
+			heights.append(_segment_height(segment,sample))
+			names.append(str(segment.name))
 		length += metres
 	return {"status":"ok","points":points,"heights":heights,"road_names":names,
 		"length_m":length,"start_snap":from.point,"end_snap":to.point}
