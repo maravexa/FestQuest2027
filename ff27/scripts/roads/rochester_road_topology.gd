@@ -3,6 +3,8 @@
 ## This index never guesses that crossing centerlines or nearby ramps connect.
 extends RefCounted
 
+const Authoring = preload("res://ff27/scripts/roads/rochester_west_main_junction.gd")
+
 const ENDPOINT_QUANTIZATION := 100.0
 const MIN_LEG_M := 0.06
 const MIN_JUNCTION_ANGLE_COS := 0.9781476 # 12 degrees
@@ -42,12 +44,12 @@ func port(row: Array, start: bool) -> Dictionary:
 		var ray := point.direction_to(far)
 		legs.append({
 			"point": far, "direction": ray, "length": point.distance_to(far), "tile": slot[2],
-			"width": float(edge[6]), "route": str(edge[7]), "id": str(edge[9]), "level": float(edge[5 if edge_start else 4]),
+			"width": Authoring.half_width_at(edge,0.0 if edge_start else 1.0), "route": str(edge[7]), "id": str(edge[9]), "level": float(edge[5 if edge_start else 4]),
 			"start": edge_start, "row": edge
 		})
 		tiles[slot[2]] = true
 	var kind := "end"
-	var width := float(row[6])
+	var width := float(Authoring.half_width_at(row,0.0 if start else 1.0))
 	if legs.size() == 2:
 		var first: Vector2 = legs[0].direction
 		var second: Vector2 = legs[1].direction
@@ -79,7 +81,7 @@ func _add_end(row: Array, start: bool, tile: String) -> void:
 	var ins: Array = _ports.get_or_add(key, [])
 	for old: Array in ins:
 		var prior: Array = old[0]
-		if str(prior[9]) == str(row[9]) and _point(prior, not bool(old[1])).is_equal_approx(there) 				and is_equal_approx(float(prior[5 if old[1] else 4]), float(row[5 if start else 4])):
+		if str(prior[9]) == str(row[9]) and _point(prior, not bool(old[1])).distance_squared_to(there) < 0.000025 				and is_equal_approx(float(prior[5 if old[1] else 4]), float(row[5 if start else 4])):
 			return # Duplicated geometry is not an extra approach.
 	ins.append([row, start, tile])
 

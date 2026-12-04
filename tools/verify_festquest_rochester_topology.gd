@@ -35,6 +35,13 @@ func _run() -> void:
 	_check("near-collinear slip lanes require separate authoring", topology.port(a,false).kind == "ambiguous")
 	topology.build({"0,0":[a], "1,0":[b,b,upper]})
 	_check("duplicate source fragments don't manufacture junctions", topology.port(a,false).degree == 2)
+	var edited := [0, 0, 256, 0, 0, 0, 3.4, "West Main", "", "a",
+		{"legacy_half_m":4.2,"from_center":true,"source_length_m":256.0}]
+	topology.build({"0,0":[edited], "1,0":[b]})
+	_check("a narrowed Core road still meets its original imported width at the seam",
+		is_equal_approx(topology.port(edited,true).width,3.4)
+		and is_equal_approx(topology.port(edited,false).width,4.2)
+		and is_equal_approx(topology.port(b,true).width,4.2))
 	var pack := FileAccess.get_file_as_bytes("res://ff27/data/rochester/rochester.gis.gz")
 	var parsed: Variant = JSON.parse_string(pack.decompress_dynamic(15*1024*1024,FileAccess.COMPRESSION_GZIP).get_string_from_utf8())
 	_check("production offline pack opens", parsed is Dictionary and parsed.has("roads"))
