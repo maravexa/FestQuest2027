@@ -1,8 +1,13 @@
 ## Longitudinal game alignment authored against NYS centerline topology and USGS
 ## bare-earth terrain. Grade IDs still define connectivity, not physical height.
-## Extent is the eastern I-490/590 interchange and its named approach ramps.
+## Bounded profiles: I-490/590 east interchange and East Main across the Genesee.
 extends RefCounted
 
+const CITY_MAIN := "East Main Street"
+const CITY_WEST := Vector2(154.96,-351.47)
+const CITY_EAST := Vector2(339.19,-409.36)
+const CITY_WEST_NEIGHBOR := Vector2(104.33,-337.09)
+const CITY_EAST_NEIGHBOR := Vector2(411.90,-428.88)
 const MAIN := "I-490"
 const NORTH_RAMP := "Exit 5 Interstate 590 Northbound to Interstate 490 Eastbound"
 const SOUTH_RAMP := "Exit 5 State Route 590 Southbound to Interstate 490 Westbound"
@@ -28,9 +33,13 @@ var _north: Array = []
 var _south: Array = []
 var _winton_correction := 0.0
 var enabled := false
+var city_enabled := false
+var _city: Array = []
+var _city_ties := Vector2.ZERO
 
 
 func prepare(roads: Dictionary, imported: Callable) -> void:
+	_prepare_city(roads,imported)
 	# Fail closed on a rebuilt/mismatched pack: the chosen ramp seams must
 	# still be exact same-tag connections. Never substitute a nearby crossing.
 	var needed := [[NORTH_JOIN,NORTH_RAMP],[SOUTH_JOIN,SOUTH_RAMP],[WEST_JOIN,WINTON]]
@@ -47,7 +56,30 @@ func prepare(roads: Dictionary, imported: Callable) -> void:
 	enabled=true
 
 
+func _prepare_city(roads: Dictionary, imported: Callable) -> void:
+	if not (_has_port(roads,CITY_WEST,CITY_MAIN) and _has_port(roads,CITY_EAST,CITY_MAIN) \
+			and _has_port(roads,CITY_WEST,"Graves Street") and _has_port(roads,CITY_EAST,"South Avenue")):
+		return
+	var west := float(imported.call(CITY_WEST,0.0,CITY_MAIN))
+	var east := float(imported.call(CITY_EAST,0.0,CITY_MAIN))
+	if east-west<3.5 or east-west>8.0:
+		return # Changed source/terrain; revalidate planned abutments before use.
+	_city = [
+		Vector2(CITY_WEST.x,west),Vector2(178.0,west+0.28),
+		Vector2(226.0,west+1.62),Vector2(266.0,west+3.58),
+		Vector2(310.0,east-0.75),Vector2(CITY_EAST.x,east)
+	]
+	var previous := CITY_WEST.move_toward(CITY_WEST_NEIGHBOR,2.5)
+	var next := CITY_EAST.move_toward(CITY_EAST_NEIGHBOR,2.5)
+	_city_ties.x=clampf((west-float(imported.call(previous,0.0,CITY_MAIN)))/(CITY_WEST.x-previous.x),-0.02,0.045)
+	_city_ties.y=clampf((float(imported.call(next,0.0,CITY_MAIN))-east)/(next.x-CITY_EAST.x),-0.025,0.045)
+	city_enabled=true
+
+
 func covers(p: Vector2, route: String) -> bool:
+	if route==CITY_MAIN:
+		return city_enabled and p.x>=CITY_WEST.x-0.002 and p.x<=CITY_EAST.x+0.002 \
+			and absf(p.y-lerpf(CITY_WEST.y,CITY_EAST.y,(p.x-CITY_WEST.x)/(CITY_EAST.x-CITY_WEST.x)))<8.0
 	if not enabled or p.x<4983.02 or p.x>5731.0 or p.y<980.0 or p.y>1510.0:
 		return false
 	match route:
@@ -63,6 +95,9 @@ func covers(p: Vector2, route: String) -> bool:
 
 
 func intersects_segment(a: Vector2,b: Vector2,route: String) -> bool:
+	if route==CITY_MAIN:
+		return city_enabled and maxf(a.x,b.x)>CITY_WEST.x and minf(a.x,b.x)<CITY_EAST.x \
+			and maxf(a.y,b.y)>CITY_EAST.y-10.0 and minf(a.y,b.y)<CITY_WEST.y+10.0
 	return enabled and route in [MAIN,NORTH_RAMP,SOUTH_RAMP,WINTON] \
 		and maxf(a.x,b.x)>4983.0 and minf(a.x,b.x)<5731.0 \
 		and maxf(a.y,b.y)>980.0 and minf(a.y,b.y)<1510.0
@@ -72,6 +107,8 @@ func height(p: Vector2, route: String, original: float) -> float:
 	if not covers(p,route):
 		return original
 	match route:
+		CITY_MAIN:
+			return _curve(_city,p.x,_city_ties.x,_city_ties.y)
 		MAIN:
 			return _main_height(p,original)
 		NORTH_RAMP:
@@ -92,7 +129,7 @@ static func _main_height(p: Vector2, original: float) -> float:
 
 # Shape-preserving cubic Hermite. Opposed secants make a level crest/sag,
 # not a flat road. Monotone derivatives prevent spline overshoot or phantom dips.
-static func _curve(knots: Array, station: float) -> float:
+static func _curve(knots: Array, station: float, start_slope: float = INF, end_slope: float = INF) -> float:
 	for i in range(1,knots.size()):
 		var a: Vector2 = knots[i-1]
 		var b: Vector2 = knots[i]
@@ -101,8 +138,8 @@ static func _curve(knots: Array, station: float) -> float:
 		var length := b.x-a.x
 		var t := clampf((station-a.x)/length,0.0,1.0)
 		var slope := (b.y-a.y)/length
-		var m0 := slope if i==1 else _slope(knots[i-2],a,b)
-		var m1 := slope if i==knots.size()-1 else _slope(a,b,knots[i+1])
+		var m0 := (start_slope if is_finite(start_slope) else slope) if i==1 else _slope(knots[i-2],a,b)
+		var m1 := (end_slope if is_finite(end_slope) else slope) if i==knots.size()-1 else _slope(a,b,knots[i+1])
 		return lerpf(a.y,b.y,t*t*(3.0-2.0*t))+length*t*(1.0-t)*((1.0-t)*m0-t*m1)
 	return knots[-1].y
 

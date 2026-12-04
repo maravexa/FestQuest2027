@@ -7,7 +7,7 @@ const Fit=preload("res://ff27/scripts/rochester/rochester_vertical_alignment.gd"
 const Grade=preload("res://ff27/scripts/rochester/rochester_terrain_grade.gd")
 const ANCHOR := Vector2(5310.01,1233.86)
 const RADIUS_M := 110.0
-const CHECK_ROUTES := [Fit.MAIN,"S-590",Fit.NORTH_RAMP,Fit.SOUTH_RAMP,"West Main Street"]
+const CHECK_ROUTES := [Fit.MAIN,"S-590",Fit.NORTH_RAMP,Fit.SOUTH_RAMP,Fit.CITY_MAIN,"West Main Street"]
 
 func _ready()->void:
 	var m:=Rochester.new()
@@ -41,7 +41,7 @@ func _ready()->void:
 				continue
 			if name=="West Main Street" and mid.distance_to(Vector2(-109,-275))>400.0:
 				continue
-			if name in [Fit.NORTH_RAMP,Fit.SOUTH_RAMP] and not m._vertical_alignment.covers(mid,name):
+			if name in [Fit.NORTH_RAMP,Fit.SOUTH_RAMP,Fit.CITY_MAIN] and not m._vertical_alignment.covers(mid,name):
 				continue
 			var key:=name+" "+str(row[8])
 			var item:Dictionary=report.get_or_add(key,{"metres":0.0,"before_up":0.0,"before_down":0.0,
@@ -68,10 +68,12 @@ func _ready()->void:
 	print("ROCHESTER_VERTICAL ",JSON.stringify({"main_report_radius_m":RADIUS_M,
 		"before_deck_top_separation_m":before_separation,"after_deck_top_separation_m":after_separation,
 		"max_port_gap_m":bank_ties,"corridors":report,"crossings":crossing_report}, "",true))
-	var good:bool=m._vertical_alignment.enabled and bank_ties<0.00001 and after_separation>4.6 \
+	var good:bool=m._vertical_alignment.enabled and m._vertical_alignment.city_enabled and bank_ties<0.00001 and after_separation>4.6 \
 		and crossing_report.count>=7 and crossing_report.reversed==0 and crossing_report.lost_separation==0
 	for key in ["I-490 FT","I-490 TF"]:
 		good=good and report.has(key) and maxf(absf(report[key].after_up),absf(report[key].after_down))<6.0
+	var town: Dictionary=report.get(Fit.CITY_MAIN+" ",{})
+	good=good and not town.is_empty() and maxf(absf(town.after_up),absf(town.after_down))<7.0
 	m.free()
 	get_tree().quit(0 if good else 1)
 

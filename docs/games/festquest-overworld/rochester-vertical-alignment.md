@@ -21,6 +21,12 @@ The analytical audit checks all 37 matching grade-separated centerline intersect
 
 Run `res://tools/audit_rochester_vertical_alignment.tscn` with the pinned local Godot to reproduce the measurements. The Rochester driving and road lighting scenes exercise the actual collider contacts and sample terrain clearance. All 45 paired center-span rays hit independent upward road faces, with an estimated minimum 9.20 m underside gap (subtracting the modeled 0.65 m deck thickness). The previously buried shoulder now clears by 0.33 m in its test. Both vehicles stayed grounded for every test tick through the fitted I-590 merge.
 
+## East Main Street / Genesee River
+
+The 193 m span between Graves Street and the St Paul Street/South Avenue junction now uses a separate fit. The roadway climbs from west to east without following the low valley cells in the DEM. The original junction centerline elevations remain fixed, and the curve meets each adjoining street with the local approach slope. The fit uses the unchanged valley as the lower surface; no lower roadway is invented across the river.
+
+At ≤2 m station spacing, the old slope range was −23.25% to +35.20%; it is now 0.00% to +5.14%. The 41.2 m over 12% disappears from this span. `res://tools/verify_rochester_east_main_profile.tscn` checks both street ties, road and valley collision, and the real vehicle crossing in both directions.
+
 ## Expanding Coverage
 
 Do not globally smooth DEM contours or cap instantaneous vehicle vertical velocity. Audit corridor samples by route and direction, group only exact grade-aware source ends, and choose longitudinal anchors using measured deck heights where available. Require consistent ramp ties, correct stacking, a terrain clearance check under each deck and both directions on road at speed. Leave unresolved steep links visible in the audit (the rest of I-490, the S-104 gorge, some I-390 and SH-940T ramps still need this work). A real crest can unload the vehicle; an isolated DEM or level jump should never be the mechanism.
