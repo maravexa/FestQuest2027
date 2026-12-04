@@ -81,3 +81,9 @@ optional visual setting, not a default change. The tests covered fixed camera
 snapshots as other road work was progressing, so do not use their timings as
 a matched performance result. Repeat on the target handheld before promoting a
 more expensive default.
+
+### December 4: recessed street section
+
+At-grade local streets now use a shallow cut relative to the source ground. The road alignment, junctions, driving collider and curb share the same updated elevation function. Mixed ports taper into the untouched route before the join; numbered routes, ramps and raised decks are protected. The renderer closes the rear sidewalk edge against the actual streamed terrain triangles using the same world-space ground finish. This is a heightfield cut with fitted edges, not an arbitrary terrain boolean or an engineered real-world road profile.
+
+City curve refinement is capped per corner rather than increasing the triangle count on every street. The asphalt uses smoothly varying normals over the same crown and collision; its world-space aggregate and wear fade keep a correctly welded junction from looking like a pasted-on patch. Sharp fallback forks and missing sidewalks still need their own geometry work. Revisit the longitudinal profiles, actual bridge clearances and richer street frontage next; denser straight-road triangles alone won't address those issues.

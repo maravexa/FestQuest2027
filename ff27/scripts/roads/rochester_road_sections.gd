@@ -104,7 +104,12 @@ static func sample(row: Array, top: RefCounted, network: RefCounted, deck: Calla
 			left=exact.mouth_left
 			right=exact.mouth_right
 			center=(left+right)*0.5
-		result.append({"left":left,"right":right,"mid":center+Vector3.UP*crown,
+		var normals := PackedVector3Array()
+		if FinishKit.eligible_walk(row):
+			var base := street_shading_normal(Vector2(center.x,center.z),float(level),str(row[7]),deck)
+			var tilt := Vector3(side.x,0.0,side.y).normalized()*crown/maxf(0.1,section_width)
+			normals = PackedVector3Array([(base+tilt).normalized(),base,(base-tilt).normalized()])
+		result.append({"left":left,"right":right,"mid":center+Vector3.UP*crown,"shading":normals,
 			"paint_clearance":minf(_paint_clearance(from_a,buffer_a),_paint_clearance(from_b,buffer_b)),
 			"width":section_width,"station":lerpf(sta.x,sta.y,t),"level":level,
 			"trimmed_a":net_cuts.has(true),"trimmed_b":net_cuts.has(false),
@@ -149,6 +154,16 @@ static func _terminal_height(port:Dictionary,deck:Callable)->float:
 		h=maxf(h,float(deck.call(port.point,port.grade,leg.route)))
 	return h
 
+# Lighting follows the continuous underlying alignment rather than each
+# individual tessellation face. The shared up-axis at the crown softens its
+# lighting break without modifying actual crown heights or wheel collision.
+static func street_shading_normal(p: Vector2,level: float,route: String,deck: Callable) -> Vector3:
+	const D := 2.0
+	var dx := float(deck.call(p+Vector2(D,0),level,route))-float(deck.call(p-Vector2(D,0),level,route))
+	var dz := float(deck.call(p+Vector2(0,D),level,route))-float(deck.call(p-Vector2(0,D),level,route))
+	return Vector3(-dx,2.0*D,-dz).normalized()
+
+
 static func emit_strip(tool:SurfaceTool,fascia:SurfaceTool,old:Dictionary,fresh:Dictionary,shift:Vector3,code:float,thick:float)->void:
 	var a:Array[Vector3]=[old.left-shift,old.mid-shift,old.right-shift]
 	var b:Array[Vector3]=[fresh.left-shift,fresh.mid-shift,fresh.right-shift]
@@ -165,7 +180,8 @@ static func emit_strip(tool:SurfaceTool,fascia:SurfaceTool,old:Dictionary,fresh:
 			tool.set_color(Color(float(section.get("paint_clearance",1.0)),1.0,1.0))
 			tool.set_uv(Vector2(lk*float(section.width),float(section.station)))
 			tool.set_uv2(Vector2(float(section.width),code))
-			tool.set_normal(normal)
+			var shading: PackedVector3Array = section.get("shading",PackedVector3Array())
+			tool.set_normal(shading[side_i] if shading.size()==3 else normal)
 			tool.add_vertex(b[side_i] if at_b else a[side_i])
 	var shoes_a := PackedVector3Array()
 	var shoes_b := PackedVector3Array()

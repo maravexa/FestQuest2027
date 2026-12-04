@@ -80,7 +80,6 @@ var _travel_pending := false
 var _ground_material: ShaderMaterial
 var _sidewalk_material: ShaderMaterial
 var _curb_material: ShaderMaterial
-var _soil_shoulder_material: StandardMaterial3D
 var _road_topology := NetRoadTopology.new()
 var _network_junctions := NetRoadJunctions.new()
 var _road_stations := {}
@@ -126,10 +125,11 @@ func _ready() -> void:
 	_sidewalk_material.set_shader_parameter("scan",ConcreteColor)
 	_curb_material = _sidewalk_material.duplicate()
 	_curb_material.set_shader_parameter("curb",true)
-	_soil_shoulder_material = _projected_surface(DirtColor, 2.0, Color(0.90, 0.91, 0.86))
 	_road_material = RoadSurfaceKit.asphalt()
 	_edge_material = _material(Color(0.26, 0.28, 0.27))
 	_building_material = _material(Color(0.43, 0.50, 0.58))
+	_grade = TerrainGrade.new()
+	_grade.prepare_cut_transitions(_roads)
 	if enable_west_main_junction_proof:
 		_road_base_sha256 = FileAccess.get_sha256(GIS_PATH)
 		if _road_core_store == null:
@@ -142,7 +142,6 @@ func _ready() -> void:
 	_road_topology.build(_roads)
 	_network_junctions.build(_roads,_road_topology,_deck_height,JunctionPatch.CENTER if not _west_main_patch.is_empty() else Vector2.INF)
 	_road_stations=RoadSurfaceKit.stations_for(_roads)
-	_grade = TerrainGrade.new()
 	_grade.build(_roads,elevation_at,_deck_height)
 	_building_pilot.prepare(_roads, _west_main_patch.get("outline", PackedVector3Array()), LANDMARKS, _grade.sample)
 	_make_far_ground()
@@ -595,10 +594,7 @@ func _load_tile(tile: Vector2i) -> void:
 
 
 func _terrain_color(y: float, p: Vector2) -> Color:
-	# World-space variation keeps adjacent tiles identical at a shared vertex.
-	var variation := sin(p.x/93.0)*cos(p.y/109.0)*0.09 + sin((p.x+p.y)/26.0)*0.028
-	var land := clampf((y-82.0)/132.0+variation,0.0,1.0)
-	return Color(0.57,0.65,0.60).lerp(Color(0.95,0.96,0.83),land)
+	return NetRoadBanks.ground_tint(y,p)
 
 
 func _make_near_ground(root: Node3D, tile: Vector2i, divisions: int) -> PackedVector3Array:
@@ -703,8 +699,11 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 			var c := faces[i+2]
 			var normal := -(b-a).cross(c-a).normalized()
 			for v: Vector3 in [a,b,c]:
-				asphalt.set_normal(normal)
-				asphalt.set_uv(Vector2(v.x,v.z))
+				var at := Vector2(v.x,v.z)
+				var city_base := _deck_height(at,0.0,"")
+				asphalt.set_normal(NetRoadSections.street_shading_normal(at,0.0,"",_deck_height)
+					if TerrainGrade.street_cut(at,0.0,"")>0.10 and absf(v.y-city_base)<0.85 else normal)
+				asphalt.set_uv(at)
 				asphalt.set_color(Color.WHITE)
 				asphalt.set_uv2(Vector2.ZERO) # junction owns asphalt; no through lane paint
 				asphalt.add_vertex(v-shift)
@@ -769,7 +768,7 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 		bank_emits = _make_network_walks(root,edge_runs,origin,patches,banks,bank_sampler) or bank_emits
 	if bank_emits:
 		banks.index()
-		_add_mesh(root,banks.commit(),_soil_shoulder_material,true,false,true).name="RochesterShoulderFill"
+		_add_mesh(root,banks.commit(),_ground_material,true,false,true).name="RochesterGradeJoin"
 		var bank_body := root.get_child(-1) as StaticBody3D
 		bank_body.name="RochesterGradeTransition"
 
@@ -798,7 +797,7 @@ func _make_streetscape(root: Node3D, origin: Vector2) -> void:
 	for part in [
 		["walks","RochesterSidewalk",_sidewalk_material,true],
 		["curbs","RochesterCurbs",_curb_material,false],
-		["shoulders","RochesterSidewalkShoulder",_soil_shoulder_material,true],
+		["shoulders","RochesterSidewalkGradeJoin",_ground_material,true],
 		["crossings","RochesterCrosswalks",_material(Color(0.88,0.87,0.77)),false]
 	]:
 		var faces: PackedVector3Array = _west_main_streetscape[part[0]]
@@ -811,6 +810,8 @@ func _make_streetscape(root: Node3D, origin: Vector2) -> void:
 			for i in range(k,k+3):
 				var vertex := faces[i]
 				tool.set_uv(NetworkWalks.local_uv(arm,vertex))
+				if part[0]=="shoulders":
+					tool.set_color(_terrain_color(vertex.y,Vector2(vertex.x,vertex.z)))
 				tool.add_vertex(vertex-shift)
 				if part[3]:
 					contacts.append(vertex-shift)
@@ -833,7 +834,7 @@ func _make_streetscape(root: Node3D, origin: Vector2) -> void:
 
 
 func _deck_height(p: Vector2, level: float, route: String) -> float:
-	var h := elevation_at(p.x, p.y) + 0.25
+	var h := elevation_at(p.x, p.y) + 0.25 - float(_grade.cut_at(p,level,route))
 	if route == "I-490" and p.x > 110 and p.x < 470 and p.y > 70 and p.y < 400:
 		# Authored bridge-deck approximation through the river crossing, not surveyed elevation.
 		h = lerpf(h, maxf(h, 155.0), smoothstep(110.0, 180.0, p.x) * (1.0-smoothstep(405.0,470.0,p.x)))
@@ -986,16 +987,6 @@ func _material(color: Color, vertex_color: bool = false) -> StandardMaterial3D:
 	mat.vertex_color_use_as_albedo = vertex_color
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.roughness = 1.0
-	return mat
-
-
-func _projected_surface(texture: Texture2D, repeat_m: float, tint: Color) -> StandardMaterial3D:
-	var mat := _material(tint)
-	mat.albedo_texture = texture
-	mat.uv1_triplanar = true
-	mat.uv1_world_triplanar = true
-	mat.uv1_scale = Vector3.ONE / repeat_m
-	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return mat
 
 

@@ -37,17 +37,17 @@ func _exercise() -> void:
 	var sidewalk: MeshInstance3D = cell.get_node("RochesterSidewalk")
 	var sidewalk_mat := sidewalk.material_override as ShaderMaterial
 	var curb_mat := curb.material_override as ShaderMaterial
-	var shoulder: StandardMaterial3D = cell.get_node("RochesterSidewalkShoulder").material_override
+	var shoulder: ShaderMaterial = cell.get_node("RochesterSidewalkGradeJoin").material_override
 	var terrain: ShaderMaterial = cell.get_node("RochesterGround").material_override
 	var grass: Texture2D = terrain.get_shader_parameter("grass_color")
 	var soil: Texture2D = terrain.get_shader_parameter("dirt_color")
 	var concrete: Texture2D = sidewalk_mat.get_shader_parameter("scan")
 	var sidewalk_mesh: ArrayMesh = cell.get_node("RochesterSidewalk").mesh
 	var uvs: PackedVector2Array = sidewalk_mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
-	_check("walks/curbs use explicit road-relative metres with the unjointed scan and a separate shoulder finish",
-		uvs.size() > 20 and sidewalk_mat.shader == curb.material_override.shader and shoulder.uv1_world_triplanar
+	_check("walks/curbs use explicit road-relative metres with the unjointed scan; rear ground joins share the terrain finish",
+		uvs.size() > 20 and sidewalk_mat.shader == curb.material_override.shader
 		and curb.material_override.get_shader_parameter("scan") == concrete and concrete.resource_path.ends_with("smooth_concrete_floor.webp")
-		and shoulder.albedo_texture == soil)
+		and shoulder == terrain)
 	var arrays := sidewalk_mesh.surface_get_arrays(0)
 	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
@@ -90,6 +90,10 @@ func _exercise() -> void:
 	var supported := 0
 	var road_supported := 0
 	var shoulders_supported := 0
+	var cut_depth_min := INF
+	var cut_depth_max := -INF
+	var curb_ground_delta := 0.0
+	var curb_ground_count := 0
 	var least_rise := INF
 	var greatest_rise := -INF
 	var outer_corners := 0
@@ -100,6 +104,10 @@ func _exercise() -> void:
 		var deck: float = map._deck_height(center,0.0,arm.route)
 		var asphalt := _ray(map,center,deck)
 		road_supported += int(not asphalt.is_empty() and asphalt.collider.is_in_group("rochester_road_surface"))
+		if not asphalt.is_empty():
+			var depth: float = map.elevation_at(center.x,center.y)-asphalt.position.y
+			cut_depth_min = minf(cut_depth_min,depth)
+			cut_depth_max = maxf(cut_depth_max,depth)
 		for side in [-1.0,1.0]:
 			var path_start: float = arm.corner_left if side < 0.0 else arm.corner_right
 			for advance in [0.5,1.9,4.25,7.1,11.0]:
@@ -112,6 +120,10 @@ func _exercise() -> void:
 					greatest_rise = maxf(greatest_rise,sidewalk_hit.position.y-height)
 			var skirt := _ray(map,center+right*side*(Street.VEHICLE_HALF_WIDTH_M+2.35),deck)
 			shoulders_supported += int(not skirt.is_empty() and skirt.collider.is_in_group("rochester_ground_surface"))
+			var rim := _ray(map,center+right*side*(Street.VEHICLE_HALF_WIDTH_M+1.92),deck)
+			if not skirt.is_empty() and not rim.is_empty():
+				curb_ground_count += 1
+				curb_ground_delta = maxf(curb_ground_delta,absf(rim.position.y-skirt.position.y))
 			var base: Vector2 = arm.point+along*(path_start+0.28)
 			var near_y: float = map._deck_height(base,0.0,arm.route)
 			var near := _ray(map,base+right*side*(Street.VEHICLE_HALF_WIDTH_M+1.2),near_y)
@@ -121,6 +133,15 @@ func _exercise() -> void:
 	_check("eight near-corner footpath ports and all four asphalt arms have separate solid support",
 		outer_corners == 8 and road_supported == 4)
 	_check("graded shoulders connect to supported walkable terrain at every sampled side", shoulders_supported == 8)
+	_check("four West Main approaches sit %.2f–%.2f m below the source terrain" % [cut_depth_min,cut_depth_max],
+		cut_depth_min>0.12 and cut_depth_max<0.40)
+	_check("eight curb backs meet adjacent ground within %.2f m over 0.43 m" % curb_ground_delta,
+		curb_ground_count==8 and curb_ground_delta<0.17)
+	var freeway := Vector2(5296.48,1229.01)
+	var raw: float = map.elevation_at(freeway.x,freeway.y)
+	_check("street cut does not lower the protected I-490/S-590 crossing",
+		is_equal_approx(float(map._deck_height(freeway,1.0,"I-490"))-raw,4.25) and
+		is_equal_approx(float(map._deck_height(freeway,0.0,"S-590"))-raw,0.25))
 	var pilot_tiles := 0
 	for tile: Vector2i in map._loaded:
 		pilot_tiles += int(map._loaded[tile].has_node("RochesterSidewalk"))

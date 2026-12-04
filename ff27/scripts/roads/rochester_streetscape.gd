@@ -7,7 +7,7 @@ const SIDEWALK_M := 2.1
 const CURB_WIDTH_M := 0.17
 const CURB_HEIGHT_M := 0.15
 const BEVEL_M := 0.38
-const APRON_MAX_M := 7.0
+const GroundFit = preload("res://ff27/scripts/roads/rochester_shoulder_banks.gd")
 const VEHICLE_HALF_WIDTH_M := 4.2
 const ROAD_STEP_M := 2.0
 const SIDEWALK_STEP_M := 2.15
@@ -127,11 +127,10 @@ static func _section(arm: Dictionary, at: float, start: float, end: float, side:
 	var outer_y := base+lip
 	if is_equal_approx(at,start):
 		outer_y = arm.left_outer_height if side < 0.0 else arm.right_outer_height
-	var apron_gap := maxf(0.0,outer_y-float(terrain_at.call(rim)))
-	var shoulder_width := minf(APRON_MAX_M,0.85+apron_gap*2.60)*factor*smoothstep(0.0,1.1,at-start)
-	var toe := rim+outer_side*shoulder_width
-	var toe_y: float = minf(float(terrain_at.call(toe))-0.045,outer_y-0.05) if shoulder_width > 0.04 else outer_y
-	return [_xyz(inner+outer_side*BEVEL_M*factor,base+lip),_xyz(rim,outer_y),_xyz(toe,toe_y),_xyz(inner,base)]
+	var back := _xyz(rim,outer_y)
+	var fade := factor*smoothstep(0.0,1.1,at-start)
+	var toe := GroundFit.fitted_edge(back,outer_side,terrain_at,fade)[1] if fade>0.03 else back
+	return [_xyz(inner+outer_side*BEVEL_M*factor,base+lip),back,toe,_xyz(inner,base)]
 
 
 static func _crosswalk(out: PackedVector3Array, arm: Dictionary, deck_at: Callable) -> void:

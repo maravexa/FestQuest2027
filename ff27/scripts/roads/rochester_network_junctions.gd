@@ -7,6 +7,8 @@ const MAX_CHAIN_M := 110.0
 const MIN_CENTRELINE_DOT := 0.76
 const MAX_TRIM_M := 42.0
 const ROUND_SAMPLES := 4
+const CITY_ROUND_MAX := 14
+const CITY_ROUND_STEP_M := 0.70
 
 var endpoints: Dictionary = {} # row -> {true: source t cut from a, false: cut from b}
 var by_tile: Dictionary = {}
@@ -37,7 +39,7 @@ func build(rows_by_tile: Dictionary, topo: RefCounted, height: Callable, pilot_p
 				elif port.degree >= 3:
 					stats.ambiguous += 1
 
-func _bake(center: Vector2, level: float, legs: Array) -> void:
+func _bake(center: Vector2, level: float, legs: Array, refine_curves: bool = true) -> void:
 	var arms := legs.duplicate()
 	arms.sort_custom(func(a:Dictionary,b:Dictionary)->bool: return a.direction.angle() < b.direction.angle())
 	var lowest := INF
@@ -94,8 +96,13 @@ func _bake(center: Vector2, level: float, legs: Array) -> void:
 		var previous := hi
 		var perimeter := PackedVector3Array([hi])
 		if p is Vector2 and p.distance_to(a)<MAX_TRIM_M and p.distance_to(b)<MAX_TRIM_M and (p-a).dot(one.dir)<-0.05 and (p-b).dot(two.dir)<-0.05:
-			for k in range(1,ROUND_SAMPLES):
-				var t := float(k)/ROUND_SAMPLES
+			var samples := ROUND_SAMPLES
+			if refine_curves and SurfaceKit.eligible_walk(one.row) and SurfaceKit.eligible_walk(two.row):
+				# Refine only the actual curved corners. Keep highway and
+				# non-urban topology and triangle budgets unchanged.
+				samples = clampi(ceili((a.distance_to(p)+p.distance_to(b))/CITY_ROUND_STEP_M),ROUND_SAMPLES,CITY_ROUND_MAX)
+			for k in range(1,samples):
+				var t := float(k)/samples
 				var point: Vector2 = a.lerp(p,t).lerp(p.lerp(b,t),t)
 				var pos := Vector3(point.x,lerpf(hi.y,next.y,t),point.y)
 				ring.append(pos)
@@ -117,7 +124,13 @@ func _bake(center: Vector2, level: float, legs: Array) -> void:
 		var d1 := Vector2(a.x,a.z)-center
 		var d2 := Vector2(b.x,b.z)-center
 		if d1.cross(d2) < 0.0001:
-			stats.crossed_outline += 1
+			if refine_curves:
+				# Sharper GIS forks may pass at the conservative four steps
+				# but fold at the tighter curvature. Prefer their existing
+				# continuous deck to losing the accepted junction entirely.
+				_bake(center,level,legs,false)
+			else:
+				stats.crossed_outline += 1
 			return # Reject folded fan, including mouths that kink beyond their wedge.
 		faces.append(middle)
 		faces.append(a)
