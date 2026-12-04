@@ -24,6 +24,12 @@ func _ready() -> void:
 		" prepare_ms=%.2f" % elapsed)
 	_check(repair.active.size()==Records.PATHS.size() and repair.rejected.is_empty(),"all exact course tracks activate")
 
+	# Benchmarks are independent class-17 observations at the original worst
+	# road spikes, with tolerance for simplified alignment + pavement crown.
+	for fix in [[Vector2(-2964.87,-563.41),1.0,"I-490",167.83],[Vector2(-2826.91,3364.94),.37,"I-390",171.59],
+			[Vector2(5391.59,-5605.88),0.0,"S-590",127.83]]:
+		_check(absf(scene._deck_height(fix[0],fix[1],fix[2])-fix[3])<.50, "modeled deck matches local USGS return: "+fix[2])
+	_check_new_lidar(scene)
 	var fitted := 0.0
 	var prior_steep := 0.0
 	var next_steep := 0.0
@@ -183,3 +189,42 @@ func _check(ok: bool, message: String) -> void:
 	else:
 		_failures+=1
 		push_error("FAIL "+message)
+
+## Cross-check all observations, including points deliberately not used as knots.
+## These test the interpolation/tie-ins and are not an independent new survey.
+func _check_new_lidar(scene:Node)->void:
+	var file:=FileAccess.get_file_as_string("res://tools/data/rochester-lidar-profiles-20261204.json")
+	var payload:Dictionary=JSON.parse_string(file)
+	for course:Dictionary in payload.paths:
+		var stamped:Array=scene._vertical_alignment.repairs._paths[course.id].rows
+		var diffs:Array[float]=[]
+		var prev_fit:float=0.0
+		var prev_s:float=-100.0
+		var steep:float=0.0
+		var at:=Vector2.ZERO
+		var max_pt:=Vector2.ZERO
+		var worst:=0.0
+		for o:Array in course.observations:
+			var station:float=o[0]
+			var point:=Vector2(o[1],o[2])
+			for edge:Array in stamped:
+				if station>=float(edge[7])-.05 and station<=float(edge[8])+.05:
+					var t:=clampf((station-float(edge[7]))/(float(edge[8])-float(edge[7])),0,1)
+					var fit:float=scene._deck_height(point,lerpf(edge[4],edge[5],t),course.route)
+					var delta:=absf(fit-float(o[5]))
+					diffs.append(delta)
+					if delta>worst:
+						worst=delta
+						max_pt=point
+					if prev_s>=0 and station>prev_s+.1:
+						var slope:=absf((fit-prev_fit)/(station-prev_s))
+						if slope>steep:
+							steep=slope
+							at=point
+					prev_s=station
+					prev_fit=fit
+					break
+		diffs.sort()
+		var p95:float=diffs[floori((diffs.size()-1)*.95)]
+		print("FQ_SURVEY_OBS ",course.id," n=",diffs.size()," p95_m=",p95," worst_m=",worst," worst_at=",max_pt," period_grade=",steep," grade_at=",at)
+		_check(diffs.size()==course.observations.size() and p95<1.4 and worst<2.5,"elevation fit covers the entire observed survey "+course.id)

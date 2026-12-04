@@ -15,6 +15,8 @@ var rejected: Dictionary = {}
 var _routes: Dictionary = {}
 var _spans: Dictionary = {}
 var _paths: Dictionary = {}
+var _survey_rows := {}
+var _survey_ids := {}
 var _structures := DeckStructures.new()
 
 
@@ -24,6 +26,8 @@ func prepare(roads: Dictionary, imported: Callable, profiles: Array = Records.PA
 	_routes.clear()
 	_spans.clear()
 	_paths.clear()
+	_survey_rows.clear()
+	_survey_ids.clear()
 	var wanted := {}
 	for profile: Array in profiles:
 		for edge: Array in profile[4]:
@@ -104,6 +108,22 @@ func _publish(built: Dictionary) -> void:
 		var payload := [a,b,g0,g1,float(edge[7]),float(edge[8]),built.knots]
 		match_rows[_key(a,b,g0,g1,route)]=true
 		match_rows[_key(b,a,g1,g0,route)]=true
+		var bands:Array=Records.MEASURED_DECK_BANDS.get(label,[])
+		if not bands.is_empty():
+			var clips:Array=[]
+			var s0:float=edge[7]
+			var s1:float=edge[8]
+			for band:Array in bands:
+				var start:float=maxf(s0,band[0])
+				var end:float=minf(s1,band[1])
+				if end>start+.01:
+					clips.append(Vector2((start-s0)/(s1-s0),(end-s0)/(s1-s0)))
+			if not clips.is_empty():
+				_survey_ids[str(edge[6])]=true
+				_survey_rows[_key(a,b,g0,g1,route)]=clips
+				var rev:Array=[]
+				for clip:Vector2 in clips:rev.append(Vector2(1.0-clip.y,1.0-clip.x))
+				_survey_rows[_key(b,a,g1,g0,route)]=rev
 		var lo := _cell(a.min(b)-Vector2.ONE*MATCH_M)
 		var hi := _cell(a.max(b)+Vector2.ONE*MATCH_M)
 		for x in range(lo.x,hi.x+1):
@@ -112,6 +132,18 @@ func _publish(built: Dictionary) -> void:
 	_paths[label]=built
 	active[label]={"route":route,"length_m":built.length_m,"max_grade":built.max_grade}
 
+
+
+## Returns a small immutable list only when an exact *active* survey row
+## has positively classified bridge-deck returns. Do not infer piers from it.
+func surveyed_deck_bands(row:Array)->Array:
+	if row.size()<10 or not _survey_ids.has(str(row[9])):return []
+	return _survey_rows.get(_key(Vector2(row[0],row[1]),Vector2(row[2],row[3]),row[4],row[5],row[7]),[])
+
+static func on_surveyed_deck(bands:Array,t:float)->bool:
+	for band:Vector2 in bands:
+		if t>=band.x and t<=band.y:return true
+	return false
 
 
 func mount_structures(owner: Node3D, tile: Vector2i, terrain: Callable, roads: Dictionary) -> void:

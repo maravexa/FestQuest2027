@@ -93,13 +93,13 @@ func _ready() -> void:
 		"fixed Ford bridge is not reported as a steep grade")
 	var west := Auditor.nearby(result,Vector2(-109.7,-273.3),300,100)
 	_check(not west.is_empty(),"Dev minimap can display real results near the default start")
-	for id_:String in ["437631007","437630987","437630001","437630216","437630218","437630572"]:
+	for id_:String in ["437631007","437630987","437630001","437630216","437630218","437630572","515877642","442397888","474714082"]:
 		var failed_grades:Array=[]
 		for bucket:Array in result.bins.values():
 			for f:Dictionary in bucket:
 				if str(f.source_id)==id_ and f.code=="grade":
 					failed_grades.append(f)
-		_check(failed_grades.is_empty(),"known Gates/canal severe grade gone on "+id_)
+		_check(failed_grades.is_empty(),"verified crossing grade gone on "+id_)
 	var along := Auditor.nearby(result,Vector2(-5600,-660),320,100)
 	for f: Dictionary in along.filter(func(q):return q.code=="grade" and q.road=="I-490").slice(0,3):
 		print("FQ_DOT_GATES ",f.position," [",f.source_id,"] ",f.detail)

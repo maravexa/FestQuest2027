@@ -141,6 +141,11 @@ func _run() -> void:
 	if OS.get_environment("FQ_ROAD_AUDIT_GATES")=="1":
 		shots.append(["gates-westbound-three-decks",Vector2(-5535,-792),Vector2(-5644,-796),"I-490",0,1.9,1.3,"noon"])
 		shots.append(["gates-eastbound-crossing",Vector2(-5669,-576),Vector2(-5510,-558),"I-490",0,1.9,.5,"noon"])
+	if OS.get_environment("FQ_ROAD_AUDIT_SURVEY")=="1":
+		shots.append_array([
+			["ames-surveyed-deck",Vector2(-2964.87,-563.41),Vector2(-3095,-565.25),"I-490",1,2.8,-.5,"noon"],
+			["genesee-surveyed-deck",Vector2(-2826.91,3364.94),Vector2(-2670,3454),"I-390",.37,2.8,-.5,"noon"],
+			["ridge-surveyed-deck",Vector2(5391.59,-5605.88),Vector2(5391,-5510),"S-590",0,2.1,-.5,"noon"]])
 	var summary := []
 	var wanted := OS.get_environment("FQ_ROAD_AUDIT_VIEWS").split(",",false)
 	for shot: Array in shots:
@@ -179,6 +184,18 @@ func _run() -> void:
 		if img.save_png(scratch+"/"+str(shot[0])+".png") != OK:
 			tree.quit(1)
 			return
+		var surveyed:Dictionary={"ames-surveyed-deck":167.83,"genesee-surveyed-deck":171.59,"ridge-surveyed-deck":127.83}
+		if surveyed.has(shot[0]):
+			await tree.physics_frame
+			var expected_y:float=surveyed[shot[0]]
+			var rp:=Vector3(pt.x,expected_y,pt.y)
+			var sray:=PhysicsRayQueryParameters3D.create(rp+Vector3.UP*.7,rp-Vector3.UP*.7)
+			var hit:=map.get_world_3d().direct_space_state.intersect_ray(sray)
+			if hit.is_empty() or not hit.collider.is_in_group("rochester_road_surface") or absf(hit.position.y-expected_y)>.55:
+				print("FQ_SURVEY_RAY_FAIL ",shot[0]," expected ",expected_y," hit ",hit)
+				tree.quit(1)
+				return
+			print("FQ_SURVEY_RAY ",shot[0]," geometry=",hit.position.y," USGS=",expected_y)
 		if shot[0]=="ford-exchange-approach":
 			await tree.physics_frame
 			var tested := _ford_contact_check(map)

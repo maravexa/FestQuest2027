@@ -1,6 +1,7 @@
 ## Fitted bridge understructure for the live road network. Never moves or replaces pavement.
 extends RefCounted
 
+const DeckRepairs = preload("res://ff27/scripts/rochester/rochester_deck_repairs.gd")
 const Catalog = preload("res://ff27/data/rochester/rochester_bridge_frame_records.gd")
 const MeshKit = preload("res://ff27/scripts/roads/rochester_bridge_frame_mesh.gd")
 const TILE := 256.0
@@ -24,10 +25,10 @@ static func needs_sections(row:Array)->bool:
 
 
 func mount_tile(root:Node3D,origin:Vector2,sections:Dictionary,roads:Dictionary,sampler:Callable,
-		ground:Callable,owned:Callable,wet:Callable,tick:Callable=Callable())->Dictionary:
+		ground:Callable,owned:Callable,wet:Callable,tick:Callable=Callable(),survey_bands:Callable=Callable())->Dictionary:
 	if sections.is_empty():
 		return {}
-	var plan:=await plan_tile(origin,sections,roads,sampler,ground,owned,wet,tick)
+	var plan:=await plan_tile(origin,sections,roads,sampler,ground,owned,wet,tick,survey_bands)
 	if not is_instance_valid(root) or (plan.beams.is_empty() and plan.supports.is_empty()):
 		return {}
 	if _material==null:
@@ -36,7 +37,7 @@ func mount_tile(root:Node3D,origin:Vector2,sections:Dictionary,roads:Dictionary,
 
 
 static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sampler:Callable,
-		ground:Callable,owned:Callable,wet:Callable,tick:Callable=Callable())->Dictionary:
+		ground:Callable,owned:Callable,wet:Callable,tick:Callable=Callable(),survey_bands:Callable=Callable())->Dictionary:
 	var ready:Dictionary = sections.duplicate()
 	var index:=_blockers(origin,sections,roads)
 	var beams:Array=[]
@@ -55,6 +56,7 @@ static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sample
 		var b:=Vector2(row[2],row[3])
 		var along:=a.direction_to(b)
 		var profile:=_catalog(row)
+		var measured:Array=survey_bands.call(row) if survey_bands.is_valid() else []
 		var run:=_stations(row,frames,profile)
 		for i in range(1,run.size()):
 			var lo:Dictionary=run[i-1]
@@ -69,7 +71,8 @@ static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sample
 			var bin_:=str(span[4]) if not span.is_empty() else ""
 			var datum:Array=Catalog.STRUCTURES.get(bin_,[])
 			var explicit:=not datum.is_empty()
-			if not explicit and float(live.level)<0.60:
+			var surveyed:=DeckRepairs.on_surveyed_deck(measured,t)
+			if not surveyed and not explicit and float(live.level)<0.60:
 				continue
 			var pivot:Vector3=live.mid
 			var grade_floor=maxf(float(ground.call(center)),minf(float(ground.call(_xz(live.left).lerp(center,.12))),
@@ -80,7 +83,7 @@ static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sample
 				continue
 			var envelope:=width*.5+1.2
 			var lower:=_lower_road(center,lo,hi,row,index,sampler,ready,ground,envelope,pivot.y)
-			if not explicit and (not lower.found or lower.angle>0.93 or lower.diff<3.15):
+			if not surveyed and not explicit and (not lower.found or lower.angle>0.93 or lower.diff<3.15):
 				_stat(denied,"only_relative_level")
 				continue
 			var family:=int(datum[2]) if explicit else (1 if width>8.0 else 0)
@@ -94,10 +97,14 @@ static func plan_tile(origin:Vector2,sections:Dictionary,roads:Dictionary,sample
 			var id:=bin_ if explicit else ""
 			if explicit:
 				inventory_ids[id]=true
-			var credit:="inventory" if explicit else "grade_crossing"
+			var credit:="inventory" if explicit else ("lidar_deck" if surveyed else "grade_crossing")
 			_stat(evidence_counts,credit)
 			beams.append({"a":lo,"b":hi,"depth":soffit_depth,"family":family,"metal":bool(datum[5]) if explicit else false,
 				"id":id,"lower_y":lower.y,"worst":worst,"evidence":credit,"row":row})
+			# Class 17 establishes a deck, not a safe bearing position over
+			# rivers or railways. Keep inferred supports out of that unknown.
+			if surveyed and not explicit and (not lower.found or lower.angle>0.93 or lower.diff<3.15):
+				continue
 			var targets:=_bearing_stations(span,datum,lo,hi)
 			var forbid_mid:=explicit and _crossing_no_pier(str(datum[1]))
 			for site:Array in targets:

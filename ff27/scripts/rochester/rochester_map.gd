@@ -1144,7 +1144,8 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 			continue
 		if HighwayDividers.needs_sections(row):
 			divider_sections[row]=sections
-		if BridgeFraming.needs_sections(row):
+		var measured_bands:Array=_vertical_alignment.repairs.surveyed_deck_bands(row)
+		if BridgeFraming.needs_sections(row) or not measured_bands.is_empty():
 			bridge_sections[row]=sections
 		TurnMarkings.limit_stripes(row,sections,_road_topology)
 		var paint := RoadSurfaceKit.paint_code(row)
@@ -1153,6 +1154,11 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 			var old: Dictionary=sections[k-1]
 			var fresh: Dictionary=sections[k]
 			var raised := maxf(old.level,fresh.level)>0.1
+			if not measured_bands.is_empty() and not raised:
+				var a:=Vector2(row[0],row[1])
+				var d:=Vector2(row[2],row[3])-a
+				var mid:Vector3=old.mid.lerp(fresh.mid,.5)
+				raised=_vertical_alignment.repairs.on_surveyed_deck(measured_bands,(Vector2(mid.x,mid.z)-a).dot(d)/d.length_squared())
 			if not raised and str(row[7]) in _vertical_alignment.corridor.NAMES:
 				var center: Vector3=old.mid.lerp(fresh.mid,0.5)
 				raised=_vertical_alignment.corridor.structural_at(Vector2(center.x,center.z),row)
@@ -1200,7 +1206,7 @@ func _make_roads(root: Node3D, rows: Array, origin: Vector2, patch: Dictionary, 
 			root.set_meta("highway_dividers",divider_info)
 	if not bridge_sections.is_empty():
 		var bridge_info:=await _bridge_framing.mount_tile(root,origin,bridge_sections,_roads,
-			_sample_production_sections,bank_sampler.sample,_vertical_alignment.corridor.structural_at,_bridge_wet,tick)
+			_sample_production_sections,bank_sampler.sample,_vertical_alignment.corridor.structural_at,_bridge_wet,tick,_vertical_alignment.repairs.surveyed_deck_bands)
 		if not is_instance_valid(root):
 			return
 		if not bridge_info.is_empty():

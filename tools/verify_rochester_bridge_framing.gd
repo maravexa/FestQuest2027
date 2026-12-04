@@ -40,13 +40,13 @@ func _ready()->void:
 		var origin:=Vector2(float(loc[0]),float(loc[1]))*256.0
 		var active:Dictionary={}
 		for row:Array in data.roads[tile]:
-			if Bridge.needs_sections(row):
+			if Bridge.needs_sections(row) or not data.vertical_alignment.repairs.surveyed_deck_bands(row).is_empty():
 				var f:Array=data._sample_sections(row)
 				if f.size()>1:active[row]=f
 		if active.is_empty():
 			continue
 		var start:=Time.get_ticks_usec()
-		var plan:=await Bridge.plan_tile(origin,active,data.roads,road_frames,ground,bespoke,water)
+		var plan:=await Bridge.plan_tile(origin,active,data.roads,road_frames,ground,bespoke,water,Callable(),data.vertical_alignment.repairs.surveyed_deck_bands)
 		duration.append(Time.get_ticks_usec()-start)
 		if plan.beams.is_empty():
 			continue
@@ -105,6 +105,7 @@ func _ready()->void:
 		" plan_ms_p95=",duration[int(duration.size()*.95)]*.001)
 	check(covered.size()>=30 and float(total.get("inventory",0))>=1_000.0,
 		"inventory-backed support framing across live network, not example geometry")
+	check(float(total.get("lidar_deck",0))>200.0, "surveyed class-17 deck framing exists without inventing new piers")
 	check(families.size()==3 and float(total.get("grade_crossing",0))>=60.0,
 		"three structure families plus separately identified grade/crossing fallback")
 	check(support_total>=25 and piers>=10 and abutments>=10 and supported_tiles>=20 and bad_foundation==0,"grounded bearings survive whole-network water and terrain checks")
@@ -154,6 +155,9 @@ func _synthetic_guards()->void:
 	check(not water.beams.is_empty() and water.supports.is_empty(),"wet footprint stops all synthetic piers, not the overhead deck")
 	var only:=await Bridge.plan_tile(Vector2.ZERO,active,{"0,0":[upper]},make,flat,never,dry)
 	check(only.beams.is_empty() and only.supports.is_empty(),"raised NYS level alone doesn't invent a bridge")
+	var survey:=func(_r:Array)->Array:return [Vector2(0,1)]
+	var known:=await Bridge.plan_tile(Vector2.ZERO,active,{"0,0":[upper]},make,flat,never,dry,Callable(),survey)
+	check(not known.beams.is_empty() and known.supports.is_empty(),"measured deck without bearing survey gets girders but no invented rail/water piers")
 	var lowered:Dictionary={upper:_fake(upper,4.4)}
 	var low:=await Bridge.plan_tile(Vector2.ZERO,lowered,roads,make,flat,never,dry)
 	check(low.beams.is_empty() and low.supports.is_empty(),"insufficient physical vertical clearance withholds framing")

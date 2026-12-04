@@ -99,6 +99,50 @@ SPECS = [
 ]
 
 
+# Pinned game-world XY and USGS class/count/median observations. Keep input
+# offline; rebuilding does not need point-cloud tools or remote data.
+SURVEY_INPUT = Path(__file__).parent / "data/rochester-lidar-profiles-20261204.json"
+SURVEYED = {course["id"]: course for course in json.loads(SURVEY_INPUT.read_text())["paths"]}
+for _label, _course in SURVEYED.items():
+    _ends = [_course["nodes"][0], _course["nodes"][-1]]
+    SPECS.append((_label, _course["route"], _course["limit"], [(tuple(p), None) for p in _ends]))
+
+
+def measured_knots(label, nodes, controls, spans):
+    """Pavement observations only: retain exact existing branch/abutment ties."""
+    doc = SURVEYED[label]
+    if list(nodes) != list(map(tuple, doc["nodes"])):
+        raise ValueError(f"{label}: survey course no longer follows its original grade-separated ports")
+    fixed = [nodes[p] for p in controls]
+    last = -9999
+    result = []
+    for station, x, z, cls, count, height in doc["observations"]:
+        if min(abs(station-f) for f in fixed)<45 or station-last<23:
+            continue
+        span = next(s for s in spans if s[7]-.04<=station<=s[8]+.04)
+        t = max(0,min(1,(station-span[7])/(span[8]-span[7])))
+        level = span[4]+(span[5]-span[4])*t
+        result.append([station,x,z,round(level,4),height])
+        last = station
+    return result
+
+
+def measured_deck_bands(course):
+    """Emit actual class-17 coverage, never infer a pier from a deck point."""
+    obs=course["observations"]
+    bands=[]
+    for i,sample in enumerate(obs):
+        if sample[3]!=17: continue
+        station=sample[0]
+        first=max(station-5, (station+obs[i-1][0])*.5 if i else station)
+        last=min(station+5, (station+obs[i+1][0])*.5 if i+1<len(obs) else station)
+        if bands and first-bands[-1][1]<.08:
+            bands[-1][1]=last
+        else:
+            bands.append([first,last])
+    return [[round(a,3),round(b,3)] for a,b in bands if b-a>.05]
+
+
 def compile_paths(rows, specs=None):
     ports = collections.defaultdict(set)
     for row in rows:
@@ -134,6 +178,9 @@ def compile_paths(rows, specs=None):
                     raise ValueError(f"{profile_id} shifts unowned port {p}: {ports[p]-owned}")
                 controls[p]=None
         knots=[[round(nodes[p],4),*p,y]for p,y in sorted(controls.items(),key=lambda kv:nodes[kv[0]])]
+        if profile_id in SURVEYED:
+            knots.extend(measured_knots(profile_id,nodes,controls,spans))
+            knots.sort(key=lambda k:k[0])
         if len(knots)<2 or knots[0][0]!=0 or knots[-1][0]!=spans[-1][-1]:
             raise ValueError(f"{profile_id}: anchors miss entry or exit")
         paths.append([profile_id,route,limit,knots,spans])
@@ -164,7 +211,10 @@ def main():
         parts.extend("\t\t"+json.dumps(r,separators=(",",":"))+"," for r in spans)
         parts.append("\t]],")
         print(pid,len(spans),round(spans[-1][-1],1))
-    parts.extend(["]", ""])
+    parts.extend(["]", "", "const MEASURED_DECK_BANDS := {"])
+    for label,doc in SURVEYED.items():
+        parts.append("\t"+json.dumps(label)+":"+json.dumps(measured_deck_bands(doc),separators=(",",":"))+",")
+    parts.extend(["}", ""])
     source="\n".join(parts)
     if args.check:
         if TARGET.read_text()!=source:

@@ -51,8 +51,9 @@ python3 -B tools/bake_rochester_deck_repairs.py --check
 godot --headless --path . res://tools/verify_rochester_deck_repairs.tscn
 ```
 
-This does not imply city-wide surveyed drivability. The remaining I‑390
-Genesee/Scottsville structure and approaches, other I‑490 and NY‑104 spikes
-and stacked ramps remain separate alignment work. They need longer
-continuous measured approaches and bridge or embankment decisions before
-correction. Victor, Canandaigua and Bristol are outside the current packs.
+This does not imply city-wide surveyed drivability. The I‑390 Genesee/Scottsville,
+I‑490 Ames and NY‑590 Ridge follow-up now uses continuous lidar-supported deck
+and approach fits on both carriageways; see the [citywide audit and residual
+register](rochester-dot-audit.md). Other I‑490 and NY‑104 spikes and stacked
+ramps still require individual investigation. Victor, Canandaigua and Bristol are
+outside the current packs.
