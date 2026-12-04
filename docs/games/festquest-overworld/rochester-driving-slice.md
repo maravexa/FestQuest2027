@@ -59,9 +59,21 @@ smooth approaches, tapered edges, raised walkable sidewalks, painted crossings,
 a street-name sign, and three night streetlights. The existing overpass pilot
 reuses those same three light nodes when you're near it. Their stronger light
 pools visibly reach pavement and sidewalks rather than merely glowing at the fixture.
-Sidewalks and curbs use CC0 concrete, and the resident terrain blends real grass
-and dirt scans. Texture detail fades with distance without changing collisions.
-The general highway and city-road mesh still uses the older geometry outside the pilot.
+Most road geometry is now generated from shared deck, junction and finish rules.
+A normal stretch has roughly 2% fall to either edge; at joined mouths the crown
+runs out and no hidden ribbon overlaps the solid junction surface. Compatible
+short source pieces can share a junction approach. The packaged graph generates
+1,210 automatic junctions in 345 tiles in addition to the authored West Main
+junction. Near-collinear, sharply angled, folded, or too-short approaches retain
+conservative fallback coverage. Grades on stacked interchanges remain approximate.
+
+The city-core and east-side sidewalk profiles include Park and Oxford Street.
+Concrete expansion joints follow the road rather than the world axes. On
+supported rounded corners the sidewalk, curb and driveable junction share the
+same port; a deliberately unresolved merge leaves its corner open. CC0 asphalt,
+concrete, grass and dirt use mipmaps. Paint is part of the pavement shading, so
+there is no overlapping paint collider. Markings and lanes are game profiles,
+not a survey. Generated streetscape assets never imply municipal fixture positions.
 
 **Editing a drivable junction:** With DEV TOOLS enabled, press **B**, **Tab**,
 then **Roads**. West Main × Fitzhugh exposes the four approaches’ shared lane width
@@ -150,7 +162,11 @@ only, so the underside of an overlapping ramp does not catch a vehicle on the th
 carriageway. Render-only thickness, shoulders and painted edges improve the read of the
 road deck without introducing new collision faces. Downtown and signed-road cells use
 8 m geometry derived from the existing 16 m inputs, not denser surveyed data. Adjacent
-8 m and 16 m cells share their edge heights. The same conditioned terrain is used for
+8 m and 16 m cells share their terrain edge heights. Compatible shared road ports
+use one lateral seam frame and exact shared grade even when their graphics are
+built independently for adjacent tiles. At-grade shoulders are seated to the
+actual local terrain triangles. Elevated spans have separate raised decks and
+closed sides, with no inferred supports intruding into cross-traffic. The same conditioned terrain is used for
 local visibility and ground collision. Code feathers small cuts into at-grade shoulders
 without flattening elevated approaches; the far mesh is masked wherever near terrain
 is resident. The known eastbound I-490 shoulder near I-590 is checked on the runtime
