@@ -60,6 +60,7 @@ func _real_pack() -> void:
 	var started := Time.get_ticks_usec()
 	var count := model.build(packed.roads)
 	var build_ms := (Time.get_ticks_usec()-started)/1000.0
+	var shades := {}
 	for time in [120.0,480.0,720.0,1020.0]:
 		started=Time.get_ticks_usec()
 		var view := model.snapshot(1,time)
@@ -67,11 +68,13 @@ func _real_pack() -> void:
 		var bands := [0,0,0]
 		var valid := true
 		for row: Array in view.segments:
-			if row.size()!=4 or not row[0] is Vector2 or not row[1] is Vector2 \
-					or not row[2] in [0,1,2] or not row[3] in [1,2,3,4]:
+			if row.size()!=5 or not row[0] is Vector2 or not row[1] is Vector2 \
+					or not row[2] in [0,1,2] or not row[3] in [1,2,3,4] \
+					or not row[4] is int or row[4]<0 or row[4]>8 or floori(float(row[4])/3.0)!=row[2]:
 				valid=false
 				break
 			bands[row[2]]+=1
+			shades[row[4]]=true
 		print("ROCHESTER_TRAFFIC minute=",time," fragments=",count," bands=",bands,
 			" sample_ms=%.3f build_ms=%.3f" % [sample_ms,build_ms])
 		_check(valid and view.segments.size()==count,"display contract and coverage at %d" % time)
@@ -81,6 +84,7 @@ func _real_pack() -> void:
 			_check(bands[0]>=count*0.25 and bands[1]>0 and bands[2]>0 and bands[2]<count*0.12,
 				"simulated peak %d leaves clear routes and limited jam pockets" % time)
 	_check(count>1500 and count<18500,"real network coverage excludes some lower classes")
+	_check(shades.size()>=7 and shades.has(0) and shades.has(7),"real game traffic uses most of the green-to-red ramp")
 
 
 static func _row(a: Vector2, b: Vector2, name: String, direction: String, profile: Dictionary = {}) -> Array:

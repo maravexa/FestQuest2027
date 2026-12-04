@@ -9,6 +9,7 @@ const BUCKETS_PER_DAY := 96
 const MIN_SEGMENT_M := 0.06
 const SLOW_PRESSURE := 0.63
 const JAM_PRESSURE := 0.79
+const PALETTE_PRESSURE := [0.18,0.41,SLOW_PRESSURE,0.69,0.74,JAM_PRESSURE,0.88,0.96]
 const DOWNTOWN := Vector2(320.0,-205.0)
 const CAN_OF_WORMS := Vector2(5330.0,1240.0)
 const INNER_LOOP := Vector2(-885.0,-340.0)
@@ -17,6 +18,8 @@ enum Road {NONE, COLLECTOR, ARTERIAL, HIGHWAY, RAMP}
 
 var _groups: Array[Array] = []
 var _profiles: Array[Vector4] = []
+var _group_shades := PackedInt32Array()
+var _group_rows: Array[Array] = []
 var _revision := 0
 var _cached_key := -1
 var _cached := {}
@@ -27,6 +30,8 @@ var _cached := {}
 func build(tile_rows: Dictionary) -> int:
 	_groups.clear()
 	_profiles.clear()
+	_group_shades.clear()
+	_group_rows.clear()
 	_cached_key = -1
 	_cached = {}
 	var seen := {}
@@ -63,19 +68,18 @@ func build(tile_rows: Dictionary) -> int:
 				profile_id=_profiles.size()
 				profile_ids[bins]=profile_id
 				_profiles.append(Vector4(bins)*0.01)
-				_groups.append([[],[],[]])
-			for band: int in [Band.FREE,Band.SLOW,Band.JAM]:
-				var line := [p,q,band,kind]
-				line.make_read_only()
-				var bucket: Array = _groups[profile_id][band]
-				bucket.append(line)
+				_groups.append([])
+				_group_shades.append(-1)
+				_group_rows.append([])
+			var geometry := _groups[profile_id]
+			geometry.append([p,q,kind])
 			count+=1
 	return count
 
 
 ## Day zero is 2027-08-01, a Sunday. Day numbers are independent of real time.
 ## Snapshot is shared read-only during a 15-game-minute bucket.
-## Rows are [Vector2 from, Vector2 to, integer Band, integer Road kind].
+## Rows are [Vector2 from, Vector2 to, integer Band, integer Road kind, shade 0..8].
 func snapshot(local_day_index: int, local_minutes: float) -> Dictionary:
 	var minute := local_minutes if is_finite(local_minutes) else 0.0
 	var day := posmod(local_day_index+floori(minute/MINUTES_PER_DAY),7)
@@ -88,16 +92,39 @@ func snapshot(local_day_index: int, local_minutes: float) -> Dictionary:
 	var factors := Vector4(profile.x,profile.y,profile.z,profile.x*profile.w)
 	var result: Array[Array] = []
 	for i in _profiles.size():
-		var pressure := _profiles[i].dot(factors)
-		var band := Band.JAM if pressure>=JAM_PRESSURE else (Band.SLOW if pressure>=SLOW_PRESSURE else Band.FREE)
-		var lines: Array = _groups[i][band]
-		result.append_array(lines)
+		var shade := _shade(_profiles[i].dot(factors))
+		if _group_shades[i]!=shade:
+			_group_shades[i]=shade
+			_group_rows[i]=_render_group(_groups[i],shade)
+		result.append_array(_group_rows[i])
 	result.make_read_only()
 	_revision+=1
 	_cached_key=key
 	_cached={"revision":_revision,"segments":result}
 	_cached.make_read_only()
 	return _cached
+
+
+# Each group keeps only its last immutable color rows. Unchanged groups
+# contribute already-built rows with no per-fragment pressure work. Retaining
+# one result snapshot cannot mutate its rows on a later game clock update.
+static func _render_group(geometry: Array, shade: int) -> Array:
+	var band := floori(float(shade)/3.0)
+	var lines := []
+	lines.resize(geometry.size())
+	for i in geometry.size():
+		var geo: Array = geometry[i]
+		var line := [geo[0],geo[1],band,geo[2],shade]
+		line.make_read_only()
+		lines[i]=line
+	return lines
+
+
+static func _shade(pressure: float) -> int:
+	for i in PALETTE_PRESSURE.size():
+		if pressure<float(PALETTE_PRESSURE[i]):
+			return i
+	return PALETTE_PRESSURE.size()
 
 
 ## x: daily demand, y/z: directional AM/PM shares, w: bottleneck influence.

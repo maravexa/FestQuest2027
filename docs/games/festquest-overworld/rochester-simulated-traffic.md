@@ -1,6 +1,6 @@
 # Rochester Map Traffic
 
-The traffic layer models relative pressure on the game’s roads. It answers “where would the game map plausibly feel busy right now?” It does not report real congestion, predict travel time, change the GPS, or represent simulated vehicle counts. Label it **Simulated traffic · In-game time**. Green, amber, and red mean free-flow, slow, and jammed *in the model*. No line means unmodeled, not clear.
+The traffic layer models relative pressure on the game’s roads. It answers “where would the game map plausibly feel busy right now?” It does not report real congestion, predict travel time, change the GPS, or represent simulated vehicle counts. Label it **Simulated traffic · In-game time**. A nine-stop green-to-red gradient shows relative pressure. Its three legend bands mean free-flow, slow, and jammed *in the model*. No line means unmodeled, not clear.
 
 ## What the local evidence supports
 
